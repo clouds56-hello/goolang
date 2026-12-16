@@ -9,3 +9,6 @@ pub mod syntax;
 pub use diagnostic::{Diagnostic, Span, Spanned};
 pub use package::{Package, Source};
 pub use parser::parse;
+
+pub mod resolve;
+pub mod types;
