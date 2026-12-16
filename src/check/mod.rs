@@ -46,10 +46,10 @@ pub fn check(module: &Module) -> Result<Program> {
         });
     }
     functions.extend(lifted);
-    Ok(Program {
+    Ok(crate::link::link(Program {
         functions,
         entry: env.entry,
-    })
+    }))
 }
 
 #[derive(Clone, Debug)]

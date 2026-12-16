@@ -2,6 +2,7 @@
 
 mod diagnostic;
 mod lexer;
+mod link;
 pub mod package;
 mod parser;
 pub mod syntax;

@@ -36,7 +36,7 @@ fn import_free_library_has_callable_exports() {
             for i in 0..=n { total += i; }
             total
         }
-        fn hidden() {}
+        fn hidden() { println("unused output must not add an import"); }
         pub fn choose(test: bool) -> bool { !test }
         pub fn greet(name: str) -> str { "hello " + name }
         pub fn index(text: str, i: i32) -> str { text[i] }
