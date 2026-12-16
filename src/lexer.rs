@@ -1,10 +1,12 @@
 use crate::{Diagnostic, Span, Spanned};
+use goo_runtime::Scalar;
 use unicode_ident::{is_xid_continue, is_xid_start};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Token<'s> {
   Text(&'s str),
   Int(i64),
+  Literal(Scalar),
   Str(String),
   End,
 }
@@ -24,7 +26,7 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
     offset: 0,
     file,
   };
-  let mut tokens = Vec::new();
+  let mut tokens: Vec<Spanned<Token<'_>>> = Vec::new();
   while let Some(ch) = lexer.peek() {
     let start = lexer.offset;
     let token = match ch {
@@ -51,8 +53,25 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
         }
         continue;
       }
-      '"' => Token::Str(lexer.string(start)?),
-      '0'..='9' => Token::Int(lexer.number(start)?),
+      'b' if source[start..].starts_with("b\"") => {
+        lexer.bump();
+        let text = lexer.string(start, true)?;
+        Token::Literal(Scalar::Bytes(text.chars().map(|c| c as u8).collect()))
+      }
+      '"' => Token::Str(lexer.string(start, false)?),
+      '0'..='9' => {
+        let field = tokens.last().is_some_and(|t| t.value.text() == ".");
+        lexer.number(start, field)?
+      }
+      '.'
+        if source
+          .as_bytes()
+          .get(start + 1)
+          .is_some_and(u8::is_ascii_digit)
+          && permits_leading_dot(tokens.last().map(|t| &t.value)) =>
+      {
+        lexer.number(start, false)?
+      }
       c if is_ident_start(c) => {
         lexer.bump();
         while lexer.peek().is_some_and(is_xid_continue) {
@@ -63,7 +82,7 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
       _ => {
         const LONG: &[&str] = &[
           "..=", "->", "=>", "::", "==", "!=", ">=", "<=", "&&", "||", "|>", "..", "+=", "-=",
-          "*=", "/=", "%=", "<<", ">>", "&=", "|=", "^=",
+          "**", "*=", "/=", "%=", "<<", ">>", "&=", "|=", "^=",
         ];
         if !LONG.iter().any(|s| lexer.consume(s)) {
           lexer.bump();
@@ -84,6 +103,19 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
   Ok(tokens)
 }
 
+// A decimal point can start a number at the beginning of an expression.
+// After a value, the same dot selects a tuple field.
+fn permits_leading_dot(previous: Option<&Token<'_>>) -> bool {
+  match previous {
+    None => true,
+    Some(Token::Text("return" | "if" | "else" | "in" | "while" | "match")) => true,
+    Some(Token::Text(word)) => {
+      !matches!(*word, ")" | "]" | "}" | "?") && !word.chars().next().is_some_and(is_ident_start)
+    }
+    _ => false,
+  }
+}
+
 pub(crate) fn is_ident_start(c: char) -> bool {
   c == '_' || is_xid_start(c)
 }
@@ -94,7 +126,7 @@ struct Lexer<'s> {
   offset: usize,
 }
 
-impl Lexer<'_> {
+impl<'s> Lexer<'s> {
   fn from(&self, start: usize) -> Span {
     Span {
       file: self.file,
@@ -122,34 +154,83 @@ impl Lexer<'_> {
     }
   }
 
-  fn number(&mut self, start: usize) -> Result<i64, Diagnostic> {
-    let radix = if self.consume("0x") {
+  fn digits(&mut self, start: usize, radix: u32) -> Result<(), Diagnostic> {
+    let first = self.offset;
+    while self.peek().is_some_and(|c| c.is_digit(radix) || c == '_') {
+      self.bump();
+    }
+    let raw = &self.source[first..self.offset];
+    if raw.is_empty() || raw.starts_with('_') || raw.ends_with('_') || raw.contains("__") {
+      return Err(
+        self
+          .from(start)
+          .error(format!("invalid base-{radix} integer or digit group"))
+          .help("Use underscores only between digits."),
+      );
+    }
+    Ok(())
+  }
+
+  fn number(&mut self, start: usize, field: bool) -> Result<Token<'s>, Diagnostic> {
+    let radix = if self.consume("0x") || self.consume("0X") {
       16
-    } else if self.consume("0b") {
+    } else if self.consume("0b") || self.consume("0B") {
       2
-    } else if self.consume("0o") {
+    } else if self.consume("0o") || self.consume("0O") {
       8
     } else {
       10
     };
     let first = self.offset;
-    while self.peek().is_some_and(is_xid_continue) {
-      self.bump();
+    if self.peek() != Some('.') || radix != 10 {
+      self.digits(start, radix)?;
     }
-    let raw = &self.source[first..self.offset];
-    let error = || {
-      self
-        .from(start)
-        .error(format!("invalid base-{radix} integer"))
-        .help("Use underscores only between digits.")
-    };
-    if raw.starts_with('_') || raw.ends_with('_') || raw.contains("__") {
-      return Err(error());
+    let mut decimal = false;
+    if radix == 10 && !field {
+      let after_dot = self.source[self.offset..].strip_prefix('.');
+      if after_dot.is_some_and(|s| !s.starts_with('.') && !s.starts_with(is_ident_start)) {
+        self.bump();
+        decimal = true;
+        if self.peek().is_some_and(|c| c.is_ascii_digit()) {
+          self.digits(start, 10)?;
+        }
+      }
+      if self.consume("e") || self.consume("E") {
+        decimal = true;
+        if matches!(self.peek(), Some('+' | '-')) {
+          self.bump();
+        }
+        self.digits(start, 10)?;
+      }
     }
-    i64::from_str_radix(&raw.replace('_', ""), radix).map_err(|_| error())
+    let raw = self.source[first..self.offset].replace('_', "");
+    let imaginary = radix == 10 && (self.consume("j") || self.consume("J"));
+    let explicit = !decimal && !imaginary && self.consume("n");
+    if self.peek().is_some_and(is_xid_continue) {
+      while self.peek().is_some_and(is_xid_continue) {
+        self.bump();
+      }
+      return Err(self.from(start).error("invalid numeric literal or suffix"));
+    }
+    if imaginary || decimal {
+      let value = raw
+        .parse::<f64>()
+        .map_err(|_| self.from(start).error("invalid float literal"))?;
+      Ok(Token::Literal(if imaginary {
+        Scalar::complex(0.0, value)
+      } else {
+        Scalar::float(value)
+      }))
+    } else if !explicit && let Ok(n) = i64::from_str_radix(&raw, radix) {
+      Ok(Token::Int(n))
+    } else {
+      let n = Scalar::parse_int(&raw, radix)
+        .ok_or_else(|| self.from(start).error("invalid integer literal"))?;
+      Ok(Token::Literal(n))
+    }
   }
 
-  fn string(&mut self, start: usize) -> Result<String, Diagnostic> {
+  fn string(&mut self, start: usize, bytes: bool) -> Result<String, Diagnostic> {
     self.bump();
     let mut value = String::new();
     while let Some(c) = self.bump() {
@@ -164,7 +245,22 @@ impl Lexer<'_> {
             Some('t') => '\t',
             Some('r') => '\r',
             Some('0') => '\0',
-            Some('u') if self.consume("{") => {
+            Some('\'') => '\'',
+            Some('x') => {
+              let mut n = 0;
+              for _ in 0..2 {
+                let Some(d) = self.bump().and_then(|c| c.to_digit(16)) else {
+                  return Err(
+                    self
+                      .from(escape)
+                      .error("expected two hexadecimal digits after \\x"),
+                  );
+                };
+                n = n * 16 + d;
+              }
+              char::from(n as u8)
+            }
+            Some('u') if !bytes && self.consume("{") => {
               let digits = self.offset;
               while self.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
                 self.bump();
@@ -180,6 +276,14 @@ impl Lexer<'_> {
             _ => return Err(self.from(escape).error("invalid string escape")),
           };
           value.push(c);
+        }
+        _ if bytes && !c.is_ascii() => {
+          return Err(
+            self
+              .from(start)
+              .error("byte literals require ASCII characters")
+              .help("Use \\xHH for an octet or encode a Unicode string with .encode()."),
+          );
         }
         _ => value.push(c),
       }

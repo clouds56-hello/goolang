@@ -9,7 +9,7 @@ use crate::{
   syntax::*,
   types::{Ty, TypeSize, covers},
 };
-pub use constants::Constant;
+pub use goo_runtime::Scalar as Constant;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -136,6 +136,12 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     ("i32".into(), Ty::I32),
     ("bool".into(), Ty::Bool),
     ("str".into(), Ty::Str),
+    ("int".into(), Ty::Int),
+    ("float".into(), Ty::Float),
+    ("complex".into(), Ty::Complex),
+    ("bytes".into(), Ty::Bytes),
+    ("None".into(), Ty::NoneType),
+    ("NoneType".into(), Ty::NoneType),
     (
       "Option".into(),
       Ty::Enum("Option".into(), vec![Ty::Param(0)]),
@@ -377,7 +383,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       env.functions.extend(signatures);
     }
   }
-  env.constants = constants::evaluate(constants)?;
+  env.constants = constants::evaluate(constants, &env)?;
   Ok(env)
 }
 
@@ -438,7 +444,7 @@ mod tests {
     for _ in 0..2 {
       let module = pkg.parse().unwrap();
       let env = resolve(&module).unwrap();
-      assert_eq!(env.constants["a"], Constant::Int(42));
+      assert_eq!(env.constants["a"], Constant::I32(42));
       assert_eq!(env.types["X"], Ty::Union(vec![Ty::Bool, Ty::I32]));
       assert_eq!(env.by_name["f"], [0, 1]);
       assert_eq!(env.functions[0].params, [Ty::Bool]);
@@ -480,9 +486,9 @@ mod tests {
     )
     .unwrap();
     let env = resolve(&module).unwrap();
-    assert_eq!(env.constants["min"], Constant::Int(i32::MIN));
-    assert_eq!(env.constants["rem"], Constant::Int(0));
-    assert_eq!(env.constants["q"], Constant::Int(-2));
+    assert_eq!(env.constants["min"], Constant::I32(i32::MIN));
+    assert_eq!(env.constants["rem"], Constant::I32(0));
+    assert_eq!(env.constants["q"], Constant::I32(-2));
     assert_eq!(env.constants["skipped"], Constant::Bool(false));
   }
 }

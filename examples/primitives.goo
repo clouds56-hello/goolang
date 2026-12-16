@@ -1,0 +1,29 @@
+fn main() {
+  let size: int = 1 << 100;
+  let signal = 3.0 + 4j;
+  let frame = bytes([0, 255]) + "海".encode();
+  println(size, size + 1);
+  println(signal, abs(signal), signal.conjugate());
+  println(frame.hex(), frame[1], frame.len());
+  println(describe(None), describe(21));
+}
+
+fn describe(reading: int | None) -> str {
+  if reading is None { return "missing"; }
+  str(reading * 2)
+}
+
+#[test]
+fn large_integer_preserves_low_bits() {
+  let n = 2n ** 100;
+  assert(n + 1 != n);
+  assert((n + 1) % 2 == 1);
+}
+
+#[test]
+fn text_round_trip() {
+  let text = "海🦀\0";
+  let encoded = text.encode();
+  assert(encoded.len() == 8);
+  assert(encoded.decode() == text);
+}

@@ -1,0 +1,136 @@
+//! Map source operations to the shared typed scalar implementation.
+
+use crate::{
+  Diagnostic, Span,
+  syntax::{Binary, Unary},
+  types::Ty,
+};
+use goo_runtime::{Kind, Operation, Scalar};
+
+impl Binary {
+  pub(crate) fn primitive(self) -> Option<Operation> {
+    use Operation as Op;
+    Some(match self {
+      Self::Add => Op::Add,
+      Self::Sub => Op::Sub,
+      Self::Mul => Op::Mul,
+      Self::Div => Op::Div,
+      Self::Rem => Op::Rem,
+      Self::Pow => Op::Pow,
+      Self::Shl => Op::Shl,
+      Self::Shr => Op::Shr,
+      Self::BitAnd => Op::BitAnd,
+      Self::BitOr => Op::BitOr,
+      Self::BitXor => Op::BitXor,
+      Self::Eq => Op::Eq,
+      Self::Ne => Op::Ne,
+      Self::Lt => Op::Lt,
+      Self::Le => Op::Le,
+      Self::Gt => Op::Gt,
+      Self::Ge => Op::Ge,
+      Self::Pipe | Self::And | Self::Or => return None,
+    })
+  }
+}
+
+impl Unary {
+  pub(crate) fn primitive(self) -> Option<Operation> {
+    match self {
+      Self::Neg => Some(Operation::Neg),
+      Self::BitNot => Some(Operation::Invert),
+      Self::Not => None,
+    }
+  }
+}
+
+pub(crate) fn builtin(name: &str) -> Option<Operation> {
+  use Operation::*;
+  Some(match name {
+    "i32" => ToI32,
+    "int" => ToInt,
+    "float" => ToFloat,
+    "complex" => ToComplex,
+    "bool" => ToBool,
+    "str" => ToStr,
+    "bytes" => ToBytes,
+    "encode" => Encode,
+    "decode" => Decode,
+    "hex" => Hex,
+    "conjugate" => Conjugate,
+    "abs" => Abs,
+    "floor_div" => FloorDiv,
+    "pow" => Pow,
+    _ => return None,
+  })
+}
+
+pub(crate) fn constructor(name: &str) -> Option<Kind> {
+  Some(match name {
+    "i32" => Kind::I32,
+    "int" => Kind::Int,
+    "float" => Kind::Float,
+    "complex" => Kind::Complex,
+    "bool" => Kind::Bool,
+    "str" => Kind::Str,
+    "bytes" => Kind::Bytes,
+    _ => return None,
+  })
+}
+
+pub(crate) fn integer_hint(expected: Option<&Ty>) -> bool {
+  match expected {
+    Some(Ty::Int) => true,
+    Some(Ty::Union(ts)) => ts.contains(&Ty::Int) && !ts.contains(&Ty::I32),
+    _ => false,
+  }
+}
+
+pub(crate) fn integer(n: i64, expected: Option<&Ty>, span: Span) -> Result<Scalar, Diagnostic> {
+  if !integer_hint(expected) {
+    if let Ok(i) = i32::try_from(n) {
+      return Ok(Scalar::I32(i));
+    }
+    if expected == Some(&Ty::I32) {
+      return Err(
+        span
+          .error("integer outside the i32 range")
+          .help("Use int for arbitrary-precision arithmetic."),
+      );
+    }
+  }
+  Ok(Scalar::Int(n.into()))
+}
+
+// Propagate an int annotation into integer arithmetic without imposing it
+// on a variable, a function argument or the operands of a comparison.
+pub(crate) fn operand_hint(
+  expr: &crate::syntax::Expr,
+  expected: Option<&Ty>,
+) -> Option<&'static Ty> {
+  use crate::syntax::ExprKind as E;
+  if integer_hint(expected)
+    && matches!(
+      &expr.value,
+      E::Int(_)
+        | E::Unary(Unary::Neg | Unary::BitNot, _)
+        | E::Binary(
+          Binary::Add
+            | Binary::Sub
+            | Binary::Mul
+            | Binary::Rem
+            | Binary::Shl
+            | Binary::Shr
+            | Binary::BitAnd
+            | Binary::BitOr
+            | Binary::BitXor
+            | Binary::Pow,
+          _,
+          _
+        )
+    )
+  {
+    Some(&Ty::Int)
+  } else {
+    None
+  }
+}

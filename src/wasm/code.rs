@@ -144,7 +144,35 @@ impl Codegen<'_> {
         w.i32_const(i32::from(*b));
       }
       Op::Str(s) => {
-        w.i32_const(self.layout.literals[s]);
+        w.i32_const(self.layout.literals[&Constant::Str(s.clone())]);
+      }
+      Op::Scalar(value) => {
+        w.i32_const(self.layout.literals[value]);
+      }
+      Op::Apply(primitive, a, b) => {
+        w.i32_const(primitive.encode() as i32).local_get(*a);
+        if let Some(b) = b {
+          w.local_get(*b);
+        } else {
+          w.i32_const(0);
+        }
+        w.call(helpers[&Helper::Eval]);
+      }
+      Op::BytesFromList(list) => {
+        w.local_get(*list).call(helpers[&Helper::Bytes]);
+      }
+      Op::ByteIndex(data, i) => {
+        w.local_get(*i)
+          .local_get(*data)
+          .i32_load(WORD)
+          .i32_ge_u()
+          .if_(Empty)
+          .unreachable()
+          .end()
+          .local_get(*data)
+          .local_get(*i)
+          .i32_add()
+          .i32_load8_u(MemArg { offset: 4, ..BYTE });
       }
       Op::Copy(r) => {
         w.local_get(*r);
@@ -177,7 +205,7 @@ impl Codegen<'_> {
           Binary::Gt => w.i32_gt_s(),
           Binary::Le => w.i32_le_s(),
           Binary::Ge => w.i32_ge_s(),
-          Binary::Pipe | Binary::And | Binary::Or => {
+          Binary::Pow | Binary::Pipe | Binary::And | Binary::Or => {
             unreachable!("desugared in the checker")
           }
         };

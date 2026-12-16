@@ -36,7 +36,7 @@ fn internal_arity(arguments: usize) -> usize {
 #[derive(Default)]
 struct Layout {
   data: Vec<u8>,
-  literals: BTreeMap<String, i32>,
+  literals: BTreeMap<Constant, i32>,
   helpers: BTreeMap<Helper, u32>,
   first_user: u32,
   indirect: bool,
@@ -50,8 +50,8 @@ impl Layout {
     let mut layout = Self::default();
     let mut needed = BTreeSet::new();
     for value in program.constants.values() {
-      if let Constant::Str(s) = value {
-        layout.intern(s);
+      if !matches!(value, Constant::Float(_)) {
+        layout.intern(value);
       }
     }
     for func in &program.functions {
@@ -65,7 +65,7 @@ impl Layout {
     }
     // Function index zero is reserved for fd_write when present.
     let wasi = needed.contains(&Helper::Write);
-    let mut runtime = managed::runtime(wasi, false)?;
+    let mut runtime = managed::runtime(wasi, needed.contains(&Helper::Eval))?;
     let mut index = u32::from(wasi) + runtime.functions.len();
     // Rust's allocator owns the original memory and any pages it grows.
     // Reserve extra pages between the two for immutable package literals.
@@ -86,11 +86,12 @@ impl Layout {
     Ok((layout, runtime))
   }
 
-  fn intern(&mut self, s: &str) {
-    if !self.literals.contains_key(s) {
-      self.literals.insert(s.to_owned(), self.data.len() as i32);
-      self.data.extend((s.len() as u32).to_le_bytes());
-      self.data.extend_from_slice(s.as_bytes());
+  fn intern(&mut self, value: &Constant) {
+    if !self.literals.contains_key(value)
+      && let Some(bytes) = value.storage()
+    {
+      self.literals.insert(value.clone(), self.data.len() as i32);
+      self.data.extend(bytes);
       self.data.resize(self.data.len().next_multiple_of(4), 0);
     }
   }
@@ -115,9 +116,15 @@ impl Layout {
             continue;
           }
           Op::Str(s) => {
-            self.intern(s);
+            self.intern(&Constant::Str(s.clone()));
             continue;
           }
+          Op::Scalar(value) => {
+            self.intern(value);
+            continue;
+          }
+          Op::Apply(..) => Helper::Eval,
+          Op::BytesFromList(_) => Helper::Bytes,
           Op::ListWithCapacity(_) => Helper::List,
           Op::Index(..) => Helper::Index,
           Op::StrEqual(..) => Helper::Equal,
@@ -170,32 +177,98 @@ struct ModuleBuilder {
 
 impl ModuleBuilder {
   fn add(&mut self, name: &str, arity: usize, returns: bool, body: Function) -> u32 {
+    let signature = self.types.id(arity, returns);
+    self.add_typed(name, signature, body)
+  }
+
+  fn add_typed(&mut self, name: &str, signature: u32, body: Function) -> u32 {
     let index = self.imports.len() + self.functions.len();
     self.names.append(index, name);
-    self.functions.function(self.types.id(arity, returns));
+    self.functions.function(signature);
     self.code.function(&body);
     index
   }
 
-  fn wrapper(&mut self, name: &str, target: u32, params: &[Ty], result: &Ty, pin: u32) {
+  fn wrapper(&mut self, name: &str, target: u32, params: &[Ty], result: &Ty, layout: &Layout) {
     let returns = *result != Ty::Unit;
-    let mut body = Function::new([]);
+    let floats = params.contains(&Ty::Float);
+    let signature = if floats || *result == Ty::Float {
+      let external = |ty: &Ty| {
+        if *ty == Ty::Float {
+          ValType::F64
+        } else {
+          ValType::I32
+        }
+      };
+      let index = self.types.section.len();
+      self.types.section.ty().function(
+        params.iter().map(external),
+        returns.then(|| external(result)),
+      );
+      index
+    } else {
+      self.types.id(params.len(), returns)
+    };
+    let frame = params.len() as u32;
+    let boxed = frame + 1;
+    let mut body = Function::new([(if floats { 2 } else { 0 }, ValType::I32)]);
     let mut w = body.instructions();
+    if floats {
+      // Converting host f64s can collect before the callee enters. Keep
+      // earlier boxes in a wrapper frame until the call returns.
+      w.i32_const(frame as i32)
+        .call(layout.runtime["gc_enter"])
+        .local_set(frame);
+    }
     w.i32_const(0); // Empty closure environment for a package function.
     for (i, ty) in params.iter().enumerate() {
-      w.local_get(i as u32);
-      if *ty == Ty::Bool {
-        w.i32_eqz().i32_eqz();
+      let i = i as u32;
+      match ty {
+        Ty::Float => {
+          w.i32_const(8)
+            .call(layout.runtime["gc_atomic"])
+            .local_tee(boxed)
+            .local_get(i)
+            .f64_store(WORD);
+          w.local_get(frame).local_get(boxed).i32_store(MemArg {
+            offset: 4 * u64::from(i),
+            ..WORD
+          });
+          w.local_get(boxed);
+        }
+        Ty::Bool => {
+          w.local_get(i).i32_eqz().i32_eqz();
+        }
+        Ty::NoneType => {
+          w.local_get(i)
+            .if_(BlockType::Empty)
+            .unreachable()
+            .end()
+            .i32_const(0);
+        }
+        _ => {
+          w.local_get(i);
+        }
       }
     }
     w.call(target);
-    if !returns {
-      w.drop();
-    } else if !matches!(result, Ty::I32 | Ty::Bool) {
-      w.call(pin);
+    if floats {
+      w.call(layout.runtime["gc_leave"]);
+    }
+    match result {
+      Ty::Unit => {
+        w.drop();
+      }
+      Ty::Float => {
+        w.f64_load(WORD);
+      }
+      Ty::I32 | Ty::Bool | Ty::NoneType => {}
+      _ => {
+        w.call(layout.runtime["gc_pin"]);
+      }
     }
     w.end();
-    let index = self.add(name, params.len(), returns, body);
+    let index = self.add_typed(name, signature, body);
     self.exports.export(name, ExportKind::Func, index);
   }
 }
@@ -238,11 +311,7 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
       &format!("goo::{helper:?}"),
       helper.arity(),
       helper.returns(),
-      helper.body(
-        &layout.helpers,
-        layout.runtime["gc_atomic"],
-        layout.runtime["gc_object"],
-      ),
+      helper.body(&layout),
     );
     debug_assert_eq!(index, id);
   }
@@ -258,18 +327,12 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
         layout.user(id),
         &func.params,
         &func.result,
-        layout.runtime["gc_pin"],
+        &layout,
       );
     }
   }
   if let Some(entry) = program.entry {
-    b.wrapper(
-      "_start",
-      layout.user(entry),
-      &[],
-      &Ty::Unit,
-      layout.runtime["gc_pin"],
-    );
+    b.wrapper("_start", layout.user(entry), &[], &Ty::Unit, &layout);
   }
   for &name in goo_runtime::HOST_FUNCTIONS {
     b.exports
@@ -321,19 +384,26 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
   });
   let mut globals = runtime.globals;
   for (name, value) in &program.constants {
-    let word = match value {
-      Constant::Int(i) => *i,
-      Constant::Bool(b) => i32::from(*b),
-      Constant::Str(s) => layout.literals[s],
+    let (val_type, initializer) = match value {
+      Constant::Float(bits) => (ValType::F64, ConstExpr::f64_const(Ieee64::new(*bits))),
+      _ => {
+        let word = match value {
+          Constant::I32(i) => *i,
+          Constant::Bool(b) => i32::from(*b),
+          Constant::None => 0,
+          _ => layout.literals[value],
+        };
+        (ValType::I32, ConstExpr::i32_const(word))
+      }
     };
     b.exports.export(name, ExportKind::Global, globals.len());
     globals.global(
       GlobalType {
-        val_type: ValType::I32,
+        val_type,
         mutable: false,
         shared: false,
       },
-      &ConstExpr::i32_const(word),
+      &initializer,
     );
   }
   module

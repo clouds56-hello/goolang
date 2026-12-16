@@ -36,7 +36,8 @@ const MAX_NESTING: usize = 64;
 
 const KEYWORDS: &[&str] = &[
   "pub", "multi", "fn", "const", "type", "enum", "struct", "let", "mut", "return", "if", "else",
-  "match", "for", "in", "while", "break", "continue", "true", "false", "is",
+  "match", "for", "in", "while", "break", "continue", "true", "false", "True", "False", "None",
+  "is",
 ];
 
 impl<'s> Parser<'s> {
@@ -80,6 +81,15 @@ impl<'s> Parser<'s> {
     let ident = self.span().at(name.to_owned());
     self.pos += 1;
     Ok(ident)
+  }
+
+  fn type_or_variant(&mut self) -> Result<Ident> {
+    let span = self.span();
+    if self.eat("None") {
+      Ok(span.at("None".to_owned()))
+    } else {
+      self.ident()
+    }
   }
 
   fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
@@ -196,7 +206,7 @@ impl<'s> Parser<'s> {
       let generics = self.angle_list(Self::ident)?;
       self.expect("{")?;
       let variants = self.comma_list("}", |p| {
-        let variant = p.ident()?;
+        let variant = p.type_or_variant()?;
         let fields = if p.eat("(") {
           p.comma_list(")", Self::ty)?
         } else {
@@ -250,7 +260,7 @@ impl<'s> Parser<'s> {
         TypeKind::Tuple(params)
       }
     } else {
-      TypeKind::Named(self.ident()?.value, self.angle_list(Self::ty)?)
+      TypeKind::Named(self.type_or_variant()?.value, self.angle_list(Self::ty)?)
     };
     Ok(self.since(start).at(kind))
   }
@@ -402,7 +412,7 @@ impl<'s> Parser<'s> {
             break;
           }
           p.pos += 1;
-          let rhs = p.expr_bp(bp + 1, free)?;
+          let rhs = p.expr_bp(bp + u8::from(op != Binary::Pow), free)?;
           ExprKind::Binary(op, Box::new(lhs), Box::new(rhs))
         };
         p.grow(start)?;
@@ -436,8 +446,16 @@ impl<'s> Parser<'s> {
         self.pos += 1;
         ExprKind::Str(s)
       }
-      Token::Text("true" | "false") => {
-        let value = self.text() == "true";
+      Token::Literal(v) => {
+        self.pos += 1;
+        ExprKind::Literal(v)
+      }
+      Token::Text("None") => {
+        self.pos += 1;
+        ExprKind::Literal(goo_runtime::Scalar::None)
+      }
+      Token::Text("true" | "false" | "True" | "False") => {
+        let value = matches!(self.text(), "true" | "True");
         self.pos += 1;
         ExprKind::Bool(value)
       }
@@ -516,7 +534,7 @@ impl<'s> Parser<'s> {
         if free && self.eat("=>") {
           ExprKind::Lambda(vec![(name, None)], Box::new(self.expr()?))
         } else if self.eat("::") {
-          ExprKind::Variant(name, self.ident()?)
+          ExprKind::Variant(name, self.type_or_variant()?)
         } else if free && self.eat("{") {
           let fields = self.comma_list("}", |p| {
             let name = p.ident()?;
@@ -559,11 +577,16 @@ impl<'s> Parser<'s> {
     let kind = match self.token().clone() {
       Token::Text("-") => {
         self.pos += 1;
-        let Token::Int(n) = *self.token() else {
-          return Err(self.span().error("expected an integer"));
+        let kind = match self.token().clone() {
+          Token::Int(n) => PatternKind::Int(-n),
+          Token::Literal(v) if v.kind().numeric() => PatternKind::Literal(
+            v.apply(goo_runtime::Operation::Neg, None)
+              .map_err(|e| self.span().error(e))?,
+          ),
+          _ => return Err(self.span().error("expected a numeric literal")),
         };
         self.pos += 1;
-        PatternKind::Int(-n)
+        kind
       }
       Token::Int(n) => {
         self.pos += 1;
@@ -573,14 +596,22 @@ impl<'s> Parser<'s> {
         self.pos += 1;
         PatternKind::Str(s)
       }
-      Token::Text(s @ ("true" | "false")) => {
+      Token::Literal(v) => {
         self.pos += 1;
-        PatternKind::Bool(s == "true")
+        PatternKind::Literal(v)
+      }
+      Token::Text("None") => {
+        self.pos += 1;
+        PatternKind::Literal(goo_runtime::Scalar::None)
+      }
+      Token::Text(s @ ("true" | "false" | "True" | "False")) => {
+        self.pos += 1;
+        PatternKind::Bool(matches!(s, "true" | "True"))
       }
       _ => {
         let name = self.ident()?;
         if self.eat("::") {
-          let variant = self.ident()?;
+          let variant = self.type_or_variant()?;
           let bindings = if self.eat("(") {
             self.comma_list(")", Self::ident)?
           } else {
@@ -630,6 +661,7 @@ fn binary(s: &str) -> Option<(u8, Binary)> {
     "*" => (11, Mul),
     "/" => (11, Div),
     "%" => (11, Rem),
+    "**" => (12, Pow),
     _ => return None,
   })
 }

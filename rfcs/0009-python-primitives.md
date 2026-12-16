@@ -1,6 +1,6 @@
 # RFC 0009 · Python scalar values
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Language core](0002-language-core.md), [target interfaces](0003-targets.md), [constants](0006-public-constants.md) and [managed values](0008-managed-values.md)
 
@@ -44,8 +44,9 @@ missing 42
 - Plain integer literals in range still default to `i32`. Larger magnitudes infer `int`. A trailing `n` or an `int` context selects arbitrary precision even for small literals. Preserve `-2147483648` as a valid `i32`. `i32` retains the existing wrapping and truncating operators. Combine numeric operands in order of increasing precision and range of operations, `i32`, `int`, `float`, `complex`. Mixed comparisons retain the exact integer for comparison with a real value. Variables keep their declared types. Use explicit conversions when assigning across types. Booleans require explicit conversion to numbers.
 - Use decimal points and exponents for `float` and a trailing `j` for imaginary values. Use `b"..."` with ASCII characters and `\xHH` escapes for bytes. These extend Goolang's double-quoted syntax with [Python literal forms](https://docs.python.org/3.14/reference/lexical_analysis.html). Preserve range tokens, tuple projections and `//` comments.
 - Support arithmetic, equality and real ordering. `/` involving `int` produces a `float` when both operands are integers. `floor_div` rounds toward negative infinity. Remainder with `int` or `float` follows the divisor. Division by zero fails. `int` also supports unbounded bit operations and nonnegative shifts. `**` is right-associative integer exponentiation with a nonnegative exponent and an `int` result. `complex` supports `+`, `-`, `*`, `/`, equality, `.real`, `.imag` and `.conjugate()`.
-- Support explicit [numeric conversions](https://docs.python.org/3.14/library/functions.html), `bool`, `str`, `abs`, and checked `i32` conversion. Preserve lowercase boolean display. `bytes` supports addition, comparison, repetition, length, indexing, iteration and checked `get`. Byte elements and indexes use `i32`. Negative indexes fail. `str.encode()` and `bytes.decode()` convert strict UTF-8. Invalid input fails on both targets.
+- Support explicit [numeric conversions](https://docs.python.org/3.14/library/functions.html), `bool`, `str`, `abs`, and checked `i32` conversion. Preserve lowercase boolean display. `bytes` supports addition, comparison, repetition, length, indexing, iteration and checked `get`. Byte elements and indexes use `i32`. `bytes(xs)` checks that each `int` or `i32` list element fits an octet. Negative indexes fail. `str.encode()` and `bytes.decode()` convert strict UTF-8. Invalid input fails on both targets.
 - Type-check and fold pure scalar operations in constants using the same rules, independently of declaration order. Use the ordinary overload, pattern and union rules. `None` as a pattern can select the missing member of a union.
+- After an `if x is T` guard with exactly one continuing branch, an immutable local retains the narrowed type from that branch through the remainder of the block. This includes an early return on `None`. Mutable bindings retain their declared type. Projections come from the original binding even if a branch shadows its name.
 - Emit native CPython objects directly, using the appropriate [marshal representation](https://github.com/python/cpython/blob/3.14/Python/marshal.c). Keep the [WebAssembly interface](../docs/targets.md) self-contained and use managed storage for variable-size values. No source-level memory annotations are required.
 
 ## Alternatives and costs
@@ -59,3 +60,7 @@ Existing `i32` operations, range syntax and package rules stay intact. A formerl
 ## Verification
 
 Execute the guide and package-order permutations on both targets. Exercise negative and very large integers, real and imaginary values, mixed comparisons, byte escapes and decoding, singleton narrowing, primitive patterns, generic data, bad operands, arithmetic failures and checked conversions. Inspect Python types on import and call a pure WebAssembly library from independent hosts.
+
+## Decision and evidence
+
+Adopt explicit primitive types and preserve the existing fixed-width defaults. During verification a guard leaving the function on `None` still required a redundant `else`. The rules now retain the type of the sole continuing branch. [Primitive conformance tests](../tests/conformance/primitives.rs) exercise the guide, guard exits and failure cases. [Package permutations](../tests/order.rs) include forward references from primitive constructors. The [CPython](../tests/python.rs) and [Wasm](../tests/wasm.rs) suites check native exports. See the [guide](../docs/primitives.md) for conversions and the [target limits](../docs/targets.md#resource-behavior) for large values.

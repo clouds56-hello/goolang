@@ -9,6 +9,7 @@ enum Case {
   Bool(bool),
   Int(i32),
   Str(String),
+  Literal(Constant),
 }
 
 struct PatternTest<'a> {
@@ -25,6 +26,16 @@ impl Builder<'_, '_> {
       P::Int(n) if *subject == Ty::I32 => Case::Int(
         i32::try_from(*n).map_err(|_| pattern.span.error("integer outside the i32 range"))?,
       ),
+      P::Int(n) if *subject == Ty::Int => Case::Literal(Constant::Int((*n).into())),
+      P::Literal(Constant::None) if *subject == Ty::NoneType => Case::All,
+      P::Literal(Constant::None) if let Ty::Union(members) = subject => {
+        Case::Tag(members.binary_search(&Ty::NoneType).map_err(|_| {
+          pattern
+            .span
+            .error(format!("None is not a member of {subject}"))
+        })?)
+      }
+      P::Literal(value) if subject.scalar() == Some(value.kind()) => Case::Literal(value.clone()),
       P::Str(s) if *subject == Ty::Str => Case::Str(s.clone()),
       P::Bool(b) if *subject == Ty::Bool => Case::Bool(*b),
       P::Variant(name, variant, params) => {
@@ -82,6 +93,12 @@ impl Builder<'_, '_> {
       Case::Tag(tag) => (self.op(Op::Field(subject, 0)), self.op(Op::Int(tag as i32))),
       Case::Bool(b) => (subject, self.op(Op::Bool(b))),
       Case::Int(n) => (subject, self.op(Op::Int(n))),
+      Case::Literal(value) => {
+        let kind = value.kind();
+        let literal = self.literal(value);
+        let eq = Primitive::new(Operation::Eq, kind, Some(kind));
+        return self.op(Op::Apply(eq, subject, Some(literal.reg)));
+      }
       Case::Str(s) => {
         let literal = self.op(Op::Str(s));
         return self.op(Op::StrEqual(subject, literal));

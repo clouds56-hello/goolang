@@ -5,6 +5,7 @@ mod control;
 mod data;
 mod patterns;
 
+use crate::primitives::{self, integer, integer_hint, operand_hint};
 use crate::{
   Diagnostic, Package, Span,
   ir::{Code, Function, Inst, Op, Program, Reg},
@@ -12,6 +13,7 @@ use crate::{
   syntax::*,
   types::{Ty, TypeSize},
 };
+use goo_runtime::{Operation, Primitive};
 use std::collections::BTreeMap;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -276,11 +278,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       return Ok(binding.value);
     }
     if let Some(value) = self.env.constants.get(name) {
-      return Ok(match value {
-        Constant::Int(n) => self.value(Ty::I32, Op::Int(*n)),
-        Constant::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
-        Constant::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
-      });
+      return Ok(self.literal(value.clone()));
     }
     if let Some(ids) = self.env.by_name.get(name) {
       let sig = &self.env.functions[ids[0]];
@@ -297,6 +295,35 @@ impl<'p, 'a> Builder<'p, 'a> {
     Err(ident.span.error(format!("unknown name `{name}`")))
   }
 
+  fn literal(&mut self, value: Constant) -> Value {
+    let ty = Ty::from(value.kind());
+    let op = match value {
+      Constant::I32(n) => Op::Int(n),
+      Constant::Str(s) => Op::Str(s),
+      Constant::Bool(b) => Op::Bool(b),
+      Constant::None => Op::Unit,
+      value => Op::Scalar(value),
+    };
+    self.value(ty, op)
+  }
+
+  fn primitive(&mut self, op: Operation, a: Value, b: Option<Value>, span: Span) -> Result<Value> {
+    let invalid = || {
+      span.error(match &b {
+        Some(b) => format!("invalid operands for {op:?}: {} and {}", a.ty, b.ty),
+        None => format!("invalid operand for {op:?}: {}", a.ty),
+      })
+    };
+    let lhs = a.ty.scalar().ok_or_else(invalid)?;
+    let rhs = b
+      .as_ref()
+      .map(|v| v.ty.scalar().ok_or_else(invalid))
+      .transpose()?;
+    let operation = Primitive::new(op, lhs, rhs);
+    let ty = operation.result().ok_or_else(invalid)?;
+    Ok(self.value(ty.into(), Op::Apply(operation, a.reg, b.map(|v| v.reg))))
+  }
+
   fn expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Result<Value> {
     self.expr_at(expr, expected, false)
   }
@@ -304,24 +331,39 @@ impl<'p, 'a> Builder<'p, 'a> {
   // Only propagate tail position through expressions that forward the
   // enclosing function's result without doing any additional work.
   fn expr_at(&mut self, expr: &Expr, expected: Option<&Ty>, tail: bool) -> Result<Value> {
+    let value = self.lower_expr(expr, expected, tail)?;
+    self.coerce(value, expected, expr.span)
+  }
+
+  // Integer hints choose a literal width. Enforce the target type only at
+  // the boundary of the expression, so mixed operands retain their types.
+  fn lower_expr(&mut self, expr: &Expr, expected: Option<&Ty>, tail: bool) -> Result<Value> {
     use ExprKind as E;
     let span = expr.span;
     let value = match &expr.value {
-      E::Int(n) => self.value(
-        Ty::I32,
-        Op::Int(i32::try_from(*n).map_err(|_| span.error("integer outside the i32 range"))?),
-      ),
+      E::Int(n) => self.literal(integer(*n, expected, span)?),
+      E::Literal(v) => self.literal(v.clone()),
       E::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
       E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
       E::Var(ident) => self.read(ident)?,
       E::Block(block) => self.block(block, expected, tail)?,
-      E::Unary(Unary::Neg, e) if matches!(e.value, E::Int(2147483648)) => {
+      E::Unary(Unary::Neg, e)
+        if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
+      {
         self.value(Ty::I32, Op::Int(i32::MIN))
       }
       E::Unary(op, e) => {
-        let ty = if *op == Unary::Not { Ty::Bool } else { Ty::I32 };
-        let inner = self.expr(e, Some(&ty))?;
-        self.value(ty, Op::Unary(*op, inner.reg))
+        if let Some(operation) = op.primitive() {
+          let inner = self.lower_expr(e, operand_hint(e, expected), false)?;
+          if inner.ty == Ty::I32 {
+            self.value(Ty::I32, Op::Unary(*op, inner.reg))
+          } else {
+            self.primitive(operation, inner, None, span)?
+          }
+        } else {
+          let inner = self.expr(e, Some(&Ty::Bool))?;
+          self.value(Ty::Bool, Op::Unary(*op, inner.reg))
+        }
       }
       E::Binary(Binary::Pipe, lhs, rhs) => {
         let value = self.expr(lhs, None)?;
@@ -333,8 +375,8 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs)?,
       E::Binary(op, lhs, rhs) => {
-        let a = self.expr(lhs, None)?;
-        let b = self.expr(rhs, None)?;
+        let a = self.lower_expr(lhs, operand_hint(lhs, expected), false)?;
+        let b = self.lower_expr(rhs, operand_hint(rhs, expected), false)?;
         self.binary(*op, a, b, span)?
       }
       E::Call(callee, args) => {
@@ -360,12 +402,13 @@ impl<'p, 'a> Builder<'p, 'a> {
         match value.ty {
           Ty::List(elem) => self.value(*elem, Op::Index(value.reg, i.reg)),
           Ty::Str => self.value(Ty::Str, Op::StrIndex(value.reg, i.reg)),
+          Ty::Bytes => self.value(Ty::I32, Op::ByteIndex(value.reg, i.reg)),
           ty => return Err(base.span.error(format!("cannot index {ty}"))),
         }
       }
     };
     TypeSize::default().include(&value.ty, span)?;
-    self.coerce(value, expected, span)
+    Ok(value)
   }
 
   fn binary(&mut self, op: Binary, a: Value, b: Value, span: Span) -> Result<Value> {
@@ -376,12 +419,13 @@ impl<'p, 'a> Builder<'p, 'a> {
         a.ty, b.ty
       ))
     };
+    let operation = op.primitive().ok_or_else(invalid)?;
     if a.ty != b.ty {
-      return Err(invalid());
+      return self.primitive(operation, a, Some(b), span);
     }
     let ty = match (op, &a.ty) {
-      (Add, Ty::Str) => return Ok(self.value(Ty::Str, Op::Concat(a.reg, b.reg))),
-      (Eq | Ne, Ty::Str) => {
+      (Add, Ty::Str | Ty::Bytes) => return Ok(self.value(a.ty, Op::Concat(a.reg, b.reg))),
+      (Eq | Ne, Ty::Str | Ty::Bytes) => {
         let eq = self.value(Ty::Bool, Op::StrEqual(a.reg, b.reg));
         if op == Eq {
           return Ok(eq);
@@ -390,7 +434,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       (Eq | Ne, Ty::Bool | Ty::I32) | (Lt | Le | Gt | Ge, Ty::I32) => Ty::Bool,
       (Add | Sub | Mul | Div | Rem | BitAnd | BitOr | BitXor | Shl | Shr, Ty::I32) => Ty::I32,
-      _ => return Err(invalid()),
+      _ => return self.primitive(operation, a, Some(b), span),
     };
     Ok(self.value(ty, Op::Binary(op, a.reg, b.reg)))
   }

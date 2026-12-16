@@ -51,7 +51,7 @@ python3 examples/numbers/host.py
 
 The `.pyc` file contains a [PEP 552](https://peps.python.org/pep-0552/) unchecked hash header with a deterministic content identifier, then a serialized module code object. The [Rust assembler](../src/python/assembler.rs) handles version-specific instructions, cache words and long jumps. The [serializer](../src/python/marshal.rs) writes the code objects without invoking CPython. The relevant upstream references are CPython's [bytecode documentation](https://docs.python.org/3.14/library/dis.html) and [marshal implementation](https://github.com/python/cpython/blob/3.14/Python/marshal.c).
 
-Executing the file with a matching interpreter calls `main` once. Importing it only initializes the module. Call public functions positionally. The generated wrappers check the exact Python types of scalar arguments, so a boolean supplied to an `i32` parameter fails. Integer arguments wrap to 32 bits. Use well-formed Unicode strings and the declared layouts for aggregate arguments. Calls may raise Python exceptions for failed assertions, bounds errors and arithmetic traps. Tracebacks currently identify the function in `<goolang>`. Use `goo check` for source-level compiler diagnostics.
+Executing the file with a matching interpreter calls `main` once. Importing it only initializes the module. Call public functions positionally. The generated wrappers check the exact Python types of scalar arguments, so a boolean supplied to an `i32` parameter fails. Only `i32` parameters wrap host integers to 32 bits. `int` preserves the complete value. `float` and `complex` parameters require the matching Python type. `None` parameters accept only the singleton. Both `None` and unit map to Python `None` at the boundary. Use well-formed Unicode strings and the declared layouts for aggregate arguments. Calls may raise Python exceptions for failed assertions, bounds errors and arithmetic traps. Tracebacks currently identify the function in `<goolang>`. Use `goo check` for source-level compiler diagnostics.
 
 A “bad magic number” error usually means the bytecode and interpreter versions differ. Rebuild with the matching `--python-version`. Changing a file's extension cannot change its format.
 
@@ -69,8 +69,8 @@ Instantiating a module leaves the application idle. A program exports `_start()`
 | `goo_live()` | Count tracked objects including objects awaiting collection |
 | `goo_release(pointer)` | Drop one host reference to a returned value |
 | `goo_reset()` | Reclaim dynamic storage, invalidating all dynamic pointers |
-| `pub fn` | A function under its source name, with one word per parameter and zero or one result |
-| `pub const` | An immutable global containing a scalar word or static string pointer |
+| `pub fn` | A function under its source name, with one Wasm value per parameter and zero or one result |
+| `pub const` | An immutable global containing an `i32`, `f64` or static data pointer |
 
 Allocate host inputs with `goo_alloc`. Write a string's UTF-8 byte count at the returned address and its bytes at address + 4. Refresh buffer views after a call that might grow memory. An exported pointer to a managed result stays live until the host calls `goo_release` once per returned reference or resets the heap. Release the outer result only. Its nested objects stay live while reachable. Static pointers and `goo_alloc` buffers ignore release. Copy results before `goo_reset()`. Treat static data, including public string constants, as read-only. A trap skips normal cleanup. A host can reset the heap or instantiate a fresh module after a failed call.
 
@@ -81,6 +81,11 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | Goolang | WebAssembly | CPython |
 | --- | --- | --- |
 | `i32` | Signed word | `int` |
+| `int` | Pointer to byte count then signed, little-endian two's complement bytes | `int` |
+| `float` | Public `f64`, pointer to 8 bytes within aggregates | `float` |
+| `complex` | Pointer to two `f64` values, real then imaginary | `complex` |
+| `bytes` | Pointer to octet count then raw bytes | `bytes` |
+| `None` | Zero word | `None` |
 | `bool` | 0 or 1 | `bool` |
 | `()` | No public result, 0 in a value slot | `None` |
 | `str` | Pointer to byte count then UTF-8 bytes | `str` |
@@ -90,12 +95,16 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | Union | Pointer to tag then one payload word | Pair of tag and payload |
 | Function value | Pointer to table index then captures | Tuple of internal function and captures |
 
+All variable byte counts are unsigned 32-bit values. For example, `int` value `255` has a count of 2 followed by `ff 00`. The high zero byte keeps the integer positive. A `float` parameter or result crosses the host boundary directly, including public constants. Within a list, record or union it occupies one pointer slot. See the [native Python tests](../tests/python.rs) and [Wasm host tests](../tests/wasm.rs) for executable examples.
+
 Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` and `Err` use one. Union tags follow the sorted member types shown by `goo ir` for the corresponding signature. Closure layouts are internal to the compiled package. Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
 
 ## Resource behavior
 
-The WebAssembly backend packs calls with more than 999 arguments into an internal argument block. Public exports retain the one-word-per-parameter interface and therefore support up to 999 parameters. After reusing temporary slots, the backend rejects functions requiring 50,000 or more simultaneous local slots. A struct or a list can group a large set of inputs.
+The WebAssembly backend packs calls with more than 999 arguments into an internal argument block. Public exports retain the one-value-per-parameter interface and therefore support up to 999 parameters. After reusing temporary slots, the backend rejects functions requiring 50,000 or more simultaneous local slots. A struct or a list can group a large set of inputs.
 
-CPython collects native values. WebAssembly uses a non-moving mark-and-sweep collector. Every active call mirrors its registers in a root frame. Host buffers and retained results also keep objects alive. The collector follows potential pointers through aggregate fields, ignoring the contents of strings. An integer equal to an object address can delay collection. Allocations trigger collection when tracked bytes cross a threshold that adapts to the size of the live heap. Freed storage is reused within linear memory, which can grow up to 32,767 pages of 64 KiB. A host handling independent requests can use `goo_reset()` between requests.
+CPython collects native values. WebAssembly uses a non-moving mark-and-sweep collector. Every active call mirrors its registers in a root frame. Host buffers and retained results also keep objects alive. The collector follows potential pointers through aggregate fields, ignoring the payloads of strings, bytes and boxed numbers. An integer equal to an object address can delay collection. Allocations trigger collection when tracked bytes cross a threshold that adapts to the size of the live heap. Freed storage is reused within linear memory, which can grow up to 32,767 pages of 64 KiB. A host handling independent requests can use `goo_reset()` between requests.
+
+Scalar operations in the embedded evaluator have a 16 MiB data limit per computed value. Integer precision is independent of `i32` and is limited by available resources. CPython's configured [integer string conversion limit](https://docs.python.org/3/library/stdtypes.html#integer-string-conversion-length-limitation) can restrict decimal input and output of very large integers. Arithmetic and the binary constant format do not use decimal strings. Program execution preserves the interpreter's process settings.
 
 Both targets turn direct self tail calls and some mutually recursive tail calls with matching signatures into loops. This optimization handles trailing returns, conditional branches and tail-position match arms outside user loops. Other recursion uses the host stack. Traps fail the current invocation. Use `Option` and `Result` for recoverable outcomes.

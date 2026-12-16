@@ -86,6 +86,7 @@ pub enum Binary {
   Add,
   Sub,
   Mul,
+  Pow,
   Div,
   Rem,
   Shl,
@@ -107,6 +108,7 @@ pub enum Binary {
 #[derive(Clone, Debug)]
 pub enum ExprKind {
   Int(i64),
+  Literal(goo_runtime::Scalar),
   Bool(bool),
   Str(String),
   Var(Ident),
@@ -138,6 +140,7 @@ pub struct Arm {
 pub enum PatternKind {
   Bind(Ident),
   Int(i64),
+  Literal(goo_runtime::Scalar),
   Bool(bool),
   Str(String),
   Variant(Ident, Ident, Vec<Ident>),

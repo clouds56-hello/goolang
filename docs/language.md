@@ -46,7 +46,12 @@ Use two spaces per indentation level. Identifiers are case sensitive and may con
 | Type | Example | Meaning |
 | --- | --- | --- |
 | `i32` | `-42`, `1_000`, `0xff`, `0o17`, `0b101` | Signed 32-bit integer |
-| `bool` | `true`, `false` | Boolean |
+| `int` | `42n`, `1n << 100` | Arbitrary-precision signed integer |
+| `float` | `3.14`, `1e-6` | Binary64 real number |
+| `complex` | `3.0 + 4j` | Pair of binary64 components |
+| `bool` | `true`, `false`, `True`, `False` | Boolean |
+| `None` | `None` | Singleton missing value, also called `NoneType` |
+| `bytes` | `b"goo\x00"`, `bytes([0, 255])` | Immutable sequence of octets |
 | `str` | `"海🌙"` | Unicode string |
 | `()` | `()` | Unit, also the default result of a function |
 | `[T]` | `[2, 3, 5]` | Immutable list of one element type |
@@ -54,7 +59,9 @@ Use two spaces per indentation level. Identifiers are case sensitive and may con
 | `(A) => B` | `(n: i32) => n + 1` | Function value |
 | <code>A &#124; B</code> | <code>let id: i32 &#124; str = 3;</code> | One of several alternatives |
 
-Strings allow `\"`, `\\`, `\n`, `\r`, `\t`, `\0` and Unicode scalar escapes such as `\u{1F319}`. Indexing and `len` count Unicode scalars. A displayed grapheme may contain several scalars. Indices start at zero. Direct indexing traps outside the sequence. Use `get` when a missing element is expected.
+See [Python primitives](primitives.md) for conversions, literal inference and mixed arithmetic. Values are garbage collected. Passing an argument and capturing a variable in a closure both preserve the original value.
+
+Strings allow `\xHH`, `\"`, `\\`, `\n`, `\r`, `\t`, `\0` and Unicode scalar escapes such as `\u{1F319}`. Indexing and `len` count Unicode scalars. A displayed grapheme may contain several scalars. Indices start at zero. Direct indexing traps outside the sequence. Use `get` when a missing element is expected.
 
 ```rust
 fn main() {
@@ -87,28 +94,29 @@ fn sign(n: i32) -> str {
 }
 ```
 
-Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list or string. Integer ranges in `for` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
+Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string or byte sequence. Integer ranges in `for` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
 
-Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Function calls and allocation of records or lists are outside the constant expression grammar.
+Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
 
 ### Operators
 
-From highest to lowest precedence, operators group as follows. Binary operators in a row associate to the left.
+From highest to lowest precedence, operators group as follows. Binary operators associate to the left except for `**`, which associates to the right.
 
 | Operation | Operators |
 | --- | --- |
 | Calls, field access, indexing, propagation | `f(x)`, `x.name`, `x[0]`, `x?` |
+| Integer exponentiation | `**` |
 | Prefix operations | `-`, `!`, `~` |
 | Multiplication and division | `*`, `/`, `%` |
 | Addition and subtraction | `+`, `-` |
 | Shifts | `<<`, `>>` |
-| Integer comparison | `<`, `<=`, `>`, `>=` |
+| Ordering | `<`, `<=`, `>`, `>=` |
 | Equality and type test | `==`, `!=`, `is` |
 | Bitwise operations, in descending order | `&`, `^`, <code>&#124;</code> |
 | Short-circuit logic, in descending order | `&&`, <code>&#124;&#124;</code> |
 | Pipe | <code>&#124;&gt;</code> |
 
-Arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. Equality compares integers, booleans and strings of the same type. String `+` concatenates.
+With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. `**` always produces an `int`. Equality compares scalar values, including mixed numeric types. Use `+` for concatenation of strings or bytes and `*` for repetition.
 
 Operands and arguments evaluate left to right. The second operand of `&&` or `||` runs only when needed. Reassignment is a statement. It supports `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=` and `^=`.
 
@@ -139,7 +147,7 @@ fn main() {
 
 ## Unions and overloads
 
-A union stores a tag and one value. Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. A typed match arm such as `amount: i32 => amount` also extracts the payload.
+A union stores a tag and one value. Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. If one branch always exits, the other branch's type holds for the rest of that block. A typed match arm such as `amount: i32 => amount` also extracts the payload.
 
 ```rust
 type Credit = i32 | str;
@@ -182,18 +190,18 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 
 | Call | Behavior |
 | --- | --- |
-| `len(xs)`, `get(xs, i)` | Length and safe lookup on lists and strings |
+| `len(xs)`, `get(xs, i)` | Length and safe lookup on lists, strings and bytes |
 | `map(xs, f)` | A list containing each result |
 | `filter(xs, keep)` | A list containing the elements for which `keep` is true |
 | `fold(xs, initial, step)` | Left fold with `step(accumulator, element)` |
 | `any(xs, pred)`, `all(xs, pred)` | Stop once the answer is known. For empty inputs these return false and true respectively |
-| `sum(xs)` | Wrapping sum of a list of integers |
+| `sum(xs)` | Sum numeric elements, wrapping for `i32` |
 | `append(xs, x)` | Copy a list and append one element |
-| `str(x)` | Format an integer, boolean, string or unit |
+| `str(x)` | Format a scalar value or unit |
 | `print(...)`, `println(...)` | Write space-separated scalar values as UTF-8. The second form adds a newline |
 | `assert(condition)` | Fail immediately if the condition is false |
 
-`map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
+`map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
 
 ## Generics and recoverable failure
 
@@ -259,4 +267,4 @@ Run `goo test` for both targets, `goo test -t wasm` for one, or `goo test --filt
 
 ## Implementation limits
 
-The prototype diagnoses very deep syntax and expression trees at 64 levels. Expanded types have a depth limit of 128 and a size limit of 16,384 type nodes. A string constant can occupy up to 16 MiB, with 64 MiB total for a package's string constants. These limits concern the expanded values. A long chain of simple aliases works independently of declaration order. See [runtime limits](targets.md) for memory and recursion behavior.
+The prototype diagnoses very deep syntax and expression trees at 64 levels. Expanded types have a depth limit of 128 and a size limit of 16,384 type nodes. The compiler limits computed scalar data to 16 MiB per value and 64 MiB total per package. These limits concern the expanded values. A long chain of simple aliases works independently of declaration order. See [runtime limits](targets.md) for memory and recursion behavior.

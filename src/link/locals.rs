@@ -10,16 +10,24 @@ fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
     Inst::Set(dest, op) => {
       visit(dest);
       match op {
-        Op::Unit | Op::Int(_) | Op::Bool(_) | Op::Str(_) => (),
+        Op::Unit | Op::Int(_) | Op::Bool(_) | Op::Str(_) | Op::Scalar(_) => (),
+        Op::Apply(_, a, b) => {
+          visit(a);
+          if let Some(b) = b {
+            visit(b);
+          }
+        }
         Op::Copy(a)
         | Op::Unary(_, a)
         | Op::Field(a, _)
+        | Op::BytesFromList(a)
         | Op::Length(a)
         | Op::ListWithCapacity(a)
         | Op::StrLength(a)
         | Op::IntToStr(a) => visit(a),
         Op::Binary(_, a, b)
         | Op::Index(a, b)
+        | Op::ByteIndex(a, b)
         | Op::Concat(a, b)
         | Op::StrEqual(a, b)
         | Op::StrIndex(a, b)

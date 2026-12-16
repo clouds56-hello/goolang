@@ -1,6 +1,7 @@
 //! Static types used for name resolution, overload selection, and lowering.
 
 use crate::{Diagnostic, Span};
+use goo_runtime::Kind;
 use std::fmt::{self, Display};
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -10,6 +11,11 @@ pub enum Ty {
   Bool,
   I32,
   Str,
+  Int,
+  Float,
+  Complex,
+  Bytes,
+  NoneType,
   List(Box<Ty>),
   Tuple(Vec<Ty>),
   Struct(String, Vec<Ty>),
@@ -20,7 +26,36 @@ pub enum Ty {
   Param(usize),
 }
 
+impl From<Kind> for Ty {
+  fn from(kind: Kind) -> Self {
+    match kind {
+      Kind::I32 => Self::I32,
+      Kind::Bool => Self::Bool,
+      Kind::Str => Self::Str,
+      Kind::Int => Self::Int,
+      Kind::Float => Self::Float,
+      Kind::Complex => Self::Complex,
+      Kind::Bytes => Self::Bytes,
+      Kind::NoneType => Self::NoneType,
+    }
+  }
+}
+
 impl Ty {
+  pub(crate) fn scalar(&self) -> Option<Kind> {
+    Some(match self {
+      Self::I32 => Kind::I32,
+      Self::Bool => Kind::Bool,
+      Self::Str => Kind::Str,
+      Self::Int => Kind::Int,
+      Self::Float => Kind::Float,
+      Self::Complex => Kind::Complex,
+      Self::Bytes => Kind::Bytes,
+      Self::NoneType => Kind::NoneType,
+      _ => return None,
+    })
+  }
+
   pub(crate) fn tuple(fields: Vec<Ty>) -> Self {
     if fields.is_empty() {
       Self::Unit
@@ -66,6 +101,11 @@ impl Display for Ty {
       Self::Bool => write!(f, "bool"),
       Self::I32 => write!(f, "i32"),
       Self::Str => write!(f, "str"),
+      Self::Int => write!(f, "int"),
+      Self::Float => write!(f, "float"),
+      Self::Complex => write!(f, "complex"),
+      Self::Bytes => write!(f, "bytes"),
+      Self::NoneType => write!(f, "None"),
       Self::List(elem) => write!(f, "[{elem}]"),
       Self::Tuple(fields) => write!(
         f,

@@ -64,7 +64,8 @@ impl Builder<'_, '_> {
         let value = if let Some(op) = op {
           let a = self.read(name)?;
           let b = self.expr(rhs, None)?;
-          self.binary(*op, a, b, stmt.span)?
+          let result = self.binary(*op, a, b, stmt.span)?;
+          self.coerce(result, Some(&var.value.ty), stmt.span)?
         } else {
           self.expr(rhs, Some(&var.value.ty))?
         };
@@ -194,7 +195,7 @@ impl Builder<'_, '_> {
         b.emit(Inst::Set(cursor, Op::Binary(Binary::Add, cursor, size)));
         ch
       } else {
-        b.value(elem, Op::Index(seq.reg, next))
+        b.element(seq, elem, next)
       };
       b.emit(Inst::Set(next, Op::Binary(Binary::Add, next, step)));
       f(b, item)
@@ -255,9 +256,12 @@ impl Builder<'_, '_> {
       self.expr(cond, Some(&Ty::Bool))?
     };
     let result = self.new_reg();
+    let mut when_true = None;
+    let mut when_false = None;
     let (yes_body, yes_ty) = self.region(|b| {
       if let Some((name, reg, members, index)) = &narrow {
         let v = b.value(members[*index].clone(), Op::Field(*reg, 1));
+        when_true = Some(v.clone());
         b.bind(name, v, false);
       }
       let value = b.block(
@@ -276,7 +280,7 @@ impl Builder<'_, '_> {
     })?;
     let (no_body, no_ty) = self.region(|b| {
       if let Some((name, reg, members, index)) = &narrow
-        && no.is_some()
+        && (no.is_some() || yes_ty == Ty::Never)
       {
         let mut remaining = members.clone();
         remaining.remove(*index);
@@ -285,6 +289,7 @@ impl Builder<'_, '_> {
         } else {
           b.retag(*reg, members, &remaining)
         };
+        when_false = Some(v.clone());
         b.bind(name, v, false);
       }
       let value = if let Some(e) = no {
@@ -302,6 +307,20 @@ impl Builder<'_, '_> {
       Ok(value.ty)
     })?;
     self.emit(Inst::If(test.reg, yes_body, no_body));
+    // If only one branch reaches the continuation, its original immutable
+    // binding is still valid there. Retain that projection, never a name
+    // shadowed inside the branch or a mutable variable.
+    if let Some((name, ..)) = narrow {
+      let surviving = match (&yes_ty, &no_ty) {
+        (Ty::Never, Ty::Never) => None,
+        (Ty::Never, _) => when_false,
+        (_, Ty::Never) => when_true,
+        _ => None,
+      };
+      if let Some(value) = surviving {
+        self.bind(name, value, false);
+      }
+    }
     Ok(Value {
       reg: result,
       ty: if yes_ty == Ty::Never { no_ty } else { yes_ty },

@@ -11,6 +11,8 @@ const FLOOR_DIV: u32 = 2;
 const SHL: u32 = 3;
 const MUL: u32 = 5;
 const REM: u32 = 6;
+const POW: u32 = 8;
+const TRUE_DIV: u32 = 11;
 const OR: u32 = 7;
 const SHR: u32 = 9;
 const SUB: u32 = 10;
@@ -72,6 +74,17 @@ impl Builder {
         Inst::Set(dest, op) => {
           self.expression(op);
           self.asm.op(StoreFast, *dest);
+          if matches!(op, Op::Apply(p, ..) if p.op == goo_runtime::Operation::ToI32) {
+            for (limit, compare) in [(i32::MIN, LT), (i32::MAX, GT)] {
+              self.load(*dest);
+              self.int(i64::from(limit));
+              self.asm.op(CompareOp, compare);
+              let valid = self.asm.label();
+              self.asm.jump(PopJumpIfFalse, valid);
+              self.raise("$OverflowError", "integer outside the i32 range");
+              self.asm.mark(valid);
+            }
+          }
         }
         Inst::If(test, yes, no) => {
           self.load(*test);
@@ -126,6 +139,8 @@ impl Builder {
       Op::Bool(b) => self.literal(Literal::Bool(*b)),
       Op::Int(i) => self.int(i64::from(*i)),
       Op::Str(s) => self.text(s),
+      Op::Scalar(v) => self.scalar(v),
+      Op::Apply(p, a, b) => self.primitive(p.op, *a, *b),
       Op::Copy(reg) => self.load(*reg),
       Op::Unary(op, r) => {
         self.load(*r);
@@ -159,7 +174,7 @@ impl Builder {
       Op::Pack(fields) => self.pack(fields, 0),
       Op::Field(value, index) => self.field(*value, *index),
       Op::ListWithCapacity(_) => self.asm.op(BuildList, 0),
-      Op::Index(xs, index) | Op::StrIndex(xs, index) => {
+      Op::Index(xs, index) | Op::StrIndex(xs, index) | Op::ByteIndex(xs, index) => {
         self.load(*index);
         self.int(0);
         self.asm.op(CompareOp, LT);
@@ -187,10 +202,103 @@ impl Builder {
         self.pair(*a, *b);
         self.asm.op(CompareOp, EQ);
       }
+      Op::BytesFromList(r) => {
+        self.global("$bytes", true);
+        self.load(*r);
+        self.asm.op(Call, 1);
+      }
       Op::IntToStr(r) => {
         self.global("$str", true);
         self.load(*r);
         self.asm.op(Call, 1);
+      }
+    }
+  }
+
+  // CPython already implements the unbounded and mixed numeric cases.
+  // These instructions deliberately skip the i32 wrapping sequence.
+  fn primitive(&mut self, op: goo_runtime::Operation, a: Reg, b: Option<Reg>) {
+    use goo_runtime::Operation::*;
+    match op {
+      Neg | Invert => {
+        self.load(a);
+        self.asm.op(
+          if op == Neg {
+            UnaryNegative
+          } else {
+            UnaryInvert
+          },
+          0,
+        );
+      }
+      ToInt | ToI32 | ToBool | ToFloat | ToComplex | ToBytes | ToStr | Abs => {
+        let name = match op {
+          ToInt | ToI32 => "$int",
+          ToBool => "$bool",
+          ToFloat => "$float",
+          ToComplex => "$complex",
+          ToBytes => "$bytes",
+          ToStr => "$str",
+          Abs => "$abs",
+          _ => unreachable!(),
+        };
+        self.global(name, true);
+        self.load(a);
+        if let Some(b) = b {
+          self.load(b);
+        }
+        self.asm.op(Call, 1 + u32::from(b.is_some()));
+      }
+      Real | Imag => {
+        self.load(a);
+        self.attr(if op == Real { "real" } else { "imag" });
+      }
+      Conjugate | Encode | Decode | Hex => {
+        self.callable(|f| {
+          f.load(a);
+          f.attr(match op {
+            Encode => "encode",
+            Decode => "decode",
+            Hex => "hex",
+            _ => "conjugate",
+          });
+        });
+        self.asm.op(Call, 0);
+      }
+      _ => {
+        let b = b.unwrap();
+        if op == Pow {
+          self.load(b);
+          self.int(0);
+          self.asm.op(CompareOp, LT);
+          let valid = self.asm.label();
+          self.asm.jump(PopJumpIfFalse, valid);
+          self.raise("$ValueError", "negative integer exponent");
+          self.asm.mark(valid);
+        }
+        let (instruction, argument) = match op {
+          Add => (BinaryOp, ADD),
+          Sub => (BinaryOp, SUB),
+          Mul => (BinaryOp, MUL),
+          Div => (BinaryOp, TRUE_DIV),
+          FloorDiv => (BinaryOp, FLOOR_DIV),
+          Rem => (BinaryOp, REM),
+          Pow => (BinaryOp, POW),
+          Shl => (BinaryOp, SHL),
+          Shr => (BinaryOp, SHR),
+          BitAnd => (BinaryOp, AND),
+          BitOr => (BinaryOp, OR),
+          BitXor => (BinaryOp, XOR),
+          Eq => (CompareOp, EQ),
+          Ne => (CompareOp, NE),
+          Gt => (CompareOp, GT),
+          Ge => (CompareOp, GE),
+          Lt => (CompareOp, LT),
+          Le => (CompareOp, LE),
+          _ => unreachable!(),
+        };
+        self.pair(a, b);
+        self.asm.op(instruction, argument);
       }
     }
   }

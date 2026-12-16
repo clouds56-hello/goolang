@@ -8,6 +8,10 @@ pub(super) enum Literal {
   None,
   Bool(bool),
   Int(i64),
+  Long(bool, Vec<u16>),
+  Float(u64),
+  Complex(u64, u64),
+  Bytes(Vec<u8>),
   Text(String),
 }
 
@@ -86,6 +90,24 @@ impl Writer {
         Constant::Data(Literal::None) => self.0.push(b'N'),
         Constant::Data(Literal::Bool(b)) => self.0.push(if *b { b'T' } else { b'F' }),
         Constant::Data(Literal::Int(n)) => self.integer(*n),
+        Constant::Data(Literal::Long(negative, digits)) => {
+          self.0.push(b'l');
+          let count = i32::try_from(digits.len()).map_err(|_| "too many integer digits")?;
+          self.number(if *negative { -count } else { count } as u32);
+          for digit in digits {
+            self.0.extend(digit.to_le_bytes());
+          }
+        }
+        Constant::Data(Literal::Float(bits)) => {
+          self.0.push(b'g');
+          self.0.extend(bits.to_le_bytes());
+        }
+        Constant::Data(Literal::Complex(re, im)) => {
+          self.0.push(b'y');
+          self.0.extend(re.to_le_bytes());
+          self.0.extend(im.to_le_bytes());
+        }
+        Constant::Data(Literal::Bytes(bytes)) => self.bytes(bytes)?,
         Constant::Data(Literal::Text(s)) => self.text(s)?,
         Constant::Function(func) => self.code(func)?,
       }

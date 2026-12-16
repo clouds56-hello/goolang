@@ -49,9 +49,15 @@ fn permuting_declarations_preserves_every_artifact() {
       let values: [Value] = [1, "ab"];
       values |> map(v => weight(Reading::Present(Boxed { value: v })) + bonus) |> sum
     }"#,
-    "#[test] fn totals() { assert(total() == 15); }",
+    "#[test] fn totals() { assert(total() == 15 && number(None) == MAG); }",
     "#[test] fn even_zero() { assert(even(0)); }",
     "fn unused<T>(v: T) -> T { v }",
+    "pub const DECIMAL: float = float(MAG) / 2;",
+    "const MAG: int = 2n ** 100 + START;",
+    "pub const VECTOR: complex = complex(DECIMAL, -2.5);",
+    "pub const RAW: bytes = LABEL.encode();",
+    "pub const MISSING: NoneType = None;",
+    "pub fn number(x: int | None) -> int { match x { None => MAG, v: int => v + MAG } }",
   ];
   let expected = artifacts(&Package::single(items.join("\n")));
   let mut seed = 0x1467_d31d_u32;

@@ -22,6 +22,7 @@ mod lexer;
 mod link;
 pub mod package;
 mod parser;
+mod primitives;
 pub mod syntax;
 
 pub use diagnostic::{Diagnostic, Span, Spanned};

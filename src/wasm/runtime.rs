@@ -2,7 +2,6 @@
 //! linear memory. Strings store a byte length followed by their UTF-8 bytes.
 
 use super::{BYTE, WORD};
-use std::collections::BTreeMap;
 use wasm_encoder::{BlockType::Empty, Function, InstructionSink, ValType::I32};
 
 pub(super) const MAX_PAGES: u64 = 32767;
@@ -11,6 +10,8 @@ const LIMIT: i32 = (MAX_PAGES * 65536) as i32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Helper {
   Write,
+  Eval,
+  Bytes,
   ToStr,
   Equal,
   Concat,
@@ -26,6 +27,7 @@ pub(super) enum Helper {
 impl Helper {
   pub fn arity(self) -> usize {
     match self {
+      Self::Eval => 3,
       Self::Equal | Self::Concat | Self::StrIndex | Self::Index | Self::Push => 2,
       _ => 1,
     }
@@ -35,18 +37,43 @@ impl Helper {
     !matches!(self, Self::Write | Self::Push)
   }
 
-  pub fn body(self, ids: &BTreeMap<Self, u32>, alloc: u32, object: u32) -> Function {
+  pub fn body(self, layout: &super::Layout) -> Function {
+    let ids = &layout.helpers;
+    let alloc = layout.runtime["gc_atomic"];
     let locals = match self {
+      Self::Eval => 1,
       Self::Equal | Self::Scalar | Self::StrIndex => 2,
       Self::List => 1,
       Self::Write | Self::Concat | Self::StrLength => 3,
-      Self::ToStr => 4,
+      Self::ToStr | Self::Bytes => 4,
       Self::Width | Self::Index | Self::Push => 0,
     };
-    let mut body = Function::new([(locals, I32)]);
+    let ty = if self == Self::Eval {
+      wasm_encoder::ValType::I64
+    } else {
+      I32
+    };
+    let mut body = Function::new([(locals, ty)]);
     let out = &mut body.instructions();
     match self {
+      Self::Eval => {
+        // The upper word distinguishes success (including a zero result)
+        // from a failed conversion, undefined arithmetic or invalid UTF-8.
+        out
+          .local_get(0)
+          .local_get(1)
+          .local_get(2)
+          .call(layout.runtime["gc_eval"])
+          .local_tee(3)
+          .i64_eqz()
+          .if_(Empty)
+          .unreachable()
+          .end()
+          .local_get(3)
+          .i32_wrap_i64();
+      }
       Self::Write => write(out),
+      Self::Bytes => bytes(out, alloc),
       Self::ToStr => to_str(out, alloc),
       Self::Equal => equal(out),
       Self::Concat => concat(out, alloc),
@@ -54,7 +81,7 @@ impl Helper {
       Self::StrLength => str_length(out, ids[&Self::Width]),
       Self::Scalar => scalar(out, ids[&Self::Width], alloc),
       Self::StrIndex => str_index(out, ids[&Self::Width], ids[&Self::Scalar]),
-      Self::List => list(out, object),
+      Self::List => list(out, layout.runtime["gc_object"]),
       Self::Index => index(out),
       Self::Push => push(out),
     }
@@ -214,4 +241,21 @@ fn push(w: &mut InstructionSink<'_>) {
   w.local_get(0).local_get(0).i32_load(WORD).i32_const(1).i32_add().i32_store(WORD);
   w.local_get(0).local_get(0).i32_load(WORD).i32_const(2).i32_shl().i32_add()
     .local_get(1).i32_store(WORD);
+}
+
+#[rustfmt::skip]
+fn bytes(w: &mut InstructionSink<'_>, alloc: u32) {
+  // 0 list, 1 length, 2 byte string, 3 cursor, 4 octet
+  w.local_get(0).i32_load(WORD).local_tee(1).i32_const(4).i32_add()
+    .call(alloc).local_tee(2).local_get(1).i32_store(WORD);
+  w.block(Empty).loop_(Empty)
+    .local_get(3).local_get(1).i32_ge_u().br_if(1)
+    .local_get(0).local_get(3).i32_const(2).i32_shl().i32_add()
+    .i32_load(wasm_encoder::MemArg { offset: 4, ..WORD })
+    .local_tee(4).i32_const(255).i32_gt_u().if_(Empty).unreachable().end()
+    .local_get(2).local_get(3).i32_add().local_get(4)
+    .i32_store8(wasm_encoder::MemArg { offset: 4, ..BYTE })
+    .local_get(3).i32_const(1).i32_add().local_set(3).br(0)
+  .end().end();
+  w.local_get(2);
 }

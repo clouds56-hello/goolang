@@ -32,7 +32,13 @@ impl<'a> Dependencies<'a> {
     while let Some(e) = work.pop() {
       match &e.value {
         ExprKind::Var(ident) => refs.push((&ident.value, e.span)),
-        ExprKind::Unary(_, inner) => work.push(inner),
+        ExprKind::Unary(_, inner) | ExprKind::Field(inner, _) => work.push(inner),
+        ExprKind::Call(callee, args) => {
+          work.extend(args);
+          if let ExprKind::Field(base, _) = &callee.value {
+            work.push(base);
+          }
+        }
         ExprKind::Binary(_, lhs, rhs) => {
           work.push(rhs);
           work.push(lhs);

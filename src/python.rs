@@ -46,6 +46,9 @@ fn emit_module(
   for builtin in [
     "abs",
     "bool",
+    "bytes",
+    "complex",
+    "float",
     "getattr",
     "int",
     "len",
@@ -55,11 +58,16 @@ fn emit_module(
     "IndexError",
     "OverflowError",
     "TypeError",
+    "ValueError",
   ] {
     module.load_name(builtin);
     module.store_name(&format!("${builtin}"));
   }
 
+  module.callable(|m| m.load_name("type"));
+  module.literal(Literal::None);
+  module.asm.op(Call, 1);
+  module.store_name("$NoneType");
   module.int(0);
   module.literal(Literal::None);
   let sys = module.name("sys");
@@ -68,12 +76,7 @@ fn emit_module(
   module.define("$write", emit::write_function(version)?);
 
   for (name, value) in &program.constants {
-    use crate::resolve::Constant as Scalar;
-    match value {
-      Scalar::Int(i) => module.int(i64::from(*i)),
-      Scalar::Bool(b) => module.literal(Literal::Bool(*b)),
-      Scalar::Str(text) => module.text(text),
-    }
+    module.scalar(value);
     module.store_name(name);
   }
   for (id, function) in program.functions.iter().enumerate() {
@@ -130,7 +133,11 @@ fn wrapper(function: &Function, internal: &str, version: Version) -> Result<Code
   let mut f = Builder::new(version, &function.name, count, count, false);
   for (i, ty) in function.params.iter().enumerate() {
     let expected = match ty {
-      Ty::I32 => "$int",
+      Ty::I32 | Ty::Int => "$int",
+      Ty::Float => "$float",
+      Ty::Complex => "$complex",
+      Ty::Bytes => "$bytes",
+      Ty::NoneType => "$NoneType",
       Ty::Bool => "$bool",
       Ty::Str => "$str",
       _ => continue,
@@ -248,6 +255,41 @@ impl Builder {
   fn literal(&mut self, value: Literal) {
     let id = self.constant(value);
     self.asm.op(LoadConst, id);
+  }
+
+  fn scalar(&mut self, value: &goo_runtime::Scalar) {
+    use goo_runtime::Scalar as S;
+    match value {
+      S::None => self.literal(Literal::None),
+      S::I32(n) => self.int(i64::from(*n)),
+      S::Bool(b) => self.literal(Literal::Bool(*b)),
+      S::Str(s) => self.text(s),
+      S::Float(bits) => self.literal(Literal::Float(*bits)),
+      S::Complex(re, im) => self.literal(Literal::Complex(*re, *im)),
+      S::Bytes(bytes) => self.literal(Literal::Bytes(bytes.clone())),
+      S::Int(n) => {
+        // CPython marshals arbitrary integers in little-endian 15-bit
+        // digits. Pack bytes once, without decimal formatting or parsing.
+        let count = n.bits().div_ceil(15) as usize;
+        let mut digits = Vec::with_capacity(count);
+        let mut bits = 0u32;
+        let mut available = 0;
+        for byte in n.to_bytes_le().1 {
+          bits |= u32::from(byte) << available;
+          available += 8;
+          if available >= 15 {
+            digits.push((bits & 0x7fff) as u16);
+            bits >>= 15;
+            available -= 15;
+          }
+        }
+        if bits != 0 {
+          digits.push(bits as u16);
+        }
+        debug_assert_eq!(digits.len(), count);
+        self.literal(Literal::Long(n < &0.into(), digits));
+      }
+    }
   }
 
   fn int(&mut self, n: i64) {

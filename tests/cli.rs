@@ -296,7 +296,14 @@ fn library_and_rfc_tests() {
   );
   assert!(!root.join("build").exists());
   let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
-  assert!(success(&examples, &["test", "numbers"]).contains("2 passed, 0 failed"));
+  for package in ["numbers", "primitives.goo"] {
+    assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));
+  }
+  both(
+    &examples,
+    "primitives.goo",
+    "1267650600228229401496703205376 1267650600228229401496703205377\n(3+4j) 5.0 (3-4j)\n00ffe6b5b7 255 5\nmissing 42\n",
+  );
 }
 
 #[test]
@@ -313,10 +320,14 @@ fn readme_and_language_guide_examples() {
     "too short\n5\n",
     "value 7\nnegative\n",
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n",
+    "4000000000 1267650600228229401496703205376\n-2 -3.5 -3 2\n3.0 4.0 (3-4j) 5.0\n",
+    "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",
+    "missing 0 9\nfalse true false false\n",
   ];
   let snippets = [
     include_str!("../README.md"),
     include_str!("../docs/language.md"),
+    include_str!("../docs/primitives.md"),
   ]
   .iter()
   .flat_map(|doc| doc.split("```rust\n").skip(1))

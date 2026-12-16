@@ -274,3 +274,53 @@ fn tracing_reclaims_temporaries_and_retains_host_results() {
     );
   }
 }
+
+#[test]
+fn primitive_library_calls_are_portable_and_managed() {
+  for engine in ["node", "bun"] {
+    host(
+      binary(include_str!("fixtures/primitives.goo")),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const mod = new WebAssembly.Module(bytes)
+      assert.deepEqual(WebAssembly.Module.imports(mod), [])
+      const api = new WebAssembly.Instance(mod).exports
+      const view = () => new DataView(api.memory.buffer)
+      const data = p => new Uint8Array(api.memory.buffer, p + 4, view().getUint32(p, true))
+      const integer = p => {
+        const bytes = data(p)
+        let n = 0n
+        for (let i = bytes.length - 1; i >= 0; i--) n = (n << 8n) | BigInt(bytes[i])
+        return BigInt.asIntN(bytes.length * 8, n)
+      }
+      assert.equal(api.PI.value, Math.PI)
+      assert.equal(api.halfway(0.5, 3.0), 1.75)
+      assert.equal(api.NOTHING.value, 0)
+      assert.equal(api.absent(0), 0)
+      assert.equal(integer(api.BIG.value), 2n ** 100n + 7n)
+      assert.equal(integer(api.NEG.value), -(2n ** 100n + 7n))
+      const square = api.square(api.NEG.value)
+      const sample = api.scale(api.SAMPLE.value, 4.5)
+      const wrapped = api.wrap(api.PAYLOAD.value)
+      for (let i = 0; i < 12000; i++) assert.equal(api.halfway(i, i+1), i+0.5)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 3)
+      assert.equal(integer(square), (2n ** 100n + 7n) ** 2n)
+      assert.equal(view().getFloat64(sample, true), 9)
+      assert.equal(view().getFloat64(sample + 8, true), -1.125)
+      assert.deepEqual(Array.from(data(wrapped)), [91, 255, 0, 207, 128, 93])
+      for (const p of [square, sample, wrapped]) api.goo_release(p)
+      assert.equal(api.goo_collect(), 3)
+      assert.equal(api.goo_live(), 0)
+      assert.throws(() => api.narrow(api.BIG.value), WebAssembly.RuntimeError)
+      api.goo_reset()
+      assert.throws(() => api.absent(1), WebAssembly.RuntimeError)
+      api.goo_reset()
+      assert.equal(integer(api.BIG.value), 2n ** 100n + 7n)
+      assert.equal(api.halfway(-5.0, 10.0), 2.5)
+    "#,
+    );
+  }
+}

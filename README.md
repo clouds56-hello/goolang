@@ -25,7 +25,7 @@ The design starts with Rust's typed signatures, block expressions, enums, patter
 
 ## Try it
 
-From this checkout, build with a recent stable Rust toolchain supporting the 2024 edition. The `export` below adds the local binary to this shell.
+From this checkout, build with a recent stable Rust toolchain supporting the 2024 edition. The compiler embeds a managed runtime built for `wasm32-unknown-unknown`. The `export` below adds the local binary to this shell.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -73,6 +73,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | Example | Try it | Focus |
 | --- | --- | --- |
 | [Hello](examples/hello.goo) | `goo run examples/hello.goo` | A single source file |
+| [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |
 | [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generics, function values and Unicode |
 | [Checkout](examples/checkout) | `goo run examples/checkout` | Pipelines, overloads, unions and match guards |
@@ -83,6 +84,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 
 This is a working prototype. Packages have a shared namespace and support local members. External package dependencies remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
+- [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.
 - The [target guide](docs/targets.md) describes the two artifact formats, host interfaces and runtime limits.
 - The [compiler guide](docs/compiler.md) explains the implementation and verification commands.

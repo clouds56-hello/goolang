@@ -2,22 +2,22 @@ use super::*;
 
 impl Builder<'_, '_> {
   pub(super) fn builtin(name: &str) -> bool {
-    matches!(
-      name,
-      "print"
-        | "println"
-        | "str"
-        | "assert"
-        | "len"
-        | "get"
-        | "map"
-        | "filter"
-        | "fold"
-        | "any"
-        | "all"
-        | "sum"
-        | "append"
-    )
+    primitives::builtin(name).is_some()
+      || matches!(
+        name,
+        "print"
+          | "println"
+          | "assert"
+          | "len"
+          | "get"
+          | "map"
+          | "filter"
+          | "fold"
+          | "any"
+          | "all"
+          | "sum"
+          | "append"
+      )
   }
 
   pub(super) fn builtin_call(
@@ -46,18 +46,70 @@ impl Builder<'_, '_> {
       }
       return Ok(self.unit());
     }
+    let argc = args.len() + usize::from(prefix.is_some());
+    if let Some(op) = primitives::builtin(name) {
+      if argc == 0
+        && let Some(kind) = primitives::constructor(name)
+      {
+        return Ok(self.literal(kind.default_value()));
+      }
+      let required = match op {
+        Operation::ToComplex if argc == 2 => 2,
+        Operation::FloorDiv | Operation::Pow => 2,
+        _ => 1,
+      };
+      arity(span, argc, required)?;
+      let mut args = args.iter();
+      let a = match prefix {
+        Some(value) => value,
+        None => {
+          let arg = args.next().unwrap();
+          let empty = matches!(&arg.value, ExprKind::List(xs) if xs.is_empty());
+          let hint = (op == Operation::ToBytes && empty).then(|| Ty::list(Ty::I32));
+          self.expr(arg, hint.as_ref())?
+        }
+      };
+      if op == Operation::ToBytes
+        && let Ty::List(elem) = &a.ty
+      {
+        let items = match **elem {
+          Ty::I32 => a.reg,
+          Ty::Int => {
+            let len = self.op(Op::Length(a.reg));
+            let dest = self.op(Op::ListWithCapacity(len));
+            self.for_elements(&a, Ty::Int, len, |b, x| {
+              let byte = b.primitive(Operation::ToI32, x, None, span)?;
+              b.emit(Inst::Push(dest, byte.reg));
+              Ok(())
+            })?;
+            dest
+          }
+          _ => return Err(span.error("bytes requires integer elements")),
+        };
+        return Ok(self.value(Ty::Bytes, Op::BytesFromList(items)));
+      }
+      if op == Operation::ToStr {
+        return self.stringify(a, span);
+      }
+      if op == Operation::ToBool && matches!(a.ty, Ty::List(_)) {
+        let len = self.op(Op::Length(a.reg));
+        let zero = self.op(Op::Int(0));
+        return Ok(self.value(Ty::Bool, Op::Binary(Binary::Ne, len, zero)));
+      }
+      let b = args.next().map(|e| self.expr(e, None)).transpose()?;
+      return self.primitive(op, a, b, span);
+    }
     let count = match name {
       "get" | "map" | "filter" | "any" | "all" | "append" => 2,
       "fold" => 3,
       _ => 1,
     };
-    arity(span, args.len() + usize::from(prefix.is_some()), count)?;
+    arity(span, argc, count)?;
     let (value, rest) = match prefix {
       Some(v) => (v, args),
       None => (self.expr(&args[0], None)?, &args[1..]),
     };
     match name {
-      "str" => self.stringify(value, span),
       "assert" => {
         let test = self.coerce(value, Some(&Ty::Bool), span)?;
         self.emit(Inst::If(
@@ -80,6 +132,10 @@ impl Builder<'_, '_> {
       Ty::Str => v,
       Ty::I32 => self.value(Ty::Str, Op::IntToStr(v.reg)),
       Ty::Unit => self.value(Ty::Str, Op::Str("()".into())),
+      Ty::NoneType => self.value(Ty::Str, Op::Str("None".into())),
+      Ty::Int | Ty::Float | Ty::Complex | Ty::Bytes => {
+        return self.primitive(Operation::ToStr, v, None, span);
+      }
       Ty::Bool => {
         let reg = self.new_reg();
         self.emit(Inst::If(
@@ -198,12 +254,13 @@ impl Builder<'_, '_> {
         Ok(acc)
       }
       "sum" => {
-        if elem != Ty::I32 {
-          return Err(span.error("sum requires a list of i32"));
-        }
-        let acc = self.value(Ty::I32, Op::Int(0));
+        let Some(kind) = elem.scalar().filter(|k| k.numeric()) else {
+          return Err(span.error("sum requires numeric elements"));
+        };
+        let acc = self.literal(kind.default_value());
         self.for_elements(&seq, elem, len, |b, v| {
-          b.emit(Inst::Set(acc.reg, Op::Binary(Binary::Add, acc.reg, v.reg)));
+          let next = b.binary(Binary::Add, acc.clone(), v, span)?;
+          b.emit(Inst::Set(acc.reg, Op::Copy(next.reg)));
           Ok(())
         })?;
         Ok(acc)

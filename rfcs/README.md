@@ -27,4 +27,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0006](0006-public-constants.md) | Public scalar constants | Implemented |
 | [0007](0007-union-dispatch.md) | Union conversion and overload selection | Implemented |
 | [0008](0008-managed-values.md) | Automatic memory management | Implemented |
-| [0009](0009-python-primitives.md) | Python scalar values | Proposed |
+| [0009](0009-python-primitives.md) | Python scalar values | Implemented |

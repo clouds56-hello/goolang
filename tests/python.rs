@@ -168,3 +168,75 @@ assert constants.abs == -42
   );
   assert!(run.stdout.is_empty());
 }
+
+#[test]
+fn primitive_exports_are_exact_native_python_values() {
+  let dir = tempdir().unwrap();
+  fs::write(
+    dir.path().join("values.pyc"),
+    compile(include_str!("fixtures/primitives.goo")),
+  )
+  .unwrap();
+  let run = Command::new(python::interpreter())
+    .current_dir(dir.path())
+    .args([
+      "-I",
+      "-S",
+      "-c",
+      r#"
+import importlib.util, math
+spec = importlib.util.spec_from_file_location("values", "values.pyc")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+for value, expected in (
+  (m.BIG, 2**100 + 7),
+  (m.NEG, -(2**100 + 7)),
+  (m.PI, math.pi),
+  (m.SAMPLE, 2-0.25j),
+  (m.PAYLOAD, b"\xff\x00\xcf\x80"),
+  (m.NOTHING, None),
+  (m.square(-(2**5000)), 2**10000),
+  (m.halfway(1.0, 2.0), 1.5),
+  (m.scale(-2+3j, -4.5), 9-13.5j),
+  (m.wrap(b"\xff\x00"), b"[\xff\x00]"),
+  (m.absent(None), None),
+  (m.identity(True), True),
+  (m.text("世界"), "世界"),
+):
+  assert type(value) is type(expected)
+  assert value == expected
+for fn, args in (
+  (m.square, [True]),
+  (m.square, [3.0]),
+  (m.halfway, [3, 1.0]),
+  (m.scale, [3.0, 1.0]),
+  (m.wrap, [bytearray(b"abc")]),
+  (m.wrap, ["abc"]),
+  (m.absent, [0]),
+  (m.identity, [1]),
+  (m.text, [b"abc"]),
+):
+  try:
+    fn(*args)
+  except TypeError:
+    pass
+  else:
+    raise AssertionError(fn)
+assert m.narrow(-2**31) == -2**31
+try:
+  m.narrow(m.BIG)
+except OverflowError:
+  pass
+else:
+  raise AssertionError("unchecked conversion")
+"#,
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+  assert!(run.stdout.is_empty());
+}

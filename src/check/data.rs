@@ -193,6 +193,14 @@ impl Builder<'_, '_> {
 
   pub(super) fn field(&mut self, base: &Expr, name: &Ident) -> Result<Value> {
     let value = self.expr(base, None)?;
+    if value.ty == Ty::Complex && matches!(name.value.as_str(), "real" | "imag") {
+      let op = if name.value == "real" {
+        Operation::Real
+      } else {
+        Operation::Imag
+      };
+      return self.primitive(op, value, None, name.span);
+    }
     let (i, ty) = match &value.ty {
       Ty::Struct(key, args) => self.env.structs[key]
         .iter()
@@ -224,15 +232,16 @@ impl Builder<'_, '_> {
     match &value.ty {
       Ty::List(t) => Ok(((**t).clone(), self.op(Op::Length(value.reg)))),
       Ty::Str => Ok((Ty::Str, self.op(Op::StrLength(value.reg)))),
-      t => Err(span.error(format!("expected a list or string, found {t}"))),
+      Ty::Bytes => Ok((Ty::I32, self.op(Op::Length(value.reg)))),
+      t => Err(span.error(format!("expected a list, string or bytes, found {t}"))),
     }
   }
 
   pub(super) fn element(&mut self, value: &Value, ty: Ty, index: Reg) -> Value {
-    let op = if value.ty == Ty::Str {
-      Op::StrIndex(value.reg, index)
-    } else {
-      Op::Index(value.reg, index)
+    let op = match value.ty {
+      Ty::Str => Op::StrIndex(value.reg, index),
+      Ty::Bytes => Op::ByteIndex(value.reg, index),
+      _ => Op::Index(value.reg, index),
     };
     self.value(ty, op)
   }

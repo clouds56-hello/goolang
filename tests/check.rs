@@ -100,7 +100,10 @@ fn reject_errors_in_unused_functions_and_local_scopes() {
     ("fn f() { return; let later = 2; }", "unreachable"),
     ("fn f() { let xs = []; }", "empty list"),
     ("fn f() { let xs = [1, false]; }", "expected i32"),
-    ("fn f() { let x = 2147483648; }", "outside the i32 range"),
+    (
+      "fn f() { let x: i32 = 2147483648; }",
+      "outside the i32 range",
+    ),
     ("fn f() { let fun = x => x; }", "cannot infer"),
     (
       "fn f() { let xs = [1].filter(x => x + 1); }",
@@ -400,5 +403,63 @@ fn overloads_need_a_unique_most_specific_signature() {
   ] {
     let err = Package::single(source).check().unwrap_err();
     assert!(err.message.contains(message), "{source}: {err}");
+  }
+}
+
+#[test]
+fn scalar_kinds_are_static_and_bad_literals_have_diagnostics() {
+  for (code, message) in [
+    ("2j < 3j", "invalid operands"),
+    ("true + 1n", "invalid operands"),
+    ("1n & 2.0", "invalid operands"),
+    ("b\"text\" + \"text\"", "invalid operands"),
+    ("complex(1j, 2j)", "invalid operands"),
+    ("bytes(\"text\")", "invalid operand"),
+    ("b\"海\"", "ASCII"),
+    (r#"b"\xF""#, "two hexadecimal digits"),
+    ("10n ** 2.5", "invalid operands"),
+    ("1.2.3", "no field"),
+    ("1e+", "digit group"),
+    ("0x1j", "invalid numeric"),
+    ("1.0n", "invalid numeric"),
+    ("2__0n", "invalid base"),
+    ("int(None)", "invalid operand"),
+    ("None == ()", "invalid operands"),
+  ] {
+    let package = Package::single(format!("fn main() {{ let x = {code}; }}"));
+    let error = package.check().unwrap_err();
+    assert!(
+      error.message.contains(message),
+      "{code}: {}",
+      package.render(&error)
+    );
+  }
+  for (source, error) in [
+    (
+      "fn main() { let mut x: int = 3; x /= 2; }",
+      "expected int, found float",
+    ),
+    ("fn main() { let a: i32 = 1n; }", "expected i32"),
+    ("const BAD: int = 1n << -1;", "negative shift count"),
+    ("const BAD: int = 1n << 1000000000000;", "resource limit"),
+    ("const BAD: int = 10 ** -1;", "negative integer exponent"),
+    ("const BAD: float = 1n / 0;", "division by zero"),
+    (
+      "const C: int = int(D); const D: int = int(C);",
+      "constant cycle",
+    ),
+    (
+      "fn f(a: int | None) -> int { match a { v: int => v } }",
+      "non-exhaustive",
+    ),
+    ("fn f(a: None) -> () { a }", "expected ()"),
+  ] {
+    let pkg = Package::single(source);
+    let diag = pkg.check().unwrap_err();
+    assert!(
+      diag.message.contains(error),
+      "{source}: {}",
+      pkg.render(&diag)
+    );
   }
 }

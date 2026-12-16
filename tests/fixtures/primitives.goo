@@ -1,0 +1,16 @@
+pub const BIG: int = BASE ** 100 + 7;
+pub const NEG: int = -BIG;
+pub const PI: float = 3.141592653589793;
+pub const SAMPLE: complex = complex(float(BASE), -0.25);
+pub const PAYLOAD: bytes = b"\xff\x00" + "π".encode();
+pub const NOTHING: NoneType = None;
+const BASE: int = 2;
+
+pub fn square(value: int) -> int { value * value }
+pub fn halfway(left: float, right: float) -> float { (left + right) / 2 }
+pub fn scale(value: complex, factor: float) -> complex { value * factor }
+pub fn wrap(data: bytes) -> bytes { b"[" + data + b"]" }
+pub fn absent(value: None) -> None { value }
+pub fn narrow(value: int) -> i32 { i32(value) }
+pub fn identity(value: bool) -> bool { value }
+pub fn text(value: str) -> str { value }

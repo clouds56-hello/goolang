@@ -539,3 +539,6 @@ fn automatic_memory_management_preserves_captures_and_tail_arguments() {
     "a23 b99\na23 b99\n",
   );
 }
+
+#[path = "conformance/primitives.rs"]
+mod primitives;
