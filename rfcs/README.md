@@ -25,3 +25,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0004](0004-generic-data.md) | Generic data and recoverable errors | Proposed |
 | [0005](0005-package-tests.md) | Tests as package members | Implemented |
 | [0006](0006-public-constants.md) | Public scalar constants | Implemented |
+| [0007](0007-union-dispatch.md) | Union conversion and overload selection | Proposed |
