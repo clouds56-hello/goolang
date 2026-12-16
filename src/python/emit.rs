@@ -471,6 +471,18 @@ impl Builder {
   fn primitive(&mut self, primitive: Primitive, a: Reg, b: Option<Reg>) {
     use goo_runtime::Operation::*;
     let op = primitive.op;
+    if let Some(name) = op.case_name() {
+      if primitive.lhs == Kind::Str && self.asm.version != Version::Py314 {
+        self.unicode_case(a, op);
+      } else {
+        self.callable(|f| {
+          f.load(a);
+          f.attr(name);
+        });
+        self.asm.op(Call, 0);
+      }
+      return;
+    }
     match op {
       Neg | Invert => {
         self.load(a);
@@ -546,18 +558,13 @@ impl Builder {
         self.load(b.unwrap());
         self.asm.op(Call, 1);
       }
-      Upper | Lower if primitive.lhs == Kind::Str && self.asm.version != Version::Py314 => {
-        self.unicode_case(a, op == Upper);
-      }
-      Conjugate | Encode | Decode | Hex | Upper | Lower => {
+      Conjugate | Encode | Decode | Hex => {
         self.callable(|f| {
           f.load(a);
           f.attr(match op {
             Encode => "encode",
             Decode => "decode",
             Hex => "hex",
-            Upper => "upper",
-            Lower => "lower",
             _ => "conjugate",
           });
         });

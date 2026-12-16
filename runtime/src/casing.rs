@@ -1,7 +1,13 @@
 //! Locale-independent Unicode 16.0 mappings for both targets. The context
 //! of a final sigma always comes from the original input.
 
-use crate::MAX_SCALAR_BYTES;
+use crate::{
+  MAX_SCALAR_BYTES, Operation,
+  character::{
+    self,
+    flags::{LOWERCASE, UPPERCASE},
+  },
+};
 
 pub struct Mapping {
   runs: &'static [(u32, u32, u32, i32)],
@@ -50,33 +56,52 @@ fn next_cased(mut chars: impl Iterator<Item = char>) -> bool {
     .is_some_and(|ch| contains(CASED, ch))
 }
 
-pub(crate) fn convert(mut text: String, upper: bool) -> Option<String> {
+/// The mapping for a swap step. Titlecase and uncased letters keep
+/// their original spelling.
+pub fn opposite(ch: char) -> Option<Operation> {
+  match character::case(ch) {
+    LOWERCASE => Some(Operation::Upper),
+    UPPERCASE => Some(Operation::Lower),
+    _ => None,
+  }
+}
+
+pub(crate) fn convert(text: String, op: Operation) -> Option<String> {
+  use Operation::*;
   if text.is_ascii() {
-    if upper {
-      text.make_ascii_uppercase();
-    } else {
-      text.make_ascii_lowercase();
-    }
-    return Some(text);
+    let mut bytes = text.into_bytes();
+    character::convert_ascii(&mut bytes, op);
+    return String::from_utf8(bytes).ok();
   }
 
-  let mapping = if upper { &UPPER } else { &LOWER };
   let mut out = String::with_capacity(text.len().min(MAX_SCALAR_BYTES));
+  let mut previous_cased = false;
   for (i, ch) in text.char_indices() {
-    if ch.is_ascii() {
-      out.push(if upper {
-        ch.to_ascii_uppercase()
-      } else {
-        ch.to_ascii_lowercase()
-      });
-    } else if !upper
-      && ch == 'Σ'
-      && next_cased(text[..i].chars().rev())
-      && !next_cased(text[i + ch.len_utf8()..].chars())
-    {
-      out.push('ς');
-    } else {
-      mapping.append(&mut out, ch);
+    let action = match op {
+      Capitalize if i == 0 => Title,
+      Capitalize => Lower,
+      Title => {
+        let action = if previous_cased { Lower } else { Title };
+        previous_cased = character::case(ch) != 0;
+        action
+      }
+      SwapCase => opposite(ch).unwrap_or(SwapCase),
+      _ => op,
+    };
+    match action {
+      Lower
+        if ch == 'Σ'
+          && next_cased(text[..i].chars().rev())
+          && !next_cased(text[i + ch.len_utf8()..].chars()) =>
+      {
+        out.push('ς')
+      }
+      Lower => LOWER.append(&mut out, ch),
+      Upper => UPPER.append(&mut out, ch),
+      Title => TITLE.append(&mut out, ch),
+      CaseFold => FOLD.append(&mut out, ch),
+      SwapCase => out.push(ch),
+      _ => unreachable!(),
     }
     if out.len() > MAX_SCALAR_BYTES {
       return None;

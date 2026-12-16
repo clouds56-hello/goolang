@@ -52,6 +52,10 @@ fn main() {
   assert("４２".isdecimal() && b"42".isdigit());
   assert("茶".isalpha() && !"茶".encode().isalpha());
   assert(memoryview(b"ID:42")[3..].isdigit());
+  assert("ǆUNGLE WALK".capitalize() == "ǅungle walk");
+  assert("ǆUNGLE WALK".title().istitle());
+  assert(b"Id-42".swapcase() == b"iD-42");
+  assert("Straße".casefold() == "STRASSE".casefold());
 }
 ```
 
@@ -87,6 +91,21 @@ For a nonempty run of digits suitable for `int`, use `s.isdecimal()` on text and
 Use `s.upper()` and `s.lower()` on text. Goolang uses [Unicode 16.0 default case conversion](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/) on both targets. The result can change length. For example, `"Straße".upper()` gives `"STRASSE"`, and `"İ".lower()` contains `i` and a combining dot. `"ΟΣ".lower()` ends in `ς`, while `"ΟΣΑ".lower()` uses `σ`. Conversion is independent of the host locale.
 
 On `bytes`, `bytearray` and `memoryview`, only ASCII letters change. For example, `b"gOo\xff".upper()` gives `b"GOO\xff"`. A byte array produces a new array and a view produces `bytes`. To change the case of UTF-8 text inside a packet, use `raw.decode().upper().encode()`. The [spreadsheet example](../examples/columns.goo) uses ASCII for column names and Unicode for headings. See [RFC 0032](../rfcs/0032-case-conversion.md).
+
+Use these additional methods on text or binary data. Converted byte arrays are independent copies. Converting a view gives `bytes`. The three tests return `false` when no element has case, including on an empty string.
+
+| Method | Rule | Example |
+| --- | --- | --- |
+| `islower()` | Every cased element is lowercase | `"a42".islower()` is true |
+| `isupper()` | Every cased element is uppercase | `b"ID-1".isupper()` is true |
+| `istitle()` | Each cased run begins with uppercase or titlecase, followed by lowercase | `"Goo 42".istitle()` is true |
+| `capitalize()` | Titlecase the first element, lowercase the rest | `"tea CUP".capitalize()` gives `"Tea cup"` |
+| `title()` | Titlecase the start of each cased run, lowercase the rest | `"tea CUP".title()` gives `"Tea Cup"` |
+| `swapcase()` | Exchange uppercase and lowercase, keeping titlecase and uncased elements | `"aΣ".swapcase()` gives `"Aς"` |
+
+Punctuation and digits break a cased run. `"it's".title()` gives `"It'S"`. A case conversion can change the number of scalars. For example, `"ß".swapcase()` gives `"SS"` and applying it again gives `"ss"`.
+
+Use `casefold()` on text to compare names without regard to case. Both `"Straße"` and `"STRASSE"` fold to `"strasse"`. Keep the original for display. Folding uses Unicode 16.0 full default mappings and leaves normalization to the caller. Decode UTF-8 before folding. See [RFC 0055](../rfcs/0055-case-methods.md) and the [headings example](../examples/headings.goo).
 
 ### Search, split and join
 

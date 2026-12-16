@@ -447,12 +447,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   fn unary_builtin(&mut self, name: &Ident, arg: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
     let op = primitives::builtin(&name.value)?;
     let ty = self.expr(arg, locals)?;
+    let binary_case = op.case_name().is_some() && op != Operation::CaseFold;
     let operand = match ty {
       Ty::ByteArray | Ty::MemoryView if op == Operation::Ord || op.character_test().is_some() => {
         goo_runtime::Kind::Bytes
       }
-      Ty::ByteArray if matches!(op, Operation::Upper | Operation::Lower) => return Some(ty),
-      Ty::MemoryView if matches!(op, Operation::Upper | Operation::Lower) => {
+      Ty::ByteArray if binary_case => return Some(ty),
+      Ty::MemoryView if binary_case => {
         return Some(Ty::Bytes);
       }
       _ => ty.scalar()?,

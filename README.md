@@ -80,6 +80,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Traffic](examples/traffic.goo) | `goo run examples/traffic.goo` | Check error flags and total fixed-width readings with arbitrary precision |
 | [Leaderboard](examples/leaderboard.goo) | `goo run examples/leaderboard.goo` | Update a player’s scores and rank players with stable ties |
 | [Columns](examples/columns.goo) | `goo run examples/columns.goo` | Check ASCII spreadsheet labels, convert column numbers and uppercase headings in several scripts |
+| [Headings](examples/headings.goo) | `goo run examples/headings.goo` | Find a column by folding case while keeping the first spelling for display |
 | [Records](examples/records.goo) | `goo run examples/records.goo` | Split a binary packet and clean its UTF-8 labels |
 | [Sequences](examples/sequences.goo) | `goo run examples/sequences.goo` | Check packet prefixes, locate a delimiter, edit a byte and keep the original view |
 | [Playlist](examples/playlist.goo) | `goo run examples/playlist.goo` | Repeat an encore, pair titles with durations and keep the track numbers |

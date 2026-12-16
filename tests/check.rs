@@ -2546,3 +2546,44 @@ fn character_tests_check_receiver_types_arity_and_result() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn case_methods_require_correct_text_or_binary_arguments() {
+  for (body, message) in [
+    (
+      "casefold(b\"Hello\");",
+      "`casefold` requires str, found bytes",
+    ),
+    (
+      "bytearray().casefold();",
+      "`casefold` requires str, found bytearray",
+    ),
+    (
+      "memoryview(b\"Hello\").casefold();",
+      "`casefold` requires str, found memoryview",
+    ),
+    (
+      "[1,2].istitle();",
+      "`istitle` requires str, bytes, bytearray or memoryview, found [i32]",
+    ),
+    (
+      "islower(0);",
+      "`islower` requires str, bytes, bytearray or memoryview, found i32",
+    ),
+    ("isupper();", "expected 1 argument, found 0"),
+    ("\"hi\".capitalize(1);", "expected 1 argument, found 2"),
+    ("\"ok\".swapcase(1);", "expected 1 argument, found 2"),
+    (
+      "let t: str = b\"GOO\".title();",
+      "expected str, found bytes",
+    ),
+    (
+      "let t: bytearray = memoryview(b\"x\").capitalize();",
+      "expected bytearray, found bytes",
+    ),
+    ("title(2);", "invalid operand for Title: i32"),
+    ("let x: i32 = \"a\".islower();", "expected i32, found bool"),
+  ] {
+    assert_body_error(body, message);
+  }
+}

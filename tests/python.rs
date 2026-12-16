@@ -1083,3 +1083,60 @@ tracemalloc.stop()
 "#,
   );
 }
+
+#[test]
+fn case_methods_share_one_unicode_version_and_read_contiguous_views() {
+  check_import(
+    include_str!("fixtures/case_methods.goo"),
+    r#"
+import hashlib, sys, tracemalloc
+native = sys.version_info[:2] == (3, 14)
+for name in ("$fold_table", "$swap_table", "$title_table", "$title_text", "$match_str_istitle"):
+  assert hasattr(m, name) != native, name
+assert m.text_case("A") == 6
+assert m.text_case("AA") == 2
+assert m.text_case("ǅb") == 4
+assert m.text_case("") == 0
+
+# CPython 3.14 reference digests. NUL separators keep the mappings
+# apart even for sequences of several consecutive expanding letters.
+scalars = "".join(map(chr, range(0xd800))) + "".join(map(chr, range(0xe000, 0x110000)))
+flags = bytes(map(m.text_case, scalars))
+assert hashlib.sha256(flags).hexdigest() == "8c6bca8d5be64c23a8fda8ae6d8db578823b6637ee284d46d6156c39833746b2"
+separated = "\0".join(scalars)
+for fn, expected in [
+  (m.text_title, "0c66bf04824e3944f1e3b020fddad74290483d8167591f964efc7cad221a0969"),
+  (m.text_capitalize, "f6c773b85c818214521d7a901cbe38a0f94032d17be04b159e013445c9a93fe0"),
+  (m.text_swapcase, "b1203497e61154f13a15c92a01bba06d86dec8546e9f3f54a021334e1c18d1f3"),
+  (m.text_casefold, "292b566fa603ba5f8d671d551e47349b6d1acac56223fd7ce54c25a820c3d21b"),
+]:
+  assert hashlib.sha256(fn(separated).encode()).hexdigest() == expected, fn
+for i in range(65536):
+  raw = i.to_bytes(2, "big")
+  array = bytearray(raw)
+  view = memoryview(b"A" + raw + b"a")[1:-1]
+  flags = raw.islower() + 2*raw.isupper() + 4*raw.istitle()
+  assert m.bytes_case(raw) == m.array_case(array) == m.view_case(view) == flags
+  for kind, value, result in [("bytes", raw, bytes), ("array", array, bytearray), ("view", view, bytes)]:
+    for name in ("title", "capitalize", "swapcase"):
+      actual = getattr(m, kind + "_" + name)(value)
+      assert type(actual) is result and actual == getattr(raw, name)()
+      assert actual is not array
+  assert array == raw
+
+# Thousands of short words should retain only a block of individual
+# substitutions at a time. The view test should never copy the input.
+if not native:
+  words = "ǅ " * 100000
+  tracemalloc.start()
+  assert m.text_title(words) == words
+  assert tracemalloc.get_traced_memory()[1] < 4000000
+  tracemalloc.stop()
+view = memoryview(b"!" + b"Aa " * 500000 + b"!")[1:-1]
+tracemalloc.start()
+assert m.view_case(view) == 4
+assert tracemalloc.get_traced_memory()[1] < 65536
+tracemalloc.stop()
+"#,
+  );
+}

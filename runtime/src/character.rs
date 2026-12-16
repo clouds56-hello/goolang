@@ -1,7 +1,7 @@
 //! Character predicates for Goolang text and binary values. Text uses
-//! Unicode 16.0. The five binary tests examine ASCII octets directly.
+//! Unicode 16.0. Binary tests examine ASCII octets directly.
 
-mod flags;
+pub(crate) mod flags;
 use crate::{
   Kind,
   Operation::{self, *},
@@ -32,6 +32,9 @@ pub const TESTS: &[CharacterTest] = &[
   test(IsDigit, "isdigit", DIGIT),
   test(IsNumeric, "isnumeric", NUMERIC),
   test(IsPrintable, "isprintable", PRINTABLE),
+  test(IsLower, "islower", LOWERCASE),
+  test(IsUpper, "isupper", UPPERCASE),
+  test(IsTitle, "istitle", UPPERCASE | TITLECASE),
 ];
 
 impl Operation {
@@ -70,71 +73,195 @@ impl CharacterTest {
       IsAlnum => b.is_ascii_alphanumeric(),
       IsDigit | IsDecimal | IsNumeric => b.is_ascii_digit(),
       IsPrintable => matches!(b, b' '..=b'~'),
+      IsLower | IsUpper | IsTitle => ascii_case(b) & self.mask != 0,
       _ => unreachable!(),
     }
   }
 
+  pub fn tests_case(self) -> bool {
+    matches!(self.op, IsLower | IsUpper | IsTitle)
+  }
+
+  pub(crate) fn scan(self) -> Scan {
+    Scan {
+      test: self,
+      seen: false,
+      previous_cased: false,
+    }
+  }
+
   pub(crate) fn binary(self, bytes: &[u8]) -> bool {
-    (self.accepts_empty() || !bytes.is_empty()) && bytes.iter().all(|&b| self.ascii(b))
+    let mut scan = self.scan();
+    scan.binary(bytes) && scan.finish()
   }
 
   pub(crate) fn text(self, text: &str) -> bool {
-    if self.op == IsAscii {
-      return text.is_ascii();
-    }
-    if text.is_empty() {
-      return self.accepts_empty();
-    }
-    if self.op == IsSpace {
-      return text.chars().all(|c| whitespace(c, true));
-    }
-    text.chars().all(|ch| {
-      if ch.is_ascii() {
-        self.ascii(ch as u8)
-      } else {
-        self.matches(ch)
-      }
-    })
+    let mut scan = self.scan();
+    scan.text(text) && scan.finish()
   }
 
-  #[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
-  fn matches(self, ch: char) -> bool {
-    // Each change records a start point in the high bits and properties
-    // in the low byte. There is always an entry at U+0000.
-    let end = CHANGES.partition_point(|&word| word >> 8 <= ch as u32);
-    CHANGES[end - 1] as u8 & self.mask != 0
-  }
-
-  #[cfg(all(target_arch = "wasm32", not(feature = "unicode")))]
-  fn matches(self, _: char) -> bool {
-    unreachable!("Unicode properties require the Unicode runtime")
-  }
-
-  /// Contiguous intervals for CPython's string and byte matchers.
+  /// Intervals for CPython's string and byte matchers. For title
+  /// checks this gives the valid first element of a cased run.
   #[cfg(not(target_arch = "wasm32"))]
   pub fn ranges(self, unicode: bool) -> Vec<(char, char)> {
-    let mut result = Vec::new();
-    let mut start = None;
-    let mut step = |point, accepted| {
-      if accepted {
-        start.get_or_insert_with(|| char::from_u32(point).unwrap());
-      } else if let Some(first) = start.take() {
-        result.push((first, char::from_u32(point - 1).unwrap()));
-      }
-    };
     if unicode {
       debug_assert!(self.needs_table());
-      for &word in CHANGES {
-        step(word >> 8, word as u8 & self.mask != 0);
-      }
+      ranges(self.mask)
     } else {
       debug_assert!(self.accepts(Kind::Bytes));
-      for byte in 0..=128 {
-        step(u32::from(byte), self.ascii(byte));
+      intervals((0..=128).map(|b| (u32::from(b), self.ascii(b))))
+    }
+  }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn cased_ranges(unicode: bool) -> Vec<(char, char)> {
+  if unicode {
+    ranges(CASED)
+  } else {
+    vec![('A', 'Z'), ('a', 'z')]
+  }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn ranges(mask: u8) -> Vec<(char, char)> {
+  intervals(
+    CHANGES
+      .iter()
+      .map(|&word| (word >> 8, word as u8 & mask != 0)),
+  )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn intervals(changes: impl Iterator<Item = (u32, bool)>) -> Vec<(char, char)> {
+  let mut result = Vec::new();
+  let mut start = None;
+  for (point, accepted) in changes {
+    if accepted {
+      start.get_or_insert_with(|| char::from_u32(point).unwrap());
+    } else if let Some(first) = start.take() {
+      result.push((first, char::from_u32(point - 1).unwrap()));
+    }
+  }
+  debug_assert!(start.is_none());
+  result
+}
+
+/// Stateful checks keep the previous element's case across Wasm blocks.
+/// The start of each new call resets both flags, including on a view.
+pub(crate) struct Scan {
+  test: CharacterTest,
+  seen: bool,
+  previous_cased: bool,
+}
+
+impl Scan {
+  pub(crate) fn finish(self) -> bool {
+    self.seen || self.test.accepts_empty()
+  }
+
+  pub(crate) fn binary(&mut self, bytes: &[u8]) -> bool {
+    if self.test.tests_case() {
+      return bytes.iter().all(|&b| self.check_case(ascii_case(b)));
+    }
+    self.seen |= !bytes.is_empty();
+    bytes.iter().all(|&b| self.test.ascii(b))
+  }
+
+  pub(crate) fn text(&mut self, text: &str) -> bool {
+    if self.test.tests_case() {
+      return text.chars().all(|ch| self.check_case(case(ch)));
+    }
+    self.seen |= !text.is_empty();
+    match self.test.op {
+      IsAscii => text.is_ascii(),
+      IsSpace => text.chars().all(|ch| whitespace(ch, true)),
+      _ => text.chars().all(|ch| {
+        if ch.is_ascii() {
+          self.test.ascii(ch as u8)
+        } else {
+          properties(ch) & self.test.mask != 0
+        }
+      }),
+    }
+  }
+
+  fn check_case(&mut self, current: u8) -> bool {
+    if current == 0 {
+      self.previous_cased = false;
+      return true;
+    }
+    self.seen = true;
+    let required = if self.test.op == IsTitle && self.previous_cased {
+      LOWERCASE
+    } else {
+      self.test.mask
+    };
+    self.previous_cased = true;
+    current & required != 0
+  }
+}
+
+pub(crate) fn ascii_case(b: u8) -> u8 {
+  match b {
+    b'a'..=b'z' => LOWERCASE,
+    b'A'..=b'Z' => UPPERCASE,
+    _ => 0,
+  }
+}
+
+pub(crate) fn case(ch: char) -> u8 {
+  if ch.is_ascii() {
+    ascii_case(ch as u8)
+  } else {
+    properties(ch) & CASED
+  }
+}
+
+#[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
+fn properties(ch: char) -> u8 {
+  // Each change records a start point in the high bits and properties
+  // in the low byte. There is always an entry at U+0000.
+  let end = CHANGES.partition_point(|&word| word >> 8 <= ch as u32);
+  CHANGES[end - 1] as u8
+}
+
+#[cfg(all(target_arch = "wasm32", not(feature = "unicode")))]
+fn properties(_: char) -> u8 {
+  unreachable!("Unicode properties require the Unicode runtime")
+}
+
+pub(crate) fn convert_ascii(bytes: &mut [u8], op: Operation) {
+  match op {
+    Upper => bytes.make_ascii_uppercase(),
+    Lower | CaseFold => bytes.make_ascii_lowercase(),
+    Capitalize => {
+      if let Some((first, rest)) = bytes.split_first_mut() {
+        first.make_ascii_uppercase();
+        rest.make_ascii_lowercase();
       }
     }
-    debug_assert!(start.is_none());
-    result
+    Title => {
+      let mut previous_cased = false;
+      for b in bytes {
+        if previous_cased {
+          b.make_ascii_lowercase();
+        } else {
+          b.make_ascii_uppercase();
+        }
+        previous_cased = b.is_ascii_alphabetic();
+      }
+    }
+    SwapCase => {
+      for b in bytes {
+        if b.is_ascii_lowercase() {
+          b.make_ascii_uppercase();
+        } else {
+          b.make_ascii_lowercase();
+        }
+      }
+    }
+    _ => unreachable!(),
   }
 }
 
@@ -156,18 +283,20 @@ mod tests {
 
   #[test]
   fn every_scalar_matches_the_unicode_16_reference() {
-    // FNV-1a of the eight CPython 3.14 results packed in TESTS order,
-    // from U+0000 through U+10FFFF with surrogates skipped.
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    // FNV-1a for the two groups of CPython 3.14 results in fixture
+    // bit order, from U+0000 through U+10FFFF with surrogates skipped.
+    let mut hashes = [0xcbf2_9ce4_8422_2325u64; 2];
     for c in '\0'..=char::MAX {
       let mut buf = [0; 4];
       let text = c.encode_utf8(&mut buf);
-      let mut bits = 0;
-      for (i, test) in TESTS.iter().enumerate() {
-        bits |= u64::from(test.text(text)) << i;
+      for (hash, tests) in hashes.iter_mut().zip([&TESTS[..8], &TESTS[8..]]) {
+        let mut bits = 0;
+        for (i, test) in tests.iter().enumerate() {
+          bits |= u64::from(test.text(text)) << i;
+        }
+        *hash = (*hash ^ bits).wrapping_mul(0x100_0000_01b3);
       }
-      hash = (hash ^ bits).wrapping_mul(0x100_0000_01b3);
     }
-    assert_eq!(hash, 0xee01_40ef_ceab_a9db);
+    assert_eq!(hashes, [0xee01_40ef_ceab_a9db, 0xadb9_e413_86ff_ca36]);
   }
 }

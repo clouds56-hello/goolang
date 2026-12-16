@@ -1,6 +1,6 @@
 # RFC 0055 · Checking and changing case
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Case conversion](0032-case-conversion.md), [character tests](0054-character-tests.md), [buffers](0011-ranges-and-buffers.md)
 
@@ -66,3 +66,9 @@ The new methods introduce ordinary names and preserve the package scope, public 
 ## Verification
 
 Execute the guide. Compare all Unicode scalars, all byte values, uncased and mixed strings and runs crossing buffer boundaries with an independent Unicode 16.0 implementation. Check full expansions, initial and final sigma, combining marks, empty inputs, mixed case and titlecase letters. Test name resolution, constants, inference, argument evaluation, errors, memory limits, package order, emitted artifacts and host calls on both targets.
+
+## Decision and evidence
+
+Use separate operations for display, validation and comparison. Keep the original spelling available when a folded key is stored, as in the [heading index](../examples/headings.goo). The [shared converter](../runtime/src/casing.rs) computes mappings from the original scalar and its context. The [case tests](../runtime/src/character.rs) preserve run state across Wasm blocks. [Python bytecode](../src/python/emit/casing.rs) uses the matching native operations or links the required tables and block helpers. A title check requires a boundary between cased runs. In particular, `"BB"` fails and `"B B"` passes.
+
+The [conformance cases](../tests/conformance/case_methods.rs) cover the guide, titlecase letters, octets, final sigma before and after long combining sequences, constants, call order, the output limit and declaration precedence. [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) run the same [exported functions](../tests/fixtures/case_methods.goo) against Unicode 16.0 reference digests. The [checker](../tests/check.rs) and [package-order tests](../tests/order.rs) cover type errors and layout independence.

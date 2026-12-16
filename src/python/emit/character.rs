@@ -3,14 +3,54 @@
 //! matched as a byte buffer without making a snapshot on any version.
 
 use super::*;
-use goo_runtime::character::{CharacterTest, TESTS};
+use goo_runtime::{
+  Operation,
+  character::{CharacterTest, TESTS, cased_ranges},
+};
 
 fn matcher(test: CharacterTest, unicode: bool) -> String {
   let kind = if unicode { "str" } else { "view" };
   format!("$match_{kind}_{}", test.name)
 }
 
+fn pattern(test: CharacterTest, unicode: bool) -> String {
+  let accepted = casing::class(&test.ranges(unicode));
+  if !test.tests_case() {
+    let quantifier = if test.accepts_empty() { '*' } else { '+' };
+    return format!("{accepted}{quantifier}");
+  }
+
+  // Each cased run must end at an uncased element or the end of input.
+  // The sets are disjoint, so possessive repetitions avoid retaining
+  // backtracking positions even for many short words.
+  let mut uncased = casing::class(&cased_ranges(unicode));
+  uncased.insert(1, '^');
+  let word = if test.op == Operation::IsTitle {
+    let lower = Operation::IsLower.character_test().unwrap();
+    format!("{accepted}{}*+", casing::class(&lower.ranges(unicode)))
+  } else {
+    format!("{accepted}++")
+  };
+  format!(r"{uncased}*+(?:{word}(?:{uncased}++|\Z))++")
+}
+
 impl Builder {
+  pub(super) fn regex_function(&mut self, name: &str) {
+    self.callable(|m| {
+      m.int(0);
+      m.literal(Literal::None);
+      let re = m.name("re");
+      m.asm.op(ImportName, re);
+      m.attr(name);
+    });
+  }
+
+  pub(super) fn compile_pattern(&mut self, pattern: Literal) {
+    self.regex_function("compile");
+    self.literal(pattern);
+    self.asm.op(Call, 1);
+  }
+
   pub(in crate::python) fn link_character_tests(&mut self, caller: &Self) {
     if !caller.names.keys().any(|key| key.starts_with("$match_")) {
       return;
@@ -21,21 +61,12 @@ impl Builder {
         if !caller.names.contains_key(&name) || self.names.contains_key(&name) {
           continue;
         }
-        let mut pattern = casing::class(&test.ranges(unicode));
-        pattern.push(if test.accepts_empty() { '*' } else { '+' });
-        self.callable(|m| {
-          m.int(0);
-          m.literal(Literal::None);
-          let re = m.name("re");
-          m.asm.op(ImportName, re);
-          m.attr("compile");
-        });
-        if unicode {
-          self.text(&pattern);
+        let pattern = pattern(test, unicode);
+        self.compile_pattern(if unicode {
+          Literal::Text(pattern)
         } else {
-          self.literal(Literal::Bytes(pattern.into_bytes()));
-        }
-        self.asm.op(Call, 1);
+          Literal::Bytes(pattern.into_bytes())
+        });
         self.attr("fullmatch");
         self.store_name(&name);
       }

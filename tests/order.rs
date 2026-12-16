@@ -170,6 +170,9 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"#[test] fn separators() {
       assert(records(LABEL) == [(prefix, " ", chr(MOON))]);
       assert(prefix.isalpha() && LABEL.isprintable() && !LABEL.isascii());
+      assert(prefix.istitle() == false && prefix.title().istitle());
+      assert(HEADING.casefold() == LABEL && LABEL.swapcase() == HEADING);
+      assert(RAW.capitalize().istitle() && window().islower());
       assert(RAW[..prefix.len()].isalpha() && !window().isalnum());
       assert(window().rsplit(RAW) == [b"", b""]);
       assert(window().partition(RAW).1 == RAW);

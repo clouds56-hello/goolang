@@ -1,0 +1,41 @@
+pub fn text_case(s: str) -> i32 {
+  i32(s.islower()) + 2 * i32(s.isupper()) + 4 * i32(s.istitle())
+}
+
+pub fn text_title(s: str) -> str { s.title() }
+
+pub fn text_capitalize(s: str) -> str { s.capitalize() }
+
+pub fn text_swapcase(s: str) -> str { s.swapcase() }
+
+pub fn text_casefold(s: str) -> str { s.casefold() }
+
+pub fn bytes_case(s: bytes) -> i32 {
+  i32(s.islower()) + 2 * i32(s.isupper()) + 4 * i32(s.istitle())
+}
+
+pub fn bytes_title(s: bytes) -> bytes { s.title() }
+
+pub fn bytes_capitalize(s: bytes) -> bytes { s.capitalize() }
+
+pub fn bytes_swapcase(s: bytes) -> bytes { s.swapcase() }
+
+pub fn array_case(s: bytearray) -> i32 {
+  i32(s.islower()) + 2 * i32(s.isupper()) + 4 * i32(s.istitle())
+}
+
+pub fn array_title(s: bytearray) -> bytearray { s.title() }
+
+pub fn array_capitalize(s: bytearray) -> bytearray { s.capitalize() }
+
+pub fn array_swapcase(s: bytearray) -> bytearray { s.swapcase() }
+
+pub fn view_case(s: memoryview) -> i32 {
+  i32(s.islower()) + 2 * i32(s.isupper()) + 4 * i32(s.istitle())
+}
+
+pub fn view_title(s: memoryview) -> bytes { s.title() }
+
+pub fn view_capitalize(s: memoryview) -> bytes { s.capitalize() }
+
+pub fn view_swapcase(s: memoryview) -> bytes { s.swapcase() }

@@ -104,6 +104,11 @@ fn create_check_build_run_and_inspect() {
 fn bundled_programs() {
   let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
   both(&root, "hello.goo", "Hello, Goolang!\n");
+  both(
+    &root,
+    "headings.goo",
+    "2 Straße\n3 Post Code\n4 Δείγμα\n1 ID\n",
+  );
   both(&root, "closures.goo", "42\nsun s\n星 星\n");
   both(&root, "parity/src/math", "true\n");
   both(
@@ -367,6 +372,7 @@ fn library_and_rfc_tests() {
     ("collections.goo", 2),
     ("columns.goo", 2),
     ("decimal", 3),
+    ("headings.goo", 2),
     ("history.goo", 2),
     ("invoice", 2),
     ("invoice/packages/billing", 1),

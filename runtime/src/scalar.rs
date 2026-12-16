@@ -90,7 +90,29 @@ opcodes!(Operation {
   IsDigit,
   IsNumeric,
   IsPrintable,
+  IsLower,
+  IsUpper,
+  IsTitle,
+  Capitalize,
+  Title,
+  SwapCase,
+  CaseFold,
 });
+
+impl Operation {
+  pub fn case_name(self) -> Option<&'static str> {
+    use Operation::*;
+    Some(match self {
+      Upper => "upper",
+      Lower => "lower",
+      Capitalize => "capitalize",
+      Title => "title",
+      SwapCase => "swapcase",
+      CaseFold => "casefold",
+      _ => return None,
+    })
+  }
+}
 
 impl Kind {
   /// Stable sort consumes a list, its key list and a direction flag.
@@ -165,7 +187,7 @@ impl Primitive {
         Decode | Hex if x == Bytes => Str,
         Ord if matches!(x, Str | Bytes) => I32,
         Chr if x.integer() => Str,
-        Upper | Lower if matches!(x, Str | Bytes) => x,
+        op if op.case_name().is_some() && (x == Str || (op != CaseFold && x == Bytes)) => x,
         Real | Imag if x == Complex => Float,
         Conjugate if x == Complex => Complex,
         op if op.character_test().is_some_and(|test| test.accepts(x)) => Bool,

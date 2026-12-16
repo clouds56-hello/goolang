@@ -95,11 +95,12 @@ fn main() {
   println(name.len(), pair.0, pair.1);
   assert(ord(pair.1) == 0x1f319 && chr(0x1f319) == pair.1);
   assert(pair.0.isalpha() && name.isprintable() && !name.isascii());
+  assert("Straße".casefold() == "STRASSE".casefold());
   assert("a" + "b" == "ab");
 }
 ```
 
-[Character tests](primitives.md#character-tests) check the whole sequence. For example, `"茶2".isalnum()` and `b"GOO".isalpha()` are true. A text test reads Unicode scalars. A binary test checks the individual bytes against ASCII rules.
+[Character tests](primitives.md#character-tests) check the whole sequence. For example, `"茶2".isalnum()` and `b"GOO".isalpha()` are true. A text test reads Unicode scalars. A binary test checks the individual bytes against ASCII rules. For a caseless text comparison, use `casefold()` on both sides. See [case methods](primitives.md#changing-case) for the distinction between a display spelling and a lookup key.
 
 ### String interpolation
 

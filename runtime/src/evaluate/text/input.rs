@@ -1,7 +1,7 @@
 //! A bounded window in a text or binary buffer. Searches and character
 //! tests can examine a view directly using its original owner.
 
-use super::super::byte_len;
+use super::super::{byte, byte_len};
 use super::load;
 use crate::{TextSource, character::CharacterTest};
 use std::ops::Range;
@@ -50,9 +50,7 @@ impl Input {
   }
 
   fn classify(&self, test: CharacterTest) -> Option<bool> {
-    if self.len == 0 {
-      return Some(test.accepts_empty());
-    }
+    let mut scan = test.scan();
     let limit = self.start + self.len;
     let block = self.len.min(8192);
     let mut buffer = Vec::with_capacity(block + 6);
@@ -63,7 +61,7 @@ impl Input {
       // scalar for the next block. Valid UTF-8 has at most three tails.
       if self.unicode && end < limit {
         let boundary = end;
-        while super::super::byte(self.data + end as u32) & 0xc0 == 0x80 {
+        while byte(self.data + end as u32) & 0xc0 == 0x80 {
           end -= 1;
           if boundary - end > 3 {
             return None;
@@ -72,16 +70,16 @@ impl Input {
       }
       let bytes = self.read(pos..end, &mut buffer);
       let passes = if self.unicode {
-        test.text(str::from_utf8(bytes).ok()?)
+        scan.text(str::from_utf8(bytes).ok()?)
       } else {
-        test.binary(bytes)
+        scan.binary(bytes)
       };
       if !passes {
         return Some(false);
       }
       pos = end;
     }
-    Some(true)
+    Some(scan.finish())
   }
 }
 

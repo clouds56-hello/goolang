@@ -124,7 +124,13 @@ impl Builder<'_, '_> {
         };
         return Ok(self.value(Ty::Bool, Op::Classify(test, source, a.reg)));
       }
-      if matches!(op, Operation::Upper | Operation::Lower) {
+      if op.case_name().is_some() {
+        if a.ty == Ty::Never {
+          return Ok(a);
+        }
+        if op == Operation::CaseFold && a.ty != Ty::Str {
+          return Err(span.error(format!("`casefold` requires str, found {}", a.ty)));
+        }
         let array = a.ty == Ty::ByteArray;
         let input = self.freeze(a);
         let result = self.primitive(op, input, None, span)?;

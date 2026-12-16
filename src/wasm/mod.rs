@@ -143,9 +143,8 @@ impl Layout {
             continue;
           }
           Op::Apply(primitive, ..) => {
-            use goo_runtime::{Kind, Operation};
-            self.unicode_tables |= primitive.lhs == Kind::Str
-              && matches!(primitive.op, Operation::Upper | Operation::Lower);
+            self.unicode_tables |=
+              primitive.lhs == goo_runtime::Kind::Str && primitive.op.case_name().is_some();
             Helper::Eval
           }
           Op::Classify(test, source, _) => {

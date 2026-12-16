@@ -64,15 +64,11 @@ impl S {
       (Imag, S::Complex(_, i)) => S::Float(i),
       (Conjugate, S::Complex(r, i)) => S::complex(f64::from_bits(r), -f64::from_bits(i)),
       #[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
-      (Upper | Lower, S::Str(text)) => {
-        S::Str(crate::casing::convert(text, op == Upper).ok_or(TOO_LARGE)?)
+      (op, S::Str(text)) if op.case_name().is_some() => {
+        S::Str(crate::casing::convert(text, op).ok_or(TOO_LARGE)?)
       }
-      (Upper | Lower, S::Bytes(mut bytes)) => {
-        if op == Upper {
-          bytes.make_ascii_uppercase();
-        } else {
-          bytes.make_ascii_lowercase();
-        }
+      (op, S::Bytes(mut bytes)) if op.case_name().is_some() => {
+        crate::character::convert_ascii(&mut bytes, op);
         S::Bytes(bytes)
       }
       (Ord, S::Str(s)) => {

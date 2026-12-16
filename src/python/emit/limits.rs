@@ -13,13 +13,13 @@ impl Builder {
     use goo_runtime::Operation::*;
     match primitive.op {
       Ord if primitive.lhs == Kind::Str => self.reject_surrogate(dest),
-      Upper | Lower if primitive.lhs == Kind::Bytes => {
+      op if op.case_name().is_some() && primitive.lhs == Kind::Bytes => {
         self.global("$len", true);
         self.load(dest);
         self.asm.op(Call, 1);
         self.at_most(MAX_BYTES);
       }
-      Repr | Upper | Lower => self.check_text_length(dest),
+      op if op == Repr || op.case_name().is_some() => self.check_text_length(dest),
       ToI32 => {
         for (limit, compare) in [(i32::MIN, LT), (i32::MAX, GT)] {
           self.load(dest);

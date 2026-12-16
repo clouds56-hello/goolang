@@ -12,6 +12,7 @@ fn main() {
   println!("cargo:rerun-if-changed=build.rs");
   println!("cargo:rerun-if-changed=src/character/flags.rs");
   println!("cargo:rerun-if-changed=data/DerivedNumericType-16.0.0.txt");
+  println!("cargo:rerun-if-changed=data/CaseFolding-16.0.0.txt");
   let dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
   fs::write(dir.join("decimal.rs"), decimal_groups()).expect("write Unicode decimal group starts");
   fs::write(dir.join("casing.rs"), case_tables()).expect("write Unicode case tables");
@@ -45,11 +46,13 @@ fn property(pattern: &str) -> ClassUnicode {
 }
 
 fn case_tables() -> String {
-  use unicode_case_mapping::{UNICODE_VERSION, to_lowercase, to_uppercase};
+  use unicode_case_mapping::{UNICODE_VERSION, to_lowercase, to_titlecase, to_uppercase};
   assert_eq!(UNICODE_VERSION, (16, 0, 0));
   let mut out = String::new();
   mapping(&mut out, "UPPER", to_uppercase);
   mapping(&mut out, "LOWER", to_lowercase);
+  mapping(&mut out, "TITLE", to_titlecase);
+  casefold(&mut out);
 
   // A few characters are both cased and case-ignorable. Ignoring them
   // takes priority when looking on either side of a capital sigma.
@@ -67,7 +70,45 @@ fn case_tables() -> String {
   out
 }
 
-fn mapping<const N: usize>(out: &mut String, name: &str, convert: fn(char) -> [u32; N]) {
+fn casefold(out: &mut String) {
+  // Unicode lists the mappings in ascending scalar order. Use the
+  // default full mappings and skip both simple-only and Turkic entries.
+  let data = include_str!("data/CaseFolding-16.0.0.txt");
+  let mut folds = data
+    .lines()
+    .filter_map(|line| {
+      let spec = line.split('#').next()?.trim();
+      if spec.is_empty() {
+        return None;
+      }
+      let mut fields = spec.split(';').map(str::trim);
+      let point = |s| u32::from_str_radix(s, 16).expect("hexadecimal code point");
+      let ch = point(fields.next().unwrap());
+      match fields.next().unwrap() {
+        "S" | "T" => return None,
+        "C" | "F" => (),
+        _ => panic!("unknown Unicode folding status"),
+      }
+      let mut mapped = [0; 3];
+      for (i, cp) in fields.next().unwrap().split_whitespace().enumerate() {
+        mapped[i] = point(cp);
+      }
+      Some((ch, mapped))
+    })
+    .peekable();
+  mapping(out, "FOLD", |ch| {
+    folds
+      .next_if(|(cp, _)| *cp == ch as u32)
+      .map_or([0; 3], |(_, mapped)| mapped)
+  });
+  assert!(folds.next().is_none());
+}
+
+fn mapping<const N: usize>(
+  out: &mut String,
+  name: &str,
+  mut convert: impl FnMut(char) -> [u32; N],
+) {
   // Most simple mappings form contiguous ranges or alternate between
   // capitals and small letters. Encode each run as start, end, step, delta.
   let mut runs: Vec<(u32, u32, u32, i32)> = vec![];
@@ -131,10 +172,25 @@ fn properties() -> String {
     bits[point(low)..=point(high)].fill(value);
   }
 
+  for (flag, class) in [
+    (LOWERCASE, property(r"\p{Lowercase}")),
+    (UPPERCASE, property(r"\p{Uppercase}")),
+  ] {
+    for range in class.ranges() {
+      for value in &mut bits[range.start() as usize..=range.end() as usize] {
+        *value |= flag;
+      }
+    }
+  }
+
   for ch in '\0'..=char::MAX {
     let value = &mut bits[ch as usize];
     let category = get_general_category(ch);
     assert_eq!(*value & DECIMAL != 0, category == DecimalNumber);
+    if category == TitlecaseLetter {
+      *value |= TITLECASE;
+    }
+    assert!((*value & CASED).count_ones() <= 1);
     if matches!(
       category,
       UppercaseLetter | LowercaseLetter | TitlecaseLetter | ModifierLetter | OtherLetter

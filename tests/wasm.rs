@@ -1823,3 +1823,66 @@ fn character_tests_cover_all_scalars_and_octets_without_copying_whole_buffers() 
     );
   }
 }
+
+#[test]
+fn case_methods_match_the_unicode_16_reference_and_preserve_view_bounds() {
+  let module = binary(include_str!("fixtures/case_methods.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const crypto = require("node:crypto")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const digest = buf => crypto.createHash("sha256").update(buf).digest("hex")
+      const input = api.goo_alloc(6 * 1024 * 1024 + 4)
+      let buf = memory()
+      const flags = Buffer.alloc(0x110000 - 0x800)
+      // Write every scalar separated by NUL for independent mappings.
+      // A second slot holds one scalar at a time for the three tests.
+      const scratch = api.goo_alloc(8)
+      let n = 0, offset = input + 4
+      for (let cp = 0; cp <= 0x10ffff; cp++) {
+        if (cp >= 0xd800 && cp <= 0xdfff) continue
+        if (buf.buffer !== api.memory.buffer) buf = memory()
+        const text = String.fromCodePoint(cp)
+        const len = buf.write(text, scratch + 4, 4, "utf8")
+        buf.writeUInt32LE(len, scratch)
+        offset += buf.write(text, offset, 4, "utf8")
+        buf[offset++] = 0
+        flags[n++] = api.text_case(scratch)
+      }
+      assert.equal(digest(flags), "8c6bca8d5be64c23a8fda8ae6d8db578823b6637ee284d46d6156c39833746b2")
+      memory().writeUInt32LE(offset - input - 5, input)
+      for (const [fn, expected] of [
+        [api.text_title, "0c66bf04824e3944f1e3b020fddad74290483d8167591f964efc7cad221a0969"],
+        [api.text_capitalize, "f6c773b85c818214521d7a901cbe38a0f94032d17be04b159e013445c9a93fe0"],
+        [api.text_swapcase, "b1203497e61154f13a15c92a01bba06d86dec8546e9f3f54a021334e1c18d1f3"],
+        [api.text_casefold, "292b566fa603ba5f8d671d551e47349b6d1acac56223fd7ce54c25a820c3d21b"],
+      ]) {
+        const result = fn(input)
+        buf = memory()
+        const end = result + 4 + buf.readUInt32LE(result)
+        assert.equal(digest(buf.subarray(result + 4, end)), expected)
+        api.goo_release(result)
+        api.goo_collect()
+      }
+      const view = api.goo_alloc(16)
+      buf = memory()
+      const size = 3 * 1000000
+      buf.writeUInt32LE(size + 2, input)
+      buf.fill("Aa ", input + 5, input + 5 + size)
+      buf[input + 4] = buf[input + 5 + size] = 97
+      for (const [i, v] of [size, input, 1, 1].entries()) buf.writeUInt32LE(v, view + i*4)
+      const before = buf.byteLength
+      assert.equal(api.view_case(view), 4)
+      assert.equal(api.memory.buffer.byteLength, before)
+      buf[input + 5 + size - 2] = 65
+      assert.equal(api.view_case(view), 0)
+      "#,
+    );
+  }
+}

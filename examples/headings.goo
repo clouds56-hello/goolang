@@ -1,0 +1,35 @@
+// Index a sheet by folded headings. Keep the first spelling for display.
+fn main() {
+  let sheet = index_columns(["ID", "Straße", "post code", "δείγμα", "id"]);
+  for query in ["strasse", "POST CODE", "ΔΕΊΓΜΑ", "Id"] {
+    if let Option::Some((column, label)) = sheet.get(query.casefold()) {
+      let display = if label.islower() { label.title() } else { label };
+      println(column, display);
+    }
+  }
+}
+
+fn index_columns(labels: [str]) -> dict<str, (i32, str)> {
+  let mut result: dict<str, (i32, str)> = {};
+  for (column, raw) in labels.enumerate(1) {
+    let name = raw.strip();
+    let key = name.casefold();
+    if key == "" || key in result { continue; }
+    result = result.insert(key, (column, name));
+  }
+  result
+}
+
+#[test]
+fn first_spelling_wins() {
+  let sheet = index_columns(["", "  Straße ", "STRASSE"]);
+  assert(sheet.len() == 1);
+  assert(sheet["strasse"] == (2, "Straße"));
+}
+
+#[test]
+fn final_sigma_and_regular_sigma_share_a_key() {
+  let sheet = index_columns(["κόσμος", "κόσμοσ"]);
+  assert(sheet["ΚΌΣΜΟΣ".casefold()] == (1, "κόσμος"));
+  assert("κόσμος".title().istitle());
+}
