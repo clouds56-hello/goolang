@@ -105,7 +105,7 @@ fn moving_items_between_files_preserves_behavior() {
   let src = root.join("src");
   let items = [
     "fn main() { println(odd(top), prize(base), prize(true), wrap(Boxed { n: 7 })); }",
-    "const top: Count = base + 1;",
+    "pub const top: Count = base + 1;",
     "fn odd(n: Count) -> bool { n != 0 && even(n - 1) }",
     "type Count = i32;",
     "multi fn prize(b: bool) -> Count { if b { 7 } else { 3 } }",
@@ -113,6 +113,7 @@ fn moving_items_between_files_preserves_behavior() {
     "fn even(n: Count) -> bool { n == 0 || odd(n - 1) }",
     "multi fn prize(n: Count) -> Count { n * 2 }",
     "const base: i32 = 40;",
+    "pub const title: str = \"shuffle 🃏\";",
     "struct Boxed { n: Count }",
   ];
   let mut first = None;

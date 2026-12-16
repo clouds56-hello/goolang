@@ -91,6 +91,7 @@ fn reject_errors_in_unused_functions_and_local_scopes() {
       "fn main() {} fn hidden() -> i32 { true }",
       "expected i32, found bool",
     ),
+    ("pub const memory: i32 = 0;", "reserved host export"),
     ("fn f() { let x = y; let y = 1; }", "unknown name"),
     ("fn f() { let x = 0; x = 1; }", "immutable"),
     ("fn f() { let mut x = 0; x = true; }", "expected i32"),

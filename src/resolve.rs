@@ -32,6 +32,7 @@ pub struct Environment<'a> {
   pub structs: BTreeMap<String, Vec<(String, Ty)>>,
   pub enums: BTreeMap<String, Vec<(String, Vec<Ty>)>>,
   pub constants: BTreeMap<String, Constant>,
+  pub public_constants: BTreeSet<&'a str>,
   pub functions: Vec<Signature<'a>>,
   pub by_name: BTreeMap<String, Vec<usize>>,
   pub entry: Option<usize>,
@@ -218,6 +219,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       ),
     ]),
     constants: BTreeMap::new(),
+    public_constants: BTreeSet::new(),
     functions: vec![],
     by_name: BTreeMap::new(),
     entry: None,
@@ -226,6 +228,22 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
   for (name, items) in groups {
     let mut signatures = vec![];
     for item in items {
+      let exported = match &item.kind {
+        ItemKind::Function { test, .. } => item.public || *test,
+        ItemKind::Const(..) => item.public,
+        _ => false,
+      };
+      if exported
+        && (matches!(name, "_start" | "memory" | "goo_alloc" | "goo_reset")
+          || (name.starts_with("__") && name.ends_with("__")))
+      {
+        return Err(
+          item
+            .name
+            .span
+            .error(format!("reserved host export name `{name}`")),
+        );
+      }
       match &item.kind {
         ItemKind::Struct(params, fields) => {
           env.check_generics(params)?;
@@ -255,6 +273,9 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           env.enums.insert(name.into(), variants);
         }
         ItemKind::Const(ty, expr) => {
+          if item.public {
+            env.public_constants.insert(name);
+          }
           constants.insert(name, (env.ty(ty, &[])?, expr));
         }
         ItemKind::Function {
@@ -265,17 +286,6 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           result,
           body,
         } => {
-          if (item.public || *test)
-            && (matches!(name, "_start" | "memory" | "goo_alloc" | "goo_reset")
-              || (name.starts_with("__") && name.ends_with("__")))
-          {
-            return Err(
-              item
-                .name
-                .span
-                .error(format!("reserved host export name `{name}`")),
-            );
-          }
           unique(params.iter().map(|(n, _)| n), "parameter")?;
           env.check_generics(generics)?;
           let signature = Signature {

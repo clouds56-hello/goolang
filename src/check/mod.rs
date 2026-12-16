@@ -41,6 +41,7 @@ impl Package {
     let module = self.parse()?;
     let mut env = resolve(&module)?;
     env.entry = None;
+    env.public_constants.clear();
     for sig in &mut env.functions {
       sig.public = sig.test && sig.name.value.contains(filter);
     }
@@ -80,6 +81,11 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
   Ok(crate::link::link(Program {
     functions,
     entry: env.entry,
+    constants: env
+      .public_constants
+      .iter()
+      .map(|&name| (name.to_owned(), env.constants[name].clone()))
+      .collect(),
   }))
 }
 

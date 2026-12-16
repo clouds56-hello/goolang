@@ -17,6 +17,8 @@ pub type Code = Vec<Inst>;
 pub struct Program {
   pub functions: Vec<Function>,
   pub entry: Option<usize>,
+  /// Only public constants need a runtime binding. All uses are folded.
+  pub constants: std::collections::BTreeMap<String, crate::resolve::Constant>,
 }
 
 #[derive(Debug, serde::Serialize)]

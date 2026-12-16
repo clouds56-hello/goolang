@@ -51,6 +51,7 @@ pub(crate) fn link(mut program: Program) -> Program {
   let mut linked = Program {
     functions,
     entry: program.entry.map(|id| ids[id]),
+    constants: program.constants,
   };
   tail::lower(&mut linked);
   linked

@@ -126,3 +126,45 @@ fn binary_formats_have_versioned_magic_numbers() {
     }
   }
 }
+
+#[test]
+fn public_constants_are_module_attributes() {
+  let src = include_str!("../rfcs/0006-public-constants.md")
+    .split_once("```rust\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  let temp = tempdir().unwrap();
+  fs::write(temp.path().join("limits.pyc"), compile(src)).unwrap();
+  fs::write(
+    temp.path().join("constants.pyc"),
+    compile("pub const abs: i32 = -42;"),
+  )
+  .unwrap();
+  let run = Command::new(python::interpreter())
+    .current_dir(temp.path())
+    .args([
+      "-S",
+      "-c",
+      r#"
+import limits, constants
+assert not hasattr(limits, "base")
+assert limits.LIMIT == 42
+assert limits.READY is True
+assert limits.LABEL == "限度"
+limits.LIMIT = 0
+assert limits.remaining(10) == 32
+assert constants.abs == -42
+"#,
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+  assert!(run.stdout.is_empty());
+}

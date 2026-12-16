@@ -1,6 +1,6 @@
 # RFC 0006 · Public scalar constants
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Packages](0001-package-compilation.md) and [target interfaces](0003-targets.md)
 
@@ -40,3 +40,7 @@ The additional names are visible to library hosts. A public constant with a rese
 ## Verification
 
 Compile the guide as a library. Import it on each target, check all values and the private name, then check host rebinding or memory reset. Verify a library with only constants and compare binaries after moving declarations.
+
+## Decision and evidence
+
+The [CPython](../tests/python.rs) and [WebAssembly](../tests/wasm.rs) suites import the example and verify the values and host behavior. The [CLI tests](../tests/cli.rs) compare binary output for reordered packages with public constants.

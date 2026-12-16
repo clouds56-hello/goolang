@@ -5,6 +5,7 @@ mod runtime;
 
 use crate::{
   ir::{Inst, Op, Program},
+  resolve::Constant,
   types::Ty,
 };
 use runtime::{Helper, MAX_PAGES};
@@ -32,6 +33,11 @@ impl Layout {
   fn new(program: &Program) -> Self {
     let mut layout = Self::default();
     let mut needed = BTreeSet::from([Helper::Alloc]);
+    for value in program.constants.values() {
+      if let Constant::Str(s) = value {
+        layout.intern(s);
+      }
+    }
     for func in &program.functions {
       layout.scan(&func.body, &mut needed);
     }
@@ -49,6 +55,15 @@ impl Layout {
     }
     layout.first_user = index;
     layout
+  }
+
+  fn intern(&mut self, s: &str) {
+    if !self.literals.contains_key(s) {
+      self.literals.insert(s.to_owned(), self.heap_base());
+      self.data.extend((s.len() as u32).to_le_bytes());
+      self.data.extend_from_slice(s.as_bytes());
+      self.data.resize(self.data.len().next_multiple_of(4), 0);
+    }
   }
 
   fn scan(&mut self, code: &[Inst], needed: &mut BTreeSet<Helper>) {
@@ -71,12 +86,7 @@ impl Layout {
             continue;
           }
           Op::Str(s) => {
-            if !self.literals.contains_key(s) {
-              self.literals.insert(s.clone(), self.heap_base());
-              self.data.extend((s.len() as u32).to_le_bytes());
-              self.data.extend_from_slice(s.as_bytes());
-              self.data.resize(self.data.len().next_multiple_of(4), 0);
-            }
+            self.intern(s);
             continue;
           }
           Op::ListWithCapacity(_) => Helper::List,
@@ -255,6 +265,22 @@ pub fn emit(program: &Program) -> Vec<u8> {
     },
     &ConstExpr::i32_const(heap),
   );
+  for (name, value) in &program.constants {
+    let word = match value {
+      Constant::Int(i) => *i,
+      Constant::Bool(b) => i32::from(*b),
+      Constant::Str(s) => layout.literals[s],
+    };
+    b.exports.export(name, ExportKind::Global, globals.len());
+    globals.global(
+      GlobalType {
+        val_type: ValType::I32,
+        mutable: false,
+        shared: false,
+      },
+      &ConstExpr::i32_const(word),
+    );
+  }
   module
     .section(&memory)
     .section(&globals)

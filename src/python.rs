@@ -67,6 +67,15 @@ fn emit_module(
   module.store_name("$sys");
   module.define("$write", emit::write_function(version)?);
 
+  for (name, value) in &program.constants {
+    use crate::resolve::Constant as Scalar;
+    match value {
+      Scalar::Int(i) => module.int(i64::from(*i)),
+      Scalar::Bool(b) => module.literal(Literal::Bool(*b)),
+      Scalar::Str(text) => module.text(text),
+    }
+    module.store_name(name);
+  }
   for (id, function) in program.functions.iter().enumerate() {
     let internal = format!("$f{id}");
     let mut f = Builder::new(

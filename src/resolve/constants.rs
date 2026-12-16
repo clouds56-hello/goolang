@@ -1,7 +1,7 @@
 use super::*;
 use crate::syntax::Binary::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
 pub enum Constant {
   Int(i32),
   Bool(bool),

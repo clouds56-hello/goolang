@@ -135,3 +135,43 @@ fn host_names_are_reserved_for_exports_only() {
     binary(&format!("fn {name}() {{}}"));
   }
 }
+
+#[test]
+fn public_constants_are_immutable_globals_with_static_string_storage() {
+  let src = include_str!("../rfcs/0006-public-constants.md")
+    .split_once("```rust\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  host(
+    binary(src),
+    "bun",
+    r#"
+    const assert = require("node:assert/strict")
+    const bytes = require("node:fs").readFileSync("program.wasm")
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.base, undefined)
+    assert.equal(api.LIMIT.value, 42)
+    assert.equal(api.READY.value, 1)
+    assert.throws(() => { api.LIMIT.value = 0 }, TypeError)
+    assert.equal(api.remaining(10), 32)
+    api.goo_alloc(100000)
+    api.goo_reset()
+    const ptr = api.LABEL.value
+    const memory = api.memory.buffer
+    const size = new DataView(memory).getUint32(ptr, true)
+    assert.equal(new TextDecoder().decode(new Uint8Array(memory, ptr + 4, size)), "限度")
+  "#,
+  );
+  let stdout = host(
+    binary("pub const only: i32 = -42;"),
+    "node",
+    r#"
+    const bytes = require("node:fs").readFileSync("program.wasm")
+    console.log(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.only.value)
+  "#,
+  );
+  assert_eq!(stdout, "-42\n");
+}

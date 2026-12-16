@@ -24,4 +24,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0003](0003-targets.md) | One program on two targets | Proposed |
 | [0004](0004-generic-data.md) | Generic data and recoverable errors | Proposed |
 | [0005](0005-package-tests.md) | Tests as package members | Implemented |
-| [0006](0006-public-constants.md) | Public scalar constants | Proposed |
+| [0006](0006-public-constants.md) | Public scalar constants | Implemented |
