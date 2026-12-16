@@ -1,0 +1,82 @@
+# RFC 0041 · Mapping and chaining Option and Result
+
+**Status** Proposed
+**Opened** 2026-12-17
+**Related work** [Generic data](0004-generic-data.md), [context from a union](0028-union-context.md), [defaults and conversions](0040-option-result-defaults.md)
+
+## Problem
+
+A successful lookup often needs another lookup or a check that can fail. Nesting matches makes the order of those steps harder to read. A caller may also want to change the explanation of a failure without touching successful data.
+
+## Guide
+
+```rust
+type Checked<T> = Result<T, str>;
+
+fn score(n: i32) -> Checked<i32> {
+  if n > 100 { Checked::Err("above 100") } else { Checked::Ok(n) }
+}
+
+fn report(rows: [[i32]], i: i32) -> str {
+  rows.get(i)
+    .and_then(row => row.first())
+    .filter(n => n >= 0)
+    .ok_or("no score")
+    .and_then(score)
+    .map(n => f"{n}%")
+    .map_err(message => f"row {i} — {message}")
+    .unwrap_or_else(message => message)
+}
+
+fn main() {
+  let rows = [[85], [], [-1], [101]];
+  for i in 0..rows.len() {
+    println(report(rows, i));
+  }
+  let reserve = [70];
+  println(rows[1].first().or_else(() => reserve.first()));
+}
+```
+
+This prints
+
+```text
+85%
+row 1 — no score
+row 2 — no score
+row 3 — above 100
+Option::Some(70)
+```
+
+Use `row.first().map(n => n + 1)` when the callback returns an ordinary number. Writing `row.first().and_then(n => n + 1)` fails because this callback must return an option. Use `and_then` for an operation like `rows.get(i).and_then(row => row.first())` to keep a single layer of optionality.
+
+## Rules
+
+| Input | Operation and callback | Output | Invoke on |
+| --- | --- | --- | --- |
+| `Option<T>` | `map((T) => U)` | `Option<U>` | `Some` |
+| `Result<T, E>` | `map((T) => U)` | `Result<U, E>` | `Ok` |
+| `Result<T, E>` | `map_err((E) => F)` | `Result<T, F>` | `Err` |
+| `Option<T>` | `filter((T) => bool)` | `Option<T>` | `Some` |
+| `Option<T>` | `and_then((T) => Option<U>)` | `Option<U>` | `Some` |
+| `Result<T, E>` | `and_then((T) => Result<U, E>)` | `Result<U, E>` | `Ok` |
+| `Option<T>` | `or_else(() => Option<T>)` | `Option<T>` | `None` |
+| `Result<T, E>` | `or_else((E) => Result<T, F>)` | `Result<T, F>` | `Err` |
+
+- Evaluate the receiver, then the function expression, exactly once. Capture values at the ordinary point of function creation. Test the variant before reading a payload or invoking the function. The untouched branch retains its original value. Each stage finishes before the next function expression runs.
+- `map` and `map_err` wrap the callback result in the same variant. A callback returning another option or result therefore creates a nested value. `and_then` and `or_else` forward the callback result directly. `filter` keeps a present item when the predicate is true and returns a missing option otherwise. A failed predicate cannot invent a result error.
+- Check the complete callback type even on a branch that cannot be taken. For results, `and_then` preserves the error type and `or_else` preserves the success type. Transparent aliases follow the same rules.
+- A compatible expected wrapper gives context to a lambda's output. The receiver supplies the callback parameter type. An annotation or named function can also supply a parameter type for an incomplete receiver. Use explicit type arguments when neither the receiver nor the callback nor the surrounding type determines a component. An explicit `return` or `?` in the lambda needs a known return type and returns from that lambda.
+- Use free calls, methods or pipes. Keep existing package functions, overloads, local variables and callable fields. For iterable inputs, `map` and `filter` retain their list operations.
+
+## Alternatives and costs
+
+A match can handle several payload fields or change both branches at once. These methods cover the common case of transforming just one branch. Dedicated syntax for chaining would introduce new precedence and inference rules. The named operations reuse existing function values, including the cost of creating a closure for a branch that can be skipped.
+
+## Compatibility
+
+There are no new keywords or host types. Both targets reuse ordinary enum tags, payloads and garbage collection. Existing list processing and `?` propagation keep their behavior.
+
+## Verification
+
+Run the guide and the decimal package on both targets. Check all variants against equivalent matches, including false predicates, empty payloads, changing error types, nested options and failed callbacks on inactive branches. Trace receiver, callback factory and callback effects. Exercise contextual literals, union members, named functions, generics, aliases and imports. Check wrong receiver, arity and return types. Compare retained native values, package permutations and clean and optimized builds.
