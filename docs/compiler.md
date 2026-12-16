@@ -26,6 +26,21 @@ bun run scripts/verify.ts --release python3.12 python3.13 python3.14
 
 Use `--offline` with a populated Cargo cache. Set `GOO_PYTHON` for a custom test runtime or give its path as a positional argument to the script. To run a single example during development, try `cargo run --locked -- run examples/parity`. Inspect generated code with `cargo run --locked -- ir examples/checkout`.
 
+### Compare example binaries
+
+Build both profiles before running [the example comparison](../scripts/reproduce.ts). The script uses the binaries under `target/debug` and `target/release`. It takes the same interpreter paths as `verify.ts`. Without arguments it uses `GOO_PYTHON` or `python3`.
+
+```sh
+cargo build --locked
+cargo build --locked --release
+bun run scripts/reproduce.ts
+bun run scripts/reproduce.ts --debug-root ../clean-goo python3.12 python3.13 python3.14
+```
+
+The last command uses the examples and debug compiler from another checkout. Build the debug compiler there first. Both checkouts must contain the same examples. A package counts once even if it has several source files. Nested packages, libraries and loose `.goo` files are discovered independently.
+
+The script compares Wasm and all three CPython formats byte for byte in a temporary directory. It runs the matching application files on Bun, Node.js and each supplied Python interpreter and compares raw output. It also validates library modules, checks that Python libraries start quietly, compares the two test lists and runs every registered suite with both compilers. The first difference reports the example and byte offset. Files in existing build directories stay in place.
+
 ## Compilation path
 
 1. [Package discovery](../src/package.rs) finds the enclosing manifest and sorts member paths for reproducible diagnostics. The [lexer](../src/lexer.rs) and [parser](../src/parser.rs) process each file independently. A span contains the file index and two UTF-8 byte offsets.
@@ -137,6 +152,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Package diagnostics](../tests/packages.rs) and [linked execution](../tests/cli/dependencies.rs) | Cycles, import visibility, private names, host exports and source-independent execution |
 | [Private row callbacks](../tests/row_callbacks.rs) and [execution](../tests/conformance/row_callbacks.rs) | Tuple elimination, escape and sharing, nested projections, evaluation order and stable public signatures |
 | [Package order](../tests/order.rs) | 64 permutations of 95 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
+| [Example comparisons](../tests/reproduce.ts) | Standalone and nested package discovery, duplicate package names, temporary output, binary differences and failing tests in either checkout |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
 | [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |

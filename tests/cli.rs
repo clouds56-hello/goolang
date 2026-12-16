@@ -49,6 +49,26 @@ fn both(dir: &Path, input: &str, expected: &str) {
 }
 
 #[test]
+fn example_comparison_reports_different_artifacts_tests_and_missing_inputs() {
+  let dir = tempdir().unwrap();
+  let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reproduce.ts");
+  let result = Command::new("bun")
+    .arg(script)
+    .arg(GOO)
+    .arg(goolang::python::interpreter())
+    .arg(dir.path())
+    .env("TMPDIR", dir.path())
+    .output()
+    .unwrap();
+  assert!(
+    result.status.success(),
+    "{}{}",
+    String::from_utf8_lossy(&result.stdout),
+    String::from_utf8_lossy(&result.stderr),
+  );
+}
+
+#[test]
 fn create_check_build_run_and_inspect() {
   let temp = tempdir().unwrap();
   let dir = temp.path();
