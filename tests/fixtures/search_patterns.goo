@@ -21,3 +21,19 @@ pub fn tail(raw: bytes, options: (bytearray, memoryview, bytes), start: i32, end
 pub fn none(raw: bytes, options: ()) -> bool {
   raw.startswith(options)
 }
+
+pub fn within(data: memoryview, p: memoryview, start: i32, end: i32) -> i32 {
+  data.find(p, start, end)
+}
+
+pub fn repeat_count(data: memoryview, p: memoryview) -> i32 {
+  data.count(p)
+}
+
+pub fn choices(data: memoryview, p: (memoryview, bytes, memoryview)) -> bool {
+  data.endswith(p)
+}
+
+pub fn another(data: memoryview, pattern: memoryview) -> bool {
+  data.startswith((b"none", pattern, pattern))
+}

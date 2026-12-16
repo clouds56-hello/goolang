@@ -2,13 +2,14 @@
 //! within a block are bytes. Public string positions count scalars.
 
 use super::super::{byte, byte_len, read};
-use super::{Text, bytes, load, memmem};
+use super::{Text, load, memmem};
 use crate::TextMethod::{self, *};
-use crate::{Kind, Scalar, TextPattern};
+use crate::{Kind, Scalar, TextPattern, TextSource};
 use std::ops::Range;
 
 struct Input {
   data: u32,
+  start: usize,
   len: usize,
   unicode: bool,
 }
@@ -20,6 +21,62 @@ fn scalar_marks(word: u32) -> u32 {
 }
 
 impl Input {
+  fn new(ptr: u32, source: TextSource) -> Option<Self> {
+    let len = byte_len(ptr)?;
+    let (owner, start) = if source == TextSource::View {
+      let owner = load(ptr + 4);
+      let start = load(ptr + 8) as usize;
+      if start > byte_len(owner)?.checked_sub(len)? {
+        return None;
+      }
+      (owner, start)
+    } else {
+      (ptr, 0)
+    };
+    Some(Self {
+      data: owner + 4,
+      start,
+      len,
+      unicode: source == TextSource::Str,
+    })
+  }
+
+  fn address(&self) -> u32 {
+    self.data + self.start as u32
+  }
+
+  fn affix(&self, range: &Range<usize>, part: &Input, method: TextMethod) -> bool {
+    if part.len > range.len() {
+      return false;
+    }
+    let at = if method == EndsWith {
+      range.end - part.len
+    } else {
+      range.start
+    };
+    self.matches(at, part.address(), part.len)
+  }
+
+  fn search(&self, range: Range<usize>, pat: &Input, method: TextMethod) -> Option<usize> {
+    match pat.len {
+      0 => Some(match method {
+        Count => self.width(range) as usize + 1,
+        RFind | RIndex => range.end,
+        _ => range.start,
+      }),
+      1 => self.octet(range, byte(pat.address()), method),
+      n if n == range.len() => self
+        .matches(range.start, pat.address(), n)
+        .then_some(if method == Count { 1 } else { range.start }),
+      n if range.len() <= 32 => self.small(range, pat.address(), n, method),
+      n => {
+        let mut buf = Vec::with_capacity(n + 6);
+        let pattern = pat.read(pat.start..pat.start + n, &mut buf);
+        self.scan(range, pattern, method)
+      }
+    }
+  }
+
   // Mask out neighbours and final padding in partial words.
   fn marked(
     &self,
@@ -211,23 +268,53 @@ impl Input {
   }
 }
 
+enum Pattern {
+  Octet(u8),
+  Sequence(Input),
+  Tuple {
+    items: u32,
+    len: u32,
+    views: Option<u32>,
+  },
+}
+
+impl Pattern {
+  fn read(kind: TextPattern, arg: u32) -> Option<Self> {
+    Some(match kind {
+      TextPattern::I32 => Self::Octet(Scalar::I32(arg as i32).into_octet().ok()?),
+      TextPattern::Int => Self::Octet(read(Kind::Int, arg)?.into_octet().ok()?),
+      TextPattern::Sequence => Self::Sequence(Input::new(arg, TextSource::Bytes)?),
+      TextPattern::View => Self::Sequence(Input::new(arg, TextSource::View)?),
+      TextPattern::Tuple(n) => Self::Tuple {
+        items: arg,
+        len: u32::from(n),
+        views: None,
+      },
+      TextPattern::Mixed => {
+        let flags = load(arg + 4);
+        Self::Tuple {
+          items: load(arg),
+          len: load(flags),
+          views: Some(flags + 4),
+        }
+      }
+    })
+  }
+
+  fn minimum_size(&self) -> usize {
+    match self {
+      Self::Octet(_) => 1,
+      Self::Sequence(p) => p.len,
+      Self::Tuple { .. } => 0,
+    }
+  }
+}
+
 pub(super) fn evaluate(op: Text, a: u32, b: u32, first: i32, end: i32) -> Option<u32> {
-  let source = Input {
-    data: a + 4,
-    len: byte_len(a)?,
-    unicode: op.unicode,
-  };
+  let source = Input::new(a, op.source)?;
   // Check integer patterns even if no match could fit the bounds.
-  let octet = match op.pattern {
-    TextPattern::I32 => Some(Scalar::I32(b as i32).into_octet().ok()?),
-    TextPattern::Int => Some(read(Kind::Int, b)?.into_octet().ok()?),
-    _ => None,
-  };
-  let size = match op.pattern {
-    TextPattern::Sequence => byte_len(b)?,
-    TextPattern::Tuple(_) => 0,
-    _ => 1,
-  };
+  let pattern = Pattern::read(op.pattern, b)?;
+  let size = pattern.minimum_size();
   let miss = match op.method {
     Find | RFind => Some(u32::MAX),
     Index | RIndex => None,
@@ -252,55 +339,39 @@ pub(super) fn evaluate(op: Text, a: u32, b: u32, first: i32, end: i32) -> Option
   if lo > hi || size > hi - lo {
     return miss;
   }
-  if op.method.affix() {
-    let matches = |pat, size| {
-      if size > hi - lo {
-        return false;
-      }
-      let start = if op.method == EndsWith { hi - size } else { lo };
-      source.matches(start, pat + 4, size)
-    };
-    if let TextPattern::Tuple(len) = op.pattern {
-      for i in 0..u32::from(len) {
-        let candidate = load(b + 4 * i);
-        if matches(candidate, byte_len(candidate)?) {
+  // Use offsets into the owner so partial words always load from
+  // aligned addresses within the backing allocation.
+  let range = source.start + lo..source.start + hi;
+  let found = match pattern {
+    Pattern::Tuple { items, len, views } => {
+      for i in 0..len {
+        let kind = if views.is_some_and(|flags| byte(flags + i) != 0) {
+          TextSource::View
+        } else {
+          TextSource::Bytes
+        };
+        let part = Input::new(load(items + 4 * i), kind)?;
+        if source.affix(&range, &part, op.method) {
           return Some(1);
         }
       }
       return Some(0);
     }
-    return Some(u32::from(matches(b, size)));
-  }
-  let found = if size == 0 {
-    match op.method {
-      Count => return Some(source.width(lo..hi) + 1),
-      RFind | RIndex => hi,
-      _ => lo,
+    Pattern::Sequence(part) if op.method.affix() => {
+      return Some(u32::from(source.affix(&range, &part, op.method)));
     }
-  } else if size > 1 && size == hi - lo {
-    if !source.matches(lo, b + 4, size) {
-      return miss;
-    }
-    if op.method == Count {
-      return Some(1);
-    }
-    lo
-  } else {
-    let result = if size == 1 {
-      source.octet(lo..hi, octet.unwrap_or_else(|| byte(b + 4)), op.method)
-    } else if hi - lo <= 32 {
-      source.small(lo..hi, b + 4, size, op.method)
-    } else {
-      source.scan(lo..hi, &bytes(b)?, op.method)
-    };
-    let Some(pos) = result else {
-      return miss;
-    };
-    if op.method == Count {
-      return Some(pos as u32);
-    }
-    pos
+    Pattern::Sequence(part) => source.search(range, &part, op.method),
+    Pattern::Octet(value) => source.octet(range, value, op.method),
   };
+  let Some(found) = found else {
+    return miss;
+  };
+  if op.method == Count {
+    return Some(found as u32);
+  }
+  if !source.unicode {
+    return Some((found - source.start) as u32);
+  }
   // Reuse a known absolute position. A negative start and a
   // positive end can otherwise require counting the whole prefix twice.
   Some(if first >= 0 {

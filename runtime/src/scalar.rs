@@ -514,11 +514,17 @@ impl TextMethod {
     matches!(self, Self::StartsWith | Self::EndsWith)
   }
 
+  pub fn search(self) -> bool {
+    self.affix() || self.accepts_octet()
+  }
+
   pub fn accepts_octet(self) -> bool {
     use TextMethod::*;
     matches!(self, Find | RFind | Index | RIndex | Count)
   }
 }
+
+opcodes!(TextSource { Bytes, View, Str });
 
 #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -526,14 +532,17 @@ pub enum TextPattern {
   Sequence,
   I32,
   Int,
+  View,
   Tuple(u16),
+  /// Pair of the candidate tuple and a byte per field marking views.
+  Mixed,
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Text {
   pub method: TextMethod,
-  pub unicode: bool,
+  pub source: TextSource,
   pub pattern: TextPattern,
 }
 
@@ -541,41 +550,56 @@ impl Text {
   pub fn new(method: TextMethod, unicode: bool) -> Self {
     Self {
       method,
-      unicode,
+      source: if unicode {
+        TextSource::Str
+      } else {
+        TextSource::Bytes
+      },
       pattern: TextPattern::Sequence,
     }
   }
 
+  pub fn unicode(self) -> bool {
+    self.source == TextSource::Str
+  }
+
   pub fn encode(self) -> u32 {
-    // The middle two bytes carry the Unicode flag and a 15-bit
-    // pattern code. An expanded Goolang type has at most 16,384 nodes.
+    // Seven method bits, two source bits and a 15-bit pattern code.
+    // An expanded Goolang type has at most 16,384 nodes.
     let pattern = match self.pattern {
       TextPattern::Sequence => 0,
       TextPattern::I32 => 1,
       TextPattern::Int => 2,
-      TextPattern::Tuple(len) => u32::from(len) + 3,
+      TextPattern::View => 3,
+      TextPattern::Mixed => 4,
+      TextPattern::Tuple(len) => u32::from(len) + 5,
     };
-    assert!(pattern < 1 << 15);
-    (3 << 24) | (pattern << 9) | (u32::from(self.unicode) << 8) | self.method as u32
+    assert!(pattern < 1 << 15 && (self.method as u8) < 128);
+    (3 << 24) | (pattern << 9) | ((self.source as u32) << 7) | self.method as u32
   }
 
   pub fn from_code(word: u32) -> Option<Self> {
     if word >> 24 != 3 {
       return None;
     }
-    let method = TextMethod::decode(word as u8)?;
-    let flags = (word >> 8) as u16;
-    let unicode = flags & 1 != 0;
-    let pattern = match flags >> 1 {
+    let method = TextMethod::decode(word as u8 & 127)?;
+    let source = TextSource::decode((word >> 7) as u8 & 3)?;
+    if source == TextSource::View && !method.search() {
+      return None;
+    }
+    let binary = source != TextSource::Str;
+    let pattern = match (word >> 9) as u16 & 0x7fff {
       0 => TextPattern::Sequence,
-      1 if !unicode && method.accepts_octet() => TextPattern::I32,
-      2 if !unicode && method.accepts_octet() => TextPattern::Int,
-      n @ 3.. if method.affix() => TextPattern::Tuple(n - 3),
+      1 if binary && method.accepts_octet() => TextPattern::I32,
+      2 if binary && method.accepts_octet() => TextPattern::Int,
+      3 if binary && method.search() => TextPattern::View,
+      4 if binary && method.affix() => TextPattern::Mixed,
+      n @ 5.. if method.affix() => TextPattern::Tuple(n - 5),
       _ => return None,
     };
     Some(Self {
       method,
-      unicode,
+      source,
       pattern,
     })
   }

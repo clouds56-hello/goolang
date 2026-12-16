@@ -2,7 +2,7 @@
 //! same evaluated operands, size checks and split limits.
 
 use super::*;
-use goo_runtime::{MAX_SCALAR_BYTES, MAX_SPLIT_PARTS, Text, TextMethod, TextPattern};
+use goo_runtime::{MAX_SCALAR_BYTES, MAX_SPLIT_PARTS, Text, TextMethod, TextPattern, TextSource};
 
 fn binary(ty: &Ty) -> bool {
   matches!(ty, Ty::Bytes | Ty::ByteArray | Ty::MemoryView)
@@ -66,7 +66,7 @@ impl Builder<'_, '_> {
         receiver.ty
       ))
     })?;
-    let receiver = if receiver.ty == Ty::MemoryView {
+    let receiver = if receiver.ty == Ty::MemoryView && !method.search() {
       self.freeze(receiver)
     } else {
       receiver
@@ -79,7 +79,10 @@ impl Builder<'_, '_> {
     if matches!(method, Split | RSplit) {
       return self.split_text(op, receiver.reg, args, ty);
     }
-    if method.affix() || method.accepts_octet() {
+    if method.search() {
+      if receiver.ty == Ty::MemoryView {
+        op.source = TextSource::View;
+      }
       let pattern = self.search_pattern(&mut op, &args[0])?;
       let mut operands = vec![receiver.reg, pattern];
       for (arg, default) in args[1..].iter().zip([0, i32::MAX]) {
@@ -110,15 +113,15 @@ impl Builder<'_, '_> {
   fn search_pattern(&mut self, op: &mut Text, arg: &Expr) -> Result<Reg> {
     use TextPattern as P;
     let value = self.expr(arg, None)?;
-    let octets = !op.unicode && op.method.accepts_octet();
+    let octets = !op.unicode() && op.method.accepts_octet();
     let compatible = |ty: &Ty| {
-      if op.unicode {
+      if op.unicode() {
         *ty == Ty::Str
       } else {
         binary(ty)
       }
     };
-    let expected = if op.unicode {
+    let expected = if op.unicode() {
       "str"
     } else {
       "bytes, bytearray or memoryview"
@@ -141,23 +144,20 @@ impl Builder<'_, '_> {
             )));
           }
         }
-        op.pattern = P::Tuple(fields.len() as u16);
-        // The source tuple already has the right layout unless a view
-        // must be converted from a descriptor to a sequence of bytes.
         if fields.contains(&Ty::MemoryView) {
-          let mut parts = Vec::with_capacity(fields.len());
-          for (i, ty) in fields.iter().enumerate() {
-            let r = self.op(Op::Field(value.reg, i as u32));
-            parts.push(if *ty == Ty::MemoryView {
-              self.op(Op::Sequence(Sequence::ViewBytes, vec![r]))
-            } else {
-              r
-            });
-          }
-          return Ok(self.op(Op::Pack(parts)));
+          // Retain the original tuple. Wasm needs to know which slots
+          // carry view descriptors, even when the tuple came from a host.
+          op.pattern = P::Mixed;
+          let flags = fields
+            .iter()
+            .map(|ty| u8::from(*ty == Ty::MemoryView))
+            .collect();
+          let views = self.op(Op::Scalar(Constant::Bytes(flags)));
+          return Ok(self.op(Op::Pack(vec![value.reg, views])));
         }
+        op.pattern = P::Tuple(fields.len() as u16);
       }
-      Ty::MemoryView if !op.unicode => return Ok(self.freeze(value).reg),
+      Ty::MemoryView if !op.unicode() => op.pattern = P::View,
       Ty::Never => (),
       ty if compatible(ty) => (),
       ty => {
@@ -257,7 +257,7 @@ impl Builder<'_, '_> {
   fn split_text(&mut self, op: Text, receiver: Reg, args: &[Expr], ty: Ty) -> Result<Value> {
     let separator = match args.first() {
       None => self.op(Op::Unit),
-      Some(arg) => self.text_argument(arg, op.unicode, true)?,
+      Some(arg) => self.text_argument(arg, op.unicode(), true)?,
     };
     // Ask for at most one excess field. That extra field distinguishes
     // overflow from an input with exactly the allowed number of fields.
@@ -287,14 +287,14 @@ impl Builder<'_, '_> {
 
   fn join_text(&mut self, op: Text, separator: Value, arg: &Expr) -> Result<Value> {
     let empty = matches!(&arg.value, ExprKind::List(xs) if xs.is_empty());
-    let hint = if op.unicode {
+    let hint = if op.unicode() {
       Some(Ty::list(Ty::Str))
     } else {
       empty.then(|| Ty::list(Ty::Bytes))
     };
     let list = self.expr(arg, hint.as_ref())?;
     let elem = match &list.ty {
-      Ty::List(elem) if op.unicode || binary(elem) => *elem.clone(),
+      Ty::List(elem) if op.unicode() || binary(elem) => *elem.clone(),
       _ => {
         return Err(arg.span.error(format!(
           "binary `join` expects a list of bytes, bytearray or memoryview, found {}",
@@ -305,10 +305,10 @@ impl Builder<'_, '_> {
     let count = self.op(Op::Length(list.reg));
     let copies = (elem == Ty::MemoryView).then(|| self.op(Op::ListWithCapacity(count)));
     let space = self.op(Op::Int(MAX_SCALAR_BYTES as i32));
-    let width = self.text_size(op.unicode, separator.reg);
+    let width = self.text_size(op.unicode(), separator.reg);
     let gap = self.op(Op::Int(0));
     self.for_elements(&list, elem, count, |b, item| {
-      let size = b.text_size(op.unicode, item.reg);
+      let size = b.text_size(op.unicode(), item.reg);
       for cost in [gap, size] {
         let excessive = b.op(Op::Binary(Binary::Gt, cost, space));
         b.emit(Inst::If(

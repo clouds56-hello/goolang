@@ -40,23 +40,23 @@ fn strip(op: Text, raw: &[u8], arg: u32) -> Option<u32> {
     None
   } else {
     Some(
-      elements(&bytes(arg)?, op.unicode)?
+      elements(&bytes(arg)?, op.unicode())?
         .map(|(_, c)| c)
         .collect::<BTreeSet<_>>(),
     )
   };
   let trim = |c| match &set {
     Some(chars) => chars.contains(&c),
-    None => whitespace(c, op.unicode),
+    None => whitespace(c, op.unicode()),
   };
-  let mut chars = elements(raw, op.unicode)?;
+  let mut chars = elements(raw, op.unicode())?;
   let (mut start, mut end) = (0, raw.len());
   if op.method != RStrip {
     for (pos, c) in chars.by_ref() {
       if !trim(c) {
         break;
       }
-      start = pos + if op.unicode { c.len_utf8() } else { 1 };
+      start = pos + if op.unicode() { c.len_utf8() } else { 1 };
     }
   }
   if op.method != LStrip {
@@ -75,7 +75,7 @@ fn split(raw: &[u8], op: Text, separator: u32, cuts: u32) -> Option<u32> {
   let cuts = (cuts as usize).min(MAX_SPLIT_PARTS);
   let reverse = op.method == RSplit;
   if separator == 0 {
-    let mut chars = elements(raw, op.unicode)?;
+    let mut chars = elements(raw, op.unicode())?;
     let mut start = None;
     while let Some((pos, c)) = if reverse {
       chars.next_back()
@@ -85,11 +85,11 @@ fn split(raw: &[u8], op: Text, separator: u32, cuts: u32) -> Option<u32> {
       // Use the edge first reached in the scanning direction. On a
       // right split the first non-space fixes the end of a field.
       let edge = if reverse {
-        pos + if op.unicode { c.len_utf8() } else { 1 }
+        pos + if op.unicode() { c.len_utf8() } else { 1 }
       } else {
         pos
       };
-      if whitespace(c, op.unicode) {
+      if whitespace(c, op.unicode()) {
         if let Some(begin) = start.take() {
           parts.push(if reverse {
             &raw[edge..begin]
@@ -230,14 +230,14 @@ fn join(sep: &[u8], list: u32) -> Option<u32> {
 }
 
 pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
-  if op.method.affix() || op.method.accepts_octet() {
+  if op.method.search() {
     return search::evaluate(op, a, b, c as i32, d);
   }
   let raw = bytes(a)?;
   match op.method {
     Join => return join(&raw, b),
     Split | RSplit => return split(&raw, op, b, c),
-    SplitLines => return lines(&raw, op.unicode, b != 0),
+    SplitLines => return lines(&raw, op.unicode(), b != 0),
     Strip | LStrip | RStrip => return strip(op, &raw, b),
     _ => (),
   }
@@ -246,7 +246,7 @@ pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32, d: i32) -> Option<u32> 
     Partition | RPartition => return partition(&raw, &arg, op.method == RPartition),
     RemovePrefix => heap::buffer(raw.strip_prefix(arg.as_slice()).unwrap_or(&raw)),
     RemoveSuffix => heap::buffer(raw.strip_suffix(arg.as_slice()).unwrap_or(&raw)),
-    Replace => return replace(&raw, op.unicode, &arg, &bytes(c)?, d),
+    Replace => return replace(&raw, op.unicode(), &arg, &bytes(c)?, d),
     _ => unreachable!(),
   })
 }

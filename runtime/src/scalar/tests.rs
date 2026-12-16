@@ -121,6 +121,8 @@ fn search_codes_keep_the_method_representation_and_tuple_width() {
         P::Sequence,
         P::I32,
         P::Int,
+        P::View,
+        P::Mixed,
         P::Tuple(0),
         P::Tuple(1),
         P::Tuple(256),
@@ -130,9 +132,21 @@ fn search_codes_keep_the_method_representation_and_tuple_width() {
         let valid = match pattern {
           P::Sequence => true,
           P::I32 | P::Int => !unicode && matches!(method, Find | RFind | Count | Index | RIndex),
+          P::View => !unicode && method.search(),
+          P::Mixed => !unicode && method.affix(),
           P::Tuple(_) => matches!(method, StartsWith | EndsWith),
         };
         assert_eq!(Text::from_code(op.encode()), valid.then_some(op));
+        if !unicode {
+          let view = Text {
+            source: TextSource::View,
+            ..op
+          };
+          assert_eq!(
+            Text::from_code(view.encode()),
+            (valid && method.search()).then_some(view)
+          );
+        }
       }
     }
   }

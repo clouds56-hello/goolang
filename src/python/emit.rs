@@ -6,7 +6,7 @@ use crate::{
   ir::{Inst, Op, Reg},
   syntax::{Binary, Unary},
 };
-use goo_runtime::{Access, Collection, Kind, Primitive, Sequence};
+use goo_runtime::{Access, Collection, Kind, Primitive, Sequence, TextPattern, TextSource};
 
 // CPython's BINARY_OP arguments from opcode.h.
 const ADD: u32 = 0;
@@ -141,14 +141,23 @@ impl Builder {
       Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
       Op::Text(operation, args) => {
         if operation.method == goo_runtime::TextMethod::SplitLines {
-          self.check_line_count(args[0], operation.unicode);
+          self.check_line_count(args[0], operation.unicode());
         }
         self.callable(|f| {
-          f.load(args[0]);
+          if operation.source == TextSource::View {
+            f.sequence(Sequence::ViewBytes, &args[..1], dest);
+          } else {
+            f.load(args[0]);
+          }
           f.attr(operation.method.name());
         });
-        for &arg in &args[1..] {
-          self.load(arg);
+        for (i, &arg) in args[1..].iter().enumerate() {
+          if i == 0 && operation.pattern == TextPattern::Mixed {
+            // Native binary methods read views in the original tuple.
+            self.field(arg, 0);
+          } else {
+            self.load(arg);
+          }
         }
         self.asm.op(Call, args.len() as u32 - 1);
       }

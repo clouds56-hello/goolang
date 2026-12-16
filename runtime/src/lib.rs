@@ -26,7 +26,7 @@ pub const DECIMAL_ZEROES: &[u32] = include!(concat!(env!("OUT_DIR"), "/decimal.r
 
 pub use scalar::{
   Access, Collection, Kind, Operation, Primitive, Scalar, Sequence, Table, Text, TextMethod,
-  TextPattern,
+  TextPattern, TextSource,
 };
 
 /// Limit the number of separately allocated fields in a single split.

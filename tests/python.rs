@@ -1030,6 +1030,16 @@ for x in [-1, 256, 2**128 + 255, -(2**200)]:
     continue
   raise AssertionError(x)
 assert choices[0] == b"missing" and view.tobytes() == data
+for offset in range(4):
+  for count in range(5):
+    pattern = view[offset:offset+count]
+    for a, b in product(bounds, repeat=2):
+      assert m.within(view, pattern, a, b) == data.find(pattern, a, b)
+    assert m.repeat_count(view, pattern) == data.count(pattern)
+    args = (pattern, b".goo", view[:2])
+    assert m.choices(view, args) is data.endswith(args)
+    assert m.another(view, pattern) is data.startswith((b"none", pattern))
+assert view.tobytes() == data
 "#,
   );
 }

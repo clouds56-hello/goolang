@@ -1700,3 +1700,49 @@ fn collection_traces_large_buffers_without_copying_repeated_references() {
     );
   }
 }
+
+#[test]
+fn large_sliced_views_search_their_owners_without_copying() {
+  let bytes = binary(include_str!("fixtures/search_patterns.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"))
+      const api = new WebAssembly.Instance(mod).exports
+      const pack = (...values) => {
+        const p = api.goo_alloc(4 * values.length)
+        new Uint32Array(api.memory.buffer, p, values.length).set(values)
+        return p
+      }
+      const n = (1 << 22) - 5
+      const owner = api.goo_alloc(n + 5)
+      new DataView(api.memory.buffer).setUint32(owner, n + 1, true)
+      const data = new Uint8Array(api.memory.buffer, owner + 4, n + 1)
+      data.fill(97)
+      data[0] = data[8] = data[n] = 255
+      const view = pack(n, owner, 1, 1)
+      const pair = pack(2, owner, n - 1, 1)
+      const empty = pack(0, owner, n + 1, 1)
+      const targets = pack(pack(1, owner, 1, 1), pack(1, 0), view)
+      const before = api.memory.buffer.byteLength
+      const live = api.goo_live()
+      assert.equal(api.within(view, pair, 4, 10), 6)
+      assert.equal(api.within(view, pair, -3, n), n - 2)
+      assert.equal(api.within(view, empty, n, n), n)
+      assert.equal(api.within(view, view, 1, n), -1)
+      assert.equal(api.repeat_count(view, view), 1)
+      assert.equal(api.repeat_count(view, pair), 2)
+      assert.equal(api.choices(view, targets), 1)
+      assert.equal(api.another(view, view), 1)
+      api.goo_collect()
+      assert.equal(api.goo_live(), live)
+      assert.ok(api.memory.buffer.byteLength - before <= 4 * 65536)
+      const outside = pack(n, owner, 2, 1)
+      assert.throws(() => api.within(outside, pair, 0, 1), WebAssembly.RuntimeError)
+      "#,
+    );
+  }
+}

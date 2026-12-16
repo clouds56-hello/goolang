@@ -139,3 +139,28 @@ fn declarations_still_take_precedence_for_octets_and_affix_tuples() {
     "121 2 3\nxa yz\n",
   );
 }
+
+#[test]
+fn sliced_view_searches_stay_relative_after_edits_and_across_blocks() {
+  expect(
+    r#"
+    fn main() {
+      let mut data: bytearray = b"xx\xff\0\xffabc\xff\0\xff!";
+      let view = memoryview(data)[1..][1..10];
+      let needle = view[0..3];
+      data[2] = 9;
+      assert(view.find(needle) == 0 && view.rfind(needle) == 6);
+      assert(view.index(255n, 1) == 2 && view.rindex(0, -3) == 7);
+      assert(view.startswith((b"z", needle)) && view.endswith((needle, b"x")));
+      assert(!data.startswith((needle, b"z"), 2));
+      assert(view.count(needle) == 2 && view.count(needle[3..]) == 10);
+      assert(view.rfind(needle[1..], 0, -1) == 1);
+      let long = memoryview(b"!" + b"a" * 65535 + b"\xff\0\xff" + b"x" * 65536)[1..];
+      assert(long.index(needle) == 65535);
+      assert(long.rfind(needle, 2) == 65535);
+      assert(long.count(needle[1..]) == 1);
+    }
+    "#,
+    "",
+  );
+}
