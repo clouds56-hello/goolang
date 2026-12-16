@@ -1,0 +1,34 @@
+fn main() {
+  println(report("north", [1_500_000_000, 1_000_000_000], b"\0\0"));
+  println(report("west", [0, 18, 0, 7], b"\0\0\0\0"));
+  println(report("south", [0, 0], b"\0\0"));
+  println(report("east", [42, 0], b"\0\x01"));
+}
+
+fn report(name: str, counts: [i32], errors: bytes) -> str {
+  if counts.len() != errors.len() || errors.any() || counts.any(n => n < 0) {
+    return f"{name} — invalid";
+  }
+  if counts.len() == 0 { return f"{name} — no readings"; }
+  let activity = if counts.all() {
+    "steady"
+  } else if counts.any() {
+    "intermittent"
+  } else {
+    "idle"
+  };
+  f"{name} — {counts.sum(0n)} bytes ({activity})"
+}
+
+#[test]
+fn counts_accumulate_beyond_i32() {
+  assert(report("n", [2147483647, 1], b"\0\0") == "n — 2147483648 bytes (steady)");
+}
+
+#[test]
+fn missing_and_invalid_samples_remain_distinct() {
+  assert(report("n", [], b"") == "n — no readings");
+  assert(report("n", [], b"\0") == "n — invalid");
+  assert(report("n", [-2], b"\0") == "n — invalid");
+  assert(report("n", [3], b"\x80") == "n — invalid");
+}

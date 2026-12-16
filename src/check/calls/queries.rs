@@ -2,13 +2,16 @@
 //! Callback expressions run before the first item, including on empty inputs.
 
 use super::*;
+use crate::check::traversal::Rows;
+use goo_runtime::Kind;
 
 impl Builder<'_, '_> {
-  pub(super) fn query_arity(name: &str) -> Option<usize> {
+  pub(super) fn query_arity(name: &str) -> Option<(usize, usize)> {
     match name {
-      "len" | "sum" => Some(1),
-      "get" | "map" | "filter" | "any" | "all" => Some(2),
-      "fold" => Some(3),
+      "len" => Some((1, 1)),
+      "sum" | "any" | "all" => Some((1, 2)),
+      "get" | "map" | "filter" => Some((2, 2)),
+      "fold" => Some((3, 3)),
       _ => None,
     }
   }
@@ -21,23 +24,42 @@ impl Builder<'_, '_> {
     args: &[Expr],
     span: Span,
   ) -> Result<Value> {
-    let required = Self::query_arity(&name.value).unwrap();
+    let (min, max) = Self::query_arity(&name.value).unwrap();
     let count = args.len() + usize::from(prefix.is_some());
+    let check_arity = || {
+      if min == max {
+        arity(span, count, min)
+      } else if (min..=max).contains(&count) {
+        Ok(())
+      } else {
+        Err(span.error(format!(
+          "{} expects {min} or {max} arguments, found {count}",
+          name.value
+        )))
+      }
+    };
     if !method {
-      arity(span, count, required)?;
+      check_arity()?;
     }
     let (first, args) = match prefix {
       Some(receiver) => (receiver, args),
       None => args.split_first().unwrap(),
     };
-    let input = self.input(first, None)?;
+    let hint = match (&first.value, name.value.as_str()) {
+      (ExprKind::List(items), "any" | "all") if items.is_empty() && args.is_empty() => {
+        Some(&Ty::Bool)
+      }
+      (ExprKind::List(items), "sum") if items.is_empty() => Some(&Ty::I32),
+      _ => None,
+    };
+    let input = self.input(first, hint)?;
     if method {
       if let Input::Value(base) = &input
         && let Some(field) = self.callable_field(base, name)
       {
         return self.invoke(field, vec![], name.span, None, args, span);
       }
-      arity(span, count, required)?;
+      check_arity()?;
     }
     let name = name.value.as_str();
     let input = match (name, input) {
@@ -89,23 +111,7 @@ impl Builder<'_, '_> {
         })?;
         Ok(dest)
       }
-      "any" | "all" => {
-        let (func, _) = self.callback(&args[0], std::slice::from_ref(elem), Some(Ty::Bool))?;
-        let all = name == "all";
-        let result = self.value(Ty::Bool, Op::Bool(all));
-        self.for_rows(rows, |b, row| {
-          let item = row.register(b);
-          b.emit(Inst::Set(result.reg, Op::Invoke(func, vec![item])));
-          let done = if all {
-            b.op(Op::Unary(Unary::Not, result.reg))
-          } else {
-            result.reg
-          };
-          b.emit(Inst::If(done, vec![Inst::Break], vec![]));
-          Ok(())
-        })?;
-        Ok(result)
-      }
+      "any" | "all" => self.quantify(name, rows, args.first(), span),
       "fold" => {
         let init = self.expr(&args[0], None)?;
         let (func, _) = self.callback(
@@ -121,20 +127,89 @@ impl Builder<'_, '_> {
         })?;
         Ok(acc)
       }
-      "sum" => {
-        let Some(kind) = elem.scalar().filter(|k| k.numeric()) else {
-          return Err(span.error("sum requires numeric elements"));
-        };
-        let acc = self.literal(kind.default_value());
-        self.for_rows(rows, |b, row| {
-          let item = row.into_value(b);
-          let next = b.binary(Binary::Add, acc.clone(), item, span)?;
-          b.emit(Inst::Set(acc.reg, Op::Copy(next.reg)));
-          Ok(())
-        })?;
-        Ok(acc)
-      }
+      "sum" => self.sum(rows, args.first(), span),
       _ => unreachable!(),
     }
+  }
+
+  fn quantify(
+    &mut self,
+    name: &str,
+    rows: Rows,
+    predicate: Option<&Expr>,
+    span: Span,
+  ) -> Result<Value> {
+    let func = predicate
+      .map(|expr| self.callback(expr, std::slice::from_ref(&rows.elem), Some(Ty::Bool)))
+      .transpose()?;
+    let all = name == "all";
+    let result = self.value(Ty::Bool, Op::Bool(all));
+    self.for_rows(rows, |b, row| {
+      let test = match func {
+        Some((f, _)) => Op::Invoke(f, vec![row.register(b)]),
+        None => {
+          let item = row.into_value(b);
+          let ty = item.ty.clone();
+          let value = b.truth(item, span).map_err(|_| {
+            span
+              .error(format!(
+                "{name} needs a predicate for elements of type {ty}"
+              ))
+              .help("Supply a function that returns bool.")
+          })?;
+          Op::Copy(value.reg)
+        }
+      };
+      b.emit(Inst::Set(result.reg, test));
+      let done = if all {
+        b.op(Op::Unary(Unary::Not, result.reg))
+      } else {
+        result.reg
+      };
+      b.emit(Inst::If(done, vec![Inst::Break], vec![]));
+      Ok(())
+    })?;
+    Ok(result)
+  }
+
+  fn sum(&mut self, rows: Rows, start: Option<&Expr>, span: Span) -> Result<Value> {
+    let Some(kind) = rows.elem.scalar().filter(|k| k.numeric()) else {
+      return Err(span.error("sum requires numeric elements"));
+    };
+    let acc = if let Some(start) = start {
+      let initial = self.expr(start, None)?;
+      let Some(seed) = initial.ty.scalar().filter(|k| k.numeric()) else {
+        return Err(
+          start
+            .span
+            .error(format!("sum needs a numeric start, found {}", initial.ty)),
+        );
+      };
+      let promoted = Primitive::new(Operation::Add, seed, Some(kind))
+        .result()
+        .unwrap();
+      // Widen before visiting the first item so empty and nonempty
+      // inputs have the same representation. Never overwrite a binding.
+      if promoted == seed {
+        self.value(initial.ty, Op::Copy(initial.reg))
+      } else {
+        let convert = match promoted {
+          Kind::Int => Operation::ToInt,
+          Kind::Float => Operation::ToFloat,
+          Kind::Complex => Operation::ToComplex,
+          _ => unreachable!("numeric promotion never narrows"),
+        };
+        self.primitive(convert, initial, None, start.span)?
+      }
+    } else {
+      self.literal(kind.default_value())
+    };
+    self.for_rows(rows, |b, row| {
+      let item = row.into_value(b);
+      let next = b.binary(Binary::Add, acc.clone(), item, span)?;
+      b.emit(Inst::Set(acc.reg, Op::Copy(next.reg)));
+      Ok(())
+    })?;
+    Ok(acc)
   }
 }

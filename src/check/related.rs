@@ -246,10 +246,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           Ty::Enum("Option".into(), vec![item])
         }
         E::Field(base, name)
-          if (primitives::ordering(&name.value) || name.value == "reversed")
-            && self.builder.env.overloads(name).is_none() =>
+          if Self::iterable_builtin(&name.value) && self.builder.env.overloads(name).is_none() =>
         {
-          self.ordering(name, base, args, locals)?
+          self.iterable_result(name, base, args, locals)?
         }
         E::Field(base, name) if args.is_empty() && self.builder.env.overloads(name).is_none() => {
           self.unary_builtin(name, base, locals)?
@@ -279,7 +278,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(self.builder.env.constant(name)?.kind().into())
   }
 
-  fn ordering(
+  fn iterable_builtin(name: &str) -> bool {
+    primitives::ordering(name) || matches!(name, "reversed" | "sum" | "any" | "all")
+  }
+
+  fn iterable_result(
     &mut self,
     name: &Ident,
     first: &Expr,
@@ -296,10 +299,24 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       Ty::Set(key, _) | Ty::Dict(key, _) => *key,
       other => Self::indexed(other)?,
     };
-    Some(if selection.is_some() {
-      Ty::Enum("Option".into(), vec![elem])
-    } else {
-      Ty::list(elem)
+    Some(match name.value.as_str() {
+      "any" | "all" => Ty::Bool,
+      "sum" => {
+        let element = if matches!(&first.value, ExprKind::List(items) if items.is_empty()) {
+          goo_runtime::Kind::I32
+        } else {
+          elem.scalar().filter(|k| k.numeric())?
+        };
+        let Some(start) = rest.first() else {
+          return Some(element.into());
+        };
+        let seed = self.expr(start, locals)?.scalar().filter(|k| k.numeric())?;
+        Primitive::new(Operation::Add, seed, Some(element))
+          .result()?
+          .into()
+      }
+      _ if selection.is_some() => Ty::Enum("Option".into(), vec![elem]),
+      _ => Ty::list(elem),
     })
   }
 
@@ -358,13 +375,17 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if let Some(kind) = primitives::constructor(&name.value) {
       return Some(kind.into());
     }
-    if name.value == "len" && args.len() == 1 {
-      return Some(Ty::I32);
+    match name.value.as_str() {
+      "len" if args.len() == 1 => return Some(Ty::I32),
+      "range" => return Some(Ty::Range),
+      "bytearray" => return Some(Ty::ByteArray),
+      "memoryview" => return Some(Ty::MemoryView),
+      _ => {}
     }
     if let [first, rest @ ..] = args
-      && (primitives::ordering(&name.value) || name.value == "reversed")
+      && Self::iterable_builtin(&name.value)
     {
-      return self.ordering(name, first, rest, Some(locals));
+      return self.iterable_result(name, first, rest, Some(locals));
     }
     if let [arg] = args {
       return self.unary_builtin(name, arg, Some(locals));

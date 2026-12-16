@@ -1509,3 +1509,41 @@ fn length_and_lookup_do_not_build_or_visit_all_rows() {
     assert!(independent(&query.body), "{name}");
   }
 }
+
+#[test]
+fn reductions_need_numeric_sums_and_convertible_items_or_predicates() {
+  for (body, message) in [
+    ("any();", "any expects 1 or 2 arguments, found 0"),
+    ("all(1);", "expected a sequence, found i32"),
+    ("sum();", "sum expects 1 or 2 arguments, found 0"),
+    ("any([1], x => x, true);", "any expects 1 or 2 arguments"),
+    ("[1].sum(0,0);", "sum expects 1 or 2 arguments"),
+    (
+      r#"zip("a").any();"#,
+      "any needs a predicate for elements of type (str,)",
+    ),
+    (
+      "any([Option::Some(1)]);",
+      "any needs a predicate for elements of type Option<i32>",
+    ),
+    ("sum([1j], false);", "sum needs a numeric start, found bool"),
+    ("[true].sum(0);", "sum requires numeric elements"),
+    (r#"["a"].sum(0);"#, "sum requires numeric elements"),
+    ("all([true], false);", "expected (bool) => bool, found bool"),
+    ("let a: i32 = [1,2].sum(0n);", "expected i32, found int"),
+    (
+      "any([()]);",
+      "any needs a predicate for elements of type ()",
+    ),
+    ("range(2).all(x => x);", "expected bool, found i32"),
+    ("[1].sum::<int>(0n);", "`sum` does not take type arguments"),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+}

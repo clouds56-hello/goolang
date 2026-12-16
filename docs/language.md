@@ -335,6 +335,8 @@ fn main() {
     |> map(step);
   let total = values.fold(0, (acc, n) => acc + n);
   println(total, values.all(x => x > 0));
+  assert(values.all() && !any(b"\0\0"));
+  assert(values.sum(0n) == 12n);
   assert(values.max() == Option::Some(7));
   assert(min(4, 2, 6) == 2);
   assert(values.sorted(true) == [7, 5]);
@@ -355,8 +357,9 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | `map(xs, f)` | A list containing each result |
 | `filter(xs, keep)` | A list containing the elements for which `keep` is true |
 | `fold(xs, initial, step)` | Left fold with `step(accumulator, element)` |
-| `any(xs, pred)`, `all(xs, pred)` | Stop once the answer is known. For empty inputs these return false and true respectively |
-| `sum(xs)` | Sum numeric elements, wrapping for `i32` |
+| `any(xs)`, `all(xs)` | Test each item's `bool` value. Stop once the answer is known |
+| `any(xs, pred)`, `all(xs, pred)` | Test each item with a predicate, stopping at the first decisive result |
+| `sum(xs)`, `sum(xs, start)` | Add the numeric items in input order using an optional starting value |
 | `min(xs)`, `max(xs)` | First smallest or largest element, wrapped in `Option` |
 | `min_by(xs, key)`, `max_by(xs, key)` | Select the first element with the smallest or largest key |
 | `min(a, b, ...)`, `max(a, b, ...)` | Select one of two or more same-typed values directly |
@@ -370,6 +373,10 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | `assert(condition)` | Fail immediately if the condition is false |
 
 Use `players.max_by(p => p.score)` to keep the player with the highest score. Empty inputs produce `Option::None`. A key function runs once per item, in order. Equal scores keep the first player. `let lowest: Option<int> = min([]);` supplies the element type for an empty list.
+
+Use `errors.any()` on a byte sequence to test for a nonzero octet. With an empty input, `any` returns `false` and `all` returns `true`. Records and tuples require a predicate. For instance, `scores.enumerate().any(p => p.1 > 90)` checks for a high score.
+
+`sum` starts at zero of the element type unless you supply a value. To accumulate fixed-width counts as an arbitrary precision `int`, write `counts.sum(0n)`. The numeric promotion rules of `+` determine the result type even for an empty input. A bare `sum([])` returns `0` of type `i32`. See [RFC 0037](../rfcs/0037-typed-reductions.md) and the [traffic example](../examples/traffic.goo).
 
 Order keys can be numbers other than complex values, booleans, strings, binary sequences or `None`. Compare strings by Unicode scalar and buffers by octet. `false` comes before `true`. NaN fails and both signs of floating-point zero tie. With two or more explicit arguments, `max(8, 5, 10)` produces `10` directly. Scalar calls work in constants. See [RFC 0033](../rfcs/0033-extrema.md).
 

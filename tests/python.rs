@@ -554,3 +554,24 @@ assert m.multiples(250000) == [200000, 100000, 0]
 "#,
   );
 }
+
+#[test]
+fn reduction_exports_preserve_native_types_for_empty_and_nonempty_inputs() {
+  check_import(
+    include_str!("fixtures/reductions.goo"),
+    r#"
+for data in [b"", b"\x00", b"\xff", bytes(range(256)) * 64]:
+  result = m.checks(data)
+  assert result == (any(data), all(data), sum(data))
+  assert tuple(map(type, result)) == (bool, bool, int)
+for real, values in [([], []), ([2.5, 0.75], [1+2j, 2-3j])]:
+  result = m.promote(real, values, 7)
+  assert type(result[0]) is float and type(result[1]) is complex
+  assert result == (sum(real, 7.0), sum(values, 7+0j))
+for seed in [2**1000, -23, 0]:
+  xs = [2147483647, 1, -4]
+  assert m.total(xs, seed) == sum(xs, seed)
+  assert xs == [2147483647, 1, -4]
+"#,
+  );
+}

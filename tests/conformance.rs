@@ -626,3 +626,6 @@ mod characters;
 
 #[path = "conformance/ordering.rs"]
 mod ordering;
+
+#[path = "conformance/reductions.rs"]
+mod reductions;

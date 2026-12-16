@@ -96,6 +96,14 @@ fn bundled_programs() {
     "leaderboard.goo",
     "1. 梅 — 9\n2. Ada — 9\n3. Jo — 8\n",
   );
+  both(
+    &root,
+    "traffic.goo",
+    concat!(
+      "north — 2500000000 bytes (steady)\nwest — 25 bytes (intermittent)\n",
+      "south — 0 bytes (idle)\neast — invalid\n",
+    ),
+  );
   both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(
     &root,
@@ -329,6 +337,7 @@ fn library_and_rfc_tests() {
     "playlist.goo",
     "columns.goo",
     "leaderboard.goo",
+    "traffic.goo",
     "invoice",
   ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));

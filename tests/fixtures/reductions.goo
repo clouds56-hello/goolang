@@ -1,0 +1,11 @@
+pub fn checks(data: bytes) -> (bool, bool, int) {
+  (data.any(), data.all(), data.sum(0n))
+}
+
+pub fn promote(real: [float], complex_values: [complex], seed: int) -> (float, complex) {
+  (real.sum(seed), complex_values.sum(seed))
+}
+
+pub fn total(items: [i32], start: int) -> int {
+  items.reversed().sum(start)
+}

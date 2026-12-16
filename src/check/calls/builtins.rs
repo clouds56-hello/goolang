@@ -118,15 +118,8 @@ impl Builder<'_, '_> {
       if matches!(op, Operation::ToStr | Operation::Repr) {
         return self.render_value(a, op == Operation::Repr, span);
       }
-      if op == Operation::ToBool
-        && matches!(
-          a.ty,
-          Ty::List(_) | Ty::Dict(..) | Ty::Set(..) | Ty::ByteArray | Ty::Range | Ty::MemoryView
-        )
-      {
-        let len = self.op(Op::Length(a.reg));
-        let zero = self.op(Op::Int(0));
-        return Ok(self.value(Ty::Bool, Op::Binary(Binary::Ne, len, zero)));
+      if op == Operation::ToBool {
+        return self.truth(a, span);
       }
       let a = if matches!(
         op,
@@ -198,6 +191,27 @@ impl Builder<'_, '_> {
         self.collection_method(name, value, rest, span)
       }
       _ => unreachable!("unknown built-in {name}"),
+    }
+  }
+
+  pub(super) fn truth(&mut self, value: Value, span: Span) -> Result<Value> {
+    match value.ty {
+      Ty::Bool => Ok(value),
+      Ty::NoneType => Ok(self.value(Ty::Bool, Op::Bool(false))),
+      Ty::List(_)
+      | Ty::Dict(..)
+      | Ty::Set(..)
+      | Ty::ByteArray
+      | Ty::Range
+      | Ty::MemoryView
+      | Ty::Str
+      | Ty::Bytes => {
+        // Native string length suffices for emptiness on either backend.
+        let len = self.op(Op::Length(value.reg));
+        let zero = self.op(Op::Int(0));
+        Ok(self.value(Ty::Bool, Op::Binary(Binary::Ne, len, zero)))
+      }
+      _ => self.primitive(Operation::ToBool, value, None, span),
     }
   }
 

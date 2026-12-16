@@ -1,6 +1,6 @@
 # RFC 0037 · Typed reductions
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Python primitives](0009-python-primitives.md), [ranges](0011-ranges-and-buffers.md), [direct queries](0036-direct-queries.md)
 
@@ -55,3 +55,7 @@ These forms previously failed arity checking, apart from existing calls with a s
 ## Verification
 
 Test bare and typed empty inputs, nonnumeric values, zeros, nonfinite values, all pairs of numeric types, cancellation, promoted overflow, dictionaries, ranges, binary views and nested lists. Check effects, predicates, user declarations and diagnostics. Compare results and errors on both targets, including imports and package permutations.
+
+## Decision and evidence
+
+Use the existing `bool` conversion and the numeric result of `+`. A predicate can handle values with no automatic conversion. The [execution tests](../tests/conformance/reductions.rs) cover all pairs of numeric types, left-to-right rounding, empty inputs, collection truth, callback selection and conversion failures. [Python tests](../tests/python.rs) check native return types. [Checker tests](../tests/check.rs) reject invalid starts, elements, predicates and arities. The [traffic example](../examples/traffic.goo) computes totals beyond the `i32` limit and checks error bytes.
