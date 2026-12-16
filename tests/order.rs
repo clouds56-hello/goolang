@@ -4,12 +4,12 @@
 
 use goolang::{Package, Source, python, wasm};
 
-fn artifacts(package: &Package) -> Vec<Vec<u8>> {
+fn artifacts(package: &Package, tests: &[&str]) -> Vec<Vec<u8>> {
   let main = package
     .check()
     .unwrap_or_else(|e| panic!("{}", package.render(&e)));
   let suite = package.test_suite("").unwrap();
-  assert_eq!(suite.names().collect::<Vec<_>>(), ["even_zero", "totals"]);
+  assert_eq!(suite.names().collect::<Vec<_>>(), tests);
   let mut files = vec![
     wasm::emit(&main).unwrap(),
     wasm::emit(&suite.program).unwrap(),
@@ -102,7 +102,8 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub fn packet() -> bytearray { b"goo" |> edit }"#,
     "fn edit(xs: bytearray) -> bytearray { xs.with_byte(0, BASE) }",
   ];
-  let expected = artifacts(&Package::single(items.join("\n")));
+  let tests = ["even_zero", "totals"];
+  let expected = artifacts(&Package::single(items.join("\n")), &tests);
   let mut seed = 0x1467_d31d_u32;
   for round in 0..64 {
     for i in (1..items.len()).rev() {
@@ -119,10 +120,100 @@ fn permuting_declarations_preserves_every_artifact() {
       })
       .collect();
     package.sources.sort_by(|a, b| a.path.cmp(&b.path));
-    let got = artifacts(&package);
+    let got = artifacts(&package, &tests);
     assert_eq!(got.len(), expected.len());
     for (index, (a, b)) in expected.iter().zip(got).enumerate() {
       assert!(a == &b, "round {round} changed artifact {index}");
+    }
+  }
+}
+
+#[test]
+fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
+  use std::fs;
+  let mut expected = None;
+  for round in 0..16 {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let package = |name: &str, deps: &[(&str, &str)], items: &[&str]| {
+      let path = root.join(format!("v{round}-{name}"));
+      fs::create_dir_all(path.join("src/nested")).unwrap();
+      let mut deps = deps.to_vec();
+      let mut items = items.to_owned();
+      if round & 1 == 1 {
+        deps.reverse();
+      }
+      if round & 2 != 0 {
+        items.reverse();
+      }
+      let rotate = round % items.len();
+      items.rotate_left(rotate);
+      let mut manifest = format!("[package]\nname = '{name}'\n[dependencies]\n");
+      for (key, target) in deps {
+        manifest.push_str(&format!("{key} = {{ path = '../v{round}-{target}' }}\n"));
+      }
+      fs::write(path.join("Goo.toml"), manifest).unwrap();
+      for (i, part) in items.chunks(1 + round % 4).enumerate() {
+        let folder = if (i + round) % 2 == 0 {
+          "src"
+        } else {
+          "src/nested"
+        };
+        fs::write(path.join(format!("{folder}/s{i}.goo")), part.join("\n")).unwrap();
+      }
+      path
+    };
+    package(
+      "shared",
+      &[],
+      &[
+        "pub struct Boxed<T> { value: T }",
+        "pub fn new_box<T>(value: T) -> Boxed<T> { Boxed { value } }",
+        "pub const BASE: i32 = factor + 1;",
+        "const factor: i32 = 40;",
+        "#[test] fn private_test() { assert(false); }",
+        "fn main() { println(3); }",
+      ],
+    );
+    package(
+      "left",
+      &[("lib", "shared")],
+      &[
+        "use lib::{new_box as wrap, Boxed, BASE};",
+        "pub fn input() -> Boxed<i32> { wrap::<i32>(value()) }",
+        "fn value() -> i32 { BASE }",
+      ],
+    );
+    package(
+      "right",
+      &[("data", "shared")],
+      &[
+        "use data::Boxed as Input;",
+        "pub fn output(input: Input<i32>) -> i32 { let Input { value: n } = input; value(n) }",
+        "fn value(n: i32) -> i32 { n + 1 }",
+      ],
+    );
+    let app = package(
+      "app",
+      &[("right", "right"), ("left", "left")],
+      &[
+        "use right::output;",
+        "use left::input;",
+        "pub fn value() -> i32 { input() |> output }",
+        "fn main() { println(value()); }",
+        "#[test] fn answer() { assert(value() == 42); }",
+      ],
+    );
+    let pkg = Package::load(app).unwrap();
+    assert_eq!(pkg.dependency_count(), 3);
+    let output = artifacts(&pkg, &["answer"]);
+    if let Some(baseline) = &expected {
+      assert!(
+        baseline == &output,
+        "package layout {round} changed the output"
+      );
+    } else {
+      expected = Some(output);
     }
   }
 }

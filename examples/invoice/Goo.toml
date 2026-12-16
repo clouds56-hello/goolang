@@ -1,0 +1,6 @@
+[package]
+name = "invoice"
+
+[dependencies]
+orders = { path = "packages/orders" }
+billing = { path = "packages/billing" }

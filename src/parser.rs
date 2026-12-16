@@ -16,11 +16,15 @@ pub(crate) fn parse_file(source: &str, file: usize) -> Result<Module> {
     depth: 0,
     height: 0,
   };
-  let mut items = Vec::new();
+  let mut module = Module::default();
   while !parser.eof() {
-    items.push(parser.item()?);
+    if parser.eat("use") {
+      parser.imports(&mut module.imports)?;
+    } else {
+      module.items.push(parser.item()?);
+    }
   }
-  Ok(Module { items })
+  Ok(module)
 }
 
 struct Parser<'s> {
@@ -39,6 +43,13 @@ const KEYWORDS: &[&str] = &[
   "match", "for", "in", "while", "break", "continue", "true", "false", "True", "False", "None",
   "is",
 ];
+
+pub(crate) fn valid_identifier(name: &str) -> bool {
+  let mut chars = name.chars();
+  chars.next().is_some_and(is_ident_start)
+    && chars.all(unicode_ident::is_xid_continue)
+    && !KEYWORDS.contains(&name)
+}
 
 impl<'s> Parser<'s> {
   fn token(&self) -> &Token<'s> {
@@ -166,6 +177,33 @@ impl<'s> Parser<'s> {
     }
   }
 
+  fn imports(&mut self, imports: &mut Vec<Import>) -> Result<()> {
+    let dependency = self.ident()?;
+    self.expect("::")?;
+    let one = |p: &mut Self| -> Result<Import> {
+      let name = p.ident()?;
+      let local = if p.eat("as") {
+        p.ident()?
+      } else {
+        name.clone()
+      };
+      Ok(Import {
+        dependency: dependency.clone(),
+        name,
+        local,
+      })
+    };
+    if self.eat("{") {
+      if self.text() == "}" {
+        return Err(self.span().error("an import group needs at least one name"));
+      }
+      imports.extend(self.comma_list("}", one)?);
+    } else {
+      imports.push(one(self)?);
+    }
+    self.expect(";")
+  }
+
   fn item(&mut self) -> Result<Item> {
     let test = self.eat("#");
     if test {
@@ -238,7 +276,7 @@ impl<'s> Parser<'s> {
       (name, ItemKind::Const(ty, expr))
     } else {
       return Err(self.span().error("expected a package declaration").help(
-        "Use `fn`, `const`, `type`, `struct`, or `enum`. Put executable statements in a function.",
+        "Use `fn`, `const`, `type`, `struct`, `enum` or `use`. Put executable statements in a function.",
       ));
     };
     Ok(Item { public, name, kind })

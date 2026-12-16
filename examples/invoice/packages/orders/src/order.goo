@@ -1,0 +1,8 @@
+pub fn sample_order() -> [Line] {
+  [
+    Line { label: "lime", price: 125, quantity: 3 },
+    Line { label: "pear", price: 200, quantity: 2 },
+  ]
+}
+
+use model::Line;

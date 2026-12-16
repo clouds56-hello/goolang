@@ -8,9 +8,18 @@ pub type Expr = Spanned<ExprKind>;
 pub type Stmt = Spanned<StmtKind>;
 pub type Pattern = Spanned<PatternKind>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Module {
   pub items: Vec<Item>,
+  pub imports: Vec<Import>,
+  pub(crate) scopes: crate::package::Scopes,
+}
+
+#[derive(Clone, Debug)]
+pub struct Import {
+  pub dependency: Ident,
+  pub name: Ident,
+  pub local: Ident,
 }
 
 #[derive(Clone, Debug)]

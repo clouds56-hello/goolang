@@ -1,8 +1,15 @@
 //! Package discovery and independent parsing of source files (RFC 0001).
 
+mod graph;
+mod imports;
+
+pub(crate) use imports::Scopes;
+
 use crate::{Diagnostic, parser, syntax::Module};
+use graph::Graph;
 use serde::Deserialize;
 use std::{
+  collections::BTreeMap,
   fs,
   path::{Path, PathBuf},
 };
@@ -13,6 +20,14 @@ const MANIFEST: &str = "Goo.toml";
 #[serde(deny_unknown_fields)]
 struct Manifest {
   package: Metadata,
+  #[serde(default)]
+  dependencies: BTreeMap<String, Dependency>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dependency {
+  path: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +50,7 @@ pub struct Package {
   pub version: Option<String>,
   pub root: PathBuf,
   pub sources: Vec<Source>,
+  graph: Graph,
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -95,6 +111,7 @@ impl Package {
         name,
         root: dir.to_owned(),
         version: None,
+        graph: Graph::default(),
         sources: vec![Source {
           text: read(&path)?,
           path,
@@ -108,13 +125,31 @@ impl Package {
   }
 
   fn from_manifest(root: &Path) -> Result<Self, String> {
+    let Manifest {
+      package: Metadata { name, version },
+      dependencies,
+    } = Self::manifest(root)?;
+    Ok(Self {
+      name,
+      version,
+      root: root.to_owned(),
+      sources: Self::read_sources(root)?,
+      graph: Graph::load(root, dependencies)?,
+    })
+  }
+
+  fn manifest(root: &Path) -> Result<Manifest, String> {
     let path = root.join(MANIFEST);
     let manifest: Manifest =
       toml::from_str(&read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;
-    let Metadata { name, version } = manifest.package;
-    if !valid_package_name(&name) {
+    let name = &manifest.package.name;
+    if !valid_package_name(name) {
       return Err(format!("{}: invalid package name {name:?}", path.display()));
     }
+    Ok(manifest)
+  }
+
+  fn read_sources(root: &Path) -> Result<Vec<Source>, String> {
     let dir = root.join("src");
     if dir.is_symlink() || !dir.is_dir() || dir.join(MANIFEST).is_file() {
       return Err(format!("expected a source directory at {}", dir.display()));
@@ -125,7 +160,7 @@ impl Package {
       return Err(format!("no .goo files under {}", dir.display()));
     }
     paths.sort();
-    let sources = paths
+    paths
       .into_iter()
       .map(|path| {
         Ok(Source {
@@ -133,13 +168,7 @@ impl Package {
           path,
         })
       })
-      .collect::<Result<Vec<_>, String>>()?;
-    Ok(Self {
-      name,
-      version,
-      root: root.to_owned(),
-      sources,
-    })
+      .collect()
   }
 
   /// Construct a single in-memory package, e.g. for a host embedding the compiler.
@@ -148,6 +177,7 @@ impl Package {
       name: "main".to_owned(),
       version: None,
       root: PathBuf::from("."),
+      graph: Graph::default(),
       sources: vec![Source {
         path: "main.goo".into(),
         text: source.into(),
@@ -155,19 +185,44 @@ impl Package {
     }
   }
 
+  /// Number of distinct local dependencies, including transitive ones.
+  pub fn dependency_count(&self) -> usize {
+    self.graph.units.len().saturating_sub(1)
+  }
+
+  fn inputs(&self) -> impl Iterator<Item = (usize, &Source)> {
+    self
+      .sources
+      .iter()
+      .map(|s| (0, s))
+      .chain(self.graph.sources.iter().map(|(unit, s)| (*unit, s)))
+  }
+
+  fn source(&self, file: usize) -> &Source {
+    self
+      .sources
+      .get(file)
+      .unwrap_or_else(|| &self.graph.sources[file - self.sources.len()].1)
+  }
+
   pub fn parse(&self) -> Result<Module, Diagnostic> {
-    let mut items = Vec::new();
-    for (file, source) in self.sources.iter().enumerate() {
-      items.extend(parser::parse_file(&source.text, file)?.items);
+    let mut module = Module::default();
+    let mut units = Vec::new();
+    for (file, (unit, source)) in self.inputs().enumerate() {
+      let parsed = parser::parse_file(&source.text, file)?;
+      module.items.extend(parsed.items);
+      module.imports.extend(parsed.imports);
+      units.push(unit);
     }
-    Ok(Module { items })
+    self.graph.bind(&mut module, units)?;
+    Ok(module)
   }
 
   pub fn render(&self, diagnostic: &Diagnostic) -> String {
-    let source = &self.sources[diagnostic.span.file];
+    let source = self.source(diagnostic.span.file);
     let mut result = diagnostic.render(&source.path.to_string_lossy(), &source.text);
     if let Some(span) = diagnostic.previous {
-      let source = &self.sources[span.file];
+      let source = self.source(span.file);
       let (line, column) = span.location(&source.text);
       result.push_str(&format!(
         "\n  = note: first declared at {}:{line}:{column}",

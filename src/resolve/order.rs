@@ -7,13 +7,15 @@ use super::*;
 pub(super) struct Dependencies<'a>(BTreeMap<&'a str, Vec<(&'a str, Span)>>);
 
 impl<'a> Dependencies<'a> {
-  pub fn alias(&mut self, name: &'a str, ty: &'a Type) {
+  pub fn alias(&mut self, name: &'a str, ty: &'a Type, scopes: &'a Scopes) {
     let refs = self.0.entry(name).or_default();
     let mut work = vec![ty];
     while let Some(t) = work.pop() {
       match &t.value {
         TypeKind::Named(target, args) => {
-          refs.push((target, t.span));
+          if let Some(key) = scopes.key(target, t.span) {
+            refs.push((key, t.span));
+          }
           work.extend(args);
         }
         TypeKind::List(inner) => work.push(inner),
@@ -26,12 +28,16 @@ impl<'a> Dependencies<'a> {
     }
   }
 
-  pub fn constant(&mut self, name: &'a str, expr: &'a Expr) {
+  pub fn constant(&mut self, name: &'a str, expr: &'a Expr, scopes: &'a Scopes) {
     let refs = self.0.entry(name).or_default();
     let mut work = vec![expr];
     while let Some(e) = work.pop() {
       match &e.value {
-        ExprKind::Var(ident) => refs.push((&ident.value, e.span)),
+        ExprKind::Var(ident) => {
+          if let Some(key) = scopes.ident(ident) {
+            refs.push((key, e.span));
+          }
+        }
         ExprKind::Unary(_, inner) | ExprKind::Field(inner, _) => work.push(inner),
         ExprKind::Call(callee, args) => {
           work.extend(args);

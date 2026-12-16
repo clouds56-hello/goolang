@@ -6,6 +6,7 @@ mod order;
 
 use crate::{
   Diagnostic, Span,
+  package::Scopes,
   syntax::*,
   types::{Ty, TypeSize, covers},
 };
@@ -28,6 +29,7 @@ pub struct Signature<'a> {
 
 #[derive(Debug)]
 pub struct Environment<'a> {
+  pub(crate) scopes: &'a Scopes,
   pub types: BTreeMap<String, Ty>,
   /// Declared parameters of named templates, independent of the shape of
   /// their expansions. Omitted built-in scalars are nullary.
@@ -59,6 +61,7 @@ pub(crate) fn unique<'a>(names: impl IntoIterator<Item = &'a Ident>, what: &str)
 // Account for siblings as they are built. A type application replaces
 // its arguments with the expanded template, which can use them repeatedly.
 struct TypeResolver<'a> {
+  scopes: &'a Scopes,
   types: &'a BTreeMap<String, Ty>,
   arity: &'a BTreeMap<String, usize>,
   generics: &'a [Ident],
@@ -75,15 +78,14 @@ impl TypeResolver<'_> {
     Ok(match &ty.value {
       TypeKind::Named(name, params) => {
         let generic = self.generics.iter().position(|p| &p.value == name);
-        let template = if let Some(i) = generic {
-          &Ty::Param(i)
+        let (template, slots) = if let Some(i) = generic {
+          (&Ty::Param(i), 0)
         } else {
-          self
-            .types
-            .get(name)
-            .ok_or_else(|| ty.span.error(format!("unknown type `{name}`")))?
+          let unknown = || ty.span.error(format!("unknown type `{name}`"));
+          let key = self.scopes.key(name, ty.span).ok_or_else(unknown)?;
+          let ty = self.types.get(key).ok_or_else(unknown)?;
+          (ty, self.arity.get(key).copied().unwrap_or_default())
         };
-        let slots = self.arity.get(name).copied().unwrap_or_default();
         if params.len() != slots {
           return Err(ty.span.error(format!(
             "`{name}` expects {slots} type arguments, found {}",
@@ -122,8 +124,8 @@ impl TypeResolver<'_> {
   }
 }
 
-pub fn resolve(module: &Module) -> Result<Environment<'_>> {
-  let mut types = BTreeMap::from([
+pub(crate) fn builtin_types() -> BTreeMap<String, Ty> {
+  BTreeMap::from([
     ("i32".into(), Ty::I32),
     ("bool".into(), Ty::Bool),
     ("str".into(), Ty::Str),
@@ -148,7 +150,12 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       "Result".into(),
       Ty::Enum("Result".into(), vec![Ty::Param(0), Ty::Param(1)]),
     ),
-  ]);
+  ])
+}
+
+pub fn resolve(module: &Module) -> Result<Environment<'_>> {
+  module.scopes.check_imports(module)?;
+  let mut types = builtin_types();
   let mut type_arity = BTreeMap::from([
     ("list".to_owned(), 1),
     ("dict".to_owned(), 2),
@@ -188,7 +195,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       ItemKind::Alias(params, ty) => {
         type_arity.insert(name.clone(), params.len());
         aliases.insert(name.as_str(), (params, ty));
-        dependencies.alias(name, ty);
+        dependencies.alias(name, ty, &module.scopes);
       }
       ItemKind::Enum(params, _) => {
         type_arity.insert(name.clone(), params.len());
@@ -208,6 +215,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     }
   }
   let mut env = Environment {
+    scopes: &module.scopes,
     types,
     type_arity,
     structs: BTreeMap::new(),
@@ -251,15 +259,17 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
   for (name, items) in groups {
     let mut signatures = vec![];
     for item in items {
+      let root = module.scopes.is_root(item.name.span);
+      let original = name.rsplit("::").next().unwrap();
       let exported = match &item.kind {
         ItemKind::Function { test, .. } => item.public || *test,
         ItemKind::Const(..) => item.public,
         _ => false,
       };
       if exported
-        && (matches!(name, "_start" | "memory")
-          || goo_runtime::HOST_FUNCTIONS.contains(&name)
-          || (name.starts_with("__") && name.ends_with("__")))
+        && (matches!(original, "_start" | "memory")
+          || goo_runtime::HOST_FUNCTIONS.contains(&original)
+          || (original.starts_with("__") && original.ends_with("__")))
       {
         return Err(
           item
@@ -297,7 +307,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           env.enums.insert(name.into(), variants);
         }
         ItemKind::Const(ty, expr) => {
-          if item.public {
+          if root && item.public {
             env.public_constants.insert(name);
           }
           constants.insert(name, (env.ty(ty, &[])?, expr));
@@ -314,8 +324,8 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           env.check_generics(generics)?;
           let signature = Signature {
             name: &item.name,
-            public: item.public,
-            test: *test,
+            public: root && item.public,
+            test: root && *test,
             generics,
             params: params
               .iter()
@@ -328,7 +338,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           if *test
             && (item.public
               || *multi
-              || name == "main"
+              || original == "main"
               || !params.is_empty()
               || !generics.is_empty()
               || signature.result != Ty::Unit)
@@ -350,7 +360,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
                 .help("Expose a single public wrapper for each host signature."),
             );
           }
-          if name == "main" {
+          if original == "main" {
             if *multi || !params.is_empty() || !generics.is_empty() {
               return Err(
                 item
@@ -359,7 +369,9 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
                   .error("main must be a single function with no parameters"),
               );
             }
-            env.entry = Some(env.functions.len());
+            if root {
+              env.entry = Some(env.functions.len());
+            }
           }
           signatures.push(signature);
         }
@@ -405,10 +417,38 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
 }
 
 impl Environment<'_> {
+  pub(crate) fn lookup_type(&self, name: &Ident) -> Option<&Ty> {
+    self.types.get(self.scopes.ident(name)?)
+  }
+
+  pub(crate) fn type_slots(&self, name: &Ident) -> usize {
+    self
+      .scopes
+      .ident(name)
+      .and_then(|key| self.type_arity.get(key))
+      .copied()
+      .unwrap_or_default()
+  }
+
+  pub(crate) fn overloads(&self, name: &Ident) -> Option<&[usize]> {
+    self
+      .by_name
+      .get(self.scopes.ident(name)?)
+      .map(Vec::as_slice)
+  }
+
+  pub(crate) fn constant(&self, name: &Ident) -> Option<&Constant> {
+    self.constants.get(self.scopes.ident(name)?)
+  }
+
   fn check_generics(&self, generics: &[Ident]) -> Result<()> {
     unique(generics, "type parameter")?;
     for g in generics {
-      if self.types.contains_key(&g.value) || self.type_arity.contains_key(&g.value) {
+      if self
+        .scopes
+        .ident(g)
+        .is_some_and(|key| self.types.contains_key(key) || self.type_arity.contains_key(key))
+      {
         return Err(g.span.error(format!(
           "type parameter `{}` shadows a package type",
           g.value
@@ -424,6 +464,7 @@ impl Environment<'_> {
 
   fn resolve_type(&self, ty: &Type, generics: &[Ident], template: bool) -> Result<Ty> {
     let expanded = TypeResolver {
+      scopes: self.scopes,
       types: &self.types,
       arity: &self.type_arity,
       generics,

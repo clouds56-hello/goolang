@@ -44,13 +44,17 @@ impl Builder<'_, '_> {
   }
 
   fn function_targets(&self, name: &Ident, args: &[Type]) -> Result<(Vec<usize>, Substitution)> {
-    let ids = &self.env.by_name[&name.value];
+    let ids = self.env.overloads(name).ok_or_else(|| {
+      name
+        .span
+        .error(format!("unknown function `{}`", name.value))
+    })?;
     if args.is_empty() {
-      return Ok((ids.clone(), Substitution::new()));
+      return Ok((ids.to_vec(), Substitution::new()));
     }
-    if let [id] = ids.as_slice() {
+    if let [id] = ids {
       let slots = self.env.functions[*id].generics.len();
-      return Ok((ids.clone(), self.type_arguments(name, args, slots)?));
+      return Ok((ids.to_vec(), self.type_arguments(name, args, slots)?));
     }
     let ids: Vec<_> = ids
       .iter()
@@ -68,18 +72,11 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn function_value(&mut self, name: &Ident, args: &[Type]) -> Result<Value> {
-    if self.vars.contains_key(&name.value) || self.env.constants.contains_key(&name.value) {
+    if self.vars.contains_key(&name.value) || self.env.constant(name).is_some() {
       return Err(
         name
           .span
           .error("a local or constant cannot take type arguments"),
-      );
-    }
-    if !self.env.by_name.contains_key(&name.value) {
-      return Err(
-        name
-          .span
-          .error(format!("unknown function `{}`", name.value)),
       );
     }
     let (ids, bound) = self.function_targets(name, args)?;
@@ -150,14 +147,13 @@ impl Builder<'_, '_> {
     };
     let name = match &callee.value {
       ExprKind::Var(name)
-        if !self.vars.contains_key(&name.value)
-          && !self.env.constants.contains_key(&name.value) =>
+        if !self.vars.contains_key(&name.value) && self.env.constant(name).is_none() =>
       {
         Some(name)
       }
       ExprKind::Field(base, name)
         if prefix.is_none()
-          && (self.env.by_name.contains_key(&name.value) || Self::builtin(&name.value)) =>
+          && (self.env.overloads(name).is_some() || Self::builtin(&name.value)) =>
       {
         prefix = Some(base);
         Some(name)
@@ -165,7 +161,7 @@ impl Builder<'_, '_> {
       _ => None,
     };
     if let Some(name) = name {
-      if self.env.by_name.contains_key(&name.value) {
+      if self.env.overloads(name).is_some() {
         return self.direct(name, types, args, prefix, span);
       }
       if Self::builtin(&name.value) {

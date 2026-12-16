@@ -37,7 +37,26 @@ type Count = i32;
 const base: i32 = 41;
 ```
 
-A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. Every file can use private declarations. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. Overloads stay internal, so give each host entry point a unique wrapper name.
+A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. Every file in the same package can use private declarations. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. Overloads stay internal, so give each host entry point a unique wrapper name.
+
+### Local dependencies
+
+Add a table like this to `Goo.toml`. Relative paths start at the manifest's directory. Each path must point to a directory with its own `Goo.toml` and `src/`.
+
+```toml
+[dependencies]
+orders = { path = "packages/orders" }
+billing = { path = "packages/billing" }
+```
+
+Write `use orders::sample_order as sample;` and `use billing::{Amount, Line, PACKING, subtotal};` in any member. These names are available to all files of the importing package, before or after the import. Use `as` to avoid a collision with another import, a local declaration or a built-in type.
+
+- The dependency key identifies the package in `use`. Its manifest may give the package a different name. Only direct dependencies are in scope. Imports remain private. Use a public type alias or function wrapper to expose a selected interface.
+- `pub` exposes functions, constants, structs, enums and aliases for import. A function keeps access to the private declarations of its own package. Ordinary local bindings may shadow imported names.
+- Paths that reach the same directory share a single package and the same nominal types. Separate directories have separate types even if their display names agree. Cyclic dependencies are errors.
+- The compiler checks the complete graph and links the code that the root needs. Only the root provides the entry point, host exports and selected tests. Each built artifact runs independently of the source tree.
+
+Try `goo run examples/invoice` to see two packages exchange shared data. Run `goo test examples/invoice` for the app or `goo test examples/invoice/packages/billing` for one library. The [local dependency guide](../rfcs/0020-local-dependencies.md) gives a smaller two-package program.
 
 ## Source and values
 

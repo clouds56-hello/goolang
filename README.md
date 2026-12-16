@@ -61,7 +61,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 
 | Command | What it does |
 | --- | --- |
-| `goo check [path]` | Parse and type-check all members, including private functions and tests |
+| `goo check [path]` | Check every member and local dependency, including private functions and tests |
 | `goo build [path]` | Emit both binaries to `build/`. Select one with `-t wasm` or `-t python` |
 | `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
 | `goo test [path]` | Run each `#[test]` in isolation on both targets and compare output |
@@ -79,13 +79,14 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |
 | [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generics, function values and Unicode |
+| [Invoice](examples/invoice) | `goo run examples/invoice` | Local imports and a model shared by two libraries |
 | [Checkout](examples/checkout) | `goo run examples/checkout` | Pipelines, overloads, unions and match guards |
 | [Decimal](examples/decimal) | `goo run examples/decimal` | A generic result alias, typed errors and early returns with `?` |
 | [Numbers](examples/numbers) | `goo test examples/numbers` | Library exports, host samples and package tests |
 
 ## Project status
 
-This is a working prototype. Packages have a shared namespace and support local members. External package dependencies remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
+This is a working prototype. Each package has a shared scope. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.

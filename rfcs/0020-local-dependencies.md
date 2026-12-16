@@ -1,6 +1,6 @@
 # RFC 0020 · Local package dependencies and imports
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Package compilation](0001-package-compilation.md), [generic data](0004-generic-data.md), [generic aliases](0018-generic-aliases.md)
 
@@ -78,3 +78,7 @@ Existing manifests, package roots and loose files need no changes. `use` and `as
 ## Verification
 
 Build the guide through the root, a member, a subdirectory and a manifest. Test moved imports and members, aliased generic constructors, overloaded helpers, private and transitive names, declaration conflicts, missing and cyclic dependencies, same-name packages, diamond sharing, source locations, test isolation and host export boundaries. Compare both application and test binaries for all formats across reordered and relocated trees. Execute the linked artifacts without their source packages.
+
+## Decision and evidence
+
+Use local dependency keys for imports and canonical directories for shared identity. The [invoice package](../examples/invoice) uses two libraries with one shared model. [Graph and import tests](../tests/packages.rs) exercise visibility, diagnostics, conflicting names and cycles. [CLI tests](../tests/cli/dependencies.rs) run the guide in a fresh directory, discard the source tree, execute both artifacts and inspect host interfaces. [Order tests](../tests/order.rs) move declarations, files and dependency roots and compare both application and test artifacts.

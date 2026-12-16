@@ -29,10 +29,12 @@ Use `--offline` with a populated Cargo cache. Set `GOO_PYTHON` for a custom test
 ## Compilation path
 
 1. [Package discovery](../src/package.rs) finds the enclosing manifest and sorts member paths for reproducible diagnostics. The [lexer](../src/lexer.rs) and [parser](../src/parser.rs) process each file independently. A span contains the file index and two UTF-8 byte offsets.
-2. [Resolution](../src/resolve.rs) groups all declarations before looking up a single body. A dependency graph orders aliases and constants, detecting cycles with an explicit stack. The entire signature set is available to every caller. Function IDs follow names and signatures, so source reordering preserves generated code.
+2. [Resolution](../src/resolve.rs) groups all declarations before looking up a single body. A dependency graph orders aliases and constants, detecting cycles with an explicit stack. Each caller sees its own declarations and the names it explicitly imports. Function IDs follow names and signatures, so source reordering preserves generated code.
 3. The [checker](../src/check/mod.rs) checks every body, resolves overloads, infers generic arguments, checks match coverage and lowers expressions to [structured intermediate code](../src/ir.rs). Closures become functions with explicit environments. Branches, loops and early returns are shared between both backends.
 4. The [linker](../src/link.rs) retains functions reachable from exports and the entry point. Test mode selects only the matching tests as roots. The [tail-call pass](../src/link/tail.rs) rewrites eligible recursive calls into loops and preserves argument values through parallel assignment. The [local allocation pass](../src/link/locals.rs) reuses slots for temporaries with disjoint lifetimes, keeping loop inputs live across each iteration.
 5. The [WebAssembly emitter](../src/wasm/mod.rs) selects runtime helpers, lays out static data, and encodes functions and exports. The [CPython emitter](../src/python.rs) assembles versioned instructions and serializes the module as a standalone `.pyc`. See the [target guide](targets.md) for host interfaces and limits.
+
+The [local dependency loader](../src/package/graph.rs) visits directory paths breadth first in sorted dependency-key order. Canonical directories determine identity. The shortest logical path breaks ties by key, so directory locations stay out of the binaries. Cycle detection uses an explicit stack. The [import binder](../src/package/imports.rs) gives each file the name map of its own package. Type lookup, constant evaluation, calls and patterns use that map while retaining source spellings for local variables and diagnostics.
 
 The [pattern checker](../src/check/patterns.rs) records tests and bindings as paths through fields. It tests variants before reading any payloads. The [coverage analysis](../src/check/patterns/coverage.rs) specializes earlier unguarded arms one field at a time. A row with no tests left covers every remaining possibility. If no row remains, the choices leading to that point describe a missing case. Untested recursive fields stay opaque.
 
@@ -52,7 +54,7 @@ fn build(path: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
 }
 ```
 
-Use `Package::single` for in-memory source. `Package::test_suite` takes a name substring and returns a separately linked program with the selected tests. Public compiler types and the JSON representation are experimental.
+Use `Package::single` for in-memory source. `Package::load` reads local dependencies. `Package::sources` lists root members and `Package::dependency_count()` counts unique direct and transitive dependencies. `Package::test_suite` takes a name substring and returns a separately linked program with the selected tests. Public compiler types and the JSON representation are experimental.
 
 ## What the checks cover
 
@@ -69,7 +71,8 @@ Use `Package::single` for in-memory source. `Package::test_suite` takes a name s
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
 | [Primitive conformance](../tests/conformance/primitives.rs) | Mixed arithmetic, 12,798 complex results, bytes, singleton narrowing, guard exits and runtime failures |
 | [Frontend](../tests/check.rs) | Package order, cycles, type errors, inference, narrowing, duplicate locations and expansion limits |
-| [Package order](../tests/order.rs) | 64 permutations of 47 declarations produce identical application and test artifacts across four binary formats |
+| [Package diagnostics](../tests/packages.rs) and [linked execution](../tests/cli/dependencies.rs) | Cycles, import visibility, private names, host exports and source-independent execution |
+| [Package order](../tests/order.rs) | 64 permutations of 47 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
 | [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |

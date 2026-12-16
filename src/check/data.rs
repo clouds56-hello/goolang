@@ -27,7 +27,7 @@ impl Builder<'_, '_> {
     };
     let definition = args.iter().cloned().enumerate().collect();
     if !path.args.is_empty() {
-      let slots = self.env.type_arity[&path.name.value];
+      let slots = self.env.type_slots(&path.name);
       return Ok((
         definition,
         self.type_arguments(&path.name, &path.args, slots)?,
@@ -89,7 +89,7 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn variant_info(&self, ty: &Ident, variant: &Ident) -> Result<(Ty, usize, Vec<Ty>)> {
-    let Some(resolved @ Ty::Enum(name, _)) = self.env.types.get(&ty.value) else {
+    let Some(resolved @ Ty::Enum(name, _)) = self.env.lookup_type(ty) else {
       return Err(ty.span.error(format!("unknown enum `{}`", ty.value)));
     };
     let variants = &self.env.enums[name];
@@ -136,7 +136,7 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
   ) -> Result<Value> {
     let name = &path.name;
-    let Some(ty @ Ty::Struct(key, _)) = self.env.types.get(&name.value) else {
+    let Some(ty @ Ty::Struct(key, _)) = self.env.lookup_type(name) else {
       return Err(name.span.error(format!("unknown struct `{}`", name.value)));
     };
     unique(fields.iter().map(|(n, _)| n), "field")?;

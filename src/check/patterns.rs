@@ -161,7 +161,7 @@ impl Builder<'_, '_> {
         return Ok(());
       }
       P::Struct { name, fields, rest } => {
-        let Some(template @ Ty::Struct(key, _)) = self.env.types.get(&name.value) else {
+        let Some(template @ Ty::Struct(key, _)) = self.env.lookup_type(name) else {
           return Err(name.span.error(format!("unknown struct `{}`", name.value)));
         };
         if !infer(template, subject, &mut Substitution::new()) {

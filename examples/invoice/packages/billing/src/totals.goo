@@ -1,0 +1,19 @@
+use data::{Cents, Line as Item, PACKING_FEE};
+
+pub type Line = Item;
+pub type Amount = Cents;
+pub const PACKING: Amount = PACKING_FEE;
+
+pub fn subtotal(lines: [Line]) -> Amount {
+  let mut result = 0n;
+  for Line { price, quantity, .. } in lines {
+    result += price * quantity;
+  }
+  result
+}
+
+#[test]
+fn prices_are_per_item() {
+  let row = Item { label: "lime", price: 125, quantity: 3 };
+  assert(subtotal([row]) == 375);
+}

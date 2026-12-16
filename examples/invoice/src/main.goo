@@ -1,0 +1,18 @@
+fn main() {
+  let lines = sample();
+  for line in lines {
+    println(line.label, line.quantity);
+  }
+  println("total cents", total(lines));
+}
+
+#[test]
+fn charges_packing_once() {
+  let lines = sample();
+  assert(total(lines) == 825);
+}
+
+#[test]
+fn empty_order_is_free() {
+  assert(total([]) == 0);
+}

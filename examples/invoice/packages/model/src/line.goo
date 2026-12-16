@@ -1,0 +1,8 @@
+pub type Cents = int;
+pub const PACKING_FEE: Cents = 50;
+
+pub struct Line {
+  label: str,
+  quantity: i32,
+  price: Cents,
+}

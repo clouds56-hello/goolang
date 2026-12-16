@@ -4,6 +4,8 @@ use std::{
   process::{Command, Output},
 };
 use tempfile::tempdir;
+#[path = "cli/dependencies.rs"]
+mod dependencies;
 mod support;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");
@@ -84,6 +86,7 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(&root, "closures.goo", "42\nsun s\n星 星\n");
   both(&root, "parity/src/math", "true\n");
+  both(&root, "invoice", "lime 3\npear 2\ntotal cents 825\n");
   both(
     &root,
     "decimal",
@@ -302,6 +305,7 @@ fn library_and_rfc_tests() {
     "collections.goo",
     "sequences.goo",
     "patterns.goo",
+    "invoice",
   ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));
   }

@@ -1,0 +1,230 @@
+use super::*;
+
+fn write(root: &Path, file: &str, source: &str) {
+  let path = root.join(file);
+  fs::create_dir_all(path.parent().unwrap()).unwrap();
+  fs::write(path, source).unwrap();
+}
+
+#[test]
+fn package_guide_runs_from_every_selector_and_standalone_artifacts() {
+  let output = tempdir().unwrap();
+  {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let guide = include_str!("../../rfcs/0020-local-dependencies.md");
+    let mut toml = guide
+      .split("```toml\n")
+      .skip(1)
+      .map(|s| s.split("```").next().unwrap());
+    let mut source = guide
+      .split("```rust\n")
+      .skip(1)
+      .map(|s| s.split("```").next().unwrap());
+    write(root, "units/Goo.toml", toml.next().unwrap());
+    write(root, "units/src/length.goo", source.next().unwrap());
+    write(root, "app/Goo.toml", toml.next().unwrap());
+    write(root, "app/src/main.goo", source.next().unwrap());
+    write(root, "app/src/imports.goo", source.next().unwrap());
+    for selector in [
+      "app",
+      "app/src",
+      "app/Goo.toml",
+      "app/src/main.goo",
+      "app/src/imports.goo",
+    ] {
+      assert_eq!(
+        success(root, &["check", selector]),
+        "checked app (2 source files, 1 dependency)\n"
+      );
+    }
+    both(root, "app/src/imports.goo", "300\n");
+    success(
+      root,
+      &["build", "app", "--out-dir", output.path().to_str().unwrap()],
+    );
+    assert!(!root.join("units/build").exists());
+  }
+  // The complete package graph has gone out of scope. Neither executable
+  // can depend on the compiler, manifests or sources to import its library.
+  let py = Command::new(goolang::python::interpreter())
+    .current_dir(output.path())
+    .args(["-I", "-S", "app.pyc"])
+    .output()
+    .unwrap();
+  assert!(
+    py.status.success(),
+    "{}",
+    String::from_utf8_lossy(&py.stderr)
+  );
+  assert_eq!(py.stdout, b"300\n");
+  for js in ["bun", "node"] {
+    let wasm = Command::new(js)
+      .current_dir(output.path())
+      .args(["-e", include_str!("../../src/wasm/run.js"), "app.wasm"])
+      .output()
+      .unwrap();
+    assert!(
+      wasm.status.success(),
+      "{js}: {}",
+      String::from_utf8_lossy(&wasm.stderr)
+    );
+    assert_eq!(wasm.stdout, py.stdout);
+  }
+}
+
+#[test]
+fn package_scopes_keep_private_helpers_tests_and_main_separate() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "lib/Goo.toml", "[package]\nname = 'library'");
+  write(
+    root,
+    "lib/src/helpers.goo",
+    r#"
+    fn main() { println("library"); }
+    fn helper(n: i32) -> i32 { score(n) + OFFSET }
+    multi fn score(n: i32) -> i32 { n * 2 }
+    multi fn score(s: str) -> i32 { s.len() }
+    const OFFSET: i32 = 1;
+    pub const CONSTANT: i32 = OFFSET + 2;
+    pub fn adjust(n: i32) -> i32 { helper(n) }
+    pub fn identity<T>(n: T) -> T { n }
+    pub struct Packet<T> { data: T }
+    pub enum State<T> { Ready(T), Empty }
+    pub type Checked<T> = Result<T, str>;
+    pub fn result<T>(n: T) -> Checked<T> { Checked::Ok(n) }
+    #[test] fn library_test() { assert(adjust(2) == 5); }
+  "#,
+  );
+  write(
+    root,
+    "app/Goo.toml",
+    "[package]\nname = 'app'\n[dependencies]\nlib = {path = '../lib'}",
+  );
+  write(
+    root,
+    "app/src/code.goo",
+    r#"
+    fn main() {
+      let adjust = 99;
+      let p = Wrap::<int> { data: 1 << 65 };
+      let s = Status::<Wrap<int>>::Ready(p);
+      let closure: (i32) => i32 = n => n.convert() + LOCAL;
+      if let Status::Ready(Wrap { data }) = s {
+        println(closure(3), adjust, helper(1), data);
+      }
+      println([1n, 2n].map(copy::<int>), 4 |> convert);
+      if let Outcome::Ok(n) = result::<str>("ok") { println(n); }
+      println(use(as(2)));
+    }
+    const LOCAL: i32 = BONUS + 1;
+    fn helper(n: i32) -> i32 { n - 1 }
+    fn use(n: i32) -> i32 { n + 2 }
+    fn as(n: i32) -> i32 { n + 1 }
+    #[test] fn root_test() { assert(convert(5) == 11); }
+  "#,
+  );
+  write(
+    root,
+    "app/src/sub/imports.goo",
+    "
+    use lib::{adjust as convert, CONSTANT as BONUS, identity as copy, Packet as Wrap,};
+    use lib::State as Status;
+    use lib::{Checked as Outcome, result};
+  ",
+  );
+  both(
+    root,
+    "app",
+    "11 99 0 36893488147419103232\n[1, 2] 9\nok\n5\n",
+  );
+  both(root, "lib", "library\n");
+  assert_eq!(success(root, &["test", "app", "--list"]), "root_test\n");
+  assert_eq!(success(root, &["test", "lib", "--list"]), "library_test\n");
+  assert!(success(root, &["test", "app"]).contains("1 passed, 0 failed"));
+  assert!(success(root, &["test", "lib"]).contains("1 passed, 0 failed"));
+}
+
+#[test]
+fn linked_host_libraries_only_export_the_root_interface() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "dep/Goo.toml", "[package]\nname = 'dep'");
+  write(
+    root,
+    "dep/src/main.goo",
+    r#"
+    pub fn add_two(n: i32) -> i32 { helper(n) }
+    pub const OFFSET: i32 = 2;
+    pub fn unused() -> i32 { 0 }
+    fn helper(n: i32) -> i32 { n + OFFSET }
+    fn main() { println("should never be called"); }
+  "#,
+  );
+  write(
+    root,
+    "root/Goo.toml",
+    "[package]\nname = 'root'\n[dependencies]\nbackend = { path = '../dep' }",
+  );
+  write(
+    root,
+    "root/src/api.goo",
+    "
+    use backend::{add_two as increase, OFFSET};
+    pub fn calculate(x: i32) -> i32 { increase(x) + INCREMENT }
+    pub const INCREMENT: i32 = OFFSET + 1;
+  ",
+  );
+  fails(root, &["run", "root"], "no main");
+  success(root, &["build", "root", "--out-dir", "binary"]);
+  let out = root.join("binary");
+  for js in ["bun", "node"] {
+    let output = Command::new(js).current_dir(&out)
+      .args(["-e", r#"
+        const assert = require("node:assert/strict")
+        const bytes = require("node:fs").readFileSync("root.wasm")
+        const mod = new WebAssembly.Module(bytes)
+        assert.deepEqual(WebAssembly.Module.imports(mod), [])
+        const api = new WebAssembly.Instance(mod).exports
+        assert.equal(api.calculate(37), 42)
+        assert.equal(api.INCREMENT.value, 3)
+        for (const name of ["_start", "main", "increase", "OFFSET", "add_two", "unused", "helper"]) {
+          assert.equal(api[name], undefined, name)
+        }
+        assert(!Object.keys(api).some(name => name.includes("backend::")))
+      "#]).output().unwrap();
+    assert!(
+      output.status.success(),
+      "{js}: {}",
+      String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.is_empty());
+  }
+  let output = Command::new(goolang::python::interpreter())
+    .current_dir(out)
+    .args([
+      "-I",
+      "-S",
+      "-c",
+      r#"
+import importlib.util
+spec = importlib.util.spec_from_file_location("root", "root.pyc")
+api = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(api)
+assert api.calculate(37) == 42
+assert api.INCREMENT == 3
+for name in ("main", "increase", "OFFSET", "add_two", "unused", "helper"):
+  assert not hasattr(api, name), name
+assert not any(name.startswith("backend::") for name in vars(api))
+"#,
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    output.status.success(),
+    "{}",
+    String::from_utf8_lossy(&output.stderr)
+  );
+  assert!(output.stdout.is_empty());
+}

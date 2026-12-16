@@ -356,7 +356,15 @@ fn execute(cli: Cli) -> Result<(), String> {
       let (pkg, _) = input.check()?;
       let count = pkg.sources.len();
       let suffix = if count == 1 { "" } else { "s" };
-      println!("checked {} ({count} source file{suffix})", pkg.name);
+      let dependencies = match pkg.dependency_count() {
+        0 => String::new(),
+        1 => ", 1 dependency".to_owned(),
+        n => format!(", {n} dependencies"),
+      };
+      println!(
+        "checked {} ({count} source file{suffix}{dependencies})",
+        pkg.name
+      );
       Ok(())
     }
     Action::Build {

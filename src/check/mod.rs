@@ -284,10 +284,10 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       return Ok(binding.value);
     }
-    if let Some(value) = self.env.constants.get(name) {
+    if let Some(value) = self.env.constant(ident) {
       return Ok(self.literal(value.clone()));
     }
-    if self.env.by_name.contains_key(name) {
+    if self.env.overloads(ident).is_some() {
       return self.function_value(ident, &[]);
     }
     Err(ident.span.error(format!("unknown name `{name}`")))

@@ -10,11 +10,12 @@ pub(super) fn evaluate(
 ) -> Result<BTreeMap<String, Constant>> {
   let mut dependencies = order::Dependencies::default();
   for (name, (_, expr)) in &defs {
-    dependencies.constant(name, expr);
+    dependencies.constant(name, expr, env.scopes);
   }
   let mut evaluator = Evaluator {
     values: BTreeMap::new(),
     functions: &env.by_name,
+    scopes: env.scopes,
   };
   let mut total_bytes = 0;
   for name in dependencies.ordered("constant")? {
@@ -34,6 +35,7 @@ pub(super) fn evaluate(
 }
 
 struct Evaluator<'a> {
+  scopes: &'a Scopes,
   values: BTreeMap<String, Constant>,
   functions: &'a BTreeMap<String, Vec<usize>>,
 }
@@ -71,8 +73,9 @@ impl Evaluator<'_> {
       E::Str(s) => C::Str(s.clone()),
       E::Bool(b) => C::Bool(*b),
       E::Var(name) => self
-        .values
-        .get(&name.value)
+        .scopes
+        .ident(name)
+        .and_then(|key| self.values.get(key))
         .cloned()
         .ok_or_else(|| span.error(format!("unknown constant `{}`", name.value)))?,
       E::Unary(Unary::Neg, e)
@@ -118,7 +121,12 @@ impl Evaluator<'_> {
           _ => return Err(invalid()),
         };
         let op = builtin(name)
-          .filter(|_| !self.functions.contains_key(name))
+          .filter(|_| {
+            !self
+              .scopes
+              .key(name, callee.span)
+              .is_some_and(|key| self.functions.contains_key(key))
+          })
           .ok_or_else(|| span.error("expected a scalar constant expression"))?;
         let mut inputs = prefix.into_iter().chain(args.iter());
         let Some(first) = inputs.next() else {
