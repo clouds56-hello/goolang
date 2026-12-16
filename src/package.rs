@@ -1,0 +1,252 @@
+//! Package discovery and independent parsing of source files (RFC 0001).
+
+use crate::{Diagnostic, parser, syntax::Module};
+use serde::Deserialize;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+const MANIFEST: &str = "Goo.toml";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    package: Metadata,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Metadata {
+    name: String,
+    version: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub path: PathBuf,
+    pub text: String,
+}
+
+/// One compilation unit. The order of this vector only determines diagnostic order.
+#[derive(Clone, Debug)]
+pub struct Package {
+    pub name: String,
+    pub version: Option<String>,
+    pub root: PathBuf,
+    pub sources: Vec<Source>,
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn collect(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = entry.path();
+        let kind = entry
+            .file_type()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if kind.is_file() && path.extension().is_some_and(|ext| ext == "goo") {
+            paths.push(path);
+        } else if kind.is_dir() && !path.join(MANIFEST).is_file() {
+            collect(&path, paths)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn valid_package_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes
+        .next()
+        .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == b'_')
+        && bytes.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'_' | b'-'))
+}
+
+impl Package {
+    pub fn load(input: impl AsRef<Path>) -> Result<Self, String> {
+        let path = input.as_ref();
+        let path = path
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let is_source = path.is_file() && path.extension().is_some_and(|ext| ext == "goo");
+        if !is_source && !path.is_dir() && path.file_name().is_none_or(|name| name != MANIFEST) {
+            return Err(format!(
+                "expected a package directory, {MANIFEST}, or .goo file, got {}",
+                path.display()
+            ));
+        }
+        let dir = if path.is_dir() {
+            &path
+        } else {
+            path.parent().unwrap()
+        };
+        if let Some(root) = dir.ancestors().find(|dir| dir.join(MANIFEST).is_file())
+            && (!is_source || path.starts_with(root.join("src")))
+        {
+            return Self::from_manifest(root);
+        }
+        if is_source {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            return Ok(Package {
+                name,
+                root: dir.to_owned(),
+                version: None,
+                sources: vec![Source {
+                    text: read(&path)?,
+                    path,
+                }],
+            });
+        }
+        Err(format!(
+            "no {MANIFEST} found in {} or its ancestors",
+            dir.display()
+        ))
+    }
+
+    fn from_manifest(root: &Path) -> Result<Self, String> {
+        let path = root.join(MANIFEST);
+        let manifest: Manifest =
+            toml::from_str(&read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+        let Metadata { name, version } = manifest.package;
+        if !valid_package_name(&name) {
+            return Err(format!("{}: invalid package name {name:?}", path.display()));
+        }
+        let dir = root.join("src");
+        if dir.is_symlink() || !dir.is_dir() || dir.join(MANIFEST).is_file() {
+            return Err(format!("expected a source directory at {}", dir.display()));
+        }
+        let mut paths = vec![];
+        collect(&dir, &mut paths)?;
+        if paths.is_empty() {
+            return Err(format!("no .goo files under {}", dir.display()));
+        }
+        paths.sort();
+        let sources = paths
+            .into_iter()
+            .map(|path| {
+                Ok(Source {
+                    text: read(&path)?,
+                    path,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Self {
+            name,
+            version,
+            root: root.to_owned(),
+            sources,
+        })
+    }
+
+    /// Construct a single in-memory package, e.g. for a host embedding the compiler.
+    pub fn single(source: impl Into<String>) -> Self {
+        Self {
+            name: "main".to_owned(),
+            version: None,
+            root: PathBuf::from("."),
+            sources: vec![Source {
+                path: "main.goo".into(),
+                text: source.into(),
+            }],
+        }
+    }
+
+    pub fn parse(&self) -> Result<Module, Diagnostic> {
+        let mut items = Vec::new();
+        for (file, source) in self.sources.iter().enumerate() {
+            items.extend(parser::parse_file(&source.text, file)?.items);
+        }
+        Ok(Module { items })
+    }
+
+    pub fn render(&self, diagnostic: &Diagnostic) -> String {
+        let source = &self.sources[diagnostic.span.file];
+        diagnostic.render(&source.path.to_string_lossy(), &source.text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn write(root: &Path, path: &str, text: &str) {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    const META: &str = "[package]\nname = 'parity'\nversion = '0.1.0'";
+
+    #[test]
+    fn all_member_paths_select_the_entire_package() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        write(root, MANIFEST, META);
+        write(root, "src/main.goo", "fn main() {}");
+        write(root, "src/math/n.goo", "const n: i32 = 4;");
+        write(root, "src/ignored.txt", "skip");
+        write(root, "src/sub/Goo.toml", META);
+        write(root, "src/sub/src/bad.goo", "ignored in outer package");
+        write(root, "scratch.goo", "fn scratch() {}");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root, root.join("src/loop")).unwrap();
+        for selector in [
+            ".",
+            MANIFEST,
+            "src",
+            "src/math",
+            "src/math/n.goo",
+            "src/main.goo",
+        ] {
+            let pkg = Package::load(root.join(selector)).unwrap();
+            assert_eq!(pkg.name, "parity");
+            assert_eq!(pkg.version.as_deref(), Some("0.1.0"));
+            assert_eq!(pkg.sources.len(), 2);
+            assert_eq!(pkg.parse().unwrap().items.len(), 2);
+        }
+        assert_eq!(
+            Package::load(root.join("scratch.goo")).unwrap().name,
+            "scratch"
+        );
+        let nested = Package::load(root.join("src/sub")).unwrap();
+        assert!(nested.parse().is_err());
+    }
+
+    #[test]
+    fn files_have_independent_syntax_and_diagnostics() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        write(root, MANIFEST, META);
+        write(root, "src/a.goo", "/* start of comment");
+        write(root, "src/b.goo", "*/");
+        let pkg = Package::load(root).unwrap();
+        let msg = pkg.render(&pkg.parse().unwrap_err());
+        assert!(msg.contains("a.goo:1:1") && msg.contains("unterminated"));
+        write(root, "src/a.goo", "");
+        let pkg = Package::load(root).unwrap();
+        assert!(pkg.render(&pkg.parse().unwrap_err()).contains("b.goo:1:1"));
+    }
+
+    #[test]
+    fn invalid_inputs_are_rejected() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        assert!(Package::load(root).is_err());
+        write(root, MANIFEST, "[package]\nname = '../bad'");
+        assert!(
+            Package::load(root)
+                .unwrap_err()
+                .contains("invalid package name")
+        );
+        write(root, MANIFEST, "not a manifest");
+        assert!(Package::load(root).unwrap_err().contains(MANIFEST));
+        write(root, MANIFEST, META);
+        write(root, "src/empty.txt", "");
+        assert!(Package::load(root).unwrap_err().contains("no .goo files"));
+    }
+}

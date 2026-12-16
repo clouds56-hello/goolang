@@ -2,8 +2,10 @@
 
 mod diagnostic;
 mod lexer;
+pub mod package;
 mod parser;
 pub mod syntax;
 
 pub use diagnostic::{Diagnostic, Span, Spanned};
+pub use package::{Package, Source};
 pub use parser::parse;
