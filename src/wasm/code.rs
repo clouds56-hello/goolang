@@ -9,11 +9,29 @@ pub(super) fn function(func: &ir::Function, layout: &Layout, types: &mut Types) 
   // Immutable aggregates cannot escape a function that returns a scalar.
   // Such calls can reclaim all allocations made since their entry.
   let frame = matches!(func.result, Ty::I32 | Ty::Bool | Ty::Unit).then_some(func.locals);
-  let nlocals = func.locals - func.params.len() as u32 - 1 + u32::from(frame.is_some());
+  let packed = func.params.len() > DIRECT_ARGS;
+  let nlocals = func.locals - internal_arity(func.params.len()) as u32 + u32::from(frame.is_some());
   let mut body = Function::new([(nlocals, ValType::I32)]);
   let w = &mut body.instructions();
   if let Some(base) = frame {
-    w.global_get(0).local_set(base);
+    if packed {
+      // The argument block is the caller's last allocation.
+      w.local_get(1);
+    } else {
+      w.global_get(0);
+    }
+    w.local_set(base);
+  }
+  if packed {
+    // Local 1 still holds the argument pointer. Overwrite it last.
+    for i in (0..func.params.len()).rev() {
+      w.local_get(1)
+        .i32_load(MemArg {
+          offset: 4 * i as u64,
+          ..WORD
+        })
+        .local_set(1 + i as u32);
+    }
   }
   let mut emitter = Codegen {
     layout,
@@ -101,6 +119,16 @@ impl Codegen<'_> {
     w.local_get(dest);
   }
 
+  fn arguments(&self, w: &mut InstructionSink<'_>, dest: Reg, args: &[Reg]) {
+    if args.len() > DIRECT_ARGS {
+      self.pack(w, dest, None, args);
+    } else {
+      for &arg in args {
+        w.local_get(arg);
+      }
+    }
+  }
+
   fn expression(&mut self, w: &mut InstructionSink<'_>, dest: Reg, op: &Op) {
     let helpers = &self.layout.helpers;
     match op {
@@ -154,20 +182,16 @@ impl Codegen<'_> {
       }
       Op::Call(id, args) => {
         w.i32_const(0);
-        for r in args {
-          w.local_get(*r);
-        }
+        self.arguments(w, dest, args);
         w.call(self.layout.user(*id));
       }
       Op::Closure(id, fields) => self.pack(w, dest, Some(*id as i32), fields),
       Op::Invoke(closure, args) => {
         w.local_get(*closure);
-        for r in args {
-          w.local_get(*r);
-        }
+        self.arguments(w, dest, args);
         w.local_get(*closure)
           .i32_load(WORD)
-          .call_indirect(0, self.types.id(args.len() + 1, true));
+          .call_indirect(0, self.types.id(internal_arity(args.len()), true));
       }
       Op::Pack(fields) => self.pack(w, dest, None, fields),
       Op::Field(r, field) => {

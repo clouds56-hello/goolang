@@ -40,7 +40,7 @@ use goolang::{Package, python, wasm};
 fn build(path: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
   let package = Package::load(path)?;
   let program = package.check().map_err(|err| package.render(&err))?;
-  let module = wasm::emit(&program);
+  let module = wasm::emit(&program)?;
   let bytecode = python::emit_for(&program, python::Version::Py313)?;
   Ok((module, bytecode))
 }

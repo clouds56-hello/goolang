@@ -91,6 +91,8 @@ Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` a
 
 ## Resource behavior
 
+The WebAssembly backend packs calls with more than 999 arguments into an internal argument block. Public exports retain the one-word-per-parameter interface and therefore support up to 999 parameters. After reusing temporary slots, the backend rejects functions requiring 50,000 or more simultaneous local slots. A struct or a list can group a large set of inputs.
+
 WebAssembly uses a growing arena capped at 32,767 pages of 64 KiB each. Functions returning `i32`, `bool` or unit restore the heap position on normal return. Allocations in long-running loops and functions returning pointers can accumulate. There is no tracing collector. A host reusing an instance should call `goo_reset()` between independent requests when it has finished with all dynamic values.
 
 Both targets turn direct self tail calls and some mutually recursive tail calls with matching signatures into loops. This optimization handles trailing returns, conditional branches and tail-position match arms outside user loops. Other recursion uses the host stack. Traps fail the current invocation. Use `Option` and `Result` for recoverable outcomes.

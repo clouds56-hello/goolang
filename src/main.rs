@@ -118,7 +118,7 @@ impl Target {
 
   fn compile(self, program: &Program, version: python::Version) -> Result<Vec<u8>, String> {
     match self {
-      Self::Wasm => Ok(wasm::emit(program)),
+      Self::Wasm => wasm::emit(program),
       Self::Python => python::emit_for(program, version),
     }
   }
@@ -302,7 +302,7 @@ fn test(
     for &target in target.targets() {
       let path = dir.path().join(format!("tests.{}", target.extension()));
       let bytes = match target {
-        Target::Wasm => wasm::emit(&suite.program),
+        Target::Wasm => wasm::emit(&suite.program)?,
         Target::Python => python::emit_tests(&suite, version)?,
       };
       fs::write(&path, bytes).map_err(|e| e.to_string())?;

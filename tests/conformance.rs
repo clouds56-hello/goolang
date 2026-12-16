@@ -14,7 +14,7 @@ fn run(source: &str) -> [Output; 2] {
   let temp = tempdir().unwrap();
   let pyc = temp.path().join("run.pyc");
   let binary = temp.path().join("run.wasm");
-  let bytes = wasm::emit(&program);
+  let bytes = wasm::emit(&program).unwrap();
   wasmparser::Validator::new().validate_all(&bytes).unwrap();
   fs::write(&binary, bytes).unwrap();
   fs::write(
@@ -485,4 +485,25 @@ fn values_read_in_nested_loops_stay_live_across_back_edges() {
   "#,
     "150\n",
   );
+}
+
+#[test]
+fn wide_direct_and_indirect_calls_preserve_all_arguments() {
+  for count in [999, 1000, 1050] {
+    let params = (0..count)
+      .map(|i| format!("x{i}: i32"))
+      .collect::<Vec<_>>()
+      .join(",");
+    let args = (1..=count)
+      .map(|i| i.to_string())
+      .collect::<Vec<_>>()
+      .join(",");
+    let last = count - 1;
+    let src = format!(
+      "fn f({params}) -> i32 {{ x0 + x500 + x{last} }}
+      fn main() {{ let g = f; println(f({args}), g({args})); }}"
+    );
+    let n = count + 502;
+    expect(&src, &format!("{n} {n}\n"));
+  }
 }

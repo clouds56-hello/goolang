@@ -20,6 +20,19 @@ const WORD: MemArg = MemArg {
 const BYTE: MemArg = MemArg { align: 0, ..WORD };
 const STATIC_START: i32 = 32;
 
+// Keep the type section within the limits accepted by both JS engines.
+// Reserve the first parameter for the environment. Wide internal calls
+// pass a pointer to their arguments in a second word.
+const DIRECT_ARGS: usize = 999;
+
+fn internal_arity(arguments: usize) -> usize {
+  if arguments > DIRECT_ARGS {
+    2
+  } else {
+    arguments + 1
+  }
+}
+
 #[derive(Default)]
 struct Layout {
   data: Vec<u8>,
@@ -171,7 +184,21 @@ impl ModuleBuilder {
   }
 }
 
-pub fn emit(program: &Program) -> Vec<u8> {
+pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
+  for function in &program.functions {
+    if function.public && function.params.len() > DIRECT_ARGS {
+      return Err(format!(
+        "WebAssembly export `{}` exceeds {DIRECT_ARGS} parameters. Group arguments into a struct.",
+        function.name
+      ));
+    }
+    if function.locals >= 50_000 {
+      return Err(format!(
+        "WebAssembly function `{}` requires too many simultaneous locals. Split it into smaller functions.",
+        function.name
+      ));
+    }
+  }
   let layout = Layout::new(program);
   let mut b = ModuleBuilder::default();
   if layout.helpers.contains_key(&Helper::Write) {
@@ -193,7 +220,7 @@ pub fn emit(program: &Program) -> Vec<u8> {
   }
   for (id, func) in program.functions.iter().enumerate() {
     let body = code::function(func, &layout, &mut b.types);
-    let index = b.add(&func.name, func.params.len() + 1, true, body);
+    let index = b.add(&func.name, internal_arity(func.params.len()), true, body);
     debug_assert_eq!(index, layout.user(id));
   }
   for (id, func) in program.functions.iter().enumerate() {
@@ -297,5 +324,5 @@ pub fn emit(program: &Program) -> Vec<u8> {
   let mut names = NameSection::new();
   names.functions(&b.names);
   module.section(&names);
-  module.finish()
+  Ok(module.finish())
 }

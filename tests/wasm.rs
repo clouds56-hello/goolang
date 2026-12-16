@@ -5,7 +5,7 @@ use tempfile::tempdir;
 fn binary(src: &str) -> Vec<u8> {
   let pkg = Package::single(src);
   let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
-  let bytes = wasm::emit(&program);
+  let bytes = wasm::emit(&program).unwrap();
   assert_eq!(&bytes[..8], b"\0asm\x01\0\0\0");
   wasmparser::Validator::new().validate_all(&bytes).unwrap();
   bytes
@@ -174,4 +174,24 @@ fn public_constants_are_immutable_globals_with_static_string_storage() {
   "#,
   );
   assert_eq!(stdout, "-42\n");
+}
+
+#[test]
+fn reject_host_signatures_that_cannot_be_encoded_portably() {
+  let params = (0..1000)
+    .map(|i| format!("n{i}: i32"))
+    .collect::<Vec<_>>()
+    .join(",");
+  let program = Package::single(format!("pub fn too_wide({params}) {{}}"))
+    .check()
+    .unwrap();
+  assert!(wasm::emit(&program).unwrap_err().contains("too_wide"));
+  // Simulate an extreme number of simultaneously live values after reuse.
+  let mut program = Package::single("pub fn large() {}").check().unwrap();
+  program.functions[0].locals = 50_000;
+  assert!(
+    wasm::emit(&program)
+      .unwrap_err()
+      .contains("simultaneous locals")
+  );
 }
