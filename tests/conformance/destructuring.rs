@@ -2,14 +2,7 @@ use super::expect;
 
 #[test]
 fn unpacking_guide() {
-  let program = include_str!("../../rfcs/0015-destructuring.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(program, "pear 2\nfig 1\ntotal 5 3\npear\n");
+  super::expect_guide(include_str!("../../rfcs/0015-destructuring.md"));
 }
 
 #[test]

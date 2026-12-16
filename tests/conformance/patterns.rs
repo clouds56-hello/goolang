@@ -2,14 +2,7 @@ use super::expect;
 
 #[test]
 fn nested_match_guide() {
-  let program = include_str!("../../rfcs/0016-nested-matches.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(program, "empty done\nignored\nqueued\nurgent 2\n");
+  super::expect_guide(include_str!("../../rfcs/0016-nested-matches.md"));
 }
 
 #[test]

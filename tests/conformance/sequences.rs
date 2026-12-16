@@ -2,14 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn range_and_buffer_guide() {
-  let guide = include_str!("../../rfcs/0011-ranges-and-buffers.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(guide, "3 7 21 true\nstale cal\n海🌙 000102\n");
+  super::expect_guide(include_str!("../../rfcs/0011-ranges-and-buffers.md"));
 }
 
 #[test]
@@ -128,14 +121,7 @@ fn invalid_sequence_operations_fail_on_both_targets() {
 
 #[test]
 fn contextual_byte_literal_guide() {
-  let src = include_str!("../../rfcs/0014-contextual-byte-literals.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(src, "goo Goo\nGoo Goo Goo\n");
+  super::expect_guide(include_str!("../../rfcs/0014-contextual-byte-literals.md"));
 }
 
 #[test]

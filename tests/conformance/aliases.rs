@@ -2,14 +2,7 @@ use super::expect;
 
 #[test]
 fn generic_alias_guide() {
-  let program = include_str!("../../rfcs/0018-generic-aliases.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(program, "a 5\nb 11\n9 absent None\n");
+  super::expect_guide(include_str!("../../rfcs/0018-generic-aliases.md"));
 }
 
 #[test]

@@ -2,17 +2,7 @@ use super::expect;
 
 #[test]
 fn explicit_type_argument_guide() {
-  let program = include_str!("../../rfcs/0019-explicit-type-arguments.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(
-    program,
-    "empty\n[1, 2, 3] Goo 1208925819614629174706176\n3 4\n",
-  );
+  super::expect_guide(include_str!("../../rfcs/0019-explicit-type-arguments.md"));
 }
 
 #[test]

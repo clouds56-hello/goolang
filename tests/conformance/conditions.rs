@@ -2,14 +2,7 @@ use super::expect;
 
 #[test]
 fn conditional_binding_guide() {
-  let program = include_str!("../../rfcs/0017-conditional-bindings.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(program, "teal 2\ngold 3\nred 5\n");
+  super::expect_guide(include_str!("../../rfcs/0017-conditional-bindings.md"));
 }
 
 #[test]
@@ -159,22 +152,7 @@ fn matching_in_nested_loops_and_result_contexts() {
 
 #[test]
 fn let_else_guide() {
-  let guide = include_str!("../../rfcs/0026-let-else.md");
-  let program = guide
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  let output = guide
-    .split_once("```text\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(program, output);
+  super::expect_guide(include_str!("../../rfcs/0026-let-else.md"));
 }
 
 #[test]

@@ -2,22 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn comprehension_guide() {
-  let guide = include_str!("../../rfcs/0023-comprehensions.md");
-  let program = guide
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  let output = guide
-    .split_once("```text\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(program, output);
+  super::expect_guide(include_str!("../../rfcs/0023-comprehensions.md"));
 }
 
 #[test]

@@ -2,22 +2,7 @@ use super::expect;
 
 #[test]
 fn pattern_alternatives_guide() {
-  let guide = include_str!("../../rfcs/0027-pattern-alternatives.md");
-  let program = guide
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  let output = guide
-    .split_once("```text\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(program, output);
+  super::expect_guide(include_str!("../../rfcs/0027-pattern-alternatives.md"));
 }
 
 #[test]

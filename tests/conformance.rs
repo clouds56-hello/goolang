@@ -36,6 +36,19 @@ fn run(source: &str) -> [Output; 2] {
   ]
 }
 
+fn expect_guide(guide: &str) {
+  let section = |fence: &str| {
+    guide
+      .split_once(fence)
+      .expect("opening RFC fence")
+      .1
+      .split_once("```")
+      .expect("closing RFC fence")
+      .0
+  };
+  expect(section("```rust\n"), section("```text\n"));
+}
+
 fn expect(src: &str, expected: &str) {
   for (name, output) in ["CPython", "Wasm"].into_iter().zip(run(src)) {
     assert!(

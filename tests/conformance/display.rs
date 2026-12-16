@@ -2,20 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn formatting_guide() {
-  let src = include_str!("../../rfcs/0013-collection-display.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(
-    src,
-    r#"{"amy": 8, "lee": None} [("amy", 8), ("lee", None)]
-{"a", "z"} range(3, -1, -1)
-label "two\nlines" [true, false]
-"#,
-  );
+  super::expect_guide(include_str!("../../rfcs/0013-collection-display.md"));
 }
 
 #[test]
@@ -92,22 +79,7 @@ fn shared_unicode_entries_cannot_expand_without_limit() {
 
 #[test]
 fn record_and_enum_display_guide() {
-  let guide = include_str!("../../rfcs/0025-data-display.md");
-  let program = guide
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  let output = guide
-    .split_once("```text\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(program, output);
+  super::expect_guide(include_str!("../../rfcs/0025-data-display.md"));
 }
 
 #[test]

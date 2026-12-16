@@ -2,17 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn dictionary_and_set_guide() {
-  let src = include_str!("../../rfcs/0010-keyed-collections.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
-  expect(
-    src,
-    "pear 3\nlime 5\napple 1\napple\nlime\npear\n2 0 true\n",
-  );
+  super::expect_guide(include_str!("../../rfcs/0010-keyed-collections.md"));
 }
 
 #[test]

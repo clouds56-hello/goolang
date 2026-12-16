@@ -24,7 +24,12 @@ fn edit(input: bytearray) -> str {
 }
 ```
 
-This prints `goo Goo` followed by `Goo Goo Goo`. All three calls receive a fresh byte array.
+All three calls receive a fresh byte array. This prints
+
+```text
+goo Goo
+Goo Goo Goo
+```
 
 `let mut data = b"goo"; data[0] = 71;` still fails. The variable has type `bytes`. Add the `bytearray` annotation for indexed updates. To convert an existing byte string `raw`, write `bytearray(raw)`.
 
