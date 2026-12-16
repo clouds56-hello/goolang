@@ -1,0 +1,135 @@
+use goolang::{Package, wasm};
+use std::{fs, process::Command};
+use tempfile::tempdir;
+
+fn binary(src: &str) -> Vec<u8> {
+    let pkg = Package::single(src);
+    let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+    let bytes = wasm::emit(&program);
+    assert_eq!(&bytes[..8], b"\0asm\x01\0\0\0");
+    wasmparser::Validator::new().validate_all(&bytes).unwrap();
+    bytes
+}
+
+fn host(bytes: Vec<u8>, runtime: &str, script: &str) -> String {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("program.wasm"), &bytes).unwrap();
+    let run = Command::new(runtime)
+        .args(["-e", script])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{runtime}: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    String::from_utf8(run.stdout).unwrap()
+}
+
+#[test]
+fn import_free_library_has_callable_exports() {
+    let source = r#"
+        pub fn fib(n: i32) -> i32 { if n < 2 { n } else { fib(n - 2) + fib(n - 1) } }
+        pub fn sum(n: i32) -> i32 {
+            let mut total = 0;
+            for i in 0..=n { total += i; }
+            total
+        }
+        fn hidden() {}
+        pub fn choose(test: bool) -> bool { !test }
+        pub fn greet(name: str) -> str { "hello " + name }
+        pub fn index(text: str, i: i32) -> str { text[i] }
+    "#;
+    let output = host(
+        binary(source),
+        "bun",
+        r#"
+        const assert = require('node:assert/strict')
+        const data = require('node:fs').readFileSync('program.wasm')
+        assert(WebAssembly.validate(data))
+        const module_ = new WebAssembly.Module(data)
+        assert.deepEqual(WebAssembly.Module.imports(module_), [])
+        const api = new WebAssembly.Instance(module_).exports
+        assert.equal(api._start, undefined)
+        assert.equal(api.hidden, undefined)
+        assert.equal(api.fib(12), 144)
+        assert.equal(api.sum(100), 5050)
+        assert.equal(api.choose(42), 0)
+        const input = new TextEncoder().encode('海✨')
+        const ptr = api.goo_alloc(input.length + 4)
+        const view = new DataView(api.memory.buffer)
+        view.setUint32(ptr, input.length, true)
+        new Uint8Array(api.memory.buffer, ptr + 4, input.length).set(input)
+        const read = p => new TextDecoder().decode(new Uint8Array(api.memory.buffer, p+4, view.getUint32(p, true)))
+        assert.equal(read(api.index(ptr, 1)), '✨')
+        assert.throws(() => api.index(ptr, -1), WebAssembly.RuntimeError)
+        assert.throws(() => api.index(ptr, 2), WebAssembly.RuntimeError)
+        console.log(read(api.greet(ptr)))
+        api.goo_reset()
+        assert.equal(api.goo_alloc(4096), ptr)
+        api.goo_alloc(100000)
+        assert(api.memory.buffer.byteLength >= 131072)
+        assert.throws(() => api.goo_alloc(-1), WebAssembly.RuntimeError)
+    "#,
+    );
+    assert_eq!(output, "hello 海✨\n");
+}
+
+const WASI: &str = r#"
+    const { WASI } = require('node:wasi')
+    const wasi = new WASI({version: 'preview1'})
+    const bytes = require('node:fs').readFileSync('program.wasm')
+    const mod = new WebAssembly.Module(bytes)
+    const instance = new WebAssembly.Instance(mod, {wasi_snapshot_preview1: wasi.wasiImport})
+    wasi.start(instance)
+"#;
+
+#[test]
+fn wasi_executes_the_rfc_examples() {
+    for (doc, output) in [
+        (
+            include_str!("../rfcs/0001-package-compilation.md"),
+            "true\n",
+        ),
+        (include_str!("../rfcs/0002-language-core.md"), "15\n"),
+        (include_str!("../rfcs/0003-targets.md"), "-2\n"),
+    ] {
+        let code = doc
+            .split("```rust\n")
+            .skip(1)
+            .map(|e| e.split("```").next().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(host(binary(&code), "node", WASI), output);
+    }
+}
+
+#[test]
+fn wasi_handles_closures_lists_and_text() {
+    let src = r#"
+        fn main() {
+            let base = -2;
+            let xs = [0, 1, 2, 3, 4].append(5).map(x => x + base);
+            let sum = xs.filter(x => x % 2 == 0).sum();
+            let t = "π" + "🙂";
+            assert(t == "π🙂" && t != "xx" && t != "π🙃");
+            println(sum, t.len(), t[1], str(-2147483648), true);
+        }
+    "#;
+    assert_eq!(host(binary(src), "node", WASI), "0 2 🙂 -2147483648 true\n");
+}
+
+#[test]
+fn host_names_are_reserved_for_exports_only() {
+    for name in ["_start", "memory", "goo_alloc", "goo_reset", "__name__"] {
+        let pkg = Package::single(format!("pub fn {name}() {{}}"));
+        assert!(
+            pkg.check()
+                .unwrap_err()
+                .message
+                .contains("reserved host export")
+        );
+        binary(&format!("fn {name}() {{}}"));
+    }
+}

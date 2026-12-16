@@ -207,6 +207,15 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
                     result,
                     body,
                 } => {
+                    if item.public
+                        && (matches!(name, "_start" | "memory" | "goo_alloc" | "goo_reset")
+                            || (name.starts_with("__") && name.ends_with("__")))
+                    {
+                        return Err(item
+                            .name
+                            .span
+                            .error(format!("reserved host export name `{name}`")));
+                    }
                     unique(params.iter().map(|(n, _)| n), "parameter")?;
                     unique(generics, "type parameter")?;
                     for g in generics {

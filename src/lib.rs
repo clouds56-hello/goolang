@@ -17,3 +17,4 @@ mod check;
 pub mod ir;
 pub use check::check;
 pub mod python;
+pub mod wasm;
