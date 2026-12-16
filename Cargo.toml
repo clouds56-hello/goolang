@@ -1,0 +1,12 @@
+[package]
+name = "goolang"
+version = "0.1.0"
+edition = "2024"
+description = "Goolang compiler for WebAssembly and CPython bytecode"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+unicode-ident = "1"
+unicode-width = "0.2"

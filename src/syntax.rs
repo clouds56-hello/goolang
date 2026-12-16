@@ -1,0 +1,143 @@
+//! Syntax before name resolution, type checking, and desugaring.
+
+use crate::{Span, Spanned};
+
+pub type Ident = Spanned<String>;
+pub type Type = Spanned<TypeKind>;
+pub type Expr = Spanned<ExprKind>;
+pub type Stmt = Spanned<StmtKind>;
+pub type Pattern = Spanned<PatternKind>;
+
+#[derive(Clone, Debug)]
+pub struct Module {
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub public: bool,
+    pub name: Ident,
+    pub kind: ItemKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum ItemKind {
+    Function {
+        multi: bool,
+        generics: Vec<Ident>,
+        params: Vec<(Ident, Type)>,
+        result: Type,
+        body: Block,
+    },
+    Alias(Type),
+    Struct(Vec<(Ident, Type)>),
+    Enum(Vec<(Ident, Vec<Type>)>),
+    Const(Type, Expr),
+}
+
+#[derive(Clone, Debug)]
+pub enum TypeKind {
+    Named(String),
+    List(Box<Type>),
+    Tuple(Vec<Type>),
+    Union(Vec<Type>),
+    Function(Vec<Type>, Box<Type>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub span: Span,
+    pub stmts: Vec<Stmt>,
+    pub tail: Option<Box<Expr>>,
+}
+
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    Let {
+        mutable: bool,
+        name: Ident,
+        ty: Option<Type>,
+        init: Expr,
+    },
+    Assign(Ident, Option<Binary>, Expr),
+    While(Expr, Block),
+    For {
+        var: Ident,
+        iter: Expr,
+        end: Option<(bool, Expr)>,
+        body: Block,
+    },
+    Return(Option<Expr>),
+    Break,
+    Continue,
+    Eval(Expr),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unary {
+    Neg,
+    Not,
+    BitNot,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binary {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Shl,
+    Shr,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+    Pipe,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Int(i64),
+    Bool(bool),
+    Str(String),
+    Var(Ident),
+    Variant(Ident, Ident),
+    Record(Ident, Vec<(Ident, Expr)>),
+    Tuple(Vec<Expr>),
+    List(Vec<Expr>),
+    Block(Block),
+    If(Box<Expr>, Block, Option<Box<Expr>>),
+    Match(Box<Expr>, Vec<Arm>),
+    Lambda(Vec<(Ident, Option<Type>)>, Box<Expr>),
+    Call(Box<Expr>, Vec<Expr>),
+    Field(Box<Expr>, Ident),
+    Index(Box<Expr>, Box<Expr>),
+    Unary(Unary, Box<Expr>),
+    Binary(Binary, Box<Expr>, Box<Expr>),
+    Is(Box<Expr>, Type),
+}
+
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pattern: Pattern,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub enum PatternKind {
+    Bind(Ident),
+    Int(i64),
+    Bool(bool),
+    Str(String),
+    Variant(Ident, Ident, Vec<Ident>),
+    Typed(Ident, Type),
+}
