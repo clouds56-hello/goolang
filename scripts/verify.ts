@@ -34,11 +34,14 @@ function verifySources() {
   const paths = listing.stdout.toString().split("\0").filter(Boolean);
   const errors: string[] = [];
   for (const path of paths) {
+    // The index still lists the old path of an unstaged rename.
+    const file = join(root, path);
+    if (!existsSync(file)) continue;
     if (/\.py[wix]?$/.test(path) && !/^(tests|examples)\//.test(path)) {
       errors.push(`${path}: Python source belongs in tests or samples`);
     }
     if (!/\.(rs|goo|js|mjs|ts|py|md|toml)$/.test(path)) continue;
-    const source = readFileSync(join(root, path), "utf8");
+    const source = readFileSync(file, "utf8");
     for (const [i, line] of source.split("\n").entries()) {
       const indent = line.match(/^[ \t]*/)?.[0] ?? "";
       if (indent.includes("\t") || indent.length % 2) {
