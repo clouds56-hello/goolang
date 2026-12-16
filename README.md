@@ -85,6 +85,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Palette](examples/palette.goo) | `goo run examples/palette.goo` | Decode [hex colors](docs/primitives.md#hexadecimal-bytes), invert RGB channels and print groups of three bytes |
 | [Stamps](examples/stamps.goo) | `goo run examples/stamps.goo` | Save a [method as a callback](docs/language.md#saving-a-method) to mark two batches of binary data |
 | [Sampling](examples/sampling.goo) | `goo run examples/sampling.goo` | Use an [exact ratio](docs/primitives.md#exact-ratios-and-numeric-fields) to check whether a time falls on a frame boundary |
+| [Modes](examples/modes.goo) | `goo run examples/modes.goo` | Read [octal numbers](docs/primitives.md#integer-bases) and show the permission bits as symbols and binary digits |
 | [Sensor](examples/sensor.goo) | `goo run examples/sensor.goo` | Decode a [little-endian](docs/primitives.md#integer-bits-and-bytes) temperature reading and count active flags |
 | [Sequences](examples/sequences.goo) | `goo run examples/sequences.goo` | Check packet prefixes, locate a delimiter, edit a byte and keep the original view |
 | [Playlist](examples/playlist.goo) | `goo run examples/playlist.goo` | Repeat an encore, pair titles with durations and keep the track numbers |

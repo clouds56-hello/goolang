@@ -76,6 +76,8 @@ The [member checker](../src/check/data.rs) shares field selection between infere
 
 The [hexadecimal float parser](../runtime/src/hex/float.rs) retains up to 64 leading bits and records whether any discarded digit is nonzero. After adjusting for the point and binary exponent it rounds once, using a fixed step for subnormal values. The [Wasm runtime](../runtime/src/evaluate.rs) reads the input directly from linear memory. CPython uses the native `fromhex` and `hex` methods.
 
+The [integer text reader](../runtime/src/scalar/radix.rs) recognizes signs and prefixes across block boundaries, normalizes Unicode decimal digits and discards leading zeros. For bases that are powers of two it packs digits directly into the integer. Other bases use groups of up to 1,024 digits. Each pass combines pairs of groups using one common power of the base. Both the reader and [character tests](../runtime/src/evaluate/text/input.rs) consume complete UTF-8 scalars in each Wasm block. Integer formatting checks the bit count, prefix and sign against the string size limit before calling the formatter.
+
 The [integer converter](../runtime/src/scalar/integer_bytes.rs) checks a value against the requested width and pads with the appropriate sign byte. Wasm reads the selected region of a host buffer and verifies redundant high bytes before constructing a bounded integer. The [Python emitter](../src/python/emit.rs) supplies the sign flag as a keyword and checks a zero width explicitly. All targets count the bits of the absolute value.
 
 The [hexadecimal converter](../runtime/src/hex.rs) serves constant evaluation and Wasm. Each 8 KiB input block continues the previous group or digit pair, so a view can refer to part of a large host allocation. The [CPython emitter](../src/python/emit/hex.rs) bounds formatted lengths before native calls. For source inputs over 32 MiB it counts ASCII whitespace to check the decoded length. It copies view contents in logical order for decoding and converts binary input to ASCII text on CPython 3.12 and 3.13.
@@ -175,6 +177,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Case methods](../tests/conformance/case_methods.rs) | Full folding, title and swap rules, final sigma, cross-block context, early exits and expansion limits |
 | [Hexadecimal floats](../tests/conformance/hex_floats.rs) | Exact round trips, rounding boundaries, aliases, signed zero, long inputs, special values and syntax errors |
 | [Integer ratios](../tests/conformance/ratios.rs) | Exact fractions, numeric fields, signed zero, nonfinite values, side effects and member lookup |
+| [Integer bases](../tests/conformance/integer_bases.rs) | Prefix selection, separators, signs, type inference, explicit bases, Unicode input, buffer views and output limits |
 | [Integer bytes](../tests/conformance/integer_bytes.rs) | Width, order, sign, exact magnitude limits, default arguments, constants and sequence inputs |
 | [Hexadecimal bytes](../tests/conformance/hex.rs) | Qualified constructors, aliases, evaluation order, view offsets, grouping direction, invalid data and size limits |
 | [Character tests](../tests/conformance/character_tests.rs) | Empty and mixed sequences, numeric levels, constants, block boundaries, sliced views and call resolution |

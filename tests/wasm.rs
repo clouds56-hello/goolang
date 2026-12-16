@@ -2158,3 +2158,54 @@ fn hexadecimal_floats_read_long_inputs_in_place_and_preserve_every_exponent() {
     );
   }
 }
+
+#[test]
+fn integer_bases_round_trip_signed_values_and_skip_long_zero_padding() {
+  let module = binary(include_str!("fixtures/integer_bases.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const input = api.goo_alloc(1024)
+      const text = p => {
+        const buf = Buffer.from(api.memory.buffer)
+        const result = buf.toString("utf8", p + 4, p + 4 + buf.readUInt32LE(p))
+        api.goo_release(p)
+        return result
+      }
+      for (let b = 2; b <= 36; b++) {
+        for (const n of [0n, -2147483648n, 2147483647n, 1n << 511n, -(1n << 512n) + 1n]) {
+          const raw = n.toString(b).toUpperCase()
+          const buf = Buffer.from(api.memory.buffer)
+          buf.writeUInt32LE(buf.write(raw, input + 4), input)
+          const value = api.parse(input, b)
+          const abs = n < 0n ? -n : n
+          const sign = n < 0n ? "-" : ""
+          assert.equal(text(api.binary(value)), sign + "0b" + abs.toString(2))
+          assert.equal(text(api.octal(value)), sign + "0o" + abs.toString(8))
+          assert.equal(text(api.hexadecimal(value)), sign + "0x" + abs.toString(16))
+          api.goo_release(value)
+          if (abs <= 2147483648n) assert.equal(api.narrow(input, b), Number(n))
+        }
+      }
+      api.goo_collect()
+      const size = 16 * 1024 * 1024 + 17
+      const p = api.goo_alloc(size + 4)
+      const buf = Buffer.from(api.memory.buffer)
+      buf.writeUInt32LE(size, p)
+      buf.fill(48, p + 4, p + 4 + size)
+      buf.write("fe", p + 2 + size)
+      assert.equal(api.narrow(p, 16), 254)
+      assert.equal(text(api.normalize(p, 16)), "0xfe")
+      assert.equal(api.memory.buffer.byteLength, buf.length)
+      buf.writeUInt32LE(8, input)
+      buf.write("80000000", input + 4)
+      assert.throws(() => api.narrow(input, 16), WebAssembly.RuntimeError)
+      "#,
+    );
+  }
+}

@@ -2930,7 +2930,7 @@ fn hexadecimal_calls_check_type_arity_and_mutability() {
     ("hex(b\"\", \".\", 2, 3);", "expects 1 to 3 arguments"),
     (
       "\"foo\".hex();",
-      "requires float, bytes, bytearray or memoryview",
+      "requires i32, int, float, bytes, bytearray or memoryview",
     ),
     ("b\"abc\".hex(1);", "separator must be str or bytes"),
     (
@@ -3291,7 +3291,7 @@ fn float_hex_constants_validate_signatures_and_live_data() {
     ("const BAD: str = hex(2.0, \"\");", "takes no separator"),
     (
       "const BAD: str = true.hex();",
-      "requires float or bytes in a constant",
+      "requires i32, int, float or bytes in a constant",
     ),
     (
       "const BAD: float = float::fromhex();",
@@ -3330,6 +3330,107 @@ fn float_hex_constants_validate_signatures_and_live_data() {
       "const BAD: float = float::fromhex(BAD.hex());",
       "constant cycle",
     ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn integer_bases_check_types_and_arities() {
+  for (body, message) in [
+    ("bin();", "expected 1 argument, found 0"),
+    ("bin(1.0);", "requires i32 or int, found float"),
+    ("true.oct();", "requires i32 or int, found bool"),
+    ("\"a\" |> bin;", "requires i32 or int, found str"),
+    ("1.hex(\" \");", "takes no separator"),
+    ("hex(8n, \" \", 1);", "takes no separator"),
+    ("hex(1j);", "found complex"),
+    ("oct(1, 2);", "expected 1 argument, found 2"),
+    ("bin(1n, 2n);", "expected 1 argument, found 2"),
+    ("int(7, 10);", "with a base requires str"),
+    ("i32(1.0, 3);", "with a base requires str"),
+    ("int([1], 3);", "with a base requires str"),
+    ("i32(\"ff\", 16.0);", "integer base requires i32 or int"),
+    ("int(\"abc\", true);", "integer base requires i32 or int"),
+    ("\"ff\".int(\"16\");", "integer base requires i32 or int"),
+    ("int(b\"11\", 10, false);", "expects at most 2 arguments"),
+    ("\"3\" |> i32(4, 5);", "expects at most 2 arguments"),
+    ("let x: i32 = int(\"1\", 2);", "expected i32, found int"),
+    ("let y: int = i32(\"2\", 3);", "expected int, found i32"),
+    (
+      "int(\"0x1\", base: 0);",
+      "named arguments require a declared function",
+    ),
+    ("bin::<int>(2n);", "does not take type arguments"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn integer_bases_check_live_and_skipped_constants() {
+  for (source, expected) in [
+    (
+      "const A: int = int(\"x\", 2);",
+      "invalid integer for the given base",
+    ),
+    (
+      "const A: i32 = i32(\"-80000001\", 16);",
+      "outside the i32 range",
+    ),
+    (
+      "const A: i32 = i32(\"80000000\", 16);",
+      "outside the i32 range",
+    ),
+    (
+      "const A: int = int(\"010\", 0);",
+      "invalid integer for the given base",
+    ),
+    (
+      "const A: int = int(\"0X\", 16);",
+      "invalid integer for the given base",
+    ),
+    (
+      "const A: int = int(\"0b_2\", 2);",
+      "invalid integer for the given base",
+    ),
+    (
+      "const A: int = int(b\"\\xff\", 36);",
+      "invalid integer for the given base",
+    ),
+    (
+      "const A: int = int(\"1\", 1);",
+      "base must be 0 or between 2 and 36",
+    ),
+    (
+      "const A: int = int(\"0\", 37);",
+      "base must be 0 or between 2 and 36",
+    ),
+    (
+      "const A: int = int(\"1\", 1n << 500);",
+      "base must be 0 or between 2 and 36",
+    ),
+    (
+      "const A: bool = false && int(\"\", \"2\") == 0n;",
+      "integer base requires i32 or int",
+    ),
+    (
+      "const A: bool = true || i32(9, 10) == 1;",
+      "with a base requires str or bytes",
+    ),
+    ("const A: str = true.bin();", "requires i32 or int"),
+    ("const A: str = \"1\".oct();", "requires i32 or int"),
+    ("const A: str = 1n.hex(\" \");", "takes no separator"),
+    ("const A: int = int(A.hex(), 0);", "constant cycle"),
+    ("const A: str = bin(1n << 16777214);", "resource limit"),
+    ("const A: str = oct(-(1n << 50331639));", "resource limit"),
+    ("const A: str = hex(1n << 67108856);", "resource limit"),
   ] {
     let pkg = Package::single(source);
     let err = pkg.check().unwrap_err();

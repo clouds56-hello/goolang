@@ -6,6 +6,7 @@ pub use convert::text_escapes;
 mod integer_bytes;
 pub use integer_bytes::IntegerFormat;
 mod numbers;
+pub(crate) mod radix;
 
 use Operation as Op;
 use Scalar as S;
@@ -105,6 +106,8 @@ opcodes!(Operation {
   Numerator,
   Denominator,
   FloatFromHex,
+  Bin,
+  Oct,
 });
 
 impl Operation {
@@ -174,6 +177,11 @@ impl Primitive {
     Self { op, lhs, rhs }
   }
 
+  pub(crate) fn parses_integer(self) -> bool {
+    matches!(self.op, Operation::ToI32 | Operation::ToInt)
+      && matches!(self.lhs, Kind::Str | Kind::Bytes)
+  }
+
   pub fn result(self) -> Option<Kind> {
     use Kind::*;
     use Operation::*;
@@ -194,6 +202,7 @@ impl Primitive {
         ToBytes if x.integer() || x == Bytes => Bytes,
         Encode if x == Str => Bytes,
         Decode if x == Bytes => Str,
+        Bin | Oct | Hex if x.integer() => Str,
         Hex if matches!(x, Bytes | Float) => Str,
         FloatFromHex if x == Str => Float,
         Ord if matches!(x, Str | Bytes) => I32,
@@ -243,6 +252,8 @@ impl Primitive {
       }
       Pow if integers => Int,
       Shl | Shr | BitAnd | BitOr | BitXor if integers => promoted,
+      ToInt if self.parses_integer() && y.integer() => Int,
+      ToI32 if self.parses_integer() && y.integer() => I32,
       ToComplex if real => Complex,
       _ => return None,
     })
@@ -362,10 +373,11 @@ impl Scalar {
   }
 
   pub fn apply(self, op: Operation, other: Option<Self>) -> Result<Self> {
-    let kind = Primitive::new(op, self.kind(), other.as_ref().map(Self::kind))
-      .result()
-      .ok_or("invalid scalar operands")?;
-    let value = if let Some(b) = other {
+    let primitive = Primitive::new(op, self.kind(), other.as_ref().map(Self::kind));
+    let kind = primitive.result().ok_or("invalid scalar operands")?;
+    let value = if primitive.parses_integer() {
+      radix::Reader::parse(self, other, kind)?
+    } else if let Some(b) = other {
       self.binary(op, b, kind)?
     } else {
       self.unary(op)?

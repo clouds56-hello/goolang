@@ -375,6 +375,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if Self::query_builtin(&name.value) {
       return self.query_result(name, source, base, args, locals);
     }
+    if args.len() <= 1
+      && matches!(name.value.as_str(), "int" | "i32")
+      && text::source(&source).is_some()
+    {
+      return Some(primitives::constructor(&name.value)?.into());
+    }
     if args.is_empty() {
       return Self::unary_builtin(name, source);
     }
@@ -393,7 +399,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return (rest.len() <= 3 && matches!(source, Ty::I32 | Ty::Int)).then_some(Ty::Bytes);
     }
     if name.value == "hex" {
-      return ((rest.is_empty() && source == Ty::Float)
+      return ((rest.is_empty() && matches!(source, Ty::I32 | Ty::Int | Ty::Float))
         || (rest.len() <= 2 && text::binary(&source)))
       .then_some(Ty::Str);
     }

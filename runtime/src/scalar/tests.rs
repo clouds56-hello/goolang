@@ -76,16 +76,16 @@ fn conversions_and_invalid_operations_are_checked() {
 
 #[test]
 fn every_declared_signature_round_trips_and_evaluates() {
-  // Exercise the operation table independently of the front end. Numeric
-  // conversion of empty strings and bytes is intentionally fallible.
+  // Use one digit that is valid in base two so every declared signature
+  // succeeds on this representative pair of operands.
   let values = [
     S::I32(2),
     int(2),
     S::float(2.0),
     S::complex(2.0, 1.0),
     S::Bool(true),
-    S::Str("2".into()),
-    S::Bytes(b"2".to_vec()),
+    S::Str("1".into()),
+    S::Bytes(b"1".to_vec()),
     S::None,
   ];
   for op in (0..=u8::MAX).filter_map(Op::decode) {

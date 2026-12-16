@@ -80,6 +80,28 @@ fn main() {
 
 Input may omit `0x`, the point or the exponent. For example, `float::fromhex("10")` gives `16.0` and `float("10")` gives `10.0`. Uppercase and lowercase both work, as does surrounding ASCII whitespace. Invalid text and finite values that overflow fail. The special forms `inf`, `-inf` and `nan` are accepted. NaNs share one spelling. See [RFC 0062](../rfcs/0062-hex-floats.md).
 
+### Integer bases
+
+Write an integer with `bin`, `oct` or `hex`. Read those strings back with `int(text, 0)`. Use `i32(text, 0)` to check the signed 32-bit range.
+
+```rust
+fn main() {
+  let mode = i32("755", 8);
+  println(mode, mode.oct(), bin(mode));
+  let n = int("-0x_ff", 0);
+  println(n.hex(), int(n.bin(), 0), int("z", 36));
+}
+```
+
+```text
+493 0o755 0b111101101
+-0xff -255 35
+```
+
+Choose a base from 2 through 36. The letters `a` through `z` stand for 10 through 35 and also work in uppercase. Bases 2, 8 and 16 allow matching prefixes. With base zero, `0b`, `0o` and `0x` select the base. An unprefixed number uses decimal, with a leading zero allowed only when every digit is zero. For instance, `int("010", 0)` fails, `int("010", 8)` yields `8` and `int("010")` yields `10`.
+
+Text accepts surrounding whitespace, one sign and Unicode decimal digits. You can put one underscore after a prefix or between digits. Use ASCII for `bytes`, `bytearray` and `memoryview` inputs. Integer output uses lowercase digits and puts any minus sign before the prefix. For two's complement output choose a width with `to_bytes`. See [RFC 0063](../rfcs/0063-integer-bases.md), [conversion limits](targets.md#resource-behavior) and the [permissions example](../examples/modes.goo).
+
 ### Integer bits and bytes
 
 For `i32` and `int`, `bit_length()` counts the bits needed for the absolute value and `bit_count()` counts the ones. Both return an `i32`. For instance, `(-12).bit_length()` is `4` and `(-12).bit_count()` is `2` because 12 in binary is `1100`. Both methods return zero for zero.

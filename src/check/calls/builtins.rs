@@ -98,8 +98,12 @@ impl Builder<'_, '_> {
       {
         return Ok(self.literal(kind.default_value()));
       }
+      let parse = matches!(op, Operation::ToI32 | Operation::ToInt) && argc >= 2;
+      if parse && argc > 2 {
+        return Err(span.error(format!("`{name}` expects at most 2 arguments, got {argc}")));
+      }
       let required = match op {
-        Operation::ToComplex if argc == 2 => 2,
+        Operation::ToComplex | Operation::ToI32 | Operation::ToInt if argc == 2 => 2,
         Operation::FloorDiv | Operation::Pow => 2,
         _ => 1,
       };
@@ -127,7 +131,10 @@ impl Builder<'_, '_> {
           ))),
         };
       }
-      if matches!(op, Operation::BitLength | Operation::BitCount) {
+      if matches!(
+        op,
+        Operation::BitLength | Operation::BitCount | Operation::Bin | Operation::Oct
+      ) {
         match a.ty {
           Ty::Never => return Ok(a),
           Ty::I32 | Ty::Int => return self.primitive(op, a, None, span),
@@ -186,6 +193,29 @@ impl Builder<'_, '_> {
       } else {
         a
       };
+      if parse {
+        let base = args.next().unwrap();
+        let value = self.expr(base, None)?;
+        if !matches!(a.ty, Ty::Str | Ty::Bytes | Ty::Never) {
+          return Err(span.error(format!(
+            "`{name}` with a base requires str, bytes, bytearray or memoryview, found {}",
+            a.ty
+          )));
+        }
+        if !matches!(value.ty, Ty::I32 | Ty::Int | Ty::Never) {
+          return Err(base.span.error(format!(
+            "integer base requires i32 or int, found {}",
+            value.ty
+          )));
+        }
+        if a.ty == Ty::Never {
+          return Ok(a);
+        }
+        if value.ty == Ty::Never {
+          return Ok(value);
+        }
+        return self.primitive(op, a, Some(value), span);
+      }
       let b = args.next().map(|e| self.expr(e, None)).transpose()?;
       return self.primitive(op, a, b, span);
     }

@@ -55,9 +55,9 @@ impl Builder<'_, '_> {
     if data.ty == Ty::Never {
       return Ok(data);
     }
-    if data.ty == Ty::Float {
+    if matches!(data.ty, Ty::I32 | Ty::Int | Ty::Float) {
       if !args.is_empty() {
-        return Err(span.error("`hex` on a float takes no separator or group size"));
+        return Err(span.error("numeric `hex` takes no separator or group size"));
       }
       return self.primitive(Operation::Hex, data, None, span);
     }
@@ -65,7 +65,7 @@ impl Builder<'_, '_> {
       .filter(|s| *s != TextSource::Str)
       .ok_or_else(|| {
         span.error(format!(
-          "`hex` requires float, bytes, bytearray or memoryview, found {}",
+          "`hex` requires i32, int, float, bytes, bytearray or memoryview, found {}",
           data.ty
         ))
       })?;

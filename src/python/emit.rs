@@ -614,6 +614,19 @@ impl Builder {
         self.load(b.unwrap());
         self.asm.op(Call, 1);
       }
+      Bin | Oct | Hex if primitive.lhs.integer() => {
+        if primitive.lhs == Kind::Int {
+          self.check_radix_length(a, op.bits_per_digit().unwrap());
+        }
+        let name = match op {
+          Bin => "$bin",
+          Oct => "$oct",
+          _ => "$hex",
+        };
+        self.global(name, true);
+        self.load(a);
+        self.asm.op(Call, 1);
+      }
       FloatFromHex => {
         self.callable(|f| {
           f.global("$float", false);

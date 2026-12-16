@@ -1,0 +1,35 @@
+// Read Unix permission bits from octal text.
+fn main() {
+  for text in ["755", "0640", "0o404"] {
+    let mode = i32(text, 8);
+    println(mode.oct(), permissions(mode), bin(mode));
+  }
+}
+
+fn permissions(mode: i32) -> str {
+  assert(mode >= 0 && mode <= 0o777);
+  "".join([group((mode >> shift) & 7) for shift in [6, 3, 0]])
+}
+
+fn group(bits: i32) -> str {
+  let r = if (bits & 4) != 0 { "r" } else { "-" };
+  let w = if (bits & 2) != 0 { "w" } else { "-" };
+  let x = if (bits & 1) != 0 { "x" } else { "-" };
+  r + w + x
+}
+
+#[test]
+fn owner_group_and_other() {
+  assert(permissions(0o750) == "rwxr-x---");
+  assert(permissions(0o604) == "rw----r--");
+  assert(permissions(0) == "---------");
+}
+
+#[test]
+fn every_mode_round_trips() {
+  for mode in range(512) {
+    assert(i32(mode.oct(), 0) == mode);
+    assert(i32(mode.bin(), 0) == mode);
+    assert(int(mode.hex(), 0) == int(mode));
+  }
+}

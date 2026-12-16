@@ -1,6 +1,6 @@
 # RFC 0063 · Integer bases
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Scalars](0009-python-primitives.md), [expansion limits](0012-scalar-expansion.md), [byte conversions](0060-integer-bytes.md), [hexadecimal floats](0062-hex-floats.md)
 
@@ -50,3 +50,7 @@ Existing zero- and one-argument constructors retain their meanings. Byte groupin
 ## Verification
 
 Compare valid and invalid data for every base, including Unicode digits, prefix ambiguity, long runs of zeros, underscore placement, signs and limits. Exercise byte buffers, view offsets, constant evaluation, name resolution, nested expressions, declaration order and both targets. Check the largest allowed formatted results and one extra digit or sign. Test the guide and examples, run both compiler profiles and reproduce artifacts from a clean build.
+
+## Decision and evidence
+
+Use the existing integer constructors for checked input and share the base parser with decimal text. Keep the prefixed output independent of storage width. The [parser tests](../runtime/src/scalar/radix.rs) compare signed values across every base, including long strings whose leading group is short. The [conformance tests](../tests/conformance/integer_bases.rs) check the guide, constants, argument evaluation, input blocks, name resolution, overflow and exact output lengths. [CPython](../tests/python.rs) checks host limits and allocation failures. [Wasm](../tests/wasm.rs) checks signed results and reads long strings of leading zeros without growing memory. The [permissions example](../examples/modes.goo) exercises octal, binary and hexadecimal round trips for all nine-bit modes.

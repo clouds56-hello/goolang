@@ -1314,3 +1314,45 @@ for text, exc in [(" １２", ValueError), ("1p1024", OverflowError), ("1_0", Va
 "#,
   );
 }
+
+#[test]
+fn integer_bases_keep_native_limits_and_check_format_sizes_before_allocating() {
+  check_import(
+    include_str!("fixtures/integer_bases.goo"),
+    r#"
+import sys, tracemalloc
+digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+limit = sys.get_int_max_str_digits()
+for base in range(2, 37):
+  for sign in ["", "+", "-"]:
+    text = sign + "_".join(digits[1:base].upper() * 2)
+    n = int(text, base)
+    value = m.parse(text, base)
+    assert type(value) is int and value == n
+    assert m.scan(memoryview(text.encode()[::-1])[::-1], base) == n
+    assert m.binary(n) == bin(n)
+    assert m.octal(n) == oct(n)
+    assert m.hexadecimal(n) == m.normalize(text, base) == hex(n)
+assert m.parse("0x_" + "f" * 10000, 0) == (1 << 40000) - 1
+assert m.narrow("0" * (16 * 1024 * 1024 + 1) + "7", 8) == 7
+if limit and limit < 100000:
+  try:
+    m.parse("1" * (limit + 1), 10)
+    raise AssertionError("expected host digit limit")
+  except ValueError:
+    pass
+assert sys.get_int_max_str_digits() == limit
+
+for fn, bits in [(m.binary, 1), (m.octal, 3), (m.hexadecimal, 4)]:
+  for sign in [1, -1]:
+    value = sign * (1 << (bits * (16 * 1024 * 1024 - 2 - (sign < 0))))
+    tracemalloc.start()
+    try:
+      fn(value)
+      raise AssertionError("expected oversized string")
+    except OverflowError:
+      assert tracemalloc.get_traced_memory()[1] < 65536
+    tracemalloc.stop()
+"#,
+  );
+}

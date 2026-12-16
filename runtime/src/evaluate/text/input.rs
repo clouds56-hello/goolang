@@ -60,16 +60,11 @@ impl Input {
   }
 
   fn blocks(&self, mut visit: impl FnMut(&[u8]) -> Option<()>) -> Option<()> {
-    let mut buffer = Vec::with_capacity(self.len.min(8192) + 6);
-    let end = self.start + self.len;
-    for pos in (self.start..end).step_by(8192) {
-      visit(self.read(pos..end.min(pos + 8192), &mut buffer))?;
-    }
+    self.blocks_while(|block| visit(block).map(|()| true))?;
     Some(())
   }
 
-  fn classify(&self, test: CharacterTest) -> Option<bool> {
-    let mut scan = test.scan();
+  fn blocks_while(&self, mut visit: impl FnMut(&[u8]) -> Option<bool>) -> Option<bool> {
     let limit = self.start + self.len;
     let block = self.len.min(8192);
     let mut buffer = Vec::with_capacity(block + 6);
@@ -87,18 +82,24 @@ impl Input {
           }
         }
       }
-      let bytes = self.read(pos..end, &mut buffer);
-      let passes = if self.unicode {
-        scan.text(str::from_utf8(bytes).ok()?)
-      } else {
-        scan.binary(bytes)
-      };
-      if !passes {
+      if !visit(self.read(pos..end, &mut buffer))? {
         return Some(false);
       }
       pos = end;
     }
-    Some(scan.finish())
+    Some(true)
+  }
+
+  fn classify(&self, test: CharacterTest) -> Option<bool> {
+    let mut scan = test.scan();
+    let passes = self.blocks_while(|bytes| {
+      Some(if self.unicode {
+        scan.text(str::from_utf8(bytes).ok()?)
+      } else {
+        scan.binary(bytes)
+      })
+    })?;
+    Some(passes && scan.finish())
   }
 }
 
@@ -141,6 +142,23 @@ pub(in crate::evaluate) fn hex(
     decoder.finish().ok()?
   };
   Some(heap::buffer(&output))
+}
+
+pub(in crate::evaluate) fn parse_digits(
+  ptr: u32,
+  unicode: bool,
+  base: crate::Scalar,
+  kind: crate::Kind,
+) -> Option<crate::Scalar> {
+  let source = if unicode {
+    TextSource::Str
+  } else {
+    TextSource::Bytes
+  };
+  let input = Input::host(ptr, source)?;
+  let mut reader = crate::scalar::radix::Reader::new(base, kind).ok()?;
+  input.blocks(|block| reader.push(block, unicode).ok())?;
+  reader.finish().ok()
 }
 
 pub(in crate::evaluate) fn parse_integer(

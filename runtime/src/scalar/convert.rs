@@ -113,6 +113,9 @@ impl S {
       (Decode, S::Bytes(b)) => S::Str(String::from_utf8(b).map_err(|_| "invalid UTF-8")?),
       (Hex, S::Float(bits)) => S::Str(crate::hex::float::encode(bits)),
       (FloatFromHex, S::Str(s)) => S::Float(crate::hex::float::parse(s.bytes())?),
+      (Bin | Oct | Hex, value @ (S::I32(_) | S::Int(_))) => {
+        S::Str(super::radix::format(value.into_int()?, op)?)
+      }
       (Hex, S::Bytes(b)) => S::Str(crate::hex::encode(&b, None, 1)?),
       (op, S::Str(s)) => S::Bool(op.character_test().ok_or("invalid text test")?.text(&s)),
       (op, S::Bytes(b)) => S::Bool(op.character_test().ok_or("invalid byte test")?.binary(&b)),
@@ -126,8 +129,6 @@ impl S {
       S::I32(v) => v.into(),
       S::Bool(v) => u8::from(v).into(),
       S::Float(v) => BigInt::from_f64(f64::from_bits(v)).ok_or(INVALID_NUMBER)?,
-      S::Str(s) => clean(&s)?.parse().map_err(|_| INVALID_NUMBER)?,
-      S::Bytes(b) => clean(ascii(&b)?)?.parse().map_err(|_| INVALID_NUMBER)?,
       _ => return Err(INVALID_NUMBER),
     })
   }
@@ -260,7 +261,7 @@ fn clean(s: &str) -> Result<String> {
   Ok(s.replace('_', ""))
 }
 
-fn decimal_char(c: char) -> Result<char> {
+pub(super) fn decimal_char(c: char) -> Result<char> {
   if c.is_ascii() {
     return Ok(c);
   }

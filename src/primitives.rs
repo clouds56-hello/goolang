@@ -81,6 +81,8 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
     "encode" => Encode,
     "decode" => Decode,
     "hex" => Hex,
+    "bin" => Bin,
+    "oct" => Oct,
     "bit_length" => BitLength,
     "bit_count" => BitCount,
     "is_integer" => IsInteger,

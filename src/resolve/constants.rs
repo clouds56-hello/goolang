@@ -239,16 +239,16 @@ impl Evaluator<'_> {
           };
           return match self.expression(input, live, None)? {
             C::Bytes(bytes) => self.hex_format(bytes, inputs, live, span),
-            value @ C::Float(_) => {
+            value @ (C::I32(_) | C::Int(_) | C::Float(_)) => {
               if inputs.next().is_some() {
-                return Err(span.error("`hex` on a float takes no separator or group size"));
+                return Err(span.error("numeric `hex` takes no separator or group size"));
               }
               apply(Operation::Hex, value, None)
             }
             _ => Err(
               input
                 .span
-                .error("`hex` requires float or bytes in a constant"),
+                .error("`hex` requires i32, int, float or bytes in a constant"),
             ),
           };
         }
@@ -261,7 +261,11 @@ impl Evaluator<'_> {
           return Ok(constructor(name).ok_or_else(invalid)?.default_value());
         };
         let a = self.expression(first, live, None)?;
-        if matches!(op, Operation::BitLength | Operation::BitCount) && !a.kind().integer() {
+        if matches!(
+          op,
+          Operation::BitLength | Operation::BitCount | Operation::Bin | Operation::Oct
+        ) && !a.kind().integer()
+        {
           return Err(first.span.error(format!("`{name}` requires i32 or int")));
         }
         let b = inputs
@@ -270,6 +274,18 @@ impl Evaluator<'_> {
           .transpose()?;
         if inputs.next().is_some() {
           return Err(invalid());
+        }
+        if let Some(base) = &b
+          && matches!(op, Operation::ToI32 | Operation::ToInt)
+        {
+          if !matches!(a, C::Str(_) | C::Bytes(_)) {
+            return Err(first.span.error(format!(
+              "`{name}` with a base requires str or bytes in a constant"
+            )));
+          }
+          if !base.kind().integer() {
+            return Err(span.error("integer base requires i32 or int"));
+          }
         }
         apply(op, a, b)?
       }

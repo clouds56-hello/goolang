@@ -144,6 +144,11 @@ fn bundled_programs() {
     "settings.goo",
     "theme = dark\nlanguage = zh\nfont = system\ntheme sources user > defaults\n",
   );
+  both(
+    &root,
+    "modes.goo",
+    "0o755 rwxr-xr-x 0b111101101\n0o640 rw-r----- 0b110100000\n0o404 r-----r-- 0b100000100\n",
+  );
   both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(
     &root,
@@ -382,6 +387,7 @@ fn library_and_rfc_tests() {
     ("invoice", 2),
     ("invoice/packages/billing", 1),
     ("leaderboard.goo", 2),
+    ("modes.goo", 2),
     ("numbers", 2),
     ("palette.goo", 2),
     ("patterns.goo", 2),
@@ -450,6 +456,7 @@ fn readme_and_language_guide_examples() {
     "4000000000 1267650600228229401496703205376\n-2 -3.5 -3 2\n3.0 4.0 (3-4j) 5.0\n",
     "3602879701896397 36028797018963968\ntrue false\n(-15, 4) 7 1\n",
     "0x1.999999999999ap-4 true\n0.125 -0x0.0p+0\n",
+    "493 0o755 0b111101101\n-0xff -255 35\n",
     "02 01 513\n85 ff -123\n10 2\n",
     "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",
     "00-0102-03ff 0001-0203-ff\nGoo 47 6f 6f\n",

@@ -129,7 +129,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn large_values() -> [int] { list::<int>([BASE + MAG, MAG]).map(identity::<int>) }",
     "pub fn checked_value() -> Checked<int> { Checked::<int>::Ok(MAG |> identity::<int>) }",
     "pub const DECIMAL: float = float::fromhex((float(MAG.numerator).real / 2).hex());",
-    r#"const MAG: int = int::from_bytes((2n ** 100 + START).to_bytes(13, "little"), "little");"#,
+    r#"const MAG: int = int::from_bytes(int((2n ** 100 + START).hex(), 0).to_bytes(13, "little"), "little");"#,
     "pub const VECTOR: complex = complex(DECIMAL, -2.5);",
     r#"pub const RAW: bytes = bytes::fromhex(LABEL.encode().hex(" ", -2));"#,
     "pub const MISSING: NoneType = None;",
@@ -190,6 +190,7 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(window().rsplit(RAW) == [b"", b""]);
       assert(window().partition(RAW).1 == RAW);
       assert(int::from_bytes(window()) == int::from_bytes(RAW));
+      assert(int(bin(MAG), 2) == int(MAG.oct(), 8n));
       assert(MAG.as_integer_ratio() == (MAG.numerator, MAG.denominator));
       assert(float::fromhex(DECIMAL.hex()) == DECIMAL);
       assert(DECIMAL.is_integer() && DECIMAL.as_integer_ratio().1 == 1n);

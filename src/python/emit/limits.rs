@@ -151,6 +151,19 @@ impl Builder {
     self.asm.op(Call, 0);
   }
 
+  // Reserve two characters for the prefix. A minus sign takes up
+  // one more digit's worth of bits. No string is allocated yet.
+  pub(super) fn check_radix_length(&mut self, n: Reg, width: u32) {
+    self.bits(n);
+    self.load(n);
+    self.int(0);
+    self.asm.op(CompareOp, LT);
+    self.int(i64::from(width));
+    self.asm.op(BinaryOp, MUL);
+    self.asm.op(BinaryOp, ADD);
+    self.at_most((MAX_BYTES - 2) * i64::from(width));
+  }
+
   pub(super) fn check_magnitude(&mut self, n: Reg) {
     self.bits(n);
     self.at_most(MAX_BITS);
