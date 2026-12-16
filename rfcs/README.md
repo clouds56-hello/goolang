@@ -71,3 +71,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0050](0050-lambda-patterns.md) | Destructuring lambda parameters | Implemented |
 | [0051](0051-splitting.md) | Splitting lines and extracting fields | Implemented |
 | [0052](0052-search-bounds.md) | Search bounds and replacement counts | Implemented |
+| [0053](0053-search-patterns.md) | Octet searches and affix tuples | Proposed |
