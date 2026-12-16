@@ -190,6 +190,14 @@ impl Builder<'_, '_> {
           return self.traversal_call(name, method, prefix, args, expected, span);
         }
         let prefix = prefix.map(|expr| self.expr(expr, None)).transpose()?;
+        if matches!(callee.value, E::Field(..))
+          && let Some(base) = &prefix
+          && let Some(field) = self.callable_field(base, name)
+        {
+          return self
+            .invoke(field, vec![], name.span, None, args, span)
+            .map(Input::Value);
+        }
         return self
           .builtin_call(&name.value, args, prefix, expected, span)
           .map(Input::Value);
@@ -217,6 +225,17 @@ impl Builder<'_, '_> {
     self
       .invoke(f, callee_code, callee.span, prefix, args, span)
       .map(Input::Value)
+  }
+
+  // Adding a built-in must preserve calls to a function stored on a record.
+  pub(super) fn callable_field(&mut self, base: &Value, name: &Ident) -> Option<Value> {
+    if !matches!(base.ty, Ty::Struct(..)) {
+      return None;
+    }
+    let (index, ty @ Ty::Function(..)) = self.field_info(&base.ty, name).ok()? else {
+      return None;
+    };
+    Some(self.value(ty, Op::Field(base.reg, index as u32)))
   }
 
   pub(super) fn invoke(
@@ -466,6 +485,11 @@ fn arity(span: Span, got: usize, expected: usize) -> Result<()> {
   if got == expected {
     Ok(())
   } else {
-    Err(span.error(format!("expected {expected} arguments, found {got}")))
+    let noun = if expected == 1 {
+      "argument"
+    } else {
+      "arguments"
+    };
+    Err(span.error(format!("expected {expected} {noun}, found {got}")))
   }
 }

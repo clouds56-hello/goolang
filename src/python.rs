@@ -45,6 +45,8 @@ fn emit_module(
   let mut module = Builder::new(version, "<module>", 0, 0, true);
   for builtin in [
     "abs",
+    "ord",
+    "chr",
     "bool",
     "bytes",
     "bytearray",

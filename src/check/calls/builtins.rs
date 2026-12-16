@@ -126,6 +126,7 @@ impl Builder<'_, '_> {
       let a = if matches!(
         op,
         Operation::Hex
+          | Operation::Ord
           | Operation::Decode
           | Operation::ToInt
           | Operation::ToI32

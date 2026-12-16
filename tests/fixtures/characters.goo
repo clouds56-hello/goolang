@@ -1,0 +1,6 @@
+pub fn character(code: i32) -> str { chr(code) }
+pub fn big_character(code: int) -> str { chr(code) }
+pub fn code_point(text: str) -> i32 { text.ord() }
+pub fn octet(raw: bytes) -> i32 { ord(raw) }
+pub fn from_array(data: bytearray) -> i32 { data.ord() }
+pub fn from_view(view: memoryview) -> i32 { view |> ord }

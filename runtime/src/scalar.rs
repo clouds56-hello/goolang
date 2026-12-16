@@ -78,6 +78,8 @@ opcodes!(Operation {
   Hex,
   Contains,
   Repr,
+  Ord,
+  Chr,
 });
 
 impl Kind {
@@ -139,6 +141,8 @@ impl Primitive {
         ToBytes if x.integer() || x == Bytes => Bytes,
         Encode if x == Str => Bytes,
         Decode | Hex if x == Bytes => Str,
+        Ord if matches!(x, Str | Bytes) => I32,
+        Chr if x.integer() => Str,
         Real | Imag if x == Complex => Float,
         Conjugate if x == Complex => Complex,
         _ => return None,

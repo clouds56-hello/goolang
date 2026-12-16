@@ -93,6 +93,7 @@ fn main() {
   let name = "海\u{1F319}";
   let pair = (name[0], name[1]);
   println(name.len(), pair.0, pair.1);
+  assert(ord(pair.1) == 0x1f319 && chr(0x1f319) == pair.1);
   assert("a" + "b" == "ab");
 }
 ```
@@ -320,7 +321,7 @@ Every overload of a name must use `multi fn`. The static argument types select o
 
 ## Collections and functions as values
 
-`x |> f(a)` calls `f(x, a)` and `x |> f` calls `f(x)`. The left side is evaluated once. A dot call such as `xs.map(f)` passes the receiver as the first argument of a known package function or built-in. A package function with the same name takes precedence over a built-in.
+`x |> f(a)` calls `f(x, a)` and `x |> f` calls `f(x)`. The left side is evaluated once. A dot call such as `xs.map(f)` passes the receiver as the first argument of a known package function or built-in. A package function with the same name takes precedence over a built-in. If there is no such function, a callable record field takes precedence over a built-in method.
 
 ```rust
 fn main() {

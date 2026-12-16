@@ -535,3 +535,54 @@ for text, data in [("a🌙🍒", b"AZ"), ("海", b""), ("🍒", b"\xff\x00"), ("
     String::from_utf8_lossy(&run.stderr)
   );
 }
+
+fn check_characters(script: &str) {
+  let dir = tempdir().unwrap();
+  fs::write(
+    dir.path().join("chars.pyc"),
+    compile(include_str!("fixtures/characters.goo")),
+  )
+  .unwrap();
+  let setup = r#"
+import importlib.util
+spec = importlib.util.spec_from_file_location("chars", "chars.pyc")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+"#;
+  let run = Command::new(python::interpreter())
+    .current_dir(dir.path())
+    .args(["-I", "-S", "-c", &format!("{setup}\n{script}")])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+}
+
+#[test]
+fn imported_character_conversions_check_full_integer_and_surrogate_ranges() {
+  check_characters(
+    r#"
+for n in [0, 1, 127, 128, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x1f319, 0x10ffff]:
+  assert m.character(n) == m.big_character(n) == chr(n)
+  assert m.code_point(chr(n)) == n
+for n in range(256):
+  raw = bytes([n])
+  assert m.octet(raw) == m.from_array(bytearray(raw)) == m.from_view(memoryview(raw)) == n
+for fn, inputs in [
+  (m.character, [-1, 0xd800, 0xdfff, 0x110000]),
+  (m.big_character, [-10**100, 0xd800, 0xdfff, 0x110000, 10**100 + 65]),
+  (m.code_point, ["\ud800", "\udfff", "", "ab"]),
+  (m.octet, [b"", b"xx"]),
+]:
+  for bad in inputs:
+    try:
+      fn(bad)
+    except (ValueError, TypeError, OverflowError):
+      continue
+    raise AssertionError((fn, ascii(bad)))
+"#,
+  );
+}

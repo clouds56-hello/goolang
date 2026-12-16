@@ -50,7 +50,9 @@ fn permuting_declarations_preserves_every_artifact() {
     "multi fn score(n: Count) -> Score { n }",
     "fn points(v: Value) -> Score { match v { s: str => score(s), n: Count => score(n) } }",
     "fn weight(x: Reading) -> Score { match x { Reading::Missing => 0, Reading::Present(b) => points(b.value) } }",
-    r#"pub const LABEL: str = prefix + " 🌙";"#,
+    r#"pub const LABEL: str = prefix + " " + chr(MOON);"#,
+    r#"const MOON: i32 = "🌙".ord();"#,
+    "pub fn next_char(s: str) -> str { chr(s.ord() + 1) }",
     r#"const prefix: str = "total";"#,
     r#"pub fn total() -> Score {
       let bonus = BASE;

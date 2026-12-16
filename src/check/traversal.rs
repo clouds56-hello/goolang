@@ -195,10 +195,8 @@ impl Builder<'_, '_> {
       // existed. Keep the receiver evaluation and call the original field.
       if method
         && let Input::Value(base) = &input
-        && matches!(base.ty, Ty::Struct(..))
-        && let Ok((index, ty)) = self.field_info(&base.ty, name)
+        && let Some(field) = self.callable_field(base, name)
       {
-        let field = self.value(ty, Op::Field(base.reg, index as u32));
         return self
           .invoke(field, vec![], name.span, None, args, span)
           .map(Input::Value);

@@ -63,6 +63,30 @@ impl S {
       (Real, S::Complex(r, _)) => S::Float(r),
       (Imag, S::Complex(_, i)) => S::Float(i),
       (Conjugate, S::Complex(r, i)) => S::complex(f64::from_bits(r), -f64::from_bits(i)),
+      (Ord, S::Str(s)) => {
+        let mut chars = s.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else {
+          return Err("ord requires exactly one Unicode scalar");
+        };
+        S::I32(c as i32)
+      }
+      (Ord, S::Bytes(bytes)) => {
+        let [byte] = bytes.as_slice() else {
+          return Err("ord requires exactly one byte");
+        };
+        S::I32(i32::from(*byte))
+      }
+      (Chr, n) => {
+        let code = match n {
+          S::I32(v) => v.to_u32(),
+          S::Int(v) => v.to_u32(),
+          _ => None,
+        };
+        let c = code
+          .and_then(char::from_u32)
+          .ok_or("chr requires a Unicode scalar value")?;
+        S::Str(c.to_string())
+      }
       (Encode, S::Str(s)) => S::Bytes(s.into_bytes()),
       (Decode, S::Bytes(b)) => S::Str(String::from_utf8(b).map_err(|_| "invalid UTF-8")?),
       (Hex, S::Bytes(b)) => {

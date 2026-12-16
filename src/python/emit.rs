@@ -77,22 +77,8 @@ impl Builder {
         Inst::Set(dest, op) => {
           self.expression(*dest, op);
           self.asm.op(StoreFast, *dest);
-          if matches!(op, Op::Apply(p, ..) if p.op == goo_runtime::Operation::Repr) {
-            self.check_text_length(*dest);
-          }
-          if matches!(op, Op::Apply(p, ..) if p.result() == Some(Kind::Int)) {
-            self.check_magnitude(*dest);
-          }
-          if matches!(op, Op::Apply(p, ..) if p.op == goo_runtime::Operation::ToI32) {
-            for (limit, compare) in [(i32::MIN, LT), (i32::MAX, GT)] {
-              self.load(*dest);
-              self.int(i64::from(limit));
-              self.asm.op(CompareOp, compare);
-              let valid = self.asm.label();
-              self.asm.jump(PopJumpIfFalse, valid);
-              self.raise("$OverflowError", "integer outside the i32 range");
-              self.asm.mark(valid);
-            }
+          if let Op::Apply(primitive, ..) = op {
+            self.check_result(*primitive, *dest);
           }
         }
         Inst::If(test, yes, no) => {
@@ -442,7 +428,10 @@ impl Builder {
         self.text("\"");
         self.asm.op(BinaryOp, ADD);
       }
-      ToInt | ToI32 | ToBool | ToFloat | ToComplex | ToBytes | ToStr | Abs => {
+      ToInt | ToI32 | ToBool | ToFloat | ToComplex | ToBytes | ToStr | Abs | Ord | Chr => {
+        if op == Chr {
+          self.reject_surrogate(a);
+        }
         if op == ToBytes && primitive.lhs.integer() {
           self.check_byte_count(a);
         }
@@ -454,6 +443,8 @@ impl Builder {
           ToBytes => "$bytes",
           ToStr => "$str",
           Abs => "$abs",
+          Ord => "$ord",
+          Chr => "$chr",
           _ => unreachable!(),
         };
         self.global(name, true);

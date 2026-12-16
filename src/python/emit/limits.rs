@@ -7,6 +7,27 @@ const MAX_BYTES: i64 = goo_runtime::MAX_SCALAR_BYTES as i64;
 const MAX_BITS: i64 = 8 * MAX_BYTES;
 
 impl Builder {
+  pub(super) fn check_result(&mut self, primitive: Primitive, dest: Reg) {
+    use goo_runtime::Operation::*;
+    match primitive.op {
+      Ord if primitive.lhs == Kind::Str => self.reject_surrogate(dest),
+      Repr => self.check_text_length(dest),
+      ToI32 => {
+        for (limit, compare) in [(i32::MIN, LT), (i32::MAX, GT)] {
+          self.load(dest);
+          self.int(i64::from(limit));
+          self.asm.op(CompareOp, compare);
+          let valid = self.asm.label();
+          self.asm.jump(PopJumpIfFalse, valid);
+          self.raise("$OverflowError", "integer outside the i32 range");
+          self.asm.mark(valid);
+        }
+      }
+      _ if primitive.result() == Some(Kind::Int) => self.check_magnitude(dest),
+      _ => {}
+    }
+  }
+
   // Consume the size at the top of the stack.
   fn at_most(&mut self, maximum: i64) {
     self.int(maximum);
@@ -24,6 +45,20 @@ impl Builder {
     let valid = self.asm.label();
     self.asm.jump(PopJumpIfFalse, valid);
     self.raise("$ValueError", message);
+    self.asm.mark(valid);
+  }
+
+  // Native ord and chr allow isolated surrogates. Goolang strings must
+  // round-trip through UTF-8, including values supplied by a Python host.
+  pub(super) fn reject_surrogate(&mut self, code: Reg) {
+    let valid = self.asm.label();
+    for (bound, compare) in [(0xd800, GE), (0xdfff, LE)] {
+      self.load(code);
+      self.int(bound);
+      self.asm.op(CompareOp, compare);
+      self.asm.jump(PopJumpIfFalse, valid);
+    }
+    self.raise("$ValueError", "expected a Unicode scalar value");
     self.asm.mark(valid);
   }
 

@@ -47,10 +47,15 @@ fn main() {
   let packet = b"\x01" + data + bytes([0, 255]);
   println(name.len(), data.len(), data.decode());
   println(packet.hex(), packet[0], packet[9]);
+  assert(ord(b"\xff") == 255 && chr(ord(name[1])) == "🦀");
 }
 ```
 
 This prints `2 7 海🦀` followed by `01e6b5b7f09fa68000ff 1 255`. `str` counts Unicode scalar values. `bytes` counts octets. Both start at index zero, reject negative indexes and support `get`, iteration, concatenation, repetition and lexicographic comparison. Byte elements are `i32` in `0..=255`. A byte literal accepts ASCII text and escapes such as `\xFF`. Use `encode()` and `decode()` for strict UTF-8. Invalid UTF-8 fails on decoding.
+
+Use `ord` to obtain an `i32` code point from exactly one Unicode scalar. `chr` converts a valid scalar value in `i32` or `int` back to a string. For example, `ord("é")` yields `233` and `chr(233)` yields `"é"`. The values `0xd800` through `0xdfff` and integers outside `0..=0x10ffff` fail. Combining marks count separately.
+
+On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(b"\xe9")` yields `233`. The UTF-8 encoding of `"é"` has two bytes, so use `ord(b"\xc3\xa9".decode())` to get its code point. See [RFC 0031](../rfcs/0031-scalar-conversion.md).
 
 `bytes()` constructs an empty sequence. `bytes(n)` produces `n` zeroes and `bytes(xs)` copies a list of `i32` or `int` values, checking each octet. `bytes.hex()` yields lowercase hexadecimal text. A byte sequence prints with a `b` prefix and escaped non-printing bytes.
 

@@ -612,3 +612,52 @@ fn direct_traversals_use_bounded_storage_and_saved_rows_survive_collection() {
     );
   }
 }
+
+fn check_characters(script: &str) {
+  let program = binary(include_str!("fixtures/characters.goo"));
+  let setup = r#"
+    const assert = require("node:assert/strict")
+    const bytes = require("node:fs").readFileSync("program.wasm")
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    const view = () => new DataView(api.memory.buffer)
+    const read = p => Buffer.from(api.memory.buffer, p + 4, view().getUint32(p, true))
+    function input(data) {
+      const p = api.goo_alloc(4 + data.length)
+      view().setUint32(p, data.length, true)
+      read(p).set(data)
+      return p
+    }
+  "#;
+  for engine in ["bun", "node"] {
+    host(program.clone(), engine, &format!("{setup}\n{script}"));
+  }
+}
+
+#[test]
+fn exported_characters_round_trip_utf8_and_reject_non_scalars() {
+  check_characters(
+    r#"
+    for (const n of [0, 1, 127, 128, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x1f319, 0x10ffff]) {
+      const p = api.character(n)
+      api.goo_collect()
+      assert.equal(read(p).toString(), String.fromCodePoint(n))
+      assert.equal(api.code_point(p), n)
+      api.goo_release(p)
+    }
+    api.goo_collect()
+    assert.equal(api.goo_live(), 0)
+    for (let n = 0; n < 256; n++) {
+      const p = input([n])
+      assert.equal(api.octet(p), n)
+      assert.equal(api.from_array(p), n)
+    }
+    for (const n of [-1, 0xd800, 0xdfff, 0x110000, 2147483647]) {
+      assert.throws(() => api.character(n), WebAssembly.RuntimeError)
+    }
+    for (const data of [[], [97, 98], [0xed, 0xa0, 0x80], [0xff]]) {
+      assert.throws(() => api.code_point(input(data)), WebAssembly.RuntimeError)
+    }
+    assert.throws(() => api.octet(input([195, 169])), WebAssembly.RuntimeError)
+    "#,
+  );
+}

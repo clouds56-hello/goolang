@@ -156,6 +156,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .into()
       }
       E::Binary(Binary::And | Binary::Or | Binary::Eq | Binary::Ne | Binary::In, _, _) => Ty::Bool,
+      E::Binary(Binary::Pipe, arg, callee) => {
+        let E::Var(name) = &callee.value else {
+          return None;
+        };
+        self.call(name, &[], std::slice::from_ref(arg), locals?)?
+      }
       E::Binary(op, left, right) => {
         let op = op.primitive()?;
         let left = self.expr(left, locals)?.scalar()?;
@@ -239,6 +245,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           let item = Self::indexed(self.expr(base, locals)?)?;
           Ty::Enum("Option".into(), vec![item])
         }
+        E::Field(base, name) if args.is_empty() && self.builder.env.overloads(name).is_none() => {
+          self.unary_builtin(name, base, locals)?
+        }
         _ => return None,
       },
       _ => return None,
@@ -266,7 +275,23 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(self.builder.env.constant(name)?.kind().into())
   }
 
-  fn call(&self, name: &Ident, types: &[Type], args: &[Expr], locals: &Scope<'_>) -> Option<Ty> {
+  fn unary_builtin(&mut self, name: &Ident, arg: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
+    let op = primitives::builtin(&name.value)?;
+    let ty = self.expr(arg, locals)?;
+    let operand = match ty {
+      Ty::ByteArray | Ty::MemoryView if op == Operation::Ord => goo_runtime::Kind::Bytes,
+      _ => ty.scalar()?,
+    };
+    Some(Primitive::new(op, operand, None).result()?.into())
+  }
+
+  fn call(
+    &mut self,
+    name: &Ident,
+    types: &[Type],
+    args: &[Expr],
+    locals: &Scope<'_>,
+  ) -> Option<Ty> {
     if let Some(ty) = self.variable(name, locals) {
       return match ty {
         Ty::Function(params, ret) if params.len() == args.len() => Some(*ret),
@@ -303,6 +328,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
     if name.value == "len" && args.len() == 1 {
       return Some(Ty::I32);
+    }
+    if let [arg] = args {
+      return self.unary_builtin(name, arg, Some(locals));
     }
     if !args.is_empty() {
       return None;

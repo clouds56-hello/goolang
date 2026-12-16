@@ -1280,3 +1280,59 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
     assert_eq!((lists, tuples), expected, "{name}");
   }
 }
+
+#[test]
+fn character_code_types_arities_and_constant_diagnostics() {
+  for (source, expected) in [
+    ("fn f() { ord(); }", "expected 1 argument, found 0"),
+    ("fn f() { chr(0, 1); }", "expected 1 argument, found 2"),
+    ("fn f() { ord(1); }", "invalid operand for Ord: i32"),
+    ("fn f() { chr(true); }", "invalid operand for Chr: bool"),
+    ("fn f() { chr(1.0); }", "invalid operand for Chr: float"),
+    (r#"fn f() { chr("a"); }"#, "invalid operand for Chr: str"),
+    (
+      r#"const X: i32 = ord("");"#,
+      "exactly one Unicode scalar in constant",
+    ),
+    (
+      r#"const X: i32 = ord("é");"#,
+      "exactly one Unicode scalar in constant",
+    ),
+    (
+      r#"const X: i32 = ord(b"ab");"#,
+      "exactly one byte in constant",
+    ),
+    (
+      "const X: str = chr(-1);",
+      "Unicode scalar value in constant",
+    ),
+    (
+      "const X: str = chr(0xd800);",
+      "Unicode scalar value in constant",
+    ),
+    (
+      "const X: str = chr(0xdfffn);",
+      "Unicode scalar value in constant",
+    ),
+    (
+      "const X: str = chr(0x110000);",
+      "Unicode scalar value in constant",
+    ),
+    (
+      "const X: str = chr(1n << 200);",
+      "Unicode scalar value in constant",
+    ),
+    (
+      r#"const X: i32 = ord("a"); fn ord(x: str) -> i32 { 0 }"#,
+      "scalar constant expression",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source}: {}",
+      pkg.render(&err)
+    );
+  }
+}

@@ -57,6 +57,8 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
     "encode" => Encode,
     "decode" => Decode,
     "hex" => Hex,
+    "ord" => Ord,
+    "chr" => Chr,
     "conjugate" => Conjugate,
     "abs" => Abs,
     "floor_div" => FloorDiv,
