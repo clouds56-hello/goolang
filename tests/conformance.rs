@@ -313,3 +313,18 @@ fn deep_loops_work_beyond_the_python_static_block_limit() {
     source.push_str("println(sum); }");
     expect(&source, "38\n");
 }
+
+#[test]
+fn scalar_cursors_advance_across_utf8_widths_and_continue() {
+  expect(r#"
+    fn main() {
+      let s = "a🐈ß海";
+      let mut result = "";
+      for ch in s {
+        if ch == "🐈" { continue; }
+        result += ch;
+      }
+      println(result, s.map(ch => ch.len()).sum(), s.filter(ch => ch != "a")[2]);
+    }
+  "#, "aß海 4 海\n");
+}

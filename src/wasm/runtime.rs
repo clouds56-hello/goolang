@@ -16,6 +16,7 @@ pub(super) enum Helper {
     Equal,
     Concat,
     Width,
+    Scalar,
     StrLength,
     StrIndex,
     List,
@@ -37,9 +38,10 @@ impl Helper {
 
     pub fn body(self, ids: &BTreeMap<Self, u32>) -> Function {
         let locals = match self {
-            Self::Alloc | Self::Equal | Self::List => 2,
+            Self::Alloc | Self::Equal | Self::Scalar | Self::StrIndex => 2,
+            Self::List => 1,
             Self::Write | Self::Concat | Self::StrLength => 3,
-            Self::ToStr | Self::StrIndex => 4,
+            Self::ToStr => 4,
             Self::Width | Self::Index | Self::Push => 0,
         };
         let mut body = Function::new([(locals, I32)]);
@@ -53,7 +55,8 @@ impl Helper {
             Self::Concat => concat(out, alloc),
             Self::Width => width(out),
             Self::StrLength => str_length(out, ids[&Self::Width]),
-            Self::StrIndex => str_index(out, ids[&Self::Width], alloc),
+            Self::Scalar => scalar(out, ids[&Self::Width], alloc),
+            Self::StrIndex => str_index(out, ids[&Self::Width], ids[&Self::Scalar]),
             Self::List => list(out, alloc),
             Self::Index => index(out),
             Self::Push => push(out),
@@ -184,22 +187,28 @@ fn str_length(w: &mut InstructionSink<'_>, width: u32) {
 }
 
 #[rustfmt::skip]
-fn str_index(w: &mut InstructionSink<'_>, width: u32, alloc: u32) {
-    // 0 string, 1 remaining scalar index, 2 cursor, 3 end, 4 width, 5 result.
+fn str_index(w: &mut InstructionSink<'_>, width: u32, scalar: u32) {
+    // 0 string, 1 remaining scalar index, 2 cursor, 3 end.
     w.local_get(1).i32_const(0).i32_lt_s().if_(Empty).unreachable().end();
     w.local_get(0).i32_const(4).i32_add().local_tee(2)
         .local_get(0).i32_load(WORD).i32_add().local_set(3);
     w.block(Empty).loop_(Empty)
         .local_get(2).local_get(3).i32_ge_u().if_(Empty).unreachable().end()
-        .local_get(2).call(width).local_set(4)
         .local_get(1).i32_eqz().br_if(1)
         .local_get(1).i32_const(1).i32_sub().local_set(1)
-        .local_get(2).local_get(4).i32_add().local_set(2)
+        .local_get(2).local_get(2).call(width).i32_add().local_set(2)
         .br(0)
     .end().end();
-    w.i32_const(8).call(alloc).local_tee(5).local_get(4).i32_store(WORD);
-    w.local_get(5).i32_const(4).i32_add().local_get(2).local_get(4).memory_copy(0, 0);
-    w.local_get(5);
+    w.local_get(2).call(scalar);
+}
+
+#[rustfmt::skip]
+fn scalar(w: &mut InstructionSink<'_>, width: u32, alloc: u32) {
+    // 0 cursor, 1 byte width, 2 result.
+    w.local_get(0).call(width).local_set(1);
+    w.i32_const(8).call(alloc).local_tee(2).local_get(1).i32_store(WORD);
+    w.local_get(2).i32_const(4).i32_add().local_get(0).local_get(1).memory_copy(0, 0);
+    w.local_get(2);
 }
 
 #[rustfmt::skip]

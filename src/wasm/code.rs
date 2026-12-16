@@ -188,6 +188,14 @@ impl Codegen<'_> {
             Op::IntToStr(r) => {
                 w.local_get(*r).call(helpers[&Helper::ToStr]);
             }
+            Op::ReadScalar(s, cursor) => {
+                w.local_get(*s)
+                    .i32_const(4)
+                    .i32_add()
+                    .local_get(*cursor)
+                    .i32_add()
+                    .call(helpers[&Helper::Scalar]);
+            }
             Op::Index(a, b) | Op::StrIndex(a, b) | Op::StrEqual(a, b) | Op::Concat(a, b) => {
                 let helper = match op {
                     Op::Index(..) => Helper::Index,

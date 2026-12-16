@@ -35,7 +35,10 @@ impl Layout {
         for func in &program.functions {
             layout.scan(&func.body, &mut needed);
         }
-        if needed.contains(&Helper::StrLength) || needed.contains(&Helper::StrIndex) {
+        if needed.contains(&Helper::StrIndex) {
+            needed.insert(Helper::Scalar);
+        }
+        if needed.contains(&Helper::StrLength) || needed.contains(&Helper::Scalar) {
             needed.insert(Helper::Width);
         }
         // Function index zero is reserved for fd_write when present.
@@ -81,6 +84,7 @@ impl Layout {
                     Op::StrEqual(..) => Helper::Equal,
                     Op::StrLength(_) => Helper::StrLength,
                     Op::StrIndex(..) => Helper::StrIndex,
+                    Op::ReadScalar(..) => Helper::Scalar,
                     Op::IntToStr(_) => Helper::ToStr,
                     Op::Concat(..) => Helper::Concat,
                     _ => continue,

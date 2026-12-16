@@ -60,10 +60,12 @@ pub enum Op {
     Field(Reg, u32),
     ListWithCapacity(Reg),
     Index(Reg, Reg),
+    /// Native storage length, also used to advance a string cursor.
     Length(Reg),
     Concat(Reg, Reg),
     StrEqual(Reg, Reg),
     StrLength(Reg),
     StrIndex(Reg, Reg),
+    ReadScalar(Reg, Reg),
     IntToStr(Reg),
 }

@@ -127,7 +127,7 @@ def expression(node):
         return field(*arg)
     if kind == "ListWithCapacity":
         return ast.List(elts=[], ctx=ast.Load())
-    if kind in ("Index", "StrIndex"):
+    if kind in ("Index", "StrIndex", "ReadScalar"):
         return call("_get", *map(reg, arg))
     if kind in ("Length", "StrLength"):
         return call("len", reg(arg))

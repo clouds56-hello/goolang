@@ -154,8 +154,7 @@ impl Builder<'_, '_> {
                     Ty::list(if predicate { elem.clone() } else { out }),
                     Op::ListWithCapacity(len),
                 );
-                self.for_indices(len, |b, index| {
-                    let v = b.element(&seq, elem, index);
+                self.for_elements(&seq, elem, len, |b, v| {
                     let result = b.op(Op::Invoke(func, vec![v.reg]));
                     if predicate {
                         b.emit(Inst::If(result, vec![Inst::Push(dest.reg, v.reg)], vec![]));
@@ -171,8 +170,7 @@ impl Builder<'_, '_> {
                     self.callback(&args[0], std::slice::from_ref(&elem), Some(Ty::Bool))?;
                 let all = name == "all";
                 let result = self.value(Ty::Bool, Op::Bool(all));
-                self.for_indices(len, |b, index| {
-                    let v = b.element(&seq, elem, index);
+                self.for_elements(&seq, elem, len, |b, v| {
                     b.emit(Inst::Set(result.reg, Op::Invoke(func, vec![v.reg])));
                     let done = if all {
                         b.op(Op::Unary(Unary::Not, result.reg))
@@ -192,8 +190,7 @@ impl Builder<'_, '_> {
                     Some(init.ty.clone()),
                 )?;
                 let acc = self.value(init.ty, Op::Copy(init.reg));
-                self.for_indices(len, |b, index| {
-                    let v = b.element(&seq, elem, index);
+                self.for_elements(&seq, elem, len, |b, v| {
                     b.emit(Inst::Set(acc.reg, Op::Invoke(func, vec![acc.reg, v.reg])));
                     Ok(())
                 })?;
@@ -204,8 +201,7 @@ impl Builder<'_, '_> {
                     return Err(span.error("sum requires a list of i32"));
                 }
                 let acc = self.value(Ty::I32, Op::Int(0));
-                self.for_indices(len, |b, index| {
-                    let v = b.element(&seq, elem, index);
+                self.for_elements(&seq, elem, len, |b, v| {
                     b.emit(Inst::Set(acc.reg, Op::Binary(Binary::Add, acc.reg, v.reg)));
                     Ok(())
                 })?;
@@ -219,8 +215,7 @@ impl Builder<'_, '_> {
                 let one = self.op(Op::Int(1));
                 let cap = self.op(Op::Binary(Binary::Add, len, one));
                 let dest = self.value(seq.ty.clone(), Op::ListWithCapacity(cap));
-                self.for_indices(len, |b, index| {
-                    let v = b.element(&seq, elem, index);
+                self.for_elements(&seq, elem, len, |b, v| {
                     b.emit(Inst::Push(dest.reg, v.reg));
                     Ok(())
                 })?;

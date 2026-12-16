@@ -111,8 +111,7 @@ impl Builder<'_, '_> {
                     self.for_range(var, begin.reg, end.reg, *inclusive, body)?;
                 } else {
                     let (elem, length) = self.sequence(&value, iter.span)?;
-                    self.for_indices(length, |b, index| {
-                        let item = b.element(&value, elem, index);
+                    self.for_elements(&value, elem, length, |b, item| {
                         b.bind(var, item, false);
                         b.block(body, Some(&Ty::Unit))?;
                         Ok(())
@@ -164,19 +163,31 @@ impl Builder<'_, '_> {
         })
     }
 
-    pub(super) fn for_indices(
+    pub(super) fn for_elements(
         &mut self,
+        seq: &Value,
+        elem: Ty,
         length: Reg,
-        f: impl FnOnce(&mut Self, Reg) -> Result<()>,
+        f: impl FnOnce(&mut Self, Value) -> Result<()>,
     ) -> Result<()> {
         let next = self.op(Op::Int(0));
         let step = self.op(Op::Int(1));
+        let cursor = (seq.ty == Ty::Str).then(|| self.op(Op::Int(0)));
         self.loop_region(|b| {
             let done = b.op(Op::Binary(Binary::Ge, next, length));
             b.emit(Inst::If(done, vec![Inst::Break], vec![]));
-            let index = b.op(Op::Copy(next));
+            let item = if let Some(cursor) = cursor {
+                // Offset is measured in the target's native storage units.
+                // Reading a scalar advances by 1 in Python or 1..4 UTF-8 bytes in Wasm.
+                let ch = b.value(Ty::Str, Op::ReadScalar(seq.reg, cursor));
+                let size = b.op(Op::Length(ch.reg));
+                b.emit(Inst::Set(cursor, Op::Binary(Binary::Add, cursor, size)));
+                ch
+            } else {
+                b.value(elem, Op::Index(seq.reg, next))
+            };
             b.emit(Inst::Set(next, Op::Binary(Binary::Add, next, step)));
-            f(b, index)
+            f(b, item)
         })
     }
 
