@@ -301,3 +301,101 @@ fn stable_ties_and_wide_keyword_constant_indexes() {
   binary.sort_by_key(|&n| n % 7);
   expect(&program, &format!("{small:?}\n{large:?}\n{binary:?}\n"));
 }
+
+#[test]
+fn reversed_guide() {
+  super::expect_guide(include_str!("../../rfcs/0035-reversed.md"));
+}
+
+#[test]
+fn reversed_inputs_use_snapshot_order_and_native_elements() {
+  expect(
+    r#"
+    fn main() {
+      let e: [str] = [].reversed();
+      let a: [int] | None = [] |> reversed;
+      let b: [bytearray] = reversed([b"a", b"b"]);
+      let groups = [[], "ab".reversed(), reversed("c")];
+      println(e, a, b, groups, zip().reversed());
+      let mut buf: bytearray = b"\x00\xffZ";
+      let view = memoryview(buf);
+      let saved = reversed(buf);
+      buf[0] = 1;
+      println(saved, buf.reversed(), view.reversed(), reversed(b"\x01\x02"));
+      println(reversed({"b": 3, "y": 5, "a": 2}), {7, 2, 9}.reversed());
+      println(frozenset([9, 5, 8]).reversed(), range(6, -4, -3).reversed());
+      println("".join(reversed("é月")), reversed("abc".enumerate(2147483647)));
+      println("aba".reversed().enumerate(4), "aba".enumerate().reversed().min_by(t => t.1));
+      println(reversed([1, 2, 3].sorted_by(n => 0)), [1, 2, 3].sorted_by(n => 0, true));
+      let mut s = "cd";
+      let pairs = zip(s, { s = "fg"; s }).reversed();
+      println(pairs, s);
+    }
+    "#,
+    concat!(
+      "[] [] [bytearray(b'b'), bytearray(b'a')] [[], [\"b\", \"a\"], [\"c\"]] []\n",
+      "[90, 255, 0] [90, 255, 1] [90, 255, 0] [2, 1]\n",
+      "[\"a\", \"y\", \"b\"] [9, 7, 2]\n[9, 8, 5] [-3, 0, 3, 6]\n",
+      "月\u{301}e [(-2147483647, \"c\"), (-2147483648, \"b\"), (2147483647, \"a\")]\n",
+      "[(4, \"a\"), (5, \"b\"), (6, \"a\")] Option::Some((2, \"a\"))\n",
+      "[3, 2, 1] [1, 2, 3]\n[(\"d\", \"g\"), (\"c\", \"f\")] fg\n",
+    ),
+  );
+}
+
+#[test]
+fn reversed_traversals_match_saved_rows_at_all_utf8_boundaries() {
+  expect(
+    r#"
+    fn main() {
+      let s = "aé海🌙z🙂β";
+      let back = s.reversed();
+      for i in 0..=9 {
+        let a = zip(back, range(i), s);
+        let saved = a.reversed();
+        let fused = zip(s.reversed(), range(i), s).reversed();
+        assert(saved == fused);
+        for j in 0..=9 {
+          let prefix = saved.enumerate(10).zip(range(j));
+          let expected = prefix.reversed();
+          let actual = zip(s.reversed(), range(i), s).reversed().enumerate(10).zip(range(j)).reversed();
+          assert(expected == actual);
+          let twice = actual.reversed().reversed();
+          assert(twice == actual);
+        }
+      }
+      let acc = [() => ch for (_, ch) in s.enumerate().reversed()];
+      println(acc[0](), acc[4](), acc[6]());
+      for (n, c) in s.enumerate().reversed() {
+        if n % 2 == 1 { continue; }
+        print(c);
+        if n == 2 { break; }
+      }
+      println();
+    }
+    "#,
+    "β 海 a\nβz海\n",
+  );
+}
+
+#[test]
+fn reversed_composition_evaluates_once_and_respects_user_names() {
+  expect(
+    r#"
+    struct Actions { reversed: (i32) => str }
+    fn actions() -> Actions { print("!"); Actions { reversed: n => str(n + 4) } }
+    fn mark(s: str) -> str { print(s); s }
+    fn backwards<T>(xs: [T]) -> [T] { reversed(xs) }
+    fn main() {
+      println(zip(mark("abc").reversed(), mark("de")).reversed());
+      let reversed = (x: i32) => x + 8;
+      println(actions().reversed(1), reversed(2), backwards([3, 4]));
+    }
+    "#,
+    "abcde[(\"b\", \"e\"), (\"c\", \"d\")]\n!5 10 [4, 3]\n",
+  );
+  expect(
+    "fn main() { println(4 |> reversed, 5.reversed()); } fn reversed(x: i32) -> i32 { x + 1 }",
+    "5 6\n",
+  );
+}

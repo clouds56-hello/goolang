@@ -510,3 +510,21 @@ assert m.shared_keys(5000) == list(range(1, 5000, 2)) + list(range(0, 5000, 2))
 "#,
   );
 }
+
+#[test]
+fn imported_reversal_preserves_scalar_boundaries_and_reads_large_ranges_directly() {
+  check_import(
+    include_str!("fixtures/ordering.goo"),
+    r#"
+import gc
+for n in (0, 1, 70000):
+  assert m.from_end(n) == 2147483646 - n
+for text in ("", "abc", "aé海🌙z🙂β", "🌙海" * 5000):
+  for n in (-1, 0, 1, 2, 3, len(text), len(text) + 1):
+    assert m.suffix(text, n) == (list(text[-n:]) if n > 0 else [])
+values = m.backwards(25000)
+gc.collect()
+assert values == list(reversed("Aé海🌙" * 25000))
+"#,
+  );
+}

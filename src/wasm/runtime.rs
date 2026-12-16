@@ -19,6 +19,8 @@ pub(super) enum Helper {
   Scalar,
   StrLength,
   StrIndex,
+  StrOffset,
+  PrevCursor,
   List,
   Index,
   Push,
@@ -29,7 +31,14 @@ impl Helper {
   pub fn arity(self) -> usize {
     match self {
       Self::Eval => 4,
-      Self::Equal | Self::Concat | Self::StrIndex | Self::Index | Self::Push | Self::GrowList => 2,
+      Self::Equal
+      | Self::Concat
+      | Self::StrIndex
+      | Self::StrOffset
+      | Self::PrevCursor
+      | Self::Index
+      | Self::Push
+      | Self::GrowList => 2,
       _ => 1,
     }
   }
@@ -43,11 +52,11 @@ impl Helper {
     let alloc = layout.runtime["gc_atomic"];
     let locals = match self {
       Self::Eval => 1,
-      Self::Equal | Self::Scalar | Self::StrIndex | Self::GrowList => 2,
+      Self::Equal | Self::Scalar | Self::StrOffset | Self::GrowList => 2,
       Self::List => 1,
       Self::Write | Self::Concat | Self::StrLength => 3,
       Self::ToStr | Self::Bytes => 4,
-      Self::Width | Self::Index | Self::Push => 0,
+      Self::Width | Self::PrevCursor | Self::StrIndex | Self::Index | Self::Push => 0,
     };
     let ty = if self == Self::Eval {
       wasm_encoder::ValType::I64
@@ -82,7 +91,9 @@ impl Helper {
       Self::Width => width(out),
       Self::StrLength => str_length(out, ids[&Self::Width]),
       Self::Scalar => scalar(out, ids[&Self::Width], alloc),
-      Self::StrIndex => str_index(out, ids[&Self::Width], ids[&Self::Scalar]),
+      Self::StrIndex => str_index(out, ids[&Self::StrOffset], ids[&Self::Scalar]),
+      Self::StrOffset => str_offset(out, ids[&Self::Width]),
+      Self::PrevCursor => prev_cursor(out),
       Self::List => list(out, layout.runtime["gc_object"]),
       Self::Index => index(out),
       Self::Push => push(out),
@@ -197,19 +208,40 @@ fn str_length(w: &mut InstructionSink<'_>, width: u32) {
 }
 
 #[rustfmt::skip]
-fn str_index(w: &mut InstructionSink<'_>, width: u32, scalar: u32) {
-  // 0 string, 1 remaining scalar index, 2 cursor, 3 end.
+fn str_offset(w: &mut InstructionSink<'_>, width: u32) {
+  // 0 string, 1 remaining scalar count, 2 byte offset, 3 byte length.
+  // The boundary after the last scalar is a valid starting cursor.
   w.local_get(1).i32_const(0).i32_lt_s().if_(Empty).unreachable().end();
-  w.local_get(0).i32_const(4).i32_add().local_tee(2)
-    .local_get(0).i32_load(WORD).i32_add().local_set(3);
+  w.local_get(0).i32_load(WORD).local_set(3);
   w.block(Empty).loop_(Empty)
-    .local_get(2).local_get(3).i32_ge_u().if_(Empty).unreachable().end()
     .local_get(1).i32_eqz().br_if(1)
+    .local_get(2).local_get(3).i32_ge_u().if_(Empty).unreachable().end()
     .local_get(1).i32_const(1).i32_sub().local_set(1)
-    .local_get(2).local_get(2).call(width).i32_add().local_set(2)
+    .local_get(2)
+    .local_get(0).i32_const(4).i32_add().local_get(2).i32_add().call(width)
+    .i32_add().local_set(2)
     .br(0)
   .end().end();
-  w.local_get(2).call(scalar);
+  w.local_get(2);
+}
+
+#[rustfmt::skip]
+fn str_index(w: &mut InstructionSink<'_>, offset: u32, scalar: u32) {
+  w.local_get(0).local_get(1).call(offset).local_tee(1)
+    .local_get(0).i32_load(WORD).i32_ge_u().if_(Empty).unreachable().end();
+  w.local_get(0).i32_const(4).i32_add().local_get(1).i32_add().call(scalar);
+}
+
+#[rustfmt::skip]
+fn prev_cursor(w: &mut InstructionSink<'_>) {
+  // Move back past UTF-8 continuation bytes to the previous lead byte.
+  w.loop_(Empty)
+    .local_get(1).i32_eqz().if_(Empty).unreachable().end()
+    .local_get(1).i32_const(1).i32_sub().local_set(1)
+    .local_get(0).i32_const(4).i32_add().local_get(1).i32_add().i32_load8_u(BYTE)
+    .i32_const(0xc0).i32_and().i32_const(0x80).i32_eq().br_if(0)
+  .end();
+  w.local_get(1);
 }
 
 #[rustfmt::skip]

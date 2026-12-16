@@ -1,4 +1,4 @@
-//! Sequence cursors are compiler state. A saved zip or enumerate produces
+//! Sequence cursors are compiler state. A saved traversal produces
 //! an ordinary list, while a direct loop consumes the same rows in place.
 
 use super::*;
@@ -11,6 +11,8 @@ pub(super) enum Input {
 pub(super) struct Rows {
   pub(super) elem: Ty,
   pub(super) length: Reg,
+  // Reversal maps a consumer's index i to last - i for this row.
+  last: Option<Reg>,
   source: RowSource,
 }
 
@@ -40,30 +42,74 @@ impl Row {
   }
 }
 
+struct Cursor {
+  offset: Reg,
+  backwards: bool,
+}
+
 enum RowSource {
-  Sequence(Value, Option<Reg>),
+  Sequence(Value, Option<Cursor>),
   Enumerate(Box<Rows>, Reg),
   Zip(Vec<Rows>),
 }
 
 impl Builder<'_, '_> {
-  fn sequence_rows(&mut self, seq: Value, elem: Ty, length: Reg) -> Rows {
-    // An independent offset for each string counts native storage units.
-    let cursor = (seq.ty == Ty::Str).then(|| self.op(Op::Int(0)));
+  fn sequence_rows(seq: Value, elem: Ty, length: Reg) -> Rows {
     Rows {
       elem,
       length,
-      source: RowSource::Sequence(seq, cursor),
+      last: None,
+      source: RowSource::Sequence(seq, None),
+    }
+  }
+
+  // A boundary lies between two scalars. None denotes the leading boundary.
+  // A zip can truncate a longer input, so every reversal reflects the
+  // boundary in its own length before the child picks its native offset.
+  fn start_cursors(&mut self, rows: &mut Rows, mut boundary: Option<Reg>, mut backwards: bool) {
+    if rows.last.is_some() {
+      boundary = Some(match boundary {
+        None => rows.length,
+        Some(end) => self.op(Op::Binary(Binary::Sub, rows.length, end)),
+      });
+      backwards = !backwards;
+    }
+    match &mut rows.source {
+      RowSource::Sequence(seq, cursor) if seq.ty == Ty::Str => {
+        let offset = match boundary {
+          None => self.op(Op::Int(0)),
+          Some(end) if end == rows.length => self.op(Op::Length(seq.reg)),
+          Some(end) => self.op(Op::StrOffset(seq.reg, end)),
+        };
+        *cursor = Some(Cursor { offset, backwards });
+      }
+      RowSource::Sequence(..) => {}
+      RowSource::Enumerate(child, _) => self.start_cursors(child, boundary, backwards),
+      RowSource::Zip(children) => {
+        for child in children {
+          self.start_cursors(child, boundary, backwards);
+        }
+      }
     }
   }
 
   fn read_row(&mut self, rows: Rows, index: Reg) -> Row {
+    let index = match rows.last {
+      None => index,
+      Some(last) => self.op(Op::Binary(Binary::Sub, last, index)),
+    };
     let fields = match rows.source {
       RowSource::Sequence(seq, None) => return Row::Item(self.element(&seq, rows.elem, index)),
       RowSource::Sequence(seq, Some(cursor)) => {
-        let ch = self.value(Ty::Str, Op::ReadScalar(seq.reg, cursor));
-        let size = self.op(Op::Length(ch.reg));
-        self.emit(Inst::Set(cursor, Op::Binary(Binary::Add, cursor, size)));
+        let Cursor { offset, backwards } = cursor;
+        if backwards {
+          self.emit(Inst::Set(offset, Op::PrevCursor(seq.reg, offset)));
+        }
+        let ch = self.value(Ty::Str, Op::ReadScalar(seq.reg, offset));
+        if !backwards {
+          let size = self.op(Op::Length(ch.reg));
+          self.emit(Inst::Set(offset, Op::Binary(Binary::Add, offset, size)));
+        }
         return Row::Item(ch);
       }
       RowSource::Enumerate(input, start) => {
@@ -85,9 +131,10 @@ impl Builder<'_, '_> {
 
   pub(super) fn for_rows<T>(
     &mut self,
-    rows: Rows,
+    mut rows: Rows,
     body: impl FnOnce(&mut Self, Row) -> Result<T>,
   ) -> Result<T> {
+    self.start_cursors(&mut rows, None, false);
     let next = self.op(Op::Int(0));
     let step = self.op(Op::Int(1));
     self.loop_region(|b| {
@@ -107,7 +154,7 @@ impl Builder<'_, '_> {
     length: Reg,
     body: impl FnOnce(&mut Self, Value) -> Result<T>,
   ) -> Result<T> {
-    let rows = self.sequence_rows(seq.clone(), elem, length);
+    let rows = Self::sequence_rows(seq.clone(), elem, length);
     self.for_rows(rows, |b, row| {
       let Row::Item(item) = row else {
         unreachable!("one input supplies one item")
@@ -157,7 +204,7 @@ impl Builder<'_, '_> {
     };
     let seq = self.iterable(value, span)?;
     let (elem, length) = self.sequence(&seq, span)?;
-    Ok(self.sequence_rows(seq, elem, length))
+    Ok(Self::sequence_rows(seq, elem, length))
   }
 
   pub(super) fn iteration_rows(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Rows> {
@@ -175,6 +222,7 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<Input> {
     let enumerate = name.value == "enumerate";
+    let reverse = name.value == "reversed";
     let mut inputs = prefix.into_iter().chain(args);
     let count = args.len() + usize::from(prefix.is_some());
     let width = if enumerate { 2 } else { count };
@@ -182,6 +230,9 @@ impl Builder<'_, '_> {
       let Ty::List(elem) = ty else {
         return None;
       };
+      if reverse {
+        return Some(std::slice::from_ref(elem.as_ref()));
+      }
       let Ty::Tuple(fields) = &**elem else {
         return None;
       };
@@ -206,7 +257,18 @@ impl Builder<'_, '_> {
       None
     };
 
-    let rows = if enumerate {
+    let rows = if reverse {
+      let Some(mut rows) = first.filter(|_| count == 1) else {
+        return Err(span.error("reversed expects exactly one iterable"));
+      };
+      rows.last = if rows.last.is_some() {
+        None
+      } else {
+        let one = self.op(Op::Int(1));
+        Some(self.op(Op::Binary(Binary::Sub, rows.length, one)))
+      };
+      rows
+    } else if enumerate {
       let Some(rows) = first.filter(|_| count <= 2) else {
         return Err(span.error("enumerate expects an iterable and an optional i32 start"));
       };
@@ -217,6 +279,7 @@ impl Builder<'_, '_> {
       Rows {
         elem: Ty::Tuple(vec![Ty::I32, rows.elem.clone()]),
         length: rows.length,
+        last: None,
         source: RowSource::Enumerate(Box::new(rows), start),
       }
     } else {
@@ -245,6 +308,7 @@ impl Builder<'_, '_> {
       Rows {
         elem: Ty::tuple(inputs.iter().map(|row| row.elem.clone()).collect()),
         length,
+        last: None,
         source: RowSource::Zip(inputs),
       }
     };

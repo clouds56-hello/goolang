@@ -1190,6 +1190,28 @@ fn traversal_errors_report_input_start_shape_and_binding_types() {
     ("enumerate([1], 0n);", "expected i32, found int"),
     ("enumerate([1], 0, 1);", "enumerate expects an iterable"),
     ("enumerate([1], true);", "expected i32, found bool"),
+    ("reversed();", "reversed expects exactly one iterable"),
+    (
+      "reversed(range(1), [3]);",
+      "reversed expects exactly one iterable",
+    ),
+    ("reversed(0);", "expected a sequence, found i32"),
+    (
+      r#"let s: str = reversed("cat");"#,
+      "expected str, found [str]",
+    ),
+    (
+      "reversed([]);",
+      "cannot infer the element type of an empty list",
+    ),
+    (
+      "[1].reversed::<i32>();",
+      "`reversed` does not take type arguments",
+    ),
+    (
+      "let out: [int] = reversed([true]);",
+      "expected int, found bool",
+    ),
     ("zip(1);", "expected a sequence, found i32"),
     (
       "zip([], range(2));",
@@ -1253,6 +1275,10 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
       for (_, (x, _)) in xs.zip(ys).enumerate() { return x; }
       -1
     }
+    pub fn last(xs: [i32], ys: str) -> i32 {
+      for (_, (x, _)) in xs.zip(ys.reversed()).enumerate().reversed() { return x; }
+      -1
+    }
     pub fn kept(xs: [i32], ys: str) -> [i32] {
       [x for (_, (x, _)) in xs.zip(ys).enumerate()]
     }
@@ -1269,6 +1295,7 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
   );
   for (name, expected) in [
     ("first", (0, 0)),
+    ("last", (0, 0)),
     ("kept", (1, 0)),
     ("saved", (1, 2)),
     ("paired", (1, 1)),

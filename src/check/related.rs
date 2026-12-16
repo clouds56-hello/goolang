@@ -246,7 +246,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           Ty::Enum("Option".into(), vec![item])
         }
         E::Field(base, name)
-          if primitives::ordering(&name.value) && self.builder.env.overloads(name).is_none() =>
+          if (primitives::ordering(&name.value) || name.value == "reversed")
+            && self.builder.env.overloads(name).is_none() =>
         {
           self.ordering(name, base, args, locals)?
         }
@@ -363,7 +364,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return Some(Ty::I32);
     }
     if let [first, rest @ ..] = args
-      && primitives::ordering(&name.value)
+      && (primitives::ordering(&name.value) || name.value == "reversed")
     {
       return self.ordering(name, first, rest, Some(locals));
     }

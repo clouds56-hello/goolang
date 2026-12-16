@@ -291,12 +291,16 @@ impl Codegen<'_> {
       Op::GrowList(a, b)
       | Op::Index(a, b)
       | Op::StrIndex(a, b)
+      | Op::StrOffset(a, b)
+      | Op::PrevCursor(a, b)
       | Op::StrEqual(a, b)
       | Op::Concat(a, b) => {
         let helper = match op {
           Op::GrowList(..) => Helper::GrowList,
           Op::Index(..) => Helper::Index,
           Op::StrIndex(..) => Helper::StrIndex,
+          Op::StrOffset(..) => Helper::StrOffset,
+          Op::PrevCursor(..) => Helper::PrevCursor,
           Op::StrEqual(..) => Helper::Equal,
           _ => Helper::Concat,
         };

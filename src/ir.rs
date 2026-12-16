@@ -85,6 +85,9 @@ pub enum Op {
   StrEqual(Reg, Reg),
   StrLength(Reg),
   StrIndex(Reg, Reg),
+  // Native offset of a scalar boundary and the boundary before it.
+  StrOffset(Reg, Reg),
+  PrevCursor(Reg, Reg),
   ReadScalar(Reg, Reg),
   IntToStr(Reg),
 }

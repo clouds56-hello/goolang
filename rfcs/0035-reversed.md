@@ -1,6 +1,6 @@
 # RFC 0035 · Reversed traversal
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Ranges and buffers](0011-ranges-and-buffers.md), [traversal](0030-enumerate-zip.md), [sorting](0034-stable-sorting.md)
 
@@ -55,3 +55,7 @@ The built-in follows existing name resolution and snapshot conventions. Sorting 
 ## Verification
 
 Check the guide, forward and reverse zip combinations, nested reversal, overflowing enumeration indexes, combining sequences, early loop exits, captures, snapshot order, empty context, diagnostics and large ranges. Compare composed traversals with explicitly materialized lists. Check host collection, package permutations, both Wasm engines and all Python bytecode versions.
+
+## Decision and evidence
+
+Retain the list result so saved values can be reused. Reverse each input at the point where the programmer placed `reversed`. The [traversal planner](../src/check/traversal.rs) carries this choice through index assignment and the boundary of a truncated string. The [execution tests](../tests/conformance/ordering.rs) compare direct traversal with saved lists at each boundary and check order, captures and side effects. The [host tests for Wasm](../tests/wasm.rs) and [Python](../tests/python.rs) check early returns from a range of 2,147,483,647 elements and retain 100,000 individual characters across collection.

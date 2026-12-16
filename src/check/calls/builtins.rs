@@ -13,6 +13,7 @@ impl Builder<'_, '_> {
           | "len"
           | "enumerate"
           | "zip"
+          | "reversed"
           | "get"
           | "map"
           | "filter"

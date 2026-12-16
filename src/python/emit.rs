@@ -228,6 +228,13 @@ impl Builder {
       Op::Index(xs, index) | Op::StrIndex(xs, index) | Op::ByteIndex(xs, index) => {
         self.index(*xs, *index);
       }
+      // Python string positions are already scalar boundaries.
+      Op::StrOffset(_, index) => self.load(*index),
+      Op::PrevCursor(_, index) => {
+        self.load(*index);
+        self.int(1);
+        self.asm.op(BinaryOp, SUB);
+      }
       Op::ReadScalar(s, index) => {
         self.pair(*s, *index);
         self.asm.op(BinarySubscript, 0);

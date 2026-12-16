@@ -787,3 +787,38 @@ fn stable_sorts_preserve_large_rows_and_bound_shared_key_storage() {
     );
   }
 }
+
+#[test]
+fn reversed_loops_stream_ranges_and_keep_only_retained_scalars() {
+  let binary = binary(include_str!("fixtures/ordering.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      binary.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const start = api.memory.buffer.byteLength
+      for (const n of [0, 1, 70000]) assert.equal(api.from_end(n), 2147483646 - n)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      assert(api.memory.buffer.byteLength - start < 1024 * 1024)
+      const n = 25000
+      const xs = api.backwards(n)
+      api.goo_collect()
+      assert.equal(word(xs), 4 * n)
+      assert.equal(api.goo_live(), 4 * n + 1)
+      const chars = [..."🌙海éA"]
+      for (let i = 0; i < 4 * n; i++) {
+        assert.equal(text(word(xs + 4 + 4 * i)), chars[i % 4])
+      }
+      api.goo_release(xs)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

@@ -192,7 +192,7 @@ impl Builder<'_, '_> {
             .ordering_call(name, method, prefix, args, expected, span)
             .map(Input::Value);
         }
-        if matches!(name.value.as_str(), "enumerate" | "zip") {
+        if matches!(name.value.as_str(), "enumerate" | "zip" | "reversed") {
           return self.traversal_call(name, method, prefix, args, expected, span);
         }
         let prefix = prefix.map(|expr| self.expr(expr, None)).transpose()?;

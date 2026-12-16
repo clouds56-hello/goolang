@@ -64,8 +64,12 @@ impl Layout {
     }
     if needed.contains(&Helper::StrIndex) {
       needed.insert(Helper::Scalar);
+      needed.insert(Helper::StrOffset);
     }
-    if needed.contains(&Helper::StrLength) || needed.contains(&Helper::Scalar) {
+    if needed.contains(&Helper::StrLength)
+      || needed.contains(&Helper::StrOffset)
+      || needed.contains(&Helper::Scalar)
+    {
       needed.insert(Helper::Width);
     }
     // Function index zero is reserved for fd_write when present.
@@ -149,6 +153,8 @@ impl Layout {
           Op::StrEqual(..) => Helper::Equal,
           Op::StrLength(_) => Helper::StrLength,
           Op::StrIndex(..) => Helper::StrIndex,
+          Op::StrOffset(..) => Helper::StrOffset,
+          Op::PrevCursor(..) => Helper::PrevCursor,
           Op::ReadScalar(..) => Helper::Scalar,
           Op::IntToStr(_) => Helper::ToStr,
           Op::Concat(..) => Helper::Concat,

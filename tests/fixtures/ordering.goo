@@ -28,3 +28,18 @@ pub fn shared_keys(n: i32) -> [i32] {
   let choices = [large + "z", large + "a"];
   range(n).sorted_by(i => choices[i % 2])
 }
+
+pub fn from_end(n: i32) -> i32 {
+  for (i, x) in range(2147483647).reversed().enumerate() {
+    if i == n { return x; }
+  }
+  -1
+}
+
+pub fn suffix(text: str, count: i32) -> [str] {
+  [ch for (ch, _) in zip(text.reversed(), range(count)).reversed()]
+}
+
+pub fn backwards(n: i32) -> [str] {
+  ("Aé海🌙" * n).reversed()
+}

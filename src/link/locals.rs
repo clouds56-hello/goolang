@@ -45,6 +45,8 @@ fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         | Op::Concat(a, b)
         | Op::StrEqual(a, b)
         | Op::StrIndex(a, b)
+        | Op::StrOffset(a, b)
+        | Op::PrevCursor(a, b)
         | Op::ReadScalar(a, b) => {
           visit(a);
           visit(b);

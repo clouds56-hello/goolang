@@ -157,6 +157,8 @@ Use `zip(names, scores)`, `names.zip(scores)` or `names |> zip(scores)` to read 
 
 A saved result such as `let pairs = names.zip(scores);` is an ordinary list of tuples. A loop or comprehension that directly consumes `enumerate` or `zip` generates only the rows it visits. The [playlist example](../examples/playlist.goo) combines them with `titles.zip(seconds).enumerate(1)` to keep the original track numbers while filtering. See [RFC 0030](../rfcs/0030-enumerate-zip.md) for single-input tuples, empty lists and nested calls.
 
+Use `items.reversed()` to read the last item first. In `reversed(zip("abcd", [7, 8]))` the first row is `("b", 8)`, the last complete pair. In `zip(reversed("abcd"), [7, 8])` it is `("d", 7)`. Use `xs.enumerate().reversed()` to keep the original positions. A saved reversal is a list. Direct loops and comprehensions can work backward without building it. See [RFC 0035](../rfcs/0035-reversed.md).
+
 ### Comprehensions
 
 Use a comprehension to build a list, set or dictionary from selected input values.
@@ -334,6 +336,7 @@ fn main() {
   assert(values.max() == Option::Some(7));
   assert(min(4, 2, 6) == 2);
   assert(values.sorted(true) == [7, 5]);
+  assert(values.enumerate().reversed() == [(1, 7), (0, 5)]);
 }
 
 fn add(n: i32) -> (i32) => i32 { x => x + n }
@@ -354,6 +357,7 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | `min(xs)`, `max(xs)` | First smallest or largest element, wrapped in `Option` |
 | `min_by(xs, key)`, `max_by(xs, key)` | Select the first element with the smallest or largest key |
 | `min(a, b, ...)`, `max(a, b, ...)` | Select one of two or more same-typed values directly |
+| `reversed(xs)` | A list in reverse iteration order |
 | `sorted(xs)`, `sorted(xs, true)` | A new list in ascending or descending order |
 | `sorted_by(xs, key)`, `sorted_by(xs, key, true)` | A new list ordered by the key function, with ties in input order |
 | `append(xs, x)` | Copy a list and append one element |
