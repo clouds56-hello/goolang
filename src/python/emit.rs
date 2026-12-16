@@ -3,6 +3,7 @@ use crate::{
   ir::{Inst, Op, Reg},
   syntax::{Binary, Unary},
 };
+use goo_runtime::{Access, Collection};
 
 // CPython's BINARY_OP arguments from opcode.h.
 const ADD: u32 = 0;
@@ -141,6 +142,44 @@ impl Builder {
       Op::Str(s) => self.text(s),
       Op::Scalar(v) => self.scalar(v),
       Op::Apply(p, a, b) => self.primitive(p.op, *a, *b),
+      Op::Keyed(table, Access::Collect, source, _) => {
+        self.global(
+          match table.form {
+            Collection::Dict => "$dict",
+            Collection::Set => "$set",
+            Collection::FrozenSet => "$frozenset",
+          },
+          true,
+        );
+        self.load(*source);
+        self.asm.op(Call, 1);
+      }
+      Op::Keyed(_, Access::Contains, source, key) => {
+        self.callable(|f| {
+          f.load(*source);
+          f.attr("__contains__");
+        });
+        self.load(key.unwrap());
+        self.asm.op(Call, 1);
+      }
+      Op::Keyed(_, Access::Index, source, key) => {
+        self.pair(*source, key.unwrap());
+        self.asm.op(BinarySubscript, 0);
+      }
+      Op::Entries(Collection::Dict, source) => {
+        self.global("$list", true);
+        self.callable(|f| {
+          f.load(*source);
+          f.attr("items");
+        });
+        self.asm.op(Call, 0);
+        self.asm.op(Call, 1);
+      }
+      Op::Entries(_, source) => {
+        self.global("$sorted", true);
+        self.load(*source);
+        self.asm.op(Call, 1);
+      }
       Op::Copy(reg) => self.load(*reg),
       Op::Unary(op, r) => {
         self.load(*r);
@@ -252,6 +291,14 @@ impl Builder {
       Real | Imag => {
         self.load(a);
         self.attr(if op == Real { "real" } else { "imag" });
+      }
+      Contains => {
+        self.callable(|f| {
+          f.load(a);
+          f.attr("__contains__");
+        });
+        self.load(b.unwrap());
+        self.asm.op(Call, 1);
       }
       Conjugate | Encode | Decode | Hex => {
         self.callable(|f| {

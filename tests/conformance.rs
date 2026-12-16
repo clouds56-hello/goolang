@@ -542,3 +542,6 @@ fn automatic_memory_management_preserves_captures_and_tail_arguments() {
 
 #[path = "conformance/primitives.rs"]
 mod primitives;
+
+#[path = "conformance/collections.rs"]
+mod collections;

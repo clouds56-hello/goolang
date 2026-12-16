@@ -28,7 +28,7 @@ impl Binary {
       Self::Le => Op::Le,
       Self::Gt => Op::Gt,
       Self::Ge => Op::Ge,
-      Self::Pipe | Self::And | Self::Or => return None,
+      Self::In | Self::Pipe | Self::And | Self::Or => return None,
     })
   }
 }

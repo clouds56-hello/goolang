@@ -463,3 +463,43 @@ fn scalar_kinds_are_static_and_bad_literals_have_diagnostics() {
     );
   }
 }
+
+#[test]
+fn invalid_collection_types_and_operations_have_diagnostics() {
+  for (expression, expected) in [
+    (r#"{"a": 1, "b": "x"}"#, "expected i32"),
+    ("{[1]: 2}", "orderable scalar key"),
+    ("{1j, 2j}", "orderable scalar key"),
+    ("{1, true}", "expected i32"),
+    ("set()", "cannot infer"),
+    ("dict()", "cannot infer"),
+    ("dict([1,2])", "key-value pairs"),
+    ("dict([(1,2,3)])", "exactly two"),
+    ("{1, 2}[0]", "cannot index"),
+    (r#"{"x": 42}[0]"#, "expected str"),
+    ("{1, 2} | {true,}", "invalid operands"),
+    ("{1: 2}.add(1)", "cannot call"),
+    ("1 in 2", "membership requires"),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ let x = {expression}; }}"));
+    let e = pkg.check().unwrap_err();
+    assert!(
+      e.message.contains(expected),
+      "{expression}: {}",
+      pkg.render(&e)
+    );
+  }
+  for src in [
+    "type Bad = dict<[i32], i32>;",
+    "fn f<K>(xs: set<K>) {}",
+    "type Key = complex; type Bad = frozenset<Key>;",
+  ] {
+    assert!(
+      Package::single(src)
+        .check()
+        .unwrap_err()
+        .message
+        .contains("orderable scalar key")
+    );
+  }
+}

@@ -266,10 +266,15 @@ impl<'s> Parser<'s> {
   }
 
   fn block(&mut self) -> Result<Block> {
-    self.nested(Self::block_inner)
+    self.nested(|p| match p.braced(false)? {
+      ExprKind::Block(block) => Ok(block),
+      _ => unreachable!(),
+    })
   }
 
-  fn block_inner(&mut self) -> Result<Block> {
+  // Parse the first expression once. A top-level colon or comma resolves
+  // the ambiguity between a collection literal and a block expression.
+  fn braced(&mut self, allow_collection: bool) -> Result<ExprKind> {
     let start = self.span();
     self.expect("{")?;
     let mut stmts = Vec::new();
@@ -330,6 +335,24 @@ impl<'s> Parser<'s> {
         StmtKind::Continue
       } else {
         let expr = self.expr()?;
+        if allow_collection && stmts.is_empty() && self.eat(":") {
+          let mut entries = vec![(expr, self.expr()?)];
+          if self.eat(",") {
+            entries.extend(self.comma_list("}", |p| {
+              let key = p.expr()?;
+              p.expect(":")?;
+              Ok((key, p.expr()?))
+            })?);
+          } else {
+            self.expect("}")?;
+          }
+          return Ok(ExprKind::Dict(entries));
+        }
+        if allow_collection && stmts.is_empty() && self.eat(",") {
+          let mut items = vec![expr];
+          items.extend(self.comma_list("}", Self::expr)?);
+          return Ok(ExprKind::Set(items));
+        }
         if let Some(op) = assignment(self.text()) {
           self.pos += 1;
           let ExprKind::Var(name) = expr.value else {
@@ -356,11 +379,11 @@ impl<'s> Parser<'s> {
       stmts.push(self.since(stmt_start).at(stmt));
     }
     self.expect("}")?;
-    Ok(Block {
+    Ok(ExprKind::Block(Block {
       span: self.since(start),
       stmts,
       tail,
-    })
+    }))
   }
 
   fn terminator(&mut self) -> Result<()> {
@@ -490,7 +513,7 @@ impl<'s> Parser<'s> {
         self.pos += 1;
         ExprKind::List(self.comma_list("]", Self::expr)?)
       }
-      Token::Text("{") => ExprKind::Block(self.block()?),
+      Token::Text("{") => self.nested(|p| p.braced(true))?,
       Token::Text("if") => {
         self.pos += 1;
         let cond = self.expr_bp(0, false)?;
@@ -650,6 +673,7 @@ fn binary(s: &str) -> Option<(u8, Binary)> {
     "&" => (6, BitAnd),
     "==" => (7, Eq),
     "!=" => (7, Ne),
+    "in" => (8, In),
     "<" => (8, Lt),
     "<=" => (8, Le),
     ">" => (8, Gt),

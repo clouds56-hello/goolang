@@ -70,6 +70,8 @@ fn resolve_part(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> 
       let mut template = named(name, ty.span)?;
       let slots = match &template {
         Ty::Struct(_, args) | Ty::Enum(_, args) if template.has_param() => args.len(),
+        Ty::List(_) | Ty::Set(..) if template.has_param() => 1,
+        Ty::Dict(..) if template.has_param() => 2,
         _ => 0,
       };
       if params.len() != slots {
@@ -83,10 +85,12 @@ fn resolve_part(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> 
           .iter()
           .map(|t| resolve_part(t, named))
           .collect::<Result<Vec<_>>>()?;
-        match &mut template {
-          Ty::Struct(_, ts) | Ty::Enum(_, ts) => *ts = args,
-          _ => unreachable!(),
+        if matches!(template, Ty::Dict(..) | Ty::Set(..)) {
+          args[0].key_kind(params[0].span)?;
         }
+        let bindings = args.into_iter().enumerate().collect();
+        template = crate::types::substitute(&template, &bindings, ty.span)?
+          .ok_or_else(|| ty.span.error("unresolved type arguments"))?;
       }
       template
     }
@@ -142,6 +146,10 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     ("bytes".into(), Ty::Bytes),
     ("None".into(), Ty::NoneType),
     ("NoneType".into(), Ty::NoneType),
+    ("list".into(), Ty::list(Ty::Param(0))),
+    ("dict".into(), Ty::dict(Ty::Param(0), Ty::Param(1))),
+    ("set".into(), Ty::set(Ty::Param(0), false)),
+    ("frozenset".into(), Ty::set(Ty::Param(0), true)),
     (
       "Option".into(),
       Ty::Enum("Option".into(), vec![Ty::Param(0)]),

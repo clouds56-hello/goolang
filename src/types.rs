@@ -17,6 +17,9 @@ pub enum Ty {
   Bytes,
   NoneType,
   List(Box<Ty>),
+  Dict(Box<Ty>, Box<Ty>),
+  /// The flag distinguishes a native frozenset from a set.
+  Set(Box<Ty>, bool),
   Tuple(Vec<Ty>),
   Struct(String, Vec<Ty>),
   Enum(String, Vec<Ty>),
@@ -68,6 +71,25 @@ impl Ty {
     Self::List(Box::new(elem))
   }
 
+  pub(crate) fn dict(key: Ty, value: Ty) -> Self {
+    Self::Dict(Box::new(key), Box::new(value))
+  }
+
+  pub(crate) fn set(elem: Ty, frozen: bool) -> Self {
+    Self::Set(Box::new(elem), frozen)
+  }
+
+  pub(crate) fn key_kind(&self, span: Span) -> Result<Kind, Diagnostic> {
+    self
+      .scalar()
+      .filter(|k| *k != Kind::Complex)
+      .ok_or_else(|| {
+        span
+          .error(format!("{self} is not an orderable scalar key"))
+          .help("Use bool, i32, int, float, str, bytes or None.")
+      })
+  }
+
   pub(crate) fn function(params: Vec<Ty>, result: Ty) -> Self {
     Self::Function(params, Box::new(result))
   }
@@ -78,7 +100,8 @@ impl Ty {
       Self::Tuple(ts) | Self::Union(ts) | Self::Enum(_, ts) | Self::Struct(_, ts) => {
         ts.iter().any(Ty::has_param)
       }
-      Self::List(t) => t.has_param(),
+      Self::List(t) | Self::Set(t, _) => t.has_param(),
+      Self::Dict(k, v) => k.has_param() || v.has_param(),
       Self::Function(ts, ret) => ts.iter().any(Ty::has_param) || ret.has_param(),
       _ => false,
     }
@@ -107,6 +130,8 @@ impl Display for Ty {
       Self::Bytes => write!(f, "bytes"),
       Self::NoneType => write!(f, "None"),
       Self::List(elem) => write!(f, "[{elem}]"),
+      Self::Set(elem, frozen) => write!(f, "{}<{elem}>", if *frozen { "frozenset" } else { "set" }),
+      Self::Dict(k, v) => write!(f, "dict<{k}, {v}>"),
       Self::Tuple(fields) => write!(
         f,
         "({}{})",
@@ -169,7 +194,11 @@ impl TypeSize {
         self.visit(ret, span, bindings, depth + 1)?;
         ts
       }
-      Ty::List(elem) => return self.visit(elem, span, bindings, depth + 1),
+      Ty::List(elem) | Ty::Set(elem, _) => return self.visit(elem, span, bindings, depth + 1),
+      Ty::Dict(k, v) => {
+        self.visit(k, span, bindings, depth + 1)?;
+        return self.visit(v, span, bindings, depth + 1);
+      }
       _ => return Ok(()),
     };
     for field in fields {
@@ -199,6 +228,8 @@ fn replace_params(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
   Some(match ty {
     Ty::Param(i) => bindings.get(i)?.clone(),
     Ty::List(elem) => Ty::list(replace_params(elem, bindings)?),
+    Ty::Set(elem, frozen) => Ty::set(replace_params(elem, bindings)?, *frozen),
+    Ty::Dict(k, v) => Ty::dict(replace_params(k, bindings)?, replace_params(v, bindings)?),
     Ty::Enum(name, args) => Ty::Enum(name.clone(), fields(args)?),
     Ty::Struct(name, args) => Ty::Struct(name.clone(), fields(args)?),
     Ty::Tuple(ts) => Ty::tuple(fields(ts)?),
@@ -213,6 +244,8 @@ pub(crate) fn infer(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bo
   }
   match (formal, actual) {
     (Ty::Param(i), actual) => bindings.entry(*i).or_insert_with(|| actual.clone()) == actual,
+    (Ty::Set(f, frozen), Ty::Set(a, other)) => frozen == other && infer(f, a, bindings),
+    (Ty::Dict(k, v), Ty::Dict(a, b)) => infer(k, a, bindings) && infer(v, b, bindings),
     (Ty::List(formal), Ty::List(actual)) => infer(formal, actual, bindings),
     (Ty::Function(args, output), Ty::Function(values, result)) => {
       fields(args, values, bindings) && infer(output, result, bindings)

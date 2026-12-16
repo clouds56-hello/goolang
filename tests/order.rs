@@ -58,6 +58,9 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub const RAW: bytes = LABEL.encode();",
     "pub const MISSING: NoneType = None;",
     "pub fn number(x: int | None) -> int { match x { None => MAG, v: int => v + MAG } }",
+    "type Inventory = dict<str, int>;",
+    "pub fn inventory() -> Inventory { {LABEL: MAG, prefix: 0} }",
+    "pub fn tags() -> frozenset<str> { frozenset(inventory().keys()) }",
   ];
   let expected = artifacts(&Package::single(items.join("\n")));
   let mut seed = 0x1467_d31d_u32;

@@ -71,13 +71,17 @@ impl Heap {
     (initial - self.objects.len()) as u32
   }
 
-  fn insert(&mut self, mut words: Vec<u32>, trace: bool, pins: u32) -> u32 {
+  fn insert(&mut self, words: Vec<u32>, trace: bool, pins: u32) -> u32 {
     let size = words.len() * 4;
     if self.bytes.saturating_add(size) > self.threshold {
       self.collect();
     }
+    self.register(words, trace, pins)
+  }
+
+  fn register(&mut self, mut words: Vec<u32>, trace: bool, pins: u32) -> u32 {
     let addr = words.as_mut_ptr() as u32;
-    self.bytes += size;
+    self.bytes += words.len() * 4;
     self.objects.insert(
       addr,
       Block {
@@ -204,4 +208,29 @@ mod exports {
   pub extern "C" fn goo_collect() -> u32 {
     HEAP.with_borrow_mut(Heap::collect)
   }
+}
+
+#[cfg(feature = "primitives")]
+pub(crate) fn traced(mut words: Vec<u32>, children: Vec<(usize, [u32; 2])>) -> u32 {
+  // Register rows and their parent together. A collection in between
+  // would miss new pairs that have not yet reached a root frame.
+  HEAP.with_borrow_mut(|h| {
+    let size = words.len() * 4 + children.len() * 8;
+    if h.bytes.saturating_add(size) > h.threshold {
+      h.collect();
+    }
+    for (slot, pair) in children {
+      words[slot] = h.register(pair.to_vec(), true, 0);
+    }
+    h.register(words, true, 0)
+  })
+}
+
+#[cfg(feature = "primitives")]
+pub(crate) fn indexed(address: u32, count: u32) -> bool {
+  HEAP.with_borrow(|h| {
+    h.objects
+      .get(&address)
+      .is_some_and(|block| block.pins != HOST && block.words.len() == count as usize * 2 + 1)
+  })
 }

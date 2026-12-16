@@ -121,6 +121,7 @@ impl Builder<'_, '_> {
           let end = self.expr(end, Some(&Ty::I32))?;
           self.for_range(var, begin.reg, end.reg, *inclusive, body)?;
         } else {
+          let value = self.iterable(value, iter.span)?;
           let (elem, length) = self.sequence(&value, iter.span)?;
           self.for_elements(&value, elem, length, |b, item| {
             b.bind(var, item, false);

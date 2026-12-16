@@ -1,0 +1,40 @@
+fn main() {
+  let names = ["pear", "lime", "pear", "apple", "pear"];
+  let counts = tally(names);
+  for pair in counts.items() {
+    println(pair.0, pair.1);
+  }
+  let wanted = frozenset(["pear", "fig", "lime"]);
+  for name in wanted - set(counts) {
+    println("missing", name);
+  }
+}
+
+fn tally(names: list<str>) -> Counts {
+  let mut result: Counts = {};
+  for name in names {
+    let previous = match result.get(name) {
+      Option::Some(n) => n,
+      Option::None => 0n,
+    };
+    result = result.insert(name, previous + 1);
+  }
+  result
+}
+
+type Counts = dict<str, int>;
+
+#[test]
+fn updates_keep_existing_values() {
+  let initial = tally(["red", "blue"]);
+  let updated = initial.insert("blue", 2);
+  assert(initial["blue"] == 1);
+  assert(updated["blue"] == 2);
+}
+
+#[test]
+fn distinct_names() {
+  let counts = tally(["a", "b", "a"]);
+  assert(set(counts) == {"a", "b"});
+  assert("c" in counts == false);
+}

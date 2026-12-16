@@ -1,0 +1,21 @@
+pub fn counts(n: i32) -> dict<i32, list<str>> {
+  {5: ["size" + str(n)], -7: ["minus"], 3: ["three"]}
+}
+
+pub fn select(counts: dict<i32, [str]>, key: i32) -> str {
+  counts[key][0]
+}
+
+pub fn windows(xs: set<i32>) -> frozenset<i32> {
+  frozenset(xs.add(7).remove(-1))
+}
+
+pub fn thaw(xs: frozenset<i32>) -> set<i32> { set(xs) }
+
+pub fn sorted_keys(xs: set<str>) -> list<str> { list(xs) }
+
+pub fn lookup(d: dict<i32, i32>, key: i32) -> i32 { d[key] }
+
+pub fn keep(d: dict<str, int>, key: str, n: int) -> dict<str, int> {
+  d.insert(key, n)
+}

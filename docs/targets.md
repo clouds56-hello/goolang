@@ -90,12 +90,16 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | `()` | No public result, 0 in a value slot | `None` |
 | `str` | Pointer to byte count then UTF-8 bytes | `str` |
 | `[T]` | Pointer to element count then one word per element | `list` |
+| `dict<K, V>` | Pointer to count then one pair pointer per entry in insertion order | `dict` |
+| `set<T>` or `frozenset<T>` | Pointer to count then one word per distinct element in ascending order | `set` or `frozenset` |
 | Tuple or struct | Pointer to fields in order | `tuple` in field order |
 | Enum | Pointer to variant tag then payload fields | Tuple starting with the tag |
 | Union | Pointer to tag then one payload word | Pair of tag and payload |
 | Function value | Pointer to table index then captures | Tuple of internal function and captures |
 
 All variable byte counts are unsigned 32-bit values. For example, `int` value `255` has a count of 2 followed by `ff 00`. The high zero byte keeps the integer positive. A `float` parameter or result crosses the host boundary directly, including public constants. Within a list, record or union it occupies one pointer slot. See the [native Python tests](../tests/python.rs) and [Wasm host tests](../tests/wasm.rs) for executable examples.
+
+A dictionary pair is two words containing its key and value. Each key must be distinct. A host only writes the count and pair pointers. The Wasm runtime maintains an additional private index for dictionaries it constructs. Both kinds of sets have the same Wasm representation. Supply unique sorted elements. On CPython use exactly the declared outer collection type. Hosts are responsible for nested element types. Goolang updates produce new collections. Leave shared inputs unchanged while the program can access them.
 
 Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` and `Err` use one. Union tags follow the sorted member types shown by `goo ir` for the corresponding signature. Closure layouts are internal to the compiled package. Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
 

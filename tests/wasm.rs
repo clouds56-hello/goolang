@@ -324,3 +324,47 @@ fn primitive_library_calls_are_portable_and_managed() {
     );
   }
 }
+
+#[test]
+fn dictionaries_retain_rows_and_accept_unindexed_host_inputs() {
+  for runtime in ["bun", "node"] {
+    host(
+      binary(include_str!("fixtures/collections.goo")),
+      runtime,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const words = data => {
+        const p = api.goo_alloc(data.length * 4)
+        new Int32Array(api.memory.buffer, p, data.length).set(data)
+        return p
+      }
+      const text = p => new TextDecoder().decode(new Uint8Array(api.memory.buffer, p+4, word(p)))
+      const d = api.counts(5)
+      assert.equal(word(d), 3)
+      assert.equal(word(word(d+4)), 5)
+      assert.equal(word(word(d+8)), -7)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 8)
+      const chosen = api.select(d, 5)
+      assert.equal(text(chosen), "size5")
+      api.goo_release(d)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 1)
+      assert.equal(text(chosen), "size5")
+      api.goo_release(chosen)
+      const mapping = words([2, words([9, 123]), words([-3, 0])])
+      assert.equal(api.lookup(mapping, -3), 0)
+      assert.equal(api.lookup(mapping, 9), 123)
+      const set = api.windows(words([3, -1, 2, 8]))
+      assert.deepEqual(Array.from(new Int32Array(api.memory.buffer, set, 4)), [3, 2, 7, 8])
+      api.goo_release(set)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      assert.throws(() => api.lookup(mapping, 7), WebAssembly.RuntimeError)
+    "#,
+    );
+  }
+}

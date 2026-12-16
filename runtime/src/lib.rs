@@ -18,4 +18,4 @@ pub const HOST_FUNCTIONS: &[&str] = &[
 #[cfg(all(target_arch = "wasm32", feature = "primitives"))]
 mod evaluate;
 mod scalar;
-pub use scalar::{Kind, Operation, Primitive, Scalar};
+pub use scalar::{Access, Collection, Kind, Operation, Primitive, Scalar, Table};

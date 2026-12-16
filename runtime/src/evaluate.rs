@@ -2,7 +2,9 @@
 //! load. A failed calculation returns zero for the caller to trap on,
 //! after Rust temporaries and collector borrows have gone out of scope.
 
-use crate::{Kind, Primitive, Scalar as S, heap, scalar::MAX_BYTES};
+mod table;
+
+use crate::{Kind, Primitive, Scalar as S, Table, heap, scalar::MAX_BYTES};
 use num_bigint::BigInt;
 
 #[allow(unsafe_code)]
@@ -43,6 +45,9 @@ fn read(ty: Kind, word: u32) -> Option<S> {
 }
 
 fn evaluate(operation: u32, a: u32, b: u32) -> Option<u32> {
+  if let Some((table, action)) = Table::decode(operation) {
+    return table.evaluate(action, a, b);
+  }
   let primitive = Primitive::decode(operation)?;
   let lhs = read(primitive.lhs, a)?;
   let rhs = match primitive.rhs {

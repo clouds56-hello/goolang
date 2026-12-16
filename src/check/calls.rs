@@ -24,6 +24,7 @@ impl Builder<'_, '_> {
     callee: &Expr,
     args: &[Expr],
     mut prefix: Option<Value>,
+    expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
     let name = match &callee.value {
@@ -47,7 +48,7 @@ impl Builder<'_, '_> {
         return self.direct(name, ids, args, prefix, span);
       }
       if Self::builtin(&name.value) {
-        return self.builtin_call(&name.value, args, prefix, span);
+        return self.builtin_call(&name.value, args, prefix, expected, span);
       }
       return Err(
         name

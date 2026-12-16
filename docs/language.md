@@ -54,7 +54,10 @@ Use two spaces per indentation level. Identifiers are case sensitive and may con
 | `bytes` | `b"goo\x00"`, `bytes([0, 255])` | Immutable sequence of octets |
 | `str` | `"海🌙"` | Unicode string |
 | `()` | `()` | Unit, also the default result of a function |
-| `[T]` | `[2, 3, 5]` | Immutable list of one element type |
+| `dict<K, V>` | `{"red": 3, "blue": 5}` | Dictionary preserving key insertion order |
+| `set<T>` | `{2, 3, 5}` | Distinct elements in ascending iteration order |
+| `frozenset<T>` | `frozenset([2, 3, 5])` | Set with a native Python `frozenset` interface |
+| `[T]` or `list<T>` | `[2, 3, 5]` | Immutable list of one element type |
 | `(A, B)` | `("age", 4)` | Tuple with positional fields |
 | `(A) => B` | `(n: i32) => n + 1` | Function value |
 | <code>A &#124; B</code> | <code>let id: i32 &#124; str = 3;</code> | One of several alternatives |
@@ -71,6 +74,28 @@ fn main() {
   assert("a" + "b" == "ab");
 }
 ```
+
+## Dictionaries and sets
+
+```rust
+fn main() {
+  let base: dict<str, int> = {"red": 2, "blue": 1};
+  let updated = base.insert("red", 4).insert("green", 3);
+  println(base["red"], updated.values().sum());
+  let colors = set(updated);
+  for name in colors - {"red",} {
+    println(name);
+  }
+}
+```
+
+This prints `2 8` followed by `blue` and `green`. See [the counting example](../examples/collections.goo) and [RFC 0010](../rfcs/0010-keyed-collections.md).
+
+- Use `d[key]` for a required key and `d.get(key)` for an `Option<V>`. `key in d` and `d.contains(key)` both test membership. A dictionary iterates over its keys. `keys()`, `values()` and `items()` return lists in insertion order. Each item is a pair.
+- `d.insert(k, v)` returns an updated dictionary. Replacing an existing key preserves its position. `d.remove(k)` omits the key if present. `dict(pairs)` builds a dictionary from a list of pairs. In a literal or a merge with `a | b`, the last value for each key wins.
+- `set(xs)`, `frozenset(xs)` and `list(xs)` collect iterable elements. For a singleton use `{value,}`. The spelling `{value}` is a block. Annotate empty collections, for example `let seen: set<str> = set();` or `let scores: dict<str, int> = {};`. Without a dictionary context `{}` still yields unit.
+- Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
+- Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, text and bytes.
 
 ## Functions, blocks and local mutation
 
@@ -94,7 +119,7 @@ fn sign(n: i32) -> str {
 }
 ```
 
-Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string or byte sequence. Integer ranges in `for` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
+Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, dictionary or set. Integer ranges in `for` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
 
@@ -110,7 +135,7 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 | Multiplication and division | `*`, `/`, `%` |
 | Addition and subtraction | `+`, `-` |
 | Shifts | `<<`, `>>` |
-| Ordering | `<`, `<=`, `>`, `>=` |
+| Ordering and membership | `<`, `<=`, `>`, `>=`, `in` |
 | Equality and type test | `==`, `!=`, `is` |
 | Bitwise operations, in descending order | `&`, `^`, <code>&#124;</code> |
 | Short-circuit logic, in descending order | `&&`, <code>&#124;&#124;</code> |

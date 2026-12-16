@@ -17,6 +17,17 @@ impl Builder<'_, '_> {
           | "all"
           | "sum"
           | "append"
+          | "dict"
+          | "set"
+          | "frozenset"
+          | "list"
+          | "keys"
+          | "items"
+          | "values"
+          | "contains"
+          | "insert"
+          | "add"
+          | "remove"
       )
   }
 
@@ -25,6 +36,7 @@ impl Builder<'_, '_> {
     name: &str,
     args: &[Expr],
     prefix: Option<Value>,
+    expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
     if matches!(name, "print" | "println") {
@@ -47,6 +59,12 @@ impl Builder<'_, '_> {
       return Ok(self.unit());
     }
     let argc = args.len() + usize::from(prefix.is_some());
+    if matches!(name, "list" | "dict" | "set" | "frozenset") {
+      if argc > 1 {
+        return Err(span.error(format!("{name} takes zero or one argument")));
+      }
+      return self.construct_collection(name, args.first(), prefix, expected, span);
+    }
     if let Some(op) = primitives::builtin(name) {
       if argc == 0
         && let Some(kind) = primitives::constructor(name)
@@ -91,7 +109,7 @@ impl Builder<'_, '_> {
       if op == Operation::ToStr {
         return self.stringify(a, span);
       }
-      if op == Operation::ToBool && matches!(a.ty, Ty::List(_)) {
+      if op == Operation::ToBool && matches!(a.ty, Ty::List(_) | Ty::Dict(..) | Ty::Set(..)) {
         let len = self.op(Op::Length(a.reg));
         let zero = self.op(Op::Int(0));
         return Ok(self.value(Ty::Bool, Op::Binary(Binary::Ne, len, zero)));
@@ -101,7 +119,8 @@ impl Builder<'_, '_> {
     }
     let count = match name {
       "get" | "map" | "filter" | "any" | "all" | "append" => 2,
-      "fold" => 3,
+      "contains" | "add" | "remove" => 2,
+      "fold" | "insert" => 3,
       _ => 1,
     };
     arity(span, argc, count)?;
@@ -119,11 +138,21 @@ impl Builder<'_, '_> {
         ));
         Ok(self.unit())
       }
+      "len" if matches!(value.ty, Ty::Set(..) | Ty::Dict(..)) => {
+        Ok(self.value(Ty::I32, Op::Length(value.reg)))
+      }
+      "keys" | "values" | "items" | "contains" | "insert" | "remove" | "add" => {
+        self.collection_method(name, value, rest, span)
+      }
+      "get" if matches!(value.ty, Ty::Dict(..)) => self.collection_method(name, value, rest, span),
       "len" => Ok(Value {
         reg: self.sequence(&value, span)?.1,
         ty: Ty::I32,
       }),
-      _ => self.collection(name, value, rest, span),
+      _ => {
+        let sequence = self.iterable(value, span)?;
+        self.collection(name, sequence, rest, span)
+      }
     }
   }
 

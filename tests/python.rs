@@ -240,3 +240,59 @@ else:
   );
   assert!(run.stdout.is_empty());
 }
+
+#[test]
+fn native_collections_and_functional_updates() {
+  let dir = tempdir().unwrap();
+  fs::write(
+    dir.path().join("tables.pyc"),
+    compile(include_str!("fixtures/collections.goo")),
+  )
+  .unwrap();
+  let run = Command::new(python::interpreter())
+    .current_dir(dir.path())
+    .args([
+      "-I",
+      "-S",
+      "-c",
+      r#"
+import importlib.util
+spec = importlib.util.spec_from_file_location("tables", "tables.pyc")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+d = m.counts(23)
+assert type(d) is dict and list(d) == [5, -7, 3]
+assert m.select(d, 5) == "size23" and m.select(d, -7) == "minus"
+original = {"a": 2**200}
+updated = m.keep(original, "b", 2**100)
+assert original == {"a": 2**200}
+assert updated == {"a": 2**200, "b": 2**100}
+s = {-1, 3, 5}
+frozen = m.windows(s)
+assert s == {-1, 3, 5}
+assert type(frozen) is frozenset and frozen == frozenset({3, 5, 7})
+assert type(m.thaw(frozen)) is set
+assert m.sorted_keys({"Ω", "a", "蓝", "β"}) == ["a", "Ω", "β", "蓝"]
+for fn, args in ((m.windows, [frozen]), (m.thaw, [s]), (m.lookup, [[3], 0])):
+  try:
+    fn(*args)
+  except TypeError:
+    pass
+  else:
+    raise AssertionError(fn)
+try:
+  m.lookup({1: 0}, 3)
+except KeyError:
+  pass
+else:
+  raise AssertionError("missing key")
+"#,
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+}

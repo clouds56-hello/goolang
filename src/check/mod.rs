@@ -1,6 +1,7 @@
 //! Check all package bodies and lower expression-valued control flow once.
 
 mod calls;
+mod collections;
 mod control;
 mod data;
 mod patterns;
@@ -346,6 +347,13 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
       E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
       E::Var(ident) => self.read(ident)?,
+      E::Block(block)
+        if matches!(expected, Some(Ty::Dict(..)))
+          && block.stmts.is_empty()
+          && block.tail.is_none() =>
+      {
+        self.construct_collection("dict", None, None, expected, span)?
+      }
       E::Block(block) => self.block(block, expected, tail)?,
       E::Unary(Unary::Neg, e)
         if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
@@ -368,9 +376,9 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Binary(Binary::Pipe, lhs, rhs) => {
         let value = self.expr(lhs, None)?;
         if let E::Call(callee, args) = &rhs.value {
-          self.call(callee, args, Some(value), span)?
+          self.call(callee, args, Some(value), expected, span)?
         } else {
-          self.call(rhs, &[], Some(value), span)?
+          self.call(rhs, &[], Some(value), expected, span)?
         }
       }
       E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs)?,
@@ -383,7 +391,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         if let E::Variant(name, variant) = &callee.value {
           self.variant(name, variant, args, expected, span)?
         } else {
-          self.call(callee, args, None, span)?
+          self.call(callee, args, None, expected, span)?
         }
       }
       E::Lambda(params, body) => self.lambda(params, body, expected, span)?,
@@ -395,12 +403,19 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Record(name, fields) => self.record(name, fields, expected)?,
       E::Tuple(fields) => self.tuple(fields, expected)?,
       E::List(items) => self.list(items, expected, span)?,
+      E::Dict(items) => self.dict_literal(items, expected, span)?,
+      E::Set(items) => self.set_literal(items, expected, span)?,
       E::Field(base, name) => self.field(base, name)?,
       E::Index(base, index) => {
         let value = self.expr(base, None)?;
-        let i = self.expr(index, Some(&Ty::I32))?;
+        let ty = match &value.ty {
+          Ty::Dict(k, _) => k.as_ref(),
+          _ => &Ty::I32,
+        };
+        let i = self.expr(index, Some(ty))?;
         match value.ty {
           Ty::List(elem) => self.value(*elem, Op::Index(value.reg, i.reg)),
+          Ty::Dict(..) => self.lookup(value, i, false, span)?,
           Ty::Str => self.value(Ty::Str, Op::StrIndex(value.reg, i.reg)),
           Ty::Bytes => self.value(Ty::I32, Op::ByteIndex(value.reg, i.reg)),
           ty => return Err(base.span.error(format!("cannot index {ty}"))),
@@ -419,6 +434,12 @@ impl<'p, 'a> Builder<'p, 'a> {
         a.ty, b.ty
       ))
     };
+    if op == In {
+      return self.contains(b, a, span);
+    }
+    if matches!(a.ty, Ty::Dict(..) | Ty::Set(..)) {
+      return self.collection_binary(op, a, b, span);
+    }
     let operation = op.primitive().ok_or_else(invalid)?;
     if a.ty != b.ty {
       return self.primitive(operation, a, Some(b), span);

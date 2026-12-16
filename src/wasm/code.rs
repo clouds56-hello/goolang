@@ -149,8 +149,13 @@ impl Codegen<'_> {
       Op::Scalar(value) => {
         w.i32_const(self.layout.literals[value]);
       }
-      Op::Apply(primitive, a, b) => {
-        w.i32_const(primitive.encode() as i32).local_get(*a);
+      Op::Apply(_, a, b) | Op::Keyed(_, _, a, b) => {
+        let operation = match op {
+          Op::Apply(primitive, ..) => primitive.encode(),
+          Op::Keyed(table, access, ..) => table.encode(*access),
+          _ => unreachable!(),
+        };
+        w.i32_const(operation as i32).local_get(*a);
         if let Some(b) = b {
           w.local_get(*b);
         } else {
@@ -174,7 +179,7 @@ impl Codegen<'_> {
           .i32_add()
           .i32_load8_u(MemArg { offset: 4, ..BYTE });
       }
-      Op::Copy(r) => {
+      Op::Copy(r) | Op::Entries(_, r) => {
         w.local_get(*r);
       }
       Op::Unary(Unary::Neg, r) => {
@@ -205,7 +210,7 @@ impl Codegen<'_> {
           Binary::Gt => w.i32_gt_s(),
           Binary::Le => w.i32_le_s(),
           Binary::Ge => w.i32_ge_s(),
-          Binary::Pow | Binary::Pipe | Binary::And | Binary::Or => {
+          Binary::In | Binary::Pow | Binary::Pipe | Binary::And | Binary::Or => {
             unreachable!("desugared in the checker")
           }
         };

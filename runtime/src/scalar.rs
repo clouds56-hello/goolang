@@ -75,6 +75,7 @@ opcodes!(Operation {
   Encode,
   Decode,
   Hex,
+  Contains,
 });
 
 impl Kind {
@@ -151,6 +152,8 @@ impl Primitive {
       _ => Int,
     };
     Some(match self.op {
+      Contains if x == y && matches!(x, Str | Bytes) => Bool,
+      Contains if x == Bytes && y.integer() => Bool,
       Eq | Ne if x == y || numbers => Bool,
       Lt | Le | Gt | Ge if real || (x == y && matches!(x, Str | Bytes)) => Bool,
       Add if x == y && matches!(x, Str | Bytes) => x,
@@ -300,6 +303,23 @@ impl Scalar {
 
   fn binary(self, op: Operation, other: Self, kind: Kind) -> Result<Self> {
     use Operation::*;
+    if op == Contains {
+      return Ok(S::Bool(match (self, other) {
+        (S::Str(text), S::Str(part)) => text.contains(&part),
+        (S::Bytes(data), S::Bytes(part)) => {
+          part.is_empty() || data.windows(part.len()).any(|w| w == part)
+        }
+        (S::Bytes(data), n) => {
+          use num_traits::ToPrimitive;
+          data.contains(
+            &n.into_int()?
+              .to_u8()
+              .ok_or("integer outside the byte range")?,
+          )
+        }
+        _ => return Err("invalid membership operands"),
+      }));
+    }
     if kind == Kind::Bool {
       let order = self.compare(&other);
       return Ok(Self::Bool(match op {
@@ -342,3 +362,40 @@ impl Scalar {
 
 #[cfg(test)]
 mod tests;
+
+opcodes!(Collection {
+  Dict,
+  Set,
+  FrozenSet
+});
+opcodes!(Access {
+  Collect,
+  Contains,
+  Index
+});
+
+#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Table {
+  pub form: Collection,
+  pub key: Kind,
+}
+
+impl Table {
+  pub fn encode(self, access: Access) -> u32 {
+    u32::from_le_bytes([access as u8, self.key as u8, self.form as u8, 1])
+  }
+
+  pub fn decode(word: u32) -> Option<(Self, Access)> {
+    let [op, key, form, 1] = word.to_le_bytes() else {
+      return None;
+    };
+    Some((
+      Self {
+        form: Collection::decode(form)?,
+        key: Kind::decode(key)?,
+      },
+      Access::decode(op)?,
+    ))
+  }
+}

@@ -56,6 +56,8 @@ pub enum Op {
   Apply(goo_runtime::Primitive, Reg, Option<Reg>),
   ByteIndex(Reg, Reg),
   BytesFromList(Reg),
+  Keyed(goo_runtime::Table, goo_runtime::Access, Reg, Option<Reg>),
+  Entries(goo_runtime::Collection, Reg),
   Copy(Reg),
   Unary(Unary, Reg),
   Binary(Binary, Reg, Reg),
