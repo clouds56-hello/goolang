@@ -75,8 +75,12 @@ fn main() {
   let row = " 茶, pear, ,plum ".strip();
   let fields = row.split(",").map(field => field.strip());
   println(row.find("pear"), fields.len(), "|".join(fields));
-  let parts = b"name=\x00\xff".split(b"=", 1);
-  println(parts[0].decode(), parts[1].hex());
+  let (key, marker, data) = b"name=\x00\xff".partition(b"=");
+  assert(marker == b"=");
+  println(key.decode(), data.hex());
+  let lines = "id=one\r\nid=two\n".splitlines();
+  assert(lines[0].rpartition("=") == ("id", "=", "one"));
+  assert("a.b.c".rsplit(".", 1) == ["a.b", "c"]);
 }
 ```
 
@@ -93,11 +97,18 @@ The first line is `3 4 茶|pear||plum`. The empty field stays in the list. The s
 | `s.split()` | Skip whitespace runs and omit empty fields |
 | `s.split(sep)` | Split on a nonempty separator and preserve empty fields |
 | `s.split(sep, n)` | Make at most `n` cuts. `None` selects whitespace splitting. Negative limits allow all cuts |
+| `s.rsplit(sep, n)` | Choose cuts from the right. Both arguments are optional, as for `split` |
+| `s.splitlines()`, `s.splitlines(true)` | Read lines, optionally keeping each line ending |
+| `s.partition(sep)`, `s.rpartition(sep)` | Return `(before, separator, after)` for the first or last occurrence |
 | `sep.join(parts)` | Place `sep` between the elements of a list. An empty list yields an empty sequence |
 
 Use string arguments for strings and binary arguments for binary sequences. `bytes`, `bytearray` and `memoryview` can be mixed as receiver and pattern. Results preserve the receiver type, including each field of a split. Methods on views yield `bytes` for sequence results. A binary join takes a list of one binary type. The original values remain unchanged.
 
-Text positions count Unicode scalars. An empty pattern matches at every boundary, so `"海".replace("", "-")` yields `"-海-"`. Binary positions count octets. Binary whitespace consists of ASCII space, tab, line feed, vertical tab, form feed and carriage return. Whitespace splitting keeps the remainder intact after the limit. For instance, `"  a   b  c ".split(None, 1)` yields `["a", "b  c "]`. See [RFC 0021](../rfcs/0021-text-methods.md) and [the record example](../examples/records.goo).
+Text positions count Unicode scalars. An empty pattern matches at every boundary, so `"海".replace("", "-")` yields `"-海-"`. Binary positions count octets. Binary whitespace consists of ASCII space, tab, line feed, vertical tab, form feed and carriage return. Whitespace splitting keeps the remainder intact after the limit. For instance, `"  a   b  c ".split(None, 1)` yields `["a", "b  c "]`. From the right, `"  a   b  c ".rsplit(None, 1)` yields `["  a   b", "c"]`.
+
+Use `partition` to distinguish `"key="` from `"key"`. The triples are `("key", "=", "")` and `("key", "", "")`. An empty middle field means the delimiter was missing. On a miss `rpartition` places the whole input in the last field. Explicit split and partition separators must be nonempty.
+
+`splitlines` treats CRLF as one ending. Empty input has no lines and a final ending adds no extra line. Binary data recognizes CR, LF and CRLF. Text recognizes additional [Unicode line boundaries](../rfcs/0051-splitting.md#rules). See [RFC 0021](../rfcs/0021-text-methods.md), [RFC 0051](../rfcs/0051-splitting.md) and [the record example](../examples/records.goo).
 
 ## Missing values and truth
 

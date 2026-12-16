@@ -7,3 +7,17 @@ pub fn first(input: memoryview) -> bytes { input.split(b"\x00", 1)[0] }
 pub fn update(input: bytearray) -> bytearray { input.replace(b"ab", "🐟".encode()) }
 pub fn labels(count: i32) -> [str] { ("海🍐," * count + "fin").split(",") }
 pub fn concatenate(values: [str]) -> str { "-".join(values) }
+
+pub fn separate(input: bytearray, sep: memoryview) -> (bytearray, bytearray, bytearray) {
+  input.partition(sep)
+}
+pub fn tail(input: memoryview, sep: bytearray) -> (bytes, bytes, bytes) {
+  input.rpartition(sep)
+}
+pub fn right(input: bytearray) -> [bytearray] { input.rsplit(b"=", 1) }
+pub fn lines(input: memoryview, keep: bool) -> [bytes] { input.splitlines(keep) }
+pub fn view(input: bytearray) -> memoryview { memoryview(input) }
+pub fn records(n: i32) -> [(bytearray, bytearray, bytearray)] {
+  let row: bytearray = b"name=pear";
+  [row.partition(b"=") for _ in range(n)]
+}

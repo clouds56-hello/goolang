@@ -344,6 +344,67 @@ assert m.concatenate(labels) == "海🍐-" * 4000 + "fin"
 }
 
 #[test]
+fn partition_results_remain_independent_when_host_views_are_released() {
+  check_import(
+    include_str!("fixtures/text.goo"),
+    r#"
+import gc
+for raw in (b"", b"=tail", b"a=b=\xff\r\nX", b"missing", b"\x85\n\n\r", bytes(range(256))):
+  for pattern in (b"=", b"\xff", b"\r\n", b"missing"):
+    source, sep = bytearray(raw), bytearray(pattern)
+    with m.view(source) as p, memoryview(sep) as q:
+      first = m.separate(source, q)
+      last = m.tail(p, sep)
+      fields = m.right(source)
+      lines = [m.lines(p, keep) for keep in (False, True)]
+    source[:] = b"new"
+    sep[:] = b"!"
+    gc.collect()
+    assert first == raw.partition(pattern) and last == raw.rpartition(pattern)
+    assert type(first) is type(last) is tuple
+    assert all(type(x) is bytearray for x in first)
+    assert all(type(x) is bytes for x in last)
+    assert type(fields) is list and fields == raw.rsplit(b"=", 1)
+    assert all(type(x) is bytearray for x in fields)
+    for keep, rows in enumerate(lines):
+      assert rows == raw.splitlines(keep) and all(type(s) is bytes for s in rows)
+rows = m.records(6000)
+rows[0][1][0] = 42
+gc.collect()
+assert rows[0] == (b"name", b"*", b"pear")
+assert rows[1:] == [(b"name", b"=", b"pear")] * 5999
+"#,
+  );
+}
+
+#[test]
+fn native_line_checks_are_shared_and_only_linked_when_needed() {
+  check_import(
+    r#"
+    fn unused(data: bytes) -> [bytes] { data.splitlines(true) }
+    pub fn count_lines(s: str) -> i32 { s.splitlines().len() }
+    pub fn first_line(s: str) -> str { s.splitlines(true)[0] }
+    "#,
+    r#"
+import marshal, types
+with open("fixture.pyc", "rb") as file:
+  code = marshal.loads(file.read()[16:])
+names = [c.co_name for c in code.co_consts if isinstance(c, types.CodeType)]
+assert names.count("$check_text_lines") == 1 and "$check_binary_lines" not in names
+assert m.first_line("a\r\nb") == "a\r\n"
+assert m.count_lines("\r\n" * 1048575 + "end") == 1048576
+for ending in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
+  try:
+    m.count_lines(ending * 1048576 + "end")
+  except AssertionError as error:
+    assert "split exceeds the field limit" in str(error)
+  else:
+    raise AssertionError(repr(ending))
+"#,
+  );
+}
+
+#[test]
 fn imported_comprehensions_return_native_collections_and_stable_captures() {
   check_import(
     include_str!("fixtures/comprehensions.goo"),

@@ -8,6 +8,32 @@ fn binary(ty: &Ty) -> bool {
   matches!(ty, Ty::Bytes | Ty::ByteArray | Ty::MemoryView)
 }
 
+pub(super) fn arity(method: TextMethod) -> std::ops::RangeInclusive<usize> {
+  use TextMethod::*;
+  match method {
+    Strip | LStrip | RStrip | SplitLines => 1..=2,
+    Split | RSplit => 1..=3,
+    Replace => 3..=3,
+    _ => 2..=2,
+  }
+}
+
+pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
+  use TextMethod::*;
+  let field = match source {
+    Ty::Str | Ty::Bytes | Ty::ByteArray => source.clone(),
+    Ty::MemoryView => Ty::Bytes,
+    _ => return None,
+  };
+  Some(match method {
+    StartsWith | EndsWith => Ty::Bool,
+    Find | RFind | Count => Ty::I32,
+    Split | RSplit | SplitLines => Ty::list(field),
+    Partition | RPartition => Ty::tuple(vec![field; 3]),
+    Replace | RemovePrefix | RemoveSuffix | Strip | LStrip | RStrip | Join => field,
+  })
+}
+
 impl Builder<'_, '_> {
   pub(super) fn text_method(
     &mut self,
@@ -19,12 +45,7 @@ impl Builder<'_, '_> {
     use TextMethod::*;
     let name = method.name();
     let count = args.len() + usize::from(prefix.is_some());
-    let arity = match method {
-      Strip | LStrip | RStrip => 1..=2,
-      Split => 1..=3,
-      Replace => 3..=3,
-      _ => 2..=2,
-    };
+    let arity = arity(method);
     if !arity.contains(&count) {
       let expected = match (arity.start(), arity.end()) {
         (a, b) if a == b => a.to_string(),
@@ -38,37 +59,36 @@ impl Builder<'_, '_> {
       Some(v) => (v, args),
       None => (self.expr(&args[0], None)?, &args[1..]),
     };
-    let receiver = match receiver.ty {
-      Ty::Str | Ty::Bytes | Ty::ByteArray => receiver,
-      Ty::MemoryView => self.freeze(receiver),
-      _ => {
-        return Err(span.error(format!(
-          "`{name}` requires text or a binary sequence, found {}",
-          receiver.ty
-        )));
-      }
+    let ty = result_type(method, &receiver.ty).ok_or_else(|| {
+      span.error(format!(
+        "`{name}` requires text or a binary sequence, found {}",
+        receiver.ty
+      ))
+    })?;
+    let receiver = if receiver.ty == Ty::MemoryView {
+      self.freeze(receiver)
+    } else {
+      receiver
     };
     let unicode = receiver.ty == Ty::Str;
     let op = Text { method, unicode };
     if method == Join {
       return self.join_text(op, receiver, &args[0]);
     }
-    if method == Split {
-      return self.split_text(op, receiver, args);
+    if matches!(method, Split | RSplit) {
+      return self.split_text(op, receiver.reg, args, ty);
     }
     let mut operands = vec![receiver.reg];
     for arg in args {
-      operands.push(self.text_argument(arg, unicode, false)?);
+      operands.push(if method == SplitLines {
+        self.expr(arg, Some(&Ty::Bool))?.reg
+      } else {
+        self.text_argument(arg, unicode, false)?
+      });
     }
-    let ty = match method {
-      StartsWith | EndsWith => Ty::Bool,
-      Find | RFind | Count => Ty::I32,
-      Replace => {
-        self.check_replacement(unicode, receiver.reg, operands[1], operands[2])?;
-        receiver.ty
-      }
-      _ => receiver.ty,
-    };
+    if method == Replace {
+      self.check_replacement(unicode, receiver.reg, operands[1], operands[2])?;
+    }
     Ok(self.value(ty, Op::Text(op, operands)))
   }
 
@@ -132,7 +152,7 @@ impl Builder<'_, '_> {
     Ok(())
   }
 
-  fn split_text(&mut self, op: Text, receiver: Value, args: &[Expr]) -> Result<Value> {
+  fn split_text(&mut self, op: Text, receiver: Reg, args: &[Expr], ty: Ty) -> Result<Value> {
     let separator = match args.first() {
       None => self.op(Op::Unit),
       Some(arg) => self.text_argument(arg, op.unicode, true)?,
@@ -152,10 +172,7 @@ impl Builder<'_, '_> {
     } else {
       cap
     };
-    let result = self.value(
-      Ty::list(receiver.ty),
-      Op::Text(op, vec![receiver.reg, separator, cuts]),
-    );
+    let result = self.value(ty, Op::Text(op, vec![receiver, separator, cuts]));
     let fields = self.op(Op::Length(result.reg));
     let excessive = self.op(Op::Binary(Binary::Gt, fields, cap));
     self.emit(Inst::If(

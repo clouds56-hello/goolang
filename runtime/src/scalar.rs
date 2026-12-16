@@ -498,6 +498,10 @@ text_methods! {
   RStrip => "rstrip",
   Split => "split",
   Join => "join",
+  RSplit => "rsplit",
+  SplitLines => "splitlines",
+  Partition => "partition",
+  RPartition => "rpartition",
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]

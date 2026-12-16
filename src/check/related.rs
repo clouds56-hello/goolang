@@ -336,6 +336,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 
   fn query_builtin(name: &str) -> bool {
     Builder::query_arity(name).is_some()
+      || goo_runtime::TextMethod::named(name).is_some()
       || primitives::ordering(name)
       || matches!(
         name,
@@ -359,6 +360,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   ) -> Option<Ty> {
     let selection = primitives::extremum(&name.value);
     let source = self.expr(first, locals)?;
+    if let Some(method) = goo_runtime::TextMethod::named(&name.value) {
+      if !text::arity(method).contains(&(1 + rest.len())) {
+        return None;
+      }
+      return text::result_type(method, &source);
+    }
     if source.outcome().is_some() {
       return self.outcome_result(name, source, rest, locals);
     }

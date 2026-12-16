@@ -128,6 +128,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Comprehensions](../tests/conformance/comprehensions.rs) | Clause ordering, type hints, scoped bindings, sparse results, early exits and 62 nested iterations |
 | [Interpolation](../tests/conformance/interpolation.rs) | Nested expressions, constant folding, quoted output, control flow and 2,048 adjacent fields |
 | [Text and binary methods](../tests/conformance/text.rs) | 2,600 paired text and byte results, whitespace, size limits and non-overlapping patterns |
+| [Lines and partitions](../tests/conformance/splitting.rs) | Directional overlap, all line endings, snapshots, typed triples, missing delimiters and exact field limits |
 | [Sequence conformance](../tests/conformance/sequences.rs) | Extreme ranges, buffer sharing, UTF-8 slicing, evaluation order and strict bounds |
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
 | [Characters](../tests/conformance/characters.rs) | Every Unicode scalar’s upper and lower mappings against constant evaluation, code point and octet round trips, sigma context, expansion limits and name resolution |
@@ -135,7 +136,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Frontend](../tests/check.rs) | Package order, cycles, type errors, inference, narrowing, duplicate locations and expansion limits |
 | [Package diagnostics](../tests/packages.rs) and [linked execution](../tests/cli/dependencies.rs) | Cycles, import visibility, private names, host exports and source-independent execution |
 | [Private row callbacks](../tests/row_callbacks.rs) and [execution](../tests/conformance/row_callbacks.rs) | Tuple elimination, escape and sharing, nested projections, evaluation order and stable public signatures |
-| [Package order](../tests/order.rs) | 64 permutations of 93 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
+| [Package order](../tests/order.rs) | 64 permutations of 95 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
 | [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |

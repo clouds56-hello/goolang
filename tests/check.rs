@@ -2341,3 +2341,52 @@ fn list_operators_require_known_matching_elements_and_integer_counts() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn directional_splitting_checks_both_operand_and_field_types() {
+  for (body, message) in [
+    ("\"a\".rsplit(b\",\");", "expected str, found bytes"),
+    (
+      "b\"a\".rsplit(\",\");",
+      "expected bytes, bytearray or memoryview, found str",
+    ),
+    ("\"x\".rsplit(None, true);", "expected i32, found bool"),
+    ("\"x\".rsplit(\", \", 1, 0);", "expects 1 to 3 arguments"),
+    ("\"a\".splitlines(0);", "expected bool, found i32"),
+    (
+      "splitlines(\"a\", true, false);",
+      "expects 1 to 2 arguments",
+    ),
+    ("splitlines();", "expects 1 to 2 arguments"),
+    (
+      "b\"a\".partition(\"=\");",
+      "expected bytes, bytearray or memoryview, found str",
+    ),
+    ("\"a\".rpartition(None);", "expected str, found None"),
+    ("1.rpartition(\"1\");", "requires text or a binary sequence"),
+    ("\"x\".partition();", "expects 2 arguments"),
+    ("\"x\".rpartition(\"y\", 0);", "expects 2 arguments"),
+    (
+      "let x: [bytearray] = memoryview(b\"\").splitlines(true);",
+      "expected [bytearray], found [bytes]",
+    ),
+    (
+      "let x: (bytes, bytes, bytes) = bytearray(b\"\").partition(b\"!\");",
+      "found (bytearray, bytearray, bytearray)",
+    ),
+    (
+      "let x: (bytes, bytearray, bytes) = b\"a\".partition(bytearray(b\"a\"));",
+      "found (bytes, bytes, bytes)",
+    ),
+    (
+      "let x: [bytes] = bytearray(b\"a\").rsplit(None,1);",
+      "expected [bytes], found [bytearray]",
+    ),
+    (
+      "\"a\".splitlines(keep: true);",
+      "named arguments require a declared function",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}

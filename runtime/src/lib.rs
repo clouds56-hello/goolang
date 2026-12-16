@@ -31,3 +31,14 @@ pub use scalar::{
 /// Limit the number of separately allocated fields in a single split.
 pub const MAX_SPLIT_PARTS: usize = 1 << 20;
 pub use scalar::{MAX_BYTES as MAX_SCALAR_BYTES, text_escapes};
+
+/// Single line separators. Both forms also count CRLF as one ending.
+pub fn line_breaks(unicode: bool) -> &'static [char] {
+  if unicode {
+    &[
+      '\n', '\r', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}', '\u{2029}',
+    ]
+  } else {
+    &['\n', '\r']
+  }
+}

@@ -162,6 +162,14 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub fn summary() -> str { f"{BANNER} {{total={total()}}}" }"#,
     r#"pub fn words() -> str { "-".join(LABEL.strip().split()).replace("a", prefix) }"#,
     r#"pub fn fragments() -> [bytearray] { packet().split(RAW, BASE) }"#,
+    r#"pub fn records(text: str) -> [(str, str, str)] {
+      text.splitlines().map(row => row.rpartition(" "))
+    }"#,
+    r#"#[test] fn separators() {
+      assert(records(LABEL) == [(prefix, " ", chr(MOON))]);
+      assert(window().rsplit(RAW) == [b"", b""]);
+      assert(window().partition(RAW).1 == RAW);
+    }"#,
     "pub fn page(n: Count, skip: Count) -> Option<(Count, Count)> {
       range(n)[..].enumerate(BASE).drop(skip).reversed().take(BASE).last()
     }",
@@ -185,7 +193,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn recent() -> [(str, Count)] { LABEL.zip(multiples()).reversed() }",
     "pub fn numbered() -> [(Count, (str, Count))] { LABEL.zip(multiples()).enumerate(BASE) }",
   ];
-  let tests = ["even_zero", "lambda_rows", "totals"];
+  let tests = ["even_zero", "lambda_rows", "separators", "totals"];
   let expected = artifacts(&Package::single(items.join("\n")), &tests);
   let mut seed = 0x1467_d31d_u32;
   for round in 0..64 {

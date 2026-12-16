@@ -462,7 +462,9 @@ A nongeneric function with a single signature may be passed by name. A generic f
 | `first(xs)`, `last(xs)` | An optional endpoint in iteration order |
 | `take(xs, n)`, `drop(xs, n)` | Keep or skip up to `n` leading items |
 | `s.find(p)`, `s.replace(p, value)`, `s.strip()` | [Search and edit text or binary sequences](primitives.md#search-split-and-join) |
-| `s.split(sep, n)`, `sep.join(parts)` | Split into at most `n + 1` fields for a nonnegative limit, or combine a list with a separator |
+| `s.split(sep, n)`, `s.rsplit(sep, n)` | Make up to `n` cuts from the left or right for a nonnegative limit |
+| `s.partition(sep)`, `s.rpartition(sep)` | Destructure the first or last match as `(before, marker, after)`. The marker is empty on a miss |
+| `s.splitlines()`, `sep.join(parts)` | Read lines or combine a list with a separator. `splitlines(true)` preserves each line ending |
 | `map(xs, f)` | A list containing each result |
 | `filter(xs, keep)` | A list containing the elements for which `keep` is true |
 | `find_first(xs, keep)` | The first matching item as an option |

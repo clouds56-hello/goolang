@@ -343,27 +343,29 @@ fn library_and_rfc_tests() {
   );
   assert!(!root.join("build").exists());
   let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
-  for package in [
-    "numbers",
-    "primitives.goo",
-    "collections.goo",
-    "sequences.goo",
-    "patterns.goo",
-    "playlist.goo",
-    "columns.goo",
-    "leaderboard.goo",
-    "traffic.goo",
-    "routes.goo",
-    "history.goo",
-    "records.goo",
-    "roster.goo",
-    "settings.goo",
-    "invoice",
+  for (package, count) in [
+    ("collections.goo", 2),
+    ("columns.goo", 2),
+    ("decimal", 3),
+    ("history.goo", 2),
+    ("invoice", 2),
+    ("invoice/packages/billing", 1),
+    ("leaderboard.goo", 2),
+    ("numbers", 2),
+    ("patterns.goo", 2),
+    ("playlist.goo", 2),
+    ("primitives.goo", 2),
+    ("records.goo", 3),
+    ("roster.goo", 2),
+    ("routes.goo", 2),
+    ("sequences.goo", 2),
+    ("settings.goo", 2),
+    ("traffic.goo", 2),
   ] {
-    assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));
+    let output = success(&examples, &["test", package]);
+    let expected = format!("{count} passed, 0 failed");
+    assert_eq!(output.lines().last(), Some(expected.as_str()), "{package}");
   }
-  assert!(success(&examples, &["test", "decimal"]).contains("3 passed, 0 failed"));
-  assert!(success(&examples, &["test", "invoice/packages/billing"]).contains("1 passed, 0 failed"));
   both(&examples, "patterns.goo", "readings 2 total 42\n");
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(

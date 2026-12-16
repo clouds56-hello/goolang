@@ -1,8 +1,8 @@
 // A record starts with UTF-8 labels and ends with an opaque binary payload.
 fn unpack(record: bytes) -> Option<(str, bytes)> {
-  let parts = record.split(b"\0", 1);
-  let payload = parts.get(1)?;
-  let labels = parts[0].decode().split(",")
+  let (header, marker, payload) = record.partition(b"\0");
+  if marker == b"" { return Option::None; }
+  let labels = header.decode().split(",")
     |> map(s => s.strip())
     |> filter(s => s.len() > 0);
   Option::Some((" / ".join(labels), payload))
@@ -24,6 +24,11 @@ fn payload_is_binary_and_can_contain_zeroes() {
   } else {
     assert(false);
   }
+}
+
+#[test]
+fn empty_payload_preserves_the_separator() {
+  assert(unpack(b"pear\0") == Option::Some(("pear", b"")));
 }
 
 #[test]

@@ -140,6 +140,9 @@ impl Builder {
       Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
       Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
       Op::Text(operation, args) => {
+        if operation.method == goo_runtime::TextMethod::SplitLines {
+          self.check_line_count(args[0], operation.unicode);
+        }
         self.callable(|f| {
           f.load(args[0]);
           f.attr(operation.method.name());

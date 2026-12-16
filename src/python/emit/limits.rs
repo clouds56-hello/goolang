@@ -5,6 +5,8 @@ use super::*;
 
 const MAX_BYTES: i64 = goo_runtime::MAX_SCALAR_BYTES as i64;
 const MAX_BITS: i64 = 8 * MAX_BYTES;
+const TEXT_LINES: &str = "$check_text_lines";
+const BINARY_LINES: &str = "$check_binary_lines";
 
 impl Builder {
   pub(super) fn check_result(&mut self, primitive: Primitive, dest: Reg) {
@@ -42,6 +44,79 @@ impl Builder {
     self.asm.jump(PopJumpIfFalse, valid);
     self.raise("$OverflowError", "scalar value exceeds the resource limit");
     self.asm.mark(valid);
+  }
+
+  // Native splitlines has no cut limit. Each line consumes at least
+  // one element, so only large inputs need a count before allocation.
+  pub(super) fn check_line_count(&mut self, source: Reg, unicode: bool) {
+    let cap = goo_runtime::MAX_SPLIT_PARTS as i64;
+    let valid = self.asm.label();
+    self.global("$len", true);
+    self.load(source);
+    self.asm.op(Call, 1);
+    self.int(cap);
+    self.asm.op(CompareOp, GT);
+    self.asm.jump(PopJumpIfFalse, valid);
+
+    self.global(if unicode { TEXT_LINES } else { BINARY_LINES }, true);
+    self.load(source);
+    self.asm.op(Call, 1);
+    self.asm.op(PopTop, 0);
+    self.asm.mark(valid);
+  }
+
+  pub(in crate::python) fn link_line_checks(&mut self, caller: &Self) -> Result<()> {
+    for (name, unicode) in [(TEXT_LINES, true), (BINARY_LINES, false)] {
+      if caller.names.contains_key(name) && !self.names.contains_key(name) {
+        let mut check = Self::new(self.asm.version, name, 1, 1, false);
+        check.check_large_lines(unicode);
+        self.define(name, check.finish()?);
+      }
+    }
+    Ok(())
+  }
+
+  fn check_large_lines(&mut self, unicode: bool) {
+    // A nonempty input has one line plus the number of separators.
+    // Count CRLF just once and omit the line after a final separator.
+    let breaks = goo_runtime::line_breaks(unicode);
+    let pattern = |b: &mut Builder, s: &str| {
+      if unicode {
+        b.text(s);
+      } else {
+        b.literal(Literal::Bytes(s.as_bytes().to_vec()));
+      }
+    };
+    self.int(1);
+    for ending in breaks.iter().map(char::to_string).chain(["\r\n".into()]) {
+      self.callable(|b| {
+        b.load(0);
+        b.attr("count");
+      });
+      pattern(self, &ending);
+      self.asm.op(Call, 1);
+      self
+        .asm
+        .op(BinaryOp, if ending == "\r\n" { SUB } else { ADD });
+    }
+    self.callable(|b| {
+      b.load(0);
+      b.attr("endswith");
+    });
+    for c in breaks {
+      pattern(self, &c.to_string());
+    }
+    self.asm.op(BuildTuple, breaks.len() as u32);
+    self.asm.op(Call, 1);
+    self.asm.op(BinaryOp, SUB);
+    self.int(goo_runtime::MAX_SPLIT_PARTS as i64);
+    self.asm.op(CompareOp, GT);
+    let valid = self.asm.label();
+    self.asm.jump(PopJumpIfFalse, valid);
+    self.raise("$AssertionError", "split exceeds the field limit");
+    self.asm.mark(valid);
+    self.literal(Literal::None);
+    self.asm.op(ReturnValue, 0);
   }
 
   fn check_sign(&mut self, count: Reg, message: &str) {

@@ -89,6 +89,10 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     const OFFSET: i32 = 1;
     pub const CONSTANT: i32 = OFFSET + 2;
     pub fn adjust(n: i32) -> i32 { helper(n) }
+    pub fn last_field(line: str) -> str { line.rpartition("=").2 }
+    pub fn read_lines(source: str) -> [str] {
+      source.splitlines().map(row => row.rsplit("=", 1)[0])
+    }
     pub fn scale(n: i32, by: i32 = helper(1), extra: i32 = by + OFFSET) -> i32 {
       n * by + extra
     }
@@ -119,6 +123,10 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     r#"
     fn main() {
       let adjust = 99;
+      assert("a=b=c".rpartition() == "c");
+      assert(rpartition("z=") == "");
+      assert(("x=7" |> rpartition) == "7");
+      assert(read_lines("a=b=c\r\nx=7\n") == ["a=b", "x"]);
       let p = Wrap::<int> { data: 1 << 65 };
       let s = Status::<Wrap<int>>::Ready(p);
       let events: [Status<Wrap<int>>] = [Status::Empty, s];
@@ -190,6 +198,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     use lib::{adjust as convert, CONSTANT as BONUS, identity as copy, Packet as Wrap,};
     use lib::State as Status;
     use lib::{combine as project, replay};
+    use lib::{last_field as rpartition, read_lines};
     use lib::{scale as price, wrap as pack, Job as Work, revise};
     use lib::{Checked as Outcome, result, payload as contents};
   ",

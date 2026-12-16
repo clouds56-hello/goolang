@@ -477,6 +477,61 @@ fn split_fields_live_with_their_list_and_release_as_a_group() {
 }
 
 #[test]
+fn partition_tuples_trace_all_fields_after_view_and_host_changes() {
+  let program = binary(include_str!("fixtures/text.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      program.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getUint32(p, true)
+      const data = p => Buffer.from(api.memory.buffer, p + 4, word(p))
+      const make = raw => {
+        const p = api.goo_alloc(raw.length + 4)
+        new DataView(api.memory.buffer).setUint32(p, raw.length, true)
+        data(p).set(Buffer.from(raw))
+        return p
+      }
+      const triple = p => [0, 4, 8].map(i => data(word(p + i)).toString())
+      const list = p => Array.from({length: word(p)}, (_, i) => data(word(p + 4 + 4 * i)).toString())
+      const input = make("k=1=2\r\n")
+      const sep = make("=")
+      const p = api.view(input)
+      const q = api.view(sep)
+      const first = api.separate(input, q)
+      const last = api.tail(p, sep)
+      const lines = api.lines(p, 1)
+      const right = api.right(input)
+      data(sep)[0] = 42
+      const missing = api.tail(p, sep)
+      data(input).fill(0)
+      api.goo_release(p)
+      api.goo_release(q)
+      const records = api.records(6000)
+      api.goo_collect()
+      assert.deepEqual(triple(first), ["k", "=", "1=2\r\n"])
+      assert.deepEqual(triple(last), ["k=1", "=", "2\r\n"])
+      assert.deepEqual(triple(missing), ["", "", "k=1=2\r\n"])
+      assert.deepEqual(list(lines), ["k=1=2\r\n"])
+      assert.deepEqual(list(right), ["k=1", "2\r\n"])
+      for (const value of [first, last, missing, lines, right]) api.goo_release(value)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 24001)
+      assert.equal(word(records), 6000)
+      for (let i = 0; i < 6000; i++)
+        assert.deepEqual(triple(word(records + 4 + 4 * i)), ["name", "=", "pear"])
+      api.goo_release(records)
+      assert.equal(api.goo_collect(), 24001)
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}
+
+#[test]
 fn growing_comprehensions_keep_values_rooted_and_allocate_for_accepted_rows() {
   let program = binary(include_str!("fixtures/comprehensions.goo"));
   for engine in ["bun", "node"] {

@@ -1,6 +1,6 @@
 # RFC 0051 · Splitting lines and extracting fields
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Text and binary sequences](0021-text-methods.md), [buffers](0011-ranges-and-buffers.md), [destructuring](0015-destructuring.md)
 
@@ -70,3 +70,9 @@ There are no new keywords or host layouts. The Wasm collector must retain each f
 ## Verification
 
 Run the guide, check all line boundaries, rightmost overlaps, missing and empty fields, mixed binary arguments, view snapshots, call order and errors. Compare both targets with a native reference and exercise field limits, host collection, type inference and reordered packages.
+
+## Decision and evidence
+
+Use the receiver to type all fields. An explicit separator in a partition makes missing delimiters easy to handle in ordinary control flow, as in [records.goo](../examples/records.goo). The [checker](../src/check/text.rs) shares result types with inference. The [Wasm evaluator](../runtime/src/evaluate/text.rs) scans in the requested direction and registers each batch of fields with its parent. The [CPython emitter](../src/python/emit/limits.rs) links one shared check per line format used in the program. Only inputs longer than the field limit need a separate count.
+
+The [conformance tests](../tests/conformance/splitting.rs) execute the guide, check the exact line limit and reject empty separators and excess fields. [Host tests](../tests/python.rs) cover mixed inputs and released views. [Wasm tests](../tests/wasm.rs) keep 6,000 triples alive through collection and release the batch. The [package tests](../tests/order.rs) cover shuffled declarations and [an imported alias](../tests/cli/dependencies.rs) can take precedence over a method even when the imported function internally calls the built-in.

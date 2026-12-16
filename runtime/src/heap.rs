@@ -247,16 +247,29 @@ pub(crate) fn buffer(bytes: &[u8]) -> u32 {
 
 #[cfg(feature = "primitives")]
 pub(crate) fn split_list(parts: &[&[u8]]) -> u32 {
-  // A new field is only reachable after its list reaches the caller.
+  split_fields(parts, true)
+}
+
+#[cfg(feature = "primitives")]
+pub(crate) fn split_tuple(parts: [&[u8]; 3]) -> u32 {
+  split_fields(&parts, false)
+}
+
+#[cfg(feature = "primitives")]
+fn split_fields(parts: &[&[u8]], list: bool) -> u32 {
+  // A new field is only reachable after its list or tuple reaches the caller.
   // Reserve the entire batch before registering any of the fields.
   HEAP.with_borrow_mut(|h| {
     let payload: usize = parts.iter().map(|s| s.len().div_ceil(4)).sum();
-    let size = (1 + 2 * parts.len() + payload) * 4;
+    let slots = usize::from(list) + parts.len();
+    let size = (slots + parts.len() + payload) * 4;
     if h.bytes.saturating_add(size) > h.threshold {
       h.collect();
     }
-    let mut words = Vec::with_capacity(parts.len() + 1);
-    words.push(parts.len() as u32);
+    let mut words = Vec::with_capacity(slots);
+    if list {
+      words.push(parts.len() as u32);
+    }
     for part in parts {
       words.push(h.register(buffer_words(part), false, 0));
     }

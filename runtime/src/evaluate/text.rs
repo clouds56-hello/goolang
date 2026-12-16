@@ -76,39 +76,112 @@ fn strip(op: Text, raw: &[u8], arg: u32) -> Option<u32> {
   Some(heap::buffer(&raw[start..end]))
 }
 
-fn split(raw: &[u8], unicode: bool, separator: u32, cuts: u32) -> Option<u32> {
+fn split(raw: &[u8], op: Text, separator: u32, cuts: u32) -> Option<u32> {
   let mut parts = Vec::new();
-  let cuts = cuts as usize;
+  let cuts = (cuts as usize).min(MAX_SPLIT_PARTS);
+  let reverse = op.method == RSplit;
   if separator == 0 {
+    let mut chars = elements(raw, op.unicode)?;
     let mut start = None;
-    for (pos, c) in elements(raw, unicode)? {
-      if whitespace(c, unicode) {
+    while let Some((pos, c)) = if reverse {
+      chars.next_back()
+    } else {
+      chars.next()
+    } {
+      // Use the edge first reached in the scanning direction. On a
+      // right split the first non-space fixes the end of a field.
+      let edge = if reverse {
+        pos + if op.unicode { c.len_utf8() } else { 1 }
+      } else {
+        pos
+      };
+      if whitespace(c, op.unicode) {
         if let Some(begin) = start.take() {
-          parts.push(&raw[begin..pos]);
+          parts.push(if reverse {
+            &raw[edge..begin]
+          } else {
+            &raw[begin..edge]
+          });
         }
       } else if start.is_none() {
-        start = Some(pos);
+        start = Some(edge);
         if parts.len() == cuts {
           break;
         }
       }
     }
     if let Some(begin) = start {
-      parts.push(&raw[begin..]);
+      parts.push(if reverse {
+        &raw[..begin]
+      } else {
+        &raw[begin..]
+      });
     }
   } else {
     let sep = bytes(separator)?;
     if sep.is_empty() {
       return None;
     }
-    let mut begin = 0;
-    for pos in memmem::find_iter(raw, &sep).take(cuts) {
-      parts.push(&raw[begin..pos]);
-      begin = pos + sep.len();
+    if reverse {
+      let mut end = raw.len();
+      for pos in memmem::rfind_iter(raw, &sep).take(cuts) {
+        parts.push(&raw[pos + sep.len()..end]);
+        end = pos;
+      }
+      parts.push(&raw[..end]);
+    } else {
+      let mut begin = 0;
+      for pos in memmem::find_iter(raw, &sep).take(cuts) {
+        parts.push(&raw[begin..pos]);
+        begin = pos + sep.len();
+      }
+      parts.push(&raw[begin..]);
+    }
+  }
+  if reverse {
+    parts.reverse();
+  }
+  (parts.len() <= MAX_SPLIT_PARTS).then(|| heap::split_list(&parts))
+}
+
+fn lines(raw: &[u8], unicode: bool, keep: bool) -> Option<u32> {
+  let endings = crate::line_breaks(unicode);
+  let mut chars = elements(raw, unicode)?.peekable();
+  let mut parts = Vec::new();
+  let mut begin = 0;
+  while let Some((pos, c)) = chars.next() {
+    if !endings.contains(&c) {
+      continue;
+    }
+    if parts.len() == MAX_SPLIT_PARTS {
+      return None;
+    }
+    let mut end = pos + c.len_utf8();
+    if c == '\r' && chars.next_if(|&(_, next)| next == '\n').is_some() {
+      end += 1;
+    }
+    parts.push(&raw[begin..if keep { end } else { pos }]);
+    begin = end;
+  }
+  if begin < raw.len() {
+    if parts.len() == MAX_SPLIT_PARTS {
+      return None;
     }
     parts.push(&raw[begin..]);
   }
-  (parts.len() <= MAX_SPLIT_PARTS).then(|| heap::split_list(&parts))
+  Some(heap::split_list(&parts))
+}
+
+fn partition(raw: &[u8], sep: &[u8], reverse: bool) -> Option<u32> {
+  if sep.is_empty() {
+    return None;
+  }
+  let search = if reverse { memmem::rfind } else { memmem::find };
+  Some(heap::split_tuple(match search(raw, sep) {
+    Some(pos) => [&raw[..pos], sep, &raw[pos + sep.len()..]],
+    None if reverse => [&[], &[], raw],
+    None => [raw, &[], &[]],
+  }))
 }
 
 fn extend(out: &mut Vec<u8>, part: &[u8]) -> Option<()> {
@@ -165,12 +238,14 @@ pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32) -> Option<u32> {
   let raw = bytes(a)?;
   match op.method {
     Join => return join(&raw, b),
-    Split => return split(&raw, op.unicode, b, c),
+    Split | RSplit => return split(&raw, op, b, c),
+    SplitLines => return lines(&raw, op.unicode, b != 0),
     Strip | LStrip | RStrip => return strip(op, &raw, b),
     _ => (),
   }
   let arg = bytes(b)?;
   Some(match op.method {
+    Partition | RPartition => return partition(&raw, &arg, op.method == RPartition),
     StartsWith => u32::from(raw.starts_with(&arg)),
     EndsWith => u32::from(raw.ends_with(&arg)),
     Find | RFind => {
