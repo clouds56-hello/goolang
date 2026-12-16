@@ -11,6 +11,14 @@ use wasmparser::{Parser, Payload};
 
 const CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime/core.wasm"));
 const VALUES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime/values.wasm"));
+const UNICODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime/unicode.wasm"));
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Variant {
+  Core,
+  Values,
+  Unicode,
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Runtime {
@@ -36,19 +44,23 @@ impl Reencode for Relocate {
   }
 }
 
-pub(super) fn runtime(wasi: bool, primitives: bool) -> Result<Runtime, String> {
-  static CACHE: [OnceLock<Result<Runtime, String>>; 4] = [const { OnceLock::new() }; 4];
-  CACHE[usize::from(wasi) + 2 * usize::from(primitives)]
+pub(super) fn runtime(wasi: bool, variant: Variant) -> Result<Runtime, String> {
+  static CACHE: [OnceLock<Result<Runtime, String>>; 6] = [const { OnceLock::new() }; 6];
+  CACHE[usize::from(wasi) + 2 * variant as usize]
     .get_or_init(|| {
-      link(wasi, primitives).map_err(|e| format!("cannot link the Goolang runtime: {e}"))
+      link(wasi, variant).map_err(|e| format!("cannot link the Goolang runtime: {e}"))
     })
     .clone()
 }
 
-fn link(wasi: bool, primitives: bool) -> Result<Runtime, Box<dyn Error>> {
+fn link(wasi: bool, variant: Variant) -> Result<Runtime, Box<dyn Error>> {
   let mut result = Runtime::default();
   let mut relocate = Relocate(u32::from(wasi));
-  let module = if primitives { VALUES } else { CORE };
+  let module = match variant {
+    Variant::Core => CORE,
+    Variant::Values => VALUES,
+    Variant::Unicode => UNICODE,
+  };
   for payload in Parser::new(0).parse_all(module) {
     match payload? {
       Payload::TypeSection(reader) => relocate.parse_type_section(&mut result.types, reader)?,
@@ -116,7 +128,7 @@ fn link(wasi: bool, primitives: bool) -> Result<Runtime, Box<dyn Error>> {
       return Err(format!("missing function {name}").into());
     }
   }
-  if primitives && !result.symbols.contains_key("gc_eval") {
+  if variant != Variant::Core && !result.symbols.contains_key("gc_eval") {
     return Err("missing primitive evaluator".into());
   }
   Ok(result)
@@ -126,11 +138,12 @@ fn link(wasi: bool, primitives: bool) -> Result<Runtime, Box<dyn Error>> {
 mod tests {
   #[test]
   fn runtime_variants_support_both_import_layouts() {
-    for values in [false, true] {
+    use super::Variant::*;
+    for variant in [Core, Values, Unicode] {
       for wasi in [false, true] {
-        let module = super::runtime(wasi, values).unwrap();
+        let module = super::runtime(wasi, variant).unwrap();
         assert_eq!(module.functions.len(), module.code.len());
-        assert_eq!(module.symbols.contains_key("gc_eval"), values);
+        assert_eq!(module.symbols.contains_key("gc_eval"), variant != Core);
       }
     }
   }

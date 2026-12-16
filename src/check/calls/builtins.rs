@@ -110,6 +110,16 @@ impl Builder<'_, '_> {
       if op == Operation::ToBytes {
         return self.build_buffer(a, name == "bytearray", span);
       }
+      if matches!(op, Operation::Upper | Operation::Lower) {
+        let array = a.ty == Ty::ByteArray;
+        let input = self.freeze(a);
+        let result = self.primitive(op, input, None, span)?;
+        return if array {
+          self.build_buffer(result, true, span)
+        } else {
+          Ok(result)
+        };
+      }
       if matches!(op, Operation::ToStr | Operation::Repr) {
         return self.render_value(a, op == Operation::Repr, span);
       }

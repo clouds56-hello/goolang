@@ -53,6 +53,8 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub const LABEL: str = prefix + " " + chr(MOON);"#,
     r#"const MOON: i32 = "🌙".ord();"#,
     "pub fn next_char(s: str) -> str { chr(s.ord() + 1) }",
+    "pub const HEADING: str = LABEL.upper();",
+    "pub fn normalize(s: str) -> str { if s == HEADING { s.lower() } else { s.upper() } }",
     r#"const prefix: str = "total";"#,
     r#"pub fn total() -> Score {
       let bonus = BASE;

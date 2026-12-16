@@ -48,6 +48,7 @@ fn main() {
   println(name.len(), data.len(), data.decode());
   println(packet.hex(), packet[0], packet[9]);
   assert(ord(b"\xff") == 255 && chr(ord(name[1])) == "🦀");
+  assert("Straße".upper() == "STRASSE" && b"GoO\xff".lower() == b"goo\xff");
 }
 ```
 
@@ -60,6 +61,12 @@ On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(
 `bytes()` constructs an empty sequence. `bytes(n)` produces `n` zeroes and `bytes(xs)` copies a list of `i32` or `int` values, checking each octet. `bytes.hex()` yields lowercase hexadecimal text. A byte sequence prints with a `b` prefix and escaped non-printing bytes.
 
 `b"goo"` defaults to `bytes`. For an editable buffer, use `let mut data: bytearray = b"goo";` and write `data[0] = 71;`. The annotation selects the buffer type and `mut` allows reassignment. A single matching union member can also supply the context, as in `let message: Option<bytearray> | None = Option::Some(b"goo");`. Use `bytearray(raw)` to copy an existing byte string. An earlier `memoryview(data)` keeps the original bytes alive. The [sequence guide](language.md#ranges-slices-and-buffers) covers ranges, slices and views. The [collection guide](language.md#dictionaries-and-sets) covers `dict`, `set` and `frozenset`.
+
+### Changing case
+
+Use `s.upper()` and `s.lower()` on text. Goolang uses [Unicode 16.0 default case conversion](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/) on both targets. The result can change length. For example, `"Straße".upper()` gives `"STRASSE"`, and `"İ".lower()` contains `i` and a combining dot. `"ΟΣ".lower()` ends in `ς`, while `"ΟΣΑ".lower()` uses `σ`. Conversion is independent of the host locale.
+
+On `bytes`, `bytearray` and `memoryview`, only ASCII letters change. For example, `b"gOo\xff".upper()` gives `b"GOO\xff"`. A byte array produces a new array and a view produces `bytes`. To change the case of UTF-8 text inside a packet, use `raw.decode().upper().encode()`. The [spreadsheet example](../examples/columns.goo) uses ASCII for column names and Unicode for headings. See [RFC 0032](../rfcs/0032-case-conversion.md).
 
 ### Search, split and join
 

@@ -59,6 +59,8 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
     "hex" => Hex,
     "ord" => Ord,
     "chr" => Chr,
+    "upper" => Upper,
+    "lower" => Lower,
     "conjugate" => Conjugate,
     "abs" => Abs,
     "floor_div" => FloorDiv,

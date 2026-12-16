@@ -15,6 +15,8 @@ pub const HOST_FUNCTIONS: &[&str] = &[
   "goo_release",
 ];
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
+pub mod casing;
 #[cfg(all(target_arch = "wasm32", feature = "primitives"))]
 mod evaluate;
 mod scalar;

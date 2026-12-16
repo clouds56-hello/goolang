@@ -31,9 +31,12 @@ fn main() {
   }
   flags.push(format!("--remap-path-prefix={root}=."));
   let flags = flags.join("\x1f");
-  // Keep the small collector-only binary for programs that never call
-  // the arbitrary-precision and conversion routines.
-  for (file, features) in [("core.wasm", ""), ("values.wasm", "primitives")] {
+  // The linker selects the smallest runtime that supports the package.
+  for (file, features) in [
+    ("core.wasm", ""),
+    ("values.wasm", "primitives"),
+    ("unicode.wasm", "unicode"),
+  ] {
     let status = Command::new(&cargo)
       .args([
         "rustc",

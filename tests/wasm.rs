@@ -661,3 +661,36 @@ fn exported_characters_round_trip_utf8_and_reject_non_scalars() {
     "#,
   );
 }
+
+#[test]
+fn wasm_case_functions_keep_utf8_and_byte_sequences_separate() {
+  check_characters(
+    r#"
+    const text = input(Buffer.from("Straße İ ΟΣ \u1c89Σ AΣ\u1c8a"))
+    const caps = api.capitals(text)
+    const small = api.small(text)
+    api.goo_collect()
+    assert.equal(read(caps).toString(), "STRASSE İ ΟΣ \u1c89Σ AΣ\u1c89")
+    assert.equal(read(small).toString(), "straße i\u0307 ος \u1c8aς aσ\u1c8a")
+    const data = input([71, 111, 79, 0, 255])
+    const upper = api.raw_caps(data)
+    const lower = api.array_small(data)
+    assert.deepEqual([...read(data)], [71, 111, 79, 0, 255])
+    read(data)[0] = 0
+    api.goo_collect()
+    assert.deepEqual([...read(upper)], [71, 79, 79, 0, 255])
+    assert.deepEqual([...read(lower)], [103, 111, 111, 0, 255])
+    "#,
+  );
+}
+
+#[test]
+fn unicode_tables_are_linked_only_for_reachable_dynamic_text_conversions() {
+  let binary_only = "pub fn edit(data: bytes) -> bytes { data.lower() }";
+  let small = binary(binary_only);
+  let unused = "fn unused(s: str) -> str { s.upper() }";
+  let folded = r#"const LABEL: str = "ΟΣ".lower();"#;
+  assert_eq!(small, binary(&format!("{binary_only} {unused} {folded}")));
+  let large = binary("pub fn edit(data: str) -> str { data.lower() }");
+  assert!(large.len() > small.len() + 8192);
+}

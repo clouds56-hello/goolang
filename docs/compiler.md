@@ -15,7 +15,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo test --locked
 ```
 
-Building the compiler also builds the [managed runtime](../runtime/src/heap.rs) for `wasm32-unknown-unknown`. The [build script](../build.rs) embeds its binary into `goo`. The [Wasm linker](../src/wasm/managed.rs) merges runtime and application sections, adjusts call indices for the optional WASI import and shares the indirect call table. Users running `goo build` need only the compiler.
+Building the compiler also builds the [managed runtime](../runtime/src/heap.rs) for `wasm32-unknown-unknown`. The [build script](../build.rs) embeds three variants into `goo`. Packages that only use the collector get the smallest variant. The next adds scalar and collection operations. Only reachable dynamic Unicode case conversions need the version with case tables. The [Wasm linker](../src/wasm/managed.rs) merges runtime and application sections, adjusts call indices for the optional WASI import and shares the indirect call table. Users running `goo build` need only the compiler.
 
 The [Bun verification script](../scripts/verify.ts) also checks source placement, indentation and local Markdown links. Run it with the interpreters installed on your machine. It runs the full suite once, then repeats the CLI, conformance and bytecode tests for each additional interpreter.
 
@@ -34,6 +34,8 @@ Use `--offline` with a populated Cargo cache. Set `GOO_PYTHON` for a custom test
 4. The checker reserves [comparison and display helpers](../src/check/generated.rs) before expanding their fields. Recursive types can refer to their own helper and repeated comparisons share a single definition.
 5. The [linker](../src/link.rs) retains functions reachable from exports and the entry point. Test mode selects only the matching tests as roots. The [tail-call pass](../src/link/tail.rs) rewrites eligible recursive calls into loops and preserves argument values through parallel assignment. The [local allocation pass](../src/link/locals.rs) reuses slots for temporaries with disjoint lifetimes, keeping loop inputs live across each iteration.
 6. The [WebAssembly emitter](../src/wasm/mod.rs) selects runtime helpers, lays out static data, and encodes functions and exports. The [CPython emitter](../src/python.rs) assembles versioned instructions and serializes the module as a standalone `.pyc`. See the [target guide](targets.md) for host interfaces and limits.
+
+The [runtime build script](../runtime/build.rs) generates Unicode 16.0 [case mappings](../runtime/src/casing.rs) and disjoint ranges for significant cased and case-ignorable characters. The [bytecode emitter](../src/python/emit/casing.rs) links a table per casing direction on CPython 3.12 and 3.13. A standard library `re` substitution handles final sigma before lowercase translation when the input contains `Σ`. The pattern contains only compiler-supplied character classes. CPython 3.14 uses its native Unicode 16.0 methods.
 
 The [local dependency loader](../src/package/graph.rs) visits directory paths breadth first in sorted dependency-key order. Canonical directories determine identity. The shortest logical path breaks ties by key, so directory locations stay out of the binaries. Cycle detection uses an explicit stack. The [import binder](../src/package/imports.rs) gives each file the name map of its own package. Type lookup, constant evaluation, calls and patterns use that map while retaining source spellings for local variables and diagnostics.
 
@@ -83,11 +85,11 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Text and binary methods](../tests/conformance/text.rs) | 2,600 paired text and byte results, whitespace, size limits and non-overlapping patterns |
 | [Sequence conformance](../tests/conformance/sequences.rs) | Extreme ranges, buffer sharing, UTF-8 slicing, evaluation order and strict bounds |
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
-| [Characters](../tests/conformance/characters.rs) | Code point and octet round trips, invalid lengths and integers, shadowing and contextual inference |
+| [Characters](../tests/conformance/characters.rs) | Every Unicode scalar’s upper and lower mappings against constant evaluation, code point and octet round trips, sigma context, expansion limits and name resolution |
 | [Primitive conformance](../tests/conformance/primitives.rs) | Mixed arithmetic, 12,798 complex results, bytes, singleton narrowing, guard exits and runtime failures |
 | [Frontend](../tests/check.rs) | Package order, cycles, type errors, inference, narrowing, duplicate locations and expansion limits |
 | [Package diagnostics](../tests/packages.rs) and [linked execution](../tests/cli/dependencies.rs) | Cycles, import visibility, private names, host exports and source-independent execution |
-| [Package order](../tests/order.rs) | 64 permutations of 62 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
+| [Package order](../tests/order.rs) | 64 permutations of 64 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
 | [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |

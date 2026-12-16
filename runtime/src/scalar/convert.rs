@@ -63,6 +63,18 @@ impl S {
       (Real, S::Complex(r, _)) => S::Float(r),
       (Imag, S::Complex(_, i)) => S::Float(i),
       (Conjugate, S::Complex(r, i)) => S::complex(f64::from_bits(r), -f64::from_bits(i)),
+      #[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
+      (Upper | Lower, S::Str(text)) => {
+        S::Str(crate::casing::convert(text, op == Upper).ok_or(TOO_LARGE)?)
+      }
+      (Upper | Lower, S::Bytes(mut bytes)) => {
+        if op == Upper {
+          bytes.make_ascii_uppercase();
+        } else {
+          bytes.make_ascii_lowercase();
+        }
+        S::Bytes(bytes)
+      }
       (Ord, S::Str(s)) => {
         let mut chars = s.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else {

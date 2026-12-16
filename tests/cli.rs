@@ -86,6 +86,11 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(&root, "closures.goo", "42\nsun s\n星 星\n");
   both(&root, "parity/src/math", "true\n");
+  both(
+    &root,
+    "columns.goo",
+    "A (1) STRASSE\nZ (26) 東京\nAA (27) ΚΌΣΜΟΣ\n",
+  );
   both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(
     &root,
@@ -317,6 +322,7 @@ fn library_and_rfc_tests() {
     "sequences.goo",
     "patterns.goo",
     "playlist.goo",
+    "columns.goo",
     "invoice",
   ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));

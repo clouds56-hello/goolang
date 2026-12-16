@@ -91,3 +91,139 @@ fn invalid_character_codes_and_lengths_fail_at_runtime() {
     }
   }
 }
+
+#[test]
+fn case_conversion_guide() {
+  super::expect_guide(include_str!("../../rfcs/0032-case-conversion.md"));
+}
+
+#[test]
+fn case_conversion_uses_exact_unicode_16_mappings_and_context() {
+  expect(
+    r#"
+    const STREET: str = upper("Straße ﬀ ﬁ ﬃ ﬄ");
+    const DOTTED: str = "İ".lower();
+    const NEW: str = "\u{1c89}Σ".lower();
+    const RAW: bytes = b"gOo\x80\xff".upper();
+    fn main() {
+      println(STREET, DOTTED.encode().hex(), RAW.hex());
+      let samples = [
+        "", "Σ", "ΣΣ", "ΣΣΣ", "Α.Σ", "AΣ'B", "AΣ ", "ΟΣΑ", "ΣΟΣ",
+        "\u{345}Σ", "A\u{345}Σ", "AΣ\u{345}", "AΣ\u{345}B",
+        "\u{1c89}Σ", "AΣ\u{1c8a}", "\u{a7cb}Σ", "A\u{10d50}Σ",
+      ];
+      for s in samples {
+        print(s.lower() + "|");
+      }
+      println();
+      assert(NEW == "\u{1c8a}ς" && NEW == samples[13].lower());
+      assert("\u{1c8a}".upper() == "\u{1c89}");
+      assert("\u{10d70}".upper() == "\u{10d50}");
+      assert("İ".lower() == DOTTED);
+      assert("Straße ﬀ ﬁ ﬃ ﬄ".upper() == STREET);
+      assert("e\u{301}🍒".upper() == "E\u{301}🍒");
+      let marks = "\u{301}" * 50000;
+      assert(("A" + marks + "Σ" + marks).lower() == "a" + marks + "ς" + marks);
+      assert(("AΣ" + marks + "Z").lower() == "aσ" + marks + "z");
+    }
+    "#,
+    concat!(
+      "STRASSE FF FI FFI FFL 69cc87 474f4f80ff\n",
+      "|σ|σς|σσς|α.ς|aσ'b|aς |οσα|σος|",
+      "\u{345}σ|a\u{345}ς|aς\u{345}|aσ\u{345}b|",
+      "\u{1c8a}ς|aσ\u{1c8a}|\u{264}ς|a\u{10d70}ς|\n",
+    ),
+  );
+}
+
+#[test]
+fn case_operations_preserve_binary_sequences_and_old_views() {
+  expect(
+    r#"
+    fn original() -> bytearray { print("read"); b"gOo\xfc" }
+    fn main() {
+      let data = bytes(range(256));
+      let mut array = bytearray(data);
+      let view = memoryview(array);
+      let caps: bytes = view.upper();
+      let small: bytearray = lower(array);
+      array = array.upper();
+      array[0] = 42;
+      assert(view.tobytes() == data);
+      assert(data.lower() == bytes(small));
+      for n in 0..256 {
+        let u = if n >= 97 && n <= 122 { n - 32 } else { n };
+        let l = if n >= 65 && n <= 90 { n + 32 } else { n };
+        assert(caps[n] == u && small[n] == l);
+        if n != 0 { assert(array[n] == u); }
+      }
+      let rows = [Option::None, Option::Some(original().upper())];
+      println("=", rows.len(), b"aB\xff".upper().hex(), memoryview(b"ABC")[1..].lower().hex());
+      println(b"".lower().len(), memoryview(b"").upper().len());
+    }
+    "#,
+    "read= 2 4142ff 6263\n0 0\n",
+  );
+}
+
+#[test]
+fn case_operations_keep_declared_names_and_field_calls() {
+  expect(
+    r#"
+    struct Actions { upper: () => str }
+    fn main() {
+      let actions = Actions { upper: () => "field" };
+      let upper = (s: str) => s + "!";
+      println(actions.upper(), upper("ok"), "abc".upper(), "ok".lower(), lower(12));
+    }
+    multi fn lower(x: str) -> str { x + "?" }
+    multi fn lower(x: i32) -> i32 { x * 2 }
+    "#,
+    "field ok! ABC ok? 24\n",
+  );
+}
+
+#[test]
+fn case_expansion_limit_counts_utf8_bytes() {
+  expect(
+    r#"
+    fn main() {
+      let exact = ("İ" * 5592405 + "A").lower();
+      println(exact.len(), exact.encode().len(), exact.endswith("i\u{307}a"));
+    }
+    "#,
+    "11184811 16777216 true\n",
+  );
+  for expr in [r#"("İ" * 5592406).lower()"#, r#"("ΐ" * 2796203).upper()"#] {
+    for output in run(&format!("fn main() {{ println(({expr}).len()); }}")) {
+      assert!(!output.status.success(), "{expr} should exceed 16 MiB");
+      assert!(output.stdout.is_empty());
+    }
+  }
+}
+
+#[test]
+fn every_unicode_scalar_agrees_with_both_folded_case_mappings() {
+  // Separate scalars so even expansions cannot hide a neighbouring error.
+  // Include original code points outside Unicode 16's assigned repertoire.
+  let mut source = String::from("const INPUT: str = \"");
+  for c in '\0'..=char::MAX {
+    if matches!(c, '\\' | '"') {
+      source.push('\\');
+    }
+    source.push(c);
+    source.push('\0');
+  }
+  source.push_str(
+    r#"";
+    const CAPS: str = INPUT.upper();
+    const SMALL: str = INPUT.lower();
+    fn main() {
+      assert(INPUT.upper() == CAPS);
+      assert(INPUT.lower() == SMALL);
+      println(INPUT.len());
+    }
+    "#,
+  );
+  expect(&source, "2224128\n");
+}

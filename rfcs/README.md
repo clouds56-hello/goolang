@@ -50,4 +50,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0029](0029-related-literals.md) | Inferring related data literals | Implemented |
 | [0030](0030-enumerate-zip.md) | Enumerating and combining iterables | Implemented |
 | [0031](0031-scalar-conversion.md) | Character codes and Unicode scalars | Implemented |
-| [0032](0032-case-conversion.md) | Uppercase and lowercase conversion | Proposed |
+| [0032](0032-case-conversion.md) | Uppercase and lowercase conversion | Implemented |

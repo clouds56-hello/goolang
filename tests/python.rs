@@ -586,3 +586,29 @@ for fn, inputs in [
 "#,
   );
 }
+
+#[test]
+fn imported_case_functions_share_tables_and_preserve_native_buffer_types() {
+  check_characters(
+    r#"
+import sys
+native = sys.version_info[:2] == (3, 14)
+assert hasattr(m, "$upper_table") != native
+assert hasattr(m, "$lower_table") != native
+assert m.capitals("Straße") == "STRASSE"
+assert m.small("İ ΟΣ \u1c89Σ AΣ\u1c8a") == "i\u0307 ος \u1c8aς aσ\u1c8a"
+raw = bytes(range(256))
+data = bytearray(raw)
+view = memoryview(data)[1:]
+caps = m.raw_caps(raw)
+small = m.array_small(data)
+saved = m.view_caps(view)
+assert type(caps) is bytes and caps == raw.upper()
+assert type(small) is bytearray and small == data.lower()
+assert type(saved) is bytes and saved == caps[1:]
+assert bytes(data) == raw
+data[1] = 250
+assert small[1] == saved[0] == 1
+"#,
+  );
+}

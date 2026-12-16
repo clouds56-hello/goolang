@@ -40,6 +40,7 @@ struct Layout {
   helpers: BTreeMap<Helper, u32>,
   first_user: u32,
   indirect: bool,
+  unicode_tables: bool,
   table_base: u32,
   static_start: i32,
   runtime: BTreeMap<String, u32>,
@@ -69,7 +70,14 @@ impl Layout {
     }
     // Function index zero is reserved for fd_write when present.
     let wasi = needed.contains(&Helper::Write);
-    let mut runtime = managed::runtime(wasi, needed.contains(&Helper::Eval))?;
+    let variant = if layout.unicode_tables {
+      managed::Variant::Unicode
+    } else if needed.contains(&Helper::Eval) {
+      managed::Variant::Values
+    } else {
+      managed::Variant::Core
+    };
+    let mut runtime = managed::runtime(wasi, variant)?;
     let mut index = u32::from(wasi) + runtime.functions.len();
     // Rust's allocator owns the original memory and any pages it grows.
     // Reserve extra pages between the two for immutable package literals.
@@ -127,7 +135,13 @@ impl Layout {
             self.intern(value);
             continue;
           }
-          Op::Apply(..) | Op::Keyed(..) | Op::Sequence(..) | Op::Text(..) => Helper::Eval,
+          Op::Apply(primitive, ..) => {
+            use goo_runtime::{Kind, Operation};
+            self.unicode_tables |= primitive.lhs == Kind::Str
+              && matches!(primitive.op, Operation::Upper | Operation::Lower);
+            Helper::Eval
+          }
+          Op::Keyed(..) | Op::Sequence(..) | Op::Text(..) => Helper::Eval,
           Op::BytesFromList(_) => Helper::Bytes,
           Op::ListWithCapacity(_) => Helper::List,
           Op::GrowList(..) => Helper::GrowList,

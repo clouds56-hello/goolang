@@ -1336,3 +1336,32 @@ fn character_code_types_arities_and_constant_diagnostics() {
     );
   }
 }
+
+#[test]
+fn case_methods_validate_inputs_and_constant_byte_lengths() {
+  for (source, expected) in [
+    ("fn f() { upper(); }", "expected 1 argument, found 0"),
+    (
+      r#"fn f() { "a".lower(1); }"#,
+      "expected 1 argument, found 2",
+    ),
+    ("fn f() { lower(7); }", "invalid operand for Lower: i32"),
+    ("fn f() { upper([0]); }", "invalid operand for Upper: [i32]"),
+    (
+      r#"const X: str = b"a".upper();"#,
+      "expected str, found bytes",
+    ),
+    (
+      r#"const X: str = ("İ" * 5592406).lower();"#,
+      "scalar value exceeds the resource limit in constant",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source}: {}",
+      pkg.render(&err)
+    );
+  }
+}

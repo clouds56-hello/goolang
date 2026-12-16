@@ -1,0 +1,46 @@
+// Spreadsheet column names use ASCII letters. Headings can use any script.
+const A: i32 = ord("A");
+const Z: i32 = ord("Z");
+
+fn column_number(label: bytes) -> Option<int> {
+  if label.len() == 0 { return Option::None; }
+  let mut n = 0n;
+  for code in label.upper() {
+    if code < A || code > Z { return Option::None; }
+    n = n * 26 + (code - A + 1);
+  }
+  Option::Some(n)
+}
+
+fn column_name(number: int) -> str {
+  let mut n = number;
+  let mut name = "";
+  while n > 0 {
+    n -= 1;
+    name = chr(A + n % 26) + name;
+    n = floor_div(n, 26);
+  }
+  name
+}
+
+fn main() {
+  for (label, heading) in [(b"a", "Straße"), (b"z", "東京"), (b"aA", "κόσμος")] {
+    let Option::Some(n) = column_number(label) else { continue; };
+    println(f"{column_name(n)} ({n})", heading.upper());
+  }
+}
+
+#[test]
+fn round_trip_column_boundaries() {
+  for n in [1n, 26n, 27n, 52n, 702n, 703n, 1n << 80] {
+    assert(column_number(column_name(n).encode()) == Option::Some(n));
+  }
+  assert(column_name(703) == "AAA");
+}
+
+#[test]
+fn reject_non_ascii_column_names() {
+  for label in [b"", b"A1", b" A", "ß".encode()] {
+    assert(column_number(label) == Option::None);
+  }
+}

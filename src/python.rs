@@ -103,6 +103,7 @@ fn emit_module(
     module.link_complex_helpers(&f)?;
     module.link_decimal_digits(&f);
     module.link_text_escapes(&f);
+    module.link_case_tables(&f)?;
     module.define(&internal, f.finish()?);
     if function.public || program.entry == Some(id) {
       module.define(&function.name, wrapper(function, &internal, version)?);

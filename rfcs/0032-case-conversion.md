@@ -1,6 +1,6 @@
 # RFC 0032 · Uppercase and lowercase conversion
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Text and binary methods](0021-text-methods.md), [character codes](0031-scalar-conversion.md), [scalar expansion](0012-scalar-expansion.md)
 
@@ -53,3 +53,9 @@ These are ordinary built-ins. Existing functions and callable record fields keep
 ## Verification
 
 Run the guide and compare every scalar's full mappings, including expansions and newer assignments. Check sigma at boundaries, across ignorable runs, next to newly cased characters and in consecutive occurrences. Cover every byte value, saved views, exact and excessive resource limits, constants, public functions, diagnostics and package permutations on both targets.
+
+## Decision and evidence
+
+The [shared evaluator](../runtime/src/casing.rs) uses [Unicode 16.0 character mappings](https://docs.rs/unicode-case-mapping/1.0.0/src/unicode_case_mapping/lib.rs.html) compressed into regular runs and expansions. The [Wasm linker](../src/wasm/mod.rs) includes those tables for reachable text operations. The [CPython emitter](../src/python/emit/casing.rs) uses the same mappings on the older bytecode targets and native methods on 3.14. The two disjoint character classes give case-ignorable characters priority during context checks.
+
+The [conformance tests](../tests/conformance/characters.rs) compare folded and dynamic conversions for all 1,112,064 scalars. They include Greek, combining marks, Unicode 16 additions, ASCII and UTF-8 size boundaries. The [Wasm](../tests/wasm.rs) and [Python](../tests/python.rs) host tests cover native result types, retained data and selective table linking. The [spreadsheet example](../examples/columns.goo) shows why byte and text labels need different rules.

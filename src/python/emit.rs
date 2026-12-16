@@ -1,3 +1,4 @@
+mod casing;
 mod complex;
 mod limits;
 use super::*;
@@ -478,13 +479,18 @@ impl Builder {
         self.load(b.unwrap());
         self.asm.op(Call, 1);
       }
-      Conjugate | Encode | Decode | Hex => {
+      Upper | Lower if primitive.lhs == Kind::Str && self.asm.version != Version::Py314 => {
+        self.unicode_case(a, op == Upper);
+      }
+      Conjugate | Encode | Decode | Hex | Upper | Lower => {
         self.callable(|f| {
           f.load(a);
           f.attr(match op {
             Encode => "encode",
             Decode => "decode",
             Hex => "hex",
+            Upper => "upper",
+            Lower => "lower",
             _ => "conjugate",
           });
         });

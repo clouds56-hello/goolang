@@ -7,6 +7,7 @@ description = "Goolang shared value semantics and embedded wasm32 runtime"
 
 [features]
 primitives = []
+unicode = ["primitives"]
 
 [dependencies]
 memchr = { version = "2", default-features = false }
@@ -17,6 +18,8 @@ num-traits = "0.2"
 ryu = "1"
 
 [build-dependencies]
+regex-syntax = { version = "=0.8.10", default-features = false, features = ["std", "unicode-bool"] }
+unicode-case-mapping = "=1.0.0"
 unicode-general-category = "=1.1.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

@@ -74,6 +74,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | --- | --- | --- |
 | [Hello](examples/hello.goo) | `goo run examples/hello.goo` | A single source file |
 | [Patterns](examples/patterns.goo) | `goo run examples/patterns.goo` | Read events until a marker and skip missing measurements |
+| [Columns](examples/columns.goo) | `goo run examples/columns.goo` | Convert spreadsheet labels and uppercase headings in several scripts |
 | [Records](examples/records.goo) | `goo run examples/records.goo` | Split a binary packet and clean its UTF-8 labels |
 | [Sequences](examples/sequences.goo) | `goo run examples/sequences.goo` | Keep a view of a packet, edit a byte and sum a descending range |
 | [Playlist](examples/playlist.goo) | `goo run examples/playlist.goo` | Pair titles with durations and keep track numbers when filtering |
