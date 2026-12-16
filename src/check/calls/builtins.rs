@@ -3,7 +3,7 @@ use super::*;
 impl Builder<'_, '_> {
   pub(super) fn builtin(name: &str) -> bool {
     primitives::builtin(name).is_some()
-      || primitives::extremum(name).is_some()
+      || primitives::ordering(name)
       || goo_runtime::TextMethod::named(name).is_some()
       || matches!(
         name,

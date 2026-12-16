@@ -149,6 +149,18 @@ impl Codegen<'_> {
       Op::Scalar(value) => {
         w.i32_const(self.layout.literals[value]);
       }
+      Op::Sorted {
+        items,
+        keys,
+        kind,
+        reverse,
+      } => {
+        w.i32_const(kind.sort_code() as i32)
+          .local_get(*items)
+          .local_get(keys.unwrap_or(*items))
+          .local_get(*reverse)
+          .call(helpers[&Helper::Eval]);
+      }
       Op::Apply(_, a, b) | Op::Keyed(_, _, a, b) => {
         let operation = match op {
           Op::Apply(primitive, ..) => primitive.encode(),

@@ -1415,3 +1415,39 @@ fn extrema_diagnose_invalid_keys_and_call_shapes() {
     );
   }
 }
+
+#[test]
+fn sorting_requires_a_valid_key_direction_and_arity() {
+  for (body, expected) in [
+    ("sorted();", "sorted needs an input"),
+    ("sorted(42);", "expected a sequence, found i32"),
+    ("sorted_by([1]);", "sorted_by expects 2 or 3 arguments"),
+    ("[1].sorted(1);", "expected bool, found i32"),
+    ("sorted_by([1], x => x, 1);", "expected bool, found i32"),
+    (
+      "sorted_by([1], x => x, true, false);",
+      "sorted_by expects 2 or 3 arguments",
+    ),
+    (
+      "sorted([(1, 2)]);",
+      "(i32, i32) is not an orderable scalar key",
+    ),
+    ("sorted([1j]);", "complex is not an orderable scalar key"),
+    (
+      "sorted_by([4], n => [n]);",
+      "[i32] is not an orderable scalar key",
+    ),
+    (
+      "[1, 2].sorted_by((a, b) => a > b);",
+      "expected 1 argument, found 2",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+}

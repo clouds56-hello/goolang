@@ -161,3 +161,143 @@ fn extrema_track_earliest_indexes_across_repeated_traversals() {
     &expected,
   );
 }
+
+#[test]
+fn sorting_guide() {
+  super::expect_guide(include_str!("../../rfcs/0034-stable-sorting.md"));
+}
+
+#[test]
+fn stable_sorting_handles_signed_zeros_unicode_and_large_keys() {
+  expect(
+    r#"
+    fn main() {
+      let floats = [-0.0, 0.0, -0.0, float("-inf"), float("inf"), 0.0, 3.0, -3.0];
+      println(floats.sorted());
+      println(floats.sorted(true));
+      println([true, false, true].sorted(), sorted([None, None]), b"ZAABA".sorted());
+      let huge = 1n << 110;
+      let big = [huge, -4, 0, huge / 2.0 |> int, -huge];
+      assert(big.sorted() == [-huge, -4, 0, huge >> 1, huge]);
+      assert(big.sorted(true) == [huge, huge >> 1, 0, -4, -huge]);
+      let words = ["海", "🍒", "B", "aa", "A", "a", ""];
+      println(words.sorted(), words.sorted_by(s => s.lower(), true));
+      let arrays: [bytearray] = sorted([b"high", b"low", b"abc"]);
+      let views = [memoryview(b"Z"), memoryview(bytearray(b"A")), memoryview(b"A")].sorted();
+      println(arrays, views.map(m => m.readonly));
+      println({"B": 20, "A": 10}.sorted(), {2, 3, 4}.sorted(true));
+      println(zip("xyz", range(2147483647)).sorted_by(p => p.1, true));
+      println(memoryview(b"Hello").sorted(), bytearray(b"NaN").sorted(true));
+    }
+    "#,
+    concat!(
+      "[-inf, -3.0, -0.0, 0.0, -0.0, 0.0, 3.0, inf]\n",
+      "[inf, 3.0, -0.0, 0.0, -0.0, 0.0, -3.0, -inf]\n",
+      "[false, true, true] [None, None] [65, 65, 65, 66, 90]\n",
+      "[\"\", \"A\", \"B\", \"a\", \"aa\", \"海\", \"🍒\"] [\"🍒\", \"海\", \"B\", \"aa\", \"A\", \"a\", \"\"]\n",
+      "[bytearray(b'abc'), bytearray(b'high'), bytearray(b'low')] [false, true, true]\n",
+      "[\"A\", \"B\"] [4, 3, 2]\n[(\"z\", 2), (\"y\", 1), (\"x\", 0)]\n",
+      "[72, 101, 108, 108, 111] [97, 78, 78]\n",
+    ),
+  );
+}
+
+#[test]
+fn sorting_evaluates_all_arguments_then_each_key_once() {
+  expect(
+    r#"
+    fn source(xs: [i32]) -> [i32] { print("source"); xs }
+    fn selector() -> (i32) => i32 {
+      print("key");
+      x => { print(x); x % 2 }
+    }
+    fn direction() -> bool { print("rev"); true }
+    fn ranking<T>(xs: [T], key: (T) => str) -> [T] { xs.sorted_by(key) }
+    fn main() {
+      let hand = [3, 5, 2, 1, 4];
+      let win = source(hand).sorted_by(selector(), direction());
+      println("=", win, hand);
+      let empty: [i32] = sorted_by([], selector(), direction());
+      let typed: [int] | None = [] |> sorted;
+      println("=", empty, typed);
+      let groups = [[], sorted("茶b")];
+      println(groups);
+      let funcs = [() => 3, () => 4, () => 2].sorted_by(f => f());
+      println(funcs[0](), funcs[1](), funcs[2]());
+      let marks = ["z", "A", "Z", "b"];
+      println(ranking(marks, s => s.lower()));
+      println(marks.sorted_by(s => None, true));
+      let mut source = [1, 3, 2];
+      let result = source |> sorted({ source = [9]; true });
+      println(result, source);
+    }
+    "#,
+    concat!(
+      "sourcekeyrev35214= [3, 5, 1, 2, 4] [3, 5, 2, 1, 4]\n",
+      "keyrev= [] []\n[[], [\"b\", \"茶\"]]\n2 3 4\n",
+      "[\"A\", \"b\", \"z\", \"Z\"]\n[\"z\", \"A\", \"Z\", \"b\"]\n[3, 2, 1] [9]\n",
+    ),
+  );
+}
+
+#[test]
+fn sorting_preserves_shadowed_names() {
+  expect(
+    r#"
+    struct Actions { sorted_by: (str) => str }
+    fn main() {
+      let actions = Actions { sorted_by: s => s + "!" };
+      let sorted_by = (x: i32) => x * 3;
+      println([1, 2].sorted(), sorted_by(5), actions.sorted_by("ok"));
+      println([4, 1, 3].sorted_by(n => n));
+    }
+    pub fn sorted(xs: [i32]) -> i32 { xs.sum() }
+    pub fn map(n: i32) -> i32 { 1 - n }
+    "#,
+    "3 15 ok!\n[1, 3, 4]\n",
+  );
+}
+
+#[test]
+fn sorted_rejects_nan_in_singletons_and_before_later_effects() {
+  for (expr, output) in [
+    (r#"[float("nan")].sorted()"#, ""),
+    (r#"sorted([1.0, float("nan")], true)"#, ""),
+    (
+      r#"[3, 2, 1].sorted_by(n => { print(n); float("nan") })"#,
+      "3",
+    ),
+  ] {
+    for result in run(&format!("fn main() {{ println({expr}); }}")) {
+      assert!(!result.status.success(), "{expr}");
+      assert_eq!(String::from_utf8(result.stdout).unwrap(), output, "{expr}");
+    }
+  }
+}
+
+#[test]
+fn stable_ties_and_wide_keyword_constant_indexes() {
+  let numbers: Vec<_> = (0..512).rev().collect();
+  let program = format!(
+    r#"
+    fn main() {{
+      let values = {numbers:?};
+      let xs = values.sorted(true);
+      let small = xs.sorted_by(n => n % 13);
+      let large = xs.sorted_by(n => str(n % 5), true);
+      let binary = xs.sorted_by(n => bytes([n % 7]));
+      println(small);
+      println(large);
+      println(binary);
+      assert(values == xs);
+    }}
+    "#
+  );
+  let mut small = numbers.clone();
+  let mut large = numbers.clone();
+  let mut binary = numbers;
+  small.sort_by_key(|&n| n % 13);
+  large.sort_by_key(|&n| std::cmp::Reverse(n % 5));
+  binary.sort_by_key(|&n| n % 7);
+  expect(&program, &format!("{small:?}\n{large:?}\n{binary:?}\n"));
+}

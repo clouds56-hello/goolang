@@ -33,6 +33,64 @@ fn ordered(kind: Kind, word: u32) -> Option<S> {
   }
 }
 
+// Both input lists stay rooted in the caller while the traced result is
+// registered. Only the original item words are copied to the new list.
+pub(super) fn sort(kind: Kind, items: u32, keys: u32, reverse: bool) -> Option<u32> {
+  let count = load(items);
+  if count != load(keys) {
+    return None;
+  }
+  let mut out = Vec::with_capacity(1 + count as usize);
+  out.push(count);
+  if matches!(kind, Kind::I32 | Kind::Bool) {
+    out.extend(0..count);
+    let key = |i| entry(keys, i) as i32;
+    out[1..].sort_by(|&a, &b| {
+      let order = key(a).cmp(&key(b));
+      if reverse { order.reverse() } else { order }
+    });
+    for row in &mut out[1..] {
+      *row = entry(items, *row);
+    }
+  } else {
+    // Decode each distinct address once. Equal values at different
+    // addresses still belong to the same group, even for signed zeros.
+    let mut addresses = BTreeMap::new();
+    let mut groups = BTreeMap::new();
+    let mut offsets = Vec::new();
+    let mut rows = Vec::with_capacity(count as usize);
+    for row in 0..count {
+      let word = entry(keys, row);
+      let slot = if let Some(&slot) = addresses.get(&word) {
+        slot
+      } else {
+        let slot = *groups.entry(ordered(kind, word)?).or_insert_with(|| {
+          offsets.push(0);
+          offsets.len() - 1
+        });
+        addresses.insert(word, slot);
+        slot
+      };
+      offsets[slot] += 1;
+      rows.push(slot);
+    }
+    // Turn counts into starting positions in key order. Always fill
+    // each group from left to right, including in descending order.
+    let mut end = 0;
+    for slot in groups.into_values() {
+      let start = end;
+      end += offsets[slot];
+      offsets[slot] = if reverse { rows.len() - end } else { start };
+    }
+    out.resize(rows.len() + 1, 0);
+    for (row, slot) in rows.into_iter().enumerate() {
+      out[1 + offsets[slot]] = entry(items, row as u32);
+      offsets[slot] += 1;
+    }
+  }
+  Some(heap::traced(out, vec![]))
+}
+
 impl Table {
   fn key_at(self, item: u32) -> Option<S> {
     ordered(

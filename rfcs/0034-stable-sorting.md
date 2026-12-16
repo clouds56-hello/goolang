@@ -1,6 +1,6 @@
 # RFC 0034 · Stable sorting
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Comprehensions](0023-comprehensions.md), [traversal](0030-enumerate-zip.md), [selecting extrema](0033-extrema.md)
 
@@ -55,3 +55,7 @@ No new syntax, types or host entry points are required. Previously declared func
 ## Verification
 
 Test both directions with repeated keys, signed zero, large integers, leading and trailing equal runs, Unicode, dictionaries, sets, byte arrays and views, call effects, generic records, closures, invalid keys, empty inputs and saved snapshots. Compare with a separate stable ordering reference. Check public host calls, GC, package permutations, binary reproducibility and all supported targets.
+
+## Decision and evidence
+
+Keep sorted values in ordinary lists and use the same order as selection. The [execution tests](../tests/conformance/ordering.rs) compare stable order in both directions with a Rust reference and check callbacks, signed zero, Unicode, snapshots and large constant tables. The [Wasm tests](../tests/wasm.rs) sort 20,000 rows and bound memory for repeated 64 KiB keys. The [Python tests](../tests/python.rs) compare with native stable sorting on host lists. Both retain input order within each group. The [leaderboard](../examples/leaderboard.goo) demonstrates the combination of `max`, `if let`, `sorted_by` and `enumerate`.

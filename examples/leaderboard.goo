@@ -1,0 +1,37 @@
+struct Player {
+  name: str,
+  scores: [i32],
+}
+
+fn board(players: [Player]) -> [str] {
+  let rows = [(name, score)
+    for Player { name, scores } in players
+    if let Option::Some(score) = scores.max()];
+  let ranked = rows.sorted_by(row => row.1, true);
+  [f"{place}. {name} — {score}" for (place, (name, score)) in ranked.enumerate(1)]
+}
+
+fn main() {
+  let players = [
+    Player { name: "Jo", scores: [4, 8, 7] },
+    Player { name: "Kai", scores: [] },
+    Player { name: "梅", scores: [9, 6] },
+    Player { name: "Ada", scores: [5, 9] },
+  ];
+  for line in board(players) { println(line); }
+}
+
+#[test]
+fn tied_scores_keep_registration_order() {
+  let players = [
+    Player { name: "Z", scores: [-1, -4] },
+    Player { name: "A", scores: [-1] },
+  ];
+  assert(board(players) == ["1. Z — -1", "2. A — -1"]);
+}
+
+#[test]
+fn no_scores_means_no_rows() {
+  assert(board([]).len() == 0);
+  assert(board([Player { name: "P", scores: [] }]).len() == 0);
+}

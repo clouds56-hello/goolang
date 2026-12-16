@@ -52,4 +52,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0031](0031-scalar-conversion.md) | Character codes and Unicode scalars | Implemented |
 | [0032](0032-case-conversion.md) | Uppercase and lowercase conversion | Implemented |
 | [0033](0033-extrema.md) | Selecting minima and maxima | Implemented |
-| [0034](0034-stable-sorting.md) | Stable sorting | Proposed |
+| [0034](0034-stable-sorting.md) | Stable sorting | Implemented |

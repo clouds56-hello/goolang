@@ -91,6 +91,11 @@ fn bundled_programs() {
     "columns.goo",
     "A (1) STRASSE\nZ (26) 東京\nAA (27) ΚΌΣΜΟΣ\n",
   );
+  both(
+    &root,
+    "leaderboard.goo",
+    "1. 梅 — 9\n2. Ada — 9\n3. Jo — 8\n",
+  );
   both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(
     &root,
@@ -323,6 +328,7 @@ fn library_and_rfc_tests() {
     "patterns.goo",
     "playlist.goo",
     "columns.goo",
+    "leaderboard.goo",
     "invoice",
   ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));

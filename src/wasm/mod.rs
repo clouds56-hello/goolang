@@ -141,7 +141,7 @@ impl Layout {
               && matches!(primitive.op, Operation::Upper | Operation::Lower);
             Helper::Eval
           }
-          Op::Keyed(..) | Op::Sequence(..) | Op::Text(..) => Helper::Eval,
+          Op::Keyed(..) | Op::Sequence(..) | Op::Text(..) | Op::Sorted { .. } => Helper::Eval,
           Op::BytesFromList(_) => Helper::Bytes,
           Op::ListWithCapacity(_) => Helper::List,
           Op::GrowList(..) => Helper::GrowList,

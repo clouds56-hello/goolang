@@ -58,6 +58,13 @@ pub enum Op {
   BytesFromList(Reg),
   Keyed(goo_runtime::Table, goo_runtime::Access, Reg, Option<Reg>),
   Entries(goo_runtime::Collection, Reg),
+  /// Optional parallel keys have already been evaluated in input order.
+  Sorted {
+    items: Reg,
+    keys: Option<Reg>,
+    kind: goo_runtime::Kind,
+    reverse: Reg,
+  },
   Sequence(goo_runtime::Sequence, Vec<Reg>),
   Text(goo_runtime::Text, Vec<Reg>),
   Copy(Reg),

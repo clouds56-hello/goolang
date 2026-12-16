@@ -10,3 +10,21 @@ pub fn bounds(n: i32) -> (Option<i32>, Option<i32>) {
   let values = range(n);
   (min(values), max(values))
 }
+
+pub fn ranked(scores: [i32], reverse: bool) -> [(i32, i32)] {
+  scores.enumerate().sorted_by(row => row.1, reverse)
+}
+
+pub fn by_length(words: [str]) -> [str] {
+  words.sorted_by(word => word.len())
+}
+
+pub fn sort_numbers(values: [float], reverse: bool) -> [float] {
+  values.sorted(reverse)
+}
+
+pub fn shared_keys(n: i32) -> [i32] {
+  let large = "x" * 65536;
+  let choices = [large + "z", large + "a"];
+  range(n).sorted_by(i => choices[i % 2])
+}

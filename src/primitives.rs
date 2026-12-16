@@ -43,6 +43,10 @@ impl Unary {
   }
 }
 
+pub(crate) fn ordering(name: &str) -> bool {
+  matches!(name, "sorted" | "sorted_by") || extremum(name).is_some()
+}
+
 pub(crate) fn extremum(name: &str) -> Option<(Binary, bool)> {
   match name {
     "min" => Some((Binary::Lt, false)),

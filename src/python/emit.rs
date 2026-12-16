@@ -172,6 +172,12 @@ impl Builder {
         self.pair(*source, key.unwrap());
         self.asm.op(BinarySubscript, 0);
       }
+      Op::Sorted {
+        items,
+        keys,
+        reverse,
+        ..
+      } => self.sorted(*items, *keys, *reverse),
       Op::Entries(Collection::Dict, source) => {
         self.global("$list", true);
         self.callable(|f| {
@@ -358,6 +364,34 @@ impl Builder {
         self.asm.op(Call, 2);
         self.asm.op(BinarySubscript, 0);
       }
+    }
+  }
+
+  fn sorted(&mut self, items: Reg, keys: Option<Reg>, reverse: Reg) {
+    if let Some(keys) = keys {
+      // Sort indices by their already evaluated keys. Equal keys never
+      // compare payloads. Map the stable permutation back to the items.
+      self.global("$list", true);
+      self.global("$map", true);
+      self.load(items);
+      self.attr("__getitem__");
+      self.global("$sorted", true);
+      self.global("$range", true);
+      self.global("$len", true);
+      self.load(items);
+      self.asm.op(Call, 1);
+      self.asm.op(Call, 1);
+      self.load(keys);
+      self.attr("__getitem__");
+      self.load(reverse);
+      self.keyword_call(3, &["key", "reverse"]);
+      self.asm.op(Call, 2);
+      self.asm.op(Call, 1);
+    } else {
+      self.global("$sorted", true);
+      self.load(items);
+      self.load(reverse);
+      self.keyword_call(2, &["reverse"]);
     }
   }
 

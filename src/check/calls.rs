@@ -187,9 +187,9 @@ impl Builder<'_, '_> {
             .map(Input::Value);
         }
         let method = matches!(callee.value, E::Field(..));
-        if primitives::extremum(&name.value).is_some() {
+        if primitives::ordering(&name.value) {
           return self
-            .extremum_call(name, method, prefix, args, expected, span)
+            .ordering_call(name, method, prefix, args, expected, span)
             .map(Input::Value);
         }
         if matches!(name.value.as_str(), "enumerate" | "zip") {

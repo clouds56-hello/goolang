@@ -246,10 +246,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           Ty::Enum("Option".into(), vec![item])
         }
         E::Field(base, name)
-          if primitives::extremum(&name.value).is_some()
-            && self.builder.env.overloads(name).is_none() =>
+          if primitives::ordering(&name.value) && self.builder.env.overloads(name).is_none() =>
         {
-          self.extremum(name, base, args, locals)?
+          self.ordering(name, base, args, locals)?
         }
         E::Field(base, name) if args.is_empty() && self.builder.env.overloads(name).is_none() => {
           self.unary_builtin(name, base, locals)?
@@ -281,16 +280,16 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(self.builder.env.constant(name)?.kind().into())
   }
 
-  fn extremum(
+  fn ordering(
     &mut self,
     name: &Ident,
     first: &Expr,
     rest: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
-    let (_, by_key) = primitives::extremum(&name.value)?;
+    let selection = primitives::extremum(&name.value);
     let source = self.expr(first, locals)?;
-    if !by_key && !rest.is_empty() {
+    if matches!(selection, Some((_, false))) && !rest.is_empty() {
       return (source.scalar().is_some() || matches!(source, Ty::ByteArray | Ty::MemoryView))
         .then_some(source);
     }
@@ -298,7 +297,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       Ty::Set(key, _) | Ty::Dict(key, _) => *key,
       other => Self::indexed(other)?,
     };
-    Some(Ty::Enum("Option".into(), vec![elem]))
+    Some(if selection.is_some() {
+      Ty::Enum("Option".into(), vec![elem])
+    } else {
+      Ty::list(elem)
+    })
   }
 
   fn unary_builtin(&mut self, name: &Ident, arg: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
@@ -360,9 +363,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return Some(Ty::I32);
     }
     if let [first, rest @ ..] = args
-      && primitives::extremum(&name.value).is_some()
+      && primitives::ordering(&name.value)
     {
-      return self.extremum(name, first, rest, Some(locals));
+      return self.ordering(name, first, rest, Some(locals));
     }
     if let [arg] = args {
       return self.unary_builtin(name, arg, Some(locals));

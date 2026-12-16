@@ -13,6 +13,7 @@ pub(super) enum Literal {
   Complex(u64, u64),
   Bytes(Vec<u8>),
   Text(String),
+  Keywords(&'static [&'static str]),
 }
 
 pub(super) enum Constant {
@@ -109,6 +110,12 @@ impl Writer {
         }
         Constant::Data(Literal::Bytes(bytes)) => self.bytes(bytes)?,
         Constant::Data(Literal::Text(s)) => self.text(s)?,
+        Constant::Data(Literal::Keywords(names)) => {
+          self.header(b'(', names.len())?;
+          for name in *names {
+            self.text(name)?;
+          }
+        }
         Constant::Function(func) => self.code(func)?,
       }
     }

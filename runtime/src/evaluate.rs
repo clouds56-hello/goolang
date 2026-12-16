@@ -47,6 +47,9 @@ fn read(ty: Kind, word: u32) -> Option<S> {
 }
 
 fn evaluate(operation: u32, a: u32, b: u32, c: u32) -> Option<u32> {
+  if let Some(kind) = Kind::sort_key(operation) {
+    return table::sort(kind, a, b, c != 0);
+  }
   if let Some(seq) = Sequence::from_code(operation) {
     return sequence::evaluate(seq, a, b, c);
   }

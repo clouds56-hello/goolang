@@ -60,6 +60,7 @@ fn emit_module(
     "set",
     "frozenset",
     "sorted",
+    "map",
     "getattr",
     "int",
     "len",
@@ -258,6 +259,17 @@ impl Builder {
     load(self);
     if !first {
       self.asm.op(PushNull, 0);
+    }
+  }
+
+  fn keyword_call(&mut self, argc: u32, names: &'static [&'static str]) {
+    let keywords = self.constant(Literal::Keywords(names));
+    if self.asm.version == Version::Py312 {
+      self.asm.op(KwNames, keywords);
+      self.asm.op(Call, argc);
+    } else {
+      self.asm.op(LoadConst, keywords);
+      self.asm.op(CallKw, argc);
     }
   }
 

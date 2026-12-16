@@ -1,10 +1,10 @@
-//! Stable selection. Only the winning item and its normalized key need to
-//! survive the next iteration, even for composed traversals.
+//! Stable extrema and sorting share input resolution and comparison keys.
+//! Selectors keep one winner. Sorts evaluate a parallel key list once.
 
 use super::*;
 
 impl Builder<'_, '_> {
-  pub(super) fn extremum_call(
+  pub(super) fn ordering_call(
     &mut self,
     name: &Ident,
     method: bool,
@@ -13,7 +13,7 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
-    let (compare, by_key) = primitives::extremum(&name.value).unwrap();
+    let selection = primitives::extremum(&name.value);
     let (first, rest) = if let Some(receiver) = prefix {
       (receiver, args)
     } else {
@@ -21,14 +21,15 @@ impl Builder<'_, '_> {
         .split_first()
         .ok_or_else(|| span.error(format!("{} needs an input", name.value)))?
     };
-    let explicit = !by_key && !rest.is_empty();
+    let explicit = matches!(selection, Some((_, false))) && !rest.is_empty();
     let input = if explicit {
       // Preserve literal context without coercing an unrelated record
       // receiver before resolving a possible callable field.
       Input::Value(self.lower_expr(first, expected, false)?)
     } else {
       let hint = context::unique(expected, |ty| match ty {
-        Ty::Enum(key, params) if key == "Option" => params.first(),
+        Ty::Enum(key, params) if selection.is_some() && key == "Option" => params.first(),
+        Ty::List(elem) if selection.is_none() => Some(elem.as_ref()),
         _ => None,
       });
       self.input(first, hint)?
@@ -39,6 +40,9 @@ impl Builder<'_, '_> {
     {
       return self.invoke(field, vec![], name.span, None, args, span);
     }
+    let Some((compare, by_key)) = selection else {
+      return self.sorted(input, name, rest, span);
+    };
     if explicit {
       let Input::Value(value) = input else {
         unreachable!()
@@ -146,6 +150,66 @@ impl Builder<'_, '_> {
       ));
     }
     Ok(result)
+  }
+
+  fn sorted(&mut self, input: Input, name: &Ident, rest: &[Expr], span: Span) -> Result<Value> {
+    let by_key = name.value == "sorted_by";
+    let required = usize::from(by_key);
+    if !(required..=required + 1).contains(&rest.len()) {
+      return Err(span.error(format!(
+        "{} expects {} or {} arguments including the input",
+        name.value,
+        required + 1,
+        required + 2
+      )));
+    }
+    let input = self.materialize(input)?;
+    let items = self.collect_list(input, span)?;
+    let (elem, len) = self.sequence(&items, span)?;
+    let callback = if by_key {
+      Some(self.callback(&rest[0], std::slice::from_ref(&elem), None)?)
+    } else {
+      None
+    };
+    let reverse = if let Some(flag) = rest.get(required) {
+      self.expr(flag, Some(&Ty::Bool))?.reg
+    } else {
+      self.op(Op::Bool(false))
+    };
+
+    let separate =
+      callback.is_some() || matches!(elem, Ty::ByteArray | Ty::MemoryView | Ty::NoneType);
+    let (keys, kind) = if separate {
+      let keys = self.op(Op::ListWithCapacity(len));
+      let kind = self.for_elements(&items, elem, len, |b, item| {
+        let key = match callback {
+          Some((function, ty)) => b.value(ty, Op::Invoke(function, vec![item.reg])),
+          None => item,
+        };
+        let normalized = b.order_key(key, span)?;
+        b.emit(Inst::Push(keys, normalized.reg));
+        Ok(normalized.ty.scalar().unwrap())
+      })?;
+      (Some(keys), kind)
+    } else {
+      let kind = elem.key_kind(span)?;
+      if elem == Ty::Float {
+        self.for_elements(&items, elem, len, |b, value| {
+          b.check_key(kind, value.reg);
+          Ok(())
+        })?;
+      }
+      (None, kind)
+    };
+    Ok(self.value(
+      items.ty,
+      Op::Sorted {
+        items: items.reg,
+        keys,
+        kind,
+        reverse,
+      },
+    ))
   }
 
   fn order_key(&mut self, item: Value, span: Span) -> Result<Value> {

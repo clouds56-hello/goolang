@@ -85,6 +85,18 @@ opcodes!(Operation {
 });
 
 impl Kind {
+  /// Stable sort consumes a list, its key list and a direction flag.
+  pub fn sort_code(self) -> u32 {
+    u32::from_le_bytes([self as u8, 0, 0, 4])
+  }
+
+  pub fn sort_key(word: u32) -> Option<Self> {
+    let [key, 0, 0, 4] = word.to_le_bytes() else {
+      return None;
+    };
+    Self::decode(key)
+  }
+
   pub fn integer(self) -> bool {
     matches!(self, Self::I32 | Self::Int)
   }
@@ -203,7 +215,9 @@ impl Primitive {
   }
 
   pub fn decode(word: u32) -> Option<Self> {
-    let [op, a, b, _] = word.to_le_bytes();
+    let [op, a, b, 0] = word.to_le_bytes() else {
+      return None;
+    };
     Some(Self::new(
       Operation::decode(op)?,
       Kind::decode(a)?,

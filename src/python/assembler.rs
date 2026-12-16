@@ -20,6 +20,8 @@ pub(super) enum Byte {
   BuildList,
   BuildTuple,
   Call,
+  CallKw,
+  KwNames,
   CompareOp,
   ExtendedArg,
   ImportName,
@@ -58,6 +60,8 @@ impl Byte {
       BuildList => [103, 47, 46],
       BuildTuple => [102, 52, 51],
       Call => [171, 53, 52],
+      CallKw => [0, 57, 55],
+      KwNames => [172, 0, 0],
       CompareOp => [107, 58, 56],
       ExtendedArg => [144, 71, 69],
       ImportName => [108, 75, 73],
@@ -85,6 +89,7 @@ impl Byte {
     use Byte::*;
     match self {
       ToBool | Call => 3,
+      CallKw if version == Version::Py314 => 3,
       LoadGlobal => 4,
       LoadAttr => 9,
       JumpBackward | PopJumpIfFalse if version == Version::Py312 => 0,
@@ -100,7 +105,7 @@ impl Byte {
   fn stack(self, arg: u32) -> (u32, u32) {
     use Byte::*;
     match self {
-      ExtendedArg | NotTaken | Resume | JumpBackward | JumpForward => (0, 0),
+      ExtendedArg | KwNames | NotTaken | Resume | JumpBackward | JumpForward => (0, 0),
       PushNull | LoadConst | LoadFastCheck | LoadName => (0, 1),
       LoadGlobal => (0, 1 + (arg & 1)),
       LoadAttr => (1, 1 + (arg & 1)),
@@ -109,6 +114,7 @@ impl Byte {
       BinaryOp | BinarySubscript | CompareOp | IsOp | ImportName => (2, 1),
       BuildList | BuildTuple => (arg, 1),
       Call => (arg + 2, 1),
+      CallKw => (arg + 3, 1),
       ListAppend => (arg + 1, arg),
       RaiseVarargs => (arg, 0),
     }

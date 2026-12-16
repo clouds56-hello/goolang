@@ -487,3 +487,26 @@ assert winner == (0, (16, "🌙"))
 "#,
   );
 }
+
+#[test]
+fn imported_sort_functions_are_stable_and_leave_host_lists_unchanged() {
+  check_import(
+    include_str!("fixtures/ordering.goo"),
+    r#"
+import math
+scores = [(n * 37 + n // 97) % 41 - 20 for n in range(20000)]
+before = scores.copy()
+for reverse in (False, True):
+  expected = sorted(enumerate(scores), key=lambda row: row[1], reverse=reverse)
+  assert m.ranked(scores, reverse) == expected
+  assert scores == before
+  floats = [-0.0, 0.0, 1.5, -1.5, 2**65 * 1.0, -0.0, math.inf, -math.inf]
+  ordered = m.sort_numbers(floats, reverse)
+  assert [n.hex() for n in ordered] == [n.hex() for n in sorted(floats, reverse=reverse)]
+words = ["🍉", "海", "first", "a", "e\u0301"]
+assert m.by_length(words) == sorted(words, key=len)
+assert m.by_length([]) == []
+assert m.shared_keys(5000) == list(range(1, 5000, 2)) + list(range(0, 5000, 2))
+"#,
+  );
+}

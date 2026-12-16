@@ -733,3 +733,57 @@ fn extrema_keep_only_the_winner_reachable_after_a_large_traversal() {
     );
   }
 }
+
+#[test]
+fn stable_sorts_preserve_large_rows_and_bound_shared_key_storage() {
+  let binary = binary(include_str!("fixtures/ordering.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      binary.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const start = api.memory.buffer.byteLength
+      const n = 20000
+      const common = api.shared_keys(n)
+      api.goo_collect()
+      assert.equal(word(common), n)
+      assert.equal(api.goo_live(), 1)
+      for (let i = 0; i < n; i++) {
+        assert.equal(word(common + 4 + 4*i), i < n/2 ? i*2 + 1 : (i - n/2)*2)
+      }
+      assert(api.memory.buffer.byteLength - start < 16*1024*1024)
+      api.goo_release(common)
+      api.goo_collect()
+      const values = Array.from({length: n}, (_, i) => (i*37 + Math.floor(i/97)) % 41 - 20)
+      const input = api.goo_alloc(4 + 4*n)
+      new Int32Array(api.memory.buffer, input, n+1).set([n, ...values])
+      // A large host allocation is itself pinned until the next reset.
+      api.goo_collect()
+      const roots = api.goo_live()
+      for (const reverse of [0, 1]) {
+        const ordered = api.ranked(input, reverse)
+        api.goo_collect()
+        assert.equal(word(ordered), n)
+        assert.equal(api.goo_live(), roots + n + 1)
+        const expected = values.map((x, i) => [i, x])
+        expected.sort((a, b) => reverse ? b[1] - a[1] : a[1] - b[1])
+        for (let i = 0; i < n; i++) {
+          const row = word(ordered + 4 + 4*i)
+          assert.equal(word(row), expected[i][0])
+          assert.equal(word(row + 4), expected[i][1])
+          assert.equal(word(input + 4 + 4*i), values[i])
+        }
+        api.goo_release(ordered)
+        api.goo_collect()
+        assert.equal(api.goo_live(), roots)
+      }
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

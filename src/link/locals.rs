@@ -11,6 +11,18 @@ fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
       visit(dest);
       match op {
         Op::Unit | Op::Int(_) | Op::Bool(_) | Op::Str(_) | Op::Scalar(_) => (),
+        Op::Sorted {
+          items,
+          keys,
+          reverse,
+          ..
+        } => {
+          visit(items);
+          if let Some(keys) = keys {
+            visit(keys);
+          }
+          visit(reverse);
+        }
         Op::Apply(_, a, b) | Op::Keyed(_, _, a, b) => {
           visit(a);
           if let Some(b) = b {

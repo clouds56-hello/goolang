@@ -333,6 +333,7 @@ fn main() {
   println(total, values.all(x => x > 0));
   assert(values.max() == Option::Some(7));
   assert(min(4, 2, 6) == 2);
+  assert(values.sorted(true) == [7, 5]);
 }
 
 fn add(n: i32) -> (i32) => i32 { x => x + n }
@@ -353,6 +354,8 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | `min(xs)`, `max(xs)` | First smallest or largest element, wrapped in `Option` |
 | `min_by(xs, key)`, `max_by(xs, key)` | Select the first element with the smallest or largest key |
 | `min(a, b, ...)`, `max(a, b, ...)` | Select one of two or more same-typed values directly |
+| `sorted(xs)`, `sorted(xs, true)` | A new list in ascending or descending order |
+| `sorted_by(xs, key)`, `sorted_by(xs, key, true)` | A new list ordered by the key function, with ties in input order |
 | `append(xs, x)` | Copy a list and append one element |
 | `str(x)` | Display a scalar, collection, tuple, record, enum value or unit |
 | `repr(x)` | Display the nested form of a value, including quotes around strings |
@@ -362,6 +365,8 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 Use `players.max_by(p => p.score)` to keep the player with the highest score. Empty inputs produce `Option::None`. A key function runs once per item, in order. Equal scores keep the first player. `let lowest: Option<int> = min([]);` supplies the element type for an empty list.
 
 Order keys can be numbers other than complex values, booleans, strings, binary sequences or `None`. Compare strings by Unicode scalar and buffers by octet. `false` comes before `true`. NaN fails and both signs of floating-point zero tie. With two or more explicit arguments, `max(8, 5, 10)` produces `10` directly. Scalar calls work in constants. See [RFC 0033](../rfcs/0033-extrema.md).
+
+For a descending leaderboard use `players.sorted_by(p => p.score, true)`. The first player among equal scores stays first, and the original list stays unchanged. All arguments run before any key function calls. Each item supplies one key, even in a singleton list. A string supplies characters, so `"cab".sorted()` produces `["a", "b", "c"]`. See [RFC 0034](../rfcs/0034-stable-sorting.md) and the [leaderboard example](../examples/leaderboard.goo).
 
 `map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
 
