@@ -56,12 +56,11 @@ impl Builder<'_, '_> {
     }
     if by_key {
       arity(span, rest.len() + 1, 2)?;
-    } else if let Input::Value(seq) = &input
-      && seq.ty == Ty::Range
-    {
-      return self.range_extreme(seq, compare);
     }
     let rows = self.prepare_rows(input, first.span)?;
+    if !by_key && let Some(seq) = rows.range() {
+      return self.range_extreme(seq, rows.length, compare);
+    }
     let elem = rows.elem.clone();
     let function = rest
       .first()
@@ -111,8 +110,7 @@ impl Builder<'_, '_> {
     self.optional(seen, elem, |_| Ok(winner))
   }
 
-  fn range_extreme(&mut self, seq: &Value, compare: Binary) -> Result<Value> {
-    let len = self.op(Op::Length(seq.reg));
+  fn range_extreme(&mut self, seq: &Value, len: Reg, compare: Binary) -> Result<Value> {
     let zero = self.op(Op::Int(0));
     let nonempty = self.op(Op::Binary(Binary::Gt, len, zero));
     self.optional(nonempty, Ty::I32, |b| {

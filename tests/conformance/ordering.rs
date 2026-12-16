@@ -49,6 +49,10 @@ fn optional_extrema_follow_sequence_order_and_context() {
       assert(c == Option::Some(bytearray(b"bee")));
       println(a, b, "".min(), max(b""), min(list::<str>()));
       println(min(range(0)), max(range(2147483647)), min(range(2147483647, 0, -5)));
+      assert(range(0).reversed().max() == Option::None);
+      assert(max(reversed(range(2147483647))) == Option::Some(2147483646));
+      assert(range(2147483647, 0, -5).reversed().min() == Option::Some(2));
+      assert(range(4).reversed().max_by(n => 0) == Option::Some(3));
       println(range(-2147483648, 2147483647, 2147483647).max());
       println(min("🦀海月"), max(b"AZ"), bytearray(b"AZ").min(), max(memoryview(b"GoO")));
       println(min({5, 3, 4}), max(frozenset([3, 1])), min({"z": 1, "a": 2}));

@@ -16,6 +16,16 @@ pub(super) struct Rows {
   source: RowSource,
 }
 
+impl Rows {
+  // Reversal preserves the elements of a bare range and their extrema.
+  pub(super) fn range(&self) -> Option<&Value> {
+    match &self.source {
+      RowSource::Sequence(seq, _) if seq.ty == Ty::Range => Some(seq),
+      _ => None,
+    }
+  }
+}
+
 // Keep a newly generated tuple as its component registers until a use
 // actually needs the tuple value. A user-provided element stays intact.
 pub(super) enum Row {
