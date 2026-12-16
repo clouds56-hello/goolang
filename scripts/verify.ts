@@ -68,6 +68,9 @@ if (values.offline) flags.push("--offline");
 if (values.release) flags.push("--release");
 run(["cargo", "fmt", "--check"]);
 run(["cargo", "clippy", ...flags, "--all-targets", "--", "-D", "warnings"]);
+run(["cargo", "doc", ...flags, "--no-deps"], {
+  RUSTDOCFLAGS: [process.env.RUSTDOCFLAGS, "-D warnings"].filter(Boolean).join(" "),
+});
 run(["cargo", "build", ...flags]);
 const interpreters = positionals.length
   ? positionals

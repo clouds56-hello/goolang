@@ -10,6 +10,7 @@ Build from the repository root with a current stable Rust toolchain, Cargo, rust
 cargo build --locked
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo test --locked
 ```
 

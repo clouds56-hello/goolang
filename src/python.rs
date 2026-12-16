@@ -32,7 +32,7 @@ pub fn emit_for(program: &Program, version: Version) -> Result<Vec<u8>> {
 }
 
 /// Assemble all selected tests once. Each invocation supplies a test name
-/// in argv[1] so an exception cannot stop later tests from being run.
+/// in `argv[1]` so an exception cannot stop later tests from being run.
 pub fn emit_tests(suite: &crate::TestSuite, version: Version) -> Result<Vec<u8>> {
   emit_module(&suite.program, version, Some(suite))
 }

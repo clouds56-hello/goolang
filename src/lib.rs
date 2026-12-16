@@ -1,4 +1,21 @@
-//! Goolang's shared compiler frontend.
+//! Compile a complete Goolang package once and emit either binary format.
+//!
+//! Use [`Package::load`] for a manifest, directory or member path. A small
+//! program can also be compiled directly from memory.
+//!
+//! ```
+//! use goolang::{Package, python, wasm};
+//!
+//! let package = Package::single(
+//!   "fn main() { println(square(7)); }\nfn square(n: i32) -> i32 { n * n }",
+//! );
+//! let program = package.check().map_err(|err| package.render(&err))?;
+//! let module = wasm::emit(&program)?;
+//! let bytecode = python::emit_for(&program, python::Version::Py313)?;
+//! assert!(module.starts_with(b"\0asm"));
+//! assert_eq!(&bytecode[2..4], b"\r\n");
+//! # Ok::<(), String>(())
+//! ```
 
 mod diagnostic;
 mod lexer;
