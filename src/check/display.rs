@@ -2,23 +2,78 @@
 //! run the same loops, field projections, union checks and ordering rules.
 
 use super::*;
+use goo_runtime::{Text, TextMethod};
+
+struct Parts {
+  list: Reg,
+  remaining: Reg,
+  separator: &'static str,
+}
 
 impl Builder<'_, '_> {
-  // Each part also consumes a two-byte separator. Credit the first one
-  // up front. Checking while collecting avoids retaining an oversized
-  // rendering of every element of a list of shared strings.
-  fn push_part(&mut self, parts: Reg, remaining: Reg, text: Reg) {
+  // Credit the first separator up front. Checking while collecting avoids
+  // retaining an oversized rendering of many references to shared data.
+  fn parts(&mut self, count: Reg, separator: &'static str) -> Parts {
+    Parts {
+      list: self.op(Op::ListWithCapacity(count)),
+      remaining: self.op(Op::Int(
+        (goo_runtime::MAX_SCALAR_BYTES + separator.len()) as i32,
+      )),
+      separator,
+    }
+  }
+
+  fn push_part(&mut self, parts: &Parts, text: Reg) {
     let size = self.op(Op::Sequence(Sequence::Utf8Size, vec![text]));
-    let left = self.op(Op::Binary(Binary::Sub, remaining, size));
-    let two = self.op(Op::Int(2));
-    let excessive = self.op(Op::Binary(Binary::Lt, left, two));
-    self.emit(Inst::If(
-      excessive,
-      vec![Inst::Trap("collection display exceeds the resource limit")],
-      vec![],
+    let left = self.op(Op::Binary(Binary::Sub, parts.remaining, size));
+    let gap = self.op(Op::Int(parts.separator.len() as i32));
+    let excessive = self.op(Op::Binary(Binary::Lt, left, gap));
+    let message = if parts.separator.is_empty() {
+      "interpolated string exceeds the resource limit"
+    } else {
+      "collection display exceeds the resource limit"
+    };
+    self.emit(Inst::If(excessive, vec![Inst::Trap(message)], vec![]));
+    self.emit(Inst::Set(
+      parts.remaining,
+      Op::Binary(Binary::Sub, left, gap),
     ));
-    self.emit(Inst::Set(remaining, Op::Binary(Binary::Sub, left, two)));
-    self.emit(Inst::Push(parts, text));
+    self.emit(Inst::Push(parts.list, text));
+  }
+
+  fn join_parts(&mut self, parts: Parts) -> Reg {
+    let sep = self.op(Op::Str(parts.separator.into()));
+    let op = Text {
+      method: TextMethod::Join,
+      unicode: true,
+    };
+    self.op(Op::Text(op, vec![sep, parts.list]))
+  }
+
+  pub(super) fn interpolate(&mut self, fields: &[FormatPart]) -> Result<Value> {
+    let count = self.op(Op::Int(fields.len() as i32));
+    let parts = self.parts(count, "");
+    let mut diverges = false;
+    for field in fields {
+      let value = self.expr(&field.value, None)?;
+      if value.ty == Ty::Never {
+        // A block may leave the surrounding function or loop. Check
+        // subsequent expressions but never try to display a missing value.
+        diverges = true;
+        continue;
+      }
+      let text = self.render_value(value, field.quoted, field.value.span)?;
+      if !diverges {
+        self.push_part(&parts, text.reg);
+      }
+    }
+    if diverges {
+      return Ok(Value::never());
+    }
+    Ok(Value {
+      ty: Ty::Str,
+      reg: self.join_parts(parts),
+    })
   }
 
   pub(super) fn render_value(&mut self, v: Value, nested: bool, span: Span) -> Result<Value> {
@@ -46,14 +101,13 @@ impl Builder<'_, '_> {
       Ty::List(_) | Ty::Set(..) | Ty::Dict(..) => self.render_collection(v, span)?,
       Ty::Tuple(fields) => {
         let n = self.op(Op::Int(fields.len() as i32));
-        let parts = self.op(Op::ListWithCapacity(n));
-        let remaining = self.op(Op::Int(goo_runtime::MAX_SCALAR_BYTES as i32 + 2));
+        let parts = self.parts(n, ", ");
         for (i, ty) in fields.iter().enumerate() {
           let field = self.value(ty.clone(), Op::Field(v.reg, i as u32));
           let text = self.render_value(field, true, span)?;
-          self.push_part(parts, remaining, text.reg);
+          self.push_part(&parts, text.reg);
         }
-        let body = self.op(Op::Sequence(Sequence::JoinParts, vec![parts]));
+        let body = self.join_parts(parts);
         self.surround("(", body, if fields.len() == 1 { ",)" } else { ")" })
       }
       Ty::Union(members) => {
@@ -91,8 +145,7 @@ impl Builder<'_, '_> {
       _ => self.entries(&value, span)?,
     };
     let (elem, len) = self.sequence(&rows, span)?;
-    let parts = self.op(Op::ListWithCapacity(len));
-    let remaining = self.op(Op::Int(goo_runtime::MAX_SCALAR_BYTES as i32 + 2));
+    let parts = self.parts(len, ", ");
     self.for_elements(&rows, elem, len, |b, row| {
       let text = if let Ty::Dict(key, val) = &value.ty {
         let k = b.value((**key).clone(), Op::Field(row.reg, 0));
@@ -105,10 +158,10 @@ impl Builder<'_, '_> {
       } else {
         b.render_value(row, true, span)?.reg
       };
-      b.push_part(parts, remaining, text);
+      b.push_part(&parts, text);
       Ok(())
     })?;
-    let body = self.op(Op::Sequence(Sequence::JoinParts, vec![parts]));
+    let body = self.join_parts(parts);
     Ok(match value.ty {
       Ty::List(_) => self.surround("[", body, "]"),
       Ty::Dict(..) => self.surround("{", body, "}"),

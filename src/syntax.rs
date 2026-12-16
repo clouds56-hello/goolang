@@ -133,6 +133,7 @@ pub enum ExprKind {
   Literal(goo_runtime::Scalar),
   Bool(bool),
   Str(String),
+  Interpolate(Vec<FormatPart>),
   Var(Ident),
   Variant(TypePath, Ident),
   Record(TypePath, Vec<(Ident, Expr)>),
@@ -153,6 +154,13 @@ pub enum ExprKind {
   Binary(Binary, Box<Expr>, Box<Expr>),
   Is(Box<Expr>, Type),
   Try(Box<Expr>),
+}
+
+/// Literal fragments are ordinary, unquoted string expressions.
+#[derive(Clone, Debug)]
+pub struct FormatPart {
+  pub value: Expr,
+  pub quoted: bool,
 }
 
 #[derive(Clone, Debug)]

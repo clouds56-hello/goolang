@@ -1,9 +1,9 @@
 fn main() {
   let lines = sample();
   for line in lines {
-    println(line.label, line.quantity);
+    println(f"{line.label} {line.quantity}");
   }
-  println("total cents", total(lines));
+  println(f"total cents {total(lines)}");
 }
 
 #[test]

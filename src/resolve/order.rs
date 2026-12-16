@@ -39,6 +39,9 @@ impl<'a> Dependencies<'a> {
           }
         }
         ExprKind::Unary(_, inner) | ExprKind::Field(inner, _) => work.push(inner),
+        ExprKind::Interpolate(parts) => {
+          work.extend(parts.iter().rev().map(|part| &part.value));
+        }
         ExprKind::Call(callee, args) => {
           work.extend(args);
           if let ExprKind::Field(base, _) = &callee.value {

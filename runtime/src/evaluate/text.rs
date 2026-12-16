@@ -142,7 +142,7 @@ fn replace(raw: &[u8], unicode: bool, old: &[u8], new: &[u8]) -> Option<u32> {
   Some(heap::buffer(&out))
 }
 
-pub(super) fn join(sep: &[u8], list: u32) -> Option<u32> {
+fn join(sep: &[u8], list: u32) -> Option<u32> {
   let mut out = Vec::new();
   for i in 0..load(list) {
     if i > 0 {

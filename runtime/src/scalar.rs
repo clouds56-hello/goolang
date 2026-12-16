@@ -421,7 +421,6 @@ opcodes!(Sequence {
   SliceList,
   RangeText,
   Utf8Size,
-  JoinParts,
 });
 
 impl Sequence {

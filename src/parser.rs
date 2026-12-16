@@ -581,6 +581,7 @@ impl<'s> Parser<'s> {
         self.pos += 1;
         ExprKind::Str(s)
       }
+      Token::FormatStart => self.interpolation()?,
       Token::Literal(v) => {
         self.pos += 1;
         ExprKind::Literal(v)
@@ -691,6 +692,52 @@ impl<'s> Parser<'s> {
       _ => return Err(start.error("expected an expression")),
     };
     Ok(self.since(start).at(kind))
+  }
+
+  fn interpolation(&mut self) -> Result<ExprKind> {
+    self.pos += 1;
+    let mut parts = Vec::new();
+    while self.token() != &Token::FormatEnd {
+      if let Token::Str(part) = self.token() {
+        parts.push(FormatPart {
+          value: self.span().at(ExprKind::Str(part.clone())),
+          quoted: false,
+        });
+        self.pos += 1;
+        continue;
+      }
+      self.expect("{")?;
+      if self.text() == "}" {
+        return Err(
+          self
+            .span()
+            .error("expected an expression in an interpolation field")
+            .help("Write `{{}}` to display a literal pair of braces."),
+        );
+      }
+      let value = self.expr()?;
+      let quoted = self.eat("!");
+      if quoted && !self.eat("r") {
+        return Err(
+          self
+            .span()
+            .error("unsupported interpolation conversion")
+            .help("Use `!r` to display quotes and escapes, or omit the conversion."),
+        );
+      }
+      if self.text() == ":" {
+        return Err(
+          self
+            .span()
+            .error("format specifiers are unsupported")
+            .help("Convert the value inside the expression instead."),
+        );
+      }
+      self.expect("}")?;
+      parts.push(FormatPart { value, quoted });
+    }
+    self.pos += 1;
+    Ok(ExprKind::Interpolate(parts))
   }
 
   fn lambda_ahead(&self) -> bool {

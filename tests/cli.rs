@@ -86,6 +86,7 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(&root, "closures.goo", "42\nsun s\n星 星\n");
   both(&root, "parity/src/math", "true\n");
+  both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(&root, "invoice", "lime 3\npear 2\ntotal cents 825\n");
   both(
     &root,
@@ -330,6 +331,7 @@ fn readme_and_language_guide_examples() {
     "15\n",
     "true\n",
     "2 海 🌙\n",
+    "\"tea\" × 3 = 375 cents\n{tags} [\"green\", \"tea\"]\n",
     "2 8\nblue\ngreen\n",
     "25 positive\n",
     "3 0 16\n",

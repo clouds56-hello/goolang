@@ -71,6 +71,30 @@ impl Evaluator<'_> {
         return Err(span.error("string constant exceeds 16 MiB"));
       }
       E::Str(s) => C::Str(s.clone()),
+      E::Interpolate(parts) => {
+        let mut result = String::new();
+        for part in parts {
+          let value = self.expression(&part.value, live, None)?;
+          let op = if part.quoted {
+            Operation::Repr
+          } else {
+            Operation::ToStr
+          };
+          let C::Str(text) = apply(op, value, None)? else {
+            unreachable!()
+          };
+          if text.len() > MAX_DATA - result.len() {
+            return Err(
+              part
+                .value
+                .span
+                .error("interpolated constant exceeds 16 MiB"),
+            );
+          }
+          result.push_str(&text);
+        }
+        C::Str(result)
+      }
       E::Bool(b) => C::Bool(*b),
       E::Var(name) => self
         .scopes

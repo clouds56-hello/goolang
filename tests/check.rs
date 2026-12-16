@@ -679,3 +679,95 @@ fn text_methods_diagnose_mixed_kinds_counts_and_limits() {
     );
   }
 }
+
+#[test]
+fn interpolation_reports_the_original_field_location() {
+  for (field, message, fragment) in [
+    (
+      r#"f"{}""#,
+      "expected an expression in an interpolation",
+      "}",
+    ),
+    (r#"f"broken }""#, "unmatched `}`", "}"),
+    (r#"f"{value""#, "unterminated interpolation field", "{"),
+    (r#"f"{1}{2""#, "unterminated interpolation field", "{"),
+    (r#"f"{1!s}""#, "unsupported interpolation conversion", "s"),
+    (r#"f"{1:02}""#, "format specifiers are unsupported", ":"),
+    (r#"f"{1+}""#, "expected an expression", "}"),
+    (r#"f"hello {f"内側 {missing}"}""#, "unknown name", "missing"),
+    (r#"f"{x!}""#, "unsupported interpolation conversion", "}"),
+    (r#"f"{1 2}""#, "expected `}`", "2"),
+    (r#"f"{p}""#, "cannot display Point", "p"),
+    (r#"f"prefix {12+foo()}""#, "unknown function", "foo"),
+  ] {
+    let mut pkg = Package::single("struct Point { x: i32 }");
+    let text = format!("fn message(p: Point) -> str {{\n  {field}\n}}");
+    pkg.sources.push(Source {
+      path: "more.goo".into(),
+      text,
+    });
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{field}: {}",
+      pkg.render(&err)
+    );
+    assert_eq!(err.span.file, 1);
+    assert_eq!(
+      &pkg.sources[1].text[err.span.start..err.span.end],
+      fragment,
+      "{field}"
+    );
+  }
+}
+
+#[test]
+fn interpolation_constants_follow_scalar_dependency_and_size_rules() {
+  for (source, expected) in [
+    (
+      r#"const A: str = f"{B}"; const B: str = f"{f"{A}"}";"#,
+      "constant cycle",
+    ),
+    (r#"const A: str = f"field {A}";"#, "constant cycle"),
+    (
+      r#"const A: str = f"{[1, 2]}";"#,
+      "expected a scalar constant",
+    ),
+    (r#"const A: str = f"{1 / 0}";"#, "division by zero"),
+    (r#"const A: str = f"{absent}";"#, "unknown constant"),
+    (
+      r#"const big: str = "梨" * 2796203; const total: str = f"{big}{big}";"#,
+      "exceeds 16 MiB",
+    ),
+    (
+      r#"fn bad() -> str { f"{ { return "x"; } }{oops}" }"#,
+      "unknown name",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source}: {}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn nested_interpolation_is_bounded_and_malformed_strings_report_a_diagnostic() {
+  let inner = "f\"{".repeat(8192);
+  let outer = "}\"".repeat(8192);
+  let deep = format!("fn main() {{ let x = {inner}0{outer}; }}");
+  for (source, expected) in [
+    (deep.as_str(), "nesting limit"),
+    ("fn f() { f\"unfinished", "unterminated interpolated string"),
+    ("fn f() { f\"{1}", "unterminated interpolated string"),
+    ("fn f() { f\"{1", "unterminated interpolation field"),
+    ("fn f() { f\"{ /* } */", "unterminated interpolation field"),
+    ("fn f() { f\"\\q\"; }", "invalid string escape"),
+  ] {
+    let err = goolang::parse(source).unwrap_err();
+    assert!(err.message.contains(expected), "{}", err.message);
+  }
+}

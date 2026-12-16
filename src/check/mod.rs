@@ -348,6 +348,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Literal(v) => self.literal(v.clone()),
       E::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
       E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
+      E::Interpolate(parts) => self.interpolate(parts)?,
       E::Var(ident) => self.read(ident)?,
       E::Specialize(base, types) => {
         let E::Var(name) = &base.value else {

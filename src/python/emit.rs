@@ -291,14 +291,6 @@ impl Builder {
         self.asm.op(Call, 1);
       }
       Utf8Size => self.utf8_size(source),
-      JoinParts => {
-        self.callable(|f| {
-          f.text(", ");
-          f.attr("join");
-        });
-        self.load(source);
-        self.asm.op(Call, 1);
-      }
       Range => {
         self.global("$range", true);
         for &r in args {

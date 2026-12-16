@@ -84,7 +84,6 @@ pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32) -> Option<u32> {
       return super::store(super::S::Str(text));
     }
     Utf8Size => len,
-    JoinParts => return super::text::join(b", ", a),
     Start => load(a + 4),
     Stop => load(a + 8),
     Step => load(a + 12),

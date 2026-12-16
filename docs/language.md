@@ -97,6 +97,23 @@ fn main() {
 }
 ```
 
+### String interpolation
+
+Prefix a double-quoted string with `f` to put expressions inside braces.
+
+```rust
+fn main() {
+  let item = "tea";
+  let cents = 125;
+  println(f"{item!r} × 3 = {cents * 3} cents");
+  println(f"{{tags}} {["green", item]}");
+}
+```
+
+The first line prints `"tea" × 3 = 375 cents`. The second prints `{tags} ["green", "tea"]`. Use `{{` and `}}` for literal braces. Inside a field use ordinary expressions, including quotes, method calls, blocks and `?`. Put a space after the opening delimiter when a field starts with a block or dictionary, as in `f"{ { let n = 2; n * n } }"`.
+
+A field displays its value like `str`. Add `!r` to display a string with quotes and escapes. Fields run once in order. An early exit skips the remaining fields. A scalar constant can interpolate other constants, including ones declared later. Each result can contain up to 16 MiB of UTF-8 text. [RFC 0022](../rfcs/0022-interpolation.md) gives the complete rules.
+
 ## Ranges, slices and buffers
 
 Use `range(stop)`, `range(start, stop)` or `range(start, stop, step)` to pass a progression to a function or save it in a variable. The start defaults to zero and the step defaults to one. The stop is exclusive. For example, `range(7, 0, -2)` yields `7, 5, 3, 1`. All bounds and the length must fit `i32`. A zero step fails. Access `.start`, `.stop` and `.step` directly. Length, indexing and membership take constant time. Use `list(r)` to collect the elements.

@@ -117,7 +117,9 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       println([1n, 2n].map(copy::<int>), 4 |> convert);
       if let Outcome::Ok(n) = result::<str>("ok") { println(n); }
       println(use(as(2)));
+      println(f"{TITLE} -> {convert(LOCAL)}");
     }
+    const TITLE: str = f"bonus {BONUS} + 1 = {LOCAL}";
     const LOCAL: i32 = BONUS + 1;
     fn helper(n: i32) -> i32 { n - 1 }
     fn use(n: i32) -> i32 { n + 2 }
@@ -137,7 +139,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
   both(
     root,
     "app",
-    "11 99 0 36893488147419103232\n[1, 2] 9\nok\n5\n",
+    "11 99 0 36893488147419103232\n[1, 2] 9\nok\n5\nbonus 3 + 1 = 4 -> 9\n",
   );
   both(root, "lib", "library\n");
   assert_eq!(success(root, &["test", "app", "--list"]), "root_test\n");

@@ -569,3 +569,6 @@ mod specialization;
 
 #[path = "conformance/text.rs"]
 mod text;
+
+#[path = "conformance/interpolation.rs"]
+mod interpolation;

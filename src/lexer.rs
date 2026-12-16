@@ -8,6 +8,8 @@ pub(crate) enum Token<'s> {
   Int(i64),
   Literal(Scalar),
   Str(String),
+  FormatStart,
+  FormatEnd,
   End,
 }
 
@@ -27,6 +29,9 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
     file,
   };
   let mut tokens: Vec<Spanned<Token<'_>>> = Vec::new();
+  // A field suspends the enclosing literal. Lex its expression with the
+  // ordinary rules, so braces in comments and nested strings are inert.
+  let mut fields = Vec::<Field>::new();
   while let Some(ch) = lexer.peek() {
     let start = lexer.offset;
     let token = match ch {
@@ -53,12 +58,24 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
         }
         continue;
       }
+      'f' if lexer.consume("f\"") => {
+        tokens.push(lexer.from(start).at(Token::FormatStart));
+        fields.extend(lexer.format_part(start, &mut tokens)?);
+        continue;
+      }
+      '}' if fields.last().is_some_and(|f| f.depth == 0) => {
+        lexer.bump();
+        tokens.push(lexer.from(start).at(Token::Text("}")));
+        let field = fields.pop().unwrap();
+        fields.extend(lexer.format_part(field.literal, &mut tokens)?);
+        continue;
+      }
       'b' if source[start..].starts_with("b\"") => {
         lexer.bump();
-        let text = lexer.string(start, true)?;
+        let text = lexer.string(start, true, fields.last())?;
         Token::Literal(Scalar::Bytes(text.chars().map(|c| c as u8).collect()))
       }
-      '"' => Token::Str(lexer.string(start, false)?),
+      '"' => Token::Str(lexer.string(start, false, fields.last())?),
       '0'..='9' => {
         let field = tokens.last().is_some_and(|t| t.value.text() == ".");
         lexer.number(start, field)?
@@ -97,7 +114,17 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
         Token::Text(&source[start..lexer.offset])
       }
     };
+    if let Some(field) = fields.last_mut() {
+      match token {
+        Token::Text("{") => field.depth += 1,
+        Token::Text("}") => field.depth -= 1,
+        _ => (),
+      }
+    }
     tokens.push(lexer.from(start).at(token));
+  }
+  if let Some(field) = fields.last() {
+    return Err(field.unclosed());
   }
   tokens.push(lexer.from(source.len()).at(Token::End));
   Ok(tokens)
@@ -137,6 +164,21 @@ fn decimal_point(after: &str) -> bool {
 
 pub(crate) fn is_ident_start(c: char) -> bool {
   c == '_' || is_xid_start(c)
+}
+
+struct Field {
+  literal: usize,
+  open: Span,
+  depth: usize,
+}
+
+impl Field {
+  fn unclosed(&self) -> Diagnostic {
+    self
+      .open
+      .error("unterminated interpolation field")
+      .help("Close the expression with `}` or use `{{` for a literal brace.")
+  }
 }
 
 struct Lexer<'s> {
@@ -249,52 +291,110 @@ impl<'s> Lexer<'s> {
     }
   }
 
-  fn string(&mut self, start: usize, bytes: bool) -> Result<String, Diagnostic> {
+  fn format_part(
+    &mut self,
+    literal: usize,
+    tokens: &mut Vec<Spanned<Token<'s>>>,
+  ) -> Result<Option<Field>, Diagnostic> {
+    let start = self.offset;
+    let mut value = String::new();
+    loop {
+      let pos = self.offset;
+      match self.peek() {
+        Some('{') if self.consume("{{") => value.push('{'),
+        Some('}') if self.consume("}}") => value.push('}'),
+        Some('"') | Some('{') => {
+          if !value.is_empty() {
+            tokens.push(self.from(start).at(Token::Str(value)));
+          }
+          if self.bump() == Some('"') {
+            tokens.push(self.from(pos).at(Token::FormatEnd));
+            return Ok(None);
+          }
+          let open = self.from(pos);
+          tokens.push(open.at(Token::Text("{")));
+          return Ok(Some(Field {
+            literal,
+            open,
+            depth: 0,
+          }));
+        }
+        Some('}') => {
+          self.bump();
+          return Err(
+            self
+              .from(pos)
+              .error("unmatched `}` in interpolated string")
+              .help("Use `}}` to insert a literal closing brace."),
+          );
+        }
+        Some('\\') => {
+          self.bump();
+          value.push(self.escape(false)?);
+        }
+        Some(c) => {
+          self.bump();
+          value.push(c);
+        }
+        None => return Err(self.from(literal).error("unterminated interpolated string")),
+      }
+    }
+  }
+
+  fn escape(&mut self, bytes: bool) -> Result<char, Diagnostic> {
+    let escape = self.offset - 1;
+    Ok(match self.bump() {
+      Some('\\') => '\\',
+      Some('"') => '"',
+      Some('n') => '\n',
+      Some('t') => '\t',
+      Some('r') => '\r',
+      Some('0') => '\0',
+      Some('\'') => '\'',
+      Some('x') => {
+        let mut n = 0;
+        for _ in 0..2 {
+          let Some(d) = self.bump().and_then(|c| c.to_digit(16)) else {
+            return Err(
+              self
+                .from(escape)
+                .error("expected two hexadecimal digits after \\x"),
+            );
+          };
+          n = n * 16 + d;
+        }
+        char::from(n as u8)
+      }
+      Some('u') if !bytes && self.consume("{") => {
+        let digits = self.offset;
+        while self.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
+          self.bump();
+        }
+        let raw = &self.source[digits..self.offset];
+        let scalar = u32::from_str_radix(raw, 16).ok().and_then(char::from_u32);
+        let Some(scalar) = scalar.filter(|_| raw.len() <= 6 && self.consume("}")) else {
+          return Err(self.from(escape).error("invalid Unicode scalar escape"));
+        };
+        scalar
+      }
+      None => return Err(self.from(escape).error("unterminated string literal")),
+      _ => return Err(self.from(escape).error("invalid string escape")),
+    })
+  }
+
+  fn string(
+    &mut self,
+    start: usize,
+    bytes: bool,
+    field: Option<&Field>,
+  ) -> Result<String, Diagnostic> {
     self.bump();
     let mut value = String::new();
     while let Some(c) = self.bump() {
       match c {
         '"' => return Ok(value),
         '\\' => {
-          let escape = self.offset - 1;
-          let c = match self.bump() {
-            Some('\\') => '\\',
-            Some('"') => '"',
-            Some('n') => '\n',
-            Some('t') => '\t',
-            Some('r') => '\r',
-            Some('0') => '\0',
-            Some('\'') => '\'',
-            Some('x') => {
-              let mut n = 0;
-              for _ in 0..2 {
-                let Some(d) = self.bump().and_then(|c| c.to_digit(16)) else {
-                  return Err(
-                    self
-                      .from(escape)
-                      .error("expected two hexadecimal digits after \\x"),
-                  );
-                };
-                n = n * 16 + d;
-              }
-              char::from(n as u8)
-            }
-            Some('u') if !bytes && self.consume("{") => {
-              let digits = self.offset;
-              while self.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
-                self.bump();
-              }
-              let raw = &self.source[digits..self.offset];
-              let scalar = u32::from_str_radix(raw, 16).ok().and_then(char::from_u32);
-              let Some(scalar) = scalar.filter(|_| raw.len() <= 6 && self.consume("}")) else {
-                return Err(self.from(escape).error("invalid Unicode scalar escape"));
-              };
-              scalar
-            }
-            None => break,
-            _ => return Err(self.from(escape).error("invalid string escape")),
-          };
-          value.push(c);
+          value.push(self.escape(bytes)?);
         }
         _ if bytes && !c.is_ascii() => {
           return Err(
@@ -307,7 +407,10 @@ impl<'s> Lexer<'s> {
         _ => value.push(c),
       }
     }
-    Err(self.from(start).error("unterminated string literal"))
+    Err(match field {
+      Some(field) => field.unclosed(),
+      None => self.from(start).error("unterminated string literal"),
+    })
   }
 }
 

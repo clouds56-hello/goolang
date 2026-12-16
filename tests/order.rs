@@ -101,6 +101,8 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn steps() -> range { range(BASE, 0, -1) }",
     r#"pub fn packet() -> bytearray { b"goo" |> edit }"#,
     "fn edit(xs: bytearray) -> bytearray { xs.with_byte(0, BASE) }",
+    r#"pub const BANNER: str = f"{LABEL!r} {BASE + 1}";"#,
+    r#"pub fn summary() -> str { f"{BANNER} {{total={total()}}}" }"#,
     r#"pub fn words() -> str { "-".join(LABEL.strip().split()).replace("a", prefix) }"#,
     r#"pub fn fragments() -> [bytearray] { packet().split(RAW, BASE) }"#,
   ];
