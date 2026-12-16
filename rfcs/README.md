@@ -57,3 +57,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0036](0036-direct-queries.md) | Direct queries over traversals | Implemented |
 | [0037](0037-typed-reductions.md) | Typed reductions | Implemented |
 | [0038](0038-list-patterns.md) | List patterns | Implemented |
+| [0039](0039-sequence-windows.md) | Sequence windows and endpoints | Proposed |
