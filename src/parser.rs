@@ -14,6 +14,7 @@ pub(crate) fn parse_file(source: &str, file: usize) -> Result<Module> {
     tokens: lex(source, file)?,
     pos: 0,
     depth: 0,
+    height: 0,
   };
   let mut items = Vec::new();
   while !parser.eof() {
@@ -26,7 +27,12 @@ struct Parser<'s> {
   tokens: Vec<Spanned<Token<'s>>>,
   pos: usize,
   depth: usize,
+  // Deepest expression parsed in the current subtree. A chain parsed
+  // iteratively can be much taller than the parser's own call stack.
+  height: usize,
 }
+
+const MAX_NESTING: usize = 64;
 
 const KEYWORDS: &[&str] = &[
   "pub", "multi", "fn", "const", "type", "enum", "struct", "let", "mut", "return", "if", "else",
@@ -77,7 +83,7 @@ impl<'s> Parser<'s> {
   }
 
   fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-    if self.depth >= 96 {
+    if self.depth >= MAX_NESTING {
       return Err(self.span().error("nesting limit exceeded"));
     }
     self.depth += 1;
@@ -363,9 +369,10 @@ impl<'s> Parser<'s> {
   // of a record literal or lambda. Parentheses reopen the full grammar.
   fn expr_bp(&mut self, min_bp: u8, free: bool) -> Result<Expr> {
     self.nested(|p| {
+      let sibling = std::mem::take(&mut p.height);
       let start = p.span();
       let mut lhs = p.atom(free)?;
-      let mut chain = 0;
+      p.grow(start)?;
       loop {
         let kind = if p.eat("(") {
           ExprKind::Call(Box::new(lhs), p.comma_list(")", Self::expr)?)
@@ -398,18 +405,24 @@ impl<'s> Parser<'s> {
           let rhs = p.expr_bp(bp + 1, free)?;
           ExprKind::Binary(op, Box::new(lhs), Box::new(rhs))
         };
-        chain += 1;
-        if chain > 128 {
-          return Err(
-            start
-              .error("expression chain too long")
-              .help("Split the expression using a let binding."),
-          );
-        }
+        p.grow(start)?;
         lhs = p.since(start).at(kind);
       }
+      p.height = p.height.max(sibling);
       Ok(lhs)
     })
+  }
+
+  fn grow(&mut self, start: Span) -> Result<()> {
+    self.height += 1;
+    if self.height > MAX_NESTING {
+      return Err(
+        start
+          .error("expression nesting limit exceeded")
+          .help("Split the expression using a let binding."),
+      );
+    }
+    Ok(())
   }
 
   fn atom(&mut self, free: bool) -> Result<Expr> {
@@ -468,7 +481,11 @@ impl<'s> Parser<'s> {
           if !matches!(self.text(), "if" | "{") {
             return Err(self.span().error("expected `if` or a block after `else`"));
           }
-          Some(Box::new(self.nested(|p| p.atom(false))?))
+          let sibling = std::mem::take(&mut self.height);
+          let branch = self.nested(|p| p.atom(false))?;
+          self.grow(branch.span)?;
+          self.height = self.height.max(sibling);
+          Some(Box::new(branch))
         } else {
           None
         };
@@ -625,6 +642,20 @@ mod tests {
   fn excessive_nesting_reports_a_diagnostic() {
     let code = format!("fn f() {{ {}0{} }}", "(".repeat(1000), ")".repeat(1000));
     assert!(parse(&code).unwrap_err().message.contains("nesting"));
+    // No individual chain or parenthesis group reaches the limit here.
+    let code = format!(
+      "fn f() {{ {}0{} }}",
+      "(".repeat(40),
+      format!("){}", "+1".repeat(40)).repeat(40)
+    );
+    assert!(
+      parse(&code)
+        .unwrap_err()
+        .message
+        .contains("expression nesting")
+    );
+    let siblings = format!("fn f() {{ {} }}", "let x = 2 + 3;".repeat(1024));
+    assert!(parse(&siblings).is_ok());
   }
 
   #[test]
