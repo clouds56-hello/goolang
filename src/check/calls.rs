@@ -242,23 +242,12 @@ impl Builder<'_, '_> {
     for ((n, _), ty) in params.iter().zip(&types) {
       b.param(n, ty.clone());
     }
-    let mut captures = vec![];
     for (name, binding) in &self.vars {
-      if b.vars.contains_key(name) {
-        continue;
-      }
-      captures.push(binding.value.reg);
-      let value = b.value(
-        binding.value.ty.clone(),
-        Op::Field(0, captures.len() as u32),
-      );
-      b.vars.insert(
-        name.clone(),
-        Binding {
-          value,
-          mutable: false,
-        },
-      );
+      b.vars.entry(name.clone()).or_insert_with(|| Binding {
+        value: binding.value.clone(),
+        mutable: false,
+        outer: true,
+      });
     }
     let value = b.expr(body, ret.as_ref())?;
     if value.ty != Ty::Never {
@@ -267,6 +256,15 @@ impl Builder<'_, '_> {
     let result = ret.unwrap_or(value.ty);
     let id = self.env.functions.len() + b.lifted.len();
     let ty = Ty::function(types.clone(), result.clone());
+    // Hoist captured reads ahead of all branches. A first use in an
+    // untaken branch must not leave a later read uninitialized.
+    let body = b
+      .captures
+      .values()
+      .enumerate()
+      .map(|(i, &reg)| Inst::Set(reg, Op::Field(0, i as u32 + 1)))
+      .chain(b.code)
+      .collect();
     b.lifted.push(Function {
       name: format!("lambda{id}"),
       span,
@@ -274,8 +272,13 @@ impl Builder<'_, '_> {
       params: types,
       result,
       locals: b.next,
-      body: b.code,
+      body,
     });
+    let captures = b
+      .captures
+      .into_keys()
+      .map(|name| Ok(self.read(&span.at(name))?.reg))
+      .collect::<Result<_>>()?;
     Ok(self.value(ty, Op::Closure(id, captures)))
   }
 }

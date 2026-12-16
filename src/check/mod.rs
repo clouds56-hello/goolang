@@ -109,6 +109,7 @@ impl Value {
 struct Binding {
   value: Value,
   mutable: bool,
+  outer: bool,
 }
 
 struct Builder<'p, 'a> {
@@ -117,6 +118,8 @@ struct Builder<'p, 'a> {
   generics: &'a [Ident],
   ret: Option<Ty>,
   vars: BTreeMap<String, Binding>,
+  // Slots are allocated on first use, even through another lambda.
+  captures: BTreeMap<String, Reg>,
   next: Reg,
   loops: usize,
   code: Code,
@@ -135,6 +138,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       generics,
       ret,
       vars: BTreeMap::new(),
+      captures: BTreeMap::new(),
       next: 1,
       loops: 0,
       code: vec![],
@@ -170,9 +174,14 @@ impl<'p, 'a> Builder<'p, 'a> {
 
   fn bind(&mut self, name: &Ident, value: Value, mutable: bool) {
     if name.value != "_" {
-      self
-        .vars
-        .insert(name.value.clone(), Binding { value, mutable });
+      self.vars.insert(
+        name.value.clone(),
+        Binding {
+          value,
+          mutable,
+          outer: false,
+        },
+      );
     }
   }
 
@@ -213,6 +222,19 @@ impl<'p, 'a> Builder<'p, 'a> {
   fn read(&mut self, ident: &Ident) -> Result<Value> {
     let name = &ident.value;
     if let Some(binding) = self.vars.get(name).cloned() {
+      if binding.outer {
+        let reg = if let Some(&reg) = self.captures.get(name) {
+          reg
+        } else {
+          let reg = self.new_reg();
+          self.captures.insert(name.clone(), reg);
+          reg
+        };
+        return Ok(Value {
+          reg,
+          ty: binding.value.ty,
+        });
+      }
       // Copy mutable reads before evaluating any later operands.
       if binding.mutable {
         return Ok(self.value(binding.value.ty, Op::Copy(binding.value.reg)));

@@ -347,3 +347,23 @@ fn long_jumps_cross_cache_and_extended_argument_boundaries() {
   source.push_str("} } println(n); }");
   expect(&source, "3123750\n");
 }
+
+#[test]
+fn nested_closures_capture_once_at_creation_even_when_a_branch_is_skipped() {
+  expect(
+    r#"
+    fn main() {
+      let mut base = 10;
+      let unused = [1, 2, 3, 4];
+      let build: (i32) => (bool) => i32 = offset => high => {
+        if high { base * 2 + offset } else { base + offset }
+      };
+      base = 20;
+      let add = build(4);
+      let shadow: (i32) => i32 = base => base + 1;
+      println(add(false), add(true), base, shadow(2));
+    }
+  "#,
+    "14 24 20 3\n",
+  );
+}

@@ -342,3 +342,31 @@ fn repeated_expansion_produces_a_diagnostic_without_unbounded_cloning() {
   let err = Package::single(constants).check().unwrap_err();
   assert!(err.message.contains("string constant exceeds"));
 }
+
+#[test]
+fn closures_only_store_the_names_they_use() {
+  use goolang::ir::{Inst, Op};
+  let program = check(
+    "
+    fn main() {
+      let x = 1;
+      let y = 2;
+      let z = 3;
+      let add: (i32) => i32 = n => x + n + x;
+      let double: (i32) => i32 = x => x + x;
+      let make: () => () => i32 = () => () => y;
+      println(add(0), double(1), make()());
+    }
+  ",
+  );
+  let sizes = program
+    .functions
+    .iter()
+    .flat_map(|f| &f.body)
+    .filter_map(|inst| match inst {
+      Inst::Set(_, Op::Closure(_, slots)) => Some(slots.len()),
+      _ => None,
+    })
+    .collect::<Vec<_>>();
+  assert_eq!(sizes, [1, 0, 1, 1]);
+}
