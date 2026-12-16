@@ -44,7 +44,7 @@ fn form(expr: &Expr) -> Form {
     E::Call(f, _) if matches!(&f.value, E::Variant(path, _) if path.args.is_empty()) => {
       Form::Literal
     }
-    E::Record(path, _) if path.args.is_empty() => Form::Literal,
+    E::Record(path, ..) if path.args.is_empty() => Form::Literal,
     E::Comprehension(..) | E::Int(_) | E::Literal(Constant::Bytes(_)) => Form::Literal,
     _ => Form::Typed,
   }

@@ -723,6 +723,52 @@ impl<'s> Parser<'s> {
     Ok(())
   }
 
+  fn record(&mut self, path: TypePath) -> Result<ExprKind> {
+    let mut fields = Vec::new();
+    let mut base = None;
+    while !self.eat("}") {
+      let start = self.span();
+      if self.text() == "..=" {
+        return Err(start.error("use `..base` to update a record"));
+      }
+      if self.eat("..") {
+        if matches!(self.text(), "," | "}" | "..") || self.eof() {
+          return Err(start.error("expected a base expression after `..` in a record update"));
+        }
+        base = Some(Box::new(self.expr()?));
+        self.eat(",");
+        if self.text() == ".." {
+          return Err(
+            self
+              .span()
+              .error("a record update can have only one base")
+              .previous(start),
+          );
+        }
+        if !self.eat("}") {
+          return Err(
+            self
+              .span()
+              .error("the `..base` expression must end the record update"),
+          );
+        }
+        break;
+      }
+      let name = self.ident()?;
+      let value = if self.eat(":") {
+        self.expr()?
+      } else {
+        name.span.at(ExprKind::Var(name.clone()))
+      };
+      fields.push((name, value));
+      if self.eat("}") {
+        break;
+      }
+      self.expect(",")?;
+    }
+    Ok(ExprKind::Record(path, fields, base))
+  }
+
   fn atom(&mut self, free: bool) -> Result<Expr> {
     let start = self.span();
     let kind = match self.token().clone() {
@@ -824,16 +870,7 @@ impl<'s> Parser<'s> {
         } else if self.eat("::") {
           ExprKind::Variant(TypePath { name, args }, self.type_or_variant()?)
         } else if free && self.eat("{") {
-          let fields = self.comma_list("}", |p| {
-            let name = p.ident()?;
-            let value = if p.eat(":") {
-              p.expr()?
-            } else {
-              name.span.at(ExprKind::Var(name.clone()))
-            };
-            Ok((name, value))
-          })?;
-          ExprKind::Record(TypePath { name, args }, fields)
+          self.record(TypePath { name, args })?
         } else if args.is_empty() {
           ExprKind::Var(name)
         } else {

@@ -1291,3 +1291,53 @@ fn selected_callbacks_keep_block_and_iteration_captures_after_collection() {
     );
   }
 }
+
+#[test]
+fn updated_records_preserve_shared_rows_and_buffer_snapshots() {
+  let bytes = binary(include_str!("fixtures/record_updates.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const source = api.make(20000)
+      const same = api.keep(source)
+      assert.equal(same, source)
+      api.goo_release(source)
+      api.goo_collect()
+      const live = api.goo_live()
+      assert(live >= 40000)
+      const version = api.advance(same, 100000)
+      assert.equal(word(same), 0)
+      assert.equal(word(version), 100000)
+      for (const offset of [4, 8, 12]) assert.equal(word(same + offset), word(version + offset))
+      api.goo_release(same)
+      api.goo_collect()
+      assert.equal(api.goo_live(), live)
+      const edited = api.edit(version)
+      assert.equal(text(word(version + 12)), "abc")
+      assert.equal(text(word(edited + 12)), "aZc")
+      assert.equal(word(edited + 8), word(version + 8))
+      api.goo_release(version)
+      api.goo_collect()
+      assert.equal(word(edited), 100000)
+      assert.equal(text(word(edited + 4)), "20000 rows")
+      const items = word(edited + 8)
+      assert.equal(word(items), 20000)
+      for (let i = 0; i < 20000; i++) {
+        const row = word(items + 4 + 4*i)
+        assert.equal(word(row), i)
+        assert.equal(text(word(row + 4)), "row" + i)
+      }
+      api.goo_release(edited)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

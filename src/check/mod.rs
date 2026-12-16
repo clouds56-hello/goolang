@@ -425,7 +425,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Is(e, ty) => self.is_type(e, ty)?.0,
       E::Try(inner) => self.propagate(inner, span)?,
       E::Variant(name, variant) => self.variant(name, variant, &[], expected, span)?,
-      E::Record(name, fields) => self.record(name, fields, expected)?,
+      E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected)?,
       E::Tuple(fields) => self.tuple(fields, expected)?,
       E::List(items) => self.list(items, expected, span)?,
       E::Comprehension(output, generators) => {

@@ -154,7 +154,7 @@ pub enum ExprKind {
   Interpolate(Vec<FormatPart>),
   Var(Ident),
   Variant(TypePath, Ident),
-  Record(TypePath, Vec<(Ident, Expr)>),
+  Record(TypePath, Vec<(Ident, Expr)>, Option<Box<Expr>>),
   Specialize(Box<Expr>, Vec<Type>),
   Tuple(Vec<Expr>),
   List(Vec<Expr>),

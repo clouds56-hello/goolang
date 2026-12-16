@@ -90,9 +90,12 @@ fn visit(expr: &Expr, found: Use<'_>) {
         visit(v, found);
       }
     }
-    E::Record(_, fields) => {
+    E::Record(_, fields, base) => {
       for (_, e) in fields {
         visit(e, found);
+      }
+      if let Some(expr) = base {
+        visit(expr, found);
       }
     }
     E::Interpolate(parts) => {

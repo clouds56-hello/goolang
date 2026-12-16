@@ -36,6 +36,11 @@ fn permuting_declarations_preserves_every_artifact() {
     "type Count = i32;",
     "type Value = str | Count;",
     "struct Boxed<T> { value: T }",
+    "struct Labelled<T> { name: str, entries: [T] }",
+    "pub fn reset(items: Labelled<Count>) -> Labelled<Count> {
+      let empty = Labelled { entries: [], ..items };
+      empty
+    }",
     "enum Reading { Missing, Present(Boxed<Value>) }",
     r#"pub fn reading_code(x: Reading) -> i32 {
       match x {
@@ -253,7 +258,8 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[
         "use data::Boxed as Input;",
         "pub fn output(input: Input<i32>, fallback: i32 = value(0)) -> i32 {
-          match input {
+          let record = Input { value: input.value, ..input };
+          match record {
             Input { value: 0 | 1 } => fallback,
             Input { value: n } => value(n),
           }
@@ -389,6 +395,26 @@ fn explicit_and_inferred_callback_parameters_emit_identical_artifacts() {
     artifacts(&Package::single(source), &["answer"])
   };
   for (i, (a, b)) in build(": i32").into_iter().zip(build("")).enumerate() {
+    assert!(a == b, "unexpected difference in artifact {i}");
+  }
+}
+
+#[test]
+fn a_pure_record_update_emits_the_same_artifacts_as_explicit_fields() {
+  let build = |fields: &str| {
+    let source = format!(
+      "struct Point<T> {{ x: T, y: T, label: str }}
+      pub fn move_to(p: Point<i32>, x: i32) -> Point<i32> {{ Point {{ x, {fields} }} }}
+      fn main() {{ println(move_to(Point {{ x: 0, y: 3, label: \"p\" }}, 5)); }}
+      #[test] fn coordinates() {{
+        let p = Point {{ x: 1, y: 2, label: \"a\" }};
+        assert(move_to(p, 8).y == 2);
+      }}"
+    );
+    artifacts(&Package::single(source), &["coordinates"])
+  };
+  let explicit = build("y: p.y, label: p.label");
+  for (i, (a, b)) in explicit.into_iter().zip(build("..p")).enumerate() {
     assert!(a == b, "unexpected difference in artifact {i}");
   }
 }

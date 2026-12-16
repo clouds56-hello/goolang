@@ -2,7 +2,7 @@ use super::*;
 use crate::resolve::unique;
 use crate::types::{Substitution, infer, substitute};
 
-use std::rc::Rc;
+use std::{borrow::Cow, rc::Rc};
 
 mod alternatives;
 mod coverage;
@@ -82,12 +82,12 @@ impl<'a> PendingBindings<'a> {
     self
       .locals
       .iter()
-      .map(|local| (local.name.value.as_str(), &local.ty))
+      .map(|local| (local.name.value.as_str(), Cow::Borrowed(&local.ty)))
       .chain(
         self
           .selected
           .iter()
-          .map(|local| (local.name.value.as_str(), &local.value.ty)),
+          .map(|local| (local.name.value.as_str(), Cow::Borrowed(&local.value.ty))),
       )
       .collect()
   }
@@ -141,6 +141,26 @@ fn extend(path: &[Step], step: Step) -> Vec<Step> {
 }
 
 impl Builder<'_, '_> {
+  // Reuse ordinary pattern validation when a type preview needs the
+  // local names of an earlier binding, without emitting tests or projections.
+  pub(super) fn pattern_types<'a>(
+    &self,
+    subject: &Ty,
+    pattern: &'a Pattern,
+    conditional: bool,
+  ) -> Option<Vec<(&'a str, Ty)>> {
+    let plan = self
+      .check_pattern(&[], subject, pattern, conditional)
+      .ok()?;
+    Some(
+      plan
+        .bindings()
+        .into_iter()
+        .map(|local| (local.name.value.as_str(), local.ty.clone()))
+        .collect(),
+    )
+  }
+
   fn check_pattern<'a>(
     &self,
     path: &[Step],
@@ -458,7 +478,7 @@ impl Builder<'_, '_> {
         let names = plan
           .bindings()
           .into_iter()
-          .map(|local| (local.name.value.as_str(), &local.ty))
+          .map(|local| (local.name.value.as_str(), Cow::Borrowed(&local.ty)))
           .collect();
         preview.expr(&arm.body, Some(&names))
       })

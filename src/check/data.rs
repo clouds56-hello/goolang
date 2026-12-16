@@ -2,10 +2,10 @@ use super::*;
 use crate::resolve::unique;
 use crate::types::{Substitution, infer, substitute};
 
-fn constructed(template: &Ty, bindings: &Substitution, span: Span) -> Result<Ty> {
+fn constructed(name: &Ident, template: &Ty, bindings: &Substitution, span: Span) -> Result<Ty> {
   let ty = substitute(template, bindings, span)?.ok_or_else(|| {
     span
-      .error(format!("cannot infer all type arguments of {template}"))
+      .error(format!("cannot infer all type arguments of {}", name.value))
       .help("Provide explicit type arguments with `::<...>` or add an annotation.")
   })?;
   ty.validate(false, span)?;
@@ -54,19 +54,40 @@ impl Builder<'_, '_> {
   ) -> Result<Reg> {
     let ty = substitute(field_ty, definition, expr.span)?
       .ok_or_else(|| expr.span.error("unresolved field arguments"))?;
-    let hint = substitute(&ty, bindings, expr.span)?;
+    Ok(self.constructor_value(expr, &ty, bindings, None)?.reg)
+  }
+
+  fn constructor_value(
+    &mut self,
+    expr: &Expr,
+    ty: &Ty,
+    bindings: &mut Substitution,
+    update: Option<&Ident>,
+  ) -> Result<Value> {
+    let hint = substitute(ty, bindings, expr.span)?;
     if let Some(hint) = &hint {
       hint.validate(false, expr.span)?;
     }
-    let field = self.expr(expr, hint.as_ref())?;
-    if field.ty != Ty::Never && hint.is_none() && !infer(&ty, &field.ty, bindings) {
+    let value = self.expr(expr, hint.as_ref())?;
+    if value.ty != Ty::Never && hint.is_none() && !infer(ty, &value.ty, bindings) {
+      if let Some(name) = update {
+        return Err(
+          expr
+            .span
+            .error(format!(
+              "expected a compatible `{}` base, found {}",
+              name.value, value.ty
+            ))
+            .help("Use the same struct and type arguments for the update and its base."),
+        );
+      }
       return Err(
         expr
           .span
-          .error(format!("expected {ty}, found {}", field.ty)),
+          .error(format!("expected {ty}, found {}", value.ty)),
       );
     }
-    Ok(field.reg)
+    Ok(value)
   }
 
   pub(super) fn propagate(&mut self, inner: &Expr, span: Span) -> Result<Value> {
@@ -132,13 +153,17 @@ impl Builder<'_, '_> {
     for (arg, ty) in args.iter().zip(&types) {
       fields.push(self.constructor_arg(arg, ty, &definition_args, &mut bound)?);
     }
-    Ok(self.value(constructed(&kind, &bound, span)?, Op::Pack(fields)))
+    Ok(self.value(
+      constructed(&path.name, &kind, &bound, span)?,
+      Op::Pack(fields),
+    ))
   }
 
   pub(super) fn record(
     &mut self,
     path: &TypePath,
     fields: &[(Ident, Expr)],
+    base: Option<&Expr>,
     expected: Option<&Ty>,
   ) -> Result<Value> {
     let name = &path.name;
@@ -147,6 +172,12 @@ impl Builder<'_, '_> {
     };
     unique(fields.iter().map(|(n, _)| n), "field")?;
     let (definition_args, mut bound) = self.constructor_types(path, ty, expected)?;
+    if bound.is_empty()
+      && ty.has_param()
+      && let Some(base) = base
+    {
+      bound = self.update_arguments(ty, base);
+    }
     let definition = &self.env.structs[key];
     let mut result = vec![None; definition.len()];
     // Evaluate in source order. Pack in the order defined by the struct.
@@ -156,23 +187,32 @@ impl Builder<'_, '_> {
         .enumerate()
         .find(|(_, (n, _))| n == &name.value)
       else {
-        return Err(
-          name
-            .span
-            .error(format!("unknown field `{}` on {ty}", name.value)),
-        );
+        return Err(name.span.error(format!(
+          "unknown field `{}` on {}",
+          name.value, path.name.value
+        )));
       };
       result[i] = Some(self.constructor_arg(expr, field_ty, &definition_args, &mut bound)?);
     }
-    if let Some(i) = result.iter().position(Option::is_none) {
-      return Err(
-        name
-          .span
-          .error(format!("missing field `{}` on {ty}", definition[i].0)),
-      );
+    if let Some(base) = base {
+      // The base runs after every written field, even if no field is inherited.
+      let original = self.constructor_value(base, ty, &mut bound, Some(name))?;
+      if original.ty == Ty::Never || fields.is_empty() {
+        return Ok(original);
+      }
+      for (i, field) in result.iter_mut().enumerate() {
+        if field.is_none() {
+          *field = Some(self.op(Op::Field(original.reg, i as u32)));
+        }
+      }
+    } else if let Some(i) = result.iter().position(Option::is_none) {
+      return Err(name.span.error(format!(
+        "missing field `{}` on {}",
+        definition[i].0, name.value
+      )));
     }
     Ok(self.value(
-      constructed(ty, &bound, name.span)?,
+      constructed(name, ty, &bound, name.span)?,
       Op::Pack(result.into_iter().flatten().collect()),
     ))
   }

@@ -4,16 +4,18 @@
 
 use super::*;
 use crate::types::{Substitution, infer, substitute};
+use std::borrow::Cow;
 
 mod arguments;
 mod callbacks;
 mod outcomes;
+mod updates;
 
 pub(super) use arguments::ArgumentHints;
 
 const EVIDENCE_LIMIT: usize = 65_536;
 
-pub(super) type Scope<'s> = BTreeMap<&'s str, &'s Ty>;
+pub(super) type Scope<'s> = BTreeMap<&'s str, Cow<'s, Ty>>;
 
 pub(super) struct Preview<'b, 'p, 'a> {
   builder: &'b Builder<'p, 'a>,
@@ -63,6 +65,18 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       remaining: EVIDENCE_LIMIT,
       shared: false,
     }
+  }
+
+  // A nested scope borrows existing types and owns the bindings it
+  // discovers. A sequence of lets extends one map in declaration order.
+  fn nested_scope<'s>(&mut self, outer: &'s Scope<'_>) -> Option<Scope<'s>> {
+    self.remaining = self.remaining.checked_sub(outer.len())?;
+    Some(
+      outer
+        .iter()
+        .map(|(&name, ty)| (name, Cow::Borrowed(ty.as_ref())))
+        .collect(),
+    )
   }
 
   // Limit each lookahead independently. Running out of evidence always
@@ -234,7 +248,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         }
         Ty::tuple(types)
       }
-      E::Record(path, fields) => self.record(path, fields, locals)?,
+      E::Record(path, fields, base) => self.record(path, fields, base.as_deref(), locals)?,
       E::Variant(path, name) => self.variant(path, name, &[], locals)?,
       E::Call(callee, args) => match &callee.value {
         E::Variant(path, name) => self.variant(path, name, args, locals)?,
@@ -430,6 +444,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     &mut self,
     path: &TypePath,
     fields: &[(Ident, Expr)],
+    base: Option<&Expr>,
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
     let env = self.builder.env;
@@ -437,8 +452,20 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     };
     let definitions = env.structs.get(key)?;
-    if definitions.len() != fields.len() {
+    if base.is_none() && definitions.len() != fields.len() {
       return None;
+    }
+    let mut source = None;
+    if kind.has_param()
+      && path.args.is_empty()
+      && let Some(base) = base
+      && let Some(ty) = self.update_source(base, locals)
+      && infer(kind, &ty, &mut Substitution::new())
+    {
+      if !incomplete(&ty) {
+        return Some(ty);
+      }
+      source = Some(ty);
     }
     let mut pairs = Vec::new();
     for (name, expr) in fields {
@@ -446,7 +473,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       let (_, ty) = definitions.iter().find(|(n, _)| *n == name.value)?;
       pairs.push((expr, ty));
     }
-    self.constructor(path, kind, pairs, locals)
+    let mut ty = self.constructor(path, kind, pairs, locals)?;
+    if let Some(source) = source {
+      merge(&mut ty, source)?;
+    }
+    Some(ty)
   }
 
   fn variant(
@@ -520,9 +551,23 @@ impl Builder<'_, '_> {
     Preview::new(self).related(items, |p, expr| p.expr(expr, Some(&scope)))
   }
 
+  // The base is checked last. Preview its known arguments so that an
+  // earlier empty list or lambda can still receive a concrete field type.
+  pub(super) fn update_arguments(&self, template: &Ty, base: &Expr) -> Substitution {
+    let mut preview = Preview::new(self);
+    let mut bound = Substitution::new();
+    if let Some(ty) = preview.update_source(base, Some(&Scope::new()))
+      && infer(template, &ty, &mut bound)
+    {
+      bound.retain(|_, arg| preview.valid(arg.clone()).is_some());
+      return bound;
+    }
+    Substitution::new()
+  }
+
   pub(super) fn shared_fields(&self, expr: &Expr) -> Option<Ty> {
     let path = match &expr.value {
-      ExprKind::Record(path, fields) if fields.len() > 1 => path,
+      ExprKind::Record(path, fields, _) if fields.len() > 1 => path,
       ExprKind::Call(callee, args) if args.len() > 1 => {
         let ExprKind::Variant(path, _) = &callee.value else {
           return None;

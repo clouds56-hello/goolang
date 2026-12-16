@@ -51,11 +51,11 @@ impl Preview<'_, '_, '_> {
         let Some(scope) = scope else {
           return self.expr(body, None);
         };
-        self.remaining = self.remaining.checked_sub(scope.len() + inputs.len())?;
-        let mut locals = scope.clone();
+        self.remaining = self.remaining.checked_sub(inputs.len())?;
+        let mut locals = self.nested_scope(scope)?;
         for ((name, _), &ty) in params.iter().zip(inputs) {
           if name.value != "_" {
-            locals.insert(&name.value, ty);
+            locals.insert(&name.value, Cow::Borrowed(ty));
           }
         }
         self.expr(body, Some(&locals))

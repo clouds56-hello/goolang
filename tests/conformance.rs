@@ -658,3 +658,6 @@ mod fallible;
 
 #[path = "conformance/callbacks.rs"]
 mod callbacks;
+
+#[path = "conformance/record_updates.rs"]
+mod record_updates;

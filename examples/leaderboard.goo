@@ -3,6 +3,10 @@ struct Player {
   scores: [i32],
 }
 
+fn add_score(player: Player, points: i32) -> Player {
+  Player { scores: append(player.scores, points), ..player }
+}
+
 fn board(players: [Player]) -> [str] {
   let rows = [(name, score)
     for Player { name, scores } in players
@@ -12,8 +16,9 @@ fn board(players: [Player]) -> [str] {
 }
 
 fn main() {
+  let jo = Player { name: "Jo", scores: [4, 7] };
   let players = [
-    Player { name: "Jo", scores: [4, 8, 7] },
+    jo.add_score(8),
     Player { name: "Kai", scores: [] },
     Player { name: "梅", scores: [9, 6] },
     Player { name: "Ada", scores: [5, 9] },
@@ -33,5 +38,8 @@ fn tied_scores_keep_registration_order() {
 #[test]
 fn no_scores_means_no_rows() {
   assert(board([]).len() == 0);
-  assert(board([Player { name: "P", scores: [] }]).len() == 0);
+  let player = Player { name: "P", scores: [] };
+  let updated = player.add_score(5);
+  assert(board([player]).len() == 0);
+  assert(board([updated]) == ["1. P — 5"]);
 }

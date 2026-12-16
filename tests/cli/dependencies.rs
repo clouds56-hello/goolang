@@ -96,6 +96,10 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     pub fn identity<T>(n: T) -> T { n }
     pub fn combine<T, U>(value: T, change: (T) => U) -> U { change(value) }
     pub struct Packet<T> { data: T }
+    pub struct Job<T> { data: [T], revision: i32 }
+    pub fn revise<T>(job: Job<T>, next: Job<T> = Job { revision: job.revision + 1, ..job }) -> Job<T> {
+      next
+    }
     pub enum State<T> { Ready(T), Empty }
     pub type Checked<T> = Result<T, str>;
     pub fn result<T>(n: T) -> Checked<T> { Checked::Ok(n) }
@@ -147,6 +151,9 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
         item => item.data
       }, value: p) == n + 1);
       assert(pack(n: n) == p);
+      let job = Work { data: [n], revision: 0 };
+      let moved = Work { data: [], ..revise(job) };
+      assert(job.data == [n] && moved.data == [] && moved.revision == 1);
       assert(pack::<int>(n, () => 3).data == 3n);
       let OFFSET = 50;
       assert(price(2) == 10 && 2.price(extra: OFFSET) == 56);
@@ -180,7 +187,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     use lib::{adjust as convert, CONSTANT as BONUS, identity as copy, Packet as Wrap,};
     use lib::State as Status;
     use lib::combine as project;
-    use lib::{scale as price, wrap as pack};
+    use lib::{scale as price, wrap as pack, Job as Work, revise};
     use lib::{Checked as Outcome, result, payload as contents};
   ",
   );

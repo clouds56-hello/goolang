@@ -1,6 +1,6 @@
 # RFC 0047 · Record updates
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Generic data](0004-generic-data.md), [managed values](0008-managed-values.md), [destructuring](0015-destructuring.md), [related literals](0029-related-literals.md)
 
@@ -51,8 +51,14 @@ A separate method for each field adds generated names and needs chaining for sev
 
 ## Compatibility
 
-The new form previously failed to parse. Patterns, ranges, slices, open-ended list rests and ordinary complete constructors keep their syntax. Constructors still need parentheses immediately before the opening brace of a condition's body.
+The new form previously failed to parse. In the compiler’s Rust API, `ExprKind::Record` gains an optional base expression as its third field. Patterns, ranges, slices, open-ended list rests and ordinary complete constructors keep their syntax. Constructors still need parentheses immediately before the opening brace of a condition's body.
 
 ## Verification
 
 Exercise the example and errors on both targets. Check shorthand, generic aliases, nested updates, effects and failures, references in default expressions, imports, shuffled packages and retained host results after collection. Compare a pure update with the equivalent complete constructor. Test a large iteration that retains only the current record.
+
+## Decision and evidence
+
+Keep a single base at the end. It makes effects predictable and keeps the update compatible with the existing field layout. Local type evidence in the base can come from a block binding, a pattern or narrowing an immutable union. If the preview reaches its limit, give the constructor explicit type arguments or annotate its result.
+
+The [execution tests](../tests/conformance/record_updates.rs) cover the guide, short-circuiting, aliases, defaults, captures and recursive values. [Parser and checker tests](../tests/record_updates.rs) check error locations, preview limits and emitted field reads. The [package suite](../tests/order.rs) compares a pure update with its expanded form. [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) keep the same [20,000 rows](../tests/fixtures/record_updates.goo) through 100,000 updates and collection. The [leaderboard](../examples/leaderboard.goo) uses an update when a player gains a score.

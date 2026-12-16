@@ -1,4 +1,5 @@
 use super::*;
+use std::borrow::Cow;
 
 struct TestedCondition<'a> {
   test: Reg,
@@ -307,13 +308,11 @@ impl Builder<'_, '_> {
         .map(|p| p.types())
         .unwrap_or_default();
       let mut no_names = related::Scope::new();
-      let remaining;
       if let Some((name, _, members, index)) = &condition.narrow {
-        yes_names.insert(&name.value, &members[*index]);
+        yes_names.insert(&name.value, Cow::Borrowed(&members[*index]));
         let mut types = members.clone();
         types.remove(*index);
-        remaining = Ty::union(types);
-        no_names.insert(&name.value, &remaining);
+        no_names.insert(&name.value, Cow::Owned(Ty::union(types)));
       }
       related::Preview::new(self).related([true, false], |preview, then| {
         if then {

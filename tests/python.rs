@@ -832,3 +832,29 @@ assert m.compute(backward, 19000, 17) == 18979
 "#,
   );
 }
+
+#[test]
+fn updated_records_preserve_shared_rows_and_buffer_snapshots() {
+  check_import(
+    include_str!("fixtures/record_updates.goo"),
+    r#"
+import gc
+
+source = m.make(20000)
+version = m.advance(source, 100000)
+same = m.keep(source)
+assert same is source
+assert source[0] == 0 and version[0] == 100000
+assert source[2] is version[2] and source[3] is version[3]
+del source, same
+gc.collect()
+edited = m.edit(version)
+assert version[3] == bytearray(b"abc") and edited[3] == bytearray(b"aZc")
+assert edited[2] is version[2]
+del version
+gc.collect()
+assert edited[:2] == (100000, "20000 rows")
+assert edited[2] == [(i, f"row{i}") for i in range(20000)]
+"#,
+  );
+}

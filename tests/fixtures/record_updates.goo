@@ -1,0 +1,31 @@
+struct Board {
+  revision: i32,
+  label: str,
+  rows: [(i32, str)],
+  payload: bytearray,
+}
+
+pub fn make(n: i32) -> Board {
+  Board {
+    revision: 0,
+    label: f"{n} rows",
+    rows: [(i, f"row{i}") for i in range(n)],
+    payload: b"abc",
+  }
+}
+
+pub fn keep(board: Board) -> Board { Board { ..board } }
+
+pub fn advance(original: Board, count: i32) -> Board {
+  let mut current = original;
+  for _ in range(count) {
+    current = Board { revision: current.revision + 1, ..current };
+  }
+  current
+}
+
+pub fn edit(original: Board) -> Board {
+  let mut payload = original.payload;
+  payload[1] = 90;
+  Board { payload, ..original }
+}

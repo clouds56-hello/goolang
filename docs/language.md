@@ -323,9 +323,13 @@ fn area(shape: Shape) -> i32 {
 fn main() {
   let x = 2;
   let point = Point { y: 3, x };
+  let shifted = Point { x: point.x + 4, ..point };
+  assert(shifted.x == 6 && shifted.y == 3 && point.x == 2);
   println(point.y, area(Shape::Dot(point)), area(Shape::Square(4)));
 }
 ```
+
+Use `..point` at the end of a constructor to fill in any fields you left out. The written fields run first, then the base runs once. Both records stay available. In `Player { scores: [], ..player }`, the base also tells the compiler the type of the empty list. Use the same struct and type arguments on both sides. A base can be an expression such as `..load_player(id)?`. See the [leaderboard example](../examples/leaderboard.goo) and [RFC 0047](../rfcs/0047-record-updates.md).
 
 `match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. Tuples, structs and lists can be unpacked directly or inside selected cases, as in `Option::Some((name, _)) => name`. A guard runs after binding the pattern. Parenthesize a struct literal immediately before a condition's opening brace.
 
