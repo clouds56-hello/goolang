@@ -369,7 +369,11 @@ The display uses the declared name even when the program uses a type alias or re
 
 ## Generics and recoverable failure
 
-Write type parameters on a function, struct or enum. Type positions require all arguments. Calls infer them from ordinary arguments. Constructors also use the surrounding expected type. When a constructor leaves an argument unknown, give it context, for example `let missing: Option<i32> = Option::None;`.
+Write type parameters on a function, struct or enum. Type positions require all arguments. Calls infer them from ordinary arguments. Constructors also use the surrounding expected type. A constructor can also get missing type arguments from other entries in a list or dictionary, branches of an `if` or `match`, or fields that share a type parameter in the same constructor.
+
+For example, `let rows = [Option::None, Option::Some(7)];` infers `[Option<i32>]`. In `let changes = [Result::Ok(42), Result::Err("missing")];` the two entries together supply `[Result<i32, str>]`. An empty first page in `[[], [1, 2]]` gets its element type from the next page. All entries still run once in source order. See the [related literals guide](../rfcs/0029-related-literals.md).
+
+The compiler looks for local evidence such as literals, known names, constructors and calls with a known result. It keeps an already determined first type and never searches overloads for a combination that fits. When the information is missing or ambiguous, give the value context, for example `let missing: Option<i32> = Option::None;`.
 
 ```rust
 struct Pair<T> { left: T, right: T }
@@ -440,5 +444,7 @@ pub fn double(n: i32) -> i32 { n * 2 }
 Run `goo test` for both targets, `goo test -t wasm` for one, or `goo test --filter negative` to select names by substring. `goo test --list` only checks and lists. An unmatched filter fails. Each selected test runs in its own process for each target. The default requires matching output as well as successful execution. Tests never start `main` implicitly. Checking a package also checks test bodies.
 
 ## Implementation limits
+
+When looking ahead for the types of related data literals, the checker has a budget of 65,536 steps per group. If it cannot find a complete type within that budget, it checks in source order. An annotation supplies the type directly.
 
 The prototype diagnoses very deep syntax and expression trees at 64 levels. Expanded types have a depth limit of 128 and a size limit of 16,384 type nodes. The compiler checks up to four million steps of pattern coverage per match. For patterns with alternatives, it allows up to 4,096 combinations and 65,536 total tests and branch locations across those combinations per pattern. Splitting a complex match by field reduces the number of combinations. The compiler limits computed scalar data to 16 MiB per value and 64 MiB total per package. These limits concern the expanded values. A long chain of simple aliases works independently of declaration order. See [runtime limits](targets.md) for memory and recursion behavior.

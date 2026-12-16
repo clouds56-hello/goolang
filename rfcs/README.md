@@ -47,4 +47,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0026](0026-let-else.md) | Early exits from pattern bindings | Implemented |
 | [0027](0027-pattern-alternatives.md) | Pattern alternatives | Implemented |
 | [0028](0028-union-context.md) | Context from a union member | Implemented |
-| [0029](0029-related-literals.md) | Inferring related data literals | Proposed |
+| [0029](0029-related-literals.md) | Inferring related data literals | Implemented |

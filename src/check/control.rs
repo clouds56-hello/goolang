@@ -330,6 +330,34 @@ impl Builder<'_, '_> {
     tail: bool,
   ) -> Result<Value> {
     let mut condition = self.test_condition(cond)?;
+    let hint = if expected.is_none()
+      && let Some(other) = no
+    {
+      let mut yes_names = condition
+        .pending
+        .as_ref()
+        .map(|p| p.types())
+        .unwrap_or_default();
+      let mut no_names = related::Scope::new();
+      let remaining;
+      if let Some((name, _, members, index)) = &condition.narrow {
+        yes_names.insert(&name.value, &members[*index]);
+        let mut types = members.clone();
+        types.remove(*index);
+        remaining = Ty::union(types);
+        no_names.insert(&name.value, &remaining);
+      }
+      related::Preview::new(self).related([true, false], |preview, then| {
+        if then {
+          preview.block(yes, Some(&yes_names))
+        } else {
+          preview.expr(other, Some(&no_names))
+        }
+      })
+    } else {
+      None
+    };
+    let expected = expected.or(hint.as_ref());
     let result = self.new_reg();
     let mut when_true = None;
     let mut when_false = None;

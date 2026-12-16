@@ -9,6 +9,7 @@ mod display;
 mod equality;
 mod generated;
 mod patterns;
+mod related;
 mod sequences;
 mod text;
 
@@ -335,7 +336,12 @@ impl<'p, 'a> Builder<'p, 'a> {
   // enclosing function's result without doing any additional work.
   fn expr_at(&mut self, expr: &Expr, expected: Option<&Ty>, tail: bool) -> Result<Value> {
     let hint = context::literal(&expr.value, expected);
-    let value = self.lower_expr(expr, hint, tail)?;
+    let fields = if hint.is_none() {
+      self.shared_fields(expr)
+    } else {
+      None
+    };
+    let value = self.lower_expr(expr, hint.or(fields.as_ref()), tail)?;
     self.coerce(value, expected, expr.span)
   }
 

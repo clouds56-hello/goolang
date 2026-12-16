@@ -1083,3 +1083,101 @@ fn union_context_never_picks_the_first_of_multiple_candidates() {
     }
   }
 }
+
+#[test]
+fn related_literals_require_complete_and_compatible_evidence() {
+  for (body, message) in [
+    (r#"let rows = [[], []];"#, "cannot infer the element type"),
+    (
+      r#"let entries = [Option::None, Option::None];"#,
+      "cannot infer all type arguments",
+    ),
+    (
+      r#"let values = [Result::Ok(1), Result::Ok(2)];"#,
+      "cannot infer all type arguments",
+    ),
+    (
+      r#"let values = [Result::Ok(1), Result::Err(3), Result::Ok("wrong")];"#,
+      "expected i32, found str",
+    ),
+    (
+      r#"let values = [Option::None, Result::Ok(1)];"#,
+      "cannot infer all type arguments",
+    ),
+    (r#"let values = [[1], ["x"]];"#, "expected i32, found str"),
+    (
+      r#"let values = [Option::None, Option::Some(1), Option::Some("x")];"#,
+      "expected i32, found str",
+    ),
+    (
+      r#"let outcome = if true { Result::Ok(1) } else { Result::Ok(2) };"#,
+      "cannot infer all type arguments",
+    ),
+    (
+      r#"let callback = [x => x, (x: i32) => x];"#,
+      "cannot infer the type of `x`",
+    ),
+    (
+      r#"let values: [Option<str>] = [Option::None, Option::Some(7)];"#,
+      "expected str, found i32",
+    ),
+    (
+      r#"let xs = [Option::None, Option::Some(missing)];"#,
+      "cannot infer all type arguments",
+    ),
+    (
+      r#"let values = [Result::Ok(1), Result::Err("x"), Result::Err(None)];"#,
+      "expected str, found None",
+    ),
+    (
+      r#"let v = Result::Ok(1);"#,
+      "cannot infer all type arguments",
+    ),
+    (
+      r#"let n = [Option::None, Option::Some(1), Option::<int>::None];"#,
+      "expected Option<i32>, found Option<int>",
+    ),
+    (
+      r#"let v = [Option::Some("x"),Option::Some(b"foo")];"#,
+      "expected str, found bytes",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn f() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn related_literals_limit_lookahead_and_accept_an_explicit_type() {
+  let options = format!("{}Option::Some(1)", "Option::None, ".repeat(12000));
+  let pkg = Package::single(format!("fn f() {{ let values = [{options}]; }}"));
+  let err = pkg.check().unwrap_err();
+  assert!(err.message.contains("cannot infer all type arguments"));
+  assert!(err.help.is_some());
+  check(&format!(
+    "fn f() {{ let values: [Option<i32>] = [{options}]; }}"
+  ));
+
+  let fields = "i32, ".repeat(16382);
+  let pkg = Package::single(format!(
+    "type Wide = ({fields}); fn f(x: Wide) {{ let values = [Option::None, Option::Some(x)]; }}"
+  ));
+  let err = pkg.check().unwrap_err();
+  assert_eq!(err.message, "expanded type is too large");
+}
+
+#[test]
+fn related_literals_preserve_deeply_nested_argument_types() {
+  let mut some = "5".to_string();
+  for _ in 0..40 {
+    some = format!("Option::Some({some})");
+  }
+  check(&format!(
+    "fn f() {{ let values = [Option::None, {some}]; }}"
+  ));
+}

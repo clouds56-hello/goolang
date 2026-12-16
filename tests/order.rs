@@ -63,6 +63,10 @@ fn permuting_declarations_preserves_every_artifact() {
     "fn identity<T>(x: T) -> T { x }",
     "pub fn empty_reading() -> Option<Boxed<Value>> { Option::<Boxed<Value>>::None }",
     "pub fn pending() -> Maybe<Checked<[int]>> { Checked::Ok([]) }",
+    r#"pub fn outcomes() -> [Checked<Count>] {
+      let outcomes = [Result::Err(LABEL), Result::Ok(total())];
+      outcomes
+    }"#,
     "pub fn large_values() -> [int] { list::<int>([BASE + MAG, MAG]).map(identity::<int>) }",
     "pub fn checked_value() -> Checked<int> { Checked::<int>::Ok(MAG |> identity::<int>) }",
     "pub const DECIMAL: float = float(MAG) / 2;",
@@ -231,5 +235,45 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
     } else {
       expected = Some(output);
     }
+  }
+}
+
+#[test]
+fn supplying_redundant_data_annotations_leaves_every_artifact_unchanged() {
+  let cases = [
+    ("[Option<i32>]", "[Option::None, Option::Some(7)]"),
+    (
+      "[Result<int, str>]",
+      r#"[Result::Err("bad"), Result::Ok(42n)]"#,
+    ),
+    ("[[int]]", "[[], [1n]]"),
+    ("dict<str, [int]>", r#"{"a": [], "b": [1n]}"#),
+    (
+      "Option<int>",
+      "if n == 0 { Option::None } else { Option::Some(1n) }",
+    ),
+    (
+      "Result<i32, str>",
+      r#"match n { 0 => Result::Ok(n), _ => Result::Err("no") }"#,
+    ),
+    ("[Option<bytearray>]", "[Option::None, Option::Some(a)]"),
+  ];
+  let build = |annotate: bool| {
+    let mut body = String::from("fn sample() { let n = 1; let a: bytearray = b\"ok\";\n");
+    for (i, (ty, value)) in cases.iter().enumerate() {
+      let hint = if annotate {
+        format!(": {ty}")
+      } else {
+        String::new()
+      };
+      body.push_str(&format!("  let v{i}{hint} = {value}; println(v{i});\n"));
+    }
+    body.push_str("}\nfn main() { sample(); }\n#[test] fn inferred() { sample(); }");
+    artifacts(&Package::single(body), &["inferred"])
+  };
+  let implicit = build(false);
+  let explicit = build(true);
+  for (i, (a, b)) in implicit.iter().zip(explicit).enumerate() {
+    assert!(*a == b, "unexpected difference in artifact {i}");
   }
 }

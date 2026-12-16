@@ -115,7 +115,7 @@ impl Ty {
     }
   }
 
-  fn parts(&self) -> impl Iterator<Item = &Ty> {
+  pub(crate) fn parts(&self) -> impl Iterator<Item = &Ty> {
     let (parts, last): (&[Ty], Option<&Ty>) = match self {
       Self::Tuple(ts) | Self::Union(ts) | Self::Enum(_, ts) | Self::Struct(_, ts) => (ts, None),
       Self::Function(args, ret) => (args, Some(ret)),

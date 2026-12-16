@@ -201,6 +201,7 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let mut elem = match expected {
       Some(Ty::List(t)) => Some(t.as_ref().clone()),
+      None if items.len() > 1 => self.peer_hint(items),
       _ => None,
     };
     let len = self.op(Op::Int(items.len() as i32));

@@ -46,6 +46,7 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let (mut key, mut value) = match expected {
       Some(Ty::Dict(k, v)) => (Some((**k).clone()), Some((**v).clone())),
+      None if items.len() > 1 => (None, self.peer_hint(items.iter().map(|(_, value)| value))),
       _ => (None, None),
     };
     let n = self.op(Op::Int(items.len() as i32));

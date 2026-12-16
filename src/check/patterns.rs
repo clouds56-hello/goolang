@@ -65,6 +65,20 @@ struct Selected<'a> {
 }
 
 impl<'a> PendingBindings<'a> {
+  pub(super) fn types(&self) -> related::Scope<'_> {
+    self
+      .locals
+      .iter()
+      .map(|local| (local.name.value.as_str(), &local.ty))
+      .chain(
+        self
+          .selected
+          .iter()
+          .map(|local| (local.name.value.as_str(), &local.value.ty)),
+      )
+      .collect()
+  }
+
   fn resolve(mut self, builder: &mut Builder<'_, '_>) -> Vec<Selected<'a>> {
     for Local {
       path,
@@ -401,6 +415,22 @@ impl Builder<'_, '_> {
     tail: bool,
   ) -> Result<Value> {
     let subject = self.expr(expr, None)?;
+    let hint = if expected.is_none() && arms.len() > 1 {
+      related::Preview::new(self).related(arms, |preview, arm| {
+        let plan = self
+          .check_pattern(&[], &subject.ty, &arm.pattern, true)
+          .ok()?;
+        let names = plan
+          .bindings()
+          .into_iter()
+          .map(|local| (local.name.value.as_str(), &local.ty))
+          .collect();
+        preview.expr(&arm.body, Some(&names))
+      })
+    } else {
+      None
+    };
+    let expected = expected.or(hint.as_ref());
     let result = self.new_reg();
     let matched = (!tail).then(|| self.op(Op::Bool(false)));
     let mut ty = Ty::Never;

@@ -1,0 +1,434 @@
+//! Read-only evidence from related data expressions. A sketch uses the
+//! bottom type for a position with no evidence yet. Only a fully known,
+//! validated type can return to the ordinary checker as an expected type.
+
+use super::*;
+use crate::types::{Substitution, infer, substitute};
+
+const EVIDENCE_LIMIT: usize = 65_536;
+
+pub(super) type Scope<'s> = BTreeMap<&'s str, &'s Ty>;
+
+pub(super) struct Preview<'b, 'p, 'a> {
+  builder: &'b Builder<'p, 'a>,
+  remaining: usize,
+  // A later constructor field supplies an argument missing from an earlier field.
+  shared: bool,
+}
+
+fn incomplete(ty: &Ty) -> bool {
+  *ty == Ty::Never || ty.parts().any(incomplete)
+}
+
+// Only fill missing positions. Ordinary checking handles any disagreement
+// between the evidence and the actual expressions, with their source spans.
+fn merge(left: &mut Ty, right: Ty) -> Option<()> {
+  if *left == Ty::Never {
+    *left = right;
+    return Some(());
+  }
+  if right == Ty::Never || *left == right {
+    return Some(());
+  }
+  let (left, right) = match (left, right) {
+    (Ty::List(a), Ty::List(b)) => return merge(a, *b),
+    (Ty::Set(a, k), Ty::Set(b, l)) if *k == l => return merge(a, *b),
+    (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
+      merge(ak, *bk)?;
+      return merge(av, *bv);
+    }
+    (Ty::Enum(n, a), Ty::Enum(m, b)) | (Ty::Struct(n, a), Ty::Struct(m, b)) if *n == m => (a, b),
+    (Ty::Tuple(a), Ty::Tuple(b)) => (a, b),
+    _ => return None,
+  };
+  if left.len() != right.len() {
+    return None;
+  }
+  for (slot, value) in left.iter_mut().zip(right) {
+    merge(slot, value)?;
+  }
+  Some(())
+}
+
+impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
+  pub(super) fn new(builder: &'b Builder<'p, 'a>) -> Self {
+    Self {
+      builder,
+      remaining: EVIDENCE_LIMIT,
+      shared: false,
+    }
+  }
+
+  // Limit each lookahead independently. Running out of evidence always
+  // falls back to source-order inference, including its normal diagnostics.
+  fn charge(&mut self, ty: &Ty) -> Option<()> {
+    self.remaining = self.remaining.checked_sub(1)?;
+    for field in ty.parts() {
+      self.charge(field)?;
+    }
+    Some(())
+  }
+
+  fn valid(&self, ty: Ty) -> Option<Ty> {
+    if incomplete(&ty) {
+      return None;
+    }
+    TypeSize::default().include(&ty, Span::default()).ok()?;
+    ty.validate(false, Span::default()).ok()?;
+    Some(ty)
+  }
+
+  pub(super) fn related<T>(
+    &mut self,
+    items: impl IntoIterator<Item = T>,
+    preview: impl FnMut(&mut Self, T) -> Option<Ty>,
+  ) -> Option<Ty> {
+    let (ty, needed) = self.combine(items, preview)?;
+    if needed { self.valid(ty) } else { None }
+  }
+
+  // Nested literals can contribute partial information to an outer one.
+  // A complete first value already supplies its own context.
+  fn combine<T>(
+    &mut self,
+    items: impl IntoIterator<Item = T>,
+    mut preview: impl FnMut(&mut Self, T) -> Option<Ty>,
+  ) -> Option<(Ty, bool)> {
+    let mut items = items.into_iter();
+    let mut ty = loop {
+      self.remaining = self.remaining.checked_sub(1)?;
+      let value = preview(self, items.next()?)?;
+      if value != Ty::Never {
+        break value;
+      }
+    };
+    if !incomplete(&ty) {
+      return Some((ty, false));
+    }
+    for item in items {
+      self.remaining = self.remaining.checked_sub(1)?;
+      let Some(other) = preview(self, item) else {
+        continue;
+      };
+      self.charge(&ty)?;
+      merge(&mut ty, other)?;
+      if !incomplete(&ty) {
+        break;
+      }
+    }
+    Some((ty, true))
+  }
+
+  pub(super) fn block(&mut self, block: &Block, locals: Option<&Scope<'_>>) -> Option<Ty> {
+    if block.stmts.is_empty() && block.tail.is_none() {
+      return Some(Ty::dict(Ty::Never, Ty::Never));
+    }
+    if block.tail.is_none()
+      && block.stmts.last().is_some_and(|last| {
+        matches!(
+          last.value,
+          StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue
+        )
+      })
+    {
+      return Some(Ty::Never);
+    }
+    // Statements can introduce or narrow names before the tail.
+    let visible = if block.stmts.is_empty() { locals } else { None };
+    self.expr(block.tail.as_deref()?, visible)
+  }
+
+  pub(super) fn expr(&mut self, expr: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
+    use ExprKind as E;
+    self.remaining = self.remaining.checked_sub(1)?;
+    let ty = match &expr.value {
+      E::Int(n) => integer(*n, None, expr.span).ok()?.kind().into(),
+      E::Literal(value) => value.kind().into(),
+      E::Str(_) | E::Interpolate(_) => Ty::Str,
+      E::Bool(_) => Ty::Bool,
+      E::Var(name) => self.variable(name, locals?)?,
+      E::Unary(Unary::Neg, arg) if matches!(arg.value, E::Int(2147483648)) => Ty::I32,
+      E::Unary(Unary::Not, _) | E::Is(..) => Ty::Bool,
+      E::Unary(op, arg) => {
+        let operand = self.expr(arg, locals)?.scalar()?;
+        Primitive::new(op.primitive()?, operand, None)
+          .result()?
+          .into()
+      }
+      E::Binary(Binary::And | Binary::Or | Binary::Eq | Binary::Ne | Binary::In, _, _) => Ty::Bool,
+      E::Binary(op, left, right) => {
+        let op = op.primitive()?;
+        let left = self.expr(left, locals)?.scalar()?;
+        let right = self.expr(right, locals)?.scalar()?;
+        Primitive::new(op, left, Some(right)).result()?.into()
+      }
+      E::Field(base, field) => {
+        let ty = self.expr(base, locals)?;
+        self.builder.field_info(&ty, field).ok()?.1
+      }
+      E::Index(base, _) => Self::indexed(self.expr(base, locals)?)?,
+      E::Try(value) => {
+        let Ty::Enum(name, args) = self.expr(value, locals)? else {
+          return None;
+        };
+        if !matches!(name.as_str(), "Option" | "Result") {
+          return None;
+        }
+        args.into_iter().next()?
+      }
+      E::Block(block) => self.block(block, locals)?,
+      E::List(items) if items.is_empty() => Ty::list(Ty::Never),
+      E::List(items) => Ty::list(self.combine(items, |p, e| p.expr(e, locals))?.0),
+      E::Set(items) => Ty::set(self.expr(items.first()?, locals)?, false),
+      E::Dict(items) => {
+        let (key, _) = items.first()?;
+        let key = self.expr(key, locals)?;
+        let (value, _) = self.combine(items, |p, (_, e)| p.expr(e, locals))?;
+        Ty::dict(key, value)
+      }
+      E::If(cond, yes, Some(no)) => {
+        // Nested conditions may bind or narrow names. Use only information
+        // independent of those names until normal checking enters the branch.
+        let visible = match cond {
+          Condition::Bool(e) if !matches!(e.value, E::Is(..)) => locals,
+          _ => None,
+        };
+        self
+          .combine([true, false], |p, then| {
+            if then {
+              p.block(yes, visible)
+            } else {
+              p.expr(no, visible)
+            }
+          })?
+          .0
+      }
+      E::Tuple(fields) => {
+        let mut size = TypeSize::default();
+        let mut types = Vec::new();
+        for field in fields {
+          let part = self.expr(field, locals)?;
+          size.include(&part, field.span).ok()?;
+          types.push(part);
+        }
+        Ty::tuple(types)
+      }
+      E::Record(path, fields) => self.record(path, fields, locals)?,
+      E::Variant(path, name) => self.variant(path, name, &[], locals)?,
+      E::Call(callee, args) => match &callee.value {
+        E::Variant(path, name) => self.variant(path, name, args, locals)?,
+        E::Var(name) => self.call(name, &[], args, locals?)?,
+        E::Specialize(base, types) => {
+          let E::Var(name) = &base.value else {
+            return None;
+          };
+          self.call(name, types, args, locals?)?
+        }
+        E::Field(_, name)
+          if name.value == "len"
+            && args.is_empty()
+            && self.builder.env.overloads(name).is_none() =>
+        {
+          Ty::I32
+        }
+        E::Field(base, name)
+          if name.value == "get"
+            && args.len() == 1
+            && self.builder.env.overloads(name).is_none() =>
+        {
+          let item = Self::indexed(self.expr(base, locals)?)?;
+          Ty::Enum("Option".into(), vec![item])
+        }
+        _ => return None,
+      },
+      _ => return None,
+    };
+    self.charge(&ty)?;
+    Some(ty)
+  }
+
+  fn indexed(ty: Ty) -> Option<Ty> {
+    match ty {
+      Ty::List(elem) | Ty::Dict(_, elem) => Some(*elem),
+      Ty::Str => Some(Ty::Str),
+      Ty::Bytes | Ty::ByteArray | Ty::MemoryView | Ty::Range => Some(Ty::I32),
+      _ => None,
+    }
+  }
+
+  fn variable(&self, name: &Ident, locals: &Scope<'_>) -> Option<Ty> {
+    if let Some(ty) = locals.get(name.value.as_str()) {
+      return Some((**ty).clone());
+    }
+    if let Some(binding) = self.builder.vars.get(&name.value) {
+      return Some(binding.value.ty.clone());
+    }
+    Some(self.builder.env.constant(name)?.kind().into())
+  }
+
+  fn call(&self, name: &Ident, types: &[Type], args: &[Expr], locals: &Scope<'_>) -> Option<Ty> {
+    if let Some(ty) = self.variable(name, locals) {
+      return match ty {
+        Ty::Function(params, ret) if params.len() == args.len() => Some(*ret),
+        _ => None,
+      };
+    }
+    let env = self.builder.env;
+    if let Some(ids) = env.overloads(name) {
+      let mut possible = ids.iter().map(|&i| &env.functions[i]).filter(|f| {
+        f.params.len() == args.len() && (types.is_empty() || f.generics.len() == types.len())
+      });
+      let sig = possible.next()?;
+      if possible.next().is_some() {
+        return None;
+      }
+      if !sig.result.has_param() {
+        return Some(sig.result.clone());
+      }
+      let bound = self
+        .builder
+        .type_arguments(name, types, sig.generics.len())
+        .ok()?;
+      return substitute(&sig.result, &bound, name.span).ok()?;
+    }
+    if !types.is_empty() && matches!(name.value.as_str(), "list" | "set" | "frozenset" | "dict") {
+      let bound = self
+        .builder
+        .type_arguments(name, types, env.type_arity[&name.value])
+        .ok()?;
+      return substitute(&env.types[&name.value], &bound, name.span).ok()?;
+    }
+    if let Some(kind) = primitives::constructor(&name.value) {
+      return Some(kind.into());
+    }
+    if name.value == "len" && args.len() == 1 {
+      return Some(Ty::I32);
+    }
+    if !args.is_empty() {
+      return None;
+    }
+    match name.value.as_str() {
+      "list" => Some(Ty::list(Ty::Never)),
+      "dict" => Some(Ty::dict(Ty::Never, Ty::Never)),
+      "set" | "frozenset" => Some(Ty::set(Ty::Never, name.value == "frozenset")),
+      _ => None,
+    }
+  }
+
+  fn record(
+    &mut self,
+    path: &TypePath,
+    fields: &[(Ident, Expr)],
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    let env = self.builder.env;
+    let kind @ Ty::Struct(key, _) = env.lookup_type(&path.name)? else {
+      return None;
+    };
+    let definitions = env.structs.get(key)?;
+    if definitions.len() != fields.len() {
+      return None;
+    }
+    let mut pairs = Vec::new();
+    for (name, expr) in fields {
+      self.remaining = self.remaining.checked_sub(definitions.len())?;
+      let (_, ty) = definitions.iter().find(|(n, _)| *n == name.value)?;
+      pairs.push((expr, ty));
+    }
+    self.constructor(path, kind, pairs, locals)
+  }
+
+  fn variant(
+    &mut self,
+    path: &TypePath,
+    name: &Ident,
+    args: &[Expr],
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    let (kind, _, types) = self.builder.variant_info(&path.name, name).ok()?;
+    if types.len() != args.len() {
+      return None;
+    }
+    self.constructor(path, &kind, args.iter().zip(&types), locals)
+  }
+
+  fn constructor<'e>(
+    &mut self,
+    path: &TypePath,
+    kind: &Ty,
+    fields: impl IntoIterator<Item = (&'e Expr, &'e Ty)>,
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    let span = path.name.span;
+    let slots = self.builder.env.type_slots(&path.name);
+    if !path.args.is_empty() {
+      let specific = self
+        .builder
+        .type_arguments(&path.name, &path.args, slots)
+        .ok()?;
+      return substitute(kind, &specific, span).ok()?;
+    }
+    if slots == 0 {
+      return Some(kind.clone());
+    }
+    let (Ty::Struct(_, args) | Ty::Enum(_, args)) = kind else {
+      return None;
+    };
+    let definition: Substitution = args.iter().cloned().enumerate().collect();
+    let mut inferred = Substitution::new();
+    for (expr, field) in fields {
+      let formal = substitute(field, &definition, expr.span).ok()??;
+      self.charge(&formal)?;
+      if !formal.has_param() {
+        continue;
+      }
+      let actual = self.expr(expr, locals)?;
+      let mut evidence = Substitution::new();
+      if !infer(&formal, &actual, &mut evidence) {
+        return None;
+      }
+      for (slot, ty) in evidence {
+        if let Some(entry) = inferred.get_mut(&slot) {
+          self.shared |= incomplete(entry);
+          merge(entry, ty)?;
+        } else {
+          inferred.insert(slot, ty);
+        }
+      }
+    }
+    for i in 0..slots {
+      inferred.entry(i).or_insert(Ty::Never);
+    }
+    substitute(kind, &inferred, span).ok()?
+  }
+}
+
+impl Builder<'_, '_> {
+  pub(super) fn peer_hint<'e>(&self, items: impl IntoIterator<Item = &'e Expr>) -> Option<Ty> {
+    let scope = Scope::new();
+    Preview::new(self).related(items, |p, expr| p.expr(expr, Some(&scope)))
+  }
+
+  pub(super) fn shared_fields(&self, expr: &Expr) -> Option<Ty> {
+    let path = match &expr.value {
+      ExprKind::Record(path, fields) if fields.len() > 1 => path,
+      ExprKind::Call(callee, args) if args.len() > 1 => {
+        let ExprKind::Variant(path, _) = &callee.value else {
+          return None;
+        };
+        path
+      }
+      _ => return None,
+    };
+    if !path.args.is_empty() || self.env.type_slots(&path.name) == 0 {
+      return None;
+    }
+    let mut preview = Preview::new(self);
+    let ty = preview.expr(expr, Some(&Scope::new()))?;
+    if preview.shared {
+      preview.valid(ty)
+    } else {
+      None
+    }
+  }
+}
