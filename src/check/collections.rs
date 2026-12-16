@@ -19,6 +19,13 @@ impl Ty {
     })
   }
 
+  fn key_hint(&self) -> Option<&Ty> {
+    match self {
+      Ty::Dict(k, _) | Ty::Set(k, _) => Some(k),
+      _ => None,
+    }
+  }
+
   fn entry_type(&self) -> Option<Ty> {
     match self {
       Ty::Dict(k, v) => Some(Ty::Tuple(vec![(**k).clone(), (**v).clone()])),
@@ -261,7 +268,16 @@ impl Builder<'_, '_> {
     })
   }
 
-  pub(super) fn contains(&mut self, source: Value, key: Value, span: Span) -> Result<Value> {
+  pub(super) fn membership(&mut self, left: &Expr, right: &Expr, span: Span) -> Result<Value> {
+    // Determine the key type before checking the literal on the left.
+    // Delay the right operand's instructions to preserve source order.
+    let (code, source) = self.region(|b| b.expr(right, None))?;
+    let key = self.expr(left, source.ty.key_hint())?;
+    self.code.extend(code);
+    self.contains(source, key, span)
+  }
+
+  fn contains(&mut self, source: Value, key: Value, span: Span) -> Result<Value> {
     match &source.ty {
       Ty::Dict(k, _) | Ty::Set(k, _) => {
         let key = self.coerce(key, Some(k), span)?;
@@ -309,10 +325,7 @@ impl Builder<'_, '_> {
     args: &[Expr],
     span: Span,
   ) -> Result<Value> {
-    let hint = match &source.ty {
-      Ty::Dict(k, _) | Ty::Set(k, _) => Some(k.as_ref()),
-      _ => None,
-    };
+    let hint = source.ty.key_hint();
     if name == "contains" {
       let key = self.expr(&args[0], hint)?;
       return self.contains(source, key, span);

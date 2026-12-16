@@ -383,6 +383,7 @@ impl<'p, 'a> Builder<'p, 'a> {
           self.call(rhs, &[], Some(value), expected, span)?
         }
       }
+      E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span)?,
       E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs)?,
       E::Binary(op, lhs, rhs) => {
         let a = self.lower_expr(lhs, operand_hint(lhs, expected), false)?;
@@ -439,9 +440,6 @@ impl<'p, 'a> Builder<'p, 'a> {
         a.ty, b.ty
       ))
     };
-    if op == In {
-      return self.contains(b, a, span);
-    }
     if matches!(a.ty, Ty::Dict(..) | Ty::Set(..)) {
       return self.collection_binary(op, a, b, span);
     }

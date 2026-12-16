@@ -494,6 +494,7 @@ fn invalid_collection_types_and_operations_have_diagnostics() {
     ("{1, 2} | {true,}", "invalid operands"),
     ("{1: 2}.add(1)", "cannot call"),
     ("1 in 2", "membership requires"),
+    ("i32(1) in {1n,}", "expected int, found i32"),
   ] {
     let pkg = Package::single(format!("fn main() {{ let x = {expression}; }}"));
     let e = pkg.check().unwrap_err();

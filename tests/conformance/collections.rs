@@ -121,3 +121,25 @@ fn thousands_of_duplicate_rows_survive_collection_and_binary_search() {
   );
   expect(&source, "4096! 8191!\n");
 }
+
+#[test]
+fn membership_infers_the_key_width_and_preserves_left_to_right_evaluation() {
+  expect(
+    r#"
+    fn key() -> int { print("k"); 1n }
+    fn data() -> dict<int, str> { print("d"); {1: "one", 2147483648: "big"} }
+    fn main() {
+      let values: dict<int, str> = {1: "one", 2: "two"};
+      println(values[1], values.contains(1), 1 in values, 3 in values);
+      let numbers: set<int> = {1, 1 << 40};
+      println(1 in numbers, (1 << 40) in numbers, 1 in frozenset(numbers));
+      println(key() in data());
+      let mut i = 1n;
+      println(i in { i = 9n; numbers }, i);
+      let member: () => bool = () => (1 << 40) in numbers;
+      println(member());
+    }
+    "#,
+    "one true true false\ntrue true true\nkdtrue\ntrue 9\ntrue\n",
+  );
+}
