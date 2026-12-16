@@ -165,7 +165,16 @@ impl Package {
 
   pub fn render(&self, diagnostic: &Diagnostic) -> String {
     let source = &self.sources[diagnostic.span.file];
-    diagnostic.render(&source.path.to_string_lossy(), &source.text)
+    let mut result = diagnostic.render(&source.path.to_string_lossy(), &source.text);
+    if let Some(span) = diagnostic.previous {
+      let source = &self.sources[span.file];
+      let (line, column) = span.location(&source.text);
+      result.push_str(&format!(
+        "\n  = note: first declared at {}:{line}:{column}",
+        source.path.display()
+      ));
+    }
+    result
   }
 }
 

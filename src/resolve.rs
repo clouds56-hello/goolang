@@ -34,13 +34,14 @@ pub struct Environment<'a> {
 }
 
 pub(crate) fn unique<'a>(names: impl IntoIterator<Item = &'a Ident>, what: &str) -> Result<()> {
-  let mut seen = BTreeSet::new();
+  let mut seen = BTreeMap::new();
   for name in names {
-    if !seen.insert(&name.value) {
+    if let Some(previous) = seen.insert(&name.value, name.span) {
       return Err(
         name
           .span
-          .error(format!("duplicate {what} `{}`", name.value)),
+          .error(format!("duplicate {what} `{}`", name.value))
+          .previous(previous),
       );
     }
   }
@@ -140,8 +141,16 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
         .first()
         .is_some_and(|prev| !multi || !matches!(prev.kind, ItemKind::Function { multi: true, .. }))
     {
-      return Err(item.name.span.error(format!("duplicate package name `{name}`"))
-        .help("Package names are shared across files. Overloads require `multi fn` on every definition."));
+      let error = item
+        .name
+        .span
+        .error(format!("duplicate package name `{name}`"));
+      return Err(if let Some(first) = group.first() {
+        error.previous(first.name.span)
+          .help("Package names are shared across files. Overloads require `multi fn` on every definition.")
+      } else {
+        error.help("Choose a different name. This type is built into the language.")
+      });
     }
     if name == "_" {
       return Err(item.name.span.error("a declaration needs a name"));
@@ -315,7 +324,8 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           pair[1]
             .name
             .span
-            .error(format!("duplicate overload of `{name}`")),
+            .error(format!("duplicate overload of `{name}`"))
+            .previous(pair[0].name.span),
         );
       }
     }

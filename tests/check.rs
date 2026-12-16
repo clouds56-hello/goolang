@@ -289,3 +289,28 @@ fn tests_are_checked_and_linked_as_independent_roots() {
     assert!(err.message.contains(message), "{bad}: {err}");
   }
 }
+
+#[test]
+fn duplicate_declarations_reference_both_source_locations() {
+  for (first, second) in [
+    ("fn score() {}", "fn score() {}"),
+    ("struct score {}", "type score = bool;"),
+    ("multi fn score(x: i32) {}", "multi fn score(n: i32) {}"),
+  ] {
+    let mut pkg = Package::single(format!("\n  {first}"));
+    pkg.sources.push(Source {
+      path: "sub/data.goo".into(),
+      text: format!("\n\n{second}"),
+    });
+    let message = pkg.render(&pkg.check().unwrap_err());
+    let col = |source: &str| source.find("score").unwrap() + 1;
+    assert!(
+      message.contains(&format!("sub/data.goo:3:{}", col(second))),
+      "{message}"
+    );
+    assert!(
+      message.contains(&format!("first declared at main.goo:2:{}", col(first) + 2)),
+      "{message}"
+    );
+  }
+}

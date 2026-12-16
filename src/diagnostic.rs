@@ -22,11 +22,19 @@ impl Span {
     Spanned { value, span: self }
   }
 
+  pub(crate) fn location(&self, source: &str) -> (usize, usize) {
+    let before = &source[..self.start];
+    let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
+    let column = before.rsplit('\n').next().unwrap().chars().count() + 1;
+    (line, column)
+  }
+
   pub(crate) fn error(self, message: impl Into<String>) -> Diagnostic {
     Diagnostic {
       span: self,
       message: message.into(),
       help: None,
+      previous: None,
     }
   }
 }
@@ -42,9 +50,15 @@ pub struct Diagnostic {
   pub span: Span,
   pub message: String,
   pub help: Option<String>,
+  pub previous: Option<Span>,
 }
 
 impl Diagnostic {
+  pub(crate) fn previous(mut self, span: Span) -> Self {
+    self.previous = Some(span);
+    self
+  }
+
   pub(crate) fn help(mut self, hint: impl Into<String>) -> Self {
     self.help = Some(hint.into());
     self
@@ -52,9 +66,8 @@ impl Diagnostic {
 
   pub fn render(&self, filename: &str, source: &str) -> String {
     let before = &source[..self.span.start];
-    let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
+    let (line, column) = self.span.location(source);
     let prefix = before.rsplit('\n').next().unwrap();
-    let column = prefix.chars().count() + 1;
     let rest = &source[self.span.start..];
     let tail = rest.split('\n').next().unwrap().trim_end_matches('\r');
     let width = source[self.span.start..self.span.end]
