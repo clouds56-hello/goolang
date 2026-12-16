@@ -9,3 +9,12 @@ pub fn promote(real: [float], complex_values: [complex], seed: int) -> (float, c
 pub fn total(items: [i32], start: int) -> int {
   items.reversed().sum(start)
 }
+
+pub fn stats(start: i32, end: i32, step: i32) -> (bool, bool, i32, int) {
+  let values = range(start, end, step);
+  (values.any(), values.all(), values.sum(), values.reversed().sum(0n))
+}
+
+pub fn wide(n: i32) -> int {
+  range(n).sum(1n)
+}

@@ -17,6 +17,10 @@ pub(super) struct Rows {
 }
 
 impl Rows {
+  pub(super) fn reversed(&self) -> bool {
+    self.last.is_some()
+  }
+
   // Reversal preserves the elements of a bare range and their extrema.
   pub(super) fn range(&self) -> Option<&Value> {
     match &self.source {

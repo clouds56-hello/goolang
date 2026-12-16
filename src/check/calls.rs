@@ -5,6 +5,7 @@ use crate::{resolve::unique, types::format_types};
 mod builtins;
 mod ordering;
 mod queries;
+mod ranges;
 
 use crate::types::{Substitution, accepts, covers, infer, substitute};
 

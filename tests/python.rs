@@ -568,6 +568,16 @@ for real, values in [([], []), ([2.5, 0.75], [1+2j, 2-3j])]:
   result = m.promote(real, values, 7)
   assert type(result[0]) is float and type(result[1]) is complex
   assert result == (sum(real, 7.0), sum(values, 7+0j))
+for a, b, step, expected in [
+  (0, 2147483647, 1, (True, False, 1073741825, 2305843005992468481)),
+  (-2147483648, 2147483647, 3, (True, True, 1431655766, -2863311530)),
+  (0, 0, 1, (False, True, 0, 0)),
+  (0, -1, -1, (False, False, 0, 0)),
+]:
+  result = m.stats(a, b, step)
+  assert result == expected
+  assert tuple(map(type, result)) == (bool, bool, int, int)
+assert m.wide(2147483647) == 2305843005992468482
 for seed in [2**1000, -23, 0]:
   xs = [2147483647, 1, -4]
   assert m.total(xs, seed) == sum(xs, seed)

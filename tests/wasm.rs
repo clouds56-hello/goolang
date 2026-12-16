@@ -867,3 +867,42 @@ fn direct_queries_limit_allocation_to_outputs_and_survive_collection() {
     );
   }
 }
+
+#[test]
+fn compact_range_totals_survive_collection_in_both_directions() {
+  let bytes = binary(include_str!("fixtures/reductions.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const view = () => new DataView(api.memory.buffer)
+      const word = p => view().getInt32(p, true)
+      const integer = p => {
+        let n = 0n
+        const bits = word(p) * 8
+        for (let i = word(p) - 1; i >= 0; i--) n = n * 256n + BigInt(view().getUint8(p + 4 + i))
+        return BigInt.asIntN(bits, n)
+      }
+      const start = api.memory.buffer.byteLength
+      const n = 2147483647
+      const xs = api.stats(0, n, 1)
+      const ys = api.stats(-2147483648, n, 3)
+      const wide = api.wide(n)
+      api.goo_collect()
+      assert.deepEqual([word(xs), word(xs+4), word(xs+8)], [1, 0, 1073741825])
+      assert.deepEqual([word(ys), word(ys+4), word(ys+8)], [1, 1, 1431655766])
+      assert.equal(integer(word(xs + 12)), 2305843005992468481n)
+      assert.equal(integer(word(ys + 12)), -2863311530n)
+      assert.equal(integer(wide), 2305843005992468482n)
+      assert(api.memory.buffer.byteLength - start < 1024 * 1024)
+      for (const ptr of [xs, ys, wide]) api.goo_release(ptr)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

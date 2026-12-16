@@ -45,6 +45,8 @@ The [traversal code](../src/check/traversal.rs) builds a loop over a single logi
 
 [Queries](../src/check/calls/queries.rs) consume a direct traversal without saving all its rows. Length reads the computed row count. The index check runs before translating any position. `get` builds an optional result only for the selected row or the empty case. Folds and predicates use the same traversal as a loop. A filter grows its own list when an item passes.
 
+[Range reductions](../src/check/calls/ranges.rs) check zero membership for `any` and `all` without predicates. For a length `n`, an `i32` sum divides the even factor in `n * (n - 1) / 2` before multiplying with wrapping arithmetic. An `int` sum uses a shared private helper. It checks the total at a sign change as well as at the end to preserve the scalar size limit. Sums involving floating-point numbers keep the original order of addition.
+
 The [context selector](../src/check/context.rs) searches for a single compatible union member. With no expected type, the [related literal checker](../src/check/related.rs) can combine partial type information from neighboring expressions. This read-only pass cannot allocate compiler registers or create closures. Only a complete, validated type can enter ordinary checking.
 
 The [pattern checker](../src/check/patterns.rs) records tests and bindings as paths through fields. It tests variants before reading any payloads. Conditional bindings defer new locals until the test succeeds. For `let ... else` the [control flow checker](../src/check/control.rs) requires every path through the failure block to exit. The [coverage analysis](../src/check/patterns/coverage.rs) specializes earlier unguarded arms one field at a time. A row with no tests left covers every remaining possibility. If no row remains, the choices leading to that point describe a missing case. Untested recursive fields stay opaque.
@@ -95,7 +97,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Primitive conformance](../tests/conformance/primitives.rs) | Mixed arithmetic, 12,798 complex results, bytes, singleton narrowing, guard exits and runtime failures |
 | [Frontend](../tests/check.rs) | Package order, cycles, type errors, inference, narrowing, duplicate locations and expansion limits |
 | [Package diagnostics](../tests/packages.rs) and [linked execution](../tests/cli/dependencies.rs) | Cycles, import visibility, private names, host exports and source-independent execution |
-| [Package order](../tests/order.rs) | 64 permutations of 71 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
+| [Package order](../tests/order.rs) | 64 permutations of 72 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
 | [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |

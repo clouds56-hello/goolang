@@ -139,10 +139,15 @@ impl Builder<'_, '_> {
     predicate: Option<&Expr>,
     span: Span,
   ) -> Result<Value> {
+    let all = name == "all";
+    if predicate.is_none()
+      && let Some(seq) = rows.range()
+    {
+      return Ok(self.range_truth(seq, rows.length, all));
+    }
     let func = predicate
       .map(|expr| self.callback(expr, std::slice::from_ref(&rows.elem), Some(Ty::Bool)))
       .transpose()?;
-    let all = name == "all";
     let result = self.value(Ty::Bool, Op::Bool(all));
     self.for_rows(rows, |b, row| {
       let test = match func {
@@ -204,6 +209,13 @@ impl Builder<'_, '_> {
     } else {
       self.literal(kind.default_value())
     };
+    if let Some(seq) = rows.range() {
+      match acc.ty {
+        Ty::I32 => return Ok(self.fixed_range_sum(seq, rows.length, acc)),
+        Ty::Int => return self.wide_range_sum(seq, rows.length, rows.reversed(), acc, span),
+        _ => {}
+      }
+    }
     self.for_rows(rows, |b, row| {
       let item = row.into_value(b);
       let next = b.binary(Binary::Add, acc.clone(), item, span)?;

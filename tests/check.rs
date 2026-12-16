@@ -1547,3 +1547,28 @@ fn reductions_need_numeric_sums_and_convertible_items_or_predicates() {
     );
   }
 }
+
+#[test]
+fn compact_range_reductions_share_one_helper_and_need_no_loops() {
+  use goolang::ir::Inst;
+
+  fn straight_line(code: &[Inst]) -> bool {
+    code.iter().all(|inst| match inst {
+      Inst::Loop(_) => false,
+      Inst::If(_, yes, no) => straight_line(yes) && straight_line(no),
+      _ => true,
+    })
+  }
+  let program = check(include_str!("fixtures/reductions.goo"));
+  let mut helpers = 0;
+  for f in &program.functions {
+    if f.name.starts_with("$range_sum") {
+      helpers += 1;
+      assert!(!f.public);
+    } else if !matches!(f.name.as_str(), "stats" | "wide") {
+      continue;
+    }
+    assert!(straight_line(&f.body), "unexpected loop in {}", f.name);
+  }
+  assert_eq!(helpers, 1);
+}

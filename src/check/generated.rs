@@ -8,6 +8,7 @@ use crate::types::substitute;
 pub(super) enum Derived {
   Equal,
   Display,
+  RangeSum,
 }
 
 #[derive(Default)]
@@ -24,15 +25,20 @@ impl Generated {
       return index;
     }
     let index = self.functions.len();
-    let (name, arity, result) = match kind {
-      Derived::Equal => ("equal", 2, Ty::Bool),
-      Derived::Display => ("display", 1, Ty::Str),
+    let (name, params, result) = match kind {
+      Derived::Equal => ("equal", vec![key.1.clone(); 2], Ty::Bool),
+      Derived::Display => ("display", vec![key.1.clone()], Ty::Str),
+      Derived::RangeSum => (
+        "range_sum",
+        vec![Ty::Int, Ty::I32, Ty::I32, Ty::I32],
+        Ty::Int,
+      ),
     };
     self.functions.push(Function {
       name: format!("${name}{index}"),
       span,
       public: false,
-      params: vec![key.1.clone(); arity],
+      params,
       result,
       locals: 0,
       body: vec![],
@@ -56,6 +62,7 @@ impl Generated {
         match kind {
           Derived::Equal => b.equality_body(&ty, span)?,
           Derived::Display => b.display_body(&ty, span)?,
+          Derived::RangeSum => b.wide_range_sum_body(span)?,
         }
         let locals = b.next;
         let body = b.code;

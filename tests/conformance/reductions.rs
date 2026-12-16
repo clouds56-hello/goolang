@@ -131,3 +131,104 @@ fn empty_sum_still_checks_conversion_of_its_initial_value() {
     }
   }
 }
+
+#[test]
+fn range_reductions_agree_with_wide_arithmetic_and_direct_small_sums() {
+  use std::fmt::Write;
+
+  let mut src = String::from(
+    r#"
+    fn show(r: range) {
+      let baseline = 1n << 90;
+      let fixed = r.sum(31);
+      let total = r.sum(baseline);
+      assert(fixed == r.reversed().sum(31));
+      assert(total == r.reversed().sum(baseline));
+      assert(r.all() == r.reversed().all() && r.any() == r.reversed().any());
+      println(fixed, total, r.any(), r.all());
+    }
+    fn main() {
+    "#,
+  );
+  let mut expected = String::new();
+  let values = [
+    i32::MIN,
+    i32::MIN + 1,
+    -45,
+    -1,
+    0,
+    1,
+    39,
+    i32::MAX - 1,
+    i32::MAX,
+  ];
+  for start in values {
+    for stop in values {
+      for step in [i32::MIN, -i32::MAX, -8, -3, -2, -1, 1, 2, 3, 8, i32::MAX] {
+        let (a, b, d) = (i128::from(start), i128::from(stop), i128::from(step));
+        let n = if (b - a).signum() == d.signum() {
+          ((b - a).abs() - 1) / d.abs() + 1
+        } else {
+          0
+        };
+        if n > i128::from(i32::MAX) {
+          continue;
+        }
+        let sum = if n < 100 {
+          (0..n).map(|i| a + d * i).sum::<i128>()
+        } else {
+          (2 * a + (n - 1) * d) * n / 2
+        };
+        let fixed = (sum + 31) as i32;
+        let wide = sum + (1i128 << 90);
+        let all = a % d != 0 || !(0..n).contains(&(-a / d));
+        let any = n > 1 || n == 1 && a != 0;
+        writeln!(src, "  show(range({start}, {stop}, {step}));").unwrap();
+        writeln!(expected, "{fixed} {wide} {any} {all}").unwrap();
+      }
+    }
+  }
+  src.push('}');
+  expect(&src, &expected);
+}
+
+#[test]
+fn range_sum_checks_intermediate_magnitude_in_traversal_order() {
+  let src = r#"
+    fn main() {
+      let high = 1n << 134217727;
+      let max = high + (high - 1n);
+      let r = range(1, -2, -1);
+      assert(r.reversed().sum(max) == max);
+      print("ok");
+      r.sum(max);
+      print("unreachable");
+    }
+  "#;
+  for output in run(src) {
+    assert!(!output.status.success());
+    assert_eq!(output.stdout, b"ok");
+  }
+}
+
+#[test]
+fn range_shortcuts_retain_explicit_predicates_and_the_order_of_real_addition() {
+  expect(
+    r#"
+    fn start() -> int { print("s"); 4n }
+    fn data() -> range { print("i"); range(-4, 5, 2) }
+    fn main() {
+      println(data().sum(start()), data().reversed().sum(start()));
+      println(range(5).reversed().all(x => { print(x); x > 1 }));
+      println(range(5).any(x => { print(x); x == 2 }));
+      let big = 9007199254740992.0;
+      assert(range(1, 3).sum(big) == (big + 1) + 2);
+      assert(range(1, 3).reversed().sum(big) == (big + 2) + 1);
+      assert(range(1, 3).sum(big) != range(1, 3).reversed().sum(big));
+      assert(range(1, 3).sum(complex(big, 7)) == complex((big + 1) + 2, 7));
+      println(range(2147483647).sum(0n), range(2147483647).sum());
+    }
+    "#,
+    "isis4 4\n4321false\n012true\n2305843005992468481 1073741825\n",
+  );
+}

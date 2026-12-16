@@ -376,7 +376,7 @@ Use `players.max_by(p => p.score)` to keep the player with the highest score. Em
 
 Use `errors.any()` on a byte sequence to test for a nonzero octet. With an empty input, `any` returns `false` and `all` returns `true`. Records and tuples require a predicate. For instance, `scores.enumerate().any(p => p.1 > 90)` checks for a high score.
 
-`sum` starts at zero of the element type unless you supply a value. To accumulate fixed-width counts as an arbitrary precision `int`, write `counts.sum(0n)`. The numeric promotion rules of `+` determine the result type even for an empty input. A bare `sum([])` returns `0` of type `i32`. See [RFC 0037](../rfcs/0037-typed-reductions.md) and the [traffic example](../examples/traffic.goo).
+`sum` starts at zero of the element type unless you supply a value. To accumulate fixed-width counts as an arbitrary precision `int`, write `counts.sum(0n)`. The numeric promotion rules of `+` determine the result type even for an empty input. A bare `sum([])` returns `0` of type `i32`. Integer sums can use a range directly, even when reversed. For example, `range(2147483647).sum(0n)` returns `2305843005992468481` without building a list or visiting every number. See [RFC 0037](../rfcs/0037-typed-reductions.md) and the [traffic example](../examples/traffic.goo).
 
 Order keys can be numbers other than complex values, booleans, strings, binary sequences or `None`. Compare strings by Unicode scalar and buffers by octet. `false` comes before `true`. NaN fails and both signs of floating-point zero tie. With two or more explicit arguments, `max(8, 5, 10)` produces `10` directly. Scalar calls work in constants. See [RFC 0033](../rfcs/0033-extrema.md).
 
