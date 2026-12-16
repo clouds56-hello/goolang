@@ -182,6 +182,7 @@ fn invalid_operations_trap_on_each_target() {
     "1n / 0",
     "1.0 / -0.0",
     "3j / 0j",
+    "abs(complex(1.7e308, 1.7e308))",
     "1n % 0",
     "floor_div(1, 0n)",
     "2n ** -1",
@@ -237,4 +238,64 @@ fn surviving_guard_projections_use_the_original_binding() {
   "#,
     "5 0 abc\n5\n",
   );
+}
+
+#[test]
+fn signed_zero_promotion_exact_equality_and_float_boundaries() {
+  expect(
+    r#"
+    const DIFFERENCE: complex = 1.0 - 0j;
+    const MIXED: complex = -1 * 0j;
+    const LIMIT: float = 1e400;
+    fn main() {
+      println(DIFFERENCE, 1.0 - 0j, 1 - 0j, MIXED, -1 * 0j, 1n + -0j, -0j - 1n);
+      println(0n / -7n, 7n / -(10 ** 400), 0.000001, 1e-308, 4.9406564584124654e-324, LIMIT);
+      println(9007199254740993n == complex(9007199254740992.0, 0), -0.0 == 0.0, 0j == -0j);
+      println(match -0.0 { 0.0 => "zero", _ => "other" }, match -0j { 0j => "zero", _ => "other" });
+      println(1j / complex(LIMIT, LIMIT), complex(1, LIMIT) * 0j, 1j / float("nan"));
+    }
+    "#,
+    concat!(
+      "(1+0j) (1+0j) (1+0j) (-0+0j) (-0+0j) (1+0j) (-1-0j)\n",
+      "-0.0 -0.0 1e-06 1e-308 5e-324 inf\nfalse true true\nzero zero\n",
+      "(nan+nanj) (nan+nanj) (nan+nanj)\n"
+    ),
+  );
+}
+
+#[test]
+fn complex_operations_agree_for_finite_and_nonfinite_components() {
+  let [python, wasm] = run(
+    r#"
+    fn main() {
+      let xs = [0.0, -0.0, 1.0, -1.0, 1.5e308, 5e-324, 1e999, -1e999, float("nan")];
+      for a in xs {
+        for b in xs {
+          let z = complex(a,b);
+          for c in xs {
+            for d in xs {
+              let w = complex(c,d);
+              println("mul", z, w, z * w);
+              if w != 0j { println("div", z, w, z / w); }
+            }
+          }
+        }
+      }
+    }
+    "#,
+  );
+  for output in [&python, &wasm] {
+    assert!(
+      output.status.success(),
+      "{}",
+      String::from_utf8_lossy(&output.stderr)
+    );
+  }
+  let actual = String::from_utf8(python.stdout).unwrap();
+  let expected = String::from_utf8(wasm.stdout).unwrap();
+  assert_eq!(expected.lines().count(), 12798);
+  assert_eq!(actual.lines().count(), expected.lines().count());
+  for (n, (a, b)) in actual.lines().zip(expected.lines()).enumerate() {
+    assert_eq!(a, b, "result {n}");
+  }
 }

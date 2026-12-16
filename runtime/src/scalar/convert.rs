@@ -15,7 +15,14 @@ impl S {
       (Invert, S::I32(v)) => S::I32(!v),
       (Invert, S::Int(v)) => S::Int(!v),
       (Abs, S::Float(v)) => S::float(f64::from_bits(v).abs()),
-      (Abs, S::Complex(r, i)) => S::float(f64::from_bits(r).hypot(f64::from_bits(i))),
+      (Abs, S::Complex(r, i)) => {
+        let (r, i) = (f64::from_bits(r), f64::from_bits(i));
+        let magnitude = r.hypot(i);
+        if magnitude.is_infinite() && r.is_finite() && i.is_finite() {
+          return Err("complex magnitude outside the float range");
+        }
+        S::float(magnitude)
+      }
       (Abs, v) => S::Int(v.into_int()?.abs()),
       (ToI32, v) => S::I32(
         v.into_int()?

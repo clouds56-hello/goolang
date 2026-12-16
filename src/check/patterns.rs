@@ -12,6 +12,20 @@ enum Case {
   Literal(Constant),
 }
 
+// Literal storage preserves the sign of zero for arithmetic and display.
+// Pattern coverage uses numeric equality, just like the generated test.
+fn literal_case(value: &Constant) -> Case {
+  fn canonical(bits: u64) -> u64 {
+    if f64::from_bits(bits) == 0.0 { 0 } else { bits }
+  }
+
+  Case::Literal(match *value {
+    Constant::Float(x) => Constant::Float(canonical(x)),
+    Constant::Complex(r, i) => Constant::Complex(canonical(r), canonical(i)),
+    _ => value.clone(),
+  })
+}
+
 struct PatternTest<'a> {
   case: Case,
   bindings: Vec<(&'a Ident, Ty)>,
@@ -35,7 +49,7 @@ impl Builder<'_, '_> {
             .error(format!("None is not a member of {subject}"))
         })?)
       }
-      P::Literal(value) if subject.scalar() == Some(value.kind()) => Case::Literal(value.clone()),
+      P::Literal(value) if subject.scalar() == Some(value.kind()) => literal_case(value),
       P::Str(s) if *subject == Ty::Str => Case::Str(s.clone()),
       P::Bool(b) if *subject == Ty::Bool => Case::Bool(*b),
       P::Variant(name, variant, params) => {

@@ -104,6 +104,14 @@ fn reject_errors_in_unused_functions_and_local_scopes() {
       "fn f() { let x: i32 = 2147483648; }",
       "outside the i32 range",
     ),
+    (
+      "fn f(v: float) { match v { -0.0 => (), 0.0 => (), _ => () } }",
+      "unreachable match",
+    ),
+    (
+      "fn f(v: complex) { match v { 0j => (), -0j => (), _ => () } }",
+      "unreachable match",
+    ),
     ("fn f() { let fun = x => x; }", "cannot infer"),
     (
       "fn f() { let xs = [1].filter(x => x + 1); }",

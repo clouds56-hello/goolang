@@ -1,9 +1,10 @@
+mod complex;
 use super::*;
 use crate::{
   ir::{Inst, Op, Reg},
   syntax::{Binary, Unary},
 };
-use goo_runtime::{Access, Collection, Sequence};
+use goo_runtime::{Access, Collection, Kind, Primitive, Sequence};
 
 // CPython's BINARY_OP arguments from opcode.h.
 const ADD: u32 = 0;
@@ -141,7 +142,7 @@ impl Builder {
       Op::Int(i) => self.int(i64::from(*i)),
       Op::Str(s) => self.text(s),
       Op::Scalar(v) => self.scalar(v),
-      Op::Apply(p, a, b) => self.primitive(p.op, *a, *b),
+      Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
       Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
       Op::Keyed(table, Access::Collect, source, _) => {
         self.global(
@@ -347,8 +348,9 @@ impl Builder {
 
   // CPython already implements the unbounded and mixed numeric cases.
   // These instructions deliberately skip the i32 wrapping sequence.
-  fn primitive(&mut self, op: goo_runtime::Operation, a: Reg, b: Option<Reg>) {
+  fn primitive(&mut self, primitive: Primitive, a: Reg, b: Option<Reg>) {
     use goo_runtime::Operation::*;
+    let op = primitive.op;
     match op {
       Neg | Invert => {
         self.load(a);
@@ -435,8 +437,12 @@ impl Builder {
           Le => (CompareOp, LE),
           _ => unreachable!(),
         };
-        self.pair(a, b);
-        self.asm.op(instruction, argument);
+        if matches!(op, Add | Sub | Mul | Div) && primitive.result() == Some(Kind::Complex) {
+          self.complex_binary(primitive, a, b, argument);
+        } else {
+          self.pair(a, b);
+          self.asm.op(instruction, argument);
+        }
       }
     }
   }
