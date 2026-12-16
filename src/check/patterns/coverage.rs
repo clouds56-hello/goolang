@@ -9,14 +9,40 @@ const WORK_LIMIT: usize = 4_000_000;
 
 #[derive(Default)]
 pub(super) struct Coverage {
-  rows: Vec<Tests>,
+  rows: Vec<Cursor>,
   // An open scalar at the root cannot have any subpatterns. Keep large
   // literal switches linear in the number of arms apart from set lookup.
   literals: BTreeSet<Case>,
   work: usize,
 }
 
-type Witness<'a> = Vec<(&'a [u32], usize)>;
+type Witness = Vec<(Rc<Test>, usize)>;
+
+// A search branch shares each row's tests and advances its own cursor.
+// Specializing a variable-length shape can replace one branch's view
+// without changing the checked projections used by the code generator.
+#[derive(Clone, Default)]
+struct Cursor {
+  tests: Rc<Tests>,
+  start: usize,
+}
+
+impl From<Tests> for Cursor {
+  fn from(tests: Tests) -> Self {
+    Self {
+      tests: Rc::new(tests),
+      start: 0,
+    }
+  }
+}
+
+impl std::ops::Deref for Cursor {
+  type Target = [Rc<Test>];
+
+  fn deref(&self) -> &Self::Target {
+    &self.tests[self.start..]
+  }
+}
 
 #[derive(Default, Clone)]
 struct Row {
@@ -31,7 +57,7 @@ impl Checked<'_> {
     }
     let mut coverage = Coverage::default();
     coverage.add(self, false)?;
-    Ok(coverage.uncovered(&[], self.span)?.is_none())
+    Ok(coverage.uncovered(Cursor::default(), self.span)?.is_none())
   }
 
   // Count both rows and entries before materializing any combinations.
@@ -143,7 +169,8 @@ impl Coverage {
       }
       return Ok(true);
     }
-    if self.uncovered(&tests, span)?.is_none() {
+    let tests = Cursor::from(tests);
+    if self.uncovered(tests.clone(), span)?.is_none() {
       return Ok(false);
     }
     self.rows.push(tests);
@@ -156,13 +183,13 @@ impl Coverage {
     ty: &Ty,
     span: Span,
   ) -> Result<Option<String>> {
-    let Some(witness) = self.uncovered(&[], span)? else {
+    let Some(witness) = self.uncovered(Cursor::default(), span)? else {
       return Ok(None);
     };
     let mut example = Example::default();
-    for (path, index) in witness {
+    for (test, index) in witness {
       let mut cursor = &mut example;
-      for &i in path {
+      for &i in &test.path {
         cursor = cursor.fields.entry(i).or_default();
       }
       cursor.choice = Some(index);
@@ -173,7 +200,7 @@ impl Coverage {
   // Look for one assignment compatible with the candidate and with none
   // of the earlier rows. An empty row covers all remaining assignments.
   // Use an explicit stack: even a shallow tuple may have many fields.
-  fn uncovered(&mut self, candidate: &[Rc<Test>], span: Span) -> Result<Option<Witness<'_>>> {
+  fn uncovered(&mut self, candidate: Cursor, span: Span) -> Result<Option<Witness>> {
     let work = &mut self.work;
     let mut charge = |count: usize| -> Result<()> {
       *work = work.saturating_add(count);
@@ -187,22 +214,26 @@ impl Coverage {
       Ok(())
     };
     charge(self.rows.len())?;
-    let initial: Vec<_> = self.rows.iter().map(Vec::as_slice).collect();
-    let mut pending = vec![(initial, Vec::new())];
-    while let Some((mut rows, mut witness)) = pending.pop() {
+    let mut pending = vec![(self.rows.clone(), candidate, Vec::new())];
+    while let Some((mut rows, candidate, mut witness)) = pending.pop() {
       if rows.is_empty() {
         return Ok(Some(witness));
       }
       if rows.iter().any(|row| row.is_empty()) {
         continue;
       }
-      let first = rows.iter().map(|r| &r[0]).min_by_key(|t| &t.path).unwrap();
+      let first = rows
+        .iter()
+        .map(|r| &r[0])
+        .min_by_key(|t| &t.path)
+        .unwrap()
+        .clone();
       let path = &first.path;
       if let Ok(i) = candidate.binary_search_by(|test| test.path.cmp(path)) {
         // A fixed test restricts the search to its own value.
         specialize(&mut rows, path, Some(&candidate[i].case));
         charge(rows.len())?;
-        pending.push((rows, witness));
+        pending.push((rows, candidate, witness));
         continue;
       }
 
@@ -227,11 +258,11 @@ impl Coverage {
           let index = (0..first.choices)
             .find(|i| !choices.contains_key(i))
             .unwrap();
-          witness.push((path.as_slice(), index));
+          witness.push((first.clone(), index));
         }
         specialize(&mut rows, path, None);
         charge(rows.len())?;
-        pending.push((rows, witness));
+        pending.push((rows, candidate, witness));
         continue;
       }
 
@@ -242,8 +273,8 @@ impl Coverage {
         let mut branch = rows.clone();
         specialize(&mut branch, path, Some(case));
         let mut example = witness.clone();
-        example.push((path.as_slice(), index));
-        pending.push((branch, example));
+        example.push((first.clone(), index));
+        pending.push((branch, candidate.clone(), example));
       }
     }
     Ok(None)
@@ -252,7 +283,7 @@ impl Coverage {
 
 // A retained row either had no test for this field or consumed a
 // matching test. None selects a value distinct from all listed cases.
-fn specialize(rows: &mut Vec<&[Rc<Test>]>, path: &[u32], selected: Option<&Case>) {
+fn specialize(rows: &mut Vec<Cursor>, path: &[u32], selected: Option<&Case>) {
   rows.retain_mut(|row| {
     if row[0].path != path {
       return true;
@@ -260,7 +291,7 @@ fn specialize(rows: &mut Vec<&[Rc<Test>]>, path: &[u32], selected: Option<&Case>
     if Some(&row[0].case) != selected {
       return false;
     }
-    *row = &row[1..];
+    row.start += 1;
     true
   });
 }
