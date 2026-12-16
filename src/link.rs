@@ -2,6 +2,7 @@
 //! public interface. Semantic checking has already visited every item.
 
 use crate::ir::{Inst, Op, Program};
+mod locals;
 mod tail;
 
 fn targets(code: &mut [Inst], visit: &mut impl FnMut(&mut usize)) {
@@ -54,6 +55,9 @@ pub(crate) fn link(mut program: Program) -> Program {
     constants: program.constants,
   };
   tail::lower(&mut linked);
+  for func in &mut linked.functions {
+    locals::compact(func);
+  }
   linked
 }
 

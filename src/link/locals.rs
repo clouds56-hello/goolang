@@ -1,0 +1,146 @@
+//! Reuse local slots for temporaries with disjoint live intervals. Slot zero
+//! and arguments keep their ABI positions. Never reuse a slot in the same
+//! instruction, since packing a record writes its pointer before its fields.
+
+use crate::ir::{Function, Inst, Op, Reg};
+use std::{cmp::Reverse, collections::BinaryHeap};
+
+fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
+  match inst {
+    Inst::Set(dest, op) => {
+      visit(dest);
+      match op {
+        Op::Unit | Op::Int(_) | Op::Bool(_) | Op::Str(_) => (),
+        Op::Copy(a)
+        | Op::Unary(_, a)
+        | Op::Field(a, _)
+        | Op::Length(a)
+        | Op::ListWithCapacity(a)
+        | Op::StrLength(a)
+        | Op::IntToStr(a) => visit(a),
+        Op::Binary(_, a, b)
+        | Op::Index(a, b)
+        | Op::Concat(a, b)
+        | Op::StrEqual(a, b)
+        | Op::StrIndex(a, b)
+        | Op::ReadScalar(a, b) => {
+          visit(a);
+          visit(b);
+        }
+        Op::Invoke(f, args) => {
+          visit(f);
+          args.iter_mut().for_each(visit);
+        }
+        Op::Call(_, args) | Op::Closure(_, args) | Op::Pack(args) => {
+          args.iter_mut().for_each(visit);
+        }
+      }
+    }
+    Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) => visit(test),
+    Inst::Push(dest, value) => {
+      visit(dest);
+      visit(value);
+    }
+    Inst::Loop(_) | Inst::Continue | Inst::Break | Inst::Trap(_) => (),
+  }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Interval {
+  first: usize,
+  last: usize,
+}
+
+struct Scan {
+  clock: usize,
+  first_temp: Reg,
+  intervals: Vec<Interval>,
+  order: Vec<Reg>,
+}
+
+impl Scan {
+  fn block(&mut self, code: &mut [Inst], entered: usize, inputs: &mut Vec<Reg>) {
+    for inst in code {
+      self.clock += 1;
+      registers(inst, |&mut reg| {
+        if reg < self.first_temp {
+          return;
+        }
+        let interval = &mut self.intervals[reg as usize];
+        if interval.first == 0 {
+          interval.first = self.clock;
+          self.order.push(reg);
+        } else if interval.last < entered {
+          inputs.push(reg);
+        }
+        interval.last = self.clock;
+      });
+      match inst {
+        Inst::If(_, yes, no) => {
+          self.block(yes, entered, inputs);
+          self.block(no, entered, inputs);
+        }
+        Inst::Loop(body) => {
+          let mut loop_inputs = Vec::new();
+          self.block(body, self.clock, &mut loop_inputs);
+          for reg in loop_inputs {
+            // A value defined outside a loop can be read again on every
+            // back edge, including continue from an inner conditional.
+            let interval = &mut self.intervals[reg as usize];
+            interval.last = self.clock;
+            if interval.first < entered {
+              inputs.push(reg);
+            }
+          }
+        }
+        _ => (),
+      }
+    }
+  }
+}
+
+fn rename(code: &mut [Inst], slots: &[Reg]) {
+  for inst in code {
+    registers(inst, |r| *r = slots[*r as usize]);
+    match inst {
+      Inst::If(_, yes, no) => {
+        rename(yes, slots);
+        rename(no, slots);
+      }
+      Inst::Loop(body) => rename(body, slots),
+      _ => (),
+    }
+  }
+}
+
+pub(super) fn compact(function: &mut Function) {
+  let first_temp = 1 + function.params.len() as Reg;
+  let mut scan = Scan {
+    clock: 0,
+    first_temp,
+    intervals: vec![Interval::default(); function.locals as usize],
+    order: Vec::new(),
+  };
+  scan.block(&mut function.body, 0, &mut Vec::new());
+
+  // Each heap entry records the last instruction using this slot.
+  let mut occupied = BinaryHeap::<Reverse<(usize, Reg)>>::new();
+  let mut slots = (0..function.locals).collect::<Vec<_>>();
+  let mut next = first_temp;
+  for reg in scan.order {
+    let range = scan.intervals[reg as usize];
+    let slot = if let Some(&Reverse((last, slot))) = occupied.peek()
+      && last < range.first
+    {
+      occupied.pop();
+      slot
+    } else {
+      next += 1;
+      next - 1
+    };
+    slots[reg as usize] = slot;
+    occupied.push(Reverse((range.last, slot)));
+  }
+  function.locals = next;
+  rename(&mut function.body, &slots);
+}

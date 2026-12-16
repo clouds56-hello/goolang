@@ -450,3 +450,39 @@ fn recursive_match_arms_are_tail_positions_including_guards() {
     "15000 2 1\n",
   );
 }
+
+#[test]
+fn large_list_literals_reuse_temporary_slots() {
+  let source = format!(
+    "fn main() {{ let values = [{}]; println(values[0], values.len(), values.sum()); }}",
+    "42,".repeat(54_000),
+  );
+  let program = Package::single(source.clone()).check().unwrap();
+  assert!(program.functions[0].locals < 20);
+  expect(&source, "42 54000 2268000\n");
+}
+
+#[test]
+fn values_read_in_nested_loops_stay_live_across_back_edges() {
+  expect(
+    r#"
+    fn main() {
+      let per_round = 7;
+      let mut total = 0;
+      for row in 0..5 {
+        let base = row + 1;
+        for col in 0..4 {
+          if col == 2 { continue; }
+          total += per_round + base;
+          let scratch = (row, col, [col, row]);
+          assert(scratch.2[0] == col);
+        }
+        let scratch = [row, row + 1];
+        assert(scratch[1] == row + 1);
+      }
+      println(total);
+    }
+  "#,
+    "150\n",
+  );
+}
