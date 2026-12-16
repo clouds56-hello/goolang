@@ -2,6 +2,7 @@
 //! public interface. Semantic checking has already visited every item.
 
 use crate::ir::{Inst, Op, Program};
+mod tail;
 
 fn targets(code: &mut [Inst], visit: &mut impl FnMut(&mut usize)) {
     for inst in code {
@@ -47,10 +48,12 @@ pub(crate) fn link(mut program: Program) -> Program {
     for function in &mut functions {
         targets(&mut function.body, &mut |id| *id = ids[*id]);
     }
-    Program {
+    let mut linked = Program {
         functions,
         entry: program.entry.map(|id| ids[id]),
-    }
+    };
+    tail::lower(&mut linked);
+    linked
 }
 
 #[cfg(test)]
