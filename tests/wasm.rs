@@ -1551,3 +1551,52 @@ fn bounded_search_and_replacement_keep_host_arity_and_buffer_snapshots() {
     );
   }
 }
+
+#[test]
+fn searches_on_large_host_buffers_keep_scratch_space_small() {
+  let bytes = binary(include_str!("fixtures/search_bounds.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"))
+      const api = new WebAssembly.Instance(mod).exports
+      const make = (text, padding) => {
+        const data = Buffer.from(text)
+        const cap = (data.length + 3) & ~3
+        const p = api.goo_alloc(cap + 4)
+        new DataView(api.memory.buffer).setUint32(p, data.length, true)
+        const raw = new Uint8Array(api.memory.buffer, p + 4, cap)
+        raw.set(data)
+        raw.fill(padding, data.length)
+        return p
+      }
+      const n = 1 << 20
+      const tail = "🍐".repeat(n) + "é"
+      const text = make("x" + tail, 0x61)
+      const full = make(tail, 0x80)
+      const pear = make("🍐", 0xff)
+      const empty = make("", 0)
+      const end = 2147483647
+      const before = api.memory.buffer.byteLength
+      const live = api.goo_live()
+      assert.equal(api.locate(text, pear, 3, 7), 3)
+      assert.equal(api.locate(text, pear, -2, -1), n)
+      assert.equal(api.locate(text, empty, n + 3, end), -1)
+      assert.equal(api.locate(text, full, 1, end), 1)
+      assert.equal(api.prefix(text, full, 1, end), 1)
+      assert.equal(api.prefix(text, full, 1, 10), 0)
+      assert.equal(api.last(text, pear, 0, end), 1 + 4 * (n - 1))
+      new Uint8Array(api.memory.buffer)[full + 4 + 4*n + 1] ^= 1
+      assert.equal(api.locate(text, full, 1, end), -1)
+      assert.equal(api.prefix(text, full, 1, end), 0)
+      // Allow a few scratch pages without reserving another 4 MiB.
+      assert.ok(api.memory.buffer.byteLength - before <= 4 * 65536)
+      api.goo_collect()
+      assert.equal(api.goo_live(), live)
+      "#,
+    );
+  }
+}

@@ -158,3 +158,46 @@ fn required_search_misses_and_excessive_replacements_fail() {
     }
   }
 }
+
+#[test]
+fn searches_cross_word_and_block_boundaries_without_overlaps() {
+  expect(
+    r#"
+    fn main() {
+      let block = 65536;
+      for shift in [-7, -5, -4, -3, -2, -1, 0, 1, 2, 3, 5] {
+        let pos = block + shift;
+        let s = "a" * pos + "🍐é|" + "a" * (block - shift);
+        assert(s.find("🍐é|") == pos);
+        assert(s.rindex("🍐é|", 2, -1) == pos);
+        assert(s.index("🍐é|", 3, -4) == pos);
+        assert(s.rfind("é|a") == pos + 1);
+        assert(s.count("a🍐é|a") == 1);
+        assert(s.count("a🍐é|a", 0, pos + 3) == 0);
+        assert(s.endswith("a🍐é|", None, pos + 3));
+      }
+      let octets = b"\x80\0\xff\x7f" * 4097;
+      for p in [b"\x80", b"\0", b"\xff", b"\x7f"] {
+        assert(octets.count(p, 1, -3) == 4096);
+        assert(octets.index(p, 3, 7) == octets.rindex(p, 3, 7));
+        assert(octets.rfind(p, 1, -2) == octets.find(p, -6, -2));
+      }
+      assert(octets.find(b"\x01") == -1);
+      assert(octets.rfind(b"\xfe") == -1);
+      let data = b"a" * (block * 3 + 1);
+      assert(data.count(b"aaa") == block);
+      assert(data.count(b"aaa", 1, -1) == block - 1);
+      let long = b"ab" * 35000;
+      let seq = b"?" + long * 4 + b"a";
+      assert(seq.find(long, 2) == 3);
+      assert(seq.rfind(long) == 210001);
+      assert(seq.count(long) == 4);
+      assert(seq.count(long, 2) == 3);
+      assert(seq.count(long, 1, 70001) == 1);
+      assert(seq.startswith(long, 1));
+      assert(seq.endswith(long, 0, -1));
+    }
+    "#,
+    "",
+  );
+}

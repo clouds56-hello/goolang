@@ -2,11 +2,7 @@
 //! roots in the calling frame. Views store their original owner directly,
 //! so slicing a slice never needs to follow a chain of view descriptors.
 
-use super::{Sequence, goo_read_word as load, heap};
-
-fn byte(address: u32) -> u8 {
-  (load(address & !3) >> ((address & 3) * 8)) as u8
-}
+use super::{Sequence, byte, goo_read_word as load, heap};
 
 fn buffer(start: u32, len: u32, update: Option<(u32, u8)>) -> u32 {
   let mut words = Vec::with_capacity(1 + (len as usize).div_ceil(4));

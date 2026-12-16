@@ -20,11 +20,17 @@ fn words(ptr: u32) -> u64 {
   u64::from(goo_read_word(ptr)) | (u64::from(goo_read_word(ptr + 4)) << 32)
 }
 
-fn bytes(ptr: u32) -> Option<Vec<u8>> {
+fn byte(address: u32) -> u8 {
+  (goo_read_word(address & !3) >> ((address & 3) * 8)) as u8
+}
+
+fn byte_len(ptr: u32) -> Option<usize> {
   let n = goo_read_word(ptr) as usize;
-  if n > MAX_BYTES + 1 {
-    return None;
-  }
+  (n <= MAX_BYTES + 1).then_some(n)
+}
+
+fn bytes(ptr: u32) -> Option<Vec<u8>> {
+  let n = byte_len(ptr)?;
   let mut data = Vec::with_capacity(n.next_multiple_of(4));
   for i in (0..n).step_by(4) {
     data.extend(goo_read_word(ptr + 4 + i as u32).to_le_bytes());
