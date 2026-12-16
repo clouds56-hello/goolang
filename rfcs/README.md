@@ -46,3 +46,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0025](0025-data-display.md) | Displaying records and enum values | Implemented |
 | [0026](0026-let-else.md) | Early exits from pattern bindings | Implemented |
 | [0027](0027-pattern-alternatives.md) | Pattern alternatives | Implemented |
+| [0028](0028-union-context.md) | Context from a union member | Proposed |
