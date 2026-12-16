@@ -2111,3 +2111,50 @@ fn numeric_ratios_preserve_finite_bits_and_keep_the_pair_reachable() {
     );
   }
 }
+
+#[test]
+fn hexadecimal_floats_read_long_inputs_in_place_and_preserve_every_exponent() {
+  let module = binary(include_str!("fixtures/hex_floats.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const bits = Buffer.alloc(8)
+      const high = 1n << 52n
+      for (let e = 0; e < 2047; e++) {
+        for (const f of [0n, 1n, high / 2n - 1n, high / 2n, high - 1n]) {
+          bits.writeBigUInt64LE(BigInt(e) * high + f)
+          for (const sign of [1, -1]) {
+            const x = sign * bits.readDoubleLE()
+            const p = api.show(x)
+            const buf = Buffer.from(api.memory.buffer)
+            const text = buf.toString("utf8", p + 4, p + 4 + buf.readUInt32LE(p))
+            const exp = Math.max(e, 1) - 1023
+            const power = (exp < 0 ? "" : "+") + exp
+            const fraction = f.toString(16).padStart(13, "0")
+            const number = x ? Number(e !== 0) + "." + fraction + "p" + power : "0.0p+0"
+            assert.equal(text, (sign < 0 ? "-" : "") + "0x" + number)
+            assert.equal(api.read(p), x)
+            api.goo_release(p)
+          }
+        }
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      const n = 16 * 1024 * 1024 + 1
+      const p = api.goo_alloc(n + 32)
+      const buf = Buffer.from(api.memory.buffer)
+      buf.write("-0x1", p + 4)
+      buf.fill(48, p + 8, p + 8 + n)
+      const suffix = buf.write("p-" + (4 * n), p + 8 + n)
+      buf.writeUInt32LE(4 + n + suffix, p)
+      assert.equal(api.read(p), -1)
+      assert.equal(api.memory.buffer.byteLength, buf.length)
+      "#,
+    );
+  }
+}

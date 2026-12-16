@@ -111,6 +111,8 @@ impl S {
       }
       (Encode, S::Str(s)) => S::Bytes(s.into_bytes()),
       (Decode, S::Bytes(b)) => S::Str(String::from_utf8(b).map_err(|_| "invalid UTF-8")?),
+      (Hex, S::Float(bits)) => S::Str(crate::hex::float::encode(bits)),
+      (FloatFromHex, S::Str(s)) => S::Float(crate::hex::float::parse(s.bytes())?),
       (Hex, S::Bytes(b)) => S::Str(crate::hex::encode(&b, None, 1)?),
       (op, S::Str(s)) => S::Bool(op.character_test().ok_or("invalid text test")?.text(&s)),
       (op, S::Bytes(b)) => S::Bool(op.character_test().ok_or("invalid byte test")?.binary(&b)),

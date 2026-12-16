@@ -25,3 +25,10 @@ fn distinguish_rounded_and_exact_times() {
   assert(frame_at(0.1, 10) == Option::None);
   assert(frame_at(0.5, 10) == Option::Some(5n));
 }
+
+#[test]
+fn saved_times_preserve_the_frame() {
+  let timestamp = float::fromhex("0x1p-3");
+  let saved = timestamp.hex();
+  assert(frame_at(float::fromhex(saved), 24) == Option::Some(3n));
+}

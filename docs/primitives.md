@@ -61,6 +61,25 @@ Floating-point multiplication rounds `0.1 * 10` to `1.0`. The exact comparison u
 
 On a real number, `.real` and `.conjugate()` preserve the original type and value, including the sign of zero. `.imag` gives zero in that type. The components of a `complex` value are both `float`. See [RFC 0061](../rfcs/0061-integer-ratios.md) and the [sampling example](../examples/sampling.goo).
 
+### Saving a float exactly
+
+Use `x.hex()` to write the exact binary64 value as a string. Read it back with `float::fromhex`. This preserves both signs of zero. The exponent after `p` counts powers of two, so `"0x1p-3"` represents one eighth.
+
+```rust
+fn main() {
+  let saved = 0.1.hex();
+  println(saved, float::fromhex(saved) == 0.1);
+  println(float::fromhex("0x1p-3"), (-0.0).hex());
+}
+```
+
+```text
+0x1.999999999999ap-4 true
+0.125 -0x0.0p+0
+```
+
+Input may omit `0x`, the point or the exponent. For example, `float::fromhex("10")` gives `16.0` and `float("10")` gives `10.0`. Uppercase and lowercase both work, as does surrounding ASCII whitespace. Invalid text and finite values that overflow fail. The special forms `inf`, `-inf` and `nan` are accepted. NaNs share one spelling. See [RFC 0062](../rfcs/0062-hex-floats.md).
+
 ### Integer bits and bytes
 
 For `i32` and `int`, `bit_length()` counts the bits needed for the absolute value and `bit_count()` counts the ones. Both return an `i32`. For instance, `(-12).bit_length()` is `4` and `(-12).bit_count()` is `2` because 12 in binary is `1100`. Both methods return zero for zero.

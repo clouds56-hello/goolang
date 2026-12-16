@@ -2928,7 +2928,10 @@ fn hexadecimal_calls_check_type_arity_and_mutability() {
   for (body, message) in [
     ("hex();", "expects 1 to 3 arguments"),
     ("hex(b\"\", \".\", 2, 3);", "expects 1 to 3 arguments"),
-    ("\"foo\".hex();", "requires bytes, bytearray or memoryview"),
+    (
+      "\"foo\".hex();",
+      "requires float, bytes, bytearray or memoryview",
+    ),
     ("b\"abc\".hex(1);", "separator must be str or bytes"),
     (
       "hex(b\"\", bytearray(b\"-\"));",
@@ -3239,5 +3242,101 @@ fn integer_ratios_and_properties_check_receivers_and_exact_types() {
     ),
   ] {
     assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn float_hex_requires_text_and_forbids_binary_grouping() {
+  for (body, message) in [
+    ("1.0.hex(\"-\");", "takes no separator"),
+    ("(-1.0) |> hex(\" \", 1);", "takes no separator"),
+    ("hex(1.0, None);", "takes no separator"),
+    ("float::fromhex();", "expected 1 argument, found 0"),
+    (
+      "\"1\" |> float::fromhex(\"2\");",
+      "expected 1 argument, found 2",
+    ),
+    ("float::fromhex(b\"01\");", "expected str, found bytes"),
+    ("float::fromhex(1);", "expected str, found i32"),
+    (
+      "float::fromhex(memoryview(b\"01\"));",
+      "expected str, found memoryview",
+    ),
+    (
+      "float::fromhex(s: \"0\");",
+      "named arguments require a declared function",
+    ),
+    (
+      "float::<str>::fromhex(\"1\");",
+      "does not take type arguments",
+    ),
+    (
+      "float::fromhex::<str>(\"f\");",
+      "does not take type arguments",
+    ),
+    ("let f = float::fromhex;", "use a direct call for `fromhex`"),
+    (
+      "let n: int = float::fromhex(\"ff\");",
+      "expected int, found float",
+    ),
+    ("let b: bytes = 1.0.hex();", "expected bytes, found str"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn float_hex_constants_validate_signatures_and_live_data() {
+  for (source, expected) in [
+    ("const BAD: str = hex(2.0, \"\");", "takes no separator"),
+    (
+      "const BAD: str = true.hex();",
+      "requires float or bytes in a constant",
+    ),
+    (
+      "const BAD: float = float::fromhex();",
+      "expects one argument",
+    ),
+    (
+      "const BAD: float = float::fromhex(\"2\", \"3\");",
+      "expects one argument",
+    ),
+    ("const BAD: float = float::fromhex(b\"f\");", "requires str"),
+    (
+      "const BAD: bool = false && float::fromhex(5) == 1.0;",
+      "requires str",
+    ),
+    (
+      "const BAD: float = float::fromhex(\"1p-\");",
+      "invalid hexadecimal float",
+    ),
+    (
+      "const BAD: float = float::fromhex(\"F.0_0\");",
+      "invalid hexadecimal float",
+    ),
+    (
+      "const BAD: float = float::fromhex(\"1.fffffffffffff8p+1023\");",
+      "outside the finite range",
+    ),
+    (
+      "const BAD: float = float::fromhex(\"1p99999999999999999999999999\");",
+      "outside the finite range",
+    ),
+    (
+      "const BAD: bool = false && 0.5.hex(\"-\") == \"\";",
+      "takes no separator",
+    ),
+    (
+      "const BAD: float = float::fromhex(BAD.hex());",
+      "constant cycle",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
   }
 }

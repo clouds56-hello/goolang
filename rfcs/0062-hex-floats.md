@@ -1,6 +1,6 @@
 # RFC 0062 · Hexadecimal floating-point text
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Scalars](0009-python-primitives.md), [hexadecimal bytes](0059-hexadecimal.md), [exact ratios](0061-integer-ratios.md)
 
@@ -48,3 +48,7 @@ The additional receiver and result type select new built-in behavior. Every prev
 ## Verification
 
 Run the guide and check canonical text for every finite binary64 exponent, zeros and nonfinite values. Compare parsing with all supported Python hosts using exact ties, long inputs, large exponent cancellation, overflow and malformed cases. Check aliases, inferred types, constant folding, skipped expressions, call priority and declaration order. Verify both compiler profiles and compare artifacts.
+
+## Decision and evidence
+
+Keep the conversion explicit. Share a [parser and formatter](../runtime/src/hex/float.rs) between constants and Wasm, and use native methods in CPython. The [conformance cases](../tests/conformance/hex_floats.rs) cover the guide, calls, aliases, side effects, constants, overflow and syntax errors. The [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) host tests check both signs and every finite exponent. The [sampling example](../examples/sampling.goo) reloads a saved timestamp before checking its frame number.

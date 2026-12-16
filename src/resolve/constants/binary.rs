@@ -30,16 +30,11 @@ impl Evaluator<'_> {
 
   pub(super) fn hex_format<'a>(
     &self,
+    raw: Vec<u8>,
     mut inputs: impl Iterator<Item = &'a Expr>,
     live: bool,
     span: Span,
   ) -> Result<Constant> {
-    let Some(input) = inputs.next() else {
-      return Err(span.error("`hex` requires bytes in a constant"));
-    };
-    let Constant::Bytes(raw) = self.expression(input, live, None)? else {
-      return Err(input.span.error("`hex` requires bytes in a constant"));
-    };
     let separator = if let Some(arg) = inputs.next() {
       Some(match self.expression(arg, live, None)? {
         Constant::Bytes(raw) => raw,

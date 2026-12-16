@@ -614,13 +614,22 @@ impl Builder {
         self.load(b.unwrap());
         self.asm.op(Call, 1);
       }
-      Hex => self.format_hex(TextSource::Bytes, &[a]),
-      Conjugate | Encode | Decode | BitLength | BitCount | IsInteger => {
+      FloatFromHex => {
+        self.callable(|f| {
+          f.global("$float", false);
+          f.attr("fromhex");
+        });
+        self.load(a);
+        self.asm.op(Call, 1);
+      }
+      Hex if primitive.lhs == Kind::Bytes => self.format_hex(TextSource::Bytes, &[a]),
+      Conjugate | Encode | Decode | Hex | BitLength | BitCount | IsInteger => {
         self.callable(|f| {
           f.load(a);
           f.attr(match op {
             Encode => "encode",
             Decode => "decode",
+            Hex => "hex",
             BitLength => "bit_length",
             BitCount => "bit_count",
             IsInteger => "is_integer",

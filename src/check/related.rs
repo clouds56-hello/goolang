@@ -393,7 +393,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return (rest.len() <= 3 && matches!(source, Ty::I32 | Ty::Int)).then_some(Ty::Bytes);
     }
     if name.value == "hex" {
-      return (rest.len() <= 2 && text::binary(&source)).then_some(Ty::Str);
+      return ((rest.is_empty() && source == Ty::Float)
+        || (rest.len() <= 2 && text::binary(&source)))
+      .then_some(Ty::Str);
     }
     let selection = primitives::extremum(&name.value);
     if let Some(method) = goo_runtime::TextMethod::named(&name.value) {

@@ -1285,3 +1285,32 @@ assert pair == (huge, 1)
 "#,
   );
 }
+
+#[test]
+fn hexadecimal_floats_preserve_signed_zero_and_round_trip_finite_values() {
+  check_import(
+    include_str!("fixtures/hex_floats.goo"),
+    r#"
+import struct
+for exponent in range(2047):
+  for fraction in [0, 1, (1 << 51) - 1, 1 << 51, (1 << 52) - 1]:
+    for sign in [0, 1]:
+      bits = ((sign << 63) | (exponent << 52) | fraction).to_bytes(8, "big")
+      x, = struct.unpack(">d", bits)
+      text = m.show(x)
+      assert type(text) is str and text == x.hex()
+      y = m.read(text)
+      assert type(y) is float and struct.pack(">d", y) == bits
+zeros = "0" * (16 * 1024 * 1024 + 1)
+assert m.normalize("-0x1" + zeros + "p-" + str(4 * len(zeros))) == (-1.).hex()
+for text in ["  0xa", "1.00000000000008", "1.fffffffffffff7p1023", "+NaN", "-Inf"]:
+  assert m.normalize(text) == float.fromhex(text).hex()
+for text, exc in [(" １２", ValueError), ("1p1024", OverflowError), ("1_0", ValueError)]:
+  try:
+    m.read(text)
+    raise AssertionError("expected parse error")
+  except exc:
+    pass
+"#,
+  );
+}

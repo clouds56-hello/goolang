@@ -104,6 +104,7 @@ opcodes!(Operation {
   IsInteger,
   Numerator,
   Denominator,
+  FloatFromHex,
 });
 
 impl Operation {
@@ -192,7 +193,9 @@ impl Primitive {
         ToStr | Repr => Str,
         ToBytes if x.integer() || x == Bytes => Bytes,
         Encode if x == Str => Bytes,
-        Decode | Hex if x == Bytes => Str,
+        Decode if x == Bytes => Str,
+        Hex if matches!(x, Bytes | Float) => Str,
+        FloatFromHex if x == Str => Float,
         Ord if matches!(x, Str | Bytes) => I32,
         Chr if x.integer() => Str,
         op if op.case_name().is_some() && (x == Str || (op != CaseFold && x == Bytes)) => x,

@@ -11,6 +11,13 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     arity(span, args.len() + usize::from(prefix.is_some()), 1)?;
     let input = prefix.unwrap_or_else(|| &args[0]);
+    if result == Ty::Float {
+      let data = self.expr(input, Some(&Ty::Str))?;
+      if data.ty == Ty::Never {
+        return Ok(data);
+      }
+      return self.primitive(Operation::FloatFromHex, data, None, span);
+    }
     let data = self.expr(input, None)?;
     if data.ty == Ty::Never {
       return Ok(data);
@@ -48,11 +55,17 @@ impl Builder<'_, '_> {
     if data.ty == Ty::Never {
       return Ok(data);
     }
+    if data.ty == Ty::Float {
+      if !args.is_empty() {
+        return Err(span.error("`hex` on a float takes no separator or group size"));
+      }
+      return self.primitive(Operation::Hex, data, None, span);
+    }
     let source = text::source(&data.ty)
       .filter(|s| *s != TextSource::Str)
       .ok_or_else(|| {
         span.error(format!(
-          "`hex` requires bytes, bytearray or memoryview, found {}",
+          "`hex` requires float, bytes, bytearray or memoryview, found {}",
           data.ty
         ))
       })?;

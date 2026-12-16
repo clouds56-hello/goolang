@@ -607,6 +607,9 @@ mod integer_bytes;
 #[path = "conformance/ratios.rs"]
 mod ratios;
 
+#[path = "conformance/hex_floats.rs"]
+mod hex_floats;
+
 #[path = "conformance/splitting.rs"]
 mod splitting;
 

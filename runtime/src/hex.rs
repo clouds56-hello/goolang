@@ -1,6 +1,8 @@
 //! Hexadecimal conversion shared by constant evaluation and Wasm.
 //! Keep grouping and a pending high digit across input blocks.
 
+pub(crate) mod float;
+
 use crate::scalar::{MAX_BYTES, TOO_LARGE};
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -72,16 +74,26 @@ pub(crate) struct Decoder {
   high: Option<u8>,
 }
 
+fn space(b: u8) -> bool {
+  matches!(b, b'\t'..=b'\r' | b' ')
+}
+
+fn digit(byte: u8) -> Option<u8> {
+  match byte {
+    b'0'..=b'9' => Some(byte - b'0'),
+    b'a'..=b'f' => Some(byte - b'a' + 10),
+    b'A'..=b'F' => Some(byte - b'A' + 10),
+    _ => None,
+  }
+}
+
 impl Decoder {
   pub(crate) fn push(&mut self, input: &[u8]) -> Result<()> {
     for &byte in input {
-      let digit = match byte {
-        b'0'..=b'9' => byte - b'0',
-        b'a'..=b'f' => byte - b'a' + 10,
-        b'A'..=b'F' => byte - b'A' + 10,
-        b'\t'..=b'\r' | b' ' if self.high.is_none() => continue,
-        _ => return Err(BAD_PAIR),
-      };
+      if space(byte) && self.high.is_none() {
+        continue;
+      }
+      let digit = digit(byte).ok_or(BAD_PAIR)?;
       if let Some(high) = self.high.take() {
         if self.output.len() == MAX_BYTES {
           return Err(TOO_LARGE);

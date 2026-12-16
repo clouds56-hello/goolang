@@ -204,6 +204,16 @@ impl Evaluator<'_> {
               );
             }
             return match builtin {
+              BuiltinMember::FloatFromHex => {
+                let [arg] = args.as_slice() else {
+                  return Err(span.error("`float::fromhex` expects one argument"));
+                };
+                let input = self.expression(arg, live, Some(&Ty::Str))?;
+                if input.kind() != Kind::Str {
+                  return Err(arg.span.error("`float::fromhex` requires str"));
+                }
+                apply(Operation::FloatFromHex, input, None)
+              }
               BuiltinMember::BytesFromHex => self.hex_parse(args, live, span),
               BuiltinMember::IntFromBytes => self.read_integer(args, live, span),
               BuiltinMember::ArrayFromHex => Err(invalid()),
@@ -224,7 +234,23 @@ impl Evaluator<'_> {
           return self.write_integer(inputs, live, span);
         }
         if name == "hex" {
-          return self.hex_format(inputs, live, span);
+          let Some(input) = inputs.next() else {
+            return Err(span.error("`hex` requires a receiver"));
+          };
+          return match self.expression(input, live, None)? {
+            C::Bytes(bytes) => self.hex_format(bytes, inputs, live, span),
+            value @ C::Float(_) => {
+              if inputs.next().is_some() {
+                return Err(span.error("`hex` on a float takes no separator or group size"));
+              }
+              apply(Operation::Hex, value, None)
+            }
+            _ => Err(
+              input
+                .span
+                .error("`hex` requires float or bytes in a constant"),
+            ),
+          };
         }
         if let Some((_, false)) = crate::primitives::extremum(name) {
           return self.extremum(name, inputs, live, expected, span);

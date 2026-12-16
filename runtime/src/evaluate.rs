@@ -95,6 +95,13 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
     return integer_bytes(op, a, b, c, d);
   }
   let primitive = Primitive::decode(operation)?;
+  if primitive == Primitive::new(crate::Operation::FloatFromHex, Kind::Str, None) {
+    // Read directly from linear memory, even for a long host string.
+    let start = a.checked_add(4)?;
+    let end = start.checked_add(goo_read_word(a))?;
+    let bits = crate::hex::float::parse((start..end).map(byte)).ok()?;
+    return store(S::Float(bits));
+  }
   let lhs = read(primitive.lhs, a)?;
   let rhs = match primitive.rhs {
     Some(ty) => Some(read(ty, b)?),

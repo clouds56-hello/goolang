@@ -40,6 +40,7 @@ impl Signature<'_> {
 
 #[derive(Clone, Copy)]
 pub(crate) enum BuiltinMember {
+  FloatFromHex,
   BytesFromHex,
   ArrayFromHex,
   IntFromBytes,
@@ -48,6 +49,7 @@ pub(crate) enum BuiltinMember {
 impl BuiltinMember {
   pub(crate) fn result(self) -> Ty {
     match self {
+      Self::FloatFromHex => Ty::Float,
       Self::BytesFromHex => Ty::Bytes,
       Self::ArrayFromHex => Ty::ByteArray,
       Self::IntFromBytes => Ty::Int,
@@ -56,7 +58,7 @@ impl BuiltinMember {
 
   pub(crate) fn accepts(self, count: usize) -> bool {
     match self {
-      Self::BytesFromHex | Self::ArrayFromHex => count == 1,
+      Self::FloatFromHex | Self::BytesFromHex | Self::ArrayFromHex => count == 1,
       Self::IntFromBytes => (1..=3).contains(&count),
     }
   }
@@ -590,6 +592,7 @@ impl Environment<'_> {
 
   pub(crate) fn builtin_member(&self, path: &TypePath, member: &Ident) -> Option<BuiltinMember> {
     match (member.value.as_str(), self.lookup_type(&path.name)?) {
+      ("fromhex", Ty::Float) => Some(BuiltinMember::FloatFromHex),
       ("fromhex", Ty::Bytes) => Some(BuiltinMember::BytesFromHex),
       ("fromhex", Ty::ByteArray) => Some(BuiltinMember::ArrayFromHex),
       ("from_bytes", Ty::Int) => Some(BuiltinMember::IntFromBytes),
