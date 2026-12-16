@@ -3441,3 +3441,24 @@ fn integer_bases_check_live_and_skipped_constants() {
     );
   }
 }
+
+// Exercise the normal compiler thread stack near the syntax limit.
+// Oversized input must also reach the diagnostic without an overflow.
+#[test]
+fn deeply_nested_control_flow_stays_within_the_syntax_budget() {
+  for (prefix, leaf, suffix, depth) in [
+    ("match 3 { _ => ", "1", " }", 62),
+    ("[1 for i in ", "[1]", "]", 61),
+  ] {
+    let program = |n| {
+      format!(
+        "fn f() {{ let x = {}{leaf}{}; }}",
+        prefix.repeat(n),
+        suffix.repeat(n)
+      )
+    };
+    check(&program(depth));
+    let err = Package::single(program(100)).check().unwrap_err();
+    assert!(err.message.contains("nesting limit"), "{err:?}");
+  }
+}

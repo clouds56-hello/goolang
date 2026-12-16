@@ -388,79 +388,78 @@ impl<'p, 'a> Builder<'p, 'a> {
     use ExprKind as E;
     let expected = hint.known();
     let span = expr.span;
-    let value = match &expr.value {
-      E::Int(n) => self.literal(integer(*n, expected, span)?),
+    match &expr.value {
+      E::Int(n) => Ok(self.literal(integer(*n, expected, span)?)),
       E::Literal(v @ Constant::Bytes(_)) if primitives::byte_array_hint(expected) => {
         let bytes = self.literal(v.clone());
-        self.build_buffer(bytes, true, span)?
+        self.build_buffer(bytes, true, span)
       }
-      E::Literal(v) => self.literal(v.clone()),
-      E::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
-      E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
-      E::Interpolate(parts) => self.interpolate(parts)?,
-      E::Var(ident) => self.read(ident)?,
+      E::Literal(v) => Ok(self.literal(v.clone())),
+      E::Bool(b) => Ok(self.value(Ty::Bool, Op::Bool(*b))),
+      E::Str(s) => Ok(self.value(Ty::Str, Op::Str(s.clone()))),
+      E::Interpolate(parts) => self.interpolate(parts),
+      E::Var(ident) => self.read(ident),
       E::Specialize(base, types) => match &base.value {
-        E::Var(name) => self.function_value(name, types)?,
-        E::Variant(path, name) => self.qualified_value(path, name, types, expected, span)?,
-        E::Field(receiver, name) => self.field(receiver, name, types)?,
-        _ => return Err(span.error("a specialized method needs a call")),
+        E::Var(name) => self.function_value(name, types),
+        E::Variant(path, name) => self.qualified_value(path, name, types, expected, span),
+        E::Field(receiver, name) => self.field(receiver, name, types),
+        _ => Err(span.error("a specialized method needs a call")),
       },
       E::Block(block)
         if matches!(expected, Some(Ty::Dict(..)))
           && block.stmts.is_empty()
           && block.tail.is_none() =>
       {
-        self.construct_collection("dict", None, None, expected, span)?
+        self.construct_collection("dict", None, None, expected, span)
       }
-      E::Block(block) => self.block(block, hint, tail)?,
+      E::Block(block) => self.block(block, hint, tail),
       E::Unary(Unary::Neg, e)
         if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
       {
-        self.value(Ty::I32, Op::Int(i32::MIN))
+        Ok(self.value(Ty::I32, Op::Int(i32::MIN)))
       }
       E::Unary(op, e) => {
         if let Some(operation) = op.primitive() {
           let inner = self.lower_expr(e, Hint::Value(operand_hint(e, expected)), false)?;
           if inner.ty == Ty::I32 {
-            self.value(Ty::I32, Op::Unary(*op, inner.reg))
+            Ok(self.value(Ty::I32, Op::Unary(*op, inner.reg)))
           } else {
-            self.primitive(operation, inner, None, span)?
+            self.primitive(operation, inner, None, span)
           }
         } else {
           let inner = self.expr(e, Some(&Ty::Bool))?;
-          self.value(Ty::Bool, Op::Unary(*op, inner.reg))
+          Ok(self.value(Ty::Bool, Op::Unary(*op, inner.reg)))
         }
       }
       E::Binary(Binary::Pipe, ..) | E::Call(..) | E::NamedCall(..) => unreachable!(),
-      E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span)?,
+      E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span),
       E::Binary(op @ (Binary::Eq | Binary::Ne), lhs, rhs) => {
-        self.equality_expr(*op, lhs, rhs, span)?
+        self.equality_expr(*op, lhs, rhs, span)
       }
-      E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs)?,
-      E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, expected, span)?,
-      E::Lambda(params, body) => self.lambda(params, body, hint, span)?,
-      E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail)?,
-      E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail)?,
-      E::Is(e, ty) => self.is_type(e, ty)?.0,
-      E::Try(inner) => self.propagate(inner, span)?,
-      E::Variant(path, name) => self.qualified_value(path, name, &[], expected, span)?,
-      E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected)?,
-      E::Tuple(fields) => self.tuple(fields, expected)?,
-      E::List(items) => self.list(items, expected, span)?,
+      E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs),
+      E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, expected, span),
+      E::Lambda(params, body) => self.lambda(params, body, hint, span),
+      E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),
+      E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail),
+      E::Is(e, ty) => self.is_type(e, ty).map(|(test, _, _)| test),
+      E::Try(inner) => self.propagate(inner, span),
+      E::Variant(path, name) => self.qualified_value(path, name, &[], expected, span),
+      E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),
+      E::Tuple(fields) => self.tuple(fields, expected),
+      E::List(items) => self.list(items, expected, span),
       E::Comprehension(output, generators) => {
-        self.comprehension(output, generators, expected, span)?
+        self.comprehension(output, generators, expected, span)
       }
-      E::Dict(items) => self.dict_literal(items, expected, span)?,
-      E::Set(items) => self.set_literal(items, expected, span)?,
-      E::Field(base, name) => self.field(base, name, &[])?,
+      E::Dict(items) => self.dict_literal(items, expected, span),
+      E::Set(items) => self.set_literal(items, expected, span),
+      E::Field(base, name) => self.field(base, name, &[]),
       E::Slice(base, start, end) => {
         let elem = context::iterable_element(expected, false);
         let input = self.slice(base, start.as_deref(), end.as_deref(), elem, span)?;
-        self.materialize(input)
+        Ok(self.materialize(input))
       }
-      E::Index(base, index) => self.subscript(base, index, span)?,
-    };
-    Ok(value)
+      E::Index(base, index) => self.subscript(base, index, span),
+    }
   }
 
   fn binary(&mut self, op: Binary, a: Value, b: Value, span: Span) -> Result<Value> {

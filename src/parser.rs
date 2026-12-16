@@ -578,6 +578,87 @@ impl<'s> Parser<'s> {
     Ok(ExprKind::List(items))
   }
 
+  fn dict_expression(&mut self, expr: Expr) -> Result<ExprKind> {
+    let value = self.expr()?;
+    if self.eat("for") {
+      let iteration = self.iteration(true)?;
+      return self.comprehension(Projection::Dict(expr, value), iteration, "}");
+    }
+    let mut entries = vec![(expr, value)];
+    if self.eat(",") {
+      entries.extend(self.comma_list("}", |p| {
+        let key = p.expr()?;
+        p.expect(":")?;
+        Ok((key, p.expr()?))
+      })?);
+    } else {
+      self.expect("}")?;
+    }
+    Ok(ExprKind::Dict(entries))
+  }
+
+  fn let_binding(&mut self) -> Result<StmtKind> {
+    let pattern = self.binding_pattern()?;
+    let pattern = self.alternatives(pattern, false)?;
+    let ty = if self.eat(":") {
+      Some(self.ty()?)
+    } else {
+      None
+    };
+    self.expect("=")?;
+    let init = self.expr()?;
+    let binding = if self.eat("else") {
+      let pattern = match ty {
+        Some(ty) => Self::type_pattern(pattern, ty),
+        None => pattern,
+      };
+      StmtKind::LetElse(pattern, init, self.block()?)
+    } else {
+      StmtKind::Let { pattern, ty, init }
+    };
+    self.expect(";")?;
+    Ok(binding)
+  }
+
+  fn assignment(&mut self, expr: Expr, op: Option<Binary>) -> Result<StmtKind> {
+    self.pos += 1;
+    let rhs = self.expr()?;
+    self.expect(";")?;
+    Ok(match expr.value {
+      ExprKind::Var(name) => StmtKind::Assign(name, op, rhs),
+      ExprKind::Index(base, index) if op.is_none() => {
+        let ExprKind::Var(name) = base.value else {
+          return Err(base.span.error("indexed assignment requires a variable"));
+        };
+        StmtKind::AssignIndex(name, index, rhs)
+      }
+      _ => return Err(expr.span.error("assignment requires a variable")),
+    })
+  }
+
+  // A compound expression can end a statement without a semicolon.
+  // Read the iteration once and let a loop body resolve the ambiguity.
+  fn set_or_for(
+    &mut self,
+    stmts: &mut Vec<Stmt>,
+    first: Span,
+    expr: Expr,
+    compound: bool,
+  ) -> Result<Option<ExprKind>> {
+    let loop_start = self.span();
+    self.pos += 1;
+    let iteration = self.iteration(!compound)?;
+    if compound && self.text() == "{" {
+      let body = self.block()?;
+      stmts.push(first.at(StmtKind::Eval(expr)));
+      stmts.push(self.since(loop_start).at(StmtKind::For(iteration, body)));
+      return Ok(None);
+    }
+    self
+      .comprehension(Projection::Set(expr), iteration, "}")
+      .map(Some)
+  }
+
   // The first expression and its following delimiter distinguish blocks,
   // collection literals and comprehensions without parsing them twice.
   fn braced(&mut self, allow_collection: bool) -> Result<ExprKind> {
@@ -591,26 +672,7 @@ impl<'s> Parser<'s> {
       }
       let stmt_start = self.span();
       let stmt = if self.eat("let") {
-        let pattern = self.binding_pattern()?;
-        let pattern = self.alternatives(pattern, false)?;
-        let ty = if self.eat(":") {
-          Some(self.ty()?)
-        } else {
-          None
-        };
-        self.expect("=")?;
-        let init = self.expr()?;
-        let binding = if self.eat("else") {
-          let pattern = match ty {
-            Some(ty) => Self::type_pattern(pattern, ty),
-            None => pattern,
-          };
-          StmtKind::LetElse(pattern, init, self.block()?)
-        } else {
-          StmtKind::Let { pattern, ty, init }
-        };
-        self.expect(";")?;
-        binding
+        self.let_binding()?
       } else if self.eat("while") {
         StmtKind::While(self.condition(false)?, self.block()?)
       } else if self.eat("for") {
@@ -632,41 +694,18 @@ impl<'s> Parser<'s> {
       } else {
         let expr = self.expr()?;
         if allow_collection && stmts.is_empty() && self.eat(":") {
-          let value = self.expr()?;
-          if self.eat("for") {
-            let iteration = self.iteration(true)?;
-            return self.comprehension(Projection::Dict(expr, value), iteration, "}");
-          }
-          let mut entries = vec![(expr, value)];
-          if self.eat(",") {
-            entries.extend(self.comma_list("}", |p| {
-              let key = p.expr()?;
-              p.expect(":")?;
-              Ok((key, p.expr()?))
-            })?);
-          } else {
-            self.expect("}")?;
-          }
-          return Ok(ExprKind::Dict(entries));
+          return self.dict_expression(expr);
         }
         let compound = matches!(
           expr.value,
           ExprKind::Block(_) | ExprKind::If(..) | ExprKind::Match(..)
         );
         if allow_collection && stmts.is_empty() && self.text() == "for" {
-          // A compound expression can end a statement without a semicolon.
-          // Read the iteration once and let a loop body resolve the ambiguity.
           let first = self.since(stmt_start);
-          let loop_start = self.span();
-          self.pos += 1;
-          let iteration = self.iteration(!compound)?;
-          if compound && self.text() == "{" {
-            let body = self.block()?;
-            stmts.push(first.at(StmtKind::Eval(expr)));
-            stmts.push(self.since(loop_start).at(StmtKind::For(iteration, body)));
-            continue;
+          if let Some(set) = self.set_or_for(&mut stmts, first, expr, compound)? {
+            return Ok(set);
           }
-          return self.comprehension(Projection::Set(expr), iteration, "}");
+          continue;
         }
         if allow_collection && stmts.is_empty() && self.eat(",") {
           let mut items = vec![expr];
@@ -674,19 +713,7 @@ impl<'s> Parser<'s> {
           return Ok(ExprKind::Set(items));
         }
         if let Some(op) = assignment(self.text()) {
-          self.pos += 1;
-          let rhs = self.expr()?;
-          self.expect(";")?;
-          match expr.value {
-            ExprKind::Var(name) => StmtKind::Assign(name, op, rhs),
-            ExprKind::Index(base, index) if op.is_none() => {
-              let ExprKind::Var(name) = base.value else {
-                return Err(base.span.error("indexed assignment requires a variable"));
-              };
-              StmtKind::AssignIndex(name, index, rhs)
-            }
-            _ => return Err(expr.span.error("assignment requires a variable")),
-          }
+          self.assignment(expr, op)?
         } else if self.text() == "}" {
           tail = Some(Box::new(expr));
           break;
@@ -776,73 +803,86 @@ impl<'s> Parser<'s> {
     }
   }
 
+  fn subscript(&mut self, lhs: Expr) -> Result<ExprKind> {
+    let start = if self.text() == ".." {
+      None
+    } else {
+      Some(Box::new(self.expr()?))
+    };
+    let subscript = if self.eat("..") {
+      let end = if self.text() == "]" {
+        None
+      } else {
+        Some(Box::new(self.expr()?))
+      };
+      ExprKind::Slice(Box::new(lhs), start, end)
+    } else {
+      ExprKind::Index(Box::new(lhs), start.unwrap())
+    };
+    self.expect("]")?;
+    Ok(subscript)
+  }
+
+  fn field(&mut self, lhs: Expr, start: Span) -> Result<ExprKind> {
+    let field = match self.token() {
+      Token::Int(i) => {
+        let field = self.span().at(i.to_string());
+        self.pos += 1;
+        field
+      }
+      _ => self.ident()?,
+    };
+    let access = ExprKind::Field(Box::new(lhs), field);
+    let span = self.since(start);
+    let args = self.type_arguments()?;
+    Ok(if args.is_empty() {
+      access
+    } else {
+      ExprKind::Specialize(Box::new(span.at(access)), args)
+    })
+  }
+
   // Before a block or a match arrow, don't parse the delimiter as the start
   // of a record literal or lambda. Parentheses reopen the full grammar.
   fn expr_bp(&mut self, min_bp: u8, free: bool) -> Result<Expr> {
     self.nested(|p| {
       let sibling = std::mem::take(&mut p.height);
       let start = p.span();
-      let mut lhs = p.atom(free)?;
+      let lhs = p.atom(free)?;
       p.grow(start)?;
-      loop {
-        let kind = if p.eat("(") {
-          p.call(lhs)?
-        } else if p.eat("?") {
-          ExprKind::Try(Box::new(lhs))
-        } else if p.eat("[") {
-          let start = if p.text() == ".." {
-            None
-          } else {
-            Some(Box::new(p.expr()?))
-          };
-          let subscript = if p.eat("..") {
-            let end = if p.text() == "]" {
-              None
-            } else {
-              Some(Box::new(p.expr()?))
-            };
-            ExprKind::Slice(Box::new(lhs), start, end)
-          } else {
-            ExprKind::Index(Box::new(lhs), start.unwrap())
-          };
-          p.expect("]")?;
-          subscript
-        } else if p.eat(".") {
-          let field = match p.token() {
-            Token::Int(i) => {
-              let field = p.span().at(i.to_string());
-              p.pos += 1;
-              field
-            }
-            _ => p.ident()?,
-          };
-          let access = ExprKind::Field(Box::new(lhs), field);
-          let span = p.since(start);
-          let args = p.type_arguments()?;
-          if args.is_empty() {
-            access
-          } else {
-            ExprKind::Specialize(Box::new(span.at(access)), args)
-          }
-        } else if min_bp <= 7 && p.eat("is") {
-          ExprKind::Is(Box::new(lhs), p.ty()?)
-        } else {
-          let Some((bp, op)) = binary(p.text()) else {
-            break;
-          };
-          if bp < min_bp {
-            break;
-          }
-          p.pos += 1;
-          let rhs = p.expr_bp(bp + u8::from(op != Binary::Pow), free)?;
-          ExprKind::Binary(op, Box::new(lhs), Box::new(rhs))
-        };
-        p.grow(start)?;
-        lhs = p.since(start).at(kind);
-      }
+      let expr = p.suffixes(lhs, start, min_bp, free)?;
       p.height = p.height.max(sibling);
-      Ok(lhs)
+      Ok(expr)
     })
+  }
+
+  fn suffixes(&mut self, mut lhs: Expr, start: Span, min_bp: u8, free: bool) -> Result<Expr> {
+    loop {
+      let kind = if self.eat("(") {
+        self.call(lhs)?
+      } else if self.eat("?") {
+        ExprKind::Try(Box::new(lhs))
+      } else if self.eat("[") {
+        self.subscript(lhs)?
+      } else if self.eat(".") {
+        self.field(lhs, start)?
+      } else if min_bp <= 7 && self.eat("is") {
+        ExprKind::Is(Box::new(lhs), self.ty()?)
+      } else {
+        let Some((bp, op)) = binary(self.text()) else {
+          break;
+        };
+        if bp < min_bp {
+          break;
+        }
+        self.pos += 1;
+        let rhs = self.expr_bp(bp + u8::from(op != Binary::Pow), free)?;
+        ExprKind::Binary(op, Box::new(lhs), Box::new(rhs))
+      };
+      self.grow(start)?;
+      lhs = self.since(start).at(kind);
+    }
+    Ok(lhs)
   }
 
   fn grow(&mut self, start: Span) -> Result<()> {
@@ -937,17 +977,7 @@ impl<'s> Parser<'s> {
         };
         ExprKind::Unary(op, Box::new(self.expr_bp(12, free)?))
       }
-      Token::Text("(") if free && self.lambda_ahead() => {
-        self.pos += 1;
-        let params = self.comma_list(")", |p| {
-          let pattern = p.binding_pattern()?;
-          let ty = if p.eat(":") { Some(p.ty()?) } else { None };
-          p.reject_default()?;
-          Ok((pattern, ty))
-        })?;
-        self.expect("=>")?;
-        ExprKind::Lambda(params, Box::new(self.expr()?))
-      }
+      Token::Text("(") if free && self.lambda_ahead() => self.lambda_expression()?,
       Token::Text("(") => {
         self.pos += 1;
         let mut fields = self.comma_list(")", Self::expr)?;
@@ -958,72 +988,92 @@ impl<'s> Parser<'s> {
       }
       Token::Text("[") => self.list_expression()?,
       Token::Text("{") => self.nested(|p| p.braced(true))?,
-      Token::Text("if") => {
-        self.pos += 1;
-        let cond = self.condition(false)?;
-        let yes = self.block()?;
-        let no = if self.eat("else") {
-          if !matches!(self.text(), "if" | "{") {
-            return Err(self.span().error("expected `if` or a block after `else`"));
-          }
-          let sibling = std::mem::take(&mut self.height);
-          let branch = self.nested(|p| p.atom(false))?;
-          self.grow(branch.span)?;
-          self.height = self.height.max(sibling);
-          Some(Box::new(branch))
-        } else {
-          None
-        };
-        ExprKind::If(cond, yes, no)
-      }
-      Token::Text("match") => {
-        self.pos += 1;
-        let subject = self.expr_bp(0, false)?;
-        self.expect("{")?;
-        let arms = self.comma_list("}", |p| {
-          let pattern = p.typed_pattern(true)?;
-          let guard = if p.eat("if") {
-            Some(p.expr_bp(0, false)?)
-          } else {
-            None
-          };
-          p.expect("=>")?;
-          Ok(Arm {
-            pattern,
-            guard,
-            body: p.expr()?,
-          })
-        })?;
-        ExprKind::Match(Box::new(subject), arms)
-      }
+      Token::Text("if") => self.if_expression()?,
+      Token::Text("match") => self.match_expression()?,
       Token::Text(word) if word.chars().next().is_some_and(is_ident_start) => {
-        let name = self.ident()?;
-        let args = self.type_arguments()?;
-        if args.is_empty() && free && self.eat("=>") {
-          let pattern = name.span.at(PatternKind::Bind(name, false));
-          ExprKind::Lambda(vec![(pattern, None)], Box::new(self.expr()?))
-        } else if self.eat("::") {
-          let path = self.type_path(name, args)?;
-          let member = self.type_or_variant()?;
-          let expr = ExprKind::Variant(path, member);
-          let span = self.since(start);
-          let types = self.type_arguments()?;
-          if types.is_empty() {
-            expr
-          } else {
-            ExprKind::Specialize(Box::new(span.at(expr)), types)
-          }
-        } else if free && self.eat("{") {
-          self.record(self.type_path(name, args)?)?
-        } else if args.is_empty() {
-          ExprKind::Var(name)
-        } else {
-          ExprKind::Specialize(Box::new(name.span.at(ExprKind::Var(name))), args)
-        }
+        self.name_expression(start, free)?
       }
       _ => return Err(start.error("expected an expression")),
     };
     Ok(self.since(start).at(kind))
+  }
+
+  fn lambda_expression(&mut self) -> Result<ExprKind> {
+    self.pos += 1;
+    let params = self.comma_list(")", |p| {
+      let pattern = p.binding_pattern()?;
+      let ty = if p.eat(":") { Some(p.ty()?) } else { None };
+      p.reject_default()?;
+      Ok((pattern, ty))
+    })?;
+    self.expect("=>")?;
+    Ok(ExprKind::Lambda(params, Box::new(self.expr()?)))
+  }
+
+  fn if_expression(&mut self) -> Result<ExprKind> {
+    self.pos += 1;
+    let cond = self.condition(false)?;
+    let yes = self.block()?;
+    let no = if self.eat("else") {
+      if !matches!(self.text(), "if" | "{") {
+        return Err(self.span().error("expected `if` or a block after `else`"));
+      }
+      let sibling = std::mem::take(&mut self.height);
+      let branch = self.nested(|p| p.atom(false))?;
+      self.grow(branch.span)?;
+      self.height = self.height.max(sibling);
+      Some(Box::new(branch))
+    } else {
+      None
+    };
+    Ok(ExprKind::If(cond, yes, no))
+  }
+
+  fn match_expression(&mut self) -> Result<ExprKind> {
+    self.pos += 1;
+    let subject = self.expr_bp(0, false)?;
+    self.expect("{")?;
+    let arms = self.comma_list("}", |p| {
+      let pattern = p.typed_pattern(true)?;
+      let guard = if p.eat("if") {
+        Some(p.expr_bp(0, false)?)
+      } else {
+        None
+      };
+      p.expect("=>")?;
+      Ok(Arm {
+        pattern,
+        guard,
+        body: p.expr()?,
+      })
+    })?;
+    Ok(ExprKind::Match(Box::new(subject), arms))
+  }
+
+  fn name_expression(&mut self, start: Span, free: bool) -> Result<ExprKind> {
+    let name = self.ident()?;
+    let args = self.type_arguments()?;
+    Ok(if args.is_empty() && free && self.eat("=>") {
+      let pattern = name.span.at(PatternKind::Bind(name, false));
+      ExprKind::Lambda(vec![(pattern, None)], Box::new(self.expr()?))
+    } else if self.eat("::") {
+      let path = self.type_path(name, args)?;
+      let member = self.type_or_variant()?;
+      let expr = ExprKind::Variant(path, member);
+      let span = self.since(start);
+      let types = self.type_arguments()?;
+      if types.is_empty() {
+        expr
+      } else {
+        ExprKind::Specialize(Box::new(span.at(expr)), types)
+      }
+    } else if free && self.eat("{") {
+      self.record(self.type_path(name, args)?)?
+    } else if args.is_empty() {
+      ExprKind::Var(name)
+    } else {
+      ExprKind::Specialize(Box::new(name.span.at(ExprKind::Var(name))), args)
+    })
   }
 
   fn interpolation(&mut self) -> Result<ExprKind> {
