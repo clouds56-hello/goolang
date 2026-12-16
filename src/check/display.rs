@@ -45,10 +45,7 @@ impl Builder<'_, '_> {
 
   fn join_parts(&mut self, parts: Parts) -> Reg {
     let sep = self.op(Op::Str(parts.separator.into()));
-    let op = Text {
-      method: TextMethod::Join,
-      unicode: true,
-    };
+    let op = Text::new(TextMethod::Join, true);
     self.op(Op::Text(op, vec![sep, parts.list]))
   }
 

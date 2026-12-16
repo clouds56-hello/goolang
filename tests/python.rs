@@ -1001,3 +1001,35 @@ for limit in bounds:
 "#,
   );
 }
+
+#[test]
+fn search_patterns_accept_native_integers_and_mixed_tuples() {
+  check_import(
+    include_str!("fixtures/search_patterns.goo"),
+    r#"
+from itertools import product
+s = "A茶🍐.goo"
+data = b"\x00\xff\x80" + s.encode() + b"\x00\xff"
+view = memoryview(b"!" + data)[1:]
+choices = (bytearray(b"missing"), view[-2:], b"\x80")
+bounds = [-2147483648, -5, -1, 0, 1, 2, 7, 9, len(data), 2147483647]
+for a, b in product(bounds, repeat=2):
+  for candidates in [("", "x"), ("?", "茶🍐"), ("A", ".goo")]:
+    assert m.starts(s, candidates, a, b) is s.startswith(candidates, a, b)
+  assert m.tail(data, choices, a, b) is data.endswith(choices, a, b)
+  for x in [0, 128, 255, 65, 46]:
+    assert m.locate(data, x, a, b) == data.find(x, a, b)
+    assert m.last(bytearray(data), x, a, b) == data.rfind(x, a, b)
+assert m.none(data, None) is False
+for x in range(256):
+  assert m.frequency(view, x) == data.count(x)
+for x in [-1, 256, 2**128 + 255, -(2**200)]:
+  try:
+    m.last(bytearray(), x, 3, 0)
+  except ValueError:
+    continue
+  raise AssertionError(x)
+assert choices[0] == b"missing" and view.tobytes() == data
+"#,
+  );
+}

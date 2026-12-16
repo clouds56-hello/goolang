@@ -2454,3 +2454,60 @@ fn search_bounds_and_replacement_counts_are_typed() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn binary_octets_and_affix_candidates_are_statically_distinct() {
+  for (body, message) in [
+    ("\"a\".find(97);", "expected str, found i32"),
+    ("\"a\".count(97n);", "expected str, found int"),
+    (
+      "b\"a\".find(true);",
+      "expected bytes, bytearray or memoryview, found bool",
+    ),
+    (
+      "b\"a\".rfind(0.0);",
+      "expected bytes, bytearray or memoryview, found float",
+    ),
+    ("b\"a\".index((b\"a\", b\"b\"));", "found (bytes, bytes)"),
+    ("memoryview(b\"a\").count(None);", "found None"),
+    (
+      "\"a\".startswith((\"a\", b\"b\"));",
+      "`startswith` candidate 2 expected str, found bytes",
+    ),
+    (
+      "b\"x\".endswith((b\"x\", 1n));",
+      "`endswith` candidate 2 expected bytes, bytearray or memoryview, found int",
+    ),
+    (
+      "b\"\".startswith(((b\"\",),));",
+      "candidate 1 expected bytes, bytearray or memoryview",
+    ),
+    ("\"\".endswith([\"a\"]);", "expected str, found [str]"),
+    (
+      "b\"x\".startswith(120);",
+      "expected bytes, bytearray or memoryview, found i32",
+    ),
+    (
+      "bytearray(b\"\").endswith(0n);",
+      "expected bytes, bytearray or memoryview, found int",
+    ),
+    (
+      "\"\".startswith((), 1n);",
+      "expected i32 or None, found int",
+    ),
+    (
+      "\"\".endswith((\"x\",), None, false);",
+      "expected i32 or None, found bool",
+    ),
+    ("b\"x\".replace(120, b\"z\");", "found i32"),
+    ("b\"x\".split(120);", "found i32"),
+    ("b\"x\".partition(0);", "found i32"),
+    (
+      "\"x\".removeprefix((\"x\",));",
+      "expected str, found (str,)",
+    ),
+    ("b\"a\".find(b\"\", 1, 1, 2);", "expects 2 to 4 arguments"),
+  ] {
+    assert_body_error(body, message);
+  }
+}

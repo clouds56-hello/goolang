@@ -596,6 +596,9 @@ mod splitting;
 #[path = "conformance/bounds.rs"]
 mod bounds;
 
+#[path = "conformance/search_patterns.rs"]
+mod search_patterns;
+
 #[path = "conformance/interpolation.rs"]
 mod interpolation;
 

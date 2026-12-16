@@ -103,3 +103,37 @@ fn every_declared_signature_round_trips_and_evaluates() {
     }
   }
 }
+
+#[test]
+fn search_codes_keep_the_method_representation_and_tuple_width() {
+  use TextMethod::*;
+  use TextPattern as P;
+  for unicode in [false, true] {
+    for method in [
+      Find, RFind, Count, Index, RIndex, StartsWith, EndsWith, Split, Join,
+    ] {
+      let default = Text::new(method, unicode);
+      assert_eq!(
+        default.encode().to_le_bytes(),
+        [method as u8, unicode as u8, 0, 3]
+      );
+      for pattern in [
+        P::Sequence,
+        P::I32,
+        P::Int,
+        P::Tuple(0),
+        P::Tuple(1),
+        P::Tuple(256),
+        P::Tuple(16384),
+      ] {
+        let op = Text { pattern, ..default };
+        let valid = match pattern {
+          P::Sequence => true,
+          P::I32 | P::Int => !unicode && matches!(method, Find | RFind | Count | Index | RIndex),
+          P::Tuple(_) => matches!(method, StartsWith | EndsWith),
+        };
+        assert_eq!(Text::from_code(op.encode()), valid.then_some(op));
+      }
+    }
+  }
+}

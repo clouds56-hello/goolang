@@ -1,22 +1,26 @@
 fn main() {
   let mut packet: bytearray = b"header:goo";
   let saved = payload(packet);
-  packet[7] = 71;
-  println(saved.decode(), packet[7..].decode());
+  let first = packet.len() - saved.len();
+  packet[first] = ord(b"G");
+  println(saved.decode(), payload(packet).decode());
   println(range(10, 0, -2).sum(), bytes(range(4)).hex());
 }
 
 fn payload(packet: bytearray) -> memoryview {
-  memoryview(packet)[7..]
+  assert(packet.startswith((b"header:", b"id:")));
+  let colon = packet.index(ord(b":"));
+  memoryview(packet)[colon + 1..]
 }
 
 #[test]
 fn view_keeps_the_original_buffer() {
-  let mut packet: bytearray = b"header:goo";
+  let mut packet: bytearray = b"id:goo";
   let saved = payload(packet);
-  packet[7] = 71;
+  packet[3] = ord(b"G");
   assert(saved.tobytes() == b"goo");
-  assert(packet[7..].decode() == "Goo");
+  assert(payload(packet).tobytes() == b"Goo");
+  assert(payload(b"header:\xff\0:").count(255n) == 1);
 }
 
 #[test]
@@ -25,4 +29,5 @@ fn all_octets_in_reverse() {
   assert(data.len() == 256);
   assert(data[..3] == b"\xff\xfe\xfd");
   assert(data[255] == 0);
+  assert(data.index(255) == 0 && data.rfind(0) == 255);
 }

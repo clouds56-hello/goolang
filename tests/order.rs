@@ -173,6 +173,10 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(window().partition(RAW).1 == RAW);
       assert(first_marker(prefix) == 0);
       assert(substitutions(prefix) == HEADING);
+      assert(LABEL.startswith(("!", prefix), 0, None));
+      assert(RAW.endswith((b"!", window())));
+      assert(RAW.find(int(RAW[0])) == 0);
+      assert(window().count(RAW[0]) == RAW.count(RAW[0]));
     }"#,
     "pub fn page(n: Count, skip: Count) -> Option<(Count, Count)> {
       range(n)[..].enumerate(BASE).drop(skip).reversed().take(BASE).last()

@@ -2,7 +2,7 @@
 //! same evaluated operands, size checks and split limits.
 
 use super::*;
-use goo_runtime::{MAX_SCALAR_BYTES, MAX_SPLIT_PARTS, Text, TextMethod};
+use goo_runtime::{MAX_SCALAR_BYTES, MAX_SPLIT_PARTS, Text, TextMethod, TextPattern};
 
 fn binary(ty: &Ty) -> bool {
   matches!(ty, Ty::Bytes | Ty::ByteArray | Ty::MemoryView)
@@ -72,21 +72,31 @@ impl Builder<'_, '_> {
       receiver
     };
     let unicode = receiver.ty == Ty::Str;
-    let op = Text { method, unicode };
+    let mut op = Text::new(method, unicode);
     if method == Join {
       return self.join_text(op, receiver, &args[0]);
     }
     if matches!(method, Split | RSplit) {
       return self.split_text(op, receiver.reg, args, ty);
     }
+    if method.affix() || method.accepts_octet() {
+      let pattern = self.search_pattern(&mut op, &args[0])?;
+      let mut operands = vec![receiver.reg, pattern];
+      for (arg, default) in args[1..].iter().zip([0, i32::MAX]) {
+        operands.push(self.search_bound(arg, default)?);
+      }
+      // Unit contributes no alternatives. Still evaluate both bounds.
+      return Ok(if op.pattern == TextPattern::Tuple(0) {
+        self.value(ty, Op::Bool(false))
+      } else {
+        self.value(ty, Op::Text(op, operands))
+      });
+    }
     let mut operands = vec![receiver.reg];
     for (i, arg) in args.iter().enumerate() {
       let reg = match method {
         SplitLines => self.expr(arg, Some(&Ty::Bool))?.reg,
         Replace if i == 2 => self.expr(arg, Some(&Ty::I32))?.reg,
-        Find | RFind | Index | RIndex | Count | StartsWith | EndsWith if i > 0 => {
-          self.search_bound(arg, if i == 1 { 0 } else { i32::MAX })?
-        }
         _ => self.text_argument(arg, unicode, false)?,
       };
       operands.push(reg);
@@ -95,6 +105,73 @@ impl Builder<'_, '_> {
       self.check_replacement(unicode, &operands)?;
     }
     Ok(self.value(ty, Op::Text(op, operands)))
+  }
+
+  fn search_pattern(&mut self, op: &mut Text, arg: &Expr) -> Result<Reg> {
+    use TextPattern as P;
+    let value = self.expr(arg, None)?;
+    let octets = !op.unicode && op.method.accepts_octet();
+    let compatible = |ty: &Ty| {
+      if op.unicode {
+        *ty == Ty::Str
+      } else {
+        binary(ty)
+      }
+    };
+    let expected = if op.unicode {
+      "str"
+    } else {
+      "bytes, bytearray or memoryview"
+    };
+    match &value.ty {
+      Ty::I32 if octets => op.pattern = P::I32,
+      Ty::Int if octets => op.pattern = P::Int,
+      Ty::Unit if op.method.affix() => op.pattern = P::Tuple(0),
+      Ty::Tuple(fields) if op.method.affix() => {
+        for (i, ty) in fields.iter().enumerate() {
+          if *ty != Ty::Never && !compatible(ty) {
+            let span = match &arg.value {
+              ExprKind::Tuple(items) => items[i].span,
+              _ => arg.span,
+            };
+            return Err(span.error(format!(
+              "`{}` candidate {} expected {expected}, found {ty}",
+              op.method.name(),
+              i + 1
+            )));
+          }
+        }
+        op.pattern = P::Tuple(fields.len() as u16);
+        // The source tuple already has the right layout unless a view
+        // must be converted from a descriptor to a sequence of bytes.
+        if fields.contains(&Ty::MemoryView) {
+          let mut parts = Vec::with_capacity(fields.len());
+          for (i, ty) in fields.iter().enumerate() {
+            let r = self.op(Op::Field(value.reg, i as u32));
+            parts.push(if *ty == Ty::MemoryView {
+              self.op(Op::Sequence(Sequence::ViewBytes, vec![r]))
+            } else {
+              r
+            });
+          }
+          return Ok(self.op(Op::Pack(parts)));
+        }
+      }
+      Ty::MemoryView if !op.unicode => return Ok(self.freeze(value).reg),
+      Ty::Never => (),
+      ty if compatible(ty) => (),
+      ty => {
+        let err = arg.span.error(format!("expected {expected}, found {ty}"));
+        return Err(if octets {
+          err.help("A single byte can also be an i32 or int in 0..=255.")
+        } else if op.method.affix() {
+          err.help("Use one sequence or a tuple of compatible sequences.")
+        } else {
+          err
+        });
+      }
+    }
+    Ok(value.reg)
   }
 
   fn search_bound(&mut self, arg: &Expr, default: i32) -> Result<Reg> {
@@ -151,10 +228,7 @@ impl Builder<'_, '_> {
       let cost = b.op(Op::Binary(Binary::Sub, after, before));
       let limit = b.op(Op::Binary(Binary::Div, left, cost));
       let (count, ()) = b.region(|b| {
-        let op = Text {
-          method: TextMethod::Count,
-          unicode,
-        };
+        let op = Text::new(TextMethod::Count, unicode);
         let matches = b.op(Op::Text(op, vec![input, old]));
         let too_many = b.op(Op::Binary(Binary::Gt, matches, limit));
         b.emit(Inst::If(

@@ -1,6 +1,6 @@
 # RFC 0053 · Octet searches and affix tuples
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Binary sequences](0011-ranges-and-buffers.md), [text methods](0021-text-methods.md), [scalar conversion](0031-scalar-conversion.md), [search bounds](0052-search-bounds.md)
 
@@ -65,3 +65,9 @@ Previously valid calls keep their meaning. There are no changes to declaration o
 ## Verification
 
 Execute the guide. Compare integer and one-byte sequence searches for every octet on all binary receiver types. Cover empty and invalid intervals, failing required searches, integer overflow, signed bounds, early exits and argument effects. Compare affix tuples with individual checks over mixed-width Unicode and arbitrary binary data. Check diagnostics for invalid fields and unchanged methods. Test host-supplied integers, tuples and sliced views, a reordered package and both targets on every supported runtime.
+
+## Decision and evidence
+
+Accept the octet forms used by binary membership. A range check runs after argument evaluation and before interval selection. Keep prefix and suffix candidates as a tuple so the compiler can validate every field and the runtime can share one pair of bounds. The [checker](../src/check/text.rs) supplies the [pattern code](../runtime/src/scalar.rs) used by [Wasm](../runtime/src/evaluate/text/search.rs). CPython calls the ordinary method with an integer, sequence or tuple. For the empty tuple the checker emits `false` after evaluating the arguments on both targets.
+
+The [conformance suite](../tests/conformance/search_patterns.rs) covers each octet, tuple evaluation, argument exits, out-of-range integers and user declarations. [Checker tests](../tests/check.rs) exercise invalid fields. The [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) tests use the same [host functions](../tests/fixtures/search_patterns.goo). The [packet example](../examples/sequences.goo) checks two possible headers and searches for the delimiter by its byte value.

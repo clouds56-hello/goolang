@@ -1,0 +1,23 @@
+pub fn locate(raw: bytes, value: i32, start: i32, end: i32) -> i32 {
+  raw.find(value, start, end)
+}
+
+pub fn last(raw: bytearray, value: int, start: i32, end: i32) -> i32 {
+  raw.rfind(value, start, end)
+}
+
+pub fn frequency(raw: memoryview, value: int) -> i32 {
+  raw.count(value)
+}
+
+pub fn starts(text: str, options: (str, str), start: i32, end: i32) -> bool {
+  text.startswith(options, start, end)
+}
+
+pub fn tail(raw: bytes, options: (bytearray, memoryview, bytes), start: i32, end: i32) -> bool {
+  raw.endswith(options, start, end)
+}
+
+pub fn none(raw: bytes, options: ()) -> bool {
+  raw.startswith(options)
+}

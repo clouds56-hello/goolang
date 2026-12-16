@@ -78,6 +78,8 @@ fn main() {
   let (key, marker, data) = b"name=\x00\xff".partition(b"=");
   assert(marker == b"=");
   println(key.decode(), data.hex());
+  assert(data.find(255) == 1 && data.count(data[0]) == 1);
+  assert(key.startswith((b"id", b"name")));
   let lines = "id=one\r\nid=two\n".splitlines();
   assert(lines[0].rpartition("=") == ("id", "=", "one"));
   assert("a.b.c".rsplit(".", 1) == ["a.b", "c"]);
@@ -94,7 +96,7 @@ The first line is `3 4 茶|pear||plum`. The empty field stays in the list. The s
 | --- | --- |
 | `s.find(p)`, `s.rfind(p)` | First or last start index, or `-1` when the pattern is absent |
 | `s.index(p)`, `s.rindex(p)` | First or last start index, failing when the pattern is absent |
-| `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix |
+| `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix, or any of a tuple of alternatives |
 | `s.count(p)` | Count non-overlapping matches from left to right |
 | `s.replace(p, value, n)` | Replace up to `n` matches from the left. Omit the count or use a negative count to replace all |
 | `s.strip()`, `s.lstrip()`, `s.rstrip()` | Remove whitespace at both ends, the left or the right |
@@ -108,11 +110,15 @@ The first line is `3 4 茶|pear||plum`. The empty field stays in the list. The s
 | `s.partition(sep)`, `s.rpartition(sep)` | Return `(before, separator, after)` for the first or last occurrence |
 | `sep.join(parts)` | Place `sep` between the elements of a list. An empty list yields an empty sequence |
 
-Use string arguments for strings and binary arguments for binary sequences. `bytes`, `bytearray` and `memoryview` can be mixed as receiver and pattern. Results preserve the receiver type, including each field of a split. Methods on views yield `bytes` for sequence results. A binary join takes a list of one binary type. The original values remain unchanged.
+Use string patterns for text and binary patterns for binary sequences. `bytes`, `bytearray` and `memoryview` can be mixed as receiver and pattern. Results preserve the receiver type, including each field of a split. Methods on views yield `bytes` for sequence results. A binary join takes a list of one binary type. The original values remain unchanged.
 
 #### Search within part of the input
 
 Pass an optional start and exclusive end after the pattern in `find`, `rfind`, `index`, `rindex`, `count`, `startswith` or `endswith`. Use `i32` positions. Negative values count from the end. Use `None` for the default at either end. `"tea,tea".find("tea", 1)` yields `4`, the position in the original text. Text positions count Unicode scalars and binary positions count octets.
+
+When looking for one byte, pass its `i32` or `int` value to `find`, `rfind`, `index`, `rindex` or `count`. For example, `b"\0\xff".find(255)` yields `1`. Values outside `0..=255` fail even on an empty input. A single zero byte and an empty pattern have different meanings. `b"".count(0)` yields `0` and `b"".count(b"")` yields `1`.
+
+To check several prefixes or suffixes, pass a tuple to `startswith` or `endswith`. For example, `"pear.goo".endswith((".goo", ".txt"))` yields `true`. Each candidate must be a sequence of the right kind. Binary candidates may mix `bytes`, `bytearray` and `memoryview`. The empty tuple `()` offers no choices and always gives `false`. The singleton `("",)` offers one empty string. See [RFC 0053](../rfcs/0053-search-patterns.md) and the [packet example](../examples/sequences.goo).
 
 An empty pattern matches every boundary in a valid interval. `"海".find("", 1)` yields `1`, while `"海".find("", 2)` yields `-1`. An empty replacement pattern inserts between elements and at both ends. For example, `"海".replace("", "-")` yields `"-海-"` and `"海".replace("", "-", 1)` yields `"-海"`. See [RFC 0052](../rfcs/0052-search-bounds.md).
 

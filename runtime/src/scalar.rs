@@ -332,20 +332,23 @@ impl Scalar {
     Ok(value)
   }
 
+  pub(crate) fn into_octet(self) -> Result<u8> {
+    use num_traits::ToPrimitive;
+    match self {
+      S::I32(n) => u8::try_from(n).ok(),
+      S::Int(n) => n.to_u8(),
+      _ => None,
+    }
+    .ok_or("integer outside the byte range")
+  }
+
   fn binary(self, op: Operation, other: Self, kind: Kind) -> Result<Self> {
     use Operation::*;
     if op == Contains {
       return Ok(S::Bool(match (self, other) {
         (S::Str(text), S::Str(part)) => text.contains(&part),
         (S::Bytes(data), S::Bytes(part)) => memchr::memmem::find(&data, &part).is_some(),
-        (S::Bytes(data), n) => {
-          use num_traits::ToPrimitive;
-          data.contains(
-            &n.into_int()?
-              .to_u8()
-              .ok_or("integer outside the byte range")?,
-          )
-        }
+        (S::Bytes(data), n) => data.contains(&n.into_octet()?),
         _ => return Err("invalid membership operands"),
       }));
     }
@@ -506,25 +509,74 @@ text_methods! {
   RIndex => "rindex",
 }
 
+impl TextMethod {
+  pub fn affix(self) -> bool {
+    matches!(self, Self::StartsWith | Self::EndsWith)
+  }
+
+  pub fn accepts_octet(self) -> bool {
+    use TextMethod::*;
+    matches!(self, Find | RFind | Index | RIndex | Count)
+  }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextPattern {
+  Sequence,
+  I32,
+  Int,
+  Tuple(u16),
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Text {
   pub method: TextMethod,
   pub unicode: bool,
+  pub pattern: TextPattern,
 }
 
 impl Text {
+  pub fn new(method: TextMethod, unicode: bool) -> Self {
+    Self {
+      method,
+      unicode,
+      pattern: TextPattern::Sequence,
+    }
+  }
+
   pub fn encode(self) -> u32 {
-    u32::from_le_bytes([self.method as u8, self.unicode as u8, 0, 3])
+    // The middle two bytes carry the Unicode flag and a 15-bit
+    // pattern code. An expanded Goolang type has at most 16,384 nodes.
+    let pattern = match self.pattern {
+      TextPattern::Sequence => 0,
+      TextPattern::I32 => 1,
+      TextPattern::Int => 2,
+      TextPattern::Tuple(len) => u32::from(len) + 3,
+    };
+    assert!(pattern < 1 << 15);
+    (3 << 24) | (pattern << 9) | (u32::from(self.unicode) << 8) | self.method as u32
   }
 
   pub fn from_code(word: u32) -> Option<Self> {
-    let [method, unicode @ 0..=1, 0, 3] = word.to_le_bytes() else {
+    if word >> 24 != 3 {
       return None;
+    }
+    let method = TextMethod::decode(word as u8)?;
+    let flags = (word >> 8) as u16;
+    let unicode = flags & 1 != 0;
+    let pattern = match flags >> 1 {
+      0 => TextPattern::Sequence,
+      1 if !unicode && method.accepts_octet() => TextPattern::I32,
+      2 if !unicode && method.accepts_octet() => TextPattern::Int,
+      n @ 3.. if method.affix() => TextPattern::Tuple(n - 3),
+      _ => return None,
     };
     Some(Self {
-      method: TextMethod::decode(method)?,
-      unicode: unicode != 0,
+      method,
+      unicode,
+      pattern,
     })
   }
 }

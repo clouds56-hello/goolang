@@ -1,9 +1,10 @@
 //! Search a window without materializing the whole receiver. Offsets
 //! within a block are bytes. Public string positions count scalars.
 
-use super::super::{byte, byte_len};
+use super::super::{byte, byte_len, read};
 use super::{Text, bytes, load, memmem};
 use crate::TextMethod::{self, *};
+use crate::{Kind, Scalar, TextPattern};
 use std::ops::Range;
 
 struct Input {
@@ -216,7 +217,17 @@ pub(super) fn evaluate(op: Text, a: u32, b: u32, first: i32, end: i32) -> Option
     len: byte_len(a)?,
     unicode: op.unicode,
   };
-  let size = byte_len(b)?;
+  // Check integer patterns even if no match could fit the bounds.
+  let octet = match op.pattern {
+    TextPattern::I32 => Some(Scalar::I32(b as i32).into_octet().ok()?),
+    TextPattern::Int => Some(read(Kind::Int, b)?.into_octet().ok()?),
+    _ => None,
+  };
+  let size = match op.pattern {
+    TextPattern::Sequence => byte_len(b)?,
+    TextPattern::Tuple(_) => 0,
+    _ => 1,
+  };
   let miss = match op.method {
     Find | RFind => Some(u32::MAX),
     Index | RIndex => None,
@@ -241,25 +252,42 @@ pub(super) fn evaluate(op: Text, a: u32, b: u32, first: i32, end: i32) -> Option
   if lo > hi || size > hi - lo {
     return miss;
   }
+  if op.method.affix() {
+    let matches = |pat, size| {
+      if size > hi - lo {
+        return false;
+      }
+      let start = if op.method == EndsWith { hi - size } else { lo };
+      source.matches(start, pat + 4, size)
+    };
+    if let TextPattern::Tuple(len) = op.pattern {
+      for i in 0..u32::from(len) {
+        let candidate = load(b + 4 * i);
+        if matches(candidate, byte_len(candidate)?) {
+          return Some(1);
+        }
+      }
+      return Some(0);
+    }
+    return Some(u32::from(matches(b, size)));
+  }
   let found = if size == 0 {
     match op.method {
-      StartsWith | EndsWith => return Some(1),
       Count => return Some(source.width(lo..hi) + 1),
       RFind | RIndex => hi,
       _ => lo,
     }
-  } else if size == hi - lo || matches!(op.method, StartsWith | EndsWith) {
-    let start = if op.method == EndsWith { hi - size } else { lo };
-    if !source.matches(start, b + 4, size) {
+  } else if size > 1 && size == hi - lo {
+    if !source.matches(lo, b + 4, size) {
       return miss;
     }
-    if matches!(op.method, Count | StartsWith | EndsWith) {
+    if op.method == Count {
       return Some(1);
     }
     lo
   } else {
     let result = if size == 1 {
-      source.octet(lo..hi, byte(b + 4), op.method)
+      source.octet(lo..hi, octet.unwrap_or_else(|| byte(b + 4)), op.method)
     } else if hi - lo <= 32 {
       source.small(lo..hi, b + 4, size, op.method)
     } else {

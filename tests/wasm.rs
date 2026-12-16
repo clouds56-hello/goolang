@@ -1600,3 +1600,57 @@ fn searches_on_large_host_buffers_keep_scratch_space_small() {
     );
   }
 }
+
+#[test]
+fn search_patterns_use_signed_integer_and_tuple_host_layouts() {
+  let bytes = binary(include_str!("fixtures/search_patterns.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"))
+      assert.deepEqual(WebAssembly.Module.imports(mod), [])
+      const api = new WebAssembly.Instance(mod).exports
+      const raw = data => {
+        const bytes = Buffer.from(data)
+        const p = api.goo_alloc(4 + bytes.length)
+        new DataView(api.memory.buffer).setUint32(p, bytes.length, true)
+        new Uint8Array(api.memory.buffer, p + 4, bytes.length).set(bytes)
+        return p
+      }
+      const tuple = (...values) => {
+        const p = api.goo_alloc(4 * values.length)
+        new Uint32Array(api.memory.buffer, p, values.length).set(values)
+        return p
+      }
+      const top = 2147483647
+      const data = raw([65, 255, 128, 0, 255])
+      const view = tuple(2, data, 3, 1)
+      const options = tuple(raw("x"), view, raw([128]))
+      const text = raw("A茶🍐.goo")
+      const prefixes = tuple(raw("!"), raw("茶🍐"))
+      const ff = raw([255, 0])
+      assert.equal(api.locate(data, 255, 0, top), 1)
+      assert.equal(api.last(data, ff, -2, top), 4)
+      assert.equal(api.last(data, raw([255, 0, 0]), 0, -1), 1)
+      assert.equal(api.frequency(view, ff), 1)
+      assert.equal(api.starts(text, prefixes, 1, 3), 1)
+      assert.equal(api.starts(text, prefixes, 1, 2), 0)
+      assert.equal(api.tail(data, options, 1, top), 1)
+      assert.equal(api.tail(data, options, 1, 3), 1)
+      assert.equal(api.tail(data, options, 0, 4), 0)
+      assert.equal(api.none(data, 0), 0)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      assert.equal(api.tail(data, options, 1, top), 1)
+      assert.throws(() => api.locate(data, 256, 10, 0), WebAssembly.RuntimeError)
+      for (const value of [[255], [0, 1], [255, 0, 0, 0, 1]]) {
+        api.goo_reset()
+        assert.throws(() => api.last(raw([]), raw(value), 1, 0), WebAssembly.RuntimeError)
+      }
+      "#,
+    );
+  }
+}

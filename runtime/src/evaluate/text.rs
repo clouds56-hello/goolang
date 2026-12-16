@@ -230,10 +230,7 @@ fn join(sep: &[u8], list: u32) -> Option<u32> {
 }
 
 pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
-  if matches!(
-    op.method,
-    StartsWith | EndsWith | Find | RFind | Index | RIndex | Count
-  ) {
+  if op.method.affix() || op.method.accepts_octet() {
     return search::evaluate(op, a, b, c as i32, d);
   }
   let raw = bytes(a)?;
