@@ -113,6 +113,12 @@ fn reject_errors_in_unused_functions_and_local_scopes() {
       "unreachable match",
     ),
     ("fn f() { let fun = x => x; }", "cannot infer"),
+    ("fn f(x: (i32) => i32) { println(x); }", "cannot display"),
+    ("fn f<T>(x: [T]) -> str { repr(x) }", "cannot display"),
+    (
+      "struct Pair { x: i32 } fn f(x: Pair | None) { println(x); }",
+      "cannot display Pair",
+    ),
     (
       "fn f() { let xs = [1].filter(x => x + 1); }",
       "expected bool",

@@ -58,7 +58,14 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32) -> Option<u32> {
     Some(ty) => Some(read(ty, b)?),
     None => None,
   };
-  Some(match lhs.apply(primitive.op, rhs).ok()? {
+  store(lhs.apply(primitive.op, rhs).ok()?)
+}
+
+fn store(value: S) -> Option<u32> {
+  if value.size() > MAX_BYTES {
+    return None;
+  }
+  Some(match value {
     S::I32(n) => n as u32,
     S::Bool(b) => u32::from(b),
     S::None => 0,

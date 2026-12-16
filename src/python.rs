@@ -100,6 +100,7 @@ fn emit_module(
     f.block(&function.body, None);
     module.link_complex_helpers(&f)?;
     module.link_decimal_digits(&f);
+    module.link_text_escapes(&f);
     module.define(&internal, f.finish()?);
     if function.public || program.entry == Some(id) {
       module.define(&function.name, wrapper(function, &internal, version)?);

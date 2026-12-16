@@ -54,7 +54,7 @@ impl Builder<'_, '_> {
           let space = self.op(Op::Str(" ".into()));
           self.emit(Inst::Write(space));
         }
-        let text = self.stringify(value, span)?;
+        let text = self.render_value(value, false, span)?;
         self.emit(Inst::Write(text.reg));
       }
       if name == "println" {
@@ -104,8 +104,8 @@ impl Builder<'_, '_> {
       if op == Operation::ToBytes {
         return self.build_buffer(a, name == "bytearray", span);
       }
-      if op == Operation::ToStr {
-        return self.stringify(a, span);
+      if matches!(op, Operation::ToStr | Operation::Repr) {
+        return self.render_value(a, op == Operation::Repr, span);
       }
       if op == Operation::ToBool
         && matches!(
@@ -183,42 +183,6 @@ impl Builder<'_, '_> {
         self.collection(name, sequence, rest, span)
       }
     }
-  }
-
-  fn stringify(&mut self, v: Value, span: Span) -> Result<Value> {
-    Ok(match v.ty {
-      Ty::Str => v,
-      Ty::I32 => self.value(Ty::Str, Op::IntToStr(v.reg)),
-      Ty::ByteArray => {
-        let bytes = self.freeze(v);
-        let text = self.primitive(Operation::ToStr, bytes, None, span)?;
-        let start = self.op(Op::Str("bytearray(".into()));
-        let end = self.op(Op::Str(")".into()));
-        let body = self.op(Op::Concat(start, text.reg));
-        self.value(Ty::Str, Op::Concat(body, end))
-      }
-      Ty::Unit => self.value(Ty::Str, Op::Str("()".into())),
-      Ty::NoneType => self.value(Ty::Str, Op::Str("None".into())),
-      Ty::Int | Ty::Float | Ty::Complex | Ty::Bytes => {
-        return self.primitive(Operation::ToStr, v, None, span);
-      }
-      Ty::Bool => {
-        let reg = self.new_reg();
-        self.emit(Inst::If(
-          v.reg,
-          vec![Inst::Set(reg, Op::Str("true".into()))],
-          vec![Inst::Set(reg, Op::Str("false".into()))],
-        ));
-        Value { reg, ty: Ty::Str }
-      }
-      _ => {
-        return Err(
-          span
-            .error(format!("cannot display {}", v.ty))
-            .help("Select a scalar field or use a match to format each case."),
-        );
-      }
-    })
   }
 
   fn callback(&mut self, expr: &Expr, params: &[Ty], ret: Option<Ty>) -> Result<(Reg, Ty)> {

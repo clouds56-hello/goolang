@@ -2,6 +2,7 @@
 //! uses these rules for constant folding. Wasm uses them for live values.
 
 mod convert;
+pub use convert::text_escapes;
 mod numbers;
 
 use Operation as Op;
@@ -76,6 +77,7 @@ opcodes!(Operation {
   Decode,
   Hex,
   Contains,
+  Repr,
 });
 
 impl Kind {
@@ -133,7 +135,7 @@ impl Primitive {
         ToFloat if x.real() || matches!(x, Bool | Str | Bytes) => Float,
         ToComplex if x.numeric() || matches!(x, Bool | Str) => Complex,
         ToBool => Bool,
-        ToStr => Str,
+        ToStr | Repr => Str,
         ToBytes if x.integer() || x == Bytes => Bytes,
         Encode if x == Str => Bytes,
         Decode | Hex if x == Bytes => Str,
@@ -419,6 +421,9 @@ opcodes!(Sequence {
   SliceView,
   SliceStr,
   SliceList,
+  RangeText,
+  Utf8Size,
+  JoinParts,
 });
 
 impl Sequence {

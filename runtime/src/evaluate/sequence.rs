@@ -72,6 +72,33 @@ pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32) -> Option<u32> {
   let len = load(a);
   Some(match op {
     Range => unreachable!(),
+    RangeText => {
+      let start = load(a + 4) as i32;
+      let stop = load(a + 8) as i32;
+      let step = load(a + 12) as i32;
+      let text = if step == 1 {
+        format!("range({start}, {stop})")
+      } else {
+        format!("range({start}, {stop}, {step})")
+      };
+      return super::store(super::S::Str(text));
+    }
+    Utf8Size => len,
+    JoinParts => {
+      let mut text = Vec::new();
+      for i in 0..len {
+        if i > 0 {
+          text.extend(b", ");
+        }
+        let part = load(a + 4 + i * 4);
+        let size = load(part);
+        if text.len() + size as usize > super::MAX_BYTES {
+          return None;
+        }
+        text.extend((0..size).map(|j| byte(part + 4 + j)));
+      }
+      return super::store(super::S::Bytes(text));
+    }
     Start => load(a + 4),
     Stop => load(a + 8),
     Step => load(a + 12),

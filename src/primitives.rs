@@ -52,6 +52,7 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
     "complex" => ToComplex,
     "bool" => ToBool,
     "str" => ToStr,
+    "repr" => Repr,
     "bytes" => ToBytes,
     "encode" => Encode,
     "decode" => Decode,

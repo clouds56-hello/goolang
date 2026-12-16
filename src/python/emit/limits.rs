@@ -40,6 +40,21 @@ impl Builder {
     self.at_most(MAX_BITS);
   }
 
+  pub(super) fn utf8_size(&mut self, text: Reg) {
+    self.global("$len", true);
+    self.callable(|f| {
+      f.load(text);
+      f.attr("encode");
+    });
+    self.asm.op(Call, 0);
+    self.asm.op(Call, 1);
+  }
+
+  pub(super) fn check_text_length(&mut self, text: Reg) {
+    self.utf8_size(text);
+    self.at_most(MAX_BYTES);
+  }
+
   pub(super) fn check_byte_count(&mut self, count: Reg) {
     self.load(count);
     self.at_most(MAX_BYTES);
@@ -97,17 +112,13 @@ impl Builder {
     self.load(source);
     self.asm.op(ToBool, 0);
     self.asm.jump(PopJumpIfFalse, empty);
-    self.global("$len", true);
     if text {
-      self.callable(|f| {
-        f.load(source);
-        f.attr("encode");
-      });
-      self.asm.op(Call, 0);
+      self.utf8_size(source);
     } else {
+      self.global("$len", true);
       self.load(source);
+      self.asm.op(Call, 1);
     }
-    self.asm.op(Call, 1);
     self.load(count);
     self.asm.op(BinaryOp, MUL);
     self.at_most(MAX_BYTES);

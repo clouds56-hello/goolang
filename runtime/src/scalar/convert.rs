@@ -35,7 +35,22 @@ impl S {
       (ToComplex, v @ S::Complex(..)) => v,
       (ToComplex, v) => S::complex(v.as_float()?, 0.0),
       (ToBool, v) => S::Bool(v.truth()),
-      (ToStr, v) => S::Str(v.display()),
+      (Repr, S::Str(s)) => {
+        let mut out = String::from("\"");
+        for c in s.chars() {
+          if let Some(escaped) = escape(c) {
+            out.push_str(&escaped);
+          } else {
+            out.push(c);
+          }
+          if out.len() >= MAX_BYTES {
+            return Err(TOO_LARGE);
+          }
+        }
+        out.push('"');
+        S::Str(out)
+      }
+      (ToStr | Repr, v) => S::Str(v.display()),
       (ToBytes, v @ S::Bytes(_)) => v,
       (ToBytes, v) => {
         let n = v
@@ -149,6 +164,27 @@ impl S {
       }
     }
   }
+}
+
+fn escape(c: char) -> Option<String> {
+  Some(match c {
+    '"' => "\\\"".into(),
+    '\\' => "\\\\".into(),
+    '\n' => "\\n".into(),
+    '\r' => "\\r".into(),
+    '\t' => "\\t".into(),
+    '\0' => "\\0".into(),
+    '\u{2028}' | '\u{2029}' => format!("\\u{{{:x}}}", u32::from(c)),
+    c if c.is_control() => format!("\\x{:02x}", u32::from(c)),
+    _ => return None,
+  })
+}
+
+/// The CPython emitter shares the runtime's quoted-string escape table.
+pub fn text_escapes() -> impl Iterator<Item = (char, String)> {
+  ('\0'..='\u{9f}')
+    .chain(['\u{2028}', '\u{2029}'])
+    .filter_map(|c| escape(c).map(|s| (c, s)))
 }
 
 fn ascii(b: &[u8]) -> Result<&str> {

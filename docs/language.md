@@ -132,7 +132,7 @@ fn sign(n: i32) -> str {
 }
 ```
 
-Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, dictionary or set. Integer ranges in `for` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
+Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, view, dictionary, set or `range`. A `range` value follows its step in either direction. The inline forms `for i in a..b` and `for i in a..=b` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
 
@@ -235,11 +235,14 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | `any(xs, pred)`, `all(xs, pred)` | Stop once the answer is known. For empty inputs these return false and true respectively |
 | `sum(xs)` | Sum numeric elements, wrapping for `i32` |
 | `append(xs, x)` | Copy a list and append one element |
-| `str(x)` | Format a scalar value or unit |
-| `print(...)`, `println(...)` | Write space-separated scalar values as UTF-8. The second form adds a newline |
+| `str(x)` | Display a built-in value, collection, tuple or unit |
+| `repr(x)` | Display the nested form of a value, including quotes around strings |
+| `print(...)`, `println(...)` | Write space-separated values as UTF-8. The second form adds a newline |
 | `assert(condition)` | Fail immediately if the condition is false |
 
 `map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
+
+Strings inside collections use double quotes. `println(["red", "blue"])` prints `["red", "blue"]`. Dictionaries preserve insertion order and sets print in ascending order. A range shows its bounds. A memory view shows the bytes in its window. A union supports display when all of its alternatives do. For structs, enums, functions and generic parameters, select a field or write a function returning `str`. See [RFC 0013](../rfcs/0013-collection-display.md) for the full rules.
 
 ## Generics and recoverable failure
 

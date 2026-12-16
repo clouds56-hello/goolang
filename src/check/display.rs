@@ -1,0 +1,155 @@
+//! Format from static types while they are still available. Both targets
+//! run the same loops, field projections, union checks and ordering rules.
+
+use super::*;
+
+impl Builder<'_, '_> {
+  // Each part also consumes a two-byte separator. Credit the first one
+  // up front. Checking while collecting avoids retaining an oversized
+  // rendering of every element of a list of shared strings.
+  fn push_part(&mut self, parts: Reg, remaining: Reg, text: Reg) {
+    let size = self.op(Op::Sequence(Sequence::Utf8Size, vec![text]));
+    let left = self.op(Op::Binary(Binary::Sub, remaining, size));
+    let two = self.op(Op::Int(2));
+    let excessive = self.op(Op::Binary(Binary::Lt, left, two));
+    self.emit(Inst::If(
+      excessive,
+      vec![Inst::Trap("collection display exceeds the resource limit")],
+      vec![],
+    ));
+    self.emit(Inst::Set(remaining, Op::Binary(Binary::Sub, left, two)));
+    self.emit(Inst::Push(parts, text));
+  }
+
+  pub(super) fn render_value(&mut self, v: Value, nested: bool, span: Span) -> Result<Value> {
+    Ok(match &v.ty {
+      Ty::Str if nested => self.primitive(Operation::Repr, v, None, span)?,
+      Ty::Str => v,
+      Ty::I32 => self.value(Ty::Str, Op::IntToStr(v.reg)),
+      Ty::Unit => self.value(Ty::Str, Op::Str("()".into())),
+      Ty::NoneType => self.value(Ty::Str, Op::Str("None".into())),
+      Ty::Int | Ty::Float | Ty::Complex | Ty::Bytes => {
+        self.primitive(Operation::ToStr, v, None, span)?
+      }
+      Ty::Bool => self.text_choice(v.reg, "true", "false"),
+      Ty::Range => self.value(Ty::Str, Op::Sequence(Sequence::RangeText, vec![v.reg])),
+      Ty::ByteArray | Ty::MemoryView => {
+        let prefix = if v.ty == Ty::ByteArray {
+          "bytearray("
+        } else {
+          "memoryview("
+        };
+        let bytes = self.freeze(v);
+        let text = self.primitive(Operation::ToStr, bytes, None, span)?;
+        self.surround(prefix, text.reg, ")")
+      }
+      Ty::List(_) | Ty::Set(..) | Ty::Dict(..) => self.render_collection(v, span)?,
+      Ty::Tuple(fields) => {
+        let n = self.op(Op::Int(fields.len() as i32));
+        let parts = self.op(Op::ListWithCapacity(n));
+        let remaining = self.op(Op::Int(goo_runtime::MAX_SCALAR_BYTES as i32 + 2));
+        for (i, ty) in fields.iter().enumerate() {
+          let field = self.value(ty.clone(), Op::Field(v.reg, i as u32));
+          let text = self.render_value(field, true, span)?;
+          self.push_part(parts, remaining, text.reg);
+        }
+        let body = self.op(Op::Sequence(Sequence::JoinParts, vec![parts]));
+        self.surround("(", body, if fields.len() == 1 { ",)" } else { ")" })
+      }
+      Ty::Union(members) => {
+        let tag = self.op(Op::Field(v.reg, 0));
+        let result = self.new_reg();
+        for (i, ty) in members.iter().enumerate() {
+          let index = self.op(Op::Int(i as i32));
+          let matches = self.op(Op::Binary(Binary::Eq, tag, index));
+          let (body, _) = self.region(|b| {
+            let member = b.value(ty.clone(), Op::Field(v.reg, 1));
+            let text = b.render_value(member, nested, span)?;
+            b.emit(Inst::Set(result, Op::Copy(text.reg)));
+            Ok(())
+          })?;
+          self.emit(Inst::If(matches, body, vec![]));
+        }
+        Value {
+          reg: result,
+          ty: Ty::Str,
+        }
+      }
+      _ => {
+        return Err(
+          span
+            .error(format!("cannot display {}", v.ty))
+            .help("Select a scalar field or use a match to format each case."),
+        );
+      }
+    })
+  }
+
+  fn render_collection(&mut self, value: Value, span: Span) -> Result<Value> {
+    let rows = match value.ty {
+      Ty::List(_) => value.clone(),
+      _ => self.entries(&value, span)?,
+    };
+    let (elem, len) = self.sequence(&rows, span)?;
+    let parts = self.op(Op::ListWithCapacity(len));
+    let remaining = self.op(Op::Int(goo_runtime::MAX_SCALAR_BYTES as i32 + 2));
+    self.for_elements(&rows, elem, len, |b, row| {
+      let text = if let Ty::Dict(key, val) = &value.ty {
+        let k = b.value((**key).clone(), Op::Field(row.reg, 0));
+        let v = b.value((**val).clone(), Op::Field(row.reg, 1));
+        let left = b.render_value(k, true, span)?;
+        let right = b.render_value(v, true, span)?;
+        let colon = b.op(Op::Str(": ".into()));
+        let start = b.op(Op::Concat(left.reg, colon));
+        b.op(Op::Concat(start, right.reg))
+      } else {
+        b.render_value(row, true, span)?.reg
+      };
+      b.push_part(parts, remaining, text);
+      Ok(())
+    })?;
+    let body = self.op(Op::Sequence(Sequence::JoinParts, vec![parts]));
+    Ok(match value.ty {
+      Ty::List(_) => self.surround("[", body, "]"),
+      Ty::Dict(..) => self.surround("{", body, "}"),
+      Ty::Set(_, frozen) => {
+        let one = self.op(Op::Int(1));
+        let single = self.op(Op::Binary(Binary::Eq, len, one));
+        let comma = self.text_choice(single, ",", "");
+        let body = self.op(Op::Concat(body, comma.reg));
+        let (open, close, empty) = if frozen {
+          ("frozenset({", "})", "frozenset()")
+        } else {
+          ("{", "}", "set()")
+        };
+        let result = self.surround(open, body, close);
+        let zero = self.op(Op::Int(0));
+        let is_empty = self.op(Op::Binary(Binary::Eq, len, zero));
+        self.emit(Inst::If(
+          is_empty,
+          vec![Inst::Set(result.reg, Op::Str(empty.into()))],
+          vec![],
+        ));
+        result
+      }
+      _ => unreachable!(),
+    })
+  }
+
+  fn surround(&mut self, left: &str, body: Reg, right: &str) -> Value {
+    let start = self.op(Op::Str(left.into()));
+    let end = self.op(Op::Str(right.into()));
+    let prefix = self.op(Op::Concat(start, body));
+    self.value(Ty::Str, Op::Concat(prefix, end))
+  }
+
+  fn text_choice(&mut self, cond: Reg, yes: &str, no: &str) -> Value {
+    let reg = self.new_reg();
+    self.emit(Inst::If(
+      cond,
+      vec![Inst::Set(reg, Op::Str(yes.into()))],
+      vec![Inst::Set(reg, Op::Str(no.into()))],
+    ));
+    Value { reg, ty: Ty::Str }
+  }
+}

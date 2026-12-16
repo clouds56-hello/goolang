@@ -1,6 +1,6 @@
 # RFC 0013 · Displaying built-in collections
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Scalars](0009-python-primitives.md), [collections](0010-keyed-collections.md), [binary views](0011-ranges-and-buffers.md)
 
@@ -27,7 +27,7 @@ The output is
 label "two\nlines" [true, false]
 ```
 
-`println(x => x)` has no display form. Choose the result of a call or print particular fields of a user-defined value.
+`println((x: i32) => x)` has no display form. Choose the result of a call or print particular fields of a user-defined value.
 
 ## Rules
 
@@ -35,6 +35,7 @@ label "two\nlines" [true, false]
 - `repr(x)` renders the nested form of a value. A top-level string prints as plain text. Quote nested strings with double quotes and escape double quotes, backslashes, controls and line separators. Keep the spelling of all other scalar values, including lowercase booleans.
 - Separate entries with a comma and a space. Use `[a, b]` for a list, `(a, b)` for a tuple, and `{k: v}` for a dictionary in insertion order. Show sets in ascending order, using `set()` when empty. Keep a trailing comma on singleton tuples and singleton sets. Wrap a nonempty frozen set in `frozenset(...)` and use `frozenset()` when empty.
 - Display a range as `range(start, stop, step)` and omit the step when it is one. Display `memoryview` with the visible bytes inside `memoryview(...)`. Never show addresses.
+- Count the UTF-8 bytes of the rendered entries and their separators as they are produced. Fail if these exceed the [16 MiB scalar limit](0012-scalar-expansion.md), even when entries refer to the same value.
 - This is a human-readable display format. It makes no serialization guarantee.
 
 ## Alternatives and costs
@@ -48,3 +49,7 @@ Existing scalar display remains unchanged. The new `repr` built-in follows ordin
 ## Verification
 
 Run the guide, check escaping, empty and singleton containers, nested unions, non-ASCII data, views and large collections on both targets. Exercise side effects and unsupported types.
+
+## Decision and evidence
+
+Lower formatting through [the checker](../src/check/display.rs), using a shared table for string escapes. The [display tests](../tests/conformance/display.rs) execute the guide and compare the entire output of 10,000 Unicode pairs against an independent Rust result. [Checker tests](../tests/check.rs) cover unsupported types inside collections and unions.

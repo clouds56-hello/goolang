@@ -171,7 +171,7 @@ impl Builder<'_, '_> {
     self.collect_table(ty, rows.reg, span)
   }
 
-  fn entries(&mut self, source: &Value, span: Span) -> Result<Value> {
+  pub(super) fn entries(&mut self, source: &Value, span: Span) -> Result<Value> {
     let table = source.ty.table(span)?;
     let elem = source.ty.entry_type().unwrap();
     Ok(self.value(Ty::list(elem), Op::Entries(table.form, source.reg)))

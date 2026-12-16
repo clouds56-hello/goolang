@@ -77,6 +77,9 @@ impl Builder {
         Inst::Set(dest, op) => {
           self.expression(*dest, op);
           self.asm.op(StoreFast, *dest);
+          if matches!(op, Op::Apply(p, ..) if p.op == goo_runtime::Operation::Repr) {
+            self.check_text_length(*dest);
+          }
           if matches!(op, Op::Apply(p, ..) if p.result() == Some(Kind::Int)) {
             self.check_magnitude(*dest);
           }
@@ -272,6 +275,20 @@ impl Builder {
     use Sequence::*;
     let source = args[0];
     match op {
+      RangeText => {
+        self.global("$str", true);
+        self.load(source);
+        self.asm.op(Call, 1);
+      }
+      Utf8Size => self.utf8_size(source),
+      JoinParts => {
+        self.callable(|f| {
+          f.text(", ");
+          f.attr("join");
+        });
+        self.load(source);
+        self.asm.op(Call, 1);
+      }
       Range => {
         self.global("$range", true);
         for &r in args {
@@ -350,6 +367,23 @@ impl Builder {
     }
   }
 
+  pub(super) fn link_text_escapes(&mut self, caller: &Self) {
+    if !caller.names.contains_key("$escapes") || self.names.contains_key("$escapes") {
+      return;
+    }
+    self.callable(|module| module.load_name("$dict"));
+    let mut count = 0;
+    for (ch, escape) in goo_runtime::text_escapes() {
+      self.int(i64::from(ch as u32));
+      self.text(&escape);
+      self.asm.op(BuildTuple, 2);
+      count += 1;
+    }
+    self.asm.op(BuildTuple, count);
+    self.asm.op(Call, 1);
+    self.store_name("$escapes");
+  }
+
   // Earlier interpreters lack some Unicode 16 digit groups. Generate a
   // translation table once in modules that parse numbers from text.
   pub(super) fn link_decimal_digits(&mut self, caller: &Self) {
@@ -387,6 +421,19 @@ impl Builder {
           },
           0,
         );
+      }
+      Repr => {
+        debug_assert_eq!(primitive.lhs, Kind::Str);
+        self.text("\"");
+        self.callable(|f| {
+          f.load(a);
+          f.attr("translate");
+        });
+        self.global("$escapes", false);
+        self.asm.op(Call, 1);
+        self.asm.op(BinaryOp, ADD);
+        self.text("\"");
+        self.asm.op(BinaryOp, ADD);
       }
       ToInt | ToI32 | ToBool | ToFloat | ToComplex | ToBytes | ToStr | Abs => {
         if op == ToBytes && primitive.lhs.integer() {

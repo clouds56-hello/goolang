@@ -57,6 +57,7 @@ Use `Package::single` for in-memory source. `Package::test_suite` takes a name s
 | Suite | Evidence |
 | --- | --- |
 | [Scalar semantics](../runtime/src/scalar/tests.rs) | Numeric comparisons, checked conversions, display, and operation signatures |
+| [Collection display](../tests/conformance/display.rs) | Quoting, effects, nested unions, deterministic ordering and 10,000 formatted pairs |
 | [Sequence conformance](../tests/conformance/sequences.rs) | Extreme ranges, buffer sharing, UTF-8 slicing, evaluation order and strict bounds |
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
 | [Primitive conformance](../tests/conformance/primitives.rs) | Mixed arithmetic, 12,798 complex results, bytes, singleton narrowing, guard exits and runtime failures |

@@ -4,6 +4,7 @@ mod calls;
 mod collections;
 mod control;
 mod data;
+mod display;
 mod patterns;
 mod sequences;
 
