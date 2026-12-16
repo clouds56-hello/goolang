@@ -2,6 +2,7 @@
 
 - Use two spaces per indentation level in every language, including Python, example programs, and documentation snippets.
 - Reserve Python source for tests and samples. Implement the compiler, both bytecode emitters, and any runtime support without Python source. Use Bun for maintenance scripts.
+- Use garbage collection for language values. Keep ownership, borrowing and lifetime rules out of Goolang syntax and semantics.
 - Keep the package as the compilation unit. Resolve top-level names independently of file and declaration order.
 - Follow [the RFC process](rfcs/README.md) for language and package design changes.
 - Track progress with Gantodo and use Conventional Commits.
