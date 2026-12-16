@@ -202,4 +202,5 @@ pub enum PatternKind {
   Str(String),
   Variant(Ident, Ident, Vec<Pattern>),
   Typed(Box<Pattern>, Type),
+  Or(Vec<Pattern>),
 }

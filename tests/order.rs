@@ -39,7 +39,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "enum Reading { Missing, Present(Boxed<Value>) }",
     r#"pub fn reading_code(x: Reading) -> i32 {
       match x {
-        Reading::Present(Boxed { value: (0: Count) }) => -1,
+        Reading::Present(Boxed { value: ((0 | -1): Count) }) => -1,
         Reading::Present(Boxed { value: (s: str) }) => score(s),
         Reading::Present(Boxed { value: (n: Count) }) => score(n),
         Reading::Missing => 0,
@@ -199,7 +199,12 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[("data", "shared")],
       &[
         "use data::Boxed as Input;",
-        "pub fn output(input: Input<i32>) -> i32 { let Input { value: n } = input; value(n) }",
+        "pub fn output(input: Input<i32>) -> i32 {
+          match input {
+            Input { value: 0 | 1 } => 0,
+            Input { value: n } => value(n),
+          }
+        }",
         "fn value(n: i32) -> i32 { n + 1 }",
       ],
     );

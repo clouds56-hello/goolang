@@ -1,6 +1,6 @@
 # RFC 0027 · Pattern alternatives
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Nested match patterns](0016-nested-matches.md), [conditional bindings](0017-conditional-bindings.md), [early exits](0026-let-else.md)
 
@@ -56,7 +56,7 @@ unchanged
 - All alternatives in a group must bind the same names, with the same resolved types and mutability. Their source order and field paths may differ. Ignore `_`. A name may occur only once along any successful path.
 - Evaluate the input once. Select the first matching alternative in source order within each group. The enclosing guard runs once with those bindings. If it fails, proceed to the next arm or skip that comprehension iteration. Do not retry the remaining alternatives. The body is shared. Captures, mutation and tail calls follow the ordinary pattern rules.
 - An arm contributes to exhaustiveness only when unguarded. A later alternative that contributes no new input is unreachable, even within a guarded arm. For nested groups, a choice is useful if at least one combination containing it is reachable. Reject a conditional binding when the entire pattern covers its input type.
-- Generate short-circuit tests on both targets. Read payloads only after the enclosing tag succeeds. Merge the selected bindings by name. Bound the static expansion for coverage before allocating combinations. A diagnostic should suggest splitting overly large groups. Keep the existing overall coverage work limit.
+- Generate short-circuit tests on both targets. Read payloads only after the enclosing tag succeeds. Merge the selected bindings by name. Bound the static expansion for coverage before allocating combinations. A pattern with alternatives may expand to at most 4,096 combinations and 65,536 entries, counting every test and selected branch in every combination. Suggest splitting overly large groups. Keep the existing overall coverage work limit.
 
 ## Alternatives and costs
 
@@ -69,3 +69,7 @@ The syntax uses an existing token in pattern positions. No package or host layou
 ## Verification
 
 Execute this guide, overlapping guards, reordered fields, union tests, nested choices, mutable captures, loops, comprehensions and tail calls on both targets. Compare coverage with independent enumeration of small inputs. Reject inconsistent bindings, unreachable alternatives, malformed syntax, incomplete matches and excessive expansion. Test deterministic builds under declaration and dependency permutations.
+
+## Decision and evidence
+
+Adopt ordered alternatives in every refutable pattern position. Sharing the guard gives an overlapping match a predictable effect count. [Execution tests](../tests/conformance/alternatives.rs) run the guide and exercise overlapping guards, nested choices, reordered names, loop captures and tail calls. [Checker tests](../tests/patterns.rs) compare nested coverage with independent enumeration and count generated comparisons, guards and bodies. The [readings example](../examples/patterns.goo) accepts measured and estimated events with one loop pattern.

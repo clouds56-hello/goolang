@@ -354,3 +354,244 @@ fn let_else_rejects_fallthrough_bad_patterns_and_invalid_scope() {
     );
   }
 }
+
+#[test]
+fn alternatives_require_the_same_names_types_and_mutability_in_every_path() {
+  for (pattern, message) in [
+    ("E::A(x) | E::B(y)", "does not bind `x`"),
+    (
+      "E::A(_) | E::B(y)",
+      "first pattern alternative does not bind `y`",
+    ),
+    ("E::A(mut x) | E::B(x)", "same mutability"),
+    ("E::A(x) | E::C(x)", "has type str, expected i32"),
+    ("E::D((x, _) | (_, y))", "does not bind `x`"),
+    ("E::D((x, x) | (_, x))", "duplicate pattern binding `x`"),
+    (
+      "E::D((x, 1 | x))",
+      "first pattern alternative does not bind `x`",
+    ),
+    ("E::D((x, _) | (x, x))", "duplicate pattern binding `x`"),
+  ] {
+    let src = format!(
+      "enum E {{ A(i32), B(i32), C(str), D((i32, i32)) }}
+      fn test(v: E) {{ if let {pattern} = v {{}} }}"
+    );
+    let pkg = Package::single(src);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{pattern}: {}",
+      pkg.render(&err)
+    );
+    assert!(err.previous.is_some(), "{}", pkg.render(&err));
+  }
+}
+
+#[test]
+fn alternative_diagnostics_distinguish_partial_and_whole_redundancy() {
+  for (ty, arms, message, at) in [
+    (
+      "bool",
+      "true | true => (), false => ()",
+      "unreachable pattern alternative",
+      "true =>",
+    ),
+    (
+      "bool",
+      "true => (), false | true => ()",
+      "unreachable pattern alternative",
+      "true =>",
+    ),
+    (
+      "bool",
+      "true | false => (), _ => ()",
+      "unreachable match arm",
+      "_ =>",
+    ),
+    (
+      "bool",
+      "true => (), false => (), false | true => ()",
+      "unreachable match arm",
+      "false |",
+    ),
+    (
+      "i32",
+      "2 | 3 if true => (), 2 | 3 | 3 => (), _ => ()",
+      "unreachable pattern alternative",
+      "3 =>",
+    ),
+    (
+      "i32",
+      "1 | 2 | 1 if true => (), _ => ()",
+      "unreachable pattern alternative",
+      "1 if",
+    ),
+    (
+      "float",
+      "-0.0 | 0.0 => (), _ => ()",
+      "unreachable pattern alternative",
+      "0.0 =>",
+    ),
+    (
+      "Option<i32>",
+      "Option::Some(1 | 1) => (), _ => ()",
+      "unreachable pattern alternative",
+      "1)",
+    ),
+    (
+      "Option<bool>",
+      "Option::Some(true | false) => ()",
+      "non-exhaustive match, missing `Option::None`",
+      "v {",
+    ),
+    (
+      "bool",
+      "false | true if true => ()",
+      "non-exhaustive match",
+      "v {",
+    ),
+    ("i32", "1 | 2 => ()", "non-exhaustive match", "v {"),
+  ] {
+    let src = format!("fn f(v: {ty}) {{ match v {{ {arms} }} }}");
+    let pkg = Package::single(src.clone());
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{arms}: {}",
+      pkg.render(&err)
+    );
+    assert_eq!(
+      err.span.start,
+      src.rfind(at).unwrap(),
+      "{arms}: {}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn alternative_conditions_must_be_refutable_and_scoped() {
+  for (body, message) in [
+    ("if let true | false = flag {}", "always matches"),
+    (
+      "let false | true = flag else { return; };",
+      "always matches",
+    ),
+    (
+      "while let Option::Some(_) | Option::None = item {}",
+      "always matches",
+    ),
+    (
+      "[i for i in 0..2 if let true | false = flag];",
+      "always matches",
+    ),
+    ("let 0 | 1 = 0;", "can fail to match"),
+    ("for 0 | 1 in [0, 1] {}", "can fail to match"),
+    (
+      "if let (true, a) | (false, a) = (flag, 1) {}",
+      "always matches",
+    ),
+    ("if let 0 | 1 | 0 = 1 {}", "unreachable pattern alternative"),
+    (
+      "if let (true, a) | (false, a) = (1, 2) {}",
+      "incompatible pattern",
+    ),
+    (
+      "if let (0, a) | (a, 1) = (1, 2) {} println(a);",
+      "unknown name `a`",
+    ),
+    ("if let (0, a) | (a, 1) = (1, 2) { a = 1; }", "immutable"),
+    ("if let 1 | = 1 {}", "expected"),
+    ("match flag { true | => () }", "expected"),
+  ] {
+    let pkg = Package::single(format!("fn f(flag: bool, item: Option<bool>) {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn independent_choice_groups_allow_covered_combinations_when_each_choice_is_useful() {
+  // Check every earlier subset of the four inputs. The last arm has two
+  // independent groups. A branch is useful iff an uncovered pair uses it.
+  for covered in 0u8..16 {
+    let mut src = "fn f(v: (bool, bool)) { match v { ".to_owned();
+    for i in 0..4 {
+      if covered & (1 << i) != 0 {
+        src.push_str(&format!("({}, {}) => (), ", i & 1 != 0, i & 2 != 0));
+      }
+    }
+    src.push_str("(true | false, false | true) => () } }");
+    let pkg = Package::single(src);
+    let result = pkg.check();
+    if covered == 15 {
+      assert_eq!(result.unwrap_err().message, "unreachable match arm");
+    } else if [0b0101, 0b1010, 0b0011, 0b1100]
+      .iter()
+      .any(|mask| covered & mask == *mask)
+    {
+      assert_eq!(
+        result.unwrap_err().message,
+        "unreachable pattern alternative"
+      );
+    } else {
+      result.unwrap_or_else(|e| panic!("{covered}: {}", pkg.render(&e)));
+    }
+  }
+}
+
+#[test]
+fn coverage_limits_nested_products_before_materializing_them() {
+  for width in [13, 100, 1500] {
+    let ty = vec!["bool"; width].join(", ");
+    let fields = vec!["true | false"; width].join(", ");
+    let pkg = Package::single(format!(
+      "fn f(v: ({ty})) {{ match v {{ ({fields}) => () }} }}"
+    ));
+    let err = pkg.check().unwrap_err();
+    assert_eq!(err.message, "pattern alternative expansion limit exceeded");
+    assert!(err.help.is_some());
+  }
+}
+
+#[test]
+fn alternative_guard_and_body_have_one_copy_across_independent_groups() {
+  use goolang::ir::{Inst, Op};
+
+  fn tally(code: &[Inst], calls: &mut usize, comparisons: &mut usize) {
+    for inst in code {
+      match inst {
+        Inst::Set(_, Op::Call(..)) => *calls += 1,
+        Inst::Set(_, Op::Binary(..)) => *comparisons += 1,
+        Inst::If(_, yes, no) => {
+          tally(yes, calls, comparisons);
+          tally(no, calls, comparisons);
+        }
+        _ => (),
+      }
+    }
+  }
+  let fields = 8;
+  let inputs = vec!["i32"; fields].join(", ");
+  let pattern = vec!["0 | 1"; fields].join(", ");
+  let pkg = Package::single(format!(
+    "
+    fn test() -> bool {{ true }}
+    fn body() -> i32 {{ 2 }}
+    pub fn f(v: ({inputs})) -> i32 {{
+      match v {{ ({pattern}) if test() => body(), _ => 0 }}
+    }}
+  "
+  ));
+  let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+  let f = program.functions.iter().find(|f| f.name == "f").unwrap();
+  let (mut calls, mut comparisons) = (0, 0);
+  tally(&f.body, &mut calls, &mut comparisons);
+  assert_eq!(calls, 2);
+  assert_eq!(comparisons, fields * 2);
+}

@@ -2,6 +2,9 @@ use super::*;
 use crate::resolve::unique;
 use crate::types::{Substitution, infer, substitute};
 
+use std::rc::Rc;
+
+mod alternatives;
 mod coverage;
 use coverage::Coverage;
 
@@ -31,6 +34,8 @@ fn literal_case(value: &Constant) -> Case {
 // Paths are physical field indices. Tagged values reserve index zero for
 // their discriminant. A test of that discriminant always precedes tests
 // on the payload, regardless of the order of fields in a struct pattern.
+type Tests = Vec<Rc<Test>>;
+
 struct Test {
   path: Vec<u32>,
   case: Case,
@@ -50,18 +55,55 @@ pub(super) struct PendingBindings<'a> {
   subject: Reg,
   locals: Vec<Local<'a>>,
   fields: BTreeMap<(Reg, u32), Reg>,
+  selected: Vec<Selected<'a>>,
 }
 
-impl PendingBindings<'_> {
-  pub(super) fn bind(mut self, builder: &mut Builder<'_, '_>) {
-    builder.bind_locals(self.subject, self.locals, &mut self.fields);
+struct Selected<'a> {
+  name: &'a Ident,
+  value: Value,
+  mutable: bool,
+}
+
+impl<'a> PendingBindings<'a> {
+  fn resolve(mut self, builder: &mut Builder<'_, '_>) -> Vec<Selected<'a>> {
+    for Local {
+      path,
+      name,
+      mutable,
+      ty,
+    } in self.locals
+    {
+      let reg = builder.project_path(self.subject, &path, &mut self.fields);
+      self.selected.push(Selected {
+        name,
+        value: Value { reg, ty },
+        mutable,
+      });
+    }
+    self.selected
+  }
+
+  pub(super) fn bind(self, builder: &mut Builder<'_, '_>) {
+    for Selected {
+      name,
+      mut value,
+      mutable,
+    } in self.resolve(builder)
+    {
+      if mutable {
+        value.reg = builder.op(Op::Copy(value.reg));
+      }
+      builder.bind(name, value, mutable);
+    }
   }
 }
 
 struct Checked<'a> {
+  span: Span,
   conditional: bool,
-  tests: Vec<Test>,
+  tests: Tests,
   locals: Vec<Local<'a>>,
+  groups: Vec<Vec<Checked<'a>>>,
 }
 
 fn child(path: &[u32], index: usize) -> Vec<u32> {
@@ -70,48 +112,26 @@ fn child(path: &[u32], index: usize) -> Vec<u32> {
   projection
 }
 
-// Names have to be unique across the entire pattern, even across
-// different fields of a tuple, struct or enum payload.
-fn check_names(pattern: &Pattern) -> Result<()> {
-  fn gather<'a>(pattern: &'a Pattern, names: &mut Vec<&'a Ident>) -> Result<()> {
-    use PatternKind as P;
-    match &pattern.value {
-      P::Bind(name, _) if name.value != "_" => names.push(name),
-      P::Tuple(ps) | P::Variant(_, _, ps) => {
-        for p in ps {
-          gather(p, names)?;
-        }
-      }
-      P::Struct { fields, .. } => {
-        unique(fields.iter().map(|(name, _)| name), "field")?;
-        for (_, p) in fields {
-          gather(p, names)?;
-        }
-      }
-      P::Typed(p, _) => gather(p, names)?,
-      _ => (),
-    }
-    Ok(())
-  }
-  let mut names = vec![];
-  gather(pattern, &mut names)?;
-  unique(names, "pattern binding")
-}
-
 impl Builder<'_, '_> {
   fn check_pattern<'a>(
     &self,
+    path: &[u32],
     subject: &Ty,
     pattern: &'a Pattern,
     conditional: bool,
   ) -> Result<Checked<'a>> {
-    check_names(pattern)?;
     let mut plan = Checked {
+      span: pattern.span,
       conditional,
       tests: Vec::new(),
       locals: Vec::new(),
+      groups: Vec::new(),
     };
-    self.collect_pattern(&mut plan, &[], subject, pattern)?;
+    self.collect_pattern(&mut plan, path, subject, pattern)?;
+    unique(
+      plan.bindings().iter().map(|local| local.name),
+      "pattern binding",
+    )?;
     Ok(plan)
   }
 
@@ -161,6 +181,7 @@ impl Builder<'_, '_> {
         return Ok(());
       }
       P::Struct { name, fields, rest } => {
+        unique(fields.iter().map(|(name, _)| name), "field")?;
         let Some(template @ Ty::Struct(key, _)) = self.env.lookup_type(name) else {
           return Err(name.span.error(format!("unknown struct `{}`", name.value)));
         };
@@ -197,6 +218,15 @@ impl Builder<'_, '_> {
             .help("Use `let ... else`, `if let`, `while let` or a `match` expression to handle the other cases."),
         );
       }
+      P::Or(branches) => {
+        let group = branches
+          .iter()
+          .map(|branch| self.check_pattern(path, subject, branch, true))
+          .collect::<Result<Vec<_>>>()?;
+        alternatives::check_bindings(&group)?;
+        plan.groups.push(group);
+        return Ok(());
+      }
       P::Variant(name, variant, params) => {
         let (ty, tag, fields) = self.variant_info(name, variant)?;
         if !infer(&ty, subject, &mut Substitution::new()) {
@@ -219,11 +249,11 @@ impl Builder<'_, '_> {
           unreachable!()
         };
         let bound = args.iter().cloned().enumerate().collect();
-        plan.tests.push(Test {
+        plan.tests.push(Rc::new(Test {
           path: path.to_vec(),
           case: Case::Tag(tag),
           choices: self.env.enums[key].len(),
-        });
+        }));
         for (i, (param, field)) in params.iter().zip(&fields).enumerate() {
           let ty = substitute(field, &bound, param.span)?
             .ok_or_else(|| param.span.error("unresolved enum arguments"))?;
@@ -242,11 +272,11 @@ impl Builder<'_, '_> {
               .error(format!("{member} is not a member of {subject}")),
           );
         };
-        plan.tests.push(Test {
+        plan.tests.push(Rc::new(Test {
           path: path.to_vec(),
           case: Case::Tag(tag),
           choices: members.len(),
-        });
+        }));
         return self.collect_pattern(plan, &child(path, 1), &member, part);
       }
       P::Int(n) if *subject == Ty::I32 => Case::Int(
@@ -277,17 +307,18 @@ impl Builder<'_, '_> {
       Ty::Union(members) => members.len(),
       _ => 0,
     };
-    plan.tests.push(Test {
+    plan.tests.push(Rc::new(Test {
       path: path.to_vec(),
       case,
       choices,
-    });
+    }));
     Ok(())
   }
 
   pub(super) fn bind_pattern(&mut self, pattern: &Pattern, value: Value) -> Result<()> {
-    let checked = self.check_pattern(&value.ty, pattern, false)?;
-    self.bind_locals(value.reg, checked.locals, &mut BTreeMap::new());
+    let checked = self.check_pattern(&[], &value.ty, pattern, false)?;
+    let (_, pending) = self.test_checked(value.reg, checked);
+    pending.bind(self);
     Ok(())
   }
 
@@ -297,20 +328,13 @@ impl Builder<'_, '_> {
     expr: &Expr,
   ) -> Result<(Reg, PendingBindings<'a>)> {
     let subject = self.expr(expr, None)?;
-    let checked = self.check_pattern(&subject.ty, pattern, true)?;
-    if checked.tests.iter().all(|test| test.choices == 1) {
+    let checked = self.check_pattern(&[], &subject.ty, pattern, true)?;
+    if checked.always_matches()? {
       return Err(pattern.span.error("this pattern always matches")
         .help("Use a `let` declaration for an unconditional binding, or test a field or variant that can differ."));
     }
-    let mut pending = PendingBindings {
-      subject: subject.reg,
-      locals: checked.locals,
-      fields: BTreeMap::new(),
-    };
-    let success = self
-      .test_pattern(subject.reg, &checked.tests, &mut pending.fields)
-      .expect("a refutable pattern has at least one test");
-    Ok((success, pending))
+    let (success, pending) = self.test_checked(subject.reg, checked);
+    Ok((success.expect("a refutable pattern has a test"), pending))
   }
 
   fn project_path(
@@ -324,27 +348,6 @@ impl Builder<'_, '_> {
         .entry((base, i))
         .or_insert_with(|| self.op(Op::Field(base, i)))
     })
-  }
-
-  fn bind_locals(
-    &mut self,
-    subject: Reg,
-    locals: Vec<Local<'_>>,
-    fields: &mut BTreeMap<(Reg, u32), Reg>,
-  ) {
-    for Local {
-      path,
-      name,
-      mutable,
-      ty,
-    } in locals
-    {
-      let mut reg = self.project_path(subject, &path, fields);
-      if mutable {
-        reg = self.op(Op::Copy(reg));
-      }
-      self.bind(name, Value { ty, reg }, mutable);
-    }
   }
 
   fn case_test(&mut self, subject: Reg, case: Case) -> Reg {
@@ -371,7 +374,7 @@ impl Builder<'_, '_> {
   fn test_pattern(
     &mut self,
     subject: Reg,
-    tests: &[Test],
+    tests: &[Rc<Test>],
     fields: &mut BTreeMap<(Reg, u32), Reg>,
   ) -> Option<Reg> {
     let mut success = None;
@@ -403,13 +406,12 @@ impl Builder<'_, '_> {
     let mut ty = Ty::Never;
     let mut covered = Coverage::default();
     for arm in arms {
-      let checked = self.check_pattern(&subject.ty, &arm.pattern, true)?;
+      let checked = self.check_pattern(&[], &subject.ty, &arm.pattern, true)?;
+      covered.add(&checked, arm.guard.is_some())?;
       let (code, arm_ty) = self.region(|b| {
-        let mut fields = BTreeMap::new();
-        let take = b.test_pattern(subject.reg, &checked.tests, &mut fields);
-        covered.add(checked.tests, arm.guard.is_some(), arm.pattern.span)?;
+        let (take, pending) = b.test_checked(subject.reg, checked);
         let (code, arm_ty) = b.region(|b| {
-          b.bind_locals(subject.reg, checked.locals, &mut fields);
+          pending.bind(b);
           let guard = if let Some(e) = &arm.guard {
             Some(b.expr(e, Some(&Ty::Bool))?)
           } else {

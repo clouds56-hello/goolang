@@ -39,6 +39,8 @@ The [local dependency loader](../src/package/graph.rs) visits directory paths br
 
 The [pattern checker](../src/check/patterns.rs) records tests and bindings as paths through fields. It tests variants before reading any payloads. Conditional bindings defer new locals until the test succeeds. For `let ... else` the [control flow checker](../src/check/control.rs) requires every path through the failure block to exit. The [coverage analysis](../src/check/patterns/coverage.rs) specializes earlier unguarded arms one field at a time. A row with no tests left covers every remaining possibility. If no row remains, the choices leading to that point describe a missing case. Untested recursive fields stay opaque.
 
+[Alternatives](../src/check/patterns/alternatives.rs) check each branch against the first branch's bindings. They copy selected values into shared registers by name. Only coverage analysis expands independent choices into combinations. It counts those combinations before allocating them and tracks which source branches contribute at least one reachable case. For a guarded arm it removes the temporary coverage before checking the next arm.
+
 Register 0 stores the closure environment. Arguments start at 1, followed by temporaries. An instruction consumes registers whose values were already evaluated. A read of a mutable binding takes a snapshot before any later operand executes. This keeps source evaluation order independent of each target's stack convention.
 
 ## Using the Rust library
@@ -66,6 +68,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Alias analysis](../tests/aliases.rs) and [execution](../tests/conformance/aliases.rs) | Transparent layouts, fixed and repeated arguments, recursive definitions, key checks and type growth |
 | [Conditional bindings](../tests/conformance/conditions.rs) | Scoped names, repeated input effects, nested loops, propagation and tail calls |
 | [Pattern analysis](../tests/patterns.rs) and [execution](../tests/conformance/patterns.rs) | 512 sets of boolean patterns, missing examples, typed payloads, recursive values and guard effects |
+| [Alternatives](../tests/conformance/alternatives.rs) | First-match selection, shared guards, nested alternatives, binding order, captures and tail calls |
 | [Destructuring](../tests/conformance/destructuring.rs) | Nested patterns, generic structs, fresh loop bindings, captures and guarded payloads |
 | [Collection and data display](../tests/conformance/display.rs) | Record fields, variant tags, nested strings, deterministic ordering, exact size limits and 10,000 formatted pairs |
 | [Structural equality](../tests/conformance/equality.rs) | Tags, ordered fields, NaN, membership, shared helpers and 50,000-node comparisons |

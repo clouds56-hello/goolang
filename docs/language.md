@@ -268,6 +268,10 @@ fn main() {
 
 Patterns can test individual fields. In `Option::Some((true, n))` the compiler checks for `Some`, tests the first tuple element and binds `n` to the second. A [complete example](../rfcs/0016-nested-matches.md) combines nested variants with struct patterns. In a union, `true: bool` selects a boolean member and tests its value. Use parentheses around the typed pattern to make a field selection clear, as in `Row { data: (n: int), .. }`.
 
+Use `|` between alternatives in a match arm or conditional binding. For example, `Event::Reading(n) | Event::Estimate(n)` extracts the same `n` from either event. Each alternative must bind the same names with the same types and mutability. A group may also occur inside a field, as in `Option::Some(1 | 2)`. Parenthesize a typed pattern before a bar, as in `(0: int) | None`, because types can contain `|` too.
+
+The first successful alternative supplies the bindings. If the guard fails, execution moves to the next arm. It never retries the other alternatives in that arm. The [alternatives guide](../rfcs/0027-pattern-alternatives.md) shows a guard shared across variants with different field orders.
+
 Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For integers, strings and other open sets of values, include a binding or `_` to cover the remaining inputs.
 
 ### Conditional bindings
@@ -435,4 +439,4 @@ Run `goo test` for both targets, `goo test -t wasm` for one, or `goo test --filt
 
 ## Implementation limits
 
-The prototype diagnoses very deep syntax and expression trees at 64 levels. Expanded types have a depth limit of 128 and a size limit of 16,384 type nodes. The compiler checks up to four million steps of pattern coverage per match. Splitting a complex match by field reduces the number of combinations. The compiler limits computed scalar data to 16 MiB per value and 64 MiB total per package. These limits concern the expanded values. A long chain of simple aliases works independently of declaration order. See [runtime limits](targets.md) for memory and recursion behavior.
+The prototype diagnoses very deep syntax and expression trees at 64 levels. Expanded types have a depth limit of 128 and a size limit of 16,384 type nodes. The compiler checks up to four million steps of pattern coverage per match. For patterns with alternatives, it allows up to 4,096 combinations and 65,536 total tests and branch locations across those combinations per pattern. Splitting a complex match by field reduces the number of combinations. The compiler limits computed scalar data to 16 MiB per value and 64 MiB total per package. These limits concern the expanded values. A long chain of simple aliases works independently of declaration order. See [runtime limits](targets.md) for memory and recursion behavior.

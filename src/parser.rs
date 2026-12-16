@@ -353,6 +353,7 @@ impl<'s> Parser<'s> {
 
   fn iteration(&mut self, free: bool) -> Result<Iteration> {
     let pattern = self.binding_pattern()?;
+    let pattern = self.alternatives(pattern, false)?;
     self.expect("in")?;
     let iter = self.expr_bp(0, free)?;
     let inclusive = self.eat("..=");
@@ -423,6 +424,7 @@ impl<'s> Parser<'s> {
       let stmt_start = self.span();
       let stmt = if self.eat("let") {
         let pattern = self.binding_pattern()?;
+        let pattern = self.alternatives(pattern, false)?;
         let ty = if self.eat(":") {
           Some(self.ty()?)
         } else {
@@ -831,6 +833,23 @@ impl<'s> Parser<'s> {
   }
 
   fn typed_pattern(&mut self, before_arm: bool) -> Result<Pattern> {
+    let first = self.annotated_pattern(before_arm)?;
+    self.alternatives(first, before_arm)
+  }
+
+  fn alternatives(&mut self, first: Pattern, before_arm: bool) -> Result<Pattern> {
+    if self.text() != "|" {
+      return Ok(first);
+    }
+    let start = first.span;
+    let mut branches = vec![first];
+    while self.eat("|") {
+      branches.push(self.annotated_pattern(before_arm)?);
+    }
+    Ok(self.since(start).at(PatternKind::Or(branches)))
+  }
+
+  fn annotated_pattern(&mut self, before_arm: bool) -> Result<Pattern> {
     let pat = self.binding_pattern()?;
     if self.eat(":") {
       let ty = self.ty_before_arm(before_arm)?;

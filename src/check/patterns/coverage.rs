@@ -1,4 +1,4 @@
-//! A row is the conjunction of tests in one unguarded arm. Omitted
+//! A row is a conjunction of tests from one path through a pattern. Omitted
 //! projections are wildcards. Processing paths lexicographically decides
 //! parent tags before any children, so two variants may reuse a slot.
 
@@ -9,7 +9,7 @@ const WORK_LIMIT: usize = 4_000_000;
 
 #[derive(Default)]
 pub(super) struct Coverage {
-  rows: Vec<Vec<Test>>,
+  rows: Vec<Tests>,
   // An open scalar at the root cannot have any subpatterns. Keep large
   // literal switches linear in the number of arms apart from set lookup.
   literals: BTreeSet<Case>,
@@ -18,29 +18,136 @@ pub(super) struct Coverage {
 
 type Witness<'a> = Vec<(&'a [u32], usize)>;
 
+#[derive(Default, Clone)]
+struct Row {
+  tests: Tests,
+  branches: Vec<Span>,
+}
+
+impl Checked<'_> {
+  pub(super) fn always_matches(&self) -> Result<bool> {
+    if self.groups.is_empty() {
+      return Ok(self.tests.iter().all(|test| test.choices == 1));
+    }
+    let mut coverage = Coverage::default();
+    coverage.add(self, false)?;
+    Ok(coverage.uncovered(&[], self.span)?.is_none())
+  }
+
+  // Count both rows and entries before materializing any combinations.
+  // Combining two groups repeats each side once per row of the other.
+  fn expansion_size(&self) -> (usize, usize) {
+    let (mut rows, mut entries) = (1usize, self.tests.len());
+    for group in &self.groups {
+      let mut choices = 0usize;
+      let mut size = 0usize;
+      for branch in group {
+        let (count, fields) = branch.expansion_size();
+        choices = choices.saturating_add(count);
+        // Each selected branch contributes a source location per row.
+        size = size.saturating_add(fields).saturating_add(count);
+      }
+      entries = entries
+        .saturating_mul(choices)
+        .saturating_add(rows.saturating_mul(size));
+      rows = rows.saturating_mul(choices);
+    }
+    (rows, entries)
+  }
+
+  fn expand(&self, rows: &mut Vec<Row>) {
+    for row in &mut *rows {
+      row.tests.extend_from_slice(&self.tests);
+    }
+    for group in &self.groups {
+      let mut product = Vec::new();
+      for branch in group {
+        let mut selected = rows.clone();
+        for row in &mut selected {
+          row.branches.push(branch.span);
+        }
+        branch.expand(&mut selected);
+        product.extend(selected);
+      }
+      *rows = product;
+    }
+  }
+}
+
 impl Coverage {
-  pub(super) fn add(&mut self, mut tests: Vec<Test>, guarded: bool, span: Span) -> Result<()> {
+  pub(super) fn add(&mut self, plan: &Checked<'_>, guarded: bool) -> Result<()> {
+    let (count, entries) = plan.expansion_size();
+    if !plan.groups.is_empty() && (count > 4096 || entries > 65_536) {
+      return Err(
+        plan
+          .span
+          .error("pattern alternative expansion limit exceeded")
+          .help("Split the alternatives into separate arms or test individual fields."),
+      );
+    }
+    let mut paths = vec![Row::default()];
+    plan.expand(&mut paths);
+    let mut useful = false;
+    let mut reached = BTreeMap::new();
+    let previous = self.rows.len();
+    let mut literals = Vec::new();
+    for row in paths {
+      let added = self.insert(row.tests, guarded.then_some(&mut literals), plan.span)?;
+      useful |= added;
+      // Independent groups can have a covered combination even though
+      // every branch still contributes to some other combination.
+      for span in row.branches {
+        let entry = reached
+          .entry((span.start, span.end))
+          .or_insert((span, false));
+        entry.1 |= added;
+      }
+    }
+    if guarded {
+      // Earlier choices within this arm shadow later ones. A failed guard
+      // makes all those inputs available to the next arm again.
+      self.rows.truncate(previous);
+      for literal in literals {
+        self.literals.remove(&literal);
+      }
+    }
+    if !useful {
+      return Err(plan.span.error("unreachable match arm"));
+    }
+    if let Some((span, _)) = reached.into_values().find(|(_, ok)| !ok) {
+      return Err(
+        span
+          .error("unreachable pattern alternative")
+          .help("Remove this alternative or move it before the cases that cover it."),
+      );
+    }
+    Ok(())
+  }
+
+  fn insert(
+    &mut self,
+    mut tests: Tests,
+    temporary: Option<&mut Vec<Case>>,
+    span: Span,
+  ) -> Result<bool> {
     tests.sort_unstable_by(|a, b| a.path.cmp(&b.path));
-    let unreachable = || span.error("unreachable match arm");
     if let [test] = tests.as_slice()
       && test.path.is_empty()
       && test.choices == 0
     {
-      if !self.rows.is_empty() || self.literals.contains(&test.case) {
-        return Err(unreachable());
+      if !self.rows.is_empty() || !self.literals.insert(test.case.clone()) {
+        return Ok(false);
       }
-      if !guarded {
-        self.literals.insert(tests.pop().unwrap().case);
+      if let Some(temporary) = temporary {
+        temporary.push(test.case.clone());
       }
-      return Ok(());
+      return Ok(true);
     }
     if self.uncovered(&tests, span)?.is_none() {
-      return Err(unreachable());
+      return Ok(false);
     }
-    if !guarded {
-      self.rows.push(tests);
-    }
-    Ok(())
+    self.rows.push(tests);
+    Ok(true)
   }
 
   pub(super) fn missing(
@@ -66,7 +173,7 @@ impl Coverage {
   // Look for one assignment compatible with the candidate and with none
   // of the earlier rows. An empty row covers all remaining assignments.
   // Use an explicit stack: even a shallow tuple may have many fields.
-  fn uncovered(&mut self, candidate: &[Test], span: Span) -> Result<Option<Witness<'_>>> {
+  fn uncovered(&mut self, candidate: &[Rc<Test>], span: Span) -> Result<Option<Witness<'_>>> {
     let work = &mut self.work;
     let mut charge = |count: usize| -> Result<()> {
       *work = work.saturating_add(count);
@@ -145,7 +252,7 @@ impl Coverage {
 
 // A retained row either had no test for this field or consumed a
 // matching test. None selects a value distinct from all listed cases.
-fn specialize(rows: &mut Vec<&[Test]>, path: &[u32], selected: Option<&Case>) {
+fn specialize(rows: &mut Vec<&[Rc<Test>]>, path: &[u32], selected: Option<&Case>) {
   rows.retain_mut(|row| {
     if row[0].path != path {
       return true;

@@ -598,3 +598,6 @@ fn mutually_recursive_functions_can_swap_argument_types_in_tail_position() {
 
 #[path = "conformance/equality.rs"]
 mod equality;
+
+#[path = "conformance/alternatives.rs"]
+mod alternatives;
