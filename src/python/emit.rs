@@ -15,7 +15,6 @@ const OR: u32 = 7;
 const SHR: u32 = 9;
 const SUB: u32 = 10;
 const XOR: u32 = 12;
-const SUBSCRIPT: u32 = 26;
 
 // COMPARE_OP includes a relation, a boolean-result flag and an outcome mask.
 const LT: u32 = 16 | 2;
@@ -25,10 +24,10 @@ const NE: u32 = (3 << 5) | 16 | 7;
 const GT: u32 = (4 << 5) | 16 | 4;
 const GE: u32 = (5 << 5) | 16 | 12;
 
-pub(super) fn write_function() -> Result<Code> {
+pub(super) fn write_function(version: Version) -> Result<Code> {
   // Prefer a byte stream for deterministic UTF-8. A host can also replace
   // stdout with a text stream such as io.StringIO.
-  let mut f = Builder::new("print", 1, 2, false);
+  let mut f = Builder::new(version, "print", 1, 2, false);
   f.global("$getattr", true);
   f.global("$sys", false);
   f.attr("stdout");
@@ -41,21 +40,24 @@ pub(super) fn write_function() -> Result<Code> {
   f.asm.op(IsOp, 0);
   let binary = f.asm.label();
   f.asm.jump(PopJumpIfFalse, binary);
-  f.global("$sys", false);
-  f.attr("stdout");
-  f.attr("write");
-  f.asm.op(PushNull, 0);
+  f.callable(|f| {
+    f.global("$sys", false);
+    f.attr("stdout");
+    f.attr("write");
+  });
   f.load(0);
   f.asm.op(Call, 1);
   f.asm.op(ReturnValue, 0);
 
   f.asm.mark(binary);
-  f.load(1);
-  f.attr("write");
-  f.asm.op(PushNull, 0);
-  f.load(0);
-  f.attr("encode");
-  f.asm.op(PushNull, 0);
+  f.callable(|f| {
+    f.load(1);
+    f.attr("write");
+  });
+  f.callable(|f| {
+    f.load(0);
+    f.attr("encode");
+  });
   f.text("utf-8");
   f.asm.op(Call, 1);
   f.asm.op(Call, 1);
@@ -150,8 +152,7 @@ impl Builder {
         self.pack(captures, 1);
       }
       Op::Invoke(closure, args) => {
-        self.field(*closure, 0);
-        self.asm.op(PushNull, 0);
+        self.callable(|f| f.field(*closure, 0));
         self.load(*closure);
         self.arguments(args);
       }
@@ -167,11 +168,11 @@ impl Builder {
         self.raise("$IndexError", "index out of bounds");
         self.asm.mark(valid);
         self.pair(*xs, *index);
-        self.asm.op(BinaryOp, SUBSCRIPT);
+        self.asm.op(BinarySubscript, 0);
       }
       Op::ReadScalar(s, index) => {
         self.pair(*s, *index);
-        self.asm.op(BinaryOp, SUBSCRIPT);
+        self.asm.op(BinarySubscript, 0);
       }
       Op::Length(r) | Op::StrLength(r) => {
         self.global("$len", true);
@@ -216,7 +217,7 @@ impl Builder {
   fn field(&mut self, r: Reg, index: u32) {
     self.load(r);
     self.int(i64::from(index));
-    self.asm.op(BinaryOp, SUBSCRIPT);
+    self.asm.op(BinarySubscript, 0);
   }
 
   pub(super) fn wrap(&mut self) {

@@ -24,7 +24,7 @@ Running the program prints `-2` on either target. A call with a zero divisor fai
 - Parse and check once. Lower to a shared representation with explicit evaluation order and resolved calls. Emit each target independently. The resulting artifacts run without the compiler or source files.
 - Use signed 32-bit integers. Addition, subtraction, negation and multiplication wrap. Division truncates toward zero. Remainder takes its sign from the dividend. Division by zero and the quotient of the minimum integer by -1 trap. The corresponding remainder for divisor -1 is zero.
 - Compare strings by content and output UTF-8. Use lower-case boolean text. Bounds violations fail on both targets.
-- Emit WebAssembly binary modules with callable exports. Use WASI Preview 1 for standard output. Emit CPython 3.14 code objects directly in Rust. Both targets build without an interpreter. Importing a library exposes public functions. Program startup runs `main` once.
+- Emit WebAssembly binary modules with callable exports. Use WASI Preview 1 for standard output. Emit CPython code objects directly in Rust for a selected minor version. Both targets build without an interpreter. Importing a library exposes public functions. Program startup runs `main` once.
 - Support library packages with no entry point. Keep target-specific launcher code outside the language's typing rules.
 
 ## Alternatives and costs
@@ -33,8 +33,8 @@ An earlier prototype built Python syntax trees with a Python helper. The project
 
 ## Compatibility
 
-Python bytecode depends on the interpreter version. This target emits CPython 3.14 bytecode with magic number 3627. The initial WebAssembly host interface is documented with the compiler.
+Python bytecode depends on the interpreter version. The target defaults to CPython 3.14. Select a matching version explicitly with `--python-version 3.12`, `3.13`, or `3.14`. The corresponding bytecode magic numbers are 3531, 3571, and 3627. The initial WebAssembly host interface is documented with the compiler.
 
 ## Verification
 
-Validate binary artifacts in independent engines. Import and call exports, run programs without source, compare output and test overflow, signed arithmetic, string handling, trap conditions, and startup behavior.
+Test each supported CPython version against a matching runtime and validate WebAssembly in independent engines. Import and call exports, run programs without source, compare output and test overflow, signed arithmetic, string handling, trap conditions, and startup behavior.

@@ -1,53 +1,96 @@
-//! Symbolic assembler for CPython 3.14 wordcode. Opcode numbers, argument
+//! Symbolic assembler for CPython wordcode. Opcode numbers, argument
 //! layouts and cache counts follow CPython's opcode_ids.h and
 //! internal/pycore_opcode_metadata.h. Jumps count two-byte code units.
 
-use super::Result;
+use super::{Result, Version};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 pub(super) enum Byte {
-  MakeFunction = 23,
-  NotTaken = 28,
-  PopTop = 31,
-  PushNull = 33,
-  ReturnValue = 35,
-  ToBool = 39,
-  UnaryInvert = 40,
-  UnaryNegative = 41,
-  UnaryNot = 42,
-  BinaryOp = 44,
-  BuildList = 46,
-  BuildTuple = 51,
-  Call = 52,
-  CompareOp = 56,
-  ExtendedArg = 69,
-  ImportName = 73,
-  IsOp = 74,
-  JumpBackward = 75,
-  JumpForward = 77,
-  ListAppend = 78,
-  LoadAttr = 80,
-  LoadConst = 82,
-  LoadFastCheck = 88,
-  LoadGlobal = 92,
-  LoadName = 93,
-  PopJumpIfFalse = 100,
-  RaiseVarargs = 104,
-  StoreFast = 112,
-  StoreName = 116,
-  Resume = 128,
+  MakeFunction,
+  NotTaken,
+  PopTop,
+  PushNull,
+  ReturnValue,
+  ToBool,
+  UnaryInvert,
+  UnaryNegative,
+  UnaryNot,
+  BinaryOp,
+  BinarySubscript,
+  BuildList,
+  BuildTuple,
+  Call,
+  CompareOp,
+  ExtendedArg,
+  ImportName,
+  IsOp,
+  JumpBackward,
+  JumpForward,
+  ListAppend,
+  LoadAttr,
+  LoadConst,
+  LoadFastCheck,
+  LoadGlobal,
+  LoadName,
+  PopJumpIfFalse,
+  RaiseVarargs,
+  StoreFast,
+  StoreName,
+  Resume,
 }
 
 impl Byte {
-  fn caches(self) -> u32 {
+  fn id(self, version: Version) -> u8 {
+    use Byte::*;
+    // Each row lists CPython 3.12, 3.13, and 3.14 in order.
+    let ids = match self {
+      MakeFunction => [132, 26, 23],
+      NotTaken => [0, 0, 28],
+      PopTop => [1, 32, 31],
+      PushNull => [2, 34, 33],
+      ReturnValue => [83, 36, 35],
+      ToBool => [0, 40, 39],
+      UnaryInvert => [15, 41, 40],
+      UnaryNegative => [11, 42, 41],
+      UnaryNot => [12, 43, 42],
+      BinaryOp => [122, 45, 44],
+      BinarySubscript => [25, 5, 0],
+      BuildList => [103, 47, 46],
+      BuildTuple => [102, 52, 51],
+      Call => [171, 53, 52],
+      CompareOp => [107, 58, 56],
+      ExtendedArg => [144, 71, 69],
+      ImportName => [108, 75, 73],
+      IsOp => [117, 76, 74],
+      JumpBackward => [140, 77, 75],
+      JumpForward => [110, 79, 77],
+      ListAppend => [145, 80, 78],
+      LoadAttr => [106, 82, 80],
+      LoadConst => [100, 83, 82],
+      LoadFastCheck => [127, 87, 88],
+      LoadGlobal => [116, 91, 92],
+      LoadName => [101, 92, 93],
+      PopJumpIfFalse => [114, 97, 100],
+      RaiseVarargs => [130, 101, 104],
+      StoreFast => [125, 110, 112],
+      StoreName => [90, 114, 116],
+      Resume => [151, 149, 128],
+    };
+    let id = ids[version as usize];
+    assert_ne!(id, 0, "opcode {self:?} unavailable on {version:?}");
+    id
+  }
+
+  fn caches(self, version: Version) -> u32 {
     use Byte::*;
     match self {
       ToBool | Call => 3,
       LoadGlobal => 4,
       LoadAttr => 9,
-      CompareOp | JumpBackward | PopJumpIfFalse => 1,
-      BinaryOp => 5,
+      JumpBackward | PopJumpIfFalse if version == Version::Py312 => 0,
+      CompareOp | JumpBackward | PopJumpIfFalse | BinarySubscript => 1,
+      BinaryOp if version == Version::Py314 => 5,
+      BinaryOp => 1,
       _ => 0,
     }
   }
@@ -63,7 +106,7 @@ impl Byte {
       LoadAttr => (1, 1 + (arg & 1)),
       PopTop | ReturnValue | StoreFast | StoreName | PopJumpIfFalse => (1, 0),
       UnaryInvert | UnaryNegative | UnaryNot | ToBool | MakeFunction => (1, 1),
-      BinaryOp | CompareOp | IsOp | ImportName => (2, 1),
+      BinaryOp | BinarySubscript | CompareOp | IsOp | ImportName => (2, 1),
       BuildList | BuildTuple => (arg, 1),
       Call => (arg + 2, 1),
       ListAppend => (arg + 1, arg),
@@ -86,19 +129,33 @@ impl Instruction {
     (32 - self.arg.leading_zeros()).saturating_sub(1) / 8
   }
 
-  fn width(&self) -> u32 {
-    1 + self.prefixes() + self.op.caches()
+  fn width(&self, version: Version) -> u32 {
+    1 + self.prefixes() + self.op.caches(version)
   }
 }
 
 #[derive(Default)]
 pub(super) struct Assembler {
+  pub version: Version,
   instructions: Vec<Instruction>,
   labels: Vec<Option<usize>>,
 }
 
 impl Assembler {
+  pub fn new(version: Version) -> Self {
+    Self {
+      version,
+      ..Self::default()
+    }
+  }
+
   pub fn op(&mut self, op: Byte, arg: u32) {
+    let (op, arg) = match (self.version, op) {
+      (Version::Py312, Byte::ToBool) => return,
+      (Version::Py312, Byte::CompareOp) => (op, ((arg >> 5) << 4) | (arg & 15)),
+      (Version::Py314, Byte::BinarySubscript) => (Byte::BinaryOp, 26),
+      _ => (op, arg),
+    };
     self.instructions.push(Instruction {
       op,
       arg,
@@ -122,7 +179,7 @@ impl Assembler {
       arg: 0,
       target: Some(label),
     });
-    if op == Byte::PopJumpIfFalse {
+    if op == Byte::PopJumpIfFalse && self.version == Version::Py314 {
       self.op(Byte::NotTaken, 0);
     }
   }
@@ -137,7 +194,7 @@ impl Assembler {
         let offset = offsets
           .last()
           .unwrap()
-          .checked_add(inst.width())
+          .checked_add(inst.width(self.version))
           .ok_or("CPython function too large")?;
         offsets.push(offset);
       }
@@ -149,14 +206,14 @@ impl Assembler {
         let index = self.labels[label.0].ok_or("unresolved bytecode label")?;
         let dest = offsets[index];
         let base = offsets[i + 1];
-        let old = inst.width();
+        let old = inst.width(self.version);
         inst.arg = if inst.op == Byte::JumpBackward {
           base.checked_sub(dest)
         } else {
           dest.checked_sub(base)
         }
         .ok_or("invalid bytecode branch direction")?;
-        changed |= inst.width() != old;
+        changed |= inst.width(self.version) != old;
       }
       if !changed {
         return Ok(());
@@ -208,10 +265,13 @@ impl Assembler {
     let mut bytes = Vec::new();
     for inst in self.instructions {
       for prefix in (1..=inst.prefixes()).rev() {
-        bytes.extend([Byte::ExtendedArg as u8, (inst.arg >> (prefix * 8)) as u8]);
+        bytes.extend([
+          Byte::ExtendedArg.id(self.version),
+          (inst.arg >> (prefix * 8)) as u8,
+        ]);
       }
-      bytes.extend([inst.op as u8, inst.arg as u8]);
-      bytes.resize(bytes.len() + 2 * inst.op.caches() as usize, 0);
+      bytes.extend([inst.op.id(self.version), inst.arg as u8]);
+      bytes.resize(bytes.len() + 2 * inst.op.caches(self.version) as usize, 0);
     }
     Ok((bytes, stack_size))
   }

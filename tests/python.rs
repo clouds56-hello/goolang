@@ -1,13 +1,14 @@
 use goolang::{Package, python};
 use std::{fs, process::Command};
 use tempfile::tempdir;
+mod support;
 
 fn compile(src: &str) -> Vec<u8> {
   let pkg = Package::single(src);
   let program = pkg
     .check()
     .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));
-  python::emit(&program).unwrap()
+  python::emit_for(&program, support::python_version().parse().unwrap()).unwrap()
 }
 
 #[test]
@@ -106,5 +107,22 @@ fn direct_bytecode_runs_rfc_examples() {
       String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+  }
+}
+
+#[test]
+fn binary_formats_have_versioned_magic_numbers() {
+  use python::Version::*;
+  let p = Package::single("pub fn answer() -> i32 { 42 }")
+    .check()
+    .unwrap();
+  for (version, magic) in [(Py312, 3531_u16), (Py313, 3571), (Py314, 3627)] {
+    let bytes = python::emit_for(&p, version).unwrap();
+    assert_eq!(&bytes[..2], &magic.to_le_bytes());
+    assert_eq!(&bytes[2..4], b"\r\n");
+    assert_eq!(bytes, python::emit_for(&p, version).unwrap());
+    if version == Py314 {
+      assert_eq!(bytes, python::emit(&p).unwrap());
+    }
   }
 }

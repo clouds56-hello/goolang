@@ -14,6 +14,9 @@ use std::{
   version
 )]
 struct Cli {
+  /// CPython bytecode format to emit (3.12, 3.13, 3.14).
+  #[arg(long, global = true, default_value = "3.14", value_name = "VERSION")]
+  python_version: python::Version,
   #[command(subcommand)]
   command: Action,
 }
@@ -83,10 +86,10 @@ impl Target {
     }
   }
 
-  fn compile(self, program: &Program) -> Result<Vec<u8>, String> {
+  fn compile(self, program: &Program, version: python::Version) -> Result<Vec<u8>, String> {
     match self {
       Self::Wasm => Ok(wasm::emit(program)),
-      Self::Python => python::emit(program),
+      Self::Python => python::emit_for(program, version),
     }
   }
 }
@@ -135,6 +138,7 @@ fn build(
   pkg: &Package,
   program: &Program,
   target: BuildTarget,
+  version: python::Version,
   dir: Option<PathBuf>,
   output: Option<PathBuf>,
 ) -> Result<(), String> {
@@ -160,7 +164,7 @@ fn build(
         path.display()
       ));
     }
-    let bytes = target.compile(program)?;
+    let bytes = target.compile(program, version)?;
     pending.push((path, bytes));
   }
   // Generate every artifact before replacing any previous successful build.
@@ -208,18 +212,18 @@ fn run_wasm(path: &Path) -> io::Result<ExitStatus> {
   }
 }
 
-fn run(program: &Program, target: Target) -> Result<(), String> {
+fn run(program: &Program, target: Target, version: python::Version) -> Result<(), String> {
   if program.entry.is_none() {
     return Err("this package has no main function. Use `goo build` to compile a library.".into());
   }
   let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
   let path = dir.path().join(format!("program.{}", target.extension()));
-  fs::write(&path, target.compile(program)?).map_err(|e| e.to_string())?;
+  fs::write(&path, target.compile(program, version)?).map_err(|e| e.to_string())?;
   let status = match target {
     Target::Wasm => run_wasm(&path).map_err(|e| {
       format!("cannot launch Bun or Node: {e}. Set GOO_JS to a JavaScript runtime.")
     })?,
-    Target::Python => Command::new(python::interpreter())
+    Target::Python => Command::new(version.interpreter())
       .args(["-I", "-S"])
       .arg(&path)
       .status()
@@ -246,9 +250,9 @@ fn execute(cli: Cli) -> Result<(), String> {
       output,
     } => {
       let (pkg, program) = input.check()?;
-      build(&pkg, &program, target, out_dir, output)
+      build(&pkg, &program, target, cli.python_version, out_dir, output)
     }
-    Action::Run { input, target } => run(&input.check()?.1, target),
+    Action::Run { input, target } => run(&input.check()?.1, target, cli.python_version),
     Action::Ir(input) => {
       let (_, program) = input.check()?;
       serde_json::to_writer_pretty(io::stdout().lock(), &program).map_err(|e| e.to_string())?;

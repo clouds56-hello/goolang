@@ -4,11 +4,13 @@ use std::{
   process::{Command, Output},
 };
 use tempfile::tempdir;
+mod support;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");
 
 fn command(dir: &Path, args: &[&str]) -> Output {
   Command::new(GOO)
+    .args(["--python-version", support::python_version()])
     .current_dir(dir)
     .args(args)
     .output()
@@ -155,6 +157,7 @@ fn both_targets_compile_without_interpreters_or_external_tools() {
   let root = temp.path();
   let inputs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/checkout");
   let output = Command::new(GOO)
+    .args(["--python-version", support::python_version()])
     .current_dir(root)
     .arg("build")
     .arg(inputs)

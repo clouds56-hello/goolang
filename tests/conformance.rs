@@ -6,6 +6,7 @@ use std::{
   process::{Command, Output},
 };
 use tempfile::tempdir;
+mod support;
 
 fn run(source: &str) -> [Output; 2] {
   let pkg = Package::single(source);
@@ -16,7 +17,11 @@ fn run(source: &str) -> [Output; 2] {
   let bytes = wasm::emit(&program);
   wasmparser::Validator::new().validate_all(&bytes).unwrap();
   fs::write(&binary, bytes).unwrap();
-  fs::write(&pyc, python::emit(&program).unwrap()).unwrap();
+  fs::write(
+    &pyc,
+    python::emit_for(&program, support::python_version().parse().unwrap()).unwrap(),
+  )
+  .unwrap();
   [
     Command::new(python::interpreter())
       .args(["-I", "-S"])
@@ -330,4 +335,15 @@ fn scalar_cursors_advance_across_utf8_widths_and_continue() {
   "#,
     "aß海 4 海\n",
   );
+}
+
+#[test]
+fn long_jumps_cross_cache_and_extended_argument_boundaries() {
+  // The loop and the skipped branch each span over 65,535 CPython code units.
+  let mut source = String::from("fn main() { let mut n = 0; for i in 0..2 { if i == 1 {\n");
+  for i in 0..2500 {
+    source.push_str(&format!("n += {i};\n"));
+  }
+  source.push_str("} } println(n); }");
+  expect(&source, "3123750\n");
 }

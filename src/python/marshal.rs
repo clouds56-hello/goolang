@@ -1,7 +1,7 @@
 //! The subset of CPython's marshal format needed for a .pyc.
 //! The object graph is acyclic, so no reference table is necessary.
 
-use super::Result;
+use super::{Result, Version};
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Literal {
@@ -118,10 +118,9 @@ impl Writer {
 
 /// PEP 552 unchecked hash header. A stable content identifier keeps builds
 /// reproducible. There is no companion Python source to check at import.
-pub(super) fn pyc(module: &Code) -> Result<Vec<u8>> {
-  const MAGIC: u32 = 3627 | (13 << 16) | (10 << 24);
+pub(super) fn pyc(module: &Code, version: Version) -> Result<Vec<u8>> {
   let mut out = Writer::default();
-  out.number(MAGIC);
+  out.number(version.magic() | (13 << 16) | (10 << 24));
   out.number(1);
   out.0.resize(16, 0);
   out.code(module)?;

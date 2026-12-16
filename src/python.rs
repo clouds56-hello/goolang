@@ -1,9 +1,11 @@
-//! Direct CPython 3.14 code generation. Both the assembler and the .pyc
+//! Direct CPython code generation. Both the assembler and the .pyc
 //! serializer run entirely in Rust. The interpreter is only a runtime.
 
 mod assembler;
 mod emit;
 mod marshal;
+mod version;
+pub use version::Version;
 
 use crate::{
   ir::{Function, Program},
@@ -15,16 +17,18 @@ use std::{collections::BTreeMap, ffi::OsString};
 
 type Result<T> = std::result::Result<T, String>;
 
-pub const VERSION: &str = "3.14";
-
 pub fn interpreter() -> OsString {
-  std::env::var_os("GOO_PYTHON").unwrap_or_else(|| "python3".into())
+  Version::default().interpreter()
 }
 
 /// Assemble a standalone module. Internal names use a prefix that cannot
 /// collide with Goolang identifiers, even if the package exports a builtin.
 pub fn emit(program: &Program) -> Result<Vec<u8>> {
-  let mut module = Builder::new("<module>", 0, 0, true);
+  emit_for(program, Version::default())
+}
+
+pub fn emit_for(program: &Program, version: Version) -> Result<Vec<u8>> {
+  let mut module = Builder::new(version, "<module>", 0, 0, true);
   for builtin in [
     "abs",
     "bool",
@@ -47,11 +51,12 @@ pub fn emit(program: &Program) -> Result<Vec<u8>> {
   let sys = module.name("sys");
   module.asm.op(ImportName, sys);
   module.store_name("$sys");
-  module.define("$write", emit::write_function()?);
+  module.define("$write", emit::write_function(version)?);
 
   for (id, function) in program.functions.iter().enumerate() {
     let internal = format!("$f{id}");
     let mut f = Builder::new(
+      version,
       &function.name,
       function.params.len() as u32 + 1,
       function.locals,
@@ -60,7 +65,7 @@ pub fn emit(program: &Program) -> Result<Vec<u8>> {
     f.block(&function.body, None);
     module.define(&internal, f.finish()?);
     if function.public || program.entry == Some(id) {
-      module.define(&function.name, wrapper(function, &internal)?);
+      module.define(&function.name, wrapper(function, &internal, version)?);
     }
   }
   if program.entry.is_some() {
@@ -69,18 +74,17 @@ pub fn emit(program: &Program) -> Result<Vec<u8>> {
     module.asm.op(CompareOp, emit::EQ);
     let skip = module.asm.label();
     module.asm.jump(PopJumpIfFalse, skip);
-    module.load_name("main");
-    module.asm.op(PushNull, 0);
+    module.callable(|f| f.load_name("main"));
     module.asm.op(Call, 0);
     module.asm.op(PopTop, 0);
     module.asm.mark(skip);
   }
-  marshal::pyc(&module.finish()?)
+  marshal::pyc(&module.finish()?, version)
 }
 
-fn wrapper(function: &Function, internal: &str) -> Result<Code> {
+fn wrapper(function: &Function, internal: &str, version: Version) -> Result<Code> {
   let count = function.params.len() as u32;
-  let mut f = Builder::new(&function.name, count, count, false);
+  let mut f = Builder::new(version, &function.name, count, count, false);
   for (i, ty) in function.params.iter().enumerate() {
     let expected = match ty {
       Ty::I32 => "$int",
@@ -122,8 +126,8 @@ struct Builder {
 }
 
 impl Builder {
-  fn new(name: &str, arguments: u32, locals: u32, module: bool) -> Self {
-    let mut asm = Assembler::default();
+  fn new(version: Version, name: &str, arguments: u32, locals: u32, module: bool) -> Self {
+    let mut asm = Assembler::new(version);
     asm.op(Resume, 0);
     let mut builder = Self {
       asm,
@@ -170,6 +174,19 @@ impl Builder {
   fn global(&mut self, name: &str, callable: bool) {
     let id = self.name(name);
     self.asm.op(LoadGlobal, (id << 1) | u32::from(callable));
+  }
+
+  // LOAD_GLOBAL handles this ordering itself. Other callable expressions
+  // put the NULL sentinel below the callable in 3.12 and above it in 3.13+.
+  fn callable(&mut self, load: impl FnOnce(&mut Self)) {
+    let first = self.asm.version == Version::Py312;
+    if first {
+      self.asm.op(PushNull, 0);
+    }
+    load(self);
+    if !first {
+      self.asm.op(PushNull, 0);
+    }
   }
 
   fn attr(&mut self, name: &str) {
