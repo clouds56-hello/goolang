@@ -1,18 +1,11 @@
 //! Search a window without materializing the whole receiver. Offsets
 //! within a block are bytes. Public string positions count scalars.
 
-use super::super::{byte, byte_len, read};
-use super::{Text, load, memmem};
+use super::super::{byte, read};
+use super::{Text, input::Input, load, memmem};
 use crate::TextMethod::{self, *};
 use crate::{Kind, Scalar, TextPattern, TextSource};
 use std::ops::Range;
-
-struct Input {
-  data: u32,
-  start: usize,
-  len: usize,
-  unicode: bool,
-}
 
 // A UTF-8 continuation byte begins with 10. Set the high bit
 // for every other byte, marking the beginning of each scalar.
@@ -21,30 +14,6 @@ fn scalar_marks(word: u32) -> u32 {
 }
 
 impl Input {
-  fn new(ptr: u32, source: TextSource) -> Option<Self> {
-    let len = byte_len(ptr)?;
-    let (owner, start) = if source == TextSource::View {
-      let owner = load(ptr + 4);
-      let start = load(ptr + 8) as usize;
-      if start > byte_len(owner)?.checked_sub(len)? {
-        return None;
-      }
-      (owner, start)
-    } else {
-      (ptr, 0)
-    };
-    Some(Self {
-      data: owner + 4,
-      start,
-      len,
-      unicode: source == TextSource::Str,
-    })
-  }
-
-  fn address(&self) -> u32 {
-    self.data + self.start as u32
-  }
-
   fn affix(&self, range: &Range<usize>, part: &Input, method: TextMethod) -> bool {
     if part.len > range.len() {
       return false;
@@ -217,17 +186,6 @@ impl Input {
       }
       _ => positions.find(equal),
     }
-  }
-
-  // Copy aligned words. A match must lie within the requested byte
-  // interval, even when the first or last word contains extra data.
-  fn read<'a>(&self, range: Range<usize>, buf: &'a mut Vec<u8>) -> &'a [u8] {
-    let skip = range.start % 4;
-    buf.clear();
-    for pos in (range.start - skip..range.end).step_by(4) {
-      buf.extend(load(self.data + pos as u32).to_le_bytes());
-    }
-    &buf[skip..skip + range.len()]
   }
 
   // Consecutive blocks overlap by pattern length minus one. That

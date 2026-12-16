@@ -49,6 +49,9 @@ fn main() {
   println(packet.hex(), packet[0], packet[9]);
   assert(ord(b"\xff") == 255 && chr(ord(name[1])) == "🦀");
   assert("Straße".upper() == "STRASSE" && b"GoO\xff".lower() == b"goo\xff");
+  assert("４２".isdecimal() && b"42".isdigit());
+  assert("茶".isalpha() && !"茶".encode().isalpha());
+  assert(memoryview(b"ID:42")[3..].isdigit());
 }
 ```
 
@@ -61,6 +64,23 @@ On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(
 `bytes()` constructs an empty sequence. `bytes(n)` produces `n` zeroes and `bytes(xs)` copies a list of `i32` or `int` values, checking each octet. `bytes.hex()` yields lowercase hexadecimal text. A byte sequence prints with a `b` prefix and escaped non-printing bytes.
 
 `b"goo"` defaults to `bytes`. For an editable buffer, use `let mut data: bytearray = b"goo";` and write `data[0] = 71;`. The annotation selects the buffer type and `mut` allows reassignment. A single matching union member can also supply the context, as in `let message: Option<bytearray> | None = Option::Some(b"goo");`. Use `bytearray(raw)` to copy an existing byte string. An earlier `memoryview(data)` keeps the original bytes alive. The [sequence guide](language.md#ranges-slices-and-buffers) covers ranges, slices and views. The [collection guide](language.md#dictionaries-and-sets) covers `dict`, `set` and `frozenset`.
+
+### Character tests
+
+Use these methods to validate a whole sequence. Text tests use Unicode 16.0. Tests on `bytes`, `bytearray` and `memoryview` use ASCII and read the selected bytes directly. Each method returns `bool`. An empty sequence passes `isascii` and `isprintable` and fails every other test below.
+
+| Test | On text | On binary data |
+| --- | --- | --- |
+| `isascii()` | U+0000 through U+007F, including control characters | 0 through 127 |
+| `isspace()` | The whitespace recognized by `strip()` | 9 through 13 and 32 |
+| `isalpha()` | Letters such as `"茶"` | `A` through `Z` and `a` through `z` |
+| `isalnum()` | Letters and numeric characters | ASCII letters and digits |
+| `isdecimal()` | Decimal digits such as `"४"` | Unavailable |
+| `isdigit()` | Decimal digits and other digits such as `"²"` | `0` through `9` |
+| `isnumeric()` | Digits and other numeric characters such as `"⅓"` | Unavailable |
+| `isprintable()` | Letters, marks, numbers, punctuation, symbols and ASCII space | Unavailable |
+
+For a nonempty run of digits suitable for `int`, use `s.isdecimal()` on text and `raw.isdigit()` on bytes. Neither test permits signs or underscores. A string may contain several scalars per displayed character. For instance `"e\u{301}"` is printable, but its combining mark fails `isalpha`. See [RFC 0054](../rfcs/0054-character-tests.md) and the [spreadsheet example](../examples/columns.goo).
 
 ### Changing case
 

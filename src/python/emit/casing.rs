@@ -67,7 +67,7 @@ impl Builder {
 
 // Build disjoint classes from Unicode 16.0 data. Escape every ASCII code
 // point so punctuation never acquires a special meaning inside a class.
-fn class(ranges: &[(char, char)]) -> String {
+pub(super) fn class(ranges: &[(char, char)]) -> String {
   fn append(out: &mut String, ch: char) {
     if ch.is_ascii() {
       write!(out, "\\x{:02x}", ch as u32).unwrap();

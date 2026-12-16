@@ -69,6 +69,11 @@ pub enum Op {
   },
   Sequence(goo_runtime::Sequence, Vec<Reg>),
   Text(goo_runtime::Text, Vec<Reg>),
+  Classify(
+    goo_runtime::character::CharacterTest,
+    goo_runtime::TextSource,
+    Reg,
+  ),
   Copy(Reg),
   Unary(Unary, Reg),
   Binary(Binary, Reg, Reg),

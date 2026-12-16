@@ -448,7 +448,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     let op = primitives::builtin(&name.value)?;
     let ty = self.expr(arg, locals)?;
     let operand = match ty {
-      Ty::ByteArray | Ty::MemoryView if op == Operation::Ord => goo_runtime::Kind::Bytes,
+      Ty::ByteArray | Ty::MemoryView if op == Operation::Ord || op.character_test().is_some() => {
+        goo_runtime::Kind::Bytes
+      }
       Ty::ByteArray if matches!(op, Operation::Upper | Operation::Lower) => return Some(ty),
       Ty::MemoryView if matches!(op, Operation::Upper | Operation::Lower) => {
         return Some(Ty::Bytes);

@@ -2511,3 +2511,38 @@ fn binary_octets_and_affix_candidates_are_statically_distinct() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn character_tests_check_receiver_types_arity_and_result() {
+  for (body, message) in [
+    (
+      "b\"42\".isdecimal();",
+      "`isdecimal` requires str, found bytes",
+    ),
+    (
+      "bytearray(b\"42\").isnumeric();",
+      "`isnumeric` requires str, found bytearray",
+    ),
+    (
+      "memoryview(b\"42\").isprintable();",
+      "`isprintable` requires str, found memoryview",
+    ),
+    (
+      "isalpha(4);",
+      "`isalpha` requires str, bytes, bytearray or memoryview, found i32",
+    ),
+    (
+      "[1, 2].isdigit();",
+      "`isdigit` requires str, bytes, bytearray or memoryview, found [i32]",
+    ),
+    ("isspace();", "expected 1 argument, found 0"),
+    ("\"A\".isalnum(3);", "expected 1 argument, found 2"),
+    ("isascii(\"ok\", \"no\");", "expected 1 argument, found 2"),
+    (
+      "let ok: i32 = b\"a\".isalpha();",
+      "expected i32, found bool",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}

@@ -148,6 +148,10 @@ impl Layout {
               && matches!(primitive.op, Operation::Upper | Operation::Lower);
             Helper::Eval
           }
+          Op::Classify(test, source, _) => {
+            self.unicode_tables |= *source == goo_runtime::TextSource::Str && test.needs_table();
+            Helper::Eval
+          }
           Op::Keyed(..) | Op::Sorted { .. } => Helper::Eval,
           Op::Sequence(_, args) | Op::Text(_, args) => Helper::evaluator(args.len()),
           Op::BytesFromList(_) => Helper::Bytes,

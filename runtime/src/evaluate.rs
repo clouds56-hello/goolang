@@ -65,6 +65,9 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
   if let Some((table, action)) = Table::decode(operation) {
     return table.evaluate(action, a, b);
   }
+  if let Some((test, source)) = crate::character::CharacterTest::from_code(operation) {
+    return text::classify(test, source, a);
+  }
   let primitive = Primitive::decode(operation)?;
   let lhs = read(primitive.lhs, a)?;
   let rhs = match primitive.rhs {

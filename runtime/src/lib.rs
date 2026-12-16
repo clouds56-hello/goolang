@@ -17,6 +17,7 @@ pub const HOST_FUNCTIONS: &[&str] = &[
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
 pub mod casing;
+pub mod character;
 #[cfg(all(target_arch = "wasm32", feature = "primitives"))]
 mod evaluate;
 mod scalar;

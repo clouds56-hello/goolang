@@ -105,6 +105,25 @@ impl Builder<'_, '_> {
       if op == Operation::ToBytes {
         return self.build_buffer(a, name == "bytearray", span);
       }
+      if let Some(test) = op.character_test() {
+        use goo_runtime::{Kind, TextSource};
+        let binary = test.accepts(Kind::Bytes);
+        let source = match a.ty {
+          Ty::Never => return Ok(a),
+          Ty::Str => TextSource::Str,
+          Ty::Bytes | Ty::ByteArray if binary => TextSource::Bytes,
+          Ty::MemoryView if binary => TextSource::View,
+          _ => {
+            let types = if binary {
+              "str, bytes, bytearray or memoryview"
+            } else {
+              "str"
+            };
+            return Err(span.error(format!("`{name}` requires {types}, found {}", a.ty)));
+          }
+        };
+        return Ok(self.value(Ty::Bool, Op::Classify(test, source, a.reg)));
+      }
       if matches!(op, Operation::Upper | Operation::Lower) {
         let array = a.ty == Ty::ByteArray;
         let input = self.freeze(a);

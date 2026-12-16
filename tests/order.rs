@@ -169,6 +169,8 @@ fn permuting_declarations_preserves_every_artifact() {
     }"#,
     r#"#[test] fn separators() {
       assert(records(LABEL) == [(prefix, " ", chr(MOON))]);
+      assert(prefix.isalpha() && LABEL.isprintable() && !LABEL.isascii());
+      assert(RAW[..prefix.len()].isalpha() && !window().isalnum());
       assert(window().rsplit(RAW) == [b"", b""]);
       assert(window().partition(RAW).1 == RAW);
       assert(first_marker(prefix) == 0);

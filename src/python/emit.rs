@@ -1,4 +1,5 @@
 mod casing;
+mod character;
 mod complex;
 mod limits;
 use super::*;
@@ -138,6 +139,7 @@ impl Builder {
       Op::Str(s) => self.text(s),
       Op::Scalar(v) => self.scalar(v),
       Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
+      Op::Classify(test, source, data) => self.character_test(*test, *source, *data),
       Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
       Op::Text(operation, args) => {
         if operation.method == goo_runtime::TextMethod::SplitLines {

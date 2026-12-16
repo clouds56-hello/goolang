@@ -1043,3 +1043,43 @@ assert view.tobytes() == data
 "#,
   );
 }
+
+#[test]
+fn exported_character_tests_match_unicode_16_and_native_byte_predicates() {
+  check_import(
+    include_str!("fixtures/character_tests.goo"),
+    r#"
+import hashlib, sys, tracemalloc
+assert hasattr(m, "$match_str_isalpha") == (sys.version_info[:2] < (3, 14))
+assert not hasattr(m, "$match_str_isspace")
+assert hasattr(m, "$match_view_isalpha")
+assert m.text_flags("") == 129
+assert m.letter("𠀀\u1c89") is True
+assert m.printable("\U0010ffff") is False
+
+# One byte per code point, with zeroes for surrogates. The reference
+# digest uses CPython 3.14's eight native methods in fixture bit order.
+flags = bytearray(0x110000)
+for cp in range(0x110000):
+  if not 0xd800 <= cp <= 0xdfff:
+    flags[cp] = m.text_flags(chr(cp))
+assert hashlib.sha256(flags).hexdigest() == "9e3d8851208e2033d455d4081c30e82011482056d783098498b62e20b90ec138"
+
+for s in [bytes([n]) for n in range(256)] + [b"", b"42", b"A7", b"\r\v ", b"\x00\x7f"]:
+  expected = s.isascii() + 2*s.isspace() + 4*s.isalpha() + 8*s.isalnum() + 32*s.isdigit()
+  data = bytearray(b"\xff" + s + b"\xff")
+  view = memoryview(data)[1:-1]
+  assert m.bytes_flags(s) == m.array_flags(bytearray(s)) == m.view_flags(view) == expected
+  assert m.digits(view) is s.isdigit()
+  assert bytes(view) == s
+owner = bytearray(b"!" + b"3" * 2000000 + b"!")
+view = memoryview(owner)[1:-1]
+tracemalloc.start()
+assert m.digits(view) is True
+owner[-2] = 255
+assert m.digits(view) is False
+assert tracemalloc.get_traced_memory()[1] < 65536
+tracemalloc.stop()
+"#,
+  );
+}

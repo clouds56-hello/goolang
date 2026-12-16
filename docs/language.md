@@ -94,9 +94,12 @@ fn main() {
   let pair = (name[0], name[1]);
   println(name.len(), pair.0, pair.1);
   assert(ord(pair.1) == 0x1f319 && chr(0x1f319) == pair.1);
+  assert(pair.0.isalpha() && name.isprintable() && !name.isascii());
   assert("a" + "b" == "ab");
 }
 ```
+
+[Character tests](primitives.md#character-tests) check the whole sequence. For example, `"茶2".isalnum()` and `b"GOO".isalpha()` are true. A text test reads Unicode scalars. A binary test checks the individual bytes against ASCII rules.
 
 ### String interpolation
 

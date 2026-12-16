@@ -748,6 +748,14 @@ fn unicode_tables_are_linked_only_for_reachable_dynamic_text_conversions() {
   assert_eq!(small, binary(&format!("{binary_only} {unused} {folded}")));
   let large = binary("pub fn edit(data: str) -> str { data.lower() }");
   assert!(large.len() > small.len() + 8192);
+  let ascii = "pub fn spaces(s: str) -> bool { s.isspace() || s.isascii() }";
+  let only_bytes = "pub fn number(s: memoryview) -> bool { s.isdigit() }";
+  let folded = r#"const LABEL: bool = "茶".isalpha(); fn unused(s: str) -> bool { s.isnumeric() }"#;
+  let plain = binary(ascii);
+  assert_eq!(plain, binary(&format!("{ascii} {folded}")));
+  let letters = binary("pub fn letters(s: str) -> bool { s.isalpha() }");
+  assert!(letters.len() > plain.len() + 8192);
+  assert!(letters.len() > binary(only_bytes).len() + 8192);
 }
 
 #[test]
@@ -1742,6 +1750,75 @@ fn large_sliced_views_search_their_owners_without_copying() {
       assert.ok(api.memory.buffer.byteLength - before <= 4 * 65536)
       const outside = pack(n, owner, 2, 1)
       assert.throws(() => api.within(outside, pair, 0, 1), WebAssembly.RuntimeError)
+      "#,
+    );
+  }
+}
+
+#[test]
+fn character_tests_cover_all_scalars_and_octets_without_copying_whole_buffers() {
+  let module = binary(include_str!("fixtures/character_tests.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const crypto = require("node:crypto")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const input = api.goo_alloc(8)
+      const view = api.goo_alloc(16)
+      const memory = () => Buffer.from(api.memory.buffer)
+      let buf = memory()
+      buf.fill(255, input + 4, input + 8)
+      buf.writeUInt32LE(0, input)
+      assert.equal(api.text_flags(input), 129)
+      // Each byte encodes the eight native CPython 3.14 tests. Leave
+      // surrogate slots at zero. Unused bytes after each scalar are dirty.
+      const flags = Buffer.alloc(0x110000)
+      for (let cp = 0; cp < flags.length; cp++) {
+        if (cp >= 0xd800 && cp <= 0xdfff) continue
+        if (buf.buffer !== api.memory.buffer) buf = memory()
+        const n = buf.write(String.fromCodePoint(cp), input + 4, 4, "utf8")
+        buf.writeUInt32LE(n, input)
+        flags[cp] = api.text_flags(input)
+      }
+      const digest = crypto.createHash("sha256").update(flags).digest("hex")
+      assert.equal(digest, "9e3d8851208e2033d455d4081c30e82011482056d783098498b62e20b90ec138")
+      buf = memory()
+      const pack = (...words) => words.forEach((v, i) => buf.writeUInt32LE(v, view + 4*i))
+      pack(1, input, 1, 1)
+      for (let b = 0; b < 256; b++) {
+        const digit = b >= 48 && b <= 57
+        const alpha = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        const space = (b >= 9 && b <= 13) || b === 32
+        const expected = Number(b < 128) + 2*space + 4*alpha + 8*(digit || alpha) + 32*digit
+        buf.writeUInt32LE(1, input)
+        buf[input + 4] = b
+        assert.equal(api.bytes_flags(input), expected)
+        assert.equal(api.array_flags(input), expected)
+        buf.writeUInt32LE(3, input)
+        buf[input + 4] = buf[input + 6] = 255
+        buf[input + 5] = b
+        assert.equal(api.view_flags(view), expected)
+      }
+      const n = 8 * 1024 * 1024
+      const owner = api.goo_alloc(n + 8)
+      buf = memory()
+      const before = buf.byteLength
+      buf.writeUInt32LE(n, owner)
+      buf.fill(65, owner + 4, owner + 4 + n)
+      assert.equal(api.letter(owner), 1)
+      assert.equal(api.printable(owner), 1)
+      buf.fill(49, owner + 5, owner + 3 + n)
+      pack(n - 2, owner, 1, 0)
+      assert.equal(api.digits(view), 1)
+      buf[owner + 2 + n] = 0xff
+      assert.equal(api.digits(view), 0)
+      assert.equal(api.memory.buffer.byteLength, before)
+      pack(n, owner, 1, 0)
+      assert.throws(() => api.digits(view), WebAssembly.RuntimeError)
       "#,
     );
   }

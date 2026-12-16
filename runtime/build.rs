@@ -1,5 +1,8 @@
 //! Build the compact Unicode 16.0 data shared by the compiler and Wasm.
-//! The two build dependencies for case data stay off both runtime targets.
+//! The data dependencies stay off both runtime targets.
+
+#[path = "src/character/flags.rs"]
+mod flags;
 
 use regex_syntax::hir::{Class, ClassUnicode, HirKind};
 use std::{env, fmt::Write, fs, path::PathBuf};
@@ -7,9 +10,12 @@ use unicode_general_category::{GeneralCategory, get_general_category};
 
 fn main() {
   println!("cargo:rerun-if-changed=build.rs");
+  println!("cargo:rerun-if-changed=src/character/flags.rs");
+  println!("cargo:rerun-if-changed=data/DerivedNumericType-16.0.0.txt");
   let dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
   fs::write(dir.join("decimal.rs"), decimal_groups()).expect("write Unicode decimal group starts");
   fs::write(dir.join("casing.rs"), case_tables()).expect("write Unicode case tables");
+  fs::write(dir.join("properties.rs"), properties()).expect("write Unicode character properties");
 }
 
 fn decimal_groups() -> String {
@@ -98,4 +104,67 @@ fn mapping<const N: usize>(out: &mut String, name: &str, convert: fn(char) -> [u
     "pub const {name}: Mapping = Mapping {{ runs: &{runs:?}, expansions: &{expansions:?} }};"
   )
   .unwrap();
+}
+
+// The Numeric_Type property includes letters with numeric values and
+// distinguishes superscripts and subscripts from decimal digits.
+fn properties() -> String {
+  use GeneralCategory::*;
+  use flags::*;
+
+  let mut bits = vec![0u8; 0x110000];
+  for line in include_str!("data/DerivedNumericType-16.0.0.txt").lines() {
+    let spec = line.split('#').next().unwrap().trim();
+    if spec.is_empty() {
+      continue;
+    }
+    let (range, kind) = spec.split_once(';').expect("Unicode numeric property");
+    let range = range.trim();
+    let (low, high) = range.split_once("..").unwrap_or((range, range));
+    let point = |s| usize::from_str_radix(s, 16).expect("hexadecimal code point");
+    let value = match kind.trim() {
+      "Decimal" => DECIMAL | DIGIT | NUMERIC,
+      "Digit" => DIGIT | NUMERIC,
+      "Numeric" => NUMERIC,
+      _ => panic!("unexpected Unicode numeric property"),
+    };
+    bits[point(low)..=point(high)].fill(value);
+  }
+
+  for ch in '\0'..=char::MAX {
+    let value = &mut bits[ch as usize];
+    let category = get_general_category(ch);
+    assert_eq!(*value & DECIMAL != 0, category == DecimalNumber);
+    if matches!(
+      category,
+      UppercaseLetter | LowercaseLetter | TitlecaseLetter | ModifierLetter | OtherLetter
+    ) {
+      *value |= LETTER;
+    }
+    if ch == ' '
+      || !matches!(
+        category,
+        Control
+          | Format
+          | Unassigned
+          | PrivateUse
+          | Surrogate
+          | SpaceSeparator
+          | LineSeparator
+          | ParagraphSeparator
+      )
+    {
+      *value |= PRINTABLE;
+    }
+  }
+
+  // Store one word per change in properties. Leave surrogates at zero
+  // so the compiler can also recover disjoint scalar ranges.
+  let mut changes = Vec::new();
+  for (point, &flags) in bits.iter().enumerate() {
+    if point == 0 || bits[point - 1] != flags {
+      changes.push(((point as u32) << 8) | u32::from(flags));
+    }
+  }
+  format!("&{changes:?}\n")
 }

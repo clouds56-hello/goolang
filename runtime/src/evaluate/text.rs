@@ -1,10 +1,13 @@
 //! Pattern matches use exact byte sequences. Only positions, empty
 //! patterns and character sets require Unicode scalar boundaries.
 
+mod input;
 mod search;
 
+pub(super) use input::classify;
+
 use super::{MAX_BYTES, bytes, goo_read_word as load, heap};
-use crate::{MAX_SPLIT_PARTS, Text, TextMethod::*};
+use crate::{MAX_SPLIT_PARTS, Text, TextMethod::*, character::whitespace};
 use memchr::memmem;
 use std::collections::BTreeSet;
 
@@ -25,14 +28,6 @@ fn elements(
         .map(|(pos, &byte)| (pos, char::from(byte))),
     ),
   )
-}
-
-fn whitespace(ch: char, unicode: bool) -> bool {
-  if unicode {
-    ch.is_whitespace() || matches!(ch, '\u{1c}'..='\u{1f}')
-  } else {
-    matches!(ch, '\t'..='\r' | ' ')
-  }
 }
 
 fn strip(op: Text, raw: &[u8], arg: u32) -> Option<u32> {

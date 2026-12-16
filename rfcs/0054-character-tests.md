@@ -1,6 +1,6 @@
 # RFC 0054 · Character tests for text and binary data
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Python primitives](0009-python-primitives.md), [text methods](0021-text-methods.md), [case conversion](0032-case-conversion.md), [octet searches](0053-search-patterns.md)
 
@@ -72,3 +72,9 @@ The new spellings are ordinary built-in names. Existing declarations and package
 ## Verification
 
 Execute the guide. Compare every scalar and every byte with an independent Unicode 16.0 reference across both targets, plus empty inputs, mixed sequences, combining characters, the boundaries of new assignments and sliced views. Check constant folding, missing or extra arguments, invalid receiver types, package order and user declarations. Confirm that the compiler and generated programs work offline and that unrelated Wasm programs do not pay for the classification tables.
+
+## Decision and evidence
+
+Keep the three numeric predicates separate so a program can choose exactly which inputs it accepts. The [shared implementation](../runtime/src/character.rs) uses a [local copy of Unicode numeric data](../runtime/data/README.md) and the pinned general categories. [Wasm](../runtime/src/evaluate/text/input.rs) reads bounded blocks on scalar boundaries. Views use checked owner-relative offsets. [CPython](../src/python/emit/character.rs) uses native methods when their definitions match and compiles character classes for the remaining tests. A byte pattern matches a contiguous view directly.
+
+The [conformance suite](../tests/conformance/character_tests.rs) covers the guide, combining characters, scalar boundaries, empty sequences and name lookup. [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) exercise the same [exported functions](../tests/fixtures/character_tests.goo) for every scalar and every octet. Their reference digest packs the results of the eight native CPython 3.14 methods in the order shown in the fixture. The [spreadsheet example](../examples/columns.goo) uses `isalpha` to validate an ASCII column label.

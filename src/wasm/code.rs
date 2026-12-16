@@ -169,6 +169,13 @@ impl Codegen<'_> {
           .local_get(*reverse)
           .call(helpers[&Helper::Eval]);
       }
+      Op::Classify(test, source, data) => {
+        w.i32_const(test.encode(*source) as i32)
+          .local_get(*data)
+          .i32_const(0)
+          .i32_const(0)
+          .call(helpers[&Helper::Eval]);
+      }
       Op::Apply(_, a, b) | Op::Keyed(_, _, a, b) => {
         let operation = match op {
           Op::Apply(primitive, ..) => primitive.encode(),

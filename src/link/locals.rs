@@ -32,6 +32,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         Op::Copy(a)
         | Op::Unary(_, a)
         | Op::Field(a, _)
+        | Op::Classify(_, _, a)
         | Op::Entries(_, a)
         | Op::BytesFromList(a)
         | Op::Length(a)

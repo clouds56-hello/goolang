@@ -637,6 +637,8 @@ mod inference;
 #[path = "conformance/traversal.rs"]
 mod traversal;
 
+#[path = "conformance/character_tests.rs"]
+mod character_tests;
 #[path = "conformance/characters.rs"]
 mod characters;
 

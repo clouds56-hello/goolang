@@ -1,0 +1,40 @@
+pub fn text_flags(data: str) -> i32 {
+  i32(data.isascii())
+    + 2 * i32(data.isspace())
+    + 4 * i32(data.isalpha())
+    + 8 * i32(data.isalnum())
+    + 16 * i32(data.isdecimal())
+    + 32 * i32(data.isdigit())
+    + 64 * i32(data.isnumeric())
+    + 128 * i32(data.isprintable())
+}
+
+pub fn bytes_flags(data: bytes) -> i32 {
+  i32(data.isascii())
+    + 2 * i32(data.isspace())
+    + 4 * i32(data.isalpha())
+    + 8 * i32(data.isalnum())
+    + 32 * i32(data.isdigit())
+}
+
+pub fn array_flags(data: bytearray) -> i32 {
+  i32(data.isascii())
+    + 2 * i32(data.isspace())
+    + 4 * i32(data.isalpha())
+    + 8 * i32(data.isalnum())
+    + 32 * i32(data.isdigit())
+}
+
+pub fn view_flags(data: memoryview) -> i32 {
+  i32(data.isascii())
+    + 2 * i32(data.isspace())
+    + 4 * i32(data.isalpha())
+    + 8 * i32(data.isalnum())
+    + 32 * i32(data.isdigit())
+}
+
+pub fn letter(s: str) -> bool { s.isalpha() }
+
+pub fn printable(s: str) -> bool { s.isprintable() }
+
+pub fn digits(s: memoryview) -> bool { s.isdigit() }

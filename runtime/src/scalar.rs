@@ -82,6 +82,14 @@ opcodes!(Operation {
   Chr,
   Upper,
   Lower,
+  IsAscii,
+  IsSpace,
+  IsAlpha,
+  IsAlnum,
+  IsDecimal,
+  IsDigit,
+  IsNumeric,
+  IsPrintable,
 });
 
 impl Kind {
@@ -160,6 +168,7 @@ impl Primitive {
         Upper | Lower if matches!(x, Str | Bytes) => x,
         Real | Imag if x == Complex => Float,
         Conjugate if x == Complex => Complex,
+        op if op.character_test().is_some_and(|test| test.accepts(x)) => Bool,
         _ => return None,
       });
     };
@@ -525,6 +534,21 @@ impl TextMethod {
 }
 
 opcodes!(TextSource { Bytes, View, Str });
+
+impl crate::character::CharacterTest {
+  pub fn encode(self, source: TextSource) -> u32 {
+    u32::from_le_bytes([self.op as u8, source as u8, 0, 5])
+  }
+
+  pub fn from_code(word: u32) -> Option<(Self, TextSource)> {
+    let [op, source, 0, 5] = word.to_le_bytes() else {
+      return None;
+    };
+    let test = Operation::decode(op)?.character_test()?;
+    let source = TextSource::decode(source)?;
+    (source == TextSource::Str || test.accepts(Kind::Bytes)).then_some((test, source))
+  }
+}
 
 #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

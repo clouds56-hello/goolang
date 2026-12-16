@@ -108,6 +108,8 @@ impl S {
         }
         S::Str(hex)
       }
+      (op, S::Str(s)) => S::Bool(op.character_test().ok_or("invalid text test")?.text(&s)),
+      (op, S::Bytes(b)) => S::Bool(op.character_test().ok_or("invalid byte test")?.binary(&b)),
       _ => return Err("invalid scalar conversion"),
     })
   }

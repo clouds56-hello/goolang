@@ -79,7 +79,12 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
     "abs" => Abs,
     "floor_div" => FloorDiv,
     "pow" => Pow,
-    _ => return None,
+    _ => {
+      goo_runtime::character::TESTS
+        .iter()
+        .find(|test| test.name == name)?
+        .op
+    }
   })
 }
 

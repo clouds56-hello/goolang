@@ -1,12 +1,10 @@
 // Spreadsheet column names use ASCII letters. Headings can use any script.
 const A: i32 = ord("A");
-const Z: i32 = ord("Z");
 
 fn column_number(label: bytes) -> Option<int> {
-  if label.len() == 0 { return Option::None; }
+  if !label.isalpha() { return Option::None; }
   let mut n = 0n;
   for code in label.upper() {
-    if code < A || code > Z { return Option::None; }
     n = n * 26 + (code - A + 1);
   }
   Option::Some(n)
