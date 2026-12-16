@@ -632,3 +632,6 @@ mod reductions;
 
 #[path = "conformance/list_patterns.rs"]
 mod list_patterns;
+
+#[path = "conformance/windows.rs"]
+mod windows;

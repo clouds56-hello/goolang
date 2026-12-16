@@ -1,0 +1,25 @@
+pub fn section(start: i32, stop: i32, step: i32, lo: i32, hi: i32) -> range {
+  range(start, stop, step)[lo..hi]
+}
+
+type Ends = (Option<i32>, Option<i32>);
+
+pub fn measure(r: range, skip: i32, count: i32) -> (Ends, Ends, i32, int, bool, bool) {
+  (
+    (r.reversed().drop(skip).take(count).first(), r.reversed().drop(skip).take(count).last()),
+    (r.reversed().drop(skip).take(count).min(), r.reversed().drop(skip).take(count).max()),
+    r.reversed().drop(skip).take(count).sum(),
+    r.reversed().drop(skip).take(count).sum(0n),
+    r.reversed().drop(skip).take(count).any(),
+    r.reversed().drop(skip).take(count).all(),
+  )
+}
+
+pub fn page(skip: i32, count: i32) -> [(i32, i32)] {
+  range(2147483647).enumerate(1).reversed().drop(skip).take(count)
+}
+
+pub fn captions(n: i32) -> [(i32, str)] {
+  let letters = "Aé海🌙" * n;
+  letters.take(3 * n).reversed().enumerate(1).drop(1).take(2 * n)
+}

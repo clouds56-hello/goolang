@@ -124,6 +124,9 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub fn summary() -> str { f"{BANNER} {{total={total()}}}" }"#,
     r#"pub fn words() -> str { "-".join(LABEL.strip().split()).replace("a", prefix) }"#,
     r#"pub fn fragments() -> [bytearray] { packet().split(RAW, BASE) }"#,
+    "pub fn page(n: Count, skip: Count) -> Option<(Count, Count)> {
+      range(n)[..].enumerate(BASE).drop(skip).reversed().take(BASE).last()
+    }",
     "pub fn reversed_edges(xs: [Count]) -> Option<(Count, [Count], Count)> {
       let [a, ..items, b] = xs.reversed() else { return Option::None; };
       Option::Some((a, items, b))

@@ -8,9 +8,9 @@ use goo_runtime::Kind;
 impl Builder<'_, '_> {
   pub(super) fn query_arity(name: &str) -> Option<(usize, usize)> {
     match name {
-      "len" => Some((1, 1)),
+      "len" | "first" | "last" => Some((1, 1)),
       "sum" | "any" | "all" => Some((1, 2)),
-      "get" | "map" | "filter" => Some((2, 2)),
+      "get" | "map" | "filter" | "take" | "drop" => Some((2, 2)),
       "fold" => Some((3, 3)),
       _ => None,
     }
@@ -22,8 +22,9 @@ impl Builder<'_, '_> {
     method: bool,
     prefix: Option<&Expr>,
     args: &[Expr],
+    expected: Option<&Ty>,
     span: Span,
-  ) -> Result<Value> {
+  ) -> Result<Input> {
     let (min, max) = Self::query_arity(&name.value).unwrap();
     let count = args.len() + usize::from(prefix.is_some());
     let check_arity = || {
@@ -46,6 +47,8 @@ impl Builder<'_, '_> {
       None => args.split_first().unwrap(),
     };
     let hint = match (&first.value, name.value.as_str()) {
+      (_, "first" | "last") => context::iterable_element(expected, true),
+      (_, "take" | "drop") => context::iterable_element(expected, false),
       (ExprKind::List(items), "any" | "all") if items.is_empty() && args.is_empty() => {
         Some(&Ty::Bool)
       }
@@ -57,27 +60,39 @@ impl Builder<'_, '_> {
       if let Input::Value(base) = &input
         && let Some(field) = self.callable_field(base, name)
       {
-        return self.invoke(field, vec![], name.span, None, args, span);
+        return self
+          .invoke(field, vec![], name.span, None, args, span)
+          .map(Input::Value);
       }
       check_arity()?;
     }
     let name = name.value.as_str();
     let input = match (name, input) {
       ("len", Input::Value(seq)) if matches!(seq.ty, Ty::Set(..) | Ty::Dict(..)) => {
-        return Ok(self.value(Ty::I32, Op::Length(seq.reg)));
+        return Ok(Input::Value(self.value(Ty::I32, Op::Length(seq.reg))));
       }
       ("get", Input::Value(seq)) if matches!(seq.ty, Ty::Dict(..)) => {
-        return self.collection_method(name, seq, args, span);
+        return self
+          .collection_method(name, seq, args, span)
+          .map(Input::Value);
       }
       (_, input) => input,
     };
     let rows = self.prepare_rows(input, span)?;
+    if matches!(name, "take" | "drop") {
+      return self.counted_window(rows, &args[0], name == "take", span);
+    }
+    self.consume_rows(name, rows, args, span).map(Input::Value)
+  }
+
+  fn consume_rows(&mut self, name: &str, rows: Rows, args: &[Expr], span: Span) -> Result<Value> {
     let elem = &rows.elem;
     match name {
       "len" => Ok(Value {
         ty: Ty::I32,
         reg: rows.length,
       }),
+      "first" | "last" => self.endpoint(rows, name == "last"),
       "get" => {
         let idx = self.expr(&args[0], Some(&Ty::I32))?;
         self.row_at(rows, idx.reg, true)

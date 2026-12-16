@@ -27,11 +27,7 @@ impl Builder<'_, '_> {
       // receiver before resolving a possible callable field.
       Input::Value(self.lower_expr(first, expected, false)?)
     } else {
-      let hint = context::unique(expected, |ty| match ty {
-        Ty::Enum(key, params) if selection.is_some() && key == "Option" => params.first(),
-        Ty::List(elem) if selection.is_none() => Some(elem.as_ref()),
-        _ => None,
-      });
+      let hint = context::iterable_element(expected, selection.is_some());
       self.input(first, hint)?
     };
     if method

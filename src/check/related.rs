@@ -173,6 +173,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         self.builder.field_info(&ty, field).ok()?.1
       }
       E::Index(base, _) => Self::indexed(self.expr(base, locals)?)?,
+      E::Slice(base, ..) => self.expr(base, locals)?,
       E::Try(value) => {
         let Ty::Enum(name, args) = self.expr(value, locals)? else {
           return None;
@@ -279,7 +280,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   }
 
   fn iterable_builtin(name: &str) -> bool {
-    primitives::ordering(name) || matches!(name, "reversed" | "sum" | "any" | "all")
+    primitives::ordering(name)
+      || matches!(
+        name,
+        "reversed" | "sum" | "any" | "all" | "first" | "last" | "take" | "drop"
+      )
   }
 
   fn iterable_result(
@@ -315,7 +320,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .result()?
           .into()
       }
-      _ if selection.is_some() => Ty::Enum("Option".into(), vec![elem]),
+      _ if selection.is_some() || matches!(name.value.as_str(), "first" | "last") => {
+        Ty::Enum("Option".into(), vec![elem])
+      }
       _ => Ty::list(elem),
     })
   }

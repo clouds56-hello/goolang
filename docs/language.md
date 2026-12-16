@@ -119,7 +119,9 @@ A field displays its value like `str`. Add `!r` to display a string with quotes 
 
 Use `range(stop)`, `range(start, stop)` or `range(start, stop, step)` to pass a progression to a function or save it in a variable. The start defaults to zero and the step defaults to one. The stop is exclusive. For example, `range(7, 0, -2)` yields `7, 5, 3, 1`. All bounds and the length must fit `i32`. A zero step fails. Access `.start`, `.stop` and `.step` directly. Length, indexing and membership take constant time. Use `list(r)` to collect the elements.
 
-Use `xs[start..end]` for a half-open slice of a list, string, byte string, byte array or view. Omitted bounds default to zero and the sequence length, so `xs[..]` spans the whole sequence. Bounds must satisfy `0 <= start <= end <= xs.len()`. String positions count Unicode scalars. A slice keeps the type of its input.
+Use `xs[start..end]` for a half-open slice of a list, range, string, byte string, byte array or view. Omitted bounds default to zero and the sequence length, so `xs[..]` spans the whole sequence. Bounds must satisfy `0 <= start <= end <= xs.len()`. String positions count Unicode scalars. A slice keeps the type of its input.
+
+A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` and the step stays `-3`. A boundary within a range uses the value at that position. At the end it uses the original exclusive stop, here `0`. Slicing an already empty range preserves its fields.
 
 `let mut data: bytearray = b"goo";` creates an editable array. With no expected type a byte literal yields `bytes`, including in `let mut data = b"goo";`. A known `bytearray` parameter accepts a literal with any of the three call forms `edit(b"goo")`, `b"goo".edit()` and `b"goo" |> edit`. When both types could apply, the literal defaults to `bytes`. See [RFC 0014](../rfcs/0014-contextual-byte-literals.md).
 
@@ -160,6 +162,25 @@ A saved result such as `let pairs = names.zip(scores);` is an ordinary list of t
 Use `items.reversed()` to read the last item first. In `reversed(zip("abcd", [7, 8]))` the first row is `("b", 8)`, the last complete pair. In `zip(reversed("abcd"), [7, 8])` it is `("d", 7)`. Use `xs.enumerate().reversed()` to keep the original positions. A saved reversal is a list. Direct loops and comprehensions can work backward without building it. See [RFC 0035](../rfcs/0035-reversed.md).
 
 You can query these traversals directly. `zip(names, scores).len()` returns the shorter length. `names.enumerate().reversed().get(0)` gives the original position and name of the last item, or `Option::None`. Indexing with `[0]` fails on an empty result. Direct calls to `map`, `filter`, `fold`, `any`, `all` and `sum` can visit rows without first saving them all. Each `map` and `filter` still finishes its own callbacks before passing its list to the next call. See [RFC 0036](../rfcs/0036-direct-queries.md).
+
+### Pages and endpoints
+
+Use `xs.first()` and `xs.last()` to get an `Option`. Empty inputs yield `Option::None`. A present item can itself be `None`, so `[None].first()` returns `Option::Some(None)`.
+
+Use `xs.drop(10).take(5)` for up to five items after the first ten. Both methods accept a nonnegative `i32` count and return a list. A count larger than the input length stops at the end. Negative counts fail. For text each item is a Unicode scalar. For a buffer each item is an `i32` octet. A dictionary supplies keys in insertion order.
+
+```rust
+fn main() {
+  let edits = ["Draft", "Sketch", "Review", "Publish"];
+  let page = edits.enumerate(1).reversed().drop(1).take(2);
+  println(page);
+  println(page.first(), page.last());
+  println(range(2147483647).reversed()[..3]);
+  println(range(8, 0, -3)[1..].sum());
+}
+```
+
+Enumerating before taking a page keeps the original numbering. Enumerating a page assigns new positions. A direct consumer can skip discarded rows of `zip`, `enumerate`, `reversed`, `take` and `drop`, including when an exact slice selects the rows. Saving a result still produces an ordinary list. See [the history example](../examples/history.goo) and [RFC 0039](../rfcs/0039-sequence-windows.md).
 
 ### Comprehensions
 
@@ -380,6 +401,8 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | Call | Behavior |
 | --- | --- |
 | `len(xs)`, `get(xs, i)` | Length and safe lookup on sequences, including composed traversals |
+| `first(xs)`, `last(xs)` | An optional endpoint in iteration order |
+| `take(xs, n)`, `drop(xs, n)` | Keep or skip up to `n` leading items |
 | `s.find(p)`, `s.replace(p, value)`, `s.strip()` | [Search and edit text or binary sequences](primitives.md#search-split-and-join) |
 | `s.split(sep, n)`, `sep.join(parts)` | Split into at most `n + 1` fields for a nonnegative limit, or combine a list with a separator |
 | `map(xs, f)` | A list containing each result |

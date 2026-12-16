@@ -1503,10 +1503,21 @@ fn length_and_lookup_do_not_build_or_visit_all_rows() {
     })
   }
 
-  let program = check(include_str!("fixtures/traversal.goo"));
-  for name in ["row_count", "pair_at", "try_pair"] {
-    let query = program.functions.iter().find(|f| f.name == name).unwrap();
-    assert!(independent(&query.body), "{name}");
+  for (source, names) in [
+    (
+      include_str!("fixtures/traversal.goo"),
+      &["row_count", "pair_at", "try_pair"][..],
+    ),
+    (
+      include_str!("fixtures/windows.goo"),
+      &["section", "measure"][..],
+    ),
+  ] {
+    let program = check(source);
+    for &name in names {
+      let query = program.functions.iter().find(|f| f.name == name).unwrap();
+      assert!(independent(&query.body), "{name}");
+    }
   }
 }
 
@@ -1571,4 +1582,45 @@ fn compact_range_reductions_share_one_helper_and_need_no_loops() {
     assert!(straight_line(&f.body), "unexpected loop in {}", f.name);
   }
   assert_eq!(helpers, 1);
+}
+
+#[test]
+fn windows_and_endpoints_require_iterables_and_i32_counts() {
+  for (body, message) in [
+    ("first();", "expected 1 argument, found 0"),
+    ("last(1);", "expected a sequence, found i32"),
+    ("[1].first(0);", "expected 1 argument, found 2"),
+    ("drop([1]);", "expected 2 arguments, found 1"),
+    ("[2].take(true);", "expected i32, found bool"),
+    ("range(4).drop(2n);", "expected i32, found int"),
+    ("take([],1);", "cannot infer the element type"),
+    ("first([]);", "cannot infer the element type"),
+    (
+      "let x: i32 = [2].last();",
+      "expected i32, found Option<i32>",
+    ),
+    (
+      "let x: range = range(3).take(2);",
+      "expected range, found [i32]",
+    ),
+    (
+      "let x: [i32] = range(3)[..];",
+      "expected [i32], found range",
+    ),
+    ("range(3)[1n..2];", "expected i32, found int"),
+    ("range(3)[0..false];", "expected i32, found bool"),
+    (
+      "[2].first::<i32>();",
+      "`first` does not take type arguments",
+    ),
+    ("[1].drop(0,0);", "expected 2 arguments, found 3"),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
 }

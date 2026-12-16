@@ -610,3 +610,54 @@ assert m.span(2147483647) == -4
 "#,
   );
 }
+
+#[test]
+fn imported_range_slices_and_queries_keep_compact_values_across_windows() {
+  check_import(
+    include_str!("fixtures/windows.goo"),
+    r#"
+import gc
+
+def option(x):
+  return (1,) if x is None else (0, x)
+
+for a, b, step in [
+  (0, 0, 1), (5, -5, 2), (5, -5, -2), (-6, 8, 3),
+  (0, 20, 1), (-8, 17, 2), (17, -10, -3), (-3, 6, 1),
+  (-2147483648, 2147483647, 2147483647),
+  (2147483647, -2147483648, -2147483648),
+  (2147483646, 2147483647, 3), (-2147483647, -2147483648, -3),
+]:
+  r = range(a, b, step)
+  for i in range(len(r) + 1):
+    for j in range(i, len(r) + 1):
+      part = m.section(a, b, step, i, j)
+      assert type(part) is range and part == r[i:j]
+      start = r[i] if i < len(r) else b if r else a
+      end = r[j] if j < len(r) else b
+      assert (part.start, part.stop, part.step) == (start, end, step)
+  for i in range(len(r) + 2):
+    for count in range(len(r) + 2):
+      xs = r[::-1][i:i+count]
+      total = sum(xs)
+      fixed = (total + 2**31) % 2**32 - 2**31
+      ends = (option(xs[0]), option(xs[-1])) if xs else ((1,), (1,))
+      limits = (option(min(xs, default=None)), option(max(xs, default=None)))
+      expected = (ends, limits, fixed, total, any(xs), all(xs))
+      assert m.measure(r, i, count) == expected, (r, i, count, expected)
+n = 2147483647
+huge = m.section(0, n, 1, 1, n)
+assert type(huge) is range and huge == range(1, n)
+assert m.measure(huge, 0, n)[3:] == (2305843005992468481, True, True)
+for skip in (0, 1, n - 2, n):
+  page = m.page(skip, 5)
+  gc.collect()
+  assert page == [(n-i, n-i-1) for i in range(skip, min(skip + 5, n))]
+for count in (0, 1, 20000):
+  labels = m.captions(count)
+  gc.collect()
+  letters = ("Aé海🌙" * count)[:3*count][::-1]
+  assert labels == list(enumerate(letters, 1))[1:1+2*count]
+"#,
+  );
+}

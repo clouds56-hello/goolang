@@ -6,6 +6,7 @@ mod builtins;
 mod ordering;
 mod queries;
 mod ranges;
+mod windows;
 
 use crate::types::{Substitution, accepts, covers, infer, substitute};
 
@@ -198,9 +199,7 @@ impl Builder<'_, '_> {
           return self.traversal_call(name, method, prefix, args, expected, span);
         }
         if Self::query_arity(&name.value).is_some() {
-          return self
-            .query_call(name, method, prefix, args, span)
-            .map(Input::Value);
+          return self.query_call(name, method, prefix, args, expected, span);
         }
         let prefix = prefix.map(|expr| self.expr(expr, None)).transpose()?;
         if method

@@ -428,7 +428,11 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Dict(items) => self.dict_literal(items, expected, span)?,
       E::Set(items) => self.set_literal(items, expected, span)?,
       E::Field(base, name) => self.field(base, name)?,
-      E::Slice(base, start, end) => self.slice(base, start.as_deref(), end.as_deref(), span)?,
+      E::Slice(base, start, end) => {
+        let elem = context::iterable_element(expected, false);
+        let input = self.slice(base, start.as_deref(), end.as_deref(), elem, span)?;
+        self.materialize(input)
+      }
       E::Index(base, index) => self.subscript(base, index, span)?,
     };
     TypeSize::default().include(&value.ty, span)?;

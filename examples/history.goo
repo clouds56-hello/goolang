@@ -1,0 +1,29 @@
+// Keep the original numbers while reading the newest entries first.
+fn recent<T>(items: [T], skip: i32, count: i32) -> [(i32, T)] {
+  items.enumerate(1).reversed().drop(skip).take(count)
+}
+
+fn main() {
+  let edits = ["Draft", "Sketch", "Notes", "Review", "Publish"];
+  for start in range(0, edits.len(), 2) {
+    let page = recent(edits, start, 2);
+    let lines = [f"#{n} {title}" for (n, title) in page];
+    println(" · ".join(lines));
+  }
+}
+
+#[test]
+fn pages_keep_the_original_numbers() {
+  let ids = [10, 20, 30, 40, 50];
+  let page = recent(ids, 2, 2);
+  assert(page.first() == Option::Some((3, 30)));
+  assert(page.last() == Option::Some((2, 20)));
+}
+
+#[test]
+fn short_and_missing_pages() {
+  let ids = [10, 20, 30];
+  assert(recent(ids, 2, 2) == [(1, 10)]);
+  assert(recent(ids, 7, 2).first() == Option::None);
+  assert(recent(ids, 0, 0) == []);
+}

@@ -109,6 +109,11 @@ fn bundled_programs() {
     "routes.goo",
     "home\nuser 梅\nnotes.md in root\nbuild.md in docs / howto\nno route\n",
   );
+  both(
+    &root,
+    "history.goo",
+    "#5 Publish · #4 Review\n#3 Notes · #2 Sketch\n#1 Draft\n",
+  );
   both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(
     &root,
@@ -344,6 +349,7 @@ fn library_and_rfc_tests() {
     "leaderboard.goo",
     "traffic.goo",
     "routes.goo",
+    "history.goo",
     "invoice",
   ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));
@@ -371,6 +377,11 @@ fn readme_and_language_guide_examples() {
     "2 海 🌙\n",
     "\"tea\" × 3 = 375 cents\n{tags} [\"green\", \"tea\"]\n",
     "2 8\nblue\ngreen\n",
+    concat!(
+      "[(3, \"Review\"), (2, \"Sketch\")]\n",
+      "Option::Some((3, \"Review\")) Option::Some((2, \"Sketch\"))\n",
+      "[2147483646, 2147483645, 2147483644]\n7\n",
+    ),
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
     "true true\nfalse true\n",

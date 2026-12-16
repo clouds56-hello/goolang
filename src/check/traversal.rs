@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod windows;
+
 pub(super) enum Input {
   Value(Value),
   Rows(Rows),
@@ -12,6 +14,9 @@ pub(super) enum Input {
 pub(super) struct Rows {
   pub(super) elem: Ty,
   pub(super) length: Reg,
+  // In source order the selected interval starts at this index. Apply
+  // the offset after translating any reversal within the interval.
+  offset: Option<Reg>,
   // Reversal maps a consumer's index i to last - i for this row.
   last: Option<Reg>,
   source: RowSource,
@@ -25,7 +30,7 @@ impl Rows {
   // Reversal preserves the elements of a bare range and their extrema.
   pub(super) fn range(&self) -> Option<&Value> {
     match &self.source {
-      RowSource::Sequence(seq, _) if seq.ty == Ty::Range => Some(seq),
+      RowSource::Sequence { seq, .. } if seq.ty == Ty::Range => Some(seq),
       _ => None,
     }
   }
@@ -73,7 +78,13 @@ struct Cursor {
 
 #[derive(Clone)]
 enum RowSource {
-  Sequence(Value, Option<Cursor>),
+  Sequence {
+    seq: Value,
+    // Only this original scalar count denotes the end of the backing
+    // string. A shorter window can have its own, earlier boundary.
+    full_length: Reg,
+    cursor: Option<Cursor>,
+  },
   Enumerate(Box<Rows>, Reg),
   Zip(Vec<Rows>),
 }
@@ -83,8 +94,13 @@ impl Builder<'_, '_> {
     Rows {
       elem,
       length,
+      offset: None,
       last: None,
-      source: RowSource::Sequence(seq, None),
+      source: RowSource::Sequence {
+        seq,
+        full_length: length,
+        cursor: None,
+      },
     }
   }
 
@@ -99,16 +115,21 @@ impl Builder<'_, '_> {
       });
       backwards = !backwards;
     }
+    boundary = self.add_offsets(rows.offset, boundary);
     match &mut rows.source {
-      RowSource::Sequence(seq, cursor) if seq.ty == Ty::Str => {
+      RowSource::Sequence {
+        seq,
+        full_length,
+        cursor,
+      } if seq.ty == Ty::Str => {
         let offset = match boundary {
           None => self.op(Op::Int(0)),
-          Some(end) if end == rows.length => self.op(Op::Length(seq.reg)),
+          Some(end) if end == *full_length => self.op(Op::Length(seq.reg)),
           Some(end) => self.op(Op::StrOffset(seq.reg, end)),
         };
         *cursor = Some(Cursor { offset, backwards });
       }
-      RowSource::Sequence(..) => {}
+      RowSource::Sequence { .. } => {}
       RowSource::Enumerate(child, _) => self.start_cursors(child, boundary, backwards),
       RowSource::Zip(children) => {
         for child in children {
@@ -123,9 +144,19 @@ impl Builder<'_, '_> {
       None => index,
       Some(last) => self.op(Op::Binary(Binary::Sub, last, index)),
     };
+    let index = match rows.offset {
+      Some(offset) => self.op(Op::Binary(Binary::Add, offset, index)),
+      None => index,
+    };
     let fields = match rows.source {
-      RowSource::Sequence(seq, None) => return Row::Item(self.element(&seq, rows.elem, index)),
-      RowSource::Sequence(seq, Some(cursor)) => {
+      RowSource::Sequence {
+        seq, cursor: None, ..
+      } => return Row::Item(self.element(&seq, rows.elem, index)),
+      RowSource::Sequence {
+        seq,
+        cursor: Some(cursor),
+        ..
+      } => {
         let Cursor { offset, backwards } = cursor;
         if backwards {
           self.emit(Inst::Set(offset, Op::PrevCursor(seq.reg, offset)));
@@ -269,6 +300,9 @@ impl Builder<'_, '_> {
         let hint = list.or_else(|| self.shared_fields(expr));
         self.call_expr(expr, hint.as_ref())?
       }
+      E::Slice(base, start, end) => {
+        self.slice(base, start.as_deref(), end.as_deref(), elem, expr.span)?
+      }
       E::List(_) => Input::Value(self.expr(expr, list.as_ref())?),
       E::Comprehension(output, _) if matches!(**output, Projection::List(_)) => {
         Input::Value(self.expr(expr, list.as_ref())?)
@@ -348,8 +382,7 @@ impl Builder<'_, '_> {
       rows.last = if rows.last.is_some() {
         None
       } else {
-        let one = self.op(Op::Int(1));
-        Some(self.op(Op::Binary(Binary::Sub, rows.length, one)))
+        Some(self.last_index(rows.length))
       };
       rows
     } else if enumerate {
@@ -363,6 +396,7 @@ impl Builder<'_, '_> {
       Rows {
         elem: Ty::Tuple(vec![Ty::I32, rows.elem.clone()]),
         length: rows.length,
+        offset: None,
         last: None,
         source: RowSource::Enumerate(Box::new(rows), start),
       }
@@ -392,6 +426,7 @@ impl Builder<'_, '_> {
       Rows {
         elem: Ty::tuple(inputs.iter().map(|row| row.elem.clone()).collect()),
         length,
+        offset: None,
         last: None,
         source: RowSource::Zip(inputs),
       }

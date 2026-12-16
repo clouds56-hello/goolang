@@ -1,6 +1,6 @@
 # RFC 0039 · Sequence windows and endpoints
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Ranges and slices](0011-ranges-and-buffers.md), [reversed traversal](0035-reversed.md), [direct queries](0036-direct-queries.md), [list patterns](0038-list-patterns.md)
 
@@ -60,3 +60,7 @@ Range slices become legal. The four new functions use ordinary built-in lookup a
 ## Verification
 
 Compare direct compositions with ordinary saved lists, including mixed Unicode widths, asymmetric zip lengths, nested reversals and enumerations. Include the largest valid length and step, empty and singleton intervals, endpoint options, typed empty lists, call precedence and side effects. Test out-of-range bounds and negative counts on both targets. Check host values after collection, declaration permutations, imported functions, compact range reductions and bounded allocation.
+
+## Decision and evidence
+
+Keep exact slices strict. Use `take` and `drop` for partial pages, and return options for endpoint queries. Reusing a range's exclusive stop keeps extreme bounds representable. The [window tests](../tests/conformance/windows.rs) compare all intervals of a mixed-width string, including reversed prefixes, and exercise snapshots, invalid bounds, user functions and typed empty inputs. The [Python tests](../tests/python.rs) compare native ranges, bounds and reductions. The [Wasm tests](../tests/wasm.rs) query a large range under a memory bound and retain numbered text across collection. The [history example](../examples/history.goo) keeps original entry numbers on each page.

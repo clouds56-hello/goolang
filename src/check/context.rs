@@ -59,3 +59,13 @@ pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&
     _ => None,
   })
 }
+
+// A consumer that returns one optional item or a list can provide
+// context to a literal input without coercing other iterables.
+pub(super) fn iterable_element(expected: Option<&Ty>, optional: bool) -> Option<&Ty> {
+  unique(expected, |ty| match ty {
+    Ty::Enum(key, params) if optional && key == "Option" => params.first(),
+    Ty::List(elem) if !optional => Some(elem.as_ref()),
+    _ => None,
+  })
+}

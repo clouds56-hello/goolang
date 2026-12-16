@@ -75,6 +75,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Hello](examples/hello.goo) | `goo run examples/hello.goo` | A single source file |
 | [Patterns](examples/patterns.goo) | `goo run examples/patterns.goo` | Read events until a marker and skip missing measurements |
 | [Routes](examples/routes.goo) | `goo run examples/routes.goo` | Match path segments and capture the folders between a prefix and file name |
+| [History](examples/history.goo) | `goo run examples/history.goo` | Read recent edits one page at a time and keep their original numbers |
 | [Traffic](examples/traffic.goo) | `goo run examples/traffic.goo` | Check error flags and total fixed-width readings with arbitrary precision |
 | [Leaderboard](examples/leaderboard.goo) | `goo run examples/leaderboard.goo` | Select each player's best score and keep registration order on ties |
 | [Columns](examples/columns.goo) | `goo run examples/columns.goo` | Convert spreadsheet labels and uppercase headings in several scripts |

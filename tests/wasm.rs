@@ -967,3 +967,58 @@ fn list_patterns_retain_the_middle_and_release_unused_elements() {
     );
   }
 }
+
+#[test]
+fn range_windows_stay_compact_and_materialize_only_retained_rows() {
+  let bytes = binary(include_str!("fixtures/windows.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const words = (p, count) => Array.from({length: count}, (_, i) => word(p + 4*i))
+      const start = api.memory.buffer.byteLength
+      const n = 2147483647
+      const first = api.section(0, n, 1, 1, n)
+      const other = api.section(n, -2147483648, -2147483648, 1, 2)
+      const values = api.measure(first, 0, n)
+      const page = api.page(n - 2, n)
+      api.goo_collect()
+      assert.deepEqual(words(first, 4), [n - 1, 1, n, 1])
+      assert.deepEqual(words(other, 4), [1, -1, -2147483648, -2147483648])
+      const [ends, limits, sum, total, any, all] = words(values, 6)
+      const options = p => words(p, 2).map(item => words(item, 2))
+      assert.deepEqual(options(ends), [[0, n - 1], [0, 1]])
+      assert.deepEqual(options(limits), [[0, 1], [0, n - 1]])
+      assert.deepEqual([sum, any, all], [1073741825, 1, 1])
+      assert.equal(word(total), 8)
+      assert.equal(new DataView(api.memory.buffer).getBigInt64(total + 4, true), 2305843005992468481n)
+      assert.equal(word(page), 2)
+      assert.deepEqual(words(page + 4, 2).map(p => words(p, 2)), [[2, 1], [1, 0]])
+      assert(api.memory.buffer.byteLength - start < 1024 * 1024)
+      for (const p of [first, other, values, page]) api.goo_release(p)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      const count = 20000
+      const labels = api.captions(count)
+      api.goo_collect()
+      assert.equal(word(labels), 2 * count)
+      assert.equal(api.goo_live(), 4 * count + 1)
+      const chars = [..."Aé海🌙"]
+      for (let i = 0; i < 2 * count; i++) {
+        const pair = word(labels + 4 + 4*i)
+        assert.equal(word(pair), i + 2)
+        assert.equal(text(word(pair + 4)), chars[(3 * count - 2 - i) % 4])
+      }
+      api.goo_release(labels)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

@@ -1,5 +1,6 @@
 use super::*;
 use goo_runtime::Sequence as Seq;
+use traversal::Input;
 
 impl Builder<'_, '_> {
   pub(super) fn range(
@@ -33,23 +34,22 @@ impl Builder<'_, '_> {
     base: &Expr,
     start: Option<&Expr>,
     end: Option<&Expr>,
+    elem: Option<&Ty>,
     span: Span,
-  ) -> Result<Value> {
-    let source = self.expr(base, None)?;
-    let operation = match source.ty {
-      Ty::Str => Seq::SliceStr,
-      Ty::Bytes | Ty::ByteArray => Seq::SliceBytes,
-      Ty::MemoryView => Seq::SliceView,
-      Ty::List(_) => Seq::SliceList,
-      _ => return Err(span.error(format!("cannot slice {}", source.ty))),
+  ) -> Result<Input> {
+    let input = self.input(base, elem)?;
+    let len = match &input {
+      Input::Rows(rows) => rows.length,
+      Input::Value(source) if source.ty.sequence_element().is_some() => {
+        self.sequence(source, base.span)?.1
+      }
+      Input::Value(source) => return Err(span.error(format!("cannot slice {}", source.ty))),
     };
-    let len = self.sequence(&source, base.span)?.1;
     let zero = self.op(Op::Int(0));
-    let begin = if let Some(e) = start {
-      self.expr(e, Some(&Ty::I32))?.reg
-    } else {
-      zero
-    };
+    let start = start
+      .map(|e| self.expr(e, Some(&Ty::I32)).map(|v| v.reg))
+      .transpose()?;
+    let begin = start.unwrap_or(zero);
     let end = if let Some(e) = end {
       self.expr(e, Some(&Ty::I32))?.reg
     } else {
@@ -67,10 +67,22 @@ impl Builder<'_, '_> {
         ));
       }
     }
-    Ok(self.value(
+    let source = match input {
+      Input::Rows(rows) => return Ok(Input::Rows(self.window(rows, start, end))),
+      Input::Value(source) => source,
+    };
+    let operation = match source.ty {
+      Ty::Range => return Ok(Input::Value(self.range_slice(&source, len, start, end))),
+      Ty::Str => Seq::SliceStr,
+      Ty::Bytes | Ty::ByteArray => Seq::SliceBytes,
+      Ty::MemoryView => Seq::SliceView,
+      Ty::List(_) => Seq::SliceList,
+      _ => unreachable!("checked sequence"),
+    };
+    Ok(Input::Value(self.value(
       source.ty,
       Op::Sequence(operation, vec![source.reg, begin, end]),
-    ))
+    )))
   }
 
   pub(super) fn replace_byte(
