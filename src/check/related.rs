@@ -5,6 +5,8 @@
 use super::*;
 use crate::types::{Substitution, infer, substitute};
 
+mod outcomes;
+
 const EVIDENCE_LIMIT: usize = 65_536;
 
 pub(super) type Scope<'s> = BTreeMap<&'s str, &'s Ty>;
@@ -146,7 +148,19 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Literal(value) => value.kind().into(),
       E::Str(_) | E::Interpolate(_) => Ty::Str,
       E::Bool(_) => Ty::Bool,
-      E::Var(name) => self.variable(name, locals?)?,
+      E::Var(name) => self.variable(name, locals?).or_else(|| {
+        self.builder.env.overloads(name)?;
+        Some(self.builder.function_type(name, &[]).ok()?.1)
+      })?,
+      E::Specialize(base, args) => {
+        let E::Var(name) = &base.value else {
+          return None;
+        };
+        if locals?.contains_key(name.value.as_str()) {
+          return None;
+        }
+        self.builder.function_type(name, args).ok()?.1
+      }
       E::Unary(Unary::Neg, arg) if matches!(arg.value, E::Int(2147483648)) => Ty::I32,
       E::Unary(Unary::Not, _) | E::Is(..) => Ty::Bool,
       E::Unary(op, arg) => {
@@ -244,7 +258,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             && self.builder.env.overloads(name).is_none() =>
         {
           let item = Self::indexed(self.expr(base, locals)?)?;
-          Ty::Enum("Option".into(), vec![item])
+          Ty::option(item)
+        }
+        E::Field(base, name)
+          if Builder::outcome_arity(&name.value).is_some()
+            && self.builder.env.overloads(name).is_none() =>
+        {
+          self.outcome_result(name, base, args, locals)?
         }
         E::Field(base, name)
           if Self::iterable_builtin(&name.value) && self.builder.env.overloads(name).is_none() =>
@@ -321,7 +341,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .into()
       }
       _ if selection.is_some() || matches!(name.value.as_str(), "first" | "last") => {
-        Ty::Enum("Option".into(), vec![elem])
+        Ty::option(elem)
       }
       _ => Ty::list(elem),
     })
@@ -388,6 +408,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       "bytearray" => return Some(Ty::ByteArray),
       "memoryview" => return Some(Ty::MemoryView),
       _ => {}
+    }
+    if let [first, rest @ ..] = args
+      && Builder::outcome_arity(&name.value).is_some()
+    {
+      return self.outcome_result(name, first, rest, Some(locals));
     }
     if let [first, rest @ ..] = args
       && Self::iterable_builtin(&name.value)

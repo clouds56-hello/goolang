@@ -661,3 +661,35 @@ for count in (0, 1, 20000):
 "#,
   );
 }
+
+#[test]
+fn imported_outcomes_use_native_tuples_booleans_and_payloads() {
+  check_import(
+    include_str!("fixtures/outcomes.goo"),
+    r#"
+import gc
+
+assert m.default_name((1,), "guest") == "guest"
+for name in ("", "海🌙"):
+  assert m.default_name((0, name), "guest") == name
+
+for value in (-2147483648, 0, 2147483647):
+  result = m.convert((0, value), "missing")
+  assert type(result) is tuple and result == (0, value)
+  ok, err, success, failure, recovered = m.inspect(result)
+  assert ok is True and err is False
+  assert success == (0, value) and failure == (1,) and recovered == value
+for message in ("", "missing", "🌙海"):
+  result = m.convert((1,), message)
+  assert type(result) is tuple and result == (1, message)
+  ok, err, success, failure, recovered = m.inspect(result)
+  assert ok is False and err is True
+  assert success == (1,) and failure == (0, message) and recovered == -len(message)
+
+n = 20000
+items = m.descriptions(n)
+gc.collect()
+assert items == [(i % 2, ("missing" if i % 2 else "ok") + str(i)) for i in range(n)]
+"#,
+  );
+}

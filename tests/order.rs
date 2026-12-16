@@ -75,6 +75,10 @@ fn permuting_declarations_preserves_every_artifact() {
       let outcomes = [Result::Err(LABEL), Result::Ok(total())];
       outcomes
     }"#,
+    "pub fn default_count(label: str) -> int {
+      let item: Checked<int> = inventory().get(label).ok_or_else(() => label);
+      item.unwrap_or_else(name => int(name.len()))
+    }",
     "pub fn large_values() -> [int] { list::<int>([BASE + MAG, MAG]).map(identity::<int>) }",
     "pub fn checked_value() -> Checked<int> { Checked::<int>::Ok(MAG |> identity::<int>) }",
     "pub const DECIMAL: float = float(MAG) / 2;",

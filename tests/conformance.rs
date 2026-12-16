@@ -635,3 +635,6 @@ mod list_patterns;
 
 #[path = "conformance/windows.rs"]
 mod windows;
+
+#[path = "conformance/outcomes.rs"]
+mod outcomes;

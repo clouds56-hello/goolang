@@ -1022,3 +1022,34 @@ fn range_windows_stay_compact_and_materialize_only_retained_rows() {
     );
   }
 }
+
+#[test]
+fn retained_outcomes_trace_only_the_selected_payload() {
+  let bytes = binary(include_str!("fixtures/outcomes.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const n = 20000
+      const items = api.descriptions(n)
+      api.goo_collect()
+      assert.equal(word(items), n)
+      assert.equal(api.goo_live(), 2*n + 1)
+      for (let i = 0; i < n; i++) {
+        const result = word(items + 4 + 4*i)
+        assert.equal(word(result), i % 2)
+        assert.equal(text(word(result + 4)), (i % 2 ? "missing" : "ok") + i)
+      }
+      api.goo_release(items)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

@@ -115,6 +115,9 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       assert(n == p.data);
       let last = events.drop(1).take(2).first();
       assert(last == Option::Some(Status::Ready(p)));
+      let resolved: Outcome<Status<Wrap<int>>> = last.ok_or("missing");
+      assert(resolved.is_ok() && resolved.ok().unwrap_or(Status::Empty) == s);
+      assert(result::<str>("ok").unwrap_or_else(copy::<str>) == "ok");
       assert(p == Wrap { data: 1 << 65 });
       assert(s == Status::Ready(p) && Status::Empty != s);
       assert(copy::<Wrap<int>>(p) in [p]);

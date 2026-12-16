@@ -1624,3 +1624,90 @@ fn windows_and_endpoints_require_iterables_and_i32_counts() {
     );
   }
 }
+
+#[test]
+fn defaults_check_wrappers_arity_and_each_payload() {
+  for (body, message) in [
+    ("None.is_none();", "`is_none` requires Option, found None"),
+    (
+      "range(2).is_some();",
+      "`is_some` requires Option, found range",
+    ),
+    (
+      "Option::Some(1).is_ok();",
+      "`is_ok` requires Result, found Option<i32>",
+    ),
+    (
+      "Result::<i32, str>::Err(\"x\").is_none();",
+      "`is_none` requires Option, found Result<i32, str>",
+    ),
+    (
+      "Option::Some(1).ok();",
+      "`ok` requires Result, found Option<i32>",
+    ),
+    (
+      "Option::Some(1).err();",
+      "`err` requires Result, found Option<i32>",
+    ),
+    (
+      "Result::<i32, str>::Ok(1).ok_or(3);",
+      "`ok_or` requires Option, found Result<i32, str>",
+    ),
+    ("[1].first().unwrap_or(\"x\");", "expected i32, found str"),
+    (
+      "Option::Some(1).unwrap_or_else(x => x);",
+      "expected 0 arguments, found 1",
+    ),
+    (
+      "Result::<i32, str>::Ok(1).unwrap_or_else(() => 4);",
+      "expected 1 argument, found 0",
+    ),
+    (
+      "Result::<i32, str>::Err(\"e\").unwrap_or_else((e: bool) => 2);",
+      "expected str, found bool",
+    ),
+    ("[1].first().ok_or_else(42);", "expected () => _, found i32"),
+    ("unwrap_or();", "expected 2 arguments, found 0"),
+    ("ok_or(1);", "expected 2 arguments, found 1"),
+    (
+      "Option::Some(0).is_some(false);",
+      "expected 1 argument, found 2",
+    ),
+    (
+      "Option::<i32>::None.unwrap_or_else(42);",
+      "expected () => i32, found i32",
+    ),
+    (
+      "Option::None.is_some();",
+      "cannot infer all type arguments of Option",
+    ),
+    (
+      "let x: Result<i32, str> = Option::Some(1).ok_or(1);",
+      "expected str, found i32",
+    ),
+    (
+      "let v = Option::None.unwrap_or([]);",
+      "cannot infer all type arguments of Option",
+    ),
+    (
+      "[1].first().is_some::<i32>();",
+      "`is_some` does not take type arguments",
+    ),
+    (
+      "let option: Option<int> | None = None; option.is_none();",
+      "`is_none` requires Option, found None | Option<int>",
+    ),
+    (
+      "zip([1], [2]).unwrap_or(3);",
+      "`unwrap_or` requires Option or Result, found [(i32, i32)]",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+}

@@ -498,13 +498,26 @@ fn label(n: i32) -> Checked<str> {
 
 fn main() {
   for n in [7, -1] {
-    match label(n) {
-      Result::Ok(text) => println(text),
-      Result::Err(error) => println(error),
-    }
+    println(label(n).unwrap_or_else(error => error));
   }
 }
 ```
+
+### Defaults and conversions
+
+`xs.first().unwrap_or(0)` supplies a default for a missing item. The expression passed to `unwrap_or` always runs. Use `xs.first().unwrap_or_else(() => compute_default())` to make that call only when the item is missing. On a result, the callback receives the error, as in `label(n)` above.
+
+| Question | Expression |
+| --- | --- |
+| Did the lookup find anything? | `item.is_some()` or `item.is_none()` |
+| Did a computation succeed? | `result.is_ok()` or `result.is_err()` |
+| How do I report a missing key? | `let id = ids.get(key).ok_or("missing id")?;` |
+| How do I compute a message only when needed? | `ids.get(key).ok_or_else(() => f"unknown {key}")` |
+| How do I keep just the successes or errors? | `result.ok()` or `result.err()`, each returning an option |
+
+`[None].first().is_some()` is true. The item exists and its value is the singleton `None`. An absent item gives `Option::None`. Similarly, present values such as `false`, `0` and `""` survive an `unwrap_or` call. See [RFC 0040](../rfcs/0040-option-result-defaults.md) for a complete example.
+
+### Generic aliases
 
 A generic alias abbreviates an existing type. `type Pair<T> = (T, T);` repeats one parameter, and `type ByName<V> = dict<str, V>;` fixes the key type. Each parameter must occur in the expansion. Aliases can refer to later declarations or other files in the package. Their names can construct and match the underlying struct or enum. See the [alias guide](../rfcs/0018-generic-aliases.md) and the [decimal package](../examples/decimal).
 

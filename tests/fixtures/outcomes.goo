@@ -1,0 +1,21 @@
+type Checked<T> = Result<T, str>;
+
+pub fn default_name(name: Option<str>, fallback: str) -> str {
+  name.unwrap_or(fallback)
+}
+
+pub fn convert(number: Option<i32>, error: str) -> Checked<i32> {
+  number.ok_or(error)
+}
+
+pub fn inspect(input: Checked<i32>) -> (bool, bool, Option<i32>, Option<str>, i32) {
+  (input.is_ok(), input.is_err(), input.ok(), input.err(), input.unwrap_or_else(e => -e.len()))
+}
+
+fn item(i: i32) -> Option<str> {
+  if i % 2 == 0 { Option::Some(f"ok{i}") } else { Option::None }
+}
+
+pub fn descriptions(n: i32) -> [Checked<str>] {
+  [item(i).ok_or_else(() => f"missing{i}") for i in 0..n]
+}

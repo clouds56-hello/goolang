@@ -48,7 +48,40 @@ impl From<Kind> for Ty {
   }
 }
 
+/// The prelude enums share a success payload. Only Result carries an
+/// error payload. Transparent aliases have already been expanded.
+#[derive(Clone, Copy)]
+pub(crate) struct Outcome<'a> {
+  pub(crate) success: &'a Ty,
+  pub(crate) error: Option<&'a Ty>,
+}
+
 impl Ty {
+  pub(crate) fn option(success: Ty) -> Self {
+    Self::Enum("Option".into(), vec![success])
+  }
+
+  pub(crate) fn result(success: Ty, error: Ty) -> Self {
+    Self::Enum("Result".into(), vec![success, error])
+  }
+
+  pub(crate) fn outcome(&self) -> Option<Outcome<'_>> {
+    let Self::Enum(key, args) = self else {
+      return None;
+    };
+    match (key.as_str(), args.as_slice()) {
+      ("Option", [success]) => Some(Outcome {
+        success,
+        error: None,
+      }),
+      ("Result", [success, error]) => Some(Outcome {
+        success,
+        error: Some(error),
+      }),
+      _ => None,
+    }
+  }
+
   pub(crate) fn scalar(&self) -> Option<Kind> {
     Some(match self {
       Self::I32 => Kind::I32,

@@ -1,6 +1,6 @@
 # RFC 0040 · Option and Result defaults
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Generic data and errors](0004-generic-data.md), [conditional bindings](0017-conditional-bindings.md), [related literals](0029-related-literals.md), [endpoints](0039-sequence-windows.md)
 
@@ -75,3 +75,7 @@ The operations are built-ins under existing name resolution. They add no keyword
 ## Verification
 
 Run the guide on both targets. Check all variants including present `None`, empty and false payloads, generic aliases, supplied contexts and propagation. Trace input, argument and callback effects, including faults on the unselected branch. Check arity, wrong wrappers, error and success types, aliases across packages, declaration order, callable fields, retained values and the native host layouts.
+
+## Decision and evidence
+
+Use separate names for eager values and lazy callbacks. Keep `?` for propagation and let `ok_or` attach the error at the lookup. [Executable examples](../tests/conformance/outcomes.rs) check both paths, argument order, present false and empty values, failure behavior, alias context and callback inference. The [import tests](../tests/cli/dependencies.rs) and [permutation tests](../tests/order.rs) exercise resolution across files. [CPython](../tests/python.rs) uses native tuples and booleans. The [Wasm tests](../tests/wasm.rs) retain 20,000 alternating outcomes and check that the collector frees them after release.

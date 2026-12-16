@@ -142,14 +142,8 @@ pub(crate) fn builtin_types() -> BTreeMap<String, Ty> {
     ("dict".into(), Ty::dict(Ty::Param(0), Ty::Param(1))),
     ("set".into(), Ty::set(Ty::Param(0), false)),
     ("frozenset".into(), Ty::set(Ty::Param(0), true)),
-    (
-      "Option".into(),
-      Ty::Enum("Option".into(), vec![Ty::Param(0)]),
-    ),
-    (
-      "Result".into(),
-      Ty::Enum("Result".into(), vec![Ty::Param(0), Ty::Param(1)]),
-    ),
+    ("Option".into(), Ty::option(Ty::Param(0))),
+    ("Result".into(), Ty::result(Ty::Param(0), Ty::Param(1))),
   ])
 }
 

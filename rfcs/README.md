@@ -58,4 +58,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0037](0037-typed-reductions.md) | Typed reductions | Implemented |
 | [0038](0038-list-patterns.md) | List patterns | Implemented |
 | [0039](0039-sequence-windows.md) | Sequence windows and endpoints | Implemented |
-| [0040](0040-option-result-defaults.md) | Option and Result defaults | Proposed |
+| [0040](0040-option-result-defaults.md) | Option and Result defaults | Implemented |

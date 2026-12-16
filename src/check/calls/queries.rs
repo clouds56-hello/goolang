@@ -12,7 +12,7 @@ impl Builder<'_, '_> {
       "sum" | "any" | "all" => Some((1, 2)),
       "get" | "map" | "filter" | "take" | "drop" => Some((2, 2)),
       "fold" => Some((3, 3)),
-      _ => None,
+      _ => Self::outcome_arity(name).map(|count| (count, count)),
     }
   }
 
@@ -47,7 +47,7 @@ impl Builder<'_, '_> {
       None => args.split_first().unwrap(),
     };
     let hint = match (&first.value, name.value.as_str()) {
-      (_, "first" | "last") => context::iterable_element(expected, true),
+      (_, "first" | "last" | "get") => context::iterable_element(expected, true),
       (_, "take" | "drop") => context::iterable_element(expected, false),
       (ExprKind::List(items), "any" | "all") if items.is_empty() && args.is_empty() => {
         Some(&Ty::Bool)
@@ -55,7 +55,11 @@ impl Builder<'_, '_> {
       (ExprKind::List(items), "sum") if items.is_empty() => Some(&Ty::I32),
       _ => None,
     };
-    let input = self.input(first, hint)?;
+    let input = if let Some(ty) = self.outcome_hint(&name.value, first, args.first(), expected) {
+      Input::Value(self.lower_expr(first, Some(&ty), false)?)
+    } else {
+      self.input(first, hint)?
+    };
     if method {
       if let Input::Value(base) = &input
         && let Some(field) = self.callable_field(base, name)
@@ -67,6 +71,11 @@ impl Builder<'_, '_> {
       check_arity()?;
     }
     let name = name.value.as_str();
+    if Self::outcome_arity(name).is_some() {
+      return self
+        .outcome_call(name, input, args, expected, span)
+        .map(Input::Value);
+    }
     let input = match (name, input) {
       ("len", Input::Value(seq)) if matches!(seq.ty, Ty::Set(..) | Ty::Dict(..)) => {
         return Ok(Input::Value(self.value(Ty::I32, Op::Length(seq.reg))));

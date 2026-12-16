@@ -4,6 +4,7 @@ use crate::{resolve::unique, types::format_types};
 
 mod builtins;
 mod ordering;
+mod outcomes;
 mod queries;
 mod ranges;
 mod windows;
@@ -77,6 +78,11 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn function_value(&mut self, name: &Ident, args: &[Type]) -> Result<Value> {
+    let (id, ty) = self.function_type(name, args)?;
+    Ok(self.value(ty, Op::Closure(id, vec![])))
+  }
+
+  pub(super) fn function_type(&self, name: &Ident, args: &[Type]) -> Result<(usize, Ty)> {
     if self.vars.contains_key(&name.value) || self.env.constant(name).is_some() {
       return Err(
         name
@@ -108,7 +114,7 @@ impl Builder<'_, '_> {
         .span
         .error("unresolved type arguments in function value")
     })?;
-    Ok(self.value(ty, Op::Closure(ids[0], vec![])))
+    Ok((ids[0], ty))
   }
 
   fn typed_collection(

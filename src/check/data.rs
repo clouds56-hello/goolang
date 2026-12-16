@@ -71,23 +71,27 @@ impl Builder<'_, '_> {
 
   pub(super) fn propagate(&mut self, inner: &Expr, span: Span) -> Result<Value> {
     let input = self.expr(inner, None)?;
-    let (Ty::Enum(name, args), Some(Ty::Enum(outer, output))) = (&input.ty, &self.ret) else {
+    let (Ty::Enum(..), Some(ret @ Ty::Enum(..))) = (&input.ty, &self.ret) else {
       return Err(
         span.error("`?` requires an Option or Result operand and a matching return type"),
       );
     };
-    if name != outer || !matches!(name.as_str(), "Result" | "Option") || args[1..] != output[1..] {
+    let Some((source, _)) = input
+      .ty
+      .outcome()
+      .zip(ret.outcome())
+      .filter(|(source, target)| source.error == target.error)
+    else {
       return Err(span.error(format!(
-        "cannot propagate {} from a function returning {}",
-        input.ty,
-        self.ret.as_ref().unwrap()
+        "cannot propagate {} from a function returning {ret}",
+        input.ty
       )));
-    }
+    };
     // Both prelude enums use tag 0 for success and tag 1 for failure.
     // The failure layout is independent of the success type.
     let tag = self.op(Op::Field(input.reg, 0));
     self.emit(Inst::If(tag, vec![Inst::Return(input.reg)], vec![]));
-    Ok(self.value(args[0].clone(), Op::Field(input.reg, 1)))
+    Ok(self.value(source.success.clone(), Op::Field(input.reg, 1)))
   }
 
   pub(super) fn variant_info(&self, ty: &Ident, variant: &Ident) -> Result<(Ty, usize, Vec<Ty>)> {
@@ -294,7 +298,7 @@ impl Builder<'_, '_> {
     ));
     Ok(Value {
       reg,
-      ty: Ty::Enum("Option".into(), vec![elem]),
+      ty: Ty::option(elem),
     })
   }
 
