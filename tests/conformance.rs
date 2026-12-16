@@ -409,3 +409,44 @@ fn union_tags_and_overload_specificity_survive_declaration_order() {
     items.reverse();
   }
 }
+
+#[test]
+fn recursive_match_arms_are_tail_positions_including_guards() {
+  expect(
+    r#"
+    enum Chain<T> { End, Link(T, Chain<T>) }
+
+    fn length<T>(xs: Chain<T>, n: i32) -> i32 {
+      match xs {
+        Chain::End => n,
+        Chain::Link(_, tail) => length(tail, n + 1),
+      }
+    }
+
+    fn first(n: i32) -> i32 {
+      return match n {
+        k if k > 0 => second(k - 1),
+        _ => 1,
+      };
+    }
+
+    fn second(n: i32) -> i32 {
+      if n < 0 { 0 } else {
+        match n {
+          0 => 2,
+          k => first(k - 1),
+        }
+      }
+    }
+
+    fn main() {
+      let mut xs: Chain<i32> = Chain::End;
+      for x in 0..15000 {
+        xs = Chain::Link(x, xs);
+      }
+      println(length(xs, 0), first(20001), second(20001));
+    }
+  "#,
+    "15000 2 1\n",
+  );
+}

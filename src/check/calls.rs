@@ -238,7 +238,7 @@ impl Builder<'_, '_> {
         outer: true,
       });
     }
-    let value = b.expr(body, ret.as_ref())?;
+    let value = b.expr_at(body, ret.as_ref(), ret.is_some())?;
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
     }

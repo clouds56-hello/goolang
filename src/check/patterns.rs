@@ -118,10 +118,11 @@ impl Builder<'_, '_> {
     expr: &Expr,
     arms: &[Arm],
     expected: Option<&Ty>,
+    tail: bool,
   ) -> Result<Value> {
     let subject = self.expr(expr, None)?;
     let result = self.new_reg();
-    let matched = self.op(Op::Bool(false));
+    let matched = (!tail).then(|| self.op(Op::Bool(false)));
     let mut ty = Ty::Never;
     let mut covered = BTreeSet::new();
     for arm in arms {
@@ -132,9 +133,13 @@ impl Builder<'_, '_> {
       if arm.guard.is_none() {
         covered.insert(test.case.clone());
       }
-      let open = self.op(Op::Unary(Unary::Not, matched));
       let case = self.case_test(subject.reg, test.case);
-      let take = self.op(Op::Binary(Binary::BitAnd, open, case));
+      let take = if let Some(matched) = matched {
+        let open = self.op(Op::Unary(Unary::Not, matched));
+        self.op(Op::Binary(Binary::BitAnd, open, case))
+      } else {
+        case
+      };
       let (code, arm_ty) = self.region(|b| {
         if let PatternKind::Bind(name) = &arm.pattern.value {
           b.bind(name, subject.clone(), false);
@@ -151,10 +156,16 @@ impl Builder<'_, '_> {
         };
         let (body, arm_ty) = b.region(|b| {
           let hint = expected.or((ty != Ty::Never).then_some(&ty));
-          let value = b.expr(&arm.body, hint)?;
+          let value = b.expr_at(&arm.body, hint, tail)?;
           if value.ty != Ty::Never {
-            b.emit(Inst::Set(result, Op::Copy(value.reg)));
-            b.emit(Inst::Set(matched, Op::Bool(true)));
+            if let Some(matched) = matched {
+              b.emit(Inst::Set(result, Op::Copy(value.reg)));
+              b.emit(Inst::Set(matched, Op::Bool(true)));
+            } else {
+              // A successful tail arm is done. Returning here also exposes
+              // recursive calls to the shared tail-call pass.
+              b.emit(Inst::Return(value.reg));
+            }
           }
           Ok(value.ty)
         })?;
@@ -178,6 +189,12 @@ impl Builder<'_, '_> {
           .help("Add an unguarded arm for the missing case or a final `_` pattern."),
       );
     }
-    Ok(Value { reg: result, ty })
+    if tail {
+      // Also reject malformed discriminants supplied through a host ABI.
+      self.emit(Inst::Trap("invalid match subject"));
+      Ok(Value::never())
+    } else {
+      Ok(Value { reg: result, ty })
+    }
   }
 }

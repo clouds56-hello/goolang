@@ -1,7 +1,12 @@
 use super::*;
 
 impl Builder<'_, '_> {
-  pub(super) fn block(&mut self, block: &Block, expected: Option<&Ty>) -> Result<Value> {
+  pub(super) fn block(
+    &mut self,
+    block: &Block,
+    expected: Option<&Ty>,
+    tail: bool,
+  ) -> Result<Value> {
     let saved = self.vars.clone();
     let mut diverges = false;
     for stmt in &block.stmts {
@@ -10,11 +15,11 @@ impl Builder<'_, '_> {
       }
       diverges = self.stmt(stmt)?;
     }
-    let result = if let Some(tail) = &block.tail {
+    let result = if let Some(expr) = &block.tail {
       if diverges {
-        return Err(tail.span.error("unreachable expression"));
+        return Err(expr.span.error("unreachable expression"));
       }
-      self.expr(tail, expected)?
+      self.expr_at(expr, expected, tail)?
     } else if diverges {
       Value::never()
     } else {
@@ -74,12 +79,14 @@ impl Builder<'_, '_> {
             .error("a lambda with inferred result needs a tail expression")
         })?;
         let val = if let Some(e) = expr {
-          self.expr(e, Some(&ty))?
+          self.expr_at(e, Some(&ty), true)?
         } else {
           let unit = self.unit();
           self.coerce(unit, Some(&ty), stmt.span)?
         };
-        self.emit(Inst::Return(val.reg));
+        if val.ty != Ty::Never {
+          self.emit(Inst::Return(val.reg));
+        }
         return Ok(true);
       }
       StmtKind::Break | StmtKind::Continue => {
@@ -97,7 +104,7 @@ impl Builder<'_, '_> {
         self.loop_region(|b| {
           let cond = b.expr(test, Some(&Ty::Bool))?;
           b.emit(Inst::If(cond.reg, vec![], vec![Inst::Break]));
-          b.block(body, Some(&Ty::Unit))?;
+          b.block(body, Some(&Ty::Unit), false)?;
           Ok(())
         })?;
       }
@@ -116,7 +123,7 @@ impl Builder<'_, '_> {
           let (elem, length) = self.sequence(&value, iter.span)?;
           self.for_elements(&value, elem, length, |b, item| {
             b.bind(var, item, false);
-            b.block(body, Some(&Ty::Unit))?;
+            b.block(body, Some(&Ty::Unit), false)?;
             Ok(())
           })?;
         }
@@ -161,7 +168,7 @@ impl Builder<'_, '_> {
       if !inclusive {
         b.emit(Inst::Set(done, Op::Binary(Binary::Eq, next, end)));
       }
-      b.block(body, Some(&Ty::Unit))?;
+      b.block(body, Some(&Ty::Unit), false)?;
       Ok(())
     })
   }
@@ -232,6 +239,7 @@ impl Builder<'_, '_> {
     yes: &Block,
     no: Option<&Expr>,
     expected: Option<&Ty>,
+    tail: bool,
   ) -> Result<Value> {
     let mut narrow = None;
     let test = if let ExprKind::Is(expr, ty) = &cond.value {
@@ -259,6 +267,7 @@ impl Builder<'_, '_> {
         } else {
           expected
         },
+        tail && no.is_some(),
       )?;
       if value.ty != Ty::Never {
         b.emit(Inst::Set(result, Op::Copy(value.reg)));
@@ -279,7 +288,11 @@ impl Builder<'_, '_> {
         b.bind(name, v, false);
       }
       let value = if let Some(e) = no {
-        b.expr(e, expected.or((yes_ty != Ty::Never).then_some(&yes_ty)))?
+        b.expr_at(
+          e,
+          expected.or((yes_ty != Ty::Never).then_some(&yes_ty)),
+          tail,
+        )?
       } else {
         b.unit()
       };

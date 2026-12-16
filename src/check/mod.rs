@@ -63,7 +63,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
     for (name, ty) in sig.bindings.iter().zip(&sig.params) {
       b.param(name, ty.clone());
     }
-    let value = b.block(sig.body, Some(&sig.result))?;
+    let value = b.block(sig.body, Some(&sig.result), true)?;
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
     }
@@ -298,6 +298,12 @@ impl<'p, 'a> Builder<'p, 'a> {
   }
 
   fn expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Result<Value> {
+    self.expr_at(expr, expected, false)
+  }
+
+  // Only propagate tail position through expressions that forward the
+  // enclosing function's result without doing any additional work.
+  fn expr_at(&mut self, expr: &Expr, expected: Option<&Ty>, tail: bool) -> Result<Value> {
     use ExprKind as E;
     let span = expr.span;
     let value = match &expr.value {
@@ -308,7 +314,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
       E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
       E::Var(ident) => self.read(ident)?,
-      E::Block(block) => self.block(block, expected)?,
+      E::Block(block) => self.block(block, expected, tail)?,
       E::Unary(Unary::Neg, e) if matches!(e.value, E::Int(2147483648)) => {
         self.value(Ty::I32, Op::Int(i32::MIN))
       }
@@ -339,8 +345,8 @@ impl<'p, 'a> Builder<'p, 'a> {
         }
       }
       E::Lambda(params, body) => self.lambda(params, body, expected, span)?,
-      E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), expected)?,
-      E::Match(subject, arms) => self.match_expr(subject, arms, expected)?,
+      E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), expected, tail)?,
+      E::Match(subject, arms) => self.match_expr(subject, arms, expected, tail)?,
       E::Is(e, ty) => self.is_type(e, ty)?.0,
       E::Try(inner) => self.propagate(inner, span)?,
       E::Variant(name, variant) => self.variant(name, variant, &[], expected, span)?,
