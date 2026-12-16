@@ -84,6 +84,11 @@ fn bundled_programs() {
     both(&root, "parity/src/math", "true\n");
     both(
         &root,
+        "decimal",
+        "[2048] 2048\n[12x] invalid digit x\n[] missing number\n[2147483648] out of range\n",
+    );
+    both(
+        &root,
         "checkout",
         "subtotal 400\nwith SAVE10 360\nwith credit 325\n",
     );

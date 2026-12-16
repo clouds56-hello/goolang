@@ -239,13 +239,20 @@ impl<'p, 'a> Builder<'p, 'a> {
                 let b = self.expr(rhs, None)?;
                 self.binary(*op, a, b, span)?
             }
-            E::Call(callee, args) => self.call(callee, args, None, span)?,
+            E::Call(callee, args) => {
+                if let E::Variant(name, variant) = &callee.value {
+                    self.variant(name, variant, args, expected, span)?
+                } else {
+                    self.call(callee, args, None, span)?
+                }
+            }
             E::Lambda(params, body) => self.lambda(params, body, expected, span)?,
             E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), expected)?,
             E::Match(subject, arms) => self.match_expr(subject, arms, expected)?,
             E::Is(e, ty) => self.is_type(e, ty)?.0,
-            E::Variant(name, variant) => self.variant(name, variant, &[], span)?,
-            E::Record(name, fields) => self.record(name, fields)?,
+            E::Try(inner) => self.propagate(inner, span)?,
+            E::Variant(name, variant) => self.variant(name, variant, &[], expected, span)?,
+            E::Record(name, fields) => self.record(name, fields, expected)?,
             E::Tuple(fields) => self.tuple(fields, expected)?,
             E::List(items) => self.list(items, expected, span)?,
             E::Field(base, name) => self.field(base, name)?,

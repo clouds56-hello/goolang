@@ -94,6 +94,7 @@ fn wasi_executes_the_rfc_examples() {
         ),
         (include_str!("../rfcs/0002-language-core.md"), "15\n"),
         (include_str!("../rfcs/0003-targets.md"), "-2\n"),
+        (include_str!("../rfcs/0004-generic-data.md"), "21\n"),
     ] {
         let code = doc
             .split("```rust\n")

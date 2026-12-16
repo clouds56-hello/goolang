@@ -30,7 +30,8 @@ impl Builder<'_, '_> {
             P::Bool(b) if *subject == Ty::Bool => Case::Bool(*b),
             P::Variant(name, variant, params) => {
                 let (ty, tag, fields) = self.variant_info(name, variant)?;
-                if ty != *subject {
+                let mut bound = crate::types::Substitution::new();
+                if !crate::types::infer(&ty, subject, &mut bound) {
                     return Err(name.span.error(format!("expected {subject}, found {ty}")));
                 }
                 if fields.len() != params.len() {
@@ -41,7 +42,12 @@ impl Builder<'_, '_> {
                     )));
                 }
                 unique(params.iter().filter(|p| p.value != "_"), "pattern binding")?;
-                bindings.extend(params.iter().zip(fields));
+                if let Ty::Enum(_, args) = subject {
+                    bound.extend(args.iter().cloned().enumerate());
+                }
+                bindings.extend(params.iter().zip(fields.iter().map(|t| {
+                    crate::types::substitute(t, &bound).expect("resolved enum arguments")
+                })));
                 Case::Tag(tag)
             }
             P::Typed(name, ty) => {
@@ -89,7 +95,7 @@ impl Builder<'_, '_> {
                 .into_iter()
                 .find(|b| !covered.contains(&Case::Bool(*b)))
                 .map(|b| b.to_string()),
-            Ty::Enum(name) => self.env.enums[name]
+            Ty::Enum(name, _) => self.env.enums[name]
                 .iter()
                 .enumerate()
                 .find(|(i, _)| !covered.contains(&Case::Tag(*i)))

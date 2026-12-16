@@ -108,16 +108,40 @@ impl<'s> Parser<'s> {
         Ok((name, self.ty()?))
     }
 
+    fn angle_list<T>(&mut self, mut parse: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
+        if !self.eat("<") {
+            return Ok(Vec::new());
+        }
+        let mut args = vec![parse(self)?];
+        while self.eat(",") && !self.text().starts_with('>') {
+            args.push(parse(self)?);
+        }
+        // In a type argument list a closing angle can be immediately
+        // followed by another angle or by a binding's equals sign.
+        if matches!(self.text(), ">>" | ">=") {
+            let span = self.span();
+            let rest = Span {
+                start: span.start + 1,
+                ..span
+            }
+            .at(Token::Text(&self.text()[1..]));
+            self.tokens[self.pos] = Span {
+                end: span.start + 1,
+                ..span
+            }
+            .at(Token::Text(">"));
+            self.tokens.insert(self.pos + 1, rest);
+        }
+        self.expect(">")?;
+        Ok(args)
+    }
+
     fn item(&mut self) -> Result<Item> {
         let public = self.eat("pub");
         let multi = self.eat("multi");
         let (name, kind) = if self.eat("fn") {
             let name = self.ident()?;
-            let generics = if self.eat("<") {
-                self.comma_list(">", Self::ident)?
-            } else {
-                Vec::new()
-            };
+            let generics = self.angle_list(Self::ident)?;
             self.expect("(")?;
             let params = self.comma_list(")", Self::param)?;
             let result = if self.eat("->") {
@@ -146,10 +170,15 @@ impl<'s> Parser<'s> {
             (name, ItemKind::Alias(ty))
         } else if self.eat("struct") {
             let name = self.ident()?;
+            let generics = self.angle_list(Self::ident)?;
             self.expect("{")?;
-            (name, ItemKind::Struct(self.comma_list("}", Self::param)?))
+            (
+                name,
+                ItemKind::Struct(generics, self.comma_list("}", Self::param)?),
+            )
         } else if self.eat("enum") {
             let name = self.ident()?;
+            let generics = self.angle_list(Self::ident)?;
             self.expect("{")?;
             let variants = self.comma_list("}", |p| {
                 let variant = p.ident()?;
@@ -160,7 +189,7 @@ impl<'s> Parser<'s> {
                 };
                 Ok((variant, fields))
             })?;
-            (name, ItemKind::Enum(variants))
+            (name, ItemKind::Enum(generics, variants))
         } else if self.eat("const") {
             let (name, ty) = self.param()?;
             self.expect("=")?;
@@ -205,7 +234,7 @@ impl<'s> Parser<'s> {
                 TypeKind::Tuple(params)
             }
         } else {
-            TypeKind::Named(self.ident()?.value)
+            TypeKind::Named(self.ident()?.value, self.angle_list(Self::ty)?)
         };
         Ok(self.since(start).at(kind))
     }
@@ -330,6 +359,8 @@ impl<'s> Parser<'s> {
             loop {
                 let kind = if p.eat("(") {
                     ExprKind::Call(Box::new(lhs), p.comma_list(")", Self::expr)?)
+                } else if p.eat("?") {
+                    ExprKind::Try(Box::new(lhs))
                 } else if p.eat("[") {
                     let index = p.expr()?;
                     p.expect("]")?;
@@ -590,6 +621,7 @@ mod tests {
             include_str!("../rfcs/0001-package-compilation.md"),
             include_str!("../rfcs/0002-language-core.md"),
             include_str!("../rfcs/0003-targets.md"),
+            include_str!("../rfcs/0004-generic-data.md"),
         ] {
             for block in rfc.split("```rust\n").skip(1) {
                 let source = block.split("```").next().unwrap();

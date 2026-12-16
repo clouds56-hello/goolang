@@ -45,7 +45,30 @@ pub(crate) fn unique<'a>(names: impl IntoIterator<Item = &'a Ident>, what: &str)
 
 fn resolve_type(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> Result<Ty> {
     Ok(match &ty.value {
-        TypeKind::Named(name) => named(name, ty.span)?,
+        TypeKind::Named(name, params) => {
+            let mut template = named(name, ty.span)?;
+            let slots = match &template {
+                Ty::Struct(_, args) | Ty::Enum(_, args) if template.has_param() => args.len(),
+                _ => 0,
+            };
+            if params.len() != slots {
+                return Err(ty.span.error(format!(
+                    "`{name}` expects {slots} type arguments, found {}",
+                    params.len()
+                )));
+            }
+            if slots > 0 {
+                let args = params
+                    .iter()
+                    .map(|t| resolve_type(t, named))
+                    .collect::<Result<Vec<_>>>()?;
+                match &mut template {
+                    Ty::Struct(_, ts) | Ty::Enum(_, ts) => *ts = args,
+                    _ => unreachable!(),
+                }
+            }
+            template
+        }
         TypeKind::Tuple(fields) => Ty::tuple(
             fields
                 .iter()
@@ -121,6 +144,14 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
             ("i32".into(), Ty::I32),
             ("bool".into(), Ty::Bool),
             ("str".into(), Ty::Str),
+            (
+                "Option".into(),
+                Ty::Enum("Option".into(), vec![Ty::Param(0)]),
+            ),
+            (
+                "Result".into(),
+                Ty::Enum("Result".into(), vec![Ty::Param(0), Ty::Param(1)]),
+            ),
         ]),
         aliases: BTreeMap::new(),
         stack: vec![],
@@ -146,11 +177,17 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
             ItemKind::Alias(ty) => {
                 names.aliases.insert(name, ty);
             }
-            ItemKind::Enum(_) => {
-                names.known.insert(name.clone(), Ty::Enum(name.clone()));
+            ItemKind::Enum(params, _) => {
+                names.known.insert(
+                    name.clone(),
+                    Ty::Enum(name.clone(), (0..params.len()).map(Ty::Param).collect()),
+                );
             }
-            ItemKind::Struct(_) => {
-                names.known.insert(name.clone(), Ty::Struct(name.clone()));
+            ItemKind::Struct(params, _) => {
+                names.known.insert(
+                    name.clone(),
+                    Ty::Struct(name.clone(), (0..params.len()).map(Ty::Param).collect()),
+                );
             }
             _ => (),
         }
@@ -161,7 +198,19 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     let mut env = Environment {
         types: names.known,
         structs: BTreeMap::new(),
-        enums: BTreeMap::new(),
+        enums: BTreeMap::from([
+            (
+                "Option".into(),
+                vec![("Some".into(), vec![Ty::Param(0)]), ("None".into(), vec![])],
+            ),
+            (
+                "Result".into(),
+                vec![
+                    ("Ok".into(), vec![Ty::Param(0)]),
+                    ("Err".into(), vec![Ty::Param(1)]),
+                ],
+            ),
+        ]),
         constants: BTreeMap::new(),
         functions: vec![],
         by_name: BTreeMap::new(),
@@ -172,15 +221,17 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
         let mut signatures = vec![];
         for item in items {
             match &item.kind {
-                ItemKind::Struct(fields) => {
+                ItemKind::Struct(params, fields) => {
+                    env.check_generics(params)?;
                     unique(fields.iter().map(|(n, _)| n), "field")?;
                     let fields = fields
                         .iter()
-                        .map(|(n, t)| Ok((n.value.clone(), env.ty(t, &[])?)))
+                        .map(|(n, t)| Ok((n.value.clone(), env.ty(t, params)?)))
                         .collect::<Result<_>>()?;
                     env.structs.insert(name.into(), fields);
                 }
-                ItemKind::Enum(variants) => {
+                ItemKind::Enum(params, variants) => {
+                    env.check_generics(params)?;
                     if variants.is_empty() {
                         return Err(item.name.span.error("an enum needs at least one variant"));
                     }
@@ -190,7 +241,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
                         .map(|(n, fields)| {
                             let fields = fields
                                 .iter()
-                                .map(|t| env.ty(t, &[]))
+                                .map(|t| env.ty(t, params))
                                 .collect::<Result<_>>()?;
                             Ok((n.value.clone(), fields))
                         })
@@ -217,15 +268,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
                             .error(format!("reserved host export name `{name}`")));
                     }
                     unique(params.iter().map(|(n, _)| n), "parameter")?;
-                    unique(generics, "type parameter")?;
-                    for g in generics {
-                        if env.types.contains_key(&g.value) {
-                            return Err(g.span.error(format!(
-                                "type parameter `{}` shadows a package type",
-                                g.value
-                            )));
-                        }
-                    }
+                    env.check_generics(generics)?;
                     let signature = Signature {
                         name: &item.name,
                         public: item.public,
@@ -279,6 +322,19 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
 }
 
 impl Environment<'_> {
+    fn check_generics(&self, generics: &[Ident]) -> Result<()> {
+        unique(generics, "type parameter")?;
+        for g in generics {
+            if self.types.contains_key(&g.value) {
+                return Err(g.span.error(format!(
+                    "type parameter `{}` shadows a package type",
+                    g.value
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn ty(&self, ty: &Type, generics: &[Ident]) -> Result<Ty> {
         resolve_type(ty, &mut |name, span| {
             if let Some(i) = generics.iter().position(|g| g.value == name) {

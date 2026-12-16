@@ -1,0 +1,13 @@
+enum ParseError {
+    Empty,
+    Invalid(str),
+    Overflow,
+}
+
+fn describe(error: ParseError) -> str {
+    match error {
+        ParseError::Empty => "missing number",
+        ParseError::Invalid(ch) => "invalid digit " + ch,
+        ParseError::Overflow => "out of range",
+    }
+}

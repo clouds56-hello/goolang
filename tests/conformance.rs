@@ -260,3 +260,46 @@ fn generated_signed_arithmetic_matches_a_rust_oracle() {
     source.push('}');
     expect(&source, &expected);
 }
+
+#[test]
+fn generic_data_and_typed_failures() {
+    expect(
+        r#"
+        enum Tree<T> { Leaf(T), Branch(Tree<T>, Tree<T>) }
+        fn first<T>(root: Tree<T>) -> T {
+            match root {
+                Tree::Leaf(item) => item,
+                Tree::Branch(left, _) => first(left),
+            }
+        }
+        fn find(xs: [str], i: i32) -> Option<str> {
+            let word = xs.get(i)?;
+            word.get(1)
+        }
+        fn show(x: Option<str>) -> str {
+            match x { Option::Some(s) => s, Option::None => "-" }
+        }
+        fn reciprocal(n: i32) -> Result<i32, str> {
+            if n == 0 { Result::Err("zero") } else { Result::Ok(100 / n) }
+        }
+        fn describe(n: i32) -> Result<str, str> {
+            let x = reciprocal(n)?;
+            print("ok ");
+            Result::Ok(str(x))
+        }
+        fn main() {
+            let tree = Tree::Branch(Tree::Leaf("left"), Tree::Leaf("right"));
+            println(first(tree));
+            let xs = ["猫🐟", "a"];
+            println(show(find(xs, 0)), show(find(xs, 1)), show(find(xs, -1)), show(find(xs, 2)));
+            for n in [0, 10] {
+                match describe(n) {
+                    Result::Ok(s) => println(s),
+                    Result::Err(e) => println("error", e),
+                }
+            }
+        }
+    "#,
+        "left\n🐟 - - -\nerror zero\nok 10\n",
+    );
+}

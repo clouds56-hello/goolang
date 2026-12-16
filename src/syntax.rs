@@ -30,14 +30,14 @@ pub enum ItemKind {
         body: Block,
     },
     Alias(Type),
-    Struct(Vec<(Ident, Type)>),
-    Enum(Vec<(Ident, Vec<Type>)>),
+    Struct(Vec<Ident>, Vec<(Ident, Type)>),
+    Enum(Vec<Ident>, Vec<(Ident, Vec<Type>)>),
     Const(Type, Expr),
 }
 
 #[derive(Clone, Debug)]
 pub enum TypeKind {
-    Named(String),
+    Named(String, Vec<Type>),
     List(Box<Type>),
     Tuple(Vec<Type>),
     Union(Vec<Type>),
@@ -123,6 +123,7 @@ pub enum ExprKind {
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Is(Box<Expr>, Type),
+    Try(Box<Expr>),
 }
 
 #[derive(Clone, Debug)]

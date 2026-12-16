@@ -3,49 +3,7 @@ use crate::{resolve::unique, types::format_types};
 
 mod builtins;
 
-/// Type parameters are checked once. Both backends use a uniform value
-/// representation, so generic calls only need compile-time substitution.
-type Substitution = BTreeMap<usize, Ty>;
-
-fn substitute(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
-    Some(match ty {
-        Ty::Param(i) => bindings.get(i)?.clone(),
-        Ty::List(elem) => Ty::list(substitute(elem, bindings)?),
-        Ty::Tuple(fields) => Ty::tuple(
-            fields
-                .iter()
-                .map(|t| substitute(t, bindings))
-                .collect::<Option<_>>()?,
-        ),
-        Ty::Function(args, ret) => Ty::function(
-            args.iter()
-                .map(|t| substitute(t, bindings))
-                .collect::<Option<_>>()?,
-            substitute(ret, bindings)?,
-        ),
-        ty => ty.clone(),
-    })
-}
-
-fn infer(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bool {
-    match (formal, actual) {
-        (Ty::Param(i), actual) => bindings.entry(*i).or_insert_with(|| actual.clone()) == actual,
-        (Ty::List(formal), Ty::List(actual)) => infer(formal, actual, bindings),
-        (Ty::Function(args, output), Ty::Function(values, result)) => {
-            args.len() == values.len()
-                && args.iter().zip(values).all(|(f, a)| infer(f, a, bindings))
-                && infer(output, result, bindings)
-        }
-        (Ty::Tuple(fields), Ty::Tuple(values)) => {
-            fields.len() == values.len()
-                && fields
-                    .iter()
-                    .zip(values)
-                    .all(|(f, a)| infer(f, a, bindings))
-        }
-        (f, a) => f == a,
-    }
-}
+use crate::types::{Substitution, infer, substitute};
 
 struct Candidate {
     id: usize,
@@ -82,9 +40,6 @@ impl Builder<'_, '_> {
             {
                 prefix = Some(self.expr(base, None)?);
                 Some(name)
-            }
-            ExprKind::Variant(ty, variant) if prefix.is_none() => {
-                return self.variant(ty, variant, args, span);
             }
             _ => None,
         };

@@ -9,6 +9,7 @@ impl Builder<'_, '_> {
                 | "str"
                 | "assert"
                 | "len"
+                | "get"
                 | "map"
                 | "filter"
                 | "fold"
@@ -46,7 +47,7 @@ impl Builder<'_, '_> {
             return Ok(self.unit());
         }
         let count = match name {
-            "map" | "filter" | "any" | "all" | "append" => 2,
+            "get" | "map" | "filter" | "any" | "all" | "append" => 2,
             "fold" => 3,
             _ => 1,
         };
@@ -119,6 +120,29 @@ impl Builder<'_, '_> {
     fn collection(&mut self, name: &str, seq: Value, args: &[Expr], span: Span) -> Result<Value> {
         let (elem, len) = self.sequence(&seq, span)?;
         match name {
+            "get" => {
+                let idx = self.expr(&args[0], Some(&Ty::I32))?.reg;
+                let zero = self.op(Op::Int(0));
+                let nonnegative = self.op(Op::Binary(Binary::Ge, idx, zero));
+                let below = self.op(Op::Binary(Binary::Lt, idx, len));
+                let valid = self.op(Op::Binary(Binary::BitAnd, nonnegative, below));
+                let reg = self.new_reg();
+                let (some, _) = self.region(|b| {
+                    let value = b.element(&seq, elem.clone(), idx);
+                    b.emit(Inst::Set(reg, Op::Pack(vec![zero, value.reg])));
+                    Ok(())
+                })?;
+                let one = self.op(Op::Int(1));
+                self.emit(Inst::If(
+                    valid,
+                    some,
+                    vec![Inst::Set(reg, Op::Pack(vec![one]))],
+                ));
+                Ok(Value {
+                    reg,
+                    ty: Ty::Enum("Option".into(), vec![elem]),
+                })
+            }
             "map" | "filter" => {
                 let predicate = name == "filter";
                 let (func, out) = self.callback(

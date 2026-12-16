@@ -12,6 +12,7 @@ fn check_all_rfc_packages() {
         include_str!("../rfcs/0001-package-compilation.md"),
         include_str!("../rfcs/0002-language-core.md"),
         include_str!("../rfcs/0003-targets.md"),
+        include_str!("../rfcs/0004-generic-data.md"),
     ] {
         let mut pkg = Package::single("");
         pkg.sources = doc
@@ -145,5 +146,80 @@ fn reject_errors_in_unused_functions_and_local_scopes() {
             "{source}\n{}",
             pkg.render(&error)
         );
+    }
+}
+
+#[test]
+fn type_arguments_and_propagation_must_be_consistent() {
+    for (source, error) in [
+        ("fn f(x: Option) {}", "expects 1 type arguments"),
+        ("fn f(x: Result<i32>) {}", "expects 2 type arguments"),
+        ("fn f(x: i32<bool>) {}", "expects 0 type arguments"),
+        ("struct A<T, T> { x: T }", "duplicate type parameter"),
+        (
+            "struct Pair<T> { x: T, y: T } fn f() { Pair { x: true, y: 1 }; }",
+            "expected bool",
+        ),
+        (
+            "fn f() { let x = Option::None; }",
+            "cannot infer all type arguments",
+        ),
+        (
+            "fn f() -> Result<i32, bool> { Result::Err(1) }",
+            "expected bool",
+        ),
+        ("fn f() { let _ = 1?; }", "requires an Option or Result"),
+        (
+            "fn f(x: Option<i32>) -> i32 { x? }",
+            "requires an Option or Result",
+        ),
+        (
+            "fn f(x: Result<i32, str>) -> Result<i32, i32> { Result::Ok(x?) }",
+            "cannot propagate",
+        ),
+        (
+            "fn f(x: Option<i32>) -> Result<i32, bool> { Result::Ok(x?) }",
+            "cannot propagate",
+        ),
+        (
+            "enum User<T> { Some(T) } fn f(x: User<i32>) -> User<i32> { User::Some(x?) }",
+            "cannot propagate",
+        ),
+        (
+            "type X = Option<i32>; fn f(x: Option<bool>) { match x { X::Some(i) => (), _ => () } }",
+            "expected Option<bool>",
+        ),
+    ] {
+        let e = Package::single(source).check().expect_err(source);
+        assert!(e.message.contains(error), "{source}: {e}");
+    }
+}
+
+#[test]
+fn generic_types_resolve_across_the_package() {
+    let mut pkg = Package::single(
+        "
+        type Nested = Option<Pair<i32>>;
+        fn main() {
+            let field: Nested = Option::Some(Pair { a: 1, b: 2 });
+            let v: Option<Option<i32>>=Option::Some(Option::None);
+            let check: Option<i32>=Option::Some(8 >> 2);
+            println(first(field));
+        }
+    ",
+    );
+    pkg.sources.push(Source {
+        path: "pair.goo".into(),
+        text: "
+        fn first(x: Nested) -> i32 {
+            match x { Option::Some(p) => p.a, Option::None => -1 }
+        }
+        struct Pair<T> { a: T, b: T }
+    "
+        .into(),
+    });
+    for _ in 0..2 {
+        pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+        pkg.sources.reverse();
     }
 }
