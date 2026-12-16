@@ -1,6 +1,6 @@
 # RFC 0016 · Nested match patterns
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Expressions and data](0002-language-core.md), [generic data](0004-generic-data.md), [destructuring](0015-destructuring.md)
 
@@ -64,3 +64,7 @@ Existing patterns retain their bindings, source order and guard semantics. This 
 ## Verification
 
 Run the guide on both targets. Check variant-specific payload layouts, combinations of booleans, nested union tags, recursive data, closure captures and effects in guards. Compare checker coverage with an independent enumeration of small finite domains. Test malformed, redundant and incomplete arms, stress limits, and package permutations.
+
+## Decision and evidence
+
+Use field paths to keep variants distinct and avoid expanding fields that no arm inspects. The checker uses an explicit stack and a budget of four million analysis steps for each match. The [analysis tests](../tests/patterns.rs) compare all 512 subsets of boolean pair patterns with enumerated values. They also check missing examples, a 1,500-field tuple and a match that exceeds the work limit. The [execution tests](../tests/conformance/patterns.rs) run the guide, check guards and closures, and consume a 20,001-element recursive value on both targets.

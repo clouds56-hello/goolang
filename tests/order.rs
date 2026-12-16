@@ -37,6 +37,14 @@ fn permuting_declarations_preserves_every_artifact() {
     "type Value = str | Count;",
     "struct Boxed<T> { value: T }",
     "enum Reading { Missing, Present(Boxed<Value>) }",
+    r#"pub fn reading_code(x: Reading) -> i32 {
+      match x {
+        Reading::Present(Boxed { value: (0: Count) }) => -1,
+        Reading::Present(Boxed { value: (s: str) }) => score(s),
+        Reading::Present(Boxed { value: (n: Count) }) => score(n),
+        Reading::Missing => 0,
+      }
+    }"#,
     "fn odd(n: Count) -> bool { n > 0 && even(n - 1) }",
     "multi fn score(s: str) -> Score { s.len() }",
     "multi fn score(n: Count) -> Score { n }",

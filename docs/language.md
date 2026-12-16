@@ -174,7 +174,8 @@ enum Shape { Dot(Point), Square(i32) }
 
 fn area(shape: Shape) -> i32 {
   match shape {
-    Shape::Dot(_) => 0,
+    Shape::Dot(Point { .. }) => 0,
+    Shape::Square(0) => 0,
     Shape::Square(side) if side > 0 => side * side,
     Shape::Square(_) => 0,
   }
@@ -187,7 +188,11 @@ fn main() {
 }
 ```
 
-`match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. Tuples and structs can be unpacked directly or inside selected cases, as in `Option::Some((name, _)) => name`. A guard runs after binding the pattern. Only unguarded arms count toward exhaustive coverage. For an integer or string use a final binding or `_` to cover the remaining inputs. The checker rejects unreachable arms. Parenthesize a struct literal immediately before a condition's opening brace.
+`match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. Tuples and structs can be unpacked directly or inside selected cases, as in `Option::Some((name, _)) => name`. A guard runs after binding the pattern. Parenthesize a struct literal immediately before a condition's opening brace.
+
+Patterns can test individual fields. In `Option::Some((true, n))` the compiler checks for `Some`, tests the first tuple element and binds `n` to the second. A [complete example](../rfcs/0016-nested-matches.md) combines nested variants with struct patterns. In a union, `true: bool` selects a boolean member and tests its value. Use parentheses around the typed pattern to make a field selection clear, as in `Row { data: (n: int), .. }`.
+
+Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For integers, strings and other open sets of values, include a binding or `_` to cover the remaining inputs.
 
 ## Unions and overloads
 
@@ -314,4 +319,4 @@ Run `goo test` for both targets, `goo test -t wasm` for one, or `goo test --filt
 
 ## Implementation limits
 
-The prototype diagnoses very deep syntax and expression trees at 64 levels. Expanded types have a depth limit of 128 and a size limit of 16,384 type nodes. The compiler limits computed scalar data to 16 MiB per value and 64 MiB total per package. These limits concern the expanded values. A long chain of simple aliases works independently of declaration order. See [runtime limits](targets.md) for memory and recursion behavior.
+The prototype diagnoses very deep syntax and expression trees at 64 levels. Expanded types have a depth limit of 128 and a size limit of 16,384 type nodes. The compiler checks up to four million steps of pattern coverage per match. Splitting a complex match by field reduces the number of combinations. The compiler limits computed scalar data to 16 MiB per value and 64 MiB total per package. These limits concern the expanded values. A long chain of simple aliases works independently of declaration order. See [runtime limits](targets.md) for memory and recursion behavior.

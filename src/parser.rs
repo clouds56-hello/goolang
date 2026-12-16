@@ -577,7 +577,7 @@ impl<'s> Parser<'s> {
         let subject = self.expr_bp(0, false)?;
         self.expect("{")?;
         let arms = self.comma_list("}", |p| {
-          let pattern = p.pattern()?;
+          let pattern = p.typed_pattern(true)?;
           let guard = if p.eat("if") {
             Some(p.expr_bp(0, false)?)
           } else {
@@ -636,9 +636,13 @@ impl<'s> Parser<'s> {
   }
 
   fn pattern(&mut self) -> Result<Pattern> {
+    self.typed_pattern(false)
+  }
+
+  fn typed_pattern(&mut self, before_arm: bool) -> Result<Pattern> {
     let pat = self.binding_pattern()?;
     if self.eat(":") {
-      let ty = self.ty_before_arm(true)?;
+      let ty = self.ty_before_arm(before_arm)?;
       return Ok(
         pat
           .span

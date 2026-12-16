@@ -34,6 +34,8 @@ Use `--offline` with a populated Cargo cache. Set `GOO_PYTHON` for a custom test
 4. The [linker](../src/link.rs) retains functions reachable from exports and the entry point. Test mode selects only the matching tests as roots. The [tail-call pass](../src/link/tail.rs) rewrites eligible recursive calls into loops and preserves argument values through parallel assignment. The [local allocation pass](../src/link/locals.rs) reuses slots for temporaries with disjoint lifetimes, keeping loop inputs live across each iteration.
 5. The [WebAssembly emitter](../src/wasm/mod.rs) selects runtime helpers, lays out static data, and encodes functions and exports. The [CPython emitter](../src/python.rs) assembles versioned instructions and serializes the module as a standalone `.pyc`. See the [target guide](targets.md) for host interfaces and limits.
 
+The [pattern checker](../src/check/patterns.rs) records tests and bindings as paths through fields. It tests variants before reading any payloads. The [coverage analysis](../src/check/patterns/coverage.rs) specializes earlier unguarded arms one field at a time. A row with no tests left covers every remaining possibility. If no row remains, the choices leading to that point describe a missing case. Untested recursive fields stay opaque.
+
 Register 0 stores the closure environment. Arguments start at 1, followed by temporaries. An instruction consumes registers whose values were already evaluated. A read of a mutable binding takes a snapshot before any later operand executes. This keeps source evaluation order independent of each target's stack convention.
 
 ## Using the Rust library
@@ -57,13 +59,14 @@ Use `Package::single` for in-memory source. `Package::test_suite` takes a name s
 | Suite | Evidence |
 | --- | --- |
 | [Scalar semantics](../runtime/src/scalar/tests.rs) | Numeric comparisons, checked conversions, display, and operation signatures |
+| [Pattern analysis](../tests/patterns.rs) and [execution](../tests/conformance/patterns.rs) | 512 sets of boolean patterns, missing examples, typed payloads, recursive values and guard effects |
 | [Destructuring](../tests/conformance/destructuring.rs) | Nested patterns, generic structs, fresh loop bindings, captures and guarded payloads |
 | [Collection display](../tests/conformance/display.rs) | Quoting, effects, nested unions, deterministic ordering and 10,000 formatted pairs |
 | [Sequence conformance](../tests/conformance/sequences.rs) | Extreme ranges, buffer sharing, UTF-8 slicing, evaluation order and strict bounds |
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
 | [Primitive conformance](../tests/conformance/primitives.rs) | Mixed arithmetic, 12,798 complex results, bytes, singleton narrowing, guard exits and runtime failures |
 | [Frontend](../tests/check.rs) | Package order, cycles, type errors, inference, narrowing, duplicate locations and expansion limits |
-| [Package order](../tests/order.rs) | 64 permutations of 35 declarations produce identical application and test artifacts across four binary formats |
+| [Package order](../tests/order.rs) | 64 permutations of 36 declarations produce identical application and test artifacts across four binary formats |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
 | [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |

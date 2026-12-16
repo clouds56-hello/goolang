@@ -1,10 +1,12 @@
 use super::*;
 use crate::resolve::unique;
-use std::collections::BTreeSet;
+use crate::types::{Substitution, infer, substitute};
+
+mod coverage;
+use coverage::Coverage;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Case {
-  All,
   Tag(usize),
   Bool(bool),
   Int(i32),
@@ -26,9 +28,33 @@ fn literal_case(value: &Constant) -> Case {
   })
 }
 
-struct PatternTest<'a> {
+// Paths are physical field indices. Tagged values reserve index zero for
+// their discriminant. A test of that discriminant always precedes tests
+// on the payload, regardless of the order of fields in a struct pattern.
+struct Test {
+  path: Vec<u32>,
   case: Case,
-  bindings: Vec<(&'a Pattern, Ty)>,
+  // Zero denotes an open domain such as integers or strings.
+  choices: usize,
+}
+
+struct Local<'a> {
+  path: Vec<u32>,
+  name: &'a Ident,
+  mutable: bool,
+  ty: Ty,
+}
+
+struct Checked<'a> {
+  conditional: bool,
+  tests: Vec<Test>,
+  locals: Vec<Local<'a>>,
+}
+
+fn child(path: &[u32], index: usize) -> Vec<u32> {
+  let mut projection = path.to_vec();
+  projection.push(index as u32);
+  projection
 }
 
 // Names have to be unique across the entire pattern, even across
@@ -60,26 +86,46 @@ fn check_names(pattern: &Pattern) -> Result<()> {
 }
 
 impl Builder<'_, '_> {
-  pub(super) fn bind_pattern(&mut self, pattern: &Pattern, value: Value) -> Result<()> {
+  fn check_pattern<'a>(
+    &self,
+    subject: &Ty,
+    pattern: &'a Pattern,
+    conditional: bool,
+  ) -> Result<Checked<'a>> {
     check_names(pattern)?;
-    self.unpack(pattern, value)
+    let mut plan = Checked {
+      conditional,
+      tests: Vec::new(),
+      locals: Vec::new(),
+    };
+    self.collect_pattern(&mut plan, &[], subject, pattern)?;
+    Ok(plan)
   }
 
-  // A binding only projects fields guaranteed to exist. Values that
-  // need a tag test are handled by the enclosing match first.
-  fn unpack(&mut self, pattern: &Pattern, mut value: Value) -> Result<()> {
+  fn collect_pattern<'a>(
+    &self,
+    plan: &mut Checked<'a>,
+    path: &[u32],
+    subject: &Ty,
+    pattern: &'a Pattern,
+  ) -> Result<()> {
     use PatternKind as P;
-    match &pattern.value {
+    let case = match &pattern.value {
       P::Bind(name, mutable) => {
-        if *mutable {
-          value.reg = self.op(Op::Copy(value.reg));
+        if name.value != "_" {
+          plan.locals.push(Local {
+            path: path.to_vec(),
+            name,
+            mutable: *mutable,
+            ty: subject.clone(),
+          });
         }
-        self.bind(name, value, *mutable);
+        return Ok(());
       }
       P::Tuple(patterns) => {
-        let fields = match value.ty {
+        let fields: &[Ty] = match subject {
           Ty::Tuple(fields) => fields,
-          Ty::Unit => Vec::new(),
+          Ty::Unit => &[],
           other => {
             return Err(
               pattern
@@ -97,24 +143,24 @@ impl Builder<'_, '_> {
           )));
         }
         for (i, (part, ty)) in patterns.iter().zip(fields).enumerate() {
-          let field = self.value(ty, Op::Field(value.reg, i as u32));
-          self.unpack(part, field)?;
+          self.collect_pattern(plan, &child(path, i), ty, part)?;
         }
+        return Ok(());
       }
       P::Struct { name, fields, rest } => {
         let Some(template @ Ty::Struct(key, _)) = self.env.types.get(&name.value) else {
           return Err(name.span.error(format!("unknown struct `{}`", name.value)));
         };
-        if !crate::types::infer(template, &value.ty, &mut crate::types::Substitution::new()) {
+        if !infer(template, subject, &mut Substitution::new()) {
           return Err(
             name
               .span
-              .error(format!("pattern for {template} cannot unpack {}", value.ty)),
+              .error(format!("pattern for {template} cannot unpack {subject}")),
           );
         }
         for (field, part) in fields {
-          let projected = self.project_field(&value, field)?;
-          self.unpack(part, projected)?;
+          let (i, ty) = self.field_info(subject, field)?;
+          self.collect_pattern(plan, &child(path, i), &ty, part)?;
         }
         if !rest
           && let Some((missing, _)) = self.env.structs[key]
@@ -128,8 +174,9 @@ impl Builder<'_, '_> {
               .help("Include all fields or end the pattern with `..`."),
           );
         }
+        return Ok(());
       }
-      _ => {
+      _ if !plan.conditional => {
         return Err(
           pattern
             .span
@@ -137,20 +184,64 @@ impl Builder<'_, '_> {
             .help("Use a match expression to handle the other cases."),
         );
       }
-    }
-    Ok(())
-  }
-
-  fn pattern<'a>(&self, subject: &Ty, pattern: &'a Pattern) -> Result<PatternTest<'a>> {
-    use PatternKind as P;
-    let mut bindings = vec![];
-    let case = match &pattern.value {
-      P::Bind(..) | P::Tuple(_) | P::Struct { .. } => Case::All,
+      P::Variant(name, variant, params) => {
+        let (ty, tag, fields) = self.variant_info(name, variant)?;
+        let mut bound = Substitution::new();
+        if !infer(&ty, subject, &mut bound) {
+          return Err(name.span.error(format!("expected {subject}, found {ty}")));
+        }
+        if fields.len() != params.len() {
+          return Err(pattern.span.error(format!(
+            "expected {} {} for `{}`, found {}",
+            fields.len(),
+            if fields.len() == 1 {
+              "binding"
+            } else {
+              "bindings"
+            },
+            variant.value,
+            params.len()
+          )));
+        }
+        let Ty::Enum(key, args) = subject else {
+          unreachable!()
+        };
+        bound.extend(args.iter().cloned().enumerate());
+        plan.tests.push(Test {
+          path: path.to_vec(),
+          case: Case::Tag(tag),
+          choices: self.env.enums[key].len(),
+        });
+        for (i, (param, field)) in params.iter().zip(&fields).enumerate() {
+          let ty = substitute(field, &bound, param.span)?
+            .ok_or_else(|| param.span.error("unresolved enum arguments"))?;
+          self.collect_pattern(plan, &child(path, i + 1), &ty, param)?;
+        }
+        return Ok(());
+      }
+      P::Typed(part, ty) => {
+        let Ty::Union(members) = subject else {
+          return Err(ty.span.error("a typed pattern requires a union value"));
+        };
+        let member = self.ty(ty)?;
+        let Some(tag) = members.iter().position(|t| *t == member) else {
+          return Err(
+            ty.span
+              .error(format!("{member} is not a member of {subject}")),
+          );
+        };
+        plan.tests.push(Test {
+          path: path.to_vec(),
+          case: Case::Tag(tag),
+          choices: members.len(),
+        });
+        return self.collect_pattern(plan, &child(path, 1), &member, part);
+      }
       P::Int(n) if *subject == Ty::I32 => Case::Int(
         i32::try_from(*n).map_err(|_| pattern.span.error("integer outside the i32 range"))?,
       ),
       P::Int(n) if *subject == Ty::Int => Case::Literal(Constant::Int((*n).into())),
-      P::Literal(Constant::None) if *subject == Ty::NoneType => Case::All,
+      P::Literal(Constant::None) if *subject == Ty::NoneType => return Ok(()),
       P::Literal(Constant::None) if let Ty::Union(members) = subject => {
         Case::Tag(members.binary_search(&Ty::NoneType).map_err(|_| {
           pattern
@@ -161,43 +252,6 @@ impl Builder<'_, '_> {
       P::Literal(value) if subject.scalar() == Some(value.kind()) => literal_case(value),
       P::Str(s) if *subject == Ty::Str => Case::Str(s.clone()),
       P::Bool(b) if *subject == Ty::Bool => Case::Bool(*b),
-      P::Variant(name, variant, params) => {
-        let (ty, tag, fields) = self.variant_info(name, variant)?;
-        let mut bound = crate::types::Substitution::new();
-        if !crate::types::infer(&ty, subject, &mut bound) {
-          return Err(name.span.error(format!("expected {subject}, found {ty}")));
-        }
-        if fields.len() != params.len() {
-          return Err(pattern.span.error(format!(
-            "expected {} bindings for `{}`",
-            fields.len(),
-            variant.value
-          )));
-        }
-        if let Ty::Enum(_, args) = subject {
-          bound.extend(args.iter().cloned().enumerate());
-        }
-        for (param, field) in params.iter().zip(&fields) {
-          let ty = crate::types::substitute(field, &bound, param.span)?
-            .ok_or_else(|| param.span.error("unresolved enum arguments"))?;
-          bindings.push((param, ty));
-        }
-        Case::Tag(tag)
-      }
-      P::Typed(name, ty) => {
-        let Ty::Union(members) = subject else {
-          return Err(ty.span.error("a typed pattern requires a union value"));
-        };
-        let member = self.ty(ty)?;
-        let Some(i) = members.iter().position(|t| *t == member) else {
-          return Err(
-            ty.span
-              .error(format!("{member} is not a member of {subject}")),
-          );
-        };
-        bindings.push((name.as_ref(), member));
-        Case::Tag(i)
-      }
       _ => {
         return Err(
           pattern
@@ -206,12 +260,61 @@ impl Builder<'_, '_> {
         );
       }
     };
-    Ok(PatternTest { case, bindings })
+    let choices = match subject {
+      Ty::Bool => 2,
+      Ty::Union(members) => members.len(),
+      _ => 0,
+    };
+    plan.tests.push(Test {
+      path: path.to_vec(),
+      case,
+      choices,
+    });
+    Ok(())
+  }
+
+  pub(super) fn bind_pattern(&mut self, pattern: &Pattern, value: Value) -> Result<()> {
+    let checked = self.check_pattern(&value.ty, pattern, false)?;
+    self.bind_locals(value.reg, checked.locals, &mut BTreeMap::new());
+    Ok(())
+  }
+
+  fn project_path(
+    &mut self,
+    root: Reg,
+    path: &[u32],
+    fields: &mut BTreeMap<(Reg, u32), Reg>,
+  ) -> Reg {
+    path.iter().fold(root, |base, &i| {
+      *fields
+        .entry((base, i))
+        .or_insert_with(|| self.op(Op::Field(base, i)))
+    })
+  }
+
+  fn bind_locals(
+    &mut self,
+    subject: Reg,
+    locals: Vec<Local<'_>>,
+    fields: &mut BTreeMap<(Reg, u32), Reg>,
+  ) {
+    for Local {
+      path,
+      name,
+      mutable,
+      ty,
+    } in locals
+    {
+      let mut reg = self.project_path(subject, &path, fields);
+      if mutable {
+        reg = self.op(Op::Copy(reg));
+      }
+      self.bind(name, Value { ty, reg }, mutable);
+    }
   }
 
   fn case_test(&mut self, subject: Reg, case: Case) -> Reg {
     let (a, b) = match case {
-      Case::All => return self.op(Op::Bool(true)),
       Case::Tag(tag) => (self.op(Op::Field(subject, 0)), self.op(Op::Int(tag as i32))),
       Case::Bool(b) => (subject, self.op(Op::Bool(b))),
       Case::Int(n) => (subject, self.op(Op::Int(n))),
@@ -229,27 +332,28 @@ impl Builder<'_, '_> {
     self.op(Op::Binary(Binary::Eq, a, b))
   }
 
-  fn missing(&self, ty: &Ty, covered: &BTreeSet<Case>) -> Option<String> {
-    if covered.contains(&Case::All) {
-      return None;
+  // Each later test runs only if every earlier test succeeded. In
+  // particular a missing payload is never read, even for a failed guard.
+  fn test_pattern(
+    &mut self,
+    subject: Reg,
+    tests: &[Test],
+    fields: &mut BTreeMap<(Reg, u32), Reg>,
+  ) -> Option<Reg> {
+    let mut success = None;
+    for test in tests {
+      let start = self.code.len();
+      let field = self.project_path(subject, &test.path, fields);
+      let result = self.case_test(field, test.case.clone());
+      if let Some(previous) = success {
+        self.emit(Inst::Set(previous, Op::Copy(result)));
+        let code = self.code.split_off(start);
+        self.emit(Inst::If(previous, code, vec![]));
+      } else {
+        success = Some(result);
+      }
     }
-    match ty {
-      Ty::Bool => [true, false]
-        .into_iter()
-        .find(|b| !covered.contains(&Case::Bool(*b)))
-        .map(|b| b.to_string()),
-      Ty::Enum(name, _) => self.env.enums[name]
-        .iter()
-        .enumerate()
-        .find(|(i, _)| !covered.contains(&Case::Tag(*i)))
-        .map(|(_, (n, _))| format!("{name}::{n}")),
-      Ty::Union(members) => members
-        .iter()
-        .enumerate()
-        .find(|(i, _)| !covered.contains(&Case::Tag(*i)))
-        .map(|(_, t)| format!("_: {t}")),
-      _ => Some("_".into()),
-    }
+    success
   }
 
   pub(super) fn match_expr(
@@ -263,68 +367,59 @@ impl Builder<'_, '_> {
     let result = self.new_reg();
     let matched = (!tail).then(|| self.op(Op::Bool(false)));
     let mut ty = Ty::Never;
-    let mut covered = BTreeSet::new();
+    let mut covered = Coverage::default();
     for arm in arms {
-      check_names(&arm.pattern)?;
-      let test = self.pattern(&subject.ty, &arm.pattern)?;
-      if covered.contains(&test.case) || self.missing(&subject.ty, &covered).is_none() {
-        return Err(arm.pattern.span.error("unreachable match arm"));
-      }
-      if arm.guard.is_none() {
-        covered.insert(test.case.clone());
-      }
-      let case = self.case_test(subject.reg, test.case);
-      let take = if let Some(matched) = matched {
-        let open = self.op(Op::Unary(Unary::Not, matched));
-        self.op(Op::Binary(Binary::BitAnd, open, case))
-      } else {
-        case
-      };
+      let checked = self.check_pattern(&subject.ty, &arm.pattern, true)?;
       let (code, arm_ty) = self.region(|b| {
-        if matches!(
-          arm.pattern.value,
-          PatternKind::Bind(..) | PatternKind::Tuple(_) | PatternKind::Struct { .. }
-        ) {
-          b.unpack(&arm.pattern, subject.clone())?;
-        }
-        // Read payloads only after checking the tag.
-        for (i, (part, ty)) in test.bindings.into_iter().enumerate() {
-          let value = b.value(ty, Op::Field(subject.reg, i as u32 + 1));
-          b.unpack(part, value)?;
-        }
-        let guard = if let Some(e) = &arm.guard {
-          Some(b.expr(e, Some(&Ty::Bool))?)
-        } else {
-          None
-        };
-        let (body, arm_ty) = b.region(|b| {
-          let hint = expected.or((ty != Ty::Never).then_some(&ty));
-          let value = b.expr_at(&arm.body, hint, tail)?;
-          if value.ty != Ty::Never {
-            if let Some(matched) = matched {
-              b.emit(Inst::Set(result, Op::Copy(value.reg)));
-              b.emit(Inst::Set(matched, Op::Bool(true)));
-            } else {
-              // A successful tail arm is done. Returning here also exposes
-              // recursive calls to the shared tail-call pass.
-              b.emit(Inst::Return(value.reg));
+        let mut fields = BTreeMap::new();
+        let take = b.test_pattern(subject.reg, &checked.tests, &mut fields);
+        covered.add(checked.tests, arm.guard.is_some(), arm.pattern.span)?;
+        let (code, arm_ty) = b.region(|b| {
+          b.bind_locals(subject.reg, checked.locals, &mut fields);
+          let guard = if let Some(e) = &arm.guard {
+            Some(b.expr(e, Some(&Ty::Bool))?)
+          } else {
+            None
+          };
+          let (body, arm_ty) = b.region(|b| {
+            let hint = expected.or((ty != Ty::Never).then_some(&ty));
+            let value = b.expr_at(&arm.body, hint, tail)?;
+            if value.ty != Ty::Never {
+              if let Some(matched) = matched {
+                b.emit(Inst::Set(result, Op::Copy(value.reg)));
+                b.emit(Inst::Set(matched, Op::Bool(true)));
+              } else {
+                // A successful tail arm is done. Returning here also exposes
+                // recursive calls to the shared tail-call pass.
+                b.emit(Inst::Return(value.reg));
+              }
             }
+            Ok(value.ty)
+          })?;
+          if let Some(guard) = guard {
+            b.emit(Inst::If(guard.reg, body, vec![]));
+          } else {
+            b.code.extend(body);
           }
-          Ok(value.ty)
+          Ok(arm_ty)
         })?;
-        if let Some(guard) = guard {
-          b.emit(Inst::If(guard.reg, body, vec![]));
+        if let Some(take) = take {
+          b.emit(Inst::If(take, code, vec![]));
         } else {
-          b.code.extend(body);
+          b.code.extend(code);
         }
         Ok(arm_ty)
       })?;
-      self.emit(Inst::If(take, code, vec![]));
+      if let Some(matched) = matched {
+        self.emit(Inst::If(matched, vec![], code));
+      } else {
+        self.code.extend(code);
+      }
       if ty == Ty::Never {
         ty = arm_ty;
       }
     }
-    if let Some(missing) = self.missing(&subject.ty, &covered) {
+    if let Some(missing) = covered.missing(self.env, &subject.ty, expr.span)? {
       return Err(
         expr
           .span
@@ -333,8 +428,11 @@ impl Builder<'_, '_> {
       );
     }
     if tail {
-      // Also reject malformed discriminants supplied through a host ABI.
-      self.emit(Inst::Trap("invalid match subject"));
+      // Trap on invalid host tags only when a fall-through path remains.
+      // Preserve a final unconditional return for the tail-call pass.
+      if !matches!(self.code.last(), Some(Inst::Return(_) | Inst::Trap(_))) {
+        self.emit(Inst::Trap("invalid match subject"));
+      }
       Ok(Value::never())
     } else {
       Ok(Value { reg: result, ty })

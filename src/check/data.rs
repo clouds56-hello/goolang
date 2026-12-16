@@ -210,11 +210,12 @@ impl Builder<'_, '_> {
       };
       return self.primitive(op, value, None, name.span);
     }
-    self.project_field(&value, name)
+    let (i, ty) = self.field_info(&value.ty, name)?;
+    Ok(self.value(ty, Op::Field(value.reg, i as u32)))
   }
 
-  pub(super) fn project_field(&mut self, value: &Value, name: &Ident) -> Result<Value> {
-    let (i, ty) = match &value.ty {
+  pub(super) fn field_info(&self, subject: &Ty, name: &Ident) -> Result<(usize, Ty)> {
+    match subject {
       Ty::Struct(key, args) => self.env.structs[key]
         .iter()
         .enumerate()
@@ -236,9 +237,8 @@ impl Builder<'_, '_> {
     .ok_or_else(|| {
       name
         .span
-        .error(format!("no field `{}` on {}", name.value, value.ty))
-    })?;
-    Ok(self.value(ty, Op::Field(value.reg, i as u32)))
+        .error(format!("no field `{}` on {subject}", name.value))
+    })
   }
 
   pub(super) fn sequence(&mut self, value: &Value, span: Span) -> Result<(Ty, Reg)> {
