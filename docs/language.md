@@ -332,14 +332,32 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | `any(xs, pred)`, `all(xs, pred)` | Stop once the answer is known. For empty inputs these return false and true respectively |
 | `sum(xs)` | Sum numeric elements, wrapping for `i32` |
 | `append(xs, x)` | Copy a list and append one element |
-| `str(x)` | Display a built-in value, collection, tuple or unit |
+| `str(x)` | Display a scalar, collection, tuple, record, enum value or unit |
 | `repr(x)` | Display the nested form of a value, including quotes around strings |
 | `print(...)`, `println(...)` | Write space-separated values as UTF-8. The second form adds a newline |
 | `assert(condition)` | Fail immediately if the condition is false |
 
 `map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
 
-Strings inside collections use double quotes. `println(["red", "blue"])` prints `["red", "blue"]`. Dictionaries preserve insertion order and sets print in ascending order. A range shows its bounds. A memory view shows the bytes in its window. A union supports display when all of its alternatives do. For structs, enums, functions and generic parameters, select a field or write a function returning `str`. See [RFC 0013](../rfcs/0013-collection-display.md) for the full rules.
+Strings inside collections use double quotes. `println(["red", "blue"])` prints `["red", "blue"]`. Dictionaries preserve insertion order and sets print in ascending order. A range shows its bounds. A memory view shows the bytes in its window. A union supports display when all of its alternatives do. See [RFC 0013](../rfcs/0013-collection-display.md) for the collection rules.
+
+### Displaying records and variants
+
+```rust
+struct Ticket { title: str, count: i32 }
+
+fn main() {
+  let t = Ticket { count: 3, title: "梨" };
+  let results: [Option<Ticket>] = [Option::Some(t), Option::None];
+  println(t);
+  println(f"first = {results[0]}");
+  println(results[1]);
+}
+```
+
+The ticket prints as `Ticket { title: "梨", count: 3 }`. Fields appear in declaration order. The next two lines are `first = Option::Some(Ticket { title: "梨", count: 3 })` and `Option::None`.
+
+The display uses the declared name even when the program uses a type alias or renames an import. Type arguments and package paths are omitted. Nested strings use quotes and escapes. Display includes all fields of a record and the active payload of a variant. Every possible field must support display. Select specific fields or provide a formatter when a value contains a function or an unconstrained type parameter. See [RFC 0025](../rfcs/0025-data-display.md).
 
 ## Generics and recoverable failure
 

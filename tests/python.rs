@@ -445,3 +445,54 @@ assert type(badges) is set and badges == {"badge1", "badge2", "badge3", "badge4"
     String::from_utf8_lossy(&run.stderr)
   );
 }
+
+#[test]
+fn structured_helpers_preserve_public_signatures_and_layouts() {
+  let dir = tempdir().unwrap();
+  fs::write(
+    dir.path().join("tickets.pyc"),
+    compile(include_str!("fixtures/structured.goo")),
+  )
+  .unwrap();
+  let run = Command::new(python::interpreter())
+    .current_dir(dir.path())
+    .args([
+      "-I",
+      "-S",
+      "-c",
+      r#"
+import importlib.util
+spec = importlib.util.spec_from_file_location("tickets", "tickets.pyc")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+ticket = m.issue(3)
+assert ticket == (1, ("梨", 3))
+assert m.same(ticket, m.issue(3)) is True
+assert m.same(ticket, m.issue(0)) is False
+assert m.same(ticket, m.issue(2)) is False
+assert m.describe(ticket) == 'Reply::Ready(Ticket { title: "梨", count: 3 })'
+assert m.describe(m.issue(0)) == "Reply::Missing"
+assert m.left(20000, "a") == "a" and m.right("b", 20000) == "b!"
+for fn, args in [(m.left, ("a", 1)), (m.right, (1, "b"))]:
+  try:
+    fn(*args)
+  except TypeError:
+    pass
+  else:
+    raise AssertionError(fn)
+try:
+  m.describe((2,))
+except AssertionError:
+  pass
+else:
+  raise AssertionError("invalid tag accepted")
+"#,
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+}

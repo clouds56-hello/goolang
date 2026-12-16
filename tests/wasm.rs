@@ -524,3 +524,50 @@ fn growing_comprehensions_keep_values_rooted_and_allocate_for_accepted_rows() {
     );
   }
 }
+
+#[test]
+fn structured_helpers_keep_host_layouts_and_render_only_active_payloads() {
+  let program = binary(include_str!("fixtures/structured.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      program.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const mod = new WebAssembly.Module(bytes)
+      assert.deepEqual(WebAssembly.Module.imports(mod), [])
+      const api = new WebAssembly.Instance(mod).exports
+      const word = p => new DataView(api.memory.buffer).getUint32(p, true)
+      const read = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const a = api.issue(3)
+      const b = api.issue(3)
+      const missing = api.issue(0)
+      assert.notEqual(a, b)
+      assert.equal(word(a), 1)
+      assert.equal(word(missing), 0)
+      const record = word(a + 4)
+      assert.equal(read(word(record)), "梨")
+      assert.equal(word(record + 4), 3)
+      assert.equal(api.same(a, b), 1)
+      assert.equal(api.same(a, missing), 0)
+      const detail = api.describe(a)
+      const empty = api.describe(missing)
+      const left = api.left(20000, word(record))
+      const right = api.right(word(record), 20000)
+      for (const p of [a, b, missing]) api.goo_release(p)
+      api.goo_collect()
+      assert.equal(read(detail), 'Reply::Ready(Ticket { title: "梨", count: 3 })')
+      assert.equal(read(empty), "Reply::Missing")
+      assert.equal(read(left), "梨")
+      assert.equal(read(right), "梨!")
+      for (const p of [detail, empty, left, right]) api.goo_release(p)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      const invalid = api.goo_alloc(4)
+      new DataView(api.memory.buffer).setUint32(invalid, 2, true)
+      assert.throws(() => api.describe(invalid), WebAssembly.RuntimeError)
+      "#,
+    );
+  }
+}

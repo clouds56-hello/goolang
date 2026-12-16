@@ -111,8 +111,7 @@ impl Builder<'_, '_> {
     if a.ty == Ty::Unit {
       return Ok(self.value(Ty::Bool, Op::Bool(op == Binary::Eq)));
     }
-    let id = self.env.functions.len() + self.generated.equality(a.ty, span);
-    let equal = self.value(Ty::Bool, Op::Call(id, vec![a.reg, b.reg]));
+    let equal = self.derived_call(generated::Derived::Equal, a.ty, vec![a.reg, b.reg], span);
     Ok(if op == Binary::Ne {
       self.value(Ty::Bool, Op::Unary(Unary::Not, equal.reg))
     } else {

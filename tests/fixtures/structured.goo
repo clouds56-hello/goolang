@@ -1,0 +1,21 @@
+struct Ticket { title: str, count: i32 }
+enum Reply { Missing, Ready(Ticket) }
+
+pub fn issue(count: i32) -> Reply {
+  if count > 0 {
+    Reply::Ready(Ticket { count, title: "梨" })
+  } else {
+    Reply::Missing
+  }
+}
+
+pub fn same(a: Reply, b: Reply) -> bool { a == b }
+pub fn describe(reply: Reply) -> str { f"{reply}" }
+
+pub fn left(n: i32, word: str) -> str {
+  if n > 0 { right(word, n - 1) } else { word }
+}
+
+pub fn right(word: str, n: i32) -> str {
+  if n > 0 { left(n - 1, word) } else { word + "!" }
+}

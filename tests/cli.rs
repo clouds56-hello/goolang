@@ -344,6 +344,7 @@ fn readme_and_language_guide_examples() {
     "3 0 16\n",
     "7 10\n",
     "12 true\n",
+    "Ticket { title: \"梨\", count: 3 }\nfirst = Option::Some(Ticket { title: \"梨\", count: 3 })\nOption::None\n",
     "too short\n5\n",
     "value 7\nnegative\n",
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n",

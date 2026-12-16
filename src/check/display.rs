@@ -1,6 +1,8 @@
 //! Format from static types while they are still available. Both targets
 //! run the same loops, field projections, union checks and ordering rules.
 
+mod data;
+
 use super::*;
 use goo_runtime::{Text, TextMethod};
 
@@ -29,7 +31,7 @@ impl Builder<'_, '_> {
     let gap = self.op(Op::Int(parts.separator.len() as i32));
     let excessive = self.op(Op::Binary(Binary::Lt, left, gap));
     let message = if parts.separator.is_empty() {
-      "interpolated string exceeds the resource limit"
+      "formatted text exceeds the resource limit"
     } else {
       "collection display exceeds the resource limit"
     };
@@ -99,6 +101,9 @@ impl Builder<'_, '_> {
         self.surround(prefix, text.reg, ")")
       }
       Ty::List(_) | Ty::Set(..) | Ty::Dict(..) => self.render_collection(v, span)?,
+      Ty::Struct(..) | Ty::Enum(..) => {
+        self.derived_call(generated::Derived::Display, v.ty, vec![v.reg], span)
+      }
       Ty::Tuple(fields) => {
         let n = self.op(Op::Int(fields.len() as i32));
         let parts = self.parts(n, ", ");

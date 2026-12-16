@@ -4,30 +4,41 @@
 use super::*;
 use crate::types::substitute;
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Derived {
+  Equal,
+  Display,
+}
+
 #[derive(Default)]
 pub(super) struct Generated {
   pub(super) functions: Vec<Function>,
-  equality: BTreeMap<Ty, usize>,
-  pending: Vec<usize>,
+  helpers: BTreeMap<(Derived, Ty), usize>,
+  pending: Vec<(Derived, usize)>,
 }
 
 impl Generated {
-  pub(super) fn equality(&mut self, ty: Ty, span: Span) -> usize {
-    if let Some(&index) = self.equality.get(&ty) {
+  fn request(&mut self, kind: Derived, ty: Ty, span: Span) -> usize {
+    let key = (kind, ty);
+    if let Some(&index) = self.helpers.get(&key) {
       return index;
     }
     let index = self.functions.len();
-    self.equality.insert(ty.clone(), index);
+    let (name, arity, result) = match kind {
+      Derived::Equal => ("equal", 2, Ty::Bool),
+      Derived::Display => ("display", 1, Ty::Str),
+    };
     self.functions.push(Function {
-      name: format!("$equal{index}"),
+      name: format!("${name}{index}"),
       span,
       public: false,
-      params: vec![ty.clone(), ty],
-      result: Ty::Bool,
+      params: vec![key.1.clone(); arity],
+      result,
       locals: 0,
       body: vec![],
     });
-    self.pending.push(index);
+    self.helpers.insert(key, index);
+    self.pending.push((kind, index));
     index
   }
 
@@ -37,12 +48,15 @@ impl Generated {
     for root in std::mem::take(&mut self.pending) {
       let mut size = TypeSize::default();
       self.pending.push(root);
-      while let Some(index) = self.pending.pop() {
+      while let Some((kind, index)) = self.pending.pop() {
         let span = self.functions[index].span;
         let ty = self.functions[index].params[0].clone();
         size.include(&ty, span)?;
         let mut b = Builder::new(env, &mut self, &[], None);
-        b.equality_body(&ty, span)?;
+        match kind {
+          Derived::Equal => b.equality_body(&ty, span)?,
+          Derived::Display => b.display_body(&ty, span)?,
+        }
         let locals = b.next;
         let body = b.code;
         self.functions[index].locals = locals;
@@ -50,6 +64,24 @@ impl Generated {
       }
     }
     Ok(self.functions)
+  }
+}
+
+impl Builder<'_, '_> {
+  pub(super) fn derived_call(
+    &mut self,
+    kind: Derived,
+    ty: Ty,
+    args: Vec<Reg>,
+    span: Span,
+  ) -> Value {
+    let index = self.generated.request(kind, ty, span);
+    let helper = &self.generated.functions[index];
+    debug_assert_eq!(args.len(), helper.params.len());
+    self.value(
+      helper.result.clone(),
+      Op::Call(self.env.functions.len() + index, args),
+    )
   }
 }
 

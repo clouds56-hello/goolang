@@ -31,7 +31,7 @@ label "two\nlines" [true, false]
 
 ## Rules
 
-- `str`, `print` and `println` accept built-in scalar and sequence values, dictionaries, sets, tuples, unit and unions whose members support display. Each argument evaluates once and arguments retain source order. User-defined structs, enums, functions and unconstrained type parameters require explicit formatting.
+- `str`, `print` and `println` accept built-in scalar and sequence values, dictionaries, sets, tuples, unit and unions whose members support display. Each argument evaluates once and arguments retain source order. This RFC left user-defined structs, enums, functions and unconstrained type parameters to explicit formatting. [RFC 0025](0025-data-display.md) later added structural display for records and enum values.
 - `repr(x)` renders the nested form of a value. A top-level string prints as plain text. Quote nested strings with double quotes and escape double quotes, backslashes, controls and line separators. Keep the spelling of all other scalar values, including lowercase booleans.
 - Separate entries with a comma and a space. Use `[a, b]` for a list, `(a, b)` for a tuple, and `{k: v}` for a dictionary in insertion order. Show sets in ascending order, using `set()` when empty. Keep a trailing comma on singleton tuples and singleton sets. Wrap a nonempty frozen set in `frozenset(...)` and use `frozenset()` when empty.
 - Display a range as `range(start, stop, step)` and omit the step when it is one. Display `memoryview` with the visible bytes inside `memoryview(...)`. Never show addresses.

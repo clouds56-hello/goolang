@@ -116,8 +116,8 @@ fn reject_errors_in_unused_functions_and_local_scopes() {
     ("fn f(x: (i32) => i32) { println(x); }", "cannot display"),
     ("fn f<T>(x: [T]) -> str { repr(x) }", "cannot display"),
     (
-      "struct Pair { x: i32 } fn f(x: Pair | None) { println(x); }",
-      "cannot display Pair",
+      "struct Pair { apply: (i32) => i32 } fn f(x: Pair | None) { println(x); }",
+      "cannot display (i32) => i32",
     ),
     (
       "fn f() { let xs = [1].filter(x => x + 1); }",
@@ -697,10 +697,10 @@ fn interpolation_reports_the_original_field_location() {
     (r#"f"hello {f"内側 {missing}"}""#, "unknown name", "missing"),
     (r#"f"{x!}""#, "unsupported interpolation conversion", "}"),
     (r#"f"{1 2}""#, "expected `}`", "2"),
-    (r#"f"{p}""#, "cannot display Point", "p"),
+    (r#"f"{p}""#, "cannot display () => i32", "p"),
     (r#"f"prefix {12+foo()}""#, "unknown function", "foo"),
   ] {
-    let mut pkg = Package::single("struct Point { x: i32 }");
+    let mut pkg = Package::single("struct Point { compute: () => i32 }");
     let text = format!("fn message(p: Point) -> str {{\n  {field}\n}}");
     pkg.sources.push(Source {
       path: "more.goo".into(),
@@ -942,4 +942,76 @@ fn comparison_helpers_are_shared_and_pruned_after_checking() {
   defs.push_str("struct T1024 { value: i32 }");
   let p = check(&defs);
   assert_eq!(p.functions.len(), 1026);
+}
+
+#[test]
+fn display_requires_all_fields_and_bounds_generic_expansion() {
+  for (src, expected, field) in [
+    (
+      "struct Job { run: () => i32 }
+      fn show(x: Job) -> str { str(x) }",
+      "cannot display () => i32",
+      "run",
+    ),
+    (
+      "enum Action { Reset, Callback((bool) => str) }
+      fn show() -> str { repr(Action::Reset) }",
+      "cannot display (bool) => str",
+      "#1",
+    ),
+    (
+      "struct Generic<T> { value: T }
+      fn show<T>(x: Generic<T>) { println(x); }",
+      "cannot display T0",
+      "value",
+    ),
+    (
+      "fn show<T>(x: Option<T>) { println(x); }",
+      "cannot display T0",
+      "#1",
+    ),
+    (
+      "enum Nest<T> { End, Next(Nest<[T]>) }
+      fn show(x: Nest<i32>) { print(x); }",
+      "expanded type is too large",
+      "",
+    ),
+  ] {
+    let pkg = Package::single(src);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{src}: {}",
+      pkg.render(&err)
+    );
+    if !field.is_empty() {
+      assert!(
+        err.help.as_ref().is_some_and(|h| h.contains(field)),
+        "{}",
+        pkg.render(&err)
+      );
+    }
+  }
+}
+
+#[test]
+fn display_and_equality_have_distinct_shared_private_helpers() {
+  let p = check(
+    "
+    struct Boxed<T> { item: T }
+    type Label = Boxed<str>;
+    pub fn debug(x: Label, y: Boxed<str>) {
+      println(x == y, x, y, str(y), x != y, repr(x));
+    }
+  ",
+  );
+  for prefix in ["$equal", "$display"] {
+    let helpers: Vec<_> = p
+      .functions
+      .iter()
+      .filter(|f| f.name.starts_with(prefix))
+      .collect();
+    assert_eq!(helpers.len(), 1);
+    assert!(!helpers[0].public);
+  }
 }

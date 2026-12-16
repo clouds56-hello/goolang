@@ -1,6 +1,6 @@
 # RFC 0025 · Displaying records and enum values
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Generic data](0004-generic-data.md), [collection display](0013-collection-display.md), [interpolation](0022-interpolation.md) and [structural equality](0024-value-equality.md).
 
@@ -59,4 +59,4 @@ Custom formatting and alternate names for diagnostics can be explored independen
 
 ## Decision and evidence
 
-Proposed for local design review. The design reuses the checked display of nested values and the type-directed helper generation used by equality.
+Implemented with [shared type-directed helpers](../src/check/generated.rs) and [checked record and variant rendering](../src/check/display/data.rs). [Display tests](../tests/conformance/display.rs) exercise the guide, nested values and exact UTF-8 limits. [Package imports](../tests/cli/dependencies.rs) retain the original labels through local renaming. [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) host checks verify payload selection, stable layouts and invalid tags.
