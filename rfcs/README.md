@@ -48,4 +48,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0027](0027-pattern-alternatives.md) | Pattern alternatives | Implemented |
 | [0028](0028-union-context.md) | Context from a union member | Implemented |
 | [0029](0029-related-literals.md) | Inferring related data literals | Implemented |
-| [0030](0030-enumerate-zip.md) | Enumerating and combining iterables | Proposed |
+| [0030](0030-enumerate-zip.md) | Enumerating and combining iterables | Implemented |

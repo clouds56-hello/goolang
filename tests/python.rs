@@ -496,3 +496,42 @@ else:
     String::from_utf8_lossy(&run.stderr)
   );
 }
+
+#[test]
+fn imported_traversals_produce_native_lists_of_tuples() {
+  let dir = tempdir().unwrap();
+  fs::write(
+    dir.path().join("rows.pyc"),
+    compile(include_str!("fixtures/traversal.goo")),
+  )
+  .unwrap();
+  let run = Command::new(python::interpreter())
+    .current_dir(dir.path())
+    .args([
+      "-I",
+      "-S",
+      "-c",
+      r#"
+import gc, importlib.util
+spec = importlib.util.spec_from_file_location("rows", "rows.pyc")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+for n in [0, 1, 100000, 200000]:
+  assert m.limited(n) == n
+values = m.labels(10000)
+gc.collect()
+assert type(values) is list
+assert all(type(row) is tuple and type(row[1]) is tuple for row in values)
+assert values == list(enumerate(zip("茶🌙" * 10000, range(2147483647)), 1))
+for text, data in [("a🌙🍒", b"AZ"), ("海", b""), ("🍒", b"\xff\x00"), ("", b"abc")]:
+  assert m.numbered(text, data) == list(enumerate(zip(text, data), -3))
+"#,
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+}

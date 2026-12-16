@@ -1181,3 +1181,85 @@ fn related_literals_preserve_deeply_nested_argument_types() {
     "fn f() {{ let values = [Option::None, {some}]; }}"
   ));
 }
+
+#[test]
+fn traversal_errors_report_input_start_shape_and_binding_types() {
+  for (body, message) in [
+    ("enumerate();", "enumerate expects an iterable"),
+    ("enumerate(1);", "expected a sequence, found i32"),
+    ("enumerate([1], 0n);", "expected i32, found int"),
+    ("enumerate([1], 0, 1);", "enumerate expects an iterable"),
+    ("enumerate([1], true);", "expected i32, found bool"),
+    ("zip(1);", "expected a sequence, found i32"),
+    (
+      "zip([], range(2));",
+      "cannot infer the element type of an empty list",
+    ),
+    ("zip([0], None);", "expected a sequence, found None"),
+    ("zip::<i32>([1]);", "`zip` does not take type arguments"),
+    (
+      "[1].enumerate::<str>();",
+      "`enumerate` does not take type arguments",
+    ),
+    (
+      "let out: [(i32, int)] = zip([0],[false]);",
+      "expected int, found bool",
+    ),
+    (
+      "for (a,b) in zip([1]) {}",
+      "tuple has 1 field, pattern has 2",
+    ),
+    ("for (a,b) in zip() {}", "tuple has 0 fields, pattern has 2"),
+    (
+      "for (i,x) in [1].enumerate() { x = 2; }",
+      "cannot assign to immutable `x`",
+    ),
+    (
+      "let out: [i32] = enumerate([1]);",
+      "expected [i32], found [(i32, i32)]",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn f() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn nested_direct_traversal_materializes_only_the_requested_result() {
+  use goolang::ir::{Inst, Op};
+
+  fn allocations(code: &[Inst]) -> usize {
+    code
+      .iter()
+      .map(|inst| match inst {
+        Inst::Set(_, Op::ListWithCapacity(_)) => 1,
+        Inst::If(_, yes, no) => allocations(yes) + allocations(no),
+        Inst::Loop(body) => allocations(body),
+        _ => 0,
+      })
+      .sum()
+  }
+  let program = check(
+    r#"
+    pub fn first(xs: [i32], ys: str) -> i32 {
+      for (_, (x, _)) in xs.zip(ys).enumerate() { return x; }
+      -1
+    }
+    pub fn kept(xs: [i32], ys: str) -> [i32] {
+      [x for (_, (x, _)) in xs.zip(ys).enumerate()]
+    }
+    pub fn saved(xs: [i32], ys: str) -> [(i32, (i32, str))] {
+      xs.zip(ys).enumerate()
+    }
+  "#,
+  );
+  for (name, count) in [("first", 0), ("kept", 1), ("saved", 1)] {
+    let f = program.functions.iter().find(|f| f.name == name).unwrap();
+    assert_eq!(allocations(&f.body), count, "{name}");
+  }
+}

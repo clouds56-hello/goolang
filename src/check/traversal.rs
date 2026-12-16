@@ -1,0 +1,226 @@
+//! Sequence cursors are compiler state. A saved zip or enumerate produces
+//! an ordinary list, while a direct loop consumes the same rows in place.
+
+use super::*;
+
+pub(super) enum Input {
+  Value(Value),
+  Rows(Rows),
+}
+
+pub(super) struct Rows {
+  elem: Ty,
+  length: Reg,
+  source: RowSource,
+}
+
+enum RowSource {
+  Sequence(Value, Option<Reg>),
+  Enumerate(Box<Rows>, Reg),
+  Zip(Vec<Rows>),
+}
+
+impl Builder<'_, '_> {
+  fn sequence_rows(&mut self, seq: Value, elem: Ty, length: Reg) -> Rows {
+    // An independent offset for each string counts native storage units.
+    let cursor = (seq.ty == Ty::Str).then(|| self.op(Op::Int(0)));
+    Rows {
+      elem,
+      length,
+      source: RowSource::Sequence(seq, cursor),
+    }
+  }
+
+  fn read_row(&mut self, rows: Rows, index: Reg) -> Value {
+    let fields = match rows.source {
+      RowSource::Sequence(seq, None) => return self.element(&seq, rows.elem, index),
+      RowSource::Sequence(seq, Some(cursor)) => {
+        let ch = self.value(Ty::Str, Op::ReadScalar(seq.reg, cursor));
+        let size = self.op(Op::Length(ch.reg));
+        self.emit(Inst::Set(cursor, Op::Binary(Binary::Add, cursor, size)));
+        return ch;
+      }
+      RowSource::Enumerate(input, start) => {
+        let position = self.op(Op::Binary(Binary::Add, start, index));
+        let item = self.read_row(*input, index);
+        vec![position, item.reg]
+      }
+      RowSource::Zip(inputs) => {
+        if inputs.is_empty() {
+          return self.unit();
+        }
+        inputs
+          .into_iter()
+          .map(|input| self.read_row(input, index).reg)
+          .collect()
+      }
+    };
+    self.value(rows.elem, Op::Pack(fields))
+  }
+
+  pub(super) fn for_rows<T>(
+    &mut self,
+    rows: Rows,
+    body: impl FnOnce(&mut Self, Value) -> Result<T>,
+  ) -> Result<T> {
+    let next = self.op(Op::Int(0));
+    let step = self.op(Op::Int(1));
+    self.loop_region(|b| {
+      let done = b.op(Op::Binary(Binary::Ge, next, rows.length));
+      b.emit(Inst::If(done, vec![Inst::Break], vec![]));
+      let item = b.read_row(rows, next);
+      // Advance every cursor before user code can continue the loop.
+      b.emit(Inst::Set(next, Op::Binary(Binary::Add, next, step)));
+      body(b, item)
+    })
+  }
+
+  pub(super) fn for_elements<T>(
+    &mut self,
+    seq: &Value,
+    elem: Ty,
+    length: Reg,
+    body: impl FnOnce(&mut Self, Value) -> Result<T>,
+  ) -> Result<T> {
+    let rows = self.sequence_rows(seq.clone(), elem, length);
+    self.for_rows(rows, body)
+  }
+
+  pub(super) fn materialize(&mut self, input: Input) -> Result<Value> {
+    let rows = match input {
+      Input::Value(value) => return Ok(value),
+      Input::Rows(rows) => rows,
+    };
+    let result = self.value(
+      Ty::list(rows.elem.clone()),
+      Op::ListWithCapacity(rows.length),
+    );
+    self.for_rows(rows, |b, item| {
+      b.emit(Inst::Push(result.reg, item.reg));
+      Ok(())
+    })?;
+    Ok(result)
+  }
+
+  fn input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
+    use ExprKind as E;
+    let list = elem.cloned().map(Ty::list);
+    let result = match &expr.value {
+      E::Call(..) | E::Binary(Binary::Pipe, ..) => self.call_expr(expr, list.as_ref())?,
+      E::List(_) => Input::Value(self.expr(expr, list.as_ref())?),
+      E::Comprehension(output, _) if matches!(**output, Projection::List(_)) => {
+        Input::Value(self.expr(expr, list.as_ref())?)
+      }
+      _ => Input::Value(self.expr(expr, None)?),
+    };
+    if let Input::Value(value) = &result {
+      TypeSize::default().include(&value.ty, expr.span)?;
+    }
+    Ok(result)
+  }
+
+  fn prepare_rows(&mut self, input: Input, span: Span) -> Result<Rows> {
+    let value = match input {
+      Input::Rows(rows) => return Ok(rows),
+      Input::Value(value) => value,
+    };
+    let seq = self.iterable(value, span)?;
+    let (elem, length) = self.sequence(&seq, span)?;
+    Ok(self.sequence_rows(seq, elem, length))
+  }
+
+  pub(super) fn iteration_rows(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Rows> {
+    let input = self.input(expr, elem)?;
+    self.prepare_rows(input, expr.span)
+  }
+
+  pub(super) fn traversal_call(
+    &mut self,
+    name: &Ident,
+    method: bool,
+    prefix: Option<&Expr>,
+    args: &[Expr],
+    expected: Option<&Ty>,
+    span: Span,
+  ) -> Result<Input> {
+    let enumerate = name.value == "enumerate";
+    let mut inputs = prefix.into_iter().chain(args);
+    let count = args.len() + usize::from(prefix.is_some());
+    let width = if enumerate { 2 } else { count };
+    let fields = context::unique(expected, |ty| {
+      let Ty::List(elem) = ty else {
+        return None;
+      };
+      let Ty::Tuple(fields) = &**elem else {
+        return None;
+      };
+      (fields.len() == width && (!enumerate || fields[0] == Ty::I32)).then_some(fields.as_slice())
+    });
+    let hint = |index| fields.and_then(|fields| fields.get(index));
+
+    let first = if let Some(expr) = inputs.next() {
+      let input = self.input(expr, hint(usize::from(enumerate)))?;
+      // A record field could be called under this name before the built-in
+      // existed. Keep the receiver evaluation and call the original field.
+      if method
+        && let Input::Value(base) = &input
+        && matches!(base.ty, Ty::Struct(..))
+        && let Ok((index, ty)) = self.field_info(&base.ty, name)
+      {
+        let field = self.value(ty, Op::Field(base.reg, index as u32));
+        return self
+          .invoke(field, vec![], name.span, None, args, span)
+          .map(Input::Value);
+      }
+      Some(self.prepare_rows(input, expr.span)?)
+    } else {
+      None
+    };
+
+    let rows = if enumerate {
+      let Some(rows) = first.filter(|_| count <= 2) else {
+        return Err(span.error("enumerate expects an iterable and an optional i32 start"));
+      };
+      let start = match inputs.next() {
+        Some(start) => self.expr(start, Some(&Ty::I32))?.reg,
+        None => self.op(Op::Int(0)),
+      };
+      Rows {
+        elem: Ty::Tuple(vec![Ty::I32, rows.elem.clone()]),
+        length: rows.length,
+        source: RowSource::Enumerate(Box::new(rows), start),
+      }
+    } else {
+      let rest = inputs;
+      let mut inputs: Vec<_> = first.into_iter().collect();
+      let mut size = TypeSize::default();
+      if let Some(first) = inputs.first() {
+        size.include(&first.elem, span)?;
+      }
+      for expr in rest {
+        let rows = self.iteration_rows(expr, hint(inputs.len()))?;
+        size.include(&rows.elem, expr.span)?;
+        inputs.push(rows);
+      }
+      let length = if let Some((first, rest)) = inputs.split_first() {
+        let length = self.op(Op::Copy(first.length));
+        for row in rest {
+          let shorter = self.op(Op::Binary(Binary::Lt, row.length, length));
+          let update = Inst::Set(length, Op::Copy(row.length));
+          self.emit(Inst::If(shorter, vec![update], vec![]));
+        }
+        length
+      } else {
+        self.op(Op::Int(0))
+      };
+      Rows {
+        elem: Ty::tuple(inputs.iter().map(|row| row.elem.clone()).collect()),
+        length,
+        source: RowSource::Zip(inputs),
+      }
+    };
+    // A fused loop bypasses the ordinary list expression boundary.
+    TypeSize::default().include(&Ty::list(rows.elem.clone()), span)?;
+    Ok(Input::Rows(rows))
+  }
+}

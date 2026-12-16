@@ -1,3 +1,4 @@
+use super::traversal::Input;
 use super::*;
 use crate::{resolve::unique, types::format_types};
 
@@ -133,14 +134,26 @@ impl Builder<'_, '_> {
     self.coerce(value, Some(&ty), span)
   }
 
-  pub(super) fn call<'e>(
-    &mut self,
-    callee: &'e Expr,
-    args: &[Expr],
-    mut prefix: Option<&'e Expr>,
-    expected: Option<&Ty>,
-    span: Span,
-  ) -> Result<Value> {
+  // Keep traversal calls uncollected until the caller decides whether
+  // it needs a list value or can consume each row directly.
+  pub(super) fn call_expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Result<Input> {
+    use ExprKind as E;
+    let span = expr.span;
+    let (callee, args, mut prefix) = match &expr.value {
+      E::Call(callee, args) => {
+        if let E::Variant(name, variant) = &callee.value {
+          return self
+            .variant(name, variant, args, expected, span)
+            .map(Input::Value);
+        }
+        (callee.as_ref(), args.as_slice(), None)
+      }
+      E::Binary(Binary::Pipe, lhs, rhs) => match &rhs.value {
+        E::Call(callee, args) => (callee.as_ref(), args.as_slice(), Some(lhs.as_ref())),
+        _ => (rhs.as_ref(), &[][..], Some(lhs.as_ref())),
+      },
+      _ => unreachable!("expected a call or a pipe"),
+    };
     let (callee, types) = match &callee.value {
       ExprKind::Specialize(base, types) => (base.as_ref(), types.as_slice()),
       _ => (callee, &[][..]),
@@ -162,14 +175,24 @@ impl Builder<'_, '_> {
     };
     if let Some(name) = name {
       if self.env.overloads(name).is_some() {
-        return self.direct(name, types, args, prefix, span);
+        return self
+          .direct(name, types, args, prefix, span)
+          .map(Input::Value);
       }
       if Self::builtin(&name.value) {
         if !types.is_empty() {
-          return self.typed_collection(name, types, args, prefix, span);
+          return self
+            .typed_collection(name, types, args, prefix, span)
+            .map(Input::Value);
+        }
+        if matches!(name.value.as_str(), "enumerate" | "zip") {
+          let method = matches!(callee.value, E::Field(..));
+          return self.traversal_call(name, method, prefix, args, expected, span);
         }
         let prefix = prefix.map(|expr| self.expr(expr, None)).transpose()?;
-        return self.builtin_call(&name.value, args, prefix, expected, span);
+        return self
+          .builtin_call(&name.value, args, prefix, expected, span)
+          .map(Input::Value);
       }
       return Err(
         name
@@ -191,12 +214,22 @@ impl Builder<'_, '_> {
     } else {
       (vec![], self.expr(callee, None)?)
     };
+    self
+      .invoke(f, callee_code, callee.span, prefix, args, span)
+      .map(Input::Value)
+  }
+
+  pub(super) fn invoke(
+    &mut self,
+    f: Value,
+    callee_code: Code,
+    callee_span: Span,
+    prefix: Option<&Expr>,
+    args: &[Expr],
+    span: Span,
+  ) -> Result<Value> {
     let Ty::Function(params, ret) = &f.ty else {
-      return Err(
-        callee
-          .span
-          .error(format!("cannot call a value of type {}", f.ty)),
-      );
+      return Err(callee_span.error(format!("cannot call a value of type {}", f.ty)));
     };
     let argc = args.len() + usize::from(prefix.is_some());
     arity(span, argc, params.len())?;

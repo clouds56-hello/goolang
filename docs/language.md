@@ -148,6 +148,14 @@ This prints `2 8` followed by `blue` and `green`. See [the counting example](../
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
 - Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, text and bytes.
 
+### Numbering and pairing items
+
+Use `for (i, item) in items.enumerate() { println(i, item); }` for zero-based positions. Supply a starting `i32` with `items.enumerate(1)`. The index uses ordinary wrapping `i32` arithmetic. A string supplies one Unicode scalar per item.
+
+Use `zip(names, scores)`, `names.zip(scores)` or `names |> zip(scores)` to read corresponding items. Each row has one field per input. The shortest input determines the number of rows. A dictionary supplies keys in insertion order and a set supplies its members in ascending order. Each argument runs once, even after an empty input.
+
+A saved result such as `let pairs = names.zip(scores);` is an ordinary list of tuples. A loop or comprehension that directly consumes `enumerate` or `zip` generates only the rows it visits. The [playlist example](../examples/playlist.goo) combines them with `titles.zip(seconds).enumerate(1)` to keep the original track numbers while filtering. See [RFC 0030](../rfcs/0030-enumerate-zip.md) for single-input tuples, empty lists and nested calls.
+
 ### Comprehensions
 
 Use a comprehension to build a list, set or dictionary from selected input values.

@@ -12,6 +12,7 @@ mod patterns;
 mod related;
 mod sequences;
 mod text;
+mod traversal;
 
 use crate::primitives::{self, integer, integer_hint, operand_hint};
 use crate::{
@@ -393,12 +394,9 @@ impl<'p, 'a> Builder<'p, 'a> {
           self.value(Ty::Bool, Op::Unary(*op, inner.reg))
         }
       }
-      E::Binary(Binary::Pipe, lhs, rhs) => {
-        if let E::Call(callee, args) = &rhs.value {
-          self.call(callee, args, Some(lhs), expected, span)?
-        } else {
-          self.call(rhs, &[], Some(lhs), expected, span)?
-        }
+      E::Binary(Binary::Pipe, ..) | E::Call(..) => {
+        let input = self.call_expr(expr, expected)?;
+        self.materialize(input)?
       }
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span)?,
       E::Binary(op @ (Binary::Eq | Binary::Ne), lhs, rhs) => {
@@ -409,13 +407,6 @@ impl<'p, 'a> Builder<'p, 'a> {
         let a = self.lower_expr(lhs, operand_hint(lhs, expected), false)?;
         let b = self.lower_expr(rhs, operand_hint(rhs, expected), false)?;
         self.binary(*op, a, b, span)?
-      }
-      E::Call(callee, args) => {
-        if let E::Variant(name, variant) = &callee.value {
-          self.variant(name, variant, args, expected, span)?
-        } else {
-          self.call(callee, args, None, expected, span)?
-        }
       }
       E::Lambda(params, body) => self.lambda(params, body, expected, span)?,
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), expected, tail)?,

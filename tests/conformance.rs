@@ -617,3 +617,6 @@ mod alternatives;
 
 #[path = "conformance/inference.rs"]
 mod inference;
+
+#[path = "conformance/traversal.rs"]
+mod traversal;

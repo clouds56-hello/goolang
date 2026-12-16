@@ -571,3 +571,42 @@ fn structured_helpers_keep_host_layouts_and_render_only_active_payloads() {
     );
   }
 }
+
+#[test]
+fn direct_traversals_use_bounded_storage_and_saved_rows_survive_collection() {
+  let program = binary(include_str!("fixtures/traversal.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      program.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getUint32(p, true)
+      const read = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const before = api.memory.buffer.byteLength
+      for (const n of [0, 1, 100000, 200000]) {
+        assert.equal(api.limited(n), n)
+        api.goo_collect()
+        assert.equal(api.goo_live(), 0)
+      }
+      assert(api.memory.buffer.byteLength < before + 16 * 1024 * 1024)
+      const labels = api.labels(10000)
+      api.goo_collect()
+      assert.equal(word(labels), 20000)
+      assert.equal(api.goo_live(), 60001)
+      for (const i of [0, 1, 2, 3049, 19999]) {
+        const row = word(labels + 4 + 4 * i)
+        const pair = word(row + 4)
+        assert.equal(word(row), i + 1)
+        assert.equal(read(word(pair)), i % 2 ? "🌙" : "茶")
+        assert.equal(word(pair + 4), i)
+      }
+      api.goo_release(labels)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

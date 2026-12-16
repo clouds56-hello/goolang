@@ -1,6 +1,6 @@
 # RFC 0030 · Enumerating and combining iterables
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Ranges and buffers](0011-ranges-and-buffers.md), [destructuring](0015-destructuring.md), [comprehensions](0023-comprehensions.md), [union context](0028-union-context.md)
 
@@ -46,7 +46,7 @@ This prints
 
 ## Alternatives and costs
 
-Manual indexing works for lists. It complicates Unicode traversal and makes an unequal length easy to miss. Stateful iterators would require additional type, lifetime and host rules. Ordinary lists fit existing collection methods. A saved list consumes space proportional to its rows, so a direct loop should avoid that allocation.
+Manual indexing works for lists. It complicates Unicode traversal and makes an unequal length easy to miss. Stateful iterators would require new types and rules for repeated traversal and host access. Ordinary lists fit existing collection methods. A saved list consumes space proportional to its rows, so a direct loop should avoid that allocation.
 
 ## Compatibility
 
@@ -55,3 +55,7 @@ No keywords, host layouts or new public types are required. The package resolves
 ## Verification
 
 Run the guide, mixed sources, empty and uneven lengths, single-input and multi-input tuples, Unicode, byte snapshots, effects, callbacks, captures and large ranges. Reject invalid arity, input and start types, incomplete element types and bad destructuring. Check for redundant list construction in direct loops, compare artifacts under package permutations and exercise all supported runtimes.
+
+## Decision and evidence
+
+Use a shared traversal for direct consumption and collect it when a list value is needed. The [execution tests](../tests/conformance/traversal.rs) run the guide, consume prefixes of billion-element ranges, check snapshots and verify that declarations, local functions and callable fields retain their meaning. The [checker tests](../tests/check.rs) count generated list allocations and reject invalid types and patterns. The [Wasm host tests](../tests/wasm.rs) and [Python host tests](../tests/python.rs) compare saved rows and retained values across collections. The [playlist](../examples/playlist.goo) demonstrates nested traversal in a comprehension.

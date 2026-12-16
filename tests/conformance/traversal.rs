@@ -1,0 +1,178 @@
+use super::expect;
+
+#[test]
+fn enumerate_and_zip_guide() {
+  super::expect_guide(include_str!("../../rfcs/0030-enumerate-zip.md"));
+}
+
+#[test]
+fn mixed_inputs_have_independent_cursors_and_stop_at_the_shortest() {
+  expect(
+    r#"
+    fn main() {
+      let chars = "雨a🍒";
+      let keys = {"cat": 2, "tea": 3, "pear": 1};
+      let sorted: frozenset<int> = {8, 1, 4};
+      let data: bytearray = b"\0\xffz";
+      let saved = zip(chars, "A🍋בx", data, keys, sorted, range(7, -5, -4));
+      println(saved);
+      println(saved[1], saved.len(), saved == zip(chars, "A🍋ב", data, keys, sorted, range(7, -5, -4)));
+      for (i, (key, byte, ch)) in enumerate(zip(keys, memoryview(data), chars), -2) {
+        if i == -1 { continue; }
+        println(i, key, byte, ch);
+      }
+      println([n for (n,) in zip(range(3))], zip("水"), zip());
+      println(zip(range(2147483647), b"ok"));
+    }
+    "#,
+    concat!(
+      "[(\"雨\", \"A\", 0, \"cat\", 1, 7), (\"a\", \"🍋\", 255, \"tea\", 4, 3), (\"🍒\", \"ב\", 122, \"pear\", 8, -1)]\n",
+      "(\"a\", \"🍋\", 255, \"tea\", 4, 3) 3 true\n",
+      "-2 cat 0 雨\n0 pear 122 🍒\n[0, 1, 2] [(\"水\",)] []\n[(0, 111), (1, 107)]\n",
+    ),
+  );
+}
+
+#[test]
+fn arguments_run_once_in_source_order_and_saved_rows_keep_their_values() {
+  expect(
+    r#"
+    fn mark(i: i32) -> i32 { print(i); i }
+    fn read(i: i32) -> [i32] { print(i); if i == 0 { [] } else { [i, i + 1] } }
+    fn main() {
+      let empty = zip(read(0), read(1), read(2));
+      println("=", empty);
+      for _ in zip(read(3), read(0), read(4)) { println("bad"); }
+      println("!");
+      let pairs = read(5) |> enumerate(mark(6)) |> zip(read(7));
+      println("=", pairs);
+      let mut data: bytearray = b"goo";
+      let before = data.zip({ data[0] = 71; data });
+      data[1] = 0;
+      println(before);
+      let mut start = 2147483647;
+      for (i, item) in "ab".enumerate(start) {
+        start = 0;
+        println(i, item);
+      }
+    }
+    "#,
+    "012= []\n304!\n567= [((6, 5), 7), ((7, 6), 8)]\n[(103, 71), (111, 111), (111, 111)]\n2147483647 a\n-2147483648 b\n",
+  );
+}
+
+#[test]
+fn nested_loops_and_comprehensions_consume_only_the_prefix_they_visit() {
+  expect(
+    r#"
+    fn first() -> i32 {
+      for (i, n) in range(2147483647).enumerate(10) {
+        if n == 2 { return i; }
+      }
+      -1
+    }
+    fn main() {
+      let mut sum = 0;
+      for (i, (x, y)) in zip(range(1000000000), range(2000000000, 0, -2)).enumerate(-1) {
+        if i == 0 { continue; }
+        if i >= 3 { break; }
+        println(i, x, y);
+        sum += x;
+      }
+      let small = [n for ((_, n), _) in zip(enumerate(range(1000000000)), "abc")];
+      println(sum, small, first());
+      let readers = [() => f"{i}={c}" for (i, c) in "a猫b🍒".enumerate(4) if i != 5];
+      println(readers[0](), readers[1](), readers[2]());
+      let tags = {key: n for (key, n) in ["a", "b"].zip(range(2000000000))};
+      println(tags);
+    }
+    "#,
+    "-1 0 2000000000\n1 2 1999999996\n2 3 1999999994\n5 [0, 1, 2] 12\n4=a 6=b 7=🍒\n{\"a\": 0, \"b\": 1}\n",
+  );
+}
+
+#[test]
+fn saved_traversals_use_context_for_list_inputs_and_generic_items() {
+  expect(
+    r#"
+    fn pairs<T, U>(left: [T], right: [U]) -> [(T, U)] {
+      left |> zip(right)
+    }
+    fn positions<T>(items: [T]) -> [(i32, T)] { enumerate(items) }
+    fn main() {
+      let a: [(str, int)] = zip([], []);
+      let b: [(i32, bytearray)] = [b"ok"].enumerate();
+      let c: [(i32, (Option<str>, int))] = zip([Option::None], [7]).enumerate();
+      let d: [(int, str)] | None = zip(list(), ["a"]);
+      let e: [(int, bytearray)] = [1, 2] |> zip([b"x" for i in 0..2]);
+      let f: [(int, int)] | [(i32, str)] = enumerate([]);
+      assert(f is [(i32, str)]);
+      println(a, b, c, d, e);
+      println(positions(["ok", "茶"]), pairs([3n], [false]));
+      let kv = dict(zip(["a", "b", "a"], [1, 2, 3]));
+      println(kv, kv.items().enumerate());
+      println(zip(range(3), b"abc").map(row => row.0 + row.1));
+    }
+    "#,
+    concat!(
+      "[] [(0, bytearray(b'ok'))] [(0, (Option::None, 7))] [] [(1, bytearray(b'x')), (2, bytearray(b'x'))]\n",
+      "[(0, \"ok\"), (1, \"茶\")] [(3, false)]\n",
+      "{\"a\": 3, \"b\": 2} [(0, (\"a\", 3)), (1, (\"b\", 2))]\n[97, 99, 101]\n",
+    ),
+  );
+}
+
+#[test]
+fn declarations_local_function_values_and_record_fields_keep_their_calls() {
+  expect(
+    r#"
+    fn main() {
+      println(zip(1, 2), 4 |> zip(3), enumerate(5));
+      for x in zip(7, 8) { println(x); }
+      println([x for x in 9.enumerate()]);
+    }
+    fn zip(a: i32, b: i32) -> [i32] { [a + b] }
+    fn enumerate(n: i32) -> [i32] { [n, n] }
+    "#,
+    "[3] [7] [5, 5]\n15\n[9, 9]\n",
+  );
+  expect(
+    r#"
+    struct Fields { zip: (i32) => [i32], enumerate: () => [str] }
+    fn fields() -> Fields {
+      print("f");
+      Fields { zip: x => [x], enumerate: () => ["field"] }
+    }
+    fn main() {
+      let zip = (n: i32) => [n + 1];
+      let enumerate = (x: str) => x + "!";
+      println(zip(1), "local" |> enumerate);
+      for n in zip(2) { println(n); }
+      println("=", fields().zip(7), fields().enumerate());
+      for v in fields().zip(9) { println("=", v); }
+      println([1].zip("x"));
+    }
+    "#,
+    "[2] local!\n3\nff= [7] [\"field\"]\nf= 9\n[(1, \"x\")]\n",
+  );
+}
+
+#[test]
+fn long_strings_and_nested_payloads_survive_collection() {
+  expect(
+    r#"
+    fn main() {
+      let data = "a茶🍋" * 10000;
+      let xs = data.zip(range(30000), "π" * 30000).enumerate(1);
+      println(xs.len(), xs[1], xs[29999]);
+      let mut count = 0;
+      for ((n, (c, i, p)), again) in zip(xs, data) {
+        assert(n == i + 1 && c == again && p == "π");
+        count += 1;
+      }
+      println(count, xs[0]);
+    }
+    "#,
+    "30000 (2, (\"茶\", 1, \"π\")) (30000, (\"🍋\", 29999, \"π\"))\n30000 (1, (\"a\", 0, \"π\"))\n",
+  );
+}

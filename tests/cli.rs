@@ -92,6 +92,11 @@ fn bundled_programs() {
     "roster.goo",
     "passed [\"Ada (91)\", \"Lin (88)\"]\nmissing [\"Sam\"]\n",
   );
+  both(
+    &root,
+    "playlist.goo",
+    "1. First Light (172s)\n3. 月夜 (204s)\n",
+  );
   both(&root, "invoice", "lime 3\npear 2\ntotal cents 825\n");
   both(
     &root,
@@ -311,6 +316,7 @@ fn library_and_rfc_tests() {
     "collections.goo",
     "sequences.goo",
     "patterns.goo",
+    "playlist.goo",
     "invoice",
   ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));

@@ -171,24 +171,23 @@ impl Builder<'_, '_> {
     iteration: &Iteration,
     body: impl FnOnce(&mut Self) -> Result<T>,
   ) -> Result<T> {
-    let value = self.expr(&iteration.iter, None)?;
     let span = iteration.iter.span;
     let bind = |b: &mut Self, item| {
       b.bind_pattern(&iteration.pattern, item)?;
       body(b)
     };
     if let Some((inclusive, end)) = &iteration.end {
+      let value = self.expr(&iteration.iter, None)?;
       let begin = self.coerce(value, Some(&Ty::I32), span)?;
       let end = self.expr(end, Some(&Ty::I32))?;
       self.for_range(begin.reg, end.reg, *inclusive, bind)
     } else {
-      let seq = self.iterable(value, span)?;
-      let (elem, length) = self.sequence(&seq, span)?;
-      self.for_elements(&seq, elem, length, bind)
+      let rows = self.iteration_rows(&iteration.iter, None)?;
+      self.for_rows(rows, bind)
     }
   }
 
-  fn loop_region<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+  pub(super) fn loop_region<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
     self.loops += 1;
     let (body, result) = self.region(f)?;
     self.loops -= 1;
@@ -223,34 +222,6 @@ impl Builder<'_, '_> {
         b.emit(Inst::Set(done, Op::Binary(Binary::Eq, next, end)));
       }
       body(b, current)
-    })
-  }
-
-  pub(super) fn for_elements<T>(
-    &mut self,
-    seq: &Value,
-    elem: Ty,
-    length: Reg,
-    f: impl FnOnce(&mut Self, Value) -> Result<T>,
-  ) -> Result<T> {
-    let next = self.op(Op::Int(0));
-    let step = self.op(Op::Int(1));
-    let cursor = (seq.ty == Ty::Str).then(|| self.op(Op::Int(0)));
-    self.loop_region(|b| {
-      let done = b.op(Op::Binary(Binary::Ge, next, length));
-      b.emit(Inst::If(done, vec![Inst::Break], vec![]));
-      let item = if let Some(cursor) = cursor {
-        // Offset is measured in the target's native storage units.
-        // Reading a scalar advances by 1 in Python or 1..4 UTF-8 bytes in Wasm.
-        let ch = b.value(Ty::Str, Op::ReadScalar(seq.reg, cursor));
-        let size = b.op(Op::Length(ch.reg));
-        b.emit(Inst::Set(cursor, Op::Binary(Binary::Add, cursor, size)));
-        ch
-      } else {
-        b.element(seq, elem, next)
-      };
-      b.emit(Inst::Set(next, Op::Binary(Binary::Add, next, step)));
-      f(b, item)
     })
   }
 

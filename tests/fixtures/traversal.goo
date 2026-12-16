@@ -1,0 +1,18 @@
+pub fn labels(n: i32) -> [(i32, (str, i32))] {
+  let text = "茶🌙" * n;
+  text.zip(range(2147483647)).enumerate(1)
+}
+
+pub fn limited(n: i32) -> i32 {
+  let mut count = 0;
+  for (i, (a, b)) in zip(range(2147483647), range(2147483647)).enumerate() {
+    if i == n { break; }
+    if a != i || a != b { return -1; }
+    count += 1;
+  }
+  count
+}
+
+pub fn numbered(text: str, data: bytes) -> [(i32, (str, i32))] {
+  enumerate(zip(text, data), -3)
+}

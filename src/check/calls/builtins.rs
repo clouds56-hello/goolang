@@ -10,6 +10,8 @@ impl Builder<'_, '_> {
           | "println"
           | "assert"
           | "len"
+          | "enumerate"
+          | "zip"
           | "get"
           | "map"
           | "filter"
