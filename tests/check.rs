@@ -1365,3 +1365,53 @@ fn case_methods_validate_inputs_and_constant_byte_lengths() {
     );
   }
 }
+
+#[test]
+fn extrema_diagnose_invalid_keys_and_call_shapes() {
+  for (body, message) in [
+    ("min();", "min needs an input"),
+    ("min(1);", "expected a sequence, found i32"),
+    ("max([]);", "cannot infer the element type of an empty list"),
+    ("min_by([1]);", "expected 2 arguments, found 1"),
+    ("max_by([1], n => n, 2);", "expected 2 arguments, found 3"),
+    (r#"max(3, "x");"#, "expected i32, found str"),
+    ("min([1j]);", "complex is not an orderable scalar key"),
+    (
+      "min_by([1], n => [n]);",
+      "[i32] is not an orderable scalar key",
+    ),
+    ("max_by([1], 3);", "expected (i32) => _, found i32"),
+    ("min_by([1], (x: str) => x);", "expected i32, found str"),
+    ("min_by([1], (x, y) => x);", "expected 1 argument, found 2"),
+    ("let x: i32 = max([1]);", "expected i32, found Option<i32>"),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+  for (source, expected) in [
+    ("const X: i32 = max(1);", "at least two scalar values"),
+    ("const X: i32 = min(1, 2n);", "expected i32, found int"),
+    ("const X: complex = min(2j, 3j);", "orderable scalar key"),
+    (
+      r#"const X: float = max(1.0, float("nan"));"#,
+      "NaN collection key in constant",
+    ),
+    (
+      "const X: i32 = min(1, 2); fn min(a: i32, b: i32) -> i32 { a }",
+      "scalar constant expression",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source}: {}",
+      pkg.render(&err)
+    );
+  }
+}

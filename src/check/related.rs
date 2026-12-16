@@ -245,6 +245,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           let item = Self::indexed(self.expr(base, locals)?)?;
           Ty::Enum("Option".into(), vec![item])
         }
+        E::Field(base, name)
+          if primitives::extremum(&name.value).is_some()
+            && self.builder.env.overloads(name).is_none() =>
+        {
+          self.extremum(name, base, args, locals)?
+        }
         E::Field(base, name) if args.is_empty() && self.builder.env.overloads(name).is_none() => {
           self.unary_builtin(name, base, locals)?
         }
@@ -273,6 +279,26 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return Some(binding.value.ty.clone());
     }
     Some(self.builder.env.constant(name)?.kind().into())
+  }
+
+  fn extremum(
+    &mut self,
+    name: &Ident,
+    first: &Expr,
+    rest: &[Expr],
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    let (_, by_key) = primitives::extremum(&name.value)?;
+    let source = self.expr(first, locals)?;
+    if !by_key && !rest.is_empty() {
+      return (source.scalar().is_some() || matches!(source, Ty::ByteArray | Ty::MemoryView))
+        .then_some(source);
+    }
+    let elem = match source {
+      Ty::Set(key, _) | Ty::Dict(key, _) => *key,
+      other => Self::indexed(other)?,
+    };
+    Some(Ty::Enum("Option".into(), vec![elem]))
   }
 
   fn unary_builtin(&mut self, name: &Ident, arg: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
@@ -332,6 +358,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
     if name.value == "len" && args.len() == 1 {
       return Some(Ty::I32);
+    }
+    if let [first, rest @ ..] = args
+      && primitives::extremum(&name.value).is_some()
+    {
+      return self.extremum(name, first, rest, Some(locals));
     }
     if let [arg] = args {
       return self.unary_builtin(name, arg, Some(locals));

@@ -79,8 +79,8 @@ impl Builder<'_, '_> {
     self.collect_table(ty, data.reg, span)
   }
 
-  fn check_key(&mut self, table: Table, key: Reg) {
-    if table.key == Kind::Float {
+  pub(super) fn check_key(&mut self, kind: Kind, key: Reg) {
+    if kind == Kind::Float {
       let eq = Primitive::new(Operation::Eq, Kind::Float, Some(Kind::Float));
       let valid = self.op(Op::Apply(eq, key, Some(key)));
       self.emit(Inst::If(
@@ -106,7 +106,7 @@ impl Builder<'_, '_> {
         } else {
           row.reg
         };
-        b.check_key(table, key);
+        b.check_key(table.key, key);
         Ok(())
       })?;
     }
@@ -248,34 +248,18 @@ impl Builder<'_, '_> {
     let Ty::Dict(_, elem) = source.ty else {
       return Err(span.error("only a dictionary supports keyed lookup"));
     };
-    self.check_key(table, key.reg);
+    self.check_key(table.key, key.reg);
     let op = Op::Keyed(table, Access::Index, source.reg, Some(key.reg));
     if !recover {
       return Ok(self.value(*elem, op));
     }
-    let result = self.new_reg();
     let found = self.op(Op::Keyed(
       table,
       Access::Contains,
       source.reg,
       Some(key.reg),
     ));
-    let (some, _) = self.region(|b| {
-      let zero = b.op(Op::Int(0));
-      let v = b.op(op);
-      b.emit(Inst::Set(result, Op::Pack(vec![zero, v])));
-      Ok(())
-    })?;
-    let one = self.op(Op::Int(1));
-    self.emit(Inst::If(
-      found,
-      some,
-      vec![Inst::Set(result, Op::Pack(vec![one]))],
-    ));
-    Ok(Value {
-      reg: result,
-      ty: Ty::Enum("Option".into(), vec![*elem]),
-    })
+    self.optional(found, *elem, |b| Ok(b.op(op)))
   }
 
   pub(super) fn membership(&mut self, left: &Expr, right: &Expr, span: Span) -> Result<Value> {
@@ -299,7 +283,7 @@ impl Builder<'_, '_> {
       Ty::Dict(k, _) | Ty::Set(k, _) => {
         let key = self.coerce(key, Some(k), span)?;
         let table = source.ty.table(span)?;
-        self.check_key(table, key.reg);
+        self.check_key(table.key, key.reg);
         Ok(self.value(
           Ty::Bool,
           Op::Keyed(table, Access::Contains, source.reg, Some(key.reg)),
@@ -379,7 +363,7 @@ impl Builder<'_, '_> {
     };
     let dest = self.op(Op::ListWithCapacity(size));
     if let Some(remove) = &removal {
-      self.check_key(source.ty.table(span)?, remove.reg);
+      self.check_key(source.ty.table(span)?.key, remove.reg);
     }
     self.for_elements(&rows, elem, len, |b, row| {
       if let Some(remove) = removal {

@@ -1,0 +1,12 @@
+pub fn best_letter(n: i32) -> Option<(i32, str)> {
+  ("月🌙" * n).enumerate(1).max_by(row => row.0 % 17)
+}
+
+pub fn first_peak(scores: [i32]) -> Option<(i32, i32)> {
+  scores.enumerate().max_by(row => row.1)
+}
+
+pub fn bounds(n: i32) -> (Option<i32>, Option<i32>) {
+  let values = range(n);
+  (min(values), max(values))
+}

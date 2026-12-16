@@ -3,6 +3,7 @@ use super::*;
 use crate::{resolve::unique, types::format_types};
 
 mod builtins;
+mod ordering;
 
 use crate::types::{Substitution, accepts, covers, infer, substitute};
 
@@ -185,12 +186,17 @@ impl Builder<'_, '_> {
             .typed_collection(name, types, args, prefix, span)
             .map(Input::Value);
         }
+        let method = matches!(callee.value, E::Field(..));
+        if primitives::extremum(&name.value).is_some() {
+          return self
+            .extremum_call(name, method, prefix, args, expected, span)
+            .map(Input::Value);
+        }
         if matches!(name.value.as_str(), "enumerate" | "zip") {
-          let method = matches!(callee.value, E::Field(..));
           return self.traversal_call(name, method, prefix, args, expected, span);
         }
         let prefix = prefix.map(|expr| self.expr(expr, None)).transpose()?;
-        if matches!(callee.value, E::Field(..))
+        if method
           && let Some(base) = &prefix
           && let Some(field) = self.callable_field(base, name)
         {

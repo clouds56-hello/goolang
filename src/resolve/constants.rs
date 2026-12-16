@@ -41,6 +41,50 @@ struct Evaluator<'a> {
 }
 
 impl Evaluator<'_> {
+  fn extremum<'a>(
+    &self,
+    name: &str,
+    inputs: impl Iterator<Item = &'a Expr>,
+    live: bool,
+    expected: Option<&Ty>,
+    span: Span,
+  ) -> Result<Constant> {
+    use std::cmp::Ordering;
+    let better = if name == "min" {
+      Ordering::Less
+    } else {
+      Ordering::Greater
+    };
+    let mut inputs = inputs.peekable();
+    let Some(first) = inputs.next().filter(|_| inputs.peek().is_some()) else {
+      return Err(span.error(format!(
+        "{name} needs at least two scalar values in a constant"
+      )));
+    };
+    let mut best = self.expression(first, live, expected)?;
+    let ty = Ty::from(best.kind());
+    ty.key_kind(first.span)?;
+    for input in inputs {
+      let next = self.expression(input, live, Some(&ty))?;
+      if next.kind() != best.kind() {
+        return Err(
+          input
+            .span
+            .error(format!("expected {ty}, found {}", Ty::from(next.kind()))),
+        );
+      }
+      if live
+        && next
+          .key_order(&best)
+          .map_err(|e| span.error(format!("{e} in constant")))?
+          == better
+      {
+        best = next;
+      }
+    }
+    Ok(best)
+  }
+
   // A short-circuited operand still has to type-check, but operations in
   // it may trap. Only the result type is needed to check its parent.
   fn expression(&self, expr: &Expr, live: bool, expected: Option<&Ty>) -> Result<Constant> {
@@ -144,15 +188,19 @@ impl Evaluator<'_> {
           E::Field(base, name) => (name.value.as_str(), Some(&**base)),
           _ => return Err(invalid()),
         };
-        let op = builtin(name)
-          .filter(|_| {
-            !self
-              .scopes
-              .key(name, callee.span)
-              .is_some_and(|key| self.functions.contains_key(key))
-          })
-          .ok_or_else(|| span.error("expected a scalar constant expression"))?;
+        if self
+          .scopes
+          .key(name, callee.span)
+          .is_some_and(|key| self.functions.contains_key(key))
+        {
+          return Err(span.error("expected a scalar constant expression"));
+        }
         let mut inputs = prefix.into_iter().chain(args.iter());
+        if let Some((_, false)) = crate::primitives::extremum(name) {
+          return self.extremum(name, inputs, live, expected, span);
+        }
+        let op =
+          builtin(name).ok_or_else(|| span.error("expected a scalar constant expression"))?;
         let Some(first) = inputs.next() else {
           return Ok(constructor(name).ok_or_else(invalid)?.default_value());
         };

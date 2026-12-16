@@ -331,6 +331,8 @@ fn main() {
     |> map(step);
   let total = values.fold(0, (acc, n) => acc + n);
   println(total, values.all(x => x > 0));
+  assert(values.max() == Option::Some(7));
+  assert(min(4, 2, 6) == 2);
 }
 
 fn add(n: i32) -> (i32) => i32 { x => x + n }
@@ -348,11 +350,18 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | `fold(xs, initial, step)` | Left fold with `step(accumulator, element)` |
 | `any(xs, pred)`, `all(xs, pred)` | Stop once the answer is known. For empty inputs these return false and true respectively |
 | `sum(xs)` | Sum numeric elements, wrapping for `i32` |
+| `min(xs)`, `max(xs)` | First smallest or largest element, wrapped in `Option` |
+| `min_by(xs, key)`, `max_by(xs, key)` | Select the first element with the smallest or largest key |
+| `min(a, b, ...)`, `max(a, b, ...)` | Select one of two or more same-typed values directly |
 | `append(xs, x)` | Copy a list and append one element |
 | `str(x)` | Display a scalar, collection, tuple, record, enum value or unit |
 | `repr(x)` | Display the nested form of a value, including quotes around strings |
 | `print(...)`, `println(...)` | Write space-separated values as UTF-8. The second form adds a newline |
 | `assert(condition)` | Fail immediately if the condition is false |
+
+Use `players.max_by(p => p.score)` to keep the player with the highest score. Empty inputs produce `Option::None`. A key function runs once per item, in order. Equal scores keep the first player. `let lowest: Option<int> = min([]);` supplies the element type for an empty list.
+
+Order keys can be numbers other than complex values, booleans, strings, binary sequences or `None`. Compare strings by Unicode scalar and buffers by octet. `false` comes before `true`. NaN fails and both signs of floating-point zero tie. With two or more explicit arguments, `max(8, 5, 10)` produces `10` directly. Scalar calls work in constants. See [RFC 0033](../rfcs/0033-extrema.md).
 
 `map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
 

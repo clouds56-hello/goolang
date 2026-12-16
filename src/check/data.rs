@@ -272,6 +272,32 @@ impl Builder<'_, '_> {
     })
   }
 
+  // Evaluate the payload only on the successful path and allocate one tag.
+  pub(super) fn optional(
+    &mut self,
+    valid: Reg,
+    elem: Ty,
+    payload: impl FnOnce(&mut Self) -> Result<Reg>,
+  ) -> Result<Value> {
+    let reg = self.new_reg();
+    let (some, ()) = self.region(|b| {
+      let item = payload(b)?;
+      let tag = b.op(Op::Int(0));
+      b.emit(Inst::Set(reg, Op::Pack(vec![tag, item])));
+      Ok(())
+    })?;
+    let none = self.op(Op::Int(1));
+    self.emit(Inst::If(
+      valid,
+      some,
+      vec![Inst::Set(reg, Op::Pack(vec![none]))],
+    ));
+    Ok(Value {
+      reg,
+      ty: Ty::Enum("Option".into(), vec![elem]),
+    })
+  }
+
   pub(super) fn sequence(&mut self, value: &Value, span: Span) -> Result<(Ty, Reg)> {
     match &value.ty {
       Ty::List(t) => Ok(((**t).clone(), self.op(Op::Length(value.reg)))),

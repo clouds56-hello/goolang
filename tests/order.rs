@@ -54,6 +54,8 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"const MOON: i32 = "🌙".ord();"#,
     "pub fn next_char(s: str) -> str { chr(s.ord() + 1) }",
     "pub const HEADING: str = LABEL.upper();",
+    "pub const HIGHEST: int = max(START + 0n, MAG, 0);",
+    "pub fn peak(values: [str]) -> Option<str> { values.max_by(s => s.len()) }",
     "pub fn normalize(s: str) -> str { if s == HEADING { s.lower() } else { s.upper() } }",
     r#"const prefix: str = "total";"#,
     r#"pub fn total() -> Score {

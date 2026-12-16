@@ -623,3 +623,6 @@ mod traversal;
 
 #[path = "conformance/characters.rs"]
 mod characters;
+
+#[path = "conformance/ordering.rs"]
+mod ordering;

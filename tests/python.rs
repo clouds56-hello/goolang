@@ -468,3 +468,22 @@ assert small[1] == saved[0] == 1
 "#,
   );
 }
+
+#[test]
+fn imported_extrema_keep_typed_options_and_the_first_high_score() {
+  check_import(
+    include_str!("fixtures/ordering.goo"),
+    r#"
+import gc
+data = [-9, 2, 4, -1, 4, 1]
+assert m.first_peak([]) == (1,)
+assert m.first_peak(data) == (0, (2, 4))
+assert data == [-9, 2, 4, -1, 4, 1]
+assert m.bounds(0) == ((1,), (1,))
+assert m.bounds(2147483647) == ((0, 0), (0, 2147483646))
+winner = m.best_letter(100000)
+gc.collect()
+assert winner == (0, (16, "🌙"))
+"#,
+  );
+}

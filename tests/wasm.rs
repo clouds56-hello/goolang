@@ -694,3 +694,42 @@ fn unicode_tables_are_linked_only_for_reachable_dynamic_text_conversions() {
   let large = binary("pub fn edit(data: str) -> str { data.lower() }");
   assert!(large.len() > small.len() + 8192);
 }
+
+#[test]
+fn extrema_keep_only_the_winner_reachable_after_a_large_traversal() {
+  let binary = binary(include_str!("fixtures/ordering.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      binary.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const payload = p => {
+        assert.equal(word(p), 0)
+        return word(p + 4)
+      }
+      const begin = api.memory.buffer.byteLength
+      const best = api.best_letter(100000)
+      api.goo_collect()
+      const row = payload(best)
+      assert.equal(word(row), 16)
+      const text = word(row + 4)
+      assert.equal(Buffer.from(api.memory.buffer, text + 4, word(text)).toString(), "🌙")
+      assert.equal(api.goo_live(), 3)
+      assert(api.memory.buffer.byteLength - begin < 16 * 1024 * 1024)
+      api.goo_release(best)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      const huge = api.bounds(2147483647)
+      assert.equal(payload(word(huge)), 0)
+      assert.equal(payload(word(huge + 4)), 2147483646)
+      const empty = api.bounds(0)
+      assert.equal(word(word(empty)), 1)
+      assert.equal(word(word(empty + 4)), 1)
+      "#,
+    );
+  }
+}

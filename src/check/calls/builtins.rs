@@ -3,6 +3,7 @@ use super::*;
 impl Builder<'_, '_> {
   pub(super) fn builtin(name: &str) -> bool {
     primitives::builtin(name).is_some()
+      || primitives::extremum(name).is_some()
       || goo_runtime::TextMethod::named(name).is_some()
       || matches!(
         name,
@@ -202,7 +203,12 @@ impl Builder<'_, '_> {
     }
   }
 
-  fn callback(&mut self, expr: &Expr, params: &[Ty], ret: Option<Ty>) -> Result<(Reg, Ty)> {
+  pub(super) fn callback(
+    &mut self,
+    expr: &Expr,
+    params: &[Ty],
+    ret: Option<Ty>,
+  ) -> Result<(Reg, Ty)> {
     let value = if let ExprKind::Lambda(names, body) = &expr.value {
       self.lift(names, body, Some(params), ret.clone(), expr.span)?
     } else {
@@ -231,22 +237,7 @@ impl Builder<'_, '_> {
         let nonnegative = self.op(Op::Binary(Binary::Ge, idx, zero));
         let below = self.op(Op::Binary(Binary::Lt, idx, len));
         let valid = self.op(Op::Binary(Binary::BitAnd, nonnegative, below));
-        let reg = self.new_reg();
-        let (some, _) = self.region(|b| {
-          let value = b.element(&seq, elem.clone(), idx);
-          b.emit(Inst::Set(reg, Op::Pack(vec![zero, value.reg])));
-          Ok(())
-        })?;
-        let one = self.op(Op::Int(1));
-        self.emit(Inst::If(
-          valid,
-          some,
-          vec![Inst::Set(reg, Op::Pack(vec![one]))],
-        ));
-        Ok(Value {
-          reg,
-          ty: Ty::Enum("Option".into(), vec![elem]),
-        })
+        self.optional(valid, elem.clone(), |b| Ok(b.element(&seq, elem, idx).reg))
       }
       "map" | "filter" => {
         let predicate = name == "filter";

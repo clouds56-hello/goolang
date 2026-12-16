@@ -1,6 +1,6 @@
 # RFC 0033 · Selecting minima and maxima
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Generic data](0004-generic-data.md), [keyed collections](0010-keyed-collections.md), [traversal](0030-enumerate-zip.md)
 
@@ -60,3 +60,7 @@ These are built-ins resolved after user declarations. No keywords, new host layo
 ## Verification
 
 Run the guide and check empty inputs, first-winner ties, both signs of zero, infinities, NaN, large integers, Unicode text, byte views, keyed records, nested traversals, callback order, snapshots and shadowing. Exercise package permutations, host retention and very large compact ranges on Wasm and all supported CPython versions.
+
+## Decision and evidence
+
+Use strict comparisons to keep the first winner. The [selector](../src/check/calls/ordering.rs) keeps the item and key live across loop iterations and builds a single optional result. A plain range compares its first and last elements, even for a negative step. [Execution tests](../tests/conformance/ordering.rs) run the guide and compare selected positions against a Rust calculation over 150 input lists. [Checker tests](../tests/check.rs) cover invalid constant operations, arguments and callbacks. The [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) host tests exercise empty and large inputs, collection of temporary rows and preservation of the selected payload.

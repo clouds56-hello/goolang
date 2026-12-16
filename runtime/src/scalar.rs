@@ -294,6 +294,14 @@ impl Scalar {
     }
   }
 
+  /// Compare two keys of the same type without losing float zero signs.
+  pub fn key_order(&self, other: &Self) -> Result<Ordering> {
+    if self.kind() != other.kind() || self.kind() == Kind::Complex {
+      return Err("expected two ordered keys of the same type");
+    }
+    self.compare(other).ok_or("NaN collection key")
+  }
+
   pub fn apply(self, op: Operation, other: Option<Self>) -> Result<Self> {
     let kind = Primitive::new(op, self.kind(), other.as_ref().map(Self::kind))
       .result()

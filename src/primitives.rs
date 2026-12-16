@@ -43,6 +43,16 @@ impl Unary {
   }
 }
 
+pub(crate) fn extremum(name: &str) -> Option<(Binary, bool)> {
+  match name {
+    "min" => Some((Binary::Lt, false)),
+    "max" => Some((Binary::Gt, false)),
+    "min_by" => Some((Binary::Lt, true)),
+    "max_by" => Some((Binary::Gt, true)),
+    _ => None,
+  }
+}
+
 pub(crate) fn builtin(name: &str) -> Option<Operation> {
   use Operation::*;
   Some(match name {

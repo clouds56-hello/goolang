@@ -9,8 +9,8 @@ pub(super) enum Input {
 }
 
 pub(super) struct Rows {
-  elem: Ty,
-  length: Reg,
+  pub(super) elem: Ty,
+  pub(super) length: Reg,
   source: RowSource,
 }
 
@@ -133,7 +133,7 @@ impl Builder<'_, '_> {
     Ok(result)
   }
 
-  fn input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
+  pub(super) fn input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
     use ExprKind as E;
     let list = elem.cloned().map(Ty::list);
     let result = match &expr.value {
@@ -150,7 +150,7 @@ impl Builder<'_, '_> {
     Ok(result)
   }
 
-  fn prepare_rows(&mut self, input: Input, span: Span) -> Result<Rows> {
+  pub(super) fn prepare_rows(&mut self, input: Input, span: Span) -> Result<Rows> {
     let value = match input {
       Input::Rows(rows) => return Ok(rows),
       Input::Value(value) => value,
