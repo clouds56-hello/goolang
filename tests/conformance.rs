@@ -669,3 +669,6 @@ mod list_ops;
 
 #[path = "conformance/lambda_patterns.rs"]
 mod lambda_patterns;
+
+#[path = "conformance/row_callbacks.rs"]
+mod row_callbacks;

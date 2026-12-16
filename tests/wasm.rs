@@ -1390,3 +1390,35 @@ fn list_operators_copy_slots_and_keep_shared_rows_after_collection() {
     );
   }
 }
+
+#[test]
+fn private_row_calls_preserve_host_tuples_and_escaping_captures() {
+  let bytes = binary(include_str!("fixtures/row_callbacks.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const pair = api.goo_alloc(8)
+      new Int32Array(api.memory.buffer, pair, 2).set([17, 25])
+      assert.equal(api.score(pair), 42)
+      assert.equal(api.middle(1, 2, 3, 4), 4321)
+      const n = 1000000
+      assert.equal(api.reduce(n, 7), n * (n + 6) | 0)
+      const values = api.delayed(20000, 13)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 20001)
+      for (let i = 0; i < 20000; i++) {
+        assert.equal(api.evaluate(values, i), 3 * i + 13)
+      }
+      api.goo_release(values)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      assert.equal(api.score(pair), 42)
+      "#,
+    );
+  }
+}

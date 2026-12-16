@@ -40,7 +40,13 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn weighted(rows: [(Boxed<Count>, Count)]) -> Count {
       rows.fold(0, (sum, (Boxed { value }, times)) => sum + value * times)
     }",
-    "#[test] fn lambda_rows() { assert(weighted([(Boxed { value: BASE }, 2)]) == 12); }",
+    "pub fn row_total(n: Count) -> Count {
+      range(n).zip(range(n)).enumerate().fold(0, (s, (i, (x, y))) => s + i + x + y)
+    }",
+    "#[test] fn lambda_rows() {
+      assert(weighted([(Boxed { value: BASE }, 2)]) == 12);
+      assert(row_total(3) == 9);
+    }",
     "pub fn reset(items: Labelled<Count>) -> Labelled<Count> {
       let empty = Labelled { entries: [], ..items };
       empty

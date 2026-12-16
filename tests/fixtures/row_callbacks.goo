@@ -1,0 +1,64 @@
+fn named(row: (i32, i32)) -> i32 { row.0 - row.1 }
+
+pub fn reduce(n: i32, bump: i32) -> i32 {
+  range(n).zip(range(n)).fold(0, (sum, (x, y)) => sum + x + y + bump)
+}
+
+pub fn nested(n: i32) -> [i32] {
+  range(n).zip(range(n)).enumerate(2).map(((i, (x, y))) => i + x + y)
+}
+
+pub fn branch(n: i32) -> [i32] {
+  range(n).zip(range(n)).map(row => if row.0 % 2 == 0 { row.1 } else { row.0 + row.1 })
+}
+
+pub fn named_values(n: i32) -> [i32] {
+  range(n).zip(range(n)).map(named)
+}
+
+pub fn middle(a: i32, b: i32, c: i32, d: i32) -> i32 {
+  let join = (first: i32, (left, right): (i32, i32), last: i32) =>
+    first + left * 10 + right * 100 + last * 1000;
+  join(a, (b, c), d)
+}
+
+pub fn select(n: i32) -> Option<i32> {
+  range(n).enumerate().position(((k, v)) => k + v > 50)
+}
+
+pub fn delayed(n: i32, base: i32) -> [() => i32] {
+  range(n).zip(range(n)).map(((i, j)) => () => base + 2 * i + j)
+}
+
+pub fn evaluate(items: [() => i32], n: i32) -> i32 { items[n]() }
+
+type Pair = (i32, i32);
+
+pub fn score(p: Pair) -> i32 { p.0 + p.1 }
+pub fn public_call(n: i32) -> [i32] { range(n).enumerate().map(score) }
+pub fn unknown(n: i32, f: (Pair) => i32) -> [i32] { range(n).enumerate().map(f) }
+pub fn whole(n: i32) -> [Pair] { range(n).enumerate().map(row => row) }
+pub fn retained(n: i32) -> [Pair] { range(n).enumerate().filter(((i, v)) => i == v) }
+pub fn capture(n: i32) -> [() => Pair] { range(n).enumerate().map(row => () => row) }
+pub fn shared(n: i32) -> [i32] {
+  let f = ((x, y): Pair) => x + y;
+  range(n).enumerate().map(f) + range(n).enumerate(1).map(f)
+}
+fn extra(p: Pair) -> i32 { p.0 * p.1 }
+pub fn many_sites(n: i32) -> [i32] { range(n).enumerate().map(extra) + [extra((5, 6))] }
+pub fn two_uses(a: i32, b: i32) -> i32 {
+  let f = ((x, y): Pair) => x - y;
+  let p = (a, b);
+  f(p) + p.1
+}
+pub fn intervening(n: i32) -> i32 {
+  let mut a = n;
+  let f = ((x, y): Pair, last: i32) => x + y + last;
+  f((a, n), { a += 2; a })
+}
+pub fn constructor(n: i32) -> i32 {
+  let f = (x: Option<i32>) => x.unwrap_or(0);
+  f(Option::Some(n))
+}
+pub fn partial(n: i32) -> [Pair] { range(n).zip(range(n)).enumerate().map(((_, row)) => row) }
+pub fn first(n: i32) -> Option<Pair> { range(n).enumerate().find_first(((k, x)) => k == x) }

@@ -5,7 +5,7 @@
 use crate::ir::{Function, Inst, Op, Reg};
 use std::{cmp::Reverse, collections::BinaryHeap};
 
-fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
+pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
   match inst {
     Inst::Set(dest, op) => {
       visit(dest);
@@ -129,18 +129,10 @@ impl Scan {
   }
 }
 
-fn rename(code: &mut [Inst], slots: &[Reg]) {
-  for inst in code {
-    registers(inst, |r| *r = slots[*r as usize]);
-    match inst {
-      Inst::If(_, yes, no) => {
-        rename(yes, slots);
-        rename(no, slots);
-      }
-      Inst::Loop(body) => rename(body, slots),
-      _ => (),
-    }
-  }
+pub(super) fn rename(code: &mut [Inst], slots: &[Reg]) {
+  super::walk(code, &mut |inst| {
+    registers(inst, |r| *r = slots[*r as usize])
+  });
 }
 
 pub(super) fn compact(function: &mut Function) {

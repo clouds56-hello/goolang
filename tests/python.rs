@@ -885,3 +885,23 @@ assert combined[0] == (10, "item10") and combined[-1] == (12, "item12")
 "#,
   );
 }
+
+#[test]
+fn private_row_calls_preserve_host_tuples_and_escaping_captures() {
+  check_import(
+    include_str!("fixtures/row_callbacks.goo"),
+    r#"
+import gc
+
+assert m.score((17, 25)) == 42
+assert m.middle(1, 2, 3, 4) == 4321
+assert m.reduce(3000, 7) == 3000 * 3006
+assert m.public_call(5) == [0, 2, 4, 6, 8]
+assert m.partial(4) == [(0, 0), (1, 1), (2, 2), (3, 3)]
+values = m.delayed(20000, 13)
+gc.collect()
+for i in range(20000):
+  assert m.evaluate(values, i) == 3 * i + 13
+"#,
+  );
+}

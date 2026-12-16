@@ -3,20 +3,29 @@
 
 use crate::ir::{Inst, Op, Program};
 mod locals;
+mod rows;
 mod tail;
 
-fn targets(code: &mut [Inst], visit: &mut impl FnMut(&mut usize)) {
+fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
   for inst in code {
+    visit(inst);
     match inst {
-      Inst::Set(_, Op::Call(id, _) | Op::Closure(id, _)) => visit(id),
       Inst::If(_, yes, no) => {
-        targets(yes, visit);
-        targets(no, visit);
+        walk(yes, visit);
+        walk(no, visit);
       }
-      Inst::Loop(body) => targets(body, visit),
+      Inst::Loop(body) => walk(body, visit),
       _ => (),
     }
   }
+}
+
+fn targets(code: &mut [Inst], visit: &mut impl FnMut(&mut usize)) {
+  walk(code, &mut |inst| {
+    if let Inst::Set(_, Op::Call(id, _) | Op::Closure(id, _)) = inst {
+      visit(id);
+    }
+  });
 }
 
 pub(crate) fn link(mut program: Program) -> Program {
@@ -46,14 +55,19 @@ pub(crate) fn link(mut program: Program) -> Program {
       functions.push(function);
     }
   }
+  let mut references = vec![0usize; functions.len()];
   for function in &mut functions {
-    targets(&mut function.body, &mut |id| *id = ids[*id]);
+    targets(&mut function.body, &mut |id| {
+      *id = ids[*id];
+      references[*id] += 1;
+    });
   }
   let mut linked = Program {
     functions,
     entry: program.entry.map(|id| ids[id]),
     constants: program.constants,
   };
+  rows::lower(&mut linked, &references);
   tail::lower(&mut linked);
   for func in &mut linked.functions {
     locals::compact(func);
