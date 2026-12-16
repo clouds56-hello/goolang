@@ -1,6 +1,6 @@
 # RFC 0004 · Generic data and recoverable errors
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Expressions, data and dispatch](0002-language-core.md)
 
@@ -50,3 +50,7 @@ Packages with their own declarations named `Option` or `Result` must rename them
 ## Verification
 
 Run the example on both targets, including a missing element. Exercise nested constructors, recursive enums, inference across a package, safe Unicode indexing, and the return of an error with a different success type. Reject missing arguments, mismatched fields, unrelated error types and `?` outside an eligible return context.
+
+## Decision and evidence
+
+The [checker tests](../tests/check.rs) verify inference and reject invalid propagation. The [conformance tests](../tests/conformance.rs) exercise nested data and typed failure. The [decimal package](../examples/decimal/src/main.goo) demonstrates error propagation across functions.

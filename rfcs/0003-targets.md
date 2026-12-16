@@ -1,6 +1,6 @@
 # RFC 0003 · One program on two targets
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 
 ## Problem
@@ -38,3 +38,7 @@ Python bytecode depends on the interpreter version. The target defaults to CPyth
 ## Verification
 
 Test each supported CPython version against a matching runtime and validate WebAssembly in independent engines. Import and call exports, run programs without source, compare output and test overflow, signed arithmetic, string handling, trap conditions, and startup behavior.
+
+## Decision and evidence
+
+The [target guide](../docs/targets.md) documents the ABI. The [CPython](../tests/python.rs), [WebAssembly](../tests/wasm.rs) and [conformance](../tests/conformance.rs) suites check the guide program, standalone execution, host exports and arithmetic semantics.

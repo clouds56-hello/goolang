@@ -1,0 +1,63 @@
+# Working on the compiler
+
+The Cargo package `goolang` supplies the `goo` binary and a Rust library. The compiler uses safe Rust. It emits both binary formats in process, with the small [WebAssembly host](../src/wasm/run.js) embedded for local execution.
+
+## Build and verify
+
+Build from the repository root with a current stable Rust toolchain, Cargo, rustfmt and Clippy. To run the complete tests install Bun, Node.js with WASI Preview 1 support, and one of CPython 3.12, 3.13 or 3.14. The test harness detects the selected test runtime's version. Production builds select an explicit bytecode format.
+
+```sh
+cargo build --locked
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+The [Bun verification script](../scripts/verify.ts) also checks source placement, indentation and local Markdown links. Run it with the interpreters installed on your machine. It runs the full suite once, then repeats the CLI, conformance and bytecode tests for each additional interpreter.
+
+```sh
+bun run scripts/verify.ts
+bun run scripts/verify.ts --release python3.12 python3.13 python3.14
+```
+
+Use `--offline` with a populated Cargo cache. Set `GOO_PYTHON` for a custom test runtime or give its path as a positional argument to the script. To run a single example during development, try `cargo run --locked -- run examples/parity`. Inspect generated code with `cargo run --locked -- ir examples/checkout`.
+
+## Compilation path
+
+1. [Package discovery](../src/package.rs) finds the enclosing manifest and sorts member paths for reproducible diagnostics. The [lexer](../src/lexer.rs) and [parser](../src/parser.rs) process each file independently. A span contains the file index and two UTF-8 byte offsets.
+2. [Resolution](../src/resolve.rs) groups all declarations before looking up a single body. A dependency graph orders aliases and constants, detecting cycles with an explicit stack. The entire signature set is available to every caller. Function IDs follow names and signatures, so source reordering preserves generated code.
+3. The [checker](../src/check/mod.rs) checks every body, resolves overloads, infers generic arguments, checks match coverage and lowers expressions to [structured intermediate code](../src/ir.rs). Closures become functions with explicit environments. Branches, loops and early returns are shared between both backends.
+4. The [linker](../src/link.rs) retains functions reachable from exports and the entry point. Test mode selects only the matching tests as roots. The [tail-call pass](../src/link/tail.rs) rewrites eligible recursive calls into loops and preserves argument values through parallel assignment.
+5. The [WebAssembly emitter](../src/wasm/mod.rs) selects runtime helpers, lays out static data, and encodes functions and exports. The [CPython emitter](../src/python.rs) assembles versioned instructions and serializes the module as a standalone `.pyc`. See the [target guide](targets.md) for host interfaces and limits.
+
+Register 0 stores the closure environment. Arguments start at 1, followed by temporaries. An instruction consumes registers whose values were already evaluated. A read of a mutable binding takes a snapshot before any later operand executes. This keeps source evaluation order independent of each target's stack convention.
+
+## Using the Rust library
+
+```rs
+use goolang::{Package, python, wasm};
+
+fn build(path: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+  let package = Package::load(path)?;
+  let program = package.check().map_err(|err| package.render(&err))?;
+  let module = wasm::emit(&program);
+  let bytecode = python::emit_for(&program, python::Version::Py313)?;
+  Ok((module, bytecode))
+}
+```
+
+Use `Package::single` for in-memory source. `Package::test_suite` takes a name substring and returns a separately linked program with the selected tests. Public compiler types and the JSON representation are experimental.
+
+## What the checks cover
+
+| Suite | Evidence |
+| --- | --- |
+| [Frontend](../tests/check.rs) | Package order, cycles, type errors, inference, narrowing, duplicate locations and expansion limits |
+| [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
+| [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
+| [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, memory operations, immutable globals and output |
+| [CPython](../tests/python.rs) | Header, disassembly, standalone startup, import without source, public names and scalar checking |
+
+## Proposing changes
+
+Start at the [RFC index](../rfcs/README.md) for changes to the language or its observable behavior. Include a small runnable program, a rejection case, and tests for both backends. Maintain two-space indentation in every source language, keep Python code under `tests/` or `examples/`, and use Bun for maintenance. Use Conventional Commits and track the work in Gantodo.

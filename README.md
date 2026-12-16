@@ -1,0 +1,90 @@
+# Goolang
+
+Goolang is a statically typed language that compiles a **whole package** to **WebAssembly** and **CPython bytecode**. The compiler, `goo`, is written in Rust. Both backends emit binary files directly. You can build a package on a machine with neither runtime installed.
+
+```rust
+fn main() {
+  let batch: [Reading] = [3, "snow", 5];
+  let bonus = 1;
+  let total = batch
+    |> map(x => points(x) + bonus)
+    |> sum;
+  println(total);
+}
+
+fn points(x: Reading) -> i32 {
+  if x is i32 { x } else { x.len() }
+}
+
+type Reading = i32 | str;
+```
+
+This prints `15`. You can move `points` or `Reading` to another file under `src/` without changing the program. Local statements still run in order.
+
+The design starts with Rust's typed signatures, block expressions, enums, pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and Elixir's pipe. Rakudo's multiple dispatch inspired `multi fn`. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
+
+## Try it
+
+From this checkout, build with a recent stable Rust toolchain supporting the 2024 edition. The `export` below adds the local binary to this shell.
+
+```sh
+cargo build --release --locked
+export PATH="$PWD/target/release:$PATH"
+goo check examples/checkout
+goo build examples/checkout
+goo run examples/checkout
+goo run examples/checkout --target python
+```
+
+The build produces `examples/checkout/build/checkout.wasm` and `checkout.pyc`. Both runs print the same receipt.
+
+```text
+subtotal 400
+with SAVE10 360
+with credit 325
+```
+
+WebAssembly execution uses Bun or Node.js. The default Python format is **CPython 3.14**. For 3.12 or 3.13, select the matching format when building or running, for example `goo run examples/checkout -t python --python-version 3.13`. The [target guide](docs/targets.md) covers interpreter paths and calling exports.
+
+## Create a package
+
+```sh
+goo new demo
+goo run demo
+goo new arithmetic --lib
+goo test arithmetic
+goo build arithmetic
+```
+
+Each package has a `Goo.toml` and a `src/` directory. Every member belongs to one shared scope. Select a package by its root, manifest, source subdirectory, or any member file. A loose `.goo` file also works on its own. Commands default to the current directory.
+
+| Command | What it does |
+| --- | --- |
+| `goo check [path]` | Parse and type-check all members, including private functions and tests |
+| `goo build [path]` | Emit both binaries to `build/`. Select one with `-t wasm` or `-t python` |
+| `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
+| `goo test [path]` | Run each `#[test]` in isolation on both targets and compare output |
+| `goo ir [path]` | Print the checked, linked intermediate representation as JSON |
+| `goo help build` | Show options including `--out-dir` and `-o` |
+
+## Explore the examples
+
+| Example | Try it | Focus |
+| --- | --- | --- |
+| [Hello](examples/hello.goo) | `goo run examples/hello.goo` | A single source file |
+| [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |
+| [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generics, function values and Unicode |
+| [Checkout](examples/checkout) | `goo run examples/checkout` | Pipelines, overloads, unions and match guards |
+| [Decimal](examples/decimal) | `goo run examples/decimal` | Typed errors and early returns with `?` |
+| [Numbers](examples/numbers) | `goo test examples/numbers` | Library exports, host samples and package tests |
+
+## Project status
+
+This is a working prototype. The current boundary is a single package with a shared namespace. External package dependencies, Rust-style borrowing, floating-point numbers and a general-purpose garbage collector for WebAssembly remain outside the current design.
+
+- The [language guide](docs/language.md) covers syntax, type rules and executable examples.
+- The [target guide](docs/targets.md) describes the two artifact formats, host interfaces and runtime limits.
+- The [compiler guide](docs/compiler.md) explains the implementation and verification commands.
+- The [RFC index](rfcs/README.md) tracks design decisions and includes a proposal template.
+
+Use two spaces per indentation level in every language. Reserve Python source for tests and samples. Run `cargo test --locked` with Bun, Node.js and a supported CPython interpreter installed to check both targets.

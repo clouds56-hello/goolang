@@ -1,6 +1,6 @@
 # RFC 0001 · Package compilation and declaration order
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 
 ## Problem
@@ -63,3 +63,5 @@ Test both targets with the parity example, reordered and renamed sources, calls 
 ## Decision and evidence
 
 The package-wide scope and order independence follow the project owner's request. The manifest, directory layout and visibility rules are initial design choices.
+
+[Package discovery tests](../src/package.rs) exercise member selection and nested packages. The [CLI permutation test](../tests/cli.rs) compares both output streams and both binary artifacts after moving declarations. The [checker tests](../tests/check.rs) cover cross-file conflicts, dependency cycles and long chains.

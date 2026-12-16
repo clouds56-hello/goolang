@@ -1,0 +1,96 @@
+# Running and embedding Goolang
+
+`goo build` checks a whole package once and writes two independently runnable artifacts. The compiler includes the binary emitters. It needs no interpreter, Python source, WebAssembly text assembler or external linker. For a single target, a chosen output path or a different CPython version, use the following forms.
+
+```sh
+goo build examples/checkout
+goo build examples/checkout -t wasm -o receipt.wasm
+goo build examples/checkout -t python --python-version 3.13 -o receipt.pyc
+goo build examples/numbers --out-dir build/libs
+```
+
+`goo run` and `goo test` compile into a temporary directory. Neither command replaces an existing build. `goo run` defaults to WebAssembly, while `goo test` defaults to both targets. Use `-t wasm` or `-t python` to select one.
+
+## Call a library
+
+The [numbers package](../examples/numbers/src/lib.goo) exports `gcd`, `is_prime`, `describe` and `SMALLEST_PRIME`. Its implementation can be shared by a JavaScript host and a CPython host. Run these commands from the repository root with CPython 3.14.
+
+```sh
+goo build examples/numbers
+bun examples/numbers/host.mjs
+python3 examples/numbers/host.py
+```
+
+Both samples print the same values.
+
+```text
+gcd 6
+2 is prime
+97 is prime
+```
+
+The [JavaScript sample](../examples/numbers/host.mjs) also runs in Node.js. It reads the string returned by `describe` from WebAssembly memory. The [Python sample](../examples/numbers/host.py) imports a standalone bytecode module under an explicit name. Either sample accepts a path to the corresponding binary as its first argument. The [CLI tests](../tests/cli.rs) copy them into a temporary directory with only the compiled artifacts.
+
+## CPython bytecode
+
+Choose the format explicitly at build time. The same flag selects the default interpreter command for `run` and `test`. `GOO_PYTHON` overrides the executable path. It leaves the bytecode format unchanged.
+
+| Flag | Default executable | Bytecode magic |
+| --- | --- | --- |
+| `--python-version 3.12` | `python3.12` | 3531 |
+| `--python-version 3.13` | `python3.13` | 3571 |
+| `--python-version 3.14` (default) | `python3` | 3627 |
+
+For example, if `python3` is CPython 3.13, use the following commands.
+
+```sh
+GOO_PYTHON=python3 goo run examples/decimal -t python --python-version 3.13
+goo build examples/numbers -t python --python-version 3.13
+python3 examples/numbers/host.py
+```
+
+The `.pyc` file contains a [PEP 552](https://peps.python.org/pep-0552/) unchecked hash header with a deterministic content identifier, then a serialized module code object. The [Rust assembler](../src/python/assembler.rs) handles version-specific instructions, cache words and long jumps. The [serializer](../src/python/marshal.rs) writes the code objects without invoking CPython. The relevant upstream references are CPython's [bytecode documentation](https://docs.python.org/3.14/library/dis.html) and [marshal implementation](https://github.com/python/cpython/blob/3.14/Python/marshal.c).
+
+Executing the file with a matching interpreter calls `main` once. Importing it only initializes the module. Call public functions positionally. The generated wrappers check the exact Python types of scalar arguments, so a boolean supplied to an `i32` parameter fails. Integer arguments wrap to 32 bits. Use well-formed Unicode strings and the declared layouts for aggregate arguments. Calls may raise Python exceptions for failed assertions, bounds errors and arithmetic traps. Tracebacks currently identify the function in `<goolang>`. Use `goo check` for source-level compiler diagnostics.
+
+A “bad magic number” error usually means the bytecode and interpreter versions differ. Rebuild with the matching `--python-version`. Changing a file's extension cannot change its format.
+
+## WebAssembly
+
+The `.wasm` artifact is a wasm32 module. `goo run` uses Bun, falling back to Node.js when Bun is absent. Set `GOO_JS=node` to choose Node.js. A module containing reachable output imports `wasi_snapshot_preview1.fd_write`. Pure computation has no imports. The [minimal host](../src/wasm/run.js) implements the single WASI function needed by these programs.
+
+Instantiating a module leaves the application idle. A program exports `_start()`, which calls `main` and discards its result. The `main` export itself returns the declared result. A library has neither entry point. Both forms expose the following facilities.
+
+| Export | Contract |
+| --- | --- |
+| `memory` | Linear memory, with little-endian 32-bit words |
+| `goo_alloc(bytes)` | Allocate space at a four-byte-aligned address and return its pointer |
+| `goo_reset()` | Reclaim dynamic storage, invalidating all dynamic pointers |
+| `pub fn` | A function under its source name, with one word per parameter and zero or one result |
+| `pub const` | An immutable global containing a scalar word or static string pointer |
+
+Allocate host inputs with `goo_alloc`. Write a string's UTF-8 byte count at the returned address and its bytes at address + 4. Refresh buffer views after a call that might grow memory. Copy results before `goo_reset()`. Treat static data, including public string constants, as read-only. A trap skips normal cleanup. A host can reset the heap or instantiate a fresh module after a failed call.
+
+## Value representation
+
+These layouts describe the prototype. Prefer scalar public signatures for hosts that need a small interface. The host is responsible for keeping aggregate values well formed. The compiler erases generic type arguments.
+
+| Goolang | WebAssembly | CPython |
+| --- | --- | --- |
+| `i32` | Signed word | `int` |
+| `bool` | 0 or 1 | `bool` |
+| `()` | No public result, 0 in a value slot | `None` |
+| `str` | Pointer to byte count then UTF-8 bytes | `str` |
+| `[T]` | Pointer to element count then one word per element | `list` |
+| Tuple or struct | Pointer to fields in order | `tuple` in field order |
+| Enum | Pointer to variant tag then payload fields | Tuple starting with the tag |
+| Union | Pointer to tag then one payload word | Pair of tag and payload |
+| Function value | Pointer to table index then captures | Tuple of internal function and captures |
+
+Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` and `Err` use one. Union tags follow the sorted member types shown by `goo ir` for the corresponding signature. Closure layouts are internal to the compiled package. Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `_start` or Python-style double-underscore names are rejected for runtime exports.
+
+## Resource behavior
+
+WebAssembly uses a growing arena capped at 32,767 pages of 64 KiB each. Functions returning `i32`, `bool` or unit restore the heap position on normal return. Allocations in long-running loops and functions returning pointers can accumulate. There is no tracing collector. A host reusing an instance should call `goo_reset()` between independent requests when it has finished with all dynamic values.
+
+Both targets turn direct self tail calls and some mutually recursive tail calls with matching signatures into loops. This optimization handles trailing returns and conditional branches outside user loops. Other recursion uses the host stack. Traps fail the current invocation. Use `Option` and `Result` for recoverable outcomes.

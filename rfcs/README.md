@@ -19,10 +19,10 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 
 | RFC | Design | Status |
 | --- | --- | --- |
-| [0001](0001-package-compilation.md) | Package compilation and declaration order | Proposed |
-| [0002](0002-language-core.md) | Expressions, data and dispatch | Proposed |
-| [0003](0003-targets.md) | One program on two targets | Proposed |
-| [0004](0004-generic-data.md) | Generic data and recoverable errors | Proposed |
+| [0001](0001-package-compilation.md) | Package compilation and declaration order | Implemented |
+| [0002](0002-language-core.md) | Expressions, data and dispatch | Implemented |
+| [0003](0003-targets.md) | One program on two targets | Implemented |
+| [0004](0004-generic-data.md) | Generic data and recoverable errors | Implemented |
 | [0005](0005-package-tests.md) | Tests as package members | Implemented |
 | [0006](0006-public-constants.md) | Public scalar constants | Implemented |
 | [0007](0007-union-dispatch.md) | Union conversion and overload selection | Implemented |

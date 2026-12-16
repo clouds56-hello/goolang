@@ -298,3 +298,72 @@ fn library_and_rfc_tests() {
   let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
   assert!(success(&examples, &["test", "numbers"]).contains("2 passed, 0 failed"));
 }
+
+#[test]
+fn readme_and_language_guide_examples() {
+  let dir = tempdir().unwrap();
+  let expected = [
+    "15\n",
+    "true\n",
+    "2 海 🌙\n",
+    "25 positive\n",
+    "3 0 16\n",
+    "7 10\n",
+    "12 true\n",
+    "too short\n5\n",
+    "value 7\nnegative\n",
+    "test doubles_negative_values ... ok\n1 passed, 0 failed\n",
+  ];
+  let snippets = [
+    include_str!("../README.md"),
+    include_str!("../docs/language.md"),
+  ]
+  .iter()
+  .flat_map(|doc| doc.split("```rust\n").skip(1))
+  .map(|code| code.split_once("```").unwrap().0)
+  .collect::<Vec<_>>();
+  assert_eq!(snippets.len(), expected.len());
+  for (i, (src, output)) in snippets.iter().zip(expected).enumerate() {
+    let file = format!("guide{i}.goo");
+    fs::write(dir.path().join(&file), src).unwrap();
+    if src.contains("#[test]") {
+      assert_eq!(success(dir.path(), &["test", &file]), output);
+    } else {
+      both(dir.path(), &file, output);
+    }
+  }
+}
+
+#[test]
+fn library_host_samples_receive_only_binary_artifacts() {
+  let temp = tempdir().unwrap();
+  let lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/numbers");
+  success(
+    temp.path(),
+    &["build", lib.to_str().unwrap(), "--out-dir", "."],
+  );
+  for sample in ["host.mjs", "host.py"] {
+    fs::copy(lib.join(sample), temp.path().join(sample)).unwrap();
+  }
+  for (mut host, sample, binary) in [
+    (Command::new("bun"), "host.mjs", "numbers.wasm"),
+    (Command::new("node"), "host.mjs", "numbers.wasm"),
+    (
+      Command::new(goolang::python::interpreter()),
+      "host.py",
+      "numbers.pyc",
+    ),
+  ] {
+    let output = host
+      .current_dir(temp.path())
+      .args([sample, binary])
+      .output()
+      .unwrap();
+    assert!(
+      output.status.success(),
+      "{sample}: {}",
+      String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"gcd 6\n2 is prime\n97 is prime\n");
+  }
+}

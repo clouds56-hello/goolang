@@ -1,0 +1,262 @@
+# Writing Goolang
+
+Each program in this guide runs independently. Save one as `scratch.goo` and run `goo run scratch.goo` or `goo run scratch.goo -t python`. The [CLI tests](../tests/cli.rs) execute the same snippets on both targets.
+
+## Packages and names
+
+`goo new demo` creates the following structure.
+
+```text
+demo/
+  Goo.toml
+  src/
+    main.goo
+```
+
+The manifest identifies the package. The version is optional. The name starts with an ASCII letter or underscore, followed by letters, digits, underscores or hyphens.
+
+```toml
+[package]
+name = "demo"
+version = "0.1.0"
+```
+
+All regular UTF-8 `.goo` files under `src/` form a single compilation unit. Discovery descends into subdirectories, skips symbolic links and stops at nested package roots. Each file needs complete declarations. A loose source file outside a package's source tree forms its own package.
+
+A package has **one scope**. The compiler collects all top-level names, resolves type aliases and constants by dependency, then checks bodies against the complete set of signatures. Functions can be mutually recursive. A cycle of constants or plain aliases is an error. Duplicate names identify both declaration sites. See [RFC 0001](../rfcs/0001-package-compilation.md) for the two-file version of this example.
+
+```rust
+fn main() {
+  println(even(limit));
+}
+
+const limit: Count = base + 1;
+fn odd(n: Count) -> bool { n != 0 && even(n - 1) }
+fn even(n: Count) -> bool { n == 0 || odd(n - 1) }
+type Count = i32;
+const base: i32 = 41;
+```
+
+A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. Every file can use private declarations. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. Overloads stay internal, so give each host entry point a unique wrapper name.
+
+## Source and values
+
+Use two spaces per indentation level. Identifiers are case sensitive and may contain Unicode identifier characters. `_` discards a binding. Line comments begin with `//` and `/* ... */` comments nest.
+
+| Type | Example | Meaning |
+| --- | --- | --- |
+| `i32` | `-42`, `1_000`, `0xff`, `0o17`, `0b101` | Signed 32-bit integer |
+| `bool` | `true`, `false` | Boolean |
+| `str` | `"海🌙"` | Unicode string |
+| `()` | `()` | Unit, also the default result of a function |
+| `[T]` | `[2, 3, 5]` | Immutable list of one element type |
+| `(A, B)` | `("age", 4)` | Tuple with positional fields |
+| `(A) => B` | `(n: i32) => n + 1` | Function value |
+| <code>A &#124; B</code> | <code>let id: i32 &#124; str = 3;</code> | One of several alternatives |
+
+Strings allow `\"`, `\\`, `\n`, `\r`, `\t`, `\0` and Unicode scalar escapes such as `\u{1F319}`. Indexing and `len` count Unicode scalars. A displayed grapheme may contain several scalars. Indices start at zero. Direct indexing traps outside the sequence. Use `get` when a missing element is expected.
+
+```rust
+fn main() {
+  let name = "海\u{1F319}";
+  let pair = (name[0], name[1]);
+  println(name.len(), pair.0, pair.1);
+  assert("a" + "b" == "ab");
+}
+```
+
+## Functions, blocks and local mutation
+
+Declare parameter types and write `-> T` for a result. A block yields its final expression. A trailing semicolon discards that expression. An empty block yields `()`. A local comes into scope after its initializer. Later bindings may shadow it. `let mut` allows reassignment of the local itself. Fields, list elements and function parameters are immutable.
+
+```rust
+fn main() {
+  let n = 8;
+  let n = n + 1;
+  let mut sum = 0;
+  for i in 1..=n {
+    if i % 2 == 0 { continue; }
+    sum += i;
+  }
+  println(sum, sign(sum));
+}
+
+fn sign(n: i32) -> str {
+  if n == 0 { return "zero"; }
+  if n < 0 { "negative" } else { "positive" }
+}
+```
+
+Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list or string. Integer ranges in `for` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
+
+Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Function calls and allocation of records or lists are outside the constant expression grammar.
+
+### Operators
+
+From highest to lowest precedence, operators group as follows. Binary operators in a row associate to the left.
+
+| Operation | Operators |
+| --- | --- |
+| Calls, field access, indexing, propagation | `f(x)`, `x.name`, `x[0]`, `x?` |
+| Prefix operations | `-`, `!`, `~` |
+| Multiplication and division | `*`, `/`, `%` |
+| Addition and subtraction | `+`, `-` |
+| Shifts | `<<`, `>>` |
+| Integer comparison | `<`, `<=`, `>`, `>=` |
+| Equality and type test | `==`, `!=`, `is` |
+| Bitwise operations, in descending order | `&`, `^`, <code>&#124;</code> |
+| Short-circuit logic, in descending order | `&&`, <code>&#124;&#124;</code> |
+| Pipe | <code>&#124;&gt;</code> |
+
+Arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. Equality compares integers, booleans and strings of the same type. String `+` concatenates.
+
+Operands and arguments evaluate left to right. The second operand of `&&` or `||` runs only when needed. Reassignment is a statement. It supports `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=` and `^=`.
+
+## Named data and matching
+
+Structs and enums have nominal identities. A `type` declaration gives a transparent alias. A struct literal may use shorthand when a local has the field name. Its expressions run in the order written. Fields are stored in declaration order. A single-element tuple uses a trailing comma, for example `(42,)`.
+
+```rust
+struct Point { x: i32, y: i32 }
+enum Shape { Dot(Point), Square(i32) }
+
+fn area(shape: Shape) -> i32 {
+  match shape {
+    Shape::Dot(_) => 0,
+    Shape::Square(side) if side > 0 => side * side,
+    Shape::Square(_) => 0,
+  }
+}
+
+fn main() {
+  let x = 2;
+  let point = Point { y: 3, x };
+  println(point.y, area(Shape::Dot(point)), area(Shape::Square(4)));
+}
+```
+
+`match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. A guard runs after binding the pattern. Only unguarded arms count toward exhaustive coverage. For an integer or string use a final binding or `_` to cover the remaining inputs. The checker rejects unreachable arms. Parenthesize a struct literal immediately before a condition's opening brace.
+
+## Unions and overloads
+
+A union stores a tag and one value. Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. A typed match arm such as `amount: i32 => amount` also extracts the payload.
+
+```rust
+type Credit = i32 | str;
+
+fn apply(credit: Credit) -> i32 {
+  match credit {
+    n: i32 => redeem(n),
+    code: str => redeem(code),
+  }
+}
+
+multi fn redeem(n: i32) -> i32 { n }
+multi fn redeem(s: str) -> i32 { if s == "SAVE" { 10 } else { 0 } }
+
+fn main() {
+  println(apply(7), apply("SAVE"));
+}
+```
+
+Every overload of a name must use `multi fn`. The static argument types select one most specific signature, independent of source order. Here the patterns make the two calls unambiguous. Passing a value typed as `Credit` directly to `redeem` would fail because neither overload accepts the whole union. See [RFC 0007](../rfcs/0007-union-dispatch.md) for subset, generic and tie rules.
+
+## Collections and functions as values
+
+`x |> f(a)` calls `f(x, a)` and `x |> f` calls `f(x)`. The left side is evaluated once. A dot call such as `xs.map(f)` passes the receiver as the first argument of a known package function or built-in. A package function with the same name takes precedence over a built-in.
+
+```rust
+fn main() {
+  let step = add(3);
+  let values = [1, 2, 3, 4]
+    |> filter(n => n % 2 == 0)
+    |> map(step);
+  let total = values.fold(0, (acc, n) => acc + n);
+  println(total, values.all(x => x > 0));
+}
+
+fn add(n: i32) -> (i32) => i32 { x => x + n }
+```
+
+A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `?` inside a lambda requires a known result type. A nongeneric function with a single signature may be passed by name. Call generic and overloaded functions inside a lambda to specialize them.
+
+| Call | Behavior |
+| --- | --- |
+| `len(xs)`, `get(xs, i)` | Length and safe lookup on lists and strings |
+| `map(xs, f)` | A list containing each result |
+| `filter(xs, keep)` | A list containing the elements for which `keep` is true |
+| `fold(xs, initial, step)` | Left fold with `step(accumulator, element)` |
+| `any(xs, pred)`, `all(xs, pred)` | Stop once the answer is known. For empty inputs these return false and true respectively |
+| `sum(xs)` | Wrapping sum of a list of integers |
+| `append(xs, x)` | Copy a list and append one element |
+| `str(x)` | Format an integer, boolean, string or unit |
+| `print(...)`, `println(...)` | Write space-separated scalar values as UTF-8. The second form adds a newline |
+| `assert(condition)` | Fail immediately if the condition is false |
+
+`map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
+
+## Generics and recoverable failure
+
+Write type parameters on a function, struct or enum. Type positions require all arguments. Calls infer them from ordinary arguments. Constructors also use the surrounding expected type. When a constructor leaves an argument unknown, give it context, for example `let missing: Option<i32> = Option::None;`.
+
+```rust
+struct Pair<T> { left: T, right: T }
+
+fn first_two<T>(xs: [T]) -> Option<Pair<T>> {
+  let left = xs.get(0)?;
+  let right = xs.get(1)?;
+  Option::Some(Pair { left, right })
+}
+
+fn main() {
+  for xs in [[1], [2, 3]] {
+    match first_two(xs) {
+      Option::Some(pair) => println(pair.left + pair.right),
+      Option::None => println("too short"),
+    }
+  }
+}
+```
+
+The prelude provides `Option<T>` with `Some(T)` and `None`, plus `Result<T, E>` with `Ok(T)` and `Err(E)`. Postfix `?` evaluates its operand once. A success yields its payload. A failure returns from the enclosing function. The wrapper must match the return type and an error must have the same type as the enclosing result's error.
+
+```rust
+fn checked(n: i32) -> Result<i32, str> {
+  if n < 0 { Result::Err("negative") } else { Result::Ok(n) }
+}
+
+fn label(n: i32) -> Result<str, str> {
+  let value = checked(n)?;
+  Result::Ok("value " + str(value))
+}
+
+fn main() {
+  for n in [7, -1] {
+    match label(n) {
+      Result::Ok(text) => println(text),
+      Result::Err(error) => println(error),
+    }
+  }
+}
+```
+
+Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Union members need concrete types. Generic type aliases and explicit type arguments at call sites are outside the current grammar.
+
+## Package tests
+
+Mark a private, nongeneric function with `#[test]`. A test has no parameters and returns unit. It can use any package member, including a helper in another file. This example lives in a library.
+
+```rust
+#[test]
+fn doubles_negative_values() {
+  assert(double(-4) == -8);
+}
+
+pub fn double(n: i32) -> i32 { n * 2 }
+```
+
+Run `goo test` for both targets, `goo test -t wasm` for one, or `goo test --filter negative` to select names by substring. `goo test --list` only checks and lists. An unmatched filter fails. Each selected test runs in its own process for each target. The default requires matching output as well as successful execution. Tests never start `main` implicitly. Checking a package also checks test bodies.
+
+## Implementation limits
+
+The prototype diagnoses very deep syntax and expression trees at 64 levels. Expanded types have a depth limit of 128 and a size limit of 16,384 type nodes. A string constant can occupy up to 16 MiB, with 64 MiB total for a package's string constants. These limits concern the expanded values. A long chain of simple aliases works independently of declaration order. See [runtime limits](targets.md) for memory and recursion behavior.

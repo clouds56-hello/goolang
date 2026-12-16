@@ -10,4 +10,5 @@ fn prime_boundaries() {
   assert(is_prime(2));
   assert(!is_prime(49));
   assert(is_prime(97));
+  assert(describe(97) == "97 is prime");
 }

@@ -1,4 +1,11 @@
-// Public functions become exports in both binary formats.
+// Public constants and functions are available to both hosts.
+pub const SMALLEST_PRIME: i32 = 2;
+
+pub fn describe(n: i32) -> str {
+  let label = if is_prime(n) { " is prime" } else { " is not prime" };
+  str(n) + label
+}
+
 pub fn gcd(a: i32, b: i32) -> i32 {
   let mut x = a;
   let mut y = b;
@@ -11,7 +18,7 @@ pub fn gcd(a: i32, b: i32) -> i32 {
 }
 
 pub fn is_prime(n: i32) -> bool {
-  if n < 2 { return false; }
+  if n < SMALLEST_PRIME { return false; }
   let mut divisor = 2;
   while divisor <= n / divisor {
     if n % divisor == 0 { return false; }

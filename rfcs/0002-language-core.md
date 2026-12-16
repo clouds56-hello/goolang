@@ -1,6 +1,6 @@
 # RFC 0002 · Expressions, data and dispatch
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 
 ## Problem
@@ -52,3 +52,7 @@ These are initial language semantics. They imply no source or binary compatibili
 ## Verification
 
 Compile and run the guide on each backend. Exercise closures, dispatch, control flow, union members and short-circuit side effects. Reject type errors, ambiguous calls, missing patterns and writes to immutable bindings during checking.
+
+## Decision and evidence
+
+The [checker suite](../tests/check.rs) tests local scope and rejection cases. The [conformance suite](../tests/conformance.rs) verifies evaluation order and data operations on both targets. [RFC 0007](0007-union-dispatch.md) specifies union conversions and overload specificity in detail.
