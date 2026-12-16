@@ -267,9 +267,15 @@ impl Builder<'_, '_> {
     })?;
     let (no_body, no_ty) = self.region(|b| {
       if let Some((name, reg, members, index)) = &narrow
-        && members.len() == 2
+        && no.is_some()
       {
-        let v = b.value(members[1 - *index].clone(), Op::Field(*reg, 1));
+        let mut remaining = members.clone();
+        remaining.remove(*index);
+        let v = if remaining.len() == 1 {
+          b.value(remaining.pop().unwrap(), Op::Field(*reg, 1))
+        } else {
+          b.retag(*reg, members, &remaining)
+        };
         b.bind(name, v, false);
       }
       let value = if let Some(e) = no {

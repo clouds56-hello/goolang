@@ -211,12 +211,46 @@ impl<'p, 'a> Builder<'p, 'a> {
       return Ok(value);
     }
     if let Ty::Union(members) = target
-      && let Some(tag) = members.iter().position(|t| *t == value.ty)
+      && crate::types::fits_union(&value.ty, members)
     {
+      if let Ty::Union(source) = &value.ty {
+        return Ok(self.retag(value.reg, source, members));
+      }
+      let tag = members.binary_search(&value.ty).unwrap();
       let tag = self.op(Op::Int(tag as i32));
       return Ok(self.value(target.clone(), Op::Pack(vec![tag, value.reg])));
     }
     Err(span.error(format!("expected {target}, found {}", value.ty)))
+  }
+
+  /// Widening and the false arm of a type test can both move a member to
+  /// another tag. Compare against the original tag to avoid double mapping.
+  fn retag(&mut self, reg: Reg, source: &[Ty], target: &[Ty]) -> Value {
+    let ty = Ty::Union(target.to_owned());
+    let changes = source.iter().enumerate().filter_map(|(i, member)| {
+      let j = target.binary_search(member).ok()?;
+      (i != j).then_some((i, j))
+    });
+    let mut tags = None;
+    for (i, j) in changes {
+      let (old, new) = *tags.get_or_insert_with(|| {
+        let old = self.op(Op::Field(reg, 0));
+        (old, self.op(Op::Copy(old)))
+      });
+      let index = self.op(Op::Int(i as i32));
+      let test = self.op(Op::Binary(Binary::Eq, old, index));
+      self.emit(Inst::If(
+        test,
+        vec![Inst::Set(new, Op::Int(j as i32))],
+        vec![],
+      ));
+    }
+    if let Some((_, tag)) = tags {
+      let payload = self.op(Op::Field(reg, 1));
+      self.value(ty, Op::Pack(vec![tag, payload]))
+    } else {
+      Value { reg, ty }
+    }
   }
 
   fn read(&mut self, ident: &Ident) -> Result<Value> {

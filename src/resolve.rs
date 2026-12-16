@@ -7,7 +7,7 @@ mod order;
 use crate::{
   Diagnostic, Span,
   syntax::*,
-  types::{Ty, TypeSize},
+  types::{Ty, TypeSize, covers},
 };
 pub use constants::Constant;
 use std::collections::{BTreeMap, BTreeSet};
@@ -343,14 +343,30 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       }
     }
     signatures.sort_by(|a, b| a.params.cmp(&b.params));
-    for pair in signatures.windows(2) {
-      if pair[0].params == pair[1].params {
+    for (index, sig) in signatures.iter().enumerate().skip(1) {
+      // Concrete duplicates are adjacent. Generic parameter order need
+      // not match across declarations, so also compare symbolic patterns.
+      let previous = if sig.generics.is_empty() {
+        (signatures[index - 1].params == sig.params).then_some(&signatures[index - 1])
+      } else {
+        signatures[..index]
+          .iter()
+          .find(|other| covers(&other.params, &sig.params) && covers(&sig.params, &other.params))
+      };
+      if let Some(previous) = previous {
+        let (first, second) = if (previous.name.span.file, previous.name.span.start)
+          <= (sig.name.span.file, sig.name.span.start)
+        {
+          (previous, sig)
+        } else {
+          (sig, previous)
+        };
         return Err(
-          pair[1]
+          second
             .name
             .span
             .error(format!("duplicate overload of `{name}`"))
-            .previous(pair[0].name.span),
+            .previous(first.name.span),
         );
       }
     }

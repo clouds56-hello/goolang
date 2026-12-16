@@ -1,6 +1,6 @@
 # RFC 0007 · Union conversion and overload selection
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Expressions, data and dispatch](0002-language-core.md)
 
@@ -51,3 +51,7 @@ Calls previously selected by union size alone can become ambiguous. Define an ex
 ## Verification
 
 Exercise the guide on both targets and permute declarations. Check that widening preserves all three scalar payloads, repeated type variables constrain multiple arguments, disjoint alternatives remain ambiguous, and explicit narrowing works across multiple branches.
+
+## Decision and evidence
+
+The [conformance suite](../tests/conformance.rs) runs the guide, checks tag translations and reverses the order of an overloaded program on both targets. The [checker suite](../tests/check.rs) covers ambiguous and duplicate signatures and rejects incompatible conversions.

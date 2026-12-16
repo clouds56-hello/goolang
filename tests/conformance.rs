@@ -367,3 +367,45 @@ fn nested_closures_capture_once_at_creation_even_when_a_branch_is_skipped() {
     "14 24 20 3\n",
   );
 }
+
+#[test]
+fn union_tags_and_overload_specificity_survive_declaration_order() {
+  let guide = include_str!("../rfcs/0007-union-dispatch.md")
+    .split_once("```rust\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  expect(guide, "4 9 blue boolean\n");
+  let mut items = [
+    "multi fn width(x: i32 | str | bool) -> i32 { 1 }",
+    "multi fn width(x: i32 | str) -> i32 { 2 }",
+    "multi fn width(x: str) -> i32 { 3 }",
+    "multi fn shape<T>(x: T) -> i32 { 0 }",
+    "multi fn shape<T>(xs: [T]) -> i32 { xs.len() }",
+    "multi fn same<T>(x: T, y: T) -> bool { true }",
+    "multi fn same<T, U>(x: T, y: U) -> bool { false }",
+    r#"fn text(x: i32 | str | bool | ()) -> str {
+      if x is () { "unit" }
+      else if x is bool { str(x) }
+      else if x is i32 { str(x) }
+      else { x }
+    }"#,
+    r#"fn main() {
+      let n: i32 | str = 3;
+      let t: bool | str = true;
+      let s: i32 | str = "hello";
+      println(text(n), text(s), text(t), text(()));
+      println(width(t), width(2), width("hey"), width(s));
+      println(shape(true), shape([9,8,7]), same(1, 2), same(1, "x"));
+    }"#,
+  ];
+  for _ in 0..2 {
+    expect(
+      &items.join("\n"),
+      "3 hello true unit\n1 2 3 2\n0 3 true false\n",
+    );
+    items.reverse();
+  }
+}

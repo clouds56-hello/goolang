@@ -3,18 +3,18 @@ use crate::{resolve::unique, types::format_types};
 
 mod builtins;
 
-use crate::types::{Substitution, infer, substitute};
+use crate::types::{Substitution, accepts, covers, infer, substitute};
 
-struct Candidate {
+struct Candidate<'a> {
   id: usize,
-  ranks: Vec<usize>,
+  formal: &'a [Ty],
   params: Vec<Ty>,
   result: Ty,
 }
 
-impl Candidate {
+impl Candidate<'_> {
   fn better_than(&self, other: &Self) -> bool {
-    self.ranks != other.ranks && self.ranks.iter().zip(&other.ranks).all(|(a, b)| a <= b)
+    covers(other.formal, self.formal) && !covers(self.formal, other.formal)
   }
 }
 
@@ -126,19 +126,8 @@ impl Builder<'_, '_> {
     'candidate: for id in candidates {
       let sig = &self.env.functions[id];
       let mut bound = Substitution::new();
-      let mut ranks = vec![];
       for (param, a) in sig.params.iter().zip(&actual) {
-        if a == &Ty::Never {
-          ranks.push(0);
-        } else if param.has_param() && infer(param, a, &mut bound) {
-          ranks.push(usize::MAX);
-        } else if param == a {
-          ranks.push(0);
-        } else if let Ty::Union(members) = param
-          && members.contains(a)
-        {
-          ranks.push(members.len());
-        } else {
+        if a != &Ty::Never && !accepts(param, a, &mut bound) {
           continue 'candidate;
         }
       }
@@ -154,7 +143,7 @@ impl Builder<'_, '_> {
       }
       viable.push(Candidate {
         id,
-        ranks,
+        formal: &sig.params,
         params,
         result,
       });

@@ -184,3 +184,30 @@ pub(crate) fn infer(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bo
     (f, a) => f == a,
   }
 }
+
+/// Union members are concrete and kept in canonical order.
+pub(crate) fn fits_union(actual: &Ty, members: &[Ty]) -> bool {
+  match actual {
+    Ty::Union(from) => from.iter().all(|ty| members.binary_search(ty).is_ok()),
+    _ => members.binary_search(actual).is_ok(),
+  }
+}
+
+pub(crate) fn accepts(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bool {
+  if formal.has_param() {
+    infer(formal, actual, bindings)
+  } else {
+    formal == actual || matches!(formal, Ty::Union(ts) if fits_union(actual, ts))
+  }
+}
+
+/// Treat the second signature's type parameters as symbolic input types.
+/// One binding map across all arguments preserves repeated constraints.
+pub(crate) fn covers(general: &[Ty], specific: &[Ty]) -> bool {
+  let mut bindings = Substitution::new();
+  general.len() == specific.len()
+    && general
+      .iter()
+      .zip(specific)
+      .all(|(formal, actual)| accepts(formal, actual, &mut bindings))
+}

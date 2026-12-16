@@ -370,3 +370,35 @@ fn closures_only_store_the_names_they_use() {
     .collect::<Vec<_>>();
   assert_eq!(sizes, [1, 0, 1, 1]);
 }
+
+#[test]
+fn overloads_need_a_unique_most_specific_signature() {
+  for (source, message) in [
+    (
+      "multi fn f(v: i32 | str) {}
+      multi fn f(v: i32 | bool | ()) {} fn main() { f(1); }",
+      "ambiguous",
+    ),
+    (
+      "multi fn f<T,U>(x: T, y: U) {} multi fn f<T,U>(x: U, y: T) {}",
+      "duplicate overload",
+    ),
+    (
+      "multi fn f<T>(x: T, y: T) {} multi fn f<T>(x: T, y: i32) {}
+      fn main() { f(1, 2); }",
+      "ambiguous",
+    ),
+    ("fn f(x: i32 | bool) -> i32 | str { x }", "expected"),
+    (
+      "fn f(x: [bool | i32]) -> [i32 | bool | str] { x }",
+      "expected",
+    ),
+    (
+      "fn f() { let mut x: i32 | str = 5; if x is i32 { let y: i32 = x; } }",
+      "expected",
+    ),
+  ] {
+    let err = Package::single(source).check().unwrap_err();
+    assert!(err.message.contains(message), "{source}: {err}");
+  }
+}
