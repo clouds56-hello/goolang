@@ -303,3 +303,13 @@ fn generic_data_and_typed_failures() {
         "left\n🐟 - - -\nerror zero\nok 10\n",
     );
 }
+
+#[test]
+fn deep_loops_work_beyond_the_python_static_block_limit() {
+    let mut source = "fn main() { let mut sum = 0;".to_owned();
+    source.push_str(&"while true { ".repeat(25));
+    source.push_str("for i in 0..6 { if i == 2 { continue; } sum += i; }");
+    source.push_str(&"sum += 1; break; }".repeat(25));
+    source.push_str("println(sum); }");
+    expect(&source, "38\n");
+}

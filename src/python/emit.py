@@ -171,6 +171,75 @@ def block(code):
     return [statement(inst) for inst in code] or [ast.Pass()]
 
 
+def loop_depth(code):
+    depth = 0
+    for inst in code:
+        kind, arg = unpack(inst)
+        if kind == "If":
+            depth = max(depth, loop_depth(arg[1]), loop_depth(arg[2]))
+        elif kind == "Loop":
+            depth = max(depth, 1 + loop_depth(arg))
+    return depth
+
+
+def bounded_block(code):
+    """Keep ordinary loops native. Flatten deeply nested loops into basic
+    blocks when they would exhaust CPython's static block stack."""
+    if loop_depth(code) < 20:
+        return block(code)
+
+    blocks = []
+
+    def jump(label):
+        return ast.Assign(targets=[ast.Name(id="pc", ctx=ast.Store())],
+                          value=ast.Constant(label))
+
+    def build(sequence, after, stop=None, restart=None):
+        # Work backwards so forward destinations have known labels. A loop
+        # header gets its label before its body, closing the backward edge.
+        label = after
+        pending = []
+
+        def flush():
+            nonlocal label
+            if pending:
+                blocks.append([*reversed(pending), jump(label), ast.Continue()])
+                label = len(blocks) - 1
+                pending.clear()
+
+        for inst in reversed(sequence):
+            kind, arg = unpack(inst)
+            if kind not in ("Loop", "If", "Break", "Continue"):
+                pending.append(statement(inst))
+                continue
+            flush()
+            if kind == "Break":
+                label = stop
+            elif kind == "Continue":
+                label = restart
+            elif kind == "If":
+                cond, yes, no = arg
+                on_true = build(yes, label, stop, restart)
+                on_false = build(no, label, stop, restart)
+                branch = ast.If(test=reg(cond), body=[jump(on_true)], orelse=[jump(on_false)])
+                blocks.append([branch, ast.Continue()])
+                label = len(blocks) - 1
+            else:
+                header = len(blocks)
+                blocks.append([])
+                first = build(arg, header, label, header)
+                blocks[header] = [jump(first), ast.Continue()]
+                label = header
+        flush()
+        return label
+
+    first = build(code, -1)
+    dispatch = [ast.If(test=binary("Eq", name("pc"), ast.Constant(i)), body=body,
+                       orelse=[]) for i, body in enumerate(blocks)]
+    dispatch.append(ast.Break())
+    return [jump(first), ast.While(test=ast.Constant(True), body=dispatch, orelse=[])]
+
+
 def function(identifier, start, end, body):
     params = [ast.arg(arg=f"v{i}") for i in range(start, end)]
     args = ast.arguments(posonlyargs=[], args=params, vararg=None,
@@ -193,7 +262,7 @@ def lower(program):
         params = item["params"]
         end = len(params) + 1
         internal = f"_f{index}"
-        factory.body.append(function(internal, 0, end, block(item["body"])))
+        factory.body.append(function(internal, 0, end, bounded_block(item["body"])))
         if item["public"] or index == program["entry"]:
             args = [host_argument(i, t) for i, t in enumerate(params, 1)]
             result = call(internal, ast.Constant(None), *args)
