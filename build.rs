@@ -8,6 +8,7 @@ fn main() {
     "Cargo.toml",
     "Cargo.lock",
     "runtime/Cargo.toml",
+    "runtime/build.rs",
     "runtime/src",
   ] {
     println!("cargo:rerun-if-changed={input}");

@@ -54,8 +54,11 @@ fn integer_widths_lanes_and_mixed_operations() {
 fn decimal_syntax_complex_arithmetic_and_signed_zero() {
   expect(
     r#"
+    fn j(x: i32) -> i32 { x + 1 }
+    fn e2(x: i32) -> i32 { x * 2 }
     fn main() {
       let pair = ((2, 3), (4.5, .75));
+      println(1.e2, 5.E-1, 3.j, 1.e+2J, 1.j(), 3.e2());
       println(pair.0.1, pair.1.0, 0.125 + .875, 1_2.3_4e+1, 3E-2);
       println(-0.0, -0.0 == 0.0, 1e-5, 1e-4, 1e16, 1.23e100);
       let z = complex(3, 4);
@@ -69,6 +72,7 @@ fn decimal_syntax_complex_arithmetic_and_signed_zero() {
     }
     "#,
     concat!(
+      "100.0 0.5 3j 100j 2 6\n",
       "3 4.5 1.0 123.4 0.03\n-0.0 true 1e-05 0.0001 1e+16 1.23e+100\n",
       "(3+4j) 3.0 4.0 (3-4j) 5.0\n(1+0.5j) (5+4j) (6+8j) (1.5+2j) (25+0j)\n",
       "(0.125-2j) 1j (2+0j) 0j\n0.09999999999999995 9.0 0.5 -0.0\n",
@@ -190,6 +194,9 @@ fn invalid_operations_trap_on_each_target() {
     "i32(2147483648n)",
     "i32(-2147483649n)",
     r#"int("1_")"#,
+    r#"int("²")"#,
+    r#"float("①")"#,
+    r#"int(b"\xef\xbc\x91")"#,
     r#"float("a")"#,
     r#"complex("1 + 2j")"#,
     r#"b"\xff".decode()"#,
@@ -298,4 +305,31 @@ fn complex_operations_agree_for_finite_and_nonfinite_components() {
   for (n, (a, b)) in actual.lines().zip(expected.lines()).enumerate() {
     assert_eq!(a, b, "result {n}");
   }
+}
+
+#[test]
+fn unicode_numeric_text_uses_the_same_decimal_groups_everywhere() {
+  let groups = goo_runtime::DECIMAL_ZEROES;
+  assert_eq!(groups.len(), 76);
+  let digits: String = groups
+    .iter()
+    .flat_map(|&zero| (zero..zero + 10).map(|n| char::from_u32(n).unwrap()))
+    .collect();
+  let source = format!(
+    r#"
+    const COUNT: int = int("４_२");
+    const RATE: float = float("٠.٠١");
+    const VECTOR: complex = complex("٢-٣j");
+    fn main() {{
+      println(int("1{digits}"));
+      println(COUNT, RATE, VECTOR, i32("𝟜𝟚"));
+      println(int("４_२"), float("٠.٠١"), complex("٢-٣j"), int("\u{{10d41}}\u{{10d42}}"));
+    }}
+    "#
+  );
+  let pattern = "0123456789".repeat(groups.len());
+  expect(
+    &source,
+    &format!("1{pattern}\n42 0.01 (2-3j) 42\n42 0.01 (2-3j) 12\n"),
+  );
 }

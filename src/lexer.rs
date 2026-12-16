@@ -116,6 +116,25 @@ fn permits_leading_dot(previous: Option<&Token<'_>>) -> bool {
   }
 }
 
+// After an integer, a trailing dot may introduce an exponent or an
+// imaginary suffix. Keep ranges and method calls such as 1.e2() separate.
+fn decimal_point(after: &str) -> bool {
+  if !after.starts_with(is_ident_start) {
+    return !after.starts_with('.');
+  }
+  let suffix = if let Some(exponent) = after.strip_prefix(['e', 'E']) {
+    let digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+    if !digits.starts_with(|c: char| c.is_ascii_digit()) {
+      return false;
+    }
+    digits.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_')
+  } else {
+    after
+  };
+  let rest = suffix.strip_prefix(['j', 'J']).unwrap_or(suffix);
+  !rest.starts_with(is_xid_continue) && !rest.trim_start().starts_with('(')
+}
+
 pub(crate) fn is_ident_start(c: char) -> bool {
   c == '_' || is_xid_start(c)
 }
@@ -188,7 +207,7 @@ impl<'s> Lexer<'s> {
     let mut decimal = false;
     if radix == 10 && !field {
       let after_dot = self.source[self.offset..].strip_prefix('.');
-      if after_dot.is_some_and(|s| !s.starts_with('.') && !s.starts_with(is_ident_start)) {
+      if after_dot.is_some_and(decimal_point) {
         self.bump();
         decimal = true;
         if self.peek().is_some_and(|c| c.is_ascii_digit()) {

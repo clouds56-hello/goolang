@@ -18,4 +18,8 @@ pub const HOST_FUNCTIONS: &[&str] = &[
 #[cfg(all(target_arch = "wasm32", feature = "primitives"))]
 mod evaluate;
 mod scalar;
+
+/// First code point of every Unicode 16.0 decimal digit group.
+pub const DECIMAL_ZEROES: &[u32] = include!(concat!(env!("OUT_DIR"), "/decimal.rs"));
+
 pub use scalar::{Access, Collection, Kind, Operation, Primitive, Scalar, Sequence, Table};

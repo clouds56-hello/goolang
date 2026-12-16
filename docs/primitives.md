@@ -25,7 +25,7 @@ fn main() {
 | --- | --- | --- |
 | `i32` | You want fixed-width wrapping arithmetic or sequence indexes | `42`, `0xff`, `0b1010` |
 | `int` | A result can grow beyond 32 bits | `42n`, `int("1024")`, `2 ** 100` |
-| `float` | You need fractions or scientific notation | `.75`, `1.25e-6`, `float(3n)` |
+| `float` | You need fractions or scientific notation | `.75`, `1.25e-6`, `1.e2`, `float(3n)` |
 | `complex` | You need real and imaginary components | `2j`, `3 + 4j`, `complex(1, -2)` |
 
 An ordinary integer literal defaults to `i32` when it fits. Larger literals infer `int`. A declared `int` type supplies context to integer literals in arithmetic, function arguments, return values and lists. Use the `n` suffix to select `int` explicitly, including when choosing between overloads. The fixed minimum `-2147483648` remains an `i32`.
@@ -33,7 +33,7 @@ An ordinary integer literal defaults to `i32` when it fits. Larger literals infe
 - Two `i32` operands use [fixed-width arithmetic](language.md#operators). With an `int` operand, integer addition, subtraction, multiplication, shifts and bitwise operations have arbitrary precision. `/` returns a float. `floor_div(a, b)` returns the floor of the quotient. Remainder follows the divisor. `//` still starts a comment.
 - `**` and `pow(a, b)` take integers and return `int`. Exponents must be nonnegative. `2 ** 3 ** 2` means `2 ** (3 ** 2)`. Negative shifts fail for `int`.
 - Mixing real and imaginary values yields `complex`. Mixing an integer with a `float` in arithmetic yields `float`. Comparison keeps integers exact, so `9007199254740993n > 9007199254740992.0` is true. Complex numbers support equality and arithmetic. Order their magnitudes or a component explicitly. Mixed complex arithmetic promotes a real operand to a complex number with imaginary part `+0.0`. Matching treats positive and negative zero as equal.
-- Use `int(x)` to truncate a finite float toward zero. `i32(x)` also checks the signed 32-bit range. Numeric constructors accept booleans and decimal text. `int` and `float` also accept ASCII bytes. `complex` can parse a string such as `"1-2j"`. Empty constructors yield zero. Invalid conversions and division by zero fail at runtime, or at compile time for a constant.
+- Use `int(x)` to truncate a finite float toward zero. `i32(x)` also checks the signed 32-bit range. Numeric constructors accept booleans and decimal text. Text accepts [Unicode decimal digits](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-4/) from Unicode 16.0, so `int("４_२")` yields `42` on both targets. Numeric literals in source use ASCII digits. `int` and `float` also accept ASCII bytes. `complex` can parse a string such as `"1-2j"`. Empty constructors yield zero. Invalid conversions and division by zero fail at runtime, or at compile time for a constant.
 - A variable keeps its declared type. For an `int` counter, `n += 1` works and `n /= 2` fails because the quotient would be a `float`. Use `n = floor_div(n, 2)` for an integer quotient.
 
 ## Text and bytes

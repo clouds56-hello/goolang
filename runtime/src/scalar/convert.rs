@@ -160,6 +160,13 @@ fn ascii(b: &[u8]) -> Result<&str> {
 
 fn clean(s: &str) -> Result<String> {
   let s = s.trim();
+  let normalized;
+  let s = if s.is_ascii() {
+    s
+  } else {
+    normalized = s.chars().map(decimal_char).collect::<Result<String>>()?;
+    &normalized
+  };
   let bytes = s.as_bytes();
   for (i, &byte) in bytes.iter().enumerate() {
     if byte == b'_'
@@ -171,6 +178,17 @@ fn clean(s: &str) -> Result<String> {
     }
   }
   Ok(s.replace('_', ""))
+}
+
+fn decimal_char(c: char) -> Result<char> {
+  if c.is_ascii() {
+    return Ok(c);
+  }
+  let point = u32::from(c);
+  let groups = crate::DECIMAL_ZEROES;
+  // ASCII zero is the first entry. All non-ASCII characters sort after it.
+  let start = groups[groups.partition_point(|&zero| zero <= point) - 1];
+  char::from_digit(point - start, 10).ok_or(INVALID_NUMBER)
 }
 
 fn parse_real(s: &str) -> Result<f64> {

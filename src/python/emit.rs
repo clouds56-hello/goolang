@@ -346,6 +346,27 @@ impl Builder {
     }
   }
 
+  // Earlier interpreters lack some Unicode 16 digit groups. Generate a
+  // translation table once in modules that parse numbers from text.
+  pub(super) fn link_decimal_digits(&mut self, caller: &Self) {
+    if !caller.names.contains_key("$digits") || self.names.contains_key("$digits") {
+      return;
+    }
+    let groups = &goo_runtime::DECIMAL_ZEROES[1..]; // skip ASCII
+    let source: String = groups
+      .iter()
+      .flat_map(|&zero| (zero..zero + 10).map(|n| char::from_u32(n).unwrap()))
+      .collect();
+    self.callable(|module| {
+      module.load_name("$str");
+      module.attr("maketrans");
+    });
+    self.text(&source);
+    self.text(&"0123456789".repeat(groups.len()));
+    self.asm.op(Call, 2);
+    self.store_name("$digits");
+  }
+
   // CPython already implements the unbounded and mixed numeric cases.
   // These instructions deliberately skip the i32 wrapping sequence.
   fn primitive(&mut self, primitive: Primitive, a: Reg, b: Option<Reg>) {
@@ -375,7 +396,19 @@ impl Builder {
           _ => unreachable!(),
         };
         self.global(name, true);
-        self.load(a);
+        if self.asm.version != Version::Py314
+          && primitive.lhs == Kind::Str
+          && matches!(op, ToInt | ToI32 | ToFloat | ToComplex)
+        {
+          self.callable(|f| {
+            f.load(a);
+            f.attr("translate");
+          });
+          self.global("$digits", false);
+          self.asm.op(Call, 1);
+        } else {
+          self.load(a);
+        }
         if let Some(b) = b {
           self.load(b);
         }
