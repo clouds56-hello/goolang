@@ -61,3 +61,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0040](0040-option-result-defaults.md) | Option and Result defaults | Implemented |
 | [0041](0041-outcome-chains.md) | Mapping and chaining Option and Result | Implemented |
 | [0042](0042-iterable-search.md) | Searching and projecting iterable values | Implemented |
+| [0043](0043-named-arguments.md) | Named function arguments | Proposed |

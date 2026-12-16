@@ -1,0 +1,69 @@
+# RFC 0043 · Named function arguments
+
+**Status** Proposed
+**Opened** 2026-12-17
+**Related work** [Package compilation](0001-package-compilation.md), [functions and dispatch](0002-language-core.md), [unions](0007-union-dispatch.md), [explicit type arguments](0019-explicit-type-arguments.md), [local imports](0020-local-dependencies.md)
+
+## Problem
+
+A call such as `window(records, 25, 5)` gives little indication of which number is the starting offset and which is the count. Swapping two same-typed arguments is easy and can still pass the checker. Names already present in the declaration can clarify the call.
+
+## Guide
+
+```rust
+fn main() {
+  println(format(7, fill: "0", width: 3));
+  println(42 |> format(width: 4, fill: "."));
+  println(9.format(fill: "-", width: 3));
+  println(convert(f: n => n * 2, value: 6));
+  println(format(width: mark("w", 3), value: mark("v", 5), fill: "0"));
+}
+
+fn format(value: i32, width: i32, fill: str) -> str {
+  let digits = str(value);
+  fill * max(0, width - digits.len()) + digits
+}
+
+fn convert<T, U>(value: T, f: (T) => U) -> U { f(value) }
+
+fn mark(label: str, n: i32) -> i32 {
+  print(label);
+  n
+}
+```
+
+This prints
+
+```text
+007
+..42
+--9
+12
+wv005
+```
+
+The final line starts with `wv` because the width expression appears first. The call still passes `5` as the value and `3` as the width.
+
+`format(7, width: 3, "0")` fails. Give the last argument its name, or put every argument in parameter order and omit all labels. A pipe or method already supplies the first argument, so `7.format(value: 9, width: 3, fill: "0")` supplies `value` twice.
+
+## Rules
+
+- A call may end with one or more `name: expression` arguments separated by commas. A trailing comma is allowed. All positional arguments precede the named ones. A label is an identifier and never reads a local variable. A path such as `Option::Some(3)` remains an ordinary expression.
+- Only a call resolved to a declared function supports labels. This includes an imported alias, a method resolved to a function, a piped call and an explicitly specialized function call. Lookup and shadowing rules are unchanged. Built-ins, function values, callable fields and enum constructors have positional signatures. Record literals keep their field syntax.
+- A receiver or piped input supplies parameter zero. Positional values fill the remaining prefix. Each label selects a remaining parameter by its exact source name. A discarded `_` parameter is positional. Every parameter must receive exactly one value. Reject repeated assignments, missing inputs, unknown labels and positional arguments following a label. Diagnose the offending label or value where available.
+- Resolve the whole package before matching calls. Parameter names never distinguish otherwise duplicate declarations. For an overload set, first consider arity, explicit type arguments and the ability to bind the provided labels. If this leaves a single candidate, check each argument with the context of its declared parameter, using the same generic inference order as its positional equivalent. This allows `convert(f: n => n * 2, value: 6)` even though the text places the lambda first.
+- When more than one candidate remains, no single candidate supplies contextual types. Check argument types once, then compare viable signatures with their parameters aligned to the written arguments. Use the existing most-specific rule. A tie stays ambiguous. File or declaration order cannot choose the winner.
+- Evaluate the receiver or pipe input first, then each written argument once from left to right. Effects, snapshots, captures, early returns and `?` follow that order. Only after those evaluations does the call pass values in the declaration's parameter order.
+- Named calls use the ordinary positional calling convention on both targets, including for tail recursion. Public exports retain their existing arity and parameter order. No label information is required at runtime.
+
+## Alternatives and costs
+
+Using `name = value` would resemble assignment. A colon follows the field syntax already used in Goolang. Including argument names in function types would make signatures depend on local binding names and require rules for assigning functions with different parameter spellings. Keeping labels on direct calls makes them a source-level property of declarations.
+
+## Compatibility
+
+Existing positional calls keep their meaning and binary layout. Renaming a parameter can affect callers that spell its name, so names in a public function are part of its source interface. Changing the local alias used to import a function leaves its parameter names alone. This RFC introduces no optional parameters or new keywords.
+
+## Verification
+
+Run the guide on both targets. Exercise generic functions and explicit type arguments, argument order with side effects, earlier returns and faults, lambda inference, context for unions and byte literals, imported aliases, overloaded signatures with different parameter orders, recursion and calls with many arguments. Check diagnostics for every binding error and unsupported target. Compare artifacts and host parameter order before and after adding redundant labels, including shuffled and relocated packages.
