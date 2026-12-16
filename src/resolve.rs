@@ -2,6 +2,7 @@
 //! A sorted index also makes function IDs independent of source order.
 
 mod constants;
+mod order;
 
 use crate::{Diagnostic, Span, syntax::*, types::Ty};
 pub use constants::Constant;
@@ -112,61 +113,28 @@ fn resolve_type(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> 
   })
 }
 
-struct TypeNames<'a> {
-  known: BTreeMap<String, Ty>,
-  aliases: BTreeMap<&'a str, &'a Type>,
-  stack: Vec<String>,
-}
-
-impl TypeNames<'_> {
-  fn resolve(&mut self, name: &str, span: Span) -> Result<Ty> {
-    if let Some(ty) = self.known.get(name) {
-      return Ok(ty.clone());
-    }
-    let Some(&alias) = self.aliases.get(name) else {
-      return Err(span.error(format!("unknown type `{name}`")));
-    };
-    if self.stack.iter().any(|s| s == name) {
-      return Err(span.error(format!(
-        "type alias cycle: {} -> {name}",
-        self.stack.join(" -> ")
-      )));
-    }
-    if self.stack.len() >= 128 {
-      return Err(span.error("type alias chain is too deep"));
-    }
-    self.stack.push(name.to_owned());
-    let ty = resolve_type(alias, &mut |n, s| self.resolve(n, s))?;
-    self.stack.pop();
-    self.known.insert(name.to_owned(), ty.clone());
-    Ok(ty)
-  }
-}
-
 pub fn resolve(module: &Module) -> Result<Environment<'_>> {
-  let mut names = TypeNames {
-    known: BTreeMap::from([
-      ("i32".into(), Ty::I32),
-      ("bool".into(), Ty::Bool),
-      ("str".into(), Ty::Str),
-      (
-        "Option".into(),
-        Ty::Enum("Option".into(), vec![Ty::Param(0)]),
-      ),
-      (
-        "Result".into(),
-        Ty::Enum("Result".into(), vec![Ty::Param(0), Ty::Param(1)]),
-      ),
-    ]),
-    aliases: BTreeMap::new(),
-    stack: vec![],
-  };
+  let mut types = BTreeMap::from([
+    ("i32".into(), Ty::I32),
+    ("bool".into(), Ty::Bool),
+    ("str".into(), Ty::Str),
+    (
+      "Option".into(),
+      Ty::Enum("Option".into(), vec![Ty::Param(0)]),
+    ),
+    (
+      "Result".into(),
+      Ty::Enum("Result".into(), vec![Ty::Param(0), Ty::Param(1)]),
+    ),
+  ]);
+  let mut aliases = BTreeMap::new();
+  let mut dependencies = order::Dependencies::default();
   let mut groups: BTreeMap<&str, Vec<&Item>> = BTreeMap::new();
   for item in &module.items {
     let name = &item.name.value;
     let group = groups.entry(name).or_default();
     let multi = matches!(item.kind, ItemKind::Function { multi: true, .. });
-    if names.known.contains_key(name)
+    if types.contains_key(name)
       || group
         .first()
         .is_some_and(|prev| !multi || !matches!(prev.kind, ItemKind::Function { multi: true, .. }))
@@ -180,16 +148,17 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     group.push(item);
     match &item.kind {
       ItemKind::Alias(ty) => {
-        names.aliases.insert(name, ty);
+        aliases.insert(name.as_str(), ty);
+        dependencies.alias(name, ty);
       }
       ItemKind::Enum(params, _) => {
-        names.known.insert(
+        types.insert(
           name.clone(),
           Ty::Enum(name.clone(), (0..params.len()).map(Ty::Param).collect()),
         );
       }
       ItemKind::Struct(params, _) => {
-        names.known.insert(
+        types.insert(
           name.clone(),
           Ty::Struct(name.clone(), (0..params.len()).map(Ty::Param).collect()),
         );
@@ -197,11 +166,18 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       _ => (),
     }
   }
-  for (name, alias) in names.aliases.clone() {
-    names.resolve(name, alias.span)?;
+  for name in dependencies.ordered("type alias")? {
+    let alias = aliases[name];
+    let ty = resolve_type(alias, &mut |n, s| {
+      types
+        .get(n)
+        .cloned()
+        .ok_or_else(|| s.error(format!("unknown type `{n}`")))
+    })?;
+    types.insert(name.to_owned(), ty);
   }
   let mut env = Environment {
-    types: names.known,
+    types,
     structs: BTreeMap::new(),
     enums: BTreeMap::from([
       (

@@ -21,43 +21,14 @@ impl Constant {
 type Definitions<'a> = BTreeMap<&'a str, (Ty, &'a Expr)>;
 
 pub(super) fn evaluate(defs: Definitions<'_>) -> Result<BTreeMap<String, Constant>> {
-  let mut evaluator = Evaluator {
-    defs: &defs,
-    stack: vec![],
-    values: BTreeMap::new(),
-  };
+  let mut dependencies = order::Dependencies::default();
   for (name, (_, expr)) in &defs {
-    evaluator.get(name, expr.span)?;
+    dependencies.constant(name, expr);
   }
-  Ok(evaluator.values)
-}
-
-struct Evaluator<'a> {
-  defs: &'a Definitions<'a>,
-  values: BTreeMap<String, Constant>,
-  stack: Vec<String>,
-}
-
-impl Evaluator<'_> {
-  fn get(&mut self, name: &str, span: Span) -> Result<Constant> {
-    if let Some(value) = self.values.get(name) {
-      return Ok(value.clone());
-    }
-    let Some((ty, expr)) = self.defs.get(name) else {
-      return Err(span.error(format!("unknown constant `{name}`")));
-    };
-    if self.stack.iter().any(|n| n == name) {
-      return Err(span.error(format!(
-        "constant cycle: {} -> {name}",
-        self.stack.join(" -> ")
-      )));
-    }
-    if self.stack.len() >= 128 {
-      return Err(span.error("constant dependency chain is too deep"));
-    }
-    self.stack.push(name.to_owned());
-    let value = self.expression(expr, true)?;
-    self.stack.pop();
+  let mut evaluator = Evaluator::default();
+  for name in dependencies.ordered("constant")? {
+    let (ty, expr) = &defs[name];
+    let value = evaluator.expression(expr, true)?;
     if value.ty() != *ty {
       return Err(
         expr
@@ -65,12 +36,19 @@ impl Evaluator<'_> {
           .error(format!("expected {ty}, found {}", value.ty())),
       );
     }
-    self.values.insert(name.to_owned(), value.clone());
-    Ok(value)
+    evaluator.values.insert(name.to_owned(), value);
   }
+  Ok(evaluator.values)
+}
 
+#[derive(Default)]
+struct Evaluator {
+  values: BTreeMap<String, Constant>,
+}
+
+impl Evaluator {
   // A short-circuited operand must still type-check. Its arithmetic cannot trap.
-  fn expression(&mut self, expr: &Expr, live: bool) -> Result<Constant> {
+  fn expression(&self, expr: &Expr, live: bool) -> Result<Constant> {
     use Constant::*;
     use ExprKind as E;
     let error = || expr.span.error("invalid operands in constant expression");
@@ -80,7 +58,11 @@ impl Evaluator<'_> {
       }
       E::Str(s) => Str(s.clone()),
       E::Bool(b) => Bool(*b),
-      E::Var(name) => self.get(&name.value, expr.span)?,
+      E::Var(name) => self.values.get(&name.value).cloned().ok_or_else(|| {
+        expr
+          .span
+          .error(format!("unknown constant `{}`", name.value))
+      })?,
       E::Unary(Unary::Neg, e) if matches!(e.value, E::Int(2147483648)) => Int(i32::MIN),
       E::Unary(op, e) => match (op, self.expression(e, live)?) {
         (Unary::Neg, Int(i)) => Int(i.wrapping_neg()),

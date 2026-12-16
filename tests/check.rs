@@ -224,3 +224,31 @@ fn generic_types_resolve_across_the_package() {
     pkg.sources.reverse();
   }
 }
+
+#[test]
+fn long_alias_and_constant_chains_do_not_depend_on_the_call_stack() {
+  let mut items = vec!["fn main() { println(c0); }".to_owned()];
+  for i in 0..2048 {
+    items.push(format!("type A{i} = A{};", i + 1));
+    items.push(format!("const c{i}: A{i} = c{} + 1;", i + 1));
+  }
+  items.push("type A2048 = i32; const c2048: i32 = 0;".into());
+  for _ in 0..2 {
+    let p = check(&items.join("\n"));
+    assert!(matches!(
+      p.functions[0].body[0],
+      goolang::ir::Inst::Set(_, goolang::ir::Op::Int(2048))
+    ));
+    items.reverse();
+  }
+}
+
+#[test]
+fn cycle_diagnostics_only_show_the_cycle() {
+  let source = "type A = B; type B = [C]; type C = Option<B>;";
+  let err = Package::single(source).check().unwrap_err();
+  assert_eq!(err.message, "type alias cycle: B -> C -> B");
+  let source = "const a: i32 = b; const b: i32 = c; const c: i32 = 1 + b;";
+  let err = Package::single(source).check().unwrap_err();
+  assert_eq!(err.message, "constant cycle: b -> c -> b");
+}
