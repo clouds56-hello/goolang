@@ -227,6 +227,44 @@ pub(crate) fn traced(mut words: Vec<u32>, children: Vec<(usize, [u32; 2])>) -> u
 }
 
 #[cfg(feature = "primitives")]
+fn buffer_words(bytes: &[u8]) -> Vec<u32> {
+  let mut words = Vec::with_capacity(1 + bytes.len().div_ceil(4));
+  words.push(bytes.len() as u32);
+  let (full, tail) = bytes.as_chunks::<4>();
+  words.extend(full.iter().copied().map(u32::from_le_bytes));
+  if !tail.is_empty() {
+    let mut last = [0; 4];
+    last[..tail.len()].copy_from_slice(tail);
+    words.push(u32::from_le_bytes(last));
+  }
+  words
+}
+
+#[cfg(feature = "primitives")]
+pub(crate) fn buffer(bytes: &[u8]) -> u32 {
+  atomic(buffer_words(bytes))
+}
+
+#[cfg(feature = "primitives")]
+pub(crate) fn split_list(parts: &[&[u8]]) -> u32 {
+  // A new field is only reachable after its list reaches the caller.
+  // Reserve the entire batch before registering any of the fields.
+  HEAP.with_borrow_mut(|h| {
+    let payload: usize = parts.iter().map(|s| s.len().div_ceil(4)).sum();
+    let size = (1 + 2 * parts.len() + payload) * 4;
+    if h.bytes.saturating_add(size) > h.threshold {
+      h.collect();
+    }
+    let mut words = Vec::with_capacity(parts.len() + 1);
+    words.push(parts.len() as u32);
+    for part in parts {
+      words.push(h.register(buffer_words(part), false, 0));
+    }
+    h.register(words, true, 0)
+  })
+}
+
+#[cfg(feature = "primitives")]
 pub(crate) fn indexed(address: u32, count: u32) -> bool {
   HEAP.with_borrow(|h| {
     h.objects

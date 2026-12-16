@@ -3,6 +3,7 @@ use super::*;
 impl Builder<'_, '_> {
   pub(super) fn builtin(name: &str) -> bool {
     primitives::builtin(name).is_some()
+      || goo_runtime::TextMethod::named(name).is_some()
       || matches!(
         name,
         "print"
@@ -64,6 +65,9 @@ impl Builder<'_, '_> {
       return Ok(self.unit());
     }
     let argc = args.len() + usize::from(prefix.is_some());
+    if let Some(method) = goo_runtime::TextMethod::named(name) {
+      return self.text_method(method, args, prefix, span);
+    }
     if name == "range" {
       return self.range(args, prefix, span);
     }

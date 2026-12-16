@@ -425,3 +425,53 @@ fn views_pin_only_the_original_buffer_and_keep_host_storage_shared() {
     );
   }
 }
+
+#[test]
+fn split_fields_live_with_their_list_and_release_as_a_group() {
+  let program = binary(include_str!("fixtures/text.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      program.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const mod = new WebAssembly.Module(bytes)
+      assert.deepEqual(WebAssembly.Module.imports(mod), [])
+      const api = new WebAssembly.Instance(mod).exports
+      const word = p => new DataView(api.memory.buffer).getUint32(p, true)
+      const entry = (p, i) => word(p + 4 + 4 * i)
+      const data = p => Buffer.from(api.memory.buffer, p + 4, word(p))
+      const labels = api.labels(20000)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 20002)
+      assert.equal(word(labels), 20001)
+      const joined = api.concatenate(labels)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 20003)
+      assert.equal(data(entry(labels, 19999)).toString(), "海🍐")
+      assert.equal(data(entry(labels, 20000)).toString(), "fin")
+      assert.equal(data(joined).toString(), "海🍐-".repeat(20000) + "fin")
+      api.goo_release(labels)
+      assert.equal(api.goo_collect(), 20002)
+      api.goo_release(joined)
+      assert.equal(api.goo_collect(), 1)
+      const input = api.goo_alloc(12)
+      new DataView(api.memory.buffer).setUint32(input, 5, true)
+      data(input).set([97, 98, 0, 255, 0])
+      const parts = api.fields(input)
+      const result = api.merge(parts)
+      const updated = api.update(input)
+      api.goo_collect()
+      assert.deepEqual(Array.from(data(result)), [97, 98, 255, 255, 255])
+      assert.equal(data(updated).toString("hex"), "f09f909f00ff00")
+      assert.equal(data(input).toString("hex"), "616200ff00")
+      api.goo_release(parts)
+      api.goo_release(updated)
+      api.goo_release(result)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

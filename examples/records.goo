@@ -1,0 +1,34 @@
+// A record starts with UTF-8 labels and ends with an opaque binary payload.
+fn unpack(record: bytes) -> Option<(str, bytes)> {
+  let parts = record.split(b"\0", 1);
+  let payload = parts.get(1)?;
+  let labels = parts[0].decode().split(",")
+    |> map(s => s.strip())
+    |> filter(s => s.len() > 0);
+  Option::Some((" / ".join(labels), payload))
+}
+
+fn main() {
+  let data = "  茶, pear, , plum ".encode() + b"\0\xff\0\x80";
+  if let Option::Some((name, payload)) = unpack(data) {
+    println(name, payload.hex());
+  }
+}
+
+#[test]
+fn payload_is_binary_and_can_contain_zeroes() {
+  let record = b"pear, ,apple\0\0\xff";
+  if let Option::Some((name, data)) = unpack(record) {
+    assert(name == "pear / apple");
+    assert(data == b"\0\xff");
+  } else {
+    assert(false);
+  }
+}
+
+#[test]
+fn missing_separator_is_recoverable() {
+  if let Option::Some(_) = unpack(b"one,two") {
+    assert(false);
+  }
+}

@@ -151,6 +151,16 @@ impl Builder {
       Op::Scalar(v) => self.scalar(v),
       Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
       Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
+      Op::Text(operation, args) => {
+        self.callable(|f| {
+          f.load(args[0]);
+          f.attr(operation.method.name());
+        });
+        for &arg in &args[1..] {
+          self.load(arg);
+        }
+        self.asm.op(Call, args.len() as u32 - 1);
+      }
       Op::Keyed(table, Access::Collect, source, _) => {
         self.global(
           match table.form {

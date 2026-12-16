@@ -7,6 +7,7 @@ mod data;
 mod display;
 mod patterns;
 mod sequences;
+mod text;
 
 use crate::primitives::{self, integer, integer_hint, operand_hint};
 use crate::{

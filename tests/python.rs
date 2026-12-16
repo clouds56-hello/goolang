@@ -354,3 +354,51 @@ for fn, args in ((m.window, [b"abc"]), (m.snapshot, [a]), (m.member, [[1], 1])):
     String::from_utf8_lossy(&run.stderr)
   );
 }
+
+#[test]
+fn native_text_and_buffer_methods_preserve_host_types_and_snapshots() {
+  let dir = tempdir().unwrap();
+  fs::write(
+    dir.path().join("fields.pyc"),
+    compile(include_str!("fixtures/text.goo")),
+  )
+  .unwrap();
+  let run = Command::new(python::interpreter())
+    .current_dir(dir.path())
+    .args([
+      "-I",
+      "-S",
+      "-c",
+      r#"
+import gc, importlib.util
+spec = importlib.util.spec_from_file_location("fields", "fields.pyc")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+source = bytearray(b"ab\x00\xff\x00")
+parts = m.fields(source)
+assert type(parts) is list and all(type(p) is bytearray for p in parts)
+assert parts == [b"ab", b"\xff", b""]
+merged = m.merge(parts)
+updated = m.update(source)
+head = m.first(memoryview(source))
+assert type(merged) is bytearray and merged == b"ab\xff\xff\xff"
+assert type(updated) is bytearray and updated == "🐟".encode() + b"\x00\xff\x00"
+assert type(head) is bytes and head == b"ab"
+assert source == b"ab\x00\xff\x00"
+parts[0][0] = 90
+source[1] = 90
+gc.collect()
+assert source[:2] == b"aZ" and merged[:2] == b"ab" and head == b"ab"
+labels = m.labels(4000)
+assert type(labels) is list and labels == ["海🍐"] * 4000 + ["fin"]
+assert m.concatenate(labels) == "海🍐-" * 4000 + "fin"
+"#,
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+}

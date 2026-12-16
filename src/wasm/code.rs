@@ -163,8 +163,14 @@ impl Codegen<'_> {
         }
         w.i32_const(0).call(helpers[&Helper::Eval]);
       }
-      Op::Sequence(operation, operands) => {
-        w.i32_const(operation.encode() as i32);
+      Op::Sequence(_, operands) | Op::Text(_, operands) => {
+        let operation = match op {
+          Op::Sequence(seq, _) => seq.encode(),
+          Op::Text(text, _) => text.encode(),
+          _ => unreachable!(),
+        };
+        debug_assert!((1..=3).contains(&operands.len()));
+        w.i32_const(operation as i32);
         for &r in operands {
           w.local_get(r);
         }

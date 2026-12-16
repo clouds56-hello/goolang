@@ -123,7 +123,7 @@ impl Layout {
             self.intern(value);
             continue;
           }
-          Op::Apply(..) | Op::Keyed(..) | Op::Sequence(..) => Helper::Eval,
+          Op::Apply(..) | Op::Keyed(..) | Op::Sequence(..) | Op::Text(..) => Helper::Eval,
           Op::BytesFromList(_) => Helper::Bytes,
           Op::ListWithCapacity(_) => Helper::List,
           Op::Index(..) => Helper::Index,

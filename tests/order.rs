@@ -101,6 +101,8 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn steps() -> range { range(BASE, 0, -1) }",
     r#"pub fn packet() -> bytearray { b"goo" |> edit }"#,
     "fn edit(xs: bytearray) -> bytearray { xs.with_byte(0, BASE) }",
+    r#"pub fn words() -> str { "-".join(LABEL.strip().split()).replace("a", prefix) }"#,
+    r#"pub fn fragments() -> [bytearray] { packet().split(RAW, BASE) }"#,
   ];
   let tests = ["even_zero", "totals"];
   let expected = artifacts(&Package::single(items.join("\n")), &tests);

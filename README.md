@@ -74,6 +74,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | --- | --- | --- |
 | [Hello](examples/hello.goo) | `goo run examples/hello.goo` | A single source file |
 | [Patterns](examples/patterns.goo) | `goo run examples/patterns.goo` | Read events until a marker and skip missing measurements |
+| [Records](examples/records.goo) | `goo run examples/records.goo` | Split a binary packet and clean its UTF-8 labels |
 | [Sequences](examples/sequences.goo) | `goo run examples/sequences.goo` | Keep a view of a packet, edit a byte and sum a descending range |
 | [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count names in a dictionary and find missing names with a set |
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |

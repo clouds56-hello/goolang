@@ -638,3 +638,44 @@ fn destructuring_reports_shape_scope_and_binding_errors() {
     }
   }
 }
+
+#[test]
+fn text_methods_diagnose_mixed_kinds_counts_and_limits() {
+  for (expr, expected) in [
+    (
+      r#"b"left|right".split("|")"#,
+      "expected bytes, bytearray or memoryview, found str",
+    ),
+    (r#""tea".find(b"a")"#, "expected str, found bytes"),
+    (r#""tea".replace("e", None)"#, "expected str, found None"),
+    (
+      r#"b"aa".rstrip(97)"#,
+      "expected bytes, bytearray or memoryview, found i32",
+    ),
+    (r#""a".split(None, 1n)"#, "expected i32, found int"),
+    (r#""a".replace("b")"#, "expects 3 arguments"),
+    (r#"strip()"#, "expects 1 to 2 arguments"),
+    (r#""x".split("x", 1, 2)"#, "expects 1 to 3 arguments"),
+    (r#"1.find(1)"#, "requires text or a binary sequence"),
+    (r#"b"".join(["a"])"#, "expects a list of bytes"),
+    (r#""".join([b"x"])"#, "expected str"),
+    (r#"b"".join(b"no")"#, "expects a list of bytes"),
+    (r#"let x: str = b"x".strip()"#, "expected str, found bytes"),
+    (
+      r#"let x: bytearray = b"x".strip()"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let x: [bytearray] = memoryview(b"x").split()"#,
+      "expected [bytearray]",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {expr}; }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{expr}: expected {expected} in {}",
+      pkg.render(&err)
+    );
+  }
+}

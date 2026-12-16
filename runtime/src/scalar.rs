@@ -308,9 +308,7 @@ impl Scalar {
     if op == Contains {
       return Ok(S::Bool(match (self, other) {
         (S::Str(text), S::Str(part)) => text.contains(&part),
-        (S::Bytes(data), S::Bytes(part)) => {
-          part.is_empty() || data.windows(part.len()).any(|w| w == part)
-        }
+        (S::Bytes(data), S::Bytes(part)) => memchr::memmem::find(&data, &part).is_some(),
         (S::Bytes(data), n) => {
           use num_traits::ToPrimitive;
           data.contains(
@@ -436,5 +434,63 @@ impl Sequence {
       return None;
     };
     Self::decode(seq)
+  }
+}
+
+macro_rules! text_methods {
+  ($($method:ident => $name:literal),+ $(,)?) => {
+    opcodes!(TextMethod { $($method),+ });
+
+    impl TextMethod {
+      pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+          $($name => Self::$method,)+
+          _ => return None,
+        })
+      }
+
+      pub fn name(self) -> &'static str {
+        match self { $(Self::$method => $name,)+ }
+      }
+    }
+  };
+}
+
+text_methods! {
+  StartsWith => "startswith",
+  EndsWith => "endswith",
+  Find => "find",
+  RFind => "rfind",
+  Count => "count",
+  Replace => "replace",
+  RemovePrefix => "removeprefix",
+  RemoveSuffix => "removesuffix",
+  Strip => "strip",
+  LStrip => "lstrip",
+  RStrip => "rstrip",
+  Split => "split",
+  Join => "join",
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Text {
+  pub method: TextMethod,
+  pub unicode: bool,
+}
+
+impl Text {
+  pub fn encode(self) -> u32 {
+    u32::from_le_bytes([self.method as u8, self.unicode as u8, 0, 3])
+  }
+
+  pub fn from_code(word: u32) -> Option<Self> {
+    let [method, unicode @ 0..=1, 0, 3] = word.to_le_bytes() else {
+      return None;
+    };
+    Some(Self {
+      method: TextMethod::decode(method)?,
+      unicode: unicode != 0,
+    })
   }
 }

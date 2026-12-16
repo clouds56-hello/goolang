@@ -59,6 +59,7 @@ pub enum Op {
   Keyed(goo_runtime::Table, goo_runtime::Access, Reg, Option<Reg>),
   Entries(goo_runtime::Collection, Reg),
   Sequence(goo_runtime::Sequence, Vec<Reg>),
+  Text(goo_runtime::Text, Vec<Reg>),
   Copy(Reg),
   Unary(Unary, Reg),
   Binary(Binary, Reg, Reg),

@@ -1,0 +1,214 @@
+//! Type-check text and buffer methods once. Both emitters consume the
+//! same evaluated operands, size checks and split limits.
+
+use super::*;
+use goo_runtime::{MAX_SCALAR_BYTES, MAX_SPLIT_PARTS, Text, TextMethod};
+
+fn binary(ty: &Ty) -> bool {
+  matches!(ty, Ty::Bytes | Ty::ByteArray | Ty::MemoryView)
+}
+
+impl Builder<'_, '_> {
+  pub(super) fn text_method(
+    &mut self,
+    method: TextMethod,
+    args: &[Expr],
+    prefix: Option<Value>,
+    span: Span,
+  ) -> Result<Value> {
+    use TextMethod::*;
+    let name = method.name();
+    let count = args.len() + usize::from(prefix.is_some());
+    let arity = match method {
+      Strip | LStrip | RStrip => 1..=2,
+      Split => 1..=3,
+      Replace => 3..=3,
+      _ => 2..=2,
+    };
+    if !arity.contains(&count) {
+      let expected = match (arity.start(), arity.end()) {
+        (a, b) if a == b => a.to_string(),
+        (a, b) => format!("{a} to {b}"),
+      };
+      return Err(span.error(format!(
+        "`{name}` expects {expected} arguments including the receiver, got {count}"
+      )));
+    }
+    let (receiver, args) = match prefix {
+      Some(v) => (v, args),
+      None => (self.expr(&args[0], None)?, &args[1..]),
+    };
+    let receiver = match receiver.ty {
+      Ty::Str | Ty::Bytes | Ty::ByteArray => receiver,
+      Ty::MemoryView => self.freeze(receiver),
+      _ => {
+        return Err(span.error(format!(
+          "`{name}` requires text or a binary sequence, found {}",
+          receiver.ty
+        )));
+      }
+    };
+    let unicode = receiver.ty == Ty::Str;
+    let op = Text { method, unicode };
+    if method == Join {
+      return self.join_text(op, receiver, &args[0]);
+    }
+    if method == Split {
+      return self.split_text(op, receiver, args);
+    }
+    let mut operands = vec![receiver.reg];
+    for arg in args {
+      operands.push(self.text_argument(arg, unicode, false)?);
+    }
+    let ty = match method {
+      StartsWith | EndsWith => Ty::Bool,
+      Find | RFind | Count => Ty::I32,
+      Replace => {
+        self.check_replacement(unicode, receiver.reg, operands[1], operands[2])?;
+        receiver.ty
+      }
+      _ => receiver.ty,
+    };
+    Ok(self.value(ty, Op::Text(op, operands)))
+  }
+
+  fn text_argument(&mut self, arg: &Expr, unicode: bool, allow_none: bool) -> Result<Reg> {
+    let value = self.expr(arg, None)?;
+    if allow_none && value.ty == Ty::NoneType {
+      return Ok(value.reg);
+    }
+    if unicode && value.ty == Ty::Str {
+      return Ok(value.reg);
+    }
+    if !unicode && binary(&value.ty) {
+      return Ok(self.freeze(value).reg);
+    }
+    let expected = if unicode {
+      "str"
+    } else {
+      "bytes, bytearray or memoryview"
+    };
+    Err(
+      arg
+        .span
+        .error(format!("expected {expected}, found {}", value.ty)),
+    )
+  }
+
+  fn text_size(&mut self, unicode: bool, reg: Reg) -> Reg {
+    if unicode {
+      self.op(Op::Sequence(Sequence::Utf8Size, vec![reg]))
+    } else {
+      self.op(Op::Length(reg))
+    }
+  }
+
+  fn check_replacement(&mut self, unicode: bool, input: Reg, old: Reg, new: Reg) -> Result<()> {
+    let before = self.text_size(unicode, old);
+    let after = self.text_size(unicode, new);
+    let grows = self.op(Op::Binary(Binary::Gt, after, before));
+    // Count only when replacement can grow. Divide the available space
+    // by the per-match cost so that even huge products cannot wrap i32.
+    let (check, ()) = self.region(|b| {
+      let op = Text {
+        method: TextMethod::Count,
+        unicode,
+      };
+      let matches = b.op(Op::Text(op, vec![input, old]));
+      let space = b.op(Op::Int(MAX_SCALAR_BYTES as i32));
+      let size = b.text_size(unicode, input);
+      let left = b.op(Op::Binary(Binary::Sub, space, size));
+      let cost = b.op(Op::Binary(Binary::Sub, after, before));
+      let limit = b.op(Op::Binary(Binary::Div, left, cost));
+      let too_many = b.op(Op::Binary(Binary::Gt, matches, limit));
+      b.emit(Inst::If(
+        too_many,
+        vec![Inst::Trap("replacement exceeds the resource limit")],
+        vec![],
+      ));
+      Ok(())
+    })?;
+    self.emit(Inst::If(grows, check, vec![]));
+    Ok(())
+  }
+
+  fn split_text(&mut self, op: Text, receiver: Value, args: &[Expr]) -> Result<Value> {
+    let separator = match args.first() {
+      None => self.op(Op::Unit),
+      Some(arg) => self.text_argument(arg, op.unicode, true)?,
+    };
+    // Ask for at most one excess field. That extra field distinguishes
+    // overflow from an input with exactly the allowed number of fields.
+    let cap = self.op(Op::Int(MAX_SPLIT_PARTS as i32));
+    let cuts = if let Some(arg) = args.get(1) {
+      let n = self.expr(arg, Some(&Ty::I32))?.reg;
+      let cuts = self.op(Op::Copy(n));
+      let zero = self.op(Op::Int(0));
+      for (op, bound) in [(Binary::Lt, zero), (Binary::Gt, cap)] {
+        let out = self.op(Op::Binary(op, n, bound));
+        self.emit(Inst::If(out, vec![Inst::Set(cuts, Op::Copy(cap))], vec![]));
+      }
+      cuts
+    } else {
+      cap
+    };
+    let result = self.value(
+      Ty::list(receiver.ty),
+      Op::Text(op, vec![receiver.reg, separator, cuts]),
+    );
+    let fields = self.op(Op::Length(result.reg));
+    let excessive = self.op(Op::Binary(Binary::Gt, fields, cap));
+    self.emit(Inst::If(
+      excessive,
+      vec![Inst::Trap("split exceeds the field limit")],
+      vec![],
+    ));
+    Ok(result)
+  }
+
+  fn join_text(&mut self, op: Text, separator: Value, arg: &Expr) -> Result<Value> {
+    let empty = matches!(&arg.value, ExprKind::List(xs) if xs.is_empty());
+    let hint = if op.unicode {
+      Some(Ty::list(Ty::Str))
+    } else {
+      empty.then(|| Ty::list(Ty::Bytes))
+    };
+    let list = self.expr(arg, hint.as_ref())?;
+    let elem = match &list.ty {
+      Ty::List(elem) if op.unicode || binary(elem) => *elem.clone(),
+      _ => {
+        return Err(arg.span.error(format!(
+          "binary `join` expects a list of bytes, bytearray or memoryview, found {}",
+          list.ty
+        )));
+      }
+    };
+    let count = self.op(Op::Length(list.reg));
+    let copies = (elem == Ty::MemoryView).then(|| self.op(Op::ListWithCapacity(count)));
+    let space = self.op(Op::Int(MAX_SCALAR_BYTES as i32));
+    let width = self.text_size(op.unicode, separator.reg);
+    let gap = self.op(Op::Int(0));
+    self.for_elements(&list, elem, count, |b, item| {
+      let size = b.text_size(op.unicode, item.reg);
+      for cost in [gap, size] {
+        let excessive = b.op(Op::Binary(Binary::Gt, cost, space));
+        b.emit(Inst::If(
+          excessive,
+          vec![Inst::Trap("join exceeds the resource limit")],
+          vec![],
+        ));
+        b.emit(Inst::Set(space, Op::Binary(Binary::Sub, space, cost)));
+      }
+      b.emit(Inst::Set(gap, Op::Copy(width)));
+      if let Some(parts) = copies {
+        let bytes = b.freeze(item);
+        b.emit(Inst::Push(parts, bytes.reg));
+      }
+      Ok(())
+    })?;
+    Ok(self.value(
+      separator.ty,
+      Op::Text(op, vec![separator.reg, copies.unwrap_or(list.reg)]),
+    ))
+  }
+}

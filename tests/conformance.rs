@@ -566,3 +566,6 @@ mod aliases;
 
 #[path = "conformance/specialization.rs"]
 mod specialization;
+
+#[path = "conformance/text.rs"]
+mod text;

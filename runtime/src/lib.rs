@@ -22,5 +22,10 @@ mod scalar;
 /// First code point of every Unicode 16.0 decimal digit group.
 pub const DECIMAL_ZEROES: &[u32] = include!(concat!(env!("OUT_DIR"), "/decimal.rs"));
 
-pub use scalar::{Access, Collection, Kind, Operation, Primitive, Scalar, Sequence, Table};
+pub use scalar::{
+  Access, Collection, Kind, Operation, Primitive, Scalar, Sequence, Table, Text, TextMethod,
+};
+
+/// Limit the number of separately allocated fields in a single split.
+pub const MAX_SPLIT_PARTS: usize = 1 << 20;
 pub use scalar::{MAX_BYTES as MAX_SCALAR_BYTES, text_escapes};

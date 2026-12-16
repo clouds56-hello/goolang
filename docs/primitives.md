@@ -56,6 +56,37 @@ This prints `2 7 海🦀` followed by `01e6b5b7f09fa68000ff 1 255`. `str` counts
 
 `b"goo"` defaults to `bytes`. For an editable buffer, use `let mut data: bytearray = b"goo";` and write `data[0] = 71;`. The annotation selects the buffer type and `mut` allows reassignment. Use `bytearray(raw)` to copy an existing byte string. An earlier `memoryview(data)` keeps the original bytes alive. The [sequence guide](language.md#ranges-slices-and-buffers) covers ranges, slices and views. The [collection guide](language.md#dictionaries-and-sets) covers `dict`, `set` and `frozenset`.
 
+### Search, split and join
+
+```rust
+fn main() {
+  let row = " 茶, pear, ,plum ".strip();
+  let fields = row.split(",").map(field => field.strip());
+  println(row.find("pear"), fields.len(), "|".join(fields));
+  let parts = b"name=\x00\xff".split(b"=", 1);
+  println(parts[0].decode(), parts[1].hex());
+}
+```
+
+The first line is `3 4 茶|pear||plum`. The empty field stays in the list. The second line is `name 00ff`. Splitting with a byte separator lets you decode just the part that contains text.
+
+| Method | Meaning |
+| --- | --- |
+| `s.find(p)`, `s.rfind(p)` | First or last start index, or `-1` when the pattern is absent |
+| `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix |
+| `s.count(p)`, `s.replace(p, value)` | Count or replace non-overlapping matches from left to right |
+| `s.strip()`, `s.lstrip()`, `s.rstrip()` | Remove whitespace at both ends, the left or the right |
+| `s.strip(chars)` | Remove any run of those elements from both ends. `lstrip` and `rstrip` also take a set of characters |
+| `s.removeprefix(p)`, `s.removesuffix(p)` | Remove exactly one matching prefix or suffix |
+| `s.split()` | Skip whitespace runs and omit empty fields |
+| `s.split(sep)` | Split on a nonempty separator and preserve empty fields |
+| `s.split(sep, n)` | Make at most `n` cuts. `None` selects whitespace splitting. Negative limits allow all cuts |
+| `sep.join(parts)` | Place `sep` between the elements of a list. An empty list yields an empty sequence |
+
+Use string arguments for strings and binary arguments for binary sequences. `bytes`, `bytearray` and `memoryview` can be mixed as receiver and pattern. Results preserve the receiver type, including each field of a split. Methods on views yield `bytes` for sequence results. A binary join takes a list of one binary type. The original values remain unchanged.
+
+Text positions count Unicode scalars. An empty pattern matches at every boundary, so `"海".replace("", "-")` yields `"-海-"`. Binary positions count octets. Binary whitespace consists of ASCII space, tab, line feed, vertical tab, form feed and carriage return. Whitespace splitting keeps the remainder intact after the limit. For instance, `"  a   b  c ".split(None, 1)` yields `["a", "b  c "]`. See [RFC 0021](../rfcs/0021-text-methods.md) and [the record example](../examples/records.goo).
+
 ## Missing values and truth
 
 ```rust

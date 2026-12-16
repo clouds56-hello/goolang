@@ -9,6 +9,7 @@ description = "Goolang shared value semantics and embedded wasm32 runtime"
 primitives = []
 
 [dependencies]
+memchr = { version = "2", default-features = false }
 num-bigint = "0.4"
 num-integer = "0.1"
 num-rational = "0.4"

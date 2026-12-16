@@ -1,0 +1,9 @@
+pub fn fields(input: bytearray) -> [bytearray] { input.split(b"\x00") }
+pub fn merge(parts: [bytearray]) -> bytearray {
+  let sep: bytearray = b"\xff";
+  sep.join(parts)
+}
+pub fn first(input: memoryview) -> bytes { input.split(b"\x00", 1)[0] }
+pub fn update(input: bytearray) -> bytearray { input.replace(b"ab", "🐟".encode()) }
+pub fn labels(count: i32) -> [str] { ("海🍐," * count + "fin").split(",") }
+pub fn concatenate(values: [str]) -> str { "-".join(values) }

@@ -267,6 +267,8 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | Call | Behavior |
 | --- | --- |
 | `len(xs)`, `get(xs, i)` | Length and safe lookup on lists, strings and bytes |
+| `s.find(p)`, `s.replace(p, value)`, `s.strip()` | [Search and edit text or binary sequences](primitives.md#search-split-and-join) |
+| `s.split(sep, n)`, `sep.join(parts)` | Split into at most `n + 1` fields for a nonnegative limit, or combine a list with a separator |
 | `map(xs, f)` | A list containing each result |
 | `filter(xs, keep)` | A list containing the elements for which `keep` is true |
 | `fold(xs, initial, step)` | Left fold with `step(accumulator, element)` |

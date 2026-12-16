@@ -84,21 +84,7 @@ pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32) -> Option<u32> {
       return super::store(super::S::Str(text));
     }
     Utf8Size => len,
-    JoinParts => {
-      let mut text = Vec::new();
-      for i in 0..len {
-        if i > 0 {
-          text.extend(b", ");
-        }
-        let part = load(a + 4 + i * 4);
-        let size = load(part);
-        if text.len() + size as usize > super::MAX_BYTES {
-          return None;
-        }
-        text.extend((0..size).map(|j| byte(part + 4 + j)));
-      }
-      return super::store(super::S::Bytes(text));
-    }
+    JoinParts => return super::text::join(b", ", a),
     Start => load(a + 4),
     Stop => load(a + 8),
     Step => load(a + 12),

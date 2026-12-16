@@ -4,6 +4,7 @@
 
 mod sequence;
 mod table;
+mod text;
 
 use crate::{Kind, Primitive, Scalar as S, Sequence, Table, heap, scalar::MAX_BYTES};
 use num_bigint::BigInt;
@@ -49,6 +50,9 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32) -> Option<u32> {
   if let Some(seq) = Sequence::from_code(operation) {
     return sequence::evaluate(seq, a, b, c);
   }
+  if let Some(op) = crate::Text::from_code(operation) {
+    return text::evaluate(op, a, b, c);
+  }
   if let Some((table, action)) = Table::decode(operation) {
     return table.evaluate(action, a, b);
   }
@@ -69,6 +73,8 @@ fn store(value: S) -> Option<u32> {
     S::I32(n) => n as u32,
     S::Bool(b) => u32::from(b),
     S::None => 0,
+    S::Str(s) => heap::buffer(s.as_bytes()),
+    S::Bytes(bytes) => heap::buffer(&bytes),
     value => {
       let mut bytes = value.storage()?;
       bytes.resize(bytes.len().next_multiple_of(4), 0);

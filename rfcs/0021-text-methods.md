@@ -1,6 +1,6 @@
 # RFC 0021 · Text and binary sequence methods
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Scalar types](0009-python-primitives.md), [buffers](0011-ranges-and-buffers.md), [resource limits](0012-scalar-expansion.md) and [byte literals](0014-contextual-byte-literals.md).
 
@@ -26,7 +26,7 @@ fn main() {
 ```text
 2 2 4
 茶 / 梨 /  / 茶
-['first', 'second   third ']
+["first", "second   third "]
 key 00ff
 ```
 
@@ -74,4 +74,4 @@ Search bounds, reverse splitting, limited replacement and Unicode case conversio
 
 ## Decision and evidence
 
-Proposed for local design review. The primary design question is whether separate character-set trimming and exact prefix removal make the intent clear enough at call sites.
+Implemented following local prototype review. Separate methods distinguish a strip set from a complete prefix or suffix. [Shared type and size checks](../src/check/text.rs) feed native CPython calls and the [Wasm evaluator](../runtime/src/evaluate/text.rs). The [execution suite](../tests/conformance/text.rs) checks this guide and 2,600 paired results. [Wasm tests](../tests/wasm.rs) verify that retaining and releasing a split list controls the lifetime of its fields. [CPython tests](../tests/python.rs) check native return types and independent buffers. Try [records.goo](../examples/records.goo) for an example with a binary payload.
