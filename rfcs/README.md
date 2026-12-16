@@ -73,3 +73,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0052](0052-search-bounds.md) | Search bounds and replacement counts | Implemented |
 | [0053](0053-search-patterns.md) | Octet searches and affix tuples | Implemented |
 | [0054](0054-character-tests.md) | Character tests for text and binary data | Implemented |
+| [0055](0055-case-methods.md) | Checking and changing case | Proposed |
