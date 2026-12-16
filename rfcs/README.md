@@ -82,3 +82,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0061](0061-integer-ratios.md) | Real numbers and exact integer ratios | Implemented |
 | [0062](0062-hex-floats.md) | Hexadecimal floating-point text | Implemented |
 | [0063](0063-integer-bases.md) | Integer bases | Implemented |
+| [0064](0064-loop-expressions.md) | Loop expressions and break values | Proposed |
