@@ -53,9 +53,15 @@ impl Preview<'_, '_, '_> {
         };
         self.remaining = self.remaining.checked_sub(inputs.len())?;
         let mut locals = self.nested_scope(scope)?;
-        for ((name, _), &ty) in params.iter().zip(inputs) {
-          if name.value != "_" {
-            locals.insert(&name.value, Cow::Borrowed(ty));
+        for ((pattern, _), &ty) in params.iter().zip(inputs) {
+          if let PatternKind::Bind(name, _) = &pattern.value {
+            if name.value != "_" {
+              locals.insert(&name.value, Cow::Borrowed(ty));
+            }
+          } else {
+            for (name, part) in self.pattern_bindings(ty.clone(), pattern, false)? {
+              locals.insert(name, Cow::Owned(part));
+            }
           }
         }
         self.expr(body, Some(&locals))

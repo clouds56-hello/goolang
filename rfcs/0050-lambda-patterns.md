@@ -1,6 +1,6 @@
 # RFC 0050 · Destructuring lambda parameters
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Destructuring bindings](0015-destructuring.md), [traversal rows](0030-enumerate-zip.md), [list patterns](0038-list-patterns.md), [callback type context](0046-callback-context.md), [generic results](0049-result-context.md)
 
@@ -55,3 +55,9 @@ Existing one-name and multi-parameter lambdas keep their meanings. This change i
 ## Verification
 
 Run the guide, compare shorthand with a `let` in the callback body and test nested tuple and record bindings. Exercise folds with several arguments, empty collections, generic callers, named arguments, aliases, shadowing, effects, captures and early returns. Reject inconsistent types, duplicate names and refutable patterns. Check collection of captured values and deterministic artifacts across shuffled files and imports.
+
+## Decision and evidence
+
+Keep tuple inputs distinct from multi-argument functions. Validate all bound names before type inference, then use ordinary local projections with each input in its original parameter slot. This also catches duplicate names in an otherwise untyped lambda. The callback preview can follow fields through `enumerate`, `zip` and dictionary entries.
+
+The [execution suite](../tests/conformance/lambda_patterns.rs) covers the example, unit and single-field tuples, list rests, generic calls, early returns, partial annotations and callbacks with up to 1,050 parameters. The [diagnostics](../tests/lambda_patterns.rs) check exact error ranges and both locations of a duplicate binding. The [package tests](../tests/order.rs) compare ordinary bindings with parameter patterns in application and test binaries. The [host fixture](../tests/fixtures/callbacks.goo) keeps 12,000 projected lists alive after collection on [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs). See the [leaderboard](../examples/leaderboard.goo) for a sorting key that names only the score.

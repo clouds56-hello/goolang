@@ -140,6 +140,60 @@ fn extend(path: &[Step], step: Step) -> Vec<Step> {
   projection
 }
 
+fn refutable(pattern: &Pattern) -> Diagnostic {
+  pattern.span.error("this pattern can fail to match").help(
+    "Use `let ... else`, `if let`, `while let` or a `match` expression to handle the other cases.",
+  )
+}
+
+// Validate names before inference, including discarded positions that do
+// not produce local bindings. Ordinary pattern checking validates types.
+pub(super) fn lambda_bindings(params: &[(Pattern, Option<Type>)]) -> Result<()> {
+  fn collect<'a>(pat: &'a Pattern, names: &mut Vec<&'a Ident>) -> Result<()> {
+    use PatternKind as P;
+    let (name, mutable) = match &pat.value {
+      P::Bind(name, mutable) => (name, *mutable),
+      P::Tuple(parts) => {
+        for part in parts {
+          collect(part, names)?;
+        }
+        return Ok(());
+      }
+      P::Struct { fields, .. } => {
+        for (_, field) in fields {
+          collect(field, names)?;
+        }
+        return Ok(());
+      }
+      P::List(parts) if Shape::of(parts).unconditional() => {
+        let Some((name, mutable)) = parts.rest.as_ref().and_then(|rest| rest.binding.as_ref())
+        else {
+          return Ok(());
+        };
+        (name, *mutable)
+      }
+      _ => return Err(refutable(pat)),
+    };
+    if mutable {
+      return Err(
+        name
+          .span
+          .error("lambda parameters are immutable")
+          .help("Use `let mut` in the lambda body to make a mutable local."),
+      );
+    }
+    if name.value != "_" {
+      names.push(name);
+    }
+    Ok(())
+  }
+  let mut names = Vec::with_capacity(params.len());
+  for (pattern, _) in params {
+    collect(pattern, &mut names)?;
+  }
+  unique(names, "lambda parameter")
+}
+
 impl Builder<'_, '_> {
   // Reuse ordinary pattern validation when a type preview needs the
   // local names of an earlier binding, without emitting tests or projections.
@@ -261,14 +315,7 @@ impl Builder<'_, '_> {
       P::List(parts) if plan.conditional || Shape::of(parts).unconditional() => {
         return self.collect_list_pattern(plan, path, subject, parts, pattern.span);
       }
-      _ if !plan.conditional => {
-        return Err(
-          pattern
-            .span
-            .error("this pattern can fail to match")
-            .help("Use `let ... else`, `if let`, `while let` or a `match` expression to handle the other cases."),
-        );
-      }
+      _ if !plan.conditional => return Err(refutable(pattern)),
       P::Or(branches) => {
         let group = branches
           .iter()

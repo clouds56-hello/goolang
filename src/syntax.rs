@@ -164,7 +164,7 @@ pub enum ExprKind {
   Block(Block),
   If(Condition, Block, Option<Box<Expr>>),
   Match(Box<Expr>, Vec<Arm>),
-  Lambda(Vec<(Ident, Option<Type>)>, Box<Expr>),
+  Lambda(Vec<(Pattern, Option<Type>)>, Box<Expr>),
   Call(Box<Expr>, Vec<Expr>),
   NamedCall(Box<NamedCall>),
   Field(Box<Expr>, Ident),

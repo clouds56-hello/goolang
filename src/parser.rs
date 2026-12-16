@@ -806,10 +806,10 @@ impl<'s> Parser<'s> {
       Token::Text("(") if free && self.lambda_ahead() => {
         self.pos += 1;
         let params = self.comma_list(")", |p| {
-          let name = p.ident()?;
+          let pattern = p.binding_pattern()?;
           let ty = if p.eat(":") { Some(p.ty()?) } else { None };
           p.reject_default()?;
-          Ok((name, ty))
+          Ok((pattern, ty))
         })?;
         self.expect("=>")?;
         ExprKind::Lambda(params, Box::new(self.expr()?))
@@ -866,7 +866,8 @@ impl<'s> Parser<'s> {
         let name = self.ident()?;
         let args = self.type_arguments()?;
         if args.is_empty() && free && self.eat("=>") {
-          ExprKind::Lambda(vec![(name, None)], Box::new(self.expr()?))
+          let pattern = name.span.at(PatternKind::Bind(name, false));
+          ExprKind::Lambda(vec![(pattern, None)], Box::new(self.expr()?))
         } else if self.eat("::") {
           ExprKind::Variant(TypePath { name, args }, self.type_or_variant()?)
         } else if free && self.eat("{") {

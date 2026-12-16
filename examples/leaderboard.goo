@@ -11,7 +11,7 @@ fn board(players: [Player]) -> [str] {
   let rows = [(name, score)
     for Player { name, scores } in players
     if let Option::Some(score) = scores.max()];
-  let ranked = rows.sorted_by(row => row.1, true);
+  let ranked = rows.sorted_by(((_, score)) => score, true);
   [f"{place}. {name} — {score}" for (place, (name, score)) in ranked.enumerate(1)]
 }
 

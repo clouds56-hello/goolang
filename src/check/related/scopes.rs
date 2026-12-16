@@ -18,7 +18,7 @@ impl Preview<'_, '_, '_> {
     Some(visible)
   }
 
-  fn pattern_bindings<'a>(
+  pub(super) fn pattern_bindings<'a>(
     &mut self,
     subject: Ty,
     pattern: &'a Pattern,

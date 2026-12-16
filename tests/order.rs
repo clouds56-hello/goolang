@@ -37,6 +37,10 @@ fn permuting_declarations_preserves_every_artifact() {
     "type Value = str | Count;",
     "struct Boxed<T> { value: T }",
     "struct Labelled<T> { name: str, entries: [T] }",
+    "pub fn weighted(rows: [(Boxed<Count>, Count)]) -> Count {
+      rows.fold(0, (sum, (Boxed { value }, times)) => sum + value * times)
+    }",
+    "#[test] fn lambda_rows() { assert(weighted([(Boxed { value: BASE }, 2)]) == 12); }",
     "pub fn reset(items: Labelled<Count>) -> Labelled<Count> {
       let empty = Labelled { entries: [], ..items };
       empty
@@ -175,7 +179,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn recent() -> [(str, Count)] { LABEL.zip(multiples()).reversed() }",
     "pub fn numbered() -> [(Count, (str, Count))] { LABEL.zip(multiples()).enumerate(BASE) }",
   ];
-  let tests = ["even_zero", "totals"];
+  let tests = ["even_zero", "lambda_rows", "totals"];
   let expected = artifacts(&Package::single(items.join("\n")), &tests);
   let mut seed = 0x1467_d31d_u32;
   for round in 0..64 {
@@ -267,7 +271,8 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[
         "use data::Boxed as Input;",
         "pub fn output(input: Input<i32>, fallback: i32 = value(0)) -> i32 {
-          let record = Input { value: input.value, ..input };
+          let values = [input].map((Input { value }) => value);
+          let record = Input { value: values[0], ..input };
           match record {
             Input { value: 0 | 1 } => fallback,
             Input { value: n } => value(n),
@@ -455,5 +460,40 @@ fn result_inference_erases_to_explicit_specializations() {
   let explicit = build("::<int>", "::<bytearray>", "::<i32, int>");
   for (i, (a, b)) in inferred.iter().zip(explicit).enumerate() {
     assert!(*a == b, "result inference changed artifact {i}");
+  }
+}
+
+#[test]
+fn parameter_patterns_match_local_bindings_in_every_format() {
+  let build = |map: &str, fold: &str| {
+    let source = format!(
+      "struct Item {{ value: i32, price: i32 }}
+      pub fn sample(n: i32) -> i32 {{
+        let rows = [(Item {{ value: 2, price: 3 }}, 5), (Item {{ value: 7, price: 1 }}, 4)];
+        let scores = rows.map({map});
+        scores.fold((0, 0), {fold}).0
+      }}
+      fn main() {{ println(sample(3)); }}
+      #[test] fn total() {{ assert(sample(3) == 28); }}"
+    );
+    artifacts(&Package::single(source), &["total"])
+  };
+  let patterned = build(
+    "((Item { value, price: k }, qty)) => (value * k + n, qty)",
+    "((total, count), (v, qty)) => (total + v + qty, count + 1)",
+  );
+  let named = build(
+    "row => { let (Item { value, price: k }, qty) = row; (value * k + n, qty) }",
+    "(state, row) => {
+      let (total, count) = state;
+      let (v, qty) = row;
+      (total + v + qty, count + 1)
+    }",
+  );
+  for (i, (left, right)) in patterned.iter().zip(named).enumerate() {
+    assert!(
+      *left == right,
+      "lambda parameter pattern changed artifact {i}"
+    );
   }
 }

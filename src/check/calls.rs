@@ -1,6 +1,6 @@
 use super::traversal::Input;
 use super::*;
-use crate::{resolve::unique, types::format_types};
+use crate::types::format_types;
 
 mod builtins;
 mod direct;
@@ -302,7 +302,7 @@ impl Builder<'_, '_> {
 
   pub(super) fn lambda(
     &mut self,
-    params: &[(Ident, Option<Type>)],
+    params: &[(Pattern, Option<Type>)],
     body: &Expr,
     hint: Hint<'_>,
     span: Span,
@@ -318,15 +318,9 @@ impl Builder<'_, '_> {
       }
       _ => None,
     };
-    unique(
-      params
-        .iter()
-        .map(|(name, _)| name)
-        .filter(|n| n.value != "_"),
-      "lambda parameter",
-    )?;
+    patterns::lambda_bindings(params)?;
     let mut types = Vec::new();
-    for (i, (name, annotation)) in params.iter().enumerate() {
+    for (i, (pattern, annotation)) in params.iter().enumerate() {
       let expected = match hint {
         Hint::Value(Some(Ty::Function(types, _))) => Some(&types[i]),
         Hint::Callback(types, _) => types[i].as_ref(),
@@ -337,23 +331,40 @@ impl Builder<'_, '_> {
       } else if let Some(ty) = expected {
         ty.clone()
       } else {
-        return Err(
-          name
+        let error = match &pattern.value {
+          PatternKind::Bind(name, _) => name
             .span
             .error(format!("cannot infer the type of `{}`", name.value))
             .help("Use a typed lambda such as `(x: i32) => x + 1`."),
-        );
+          _ => pattern
+            .span
+            .error("cannot infer the input type of this lambda pattern")
+            .help("Annotate the whole input, for example `((x, y): (i32, i32)) => x + y`."),
+        };
+        return Err(error);
       };
       if let Some(expected) = expected
         && *expected != ty
       {
-        return Err(name.span.error(format!("expected {expected}, found {ty}")));
+        return Err(
+          pattern
+            .span
+            .error(format!("expected {expected}, found {ty}")),
+        );
       }
       types.push(ty);
     }
     let mut b = Builder::new(self.env, self.generated, self.generics, ret.clone());
-    for ((n, _), ty) in params.iter().zip(&types) {
-      b.param(n, ty.clone());
+    // Reserve every parameter position before unpacking any fields.
+    let slots: Vec<_> = types.iter().map(|_| b.new_reg()).collect();
+    for (((pattern, _), ty), reg) in params.iter().zip(&types).zip(slots) {
+      b.bind_pattern(
+        pattern,
+        traversal::Row::Item(Value {
+          reg,
+          ty: ty.clone(),
+        }),
+      )?;
     }
     for (name, binding) in &self.vars {
       b.vars.entry(name.clone()).or_insert_with(|| Binding {

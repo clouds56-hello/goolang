@@ -829,6 +829,10 @@ for i in range(20000):
 del forward
 gc.collect()
 assert m.compute(backward, 19000, 17) == 18979
+projected = m.projected(12000, 9)
+gc.collect()
+for i in range(12000):
+  assert m.compute(projected, i, i) == 5 * i + 9
 "#,
   );
 }

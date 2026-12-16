@@ -2,7 +2,7 @@
 //! actual and formal types in source order throughout overload resolution.
 
 use super::*;
-use crate::resolve::Signature;
+use crate::resolve::{Signature, unique};
 use crate::types::{accepts, covers, infer};
 use std::borrow::Cow;
 

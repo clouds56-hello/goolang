@@ -16,3 +16,12 @@ pub fn steps(count: i32, offset: i32, reverse: bool) -> [Step] {
 }
 
 pub fn compute(items: [Step], i: i32, x: i32) -> i32 { items[i](x) }
+
+struct Entry { values: [i32], unused: [i32] }
+
+pub fn projected(count: i32, offset: i32) -> [Step] {
+  let rows = [Entry { values: [3 * i, offset], unused: [i] } for i in range(count)];
+  rows.enumerate().map(((index, Entry { values, .. })) =>
+    (x: i32) => index + values[0] + values[1] + x
+  )
+}

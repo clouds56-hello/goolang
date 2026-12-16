@@ -1287,6 +1287,16 @@ fn selected_callbacks_keep_block_and_iteration_captures_after_collection() {
       api.goo_release(backward)
       api.goo_collect()
       assert.equal(api.goo_live(), 0)
+      const projected = api.projected(12000, 9)
+      api.goo_collect()
+      // Only the output list, its closures and their captured lists survive.
+      assert.equal(api.goo_live(), 24001)
+      for (let i = 0; i < 12000; i++) {
+        assert.equal(api.compute(projected, i, i), 5 * i + 9)
+      }
+      api.goo_release(projected)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
       "#,
     );
   }

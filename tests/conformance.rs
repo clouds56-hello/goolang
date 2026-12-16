@@ -666,3 +666,6 @@ mod record_updates;
 
 #[path = "conformance/list_ops.rs"]
 mod list_ops;
+
+#[path = "conformance/lambda_patterns.rs"]
+mod lambda_patterns;

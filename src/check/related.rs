@@ -335,7 +335,19 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   }
 
   fn query_builtin(name: &str) -> bool {
-    Builder::query_arity(name).is_some() || primitives::ordering(name) || name == "reversed"
+    Builder::query_arity(name).is_some()
+      || primitives::ordering(name)
+      || matches!(
+        name,
+        "reversed" | "enumerate" | "zip" | "items" | "keys" | "values"
+      )
+  }
+
+  fn row_type(source: Ty) -> Option<Ty> {
+    match source {
+      Ty::List(elem) | Ty::Set(elem, _) | Ty::Dict(elem, _) => Some(*elem),
+      other => other.sequence_element().cloned(),
+    }
   }
 
   fn query_result(
@@ -357,11 +369,35 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return (source.scalar().is_some() || matches!(source, Ty::ByteArray | Ty::MemoryView))
         .then_some(source);
     }
-    let elem = match source {
-      Ty::Set(key, _) | Ty::Dict(key, _) => *key,
-      other => Self::indexed(other)?,
-    };
+    if let Ty::Dict(key, value) = &source
+      && rest.is_empty()
+    {
+      match name.value.as_str() {
+        "items" => {
+          return Some(Ty::list(Ty::tuple(vec![
+            (**key).clone(),
+            (**value).clone(),
+          ])));
+        }
+        "keys" => return Some(Ty::List(key.clone())),
+        "values" => return Some(Ty::List(value.clone())),
+        _ => (),
+      }
+    }
+    let elem = Self::row_type(source)?;
     Some(match name.value.as_str() {
+      "enumerate" if rest.len() <= 1 => Ty::list(Ty::tuple(vec![Ty::I32, elem])),
+      "zip" => {
+        let mut size = TypeSize::default();
+        size.include(&elem, first.span).ok()?;
+        let mut items = vec![elem];
+        for arg in rest {
+          let ty = Self::row_type(self.expr(arg, locals)?)?;
+          size.include(&ty, arg.span).ok()?;
+          items.push(ty);
+        }
+        Ty::list(Ty::tuple(items))
+      }
       "any" | "all" => Ty::Bool,
       "position" => Ty::option(Ty::I32),
       "filter" | "map" | "find_first" | "filter_map" | "find_map" | "try_map" => {
@@ -464,6 +500,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     }
     match name.value.as_str() {
+      "zip" => Some(Ty::list(Ty::Unit)),
       "list" => Some(Ty::list(Ty::Never)),
       "dict" => Some(Ty::dict(Ty::Never, Ty::Never)),
       "set" | "frozenset" => Some(Ty::set(Ty::Never, name.value == "frozenset")),

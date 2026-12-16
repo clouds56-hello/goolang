@@ -427,6 +427,8 @@ fn main() {
     n => largest - n
   });
   assert(gaps == [2, 0]);
+  let pairs = values.enumerate(1).map(((i, n)) => i * n);
+  assert(pairs == [5, 14]);
   println(total, values.all(x => x > 0));
   assert(values.all() && !any(b"\0\0"));
   assert(values.sum(0n) == 12n);
@@ -445,6 +447,10 @@ Use `a + b` to combine lists of the same element type. Either list can give an e
 A list and an `i32` or `int` count can appear on either side of `*`. Zero or negative counts give an empty list. In `[next()] * 3` the call to `next()` runs once and all three slots contain that value. Use `[next() for _ in range(3)]` for three calls. The [playlist example](../examples/playlist.goo) combines both operators. See [RFC 0048](../rfcs/0048-list-operators.md) for the [size limit](targets.md#resource-behavior) and the rules for shared elements.
 
 A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `?` inside a lambda requires a known result type.
+
+A lambda can unpack a tuple or record in its parameter list. In `((i, n)) => i * n` the inner parentheses unpack a single pair. In `(acc, n) => acc + n` the comma separates two arguments. For a standalone function, annotate the whole tuple as in `let area = ((w, h): (i32, i32)) => w * h;`.
+
+Use `_` to discard a field or argument. The [leaderboard](../examples/leaderboard.goo) uses `rows.sorted_by(((_, score)) => score, true)`. A parameter must match every input of its type. Use `match` or `let ... else` in the body for a test such as `Option::Some(value)`. Parameter names must be unique and are immutable. See [RFC 0050](../rfcs/0050-lambda-patterns.md) for nested records and folds.
 
 In `values.map({ ... })`, the block computes `largest` once. The list gives `n` its type even though the lambda comes after a local declaration. The same rule applies to the result of each `if` branch and `match` arm. Only the selected branch creates a callback. A generic call can also supply some parameter types and leave others for you to annotate. See [RFC 0046](../rfcs/0046-callback-context.md) for an example with `(n, text: str) => n + text.len()`.
 
