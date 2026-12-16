@@ -152,9 +152,10 @@ impl Layout {
             Helper::Eval
           }
           Op::Keyed(..) | Op::Sorted { .. } => Helper::Eval,
-          Op::Sequence(_, args) | Op::Text(_, args) | Op::Hex(_, args) => {
-            Helper::evaluator(args.len())
-          }
+          Op::Sequence(_, args)
+          | Op::Text(_, args)
+          | Op::Hex(_, args)
+          | Op::IntegerBytes(_, args) => Helper::evaluator(args.len()),
           Op::BytesFromList(_) => Helper::Bytes,
           Op::ListWithCapacity(_) => Helper::List,
           Op::GrowList(..) => Helper::GrowList,

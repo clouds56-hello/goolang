@@ -52,6 +52,26 @@ fn read(ty: Kind, word: u32) -> Option<S> {
   })
 }
 
+fn integer_bytes(op: crate::IntegerBytes, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
+  use crate::IntegerBytes::*;
+
+  let reading = matches!(op, Read | ReadView);
+  let (order, signed) = if reading { (b, c != 0) } else { (c, d != 0) };
+  if !matches!(goo_read_word(order), 3 | 6) {
+    return None;
+  }
+  let format = crate::IntegerFormat::new(&bytes(order)?, signed).ok()?;
+  if reading {
+    let value = text::parse_integer(a, op == ReadView, format)?;
+    store(value)
+  } else {
+    let kind = if op == WriteInt { Kind::Int } else { Kind::I32 };
+    let value = read(kind, a)?;
+    let result = format.encode(&value, b as i32).ok()?;
+    Some(heap::buffer(&result))
+  }
+}
+
 fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
   if let Some(kind) = Kind::sort_key(operation) {
     return table::sort(kind, a, b, c != 0);
@@ -70,6 +90,9 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
   }
   if let Some(hex) = crate::Hex::from_code(operation) {
     return text::hex(hex, a, b, c as i32);
+  }
+  if let Some(op) = crate::IntegerBytes::from_code(operation) {
+    return integer_bytes(op, a, b, c, d);
   }
   let primitive = Primitive::decode(operation)?;
   let lhs = read(primitive.lhs, a)?;

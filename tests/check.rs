@@ -3049,3 +3049,141 @@ fn hexadecimal_constants_check_skipped_types_and_live_data() {
     );
   }
 }
+
+#[test]
+fn integer_byte_methods_require_correct_arguments_and_result_types() {
+  for (body, message) in [
+    ("true.bit_count();", "`bit_count` requires i32 or int"),
+    ("bit_length(1.5);", "`bit_length` requires i32 or int"),
+    ("bit_count(b\"\");", "`bit_count` requires i32 or int"),
+    ("bit_length(1, 2);", "expected 1 argument"),
+    ("to_bytes();", "expects 1 to 4 arguments"),
+    (
+      "1.to_bytes(2, \"little\", true, false);",
+      "expects 1 to 4 arguments",
+    ),
+    ("true.to_bytes();", "requires i32 or int"),
+    ("\"1\".to_bytes();", "requires i32 or int"),
+    ("1.to_bytes(1n);", "expected i32, found int"),
+    ("1.to_bytes(1, b\"big\");", "expected str, found bytes"),
+    ("1.to_bytes(1, \"little\", 0);", "expected bool, found i32"),
+    (
+      "1.to_bytes(signed: true);",
+      "named arguments require a declared function",
+    ),
+    ("int::from_bytes();", "expects 1 to 3 arguments"),
+    (
+      "int::from_bytes(3);",
+      "requires a byte buffer or integer sequence",
+    ),
+    (
+      "int::from_bytes(\"12\");",
+      "requires a byte buffer or integer sequence",
+    ),
+    (
+      "int::from_bytes([true]);",
+      "bytes requires integer elements",
+    ),
+    ("int::from_bytes(b\"\", 1);", "expected str, found i32"),
+    (
+      "int::from_bytes(b\"\", \"big\", 0);",
+      "expected bool, found i32",
+    ),
+    (
+      "b\"\" |> int::from_bytes(\"big\", false, true);",
+      "expects 1 to 3 arguments",
+    ),
+    (
+      "let read = int::from_bytes;",
+      "use a direct call for `from_bytes`",
+    ),
+    (
+      "int::from_bytes::<i32>(b\"f\");",
+      "does not take type arguments",
+    ),
+    (
+      "int::<i32>::from_bytes(b\"f\");",
+      "does not take type arguments",
+    ),
+    (
+      "int::from_bytes(b\"\", signed: true);",
+      "named arguments require a declared function",
+    ),
+    ("from_bytes(b\"\");", "unknown function `from_bytes`"),
+    (
+      "let n: i32 = int::from_bytes(b\"\");",
+      "expected i32, found int",
+    ),
+    (
+      "let data: bytearray = 1.to_bytes();",
+      "expected bytearray, found bytes",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn integer_bytes_constants_validate_representations_and_skipped_types() {
+  for (source, expected) in [
+    ("const BAD: bytes = 256.to_bytes();", "does not fit"),
+    (
+      "const BAD: bytes = to_bytes(-129, 1, \"little\", true);",
+      "does not fit",
+    ),
+    (
+      "const BAD: bytes = (-1).to_bytes(0, \"big\", true);",
+      "does not fit",
+    ),
+    ("const BAD: bytes = 0.to_bytes(-1);", "negative byte count"),
+    (
+      "const BAD: bytes = 0.to_bytes(16_777_217);",
+      "resource limit",
+    ),
+    (
+      "const BAD: bytes = 1.to_bytes(1, \"BIG\");",
+      "byte order must be",
+    ),
+    (
+      "const BAD: int = int::from_bytes(b\"\", \"\");",
+      "byte order must be",
+    ),
+    (
+      "const BAD: int = int::from_bytes(\"12\");",
+      "requires bytes",
+    ),
+    ("const BAD: bytes = to_bytes(true);", "requires i32 or int"),
+    (
+      "const BAD: bool = false && int::from_bytes(1) == 0;",
+      "requires bytes",
+    ),
+    (
+      "const BAD: bool = false && 0.to_bytes(3, true) == b\"\";",
+      "byte order must be str",
+    ),
+    (
+      "const BAD: bool = true || 0.to_bytes(3, \"hi\", 1) == b\"\";",
+      "signed flag must be bool",
+    ),
+    (
+      "const BAD: bool = true || 0.to_bytes(3n) == b\"\";",
+      "byte count must be i32",
+    ),
+    (
+      "const BAD: i32 = bit_count(false);",
+      "`bit_count` requires i32 or int",
+    ),
+    (
+      "const BAD: int = int::from_bytes(BAD.to_bytes());",
+      "constant cycle",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}

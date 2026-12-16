@@ -141,6 +141,7 @@ impl Builder {
       Op::Scalar(v) => self.scalar(v),
       Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
       Op::Hex(operation, args) => self.hex(*operation, args, dest),
+      Op::IntegerBytes(op, args) => self.integer_bytes(*op, args, dest),
       Op::Classify(test, source, data) => self.character_test(*test, *source, *data),
       Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
       Op::Text(operation, args) => {
@@ -312,6 +313,47 @@ impl Builder {
     self.check_index(index, None);
     self.pair(xs, index);
     self.asm.op(BinarySubscript, 0);
+  }
+
+  fn integer_bytes(&mut self, op: goo_runtime::IntegerBytes, args: &[Reg], dest: Reg) {
+    use goo_runtime::IntegerBytes::*;
+    match op {
+      Read | ReadView => {
+        self.callable(|f| {
+          f.global("$int", false);
+          f.attr("from_bytes");
+        });
+        self.load(args[0]);
+        self.pair(args[1], args[2]);
+        self.keyword_call(3, &["signed"]);
+        self.asm.op(StoreFast, dest);
+        self.check_magnitude(dest);
+        self.load(dest);
+      }
+      WriteInt | WriteI32 => {
+        let (value, width) = (args[0], args[1]);
+        self.check_byte_count(width);
+        // CPython 3.12 accepts signed -1 at width zero, which loses
+        // information. Only zero can round-trip through empty bytes.
+        let ok = self.asm.label();
+        self.load(width);
+        self.int(0);
+        self.asm.op(CompareOp, EQ);
+        self.asm.jump(PopJumpIfFalse, ok);
+        self.load(value);
+        self.asm.op(ToBool, 0);
+        self.asm.jump(PopJumpIfFalse, ok);
+        self.raise("$OverflowError", "a zero byte width requires zero");
+        self.asm.mark(ok);
+        self.callable(|f| {
+          f.load(value);
+          f.attr("to_bytes");
+        });
+        self.load(width);
+        self.pair(args[2], args[3]);
+        self.keyword_call(3, &["signed"]);
+      }
+    }
   }
 
   fn sequence(&mut self, op: Sequence, args: &[Reg], dest: Reg) {
@@ -561,12 +603,14 @@ impl Builder {
         self.asm.op(Call, 1);
       }
       Hex => self.format_hex(TextSource::Bytes, &[a]),
-      Conjugate | Encode | Decode => {
+      Conjugate | Encode | Decode | BitLength | BitCount => {
         self.callable(|f| {
           f.load(a);
           f.attr(match op {
             Encode => "encode",
             Decode => "decode",
+            BitLength => "bit_length",
+            BitCount => "bit_count",
             _ => "conjugate",
           });
         });

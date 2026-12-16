@@ -14,6 +14,12 @@ impl S {
       (Neg, S::Complex(r, i)) => S::complex(-f64::from_bits(r), -f64::from_bits(i)),
       (Invert, S::I32(v)) => S::I32(!v),
       (Invert, S::Int(v)) => S::Int(!v),
+      (BitLength, S::I32(n)) => S::I32(n.unsigned_abs().bit_width() as i32),
+      (BitCount, S::I32(n)) => S::I32(n.unsigned_abs().count_ones() as i32),
+      (BitLength, S::Int(n)) => S::I32(i32::try_from(n.bits()).map_err(|_| TOO_LARGE)?),
+      (BitCount, S::Int(n)) => {
+        S::I32(i32::try_from(n.magnitude().count_ones()).map_err(|_| TOO_LARGE)?)
+      }
       (Abs, S::Float(v)) => S::float(f64::from_bits(v).abs()),
       (Abs, S::Complex(r, i)) => {
         let (r, i) = (f64::from_bits(r), f64::from_bits(i));

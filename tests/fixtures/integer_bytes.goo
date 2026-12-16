@@ -1,0 +1,12 @@
+pub fn pack(value: int, width: i32, order: str, signed: bool) -> bytes {
+  value.to_bytes(width, order, signed)
+}
+
+pub fn unpack(data: memoryview, order: str, signed: bool) -> int {
+  int::from_bytes(data, order, signed)
+}
+
+pub fn length(n: int) -> i32 { n.bit_length() }
+pub fn population(n: int) -> i32 { n.bit_count() }
+pub fn fixed_length(n: i32) -> i32 { n.bit_length() }
+pub fn fixed_population(n: i32) -> i32 { n.bit_count() }

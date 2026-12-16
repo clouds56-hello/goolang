@@ -601,6 +601,9 @@ mod text;
 #[path = "conformance/hex.rs"]
 mod hex;
 
+#[path = "conformance/integer_bytes.rs"]
+mod integer_bytes;
+
 #[path = "conformance/splitting.rs"]
 mod splitting;
 

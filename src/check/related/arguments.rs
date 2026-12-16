@@ -90,8 +90,9 @@ impl Preview<'_, '_, '_> {
         (params.len() == 1 + args.len()).then_some(*result)
       }
       E::Variant(path, name) => {
-        if let Some(result) = self.builder.env.hex_result(path, name) {
-          return (path.args.is_empty() && types.is_empty() && args.is_empty()).then_some(result);
+        if let Some(builtin) = self.builder.env.builtin_member(path, name) {
+          return (path.args.is_empty() && types.is_empty() && builtin.accepts(1 + args.len()))
+            .then(|| builtin.result());
         }
         let targets = self.builder.associated_targets(path, name, types).ok()??;
         self.target_result(name, targets, Some(arg), args, &[], locals)

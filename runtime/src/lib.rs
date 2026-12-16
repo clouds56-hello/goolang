@@ -27,8 +27,8 @@ mod scalar;
 pub const DECIMAL_ZEROES: &[u32] = include!(concat!(env!("OUT_DIR"), "/decimal.rs"));
 
 pub use scalar::{
-  Access, Collection, Hex, HexOutput, Kind, Operation, Primitive, Scalar, Sequence, Table, Text,
-  TextMethod, TextPattern, TextSource,
+  Access, Collection, Hex, HexOutput, IntegerBytes, IntegerFormat, Kind, Operation, Primitive,
+  Scalar, Sequence, Table, Text, TextMethod, TextPattern, TextSource,
 };
 
 /// Limit the number of separately allocated fields in a single split.

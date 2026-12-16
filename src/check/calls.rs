@@ -6,6 +6,7 @@ mod builtins;
 mod direct;
 mod fallible;
 mod hex;
+mod integer_bytes;
 mod ordering;
 mod outcomes;
 mod queries;
@@ -99,11 +100,11 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
-    if self.env.hex_result(path, name).is_some() {
+    if self.env.builtin_member(path, name).is_some() {
       return Err(
         name
           .span
-          .error("use a direct call for `fromhex`")
+          .error(format!("use a direct call for `{}`", name.value))
           .help("Wrap the call in a lambda to pass it as a callback."),
       );
     }
@@ -177,9 +178,13 @@ impl Builder<'_, '_> {
       _ => (callee, &[][..]),
     };
     if let E::Variant(path, member) = &callee.value {
-      if let Some(result) = self.env.hex_result(path, member) {
+      if let Some(builtin) = self.env.builtin_member(path, member) {
         if !path.args.is_empty() || !types.is_empty() {
-          return Err(member.span.error("`fromhex` does not take type arguments"));
+          return Err(
+            member
+              .span
+              .error(format!("`{}` does not take type arguments", member.value)),
+          );
         }
         if let Some((label, _)) = labels.first() {
           return Err(
@@ -188,7 +193,11 @@ impl Builder<'_, '_> {
               .error("named arguments require a declared function"),
           );
         }
-        return self.hex_parse(result, args, prefix, span).map(Input::Value);
+        return match builtin {
+          crate::resolve::BuiltinMember::IntFromBytes => self.read_integer(args, prefix, span),
+          _ => self.hex_parse(builtin.result(), args, prefix, span),
+        }
+        .map(Input::Value);
       }
       if let Some(targets) = self.associated_targets(path, member, types)? {
         let inputs = Arguments::new(prefix, args, labels);

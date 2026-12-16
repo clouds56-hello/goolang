@@ -1203,3 +1203,52 @@ for fn, args in [
 "#,
   );
 }
+
+#[test]
+fn integer_bytes_match_host_byte_order_sign_and_magnitude() {
+  check_import(
+    include_str!("fixtures/integer_bytes.goo"),
+    r#"
+import tracemalloc
+for n in [-2**31, -1, 0, 1, 2**30 - 1, 2**31 - 1]:
+  assert m.fixed_length(n) == n.bit_length()
+  assert m.fixed_population(n) == n.bit_count()
+for order in ["big", "little"]:
+  for width in [1, 2, 3, 7, 8, 9, 65, 512, 4097]:
+    for signed in [False, True]:
+      limit = 1 << (8 * width - signed)
+      lo = -limit if signed else 0
+      for n in [lo, lo + 1, 0, limit // 2, limit - 1]:
+        b = m.pack(n, width, order, signed)
+        assert type(b) is bytes and b == n.to_bytes(width, order, signed=signed)
+        view = memoryview(b[::-1])[::-1]
+        value = m.unpack(view, order, signed)
+        assert type(value) is int and value == n
+        assert m.length(value) == n.bit_length()
+        assert m.population(value) == n.bit_count()
+      for n in [lo - 1, limit]:
+        try:
+          m.pack(n, width, order, signed)
+          raise AssertionError("expected width error")
+        except OverflowError:
+          pass
+
+size = 16 * 1024 * 1024
+assert m.unpack(memoryview(b"\xff" * (size + 2)), "big", True) == -1
+assert m.unpack(memoryview(b"\x01" + bytes(size + 2)), "little", False) == 1
+try:
+  m.unpack(memoryview(b"\x01" + bytes(size)), "big", False)
+  raise AssertionError("expected magnitude limit")
+except OverflowError:
+  pass
+tracemalloc.start()
+for n, width in [(-1, 0), (1, 0), (0, size + 1), (0, 2**31 - 1)]:
+  try:
+    m.pack(n, width, "little", True)
+    raise AssertionError("expected width error")
+  except OverflowError:
+    assert tracemalloc.get_traced_memory()[1] < 65536
+tracemalloc.stop()
+"#,
+  );
+}

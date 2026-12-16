@@ -78,4 +78,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0057](0057-receiver-methods.md) | Receiver methods on structs and enums | Implemented |
 | [0058](0058-bound-methods.md) | Bound method values | Implemented |
 | [0059](0059-hexadecimal.md) | Hexadecimal byte conversions | Implemented |
-| [0060](0060-integer-bytes.md) | Integer bits and byte order | Proposed |
+| [0060](0060-integer-bytes.md) | Integer bits and byte order | Implemented |

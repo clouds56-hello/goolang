@@ -18,6 +18,10 @@ impl Input {
     Self::window(ptr, source, byte_len)
   }
 
+  fn host(ptr: u32, source: TextSource) -> Option<Self> {
+    Self::window(ptr, source, |p| usize::try_from(load(p) as i32).ok())
+  }
+
   fn window(ptr: u32, source: TextSource, length: fn(u32) -> Option<usize>) -> Option<Self> {
     let len = length(ptr)?;
     let (owner, start) = if source == TextSource::View {
@@ -116,7 +120,7 @@ pub(in crate::evaluate) fn hex(
 
   // A legal decoded value may come from a host buffer over twice the
   // scalar limit. Read it incrementally and bound the result instead.
-  let input = Input::window(ptr, op.source, |p| usize::try_from(load(p) as i32).ok())?;
+  let input = Input::host(ptr, op.source)?;
   let output = if op.output == crate::HexOutput::Text {
     let sep = if separator == 0 {
       None
@@ -137,4 +141,39 @@ pub(in crate::evaluate) fn hex(
     decoder.finish().ok()?
   };
   Some(heap::buffer(&output))
+}
+
+pub(in crate::evaluate) fn parse_integer(
+  ptr: u32,
+  view: bool,
+  format: crate::IntegerFormat,
+) -> Option<crate::Scalar> {
+  let source = if view {
+    TextSource::View
+  } else {
+    TextSource::Bytes
+  };
+  let mut input = Input::host(ptr, source)?;
+  // An extra high byte allows a positive sign or the sign extension of a
+  // negative magnitude. Any further bytes must continue the same sign.
+  let keep = crate::MAX_SCALAR_BYTES + 1;
+  if input.len > keep {
+    let excess = input.len - keep;
+    let (start, high) = if format.little {
+      (input.start, input.start + keep - 1)
+    } else {
+      (input.start + excess, input.start + excess)
+    };
+    let pad = format.extension(byte(input.data + high as u32));
+    if format.little {
+      input.start += keep;
+    }
+    input.len = excess;
+    input.blocks(|block| block.iter().all(|&b| b == pad).then_some(()))?;
+    input.start = start;
+    input.len = keep;
+  }
+  let mut scratch = Vec::with_capacity(input.len + 6);
+  let data = input.read(input.start..input.start + input.len, &mut scratch);
+  format.decode(data).ok()
 }

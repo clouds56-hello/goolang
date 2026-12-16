@@ -38,6 +38,32 @@ An ordinary integer literal defaults to `i32` when it fits. Larger literals infe
 
 The [scalar expansion limit](targets.md#resource-behavior) is 16 MiB per arithmetic result, counted buffer or repetition. For example, `1n << 134217728` fails because it needs one more bit. The count itself can be large when the result is small.
 
+### Integer bits and bytes
+
+For `i32` and `int`, `bit_length()` counts the bits needed for the absolute value and `bit_count()` counts the ones. Both return an `i32`. For instance, `(-12).bit_length()` is `4` and `(-12).bit_count()` is `2` because 12 in binary is `1100`. Both methods return zero for zero.
+
+```rust
+fn main() {
+  let id = 513;
+  let raw = id.to_bytes(2);
+  println(raw.hex(" "), int::from_bytes(raw));
+  let signed = true;
+  let temperature = (-123).to_bytes(2, "little", signed);
+  println(temperature.hex(" "), int::from_bytes(temperature, "little", signed));
+  println(id.bit_length(), id.bit_count());
+}
+```
+
+```text
+02 01 513
+85 ff -123
+10 2
+```
+
+`n.to_bytes()` writes one unsigned byte. Supply the width in bytes as an `i32`, followed by the byte order and a signed flag. `"big"` puts the most significant byte first and `"little"` puts it last. The defaults are `"big"` and `false`. Set the flag to `true` to use two's complement. The value must fit exactly within the width. Only zero fits a width of zero. For a nonnegative value, `(n.bit_length() + 7) / 8` gives the minimum unsigned width.
+
+`int::from_bytes(data)` returns an `int` and takes the same optional byte order and signed flag. You can pass a buffer, a view, an integer list, a range or an integer set in its usual iteration order. All elements must be in `0..=255`. An empty input reads as zero. `int(b"42")` parses decimal text and gives `42`. `int::from_bytes(b"42")` reads two bytes and gives `13362`. See [RFC 0060](../rfcs/0060-integer-bytes.md) and the [sensor example](../examples/sensor.goo).
+
 ## Text and bytes
 
 ```rust

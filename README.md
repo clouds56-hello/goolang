@@ -84,6 +84,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Records](examples/records.goo) | `goo run examples/records.goo` | Split a binary packet and clean its UTF-8 labels |
 | [Palette](examples/palette.goo) | `goo run examples/palette.goo` | Decode [hex colors](docs/primitives.md#hexadecimal-bytes), invert RGB channels and print groups of three bytes |
 | [Stamps](examples/stamps.goo) | `goo run examples/stamps.goo` | Save a [method as a callback](docs/language.md#saving-a-method) to mark two batches of binary data |
+| [Sensor](examples/sensor.goo) | `goo run examples/sensor.goo` | Decode a [little-endian](docs/primitives.md#integer-bits-and-bytes) temperature reading and count active flags |
 | [Sequences](examples/sequences.goo) | `goo run examples/sequences.goo` | Check packet prefixes, locate a delimiter, edit a byte and keep the original view |
 | [Playlist](examples/playlist.goo) | `goo run examples/playlist.goo` | Repeat an encore, pair titles with durations and keep the track numbers |
 | [Roster](examples/roster.goo) | `goo run examples/roster.goo` | Build a score index and select passing students with comprehensions |

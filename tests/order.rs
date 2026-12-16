@@ -129,7 +129,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn large_values() -> [int] { list::<int>([BASE + MAG, MAG]).map(identity::<int>) }",
     "pub fn checked_value() -> Checked<int> { Checked::<int>::Ok(MAG |> identity::<int>) }",
     "pub const DECIMAL: float = float(MAG) / 2;",
-    "const MAG: int = 2n ** 100 + START;",
+    r#"const MAG: int = int::from_bytes((2n ** 100 + START).to_bytes(13, "little"), "little");"#,
     "pub const VECTOR: complex = complex(DECIMAL, -2.5);",
     r#"pub const RAW: bytes = bytes::fromhex(LABEL.encode().hex(" ", -2));"#,
     "pub const MISSING: NoneType = None;",
@@ -189,6 +189,8 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(RAW[..prefix.len()].isalpha() && !window().isalnum());
       assert(window().rsplit(RAW) == [b"", b""]);
       assert(window().partition(RAW).1 == RAW);
+      assert(int::from_bytes(window()) == int::from_bytes(RAW));
+      assert(MAG.bit_length() == 101 && MAG.bit_count() == (START.bit_count() + 1));
       assert(bytearray::fromhex(window().hex(b" ", BASE)) == bytearray(RAW));
       assert(first_marker(prefix) == 0);
       assert(substitutions(prefix) == HEADING);

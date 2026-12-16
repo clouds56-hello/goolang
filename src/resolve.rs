@@ -38,6 +38,30 @@ impl Signature<'_> {
   }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum BuiltinMember {
+  BytesFromHex,
+  ArrayFromHex,
+  IntFromBytes,
+}
+
+impl BuiltinMember {
+  pub(crate) fn result(self) -> Ty {
+    match self {
+      Self::BytesFromHex => Ty::Bytes,
+      Self::ArrayFromHex => Ty::ByteArray,
+      Self::IntFromBytes => Ty::Int,
+    }
+  }
+
+  pub(crate) fn accepts(self, count: usize) -> bool {
+    match self {
+      Self::BytesFromHex | Self::ArrayFromHex => count == 1,
+      Self::IntFromBytes => (1..=3).contains(&count),
+    }
+  }
+}
+
 pub(crate) enum MemberAccess {
   Qualified,
   Method,
@@ -564,13 +588,11 @@ impl Environment<'_> {
     self.types.get(self.scopes.ident(name)?)
   }
 
-  pub(crate) fn hex_result(&self, path: &TypePath, member: &Ident) -> Option<Ty> {
-    if member.value != "fromhex" {
-      return None;
-    }
-    match self.lookup_type(&path.name)? {
-      Ty::Bytes => Some(Ty::Bytes),
-      Ty::ByteArray => Some(Ty::ByteArray),
+  pub(crate) fn builtin_member(&self, path: &TypePath, member: &Ident) -> Option<BuiltinMember> {
+    match (member.value.as_str(), self.lookup_type(&path.name)?) {
+      ("fromhex", Ty::Bytes) => Some(BuiltinMember::BytesFromHex),
+      ("fromhex", Ty::ByteArray) => Some(BuiltinMember::ArrayFromHex),
+      ("from_bytes", Ty::Int) => Some(BuiltinMember::IntFromBytes),
       _ => None,
     }
   }

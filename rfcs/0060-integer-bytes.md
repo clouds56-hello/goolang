@@ -1,6 +1,6 @@
 # RFC 0060 · Integer bits and byte order
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Scalars](0009-python-primitives.md), [buffers](0011-ranges-and-buffers.md), [size limits](0012-scalar-expansion.md), [associated functions](0056-associated-functions.md), [hexadecimal bytes](0059-hexadecimal.md)
 
@@ -56,3 +56,7 @@ The [hexadecimal decoder](0059-hexadecimal.md) reads character pairs. This decod
 ## Verification
 
 Execute the guide. Compare every two-byte pattern across both orders and signs. Test default arguments, negative powers of two, very large magnitudes, empty inputs and widths, aliases, sliced views, sorted sets, ordered effects, errors and short-circuiting. Check host representations and the exact size limit. Shuffle package declarations and compare application and test artifacts.
+
+## Decision and evidence
+
+Keep the requested width exact and require a lossless conversion at width zero. The [shared converter tests](../runtime/src/scalar/integer_bytes.rs) compare every two-byte pattern against fixed-width signed and unsigned arithmetic. [Conformance tests](../tests/conformance/integer_bytes.rs) exercise the guide, bit queries, aliases, argument effects and exact bit limits. [Checker tests](../tests/check.rs) cover invalid types, control flow and constant data. [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) check native values, sign extensions, oversize requests and views. The [sensor example](../examples/sensor.goo) reads and writes a mixed record.

@@ -1,0 +1,49 @@
+// A reading has a station ID, a signed temperature in tenths of a
+// degree and one flag byte. Both two-byte fields are little-endian.
+const ORDER: str = "little";
+const SIGNED: bool = true;
+
+struct Reading {
+  station: int,
+  tenths: int,
+  flags: i32,
+}
+
+impl Reading {
+  fn unpack(data: memoryview) -> Option<Self> {
+    if data.len() != 5 { return Option::None; }
+    Option::Some(Self {
+      station: int::from_bytes(data[..2], ORDER),
+      tenths: int::from_bytes(data[2..4], ORDER, SIGNED),
+      flags: data[4],
+    })
+  }
+
+  fn pack(self) -> bytes {
+    self.station.to_bytes(2, ORDER)
+      + self.tenths.to_bytes(2, ORDER, SIGNED)
+      + self.flags.to_bytes()
+  }
+}
+
+fn main() {
+  let frame = bytes::fromhex("2a00 85ff 81");
+  let Option::Some(reading) = Reading::unpack(memoryview(frame)) else { return; };
+  println("station", reading.station, "temperature", reading.tenths / 10);
+  println("active flags", reading.flags.bit_count());
+  println(reading.pack().hex(" ", -2));
+}
+
+#[test]
+fn extreme_temperatures_round_trip() {
+  for t in [-32768n, -1n, 0n, 1n, 32767n] {
+    let reading = Reading { station: 65535, tenths: t, flags: 255 };
+    let logged = b"!" + reading.pack() + b"?";
+    assert(Reading::unpack(memoryview(logged)[1..6]) == Option::Some(reading));
+  }
+}
+
+#[test]
+fn reject_an_incomplete_frame() {
+  assert(Reading::unpack(memoryview(b"short!")[..4]) == Option::None);
+}

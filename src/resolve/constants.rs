@@ -1,3 +1,5 @@
+mod binary;
+
 use super::*;
 use crate::primitives::{builtin, constructor, integer, integer_hint, operand_hint};
 use goo_runtime::{Kind, MAX_SCALAR_BYTES as MAX_DATA, Operation, Primitive};
@@ -39,70 +41,6 @@ struct Evaluator<'a> {
 }
 
 impl Evaluator<'_> {
-  fn hex_parse(&self, args: &[Expr], live: bool, span: Span) -> Result<Constant> {
-    let [arg] = args else {
-      return Err(span.error("`fromhex` expects one argument"));
-    };
-    let input = match self.expression(arg, live, None)? {
-      Constant::Bytes(raw) => raw,
-      Constant::Str(s) => s.into_bytes(),
-      _ => {
-        return Err(
-          arg
-            .span
-            .error("`fromhex` requires str or bytes in a constant"),
-        );
-      }
-    };
-    let result = if live {
-      goo_runtime::hex::decode(&input).map_err(|e| span.error(format!("{e} in constant")))?
-    } else {
-      Vec::new()
-    };
-    Ok(Constant::Bytes(result))
-  }
-
-  fn hex_format<'a>(
-    &self,
-    mut inputs: impl Iterator<Item = &'a Expr>,
-    live: bool,
-    span: Span,
-  ) -> Result<Constant> {
-    let Some(input) = inputs.next() else {
-      return Err(span.error("`hex` requires bytes in a constant"));
-    };
-    let Constant::Bytes(raw) = self.expression(input, live, None)? else {
-      return Err(input.span.error("`hex` requires bytes in a constant"));
-    };
-    let separator = if let Some(arg) = inputs.next() {
-      Some(match self.expression(arg, live, None)? {
-        Constant::Bytes(raw) => raw,
-        Constant::Str(s) => s.into_bytes(),
-        _ => return Err(arg.span.error("hex separator must be str or bytes")),
-      })
-    } else {
-      None
-    };
-    let group = if let Some(arg) = inputs.next() {
-      let Constant::I32(group) = self.expression(arg, live, Some(&Ty::I32))? else {
-        return Err(arg.span.error("hex group size must be i32"));
-      };
-      group
-    } else {
-      1
-    };
-    if inputs.next().is_some() {
-      return Err(span.error("`hex` takes at most 3 arguments including the receiver"));
-    }
-    let result = if live {
-      goo_runtime::hex::encode(&raw, separator.as_deref(), group)
-        .map_err(|e| span.error(format!("{e} in constant")))?
-    } else {
-      String::new()
-    };
-    Ok(Constant::Str(result))
-  }
-
   fn extremum<'a>(
     &self,
     name: &str,
@@ -258,11 +196,22 @@ impl Evaluator<'_> {
         let (name, prefix) = match &callee.value {
           E::Var(name) => (name.value.as_str(), None),
           E::Field(base, name) => (name.value.as_str(), Some(&**base)),
-          E::Variant(path, name) if self.env.hex_result(path, name) == Some(Ty::Bytes) => {
+          E::Variant(path, name) => {
+            let Some(builtin) = self.env.builtin_member(path, name) else {
+              return Err(invalid());
+            };
             if !path.args.is_empty() {
-              return Err(name.span.error("`fromhex` does not take type arguments"));
+              return Err(
+                name
+                  .span
+                  .error(format!("`{}` does not take type arguments", name.value)),
+              );
             }
-            return self.hex_parse(args, live, span);
+            return match builtin {
+              BuiltinMember::BytesFromHex => self.hex_parse(args, live, span),
+              BuiltinMember::IntFromBytes => self.read_integer(args, live, span),
+              BuiltinMember::ArrayFromHex => Err(invalid()),
+            };
           }
           _ => return Err(invalid()),
         };
@@ -275,6 +224,9 @@ impl Evaluator<'_> {
           return Err(span.error("expected a scalar constant expression"));
         }
         let mut inputs = prefix.into_iter().chain(args.iter());
+        if name == "to_bytes" {
+          return self.write_integer(inputs, live, span);
+        }
         if name == "hex" {
           return self.hex_format(inputs, live, span);
         }
@@ -287,6 +239,9 @@ impl Evaluator<'_> {
           return Ok(constructor(name).ok_or_else(invalid)?.default_value());
         };
         let a = self.expression(first, live, None)?;
+        if matches!(op, Operation::BitLength | Operation::BitCount) && !a.kind().integer() {
+          return Err(first.span.error(format!("`{name}` requires i32 or int")));
+        }
         let b = inputs
           .next()
           .map(|e| self.expression(e, live, None))

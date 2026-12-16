@@ -27,6 +27,7 @@ impl Builder<'_, '_> {
           | "add"
           | "remove"
           | "range"
+          | "to_bytes"
           | "bytearray"
           | "memoryview"
           | "tobytes"
@@ -62,6 +63,9 @@ impl Builder<'_, '_> {
       return Ok(self.unit());
     }
     let argc = args.len() + usize::from(prefix.is_some());
+    if name == "to_bytes" {
+      return self.write_integer(args, prefix, span);
+    }
     if name == "hex" {
       return self.hex_format(args, prefix, span);
     }
@@ -107,6 +111,13 @@ impl Builder<'_, '_> {
       };
       if op == Operation::ToBytes {
         return self.build_buffer(a, name == "bytearray", span);
+      }
+      if matches!(op, Operation::BitLength | Operation::BitCount) {
+        match a.ty {
+          Ty::Never => return Ok(a),
+          Ty::I32 | Ty::Int => return self.primitive(op, a, None, span),
+          _ => return Err(span.error(format!("`{name}` requires i32 or int, found {}", a.ty))),
+        }
       }
       if let Some(test) = op.character_test() {
         use goo_runtime::{Kind, TextSource};

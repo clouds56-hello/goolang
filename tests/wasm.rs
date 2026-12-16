@@ -1975,3 +1975,73 @@ fn hexadecimal_conversions_read_sliced_host_buffers_and_bound_the_output() {
     );
   }
 }
+
+#[test]
+fn integer_bytes_keep_signed_host_integers_separate_from_packet_order() {
+  let module = binary(include_str!("fixtures/integer_bytes.goo"));
+  for runtime in ["bun", "node"] {
+    host(
+      module.clone(),
+      runtime,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const put = (p, ...ns) => ns.forEach((n, i) => memory().writeUInt32LE(n, p + i*4))
+      const read = p => memory().subarray(p + 4, p + 4 + memory().readUInt32LE(p))
+      const text = s => {
+        const p = api.goo_alloc(4 + s.length)
+        put(p, s.length)
+        read(p).write(s)
+        return p
+      }
+      const big = text("big")
+      const little = text("little")
+      const max = 16 * 1024 * 1024
+      const source = api.goo_alloc(max + 16)
+      const view = api.goo_alloc(16)
+      assert.equal(api.fixed_length(-2147483648), 32)
+      assert.equal(api.fixed_population(-2147483648), 1)
+      put(source, 4)
+      read(source).set([0, 0xd4, 0xfe, 0])
+      put(view, 2, source, 1, 1)
+      const neg = api.unpack(view, little, 1)
+      const pos = api.unpack(view, little, 0)
+      assert.deepEqual([...read(neg)], [0xd4, 0xfe])
+      assert.deepEqual([...read(pos)], [0xd4, 0xfe, 0])
+      assert.equal(api.length(neg), 9)
+      assert.equal(api.population(neg), 4)
+      const packet = api.pack(neg, 4, big, 1)
+      const raw = api.pack(pos, 2, big, 0)
+      assert.deepEqual([...read(packet)], [255, 255, 0xfe, 0xd4])
+      assert.deepEqual([...read(raw)], [0xfe, 0xd4])
+      for (const p of [neg, pos, packet, raw]) api.goo_release(p)
+      api.goo_collect()
+
+      // Host inputs can have arbitrarily many redundant sign bytes.
+      put(source, max + 6)
+      put(view, max + 4, source, 1, 1)
+      read(source).fill(255)
+      const minusOne = api.unpack(view, big, 1)
+      assert.deepEqual([...read(minusOne)], [255])
+      read(source).fill(0)
+      read(source)[1] = 1
+      const one = api.unpack(view, little, 0)
+      assert.deepEqual([...read(one)], [1])
+      assert.throws(() => api.pack(minusOne, 0, big, 1), WebAssembly.RuntimeError)
+      assert.throws(() => api.pack(one, max + 1, big, 0), WebAssembly.RuntimeError)
+      assert.throws(() => api.unpack(view, big, 0), WebAssembly.RuntimeError)
+      read(source).fill(255)
+      read(source)[max + 4] = 0
+      assert.throws(() => api.unpack(view, little, 1), WebAssembly.RuntimeError)
+      put(view, max + 1, source, 1, 1)
+      read(source).fill(0)
+      read(source)[1] = 1
+      assert.throws(() => api.unpack(view, big, 0), WebAssembly.RuntimeError)
+      put(view, max + 6, source, 1, 1)
+      assert.throws(() => api.unpack(view, big, 1), WebAssembly.RuntimeError)
+      "#,
+    );
+  }
+}

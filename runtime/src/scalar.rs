@@ -3,6 +3,8 @@
 
 mod convert;
 pub use convert::text_escapes;
+mod integer_bytes;
+pub use integer_bytes::IntegerFormat;
 mod numbers;
 
 use Operation as Op;
@@ -97,6 +99,8 @@ opcodes!(Operation {
   Title,
   SwapCase,
   CaseFold,
+  BitLength,
+  BitCount,
 });
 
 impl Operation {
@@ -175,6 +179,7 @@ impl Primitive {
         Neg if x.numeric() => x,
         Invert if x.integer() => x,
         Abs if x.integer() => Int,
+        BitLength | BitCount if x.integer() => I32,
         Abs if x.numeric() => Float,
         ToI32 if x.real() || matches!(x, Bool | Str | Bytes) => I32,
         ToInt if x.real() || matches!(x, Bool | Str | Bytes) => Int,
@@ -552,6 +557,26 @@ impl TextMethod {
   pub fn accepts_octet(self) -> bool {
     use TextMethod::*;
     matches!(self, Find | RFind | Index | RIndex | Count)
+  }
+}
+
+opcodes!(IntegerBytes {
+  Read,
+  ReadView,
+  WriteI32,
+  WriteInt,
+});
+
+impl IntegerBytes {
+  pub fn encode(self) -> u32 {
+    u32::from_le_bytes([self as u8, 0, 0, 7])
+  }
+
+  pub fn from_code(word: u32) -> Option<Self> {
+    let [code, 0, 0, 7] = word.to_le_bytes() else {
+      return None;
+    };
+    Self::decode(code)
   }
 }
 

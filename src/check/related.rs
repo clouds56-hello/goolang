@@ -318,7 +318,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       || primitives::ordering(name)
       || matches!(
         name,
-        "reversed" | "enumerate" | "zip" | "items" | "keys" | "values" | "hex"
+        "reversed" | "enumerate" | "zip" | "items" | "keys" | "values" | "hex" | "to_bytes"
       )
   }
 
@@ -389,6 +389,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     rest: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    if name.value == "to_bytes" {
+      return (rest.len() <= 3 && matches!(source, Ty::I32 | Ty::Int)).then_some(Ty::Bytes);
+    }
     if name.value == "hex" {
       return (rest.len() <= 2 && text::binary(&source)).then_some(Ty::Str);
     }
@@ -599,8 +602,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     args: Option<&[Expr]>,
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
-    if let Some(result) = self.builder.env.hex_result(path, name) {
-      return (path.args.is_empty() && types.is_empty() && args?.len() == 1).then_some(result);
+    if let Some(builtin) = self.builder.env.builtin_member(path, name) {
+      return (path.args.is_empty() && types.is_empty() && builtin.accepts(args?.len()))
+        .then(|| builtin.result());
     }
     if let Some(targets) = self.builder.associated_targets(path, name, types).ok()? {
       return match args {
