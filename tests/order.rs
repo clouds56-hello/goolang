@@ -65,8 +65,19 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub const VECTOR: complex = complex(DECIMAL, -2.5);",
     "pub const RAW: bytes = LABEL.encode();",
     "pub const MISSING: NoneType = None;",
-    "pub fn number(x: int | None) -> int { match x { None => MAG, v: int => v + MAG } }",
-    "type Inventory = dict<str, int>;",
+    "pub fn number(x: Maybe<int>) -> int { match x { None => MAG, v: int => v + MAG } }",
+    "type Inventory = ByName<int>;",
+    "type ByName<T> = dict<str, T>;",
+    "type Pair<T> = (T, T);",
+    "type Maybe<T> = T | None;",
+    "type Checked<T> = Result<T, str>;",
+    "pub fn lookup_pair(label: str) -> Checked<Pair<int>> {
+      if let Option::Some(n) = inventory().get(label) {
+        Checked::Ok((n, n + 1))
+      } else {
+        Checked::Err(label)
+      }
+    }",
     "pub fn inventory() -> Inventory { {LABEL: MAG, prefix: 0} }",
     "pub fn inventory_total() -> int { let mut total = 0n; for (_, n) in inventory().items() { total += n; } total }",
     "pub fn first_label() -> str { let Boxed { value: (label, _) } = Boxed { value: (LABEL, BASE) }; label }",

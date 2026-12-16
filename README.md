@@ -80,7 +80,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |
 | [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generics, function values and Unicode |
 | [Checkout](examples/checkout) | `goo run examples/checkout` | Pipelines, overloads, unions and match guards |
-| [Decimal](examples/decimal) | `goo run examples/decimal` | Typed errors and early returns with `?` |
+| [Decimal](examples/decimal) | `goo run examples/decimal` | A generic result alias, typed errors and early returns with `?` |
 | [Numbers](examples/numbers) | `goo test examples/numbers` | Library exports, host samples and package tests |
 
 ## Project status

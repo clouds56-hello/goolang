@@ -11,3 +11,5 @@ fn describe(error: ParseError) -> str {
     ParseError::Overflow => "out of range",
   }
 }
+
+type Parsed<T> = Result<T, ParseError>;

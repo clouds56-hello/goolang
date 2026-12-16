@@ -2,35 +2,50 @@ use super::*;
 use crate::resolve::unique;
 use crate::types::{Substitution, infer, substitute};
 
-/// Named templates use local parameter indices. An alias may already
-/// supply every argument, or an expected type can constrain construction.
-fn bindings(template: &Ty, expected: Option<&Ty>) -> Substitution {
-  let mut bindings = Substitution::new();
-  if template.has_param() {
-    if let Some(hint) = expected
-      && !infer(template, hint, &mut bindings)
-    {
-      bindings.clear();
-    }
-  } else if let Ty::Enum(_, args) | Ty::Struct(_, args) = template {
-    bindings.extend(args.iter().cloned().enumerate());
+// A constructor has two sets of parameters. First express the original
+// definition's fields in the alias's parameters. Then infer those
+// parameters from the context and arguments of this particular call.
+fn constructor_types(template: &Ty, expected: Option<&Ty>) -> (Substitution, Substitution) {
+  let (Ty::Struct(_, args) | Ty::Enum(_, args)) = template else {
+    unreachable!()
+  };
+  let definition = args.iter().cloned().enumerate().collect();
+  let mut inferred = Substitution::new();
+  if template.has_param()
+    && let Some(hint) = expected
+    && !infer(template, hint, &mut inferred)
+  {
+    inferred.clear();
   }
-  bindings
+  (definition, inferred)
 }
 
 fn constructed(template: &Ty, bindings: &Substitution, span: Span) -> Result<Ty> {
-  substitute(template, bindings, span)?.ok_or_else(|| {
+  let ty = substitute(template, bindings, span)?.ok_or_else(|| {
     span
       .error(format!("cannot infer all type arguments of {template}"))
       .help("Add a type annotation on the binding or enclosing function.")
-  })
+  })?;
+  ty.validate(false, span)?;
+  Ok(ty)
 }
 
 impl Builder<'_, '_> {
-  fn constructor_arg(&mut self, expr: &Expr, ty: &Ty, bindings: &mut Substitution) -> Result<Reg> {
-    let hint = substitute(ty, bindings, expr.span)?;
+  fn constructor_arg(
+    &mut self,
+    expr: &Expr,
+    field_ty: &Ty,
+    definition: &Substitution,
+    bindings: &mut Substitution,
+  ) -> Result<Reg> {
+    let ty = substitute(field_ty, definition, expr.span)?
+      .ok_or_else(|| expr.span.error("unresolved field arguments"))?;
+    let hint = substitute(&ty, bindings, expr.span)?;
+    if let Some(hint) = &hint {
+      hint.validate(false, expr.span)?;
+    }
     let field = self.expr(expr, hint.as_ref())?;
-    if field.ty != Ty::Never && !infer(ty, &field.ty, bindings) {
+    if field.ty != Ty::Never && hint.is_none() && !infer(&ty, &field.ty, bindings) {
       return Err(
         expr
           .span
@@ -94,10 +109,10 @@ impl Builder<'_, '_> {
         args.len()
       )));
     }
-    let mut bound = bindings(&kind, expected);
+    let (definition_args, mut bound) = constructor_types(&kind, expected);
     let mut fields = vec![self.op(Op::Int(index as i32))];
     for (arg, ty) in args.iter().zip(&types) {
-      fields.push(self.constructor_arg(arg, ty, &mut bound)?);
+      fields.push(self.constructor_arg(arg, ty, &definition_args, &mut bound)?);
     }
     Ok(self.value(constructed(&kind, &bound, span)?, Op::Pack(fields)))
   }
@@ -112,7 +127,7 @@ impl Builder<'_, '_> {
       return Err(name.span.error(format!("unknown struct `{}`", name.value)));
     };
     unique(fields.iter().map(|(n, _)| n), "field")?;
-    let mut bound = bindings(ty, expected);
+    let (definition_args, mut bound) = constructor_types(ty, expected);
     let definition = &self.env.structs[key];
     let mut result = vec![None; definition.len()];
     // Evaluate in source order. Pack in the order defined by the struct.
@@ -128,7 +143,7 @@ impl Builder<'_, '_> {
             .error(format!("unknown field `{}` on {ty}", name.value)),
         );
       };
-      result[i] = Some(self.constructor_arg(expr, field_ty, &mut bound)?);
+      result[i] = Some(self.constructor_arg(expr, field_ty, &definition_args, &mut bound)?);
     }
     if let Some(i) = result.iter().position(Option::is_none) {
       return Err(

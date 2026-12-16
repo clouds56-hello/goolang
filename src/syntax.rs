@@ -30,7 +30,7 @@ pub enum ItemKind {
     result: Type,
     body: Block,
   },
-  Alias(Type),
+  Alias(Vec<Ident>, Type),
   Struct(Vec<Ident>, Vec<(Ident, Type)>),
   Enum(Vec<Ident>, Vec<(Ident, Vec<Type>)>),
   Const(Type, Expr),

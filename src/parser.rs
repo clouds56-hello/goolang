@@ -189,10 +189,11 @@ impl<'s> Parser<'s> {
       return Err(self.span().error("expected `fn` after `multi`"));
     } else if self.eat("type") {
       let name = self.ident()?;
+      let generics = self.angle_list(Self::ident)?;
       self.expect("=")?;
       let ty = self.ty()?;
       self.expect(";")?;
-      (name, ItemKind::Alias(ty))
+      (name, ItemKind::Alias(generics, ty))
     } else if self.eat("struct") {
       let name = self.ident()?;
       let generics = self.angle_list(Self::ident)?;

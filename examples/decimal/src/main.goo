@@ -1,33 +1,33 @@
 fn main() {
   for input in ["2048", "12x", "", "2147483648"] {
     let text = match parse(input) {
-      Result::Ok(n) => str(n),
-      Result::Err(e) => describe(e),
+      Parsed::Ok(n) => str(n),
+      Parsed::Err(e) => describe(e),
     };
     println("[" + input + "]", text);
   }
 }
 
-fn parse(input: str) -> Result<i32, ParseError> {
+fn parse(input: str) -> Parsed<i32> {
   if input.len() == 0 {
-    return Result::Err(ParseError::Empty);
+    return Parsed::Err(ParseError::Empty);
   }
   let mut value = 0;
   for ch in input {
     let next = digit(ch)?;
     if value > (2147483647 - next) / 10 {
-      return Result::Err(ParseError::Overflow);
+      return Parsed::Err(ParseError::Overflow);
     }
     value = value * 10 + next;
   }
-  Result::Ok(value)
+  Parsed::Ok(value)
 }
 
-fn digit(ch: str) -> Result<i32, ParseError> {
+fn digit(ch: str) -> Parsed<i32> {
   let n = match ch {
     "0" => 0, "1" => 1, "2" => 2, "3" => 3, "4" => 4,
     "5" => 5, "6" => 6, "7" => 7, "8" => 8, "9" => 9,
-    _ => { return Result::Err(ParseError::Invalid(ch)); },
+    _ => { return Parsed::Err(ParseError::Invalid(ch)); },
   };
-  Result::Ok(n)
+  Parsed::Ok(n)
 }

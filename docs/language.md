@@ -289,13 +289,15 @@ fn main() {
 The prelude provides `Option<T>` with `Some(T)` and `None`, plus `Result<T, E>` with `Ok(T)` and `Err(E)`. Postfix `?` evaluates its operand once. A success yields its payload. A failure returns from the enclosing function. The wrapper must match the return type and an error must have the same type as the enclosing result's error.
 
 ```rust
-fn checked(n: i32) -> Result<i32, str> {
+type Checked<T> = Result<T, str>;
+
+fn checked(n: i32) -> Checked<i32> {
   if n < 0 { Result::Err("negative") } else { Result::Ok(n) }
 }
 
-fn label(n: i32) -> Result<str, str> {
+fn label(n: i32) -> Checked<str> {
   let value = checked(n)?;
-  Result::Ok("value " + str(value))
+  Checked::Ok("value " + str(value))
 }
 
 fn main() {
@@ -308,7 +310,11 @@ fn main() {
 }
 ```
 
-Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Union members need concrete types. Generic type aliases and explicit type arguments at call sites are outside the current grammar.
+A generic alias abbreviates an existing type. `type Pair<T> = (T, T);` repeats one parameter, and `type ByName<V> = dict<str, V>;` fixes the key type. Each parameter must occur in the expansion. Aliases can refer to later declarations or other files in the package. Their names can construct and match the underlying struct or enum. See the [alias guide](../rfcs/0018-generic-aliases.md) and the [decimal package](../examples/decimal).
+
+An alias can defer the choice of a concrete union member or key. For example, `type Maybe<T> = T | None;` makes `Maybe<int>` equivalent to `int | None`. After expansion, union members must be concrete and keys must be orderable scalars. This rules out a generic function parameter of type `Maybe<T>`. Use `Option<T>` for generic code with a missing value.
+
+Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Calls infer type arguments from the supplied values.
 
 ## Package tests
 

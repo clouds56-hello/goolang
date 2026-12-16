@@ -560,3 +560,6 @@ mod patterns;
 
 #[path = "conformance/conditions.rs"]
 mod conditions;
+
+#[path = "conformance/aliases.rs"]
+mod aliases;

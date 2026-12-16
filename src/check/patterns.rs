@@ -199,8 +199,7 @@ impl Builder<'_, '_> {
       }
       P::Variant(name, variant, params) => {
         let (ty, tag, fields) = self.variant_info(name, variant)?;
-        let mut bound = Substitution::new();
-        if !infer(&ty, subject, &mut bound) {
+        if !infer(&ty, subject, &mut Substitution::new()) {
           return Err(name.span.error(format!("expected {subject}, found {ty}")));
         }
         if fields.len() != params.len() {
@@ -219,7 +218,7 @@ impl Builder<'_, '_> {
         let Ty::Enum(key, args) = subject else {
           unreachable!()
         };
-        bound.extend(args.iter().cloned().enumerate());
+        let bound = args.iter().cloned().enumerate().collect();
         plan.tests.push(Test {
           path: path.to_vec(),
           case: Case::Tag(tag),

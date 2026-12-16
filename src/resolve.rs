@@ -29,6 +29,9 @@ pub struct Signature<'a> {
 #[derive(Debug)]
 pub struct Environment<'a> {
   pub types: BTreeMap<String, Ty>,
+  /// Declared parameters of named templates, independent of the shape of
+  /// their expansions. Omitted built-in scalars are nullary.
+  pub type_arity: BTreeMap<String, usize>,
   pub structs: BTreeMap<String, Vec<(String, Ty)>>,
   pub enums: BTreeMap<String, Vec<(String, Vec<Ty>)>>,
   pub constants: BTreeMap<String, Constant>,
@@ -53,86 +56,70 @@ pub(crate) fn unique<'a>(names: impl IntoIterator<Item = &'a Ident>, what: &str)
   Ok(())
 }
 
-fn resolve_type(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> Result<Ty> {
-  let mut size = TypeSize::default();
-  let resolved = resolve_part(ty, &mut |name, span| {
-    let part = named(name, span)?;
-    size.include(&part, span)?;
-    Ok(part)
-  })?;
-  TypeSize::default().include(&resolved, ty.span)?;
-  Ok(resolved)
+// Account for siblings as they are built. A type application replaces
+// its arguments with the expanded template, which can use them repeatedly.
+struct TypeResolver<'a> {
+  types: &'a BTreeMap<String, Ty>,
+  arity: &'a BTreeMap<String, usize>,
+  generics: &'a [Ident],
+  size: TypeSize,
+  template: bool,
 }
 
-fn resolve_part(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> Result<Ty> {
-  Ok(match &ty.value {
-    TypeKind::Named(name, params) => {
-      let mut template = named(name, ty.span)?;
-      let slots = match &template {
-        Ty::Struct(_, args) | Ty::Enum(_, args) if template.has_param() => args.len(),
-        Ty::List(_) | Ty::Set(..) if template.has_param() => 1,
-        Ty::Dict(..) if template.has_param() => 2,
-        _ => 0,
-      };
-      if params.len() != slots {
-        return Err(ty.span.error(format!(
-          "`{name}` expects {slots} type arguments, found {}",
-          params.len()
-        )));
-      }
-      if slots > 0 {
-        let args = params
-          .iter()
-          .map(|t| resolve_part(t, named))
-          .collect::<Result<Vec<_>>>()?;
-        if matches!(template, Ty::Dict(..) | Ty::Set(..)) {
-          args[0].key_kind(params[0].span)?;
+impl TypeResolver<'_> {
+  fn parts(&mut self, fields: &[Type]) -> Result<Vec<Ty>> {
+    fields.iter().map(|t| self.part(t)).collect()
+  }
+
+  fn part(&mut self, ty: &Type) -> Result<Ty> {
+    Ok(match &ty.value {
+      TypeKind::Named(name, params) => {
+        let generic = self.generics.iter().position(|p| &p.value == name);
+        let template = if let Some(i) = generic {
+          &Ty::Param(i)
+        } else {
+          self
+            .types
+            .get(name)
+            .ok_or_else(|| ty.span.error(format!("unknown type `{name}`")))?
+        };
+        let slots = self.arity.get(name).copied().unwrap_or_default();
+        if params.len() != slots {
+          return Err(ty.span.error(format!(
+            "`{name}` expects {slots} type arguments, found {}",
+            params.len()
+          )));
         }
-        let bindings = args.into_iter().enumerate().collect();
-        template = crate::types::substitute(&template, &bindings, ty.span)?
+        if slots == 0 {
+          self.size.include(template, ty.span)?;
+          return Ok(template.clone());
+        }
+        let before = self.size;
+        let bound = self.parts(params)?.into_iter().enumerate().collect();
+        let expanded = crate::types::substitute(template, &bound, ty.span)?
           .ok_or_else(|| ty.span.error("unresolved type arguments"))?;
+        self.size = before;
+        self.size.include(&expanded, ty.span)?;
+        expanded
       }
-      template
-    }
-    TypeKind::Tuple(fields) => Ty::tuple(
-      fields
-        .iter()
-        .map(|t| resolve_part(t, named))
-        .collect::<Result<_>>()?,
-    ),
-    TypeKind::List(elem) => Ty::list(resolve_part(elem, named)?),
-    TypeKind::Function(args, ret) => Ty::function(
-      args
-        .iter()
-        .map(|a| resolve_part(a, named))
-        .collect::<Result<_>>()?,
-      resolve_part(ret, named)?,
-    ),
-    TypeKind::Union(members) => {
-      let mut all = BTreeSet::new();
-      for member in members {
-        let ty = resolve_part(member, named)?;
-        if ty.has_param() {
+      TypeKind::Tuple(fields) => Ty::tuple(self.parts(fields)?),
+      TypeKind::List(elem) => Ty::list(self.part(elem)?),
+      TypeKind::Function(args, ret) => Ty::function(self.parts(args)?, self.part(ret)?),
+      TypeKind::Union(members) => {
+        let types = self.parts(members)?;
+        if !self.template
+          && let Some(i) = types.iter().position(Ty::has_param)
+        {
           return Err(
-            member
+            members[i]
               .span
               .error("a union member must have a concrete type"),
           );
         }
-        match ty {
-          Ty::Union(nested) => all.extend(nested),
-          t => {
-            all.insert(t);
-          }
-        }
+        Ty::union(types)
       }
-      if all.len() == 1 {
-        all.pop_first().unwrap()
-      } else {
-        Ty::Union(all.into_iter().collect())
-      }
-    }
-  })
+    })
+  }
 }
 
 pub fn resolve(module: &Module) -> Result<Environment<'_>> {
@@ -162,6 +149,14 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       Ty::Enum("Result".into(), vec![Ty::Param(0), Ty::Param(1)]),
     ),
   ]);
+  let mut type_arity = BTreeMap::from([
+    ("list".to_owned(), 1),
+    ("dict".to_owned(), 2),
+    ("set".to_owned(), 1),
+    ("frozenset".to_owned(), 1),
+    ("Option".to_owned(), 1),
+    ("Result".to_owned(), 2),
+  ]);
   let mut aliases = BTreeMap::new();
   let mut dependencies = order::Dependencies::default();
   let mut groups: BTreeMap<&str, Vec<&Item>> = BTreeMap::new();
@@ -190,17 +185,20 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     }
     group.push(item);
     match &item.kind {
-      ItemKind::Alias(ty) => {
-        aliases.insert(name.as_str(), ty);
+      ItemKind::Alias(params, ty) => {
+        type_arity.insert(name.clone(), params.len());
+        aliases.insert(name.as_str(), (params, ty));
         dependencies.alias(name, ty);
       }
       ItemKind::Enum(params, _) => {
+        type_arity.insert(name.clone(), params.len());
         types.insert(
           name.clone(),
           Ty::Enum(name.clone(), (0..params.len()).map(Ty::Param).collect()),
         );
       }
       ItemKind::Struct(params, _) => {
+        type_arity.insert(name.clone(), params.len());
         types.insert(
           name.clone(),
           Ty::Struct(name.clone(), (0..params.len()).map(Ty::Param).collect()),
@@ -209,18 +207,9 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       _ => (),
     }
   }
-  for name in dependencies.ordered("type alias")? {
-    let alias = aliases[name];
-    let ty = resolve_type(alias, &mut |n, s| {
-      types
-        .get(n)
-        .cloned()
-        .ok_or_else(|| s.error(format!("unknown type `{n}`")))
-    })?;
-    types.insert(name.to_owned(), ty);
-  }
   let mut env = Environment {
     types,
+    type_arity,
     structs: BTreeMap::new(),
     enums: BTreeMap::from([
       (
@@ -241,6 +230,23 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     by_name: BTreeMap::new(),
     entry: None,
   };
+  for (params, _) in aliases.values() {
+    env.check_generics(params)?;
+  }
+  for name in dependencies.ordered("type alias")? {
+    let (params, alias) = aliases[name];
+    let ty = env.resolve_type(alias, params, !params.is_empty())?;
+    let mut used = vec![false; params.len()];
+    ty.mark_params(&mut used);
+    if let Some(i) = used.iter().position(|b| !b) {
+      let p = &params[i];
+      return Err(
+        p.span
+          .error(format!("unused alias parameter `{}`", p.value)),
+      );
+    }
+    env.types.insert(name.to_owned(), ty);
+  }
   let mut constants = BTreeMap::new();
   for (name, items) in groups {
     let mut signatures = vec![];
@@ -357,7 +363,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           }
           signatures.push(signature);
         }
-        ItemKind::Alias(_) => (),
+        ItemKind::Alias(..) => (),
       }
     }
     signatures.sort_by(|a, b| a.params.cmp(&b.params));
@@ -402,7 +408,7 @@ impl Environment<'_> {
   fn check_generics(&self, generics: &[Ident]) -> Result<()> {
     unique(generics, "type parameter")?;
     for g in generics {
-      if self.types.contains_key(&g.value) {
+      if self.types.contains_key(&g.value) || self.type_arity.contains_key(&g.value) {
         return Err(g.span.error(format!(
           "type parameter `{}` shadows a package type",
           g.value
@@ -413,16 +419,21 @@ impl Environment<'_> {
   }
 
   pub fn ty(&self, ty: &Type, generics: &[Ident]) -> Result<Ty> {
-    resolve_type(ty, &mut |name, span| {
-      if let Some(i) = generics.iter().position(|g| g.value == name) {
-        return Ok(Ty::Param(i));
-      }
-      self
-        .types
-        .get(name)
-        .cloned()
-        .ok_or_else(|| span.error(format!("unknown type `{name}`")))
-    })
+    self.resolve_type(ty, generics, false)
+  }
+
+  fn resolve_type(&self, ty: &Type, generics: &[Ident], template: bool) -> Result<Ty> {
+    let expanded = TypeResolver {
+      types: &self.types,
+      arity: &self.type_arity,
+      generics,
+      size: TypeSize::default(),
+      template,
+    }
+    .part(ty)?;
+    TypeSize::default().include(&expanded, ty.span)?;
+    expanded.validate(template, ty.span)?;
+    Ok(expanded)
   }
 }
 

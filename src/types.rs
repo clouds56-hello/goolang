@@ -2,6 +2,7 @@
 
 use crate::{Diagnostic, Span};
 use goo_runtime::Kind;
+use std::collections::BTreeSet;
 use std::fmt::{self, Display};
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -97,17 +98,63 @@ impl Ty {
     Self::Function(params, Box::new(result))
   }
 
-  pub(crate) fn has_param(&self) -> bool {
-    match self {
-      Self::Param(_) => true,
-      Self::Tuple(ts) | Self::Union(ts) | Self::Enum(_, ts) | Self::Struct(_, ts) => {
-        ts.iter().any(Ty::has_param)
+  pub(crate) fn union(types: Vec<Ty>) -> Self {
+    let mut all = BTreeSet::new();
+    for ty in types {
+      match ty {
+        Ty::Union(members) => all.extend(members),
+        other => {
+          all.insert(other);
+        }
       }
-      Self::List(t) | Self::Set(t, _) => t.has_param(),
-      Self::Dict(k, v) => k.has_param() || v.has_param(),
-      Self::Function(ts, ret) => ts.iter().any(Ty::has_param) || ret.has_param(),
-      _ => false,
     }
+    if all.len() == 1 {
+      all.pop_first().unwrap()
+    } else {
+      Self::Union(all.into_iter().collect())
+    }
+  }
+
+  fn parts(&self) -> impl Iterator<Item = &Ty> {
+    let (parts, last): (&[Ty], Option<&Ty>) = match self {
+      Self::Tuple(ts) | Self::Union(ts) | Self::Enum(_, ts) | Self::Struct(_, ts) => (ts, None),
+      Self::Function(args, ret) => (args, Some(ret)),
+      Self::List(t) | Self::Set(t, _) => (&[], Some(t)),
+      Self::Dict(k, v) => (std::slice::from_ref(k), Some(v)),
+      _ => (&[], None),
+    };
+    parts.iter().chain(last)
+  }
+
+  pub(crate) fn has_param(&self) -> bool {
+    matches!(self, Self::Param(_)) || self.parts().any(Ty::has_param)
+  }
+
+  pub(crate) fn mark_params(&self, used: &mut [bool]) {
+    if let Self::Param(i) = self {
+      used[*i] = true;
+    }
+    for part in self.parts() {
+      part.mark_params(used);
+    }
+  }
+
+  // Only aliases can defer representation choices until substitution.
+  // Any type used for executable code must have fixed tags and key kinds.
+  pub(crate) fn validate(&self, template: bool, span: Span) -> Result<(), Diagnostic> {
+    match self {
+      Self::Union(_) if !template && self.has_param() => {
+        return Err(span.error("a union member must have a concrete type"));
+      }
+      Self::Dict(key, _) | Self::Set(key, _) if !template || !matches!(**key, Self::Param(_)) => {
+        key.key_kind(span)?;
+      }
+      _ => (),
+    }
+    for part in self.parts() {
+      part.validate(template, span)?;
+    }
+    Ok(())
   }
 }
 
@@ -164,7 +211,7 @@ pub(crate) type Substitution = std::collections::BTreeMap<usize, Ty>;
 
 /// Bound expanded structure independently of how many aliases lead to it.
 /// This counts an actual type at every substitution site before cloning it.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct TypeSize {
   nodes: usize,
 }
@@ -194,20 +241,7 @@ impl TypeSize {
           .help("Use a named struct or enum to avoid repeating a large type."),
       );
     }
-    let fields = match ty {
-      Ty::Tuple(ts) | Ty::Union(ts) | Ty::Struct(_, ts) | Ty::Enum(_, ts) => ts,
-      Ty::Function(ts, ret) => {
-        self.visit(ret, span, bindings, depth + 1)?;
-        ts
-      }
-      Ty::List(elem) | Ty::Set(elem, _) => return self.visit(elem, span, bindings, depth + 1),
-      Ty::Dict(k, v) => {
-        self.visit(k, span, bindings, depth + 1)?;
-        return self.visit(v, span, bindings, depth + 1);
-      }
-      _ => return Ok(()),
-    };
-    for field in fields {
+    for field in ty.parts() {
       self.visit(field, span, bindings, depth + 1)?;
     }
     Ok(())
@@ -239,9 +273,53 @@ fn replace_params(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
     Ty::Enum(name, args) => Ty::Enum(name.clone(), fields(args)?),
     Ty::Struct(name, args) => Ty::Struct(name.clone(), fields(args)?),
     Ty::Tuple(ts) => Ty::tuple(fields(ts)?),
+    Ty::Union(ts) if ty.has_param() => Ty::union(fields(ts)?),
     Ty::Function(args, ret) => Ty::function(fields(args)?, replace_params(ret, bindings)?),
     ty => ty.clone(),
   })
+}
+
+// Only an alias template can contain an open union. If one member
+// depends on parameters, match it against the remaining actual types.
+// Multiple unknown members have no structural correspondence after
+// canonicalization, so avoid guessing a binding from their order.
+fn infer_union(members: &[Ty], actual: &Ty, bindings: &mut Substitution) -> bool {
+  let actual = match actual {
+    Ty::Union(ts) => ts.as_slice(),
+    ty => std::slice::from_ref(ty),
+  };
+  let mut remaining = actual.iter().collect::<BTreeSet<_>>();
+  let mut unknown = None;
+  for member in members {
+    if member.has_param() {
+      if unknown.replace(member).is_some() {
+        return false;
+      }
+    } else if !remaining.remove(member) {
+      return false;
+    }
+  }
+  let Some(member) = unknown else {
+    return false;
+  };
+  if let Ty::Param(i) = member
+    && let Some(bound) = bindings.get(i)
+  {
+    let types = match bound {
+      Ty::Union(ts) => ts.as_slice(),
+      t => std::slice::from_ref(t),
+    };
+    return types.iter().all(|t| actual.binary_search(t).is_ok())
+      && remaining.iter().all(|t| types.binary_search(t).is_ok());
+  }
+  if remaining.is_empty() {
+    return actual.len() == 1 && infer(member, &actual[0], bindings);
+  }
+  infer(
+    member,
+    &Ty::union(remaining.into_iter().cloned().collect()),
+    bindings,
+  )
 }
 
 pub(crate) fn infer(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bool {
@@ -249,6 +327,7 @@ pub(crate) fn infer(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bo
     fs.len() == values.len() && fs.iter().zip(values).all(|(f, a)| infer(f, a, bindings))
   }
   match (formal, actual) {
+    (Ty::Union(ts), actual) if formal.has_param() => infer_union(ts, actual, bindings),
     (Ty::Param(i), actual) => bindings.entry(*i).or_insert_with(|| actual.clone()) == actual,
     (Ty::Set(f, frozen), Ty::Set(a, other)) => frozen == other && infer(f, a, bindings),
     (Ty::Dict(k, v), Ty::Dict(a, b)) => infer(k, a, bindings) && infer(v, b, bindings),
