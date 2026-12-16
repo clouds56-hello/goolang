@@ -2,7 +2,7 @@ use std::fmt;
 use unicode_width::UnicodeWidthStr;
 
 /// Byte offsets into the original UTF-8 source, with an exclusive end.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Span {
     pub file: usize,
     pub start: usize,

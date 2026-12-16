@@ -13,13 +13,13 @@ use crate::{
 pub type Reg = u32;
 pub type Code = Vec<Inst>;
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct Program {
     pub functions: Vec<Function>,
     pub entry: Option<usize>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct Function {
     pub name: String,
     pub span: Span,
@@ -31,7 +31,7 @@ pub struct Function {
     pub body: Code,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub enum Inst {
     Set(Reg, Op),
     If(Reg, Code, Code),
@@ -44,7 +44,7 @@ pub enum Inst {
     Trap(&'static str),
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub enum Op {
     Unit,
     Bool(bool),
