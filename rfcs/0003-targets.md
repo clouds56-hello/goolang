@@ -24,16 +24,16 @@ Running the program prints `-2` on either target. A call with a zero divisor fai
 - Parse and check once. Lower to a shared representation with explicit evaluation order and resolved calls. Emit each target independently. The resulting artifacts run without the compiler or source files.
 - Use signed 32-bit integers. Addition, subtraction, negation and multiplication wrap. Division truncates toward zero. Remainder takes its sign from the dividend. Division by zero and the quotient of the minimum integer by -1 trap. The corresponding remainder for divisor -1 is zero.
 - Compare strings by content and output UTF-8. Use lower-case boolean text. Bounds violations fail on both targets.
-- Emit WebAssembly binary modules with callable exports. Use WASI Preview 1 for standard output. Emit CPython code objects in the bytecode format of the selected interpreter. Importing a library exposes public functions. Program startup runs `main` once.
+- Emit WebAssembly binary modules with callable exports. Use WASI Preview 1 for standard output. Emit CPython 3.14 code objects directly in Rust. Both targets build without an interpreter. Importing a library exposes public functions. Program startup runs `main` once.
 - Support library packages with no entry point. Keep target-specific launcher code outside the language's typing rules.
 
 ## Alternatives and costs
 
-Generating bytecode through the installed CPython compiler tracks its native instruction set and requires that interpreter at build time. Direct WebAssembly emission keeps the output independent of Python. Two generators need shared conformance cases to catch semantic drift.
+An earlier prototype built Python syntax trees with a Python helper. The project reserves Python source for tests and samples, so the compiler now has a Rust assembler and marshal writer. This requires maintaining version-specific opcodes, cache layouts and code object metadata. We use shared conformance cases to catch semantic drift.
 
 ## Compatibility
 
-Python bytecode depends on the interpreter version. Rebuild for a different bytecode version. The initial WebAssembly host interface is documented with the compiler.
+Python bytecode depends on the interpreter version. This target emits CPython 3.14 bytecode with magic number 3627. The initial WebAssembly host interface is documented with the compiler.
 
 ## Verification
 

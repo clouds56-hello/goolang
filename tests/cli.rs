@@ -123,8 +123,11 @@ fn moving_items_between_files_preserves_behavior() {
     fs::write(src.join("main.goo"), items[..5].join("\n")).unwrap();
     fs::write(src.join("other.goo"), items[5..].join("\n")).unwrap();
     both(&src, "other.goo", "true 80 7 7\n");
-    success(&src, &["build", "-t", "wasm"]);
-    let binary = fs::read(root.join("build/shuffle.wasm")).unwrap();
+    success(&src, &["build"]);
+    let binary = (
+      fs::read(root.join("build/shuffle.wasm")).unwrap(),
+      fs::read(root.join("build/shuffle.pyc")).unwrap(),
+    );
     assert_eq!(first.get_or_insert_with(|| binary.clone()), &binary);
   }
 }
@@ -143,13 +146,41 @@ fn a_failed_build_preserves_previous_artifacts() {
   fails(&root, &["build", "src/main.goo"], "bad.goo:2:3");
   fs::write(&bad, "fn main() {}").unwrap();
   fails(&root, &["check"], "duplicate package name");
-  fs::write(&bad, "pub fn new_function() -> i32 { 100 }").unwrap();
+  assert_eq!(before, (fs::read(wasm).unwrap(), fs::read(pyc).unwrap()));
+}
+
+#[test]
+fn both_targets_compile_without_interpreters_or_external_tools() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let inputs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/checkout");
   let output = Command::new(GOO)
-    .current_dir(&root)
+    .current_dir(root)
     .arg("build")
+    .arg(inputs)
+    .args(["--out-dir", "artifacts"])
+    .env("PATH", root)
     .env("GOO_PYTHON", root.join("no-interpreter"))
+    .env("GOO_JS", root.join("no-engine"))
     .output()
     .unwrap();
-  assert!(!output.status.success());
-  assert_eq!(before, (fs::read(wasm).unwrap(), fs::read(pyc).unwrap()));
+  assert!(
+    output.status.success(),
+    "{}",
+    String::from_utf8_lossy(&output.stderr)
+  );
+  let artifacts = root.join("artifacts");
+  assert!(artifacts.join("checkout.pyc").is_file());
+  assert!(artifacts.join("checkout.wasm").is_file());
+  assert_eq!(fs::read_dir(&artifacts).unwrap().count(), 2);
+  let run = Command::new(goolang::python::interpreter())
+    .current_dir(artifacts)
+    .args(["-I", "-S", "checkout.pyc"])
+    .output()
+    .unwrap();
+  assert!(run.status.success());
+  assert_eq!(
+    run.stdout,
+    b"subtotal 400\nwith SAVE10 360\nwith credit 325\n"
+  );
 }

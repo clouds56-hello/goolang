@@ -1,0 +1,303 @@
+use super::*;
+use crate::{
+  ir::{Inst, Op, Reg},
+  syntax::{Binary, Unary},
+};
+
+// CPython's BINARY_OP arguments from opcode.h.
+const ADD: u32 = 0;
+const AND: u32 = 1;
+const FLOOR_DIV: u32 = 2;
+const SHL: u32 = 3;
+const MUL: u32 = 5;
+const REM: u32 = 6;
+const OR: u32 = 7;
+const SHR: u32 = 9;
+const SUB: u32 = 10;
+const XOR: u32 = 12;
+const SUBSCRIPT: u32 = 26;
+
+// COMPARE_OP includes a relation, a boolean-result flag and an outcome mask.
+const LT: u32 = 16 | 2;
+const LE: u32 = (1 << 5) | 16 | 10;
+pub(super) const EQ: u32 = (2 << 5) | 16 | 8;
+const NE: u32 = (3 << 5) | 16 | 7;
+const GT: u32 = (4 << 5) | 16 | 4;
+const GE: u32 = (5 << 5) | 16 | 12;
+
+pub(super) fn write_function() -> Result<Code> {
+  // Prefer a byte stream for deterministic UTF-8. A host can also replace
+  // stdout with a text stream such as io.StringIO.
+  let mut f = Builder::new("print", 1, 2, false);
+  f.global("$getattr", true);
+  f.global("$sys", false);
+  f.attr("stdout");
+  f.text("buffer");
+  f.literal(Literal::None);
+  f.asm.op(Call, 3);
+  f.asm.op(StoreFast, 1);
+  f.load(1);
+  f.literal(Literal::None);
+  f.asm.op(IsOp, 0);
+  let binary = f.asm.label();
+  f.asm.jump(PopJumpIfFalse, binary);
+  f.global("$sys", false);
+  f.attr("stdout");
+  f.attr("write");
+  f.asm.op(PushNull, 0);
+  f.load(0);
+  f.asm.op(Call, 1);
+  f.asm.op(ReturnValue, 0);
+
+  f.asm.mark(binary);
+  f.load(1);
+  f.attr("write");
+  f.asm.op(PushNull, 0);
+  f.load(0);
+  f.attr("encode");
+  f.asm.op(PushNull, 0);
+  f.text("utf-8");
+  f.asm.op(Call, 1);
+  f.asm.op(Call, 1);
+  f.asm.op(ReturnValue, 0);
+  f.finish()
+}
+
+impl Builder {
+  pub(super) fn block(&mut self, code: &[Inst], labels: Option<(Label, Label)>) {
+    for inst in code {
+      match inst {
+        Inst::Set(dest, op) => {
+          self.expression(op);
+          self.asm.op(StoreFast, *dest);
+        }
+        Inst::If(test, yes, no) => {
+          self.load(*test);
+          self.asm.op(ToBool, 0);
+          let otherwise = self.asm.label();
+          self.asm.jump(PopJumpIfFalse, otherwise);
+          self.block(yes, labels);
+          if no.is_empty() {
+            self.asm.mark(otherwise);
+          } else {
+            let end = self.asm.label();
+            self.asm.jump(JumpForward, end);
+            self.asm.mark(otherwise);
+            self.block(no, labels);
+            self.asm.mark(end);
+          }
+        }
+        Inst::Loop(body) => {
+          let head = self.asm.label();
+          let end = self.asm.label();
+          self.asm.mark(head);
+          self.block(body, Some((head, end)));
+          self.asm.jump(JumpBackward, head);
+          self.asm.mark(end);
+        }
+        Inst::Break => self.asm.jump(JumpForward, labels.expect("loop").1),
+        Inst::Continue => self.asm.jump(JumpBackward, labels.expect("loop").0),
+        Inst::Return(r) => {
+          self.load(*r);
+          self.asm.op(ReturnValue, 0);
+        }
+        Inst::Push(seq, value) => {
+          self.load(*seq);
+          self.load(*value);
+          self.asm.op(ListAppend, 1);
+          self.asm.op(PopTop, 0);
+        }
+        Inst::Write(r) => {
+          self.global("$write", true);
+          self.load(*r);
+          self.asm.op(Call, 1);
+          self.asm.op(PopTop, 0);
+        }
+        Inst::Trap(message) => self.raise("$AssertionError", message),
+      }
+    }
+  }
+
+  fn expression(&mut self, op: &Op) {
+    match op {
+      Op::Unit => self.literal(Literal::None),
+      Op::Bool(b) => self.literal(Literal::Bool(*b)),
+      Op::Int(i) => self.int(i64::from(*i)),
+      Op::Str(s) => self.text(s),
+      Op::Copy(reg) => self.load(*reg),
+      Op::Unary(op, r) => {
+        self.load(*r);
+        match op {
+          Unary::Neg => {
+            self.asm.op(UnaryNegative, 0);
+            self.wrap();
+          }
+          Unary::BitNot => self.asm.op(UnaryInvert, 0),
+          Unary::Not => {
+            self.asm.op(ToBool, 0);
+            self.asm.op(UnaryNot, 0);
+          }
+        }
+      }
+      Op::Binary(op, a, b) => self.binary(*op, *a, *b),
+      Op::Call(id, args) => {
+        self.global(&format!("$f{id}"), true);
+        self.literal(Literal::None);
+        self.arguments(args);
+      }
+      Op::Closure(id, captures) => {
+        self.global(&format!("$f{id}"), false);
+        self.pack(captures, 1);
+      }
+      Op::Invoke(closure, args) => {
+        self.field(*closure, 0);
+        self.asm.op(PushNull, 0);
+        self.load(*closure);
+        self.arguments(args);
+      }
+      Op::Pack(fields) => self.pack(fields, 0),
+      Op::Field(value, index) => self.field(*value, *index),
+      Op::ListWithCapacity(_) => self.asm.op(BuildList, 0),
+      Op::Index(xs, index) | Op::StrIndex(xs, index) => {
+        self.load(*index);
+        self.int(0);
+        self.asm.op(CompareOp, LT);
+        let valid = self.asm.label();
+        self.asm.jump(PopJumpIfFalse, valid);
+        self.raise("$IndexError", "index out of bounds");
+        self.asm.mark(valid);
+        self.pair(*xs, *index);
+        self.asm.op(BinaryOp, SUBSCRIPT);
+      }
+      Op::ReadScalar(s, index) => {
+        self.pair(*s, *index);
+        self.asm.op(BinaryOp, SUBSCRIPT);
+      }
+      Op::Length(r) | Op::StrLength(r) => {
+        self.global("$len", true);
+        self.load(*r);
+        self.asm.op(Call, 1);
+      }
+      Op::Concat(a, b) => {
+        self.pair(*a, *b);
+        self.asm.op(BinaryOp, ADD);
+      }
+      Op::StrEqual(a, b) => {
+        self.pair(*a, *b);
+        self.asm.op(CompareOp, EQ);
+      }
+      Op::IntToStr(r) => {
+        self.global("$str", true);
+        self.load(*r);
+        self.asm.op(Call, 1);
+      }
+    }
+  }
+
+  fn pair(&mut self, a: Reg, b: Reg) {
+    self.load(a);
+    self.load(b);
+  }
+
+  fn arguments(&mut self, args: &[Reg]) {
+    for &r in args {
+      self.load(r);
+    }
+    self.asm.op(Call, args.len() as u32 + 1);
+  }
+
+  fn pack(&mut self, fields: &[Reg], header: u32) {
+    for &r in fields {
+      self.load(r);
+    }
+    self.asm.op(BuildTuple, fields.len() as u32 + header);
+  }
+
+  fn field(&mut self, r: Reg, index: u32) {
+    self.load(r);
+    self.int(i64::from(index));
+    self.asm.op(BinaryOp, SUBSCRIPT);
+  }
+
+  pub(super) fn wrap(&mut self) {
+    // Keep the low 32 bits and map back into the signed interval.
+    self.int(1 << 31);
+    self.asm.op(BinaryOp, ADD);
+    self.int(0xffff_ffff);
+    self.asm.op(BinaryOp, AND);
+    self.int(1 << 31);
+    self.asm.op(BinaryOp, SUB);
+  }
+
+  fn binary(&mut self, op: Binary, a: Reg, b: Reg) {
+    use Binary::*;
+    if matches!(op, Div | Rem) {
+      self.division(op, a, b);
+      return;
+    }
+    self.pair(a, b);
+    if matches!(op, Shl | Shr) {
+      self.int(31);
+      self.asm.op(BinaryOp, AND);
+    }
+    let (byte, arg) = match op {
+      Add => (BinaryOp, ADD),
+      Sub => (BinaryOp, SUB),
+      Mul => (BinaryOp, MUL),
+      Shl => (BinaryOp, SHL),
+      Shr => (BinaryOp, SHR),
+      BitAnd => (BinaryOp, AND),
+      BitOr => (BinaryOp, OR),
+      BitXor => (BinaryOp, XOR),
+      Eq => (CompareOp, EQ),
+      Ne => (CompareOp, NE),
+      Lt => (CompareOp, LT),
+      Le => (CompareOp, LE),
+      Gt => (CompareOp, GT),
+      Ge => (CompareOp, GE),
+      _ => unreachable!("operator already lowered"),
+    };
+    self.asm.op(byte, arg);
+    if matches!(op, Add | Sub | Mul | Shl) {
+      self.wrap();
+    }
+  }
+
+  fn division(&mut self, op: Binary, a: Reg, b: Reg) {
+    let quotient = op == Binary::Div;
+    if quotient {
+      let valid = self.asm.label();
+      self.load(a);
+      self.int(i32::MIN.into());
+      self.asm.op(CompareOp, EQ);
+      self.asm.jump(PopJumpIfFalse, valid);
+      self.load(b);
+      self.int(-1);
+      self.asm.op(CompareOp, EQ);
+      self.asm.jump(PopJumpIfFalse, valid);
+      self.raise("$OverflowError", "i32 division overflow");
+      self.asm.mark(valid);
+    }
+    for r in [a, b] {
+      self.global("$abs", true);
+      self.load(r);
+      self.asm.op(Call, 1);
+    }
+    self
+      .asm
+      .op(BinaryOp, if quotient { FLOOR_DIV } else { REM });
+    // Absolute division followed by sign correction truncates toward zero.
+    // The sign of the remainder always follows the dividend.
+    self.load(a);
+    if quotient {
+      self.load(b);
+      self.asm.op(BinaryOp, XOR);
+    }
+    self.int(0);
+    self.asm.op(CompareOp, LT);
+    let done = self.asm.label();
+    self.asm.jump(PopJumpIfFalse, done);
+    self.asm.op(UnaryNegative, 0);
+    self.asm.mark(done);
+  }
+}
