@@ -1,0 +1,79 @@
+//! RFC 0001 is stronger than forward calls in a single source. Move every
+//! declaration between files, rebuild the application and the test suite,
+//! and compare every byte, including constant pools and closure IDs.
+
+use goolang::{Package, Source, python, wasm};
+
+fn artifacts(package: &Package) -> Vec<Vec<u8>> {
+  let main = package
+    .check()
+    .unwrap_or_else(|e| panic!("{}", package.render(&e)));
+  let suite = package.test_suite("").unwrap();
+  assert_eq!(suite.names().collect::<Vec<_>>(), ["even_zero", "totals"]);
+  let mut files = vec![
+    wasm::emit(&main).unwrap(),
+    wasm::emit(&suite.program).unwrap(),
+  ];
+  for version in [
+    python::Version::Py312,
+    python::Version::Py313,
+    python::Version::Py314,
+  ] {
+    files.push(python::emit_for(&main, version).unwrap());
+    files.push(python::emit_tests(&suite, version).unwrap());
+  }
+  files
+}
+
+#[test]
+fn permuting_declarations_preserves_every_artifact() {
+  let mut items = [
+    "fn main() { println(LABEL, total(), even(BASE)); }",
+    "fn even(n: Count) -> bool { n == 0 || odd(n - 1) }",
+    "pub const BASE: Score = START * 2;",
+    "const START: Count = 3;",
+    "type Score = Count;",
+    "type Count = i32;",
+    "type Value = str | Count;",
+    "struct Boxed<T> { value: T }",
+    "enum Reading { Missing, Present(Boxed<Value>) }",
+    "fn odd(n: Count) -> bool { n > 0 && even(n - 1) }",
+    "multi fn score(s: str) -> Score { s.len() }",
+    "multi fn score(n: Count) -> Score { n }",
+    "fn points(v: Value) -> Score { match v { s: str => score(s), n: Count => score(n) } }",
+    "fn weight(x: Reading) -> Score { match x { Reading::Missing => 0, Reading::Present(b) => points(b.value) } }",
+    r#"pub const LABEL: str = prefix + " 🌙";"#,
+    r#"const prefix: str = "total";"#,
+    r#"pub fn total() -> Score {
+      let bonus = BASE;
+      let values: [Value] = [1, "ab"];
+      values |> map(v => weight(Reading::Present(Boxed { value: v })) + bonus) |> sum
+    }"#,
+    "#[test] fn totals() { assert(total() == 15); }",
+    "#[test] fn even_zero() { assert(even(0)); }",
+    "fn unused<T>(v: T) -> T { v }",
+  ];
+  let expected = artifacts(&Package::single(items.join("\n")));
+  let mut seed = 0x1467_d31d_u32;
+  for round in 0..64 {
+    for i in (1..items.len()).rev() {
+      seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+      items.swap(i, (seed as usize) % (i + 1));
+    }
+    let mut package = Package::single("");
+    package.sources = items
+      .chunks(round % items.len() + 1)
+      .enumerate()
+      .map(|(i, group)| Source {
+        path: format!("src/group{}/items{round}_{i}.goo", i % 3).into(),
+        text: group.join("\n"),
+      })
+      .collect();
+    package.sources.sort_by(|a, b| a.path.cmp(&b.path));
+    let got = artifacts(&package);
+    assert_eq!(got.len(), expected.len());
+    for (index, (a, b)) in expected.iter().zip(got).enumerate() {
+      assert!(a == &b, "round {round} changed artifact {index}");
+    }
+  }
+}
