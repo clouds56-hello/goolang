@@ -53,3 +53,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0032](0032-case-conversion.md) | Uppercase and lowercase conversion | Implemented |
 | [0033](0033-extrema.md) | Selecting minima and maxima | Implemented |
 | [0034](0034-stable-sorting.md) | Stable sorting | Implemented |
+| [0035](0035-reversed.md) | Reversed traversal | Proposed |
