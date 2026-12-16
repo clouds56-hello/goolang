@@ -81,6 +81,10 @@ fn main() {
   let lines = "id=one\r\nid=two\n".splitlines();
   assert(lines[0].rpartition("=") == ("id", "=", "one"));
   assert("a.b.c".rsplit(".", 1) == ["a.b", "c"]);
+  let s = "茶=pear;茶=plum";
+  let cut = s.index(";");
+  assert(s.find("茶", cut) == 7 && s.rfind("=", None, cut) == 1);
+  assert(s.replace("=", ": ", 1) == "茶: pear;茶=plum");
 }
 ```
 
@@ -89,8 +93,10 @@ The first line is `3 4 茶|pear||plum`. The empty field stays in the list. The s
 | Method | Meaning |
 | --- | --- |
 | `s.find(p)`, `s.rfind(p)` | First or last start index, or `-1` when the pattern is absent |
+| `s.index(p)`, `s.rindex(p)` | First or last start index, failing when the pattern is absent |
 | `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix |
-| `s.count(p)`, `s.replace(p, value)` | Count or replace non-overlapping matches from left to right |
+| `s.count(p)` | Count non-overlapping matches from left to right |
+| `s.replace(p, value, n)` | Replace up to `n` matches from the left. Omit the count or use a negative count to replace all |
 | `s.strip()`, `s.lstrip()`, `s.rstrip()` | Remove whitespace at both ends, the left or the right |
 | `s.strip(chars)` | Remove any run of those elements from both ends. `lstrip` and `rstrip` also take a set of characters |
 | `s.removeprefix(p)`, `s.removesuffix(p)` | Remove exactly one matching prefix or suffix |
@@ -104,7 +110,15 @@ The first line is `3 4 茶|pear||plum`. The empty field stays in the list. The s
 
 Use string arguments for strings and binary arguments for binary sequences. `bytes`, `bytearray` and `memoryview` can be mixed as receiver and pattern. Results preserve the receiver type, including each field of a split. Methods on views yield `bytes` for sequence results. A binary join takes a list of one binary type. The original values remain unchanged.
 
-Text positions count Unicode scalars. An empty pattern matches at every boundary, so `"海".replace("", "-")` yields `"-海-"`. Binary positions count octets. Binary whitespace consists of ASCII space, tab, line feed, vertical tab, form feed and carriage return. Whitespace splitting keeps the remainder intact after the limit. For instance, `"  a   b  c ".split(None, 1)` yields `["a", "b  c "]`. From the right, `"  a   b  c ".rsplit(None, 1)` yields `["  a   b", "c"]`.
+#### Search within part of the input
+
+Pass an optional start and exclusive end after the pattern in `find`, `rfind`, `index`, `rindex`, `count`, `startswith` or `endswith`. Use `i32` positions. Negative values count from the end. Use `None` for the default at either end. `"tea,tea".find("tea", 1)` yields `4`, the position in the original text. Text positions count Unicode scalars and binary positions count octets.
+
+An empty pattern matches every boundary in a valid interval. `"海".find("", 1)` yields `1`, while `"海".find("", 2)` yields `-1`. An empty replacement pattern inserts between elements and at both ends. For example, `"海".replace("", "-")` yields `"-海-"` and `"海".replace("", "-", 1)` yields `"-海"`. See [RFC 0052](../rfcs/0052-search-bounds.md).
+
+#### Splitting and partitioning
+
+Binary whitespace consists of ASCII space, tab, line feed, vertical tab, form feed and carriage return. Whitespace splitting keeps the remainder intact after the limit. For instance, `"  a   b  c ".split(None, 1)` yields `["a", "b  c "]`. From the right, `"  a   b  c ".rsplit(None, 1)` yields `["  a   b", "c"]`.
 
 Use `partition` to distinguish `"key="` from `"key"`. The triples are `("key", "=", "")` and `("key", "", "")`. An empty middle field means the delimiter was missing. On a miss `rpartition` places the whole input in the last field. Explicit split and partition separators must be nonempty.
 

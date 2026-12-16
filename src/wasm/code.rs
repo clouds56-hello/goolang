@@ -189,15 +189,15 @@ impl Codegen<'_> {
           Op::Text(text, _) => text.encode(),
           _ => unreachable!(),
         };
-        debug_assert!((1..=3).contains(&operands.len()));
+        let helper = Helper::evaluator(operands.len());
         w.i32_const(operation as i32);
         for &r in operands {
           w.local_get(r);
         }
-        for _ in operands.len()..3 {
+        for _ in (1 + operands.len())..helper.arity() {
           w.i32_const(0);
         }
-        w.call(helpers[&Helper::Eval]);
+        w.call(helpers[&helper]);
       }
       Op::BytesFromList(list) => {
         w.local_get(*list).call(helpers[&Helper::Bytes]);

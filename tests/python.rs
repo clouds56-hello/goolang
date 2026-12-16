@@ -966,3 +966,38 @@ for i in range(20000):
 "#,
   );
 }
+
+#[test]
+fn bounded_search_exports_keep_their_native_semantics_and_result_types() {
+  check_import(
+    include_str!("fixtures/search_bounds.goo"),
+    r#"
+from itertools import product
+s = "北🍐=a;北🍐=b"
+raw = s.encode()
+bounds = [-2**31, -10, -2, 0, 1, 7, 9, len(raw), 2**31 - 1]
+for start, end in product(bounds, repeat=2):
+  for p in ("", "北🍐", "=", "x", "🍐"):
+    assert m.locate(s, p, start, end) == s.find(p, start, end)
+    pat = p.encode()
+    assert m.prefix(bytearray(raw), pat, start, end) is raw.startswith(pat, start, end)
+    try:
+      expected = raw.rindex(pat, start, end)
+    except ValueError:
+      try:
+        m.last(raw, pat, start, end)
+      except ValueError:
+        continue
+      raise AssertionError((p, start, end))
+    assert m.last(raw, pat, start, end) == expected
+for limit in bounds:
+  for p in (b"", b"=", b"miss"):
+    source = bytearray(raw)
+    out = m.edit(source, p, b"\xff\x00", limit)
+    assert type(out) is bytearray and out == raw.replace(p, b"\xff\x00", limit)
+    assert source == raw
+    out.clear()
+    assert source == raw
+"#,
+  );
+}

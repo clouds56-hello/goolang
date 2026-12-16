@@ -1,0 +1,15 @@
+pub fn locate(s: str, p: str, first: i32, end: i32) -> i32 {
+  s.find(p, first, end)
+}
+
+pub fn last(s: bytes, p: bytes, first: i32, end: i32) -> i32 {
+  s.rindex(p, first, end)
+}
+
+pub fn prefix(s: bytearray, p: bytes, first: i32, end: i32) -> bool {
+  s.startswith(p, first, end)
+}
+
+pub fn edit(s: bytearray, old: bytes, new: bytes, limit: i32) -> bytearray {
+  s.replace(old, new, limit)
+}

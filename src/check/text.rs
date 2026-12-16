@@ -13,7 +13,8 @@ pub(super) fn arity(method: TextMethod) -> std::ops::RangeInclusive<usize> {
   match method {
     Strip | LStrip | RStrip | SplitLines => 1..=2,
     Split | RSplit => 1..=3,
-    Replace => 3..=3,
+    Find | RFind | Index | RIndex | Count | StartsWith | EndsWith => 2..=4,
+    Replace => 3..=4,
     _ => 2..=2,
   }
 }
@@ -27,7 +28,7 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
   };
   Some(match method {
     StartsWith | EndsWith => Ty::Bool,
-    Find | RFind | Count => Ty::I32,
+    Find | RFind | Index | RIndex | Count => Ty::I32,
     Split | RSplit | SplitLines => Ty::list(field),
     Partition | RPartition => Ty::tuple(vec![field; 3]),
     Replace | RemovePrefix | RemoveSuffix | Strip | LStrip | RStrip | Join => field,
@@ -79,17 +80,30 @@ impl Builder<'_, '_> {
       return self.split_text(op, receiver.reg, args, ty);
     }
     let mut operands = vec![receiver.reg];
-    for arg in args {
-      operands.push(if method == SplitLines {
-        self.expr(arg, Some(&Ty::Bool))?.reg
-      } else {
-        self.text_argument(arg, unicode, false)?
-      });
+    for (i, arg) in args.iter().enumerate() {
+      let reg = match method {
+        SplitLines => self.expr(arg, Some(&Ty::Bool))?.reg,
+        Replace if i == 2 => self.expr(arg, Some(&Ty::I32))?.reg,
+        Find | RFind | Index | RIndex | Count | StartsWith | EndsWith if i > 0 => {
+          self.search_bound(arg, if i == 1 { 0 } else { i32::MAX })?
+        }
+        _ => self.text_argument(arg, unicode, false)?,
+      };
+      operands.push(reg);
     }
     if method == Replace {
-      self.check_replacement(unicode, receiver.reg, operands[1], operands[2])?;
+      self.check_replacement(unicode, &operands)?;
     }
     Ok(self.value(ty, Op::Text(op, operands)))
+  }
+
+  fn search_bound(&mut self, arg: &Expr, default: i32) -> Result<Reg> {
+    let bound = self.expr(arg, None)?;
+    match bound.ty {
+      Ty::I32 | Ty::Never => Ok(bound.reg),
+      Ty::NoneType => Ok(self.op(Op::Int(default))),
+      ty => Err(arg.span.error(format!("expected i32 or None, found {ty}"))),
+    }
   }
 
   fn text_argument(&mut self, arg: &Expr, unicode: bool, allow_none: bool) -> Result<Reg> {
@@ -123,29 +137,43 @@ impl Builder<'_, '_> {
     }
   }
 
-  fn check_replacement(&mut self, unicode: bool, input: Reg, old: Reg, new: Reg) -> Result<()> {
+  fn check_replacement(&mut self, unicode: bool, args: &[Reg]) -> Result<()> {
+    let (input, old, new) = (args[0], args[1], args[2]);
     let before = self.text_size(unicode, old);
     let after = self.text_size(unicode, new);
     let grows = self.op(Op::Binary(Binary::Gt, after, before));
     // Count only when replacement can grow. Divide the available space
     // by the per-match cost so that even huge products cannot wrap i32.
     let (check, ()) = self.region(|b| {
-      let op = Text {
-        method: TextMethod::Count,
-        unicode,
-      };
-      let matches = b.op(Op::Text(op, vec![input, old]));
       let space = b.op(Op::Int(MAX_SCALAR_BYTES as i32));
       let size = b.text_size(unicode, input);
       let left = b.op(Op::Binary(Binary::Sub, space, size));
       let cost = b.op(Op::Binary(Binary::Sub, after, before));
       let limit = b.op(Op::Binary(Binary::Div, left, cost));
-      let too_many = b.op(Op::Binary(Binary::Gt, matches, limit));
-      b.emit(Inst::If(
-        too_many,
-        vec![Inst::Trap("replacement exceeds the resource limit")],
-        vec![],
-      ));
+      let (count, ()) = b.region(|b| {
+        let op = Text {
+          method: TextMethod::Count,
+          unicode,
+        };
+        let matches = b.op(Op::Text(op, vec![input, old]));
+        let too_many = b.op(Op::Binary(Binary::Gt, matches, limit));
+        b.emit(Inst::If(
+          too_many,
+          vec![Inst::Trap("replacement exceeds the resource limit")],
+          vec![],
+        ));
+        Ok(())
+      })?;
+      if let Some(&n) = args.get(3) {
+        // A small enough cap proves the result fits without a search.
+        let zero = b.op(Op::Int(0));
+        let unlimited = b.op(Op::Binary(Binary::Lt, n, zero));
+        let large = b.op(Op::Binary(Binary::Gt, n, limit));
+        let needs_count = b.op(Op::Binary(Binary::BitOr, unlimited, large));
+        b.emit(Inst::If(needs_count, count, vec![]));
+      } else {
+        b.code.extend(count);
+      }
       Ok(())
     })?;
     self.emit(Inst::If(grows, check, vec![]));

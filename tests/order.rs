@@ -162,6 +162,8 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub fn summary() -> str { f"{BANNER} {{total={total()}}}" }"#,
     r#"pub fn words() -> str { "-".join(LABEL.strip().split()).replace("a", prefix) }"#,
     r#"pub fn fragments() -> [bytearray] { packet().split(RAW, BASE) }"#,
+    r#"pub fn first_marker(s: str) -> Count { s.find(prefix, -BASE, None) }"#,
+    r#"pub fn substitutions(s: str) -> str { s.replace(prefix, HEADING, BASE) }"#,
     r#"pub fn records(text: str) -> [(str, str, str)] {
       text.splitlines().map(row => row.rpartition(" "))
     }"#,
@@ -169,6 +171,8 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(records(LABEL) == [(prefix, " ", chr(MOON))]);
       assert(window().rsplit(RAW) == [b"", b""]);
       assert(window().partition(RAW).1 == RAW);
+      assert(first_marker(prefix) == 0);
+      assert(substitutions(prefix) == HEADING);
     }"#,
     "pub fn page(n: Count, skip: Count) -> Option<(Count, Count)> {
       range(n)[..].enumerate(BASE).drop(skip).reversed().take(BASE).last()

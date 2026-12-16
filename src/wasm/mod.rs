@@ -79,7 +79,7 @@ impl Layout {
     let wasi = needed.contains(&Helper::Write);
     let variant = if layout.unicode_tables {
       managed::Variant::Unicode
-    } else if needed.contains(&Helper::Eval) {
+    } else if needed.contains(&Helper::Eval) || needed.contains(&Helper::Eval4) {
       managed::Variant::Values
     } else {
       managed::Variant::Core
@@ -148,7 +148,8 @@ impl Layout {
               && matches!(primitive.op, Operation::Upper | Operation::Lower);
             Helper::Eval
           }
-          Op::Keyed(..) | Op::Sequence(..) | Op::Text(..) | Op::Sorted { .. } => Helper::Eval,
+          Op::Keyed(..) | Op::Sorted { .. } => Helper::Eval,
+          Op::Sequence(_, args) | Op::Text(_, args) => Helper::evaluator(args.len()),
           Op::BytesFromList(_) => Helper::Bytes,
           Op::ListWithCapacity(_) => Helper::List,
           Op::GrowList(..) => Helper::GrowList,

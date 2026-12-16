@@ -33,6 +33,81 @@ fn position(raw: &[u8], unicode: bool, offset: usize) -> Option<u32> {
   })
 }
 
+fn bound(index: i32, len: usize) -> usize {
+  if index < 0 {
+    len.saturating_sub(index.unsigned_abs() as usize)
+  } else {
+    index as usize
+  }
+}
+
+// The bounds already have known scalar positions. Approach each one
+// from the nearer end, avoiding a second scan for a short suffix.
+fn byte_offset(s: &str, len: usize, index: usize) -> usize {
+  if index == len {
+    return s.len();
+  }
+  let mut chars = s.char_indices();
+  if index <= len / 2 {
+    chars.nth(index)
+  } else {
+    chars.nth_back(len - index - 1)
+  }
+  .unwrap()
+  .0
+}
+
+fn search(raw: &[u8], op: Text, pat: &[u8], start: i32, end: i32) -> Option<u32> {
+  let miss = match op.method {
+    Find | RFind => Some(u32::MAX),
+    Index | RIndex => None,
+    _ => Some(0),
+  };
+  let (base, window) = if start == 0 && end == i32::MAX {
+    (0, raw)
+  } else {
+    let text = if op.unicode && !raw.is_ascii() {
+      Some(str::from_utf8(raw).ok()?)
+    } else {
+      None
+    };
+    let len = text.map_or(raw.len(), |s| s.chars().count());
+    // Only clamp the upper endpoint. An empty pattern may match at
+    // the end of the input, but never beyond it.
+    let start = bound(start, len);
+    let end = bound(end, len).min(len);
+    if start > end {
+      return miss;
+    }
+    let window = if let Some(s) = text {
+      let lo = byte_offset(s, len, start);
+      let hi = lo + byte_offset(&s[lo..], len - start, end - start);
+      &raw[lo..hi]
+    } else {
+      &raw[start..end]
+    };
+    (start as u32, window)
+  };
+  Some(match op.method {
+    StartsWith => u32::from(window.starts_with(pat)),
+    EndsWith => u32::from(window.ends_with(pat)),
+    Count if pat.is_empty() => position(window, op.unicode, window.len())? + 1,
+    Count => memmem::find_iter(window, pat).count() as u32,
+    Find | RFind | Index | RIndex => {
+      let find = if matches!(op.method, Find | Index) {
+        memmem::find
+      } else {
+        memmem::rfind
+      };
+      let Some(offset) = find(window, pat) else {
+        return miss;
+      };
+      base + position(window, op.unicode, offset)?
+    }
+    _ => unreachable!(),
+  })
+}
+
 fn whitespace(ch: char, unicode: bool) -> bool {
   if unicode {
     ch.is_whitespace() || matches!(ch, '\u{1c}'..='\u{1f}')
@@ -192,7 +267,8 @@ fn extend(out: &mut Vec<u8>, part: &[u8]) -> Option<()> {
   Some(())
 }
 
-fn replace(raw: &[u8], unicode: bool, old: &[u8], new: &[u8]) -> Option<u32> {
+fn replace(raw: &[u8], unicode: bool, old: &[u8], new: &[u8], limit: i32) -> Option<u32> {
+  let count = usize::try_from(limit).unwrap_or(usize::MAX);
   let mut out = Vec::new();
   let mut begin = 0;
   let mut insert = |pos: usize| {
@@ -202,12 +278,12 @@ fn replace(raw: &[u8], unicode: bool, old: &[u8], new: &[u8]) -> Option<u32> {
     Some(())
   };
   if old.is_empty() {
-    for (pos, _) in elements(raw, unicode)? {
+    let starts = elements(raw, unicode)?.map(|(pos, _)| pos);
+    for pos in starts.chain([raw.len()]).take(count) {
       insert(pos)?;
     }
-    insert(raw.len())?;
   } else {
-    for pos in memmem::find_iter(raw, old) {
+    for pos in memmem::find_iter(raw, old).take(count) {
       insert(pos)?;
     }
   }
@@ -234,7 +310,7 @@ fn join(sep: &[u8], list: u32) -> Option<u32> {
   Some(heap::buffer(&out))
 }
 
-pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32) -> Option<u32> {
+pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
   let raw = bytes(a)?;
   match op.method {
     Join => return join(&raw, b),
@@ -246,24 +322,12 @@ pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32) -> Option<u32> {
   let arg = bytes(b)?;
   Some(match op.method {
     Partition | RPartition => return partition(&raw, &arg, op.method == RPartition),
-    StartsWith => u32::from(raw.starts_with(&arg)),
-    EndsWith => u32::from(raw.ends_with(&arg)),
-    Find | RFind => {
-      let search = if op.method == Find {
-        memmem::find
-      } else {
-        memmem::rfind
-      };
-      match search(&raw, &arg) {
-        Some(offset) => position(&raw, op.unicode, offset)?,
-        None => u32::MAX,
-      }
+    StartsWith | EndsWith | Find | RFind | Index | RIndex | Count => {
+      return search(&raw, op, &arg, c as i32, d);
     }
-    Count if arg.is_empty() => position(&raw, op.unicode, raw.len())? + 1,
-    Count => memmem::find_iter(&raw, &arg).count() as u32,
     RemovePrefix => heap::buffer(raw.strip_prefix(arg.as_slice()).unwrap_or(&raw)),
     RemoveSuffix => heap::buffer(raw.strip_suffix(arg.as_slice()).unwrap_or(&raw)),
-    Replace => return replace(&raw, op.unicode, &arg, &bytes(c)?),
+    Replace => return replace(&raw, op.unicode, &arg, &bytes(c)?, d),
     _ => unreachable!(),
   })
 }

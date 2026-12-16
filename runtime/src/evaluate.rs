@@ -46,7 +46,7 @@ fn read(ty: Kind, word: u32) -> Option<S> {
   })
 }
 
-fn evaluate(operation: u32, a: u32, b: u32, c: u32) -> Option<u32> {
+fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
   if let Some(kind) = Kind::sort_key(operation) {
     return table::sort(kind, a, b, c != 0);
   }
@@ -54,7 +54,7 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32) -> Option<u32> {
     return sequence::evaluate(seq, a, b, c);
   }
   if let Some(op) = crate::Text::from_code(operation) {
-    return text::evaluate(op, a, b, c);
+    return text::evaluate(op, a, b, c, d);
   }
   if let Some((table, action)) = Table::decode(operation) {
     return table.evaluate(action, a, b);
@@ -95,6 +95,6 @@ fn store(value: S) -> Option<u32> {
 
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn gc_eval(operation: u32, a: u32, b: u32, c: u32) -> u64 {
-  evaluate(operation, a, b, c).map_or(0, |word| (1 << 32) | u64::from(word))
+pub extern "C" fn gc_eval(operation: u32, a: u32, b: u32, c: u32, d: i32) -> u64 {
+  evaluate(operation, a, b, c, d).map_or(0, |word| (1 << 32) | u64::from(word))
 }

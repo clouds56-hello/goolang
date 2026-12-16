@@ -1,6 +1,6 @@
 # RFC 0052 · Search bounds and replacement counts
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Text and binary sequences](0021-text-methods.md), [limits on scalar expansion](0012-scalar-expansion.md), [iterable search](0042-iterable-search.md), [splitting](0051-splitting.md)
 
@@ -70,3 +70,9 @@ Existing calls retain their meaning. `index` and `rindex` remain available for u
 ## Verification
 
 Compare all methods and target formats against a native reference, including overlaps, multibyte strings, empty patterns, omitted bounds, `None`, reversed bounds, extreme limits, zero bytes and missing required matches. Check side effects, host snapshots, exact growth limits and shuffled packages. Include programs whose only use of the managed evaluator is a four-operand call.
+
+## Decision and evidence
+
+Keep positions relative to the original receiver. On Wasm a short call supplies a default end or count once in the [internal wrapper](../src/wasm/runtime.rs). A fourth operand uses a second wrapper only in modules that need it. The [search implementation](../runtime/src/evaluate/text.rs) handles out-of-range starts before empty matches. On CPython the bytecode calls the native method. The [shared growth check](../src/check/text.rs) can skip counting matches when the replacement limit alone proves the result fits.
+
+The [execution tests](../tests/conformance/bounds.rs) check the guide, side effects, all valid intervals in short strings, exact size limits and required search failures. The [Wasm tests](../tests/wasm.rs) link a module using only the new call form and check host edits. The [CPython tests](../tests/python.rs) compare native results and exceptions over pairs of bounds. The [package order tests](../tests/order.rs) cover both forms of the evaluator.

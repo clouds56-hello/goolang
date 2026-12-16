@@ -1477,3 +1477,77 @@ fn private_row_calls_preserve_host_tuples_and_escaping_captures() {
     );
   }
 }
+
+#[test]
+fn bounded_search_links_with_only_four_operand_calls() {
+  let bytes = binary(
+    r#"
+    pub fn where_found() -> i32 { "梨🍎🍏".index("🍎", 1, 2) }
+    pub fn missing() -> bool { b"raw".endswith(b"", 4, 7) }
+    "#,
+  );
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"))
+      assert.deepEqual(WebAssembly.Module.imports(mod), [])
+      const api = new WebAssembly.Instance(mod).exports
+      assert.equal(api.where_found(), 1)
+      assert.equal(api.missing(), 0)
+      assert.equal(api.gc_eval, undefined)
+      "#,
+    );
+  }
+}
+
+#[test]
+fn bounded_search_and_replacement_keep_host_arity_and_buffer_snapshots() {
+  let bytes = binary(include_str!("fixtures/search_bounds.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"))
+      const api = new WebAssembly.Instance(mod).exports
+      for (const f of [api.locate, api.last, api.edit, api.prefix]) assert.equal(f.length, 4)
+      const data = p => {
+        const n = new DataView(api.memory.buffer).getUint32(p, true)
+        return Buffer.from(api.memory.buffer, p + 4, n)
+      }
+      const make = text => {
+        const bytes = Buffer.from(text)
+        const p = api.goo_alloc(bytes.length + 4)
+        new DataView(api.memory.buffer).setUint32(p, bytes.length, true)
+        data(p).set(bytes)
+        return p
+      }
+      const text = make("北🍐=a;北🍐=b")
+      const pat = make("🍐")
+      const empty = make("")
+      const replacement = make([255, 0])
+      assert.equal(api.locate(text, pat, 2, 9), 6)
+      assert.equal(api.last(text, pat, -10, -1), 13)
+      assert.equal(api.prefix(text, pat, -6, 19), 1)
+      assert.equal(api.locate(text, empty, 10, 20), -1)
+      const unchanged = api.edit(text, pat, replacement, 0)
+      const changed = api.edit(text, pat, replacement, 1)
+      data(text).fill(0)
+      api.goo_collect()
+      assert.equal(data(unchanged).toString(), "北🍐=a;北🍐=b")
+      assert.deepEqual(data(changed), Buffer.concat([
+        Buffer.from("北"), Buffer.from([255, 0]), Buffer.from("=a;北🍐=b")
+      ]))
+      api.goo_release(unchanged)
+      api.goo_release(changed)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      assert.throws(() => api.last(text, pat, 1, 0), WebAssembly.RuntimeError)
+      "#,
+    );
+  }
+}

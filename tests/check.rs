@@ -662,7 +662,7 @@ fn text_methods_diagnose_mixed_kinds_counts_and_limits() {
       "expected bytes, bytearray or memoryview, found i32",
     ),
     (r#""a".split(None, 1n)"#, "expected i32, found int"),
-    (r#""a".replace("b")"#, "expects 3 arguments"),
+    (r#""a".replace("b")"#, "expects 3 to 4 arguments"),
     (r#"strip()"#, "expects 1 to 2 arguments"),
     (r#""x".split("x", 1, 2)"#, "expects 1 to 3 arguments"),
     (r#"1.find(1)"#, "requires text or a binary sequence"),
@@ -2385,6 +2385,70 @@ fn directional_splitting_checks_both_operand_and_field_types() {
     (
       "\"a\".splitlines(keep: true);",
       "named arguments require a declared function",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn search_bounds_and_replacement_counts_are_typed() {
+  for (body, message) in [
+    ("\"x\".find(\"x\", 2n);", "expected i32 or None, found int"),
+    (
+      "\"x\".count(\"\", false);",
+      "expected i32 or None, found bool",
+    ),
+    (
+      "\"x\".rindex(\"x\", 1, \"last\");",
+      "expected i32 or None, found str",
+    ),
+    (
+      "b\"a\".index(\"a\");",
+      "expected bytes, bytearray or memoryview",
+    ),
+    ("1.index(\"x\");", "requires text or a binary sequence"),
+    ("index();", "expects 2 to 4 arguments"),
+    (
+      "\"x\".rindex(\"x\", 0, None, true);",
+      "expects 2 to 4 arguments",
+    ),
+    (
+      "replace(b\"\", b\"x\", b\"y\", None);",
+      "expected i32, found None",
+    ),
+    (
+      "b\"a\".replace(b\"a\", b\"b\", true);",
+      "expected i32, found bool",
+    ),
+    (
+      "\"x\".replace(\"x\", \"y\", 1, 2);",
+      "expects 3 to 4 arguments",
+    ),
+    ("\"x\".startswith(b\"x\", 1);", "expected str, found bytes"),
+    (
+      "b\"x\".endswith(b\"x\", -1, 2.0);",
+      "expected i32 or None, found float",
+    ),
+    (
+      "let i: int = \"x\".index(\"x\", None);",
+      "expected int, found i32",
+    ),
+    (
+      "let s: bytes = bytearray(b\"\").replace(b\"\", b\"x\", 2);",
+      "expected bytes, found bytearray",
+    ),
+    (
+      "\"x\".rfind(\"y\", start: 0);",
+      "named arguments require a declared function",
+    ),
+    (
+      "b\"x\".replace(\"x\", b\"y\", 0);",
+      "expected bytes, bytearray or memoryview",
+    ),
+    (
+      "let i: bool = \"x\".find(\"\", 2);",
+      "expected bool, found i32",
     ),
   ] {
     assert_body_error(body, message);

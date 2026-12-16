@@ -502,6 +502,8 @@ text_methods! {
   SplitLines => "splitlines",
   Partition => "partition",
   RPartition => "rpartition",
+  Index => "index",
+  RIndex => "rindex",
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]

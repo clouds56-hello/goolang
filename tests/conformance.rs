@@ -593,6 +593,9 @@ mod text;
 #[path = "conformance/splitting.rs"]
 mod splitting;
 
+#[path = "conformance/bounds.rs"]
+mod bounds;
+
 #[path = "conformance/interpolation.rs"]
 mod interpolation;
 

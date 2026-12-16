@@ -70,4 +70,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0049](0049-result-context.md) | Inferring type arguments from a call's result | Implemented |
 | [0050](0050-lambda-patterns.md) | Destructuring lambda parameters | Implemented |
 | [0051](0051-splitting.md) | Splitting lines and extracting fields | Implemented |
-| [0052](0052-search-bounds.md) | Search bounds and replacement counts | Proposed |
+| [0052](0052-search-bounds.md) | Search bounds and replacement counts | Implemented |

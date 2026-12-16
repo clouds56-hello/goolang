@@ -11,6 +11,7 @@ const LIMIT: i32 = (MAX_PAGES * 65536) as i32;
 pub(super) enum Helper {
   Write,
   Eval,
+  Eval4,
   Bytes,
   ToStr,
   Equal,
@@ -30,9 +31,18 @@ pub(super) enum Helper {
 }
 
 impl Helper {
+  pub(super) fn evaluator(operands: usize) -> Self {
+    match operands {
+      1..=3 => Self::Eval,
+      4 => Self::Eval4,
+      _ => unreachable!("invalid evaluator operand count"),
+    }
+  }
+
   pub fn arity(self) -> usize {
     match self {
       Self::Eval => 4,
+      Self::Eval4 => 5,
       Self::Equal
       | Self::Concat
       | Self::ListConcat
@@ -55,14 +65,14 @@ impl Helper {
     let ids = &layout.helpers;
     let alloc = layout.runtime["gc_atomic"];
     let locals = match self {
-      Self::Eval => 1,
+      Self::Eval | Self::Eval4 => 1,
       Self::Equal | Self::Scalar | Self::StrOffset | Self::GrowList => 2,
       Self::List => 1,
       Self::Write | Self::Concat | Self::ListConcat | Self::StrLength => 3,
       Self::ToStr | Self::Bytes | Self::ListRepeat => 4,
       Self::Width | Self::PrevCursor | Self::StrIndex | Self::Index | Self::Push => 0,
     };
-    let ty = if self == Self::Eval {
+    let ty = if matches!(self, Self::Eval | Self::Eval4) {
       wasm_encoder::ValType::I64
     } else {
       I32
@@ -70,21 +80,26 @@ impl Helper {
     let mut body = Function::new([(locals, ty)]);
     let out = &mut body.instructions();
     match self {
-      Self::Eval => {
+      Self::Eval | Self::Eval4 => {
+        let result = self.arity() as u32;
+        for i in 0..result {
+          out.local_get(i);
+        }
+        if self == Self::Eval {
+          // A missing search end or replacement count covers the
+          // entire input. Pad once here for the common short calls.
+          out.i32_const(i32::MAX);
+        }
         // The upper word distinguishes success (including a zero result)
         // from a failed conversion, undefined arithmetic or invalid UTF-8.
         out
-          .local_get(0)
-          .local_get(1)
-          .local_get(2)
-          .local_get(3)
           .call(layout.runtime["gc_eval"])
-          .local_tee(4)
+          .local_tee(result)
           .i64_eqz()
           .if_(Empty)
           .unreachable()
           .end()
-          .local_get(4)
+          .local_get(result)
           .i32_wrap_i64();
       }
       Self::Write => write(out),
