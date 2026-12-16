@@ -39,7 +39,41 @@ impl Targets<'_> {
           .help("Use a call with value arguments to select the overload."),
       );
     }
-    let signature = Ty::function(target.params.to_vec(), target.result.as_ref().clone());
+    self.function_signature(name, 0)
+  }
+
+  pub(in crate::check) fn as_bound_method(&self, name: &Ident) -> Result<(usize, Ty)> {
+    let [target] = self.choices.as_slice() else {
+      return Err(
+        name
+          .span
+          .error(format!("ambiguous method reference `{}`", name.value))
+          .help("Use a direct call with arguments to select the overload."),
+      );
+    };
+    if target.slots != self.initial.len() {
+      return Err(
+        name
+          .span
+          .error(format!(
+            "method `{}` needs type arguments as a value",
+            name.value
+          ))
+          .help(format!(
+            "Specify the method arguments with `value.{}::<Type>`.",
+            name.value
+          )),
+      );
+    }
+    self.function_signature(name, 1)
+  }
+
+  fn function_signature(&self, name: &Ident, captured: usize) -> Result<(usize, Ty)> {
+    let target = &self.choices[0];
+    let signature = Ty::function(
+      target.params[captured..].to_vec(),
+      target.result.as_ref().clone(),
+    );
     let ty = substitute(&signature, &self.initial, name.span)?.ok_or_else(|| {
       name
         .span
@@ -216,8 +250,13 @@ impl<'p> Builder<'p, '_> {
       });
     }
     if choices.is_empty() {
+      let noun = if types.len() == 1 {
+        "argument"
+      } else {
+        "arguments"
+      };
       return Err(name.span.error(format!(
-        "no overload of `{}` takes {} type arguments",
+        "no overload of `{}` takes {} type {noun}",
         name.value,
         types.len()
       )));

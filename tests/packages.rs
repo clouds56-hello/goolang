@@ -293,6 +293,10 @@ fn associated_functions_follow_the_defining_package_through_aliases() {
       "method `secret` is private",
     ),
     (
+      "use lib::Count; fn f() { let g = Count::make(4).secret; }",
+      "method `secret` is private",
+    ),
+    (
       "use lib::Count; fn f() { let g = Count::secret; }",
       "method `secret` is private",
     ),
@@ -312,7 +316,11 @@ fn associated_functions_follow_the_defining_package_through_aliases() {
     root,
     "app",
     LIB,
-    "use lib::{Boxed, Count}; fn f() -> Boxed<i32> { Count::make(Count::make(5).read()) }",
+    "use lib::{Boxed, Count};
+    fn f() -> Boxed<i32> {
+      let read = Count::make(5).read;
+      Count::make(read())
+    }",
   );
   let pkg = Package::load(root.join("app")).unwrap();
   pkg

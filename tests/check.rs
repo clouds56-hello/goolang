@@ -2824,3 +2824,101 @@ fn receiver_argument_conflicts_point_to_the_receiving_expression() {
   assert_eq!(&src[previous.start..previous.end], "original");
   assert_eq!(&src[err.span.start..err.span.end], "self");
 }
+
+#[test]
+fn bound_methods_require_one_signature_and_all_remaining_arguments() {
+  for (body, expected) in [
+    ("let f = value.map;", "needs type arguments as a value"),
+    ("let f = value.pick;", "ambiguous method reference `pick`"),
+    (
+      "let f = value.apply::<i32>;",
+      "`apply` expects 0 type arguments",
+    ),
+    (
+      "let f = value.map::<str, int>;",
+      "`map` expects 1 type argument",
+    ),
+    ("let f = value.plain;", "requires a type-qualified path"),
+    ("let f = value.apply; f();", "expected 1 argument, found 0"),
+    (
+      "let f = value.apply; f(x: 3);",
+      "named arguments require a declared function",
+    ),
+    (
+      "let f = value.apply; f(value, 4);",
+      "expected 1 argument, found 2",
+    ),
+    (
+      "let f = value.apply; f(\"text\");",
+      "expected i32, found str",
+    ),
+    (
+      "let f: (str) => str = value.apply;",
+      "expected (str) => str, found (i32) => i32",
+    ),
+    ("let f = value.map::<str>; f(3);", "expected str, found i32"),
+    (
+      "let f = value.score; f();",
+      "cannot call a value of type i32",
+    ),
+    ("let f = value.missing;", "no field `missing` on Score"),
+    ("let f = value.map::<Missing>;", "unknown type `Missing`"),
+    (
+      "let f = value.pick::<int>;",
+      "no overload of `pick` takes 1 type argument",
+    ),
+    (
+      "let f = value.apply; f::<i32>(1);",
+      "a local or field cannot take type arguments",
+    ),
+  ] {
+    let source = format!(
+      "
+      struct Score {{ score: i32 }}
+      impl Score {{
+        fn apply(self, x: i32 = 2) -> i32 {{ x + self.score }}
+        fn map<T>(self, x: T) -> T {{ x }}
+        multi fn pick(self, x: i32) -> i32 {{ x }}
+        multi fn pick(self, x: str) -> str {{ x }}
+        fn plain(n: i32) -> i32 {{ n }}
+      }}
+      fn main() {{
+        let value = Score {{ score: 3 }};
+        {body}
+      }}
+      "
+    );
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{body} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn bound_method_code_is_shared_across_specializations_and_pruned_when_unused() {
+  let program = check(
+    "
+    struct Pair<T> { first: T }
+    impl<T> Pair<T> {
+      fn with<U>(self, second: U) -> (T, U) { (self.first, second) }
+      fn get(self) -> T { self.first }
+      fn unused(self) -> i32 { 10 }
+    }
+    fn hidden() { let never = Pair { first: 7 }.unused; }
+    fn main() {
+      let a = Pair { first: 2 }.with::<bool>;
+      let b = Pair { first: false }.with::<i32>;
+      println(a(false), b(3), Pair { first: 4 }.get());
+    }
+    ",
+  );
+  let names: Vec<_> = program.functions.iter().map(|f| f.name.as_str()).collect();
+  assert_eq!(names.iter().filter(|n| n.starts_with("$bound")).count(), 1);
+  assert_eq!(names.iter().filter(|n| **n == "Pair::with").count(), 1);
+  assert!(names.contains(&"Pair::get"));
+  assert!(!names.contains(&"Pair::unused"));
+}

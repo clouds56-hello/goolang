@@ -1360,6 +1360,16 @@ fn selected_callbacks_keep_block_and_iteration_captures_after_collection() {
       api.goo_release(projected)
       api.goo_collect()
       assert.equal(api.goo_live(), 0)
+      const steps = api.bound_steps(12000, 7)
+      api.goo_collect()
+      // Each closure retains one enum value and its nested list.
+      assert.equal(api.goo_live(), 36001)
+      for (let i = 0; i < 12000; i++) {
+        assert.equal(api.compute(steps, i, i), i % 2 === 0 ? 2 * i + 7 : -7)
+      }
+      api.goo_release(steps)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
       "#,
     );
   }

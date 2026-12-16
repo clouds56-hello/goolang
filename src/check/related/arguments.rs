@@ -82,6 +82,13 @@ impl Preview<'_, '_, '_> {
     };
     match &callee.value {
       E::Var(name) => self.call(name, types, Some(arg), args, locals),
+      E::Field(base, name) => {
+        let Ty::Function(params, result) = self.member_type(base, name, types, Some(locals))?
+        else {
+          return None;
+        };
+        (params.len() == 1 + args.len()).then_some(*result)
+      }
       E::Variant(path, name) => {
         let targets = self.builder.associated_targets(path, name, types).ok()??;
         self.target_result(name, targets, Some(arg), args, &[], locals)

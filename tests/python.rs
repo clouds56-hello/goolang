@@ -894,6 +894,10 @@ projected = m.projected(12000, 9)
 gc.collect()
 for i in range(12000):
   assert m.compute(projected, i, i) == 5 * i + 9
+steps = m.bound_steps(12000, 7)
+gc.collect()
+for i in range(12000):
+  assert m.compute(steps, i, i) == (2 * i + 7 if i % 2 == 0 else -7)
 "#,
   );
 }

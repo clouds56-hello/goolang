@@ -402,6 +402,28 @@ Both readings remain available. A method receives a value just like any other fu
 
 `first.offset(by: 2)`, `Reading::offset(first, by: 2)` and `first |> Reading::offset(by: 2)` all pass the same arguments. To pass a method to `map`, write `readings.map(Reading::label)`. Use `value.map::<str>(f)` to supply a generic method’s own type arguments. The receiver supplies the type parameters of the `impl`. See the [invoice line](../examples/invoice/packages/model/src/line.goo) for a public method and [RFC 0057](../rfcs/0057-receiver-methods.md) for a method on an enum.
 
+### Saving a method
+
+A method can hold on to its receiver. In this example `decorate` saves the first `Tag` and can be passed directly to `map`.
+
+```rust
+struct Tag { prefix: str }
+
+impl Tag {
+  fn name(self, id: i32) -> str { f"{self.prefix}-{id}" }
+}
+
+fn main() {
+  let mut tag = Tag { prefix: "A" };
+  let decorate = tag.name;
+  tag = Tag { prefix: "B" };
+  println([1, 2].map(decorate));
+  println(tag.name(3));
+}
+```
+
+`decorate` has type `(i32) => str`. The unbound function `Tag::name` also takes a `Tag` as its first argument. A stored function takes all remaining arguments in order, including any with defaults. For a generic method supply the method’s type arguments, as in `let repeat = scale.repeat::<str>;`. The [stamp example](../examples/stamps.goo) uses two callbacks to label binary data. See [RFC 0058](../rfcs/0058-bound-methods.md) for field names and evaluation order.
+
 ### List patterns
 
 Use brackets to describe the required length and contents. An empty pattern `[]` accepts only an empty list. A pattern such as `[x]` requires exactly one element. One `..` can stand for any number of elements, including zero.
@@ -468,7 +490,7 @@ Every overload of a name must use `multi fn`. The static argument types select o
 
 ## Collections and functions as values
 
-`x |> f(a)` calls `f(x, a)` and `x |> f` calls `f(x)`. The left side is evaluated once. For a dot call such as `xs.map(f)`, the compiler looks for a package function first, then a [receiver method](#receiver-methods), a function stored in a field and finally a built-in. Use `Type::method(value, ...)` when a package function has the same name as the method. A plain field expression such as `row.map` reads the field.
+`x |> f(a)` calls `f(x, a)` and `x |> f` calls `f(x)`. The left side is evaluated once. For a dot call such as `xs.map(f)`, the compiler looks for a package function first, then a [receiver method](#receiver-methods), a function stored in a field and finally a built-in. Use `Type::method(value, ...)` when a package function has the same name as the method. A plain expression such as `row.map` reads the field if it exists. Otherwise it can [save a receiver method](#saving-a-method).
 
 ```rust
 fn main() {

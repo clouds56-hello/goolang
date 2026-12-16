@@ -18,11 +18,42 @@ pub(super) enum Derived {
 pub(super) struct Generated {
   pub(super) functions: Vec<Function>,
   defaults: BTreeMap<(usize, usize), defaults::Initializer>,
+  methods: BTreeMap<usize, usize>,
   helpers: BTreeMap<(Derived, Ty), usize>,
   pending: Vec<(Derived, usize)>,
 }
 
 impl Generated {
+  // A closure takes its environment in register zero. A method takes
+  // an ordinary receiver argument instead. One private function per
+  // declaration bridges the two conventions for every specialization.
+  pub(super) fn method_adapter(
+    &mut self,
+    method: usize,
+    sig: &crate::resolve::Signature<'_>,
+  ) -> usize {
+    *self.methods.entry(method).or_insert_with(|| {
+      let index = self.functions.len();
+      let receiver = sig.params.len() as Reg;
+      let result = receiver + 1;
+      let args = std::iter::once(receiver).chain(1..receiver).collect();
+      self.functions.push(Function {
+        name: format!("$bound{method}"),
+        span: sig.name.span,
+        public: false,
+        params: sig.params[1..].to_vec(),
+        result: sig.result.clone(),
+        locals: result + 1,
+        body: vec![
+          Inst::Set(receiver, Op::Field(0, 1)),
+          Inst::Set(result, Op::Call(method, args)),
+          Inst::Return(result),
+        ],
+      });
+      index
+    })
+  }
+
   fn request(&mut self, kind: Derived, ty: Ty, span: Span) -> usize {
     let key = (kind, ty);
     if let Some(&index) = self.helpers.get(&key) {

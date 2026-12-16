@@ -72,7 +72,10 @@ fn permuting_declarations_preserves_every_artifact() {
     "fn points(v: Value) -> Score { match v { s: str => score(s), n: Count => score(n) } }",
     "impl Reading {
       fn weight(self) -> Score {
-        match self { Self::Missing => 0, Self::Present(b) => points(b.get()) }
+        match self {
+          Self::Missing => 0,
+          Self::Present(b) => { let get = b.get; points(get()) },
+        }
       }
     }",
     r#"pub const LABEL: str = prefix + " " + chr(MOON);"#,
@@ -300,7 +303,8 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
         "use lib::{new_box as wrap, page as init, Boxed, BASE};",
         "pub fn input(n: i32 = value()) -> Boxed<i32> {
           let empty: Boxed<[i32]> = init();
-          wrap::<i32>(n + empty.read().len())
+          let read = empty.read;
+          wrap::<i32>(n + read().len())
         }",
         "fn value() -> i32 { BASE }",
       ],

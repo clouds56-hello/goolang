@@ -392,6 +392,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Specialize(base, types) => match &base.value {
         E::Var(name) => self.function_value(name, types)?,
         E::Variant(path, name) => self.qualified_value(path, name, types, expected, span)?,
+        E::Field(receiver, name) => self.field(receiver, name, types)?,
         _ => return Err(span.error("a specialized method needs a call")),
       },
       E::Block(block)
@@ -441,7 +442,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       E::Dict(items) => self.dict_literal(items, expected, span)?,
       E::Set(items) => self.set_literal(items, expected, span)?,
-      E::Field(base, name) => self.field(base, name)?,
+      E::Field(base, name) => self.field(base, name, &[])?,
       E::Slice(base, start, end) => {
         let elem = context::iterable_element(expected, false);
         let input = self.slice(base, start.as_deref(), end.as_deref(), elem, span)?;

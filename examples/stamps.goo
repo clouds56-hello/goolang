@@ -1,0 +1,37 @@
+struct Stamp { prefix: bytes }
+
+impl Stamp {
+  fn mark(self, id: i32) -> bytes {
+    self.prefix + bytes([id])
+  }
+}
+
+fn labels(ids: [i32], encode: (i32) => bytes) -> str {
+  let names = ids.map(encode).map(packet => packet.hex());
+  " ".join(names)
+}
+
+fn main() {
+  let mut station = Stamp { prefix: b"A" };
+  let morning = station.mark;
+  station = Stamp { prefix: b"B" };
+
+  let ids = [1, 10, 255];
+  println("morning", labels(ids, morning));
+  println("evening", labels(ids, station.mark));
+}
+
+#[test]
+fn saved_stamps_keep_their_prefix() {
+  let mut stamp = Stamp { prefix: b"x" };
+  let original = stamp.mark;
+  stamp = Stamp { prefix: b"y" };
+  assert(original(0) == b"x\x00");
+  assert(stamp.mark(0) == b"y\x00");
+}
+
+#[test]
+fn empty_batch_needs_no_special_case() {
+  let stamp = Stamp { prefix: b"" };
+  assert(labels([], stamp.mark) == "");
+}

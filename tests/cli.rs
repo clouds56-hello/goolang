@@ -155,6 +155,11 @@ fn bundled_programs() {
     "playlist.goo",
     "1. First Light (172s)\n3. 月夜 (204s)\n",
   );
+  both(
+    &root,
+    "stamps.goo",
+    "morning 4101 410a 41ff\nevening 4201 420a 42ff\n",
+  );
   both(&root, "invoice", "lime 3\npear 2\ntotal cents 825\n");
   both(
     &root,
@@ -386,6 +391,7 @@ fn library_and_rfc_tests() {
     ("routes.goo", 2),
     ("sequences.goo", 2),
     ("settings.goo", 2),
+    ("stamps.goo", 2),
     ("traffic.goo", 2),
   ] {
     let output = success(&examples, &["test", package]);
@@ -427,6 +433,7 @@ fn readme_and_language_guide_examples() {
     "3 0 16\n",
     "3 0\n0\n",
     "room 18 room 20\nroom 19\n",
+    "[\"A-1\", \"A-2\"]\nB-3\n",
     "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",
     "7 10\n",
     "12 true\n",

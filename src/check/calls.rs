@@ -162,6 +162,7 @@ impl Builder<'_, '_> {
       },
       _ => unreachable!("expected a call or a pipe"),
     };
+    let written = callee;
     let (callee, types) = match &callee.value {
       ExprKind::Specialize(base, types) => (base.as_ref(), types.as_slice()),
       _ => (callee, &[][..]),
@@ -287,7 +288,7 @@ impl Builder<'_, '_> {
           .error(format!("unknown function `{}`", name.value)),
       );
     }
-    if !types.is_empty() {
+    if !types.is_empty() && !(prefix.is_some() && matches!(callee.value, E::Field(..))) {
       return Err(
         callee
           .span
@@ -299,7 +300,7 @@ impl Builder<'_, '_> {
     let (callee_code, f) = if let (Some(value), E::Field(_, name)) = (evaluated, &callee.value) {
       (vec![], self.field_value(value, name)?)
     } else if prefix.is_some() {
-      self.region(|b| b.expr(callee, None))?
+      self.region(|b| b.expr(written, None))?
     } else {
       (vec![], self.expr(callee, None)?)
     };
@@ -326,7 +327,7 @@ impl Builder<'_, '_> {
     if !matches!(base.ty, Ty::Struct(..)) {
       return Ok(None);
     }
-    let Ok((index, ty @ Ty::Function(..))) = self.field_info(&base.ty, name) else {
+    let Some((index, ty @ Ty::Function(..))) = self.lookup_field(&base.ty, name)? else {
       return Ok(None);
     };
     let field = self.value(ty, Op::Field(base.reg, index as u32));

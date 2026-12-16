@@ -519,10 +519,18 @@ fn wide_direct_and_indirect_calls_preserve_all_arguments() {
     let last = count - 1;
     let src = format!(
       "fn f({params}) -> i32 {{ x0 + x500 + x{last} }}
-      fn main() {{ let g = f; println(f({args}), g({args}), f({named})); }}"
+      struct Base {{ n: i32 }}
+      impl Base {{
+        fn add(self, {params}) -> i32 {{ self.n + x0 + x500 + x{last} }}
+      }}
+      fn main() {{
+        let g = f;
+        let add = Base {{ n: 17 }}.add;
+        println(f({args}), g({args}), f({named}), add({args}));
+      }}"
     );
     let n = count + 502;
-    expect(&src, &format!("{n} {n} {n}\n"));
+    expect(&src, &format!("{n} {n} {n} {}\n", n + 17));
   }
 }
 
@@ -691,3 +699,6 @@ mod associated;
 
 #[path = "conformance/methods.rs"]
 mod methods;
+
+#[path = "conformance/bound_methods.rs"]
+mod bound_methods;

@@ -322,7 +322,10 @@ fn associated_names_and_dependency_functions_have_distinct_identities() {
     "
     pub struct Point { x: i32 }
     pub fn new(n: i32) -> i32 { n + 20 }
-    impl Point { pub fn new(n: i32) -> Self { Self { x: n + 10 } } }
+    impl Point {
+      pub fn new(n: i32) -> Self { Self { x: n + 10 } }
+      pub fn read(self) -> i32 { self.x }
+    }
     ",
   );
   write(
@@ -339,7 +342,8 @@ fn associated_names_and_dependency_functions_have_distinct_identities() {
     impl Point { fn new(n: i32) -> Self { Self { x: n } } }
     fn main() {
       let f = Imported::new;
-      println(Point::new(1).x, f(2).x, package_new(3));
+      let read = f(2).read;
+      println(Point::new(1).x, read(), package_new(3));
     }
     ",
   );

@@ -25,3 +25,22 @@ pub fn projected(count: i32, offset: i32) -> [Step] {
     (x: i32) => index + values[0] + values[1] + x
   )
 }
+
+enum Adjustment { Add([i32]), Subtract([i32]) }
+
+impl Adjustment {
+  fn apply(self, x: i32) -> i32 {
+    match self {
+      Self::Add(values) => x + values[0],
+      Self::Subtract(values) => x - values[0],
+    }
+  }
+}
+
+pub fn bound_steps(count: i32, offset: i32) -> [Step] {
+  range(count).map(i => {
+    let values = [i + offset];
+    let step = if i % 2 == 0 { Adjustment::Add(values) } else { Adjustment::Subtract(values) };
+    step.apply
+  })
+}

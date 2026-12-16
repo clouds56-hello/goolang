@@ -82,6 +82,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Columns](examples/columns.goo) | `goo run examples/columns.goo` | Check ASCII spreadsheet labels, convert column numbers and uppercase headings in several scripts |
 | [Headings](examples/headings.goo) | `goo run examples/headings.goo` | Find a column by folding case while keeping the first spelling for display |
 | [Records](examples/records.goo) | `goo run examples/records.goo` | Split a binary packet and clean its UTF-8 labels |
+| [Stamps](examples/stamps.goo) | `goo run examples/stamps.goo` | Save a [method as a callback](docs/language.md#saving-a-method) to mark two batches of binary data |
 | [Sequences](examples/sequences.goo) | `goo run examples/sequences.goo` | Check packet prefixes, locate a delimiter, edit a byte and keep the original view |
 | [Playlist](examples/playlist.goo) | `goo run examples/playlist.goo` | Repeat an encore, pair titles with durations and keep the track numbers |
 | [Roster](examples/roster.goo) | `goo run examples/roster.goo` | Build a score index and select passing students with comprehensions |

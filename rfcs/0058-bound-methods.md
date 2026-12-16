@@ -1,6 +1,6 @@
 # RFC 0058 · Bound method values
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Managed values](0008-managed-values.md), [explicit type arguments](0019-explicit-type-arguments.md), [default parameters](0044-default-parameters.md), [associated functions](0056-associated-functions.md), [receiver methods](0057-receiver-methods.md)
 
@@ -56,3 +56,9 @@ The change makes additional value expressions legal. It preserves all direct cal
 ## Verification
 
 Execute the guide. Check generic, overloaded, imported and private methods, collisions, fields, defaults, evaluation order, receivers captured from loops, nested callbacks and pipes. Check inferred callback types and typed literals. Verify forwarding function sharing and pruning, unchanged direct calls, declaration order and host retention through collection on both targets.
+
+## Decision and evidence
+
+The [checker](../src/check/data.rs) looks for a field first on plain access and resolves a method when appropriate. A bound method captures the evaluated receiver in an ordinary closure. All specializations use the same [private forwarding function](../src/check/generated.rs). The [stamp example](../examples/stamps.goo) uses successive versions of a receiver to apply two different labels to the same inputs.
+
+The [conformance tests](../tests/conformance/bound_methods.rs) check pipe order, nested captures, callbacks and name collisions. [Frontend tests](../tests/check.rs) check invalid references and sharing. [Package tests](../tests/packages.rs) cover private access, and [order tests](../tests/order.rs) use stored methods across files and dependency packages. The [host fixture](../tests/fixtures/callbacks.goo) retains 12,000 distinct enum receivers with nested lists through collection on [CPython](../tests/python.rs) and [Wasm](../tests/wasm.rs). [Wide calls](../tests/conformance.rs) check 999, 1,000 and 1,050 explicit arguments.

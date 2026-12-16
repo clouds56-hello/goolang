@@ -2,6 +2,17 @@ use super::*;
 use crate::resolve::{MemberAccess, unique};
 use crate::types::{Substitution, infer, substitute};
 
+pub(super) enum Selection {
+  Field(u32),
+  Method(usize),
+}
+
+fn missing_field(subject: &Ty, name: &Ident) -> Diagnostic {
+  name
+    .span
+    .error(format!("no field `{}` on {subject}", name.value))
+}
+
 fn constructed(name: &Ident, template: &Ty, bindings: &Substitution, span: Span) -> Result<Ty> {
   let ty = substitute(template, bindings, span)?.ok_or_else(|| {
     span
@@ -257,9 +268,13 @@ impl Builder<'_, '_> {
     })
   }
 
-  pub(super) fn field(&mut self, base: &Expr, name: &Ident) -> Result<Value> {
+  pub(super) fn field(&mut self, base: &Expr, name: &Ident, types: &[Type]) -> Result<Value> {
     let value = self.expr(base, None)?;
-    self.field_value(value, name)
+    if types.is_empty() {
+      self.field_value(value, name)
+    } else {
+      self.select_member(value, name, types)
+    }
   }
 
   pub(super) fn field_value(&mut self, value: Value, name: &Ident) -> Result<Value> {
@@ -280,39 +295,68 @@ impl Builder<'_, '_> {
       };
       return self.primitive(op, value, None, name.span);
     }
-    match self.field_info(&value.ty, name) {
-      Ok((i, ty)) => Ok(self.value(ty, Op::Field(value.reg, i as u32))),
-      Err(err) => {
-        if let Ty::Struct(key, _) | Ty::Enum(key, _) = &value.ty
-          && self
-            .env
-            .associated(key, name, MemberAccess::Qualified)?
-            .is_some()
-        {
-          let member = &name.value;
-          let error = if self
-            .env
-            .associated(key, name, MemberAccess::Method)?
-            .is_some()
-          {
-            format!("method `{member}` needs a call")
-          } else {
-            format!("associated function `{member}` requires a type-qualified path")
-          };
-          return Err(
-            name
-              .span
-              .error(error)
-              .help(format!("Use `Type::{member}` to refer to the function.")),
-          );
-        }
-        Err(err)
-      }
+    self.select_member(value, name, &[])
+  }
+
+  pub(super) fn value_member(
+    &self,
+    ty: &Ty,
+    name: &Ident,
+    types: &[Type],
+  ) -> Result<(Selection, Ty)> {
+    // Reading an existing field must keep working even if a method has
+    // the same name. Explicit type arguments can only select a method.
+    if types.is_empty()
+      && let Some((i, ty)) = self.lookup_field(ty, name)?
+    {
+      return Ok((Selection::Field(i as u32), ty));
     }
+    if let Some(targets) = self.method_targets(ty, name, types)? {
+      let (id, signature) = targets.as_bound_method(name)?;
+      return Ok((Selection::Method(id), signature));
+    }
+    if let Ty::Struct(key, _) | Ty::Enum(key, _) = ty
+      && self
+        .env
+        .associated(key, name, MemberAccess::Qualified)?
+        .is_some()
+    {
+      let member = &name.value;
+      return Err(
+        name
+          .span
+          .error(format!(
+            "associated function `{member}` requires a type-qualified path"
+          ))
+          .help(format!("Use `Type::{member}` to refer to the function.")),
+      );
+    }
+    if !types.is_empty() {
+      return Err(name.span.error("a specialized method needs a call"));
+    }
+    Err(missing_field(ty, name))
+  }
+
+  fn select_member(&mut self, value: Value, name: &Ident, types: &[Type]) -> Result<Value> {
+    let (selection, ty) = self.value_member(&value.ty, name, types)?;
+    let op = match selection {
+      Selection::Field(i) => Op::Field(value.reg, i),
+      Selection::Method(id) => {
+        let adapter = self.generated.method_adapter(id, &self.env.functions[id]);
+        Op::Closure(self.env.functions.len() + adapter, vec![value.reg])
+      }
+    };
+    Ok(self.value(ty, op))
   }
 
   pub(super) fn field_info(&self, subject: &Ty, name: &Ident) -> Result<(usize, Ty)> {
-    match subject {
+    self
+      .lookup_field(subject, name)?
+      .ok_or_else(|| missing_field(subject, name))
+  }
+
+  pub(super) fn lookup_field(&self, subject: &Ty, name: &Ident) -> Result<Option<(usize, Ty)>> {
+    Ok(match subject {
       Ty::Struct(key, args) => self.env.structs[key]
         .iter()
         .enumerate()
@@ -330,11 +374,6 @@ impl Builder<'_, '_> {
         .ok()
         .and_then(|i| fields.get(i).cloned().map(|t| (i, t))),
       _ => None,
-    }
-    .ok_or_else(|| {
-      name
-        .span
-        .error(format!("no field `{}` on {subject}", name.value))
     })
   }
 

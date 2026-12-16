@@ -197,6 +197,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           self.builder.function_type(name, args).ok()?.1
         }
         E::Variant(path, name) => self.qualified(path, name, args, None, locals)?,
+        E::Field(base, name) => self.member_type(base, name, args, locals)?,
         _ => return None,
       },
       E::Unary(Unary::Neg, arg) if matches!(arg.value, E::Int(2147483648)) => Ty::I32,
@@ -225,10 +226,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             .into(),
         }
       }
-      E::Field(base, field) => {
-        let ty = self.expr(base, locals)?;
-        self.builder.field_info(&ty, field).ok()?.1
-      }
+      E::Field(base, name) => self.member_type(base, name, &[], locals)?,
       E::Index(base, _) => Self::indexed(self.expr(base, locals)?)?,
       E::Slice(base, ..) => self.expr(base, locals)?,
       E::Try(value) => {
@@ -331,6 +329,17 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
   }
 
+  fn member_type(
+    &mut self,
+    base: &Expr,
+    name: &Ident,
+    types: &[Type],
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    let ty = self.expr(base, locals)?;
+    Some(self.builder.value_member(&ty, name, types).ok()?.1)
+  }
+
   fn dot_result(
     &mut self,
     name: &Ident,
@@ -356,7 +365,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     }
     if matches!(source, Ty::Struct(..) | Ty::Tuple(..))
-      && let Ok((_, Ty::Function(params, ret))) = self.builder.field_info(&source, name)
+      && let Some((_, Ty::Function(params, ret))) = self.builder.lookup_field(&source, name).ok()?
     {
       return (params.len() == args.len()).then_some(*ret);
     }
