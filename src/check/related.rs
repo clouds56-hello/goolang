@@ -481,6 +481,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   }
 
   fn unary_builtin(name: &Ident, ty: Ty) -> Option<Ty> {
+    if name.value == "as_integer_ratio" {
+      return ty
+        .scalar()?
+        .real()
+        .then(|| Ty::tuple(vec![Ty::Int, Ty::Int]));
+    }
     let op = primitives::builtin(&name.value)?;
     let binary_case = op.case_name().is_some() && op != Operation::CaseFold;
     let operand = match ty {

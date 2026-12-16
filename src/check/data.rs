@@ -5,6 +5,8 @@ use crate::types::{Substitution, infer, substitute};
 pub(super) enum Selection {
   Field(u32),
   Method(usize),
+  Sequence(Sequence),
+  Numeric(Operation),
 }
 
 fn missing_field(subject: &Ty, name: &Ident) -> Diagnostic {
@@ -270,32 +272,7 @@ impl Builder<'_, '_> {
 
   pub(super) fn field(&mut self, base: &Expr, name: &Ident, types: &[Type]) -> Result<Value> {
     let value = self.expr(base, None)?;
-    if types.is_empty() {
-      self.field_value(value, name)
-    } else {
-      self.select_member(value, name, types)
-    }
-  }
-
-  pub(super) fn field_value(&mut self, value: Value, name: &Ident) -> Result<Value> {
-    if let Some((ty, op)) = match (&value.ty, name.value.as_str()) {
-      (Ty::Range, "start") => Some((Ty::I32, Sequence::Start)),
-      (Ty::Range, "stop") => Some((Ty::I32, Sequence::Stop)),
-      (Ty::Range, "step") => Some((Ty::I32, Sequence::Step)),
-      (Ty::MemoryView, "readonly") => Some((Ty::Bool, Sequence::ReadOnly)),
-      _ => None,
-    } {
-      return Ok(self.value(ty, Op::Sequence(op, vec![value.reg])));
-    }
-    if value.ty == Ty::Complex && matches!(name.value.as_str(), "real" | "imag") {
-      let op = if name.value == "real" {
-        Operation::Real
-      } else {
-        Operation::Imag
-      };
-      return self.primitive(op, value, None, name.span);
-    }
-    self.select_member(value, name, &[])
+    self.select_member(value, name, types)
   }
 
   pub(super) fn value_member(
@@ -306,10 +283,23 @@ impl Builder<'_, '_> {
   ) -> Result<(Selection, Ty)> {
     // Reading an existing field must keep working even if a method has
     // the same name. Explicit type arguments can only select a method.
-    if types.is_empty()
-      && let Some((i, ty)) = self.lookup_field(ty, name)?
-    {
-      return Ok((Selection::Field(i as u32), ty));
+    if types.is_empty() {
+      if let Some((i, field)) = self.lookup_field(ty, name)? {
+        return Ok((Selection::Field(i as u32), field));
+      }
+      let field = match (ty, name.value.as_str()) {
+        (Ty::Range, "start") => Some((Selection::Sequence(Sequence::Start), Ty::I32)),
+        (Ty::Range, "stop") => Some((Selection::Sequence(Sequence::Stop), Ty::I32)),
+        (Ty::Range, "step") => Some((Selection::Sequence(Sequence::Step), Ty::I32)),
+        (Ty::MemoryView, "readonly") => Some((Selection::Sequence(Sequence::ReadOnly), Ty::Bool)),
+        (_, property) => primitives::numeric_field(property).and_then(|op| {
+          let result = Primitive::new(op, ty.scalar()?, None).result()?;
+          Some((Selection::Numeric(op), result.into()))
+        }),
+      };
+      if let Some(field) = field {
+        return Ok(field);
+      }
     }
     if let Some(targets) = self.method_targets(ty, name, types)? {
       let (id, signature) = targets.as_bound_method(name)?;
@@ -337,10 +327,17 @@ impl Builder<'_, '_> {
     Err(missing_field(ty, name))
   }
 
-  fn select_member(&mut self, value: Value, name: &Ident, types: &[Type]) -> Result<Value> {
+  pub(super) fn select_member(
+    &mut self,
+    value: Value,
+    name: &Ident,
+    types: &[Type],
+  ) -> Result<Value> {
     let (selection, ty) = self.value_member(&value.ty, name, types)?;
     let op = match selection {
       Selection::Field(i) => Op::Field(value.reg, i),
+      Selection::Sequence(op) => Op::Sequence(op, vec![value.reg]),
+      Selection::Numeric(op) => return self.primitive(op, value, None, name.span),
       Selection::Method(id) => {
         let adapter = self.generated.method_adapter(id, &self.env.functions[id]);
         Op::Closure(self.env.functions.len() + adapter, vec![value.reg])

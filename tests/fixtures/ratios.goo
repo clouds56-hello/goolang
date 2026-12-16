@@ -1,0 +1,7 @@
+pub fn ratio(x: float) -> (int, int) { x.as_integer_ratio() }
+pub fn whole(x: float) -> bool { x.is_integer() }
+pub fn integer_pair(x: int) -> (int, int) { x |> as_integer_ratio }
+pub fn check_pair(pair: (int, int)) -> float { pair.0 / pair.1 }
+pub fn components(x: float) -> (float, float, float) {
+  (x.real, x.imag, x.conjugate())
+}

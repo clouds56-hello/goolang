@@ -79,4 +79,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0058](0058-bound-methods.md) | Bound method values | Implemented |
 | [0059](0059-hexadecimal.md) | Hexadecimal byte conversions | Implemented |
 | [0060](0060-integer-bytes.md) | Integer bits and byte order | Implemented |
-| [0061](0061-integer-ratios.md) | Real numbers and exact integer ratios | Proposed |
+| [0061](0061-integer-ratios.md) | Real numbers and exact integer ratios | Implemented |

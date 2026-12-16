@@ -3187,3 +3187,57 @@ fn integer_bytes_constants_validate_representations_and_skipped_types() {
     );
   }
 }
+
+#[test]
+fn integer_ratios_and_properties_check_receivers_and_exact_types() {
+  for (body, message) in [
+    ("is_integer();", "expected 1 argument, found 0"),
+    ("1.is_integer(2);", "expected 1 argument, found 2"),
+    (
+      "true.is_integer();",
+      "requires i32, int or float, found bool",
+    ),
+    (
+      "is_integer(1j);",
+      "requires i32, int or float, found complex",
+    ),
+    ("as_integer_ratio();", "expected 1 argument, found 0"),
+    ("0.5.as_integer_ratio(0.1);", "expected 1 argument, found 2"),
+    (
+      "(2j).as_integer_ratio();",
+      "requires i32, int or float, found complex",
+    ),
+    (
+      "as_integer_ratio(\"1.0\");",
+      "requires i32, int or float, found str",
+    ),
+    ("false.real;", "no field `real` on bool"),
+    ("b\"f\".imag;", "no field `imag` on bytes"),
+    ("1.real::<int>;", "specialized method needs a call"),
+    ("false.conjugate();", "invalid operand for Conjugate"),
+    (
+      "let n: int = 1.as_integer_ratio();",
+      "expected int, found (int, int)",
+    ),
+    (
+      "let n: i32 = 1.as_integer_ratio().0;",
+      "expected i32, found int",
+    ),
+    ("let n: float = 1.real;", "expected float, found i32"),
+    ("let d: int = 0.0.imag;", "expected int, found float"),
+    (
+      "let a = as_integer_ratio;",
+      "unknown name `as_integer_ratio`",
+    ),
+    ("1.0.numerator;", "no field `numerator` on float"),
+    ("true.denominator;", "no field `denominator` on bool"),
+    ("1j.denominator;", "no field `denominator` on complex"),
+    ("let n: i32 = 1.numerator;", "expected i32, found int"),
+    (
+      "let den: float = (-3n).denominator;",
+      "expected float, found int",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}

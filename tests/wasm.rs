@@ -2045,3 +2045,69 @@ fn integer_bytes_keep_signed_host_integers_separate_from_packet_order() {
     );
   }
 }
+
+#[test]
+fn numeric_ratios_preserve_finite_bits_and_keep_the_pair_reachable() {
+  let module = binary(include_str!("fixtures/ratios.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const bits = Buffer.alloc(8)
+      const read = (buf, p) => {
+        const width = buf.readUInt32LE(p)
+        let value = buf[p + 3 + width] & 128 ? -1n : 0n
+        for (let i = width - 1; i >= 0; i--) {
+          value = (value << 8n) + BigInt(buf[p + 4 + i])
+        }
+        return value
+      }
+      const pair = p => {
+        const buf = Buffer.from(api.memory.buffer)
+        return [read(buf, buf.readUInt32LE(p)), read(buf, buf.readUInt32LE(p + 4))]
+      }
+      const high = 1n << 52n
+      const saved = []
+      for (let e = 0; e < 2047; e++) {
+        for (const f of [0n, 1n, high / 2n - 1n, high / 2n, high - 1n]) {
+          let mantissa = e ? high + f : f
+          let power = Math.max(1, e) - 1075
+          // Divide out powers of two without converting through decimal.
+          if (!mantissa) power = 0
+          while (power < 0 && !(mantissa & 1n)) {
+            mantissa >>= 1n
+            power++
+          }
+          const num = mantissa << BigInt(Math.max(0, power))
+          const den = 1n << BigInt(Math.max(0, -power))
+          bits.writeBigUInt64LE(BigInt(e) * high + f)
+          for (const sign of [1, -1]) {
+            const x = sign * bits.readDoubleLE()
+            assert.equal(api.whole(x), Number(Number.isInteger(x)))
+            const p = api.ratio(x)
+            if (e % 113 === 0) saved.push([p, BigInt(sign)*num, den])
+            assert.deepEqual(pair(p), [BigInt(sign)*num, den])
+            assert.equal(api.check_pair(p), x || 0)
+            if (e % 113 !== 0) api.goo_release(p)
+          }
+        }
+      }
+      api.goo_collect()
+      for (const [p, n, d] of saved) {
+        assert.deepEqual(pair(p), [n, d])
+        api.goo_release(p)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const value of [Infinity, -Infinity, NaN]) {
+        assert.equal(api.whole(value), 0)
+        assert.throws(() => api.ratio(value), WebAssembly.RuntimeError)
+      }
+      "#,
+    );
+  }
+}

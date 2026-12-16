@@ -175,12 +175,8 @@ impl Evaluator<'_> {
           (op, a, b) => apply(op.primitive().ok_or_else(invalid)?, a, Some(b))?,
         }
       }
-      E::Field(base, field) if matches!(field.value.as_str(), "real" | "imag") => {
-        let op = if field.value == "real" {
-          Operation::Real
-        } else {
-          Operation::Imag
-        };
+      E::Field(base, field) => {
+        let op = crate::primitives::numeric_field(&field.value).ok_or_else(invalid)?;
         apply(op, self.expression(base, live, None)?, None)?
       }
       E::NamedCall(call) => {

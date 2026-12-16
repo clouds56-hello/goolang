@@ -166,7 +166,7 @@ fn partition(raw: &[u8], sep: &[u8], reverse: bool) -> Option<u32> {
     return None;
   }
   let search = if reverse { memmem::rfind } else { memmem::find };
-  Some(heap::split_tuple(match search(raw, sep) {
+  Some(heap::buffer_tuple(match search(raw, sep) {
     Some(pos) => [&raw[..pos], sep, &raw[pos + sep.len()..]],
     None if reverse => [&[], &[], raw],
     None => [raw, &[], &[]],

@@ -262,16 +262,16 @@ pub(crate) fn buffer(bytes: &[u8]) -> u32 {
 
 #[cfg(feature = "primitives")]
 pub(crate) fn split_list(parts: &[&[u8]]) -> u32 {
-  split_fields(parts, true)
+  buffer_fields(parts, true)
 }
 
 #[cfg(feature = "primitives")]
-pub(crate) fn split_tuple(parts: [&[u8]; 3]) -> u32 {
-  split_fields(&parts, false)
+pub(crate) fn buffer_tuple<const N: usize>(parts: [&[u8]; N]) -> u32 {
+  buffer_fields(&parts, false)
 }
 
 #[cfg(feature = "primitives")]
-fn split_fields(parts: &[&[u8]], list: bool) -> u32 {
+fn buffer_fields(parts: &[&[u8]], list: bool) -> u32 {
   // A new field is only reachable after its list or tuple reaches the caller.
   // Reserve the entire batch before registering any of the fields.
   HEAP.with_borrow_mut(|h| {

@@ -27,6 +27,7 @@ impl Builder<'_, '_> {
           | "add"
           | "remove"
           | "range"
+          | "as_integer_ratio"
           | "to_bytes"
           | "bytearray"
           | "memoryview"
@@ -63,6 +64,10 @@ impl Builder<'_, '_> {
       return Ok(self.unit());
     }
     let argc = args.len() + usize::from(prefix.is_some());
+    if name == "as_integer_ratio" {
+      arity(span, argc, 1)?;
+      return self.integer_ratio(prefix, args, span);
+    }
     if name == "to_bytes" {
       return self.write_integer(args, prefix, span);
     }
@@ -111,6 +116,16 @@ impl Builder<'_, '_> {
       };
       if op == Operation::ToBytes {
         return self.build_buffer(a, name == "bytearray", span);
+      }
+      if op == Operation::IsInteger {
+        return match a.ty {
+          Ty::Never => Ok(a),
+          Ty::I32 | Ty::Int | Ty::Float => self.primitive(op, a, None, span),
+          _ => Err(span.error(format!(
+            "`is_integer` requires i32, int or float, found {}",
+            a.ty
+          ))),
+        };
       }
       if matches!(op, Operation::BitLength | Operation::BitCount) {
         match a.ty {
@@ -229,6 +244,29 @@ impl Builder<'_, '_> {
       }
       _ => unreachable!("unknown built-in {name}"),
     }
+  }
+
+  fn integer_ratio(&mut self, prefix: Option<Value>, args: &[Expr], span: Span) -> Result<Value> {
+    let x = match prefix {
+      Some(v) => v,
+      None => self.expr(&args[0], None)?,
+    };
+    let op = match x.ty {
+      Ty::Never => return Ok(x),
+      Ty::I32 | Ty::Int => {
+        let numerator = self.primitive(Operation::Numerator, x, None, span)?.reg;
+        let one = self.op(Op::Scalar(Constant::Int(1.into())));
+        Op::Pack(vec![numerator, one])
+      }
+      Ty::Float => Op::Sequence(Sequence::FloatRatio, vec![x.reg]),
+      _ => {
+        return Err(span.error(format!(
+          "`as_integer_ratio` requires i32, int or float, found {}",
+          x.ty
+        )));
+      }
+    };
+    Ok(self.value(Ty::tuple(vec![Ty::Int, Ty::Int]), op))
   }
 
   pub(super) fn truth(&mut self, value: Value, span: Span) -> Result<Value> {

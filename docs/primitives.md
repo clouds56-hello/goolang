@@ -38,6 +38,29 @@ An ordinary integer literal defaults to `i32` when it fits. Larger literals infe
 
 The [scalar expansion limit](targets.md#resource-behavior) is 16 MiB per arithmetic result, counted buffer or repetition. For example, `1n << 134217728` fails because it needs one more bit. The count itself can be large when the result is small.
 
+### Exact ratios and numeric fields
+
+`is_integer()` answers whether a value is finite and whole. It works on `float`, `int` and `i32`. For the exact fraction stored in a finite value, destructure the pair from `as_integer_ratio()`.
+
+```rust
+fn main() {
+  let (n, d) = 0.1.as_integer_ratio();
+  println(n, d);
+  println((0.1 * 10).is_integer(), n * 10 == d);
+  println((-3.75).as_integer_ratio(), 7.numerator, 7.denominator);
+}
+```
+
+```text
+3602879701896397 36028797018963968
+true false
+(-15, 4) 7 1
+```
+
+Floating-point multiplication rounds `0.1 * 10` to `1.0`. The exact comparison uses two arbitrary-precision integers. The denominator is always positive. Both signs of zero give `(0n, 1n)`. Infinities and NaNs fail the whole-number test and raise a runtime error if you ask for a ratio. Integer values also expose the two `int` components as `numerator` and `denominator`.
+
+On a real number, `.real` and `.conjugate()` preserve the original type and value, including the sign of zero. `.imag` gives zero in that type. The components of a `complex` value are both `float`. See [RFC 0061](../rfcs/0061-integer-ratios.md) and the [sampling example](../examples/sampling.goo).
+
 ### Integer bits and bytes
 
 For `i32` and `int`, `bit_length()` counts the bits needed for the absolute value and `bit_count()` counts the ones. Both return an `i32`. For instance, `(-12).bit_length()` is `4` and `(-12).bit_count()` is `2` because 12 in binary is `1100`. Both methods return zero for zero.

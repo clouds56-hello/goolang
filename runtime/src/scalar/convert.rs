@@ -35,7 +35,8 @@ impl S {
           .to_i32()
           .ok_or("integer outside the i32 range")?,
       ),
-      (ToInt, v) => S::Int(v.into_int()?),
+      (ToInt | Numerator, v) => S::Int(v.into_int()?),
+      (Denominator, _) => S::Int(1.into()),
       (ToFloat, v) => S::float(v.as_float()?),
       (ToComplex, S::Str(s)) => parse_complex(&s)?,
       (ToComplex, v @ S::Complex(..)) => v,
@@ -66,6 +67,13 @@ impl S {
           .ok_or("invalid byte count")?;
         S::Bytes(vec![0; n])
       }
+      (IsInteger, S::I32(_) | S::Int(_)) => S::Bool(true),
+      (IsInteger, S::Float(bits)) => {
+        let value = f64::from_bits(bits);
+        S::Bool(value.is_finite() && value.fract() == 0.0)
+      }
+      (Real | Conjugate, v) if v.kind().real() => v,
+      (Imag, v) if v.kind().real() => v.kind().default_value(),
       (Real, S::Complex(r, _)) => S::Float(r),
       (Imag, S::Complex(_, i)) => S::Float(i),
       (Conjugate, S::Complex(r, i)) => S::complex(f64::from_bits(r), -f64::from_bits(i)),

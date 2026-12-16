@@ -1,0 +1,27 @@
+// Test whether the stored time falls exactly on a frame boundary.
+fn frame_at(seconds: float, fps: int) -> Option<int> {
+  let (n, d) = seconds.as_integer_ratio();
+  let ticks = n * fps;
+  if ticks % d != 0 { return Option::None; }
+  Option::Some(floor_div(ticks, d))
+}
+
+fn main() {
+  for seconds in [0.0, 0.125, 0.5, 1.25] {
+    println(seconds, frame_at(seconds, 24));
+  }
+  // Multiplication in binary64 can round to a whole number.
+  println((0.1 * 10).is_integer(), frame_at(0.1, 10));
+}
+
+#[test]
+fn exact_times_can_be_negative() {
+  assert(frame_at(-0.25, 24) == Option::Some(-6n));
+  assert(frame_at(-0.0, 24) == Option::Some(0n));
+}
+
+#[test]
+fn distinguish_rounded_and_exact_times() {
+  assert(frame_at(0.1, 10) == Option::None);
+  assert(frame_at(0.5, 10) == Option::Some(5n));
+}

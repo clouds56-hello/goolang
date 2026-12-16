@@ -1252,3 +1252,36 @@ tracemalloc.stop()
 "#,
   );
 }
+
+#[test]
+fn numeric_ratios_match_all_binary64_exponents_and_both_signs() {
+  check_import(
+    include_str!("fixtures/ratios.goo"),
+    r#"
+import gc, math, struct
+for exponent in range(2048):
+  for fraction in [0, 1, (1 << 51) - 1, 1 << 51, (1 << 52) - 1]:
+    for sign in [0, 1]:
+      bits = ((sign << 63) | (exponent << 52) | fraction).to_bytes(8, "big")
+      x, = struct.unpack(">d", bits)
+      assert m.whole(x) is x.is_integer()
+      real, imag, conjugate = m.components(x)
+      assert struct.pack(">d", real) == struct.pack(">d", conjugate) == bits
+      assert struct.pack(">d", imag) == bytes(8)
+      if not math.isfinite(x):
+        try:
+          m.ratio(x)
+          raise AssertionError("expected invalid ratio")
+        except (ValueError, OverflowError):
+          pass
+        continue
+      pair = m.ratio(x)
+      assert type(pair) is tuple and all(type(n) is int for n in pair)
+      assert pair == x.as_integer_ratio() and m.check_pair(pair) == x
+huge = -(1 << 9000) + 1
+pair = m.integer_pair(huge)
+gc.collect()
+assert pair == (huge, 1)
+"#,
+  );
+}

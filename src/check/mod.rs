@@ -333,6 +333,16 @@ impl<'p, 'a> Builder<'p, 'a> {
       .transpose()?;
     let operation = Primitive::new(op, lhs, rhs);
     let ty = operation.result().ok_or_else(invalid)?;
+    // The operand has run already. Real inputs can reuse the original
+    // register for identity operations, even for very large integers.
+    match op {
+      Operation::Real | Operation::Conjugate if lhs.real() => return Ok(a),
+      Operation::Imag if lhs.real() => return Ok(self.literal(lhs.default_value())),
+      Operation::Numerator if a.ty == Ty::Int => return Ok(a),
+      Operation::Denominator => return Ok(self.literal(Constant::Int(1.into()))),
+      Operation::IsInteger if lhs.integer() => return Ok(self.value(Ty::Bool, Op::Bool(true))),
+      _ => {}
+    }
     Ok(self.value(ty.into(), Op::Apply(operation, a.reg, b.map(|v| v.reg))))
   }
 

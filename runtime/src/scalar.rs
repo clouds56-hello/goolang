@@ -101,6 +101,9 @@ opcodes!(Operation {
   CaseFold,
   BitLength,
   BitCount,
+  IsInteger,
+  Numerator,
+  Denominator,
 });
 
 impl Operation {
@@ -194,7 +197,10 @@ impl Primitive {
         Chr if x.integer() => Str,
         op if op.case_name().is_some() && (x == Str || (op != CaseFold && x == Bytes)) => x,
         Real | Imag if x == Complex => Float,
-        Conjugate if x == Complex => Complex,
+        Real | Imag if x.real() => x,
+        Conjugate if x.numeric() => x,
+        IsInteger if x.real() => Bool,
+        Numerator | Denominator if x.integer() => Int,
         op if op.character_test().is_some_and(|test| test.accepts(x)) => Bool,
         _ => return None,
       });
@@ -489,6 +495,7 @@ opcodes!(Sequence {
   SliceList,
   RangeText,
   Utf8Size,
+  FloatRatio,
 });
 
 impl Sequence {

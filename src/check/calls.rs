@@ -329,7 +329,7 @@ impl Builder<'_, '_> {
     // The first formal supplies context even when the callee is a
     // function value. Run its code after the piped expression.
     let (callee_code, f) = if let (Some(value), E::Field(_, name)) = (evaluated, &callee.value) {
-      (vec![], self.field_value(value, name)?)
+      (vec![], self.select_member(value, name, &[])?)
     } else if prefix.is_some() {
       self.region(|b| b.expr(written, None))?
     } else {

@@ -43,6 +43,16 @@ impl Unary {
   }
 }
 
+pub(crate) fn numeric_field(name: &str) -> Option<Operation> {
+  match name {
+    "real" => Some(Operation::Real),
+    "imag" => Some(Operation::Imag),
+    "numerator" => Some(Operation::Numerator),
+    "denominator" => Some(Operation::Denominator),
+    _ => None,
+  }
+}
+
 pub(crate) fn ordering(name: &str) -> bool {
   matches!(name, "sorted" | "sorted_by") || extremum(name).is_some()
 }
@@ -73,6 +83,7 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
     "hex" => Hex,
     "bit_length" => BitLength,
     "bit_count" => BitCount,
+    "is_integer" => IsInteger,
     "ord" => Ord,
     "chr" => Chr,
     "upper" => Upper,

@@ -79,6 +79,13 @@ pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32) -> Option<u32> {
       };
       return super::store(super::S::Str(text));
     }
+    FloatRatio => {
+      let value = f64::from_bits(super::words(a));
+      let (n, d) = num_rational::BigRational::from_float(value)?.into_raw();
+      // A boxed int uses the same layout as a byte string. Register
+      // the pair and both fields together before collection can run.
+      heap::buffer_tuple([&n.to_signed_bytes_le(), &d.to_signed_bytes_le()])
+    }
     Utf8Size => len,
     Start => load(a + 4),
     Stop => load(a + 8),

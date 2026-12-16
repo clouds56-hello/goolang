@@ -365,6 +365,13 @@ impl Builder {
         self.load(source);
         self.asm.op(Call, 1);
       }
+      FloatRatio => {
+        self.callable(|f| {
+          f.load(source);
+          f.attr("as_integer_ratio");
+        });
+        self.asm.op(Call, 0);
+      }
       Utf8Size => self.utf8_size(source),
       Range => {
         self.global("$range", true);
@@ -590,9 +597,14 @@ impl Builder {
         }
         self.asm.op(Call, 1 + u32::from(b.is_some()));
       }
-      Real | Imag => {
+      Real | Imag | Numerator | Denominator => {
         self.load(a);
-        self.attr(if op == Real { "real" } else { "imag" });
+        self.attr(match op {
+          Real => "real",
+          Imag => "imag",
+          Numerator => "numerator",
+          _ => "denominator",
+        });
       }
       Contains => {
         self.callable(|f| {
@@ -603,7 +615,7 @@ impl Builder {
         self.asm.op(Call, 1);
       }
       Hex => self.format_hex(TextSource::Bytes, &[a]),
-      Conjugate | Encode | Decode | BitLength | BitCount => {
+      Conjugate | Encode | Decode | BitLength | BitCount | IsInteger => {
         self.callable(|f| {
           f.load(a);
           f.attr(match op {
@@ -611,6 +623,7 @@ impl Builder {
             Decode => "decode",
             BitLength => "bit_length",
             BitCount => "bit_count",
+            IsInteger => "is_integer",
             _ => "conjugate",
           });
         });
