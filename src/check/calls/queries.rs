@@ -57,7 +57,7 @@ impl Builder<'_, '_> {
       _ => None,
     };
     let input = if let Some(ty) = self.outcome_hint(&name.value, first, args.first(), expected) {
-      Input::Value(self.lower_expr(first, Some(&ty), false)?)
+      Input::Value(self.lower_expr(first, Hint::Value(Some(&ty)), false)?)
     } else {
       // Pass a known callback input through the same path as the result
       // context, including into a zip, a reversal or a nested empty list.
@@ -68,7 +68,7 @@ impl Builder<'_, '_> {
           [arg],
         ) if hint.is_none() => self.callback_input(arg),
         ("try_collect", []) => context::collected_item(expected),
-        ("try_fold", [_, step]) => self.reducer_input(step, 1),
+        ("fold" | "try_fold", [_, step]) => self.reducer_input(step, 1),
         _ => None,
       };
       self.input(first, hint.or(typed.as_ref()))?
@@ -172,7 +172,11 @@ impl Builder<'_, '_> {
       }
       "any" | "all" => self.quantify(name, rows, args.first(), span),
       "fold" => {
-        let init = self.expr(&args[0], None)?;
+        let seed_hint = self.reducer_input(&args[1], 0);
+        let seed_ty = seed_hint
+          .as_ref()
+          .or_else(|| expected.filter(|ty| !matches!(ty, Ty::Union(_))));
+        let init = self.expr(&args[0], seed_ty)?;
         let (func, _) = self.callback(
           &args[1],
           &[init.ty.clone(), elem.clone()],

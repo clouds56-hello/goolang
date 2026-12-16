@@ -51,7 +51,7 @@ impl Generated {
       for i in initializer.inputs.clone() {
         b.param(sig.bindings[i], sig.params[i].clone());
       }
-      let value = b.expr_at(expr, Some(result), true)?;
+      let value = b.expr_at(expr, Hint::Value(Some(result)), true)?;
       if value.ty != Ty::Never {
         b.emit(Inst::Return(value.reg));
       }

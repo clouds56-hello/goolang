@@ -303,27 +303,20 @@ impl Builder<'_, '_> {
     &mut self,
     params: &[(Ident, Option<Type>)],
     body: &Expr,
-    expected: Option<&Ty>,
+    hint: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
-    let (hints, ret) = match expected {
-      Some(Ty::Function(ts, ret)) => (Some(ts.as_slice()), Some(ret.as_ref().clone())),
-      _ => (None, None),
+    let ret = match hint {
+      Hint::Value(Some(Ty::Function(types, result))) => {
+        arity(span, params.len(), types.len())?;
+        Some(result.as_ref().clone())
+      }
+      Hint::Callback(types, result) => {
+        arity(span, params.len(), types.len())?;
+        result.cloned()
+      }
+      _ => None,
     };
-    self.lift(params, body, hints, ret, span)
-  }
-
-  fn lift(
-    &mut self,
-    params: &[(Ident, Option<Type>)],
-    body: &Expr,
-    hints: Option<&[Ty]>,
-    ret: Option<Ty>,
-    span: Span,
-  ) -> Result<Value> {
-    if let Some(types) = hints {
-      arity(span, params.len(), types.len())?;
-    }
     unique(
       params
         .iter()
@@ -333,7 +326,11 @@ impl Builder<'_, '_> {
     )?;
     let mut types = Vec::new();
     for (i, (name, annotation)) in params.iter().enumerate() {
-      let expected = hints.map(|ts| &ts[i]);
+      let expected = match hint {
+        Hint::Value(Some(Ty::Function(types, _))) => Some(&types[i]),
+        Hint::Callback(types, _) => types[i].as_ref(),
+        _ => None,
+      };
       let ty = if let Some(ty) = annotation {
         self.ty(ty)?
       } else if let Some(ty) = expected {
@@ -364,7 +361,7 @@ impl Builder<'_, '_> {
         outer: true,
       });
     }
-    let value = b.expr_at(body, ret.as_ref(), ret.is_some())?;
+    let value = b.expr_at(body, Hint::Value(ret.as_ref()), ret.is_some())?;
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
     }

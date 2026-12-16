@@ -53,8 +53,8 @@ fn evaluation_preserves_factory_effects_snapshots_and_early_propagation() {
       println(probe([1, 2, -1, 99]), probe([2, 3]));
       println([mark(Option::None), mark(Option::Some(1))].try_collect());
       let mut k = 4;
-      println([k, 2].try_map({ k += 1; (n: i32) => Option::Some(n + k) }), k);
-      println([k].try_fold(k, { k += 1; (a: i32, b: i32) => Option::Some(a * 100 + b * 10 + k) }), k);
+      println([k, 2].try_map({ k += 1; n => Option::Some(n + k) }), k);
+      println([k].try_fold(k, { k += 1; (a, b) => Option::Some(a * 100 + b * 10 + k) }), k);
     }
     "#,
     concat!(

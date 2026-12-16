@@ -2158,3 +2158,144 @@ fn only_the_two_prelude_enums_support_fallible_iteration() {
     );
   }
 }
+
+#[test]
+fn partial_callback_errors_point_at_the_offending_parameter_or_value() {
+  for (body, message, token) in [
+    (
+      "choose(1, (n, s) => n + s.len(), \"abc\");",
+      "cannot infer the type of `s`",
+      "s",
+    ),
+    (
+      "choose(1, (n: str, s: str) => n.len() + s.len(), \"abc\");",
+      "expected i32, found str",
+      "n",
+    ),
+    (
+      "choose(1, (n, s: str) => n + s.len(), 3);",
+      "expected str, found i32",
+      "3",
+    ),
+    (
+      "choose(1, n => n, 3);",
+      "expected 2 arguments, found 1",
+      "n => n",
+    ),
+    (
+      "choose(1, (n, n: str) => n, \"abc\");",
+      "duplicate lambda parameter `n`",
+      "n",
+    ),
+    (
+      "fixed(0, n => n+1, 1);",
+      "cannot infer the type of `n`",
+      "n",
+    ),
+    (
+      "fixed(0, (n: i32) => true, 1);",
+      "expected i32, found bool",
+      "true",
+    ),
+    (
+      "fixed(0, (n: i32) => { return \"bad\"; }, 1);",
+      "expected i32, found str",
+      "\"bad\"",
+    ),
+  ] {
+    let src = format!(
+      "fn choose<A, B, C>(a: A, f: (A, B) => C, b: B) -> C {{ f(a, b) }}
+      fn fixed<A, B>(val: B, f: (A) => B, a: A) -> B {{ f(a) }}
+      fn main() {{ {body} }}"
+    );
+    let pkg = Package::single(&src);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+    assert_eq!(&src[err.span.start..err.span.end], token, "{body}");
+  }
+}
+
+#[test]
+fn partial_callback_context_stays_on_the_value_paths() {
+  for (body, message) in [
+    (
+      "[1].map({ let f = n => n; x => x + 1 });",
+      "cannot infer the type of `n`",
+    ),
+    (
+      "[1].map(if (n => true)(1) { x => x } else { y => y });",
+      "cannot infer the type of `n`",
+    ),
+    (
+      "[1].map(match 1 { 1 if (n => true)(1) => x => x, _ => x => x });",
+      "cannot infer the type of `n`",
+    ),
+    (
+      "[1].map({ let t = { n => n }; x => x });",
+      "cannot infer the type of `n`",
+    ),
+    (
+      "[1].map({ x => y => x + y });",
+      "cannot infer the type of `y`",
+    ),
+    (
+      "[1].map(if true { x => x });",
+      "cannot infer the type of `x`",
+    ),
+    (
+      "let f = match 1 { 0 => x => x, _ => (x: i32) => x };",
+      "cannot infer the type of `x`",
+    ),
+    ("[1].map({ x => x + 1; });", "cannot infer the type of `x`"),
+    (
+      "[1].map(if true { x => x } else { x => true });",
+      "expected i32, found bool",
+    ),
+    (
+      "[1].map(if true { x => x } else { (x, y) => x });",
+      "expected 1 argument, found 2",
+    ),
+    (
+      "[1].map(if true { return; } else { () => 3 });",
+      "expected 1 argument, found 0",
+    ),
+    (
+      "[1].map(match true { true => x => x, false => n => \"s\" });",
+      "expected i32, found str",
+    ),
+    (
+      "[1].map({ n => { return n; } });",
+      "inferred result needs a tail expression",
+    ),
+    (
+      "[1].map({ n => Option::Some(Option::Some(n)?) });",
+      "`?` requires",
+    ),
+    (
+      "[].map({ let f = (n: str) => n; y => y });",
+      "cannot infer the element type",
+    ),
+    (
+      "[].map(if true { (x: str) => x.len() } else { (x: i32) => x });",
+      "expected str, found i32",
+    ),
+    (
+      "[].map({ let f = (n: i32) => n; f });",
+      "cannot infer the element type",
+    ),
+    (
+      "[1].map(if true { x => x } else { 3 });",
+      "expected (i32) => i32, found i32",
+    ),
+    (
+      "let g = [1].map({ let bonus = 5; n => n + bonus }); println(bonus);",
+      "unknown name `bonus`",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}

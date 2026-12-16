@@ -156,7 +156,12 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn scaled() -> Count { adjusted(total()) + adjusted(n: BASE, f: score_count) }",
     "fn score_count(n: Count) -> Count { score(n) }",
     "fn compute<T, U>(input: T, change: (T) => U) -> U { change(input) }",
-    "pub fn computed() -> Count { compute(change: x => score(x), input: LABEL) }",
+    r#"pub fn computed() -> Count {
+      compute(change: {
+        let offset = BASE - 6;
+        if offset > 0 { x => score(x) + offset } else { x => score(x) }
+      }, input: LABEL)
+    }"#,
     "pub fn recent() -> [(str, Count)] { LABEL.zip(multiples()).reversed() }",
     "pub fn numbered() -> [(Count, (str, Count))] { LABEL.zip(multiples()).enumerate(BASE) }",
   ];
@@ -361,5 +366,29 @@ fn word_defaults_and_redundant_arguments_have_the_same_artifacts() {
   let omitted = build("");
   for (i, (a, b)) in omitted.iter().zip(build(", 3, true")).enumerate() {
     assert!(*a == b, "unexpected difference in artifact {i}");
+  }
+}
+
+#[test]
+fn explicit_and_inferred_callback_parameters_emit_identical_artifacts() {
+  let build = |i32_type: &str| {
+    let source = format!(
+      "fn apply<T, U>(input: T, f: (T) => U) -> U {{ f(input) }}
+      fn select<A, B, C>(a: A, f: (A, B) => C, b: B) -> C {{ f(a, b) }}
+      pub fn sample(n: i32) -> i32 {{
+        let xs = [n].map({{ let delta = 2; (x{i32_type}) => x + delta }});
+        let y = apply(f: match n {{
+          1 => (x{i32_type}) => -x,
+          _ => (x{i32_type}) => x,
+        }}, input: xs[0]);
+        select(y, (x{i32_type}, flag: bool) => if flag {{ x }} else {{ n }}, true)
+      }}
+      fn main() {{ println(sample(40)); }}
+      #[test] fn answer() {{ assert(sample(40) == 42 && sample(1) == -3); }}"
+    );
+    artifacts(&Package::single(source), &["answer"])
+  };
+  for (i, (a, b)) in build(": i32").into_iter().zip(build("")).enumerate() {
+    assert!(a == b, "unexpected difference in artifact {i}");
   }
 }

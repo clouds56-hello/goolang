@@ -1262,3 +1262,32 @@ fn fallible_operations_keep_the_result_and_release_abandoned_prefixes() {
     );
   }
 }
+
+#[test]
+fn selected_callbacks_keep_block_and_iteration_captures_after_collection() {
+  let bytes = binary(include_str!("fixtures/callbacks.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const forward = api.steps(20000, 10, 0)
+      const backward = api.steps(20000, -5, 1)
+      api.goo_collect()
+      for (let i = 0; i < 20000; i++) {
+        assert.equal(api.compute(forward, i, 3 * i), 11 + 4 * i)
+        assert.equal(api.compute(backward, i, 3 * i), -4 - 2 * i)
+      }
+      api.goo_release(forward)
+      api.goo_collect()
+      assert.equal(api.compute(backward, 19000, 17), 18979)
+      api.goo_release(backward)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

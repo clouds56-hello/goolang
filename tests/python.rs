@@ -811,3 +811,24 @@ assert m.labels(2147483647, 4) == (1, (4, "stop4"))
 "#,
   );
 }
+
+#[test]
+fn selected_callbacks_keep_block_and_iteration_captures_after_collection() {
+  check_import(
+    include_str!("fixtures/callbacks.goo"),
+    r#"
+import gc
+
+assert m.steps(0, 0, False) == []
+forward = m.steps(20000, 10, False)
+backward = m.steps(20000, -5, True)
+gc.collect()
+for i in range(20000):
+  assert m.compute(forward, i, 3 * i) == 11 + 4 * i
+  assert m.compute(backward, i, 3 * i) == -4 - 2 * i
+del forward
+gc.collect()
+assert m.compute(backward, 19000, 17) == 18979
+"#,
+  );
+}

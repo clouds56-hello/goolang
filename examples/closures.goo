@@ -4,13 +4,24 @@ fn add(n: i32) -> (i32) => i32 {
   x => x + n
 }
 
+fn labels(words: [str], from_end: bool) -> [(str, str)] {
+  let rows = words.filter(w => w.len() > 0).map(if from_end {
+    word => (word, word[word.len() - 1])
+  } else {
+    word => (word, word[0])
+  });
+  rows
+}
+
 fn main() {
   let step = add(4);
   let twice_i32 = twice::<i32>;
   println(twice_i32(34, step));
 
   let words = ["sun", "moon", "星"];
-  for word in words.filter(w => w.len() < 4) {
-    println(word, word[0]);
+  let short = words.filter(w => w.len() < 4);
+  for (word, initial) in labels(short, false) {
+    println(word, initial);
   }
+  assert(labels(["", "sun", "月🌙"], true) == [("sun", "n"), ("月🌙", "🌙")]);
 }

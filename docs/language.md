@@ -412,6 +412,11 @@ fn main() {
     |> filter(n => n % 2 == 0)
     |> map(step);
   let total = values.fold(0, (acc, n) => acc + n);
+  let gaps = values.map({
+    let largest = values.max().unwrap_or(0);
+    n => largest - n
+  });
+  assert(gaps == [2, 0]);
   println(total, values.all(x => x > 0));
   assert(values.all() && !any(b"\0\0"));
   assert(values.sum(0n) == 12n);
@@ -425,7 +430,11 @@ fn main() {
 fn add(n: i32) -> (i32) => i32 { x => x + n }
 ```
 
-A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `?` inside a lambda requires a known result type. A nongeneric function with a single signature may be passed by name. A generic function can be passed as `identity::<int>`. The number of explicit parameters must select one signature for a function value. An overloaded call can also use its value arguments to select a signature.
+A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `?` inside a lambda requires a known result type.
+
+In `values.map({ ... })`, the block computes `largest` once. The list gives `n` its type even though the lambda comes after a local declaration. The same rule applies to the result of each `if` branch and `match` arm. Only the selected branch creates a callback. A generic call can also supply some parameter types and leave others for you to annotate. See [RFC 0046](../rfcs/0046-callback-context.md) for an example with `(n, text: str) => n + text.len()`.
+
+A nongeneric function with a single signature may be passed by name. A generic function can be passed as `identity::<int>`. The number of explicit parameters must select one signature for a function value. An overloaded call can also use its value arguments to select a signature.
 
 | Call | Behavior |
 | --- | --- |

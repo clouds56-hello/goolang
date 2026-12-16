@@ -1,0 +1,18 @@
+type Step = (i32) => i32;
+
+pub fn steps(count: i32, offset: i32, reverse: bool) -> [Step] {
+  let mut adjustment = offset;
+  let result = range(count).map({
+    adjustment += 1;
+    let data = [adjustment];
+    if reverse {
+      i => (x: i32) => data[0] + i - x
+    } else {
+      i => (x: i32) => data[0] + i + x
+    }
+  });
+  adjustment = 0;
+  result
+}
+
+pub fn compute(items: [Step], i: i32, x: i32) -> i32 { items[i](x) }

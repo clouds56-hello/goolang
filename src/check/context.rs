@@ -3,6 +3,31 @@
 
 use super::*;
 
+/// A complete type can constrain any expression. A partially known callback
+/// only constrains lambdas on result paths. It is never a Goolang type.
+#[derive(Clone, Copy)]
+pub(super) enum Hint<'a> {
+  Value(Option<&'a Ty>),
+  Callback(&'a [Option<Ty>], Option<&'a Ty>),
+}
+
+impl<'a> Hint<'a> {
+  pub(super) fn known(self) -> Option<&'a Ty> {
+    match self {
+      Self::Value(ty) => ty,
+      Self::Callback(..) => None,
+    }
+  }
+
+  /// After one branch produces a value, the others must match it.
+  pub(super) fn or(self, other: Option<&'a Ty>) -> Self {
+    match (self, other) {
+      (Self::Value(Some(_)), _) | (_, None) => self,
+      (_, ty) => Self::Value(ty),
+    }
+  }
+}
+
 /// Never let the ordering of union tags pick a type. The caller can return
 /// a borrowed member or the substitutions inferred from a matching template.
 pub(super) fn unique<'a, T>(

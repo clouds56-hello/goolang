@@ -22,6 +22,7 @@ use crate::{
   syntax::*,
   types::{Ty, TypeSize},
 };
+use context::Hint;
 use generated::Generated;
 use goo_runtime::{Operation, Primitive, Sequence};
 use std::collections::BTreeMap;
@@ -75,7 +76,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
     for (name, ty) in sig.bindings.iter().zip(&sig.params) {
       b.param(name, ty.clone());
     }
-    let value = b.block(sig.body, Some(&sig.result), true)?;
+    let value = b.block(sig.body, Hint::Value(Some(&sig.result)), true)?;
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
     }
@@ -335,26 +336,31 @@ impl<'p, 'a> Builder<'p, 'a> {
   }
 
   fn expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Result<Value> {
-    self.expr_at(expr, expected, false)
+    self.expr_at(expr, Hint::Value(expected), false)
   }
 
   // Only propagate tail position through expressions that forward the
   // enclosing function's result without doing any additional work.
-  fn expr_at(&mut self, expr: &Expr, expected: Option<&Ty>, tail: bool) -> Result<Value> {
-    let hint = context::literal(&expr.value, expected);
-    let fields = if hint.is_none() {
+  fn expr_at(&mut self, expr: &Expr, expected: Hint<'_>, tail: bool) -> Result<Value> {
+    let literal = context::literal(&expr.value, expected.known());
+    let fields = if literal.is_none() {
       self.shared_fields(expr)
     } else {
       None
     };
-    let value = self.lower_expr(expr, hint.or(fields.as_ref()), tail)?;
-    self.coerce(value, expected, expr.span)
+    let hint = match expected {
+      Hint::Value(_) => Hint::Value(literal.or(fields.as_ref())),
+      partial => partial,
+    };
+    let value = self.lower_expr(expr, hint, tail)?;
+    self.coerce(value, expected.known(), expr.span)
   }
 
   // Integer hints choose a literal width. Enforce the target type only at
   // the boundary of the expression, so mixed operands retain their types.
-  fn lower_expr(&mut self, expr: &Expr, expected: Option<&Ty>, tail: bool) -> Result<Value> {
+  fn lower_expr(&mut self, expr: &Expr, hint: Hint<'_>, tail: bool) -> Result<Value> {
     use ExprKind as E;
+    let expected = hint.known();
     let span = expr.span;
     let value = match &expr.value {
       E::Int(n) => self.literal(integer(*n, expected, span)?),
@@ -380,7 +386,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       {
         self.construct_collection("dict", None, None, expected, span)?
       }
-      E::Block(block) => self.block(block, expected, tail)?,
+      E::Block(block) => self.block(block, hint, tail)?,
       E::Unary(Unary::Neg, e)
         if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
       {
@@ -388,7 +394,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       E::Unary(op, e) => {
         if let Some(operation) = op.primitive() {
-          let inner = self.lower_expr(e, operand_hint(e, expected), false)?;
+          let inner = self.lower_expr(e, Hint::Value(operand_hint(e, expected)), false)?;
           if inner.ty == Ty::I32 {
             self.value(Ty::I32, Op::Unary(*op, inner.reg))
           } else {
@@ -409,13 +415,13 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs)?,
       E::Binary(op, lhs, rhs) => {
-        let a = self.lower_expr(lhs, operand_hint(lhs, expected), false)?;
-        let b = self.lower_expr(rhs, operand_hint(rhs, expected), false)?;
+        let a = self.lower_expr(lhs, Hint::Value(operand_hint(lhs, expected)), false)?;
+        let b = self.lower_expr(rhs, Hint::Value(operand_hint(rhs, expected)), false)?;
         self.binary(*op, a, b, span)?
       }
-      E::Lambda(params, body) => self.lambda(params, body, expected, span)?,
-      E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), expected, tail)?,
-      E::Match(subject, arms) => self.match_expr(subject, arms, expected, tail)?,
+      E::Lambda(params, body) => self.lambda(params, body, hint, span)?,
+      E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail)?,
+      E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail)?,
       E::Is(e, ty) => self.is_type(e, ty)?.0,
       E::Try(inner) => self.propagate(inner, span)?,
       E::Variant(name, variant) => self.variant(name, variant, &[], expected, span)?,

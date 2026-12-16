@@ -25,7 +25,7 @@ impl Builder<'_, '_> {
     let input = if explicit {
       // Preserve literal context without coercing an unrelated record
       // receiver before resolving a possible callable field.
-      Input::Value(self.lower_expr(first, expected, false)?)
+      Input::Value(self.lower_expr(first, Hint::Value(expected), false)?)
     } else {
       let hint = context::iterable_element(expected, selection.is_some());
       self.input(first, hint)?

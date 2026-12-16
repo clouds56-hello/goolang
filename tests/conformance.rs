@@ -655,3 +655,6 @@ mod defaults;
 
 #[path = "conformance/fallible.rs"]
 mod fallible;
+
+#[path = "conformance/callbacks.rs"]
+mod callbacks;

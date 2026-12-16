@@ -19,12 +19,7 @@ impl TestedCondition<'_> {
 }
 
 impl Builder<'_, '_> {
-  pub(super) fn block(
-    &mut self,
-    block: &Block,
-    expected: Option<&Ty>,
-    tail: bool,
-  ) -> Result<Value> {
+  pub(super) fn block(&mut self, block: &Block, expected: Hint<'_>, tail: bool) -> Result<Value> {
     let saved = self.vars.clone();
     let mut diverges = false;
     for stmt in &block.stmts {
@@ -42,7 +37,7 @@ impl Builder<'_, '_> {
       Value::never()
     } else {
       let unit = self.unit();
-      self.coerce(unit, expected, block.span)?
+      self.coerce(unit, expected.known(), block.span)?
     };
     self.vars = saved;
     Ok(result)
@@ -61,7 +56,7 @@ impl Builder<'_, '_> {
       }
       StmtKind::LetElse(pattern, init, otherwise) => {
         let (success, pending) = self.pattern_condition(pattern, init)?;
-        let (failure, value) = self.region(|b| b.block(otherwise, None, false))?;
+        let (failure, value) = self.region(|b| b.block(otherwise, Hint::Value(None), false))?;
         if value.ty != Ty::Never {
           return Err(
             otherwise
@@ -118,7 +113,7 @@ impl Builder<'_, '_> {
             .error("a lambda with inferred result needs a tail expression")
         })?;
         let val = if let Some(e) = expr {
-          self.expr_at(e, Some(&ty), true)?
+          self.expr_at(e, Hint::Value(Some(&ty)), true)?
         } else {
           let unit = self.unit();
           self.coerce(unit, Some(&ty), stmt.span)?
@@ -152,13 +147,13 @@ impl Builder<'_, '_> {
           if let Some(bindings) = pending {
             bindings.bind(b);
           }
-          b.block(body, Some(&Ty::Unit), false)?;
+          b.block(body, Hint::Value(Some(&Ty::Unit)), false)?;
           Ok(())
         })?;
       }
       StmtKind::For(iteration, body) => {
         self.for_binding(iteration, |b| {
-          b.block(body, Some(&Ty::Unit), false)?;
+          b.block(body, Hint::Value(Some(&Ty::Unit)), false)?;
           Ok(())
         })?;
       }
@@ -299,11 +294,11 @@ impl Builder<'_, '_> {
     cond: &Condition,
     yes: &Block,
     no: Option<&Expr>,
-    expected: Option<&Ty>,
+    expected: Hint<'_>,
     tail: bool,
   ) -> Result<Value> {
     let mut condition = self.test_condition(cond)?;
-    let hint = if expected.is_none()
+    let hint = if matches!(expected, Hint::Value(None))
       && let Some(other) = no
     {
       let mut yes_names = condition
@@ -339,7 +334,7 @@ impl Builder<'_, '_> {
       let value = b.block(
         yes,
         if no.is_none() {
-          Some(&Ty::Unit)
+          Hint::Value(Some(&Ty::Unit))
         } else {
           expected
         },

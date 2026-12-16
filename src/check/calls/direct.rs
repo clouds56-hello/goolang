@@ -289,17 +289,18 @@ impl Builder<'_, '_> {
       .map(|t| substitute(t, bound, arg.span))
       .transpose()?
       .flatten();
-    // Earlier arguments can fix all lambda inputs before the callback's
-    // result is known. Preserve that context and infer the result normally.
+    // Substitute each position independently. One unknown parameter or
+    // result must not discard information about the rest of the signature.
     let value = if ty.is_none()
-      && let Some(Ty::Function(inputs, _)) = formal
-      && let ExprKind::Lambda(params, body) = &arg.value
+      && let Some(Ty::Function(inputs, result)) = formal
     {
-      let inputs = inputs
+      let mut inputs = inputs
         .iter()
         .map(|t| substitute(t, bound, arg.span))
-        .collect::<Result<Option<Vec<_>>>>()?;
-      self.lift(params, body, inputs.as_deref(), None, arg.span)?
+        .collect::<Result<Vec<_>>>()?;
+      self.complete_callback_inputs(arg, &mut inputs);
+      let result = substitute(result, bound, arg.span)?;
+      self.expr_at(arg, Hint::Callback(&inputs, result.as_ref()), false)?
     } else {
       self.expr(arg, ty.as_ref())?
     };

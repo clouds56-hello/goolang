@@ -140,6 +140,12 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       assert(s == Status::Ready(p) && Status::Empty != s);
       assert(copy::<Wrap<int>>(p) in [p]);
       assert(project(change: item => item.data, value: p) == n);
+      assert(project(change: if n > 0 {
+        let extra = 1n;
+        item => item.data + extra
+      } else {
+        item => item.data
+      }, value: p) == n + 1);
       assert(pack(n: n) == p);
       assert(pack::<int>(n, () => 3).data == 3n);
       let OFFSET = 50;

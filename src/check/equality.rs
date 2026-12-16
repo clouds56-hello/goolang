@@ -89,7 +89,7 @@ impl Builder<'_, '_> {
         | Ty::Union(_)
     )
     .then_some(other);
-    self.lower_expr(expr, hint, false)
+    self.lower_expr(expr, Hint::Value(hint), false)
   }
 
   pub(super) fn structural_equality(

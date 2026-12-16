@@ -221,15 +221,11 @@ impl Builder<'_, '_> {
     params: &[Ty],
     ret: Option<Ty>,
   ) -> Result<(Reg, Ty)> {
-    let value = if let ExprKind::Lambda(names, body) = &expr.value {
-      self.lift(names, body, Some(params), ret.clone(), expr.span)?
+    let value = if let Some(result) = &ret {
+      self.expr(expr, Some(&Ty::function(params.to_vec(), result.clone())))?
     } else {
-      // A block, conditional or match can produce a lambda after evaluating
-      // other code. Forward a complete function type into those branches.
-      let hint = ret
-        .as_ref()
-        .map(|ty| Ty::function(params.to_vec(), ty.clone()));
-      self.expr(expr, hint.as_ref())?
+      let inputs = params.iter().cloned().map(Some).collect::<Vec<_>>();
+      self.expr_at(expr, Hint::Callback(&inputs, None), false)?
     };
     if let Ty::Function(args, result) = &value.ty
       && args == params

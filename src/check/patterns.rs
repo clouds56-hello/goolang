@@ -446,11 +446,11 @@ impl Builder<'_, '_> {
     &mut self,
     expr: &Expr,
     arms: &[Arm],
-    expected: Option<&Ty>,
+    expected: Hint<'_>,
     tail: bool,
   ) -> Result<Value> {
     let (subject_ty, subject) = self.pattern_subject(expr)?;
-    let hint = if expected.is_none() && arms.len() > 1 {
+    let hint = if matches!(expected, Hint::Value(None)) && arms.len() > 1 {
       related::Preview::new(self).related(arms, |preview, arm| {
         let plan = self
           .check_pattern(&[], &subject_ty, &arm.pattern, true)
