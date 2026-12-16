@@ -4,6 +4,7 @@ use crate::{resolve::unique, types::format_types};
 
 mod builtins;
 mod direct;
+mod fallible;
 mod ordering;
 mod outcomes;
 mod queries;

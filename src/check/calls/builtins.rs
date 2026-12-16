@@ -224,7 +224,12 @@ impl Builder<'_, '_> {
     let value = if let ExprKind::Lambda(names, body) = &expr.value {
       self.lift(names, body, Some(params), ret.clone(), expr.span)?
     } else {
-      self.expr(expr, None)?
+      // A block, conditional or match can produce a lambda after evaluating
+      // other code. Forward a complete function type into those branches.
+      let hint = ret
+        .as_ref()
+        .map(|ty| Ty::function(params.to_vec(), ty.clone()));
+      self.expr(expr, hint.as_ref())?
     };
     if let Ty::Function(args, result) = &value.ty
       && args == params

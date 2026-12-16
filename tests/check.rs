@@ -2022,3 +2022,139 @@ fn reordered_generic_calls_limit_type_preview_and_accept_explicit_types() {
     "fn keep<T>(x: T, y: (T) => T) -> T {{ y(x) }} fn main() {{ println({input}); }}"
   ));
 }
+
+#[test]
+fn fallible_iteration_checks_signatures_even_without_rows() {
+  for (body, message) in [
+    ("[1].try_map();", "expected 2 arguments, found 1"),
+    (
+      "[1].try_map(n=>n+1);",
+      "`try_map` needs a callback returning Option or Result, found i32",
+    ),
+    (
+      "[1].try_map((n:str)=>Option::Some(n));",
+      "expected str, found i32",
+    ),
+    ("[1].try_map(7);", "expected (i32) => _, found i32"),
+    (
+      "[1].try_collect();",
+      "`try_collect` needs Option or Result items, found i32",
+    ),
+    (
+      "try_collect([Option::Some(3)],4);",
+      "expected 1 argument, found 2",
+    ),
+    ("try_collect([]);", "cannot infer the element type"),
+    (
+      "[Option::None].try_collect();",
+      "cannot infer all type arguments",
+    ),
+    ("[1].try_fold(0);", "expected 3 arguments, found 2"),
+    (
+      "[1].try_fold(0, n=>Option::Some(n));",
+      "expected 2 arguments, found 1",
+    ),
+    (
+      "[1].try_fold(0, (a,n)=>a+n);",
+      "`try_fold` needs a step returning Option<i32> or Result<i32, _>, found i32",
+    ),
+    (
+      "[1].try_fold(0,(a,n)=>Option::Some(true));",
+      "expected i32, found bool",
+    ),
+    (
+      "[1].try_fold(0,(a,n)=>Option::<bool>::Some(true));",
+      "expected Option<i32>, found Option<bool>",
+    ),
+    (
+      "[1].try_fold(0,(a:bool,n:i32)=>Option::Some(a));",
+      "expected bool, found i32",
+    ),
+    (
+      "let v: Result<i32, str> = [1].try_fold(0,(a,b)=>Option::Some(a));",
+      "expected Result<i32, str>, found Option<i32>",
+    ),
+    (
+      "let x: Option<str> = [1].try_map(n=>Option::Some(n));",
+      "expected Option<str>, found Option<[i32]>",
+    ),
+    (
+      "let x: Result<[i32], str> = [1].try_map(n=>Result::Err(1));",
+      "expected str, found i32",
+    ),
+    (
+      "let x: Option<[bool]> = [Result::<bool,str>::Ok(true)].try_collect();",
+      "expected Option<bool>, found Result<bool, str>",
+    ),
+    (
+      "let x: Result<[bool], str> = [Option::Some(false)].try_collect();",
+      "expected Result<bool, str>, found Option<bool>",
+    ),
+    (
+      "let x: Option<[str]> = [].try_map(n=>Option::Some(\"s\"));",
+      "cannot infer the element type",
+    ),
+    (
+      "[].try_fold(1, (a, b)=>Option::Some(a));",
+      "cannot infer the element type",
+    ),
+    (
+      "[].try_fold(1, (a, b:i32) => true);",
+      "`try_fold` needs a step",
+    ),
+    (
+      "[1].try_map(x=>None);",
+      "`try_map` needs a callback returning Option or Result, found None",
+    ),
+    (
+      "[1].try_map(n=>Result::Ok(n));",
+      "cannot infer all type arguments",
+    ),
+    (
+      "Option::Some(3).try_map(n=>Option::Some(n));",
+      "expected a sequence, found Option<i32>",
+    ),
+    (
+      "zip([1], [2]).try_collect();",
+      "`try_collect` needs Option or Result items, found (i32, i32)",
+    ),
+    (
+      "[1].try_map(convert: x=>Option::Some(x));",
+      "named arguments require a declared function",
+    ),
+    (
+      "[1].try_fold::<i32>(0,(a,n)=>Option::Some(a));",
+      "`try_fold` does not take type arguments",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn only_the_two_prelude_enums_support_fallible_iteration() {
+  for (body, message) in [
+    (
+      "[Look::Some(0), Look::None].try_collect();",
+      "needs Option or Result items",
+    ),
+    (
+      "[1].try_map(n => Look::Some(n));",
+      "needs a callback returning Option or Result",
+    ),
+    (
+      "[1].try_fold(0, (a, n) => Look::Some(a+n));",
+      "needs a step returning Option<i32> or Result<i32, _>",
+    ),
+  ] {
+    let pkg = Package::single(format!(
+      "enum Look {{ Some(i32), None }} fn unused() {{ {body} }}"
+    ));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+}

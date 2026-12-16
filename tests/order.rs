@@ -75,6 +75,13 @@ fn permuting_declarations_preserves_every_artifact() {
       let outcomes = [Result::Err(LABEL), Result::Ok(total())];
       outcomes
     }"#,
+    "pub fn stock(labels: [str]) -> Option<[int]> {
+      labels.try_map(key => inventory().get(key))
+    }",
+    "pub fn allocated(counts: [Checked<Count>]) -> Checked<Count> {
+      counts.try_fold(0, (n, next) => Checked::Ok(n + next?))
+    }",
+    "pub fn batch(items: [Checked<Count>]) -> Checked<[Count]> { items.try_collect() }",
     "pub fn first_available(labels: [str]) -> Option<int> {
       let entries = inventory();
       labels.find_map(label => entries.get(label))

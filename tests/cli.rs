@@ -355,10 +355,15 @@ fn library_and_rfc_tests() {
     "traffic.goo",
     "routes.goo",
     "history.goo",
+    "records.goo",
+    "roster.goo",
+    "settings.goo",
     "invoice",
   ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));
   }
+  assert!(success(&examples, &["test", "decimal"]).contains("3 passed, 0 failed"));
+  assert!(success(&examples, &["test", "invoice/packages/billing"]).contains("1 passed, 0 failed"));
   both(&examples, "patterns.goo", "readings 2 total 42\n");
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
@@ -396,6 +401,7 @@ fn readme_and_language_guide_examples() {
     "7 10\n",
     "12 true\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",
+    "Option::Some([3, 5, 3])\nOption::None\nOption::Some(11)\nOption::Some([0, 2])\n",
     "Ticket { title: \"梨\", count: 3 }\nfirst = Option::Some(Ticket { title: \"梨\", count: 3 })\nOption::None\n",
     "too short\n5\n",
     "value 7\nnegative\n",

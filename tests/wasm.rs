@@ -1201,3 +1201,64 @@ fn default_initializers_keep_host_arity_and_allocate_independent_managed_values(
     );
   }
 }
+
+#[test]
+fn fallible_operations_keep_the_result_and_release_abandoned_prefixes() {
+  let bytes = binary(include_str!("fixtures/fallible.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const checkError = (result, i, value) => {
+        api.goo_collect()
+        assert.equal(word(result), 1)
+        const pair = word(result + 4)
+        assert.equal(word(pair), i)
+        assert.equal(text(word(pair + 4)), "stop" + value)
+        assert.equal(api.goo_live(), 3)
+        api.goo_release(result)
+        api.goo_collect()
+        assert.equal(api.goo_live(), 0)
+      }
+      const before = api.memory.buffer.byteLength
+      const n = 2147483647
+      checkError(api.labels(n, 4), 4, 4)
+      checkError(api.total(n, 3), 3, n - 4)
+      assert(api.memory.buffer.byteLength - before < 1024 * 1024)
+      checkError(api.labels(20001, 20000), 20000, 20000)
+      const rows = api.labels(20000, -1)
+      api.goo_collect()
+      assert.equal(word(rows), 0)
+      const items = word(rows + 4)
+      assert.equal(word(items), 20000)
+      assert.equal(api.goo_live(), 40002)
+      for (let i = 0; i < 20000; i++) {
+        const pair = word(items + 4 + 4*i)
+        assert.equal(word(pair), i)
+        assert.equal(text(word(pair + 4)), "item" + i)
+      }
+      api.goo_release(rows)
+      for (const stop of [-1, 0, 32767]) {
+        const result = api.collect_rows(32768, stop)
+        api.goo_collect()
+        assert.equal(word(result), stop < 0 ? 0 : 1)
+        assert.equal(api.goo_live(), stop < 0 ? 2 : 1)
+        if (stop < 0) {
+          const list = word(result + 4)
+          assert.equal(word(list), 32768)
+          for (let i = 0; i < 32768; i++) assert.equal(word(list + 4 + 4*i), i)
+        }
+        api.goo_release(result)
+        api.goo_collect()
+        assert.equal(api.goo_live(), 0)
+      }
+      "#,
+    );
+  }
+}

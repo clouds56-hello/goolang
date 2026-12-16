@@ -441,6 +441,9 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | `find_map(xs, f)` | First `Some` returned by `f`, or a missing option |
 | `filter_map(xs, f)` | A list of all the present values returned by `f`, in order |
 | `fold(xs, initial, step)` | Left fold with `step(accumulator, element)` |
+| `try_map(xs, convert)` | Collect successful conversions or return the first missing value or error |
+| `try_collect(xs)` | Turn a sequence of options or results into a single option or result containing a list |
+| `try_fold(xs, initial, step)` | Stop a left fold when a step returns `None` or `Err` |
 | `any(xs)`, `all(xs)` | Test each item's `bool` value. Stop once the answer is known |
 | `any(xs, pred)`, `all(xs, pred)` | Test each item with a predicate, stopping at the first decisive result |
 | `sum(xs)`, `sum(xs, start)` | Add the numeric items in input order using an optional starting value |
@@ -490,6 +493,28 @@ Bo is the first person with a recorded vote count, at position `1`. A vote count
 On text, `"a海".find("海")` searches for a substring and gives `1`. The predicate call `"a海".find_first(ch => ch != "a")` gives `Option::Some("海")`. The [settings example](../examples/settings.goo) shows searching a list of configuration sources. See [RFC 0042](../rfcs/0042-iterable-search.md).
 
 A typed callback parameter can give an input literal its element type, as in `[].position((x: int) => x > 0n)`. It can also reach through `zip` or `reversed`. An expected output can type a lambda result, as in `let blocks: [bytearray] = [1].map(n => b"goo");`. Existing values keep their types.
+
+### Stopping on a missing value or error
+
+Use `try_map` when every item must succeed. It accepts a callback returning `Option<T>` or `Result<T, E>`. The first `Option::None` or `Result::Err(error)` ends the traversal. On success the result contains the list of converted items.
+
+```rust
+fn main() {
+  let prices = {"tea": 3, "cake": 5};
+  let order = ["tea", "cake", "tea"];
+  println(order.try_map(name => prices.get(name)));
+  println(["tea", "mint"].try_map(name => prices.get(name)));
+  let total: Option<i32> = order.try_fold(0, (sum, name) => {
+    Option::Some(sum + prices.get(name)?)
+  });
+  println(total);
+  println([Option::Some(0), Option::Some(2)].try_collect());
+}
+```
+
+With `try_fold`, the first parameter is the running total and the second is the current item. Its success type must match the starting value. The annotation on `total` gives `?` the return type of the callback. An empty fold succeeds with its starting value.
+
+Use `try_collect` on options or results you already have. A preceding `map` runs to completion before `try_collect` starts. To stop the converter itself, use `try_map`. To drop missing items and keep going, use `filter_map`. The [decimal parser](../examples/decimal/src/main.goo) checks each digit and returns the first parsing error in a batch. [RFC 0045](../rfcs/0045-fallible-iteration.md) includes an execution trace.
 
 ### Displaying records and variants
 

@@ -1,6 +1,6 @@
 # RFC 0045 · Stopping iteration on a missing value or an error
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Generic data and propagation](0004-generic-data.md), [direct queries](0036-direct-queries.md), [chaining outcomes](0041-outcome-chains.md), [search and projection](0042-iterable-search.md)
 
@@ -79,3 +79,9 @@ The new names are available as built-ins without reserving keywords. Existing de
 ## Verification
 
 Run the guide and compare with explicit loops on both targets. Cover empty inputs, false and nested values, aliases, callback construction, effects, failures, traps and early propagation. Test contextual typing, invalid declarations and calls, package relocation and shadowing. Check very long direct traversals and retain large successful results and error payloads across collection on the hosts.
+
+## Decision and evidence
+
+Keep the three operations distinct. A callback's effects make the stopping point observable. The checker passes a complete expected function type through a block, a conditional or a match when the operation determines it. A fold can use its initial value to supply the success part of a missing option or a result error.
+
+The [execution suite](../tests/conformance/fallible.rs) checks the guide, traces, callbacks, aliases, traps, nested values and huge ranges. The [checker tests](../tests/check.rs) reject incorrect callbacks and similarly shaped user enums. The [host fixture](../tests/fixtures/fallible.goo) checks native [CPython results](../tests/python.rs) and [Wasm memory](../tests/wasm.rs), including the release of a 20,000-row prefix on error. The [decimal example](../examples/decimal/src/main.goo) uses both `try_fold` and `try_map`.

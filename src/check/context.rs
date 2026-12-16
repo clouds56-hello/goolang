@@ -69,3 +69,15 @@ pub(super) fn iterable_element(expected: Option<&Ty>, optional: bool) -> Option<
     _ => None,
   })
 }
+
+// A collected Option<[T]> or Result<[T], E> supplies the expected type
+// Option<T> or Result<T, E> for one input or one converter result.
+pub(super) fn collected_item(expected: Option<&Ty>) -> Option<Ty> {
+  unique(expected, |ty| {
+    let outcome = ty.outcome()?;
+    let Ty::List(elem) = outcome.success else {
+      return None;
+    };
+    Some(outcome.with_success((**elem).clone()))
+  })
+}

@@ -780,3 +780,34 @@ assert rows == [(i, f"#{i}/{2*i}") for i in range(10, 60010, 3)]
 "##,
   );
 }
+
+#[test]
+fn fallible_operations_return_native_successes_and_the_first_failure() {
+  check_import(
+    include_str!("fixtures/fallible.goo"),
+    r#"
+import gc
+
+for n in range(24):
+  for stop in range(-1, n + 2):
+    items = [(1,) if i == stop else (0, i) for i in range(n)]
+    if 0 <= stop < n:
+      assert m.labels(n, stop) == (1, (stop, f"stop{stop}"))
+      assert m.total(n, stop) == (1, (stop, f"stop{n - stop - 1}"))
+      assert m.collect(items) == m.collect_rows(n, stop) == (1,)
+    else:
+      assert m.labels(n, stop) == (0, [(i, f"item{i}") for i in range(n)])
+      assert m.total(n, stop) == (0, n * (n - 1))
+      assert m.collect(items) == m.collect_rows(n, stop) == (0, list(range(n)))
+
+rows = m.labels(20000, -1)
+error = m.labels(20001, 20000)
+early = m.total(2147483647, 3)
+gc.collect()
+assert rows == (0, [(i, f"item{i}") for i in range(20000)])
+assert error == (1, (20000, "stop20000"))
+assert early == (1, (3, "stop2147483643"))
+assert m.labels(2147483647, 4) == (1, (4, "stop4"))
+"#,
+  );
+}

@@ -9,15 +9,17 @@ fn parse(input: str) -> Parsed<i32> {
   if input.len() == 0 {
     return Parsed::Err(ParseError::Empty);
   }
-  let mut value = 0;
-  for ch in input {
+  input.try_fold(0, (value, ch) => {
     let next = digit(ch)?;
     if value > (2147483647 - next) / 10 {
       return Parsed::Err(ParseError::Overflow);
     }
-    value = value * 10 + next;
-  }
-  Parsed::Ok(value)
+    Parsed::Ok(value * 10 + next)
+  })
+}
+
+fn parse_all(inputs: [str]) -> Parsed<[i32]> {
+  inputs.try_map(parse)
 }
 
 fn digit(ch: str) -> Parsed<i32> {

@@ -8,12 +8,11 @@ use goo_runtime::Kind;
 impl Builder<'_, '_> {
   pub(in crate::check) fn query_arity(name: &str) -> Option<(usize, usize)> {
     match name {
-      "len" | "first" | "last" => Some((1, 1)),
+      "len" | "first" | "last" | "try_collect" => Some((1, 1)),
       "sum" | "any" | "all" => Some((1, 2)),
-      "get" | "take" | "drop" | "find_first" | "position" | "find_map" | "filter_map" => {
-        Some((2, 2))
-      }
-      "fold" => Some((3, 3)),
+      "get" | "take" | "drop" | "find_first" | "position" | "find_map" | "filter_map"
+      | "try_map" => Some((2, 2)),
+      "fold" | "try_fold" => Some((3, 3)),
       _ => Self::outcome_arity(name).map(|count| (count, count)),
     }
   }
@@ -64,9 +63,12 @@ impl Builder<'_, '_> {
       // context, including into a zip, a reversal or a nested empty list.
       let typed = match (name.value.as_str(), args) {
         (
-          "map" | "filter" | "find_first" | "position" | "find_map" | "filter_map" | "any" | "all",
+          "map" | "filter" | "try_map" | "find_first" | "position" | "find_map" | "filter_map"
+          | "any" | "all",
           [arg],
         ) if hint.is_none() => self.callback_input(arg),
+        ("try_collect", []) => context::collected_item(expected),
+        ("try_fold", [_, step]) => self.reducer_input(step, 1),
         _ => None,
       };
       self.input(first, hint.or(typed.as_ref()))?
@@ -133,6 +135,8 @@ impl Builder<'_, '_> {
       "find_first" | "position" | "find_map" | "filter_map" => {
         self.search_rows(name, rows, &args[0], expected)
       }
+      "try_map" | "try_collect" => self.try_collect_rows(rows, args.first(), expected, span),
+      "try_fold" => self.try_fold_rows(rows, &args[0], &args[1], expected),
       "map" | "filter" => {
         let predicate = name == "filter";
         let (func, out) = self.callback(

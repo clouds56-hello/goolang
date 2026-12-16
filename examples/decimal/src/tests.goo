@@ -11,3 +11,11 @@ fn explain_failures() {
   assert(parse("12茶3").map_err(describe) == Result::Err("invalid digit 茶"));
   assert(parse("7").map_err(describe) == Result::Ok(7));
 }
+
+#[test]
+fn batch_stops_at_first_error() {
+  assert(parse_all([]) == Parsed::Ok([]));
+  assert(parse_all(["3", "042", "5"]) == Parsed::Ok([3, 42, 5]));
+  assert(parse_all(["3", "x", ""]) == Parsed::Err(ParseError::Invalid("x")));
+  assert(parse_all(["", "7x"]) == Parsed::Err(ParseError::Empty));
+}

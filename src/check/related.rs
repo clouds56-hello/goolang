@@ -319,8 +319,20 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(match name.value.as_str() {
       "any" | "all" => Ty::Bool,
       "position" => Ty::option(Ty::I32),
-      "filter" | "map" | "find_first" | "filter_map" | "find_map" => {
+      "filter" | "map" | "find_first" | "filter_map" | "find_map" | "try_map" => {
         self.projection(&name.value, elem, rest.first()?, locals)?
+      }
+      "try_collect" => {
+        let out = elem.outcome()?;
+        out.with_success(Ty::list(out.success.clone()))
+      }
+      "try_fold" => {
+        let [start, step] = rest else {
+          return None;
+        };
+        let seed = self.expr(start, locals)?;
+        let result = self.callback_with_inputs(step, &[&seed, &elem], locals?)?;
+        result.outcome()?.with_success(seed)
       }
       "fold" => self.expr(rest.first()?, locals)?,
       "sum" => {

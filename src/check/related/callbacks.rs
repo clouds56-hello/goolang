@@ -10,35 +10,57 @@ impl Preview<'_, '_, '_> {
     parameter: Option<&Ty>,
     scope: &Scope<'_>,
   ) -> Option<Ty> {
+    self.callback_with_inputs(callback, parameter.as_slice(), scope)
+  }
+
+  pub(super) fn callback_with_inputs(
+    &mut self,
+    callback: &Expr,
+    inputs: &[&Ty],
+    scope: &Scope<'_>,
+  ) -> Option<Ty> {
     if let ExprKind::Lambda(params, body) = &callback.value {
-      self.remaining = self.remaining.checked_sub(scope.len())?;
+      if params.len() != inputs.len() {
+        return None;
+      }
+      self.remaining = self.remaining.checked_sub(scope.len() + inputs.len())?;
       let mut locals = scope.clone();
-      match (params.as_slice(), parameter) {
-        ([], None) => {}
-        ([(name, _)], Some(ty)) => {
+      for ((name, _), &ty) in params.iter().zip(inputs) {
+        if name.value != "_" {
           locals.insert(&name.value, ty);
         }
-        _ => return None,
       }
       return self.expr(body, Some(&locals));
     }
-    if let Ty::Function(_, ret) = self.expr(callback, Some(scope))? {
+    if let Ty::Function(args, ret) = self.expr(callback, Some(scope))?
+      && args.len() == inputs.len()
+    {
       return Some(*ret);
     }
     None
   }
 
   pub(super) fn callback_parameter(&mut self, arg: &Expr, scope: &Scope<'_>) -> Option<Ty> {
+    self.parameter_at(arg, scope, 1, 0)
+  }
+
+  fn parameter_at(
+    &mut self,
+    arg: &Expr,
+    scope: &Scope<'_>,
+    arity: usize,
+    index: usize,
+  ) -> Option<Ty> {
     if let ExprKind::Lambda(params, _) = &arg.value {
-      let [(_, Some(annotation))] = params.as_slice() else {
+      if params.len() != arity {
         return None;
-      };
-      return self.builder.ty(annotation).ok();
+      }
+      return self.builder.ty(params[index].1.as_ref()?).ok();
     }
     let Ty::Function(mut args, _) = self.expr(arg, Some(scope))? else {
       return None;
     };
-    if args.len() == 1 { args.pop() } else { None }
+    (args.len() == arity).then(|| args.swap_remove(index))
   }
 
   pub(super) fn projection(
@@ -57,6 +79,11 @@ impl Preview<'_, '_, '_> {
       "find_first" => Ty::option(elem),
       "filter" => Ty::list(elem),
       "map" => Ty::list(self.callback_result(arg, Some(&elem), locals?)?),
+      "try_map" => {
+        let result = self.callback_result(arg, Some(&elem), locals?)?;
+        let out = result.outcome()?;
+        out.with_success(Ty::list(out.success.clone()))
+      }
       "filter_map" | "find_map" => {
         let result = self.callback_result(arg, Some(&elem), locals?)?;
         let outcome = result.outcome()?;
@@ -75,6 +102,24 @@ impl Preview<'_, '_, '_> {
 }
 
 impl Builder<'_, '_> {
+  pub(in crate::check) fn reducer_input(&self, step: &Expr, index: usize) -> Option<Ty> {
+    let mut preview = Preview::new(self);
+    let ty = preview.parameter_at(step, &Scope::new(), 2, index)?;
+    preview.valid(ty)
+  }
+
+  // A fold always preserves its accumulator type. If a lambda's return
+  // expression reveals the wrapper, use the seed to fill its success type.
+  pub(in crate::check) fn reducer_hint(&self, step: &Expr, seed: &Ty, elem: &Ty) -> Option<Ty> {
+    if !matches!(step.value, ExprKind::Lambda(..)) {
+      return None;
+    }
+    let mut preview = Preview::new(self);
+    let result = preview.callback_with_inputs(step, &[seed, elem], &Scope::new())?;
+    let ty = result.outcome()?.with_success(seed.clone());
+    preview.valid(ty)
+  }
+
   pub(in crate::check) fn callback_input(&self, arg: &Expr) -> Option<Ty> {
     let mut preview = Preview::new(self);
     let ty = preview.callback_parameter(arg, &Scope::new())?;

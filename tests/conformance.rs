@@ -652,3 +652,6 @@ mod named;
 
 #[path = "conformance/defaults.rs"]
 mod defaults;
+
+#[path = "conformance/fallible.rs"]
+mod fallible;

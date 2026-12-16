@@ -1,0 +1,24 @@
+type Checked<T> = Result<T, (i32, str)>;
+
+pub fn labels(n: i32, stop: i32) -> Checked<[(i32, str)]> {
+  range(n).try_map(i => {
+    if i == stop { return Checked::Err((i, f"stop{i}")); }
+    Checked::Ok((i, f"item{i}"))
+  })
+}
+
+pub fn total(n: i32, stop: i32) -> Checked<i32> {
+  zip(range(n), range(n)).reversed().enumerate().try_fold(0, (sum, item) => {
+    let (i, (a, b)) = item;
+    if i == stop { return Checked::Err((i, f"stop{b}")); }
+    Checked::Ok(sum + a + b)
+  })
+}
+
+pub fn collect(items: [Option<i32>]) -> Option<[i32]> {
+  items.try_collect()
+}
+
+pub fn collect_rows(n: i32, stop: i32) -> Option<[i32]> {
+  range(n).map(i => if i == stop { Option::None } else { Option::Some(i) }).try_collect()
+}
