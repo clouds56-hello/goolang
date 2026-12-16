@@ -1,0 +1,149 @@
+use goolang::{Package, Source, ir::Program};
+
+fn check(source: &str) -> Program {
+    let pkg = Package::single(source);
+    pkg.check()
+        .unwrap_or_else(|e| panic!("{}\n{source}", pkg.render(&e)))
+}
+
+#[test]
+fn check_all_rfc_packages() {
+    for doc in [
+        include_str!("../rfcs/0001-package-compilation.md"),
+        include_str!("../rfcs/0002-language-core.md"),
+        include_str!("../rfcs/0003-targets.md"),
+    ] {
+        let mut pkg = Package::single("");
+        pkg.sources = doc
+            .split("```rust\n")
+            .skip(1)
+            .enumerate()
+            .map(|(i, block)| Source {
+                path: format!("src/part{i}.goo").into(),
+                text: block.split("```").next().unwrap().to_owned(),
+            })
+            .collect();
+        for _ in 0..2 {
+            let code = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+            assert!(code.entry.is_some());
+            pkg.sources.reverse();
+        }
+    }
+}
+
+#[test]
+fn lambdas_generics_and_data() {
+    let p = check(
+        r#"
+        struct Pair { a: i32, b: i32 }
+        enum Step { Done, Move(Pair, i32) }
+        type Num = i32 | bool;
+        fn main() {
+            let n = identity(2);
+            let step = Step::Move(Pair { b: n, a: 1 }, 4);
+            let t = match step {
+                Step::Done => (0, false),
+                Step::Move(p, d) if d > 0 => (p.a + p.b + d, true),
+                Step::Move(_, _) => (-1, false),
+            };
+            let mut xs: [Num] = [t.0, t.1];
+            xs = xs.append(false);
+            let plus: (i32) => i32 = x => x + n;
+            let ys = xs.map(x => if x is bool { if x { 1 } else { 0 } } else { plus(x) });
+            let ok = ys.filter(x => x > 0).any(x => x == 9);
+            assert(ok && apply(5, plus) == 7);
+        }
+        fn identity<T>(v: T) -> T { v }
+        fn apply<T>(v: T, f: (T) => T) -> T { f(v) }
+    "#,
+    );
+    assert_eq!(p.functions.len(), 7);
+}
+
+#[test]
+fn loop_control_and_early_returns() {
+    check(
+        r#"
+        pub fn count(n: i32) -> i32 {
+            if n < 0 { return 0; }
+            let mut acc = 0;
+            for i in 1..=n {
+                if i % 2 == 0 { continue; }
+                acc += i;
+            }
+            while acc > 100 {
+                acc -= 10;
+                if acc == 90 { break; }
+            }
+            for ch in "héllo" { acc += ch.len(); }
+            if acc > 0 { return acc; } else { return 0; }
+        }
+    "#,
+    );
+}
+
+#[test]
+fn reject_errors_in_unused_functions_and_local_scopes() {
+    let cases = [
+        (
+            "fn main() {} fn hidden() -> i32 { true }",
+            "expected i32, found bool",
+        ),
+        ("fn f() { let x = y; let y = 1; }", "unknown name"),
+        ("fn f() { let x = 0; x = 1; }", "immutable"),
+        ("fn f() { let mut x = 0; x = true; }", "expected i32"),
+        ("fn f() { if 1 { } }", "expected bool"),
+        ("fn f() { break; }", "outside a loop"),
+        ("fn f() { return; let later = 2; }", "unreachable"),
+        ("fn f() { let xs = []; }", "empty list"),
+        ("fn f() { let xs = [1, false]; }", "expected i32"),
+        ("fn f() { let x = 2147483648; }", "outside the i32 range"),
+        ("fn f() { let fun = x => x; }", "cannot infer"),
+        (
+            "fn f() { let xs = [1].filter(x => x + 1); }",
+            "expected bool",
+        ),
+        (
+            "fn f() { let mut m = 0; let f = (x: i32) => { m += x; }; }",
+            "immutable",
+        ),
+        (
+            "fn f(b: bool) -> i32 { match b { true => 1 } }",
+            "non-exhaustive",
+        ),
+        (
+            "fn f(b: bool) { match b { _ => (), true => () } }",
+            "unreachable match",
+        ),
+        (
+            "enum E { A, B } fn f(e: E) { match e { E::A => (), E::B if true => () } }",
+            "E::B",
+        ),
+        ("enum E { A(i32) } fn f() { E::A(); }", "variant fields"),
+        (
+            "type U = i32 | str; fn f(x: U) { match x { n: bool => (), _ => () } }",
+            "not a member",
+        ),
+        ("struct P { x: i32 } fn f() { P {}; }", "missing field"),
+        ("fn f() { let xs = (1, true); xs.2; }", "no field"),
+        ("fn f() { fncall(1); }", "unknown function"),
+        ("fn f() { f(1); }", "expected 0 arguments"),
+        (
+            "multi fn f(x: i32 | str) {} multi fn f(x: i32 | bool) {} fn main() { f(1); }",
+            "ambiguous",
+        ),
+        (
+            "fn f<T>(x: T, y: T) {} fn main() { f(1, true); }",
+            "expected i32",
+        ),
+    ];
+    for (source, needle) in cases {
+        let pkg = Package::single(source);
+        let error = pkg.check().expect_err(source);
+        assert!(
+            error.message.contains(needle),
+            "{source}\n{}",
+            pkg.render(&error)
+        );
+    }
+}

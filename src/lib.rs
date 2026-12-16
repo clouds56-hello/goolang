@@ -12,3 +12,7 @@ pub use parser::parse;
 
 pub mod resolve;
 pub mod types;
+
+mod check;
+pub mod ir;
+pub use check::check;
