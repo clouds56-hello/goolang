@@ -81,3 +81,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0060](0060-integer-bytes.md) | Integer bits and byte order | Implemented |
 | [0061](0061-integer-ratios.md) | Real numbers and exact integer ratios | Implemented |
 | [0062](0062-hex-floats.md) | Hexadecimal floating-point text | Implemented |
+| [0063](0063-integer-bases.md) | Integer bases | Proposed |
