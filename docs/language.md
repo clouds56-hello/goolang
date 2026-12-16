@@ -134,6 +134,10 @@ fn sign(n: i32) -> str {
 }
 ```
 
+Use `let (name, mut count) = pair;` to unpack a tuple. Only `count` can be reassigned. The right side runs once before any of the new names enter scope. Write `(x,)` for a one-element tuple, `()` for unit and `_` to ignore a value. In a loop, `for (key, value) in counts.items() { println(key, value); }` introduces fresh bindings on each iteration.
+
+Struct patterns name fields in any order. In `let Row { key: label, data: (first, _), .. } = row;`, `key` becomes `label` and the tuple in `data` supplies `first`. Use `Row { key, .. }` to keep the original name. List every field or end with `..`. An annotation such as `let (a, b): (int, int) = (1, 2);` applies to the whole value. Bindings in `let` and `for` must always succeed. See the [destructuring guide](../rfcs/0015-destructuring.md) for a complete program.
+
 Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, view, dictionary, set or `range`. A `range` value follows its step in either direction. The inline forms `for i in a..b` and `for i in a..=b` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
@@ -183,7 +187,7 @@ fn main() {
 }
 ```
 
-`match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. A guard runs after binding the pattern. Only unguarded arms count toward exhaustive coverage. For an integer or string use a final binding or `_` to cover the remaining inputs. The checker rejects unreachable arms. Parenthesize a struct literal immediately before a condition's opening brace.
+`match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. Tuples and structs can be unpacked directly or inside selected cases, as in `Option::Some((name, _)) => name`. A guard runs after binding the pattern. Only unguarded arms count toward exhaustive coverage. For an integer or string use a final binding or `_` to cover the remaining inputs. The checker rejects unreachable arms. Parenthesize a struct literal immediately before a condition's opening brace.
 
 ## Unions and overloads
 

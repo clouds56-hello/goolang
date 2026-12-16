@@ -572,3 +572,69 @@ fn annotations_distinguish_byte_literals_from_existing_byte_strings() {
     );
   }
 }
+
+#[test]
+fn destructuring_reports_shape_scope_and_binding_errors() {
+  for (body, expected) in [
+    (
+      "let (a, b) = (1, 2, 3);",
+      "tuple has 3 fields, pattern has 2",
+    ),
+    ("let (a,) = 1;", "expected a tuple, found i32"),
+    ("let () = (1,);", "tuple has 1 field, pattern has 0"),
+    (
+      "let (a, (a, _)) = (1, (2, 3));",
+      "duplicate pattern binding `a`",
+    ),
+    (
+      "let Item { left, left: _, .. } = item;",
+      "duplicate field `left`",
+    ),
+    ("let Item { absent, .. } = item;", "no field `absent`"),
+    (
+      "let Item { left } = item;",
+      "missing field `right` in pattern",
+    ),
+    ("let Flag { left, .. } = item;", "cannot unpack Item<i32>"),
+    ("let Other { .. } = item;", "unknown struct `Other`"),
+    ("let Item { .., left } = item;", "`..` must end"),
+    (
+      "let Item { mut left: a, .. } = item;",
+      "before the new binding",
+    ),
+    ("let mut (a, b) = (1, 2);", "before each mutable name"),
+    (
+      "let Option::Some(x) = Option::Some(1);",
+      "can fail to match",
+    ),
+    ("let (0, y) = (1, 2);", "can fail to match"),
+    ("let (x, mut y) = (1, 2); x = y;", "immutable"),
+    ("for (x, y) in [item] {}", "expected a tuple"),
+    ("for (k, v) in {1: true} {}", "expected a tuple, found i32"),
+    ("for (x, y) in [(1, 2)] {} println(x);", "unknown name `x`"),
+    ("for (x, x) in [(1, 2)] {}", "duplicate pattern binding `x`"),
+    ("for (i,) in 0..2 {}", "expected a tuple, found i32"),
+    (
+      "match Option::Some((1, 2)) { Option::Some((x, x)) => (), _ => () }",
+      "duplicate pattern binding `x`",
+    ),
+  ] {
+    let pkg = Package::single(format!(
+      "struct Item<T> {{ left: T, right: T }}
+      type Flag = Item<bool>;
+      fn f(item: Item<i32>) {{ {body} }}"
+    ));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{body}: expected {expected} in {}",
+      pkg.render(&err)
+    );
+    if expected.starts_with("duplicate") {
+      assert!(err.previous.is_some(), "{body}");
+    }
+    if expected.starts_with("missing") || expected == "can fail to match" {
+      assert!(err.help.is_some(), "{body}");
+    }
+  }
+}

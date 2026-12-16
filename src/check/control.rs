@@ -33,21 +33,13 @@ impl Builder<'_, '_> {
   /// Returns whether control always leaves the surrounding block.
   fn stmt(&mut self, stmt: &Stmt) -> Result<bool> {
     match &stmt.value {
-      StmtKind::Let {
-        mutable,
-        name,
-        ty,
-        init,
-      } => {
+      StmtKind::Let { pattern, ty, init } => {
         let ty = ty.as_ref().map(|t| self.ty(t)).transpose()?;
-        let mut value = self.expr(init, ty.as_ref())?;
+        let value = self.expr(init, ty.as_ref())?;
         if value.ty == Ty::Never {
           return Ok(true);
         }
-        if *mutable {
-          value.reg = self.op(Op::Copy(value.reg));
-        }
-        self.bind(name, value, *mutable);
+        self.bind_pattern(pattern, value)?;
       }
       StmtKind::Assign(name, _, rhs) | StmtKind::AssignIndex(name, _, rhs) => {
         let Some(var) = self.vars.get(&name.value).cloned() else {
@@ -124,7 +116,7 @@ impl Builder<'_, '_> {
         })?;
       }
       StmtKind::For {
-        var,
+        pattern,
         iter,
         end,
         body,
@@ -133,12 +125,12 @@ impl Builder<'_, '_> {
         if let Some((inclusive, end)) = end {
           let begin = self.coerce(value, Some(&Ty::I32), iter.span)?;
           let end = self.expr(end, Some(&Ty::I32))?;
-          self.for_range(var, begin.reg, end.reg, *inclusive, body)?;
+          self.for_range(pattern, begin.reg, end.reg, *inclusive, body)?;
         } else {
           let value = self.iterable(value, iter.span)?;
           let (elem, length) = self.sequence(&value, iter.span)?;
           self.for_elements(&value, elem, length, |b, item| {
-            b.bind(var, item, false);
+            b.bind_pattern(pattern, item)?;
             b.block(body, Some(&Ty::Unit), false)?;
             Ok(())
           })?;
@@ -158,7 +150,7 @@ impl Builder<'_, '_> {
 
   fn for_range(
     &mut self,
-    name: &Ident,
+    pattern: &Pattern,
     start: Reg,
     end: Reg,
     inclusive: bool,
@@ -174,7 +166,7 @@ impl Builder<'_, '_> {
     self.loop_region(|b| {
       b.emit(Inst::If(done, vec![Inst::Break], vec![]));
       let current = b.value(Ty::I32, Op::Copy(next));
-      b.bind(name, current, false);
+      b.bind_pattern(pattern, current)?;
       // Test before the increment for inclusive ranges ending at i32::MAX.
       // Advance before the body so that continue always makes progress.
       if inclusive {

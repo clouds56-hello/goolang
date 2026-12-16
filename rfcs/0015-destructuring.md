@@ -1,6 +1,6 @@
 # RFC 0015 · Destructuring bindings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Expressions and data](0002-language-core.md), [generic data](0004-generic-data.md), [collections](0010-keyed-collections.md)
 
@@ -61,3 +61,7 @@ Existing single-name declarations and match arms keep their meaning. The additio
 ## Verification
 
 Execute the guide, dictionary loops, nested tuples and generic structs on both targets. Check side effects, closure capture, mutable projections, guard scope, discarded fields, alias resolution, package permutations and precise rejection of invalid patterns.
+
+## Decision and evidence
+
+Use one pattern grammar for all three binding sites. Each name controls its own mutability, and omitted fields are explicit. The [execution suite](../tests/conformance/destructuring.rs) covers the example, aliases, closure snapshots and evaluation order. The [checker tests](../tests/check.rs) cover rejection cases and the [order tests](../tests/order.rs) exercise generic fields and dictionary iteration across files.

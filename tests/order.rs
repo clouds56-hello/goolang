@@ -60,6 +60,8 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn number(x: int | None) -> int { match x { None => MAG, v: int => v + MAG } }",
     "type Inventory = dict<str, int>;",
     "pub fn inventory() -> Inventory { {LABEL: MAG, prefix: 0} }",
+    "pub fn inventory_total() -> int { let mut total = 0n; for (_, n) in inventory().items() { total += n; } total }",
+    "pub fn first_label() -> str { let Boxed { value: (label, _) } = Boxed { value: (LABEL, BASE) }; label }",
     "pub fn tags() -> frozenset<str> { frozenset(inventory().keys()) }",
     "pub fn window() -> memoryview { memoryview(bytearray(RAW))[..] }",
     "pub fn steps() -> range { range(BASE, 0, -1) }",

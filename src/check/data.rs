@@ -210,6 +210,10 @@ impl Builder<'_, '_> {
       };
       return self.primitive(op, value, None, name.span);
     }
+    self.project_field(&value, name)
+  }
+
+  pub(super) fn project_field(&mut self, value: &Value, name: &Ident) -> Result<Value> {
     let (i, ty) = match &value.ty {
       Ty::Struct(key, args) => self.env.structs[key]
         .iter()

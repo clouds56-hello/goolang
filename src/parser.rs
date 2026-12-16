@@ -230,21 +230,46 @@ impl<'s> Parser<'s> {
   }
 
   fn ty(&mut self) -> Result<Type> {
+    self.ty_before_arm(false)
+  }
+
+  fn ty_before_arm(&mut self, arm: bool) -> Result<Type> {
     self.nested(|p| {
-      let first = p.type_atom()?;
+      let first = p.type_atom(arm)?;
       if p.text() != "|" {
         return Ok(first);
       }
       let start = first.span;
       let mut members = vec![first];
       while p.eat("|") {
-        members.push(p.type_atom()?);
+        members.push(p.type_atom(arm)?);
       }
       Ok(p.since(start).at(TypeKind::Union(members)))
     })
   }
 
-  fn type_atom(&mut self) -> Result<Type> {
+  // In `pair: (A, B) => ...` this arrow starts the body. A function
+  // annotation such as `f: (A) => B => ...` needs another arm delimiter
+  // or guard after the return type. Inspect tokens without consuming a
+  // shift or comparison operator from the body as a closing type angle.
+  fn return_type_before_arm(&self) -> bool {
+    let mut depth = 0usize;
+    for (i, t) in self.tokens[self.pos + 1..].iter().enumerate() {
+      match t.value.text() {
+        "=>" | "if" if depth == 0 => return i > 0,
+        "(" | "[" | "<" => depth += 1,
+        ")" | "]" | ">" if depth > 0 => depth -= 1,
+        ">>" if depth >= 2 => depth -= 2,
+        "," | "=>" if depth > 0 => (),
+        "|" | "None" => (),
+        word if word.starts_with(is_ident_start) && !KEYWORDS.contains(&word) => (),
+        _ => return false,
+      }
+    }
+    false
+  }
+
+  fn type_atom(&mut self, arm: bool) -> Result<Type> {
     let start = self.span();
     let kind = if self.eat("[") {
       let elem = self.ty()?;
@@ -252,8 +277,9 @@ impl<'s> Parser<'s> {
       TypeKind::List(Box::new(elem))
     } else if self.eat("(") {
       let mut params = self.comma_list(")", Self::ty)?;
-      if self.eat("=>") {
-        TypeKind::Function(params, Box::new(self.ty()?))
+      if self.text() == "=>" && (!arm || self.return_type_before_arm()) {
+        self.pos += 1;
+        TypeKind::Function(params, Box::new(self.ty_before_arm(arm)?))
       } else if params.len() == 1 && self.tokens[self.pos - 2].value.text() != "," {
         return Ok(params.pop().unwrap());
       } else {
@@ -285,8 +311,7 @@ impl<'s> Parser<'s> {
       }
       let stmt_start = self.span();
       let stmt = if self.eat("let") {
-        let mutable = self.eat("mut");
-        let name = self.ident()?;
+        let pattern = self.binding_pattern()?;
         let ty = if self.eat(":") {
           Some(self.ty()?)
         } else {
@@ -295,16 +320,11 @@ impl<'s> Parser<'s> {
         self.expect("=")?;
         let init = self.expr()?;
         self.expect(";")?;
-        StmtKind::Let {
-          mutable,
-          name,
-          ty,
-          init,
-        }
+        StmtKind::Let { pattern, ty, init }
       } else if self.eat("while") {
         StmtKind::While(self.expr_bp(0, false)?, self.block()?)
       } else if self.eat("for") {
-        let var = self.ident()?;
+        let pattern = self.binding_pattern()?;
         self.expect("in")?;
         let iter = self.expr_bp(0, false)?;
         let inclusive = self.eat("..=");
@@ -314,7 +334,7 @@ impl<'s> Parser<'s> {
           None
         };
         StmtKind::For {
-          var,
+          pattern,
           iter,
           end,
           body: self.block()?,
@@ -616,8 +636,45 @@ impl<'s> Parser<'s> {
   }
 
   fn pattern(&mut self) -> Result<Pattern> {
+    let pat = self.binding_pattern()?;
+    if self.eat(":") {
+      let ty = self.ty_before_arm(true)?;
+      return Ok(
+        pat
+          .span
+          .through(ty.span)
+          .at(PatternKind::Typed(Box::new(pat), ty)),
+      );
+    }
+    Ok(pat)
+  }
+
+  fn binding_pattern(&mut self) -> Result<Pattern> {
+    self.nested(Self::pattern_atom)
+  }
+
+  fn pattern_atom(&mut self) -> Result<Pattern> {
     let start = self.span();
     let kind = match self.token().clone() {
+      Token::Text("(") => {
+        self.pos += 1;
+        let mut fields = self.comma_list(")", Self::pattern)?;
+        if fields.len() == 1 && self.tokens[self.pos - 2].value.text() != "," {
+          return Ok(fields.pop().unwrap());
+        }
+        PatternKind::Tuple(fields)
+      }
+      Token::Text("mut") => {
+        self.pos += 1;
+        if self.text() == "(" {
+          return Err(
+            start
+              .error("put `mut` before each mutable name")
+              .help("Use a pattern such as `(mut x, y)`."),
+          );
+        }
+        PatternKind::Bind(self.ident()?, true)
+      }
       Token::Text("-") => {
         self.pos += 1;
         let kind = match self.token().clone() {
@@ -656,15 +713,42 @@ impl<'s> Parser<'s> {
         if self.eat("::") {
           let variant = self.type_or_variant()?;
           let bindings = if self.eat("(") {
-            self.comma_list(")", Self::ident)?
+            self.comma_list(")", Self::pattern)?
           } else {
             Vec::new()
           };
           PatternKind::Variant(name, variant, bindings)
-        } else if self.eat(":") {
-          PatternKind::Typed(name, self.ty()?)
+        } else if self.eat("{") {
+          let mut fields = Vec::new();
+          let mut rest = false;
+          while !self.eat("}") {
+            if self.eat("..") {
+              rest = true;
+              self.eat(",");
+              if !self.eat("}") {
+                return Err(self.span().error("`..` must end the struct pattern"));
+              }
+              break;
+            }
+            let mutable = self.eat("mut");
+            let field = self.ident()?;
+            let pattern = if self.eat(":") {
+              if mutable {
+                return Err(field.span.error("put `mut` before the new binding name"));
+              }
+              self.pattern()?
+            } else {
+              field.span.at(PatternKind::Bind(field.clone(), mutable))
+            };
+            fields.push((field, pattern));
+            if self.eat("}") {
+              break;
+            }
+            self.expect(",")?;
+          }
+          PatternKind::Struct { name, fields, rest }
         } else {
-          PatternKind::Bind(name)
+          PatternKind::Bind(name, false)
         }
       }
     };
@@ -717,6 +801,12 @@ mod tests {
   #[test]
   fn excessive_nesting_reports_a_diagnostic() {
     let code = format!("fn f() {{ {}0{} }}", "(".repeat(1000), ")".repeat(1000));
+    assert!(parse(&code).unwrap_err().message.contains("nesting"));
+    let code = format!(
+      "fn f() {{ let {}x{} = (); }}",
+      "(".repeat(1000),
+      ",)".repeat(1000)
+    );
     assert!(parse(&code).unwrap_err().message.contains("nesting"));
     // No individual chain or parenthesis group reaches the limit here.
     let code = format!(

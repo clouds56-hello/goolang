@@ -546,6 +546,9 @@ mod primitives;
 #[path = "conformance/collections.rs"]
 mod collections;
 
+#[path = "conformance/destructuring.rs"]
+mod destructuring;
+
 #[path = "conformance/display.rs"]
 mod display;
 

@@ -55,8 +55,7 @@ pub struct Block {
 #[derive(Clone, Debug)]
 pub enum StmtKind {
   Let {
-    mutable: bool,
-    name: Ident,
+    pattern: Pattern,
     ty: Option<Type>,
     init: Expr,
   },
@@ -64,7 +63,7 @@ pub enum StmtKind {
   AssignIndex(Ident, Box<Expr>, Expr),
   While(Expr, Block),
   For {
-    var: Ident,
+    pattern: Pattern,
     iter: Expr,
     end: Option<(bool, Expr)>,
     body: Block,
@@ -143,11 +142,17 @@ pub struct Arm {
 
 #[derive(Clone, Debug)]
 pub enum PatternKind {
-  Bind(Ident),
+  Bind(Ident, bool),
+  Tuple(Vec<Pattern>),
+  Struct {
+    name: Ident,
+    fields: Vec<(Ident, Pattern)>,
+    rest: bool,
+  },
   Int(i64),
   Literal(goo_runtime::Scalar),
   Bool(bool),
   Str(String),
-  Variant(Ident, Ident, Vec<Ident>),
-  Typed(Ident, Type),
+  Variant(Ident, Ident, Vec<Pattern>),
+  Typed(Box<Pattern>, Type),
 }

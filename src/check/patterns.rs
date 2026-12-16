@@ -28,15 +28,124 @@ fn literal_case(value: &Constant) -> Case {
 
 struct PatternTest<'a> {
   case: Case,
-  bindings: Vec<(&'a Ident, Ty)>,
+  bindings: Vec<(&'a Pattern, Ty)>,
+}
+
+// Names have to be unique across the entire pattern, even across
+// different fields of a tuple, struct or enum payload.
+fn check_names(pattern: &Pattern) -> Result<()> {
+  fn gather<'a>(pattern: &'a Pattern, names: &mut Vec<&'a Ident>) -> Result<()> {
+    use PatternKind as P;
+    match &pattern.value {
+      P::Bind(name, _) if name.value != "_" => names.push(name),
+      P::Tuple(ps) | P::Variant(_, _, ps) => {
+        for p in ps {
+          gather(p, names)?;
+        }
+      }
+      P::Struct { fields, .. } => {
+        unique(fields.iter().map(|(name, _)| name), "field")?;
+        for (_, p) in fields {
+          gather(p, names)?;
+        }
+      }
+      P::Typed(p, _) => gather(p, names)?,
+      _ => (),
+    }
+    Ok(())
+  }
+  let mut names = vec![];
+  gather(pattern, &mut names)?;
+  unique(names, "pattern binding")
 }
 
 impl Builder<'_, '_> {
+  pub(super) fn bind_pattern(&mut self, pattern: &Pattern, value: Value) -> Result<()> {
+    check_names(pattern)?;
+    self.unpack(pattern, value)
+  }
+
+  // A binding only projects fields guaranteed to exist. Values that
+  // need a tag test are handled by the enclosing match first.
+  fn unpack(&mut self, pattern: &Pattern, mut value: Value) -> Result<()> {
+    use PatternKind as P;
+    match &pattern.value {
+      P::Bind(name, mutable) => {
+        if *mutable {
+          value.reg = self.op(Op::Copy(value.reg));
+        }
+        self.bind(name, value, *mutable);
+      }
+      P::Tuple(patterns) => {
+        let fields = match value.ty {
+          Ty::Tuple(fields) => fields,
+          Ty::Unit => Vec::new(),
+          other => {
+            return Err(
+              pattern
+                .span
+                .error(format!("expected a tuple, found {other}")),
+            );
+          }
+        };
+        if fields.len() != patterns.len() {
+          return Err(pattern.span.error(format!(
+            "tuple has {} {}, pattern has {}",
+            fields.len(),
+            if fields.len() == 1 { "field" } else { "fields" },
+            patterns.len()
+          )));
+        }
+        for (i, (part, ty)) in patterns.iter().zip(fields).enumerate() {
+          let field = self.value(ty, Op::Field(value.reg, i as u32));
+          self.unpack(part, field)?;
+        }
+      }
+      P::Struct { name, fields, rest } => {
+        let Some(template @ Ty::Struct(key, _)) = self.env.types.get(&name.value) else {
+          return Err(name.span.error(format!("unknown struct `{}`", name.value)));
+        };
+        if !crate::types::infer(template, &value.ty, &mut crate::types::Substitution::new()) {
+          return Err(
+            name
+              .span
+              .error(format!("pattern for {template} cannot unpack {}", value.ty)),
+          );
+        }
+        for (field, part) in fields {
+          let projected = self.project_field(&value, field)?;
+          self.unpack(part, projected)?;
+        }
+        if !rest
+          && let Some((missing, _)) = self.env.structs[key]
+            .iter()
+            .find(|(n, _)| !fields.iter().any(|(field, _)| field.value == *n))
+        {
+          return Err(
+            pattern
+              .span
+              .error(format!("missing field `{missing}` in pattern"))
+              .help("Include all fields or end the pattern with `..`."),
+          );
+        }
+      }
+      _ => {
+        return Err(
+          pattern
+            .span
+            .error("this pattern can fail to match")
+            .help("Use a match expression to handle the other cases."),
+        );
+      }
+    }
+    Ok(())
+  }
+
   fn pattern<'a>(&self, subject: &Ty, pattern: &'a Pattern) -> Result<PatternTest<'a>> {
     use PatternKind as P;
     let mut bindings = vec![];
     let case = match &pattern.value {
-      P::Bind(_) => Case::All,
+      P::Bind(..) | P::Tuple(_) | P::Struct { .. } => Case::All,
       P::Int(n) if *subject == Ty::I32 => Case::Int(
         i32::try_from(*n).map_err(|_| pattern.span.error("integer outside the i32 range"))?,
       ),
@@ -65,7 +174,6 @@ impl Builder<'_, '_> {
             variant.value
           )));
         }
-        unique(params.iter().filter(|p| p.value != "_"), "pattern binding")?;
         if let Ty::Enum(_, args) = subject {
           bound.extend(args.iter().cloned().enumerate());
         }
@@ -87,7 +195,7 @@ impl Builder<'_, '_> {
               .error(format!("{member} is not a member of {subject}")),
           );
         };
-        bindings.push((name, member));
+        bindings.push((name.as_ref(), member));
         Case::Tag(i)
       }
       _ => {
@@ -157,6 +265,7 @@ impl Builder<'_, '_> {
     let mut ty = Ty::Never;
     let mut covered = BTreeSet::new();
     for arm in arms {
+      check_names(&arm.pattern)?;
       let test = self.pattern(&subject.ty, &arm.pattern)?;
       if covered.contains(&test.case) || self.missing(&subject.ty, &covered).is_none() {
         return Err(arm.pattern.span.error("unreachable match arm"));
@@ -172,13 +281,16 @@ impl Builder<'_, '_> {
         case
       };
       let (code, arm_ty) = self.region(|b| {
-        if let PatternKind::Bind(name) = &arm.pattern.value {
-          b.bind(name, subject.clone(), false);
+        if matches!(
+          arm.pattern.value,
+          PatternKind::Bind(..) | PatternKind::Tuple(_) | PatternKind::Struct { .. }
+        ) {
+          b.unpack(&arm.pattern, subject.clone())?;
         }
         // Read payloads only after checking the tag.
-        for (i, (name, ty)) in test.bindings.into_iter().enumerate() {
+        for (i, (part, ty)) in test.bindings.into_iter().enumerate() {
           let value = b.value(ty, Op::Field(subject.reg, i as u32 + 1));
-          b.bind(name, value, false);
+          b.unpack(part, value)?;
         }
         let guard = if let Some(e) = &arm.guard {
           Some(b.expr(e, Some(&Ty::Bool))?)

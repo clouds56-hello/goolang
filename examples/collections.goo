@@ -1,8 +1,8 @@
 fn main() {
   let names = ["pear", "lime", "pear", "apple", "pear"];
   let counts = tally(names);
-  for pair in counts.items() {
-    println(pair.0, pair.1);
+  for (name, count) in counts.items() {
+    println(name, count);
   }
   let wanted = frozenset(["pear", "fig", "lime"]);
   for name in wanted - set(counts) {
