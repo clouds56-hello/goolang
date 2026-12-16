@@ -426,6 +426,7 @@ fn readme_and_language_guide_examples() {
     "true true\nfalse true\n",
     "3 0 16\n",
     "3 0\n0\n",
+    "room 18 room 20\nroom 19\n",
     "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",
     "7 10\n",
     "12 true\n",

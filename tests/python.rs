@@ -1147,7 +1147,7 @@ fn associated_functions_only_reach_the_host_through_package_exports() {
     include_str!("fixtures/associated.goo"),
     r#"
 import gc
-for name in ("new", "main", "memory", "Offset::new", "Offset::main", "Offset::memory"):
+for name in ("new", "main", "memory", "adder", "Offset::new", "Offset::main", "Offset::memory", "Offset::adder"):
   assert not hasattr(m, name)
 f = m.offset(8)
 gc.collect()

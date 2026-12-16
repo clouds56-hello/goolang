@@ -32,9 +32,9 @@ impl Builder<'_, '_> {
     };
     if method
       && let Input::Value(base) = &input
-      && let Some(field) = self.callable_field(base, name)
+      && let Some(result) = self.member_call(base, first, name, args, expected, span)?
     {
-      return self.invoke(field, vec![], name.span, None, args, span);
+      return Ok(result);
     }
     let Some((compare, by_key)) = selection else {
       return self.sorted(input, name, rest, span);

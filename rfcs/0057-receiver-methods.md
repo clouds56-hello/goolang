@@ -1,6 +1,6 @@
 # RFC 0057 · Receiver methods
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Package compilation](0001-package-compilation.md), [managed values](0008-managed-values.md), [named arguments](0043-named-arguments.md), [defaults](0044-default-parameters.md), [record updates](0047-record-updates.md), [associated functions](0056-associated-functions.md)
 
@@ -72,3 +72,9 @@ There are no new global keywords. Existing declarations use explicit types for e
 ## Verification
 
 Execute the guide. Cover the evaluation order of receivers, named arguments and defaults. Check generic aliases, unions, byte literals, enum patterns, recursion, callbacks, methods with built-in and package names, callable fields, erroneous signatures, duplicate names, imports and private methods. Compare qualified and dot calls across declaration orders and both backends. Keep a captured receiver alive through host collection.
+
+## Decision and evidence
+
+A bare `self` requests a receiver, and the [parser](../src/parser.rs) supplies its type from the current implementation. [Method selection](../src/check/calls/targets.rs) uses the nominal type and its arguments. The [argument checker](../src/check/calls/direct.rs) keeps the receiver’s register, excludes it from dot-call argument counts in diagnostics and reuses the ordinary overload and default rules. A generic chain can supply type information to an earlier expression without evaluating the receiver during inference.
+
+The [method suite](../tests/conformance/methods.rs) exercises the guide, names shared with built-ins and fields, named arguments, defaults, `?`, capture and tail recursion. [Package tests](../tests/packages.rs) check visibility. The [artifact comparisons](../tests/order.rs) exercise split implementations, relocated dependencies and identical code for dot and qualified calls. The [host fixture](../tests/fixtures/associated.goo) returns a closure that uses `self` after a collection in [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs). The [invoice model](../examples/invoice/packages/model/src/line.goo) supplies a public method to another package.

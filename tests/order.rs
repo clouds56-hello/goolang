@@ -40,6 +40,7 @@ fn permuting_declarations_preserves_every_artifact() {
       fn make(value: T, f: (T) => T = Self::keep) -> Self { Self { value: f(value) } }
     }",
     "impl<U> Boxed<U> { fn keep(value: U) -> U { value } }",
+    "impl<V> Boxed<V> { fn get(self) -> V { self.value } }",
     "impl Reading { fn from(value: Value) -> Self { Self::Present(Boxed::make(value)) } }",
     "struct Labelled<T> { name: str, entries: [T] }",
     "pub fn weighted(rows: [(Boxed<Count>, Count)]) -> Count {
@@ -69,7 +70,11 @@ fn permuting_declarations_preserves_every_artifact() {
     "multi fn score(s: str) -> Score { s.len() }",
     "multi fn score(n: Count) -> Score { n }",
     "fn points(v: Value) -> Score { match v { s: str => score(s), n: Count => score(n) } }",
-    "fn weight(x: Reading) -> Score { match x { Reading::Missing => 0, Reading::Present(b) => points(b.value) } }",
+    "impl Reading {
+      fn weight(self) -> Score {
+        match self { Self::Missing => 0, Self::Present(b) => points(b.get()) }
+      }
+    }",
     r#"pub const LABEL: str = prefix + " " + chr(MOON);"#,
     r#"const MOON: i32 = "🌙".ord();"#,
     "pub fn next_char(s: str) -> str { chr(s.ord() + 1) }",
@@ -86,7 +91,7 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub fn total() -> Score {
       let bonus = BASE;
       let values: [Value] = [1, "ab"];
-      values |> map(v => weight(Reading::from(v)) + bonus) |> sum
+      values |> map(v => Reading::from(v).weight() + bonus) |> sum
     }"#,
     "#[test] fn totals() { assert(total() == 15 && number(None) == MAG && computed() == LABEL.len() && scaled() == 27); }",
     "#[test] fn even_zero() { assert(even(0) && fresh() == Checked::Ok([])); }",
@@ -278,6 +283,7 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[
         "pub struct Boxed<T> { value: T }",
         "impl<A> Boxed<A> { pub fn new(value: A) -> Self { Self::pack(value) } }",
+        "impl<T> Boxed<T> { pub fn read(self) -> T { self.value } }",
         "impl<B> Boxed<B> { fn pack(value: B) -> Self { Self { value } } }",
         "pub fn new_box<T>(value: T, make: () => T = () => value) -> Boxed<T> { Boxed::new(make()) }",
         "pub fn page<T>(items: [T] = []) -> Boxed<[T]> { new_box(items) }",
@@ -294,7 +300,7 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
         "use lib::{new_box as wrap, page as init, Boxed, BASE};",
         "pub fn input(n: i32 = value()) -> Boxed<i32> {
           let empty: Boxed<[i32]> = init();
-          wrap::<i32>(n + empty.value.len())
+          wrap::<i32>(n + empty.read().len())
         }",
         "fn value() -> i32 { BASE }",
       ],
@@ -306,7 +312,7 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
         "use data::Boxed as Input;",
         "pub fn output(input: Input<i32>, fallback: i32 = value(0)) -> i32 {
           let values = [input].map((Input { value }) => value);
-          let record = Input { value: Input::new(values[0]).value, ..input };
+          let record = Input { value: Input::new(values[0]).read(), ..input };
           match record {
             Input { value: 0 | 1 } => fallback,
             Input { value: n } => value(n),
@@ -529,5 +535,34 @@ fn parameter_patterns_match_local_bindings_in_every_format() {
       *left == right,
       "lambda parameter pattern changed artifact {i}"
     );
+  }
+}
+
+#[test]
+fn receiver_calls_emit_the_same_artifacts_as_qualified_calls() {
+  let build = |body: &str| {
+    let source = format!(
+      "
+      impl<T> Cell<T> {{
+        fn change<U>(self, f: (T) => U, value: T = self.value) -> Cell<U> {{
+          Cell {{ value: f(value) }}
+        }}
+        fn read(self) -> T {{ self.value }}
+      }}
+      struct Cell<T> {{ value: T }}
+      pub fn work(n: i32) -> i32 {{
+        let cell = Cell {{ value: n }};
+        {body}
+      }}
+      fn main() {{ println(work(21)); }}
+      #[test] fn answer() {{ assert(work(21) == 42); }}
+      "
+    );
+    artifacts(&Package::single(source), &["answer"])
+  };
+  let dot = build("cell.change(f: x => x * 2).read()");
+  let qualified = build("Cell::read(Cell::<i32>::change::<i32>(cell, x => x * 2))");
+  for (i, (a, b)) in dot.iter().zip(qualified).enumerate() {
+    assert!(*a == b, "unexpected difference in artifact {i}");
   }
 }

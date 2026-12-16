@@ -89,7 +89,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |
 | [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generic functions, callback inference and Unicode |
-| [Invoice](examples/invoice) | `goo run examples/invoice` | Call a shared model’s [constructor](examples/invoice/packages/model/src/constructors.goo) through an import or a type alias |
+| [Invoice](examples/invoice) | `goo run examples/invoice` | Share `Line::new` and the [`amount` method](examples/invoice/packages/model/src/line.goo) across three dependencies |
 | [Checkout](examples/checkout) | `goo run examples/checkout` | Pipelines, overloads, unions and match guards |
 | [Decimal](examples/decimal) | `goo run examples/decimal` | Parse digits with `try_fold`, stop a batch on its first error with `try_map` and describe typed errors |
 | [Numbers](examples/numbers) | `goo test examples/numbers` | Library exports, host samples and package tests |

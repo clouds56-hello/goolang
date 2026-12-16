@@ -1,5 +1,5 @@
 use super::*;
-use crate::resolve::unique;
+use crate::resolve::{MemberAccess, unique};
 use crate::types::{Substitution, infer, substitute};
 
 fn constructed(name: &Ident, template: &Ty, bindings: &Substitution, span: Span) -> Result<Ty> {
@@ -259,6 +259,10 @@ impl Builder<'_, '_> {
 
   pub(super) fn field(&mut self, base: &Expr, name: &Ident) -> Result<Value> {
     let value = self.expr(base, None)?;
+    self.field_value(value, name)
+  }
+
+  pub(super) fn field_value(&mut self, value: Value, name: &Ident) -> Result<Value> {
     if let Some((ty, op)) = match (&value.ty, name.value.as_str()) {
       (Ty::Range, "start") => Some((Ty::I32, Sequence::Start)),
       (Ty::Range, "stop") => Some((Ty::I32, Sequence::Stop)),
@@ -276,8 +280,35 @@ impl Builder<'_, '_> {
       };
       return self.primitive(op, value, None, name.span);
     }
-    let (i, ty) = self.field_info(&value.ty, name)?;
-    Ok(self.value(ty, Op::Field(value.reg, i as u32)))
+    match self.field_info(&value.ty, name) {
+      Ok((i, ty)) => Ok(self.value(ty, Op::Field(value.reg, i as u32))),
+      Err(err) => {
+        if let Ty::Struct(key, _) | Ty::Enum(key, _) = &value.ty
+          && self
+            .env
+            .associated(key, name, MemberAccess::Qualified)?
+            .is_some()
+        {
+          let member = &name.value;
+          let error = if self
+            .env
+            .associated(key, name, MemberAccess::Method)?
+            .is_some()
+          {
+            format!("method `{member}` needs a call")
+          } else {
+            format!("associated function `{member}` requires a type-qualified path")
+          };
+          return Err(
+            name
+              .span
+              .error(error)
+              .help(format!("Use `Type::{member}` to refer to the function.")),
+          );
+        }
+        Err(err)
+      }
+    }
   }
 
   pub(super) fn field_info(&self, subject: &Ty, name: &Ident) -> Result<(usize, Ty)> {

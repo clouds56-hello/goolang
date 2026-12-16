@@ -366,11 +366,9 @@ impl Builder<'_, '_> {
       // existed. Keep the receiver evaluation and call the original field.
       if method
         && let Input::Value(base) = &input
-        && let Some(field) = self.callable_field(base, name)
+        && let Some(result) = self.member_call(base, expr, name, args, expected, span)?
       {
-        return self
-          .invoke(field, vec![], name.span, None, args, span)
-          .map(Input::Value);
+        return Ok(Input::Value(result));
       }
       Some(self.prepare_rows(input, expr.span)?)
     } else {

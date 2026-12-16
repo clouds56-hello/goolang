@@ -17,6 +17,38 @@ pub(super) use targets::Targets;
 
 use crate::types::{Substitution, substitute};
 
+struct Arguments<'e> {
+  prefix: Option<&'e Expr>,
+  positional: &'e [Expr],
+  named: &'e [(Ident, Expr)],
+  receiver: Option<Value>,
+}
+
+impl<'e> Arguments<'e> {
+  fn method(
+    base: &'e Expr,
+    receiver: Value,
+    positional: &'e [Expr],
+    named: &'e [(Ident, Expr)],
+  ) -> Self {
+    Self {
+      prefix: Some(base),
+      positional,
+      named,
+      receiver: Some(receiver),
+    }
+  }
+
+  fn new(prefix: Option<&'e Expr>, positional: &'e [Expr], named: &'e [(Ident, Expr)]) -> Self {
+    Self {
+      prefix,
+      positional,
+      named,
+      receiver: None,
+    }
+  }
+}
+
 impl Builder<'_, '_> {
   pub(super) fn type_arguments(
     &self,
@@ -86,6 +118,7 @@ impl Builder<'_, '_> {
     types: &[Type],
     args: &[Expr],
     prefix: Option<&Expr>,
+    evaluated: Option<Value>,
     span: Span,
   ) -> Result<Value> {
     if !matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset") {
@@ -103,7 +136,7 @@ impl Builder<'_, '_> {
       .ok_or_else(|| span.error("unresolved type arguments in collection"))?;
     ty.validate(false, span)?;
     let input = prefix.or_else(|| args.first());
-    let value = self.construct_collection(&name.value, input, None, Some(&ty), span)?;
+    let value = self.construct_collection(&name.value, input, evaluated, Some(&ty), span)?;
     self.coerce(value, Some(&ty), span)
   }
 
@@ -135,9 +168,9 @@ impl Builder<'_, '_> {
     };
     if let E::Variant(path, member) = &callee.value {
       if let Some(targets) = self.associated_targets(path, member, types)? {
-        let inputs = prefix.into_iter().chain(args).collect();
+        let inputs = Arguments::new(prefix, args, labels);
         return self
-          .direct(member, targets, inputs, labels, expected, span)
+          .direct(member, targets, inputs, expected, span)
           .map(Input::Value);
       }
       if !types.is_empty() {
@@ -153,6 +186,7 @@ impl Builder<'_, '_> {
           .map(Input::Value);
       }
     }
+    let dot = matches!(callee.value, E::Field(..)) && prefix.is_none();
     let name = match &callee.value {
       ExprKind::Var(name)
         if !self.vars.contains_key(&name.value) && self.env.constant(name).is_none() =>
@@ -171,17 +205,35 @@ impl Builder<'_, '_> {
     if let Some(name) = name
       && self.env.overloads(name).is_some()
     {
-      let inputs = prefix.into_iter().chain(args).collect();
+      let inputs = Arguments::new(prefix, args, labels);
       return self
         .direct(
           name,
           self.function_targets(name, types)?,
           inputs,
-          labels,
           expected,
           span,
         )
         .map(Input::Value);
+    }
+    // Built-ins with ordinary positional arguments supply their own
+    // literal context and may consume an uncollected traversal. They
+    // resolve member calls once the receiver has been prepared below.
+    let mut evaluated = None;
+    if let E::Field(base, member) = &callee.value
+      && dot
+      && (!Self::builtin(&member.value) || !labels.is_empty() || !types.is_empty())
+      && self.env.has_method(member)
+      && !matches!(base.value, E::List(_) | E::Comprehension(..))
+    {
+      let value = self.expr(base, None)?;
+      if let Some(targets) = self.method_targets(&value.ty, member, types)? {
+        let inputs = Arguments::method(base, value, args, labels);
+        return self
+          .direct(member, targets, inputs, expected, span)
+          .map(Input::Value);
+      }
+      evaluated = Some(value);
     }
     if let Some((label, _)) = labels.first() {
       if let Some(name) = name
@@ -204,32 +256,29 @@ impl Builder<'_, '_> {
       if Self::builtin(&name.value) {
         if !types.is_empty() {
           return self
-            .typed_collection(name, types, args, prefix, span)
+            .typed_collection(name, types, args, prefix, evaluated, span)
             .map(Input::Value);
         }
-        let method = matches!(callee.value, E::Field(..));
         if primitives::ordering(&name.value) {
           return self
-            .ordering_call(name, method, prefix, args, expected, span)
+            .ordering_call(name, dot, prefix, args, expected, span)
             .map(Input::Value);
         }
         if matches!(name.value.as_str(), "enumerate" | "zip" | "reversed") {
-          return self.traversal_call(name, method, prefix, args, expected, span);
+          return self.traversal_call(name, dot, prefix, args, expected, span);
         }
         if Self::query_arity(&name.value).is_some() {
-          return self.query_call(name, method, prefix, args, expected, span);
+          return self.query_call(name, dot, prefix, args, expected, span);
         }
-        let prefix = prefix.map(|expr| self.expr(expr, None)).transpose()?;
-        if method
-          && let Some(base) = &prefix
-          && let Some(field) = self.callable_field(base, name)
+        let input = prefix.map(|expr| self.expr(expr, None)).transpose()?;
+        if dot
+          && let (Some(base), Some(receiver)) = (&input, prefix)
+          && let Some(result) = self.member_call(base, receiver, name, args, expected, span)?
         {
-          return self
-            .invoke(field, vec![], name.span, None, args, span)
-            .map(Input::Value);
+          return Ok(Input::Value(result));
         }
         return self
-          .builtin_call(&name.value, args, prefix, expected, span)
+          .builtin_call(&name.value, args, input, expected, span)
           .map(Input::Value);
       }
       return Err(
@@ -247,7 +296,9 @@ impl Builder<'_, '_> {
     }
     // The first formal supplies context even when the callee is a
     // function value. Run its code after the piped expression.
-    let (callee_code, f) = if prefix.is_some() {
+    let (callee_code, f) = if let (Some(value), E::Field(_, name)) = (evaluated, &callee.value) {
+      (vec![], self.field_value(value, name)?)
+    } else if prefix.is_some() {
       self.region(|b| b.expr(callee, None))?
     } else {
       (vec![], self.expr(callee, None)?)
@@ -257,15 +308,31 @@ impl Builder<'_, '_> {
       .map(Input::Value)
   }
 
-  // Adding a built-in must preserve calls to a function stored on a record.
-  pub(super) fn callable_field(&mut self, base: &Value, name: &Ident) -> Option<Value> {
-    if !matches!(base.ty, Ty::Struct(..)) {
-      return None;
+  // Each built-in path can keep its receiver in the native form it
+  // needs. Once an ordinary value exists, give user declarations priority.
+  pub(super) fn member_call(
+    &mut self,
+    base: &Value,
+    receiver: &Expr,
+    name: &Ident,
+    args: &[Expr],
+    expected: Option<&Ty>,
+    span: Span,
+  ) -> Result<Option<Value>> {
+    if let Some(targets) = self.method_targets(&base.ty, name, &[])? {
+      let inputs = Arguments::method(receiver, base.clone(), args, &[]);
+      return self.direct(name, targets, inputs, expected, span).map(Some);
     }
-    let (index, ty @ Ty::Function(..)) = self.field_info(&base.ty, name).ok()? else {
-      return None;
+    if !matches!(base.ty, Ty::Struct(..)) {
+      return Ok(None);
+    }
+    let Ok((index, ty @ Ty::Function(..))) = self.field_info(&base.ty, name) else {
+      return Ok(None);
     };
-    Some(self.value(ty, Op::Field(base.reg, index as u32)))
+    let field = self.value(ty, Op::Field(base.reg, index as u32));
+    self
+      .invoke(field, vec![], name.span, None, args, span)
+      .map(Some)
   }
 
   pub(super) fn invoke(

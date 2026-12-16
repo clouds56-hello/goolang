@@ -361,6 +361,21 @@ impl<'p, 'a> Builder<'p, 'a> {
   // the boundary of the expression, so mixed operands retain their types.
   fn lower_expr(&mut self, expr: &Expr, hint: Hint<'_>, tail: bool) -> Result<Value> {
     use ExprKind as E;
+    // Keep call chains off the large match frame used by the other
+    // expressions. Each nested argument re-enters the checker here.
+    let value = match &expr.value {
+      E::Binary(Binary::Pipe, ..) | E::Call(..) | E::NamedCall(..) => {
+        let input = self.call_expr(expr, hint.known())?;
+        self.materialize(input)
+      }
+      _ => self.non_call(expr, hint, tail)?,
+    };
+    TypeSize::default().include(&value.ty, expr.span)?;
+    Ok(value)
+  }
+
+  fn non_call(&mut self, expr: &Expr, hint: Hint<'_>, tail: bool) -> Result<Value> {
+    use ExprKind as E;
     let expected = hint.known();
     let span = expr.span;
     let value = match &expr.value {
@@ -405,10 +420,7 @@ impl<'p, 'a> Builder<'p, 'a> {
           self.value(Ty::Bool, Op::Unary(*op, inner.reg))
         }
       }
-      E::Binary(Binary::Pipe, ..) | E::Call(..) | E::NamedCall(..) => {
-        let input = self.call_expr(expr, expected)?;
-        self.materialize(input)
-      }
+      E::Binary(Binary::Pipe, ..) | E::Call(..) | E::NamedCall(..) => unreachable!(),
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span)?,
       E::Binary(op @ (Binary::Eq | Binary::Ne), lhs, rhs) => {
         self.equality_expr(*op, lhs, rhs, span)?
@@ -437,7 +449,6 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       E::Index(base, index) => self.subscript(base, index, span)?,
     };
-    TypeSize::default().include(&value.ty, span)?;
     Ok(value)
   }
 

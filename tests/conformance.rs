@@ -688,3 +688,6 @@ mod row_callbacks;
 
 #[path = "conformance/associated.rs"]
 mod associated;
+
+#[path = "conformance/methods.rs"]
+mod methods;

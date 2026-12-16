@@ -1899,7 +1899,8 @@ fn associated_functions_only_reach_the_host_through_package_exports() {
       const data = require('node:fs').readFileSync('program.wasm')
       const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
       assert(api.memory instanceof WebAssembly.Memory)
-      for (const name of ['_start', 'new', 'main', 'Offset::new', 'Offset::main', 'Offset::memory']) {
+      const names = ['_start', 'new', 'main', 'adder', 'Offset::new', 'Offset::main', 'Offset::memory', 'Offset::adder']
+      for (const name of names) {
         assert.equal(api[name], undefined)
       }
       const f = api.offset(8)

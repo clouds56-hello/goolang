@@ -6,8 +6,8 @@ pub const PACKING: Amount = PACKING_FEE;
 
 pub fn subtotal(lines: [Line]) -> Amount {
   let mut result = 0n;
-  for Line { price, quantity, .. } in lines {
-    result += price * quantity;
+  for line in lines {
+    result += line.amount();
   }
   result
 }

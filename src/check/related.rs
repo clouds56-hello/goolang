@@ -285,29 +285,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         E::Specialize(base, types) => match &base.value {
           E::Var(name) => self.call(name, types, None, args, locals?)?,
           E::Variant(path, name) => self.qualified(path, name, types, Some(args), locals)?,
-          E::Field(receiver, name) => {
-            self.declared_result(name, types, Some(receiver), args, &[], locals?)?
-          }
+          E::Field(receiver, name) => self.dot_result(name, receiver, types, args, &[], locals)?,
           _ => return None,
         },
-        E::Field(base, name) if self.builder.env.overloads(name).is_some() => {
-          self.declared_result(name, &[], Some(base), args, &[], locals?)?
-        }
-        E::Field(_, name)
-          if name.value == "len"
-            && args.is_empty()
-            && self.builder.env.overloads(name).is_none() =>
-        {
-          Ty::I32
-        }
-        E::Field(base, name)
-          if Self::query_builtin(&name.value) && self.builder.env.overloads(name).is_none() =>
-        {
-          self.query_result(name, base, args, locals)?
-        }
-        E::Field(base, name) if args.is_empty() && self.builder.env.overloads(name).is_none() => {
-          self.unary_builtin(name, base, locals)?
-        }
+        E::Field(base, name) => self.dot_result(name, base, &[], args, &[], locals)?,
         _ => return None,
       },
       _ => return None,
@@ -350,15 +331,56 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
   }
 
+  fn dot_result(
+    &mut self,
+    name: &Ident,
+    base: &Expr,
+    types: &[Type],
+    args: &[Expr],
+    named: &[(Ident, Expr)],
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    if self.builder.env.overloads(name).is_some() {
+      return self.declared_result(name, types, Some(base), args, named, locals?);
+    }
+    let length = name.value == "len" && args.is_empty() && named.is_empty() && types.is_empty();
+    let Some(source) = self.expr(base, locals) else {
+      // Built-in length has a fixed result even if the input depends
+      // on a binding unavailable to the preview.
+      return (length && !self.builder.env.has_method(name)).then_some(Ty::I32);
+    };
+    if let Some(targets) = self.builder.method_targets(&source, name, types).ok()? {
+      return self.target_result(name, targets, Some(base), args, named, locals?);
+    }
+    if !types.is_empty() || !named.is_empty() {
+      return None;
+    }
+    if matches!(source, Ty::Struct(..) | Ty::Tuple(..))
+      && let Ok((_, Ty::Function(params, ret))) = self.builder.field_info(&source, name)
+    {
+      return (params.len() == args.len()).then_some(*ret);
+    }
+    if length {
+      return Some(Ty::I32);
+    }
+    if Self::query_builtin(&name.value) {
+      return self.query_result(name, source, base, args, locals);
+    }
+    if args.is_empty() {
+      return Self::unary_builtin(name, source);
+    }
+    None
+  }
+
   fn query_result(
     &mut self,
     name: &Ident,
+    source: Ty,
     first: &Expr,
     rest: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
     let selection = primitives::extremum(&name.value);
-    let source = self.expr(first, locals)?;
     if let Some(method) = goo_runtime::TextMethod::named(&name.value) {
       if !text::arity(method).contains(&(1 + rest.len())) {
         return None;
@@ -443,9 +465,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     })
   }
 
-  fn unary_builtin(&mut self, name: &Ident, arg: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
+  fn unary_builtin(name: &Ident, ty: Ty) -> Option<Ty> {
     let op = primitives::builtin(&name.value)?;
-    let ty = self.expr(arg, locals)?;
     let binary_case = op.case_name().is_some() && op != Operation::CaseFold;
     let operand = match ty {
       Ty::ByteArray | Ty::MemoryView if op == Operation::Ord || op.character_test().is_some() => {
@@ -501,10 +522,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       .or_else(|| args.split_first())
     {
       if Self::query_builtin(&name.value) {
-        return self.query_result(name, first, rest, Some(locals));
+        let source = self.expr(first, Some(locals))?;
+        return self.query_result(name, source, first, rest, Some(locals));
       }
       if rest.is_empty() {
-        return self.unary_builtin(name, first, Some(locals));
+        return Self::unary_builtin(name, self.expr(first, Some(locals))?);
       }
       return None;
     }

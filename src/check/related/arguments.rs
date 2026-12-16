@@ -103,7 +103,16 @@ impl Preview<'_, '_, '_> {
     };
     let (name, prefix) = match &callee.value {
       E::Var(name) if self.variable(name, locals).is_none() => (name, prefix),
-      E::Field(base, name) if prefix.is_none() => (name, Some(base.as_ref())),
+      E::Field(base, name) if prefix.is_none() => {
+        return self.dot_result(
+          name,
+          base,
+          types,
+          &call.positional,
+          &call.named,
+          Some(locals),
+        );
+      }
       E::Variant(path, name) => {
         let targets = self.builder.associated_targets(path, name, types).ok()??;
         return self.target_result(name, targets, prefix, &call.positional, &call.named, locals);
@@ -147,7 +156,7 @@ impl Preview<'_, '_, '_> {
       if !named.is_empty() || count < sig.params.len() {
         self.remaining = self.remaining.checked_sub(sig.params.len())?;
       }
-      let Ok((slots, _)) = sig.argument_slots(name, &inputs, named, name.span) else {
+      let Ok((slots, _)) = sig.argument_slots(name, &inputs, named, 0, name.span) else {
         continue;
       };
       if found.replace((target, slots)).is_some() {
@@ -193,8 +202,17 @@ impl Preview<'_, '_, '_> {
     bound: &mut Substitution,
     mut partial: Option<&mut Substitution>,
   ) -> Option<()> {
+    // A method has already supplied the owner's parameters from its
+    // receiver. Revisiting it at each step of a chain repeats the entire
+    // preview of the preceding calls.
+    fn unresolved(ty: &Ty, bound: &Substitution) -> bool {
+      match ty {
+        Ty::Param(i) => !bound.contains_key(i),
+        _ => ty.parts().any(|t| unresolved(t, bound)),
+      }
+    }
     self.charge(formal)?;
-    if !formal.has_param() {
+    if !unresolved(formal, bound) {
       return None;
     }
     let (formal, actual) = match (formal, &arg.value) {

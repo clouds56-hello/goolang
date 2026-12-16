@@ -6,3 +6,7 @@ pub struct Line {
   quantity: i32,
   price: Cents,
 }
+
+impl Line {
+  pub fn amount(self) -> Cents { self.price * self.quantity }
+}

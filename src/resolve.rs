@@ -38,9 +38,15 @@ impl Signature<'_> {
   }
 }
 
+pub(crate) enum MemberAccess {
+  Qualified,
+  Method,
+}
+
 #[derive(Debug)]
 struct Associated {
   public: bool,
+  receiver: bool,
   declaration: Span,
   ids: Vec<usize>,
 }
@@ -59,6 +65,7 @@ pub struct Environment<'a> {
   pub functions: Vec<Signature<'a>>,
   pub by_name: BTreeMap<String, Vec<usize>>,
   associated: BTreeMap<String, BTreeMap<String, Associated>>,
+  method_names: BTreeSet<&'a str>,
   pub entry: Option<usize>,
 }
 
@@ -256,6 +263,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     functions: vec![],
     by_name: BTreeMap::new(),
     associated: BTreeMap::new(),
+    method_names: BTreeSet::new(),
     entry: None,
   };
   for (params, _) in aliases.values() {
@@ -344,6 +352,15 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
         } => {
           if let Some(implementation) = implementation {
             env.check_implementation(&item.name, implementation)?;
+            if items[0].implementation().unwrap().receiver != implementation.receiver {
+              return Err(
+                item
+                  .name
+                  .span
+                  .error("overloads must agree on whether they take a receiver")
+                  .previous(items[0].name.span),
+              );
+            }
           }
           if defaults.len() > params.len() {
             return Err(item.name.span.error("more default values than parameters"));
@@ -439,8 +456,13 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       let ids = (env.functions.len()..env.functions.len() + signatures.len()).collect();
       if associated {
         let (owner, member) = name.rsplit_once("::").unwrap();
+        let receiver = items[0].implementation().unwrap().receiver;
+        if receiver {
+          env.method_names.insert(member);
+        }
         let group = Associated {
           public: items[0].public,
+          receiver,
           declaration: items[0].name.span,
           ids,
         };
@@ -502,7 +524,16 @@ impl Environment<'_> {
     Ok(())
   }
 
-  pub(crate) fn associated(&self, owner: &str, name: &Ident) -> Result<Option<&[usize]>> {
+  pub(crate) fn has_method(&self, name: &Ident) -> bool {
+    self.method_names.contains(name.value.as_str())
+  }
+
+  pub(crate) fn associated(
+    &self,
+    owner: &str,
+    name: &Ident,
+    access: MemberAccess,
+  ) -> Result<Option<&[usize]>> {
     let Some(group) = self
       .associated
       .get(owner)
@@ -510,11 +541,19 @@ impl Environment<'_> {
     else {
       return Ok(None);
     };
+    if matches!(access, MemberAccess::Method) && !group.receiver {
+      return Ok(None);
+    };
     if !group.public && !self.scopes.same_package(group.declaration, name.span) {
+      let role = if group.receiver {
+        "method"
+      } else {
+        "associated function"
+      };
       return Err(
         name
           .span
-          .error(format!("associated function `{}` is private", name.value))
+          .error(format!("{role} `{}` is private", name.value))
           .previous(group.declaration),
       );
     }

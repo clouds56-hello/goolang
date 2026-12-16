@@ -261,13 +261,19 @@ fn associated_functions_follow_the_defining_package_through_aliases() {
     "
     pub struct Boxed<T> { value: T }
     pub type Count = Boxed<i32>;
-    impl<U> Boxed<U> { fn hidden(value: U) -> Self { Self { value } } }
+    impl<U> Boxed<U> {
+      fn hidden(value: U) -> Self { Self { value } }
+      fn secret(self) -> U { self.value }
+    }
     ",
   );
   write(
     root,
     "lib/src/helpers.goo",
-    "impl<T> Boxed<T> { pub fn make(value: T) -> Self { Self::hidden(value) } }",
+    "impl<T> Boxed<T> {
+      pub fn make(value: T) -> Self { Self::hidden(value) }
+      pub fn read(self) -> T { self.secret() }
+    }",
   );
   for (code, message) in [
     (
@@ -281,6 +287,14 @@ fn associated_functions_follow_the_defining_package_through_aliases() {
     (
       "use lib::Count; type N = Count; fn f() { let c = N::hidden; }",
       "associated function `hidden` is private",
+    ),
+    (
+      "use lib::Count; fn f() { Count::make(3).secret(); }",
+      "method `secret` is private",
+    ),
+    (
+      "use lib::Count; fn f() { let g = Count::secret; }",
+      "method `secret` is private",
     ),
     ("use lib::make;", "has no declaration `make`"),
   ] {
@@ -298,7 +312,7 @@ fn associated_functions_follow_the_defining_package_through_aliases() {
     root,
     "app",
     LIB,
-    "use lib::{Boxed, Count}; fn f() -> Boxed<i32> { Count::make(5) }",
+    "use lib::{Boxed, Count}; fn f() -> Boxed<i32> { Count::make(Count::make(5).read()) }",
   );
   let pkg = Package::load(root.join("app")).unwrap();
   pkg

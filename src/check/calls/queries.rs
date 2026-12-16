@@ -75,11 +75,9 @@ impl Builder<'_, '_> {
     };
     if method {
       if let Input::Value(base) = &input
-        && let Some(field) = self.callable_field(base, name)
+        && let Some(result) = self.member_call(base, first, name, args, expected, span)?
       {
-        return self
-          .invoke(field, vec![], name.span, None, args, span)
-          .map(Input::Value);
+        return Ok(Input::Value(result));
       }
       check_arity()?;
     }

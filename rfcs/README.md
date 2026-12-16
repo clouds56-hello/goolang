@@ -75,4 +75,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0054](0054-character-tests.md) | Character tests for text and binary data | Implemented |
 | [0055](0055-case-methods.md) | Checking and changing case | Implemented |
 | [0056](0056-associated-functions.md) | Associated functions in `impl` blocks | Implemented |
-| [0057](0057-receiver-methods.md) | Receiver methods on structs and enums | Proposed |
+| [0057](0057-receiver-methods.md) | Receiver methods on structs and enums | Implemented |

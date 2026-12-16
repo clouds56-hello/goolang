@@ -24,18 +24,22 @@ impl Signature<'_> {
     callee: &Ident,
     prefix: &[&Expr],
     named: &[(Ident, Expr)],
+    implicit: usize,
     span: Span,
   ) -> Result<(Vec<usize>, Vec<usize>)> {
     let count = prefix.len() + named.len();
     let total = self.params.len();
     if named.is_empty() || prefix.len() > total {
       if !self.accepts_count(count) {
+        // Report only the arguments written inside a method call.
+        let total = total - implicit;
+        let count = count - implicit;
         if self.defaults.is_empty() {
           arity(span, count, total)?;
         }
         return Err(span.error(format!(
           "expected {} to {total} arguments, found {count}",
-          self.required()
+          self.required() - implicit
         )));
       }
       return Ok((vec![], (count..total).collect()));
@@ -124,32 +128,29 @@ impl Builder<'_, '_> {
   pub(super) fn direct<'e>(
     &mut self,
     name: &Ident,
-    targets: Targets<'_>,
-    mut inputs: Vec<&'e Expr>,
-    named: &'e [(Ident, Expr)],
+    mut targets: Targets<'_>,
+    args: Arguments<'e>,
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
-    let Targets {
-      choices,
-      mut initial,
-      owner,
-      infer: infer_args,
-    } = targets;
+    let mut inputs: Vec<_> = args.prefix.into_iter().chain(args.positional).collect();
+    let named = args.named;
+    let choices = &targets.choices;
     if !named.is_empty() {
       unique(named.iter().map(|(label, _)| label), "named argument")?;
       if let Some((label, _)) = named.iter().find(|(label, _)| label.value == "_") {
         return Err(label.span.error("a discarded parameter is positional only"));
       }
     }
+    let implicit = usize::from(args.receiver.is_some());
     let argc = inputs.len() + named.len();
     let mut candidates = Vec::new();
-    for target in &choices {
+    for target in choices {
       let sig = &self.env.functions[target.id];
       if choices.len() > 1 && !sig.accepts_count(argc) {
         continue;
       }
-      match sig.argument_slots(name, &inputs, named, span) {
+      match sig.argument_slots(name, &inputs, named, implicit, span) {
         Ok((slots, omitted)) => candidates.push(Layout::new(target, slots, omitted)),
         Err(err) if choices.len() == 1 => return Err(err),
         Err(_) => continue,
@@ -166,6 +167,7 @@ impl Builder<'_, '_> {
           name.value
         )));
       }
+      let argc = argc - implicit;
       return Err(span.error(format!(
         "no overload of `{}` takes {argc} arguments",
         name.value
@@ -173,21 +175,44 @@ impl Builder<'_, '_> {
     }
     inputs.extend(named.iter().map(|(_, value)| value));
     let hint = if let [layout] = candidates.as_slice() {
-      if infer_args {
+      if targets.infer {
         for (slot, ty) in context::result_bindings(layout.result, expected) {
-          initial.entry(slot).or_insert(ty);
+          targets.initial.entry(slot).or_insert(ty);
         }
       }
       Some(layout)
     } else {
       None
     };
-    let values = self.arguments(&inputs, hint, &initial, infer_args)?;
+    let values = self.arguments(
+      &inputs,
+      args.receiver,
+      hint,
+      &targets.initial,
+      targets.infer,
+    )?;
+    self.finish_call(name, &targets, candidates, values, implicit, span)
+  }
+
+  // Argument evaluation can nest many calls. Only build the temporary
+  // state for overload selection once all those calls have returned.
+  fn finish_call(
+    &mut self,
+    name: &Ident,
+    targets: &Targets<'_>,
+    candidates: Vec<Layout<'_>>,
+    values: Vec<Value>,
+    implicit: usize,
+    span: Span,
+  ) -> Result<Value> {
+    let argc = values.len();
+    let choices = &targets.choices;
+    let infer_args = targets.infer;
     let actual: Vec<_> = values.iter().map(|v| v.ty.clone()).collect();
     let mut viable = Vec::new();
     'candidate: for layout in candidates {
       let sig = &self.env.functions[layout.id];
-      let mut bound = initial.clone();
+      let mut bound = targets.initial.clone();
       if infer_args {
         for (param, a) in layout.formal.iter().zip(&actual) {
           if a != &Ty::Never && !accepts(param, a, &mut bound) {
@@ -195,7 +220,7 @@ impl Builder<'_, '_> {
           }
         }
       }
-      if let Some(owner) = &owner
+      if let Some(owner) = &targets.owner
         && let Err(err) = owner.validate(&bound)
       {
         if choices.len() == 1 {
@@ -263,14 +288,14 @@ impl Builder<'_, '_> {
       return Err(span.error(format!(
         "no matching overload of `{}` for ({})",
         name.value,
-        format_types(&actual, ", ")
+        format_types(&actual[implicit..], ", ")
       )));
     };
     if best.next().is_some() {
       return Err(span.error(format!(
         "ambiguous call to `{}` for ({})",
         name.value,
-        format_types(&actual, ", ")
+        format_types(&actual[implicit..], ", ")
       )));
     }
     let mut regs = vec![0; argc + selected.layout.omitted.len()];
@@ -287,6 +312,7 @@ impl Builder<'_, '_> {
   fn arguments(
     &mut self,
     inputs: &[&Expr],
+    receiver: Option<Value>,
     hint: Option<&Layout<'_>>,
     initial: &Substitution,
     infer_args: bool,
@@ -300,7 +326,10 @@ impl Builder<'_, '_> {
     // Lower exactly once in source order. A guard that returns from the
     // caller can narrow names seen by subsequent arguments, never earlier ones.
     let mut values = Vec::with_capacity(inputs.len());
-    for (source, arg) in inputs.iter().enumerate() {
+    // A dot call has already evaluated its receiver to find the method.
+    // Keep its position in the signature and never lower it a second time.
+    values.extend(receiver);
+    for (source, arg) in inputs.iter().enumerate().skip(values.len()) {
       let formal = hint.map(|layout| &layout.formal[source]);
       if let Some(hints) = &mut pending
         && formal.is_some_and(Ty::has_param)

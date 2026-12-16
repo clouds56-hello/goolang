@@ -44,6 +44,7 @@ impl Item {
 pub struct Implementation {
   pub target: Ident,
   pub slots: usize,
+  pub receiver: bool,
 }
 
 #[derive(Clone, Debug)]

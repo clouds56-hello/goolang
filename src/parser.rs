@@ -156,6 +156,34 @@ impl<'s> Parser<'s> {
     Ok((name, self.ty()?))
   }
 
+  fn function_parameter(
+    &mut self,
+    owner: Option<&mut Implementation>,
+    first: bool,
+  ) -> Result<(Ident, Type)> {
+    let next = self.tokens.get(self.pos + 1).map(|t| t.value.text());
+    if matches!(self.text(), "&" | "mut") && next == Some("self") {
+      return Err(self.span().error("write the receiver as `self`"));
+    }
+    if self.text() != "self" || next == Some(":") {
+      return self.param();
+    }
+    let name = self.ident()?;
+    let span = name.span;
+    let Some(owner) = owner else {
+      return Err(span.error("a receiver requires an impl block"));
+    };
+    if !first {
+      return Err(span.error("the receiver must be the first parameter"));
+    }
+    if self.text() == "=" {
+      return Err(span.error("a receiver cannot have a default"));
+    }
+    owner.receiver = true;
+    let path = self.type_path(span.at("Self".to_owned()), vec![])?;
+    Ok((name, span.at(TypeKind::Named(path.name.value, path.args))))
+  }
+
   fn angle_list<T>(&mut self, mut parse: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
     if !self.eat("<") {
       return Ok(Vec::new());
@@ -313,7 +341,7 @@ impl<'s> Parser<'s> {
     let (name, kind) = if self.eat("fn") {
       let mut name = self.ident()?;
       let mut generics = self.angle_list(Self::ident)?;
-      let implementation = if let Some((owner, params)) = &self.implementation {
+      let mut implementation = if let Some((owner, params)) = &self.implementation {
         if name.value == "_" {
           return Err(name.span.error("an associated function needs a name"));
         }
@@ -328,14 +356,17 @@ impl<'s> Parser<'s> {
         Some(Implementation {
           target: owner.clone(),
           slots: params.len(),
+          receiver: false,
         })
       } else {
         None
       };
       self.expect("(")?;
       let mut defaults = Vec::new();
+      let mut first = true;
       let params = self.comma_list(")", |p| {
-        let (name, ty) = p.param()?;
+        let (name, ty) = p.function_parameter(implementation.as_mut(), first)?;
+        first = false;
         if p.eat("=") {
           defaults.push(p.expr()?);
         } else if !defaults.is_empty() {

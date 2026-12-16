@@ -375,6 +375,33 @@ Here `between` infers `Point` from the two arguments. To save the function itsel
 
 Use `pub fn` inside an `impl` for other packages. A caller imports the type and can call the function through a renamed import or an alias. The [invoice package](../examples/invoice/packages/model/src/constructors.goo) uses `Line::new` this way. Export a package function to expose a host interface. See [RFC 0056](../rfcs/0056-associated-functions.md) for overloads, private helpers and defaults.
 
+### Receiver methods
+
+Use `self` as the first parameter of a method inside an `impl`. The compiler supplies its type. Here `self` is a particular reading and `Self` is the type `Reading`.
+
+```rust
+struct Reading { sensor: str, value: i32 }
+
+impl Reading {
+  fn offset(self, by: i32 = 1) -> Self {
+    Self { value: self.value + by, ..self }
+  }
+
+  fn label(self) -> str { f"{self.sensor} {self.value}" }
+}
+
+fn main() {
+  let first = Reading { sensor: "room", value: 18 };
+  let adjusted = first.offset(by: 2);
+  println(first.label(), adjusted.label());
+  println(first.offset().label());
+}
+```
+
+Both readings remain available. A method receives a value just like any other function. The receiver expression runs once, then the written arguments run from left to right, then any defaults run in parameter order. A default can refer to `self`.
+
+`first.offset(by: 2)`, `Reading::offset(first, by: 2)` and `first |> Reading::offset(by: 2)` all pass the same arguments. To pass a method to `map`, write `readings.map(Reading::label)`. Use `value.map::<str>(f)` to supply a generic method’s own type arguments. The receiver supplies the type parameters of the `impl`. See the [invoice line](../examples/invoice/packages/model/src/line.goo) for a public method and [RFC 0057](../rfcs/0057-receiver-methods.md) for a method on an enum.
+
 ### List patterns
 
 Use brackets to describe the required length and contents. An empty pattern `[]` accepts only an empty list. A pattern such as `[x]` requires exactly one element. One `..` can stand for any number of elements, including zero.
@@ -441,7 +468,7 @@ Every overload of a name must use `multi fn`. The static argument types select o
 
 ## Collections and functions as values
 
-`x |> f(a)` calls `f(x, a)` and `x |> f` calls `f(x)`. The left side is evaluated once. A dot call such as `xs.map(f)` passes the receiver as the first argument of a known package function or built-in. A package function with the same name takes precedence over a built-in. If there is no such function, a callable record field takes precedence over a built-in method.
+`x |> f(a)` calls `f(x, a)` and `x |> f` calls `f(x)`. The left side is evaluated once. For a dot call such as `xs.map(f)`, the compiler looks for a package function first, then a [receiver method](#receiver-methods), a function stored in a field and finally a built-in. Use `Type::method(value, ...)` when a package function has the same name as the method. A plain field expression such as `row.map` reads the field.
 
 ```rust
 fn main() {

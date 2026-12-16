@@ -2715,3 +2715,112 @@ fn qualified_calls_check_each_type_argument_group_and_self_patterns() {
     );
   }
 }
+
+#[test]
+fn receiver_signatures_and_method_arguments_are_checked() {
+  for (source, expected) in [
+    (
+      "struct P {} impl P { fn f() {} } fn main() { P {}.f(); }",
+      "associated function `f` requires a type-qualified path",
+    ),
+    (
+      "struct P {} impl P { fn f(self: Self) {} } fn main() { P {}.f(); }",
+      "associated function `f` requires a type-qualified path",
+    ),
+    ("fn f(self) {}", "a receiver requires an impl block"),
+    (
+      "struct P {} impl P { fn f(x: i32, self) {} }",
+      "the receiver must be the first parameter",
+    ),
+    (
+      "struct P {} impl P { fn f(self = P {}) {} }",
+      "a receiver cannot have a default",
+    ),
+    (
+      "struct P {} impl P { fn f(&self) {} }",
+      "write the receiver as `self`",
+    ),
+    (
+      "struct P {} impl P { fn f(mut self) {} }",
+      "write the receiver as `self`",
+    ),
+    (
+      "struct P {} impl P { fn f(self, self: i32) {} }",
+      "duplicate parameter `self`",
+    ),
+    (
+      "struct P {} impl P { fn f(self) { self = P {}; } }",
+      "cannot assign to immutable `self`",
+    ),
+    (
+      "struct P {} impl P { multi fn f(self) {} multi fn f(n: i32) {} }",
+      "overloads must agree on whether they take a receiver",
+    ),
+    (
+      "struct P {} impl P { fn f(self) {} } fn main() { let p = P {}; p.f(self: p); }",
+      "argument `self` was already supplied positionally",
+    ),
+    (
+      "struct P {} impl P { fn f(self) {} } fn main() { P::f(); }",
+      "expected 1 argument, found 0",
+    ),
+    (
+      "struct P {} impl P { fn f(self) {} } fn main() { let p = P {}; p.f(2); }",
+      "expected 0 arguments, found 1",
+    ),
+    (
+      "struct P {} impl P { fn f(self, x: i32) {} } fn main() { P {}.f(); }",
+      "expected 1 argument, found 0",
+    ),
+    (
+      "struct P {} impl P { fn f(self, x: i32) {} } fn main() { P {}.f(z: 4); }",
+      "unknown argument `z`",
+    ),
+    (
+      "struct P {} impl P { fn f(self, x: i32) {} } fn main() { P {}.f(\"bad\"); }",
+      "expected i32, found str",
+    ),
+    (
+      "struct P {} impl P { fn f(self) {} } fn main() { P {}.f::<i32>(); }",
+      "`f` expects 0 type arguments",
+    ),
+    (
+      "enum E { Foo } impl E { fn Foo(self) {} }",
+      "conflicts with an enum variant",
+    ),
+    (
+      "struct P {} impl P { fn f(self) { 7 } }",
+      "expected (), found i32",
+    ),
+    (
+      "struct P {} impl P { fn bar(self) -> i32 { 5 } } fn bar(p: P) -> bool { true } fn f() -> i32 { P {}.bar() }",
+      "expected i32, found bool",
+    ),
+    (
+      "struct S<X> { n: X } impl<U> S<U> { fn apply<V>(self, f: (U) => V) -> V { f(self.n) } } fn foo() { S { n: 1 }.apply::<str,i32>(x => str(x)); }",
+      "`apply` expects 1 type argument",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn receiver_argument_conflicts_point_to_the_receiving_expression() {
+  let pkg = Package::single(
+    "struct Item {}
+    impl Item { fn touch(self) {} }
+    fn main() { let original = Item {}; original.touch(self: Item {}); }",
+  );
+  let err = pkg.check().unwrap_err();
+  let previous = err.previous.unwrap();
+  let src = &pkg.sources[0].text;
+  assert_eq!(&src[previous.start..previous.end], "original");
+  assert_eq!(&src[err.span.start..err.span.end], "self");
+}

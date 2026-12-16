@@ -3,8 +3,10 @@ struct Offset { n: i32 }
 impl Offset {
   pub fn new(n: i32) -> Self { Self { n } }
   pub fn main(n: i32) -> (i32) => i32 {
-    let base = Self::new(n);
-    x => base.n + Self::memory(x)
+    Self::new(n).adder()
+  }
+  pub fn adder(self) -> (i32) => i32 {
+    x => self.n + Self::memory(x)
   }
   pub fn memory(n: i32) -> i32 { n * 2 }
 }

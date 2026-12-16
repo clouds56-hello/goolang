@@ -3,6 +3,7 @@
 //! signature into the caller's type parameters without copying its body.
 
 use super::*;
+use crate::resolve::MemberAccess;
 use std::borrow::Cow;
 
 pub(in crate::check) struct Target<'a> {
@@ -100,7 +101,7 @@ impl<'p> Builder<'p, '_> {
     let (Ty::Struct(key, args) | Ty::Enum(key, args)) = template else {
       return Ok(None);
     };
-    let Some(ids) = self.env.associated(key, name)? else {
+    let Some(ids) = self.env.associated(key, name, MemberAccess::Qualified)? else {
       if matches!(template, Ty::Struct(..)) {
         return Err(name.span.error(format!(
           "no associated function `{}` on `{}`",
@@ -121,6 +122,36 @@ impl<'p> Builder<'p, '_> {
       args,
       slots,
     };
+    self
+      .targets(name, types, ids, Some(owner), initial)
+      .map(Some)
+  }
+
+  pub(in crate::check) fn method_targets(
+    &self,
+    receiver: &Ty,
+    name: &Ident,
+    types: &[Type],
+  ) -> Result<Option<Targets<'p>>> {
+    let (Ty::Struct(key, args) | Ty::Enum(key, args)) = receiver else {
+      return Ok(None);
+    };
+    let Some(ids) = self.env.associated(key, name, MemberAccess::Method)? else {
+      return Ok(None);
+    };
+    // The receiver already supplies every argument of its nominal type,
+    // including any fixed or repeated arguments introduced by aliases.
+    let template = &self.env.types[key];
+    let (Ty::Struct(_, parameters) | Ty::Enum(_, parameters)) = template else {
+      unreachable!()
+    };
+    let owner = Owner {
+      name: name.span.at(key.clone()),
+      template,
+      args: parameters,
+      slots: args.len(),
+    };
+    let initial = args.iter().cloned().enumerate().collect();
     self
       .targets(name, types, ids, Some(owner), initial)
       .map(Some)
