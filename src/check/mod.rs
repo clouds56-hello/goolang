@@ -16,18 +16,49 @@ use std::collections::BTreeMap;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 
+/// A package linked with only the selected tests as host entry points.
+pub struct TestSuite {
+  pub program: Program,
+}
+
+impl TestSuite {
+  pub fn names(&self) -> impl Iterator<Item = &str> {
+    self
+      .program
+      .functions
+      .iter()
+      .filter(|f| f.public)
+      .map(|f| f.name.as_str())
+  }
+}
+
 impl Package {
   pub fn check(&self) -> Result<Program> {
     check(&self.parse()?)
   }
+
+  pub fn test_suite(&self, filter: &str) -> Result<TestSuite> {
+    let module = self.parse()?;
+    let mut env = resolve(&module)?;
+    env.entry = None;
+    for sig in &mut env.functions {
+      sig.public = sig.test && sig.name.value.contains(filter);
+    }
+    Ok(TestSuite {
+      program: lower(&env)?,
+    })
+  }
 }
 
 pub fn check(module: &Module) -> Result<Program> {
-  let env = resolve(module)?;
+  lower(&resolve(module)?)
+}
+
+fn lower(env: &Environment<'_>) -> Result<Program> {
   let mut functions = Vec::new();
   let mut lifted = Vec::new();
   for sig in &env.functions {
-    let mut b = Builder::new(&env, &mut lifted, sig.generics, Some(sig.result.clone()));
+    let mut b = Builder::new(env, &mut lifted, sig.generics, Some(sig.result.clone()));
     for (name, ty) in sig.bindings.iter().zip(&sig.params) {
       b.param(name, ty.clone());
     }

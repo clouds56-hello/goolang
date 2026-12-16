@@ -16,6 +16,6 @@ pub mod types;
 
 mod check;
 pub mod ir;
-pub use check::check;
+pub use check::{TestSuite, check};
 pub mod python;
 pub mod wasm;

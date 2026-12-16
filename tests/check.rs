@@ -252,3 +252,40 @@ fn cycle_diagnostics_only_show_the_cycle() {
   let err = Package::single(source).check().unwrap_err();
   assert_eq!(err.message, "constant cycle: b -> c -> b");
 }
+
+#[test]
+fn tests_are_checked_and_linked_as_independent_roots() {
+  let package = Package::single(
+    "pub fn answer() -> i32 { 42 }
+    fn main() { assert(false); }
+    #[test] fn passes() { assert(answer() == 42); }
+    #[test] fn fails() { assert(false); }",
+  );
+  let regular = package.check().unwrap();
+  assert_eq!(regular.functions.len(), 2);
+  let suite = package.test_suite("pass").unwrap();
+  assert_eq!(suite.names().collect::<Vec<_>>(), ["passes"]);
+  assert_eq!(suite.program.entry, None);
+  assert_eq!(suite.program.functions.len(), 2);
+  assert!(!suite.program.functions[0].public);
+  for (bad, message) in [
+    ("pub fn check() {}", "invalid test function"),
+    ("multi fn check() {}", "invalid test function"),
+    ("fn check<T>() {}", "invalid test function"),
+    ("fn check(x: bool) {}", "invalid test function"),
+    ("fn check() -> bool { true }", "invalid test function"),
+    ("fn main() {}", "invalid test function"),
+    ("fn memory() {}", "reserved host export"),
+    (
+      "fn check() {} #[test] fn check() {}",
+      "duplicate package name",
+    ),
+    ("type Size = i32;", "requires a function"),
+    ("fn check() { assert(1); }", "expected bool"),
+  ] {
+    let err = Package::single(format!("#[test] {bad}"))
+      .check()
+      .unwrap_err();
+    assert!(err.message.contains(message), "{bad}: {err}");
+  }
+}

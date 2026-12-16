@@ -14,6 +14,7 @@ type Result<T> = std::result::Result<T, Diagnostic>;
 pub struct Signature<'a> {
   pub name: &'a Ident,
   pub public: bool,
+  pub test: bool,
   pub generics: &'a [Ident],
   pub params: Vec<Ty>,
   pub bindings: Vec<&'a Ident>,
@@ -233,13 +234,14 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           constants.insert(name, (env.ty(ty, &[])?, expr));
         }
         ItemKind::Function {
+          test,
           multi,
           generics,
           params,
           result,
           body,
         } => {
-          if item.public
+          if (item.public || *test)
             && (matches!(name, "_start" | "memory" | "goo_alloc" | "goo_reset")
               || (name.starts_with("__") && name.ends_with("__")))
           {
@@ -255,6 +257,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           let signature = Signature {
             name: &item.name,
             public: item.public,
+            test: *test,
             generics,
             params: params
               .iter()
@@ -264,6 +267,22 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
             result: env.ty(result, generics)?,
             body,
           };
+          if *test
+            && (item.public
+              || *multi
+              || name == "main"
+              || !params.is_empty()
+              || !generics.is_empty()
+              || signature.result != Ty::Unit)
+          {
+            return Err(
+              item
+                .name
+                .span
+                .error("invalid test function")
+                .help("Use `#[test] fn name() { ... }` on a private function other than main."),
+            );
+          }
           if *multi && item.public {
             return Err(
               item

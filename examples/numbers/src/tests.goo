@@ -1,0 +1,13 @@
+#[test]
+fn euclidean_algorithm() {
+  assert(gcd(54, 24) == 6);
+  assert(gcd(-7, 0) == 7);
+}
+
+#[test]
+fn prime_boundaries() {
+  assert(!is_prime(1));
+  assert(is_prime(2));
+  assert(!is_prime(49));
+  assert(is_prime(97));
+}

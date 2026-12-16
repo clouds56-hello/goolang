@@ -24,7 +24,7 @@ try {
   instance = new WebAssembly.Instance(new WebAssembly.Module(binary), {
     wasi_snapshot_preview1: { fd_write },
   });
-  instance.exports._start();
+  instance.exports[process.argv[2] ?? "_start"]();
 } catch (error) {
   console.error(error.stack || error.message);
   process.exitCode = 1;

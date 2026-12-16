@@ -4,7 +4,7 @@ use std::{
   env, fs,
   io::{self, Write},
   path::{Path, PathBuf},
-  process::{Command, ExitCode, ExitStatus},
+  process::{Command, ExitCode},
 };
 
 #[derive(Parser)]
@@ -52,6 +52,19 @@ enum Action {
     #[arg(long, short, value_enum, default_value_t = Target::Wasm)]
     target: Target,
   },
+  /// Run package tests in isolation and compare both targets by default.
+  Test {
+    #[command(flatten)]
+    input: Input,
+    #[arg(long, short, value_enum, default_value_t = BuildTarget::Both)]
+    target: BuildTarget,
+    /// Only run tests whose names contain this text.
+    #[arg(long)]
+    filter: Option<String>,
+    /// List the selected tests without starting either runtime.
+    #[arg(long)]
+    list: bool,
+  },
   /// Show the checked program as JSON, before target-specific emission.
   Ir(Input),
 }
@@ -78,7 +91,24 @@ enum Target {
   Python,
 }
 
+impl BuildTarget {
+  fn targets(self) -> &'static [Target] {
+    match self {
+      Self::Both => &[Target::Wasm, Target::Python],
+      Self::Wasm => &[Target::Wasm],
+      Self::Python => &[Target::Python],
+    }
+  }
+}
+
 impl Target {
+  fn name(self) -> &'static str {
+    match self {
+      Self::Wasm => "wasm",
+      Self::Python => "python",
+    }
+  }
+
   fn extension(self) -> &'static str {
     match self {
       Self::Wasm => "wasm",
@@ -119,7 +149,7 @@ fn new_package(dir: &Path, lib: bool) -> Result<(), String> {
     if lib {
       fs::write(
         dir.join("src/lib.goo"),
-        "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
+        "pub fn add(a: i32, b: i32) -> i32 { a + b }\n\n#[test]\nfn adds_two_numbers() {\n  assert(add(20, 22) == 42);\n}\n",
       )?;
     } else {
       fs::write(
@@ -142,14 +172,10 @@ fn build(
   dir: Option<PathBuf>,
   output: Option<PathBuf>,
 ) -> Result<(), String> {
-  let targets: &[Target] = match target {
-    BuildTarget::Both if output.is_some() => {
-      return Err("use -o with --target wasm or --target python, or use --out-dir for both".into());
-    }
-    BuildTarget::Both => &[Target::Wasm, Target::Python],
-    BuildTarget::Wasm => &[Target::Wasm],
-    BuildTarget::Python => &[Target::Python],
-  };
+  let targets = target.targets();
+  if targets.len() > 1 && output.is_some() {
+    return Err("use -o with --target wasm or --target python, or use --out-dir for both".into());
+  }
   let dir = dir.unwrap_or_else(|| pkg.root.join("build"));
   let mut pending = Vec::new();
   for target in targets {
@@ -196,19 +222,40 @@ fn build(
   Ok(())
 }
 
-fn run_wasm(path: &Path) -> io::Result<ExitStatus> {
-  let launch = |js: &std::ffi::OsStr| {
-    Command::new(js)
-      .args(["-e", include_str!("wasm/run.js")])
-      .arg(path)
-      .status()
-  };
-  if let Some(js) = env::var_os("GOO_JS") {
-    return launch(&js);
-  }
-  match launch("bun".as_ref()) {
-    Err(e) if e.kind() == io::ErrorKind::NotFound => launch("node".as_ref()),
-    result => result,
+fn launch<T>(
+  path: &Path,
+  target: Target,
+  version: python::Version,
+  test: Option<&str>,
+  execute: impl Fn(&mut Command) -> io::Result<T>,
+) -> Result<T, String> {
+  match target {
+    Target::Python => execute(
+      Command::new(version.interpreter())
+        .args(["-I", "-S"])
+        .arg(path)
+        .args(test),
+    )
+    .map_err(|e| format!("cannot launch CPython: {e}")),
+    Target::Wasm => {
+      let run = |js: &std::ffi::OsStr| {
+        execute(
+          Command::new(js)
+            .args(["-e", include_str!("wasm/run.js")])
+            .arg(path)
+            .args(test),
+        )
+      };
+      if let Some(js) = env::var_os("GOO_JS") {
+        run(&js)
+      } else {
+        match run("bun".as_ref()) {
+          Err(e) if e.kind() == io::ErrorKind::NotFound => run("node".as_ref()),
+          result => result,
+        }
+      }
+      .map_err(|e| format!("cannot launch Bun or Node: {e}. Set GOO_JS to a JavaScript runtime."))
+    }
   }
 }
 
@@ -219,18 +266,85 @@ fn run(program: &Program, target: Target, version: python::Version) -> Result<()
   let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
   let path = dir.path().join(format!("program.{}", target.extension()));
   fs::write(&path, target.compile(program, version)?).map_err(|e| e.to_string())?;
-  let status = match target {
-    Target::Wasm => run_wasm(&path).map_err(|e| {
-      format!("cannot launch Bun or Node: {e}. Set GOO_JS to a JavaScript runtime.")
-    })?,
-    Target::Python => Command::new(version.interpreter())
-      .args(["-I", "-S"])
-      .arg(&path)
-      .status()
-      .map_err(|e| format!("cannot launch CPython: {e}"))?,
-  };
+  let status = launch(&path, target, version, None, Command::status)?;
   if !status.success() {
     return Err(format!("program failed ({status})"));
+  }
+  Ok(())
+}
+
+fn test(
+  input: Input,
+  target: BuildTarget,
+  version: python::Version,
+  filter: Option<String>,
+  list: bool,
+) -> Result<(), String> {
+  let package = Package::load(input.path)?;
+  let suite = package
+    .test_suite(filter.as_deref().unwrap_or_default())
+    .map_err(|e| package.render(&e))?;
+  let count = suite.names().count();
+  if count == 0
+    && let Some(filter) = filter
+  {
+    return Err(format!("no tests matched {filter:?}"));
+  }
+  if list {
+    for name in suite.names() {
+      println!("{name}");
+    }
+    return Ok(());
+  }
+  let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+  let mut binaries = Vec::new();
+  if count != 0 {
+    for &target in target.targets() {
+      let path = dir.path().join(format!("tests.{}", target.extension()));
+      let bytes = match target {
+        Target::Wasm => wasm::emit(&suite.program),
+        Target::Python => python::emit_tests(&suite, version)?,
+      };
+      fs::write(&path, bytes).map_err(|e| e.to_string())?;
+      binaries.push((path, target));
+    }
+  }
+  let mut failed = 0;
+  for name in suite.names() {
+    let mut ok = true;
+    let mut stdout: Option<Vec<u8>> = None;
+    for (path, target) in &binaries {
+      let output = launch(path, *target, version, Some(name), Command::output)?;
+      if !output.status.success() {
+        ok = false;
+        eprintln!(
+          "{name} [{}] failed ({})\n{}{}",
+          target.name(),
+          output.status,
+          String::from_utf8_lossy(&output.stdout),
+          String::from_utf8_lossy(&output.stderr)
+        );
+      } else if let Some(previous) = &stdout {
+        if previous != &output.stdout {
+          ok = false;
+          eprintln!(
+            "{name} produced different output\nwasm   {:?}\npython {:?}",
+            String::from_utf8_lossy(previous),
+            String::from_utf8_lossy(&output.stdout)
+          );
+        }
+      } else {
+        stdout = Some(output.stdout);
+      }
+    }
+    if !ok {
+      failed += 1;
+    }
+    println!("test {name} ... {}", if ok { "ok" } else { "FAILED" });
+  }
+  println!("{} passed, {failed} failed", count - failed);
+  if failed != 0 {
+    return Err(format!("test failures in {}", package.name));
   }
   Ok(())
 }
@@ -240,7 +354,9 @@ fn execute(cli: Cli) -> Result<(), String> {
     Action::New { directory, lib } => new_package(&directory, lib),
     Action::Check(input) => {
       let (pkg, _) = input.check()?;
-      println!("checked {} ({} source files)", pkg.name, pkg.sources.len());
+      let count = pkg.sources.len();
+      let suffix = if count == 1 { "" } else { "s" };
+      println!("checked {} ({count} source file{suffix})", pkg.name);
       Ok(())
     }
     Action::Build {
@@ -253,6 +369,12 @@ fn execute(cli: Cli) -> Result<(), String> {
       build(&pkg, &program, target, cli.python_version, out_dir, output)
     }
     Action::Run { input, target } => run(&input.check()?.1, target, cli.python_version),
+    Action::Test {
+      input,
+      target,
+      filter,
+      list,
+    } => test(input, target, cli.python_version, filter, list),
     Action::Ir(input) => {
       let (_, program) = input.check()?;
       serde_json::to_writer_pretty(io::stdout().lock(), &program).map_err(|e| e.to_string())?;

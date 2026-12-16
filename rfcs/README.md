@@ -23,4 +23,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0002](0002-language-core.md) | Expressions, data and dispatch | Proposed |
 | [0003](0003-targets.md) | One program on two targets | Proposed |
 | [0004](0004-generic-data.md) | Generic data and recoverable errors | Proposed |
-| [0005](0005-package-tests.md) | Tests as package members | Proposed |
+| [0005](0005-package-tests.md) | Tests as package members | Implemented |

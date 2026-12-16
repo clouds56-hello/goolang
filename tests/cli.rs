@@ -187,3 +187,113 @@ fn both_targets_compile_without_interpreters_or_external_tools() {
     b"subtotal 400\nwith SAVE10 360\nwith credit 325\n"
   );
 }
+
+#[test]
+fn run_tests_across_members_without_replacing_the_application() {
+  let temp = tempdir().unwrap();
+  success(temp.path(), &["new", "calc"]);
+  let root = temp.path().join("calc");
+  let src = root.join("src");
+  fs::write(
+    src.join("main.goo"),
+    "fn main() { assert(false); }
+    fn double(x: i32) -> i32 { x * 2 }",
+  )
+  .unwrap();
+  success(&root, &["build"]);
+  let app = || {
+    (
+      fs::read(root.join("build/calc.wasm")).unwrap(),
+      fs::read(root.join("build/calc.pyc")).unwrap(),
+    )
+  };
+  let before = app();
+  assert_eq!(success(&root, &["test"]), "0 passed, 0 failed\n");
+  fs::write(
+    src.join("checks.goo"),
+    r#"#[test] fn works() { println("two ✨"); assert(double(2) == 4); }
+    #[test] fn broken() { println("before failure"); assert(false); }"#,
+  )
+  .unwrap();
+  let list = Command::new(GOO)
+    .current_dir(&root)
+    .args(["test", "--list"])
+    .env("PATH", &root)
+    .env("GOO_JS", "absent")
+    .env("GOO_PYTHON", "absent")
+    .output()
+    .unwrap();
+  assert!(list.status.success());
+  assert_eq!(list.stdout, b"broken\nworks\n");
+  for target in ["both", "python", "wasm"] {
+    assert_eq!(
+      success(
+        &src,
+        &["test", "main.goo", "--filter", "work", "-t", target]
+      ),
+      "test works ... ok\n1 passed, 0 failed\n"
+    );
+  }
+  fails(&root, &["test", "--filter", "none"], "no tests matched");
+  // Stand in for a successful but silent WebAssembly host.
+  #[cfg(unix)]
+  {
+    let mismatch = Command::new(GOO)
+      .current_dir(&root)
+      .args([
+        "test",
+        "--filter",
+        "works",
+        "--python-version",
+        support::python_version(),
+      ])
+      .env("GOO_JS", "true")
+      .output()
+      .unwrap();
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("different output"));
+  }
+  let output = command(&root, &["test"]);
+  assert!(!output.status.success());
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  for message in [
+    "before failure",
+    "broken [wasm] failed",
+    "broken [python] failed",
+  ] {
+    assert!(stderr.contains(message), "{stderr}");
+  }
+  assert_eq!(
+    output.stdout,
+    b"test broken ... FAILED\ntest works ... ok\n1 passed, 1 failed\n"
+  );
+  assert_eq!(app(), before);
+  success(&root, &["build"]);
+  assert_eq!(app(), before);
+}
+
+#[test]
+fn library_and_rfc_tests() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  success(root, &["new", "math", "--lib"]);
+  assert_eq!(
+    success(root, &["test", "math"]),
+    "test adds_two_numbers ... ok\n1 passed, 0 failed\n"
+  );
+  let example = include_str!("../rfcs/0005-package-tests.md")
+    .split_once("```rust\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  fs::write(root.join("rfc.goo"), example).unwrap();
+  assert_eq!(
+    success(root, &["test", "rfc.goo"]),
+    "test doubles_negative_values ... ok\n1 passed, 0 failed\n"
+  );
+  assert!(!root.join("build").exists());
+  let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
+  assert!(success(&examples, &["test", "numbers"]).contains("2 passed, 0 failed"));
+}

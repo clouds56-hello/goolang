@@ -23,6 +23,7 @@ pub struct Item {
 #[derive(Clone, Debug)]
 pub enum ItemKind {
   Function {
+    test: bool,
     multi: bool,
     generics: Vec<Ident>,
     params: Vec<(Ident, Type)>,

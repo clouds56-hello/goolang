@@ -28,6 +28,20 @@ pub fn emit(program: &Program) -> Result<Vec<u8>> {
 }
 
 pub fn emit_for(program: &Program, version: Version) -> Result<Vec<u8>> {
+  emit_module(program, version, None)
+}
+
+/// Assemble all selected tests once. Each invocation supplies a test name
+/// in argv[1] so an exception cannot stop later tests from being run.
+pub fn emit_tests(suite: &crate::TestSuite, version: Version) -> Result<Vec<u8>> {
+  emit_module(&suite.program, version, Some(suite))
+}
+
+fn emit_module(
+  program: &Program,
+  version: Version,
+  tests: Option<&crate::TestSuite>,
+) -> Result<Vec<u8>> {
   let mut module = Builder::new(version, "<module>", 0, 0, true);
   for builtin in [
     "abs",
@@ -68,15 +82,35 @@ pub fn emit_for(program: &Program, version: Version) -> Result<Vec<u8>> {
       module.define(&function.name, wrapper(function, &internal, version)?);
     }
   }
-  if program.entry.is_some() {
+  if program.entry.is_some() || tests.is_some() {
     module.load_name("__name__");
     module.text("__main__");
     module.asm.op(CompareOp, emit::EQ);
     let skip = module.asm.label();
     module.asm.jump(PopJumpIfFalse, skip);
-    module.callable(|f| f.load_name("main"));
-    module.asm.op(Call, 0);
-    module.asm.op(PopTop, 0);
+    if let Some(suite) = tests {
+      module.load_name("$sys");
+      module.attr("argv");
+      module.int(1);
+      module.asm.op(BinarySubscript, 0);
+      module.store_name("$test");
+      for name in suite.names() {
+        module.load_name("$test");
+        module.text(name);
+        module.asm.op(CompareOp, emit::EQ);
+        let next = module.asm.label();
+        module.asm.jump(PopJumpIfFalse, next);
+        module.callable(|f| f.load_name(name));
+        module.asm.op(Call, 0);
+        module.asm.op(ReturnValue, 0);
+        module.asm.mark(next);
+      }
+      module.raise("$TypeError", "unknown test");
+    } else {
+      module.callable(|f| f.load_name("main"));
+      module.asm.op(Call, 0);
+      module.asm.op(PopTop, 0);
+    }
     module.asm.mark(skip);
   }
   marshal::pyc(&module.finish()?, version)

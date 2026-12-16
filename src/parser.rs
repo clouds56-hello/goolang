@@ -137,6 +137,12 @@ impl<'s> Parser<'s> {
   }
 
   fn item(&mut self) -> Result<Item> {
+    let test = self.eat("#");
+    if test {
+      self.expect("[")?;
+      self.expect("test")?;
+      self.expect("]")?;
+    }
     let public = self.eat("pub");
     let multi = self.eat("multi");
     let (name, kind) = if self.eat("fn") {
@@ -153,6 +159,7 @@ impl<'s> Parser<'s> {
       (
         name,
         ItemKind::Function {
+          test,
           multi,
           generics,
           params,
@@ -160,6 +167,8 @@ impl<'s> Parser<'s> {
           body,
         },
       )
+    } else if test {
+      return Err(self.span().error("`#[test]` requires a function"));
     } else if multi {
       return Err(self.span().error("expected `fn` after `multi`"));
     } else if self.eat("type") {
