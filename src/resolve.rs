@@ -4,7 +4,11 @@
 mod constants;
 mod order;
 
-use crate::{Diagnostic, Span, syntax::*, types::Ty};
+use crate::{
+  Diagnostic, Span,
+  syntax::*,
+  types::{Ty, TypeSize},
+};
 pub use constants::Constant;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,6 +53,17 @@ pub(crate) fn unique<'a>(names: impl IntoIterator<Item = &'a Ident>, what: &str)
 }
 
 fn resolve_type(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> Result<Ty> {
+  let mut size = TypeSize::default();
+  let resolved = resolve_part(ty, &mut |name, span| {
+    let part = named(name, span)?;
+    size.include(&part, span)?;
+    Ok(part)
+  })?;
+  TypeSize::default().include(&resolved, ty.span)?;
+  Ok(resolved)
+}
+
+fn resolve_part(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> Result<Ty> {
   Ok(match &ty.value {
     TypeKind::Named(name, params) => {
       let mut template = named(name, ty.span)?;
@@ -65,7 +80,7 @@ fn resolve_type(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> 
       if slots > 0 {
         let args = params
           .iter()
-          .map(|t| resolve_type(t, named))
+          .map(|t| resolve_part(t, named))
           .collect::<Result<Vec<_>>>()?;
         match &mut template {
           Ty::Struct(_, ts) | Ty::Enum(_, ts) => *ts = args,
@@ -77,21 +92,21 @@ fn resolve_type(ty: &Type, named: &mut impl FnMut(&str, Span) -> Result<Ty>) -> 
     TypeKind::Tuple(fields) => Ty::tuple(
       fields
         .iter()
-        .map(|t| resolve_type(t, named))
+        .map(|t| resolve_part(t, named))
         .collect::<Result<_>>()?,
     ),
-    TypeKind::List(elem) => Ty::list(resolve_type(elem, named)?),
+    TypeKind::List(elem) => Ty::list(resolve_part(elem, named)?),
     TypeKind::Function(args, ret) => Ty::function(
       args
         .iter()
-        .map(|a| resolve_type(a, named))
+        .map(|a| resolve_part(a, named))
         .collect::<Result<_>>()?,
-      resolve_type(ret, named)?,
+      resolve_part(ret, named)?,
     ),
     TypeKind::Union(members) => {
       let mut all = BTreeSet::new();
       for member in members {
-        let ty = resolve_type(member, named)?;
+        let ty = resolve_part(member, named)?;
         if ty.has_param() {
           return Err(
             member

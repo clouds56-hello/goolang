@@ -20,12 +20,16 @@ impl Constant {
 
 type Definitions<'a> = BTreeMap<&'a str, (Ty, &'a Expr)>;
 
+// A handful of declarations can otherwise double a string at every step.
+const MAX_TEXT: usize = 16 * 1024 * 1024;
+
 pub(super) fn evaluate(defs: Definitions<'_>) -> Result<BTreeMap<String, Constant>> {
   let mut dependencies = order::Dependencies::default();
   for (name, (_, expr)) in &defs {
     dependencies.constant(name, expr);
   }
   let mut evaluator = Evaluator::default();
+  let mut total_bytes = 0;
   for name in dependencies.ordered("constant")? {
     let (ty, expr) = &defs[name];
     let value = evaluator.expression(expr, true)?;
@@ -35,6 +39,12 @@ pub(super) fn evaluate(defs: Definitions<'_>) -> Result<BTreeMap<String, Constan
           .span
           .error(format!("expected {ty}, found {}", value.ty())),
       );
+    }
+    if let Constant::Str(text) = &value {
+      total_bytes += text.len();
+      if total_bytes > 4 * MAX_TEXT {
+        return Err(expr.span.error("package string constants exceed 64 MiB"));
+      }
     }
     evaluator.values.insert(name.to_owned(), value);
   }
@@ -55,6 +65,9 @@ impl Evaluator {
     Ok(match &expr.value {
       E::Int(n) => {
         Int(i32::try_from(*n).map_err(|_| expr.span.error("integer outside the i32 range"))?)
+      }
+      E::Str(s) if s.len() > MAX_TEXT => {
+        return Err(expr.span.error("string constant exceeds 16 MiB"));
       }
       E::Str(s) => Str(s.clone()),
       E::Bool(b) => Bool(*b),
@@ -77,7 +90,12 @@ impl Evaluator {
         match (op, a, b) {
           (Eq, a, b) if a.ty() == b.ty() => Bool(a == b),
           (Ne, a, b) if a.ty() == b.ty() => Bool(a != b),
-          (Add, Str(a), Str(b)) => Str(a + &b),
+          (Add, Str(a), Str(b)) => {
+            if a.len() + b.len() > MAX_TEXT {
+              return Err(expr.span.error("string constant exceeds 16 MiB"));
+            }
+            Str(a + &b)
+          }
           (And, Bool(a), Bool(b)) => Bool(a && b),
           (Or, Bool(a), Bool(b)) => Bool(a || b),
           (op, Int(a), Int(b)) => match op {

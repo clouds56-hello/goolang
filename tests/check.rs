@@ -314,3 +314,30 @@ fn duplicate_declarations_reference_both_source_locations() {
     );
   }
 }
+
+#[test]
+fn repeated_expansion_produces_a_diagnostic_without_unbounded_cloning() {
+  let mut aliases = String::from("type A0 = i32;");
+  let mut deep = aliases.clone();
+  let mut values = String::from("fn f() { let a0 = true;");
+  let mut constants = String::from("const a0: str = \"x\";");
+  for n in 1..=200 {
+    let i = n - 1;
+    aliases.push_str(&format!("type A{n} = (A{i}, A{i});"));
+    deep.push_str(&format!("type A{n} = [A{i}];"));
+    values.push_str(&format!("let a{n} = (a{i}, a{i});"));
+    constants.push_str(&format!("const a{n}: str = a{i} + a{i};"));
+  }
+  values.push('}');
+  let calls = format!(
+    "fn pair<T>(x: T) -> (T, T) {{ (x, x) }} fn f() {{ let a = {}1{}; }}",
+    "pair(".repeat(20),
+    ")".repeat(20)
+  );
+  for source in [aliases, deep, values, calls] {
+    let err = Package::single(source).check().unwrap_err();
+    assert_eq!(err.message, "expanded type is too large");
+  }
+  let err = Package::single(constants).check().unwrap_err();
+  assert!(err.message.contains("string constant exceeds"));
+}

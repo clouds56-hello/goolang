@@ -1,5 +1,6 @@
 //! Static types used for name resolution, overload selection, and lowering.
 
+use crate::{Diagnostic, Span};
 use std::fmt::{self, Display};
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -90,19 +91,78 @@ impl Display for Ty {
 /// substitution therefore happen once, at compile time.
 pub(crate) type Substitution = std::collections::BTreeMap<usize, Ty>;
 
-pub(crate) fn substitute(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
+/// Bound expanded structure independently of how many aliases lead to it.
+/// This counts an actual type at every substitution site before cloning it.
+#[derive(Default)]
+pub(crate) struct TypeSize {
+  nodes: usize,
+}
+
+impl TypeSize {
+  pub fn include(&mut self, ty: &Ty, span: Span) -> Result<(), Diagnostic> {
+    self.visit(ty, span, None, 1)
+  }
+
+  fn visit(
+    &mut self,
+    ty: &Ty,
+    span: Span,
+    bindings: Option<&Substitution>,
+    depth: usize,
+  ) -> Result<(), Diagnostic> {
+    if let Ty::Param(i) = ty
+      && let Some(t) = bindings.and_then(|b| b.get(i))
+    {
+      return self.visit(t, span, None, depth);
+    }
+    self.nodes += 1;
+    if depth > 128 || self.nodes > 16_384 {
+      return Err(
+        span
+          .error("expanded type is too large")
+          .help("Use a named struct or enum to avoid repeating a large type."),
+      );
+    }
+    let fields = match ty {
+      Ty::Tuple(ts) | Ty::Union(ts) | Ty::Struct(_, ts) | Ty::Enum(_, ts) => ts,
+      Ty::Function(ts, ret) => {
+        self.visit(ret, span, bindings, depth + 1)?;
+        ts
+      }
+      Ty::List(elem) => return self.visit(elem, span, bindings, depth + 1),
+      _ => return Ok(()),
+    };
+    for field in fields {
+      self.visit(field, span, bindings, depth + 1)?;
+    }
+    Ok(())
+  }
+}
+
+pub(crate) fn substitute(
+  ty: &Ty,
+  bindings: &Substitution,
+  span: Span,
+) -> Result<Option<Ty>, Diagnostic> {
+  if !bindings.is_empty() {
+    TypeSize::default().visit(ty, span, Some(bindings), 1)?;
+  }
+  Ok(replace_params(ty, bindings))
+}
+
+fn replace_params(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
   let fields = |ts: &[Ty]| {
     ts.iter()
-      .map(|t| substitute(t, bindings))
+      .map(|t| replace_params(t, bindings))
       .collect::<Option<Vec<Ty>>>()
   };
   Some(match ty {
     Ty::Param(i) => bindings.get(i)?.clone(),
-    Ty::List(elem) => Ty::list(substitute(elem, bindings)?),
+    Ty::List(elem) => Ty::list(replace_params(elem, bindings)?),
     Ty::Enum(name, args) => Ty::Enum(name.clone(), fields(args)?),
     Ty::Struct(name, args) => Ty::Struct(name.clone(), fields(args)?),
     Ty::Tuple(ts) => Ty::tuple(fields(ts)?),
-    Ty::Function(args, ret) => Ty::function(fields(args)?, substitute(ret, bindings)?),
+    Ty::Function(args, ret) => Ty::function(fields(args)?, replace_params(ret, bindings)?),
     ty => ty.clone(),
   })
 }

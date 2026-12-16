@@ -19,7 +19,7 @@ fn bindings(template: &Ty, expected: Option<&Ty>) -> Substitution {
 }
 
 fn constructed(template: &Ty, bindings: &Substitution, span: Span) -> Result<Ty> {
-  substitute(template, bindings).ok_or_else(|| {
+  substitute(template, bindings, span)?.ok_or_else(|| {
     span
       .error(format!("cannot infer all type arguments of {template}"))
       .help("Add a type annotation on the binding or enclosing function.")
@@ -28,7 +28,7 @@ fn constructed(template: &Ty, bindings: &Substitution, span: Span) -> Result<Ty>
 
 impl Builder<'_, '_> {
   fn constructor_arg(&mut self, expr: &Expr, ty: &Ty, bindings: &mut Substitution) -> Result<Reg> {
-    let hint = substitute(ty, bindings);
+    let hint = substitute(ty, bindings, expr.span)?;
     let field = self.expr(expr, hint.as_ref())?;
     if field.ty != Ty::Never && !infer(ty, &field.ty, bindings) {
       return Err(
@@ -149,6 +149,7 @@ impl Builder<'_, '_> {
     }
     let mut fields = vec![];
     let mut types = vec![];
+    let mut size = TypeSize::default();
     for (index, expr) in items.iter().enumerate() {
       let hint = match expected {
         Some(Ty::Tuple(ts)) => ts.get(index),
@@ -156,6 +157,7 @@ impl Builder<'_, '_> {
       };
       let field = self.expr(expr, hint)?;
       fields.push(field.reg);
+      size.include(&field.ty, expr.span)?;
       types.push(field.ty);
     }
     Ok(self.value(Ty::Tuple(types), Op::Pack(fields)))
@@ -197,12 +199,12 @@ impl Builder<'_, '_> {
         .enumerate()
         .find(|(_, (n, _))| n == &name.value)
         .map(|(i, (_, t))| {
-          (
-            i,
-            substitute(t, &args.iter().cloned().enumerate().collect())
-              .expect("resolved struct arguments"),
-          )
-        }),
+          let bound = args.iter().cloned().enumerate().collect();
+          let ty = substitute(t, &bound, name.span)?
+            .ok_or_else(|| name.span.error("unresolved struct arguments"))?;
+          Ok((i, ty))
+        })
+        .transpose()?,
       Ty::Tuple(fields) => name
         .value
         .parse::<usize>()

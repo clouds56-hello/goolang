@@ -111,7 +111,10 @@ impl Builder<'_, '_> {
     }
     for arg in args {
       let formal = hint.map(|ts| &ts[values.len()]);
-      let ty = formal.and_then(|t| substitute(t, &bound));
+      let ty = formal
+        .map(|t| substitute(t, &bound, arg.span))
+        .transpose()?
+        .flatten();
       let value = self.expr(arg, ty.as_ref())?;
       if let Some(t) = formal {
         infer(t, &value.ty, &mut bound);
@@ -119,41 +122,43 @@ impl Builder<'_, '_> {
       values.push(value);
     }
     let actual: Vec<_> = values.iter().map(|v| v.ty.clone()).collect();
-    let viable = candidates
-      .iter()
-      .filter_map(|&id| {
-        let sig = &self.env.functions[id];
-        let mut bound = Substitution::new();
-        let mut ranks = vec![];
-        for (param, a) in sig.params.iter().zip(&actual) {
-          if a == &Ty::Never {
-            ranks.push(0);
-          } else if param.has_param() && infer(param, a, &mut bound) {
-            ranks.push(usize::MAX);
-          } else if param == a {
-            ranks.push(0);
-          } else if let Ty::Union(members) = param
-            && members.contains(a)
-          {
-            ranks.push(members.len());
-          } else {
-            return None;
-          }
+    let mut viable = Vec::new();
+    'candidate: for id in candidates {
+      let sig = &self.env.functions[id];
+      let mut bound = Substitution::new();
+      let mut ranks = vec![];
+      for (param, a) in sig.params.iter().zip(&actual) {
+        if a == &Ty::Never {
+          ranks.push(0);
+        } else if param.has_param() && infer(param, a, &mut bound) {
+          ranks.push(usize::MAX);
+        } else if param == a {
+          ranks.push(0);
+        } else if let Ty::Union(members) = param
+          && members.contains(a)
+        {
+          ranks.push(members.len());
+        } else {
+          continue 'candidate;
         }
-        let result = substitute(&sig.result, &bound)?;
-        let params = sig
-          .params
-          .iter()
-          .map(|p| substitute(p, &bound))
-          .collect::<Option<_>>()?;
-        Some(Candidate {
-          id,
-          ranks,
-          params,
-          result,
-        })
-      })
-      .collect::<Vec<_>>();
+      }
+      let Some(result) = substitute(&sig.result, &bound, span)? else {
+        continue;
+      };
+      let mut params = vec![];
+      for p in &sig.params {
+        let Some(ty) = substitute(p, &bound, span)? else {
+          continue 'candidate;
+        };
+        params.push(ty);
+      }
+      viable.push(Candidate {
+        id,
+        ranks,
+        params,
+        result,
+      });
+    }
     let mut best = viable
       .iter()
       .filter(|c| !viable.iter().any(|other| other.better_than(c)));

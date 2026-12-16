@@ -44,13 +44,11 @@ impl Builder<'_, '_> {
         if let Ty::Enum(_, args) = subject {
           bound.extend(args.iter().cloned().enumerate());
         }
-        bindings.extend(
-          params.iter().zip(
-            fields
-              .iter()
-              .map(|t| crate::types::substitute(t, &bound).expect("resolved enum arguments")),
-          ),
-        );
+        for (param, field) in params.iter().zip(&fields) {
+          let ty = crate::types::substitute(field, &bound, param.span)?
+            .ok_or_else(|| param.span.error("unresolved enum arguments"))?;
+          bindings.push((param, ty));
+        }
         Case::Tag(tag)
       }
       P::Typed(name, ty) => {

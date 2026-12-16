@@ -10,7 +10,7 @@ use crate::{
   ir::{Code, Function, Inst, Op, Program, Reg},
   resolve::{Constant, Environment, resolve},
   syntax::*,
-  types::Ty,
+  types::{Ty, TypeSize},
 };
 use std::collections::BTreeMap;
 
@@ -296,6 +296,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         }
       }
     };
+    TypeSize::default().include(&value.ty, span)?;
     self.coerce(value, expected, span)
   }
 
