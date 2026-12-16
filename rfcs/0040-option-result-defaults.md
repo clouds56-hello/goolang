@@ -1,0 +1,77 @@
+# RFC 0040 · Option and Result defaults
+
+**Status** Proposed
+**Opened** 2026-12-17
+**Related work** [Generic data and errors](0004-generic-data.md), [conditional bindings](0017-conditional-bindings.md), [related literals](0029-related-literals.md), [endpoints](0039-sequence-windows.md)
+
+## Problem
+
+A lookup returns an option. Many callers need a default, a boolean test or a useful error to propagate with `?`. Writing a match for each conversion can obscure the code that consumes the value. The distinction between an absent item and a present item with value `None` must survive these operations.
+
+## Guide
+
+```rust
+type Checked<T> = Result<T, str>;
+
+fn greeting(names: [str]) -> Checked<str> {
+  let name = names.first().ok_or("missing name")?;
+  Checked::Ok(f"Hello, {name}")
+}
+
+fn main() {
+  let names = ["Ada", "海"];
+  println(names.first().unwrap_or("guest"));
+  println(names.get(4).unwrap_or_else(() => "guest"));
+  for people in [names, []] {
+    let result = greeting(people);
+    println(result.is_ok(), result.unwrap_or_else(e => f"Error — {e}"));
+    println(result.ok(), result.err());
+  }
+  println([None].first().is_some(), names.get(9).is_none());
+}
+```
+
+This prints
+
+```text
+Ada
+guest
+true Hello, Ada
+Option::Some("Hello, Ada") Option::None
+false Error — missing name
+Option::None Option::Some("missing name")
+true true
+```
+
+`names.first().unwrap_or(0)` fails because the fallback must be a `str`. Use `unwrap_or("guest")` for a value that is already available. Use `unwrap_or_else(() => lookup_guest())` when the call should happen only for a missing item.
+
+## Rules
+
+| Receiver | Operation | Result |
+| --- | --- | --- |
+| `Option<T>` | `is_some()` or `is_none()` | `bool` testing the indicated variant |
+| `Result<T, E>` | `is_ok()` or `is_err()` | `bool` testing the indicated variant |
+| Either | `unwrap_or(value)` | The success payload or the supplied `T` |
+| `Option<T>` | `unwrap_or_else(make)` | The payload or the result of `make()` of type `T` |
+| `Result<T, E>` | `unwrap_or_else(recover)` | The payload or the result of `recover(error)` of type `T` |
+| `Option<T>` | `ok_or(error)` or `ok_or_else(make_error)` | `Result<T, E>` with the success or the supplied or computed error |
+| `Result<T, E>` | `ok()` | `Option<T>` containing the success, if any |
+| `Result<T, E>` | `err()` | `Option<E>` containing the error, if any |
+
+- Only the two prelude enums and their transparent aliases support these operations. Use function, method or pipe syntax. Preserve package functions, local bindings, overloads and callable fields.
+- Evaluate the input and then the argument once, in that order. A value argument is eager, even on success. For a callback argument, evaluating the expression that produces the function is also eager. Only invoke the function on the missing or error branch. An option callback takes no arguments. A result recovery callback takes one error. A callback has ordinary capture and return rules.
+- Read only the active payload. A missing option, an error and a success with a false or empty value stay distinct. `Option::Some(None).is_some()` is true. The singleton `None` has no option methods.
+- The success type supplies context to the fallback. For an incomplete constructor the expected return type or known fallback can supply the missing success type, as in `Option::None.unwrap_or(7)`. An expected `Result<T, E>` supplies context to both sides of `ok_or`. Use a type alias, annotation or explicit type arguments when a type is still unknown.
+- Conversions preserve ordinary enum layout, including generic payloads. Values remain usable after a test or conversion. Error propagation by `?` keeps its existing rules.
+
+## Alternatives and costs
+
+A single defaulting operator could shorten eager calls but would need new rules for precedence, evaluation and error access. Named operations make the choice between a value and a callback explicit. An ordinary match remains useful for inspecting multiple fields, guards or different variants.
+
+## Compatibility
+
+The operations are built-ins under existing name resolution. They add no keywords or host types. These helpers produce ordinary booleans, payloads and enum values on Wasm and CPython.
+
+## Verification
+
+Run the guide on both targets. Check all variants including present `None`, empty and false payloads, generic aliases, supplied contexts and propagation. Trace input, argument and callback effects, including faults on the unselected branch. Check arity, wrong wrappers, error and success types, aliases across packages, declaration order, callable fields, retained values and the native host layouts.
