@@ -7,8 +7,10 @@ use std::rc::Rc;
 mod alternatives;
 mod coverage;
 mod lists;
+mod projections;
 use coverage::Coverage;
 use lists::Shape;
+use projections::{Projections, Subject};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Case {
@@ -44,7 +46,6 @@ enum Step {
   Rest(u32, u32),
 }
 
-type Fields = BTreeMap<(Reg, Step), Reg>;
 type Tests = Vec<Rc<Test>>;
 
 #[derive(Clone)]
@@ -64,9 +65,9 @@ struct Local<'a> {
 
 // Projections from tests are safe to reuse only in the successful branch.
 pub(super) struct PendingBindings<'a> {
-  subject: Reg,
+  subject: Subject,
   locals: Vec<Local<'a>>,
-  fields: Fields,
+  fields: Projections,
   selected: Vec<Selected<'a>>,
 }
 
@@ -99,7 +100,7 @@ impl<'a> PendingBindings<'a> {
       ty,
     } in self.locals
     {
-      let reg = builder.project_path(self.subject, &path, &mut self.fields);
+      let reg = builder.project_subject(&self.subject, &path, &mut self.fields);
       self.selected.push(Selected {
         name,
         value: Value { reg, ty },
@@ -362,19 +363,7 @@ impl Builder<'_, '_> {
       mutable,
     } in checked.locals
     {
-      let mut selected = &row;
-      let mut rest = path.as_slice();
-      // Follow synthetic zip/enumerate fields before emitting any loads.
-      // An unconditional pattern binds a whole value or its subfields,
-      // so a selected tuple can only be materialized once.
-      while let (traversal::Row::Tuple(_, parts), [Step::Field(index), tail @ ..]) =
-        (selected, rest)
-      {
-        selected = &parts[*index as usize];
-        rest = tail;
-      }
-      let base = selected.register(self);
-      let reg = self.project_path(base, rest, &mut fields);
+      let reg = self.project_row(&row, &path, &mut fields);
       self.bind_local(name, Value { reg, ty }, mutable);
     }
     Ok(())
@@ -385,45 +374,20 @@ impl Builder<'_, '_> {
     pattern: &'a Pattern,
     expr: &Expr,
   ) -> Result<(Reg, PendingBindings<'a>)> {
-    let subject = self.expr(expr, None)?;
-    let checked = self.check_pattern(&[], &subject.ty, pattern, true)?;
+    let (subject_ty, subject) = self.pattern_subject(expr)?;
+    let checked = self.check_pattern(&[], &subject_ty, pattern, true)?;
     if checked.always_matches()? {
       return Err(pattern.span.error("this pattern always matches")
         .help("Use a `let` declaration for an unconditional binding, or test a field or variant that can differ."));
     }
-    let (success, pending) = self.test_checked(subject.reg, checked);
+    let (success, pending) = self.test_checked(&subject, checked);
     Ok((success.expect("a refutable pattern has a test"), pending))
   }
 
-  fn project_path(&mut self, root: Reg, path: &[Step], fields: &mut Fields) -> Reg {
-    path.iter().fold(root, |base, &i| {
-      *fields.entry((base, i)).or_insert_with(|| match i {
-        Step::Field(index) => self.op(Op::Field(base, index)),
-        Step::Item(index) => {
-          let position = self.op(Op::Int(index as i32));
-          self.op(Op::Index(base, position))
-        }
-        Step::FromEnd(offset) => {
-          let position = self.position_from_end(base, offset);
-          self.op(Op::Index(base, position))
-        }
-        Step::Rest(0, 0) => base,
-        Step::Rest(before, after) => {
-          let start = self.op(Op::Int(before as i32));
-          let end = self.position_from_end(base, after);
-          self.op(Op::Sequence(Sequence::SliceList, vec![base, start, end]))
-        }
-      })
-    })
-  }
-
-  fn position_from_end(&mut self, base: Reg, offset: u32) -> Reg {
-    let len = self.op(Op::Length(base));
-    if offset == 0 {
-      return len;
-    }
-    let offset = self.op(Op::Int(offset as i32));
-    self.op(Op::Binary(Binary::Sub, len, offset))
+  fn length_test(&mut self, len: Reg, shape: Shape) -> Reg {
+    let needed = self.op(Op::Int(shape.width() as i32));
+    let op = if shape.exact { Binary::Eq } else { Binary::Ge };
+    self.op(Op::Binary(op, len, needed))
   }
 
   fn case_test(&mut self, subject: Reg, case: Case) -> Reg {
@@ -431,9 +395,7 @@ impl Builder<'_, '_> {
       Case::Tag(tag) => (self.op(Op::Field(subject, 0)), self.op(Op::Int(tag as i32))),
       Case::Length(shape) => {
         let len = self.op(Op::Length(subject));
-        let needed = self.op(Op::Int(shape.width() as i32));
-        let op = if shape.exact { Binary::Eq } else { Binary::Ge };
-        return self.op(Op::Binary(op, len, needed));
+        return self.length_test(len, shape);
       }
       Case::Bool(b) => (subject, self.op(Op::Bool(b))),
       Case::Int(n) => (subject, self.op(Op::Int(n))),
@@ -453,12 +415,22 @@ impl Builder<'_, '_> {
 
   // Each later test runs only if every earlier test succeeded. In
   // particular a missing payload is never read, even for a failed guard.
-  fn test_pattern(&mut self, subject: Reg, tests: &[Rc<Test>], fields: &mut Fields) -> Option<Reg> {
+  fn test_pattern(
+    &mut self,
+    subject: &Subject,
+    tests: &[Rc<Test>],
+    fields: &mut Projections,
+  ) -> Option<Reg> {
     let mut success = None;
     for test in tests {
       let start = self.code.len();
-      let field = self.project_path(subject, &test.path, fields);
-      let result = self.case_test(field, test.case.clone());
+      let result = match (subject, test.path.as_slice(), &test.case) {
+        (Subject::Rows(rows), [], Case::Length(shape)) => self.length_test(rows.length, *shape),
+        _ => {
+          let field = self.project_subject(subject, &test.path, fields);
+          self.case_test(field, test.case.clone())
+        }
+      };
       if let Some(previous) = success {
         self.emit(Inst::Set(previous, Op::Copy(result)));
         let code = self.code.split_off(start);
@@ -477,11 +449,11 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     tail: bool,
   ) -> Result<Value> {
-    let subject = self.expr(expr, None)?;
+    let (subject_ty, subject) = self.pattern_subject(expr)?;
     let hint = if expected.is_none() && arms.len() > 1 {
       related::Preview::new(self).related(arms, |preview, arm| {
         let plan = self
-          .check_pattern(&[], &subject.ty, &arm.pattern, true)
+          .check_pattern(&[], &subject_ty, &arm.pattern, true)
           .ok()?;
         let names = plan
           .bindings()
@@ -499,10 +471,10 @@ impl Builder<'_, '_> {
     let mut ty = Ty::Never;
     let mut covered = Coverage::default();
     for arm in arms {
-      let checked = self.check_pattern(&[], &subject.ty, &arm.pattern, true)?;
+      let checked = self.check_pattern(&[], &subject_ty, &arm.pattern, true)?;
       covered.add(&checked, arm.guard.is_some())?;
       let (code, arm_ty) = self.region(|b| {
-        let (take, pending) = b.test_checked(subject.reg, checked);
+        let (take, pending) = b.test_checked(&subject, checked);
         let (code, arm_ty) = b.region(|b| {
           pending.bind(b);
           let guard = if let Some(e) = &arm.guard {
@@ -548,7 +520,7 @@ impl Builder<'_, '_> {
         ty = arm_ty;
       }
     }
-    if let Some(missing) = covered.missing(self.env, &subject.ty, expr.span)? {
+    if let Some(missing) = covered.missing(self.env, &subject_ty, expr.span)? {
       return Err(
         expr
           .span

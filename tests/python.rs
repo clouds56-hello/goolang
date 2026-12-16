@@ -602,6 +602,11 @@ for count in (0, 1, 2, 20000):
   names = m.names(count)
   gc.collect()
   assert names == [f"item{i}" for i in range(1, count - 1)]
+  result = m.numbered(count)
+  gc.collect()
+  assert result == list(enumerate(range(count), 1))[-2:0:-1]
+assert m.span(0) == m.span(1) == -1
+assert m.span(2147483647) == -4
 "#,
   );
 }

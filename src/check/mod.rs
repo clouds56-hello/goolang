@@ -203,12 +203,17 @@ impl<'p, 'a> Builder<'p, 'a> {
   }
 
   /// Emit into a nested code sequence, restoring lexical bindings afterwards.
-  fn region<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<(Code, T)> {
+  fn scoped<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (Code, T) {
     let parent = std::mem::take(&mut self.code);
     let vars = self.vars.clone();
-    let result = f(self)?;
+    let result = f(self);
     self.vars = vars;
-    Ok((std::mem::replace(&mut self.code, parent), result))
+    (std::mem::replace(&mut self.code, parent), result)
+  }
+
+  fn region<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<(Code, T)> {
+    let (code, result) = self.scoped(f);
+    Ok((code, result?))
   }
 
   fn ty(&self, ty: &Type) -> Result<Ty> {
@@ -396,7 +401,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       E::Binary(Binary::Pipe, ..) | E::Call(..) => {
         let input = self.call_expr(expr, expected)?;
-        self.materialize(input)?
+        self.materialize(input)
       }
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span)?,
       E::Binary(op @ (Binary::Eq | Binary::Ne), lhs, rhs) => {

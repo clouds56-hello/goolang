@@ -7,3 +7,15 @@ pub fn names(count: i32) -> [str] {
   let rows = [f"item{n}" for n in 0..count];
   if let [_, ..rest, _] = rows { rest } else { [] }
 }
+
+pub fn span(count: i32) -> i32 {
+  let [(first, _), .., (_, last)] = zip(range(count).reversed(), range(count)) else {
+    return -1;
+  };
+  first + last
+}
+
+pub fn numbered(count: i32) -> [(i32, i32)] {
+  let [_, ..items, _] = range(count).enumerate(1).reversed() else { return []; };
+  items
+}

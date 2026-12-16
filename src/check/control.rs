@@ -189,12 +189,12 @@ impl Builder<'_, '_> {
     }
   }
 
-  pub(super) fn loop_region<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+  pub(super) fn loop_region<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
     self.loops += 1;
-    let (body, result) = self.region(f)?;
+    let (body, result) = self.scoped(f);
     self.loops -= 1;
     self.emit(Inst::Loop(body));
-    Ok(result)
+    result
   }
 
   fn for_range<T>(

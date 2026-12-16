@@ -8,6 +8,7 @@ pub(super) enum Input {
   Rows(Rows),
 }
 
+#[derive(Clone)]
 pub(super) struct Rows {
   pub(super) elem: Ty,
   pub(super) length: Reg,
@@ -64,11 +65,13 @@ impl Row {
   }
 }
 
+#[derive(Clone)]
 struct Cursor {
   offset: Reg,
   backwards: bool,
 }
 
+#[derive(Clone)]
 enum RowSource {
   Sequence(Value, Option<Cursor>),
   Enumerate(Box<Rows>, Reg),
@@ -115,7 +118,7 @@ impl Builder<'_, '_> {
     }
   }
 
-  fn read_row(&mut self, rows: Rows, index: Reg) -> Row {
+  pub(super) fn read_row(&mut self, rows: Rows, index: Reg) -> Row {
     let index = match rows.last {
       None => index,
       Some(last) => self.op(Op::Binary(Binary::Sub, last, index)),
@@ -190,14 +193,27 @@ impl Builder<'_, '_> {
 
   pub(super) fn for_rows<T>(
     &mut self,
-    mut rows: Rows,
+    rows: Rows,
     body: impl FnOnce(&mut Self, Row) -> Result<T>,
   ) -> Result<T> {
-    self.start_cursors(&mut rows, None, false);
-    let next = self.op(Op::Int(0));
+    let end = rows.length;
+    self.for_window(rows, None, end, body)
+  }
+
+  // The caller has established 0 <= start <= end <= length. Retain the
+  // original row indexes for enumerate and each nested reversal.
+  fn for_window<T>(
+    &mut self,
+    mut rows: Rows,
+    start: Option<Reg>,
+    end: Reg,
+    body: impl FnOnce(&mut Self, Row) -> T,
+  ) -> T {
+    self.start_cursors(&mut rows, start, false);
+    let next = self.op(start.map_or(Op::Int(0), Op::Copy));
     let step = self.op(Op::Int(1));
     self.loop_region(|b| {
-      let done = b.op(Op::Binary(Binary::Ge, next, rows.length));
+      let done = b.op(Op::Binary(Binary::Ge, next, end));
       b.emit(Inst::If(done, vec![Inst::Break], vec![]));
       let item = b.read_row(rows, next);
       // Advance every cursor before user code can continue the loop.
@@ -222,21 +238,27 @@ impl Builder<'_, '_> {
     })
   }
 
-  pub(super) fn materialize(&mut self, input: Input) -> Result<Value> {
-    let rows = match input {
-      Input::Value(value) => return Ok(value),
-      Input::Rows(rows) => rows,
+  pub(super) fn materialize(&mut self, input: Input) -> Value {
+    match input {
+      Input::Value(value) => value,
+      Input::Rows(rows) => {
+        let end = rows.length;
+        self.collect_window(rows, None, end)
+      }
+    }
+  }
+
+  pub(super) fn collect_window(&mut self, rows: Rows, start: Option<Reg>, end: Reg) -> Value {
+    let length = match start {
+      None => end,
+      Some(start) => self.op(Op::Binary(Binary::Sub, end, start)),
     };
-    let result = self.value(
-      Ty::list(rows.elem.clone()),
-      Op::ListWithCapacity(rows.length),
-    );
-    self.for_rows(rows, |b, row| {
+    let result = self.value(Ty::list(rows.elem.clone()), Op::ListWithCapacity(length));
+    self.for_window(rows, start, end, |b, row| {
       let item = row.register(b);
       b.emit(Inst::Push(result.reg, item));
-      Ok(())
-    })?;
-    Ok(result)
+    });
+    result
   }
 
   pub(super) fn input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {

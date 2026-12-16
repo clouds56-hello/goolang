@@ -920,6 +920,11 @@ fn list_patterns_retain_the_middle_and_release_unused_elements() {
       const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
       const word = p => new DataView(api.memory.buffer).getInt32(p, true)
       const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const start = api.memory.buffer.byteLength
+      for (const n of [0, 1, 2, 250000, 2147483647]) {
+        assert.equal(api.span(n), n < 2 ? -1 : (2 * (n - 1)) | 0)
+      }
+      assert(api.memory.buffer.byteLength - start < 1024 * 1024)
       for (const data of [[], [1], [1, 2], [1, 2, 3, -4, 5]]) {
         const input = api.goo_alloc(4 + 4 * data.length)
         new Int32Array(api.memory.buffer, input, data.length + 1).set([data.length, ...data])
@@ -944,6 +949,18 @@ fn list_patterns_retain_the_middle_and_release_unused_elements() {
         assert.equal(text(word(names + 4 * i)), "item" + i)
       }
       api.goo_release(names)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      const numbered = api.numbered(n)
+      api.goo_collect()
+      assert.equal(word(numbered), n - 2)
+      assert.equal(api.goo_live(), n - 1)
+      for (let i = 1; i < n - 1; i++) {
+        const pair = word(numbered + 4 * i)
+        assert.equal(word(pair), n - i)
+        assert.equal(word(pair + 4), n - i - 1)
+      }
+      api.goo_release(numbered)
       api.goo_collect()
       assert.equal(api.goo_live(), 0)
       "#,

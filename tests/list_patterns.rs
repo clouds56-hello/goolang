@@ -272,37 +272,65 @@ fn overlapping_front_and_back_tests_respect_the_coverage_budget() {
 }
 
 #[test]
-fn only_partial_named_rests_emit_slice_instructions() {
+fn only_named_rests_allocate_windows_or_slices() {
   use goo_runtime::Sequence;
   use goolang::ir::{Inst, Op};
 
-  fn slices(code: &[Inst]) -> usize {
-    code
-      .iter()
-      .map(|inst| match inst {
-        Inst::Set(_, Op::Sequence(Sequence::SliceList, _)) => 1,
-        Inst::If(_, yes, no) => slices(yes) + slices(no),
-        Inst::Loop(body) => slices(body),
-        _ => 0,
-      })
-      .sum()
+  #[derive(Debug, Default, PartialEq)]
+  struct Costs {
+    loops: usize,
+    lists: usize,
+    packs: usize,
+    slices: usize,
   }
 
-  let pkg = Package::single(
+  fn count(code: &[Inst], costs: &mut Costs) {
+    for inst in code {
+      match inst {
+        Inst::Set(_, Op::Sequence(Sequence::SliceList, _)) => costs.slices += 1,
+        Inst::Set(_, Op::Pack(_)) => costs.packs += 1,
+        Inst::Set(_, Op::ListWithCapacity(_)) => costs.lists += 1,
+        Inst::If(_, yes, no) => {
+          count(yes, costs);
+          count(no, costs);
+        }
+        Inst::Loop(body) => {
+          costs.loops += 1;
+          count(body, costs);
+        }
+        _ => {}
+      }
+    }
+  }
+
+  let pkg = Package::single(concat!(
+    include_str!("fixtures/list_patterns.goo"),
     "
-    pub fn all(xs: [i32]) -> [i32] { let [..items] = xs; items }
+    pub fn whole(xs: [i32]) -> [i32] { let [..items] = xs; items }
     pub fn ends(xs: [i32]) -> i32 {
       match xs { [a, .._, b] => a + b, [a, ..] => a, [] => 0 }
     }
-    pub fn mid(xs: [i32]) -> [i32] {
-      let [_, ..items, _] = xs else { return []; };
-      items
-    }
   ",
-  );
+  ));
   let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
-  for (name, expected) in [("all", 0), ("ends", 0), ("mid", 1)] {
+  let costs = |name: &str| {
     let f = program.functions.iter().find(|f| f.name == name).unwrap();
-    assert_eq!(slices(&f.body), expected, "{name}");
+    let mut totals = Costs::default();
+    count(&f.body, &mut totals);
+    totals
+  };
+  for name in ["whole", "ends", "span"] {
+    assert_eq!(costs(name), Costs::default(), "{name}");
   }
+  assert_eq!(costs("middle").slices, 1);
+  // The empty fallback and the successful window each allocate one list.
+  assert_eq!(
+    costs("numbered"),
+    Costs {
+      loops: 1,
+      lists: 2,
+      packs: 1,
+      slices: 0
+    }
+  );
 }

@@ -1,0 +1,108 @@
+//! A direct traversal supplies a list's length and individual rows without
+//! constructing the whole list. Only a binding can request a rest slice.
+
+use super::*;
+use crate::check::traversal::{Input, Row, Rows};
+
+#[derive(Clone)]
+pub(super) enum Subject {
+  Value(Reg),
+  Rows(Rc<Rows>),
+}
+
+type Fields = BTreeMap<(Reg, Step), Reg>;
+
+#[derive(Default)]
+pub(super) struct Projections {
+  fields: Fields,
+  rows: BTreeMap<Step, Row>,
+}
+
+impl Builder<'_, '_> {
+  pub(super) fn pattern_subject(&mut self, expr: &Expr) -> Result<(Ty, Subject)> {
+    Ok(match self.input(expr, None)? {
+      Input::Value(value) => (value.ty, Subject::Value(value.reg)),
+      Input::Rows(rows) => (Ty::list(rows.elem.clone()), Subject::Rows(Rc::new(rows))),
+    })
+  }
+
+  pub(super) fn project_subject(
+    &mut self,
+    subject: &Subject,
+    path: &[Step],
+    cache: &mut Projections,
+  ) -> Reg {
+    let rows = match subject {
+      Subject::Value(reg) => return self.project_path(*reg, path, &mut cache.fields),
+      Subject::Rows(rows) => rows.as_ref(),
+    };
+    // An empty path binds the entire subject by name. Defer this work
+    // until the enclosing arm succeeds, just as for a named rest.
+    let (&step, path) = path.split_first().unwrap_or((&Step::Rest(0, 0), &[]));
+    let row = cache.rows.entry(step).or_insert_with(|| {
+      let index = match step {
+        Step::Item(index) => self.op(Op::Int(index as i32)),
+        Step::FromEnd(offset) => self.position_from_end(rows.length, offset),
+        Step::Rest(before, after) => {
+          let start = (before > 0).then(|| self.op(Op::Int(before as i32)));
+          let end = self.position_from_end(rows.length, after);
+          return Row::Item(self.collect_window(rows.clone(), start, end));
+        }
+        Step::Field(_) => unreachable!("a traversal produces a list"),
+      };
+      self.read_row(rows.clone(), index)
+    });
+    self.project_row(row, path, &mut cache.fields)
+  }
+
+  // Follow synthetic zip/enumerate fields before packing any tuples.
+  // A name for a whole row or subtuple still receives a normal value.
+  pub(super) fn project_row(
+    &mut self,
+    mut row: &Row,
+    mut path: &[Step],
+    fields: &mut Fields,
+  ) -> Reg {
+    while let (Row::Tuple(_, parts), [Step::Field(index), tail @ ..]) = (row, path) {
+      row = &parts[*index as usize];
+      path = tail;
+    }
+    let base = row.register(self);
+    self.project_path(base, path, fields)
+  }
+
+  fn project_path(&mut self, root: Reg, path: &[Step], fields: &mut Fields) -> Reg {
+    path.iter().fold(root, |base, &i| {
+      *fields.entry((base, i)).or_insert_with(|| match i {
+        Step::Field(index) => self.op(Op::Field(base, index)),
+        Step::Item(index) => {
+          let position = self.op(Op::Int(index as i32));
+          self.op(Op::Index(base, position))
+        }
+        Step::FromEnd(offset) => {
+          let position = self.list_position_from_end(base, offset);
+          self.op(Op::Index(base, position))
+        }
+        Step::Rest(0, 0) => base,
+        Step::Rest(before, after) => {
+          let start = self.op(Op::Int(before as i32));
+          let end = self.list_position_from_end(base, after);
+          self.op(Op::Sequence(Sequence::SliceList, vec![base, start, end]))
+        }
+      })
+    })
+  }
+
+  fn list_position_from_end(&mut self, base: Reg, offset: u32) -> Reg {
+    let len = self.op(Op::Length(base));
+    self.position_from_end(len, offset)
+  }
+
+  fn position_from_end(&mut self, len: Reg, offset: u32) -> Reg {
+    if offset == 0 {
+      return len;
+    }
+    let offset = self.op(Op::Int(offset as i32));
+    self.op(Op::Binary(Binary::Sub, len, offset))
+  }
+}

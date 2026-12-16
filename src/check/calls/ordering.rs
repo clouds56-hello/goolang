@@ -158,7 +158,7 @@ impl Builder<'_, '_> {
         required + 2
       )));
     }
-    let input = self.materialize(input)?;
+    let input = self.materialize(input);
     let items = self.collect_list(input, span)?;
     let (elem, len) = self.sequence(&items, span)?;
     let callback = if by_key {

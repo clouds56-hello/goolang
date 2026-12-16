@@ -311,6 +311,8 @@ The checker verifies that every length is covered and the program checks the len
 
 Use `..rest` to capture a list, `..mut rest` to allow local reassignment, or `..` to skip it without copying. A partial capture copies the selected elements. Repeatedly binding a shorter tail can be expensive, so use a `for` loop for a single pass. The [routes example](../examples/routes.goo) captures the folders between a prefix and a file name.
 
+When the input is a direct `zip`, `enumerate` or `reversed` call, the pattern can skip the unused rows. For example, `if let [(i, item), ..] = xs.enumerate().reversed() { println(i, item); }` reads the last item and its original index. A named rest still gives you a list.
+
 Only an all-rest pattern like `[..items]` works in an ordinary `let` or loop binding. Use a [conditional binding](#conditional-bindings) when the length or contents might differ. Convert other iterables with `list(input)` before using a list pattern. [RFC 0038](../rfcs/0038-list-patterns.md) gives the full rules.
 
 ### Conditional bindings

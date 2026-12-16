@@ -167,3 +167,80 @@ fn only_the_first_matching_alternative_reaches_the_guard() {
     "[2, 3]no\n[2, 1]no\n[1, 2]yes\n",
   );
 }
+
+#[test]
+fn direct_patterns_use_the_logical_length_and_hold_snapshots_through_guards() {
+  expect(
+    r#"
+    fn mark(n: i32) -> range { print(n); range(n) }
+    fn main() {
+      let full = range(2147483647);
+      match full.enumerate(1).reversed() {
+        [(2147483647, first), .., (1, last)] => println(first, last),
+        _ => println("failed"),
+      };
+      let [(a, b), .., (x, y)] = full.zip(full.reversed()) else { return; };
+      println(a, b, x, y);
+      if let [_] = full.reversed() { println("bad"); }
+      if let [_] = zip(mark(0), mark(3)) { println("bad"); }
+      println();
+      let mut xs = [1, 2, 3];
+      match xs.enumerate().reversed() {
+        [(_, 3), ..] if { xs = [9]; false } => println("wrong"),
+        [(i, first), .., (_, last)] => println(i, first, last, xs),
+        _ => println("missing"),
+      };
+      let mut index = 0;
+      while let [(_, i), ..] = range(3 - index).enumerate().reversed() {
+        index += 1;
+        print(i);
+      }
+      println();
+    }
+    "#,
+    "2147483646 0\n0 2147483646 2147483646 0\n03\n2 3 1 [9]\n210\n",
+  );
+}
+
+#[test]
+fn captured_traversal_windows_keep_original_positions_scalars_and_subtuples() {
+  expect(
+    r#"
+    fn main() {
+      for n in 0..9 {
+        let s = "aé海🌙ßb";
+        let expected = zip(s.reversed(), range(n)).enumerate(-1).reversed();
+        match zip(s.reversed(), range(n)).enumerate(-1).reversed() {
+          [a, ..middle, b] => {
+            assert(a == expected[0] && b == expected[expected.len() - 1]);
+            assert(middle == expected[1..expected.len() - 1]);
+          },
+          remaining => assert(remaining == expected),
+        };
+        if let [..prefix, _] = range(n).zip(s).reversed() {
+          let rows = range(n).zip(s).reversed();
+          assert(prefix == rows[..rows.len() - 1]);
+        }
+        if let [_, ..suffix] = range(n).zip(s).reversed() {
+          let rows = range(n).zip(s).reversed();
+          assert(suffix == rows[1..]);
+        }
+      }
+      let xs = [[1], [2, 3], [4, 5, 6]];
+      if let [(2, [4, ..rest]), .., (0, [last])] = xs.enumerate().reversed() {
+        println(rest, last);
+      }
+      let tail = match "aé海🌙z".reversed() {
+        ["a", ..xs] | [..xs, "a"] => xs,
+        _ => [],
+      };
+      println(tail);
+      let captures = [() => middle for n in 2..6 if let [_, ..middle, _] = range(n).reversed()];
+      println(captures[0](), captures[1](), captures[3]());
+      let full = match "ab".enumerate() { [..all] => all };
+      println(full);
+    }
+    "#,
+    "[5, 6] 1\n[\"z\", \"🌙\", \"海\", \"é\"]\n[] [1] [3, 2, 1]\n[(0, \"a\"), (1, \"b\")]\n",
+  );
+}

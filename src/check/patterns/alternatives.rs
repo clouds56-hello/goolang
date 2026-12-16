@@ -81,13 +81,13 @@ pub(super) fn check_bindings(group: &[Checked<'_>]) -> Result<()> {
 impl Builder<'_, '_> {
   pub(super) fn test_checked<'a>(
     &mut self,
-    subject: Reg,
+    subject: &Subject,
     checked: Checked<'a>,
   ) -> (Option<Reg>, PendingBindings<'a>) {
     let mut pending = PendingBindings {
-      subject,
+      subject: subject.clone(),
       locals: checked.locals,
-      fields: BTreeMap::new(),
+      fields: Projections::default(),
       selected: Vec::new(),
     };
     let mut success = self.test_pattern(subject, &checked.tests, &mut pending.fields);
@@ -108,7 +108,7 @@ impl Builder<'_, '_> {
 
   fn select_alternative<'a>(
     &mut self,
-    subject: Reg,
+    subject: &Subject,
     group: Vec<Checked<'a>>,
   ) -> (Reg, Vec<Selected<'a>>) {
     let matched = self.op(Op::Bool(false));
