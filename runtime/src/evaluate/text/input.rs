@@ -2,7 +2,7 @@
 //! tests can examine a view directly using its original owner.
 
 use super::super::{byte, byte_len};
-use super::load;
+use super::{heap, load};
 use crate::{TextSource, character::CharacterTest};
 use std::ops::Range;
 
@@ -15,19 +15,25 @@ pub(super) struct Input {
 
 impl Input {
   pub(super) fn new(ptr: u32, source: TextSource) -> Option<Self> {
-    let len = byte_len(ptr)?;
+    Self::window(ptr, source, byte_len)
+  }
+
+  fn window(ptr: u32, source: TextSource, length: fn(u32) -> Option<usize>) -> Option<Self> {
+    let len = length(ptr)?;
     let (owner, start) = if source == TextSource::View {
       let owner = load(ptr + 4);
       let start = load(ptr + 8) as usize;
-      if start > byte_len(owner)?.checked_sub(len)? {
+      if start > length(owner)?.checked_sub(len)? {
         return None;
       }
       (owner, start)
     } else {
       (ptr, 0)
     };
+    let data = owner.checked_add(4)?;
+    data.checked_add((start + len) as u32)?;
     Some(Self {
-      data: owner + 4,
+      data,
       start,
       len,
       unicode: source == TextSource::Str,
@@ -47,6 +53,15 @@ impl Input {
       buf.extend(load(self.data + pos as u32).to_le_bytes());
     }
     &buf[skip..skip + range.len()]
+  }
+
+  fn blocks(&self, mut visit: impl FnMut(&[u8]) -> Option<()>) -> Option<()> {
+    let mut buffer = Vec::with_capacity(self.len.min(8192) + 6);
+    let end = self.start + self.len;
+    for pos in (self.start..end).step_by(8192) {
+      visit(self.read(pos..end.min(pos + 8192), &mut buffer))?;
+    }
+    Some(())
   }
 
   fn classify(&self, test: CharacterTest) -> Option<bool> {
@@ -89,4 +104,37 @@ pub(in crate::evaluate) fn classify(
   ptr: u32,
 ) -> Option<u32> {
   Input::new(ptr, source)?.classify(test).map(u32::from)
+}
+
+pub(in crate::evaluate) fn hex(
+  op: crate::Hex,
+  ptr: u32,
+  separator: u32,
+  group: i32,
+) -> Option<u32> {
+  use crate::hex::{Decoder, Encoder};
+
+  // A legal decoded value may come from a host buffer over twice the
+  // scalar limit. Read it incrementally and bound the result instead.
+  let input = Input::window(ptr, op.source, |p| usize::try_from(load(p) as i32).ok())?;
+  let output = if op.output == crate::HexOutput::Text {
+    let sep = if separator == 0 {
+      None
+    } else if load(separator) == 1 {
+      Some([byte(separator + 4)])
+    } else {
+      return None;
+    };
+    let mut encoder = Encoder::new(input.len, sep.as_ref().map(|s| s.as_slice()), group).ok()?;
+    input.blocks(|block| {
+      encoder.push(block);
+      Some(())
+    })?;
+    encoder.finish()
+  } else {
+    let mut decoder = Decoder::default();
+    input.blocks(|block| decoder.push(block).ok())?;
+    decoder.finish().ok()?
+  };
+  Some(heap::buffer(&output))
 }

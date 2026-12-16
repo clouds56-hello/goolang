@@ -598,6 +598,9 @@ mod specialization;
 #[path = "conformance/text.rs"]
 mod text;
 
+#[path = "conformance/hex.rs"]
+mod hex;
+
 #[path = "conformance/splitting.rs"]
 mod splitting;
 

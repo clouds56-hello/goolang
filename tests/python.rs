@@ -1159,3 +1159,47 @@ assert m.apply(f, 17) == 42
 "#,
   );
 }
+
+#[test]
+fn hexadecimal_conversions_preserve_native_types_views_and_size_limits() {
+  check_import(
+    include_str!("fixtures/hex.goo"),
+    r#"
+import tracemalloc
+for i in range(65536):
+  raw = i.to_bytes(2, "big")
+  text = raw.hex(" ")
+  assert m.ungrouped(raw) == raw.hex()
+  assert m.parse(text) == raw
+  assert m.parse_binary(text.upper().encode()) == raw
+view = memoryview(b"!6!7!6!f!6!F")[1::2]
+assert m.dump(view, "-", -2) == b"676f6F".hex("-", -2)
+data = m.parse_view(view)
+assert type(data) is bytearray and data == b"goo"
+data[0] = 71
+assert m.parse_view(view) == b"goo"
+assert type(m.parse("99")) is bytes and type(m.parse_binary(b"a0")) is bytes
+assert type(m.parse_array(bytearray(b"ff"))) is bytearray
+large = 16 * 1024 * 1024
+raw = b"AF" * large + b"\t\r\n\v\f "
+assert m.parse_binary(raw) == b"\xaf" * large
+assert len(m.parse(raw.decode("ascii"))) == large
+huge = b"00" * (large + 1)
+view = memoryview(huge)
+for fn, args in [
+  (m.parse_binary, (huge,)),
+  (m.parse, (huge.decode("ascii"),)),
+  (m.ungrouped, (huge,)),
+  (m.dump, (view[:large].cast("I", shape=[1, large // 4]), ":", 0)),
+  (m.dump, (view[:5592406], ".", -1)),
+]:
+  tracemalloc.start()
+  try:
+    fn(*args)
+    raise AssertionError("expected the scalar limit")
+  except OverflowError:
+    assert tracemalloc.get_traced_memory()[1] < 65536
+  tracemalloc.stop()
+"#,
+  );
+}

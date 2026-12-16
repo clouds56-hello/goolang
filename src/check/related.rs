@@ -318,7 +318,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       || primitives::ordering(name)
       || matches!(
         name,
-        "reversed" | "enumerate" | "zip" | "items" | "keys" | "values"
+        "reversed" | "enumerate" | "zip" | "items" | "keys" | "values" | "hex"
       )
   }
 
@@ -389,6 +389,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     rest: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    if name.value == "hex" {
+      return (rest.len() <= 2 && text::binary(&source)).then_some(Ty::Str);
+    }
     let selection = primitives::extremum(&name.value);
     if let Some(method) = goo_runtime::TextMethod::named(&name.value) {
       if !text::arity(method).contains(&(1 + rest.len())) {
@@ -596,6 +599,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     args: Option<&[Expr]>,
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    if let Some(result) = self.builder.env.hex_result(path, name) {
+      return (path.args.is_empty() && types.is_empty() && args?.len() == 1).then_some(result);
+    }
     if let Some(targets) = self.builder.associated_targets(path, name, types).ok()? {
       return match args {
         None => Some(targets.as_function(name).ok()?.1),

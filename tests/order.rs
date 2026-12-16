@@ -131,7 +131,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub const DECIMAL: float = float(MAG) / 2;",
     "const MAG: int = 2n ** 100 + START;",
     "pub const VECTOR: complex = complex(DECIMAL, -2.5);",
-    "pub const RAW: bytes = LABEL.encode();",
+    r#"pub const RAW: bytes = bytes::fromhex(LABEL.encode().hex(" ", -2));"#,
     "pub const MISSING: NoneType = None;",
     "pub fn number(x: Maybe<int>) -> int { match x { None => MAG, v: int => v + MAG } }",
     "type Inventory = ByName<int>;",
@@ -189,6 +189,7 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(RAW[..prefix.len()].isalpha() && !window().isalnum());
       assert(window().rsplit(RAW) == [b"", b""]);
       assert(window().partition(RAW).1 == RAW);
+      assert(bytearray::fromhex(window().hex(b" ", BASE)) == bytearray(RAW));
       assert(first_marker(prefix) == 0);
       assert(substitutions(prefix) == HEADING);
       assert(LABEL.startswith(("!", prefix), 0, None));

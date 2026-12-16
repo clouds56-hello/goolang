@@ -4,7 +4,16 @@
 use super::*;
 use goo_runtime::{MAX_SCALAR_BYTES, MAX_SPLIT_PARTS, Text, TextMethod, TextPattern, TextSource};
 
-fn binary(ty: &Ty) -> bool {
+pub(super) fn source(ty: &Ty) -> Option<TextSource> {
+  match ty {
+    Ty::Str => Some(TextSource::Str),
+    Ty::Bytes | Ty::ByteArray => Some(TextSource::Bytes),
+    Ty::MemoryView => Some(TextSource::View),
+    _ => None,
+  }
+}
+
+pub(super) fn binary(ty: &Ty) -> bool {
   matches!(ty, Ty::Bytes | Ty::ByteArray | Ty::MemoryView)
 }
 

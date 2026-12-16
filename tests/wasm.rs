@@ -1923,3 +1923,55 @@ fn associated_functions_only_reach_the_host_through_package_exports() {
     );
   }
 }
+
+#[test]
+fn hexadecimal_conversions_read_sliced_host_buffers_and_bound_the_output() {
+  let module = binary(include_str!("fixtures/hex.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const max = 16 * 1024 * 1024
+      const source = api.goo_alloc(2 * max + 32)
+      const view = api.goo_alloc(16)
+      const sep = api.goo_alloc(8)
+      const pack = (ptr, ...words) => words.forEach((n, i) => memory().writeUInt32LE(n, ptr + 4*i))
+      const read = ptr => memory().subarray(ptr + 4, ptr + 4 + memory().readUInt32LE(ptr))
+      pack(sep, 1, 45)
+      pack(source, 10)
+      memory().write("!67 6F 6f?", source + 4)
+      pack(view, 8, source, 1, 0)
+      const a = api.parse_view(view)
+      const b = api.parse_view(view)
+      assert.notEqual(a, b)
+      read(a)[0] = 71
+      assert.equal(read(b).toString(), "goo")
+      const dump = api.dump(view, sep, -3)
+      assert.equal(read(dump).toString(), "363720-364620-3666")
+      for (const ptr of [a, b, dump]) api.goo_release(ptr)
+      api.goo_collect()
+      const n = 2 * max + 6
+      pack(source, n + 2)
+      memory().fill("af", source + 5, source + 5 + 2*max)
+      memory().write("\t\n\v\f\r ", source + 5 + 2*max)
+      pack(view, n, source, 1, 1)
+      const result = api.parse_view(view)
+      assert.equal(read(result).length, max)
+      assert.equal(read(result)[max - 1], 175)
+      api.goo_release(result)
+      api.goo_collect()
+      memory().write("01", source + 5 + 2*max)
+      assert.throws(() => api.parse_view(view), WebAssembly.RuntimeError)
+      pack(view, n, source, 3, 1)
+      assert.throws(() => api.parse_view(view), WebAssembly.RuntimeError)
+      pack(view, 5592406, source, 1, 1)
+      assert.throws(() => api.dump(view, sep, 1), WebAssembly.RuntimeError)
+      "#,
+    );
+  }
+}

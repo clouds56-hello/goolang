@@ -564,6 +564,17 @@ impl Environment<'_> {
     self.types.get(self.scopes.ident(name)?)
   }
 
+  pub(crate) fn hex_result(&self, path: &TypePath, member: &Ident) -> Option<Ty> {
+    if member.value != "fromhex" {
+      return None;
+    }
+    match self.lookup_type(&path.name)? {
+      Ty::Bytes => Some(Ty::Bytes),
+      Ty::ByteArray => Some(Ty::ByteArray),
+      _ => None,
+    }
+  }
+
   pub(crate) fn type_slots(&self, name: &Ident) -> usize {
     self
       .scopes

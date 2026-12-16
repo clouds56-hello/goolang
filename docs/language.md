@@ -131,7 +131,7 @@ A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` an
 
 `bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. Other bindings and closures keep the original.
 
-`memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for hexadecimal text. Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.
+`memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for [hexadecimal text](primitives.md#hexadecimal-bytes). Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.
 
 ## Dictionaries and sets
 

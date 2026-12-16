@@ -62,6 +62,9 @@ impl Builder<'_, '_> {
       return Ok(self.unit());
     }
     let argc = args.len() + usize::from(prefix.is_some());
+    if name == "hex" {
+      return self.hex_format(args, prefix, span);
+    }
     if let Some(method) = goo_runtime::TextMethod::named(name) {
       return self.text_method(method, args, prefix, span);
     }
@@ -108,20 +111,19 @@ impl Builder<'_, '_> {
       if let Some(test) = op.character_test() {
         use goo_runtime::{Kind, TextSource};
         let binary = test.accepts(Kind::Bytes);
-        let source = match a.ty {
-          Ty::Never => return Ok(a),
-          Ty::Str => TextSource::Str,
-          Ty::Bytes | Ty::ByteArray if binary => TextSource::Bytes,
-          Ty::MemoryView if binary => TextSource::View,
-          _ => {
+        if a.ty == Ty::Never {
+          return Ok(a);
+        }
+        let source = text::source(&a.ty)
+          .filter(|s| binary || *s == TextSource::Str)
+          .ok_or_else(|| {
             let types = if binary {
               "str, bytes, bytearray or memoryview"
             } else {
               "str"
             };
-            return Err(span.error(format!("`{name}` requires {types}, found {}", a.ty)));
-          }
-        };
+            span.error(format!("`{name}` requires {types}, found {}", a.ty))
+          })?;
         return Ok(self.value(Ty::Bool, Op::Classify(test, source, a.reg)));
       }
       if op.case_name().is_some() {
@@ -148,8 +150,7 @@ impl Builder<'_, '_> {
       }
       let a = if matches!(
         op,
-        Operation::Hex
-          | Operation::Ord
+        Operation::Ord
           | Operation::Decode
           | Operation::ToInt
           | Operation::ToI32

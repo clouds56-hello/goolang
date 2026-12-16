@@ -11,7 +11,7 @@ use num_bigint::BigInt;
 use std::cmp::Ordering;
 
 type Result<T> = std::result::Result<T, &'static str>;
-const TOO_LARGE: &str = "scalar value exceeds the resource limit";
+pub(crate) const TOO_LARGE: &str = "scalar value exceeds the resource limit";
 const ZERO: &str = "division by zero";
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 
@@ -556,6 +556,33 @@ impl TextMethod {
 }
 
 opcodes!(TextSource { Bytes, View, Str });
+opcodes!(HexOutput {
+  Text,
+  Bytes,
+  ByteArray
+});
+
+#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hex {
+  pub source: TextSource,
+  pub output: HexOutput,
+}
+
+impl Hex {
+  pub fn encode(self) -> u32 {
+    u32::from_le_bytes([self.output as u8, self.source as u8, 0, 6])
+  }
+
+  pub fn from_code(word: u32) -> Option<Self> {
+    let [kind, source, 0, 6] = word.to_le_bytes() else {
+      return None;
+    };
+    let output = HexOutput::decode(kind)?;
+    let source = TextSource::decode(source)?;
+    (source != TextSource::Str || output != HexOutput::Text).then_some(Self { source, output })
+  }
+}
 
 impl crate::character::CharacterTest {
   pub fn encode(self, source: TextSource) -> u32 {

@@ -77,4 +77,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0056](0056-associated-functions.md) | Associated functions in `impl` blocks | Implemented |
 | [0057](0057-receiver-methods.md) | Receiver methods on structs and enums | Implemented |
 | [0058](0058-bound-methods.md) | Bound method values | Implemented |
-| [0059](0059-hexadecimal.md) | Hexadecimal byte conversions | Proposed |
+| [0059](0059-hexadecimal.md) | Hexadecimal byte conversions | Implemented |

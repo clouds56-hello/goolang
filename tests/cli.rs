@@ -383,6 +383,7 @@ fn library_and_rfc_tests() {
     ("invoice/packages/billing", 1),
     ("leaderboard.goo", 2),
     ("numbers", 2),
+    ("palette.goo", 2),
     ("patterns.goo", 2),
     ("playlist.goo", 2),
     ("primitives.goo", 2),
@@ -446,6 +447,7 @@ fn readme_and_language_guide_examples() {
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n",
     "4000000000 1267650600228229401496703205376\n-2 -3.5 -3 2\n3.0 4.0 (3-4j) 5.0\n",
     "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",
+    "00-0102-03ff 0001-0203-ff\nGoo 47 6f 6f\n",
     "3 4 茶|pear||plum\nname 00ff\n",
     "missing 0 9\nfalse true false false\n",
   ];

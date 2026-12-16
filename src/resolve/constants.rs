@@ -14,8 +14,7 @@ pub(super) fn evaluate(
   }
   let mut evaluator = Evaluator {
     values: BTreeMap::new(),
-    functions: &env.by_name,
-    scopes: env.scopes,
+    env,
   };
   let mut total_bytes = 0;
   for name in dependencies.ordered("constant")? {
@@ -35,12 +34,75 @@ pub(super) fn evaluate(
 }
 
 struct Evaluator<'a> {
-  scopes: &'a Scopes,
+  env: &'a Environment<'a>,
   values: BTreeMap<String, Constant>,
-  functions: &'a BTreeMap<String, Vec<usize>>,
 }
 
 impl Evaluator<'_> {
+  fn hex_parse(&self, args: &[Expr], live: bool, span: Span) -> Result<Constant> {
+    let [arg] = args else {
+      return Err(span.error("`fromhex` expects one argument"));
+    };
+    let input = match self.expression(arg, live, None)? {
+      Constant::Bytes(raw) => raw,
+      Constant::Str(s) => s.into_bytes(),
+      _ => {
+        return Err(
+          arg
+            .span
+            .error("`fromhex` requires str or bytes in a constant"),
+        );
+      }
+    };
+    let result = if live {
+      goo_runtime::hex::decode(&input).map_err(|e| span.error(format!("{e} in constant")))?
+    } else {
+      Vec::new()
+    };
+    Ok(Constant::Bytes(result))
+  }
+
+  fn hex_format<'a>(
+    &self,
+    mut inputs: impl Iterator<Item = &'a Expr>,
+    live: bool,
+    span: Span,
+  ) -> Result<Constant> {
+    let Some(input) = inputs.next() else {
+      return Err(span.error("`hex` requires bytes in a constant"));
+    };
+    let Constant::Bytes(raw) = self.expression(input, live, None)? else {
+      return Err(input.span.error("`hex` requires bytes in a constant"));
+    };
+    let separator = if let Some(arg) = inputs.next() {
+      Some(match self.expression(arg, live, None)? {
+        Constant::Bytes(raw) => raw,
+        Constant::Str(s) => s.into_bytes(),
+        _ => return Err(arg.span.error("hex separator must be str or bytes")),
+      })
+    } else {
+      None
+    };
+    let group = if let Some(arg) = inputs.next() {
+      let Constant::I32(group) = self.expression(arg, live, Some(&Ty::I32))? else {
+        return Err(arg.span.error("hex group size must be i32"));
+      };
+      group
+    } else {
+      1
+    };
+    if inputs.next().is_some() {
+      return Err(span.error("`hex` takes at most 3 arguments including the receiver"));
+    }
+    let result = if live {
+      goo_runtime::hex::encode(&raw, separator.as_deref(), group)
+        .map_err(|e| span.error(format!("{e} in constant")))?
+    } else {
+      String::new()
+    };
+    Ok(Constant::Str(result))
+  }
+
   fn extremum<'a>(
     &self,
     name: &str,
@@ -141,6 +203,7 @@ impl Evaluator<'_> {
       }
       E::Bool(b) => C::Bool(*b),
       E::Var(name) => self
+        .env
         .scopes
         .ident(name)
         .and_then(|key| self.values.get(key))
@@ -195,16 +258,26 @@ impl Evaluator<'_> {
         let (name, prefix) = match &callee.value {
           E::Var(name) => (name.value.as_str(), None),
           E::Field(base, name) => (name.value.as_str(), Some(&**base)),
+          E::Variant(path, name) if self.env.hex_result(path, name) == Some(Ty::Bytes) => {
+            if !path.args.is_empty() {
+              return Err(name.span.error("`fromhex` does not take type arguments"));
+            }
+            return self.hex_parse(args, live, span);
+          }
           _ => return Err(invalid()),
         };
         if self
+          .env
           .scopes
           .key(name, callee.span)
-          .is_some_and(|key| self.functions.contains_key(key))
+          .is_some_and(|key| self.env.by_name.contains_key(key))
         {
           return Err(span.error("expected a scalar constant expression"));
         }
         let mut inputs = prefix.into_iter().chain(args.iter());
+        if name == "hex" {
+          return self.hex_format(inputs, live, span);
+        }
         if let Some((_, false)) = crate::primitives::extremum(name) {
           return self.extremum(name, inputs, live, expected, span);
         }

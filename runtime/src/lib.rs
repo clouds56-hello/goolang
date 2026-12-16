@@ -20,14 +20,15 @@ pub mod casing;
 pub mod character;
 #[cfg(all(target_arch = "wasm32", feature = "primitives"))]
 mod evaluate;
+pub mod hex;
 mod scalar;
 
 /// First code point of every Unicode 16.0 decimal digit group.
 pub const DECIMAL_ZEROES: &[u32] = include!(concat!(env!("OUT_DIR"), "/decimal.rs"));
 
 pub use scalar::{
-  Access, Collection, Kind, Operation, Primitive, Scalar, Sequence, Table, Text, TextMethod,
-  TextPattern, TextSource,
+  Access, Collection, Hex, HexOutput, Kind, Operation, Primitive, Scalar, Sequence, Table, Text,
+  TextMethod, TextPattern, TextSource,
 };
 
 /// Limit the number of separately allocated fields in a single split.

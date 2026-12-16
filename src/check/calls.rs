@@ -5,6 +5,7 @@ use crate::types::format_types;
 mod builtins;
 mod direct;
 mod fallible;
+mod hex;
 mod ordering;
 mod outcomes;
 mod queries;
@@ -98,6 +99,14 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
+    if self.env.hex_result(path, name).is_some() {
+      return Err(
+        name
+          .span
+          .error("use a direct call for `fromhex`")
+          .help("Wrap the call in a lambda to pass it as a callback."),
+      );
+    }
     if let Some(targets) = self.associated_targets(path, name, types)? {
       let (id, ty) = targets.as_function(name)?;
       return Ok(self.value(ty, Op::Closure(id, vec![])));
@@ -168,6 +177,19 @@ impl Builder<'_, '_> {
       _ => (callee, &[][..]),
     };
     if let E::Variant(path, member) = &callee.value {
+      if let Some(result) = self.env.hex_result(path, member) {
+        if !path.args.is_empty() || !types.is_empty() {
+          return Err(member.span.error("`fromhex` does not take type arguments"));
+        }
+        if let Some((label, _)) = labels.first() {
+          return Err(
+            label
+              .span
+              .error("named arguments require a declared function"),
+          );
+        }
+        return self.hex_parse(result, args, prefix, span).map(Input::Value);
+      }
       if let Some(targets) = self.associated_targets(path, member, types)? {
         let inputs = Arguments::new(prefix, args, labels);
         return self

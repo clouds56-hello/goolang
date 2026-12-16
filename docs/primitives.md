@@ -69,6 +69,28 @@ On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(
 
 `b"goo"` defaults to `bytes`. For an editable buffer, use `let mut data: bytearray = b"goo";` and write `data[0] = 71;`. The annotation selects the buffer type and `mut` allows reassignment. A single matching union member can also supply the context, as in `let message: Option<bytearray> | None = Option::Some(b"goo");`. Use `bytearray(raw)` to copy an existing byte string. An earlier `memoryview(data)` keeps the original bytes alive. The [sequence guide](language.md#ranges-slices-and-buffers) covers ranges, slices and views. The [collection guide](language.md#dictionaries-and-sets) covers `dict`, `set` and `frozenset`.
 
+### Hexadecimal bytes
+
+Use `bytes::fromhex` for immutable data or `bytearray::fromhex` to edit the result. Both accept `str`, `bytes`, `bytearray` and `memoryview`. Each pair of ASCII hex digits gives one byte. You can mix cases and put ASCII whitespace around pairs. `"6 7"`, `"0x67"` and `"67-6f"` are invalid.
+
+```rust
+fn main() {
+  let raw = bytes::fromhex("00 01 02 03 ff");
+  println(raw.hex("-", 2), raw.hex(b"-", -2));
+  let mut name = bytearray::fromhex("67 6F 6f");
+  name[0] = ord("G");
+  println(name.decode(), name.hex(" "));
+  assert(bytes::fromhex(name.hex(" ")) == b"Goo");
+}
+```
+
+```text
+00-0102-03ff 0001-0203-ff
+Goo 47 6f 6f
+```
+
+A separator must be a single ASCII character supplied as `str` or `bytes`. It goes between bytes by default. Give a positive `i32` to group from the right or a negative one to group from the left. Zero disables grouping. The same rules work on a view or in a pipe such as `raw |> hex(" ", -2)`. Use spaces for a readable round trip. See [RFC 0059](../rfcs/0059-hexadecimal.md) and the [color palette example](../examples/palette.goo).
+
 ### Character tests
 
 Use these methods to validate a whole sequence. Text tests use Unicode 16.0. Tests on `bytes`, `bytearray` and `memoryview` use ASCII and read the selected bytes directly. Each method returns `bool`. An empty sequence passes `isascii` and `isprintable` and fails every other test below.

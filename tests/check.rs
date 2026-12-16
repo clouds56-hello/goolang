@@ -2922,3 +2922,130 @@ fn bound_method_code_is_shared_across_specializations_and_pruned_when_unused() {
   assert!(names.contains(&"Pair::get"));
   assert!(!names.contains(&"Pair::unused"));
 }
+
+#[test]
+fn hexadecimal_calls_check_type_arity_and_mutability() {
+  for (body, message) in [
+    ("hex();", "expects 1 to 3 arguments"),
+    ("hex(b\"\", \".\", 2, 3);", "expects 1 to 3 arguments"),
+    ("\"foo\".hex();", "requires bytes, bytearray or memoryview"),
+    ("b\"abc\".hex(1);", "separator must be str or bytes"),
+    (
+      "hex(b\"\", bytearray(b\"-\"));",
+      "separator must be str or bytes",
+    ),
+    (
+      "b\"\".hex(memoryview(b\"+\"));",
+      "separator must be str or bytes",
+    ),
+    ("b\"\".hex(\",\", 2n);", "expected i32, found int"),
+    ("b\"\".hex(\"-\", true);", "expected i32, found bool"),
+    ("b\"\".hex(\"-\", 2_147_483_648);", "outside the i32 range"),
+    ("bytes::fromhex();", "expected 1 argument, found 0"),
+    (
+      "b\"00\" |> bytes::fromhex(\"11\");",
+      "expected 1 argument, found 2",
+    ),
+    (
+      "bytes::fromhex(5);",
+      "requires str, bytes, bytearray or memoryview",
+    ),
+    (
+      "bytearray::fromhex([65]);",
+      "requires str, bytes, bytearray or memoryview",
+    ),
+    (
+      "bytes::fromhex(input: \"31\");",
+      "named arguments require a declared function",
+    ),
+    (
+      "let unpack = bytes::fromhex;",
+      "use a direct call for `fromhex`",
+    ),
+    (
+      "bytes::fromhex::<str>(\"ff\");",
+      "does not take type arguments",
+    ),
+    (
+      "bytes::<str>::fromhex(\"11\");",
+      "does not take type arguments",
+    ),
+    ("fromhex(\"00\");", "unknown function `fromhex`"),
+    (
+      "let mut raw = bytes::fromhex(\"ff\"); raw[0] = 0;",
+      "indexed assignment requires a bytearray",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn hexadecimal_constants_check_skipped_types_and_live_data() {
+  for (source, expected) in [
+    (
+      "const BAD: bytes = bytes::fromhex(\"f 0\");",
+      "pairs of ASCII",
+    ),
+    (
+      "const BAD: bytes = bytes::fromhex(\"a\");",
+      "pairs of ASCII",
+    ),
+    (
+      "const BAD: bytes = bytes::fromhex(\"０１\");",
+      "pairs of ASCII",
+    ),
+    (
+      "const BAD: bytes = bytes::fromhex(b\"\\xff\");",
+      "pairs of ASCII",
+    ),
+    (
+      "const BAD: bytes = bytes::fromhex();",
+      "expects one argument",
+    ),
+    (
+      "const BAD: bytes = bytes::fromhex(\"ff\", \"41\");",
+      "expects one argument",
+    ),
+    (
+      "const BAD: bytes = bytes::fromhex(1);",
+      "requires str or bytes",
+    ),
+    (
+      "const BAD: bool = true || bytes::fromhex(4) == b\"\";",
+      "requires str or bytes",
+    ),
+    (
+      "const BAD: bool = true || b\"a\".hex(1) == \"\";",
+      "separator must be str or bytes",
+    ),
+    ("const BAD: str = b\"a\".hex(\"\", 0);", "single ASCII"),
+    ("const BAD: str = b\"\".hex(\"ø\");", "single ASCII"),
+    ("const BAD: str = b\"\".hex(b\"\\x80\");", "single ASCII"),
+    (
+      "const BAD: str = b\"\".hex(\"-\", 1n);",
+      "group size must be i32",
+    ),
+    (
+      "const BAD: str = bytes(5592406).hex(\"/\");",
+      "resource limit",
+    ),
+    ("const BAD: str = bytes(8388609).hex();", "resource limit"),
+    (
+      "const BAD: bytes = bytearray::fromhex(\"ff\");",
+      "invalid operands",
+    ),
+    (
+      "const BAD: bytes = bytes::fromhex(BAD.hex());",
+      "constant cycle",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}

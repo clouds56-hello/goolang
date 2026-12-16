@@ -1,6 +1,7 @@
 mod casing;
 mod character;
 mod complex;
+mod hex;
 mod limits;
 use super::*;
 use crate::{
@@ -139,6 +140,7 @@ impl Builder {
       Op::Str(s) => self.text(s),
       Op::Scalar(v) => self.scalar(v),
       Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
+      Op::Hex(operation, args) => self.hex(*operation, args, dest),
       Op::Classify(test, source, data) => self.character_test(*test, *source, *data),
       Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
       Op::Text(operation, args) => {
@@ -558,13 +560,13 @@ impl Builder {
         self.load(b.unwrap());
         self.asm.op(Call, 1);
       }
-      Conjugate | Encode | Decode | Hex => {
+      Hex => self.format_hex(TextSource::Bytes, &[a]),
+      Conjugate | Encode | Decode => {
         self.callable(|f| {
           f.load(a);
           f.attr(match op {
             Encode => "encode",
             Decode => "decode",
-            Hex => "hex",
             _ => "conjugate",
           });
         });

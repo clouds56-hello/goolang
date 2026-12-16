@@ -62,7 +62,8 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         | Op::Closure(_, args)
         | Op::Pack(args)
         | Op::Sequence(_, args)
-        | Op::Text(_, args) => {
+        | Op::Text(_, args)
+        | Op::Hex(_, args) => {
           args.iter_mut().for_each(visit);
         }
       }

@@ -97,13 +97,7 @@ impl S {
       }
       (Encode, S::Str(s)) => S::Bytes(s.into_bytes()),
       (Decode, S::Bytes(b)) => S::Str(String::from_utf8(b).map_err(|_| "invalid UTF-8")?),
-      (Hex, S::Bytes(b)) => {
-        let mut hex = String::with_capacity(2 * b.len());
-        for byte in b {
-          write!(hex, "{byte:02x}").unwrap();
-        }
-        S::Str(hex)
-      }
+      (Hex, S::Bytes(b)) => S::Str(crate::hex::encode(&b, None, 1)?),
       (op, S::Str(s)) => S::Bool(op.character_test().ok_or("invalid text test")?.text(&s)),
       (op, S::Bytes(b)) => S::Bool(op.character_test().ok_or("invalid byte test")?.binary(&b)),
       _ => return Err("invalid scalar conversion"),

@@ -1,0 +1,33 @@
+// Each color uses three octets. Keep the original swatch for comparison.
+fn invert(label: str) -> str {
+  let mut rgb = bytearray::fromhex(label.removeprefix("#"));
+  assert(rgb.len() == 3);
+  for channel in range(3) {
+    rgb[channel] = 255 - rgb[channel];
+  }
+  "#" + rgb.hex().upper()
+}
+
+fn main() {
+  let palette = ["#00A9CE", "#F26B21", "#D2ED75"];
+  for label in palette {
+    println(label, "->", invert(label));
+  }
+  let colors = palette.map(s => s.removeprefix("#"));
+  let strip = bytes::fromhex(" ".join(colors));
+  println(strip.hex(" ", -3));
+}
+
+#[test]
+fn inverting_twice_restores_the_color() {
+  for label in ["#000000", "#FFFFFF", "#FE2379"] {
+    assert(invert(invert(label)) == label);
+  }
+  assert(invert("#0789ab") == "#F87654");
+}
+
+#[test]
+fn group_the_palette_into_pixels() {
+  let strip = bytes::fromhex(b"FF 00 00 00 FF 00 00 00 FF");
+  assert(memoryview(strip).hex(b" ", 3) == "ff0000 00ff00 0000ff");
+}

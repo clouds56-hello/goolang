@@ -37,7 +37,7 @@ impl Builder {
   }
 
   // Consume the size at the top of the stack.
-  fn at_most(&mut self, maximum: i64) {
+  pub(super) fn at_most(&mut self, maximum: i64) {
     self.int(maximum);
     self.asm.op(CompareOp, GT);
     let valid = self.asm.label();

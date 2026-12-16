@@ -1,0 +1,6 @@
+pub fn parse(s: str) -> bytes { bytes::fromhex(s) }
+pub fn parse_binary(s: bytes) -> bytes { bytes::fromhex(s) }
+pub fn parse_view(s: memoryview) -> bytearray { bytearray::fromhex(s) }
+pub fn parse_array(s: bytearray) -> bytearray { s |> bytearray::fromhex }
+pub fn dump(data: memoryview, sep: str, group: i32) -> str { data.hex(sep, group) }
+pub fn ungrouped(data: bytes) -> str { data.hex() }

@@ -190,10 +190,11 @@ impl Codegen<'_> {
         }
         w.i32_const(0).call(helpers[&Helper::Eval]);
       }
-      Op::Sequence(_, operands) | Op::Text(_, operands) => {
+      Op::Sequence(_, operands) | Op::Text(_, operands) | Op::Hex(_, operands) => {
         let operation = match op {
           Op::Sequence(seq, _) => seq.encode(),
           Op::Text(text, _) => text.encode(),
+          Op::Hex(hex, _) => hex.encode(),
           _ => unreachable!(),
         };
         let helper = Helper::evaluator(operands.len());
