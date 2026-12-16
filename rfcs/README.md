@@ -39,3 +39,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0018](0018-generic-aliases.md) | Generic type aliases | Implemented |
 | [0019](0019-explicit-type-arguments.md) | Explicit type arguments in expressions | Implemented |
 | [0020](0020-local-dependencies.md) | Local package dependencies and imports | Implemented |
+| [0021](0021-text-methods.md) | Text and binary sequence methods | Proposed |
