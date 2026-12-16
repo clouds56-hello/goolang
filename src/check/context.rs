@@ -1,0 +1,61 @@
+//! Select type hints before lowering an expression. The enclosing expression
+//! still checks and injects the complete value against its original type.
+
+use super::*;
+
+/// Never let the ordering of union tags pick a type. The caller can return
+/// a borrowed member or the substitutions inferred from a matching template.
+pub(super) fn unique<'a, T>(
+  expected: Option<&'a Ty>,
+  mut select: impl FnMut(&'a Ty) -> Option<T>,
+) -> Option<T> {
+  match expected? {
+    Ty::Union(members) => {
+      let mut matches = members.iter().filter_map(select);
+      let first = matches.next()?;
+      matches.next().is_none().then_some(first)
+    }
+    ty => select(ty),
+  }
+}
+
+pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&'a Ty> {
+  use ExprKind as E;
+  enum Form {
+    Tuple(usize),
+    Lambda(usize),
+    List,
+    Dict,
+    Set,
+  }
+  let Some(Ty::Union(members)) = expected else {
+    return expected;
+  };
+  let form = match expr {
+    E::Tuple(fields) => Form::Tuple(fields.len()),
+    E::Lambda(params, _) => Form::Lambda(params.len()),
+    E::List(_) => Form::List,
+    E::Dict(_) => Form::Dict,
+    E::Set(_) => Form::Set,
+    E::Comprehension(output, _) => match &**output {
+      Projection::List(_) => Form::List,
+      Projection::Dict(..) => Form::Dict,
+      Projection::Set(_) => Form::Set,
+    },
+    E::Block(block)
+      if block.stmts.is_empty() && block.tail.is_none() && !members.contains(&Ty::Unit) =>
+    {
+      Form::Dict
+    }
+    _ => return expected,
+  };
+  unique(expected, |ty| match (&form, ty) {
+    (Form::Tuple(n), Ty::Tuple(fields)) | (Form::Lambda(n), Ty::Function(fields, _))
+      if *n == fields.len() =>
+    {
+      Some(ty)
+    }
+    (Form::List, Ty::List(_)) | (Form::Dict, Ty::Dict(..)) | (Form::Set, Ty::Set(..)) => Some(ty),
+    _ => None,
+  })
+}

@@ -286,7 +286,9 @@ In `let n: int = value else { continue; };` the colon tests a union member, just
 
 ## Unions and overloads
 
-A union stores a tag and one value. Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. If one branch always exits, the other branch's type holds for the rest of that block. A typed match arm such as `amount: i32 => amount` also extracts the payload.
+A union stores a tag and one value. If exactly one member fits a literal or constructor, that member supplies its context. For example, `let pending: Option<int> | None = Option::None;` selects `Option<int>`, and `let pages: [bytearray] | None = [b"goo"];` gives each byte literal an editable buffer type. When more than one member fits, use a value with a clear type or explicit arguments such as `Option::<int>::None`. The [union context guide](../rfcs/0028-union-context.md) covers nested literals, aliases, callbacks and empty braces.
+
+Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. If one branch always exits, the other branch's type holds for the rest of that block. A typed match arm such as `amount: i32 => amount` also extracts the payload.
 
 ```rust
 type Credit = i32 | str;

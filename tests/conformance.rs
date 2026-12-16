@@ -614,3 +614,6 @@ mod equality;
 
 #[path = "conformance/alternatives.rs"]
 mod alternatives;
+
+#[path = "conformance/inference.rs"]
+mod inference;

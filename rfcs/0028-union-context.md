@@ -1,6 +1,6 @@
 # RFC 0028 · Context from a union member
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Union dispatch](0007-union-dispatch.md), [contextual byte literals](0014-contextual-byte-literals.md), [explicit type arguments](0019-explicit-type-arguments.md)
 
@@ -54,3 +54,7 @@ This accepts expressions that previously lacked context. Values already assignab
 ## Verification
 
 Run the guide and test aliases, repeated parameters, empty and nested collections, function arity, contextual bytes, comprehensions, effects, explicit type arguments and union injection. Reject ambiguous empty values and mismatched fields. Compare declaration and member orders and execute under both target families.
+
+## Decision and evidence
+
+Choose a member locally and pass the completed value through the existing union conversion. [Execution tests](../tests/conformance/inference.rs) cover the guide, fixed and repeated alias arguments, field evaluation order, nested literals, comprehensions, empty braces and lambda arity. The [checker tests](../tests/check.rs) reverse each union in ambiguous and invalid cases. The [package-order test](../tests/order.rs) checks a constructor with an empty list inside a union alias.

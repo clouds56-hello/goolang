@@ -68,6 +68,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Alias analysis](../tests/aliases.rs) and [execution](../tests/conformance/aliases.rs) | Transparent layouts, fixed and repeated arguments, recursive definitions, key checks and type growth |
 | [Conditional bindings](../tests/conformance/conditions.rs) | Scoped names, repeated input effects, nested loops, propagation and tail calls |
 | [Pattern analysis](../tests/patterns.rs) and [execution](../tests/conformance/patterns.rs) | 512 sets of boolean patterns, missing examples, typed payloads, recursive values and guard effects |
+| [Contextual typing](../tests/conformance/inference.rs) | Union member selection, constructor templates, nested collection literals, lambda arity and effect order |
 | [Alternatives](../tests/conformance/alternatives.rs) | First-match selection, shared guards, nested alternatives, binding order, captures and tail calls |
 | [Destructuring](../tests/conformance/destructuring.rs) | Nested patterns, generic structs, fresh loop bindings, captures and guarded payloads |
 | [Collection and data display](../tests/conformance/display.rs) | Record fields, variant tags, nested strings, deterministic ordering, exact size limits and 10,000 formatted pairs |
@@ -80,7 +81,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Primitive conformance](../tests/conformance/primitives.rs) | Mixed arithmetic, 12,798 complex results, bytes, singleton narrowing, guard exits and runtime failures |
 | [Frontend](../tests/check.rs) | Package order, cycles, type errors, inference, narrowing, duplicate locations and expansion limits |
 | [Package diagnostics](../tests/packages.rs) and [linked execution](../tests/cli/dependencies.rs) | Cycles, import visibility, private names, host exports and source-independent execution |
-| [Package order](../tests/order.rs) | 64 permutations of 57 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
+| [Package order](../tests/order.rs) | 64 permutations of 58 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
 | [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |

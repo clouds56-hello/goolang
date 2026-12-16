@@ -1015,3 +1015,71 @@ fn display_and_equality_have_distinct_shared_private_helpers() {
     assert!(!helpers[0].public);
   }
 }
+
+#[test]
+fn union_context_never_picks_the_first_of_multiple_candidates() {
+  for (left, right, expr, message) in [
+    (
+      "Option<i32>",
+      "Option<str>",
+      "Option::None",
+      "cannot infer all type arguments",
+    ),
+    ("[i32]", "[str]", "[]", "cannot infer the element type"),
+    (
+      "[int]",
+      "[bool]",
+      "list()",
+      "cannot infer the type of empty list",
+    ),
+    (
+      "dict<int, bool>",
+      "dict<str, i32>",
+      "dict()",
+      "cannot infer the type of empty dict",
+    ),
+    (
+      "set<int>",
+      "set<bool>",
+      "set()",
+      "cannot infer the type of empty set",
+    ),
+    (
+      "((i32) => str)",
+      "((str) => str)",
+      "x => str(x)",
+      "cannot infer the type of `x`",
+    ),
+    (
+      "Option<str>",
+      "None",
+      "Option::<int>::None",
+      "found Option<int>",
+    ),
+    (
+      "Option<bytearray>",
+      "None",
+      "Option::Some(raw)",
+      "expected bytearray, found bytes",
+    ),
+    (
+      "[bytearray]",
+      "None",
+      "[raw]",
+      "expected bytearray, found bytes",
+    ),
+    ("(int, str)", "bool", "(1, 2)", "expected str, found i32"),
+    ("[str]", "int", "list::<bool>()", "found [bool]"),
+  ] {
+    for (a, b) in [(left, right), (right, left)] {
+      let source = format!("fn test(raw: bytes) {{ let v: {a} | {b} = {expr}; }}");
+      let pkg = Package::single(source.clone());
+      let err = pkg.check().unwrap_err();
+      assert!(
+        err.message.contains(message),
+        "{source}: {}",
+        pkg.render(&err)
+      );
+    }
+  }
+}

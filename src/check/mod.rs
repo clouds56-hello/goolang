@@ -2,6 +2,7 @@
 
 mod calls;
 mod collections;
+mod context;
 mod control;
 mod data;
 mod display;
@@ -333,7 +334,8 @@ impl<'p, 'a> Builder<'p, 'a> {
   // Only propagate tail position through expressions that forward the
   // enclosing function's result without doing any additional work.
   fn expr_at(&mut self, expr: &Expr, expected: Option<&Ty>, tail: bool) -> Result<Value> {
-    let value = self.lower_expr(expr, expected, tail)?;
+    let hint = context::literal(&expr.value, expected);
+    let value = self.lower_expr(expr, hint, tail)?;
     self.coerce(value, expected, expr.span)
   }
 

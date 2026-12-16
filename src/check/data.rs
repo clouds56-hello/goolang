@@ -33,13 +33,15 @@ impl Builder<'_, '_> {
         self.type_arguments(&path.name, &path.args, slots)?,
       ));
     }
-    let mut inferred = Substitution::new();
-    if template.has_param()
-      && let Some(hint) = expected
-      && !infer(template, hint, &mut inferred)
-    {
-      inferred.clear();
-    }
+    let inferred = if template.has_param() {
+      context::unique(expected, |hint| {
+        let mut bindings = Substitution::new();
+        infer(template, hint, &mut bindings).then_some(bindings)
+      })
+      .unwrap_or_default()
+    } else {
+      Substitution::new()
+    };
     Ok((definition, inferred))
   }
 

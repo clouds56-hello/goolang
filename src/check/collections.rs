@@ -120,7 +120,7 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
-    let hint = expected.filter(|t| {
+    let hint = context::unique(expected, |t| {
       matches!(
         (name, t),
         ("dict", Ty::Dict(..))
@@ -128,6 +128,7 @@ impl Builder<'_, '_> {
           | ("set", Ty::Set(_, false))
           | ("frozenset", Ty::Set(_, true))
       )
+      .then_some(t)
     });
     let source = if let Some(v) = prefix {
       v

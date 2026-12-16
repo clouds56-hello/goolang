@@ -50,7 +50,7 @@ fn union_choices_and_nested_variant_groups_project_only_present_payloads() {
       }
     }
     fn main() {
-      let values: [Value] = [0, None, Option::<Count>::None, 2, Option::Some(9), 10];
+      let values: [Value] = [0, None, Option::None, 2, Option::Some(9), 10];
       println([describe(v) for v in values]);
       let rows = [Row { payload: values[i], priority: i } for i in 0..values.len()];
       let result = [n for r in rows if let Row {

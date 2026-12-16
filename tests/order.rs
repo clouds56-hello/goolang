@@ -62,6 +62,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "fn unused<T>(v: T) -> T { v }",
     "fn identity<T>(x: T) -> T { x }",
     "pub fn empty_reading() -> Option<Boxed<Value>> { Option::<Boxed<Value>>::None }",
+    "pub fn pending() -> Maybe<Checked<[int]>> { Checked::Ok([]) }",
     "pub fn large_values() -> [int] { list::<int>([BASE + MAG, MAG]).map(identity::<int>) }",
     "pub fn checked_value() -> Checked<int> { Checked::<int>::Ok(MAG |> identity::<int>) }",
     "pub const DECIMAL: float = float(MAG) / 2;",
