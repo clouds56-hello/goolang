@@ -1,0 +1,8 @@
+type Rows = [(i32, str)];
+
+pub fn sample(start: i32) -> Rows {
+  [(i, f"item{i}") for i in range(start, start + 3)]
+}
+
+pub fn repeat(rows: Rows, count: i32) -> Rows { count * rows }
+pub fn combine(a: Rows, b: Rows) -> Rows { a + b }

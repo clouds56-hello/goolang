@@ -18,6 +18,28 @@ enum Form {
 fn form(expr: &Expr) -> Form {
   use ExprKind as E;
   match &expr.value {
+    E::Binary(Binary::Add, a, b) if list_ops::list_form(expr) => form(a).min(form(b)),
+    E::Binary(Binary::Mul, a, b) if list_ops::list_form(expr) => {
+      form(if list_ops::list_form(a) { a } else { b })
+    }
+    E::Block(block)
+      if let Some(tail) = &block.tail
+        && list_ops::list_form(tail) =>
+    {
+      form(tail)
+    }
+    E::If(_, yes, Some(no)) if list_ops::list_form(expr) => yes
+      .tail
+      .as_deref()
+      .map(form)
+      .unwrap_or(Form::Incomplete)
+      .min(form(no)),
+    E::Match(_, arms) if list_ops::list_form(expr) => arms
+      .iter()
+      .map(|arm| form(&arm.body))
+      .min()
+      .unwrap_or(Form::Incomplete),
+    E::Lambda(params, _) if params.iter().any(|(_, ty)| ty.is_none()) => Form::Incomplete,
     E::List(items) if items.is_empty() => Form::Incomplete,
     E::List(items) | E::Set(items) | E::Tuple(items) => items
       .iter()
@@ -48,6 +70,10 @@ fn form(expr: &Expr) -> Form {
     E::Comprehension(..) | E::Int(_) | E::Literal(Constant::Bytes(_)) => Form::Literal,
     _ => Form::Typed,
   }
+}
+
+pub(super) fn prefer_right(left: &Expr, right: &Expr) -> bool {
+  form(left) > form(right)
 }
 
 impl Builder<'_, '_> {

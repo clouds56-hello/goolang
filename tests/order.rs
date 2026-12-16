@@ -61,6 +61,9 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub const HEADING: str = LABEL.upper();",
     "pub const HIGHEST: int = max(START + 0n, MAG, 0);",
     "pub fn peak(values: [str]) -> Option<str> { values.max_by(s => s.len()) }",
+    "pub fn cycles(rows: [Labelled<Count>], n: Count) -> [Labelled<Count>] {
+      rows * n + [Labelled { name: LABEL, entries: [] }]
+    }",
     "pub fn ranked(values: [str]) -> [str] { values.sorted_by(s => s.len(), true) }",
     "pub fn ascending(values: [int]) -> [int] { sorted(values) }",
     "pub fn normalize(s: str) -> str { if s == HEADING { s.lower() } else { s.upper() } }",

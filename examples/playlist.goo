@@ -5,8 +5,12 @@ fn tracks(titles: [str], seconds: [i32]) -> [str] {
     if duration > 0]
 }
 
+fn encore<T>(setlist: [T], extra: [T], repeats: i32) -> [T] {
+  setlist + extra * repeats
+}
+
 fn main() {
-  let titles = ["First Light", "Rain", "月夜"];
+  let titles = encore(["First Light", "Rain"], ["月夜"], 1);
   for line in tracks(titles, [172, 0, 204]) {
     println(line);
   }
@@ -14,11 +18,14 @@ fn main() {
 
 #[test]
 fn preserves_original_positions() {
-  assert(tracks(["A", "B", "C"], [0, 15, 20]) == ["2. B (15s)", "3. C (20s)"]);
+  let titles = encore(["A"], ["B", "C"], 2);
+  let lengths = [0] + [15, 20] * 2;
+  assert(tracks(titles, lengths) == ["2. B (15s)", "3. C (20s)", "4. B (15s)", "5. C (20s)"]);
 }
 
 #[test]
 fn stops_at_the_last_complete_pair() {
   assert(tracks(["A", "B", "C"], [10]) == ["1. A (10s)"]);
   assert(tracks([], [5, 6]) == []);
+  assert(encore([1], [2, 3], 0) == [1]);
 }

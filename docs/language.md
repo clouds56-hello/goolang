@@ -280,7 +280,7 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 | Short-circuit logic, in descending order | `&&`, <code>&#124;&#124;</code> |
 | Pipe | <code>&#124;&gt;</code> |
 
-With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. `**` always produces an `int`. Equality compares scalar values, including mixed numeric types. Use `+` for concatenation of strings or bytes and `*` for repetition.
+With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. `**` always produces an `int`. Equality compares scalar values, including mixed numeric types. Use `+` to concatenate strings, bytes or lists and `*` to repeat them.
 
 Operands and arguments evaluate left to right. The second operand of `&&` or `||` runs only when needed. Reassignment is a statement. It supports `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=` and `^=`.
 
@@ -412,6 +412,12 @@ Every overload of a name must use `multi fn`. The static argument types select o
 ```rust
 fn main() {
   let step = add(3);
+  let mut beat = ["tap", "rest"];
+  let intro = beat;
+  beat *= 2;
+  beat += ["end"];
+  assert(beat == 2 * intro + ["end"]);
+  assert(intro.len() == 2);
   let values = [1, 2, 3, 4]
     |> filter(n => n % 2 == 0)
     |> map(step);
@@ -433,6 +439,10 @@ fn main() {
 
 fn add(n: i32) -> (i32) => i32 { x => x + n }
 ```
+
+Use `a + b` to combine lists of the same element type. Either list can give an empty literal its type, as in `[] + [2, 3]`. With different element types, give the literals a common type such as `let items: [i32 | str] = [1] + ["two"];`. To add a single value, use `append(items, value)`.
+
+A list and an `i32` or `int` count can appear on either side of `*`. Zero or negative counts give an empty list. In `[next()] * 3` the call to `next()` runs once and all three slots contain that value. Use `[next() for _ in range(3)]` for three calls. The [playlist example](../examples/playlist.goo) combines both operators. See [RFC 0048](../rfcs/0048-list-operators.md) for the [size limit](targets.md#resource-behavior) and the rules for shared elements.
 
 A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `?` inside a lambda requires a known result type.
 

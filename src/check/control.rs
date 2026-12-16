@@ -97,7 +97,8 @@ impl Builder<'_, '_> {
           self.replace_byte(source, index, rhs, stmt.span)?
         } else if let StmtKind::Assign(_, Some(op), _) = &stmt.value {
           let a = self.read(name)?;
-          let b = self.expr(rhs, None)?;
+          let hint = (*op == Binary::Add && matches!(a.ty, Ty::List(_))).then_some(&a.ty);
+          let b = self.expr(rhs, hint)?;
           let result = self.binary(*op, a, b, stmt.span)?;
           self.coerce(result, Some(&var.value.ty), stmt.span)?
         } else {

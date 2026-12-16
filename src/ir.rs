@@ -84,6 +84,9 @@ pub enum Op {
   /// Native storage length, also used to advance a string cursor.
   Length(Reg),
   Concat(Reg, Reg),
+  /// Shallow copies of list slots. Repetition receives a checked i32 count.
+  ListConcat(Reg, Reg),
+  ListRepeat(Reg, Reg),
   StrEqual(Reg, Reg),
   StrLength(Reg),
   StrIndex(Reg, Reg),

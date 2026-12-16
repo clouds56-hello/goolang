@@ -858,3 +858,26 @@ assert edited[2] == [(i, f"row{i}") for i in range(20000)]
 "#,
   );
 }
+
+#[test]
+fn list_operators_create_native_lists_and_keep_shared_rows_after_collection() {
+  check_import(
+    include_str!("fixtures/list_ops.goo"),
+    r#"
+import gc
+
+sample = m.sample(10)
+assert m.repeat(sample, 0) == m.repeat(sample, -3) == []
+assert sample == [(10, "item10"), (11, "item11"), (12, "item12")]
+cycle = m.repeat(sample, 100001)
+combined = m.combine(cycle, sample)
+assert type(combined) is list and combined == sample * 100002
+assert len(cycle) == 300003 and len(sample) == 3
+assert all(combined[i] is sample[i % 3] for i in range(len(combined)))
+assert m.combine(sample, []) is not sample and m.repeat(sample, 1) is not sample
+del sample, cycle
+gc.collect()
+assert combined[0] == (10, "item10") and combined[-1] == (12, "item12")
+"#,
+  );
+}

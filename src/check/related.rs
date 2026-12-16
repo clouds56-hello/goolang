@@ -9,7 +9,7 @@ use std::borrow::Cow;
 mod arguments;
 mod callbacks;
 mod outcomes;
-mod updates;
+mod scopes;
 
 pub(super) use arguments::ArgumentHints;
 
@@ -65,6 +65,22 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       remaining: EVIDENCE_LIMIT,
       shared: false,
     }
+  }
+
+  // Distinguishing a count from the repeated operand only requires
+  // a list shape. Supplying an element type requires a complete result.
+  pub(super) fn returns_list(&mut self, expr: &Expr) -> bool {
+    matches!(
+      self.scoped_expr(expr, Some(&Scope::new())),
+      Some(Ty::List(_))
+    )
+  }
+
+  pub(super) fn known_list(&mut self, expr: &Expr) -> Option<Ty> {
+    let ty @ Ty::List(_) = self.scoped_expr(expr, Some(&Scope::new()))? else {
+      return None;
+    };
+    self.valid(ty)
   }
 
   // A nested scope borrows existing types and owns the bindings it
@@ -191,10 +207,19 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::NamedCall(call) => self.named_result(call, None, locals?)?,
       E::Binary(Binary::Pipe, arg, rhs) => self.pipe_result(arg, rhs, locals?)?,
       E::Binary(op, left, right) => {
-        let op = op.primitive()?;
-        let left = self.expr(left, locals)?.scalar()?;
-        let right = self.expr(right, locals)?.scalar()?;
-        Primitive::new(op, left, Some(right)).result()?.into()
+        let mut a = self.expr(left, locals)?;
+        let b = self.expr(right, locals)?;
+        match (op, &a, &b) {
+          (Binary::Add, Ty::List(_), Ty::List(_)) => {
+            merge(&mut a, b)?;
+            a
+          }
+          (Binary::Mul, Ty::List(_), Ty::I32 | Ty::Int) => a,
+          (Binary::Mul, Ty::I32 | Ty::Int, Ty::List(_)) => b,
+          _ => Primitive::new(op.primitive()?, a.scalar()?, Some(b.scalar()?))
+            .result()?
+            .into(),
+        }
       }
       E::Field(base, field) => {
         let ty = self.expr(base, locals)?;
@@ -459,7 +484,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if kind.has_param()
       && path.args.is_empty()
       && let Some(base) = base
-      && let Some(ty) = self.update_source(base, locals)
+      && let Some(ty) = self.scoped_expr(base, locals)
       && infer(kind, &ty, &mut Substitution::new())
     {
       if !incomplete(&ty) {
@@ -556,7 +581,7 @@ impl Builder<'_, '_> {
   pub(super) fn update_arguments(&self, template: &Ty, base: &Expr) -> Substitution {
     let mut preview = Preview::new(self);
     let mut bound = Substitution::new();
-    if let Some(ty) = preview.update_source(base, Some(&Scope::new()))
+    if let Some(ty) = preview.scoped_expr(base, Some(&Scope::new()))
       && infer(template, &ty, &mut bound)
     {
       bound.retain(|_, arg| preview.valid(arg.clone()).is_some());

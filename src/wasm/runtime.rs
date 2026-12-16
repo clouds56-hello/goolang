@@ -15,6 +15,8 @@ pub(super) enum Helper {
   ToStr,
   Equal,
   Concat,
+  ListConcat,
+  ListRepeat,
   Width,
   Scalar,
   StrLength,
@@ -33,6 +35,8 @@ impl Helper {
       Self::Eval => 4,
       Self::Equal
       | Self::Concat
+      | Self::ListConcat
+      | Self::ListRepeat
       | Self::StrIndex
       | Self::StrOffset
       | Self::PrevCursor
@@ -54,8 +58,8 @@ impl Helper {
       Self::Eval => 1,
       Self::Equal | Self::Scalar | Self::StrOffset | Self::GrowList => 2,
       Self::List => 1,
-      Self::Write | Self::Concat | Self::StrLength => 3,
-      Self::ToStr | Self::Bytes => 4,
+      Self::Write | Self::Concat | Self::ListConcat | Self::StrLength => 3,
+      Self::ToStr | Self::Bytes | Self::ListRepeat => 4,
       Self::Width | Self::PrevCursor | Self::StrIndex | Self::Index | Self::Push => 0,
     };
     let ty = if self == Self::Eval {
@@ -87,7 +91,9 @@ impl Helper {
       Self::Bytes => bytes(out, alloc),
       Self::ToStr => to_str(out, alloc),
       Self::Equal => equal(out),
-      Self::Concat => concat(out, alloc),
+      Self::Concat => concat(out, alloc, false),
+      Self::ListConcat => concat(out, ids[&Self::List], true),
+      Self::ListRepeat => repeat_list(out, ids[&Self::List]),
       Self::Width => width(out),
       Self::StrLength => str_length(out, ids[&Self::Width]),
       Self::Scalar => scalar(out, ids[&Self::Width], alloc),
@@ -170,17 +176,50 @@ fn equal(w: &mut InstructionSink<'_>) {
 }
 
 #[rustfmt::skip]
-fn concat(w: &mut InstructionSink<'_>, alloc: u32) {
+fn concat(w: &mut InstructionSink<'_>, alloc: u32, list: bool) {
   // 0 lhs, 1 rhs, 2 lhs length, 3 rhs length, 4 result.
   w.local_get(0).i32_load(WORD).local_set(2);
   w.local_get(1).i32_load(WORD).local_set(3);
-  w.local_get(2).local_get(3).i32_add().i32_const(4).i32_add().call(alloc).local_tee(4)
-    .local_get(2).local_get(3).i32_add().i32_store(WORD);
+  // The list allocator takes an element count and returns a traced
+  // object. Strings and buffers use byte sizes including their header.
+  w.local_get(2).local_get(3).i32_add();
+  if !list {
+    w.i32_const(4).i32_add();
+  }
+  w.call(alloc).local_tee(4).local_get(2).local_get(3).i32_add().i32_store(WORD);
+  if list {
+    w.local_get(2).i32_const(2).i32_shl().local_set(2);
+    w.local_get(3).i32_const(2).i32_shl().local_set(3);
+  }
   w.local_get(4).i32_const(4).i32_add()
     .local_get(0).i32_const(4).i32_add().local_get(2).memory_copy(0, 0);
   w.local_get(4).i32_const(4).i32_add().local_get(2).i32_add()
     .local_get(1).i32_const(4).i32_add().local_get(3).memory_copy(0, 0);
   w.local_get(4);
+}
+
+#[rustfmt::skip]
+fn repeat_list(w: &mut InstructionSink<'_>, list: u32) {
+  // 0 input, 1 checked count, 2 filled, 3 total, 4 result, 5 chunk.
+  w.local_get(0).i32_load(WORD).local_tee(2).local_get(1).i32_mul().local_tee(3)
+    .call(list).local_tee(4).local_get(3).i32_store(WORD);
+  w.local_get(3).if_(Empty);
+  // Copy one pattern, then double the initialized prefix until only
+  // a partial copy remains. From here on all sizes are byte counts.
+  w.local_get(3).i32_const(2).i32_shl().local_set(3);
+  w.local_get(4).i32_const(4).i32_add()
+    .local_get(0).i32_const(4).i32_add()
+    .local_get(2).i32_const(2).i32_shl().local_tee(2).memory_copy(0, 0);
+  w.block(Empty).loop_(Empty)
+    .local_get(3).local_get(2).i32_sub().local_tee(5).i32_eqz().br_if(1)
+    .local_get(4).i32_const(4).i32_add().local_get(2).i32_add()
+    .local_get(4).i32_const(4).i32_add()
+    .local_get(2).local_get(5).local_get(2).local_get(5).i32_lt_u().select()
+    .local_tee(5).memory_copy(0, 0)
+    .local_get(2).local_get(5).i32_add().local_set(2)
+    .br(0)
+    .end().end();
+  w.end().local_get(4);
 }
 
 #[rustfmt::skip]

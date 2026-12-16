@@ -94,6 +94,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     }
     pub fn wrap<T>(n: T, make: () => T = () => n) -> Packet<T> { Packet { data: make() } }
     pub fn identity<T>(n: T) -> T { n }
+    pub fn replay<T>(items: [T], n: int, extra: [T] = []) -> [T] { n * items + extra }
     pub fn combine<T, U>(value: T, change: (T) => U) -> U { change(value) }
     pub struct Packet<T> { data: T }
     pub struct Job<T> { data: [T], revision: i32 }
@@ -154,6 +155,8 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       let job = Work { data: [n], revision: 0 };
       let moved = Work { data: [], ..revise(job) };
       assert(job.data == [n] && moved.data == [] && moved.revision == 1);
+      assert(replay([p], 3) == [p, p, p]);
+      assert(replay(extra: [p], items: [p], n: 0) == [p]);
       assert(pack::<int>(n, () => 3).data == 3n);
       let OFFSET = 50;
       assert(price(2) == 10 && 2.price(extra: OFFSET) == 56);
@@ -186,7 +189,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     "
     use lib::{adjust as convert, CONSTANT as BONUS, identity as copy, Packet as Wrap,};
     use lib::State as Status;
-    use lib::combine as project;
+    use lib::{combine as project, replay};
     use lib::{scale as price, wrap as pack, Job as Work, revise};
     use lib::{Checked as Outcome, result, payload as contents};
   ",

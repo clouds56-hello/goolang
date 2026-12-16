@@ -661,3 +661,6 @@ mod callbacks;
 
 #[path = "conformance/record_updates.rs"]
 mod record_updates;
+
+#[path = "conformance/list_ops.rs"]
+mod list_ops;

@@ -1,6 +1,6 @@
 # RFC 0048 · List concatenation and repetition
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Managed values](0008-managed-values.md), [scalar expansion](0012-scalar-expansion.md), [contextual bytes](0014-contextual-byte-literals.md), [related literals](0029-related-literals.md)
 
@@ -56,8 +56,14 @@ A method such as `items.repeat(n)` saves an operator case but loses symmetry wit
 
 ## Compatibility
 
-The list operations previously failed static checking. Existing arithmetic, boolean and text operators keep their meanings. The syntax and data layouts of list literals, patterns and comprehensions stay unchanged.
+The list operations previously failed static checking. The compiler IR adds `ListConcat` and `ListRepeat`. Existing arithmetic, boolean and text operators keep their meanings. The syntax and data layouts of list literals, patterns and comprehensions stay unchanged.
 
 ## Verification
 
 Run the guide on both targets. Check both orders of repetition, typed and empty operands, generic functions, list elements that are closures or byte arrays, assignment snapshots, counts outside machine ranges and both sides of the expansion boundary. Compare with explicit loops, test host retention across collection and check package-order determinism. Reject mismatched element types, invalid counts, untyped empties and immutable assignments.
+
+## Decision and evidence
+
+Use native list operations on CPython and copy slots in bulk on Wasm. The [shared size check](../src/check/list_ops.rs) runs after both operands, while the count is still in its original type. This protects both targets against narrowing a large count before the size is known. The list shape can come from a literal or from a resolved expression. A local function named `list` keeps its actual return type.
+
+The [execution suite](../tests/conformance/list_ops.rs) covers the guide, empty values, captures, early exits, snapshots, maximum counts and traps. The [checker tests](../tests/check.rs) reject invalid arguments. The [host fixture](../tests/fixtures/list_ops.goo) exercises 300,006 slots pointing to three tuples on [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs). The [playlist](../examples/playlist.goo) uses both operations inside a generic function.

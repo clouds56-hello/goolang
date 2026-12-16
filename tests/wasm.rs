@@ -1341,3 +1341,42 @@ fn updated_records_preserve_shared_rows_and_buffer_snapshots() {
     );
   }
 }
+
+#[test]
+fn list_operators_copy_slots_and_keep_shared_rows_after_collection() {
+  let bytes = binary(include_str!("fixtures/list_ops.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const sample = api.sample(10)
+      const pointers = [0, 1, 2].map(i => word(sample + 4 + 4*i))
+      const cycle = api.repeat(sample, 100001)
+      const combined = api.combine(cycle, sample)
+      assert.equal(word(sample), 3)
+      assert.equal(word(cycle), 300003)
+      assert.equal(word(combined), 300006)
+      api.goo_release(cycle)
+      api.goo_release(sample)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 7)
+      for (let i = 0; i < 300006; i++) {
+        assert.equal(word(combined + 4 + 4*i), pointers[i % 3])
+      }
+      for (let i = 0; i < 3; i++) {
+        assert.equal(word(pointers[i]), 10 + i)
+        assert.equal(text(word(pointers[i] + 4)), "item" + (10 + i))
+      }
+      api.goo_release(combined)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

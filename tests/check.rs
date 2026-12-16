@@ -2299,3 +2299,45 @@ fn partial_callback_context_stays_on_the_value_paths() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn list_operators_require_known_matching_elements_and_integer_counts() {
+  for (body, message) in [
+    ("[] + [];", "cannot infer the element type"),
+    ("[] * 2;", "cannot infer the element type"),
+    ("3n * [];", "cannot infer the element type"),
+    ("[1] + 1;", "invalid operands for Add"),
+    ("1 + [2];", "invalid operands for Add"),
+    (
+      "let a = [1]; let b = [1n]; a + b;",
+      "invalid operands for Add: [i32] and [int]",
+    ),
+    ("[1] * false;", "invalid operands for Mul"),
+    ("true * [1];", "invalid operands for Mul"),
+    ("[1] * 2.5;", "invalid operands for Mul"),
+    ("[1] * [2];", "invalid operands for Mul"),
+    ("[1] - [2];", "invalid operands for Sub"),
+    ("[1] / 2;", "invalid operands for Div"),
+    ("[1] + b\"x\";", "invalid operands for Add"),
+    ("[1] + range(2);", "invalid operands for Add"),
+    ("[1] + (2, 3);", "invalid operands for Add"),
+    ("let v: [str] = [2] * 3;", "expected str, found i32"),
+    ("let v = [1]; v *= 2;", "cannot assign to immutable"),
+    ("let mut v = [2n]; v += [true];", "expected int, found bool"),
+    ("let mut v = [1]; v *= 1.0;", "invalid operands for Mul"),
+    (
+      "let v: [i32] | [int] = [] * 2;",
+      "cannot infer the element type",
+    ),
+    (
+      "[Option::None] * 3;",
+      "cannot infer all type arguments of Option",
+    ),
+    (
+      "let a: [(i32) => i32] = []; a + [n => false];",
+      "expected i32, found bool",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}

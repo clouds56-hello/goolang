@@ -302,9 +302,13 @@ impl Codegen<'_> {
       | Op::StrOffset(a, b)
       | Op::PrevCursor(a, b)
       | Op::StrEqual(a, b)
+      | Op::ListConcat(a, b)
+      | Op::ListRepeat(a, b)
       | Op::Concat(a, b) => {
         let helper = match op {
           Op::GrowList(..) => Helper::GrowList,
+          Op::ListConcat(..) => Helper::ListConcat,
+          Op::ListRepeat(..) => Helper::ListRepeat,
           Op::Index(..) => Helper::Index,
           Op::StrIndex(..) => Helper::StrIndex,
           Op::StrOffset(..) => Helper::StrOffset,

@@ -8,6 +8,7 @@ mod data;
 mod display;
 mod equality;
 mod generated;
+mod list_ops;
 mod patterns;
 mod related;
 mod sequences;
@@ -414,11 +415,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         self.equality_expr(*op, lhs, rhs, span)?
       }
       E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs)?,
-      E::Binary(op, lhs, rhs) => {
-        let a = self.lower_expr(lhs, Hint::Value(operand_hint(lhs, expected)), false)?;
-        let b = self.lower_expr(rhs, Hint::Value(operand_hint(rhs, expected)), false)?;
-        self.binary(*op, a, b, span)?
-      }
+      E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, expected, span)?,
       E::Lambda(params, body) => self.lambda(params, body, hint, span)?,
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail)?,
       E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail)?,
@@ -463,6 +460,17 @@ impl<'p, 'a> Builder<'p, 'a> {
           ))
     {
       return self.structural_equality(op, a, b, span);
+    }
+    if matches!(a.ty, Ty::List(_)) || matches!(b.ty, Ty::List(_)) {
+      return match (op, &a.ty, &b.ty) {
+        (Add | Mul, Ty::Never, _) | (Add | Mul, _, Ty::Never) => Ok(Value::never()),
+        (Add, Ty::List(_), Ty::List(_)) if a.ty == b.ty => {
+          Ok(self.value(a.ty, Op::ListConcat(a.reg, b.reg)))
+        }
+        (Mul, Ty::List(_), Ty::I32 | Ty::Int) => self.repeat_list(a, b, span),
+        (Mul, Ty::I32 | Ty::Int, Ty::List(_)) => self.repeat_list(b, a, span),
+        _ => Err(invalid()),
+      };
     }
     if matches!(a.ty, Ty::Dict(..) | Ty::Set(..)) {
       return self.collection_binary(op, a, b, span);

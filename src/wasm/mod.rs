@@ -62,6 +62,9 @@ impl Layout {
       needed.insert(Helper::List);
       needed.insert(Helper::Push);
     }
+    if needed.contains(&Helper::ListConcat) || needed.contains(&Helper::ListRepeat) {
+      needed.insert(Helper::List);
+    }
     if needed.contains(&Helper::StrIndex) {
       needed.insert(Helper::Scalar);
       needed.insert(Helper::StrOffset);
@@ -158,6 +161,8 @@ impl Layout {
           Op::ReadScalar(..) => Helper::Scalar,
           Op::IntToStr(_) => Helper::ToStr,
           Op::Concat(..) => Helper::Concat,
+          Op::ListConcat(..) => Helper::ListConcat,
+          Op::ListRepeat(..) => Helper::ListRepeat,
           _ => continue,
         },
         _ => continue,
