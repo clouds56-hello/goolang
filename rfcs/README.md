@@ -30,3 +30,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0009](0009-python-primitives.md) | Python scalar values | Implemented |
 | [0010](0010-keyed-collections.md) | Dictionaries and sets | Implemented |
 | [0011](0011-ranges-and-buffers.md) | Ranges, byte arrays and views | Implemented |
+| [0012](0012-scalar-expansion.md) | Limits for scalar expansion | Proposed |
