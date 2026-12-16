@@ -68,3 +68,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0047](0047-record-updates.md) | Record updates | Implemented |
 | [0048](0048-list-operators.md) | List concatenation and repetition | Implemented |
 | [0049](0049-result-context.md) | Inferring type arguments from a call's result | Implemented |
+| [0050](0050-lambda-patterns.md) | Destructuring lambda parameters | Proposed |
