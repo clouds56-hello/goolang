@@ -575,3 +575,23 @@ mod interpolation;
 
 #[path = "conformance/comprehensions.rs"]
 mod comprehensions;
+
+#[test]
+fn mutually_recursive_functions_can_swap_argument_types_in_tail_position() {
+  expect(
+    r#"
+    pub fn words(n: i32, label: str) -> str {
+      if n <= 0 { return label; }
+      numbers(label, n - 1)
+    }
+    pub fn numbers(label: str, n: i32) -> str {
+      if n <= 0 { return label + "!"; }
+      words(n - 1, label)
+    }
+    fn main() {
+      println(words(50000, "茶"), numbers("cat", 40000), numbers("dog", 30001));
+    }
+    "#,
+    "茶 cat! dog\n",
+  );
+}

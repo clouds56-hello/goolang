@@ -1,6 +1,6 @@
 //! Turn direct tail recursion into loops before selecting a backend.
 //!
-//! For a mutually recursive group with matching signatures, each member
+//! For a mutually recursive group with matching arity and result, each member
 //! becomes a small wrapper into a shared loop. Its state is the index of
 //! the function whose body should run next. This avoids depending on host
 //! recursion limits, including for tail calls behind short-circuit tests.
@@ -21,7 +21,7 @@ pub(super) fn lower(program: &mut Program) {
     let f = &program.functions[caller];
     targets.retain(|id| {
       let g = &program.functions[*id];
-      f.params == g.params && f.result == g.result
+      f.params.len() == g.params.len() && f.result == g.result
     });
   }
   for group in components(&edges) {
@@ -107,6 +107,17 @@ fn dispatch(program: &mut Program, members: &[usize]) {
   let worker_id = program.functions.len();
   let first = &program.functions[members[0]];
   let mut params = first.params.clone();
+  // User-facing wrappers retain their exact signatures. Inside the private
+  // loop every argument uses one Wasm word or one Python object. The state
+  // selects a body that has already been checked against that argument type.
+  for (i, param) in params.iter_mut().enumerate() {
+    if members
+      .iter()
+      .any(|&id| program.functions[id].params[i] != *param)
+    {
+      *param = Ty::Param(i);
+    }
+  }
   let count = params.len() as Reg;
   params.push(Ty::I32);
   let result = first.result.clone();
