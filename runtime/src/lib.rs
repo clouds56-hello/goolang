@@ -22,4 +22,5 @@ mod scalar;
 /// First code point of every Unicode 16.0 decimal digit group.
 pub const DECIMAL_ZEROES: &[u32] = include!(concat!(env!("OUT_DIR"), "/decimal.rs"));
 
+pub use scalar::MAX_BYTES as MAX_SCALAR_BYTES;
 pub use scalar::{Access, Collection, Kind, Operation, Primitive, Scalar, Sequence, Table};

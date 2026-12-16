@@ -333,3 +333,56 @@ fn unicode_numeric_text_uses_the_same_decimal_groups_everywhere() {
     &format!("1{pattern}\n42 0.01 (2-3j) 42\n42 0.01 (2-3j) 12\n"),
   );
 }
+
+#[test]
+fn scalar_expansion_guide_and_exact_limit() {
+  let src = include_str!("../../rfcs/0012-scalar-expansion.md")
+    .split_once("```rust\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  expect(src, "1 0 -1\n3 0 0\n00000000\n");
+  expect(
+    r#"
+    fn main() {
+      let huge = 1n << 100;
+      println((huge * b"").len(), (b"abc" * -huge).len(), (3n * "海").len());
+      println(bytes(16777216).len());
+    }
+    "#,
+    "0 0 3\n16777216\n",
+  );
+}
+
+#[test]
+fn oversized_expansions_fail_before_producing_a_value() {
+  for expr in [
+    "1n << 134217728",
+    "0n << -1",
+    "2 ** 134217728",
+    "bytes(16777217)",
+    "bytearray(16777217n)",
+    r#""🌙" * 4194305"#,
+    r#"8388609n * b"ab""#,
+  ] {
+    let src = format!("fn main() {{ let value = {expr}; println(1); }}");
+    for (name, result) in ["CPython", "Wasm"].into_iter().zip(run(&src)) {
+      assert!(!result.status.success(), "{name} accepted {expr}");
+      assert!(
+        result.stdout.is_empty(),
+        "{name} produced output for {expr}"
+      );
+      if name == "CPython" {
+        let message = String::from_utf8_lossy(&result.stderr);
+        let reason = if expr == "0n << -1" {
+          "negative shift count"
+        } else {
+          "resource limit"
+        };
+        assert!(message.contains(reason), "{expr}: {message}");
+      }
+    }
+  }
+}

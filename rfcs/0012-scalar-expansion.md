@@ -1,6 +1,6 @@
 # RFC 0012 · Limits for scalar expansion
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Primitive values](0009-python-primitives.md), [buffers](0011-ranges-and-buffers.md)
 
@@ -47,3 +47,7 @@ CPython programs that previously succeeded with a larger result now fail at the 
 ## Verification
 
 Exercise both targets at the boundary, reject excessive requests without printing partial results, and confirm that large counts producing small values still work. Test the guide directly from this document.
+
+## Decision and evidence
+
+Use one [shared limit](../runtime/src/scalar.rs). [CPython bytecode checks](../src/python/emit/limits.rs) reject excessive requests before eager allocation and check computed integer magnitudes. The [conformance suite](../tests/conformance/primitives.rs) runs the guide, constructs a 16 MiB buffer, handles counts larger than a machine word, and rejects excessive lengths, powers, shifts and UTF-8 repetitions.

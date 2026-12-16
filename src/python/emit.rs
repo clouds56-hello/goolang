@@ -1,4 +1,5 @@
 mod complex;
+mod limits;
 use super::*;
 use crate::{
   ir::{Inst, Op, Reg},
@@ -76,6 +77,9 @@ impl Builder {
         Inst::Set(dest, op) => {
           self.expression(*dest, op);
           self.asm.op(StoreFast, *dest);
+          if matches!(op, Op::Apply(p, ..) if p.result() == Some(Kind::Int)) {
+            self.check_magnitude(*dest);
+          }
           if matches!(op, Op::Apply(p, ..) if p.op == goo_runtime::Operation::ToI32) {
             for (limit, compare) in [(i32::MIN, LT), (i32::MAX, GT)] {
               self.load(*dest);
@@ -385,6 +389,9 @@ impl Builder {
         );
       }
       ToInt | ToI32 | ToBool | ToFloat | ToComplex | ToBytes | ToStr | Abs => {
+        if op == ToBytes && primitive.lhs.integer() {
+          self.check_byte_count(a);
+        }
         let name = match op {
           ToInt | ToI32 => "$int",
           ToBool => "$bool",
@@ -440,14 +447,14 @@ impl Builder {
       }
       _ => {
         let b = b.unwrap();
-        if op == Pow {
-          self.load(b);
-          self.int(0);
-          self.asm.op(CompareOp, LT);
-          let valid = self.asm.label();
-          self.asm.jump(PopJumpIfFalse, valid);
-          self.raise("$ValueError", "negative integer exponent");
-          self.asm.mark(valid);
+        match op {
+          Mul if matches!(primitive.result(), Some(Kind::Str | Kind::Bytes)) => {
+            return self.repeat(primitive, a, b);
+          }
+          Mul if primitive.result() == Some(Kind::Int) => self.check_product(a, b),
+          Pow => self.check_power(a, b),
+          Shl => return self.shift_left(a, b),
+          _ => {}
         }
         let (instruction, argument) = match op {
           Add => (BinaryOp, ADD),
@@ -457,7 +464,6 @@ impl Builder {
           FloorDiv => (BinaryOp, FLOOR_DIV),
           Rem => (BinaryOp, REM),
           Pow => (BinaryOp, POW),
-          Shl => (BinaryOp, SHL),
           Shr => (BinaryOp, SHR),
           BitAnd => (BinaryOp, AND),
           BitOr => (BinaryOp, OR),

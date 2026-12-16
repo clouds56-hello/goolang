@@ -1,10 +1,8 @@
 use super::*;
 use crate::primitives::{builtin, constructor, integer, integer_hint, operand_hint};
-use goo_runtime::{Kind, Operation, Primitive};
+use goo_runtime::{Kind, MAX_SCALAR_BYTES as MAX_DATA, Operation, Primitive};
 
 type Definitions<'a> = BTreeMap<&'a str, (Ty, &'a Expr)>;
-
-const MAX_DATA: usize = 16 * 1024 * 1024;
 
 pub(super) fn evaluate(
   defs: Definitions<'_>,

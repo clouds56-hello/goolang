@@ -36,6 +36,8 @@ An ordinary integer literal defaults to `i32` when it fits. Larger literals infe
 - Use `int(x)` to truncate a finite float toward zero. `i32(x)` also checks the signed 32-bit range. Numeric constructors accept booleans and decimal text. Text accepts [Unicode decimal digits](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-4/) from Unicode 16.0, so `int("４_२")` yields `42` on both targets. Numeric literals in source use ASCII digits. `int` and `float` also accept ASCII bytes. `complex` can parse a string such as `"1-2j"`. Empty constructors yield zero. Invalid conversions and division by zero fail at runtime, or at compile time for a constant.
 - A variable keeps its declared type. For an `int` counter, `n += 1` works and `n /= 2` fails because the quotient would be a `float`. Use `n = floor_div(n, 2)` for an integer quotient.
 
+The [scalar expansion limit](targets.md#resource-behavior) is 16 MiB per arithmetic result, counted buffer or repetition. For example, `1n << 134217728` fails because it needs one more bit. The count itself can be large when the result is small.
+
 ## Text and bytes
 
 ```rust
