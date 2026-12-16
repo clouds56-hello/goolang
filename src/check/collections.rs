@@ -2,6 +2,8 @@
 //! projection and lookup need backend-specific operations. Updates compose
 //! those operations with the same loops and conditionals as user code.
 
+mod comprehension;
+
 use super::*;
 use goo_runtime::{Access, Collection, Kind, Table};
 
@@ -131,10 +133,16 @@ impl Builder<'_, '_> {
       v
     } else if let Some(e) = arg {
       let list = hint.and_then(Ty::entry_type).map(Ty::list);
-      let context = if matches!(e.value, ExprKind::List(_)) {
-        list.as_ref()
-      } else {
-        None
+      let context = match &e.value {
+        ExprKind::List(_) => list.as_ref(),
+        ExprKind::Comprehension(output, _) => match (&**output, hint) {
+          (Projection::List(_), _) => list.as_ref(),
+          (Projection::Set(_), Some(Ty::Set(..))) | (Projection::Dict(..), Some(Ty::Dict(..))) => {
+            hint
+          }
+          _ => None,
+        },
+        _ => None,
       };
       self.expr(e, context)?
     } else {

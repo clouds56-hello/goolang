@@ -68,6 +68,26 @@ pub enum Condition {
 }
 
 #[derive(Clone, Debug)]
+pub struct Iteration {
+  pub pattern: Pattern,
+  pub iter: Expr,
+  pub end: Option<(bool, Expr)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Generator {
+  pub iteration: Iteration,
+  pub guards: Vec<Condition>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Projection {
+  List(Expr),
+  Set(Expr),
+  Dict(Expr, Expr),
+}
+
+#[derive(Clone, Debug)]
 pub enum StmtKind {
   Let {
     pattern: Pattern,
@@ -77,12 +97,7 @@ pub enum StmtKind {
   Assign(Ident, Option<Binary>, Expr),
   AssignIndex(Ident, Box<Expr>, Expr),
   While(Condition, Block),
-  For {
-    pattern: Pattern,
-    iter: Expr,
-    end: Option<(bool, Expr)>,
-    body: Block,
-  },
+  For(Iteration, Block),
   Return(Option<Expr>),
   Break,
   Continue,
@@ -140,6 +155,7 @@ pub enum ExprKind {
   Specialize(Box<Expr>, Vec<Type>),
   Tuple(Vec<Expr>),
   List(Vec<Expr>),
+  Comprehension(Box<Projection>, Vec<Generator>),
   Dict(Vec<(Expr, Expr)>),
   Set(Vec<Expr>),
   Block(Block),

@@ -412,6 +412,9 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Record(name, fields) => self.record(name, fields, expected)?,
       E::Tuple(fields) => self.tuple(fields, expected)?,
       E::List(items) => self.list(items, expected, span)?,
+      E::Comprehension(output, generators) => {
+        self.comprehension(output, generators, expected, span)?
+      }
       E::Dict(items) => self.dict_literal(items, expected, span)?,
       E::Set(items) => self.set_literal(items, expected, span)?,
       E::Field(base, name) => self.field(base, name)?,

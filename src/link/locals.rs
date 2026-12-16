@@ -27,6 +27,7 @@ fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         | Op::StrLength(a)
         | Op::IntToStr(a) => visit(a),
         Op::Binary(_, a, b)
+        | Op::GrowList(a, b)
         | Op::Index(a, b)
         | Op::ByteIndex(a, b)
         | Op::Concat(a, b)

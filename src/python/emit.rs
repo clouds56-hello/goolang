@@ -239,6 +239,11 @@ impl Builder {
         self.pair(*s, *index);
         self.asm.op(BinarySubscript, 0);
       }
+      Op::GrowList(list, value) => {
+        self.load(*list);
+        self.load(*value);
+        self.asm.op(ListAppend, 1);
+      }
       Op::Length(r) | Op::StrLength(r) => {
         self.global("$len", true);
         self.load(*r);

@@ -1,5 +1,23 @@
 use super::*;
 
+struct TestedCondition<'a> {
+  test: Reg,
+  pending: Option<patterns::PendingBindings<'a>>,
+  narrow: Option<(&'a Ident, Reg, Vec<Ty>, usize)>,
+}
+
+impl TestedCondition<'_> {
+  fn bind_success(&mut self, builder: &mut Builder<'_, '_>) -> Option<Value> {
+    if let Some(bindings) = self.pending.take() {
+      bindings.bind(builder);
+    }
+    let (name, reg, members, index) = self.narrow.as_ref()?;
+    let value = builder.value(members[*index].clone(), Op::Field(*reg, 1));
+    builder.bind(name, value.clone(), false);
+    Some(value)
+  }
+}
+
 impl Builder<'_, '_> {
   pub(super) fn block(
     &mut self,
@@ -124,47 +142,53 @@ impl Builder<'_, '_> {
           Ok(())
         })?;
       }
-      StmtKind::For {
-        pattern,
-        iter,
-        end,
-        body,
-      } => {
-        let value = self.expr(iter, None)?;
-        if let Some((inclusive, end)) = end {
-          let begin = self.coerce(value, Some(&Ty::I32), iter.span)?;
-          let end = self.expr(end, Some(&Ty::I32))?;
-          self.for_range(pattern, begin.reg, end.reg, *inclusive, body)?;
-        } else {
-          let value = self.iterable(value, iter.span)?;
-          let (elem, length) = self.sequence(&value, iter.span)?;
-          self.for_elements(&value, elem, length, |b, item| {
-            b.bind_pattern(pattern, item)?;
-            b.block(body, Some(&Ty::Unit), false)?;
-            Ok(())
-          })?;
-        }
+      StmtKind::For(iteration, body) => {
+        self.for_binding(iteration, |b| {
+          b.block(body, Some(&Ty::Unit), false)?;
+          Ok(())
+        })?;
       }
     }
     Ok(false)
   }
 
-  fn loop_region(&mut self, f: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
-    self.loops += 1;
-    let (body, _) = self.region(f)?;
-    self.loops -= 1;
-    self.emit(Inst::Loop(body));
-    Ok(())
+  pub(super) fn for_binding<T>(
+    &mut self,
+    iteration: &Iteration,
+    body: impl FnOnce(&mut Self) -> Result<T>,
+  ) -> Result<T> {
+    let value = self.expr(&iteration.iter, None)?;
+    let span = iteration.iter.span;
+    let bind = |b: &mut Self, item| {
+      b.bind_pattern(&iteration.pattern, item)?;
+      body(b)
+    };
+    if let Some((inclusive, end)) = &iteration.end {
+      let begin = self.coerce(value, Some(&Ty::I32), span)?;
+      let end = self.expr(end, Some(&Ty::I32))?;
+      self.for_range(begin.reg, end.reg, *inclusive, bind)
+    } else {
+      let seq = self.iterable(value, span)?;
+      let (elem, length) = self.sequence(&seq, span)?;
+      self.for_elements(&seq, elem, length, bind)
+    }
   }
 
-  fn for_range(
+  fn loop_region<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    self.loops += 1;
+    let (body, result) = self.region(f)?;
+    self.loops -= 1;
+    self.emit(Inst::Loop(body));
+    Ok(result)
+  }
+
+  fn for_range<T>(
     &mut self,
-    pattern: &Pattern,
     start: Reg,
     end: Reg,
     inclusive: bool,
-    body: &Block,
-  ) -> Result<()> {
+    body: impl FnOnce(&mut Self, Value) -> Result<T>,
+  ) -> Result<T> {
     let next = self.op(Op::Copy(start));
     let step = self.op(Op::Int(1));
     let done = self.op(Op::Binary(
@@ -175,7 +199,6 @@ impl Builder<'_, '_> {
     self.loop_region(|b| {
       b.emit(Inst::If(done, vec![Inst::Break], vec![]));
       let current = b.value(Ty::I32, Op::Copy(next));
-      b.bind_pattern(pattern, current)?;
       // Test before the increment for inclusive ranges ending at i32::MAX.
       // Advance before the body so that continue always makes progress.
       if inclusive {
@@ -185,18 +208,17 @@ impl Builder<'_, '_> {
       if !inclusive {
         b.emit(Inst::Set(done, Op::Binary(Binary::Eq, next, end)));
       }
-      b.block(body, Some(&Ty::Unit), false)?;
-      Ok(())
+      body(b, current)
     })
   }
 
-  pub(super) fn for_elements(
+  pub(super) fn for_elements<T>(
     &mut self,
     seq: &Value,
     elem: Ty,
     length: Reg,
-    f: impl FnOnce(&mut Self, Value) -> Result<()>,
-  ) -> Result<()> {
+    f: impl FnOnce(&mut Self, Value) -> Result<T>,
+  ) -> Result<T> {
     let next = self.op(Op::Int(0));
     let step = self.op(Op::Int(1));
     let cursor = (seq.ty == Ty::Str).then(|| self.op(Op::Int(0)));
@@ -250,14 +272,7 @@ impl Builder<'_, '_> {
     Ok((test, value, index))
   }
 
-  pub(super) fn branch(
-    &mut self,
-    cond: &Condition,
-    yes: &Block,
-    no: Option<&Expr>,
-    expected: Option<&Ty>,
-    tail: bool,
-  ) -> Result<Value> {
+  fn test_condition<'a>(&mut self, cond: &'a Condition) -> Result<TestedCondition<'a>> {
     let mut narrow = None;
     let mut pending = None;
     let test = match cond {
@@ -278,18 +293,34 @@ impl Builder<'_, '_> {
       }
       Condition::Bool(cond) => self.expr(cond, Some(&Ty::Bool))?.reg,
     };
+    Ok(TestedCondition {
+      test,
+      pending,
+      narrow,
+    })
+  }
+
+  pub(super) fn filter_iteration(&mut self, guard: &Condition) -> Result<()> {
+    let mut condition = self.test_condition(guard)?;
+    self.emit(Inst::If(condition.test, vec![], vec![Inst::Continue]));
+    condition.bind_success(self);
+    Ok(())
+  }
+
+  pub(super) fn branch(
+    &mut self,
+    cond: &Condition,
+    yes: &Block,
+    no: Option<&Expr>,
+    expected: Option<&Ty>,
+    tail: bool,
+  ) -> Result<Value> {
+    let mut condition = self.test_condition(cond)?;
     let result = self.new_reg();
     let mut when_true = None;
     let mut when_false = None;
     let (yes_body, yes_ty) = self.region(|b| {
-      if let Some(bindings) = pending {
-        bindings.bind(b);
-      }
-      if let Some((name, reg, members, index)) = &narrow {
-        let v = b.value(members[*index].clone(), Op::Field(*reg, 1));
-        when_true = Some(v.clone());
-        b.bind(name, v, false);
-      }
+      when_true = condition.bind_success(b);
       let value = b.block(
         yes,
         if no.is_none() {
@@ -305,7 +336,7 @@ impl Builder<'_, '_> {
       Ok(value.ty)
     })?;
     let (no_body, no_ty) = self.region(|b| {
-      if let Some((name, reg, members, index)) = &narrow
+      if let Some((name, reg, members, index)) = &condition.narrow
         && (no.is_some() || yes_ty == Ty::Never)
       {
         let mut remaining = members.clone();
@@ -332,11 +363,11 @@ impl Builder<'_, '_> {
       }
       Ok(value.ty)
     })?;
-    self.emit(Inst::If(test, yes_body, no_body));
+    self.emit(Inst::If(condition.test, yes_body, no_body));
     // If only one branch reaches the continuation, its original immutable
     // binding is still valid there. Retain that projection, never a name
     // shadowed inside the branch or a mutable variable.
-    if let Some((name, ..)) = narrow {
+    if let Some((name, ..)) = condition.narrow {
       let surviving = match (&yes_ty, &no_ty) {
         (Ty::Never, Ty::Never) => None,
         (Ty::Never, _) => when_false,

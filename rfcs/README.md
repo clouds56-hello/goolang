@@ -41,4 +41,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0020](0020-local-dependencies.md) | Local package dependencies and imports | Implemented |
 | [0021](0021-text-methods.md) | Text and binary sequence methods | Implemented |
 | [0022](0022-interpolation.md) | String interpolation | Implemented |
-| [0023](0023-comprehensions.md) | Collection comprehensions | Proposed |
+| [0023](0023-comprehensions.md) | Collection comprehensions | Implemented |

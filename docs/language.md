@@ -148,6 +148,27 @@ This prints `2 8` followed by `blue` and `green`. See [the counting example](../
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
 - Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, text and bytes.
 
+### Comprehensions
+
+Use a comprehension to build a list, set or dictionary from selected input values.
+
+```rust
+fn main() {
+  let readings = [("west", 2), ("east", 0), ("west", 4)];
+  let active = {name: n for (name, n) in readings if n > 0};
+  let keys = {name for (name, _) in readings};
+  let counts = [n for key in keys if let Option::Some(n) = active.get(key)];
+  println(active, counts);
+  println([i * j for i in 1..=2 for j in 1..=3]);
+}
+```
+
+This prints `{"west": 4} [4]` followed by `[1, 2, 3, 2, 4, 6]`. The dictionary keeps the last value for each key. Iterating over a dictionary visits its keys. Use `for (key, value) in data.items()` for pairs.
+
+Read the `for` and `if` clauses from left to right as nested loops and guards. The output expression runs once for each combination that passes all guards. A failed guard skips any later inputs and the output. Names introduced by `for` or `if let` are local to the remaining clauses and the output. Closures capture each iteration's values.
+
+An expected type applies to the output expression. For example, `let blocks: [bytearray] = [b"ok" for _ in 0..3];` produces three arrays. A set comprehension with an expected `frozenset<T>` type creates a frozen set. Results are eager. See the [roster example](../examples/roster.goo) and [RFC 0023](../rfcs/0023-comprehensions.md).
+
 ## Functions, blocks and local mutation
 
 Declare parameter types and write `-> T` for a result. A block yields its final expression. A trailing semicolon discards that expression. An empty block yields `()`. A local comes into scope after its initializer. Later bindings may shadow it. `let mut` allows reassignment of the local itself. Fields, list elements and function parameters are immutable.

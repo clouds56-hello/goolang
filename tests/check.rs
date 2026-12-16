@@ -771,3 +771,85 @@ fn nested_interpolation_is_bounded_and_malformed_strings_report_a_diagnostic() {
     assert!(err.message.contains(expected), "{}", err.message);
   }
 }
+
+#[test]
+fn comprehensions_check_inputs_bindings_guards_and_result_types() {
+  for (body, expected) in [
+    (r#"let x = [y for z in 0..5];"#, "unknown name `y`"),
+    (r#"[i for i in i];"#, "unknown name `i`"),
+    (r#"[i for i in 0..3]; println(i);"#, "unknown name `i`"),
+    (r#"[i for i in 0..10 if i];"#, "expected bool, found i32"),
+    (r#"[i for i in true];"#, "expected a sequence, found bool"),
+    (r#"[i for i in 1n..2];"#, "expected i32, found int"),
+    (r#"[a for (a, b) in [1]];"#, "expected a tuple, found i32"),
+    (
+      r#"[a for (a, a) in [(1, 2)]];"#,
+      "duplicate pattern binding `a`",
+    ),
+    (
+      r#"[x for Option::Some(x) in [Option::Some(1)]];"#,
+      "this pattern can fail to match",
+    ),
+    (
+      r#"[x for i in 0..1 if let x = i];"#,
+      "this pattern always matches",
+    ),
+    (
+      r#"{[n] for n in 0..1};"#,
+      "[i32] is not an orderable scalar key",
+    ),
+    (
+      r#"{[n]: n for n in 0..1};"#,
+      "[i32] is not an orderable scalar key",
+    ),
+    (
+      r#"let t: [str] = [1 for n in 0..1];"#,
+      "expected str, found i32",
+    ),
+    (
+      r#"let t: set<str> = {1 for i in 0..1};"#,
+      "expected str, found i32",
+    ),
+    (
+      r#"let t: dict<str, bool> = {"a": i for i in 0..1};"#,
+      "expected bool, found i32",
+    ),
+    (r#"[x for x 0..3];"#, "expected `in`"),
+    (
+      r#"[x for x in xs,];"#,
+      "expected `for`, `if` or `]` after comprehension clause",
+    ),
+    (r#"[i if i > 0 for i in xs];"#, "expected `,`"),
+    (
+      r#"[i for i in []];"#,
+      "cannot infer the element type of an empty list",
+    ),
+    (
+      r#"[{break;} for n in 0..10];"#,
+      "cannot infer a comprehension result from an expression that always exits",
+    ),
+    (
+      r#"[x for i in 0..5 if x > 0 for x in 0..i];"#,
+      "unknown name `x`",
+    ),
+    (
+      r#"let m: [str|i32] = [1,"2"]; [x + 1 for mut x in m if x is i32];"#,
+      "invalid operands for Add: i32 | str and i32",
+    ),
+    (
+      r#"[x for y in 0..1 if let Option::Some(x) = Option::Some(y)]; println(x);"#,
+      "unknown name `x`",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+  let clauses = "for x in 0..1 ".repeat(1024);
+  let pkg = Package::single(format!("fn f() {{ [x {clauses}]; }}"));
+  assert!(pkg.check().unwrap_err().message.contains("nesting limit"));
+}

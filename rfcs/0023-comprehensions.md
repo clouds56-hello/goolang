@@ -1,6 +1,6 @@
 # RFC 0023 · Collection comprehensions
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Dictionaries and sets](0010-keyed-collections.md), [iteration](0011-ranges-and-buffers.md), [destructuring](0015-destructuring.md) and [conditional bindings](0017-conditional-bindings.md).
 
@@ -64,4 +64,4 @@ Lazy iteration, separate generator values and explicit capacity hints can be con
 
 ## Decision and evidence
 
-Proposed for local design review. The central trade-off is between preserving the existing `for` semantics and adding a separate generator protocol.
+Implemented with [shared loop and guard lowering](../src/check/control.rs) and [typed result construction](../src/check/collections/comprehension.rs). A prototype initially treated a compound statement followed by a `for` statement as a set comprehension. The parser now uses the loop body to distinguish the two. [Execution tests](../tests/conformance/comprehensions.rs) exercise both cases, bounds, captures and guards. [Wasm host checks](../tests/wasm.rs) verify growth using two million inputs and retention of 20,000 closures. [CPython checks](../tests/python.rs) verify the imported values. Try the [roster example](../examples/roster.goo).

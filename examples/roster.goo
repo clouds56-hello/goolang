@@ -1,0 +1,33 @@
+// The latest score for a student supersedes earlier attempts.
+type Scores = dict<str, i32>;
+
+fn main() {
+  let attempts = [("Ada", 65), ("Lin", 88), ("Ada", 91), ("Jo", 68)];
+  let scores = {name: score for (name, score) in attempts};
+  let groups = [["Ada", "Lin"], ["Jo", "Sam"]];
+  let registered = {name for group in groups for name in group};
+  let missing = [name for name in registered if !(name in scores)];
+  println("passed", passed(groups, scores));
+  println("missing", missing);
+}
+
+fn passed(groups: [[str]], scores: Scores) -> [str] {
+  [f"{name} ({score})"
+    for group in groups
+    for name in group
+    if let Option::Some(score) = scores.get(name)
+    if score >= 70]
+}
+
+#[test]
+fn one_group_keeps_registration_order() {
+  let names = passed([["Jo", "Ada", "Lin"]], {"Ada": 70, "Jo": 89, "Lin": 69});
+  assert(names.len() == 2);
+  assert(names[0] == "Jo (89)");
+  assert(names[1] == "Ada (70)");
+}
+
+#[test]
+fn empty_groups_and_missing_scores_are_skipped() {
+  assert(passed([[], ["Sam"]], {}).len() == 0);
+}

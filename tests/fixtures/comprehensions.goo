@@ -1,0 +1,7 @@
+pub fn sparse(n: i32) -> [i32] { [i for i in 0..n if i % 500000 == 0] }
+pub fn labels(n: i32) -> [str] { [f"slot{k}🍵" for k in 0..n] }
+pub fn callbacks(n: i32) -> [() => i32] { [() => k for k in 0..n] }
+pub fn invoke(f: () => i32) -> i32 { f() }
+pub fn grouped(n: i32) -> dict<i32, str> { {i % 3: str(i) for i in 0..n} }
+pub fn residues(n: i32) -> frozenset<i32> { {i % 5 for i in 0..n} }
+pub fn badges(count: i32) -> set<str> { {f"badge{i}" for i in 1..=count} }

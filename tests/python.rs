@@ -402,3 +402,46 @@ assert m.concatenate(labels) == "海🍐-" * 4000 + "fin"
     String::from_utf8_lossy(&run.stderr)
   );
 }
+
+#[test]
+fn imported_comprehensions_return_native_collections_and_stable_captures() {
+  let dir = tempdir().unwrap();
+  fs::write(
+    dir.path().join("results.pyc"),
+    compile(include_str!("fixtures/comprehensions.goo")),
+  )
+  .unwrap();
+  let run = Command::new(python::interpreter())
+    .current_dir(dir.path())
+    .args([
+      "-I",
+      "-S",
+      "-c",
+      r#"
+import gc, importlib.util
+spec = importlib.util.spec_from_file_location("results", "results.pyc")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+assert m.sparse(2000000) == [0, 500000, 1000000, 1500000]
+labels = m.labels(16385)
+assert type(labels) is list and labels == [f"slot{i}🍵" for i in range(16385)]
+callbacks = m.callbacks(20000)
+gc.collect()
+for i in [0, 1, 7, 8191, 8192, 19999]:
+  assert m.invoke(callbacks[i]) == i
+grouped = m.grouped(11)
+assert type(grouped) is dict and list(grouped.items()) == [(0, "9"), (1, "10"), (2, "8")]
+frozen = m.residues(100)
+assert type(frozen) is frozenset and frozen == frozenset(range(5))
+badges = m.badges(4)
+assert type(badges) is set and badges == {"badge1", "badge2", "badge3", "badge4"}
+"#,
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+}

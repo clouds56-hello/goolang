@@ -276,8 +276,13 @@ impl Codegen<'_> {
           .i32_add()
           .call(helpers[&Helper::Scalar]);
       }
-      Op::Index(a, b) | Op::StrIndex(a, b) | Op::StrEqual(a, b) | Op::Concat(a, b) => {
+      Op::GrowList(a, b)
+      | Op::Index(a, b)
+      | Op::StrIndex(a, b)
+      | Op::StrEqual(a, b)
+      | Op::Concat(a, b) => {
         let helper = match op {
+          Op::GrowList(..) => Helper::GrowList,
           Op::Index(..) => Helper::Index,
           Op::StrIndex(..) => Helper::StrIndex,
           Op::StrEqual(..) => Helper::Equal,

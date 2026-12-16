@@ -57,6 +57,10 @@ impl Layout {
     for func in &program.functions {
       layout.scan(&func.body, &mut needed);
     }
+    if needed.contains(&Helper::GrowList) {
+      needed.insert(Helper::List);
+      needed.insert(Helper::Push);
+    }
     if needed.contains(&Helper::StrIndex) {
       needed.insert(Helper::Scalar);
     }
@@ -126,6 +130,7 @@ impl Layout {
           Op::Apply(..) | Op::Keyed(..) | Op::Sequence(..) | Op::Text(..) => Helper::Eval,
           Op::BytesFromList(_) => Helper::Bytes,
           Op::ListWithCapacity(_) => Helper::List,
+          Op::GrowList(..) => Helper::GrowList,
           Op::Index(..) => Helper::Index,
           Op::StrEqual(..) => Helper::Equal,
           Op::StrLength(_) => Helper::StrLength,

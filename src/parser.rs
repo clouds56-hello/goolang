@@ -351,8 +351,66 @@ impl<'s> Parser<'s> {
     })
   }
 
-  // Parse the first expression once. A top-level colon or comma resolves
-  // the ambiguity between a collection literal and a block expression.
+  fn iteration(&mut self, free: bool) -> Result<Iteration> {
+    let pattern = self.binding_pattern()?;
+    self.expect("in")?;
+    let iter = self.expr_bp(0, free)?;
+    let inclusive = self.eat("..=");
+    let end = if inclusive || self.eat("..") {
+      Some((inclusive, self.expr_bp(0, free)?))
+    } else {
+      None
+    };
+    Ok(Iteration { pattern, iter, end })
+  }
+
+  fn comprehension(
+    &mut self,
+    output: Projection,
+    mut iteration: Iteration,
+    end: &str,
+  ) -> Result<ExprKind> {
+    let mut generators = Vec::new();
+    loop {
+      let mut guards = Vec::new();
+      while self.eat("if") {
+        guards.push(self.condition(true)?);
+      }
+      generators.push(Generator { iteration, guards });
+      if !self.eat("for") {
+        break;
+      }
+      self.grow(self.tokens[self.pos - 1].span)?;
+      iteration = self.iteration(true)?;
+    }
+    if !self.eat(end) {
+      return Err(self.span().error(format!(
+        "expected `for`, `if` or `{end}` after comprehension clause"
+      )));
+    }
+    Ok(ExprKind::Comprehension(Box::new(output), generators))
+  }
+
+  fn list_expression(&mut self) -> Result<ExprKind> {
+    self.expect("[")?;
+    if self.eat("]") {
+      return Ok(ExprKind::List(vec![]));
+    }
+    let first = self.expr()?;
+    if self.eat("for") {
+      let iteration = self.iteration(true)?;
+      return self.comprehension(Projection::List(first), iteration, "]");
+    }
+    let mut items = vec![first];
+    if !self.eat("]") {
+      self.expect(",")?;
+      items.extend(self.comma_list("]", Self::expr)?);
+    }
+    Ok(ExprKind::List(items))
+  }
+
+  // The first expression and its following delimiter distinguish blocks,
+  // collection literals and comprehensions without parsing them twice.
   fn braced(&mut self, allow_collection: bool) -> Result<ExprKind> {
     let start = self.span();
     self.expect("{")?;
@@ -375,23 +433,9 @@ impl<'s> Parser<'s> {
         self.expect(";")?;
         StmtKind::Let { pattern, ty, init }
       } else if self.eat("while") {
-        StmtKind::While(self.condition()?, self.block()?)
+        StmtKind::While(self.condition(false)?, self.block()?)
       } else if self.eat("for") {
-        let pattern = self.binding_pattern()?;
-        self.expect("in")?;
-        let iter = self.expr_bp(0, false)?;
-        let inclusive = self.eat("..=");
-        let end = if inclusive || self.eat("..") {
-          Some((inclusive, self.expr_bp(0, false)?))
-        } else {
-          None
-        };
-        StmtKind::For {
-          pattern,
-          iter,
-          end,
-          body: self.block()?,
-        }
+        StmtKind::For(self.iteration(false)?, self.block()?)
       } else if self.eat("return") {
         let value = if matches!(self.text(), ";" | "}") {
           None
@@ -409,7 +453,12 @@ impl<'s> Parser<'s> {
       } else {
         let expr = self.expr()?;
         if allow_collection && stmts.is_empty() && self.eat(":") {
-          let mut entries = vec![(expr, self.expr()?)];
+          let value = self.expr()?;
+          if self.eat("for") {
+            let iteration = self.iteration(true)?;
+            return self.comprehension(Projection::Dict(expr, value), iteration, "}");
+          }
+          let mut entries = vec![(expr, value)];
           if self.eat(",") {
             entries.extend(self.comma_list("}", |p| {
               let key = p.expr()?;
@@ -420,6 +469,25 @@ impl<'s> Parser<'s> {
             self.expect("}")?;
           }
           return Ok(ExprKind::Dict(entries));
+        }
+        let compound = matches!(
+          expr.value,
+          ExprKind::Block(_) | ExprKind::If(..) | ExprKind::Match(..)
+        );
+        if allow_collection && stmts.is_empty() && self.text() == "for" {
+          // A compound expression can end a statement without a semicolon.
+          // Read the iteration once and let a loop body resolve the ambiguity.
+          let first = self.since(stmt_start);
+          let loop_start = self.span();
+          self.pos += 1;
+          let iteration = self.iteration(!compound)?;
+          if compound && self.text() == "{" {
+            let body = self.block()?;
+            stmts.push(first.at(StmtKind::Eval(expr)));
+            stmts.push(self.since(loop_start).at(StmtKind::For(iteration, body)));
+            continue;
+          }
+          return self.comprehension(Projection::Set(expr), iteration, "}");
         }
         if allow_collection && stmts.is_empty() && self.eat(",") {
           let mut items = vec![expr];
@@ -444,12 +512,7 @@ impl<'s> Parser<'s> {
           tail = Some(Box::new(expr));
           break;
         } else {
-          if !self.eat(";")
-            && !matches!(
-              expr.value,
-              ExprKind::Block(_) | ExprKind::If(..) | ExprKind::Match(..)
-            )
-          {
+          if !self.eat(";") && !compound {
             return Err(self.span().error("expected `;` or the end of the block"));
           }
           StmtKind::Eval(expr)
@@ -473,16 +536,16 @@ impl<'s> Parser<'s> {
     }
   }
 
-  fn condition(&mut self) -> Result<Condition> {
+  fn condition(&mut self, free: bool) -> Result<Condition> {
     if self.eat("let") {
       let pattern = self.pattern()?;
       self.expect("=")?;
       return Ok(Condition::Let(
         Box::new(pattern),
-        Box::new(self.expr_bp(0, false)?),
+        Box::new(self.expr_bp(0, free)?),
       ));
     }
-    Ok(Condition::Bool(Box::new(self.expr_bp(0, false)?)))
+    Ok(Condition::Bool(Box::new(self.expr_bp(0, free)?)))
   }
 
   fn expr(&mut self) -> Result<Expr> {
@@ -622,14 +685,11 @@ impl<'s> Parser<'s> {
         }
         ExprKind::Tuple(fields)
       }
-      Token::Text("[") => {
-        self.pos += 1;
-        ExprKind::List(self.comma_list("]", Self::expr)?)
-      }
+      Token::Text("[") => self.list_expression()?,
       Token::Text("{") => self.nested(|p| p.braced(true))?,
       Token::Text("if") => {
         self.pos += 1;
-        let cond = self.condition()?;
+        let cond = self.condition(false)?;
         let yes = self.block()?;
         let no = if self.eat("else") {
           if !matches!(self.text(), "if" | "{") {

@@ -475,3 +475,52 @@ fn split_fields_live_with_their_list_and_release_as_a_group() {
     );
   }
 }
+
+#[test]
+fn growing_comprehensions_keep_values_rooted_and_allocate_for_accepted_rows() {
+  let program = binary(include_str!("fixtures/comprehensions.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      program.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const mod = new WebAssembly.Module(bytes)
+      assert.deepEqual(WebAssembly.Module.imports(mod), [])
+      const api = new WebAssembly.Instance(mod).exports
+      const word = p => new DataView(api.memory.buffer).getUint32(p, true)
+      const entry = (p, i) => word(p + 4 + i * 4)
+      const read = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const before = api.memory.buffer.byteLength
+      const small = api.sparse(2000000)
+      assert(api.memory.buffer.byteLength < before + 1024 * 1024)
+      assert.equal(word(small), 4)
+      assert.equal(entry(small, 3), 1500000)
+      api.goo_release(small)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const n of [0, 1, 2, 3, 4, 7, 8, 31, 32, 16383, 16384, 16385]) {
+        const list = api.labels(n)
+        api.goo_collect()
+        assert.equal(word(list), n)
+        assert.equal(api.goo_live(), n + 1)
+        for (const i of [0, n >> 1, n - 1]) {
+          if (n > 0) assert.equal(read(entry(list, i)), "slot" + i + "🍵")
+        }
+        api.goo_release(list)
+        api.goo_collect()
+        assert.equal(api.goo_live(), 0)
+      }
+      const functions = api.callbacks(20000)
+      api.goo_collect()
+      for (const i of [0, 1, 7, 8191, 8192, 19999]) {
+        assert.equal(api.invoke(entry(functions, i)), i)
+      }
+      api.goo_release(functions)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

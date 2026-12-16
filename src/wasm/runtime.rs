@@ -22,13 +22,14 @@ pub(super) enum Helper {
   List,
   Index,
   Push,
+  GrowList,
 }
 
 impl Helper {
   pub fn arity(self) -> usize {
     match self {
       Self::Eval => 4,
-      Self::Equal | Self::Concat | Self::StrIndex | Self::Index | Self::Push => 2,
+      Self::Equal | Self::Concat | Self::StrIndex | Self::Index | Self::Push | Self::GrowList => 2,
       _ => 1,
     }
   }
@@ -42,7 +43,7 @@ impl Helper {
     let alloc = layout.runtime["gc_atomic"];
     let locals = match self {
       Self::Eval => 1,
-      Self::Equal | Self::Scalar | Self::StrIndex => 2,
+      Self::Equal | Self::Scalar | Self::StrIndex | Self::GrowList => 2,
       Self::List => 1,
       Self::Write | Self::Concat | Self::StrLength => 3,
       Self::ToStr | Self::Bytes => 4,
@@ -85,6 +86,7 @@ impl Helper {
       Self::List => list(out, layout.runtime["gc_object"]),
       Self::Index => index(out),
       Self::Push => push(out),
+      Self::GrowList => grow_list(out, ids[&Self::List], ids[&Self::Push]),
     }
     out.end();
     body
@@ -242,6 +244,23 @@ fn push(w: &mut InstructionSink<'_>) {
   w.local_get(0).local_get(0).i32_load(WORD).i32_const(1).i32_add().i32_store(WORD);
   w.local_get(0).local_get(0).i32_load(WORD).i32_const(2).i32_shl().i32_add()
     .local_get(1).i32_store(WORD);
+}
+
+#[rustfmt::skip]
+fn grow_list(w: &mut InstructionSink<'_>, list: u32, push: u32) {
+  // Only for private lists built from zero capacity. Capacities are
+  // 0, 1, 3, 7, ... so n & (n + 1) == 0 identifies a full allocation.
+  // The caller keeps both the original list and its new item rooted.
+  w.local_get(0).i32_load(WORD).local_tee(2)
+    .local_get(2).i32_const(1).i32_add().i32_and().i32_eqz().if_(Empty)
+      .local_get(2).i32_const(2).i32_mul().i32_const(1).i32_add()
+      .call(list).local_tee(3)
+      .local_get(0)
+      .local_get(2).i32_const(1).i32_add().i32_const(2).i32_shl()
+      .memory_copy(0, 0)
+      .local_get(3).local_set(0)
+    .end();
+  w.local_get(0).local_get(1).call(push).local_get(0);
 }
 
 #[rustfmt::skip]

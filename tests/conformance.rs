@@ -572,3 +572,6 @@ mod text;
 
 #[path = "conformance/interpolation.rs"]
 mod interpolation;
+
+#[path = "conformance/comprehensions.rs"]
+mod comprehensions;

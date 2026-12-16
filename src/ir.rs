@@ -69,6 +69,8 @@ pub enum Op {
   Pack(Vec<Reg>),
   Field(Reg, u32),
   ListWithCapacity(Reg),
+  /// Append to a private, initially empty list. The backing storage may move.
+  GrowList(Reg, Reg),
   Index(Reg, Reg),
   /// Native storage length, also used to advance a string cursor.
   Length(Reg),
