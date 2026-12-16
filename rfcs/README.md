@@ -1,0 +1,24 @@
+# Requests for comments
+
+A Goolang RFC records a design decision where people can discuss the rules, try examples, and find out why the language behaves as it does. This process borrows the split between user guidance and precise semantics from the [Rust RFC process](https://github.com/rust-lang/rfcs) and its [template](https://github.com/rust-lang/rfcs/blob/main/0000-template.md).
+
+## When to write one
+
+Use an RFC for changes to syntax, type rules, observable behavior, package boundaries, target interfaces, or the RFC process itself. Fixes to match an existing rule, internal optimizations, and editorial changes can go directly through ordinary code review.
+
+## Propose and review
+
+1. Check the index for related designs. Copy [0000-template.md](0000-template.md) to `NNNN-short-name.md` with the next unused four-digit number. Keep numbers stable.
+2. Add a row below. Use **Draft** while exploring, then **Proposed** when the guide, rules, trade-offs, and verification plan are ready for review.
+3. Invite comments on the change through a pull request or a local design discussion. Include a runnable example, a rejected case, and the effects on both targets. Record important objections and revisions in the RFC.
+4. The maintainer records a decision and rationale. **Accepted** sets the design direction, **Deferred** records what could reopen the discussion, and **Rejected** preserves the reason for declining. A prototype may accompany a proposal.
+5. Use **Implemented** when the rules are available and tested. Link evidence and update this index in the implementation change. This describes observable behavior, independent of a release or formal stabilization.
+6. A later incompatible decision gets a new RFC. Link both records, mark the earlier one **Superseded**, and explain migration.
+
+## Index
+
+| RFC | Design | Status |
+| --- | --- | --- |
+| [0001](0001-package-compilation.md) | Package compilation and declaration order | Proposed |
+| [0002](0002-language-core.md) | Expressions, data and dispatch | Proposed |
+| [0003](0003-targets.md) | One program on two targets | Proposed |
