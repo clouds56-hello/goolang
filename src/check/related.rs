@@ -67,6 +67,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
   }
 
+  pub(super) fn missing_result(&mut self, expr: &Expr) -> bool {
+    self
+      .scoped_expr(expr, Some(&Scope::new()))
+      .is_some_and(|ty| incomplete(&ty))
+  }
+
   // Distinguishing a count from the repeated operand only requires
   // a list shape. Supplying an element type requires a complete result.
   pub(super) fn returns_list(&mut self, expr: &Expr) -> bool {

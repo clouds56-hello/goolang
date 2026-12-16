@@ -60,7 +60,7 @@ impl<'a> ArgumentHints<'a> {
       if other <= source {
         continue;
       }
-      preview.argument_evidence(&self.formal[other], self.inputs[other], &scope, bound);
+      preview.argument_evidence(&self.formal[other], self.inputs[other], &scope, bound, None);
     }
     self.remaining = preview.remaining;
   }
@@ -146,9 +146,24 @@ impl Preview<'_, '_, '_> {
     let bound = if types.is_empty() {
       inputs.extend(named.iter().map(|(_, value)| value));
       let mut bound = Substitution::new();
+      let mut partial = Substitution::new();
       for source in declaration_order(&slots, count) {
         let slot = slots.get(source).copied().unwrap_or(source);
-        self.argument_evidence(&sig.params[slot], inputs[source], locals, &mut bound);
+        self.argument_evidence(
+          &sig.params[slot],
+          inputs[source],
+          locals,
+          &mut bound,
+          Some(&mut partial),
+        );
+      }
+      // Preserve shapes such as page() -> [T] or keep([]) -> [T] for
+      // related expressions. No missing slot can become an argument hint.
+      self.remaining = self.remaining.checked_sub(sig.generics.len())?;
+      for slot in 0..sig.generics.len() {
+        bound
+          .entry(slot)
+          .or_insert_with(|| partial.remove(&slot).unwrap_or(Ty::Never));
       }
       bound
     } else {
@@ -166,6 +181,7 @@ impl Preview<'_, '_, '_> {
     arg: &Expr,
     locals: &Scope<'_>,
     bound: &mut Substitution,
+    mut partial: Option<&mut Substitution>,
   ) -> Option<()> {
     self.charge(formal)?;
     if !formal.has_param() {
@@ -186,12 +202,16 @@ impl Preview<'_, '_, '_> {
           self.callback_result(arg, param.as_ref(), locals)?,
         )
       }
-      _ => (formal, self.expr(arg, Some(locals))?),
+      _ => (formal, self.scoped_expr(arg, Some(locals))?),
     };
     let mut evidence = Substitution::new();
     if infer(formal, &actual, &mut evidence) {
       for (slot, ty) in evidence {
-        if let Some(ty) = self.valid(ty) {
+        if incomplete(&ty) {
+          if let Some(sketch) = &mut partial {
+            sketch.entry(slot).or_insert(ty);
+          }
+        } else if let Some(ty) = self.valid(ty) {
           bound.entry(slot).or_insert(ty);
         }
       }

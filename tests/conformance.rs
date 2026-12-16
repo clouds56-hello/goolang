@@ -582,6 +582,8 @@ mod conditions;
 #[path = "conformance/aliases.rs"]
 mod aliases;
 
+#[path = "conformance/result_context.rs"]
+mod result_context;
 #[path = "conformance/specialization.rs"]
 mod specialization;
 

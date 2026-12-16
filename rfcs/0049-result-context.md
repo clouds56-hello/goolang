@@ -1,6 +1,6 @@
 # RFC 0049 · Inferring type arguments from a call's result
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Explicit type arguments](0019-explicit-type-arguments.md), [union context](0028-union-context.md), [related literals](0029-related-literals.md), [callback context](0046-callback-context.md), [list operators](0048-list-operators.md)
 
@@ -44,7 +44,7 @@ Writing `let xs = page();` leaves the element type unknown. Give the binding a t
 - When one signature remains and the call omits explicit type arguments, match its declared result against the expected type before checking arguments. Infer by structure, including repeated parameters, nominal type names and nested function positions. Use a match only if the whole result fits. A caller's type parameters are fixed types.
 - For an expected union, use a binding only if exactly one member matches. Thus `[int] | str` can supply the element of `page()`. In `[int] | [str]`, either member fits. Leave inference to the arguments or require explicit types. A result consisting of a bare parameter can match every member.
 - Use the bindings as context for the written arguments. Infer other parameters from those arguments as usual. Keep the [named argument](0043-named-arguments.md) and [default value](0044-default-parameters.md) rules. Evaluate once in source order, followed by omitted defaults in declaration order. Check the final result in its original context.
-- The bounded preview of related expressions may use a known result shape, such as `[T]`, before it knows every element type. Only complete, valid types can become hints. A preview never evaluates a call or selects between competing signatures.
+- The bounded preview of related expressions may use a known result shape, such as `[T]`, before it knows every element type. Only complete, valid types can become hints. A preview never evaluates a call or selects between competing signatures. It can follow block bindings and branches in a named argument. An aggregate operand of `==`, `!=` or list addition can supply missing context in either order.
 - An explicit specialization always fixes the type arguments. Competing signatures keep the existing argument-based dispatch. Function references keep the `name::<T>` spelling. A call with insufficient evidence is an error.
 
 ## Alternatives and costs
@@ -58,3 +58,9 @@ The syntax, function bodies, calling conventions, garbage collection and data la
 ## Verification
 
 Run the guide and compare the code with explicit specializations. Exercise generic callers, nested results, aliases, collection elements, list operators, defaults, named arguments, methods, pipes, imports, callbacks, early exits and source order. Reject conflicts, unsolved parameters, ambiguous unions and attempts to use results to break overload ties. Shuffle files and declarations and compare both application and test outputs for Wasm and all supported CPython versions.
+
+## Decision and evidence
+
+Share structural matching with constructors. Matching a single signature gives empty literals and defaults useful context while preserving ordinary overload selection. A first version knew too little about a generic result to recognize a list operand on the left. Keeping an incomplete shape inside the preview lets a typed operand on either side supply its missing element type.
+
+The [execution cases](../tests/conformance/result_context.rs) cover the guide, nested types, method syntax, named arguments, shadowing, callbacks, early exits and evaluation order. The [diagnostics](../tests/specialization.rs) exercise fixed caller parameters, unresolved defaults, explicit conflicts and overload ties. The [package comparisons](../tests/order.rs) cover reordered definitions, imported defaults and identical application and test outputs for explicit and inferred specializations. The [history example](../examples/history.goo) gives an empty input its type through the returned page.

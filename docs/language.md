@@ -260,7 +260,7 @@ Write `= expression` after a parameter's type to make it optional. Place all req
 
 The caller evaluates the arguments it supplies, then fills any gaps from left to right. Each missing value is computed anew. A default can read earlier parameters and names in the package that declared the function. The caller's local names are outside that scope. A `return` or `?` in a default finishes just that initializer, using the parameter type as its result type.
 
-Only direct calls can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Calls from a host also supply every parameter. Generic arguments must follow from supplied values or explicit type arguments. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044-default-parameters.md).
+Only direct calls can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Calls from a host also supply every parameter. Generic arguments can come from supplied values, the expected result or explicit type arguments. An omitted default supplies no type information. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044-default-parameters.md).
 
 ### Operators
 
@@ -299,7 +299,7 @@ fn main() {
 
 This prints `true true` and `false true`. Compare lists, tuples, records, enums and unions with `==` and `!=`. Lists compare lengths and then elements in order. Records compare fields in declaration order. Enums and unions check the tag before the active payload. The first mismatch ends the comparison. A dictionary compares keys and values regardless of insertion order.
 
-Use the same aggregate type on both sides. A typed operand can supply context for a literal or constructor on either side, including `[]`, `{}` and `Option::None`. A union can also be compared with a member or a narrower union. Different tags compare unequal, so the `i32` and `int` alternatives of the same union stay distinct.
+Use the same aggregate type on both sides. A typed operand can supply context for a literal, constructor or generic call on either side, including `[]`, `{}` and `Option::None`. A union can also be compared with a member or a narrower union. Different tags compare unequal, so the `i32` and `int` alternatives of the same union stay distinct.
 
 Every component must support equality. Numbers retain their usual rules, including NaN comparing unequal to itself even inside a list. Function values and fields of an unknown generic type need an explicit comparison function. [RFC 0024](../rfcs/0024-value-equality.md) covers type inference, aliases and recursion.
 
@@ -559,7 +559,7 @@ The display uses the declared name even when the program uses a type alias or re
 
 ## Generics and recoverable failure
 
-Write type parameters on a function, struct or enum. Type positions require all arguments. Calls infer them from ordinary arguments. Constructors also use the surrounding expected type. A constructor can also get missing type arguments from other entries in a list or dictionary, branches of an `if` or `match`, or fields that share a type parameter in the same constructor.
+Write type parameters on a function, struct or enum. Type positions require all arguments. Calls and constructors can infer them from the expected result and the supplied values. A constructor can also get missing type arguments from other entries in a list or dictionary, branches of an `if` or `match`, or fields that share a type parameter in the same constructor.
 
 For example, `let rows = [Option::None, Option::Some(7)];` infers `[Option<i32>]`. In `let changes = [Result::Ok(42), Result::Err("missing")];` the two entries together supply `[Result<i32, str>]`. An empty first page in `[[], [1, 2]]` gets its element type from the next page. All entries still run once in source order. See the [related literals guide](../rfcs/0029-related-literals.md).
 
@@ -575,6 +575,8 @@ fn first_two<T>(xs: [T]) -> Option<Pair<T>> {
 }
 
 fn main() {
+  let empty: Option<Pair<int>> = first_two([]);
+  assert(empty == Option::None);
   for xs in [[1], [2, 3]] {
     match first_two(xs) {
       Option::Some(pair) => println(pair.left + pair.right),
@@ -583,6 +585,10 @@ fn main() {
   }
 }
 ```
+
+Here `first_two([])` uses the declared result `Option<Pair<int>>` to infer `T = int`. A wrapper can pass that context to a literal too. With `fn keep<T>(x: T) -> T { x }`, the binding `let mut data: bytearray = keep(b"goo");` lets you change `data[0]`. Without that annotation the literal is `bytes`. See [RFC 0049](../rfcs/0049-result-context.md) and [the history example](../examples/history.goo).
+
+Result context applies when only one declaration fits the argument count and labels. Competing overloads are selected by their arguments. A union supplies context only when a single member matches the result shape. For example, a function returning `[T]` can use `[int] | str`. With `[int] | [str]` it needs evidence from the arguments or an explicit choice.
 
 The prelude provides `Option<T>` with `Some(T)` and `None`, plus `Result<T, E>` with `Ok(T)` and `Err(E)`. Postfix `?` evaluates its operand once. A success yields its payload. A failure returns from the enclosing function. The wrapper must match the return type and an error must have the same type as the enclosing result's error.
 
@@ -647,7 +653,7 @@ A generic alias abbreviates an existing type. `type Pair<T> = (T, T);` repeats o
 
 An alias can defer the choice of a concrete union member or key. For example, `type Maybe<T> = T | None;` makes `Maybe<int>` equivalent to `int | None`. After expansion, union members must be concrete and keys must be orderable scalars. This rules out a generic function parameter of type `Maybe<T>`. Use `Option<T>` for generic code with a missing value.
 
-Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Calls normally infer type arguments from the supplied values. Earlier arguments can determine a lambda's inputs while its result is inferred from its body.
+Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Earlier arguments can determine a lambda's inputs while its result is inferred from its body or the enclosing call's result type.
 
 Use `::<...>` in expressions when the context leaves a parameter unknown or you want to choose the type explicitly. Write all parameters in declaration order. For example, `Option::<int>::None` and `dict::<str, int>()` work without annotations. A struct constructor such as `Pair::<int> { left: 1, right: 2 }` supplies context to its fields. Types in declarations keep ordinary angle brackets.
 

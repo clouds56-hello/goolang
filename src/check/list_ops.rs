@@ -33,7 +33,7 @@ impl Builder<'_, '_> {
     let target = context::unique(expected, |ty| matches!(ty, Ty::List(_)).then_some(ty));
     let call = matches!(
       left.value,
-      ExprKind::Call(..) | ExprKind::Binary(Binary::Pipe, ..)
+      ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Binary(Binary::Pipe, ..)
     );
     let candidate = call
       || matches!(
@@ -56,14 +56,14 @@ impl Builder<'_, '_> {
       Binary::Add if list_result.is_some() => list_result,
       Binary::Add if left_list => {
         let prefer_right =
-          equality::prefer_right(left, right) || call && matches!(right.value, ExprKind::Var(_));
+          preview.priority(left, right).is_gt() || call && matches!(right.value, ExprKind::Var(_));
         if prefer_right {
           evidence = preview.known_list(right);
         }
         if evidence.is_none() {
           let scope = related::Scope::new();
           evidence = preview
-            .related([left, right], |p, item| p.expr(item, Some(&scope)))
+            .related([left, right], |p, item| p.scoped_expr(item, Some(&scope)))
             .filter(|ty| matches!(ty, Ty::List(_)));
         }
         if evidence.is_none() && prefer_right && preview.known_list(left).is_none() {

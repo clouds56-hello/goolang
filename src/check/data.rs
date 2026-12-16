@@ -33,16 +33,7 @@ impl Builder<'_, '_> {
         self.type_arguments(&path.name, &path.args, slots)?,
       ));
     }
-    let inferred = if template.has_param() {
-      context::unique(expected, |hint| {
-        let mut bindings = Substitution::new();
-        infer(template, hint, &mut bindings).then_some(bindings)
-      })
-      .unwrap_or_default()
-    } else {
-      Substitution::new()
-    };
-    Ok((definition, inferred))
+    Ok((definition, context::result_bindings(template, expected)))
   }
 
   fn constructor_arg(

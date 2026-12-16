@@ -1,4 +1,4 @@
-//! A record base or list operand can supply types to earlier expressions.
+//! A record base, list operand or named argument can supply types to earlier expressions.
 //! Follow local bindings along result paths within one preview budget.
 //! All statements, patterns and guards are checked during ordinary lowering.
 
@@ -64,7 +64,11 @@ impl Preview<'_, '_, '_> {
     self.scoped_expr(tail, Some(&visible))
   }
 
-  pub(super) fn scoped_expr(&mut self, expr: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
+  pub(in crate::check) fn scoped_expr(
+    &mut self,
+    expr: &Expr,
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
     use ExprKind as E;
     self.remaining = self.remaining.checked_sub(1)?;
     match &expr.value {

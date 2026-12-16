@@ -74,9 +74,11 @@ fn permuting_declarations_preserves_every_artifact() {
       values |> map(v => weight(Reading::Present(Boxed { value: v })) + bonus) |> sum
     }"#,
     "#[test] fn totals() { assert(total() == 15 && number(None) == MAG && computed() == LABEL.len() && scaled() == 27); }",
-    "#[test] fn even_zero() { assert(even(0)); }",
+    "#[test] fn even_zero() { assert(even(0) && fresh() == Checked::Ok([])); }",
     "fn unused<T>(v: T) -> T { v }",
     "fn identity<T>(x: T) -> T { x }",
+    "fn new_page<T>(items: [T] = []) -> [T] { items }",
+    "pub fn fresh() -> Checked<[int]> { identity(Checked::Ok(new_page())) }",
     "pub fn empty_reading() -> Option<Boxed<Value>> { Option::<Boxed<Value>>::None }",
     "pub fn pending() -> Maybe<Checked<[int]>> { Checked::Ok([]) }",
     r#"pub fn outcomes() -> [Checked<Count>] {
@@ -240,6 +242,7 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[
         "pub struct Boxed<T> { value: T }",
         "pub fn new_box<T>(value: T, make: () => T = () => value) -> Boxed<T> { Boxed { value: make() } }",
+        "pub fn page<T>(items: [T] = []) -> Boxed<[T]> { new_box(items) }",
         "pub const BASE: i32 = factor + 1;",
         "const factor: i32 = 40;",
         "#[test] fn private_test() { assert(false); }",
@@ -250,8 +253,11 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       "left",
       &[("lib", "shared")],
       &[
-        "use lib::{new_box as wrap, Boxed, BASE};",
-        "pub fn input(n: i32 = value()) -> Boxed<i32> { wrap::<i32>(n) }",
+        "use lib::{new_box as wrap, page as init, Boxed, BASE};",
+        "pub fn input(n: i32 = value()) -> Boxed<i32> {
+          let empty: Boxed<[i32]> = init();
+          wrap::<i32>(n + empty.value.len())
+        }",
         "fn value() -> i32 { BASE }",
       ],
     );
@@ -419,5 +425,35 @@ fn a_pure_record_update_emits_the_same_artifacts_as_explicit_fields() {
   let explicit = build("y: p.y, label: p.label");
   for (i, (a, b)) in explicit.into_iter().zip(build("..p")).enumerate() {
     assert!(a == b, "unexpected difference in artifact {i}");
+  }
+}
+
+#[test]
+fn result_inference_erases_to_explicit_specializations() {
+  let build = |integer: &str, buffer: &str, conversion: &str| {
+    let source = format!(
+      r#"
+      fn page<T>(xs: [T] = []) -> [T] {{ xs }}
+      fn keep<A>(value: A) -> A {{ value }}
+      fn apply<A, B>(value: A, f: (A) => B) -> B {{ f(value) }}
+      pub fn data() -> [bytearray] {{ page{buffer}([b"goo"]) }}
+      pub fn sample(n: i32) -> [int] {{
+        let large: int = apply{conversion}(f: x => 1 << x, value: n);
+        let xs: [int] = page{integer}() + page{integer}(xs: []);
+        xs + [large, keep{integer}(2)]
+      }}
+      fn main() {{ println(sample(70), data()); }}
+      #[test] fn generated() {{
+        assert(sample(3) == [8n, 2n]);
+        assert(data()[0].decode() == "goo");
+      }}
+      "#
+    );
+    artifacts(&Package::single(source), &["generated"])
+  };
+  let inferred = build("", "", "");
+  let explicit = build("::<int>", "::<bytearray>", "::<i32, int>");
+  for (i, (a, b)) in inferred.iter().zip(explicit).enumerate() {
+    assert!(*a == b, "result inference changed artifact {i}");
   }
 }

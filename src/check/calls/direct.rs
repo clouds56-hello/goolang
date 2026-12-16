@@ -116,23 +116,22 @@ impl Candidate<'_> {
 }
 
 impl Builder<'_, '_> {
-  pub(super) fn direct(
+  pub(super) fn direct<'e>(
     &mut self,
     name: &Ident,
     types: &[Type],
-    args: &[Expr],
-    named: &[(Ident, Expr)],
-    prefix: Option<&Expr>,
+    mut inputs: Vec<&'e Expr>,
+    named: &'e [(Ident, Expr)],
+    expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
-    let (ids, specified) = self.function_targets(name, types)?;
+    let (ids, mut initial) = self.function_targets(name, types)?;
     if !named.is_empty() {
       unique(named.iter().map(|(label, _)| label), "named argument")?;
       if let Some((label, _)) = named.iter().find(|(label, _)| label.value == "_") {
         return Err(label.span.error("a discarded parameter is positional only"));
       }
     }
-    let mut inputs: Vec<_> = prefix.into_iter().chain(args).collect();
     let argc = inputs.len() + named.len();
     let mut candidates = Vec::new();
     for &id in &ids {
@@ -163,18 +162,23 @@ impl Builder<'_, '_> {
       )));
     }
     inputs.extend(named.iter().map(|(_, value)| value));
+    let infer_args = types.is_empty();
     let hint = if let [layout] = candidates.as_slice() {
+      if infer_args {
+        let result = &self.env.functions[layout.id].result;
+        initial = context::result_bindings(result, expected);
+      }
       Some(layout)
     } else {
       None
     };
-    let values = self.arguments(&inputs, hint, &specified)?;
+    let values = self.arguments(&inputs, hint, &initial, infer_args)?;
     let actual: Vec<_> = values.iter().map(|v| v.ty.clone()).collect();
     let mut viable = Vec::new();
     'candidate: for layout in candidates {
       let sig = &self.env.functions[layout.id];
-      let mut bound = specified.clone();
-      if specified.is_empty() {
+      let mut bound = initial.clone();
+      if infer_args {
         for (param, a) in layout.formal.iter().zip(&actual) {
           if a != &Ty::Never && !accepts(param, a, &mut bound) {
             continue 'candidate;
@@ -191,13 +195,25 @@ impl Builder<'_, '_> {
                   "cannot infer the type of omitted argument `{}` for `{}`",
                   sig.bindings[slot].value, name.value
                 ))
-                .help("Supply the argument or specify type arguments on the function."),
+                .help(
+                  "Supply the argument, annotate the result or provide explicit type arguments.",
+                ),
             );
           }
           continue 'candidate;
         }
       }
       let Some(result) = substitute(&sig.result, &bound, span)? else {
+        if ids.len() == 1 {
+          return Err(
+            span
+              .error(format!(
+                "cannot infer all type arguments of `{}`",
+                name.value
+              ))
+              .help("Give the result a type annotation or supply type arguments with `::<...>`."),
+          );
+        }
         continue;
       };
       let mut params = vec![];
@@ -207,7 +223,7 @@ impl Builder<'_, '_> {
         };
         // Explicit arguments may themselves refer to caller parameters.
         // Those are fixed types here, never variables of this overload.
-        if !specified.is_empty()
+        if !infer_args
           && *a != Ty::Never
           && ty != *a
           && !matches!(&ty, Ty::Union(ts) if crate::types::fits_union(a, ts))
@@ -254,10 +270,10 @@ impl Builder<'_, '_> {
     &mut self,
     inputs: &[&Expr],
     hint: Option<&Layout<'_>>,
-    specified: &Substitution,
+    initial: &Substitution,
+    infer_args: bool,
   ) -> Result<Vec<Value>> {
-    let mut bound = specified.clone();
-    let infer_args = specified.is_empty();
+    let mut bound = initial.clone();
     let mut pending = hint
       .filter(|layout| {
         infer_args && !layout.slots.is_empty() && layout.formal.iter().any(Ty::has_param)

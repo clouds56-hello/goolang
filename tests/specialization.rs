@@ -122,3 +122,95 @@ fn explicit_and_inferred_calls_share_a_single_body_and_emit_identical_binaries()
     assert!(a == &b, "type arguments changed emitted code");
   }
 }
+
+#[test]
+fn result_context_requires_a_complete_unambiguous_match() {
+  for (body, message) in [
+    (
+      "let x = blank();",
+      "cannot infer all type arguments of `blank`",
+    ),
+    (
+      "let x: [int] | [str] = blank();",
+      "cannot infer all type arguments",
+    ),
+    ("let x: str = blank();", "cannot infer all type arguments"),
+    (
+      "let x: [int] = blank::<i32>();",
+      "expected [int], found [i32]",
+    ),
+    ("let x: int = keep(n);", "expected int, found i32"),
+    ("let x: i32 = keep::<int>(2);", "expected i32, found int"),
+    (
+      "let x: bytearray = keep(data);",
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let x: [int] = page(items: [true]);",
+      "expected int, found bool",
+    ),
+    ("let x: [int] = page(xs);", "expected [int], found [i32]"),
+    (
+      "let x: Result<int, str> = fail(5);",
+      "expected str, found i32",
+    ),
+    ("let x: str = apply(1, v => v);", "expected str, found i32"),
+    (
+      "let x: (int, str) = pair(1, 2);",
+      "expected (int, str), found (i32, i32)",
+    ),
+    (
+      "let x: [int] = blank() + page([true]);",
+      "expected int, found bool",
+    ),
+    (
+      "let x: [int] | [str] = page();",
+      "cannot infer the type of omitted argument",
+    ),
+    (
+      "let x: [int] = missing();",
+      "cannot infer the type of omitted argument",
+    ),
+    ("let x: A = keep(b);", "expected T0, found T1"),
+    ("let x: B = keep(a);", "expected T1, found T0"),
+    ("let x: [B] = page([a]);", "expected T1, found T0"),
+    ("let x: A = apply(a, v => b);", "expected T0, found T1"),
+    ("let x: i32 = tie(3, 4);", "ambiguous call to `tie`"),
+    ("let x: str = choose(3);", "expected str, found i32"),
+    (
+      "let x: [int] = select(3);",
+      "no matching overload of `select`",
+    ),
+  ] {
+    let src = format!(
+      r#"
+      fn blank<T>() -> [T] {{ [] }}
+      fn keep<T>(value: T) -> T {{ value }}
+      fn page<T>(items: [T] = []) -> [T] {{ items }}
+      fn missing<T, U>(more: [U] = []) -> [T] {{ [] }}
+      fn apply<T, U>(value: T, f: (T) => U) -> U {{ f(value) }}
+      fn fail<T, E>(reason: E) -> Result<T, E> {{ Result::Err(reason) }}
+      fn pair<T>(x: T, y: T) -> (T, T) {{ (x, y) }}
+      multi fn tie<T>(x: i32, y: T) -> T {{ y }}
+      multi fn tie<T>(x: T, y: i32) -> str {{ "other" }}
+      multi fn choose<T>(x: T) -> str {{ "general" }}
+      multi fn choose(x: i32) -> i32 {{ x }}
+      multi fn select<T>(x: i32) -> [T] {{ [] }}
+      multi fn select(x: bool) -> bool {{ x }}
+      fn unused<A, B>(a: A, b: B) {{
+        let data = b"goo";
+        let n = 3;
+        let xs = [n];
+        {body}
+      }}
+      "#
+    );
+    let pkg = Package::single(src);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: expected {message}, got {}",
+      pkg.render(&err)
+    );
+  }
+}

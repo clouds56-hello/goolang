@@ -15,65 +15,71 @@ enum Form {
   Incomplete,
 }
 
-fn form(expr: &Expr) -> Form {
-  use ExprKind as E;
-  match &expr.value {
-    E::Binary(Binary::Add, a, b) if list_ops::list_form(expr) => form(a).min(form(b)),
-    E::Binary(Binary::Mul, a, b) if list_ops::list_form(expr) => {
-      form(if list_ops::list_form(a) { a } else { b })
+impl related::Preview<'_, '_, '_> {
+  fn form(&mut self, expr: &Expr) -> Form {
+    use ExprKind as E;
+    match &expr.value {
+      E::Binary(Binary::Add, a, b) if list_ops::list_form(expr) => self.form(a).min(self.form(b)),
+      E::Binary(Binary::Mul, a, b) if list_ops::list_form(expr) => {
+        self.form(if list_ops::list_form(a) { a } else { b })
+      }
+      E::Block(block)
+        if let Some(tail) = &block.tail
+          && list_ops::list_form(tail) =>
+      {
+        self.form(tail)
+      }
+      E::If(_, yes, Some(no)) if list_ops::list_form(expr) => yes
+        .tail
+        .as_deref()
+        .map(|item| self.form(item))
+        .unwrap_or(Form::Incomplete)
+        .min(self.form(no)),
+      E::Match(_, arms) if list_ops::list_form(expr) => arms
+        .iter()
+        .map(|arm| self.form(&arm.body))
+        .min()
+        .unwrap_or(Form::Incomplete),
+      E::Lambda(params, _) if params.iter().any(|(_, ty)| ty.is_none()) => Form::Incomplete,
+      E::List(items) if items.is_empty() => Form::Incomplete,
+      E::List(items) | E::Set(items) | E::Tuple(items) => items
+        .iter()
+        .map(|item| self.form(item))
+        .max()
+        .unwrap_or(Form::Typed)
+        .max(Form::Aggregate),
+      E::Dict(entries) => entries
+        .iter()
+        .map(|(key, val)| self.form(key).max(self.form(val)))
+        .max()
+        .unwrap_or(Form::Incomplete)
+        .max(Form::Aggregate),
+      E::Block(block) if block.stmts.is_empty() && block.tail.is_none() => Form::Incomplete,
+      E::Variant(path, _) if path.args.is_empty() => Form::Incomplete,
+      E::Call(f, args)
+        if args.is_empty()
+          && matches!(&f.value, E::Var(name) if matches!(
+            name.value.as_str(), "list" | "set" | "frozenset" | "dict"
+          )) =>
+      {
+        Form::Incomplete
+      }
+      E::Call(f, _) if matches!(&f.value, E::Variant(path, _) if path.args.is_empty()) => {
+        Form::Literal
+      }
+      E::Record(path, ..) if path.args.is_empty() => Form::Literal,
+      E::Comprehension(..) | E::Int(_) | E::Literal(Constant::Bytes(_)) => Form::Literal,
+      // A generic result may need more context than a literal.
+      E::Call(..) | E::NamedCall(..) | E::Binary(Binary::Pipe, ..) if self.missing_result(expr) => {
+        Form::Incomplete
+      }
+      _ => Form::Typed,
     }
-    E::Block(block)
-      if let Some(tail) = &block.tail
-        && list_ops::list_form(tail) =>
-    {
-      form(tail)
-    }
-    E::If(_, yes, Some(no)) if list_ops::list_form(expr) => yes
-      .tail
-      .as_deref()
-      .map(form)
-      .unwrap_or(Form::Incomplete)
-      .min(form(no)),
-    E::Match(_, arms) if list_ops::list_form(expr) => arms
-      .iter()
-      .map(|arm| form(&arm.body))
-      .min()
-      .unwrap_or(Form::Incomplete),
-    E::Lambda(params, _) if params.iter().any(|(_, ty)| ty.is_none()) => Form::Incomplete,
-    E::List(items) if items.is_empty() => Form::Incomplete,
-    E::List(items) | E::Set(items) | E::Tuple(items) => items
-      .iter()
-      .map(form)
-      .max()
-      .unwrap_or(Form::Typed)
-      .max(Form::Aggregate),
-    E::Dict(entries) => entries
-      .iter()
-      .map(|(key, val)| form(key).max(form(val)))
-      .max()
-      .unwrap_or(Form::Incomplete)
-      .max(Form::Aggregate),
-    E::Block(block) if block.stmts.is_empty() && block.tail.is_none() => Form::Incomplete,
-    E::Variant(path, _) if path.args.is_empty() => Form::Incomplete,
-    E::Call(f, args)
-      if args.is_empty()
-        && matches!(&f.value, E::Var(name) if matches!(
-          name.value.as_str(), "list" | "set" | "frozenset" | "dict"
-        )) =>
-    {
-      Form::Incomplete
-    }
-    E::Call(f, _) if matches!(&f.value, E::Variant(path, _) if path.args.is_empty()) => {
-      Form::Literal
-    }
-    E::Record(path, ..) if path.args.is_empty() => Form::Literal,
-    E::Comprehension(..) | E::Int(_) | E::Literal(Constant::Bytes(_)) => Form::Literal,
-    _ => Form::Typed,
   }
-}
 
-pub(super) fn prefer_right(left: &Expr, right: &Expr) -> bool {
-  form(left) > form(right)
+  pub(super) fn priority(&mut self, left: &Expr, right: &Expr) -> std::cmp::Ordering {
+    self.form(left).cmp(&self.form(right))
+  }
 }
 
 impl Builder<'_, '_> {
@@ -86,7 +92,7 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     // A typed operand can supply missing literal or constructor arguments.
     // Delay right-hand instructions when it supplies the hint to the left.
-    let (a, b) = match form(left).cmp(&form(right)) {
+    let (a, b) = match related::Preview::new(self).priority(left, right) {
       std::cmp::Ordering::Greater => {
         let (code, b) = self.region(|b| b.expr(right, None))?;
         let a = self.equality_operand(left, &b.ty)?;

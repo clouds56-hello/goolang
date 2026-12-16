@@ -2,6 +2,7 @@
 //! still checks and injects the complete value against its original type.
 
 use super::*;
+use crate::types::{Substitution, infer};
 
 /// A complete type can constrain any expression. A partially known callback
 /// only constrains lambdas on result paths. It is never a Goolang type.
@@ -42,6 +43,19 @@ pub(super) fn unique<'a, T>(
     }
     ty => select(ty),
   }
+}
+
+// A constructor or a single declared function can infer parameters by
+// matching its whole result. Discard every partial or ambiguous match.
+pub(super) fn result_bindings(template: &Ty, expected: Option<&Ty>) -> Substitution {
+  if expected.is_none() || !template.has_param() {
+    return Substitution::new();
+  }
+  unique(expected, |hint| {
+    let mut bindings = Substitution::new();
+    (*hint != Ty::Never && infer(template, hint, &mut bindings)).then_some(bindings)
+  })
+  .unwrap_or_default()
 }
 
 pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&'a Ty> {

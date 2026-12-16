@@ -185,8 +185,9 @@ impl Builder<'_, '_> {
     if let Some(name) = name
       && self.env.overloads(name).is_some()
     {
+      let inputs = prefix.into_iter().chain(args).collect();
       return self
-        .direct(name, types, args, labels, prefix, span)
+        .direct(name, types, inputs, labels, expected, span)
         .map(Input::Value);
     }
     if let Some((label, _)) = labels.first() {
