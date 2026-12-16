@@ -63,6 +63,15 @@ impl Ty {
     })
   }
 
+  pub(crate) fn sequence_element(&self) -> Option<&Self> {
+    match self {
+      Self::List(elem) => Some(elem),
+      Self::Str => Some(&Self::Str),
+      Self::Bytes | Self::ByteArray | Self::MemoryView | Self::Range => Some(&Self::I32),
+      _ => None,
+    }
+  }
+
   pub(crate) fn tuple(fields: Vec<Ty>) -> Self {
     if fields.is_empty() {
       Self::Unit

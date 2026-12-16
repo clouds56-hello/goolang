@@ -1185,6 +1185,18 @@ fn related_literals_preserve_deeply_nested_argument_types() {
 #[test]
 fn traversal_errors_report_input_start_shape_and_binding_types() {
   for (body, message) in [
+    ("len();", "expected 1 argument, found 0"),
+    ("range(3).reversed().get(true);", "expected i32, found bool"),
+    ("zip(range(3))[4n];", "expected i32, found int"),
+    ("zip().any(1);", "expected (()) => bool, found i32"),
+    (r#"zip("a").sum();"#, "sum requires numeric elements"),
+    (r#"zip("a").filter(x => x.0);"#, "expected bool, found str"),
+    (
+      "range(2).enumerate().fold(0, (a,p) => p);",
+      "expected i32, found (i32, i32)",
+    ),
+    (r#""xz".reversed().map();"#, "expected 2 arguments, found 1"),
+    ("{1,2}[0];", "cannot index set<i32>"),
     ("enumerate();", "enumerate expects an iterable"),
     ("enumerate(1);", "expected a sequence, found i32"),
     ("enumerate([1], 0n);", "expected i32, found int"),
@@ -1476,5 +1488,24 @@ fn sorting_requires_a_valid_key_direction_and_arity() {
       "{body}: {}",
       pkg.render(&err)
     );
+  }
+}
+
+#[test]
+fn length_and_lookup_do_not_build_or_visit_all_rows() {
+  use goolang::ir::{Inst, Op};
+
+  fn independent(code: &[Inst]) -> bool {
+    code.iter().all(|inst| match inst {
+      Inst::Loop(_) | Inst::Set(_, Op::ListWithCapacity(_) | Op::GrowList(..)) => false,
+      Inst::If(_, yes, no) => independent(yes) && independent(no),
+      _ => true,
+    })
+  }
+
+  let program = check(include_str!("fixtures/traversal.goo"));
+  for name in ["row_count", "pair_at", "try_pair"] {
+    let query = program.functions.iter().find(|f| f.name == name).unwrap();
+    assert!(independent(&query.body), "{name}");
   }
 }

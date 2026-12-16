@@ -4,23 +4,16 @@ impl Builder<'_, '_> {
   pub(super) fn builtin(name: &str) -> bool {
     primitives::builtin(name).is_some()
       || primitives::ordering(name)
+      || Self::query_arity(name).is_some()
       || goo_runtime::TextMethod::named(name).is_some()
       || matches!(
         name,
         "print"
           | "println"
           | "assert"
-          | "len"
           | "enumerate"
           | "zip"
           | "reversed"
-          | "get"
-          | "map"
-          | "filter"
-          | "fold"
-          | "any"
-          | "all"
-          | "sum"
           | "append"
           | "dict"
           | "set"
@@ -152,9 +145,8 @@ impl Builder<'_, '_> {
       return self.primitive(op, a, b, span);
     }
     let count = match name {
-      "get" | "map" | "filter" | "any" | "all" | "append" => 2,
-      "contains" | "add" | "remove" => 2,
-      "fold" | "insert" | "with_byte" => 3,
+      "append" | "contains" | "add" | "remove" => 2,
+      "insert" | "with_byte" => 3,
       _ => 1,
     };
     arity(span, argc, count)?;
@@ -186,21 +178,26 @@ impl Builder<'_, '_> {
         ));
         Ok(self.unit())
       }
-      "len" if matches!(value.ty, Ty::Set(..) | Ty::Dict(..)) => {
-        Ok(self.value(Ty::I32, Op::Length(value.reg)))
+      "append" => {
+        let Ty::List(elem) = &value.ty else {
+          return Err(span.error("append requires a list"));
+        };
+        let extra = self.expr(&rest[0], Some(elem))?;
+        let len = self.op(Op::Length(value.reg));
+        let one = self.op(Op::Int(1));
+        let cap = self.op(Op::Binary(Binary::Add, len, one));
+        let dest = self.value(value.ty.clone(), Op::ListWithCapacity(cap));
+        self.for_elements(&value, (**elem).clone(), len, |b, v| {
+          b.emit(Inst::Push(dest.reg, v.reg));
+          Ok(())
+        })?;
+        self.emit(Inst::Push(dest.reg, extra.reg));
+        Ok(dest)
       }
       "keys" | "values" | "items" | "contains" | "insert" | "remove" | "add" => {
         self.collection_method(name, value, rest, span)
       }
-      "get" if matches!(value.ty, Ty::Dict(..)) => self.collection_method(name, value, rest, span),
-      "len" => Ok(Value {
-        reg: self.sequence(&value, span)?.1,
-        ty: Ty::I32,
-      }),
-      _ => {
-        let sequence = self.iterable(value, span)?;
-        self.collection(name, sequence, rest, span)
-      }
+      _ => unreachable!("unknown built-in {name}"),
     }
   }
 
@@ -227,99 +224,5 @@ impl Builder<'_, '_> {
       ret.map_or("_".to_owned(), |ty| ty.to_string()),
       value.ty
     )))
-  }
-
-  fn collection(&mut self, name: &str, seq: Value, args: &[Expr], span: Span) -> Result<Value> {
-    let (elem, len) = self.sequence(&seq, span)?;
-    match name {
-      "get" => {
-        let idx = self.expr(&args[0], Some(&Ty::I32))?.reg;
-        let zero = self.op(Op::Int(0));
-        let nonnegative = self.op(Op::Binary(Binary::Ge, idx, zero));
-        let below = self.op(Op::Binary(Binary::Lt, idx, len));
-        let valid = self.op(Op::Binary(Binary::BitAnd, nonnegative, below));
-        self.optional(valid, elem.clone(), |b| Ok(b.element(&seq, elem, idx).reg))
-      }
-      "map" | "filter" => {
-        let predicate = name == "filter";
-        let (func, out) = self.callback(
-          &args[0],
-          std::slice::from_ref(&elem),
-          predicate.then_some(Ty::Bool),
-        )?;
-        let dest = self.value(
-          Ty::list(if predicate { elem.clone() } else { out }),
-          Op::ListWithCapacity(len),
-        );
-        self.for_elements(&seq, elem, len, |b, v| {
-          let result = b.op(Op::Invoke(func, vec![v.reg]));
-          if predicate {
-            b.emit(Inst::If(result, vec![Inst::Push(dest.reg, v.reg)], vec![]));
-          } else {
-            b.emit(Inst::Push(dest.reg, result));
-          }
-          Ok(())
-        })?;
-        Ok(dest)
-      }
-      "any" | "all" => {
-        let (func, _) = self.callback(&args[0], std::slice::from_ref(&elem), Some(Ty::Bool))?;
-        let all = name == "all";
-        let result = self.value(Ty::Bool, Op::Bool(all));
-        self.for_elements(&seq, elem, len, |b, v| {
-          b.emit(Inst::Set(result.reg, Op::Invoke(func, vec![v.reg])));
-          let done = if all {
-            b.op(Op::Unary(Unary::Not, result.reg))
-          } else {
-            result.reg
-          };
-          b.emit(Inst::If(done, vec![Inst::Break], vec![]));
-          Ok(())
-        })?;
-        Ok(result)
-      }
-      "fold" => {
-        let init = self.expr(&args[0], None)?;
-        let (func, _) = self.callback(
-          &args[1],
-          &[init.ty.clone(), elem.clone()],
-          Some(init.ty.clone()),
-        )?;
-        let acc = self.value(init.ty, Op::Copy(init.reg));
-        self.for_elements(&seq, elem, len, |b, v| {
-          b.emit(Inst::Set(acc.reg, Op::Invoke(func, vec![acc.reg, v.reg])));
-          Ok(())
-        })?;
-        Ok(acc)
-      }
-      "sum" => {
-        let Some(kind) = elem.scalar().filter(|k| k.numeric()) else {
-          return Err(span.error("sum requires numeric elements"));
-        };
-        let acc = self.literal(kind.default_value());
-        self.for_elements(&seq, elem, len, |b, v| {
-          let next = b.binary(Binary::Add, acc.clone(), v, span)?;
-          b.emit(Inst::Set(acc.reg, Op::Copy(next.reg)));
-          Ok(())
-        })?;
-        Ok(acc)
-      }
-      "append" => {
-        if !matches!(seq.ty, Ty::List(_)) {
-          return Err(span.error("append requires a list"));
-        }
-        let extra = self.expr(&args[0], Some(&elem))?;
-        let one = self.op(Op::Int(1));
-        let cap = self.op(Op::Binary(Binary::Add, len, one));
-        let dest = self.value(seq.ty.clone(), Op::ListWithCapacity(cap));
-        self.for_elements(&seq, elem, len, |b, v| {
-          b.emit(Inst::Push(dest.reg, v.reg));
-          Ok(())
-        })?;
-        self.emit(Inst::Push(dest.reg, extra.reg));
-        Ok(dest)
-      }
-      _ => unreachable!(),
-    }
   }
 }

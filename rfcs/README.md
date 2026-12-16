@@ -54,4 +54,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0033](0033-extrema.md) | Selecting minima and maxima | Implemented |
 | [0034](0034-stable-sorting.md) | Stable sorting | Implemented |
 | [0035](0035-reversed.md) | Reversed traversal | Implemented |
-| [0036](0036-direct-queries.md) | Direct queries over traversals | Proposed |
+| [0036](0036-direct-queries.md) | Direct queries over traversals | Implemented |

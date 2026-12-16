@@ -1,6 +1,6 @@
 # RFC 0036 · Direct queries over traversals
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Comprehensions](0023-comprehensions.md), [enumerate and zip](0030-enumerate-zip.md), [reversed](0035-reversed.md)
 
@@ -53,3 +53,7 @@ The input and result types of existing calls stay the same. Use the form that ma
 ## Verification
 
 Compare direct calls with saved small lists over mixed input types and truncated rows. Test negative and past-end indexes, side effects, captures, callable fields, method syntax and pipes. Check the generated instructions and host memory growth for large ranges. Verify examples and package reorderings across all supported runtimes.
+
+## Decision and evidence
+
+Preserve ordinary list semantics and use the known row count to answer direct queries. The [checker tests](../tests/check.rs) verify the absence of row-building loops for length and lookup. The [execution tests](../tests/conformance/traversal.rs) compare saved and direct rows, check callback order and run the example. [Python imports](../tests/python.rs) preserve `IndexError`, and [Wasm calls](../tests/wasm.rs) retain only the returned list while filtering a large range. Both check direct queries at the maximum range length.

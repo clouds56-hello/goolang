@@ -72,10 +72,7 @@ impl Builder<'_, '_> {
     let best = self.op(Op::Unit);
     let seen = self.op(Op::Bool(false));
     self.for_rows(rows, |b, row| {
-      let item = Value {
-        ty: elem.clone(),
-        reg: row.register(b),
-      };
+      let item = row.into_value(b);
       let key = match function {
         Some((callback, ty)) => b.value(ty, Op::Invoke(callback, vec![item.reg])),
         None => item.clone(),

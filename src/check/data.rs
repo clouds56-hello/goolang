@@ -299,14 +299,16 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn sequence(&mut self, value: &Value, span: Span) -> Result<(Ty, Reg)> {
-    match &value.ty {
-      Ty::List(t) => Ok(((**t).clone(), self.op(Op::Length(value.reg)))),
-      Ty::Str => Ok((Ty::Str, self.op(Op::StrLength(value.reg)))),
-      Ty::Bytes | Ty::Range | Ty::ByteArray | Ty::MemoryView => {
-        Ok((Ty::I32, self.op(Op::Length(value.reg))))
-      }
-      t => Err(span.error(format!("expected a sequence, found {t}"))),
-    }
+    let elem = value
+      .ty
+      .sequence_element()
+      .ok_or_else(|| span.error(format!("expected a sequence, found {}", value.ty)))?;
+    let length = if value.ty == Ty::Str {
+      Op::StrLength(value.reg)
+    } else {
+      Op::Length(value.reg)
+    };
+    Ok((elem.clone(), self.op(length)))
   }
 
   pub(super) fn element(&mut self, value: &Value, ty: Ty, index: Reg) -> Value {

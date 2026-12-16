@@ -124,6 +124,7 @@ impl Builder {
           self.asm.op(Call, 1);
           self.asm.op(PopTop, 0);
         }
+        Inst::CheckIndex(index, len) => self.check_index(*index, Some(*len)),
         Inst::Trap(message) => self.raise("$AssertionError", message),
       }
     }
@@ -270,18 +271,25 @@ impl Builder {
     }
   }
 
-  fn nonnegative(&mut self, index: Reg) {
+  fn check_index(&mut self, index: Reg, length: Option<Reg>) {
+    let invalid = self.asm.label();
+    if let Some(length) = length {
+      self.pair(index, length);
+      self.asm.op(CompareOp, LT);
+      self.asm.jump(PopJumpIfFalse, invalid);
+    }
     self.load(index);
     self.int(0);
     self.asm.op(CompareOp, LT);
     let valid = self.asm.label();
     self.asm.jump(PopJumpIfFalse, valid);
+    self.asm.mark(invalid);
     self.raise("$IndexError", "index out of bounds");
     self.asm.mark(valid);
   }
 
   fn index(&mut self, xs: Reg, index: Reg) {
-    self.nonnegative(index);
+    self.check_index(index, None);
     self.pair(xs, index);
     self.asm.op(BinarySubscript, 0);
   }
@@ -349,7 +357,7 @@ impl Builder {
         self.asm.op(Call, 1);
       }
       Replace => {
-        self.nonnegative(args[1]);
+        self.check_index(args[1], None);
         // Mutate a fresh native array before making it observable.
         self.global("$bytearray", true);
         self.load(source);

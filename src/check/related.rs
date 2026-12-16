@@ -264,10 +264,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 
   fn indexed(ty: Ty) -> Option<Ty> {
     match ty {
-      Ty::List(elem) | Ty::Dict(_, elem) => Some(*elem),
-      Ty::Str => Some(Ty::Str),
-      Ty::Bytes | Ty::ByteArray | Ty::MemoryView | Ty::Range => Some(Ty::I32),
-      _ => None,
+      Ty::Dict(_, elem) => Some(*elem),
+      _ => ty.sequence_element().cloned(),
     }
   }
 

@@ -204,3 +204,124 @@ fn destructuring_preserves_saved_subtuples_and_original_payloads() {
     ),
   );
 }
+
+#[test]
+fn direct_query_guide() {
+  super::expect_guide(include_str!("../../rfcs/0036-direct-queries.md"));
+}
+
+#[test]
+fn direct_indices_match_saved_rows_for_all_zip_boundaries() {
+  expect(
+    r#"
+    fn main() {
+      let s = "aé月🌙abc";
+      for n in 0..=9 {
+        let saved = zip(s.reversed(), range(n), s, memoryview(b"12345678")).enumerate(2147483647).reversed();
+        let count = zip(s.reversed(), range(n), s, memoryview(b"12345678")).enumerate(2147483647).reversed().len();
+        assert(saved.len() == count);
+        for i in -2..=9 {
+          let direct = zip(s.reversed(), range(n), s, memoryview(b"12345678")).enumerate(2147483647).reversed().get(i);
+          assert(direct == saved.get(i));
+          if i >= 0 && i < count {
+            let indexed = zip(s.reversed(), range(n), s, memoryview(b"12345678")).enumerate(2147483647).reversed()[i];
+            assert(indexed == saved[i]);
+          }
+        }
+      }
+      println(zip().get(0), zip().len(), zip("x").get(0));
+      println(get({"x": 3}, "x"), {"a": 9}.len(), {9, 8, 7}.get(1));
+      println({"x": 3, "b": 4}.reversed()[0], frozenset([7, 2, 9]).enumerate()[1]);
+      let mut buf: bytearray = b"abc";
+      let x = buf.reversed()[{ buf[2] = 122; 0 }];
+      println(x, buf[2]);
+    }
+    "#,
+    concat!(
+      "Option::None 0 Option::Some((\"x\",))\n",
+      "Option::Some(3) 1 Option::Some(8)\nb (1, 7)\n99 122\n",
+    ),
+  );
+}
+
+#[test]
+fn direct_callbacks_preserve_evaluation_order_and_stop_on_the_decisive_item() {
+  expect(
+    r#"
+    fn input(n: i32) -> range { print("I"); range(n) }
+    fn mark(n: i32) -> i32 { print(n); n }
+    fn predicate() -> (i32) => bool { print("P"); x => mark(x) > 1 }
+    fn step() -> (i32, i32) => i32 { print("S"); (a, x) => a * 10 + mark(x) }
+    fn main() {
+      println(input(0).zip(input(7)).enumerate(mark(2)).len());
+      println(input(3).reversed().get(mark(2)));
+      println(input(3).reversed()[mark(0)]);
+      println(input(4).reversed().all(predicate()));
+      println(input(4).reversed() |> any(predicate()));
+      println(input(0).reversed().any(predicate()));
+      println(fold(input(3).reversed(), mark(5), step()));
+      println(input(4).reversed().filter(predicate()));
+      println(input(4).reversed().map(mark).any(predicate()));
+      println(range(2147483647).enumerate().reversed().all(p => p.1 < 0));
+      let readers = zip("ab海🌙", range(4)).reversed().map(row => () => row);
+      println(readers[0](), readers[3]());
+      println(range(1000).reversed().sum(), b"ABC".reversed().sum());
+    }
+    "#,
+    concat!(
+      "II20\nI2Option::Some(0)\nI02\nIP321false\nIP3true\nIPfalse\n",
+      "I5S2105210\nIP3210[3, 2]\nI3210P3true\nfalse\n",
+      "(\"🌙\", 3) (\"a\", 0)\n499500 198\n",
+    ),
+  );
+}
+
+#[test]
+fn direct_queries_honor_method_and_function_resolution() {
+  expect(
+    r#"
+    struct Actions {
+      get: () => str,
+      len: (i32) => i32,
+      any: (i32) => bool,
+      fold: () => i32,
+    }
+    fn make() -> Actions {
+      print("A");
+      Actions { get: () => "ok", len: n => n + 1, any: n => n == 5, fold: () => 8 }
+    }
+    fn main() {
+      let filter = (s: str) => s + "!";
+      println(make().get(), make().len(9), make().any(5), make().fold());
+      println(filter("go"), 4 |> sum, zip("ab").get(1));
+      println(zip("ab").map(r => r.0), [2, 1].reversed().filter(x => x > 0));
+    }
+    fn sum(n: i32) -> i32 { n * 3 }
+    "#,
+    "AAAAok 10 true 8\ngo! 12 Option::Some((\"b\",))\n[\"a\", \"b\"] [1, 2]\n",
+  );
+}
+
+#[test]
+fn direct_index_traps_after_evaluating_all_arguments() {
+  for expr in [
+    r#"zip(read("a"), read("bc"))[position(1)]"#,
+    r#"zip(read("a"), read("bc")).reversed()[position(-1)]"#,
+    r#"zip(read("a"), read("bc")).enumerate()[position(2147483647)]"#,
+  ] {
+    let source = format!(
+      r#"
+      fn read(s: str) -> str {{ print(s); s }}
+      fn position(i: i32) -> i32 {{ print("!"); i }}
+      fn main() {{ println({expr}); }}
+      "#
+    );
+    for out in super::run(&source) {
+      assert!(!out.status.success(), "{expr}");
+      assert_eq!(out.stdout, b"abc!", "{expr}");
+    }
+  }
+  for out in super::run("fn main() { println(zip()[0]); }") {
+    assert!(!out.status.success());
+  }
+}

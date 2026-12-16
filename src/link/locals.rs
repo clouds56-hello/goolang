@@ -65,9 +65,9 @@ fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
       }
     }
     Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) => visit(test),
-    Inst::Push(dest, value) => {
-      visit(dest);
-      visit(value);
+    Inst::Push(a, b) | Inst::CheckIndex(a, b) => {
+      visit(a);
+      visit(b);
     }
     Inst::Loop(_) | Inst::Continue | Inst::Break | Inst::Trap(_) => (),
   }

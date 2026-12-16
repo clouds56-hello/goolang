@@ -424,23 +424,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Set(items) => self.set_literal(items, expected, span)?,
       E::Field(base, name) => self.field(base, name)?,
       E::Slice(base, start, end) => self.slice(base, start.as_deref(), end.as_deref(), span)?,
-      E::Index(base, index) => {
-        let value = self.expr(base, None)?;
-        let ty = match &value.ty {
-          Ty::Dict(k, _) => k.as_ref(),
-          _ => &Ty::I32,
-        };
-        let i = self.expr(index, Some(ty))?;
-        match value.ty {
-          Ty::Dict(..) => self.lookup(value, i, false, span)?,
-          Ty::List(ref elem) => self.element(&value, (**elem).clone(), i.reg),
-          Ty::Str => self.element(&value, Ty::Str, i.reg),
-          Ty::Bytes | Ty::ByteArray | Ty::MemoryView | Ty::Range => {
-            self.element(&value, Ty::I32, i.reg)
-          }
-          ty => return Err(base.span.error(format!("cannot index {ty}"))),
-        }
-      }
+      E::Index(base, index) => self.subscript(base, index, span)?,
     };
     TypeSize::default().include(&value.ty, span)?;
     Ok(value)

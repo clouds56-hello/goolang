@@ -822,3 +822,48 @@ fn reversed_loops_stream_ranges_and_keep_only_retained_scalars() {
     );
   }
 }
+
+#[test]
+fn direct_queries_limit_allocation_to_outputs_and_survive_collection() {
+  let binary = binary(include_str!("fixtures/traversal.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      binary.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const pair = p => [word(p), word(p + 4)]
+      const start = api.memory.buffer.byteLength
+      for (const n of [0, 1, 20, 2147483647]) {
+        assert.equal(api.row_count(n), n)
+        assert.equal(api.found(n), n > 0 ? 1 : 0)
+        for (const i of [-2147483648, -1, 0, 1, n >> 1, n - 1, n, 2147483647]) {
+          const result = api.try_pair(n, i)
+          api.goo_collect()
+          if (i >= 0 && i < n) {
+            const expected = [i, n - i - 1]
+            assert.equal(word(result), 0)
+            assert.deepEqual(pair(word(result + 4)), expected)
+            assert.deepEqual(pair(api.pair_at(n, i)), expected)
+          } else {
+            assert.equal(word(result), 1)
+            assert.throws(() => api.pair_at(n, i), WebAssembly.RuntimeError)
+          }
+          api.goo_reset()
+        }
+      }
+      const xs = api.multiples(250000)
+      api.goo_collect()
+      assert.deepEqual([0, 1, 2, 3].map(i => word(xs + 4 * i)), [3, 200000, 100000, 0])
+      assert.equal(api.goo_live(), 1)
+      assert(api.memory.buffer.byteLength - start < 1024 * 1024)
+      api.goo_release(xs)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

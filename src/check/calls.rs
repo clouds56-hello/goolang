@@ -4,6 +4,7 @@ use crate::{resolve::unique, types::format_types};
 
 mod builtins;
 mod ordering;
+mod queries;
 
 use crate::types::{Substitution, accepts, covers, infer, substitute};
 
@@ -194,6 +195,11 @@ impl Builder<'_, '_> {
         }
         if matches!(name.value.as_str(), "enumerate" | "zip" | "reversed") {
           return self.traversal_call(name, method, prefix, args, expected, span);
+        }
+        if Self::query_arity(&name.value).is_some() {
+          return self
+            .query_call(name, method, prefix, args, span)
+            .map(Input::Value);
         }
         let prefix = prefix.map(|expr| self.expr(expr, None)).transpose()?;
         if method

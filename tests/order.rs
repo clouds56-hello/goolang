@@ -124,6 +124,7 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub fn summary() -> str { f"{BANNER} {{total={total()}}}" }"#,
     r#"pub fn words() -> str { "-".join(LABEL.strip().split()).replace("a", prefix) }"#,
     r#"pub fn fragments() -> [bytearray] { packet().split(RAW, BASE) }"#,
+    "pub fn lookup(i: Count) -> Option<(str, Count)> { LABEL.zip(multiples()).reversed().get(i) }",
     "pub fn recent() -> [(str, Count)] { LABEL.zip(multiples()).reversed() }",
     "pub fn numbered() -> [(Count, (str, Count))] { LABEL.zip(multiples()).enumerate(BASE) }",
   ];

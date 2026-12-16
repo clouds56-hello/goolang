@@ -159,6 +159,8 @@ A saved result such as `let pairs = names.zip(scores);` is an ordinary list of t
 
 Use `items.reversed()` to read the last item first. In `reversed(zip("abcd", [7, 8]))` the first row is `("b", 8)`, the last complete pair. In `zip(reversed("abcd"), [7, 8])` it is `("d", 7)`. Use `xs.enumerate().reversed()` to keep the original positions. A saved reversal is a list. Direct loops and comprehensions can work backward without building it. See [RFC 0035](../rfcs/0035-reversed.md).
 
+You can query these traversals directly. `zip(names, scores).len()` returns the shorter length. `names.enumerate().reversed().get(0)` gives the original position and name of the last item, or `Option::None`. Indexing with `[0]` fails on an empty result. Direct calls to `map`, `filter`, `fold`, `any`, `all` and `sum` can visit rows without first saving them all. Each `map` and `filter` still finishes its own callbacks before passing its list to the next call. See [RFC 0036](../rfcs/0036-direct-queries.md).
+
 ### Comprehensions
 
 Use a comprehension to build a list, set or dictionary from selected input values.
@@ -337,6 +339,7 @@ fn main() {
   assert(min(4, 2, 6) == 2);
   assert(values.sorted(true) == [7, 5]);
   assert(values.enumerate().reversed() == [(1, 7), (0, 5)]);
+  assert(values.enumerate().reversed().get(0) == Option::Some((1, 7)));
 }
 
 fn add(n: i32) -> (i32) => i32 { x => x + n }
@@ -346,7 +349,7 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 
 | Call | Behavior |
 | --- | --- |
-| `len(xs)`, `get(xs, i)` | Length and safe lookup on lists, strings and bytes |
+| `len(xs)`, `get(xs, i)` | Length and safe lookup on sequences, including composed traversals |
 | `s.find(p)`, `s.replace(p, value)`, `s.strip()` | [Search and edit text or binary sequences](primitives.md#search-split-and-join) |
 | `s.split(sep, n)`, `sep.join(parts)` | Split into at most `n + 1` fields for a nonnegative limit, or combine a list with a separator |
 | `map(xs, f)` | A list containing each result |

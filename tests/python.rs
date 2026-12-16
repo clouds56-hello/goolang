@@ -528,3 +528,29 @@ assert values == list(reversed("Aé海🌙" * 25000))
 "#,
   );
 }
+
+#[test]
+fn imported_direct_queries_check_the_logical_index_and_return_native_rows() {
+  check_import(
+    include_str!("fixtures/traversal.goo"),
+    r#"
+for n in [0, 1, 20, 2147483647]:
+  assert m.row_count(n) == n
+  assert m.found(n) == (n > 0)
+  for i in [-2147483648, -1, 0, 1, n // 2, n - 1, n, 2147483647]:
+    if 0 <= i < n:
+      row = (i, n - i - 1)
+      assert m.pair_at(n, i) == row
+      assert m.try_pair(n, i) == (0, row)
+    else:
+      assert m.try_pair(n, i) == (1,)
+      try:
+        m.pair_at(n, i)
+      except IndexError:
+        pass
+      else:
+        raise AssertionError((n, i))
+assert m.multiples(250000) == [200000, 100000, 0]
+"#,
+  );
+}

@@ -16,3 +16,23 @@ pub fn limited(n: i32) -> i32 {
 pub fn numbered(text: str, data: bytes) -> [(i32, (str, i32))] {
   enumerate(zip(text, data), -3)
 }
+
+pub fn row_count(n: i32) -> i32 {
+  zip(range(n), range(n).reversed()).enumerate().len()
+}
+
+pub fn pair_at(n: i32, index: i32) -> (i32, i32) {
+  zip(range(n), range(n).reversed())[index]
+}
+
+pub fn try_pair(n: i32, index: i32) -> Option<(i32, i32)> {
+  zip(range(n), range(n).reversed()).get(index)
+}
+
+pub fn found(n: i32) -> bool {
+  range(n).reversed().enumerate().any(p => p.1 == n - 1)
+}
+
+pub fn multiples(n: i32) -> [i32] {
+  range(n).reversed().filter(x => x % 100000 == 0)
+}

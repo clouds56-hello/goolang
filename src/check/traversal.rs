@@ -41,6 +41,14 @@ impl Row {
     }
   }
 
+  pub(super) fn into_value(self, builder: &mut Builder<'_, '_>) -> Value {
+    let reg = self.register(builder);
+    match self {
+      Row::Item(item) => item,
+      Row::Tuple(ty, _) => Value { ty, reg },
+    }
+  }
+
   pub(super) fn register(&self, builder: &mut Builder<'_, '_>) -> Reg {
     match self {
       Row::Item(item) => item.reg,
@@ -139,6 +147,43 @@ impl Builder<'_, '_> {
     Row::Tuple(rows.elem, fields)
   }
 
+  // A single lookup uses scalar indexes even on text. Only a sequential
+  // loop initializes cursors. Check the logical row before translating a
+  // reversed index, since wraparound could otherwise name an actual item.
+  pub(super) fn row_at(&mut self, rows: Rows, index: Reg, recover: bool) -> Result<Value> {
+    if recover {
+      let zero = self.op(Op::Int(0));
+      let nonnegative = self.op(Op::Binary(Binary::Ge, index, zero));
+      let below = self.op(Op::Binary(Binary::Lt, index, rows.length));
+      let valid = self.op(Op::Binary(Binary::BitAnd, nonnegative, below));
+      return self.optional(valid, rows.elem.clone(), |b| {
+        Ok(b.read_row(rows, index).register(b))
+      });
+    }
+    self.emit(Inst::CheckIndex(index, rows.length));
+    Ok(self.read_row(rows, index).into_value(self))
+  }
+
+  pub(super) fn subscript(&mut self, base: &Expr, index: &Expr, span: Span) -> Result<Value> {
+    let value = match self.input(base, None)? {
+      Input::Rows(rows) => {
+        let index = self.expr(index, Some(&Ty::I32))?;
+        return self.row_at(rows, index.reg, false);
+      }
+      Input::Value(value) => value,
+    };
+    if let Ty::Dict(key, _) = &value.ty {
+      let key = self.expr(index, Some(key))?;
+      return self.lookup(value, key, false, span);
+    }
+    let i = self.expr(index, Some(&Ty::I32))?;
+    let elem = value
+      .ty
+      .sequence_element()
+      .ok_or_else(|| base.span.error(format!("cannot index {}", value.ty)))?;
+    Ok(self.element(&value, elem.clone(), i.reg))
+  }
+
   pub(super) fn for_rows<T>(
     &mut self,
     mut rows: Rows,
@@ -194,7 +239,10 @@ impl Builder<'_, '_> {
     use ExprKind as E;
     let list = elem.cloned().map(Ty::list);
     let result = match &expr.value {
-      E::Call(..) | E::Binary(Binary::Pipe, ..) => self.call_expr(expr, list.as_ref())?,
+      E::Call(..) | E::Binary(Binary::Pipe, ..) => {
+        let hint = list.or_else(|| self.shared_fields(expr));
+        self.call_expr(expr, hint.as_ref())?
+      }
       E::List(_) => Input::Value(self.expr(expr, list.as_ref())?),
       E::Comprehension(output, _) if matches!(**output, Projection::List(_)) => {
         Input::Value(self.expr(expr, list.as_ref())?)

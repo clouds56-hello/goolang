@@ -96,6 +96,14 @@ impl Codegen<'_> {
         Inst::Write(s) => {
           w.local_get(*s).call(self.layout.helpers[&Helper::Write]);
         }
+        Inst::CheckIndex(index, len) => {
+          w.local_get(*index)
+            .local_get(*len)
+            .i32_ge_u()
+            .if_(Empty)
+            .unreachable()
+            .end();
+        }
         Inst::Trap(_) => {
           w.unreachable();
         }
