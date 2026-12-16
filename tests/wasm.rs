@@ -906,3 +906,47 @@ fn compact_range_totals_survive_collection_in_both_directions() {
     );
   }
 }
+
+#[test]
+fn list_patterns_retain_the_middle_and_release_unused_elements() {
+  let bytes = binary(include_str!("fixtures/list_patterns.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      for (const data of [[], [1], [1, 2], [1, 2, 3, -4, 5]]) {
+        const input = api.goo_alloc(4 + 4 * data.length)
+        new Int32Array(api.memory.buffer, input, data.length + 1).set([data.length, ...data])
+        const result = api.middle(input)
+        api.goo_collect()
+        assert.equal(word(result), data.length < 2 ? 1 : 0)
+        if (data.length >= 2) {
+          const middle = word(result + 4)
+          assert.equal(word(middle), data.length - 2)
+          for (let i = 1; i < data.length - 1; i++) {
+            assert.equal(word(middle + 4 * i), data[i])
+          }
+        }
+        api.goo_reset()
+      }
+      const n = 20000
+      const names = api.names(n)
+      api.goo_collect()
+      assert.equal(word(names), n - 2)
+      assert.equal(api.goo_live(), n - 1)
+      for (let i = 1; i < n - 1; i++) {
+        assert.equal(text(word(names + 4 * i)), "item" + i)
+      }
+      api.goo_release(names)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

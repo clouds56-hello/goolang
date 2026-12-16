@@ -188,9 +188,23 @@ pub struct Arm {
 }
 
 #[derive(Clone, Debug)]
+pub struct ListPattern {
+  pub prefix: Vec<Pattern>,
+  pub rest: Option<PatternRest>,
+  pub suffix: Vec<Pattern>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PatternRest {
+  pub span: Span,
+  pub binding: Option<(Ident, bool)>,
+}
+
+#[derive(Clone, Debug)]
 pub enum PatternKind {
   Bind(Ident, bool),
   Tuple(Vec<Pattern>),
+  List(Box<ListPattern>),
   Struct {
     name: Ident,
     fields: Vec<(Ident, Pattern)>,

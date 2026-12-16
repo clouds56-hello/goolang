@@ -1,0 +1,30 @@
+fn main() {
+  for path in ["/", "/users/梅", "/files/notes.md", "/files/docs/howto/build.md", "/files/"] {
+    println(route(path));
+  }
+}
+
+fn route(path: str) -> str {
+  match path.split("/") {
+    ["", ""] => "home",
+    ["", "users", name] if name != "" => f"user {name}",
+    ["", "files", ..folders, file] if file != "" && folders.all(s => s != "") => {
+      let folder = if folders.len() == 0 { "root" } else { " / ".join(folders) };
+      f"{file} in {folder}"
+    },
+    _ => "no route",
+  }
+}
+
+#[test]
+fn files_can_have_zero_or_more_folders() {
+  assert(route("/files/readme") == "readme in root");
+  assert(route("/files/src/text/main.goo") == "main.goo in src / text");
+}
+
+#[test]
+fn missing_and_extra_parts_are_rejected() {
+  for path in ["", "/users/", "/users/a/b", "/files", "/files//x", "/files/x/"] {
+    assert(route(path) == "no route");
+  }
+}

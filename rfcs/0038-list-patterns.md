@@ -1,6 +1,6 @@
 # RFC 0038 · List patterns
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Destructuring](0015-destructuring.md), [nested matches](0016-nested-matches.md), [conditional bindings](0017-conditional-bindings.md), [let else](0026-let-else.md), [alternatives](0027-pattern-alternatives.md)
 
@@ -68,3 +68,7 @@ Brackets in pattern position were previously rejected. No new keywords, host lay
 ## Verification
 
 Run the guide and check nested lists, alternatives, mutable bindings, closures, guards, partial and exact lengths, generic element types, typed union members, imports and declaration permutations. Compare coverage with independently enumerated boolean lists. Test large patterns and the analysis limit, failure before any item read and the lifetime of rest values on Wasm and Python.
+
+## Decision and evidence
+
+Use a single rest with any number of prefix and suffix elements. Checking the length first makes item reads safe. Matching at representative lengths handles overlap between positions from different arms. The [coverage tests](../tests/list_patterns.rs) compare 3,072 combinations with an independent matcher, check missing cases, exercise the work limit and count slice instructions. The [execution tests](../tests/conformance/list_patterns.rs) cover guards, alternatives, early exits, closures and generic payloads. The [Wasm](../tests/wasm.rs) and [Python](../tests/python.rs) host tests retain rest values across collection. The [route example](../examples/routes.goo) matches text after splitting it into a list.

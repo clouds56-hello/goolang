@@ -110,6 +110,9 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       let adjust = 99;
       let p = Wrap::<int> { data: 1 << 65 };
       let s = Status::<Wrap<int>>::Ready(p);
+      let events: [Status<Wrap<int>>] = [Status::Empty, s];
+      let [Status::Empty, .., Status::Ready(Wrap { data: n })] = events else { return; };
+      assert(n == p.data);
       assert(p == Wrap { data: 1 << 65 });
       assert(s == Status::Ready(p) && Status::Empty != s);
       assert(copy::<Wrap<int>>(p) in [p]);

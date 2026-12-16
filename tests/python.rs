@@ -585,3 +585,23 @@ for seed in [2**1000, -23, 0]:
 "#,
   );
 }
+
+#[test]
+fn imported_list_patterns_preserve_native_lists_and_retained_values() {
+  check_import(
+    include_str!("fixtures/list_patterns.goo"),
+    r#"
+import gc
+for values in ([], [1], [1, 2], [1, 2, 3, -4, 5]):
+  src = list(values)
+  result = m.middle(src)
+  assert src == values
+  src.clear()
+  assert result == ((0, values[1:-1]) if len(values) >= 2 else (1,))
+for count in (0, 1, 2, 20000):
+  names = m.names(count)
+  gc.collect()
+  assert names == [f"item{i}" for i in range(1, count - 1)]
+"#,
+  );
+}

@@ -6,15 +6,18 @@ use std::rc::Rc;
 
 mod alternatives;
 mod coverage;
+mod lists;
 use coverage::Coverage;
+use lists::Shape;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Case {
   Tag(usize),
   Bool(bool),
   Int(i32),
-  Str(String),
-  Literal(Constant),
+  Str(Rc<str>),
+  Literal(Rc<Constant>),
+  Length(Shape),
 }
 
 // Literal storage preserves the sign of zero for arithmetic and display.
@@ -24,27 +27,36 @@ fn literal_case(value: &Constant) -> Case {
     if f64::from_bits(bits) == 0.0 { 0 } else { bits }
   }
 
-  Case::Literal(match *value {
+  Case::Literal(Rc::new(match *value {
     Constant::Float(x) => Constant::Float(canonical(x)),
     Constant::Complex(r, i) => Constant::Complex(canonical(r), canonical(i)),
     _ => value.clone(),
-  })
+  }))
 }
 
-// Paths are physical field indices. Tagged values reserve index zero for
-// their discriminant. A test of that discriminant always precedes tests
-// on the payload, regardless of the order of fields in a struct pattern.
+// Parent tests precede projections. Tagged fields reserve index zero
+// for the discriminant. List suffixes count from one at the right edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Step {
+  Field(u32),
+  Item(u32),
+  FromEnd(u32),
+  Rest(u32, u32),
+}
+
+type Fields = BTreeMap<(Reg, Step), Reg>;
 type Tests = Vec<Rc<Test>>;
 
+#[derive(Clone)]
 struct Test {
-  path: Vec<u32>,
+  path: Vec<Step>,
   case: Case,
   // Zero denotes an open domain such as integers or strings.
   choices: usize,
 }
 
 struct Local<'a> {
-  path: Vec<u32>,
+  path: Vec<Step>,
   name: &'a Ident,
   mutable: bool,
   ty: Ty,
@@ -54,7 +66,7 @@ struct Local<'a> {
 pub(super) struct PendingBindings<'a> {
   subject: Reg,
   locals: Vec<Local<'a>>,
-  fields: BTreeMap<(Reg, u32), Reg>,
+  fields: Fields,
   selected: Vec<Selected<'a>>,
 }
 
@@ -117,16 +129,20 @@ struct Checked<'a> {
   groups: Vec<Vec<Checked<'a>>>,
 }
 
-fn child(path: &[u32], index: usize) -> Vec<u32> {
+fn child(path: &[Step], index: usize) -> Vec<Step> {
+  extend(path, Step::Field(index as u32))
+}
+
+fn extend(path: &[Step], step: Step) -> Vec<Step> {
   let mut projection = path.to_vec();
-  projection.push(index as u32);
+  projection.push(step);
   projection
 }
 
 impl Builder<'_, '_> {
   fn check_pattern<'a>(
     &self,
-    path: &[u32],
+    path: &[Step],
     subject: &Ty,
     pattern: &'a Pattern,
     conditional: bool,
@@ -149,7 +165,7 @@ impl Builder<'_, '_> {
   fn collect_pattern<'a>(
     &self,
     plan: &mut Checked<'a>,
-    path: &[u32],
+    path: &[Step],
     subject: &Ty,
     pattern: &'a Pattern,
   ) -> Result<()> {
@@ -220,6 +236,9 @@ impl Builder<'_, '_> {
           );
         }
         return Ok(());
+      }
+      P::List(parts) if plan.conditional || Shape::of(parts).unconditional() => {
+        return self.collect_list_pattern(plan, path, subject, parts, pattern.span);
       }
       _ if !plan.conditional => {
         return Err(
@@ -293,7 +312,7 @@ impl Builder<'_, '_> {
       P::Int(n) if *subject == Ty::I32 => Case::Int(
         i32::try_from(*n).map_err(|_| pattern.span.error("integer outside the i32 range"))?,
       ),
-      P::Int(n) if *subject == Ty::Int => Case::Literal(Constant::Int((*n).into())),
+      P::Int(n) if *subject == Ty::Int => Case::Literal(Rc::new(Constant::Int((*n).into()))),
       P::Literal(Constant::None) if *subject == Ty::NoneType => return Ok(()),
       P::Literal(Constant::None) if let Ty::Union(members) = subject => {
         Case::Tag(members.binary_search(&Ty::NoneType).map_err(|_| {
@@ -303,7 +322,7 @@ impl Builder<'_, '_> {
         })?)
       }
       P::Literal(value) if subject.scalar() == Some(value.kind()) => literal_case(value),
-      P::Str(s) if *subject == Ty::Str => Case::Str(s.clone()),
+      P::Str(s) if *subject == Ty::Str => Case::Str(s.as_str().into()),
       P::Bool(b) if *subject == Ty::Bool => Case::Bool(*b),
       _ => {
         return Err(
@@ -348,7 +367,9 @@ impl Builder<'_, '_> {
       // Follow synthetic zip/enumerate fields before emitting any loads.
       // An unconditional pattern binds a whole value or its subfields,
       // so a selected tuple can only be materialized once.
-      while let (traversal::Row::Tuple(_, parts), [index, tail @ ..]) = (selected, rest) {
+      while let (traversal::Row::Tuple(_, parts), [Step::Field(index), tail @ ..]) =
+        (selected, rest)
+      {
         selected = &parts[*index as usize];
         rest = tail;
       }
@@ -374,32 +395,56 @@ impl Builder<'_, '_> {
     Ok((success.expect("a refutable pattern has a test"), pending))
   }
 
-  fn project_path(
-    &mut self,
-    root: Reg,
-    path: &[u32],
-    fields: &mut BTreeMap<(Reg, u32), Reg>,
-  ) -> Reg {
+  fn project_path(&mut self, root: Reg, path: &[Step], fields: &mut Fields) -> Reg {
     path.iter().fold(root, |base, &i| {
-      *fields
-        .entry((base, i))
-        .or_insert_with(|| self.op(Op::Field(base, i)))
+      *fields.entry((base, i)).or_insert_with(|| match i {
+        Step::Field(index) => self.op(Op::Field(base, index)),
+        Step::Item(index) => {
+          let position = self.op(Op::Int(index as i32));
+          self.op(Op::Index(base, position))
+        }
+        Step::FromEnd(offset) => {
+          let position = self.position_from_end(base, offset);
+          self.op(Op::Index(base, position))
+        }
+        Step::Rest(0, 0) => base,
+        Step::Rest(before, after) => {
+          let start = self.op(Op::Int(before as i32));
+          let end = self.position_from_end(base, after);
+          self.op(Op::Sequence(Sequence::SliceList, vec![base, start, end]))
+        }
+      })
     })
+  }
+
+  fn position_from_end(&mut self, base: Reg, offset: u32) -> Reg {
+    let len = self.op(Op::Length(base));
+    if offset == 0 {
+      return len;
+    }
+    let offset = self.op(Op::Int(offset as i32));
+    self.op(Op::Binary(Binary::Sub, len, offset))
   }
 
   fn case_test(&mut self, subject: Reg, case: Case) -> Reg {
     let (a, b) = match case {
       Case::Tag(tag) => (self.op(Op::Field(subject, 0)), self.op(Op::Int(tag as i32))),
+      Case::Length(shape) => {
+        let len = self.op(Op::Length(subject));
+        let needed = self.op(Op::Int(shape.width() as i32));
+        let op = if shape.exact { Binary::Eq } else { Binary::Ge };
+        return self.op(Op::Binary(op, len, needed));
+      }
       Case::Bool(b) => (subject, self.op(Op::Bool(b))),
       Case::Int(n) => (subject, self.op(Op::Int(n))),
       Case::Literal(value) => {
         let kind = value.kind();
-        let literal = self.literal(value);
+        let literal = self.literal((*value).clone());
         let eq = Primitive::new(Operation::Eq, kind, Some(kind));
         return self.op(Op::Apply(eq, subject, Some(literal.reg)));
       }
       Case::Str(s) => {
-        let literal = self.op(Op::Str(s));
+        let literal = self.op(Op::Str(s.to_string()));
         return self.op(Op::StrEqual(subject, literal));
       }
     };
@@ -408,12 +453,7 @@ impl Builder<'_, '_> {
 
   // Each later test runs only if every earlier test succeeded. In
   // particular a missing payload is never read, even for a failed guard.
-  fn test_pattern(
-    &mut self,
-    subject: Reg,
-    tests: &[Rc<Test>],
-    fields: &mut BTreeMap<(Reg, u32), Reg>,
-  ) -> Option<Reg> {
+  fn test_pattern(&mut self, subject: Reg, tests: &[Rc<Test>], fields: &mut Fields) -> Option<Reg> {
     let mut success = None;
     for test in tests {
       let start = self.code.len();

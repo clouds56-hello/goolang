@@ -1,0 +1,9 @@
+pub fn middle(xs: [i32]) -> Option<[i32]> {
+  let [_, ..rest, _] = xs else { return Option::None; };
+  Option::Some(rest)
+}
+
+pub fn names(count: i32) -> [str] {
+  let rows = [f"item{n}" for n in 0..count];
+  if let [_, ..rest, _] = rows { rest } else { [] }
+}

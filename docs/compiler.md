@@ -51,6 +51,8 @@ The [context selector](../src/check/context.rs) searches for a single compatible
 
 The [pattern checker](../src/check/patterns.rs) records tests and bindings as paths through fields. It tests variants before reading any payloads. Conditional bindings defer new locals until the test succeeds. For `let ... else` the [control flow checker](../src/check/control.rs) requires every path through the failure block to exit. The [coverage analysis](../src/check/patterns/coverage.rs) specializes earlier unguarded arms one field at a time. A row with no tests left covers every remaining possibility. If no row remains, the choices leading to that point describe a missing case. Untested recursive fields stay opaque.
 
+[List patterns](../src/check/patterns/lists.rs) start with an exact or minimum length test. The [coverage checker for lists](../src/check/patterns/coverage/lengths.rs) considers representative lengths in increasing order. At each length it translates suffix tests to absolute positions, so a prefix and a suffix can refer to the same element across arms. Once all exact lengths have passed and the longest prefix and suffix are disjoint, every longer list has the same coverage. Each branch shares unchanged tests with its siblings.
+
 [Alternatives](../src/check/patterns/alternatives.rs) check each branch against the first branch's bindings. They copy selected values into shared registers by name. Only coverage analysis expands independent choices into combinations. It counts those combinations before allocating them and tracks which source branches contribute at least one reachable case. For a guarded arm it removes the temporary coverage before checking the next arm.
 
 Register 0 stores the closure environment. Arguments start at 1, followed by temporaries. An instruction consumes registers whose values were already evaluated. A read of a mutable binding takes a snapshot before any later operand executes. This keeps source evaluation order independent of each target's stack convention.
@@ -80,6 +82,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Alias analysis](../tests/aliases.rs) and [execution](../tests/conformance/aliases.rs) | Transparent layouts, fixed and repeated arguments, recursive definitions, key checks and type growth |
 | [Conditional bindings](../tests/conformance/conditions.rs) | Scoped names, repeated input effects, nested loops, propagation and tail calls |
 | [Pattern analysis](../tests/patterns.rs) and [execution](../tests/conformance/patterns.rs) | 512 sets of boolean patterns, missing examples, typed payloads, recursive values and guard effects |
+| [List coverage](../tests/list_patterns.rs) and [execution](../tests/conformance/list_patterns.rs) | 3,072 combinations of flat and nested patterns compared with enumerated boolean lists, guards, rests, typed members and work limits |
 | [Reductions](../tests/conformance/reductions.rs) | Truth conversions, callback order and all 16 pairings of numeric element and start types on empty and nonempty inputs |
 | [Selection and sorting](../tests/conformance/ordering.rs) | Earliest tied keys, NaN and signed zero, stable ordering, callback order, compact ranges and 150 generated sequences |
 | [Iteration](../tests/conformance/traversal.rs) | Single-pass string cursors, direct and saved zipped rows, large ranges, input order, snapshots and name resolution |
@@ -97,7 +100,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Primitive conformance](../tests/conformance/primitives.rs) | Mixed arithmetic, 12,798 complex results, bytes, singleton narrowing, guard exits and runtime failures |
 | [Frontend](../tests/check.rs) | Package order, cycles, type errors, inference, narrowing, duplicate locations and expansion limits |
 | [Package diagnostics](../tests/packages.rs) and [linked execution](../tests/cli/dependencies.rs) | Cycles, import visibility, private names, host exports and source-independent execution |
-| [Package order](../tests/order.rs) | 64 permutations of 72 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
+| [Package order](../tests/order.rs) | 64 permutations of 73 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
 | [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |

@@ -2,6 +2,8 @@
 //! projections are wildcards. Processing paths lexicographically decides
 //! parent tags before any children, so two variants may reuse a slot.
 
+mod lengths;
+
 use super::*;
 use std::collections::BTreeSet;
 
@@ -160,6 +162,7 @@ impl Coverage {
     if let [test] = tests.as_slice()
       && test.path.is_empty()
       && test.choices == 0
+      && !matches!(test.case, Case::Length(_))
     {
       if !self.rows.is_empty() || !self.literals.insert(test.case.clone()) {
         return Ok(false);
@@ -189,7 +192,10 @@ impl Coverage {
     let mut example = Example::default();
     for (test, index) in witness {
       let mut cursor = &mut example;
-      for &i in &test.path {
+      for &step in &test.path {
+        let (Step::Field(i) | Step::Item(i)) = step else {
+          unreachable!("coverage uses absolute indexes")
+        };
         cursor = cursor.fields.entry(i).or_default();
       }
       cursor.choice = Some(index);
@@ -214,8 +220,8 @@ impl Coverage {
       Ok(())
     };
     charge(self.rows.len())?;
-    let mut pending = vec![(self.rows.clone(), candidate, Vec::new())];
-    while let Some((mut rows, candidate, mut witness)) = pending.pop() {
+    let mut pending = vec![(self.rows.clone(), candidate, Vec::new(), None)];
+    while let Some((mut rows, mut candidate, mut witness, lengths)) = pending.pop() {
       if rows.is_empty() {
         return Ok(Some(witness));
       }
@@ -229,11 +235,29 @@ impl Coverage {
         .unwrap()
         .clone();
       let path = &first.path;
+      if matches!(first.case, Case::Length(_)) {
+        // Schedule one length at a time. An early missing case can end the
+        // search without allocating every possible specialization.
+        let (len, through) = lengths.unwrap_or_else(|| lengths::bounds(&rows, &candidate, path));
+        if len < through {
+          charge(rows.len() + witness.len() + 1)?;
+          pending.push((
+            rows.clone(),
+            candidate.clone(),
+            witness.clone(),
+            Some((len + 1, through)),
+          ));
+        }
+        lengths::specialize(&mut rows, &mut candidate, path, len, &mut charge)?;
+        witness.push((first, len as usize));
+        pending.push((rows, candidate, witness, None));
+        continue;
+      }
       if let Ok(i) = candidate.binary_search_by(|test| test.path.cmp(path)) {
         // A fixed test restricts the search to its own value.
         specialize(&mut rows, path, Some(&candidate[i].case));
         charge(rows.len())?;
-        pending.push((rows, candidate, witness));
+        pending.push((rows, candidate, witness, None));
         continue;
       }
 
@@ -262,7 +286,7 @@ impl Coverage {
         }
         specialize(&mut rows, path, None);
         charge(rows.len())?;
-        pending.push((rows, candidate, witness));
+        pending.push((rows, candidate, witness, None));
         continue;
       }
 
@@ -274,7 +298,7 @@ impl Coverage {
         specialize(&mut branch, path, Some(case));
         let mut example = witness.clone();
         example.push((first.clone(), index));
-        pending.push((branch, candidate.clone(), example));
+        pending.push((branch, candidate.clone(), example, None));
       }
     }
     Ok(None)
@@ -283,7 +307,7 @@ impl Coverage {
 
 // A retained row either had no test for this field or consumed a
 // matching test. None selects a value distinct from all listed cases.
-fn specialize(rows: &mut Vec<Cursor>, path: &[u32], selected: Option<&Case>) {
+fn specialize(rows: &mut Vec<Cursor>, path: &[Step], selected: Option<&Case>) {
   rows.retain_mut(|row| {
     if row[0].path != path {
       return true;
@@ -343,6 +367,12 @@ impl Example {
           result.push_str(&format!("({})", parts.join(", ")));
         }
         result
+      }
+      Ty::List(elem) => {
+        let parts = (0..index)
+          .map(|i| field(i, elem, &[]))
+          .collect::<Result<Vec<_>>>()?;
+        format!("[{}]", parts.join(", "))
       }
       Ty::Tuple(types) => {
         let parts: Vec<_> = types

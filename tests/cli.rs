@@ -104,6 +104,11 @@ fn bundled_programs() {
       "south — 0 bytes (idle)\neast — invalid\n",
     ),
   );
+  both(
+    &root,
+    "routes.goo",
+    "home\nuser 梅\nnotes.md in root\nbuild.md in docs / howto\nno route\n",
+  );
   both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(
     &root,
@@ -338,6 +343,7 @@ fn library_and_rfc_tests() {
     "columns.goo",
     "leaderboard.goo",
     "traffic.goo",
+    "routes.goo",
     "invoice",
   ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));
@@ -369,6 +375,7 @@ fn readme_and_language_guide_examples() {
     "25 positive\n",
     "true true\nfalse true\n",
     "3 0 16\n",
+    "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",
     "7 10\n",
     "12 true\n",
     "Ticket { title: \"梨\", count: 3 }\nfirst = Option::Some(Ticket { title: \"梨\", count: 3 })\nOption::None\n",

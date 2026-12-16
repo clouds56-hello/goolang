@@ -629,3 +629,6 @@ mod ordering;
 
 #[path = "conformance/reductions.rs"]
 mod reductions;
+
+#[path = "conformance/list_patterns.rs"]
+mod list_patterns;

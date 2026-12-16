@@ -277,7 +277,7 @@ fn main() {
 }
 ```
 
-`match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. Tuples and structs can be unpacked directly or inside selected cases, as in `Option::Some((name, _)) => name`. A guard runs after binding the pattern. Parenthesize a struct literal immediately before a condition's opening brace.
+`match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. Tuples, structs and lists can be unpacked directly or inside selected cases, as in `Option::Some((name, _)) => name`. A guard runs after binding the pattern. Parenthesize a struct literal immediately before a condition's opening brace.
 
 Patterns can test individual fields. In `Option::Some((true, n))` the compiler checks for `Some`, tests the first tuple element and binds `n` to the second. A [complete example](../rfcs/0016-nested-matches.md) combines nested variants with struct patterns. In a union, `true: bool` selects a boolean member and tests its value. Use parentheses around the typed pattern to make a field selection clear, as in `Row { data: (n: int), .. }`.
 
@@ -286,6 +286,32 @@ Use `|` between alternatives in a match arm or conditional binding. For example,
 The first successful alternative supplies the bindings. If the guard fails, execution moves to the next arm. It never retries the other alternatives in that arm. The [alternatives guide](../rfcs/0027-pattern-alternatives.md) shows a guard shared across variants with different field orders.
 
 Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For integers, strings and other open sets of values, include a binding or `_` to cover the remaining inputs.
+
+### List patterns
+
+Use brackets to describe the required length and contents. An empty pattern `[]` accepts only an empty list. A pattern such as `[x]` requires exactly one element. One `..` can stand for any number of elements, including zero.
+
+```rust
+fn describe(xs: [i32]) -> str {
+  match xs {
+    [] => "empty",
+    [x] => f"only {x}",
+    [a, ..middle, b] => f"{a} to {b} with {middle.len()} between",
+  }
+}
+
+fn main() {
+  for xs in [[], [8], [2, 3], [4, 5, 6, 7]] {
+    println(describe(xs));
+  }
+}
+```
+
+The checker verifies that every length is covered and the program checks the length before reading any elements. A pattern can test nested values such as `[Option::Some(first), ..]`. For a list of booleans, `[true, ..]` and `[.., false]` together cover all singletons. They still miss `[]` and `[false, true]`.
+
+Use `..rest` to capture a list, `..mut rest` to allow local reassignment, or `..` to skip it without copying. A partial capture copies the selected elements. Repeatedly binding a shorter tail can be expensive, so use a `for` loop for a single pass. The [routes example](../examples/routes.goo) captures the folders between a prefix and a file name.
+
+Only an all-rest pattern like `[..items]` works in an ordinary `let` or loop binding. Use a [conditional binding](#conditional-bindings) when the length or contents might differ. Convert other iterables with `list(input)` before using a list pattern. [RFC 0038](../rfcs/0038-list-patterns.md) gives the full rules.
 
 ### Conditional bindings
 

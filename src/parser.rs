@@ -869,6 +869,49 @@ impl<'s> Parser<'s> {
     self.nested(Self::pattern_atom)
   }
 
+  fn list_pattern(&mut self) -> Result<PatternKind> {
+    self.expect("[")?;
+    let mut parts = ListPattern {
+      prefix: Vec::new(),
+      rest: None,
+      suffix: Vec::new(),
+    };
+    while !self.eat("]") {
+      let span = self.span();
+      if self.eat("..") {
+        if let Some(previous) = &parts.rest {
+          return Err(
+            span
+              .error("a list pattern can have only one `..`")
+              .previous(previous.span),
+          );
+        }
+        let binding = if matches!(self.text(), "," | "]") {
+          None
+        } else {
+          let mutable = self.eat("mut");
+          let name = self.ident().map_err(|_| {
+            self
+              .span()
+              .error("expected a rest binding name after `..`")
+              .help("Use `..items` to bind the rest or `..` to discard it.")
+          })?;
+          Some((name, mutable))
+        };
+        parts.rest = Some(PatternRest { span, binding });
+      } else if parts.rest.is_some() {
+        parts.suffix.push(self.pattern()?);
+      } else {
+        parts.prefix.push(self.pattern()?);
+      }
+      if self.eat("]") {
+        break;
+      }
+      self.expect(",")?;
+    }
+    Ok(PatternKind::List(Box::new(parts)))
+  }
+
   fn pattern_atom(&mut self) -> Result<Pattern> {
     let start = self.span();
     let kind = match self.token().clone() {
@@ -880,9 +923,10 @@ impl<'s> Parser<'s> {
         }
         PatternKind::Tuple(fields)
       }
+      Token::Text("[") => self.list_pattern()?,
       Token::Text("mut") => {
         self.pos += 1;
-        if self.text() == "(" {
+        if matches!(self.text(), "(" | "[") {
           return Err(
             start
               .error("put `mut` before each mutable name")
