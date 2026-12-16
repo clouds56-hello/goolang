@@ -318,6 +318,11 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 r = m.numbers(8, -2, -2)
 assert type(r) is range and r == range(8, -2, -2) and m.member(r, 6)
+first = m.literal()
+second = m.literal()
+assert type(first) is bytearray and first == b"goo" and first is not second
+first[0] = 71
+assert second == m.literal() == b"goo"
 label = m.label()
 gc.collect()
 assert type(label) is memoryview and label.tobytes() == b"bel"

@@ -19,11 +19,11 @@ impl Candidate<'_> {
 }
 
 impl Builder<'_, '_> {
-  pub(super) fn call(
+  pub(super) fn call<'e>(
     &mut self,
-    callee: &Expr,
+    callee: &'e Expr,
     args: &[Expr],
-    mut prefix: Option<Value>,
+    mut prefix: Option<&'e Expr>,
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
@@ -38,7 +38,7 @@ impl Builder<'_, '_> {
         if prefix.is_none()
           && (self.env.by_name.contains_key(&name.value) || Self::builtin(&name.value)) =>
       {
-        prefix = Some(self.expr(base, None)?);
+        prefix = Some(base);
         Some(name)
       }
       _ => None,
@@ -48,6 +48,7 @@ impl Builder<'_, '_> {
         return self.direct(name, ids, args, prefix, span);
       }
       if Self::builtin(&name.value) {
+        let prefix = prefix.map(|expr| self.expr(expr, None)).transpose()?;
         return self.builtin_call(&name.value, args, prefix, expected, span);
       }
       return Err(
@@ -56,7 +57,13 @@ impl Builder<'_, '_> {
           .error(format!("unknown function `{}`", name.value)),
       );
     }
-    let f = self.expr(callee, None)?;
+    // The first formal supplies context even when the callee is a
+    // function value. Run its code after the piped expression.
+    let (callee_code, f) = if prefix.is_some() {
+      self.region(|b| b.expr(callee, None))?
+    } else {
+      (vec![], self.expr(callee, None)?)
+    };
     let Ty::Function(params, ret) = &f.ty else {
       return Err(
         callee
@@ -67,9 +74,10 @@ impl Builder<'_, '_> {
     let argc = args.len() + usize::from(prefix.is_some());
     arity(span, argc, params.len())?;
     let mut regs = Vec::new();
-    if let Some(v) = prefix {
-      regs.push(self.coerce(v, Some(&params[0]), span)?.reg);
+    if let Some(expr) = prefix {
+      regs.push(self.expr(expr, Some(&params[0]))?.reg);
     }
+    self.code.extend(callee_code);
     for arg in args {
       regs.push(self.expr(arg, Some(&params[regs.len()]))?.reg);
     }
@@ -81,7 +89,7 @@ impl Builder<'_, '_> {
     name: &Ident,
     ids: &[usize],
     args: &[Expr],
-    prefix: Option<Value>,
+    prefix: Option<&Expr>,
     span: Span,
   ) -> Result<Value> {
     let argc = args.len() + usize::from(prefix.is_some());
@@ -104,13 +112,7 @@ impl Builder<'_, '_> {
     let hint = (candidates.len() == 1).then(|| &self.env.functions[candidates[0]].params);
     let mut values = Vec::new();
     let mut bound = Substitution::new();
-    if let Some(v) = prefix {
-      if let Some(params) = hint {
-        infer(&params[0], &v.ty, &mut bound);
-      }
-      values.push(v);
-    }
-    for arg in args {
+    for arg in prefix.into_iter().chain(args) {
       let formal = hint.map(|ts| &ts[values.len()]);
       let ty = formal
         .map(|t| substitute(t, &bound, arg.span))

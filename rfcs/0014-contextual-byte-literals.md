@@ -1,6 +1,6 @@
 # RFC 0014 · Contextual byte literals
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Primitive values](0009-python-primitives.md), [buffers and views](0011-ranges-and-buffers.md), [dispatch](0007-union-dispatch.md)
 
@@ -47,3 +47,7 @@ Unannotated literals keep their type. Direct calls remain unchanged except where
 ## Verification
 
 Run the guide on each target. Test named inputs, ambiguous and unique contexts, receiver forms, side effects, aggregate fields, unions, aliases, forward declarations, overloads and the two native host interfaces.
+
+## Decision and evidence
+
+Use the declared type to select editable literals. Keep existing variables and overload resolution predictable. [Sequence tests](../tests/conformance/sequences.rs) exercise the guide, aggregates, effect order and function values. The [Wasm](../tests/wasm.rs) and [Python](../tests/python.rs) suites check fresh allocation per call. The [packet example](../examples/sequences.goo) uses an annotated literal.

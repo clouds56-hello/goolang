@@ -84,6 +84,8 @@ Use `range(stop)`, `range(start, stop)` or `range(start, stop, step)` to pass a 
 
 Use `xs[start..end]` for a half-open slice of a list, string, byte string, byte array or view. Omitted bounds default to zero and the sequence length, so `xs[..]` spans the whole sequence. Bounds must satisfy `0 <= start <= end <= xs.len()`. String positions count Unicode scalars. A slice keeps the type of its input.
 
+`let mut data: bytearray = b"goo";` creates an editable array. With no expected type a byte literal yields `bytes`, including in `let mut data = b"goo";`. A known `bytearray` parameter accepts a literal with any of the three call forms `edit(b"goo")`, `b"goo".edit()` and `b"goo" |> edit`. When both types could apply, the literal defaults to `bytes`. See [RFC 0014](../rfcs/0014-contextual-byte-literals.md).
+
 `bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. Other bindings and closures keep the original.
 
 `memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for hexadecimal text. Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.

@@ -63,6 +63,8 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn tags() -> frozenset<str> { frozenset(inventory().keys()) }",
     "pub fn window() -> memoryview { memoryview(bytearray(RAW))[..] }",
     "pub fn steps() -> range { range(BASE, 0, -1) }",
+    r#"pub fn packet() -> bytearray { b"goo" |> edit }"#,
+    "fn edit(xs: bytearray) -> bytearray { xs.with_byte(0, BASE) }",
   ];
   let expected = artifacts(&Package::single(items.join("\n")));
   let mut seed = 0x1467_d31d_u32;

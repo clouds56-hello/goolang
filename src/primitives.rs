@@ -78,6 +78,14 @@ pub(crate) fn constructor(name: &str) -> Option<Kind> {
   })
 }
 
+pub(crate) fn byte_array_hint(expected: Option<&Ty>) -> bool {
+  match expected {
+    Some(Ty::ByteArray) => true,
+    Some(Ty::Union(ts)) => ts.contains(&Ty::ByteArray) && !ts.contains(&Ty::Bytes),
+    _ => false,
+  }
+}
+
 pub(crate) fn integer_hint(expected: Option<&Ty>) -> bool {
   match expected {
     Some(Ty::Int) => true,

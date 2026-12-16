@@ -542,3 +542,33 @@ fn range_and_buffer_type_errors() {
     assert!(e.message.contains(message), "{body}: {}", pkg.render(&e));
   }
 }
+
+#[test]
+fn annotations_distinguish_byte_literals_from_existing_byte_strings() {
+  for (body, message, help) in [
+    (
+      r#"let mut data = b"goo"; data[0] = 71;"#,
+      "requires a bytearray",
+      "let mut data: bytearray",
+    ),
+    (
+      r#"let x = b"goo"; let data: bytearray = x;"#,
+      "expected bytearray, found bytes",
+      "bytearray(value)",
+    ),
+    (
+      r#"let data: bytearray = b"goo"; data[0] = 71;"#,
+      "cannot assign to immutable",
+      "let mut",
+    ),
+  ] {
+    let package = Package::single(format!("fn main() {{ {body} }}"));
+    let err = package.check().unwrap_err();
+    assert!(err.message.contains(message), "{}", package.render(&err));
+    assert!(
+      err.help.as_deref().unwrap().contains(help),
+      "{}",
+      package.render(&err)
+    );
+  }
+}

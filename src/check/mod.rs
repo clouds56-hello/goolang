@@ -225,7 +225,11 @@ impl<'p, 'a> Builder<'p, 'a> {
       let tag = self.op(Op::Int(tag as i32));
       return Ok(self.value(target.clone(), Op::Pack(vec![tag, value.reg])));
     }
-    Err(span.error(format!("expected {target}, found {}", value.ty)))
+    let error = span.error(format!("expected {target}, found {}", value.ty));
+    if value.ty == Ty::Bytes && *target == Ty::ByteArray {
+      return Err(error.help("Use `bytearray(value)` to copy an existing byte string."));
+    }
+    Err(error)
   }
 
   /// Widening and the false arm of a type test can both move a member to
@@ -345,6 +349,10 @@ impl<'p, 'a> Builder<'p, 'a> {
     let span = expr.span;
     let value = match &expr.value {
       E::Int(n) => self.literal(integer(*n, expected, span)?),
+      E::Literal(v @ Constant::Bytes(_)) if primitives::byte_array_hint(expected) => {
+        let bytes = self.literal(v.clone());
+        self.build_buffer(bytes, true, span)?
+      }
       E::Literal(v) => self.literal(v.clone()),
       E::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
       E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
@@ -376,11 +384,10 @@ impl<'p, 'a> Builder<'p, 'a> {
         }
       }
       E::Binary(Binary::Pipe, lhs, rhs) => {
-        let value = self.expr(lhs, None)?;
         if let E::Call(callee, args) = &rhs.value {
-          self.call(callee, args, Some(value), expected, span)?
+          self.call(callee, args, Some(lhs), expected, span)?
         } else {
-          self.call(rhs, &[], Some(value), expected, span)?
+          self.call(rhs, &[], Some(lhs), expected, span)?
         }
       }
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span)?,

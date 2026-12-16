@@ -1,5 +1,5 @@
 fn main() {
-  let mut packet = bytearray(b"header:goo");
+  let mut packet: bytearray = b"header:goo";
   let saved = payload(packet);
   packet[7] = 71;
   println(saved.decode(), packet[7..].decode());
@@ -12,7 +12,7 @@ fn payload(packet: bytearray) -> memoryview {
 
 #[test]
 fn view_keeps_the_original_buffer() {
-  let mut packet = bytearray(b"header:goo");
+  let mut packet: bytearray = b"header:goo";
   let saved = payload(packet);
   packet[7] = 71;
   assert(saved.tobytes() == b"goo");

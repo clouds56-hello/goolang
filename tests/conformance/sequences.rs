@@ -125,3 +125,78 @@ fn invalid_sequence_operations_fail_on_both_targets() {
     }
   }
 }
+
+#[test]
+fn contextual_byte_literal_guide() {
+  let src = include_str!("../../rfcs/0014-contextual-byte-literals.md")
+    .split_once("```rust\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  expect(src, "goo Goo\nGoo Goo Goo\n");
+}
+
+#[test]
+fn expected_buffers_default_overloads_and_snapshots() {
+  expect(
+    r#"
+    type Buffer = bytearray;
+    struct Packet { raw: Buffer }
+    enum Value { Data(bytearray) }
+    multi fn kind(x: bytes) -> str { "bytes" }
+    multi fn kind(x: bytearray) -> str { "array" }
+    fn show(x: bytearray) -> str { kind(x) }
+    fn fresh() -> Buffer { b"a" }
+    fn main() {
+      let mut a: Buffer = b"";
+      a = b"a";
+      let old = a;
+      let saved: () => bytearray = () => a;
+      a[0] = 65;
+      println(a, old, saved(), fresh(), memoryview(b"").readonly, memoryview(a).readonly);
+      let xs: list<bytearray> = [b"\0", b"\xFF"];
+      let pair: (bytes, Buffer) = (b"a", b"b");
+      let d: dict<str, bytearray> = {"x": b"a"};
+      let packet = Packet { raw: b"abc" };
+      println(xs, kind(pair.0), kind(pair.1), d["x"], kind(packet.raw));
+      let v = Value::Data(b"goo");
+      println(match v { Value::Data(raw) => kind(raw) });
+      let both: bytes | bytearray = b"x";
+      let optional: bytearray | None = b"x";
+      println(both is bytes, optional is bytearray);
+      let letter: Buffer = if true { b"x" } else { b"y" };
+      println(letter, b"x" |> kind, b"x".kind(), kind(b"x"), show(b"x"));
+      let f: (bytearray) => str = show;
+      println(b"x" |> f, f(b"x"));
+    }
+    "#,
+    concat!(
+      "bytearray(b'A') bytearray(b'a') bytearray(b'a') bytearray(b'a') true false\n",
+      "[bytearray(b'\\x00'), bytearray(b'\\xff')] bytes array bytearray(b'a') array\n",
+      "array\ntrue true\nbytearray(b'x') bytes bytes bytes array\narray array\n",
+    ),
+  );
+}
+
+#[test]
+fn pipeline_context_preserves_effect_order() {
+  expect(
+    r#"
+    fn big(n: int) -> int { n }
+    fn len_of(xs: [int]) -> i32 { xs.len() }
+    fn copy(x: bytearray, y: i32) -> i32 { x[0] + y }
+    fn note(n: i32) -> i32 { print(n); n }
+    fn twice(f: (i32) => i32, x: i32) -> i32 { f(f(x)) }
+    fn main() {
+      println([] |> len_of, (1 << 40) |> big, 42.big(), (x => x + 1) |> twice(1));
+      let increment: (i32) => i32 = n => n + 1;
+      let mut action = increment;
+      println({ action = n => n + 2; note(1) } |> action);
+      println({ note(1); b"A" } |> { note(2); copy }(note(3)));
+    }
+    "#,
+    "0 1099511627776 42 3\n13\n12368\n",
+  );
+}

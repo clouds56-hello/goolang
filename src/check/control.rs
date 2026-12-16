@@ -53,6 +53,17 @@ impl Builder<'_, '_> {
         let Some(var) = self.vars.get(&name.value).cloned() else {
           return Err(name.span.error(format!("unknown local `{}`", name.value)));
         };
+        if matches!(stmt.value, StmtKind::AssignIndex(..)) && var.value.ty == Ty::Bytes {
+          return Err(
+            name
+              .span
+              .error("indexed assignment requires a bytearray, found bytes")
+              .help(format!(
+                "For a literal use `let mut {}: bytearray = b\"...\";`. For an existing value use `bytearray(value)`.",
+                name.value
+              )),
+          );
+        }
         if !var.mutable {
           return Err(
             name
