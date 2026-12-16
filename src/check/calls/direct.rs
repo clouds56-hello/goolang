@@ -11,6 +11,7 @@ struct Layout<'a> {
   formal: Cow<'a, [Ty]>,
   // The empty vector represents the ordinary positional calling convention.
   slots: Vec<usize>,
+  omitted: Vec<usize>,
 }
 
 impl Signature<'_> {
@@ -22,11 +23,20 @@ impl Signature<'_> {
     prefix: &[&Expr],
     named: &[(Ident, Expr)],
     span: Span,
-  ) -> Result<Vec<usize>> {
+  ) -> Result<(Vec<usize>, Vec<usize>)> {
     let count = prefix.len() + named.len();
-    if named.is_empty() || prefix.len() > self.params.len() {
-      arity(span, count, self.params.len())?;
-      return Ok(vec![]);
+    let total = self.params.len();
+    if named.is_empty() || prefix.len() > total {
+      if !self.accepts_count(count) {
+        if self.defaults.is_empty() {
+          arity(span, count, total)?;
+        }
+        return Err(span.error(format!(
+          "expected {} to {total} arguments, found {count}",
+          self.required()
+        )));
+      }
+      return Ok((vec![], (count..total).collect()));
     }
     let mut names: BTreeMap<_, _> = self
       .bindings
@@ -56,24 +66,34 @@ impl Signature<'_> {
       }
       slots.push(slot);
     }
-    if let Some(slot) = names.values().copied().filter(|&i| i >= prefix.len()).min() {
+    let mut omitted: Vec<_> = names.into_values().filter(|&i| i >= prefix.len()).collect();
+    omitted.sort_unstable();
+    if let Some(&slot) = omitted.first()
+      && slot < self.required()
+    {
       return Err(span.error(format!(
         "missing argument `{}` for `{}`",
         self.bindings[slot].value, callee.value
       )));
     }
-    Ok(if slots.is_sorted() { vec![] } else { slots })
+    let identity = slots.iter().copied().eq(0..count);
+    Ok((if identity { vec![] } else { slots }, omitted))
   }
 }
 
 impl<'a> Layout<'a> {
-  fn new(id: usize, sig: &'a Signature<'_>, slots: Vec<usize>) -> Self {
+  fn new(id: usize, sig: &'a Signature<'_>, slots: Vec<usize>, omitted: Vec<usize>) -> Self {
     let formal = if slots.is_empty() {
-      Cow::Borrowed(sig.params.as_slice())
+      Cow::Borrowed(&sig.params[..sig.params.len() - omitted.len()])
     } else {
       Cow::Owned(slots.iter().map(|&slot| sig.params[slot].clone()).collect())
     };
-    Self { id, formal, slots }
+    Self {
+      id,
+      formal,
+      slots,
+      omitted,
+    }
   }
 
   fn slot(&self, source: usize) -> usize {
@@ -91,7 +111,7 @@ impl Candidate<'_> {
   fn better_than(&self, other: &Self) -> bool {
     let a = &self.layout.formal;
     let b = &other.layout.formal;
-    covers(b, a) && !covers(a, b)
+    covers(b, a) && (!covers(a, b) || self.layout.omitted.len() < other.layout.omitted.len())
   }
 }
 
@@ -117,11 +137,11 @@ impl Builder<'_, '_> {
     let mut candidates = Vec::new();
     for &id in &ids {
       let sig = &self.env.functions[id];
-      if ids.len() > 1 && sig.params.len() != argc {
+      if ids.len() > 1 && !sig.accepts_count(argc) {
         continue;
       }
       match sig.argument_slots(name, &inputs, named, span) {
-        Ok(slots) => candidates.push(Layout::new(id, sig, slots)),
+        Ok((slots, omitted)) => candidates.push(Layout::new(id, sig, slots, omitted)),
         Err(err) if ids.len() == 1 => return Err(err),
         Err(_) => continue,
       }
@@ -130,7 +150,7 @@ impl Builder<'_, '_> {
       if let Some((label, _)) = named.first()
         && ids
           .iter()
-          .any(|&id| self.env.functions[id].params.len() == argc)
+          .any(|&id| self.env.functions[id].accepts_count(argc))
       {
         return Err(label.span.error(format!(
           "no overload of `{}` accepts these argument names",
@@ -159,6 +179,22 @@ impl Builder<'_, '_> {
           if a != &Ty::Never && !accepts(param, a, &mut bound) {
             continue 'candidate;
           }
+        }
+      }
+      for &slot in &layout.omitted {
+        let param = &sig.params[slot];
+        if param.has_param() && substitute(param, &bound, span)?.is_none() {
+          if ids.len() == 1 {
+            return Err(
+              span
+                .error(format!(
+                  "cannot infer the type of omitted argument `{}` for `{}`",
+                  sig.bindings[slot].value, name.value
+                ))
+                .help("Supply the argument or specify type arguments on the function."),
+            );
+          }
+          continue 'candidate;
         }
       }
       let Some(result) = substitute(&sig.result, &bound, span)? else {
@@ -203,11 +239,15 @@ impl Builder<'_, '_> {
         format_types(&actual, ", ")
       )));
     }
-    let mut regs = vec![0; argc];
+    let mut regs = vec![0; argc + selected.layout.omitted.len()];
     for (index, (value, ty)) in values.into_iter().zip(&selected.params).enumerate() {
       regs[selected.layout.slot(index)] = self.coerce(value, Some(ty), span)?.reg;
     }
-    Ok(self.value(selected.result.clone(), Op::Call(selected.layout.id, regs)))
+    let id = selected.layout.id;
+    for &slot in &selected.layout.omitted {
+      regs[slot] = self.default_value(id, slot, &regs);
+    }
+    Ok(self.value(selected.result.clone(), Op::Call(id, regs)))
   }
 
   fn arguments(

@@ -4,6 +4,9 @@
 use super::*;
 use crate::types::substitute;
 
+mod defaults;
+mod references;
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Derived {
   Equal,
@@ -14,6 +17,7 @@ pub(super) enum Derived {
 #[derive(Default)]
 pub(super) struct Generated {
   pub(super) functions: Vec<Function>,
+  defaults: BTreeMap<(usize, usize), defaults::Initializer>,
   helpers: BTreeMap<(Derived, Ty), usize>,
   pending: Vec<(Derived, usize)>,
 }

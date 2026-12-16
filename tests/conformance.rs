@@ -649,3 +649,6 @@ mod search;
 
 #[path = "conformance/named.rs"]
 mod named;
+
+#[path = "conformance/defaults.rs"]
+mod defaults;

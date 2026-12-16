@@ -65,7 +65,7 @@ fn permuting_declarations_preserves_every_artifact() {
       let values: [Value] = [1, "ab"];
       values |> map(v => weight(Reading::Present(Boxed { value: v })) + bonus) |> sum
     }"#,
-    "#[test] fn totals() { assert(total() == 15 && number(None) == MAG && computed() == LABEL.len()); }",
+    "#[test] fn totals() { assert(total() == 15 && number(None) == MAG && computed() == LABEL.len() && scaled() == 27); }",
     "#[test] fn even_zero() { assert(even(0)); }",
     "fn unused<T>(v: T) -> T { v }",
     "fn identity<T>(x: T) -> T { x }",
@@ -145,6 +145,9 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn compact(n: Count) -> int { range(n).reversed().sum(MAG) }",
     "pub fn aggregates(xs: [Count]) -> (bool, bool, int) { (any(xs), xs.all(), xs.sum(MAG)) }",
     "pub fn lookup(i: Count) -> Option<(str, Count)> { LABEL.zip(multiples()).reversed().get(i) }",
+    "fn adjusted(n: Count, bonus: Count = BASE, f: (Count) => Count = x => x + bonus) -> Count { f(n) }",
+    "pub fn scaled() -> Count { adjusted(total()) + adjusted(n: BASE, f: score_count) }",
+    "fn score_count(n: Count) -> Count { score(n) }",
     "fn compute<T, U>(input: T, change: (T) => U) -> U { change(input) }",
     "pub fn computed() -> Count { compute(change: x => score(x), input: LABEL) }",
     "pub fn recent() -> [(str, Count)] { LABEL.zip(multiples()).reversed() }",
@@ -216,7 +219,7 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[],
       &[
         "pub struct Boxed<T> { value: T }",
-        "pub fn new_box<T>(value: T) -> Boxed<T> { Boxed { value } }",
+        "pub fn new_box<T>(value: T, make: () => T = () => value) -> Boxed<T> { Boxed { value: make() } }",
         "pub const BASE: i32 = factor + 1;",
         "const factor: i32 = 40;",
         "#[test] fn private_test() { assert(false); }",
@@ -228,7 +231,7 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[("lib", "shared")],
       &[
         "use lib::{new_box as wrap, Boxed, BASE};",
-        "pub fn input() -> Boxed<i32> { wrap::<i32>(value()) }",
+        "pub fn input(n: i32 = value()) -> Boxed<i32> { wrap::<i32>(n) }",
         "fn value() -> i32 { BASE }",
       ],
     );
@@ -237,9 +240,9 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[("data", "shared")],
       &[
         "use data::Boxed as Input;",
-        "pub fn output(input: Input<i32>) -> i32 {
+        "pub fn output(input: Input<i32>, fallback: i32 = value(0)) -> i32 {
           match input {
-            Input { value: 0 | 1 } => 0,
+            Input { value: 0 | 1 } => fallback,
             Input { value: n } => value(n),
           }
         }",
@@ -332,5 +335,24 @@ fn redundant_argument_names_leave_every_artifact_unchanged() {
     for (i, (a, b)) in positional.iter().zip(build(call)).enumerate() {
       assert!(*a == b, "unexpected difference in artifact {i} for {call}");
     }
+  }
+}
+
+#[test]
+fn word_defaults_and_redundant_arguments_have_the_same_artifacts() {
+  let build = |arguments: &str| {
+    let source = format!(
+      "fn choose(x: i32, offset: i32 = 3, increment: bool = true) -> i32 {{
+        if increment {{ x + offset }} else {{ x }}
+      }}
+      pub fn example(v: i32) -> i32 {{ choose(v{arguments}) }}
+      fn main() {{ println(example(39)); }}
+      #[test] fn answer() {{ assert(example(39) == 42); }}"
+    );
+    artifacts(&Package::single(source), &["answer"])
+  };
+  let omitted = build("");
+  for (i, (a, b)) in omitted.iter().zip(build(", 3, true")).enumerate() {
+    assert!(*a == b, "unexpected difference in artifact {i}");
   }
 }

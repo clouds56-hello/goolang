@@ -23,8 +23,19 @@ pub struct Signature<'a> {
   pub generics: &'a [Ident],
   pub params: Vec<Ty>,
   pub bindings: Vec<&'a Ident>,
+  pub defaults: &'a [Expr],
   pub result: Ty,
   pub body: &'a Block,
+}
+
+impl Signature<'_> {
+  pub(crate) fn required(&self) -> usize {
+    self.params.len() - self.defaults.len()
+  }
+
+  pub(crate) fn accepts_count(&self, count: usize) -> bool {
+    (self.required()..=self.params.len()).contains(&count)
+  }
 }
 
 #[derive(Debug)]
@@ -311,9 +322,13 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           multi,
           generics,
           params,
+          defaults,
           result,
           body,
         } => {
+          if defaults.len() > params.len() {
+            return Err(item.name.span.error("more default values than parameters"));
+          }
           unique(params.iter().map(|(n, _)| n), "parameter")?;
           env.check_generics(generics)?;
           let signature = Signature {
@@ -326,6 +341,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
               .map(|(_, ty)| env.ty(ty, generics))
               .collect::<Result<_>>()?,
             bindings: params.iter().map(|(n, _)| n).collect(),
+            defaults,
             result: env.ty(result, generics)?,
             body,
           };

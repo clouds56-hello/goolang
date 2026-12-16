@@ -89,6 +89,10 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     const OFFSET: i32 = 1;
     pub const CONSTANT: i32 = OFFSET + 2;
     pub fn adjust(n: i32) -> i32 { helper(n) }
+    pub fn scale(n: i32, by: i32 = helper(1), extra: i32 = by + OFFSET) -> i32 {
+      n * by + extra
+    }
+    pub fn wrap<T>(n: T, make: () => T = () => n) -> Packet<T> { Packet { data: make() } }
     pub fn identity<T>(n: T) -> T { n }
     pub fn combine<T, U>(value: T, change: (T) => U) -> U { change(value) }
     pub struct Packet<T> { data: T }
@@ -130,6 +134,11 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       assert(s == Status::Ready(p) && Status::Empty != s);
       assert(copy::<Wrap<int>>(p) in [p]);
       assert(project(change: item => item.data, value: p) == n);
+      assert(pack(n: n) == p);
+      assert(pack::<int>(n, () => 3).data == 3n);
+      let OFFSET = 50;
+      assert(price(2) == 10 && 2.price(extra: OFFSET) == 56);
+      assert((2 |> price(by: 9)) == 28);
       assert(p.project(change: item => item.data) == n);
       assert((2 |> project::<i32, i32>(change: convert)) == 5);
       let rows = [Option::None, contents(packet: p)];
@@ -159,6 +168,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     use lib::{adjust as convert, CONSTANT as BONUS, identity as copy, Packet as Wrap,};
     use lib::State as Status;
     use lib::combine as project;
+    use lib::{scale as price, wrap as pack};
     use lib::{Checked as Outcome, result, payload as contents};
   ",
   );
@@ -196,7 +206,7 @@ fn linked_host_libraries_only_export_the_root_interface() {
     root,
     "dep/src/main.goo",
     r#"
-    pub fn add_two(n: i32) -> i32 { helper(n) }
+    pub fn add_two(n: i32, delta: i32 = helper(0)) -> i32 { n + delta }
     pub const OFFSET: i32 = 2;
     pub fn unused() -> i32 { 0 }
     fn helper(n: i32) -> i32 { n + OFFSET }

@@ -69,7 +69,7 @@ pub fn check(module: &Module) -> Result<Program> {
 
 fn lower(env: &Environment<'_>) -> Result<Program> {
   let mut functions = Vec::new();
-  let mut generated = Generated::default();
+  let mut generated = Generated::with_defaults(env)?;
   for sig in &env.functions {
     let mut b = Builder::new(env, &mut generated, sig.generics, Some(sig.result.clone()));
     for (name, ty) in sig.bindings.iter().zip(&sig.params) {

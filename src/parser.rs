@@ -129,6 +129,23 @@ impl<'s> Parser<'s> {
     Ok(result)
   }
 
+  fn reject_default(&self) -> Result<()> {
+    if self.text() == "=" {
+      return Err(
+        self
+          .span()
+          .error("only declared function parameters can have defaults"),
+      );
+    }
+    Ok(())
+  }
+
+  fn required_type(&mut self) -> Result<Type> {
+    let ty = self.ty()?;
+    self.reject_default()?;
+    Ok(ty)
+  }
+
   fn param(&mut self) -> Result<(Ident, Type)> {
     let name = self.ident()?;
     self.expect(":")?;
@@ -217,7 +234,21 @@ impl<'s> Parser<'s> {
       let name = self.ident()?;
       let generics = self.angle_list(Self::ident)?;
       self.expect("(")?;
-      let params = self.comma_list(")", Self::param)?;
+      let mut defaults = Vec::new();
+      let params = self.comma_list(")", |p| {
+        let (name, ty) = p.param()?;
+        if p.eat("=") {
+          defaults.push(p.expr()?);
+        } else if !defaults.is_empty() {
+          return Err(
+            name
+              .span
+              .error("a required parameter cannot follow a default parameter")
+              .help("Move this parameter before the defaults or give it a default value."),
+          );
+        }
+        Ok((name, ty))
+      })?;
       let result = if self.eat("->") {
         self.ty()?
       } else {
@@ -231,6 +262,7 @@ impl<'s> Parser<'s> {
           multi,
           generics,
           params,
+          defaults,
           result,
           body,
         },
@@ -250,10 +282,12 @@ impl<'s> Parser<'s> {
       let name = self.ident()?;
       let generics = self.angle_list(Self::ident)?;
       self.expect("{")?;
-      (
-        name,
-        ItemKind::Struct(generics, self.comma_list("}", Self::param)?),
-      )
+      let fields = self.comma_list("}", |p| {
+        let field = p.param()?;
+        p.reject_default()?;
+        Ok(field)
+      })?;
+      (name, ItemKind::Struct(generics, fields))
     } else if self.eat("enum") {
       let name = self.ident()?;
       let generics = self.angle_list(Self::ident)?;
@@ -261,7 +295,7 @@ impl<'s> Parser<'s> {
       let variants = self.comma_list("}", |p| {
         let variant = p.type_or_variant()?;
         let fields = if p.eat("(") {
-          p.comma_list(")", Self::ty)?
+          p.comma_list(")", Self::required_type)?
         } else {
           vec![]
         };
@@ -329,7 +363,7 @@ impl<'s> Parser<'s> {
       self.expect("]")?;
       TypeKind::List(Box::new(elem))
     } else if self.eat("(") {
-      let mut params = self.comma_list(")", Self::ty)?;
+      let mut params = self.comma_list(")", Self::required_type)?;
       if self.text() == "=>" && (!arm || self.return_type_before_arm()) {
         self.pos += 1;
         TypeKind::Function(params, Box::new(self.ty_before_arm(arm)?))
@@ -568,9 +602,16 @@ impl<'s> Parser<'s> {
     let mut named = Vec::new();
     while !self.eat(")") {
       // A double colon belongs to a variant path or type specialization.
-      if self.text().chars().next().is_some_and(is_ident_start)
-        && self.tokens[self.pos + 1].value.text() == ":"
-      {
+      let label = self.text().chars().next().is_some_and(is_ident_start);
+      if label && self.tokens[self.pos + 1].value.text() == "=" {
+        return Err(
+          self.tokens[self.pos + 1]
+            .span
+            .error("use `:` for a named argument")
+            .help("Use `=` to give a parameter a default in its declaration."),
+        );
+      }
+      if label && self.tokens[self.pos + 1].value.text() == ":" {
         let name = self.ident()?;
         self.expect(":")?;
         named.push((name, self.expr()?));
@@ -721,6 +762,7 @@ impl<'s> Parser<'s> {
         let params = self.comma_list(")", |p| {
           let name = p.ident()?;
           let ty = if p.eat(":") { Some(p.ty()?) } else { None };
+          p.reject_default()?;
           Ok((name, ty))
         })?;
         self.expect("=>")?;

@@ -13,16 +13,22 @@ pub(in crate::check) struct ArgumentHints<'a> {
   remaining: usize,
 }
 
+// A gap left for a default has no source expression and supplies no evidence.
+fn declaration_order(slots: &[usize], count: usize) -> Vec<usize> {
+  let mut sources: Vec<_> = (0..count).collect();
+  if !slots.is_empty() {
+    sources.sort_unstable_by_key(|&i| slots[i]);
+  }
+  sources
+}
+
 impl<'a> ArgumentHints<'a> {
   pub(in crate::check) fn new(
     inputs: &'a [&'a Expr],
     formal: &'a [Ty],
     slots: &'a [usize],
   ) -> Self {
-    let mut sources = vec![0; inputs.len()];
-    for (source, &slot) in slots.iter().enumerate() {
-      sources[slot] = source;
-    }
+    let sources = declaration_order(slots, inputs.len());
     Self {
       inputs,
       formal,
@@ -40,19 +46,22 @@ impl<'a> ArgumentHints<'a> {
     bound: &mut Substitution,
   ) {
     let end = self.slots[source];
-    if end <= self.next || self.remaining == 0 {
+    if self.remaining == 0 {
       return;
     }
     let mut preview = Preview::new(builder);
     preview.remaining = self.remaining;
     let scope = Scope::new();
-    for &other in &self.sources[self.next..end] {
+    while let Some(&other) = self.sources.get(self.next) {
+      if self.slots[other] >= end {
+        break;
+      }
+      self.next += 1;
       if other <= source {
         continue;
       }
       preview.argument_evidence(&self.formal[other], self.inputs[other], &scope, bound);
     }
-    self.next = end;
     self.remaining = preview.remaining;
   }
 }
@@ -116,13 +125,13 @@ impl Preview<'_, '_, '_> {
     let mut found = None;
     for &id in ids {
       let sig = &env.functions[id];
-      if sig.params.len() != count || !types.is_empty() && sig.generics.len() != types.len() {
+      if !sig.accepts_count(count) || !types.is_empty() && sig.generics.len() != types.len() {
         continue;
       }
-      if !named.is_empty() {
-        self.remaining = self.remaining.checked_sub(count)?;
+      if !named.is_empty() || count < sig.params.len() {
+        self.remaining = self.remaining.checked_sub(sig.params.len())?;
       }
-      let Ok(slots) = sig.argument_slots(name, &inputs, named, name.span) else {
+      let Ok((slots, _)) = sig.argument_slots(name, &inputs, named, name.span) else {
         continue;
       };
       if found.replace((sig, slots)).is_some() {
@@ -136,18 +145,10 @@ impl Preview<'_, '_, '_> {
     }
     let bound = if types.is_empty() {
       inputs.extend(named.iter().map(|(_, value)| value));
-      let ordered = if slots.is_empty() {
-        inputs
-      } else {
-        let mut ordered = inputs.clone();
-        for (source, slot) in slots.into_iter().enumerate() {
-          ordered[slot] = inputs[source];
-        }
-        ordered
-      };
       let mut bound = Substitution::new();
-      for (formal, arg) in sig.params.iter().zip(ordered) {
-        self.argument_evidence(formal, arg, locals, &mut bound);
+      for source in declaration_order(&slots, count) {
+        let slot = slots.get(source).copied().unwrap_or(source);
+        self.argument_evidence(&sig.params[slot], inputs[source], locals, &mut bound);
       }
       bound
     } else {

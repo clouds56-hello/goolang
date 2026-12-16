@@ -1,0 +1,18 @@
+fn entry(
+  i: i32,
+  prefix: str = f"#{i}",
+  render: (i32) => str = value => f"{prefix}/{value}",
+  score: i32 = i * 2,
+) -> (i32, str) {
+  (i, render(score))
+}
+
+pub fn entries(n: i32, start: i32 = 10, step: i32 = 2) -> [(i32, str)] {
+  range(n).map(j => entry(start + j * step))
+}
+
+pub fn recent(n: i32) -> [(i32, str)] { entries(n, step: 3) }
+
+fn buffer(data: bytearray = b"goo") -> bytearray { data }
+
+pub fn fresh() -> bytearray { buffer() }

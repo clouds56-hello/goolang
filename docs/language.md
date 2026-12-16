@@ -241,18 +241,26 @@ Give an argument its parameter name and a colon. Put any positional arguments fi
 fn main() {
   let edits = ["Draft", "Sketch", "Review", "Publish"];
   println(page(edits, count: 2, skip: 1));
-  println(edits.page(skip: 3, count: 1));
-  println(edits |> page(count: 1, skip: 0));
+  println(edits.page(skip: 3));
+  println(edits |> page(count: 1));
 }
 
-fn page<T>(items: [T], skip: i32, count: i32) -> [T] {
+fn page<T>(items: [T], skip: i32 = 0, count: i32 = items.len()) -> [T] {
   items.drop(skip).take(count)
 }
 ```
 
-Expressions run once each, from left to right. In the first call `count` runs before `skip`. Inside `page` the names always refer to the corresponding values. Supply each parameter once. A parameter spelled `_` can only take a positional argument.
+Expressions run once each, from left to right. In the first call `count` runs before `skip`. Inside `page` the names always refer to the corresponding values. Supply each required parameter exactly once. A parameter spelled `_` can only take a positional argument.
 
 Use labels on declared functions, including imports and overloads. An alias changes the function's local name and preserves its parameter names. On public functions, renaming a parameter can break callers using that label. Function values, built-ins and enum constructors take positional arguments. See [RFC 0043](../rfcs/0043-named-arguments.md) for callback inference and overload selection.
+
+### Default parameters
+
+Write `= expression` after a parameter's type to make it optional. Place all required parameters first. In the example above, `page(edits, count: 1)` starts at zero and `page(edits, skip: 3)` takes every remaining item. The [history example](../examples/history.goo) also keeps the original edit numbers.
+
+The caller evaluates the arguments it supplies, then fills any gaps from left to right. Each missing value is computed anew. A default can read earlier parameters and names in the package that declared the function. The caller's local names are outside that scope. A `return` or `?` in a default finishes just that initializer, using the parameter type as its result type.
+
+Only direct calls can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Calls from a host also supply every parameter. Generic arguments must follow from supplied values or explicit type arguments. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044-default-parameters.md).
 
 ### Operators
 

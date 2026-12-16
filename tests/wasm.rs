@@ -1161,3 +1161,43 @@ fn named_calls_inside_exports_preserve_positional_arguments_and_roots() {
     );
   }
 }
+
+#[test]
+fn default_initializers_keep_host_arity_and_allocate_independent_managed_values() {
+  let bytes = binary(include_str!("fixtures/defaults.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r##"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const data = p => Buffer.from(api.memory.buffer, p + 4, word(p))
+      assert.equal(api.entries.length, 3)
+      assert.equal(api.recent.length, 1)
+      const a = api.fresh()
+      const b = api.fresh()
+      assert.notEqual(a, b)
+      data(a)[1] = 65
+      const n = 20000
+      const rows = api.recent(n)
+      api.goo_collect()
+      assert.equal(data(a).toString(), "gAo")
+      assert.equal(data(b).toString(), "goo")
+      assert.equal(word(rows), n)
+      assert.equal(api.goo_live(), 2*n + 3)
+      for (let j = 0; j < n; j++) {
+        const row = word(rows + 4 + j*4)
+        const i = 10 + j*3
+        assert.equal(word(row), i)
+        assert.equal(data(word(row + 4)).toString(), "#" + i + "/" + 2*i)
+      }
+      for (const p of [a, b, rows]) api.goo_release(p)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "##,
+    );
+  }
+}

@@ -13,6 +13,8 @@ goo build examples/numbers --out-dir build/libs
 
 ## Call a library
 
+Supply every parameter in declaration order from the host. [Named arguments and default values](language.md#named-arguments) are resolved by the compiler at direct Goolang calls. To expose a shorter signature, export a wrapper that omits the desired arguments.
+
 The [numbers package](../examples/numbers/src/lib.goo) exports `gcd`, `is_prime`, `describe` and `SMALLEST_PRIME`. Its implementation can be shared by a JavaScript host and a CPython host. Run these commands from the repository root with CPython 3.14.
 
 ```sh

@@ -754,3 +754,29 @@ assert rows == [(i, f"{30 + i} row{i}") for i in range(20000)]
 "#,
   );
 }
+
+#[test]
+fn imported_defaults_keep_full_arity_and_allocate_new_values_for_every_call() {
+  check_import(
+    include_str!("fixtures/defaults.goo"),
+    r##"
+import gc
+
+assert m.entries(2, 5, 7) == [(5, "#5/10"), (12, "#12/24")]
+try:
+  m.entries(2)
+except TypeError:
+  pass
+else:
+  raise AssertionError("host calls must supply every argument")
+a = m.fresh()
+b = m.fresh()
+assert type(a) is bytearray and type(b) is bytearray and a is not b
+a[1] = 65
+rows = m.recent(20000)
+gc.collect()
+assert a == b"gAo" and b == b"goo"
+assert rows == [(i, f"#{i}/{2*i}") for i in range(10, 60010, 3)]
+"##,
+  );
+}

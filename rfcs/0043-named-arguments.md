@@ -63,7 +63,7 @@ Using `name = value` would resemble assignment. A colon follows the field syntax
 
 ## Compatibility
 
-Existing positional calls keep their meaning and binary layout. Renaming a parameter can affect callers that spell its name, so names in a public function are part of its source interface. Changing the local alias used to import a function leaves its parameter names alone. This RFC introduces no optional parameters or new keywords.
+Existing positional calls keep their meaning and binary layout. Renaming a parameter can affect callers that spell its name, so names in a public function are part of its source interface. Changing the local alias used to import a function leaves its parameter names alone. [RFC 0044](0044-default-parameters.md) extends these rules to allow omitted arguments on declarations with defaults.
 
 ## Verification
 
