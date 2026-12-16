@@ -6,7 +6,8 @@ fn add(n: i32) -> (i32) => i32 {
 
 fn main() {
   let step = add(4);
-  println(twice(34, step));
+  let twice_i32 = twice::<i32>;
+  println(twice_i32(34, step));
 
   let words = ["sun", "moon", "星"];
   for word in words.filter(w => w.len() < 4) {

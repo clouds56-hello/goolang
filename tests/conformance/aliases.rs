@@ -79,7 +79,7 @@ fn aliases_in_generic_functions_and_recursive_enums_preserve_parameter_order() {
       let items = Records::Node(("b", 2n), Records::Node(("a", 1n), end));
       let factor: Id<int> = 4;
       for key in ["a", "b", "z"] {
-        let value: Outcome<str, int> = apply(items, (n: int) => n * factor, key);
+        let value: Outcome<str, int> = apply(items, n => n * factor, key);
         match value {
           Outcome::Ok(n) => println(key, n),
           Outcome::Err(e) => println(key, e),

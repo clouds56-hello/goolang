@@ -563,3 +563,6 @@ mod conditions;
 
 #[path = "conformance/aliases.rs"]
 mod aliases;
+
+#[path = "conformance/specialization.rs"]
+mod specialization;

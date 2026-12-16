@@ -1,6 +1,6 @@
 # RFC 0019 · Explicit type arguments in expressions
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Generic data](0004-generic-data.md), [contextual literals](0014-contextual-byte-literals.md), [generic aliases](0018-generic-aliases.md)
 
@@ -60,3 +60,7 @@ Existing inferred calls retain their dispatch and evaluation order. Previously a
 ## Verification
 
 Run the guide and check generic function references, caller parameters, aliases, overloaded calls, empty collections, nested angle brackets, side effects, method and pipe forms, forward declarations, callback inference and erased output on both targets. Reject changes of type through a supposedly fixed parameter and ambiguous references.
+
+## Decision and evidence
+
+Choose `::<...>` in expressions to keep ordinary comparisons independent of declarations. The [type checks](../tests/specialization.rs) exercise diagnostics and compare explicit and inferred code byte for byte. The [execution suite](../tests/conformance/specialization.rs) covers aliases, higher-order calls, nested types, callback inference, effect order, typed constructors and recursive calls. The [closure example](../examples/closures.goo) stores a specialized generic function.

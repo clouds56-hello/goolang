@@ -19,6 +19,123 @@ impl Candidate<'_> {
 }
 
 impl Builder<'_, '_> {
+  pub(super) fn type_arguments(
+    &self,
+    name: &Ident,
+    args: &[Type],
+    slots: usize,
+  ) -> Result<Substitution> {
+    if args.len() != slots {
+      let noun = if slots == 1 { "argument" } else { "arguments" };
+      return Err(name.span.error(format!(
+        "`{}` expects {slots} type {noun}, found {}",
+        name.value,
+        args.len()
+      )));
+    }
+    let mut arguments = Substitution::new();
+    let mut size = TypeSize::default();
+    for (i, arg) in args.iter().enumerate() {
+      let ty = self.ty(arg)?;
+      size.include(&ty, arg.span)?;
+      arguments.insert(i, ty);
+    }
+    Ok(arguments)
+  }
+
+  fn function_targets(&self, name: &Ident, args: &[Type]) -> Result<(Vec<usize>, Substitution)> {
+    let ids = &self.env.by_name[&name.value];
+    if args.is_empty() {
+      return Ok((ids.clone(), Substitution::new()));
+    }
+    if let [id] = ids.as_slice() {
+      let slots = self.env.functions[*id].generics.len();
+      return Ok((ids.clone(), self.type_arguments(name, args, slots)?));
+    }
+    let ids: Vec<_> = ids
+      .iter()
+      .copied()
+      .filter(|&id| self.env.functions[id].generics.len() == args.len())
+      .collect();
+    if ids.is_empty() {
+      return Err(name.span.error(format!(
+        "no overload of `{}` takes {} type arguments",
+        name.value,
+        args.len()
+      )));
+    }
+    Ok((ids, self.type_arguments(name, args, args.len())?))
+  }
+
+  pub(super) fn function_value(&mut self, name: &Ident, args: &[Type]) -> Result<Value> {
+    if self.vars.contains_key(&name.value) || self.env.constants.contains_key(&name.value) {
+      return Err(
+        name
+          .span
+          .error("a local or constant cannot take type arguments"),
+      );
+    }
+    if !self.env.by_name.contains_key(&name.value) {
+      return Err(
+        name
+          .span
+          .error(format!("unknown function `{}`", name.value)),
+      );
+    }
+    let (ids, bound) = self.function_targets(name, args)?;
+    let sig = &self.env.functions[ids[0]];
+    if args.is_empty() && (ids.len() != 1 || !sig.generics.is_empty()) {
+      return Err(
+        name
+          .span
+          .error("use a direct call for an overloaded or generic function")
+          .help("Use `name::<Type>` to select one generic function as a value."),
+      );
+    }
+    if ids.len() != 1 {
+      return Err(
+        name
+          .span
+          .error(format!("ambiguous reference to `{}`", name.value))
+          .help("Use a call with value arguments to select the overload."),
+      );
+    }
+    let signature = Ty::function(sig.params.clone(), sig.result.clone());
+    let ty = substitute(&signature, &bound, name.span)?.ok_or_else(|| {
+      name
+        .span
+        .error("unresolved type arguments in function value")
+    })?;
+    Ok(self.value(ty, Op::Closure(ids[0], vec![])))
+  }
+
+  fn typed_collection(
+    &mut self,
+    name: &Ident,
+    types: &[Type],
+    args: &[Expr],
+    prefix: Option<&Expr>,
+    span: Span,
+  ) -> Result<Value> {
+    if !matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset") {
+      return Err(
+        name
+          .span
+          .error(format!("`{}` does not take type arguments", name.value)),
+      );
+    }
+    if args.len() + usize::from(prefix.is_some()) > 1 {
+      return Err(span.error(format!("{} takes zero or one argument", name.value)));
+    }
+    let bound = self.type_arguments(name, types, self.env.type_arity[&name.value])?;
+    let ty = substitute(&self.env.types[&name.value], &bound, span)?
+      .ok_or_else(|| span.error("unresolved type arguments in collection"))?;
+    ty.validate(false, span)?;
+    let input = prefix.or_else(|| args.first());
+    let value = self.construct_collection(&name.value, input, None, Some(&ty), span)?;
+    self.coerce(value, Some(&ty), span)
+  }
+
   pub(super) fn call<'e>(
     &mut self,
     callee: &'e Expr,
@@ -27,6 +144,10 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
+    let (callee, types) = match &callee.value {
+      ExprKind::Specialize(base, types) => (base.as_ref(), types.as_slice()),
+      _ => (callee, &[][..]),
+    };
     let name = match &callee.value {
       ExprKind::Var(name)
         if !self.vars.contains_key(&name.value)
@@ -44,10 +165,13 @@ impl Builder<'_, '_> {
       _ => None,
     };
     if let Some(name) = name {
-      if let Some(ids) = self.env.by_name.get(&name.value) {
-        return self.direct(name, ids, args, prefix, span);
+      if self.env.by_name.contains_key(&name.value) {
+        return self.direct(name, types, args, prefix, span);
       }
       if Self::builtin(&name.value) {
+        if !types.is_empty() {
+          return self.typed_collection(name, types, args, prefix, span);
+        }
         let prefix = prefix.map(|expr| self.expr(expr, None)).transpose()?;
         return self.builtin_call(&name.value, args, prefix, expected, span);
       }
@@ -55,6 +179,13 @@ impl Builder<'_, '_> {
         name
           .span
           .error(format!("unknown function `{}`", name.value)),
+      );
+    }
+    if !types.is_empty() {
+      return Err(
+        callee
+          .span
+          .error("a local or field cannot take type arguments"),
       );
     }
     // The first formal supplies context even when the callee is a
@@ -87,12 +218,13 @@ impl Builder<'_, '_> {
   fn direct(
     &mut self,
     name: &Ident,
-    ids: &[usize],
+    types: &[Type],
     args: &[Expr],
     prefix: Option<&Expr>,
     span: Span,
   ) -> Result<Value> {
     let argc = args.len() + usize::from(prefix.is_some());
+    let (ids, specified) = self.function_targets(name, types)?;
     let candidates = ids
       .iter()
       .copied()
@@ -111,15 +243,30 @@ impl Builder<'_, '_> {
     // literals. No candidate can influence checking of a competing call.
     let hint = (candidates.len() == 1).then(|| &self.env.functions[candidates[0]].params);
     let mut values = Vec::new();
-    let mut bound = Substitution::new();
+    let mut bound = specified.clone();
     for arg in prefix.into_iter().chain(args) {
       let formal = hint.map(|ts| &ts[values.len()]);
       let ty = formal
         .map(|t| substitute(t, &bound, arg.span))
         .transpose()?
         .flatten();
-      let value = self.expr(arg, ty.as_ref())?;
-      if let Some(t) = formal {
+      // Earlier arguments can fix all lambda inputs before the callback's
+      // result is known. Preserve that context and infer the result normally.
+      let value = if ty.is_none()
+        && let Some(Ty::Function(inputs, _)) = formal
+        && let ExprKind::Lambda(params, body) = &arg.value
+      {
+        let inputs = inputs
+          .iter()
+          .map(|t| substitute(t, &bound, arg.span))
+          .collect::<Result<Option<Vec<_>>>>()?;
+        self.lift(params, body, inputs.as_deref(), None, arg.span)?
+      } else {
+        self.expr(arg, ty.as_ref())?
+      };
+      if specified.is_empty()
+        && let Some(t) = formal
+      {
         infer(t, &value.ty, &mut bound);
       }
       values.push(value);
@@ -128,20 +275,31 @@ impl Builder<'_, '_> {
     let mut viable = Vec::new();
     'candidate: for id in candidates {
       let sig = &self.env.functions[id];
-      let mut bound = Substitution::new();
-      for (param, a) in sig.params.iter().zip(&actual) {
-        if a != &Ty::Never && !accepts(param, a, &mut bound) {
-          continue 'candidate;
+      let mut bound = specified.clone();
+      if specified.is_empty() {
+        for (param, a) in sig.params.iter().zip(&actual) {
+          if a != &Ty::Never && !accepts(param, a, &mut bound) {
+            continue 'candidate;
+          }
         }
       }
       let Some(result) = substitute(&sig.result, &bound, span)? else {
         continue;
       };
       let mut params = vec![];
-      for p in &sig.params {
+      for (p, a) in sig.params.iter().zip(&actual) {
         let Some(ty) = substitute(p, &bound, span)? else {
           continue 'candidate;
         };
+        // Explicit arguments may themselves refer to caller parameters.
+        // Those are fixed types here, never variables of this overload.
+        if !specified.is_empty()
+          && *a != Ty::Never
+          && ty != *a
+          && !matches!(&ty, Ty::Union(ts) if crate::types::fits_union(a, ts))
+        {
+          continue 'candidate;
+        }
         params.push(ty);
       }
       viable.push(Candidate {

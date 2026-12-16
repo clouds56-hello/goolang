@@ -2,35 +2,47 @@ use super::*;
 use crate::resolve::unique;
 use crate::types::{Substitution, infer, substitute};
 
-// A constructor has two sets of parameters. First express the original
-// definition's fields in the alias's parameters. Then infer those
-// parameters from the context and arguments of this particular call.
-fn constructor_types(template: &Ty, expected: Option<&Ty>) -> (Substitution, Substitution) {
-  let (Ty::Struct(_, args) | Ty::Enum(_, args)) = template else {
-    unreachable!()
-  };
-  let definition = args.iter().cloned().enumerate().collect();
-  let mut inferred = Substitution::new();
-  if template.has_param()
-    && let Some(hint) = expected
-    && !infer(template, hint, &mut inferred)
-  {
-    inferred.clear();
-  }
-  (definition, inferred)
-}
-
 fn constructed(template: &Ty, bindings: &Substitution, span: Span) -> Result<Ty> {
   let ty = substitute(template, bindings, span)?.ok_or_else(|| {
     span
       .error(format!("cannot infer all type arguments of {template}"))
-      .help("Add a type annotation on the binding or enclosing function.")
+      .help("Provide explicit type arguments with `::<...>` or add an annotation.")
   })?;
   ty.validate(false, span)?;
   Ok(ty)
 }
 
 impl Builder<'_, '_> {
+  // A constructor has two sets of parameters. First express the original
+  // definition's fields in the alias's parameters. Then infer those
+  // parameters from the context and arguments of this particular call.
+  fn constructor_types(
+    &self,
+    path: &TypePath,
+    template: &Ty,
+    expected: Option<&Ty>,
+  ) -> Result<(Substitution, Substitution)> {
+    let (Ty::Struct(_, args) | Ty::Enum(_, args)) = template else {
+      unreachable!()
+    };
+    let definition = args.iter().cloned().enumerate().collect();
+    if !path.args.is_empty() {
+      let slots = self.env.type_arity[&path.name.value];
+      return Ok((
+        definition,
+        self.type_arguments(&path.name, &path.args, slots)?,
+      ));
+    }
+    let mut inferred = Substitution::new();
+    if template.has_param()
+      && let Some(hint) = expected
+      && !infer(template, hint, &mut inferred)
+    {
+      inferred.clear();
+    }
+    Ok((definition, inferred))
+  }
+
   fn constructor_arg(
     &mut self,
     expr: &Expr,
@@ -95,13 +107,13 @@ impl Builder<'_, '_> {
 
   pub(super) fn variant(
     &mut self,
-    ty: &Ident,
+    path: &TypePath,
     variant: &Ident,
     args: &[Expr],
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
-    let (kind, index, types) = self.variant_info(ty, variant)?;
+    let (kind, index, types) = self.variant_info(&path.name, variant)?;
     if types.len() != args.len() {
       return Err(span.error(format!(
         "expected {} variant fields, found {}",
@@ -109,7 +121,7 @@ impl Builder<'_, '_> {
         args.len()
       )));
     }
-    let (definition_args, mut bound) = constructor_types(&kind, expected);
+    let (definition_args, mut bound) = self.constructor_types(path, &kind, expected)?;
     let mut fields = vec![self.op(Op::Int(index as i32))];
     for (arg, ty) in args.iter().zip(&types) {
       fields.push(self.constructor_arg(arg, ty, &definition_args, &mut bound)?);
@@ -119,15 +131,16 @@ impl Builder<'_, '_> {
 
   pub(super) fn record(
     &mut self,
-    name: &Ident,
+    path: &TypePath,
     fields: &[(Ident, Expr)],
     expected: Option<&Ty>,
   ) -> Result<Value> {
+    let name = &path.name;
     let Some(ty @ Ty::Struct(key, _)) = self.env.types.get(&name.value) else {
       return Err(name.span.error(format!("unknown struct `{}`", name.value)));
     };
     unique(fields.iter().map(|(n, _)| n), "field")?;
-    let (definition_args, mut bound) = constructor_types(ty, expected);
+    let (definition_args, mut bound) = self.constructor_types(path, ty, expected)?;
     let definition = &self.env.structs[key];
     let mut result = vec![None; definition.len()];
     // Evaluate in source order. Pack in the order defined by the struct.

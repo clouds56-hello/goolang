@@ -243,7 +243,7 @@ fn main() {
 fn add(n: i32) -> (i32) => i32 { x => x + n }
 ```
 
-A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `?` inside a lambda requires a known result type. A nongeneric function with a single signature may be passed by name. Call generic and overloaded functions inside a lambda to specialize them.
+A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `?` inside a lambda requires a known result type. A nongeneric function with a single signature may be passed by name. A generic function can be passed as `identity::<int>`. The number of explicit parameters must select one signature for a function value. An overloaded call can also use its value arguments to select a signature.
 
 | Call | Behavior |
 | --- | --- |
@@ -314,7 +314,11 @@ A generic alias abbreviates an existing type. `type Pair<T> = (T, T);` repeats o
 
 An alias can defer the choice of a concrete union member or key. For example, `type Maybe<T> = T | None;` makes `Maybe<int>` equivalent to `int | None`. After expansion, union members must be concrete and keys must be orderable scalars. This rules out a generic function parameter of type `Maybe<T>`. Use `Option<T>` for generic code with a missing value.
 
-Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Calls infer type arguments from the supplied values.
+Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Calls normally infer type arguments from the supplied values. Earlier arguments can determine a lambda's inputs while its result is inferred from its body.
+
+Use `::<...>` in expressions when the context leaves a parameter unknown or you want to choose the type explicitly. Write all parameters in declaration order. For example, `Option::<int>::None` and `dict::<str, int>()` work without annotations. A struct constructor such as `Pair::<int> { left: 1, right: 2 }` supplies context to its fields. Types in declarations keep ordinary angle brackets.
+
+`identity::<int>(3)`, `3.identity::<int>()` and `3 |> identity::<int>` make the same typed call. `let f = identity::<int>;` stores a function value. All these uses share the existing body. See the [explicit argument guide](../rfcs/0019-explicit-type-arguments.md) and the [closure example](../examples/closures.goo).
 
 ## Package tests
 

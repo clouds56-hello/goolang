@@ -287,17 +287,8 @@ impl<'p, 'a> Builder<'p, 'a> {
     if let Some(value) = self.env.constants.get(name) {
       return Ok(self.literal(value.clone()));
     }
-    if let Some(ids) = self.env.by_name.get(name) {
-      let sig = &self.env.functions[ids[0]];
-      if ids.len() != 1 || !sig.generics.is_empty() {
-        return Err(
-          ident
-            .span
-            .error("use a direct call for an overloaded or generic function"),
-        );
-      }
-      let ty = Ty::function(sig.params.clone(), sig.result.clone());
-      return Ok(self.value(ty, Op::Closure(ids[0], vec![])));
+    if self.env.by_name.contains_key(name) {
+      return self.function_value(ident, &[]);
     }
     Err(ident.span.error(format!("unknown name `{name}`")))
   }
@@ -357,6 +348,12 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
       E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
       E::Var(ident) => self.read(ident)?,
+      E::Specialize(base, types) => {
+        let E::Var(name) = &base.value else {
+          return Err(span.error("a specialized method needs a call"));
+        };
+        self.function_value(name, types)?
+      }
       E::Block(block)
         if matches!(expected, Some(Ty::Dict(..)))
           && block.stmts.is_empty()

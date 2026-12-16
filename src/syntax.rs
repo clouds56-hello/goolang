@@ -113,14 +113,21 @@ pub enum Binary {
 }
 
 #[derive(Clone, Debug)]
+pub struct TypePath {
+  pub name: Ident,
+  pub args: Vec<Type>,
+}
+
+#[derive(Clone, Debug)]
 pub enum ExprKind {
   Int(i64),
   Literal(goo_runtime::Scalar),
   Bool(bool),
   Str(String),
   Var(Ident),
-  Variant(Ident, Ident),
-  Record(Ident, Vec<(Ident, Expr)>),
+  Variant(TypePath, Ident),
+  Record(TypePath, Vec<(Ident, Expr)>),
+  Specialize(Box<Expr>, Vec<Type>),
   Tuple(Vec<Expr>),
   List(Vec<Expr>),
   Dict(Vec<(Expr, Expr)>),

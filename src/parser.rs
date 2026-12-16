@@ -152,6 +152,20 @@ impl<'s> Parser<'s> {
     Ok(args)
   }
 
+  // In expression position `::<` is unambiguous even when the name
+  // resolves to a declaration in a different file.
+  fn type_arguments(&mut self) -> Result<Vec<Type>> {
+    if self.text() == "::" && self.tokens[self.pos + 1].value.text() == "<" {
+      self.pos += 1;
+      if self.tokens[self.pos + 1].value.text().starts_with('>') {
+        return Err(self.span().error("expected at least one type argument"));
+      }
+      self.angle_list(Self::ty)
+    } else {
+      Ok(Vec::new())
+    }
+  }
+
   fn item(&mut self) -> Result<Item> {
     let test = self.eat("#");
     if test {
@@ -477,7 +491,14 @@ impl<'s> Parser<'s> {
             }
             _ => p.ident()?,
           };
-          ExprKind::Field(Box::new(lhs), field)
+          let access = ExprKind::Field(Box::new(lhs), field);
+          let span = p.since(start);
+          let args = p.type_arguments()?;
+          if args.is_empty() {
+            access
+          } else {
+            ExprKind::Specialize(Box::new(span.at(access)), args)
+          }
         } else if min_bp <= 7 && p.eat("is") {
           ExprKind::Is(Box::new(lhs), p.ty()?)
         } else {
@@ -607,10 +628,11 @@ impl<'s> Parser<'s> {
       }
       Token::Text(word) if word.chars().next().is_some_and(is_ident_start) => {
         let name = self.ident()?;
-        if free && self.eat("=>") {
+        let args = self.type_arguments()?;
+        if args.is_empty() && free && self.eat("=>") {
           ExprKind::Lambda(vec![(name, None)], Box::new(self.expr()?))
         } else if self.eat("::") {
-          ExprKind::Variant(name, self.type_or_variant()?)
+          ExprKind::Variant(TypePath { name, args }, self.type_or_variant()?)
         } else if free && self.eat("{") {
           let fields = self.comma_list("}", |p| {
             let name = p.ident()?;
@@ -621,9 +643,11 @@ impl<'s> Parser<'s> {
             };
             Ok((name, value))
           })?;
-          ExprKind::Record(name, fields)
-        } else {
+          ExprKind::Record(TypePath { name, args }, fields)
+        } else if args.is_empty() {
           ExprKind::Var(name)
+        } else {
+          ExprKind::Specialize(Box::new(name.span.at(ExprKind::Var(name))), args)
         }
       }
       _ => return Err(start.error("expected an expression")),
