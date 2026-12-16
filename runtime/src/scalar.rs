@@ -1,0 +1,344 @@
+//! Static operation signatures and pure scalar evaluation. The compiler
+//! uses these rules for constant folding. Wasm uses them for live values.
+
+mod convert;
+mod numbers;
+
+use Operation as Op;
+use Scalar as S;
+use num_bigint::BigInt;
+use std::cmp::Ordering;
+
+type Result<T> = std::result::Result<T, &'static str>;
+const TOO_LARGE: &str = "scalar value exceeds the resource limit";
+const ZERO: &str = "division by zero";
+pub(super) const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+macro_rules! opcodes {
+  ($name:ident { $($field:ident),+ $(,)? }) => {
+    #[repr(u8)]
+    #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum $name { $($field),+ }
+
+    impl $name {
+      fn decode(byte: u8) -> Option<Self> {
+        [$(Self::$field),+].get(usize::from(byte)).copied()
+      }
+    }
+  };
+}
+
+opcodes!(Kind {
+  I32,
+  Int,
+  Float,
+  Complex,
+  Bool,
+  Str,
+  Bytes,
+  NoneType,
+});
+
+opcodes!(Operation {
+  Add,
+  Sub,
+  Mul,
+  Div,
+  FloorDiv,
+  Rem,
+  Pow,
+  Shl,
+  Shr,
+  BitAnd,
+  BitOr,
+  BitXor,
+  Eq,
+  Ne,
+  Lt,
+  Le,
+  Gt,
+  Ge,
+  Neg,
+  Invert,
+  Abs,
+  ToI32,
+  ToInt,
+  ToFloat,
+  ToComplex,
+  ToBool,
+  ToStr,
+  ToBytes,
+  Real,
+  Imag,
+  Conjugate,
+  Encode,
+  Decode,
+  Hex,
+});
+
+impl Kind {
+  pub fn integer(self) -> bool {
+    matches!(self, Self::I32 | Self::Int)
+  }
+
+  pub fn real(self) -> bool {
+    self.integer() || self == Self::Float
+  }
+
+  pub fn numeric(self) -> bool {
+    self.real() || self == Self::Complex
+  }
+
+  pub fn default_value(self) -> Scalar {
+    match self {
+      Self::I32 => S::I32(0),
+      Self::Bool => S::Bool(false),
+      Self::Int => S::Int(0.into()),
+      Self::Float => S::float(0.0),
+      Self::Complex => S::complex(0.0, 0.0),
+      Self::Bytes => S::Bytes(Vec::new()),
+      Self::Str => S::Str(String::new()),
+      Self::NoneType => S::None,
+    }
+  }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Primitive {
+  pub op: Operation,
+  pub lhs: Kind,
+  pub rhs: Option<Kind>,
+}
+
+impl Primitive {
+  pub fn new(op: Operation, lhs: Kind, rhs: Option<Kind>) -> Self {
+    Self { op, lhs, rhs }
+  }
+
+  pub fn result(self) -> Option<Kind> {
+    use Kind::*;
+    use Operation::*;
+    let x = self.lhs;
+    let Some(y) = self.rhs else {
+      return Some(match self.op {
+        Neg if x.numeric() => x,
+        Invert if x.integer() => x,
+        Abs if x.integer() => Int,
+        Abs if x.numeric() => Float,
+        ToI32 if x.real() || matches!(x, Bool | Str | Bytes) => I32,
+        ToInt if x.real() || matches!(x, Bool | Str | Bytes) => Int,
+        ToFloat if x.real() || matches!(x, Bool | Str | Bytes) => Float,
+        ToComplex if x.numeric() || matches!(x, Bool | Str) => Complex,
+        ToBool => Bool,
+        ToStr => Str,
+        ToBytes if x.integer() || x == Bytes => Bytes,
+        Encode if x == Str => Bytes,
+        Decode | Hex if x == Bytes => Str,
+        Real | Imag if x == Complex => Float,
+        Conjugate if x == Complex => Complex,
+        _ => return None,
+      });
+    };
+    let real = x.real() && y.real();
+    let numbers = x.numeric() && y.numeric();
+    let integers = x.integer() && y.integer();
+    let promoted = match (x, y) {
+      (Complex, _) | (_, Complex) => Complex,
+      (Float, _) | (_, Float) => Float,
+      (I32, I32) => I32,
+      _ => Int,
+    };
+    Some(match self.op {
+      Eq | Ne if x == y || numbers => Bool,
+      Lt | Le | Gt | Ge if real || (x == y && matches!(x, Str | Bytes)) => Bool,
+      Add if x == y && matches!(x, Str | Bytes) => x,
+      Mul if matches!(x, Str | Bytes) && y.integer() => x,
+      Mul if matches!(y, Str | Bytes) && x.integer() => y,
+      Add | Sub | Mul if numbers => promoted,
+      Div if numbers => {
+        if promoted == Int {
+          Float
+        } else {
+          promoted
+        }
+      }
+      Rem if real => promoted,
+      FloorDiv if real => {
+        if integers {
+          Int
+        } else {
+          Float
+        }
+      }
+      Pow if integers => Int,
+      Shl | Shr | BitAnd | BitOr | BitXor if integers => promoted,
+      ToComplex if real => Complex,
+      _ => return None,
+    })
+  }
+
+  // One immediate operand keeps the runtime interface independent of
+  // the number of operations. The absent right operand is encoded as 255.
+  pub fn encode(self) -> u32 {
+    u32::from_le_bytes([
+      self.op as u8,
+      self.lhs as u8,
+      self.rhs.map_or(255, |k| k as u8),
+      0,
+    ])
+  }
+
+  pub fn decode(word: u32) -> Option<Self> {
+    let [op, a, b, _] = word.to_le_bytes();
+    Some(Self::new(
+      Operation::decode(op)?,
+      Kind::decode(a)?,
+      if b == 255 {
+        None
+      } else {
+        Some(Kind::decode(b)?)
+      },
+    ))
+  }
+}
+
+// Float bits distinguish the signs of zero and allow deterministic constant
+// interning. Language equality is implemented by compare, separately.
+#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Scalar {
+  I32(i32),
+  Int(#[cfg_attr(not(target_arch = "wasm32"), serde(serialize_with = "decimal"))] BigInt),
+  Float(u64),
+  Complex(u64, u64),
+  Bool(bool),
+  Str(String),
+  Bytes(Vec<u8>),
+  None,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn decimal<S: serde::Serializer>(
+  n: &BigInt,
+  serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+  serializer.collect_str(n)
+}
+
+impl Scalar {
+  pub fn float(f: f64) -> Self {
+    Self::Float(f.to_bits())
+  }
+
+  pub fn complex(re: f64, im: f64) -> Self {
+    Self::Complex(re.to_bits(), im.to_bits())
+  }
+
+  pub fn kind(&self) -> Kind {
+    match self {
+      Self::I32(_) => Kind::I32,
+      Self::Int(_) => Kind::Int,
+      Self::Float(_) => Kind::Float,
+      Self::Complex(..) => Kind::Complex,
+      Self::Bool(_) => Kind::Bool,
+      Self::Str(_) => Kind::Str,
+      Self::Bytes(_) => Kind::Bytes,
+      Self::None => Kind::NoneType,
+    }
+  }
+
+  pub fn parse_int(digits: &str, radix: u32) -> Option<Self> {
+    BigInt::parse_bytes(digits.as_bytes(), radix).map(Self::Int)
+  }
+
+  /// Static storage in Wasm linear memory, also used for computed values.
+  /// Variable-sized data has a four-byte length prefix. Binary64 components
+  /// use the IEEE little-endian representation without a length prefix.
+  pub fn storage(&self) -> Option<Vec<u8>> {
+    fn prefixed(bytes: &[u8]) -> Vec<u8> {
+      let mut data = Vec::with_capacity(4 + bytes.len());
+      data.extend((bytes.len() as u32).to_le_bytes());
+      data.extend(bytes);
+      data
+    }
+    Some(match self {
+      S::Int(n) => prefixed(&n.to_signed_bytes_le()),
+      S::Float(bits) => bits.to_le_bytes().to_vec(),
+      S::Complex(a, b) => [a.to_le_bytes(), b.to_le_bytes()].concat(),
+      S::Str(text) => prefixed(text.as_bytes()),
+      S::Bytes(bytes) => prefixed(bytes),
+      _ => return None,
+    })
+  }
+
+  pub fn size(&self) -> usize {
+    match self {
+      S::Int(n) => n.bits().div_ceil(8) as usize,
+      S::Bytes(b) => b.len(),
+      S::Str(s) => s.len(),
+      _ => 0,
+    }
+  }
+
+  pub fn apply(self, op: Operation, other: Option<Self>) -> Result<Self> {
+    let kind = Primitive::new(op, self.kind(), other.as_ref().map(Self::kind))
+      .result()
+      .ok_or("invalid scalar operands")?;
+    let value = if let Some(b) = other {
+      self.binary(op, b, kind)?
+    } else {
+      self.unary(op)?
+    };
+    debug_assert_eq!(value.kind(), kind);
+    if value.size() > MAX_BYTES {
+      return Err(TOO_LARGE);
+    }
+    Ok(value)
+  }
+
+  fn binary(self, op: Operation, other: Self, kind: Kind) -> Result<Self> {
+    use Operation::*;
+    if kind == Kind::Bool {
+      let order = self.compare(&other);
+      return Ok(Self::Bool(match op {
+        Eq => order == Some(Ordering::Equal),
+        Ne => order != Some(Ordering::Equal),
+        Lt => order.is_some_and(Ordering::is_lt),
+        Gt => order.is_some_and(Ordering::is_gt),
+        Le => order.is_some_and(Ordering::is_le),
+        Ge => order.is_some_and(Ordering::is_ge),
+        _ => unreachable!(),
+      }));
+    }
+    if op == ToComplex {
+      return Ok(S::complex(self.as_float()?, other.as_float()?));
+    }
+    match (kind, self, other) {
+      (Kind::Str, S::Str(a), S::Str(b)) => Ok(S::Str(a + &b)),
+      (Kind::Bytes, S::Bytes(mut a), S::Bytes(b)) => {
+        a.extend(b);
+        Ok(S::Bytes(a))
+      }
+      (Kind::Str | Kind::Bytes, a, b) => {
+        let (value, count) = if a.kind().integer() { (b, a) } else { (a, b) };
+        let times = count.repeat_count(value.size())?;
+        Ok(match value {
+          S::Str(s) => S::Str(s.repeat(times)),
+          S::Bytes(b) => S::Bytes(b.repeat(times)),
+          _ => unreachable!(),
+        })
+      }
+      (Kind::I32, S::I32(a), S::I32(b)) => numbers::fixed(a, op, b),
+      (Kind::Complex, a, b) => numbers::complex(a.parts()?, op, b.parts()?),
+      (Kind::Float, a, b) if !a.kind().integer() || !b.kind().integer() => {
+        numbers::real(a.as_float()?, op, b.as_float()?)
+      }
+      (_, a, b) => numbers::integer(a.into_int()?, op, b.into_int()?),
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests;

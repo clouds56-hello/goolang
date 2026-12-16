@@ -14,3 +14,8 @@ pub const HOST_FUNCTIONS: &[&str] = &[
   "goo_live",
   "goo_release",
 ];
+
+#[cfg(all(target_arch = "wasm32", feature = "primitives"))]
+mod evaluate;
+mod scalar;
+pub use scalar::{Kind, Operation, Primitive, Scalar};

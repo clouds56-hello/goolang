@@ -65,7 +65,7 @@ impl Layout {
     }
     // Function index zero is reserved for fd_write when present.
     let wasi = needed.contains(&Helper::Write);
-    let mut runtime = managed::runtime(wasi)?;
+    let mut runtime = managed::runtime(wasi, false)?;
     let mut index = u32::from(wasi) + runtime.functions.len();
     // Rust's allocator owns the original memory and any pages it grows.
     // Reserve extra pages between the two for immutable package literals.

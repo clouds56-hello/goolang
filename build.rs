@@ -15,31 +15,54 @@ fn main() {
   let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("runtime");
   let root = env::var("CARGO_MANIFEST_DIR").unwrap();
   let cargo = env::var_os("CARGO").unwrap();
-  let status = Command::new(cargo)
-    .args([
-      "rustc",
-      "--locked",
-      "--offline",
-      "--profile",
-      "runtime",
-      "--package",
-      "goo-runtime",
-      "--lib",
-      "--target",
-      "wasm32-unknown-unknown",
-      "--crate-type",
-      "cdylib",
-      "--target-dir",
-    ])
-    .arg(&output)
-    .env(
-      "CARGO_ENCODED_RUSTFLAGS",
-      format!("--remap-path-prefix={root}=."),
+  // Panic location strings can otherwise include paths from the developer's
+  // machine even when the Wasm symbol table has been stripped.
+  let mut flags = Vec::new();
+  for (key, alias) in [
+    ("HOME", "~"),
+    ("USERPROFILE", "~"),
+    ("CARGO_HOME", "cargo"),
+    ("RUSTUP_HOME", "rustup"),
+  ] {
+    if let Ok(path) = env::var(key) {
+      flags.push(format!("--remap-path-prefix={path}={alias}"));
+    }
+  }
+  flags.push(format!("--remap-path-prefix={root}=."));
+  let flags = flags.join("\x1f");
+  // Keep the small collector-only binary for programs that never call
+  // the arbitrary-precision and conversion routines.
+  for (file, features) in [("core.wasm", ""), ("values.wasm", "primitives")] {
+    let status = Command::new(&cargo)
+      .args([
+        "rustc",
+        "--locked",
+        "--offline",
+        "--profile",
+        "runtime",
+        "--package",
+        "goo-runtime",
+        "--lib",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--crate-type",
+        "cdylib",
+        "--features",
+        features,
+        "--target-dir",
+      ])
+      .arg(&output)
+      .env("CARGO_ENCODED_RUSTFLAGS", &flags)
+      .status()
+      .expect("failed to start the runtime build");
+    assert!(
+      status.success(),
+      "could not build the Goolang runtime. Install the wasm32-unknown-unknown Rust target with rustup target add wasm32-unknown-unknown"
+    );
+    std::fs::copy(
+      output.join("wasm32-unknown-unknown/runtime/goo_runtime.wasm"),
+      output.join(file),
     )
-    .status()
-    .expect("failed to start the runtime build");
-  assert!(
-    status.success(),
-    "could not build the Goolang runtime. Install the wasm32-unknown-unknown Rust target with rustup target add wasm32-unknown-unknown"
-  );
+    .expect("failed to embed the Goolang runtime");
+  }
 }

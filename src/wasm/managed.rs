@@ -9,10 +9,8 @@ use wasm_encoder::{
 };
 use wasmparser::{Parser, Payload};
 
-const MODULE: &[u8] = include_bytes!(concat!(
-  env!("OUT_DIR"),
-  "/runtime/wasm32-unknown-unknown/runtime/goo_runtime.wasm"
-));
+const CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime/core.wasm"));
+const VALUES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime/values.wasm"));
 
 #[derive(Clone, Default)]
 pub(super) struct Runtime {
@@ -38,19 +36,39 @@ impl Reencode for Relocate {
   }
 }
 
-pub(super) fn runtime(wasi: bool) -> Result<Runtime, String> {
-  static CACHE: [OnceLock<Result<Runtime, String>>; 2] = [const { OnceLock::new() }; 2];
-  CACHE[usize::from(wasi)]
-    .get_or_init(|| link(wasi).map_err(|e| format!("cannot link the Goolang runtime: {e}")))
+pub(super) fn runtime(wasi: bool, primitives: bool) -> Result<Runtime, String> {
+  static CACHE: [OnceLock<Result<Runtime, String>>; 4] = [const { OnceLock::new() }; 4];
+  CACHE[usize::from(wasi) + 2 * usize::from(primitives)]
+    .get_or_init(|| {
+      link(wasi, primitives).map_err(|e| format!("cannot link the Goolang runtime: {e}"))
+    })
     .clone()
 }
 
-fn link(wasi: bool) -> Result<Runtime, Box<dyn Error>> {
+fn link(wasi: bool, primitives: bool) -> Result<Runtime, Box<dyn Error>> {
   let mut result = Runtime::default();
   let mut relocate = Relocate(u32::from(wasi));
-  for payload in Parser::new(0).parse_all(MODULE) {
+  let module = if primitives { VALUES } else { CORE };
+  for payload in Parser::new(0).parse_all(module) {
     match payload? {
       Payload::TypeSection(reader) => relocate.parse_type_section(&mut result.types, reader)?,
+      Payload::ImportSection(reader) => {
+        // Materialize the runtime's load intrinsic as the first internal
+        // function. This preserves the indices of all following functions
+        // and leaves the finished module independent of a numeric host.
+        for import in reader.into_imports() {
+          let import = import?;
+          let ("goo", "goo_read_word", wasmparser::TypeRef::Func(ty)) =
+            (import.module, import.name, import.ty)
+          else {
+            return Err("unexpected embedded runtime import".into());
+          };
+          let mut body = Function::new([]);
+          body.instructions().local_get(0).i32_load(super::WORD).end();
+          result.functions.function(ty);
+          result.code.function(&body);
+        }
+      }
       Payload::FunctionSection(reader) => {
         relocate.parse_function_section(&mut result.functions, reader)?
       }
@@ -98,5 +116,22 @@ fn link(wasi: bool) -> Result<Runtime, Box<dyn Error>> {
       return Err(format!("missing function {name}").into());
     }
   }
+  if primitives && !result.symbols.contains_key("gc_eval") {
+    return Err("missing primitive evaluator".into());
+  }
   Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+  #[test]
+  fn runtime_variants_support_both_import_layouts() {
+    for values in [false, true] {
+      for wasi in [false, true] {
+        let module = super::runtime(wasi, values).unwrap();
+        assert_eq!(module.functions.len(), module.code.len());
+        assert_eq!(module.symbols.contains_key("gc_eval"), values);
+      }
+    }
+  }
 }

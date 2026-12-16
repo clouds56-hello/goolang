@@ -1,0 +1,259 @@
+use super::{BigInt, MAX_BYTES, Op, Result, S, TOO_LARGE};
+use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
+use std::fmt::Write;
+
+const INVALID_NUMBER: &str = "invalid numeric conversion";
+
+impl S {
+  pub(super) fn unary(self, op: Op) -> Result<Self> {
+    use Op::*;
+    Ok(match (op, self) {
+      (Neg, S::I32(v)) => S::I32(v.wrapping_neg()),
+      (Neg, S::Int(v)) => S::Int(-v),
+      (Neg, S::Float(v)) => S::float(-f64::from_bits(v)),
+      (Neg, S::Complex(r, i)) => S::complex(-f64::from_bits(r), -f64::from_bits(i)),
+      (Invert, S::I32(v)) => S::I32(!v),
+      (Invert, S::Int(v)) => S::Int(!v),
+      (Abs, S::Float(v)) => S::float(f64::from_bits(v).abs()),
+      (Abs, S::Complex(r, i)) => S::float(f64::from_bits(r).hypot(f64::from_bits(i))),
+      (Abs, v) => S::Int(v.into_int()?.abs()),
+      (ToI32, v) => S::I32(
+        v.into_int()?
+          .to_i32()
+          .ok_or("integer outside the i32 range")?,
+      ),
+      (ToInt, v) => S::Int(v.into_int()?),
+      (ToFloat, v) => S::float(v.as_float()?),
+      (ToComplex, S::Str(s)) => parse_complex(&s)?,
+      (ToComplex, v @ S::Complex(..)) => v,
+      (ToComplex, v) => S::complex(v.as_float()?, 0.0),
+      (ToBool, v) => S::Bool(v.truth()),
+      (ToStr, v) => S::Str(v.display()),
+      (ToBytes, v @ S::Bytes(_)) => v,
+      (ToBytes, v) => {
+        let n = v
+          .into_int()?
+          .to_usize()
+          .filter(|n| *n <= MAX_BYTES)
+          .ok_or("invalid byte count")?;
+        S::Bytes(vec![0; n])
+      }
+      (Real, S::Complex(r, _)) => S::Float(r),
+      (Imag, S::Complex(_, i)) => S::Float(i),
+      (Conjugate, S::Complex(r, i)) => S::complex(f64::from_bits(r), -f64::from_bits(i)),
+      (Encode, S::Str(s)) => S::Bytes(s.into_bytes()),
+      (Decode, S::Bytes(b)) => S::Str(String::from_utf8(b).map_err(|_| "invalid UTF-8")?),
+      (Hex, S::Bytes(b)) => {
+        let mut hex = String::with_capacity(2 * b.len());
+        for byte in b {
+          write!(hex, "{byte:02x}").unwrap();
+        }
+        S::Str(hex)
+      }
+      _ => return Err("invalid scalar conversion"),
+    })
+  }
+
+  pub(super) fn into_int(self) -> Result<BigInt> {
+    Ok(match self {
+      S::Int(v) => v,
+      S::I32(v) => v.into(),
+      S::Bool(v) => u8::from(v).into(),
+      S::Float(v) => BigInt::from_f64(f64::from_bits(v)).ok_or(INVALID_NUMBER)?,
+      S::Str(s) => clean(&s)?.parse().map_err(|_| INVALID_NUMBER)?,
+      S::Bytes(b) => clean(ascii(&b)?)?.parse().map_err(|_| INVALID_NUMBER)?,
+      _ => return Err(INVALID_NUMBER),
+    })
+  }
+
+  pub(super) fn as_float(&self) -> Result<f64> {
+    Ok(match self {
+      S::Float(v) => f64::from_bits(*v),
+      S::Int(v) => v
+        .to_f64()
+        .filter(|n| n.is_finite())
+        .ok_or("integer too large for float")?,
+      S::I32(v) => f64::from(*v),
+      S::Bool(v) => f64::from(*v),
+      S::Str(s) => parse_real(s)?,
+      S::Bytes(b) => parse_real(ascii(b)?)?,
+      _ => return Err(INVALID_NUMBER),
+    })
+  }
+
+  pub(super) fn parts(&self) -> Result<(f64, f64)> {
+    match self {
+      S::Complex(r, i) => Ok((f64::from_bits(*r), f64::from_bits(*i))),
+      _ => Ok((self.as_float()?, 0.0)),
+    }
+  }
+
+  fn truth(&self) -> bool {
+    match self {
+      S::I32(i) => *i != 0,
+      S::Int(i) => !i.is_zero(),
+      S::Bool(b) => *b,
+      S::Float(n) => f64::from_bits(*n) != 0.0,
+      S::Complex(r, i) => f64::from_bits(*r) != 0.0 || f64::from_bits(*i) != 0.0,
+      S::Bytes(b) => !b.is_empty(),
+      S::Str(s) => !s.is_empty(),
+      S::None => false,
+    }
+  }
+
+  pub(super) fn repeat_count(self, size: usize) -> Result<usize> {
+    let count = self.into_int()?;
+    if count.is_negative() || size == 0 {
+      return Ok(0);
+    }
+    count
+      .to_usize()
+      .filter(|n| *n <= MAX_BYTES / size)
+      .ok_or(TOO_LARGE)
+  }
+
+  pub fn display(&self) -> String {
+    match self {
+      S::Int(n) => n.to_string(),
+      S::I32(n) => n.to_string(),
+      S::Bool(b) => b.to_string(),
+      S::Str(s) => s.clone(),
+      S::Bytes(b) => bytes_text(b),
+      S::None => "None".into(),
+      S::Float(v) => real_text(f64::from_bits(*v), false),
+      S::Complex(r, i) => {
+        let re = f64::from_bits(*r);
+        let im = f64::from_bits(*i);
+        if *r == 0 {
+          format!("{}j", real_text(im, true))
+        } else {
+          let sign = if im.is_sign_negative() && !im.is_nan() {
+            '-'
+          } else {
+            '+'
+          };
+          format!(
+            "({}{}{}j)",
+            real_text(re, true),
+            sign,
+            real_text(im.abs(), true)
+          )
+        }
+      }
+    }
+  }
+}
+
+fn ascii(b: &[u8]) -> Result<&str> {
+  if !b.is_ascii() {
+    return Err(INVALID_NUMBER);
+  }
+  std::str::from_utf8(b).map_err(|_| INVALID_NUMBER)
+}
+
+fn clean(s: &str) -> Result<String> {
+  let s = s.trim();
+  let bytes = s.as_bytes();
+  for (i, &byte) in bytes.iter().enumerate() {
+    if byte == b'_'
+      && (i == 0
+        || !bytes[i - 1].is_ascii_digit()
+        || !bytes.get(i + 1).is_some_and(u8::is_ascii_digit))
+    {
+      return Err(INVALID_NUMBER);
+    }
+  }
+  Ok(s.replace('_', ""))
+}
+
+fn parse_real(s: &str) -> Result<f64> {
+  clean(s)?.parse().map_err(|_| INVALID_NUMBER)
+}
+
+fn parse_complex(s: &str) -> Result<S> {
+  let s = s.trim();
+  let s = s
+    .strip_prefix('(')
+    .and_then(|v| v.strip_suffix(')'))
+    .unwrap_or(s)
+    .trim();
+  if s.contains(char::is_whitespace) {
+    return Err(INVALID_NUMBER);
+  }
+  let Some(number) = s.strip_suffix(['j', 'J']) else {
+    return Ok(S::complex(parse_real(s)?, 0.0));
+  };
+  let split = number
+    .char_indices()
+    .skip(1)
+    .find(|(i, c)| matches!(*c, '+' | '-') && !number[..*i].ends_with(['e', 'E']));
+  let (real, imag) = if let Some((i, _)) = split {
+    (parse_real(&number[..i])?, &number[i..])
+  } else {
+    (0.0, number)
+  };
+  let im = match imag {
+    "" | "+" => 1.0,
+    "-" => -1.0,
+    _ => parse_real(imag)?,
+  };
+  Ok(S::complex(real, im))
+}
+
+fn real_text(f: f64, complex: bool) -> String {
+  if f.is_nan() {
+    return "nan".into();
+  }
+  let mut buf = ryu::Buffer::new();
+  let text = buf.format(f);
+  if let Some((mantissa, exponent)) = text.split_once('e') {
+    let exp = exponent.parse::<i32>().unwrap();
+    return format!("{mantissa}e{exp:+03}");
+  }
+  if f != 0.0 && f.abs() < 1e-4 {
+    let digits = text.trim_start_matches('-').trim_start_matches("0.");
+    let significant = digits.trim_start_matches('0');
+    let exponent = 1 + digits.len() - significant.len();
+    let mut out = if f.is_sign_negative() {
+      "-".to_owned()
+    } else {
+      String::new()
+    };
+    out.push_str(&significant[..1]);
+    if significant.len() > 1 {
+      out.push('.');
+      out.push_str(&significant[1..]);
+    }
+    return format!("{out}e-{exponent:02}");
+  }
+  if complex {
+    text.strip_suffix(".0").unwrap_or(text).into()
+  } else {
+    text.into()
+  }
+}
+
+fn bytes_text(bytes: &[u8]) -> String {
+  let quote = if bytes.contains(&b'\'') && !bytes.contains(&b'"') {
+    '"'
+  } else {
+    '\''
+  };
+  let mut out = format!("b{quote}");
+  for &b in bytes {
+    match b {
+      b'\n' => out.push_str("\\n"),
+      b'\r' => out.push_str("\\r"),
+      b'\t' => out.push_str("\\t"),
+      32..=126 => {
+        if b == b'\\' || char::from(b) == quote {
+          out.push('\\');
+        }
+        out.push(char::from(b));
+      }
+      _ => write!(out, "\\x{b:02x}").unwrap(),
+    }
+  }
+  out.push(quote);
+  out
+}

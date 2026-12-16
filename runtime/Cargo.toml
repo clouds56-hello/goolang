@@ -4,3 +4,16 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 description = "Goolang shared value semantics and embedded wasm32 runtime"
+
+[features]
+primitives = []
+
+[dependencies]
+num-bigint = "0.4"
+num-integer = "0.1"
+num-rational = "0.4"
+num-traits = "0.2"
+ryu = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+serde = { version = "1", features = ["derive"] }

@@ -1,0 +1,75 @@
+//! Read operands from linear memory through one linker-supplied word
+//! load. A failed calculation returns zero for the caller to trap on,
+//! after Rust temporaries and collector borrows have gone out of scope.
+
+use crate::{Kind, Primitive, Scalar as S, heap, scalar::MAX_BYTES};
+use num_bigint::BigInt;
+
+#[allow(unsafe_code)]
+#[link(wasm_import_module = "goo")]
+unsafe extern "C" {
+  // The Wasm linker implements this with a bounds-checked i32.load.
+  safe fn goo_read_word(address: u32) -> u32;
+}
+
+fn words(ptr: u32) -> u64 {
+  u64::from(goo_read_word(ptr)) | (u64::from(goo_read_word(ptr + 4)) << 32)
+}
+
+fn bytes(ptr: u32) -> Option<Vec<u8>> {
+  let n = goo_read_word(ptr) as usize;
+  if n > MAX_BYTES + 1 {
+    return None;
+  }
+  let mut data = Vec::with_capacity(n.next_multiple_of(4));
+  for i in (0..n).step_by(4) {
+    data.extend(goo_read_word(ptr + 4 + i as u32).to_le_bytes());
+  }
+  data.truncate(n);
+  Some(data)
+}
+
+fn read(ty: Kind, word: u32) -> Option<S> {
+  Some(match ty {
+    Kind::I32 => S::I32(word as i32),
+    Kind::Int => S::Int(BigInt::from_signed_bytes_le(&bytes(word)?)),
+    Kind::Float => S::Float(words(word)),
+    Kind::Complex => S::Complex(words(word), words(word + 8)),
+    Kind::Bool => S::Bool(word != 0),
+    Kind::Str => S::Str(String::from_utf8(bytes(word)?).ok()?),
+    Kind::Bytes => S::Bytes(bytes(word)?),
+    Kind::NoneType => S::None,
+  })
+}
+
+fn evaluate(operation: u32, a: u32, b: u32) -> Option<u32> {
+  let primitive = Primitive::decode(operation)?;
+  let lhs = read(primitive.lhs, a)?;
+  let rhs = match primitive.rhs {
+    Some(ty) => Some(read(ty, b)?),
+    None => None,
+  };
+  Some(match lhs.apply(primitive.op, rhs).ok()? {
+    S::I32(n) => n as u32,
+    S::Bool(b) => u32::from(b),
+    S::None => 0,
+    value => {
+      let mut bytes = value.storage()?;
+      bytes.resize(bytes.len().next_multiple_of(4), 0);
+      let data = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(u32::from_le_bytes)
+        .collect();
+      heap::atomic(data)
+    }
+  })
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_eval(operation: u32, a: u32, b: u32) -> u64 {
+  evaluate(operation, a, b).map_or(0, |word| (1 << 32) | u64::from(word))
+}
