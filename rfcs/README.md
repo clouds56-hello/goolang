@@ -65,3 +65,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0044](0044-default-parameters.md) | Default parameter values | Implemented |
 | [0045](0045-fallible-iteration.md) | Stopping iteration on a missing value or an error | Implemented |
 | [0046](0046-callback-context.md) | Partial context for callbacks | Implemented |
+| [0047](0047-record-updates.md) | Record updates | Proposed |
