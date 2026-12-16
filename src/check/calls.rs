@@ -7,6 +7,7 @@ mod ordering;
 mod outcomes;
 mod queries;
 mod ranges;
+mod search;
 mod windows;
 
 use crate::types::{Substitution, accepts, covers, infer, substitute};

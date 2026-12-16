@@ -1,0 +1,24 @@
+type Found = (Option<(i32, i32)>, Option<i32>, Option<i32>);
+
+pub fn locate(n: i32, skip: i32, limit: i32) -> Found {
+  let row = range(n).enumerate(1).reversed().drop(skip).find_first(p => p.1 <= limit);
+  let index = zip(range(n), range(n)).reversed().drop(skip).position(p => p.1 <= limit);
+  let item = range(n).reversed().drop(skip).find_map(i => {
+    if i <= limit { Option::Some(i) } else { Option::None }
+  });
+  (row, index, item)
+}
+
+pub fn captions(n: i32, step: i32) -> [(i32, str)] {
+  range(n).filter_map(i => {
+    if i % step == 0 { Option::Some((i, f"row{i}")) } else { Option::None }
+  })
+}
+
+pub fn locations(text: str, ch: str) -> (Option<i32>, [(i32, str)]) {
+  let pos = text.reversed().position(c => c == ch);
+  let matches = text.enumerate().reversed().filter_map(p => {
+    if p.1 == ch { Option::Some(p) } else { Option::None }
+  });
+  (pos, matches)
+}

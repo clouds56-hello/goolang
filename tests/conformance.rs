@@ -638,3 +638,6 @@ mod windows;
 
 #[path = "conformance/outcomes.rs"]
 mod outcomes;
+
+#[path = "conformance/search.rs"]
+mod search;

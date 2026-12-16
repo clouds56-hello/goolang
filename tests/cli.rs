@@ -114,6 +114,11 @@ fn bundled_programs() {
     "history.goo",
     "#5 Publish · #4 Review\n#3 Notes · #2 Sketch\n#1 Draft\n",
   );
+  both(
+    &root,
+    "settings.goo",
+    "theme = dark\nlanguage = zh\nfont = system\ntheme sources user > defaults\n",
+  );
   both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(
     &root,
@@ -389,6 +394,7 @@ fn readme_and_language_guide_examples() {
     "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",
     "7 10\n",
     "12 true\n",
+    "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",
     "Ticket { title: \"梨\", count: 3 }\nfirst = Option::Some(Ticket { title: \"梨\", count: 3 })\nOption::None\n",
     "too short\n5\n",
     "value 7\nnegative\n",

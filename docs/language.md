@@ -407,6 +407,10 @@ A lambda captures the values it uses at creation. Captures are immutable. Annota
 | `s.split(sep, n)`, `sep.join(parts)` | Split into at most `n + 1` fields for a nonnegative limit, or combine a list with a separator |
 | `map(xs, f)` | A list containing each result |
 | `filter(xs, keep)` | A list containing the elements for which `keep` is true |
+| `find_first(xs, keep)` | The first matching item as an option |
+| `position(xs, keep)` | The zero-based position of the first matching item as an option |
+| `find_map(xs, f)` | First `Some` returned by `f`, or a missing option |
+| `filter_map(xs, f)` | A list of all the present values returned by `f`, in order |
 | `fold(xs, initial, step)` | Left fold with `step(accumulator, element)` |
 | `any(xs)`, `all(xs)` | Test each item's `bool` value. Stop once the answer is known |
 | `any(xs, pred)`, `all(xs, pred)` | Test each item with a predicate, stopping at the first decisive result |
@@ -436,6 +440,27 @@ For a descending leaderboard use `players.sorted_by(p => p.score, true)`. The fi
 `map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
 
 Strings inside collections use double quotes. `println(["red", "blue"])` prints `["red", "blue"]`. Dictionaries preserve insertion order and sets print in ascending order. A range shows its bounds. A memory view shows the bytes in its window. A union supports display when all of its alternatives do. See [RFC 0013](../rfcs/0013-collection-display.md) for the collection rules.
+
+### Finding items
+
+Use `find_first` when you want the item, `position` for its index and `find_map` when the search itself computes a value to keep. Each stops as soon as it finds a match. A search that reaches the end returns `Option::None`. A position counts from zero in the current order, even after a reversal or slice.
+
+```rust
+fn main() {
+  let people = ["Ada", "Bo", "Cy"];
+  let votes = {"Bo": 0, "Cy": 5};
+  println(people.find_first(name => name in votes));
+  println(people.position(name => name in votes));
+  println(people.find_map(name => votes.get(name)));
+  println(people.filter_map(name => votes.get(name)));
+}
+```
+
+Bo is the first person with a recorded vote count, at position `1`. A vote count of `0` is a present value. `filter_map` visits every person, keeping `[0, 5]`. It unwraps one layer and preserves `Some(false)`, `Some("")` and `Some(None)`. For a callback returning a `Result`, use `.ok()` if you want to discard errors.
+
+On text, `"a海".find("海")` searches for a substring and gives `1`. The predicate call `"a海".find_first(ch => ch != "a")` gives `Option::Some("海")`. The [settings example](../examples/settings.goo) shows searching a list of configuration sources. See [RFC 0042](../rfcs/0042-iterable-search.md).
+
+A typed callback parameter can give an input literal its element type, as in `[].position((x: int) => x > 0n)`. It can also reach through `zip` or `reversed`. An expected output can type a lambda result, as in `let blocks: [bytearray] = [1].map(n => b"goo");`. Existing values keep their types.
 
 ### Displaying records and variants
 

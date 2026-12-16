@@ -1,6 +1,6 @@
 # RFC 0042 · Searching and projecting iterable values
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Traversal](0030-enumerate-zip.md), [direct queries](0036-direct-queries.md), [sequence windows](0039-sequence-windows.md), [option chains](0041-outcome-chains.md)
 
@@ -52,7 +52,7 @@ Option::Some(3)
 - Evaluate the input, then the expression producing the callback, once each. Do this even for an empty input. Invoke the callback once per visited item, in order. A direct traversal can stop without producing or saving later rows. A saved list or a call such as `map` has already completed its own effects before a search begins.
 - A search with no match returns `Option::None`. `position` counts from zero in the current traversal. Slicing, reversing and dropping rows change those positions. An existing enumeration keeps its own labels.
 - An optional projection tests the variant. It keeps `Some(false)`, `Some(0)` and `Some(None)`. It removes exactly one option layer when writing a list. Returning a `Result` directly is an error. Call `ok()` to explicitly discard an error.
-- An expected option or list type can supply the output type of the projection. A callback with a known parameter type can supply the element type of an empty list. `find_first` and `filter` can also infer the input element from their result type. `map` applies its expected list element type to a lambda's result. Use explicit types when the element or output is still ambiguous.
+- An expected option or list type can supply the output type of the projection. A callback with a known parameter type can supply context for a list literal, including an empty or nested list. The four new operations share this rule with `map`, `filter`, `any` and `all`. It can propagate through a direct traversal such as `zip`. `find_first` and `filter` can also infer the input element from their result type. `map` applies its expected list element type to a lambda's result. Use explicit types when the element or output is still ambiguous.
 - Functions declared in the package, imports, local functions and callable fields retain their precedence. Text and binary `find` still search for patterns and return an index or `-1`. `find_first` takes a predicate on every iterable type.
 
 ## Alternatives and costs
@@ -66,3 +66,7 @@ The operations use existing function types, options, lists and host representati
 ## Verification
 
 Run the guide on both targets. Compare search results, positions, selected values and ordering with ordinary loops. Check skipped faults, callbacks with side effects, empty and false values, captures, typed empties, shadowing, errors and aliases. Include large direct traversals, Unicode, windows, dictionaries and sets. Check retained values and bounded memory in the Wasm hosts, native CPython representations and stable package artifacts.
+
+## Decision and evidence
+
+Keep pattern search separate from predicate search. Reuse the existing traversal index and option layout. The [execution tests](../tests/conformance/search.rs) check stopping points and failures, selected false and empty values, callback captures, type context, callable fields and ordinary text search. The [Python tests](../tests/python.rs) compare positions and kept rows with native iteration. The [Wasm tests](../tests/wasm.rs) search a reversed zip of two maximal ranges under a memory bound and retain 20,000 projected rows across collection. The [settings example](../examples/settings.goo) resolves keys in source order.

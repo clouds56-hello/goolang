@@ -94,6 +94,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     pub enum State<T> { Ready(T), Empty }
     pub type Checked<T> = Result<T, str>;
     pub fn result<T>(n: T) -> Checked<T> { Checked::Ok(n) }
+    pub fn payload<T>(packet: Packet<T>) -> Option<T> { Option::Some(packet.data) }
     #[test] fn library_test() { assert(adjust(2) == 5); }
   "#,
   );
@@ -120,6 +121,9 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       assert(result::<str>("ok").unwrap_or_else(copy::<str>) == "ok");
       let restored = resolved.map(copy::<Status<Wrap<int>>>).and_then(result::<Status<Wrap<int>>>);
       assert(restored.ok().filter(x => x == s) == last);
+      assert(events.position(e => e == s) == Option::Some(1));
+      assert([p].find_map(contents::<int>) == Option::Some(p.data));
+      assert([p, p].filter_map(contents::<int>) == [n, n]);
       assert(Outcome::<int>::Err("bad").map_err(e => e.len()).err() == Option::Some(3));
       assert(p == Wrap { data: 1 << 65 });
       assert(s == Status::Ready(p) && Status::Empty != s);
@@ -148,7 +152,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     "
     use lib::{adjust as convert, CONSTANT as BONUS, identity as copy, Packet as Wrap,};
     use lib::State as Status;
-    use lib::{Checked as Outcome, result};
+    use lib::{Checked as Outcome, result, payload as contents};
   ",
   );
   both(

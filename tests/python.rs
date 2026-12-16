@@ -704,3 +704,34 @@ for i, row in enumerate(reports):
 "#,
   );
 }
+
+#[test]
+fn imported_searches_keep_positions_and_return_present_rows_in_order() {
+  check_import(
+    include_str!("fixtures/search.goo"),
+    r#"
+import gc
+
+for n in (0, 1, 5, 15):
+  for skip in range(n + 2):
+    for limit in range(-1, n + 1):
+      matches = [(j, x) for j, x in enumerate(range(n)[::-1][skip:]) if x <= limit]
+      expected = ((1,), (1,), (1,))
+      if matches:
+        j, x = matches[0]
+        expected = ((0, (x + 1, x)), (0, j), (0, x))
+      assert m.locate(n, skip, limit) == expected, (n, skip, limit)
+n = 2147483647
+assert m.locate(n, 2, n - 6) == ((0, (n - 5, n - 6)), (0, 3), (0, n - 6))
+for src in ("", "ab", "🌙海aé🌙🌙", "é" * 50):
+  for ch in ("a", "🌙", "é", "́", "b", "x"):
+    index = src[::-1].find(ch)
+    pos = (1,) if index < 0 else (0, index)
+    assert m.locations(src, ch) == (pos, [(i, c) for i, c in reversed(list(enumerate(src))) if c == ch])
+
+rows = m.captions(60000, 3)
+gc.collect()
+assert type(rows) is list and rows == [(i, "row" + str(i)) for i in range(0, 60000, 3)]
+"#,
+  );
+}

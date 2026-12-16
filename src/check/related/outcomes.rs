@@ -5,43 +5,6 @@ use super::*;
 use crate::types::Outcome;
 
 impl Preview<'_, '_, '_> {
-  fn callback_result(
-    &mut self,
-    callback: &Expr,
-    parameter: Option<&Ty>,
-    scope: &Scope<'_>,
-  ) -> Option<Ty> {
-    if let ExprKind::Lambda(params, body) = &callback.value {
-      self.remaining = self.remaining.checked_sub(scope.len())?;
-      let mut locals = scope.clone();
-      match (params.as_slice(), parameter) {
-        ([], None) => {}
-        ([(name, _)], Some(ty)) => {
-          locals.insert(&name.value, ty);
-        }
-        _ => return None,
-      }
-      return self.expr(body, Some(&locals));
-    }
-    if let Ty::Function(_, ret) = self.expr(callback, Some(scope))? {
-      return Some(*ret);
-    }
-    None
-  }
-
-  fn callback_parameter(&mut self, arg: &Expr, scope: &Scope<'_>) -> Option<Ty> {
-    if let ExprKind::Lambda(params, _) = &arg.value {
-      let [(_, Some(annotation))] = params.as_slice() else {
-        return None;
-      };
-      return self.builder.ty(annotation).ok();
-    }
-    let Ty::Function(mut args, _) = self.expr(arg, Some(scope))? else {
-      return None;
-    };
-    if args.len() == 1 { args.pop() } else { None }
-  }
-
   fn recovery_type(
     &mut self,
     outcome: Outcome<'_>,
@@ -64,11 +27,10 @@ impl Preview<'_, '_, '_> {
   pub(super) fn outcome_result(
     &mut self,
     name: &Ident,
-    first: &Expr,
+    input: Ty,
     args: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
-    let input = self.expr(first, locals)?;
     let outcome = input.outcome()?;
     let success = outcome.success;
     Some(match name.value.as_str() {

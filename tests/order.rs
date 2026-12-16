@@ -75,6 +75,10 @@ fn permuting_declarations_preserves_every_artifact() {
       let outcomes = [Result::Err(LABEL), Result::Ok(total())];
       outcomes
     }"#,
+    "pub fn first_available(labels: [str]) -> Option<int> {
+      let entries = inventory();
+      labels.find_map(label => entries.get(label))
+    }",
     "pub fn count_code(label: str) -> Result<str, Count> {
       lookup_pair(label).map(pair => str(pair.0 + pair.1)).map_err(e => e.len())
     }",

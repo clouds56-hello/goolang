@@ -1073,3 +1073,52 @@ fn retained_outcomes_trace_only_the_selected_payload() {
     );
   }
 }
+
+#[test]
+fn direct_searches_stay_bounded_and_trace_only_kept_rows() {
+  let bytes = binary(include_str!("fixtures/search.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const start = api.memory.buffer.byteLength
+      const n = 2147483647
+      const found = api.locate(n, 2, n - 6)
+      api.goo_collect()
+      const value = ptr => {
+        assert.equal(word(ptr), 0)
+        return word(ptr + 4)
+      }
+      const row = value(word(found))
+      assert.deepEqual([word(row), word(row + 4)], [n - 5, n - 6])
+      assert.equal(value(word(found + 4)), 3)
+      assert.equal(value(word(found + 8)), n - 6)
+      assert(api.memory.buffer.byteLength - start < 1024 * 1024)
+      api.goo_release(found)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const [size, step] of [[0, 1], [60000, 3], [120000, 10000]]) {
+        const items = api.captions(size, step)
+        const count = size / step
+        api.goo_collect()
+        assert.equal(word(items), count)
+        assert.equal(api.goo_live(), 2*count + 1)
+        for (let i = 0; i < count; i++) {
+          const pair = word(items + 4 + i*4)
+          assert.equal(word(pair), i*step)
+          assert.equal(text(word(pair + 4)), "row" + i*step)
+        }
+        api.goo_release(items)
+        api.goo_collect()
+        assert.equal(api.goo_live(), 0)
+      }
+      "#,
+    );
+  }
+}

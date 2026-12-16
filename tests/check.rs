@@ -7,6 +7,17 @@ fn check(source: &str) -> Program {
     .unwrap_or_else(|e| panic!("{}\n{source}", pkg.render(&e)))
 }
 
+#[track_caller]
+fn assert_body_error(body: &str, expected: &str) {
+  let pkg = Package::single(format!("fn main() {{ {body} }}"));
+  let err = pkg.check().unwrap_err();
+  assert!(
+    err.message.contains(expected),
+    "{body} should report {expected:?}\n{}",
+    pkg.render(&err)
+  );
+}
+
 #[test]
 fn check_all_rfc_packages() {
   for doc in [
@@ -537,9 +548,7 @@ fn range_and_buffer_type_errors() {
     ("let v = [1, 2][true..];", "expected i32"),
     ("let n = 10[..];", "cannot slice"),
   ] {
-    let pkg = Package::single(format!("fn main() {{ {body} }}"));
-    let e = pkg.check().unwrap_err();
-    assert!(e.message.contains(message), "{body}: {}", pkg.render(&e));
+    assert_body_error(body, message);
   }
 }
 
@@ -841,13 +850,7 @@ fn comprehensions_check_inputs_bindings_guards_and_result_types() {
       "unknown name `x`",
     ),
   ] {
-    let pkg = Package::single(format!("fn main() {{ {body} }}"));
-    let err = pkg.check().unwrap_err();
-    assert!(
-      err.message.contains(expected),
-      "{body}: {}",
-      pkg.render(&err)
-    );
+    assert_body_error(body, expected);
   }
   let clauses = "for x in 0..1 ".repeat(1024);
   let pkg = Package::single(format!("fn f() {{ [x {clauses}]; }}"));
@@ -1424,13 +1427,7 @@ fn extrema_diagnose_invalid_keys_and_call_shapes() {
     ("min_by([1], (x, y) => x);", "expected 1 argument, found 2"),
     ("let x: i32 = max([1]);", "expected i32, found Option<i32>"),
   ] {
-    let pkg = Package::single(format!("fn main() {{ {body} }}"));
-    let err = pkg.check().unwrap_err();
-    assert!(
-      err.message.contains(message),
-      "{body}: {}",
-      pkg.render(&err)
-    );
+    assert_body_error(body, message);
   }
   for (source, expected) in [
     ("const X: i32 = max(1);", "at least two scalar values"),
@@ -1481,13 +1478,7 @@ fn sorting_requires_a_valid_key_direction_and_arity() {
       "expected 1 argument, found 2",
     ),
   ] {
-    let pkg = Package::single(format!("fn main() {{ {body} }}"));
-    let err = pkg.check().unwrap_err();
-    assert!(
-      err.message.contains(expected),
-      "{body}: {}",
-      pkg.render(&err)
-    );
+    assert_body_error(body, expected);
   }
 }
 
@@ -1549,13 +1540,7 @@ fn reductions_need_numeric_sums_and_convertible_items_or_predicates() {
     ("range(2).all(x => x);", "expected bool, found i32"),
     ("[1].sum::<int>(0n);", "`sum` does not take type arguments"),
   ] {
-    let pkg = Package::single(format!("fn main() {{ {body} }}"));
-    let err = pkg.check().unwrap_err();
-    assert!(
-      err.message.contains(message),
-      "{body}: {}",
-      pkg.render(&err)
-    );
+    assert_body_error(body, message);
   }
 }
 
@@ -1615,13 +1600,7 @@ fn windows_and_endpoints_require_iterables_and_i32_counts() {
     ),
     ("[1].drop(0,0);", "expected 2 arguments, found 3"),
   ] {
-    let pkg = Package::single(format!("fn main() {{ {body} }}"));
-    let err = pkg.check().unwrap_err();
-    assert!(
-      err.message.contains(message),
-      "{body}: {}",
-      pkg.render(&err)
-    );
+    assert_body_error(body, message);
   }
 }
 
@@ -1702,13 +1681,7 @@ fn defaults_check_wrappers_arity_and_each_payload() {
       "`unwrap_or` requires Option or Result, found [(i32, i32)]",
     ),
   ] {
-    let pkg = Package::single(format!("fn main() {{ {body} }}"));
-    let err = pkg.check().unwrap_err();
-    assert!(
-      err.message.contains(message),
-      "{body}: {}",
-      pkg.render(&err)
-    );
+    assert_body_error(body, message);
   }
 }
 
@@ -1808,12 +1781,103 @@ fn chains_reject_incompatible_callbacks_even_on_inactive_branches() {
       "`or_else` requires Option or Result, found range",
     ),
   ] {
-    let pkg = Package::single(format!("fn main() {{ {body} }}"));
-    let err = pkg.check().unwrap_err();
-    assert!(
-      err.message.contains(message),
-      "{body}: {}",
-      pkg.render(&err)
-    );
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn searches_require_typed_inputs_predicates_or_option_projections() {
+  for (body, message) in [
+    ("position();", "expected 2 arguments, found 0"),
+    ("[1].find_first();", "expected 2 arguments, found 1"),
+    (
+      "filter_map([1], x => Option::Some(x), 0);",
+      "expected 2 arguments, found 3",
+    ),
+    (
+      "find_map(1, x => Option::Some(1));",
+      "expected a sequence, found i32",
+    ),
+    (
+      "Option::Some(1).position(n => n == 1);",
+      "expected a sequence, found Option<i32>",
+    ),
+    ("[1].find_first(n => n);", "expected bool, found i32"),
+    ("[1].position(s => \"yes\");", "expected bool, found str"),
+    (
+      "[1].find_map(n => n > 0);",
+      "`find_map` needs a callback returning Option<_>, found bool",
+    ),
+    (
+      "[1].filter_map(n => Result::<i32, str>::Ok(n));",
+      "`filter_map` needs a callback returning Option<_>, found Result<i32, str>",
+    ),
+    (
+      "[1].find_map((x, y) => Option::Some(y));",
+      "expected 1 argument, found 2",
+    ),
+    (
+      "range(5).filter_map((x: str) => Option::Some(x));",
+      "expected i32, found str",
+    ),
+    (
+      "let x: [i32] = [1].filter_map(n => Option::Some(\"oops\"));",
+      "expected i32, found str",
+    ),
+    (
+      "let x: Option<bool> = range(5).find_map(n => Option::Some(n));",
+      "expected bool, found i32",
+    ),
+    (
+      "let x: i32 = range(5).position(x => x == 1);",
+      "expected i32, found Option<i32>",
+    ),
+    ("range(3).find_map(4);", "expected (i32) => _, found i32"),
+    (
+      "find_first([], n => true);",
+      "cannot infer the element type of an empty list",
+    ),
+    (
+      "[].position(x => x == 0);",
+      "cannot infer the element type of an empty list",
+    ),
+    (
+      "[1].filter_map(x => Option::None);",
+      "cannot infer all type arguments of Option",
+    ),
+    (
+      "[1].find_map::<i32>(v => Option::Some(v));",
+      "`find_map` does not take type arguments",
+    ),
+    (
+      "let xs: [bytes] = [b\"goo\"]; xs.find_first((b: bytearray) => true);",
+      "expected bytes, found bytearray",
+    ),
+    (
+      "let a: [int] = [1]; a.position((x: i32) => true);",
+      "expected int, found i32",
+    ),
+    (
+      "let xs: [i32] = []; xs.map((x: int) => x);",
+      "expected i32, found int",
+    ),
+    (
+      "\"abc\".find_first(\"a\");",
+      "expected (str) => bool, found str",
+    ),
+    (
+      "[1].find_map(v => None);",
+      "`find_map` needs a callback returning Option<_>, found None",
+    ),
+    (
+      "let xs: [i32] = [1].map(x => true);",
+      "expected i32, found bool",
+    ),
+    (
+      "[1].find_first(n => true, false);",
+      "expected 2 arguments, found 3",
+    ),
+  ] {
+    assert_body_error(body, message);
   }
 }

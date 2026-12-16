@@ -5,6 +5,7 @@
 use super::*;
 use crate::types::{Substitution, infer, substitute};
 
+mod callbacks;
 mod outcomes;
 
 const EVIDENCE_LIMIT: usize = 65_536;
@@ -264,23 +265,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           Ty::I32
         }
         E::Field(base, name)
-          if name.value == "get"
-            && args.len() == 1
-            && self.builder.env.overloads(name).is_none() =>
+          if Self::query_builtin(&name.value) && self.builder.env.overloads(name).is_none() =>
         {
-          let item = Self::indexed(self.expr(base, locals)?)?;
-          Ty::option(item)
-        }
-        E::Field(base, name)
-          if Builder::outcome_arity(&name.value).is_some()
-            && self.builder.env.overloads(name).is_none() =>
-        {
-          self.outcome_result(name, base, args, locals)?
-        }
-        E::Field(base, name)
-          if Self::iterable_builtin(&name.value) && self.builder.env.overloads(name).is_none() =>
-        {
-          self.iterable_result(name, base, args, locals)?
+          self.query_result(name, base, args, locals)?
         }
         E::Field(base, name) if args.is_empty() && self.builder.env.overloads(name).is_none() => {
           self.unary_builtin(name, base, locals)?
@@ -310,15 +297,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(self.builder.env.constant(name)?.kind().into())
   }
 
-  fn iterable_builtin(name: &str) -> bool {
-    primitives::ordering(name)
-      || matches!(
-        name,
-        "reversed" | "sum" | "any" | "all" | "first" | "last" | "take" | "drop"
-      )
+  fn query_builtin(name: &str) -> bool {
+    Builder::query_arity(name).is_some() || primitives::ordering(name) || name == "reversed"
   }
 
-  fn iterable_result(
+  fn query_result(
     &mut self,
     name: &Ident,
     first: &Expr,
@@ -327,6 +310,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   ) -> Option<Ty> {
     let selection = primitives::extremum(&name.value);
     let source = self.expr(first, locals)?;
+    if source.outcome().is_some() {
+      return self.outcome_result(name, source, rest, locals);
+    }
+    if name.value == "get" && matches!(source, Ty::Dict(..)) {
+      return Some(Ty::option(Self::indexed(source)?));
+    }
     if matches!(selection, Some((_, false))) && !rest.is_empty() {
       return (source.scalar().is_some() || matches!(source, Ty::ByteArray | Ty::MemoryView))
         .then_some(source);
@@ -337,6 +326,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     };
     Some(match name.value.as_str() {
       "any" | "all" => Ty::Bool,
+      "position" => Ty::option(Ty::I32),
+      "filter" | "map" | "find_first" | "filter_map" | "find_map" => {
+        self.projection(&name.value, elem, rest.first()?, locals)?
+      }
+      "fold" => self.expr(rest.first()?, locals)?,
       "sum" => {
         let element = if matches!(&first.value, ExprKind::List(items) if items.is_empty()) {
           goo_runtime::Kind::I32
@@ -351,10 +345,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .result()?
           .into()
       }
-      _ if selection.is_some() || matches!(name.value.as_str(), "first" | "last") => {
-        Ty::option(elem)
-      }
-      _ => Ty::list(elem),
+      "first" | "last" | "get" => Ty::option(elem),
+      _ if selection.is_some() => Ty::option(elem),
+      "reversed" | "take" | "drop" | "sorted" | "sorted_by" => Ty::list(elem),
+      _ => return None,
     })
   }
 
@@ -426,14 +420,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       .map(|input| (input, args))
       .or_else(|| args.split_first())
     {
-      if name.value == "get" && rest.len() == 1 {
-        return Some(Ty::option(Self::indexed(self.expr(first, Some(locals))?)?));
-      }
-      if Builder::outcome_arity(&name.value).is_some() {
-        return self.outcome_result(name, first, rest, Some(locals));
-      }
-      if Self::iterable_builtin(&name.value) {
-        return self.iterable_result(name, first, rest, Some(locals));
+      if Self::query_builtin(&name.value) {
+        return self.query_result(name, first, rest, Some(locals));
       }
       if rest.is_empty() {
         return self.unary_builtin(name, first, Some(locals));

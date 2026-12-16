@@ -1,0 +1,47 @@
+// Earlier sources have priority. Blank values leave room for a later source.
+struct Source {
+  name: str,
+  values: dict<str, str>,
+}
+
+fn setting(sources: [Source], key: str) -> Option<str> {
+  sources.find_map(source => read(source, key))
+}
+
+fn read(source: Source, key: str) -> Option<str> {
+  source.values.get(key)
+    .map(value => value.strip())
+    .filter(value => value != "")
+}
+
+fn main() {
+  let sources = [
+    Source { name: "project", values: {"theme": "  ", "language": " zh "} },
+    Source { name: "user", values: {"theme": "dark"} },
+    Source { name: "defaults", values: {"theme": "light", "language": "en"} },
+  ];
+  for key in ["theme", "language", "font"] {
+    let value = setting(sources, key).unwrap_or("system");
+    println(f"{key} = {value}");
+  }
+  let names = sources.filter_map(source => read(source, "theme").map(_ => source.name));
+  println("theme sources", " > ".join(names));
+}
+
+#[test]
+fn first_nonblank_value_wins() {
+  let sources = [
+    Source { name: "project", values: {"zoom": "  "} },
+    Source { name: "user", values: {"zoom": " 0 "} },
+    Source { name: "defaults", values: {"zoom": "100"} },
+  ];
+  assert(setting(sources, "zoom") == Option::Some("0"));
+  assert(sources.position(s => read(s, "zoom").is_some()) == Option::Some(1));
+}
+
+#[test]
+fn a_missing_setting_has_no_value() {
+  let source = Source { name: "project", values: {} };
+  assert(setting([source], "theme").is_none());
+  assert(setting([], "theme").is_none());
+}

@@ -228,17 +228,19 @@ impl Builder<'_, '_> {
     body: impl FnOnce(&mut Self, Row) -> Result<T>,
   ) -> Result<T> {
     let end = rows.length;
-    self.for_window(rows, None, end, body)
+    self.for_window(rows, None, end, |b, row, _| body(b, row))
   }
 
   // The caller has established 0 <= start <= end <= length. Retain the
   // original row indexes for enumerate and each nested reversal.
-  fn for_window<T>(
+  // The last callback argument is the next logical position. It can also
+  // identify a match without keeping a second loop counter.
+  pub(super) fn for_window<T>(
     &mut self,
     mut rows: Rows,
     start: Option<Reg>,
     end: Reg,
-    body: impl FnOnce(&mut Self, Row) -> T,
+    body: impl FnOnce(&mut Self, Row, Reg) -> T,
   ) -> T {
     self.start_cursors(&mut rows, start, false);
     let next = self.op(start.map_or(Op::Int(0), Op::Copy));
@@ -249,7 +251,7 @@ impl Builder<'_, '_> {
       let item = b.read_row(rows, next);
       // Advance every cursor before user code can continue the loop.
       b.emit(Inst::Set(next, Op::Binary(Binary::Add, next, step)));
-      body(b, item)
+      body(b, item, next)
     })
   }
 
@@ -285,7 +287,7 @@ impl Builder<'_, '_> {
       Some(start) => self.op(Op::Binary(Binary::Sub, end, start)),
     };
     let result = self.value(Ty::list(rows.elem.clone()), Op::ListWithCapacity(length));
-    self.for_window(rows, start, end, |b, row| {
+    self.for_window(rows, start, end, |b, row, _| {
       let item = row.register(b);
       b.emit(Inst::Push(result.reg, item));
     });

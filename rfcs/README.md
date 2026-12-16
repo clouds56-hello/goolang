@@ -60,4 +60,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0039](0039-sequence-windows.md) | Sequence windows and endpoints | Implemented |
 | [0040](0040-option-result-defaults.md) | Option and Result defaults | Implemented |
 | [0041](0041-outcome-chains.md) | Mapping and chaining Option and Result | Implemented |
-| [0042](0042-iterable-search.md) | Searching and projecting iterable values | Proposed |
+| [0042](0042-iterable-search.md) | Searching and projecting iterable values | Implemented |

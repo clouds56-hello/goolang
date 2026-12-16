@@ -6,11 +6,13 @@ use crate::check::traversal::Rows;
 use goo_runtime::Kind;
 
 impl Builder<'_, '_> {
-  pub(super) fn query_arity(name: &str) -> Option<(usize, usize)> {
+  pub(in crate::check) fn query_arity(name: &str) -> Option<(usize, usize)> {
     match name {
       "len" | "first" | "last" => Some((1, 1)),
       "sum" | "any" | "all" => Some((1, 2)),
-      "get" | "take" | "drop" => Some((2, 2)),
+      "get" | "take" | "drop" | "find_first" | "position" | "find_map" | "filter_map" => {
+        Some((2, 2))
+      }
       "fold" => Some((3, 3)),
       _ => Self::outcome_arity(name).map(|count| (count, count)),
     }
@@ -47,8 +49,8 @@ impl Builder<'_, '_> {
       None => args.split_first().unwrap(),
     };
     let hint = match (&first.value, name.value.as_str()) {
-      (_, "first" | "last" | "get") => context::iterable_element(expected, true),
-      (_, "take" | "drop") => context::iterable_element(expected, false),
+      (_, "first" | "last" | "get" | "find_first") => context::iterable_element(expected, true),
+      (_, "take" | "drop" | "filter") => context::iterable_element(expected, false),
       (ExprKind::List(items), "any" | "all") if items.is_empty() && args.is_empty() => {
         Some(&Ty::Bool)
       }
@@ -58,7 +60,16 @@ impl Builder<'_, '_> {
     let input = if let Some(ty) = self.outcome_hint(&name.value, first, args.first(), expected) {
       Input::Value(self.lower_expr(first, Some(&ty), false)?)
     } else {
-      self.input(first, hint)?
+      // Pass a known callback input through the same path as the result
+      // context, including into a zip, a reversal or a nested empty list.
+      let typed = match (name.value.as_str(), args) {
+        (
+          "map" | "filter" | "find_first" | "position" | "find_map" | "filter_map" | "any" | "all",
+          [arg],
+        ) if hint.is_none() => self.callback_input(arg),
+        _ => None,
+      };
+      self.input(first, hint.or(typed.as_ref()))?
     };
     if method {
       if let Input::Value(base) = &input
@@ -95,10 +106,19 @@ impl Builder<'_, '_> {
     if matches!(name, "take" | "drop") {
       return self.counted_window(rows, &args[0], name == "take", span);
     }
-    self.consume_rows(name, rows, args, span).map(Input::Value)
+    self
+      .consume_rows(name, rows, args, expected, span)
+      .map(Input::Value)
   }
 
-  fn consume_rows(&mut self, name: &str, rows: Rows, args: &[Expr], span: Span) -> Result<Value> {
+  fn consume_rows(
+    &mut self,
+    name: &str,
+    rows: Rows,
+    args: &[Expr],
+    expected: Option<&Ty>,
+    span: Span,
+  ) -> Result<Value> {
     let elem = &rows.elem;
     match name {
       "len" => Ok(Value {
@@ -110,12 +130,19 @@ impl Builder<'_, '_> {
         let idx = self.expr(&args[0], Some(&Ty::I32))?;
         self.row_at(rows, idx.reg, true)
       }
+      "find_first" | "position" | "find_map" | "filter_map" => {
+        self.search_rows(name, rows, &args[0], expected)
+      }
       "map" | "filter" => {
         let predicate = name == "filter";
         let (func, out) = self.callback(
           &args[0],
           std::slice::from_ref(elem),
-          predicate.then_some(Ty::Bool),
+          if predicate {
+            Some(Ty::Bool)
+          } else {
+            context::iterable_element(expected, false).cloned()
+          },
         )?;
         let capacity = if predicate {
           self.op(Op::Int(0))
