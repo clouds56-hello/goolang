@@ -1,0 +1,29 @@
+fn main() {
+    let cart = [
+        Line { count: 2, price: 125 },
+        Line { count: 0, price: 999 },
+        Line { count: 1, price: 150 },
+    ];
+    let subtotal = cart
+        |> filter(line => line.count > 0)
+        |> map(line => line.count * line.price)
+        |> fold(0, (sum, amount) => sum + amount);
+
+    println("subtotal", subtotal);
+    println("with SAVE10", checkout(subtotal, "SAVE10"));
+    println("with credit", checkout(subtotal, 75));
+}
+
+fn checkout(subtotal: i32, coupon: Coupon) -> i32 {
+    let discount = match coupon {
+        credit: i32 => redeem(credit),
+        code: str => redeem(code),
+    };
+    let savings = match discount {
+        Discount::Fixed(amount) if amount > subtotal => subtotal,
+        Discount::Fixed(amount) => amount,
+        Discount::Percent(rate) => subtotal * rate / 100,
+        Discount::None => 0,
+    };
+    subtotal - savings
+}

@@ -8,6 +8,8 @@ description = "Goolang compiler for WebAssembly and CPython bytecode"
 unsafe_code = "forbid"
 
 [dependencies]
+clap = { version = "4.6", features = ["derive"] }
+tempfile = "3"
 unicode-ident = "1"
 unicode-width = "0.2"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
@@ -17,4 +19,7 @@ wasm-encoder = { version = "0.245.1", default-features = false }
 
 [dev-dependencies]
 wasmparser = { version = "0.245.1", default-features = false, features = ["validate", "features", "std"] }
-tempfile = "3"
+
+[[bin]]
+name = "goo"
+path = "src/main.rs"

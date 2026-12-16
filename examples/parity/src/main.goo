@@ -1,0 +1,6 @@
+fn main() {
+    println(even(limit));
+}
+
+const limit: i32 = base + 1;
+fn odd(n: i32) -> bool { n != 0 && even(n - 1) }

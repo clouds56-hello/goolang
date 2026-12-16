@@ -1,0 +1,21 @@
+// Public functions become exports in both binary formats.
+pub fn gcd(a: i32, b: i32) -> i32 {
+    let mut x = a;
+    let mut y = b;
+    while y != 0 {
+        let r = x % y;
+        x = y;
+        y = r;
+    }
+    if x < 0 { -x } else { x }
+}
+
+pub fn is_prime(n: i32) -> bool {
+    if n < 2 { return false; }
+    let mut divisor = 2;
+    while divisor <= n / divisor {
+        if n % divisor == 0 { return false; }
+        divisor += 1;
+    }
+    true
+}

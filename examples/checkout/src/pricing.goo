@@ -1,0 +1,24 @@
+multi fn redeem(credit: i32) -> Discount {
+    if credit > 0 { Discount::Fixed(credit) } else { Discount::None }
+}
+
+multi fn redeem(code: str) -> Discount {
+    match code {
+        "SAVE10" => Discount::Percent(10),
+        "WELCOME" => Discount::Fixed(50),
+        _ => Discount::None,
+    }
+}
+
+struct Line {
+    count: i32,
+    price: i32,
+}
+
+type Coupon = i32 | str;
+
+enum Discount {
+    None,
+    Fixed(i32),
+    Percent(i32),
+}

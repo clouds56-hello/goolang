@@ -1,0 +1,150 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+use tempfile::tempdir;
+
+const GOO: &str = env!("CARGO_BIN_EXE_goo");
+
+fn command(dir: &Path, args: &[&str]) -> Output {
+    Command::new(GOO)
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(dir: &Path, args: &[&str]) -> String {
+    let output = command(dir, args);
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn fails(dir: &Path, args: &[&str], needle: &str) {
+    let output = command(dir, args);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && stderr.contains(needle),
+        "{args:?}: {stderr}"
+    );
+}
+
+fn both(dir: &Path, input: &str, expected: &str) {
+    for target in ["python", "wasm"] {
+        assert_eq!(
+            success(dir, &["run", "-t", target, input]),
+            expected,
+            "{target} {input}"
+        );
+    }
+}
+
+#[test]
+fn create_check_build_run_and_inspect() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    success(dir, &["new", "app"]);
+    fails(dir, &["new", "app"], "cannot create");
+    let app = dir.join("app");
+    success(&app, &["check"]);
+    let ir: serde_json::Value = serde_json::from_str(&success(&app, &["ir"])).unwrap();
+    assert_eq!(ir["functions"][0]["name"], "main");
+    both(&app, "src/main.goo", "Hello, Goolang!\n");
+    assert!(!app.join("build").exists());
+    success(&app, &["build"]);
+    for file in ["app.wasm", "app.pyc"] {
+        assert!(app.join("build").join(file).is_file());
+    }
+    success(&app, &["build", "--out-dir", "alternate dir"]);
+    assert!(app.join("alternate dir/app.pyc").is_file());
+    success(&app, &["build", "-t", "wasm", "-o", "custom.wasm"]);
+    assert!(app.join("custom.wasm").is_file());
+    fails(&app, &["build", "-o", "bad"], "use -o");
+    fails(
+        &app,
+        &["build", "-t", "python", "-o", "src/main.goo"],
+        "refusing",
+    );
+    success(dir, &["new", "library", "--lib"]);
+    success(dir, &["build", "library/Goo.toml"]);
+    fails(dir, &["run", "library"], "no main");
+    fails(dir, &["check", "missing.goo"], "missing.goo");
+}
+
+#[test]
+fn bundled_programs() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
+    both(&root, "hello.goo", "Hello, Goolang!\n");
+    both(&root, "closures.goo", "42\nsun s\n星 星\n");
+    both(&root, "parity/src/math", "true\n");
+    both(
+        &root,
+        "checkout",
+        "subtotal 400\nwith SAVE10 360\nwith credit 325\n",
+    );
+    success(&root, &["check", "numbers"]);
+}
+
+#[test]
+fn moving_items_between_files_preserves_behavior() {
+    let temp = tempdir().unwrap();
+    success(temp.path(), &["new", "shuffle"]);
+    let root = temp.path().join("shuffle");
+    let src = root.join("src");
+    let items = [
+        "fn main() { println(odd(top), prize(base), prize(true), wrap(Boxed { n: 7 })); }",
+        "const top: Count = base + 1;",
+        "fn odd(n: Count) -> bool { n != 0 && even(n - 1) }",
+        "type Count = i32;",
+        "multi fn prize(b: bool) -> Count { if b { 7 } else { 3 } }",
+        "fn wrap(item: Boxed) -> Count { item.n }",
+        "fn even(n: Count) -> bool { n == 0 || odd(n - 1) }",
+        "multi fn prize(n: Count) -> Count { n * 2 }",
+        "const base: i32 = 40;",
+        "struct Boxed { n: Count }",
+    ];
+    let mut first = None;
+    for permutation in 0..4 {
+        let mut items = items.to_vec();
+        items.rotate_left(permutation * 2);
+        if permutation % 2 == 1 {
+            items.reverse();
+        }
+        fs::write(src.join("main.goo"), items[..5].join("\n")).unwrap();
+        fs::write(src.join("other.goo"), items[5..].join("\n")).unwrap();
+        both(&src, "other.goo", "true 80 7 7\n");
+        success(&src, &["build", "-t", "wasm"]);
+        let binary = fs::read(root.join("build/shuffle.wasm")).unwrap();
+        assert_eq!(first.get_or_insert_with(|| binary.clone()), &binary);
+    }
+}
+
+#[test]
+fn a_failed_build_preserves_previous_artifacts() {
+    let temp = tempdir().unwrap();
+    success(temp.path(), &["new", "app"]);
+    let root = temp.path().join("app");
+    success(&root, &["build"]);
+    let wasm = root.join("build/app.wasm");
+    let pyc = root.join("build/app.pyc");
+    let before = (fs::read(&wasm).unwrap(), fs::read(&pyc).unwrap());
+    let bad = root.join("src/bad.goo");
+    fs::write(&bad, "fn oops() -> i32 {\n  true\n}").unwrap();
+    fails(&root, &["build", "src/main.goo"], "bad.goo:2:3");
+    fs::write(&bad, "fn main() {}").unwrap();
+    fails(&root, &["check"], "duplicate package name");
+    fs::write(&bad, "pub fn new_function() -> i32 { 100 }").unwrap();
+    let output = Command::new(GOO)
+        .current_dir(&root)
+        .arg("build")
+        .env("GOO_PYTHON", root.join("no-interpreter"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(before, (fs::read(wasm).unwrap(), fs::read(pyc).unwrap()));
+}
