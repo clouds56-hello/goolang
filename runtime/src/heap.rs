@@ -3,7 +3,10 @@
 //! Only exact base addresses are followed. Integer lookalikes can delay
 //! reclamation, but arbitrary words are never dereferenced by the collector.
 
-use std::{cell::RefCell, collections::BTreeMap};
+use std::{
+  cell::{Cell, RefCell},
+  collections::BTreeMap,
+};
 
 const MIN_THRESHOLD: usize = 64 * 1024;
 const HOST: u32 = u32::MAX;
@@ -11,8 +14,18 @@ const HOST: u32 = u32::MAX;
 struct Block {
   words: Vec<u32>,
   trace: bool,
-  marked: bool,
+  marked: Cell<bool>,
   pins: u32,
+}
+
+impl Block {
+  // Mark when queued. Repeated pointers and cycles never add another
+  // entry, and atomic objects have no children to visit.
+  fn mark<'a>(&'a self, pending: &mut Vec<&'a Block>) {
+    if !self.marked.replace(true) && self.trace {
+      pending.push(self);
+    }
+  }
 }
 
 #[derive(Default)]
@@ -33,35 +46,37 @@ thread_local! {
 }
 
 impl Heap {
-  fn collect(&mut self) -> u32 {
-    let mut pending = Vec::new();
-    pending.extend_from_slice(&self.host_buffer[..self.host_used]);
-    for frame in &self.frames[..self.depth] {
-      pending.extend_from_slice(frame);
-    }
-    for (&address, block) in &self.objects {
-      if block.pins != 0 {
-        pending.push(address);
-      }
-    }
-    while let Some(ptr) = pending.pop() {
-      if ptr == 0 || ptr & 3 != 0 {
-        continue;
-      }
-      if let Some(block) = self.objects.get_mut(&ptr)
-        && !block.marked
+  fn trace<'a>(&'a self, words: &[u32], pending: &mut Vec<&'a Block>) {
+    for &ptr in words {
+      if ptr != 0
+        && ptr & 3 == 0
+        && let Some(block) = self.objects.get(&ptr)
       {
-        block.marked = true;
-        if block.trace {
-          pending.extend_from_slice(&block.words);
-        }
+        block.mark(pending);
       }
+    }
+  }
+
+  fn collect(&mut self) -> u32 {
+    // Keep the map intact until the sweep. The stack stores references
+    // to distinct blocks, even when a large host buffer repeats a pointer.
+    let mut pending = Vec::new();
+    self.trace(&self.host_buffer[..self.host_used], &mut pending);
+    for frame in &self.frames[..self.depth] {
+      self.trace(frame, &mut pending);
+    }
+    for block in self.objects.values() {
+      if block.pins != 0 {
+        block.mark(&mut pending);
+      }
+    }
+    while let Some(block) = pending.pop() {
+      self.trace(&block.words, &mut pending);
     }
     let initial = self.objects.len();
     self.bytes = 0;
     self.objects.retain(|_, block| {
-      let live = block.marked;
-      block.marked = false;
+      let live = block.marked.replace(false);
       if live {
         self.bytes += block.words.len() * 4;
       }
@@ -87,7 +102,7 @@ impl Heap {
       Block {
         words,
         trace,
-        marked: false,
+        marked: Cell::new(false),
         pins,
       },
     );

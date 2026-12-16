@@ -1654,3 +1654,49 @@ fn search_patterns_use_signed_integer_and_tuple_host_layouts() {
     );
   }
 }
+
+#[test]
+fn collection_traces_large_buffers_without_copying_repeated_references() {
+  let bytes = binary(
+    r#"
+    pub fn wrap(n: i32) -> (i32, [i32]) { (n, [n + 1, n + 2]) }
+    pub fn value(pair: (i32, [i32])) -> i32 { pair.0 + pair.1[1] }
+    "#,
+  );
+  for engine in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"))
+      const api = new WebAssembly.Instance(mod).exports
+      const n = 1 << 20
+      const item = api.wrap(71)
+      const other = api.wrap(81)
+      const root = api.goo_alloc(n * 4)
+      const words = () => new Uint32Array(api.memory.buffer, root, n)
+      words().fill(item)
+      words()[0] = root
+      words()[n - 1] = other
+      api.goo_release(item)
+      api.goo_release(other)
+      const before = api.memory.buffer.byteLength
+      api.goo_collect()
+      assert.equal(api.goo_live(), 5)
+      assert.equal(api.value(item), 144)
+      assert.equal(api.value(other), 164)
+      assert.ok(api.memory.buffer.byteLength - before <= 4 * 65536)
+      words().fill(0, 0, n - 1)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 3)
+      assert.equal(api.value(other), 164)
+      words()[n - 1] = 0
+      api.goo_collect()
+      assert.equal(api.goo_live(), 1)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

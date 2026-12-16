@@ -17,6 +17,8 @@ cargo test --locked
 
 Building the compiler also builds the [managed runtime](../runtime/src/heap.rs) for `wasm32-unknown-unknown`. The [build script](../build.rs) embeds three variants into `goo`. Packages that only use the collector get the smallest variant. The next adds scalar and collection operations. Only reachable dynamic Unicode case conversions need the version with case tables. The [Wasm linker](../src/wasm/managed.rs) merges runtime and application sections, adjusts call indices for the optional WASI import and shares the indirect call table. Users running `goo build` need only the compiler.
 
+The [Wasm collector](../runtime/src/heap.rs) scans root frames and host buffers in place. It marks an object the first time a word points to its base address. Only marked objects with fields need a place on the work list. Repeated references and cycles add no more entries for an object. The allocation map stays intact until tracing finishes, so the collector can follow references without copying the objects' contents.
+
 The [Bun verification script](../scripts/verify.ts) also checks source placement, indentation and local Markdown links. Run it with the interpreters installed on your machine. It runs the full suite once, then repeats the CLI, conformance and bytecode tests for each additional interpreter.
 
 ```sh
