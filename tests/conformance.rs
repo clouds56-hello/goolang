@@ -557,3 +557,6 @@ mod sequences;
 
 #[path = "conformance/patterns.rs"]
 mod patterns;
+
+#[path = "conformance/conditions.rs"]
+mod conditions;

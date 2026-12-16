@@ -53,6 +53,12 @@ pub struct Block {
 }
 
 #[derive(Clone, Debug)]
+pub enum Condition {
+  Bool(Box<Expr>),
+  Let(Box<Pattern>, Box<Expr>),
+}
+
+#[derive(Clone, Debug)]
 pub enum StmtKind {
   Let {
     pattern: Pattern,
@@ -61,7 +67,7 @@ pub enum StmtKind {
   },
   Assign(Ident, Option<Binary>, Expr),
   AssignIndex(Ident, Box<Expr>, Expr),
-  While(Expr, Block),
+  While(Condition, Block),
   For {
     pattern: Pattern,
     iter: Expr,
@@ -120,7 +126,7 @@ pub enum ExprKind {
   Dict(Vec<(Expr, Expr)>),
   Set(Vec<Expr>),
   Block(Block),
-  If(Box<Expr>, Block, Option<Box<Expr>>),
+  If(Condition, Block, Option<Box<Expr>>),
   Match(Box<Expr>, Vec<Arm>),
   Lambda(Vec<(Ident, Option<Type>)>, Box<Expr>),
   Call(Box<Expr>, Vec<Expr>),

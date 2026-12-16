@@ -13,10 +13,7 @@ fn main() {
 fn tally(names: list<str>) -> Counts {
   let mut result: Counts = {};
   for name in names {
-    let previous = match result.get(name) {
-      Option::Some(n) => n,
-      Option::None => 0n,
-    };
+    let previous = if let Option::Some(n) = result.get(name) { n } else { 0n };
     result = result.insert(name, previous + 1);
   }
   result

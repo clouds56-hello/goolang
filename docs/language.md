@@ -194,6 +194,14 @@ Patterns can test individual fields. In `Option::Some((true, n))` the compiler c
 
 Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For integers, strings and other open sets of values, include a binding or `_` to cover the remaining inputs.
 
+### Conditional bindings
+
+Use `if let Option::Some(n) = counts.get(key) { n } else { 0n }` for a lookup with a fallback. The input runs once. Only the successful branch can use `n`. The alternative can begin with another `if let`. Branch values follow the usual `if` rules.
+
+Use `while let Option::Some(item) = items.get(i) { i += 1; println(item); }` to repeat a successful pattern. The condition runs again after each iteration and after `continue`. A failed test or `break` ends the loop. Every iteration has fresh bindings. A conditional pattern must be able to fail, so use `let` for unconditional unpacking.
+
+The [readings example](../examples/patterns.goo) combines a nested loop pattern with a typed `if let` to skip missing values. The [RFC guide](../rfcs/0017-conditional-bindings.md) shows how to extract tuples and use `continue`.
+
 ## Unions and overloads
 
 A union stores a tag and one value. Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. If one branch always exits, the other branch's type holds for the rest of that block. A typed match arm such as `amount: i32 => amount` also extracts the payload.

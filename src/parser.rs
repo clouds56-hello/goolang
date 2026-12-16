@@ -322,7 +322,7 @@ impl<'s> Parser<'s> {
         self.expect(";")?;
         StmtKind::Let { pattern, ty, init }
       } else if self.eat("while") {
-        StmtKind::While(self.expr_bp(0, false)?, self.block()?)
+        StmtKind::While(self.condition()?, self.block()?)
       } else if self.eat("for") {
         let pattern = self.binding_pattern()?;
         self.expect("in")?;
@@ -418,6 +418,18 @@ impl<'s> Parser<'s> {
     } else {
       self.expect(";")
     }
+  }
+
+  fn condition(&mut self) -> Result<Condition> {
+    if self.eat("let") {
+      let pattern = self.pattern()?;
+      self.expect("=")?;
+      return Ok(Condition::Let(
+        Box::new(pattern),
+        Box::new(self.expr_bp(0, false)?),
+      ));
+    }
+    Ok(Condition::Bool(Box::new(self.expr_bp(0, false)?)))
   }
 
   fn expr(&mut self) -> Result<Expr> {
@@ -556,7 +568,7 @@ impl<'s> Parser<'s> {
       Token::Text("{") => self.nested(|p| p.braced(true))?,
       Token::Text("if") => {
         self.pos += 1;
-        let cond = self.expr_bp(0, false)?;
+        let cond = self.condition()?;
         let yes = self.block()?;
         let no = if self.eat("else") {
           if !matches!(self.text(), "if" | "{") {
@@ -570,7 +582,7 @@ impl<'s> Parser<'s> {
         } else {
           None
         };
-        ExprKind::If(Box::new(cond), yes, no)
+        ExprKind::If(cond, yes, no)
       }
       Token::Text("match") => {
         self.pos += 1;

@@ -235,3 +235,64 @@ fn pathological_combinations_have_a_work_limit() {
   assert_eq!(err.message, "match coverage limit exceeded");
   assert!(err.help.is_some());
 }
+
+#[test]
+fn conditional_bindings_must_be_refutable_well_typed_and_local() {
+  for (body, message) in [
+    ("if let n = 2 {}", "always matches"),
+    ("while let _ = xs.get(0) {}", "always matches"),
+    ("if let (a, _) = (0, 1) {}", "always matches"),
+    (
+      "while let Single::Value(x) = Single::Value(3) {}",
+      "always matches",
+    ),
+    ("if let None = None {}", "always matches"),
+    (
+      "if let Option::Some(n) = xs.get(0) {} else { println(n); }",
+      "unknown name `n`",
+    ),
+    (
+      "if let Option::Some(n) = xs.get(0) {} println(n);",
+      "unknown name `n`",
+    ),
+    (
+      "while let Option::Some(n) = xs.get(0) { break; } println(n);",
+      "unknown name `n`",
+    ),
+    (
+      "while let Option::Some(n) = xs.get(n) { break; }",
+      "unknown name `n`",
+    ),
+    ("if let Option::Some(x) = xs.get(0) { x = 2; }", "immutable"),
+    ("if let Option::Some(0) = xs.get(0) { 3 }", "expected ()"),
+    ("while let Option::Some(x) = xs.get(0) { x }", "expected ()"),
+    (
+      "let a = if let Option::Some(i) = xs.get(0) { i } else { false };",
+      "expected i32",
+    ),
+    (
+      "while let Option::Some(true) = xs.get(0) {}",
+      "incompatible pattern",
+    ),
+    (
+      "if let Option::Some((x, x)) = Option::Some((0, 2)) {}",
+      "duplicate pattern binding",
+    ),
+    ("if let n: i32 = 1 {}", "typed pattern requires a union"),
+    ("if let Option::Some(n) xs.get(0) {}", "expected `=`"),
+  ] {
+    let pkg = Package::single(format!(
+      "enum Single {{ Value(i32) }}
+      fn f(xs: [i32]) {{ {body} }}"
+    ));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+    if message == "always matches" {
+      assert!(err.help.is_some());
+    }
+  }
+}

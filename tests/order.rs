@@ -70,6 +70,17 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn inventory() -> Inventory { {LABEL: MAG, prefix: 0} }",
     "pub fn inventory_total() -> int { let mut total = 0n; for (_, n) in inventory().items() { total += n; } total }",
     "pub fn first_label() -> str { let Boxed { value: (label, _) } = Boxed { value: (LABEL, BASE) }; label }",
+    "pub fn initial_count() -> int { if let Option::Some(n) = inventory().get(LABEL) { n } else { 0n } }",
+    r#"pub fn total_entries() -> int {
+      let pairs = inventory().items();
+      let mut total = 0n;
+      let mut i = 0;
+      while let Option::Some((_, count)) = pairs.get(i) {
+        i += 1;
+        total += count;
+      }
+      total
+    }"#,
     "pub fn tags() -> frozenset<str> { frozenset(inventory().keys()) }",
     "pub fn window() -> memoryview { memoryview(bytearray(RAW))[..] }",
     "pub fn steps() -> range { range(BASE, 0, -1) }",

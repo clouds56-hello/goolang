@@ -45,6 +45,19 @@ struct Local<'a> {
   ty: Ty,
 }
 
+// Projections from tests are safe to reuse only in the successful branch.
+pub(super) struct PendingBindings<'a> {
+  subject: Reg,
+  locals: Vec<Local<'a>>,
+  fields: BTreeMap<(Reg, u32), Reg>,
+}
+
+impl PendingBindings<'_> {
+  pub(super) fn bind(mut self, builder: &mut Builder<'_, '_>) {
+    builder.bind_locals(self.subject, self.locals, &mut self.fields);
+  }
+}
+
 struct Checked<'a> {
   conditional: bool,
   tests: Vec<Test>,
@@ -181,7 +194,7 @@ impl Builder<'_, '_> {
           pattern
             .span
             .error("this pattern can fail to match")
-            .help("Use a match expression to handle the other cases."),
+            .help("Use `if let`, `while let` or a `match` expression to handle the other cases."),
         );
       }
       P::Variant(name, variant, params) => {
@@ -277,6 +290,28 @@ impl Builder<'_, '_> {
     let checked = self.check_pattern(&value.ty, pattern, false)?;
     self.bind_locals(value.reg, checked.locals, &mut BTreeMap::new());
     Ok(())
+  }
+
+  pub(super) fn pattern_condition<'a>(
+    &mut self,
+    pattern: &'a Pattern,
+    expr: &Expr,
+  ) -> Result<(Reg, PendingBindings<'a>)> {
+    let subject = self.expr(expr, None)?;
+    let checked = self.check_pattern(&subject.ty, pattern, true)?;
+    if checked.tests.iter().all(|test| test.choices == 1) {
+      return Err(pattern.span.error("this pattern always matches")
+        .help("Use a `let` declaration for an unconditional binding, or test a field or variant that can differ."));
+    }
+    let mut pending = PendingBindings {
+      subject: subject.reg,
+      locals: checked.locals,
+      fields: BTreeMap::new(),
+    };
+    let success = self
+      .test_pattern(subject.reg, &checked.tests, &mut pending.fields)
+      .expect("a refutable pattern has at least one test");
+    Ok((success, pending))
   }
 
   fn project_path(

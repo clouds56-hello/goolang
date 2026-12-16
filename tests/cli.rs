@@ -301,9 +301,11 @@ fn library_and_rfc_tests() {
     "primitives.goo",
     "collections.goo",
     "sequences.goo",
+    "patterns.goo",
   ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));
   }
+  both(&examples, "patterns.goo", "readings 2 total 42\n");
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
     &examples,

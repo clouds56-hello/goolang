@@ -1,0 +1,39 @@
+fn main() {
+  let stream = [
+    Event::Reading(18n),
+    Event::Reading(None),
+    Event::Reading(24n),
+    Event::End,
+    Event::Reading(100n),
+  ];
+  let (count, total) = summarize(stream);
+  println("readings", count, "total", total);
+}
+
+fn summarize(stream: [Event]) -> (i32, int) {
+  let mut index = 0;
+  let mut count = 0;
+  let mut total = 0n;
+  while let Option::Some(Event::Reading(value)) = stream.get(index) {
+    index += 1;
+    if let n: int = value {
+      total += n;
+      count += 1;
+    }
+  }
+  (count, total)
+}
+
+enum Event { Reading(int | None), End }
+
+#[test]
+fn stops_at_first_end() {
+  let (count, total) = summarize([Event::Reading(7n), Event::End, Event::Reading(9n)]);
+  assert(count == 1 && total == 7);
+}
+
+#[test]
+fn skips_missing_values_and_accepts_zero() {
+  let (count, total) = summarize([Event::Reading(None), Event::Reading(0n)]);
+  assert(count == 1 && total == 0);
+}

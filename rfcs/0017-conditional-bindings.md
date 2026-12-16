@@ -1,6 +1,6 @@
 # RFC 0017 · Conditional bindings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Destructuring](0015-destructuring.md), [nested match patterns](0016-nested-matches.md)
 
@@ -60,3 +60,7 @@ No new keyword or target representation is needed. The grammar formerly rejected
 ## Verification
 
 Exercise the guide, lookup effects, typed unions, nested choices, loops with `continue` and `break`, closure captures, mutable names, propagation, return positions and failed pattern diagnostics. Check package order and both emitters.
+
+## Decision and evidence
+
+Adopt conditional bindings with the existing pattern checker. This keeps loop tests and branch bindings consistent with `match`. The [execution suite](../tests/conformance/conditions.rs) tests the guide, repeated effects, captures, propagation, nested loops and tail calls. [Diagnostics](../tests/patterns.rs) cover unconditional tests, incompatible types and leaked names. The [readings example](../examples/patterns.goo) combines both constructs.

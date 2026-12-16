@@ -35,4 +35,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0014](0014-contextual-byte-literals.md) | Contextual byte literals | Implemented |
 | [0015](0015-destructuring.md) | Destructuring bindings | Implemented |
 | [0016](0016-nested-matches.md) | Nested match patterns | Implemented |
-| [0017](0017-conditional-bindings.md) | Conditional bindings | Proposed |
+| [0017](0017-conditional-bindings.md) | Conditional bindings | Implemented |

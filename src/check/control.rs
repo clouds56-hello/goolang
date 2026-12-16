@@ -109,8 +109,17 @@ impl Builder<'_, '_> {
       }
       StmtKind::While(test, body) => {
         self.loop_region(|b| {
-          let cond = b.expr(test, Some(&Ty::Bool))?;
-          b.emit(Inst::If(cond.reg, vec![], vec![Inst::Break]));
+          let (success, pending) = match test {
+            Condition::Bool(test) => (b.expr(test, Some(&Ty::Bool))?.reg, None),
+            Condition::Let(pattern, expr) => {
+              let (success, bindings) = b.pattern_condition(pattern, expr)?;
+              (success, Some(bindings))
+            }
+          };
+          b.emit(Inst::If(success, vec![], vec![Inst::Break]));
+          if let Some(bindings) = pending {
+            bindings.bind(b);
+          }
           b.block(body, Some(&Ty::Unit), false)?;
           Ok(())
         })?;
@@ -243,29 +252,39 @@ impl Builder<'_, '_> {
 
   pub(super) fn branch(
     &mut self,
-    cond: &Expr,
+    cond: &Condition,
     yes: &Block,
     no: Option<&Expr>,
     expected: Option<&Ty>,
     tail: bool,
   ) -> Result<Value> {
     let mut narrow = None;
-    let test = if let ExprKind::Is(expr, ty) = &cond.value {
-      let (test, val, index) = self.is_type(expr, ty)?;
-      if let ExprKind::Var(name) = &expr.value
-        && self.vars.get(&name.value).is_some_and(|v| !v.mutable)
-        && let Ty::Union(members) = val.ty
-      {
-        narrow = Some((name, val.reg, members, index));
+    let mut pending = None;
+    let test = match cond {
+      Condition::Let(pattern, expr) => {
+        let (success, bindings) = self.pattern_condition(pattern, expr)?;
+        pending = Some(bindings);
+        success
       }
-      test
-    } else {
-      self.expr(cond, Some(&Ty::Bool))?
+      Condition::Bool(cond) if let ExprKind::Is(expr, ty) = &cond.value => {
+        let (test, val, index) = self.is_type(expr, ty)?;
+        if let ExprKind::Var(name) = &expr.value
+          && self.vars.get(&name.value).is_some_and(|v| !v.mutable)
+          && let Ty::Union(members) = val.ty
+        {
+          narrow = Some((name, val.reg, members, index));
+        }
+        test.reg
+      }
+      Condition::Bool(cond) => self.expr(cond, Some(&Ty::Bool))?.reg,
     };
     let result = self.new_reg();
     let mut when_true = None;
     let mut when_false = None;
     let (yes_body, yes_ty) = self.region(|b| {
+      if let Some(bindings) = pending {
+        bindings.bind(b);
+      }
       if let Some((name, reg, members, index)) = &narrow {
         let v = b.value(members[*index].clone(), Op::Field(*reg, 1));
         when_true = Some(v.clone());
@@ -313,7 +332,7 @@ impl Builder<'_, '_> {
       }
       Ok(value.ty)
     })?;
-    self.emit(Inst::If(test.reg, yes_body, no_body));
+    self.emit(Inst::If(test, yes_body, no_body));
     // If only one branch reaches the continuation, its original immutable
     // binding is still valid there. Retain that projection, never a name
     // shadowed inside the branch or a mutable variable.
