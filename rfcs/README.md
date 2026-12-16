@@ -66,3 +66,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0045](0045-fallible-iteration.md) | Stopping iteration on a missing value or an error | Implemented |
 | [0046](0046-callback-context.md) | Partial context for callbacks | Implemented |
 | [0047](0047-record-updates.md) | Record updates | Implemented |
+| [0048](0048-list-operators.md) | List concatenation and repetition | Proposed |
