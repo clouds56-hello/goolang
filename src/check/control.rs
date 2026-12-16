@@ -125,15 +125,15 @@ impl Builder<'_, '_> {
         }
         return Ok(true);
       }
-      StmtKind::Break | StmtKind::Continue => {
-        if self.loops == 0 {
+      StmtKind::Break(value) => {
+        self.break_loop(value.as_ref(), stmt.span)?;
+        return Ok(true);
+      }
+      StmtKind::Continue => {
+        if self.loops.is_empty() {
           return Err(stmt.span.error("loop control outside a loop"));
         }
-        self.emit(if matches!(stmt.value, StmtKind::Break) {
-          Inst::Break
-        } else {
-          Inst::Continue
-        });
+        self.emit(Inst::Continue);
         return Ok(true);
       }
       StmtKind::While(test, body) => {
@@ -184,14 +184,6 @@ impl Builder<'_, '_> {
       let rows = self.iteration_rows(&iteration.iter, None)?;
       self.for_rows(rows, bind)
     }
-  }
-
-  pub(super) fn loop_region<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-    self.loops += 1;
-    let (body, result) = self.scoped(f);
-    self.loops -= 1;
-    self.emit(Inst::Loop(body));
-    result
   }
 
   fn for_range<T>(

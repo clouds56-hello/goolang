@@ -2209,3 +2209,35 @@ fn integer_bases_round_trip_signed_values_and_skip_long_zero_padding() {
     );
   }
 }
+
+#[test]
+fn loop_results_survive_collection_with_captured_iteration_data() {
+  let module = binary(include_str!("fixtures/loop_expressions.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      assert.equal(typeof api.spin, "function")
+      const cases = [0, 7, 100000, 59000].map(n => [n, api.snapshot(n)])
+      api.goo_collect()
+      for (const [n, p] of cases) {
+        const label = "row " + n + " · 梅"
+        const buf = Buffer.from(api.memory.buffer)
+        for (const offset of [0, 4]) {
+          const value = buf.readUInt32LE(p + offset)
+          const end = value + 4 + buf.readUInt32LE(value)
+          assert.deepEqual(buf.subarray(value + 4, end), Buffer.from(label))
+        }
+        assert.equal(api.evaluate(p), n + label.length)
+        api.goo_release(p)
+        api.goo_collect()
+      }
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

@@ -1356,3 +1356,20 @@ for fn, bits in [(m.binary, 1), (m.octal, 3), (m.hexadecimal, 4)]:
 "#,
   );
 }
+
+#[test]
+fn loop_results_survive_collection_with_captured_iteration_data() {
+  check_import(
+    include_str!("fixtures/loop_expressions.goo"),
+    r#"
+import gc
+assert callable(m.spin)
+cases = [(n, m.snapshot(n)) for n in (0, 7, 100000, 59000)]
+gc.collect()
+for n, saved in cases:
+  label = f"row {n} · 梅"
+  assert saved[:2] == (label, label.encode())
+  assert m.evaluate(saved) == n + len(label)
+"#,
+  );
+}

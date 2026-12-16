@@ -127,7 +127,7 @@ fn permuting_declarations_preserves_every_artifact() {
       item.unwrap_or_else(name => int(name.len()))
     }",
     "pub fn large_values() -> [int] { list::<int>([BASE + MAG, MAG]).map(identity::<int>) }",
-    "pub fn checked_value() -> Checked<int> { Checked::<int>::Ok(MAG |> identity::<int>) }",
+    "pub fn checked_value() -> Checked<int> { loop { break Checked::<int>::Ok(MAG |> identity::<int>); } }",
     "pub const DECIMAL: float = float::fromhex((float(MAG.numerator).real / 2).hex());",
     r#"const MAG: int = int::from_bytes(int((2n ** 100 + START).hex(), 0).to_bytes(13, "little"), "little");"#,
     "pub const VECTOR: complex = complex(DECIMAL, -2.5);",

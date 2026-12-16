@@ -8,6 +8,7 @@ use std::borrow::Cow;
 
 mod arguments;
 mod callbacks;
+mod loops;
 mod outcomes;
 mod scopes;
 
@@ -169,7 +170,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       && block.stmts.last().is_some_and(|last| {
         matches!(
           last.value,
-          StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue
+          StmtKind::Return(_) | StmtKind::Break(_) | StmtKind::Continue
         )
       })
     {
@@ -239,6 +240,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         args.into_iter().next()?
       }
       E::Block(block) => self.block(block, locals)?,
+      E::Loop(name, block) => {
+        if let Some((path, fields)) = self.builder.loop_record(name, block) {
+          self.record(&path, &fields, None, locals)?
+        } else {
+          self.loop_values(block, locals, Self::scoped_expr)?.0
+        }
+      }
       E::List(items) if items.is_empty() => Ty::list(Ty::Never),
       E::List(items) => Ty::list(self.combine(items, |p, e| p.expr(e, locals))?.0),
       E::Set(items) => Ty::set(self.expr(items.first()?, locals)?, false),

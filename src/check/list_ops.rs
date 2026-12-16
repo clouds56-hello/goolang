@@ -39,6 +39,7 @@ impl Builder<'_, '_> {
       || matches!(
         left.value,
         ExprKind::Block(_)
+          | ExprKind::Loop(..)
           | ExprKind::If(..)
           | ExprKind::Match(..)
           | ExprKind::Binary(Binary::Add | Binary::Mul, ..)

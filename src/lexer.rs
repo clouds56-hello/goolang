@@ -135,7 +135,7 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
 fn permits_leading_dot(previous: Option<&Token<'_>>) -> bool {
   match previous {
     None => true,
-    Some(Token::Text("return" | "if" | "else" | "in" | "while" | "match")) => true,
+    Some(Token::Text("return" | "break" | "if" | "else" | "in" | "while" | "match")) => true,
     Some(Token::Text(word)) => {
       !matches!(*word, ")" | "]" | "}" | "?") && !word.chars().next().is_some_and(is_ident_start)
     }

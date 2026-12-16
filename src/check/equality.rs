@@ -67,6 +67,18 @@ impl related::Preview<'_, '_, '_> {
       E::Call(f, _) if matches!(&f.value, E::Variant(path, _) if path.args.is_empty()) => {
         Form::Literal
       }
+      E::Loop(..) if self.missing_result(expr) => Form::Incomplete,
+      E::Loop(_, block) => {
+        // A result from a typed local can supply context to the other
+        // operand. A literal result can instead take context from it.
+        let mut best = None;
+        self.exit_block(block, None, &mut |preview, value, _| {
+          let form = value.map_or(Form::Typed, |e| preview.form(e));
+          best = Some(best.unwrap_or(Form::Incomplete).min(form));
+          best != Some(Form::Typed)
+        });
+        best.unwrap_or(Form::Literal)
+      }
       E::Record(path, ..) if path.args.is_empty() => Form::Literal,
       E::Comprehension(..) | E::Int(_) | E::Literal(Constant::Bytes(_)) => Form::Literal,
       // A generic result may need more context than a literal.

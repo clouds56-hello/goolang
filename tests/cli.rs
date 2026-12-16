@@ -149,6 +149,11 @@ fn bundled_programs() {
     "modes.goo",
     "0o755 rwxr-xr-x 0b111101101\n0o640 rw-r----- 0b110100000\n0o404 r-----r-- 0b100000100\n",
   );
+  both(
+    &root,
+    "locate.goo",
+    "19 at index 1\ninsert 22 at index 2\ninsert 50 at index 4\n",
+  );
   both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(
     &root,
@@ -387,6 +392,7 @@ fn library_and_rfc_tests() {
     ("invoice", 2),
     ("invoice/packages/billing", 1),
     ("leaderboard.goo", 2),
+    ("locate.goo", 2),
     ("modes.goo", 2),
     ("numbers", 2),
     ("palette.goo", 2),
@@ -437,6 +443,7 @@ fn readme_and_language_guide_examples() {
     ),
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
+    "64 8\n",
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",
     "true true\nfalse true\n",
     "3 0 16\n",

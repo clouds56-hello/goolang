@@ -1,6 +1,6 @@
 # RFC 0064 · Loop expressions and break values
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Core expressions](0002-language-core.md), [early exits](0026-let-else.md), [related literals](0029-related-literals.md), [callback context](0046-callback-context.md)
 
@@ -63,3 +63,9 @@ Keep unambiguous record fields and updates such as `loop { n: 3 }` and `loop { .
 ## Verification
 
 Run the guide and test nested statements and expressions, match arms, conditional bindings, callbacks and default arguments. Check lossless value transfer, signs, left-to-right effects, shared data, many iterations, out-of-scope exits, result type mismatches and unreachable statements. Compare both targets, shuffled declarations and clean artifacts.
+
+## Decision and evidence
+
+Use the existing structured branches and a typed result register for each `loop`. The [checker](../src/check/loops.rs) tracks which loops accept results. [Type inference](../src/check/related/loops.rs) follows local bindings along ordinary block, conditional and match paths. It shares the lookahead budget used by other literals. Annotate the result if these paths supply too little information.
+
+The [execution tests](../tests/conformance/loop_expressions.rs) check the guide, early exits inside break operands, contextual literals, default arguments, captures, comparison order and existing names. [Diagnostics](../tests/check.rs) cover type and scope errors, unreachable code and deep input. The [host fixture](../tests/fixtures/loop_expressions.goo) returns a tuple containing a closure, text and bytes across collections. The [search example](../examples/locate.goo) checks a sorted list and every gap between its elements.

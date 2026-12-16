@@ -677,17 +677,20 @@ impl<'s> Parser<'s> {
         StmtKind::While(self.condition(false)?, self.block()?)
       } else if self.eat("for") {
         StmtKind::For(self.iteration(false)?, self.block()?)
-      } else if self.eat("return") {
+      } else if matches!(self.text(), "return" | "break") {
+        let returning = self.text() == "return";
+        self.pos += 1;
         let value = if matches!(self.text(), ";" | "}") {
           None
         } else {
           Some(self.expr()?)
         };
         self.terminator()?;
-        StmtKind::Return(value)
-      } else if self.eat("break") {
-        self.terminator()?;
-        StmtKind::Break
+        if returning {
+          StmtKind::Return(value)
+        } else {
+          StmtKind::Break(value)
+        }
       } else if self.eat("continue") {
         self.terminator()?;
         StmtKind::Continue
@@ -698,7 +701,7 @@ impl<'s> Parser<'s> {
         }
         let compound = matches!(
           expr.value,
-          ExprKind::Block(_) | ExprKind::If(..) | ExprKind::Match(..)
+          ExprKind::Block(_) | ExprKind::Loop(..) | ExprKind::If(..) | ExprKind::Match(..)
         );
         if allow_collection && stmts.is_empty() && self.text() == "for" {
           let first = self.since(stmt_start);
@@ -943,6 +946,15 @@ impl<'s> Parser<'s> {
     Ok(ExprKind::Record(path, fields, base))
   }
 
+  // After the word loop, explicit fields and updates still introduce a
+  // record. Two ambiguous forms are resolved with the package's types.
+  fn loop_ahead(&self) -> bool {
+    let ahead = |n: usize| self.tokens.get(self.pos + n).map(|t| t.value.text());
+    ahead(1) == Some("{")
+      && !matches!(ahead(2), Some(".." | "..="))
+      && !(ahead(2).is_some_and(valid_identifier) && matches!(ahead(3), Some(":" | ",")))
+  }
+
   fn atom(&mut self, free: bool) -> Result<Expr> {
     let start = self.span();
     let kind = match self.token().clone() {
@@ -988,6 +1000,9 @@ impl<'s> Parser<'s> {
       }
       Token::Text("[") => self.list_expression()?,
       Token::Text("{") => self.nested(|p| p.braced(true))?,
+      Token::Text("loop") if free && self.loop_ahead() => {
+        ExprKind::Loop(self.ident()?, self.block()?)
+      }
       Token::Text("if") => self.if_expression()?,
       Token::Text("match") => self.match_expression()?,
       Token::Text(word) if word.chars().next().is_some_and(is_ident_start) => {

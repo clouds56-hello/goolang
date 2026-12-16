@@ -121,7 +121,7 @@ pub enum StmtKind {
   While(Condition, Block),
   For(Iteration, Block),
   Return(Option<Expr>),
-  Break,
+  Break(Option<Expr>),
   Continue,
   Eval(Expr),
 }
@@ -181,6 +181,7 @@ pub enum ExprKind {
   Dict(Vec<(Expr, Expr)>),
   Set(Vec<Expr>),
   Block(Block),
+  Loop(Ident, Block),
   If(Condition, Block, Option<Box<Expr>>),
   Match(Box<Expr>, Vec<Arm>),
   Lambda(Vec<(Pattern, Option<Type>)>, Box<Expr>),

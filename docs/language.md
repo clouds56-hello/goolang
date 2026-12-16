@@ -237,6 +237,28 @@ Conditions take `bool`. `if` expressions need compatible branch types. Without a
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
 
+### Loop expressions
+
+Use `loop` when the value you need becomes available during an iteration. A `break` with a value finishes the loop and gives that value to the surrounding expression.
+
+```rust
+fn main() {
+  let mut n = 1;
+  let (square, root) = loop {
+    let square = n * n;
+    if square >= 50 { break (square, n); }
+    n += 1;
+  };
+  println(square, root);
+}
+```
+
+This prints `64 8`. Reaching the end of the body or executing `continue;` starts the next iteration. Each iteration gets fresh local bindings. The outer `n` keeps its updates.
+
+All exits from one loop must agree on a result type. A plain `break;` yields `()`. An annotation can supply the type, as in `let mut data: bytearray = loop { break b"goo"; };`. Only `loop` accepts a break value. Use a plain `break;` with `for` and `while`. A loop with no break exits only by leaving the enclosing function or lambda.
+
+See [binary search](../examples/locate.goo) for a loop that yields an enum and [RFC 0064](../rfcs/0064-loop-expressions.md) for the full rules.
+
 ### Named arguments
 
 Give an argument its parameter name and a colon. Put any positional arguments first. In a method or a pipe, the input already fills the first position.

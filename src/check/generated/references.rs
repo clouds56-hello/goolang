@@ -34,7 +34,9 @@ fn block(body: &Block, found: Use<'_>) {
   use StmtKind as S;
   for stmt in &body.stmts {
     match &stmt.value {
-      S::Let { init, .. } | S::Eval(init) | S::Return(Some(init)) => visit(init, found),
+      S::Let { init, .. } | S::Eval(init) | S::Return(Some(init)) | S::Break(Some(init)) => {
+        visit(init, found)
+      }
       S::LetElse(_, init, otherwise) => {
         visit(init, found);
         block(otherwise, found);
@@ -56,7 +58,7 @@ fn block(body: &Block, found: Use<'_>) {
         iteration(iter, found);
         block(body, found);
       }
-      S::Return(None) | S::Break | S::Continue => (),
+      S::Return(None) | S::Break(None) | S::Continue => (),
     }
   }
   if let Some(tail) = &body.tail {
@@ -124,7 +126,7 @@ fn visit(expr: &Expr, found: Use<'_>) {
         visit(e, found);
       }
     }
-    E::Block(body) => block(body, found),
+    E::Block(body) | E::Loop(_, body) => block(body, found),
     E::If(test, yes, no) => {
       condition(test, found);
       block(yes, found);

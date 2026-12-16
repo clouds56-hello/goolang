@@ -1,0 +1,21 @@
+type Snapshot = (str, bytes, () => i32);
+
+pub fn snapshot(end: i32) -> Snapshot {
+  assert(end >= 0);
+  let mut i = 0;
+  let saved = loop {
+    let label = f"row {i} · 梅";
+    let data = [i, label.len()];
+    if i == end {
+      break (label, label.encode(), () => data[0] + data[1]);
+    }
+    i += 1;
+  };
+  i = -1;
+  saved
+}
+
+pub fn evaluate(saved: Snapshot) -> i32 { saved.2() }
+
+// Compiling or importing this module must leave the function dormant.
+pub fn spin() -> i32 { loop {} }

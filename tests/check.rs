@@ -3449,6 +3449,8 @@ fn deeply_nested_control_flow_stays_within_the_syntax_budget() {
   for (prefix, leaf, suffix, depth) in [
     ("match 3 { _ => ", "1", " }", 62),
     ("[1 for i in ", "[1]", "]", 61),
+    ("loop { break match 3 { _ => ", "1", " }; }", 20),
+    ("loop { break ", "42", "; }", 31),
   ] {
     let program = |n| {
       format!(
@@ -3460,5 +3462,114 @@ fn deeply_nested_control_flow_stays_within_the_syntax_budget() {
     check(&program(depth));
     let err = Package::single(program(100)).check().unwrap_err();
     assert!(err.message.contains("nesting limit"), "{err:?}");
+  }
+}
+
+#[test]
+fn break_values_target_only_a_local_loop_expression() {
+  for (body, message) in [
+    ("break 5;", "loop control outside a loop"),
+    (
+      "loop { let f = (x: i32) => { break x; }; }",
+      "loop control outside a loop",
+    ),
+    (
+      "loop { let f = (x: i32) => { continue; }; }",
+      "loop control outside a loop",
+    ),
+    (
+      "while true { break 3; }",
+      "a break value requires a `loop` expression",
+    ),
+    (
+      "for i in 0..2 { break i; }",
+      "a break value requires a `loop` expression",
+    ),
+    (
+      "loop { while true { break 2; } }",
+      "a break value requires a `loop` expression",
+    ),
+    (
+      "loop { for i in 0..2 { break i; } }",
+      "a break value requires a `loop` expression",
+    ),
+    (
+      "let a = [ { break 2; } for i in 0..3 ];",
+      "a break value requires a `loop` expression",
+    ),
+    (
+      "loop { let a = [ { break 2; } for i in 0..3 ]; break; }",
+      "a break value requires a `loop` expression",
+    ),
+    ("loop { break 1 break 2; }", "expected `;`"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn loop_results_have_one_type_and_do_not_export_locals() {
+  for (body, message) in [
+    ("loop { 3 }", "expected (), found i32"),
+    (
+      "let a = loop { if true { break; } break 1; };",
+      "expected (), found i32",
+    ),
+    (
+      "loop { loop { break 42; } } println(42);",
+      "expected (), found i32",
+    ),
+    ("let a: i32 = loop { break; };", "expected i32, found ()"),
+    (
+      "let a = loop { if true { break 42; } break; };",
+      "expected i32, found ()",
+    ),
+    (
+      "let a = loop { if true { break 1; } break false; };",
+      "expected i32, found bool",
+    ),
+    (
+      "let a = loop { break { if true { break 1; } false }; };",
+      "expected i32, found bool",
+    ),
+    (
+      "let ok: bool = loop { break 42; };",
+      "expected bool, found i32",
+    ),
+    (
+      "let x = loop { let n = 42; break n; }; println(n);",
+      "unknown name `n`",
+    ),
+    (
+      "let a = loop { break []; };",
+      "cannot infer the element type",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn only_a_reachable_break_value_allows_execution_to_resume() {
+  for (body, message) in [
+    (
+      "loop { if true { return; } } println(42);",
+      "unreachable statement",
+    ),
+    (
+      "loop { loop { break; } } println(42);",
+      "unreachable statement",
+    ),
+    (
+      "loop { break { return; }; } println(1);",
+      "unreachable statement",
+    ),
+    (
+      "let x = loop { break loop { continue; }; }; println(x);",
+      "unreachable statement",
+    ),
+    ("loop { break; 3 }", "unreachable expression"),
+  ] {
+    assert_body_error(body, message);
   }
 }

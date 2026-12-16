@@ -9,6 +9,7 @@ mod display;
 mod equality;
 mod generated;
 mod list_ops;
+mod loops;
 mod patterns;
 mod related;
 mod sequences;
@@ -135,7 +136,7 @@ struct Builder<'p, 'a> {
   // Slots are allocated on first use, even through another lambda.
   captures: BTreeMap<String, Reg>,
   next: Reg,
-  loops: usize,
+  loops: Vec<Option<loops::LoopOutput>>,
   code: Code,
 }
 
@@ -154,7 +155,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       vars: BTreeMap::new(),
       captures: BTreeMap::new(),
       next: 1,
-      loops: 0,
+      loops: vec![],
       code: vec![],
     }
   }
@@ -413,6 +414,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         self.construct_collection("dict", None, None, expected, span)
       }
       E::Block(block) => self.block(block, hint, tail),
+      E::Loop(name, block) => self.loop_expression(name, block, hint),
       E::Unary(Unary::Neg, e)
         if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
       {

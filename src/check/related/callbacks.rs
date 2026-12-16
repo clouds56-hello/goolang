@@ -67,6 +67,13 @@ impl Preview<'_, '_, '_> {
         self.expr(body, Some(&locals))
       }
       E::Block(block) => self.callback_block(block, inputs, scope),
+      E::Loop(_, block) => Some(
+        self
+          .loop_values(block, scope, |p, expr, names| {
+            p.callback_value(expr, inputs, names)
+          })?
+          .0,
+      ),
       E::If(cond, yes, Some(no)) => {
         let visible = match cond {
           Condition::Bool(e) if !matches!(e.value, E::Is(..)) => scope,
@@ -129,6 +136,14 @@ impl Preview<'_, '_, '_> {
         self.builder.ty(params[index].1.as_ref()?).ok()
       }
       E::Block(block) => self.parameter_annotation(block.tail.as_deref()?, arity, index),
+      E::Loop(_, block) => Some(
+        self
+          .loop_values(block, None, |p, expr, _| {
+            p.parameter_annotation(expr, arity, index)
+              .or(Some(Ty::Never))
+          })?
+          .0,
+      ),
       E::If(_, yes, Some(no)) => yes
         .tail
         .as_deref()
@@ -193,7 +208,7 @@ impl Builder<'_, '_> {
   pub(in crate::check) fn complete_callback_inputs(&self, arg: &Expr, inputs: &mut [Option<Ty>]) {
     if !matches!(
       arg.value,
-      ExprKind::Block(_) | ExprKind::If(..) | ExprKind::Match(..)
+      ExprKind::Block(_) | ExprKind::Loop(..) | ExprKind::If(..) | ExprKind::Match(..)
     ) {
       return;
     }
@@ -223,7 +238,11 @@ impl Builder<'_, '_> {
   pub(in crate::check) fn reducer_hint(&self, step: &Expr, seed: &Ty, elem: &Ty) -> Option<Ty> {
     if !matches!(
       step.value,
-      ExprKind::Lambda(..) | ExprKind::Block(_) | ExprKind::If(..) | ExprKind::Match(..)
+      ExprKind::Lambda(..)
+        | ExprKind::Block(_)
+        | ExprKind::Loop(..)
+        | ExprKind::If(..)
+        | ExprKind::Match(..)
     ) {
       return None;
     }

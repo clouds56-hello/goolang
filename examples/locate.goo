@@ -1,0 +1,41 @@
+// Search sorted IDs and preserve the insertion point when an ID is missing.
+enum Position { Found(i32), Insert(i32) }
+
+fn main() {
+  let ids = [12, 19, 31, 48];
+  for id in [19, 22, 50] {
+    match locate(ids, id) {
+      Position::Found(i) => println(f"{id} at index {i}"),
+      Position::Insert(i) => println(f"insert {id} at index {i}"),
+    }
+  }
+}
+
+fn locate(ids: [i32], id: i32) -> Position {
+  let mut low = 0;
+  let mut high = ids.len();
+  loop {
+    if low == high { break Position::Insert(low); }
+    let mid = low + (high - low) / 2;
+    let current = ids[mid];
+    if current == id { break Position::Found(mid); }
+    if current < id { low = mid + 1; } else { high = mid; }
+  }
+}
+
+#[test]
+fn empty_and_singleton() {
+  assert(locate([], 8) == Position::Insert(0));
+  assert(locate([8], 7) == Position::Insert(0));
+  assert(locate([8], 8) == Position::Found(0));
+  assert(locate([8], 9) == Position::Insert(1));
+}
+
+#[test]
+fn every_key_and_gap() {
+  let ids = [i * 2 for i in 0..100];
+  for i in 0..100 {
+    assert(locate(ids, 2 * i) == Position::Found(i));
+    assert(locate(ids, 2 * i + 1) == Position::Insert(i + 1));
+  }
+}
