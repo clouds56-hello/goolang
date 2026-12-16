@@ -51,3 +51,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0030](0030-enumerate-zip.md) | Enumerating and combining iterables | Implemented |
 | [0031](0031-scalar-conversion.md) | Character codes and Unicode scalars | Implemented |
 | [0032](0032-case-conversion.md) | Uppercase and lowercase conversion | Implemented |
+| [0033](0033-extrema.md) | Selecting minima and maxima | Proposed |
