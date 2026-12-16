@@ -169,25 +169,34 @@ assert constants.abs == -42
   assert!(run.stdout.is_empty());
 }
 
-#[test]
-fn primitive_exports_are_exact_native_python_values() {
+fn check_import(source: &str, script: &str) {
   let dir = tempdir().unwrap();
-  fs::write(
-    dir.path().join("values.pyc"),
-    compile(include_str!("fixtures/primitives.goo")),
-  )
-  .unwrap();
-  let run = Command::new(python::interpreter())
-    .current_dir(dir.path())
-    .args([
-      "-I",
-      "-S",
-      "-c",
-      r#"
-import importlib.util, math
-spec = importlib.util.spec_from_file_location("values", "values.pyc")
+  fs::write(dir.path().join("fixture.pyc"), compile(source)).unwrap();
+  let setup = r#"
+import importlib.util
+spec = importlib.util.spec_from_file_location("fixture", "fixture.pyc")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+"#;
+  let run = Command::new(python::interpreter())
+    .current_dir(dir.path())
+    .args(["-I", "-S", "-c", &format!("{setup}\n{script}")])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+  assert!(run.stdout.is_empty(), "import must not run main");
+}
+
+#[test]
+fn primitive_exports_are_exact_native_python_values() {
+  check_import(
+    include_str!("fixtures/primitives.goo"),
+    r#"
+import math
 for value, expected in (
   (m.BIG, 2**100 + 7),
   (m.NEG, -(2**100 + 7)),
@@ -230,36 +239,14 @@ except OverflowError:
 else:
   raise AssertionError("unchecked conversion")
 "#,
-    ])
-    .output()
-    .unwrap();
-  assert!(
-    run.status.success(),
-    "{}",
-    String::from_utf8_lossy(&run.stderr)
   );
-  assert!(run.stdout.is_empty());
 }
 
 #[test]
 fn native_collections_and_functional_updates() {
-  let dir = tempdir().unwrap();
-  fs::write(
-    dir.path().join("tables.pyc"),
-    compile(include_str!("fixtures/collections.goo")),
-  )
-  .unwrap();
-  let run = Command::new(python::interpreter())
-    .current_dir(dir.path())
-    .args([
-      "-I",
-      "-S",
-      "-c",
-      r#"
-import importlib.util
-spec = importlib.util.spec_from_file_location("tables", "tables.pyc")
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+  check_import(
+    include_str!("fixtures/collections.goo"),
+    r#"
 d = m.counts(23)
 assert type(d) is dict and list(d) == [5, -7, 3]
 assert m.select(d, 5) == "size23" and m.select(d, -7) == "minus"
@@ -287,35 +274,15 @@ except KeyError:
 else:
   raise AssertionError("missing key")
 "#,
-    ])
-    .output()
-    .unwrap();
-  assert!(
-    run.status.success(),
-    "{}",
-    String::from_utf8_lossy(&run.stderr)
   );
 }
 
 #[test]
 fn native_ranges_byte_arrays_and_views_retain_storage() {
-  let dir = tempdir().unwrap();
-  fs::write(
-    dir.path().join("sequences.pyc"),
-    compile(include_str!("fixtures/sequences.goo")),
-  )
-  .unwrap();
-  let run = Command::new(python::interpreter())
-    .current_dir(dir.path())
-    .args([
-      "-I",
-      "-S",
-      "-c",
-      r#"
-import gc, importlib.util
-spec = importlib.util.spec_from_file_location("sequences", "sequences.pyc")
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+  check_import(
+    include_str!("fixtures/sequences.goo"),
+    r#"
+import gc
 r = m.numbers(8, -2, -2)
 assert type(r) is range and r == range(8, -2, -2) and m.member(r, 6)
 first = m.literal()
@@ -345,35 +312,15 @@ for fn, args in ((m.window, [b"abc"]), (m.snapshot, [a]), (m.member, [[1], 1])):
   else:
     raise AssertionError(fn)
 "#,
-    ])
-    .output()
-    .unwrap();
-  assert!(
-    run.status.success(),
-    "{}",
-    String::from_utf8_lossy(&run.stderr)
   );
 }
 
 #[test]
 fn native_text_and_buffer_methods_preserve_host_types_and_snapshots() {
-  let dir = tempdir().unwrap();
-  fs::write(
-    dir.path().join("fields.pyc"),
-    compile(include_str!("fixtures/text.goo")),
-  )
-  .unwrap();
-  let run = Command::new(python::interpreter())
-    .current_dir(dir.path())
-    .args([
-      "-I",
-      "-S",
-      "-c",
-      r#"
-import gc, importlib.util
-spec = importlib.util.spec_from_file_location("fields", "fields.pyc")
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+  check_import(
+    include_str!("fixtures/text.goo"),
+    r#"
+import gc
 source = bytearray(b"ab\x00\xff\x00")
 parts = m.fields(source)
 assert type(parts) is list and all(type(p) is bytearray for p in parts)
@@ -393,35 +340,15 @@ labels = m.labels(4000)
 assert type(labels) is list and labels == ["海🍐"] * 4000 + ["fin"]
 assert m.concatenate(labels) == "海🍐-" * 4000 + "fin"
 "#,
-    ])
-    .output()
-    .unwrap();
-  assert!(
-    run.status.success(),
-    "{}",
-    String::from_utf8_lossy(&run.stderr)
   );
 }
 
 #[test]
 fn imported_comprehensions_return_native_collections_and_stable_captures() {
-  let dir = tempdir().unwrap();
-  fs::write(
-    dir.path().join("results.pyc"),
-    compile(include_str!("fixtures/comprehensions.goo")),
-  )
-  .unwrap();
-  let run = Command::new(python::interpreter())
-    .current_dir(dir.path())
-    .args([
-      "-I",
-      "-S",
-      "-c",
-      r#"
-import gc, importlib.util
-spec = importlib.util.spec_from_file_location("results", "results.pyc")
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+  check_import(
+    include_str!("fixtures/comprehensions.goo"),
+    r#"
+import gc
 assert m.sparse(2000000) == [0, 500000, 1000000, 1500000]
 labels = m.labels(16385)
 assert type(labels) is list and labels == [f"slot{i}🍵" for i in range(16385)]
@@ -436,35 +363,14 @@ assert type(frozen) is frozenset and frozen == frozenset(range(5))
 badges = m.badges(4)
 assert type(badges) is set and badges == {"badge1", "badge2", "badge3", "badge4"}
 "#,
-    ])
-    .output()
-    .unwrap();
-  assert!(
-    run.status.success(),
-    "{}",
-    String::from_utf8_lossy(&run.stderr)
   );
 }
 
 #[test]
 fn structured_helpers_preserve_public_signatures_and_layouts() {
-  let dir = tempdir().unwrap();
-  fs::write(
-    dir.path().join("tickets.pyc"),
-    compile(include_str!("fixtures/structured.goo")),
-  )
-  .unwrap();
-  let run = Command::new(python::interpreter())
-    .current_dir(dir.path())
-    .args([
-      "-I",
-      "-S",
-      "-c",
-      r#"
-import importlib.util
-spec = importlib.util.spec_from_file_location("tickets", "tickets.pyc")
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+  check_import(
+    include_str!("fixtures/structured.goo"),
+    r#"
 ticket = m.issue(3)
 assert ticket == (1, ("梨", 3))
 assert m.same(ticket, m.issue(3)) is True
@@ -487,35 +393,15 @@ except AssertionError:
 else:
   raise AssertionError("invalid tag accepted")
 "#,
-    ])
-    .output()
-    .unwrap();
-  assert!(
-    run.status.success(),
-    "{}",
-    String::from_utf8_lossy(&run.stderr)
   );
 }
 
 #[test]
 fn imported_traversals_produce_native_lists_of_tuples() {
-  let dir = tempdir().unwrap();
-  fs::write(
-    dir.path().join("rows.pyc"),
-    compile(include_str!("fixtures/traversal.goo")),
-  )
-  .unwrap();
-  let run = Command::new(python::interpreter())
-    .current_dir(dir.path())
-    .args([
-      "-I",
-      "-S",
-      "-c",
-      r#"
-import gc, importlib.util
-spec = importlib.util.spec_from_file_location("rows", "rows.pyc")
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+  check_import(
+    include_str!("fixtures/traversal.goo"),
+    r#"
+import gc
 for n in [0, 1, 100000, 200000]:
   assert m.limited(n) == n
 values = m.labels(10000)
@@ -526,44 +412,13 @@ assert values == list(enumerate(zip("茶🌙" * 10000, range(2147483647)), 1))
 for text, data in [("a🌙🍒", b"AZ"), ("海", b""), ("🍒", b"\xff\x00"), ("", b"abc")]:
   assert m.numbered(text, data) == list(enumerate(zip(text, data), -3))
 "#,
-    ])
-    .output()
-    .unwrap();
-  assert!(
-    run.status.success(),
-    "{}",
-    String::from_utf8_lossy(&run.stderr)
-  );
-}
-
-fn check_characters(script: &str) {
-  let dir = tempdir().unwrap();
-  fs::write(
-    dir.path().join("chars.pyc"),
-    compile(include_str!("fixtures/characters.goo")),
-  )
-  .unwrap();
-  let setup = r#"
-import importlib.util
-spec = importlib.util.spec_from_file_location("chars", "chars.pyc")
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
-"#;
-  let run = Command::new(python::interpreter())
-    .current_dir(dir.path())
-    .args(["-I", "-S", "-c", &format!("{setup}\n{script}")])
-    .output()
-    .unwrap();
-  assert!(
-    run.status.success(),
-    "{}",
-    String::from_utf8_lossy(&run.stderr)
   );
 }
 
 #[test]
 fn imported_character_conversions_check_full_integer_and_surrogate_ranges() {
-  check_characters(
+  check_import(
+    include_str!("fixtures/characters.goo"),
     r#"
 for n in [0, 1, 127, 128, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x1f319, 0x10ffff]:
   assert m.character(n) == m.big_character(n) == chr(n)
@@ -589,7 +444,8 @@ for fn, inputs in [
 
 #[test]
 fn imported_case_functions_share_tables_and_preserve_native_buffer_types() {
-  check_characters(
+  check_import(
+    include_str!("fixtures/characters.goo"),
     r#"
 import sys
 native = sys.version_info[:2] == (3, 14)
