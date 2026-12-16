@@ -7,7 +7,24 @@ description = "Goolang compiler for WebAssembly and CPython bytecode"
 [lints.rust]
 unsafe_code = "forbid"
 
+[workspace]
+members = ["runtime"]
+default-members = [".", "runtime"]
+resolver = "3"
+
+[profile.runtime]
+inherits = "release"
+opt-level = "z"
+lto = true
+panic = "abort"
+codegen-units = 1
+strip = "symbols"
+
+[profile.dev]
+debug = 1
+
 [dependencies]
+goo-runtime = { path = "runtime" }
 clap = { version = "4.6", features = ["derive"] }
 tempfile = "3"
 unicode-ident = "1"
@@ -15,9 +32,7 @@ unicode-width = "0.2"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-wasm-encoder = { version = "0.245.1", default-features = false }
-
-[dev-dependencies]
+wasm-encoder = { version = "0.245.1", default-features = false, features = ["wasmparser"] }
 wasmparser = { version = "0.245.1", default-features = false, features = ["validate", "features", "std"] }
 
 [[bin]]

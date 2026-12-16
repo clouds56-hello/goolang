@@ -1,0 +1,207 @@
+//! Non-moving mark and sweep. Every object owns an aligned allocation.
+//! A generated function mirrors its local slots in a reusable root frame.
+//! Only exact base addresses are followed. Integer lookalikes can delay
+//! reclamation, but arbitrary words are never dereferenced by the collector.
+
+use std::{cell::RefCell, collections::BTreeMap};
+
+const MIN_THRESHOLD: usize = 64 * 1024;
+const HOST: u32 = u32::MAX;
+
+struct Block {
+  words: Vec<u32>,
+  trace: bool,
+  marked: bool,
+  pins: u32,
+}
+
+#[derive(Default)]
+struct Heap {
+  objects: BTreeMap<u32, Block>,
+  frames: Vec<Vec<u32>>,
+  depth: usize,
+  bytes: usize,
+  threshold: usize,
+  host_buffer: Vec<u32>,
+  host_used: usize,
+}
+
+thread_local! {
+  static HEAP: RefCell<Heap> = RefCell::new(Heap {
+    threshold: MIN_THRESHOLD, ..Heap::default()
+  });
+}
+
+impl Heap {
+  fn collect(&mut self) -> u32 {
+    let mut pending = Vec::new();
+    pending.extend_from_slice(&self.host_buffer[..self.host_used]);
+    for frame in &self.frames[..self.depth] {
+      pending.extend_from_slice(frame);
+    }
+    for (&address, block) in &self.objects {
+      if block.pins != 0 {
+        pending.push(address);
+      }
+    }
+    while let Some(ptr) = pending.pop() {
+      if ptr == 0 || ptr & 3 != 0 {
+        continue;
+      }
+      if let Some(block) = self.objects.get_mut(&ptr)
+        && !block.marked
+      {
+        block.marked = true;
+        if block.trace {
+          pending.extend_from_slice(&block.words);
+        }
+      }
+    }
+    let initial = self.objects.len();
+    self.bytes = 0;
+    self.objects.retain(|_, block| {
+      let live = block.marked;
+      block.marked = false;
+      if live {
+        self.bytes += block.words.len() * 4;
+      }
+      live
+    });
+    self.threshold = MIN_THRESHOLD.max(self.bytes.saturating_mul(2));
+    (initial - self.objects.len()) as u32
+  }
+
+  fn insert(&mut self, mut words: Vec<u32>, trace: bool, pins: u32) -> u32 {
+    let size = words.len() * 4;
+    if self.bytes.saturating_add(size) > self.threshold {
+      self.collect();
+    }
+    let addr = words.as_mut_ptr() as u32;
+    self.bytes += size;
+    self.objects.insert(
+      addr,
+      Block {
+        words,
+        trace,
+        marked: false,
+        pins,
+      },
+    );
+    addr
+  }
+
+  fn host(&mut self, words: usize) -> u32 {
+    // A reusable initial page fragment keeps small host inputs contiguous
+    // and preserves the original goo_reset / goo_alloc address contract.
+    if self.host_buffer.is_empty() {
+      self.host_buffer.resize(1024, 0);
+    }
+    if words <= self.host_buffer.len() - self.host_used {
+      let ptr = self.host_buffer[self.host_used..].as_mut_ptr() as u32;
+      self.host_used += words;
+      ptr
+    } else {
+      self.insert(vec![0; words], true, HOST)
+    }
+  }
+
+  fn enter(&mut self, count: usize) -> u32 {
+    if self.depth == self.frames.len() {
+      self.frames.push(Vec::new());
+    }
+    let frame = &mut self.frames[self.depth];
+    self.depth += 1;
+    frame.clear();
+    frame.resize(count, 0);
+    frame.as_mut_ptr() as u32
+  }
+}
+
+pub(crate) fn atomic(words: Vec<u32>) -> u32 {
+  HEAP.with_borrow_mut(|h| h.insert(words, false, 0))
+}
+
+fn word_count(bytes: u32) -> usize {
+  if bytes > 0x7fff_fffc {
+    core::arch::wasm32::unreachable();
+  }
+  (bytes as usize).div_ceil(4).max(1)
+}
+
+// These named exports are consumed by the compiler's Wasm linker. The
+// exception permits the export attributes only. No raw memory operations
+// are needed in Rust.
+#[allow(unsafe_code)]
+mod exports {
+  use super::*;
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn gc_object(bytes: u32) -> u32 {
+    let n = word_count(bytes);
+    HEAP.with_borrow_mut(|h| h.insert(vec![0; n], true, 0))
+  }
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn gc_atomic(bytes: u32) -> u32 {
+    atomic(vec![0; word_count(bytes)])
+  }
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn gc_enter(count: u32) -> u32 {
+    HEAP.with_borrow_mut(|h| h.enter(count as usize))
+  }
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn gc_leave() {
+    HEAP.with_borrow_mut(|h| h.depth -= 1);
+  }
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn gc_pin(ptr: u32) -> u32 {
+    HEAP.with_borrow_mut(|h| {
+      if let Some(block) = h.objects.get_mut(&ptr) {
+        block.pins = block.pins.saturating_add(1);
+      }
+    });
+    ptr
+  }
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn goo_release(ptr: u32) {
+    HEAP.with_borrow_mut(|h| {
+      if let Some(block) = h.objects.get_mut(&ptr)
+        && block.pins != HOST
+      {
+        block.pins = block.pins.saturating_sub(1);
+      }
+    });
+  }
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn goo_alloc(bytes: u32) -> u32 {
+    let n = word_count(bytes);
+    HEAP.with_borrow_mut(|h| h.host(n))
+  }
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn goo_reset() {
+    HEAP.with_borrow_mut(|h| {
+      h.objects.clear();
+      h.depth = 0;
+      h.host_buffer.fill(0);
+      h.host_used = 0;
+      h.bytes = 0;
+      h.threshold = MIN_THRESHOLD;
+    });
+  }
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn goo_live() -> u32 {
+    HEAP.with_borrow(|h| h.objects.len() as u32)
+  }
+
+  #[unsafe(no_mangle)]
+  pub extern "C" fn goo_collect() -> u32 {
+    HEAP.with_borrow_mut(Heap::collect)
+  }
+}

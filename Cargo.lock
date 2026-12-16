@@ -144,10 +144,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "goo-runtime"
+version = "0.1.0"
+
+[[package]]
 name = "goolang"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "goo-runtime",
  "serde",
  "serde_json",
  "tempfile",
@@ -411,6 +416,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9dca005e69bf015e45577e415b9af8c67e8ee3c0e38b5b0add5aa92581ed5c"
 dependencies = [
  "leb128fmt",
+ "wasmparser",
 ]
 
 [[package]]

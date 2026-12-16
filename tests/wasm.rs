@@ -123,7 +123,16 @@ fn wasi_handles_closures_lists_and_text() {
 
 #[test]
 fn host_names_are_reserved_for_exports_only() {
-  for name in ["_start", "memory", "goo_alloc", "goo_reset", "__name__"] {
+  for name in [
+    "_start",
+    "memory",
+    "goo_alloc",
+    "goo_reset",
+    "goo_collect",
+    "goo_live",
+    "goo_release",
+    "__name__",
+  ] {
     let pkg = Package::single(format!("pub fn {name}() {{}}"));
     assert!(
       pkg
@@ -194,4 +203,74 @@ fn reject_host_signatures_that_cannot_be_encoded_portably() {
       .unwrap_err()
       .contains("simultaneous locals")
   );
+}
+
+#[test]
+fn tracing_reclaims_temporaries_and_retains_host_results() {
+  let src = r#"
+    struct Entry { words: [str] }
+
+    pub fn remember(n: i32) -> () => str {
+      let saved = Entry { words: ["key" + str(n)] };
+      () => saved.words[0]
+    }
+
+    pub fn invoke(f: () => str) -> str { f() }
+    pub fn identity(s: str) -> str { s }
+    pub fn churn(n: i32) -> i32 {
+      let mut total = 0;
+      for i in 0..n {
+        let scratch = [str(i), "abc" + str(i)];
+        total += scratch[1].len() - scratch[0].len();
+      }
+      total
+    }
+    pub fn fail(n: i32) -> i32 { [1, 2, 3][n] }
+  "#;
+  for engine in ["node", "bun"] {
+    host(
+      binary(src),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const mod = new WebAssembly.Module(bytes)
+      assert.deepEqual(WebAssembly.Module.imports(mod), [])
+      const api = new WebAssembly.Instance(mod).exports
+      const read = p => {
+        const memory = api.memory.buffer
+        const n = new DataView(memory).getUint32(p, true)
+        return new TextDecoder().decode(new Uint8Array(memory, p + 4, n))
+      }
+      const fn = api.remember(201)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 4)
+      const size = api.memory.buffer.byteLength
+      assert.equal(api.churn(150000), 450000)
+      assert(api.memory.buffer.byteLength < size + 1024 * 1024)
+      assert(api.goo_live() < 20000)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 4)
+      const result = api.invoke(fn)
+      assert.equal(api.identity(result), result)
+      api.goo_release(fn)
+      assert.equal(api.goo_collect(), 3)
+      assert.equal(read(result), "key201")
+      api.goo_release(result)
+      assert.equal(api.goo_collect(), 0)
+      const root = api.goo_alloc(4)
+      new DataView(api.memory.buffer).setUint32(root, result, true)
+      api.goo_release(result)
+      api.goo_collect()
+      assert.equal(read(result), "key201")
+      new DataView(api.memory.buffer).setUint32(root, 0, true)
+      assert.equal(api.goo_collect(), 1)
+      assert.equal(api.goo_live(), 0)
+      assert.throws(() => api.fail(9), WebAssembly.RuntimeError)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      assert.equal(read(api.invoke(api.remember(42))), "key42")
+    "#,
+    );
+  }
 }

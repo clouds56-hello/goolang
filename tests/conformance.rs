@@ -507,3 +507,35 @@ fn wide_direct_and_indirect_calls_preserve_all_arguments() {
     expect(&src, &format!("{n} {n}\n"));
   }
 }
+
+#[test]
+fn automatic_memory_management_preserves_captures_and_tail_arguments() {
+  let guide = include_str!("../rfcs/0008-managed-values.md")
+    .split_once("```rust\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  expect(guide, "sun 2 3\n");
+  expect(
+    r#"
+    struct Item { label: str }
+    fn churn(n: i32, saved: [Item]) -> str {
+      if n == 0 { return saved[0].label; }
+      assert(("step " + str(n)).len() > 5);
+      churn(n - 1, saved)
+    }
+    fn check(f: () => str, saved: [Item]) {
+      println(churn(100000, saved), f());
+    }
+    fn main() {
+      let first = Item { label: "a" + str(23) };
+      let item = Item { label: "b" + str(99) };
+      check(() => item.label, [first]);
+      println(first.label, item.label);
+    }
+  "#,
+    "a23 b99\na23 b99\n",
+  );
+}

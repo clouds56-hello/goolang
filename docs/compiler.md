@@ -7,12 +7,15 @@ The Cargo package `goolang` supplies the `goo` binary and a Rust library. The co
 Build from the repository root with a current stable Rust toolchain, Cargo, rustfmt and Clippy. To run the complete tests install Bun, Node.js with WASI Preview 1 support, and one of CPython 3.12, 3.13 or 3.14. The test harness detects the selected test runtime's version. Production builds select an explicit bytecode format.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 cargo build --locked
-cargo fmt --check
+cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo test --locked
 ```
+
+Building the compiler also builds the [managed runtime](../runtime/src/heap.rs) for `wasm32-unknown-unknown`. The [build script](../build.rs) embeds its binary into `goo`. The [Wasm linker](../src/wasm/managed.rs) merges runtime and application sections, adjusts call indices for the optional WASI import and shares the indirect call table. Users running `goo build` need only the compiler.
 
 The [Bun verification script](../scripts/verify.ts) also checks source placement, indentation and local Markdown links. Run it with the interpreters installed on your machine. It runs the full suite once, then repeats the CLI, conformance and bytecode tests for each additional interpreter.
 
@@ -57,7 +60,7 @@ Use `Package::single` for in-memory source. `Package::test_suite` takes a name s
 | [Package order](../tests/order.rs) | 64 permutations of 20 declarations produce identical application and test artifacts across four binary formats |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
-| [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, memory operations, immutable globals and output |
+| [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |
 | [CPython](../tests/python.rs) | Header, disassembly, standalone startup, import without source, public names and scalar checking |
 
 ## Proposing changes

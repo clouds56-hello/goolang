@@ -6,22 +6,12 @@ use crate::{
 use wasm_encoder::BlockType::Empty;
 
 pub(super) fn function(func: &ir::Function, layout: &Layout, types: &mut Types) -> Function {
-  // Immutable aggregates cannot escape a function that returns a scalar.
-  // Such calls can reclaim all allocations made since their entry.
-  let frame = matches!(func.result, Ty::I32 | Ty::Bool | Ty::Unit).then_some(func.locals);
+  // Each live call gets a stable frame of roots parallel to its locals.
+  let frame = func.locals;
   let packed = func.params.len() > DIRECT_ARGS;
-  let nlocals = func.locals - internal_arity(func.params.len()) as u32 + u32::from(frame.is_some());
+  let nlocals = func.locals - internal_arity(func.params.len()) as u32 + 1;
   let mut body = Function::new([(nlocals, ValType::I32)]);
   let w = &mut body.instructions();
-  if let Some(base) = frame {
-    if packed {
-      // The argument block is the caller's last allocation.
-      w.local_get(1);
-    } else {
-      w.global_get(0);
-    }
-    w.local_set(base);
-  }
   if packed {
     // Local 1 still holds the argument pointer. Overwrite it last.
     for i in (0..func.params.len()).rev() {
@@ -32,6 +22,12 @@ pub(super) fn function(func: &ir::Function, layout: &Layout, types: &mut Types) 
         })
         .local_set(1 + i as u32);
     }
+  }
+  w.i32_const(func.locals as i32)
+    .call(layout.runtime["gc_enter"])
+    .local_set(frame);
+  for r in 0..=func.params.len() as u32 {
+    w.local_get(frame).local_get(r).i32_store(slot(r));
   }
   let mut emitter = Codegen {
     layout,
@@ -45,10 +41,17 @@ pub(super) fn function(func: &ir::Function, layout: &Layout, types: &mut Types) 
   body
 }
 
+fn slot(reg: Reg) -> MemArg {
+  MemArg {
+    offset: u64::from(reg) * 4,
+    ..WORD
+  }
+}
+
 struct Codegen<'a> {
   layout: &'a Layout,
   types: &'a mut Types,
-  frame: Option<Reg>,
+  frame: Reg,
 }
 
 impl Codegen<'_> {
@@ -56,8 +59,9 @@ impl Codegen<'_> {
     for inst in code {
       match inst {
         Inst::Set(dest, op) => {
+          w.local_get(self.frame);
           self.expression(w, *dest, op);
-          w.local_set(*dest);
+          w.local_tee(*dest).i32_store(slot(*dest));
         }
         Inst::If(test, yes, no) => {
           w.local_get(*test).if_(Empty);
@@ -81,9 +85,7 @@ impl Codegen<'_> {
           w.br(depth);
         }
         Inst::Return(r) => {
-          if let Some(base) = self.frame {
-            w.local_get(base).global_set(0);
-          }
+          w.call(self.layout.runtime["gc_leave"]);
           w.local_get(*r).return_();
         }
         Inst::Push(list, item) => {
@@ -105,7 +107,7 @@ impl Codegen<'_> {
     let offset = u64::from(tag.is_some());
     let words = fields.len() as i32 + offset as i32;
     w.i32_const(4 * words.max(1))
-      .call(self.layout.helpers[&Helper::Alloc])
+      .call(self.layout.runtime["gc_object"])
       .local_set(dest);
     if let Some(tag) = tag {
       w.local_get(dest).i32_const(tag).i32_store(WORD);
@@ -185,7 +187,12 @@ impl Codegen<'_> {
         self.arguments(w, dest, args);
         w.call(self.layout.user(*id));
       }
-      Op::Closure(id, fields) => self.pack(w, dest, Some(*id as i32), fields),
+      Op::Closure(id, fields) => self.pack(
+        w,
+        dest,
+        Some((self.layout.table_base + *id as u32) as i32),
+        fields,
+      ),
       Op::Invoke(closure, args) => {
         w.local_get(*closure);
         self.arguments(w, dest, args);

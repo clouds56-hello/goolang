@@ -1,6 +1,6 @@
 # RFC 0008 · Automatic memory management
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Target interfaces](0003-targets.md) and [public constants](0006-public-constants.md)
 
@@ -47,3 +47,7 @@ The new host names become reserved for exports. Clients using `goo_reset` at req
 ## Verification
 
 Run the guide on both targets. Force multiple collections while values survive through records, function calls, lists, tail recursion and escaping closures. Exercise a long allocating loop and verify bounded heap growth. Check host result retention, release, reset, static storage and recovery from a trap. Verify that both engines can instantiate a pure library without imports.
+
+## Decision and evidence
+
+The language uses automatic memory management on both targets. The [collector](../runtime/src/heap.rs) and [generated root frames](../src/wasm/code.rs) implement these rules for WebAssembly. [Host tests](../tests/wasm.rs) run on Node.js and Bun. [Cross-target tests](../tests/conformance.rs) run the guide and check shared values through closures and recursive calls.

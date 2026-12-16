@@ -65,11 +65,14 @@ Instantiating a module leaves the application idle. A program exports `_start()`
 | --- | --- |
 | `memory` | Linear memory, with little-endian 32-bit words |
 | `goo_alloc(bytes)` | Allocate space at a four-byte-aligned address and return its pointer |
+| `goo_collect()` | Run a collection and return the count reclaimed |
+| `goo_live()` | Count tracked objects including objects awaiting collection |
+| `goo_release(pointer)` | Drop one host reference to a returned value |
 | `goo_reset()` | Reclaim dynamic storage, invalidating all dynamic pointers |
 | `pub fn` | A function under its source name, with one word per parameter and zero or one result |
 | `pub const` | An immutable global containing a scalar word or static string pointer |
 
-Allocate host inputs with `goo_alloc`. Write a string's UTF-8 byte count at the returned address and its bytes at address + 4. Refresh buffer views after a call that might grow memory. Copy results before `goo_reset()`. Treat static data, including public string constants, as read-only. A trap skips normal cleanup. A host can reset the heap or instantiate a fresh module after a failed call.
+Allocate host inputs with `goo_alloc`. Write a string's UTF-8 byte count at the returned address and its bytes at address + 4. Refresh buffer views after a call that might grow memory. An exported pointer to a managed result stays live until the host calls `goo_release` once per returned reference or resets the heap. Release the outer result only. Its nested objects stay live while reachable. Static pointers and `goo_alloc` buffers ignore release. Copy results before `goo_reset()`. Treat static data, including public string constants, as read-only. A trap skips normal cleanup. A host can reset the heap or instantiate a fresh module after a failed call.
 
 ## Value representation
 
@@ -87,12 +90,12 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | Union | Pointer to tag then one payload word | Pair of tag and payload |
 | Function value | Pointer to table index then captures | Tuple of internal function and captures |
 
-Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` and `Err` use one. Union tags follow the sorted member types shown by `goo ir` for the corresponding signature. Closure layouts are internal to the compiled package. Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `_start` or Python-style double-underscore names are rejected for runtime exports.
+Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` and `Err` use one. Union tags follow the sorted member types shown by `goo ir` for the corresponding signature. Closure layouts are internal to the compiled package. Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
 
 ## Resource behavior
 
 The WebAssembly backend packs calls with more than 999 arguments into an internal argument block. Public exports retain the one-word-per-parameter interface and therefore support up to 999 parameters. After reusing temporary slots, the backend rejects functions requiring 50,000 or more simultaneous local slots. A struct or a list can group a large set of inputs.
 
-WebAssembly uses a growing arena capped at 32,767 pages of 64 KiB each. Functions returning `i32`, `bool` or unit restore the heap position on normal return. Allocations in long-running loops and functions returning pointers can accumulate. There is no tracing collector. A host reusing an instance should call `goo_reset()` between independent requests when it has finished with all dynamic values.
+CPython collects native values. WebAssembly uses a non-moving mark-and-sweep collector. Every active call mirrors its registers in a root frame. Host buffers and retained results also keep objects alive. The collector follows potential pointers through aggregate fields, ignoring the contents of strings. An integer equal to an object address can delay collection. Allocations trigger collection when tracked bytes cross a threshold that adapts to the size of the live heap. Freed storage is reused within linear memory, which can grow up to 32,767 pages of 64 KiB. A host handling independent requests can use `goo_reset()` between requests.
 
 Both targets turn direct self tail calls and some mutually recursive tail calls with matching signatures into loops. This optimization handles trailing returns, conditional branches and tail-position match arms outside user loops. Other recursion uses the host stack. Traps fail the current invocation. Use `Option` and `Result` for recoverable outcomes.

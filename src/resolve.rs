@@ -234,7 +234,8 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
         _ => false,
       };
       if exported
-        && (matches!(name, "_start" | "memory" | "goo_alloc" | "goo_reset")
+        && (matches!(name, "_start" | "memory")
+          || goo_runtime::HOST_FUNCTIONS.contains(&name)
           || (name.starts_with("__") && name.ends_with("__")))
       {
         return Err(

@@ -8,7 +8,9 @@ const api = instance.exports;
 function readString(pointer) {
   const buffer = api.memory.buffer;
   const length = new DataView(buffer).getUint32(pointer, true);
-  return new TextDecoder().decode(new Uint8Array(buffer, pointer + 4, length));
+  const value = new TextDecoder().decode(new Uint8Array(buffer, pointer + 4, length));
+  api.goo_release(pointer);
+  return value;
 }
 
 console.log("gcd", api.gcd(54, 24));

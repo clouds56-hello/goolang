@@ -28,6 +28,7 @@ The design starts with Rust's typed signatures, block expressions, enums, patter
 From this checkout, build with a recent stable Rust toolchain supporting the 2024 edition. The `export` below adds the local binary to this shell.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 cargo build --release --locked
 export PATH="$PWD/target/release:$PATH"
 goo check examples/checkout
@@ -80,7 +81,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 
 ## Project status
 
-This is a working prototype. The current boundary is a single package with a shared namespace. External package dependencies, Rust-style borrowing, floating-point numbers and a general-purpose garbage collector for WebAssembly remain outside the current design.
+This is a working prototype. Packages have a shared namespace and support local members. External package dependencies remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.
 - The [target guide](docs/targets.md) describes the two artifact formats, host interfaces and runtime limits.

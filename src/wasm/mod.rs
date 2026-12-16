@@ -1,6 +1,7 @@
 //! Emit a self-contained wasm32 module. Only output requires a WASI import.
 
 mod code;
+mod managed;
 mod runtime;
 
 use crate::{
@@ -18,7 +19,6 @@ const WORD: MemArg = MemArg {
   memory_index: 0,
 };
 const BYTE: MemArg = MemArg { align: 0, ..WORD };
-const STATIC_START: i32 = 32;
 
 // Keep the type section within the limits accepted by both JS engines.
 // Reserve the first parameter for the environment. Wide internal calls
@@ -40,12 +40,15 @@ struct Layout {
   helpers: BTreeMap<Helper, u32>,
   first_user: u32,
   indirect: bool,
+  table_base: u32,
+  static_start: i32,
+  runtime: BTreeMap<String, u32>,
 }
 
 impl Layout {
-  fn new(program: &Program) -> Self {
+  fn new(program: &Program) -> Result<(Self, managed::Runtime), String> {
     let mut layout = Self::default();
-    let mut needed = BTreeSet::from([Helper::Alloc]);
+    let mut needed = BTreeSet::new();
     for value in program.constants.values() {
       if let Constant::Str(s) = value {
         layout.intern(s);
@@ -61,18 +64,31 @@ impl Layout {
       needed.insert(Helper::Width);
     }
     // Function index zero is reserved for fd_write when present.
-    let mut index = u32::from(needed.contains(&Helper::Write));
+    let wasi = needed.contains(&Helper::Write);
+    let mut runtime = managed::runtime(wasi)?;
+    let mut index = u32::from(wasi) + runtime.functions.len();
+    // Rust's allocator owns the original memory and any pages it grows.
+    // Reserve extra pages between the two for immutable package literals.
+    if runtime.pages + (layout.data.len() as u64).div_ceil(65536) > MAX_PAGES {
+      return Err("WebAssembly static data exceeds the memory limit".into());
+    }
+    layout.static_start = (runtime.pages * 65536) as i32;
+    for offset in layout.literals.values_mut() {
+      *offset += layout.static_start;
+    }
+    layout.table_base = runtime.table_size;
+    layout.runtime = std::mem::take(&mut runtime.symbols);
     for helper in needed {
       layout.helpers.insert(helper, index);
       index += 1;
     }
     layout.first_user = index;
-    layout
+    Ok((layout, runtime))
   }
 
   fn intern(&mut self, s: &str) {
     if !self.literals.contains_key(s) {
-      self.literals.insert(s.to_owned(), self.heap_base());
+      self.literals.insert(s.to_owned(), self.data.len() as i32);
       self.data.extend((s.len() as u32).to_le_bytes());
       self.data.extend_from_slice(s.as_bytes());
       self.data.resize(self.data.len().next_multiple_of(4), 0);
@@ -118,9 +134,6 @@ impl Layout {
     }
   }
 
-  fn heap_base(&self) -> i32 {
-    STATIC_START + self.data.len() as i32
-  }
   fn user(&self, id: usize) -> u32 {
     self.first_user + id as u32
   }
@@ -164,7 +177,8 @@ impl ModuleBuilder {
     index
   }
 
-  fn wrapper(&mut self, name: &str, target: u32, params: &[Ty], returns: bool) {
+  fn wrapper(&mut self, name: &str, target: u32, params: &[Ty], result: &Ty, pin: u32) {
+    let returns = *result != Ty::Unit;
     let mut body = Function::new([]);
     let mut w = body.instructions();
     w.i32_const(0); // Empty closure environment for a package function.
@@ -177,6 +191,8 @@ impl ModuleBuilder {
     w.call(target);
     if !returns {
       w.drop();
+    } else if !matches!(result, Ty::I32 | Ty::Bool) {
+      w.call(pin);
     }
     w.end();
     let index = self.add(name, params.len(), returns, body);
@@ -199,8 +215,16 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
       ));
     }
   }
-  let layout = Layout::new(program);
-  let mut b = ModuleBuilder::default();
+  let (layout, runtime) = Layout::new(program)?;
+  let mut b = ModuleBuilder {
+    types: Types {
+      section: runtime.types,
+      ..Types::default()
+    },
+    functions: runtime.functions,
+    code: runtime.code,
+    ..ModuleBuilder::default()
+  };
   if layout.helpers.contains_key(&Helper::Write) {
     b.imports.import(
       "wasi_snapshot_preview1",
@@ -214,7 +238,11 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
       &format!("goo::{helper:?}"),
       helper.arity(),
       helper.returns(),
-      helper.body(&layout.helpers),
+      helper.body(
+        &layout.helpers,
+        layout.runtime["gc_atomic"],
+        layout.runtime["gc_object"],
+      ),
     );
     debug_assert_eq!(index, id);
   }
@@ -229,23 +257,24 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
         &func.name,
         layout.user(id),
         &func.params,
-        func.result != Ty::Unit,
+        &func.result,
+        layout.runtime["gc_pin"],
       );
     }
   }
   if let Some(entry) = program.entry {
-    b.wrapper("_start", layout.user(entry), &[], false);
+    b.wrapper(
+      "_start",
+      layout.user(entry),
+      &[],
+      &Ty::Unit,
+      layout.runtime["gc_pin"],
+    );
   }
-  let heap = layout.heap_base();
-  let mut reset = Function::new([]);
-  reset.instructions().i32_const(heap).global_set(0).end();
-  let reset_index = b.add("goo_reset", 0, false, reset);
-  b.exports.export("goo_reset", ExportKind::Func, reset_index);
-  b.exports.export(
-    "goo_alloc",
-    ExportKind::Func,
-    layout.helpers[&Helper::Alloc],
-  );
+  for &name in goo_runtime::HOST_FUNCTIONS {
+    b.exports
+      .export(name, ExportKind::Func, layout.runtime[name]);
+  }
   b.exports.export("memory", ExportKind::Memory, 0);
 
   let mut module = Module::new();
@@ -254,9 +283,14 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
     module.section(&b.imports);
   }
   module.section(&b.functions);
-  let mut elements = ElementSection::new();
-  if layout.indirect {
-    let len = program.functions.len() as u64;
+  let mut elements = runtime.elements;
+  if layout.indirect || layout.table_base != 0 {
+    let len = u64::from(layout.table_base)
+      + if layout.indirect {
+        program.functions.len() as u64
+      } else {
+        0
+      };
     let mut tables = TableSection::new();
     tables.table(TableType {
       element_type: RefType::FUNCREF,
@@ -266,32 +300,26 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
       shared: false,
     });
     module.section(&tables);
+  }
+  if layout.indirect {
     let ids: Vec<_> = (0..program.functions.len())
       .map(|i| layout.user(i))
       .collect();
     elements.active(
       None,
-      &ConstExpr::i32_const(0),
+      &ConstExpr::i32_const(layout.table_base as i32),
       Elements::Functions(ids.into()),
     );
   }
   let mut memory = MemorySection::new();
   memory.memory(MemoryType {
-    minimum: (heap as u64).div_ceil(65536),
+    minimum: runtime.pages + (layout.data.len() as u64).div_ceil(65536),
     maximum: Some(MAX_PAGES),
     memory64: false,
     shared: false,
     page_size_log2: None,
   });
-  let mut globals = GlobalSection::new();
-  globals.global(
-    GlobalType {
-      val_type: ValType::I32,
-      mutable: true,
-      shared: false,
-    },
-    &ConstExpr::i32_const(heap),
-  );
+  let mut globals = runtime.globals;
   for (name, value) in &program.constants {
     let word = match value {
       Constant::Int(i) => *i,
@@ -312,13 +340,18 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
     .section(&memory)
     .section(&globals)
     .section(&b.exports);
-  if layout.indirect {
+  if !elements.is_empty() {
     module.section(&elements);
   }
-  module.section(&b.code);
+  let mut data = runtime.data;
   if !layout.data.is_empty() {
-    let mut data = DataSection::new();
-    data.active(0, &ConstExpr::i32_const(STATIC_START), layout.data);
+    data.active(0, &ConstExpr::i32_const(layout.static_start), layout.data);
+  }
+  if runtime.data_count {
+    module.section(&DataCountSection { count: data.len() });
+  }
+  module.section(&b.code);
+  if !data.is_empty() {
     module.section(&data);
   }
   let mut names = NameSection::new();

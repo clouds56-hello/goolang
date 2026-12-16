@@ -10,7 +10,6 @@ const LIMIT: i32 = (MAX_PAGES * 65536) as i32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Helper {
-  Alloc,
   Write,
   ToStr,
   Equal,
@@ -36,9 +35,9 @@ impl Helper {
     !matches!(self, Self::Write | Self::Push)
   }
 
-  pub fn body(self, ids: &BTreeMap<Self, u32>) -> Function {
+  pub fn body(self, ids: &BTreeMap<Self, u32>, alloc: u32, object: u32) -> Function {
     let locals = match self {
-      Self::Alloc | Self::Equal | Self::Scalar | Self::StrIndex => 2,
+      Self::Equal | Self::Scalar | Self::StrIndex => 2,
       Self::List => 1,
       Self::Write | Self::Concat | Self::StrLength => 3,
       Self::ToStr => 4,
@@ -46,9 +45,7 @@ impl Helper {
     };
     let mut body = Function::new([(locals, I32)]);
     let out = &mut body.instructions();
-    let alloc = ids[&Self::Alloc];
     match self {
-      Self::Alloc => allocate(out),
       Self::Write => write(out),
       Self::ToStr => to_str(out, alloc),
       Self::Equal => equal(out),
@@ -57,7 +54,7 @@ impl Helper {
       Self::StrLength => str_length(out, ids[&Self::Width]),
       Self::Scalar => scalar(out, ids[&Self::Width], alloc),
       Self::StrIndex => str_index(out, ids[&Self::Width], ids[&Self::Scalar]),
-      Self::List => list(out, alloc),
+      Self::List => list(out, object),
       Self::Index => index(out),
       Self::Push => push(out),
     }
@@ -67,23 +64,6 @@ impl Helper {
 }
 
 // Keep instruction groups aligned with the control structure of each routine.
-
-#[rustfmt::skip]
-fn allocate(w: &mut InstructionSink<'_>) {
-  // 0 byte count, 1 aligned end, 2 additional pages. The comparison
-  // against remaining space happens before rounding or adding to the top.
-  w.local_get(0).i32_const(LIMIT).global_get(0).i32_sub().i32_gt_u()
-    .if_(Empty).unreachable().end();
-  w.global_get(0).local_get(0).i32_add()
-    .i32_const(3).i32_add().i32_const(-4).i32_and().local_set(1);
-  w.local_get(1).i32_const(65535).i32_add().i32_const(16).i32_shr_u()
-    .memory_size(0).i32_sub().local_tee(2).i32_const(0).i32_gt_s()
-    .if_(Empty)
-      .local_get(2).memory_grow(0).i32_const(-1).i32_eq()
-      .if_(Empty).unreachable().end()
-    .end();
-  w.global_get(0).local_get(1).global_set(0);
-}
 
 #[rustfmt::skip]
 fn write(w: &mut InstructionSink<'_>) {
