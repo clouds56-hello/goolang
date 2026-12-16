@@ -384,7 +384,7 @@ impl Builder<'_, '_> {
       }
       types.push(ty);
     }
-    let mut b = Builder::new(self.env, self.lifted, self.generics, ret.clone());
+    let mut b = Builder::new(self.env, self.generated, self.generics, ret.clone());
     for ((n, _), ty) in params.iter().zip(&types) {
       b.param(n, ty.clone());
     }
@@ -400,7 +400,7 @@ impl Builder<'_, '_> {
       b.emit(Inst::Return(value.reg));
     }
     let result = ret.unwrap_or(value.ty);
-    let id = self.env.functions.len() + b.lifted.len();
+    let id = self.env.functions.len() + b.generated.functions.len();
     let ty = Ty::function(types.clone(), result.clone());
     // Hoist captured reads ahead of all branches. A first use in an
     // untaken branch must not leave a later read uninitialized.
@@ -411,7 +411,7 @@ impl Builder<'_, '_> {
       .map(|(i, &reg)| Inst::Set(reg, Op::Field(0, i as u32 + 1)))
       .chain(b.code)
       .collect();
-    b.lifted.push(Function {
+    b.generated.functions.push(Function {
       name: format!("lambda{id}"),
       span,
       public: false,

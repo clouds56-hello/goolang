@@ -101,6 +101,8 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn steps() -> range { range(BASE, 0, -1) }",
     r#"pub fn packet() -> bytearray { b"goo" |> edit }"#,
     "fn edit(xs: bytearray) -> bytearray { xs.with_byte(0, BASE) }",
+    "pub fn same_reading(a: Reading, b: Reading) -> bool { a == b }",
+    "pub fn same_numbers(xs: [i32]) -> bool { xs == multiples() && xs != [] }",
     r#"pub fn multiples() -> [i32] { [i * BASE for i in 0..total() if even(i)] }"#,
     r#"pub fn names() -> dict<str, int> { {k: n for (k, n) in inventory().items() if n > 0} }"#,
     r#"pub fn residues() -> set<i32> { {n % BASE for n in multiples()} }"#,

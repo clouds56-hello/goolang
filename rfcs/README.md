@@ -42,4 +42,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0021](0021-text-methods.md) | Text and binary sequence methods | Implemented |
 | [0022](0022-interpolation.md) | String interpolation | Implemented |
 | [0023](0023-comprehensions.md) | Collection comprehensions | Implemented |
-| [0024](0024-value-equality.md) | Structural equality | Proposed |
+| [0024](0024-value-equality.md) | Structural equality | Implemented |

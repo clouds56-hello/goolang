@@ -280,9 +280,16 @@ impl Builder<'_, '_> {
     // Determine the key type before checking the literal on the left.
     // Delay the right operand's instructions to preserve source order.
     let (code, source) = self.region(|b| b.expr(right, None))?;
-    let key = self.expr(left, source.ty.key_hint())?;
+    let key = self.member_key(&source.ty, left)?;
     self.code.extend(code);
     self.contains(source, key, span)
+  }
+
+  fn member_key(&mut self, source: &Ty, left: &Expr) -> Result<Value> {
+    match source {
+      Ty::List(element) => self.equality_operand(left, element),
+      _ => self.expr(left, source.key_hint()),
+    }
   }
 
   fn contains(&mut self, source: Value, key: Value, span: Span) -> Result<Value> {
@@ -335,7 +342,7 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let hint = source.ty.key_hint();
     if name == "contains" {
-      let key = self.expr(&args[0], hint)?;
+      let key = self.member_key(&source.ty, &args[0])?;
       return self.contains(source, key, span);
     }
     if let Ty::Dict(..) = source.ty {

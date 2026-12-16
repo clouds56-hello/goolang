@@ -340,6 +340,7 @@ fn readme_and_language_guide_examples() {
     "2 8\nblue\ngreen\n",
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
+    "true true\nfalse true\n",
     "3 0 16\n",
     "7 10\n",
     "12 true\n",

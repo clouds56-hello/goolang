@@ -22,12 +22,10 @@ fn passed(groups: [[str]], scores: Scores) -> [str] {
 #[test]
 fn one_group_keeps_registration_order() {
   let names = passed([["Jo", "Ada", "Lin"]], {"Ada": 70, "Jo": 89, "Lin": 69});
-  assert(names.len() == 2);
-  assert(names[0] == "Jo (89)");
-  assert(names[1] == "Ada (70)");
+  assert(names == ["Jo (89)", "Ada (70)"]);
 }
 
 #[test]
 fn empty_groups_and_missing_scores_are_skipped() {
-  assert(passed([[], ["Sam"]], {}).len() == 0);
+  assert(passed([[], ["Sam"]], {}) == []);
 }

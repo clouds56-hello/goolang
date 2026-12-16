@@ -853,3 +853,93 @@ fn comprehensions_check_inputs_bindings_guards_and_result_types() {
   let pkg = Package::single(format!("fn f() {{ [x {clauses}]; }}"));
   assert!(pkg.check().unwrap_err().message.contains("nesting limit"));
 }
+
+#[test]
+fn structural_equality_checks_even_inactive_fields_and_finite_expansion() {
+  for (source, expected) in [
+    (
+      "enum Shape<T> { Leaf, Next(Shape<[T]>) }
+      pub fn eq(a: Shape<i32>, b: Shape<i32>) -> bool { a == b }",
+      "expanded type is too large",
+    ),
+    (
+      "struct A { p: i32 } struct B { p: i32 }
+      fn compare(x: A, y: B) -> bool { x == y }",
+      "invalid operands for Eq",
+    ),
+    (
+      "struct Task { x: i32, f: (i32) => i32 }
+      fn eq(a: Task, b: Task) -> bool { a == b }",
+      "cannot compare a component",
+    ),
+    (
+      "enum State { Off, On(() => str) }
+      fn eq() -> bool { State::Off == State::Off }",
+      "cannot compare a component",
+    ),
+    (
+      "fn bad() -> bool { let callbacks: [(i32) => i32] = []; callbacks == [] }",
+      "cannot compare a component",
+    ),
+    (
+      "fn same<T>(x: T, y: T) -> bool { [x] == [y] }",
+      "cannot compare a component",
+    ),
+    (
+      "fn eq(x: [i32], y: [int]) -> bool { x == y }",
+      "invalid operands for Eq",
+    ),
+    (
+      "fn eq(x: i32 | str, y: float) -> bool { x == y }",
+      "cannot compare",
+    ),
+    (
+      "fn lt(x: [i32], y: [i32]) -> bool { x < y }",
+      "invalid operands for Lt",
+    ),
+    (
+      "fn eq() -> bool { [] == [] }",
+      "cannot infer the element type",
+    ),
+    (
+      "fn eq(a: Option<i32>, b: Option<int>) -> bool { a != b }",
+      "invalid operands for Ne",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source}: {}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn comparison_helpers_are_shared_and_pruned_after_checking() {
+  let p = check(
+    "
+    struct Row { value: i32 }
+    type Alias = Row;
+    fn unused(a: [str], b: [str]) -> bool { a == b }
+    pub fn equal(a: [Row], b: [Alias]) -> bool { a == b && a == b }
+    pub fn diff(a: [Alias], b: [Row]) -> bool { a != b }
+  ",
+  );
+  let helpers = p
+    .functions
+    .iter()
+    .filter(|f| f.name.starts_with("$equal"))
+    .collect::<Vec<_>>();
+  assert_eq!(helpers.len(), 2);
+  assert!(helpers.iter().all(|f| !f.public && f.params.len() == 2));
+
+  let mut defs = String::from("pub fn eq(x: T0, y: T0) -> bool { x == y }\n");
+  for i in 0..1024 {
+    defs.push_str(&format!("struct T{i} {{ inner: T{} }}\n", i + 1));
+  }
+  defs.push_str("struct T1024 { value: i32 }");
+  let p = check(&defs);
+  assert_eq!(p.functions.len(), 1026);
+}

@@ -1,6 +1,6 @@
 # RFC 0024 · Structural equality
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Generic data](0004-generic-data.md), [unions](0007-union-dispatch.md), [scalar equality](0009-python-primitives.md), [keyed collections](0010-keyed-collections.md) and [comprehensions](0023-comprehensions.md).
 
@@ -70,4 +70,4 @@ Ordering, user-defined equality and generic constraints are separate design ques
 
 ## Decision and evidence
 
-Proposed for local design review. The main design choice is to express structural comparisons in the existing checked intermediate code and let both emitters run the same traversal.
+Implemented using [typed comparisons](../src/check/equality.rs) and [shared private functions](../src/check/generated.rs). The prototype exposed a stack limit when alternating types required different argument signatures. The [tail-call pass](../src/link/tail.rs) now combines calls of equal arity and result type, keeping exact signatures on each wrapper. [Execution tests](../tests/conformance/equality.rs) cover 50,000 links, 20,000 alternating nodes, early mismatches and scalar edge cases. [Checker tests](../tests/check.rs) verify helper sharing, diagnostics and bounded expansion. The [roster tests](../examples/roster.goo) compare complete lists.

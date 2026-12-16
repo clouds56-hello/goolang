@@ -221,6 +221,25 @@ With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates 
 
 Operands and arguments evaluate left to right. The second operand of `&&` or `||` runs only when needed. Reassignment is a statement. It supports `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=` and `^=`.
 
+### Comparing structured values
+
+```rust
+struct Point { x: i32, y: i32 }
+
+fn main() {
+  let path = [Point { x: n, y: n + 1 } for n in 0..2];
+  let first = Point { y: 1, x: 0 };
+  println(first in path, path.get(0) == Option::Some(first));
+  println(path == [], path.get(2) == Option::None);
+}
+```
+
+This prints `true true` and `false true`. Compare lists, tuples, records, enums and unions with `==` and `!=`. Lists compare lengths and then elements in order. Records compare fields in declaration order. Enums and unions check the tag before the active payload. The first mismatch ends the comparison. A dictionary compares keys and values regardless of insertion order.
+
+Use the same aggregate type on both sides. A typed operand can supply context for a literal or constructor on either side, including `[]`, `{}` and `Option::None`. A union can also be compared with a member or a narrower union. Different tags compare unequal, so the `i32` and `int` alternatives of the same union stay distinct.
+
+Every component must support equality. Numbers retain their usual rules, including NaN comparing unequal to itself even inside a list. Function values and fields of an unknown generic type need an explicit comparison function. [RFC 0024](../rfcs/0024-value-equality.md) covers type inference, aliases and recursion.
+
 ## Named data and matching
 
 Structs and enums have nominal identities. A `type` declaration gives a transparent alias. A struct literal may use shorthand when a local has the field name. Its expressions run in the order written. Fields are stored in declaration order. A single-element tuple uses a trailing comma, for example `(42,)`.

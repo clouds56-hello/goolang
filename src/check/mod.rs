@@ -5,6 +5,8 @@ mod collections;
 mod control;
 mod data;
 mod display;
+mod equality;
+mod generated;
 mod patterns;
 mod sequences;
 mod text;
@@ -17,6 +19,7 @@ use crate::{
   syntax::*,
   types::{Ty, TypeSize},
 };
+use generated::Generated;
 use goo_runtime::{Operation, Primitive, Sequence};
 use std::collections::BTreeMap;
 
@@ -63,9 +66,9 @@ pub fn check(module: &Module) -> Result<Program> {
 
 fn lower(env: &Environment<'_>) -> Result<Program> {
   let mut functions = Vec::new();
-  let mut lifted = Vec::new();
+  let mut generated = Generated::default();
   for sig in &env.functions {
-    let mut b = Builder::new(env, &mut lifted, sig.generics, Some(sig.result.clone()));
+    let mut b = Builder::new(env, &mut generated, sig.generics, Some(sig.result.clone()));
     for (name, ty) in sig.bindings.iter().zip(&sig.params) {
       b.param(name, ty.clone());
     }
@@ -83,7 +86,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       body: b.code,
     });
   }
-  functions.extend(lifted);
+  functions.extend(generated.finish(env)?);
   Ok(crate::link::link(Program {
     functions,
     entry: env.entry,
@@ -120,7 +123,7 @@ struct Binding {
 
 struct Builder<'p, 'a> {
   env: &'p Environment<'a>,
-  lifted: &'p mut Vec<Function>,
+  generated: &'p mut Generated,
   generics: &'a [Ident],
   ret: Option<Ty>,
   vars: BTreeMap<String, Binding>,
@@ -134,13 +137,13 @@ struct Builder<'p, 'a> {
 impl<'p, 'a> Builder<'p, 'a> {
   fn new(
     env: &'p Environment<'a>,
-    lifted: &'p mut Vec<Function>,
+    generated: &'p mut Generated,
     generics: &'a [Ident],
     ret: Option<Ty>,
   ) -> Self {
     Self {
       env,
-      lifted,
+      generated,
       generics,
       ret,
       vars: BTreeMap::new(),
@@ -390,6 +393,9 @@ impl<'p, 'a> Builder<'p, 'a> {
         }
       }
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span)?,
+      E::Binary(op @ (Binary::Eq | Binary::Ne), lhs, rhs) => {
+        self.equality_expr(*op, lhs, rhs, span)?
+      }
       E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs)?,
       E::Binary(op, lhs, rhs) => {
         let a = self.lower_expr(lhs, operand_hint(lhs, expected), false)?;
@@ -449,6 +455,17 @@ impl<'p, 'a> Builder<'p, 'a> {
         a.ty, b.ty
       ))
     };
+    if matches!(op, Eq | Ne)
+      && (matches!(a.ty, Ty::Union(_))
+        || matches!(b.ty, Ty::Union(_))
+        || a.ty == b.ty
+          && matches!(
+            a.ty,
+            Ty::Unit | Ty::List(_) | Ty::Tuple(_) | Ty::Struct(..) | Ty::Enum(..)
+          ))
+    {
+      return self.structural_equality(op, a, b, span);
+    }
     if matches!(a.ty, Ty::Dict(..) | Ty::Set(..)) {
       return self.collection_binary(op, a, b, span);
     }

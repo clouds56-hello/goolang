@@ -595,3 +595,6 @@ fn mutually_recursive_functions_can_swap_argument_types_in_tail_position() {
     "茶 cat! dog\n",
   );
 }
+
+#[path = "conformance/equality.rs"]
+mod equality;
