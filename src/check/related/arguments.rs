@@ -76,17 +76,18 @@ impl Preview<'_, '_, '_> {
       E::Call(callee, args) => (callee.as_ref(), args.as_slice()),
       _ => (rhs, &[][..]),
     };
-    let (name, types) = match &callee.value {
-      E::Var(name) => (name, &[][..]),
-      E::Specialize(base, types) => {
-        let E::Var(name) = &base.value else {
-          return None;
-        };
-        (name, types.as_slice())
-      }
-      _ => return None,
+    let (callee, types) = match &callee.value {
+      E::Specialize(base, types) => (base.as_ref(), types.as_slice()),
+      _ => (callee, &[][..]),
     };
-    self.call(name, types, Some(arg), args, locals)
+    match &callee.value {
+      E::Var(name) => self.call(name, types, Some(arg), args, locals),
+      E::Variant(path, name) => {
+        let targets = self.builder.associated_targets(path, name, types).ok()??;
+        self.target_result(name, targets, Some(arg), args, &[], locals)
+      }
+      _ => None,
+    }
   }
 
   pub(super) fn named_result(
@@ -103,6 +104,10 @@ impl Preview<'_, '_, '_> {
     let (name, prefix) = match &callee.value {
       E::Var(name) if self.variable(name, locals).is_none() => (name, prefix),
       E::Field(base, name) if prefix.is_none() => (name, Some(base.as_ref())),
+      E::Variant(path, name) => {
+        let targets = self.builder.associated_targets(path, name, types).ok()??;
+        return self.target_result(name, targets, prefix, &call.positional, &call.named, locals);
+      }
       _ => return None,
     };
     self.declared_result(name, types, prefix, &call.positional, &call.named, locals)
@@ -117,15 +122,26 @@ impl Preview<'_, '_, '_> {
     named: &[(Ident, Expr)],
     locals: &Scope<'_>,
   ) -> Option<Ty> {
-    let env = self.builder.env;
-    let ids = env.overloads(name)?;
+    let targets = self.builder.function_targets(name, types).ok()?;
+    self.target_result(name, targets, prefix, args, named, locals)
+  }
+
+  pub(super) fn target_result(
+    &mut self,
+    name: &Ident,
+    targets: calls::Targets<'_>,
+    prefix: Option<&Expr>,
+    args: &[Expr],
+    named: &[(Ident, Expr)],
+    locals: &Scope<'_>,
+  ) -> Option<Ty> {
     let count = usize::from(prefix.is_some()) + args.len() + named.len();
-    self.remaining = self.remaining.checked_sub(count + ids.len())?;
+    self.remaining = self.remaining.checked_sub(count + targets.choices.len())?;
     let mut inputs: Vec<_> = prefix.into_iter().chain(args).collect();
     let mut found = None;
-    for &id in ids {
-      let sig = &env.functions[id];
-      if !sig.accepts_count(count) || !types.is_empty() && sig.generics.len() != types.len() {
+    for target in &targets.choices {
+      let sig = &self.builder.env.functions[target.id];
+      if !sig.accepts_count(count) {
         continue;
       }
       if !named.is_empty() || count < sig.params.len() {
@@ -134,23 +150,23 @@ impl Preview<'_, '_, '_> {
       let Ok((slots, _)) = sig.argument_slots(name, &inputs, named, name.span) else {
         continue;
       };
-      if found.replace((sig, slots)).is_some() {
+      if found.replace((target, slots)).is_some() {
         // Never speculate about the winning overload from argument types.
         return None;
       }
     }
-    let (sig, slots) = found?;
-    if !sig.result.has_param() {
-      return Some(sig.result.clone());
+    let (target, slots) = found?;
+    if !target.result.has_param() {
+      return Some(target.result.as_ref().clone());
     }
-    let bound = if types.is_empty() {
+    let mut bound = targets.initial;
+    if targets.infer {
       inputs.extend(named.iter().map(|(_, value)| value));
-      let mut bound = Substitution::new();
       let mut partial = Substitution::new();
       for source in declaration_order(&slots, count) {
         let slot = slots.get(source).copied().unwrap_or(source);
         self.argument_evidence(
-          &sig.params[slot],
+          &target.params[slot],
           inputs[source],
           locals,
           &mut bound,
@@ -159,20 +175,14 @@ impl Preview<'_, '_, '_> {
       }
       // Preserve shapes such as page() -> [T] or keep([]) -> [T] for
       // related expressions. No missing slot can become an argument hint.
-      self.remaining = self.remaining.checked_sub(sig.generics.len())?;
-      for slot in 0..sig.generics.len() {
+      self.remaining = self.remaining.checked_sub(target.slots)?;
+      for slot in 0..target.slots {
         bound
           .entry(slot)
           .or_insert_with(|| partial.remove(&slot).unwrap_or(Ty::Never));
       }
-      bound
-    } else {
-      self
-        .builder
-        .type_arguments(name, types, sig.generics.len())
-        .ok()?
-    };
-    substitute(&sig.result, &bound, name.span).ok()?
+    }
+    substitute(&target.result, &bound, name.span).ok()?
   }
 
   fn argument_evidence(

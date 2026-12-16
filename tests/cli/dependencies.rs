@@ -310,3 +310,38 @@ assert not any(name.startswith("backend::") for name in vars(api))
   );
   assert!(output.stdout.is_empty());
 }
+
+#[test]
+fn associated_names_and_dependency_functions_have_distinct_identities() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "lib/Goo.toml", "[package]\nname = 'model'");
+  write(
+    root,
+    "lib/src/model.goo",
+    "
+    pub struct Point { x: i32 }
+    pub fn new(n: i32) -> i32 { n + 20 }
+    impl Point { pub fn new(n: i32) -> Self { Self { x: n + 10 } } }
+    ",
+  );
+  write(
+    root,
+    "app/Goo.toml",
+    "[package]\nname = 'app'\n[dependencies]\nPoint = { path = '../lib' }",
+  );
+  write(
+    root,
+    "app/src/main.goo",
+    "
+    use Point::{Point as Imported, new as package_new};
+    struct Point { x: i32 }
+    impl Point { fn new(n: i32) -> Self { Self { x: n } } }
+    fn main() {
+      let f = Imported::new;
+      println(Point::new(1).x, f(2).x, package_new(3));
+    }
+    ",
+  );
+  both(root, "app", "1 12 23\n");
+}

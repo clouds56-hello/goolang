@@ -29,9 +29,27 @@ pub struct Item {
   pub kind: ItemKind,
 }
 
+impl Item {
+  pub(crate) fn implementation(&self) -> Option<&Implementation> {
+    match &self.kind {
+      ItemKind::Function { implementation, .. } => implementation.as_ref(),
+      _ => None,
+    }
+  }
+}
+
+/// A function declared in an impl block. The first `slots` type
+/// parameters of the function are bound by the block.
+#[derive(Clone, Debug)]
+pub struct Implementation {
+  pub target: Ident,
+  pub slots: usize,
+}
+
 #[derive(Clone, Debug)]
 pub enum ItemKind {
   Function {
+    implementation: Option<Implementation>,
     test: bool,
     multi: bool,
     generics: Vec<Ident>,
@@ -218,7 +236,7 @@ pub enum PatternKind {
   Tuple(Vec<Pattern>),
   List(Box<ListPattern>),
   Struct {
-    name: Ident,
+    path: TypePath,
     fields: Vec<(Ident, Pattern)>,
     rest: bool,
   },
@@ -226,7 +244,7 @@ pub enum PatternKind {
   Literal(goo_runtime::Scalar),
   Bool(bool),
   Str(String),
-  Variant(Ident, Ident, Vec<Pattern>),
+  Variant(TypePath, Ident, Vec<Pattern>),
   Typed(Box<Pattern>, Type),
   Or(Vec<Pattern>),
 }

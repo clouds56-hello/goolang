@@ -2587,3 +2587,131 @@ fn case_methods_require_correct_text_or_binary_arguments() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn associated_functions_enforce_local_owners_and_member_names() {
+  for (source, expected) in [
+    ("impl Missing { fn make() {} }", "impl target `Missing`"),
+    ("impl i32 { fn make() {} }", "impl target `i32`"),
+    ("impl<T> Option<T> { fn make() {} }", "impl target `Option`"),
+    (
+      "struct Boxed {} type Alias = Boxed; impl Alias { fn make() {} }",
+      "impl target `Alias`",
+    ),
+    (
+      "struct Boxed<T> { v: T } impl Boxed { fn make() {} }",
+      "expects 1 type parameter",
+    ),
+    (
+      "struct Boxed<T> { v: T } impl Boxed<i32> { fn make() {} }",
+      "list its type parameters in order",
+    ),
+    (
+      "struct Pair<X, Y> {} impl<T, U> Pair<U, T> { fn make() {} }",
+      "list its type parameters in order",
+    ),
+    (
+      "struct Pair<X, Y> {} impl<T, T> Pair<T, T> { fn make() {} }",
+      "duplicate type parameter `T`",
+    ),
+    (
+      "struct Boxed<T> { v: T } impl<T> Boxed<T> { fn make<T>() {} }",
+      "duplicate type parameter `T`",
+    ),
+    (
+      "struct Boxed<T> { v: T } impl<Self> Boxed<Self> { fn make() {} }",
+      "cannot shadow `Self`",
+    ),
+    (
+      "enum Mark { Good } impl Mark { fn Good() {} }",
+      "conflicts with an enum variant",
+    ),
+    ("struct Boxed {} impl Boxed {}", "at least one function"),
+    (
+      "struct Boxed {} impl Boxed { #[test] fn make() {} }",
+      "declared at package scope",
+    ),
+    (
+      "struct Boxed {} impl Boxed { const VALUE: i32 = 1; }",
+      "contains function declarations",
+    ),
+    (
+      "struct Boxed {} impl Boxed { fn make() {} } impl Boxed { fn make() {} }",
+      "duplicate associated function `Boxed::make`",
+    ),
+    (
+      "struct Boxed {} impl Boxed { fn make() -> Self<i32> {} }",
+      "already includes the impl type arguments",
+    ),
+    (
+      "struct Boxed {} impl Boxed { fn make() -> Self { missing() } }",
+      "unknown function `missing`",
+    ),
+    (
+      "struct Boxed {} impl Boxed { fn make() {} } fn main() { make(); }",
+      "unknown function `make`",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn qualified_calls_check_each_type_argument_group_and_self_patterns() {
+  for (source, expected) in [
+    (
+      "struct Boxed {} fn main() { Boxed::other(); }",
+      "no associated function `other`",
+    ),
+    (
+      "enum E { Val(i32) } fn main() { E::Val::<i32>(1); }",
+      "put enum type arguments before the variant",
+    ),
+    (
+      "struct Boxed<T> {} impl<T> Boxed<T> { fn make() {} } fn main() { Boxed::make(); }",
+      "cannot infer all type arguments of `Boxed`",
+    ),
+    (
+      "struct Boxed<T> {} impl<T> Boxed<T> { fn make() {} } fn main() { Boxed::<str,int>::make(); }",
+      "`Boxed` expects 1 type argument",
+    ),
+    (
+      "struct Boxed<T> {} impl<T> Boxed<T> { fn make() {} } fn main() { Boxed::<str>::make::<int>(); }",
+      "`make` expects 0 type arguments",
+    ),
+    (
+      "struct Boxed<T> {} impl<T> Boxed<T> { fn make() {} } fn main() { let f = Boxed::make; }",
+      "use a direct call",
+    ),
+    (
+      "struct Boxed<T> { v: T } impl<T> Boxed<T> { fn unwrap(x: Boxed<i32>) -> i32 { let Self { v } = x; v } }",
+      "cannot unpack Boxed<i32>",
+    ),
+    (
+      "struct Boxed<T> { v: T } impl<T> Boxed<T> { fn make(v: T) -> Self { Self { v } } } type Table<K> = Boxed<dict<K,str>>; fn main() { let f = Table::<[i32]>::make; }",
+      "[i32] is not an orderable scalar key",
+    ),
+    (
+      "struct Boxed<T> { v: T } impl<T> Boxed<T> { fn make(v: T) -> Self { Self { v } } } type Table<K> = Boxed<dict<K,str>>; fn main() { let f = Table::<[i32]>::make({}); }",
+      "[i32] is not an orderable scalar key",
+    ),
+    (
+      "enum Slot<T> { Empty, Full(T) } impl<T> Slot<T> { fn get(v: Slot<i32>) -> i32 { match v { Self::Empty => 0, Self::Full(n) => n } } }",
+      "expected Slot<i32>",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}

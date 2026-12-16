@@ -39,6 +39,13 @@ impl Signature<'_> {
 }
 
 #[derive(Debug)]
+struct Associated {
+  public: bool,
+  declaration: Span,
+  ids: Vec<usize>,
+}
+
+#[derive(Debug)]
 pub struct Environment<'a> {
   pub(crate) scopes: &'a Scopes,
   pub types: BTreeMap<String, Ty>,
@@ -51,6 +58,7 @@ pub struct Environment<'a> {
   pub public_constants: BTreeSet<&'a str>,
   pub functions: Vec<Signature<'a>>,
   pub by_name: BTreeMap<String, Vec<usize>>,
+  associated: BTreeMap<String, BTreeMap<String, Associated>>,
   pub entry: Option<usize>,
 }
 
@@ -171,20 +179,26 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
   ]);
   let mut aliases = BTreeMap::new();
   let mut dependencies = order::Dependencies::default();
-  let mut groups: BTreeMap<&str, Vec<&Item>> = BTreeMap::new();
+  // A dependency called Point and a local type called Point may each
+  // define Point::new. Keep the two namespaces separate. Processing
+  // package declarations first makes all variants available to impls.
+  let mut groups: BTreeMap<(bool, &str), Vec<&Item>> = BTreeMap::new();
   for item in &module.items {
     let name = &item.name.value;
-    let group = groups.entry(name).or_default();
+    let associated = item.implementation().is_some();
+    let group = groups.entry((associated, name)).or_default();
     let multi = matches!(item.kind, ItemKind::Function { multi: true, .. });
-    if types.contains_key(name)
+    if (!associated && types.contains_key(name))
       || group
         .first()
         .is_some_and(|prev| !multi || !matches!(prev.kind, ItemKind::Function { multi: true, .. }))
     {
-      let error = item
-        .name
-        .span
-        .error(format!("duplicate package name `{name}`"));
+      let what = if associated {
+        "associated function"
+      } else {
+        "package name"
+      };
+      let error = item.name.span.error(format!("duplicate {what} `{name}`"));
       return Err(if let Some(first) = group.first() {
         error.previous(first.name.span)
           .help("Package names are shared across files. Overloads require `multi fn` on every definition.")
@@ -241,6 +255,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     public_constants: BTreeSet::new(),
     functions: vec![],
     by_name: BTreeMap::new(),
+    associated: BTreeMap::new(),
     entry: None,
   };
   for (params, _) in aliases.values() {
@@ -261,13 +276,13 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     env.types.insert(name.to_owned(), ty);
   }
   let mut constants = BTreeMap::new();
-  for (name, items) in groups {
+  for ((associated, name), items) in groups {
     let mut signatures = vec![];
-    for item in items {
+    for &item in &items {
       let root = module.scopes.is_root(item.name.span);
       let original = name.rsplit("::").next().unwrap();
       let exported = match &item.kind {
-        ItemKind::Function { test, .. } => item.public || *test,
+        ItemKind::Function { test, .. } => !associated && (item.public || *test),
         ItemKind::Const(..) => item.public,
         _ => false,
       };
@@ -318,6 +333,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           constants.insert(name, (env.ty(ty, &[])?, expr));
         }
         ItemKind::Function {
+          implementation,
           test,
           multi,
           generics,
@@ -326,6 +342,9 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           result,
           body,
         } => {
+          if let Some(implementation) = implementation {
+            env.check_implementation(&item.name, implementation)?;
+          }
           if defaults.len() > params.len() {
             return Err(item.name.span.error("more default values than parameters"));
           }
@@ -333,7 +352,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           env.check_generics(generics)?;
           let signature = Signature {
             name: &item.name,
-            public: root && item.public,
+            public: !associated && root && item.public,
             test: root && *test,
             generics,
             params: params
@@ -370,7 +389,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
                 .help("Expose a single public wrapper for each host signature."),
             );
           }
-          if original == "main" {
+          if !associated && original == "main" {
             if *multi || !params.is_empty() || !generics.is_empty() {
               return Err(
                 item
@@ -418,7 +437,21 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     }
     if !signatures.is_empty() {
       let ids = (env.functions.len()..env.functions.len() + signatures.len()).collect();
-      env.by_name.insert(name.to_owned(), ids);
+      if associated {
+        let (owner, member) = name.rsplit_once("::").unwrap();
+        let group = Associated {
+          public: items[0].public,
+          declaration: items[0].name.span,
+          ids,
+        };
+        env
+          .associated
+          .entry(owner.to_owned())
+          .or_default()
+          .insert(member.to_owned(), group);
+      } else {
+        env.by_name.insert(name.to_owned(), ids);
+      }
       env.functions.extend(signatures);
     }
   }
@@ -427,6 +460,67 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
 }
 
 impl Environment<'_> {
+  fn check_implementation(&self, function: &Ident, implementation: &Implementation) -> Result<()> {
+    let target = &implementation.target;
+    let Some((owner, member)) = function.value.rsplit_once("::") else {
+      return Err(
+        function
+          .span
+          .error("expected a qualified associated function name"),
+      );
+    };
+    if self.scopes.ident(target) != Some(owner)
+      || matches!(owner, "Option" | "Result")
+      || !(self.structs.contains_key(owner) || self.enums.contains_key(owner))
+    {
+      return Err(target.span.error(format!(
+        "impl target `{}` must be a struct or enum declared in this package",
+        target.value
+      )));
+    }
+    let expected = self.type_arity[owner];
+    if implementation.slots != expected {
+      let noun = if expected == 1 {
+        "parameter"
+      } else {
+        "parameters"
+      };
+      return Err(target.span.error(format!(
+        "impl target `{}` expects {expected} type {noun}, found {}",
+        target.value, implementation.slots
+      )));
+    }
+    if self
+      .enums
+      .get(owner)
+      .is_some_and(|variants| variants.iter().any(|(v, _)| v == member))
+    {
+      return Err(function.span.error(format!(
+        "associated function `{member}` conflicts with an enum variant"
+      )));
+    }
+    Ok(())
+  }
+
+  pub(crate) fn associated(&self, owner: &str, name: &Ident) -> Result<Option<&[usize]>> {
+    let Some(group) = self
+      .associated
+      .get(owner)
+      .and_then(|methods| methods.get(&name.value))
+    else {
+      return Ok(None);
+    };
+    if !group.public && !self.scopes.same_package(group.declaration, name.span) {
+      return Err(
+        name
+          .span
+          .error(format!("associated function `{}` is private", name.value))
+          .previous(group.declaration),
+      );
+    }
+    Ok(Some(&group.ids))
+  }
+
   pub(crate) fn lookup_type(&self, name: &Ident) -> Option<&Ty> {
     self.types.get(self.scopes.ident(name)?)
   }

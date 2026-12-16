@@ -10,6 +10,7 @@ fn main() {
 fn charges_packing_once() {
   let lines = sample();
   assert(total(lines) == 825);
+  assert(total([Line::new("lemon", 175)]) == 225);
 }
 
 #[test]

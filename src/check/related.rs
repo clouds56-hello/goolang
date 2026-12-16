@@ -192,15 +192,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         self.builder.env.overloads(name)?;
         Some(self.builder.function_type(name, &[]).ok()?.1)
       })?,
-      E::Specialize(base, args) => {
-        let E::Var(name) = &base.value else {
-          return None;
-        };
-        if locals?.contains_key(name.value.as_str()) {
-          return None;
+      E::Specialize(base, args) => match &base.value {
+        E::Var(name) if !locals?.contains_key(name.value.as_str()) => {
+          self.builder.function_type(name, args).ok()?.1
         }
-        self.builder.function_type(name, args).ok()?.1
-      }
+        E::Variant(path, name) => self.qualified(path, name, args, None, locals)?,
+        _ => return None,
+      },
       E::Unary(Unary::Neg, arg) if matches!(arg.value, E::Int(2147483648)) => Ty::I32,
       E::Unary(Unary::Not, _) | E::Is(..) => Ty::Bool,
       E::Unary(op, arg) => {
@@ -280,12 +278,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         Ty::tuple(types)
       }
       E::Record(path, fields, base) => self.record(path, fields, base.as_deref(), locals)?,
-      E::Variant(path, name) => self.variant(path, name, &[], locals)?,
+      E::Variant(path, name) => self.qualified(path, name, &[], None, locals)?,
       E::Call(callee, args) => match &callee.value {
-        E::Variant(path, name) => self.variant(path, name, args, locals)?,
+        E::Variant(path, name) => self.qualified(path, name, &[], Some(args), locals)?,
         E::Var(name) => self.call(name, &[], None, args, locals?)?,
         E::Specialize(base, types) => match &base.value {
           E::Var(name) => self.call(name, types, None, args, locals?)?,
+          E::Variant(path, name) => self.qualified(path, name, types, Some(args), locals)?,
           E::Field(receiver, name) => {
             self.declared_result(name, types, Some(receiver), args, &[], locals?)?
           }
@@ -558,13 +557,24 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(ty)
   }
 
-  fn variant(
+  fn qualified(
     &mut self,
     path: &TypePath,
     name: &Ident,
-    args: &[Expr],
+    types: &[Type],
+    args: Option<&[Expr]>,
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    if let Some(targets) = self.builder.associated_targets(path, name, types).ok()? {
+      return match args {
+        None => Some(targets.as_function(name).ok()?.1),
+        Some(args) => self.target_result(name, targets, None, args, &[], locals?),
+      };
+    }
+    if !types.is_empty() {
+      return None;
+    }
+    let args = args.unwrap_or_default();
     let (kind, _, types) = self.builder.variant_info(&path.name, name).ok()?;
     if types.len() != args.len() {
       return None;

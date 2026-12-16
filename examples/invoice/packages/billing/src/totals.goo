@@ -14,6 +14,6 @@ pub fn subtotal(lines: [Line]) -> Amount {
 
 #[test]
 fn prices_are_per_item() {
-  let row = Item { label: "lime", price: 125, quantity: 3 };
+  let row = Item::new("lime", 125, quantity: 3);
   assert(subtotal([row]) == 375);
 }

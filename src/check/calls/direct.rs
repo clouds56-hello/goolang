@@ -8,6 +8,8 @@ use std::borrow::Cow;
 
 struct Layout<'a> {
   id: usize,
+  params: &'a [Ty],
+  result: &'a Ty,
   formal: Cow<'a, [Ty]>,
   // The empty vector represents the ordinary positional calling convention.
   slots: Vec<usize>,
@@ -82,14 +84,17 @@ impl Signature<'_> {
 }
 
 impl<'a> Layout<'a> {
-  fn new(id: usize, sig: &'a Signature<'_>, slots: Vec<usize>, omitted: Vec<usize>) -> Self {
+  fn new(target: &'a targets::Target<'_>, slots: Vec<usize>, omitted: Vec<usize>) -> Self {
+    let params = target.params.as_ref();
     let formal = if slots.is_empty() {
-      Cow::Borrowed(&sig.params[..sig.params.len() - omitted.len()])
+      Cow::Borrowed(&params[..params.len() - omitted.len()])
     } else {
-      Cow::Owned(slots.iter().map(|&slot| sig.params[slot].clone()).collect())
+      Cow::Owned(slots.iter().map(|&slot| params[slot].clone()).collect())
     };
     Self {
-      id,
+      id: target.id,
+      params,
+      result: &target.result,
       formal,
       slots,
       omitted,
@@ -119,13 +124,18 @@ impl Builder<'_, '_> {
   pub(super) fn direct<'e>(
     &mut self,
     name: &Ident,
-    types: &[Type],
+    targets: Targets<'_>,
     mut inputs: Vec<&'e Expr>,
     named: &'e [(Ident, Expr)],
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
-    let (ids, mut initial) = self.function_targets(name, types)?;
+    let Targets {
+      choices,
+      mut initial,
+      owner,
+      infer: infer_args,
+    } = targets;
     if !named.is_empty() {
       unique(named.iter().map(|(label, _)| label), "named argument")?;
       if let Some((label, _)) = named.iter().find(|(label, _)| label.value == "_") {
@@ -134,22 +144,22 @@ impl Builder<'_, '_> {
     }
     let argc = inputs.len() + named.len();
     let mut candidates = Vec::new();
-    for &id in &ids {
-      let sig = &self.env.functions[id];
-      if ids.len() > 1 && !sig.accepts_count(argc) {
+    for target in &choices {
+      let sig = &self.env.functions[target.id];
+      if choices.len() > 1 && !sig.accepts_count(argc) {
         continue;
       }
       match sig.argument_slots(name, &inputs, named, span) {
-        Ok((slots, omitted)) => candidates.push(Layout::new(id, sig, slots, omitted)),
-        Err(err) if ids.len() == 1 => return Err(err),
+        Ok((slots, omitted)) => candidates.push(Layout::new(target, slots, omitted)),
+        Err(err) if choices.len() == 1 => return Err(err),
         Err(_) => continue,
       }
     }
     if candidates.is_empty() {
       if let Some((label, _)) = named.first()
-        && ids
+        && choices
           .iter()
-          .any(|&id| self.env.functions[id].accepts_count(argc))
+          .any(|target| self.env.functions[target.id].accepts_count(argc))
       {
         return Err(label.span.error(format!(
           "no overload of `{}` accepts these argument names",
@@ -162,11 +172,11 @@ impl Builder<'_, '_> {
       )));
     }
     inputs.extend(named.iter().map(|(_, value)| value));
-    let infer_args = types.is_empty();
     let hint = if let [layout] = candidates.as_slice() {
       if infer_args {
-        let result = &self.env.functions[layout.id].result;
-        initial = context::result_bindings(result, expected);
+        for (slot, ty) in context::result_bindings(layout.result, expected) {
+          initial.entry(slot).or_insert(ty);
+        }
       }
       Some(layout)
     } else {
@@ -185,10 +195,18 @@ impl Builder<'_, '_> {
           }
         }
       }
+      if let Some(owner) = &owner
+        && let Err(err) = owner.validate(&bound)
+      {
+        if choices.len() == 1 {
+          return Err(err);
+        }
+        continue;
+      }
       for &slot in &layout.omitted {
-        let param = &sig.params[slot];
+        let param = &layout.params[slot];
         if param.has_param() && substitute(param, &bound, span)?.is_none() {
-          if ids.len() == 1 {
+          if choices.len() == 1 {
             return Err(
               span
                 .error(format!(
@@ -203,8 +221,8 @@ impl Builder<'_, '_> {
           continue 'candidate;
         }
       }
-      let Some(result) = substitute(&sig.result, &bound, span)? else {
-        if ids.len() == 1 {
+      let Some(result) = substitute(layout.result, &bound, span)? else {
+        if choices.len() == 1 {
           return Err(
             span
               .error(format!(

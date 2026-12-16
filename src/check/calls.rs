@@ -10,7 +10,10 @@ mod outcomes;
 mod queries;
 mod ranges;
 mod search;
+mod targets;
 mod windows;
+
+pub(super) use targets::Targets;
 
 use crate::types::{Substitution, substitute};
 
@@ -39,34 +42,6 @@ impl Builder<'_, '_> {
     Ok(arguments)
   }
 
-  fn function_targets(&self, name: &Ident, args: &[Type]) -> Result<(Vec<usize>, Substitution)> {
-    let ids = self.env.overloads(name).ok_or_else(|| {
-      name
-        .span
-        .error(format!("unknown function `{}`", name.value))
-    })?;
-    if args.is_empty() {
-      return Ok((ids.to_vec(), Substitution::new()));
-    }
-    if let [id] = ids {
-      let slots = self.env.functions[*id].generics.len();
-      return Ok((ids.to_vec(), self.type_arguments(name, args, slots)?));
-    }
-    let ids: Vec<_> = ids
-      .iter()
-      .copied()
-      .filter(|&id| self.env.functions[id].generics.len() == args.len())
-      .collect();
-    if ids.is_empty() {
-      return Err(name.span.error(format!(
-        "no overload of `{}` takes {} type arguments",
-        name.value,
-        args.len()
-      )));
-    }
-    Ok((ids, self.type_arguments(name, args, args.len())?))
-  }
-
   pub(super) fn function_value(&mut self, name: &Ident, args: &[Type]) -> Result<Value> {
     let (id, ty) = self.function_type(name, args)?;
     Ok(self.value(ty, Op::Closure(id, vec![])))
@@ -80,31 +55,29 @@ impl Builder<'_, '_> {
           .error("a local or constant cannot take type arguments"),
       );
     }
-    let (ids, bound) = self.function_targets(name, args)?;
-    let sig = &self.env.functions[ids[0]];
-    if args.is_empty() && (ids.len() != 1 || !sig.generics.is_empty()) {
+    self.function_targets(name, args)?.as_function(name)
+  }
+
+  pub(super) fn qualified_value(
+    &mut self,
+    path: &TypePath,
+    name: &Ident,
+    types: &[Type],
+    expected: Option<&Ty>,
+    span: Span,
+  ) -> Result<Value> {
+    if let Some(targets) = self.associated_targets(path, name, types)? {
+      let (id, ty) = targets.as_function(name)?;
+      return Ok(self.value(ty, Op::Closure(id, vec![])));
+    }
+    if !types.is_empty() {
       return Err(
         name
           .span
-          .error("use a direct call for an overloaded or generic function")
-          .help("Use `name::<Type>` to select one generic function as a value."),
+          .error("put enum type arguments before the variant name"),
       );
     }
-    if ids.len() != 1 {
-      return Err(
-        name
-          .span
-          .error(format!("ambiguous reference to `{}`", name.value))
-          .help("Use a call with value arguments to select the overload."),
-      );
-    }
-    let signature = Ty::function(sig.params.clone(), sig.result.clone());
-    let ty = substitute(&signature, &bound, name.span)?.ok_or_else(|| {
-      name
-        .span
-        .error("unresolved type arguments in function value")
-    })?;
-    Ok((ids[0], ty))
+    self.variant(path, name, &[], expected, span)
   }
 
   fn typed_collection(
@@ -141,14 +114,7 @@ impl Builder<'_, '_> {
     let span = expr.span;
     let mut labels = &[][..];
     let (callee, args, mut prefix) = match &expr.value {
-      E::Call(callee, args) => {
-        if let E::Variant(name, variant) = &callee.value {
-          return self
-            .variant(name, variant, args, expected, span)
-            .map(Input::Value);
-        }
-        (callee.as_ref(), args.as_slice(), None)
-      }
+      E::Call(callee, args) => (callee.as_ref(), args.as_slice(), None),
       E::NamedCall(call) => {
         labels = &call.named;
         (&call.callee, call.positional.as_slice(), None)
@@ -167,6 +133,26 @@ impl Builder<'_, '_> {
       ExprKind::Specialize(base, types) => (base.as_ref(), types.as_slice()),
       _ => (callee, &[][..]),
     };
+    if let E::Variant(path, member) = &callee.value {
+      if let Some(targets) = self.associated_targets(path, member, types)? {
+        let inputs = prefix.into_iter().chain(args).collect();
+        return self
+          .direct(member, targets, inputs, labels, expected, span)
+          .map(Input::Value);
+      }
+      if !types.is_empty() {
+        return Err(
+          member
+            .span
+            .error("put enum type arguments before the variant name"),
+        );
+      }
+      if prefix.is_none() && labels.is_empty() {
+        return self
+          .variant(path, member, args, expected, span)
+          .map(Input::Value);
+      }
+    }
     let name = match &callee.value {
       ExprKind::Var(name)
         if !self.vars.contains_key(&name.value) && self.env.constant(name).is_none() =>
@@ -187,7 +173,14 @@ impl Builder<'_, '_> {
     {
       let inputs = prefix.into_iter().chain(args).collect();
       return self
-        .direct(name, types, inputs, labels, expected, span)
+        .direct(
+          name,
+          self.function_targets(name, types)?,
+          inputs,
+          labels,
+          expected,
+          span,
+        )
         .map(Input::Value);
     }
     if let Some((label, _)) = labels.first() {

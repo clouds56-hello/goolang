@@ -1886,3 +1886,29 @@ fn case_methods_match_the_unicode_16_reference_and_preserve_view_bounds() {
     );
   }
 }
+
+#[test]
+fn associated_functions_only_reach_the_host_through_package_exports() {
+  let bytes = binary(include_str!("fixtures/associated.goo"));
+  for runtime in ["bun", "node"] {
+    host(
+      bytes.clone(),
+      runtime,
+      r#"
+      const assert = require('node:assert/strict')
+      const data = require('node:fs').readFileSync('program.wasm')
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      assert(api.memory instanceof WebAssembly.Memory)
+      for (const name of ['_start', 'new', 'main', 'Offset::new', 'Offset::main', 'Offset::memory']) {
+        assert.equal(api[name], undefined)
+      }
+      const f = api.offset(8)
+      api.goo_collect()
+      assert.equal(api.apply(f, 17), 42)
+      api.goo_release(f)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

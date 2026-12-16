@@ -249,3 +249,59 @@ fn invalid_dependencies_diagnose_their_own_manifest_or_cycle() {
   assert_eq!(err.matches("lib/Goo.toml").count(), 2);
   assert_eq!(err.matches("other/Goo.toml").count(), 1);
 }
+
+#[test]
+fn associated_functions_follow_the_defining_package_through_aliases() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(
+    root,
+    "lib",
+    "",
+    "
+    pub struct Boxed<T> { value: T }
+    pub type Count = Boxed<i32>;
+    impl<U> Boxed<U> { fn hidden(value: U) -> Self { Self { value } } }
+    ",
+  );
+  write(
+    root,
+    "lib/src/helpers.goo",
+    "impl<T> Boxed<T> { pub fn make(value: T) -> Self { Self::hidden(value) } }",
+  );
+  for (code, message) in [
+    (
+      "use lib::Boxed as B; impl<T> B<T> { fn extra() {} }",
+      "impl target `B` must be a struct or enum declared in this package",
+    ),
+    (
+      "use lib::Boxed; fn f() { Boxed::hidden(5); }",
+      "associated function `hidden` is private",
+    ),
+    (
+      "use lib::Count; type N = Count; fn f() { let c = N::hidden; }",
+      "associated function `hidden` is private",
+    ),
+    ("use lib::make;", "has no declaration `make`"),
+  ] {
+    package(root, "app", LIB, code);
+    let err = error(root);
+    assert!(
+      err.contains(message) && err.contains("app/src/module.goo:"),
+      "{err}"
+    );
+    if message.contains("is private") {
+      assert!(err.contains("lib/src/module.goo:"), "{err}");
+    }
+  }
+  package(
+    root,
+    "app",
+    LIB,
+    "use lib::{Boxed, Count}; fn f() -> Boxed<i32> { Count::make(5) }",
+  );
+  let pkg = Package::load(root.join("app")).unwrap();
+  pkg
+    .check()
+    .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));
+}

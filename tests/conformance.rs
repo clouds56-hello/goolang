@@ -685,3 +685,6 @@ mod lambda_patterns;
 
 #[path = "conformance/row_callbacks.rs"]
 mod row_callbacks;
+
+#[path = "conformance/associated.rs"]
+mod associated;

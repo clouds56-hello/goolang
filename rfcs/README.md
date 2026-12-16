@@ -74,4 +74,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0053](0053-search-patterns.md) | Octet searches and affix tuples | Implemented |
 | [0054](0054-character-tests.md) | Character tests for text and binary data | Implemented |
 | [0055](0055-case-methods.md) | Checking and changing case | Implemented |
-| [0056](0056-associated-functions.md) | Associated functions in `impl` blocks | Proposed |
+| [0056](0056-associated-functions.md) | Associated functions in `impl` blocks | Implemented |

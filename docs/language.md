@@ -345,6 +345,36 @@ The first successful alternative supplies the bindings. If the guard fails, exec
 
 Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For integers, strings and other open sets of values, include a binding or `_` to cover the remaining inputs.
 
+### Associated functions
+
+An `impl` block groups functions under a struct or enum. Put the block anywhere in the defining package. The type, its functions and their callers can live in separate files. Write `Self` for the current type, including its type arguments.
+
+```rust
+fn main() {
+  let point = Point::new(3, 4);
+  let line = Segment::between(point, Point::origin());
+  println(line.start.x, line.end.y);
+  let zeros = Segment::<i32>::between;
+  println(zeros(0, 0).start);
+}
+
+impl Point {
+  fn new(x: i32, y: i32) -> Self { Self { x, y } }
+  fn origin() -> Self { Self::new(0, 0) }
+}
+
+impl<T> Segment<T> {
+  fn between(start: T, end: T) -> Self { Self { start, end } }
+}
+
+struct Point { x: i32, y: i32 }
+struct Segment<T> { start: T, end: T }
+```
+
+Here `between` infers `Point` from the two arguments. To save the function itself, supply the type arguments. A function with its own generic parameters takes a second group, as in `Boxed::<str>::convert::<i32>(7, n => str(n))`. Ordinary calls can infer either group from arguments or the result type. An enum function and a variant cannot share a name.
+
+Use `pub fn` inside an `impl` for other packages. A caller imports the type and can call the function through a renamed import or an alias. The [invoice package](../examples/invoice/packages/model/src/constructors.goo) uses `Line::new` this way. Export a package function to expose a host interface. See [RFC 0056](../rfcs/0056-associated-functions.md) for overloads, private helpers and defaults.
+
 ### List patterns
 
 Use brackets to describe the required length and contents. An empty pattern `[]` accepts only an empty list. A pattern such as `[x]` requires exactly one element. One `..` can stand for any number of elements, including zero.

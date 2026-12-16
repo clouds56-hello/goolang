@@ -1140,3 +1140,18 @@ tracemalloc.stop()
 "#,
   );
 }
+
+#[test]
+fn associated_functions_only_reach_the_host_through_package_exports() {
+  check_import(
+    include_str!("fixtures/associated.goo"),
+    r#"
+import gc
+for name in ("new", "main", "memory", "Offset::new", "Offset::main", "Offset::memory"):
+  assert not hasattr(m, name)
+f = m.offset(8)
+gc.collect()
+assert m.apply(f, 17) == 42
+"#,
+  );
+}

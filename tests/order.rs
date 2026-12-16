@@ -36,6 +36,11 @@ fn permuting_declarations_preserves_every_artifact() {
     "type Count = i32;",
     "type Value = str | Count;",
     "struct Boxed<T> { value: T }",
+    "impl<T> Boxed<T> {
+      fn make(value: T, f: (T) => T = Self::keep) -> Self { Self { value: f(value) } }
+    }",
+    "impl<U> Boxed<U> { fn keep(value: U) -> U { value } }",
+    "impl Reading { fn from(value: Value) -> Self { Self::Present(Boxed::make(value)) } }",
     "struct Labelled<T> { name: str, entries: [T] }",
     "pub fn weighted(rows: [(Boxed<Count>, Count)]) -> Count {
       rows.fold(0, (sum, (Boxed { value }, times)) => sum + value * times)
@@ -81,7 +86,7 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub fn total() -> Score {
       let bonus = BASE;
       let values: [Value] = [1, "ab"];
-      values |> map(v => weight(Reading::Present(Boxed { value: v })) + bonus) |> sum
+      values |> map(v => weight(Reading::from(v)) + bonus) |> sum
     }"#,
     "#[test] fn totals() { assert(total() == 15 && number(None) == MAG && computed() == LABEL.len() && scaled() == 27); }",
     "#[test] fn even_zero() { assert(even(0) && fresh() == Checked::Ok([])); }",
@@ -272,7 +277,9 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[],
       &[
         "pub struct Boxed<T> { value: T }",
-        "pub fn new_box<T>(value: T, make: () => T = () => value) -> Boxed<T> { Boxed { value: make() } }",
+        "impl<A> Boxed<A> { pub fn new(value: A) -> Self { Self::pack(value) } }",
+        "impl<B> Boxed<B> { fn pack(value: B) -> Self { Self { value } } }",
+        "pub fn new_box<T>(value: T, make: () => T = () => value) -> Boxed<T> { Boxed::new(make()) }",
         "pub fn page<T>(items: [T] = []) -> Boxed<[T]> { new_box(items) }",
         "pub const BASE: i32 = factor + 1;",
         "const factor: i32 = 40;",
@@ -299,7 +306,7 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
         "use data::Boxed as Input;",
         "pub fn output(input: Input<i32>, fallback: i32 = value(0)) -> i32 {
           let values = [input].map((Input { value }) => value);
-          let record = Input { value: values[0], ..input };
+          let record = Input { value: Input::new(values[0]).value, ..input };
           match record {
             Input { value: 0 | 1 } => fallback,
             Input { value: n } => value(n),

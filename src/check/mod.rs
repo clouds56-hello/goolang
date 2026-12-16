@@ -374,12 +374,11 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
       E::Interpolate(parts) => self.interpolate(parts)?,
       E::Var(ident) => self.read(ident)?,
-      E::Specialize(base, types) => {
-        let E::Var(name) = &base.value else {
-          return Err(span.error("a specialized method needs a call"));
-        };
-        self.function_value(name, types)?
-      }
+      E::Specialize(base, types) => match &base.value {
+        E::Var(name) => self.function_value(name, types)?,
+        E::Variant(path, name) => self.qualified_value(path, name, types, expected, span)?,
+        _ => return Err(span.error("a specialized method needs a call")),
+      },
       E::Block(block)
         if matches!(expected, Some(Ty::Dict(..)))
           && block.stmts.is_empty()
@@ -421,7 +420,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail)?,
       E::Is(e, ty) => self.is_type(e, ty)?.0,
       E::Try(inner) => self.propagate(inner, span)?,
-      E::Variant(name, variant) => self.variant(name, variant, &[], expected, span)?,
+      E::Variant(path, name) => self.qualified_value(path, name, &[], expected, span)?,
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected)?,
       E::Tuple(fields) => self.tuple(fields, expected)?,
       E::List(items) => self.list(items, expected, span)?,

@@ -21,7 +21,7 @@ type Reading = i32 | str;
 
 This prints `15`. You can move `points` or `Reading` to another file under `src/` without changing the program. Local statements still run in order.
 
-The design starts with Rust's typed signatures, block expressions, enums, pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and Elixir's pipe. Rakudo's multiple dispatch inspired `multi fn`. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
+The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and Elixir's pipe. Rakudo's multiple dispatch inspired `multi fn`. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
 
 ## Try it
 
@@ -89,7 +89,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |
 | [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generic functions, callback inference and Unicode |
-| [Invoice](examples/invoice) | `goo run examples/invoice` | Local imports and a model shared by two libraries |
+| [Invoice](examples/invoice) | `goo run examples/invoice` | Call a shared model’s [constructor](examples/invoice/packages/model/src/constructors.goo) through an import or a type alias |
 | [Checkout](examples/checkout) | `goo run examples/checkout` | Pipelines, overloads, unions and match guards |
 | [Decimal](examples/decimal) | `goo run examples/decimal` | Parse digits with `try_fold`, stop a batch on its first error with `try_map` and describe typed errors |
 | [Numbers](examples/numbers) | `goo test examples/numbers` | Library exports, host samples and package tests |

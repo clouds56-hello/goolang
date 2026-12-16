@@ -15,11 +15,14 @@ pub(crate) fn parse_file(source: &str, file: usize) -> Result<Module> {
     pos: 0,
     depth: 0,
     height: 0,
+    implementation: None,
   };
   let mut module = Module::default();
   while !parser.eof() {
     if parser.eat("use") {
       parser.imports(&mut module.imports)?;
+    } else if parser.eat("impl") {
+      parser.implementation(&mut module.items)?;
     } else {
       module.items.push(parser.item()?);
     }
@@ -34,6 +37,7 @@ struct Parser<'s> {
   // Deepest expression parsed in the current subtree. A chain parsed
   // iteratively can be much taller than the parser's own call stack.
   height: usize,
+  implementation: Option<(Ident, Vec<Ident>)>,
 }
 
 const MAX_NESTING: usize = 64;
@@ -221,6 +225,66 @@ impl<'s> Parser<'s> {
     self.expect(";")
   }
 
+  fn implementation(&mut self, items: &mut Vec<Item>) -> Result<()> {
+    let params = self.angle_list(Self::ident)?;
+    let name = self.ident()?;
+    let args = self.angle_list(Self::ident)?;
+    if !args
+      .iter()
+      .map(|p| &p.value)
+      .eq(params.iter().map(|p| &p.value))
+    {
+      return Err(
+        name
+          .span
+          .error("impl target must list its type parameters in order")
+          .help("Use `impl<T> Name<T>` for a type with one parameter."),
+      );
+    }
+    self.expect("{")?;
+    if self.text() == "}" {
+      return Err(
+        self
+          .span()
+          .error("an impl block needs at least one function"),
+      );
+    }
+    self.implementation = Some((name, params));
+    while !self.eat("}") {
+      if self.eof() {
+        return Err(self.span().error("expected `}` after associated functions"));
+      }
+      items.push(self.item()?);
+    }
+    self.implementation = None;
+    Ok(())
+  }
+
+  // Expand Self while the enclosing implementation is still known.
+  // Keep the use-site span for errors and package name lookup.
+  fn type_path(&self, name: Ident, args: Vec<Type>) -> Result<TypePath> {
+    if name.value == "Self"
+      && let Some((owner, params)) = &self.implementation
+    {
+      if !args.is_empty() {
+        return Err(
+          name
+            .span
+            .error("`Self` already includes the impl type arguments"),
+        );
+      }
+      let args = params
+        .iter()
+        .map(|p| name.span.at(TypeKind::Named(p.value.clone(), vec![])))
+        .collect();
+      return Ok(TypePath {
+        name: name.span.at(owner.value.clone()),
+        args,
+      });
+    }
+    Ok(TypePath { name, args })
+  }
+
   fn item(&mut self) -> Result<Item> {
     let test = self.eat("#");
     if test {
@@ -230,9 +294,44 @@ impl<'s> Parser<'s> {
     }
     let public = self.eat("pub");
     let multi = self.eat("multi");
+    if self.implementation.is_some() {
+      if test {
+        return Err(
+          self
+            .span()
+            .error("a test function must be declared at package scope"),
+        );
+      }
+      if self.text() != "fn" {
+        return Err(
+          self
+            .span()
+            .error("an impl block contains function declarations"),
+        );
+      }
+    }
     let (name, kind) = if self.eat("fn") {
-      let name = self.ident()?;
-      let generics = self.angle_list(Self::ident)?;
+      let mut name = self.ident()?;
+      let mut generics = self.angle_list(Self::ident)?;
+      let implementation = if let Some((owner, params)) = &self.implementation {
+        if name.value == "_" {
+          return Err(name.span.error("an associated function needs a name"));
+        }
+        name.value = format!("{}::{}", owner.value, name.value);
+        generics.splice(..0, params.iter().cloned());
+        if let Some(p) = generics.iter().find(|p| p.value == "Self") {
+          return Err(
+            p.span
+              .error("a type parameter cannot shadow `Self` in an impl block"),
+          );
+        }
+        Some(Implementation {
+          target: owner.clone(),
+          slots: params.len(),
+        })
+      } else {
+        None
+      };
       self.expect("(")?;
       let mut defaults = Vec::new();
       let params = self.comma_list(")", |p| {
@@ -258,6 +357,7 @@ impl<'s> Parser<'s> {
       (
         name,
         ItemKind::Function {
+          implementation,
           test,
           multi,
           generics,
@@ -310,7 +410,7 @@ impl<'s> Parser<'s> {
       (name, ItemKind::Const(ty, expr))
     } else {
       return Err(self.span().error("expected a package declaration").help(
-        "Use `fn`, `const`, `type`, `struct`, `enum` or `use`. Put executable statements in a function.",
+        "Use `fn`, `const`, `type`, `struct`, `enum`, `impl` or `use`. Put executable statements in a function.",
       ));
     };
     Ok(Item { public, name, kind })
@@ -373,7 +473,10 @@ impl<'s> Parser<'s> {
         TypeKind::Tuple(params)
       }
     } else {
-      TypeKind::Named(self.type_or_variant()?.value, self.angle_list(Self::ty)?)
+      let name = self.type_or_variant()?;
+      let args = self.angle_list(Self::ty)?;
+      let path = self.type_path(name, args)?;
+      TypeKind::Named(path.name.value, path.args)
     };
     Ok(self.since(start).at(kind))
   }
@@ -869,9 +972,18 @@ impl<'s> Parser<'s> {
           let pattern = name.span.at(PatternKind::Bind(name, false));
           ExprKind::Lambda(vec![(pattern, None)], Box::new(self.expr()?))
         } else if self.eat("::") {
-          ExprKind::Variant(TypePath { name, args }, self.type_or_variant()?)
+          let path = self.type_path(name, args)?;
+          let member = self.type_or_variant()?;
+          let expr = ExprKind::Variant(path, member);
+          let span = self.since(start);
+          let types = self.type_arguments()?;
+          if types.is_empty() {
+            expr
+          } else {
+            ExprKind::Specialize(Box::new(span.at(expr)), types)
+          }
         } else if free && self.eat("{") {
-          self.record(TypePath { name, args })?
+          self.record(self.type_path(name, args)?)?
         } else if args.is_empty() {
           ExprKind::Var(name)
         } else {
@@ -1095,7 +1207,7 @@ impl<'s> Parser<'s> {
           } else {
             Vec::new()
           };
-          PatternKind::Variant(name, variant, bindings)
+          PatternKind::Variant(self.type_path(name, vec![])?, variant, bindings)
         } else if self.eat("{") {
           let mut fields = Vec::new();
           let mut rest = false;
@@ -1124,7 +1236,11 @@ impl<'s> Parser<'s> {
             }
             self.expect(",")?;
           }
-          PatternKind::Struct { name, fields, rest }
+          PatternKind::Struct {
+            path: self.type_path(name, vec![])?,
+            fields,
+            rest,
+          }
         } else {
           PatternKind::Bind(name, false)
         }

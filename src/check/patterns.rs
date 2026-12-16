@@ -237,6 +237,16 @@ impl Builder<'_, '_> {
     Ok(plan)
   }
 
+  fn pattern_matches(&self, path: &TypePath, template: &Ty, subject: &Ty) -> Result<bool> {
+    if path.args.is_empty() {
+      return Ok(infer(template, subject, &mut Substitution::new()));
+    }
+    // Self in an impl binds the owner's parameters to the current
+    // function's types. A plain name can match any instantiation.
+    let bound = self.type_arguments(&path.name, &path.args, self.env.type_slots(&path.name))?;
+    Ok(substitute(template, &bound, path.name.span)?.as_ref() == Some(subject))
+  }
+
   fn collect_pattern<'a>(
     &self,
     plan: &mut Checked<'a>,
@@ -282,12 +292,17 @@ impl Builder<'_, '_> {
         }
         return Ok(());
       }
-      P::Struct { name, fields, rest } => {
+      P::Struct {
+        path: ty_path,
+        fields,
+        rest,
+      } => {
+        let name = &ty_path.name;
         unique(fields.iter().map(|(name, _)| name), "field")?;
         let Some(template @ Ty::Struct(key, _)) = self.env.lookup_type(name) else {
           return Err(name.span.error(format!("unknown struct `{}`", name.value)));
         };
-        if !infer(template, subject, &mut Substitution::new()) {
+        if !self.pattern_matches(ty_path, template, subject)? {
           return Err(
             name
               .span
@@ -325,9 +340,10 @@ impl Builder<'_, '_> {
         plan.groups.push(group);
         return Ok(());
       }
-      P::Variant(name, variant, params) => {
+      P::Variant(ty_path, variant, params) => {
+        let name = &ty_path.name;
         let (ty, tag, fields) = self.variant_info(name, variant)?;
-        if !infer(&ty, subject, &mut Substitution::new()) {
+        if !self.pattern_matches(ty_path, &ty, subject)? {
           return Err(name.span.error(format!("expected {subject}, found {ty}")));
         }
         if fields.len() != params.len() {
