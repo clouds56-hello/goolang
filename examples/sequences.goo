@@ -1,0 +1,28 @@
+fn main() {
+  let mut packet = bytearray(b"header:goo");
+  let saved = payload(packet);
+  packet[7] = 71;
+  println(saved.decode(), packet[7..].decode());
+  println(range(10, 0, -2).sum(), bytes(range(4)).hex());
+}
+
+fn payload(packet: bytearray) -> memoryview {
+  memoryview(packet)[7..]
+}
+
+#[test]
+fn view_keeps_the_original_buffer() {
+  let mut packet = bytearray(b"header:goo");
+  let saved = payload(packet);
+  packet[7] = 71;
+  assert(saved.tobytes() == b"goo");
+  assert(packet[7..].decode() == "Goo");
+}
+
+#[test]
+fn all_octets_in_reverse() {
+  let data = bytes(range(255, -1, -1));
+  assert(data.len() == 256);
+  assert(data[..3] == b"\xff\xfe\xfd");
+  assert(data[255] == 0);
+}

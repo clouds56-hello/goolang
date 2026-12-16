@@ -2,9 +2,10 @@
 //! load. A failed calculation returns zero for the caller to trap on,
 //! after Rust temporaries and collector borrows have gone out of scope.
 
+mod sequence;
 mod table;
 
-use crate::{Kind, Primitive, Scalar as S, Table, heap, scalar::MAX_BYTES};
+use crate::{Kind, Primitive, Scalar as S, Sequence, Table, heap, scalar::MAX_BYTES};
 use num_bigint::BigInt;
 
 #[allow(unsafe_code)]
@@ -44,7 +45,10 @@ fn read(ty: Kind, word: u32) -> Option<S> {
   })
 }
 
-fn evaluate(operation: u32, a: u32, b: u32) -> Option<u32> {
+fn evaluate(operation: u32, a: u32, b: u32, c: u32) -> Option<u32> {
+  if let Some(seq) = Sequence::from_code(operation) {
+    return sequence::evaluate(seq, a, b, c);
+  }
   if let Some((table, action)) = Table::decode(operation) {
     return table.evaluate(action, a, b);
   }
@@ -75,6 +79,6 @@ fn evaluate(operation: u32, a: u32, b: u32) -> Option<u32> {
 
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn gc_eval(operation: u32, a: u32, b: u32) -> u64 {
-  evaluate(operation, a, b).map_or(0, |word| (1 << 32) | u64::from(word))
+pub extern "C" fn gc_eval(operation: u32, a: u32, b: u32, c: u32) -> u64 {
+  evaluate(operation, a, b, c).map_or(0, |word| (1 << 32) | u64::from(word))
 }

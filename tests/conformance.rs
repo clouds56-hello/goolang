@@ -545,3 +545,6 @@ mod primitives;
 
 #[path = "conformance/collections.rs"]
 mod collections;
+
+#[path = "conformance/sequences.rs"]
+mod sequences;

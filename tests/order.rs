@@ -61,6 +61,8 @@ fn permuting_declarations_preserves_every_artifact() {
     "type Inventory = dict<str, int>;",
     "pub fn inventory() -> Inventory { {LABEL: MAG, prefix: 0} }",
     "pub fn tags() -> frozenset<str> { frozenset(inventory().keys()) }",
+    "pub fn window() -> memoryview { memoryview(bytearray(RAW))[..] }",
+    "pub fn steps() -> range { range(BASE, 0, -1) }",
   ];
   let expected = artifacts(&Package::single(items.join("\n")));
   let mut seed = 0x1467_d31d_u32;

@@ -193,6 +193,15 @@ impl Builder<'_, '_> {
 
   pub(super) fn field(&mut self, base: &Expr, name: &Ident) -> Result<Value> {
     let value = self.expr(base, None)?;
+    if let Some((ty, op)) = match (&value.ty, name.value.as_str()) {
+      (Ty::Range, "start") => Some((Ty::I32, Sequence::Start)),
+      (Ty::Range, "stop") => Some((Ty::I32, Sequence::Stop)),
+      (Ty::Range, "step") => Some((Ty::I32, Sequence::Step)),
+      (Ty::MemoryView, "readonly") => Some((Ty::Bool, Sequence::ReadOnly)),
+      _ => None,
+    } {
+      return Ok(self.value(ty, Op::Sequence(op, vec![value.reg])));
+    }
     if value.ty == Ty::Complex && matches!(name.value.as_str(), "real" | "imag") {
       let op = if name.value == "real" {
         Operation::Real
@@ -232,15 +241,19 @@ impl Builder<'_, '_> {
     match &value.ty {
       Ty::List(t) => Ok(((**t).clone(), self.op(Op::Length(value.reg)))),
       Ty::Str => Ok((Ty::Str, self.op(Op::StrLength(value.reg)))),
-      Ty::Bytes => Ok((Ty::I32, self.op(Op::Length(value.reg)))),
-      t => Err(span.error(format!("expected a list, string or bytes, found {t}"))),
+      Ty::Bytes | Ty::Range | Ty::ByteArray | Ty::MemoryView => {
+        Ok((Ty::I32, self.op(Op::Length(value.reg))))
+      }
+      t => Err(span.error(format!("expected a sequence, found {t}"))),
     }
   }
 
   pub(super) fn element(&mut self, value: &Value, ty: Ty, index: Reg) -> Value {
     let op = match value.ty {
       Ty::Str => Op::StrIndex(value.reg, index),
-      Ty::Bytes => Op::ByteIndex(value.reg, index),
+      Ty::Bytes | Ty::ByteArray => Op::ByteIndex(value.reg, index),
+      Ty::Range => Op::Sequence(Sequence::RangeIndex, vec![value.reg, index]),
+      Ty::MemoryView => Op::Sequence(Sequence::ViewIndex, vec![value.reg, index]),
       _ => Op::Index(value.reg, index),
     };
     self.value(ty, op)

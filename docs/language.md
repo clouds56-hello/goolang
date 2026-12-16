@@ -51,6 +51,9 @@ Use two spaces per indentation level. Identifiers are case sensitive and may con
 | `complex` | `3.0 + 4j` | Pair of binary64 components |
 | `bool` | `true`, `false`, `True`, `False` | Boolean |
 | `None` | `None` | Singleton missing value, also called `NoneType` |
+| `range` | `range(7, 0, -2)` | Compact progression of `i32` values |
+| `bytearray` | `bytearray([65, 66])` | Byte buffer supporting indexed updates |
+| `memoryview` | `memoryview(b"goo")[1..]` | View sharing storage with a byte buffer |
 | `bytes` | `b"goo\x00"`, `bytes([0, 255])` | Immutable sequence of octets |
 | `str` | `"海🌙"` | Unicode string |
 | `()` | `()` | Unit, also the default result of a function |
@@ -74,6 +77,16 @@ fn main() {
   assert("a" + "b" == "ab");
 }
 ```
+
+## Ranges, slices and buffers
+
+Use `range(stop)`, `range(start, stop)` or `range(start, stop, step)` to pass a progression to a function or save it in a variable. The start defaults to zero and the step defaults to one. The stop is exclusive. For example, `range(7, 0, -2)` yields `7, 5, 3, 1`. All bounds and the length must fit `i32`. A zero step fails. Access `.start`, `.stop` and `.step` directly. Length, indexing and membership take constant time. Use `list(r)` to collect the elements.
+
+Use `xs[start..end]` for a half-open slice of a list, string, byte string, byte array or view. Omitted bounds default to zero and the sequence length, so `xs[..]` spans the whole sequence. Bounds must satisfy `0 <= start <= end <= xs.len()`. String positions count Unicode scalars. A slice keeps the type of its input.
+
+`bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. Other bindings and closures keep the original.
+
+`memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for hexadecimal text. Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.
 
 ## Dictionaries and sets
 

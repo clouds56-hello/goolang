@@ -84,6 +84,9 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | `int` | Pointer to byte count then signed, little-endian two's complement bytes | `int` |
 | `float` | Public `f64`, pointer to 8 bytes within aggregates | `float` |
 | `complex` | Pointer to two `f64` values, real then imaginary | `complex` |
+| `range` | Pointer to length, start, stop and step as four signed words | `range` |
+| `bytearray` | Pointer to octet count then raw bytes | `bytearray` |
+| `memoryview` | Pointer to length, backing buffer pointer, byte offset and read-only flag | `memoryview` |
 | `bytes` | Pointer to octet count then raw bytes | `bytes` |
 | `None` | Zero word | `None` |
 | `bool` | 0 or 1 | `bool` |
@@ -98,6 +101,8 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | Function value | Pointer to table index then captures | Tuple of internal function and captures |
 
 All variable byte counts are unsigned 32-bit values. For example, `int` value `255` has a count of 2 followed by `ff 00`. The high zero byte keeps the integer positive. A `float` parameter or result crosses the host boundary directly, including public constants. Within a list, record or union it occupies one pointer slot. See the [native Python tests](../tests/python.rs) and [Wasm host tests](../tests/wasm.rs) for executable examples.
+
+Supply ranges with signed 32-bit bounds, a nonzero signed 32-bit step and a length no greater than 2,147,483,647. For views, use a contiguous, one-dimensional buffer of unsigned bytes (Python format `B`). A Wasm view offset is relative to the first octet after the buffer length. Use 1 for a read-only buffer and 0 for a writable buffer. A sliced view keeps the same buffer reachable. Copy it with `bytes(view)` for an independent snapshot. Goolang byte-array updates copy the data before changing a byte.
 
 A dictionary pair is two words containing its key and value. Each key must be distinct. A host only writes the count and pair pointers. The Wasm runtime maintains an additional private index for dictionaries it constructs. Both kinds of sets have the same Wasm representation. Supply unique sorted elements. On CPython use exactly the declared outer collection type. Hosts are responsible for nested element types. Goolang updates produce new collections. Leave shared inputs unchanged while the program can access them.
 

@@ -52,6 +52,8 @@ This prints `2 7 海🦀` followed by `01e6b5b7f09fa68000ff 1 255`. `str` counts
 
 `bytes()` constructs an empty sequence. `bytes(n)` produces `n` zeroes and `bytes(xs)` copies a list of `i32` or `int` values, checking each octet. `bytes.hex()` yields lowercase hexadecimal text. A byte sequence prints with a `b` prefix and escaped non-printing bytes.
 
+For editable buffers, use `let mut data = bytearray(b"goo");` and write `data[0] = 71;`. An earlier `memoryview(data)` keeps the original bytes alive. The [sequence guide](language.md#ranges-slices-and-buffers) covers ranges, slices and views. The [collection guide](language.md#dictionaries-and-sets) covers `dict`, `set` and `frozenset`.
+
 ## Missing values and truth
 
 ```rust
@@ -68,7 +70,7 @@ fn label(x: int | None) -> str {
 
 The output is `missing 0 9` followed by `false true false false`. `None` has exactly one value. Its type can also be written `NoneType`. Unit `()` remains the default result for a function. `Option::None` remains a tagged enum variant. Match a union with `match x { None => 0, n: int => n }` or narrow an immutable local with `is`. An early return, break or continue can leave only one possible branch.
 
-Conditions require `bool`. `true` and `false` also accept the spellings `True` and `False`. `bool(x)` returns false for zero, empty text, bytes or lists, and `None`. The ordinary text form stays lowercase.
+Conditions require `bool`. `true` and `false` also accept the spellings `True` and `False`. `bool(x)` returns false for zero, empty sequences or collections, and `None`. The ordinary text form stays lowercase.
 
 ## Sharing data
 

@@ -73,6 +73,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | Example | Try it | Focus |
 | --- | --- | --- |
 | [Hello](examples/hello.goo) | `goo run examples/hello.goo` | A single source file |
+| [Sequences](examples/sequences.goo) | `goo run examples/sequences.goo` | Keep a view of a packet, edit a byte and sum a descending range |
 | [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count names in a dictionary and find missing names with a set |
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |

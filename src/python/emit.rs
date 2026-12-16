@@ -3,7 +3,7 @@ use crate::{
   ir::{Inst, Op, Reg},
   syntax::{Binary, Unary},
 };
-use goo_runtime::{Access, Collection};
+use goo_runtime::{Access, Collection, Sequence};
 
 // CPython's BINARY_OP arguments from opcode.h.
 const ADD: u32 = 0;
@@ -73,7 +73,7 @@ impl Builder {
     for inst in code {
       match inst {
         Inst::Set(dest, op) => {
-          self.expression(op);
+          self.expression(*dest, op);
           self.asm.op(StoreFast, *dest);
           if matches!(op, Op::Apply(p, ..) if p.op == goo_runtime::Operation::ToI32) {
             for (limit, compare) in [(i32::MIN, LT), (i32::MAX, GT)] {
@@ -134,7 +134,7 @@ impl Builder {
     }
   }
 
-  fn expression(&mut self, op: &Op) {
+  fn expression(&mut self, dest: Reg, op: &Op) {
     match op {
       Op::Unit => self.literal(Literal::None),
       Op::Bool(b) => self.literal(Literal::Bool(*b)),
@@ -142,6 +142,7 @@ impl Builder {
       Op::Str(s) => self.text(s),
       Op::Scalar(v) => self.scalar(v),
       Op::Apply(p, a, b) => self.primitive(p.op, *a, *b),
+      Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
       Op::Keyed(table, Access::Collect, source, _) => {
         self.global(
           match table.form {
@@ -214,15 +215,7 @@ impl Builder {
       Op::Field(value, index) => self.field(*value, *index),
       Op::ListWithCapacity(_) => self.asm.op(BuildList, 0),
       Op::Index(xs, index) | Op::StrIndex(xs, index) | Op::ByteIndex(xs, index) => {
-        self.load(*index);
-        self.int(0);
-        self.asm.op(CompareOp, LT);
-        let valid = self.asm.label();
-        self.asm.jump(PopJumpIfFalse, valid);
-        self.raise("$IndexError", "index out of bounds");
-        self.asm.mark(valid);
-        self.pair(*xs, *index);
-        self.asm.op(BinarySubscript, 0);
+        self.index(*xs, *index);
       }
       Op::ReadScalar(s, index) => {
         self.pair(*s, *index);
@@ -250,6 +243,104 @@ impl Builder {
         self.global("$str", true);
         self.load(*r);
         self.asm.op(Call, 1);
+      }
+    }
+  }
+
+  fn nonnegative(&mut self, index: Reg) {
+    self.load(index);
+    self.int(0);
+    self.asm.op(CompareOp, LT);
+    let valid = self.asm.label();
+    self.asm.jump(PopJumpIfFalse, valid);
+    self.raise("$IndexError", "index out of bounds");
+    self.asm.mark(valid);
+  }
+
+  fn index(&mut self, xs: Reg, index: Reg) {
+    self.nonnegative(index);
+    self.pair(xs, index);
+    self.asm.op(BinarySubscript, 0);
+  }
+
+  fn sequence(&mut self, op: Sequence, args: &[Reg], dest: Reg) {
+    use Sequence::*;
+    let source = args[0];
+    match op {
+      Range => {
+        self.global("$range", true);
+        for &r in args {
+          self.load(r);
+        }
+        self.asm.op(Call, 3);
+        self.asm.op(StoreFast, dest);
+        self.global("$len", true);
+        self.load(dest);
+        self.asm.op(Call, 1);
+        self.int(i32::MAX.into());
+        self.asm.op(CompareOp, GT);
+        let valid = self.asm.label();
+        self.asm.jump(PopJumpIfFalse, valid);
+        self.raise("$OverflowError", "range length exceeds i32");
+        self.asm.mark(valid);
+        self.load(dest);
+      }
+      RangeIndex | ViewIndex => self.index(source, args[1]),
+      RangeContains => {
+        self.callable(|f| {
+          f.load(source);
+          f.attr("__contains__");
+        });
+        self.load(args[1]);
+        self.asm.op(Call, 1);
+      }
+      RangeEqual => {
+        self.pair(source, args[1]);
+        self.asm.op(CompareOp, EQ);
+      }
+      Start | Stop | Step | ReadOnly => {
+        self.load(source);
+        self.attr(match op {
+          Start => "start",
+          Stop => "stop",
+          Step => "step",
+          _ => "readonly",
+        });
+      }
+      Array | Freeze | ViewBytes | View => {
+        self.global(
+          match op {
+            Array => "$bytearray",
+            View => "$memoryview",
+            _ => "$bytes",
+          },
+          true,
+        );
+        self.load(source);
+        self.asm.op(Call, 1);
+      }
+      Replace => {
+        self.nonnegative(args[1]);
+        // Mutate a fresh native array before making it observable.
+        self.global("$bytearray", true);
+        self.load(source);
+        self.asm.op(Call, 1);
+        self.asm.op(StoreFast, dest);
+        self.callable(|f| {
+          f.load(dest);
+          f.attr("__setitem__");
+        });
+        self.pair(args[1], args[2]);
+        self.asm.op(Call, 2);
+        self.asm.op(PopTop, 0);
+        self.load(dest);
+      }
+      SliceBytes | SliceView | SliceStr | SliceList => {
+        self.load(source);
+        self.global("$slice", true);
+        self.pair(args[1], args[2]);
+        self.asm.op(Call, 2);
+        self.asm.op(BinarySubscript, 0);
       }
     }
   }

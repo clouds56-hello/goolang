@@ -27,7 +27,7 @@ pub(super) enum Helper {
 impl Helper {
   pub fn arity(self) -> usize {
     match self {
-      Self::Eval => 3,
+      Self::Eval => 4,
       Self::Equal | Self::Concat | Self::StrIndex | Self::Index | Self::Push => 2,
       _ => 1,
     }
@@ -63,13 +63,14 @@ impl Helper {
           .local_get(0)
           .local_get(1)
           .local_get(2)
+          .local_get(3)
           .call(layout.runtime["gc_eval"])
-          .local_tee(3)
+          .local_tee(4)
           .i64_eqz()
           .if_(Empty)
           .unreachable()
           .end()
-          .local_get(3)
+          .local_get(4)
           .i32_wrap_i64();
       }
       Self::Write => write(out),

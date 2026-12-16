@@ -1,6 +1,6 @@
 # RFC 0011 · Ranges, byte arrays and views
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Managed values](0008-managed-values.md), [primitive values](0009-python-primitives.md), [collections](0010-keyed-collections.md)
 
@@ -53,3 +53,7 @@ Reserve the three type names. The new syntax appears inside brackets. Existing l
 ## Verification
 
 Check compact ascending and descending progressions, empty and extreme ranges, strict bounds, Unicode slicing, sharing after indexed assignment, nested views under collection, source order, target layouts, native host types and error handling.
+
+## Decision and evidence
+
+Use compact ranges and retain the original buffer for every view. Indexed updates preserve the value seen through existing aliases. The [sequence tests](../tests/conformance/sequences.rs) check the guide, extreme steps, evaluation order, invalid conversions and strict slice bounds. The [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) host tests cover storage sharing and lifetime. The [packet example](../examples/sequences.goo) demonstrates an edit with an existing view.

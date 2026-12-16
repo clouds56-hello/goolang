@@ -40,7 +40,7 @@ fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           visit(f);
           args.iter_mut().for_each(visit);
         }
-        Op::Call(_, args) | Op::Closure(_, args) | Op::Pack(args) => {
+        Op::Call(_, args) | Op::Closure(_, args) | Op::Pack(args) | Op::Sequence(_, args) => {
           args.iter_mut().for_each(visit);
         }
       }

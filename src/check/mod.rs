@@ -5,6 +5,7 @@ mod collections;
 mod control;
 mod data;
 mod patterns;
+mod sequences;
 
 use crate::primitives::{self, integer, integer_hint, operand_hint};
 use crate::{
@@ -14,7 +15,7 @@ use crate::{
   syntax::*,
   types::{Ty, TypeSize},
 };
-use goo_runtime::{Operation, Primitive};
+use goo_runtime::{Operation, Primitive, Sequence};
 use std::collections::BTreeMap;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -406,6 +407,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Dict(items) => self.dict_literal(items, expected, span)?,
       E::Set(items) => self.set_literal(items, expected, span)?,
       E::Field(base, name) => self.field(base, name)?,
+      E::Slice(base, start, end) => self.slice(base, start.as_deref(), end.as_deref(), span)?,
       E::Index(base, index) => {
         let value = self.expr(base, None)?;
         let ty = match &value.ty {
@@ -414,10 +416,12 @@ impl<'p, 'a> Builder<'p, 'a> {
         };
         let i = self.expr(index, Some(ty))?;
         match value.ty {
-          Ty::List(elem) => self.value(*elem, Op::Index(value.reg, i.reg)),
           Ty::Dict(..) => self.lookup(value, i, false, span)?,
-          Ty::Str => self.value(Ty::Str, Op::StrIndex(value.reg, i.reg)),
-          Ty::Bytes => self.value(Ty::I32, Op::ByteIndex(value.reg, i.reg)),
+          Ty::List(ref elem) => self.element(&value, (**elem).clone(), i.reg),
+          Ty::Str => self.element(&value, Ty::Str, i.reg),
+          Ty::Bytes | Ty::ByteArray | Ty::MemoryView | Ty::Range => {
+            self.element(&value, Ty::I32, i.reg)
+          }
           ty => return Err(base.span.error(format!("cannot index {ty}"))),
         }
       }
@@ -439,6 +443,38 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
     if matches!(a.ty, Ty::Dict(..) | Ty::Set(..)) {
       return self.collection_binary(op, a, b, span);
+    }
+    if a.ty == Ty::Range && b.ty == Ty::Range && matches!(op, Eq | Ne) {
+      let result = self.value(
+        Ty::Bool,
+        Op::Sequence(Sequence::RangeEqual, vec![a.reg, b.reg]),
+      );
+      return Ok(if op == Eq {
+        result
+      } else {
+        self.value(Ty::Bool, Op::Unary(Unary::Not, result.reg))
+      });
+    }
+    if matches!(a.ty, Ty::ByteArray | Ty::MemoryView)
+      || matches!(b.ty, Ty::ByteArray | Ty::MemoryView)
+    {
+      if op == Add
+        && matches!(a.ty, Ty::Bytes | Ty::ByteArray)
+        && matches!(b.ty, Ty::Bytes | Ty::ByteArray)
+      {
+        return Ok(self.value(a.ty, Op::Concat(a.reg, b.reg)));
+      }
+      if matches!(op, Eq | Ne | Lt | Le | Gt | Ge | Mul) {
+        let array = op == Mul && (a.ty == Ty::ByteArray || b.ty == Ty::ByteArray);
+        let (a, b) = (self.freeze(a), self.freeze(b));
+        let result = self.binary(op, a, b, span)?;
+        return if array {
+          self.build_buffer(result, true, span)
+        } else {
+          Ok(result)
+        };
+      }
+      return Err(invalid());
     }
     let operation = op.primitive().ok_or_else(invalid)?;
     if a.ty != b.ty {

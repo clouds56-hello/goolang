@@ -28,6 +28,11 @@ impl Builder<'_, '_> {
           | "insert"
           | "add"
           | "remove"
+          | "range"
+          | "bytearray"
+          | "memoryview"
+          | "tobytes"
+          | "with_byte"
       )
   }
 
@@ -59,13 +64,22 @@ impl Builder<'_, '_> {
       return Ok(self.unit());
     }
     let argc = args.len() + usize::from(prefix.is_some());
+    if name == "range" {
+      return self.range(args, prefix, span);
+    }
+    if name == "bytearray" && argc == 0 {
+      let empty = self.literal(Constant::Bytes(vec![]));
+      return self.build_buffer(empty, true, span);
+    }
     if matches!(name, "list" | "dict" | "set" | "frozenset") {
       if argc > 1 {
         return Err(span.error(format!("{name} takes zero or one argument")));
       }
       return self.construct_collection(name, args.first(), prefix, expected, span);
     }
-    if let Some(op) = primitives::builtin(name) {
+    if let Some(op) =
+      primitives::builtin(name).or_else(|| (name == "bytearray").then_some(Operation::ToBytes))
+    {
       if argc == 0
         && let Some(kind) = primitives::constructor(name)
       {
@@ -87,40 +101,41 @@ impl Builder<'_, '_> {
           self.expr(arg, hint.as_ref())?
         }
       };
-      if op == Operation::ToBytes
-        && let Ty::List(elem) = &a.ty
-      {
-        let items = match **elem {
-          Ty::I32 => a.reg,
-          Ty::Int => {
-            let len = self.op(Op::Length(a.reg));
-            let dest = self.op(Op::ListWithCapacity(len));
-            self.for_elements(&a, Ty::Int, len, |b, x| {
-              let byte = b.primitive(Operation::ToI32, x, None, span)?;
-              b.emit(Inst::Push(dest, byte.reg));
-              Ok(())
-            })?;
-            dest
-          }
-          _ => return Err(span.error("bytes requires integer elements")),
-        };
-        return Ok(self.value(Ty::Bytes, Op::BytesFromList(items)));
+      if op == Operation::ToBytes {
+        return self.build_buffer(a, name == "bytearray", span);
       }
       if op == Operation::ToStr {
         return self.stringify(a, span);
       }
-      if op == Operation::ToBool && matches!(a.ty, Ty::List(_) | Ty::Dict(..) | Ty::Set(..)) {
+      if op == Operation::ToBool
+        && matches!(
+          a.ty,
+          Ty::List(_) | Ty::Dict(..) | Ty::Set(..) | Ty::ByteArray | Ty::Range | Ty::MemoryView
+        )
+      {
         let len = self.op(Op::Length(a.reg));
         let zero = self.op(Op::Int(0));
         return Ok(self.value(Ty::Bool, Op::Binary(Binary::Ne, len, zero)));
       }
+      let a = if matches!(
+        op,
+        Operation::Hex
+          | Operation::Decode
+          | Operation::ToInt
+          | Operation::ToI32
+          | Operation::ToFloat
+      ) {
+        self.freeze(a)
+      } else {
+        a
+      };
       let b = args.next().map(|e| self.expr(e, None)).transpose()?;
       return self.primitive(op, a, b, span);
     }
     let count = match name {
       "get" | "map" | "filter" | "any" | "all" | "append" => 2,
       "contains" | "add" | "remove" => 2,
-      "fold" | "insert" => 3,
+      "fold" | "insert" | "with_byte" => 3,
       _ => 1,
     };
     arity(span, argc, count)?;
@@ -129,6 +144,20 @@ impl Builder<'_, '_> {
       None => (self.expr(&args[0], None)?, &args[1..]),
     };
     match name {
+      "memoryview" => self.view(value, span),
+      "tobytes" if matches!(value.ty, Ty::Bytes | Ty::ByteArray | Ty::MemoryView) => {
+        Ok(self.freeze(value))
+      }
+      "tobytes" => Err(span.error("tobytes requires a byte buffer")),
+      "with_byte" => self.replace_byte(value, &rest[0], &rest[1], span),
+      "append" if value.ty == Ty::ByteArray => {
+        let n = self.expr(&rest[0], Some(&Ty::I32))?;
+        let len = self.op(Op::Int(1));
+        let data = self.op(Op::ListWithCapacity(len));
+        self.emit(Inst::Push(data, n.reg));
+        let suffix = self.op(Op::BytesFromList(data));
+        Ok(self.value(Ty::ByteArray, Op::Concat(value.reg, suffix)))
+      }
       "assert" => {
         let test = self.coerce(value, Some(&Ty::Bool), span)?;
         self.emit(Inst::If(
@@ -160,6 +189,14 @@ impl Builder<'_, '_> {
     Ok(match v.ty {
       Ty::Str => v,
       Ty::I32 => self.value(Ty::Str, Op::IntToStr(v.reg)),
+      Ty::ByteArray => {
+        let bytes = self.freeze(v);
+        let text = self.primitive(Operation::ToStr, bytes, None, span)?;
+        let start = self.op(Op::Str("bytearray(".into()));
+        let end = self.op(Op::Str(")".into()));
+        let body = self.op(Op::Concat(start, text.reg));
+        self.value(Ty::Str, Op::Concat(body, end))
+      }
       Ty::Unit => self.value(Ty::Str, Op::Str("()".into())),
       Ty::NoneType => self.value(Ty::Str, Op::Str("None".into())),
       Ty::Int | Ty::Float | Ty::Complex | Ty::Bytes => {

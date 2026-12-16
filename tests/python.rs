@@ -296,3 +296,56 @@ else:
     String::from_utf8_lossy(&run.stderr)
   );
 }
+
+#[test]
+fn native_ranges_byte_arrays_and_views_retain_storage() {
+  let dir = tempdir().unwrap();
+  fs::write(
+    dir.path().join("sequences.pyc"),
+    compile(include_str!("fixtures/sequences.goo")),
+  )
+  .unwrap();
+  let run = Command::new(python::interpreter())
+    .current_dir(dir.path())
+    .args([
+      "-I",
+      "-S",
+      "-c",
+      r#"
+import gc, importlib.util
+spec = importlib.util.spec_from_file_location("sequences", "sequences.pyc")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+r = m.numbers(8, -2, -2)
+assert type(r) is range and r == range(8, -2, -2) and m.member(r, 6)
+label = m.label()
+gc.collect()
+assert type(label) is memoryview and label.tobytes() == b"bel"
+assert type(label.obj) is bytearray and label.obj == b"labels"
+a = bytearray(b"good")
+v = m.window(a)
+assert v.obj is a and not v.readonly
+b = m.snapshot(v)
+assert type(b) is bytes and b == b"oo"
+patched = m.patch(a, 1, 65)
+assert type(patched) is bytearray and patched == b"gAod" and a == b"good"
+a[1] = 32
+assert m.inspect(v, 0) == 32 and b == b"oo"
+assert m.frozen(b).readonly
+for fn, args in ((m.window, [b"abc"]), (m.snapshot, [a]), (m.member, [[1], 1])):
+  try:
+    fn(*args)
+  except TypeError:
+    pass
+  else:
+    raise AssertionError(fn)
+"#,
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+}

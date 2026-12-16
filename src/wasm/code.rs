@@ -161,6 +161,16 @@ impl Codegen<'_> {
         } else {
           w.i32_const(0);
         }
+        w.i32_const(0).call(helpers[&Helper::Eval]);
+      }
+      Op::Sequence(operation, operands) => {
+        w.i32_const(operation.encode() as i32);
+        for &r in operands {
+          w.local_get(r);
+        }
+        for _ in operands.len()..3 {
+          w.i32_const(0);
+        }
         w.call(helpers[&Helper::Eval]);
       }
       Op::BytesFromList(list) => {

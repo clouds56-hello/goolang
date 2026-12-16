@@ -355,12 +355,18 @@ impl<'s> Parser<'s> {
         }
         if let Some(op) = assignment(self.text()) {
           self.pos += 1;
-          let ExprKind::Var(name) = expr.value else {
-            return Err(expr.span.error("assignment requires a variable"));
-          };
           let rhs = self.expr()?;
           self.expect(";")?;
-          StmtKind::Assign(name, op, rhs)
+          match expr.value {
+            ExprKind::Var(name) => StmtKind::Assign(name, op, rhs),
+            ExprKind::Index(base, index) if op.is_none() => {
+              let ExprKind::Var(name) = base.value else {
+                return Err(base.span.error("indexed assignment requires a variable"));
+              };
+              StmtKind::AssignIndex(name, index, rhs)
+            }
+            _ => return Err(expr.span.error("assignment requires a variable")),
+          }
         } else if self.text() == "}" {
           tail = Some(Box::new(expr));
           break;
@@ -412,9 +418,23 @@ impl<'s> Parser<'s> {
         } else if p.eat("?") {
           ExprKind::Try(Box::new(lhs))
         } else if p.eat("[") {
-          let index = p.expr()?;
+          let start = if p.text() == ".." {
+            None
+          } else {
+            Some(Box::new(p.expr()?))
+          };
+          let subscript = if p.eat("..") {
+            let end = if p.text() == "]" {
+              None
+            } else {
+              Some(Box::new(p.expr()?))
+            };
+            ExprKind::Slice(Box::new(lhs), start, end)
+          } else {
+            ExprKind::Index(Box::new(lhs), start.unwrap())
+          };
           p.expect("]")?;
-          ExprKind::Index(Box::new(lhs), Box::new(index))
+          subscript
         } else if p.eat(".") {
           let field = match p.token() {
             Token::Int(i) => {

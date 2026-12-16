@@ -49,7 +49,7 @@ impl Builder<'_, '_> {
         }
         self.bind(name, value, *mutable);
       }
-      StmtKind::Assign(name, op, rhs) => {
+      StmtKind::Assign(name, _, rhs) | StmtKind::AssignIndex(name, _, rhs) => {
         let Some(var) = self.vars.get(&name.value).cloned() else {
           return Err(name.span.error(format!("unknown local `{}`", name.value)));
         };
@@ -61,7 +61,10 @@ impl Builder<'_, '_> {
               .help("Declare a mutable local with `let mut`."),
           );
         }
-        let value = if let Some(op) = op {
+        let value = if let StmtKind::AssignIndex(_, index, _) = &stmt.value {
+          let source = self.read(name)?;
+          self.replace_byte(source, index, rhs, stmt.span)?
+        } else if let StmtKind::Assign(_, Some(op), _) = &stmt.value {
           let a = self.read(name)?;
           let b = self.expr(rhs, None)?;
           let result = self.binary(*op, a, b, stmt.span)?;

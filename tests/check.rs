@@ -503,3 +503,27 @@ fn invalid_collection_types_and_operations_have_diagnostics() {
     );
   }
 }
+
+#[test]
+fn range_and_buffer_type_errors() {
+  for (body, message) in [
+    ("let r = range();", "one, two or three"),
+    ("let r = range(3.0);", "expected i32"),
+    ("let r = range(1, 2, 3, 4);", "one, two or three"),
+    ("let x = memoryview([1, 2]);", "memoryview requires"),
+    ("let x = bytearray([true]);", "integer elements"),
+    ("let a = bytearray(1); a[0] = 1;", "immutable"),
+    ("let mut a = bytearray(1); a[0] = false;", "expected i32"),
+    (
+      "let mut a = memoryview(b\"x\"); a[0] = 0;",
+      "requires a bytearray",
+    ),
+    ("let mut xs = [2]; xs[0] = 3;", "requires a bytearray"),
+    ("let v = [1, 2][true..];", "expected i32"),
+    ("let n = 10[..];", "cannot slice"),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let e = pkg.check().unwrap_err();
+    assert!(e.message.contains(message), "{body}: {}", pkg.render(&e));
+  }
+}

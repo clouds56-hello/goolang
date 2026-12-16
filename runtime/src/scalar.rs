@@ -399,3 +399,37 @@ impl Table {
     ))
   }
 }
+
+opcodes!(Sequence {
+  Range,
+  Start,
+  Stop,
+  Step,
+  RangeIndex,
+  RangeContains,
+  RangeEqual,
+  Array,
+  Freeze,
+  Replace,
+  View,
+  ReadOnly,
+  ViewIndex,
+  ViewBytes,
+  SliceBytes,
+  SliceView,
+  SliceStr,
+  SliceList,
+});
+
+impl Sequence {
+  pub fn encode(self) -> u32 {
+    u32::from_le_bytes([self as u8, 0, 0, 2])
+  }
+
+  pub fn from_code(word: u32) -> Option<Self> {
+    let [seq, 0, 0, 2] = word.to_le_bytes() else {
+      return None;
+    };
+    Self::decode(seq)
+  }
+}

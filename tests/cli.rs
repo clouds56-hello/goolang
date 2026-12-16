@@ -296,9 +296,15 @@ fn library_and_rfc_tests() {
   );
   assert!(!root.join("build").exists());
   let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
-  for package in ["numbers", "primitives.goo", "collections.goo"] {
+  for package in [
+    "numbers",
+    "primitives.goo",
+    "collections.goo",
+    "sequences.goo",
+  ] {
     assert!(success(&examples, &["test", package]).contains("2 passed, 0 failed"));
   }
+  both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
     &examples,
     "collections.goo",

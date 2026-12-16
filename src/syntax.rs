@@ -61,6 +61,7 @@ pub enum StmtKind {
     init: Expr,
   },
   Assign(Ident, Option<Binary>, Expr),
+  AssignIndex(Ident, Box<Expr>, Expr),
   While(Expr, Block),
   For {
     var: Ident,
@@ -126,6 +127,7 @@ pub enum ExprKind {
   Call(Box<Expr>, Vec<Expr>),
   Field(Box<Expr>, Ident),
   Index(Box<Expr>, Box<Expr>),
+  Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
   Unary(Unary, Box<Expr>),
   Binary(Binary, Box<Expr>, Box<Expr>),
   Is(Box<Expr>, Type),

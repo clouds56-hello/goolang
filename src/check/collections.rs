@@ -204,7 +204,7 @@ impl Builder<'_, '_> {
     }
   }
 
-  fn collect_list(&mut self, source: Value, span: Span) -> Result<Value> {
+  pub(super) fn collect_list(&mut self, source: Value, span: Span) -> Result<Value> {
     let seq = self.iterable(source, span)?;
     if matches!(seq.ty, Ty::List(_)) {
       return Ok(seq);
@@ -272,7 +272,18 @@ impl Builder<'_, '_> {
           Op::Keyed(table, Access::Contains, source.reg, Some(key.reg)),
         ))
       }
-      Ty::Str | Ty::Bytes => self.primitive(Operation::Contains, source, Some(key), span),
+      Ty::Str => self.primitive(Operation::Contains, source, Some(key), span),
+      Ty::Bytes | Ty::ByteArray | Ty::MemoryView => {
+        let (data, key) = (self.freeze(source), self.freeze(key));
+        self.primitive(Operation::Contains, data, Some(key), span)
+      }
+      Ty::Range => {
+        let k = self.coerce(key, Some(&Ty::I32), span)?;
+        Ok(self.value(
+          Ty::Bool,
+          Op::Sequence(Sequence::RangeContains, vec![source.reg, k.reg]),
+        ))
+      }
       Ty::List(_) => {
         let result = self.value(Ty::Bool, Op::Bool(false));
         let (elem, len) = self.sequence(&source, span)?;

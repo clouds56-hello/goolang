@@ -1,0 +1,17 @@
+pub fn numbers(start: i32, end: i32, step: i32) -> range {
+  range(start, end, step)
+}
+pub fn member(values: range, n: i32) -> bool { n in values }
+pub fn window(data: bytearray) -> memoryview { memoryview(data)[1..3] }
+pub fn label() -> memoryview {
+  let data = bytearray(b"labels");
+  memoryview(data)[1..][1..4]
+}
+pub fn inspect(view: memoryview, i: i32) -> i32 { view[i] }
+pub fn patch(data: bytearray, i: i32, n: i32) -> bytearray {
+  let mut copy = data;
+  copy[i] = n;
+  copy
+}
+pub fn snapshot(view: memoryview) -> bytes { view.tobytes() }
+pub fn frozen(data: bytes) -> memoryview { memoryview(data) }
