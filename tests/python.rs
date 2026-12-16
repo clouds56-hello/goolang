@@ -735,3 +735,22 @@ assert type(rows) is list and rows == [(i, "row" + str(i)) for i in range(0, 600
 "#,
   );
 }
+
+#[test]
+fn named_calls_inside_exports_keep_host_parameter_order_and_captures() {
+  check_import(
+    include_str!("fixtures/named.goo"),
+    r#"
+import gc
+
+for a in range(6):
+  for b in range(6):
+    for c in range(6):
+      assert m.pack(a, b, c) == 100*a + 10*b + c
+      assert m.rewire(a, b, c) == 100*b + 10*c + a
+rows = m.labels(20000, 30)
+gc.collect()
+assert rows == [(i, f"{30 + i} row{i}") for i in range(20000)]
+"#,
+  );
+}

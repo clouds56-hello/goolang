@@ -1,6 +1,6 @@
 # RFC 0043 · Named function arguments
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Package compilation](0001-package-compilation.md), [functions and dispatch](0002-language-core.md), [unions](0007-union-dispatch.md), [explicit type arguments](0019-explicit-type-arguments.md), [local imports](0020-local-dependencies.md)
 
@@ -51,7 +51,8 @@ The final line starts with `wv` because the width expression appears first. The 
 - A call may end with one or more `name: expression` arguments separated by commas. A trailing comma is allowed. All positional arguments precede the named ones. A label is an identifier and never reads a local variable. A path such as `Option::Some(3)` remains an ordinary expression.
 - Only a call resolved to a declared function supports labels. This includes an imported alias, a method resolved to a function, a piped call and an explicitly specialized function call. Lookup and shadowing rules are unchanged. Built-ins, function values, callable fields and enum constructors have positional signatures. Record literals keep their field syntax.
 - A receiver or piped input supplies parameter zero. Positional values fill the remaining prefix. Each label selects a remaining parameter by its exact source name. A discarded `_` parameter is positional. Every parameter must receive exactly one value. Reject repeated assignments, missing inputs, unknown labels and positional arguments following a label. Diagnose the offending label or value where available.
-- Resolve the whole package before matching calls. Parameter names never distinguish otherwise duplicate declarations. For an overload set, first consider arity, explicit type arguments and the ability to bind the provided labels. If this leaves a single candidate, check each argument with the context of its declared parameter, using the same generic inference order as its positional equivalent. This allows `convert(f: n => n * 2, value: 6)` even though the text places the lambda first.
+- Resolve the whole package before matching calls. Parameter names never distinguish otherwise duplicate declarations. For an overload set, first consider arity, explicit type arguments and the ability to bind the provided labels. If this leaves a single candidate, check each argument with the context of its declared parameter. In a generic call the checker can inspect a later expression that supplies an earlier parameter. This allows `convert(f: n => n * 2, value: 6)` even though the text places the lambda first.
+- The [type preview](0029-related-literals.md) shares a bounded amount of work across the arguments of a call. It only uses complete types and cannot introduce bindings or narrow a variable. If a later expression needs local statements or its type is unclear, annotate the lambda or supply explicit type arguments. A value that never returns provides no evidence for a type parameter.
 - When more than one candidate remains, no single candidate supplies contextual types. Check argument types once, then compare viable signatures with their parameters aligned to the written arguments. Use the existing most-specific rule. A tie stays ambiguous. File or declaration order cannot choose the winner.
 - Evaluate the receiver or pipe input first, then each written argument once from left to right. Effects, snapshots, captures, early returns and `?` follow that order. Only after those evaluations does the call pass values in the declaration's parameter order.
 - Named calls use the ordinary positional calling convention on both targets, including for tail recursion. Public exports retain their existing arity and parameter order. No label information is required at runtime.
@@ -67,3 +68,9 @@ Existing positional calls keep their meaning and binary layout. Renaming a param
 ## Verification
 
 Run the guide on both targets. Exercise generic functions and explicit type arguments, argument order with side effects, earlier returns and faults, lambda inference, context for unions and byte literals, imported aliases, overloaded signatures with different parameter orders, recursion and calls with many arguments. Check diagnostics for every binding error and unsupported target. Compare artifacts and host parameter order before and after adding redundant labels, including shuffled and relocated packages.
+
+## Decision and evidence
+
+Keep labels on direct calls. A first prototype checked arguments in declaration order and then moved the emitted code. That let a guard affect an expression written before the guard. The checker now reads type evidence without emitting code and checks each argument in source order. A returning guard can narrow a later argument only.
+
+The [execution tests](../tests/conformance/named.rs) run the guide, trace argument evaluation and exercise propagation, captures, overloads and 500,000 rotating tail calls. The [diagnostic tests](../tests/check.rs) check source spans and bounded inference. The [package tests](../tests/order.rs) compare all eight application and test artifacts with and without redundant labels. [Python](../tests/python.rs) and [Wasm](../tests/wasm.rs) call public functions positionally and inspect 20,000 retained rows. The [history example](../examples/history.goo) uses named page sizes and offsets.

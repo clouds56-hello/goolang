@@ -90,6 +90,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     pub const CONSTANT: i32 = OFFSET + 2;
     pub fn adjust(n: i32) -> i32 { helper(n) }
     pub fn identity<T>(n: T) -> T { n }
+    pub fn combine<T, U>(value: T, change: (T) => U) -> U { change(value) }
     pub struct Packet<T> { data: T }
     pub enum State<T> { Ready(T), Empty }
     pub type Checked<T> = Result<T, str>;
@@ -128,6 +129,11 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       assert(p == Wrap { data: 1 << 65 });
       assert(s == Status::Ready(p) && Status::Empty != s);
       assert(copy::<Wrap<int>>(p) in [p]);
+      assert(project(change: item => item.data, value: p) == n);
+      assert(p.project(change: item => item.data) == n);
+      assert((2 |> project::<i32, i32>(change: convert)) == 5);
+      let rows = [Option::None, contents(packet: p)];
+      assert(rows[1] == Option::Some(n));
       let closure: (i32) => i32 = n => n.convert() + LOCAL;
       if let Status::Ready(Wrap { data }) = s {
         println(closure(3), adjust, helper(1), data);
@@ -152,6 +158,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     "
     use lib::{adjust as convert, CONSTANT as BONUS, identity as copy, Packet as Wrap,};
     use lib::State as Status;
+    use lib::combine as project;
     use lib::{Checked as Outcome, result, payload as contents};
   ",
   );
@@ -168,6 +175,16 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
   assert_eq!(success(root, &["test", "lib", "--list"]), "library_test\n");
   assert!(success(root, &["test", "app"]).contains("1 passed, 0 failed"));
   assert!(success(root, &["test", "lib"]).contains("1 passed, 0 failed"));
+  write(
+    root,
+    "app/src/mistake.goo",
+    "fn wrong() { project(item: 2, change: convert); }",
+  );
+  fails(
+    root,
+    &["check", "app"],
+    "unknown argument `item` for `project`",
+  );
 }
 
 #[test]
@@ -196,7 +213,7 @@ fn linked_host_libraries_only_export_the_root_interface() {
     "root/src/api.goo",
     "
     use backend::{add_two as increase, OFFSET};
-    pub fn calculate(x: i32) -> i32 { increase(x) + INCREMENT }
+    pub fn calculate(x: i32) -> i32 { increase(n: x) + INCREMENT }
     pub const INCREMENT: i32 = OFFSET + 1;
   ",
   );

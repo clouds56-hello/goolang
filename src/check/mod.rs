@@ -399,7 +399,7 @@ impl<'p, 'a> Builder<'p, 'a> {
           self.value(Ty::Bool, Op::Unary(*op, inner.reg))
         }
       }
-      E::Binary(Binary::Pipe, ..) | E::Call(..) => {
+      E::Binary(Binary::Pipe, ..) | E::Call(..) | E::NamedCall(..) => {
         let input = self.call_expr(expr, expected)?;
         self.materialize(input)
       }

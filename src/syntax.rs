@@ -164,6 +164,7 @@ pub enum ExprKind {
   Match(Box<Expr>, Vec<Arm>),
   Lambda(Vec<(Ident, Option<Type>)>, Box<Expr>),
   Call(Box<Expr>, Vec<Expr>),
+  NamedCall(Box<NamedCall>),
   Field(Box<Expr>, Ident),
   Index(Box<Expr>, Box<Expr>),
   Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
@@ -171,6 +172,15 @@ pub enum ExprKind {
   Binary(Binary, Box<Expr>, Box<Expr>),
   Is(Box<Expr>, Type),
   Try(Box<Expr>),
+}
+
+/// Positional arguments are a prefix. Named arguments stay in source
+/// order until a signature selects their parameter slots.
+#[derive(Clone, Debug)]
+pub struct NamedCall {
+  pub callee: Expr,
+  pub positional: Vec<Expr>,
+  pub named: Vec<(Ident, Expr)>,
 }
 
 /// Literal fragments are ordinary, unquoted string expressions.

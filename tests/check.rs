@@ -1881,3 +1881,144 @@ fn searches_require_typed_inputs_predicates_or_option_projections() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn a_guard_in_a_later_written_argument_cannot_justify_an_earlier_access() {
+  let pkg = Package::single(
+    r#"
+    fn pair(first: i32, second: i32) -> i32 { first * 10 + second }
+    fn test(v: str | None) -> i32 {
+      pair(second: v.len(), first: if v is None { return 9; } else { 2 })
+    }
+    fn main() { println(test("abc"), test(None)); }
+  "#,
+  );
+  let err = pkg.check().unwrap_err();
+  assert!(
+    err
+      .message
+      .contains("expected a sequence, found str | None"),
+    "{}",
+    pkg.render(&err)
+  );
+  assert_eq!(
+    &pkg.sources[0].text[err.span.start..err.span.end],
+    "v.len()"
+  );
+}
+
+#[test]
+fn named_calls_report_invalid_bindings_and_overload_ties() {
+  let definitions = r#"
+    fn pair(a: i32, b: i32) -> i32 { a + b }
+    fn discard(_: i32, v: i32) -> i32 { v }
+    multi fn route(x: i32, y: str) -> str { y }
+    multi fn route(y: str, x: i32) -> str { y }
+    struct Wrapper { f: (i32, i32) => i32 }
+  "#;
+  let unsupported = "named arguments require a declared function";
+  for (body, expected) in [
+    ("pair(a: 1, 2);", "positional arguments must precede"),
+    ("pair(a: 1, a: 2);", "duplicate named argument `a`"),
+    (
+      "pair(1, a: 2);",
+      "argument `a` was already supplied positionally",
+    ),
+    ("pair(b: 2);", "missing argument `a` for `pair`"),
+    ("pair(x: 1, b: 2);", "unknown argument `x` for `pair`"),
+    ("pair(b: true, a: 1);", "expected i32, found bool"),
+    ("1.pair(a:2);", "already supplied positionally"),
+    ("1 |> pair(a: 2);", "already supplied positionally"),
+    (
+      "discard(_: 4, v: 3);",
+      "discarded parameter is positional only",
+    ),
+    ("missing(a: 1);", "unknown function `missing`"),
+    ("pair(a:, b: 1);", "expected an expression"),
+    ("pair(a: 1 b: 2);", "expected `,`"),
+    (
+      "route(x: 3, y: 5);",
+      "no matching overload of `route` for (i32, i32)",
+    ),
+    (
+      "route(y: \"x\", x: 3);",
+      "ambiguous call to `route` for (str, i32)",
+    ),
+    (
+      "route(a: 3, b: 5);",
+      "no overload of `route` accepts these argument names",
+    ),
+    ("pair(1,2,3, a:4);", "expected 2 arguments, found 4"),
+    (
+      "0.route(a:3, b:4);",
+      "no overload of `route` takes 3 arguments",
+    ),
+    ("let f=pair; f(a: 1, b: 2);", unsupported),
+    (
+      "let pair = (a: i32, b: i32) => a + b; pair(a: 1, b: 2);",
+      unsupported,
+    ),
+    ("len(xs: [1]);", unsupported),
+    ("[1].map(f: n => n);", unsupported),
+    ("Option::Some(value: 3);", unsupported),
+    ("Wrapper { f: pair }.f(a: 1, b: 2);", unsupported),
+    ("[1].find_first(predicate: n => true);", unsupported),
+  ] {
+    let pkg = Package::single(format!("{definitions}\nfn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+  let pkg = Package::single(r#"const X: i32 = len(xs: "abc");"#);
+  let err = pkg.check().unwrap_err();
+  assert!(err.message.contains("cannot be used in a constant"));
+  assert_eq!(&pkg.sources[0].text[err.span.start..err.span.end], "xs");
+}
+
+#[test]
+fn named_calls_point_to_both_assignments_to_one_parameter() {
+  for (call, first) in [
+    ("pair(a: 1, a: 2)", "a"),
+    ("pair(10, a: 2)", "10"),
+    ("11.pair(a: 2)", "11"),
+    ("12 |> pair(a: 2)", "12"),
+  ] {
+    let pkg = Package::single(format!(
+      "fn pair(a: i32, b: i32) {{}} fn main() {{ {call}; }}"
+    ));
+    let err = pkg.check().unwrap_err();
+    let src = &pkg.sources[0].text;
+    let old = err.previous.unwrap();
+    assert!(old.start < err.span.start);
+    assert_eq!(&src[old.start..old.end], first);
+    assert_eq!(&src[err.span.start..err.span.end], "a");
+  }
+}
+
+#[test]
+fn reordered_generic_calls_limit_type_preview_and_accept_explicit_types() {
+  let options = format!("{}Option::Some(1)", "Option::None, ".repeat(12000));
+  let source = |types: &str| {
+    format!(
+      "fn apply<T, U>(input: [T], change: (T) => U) -> [U] {{ input.map(change) }}
+    fn main() {{ apply{types}(change: n => n.is_some(), input: [{options}]); }}"
+    )
+  };
+  let err = Package::single(source("")).check().unwrap_err();
+  assert!(
+    err.message.contains("cannot infer the type of `n`"),
+    "{err}"
+  );
+  check(&source("::<Option<i32>, bool>"));
+
+  let mut input = "7".to_owned();
+  for _ in 0..45 {
+    input = format!("keep(y: n => n + 1, x: {input})");
+  }
+  check(&format!(
+    "fn keep<T>(x: T, y: (T) => T) -> T {{ y(x) }} fn main() {{ println({input}); }}"
+  ));
+}

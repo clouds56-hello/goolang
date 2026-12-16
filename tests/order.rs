@@ -65,7 +65,7 @@ fn permuting_declarations_preserves_every_artifact() {
       let values: [Value] = [1, "ab"];
       values |> map(v => weight(Reading::Present(Boxed { value: v })) + bonus) |> sum
     }"#,
-    "#[test] fn totals() { assert(total() == 15 && number(None) == MAG); }",
+    "#[test] fn totals() { assert(total() == 15 && number(None) == MAG && computed() == LABEL.len()); }",
     "#[test] fn even_zero() { assert(even(0)); }",
     "fn unused<T>(v: T) -> T { v }",
     "fn identity<T>(x: T) -> T { x }",
@@ -145,6 +145,8 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn compact(n: Count) -> int { range(n).reversed().sum(MAG) }",
     "pub fn aggregates(xs: [Count]) -> (bool, bool, int) { (any(xs), xs.all(), xs.sum(MAG)) }",
     "pub fn lookup(i: Count) -> Option<(str, Count)> { LABEL.zip(multiples()).reversed().get(i) }",
+    "fn compute<T, U>(input: T, change: (T) => U) -> U { change(input) }",
+    "pub fn computed() -> Count { compute(change: x => score(x), input: LABEL) }",
     "pub fn recent() -> [(str, Count)] { LABEL.zip(multiples()).reversed() }",
     "pub fn numbered() -> [(Count, (str, Count))] { LABEL.zip(multiples()).enumerate(BASE) }",
   ];
@@ -250,7 +252,7 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
       &[
         "use right::output;",
         "use left::input;",
-        "pub fn value() -> i32 { input() |> output }",
+        "pub fn value() -> i32 { output(input: input()) }",
         "fn main() { println(value()); }",
         "#[test] fn answer() { assert(value() == 42); }",
       ],
@@ -306,5 +308,29 @@ fn supplying_redundant_data_annotations_leaves_every_artifact_unchanged() {
   let explicit = build(true);
   for (i, (a, b)) in implicit.iter().zip(explicit).enumerate() {
     assert!(*a == b, "unexpected difference in artifact {i}");
+  }
+}
+
+#[test]
+fn redundant_argument_names_leave_every_artifact_unchanged() {
+  let build = |body: &str| {
+    let source = format!(
+      "fn convert<T, U>(x: T, f: (T) => U) -> U {{ f(x) }}
+      fn add(x: i32, y: i32) -> i32 {{ x + y }}
+      pub fn example(n: i32) -> i32 {{ {body} }}
+      fn main() {{ println(example(20)); }}
+      #[test] fn answer() {{ assert(example(20) == 42); }}"
+    );
+    artifacts(&Package::single(source), &["answer"])
+  };
+  let positional = build("convert(n, v => add(v * 2, 2))");
+  for call in [
+    "convert(x: n, f: v => add(x: v * 2, y: 2))",
+    "n.convert(f: v => add(v * 2, y: 2))",
+    "n |> convert(f: v => add(v * 2, y: 2))",
+  ] {
+    for (i, (a, b)) in positional.iter().zip(build(call)).enumerate() {
+      assert!(*a == b, "unexpected difference in artifact {i} for {call}");
+    }
   }
 }

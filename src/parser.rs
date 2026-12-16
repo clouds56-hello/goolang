@@ -563,6 +563,44 @@ impl<'s> Parser<'s> {
     self.expr_bp(0, true)
   }
 
+  fn call(&mut self, callee: Expr) -> Result<ExprKind> {
+    let mut positional = Vec::new();
+    let mut named = Vec::new();
+    while !self.eat(")") {
+      // A double colon belongs to a variant path or type specialization.
+      if self.text().chars().next().is_some_and(is_ident_start)
+        && self.tokens[self.pos + 1].value.text() == ":"
+      {
+        let name = self.ident()?;
+        self.expect(":")?;
+        named.push((name, self.expr()?));
+      } else {
+        if !named.is_empty() {
+          return Err(
+            self
+              .span()
+              .error("positional arguments must precede named arguments")
+              .help("Give this argument its parameter name or move it before the first label."),
+          );
+        }
+        positional.push(self.expr()?);
+      }
+      if self.eat(")") {
+        break;
+      }
+      self.expect(",")?;
+    }
+    if named.is_empty() {
+      Ok(ExprKind::Call(Box::new(callee), positional))
+    } else {
+      Ok(ExprKind::NamedCall(Box::new(NamedCall {
+        callee,
+        positional,
+        named,
+      })))
+    }
+  }
+
   // Before a block or a match arrow, don't parse the delimiter as the start
   // of a record literal or lambda. Parentheses reopen the full grammar.
   fn expr_bp(&mut self, min_bp: u8, free: bool) -> Result<Expr> {
@@ -573,7 +611,7 @@ impl<'s> Parser<'s> {
       p.grow(start)?;
       loop {
         let kind = if p.eat("(") {
-          ExprKind::Call(Box::new(lhs), p.comma_list(")", Self::expr)?)
+          p.call(lhs)?
         } else if p.eat("?") {
           ExprKind::Try(Box::new(lhs))
         } else if p.eat("[") {
@@ -1080,6 +1118,8 @@ mod tests {
         .message
         .contains("expression nesting")
     );
+    let code = format!("fn f() {{ {}0{} }}", "f(λ: ".repeat(1000), ")".repeat(1000));
+    assert!(parse(&code).unwrap_err().message.contains("nesting"));
     let siblings = format!("fn f() {{ {} }}", "let x = 2 + 3;".repeat(1024));
     assert!(parse(&siblings).is_ok());
   }
@@ -1124,6 +1164,29 @@ mod tests {
     "#,
     )
     .unwrap();
+  }
+
+  #[test]
+  fn call_labels_preserve_paths_and_source_spans() {
+    let source = "const x: i32 = f::<i32>(Option::Some(3), λ: g::<i32>(1), 値: 2,);";
+    let module = parse(source).unwrap();
+    let ItemKind::Const(_, expr) = &module.items[0].kind else {
+      panic!()
+    };
+    let ExprKind::NamedCall(call) = &expr.value else {
+      panic!()
+    };
+    let slice = |s: Span| &source[s.start..s.end];
+    assert_eq!(slice(call.callee.span), "f::<i32>");
+    assert_eq!(call.positional.len(), 1);
+    assert_eq!(slice(call.positional[0].span), "Option::Some(3)");
+    assert_eq!(call.named.len(), 2);
+    for ((label, expr), (name, value)) in call.named.iter().zip([("λ", "g::<i32>(1)"), ("値", "2")])
+    {
+      assert_eq!(label.value, name);
+      assert_eq!(slice(label.span), name);
+      assert_eq!(slice(expr.span), value);
+    }
   }
 
   #[test]

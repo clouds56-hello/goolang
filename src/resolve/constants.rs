@@ -182,6 +182,15 @@ impl Evaluator<'_> {
         };
         apply(op, self.expression(base, live, None)?, None)?
       }
+      E::NamedCall(call) => {
+        return Err(
+          call
+            .named
+            .first()
+            .map_or(span, |(label, _)| label.span)
+            .error("named arguments require a declared function and cannot be used in a constant"),
+        );
+      }
       E::Call(callee, args) => {
         let (name, prefix) = match &callee.value {
           E::Var(name) => (name.value.as_str(), None),

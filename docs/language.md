@@ -233,6 +233,27 @@ Conditions take `bool`. `if` expressions need compatible branch types. Without a
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
 
+### Named arguments
+
+Give an argument its parameter name and a colon. Put any positional arguments first. In a method or a pipe, the input already fills the first position.
+
+```rust
+fn main() {
+  let edits = ["Draft", "Sketch", "Review", "Publish"];
+  println(page(edits, count: 2, skip: 1));
+  println(edits.page(skip: 3, count: 1));
+  println(edits |> page(count: 1, skip: 0));
+}
+
+fn page<T>(items: [T], skip: i32, count: i32) -> [T] {
+  items.drop(skip).take(count)
+}
+```
+
+Expressions run once each, from left to right. In the first call `count` runs before `skip`. Inside `page` the names always refer to the corresponding values. Supply each parameter once. A parameter spelled `_` can only take a positional argument.
+
+Use labels on declared functions, including imports and overloads. An alias changes the function's local name and preserves its parameter names. On public functions, renaming a parameter can break callers using that label. Function values, built-ins and enum constructors take positional arguments. See [RFC 0043](../rfcs/0043-named-arguments.md) for callback inference and overload selection.
+
 ### Operators
 
 From highest to lowest precedence, operators group as follows. Binary operators associate to the left except for `**`, which associates to the right.

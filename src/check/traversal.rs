@@ -298,7 +298,7 @@ impl Builder<'_, '_> {
     use ExprKind as E;
     let list = elem.cloned().map(Ty::list);
     let result = match &expr.value {
-      E::Call(..) | E::Binary(Binary::Pipe, ..) => {
+      E::Call(..) | E::NamedCall(..) | E::Binary(Binary::Pipe, ..) => {
         let hint = list.or_else(|| self.shared_fields(expr));
         self.call_expr(expr, hint.as_ref())?
       }

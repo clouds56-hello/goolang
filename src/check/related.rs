@@ -5,8 +5,11 @@
 use super::*;
 use crate::types::{Substitution, infer, substitute};
 
+mod arguments;
 mod callbacks;
 mod outcomes;
+
+pub(super) use arguments::ArgumentHints;
 
 const EVIDENCE_LIMIT: usize = 65_536;
 
@@ -171,23 +174,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .into()
       }
       E::Binary(Binary::And | Binary::Or | Binary::Eq | Binary::Ne | Binary::In, _, _) => Ty::Bool,
-      E::Binary(Binary::Pipe, arg, rhs) => {
-        let (callee, args) = match &rhs.value {
-          E::Call(callee, args) => (callee.as_ref(), args.as_slice()),
-          _ => (rhs.as_ref(), &[][..]),
-        };
-        let (name, types) = match &callee.value {
-          E::Var(name) => (name, &[][..]),
-          E::Specialize(base, types) => {
-            let E::Var(name) = &base.value else {
-              return None;
-            };
-            (name, types.as_slice())
-          }
-          _ => return None,
-        };
-        self.call(name, types, Some(arg), args, locals?)?
-      }
+      E::NamedCall(call) => self.named_result(call, None, locals?)?,
+      E::Binary(Binary::Pipe, arg, rhs) => self.pipe_result(arg, rhs, locals?)?,
       E::Binary(op, left, right) => {
         let op = op.primitive()?;
         let left = self.expr(left, locals)?.scalar()?;
@@ -251,11 +239,15 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Call(callee, args) => match &callee.value {
         E::Variant(path, name) => self.variant(path, name, args, locals)?,
         E::Var(name) => self.call(name, &[], None, args, locals?)?,
-        E::Specialize(base, types) => {
-          let E::Var(name) = &base.value else {
-            return None;
-          };
-          self.call(name, types, None, args, locals?)?
+        E::Specialize(base, types) => match &base.value {
+          E::Var(name) => self.call(name, types, None, args, locals?)?,
+          E::Field(receiver, name) => {
+            self.declared_result(name, types, Some(receiver), args, &[], locals?)?
+          }
+          _ => return None,
+        },
+        E::Field(base, name) if self.builder.env.overloads(name).is_some() => {
+          self.declared_result(name, &[], Some(base), args, &[], locals?)?
         }
         E::Field(_, name)
           if name.value == "len"
@@ -382,22 +374,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       };
     }
     let env = self.builder.env;
-    if let Some(ids) = env.overloads(name) {
-      let mut possible = ids.iter().map(|&i| &env.functions[i]).filter(|f| {
-        f.params.len() == count && (types.is_empty() || f.generics.len() == types.len())
-      });
-      let sig = possible.next()?;
-      if possible.next().is_some() {
-        return None;
-      }
-      if !sig.result.has_param() {
-        return Some(sig.result.clone());
-      }
-      let bound = self
-        .builder
-        .type_arguments(name, types, sig.generics.len())
-        .ok()?;
-      return substitute(&sig.result, &bound, name.span).ok()?;
+    if env.overloads(name).is_some() {
+      return self.declared_result(name, types, prefix, args, &[], locals);
     }
     if !types.is_empty() && matches!(name.value.as_str(), "list" | "set" | "frozenset" | "dict") {
       let bound = self

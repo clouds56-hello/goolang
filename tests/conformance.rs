@@ -511,13 +511,18 @@ fn wide_direct_and_indirect_calls_preserve_all_arguments() {
       .map(|i| i.to_string())
       .collect::<Vec<_>>()
       .join(",");
+    let named = (0..count)
+      .rev()
+      .map(|i| format!("x{i}: {}", i + 1))
+      .collect::<Vec<_>>()
+      .join(",");
     let last = count - 1;
     let src = format!(
       "fn f({params}) -> i32 {{ x0 + x500 + x{last} }}
-      fn main() {{ let g = f; println(f({args}), g({args})); }}"
+      fn main() {{ let g = f; println(f({args}), g({args}), f({named})); }}"
     );
     let n = count + 502;
-    expect(&src, &format!("{n} {n}\n"));
+    expect(&src, &format!("{n} {n} {n}\n"));
   }
 }
 
@@ -641,3 +646,6 @@ mod outcomes;
 
 #[path = "conformance/search.rs"]
 mod search;
+
+#[path = "conformance/named.rs"]
+mod named;

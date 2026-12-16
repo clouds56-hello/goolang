@@ -3,6 +3,7 @@ use super::*;
 use crate::{resolve::unique, types::format_types};
 
 mod builtins;
+mod direct;
 mod ordering;
 mod outcomes;
 mod queries;
@@ -10,20 +11,7 @@ mod ranges;
 mod search;
 mod windows;
 
-use crate::types::{Substitution, accepts, covers, infer, substitute};
-
-struct Candidate<'a> {
-  id: usize,
-  formal: &'a [Ty],
-  params: Vec<Ty>,
-  result: Ty,
-}
-
-impl Candidate<'_> {
-  fn better_than(&self, other: &Self) -> bool {
-    covers(other.formal, self.formal) && !covers(self.formal, other.formal)
-  }
-}
+use crate::types::{Substitution, substitute};
 
 impl Builder<'_, '_> {
   pub(super) fn type_arguments(
@@ -150,6 +138,7 @@ impl Builder<'_, '_> {
   pub(super) fn call_expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Result<Input> {
     use ExprKind as E;
     let span = expr.span;
+    let mut labels = &[][..];
     let (callee, args, mut prefix) = match &expr.value {
       E::Call(callee, args) => {
         if let E::Variant(name, variant) = &callee.value {
@@ -159,7 +148,15 @@ impl Builder<'_, '_> {
         }
         (callee.as_ref(), args.as_slice(), None)
       }
+      E::NamedCall(call) => {
+        labels = &call.named;
+        (&call.callee, call.positional.as_slice(), None)
+      }
       E::Binary(Binary::Pipe, lhs, rhs) => match &rhs.value {
+        E::NamedCall(call) => {
+          labels = &call.named;
+          (&call.callee, call.positional.as_slice(), Some(lhs.as_ref()))
+        }
         E::Call(callee, args) => (callee.as_ref(), args.as_slice(), Some(lhs.as_ref())),
         _ => (rhs.as_ref(), &[][..], Some(lhs.as_ref())),
       },
@@ -184,12 +181,31 @@ impl Builder<'_, '_> {
       }
       _ => None,
     };
-    if let Some(name) = name {
-      if self.env.overloads(name).is_some() {
-        return self
-          .direct(name, types, args, prefix, span)
-          .map(Input::Value);
+    if let Some(name) = name
+      && self.env.overloads(name).is_some()
+    {
+      return self
+        .direct(name, types, args, labels, prefix, span)
+        .map(Input::Value);
+    }
+    if let Some((label, _)) = labels.first() {
+      if let Some(name) = name
+        && !Self::builtin(&name.value)
+      {
+        return Err(
+          name
+            .span
+            .error(format!("unknown function `{}`", name.value)),
+        );
       }
+      return Err(
+        label
+          .span
+          .error("named arguments require a declared function")
+          .help("Use positional arguments for built-ins, function values and enum constructors."),
+      );
+    }
+    if let Some(name) = name {
       if Self::builtin(&name.value) {
         if !types.is_empty() {
           return self
@@ -280,125 +296,6 @@ impl Builder<'_, '_> {
       regs.push(self.expr(arg, Some(&params[regs.len()]))?.reg);
     }
     Ok(self.value((**ret).clone(), Op::Invoke(f.reg, regs)))
-  }
-
-  fn direct(
-    &mut self,
-    name: &Ident,
-    types: &[Type],
-    args: &[Expr],
-    prefix: Option<&Expr>,
-    span: Span,
-  ) -> Result<Value> {
-    let argc = args.len() + usize::from(prefix.is_some());
-    let (ids, specified) = self.function_targets(name, types)?;
-    let candidates = ids
-      .iter()
-      .copied()
-      .filter(|&i| self.env.functions[i].params.len() == argc)
-      .collect::<Vec<_>>();
-    if candidates.is_empty() {
-      if ids.len() == 1 {
-        arity(span, argc, self.env.functions[ids[0]].params.len())?;
-      }
-      return Err(span.error(format!(
-        "no overload of `{}` takes {argc} arguments",
-        name.value
-      )));
-    }
-    // With a unique arity, propagate contextual types into lambdas and list
-    // literals. No candidate can influence checking of a competing call.
-    let hint = (candidates.len() == 1).then(|| &self.env.functions[candidates[0]].params);
-    let mut values = Vec::new();
-    let mut bound = specified.clone();
-    for arg in prefix.into_iter().chain(args) {
-      let formal = hint.map(|ts| &ts[values.len()]);
-      let ty = formal
-        .map(|t| substitute(t, &bound, arg.span))
-        .transpose()?
-        .flatten();
-      // Earlier arguments can fix all lambda inputs before the callback's
-      // result is known. Preserve that context and infer the result normally.
-      let value = if ty.is_none()
-        && let Some(Ty::Function(inputs, _)) = formal
-        && let ExprKind::Lambda(params, body) = &arg.value
-      {
-        let inputs = inputs
-          .iter()
-          .map(|t| substitute(t, &bound, arg.span))
-          .collect::<Result<Option<Vec<_>>>>()?;
-        self.lift(params, body, inputs.as_deref(), None, arg.span)?
-      } else {
-        self.expr(arg, ty.as_ref())?
-      };
-      if specified.is_empty()
-        && let Some(t) = formal
-      {
-        infer(t, &value.ty, &mut bound);
-      }
-      values.push(value);
-    }
-    let actual: Vec<_> = values.iter().map(|v| v.ty.clone()).collect();
-    let mut viable = Vec::new();
-    'candidate: for id in candidates {
-      let sig = &self.env.functions[id];
-      let mut bound = specified.clone();
-      if specified.is_empty() {
-        for (param, a) in sig.params.iter().zip(&actual) {
-          if a != &Ty::Never && !accepts(param, a, &mut bound) {
-            continue 'candidate;
-          }
-        }
-      }
-      let Some(result) = substitute(&sig.result, &bound, span)? else {
-        continue;
-      };
-      let mut params = vec![];
-      for (p, a) in sig.params.iter().zip(&actual) {
-        let Some(ty) = substitute(p, &bound, span)? else {
-          continue 'candidate;
-        };
-        // Explicit arguments may themselves refer to caller parameters.
-        // Those are fixed types here, never variables of this overload.
-        if !specified.is_empty()
-          && *a != Ty::Never
-          && ty != *a
-          && !matches!(&ty, Ty::Union(ts) if crate::types::fits_union(a, ts))
-        {
-          continue 'candidate;
-        }
-        params.push(ty);
-      }
-      viable.push(Candidate {
-        id,
-        formal: &sig.params,
-        params,
-        result,
-      });
-    }
-    let mut best = viable
-      .iter()
-      .filter(|c| !viable.iter().any(|other| other.better_than(c)));
-    let Some(selected) = best.next() else {
-      return Err(span.error(format!(
-        "no matching overload of `{}` for ({})",
-        name.value,
-        format_types(&actual, ", ")
-      )));
-    };
-    if best.next().is_some() {
-      return Err(span.error(format!(
-        "ambiguous call to `{}` for ({})",
-        name.value,
-        format_types(&actual, ", ")
-      )));
-    }
-    let args = values
-      .into_iter()
-      .zip(&selected.params)
-      .map(|(v, t)| Ok(self.coerce(v, Some(t), span)?.reg))
-      .collect::<Result<_>>()?;
-    Ok(self.value(selected.result.clone(), Op::Call(selected.id, args)))
   }
 
   pub(super) fn lambda(

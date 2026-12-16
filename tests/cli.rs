@@ -389,6 +389,7 @@ fn readme_and_language_guide_examples() {
     ),
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
+    "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",
     "true true\nfalse true\n",
     "3 0 16\n",
     "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",

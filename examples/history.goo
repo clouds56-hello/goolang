@@ -6,7 +6,7 @@ fn recent<T>(items: [T], skip: i32, count: i32) -> [(i32, T)] {
 fn main() {
   let edits = ["Draft", "Sketch", "Notes", "Review", "Publish"];
   for start in range(0, edits.len(), 2) {
-    let page = recent(edits, start, 2);
+    let page = recent(edits, count: 2, skip: start);
     let lines = [f"#{n} {title}" for (n, title) in page];
     println(" · ".join(lines));
   }
@@ -15,7 +15,7 @@ fn main() {
 #[test]
 fn pages_keep_the_original_numbers() {
   let ids = [10, 20, 30, 40, 50];
-  let page = recent(ids, 2, 2);
+  let page = ids.recent(skip: 2, count: 2);
   assert(page.first() == Option::Some((3, 30)));
   assert(page.last() == Option::Some((2, 20)));
 }
@@ -24,6 +24,6 @@ fn pages_keep_the_original_numbers() {
 fn short_and_missing_pages() {
   let ids = [10, 20, 30];
   assert(recent(ids, 2, 2) == [(1, 10)]);
-  assert(recent(ids, 7, 2).first() == Option::None);
-  assert(recent(ids, 0, 0) == []);
+  assert(recent(ids, skip: 7, count: 2).first() == Option::None);
+  assert((ids |> recent(skip: 0, count: 0)) == []);
 }
