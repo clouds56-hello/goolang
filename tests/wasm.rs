@@ -1049,6 +1049,26 @@ fn retained_outcomes_trace_only_the_selected_payload() {
       api.goo_release(items)
       api.goo_collect()
       assert.equal(api.goo_live(), 0)
+      const reports = api.reports(n)
+      api.goo_collect()
+      assert.equal(word(reports), n)
+      let successes = 0
+      for (let i = 0; i < n; i++) {
+        const result = word(reports + 4 + 4*i)
+        const missing = i % 2 || i % 3 === 0
+        if (missing || i % 5 === 0) {
+          assert.equal(word(result), 1)
+          assert.equal(word(result + 4), missing ? -7 : -4)
+        } else {
+          assert.equal(word(result), 0)
+          assert.equal(text(word(result + 4)), "ok" + i + "!")
+          successes++
+        }
+      }
+      assert.equal(api.goo_live(), n + successes + 1)
+      api.goo_release(reports)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
       "#,
     );
   }

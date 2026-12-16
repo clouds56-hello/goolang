@@ -45,7 +45,7 @@ The [traversal code](../src/check/traversal.rs) builds a loop over a single logi
 
 [Queries](../src/check/calls/queries.rs) consume a direct traversal without saving all its rows. Length reads the computed row count. The index check runs before translating any position. `get` builds an optional result only for the selected row or the empty case. Folds and predicates use the same traversal as a loop. A filter grows its own list when an item passes.
 
-[Option and Result operations](../src/check/calls/outcomes.rs) use the same tags as `?`. The checker evaluates arguments before the branch, emits payload reads inside the active branch and calls a lazy fallback only on failure. A present item can become a successful result by reusing the same tag and payload. [Type inference](../src/check/related/outcomes.rs) can use a fallback's type to fill the success type of a missing constructor.
+[Option and Result operations](../src/check/calls/outcomes.rs) use the same tags as `?`. The checker evaluates arguments before the branch, emits payload reads inside the active branch and calls a lazy fallback only on failure. A present item can become a successful result by reusing the same tag and payload. [Type inference](../src/check/related/outcomes.rs) can use a fallback's type to fill the success type of a missing constructor. In a chain, `and_then` preserves the error type and `or_else` preserves the success type. That known component can supply context for a partially typed constructor in the callback.
 
 [Sequence windows](../src/check/traversal/windows.rs) translate a slice of a reversed traversal back into the original row order. Each new slice adjusts the starting offset and length. Text cursors retain the scalar count of the complete string, so reversing a prefix starts at that prefix's end. For ranges the checker builds a smaller progression. Its last boundary uses the existing stop value to avoid computing an out-of-range step.
 
@@ -90,7 +90,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Pattern analysis](../tests/patterns.rs) and [execution](../tests/conformance/patterns.rs) | 512 sets of boolean patterns, missing examples, typed payloads, recursive values and guard effects |
 | [List coverage](../tests/list_patterns.rs) and [execution](../tests/conformance/list_patterns.rs) | 3,072 combinations of flat and nested patterns compared with enumerated boolean lists, guards, rests, typed members and work limits |
 | [Reductions](../tests/conformance/reductions.rs) | Truth conversions, callback order and all 16 pairings of numeric element and start types on empty and nonempty inputs |
-| [Option and Result](../tests/conformance/outcomes.rs) | Eager arguments, lazy recovery, active payloads, contextual literals and 20,000 retained [host results](../tests/fixtures/outcomes.goo) |
+| [Option and Result](../tests/conformance/outcomes.rs) | Eager arguments, lazy recovery, 1,001 comparisons with explicit matches and 20,000 retained [host results](../tests/fixtures/outcomes.goo) |
 | [Sequence windows](../tests/conformance/windows.rs) and [host checks](../tests/python.rs) | Every interval of a mixed-width string, strict bounds, 512 range slices and 1,116 sets of range queries |
 | [Selection and sorting](../tests/conformance/ordering.rs) | Earliest tied keys, NaN and signed zero, stable ordering, callback order, compact ranges and 150 generated sequences |
 | [Iteration](../tests/conformance/traversal.rs) | Single-pass string cursors, direct and saved zipped rows, large ranges, input order, snapshots and name resolution |
@@ -108,7 +108,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Primitive conformance](../tests/conformance/primitives.rs) | Mixed arithmetic, 12,798 complex results, bytes, singleton narrowing, guard exits and runtime failures |
 | [Frontend](../tests/check.rs) | Package order, cycles, type errors, inference, narrowing, duplicate locations and expansion limits |
 | [Package diagnostics](../tests/packages.rs) and [linked execution](../tests/cli/dependencies.rs) | Cycles, import visibility, private names, host exports and source-independent execution |
-| [Package order](../tests/order.rs) | 64 permutations of 75 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
+| [Package order](../tests/order.rs) | 64 permutations of 76 declarations and 16 relocated dependency graphs preserve application and test artifacts across four binary formats |
 | [CLI](../tests/cli.rs) | Scaffolding, every guide program, host samples, empty-PATH builds, package tests and byte-identical reordered builds |
 | [Conformance](../tests/conformance.rs) | Same checked program on both targets, signed arithmetic against a Rust oracle, recursion, control flow, Unicode and traps |
 | [WebAssembly](../tests/wasm.rs) | Binary validation, WASI startup, pure libraries, automatic collection, root tracing, host retention, immutable globals and output |

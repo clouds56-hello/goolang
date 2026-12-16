@@ -392,6 +392,7 @@ fn readme_and_language_guide_examples() {
     "Ticket { title: \"梨\", count: 3 }\nfirst = Option::Some(Ticket { title: \"梨\", count: 3 })\nOption::None\n",
     "too short\n5\n",
     "value 7\nnegative\n",
+    "80\n0\n0\n",
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n",
     "4000000000 1267650600228229401496703205376\n-2 -3.5 -3 2\n3.0 4.0 (3-4j) 5.0\n",
     "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",

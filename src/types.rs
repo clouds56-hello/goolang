@@ -56,6 +56,15 @@ pub(crate) struct Outcome<'a> {
   pub(crate) error: Option<&'a Ty>,
 }
 
+impl Outcome<'_> {
+  pub(crate) fn with_success(self, success: Ty) -> Ty {
+    match self.error {
+      Some(error) => Ty::result(success, error.clone()),
+      None => Ty::option(success),
+    }
+  }
+}
+
 impl Ty {
   pub(crate) fn option(success: Ty) -> Self {
     Self::Enum("Option".into(), vec![success])

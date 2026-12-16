@@ -1,6 +1,6 @@
 # RFC 0041 · Mapping and chaining Option and Result
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Generic data](0004-generic-data.md), [context from a union](0028-union-context.md), [defaults and conversions](0040-option-result-defaults.md)
 
@@ -80,3 +80,9 @@ There are no new keywords or host types. Both targets reuse ordinary enum tags, 
 ## Verification
 
 Run the guide and the decimal package on both targets. Check all variants against equivalent matches, including false predicates, empty payloads, changing error types, nested options and failed callbacks on inactive branches. Trace receiver, callback factory and callback effects. Exercise contextual literals, union members, named functions, generics, aliases and imports. Check wrong receiver, arity and return types. Compare retained native values, package permutations and clean and optimized builds.
+
+## Decision and evidence
+
+Keep the two kinds of transformation explicit. `map` can produce a nested value. `and_then` forwards an already wrapped value. The [execution tests](../tests/conformance/outcomes.rs) compare chains with handwritten matches over 1,001 inputs and cover expression order, conditional invocation, callback propagation and literal types through pipes. The [checker tests](../tests/check.rs) reject incompatible errors, successes, predicates and callback arities.
+
+The [decimal package](../examples/decimal/src/main.goo) and its [tests](../examples/decimal/src/tests.goo) show converting either branch to text. The [host fixture](../tests/fixtures/outcomes.goo) returns 20,000 results carrying strings or integer errors. The [Wasm checks](../tests/wasm.rs) count the retained allocations before and after release. The [Python checks](../tests/python.rs) verify each native tuple after collection.

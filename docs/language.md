@@ -517,6 +517,28 @@ fn main() {
 
 `[None].first().is_some()` is true. The item exists and its value is the singleton `None`. An absent item gives `Option::None`. Similarly, present values such as `false`, `0` and `""` survive an `unwrap_or` call. See [RFC 0040](../rfcs/0040-option-result-defaults.md) for a complete example.
 
+### Mapping and chaining
+
+Use `map` to transform a successful value. It preserves an absent item or an error. On a result, `map_err` transforms just the error. If the next operation can itself fail, use `and_then` to return that next option or result directly.
+
+```rust
+fn first_score(rows: [[i32]], index: i32) -> Option<i32> {
+  rows.get(index).and_then(row => row.first()).filter(n => n >= 0)
+}
+
+fn main() {
+  let rows = [[8], [], [-1]];
+  for i in 0..rows.len() {
+    let score = first_score(rows, i);
+    println(score.map(n => n * 10).unwrap_or(0));
+  }
+}
+```
+
+This prints `80`, `0` and `0`. The second row is empty. The third has a score that fails the predicate. Using `map(row => row.first())` would give an `Option<Option<i32>>` and preserve that distinction between a missing row and an empty row.
+
+Use `item.or_else(() => reserve.first())` to try another lookup only if the first is missing. On a result, `or_else` passes the error to the callback. It can change the error type and keeps the same success type. Conversely, `and_then` can change the success type and keeps the same error type. The [decimal package](../examples/decimal/src/main.goo) converts a number to text on success and calls `describe` on failure. [RFC 0041](../rfcs/0041-outcome-chains.md) gives the callback signatures.
+
 ### Generic aliases
 
 A generic alias abbreviates an existing type. `type Pair<T> = (T, T);` repeats one parameter, and `type ByName<V> = dict<str, V>;` fixes the key type. Each parameter must occur in the expansion. Aliases can refer to later declarations or other files in the package. Their names can construct and match the underlying struct or enum. See the [alias guide](../rfcs/0018-generic-aliases.md) and the [decimal package](../examples/decimal).

@@ -14,10 +14,7 @@ impl Fallback {
   fn resolve(self, b: &mut Builder<'_, '_>, error: Option<Reg>) -> Reg {
     match self {
       Self::Value(reg) => reg,
-      Self::Function(f) => {
-        let args = error.into_iter().map(|r| b.op(Op::Field(r, 1))).collect();
-        b.op(Op::Invoke(f, args))
-      }
+      Self::Function(f) => b.invoke_payload(f, error),
     }
   }
 }
@@ -26,7 +23,8 @@ impl Builder<'_, '_> {
   pub(in crate::check) fn outcome_arity(name: &str) -> Option<usize> {
     match name {
       "is_some" | "is_none" | "is_ok" | "is_err" | "ok" | "err" => Some(1),
-      "unwrap_or" | "unwrap_or_else" | "ok_or" | "ok_or_else" => Some(2),
+      "unwrap_or" | "unwrap_or_else" | "ok_or" | "ok_or_else" | "map" | "map_err" | "filter"
+      | "and_then" | "or_else" => Some(2),
       _ => None,
     }
   }
@@ -46,15 +44,15 @@ impl Builder<'_, '_> {
     let invalid = |family: &str| span.error(format!("`{name}` requires {family}, found {ty}"));
     let outcome = ty.outcome().zip(source);
     let valid = match name {
-      "is_some" | "is_none" | "ok_or" | "ok_or_else" => outcome
+      "is_some" | "is_none" | "ok_or" | "ok_or_else" | "filter" => outcome
         .filter(|(out, _)| out.error.is_none())
         .ok_or_else(|| invalid("Option")),
-      "is_ok" | "is_err" | "ok" | "err" => outcome
+      "is_ok" | "is_err" | "ok" | "err" | "map_err" => outcome
         .filter(|(out, _)| out.error.is_some())
         .ok_or_else(|| invalid("Result")),
       _ => outcome.ok_or_else(|| invalid("Option or Result")),
     };
-    let (Outcome { success, error }, source) = valid?;
+    let (outcome @ Outcome { success, error }, source) = valid?;
     match name {
       "is_some" | "is_none" | "is_ok" | "is_err" => {
         let failed = matches!(name, "is_none" | "is_err");
@@ -96,8 +94,97 @@ impl Builder<'_, '_> {
         };
         self.optional(active, elem.clone(), |b| Ok(b.op(Op::Field(source, 1))))
       }
+      "map" | "filter" | "map_err" | "and_then" | "or_else" => {
+        self.transform_outcome(name, source, outcome, &args[0], expected)
+      }
       _ => unreachable!(),
     }
+  }
+
+  fn invoke_payload(&mut self, function: Reg, input: Option<Reg>) -> Reg {
+    let args = input
+      .into_iter()
+      .map(|r| self.op(Op::Field(r, 1)))
+      .collect();
+    self.op(Op::Invoke(function, args))
+  }
+
+  fn transform_outcome(
+    &mut self,
+    name: &str,
+    source: Reg,
+    input: Outcome<'_>,
+    arg: &Expr,
+    expected: Option<&Ty>,
+  ) -> Result<Value> {
+    let on_error = matches!(name, "map_err" | "or_else");
+    let param = if on_error {
+      input.error
+    } else {
+      Some(input.success)
+    };
+    let compatible = |ty: &Ty| {
+      ty.outcome().is_some_and(|out| {
+        if on_error {
+          input.error.is_some() == out.error.is_some() && input.success == out.success
+        } else {
+          input.error == out.error
+        }
+      })
+    };
+    let target = context::unique(expected, |ty| compatible(ty).then_some(ty));
+    let hint = match name {
+      "map" => target.and_then(Ty::outcome).map(|out| out.success.clone()),
+      "map_err" => target
+        .and_then(Ty::outcome)
+        .and_then(|out| out.error.cloned()),
+      "filter" => Some(Ty::Bool),
+      "or_else" if input.error.is_none() => Some(Ty::option(input.success.clone())),
+      _ => target
+        .cloned()
+        .or_else(|| self.chain_hint(arg, input, on_error)),
+    };
+    let (function, returned) =
+      self.callback(arg, param.map_or(&[][..], std::slice::from_ref), hint)?;
+    let ty = match name {
+      "map" => input.with_success(returned),
+      "map_err" => Ty::result(input.success.clone(), returned),
+      "filter" => Ty::option(input.success.clone()),
+      _ if compatible(&returned) => returned,
+      _ => {
+        let required = match (on_error, input.error) {
+          (_, None) => "Option<_>".to_string(),
+          (false, Some(error)) => format!("Result<_, {error}>"),
+          (true, Some(_)) => format!("Result<{}, _>", input.success),
+        };
+        return Err(arg.span.error(format!(
+          "`{name}` needs a callback returning {required}, found {returned}"
+        )));
+      }
+    };
+    let transform = |b: &mut Self| {
+      let value = b.invoke_payload(function, param.map(|_| source));
+      match name {
+        "map" | "map_err" => {
+          let tag = b.op(Op::Int(i32::from(on_error)));
+          Op::Pack(vec![tag, value])
+        }
+        "filter" => {
+          let result = b.op(Op::Copy(source));
+          let missing = b.op(Op::Int(1));
+          let clear = Inst::Set(result, Op::Pack(vec![missing]));
+          b.emit(Inst::If(value, vec![], vec![clear]));
+          Op::Copy(result)
+        }
+        _ => Op::Copy(value),
+      }
+    };
+    let keep = |_: &mut Self| Op::Copy(source);
+    Ok(if on_error {
+      self.select_outcome(source, ty, keep, transform)
+    } else {
+      self.select_outcome(source, ty, transform, keep)
+    })
   }
 
   fn fallback(

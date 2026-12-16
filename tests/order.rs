@@ -75,6 +75,9 @@ fn permuting_declarations_preserves_every_artifact() {
       let outcomes = [Result::Err(LABEL), Result::Ok(total())];
       outcomes
     }"#,
+    "pub fn count_code(label: str) -> Result<str, Count> {
+      lookup_pair(label).map(pair => str(pair.0 + pair.1)).map_err(e => e.len())
+    }",
     "pub fn default_count(label: str) -> int {
       let item: Checked<int> = inventory().get(label).ok_or_else(() => label);
       item.unwrap_or_else(name => int(name.len()))

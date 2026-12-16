@@ -19,3 +19,17 @@ fn item(i: i32) -> Option<str> {
 pub fn descriptions(n: i32) -> [Checked<str>] {
   [item(i).ok_or_else(() => f"missing{i}") for i in 0..n]
 }
+
+fn report(i: i32) -> Result<str, i32> {
+  item(i)
+    .filter(s => i % 3 != 0)
+    .ok_or("missing")
+    .and_then(s => if i % 5 == 0 { Checked::Err("skip") } else { Checked::Ok(s) })
+    .map(s => s + "!")
+    .map_err(e => e.len())
+    .or_else(size => Result::Err(-size))
+}
+
+pub fn reports(n: i32) -> [Result<str, i32>] {
+  [report(i) for i in 0..n]
+}

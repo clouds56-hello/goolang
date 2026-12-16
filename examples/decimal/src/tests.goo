@@ -1,0 +1,13 @@
+#[test]
+fn decimal_limits() {
+  assert(parse("000").ok() == Option::Some(0));
+  assert(parse("2147483647").unwrap_or(0) == 2147483647);
+  assert(parse("2147483648").err() == Option::Some(ParseError::Overflow));
+}
+
+#[test]
+fn explain_failures() {
+  assert(parse("").map_err(describe) == Result::Err("missing number"));
+  assert(parse("12茶3").map_err(describe) == Result::Err("invalid digit 茶"));
+  assert(parse("7").map_err(describe) == Result::Ok(7));
+}

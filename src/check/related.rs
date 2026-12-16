@@ -170,11 +170,22 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .into()
       }
       E::Binary(Binary::And | Binary::Or | Binary::Eq | Binary::Ne | Binary::In, _, _) => Ty::Bool,
-      E::Binary(Binary::Pipe, arg, callee) => {
-        let E::Var(name) = &callee.value else {
-          return None;
+      E::Binary(Binary::Pipe, arg, rhs) => {
+        let (callee, args) = match &rhs.value {
+          E::Call(callee, args) => (callee.as_ref(), args.as_slice()),
+          _ => (rhs.as_ref(), &[][..]),
         };
-        self.call(name, &[], std::slice::from_ref(arg), locals?)?
+        let (name, types) = match &callee.value {
+          E::Var(name) => (name, &[][..]),
+          E::Specialize(base, types) => {
+            let E::Var(name) = &base.value else {
+              return None;
+            };
+            (name, types.as_slice())
+          }
+          _ => return None,
+        };
+        self.call(name, types, Some(arg), args, locals?)?
       }
       E::Binary(op, left, right) => {
         let op = op.primitive()?;
@@ -238,12 +249,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Variant(path, name) => self.variant(path, name, &[], locals)?,
       E::Call(callee, args) => match &callee.value {
         E::Variant(path, name) => self.variant(path, name, args, locals)?,
-        E::Var(name) => self.call(name, &[], args, locals?)?,
+        E::Var(name) => self.call(name, &[], None, args, locals?)?,
         E::Specialize(base, types) => {
           let E::Var(name) = &base.value else {
             return None;
           };
-          self.call(name, types, args, locals?)?
+          self.call(name, types, None, args, locals?)?
         }
         E::Field(_, name)
           if name.value == "len"
@@ -365,19 +376,21 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     &mut self,
     name: &Ident,
     types: &[Type],
+    prefix: Option<&Expr>,
     args: &[Expr],
     locals: &Scope<'_>,
   ) -> Option<Ty> {
+    let count = args.len() + usize::from(prefix.is_some());
     if let Some(ty) = self.variable(name, locals) {
       return match ty {
-        Ty::Function(params, ret) if params.len() == args.len() => Some(*ret),
+        Ty::Function(params, ret) if params.len() == count => Some(*ret),
         _ => None,
       };
     }
     let env = self.builder.env;
     if let Some(ids) = env.overloads(name) {
       let mut possible = ids.iter().map(|&i| &env.functions[i]).filter(|f| {
-        f.params.len() == args.len() && (types.is_empty() || f.generics.len() == types.len())
+        f.params.len() == count && (types.is_empty() || f.generics.len() == types.len())
       });
       let sig = possible.next()?;
       if possible.next().is_some() {
@@ -403,26 +416,28 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return Some(kind.into());
     }
     match name.value.as_str() {
-      "len" if args.len() == 1 => return Some(Ty::I32),
+      "len" if count == 1 => return Some(Ty::I32),
       "range" => return Some(Ty::Range),
       "bytearray" => return Some(Ty::ByteArray),
       "memoryview" => return Some(Ty::MemoryView),
       _ => {}
     }
-    if let [first, rest @ ..] = args
-      && Builder::outcome_arity(&name.value).is_some()
+    if let Some((first, rest)) = prefix
+      .map(|input| (input, args))
+      .or_else(|| args.split_first())
     {
-      return self.outcome_result(name, first, rest, Some(locals));
-    }
-    if let [first, rest @ ..] = args
-      && Self::iterable_builtin(&name.value)
-    {
-      return self.iterable_result(name, first, rest, Some(locals));
-    }
-    if let [arg] = args {
-      return self.unary_builtin(name, arg, Some(locals));
-    }
-    if !args.is_empty() {
+      if name.value == "get" && rest.len() == 1 {
+        return Some(Ty::option(Self::indexed(self.expr(first, Some(locals))?)?));
+      }
+      if Builder::outcome_arity(&name.value).is_some() {
+        return self.outcome_result(name, first, rest, Some(locals));
+      }
+      if Self::iterable_builtin(&name.value) {
+        return self.iterable_result(name, first, rest, Some(locals));
+      }
+      if rest.is_empty() {
+        return self.unary_builtin(name, first, Some(locals));
+      }
       return None;
     }
     match name.value.as_str() {

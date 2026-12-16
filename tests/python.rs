@@ -690,6 +690,17 @@ n = 20000
 items = m.descriptions(n)
 gc.collect()
 assert items == [(i % 2, ("missing" if i % 2 else "ok") + str(i)) for i in range(n)]
+
+reports = m.reports(n)
+gc.collect()
+assert len(reports) == n
+for i, row in enumerate(reports):
+  if i % 2 or i % 3 == 0:
+    assert row == (1, -len("missing"))
+  elif i % 5 == 0:
+    assert row == (1, -len("skip"))
+  else:
+    assert row == (0, f"ok{i}!")
 "#,
   );
 }

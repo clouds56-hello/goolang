@@ -10,7 +10,7 @@ impl Builder<'_, '_> {
     match name {
       "len" | "first" | "last" => Some((1, 1)),
       "sum" | "any" | "all" => Some((1, 2)),
-      "get" | "map" | "filter" | "take" | "drop" => Some((2, 2)),
+      "get" | "take" | "drop" => Some((2, 2)),
       "fold" => Some((3, 3)),
       _ => Self::outcome_arity(name).map(|count| (count, count)),
     }
@@ -71,7 +71,11 @@ impl Builder<'_, '_> {
       check_arity()?;
     }
     let name = name.value.as_str();
-    if Self::outcome_arity(name).is_some() {
+    let outcome_method = match name {
+      "map" | "filter" => matches!(&input, Input::Value(base) if base.ty.outcome().is_some()),
+      _ => Self::outcome_arity(name).is_some(),
+    };
+    if outcome_method {
       return self
         .outcome_call(name, input, args, expected, span)
         .map(Input::Value);

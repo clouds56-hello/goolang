@@ -89,7 +89,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generics, function values and Unicode |
 | [Invoice](examples/invoice) | `goo run examples/invoice` | Local imports and a model shared by two libraries |
 | [Checkout](examples/checkout) | `goo run examples/checkout` | Pipelines, overloads, unions and match guards |
-| [Decimal](examples/decimal) | `goo run examples/decimal` | A generic result alias, typed errors and early returns with `?` |
+| [Decimal](examples/decimal) | `goo run examples/decimal` | Parse numbers with `?`, transform successes with `map` and describe typed errors |
 | [Numbers](examples/numbers) | `goo test examples/numbers` | Library exports, host samples and package tests |
 
 ## Project status

@@ -198,3 +198,242 @@ fn eager_defaults_and_selected_callbacks_preserve_faults() {
     }
   }
 }
+
+#[test]
+fn chains_guide() {
+  super::expect_guide(include_str!("../../rfcs/0041-outcome-chains.md"));
+}
+
+#[test]
+fn chain_factories_run_in_order_and_callbacks_see_only_active_payloads() {
+  expect(
+    r#"
+    type Checked<T> = Result<T, str>;
+
+    fn read(i: i32) -> Option<i32> { print("r"); [1, 0].get(i) }
+    fn positive() -> (i32) => bool { print("p"); n => { print("P"); n > 0 } }
+    fn twice() -> (i32) => i32 { print("m"); n => { print("M"); n * 2 } }
+    fn boxed() -> (i32) => Checked<i32> {
+      print("a");
+      n => { print("A"); Checked::Ok(n + 1) }
+    }
+    fn message() -> (str) => str {
+      print("e");
+      e => { print("E"); e + "?" }
+    }
+    fn rescue() -> (str) => Result<i32, bool> {
+      print("o");
+      e => { print("O"); Result::Ok(e.len()) }
+    }
+
+    fn main() {
+      for i in 0..3 {
+        let outcome = read(i)
+          .filter(positive())
+          .map(twice())
+          .ok_or("no")
+          .and_then(boxed())
+          .map_err(message())
+          .or_else(rescue());
+        println(outcome);
+      }
+
+      let x = Option::<i32>::None;
+      println(x.map(n => [n][1]).filter(n => [true][1]).and_then(n => Option::Some([n][1])));
+      println(Option::Some(0).or_else(() => Option::Some([0][1])));
+      let pass: Checked<i32> = Checked::Ok(0);
+      let fail: Checked<i32> = Checked::Err("");
+      println(pass.map_err(e => [e][1]).or_else(e => Checked::<i32>::Err([e][1])));
+      println(fail.map(n => [n][1]).and_then(n => Checked::<i32>::Ok([n][1])));
+      let mut saved = Option::Some(2);
+      let moved = saved.map({ saved = Option::None; (n: i32) => n + 2 });
+      println(moved, saved);
+    }
+    "#,
+    concat!(
+      "rpPmMaAeoResult::Ok(3)\n",
+      "rpPmaeEoOResult::Ok(3)\n",
+      "rpmaeEoOResult::Ok(3)\n",
+      "Option::None\n",
+      "Option::Some(0)\n",
+      "Result::Ok(0)\n",
+      "Result::Err(\"\")\n",
+      "Option::Some(4) Option::None\n",
+    ),
+  );
+}
+
+#[test]
+fn chains_accept_generic_callbacks_and_context_through_each_call_style() {
+  expect(
+    r#"
+    fn identity<T>(v: T) -> T { v }
+
+    fn flatten<T>(outer: Option<Option<T>>) -> Option<T> {
+      outer |> and_then(identity::<Option<T>>)
+    }
+
+    fn apply<T, U, E>(v: Result<T, E>, f: (T) => Result<U, E>) -> Result<U, E> {
+      and_then(v, f)
+    }
+
+    fn main() {
+      println([].get(0).unwrap_or(8), unwrap_or(get([], 0), 8), [] |> get(0) |> unwrap_or(8));
+      let mut a: bytearray = Option::Some(1).map(n => b"goo").unwrap_or(b"");
+      let mut b: bytearray = [b"goo"].first().unwrap_or(b"");
+      let mut c: bytearray = Option::Some(1) |> map(n => b"goo") |> unwrap_or_else(() => b"");
+      let mut d: bytearray = [b"goo"].first().or_else(() => Option::Some(b"?")).unwrap_or(b"");
+      a[0] = 71;
+      b[1] = 79;
+      c[2] = 79;
+      d[0] = 66;
+      println(a.decode(), b.decode(), c.decode(), d.decode());
+      let parts = [Option::None, Option::Some(2) |> map(x => x + 1)];
+      println(parts, parts.map(x => x.unwrap_or(1)));
+      println(flatten(Option::Some(Option::Some(5))), flatten(Option::Some(Option::<int>::None)));
+      let sample = apply(Result::<i32, str>::Ok(2), n => Result::<int, str>::Ok(int(n)));
+      println(map_err(sample, e => e.len()) |> map(n => n + 5n));
+      println(filter(Option::Some(0), n => n == 1), or_else(Option::None, () => [0].first()));
+    }
+    "#,
+    concat!(
+      "8 8 8\n",
+      "Goo gOo goO Boo\n",
+      "[Option::None, Option::Some(3)] [1, 3]\n",
+      "Option::Some(5) Option::None\n",
+      "Result::Ok(7)\n",
+      "Option::None Option::Some(0)\n",
+    ),
+  );
+}
+
+#[test]
+fn chains_preserve_overloads_local_bindings_callable_fields_and_list_methods() {
+  expect(
+    r#"
+    struct Handlers {
+      or_else: (str) => str,
+      filter: () => bool,
+      map_err: () => i32,
+    }
+
+    fn handlers() -> Handlers {
+      print("h");
+      Handlers { or_else: s => s.upper(), filter: () => true, map_err: () => 5 }
+    }
+
+    fn main() {
+      let map = (x: i32) => x + 9;
+      println(2 |> map, handlers().or_else("ok"), handlers().filter(), handlers().map_err());
+      println(2.and_then(), and_then("m"), [2, 3].map(x => x * x).filter(x => x > 4));
+      println(Option::Some(2).map(x => x * x).filter(x => x > 4));
+    }
+
+    multi fn and_then(n: i32) -> i32 { n + 7 }
+    multi fn and_then(s: str) -> str { s + s }
+    "#,
+    "hhh11 OK true 5\n9 mm [9]\nOption::None\n",
+  );
+}
+
+#[test]
+fn optional_and_result_chains_agree_with_explicit_matches() {
+  expect(
+    r#"
+    type Maybe = Option<i32>;
+    type Answer = Result<i32, i32>;
+
+    fn choose(n: i32) -> Maybe {
+      if n % 3 == 0 { Maybe::None } else { Maybe::Some(n) }
+    }
+
+    fn classify(n: i32) -> Answer {
+      if n % 5 == 0 { Answer::Err(n) } else { Answer::Ok(n) }
+    }
+
+    fn main() {
+      for n in -500..=500 {
+        let x = choose(n);
+        let y = classify(n);
+        let right: Maybe = match x {
+          Maybe::None => Maybe::None,
+          Maybe::Some(k) => if k < 0 { Maybe::None } else { choose(k + 1) },
+        };
+        assert(x.filter(k => k >= 0).map(k => k + 1).and_then(choose) == right);
+        assert(x.or_else(() => choose(n + 1)) == match x {
+          Maybe::None => choose(n + 1),
+          Maybe::Some(k) => Maybe::Some(k),
+        });
+        let normal: Answer = match y {
+          Answer::Ok(k) => classify(k + 1),
+          Answer::Err(e) => Answer::Err(e * 2),
+        };
+        let actual = y.map(k => k + 1).map_err(e => e * 2).and_then(classify);
+        assert(actual == normal);
+        assert(actual.or_else(e => classify(e + 1)) == match normal {
+          Answer::Ok(k) => Answer::Ok(k),
+          Answer::Err(e) => classify(e + 1),
+        });
+      }
+      println("ok");
+    }
+    "#,
+    "ok\n",
+  );
+}
+
+#[test]
+fn chain_inference_uses_unchanged_payloads_and_scopes_return_to_the_callback() {
+  expect(
+    r#"
+    type Maybe<T> = Option<T>;
+    type Checked<T> = Result<T, str>;
+
+    fn add<T>(x: T) -> Maybe<T> { Option::Some(x) }
+    fn only(n: i32) -> Checked<i32> {
+      if n > 0 { Checked::Ok(n) } else { Checked::Err("negative") }
+    }
+
+    fn main() {
+      let a = Option::None.map((n: i32) => n + 1);
+      let b = Maybe::None.and_then(add::<str>);
+      let c = Result::Err("no").map((n: int) => n + 1n);
+      let d = Result::Ok(2).and_then(only);
+      let e = Result::Ok(5).map_err((msg: str) => msg.len());
+      let f = Option::None.or_else(() => Option::Some(7));
+      let g = Result::Err("hi").or_else(msg => Result::<i32, bool>::Ok(msg.len()));
+      println(a, b, c, d, e, f, g);
+      let code = only(3).and_then(n => Result::Ok(n + 4));
+      let message = only(-1).or_else(msg => Result::Err(msg.len()));
+      println(code, message, message.err());
+      let numbers: Option<[int]> = Maybe::None.filter(ns => ns.len() > 0);
+      let empty: Option<[int]> | None = Maybe::Some(7).map(x => []);
+      let data: Checked<bytearray> = Result::Ok(0).map(n => b"goo");
+      let wrong: Result<[int], bytearray> = Result::Err(3).map_err(n => b"!");
+      println(numbers, empty, data, wrong);
+      let values = [Maybe::None, Maybe::Some(7).map(n => n + 1)];
+      let items = [Result::Ok(3), only(-1).map_err(e => e.len())];
+      println(values, items, checked_pair([2, 7]), checked_pair([]), checked_pair([0]));
+      println(Option::Some(None).map(x => Option::Some(x)));
+      println(Option::Some(false).filter(v => !v).or_else(() => Option::None));
+    }
+
+    fn checked_pair(xs: [i32]) -> Checked<i32> {
+      let input: Checked<i32> = only(2).and_then(n => {
+        let item = xs.first().ok_or("missing")?;
+        if item == 0 { return Checked::Err("zero"); }
+        Checked::Ok(item * n)
+      });
+      Checked::Ok(input? + 1)
+    }
+    "#,
+    concat!(
+      "Option::None Option::None Result::Err(\"no\") Result::Ok(2) Result::Ok(5) Option::Some(7) Result::Ok(2)\n",
+      "Result::Ok(7) Result::Err(8) Option::Some(8)\n",
+      "Option::None Option::Some([]) Result::Ok(bytearray(b'goo')) Result::Err(bytearray(b'!'))\n",
+      "[Option::None, Option::Some(8)] [Result::Ok(3), Result::Err(8)] Result::Ok(5) Result::Err(\"missing\") Result::Err(\"zero\")\n",
+      "Option::Some(Option::Some(None))\n",
+      "Option::Some(false)\n",
+    ),
+  );
+}

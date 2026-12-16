@@ -1711,3 +1711,109 @@ fn defaults_check_wrappers_arity_and_each_payload() {
     );
   }
 }
+
+#[test]
+fn chains_reject_incompatible_callbacks_even_on_inactive_branches() {
+  for (body, message) in [
+    (
+      "Option::Some(2).and_then(n => n + 1);",
+      "`and_then` needs a callback returning Option<_>, found i32",
+    ),
+    (
+      "Option::Some(2).and_then(n => Result::<i32, bool>::Ok(n));",
+      "returning Option<_>, found Result<i32, bool>",
+    ),
+    (
+      "Result::<i32, bool>::Ok(4).and_then(n => Option::Some(n));",
+      "returning Result<_, bool>, found Option<i32>",
+    ),
+    (
+      "Result::<i32, bool>::Ok(4).and_then(n => Result::<i32, str>::Ok(n));",
+      "returning Result<_, bool>, found Result<i32, str>",
+    ),
+    (
+      "Result::<i32, bool>::Ok(4).or_else(e => Result::<str, i32>::Ok(\"no\"));",
+      "returning Result<i32, _>, found Result<str, i32>",
+    ),
+    (
+      "Option::Some(1).or_else(() => Option::Some(\"x\"));",
+      "expected i32, found str",
+    ),
+    (
+      "Option::Some(1).filter(n => n);",
+      "expected bool, found i32",
+    ),
+    (
+      "Option::Some(1).map_err(n => n);",
+      "`map_err` requires Result, found Option<i32>",
+    ),
+    (
+      "Result::<i32, str>::Ok(2).filter(n => true);",
+      "`filter` requires Option, found Result<i32, str>",
+    ),
+    (
+      "and_then([1], x => x);",
+      "`and_then` requires Option or Result, found [i32]",
+    ),
+    (
+      "Option::Some(1).or_else(e => Option::Some(1));",
+      "expected 0 arguments, found 1",
+    ),
+    (
+      "Option::Some(1).map((n: bool) => n);",
+      "expected i32, found bool",
+    ),
+    (
+      "Result::<i32, str>::Ok(1).or_else(() => Result::Ok(1));",
+      "expected 1 argument, found 0",
+    ),
+    (
+      "map_err(1, x => x);",
+      "`map_err` requires Result, found i32",
+    ),
+    (
+      "Option::Some(1).and_then();",
+      "expected 2 arguments, found 1",
+    ),
+    (
+      "Option::<i32>::None.map(1);",
+      "expected (i32) => _, found i32",
+    ),
+    (
+      "let x: Option<int> = Option::Some(true).map(n => n);",
+      "expected int, found bool",
+    ),
+    (
+      "let x: Result<i32, str> = Result::<i32, bool>::Err(false).map_err(n => n);",
+      "expected str, found bool",
+    ),
+    (
+      "Option::None.map(x => 1);",
+      "cannot infer all type arguments of Option",
+    ),
+    (
+      "Option::None.or_else(() => Option::None);",
+      "cannot infer all type arguments of Option",
+    ),
+    (
+      "Result::<i32, bool>::Err(false).map_err((e: i32) => e);",
+      "expected bool, found i32",
+    ),
+    (
+      "[1].first().or_else(() => 12);",
+      "expected Option<i32>, found i32",
+    ),
+    (
+      "range(3).or_else(() => range(1));",
+      "`or_else` requires Option or Result, found range",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+  }
+}
