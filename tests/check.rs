@@ -1233,16 +1233,19 @@ fn traversal_errors_report_input_start_shape_and_binding_types() {
 fn nested_direct_traversal_materializes_only_the_requested_result() {
   use goolang::ir::{Inst, Op};
 
-  fn allocations(code: &[Inst]) -> usize {
-    code
-      .iter()
-      .map(|inst| match inst {
-        Inst::Set(_, Op::ListWithCapacity(_)) => 1,
-        Inst::If(_, yes, no) => allocations(yes) + allocations(no),
-        Inst::Loop(body) => allocations(body),
-        _ => 0,
-      })
-      .sum()
+  fn allocations(code: &[Inst], lists: &mut usize, tuples: &mut usize) {
+    for inst in code {
+      match inst {
+        Inst::Set(_, Op::ListWithCapacity(_)) => *lists += 1,
+        Inst::Set(_, Op::Pack(_)) => *tuples += 1,
+        Inst::If(_, yes, no) => {
+          allocations(yes, lists, tuples);
+          allocations(no, lists, tuples);
+        }
+        Inst::Loop(body) => allocations(body, lists, tuples),
+        _ => (),
+      }
+    }
   }
   let program = check(
     r#"
@@ -1256,10 +1259,24 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
     pub fn saved(xs: [i32], ys: str) -> [(i32, (i32, str))] {
       xs.zip(ys).enumerate()
     }
+    pub fn paired(xs: [i32], ys: str) -> [(i32, str)] {
+      [pair for (_, pair) in xs.zip(ys).enumerate()]
+    }
+    pub fn whole(xs: [i32], ys: str) -> [(i32, (i32, str))] {
+      [row for row in xs.zip(ys).enumerate()]
+    }
   "#,
   );
-  for (name, count) in [("first", 0), ("kept", 1), ("saved", 1)] {
+  for (name, expected) in [
+    ("first", (0, 0)),
+    ("kept", (1, 0)),
+    ("saved", (1, 2)),
+    ("paired", (1, 1)),
+    ("whole", (1, 2)),
+  ] {
     let f = program.functions.iter().find(|f| f.name == name).unwrap();
-    assert_eq!(allocations(&f.body), count, "{name}");
+    let (mut lists, mut tuples) = (0, 0);
+    allocations(&f.body, &mut lists, &mut tuples);
+    assert_eq!((lists, tuples), expected, "{name}");
   }
 }

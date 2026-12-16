@@ -588,7 +588,9 @@ fn direct_traversals_use_bounded_storage_and_saved_rows_survive_collection() {
       const before = api.memory.buffer.byteLength
       for (const n of [0, 1, 100000, 200000]) {
         assert.equal(api.limited(n), n)
-        api.goo_collect()
+        // Only the two compact ranges are allocated, regardless of row count.
+        assert.equal(api.goo_live(), 2)
+        assert.equal(api.goo_collect(), 2)
         assert.equal(api.goo_live(), 0)
       }
       assert(api.memory.buffer.byteLength < before + 16 * 1024 * 1024)

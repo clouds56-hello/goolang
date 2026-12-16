@@ -14,6 +14,32 @@ pub(super) struct Rows {
   source: RowSource,
 }
 
+// Keep a newly generated tuple as its component registers until a use
+// actually needs the tuple value. A user-provided element stays intact.
+pub(super) enum Row {
+  Item(Value),
+  Tuple(Ty, Vec<Row>),
+}
+
+impl Row {
+  pub(super) fn ty(&self) -> &Ty {
+    match self {
+      Row::Item(item) => &item.ty,
+      Row::Tuple(ty, _) => ty,
+    }
+  }
+
+  pub(super) fn register(&self, builder: &mut Builder<'_, '_>) -> Reg {
+    match self {
+      Row::Item(item) => item.reg,
+      Row::Tuple(_, fields) => {
+        let regs = fields.iter().map(|field| field.register(builder)).collect();
+        builder.op(Op::Pack(regs))
+      }
+    }
+  }
+}
+
 enum RowSource {
   Sequence(Value, Option<Reg>),
   Enumerate(Box<Rows>, Reg),
@@ -31,37 +57,36 @@ impl Builder<'_, '_> {
     }
   }
 
-  fn read_row(&mut self, rows: Rows, index: Reg) -> Value {
+  fn read_row(&mut self, rows: Rows, index: Reg) -> Row {
     let fields = match rows.source {
-      RowSource::Sequence(seq, None) => return self.element(&seq, rows.elem, index),
+      RowSource::Sequence(seq, None) => return Row::Item(self.element(&seq, rows.elem, index)),
       RowSource::Sequence(seq, Some(cursor)) => {
         let ch = self.value(Ty::Str, Op::ReadScalar(seq.reg, cursor));
         let size = self.op(Op::Length(ch.reg));
         self.emit(Inst::Set(cursor, Op::Binary(Binary::Add, cursor, size)));
-        return ch;
+        return Row::Item(ch);
       }
       RowSource::Enumerate(input, start) => {
-        let position = self.op(Op::Binary(Binary::Add, start, index));
-        let item = self.read_row(*input, index);
-        vec![position, item.reg]
+        let position = self.value(Ty::I32, Op::Binary(Binary::Add, start, index));
+        vec![Row::Item(position), self.read_row(*input, index)]
       }
       RowSource::Zip(inputs) => {
         if inputs.is_empty() {
-          return self.unit();
+          return Row::Item(self.unit());
         }
         inputs
           .into_iter()
-          .map(|input| self.read_row(input, index).reg)
+          .map(|input| self.read_row(input, index))
           .collect()
       }
     };
-    self.value(rows.elem, Op::Pack(fields))
+    Row::Tuple(rows.elem, fields)
   }
 
   pub(super) fn for_rows<T>(
     &mut self,
     rows: Rows,
-    body: impl FnOnce(&mut Self, Value) -> Result<T>,
+    body: impl FnOnce(&mut Self, Row) -> Result<T>,
   ) -> Result<T> {
     let next = self.op(Op::Int(0));
     let step = self.op(Op::Int(1));
@@ -83,7 +108,12 @@ impl Builder<'_, '_> {
     body: impl FnOnce(&mut Self, Value) -> Result<T>,
   ) -> Result<T> {
     let rows = self.sequence_rows(seq.clone(), elem, length);
-    self.for_rows(rows, body)
+    self.for_rows(rows, |b, row| {
+      let Row::Item(item) = row else {
+        unreachable!("one input supplies one item")
+      };
+      body(b, item)
+    })
   }
 
   pub(super) fn materialize(&mut self, input: Input) -> Result<Value> {
@@ -95,8 +125,9 @@ impl Builder<'_, '_> {
       Ty::list(rows.elem.clone()),
       Op::ListWithCapacity(rows.length),
     );
-    self.for_rows(rows, |b, item| {
-      b.emit(Inst::Push(result.reg, item.reg));
+    self.for_rows(rows, |b, row| {
+      let item = row.register(b);
+      b.emit(Inst::Push(result.reg, item));
       Ok(())
     })?;
     Ok(result)

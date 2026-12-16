@@ -100,14 +100,11 @@ impl<'a> PendingBindings<'a> {
   pub(super) fn bind(self, builder: &mut Builder<'_, '_>) {
     for Selected {
       name,
-      mut value,
+      value,
       mutable,
     } in self.resolve(builder)
     {
-      if mutable {
-        value.reg = builder.op(Op::Copy(value.reg));
-      }
-      builder.bind(name, value, mutable);
+      builder.bind_local(name, value, mutable);
     }
   }
 }
@@ -329,10 +326,36 @@ impl Builder<'_, '_> {
     Ok(())
   }
 
-  pub(super) fn bind_pattern(&mut self, pattern: &Pattern, value: Value) -> Result<()> {
-    let checked = self.check_pattern(&[], &value.ty, pattern, false)?;
-    let (_, pending) = self.test_checked(value.reg, checked);
-    pending.bind(self);
+  fn bind_local(&mut self, name: &Ident, mut value: Value, mutable: bool) {
+    if mutable {
+      value.reg = self.op(Op::Copy(value.reg));
+    }
+    self.bind(name, value, mutable);
+  }
+
+  pub(super) fn bind_pattern(&mut self, pattern: &Pattern, row: traversal::Row) -> Result<()> {
+    let checked = self.check_pattern(&[], row.ty(), pattern, false)?;
+    let mut fields = BTreeMap::new();
+    for Local {
+      path,
+      name,
+      ty,
+      mutable,
+    } in checked.locals
+    {
+      let mut selected = &row;
+      let mut rest = path.as_slice();
+      // Follow synthetic zip/enumerate fields before emitting any loads.
+      // An unconditional pattern binds a whole value or its subfields,
+      // so a selected tuple can only be materialized once.
+      while let (traversal::Row::Tuple(_, parts), [index, tail @ ..]) = (selected, rest) {
+        selected = &parts[*index as usize];
+        rest = tail;
+      }
+      let base = selected.register(self);
+      let reg = self.project_path(base, rest, &mut fields);
+      self.bind_local(name, Value { reg, ty }, mutable);
+    }
     Ok(())
   }
 

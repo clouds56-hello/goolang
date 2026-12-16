@@ -57,7 +57,7 @@ impl Builder<'_, '_> {
         if value.ty == Ty::Never {
           return Ok(true);
         }
-        self.bind_pattern(pattern, value)?;
+        self.bind_pattern(pattern, traversal::Row::Item(value))?;
       }
       StmtKind::LetElse(pattern, init, otherwise) => {
         let (success, pending) = self.pattern_condition(pattern, init)?;
@@ -180,7 +180,9 @@ impl Builder<'_, '_> {
       let value = self.expr(&iteration.iter, None)?;
       let begin = self.coerce(value, Some(&Ty::I32), span)?;
       let end = self.expr(end, Some(&Ty::I32))?;
-      self.for_range(begin.reg, end.reg, *inclusive, bind)
+      self.for_range(begin.reg, end.reg, *inclusive, |b, value| {
+        bind(b, traversal::Row::Item(value))
+      })
     } else {
       let rows = self.iteration_rows(&iteration.iter, None)?;
       self.for_rows(rows, bind)

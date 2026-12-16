@@ -176,3 +176,31 @@ fn long_strings_and_nested_payloads_survive_collection() {
     "30000 (2, (\"茶\", 1, \"π\")) (30000, (\"🍋\", 29999, \"π\"))\n30000 (1, (\"a\", 0, \"π\"))\n",
   );
 }
+
+#[test]
+fn destructuring_preserves_saved_subtuples_and_original_payloads() {
+  expect(
+    r#"
+    struct Track { name: str, seconds: i32 }
+    fn main() {
+      let songs = [Track { name: "A", seconds: 4 }, Track { name: "B", seconds: 5 }];
+      let pairs = [pair for (_, pair) in songs.zip("海🌙").enumerate()];
+      let whole = [row for row in songs.zip("海🌙").enumerate()];
+      println(pairs[0], whole[1]);
+      let readers = [() => pair for (_, pair) in songs.zip("海🌙").enumerate()];
+      println(readers[1](), readers[0]());
+      for (mut i, (Track { name, mut seconds }, mark)) in songs.zip("海🌙").enumerate() {
+        i += 1;
+        seconds += i;
+        println(i, name, mark, seconds);
+      }
+      println(songs[1]);
+    }
+    "#,
+    concat!(
+      "(Track { name: \"A\", seconds: 4 }, \"海\") (1, (Track { name: \"B\", seconds: 5 }, \"🌙\"))\n",
+      "(Track { name: \"B\", seconds: 5 }, \"🌙\") (Track { name: \"A\", seconds: 4 }, \"海\")\n",
+      "1 A 海 5\n2 B 🌙 7\nTrack { name: \"B\", seconds: 5 }\n",
+    ),
+  );
+}
