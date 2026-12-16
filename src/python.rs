@@ -103,7 +103,7 @@ fn emit_module(
       function.locals,
       false,
     );
-    f.block(&function.body, None);
+    f.block(&function.body, &mut Vec::new());
     module.link_complex_helpers(&f)?;
     module.link_decimal_digits(&f);
     module.link_text_escapes(&f);

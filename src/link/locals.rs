@@ -74,7 +74,12 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
       visit(a);
       visit(b);
     }
-    Inst::Loop(_) | Inst::Continue | Inst::Break | Inst::Trap(_) => (),
+    Inst::Loop(_)
+    | Inst::Continue
+    | Inst::Break
+    | Inst::ContinueTo(_)
+    | Inst::BreakTo(_)
+    | Inst::Trap(_) => (),
   }
 }
 

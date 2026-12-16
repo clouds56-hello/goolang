@@ -127,7 +127,14 @@ fn permuting_declarations_preserves_every_artifact() {
       item.unwrap_or_else(name => int(name.len()))
     }",
     "pub fn large_values() -> [int] { list::<int>([BASE + MAG, MAG]).map(identity::<int>) }",
-    "pub fn checked_value() -> Checked<int> { loop { break Checked::<int>::Ok(MAG |> identity::<int>); } }",
+    "pub fn checked_value() -> Checked<int> {
+      'read: loop {
+        for _ in range(BASE) {
+          break 'read Checked::<int>::Ok(MAG |> identity::<int>);
+        }
+        break Checked::Ok(0);
+      }
+    }",
     "pub const DECIMAL: float = float::fromhex((float(MAG.numerator).real / 2).hex());",
     r#"const MAG: int = int::from_bytes(int((2n ** 100 + START).hex(), 0).to_bytes(13, "little"), "little");"#,
     "pub const VECTOR: complex = complex(DECIMAL, -2.5);",
@@ -575,5 +582,35 @@ fn receiver_calls_emit_the_same_artifacts_as_qualified_calls() {
   let qualified = build("Cell::read(Cell::<i32>::change::<i32>(cell, x => x * 2))");
   for (i, (a, b)) in dot.iter().zip(qualified).enumerate() {
     assert!(*a == b, "unexpected difference in artifact {i}");
+  }
+}
+
+#[test]
+fn loop_labels_disappear_after_target_resolution() {
+  let build = |body: &str| {
+    let source = format!(
+      "pub fn work(n: i32) -> i32 {{ {body} }}
+      fn main() {{ println(work(4)); }}
+      #[test] fn answer() {{ assert(work(4) == 3); }}"
+    );
+    artifacts(&Package::single(source), &["answer"])
+  };
+  let search = "
+    'scan: loop {
+      for i in 0..n {
+        if i == 3 { break 'scan i; }
+      }
+      break -1;
+    }";
+  for (a, b) in [
+    (build(search), build(&search.replace("'scan", "'查找"))),
+    (
+      build("let mut i = n; loop { i -= 1; if i > 3 { continue; } break i; }"),
+      build("let mut i = n; 'step: loop { i -= 1; if i > 3 { continue 'step; } break 'step i; }"),
+    ),
+  ] {
+    for (i, (left, right)) in a.iter().zip(b).enumerate() {
+      assert!(*left == right, "loop label changed artifact {i}");
+    }
   }
 }

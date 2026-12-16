@@ -651,12 +651,58 @@ impl<'s> Parser<'s> {
     if compound && self.text() == "{" {
       let body = self.block()?;
       stmts.push(first.at(StmtKind::Eval(expr)));
-      stmts.push(self.since(loop_start).at(StmtKind::For(iteration, body)));
+      stmts.push(
+        self
+          .since(loop_start)
+          .at(StmtKind::For(None, iteration, body)),
+      );
       return Ok(None);
     }
     self
       .comprehension(Projection::Set(expr), iteration, "}")
       .map(Some)
+  }
+
+  fn loop_label(&mut self) -> Result<Option<Ident>> {
+    let Some(name) = self.text().strip_prefix('\'') else {
+      return Ok(None);
+    };
+    if name == "_" || !valid_identifier(name) {
+      return Err(
+        self
+          .span()
+          .error("expected a loop label after the apostrophe"),
+      );
+    }
+    let name = self.span().at(name.to_owned());
+    self.pos += 1;
+    Ok(Some(name))
+  }
+
+  fn label_declaration(&self) -> bool {
+    self.text().starts_with('\'') && self.tokens[self.pos + 1].value.text() == ":"
+  }
+
+  fn iteration_statement_ahead(&self) -> bool {
+    let offset = if self.label_declaration() { 2 } else { 0 };
+    matches!(self.tokens[self.pos + offset].value.text(), "for" | "while")
+  }
+
+  fn iteration_statement(&mut self) -> Result<StmtKind> {
+    let label = self.loop_label()?;
+    if label.is_some() {
+      self.expect(":")?;
+    }
+    if self.eat("while") {
+      Ok(StmtKind::While(
+        label,
+        self.condition(false)?,
+        self.block()?,
+      ))
+    } else {
+      self.expect("for")?;
+      Ok(StmtKind::For(label, self.iteration(false)?, self.block()?))
+    }
   }
 
   // The first expression and its following delimiter distinguish blocks,
@@ -673,13 +719,17 @@ impl<'s> Parser<'s> {
       let stmt_start = self.span();
       let stmt = if self.eat("let") {
         self.let_binding()?
-      } else if self.eat("while") {
-        StmtKind::While(self.condition(false)?, self.block()?)
-      } else if self.eat("for") {
-        StmtKind::For(self.iteration(false)?, self.block()?)
+      } else if self.iteration_statement_ahead() {
+        self.iteration_statement()?
       } else if matches!(self.text(), "return" | "break") {
         let returning = self.text() == "return";
         self.pos += 1;
+        // A colon starts a labeled loop expression in the operand.
+        let label = if returning || self.label_declaration() {
+          None
+        } else {
+          self.loop_label()?
+        };
         let value = if matches!(self.text(), ";" | "}") {
           None
         } else {
@@ -689,11 +739,15 @@ impl<'s> Parser<'s> {
         if returning {
           StmtKind::Return(value)
         } else {
-          StmtKind::Break(value)
+          StmtKind::Break(label, value)
         }
       } else if self.eat("continue") {
+        let label = self.loop_label()?;
+        if !matches!(self.text(), ";" | "}") {
+          return Err(self.span().error("continue cannot carry a value"));
+        }
         self.terminator()?;
-        StmtKind::Continue
+        StmtKind::Continue(label)
       } else {
         let expr = self.expr()?;
         if allow_collection && stmts.is_empty() && self.eat(":") {
@@ -1001,7 +1055,19 @@ impl<'s> Parser<'s> {
       Token::Text("[") => self.list_expression()?,
       Token::Text("{") => self.nested(|p| p.braced(true))?,
       Token::Text("loop") if free && self.loop_ahead() => {
-        ExprKind::Loop(self.ident()?, self.block()?)
+        ExprKind::Loop(LoopHead::Word(self.ident()?), self.block()?)
+      }
+      Token::Text(s) if s.starts_with('\'') => {
+        let label = self.loop_label()?.unwrap();
+        self.expect(":")?;
+        if !self.eat("loop") {
+          return Err(
+            self
+              .span()
+              .error("a label must introduce a loop, while or for"),
+          );
+        }
+        ExprKind::Loop(LoopHead::Label(label), self.block()?)
       }
       Token::Text("if") => self.if_expression()?,
       Token::Text("match") => self.match_expression()?,

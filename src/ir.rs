@@ -40,6 +40,9 @@ pub enum Inst {
   Loop(Code),
   Break,
   Continue,
+  /// Cross one or more intervening loops to reach an enclosing loop.
+  BreakTo(usize),
+  ContinueTo(usize),
   Return(Reg),
   Push(Reg, Reg),
   /// Require an index in [0, length) before projecting a logical row.

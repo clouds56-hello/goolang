@@ -74,7 +74,7 @@ pub(super) fn write_function(version: Version) -> Result<Code> {
 }
 
 impl Builder {
-  pub(super) fn block(&mut self, code: &[Inst], labels: Option<(Label, Label)>) {
+  pub(super) fn block(&mut self, code: &[Inst], loops: &mut Vec<(Label, Label)>) {
     for inst in code {
       match inst {
         Inst::Set(dest, op) => {
@@ -89,14 +89,14 @@ impl Builder {
           self.asm.op(ToBool, 0);
           let otherwise = self.asm.label();
           self.asm.jump(PopJumpIfFalse, otherwise);
-          self.block(yes, labels);
+          self.block(yes, loops);
           if no.is_empty() {
             self.asm.mark(otherwise);
           } else {
             let end = self.asm.label();
             self.asm.jump(JumpForward, end);
             self.asm.mark(otherwise);
-            self.block(no, labels);
+            self.block(no, loops);
             self.asm.mark(end);
           }
         }
@@ -104,12 +104,16 @@ impl Builder {
           let head = self.asm.label();
           let end = self.asm.label();
           self.asm.mark(head);
-          self.block(body, Some((head, end)));
+          loops.push((head, end));
+          self.block(body, loops);
+          loops.pop();
           self.asm.jump(JumpBackward, head);
           self.asm.mark(end);
         }
-        Inst::Break => self.asm.jump(JumpForward, labels.expect("loop").1),
-        Inst::Continue => self.asm.jump(JumpBackward, labels.expect("loop").0),
+        Inst::Break => self.asm.jump(JumpForward, loops.last().unwrap().1),
+        Inst::Continue => self.asm.jump(JumpBackward, loops.last().unwrap().0),
+        Inst::BreakTo(skip) => self.asm.jump(JumpForward, loops[loops.len() - 1 - skip].1),
+        Inst::ContinueTo(skip) => self.asm.jump(JumpBackward, loops[loops.len() - 1 - skip].0),
         Inst::Return(r) => {
           self.load(*r);
           self.asm.op(ReturnValue, 0);

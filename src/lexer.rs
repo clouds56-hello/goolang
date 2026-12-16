@@ -89,8 +89,15 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
       {
         lexer.number(start, false)?
       }
-      c if is_ident_start(c) => {
+      c if is_ident_start(c) || c == '\'' => {
         lexer.bump();
+        if c == '\'' && !lexer.peek().is_some_and(is_ident_start) {
+          return Err(
+            lexer
+              .from(start)
+              .error("expected a loop label after the apostrophe"),
+          );
+        }
         while lexer.peek().is_some_and(is_xid_continue) {
           lexer.bump();
         }

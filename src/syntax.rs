@@ -118,11 +118,11 @@ pub enum StmtKind {
   LetElse(Pattern, Expr, Block),
   Assign(Ident, Option<Binary>, Expr),
   AssignIndex(Ident, Box<Expr>, Expr),
-  While(Condition, Block),
-  For(Iteration, Block),
+  While(Option<Ident>, Condition, Block),
+  For(Option<Ident>, Iteration, Block),
   Return(Option<Expr>),
-  Break(Option<Expr>),
-  Continue,
+  Break(Option<Ident>, Option<Expr>),
+  Continue(Option<Ident>),
   Eval(Expr),
 }
 
@@ -164,6 +164,23 @@ pub struct TypePath {
   pub args: Vec<Type>,
 }
 
+/// The bare contextual word may name a record. A label always
+/// introduces a loop expression, independent of the package's types.
+#[derive(Clone, Debug)]
+pub enum LoopHead {
+  Word(Ident),
+  Label(Ident),
+}
+
+impl LoopHead {
+  pub fn label(&self) -> Option<&Ident> {
+    match self {
+      Self::Word(_) => None,
+      Self::Label(name) => Some(name),
+    }
+  }
+}
+
 #[derive(Clone, Debug)]
 pub enum ExprKind {
   Int(i64),
@@ -181,7 +198,7 @@ pub enum ExprKind {
   Dict(Vec<(Expr, Expr)>),
   Set(Vec<Expr>),
   Block(Block),
-  Loop(Ident, Block),
+  Loop(LoopHead, Block),
   If(Condition, Block, Option<Box<Expr>>),
   Match(Box<Expr>, Vec<Arm>),
   Lambda(Vec<(Pattern, Option<Type>)>, Box<Expr>),
@@ -194,6 +211,46 @@ pub enum ExprKind {
   Binary(Binary, Box<Expr>, Box<Expr>),
   Is(Box<Expr>, Type),
   Try(Box<Expr>),
+}
+
+impl ExprKind {
+  /// Visit inputs that share the current scope in source order. Stop
+  /// when the visitor returns false. Callers handle blocks, branches,
+  /// loop bodies, comprehensions and lambdas with their own scoping rules.
+  pub(crate) fn visit_operands(&self, mut visit: impl FnMut(&Expr) -> bool) -> bool {
+    use ExprKind as E;
+    match self {
+      E::Specialize(e, _) | E::Field(e, _) | E::Try(e) | E::Is(e, _) | E::Unary(_, e) => visit(e),
+      E::Binary(_, a, b) | E::Index(a, b) => visit(a) && visit(b),
+      E::Tuple(items) | E::List(items) | E::Set(items) => items.iter().all(visit),
+      E::Dict(pairs) => pairs.iter().all(|(k, v)| visit(k) && visit(v)),
+      E::Record(_, fields, base) => {
+        fields.iter().all(|(_, value)| visit(value)) && base.as_deref().is_none_or(visit)
+      }
+      E::Interpolate(parts) => parts.iter().all(|part| visit(&part.value)),
+      E::Call(callee, args) => visit(callee) && args.iter().all(visit),
+      E::NamedCall(call) => {
+        visit(&call.callee)
+          && call.positional.iter().all(&mut visit)
+          && call.named.iter().all(|(_, value)| visit(value))
+      }
+      E::Slice(base, from, to) => {
+        visit(base) && from.as_deref().is_none_or(&mut visit) && to.as_deref().is_none_or(visit)
+      }
+      E::Literal(_)
+      | E::Int(_)
+      | E::Bool(_)
+      | E::Str(_)
+      | E::Variant(..)
+      | E::Var(_)
+      | E::Block(_)
+      | E::Loop(..)
+      | E::If(..)
+      | E::Match(..)
+      | E::Comprehension(..)
+      | E::Lambda(..) => true,
+    }
+  }
 }
 
 /// Positional arguments are a prefix. Named arguments stay in source

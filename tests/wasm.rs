@@ -2222,7 +2222,9 @@ fn loop_results_survive_collection_with_captured_iteration_data() {
       const data = require("node:fs").readFileSync("program.wasm")
       const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
       assert.equal(typeof api.spin, "function")
-      const cases = [0, 7, 100000, 59000].map(n => [n, api.snapshot(n)])
+      const cases = [0, 7, 8, 100000, 59000].flatMap(n =>
+        [api.snapshot, api.nested_snapshot].map(fn => [n, fn(n)])
+      )
       api.goo_collect()
       for (const [n, p] of cases) {
         const label = "row " + n + " · 梅"

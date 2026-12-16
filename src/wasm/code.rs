@@ -33,6 +33,7 @@ pub(super) fn function(func: &ir::Function, layout: &Layout, types: &mut Types) 
     layout,
     types,
     frame,
+    loops: vec![],
   };
   emitter.block(w, &func.body, 0);
   // All well-typed paths return explicitly, including both arms of a
@@ -52,9 +53,16 @@ struct Codegen<'a> {
   layout: &'a Layout,
   types: &'a mut Types,
   frame: Reg,
+  loops: Vec<u32>,
 }
 
 impl Codegen<'_> {
+  // Wasm counts conditional blocks as well as loops. Record the
+  // absolute nesting at each loop header and branch relative to it.
+  fn target(&self, depth: u32, skip: usize) -> u32 {
+    depth - self.loops[self.loops.len() - 1 - skip]
+  }
+
   fn block(&mut self, w: &mut InstructionSink<'_>, code: &[Inst], depth: u32) {
     for inst in code {
       match inst {
@@ -75,14 +83,22 @@ impl Codegen<'_> {
         Inst::Loop(body) => {
           // break targets the outer block, continue the inner loop.
           w.block(Empty).loop_(Empty);
-          self.block(w, body, 0);
+          self.loops.push(depth + 2);
+          self.block(w, body, depth + 2);
+          self.loops.pop();
           w.br(0).end().end();
         }
         Inst::Break => {
-          w.br(depth + 1);
+          w.br(self.target(depth, 0) + 1);
         }
         Inst::Continue => {
-          w.br(depth);
+          w.br(self.target(depth, 0));
+        }
+        Inst::BreakTo(skip) => {
+          w.br(self.target(depth, *skip) + 1);
+        }
+        Inst::ContinueTo(skip) => {
+          w.br(self.target(depth, *skip));
         }
         Inst::Return(r) => {
           w.call(self.layout.runtime["gc_leave"]);

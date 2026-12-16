@@ -720,3 +720,6 @@ mod bound_methods;
 
 #[path = "conformance/loop_expressions.rs"]
 mod loop_expressions;
+
+#[path = "conformance/loop_labels.rs"]
+mod loop_labels;

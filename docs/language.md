@@ -255,9 +255,31 @@ fn main() {
 
 This prints `64 8`. Reaching the end of the body or executing `continue;` starts the next iteration. Each iteration gets fresh local bindings. The outer `n` keeps its updates.
 
-All exits from one loop must agree on a result type. A plain `break;` yields `()`. An annotation can supply the type, as in `let mut data: bytearray = loop { break b"goo"; };`. Only `loop` accepts a break value. Use a plain `break;` with `for` and `while`. A loop with no break exits only by leaving the enclosing function or lambda.
+All exits from one loop must agree on a result type. A plain `break;` yields `()`. An annotation can supply the type, as in `let mut data: bytearray = loop { break b"goo"; };`. Only `loop` accepts a break value. Use a plain `break;` with `for` and `while`. Code after a loop is unreachable if no `break` targets that loop.
 
 See [binary search](../examples/locate.goo) for a loop that yields an enum and [RFC 0064](../rfcs/0064-loop-expressions.md) for the full rules.
+
+### Loop labels
+
+Give an outer loop a name when an inner loop needs to leave it or begin its next iteration. Here a single negative number skips the rest of its row.
+
+```rust
+fn main() {
+  let rows = [[1, 2], [3, -1, 9], [4, 5]];
+  let mut total = 0;
+  'rows: for row in rows {
+    for n in row {
+      if n < 0 { continue 'rows; }
+    }
+    total += row.sum();
+  }
+  println(total);
+}
+```
+
+This prints `12`. Write `break 'rows;` to stop processing all rows. For an outer loop expression such as `'search: loop { ... }`, use `break 'search answer;` to finish it with a value. A plain `break;` or `continue;` still affects the innermost loop.
+
+A label belongs to the enclosing function or lambda. It can share a name with a variable. If two loops have the same label, the inner one takes precedence in its body. See [finding adjacent seats](../examples/seats.goo) and [RFC 0065](../rfcs/0065-loop-labels.md).
 
 ### Named arguments
 

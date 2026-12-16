@@ -125,19 +125,17 @@ impl Builder<'_, '_> {
         }
         return Ok(true);
       }
-      StmtKind::Break(value) => {
-        self.break_loop(value.as_ref(), stmt.span)?;
+      StmtKind::Break(label, value) => {
+        self.break_loop(label.as_ref(), value.as_ref(), stmt.span)?;
         return Ok(true);
       }
-      StmtKind::Continue => {
-        if self.loops.is_empty() {
-          return Err(stmt.span.error("loop control outside a loop"));
-        }
-        self.emit(Inst::Continue);
+      StmtKind::Continue(label) => {
+        self.continue_loop(label.as_ref(), stmt.span)?;
         return Ok(true);
       }
-      StmtKind::While(test, body) => {
+      StmtKind::While(label, test, body) => {
         self.loop_region(|b| {
+          b.name_loop(label.as_ref());
           let (success, pending) = match test {
             Condition::Bool(test) => (b.expr(test, Some(&Ty::Bool))?.reg, None),
             Condition::Let(pattern, expr) => {
@@ -153,8 +151,9 @@ impl Builder<'_, '_> {
           Ok(())
         })?;
       }
-      StmtKind::For(iteration, body) => {
+      StmtKind::For(label, iteration, body) => {
         self.for_binding(iteration, |b| {
+          b.name_loop(label.as_ref());
           b.block(body, Hint::Value(Some(&Ty::Unit)), false)?;
           Ok(())
         })?;

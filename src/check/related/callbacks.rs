@@ -67,9 +67,9 @@ impl Preview<'_, '_, '_> {
         self.expr(body, Some(&locals))
       }
       E::Block(block) => self.callback_block(block, inputs, scope),
-      E::Loop(_, block) => Some(
+      E::Loop(head, block) => Some(
         self
-          .loop_values(block, scope, |p, expr, names| {
+          .loop_values(head, block, scope, |p, expr, names| {
             p.callback_value(expr, inputs, names)
           })?
           .0,
@@ -136,9 +136,9 @@ impl Preview<'_, '_, '_> {
         self.builder.ty(params[index].1.as_ref()?).ok()
       }
       E::Block(block) => self.parameter_annotation(block.tail.as_deref()?, arity, index),
-      E::Loop(_, block) => Some(
+      E::Loop(head, block) => Some(
         self
-          .loop_values(block, None, |p, expr, _| {
+          .loop_values(head, block, None, |p, expr, _| {
             p.parameter_annotation(expr, arity, index)
               .or(Some(Ty::Never))
           })?

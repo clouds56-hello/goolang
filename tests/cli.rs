@@ -141,6 +141,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "seats.goo",
+    "2 seats in row 1, starting at seat 2\n3 seats in row 2, starting at seat 3\nno group of 4\n",
+  );
+  both(
+    &root,
     "settings.goo",
     "theme = dark\nlanguage = zh\nfont = system\ntheme sources user > defaults\n",
   );
@@ -404,6 +409,7 @@ fn library_and_rfc_tests() {
     ("routes.goo", 2),
     ("sampling.goo", 3),
     ("sensor.goo", 2),
+    ("seats.goo", 2),
     ("sequences.goo", 2),
     ("settings.goo", 2),
     ("stamps.goo", 2),
@@ -444,6 +450,7 @@ fn readme_and_language_guide_examples() {
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
     "64 8\n",
+    "12\n",
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",
     "true true\nfalse true\n",
     "3 0 16\n",

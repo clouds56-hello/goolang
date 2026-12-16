@@ -1364,7 +1364,7 @@ fn loop_results_survive_collection_with_captured_iteration_data() {
     r#"
 import gc
 assert callable(m.spin)
-cases = [(n, m.snapshot(n)) for n in (0, 7, 100000, 59000)]
+cases = [(n, fn(n)) for n in (0, 7, 8, 100000, 59000) for fn in (m.snapshot, m.nested_snapshot)]
 gc.collect()
 for n, saved in cases:
   label = f"row {n} · 梅"

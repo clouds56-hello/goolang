@@ -136,7 +136,7 @@ struct Builder<'p, 'a> {
   // Slots are allocated on first use, even through another lambda.
   captures: BTreeMap<String, Reg>,
   next: Reg,
-  loops: Vec<Option<loops::LoopOutput>>,
+  loops: Vec<loops::LoopFrame>,
   code: Code,
 }
 
@@ -414,7 +414,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         self.construct_collection("dict", None, None, expected, span)
       }
       E::Block(block) => self.block(block, hint, tail),
-      E::Loop(name, block) => self.loop_expression(name, block, hint),
+      E::Loop(head, block) => self.loop_expression(head, block, hint),
       E::Unary(Unary::Neg, e)
         if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
       {

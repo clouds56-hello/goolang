@@ -1,6 +1,6 @@
 # RFC 0065 · Loop labels
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Loop expressions](0064-loop-expressions.md), [conditional bindings](0017-conditional-bindings.md), [comprehensions](0023-comprehensions.md)
 
@@ -58,3 +58,9 @@ Existing programs keep their current parsing, runtime data layouts and local loo
 ## Verification
 
 Exercise nesting through conditions, pattern guards, comprehensions and loop expressions. Check shadowing, Unicode, label scope, control inside break values, diagnostics, inference with later exits, closures and managed values. Compare renamed labels and equivalent unlabeled statements in every output format. Execute the guide, examples and package permutations on both targets.
+
+## Decision and evidence
+
+Use lexical labels on all three loop forms. Keep names out of the [intermediate code](../src/ir.rs). The [checker](../src/check/loops.rs) routes an exit to its destination's result register. [Related values](../src/check/related/loops.rs) follow the same rules for label visibility and shadowing.
+
+The [execution tests](../tests/conformance/loop_labels.rs) include the guide, nested patterns, defaults, jumps during operand evaluation, comprehensions and 56 nested loops. [Ordering tests](../tests/order.rs) compare all output formats after a label rename and after adding a redundant local label. The [host fixture](../tests/fixtures/loop_expressions.goo) preserves captures from an inner loop through collection. The [seating example](../examples/seats.goo) uses both kinds of named exits to find adjacent seats.

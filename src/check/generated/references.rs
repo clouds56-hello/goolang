@@ -34,7 +34,7 @@ fn block(body: &Block, found: Use<'_>) {
   use StmtKind as S;
   for stmt in &body.stmts {
     match &stmt.value {
-      S::Let { init, .. } | S::Eval(init) | S::Return(Some(init)) | S::Break(Some(init)) => {
+      S::Let { init, .. } | S::Eval(init) | S::Return(Some(init)) | S::Break(_, Some(init)) => {
         visit(init, found)
       }
       S::LetElse(_, init, otherwise) => {
@@ -50,15 +50,15 @@ fn block(body: &Block, found: Use<'_>) {
         visit(index, found);
         visit(rhs, found);
       }
-      S::While(test, body) => {
+      S::While(_, test, body) => {
         condition(test, found);
         block(body, found);
       }
-      S::For(iter, body) => {
+      S::For(_, iter, body) => {
         iteration(iter, found);
         block(body, found);
       }
-      S::Return(None) | S::Break(None) | S::Continue => (),
+      S::Return(None) | S::Break(_, None) | S::Continue(_) => (),
     }
   }
   if let Some(tail) = &body.tail {
@@ -70,62 +70,7 @@ fn visit(expr: &Expr, found: Use<'_>) {
   use ExprKind as E;
   match &expr.value {
     E::Var(name) => found(name),
-    E::Literal(_) | E::Int(_) | E::Bool(_) | E::Str(_) | E::Variant(..) => (),
-    E::Specialize(e, _)
-    | E::Field(e, _)
-    | E::Lambda(_, e)
-    | E::Try(e)
-    | E::Is(e, _)
-    | E::Unary(_, e) => visit(e, found),
-    E::Binary(_, a, b) | E::Index(a, b) => {
-      visit(a, found);
-      visit(b, found);
-    }
-    E::Tuple(items) | E::List(items) | E::Set(items) => {
-      for item in items {
-        visit(item, found);
-      }
-    }
-    E::Dict(pairs) => {
-      for (k, v) in pairs {
-        visit(k, found);
-        visit(v, found);
-      }
-    }
-    E::Record(_, fields, base) => {
-      for (_, e) in fields {
-        visit(e, found);
-      }
-      if let Some(expr) = base {
-        visit(expr, found);
-      }
-    }
-    E::Interpolate(parts) => {
-      for part in parts {
-        visit(&part.value, found);
-      }
-    }
-    E::Call(callee, args) => {
-      visit(callee, found);
-      for e in args {
-        visit(e, found);
-      }
-    }
-    E::NamedCall(call) => {
-      visit(&call.callee, found);
-      for e in &call.positional {
-        visit(e, found);
-      }
-      for (_, e) in &call.named {
-        visit(e, found);
-      }
-    }
-    E::Slice(base, from, to) => {
-      visit(base, found);
-      for e in from.iter().chain(to) {
-        visit(e, found);
-      }
-    }
+    E::Lambda(_, body) => visit(body, found),
     E::Block(body) | E::Loop(_, body) => block(body, found),
     E::If(test, yes, no) => {
       condition(test, found);
@@ -157,6 +102,12 @@ fn visit(expr: &Expr, found: Use<'_>) {
           visit(v, found);
         }
       }
+    }
+    _ => {
+      expr.value.visit_operands(|e| {
+        visit(e, found);
+        true
+      });
     }
   }
 }

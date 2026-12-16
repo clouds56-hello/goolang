@@ -1,23 +1,54 @@
-//! Look for related break values on ordinary block, if and match paths.
-//! Follow local scopes without lowering or executing a second copy of
-//! the body. A nested loop or lambda introduces its own exit boundary.
+//! Preview data on ordinary paths to a loop exit. The visible local
+//! names and the loop being queried are both lexical. Inner loops
+//! can send results to a named outer loop without contributing their
+//! own plain break values.
 
 use super::*;
 
+// The visitor stops once it has enough evidence to check the result.
+type Visit<'v, P> = &'v mut dyn FnMut(&mut P, Option<&Expr>, Option<&Scope<'_>>) -> bool;
+
+#[derive(Clone, Copy)]
+struct Exits<'a> {
+  label: Option<&'a str>,
+  local: bool,
+}
+
+impl Exits<'_> {
+  fn accepts(self, label: Option<&Ident>) -> bool {
+    match label {
+      Some(name) => self.label == Some(name.value.as_str()),
+      None => self.local,
+    }
+  }
+
+  fn nested(self, label: Option<&Ident>) -> Option<Self> {
+    let name = self.label?;
+    if label.is_some_and(|inner| inner.value == name) {
+      return None;
+    }
+    Some(Self {
+      local: false,
+      ..self
+    })
+  }
+}
+
 impl Preview<'_, '_, '_> {
-  pub(in crate::check) fn loop_context(&mut self, block: &Block) -> Option<Ty> {
-    let (ty, needed) = self.loop_values(block, Some(&Scope::new()), Self::scoped_expr)?;
+  pub(in crate::check) fn loop_context(&mut self, head: &LoopHead, block: &Block) -> Option<Ty> {
+    let (ty, needed) = self.loop_values(head, block, Some(&Scope::new()), Self::scoped_expr)?;
     if needed { self.valid(ty) } else { None }
   }
 
   pub(super) fn loop_values(
     &mut self,
+    head: &LoopHead,
     block: &Block,
     locals: Option<&Scope<'_>>,
     mut project: impl FnMut(&mut Self, &Expr, Option<&Scope<'_>>) -> Option<Ty>,
   ) -> Option<(Ty, bool)> {
     let mut values = Vec::new();
-    self.exit_block(block, locals, &mut |p, expr, scope| {
+    self.visit_exits(head, block, locals, &mut |p, expr, scope| {
       let ty = match expr {
         Some(expr) => project(p, expr, scope),
         None => Some(Ty::Unit),
@@ -29,31 +60,31 @@ impl Preview<'_, '_, '_> {
     self.combine(values, |_, ty| ty)
   }
 
-  pub(in crate::check) fn exit_block(
+  pub(in crate::check) fn visit_exits(
+    &mut self,
+    head: &LoopHead,
+    block: &Block,
+    locals: Option<&Scope<'_>>,
+    visit: Visit<'_, Self>,
+  ) -> Option<bool> {
+    let target = Exits {
+      label: head.label().map(|name| name.value.as_str()),
+      local: true,
+    };
+    self.exit_block(block, locals, target, visit)
+  }
+
+  fn exit_block(
     &mut self,
     block: &Block,
     locals: Option<&Scope<'_>>,
-    visit: &mut impl FnMut(&mut Self, Option<&Expr>, Option<&Scope<'_>>) -> bool,
+    target: Exits<'_>,
+    visit: Visit<'_, Self>,
   ) -> Option<bool> {
-    use StmtKind as S;
     let mut visible = locals.and_then(|outer| self.nested_scope(outer));
     for statement in &block.stmts {
       self.remaining = self.remaining.checked_sub(1)?;
-      let scope = visible.as_ref();
-      let more = match &statement.value {
-        S::Break(Some(value)) => {
-          self.exit_expr(value, scope, visit)? && visit(self, Some(value), scope)
-        }
-        S::Break(None) => visit(self, None, scope),
-        S::Eval(e) | S::Return(Some(e)) | S::Assign(_, _, e) | S::Let { init: e, .. } => {
-          self.exit_expr(e, scope, visit)?
-        }
-        S::LetElse(_, init, otherwise) => {
-          self.exit_expr(init, scope, visit)? && self.exit_block(otherwise, scope, visit)?
-        }
-        _ => true,
-      };
-      if !more {
+      if !self.exit_statement(&statement.value, visible.as_ref(), target, visit)? {
         return Some(false);
       }
       if let Some(names) = &mut visible
@@ -64,8 +95,57 @@ impl Preview<'_, '_, '_> {
       }
     }
     match &block.tail {
-      Some(e) => self.exit_expr(e, visible.as_ref(), visit),
+      Some(e) => self.exit_expr(e, visible.as_ref(), target, visit),
       None => Some(true),
+    }
+  }
+
+  fn exit_statement(
+    &mut self,
+    statement: &StmtKind,
+    scope: Option<&Scope<'_>>,
+    target: Exits<'_>,
+    visit: Visit<'_, Self>,
+  ) -> Option<bool> {
+    use StmtKind as S;
+    match statement {
+      S::Break(label, value) => {
+        if let Some(e) = value
+          && !self.exit_expr(e, scope, target, visit)?
+        {
+          return Some(false);
+        }
+        Some(!target.accepts(label.as_ref()) || visit(self, value.as_ref(), scope))
+      }
+      S::Eval(e) | S::Return(Some(e)) | S::Assign(_, _, e) | S::Let { init: e, .. } => {
+        self.exit_expr(e, scope, target, visit)
+      }
+      S::AssignIndex(_, index, value) => Some(
+        self.exit_expr(index, scope, target, visit)?
+          && self.exit_expr(value, scope, target, visit)?,
+      ),
+      S::LetElse(_, init, otherwise) => Some(
+        self.exit_expr(init, scope, target, visit)?
+          && self.exit_block(otherwise, scope, target, visit)?,
+      ),
+      S::While(label, test, body) => {
+        let Some(outer) = target.nested(label.as_ref()) else {
+          return Some(true);
+        };
+        self.exit_branches(test, body, None, scope, outer, visit)
+      }
+      S::For(label, iteration, body) => {
+        if !self.exit_source(iteration, scope, target, visit)? {
+          return Some(false);
+        }
+        let Some(outer) = target.nested(label.as_ref()) else {
+          return Some(true);
+        };
+        let mut names = scope.and_then(|locals| self.nested_scope(locals));
+        self.add_iteration(iteration, &mut names);
+        self.exit_block(body, names.as_ref(), outer, visit)
+      }
+      S::Return(None) | S::Continue(_) => Some(true),
     }
   }
 
@@ -73,34 +153,20 @@ impl Preview<'_, '_, '_> {
     &mut self,
     expr: &Expr,
     locals: Option<&Scope<'_>>,
-    visit: &mut impl FnMut(&mut Self, Option<&Expr>, Option<&Scope<'_>>) -> bool,
+    target: Exits<'_>,
+    visit: Visit<'_, Self>,
   ) -> Option<bool> {
     use ExprKind as E;
     self.remaining = self.remaining.checked_sub(1)?;
     match &expr.value {
-      E::Block(body) => self.exit_block(body, locals, visit),
-      E::If(test, yes, no) => {
-        let (Condition::Bool(input) | Condition::Let(_, input)) = test;
-        if !self.exit_expr(input, locals, visit)? {
-          return Some(false);
-        }
-        let bindings = self.branch_bindings(test, locals);
-        let names = bindings
-          .as_ref()
-          .and_then(|(yes, _)| self.extend_scope(locals?, yes));
-        if !self.exit_block(yes, names.as_ref(), visit)? {
-          return Some(false);
-        }
-        if let Some(e) = no {
-          let names = bindings
-            .as_ref()
-            .and_then(|(_, no)| self.extend_scope(locals?, no));
-          return self.exit_expr(e, names.as_ref(), visit);
-        }
-        Some(true)
-      }
+      E::Block(body) => self.exit_block(body, locals, target, visit),
+      E::Loop(head, body) => match target.nested(head.label()) {
+        Some(outer) => self.exit_block(body, locals, outer, visit),
+        None => Some(true),
+      },
+      E::If(test, yes, no) => self.exit_branches(test, yes, no.as_deref(), locals, target, visit),
       E::Match(subject, arms) => {
-        if !self.exit_expr(subject, locals, visit)? {
+        if !self.exit_expr(subject, locals, target, visit)? {
           return Some(false);
         }
         let ty = self.scoped_expr(subject, locals);
@@ -113,17 +179,135 @@ impl Preview<'_, '_, '_> {
             .as_ref()
             .and_then(|names| self.extend_scope(locals?, names));
           if let Some(guard) = &arm.guard
-            && !self.exit_expr(guard, names.as_ref(), visit)?
+            && !self.exit_expr(guard, names.as_ref(), target, visit)?
           {
             return Some(false);
           }
-          if !self.exit_expr(&arm.body, names.as_ref(), visit)? {
+          if !self.exit_expr(&arm.body, names.as_ref(), target, visit)? {
             return Some(false);
           }
         }
         Some(true)
       }
-      _ => Some(true),
+      E::Comprehension(output, generators) => {
+        self.exit_comprehension(output, generators, locals, target, visit)
+      }
+      _ => {
+        let mut more = Some(true);
+        expr.value.visit_operands(|e| {
+          more = self.exit_expr(e, locals, target, visit);
+          more == Some(true)
+        });
+        more
+      }
+    }
+  }
+
+  fn exit_branches(
+    &mut self,
+    test: &Condition,
+    yes: &Block,
+    no: Option<&Expr>,
+    locals: Option<&Scope<'_>>,
+    target: Exits<'_>,
+    visit: Visit<'_, Self>,
+  ) -> Option<bool> {
+    let (Condition::Bool(input) | Condition::Let(_, input)) = test;
+    if !self.exit_expr(input, locals, target, visit)? {
+      return Some(false);
+    }
+    let bindings = self.branch_bindings(test, locals);
+    let names = bindings
+      .as_ref()
+      .and_then(|(yes, _)| self.extend_scope(locals?, yes));
+    if !self.exit_block(yes, names.as_ref(), target, visit)? {
+      return Some(false);
+    }
+    if let Some(e) = no {
+      let names = bindings
+        .as_ref()
+        .and_then(|(_, no)| self.extend_scope(locals?, no));
+      return self.exit_expr(e, names.as_ref(), target, visit);
+    }
+    Some(true)
+  }
+
+  // The input and range bounds run before the new loop is in scope.
+  fn exit_source(
+    &mut self,
+    iteration: &Iteration,
+    locals: Option<&Scope<'_>>,
+    target: Exits<'_>,
+    visit: Visit<'_, Self>,
+  ) -> Option<bool> {
+    if !self.exit_expr(&iteration.iter, locals, target, visit)? {
+      return Some(false);
+    }
+    match &iteration.end {
+      Some((_, end)) => self.exit_expr(end, locals, target, visit),
+      None => Some(true),
+    }
+  }
+
+  fn add_iteration<'a>(&mut self, iteration: &'a Iteration, locals: &mut Option<Scope<'a>>) {
+    let Some(names) = locals else { return };
+    let ty = if iteration.end.is_some() {
+      Some(Ty::I32)
+    } else {
+      self
+        .scoped_expr(&iteration.iter, Some(names))
+        .and_then(Self::row_type)
+    };
+    let bindings = ty.and_then(|ty| self.pattern_bindings(ty, &iteration.pattern, false));
+    if let Some(bindings) = bindings {
+      names.extend(
+        bindings
+          .into_iter()
+          .map(|(name, ty)| (name, Cow::Owned(ty))),
+      );
+    } else {
+      *locals = None;
+    }
+  }
+
+  fn exit_comprehension(
+    &mut self,
+    output: &Projection,
+    generators: &[Generator],
+    locals: Option<&Scope<'_>>,
+    mut target: Exits<'_>,
+    visit: Visit<'_, Self>,
+  ) -> Option<bool> {
+    let mut visible = locals.and_then(|scope| self.nested_scope(scope));
+    for generator in generators {
+      if !self.exit_source(&generator.iteration, visible.as_ref(), target, visit)? {
+        return Some(false);
+      }
+      let Some(outer) = target.nested(None) else {
+        return Some(true);
+      };
+      target = outer;
+      self.add_iteration(&generator.iteration, &mut visible);
+      for test in &generator.guards {
+        let (Condition::Bool(input) | Condition::Let(_, input)) = test;
+        if !self.exit_expr(input, visible.as_ref(), target, visit)? {
+          return Some(false);
+        }
+        if let Some(names) = &mut visible {
+          if let Some((yes, _)) = self.branch_bindings(test, Some(names)) {
+            names.extend(yes.into_iter().map(|(name, ty)| (name, Cow::Owned(ty))));
+          } else {
+            visible = None;
+          }
+        }
+      }
+    }
+    let scope = visible.as_ref();
+    match output {
+      Projection::List(item) | Projection::Set(item) => self.exit_expr(item, scope, target, visit),
+      Projection::Dict(k, v) => {
+        Some(self.exit_expr(k, scope, target, visit)? && self.exit_expr(v, scope, target, visit)?)
+      }
     }
   }
 }

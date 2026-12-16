@@ -3573,3 +3573,110 @@ fn only_a_reachable_break_value_allows_execution_to_resume() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn named_exits_require_a_visible_loop_in_the_same_function() {
+  for (body, message) in [
+    ("break 'missing;", "unknown loop label"),
+    ("continue 'outside;", "unknown loop label"),
+    ("loop { break 'other 1; }", "unknown loop label"),
+    ("'a: loop { break 'a; } break 'a;", "unknown loop label"),
+    (
+      "'outer: loop { let f = () => { break 'outer; }; }",
+      "unknown loop label",
+    ),
+    (
+      "'outer: loop { let f = () => { continue 'outer; }; }",
+      "unknown loop label",
+    ),
+    (
+      "'outer: loop { let f = () => loop { break 'outer 1; }; }",
+      "unknown loop label",
+    ),
+    (
+      "'scan: for i in { if false {break 'scan;} 1 }..4 { break; }",
+      "unknown loop label",
+    ),
+    (
+      "'a: loop { let n = 2; break; } continue 'a;",
+      "unknown loop label",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn loop_labels_require_a_name_and_a_loop() {
+  for (body, message) in [
+    ("'test: if true {}", "a label must introduce"),
+    ("'test: let x = 1;", "a label must introduce"),
+    ("'tag: { break 'tag; }", "a label must introduce"),
+    (
+      "let x = 'scan: for i in 0..1 { break 'scan; };",
+      "a label must introduce",
+    ),
+    ("'for: loop { break; }", "expected a loop label"),
+    ("'_: loop { break; }", "expected a loop label"),
+    ("' name: loop { break; }", "expected a loop label"),
+    ("'missing loop { break; }", "expected `:`"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn a_labeled_exit_uses_the_type_and_reachability_of_its_target() {
+  for (body, message) in [
+    (
+      "'scan: for i in 1..3 { loop { break 'scan i; } }",
+      "a break value requires a `loop` expression",
+    ),
+    (
+      "'scan: while true { for i in 1..2 { break 'scan i; } }",
+      "a break value requires a `loop` expression",
+    ),
+    (
+      "'line: loop { 'line: while true { break 'line 7; } }",
+      "a break value requires a `loop` expression",
+    ),
+    (
+      "'outer: for i in 0..4 { break 'outer: loop { break 1; }; }",
+      "a break value requires a `loop` expression",
+    ),
+    (
+      "'scan: loop { continue 'scan 3; }",
+      "continue cannot carry a value",
+    ),
+    (
+      "'scan: loop { continue 3; }",
+      "continue cannot carry a value",
+    ),
+    (
+      "'scan: loop { if false { break false; } loop { break 'scan 2; } };",
+      "expected bool, found i32",
+    ),
+    (
+      "let x: str = 'a: loop { loop { break 'a; } };",
+      "expected str, found ()",
+    ),
+    (
+      "'outer: loop { loop { break 'outer { if true { break 'outer 1; } false }; } };",
+      "expected i32, found bool",
+    ),
+    (
+      "'scan: loop { loop { break 'scan 2; } println(7); };",
+      "unreachable statement",
+    ),
+    (
+      "'a: loop { 'a: loop { break 'a; } } println(7);",
+      "unreachable statement",
+    ),
+    (
+      "'scan: loop { for i in 0..2 { continue 'scan; } } println(3);",
+      "unreachable statement",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}

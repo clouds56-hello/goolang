@@ -68,11 +68,11 @@ impl related::Preview<'_, '_, '_> {
         Form::Literal
       }
       E::Loop(..) if self.missing_result(expr) => Form::Incomplete,
-      E::Loop(_, block) => {
+      E::Loop(head, block) => {
         // A result from a typed local can supply context to the other
         // operand. A literal result can instead take context from it.
         let mut best = None;
-        self.exit_block(block, None, &mut |preview, value, _| {
+        self.visit_exits(head, block, None, &mut |preview, value, _| {
           let form = value.map_or(Form::Typed, |e| preview.form(e));
           best = Some(best.unwrap_or(Form::Incomplete).min(form));
           best != Some(Form::Typed)

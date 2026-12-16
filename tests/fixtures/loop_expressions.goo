@@ -15,6 +15,25 @@ pub fn snapshot(end: i32) -> Snapshot {
   saved
 }
 
+pub fn nested_snapshot(end: i32) -> Snapshot {
+  assert(end >= 0);
+  let mut offset = 0;
+  'page: loop {
+    for index in 0..8 {
+      let i = offset + index;
+      let data = [i];
+      if i == end {
+        let label = f"row {i} · 梅";
+        break 'page (label, label.encode(), () => data[0] + label.len());
+      }
+      if index == 7 {
+        offset += 8;
+        continue 'page;
+      }
+    }
+  }
+}
+
 pub fn evaluate(saved: Snapshot) -> i32 { saved.2() }
 
 // Compiling or importing this module must leave the function dormant.

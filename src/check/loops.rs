@@ -4,8 +4,13 @@
 use super::*;
 use std::rc::Rc;
 
+pub(super) struct LoopFrame {
+  label: Option<String>,
+  output: Option<LoopOutput>,
+}
+
 #[derive(Clone)]
-pub(super) struct LoopOutput {
+struct LoopOutput {
   reg: Reg,
   inputs: Option<Rc<[Option<Ty>]>>,
   ty: Option<Rc<Ty>>,
@@ -40,9 +45,12 @@ impl Builder<'_, '_> {
     output: Option<LoopOutput>,
     f: impl FnOnce(&mut Self) -> T,
   ) -> (Option<LoopOutput>, T) {
-    self.loops.push(output);
+    self.loops.push(LoopFrame {
+      label: None,
+      output,
+    });
     let (body, value) = self.scoped(f);
-    let output = self.loops.pop().unwrap();
+    let output = self.loops.pop().unwrap().output;
     self.emit(Inst::Loop(body));
     (output, value)
   }
@@ -51,22 +59,59 @@ impl Builder<'_, '_> {
     self.loop_body(None, f).1
   }
 
+  pub(super) fn name_loop(&mut self, label: Option<&Ident>) {
+    if let Some(label) = label {
+      self.loops.last_mut().unwrap().label = Some(label.value.clone());
+    }
+  }
+
+  fn target_loop(&self, label: Option<&Ident>, span: Span) -> Result<usize> {
+    if let Some(label) = label {
+      return self
+        .loops
+        .iter()
+        .rposition(|frame| frame.label.as_ref() == Some(&label.value))
+        .ok_or_else(|| {
+          label
+            .span
+            .error(format!("unknown loop label '{}'", label.value))
+        });
+    }
+    self
+      .loops
+      .len()
+      .checked_sub(1)
+      .ok_or_else(|| span.error("loop control outside a loop"))
+  }
+
+  pub(super) fn continue_loop(&mut self, label: Option<&Ident>, span: Span) -> Result<()> {
+    let index = self.target_loop(label, span)?;
+    let skip = self.loops.len() - 1 - index;
+    self.emit(if skip == 0 {
+      Inst::Continue
+    } else {
+      Inst::ContinueTo(skip)
+    });
+    Ok(())
+  }
+
   pub(super) fn loop_expression(
     &mut self,
-    name: &Ident,
+    head: &LoopHead,
     block: &Block,
     hint: Hint<'_>,
   ) -> Result<Value> {
-    if let Some((path, fields)) = self.loop_record(name, block) {
+    if let Some((path, fields)) = self.loop_record(head, block) {
       return self.record(&path, &fields, None, hint.known());
     }
     let inferred = if matches!(hint, Hint::Value(None)) {
-      related::Preview::new(self).loop_context(block)
+      related::Preview::new(self).loop_context(head, block)
     } else {
       None
     };
     let output = LoopOutput::new(self.new_reg(), hint.or(inferred.as_ref()));
     let (output, body) = self.loop_body(Some(output), |b| {
+      b.name_loop(head.label());
       b.block(block, Hint::Value(Some(&Ty::Unit)), false)
     });
     body?;
@@ -80,15 +125,24 @@ impl Builder<'_, '_> {
     })
   }
 
-  pub(super) fn break_loop(&mut self, expr: Option<&Expr>, span: Span) -> Result<()> {
-    let Some(target) = self.loops.last().cloned() else {
-      return Err(span.error("loop control outside a loop"));
+  pub(super) fn break_loop(
+    &mut self,
+    label: Option<&Ident>,
+    expr: Option<&Expr>,
+    span: Span,
+  ) -> Result<()> {
+    let index = self.target_loop(label, span)?;
+    let skip = self.loops.len() - 1 - index;
+    let branch = if skip == 0 {
+      Inst::Break
+    } else {
+      Inst::BreakTo(skip)
     };
-    let Some(target) = target else {
+    let Some(target) = self.loops[index].output.clone() else {
       if let Some(e) = expr {
         return Err(e.span.error("a break value requires a `loop` expression"));
       }
-      self.emit(Inst::Break);
+      self.emit(branch);
       return Ok(());
     };
 
@@ -104,7 +158,7 @@ impl Builder<'_, '_> {
 
     // The operand may itself contain a break for this loop. Read the
     // current result type again before committing the outer value.
-    let output = self.loops.last_mut().unwrap().as_mut().unwrap();
+    let output = self.loops[index].output.as_mut().unwrap();
     if !output.reached {
       output.ty = Some(Rc::new(value.ty.clone()));
       output.inputs = None;
@@ -113,7 +167,7 @@ impl Builder<'_, '_> {
     let ty = output.ty.clone();
     let value = self.coerce(value, ty.as_deref(), span)?;
     self.emit(Inst::Set(target.reg, Op::Copy(value.reg)));
-    self.emit(Inst::Break);
+    self.emit(branch);
     Ok(())
   }
 
@@ -121,9 +175,12 @@ impl Builder<'_, '_> {
   // single-shorthand constructors. Explicit fields parse as records.
   pub(super) fn loop_record(
     &self,
-    name: &Ident,
+    head: &LoopHead,
     block: &Block,
   ) -> Option<(TypePath, Vec<(Ident, Expr)>)> {
+    let LoopHead::Word(name) = head else {
+      return None;
+    };
     if !block.stmts.is_empty() || !matches!(self.env.lookup_type(name), Some(Ty::Struct(..))) {
       return None;
     }

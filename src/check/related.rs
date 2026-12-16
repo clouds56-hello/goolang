@@ -170,7 +170,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       && block.stmts.last().is_some_and(|last| {
         matches!(
           last.value,
-          StmtKind::Return(_) | StmtKind::Break(_) | StmtKind::Continue
+          StmtKind::Return(_) | StmtKind::Break(..) | StmtKind::Continue(_)
         )
       })
     {
@@ -240,11 +240,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         args.into_iter().next()?
       }
       E::Block(block) => self.block(block, locals)?,
-      E::Loop(name, block) => {
-        if let Some((path, fields)) = self.builder.loop_record(name, block) {
+      E::Loop(head, block) => {
+        if let Some((path, fields)) = self.builder.loop_record(head, block) {
           self.record(&path, &fields, None, locals)?
         } else {
-          self.loop_values(block, locals, Self::scoped_expr)?.0
+          self.loop_values(head, block, locals, Self::scoped_expr)?.0
         }
       }
       E::List(items) if items.is_empty() => Ty::list(Ty::Never),
