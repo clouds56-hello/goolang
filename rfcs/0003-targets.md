@@ -13,7 +13,7 @@ The same package should work as a portable WebAssembly module and a Python bytec
 pub fn quotient(n: i32, d: i32) -> i32 { n / d }
 
 fn main() {
-    println(quotient(-7, 3));
+  println(quotient(-7, 3));
 }
 ```
 

@@ -6,293 +6,292 @@ mod data;
 mod patterns;
 
 use crate::{
-    Diagnostic, Package, Span,
-    ir::{Code, Function, Inst, Op, Program, Reg},
-    resolve::{Constant, Environment, resolve},
-    syntax::*,
-    types::Ty,
+  Diagnostic, Package, Span,
+  ir::{Code, Function, Inst, Op, Program, Reg},
+  resolve::{Constant, Environment, resolve},
+  syntax::*,
+  types::Ty,
 };
 use std::collections::BTreeMap;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 
 impl Package {
-    pub fn check(&self) -> Result<Program> {
-        check(&self.parse()?)
-    }
+  pub fn check(&self) -> Result<Program> {
+    check(&self.parse()?)
+  }
 }
 
 pub fn check(module: &Module) -> Result<Program> {
-    let env = resolve(module)?;
-    let mut functions = Vec::new();
-    let mut lifted = Vec::new();
-    for sig in &env.functions {
-        let mut b = Builder::new(&env, &mut lifted, sig.generics, Some(sig.result.clone()));
-        for (name, ty) in sig.bindings.iter().zip(&sig.params) {
-            b.param(name, ty.clone());
-        }
-        let value = b.block(sig.body, Some(&sig.result))?;
-        if value.ty != Ty::Never {
-            b.emit(Inst::Return(value.reg));
-        }
-        functions.push(Function {
-            name: sig.name.value.clone(),
-            span: sig.name.span,
-            public: sig.public,
-            params: sig.params.clone(),
-            result: sig.result.clone(),
-            locals: b.next,
-            body: b.code,
-        });
+  let env = resolve(module)?;
+  let mut functions = Vec::new();
+  let mut lifted = Vec::new();
+  for sig in &env.functions {
+    let mut b = Builder::new(&env, &mut lifted, sig.generics, Some(sig.result.clone()));
+    for (name, ty) in sig.bindings.iter().zip(&sig.params) {
+      b.param(name, ty.clone());
     }
-    functions.extend(lifted);
-    Ok(crate::link::link(Program {
-        functions,
-        entry: env.entry,
-    }))
+    let value = b.block(sig.body, Some(&sig.result))?;
+    if value.ty != Ty::Never {
+      b.emit(Inst::Return(value.reg));
+    }
+    functions.push(Function {
+      name: sig.name.value.clone(),
+      span: sig.name.span,
+      public: sig.public,
+      params: sig.params.clone(),
+      result: sig.result.clone(),
+      locals: b.next,
+      body: b.code,
+    });
+  }
+  functions.extend(lifted);
+  Ok(crate::link::link(Program {
+    functions,
+    entry: env.entry,
+  }))
 }
 
 #[derive(Clone, Debug)]
 struct Value {
-    reg: Reg,
-    ty: Ty,
+  reg: Reg,
+  ty: Ty,
 }
 
 impl Value {
-    fn never() -> Self {
-        // Diverging paths have no result and never read this register.
-        Self {
-            reg: 0,
-            ty: Ty::Never,
-        }
+  fn never() -> Self {
+    // Diverging paths have no result and never read this register.
+    Self {
+      reg: 0,
+      ty: Ty::Never,
     }
+  }
 }
 
 #[derive(Clone)]
 struct Binding {
-    value: Value,
-    mutable: bool,
+  value: Value,
+  mutable: bool,
 }
 
 struct Builder<'p, 'a> {
+  env: &'p Environment<'a>,
+  lifted: &'p mut Vec<Function>,
+  generics: &'a [Ident],
+  ret: Option<Ty>,
+  vars: BTreeMap<String, Binding>,
+  next: Reg,
+  loops: usize,
+  code: Code,
+}
+
+impl<'p, 'a> Builder<'p, 'a> {
+  fn new(
     env: &'p Environment<'a>,
     lifted: &'p mut Vec<Function>,
     generics: &'a [Ident],
     ret: Option<Ty>,
-    vars: BTreeMap<String, Binding>,
-    next: Reg,
-    loops: usize,
-    code: Code,
-}
+  ) -> Self {
+    Self {
+      env,
+      lifted,
+      generics,
+      ret,
+      vars: BTreeMap::new(),
+      next: 1,
+      loops: 0,
+      code: vec![],
+    }
+  }
 
-impl<'p, 'a> Builder<'p, 'a> {
-    fn new(
-        env: &'p Environment<'a>,
-        lifted: &'p mut Vec<Function>,
-        generics: &'a [Ident],
-        ret: Option<Ty>,
-    ) -> Self {
-        Self {
-            env,
-            lifted,
-            generics,
-            ret,
-            vars: BTreeMap::new(),
-            next: 1,
-            loops: 0,
-            code: vec![],
+  fn new_reg(&mut self) -> Reg {
+    let reg = self.next;
+    self.next += 1;
+    reg
+  }
+
+  fn emit(&mut self, inst: Inst) {
+    self.code.push(inst);
+  }
+
+  fn op(&mut self, op: Op) -> Reg {
+    let reg = self.new_reg();
+    self.emit(Inst::Set(reg, op));
+    reg
+  }
+
+  fn value(&mut self, ty: Ty, op: Op) -> Value {
+    Value {
+      reg: self.op(op),
+      ty,
+    }
+  }
+
+  fn unit(&mut self) -> Value {
+    self.value(Ty::Unit, Op::Unit)
+  }
+
+  fn bind(&mut self, name: &Ident, value: Value, mutable: bool) {
+    if name.value != "_" {
+      self
+        .vars
+        .insert(name.value.clone(), Binding { value, mutable });
+    }
+  }
+
+  fn param(&mut self, name: &Ident, ty: Ty) {
+    let reg = self.new_reg();
+    self.bind(name, Value { reg, ty }, false);
+  }
+
+  /// Emit into a nested code sequence, restoring lexical bindings afterwards.
+  fn region<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<(Code, T)> {
+    let parent = std::mem::take(&mut self.code);
+    let vars = self.vars.clone();
+    let result = f(self)?;
+    self.vars = vars;
+    Ok((std::mem::replace(&mut self.code, parent), result))
+  }
+
+  fn ty(&self, ty: &Type) -> Result<Ty> {
+    self.env.ty(ty, self.generics)
+  }
+
+  fn coerce(&mut self, value: Value, expected: Option<&Ty>, span: Span) -> Result<Value> {
+    let Some(target) = expected else {
+      return Ok(value);
+    };
+    if value.ty == *target || value.ty == Ty::Never {
+      return Ok(value);
+    }
+    if let Ty::Union(members) = target
+      && let Some(tag) = members.iter().position(|t| *t == value.ty)
+    {
+      let tag = self.op(Op::Int(tag as i32));
+      return Ok(self.value(target.clone(), Op::Pack(vec![tag, value.reg])));
+    }
+    Err(span.error(format!("expected {target}, found {}", value.ty)))
+  }
+
+  fn read(&mut self, ident: &Ident) -> Result<Value> {
+    let name = &ident.value;
+    if let Some(binding) = self.vars.get(name).cloned() {
+      // Copy mutable reads before evaluating any later operands.
+      if binding.mutable {
+        return Ok(self.value(binding.value.ty, Op::Copy(binding.value.reg)));
+      }
+      return Ok(binding.value);
+    }
+    if let Some(value) = self.env.constants.get(name) {
+      return Ok(match value {
+        Constant::Int(n) => self.value(Ty::I32, Op::Int(*n)),
+        Constant::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
+        Constant::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
+      });
+    }
+    if let Some(ids) = self.env.by_name.get(name) {
+      let sig = &self.env.functions[ids[0]];
+      if ids.len() != 1 || !sig.generics.is_empty() {
+        return Err(
+          ident
+            .span
+            .error("use a direct call for an overloaded or generic function"),
+        );
+      }
+      let ty = Ty::function(sig.params.clone(), sig.result.clone());
+      return Ok(self.value(ty, Op::Closure(ids[0], vec![])));
+    }
+    Err(ident.span.error(format!("unknown name `{name}`")))
+  }
+
+  fn expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Result<Value> {
+    use ExprKind as E;
+    let span = expr.span;
+    let value = match &expr.value {
+      E::Int(n) => self.value(
+        Ty::I32,
+        Op::Int(i32::try_from(*n).map_err(|_| span.error("integer outside the i32 range"))?),
+      ),
+      E::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
+      E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
+      E::Var(ident) => self.read(ident)?,
+      E::Block(block) => self.block(block, expected)?,
+      E::Unary(Unary::Neg, e) if matches!(e.value, E::Int(2147483648)) => {
+        self.value(Ty::I32, Op::Int(i32::MIN))
+      }
+      E::Unary(op, e) => {
+        let ty = if *op == Unary::Not { Ty::Bool } else { Ty::I32 };
+        let inner = self.expr(e, Some(&ty))?;
+        self.value(ty, Op::Unary(*op, inner.reg))
+      }
+      E::Binary(Binary::Pipe, lhs, rhs) => {
+        let value = self.expr(lhs, None)?;
+        if let E::Call(callee, args) = &rhs.value {
+          self.call(callee, args, Some(value), span)?
+        } else {
+          self.call(rhs, &[], Some(value), span)?
         }
-    }
-
-    fn new_reg(&mut self) -> Reg {
-        let reg = self.next;
-        self.next += 1;
-        reg
-    }
-
-    fn emit(&mut self, inst: Inst) {
-        self.code.push(inst);
-    }
-
-    fn op(&mut self, op: Op) -> Reg {
-        let reg = self.new_reg();
-        self.emit(Inst::Set(reg, op));
-        reg
-    }
-
-    fn value(&mut self, ty: Ty, op: Op) -> Value {
-        Value {
-            reg: self.op(op),
-            ty,
+      }
+      E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs)?,
+      E::Binary(op, lhs, rhs) => {
+        let a = self.expr(lhs, None)?;
+        let b = self.expr(rhs, None)?;
+        self.binary(*op, a, b, span)?
+      }
+      E::Call(callee, args) => {
+        if let E::Variant(name, variant) = &callee.value {
+          self.variant(name, variant, args, expected, span)?
+        } else {
+          self.call(callee, args, None, span)?
         }
-    }
-
-    fn unit(&mut self) -> Value {
-        self.value(Ty::Unit, Op::Unit)
-    }
-
-    fn bind(&mut self, name: &Ident, value: Value, mutable: bool) {
-        if name.value != "_" {
-            self.vars
-                .insert(name.value.clone(), Binding { value, mutable });
+      }
+      E::Lambda(params, body) => self.lambda(params, body, expected, span)?,
+      E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), expected)?,
+      E::Match(subject, arms) => self.match_expr(subject, arms, expected)?,
+      E::Is(e, ty) => self.is_type(e, ty)?.0,
+      E::Try(inner) => self.propagate(inner, span)?,
+      E::Variant(name, variant) => self.variant(name, variant, &[], expected, span)?,
+      E::Record(name, fields) => self.record(name, fields, expected)?,
+      E::Tuple(fields) => self.tuple(fields, expected)?,
+      E::List(items) => self.list(items, expected, span)?,
+      E::Field(base, name) => self.field(base, name)?,
+      E::Index(base, index) => {
+        let value = self.expr(base, None)?;
+        let i = self.expr(index, Some(&Ty::I32))?;
+        match value.ty {
+          Ty::List(elem) => self.value(*elem, Op::Index(value.reg, i.reg)),
+          Ty::Str => self.value(Ty::Str, Op::StrIndex(value.reg, i.reg)),
+          ty => return Err(base.span.error(format!("cannot index {ty}"))),
         }
-    }
+      }
+    };
+    self.coerce(value, expected, span)
+  }
 
-    fn param(&mut self, name: &Ident, ty: Ty) {
-        let reg = self.new_reg();
-        self.bind(name, Value { reg, ty }, false);
+  fn binary(&mut self, op: Binary, a: Value, b: Value, span: Span) -> Result<Value> {
+    use Binary::*;
+    let invalid = || {
+      span.error(format!(
+        "invalid operands for {op:?}: {} and {}",
+        a.ty, b.ty
+      ))
+    };
+    if a.ty != b.ty {
+      return Err(invalid());
     }
-
-    /// Emit into a nested code sequence, restoring lexical bindings afterwards.
-    fn region<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<(Code, T)> {
-        let parent = std::mem::take(&mut self.code);
-        let vars = self.vars.clone();
-        let result = f(self)?;
-        self.vars = vars;
-        Ok((std::mem::replace(&mut self.code, parent), result))
-    }
-
-    fn ty(&self, ty: &Type) -> Result<Ty> {
-        self.env.ty(ty, self.generics)
-    }
-
-    fn coerce(&mut self, value: Value, expected: Option<&Ty>, span: Span) -> Result<Value> {
-        let Some(target) = expected else {
-            return Ok(value);
-        };
-        if value.ty == *target || value.ty == Ty::Never {
-            return Ok(value);
+    let ty = match (op, &a.ty) {
+      (Add, Ty::Str) => return Ok(self.value(Ty::Str, Op::Concat(a.reg, b.reg))),
+      (Eq | Ne, Ty::Str) => {
+        let eq = self.value(Ty::Bool, Op::StrEqual(a.reg, b.reg));
+        if op == Eq {
+          return Ok(eq);
         }
-        if let Ty::Union(members) = target
-            && let Some(tag) = members.iter().position(|t| *t == value.ty)
-        {
-            let tag = self.op(Op::Int(tag as i32));
-            return Ok(self.value(target.clone(), Op::Pack(vec![tag, value.reg])));
-        }
-        Err(span.error(format!("expected {target}, found {}", value.ty)))
-    }
-
-    fn read(&mut self, ident: &Ident) -> Result<Value> {
-        let name = &ident.value;
-        if let Some(binding) = self.vars.get(name).cloned() {
-            // Copy mutable reads before evaluating any later operands.
-            if binding.mutable {
-                return Ok(self.value(binding.value.ty, Op::Copy(binding.value.reg)));
-            }
-            return Ok(binding.value);
-        }
-        if let Some(value) = self.env.constants.get(name) {
-            return Ok(match value {
-                Constant::Int(n) => self.value(Ty::I32, Op::Int(*n)),
-                Constant::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
-                Constant::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
-            });
-        }
-        if let Some(ids) = self.env.by_name.get(name) {
-            let sig = &self.env.functions[ids[0]];
-            if ids.len() != 1 || !sig.generics.is_empty() {
-                return Err(ident
-                    .span
-                    .error("use a direct call for an overloaded or generic function"));
-            }
-            let ty = Ty::function(sig.params.clone(), sig.result.clone());
-            return Ok(self.value(ty, Op::Closure(ids[0], vec![])));
-        }
-        Err(ident.span.error(format!("unknown name `{name}`")))
-    }
-
-    fn expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Result<Value> {
-        use ExprKind as E;
-        let span = expr.span;
-        let value = match &expr.value {
-            E::Int(n) => self.value(
-                Ty::I32,
-                Op::Int(
-                    i32::try_from(*n).map_err(|_| span.error("integer outside the i32 range"))?,
-                ),
-            ),
-            E::Bool(b) => self.value(Ty::Bool, Op::Bool(*b)),
-            E::Str(s) => self.value(Ty::Str, Op::Str(s.clone())),
-            E::Var(ident) => self.read(ident)?,
-            E::Block(block) => self.block(block, expected)?,
-            E::Unary(Unary::Neg, e) if matches!(e.value, E::Int(2147483648)) => {
-                self.value(Ty::I32, Op::Int(i32::MIN))
-            }
-            E::Unary(op, e) => {
-                let ty = if *op == Unary::Not { Ty::Bool } else { Ty::I32 };
-                let inner = self.expr(e, Some(&ty))?;
-                self.value(ty, Op::Unary(*op, inner.reg))
-            }
-            E::Binary(Binary::Pipe, lhs, rhs) => {
-                let value = self.expr(lhs, None)?;
-                if let E::Call(callee, args) = &rhs.value {
-                    self.call(callee, args, Some(value), span)?
-                } else {
-                    self.call(rhs, &[], Some(value), span)?
-                }
-            }
-            E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => {
-                self.short_circuit(*op, lhs, rhs)?
-            }
-            E::Binary(op, lhs, rhs) => {
-                let a = self.expr(lhs, None)?;
-                let b = self.expr(rhs, None)?;
-                self.binary(*op, a, b, span)?
-            }
-            E::Call(callee, args) => {
-                if let E::Variant(name, variant) = &callee.value {
-                    self.variant(name, variant, args, expected, span)?
-                } else {
-                    self.call(callee, args, None, span)?
-                }
-            }
-            E::Lambda(params, body) => self.lambda(params, body, expected, span)?,
-            E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), expected)?,
-            E::Match(subject, arms) => self.match_expr(subject, arms, expected)?,
-            E::Is(e, ty) => self.is_type(e, ty)?.0,
-            E::Try(inner) => self.propagate(inner, span)?,
-            E::Variant(name, variant) => self.variant(name, variant, &[], expected, span)?,
-            E::Record(name, fields) => self.record(name, fields, expected)?,
-            E::Tuple(fields) => self.tuple(fields, expected)?,
-            E::List(items) => self.list(items, expected, span)?,
-            E::Field(base, name) => self.field(base, name)?,
-            E::Index(base, index) => {
-                let value = self.expr(base, None)?;
-                let i = self.expr(index, Some(&Ty::I32))?;
-                match value.ty {
-                    Ty::List(elem) => self.value(*elem, Op::Index(value.reg, i.reg)),
-                    Ty::Str => self.value(Ty::Str, Op::StrIndex(value.reg, i.reg)),
-                    ty => return Err(base.span.error(format!("cannot index {ty}"))),
-                }
-            }
-        };
-        self.coerce(value, expected, span)
-    }
-
-    fn binary(&mut self, op: Binary, a: Value, b: Value, span: Span) -> Result<Value> {
-        use Binary::*;
-        let invalid = || {
-            span.error(format!(
-                "invalid operands for {op:?}: {} and {}",
-                a.ty, b.ty
-            ))
-        };
-        if a.ty != b.ty {
-            return Err(invalid());
-        }
-        let ty = match (op, &a.ty) {
-            (Add, Ty::Str) => return Ok(self.value(Ty::Str, Op::Concat(a.reg, b.reg))),
-            (Eq | Ne, Ty::Str) => {
-                let eq = self.value(Ty::Bool, Op::StrEqual(a.reg, b.reg));
-                if op == Eq {
-                    return Ok(eq);
-                }
-                return Ok(self.value(Ty::Bool, Op::Unary(Unary::Not, eq.reg)));
-            }
-            (Eq | Ne, Ty::Bool | Ty::I32) | (Lt | Le | Gt | Ge, Ty::I32) => Ty::Bool,
-            (Add | Sub | Mul | Div | Rem | BitAnd | BitOr | BitXor | Shl | Shr, Ty::I32) => Ty::I32,
-            _ => return Err(invalid()),
-        };
-        Ok(self.value(ty, Op::Binary(op, a.reg, b.reg)))
-    }
+        return Ok(self.value(Ty::Bool, Op::Unary(Unary::Not, eq.reg)));
+      }
+      (Eq | Ne, Ty::Bool | Ty::I32) | (Lt | Le | Gt | Ge, Ty::I32) => Ty::Bool,
+      (Add | Sub | Mul | Div | Rem | BitAnd | BitOr | BitXor | Shl | Shr, Ty::I32) => Ty::I32,
+      _ => return Err(invalid()),
+    };
+    Ok(self.value(ty, Op::Binary(op, a.reg, b.reg)))
+  }
 }

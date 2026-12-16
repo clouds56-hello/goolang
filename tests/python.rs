@@ -3,43 +3,43 @@ use std::{fs, process::Command};
 use tempfile::tempdir;
 
 fn compile(src: &str) -> Vec<u8> {
-    let pkg = Package::single(src);
-    let program = pkg
-        .check()
-        .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));
-    python::emit(&program).unwrap()
+  let pkg = Package::single(src);
+  let program = pkg
+    .check()
+    .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));
+  python::emit(&program).unwrap()
 }
 
 #[test]
 fn standalone_bytecode_and_sourceless_import() {
-    let src = r#"
-        fn main() {
-            let label = "total 🌎";
-            let delta = 2;
-            let v = [1, 2, 3] |> map(x => square(x) + delta) |> sum;
-            println(label, v, square(-3));
-        }
-        pub fn square(n: i32) -> i32 { n * n }
-        pub fn len(n: i32) -> i32 { n - 1 }
-        pub fn first(text: str) -> str { text[0] }
-        fn private() -> i32 { 42 }
-    "#;
-    let temp = tempdir().unwrap();
-    let data = compile(src);
-    assert_eq!(data, compile(src), "bytecode should be reproducible");
-    fs::write(temp.path().join("calc.pyc"), data).unwrap();
-    let run = Command::new(python::interpreter())
-        .current_dir(temp.path())
-        .args(["-I", "-S", "calc.pyc"])
-        .output()
-        .unwrap();
-    assert!(
-        run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&run.stderr)
-    );
-    assert_eq!(String::from_utf8(run.stdout).unwrap(), "total 🌎 20 9\n");
-    let import = Command::new(python::interpreter()).current_dir(temp.path()).args(["-I", "-S", "-c", r#"
+  let src = r#"
+    fn main() {
+      let label = "total 🌎";
+      let delta = 2;
+      let v = [1, 2, 3] |> map(x => square(x) + delta) |> sum;
+      println(label, v, square(-3));
+    }
+    pub fn square(n: i32) -> i32 { n * n }
+    pub fn len(n: i32) -> i32 { n - 1 }
+    pub fn first(text: str) -> str { text[0] }
+    fn private() -> i32 { 42 }
+  "#;
+  let temp = tempdir().unwrap();
+  let data = compile(src);
+  assert_eq!(data, compile(src), "bytecode should be reproducible");
+  fs::write(temp.path().join("calc.pyc"), data).unwrap();
+  let run = Command::new(python::interpreter())
+    .current_dir(temp.path())
+    .args(["-I", "-S", "calc.pyc"])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+  assert_eq!(String::from_utf8(run.stdout).unwrap(), "total 🌎 20 9\n");
+  let import = Command::new(python::interpreter()).current_dir(temp.path()).args(["-I", "-S", "-c", r#"
 import dis, importlib.util, marshal, types
 data = open("calc.pyc", "rb").read()
 assert data[:4] == importlib.util.MAGIC_NUMBER
@@ -47,10 +47,10 @@ assert data[4:8] == b'\x01\0\0\0'
 code = marshal.loads(data[16:])
 assert isinstance(code, types.CodeType)
 def instructions(code):
-    yield from dis.get_instructions(code)
-    for nested in code.co_consts:
-        if isinstance(nested, types.CodeType):
-            yield from instructions(nested)
+  yield from dis.get_instructions(code)
+  for nested in code.co_consts:
+    if isinstance(nested, types.CodeType):
+      yield from instructions(nested)
 assert any(i.opname in ('BINARY_OP', 'BINARY_MULTIPLY') and i.argrepr in ('*', '') for i in instructions(code))
 spec = importlib.util.spec_from_file_location('calc', 'calc.pyc')
 calc = importlib.util.module_from_spec(spec)
@@ -61,50 +61,50 @@ assert calc.square(65536) == 0
 assert calc.len(10) == 9
 assert calc.first('🐈!') == '🐈'
 try:
-    calc.square(True)
+  calc.square(True)
 except TypeError:
-    pass
+  pass
 else:
-    raise AssertionError("expected host argument validation")
+  raise AssertionError("expected host argument validation")
 "#]).output().unwrap();
-    assert!(
-        import.status.success(),
-        "{}",
-        String::from_utf8_lossy(&import.stderr)
-    );
-    assert!(import.stdout.is_empty(), "import must not run main");
+  assert!(
+    import.status.success(),
+    "{}",
+    String::from_utf8_lossy(&import.stderr)
+  );
+  assert!(import.stdout.is_empty(), "import must not run main");
 }
 
 #[test]
 fn direct_bytecode_runs_rfc_examples() {
-    let temp = tempdir().unwrap();
-    for (doc, expected) in [
-        (
-            include_str!("../rfcs/0001-package-compilation.md"),
-            "true\n",
-        ),
-        (include_str!("../rfcs/0002-language-core.md"), "15\n"),
-        (include_str!("../rfcs/0003-targets.md"), "-2\n"),
-        (include_str!("../rfcs/0004-generic-data.md"), "21\n"),
-    ] {
-        let src = doc
-            .split("```rust\n")
-            .skip(1)
-            .map(|s| s.split("```").next().unwrap())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let path = temp.path().join("test.pyc");
-        fs::write(&path, compile(&src)).unwrap();
-        let output = Command::new(python::interpreter())
-            .args(["-I", "-S"])
-            .arg(path)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
-    }
+  let temp = tempdir().unwrap();
+  for (doc, expected) in [
+    (
+      include_str!("../rfcs/0001-package-compilation.md"),
+      "true\n",
+    ),
+    (include_str!("../rfcs/0002-language-core.md"), "15\n"),
+    (include_str!("../rfcs/0003-targets.md"), "-2\n"),
+    (include_str!("../rfcs/0004-generic-data.md"), "21\n"),
+  ] {
+    let src = doc
+      .split("```rust\n")
+      .skip(1)
+      .map(|s| s.split("```").next().unwrap())
+      .collect::<Vec<_>>()
+      .join("\n");
+    let path = temp.path().join("test.pyc");
+    fs::write(&path, compile(&src)).unwrap();
+    let output = Command::new(python::interpreter())
+      .args(["-I", "-S"])
+      .arg(path)
+      .output()
+      .unwrap();
+    assert!(
+      output.status.success(),
+      "{}",
+      String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+  }
 }

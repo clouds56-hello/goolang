@@ -10,228 +10,228 @@ const LIMIT: i32 = (MAX_PAGES * 65536) as i32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Helper {
-    Alloc,
-    Write,
-    ToStr,
-    Equal,
-    Concat,
-    Width,
-    Scalar,
-    StrLength,
-    StrIndex,
-    List,
-    Index,
-    Push,
+  Alloc,
+  Write,
+  ToStr,
+  Equal,
+  Concat,
+  Width,
+  Scalar,
+  StrLength,
+  StrIndex,
+  List,
+  Index,
+  Push,
 }
 
 impl Helper {
-    pub fn arity(self) -> usize {
-        match self {
-            Self::Equal | Self::Concat | Self::StrIndex | Self::Index | Self::Push => 2,
-            _ => 1,
-        }
+  pub fn arity(self) -> usize {
+    match self {
+      Self::Equal | Self::Concat | Self::StrIndex | Self::Index | Self::Push => 2,
+      _ => 1,
     }
+  }
 
-    pub fn returns(self) -> bool {
-        !matches!(self, Self::Write | Self::Push)
-    }
+  pub fn returns(self) -> bool {
+    !matches!(self, Self::Write | Self::Push)
+  }
 
-    pub fn body(self, ids: &BTreeMap<Self, u32>) -> Function {
-        let locals = match self {
-            Self::Alloc | Self::Equal | Self::Scalar | Self::StrIndex => 2,
-            Self::List => 1,
-            Self::Write | Self::Concat | Self::StrLength => 3,
-            Self::ToStr => 4,
-            Self::Width | Self::Index | Self::Push => 0,
-        };
-        let mut body = Function::new([(locals, I32)]);
-        let out = &mut body.instructions();
-        let alloc = ids[&Self::Alloc];
-        match self {
-            Self::Alloc => allocate(out),
-            Self::Write => write(out),
-            Self::ToStr => to_str(out, alloc),
-            Self::Equal => equal(out),
-            Self::Concat => concat(out, alloc),
-            Self::Width => width(out),
-            Self::StrLength => str_length(out, ids[&Self::Width]),
-            Self::Scalar => scalar(out, ids[&Self::Width], alloc),
-            Self::StrIndex => str_index(out, ids[&Self::Width], ids[&Self::Scalar]),
-            Self::List => list(out, alloc),
-            Self::Index => index(out),
-            Self::Push => push(out),
-        }
-        out.end();
-        body
+  pub fn body(self, ids: &BTreeMap<Self, u32>) -> Function {
+    let locals = match self {
+      Self::Alloc | Self::Equal | Self::Scalar | Self::StrIndex => 2,
+      Self::List => 1,
+      Self::Write | Self::Concat | Self::StrLength => 3,
+      Self::ToStr => 4,
+      Self::Width | Self::Index | Self::Push => 0,
+    };
+    let mut body = Function::new([(locals, I32)]);
+    let out = &mut body.instructions();
+    let alloc = ids[&Self::Alloc];
+    match self {
+      Self::Alloc => allocate(out),
+      Self::Write => write(out),
+      Self::ToStr => to_str(out, alloc),
+      Self::Equal => equal(out),
+      Self::Concat => concat(out, alloc),
+      Self::Width => width(out),
+      Self::StrLength => str_length(out, ids[&Self::Width]),
+      Self::Scalar => scalar(out, ids[&Self::Width], alloc),
+      Self::StrIndex => str_index(out, ids[&Self::Width], ids[&Self::Scalar]),
+      Self::List => list(out, alloc),
+      Self::Index => index(out),
+      Self::Push => push(out),
     }
+    out.end();
+    body
+  }
 }
 
 // Keep instruction groups aligned with the control structure of each routine.
 
 #[rustfmt::skip]
 fn allocate(w: &mut InstructionSink<'_>) {
-    // 0 byte count, 1 aligned end, 2 additional pages. The comparison
-    // against remaining space happens before rounding or adding to the top.
-    w.local_get(0).i32_const(LIMIT).global_get(0).i32_sub().i32_gt_u()
-        .if_(Empty).unreachable().end();
-    w.global_get(0).local_get(0).i32_add()
-        .i32_const(3).i32_add().i32_const(-4).i32_and().local_set(1);
-    w.local_get(1).i32_const(65535).i32_add().i32_const(16).i32_shr_u()
-        .memory_size(0).i32_sub().local_tee(2).i32_const(0).i32_gt_s()
-        .if_(Empty)
-            .local_get(2).memory_grow(0).i32_const(-1).i32_eq()
-            .if_(Empty).unreachable().end()
-        .end();
-    w.global_get(0).local_get(1).global_set(0);
+  // 0 byte count, 1 aligned end, 2 additional pages. The comparison
+  // against remaining space happens before rounding or adding to the top.
+  w.local_get(0).i32_const(LIMIT).global_get(0).i32_sub().i32_gt_u()
+    .if_(Empty).unreachable().end();
+  w.global_get(0).local_get(0).i32_add()
+    .i32_const(3).i32_add().i32_const(-4).i32_and().local_set(1);
+  w.local_get(1).i32_const(65535).i32_add().i32_const(16).i32_shr_u()
+    .memory_size(0).i32_sub().local_tee(2).i32_const(0).i32_gt_s()
+    .if_(Empty)
+      .local_get(2).memory_grow(0).i32_const(-1).i32_eq()
+      .if_(Empty).unreachable().end()
+    .end();
+  w.global_get(0).local_get(1).global_set(0);
 }
 
 #[rustfmt::skip]
 fn write(w: &mut InstructionSink<'_>) {
-    // 0 string, 1 cursor, 2 remaining, 3 written. Addresses 0..12 hold
-    // one WASI iovec and the count returned by fd_write (function 0).
-    w.local_get(0).i32_const(4).i32_add().local_set(1);
-    w.local_get(0).i32_load(WORD).local_set(2);
-    w.block(Empty).loop_(Empty)
-        .local_get(2).i32_eqz().br_if(1)
-        .i32_const(0).local_get(1).i32_store(WORD)
-        .i32_const(4).local_get(2).i32_store(WORD)
-        .i32_const(1).i32_const(0).i32_const(1).i32_const(8).call(0)
-        .if_(Empty).unreachable().end()
-        .i32_const(8).i32_load(WORD).local_tee(3).i32_eqz()
-        .local_get(3).local_get(2).i32_gt_u().i32_or()
-        .if_(Empty).unreachable().end()
-        .local_get(1).local_get(3).i32_add().local_set(1)
-        .local_get(2).local_get(3).i32_sub().local_set(2)
-        .br(0)
-    .end().end();
+  // 0 string, 1 cursor, 2 remaining, 3 written. Addresses 0..12 hold
+  // one WASI iovec and the count returned by fd_write (function 0).
+  w.local_get(0).i32_const(4).i32_add().local_set(1);
+  w.local_get(0).i32_load(WORD).local_set(2);
+  w.block(Empty).loop_(Empty)
+    .local_get(2).i32_eqz().br_if(1)
+    .i32_const(0).local_get(1).i32_store(WORD)
+    .i32_const(4).local_get(2).i32_store(WORD)
+    .i32_const(1).i32_const(0).i32_const(1).i32_const(8).call(0)
+    .if_(Empty).unreachable().end()
+    .i32_const(8).i32_load(WORD).local_tee(3).i32_eqz()
+    .local_get(3).local_get(2).i32_gt_u().i32_or()
+    .if_(Empty).unreachable().end()
+    .local_get(1).local_get(3).i32_add().local_set(1)
+    .local_get(2).local_get(3).i32_sub().local_set(2)
+    .br(0)
+  .end().end();
 }
 
 #[rustfmt::skip]
 fn to_str(w: &mut InstructionSink<'_>, alloc: u32) {
-    // 0 signed input, 1 magnitude, 2 cursor, 3 length, 4 result.
-    // Build backwards in scratch space 16..32. Unsigned division also
-    // handles the magnitude of i32::MIN without an overflow trap.
-    w.local_get(0).local_set(1);
-    w.local_get(0).i32_const(0).i32_lt_s().if_(Empty)
-        .i32_const(0).local_get(0).i32_sub().local_set(1)
-    .end();
-    w.i32_const(32).local_set(2);
-    w.loop_(Empty)
-        .local_get(2).i32_const(1).i32_sub().local_tee(2)
-        .local_get(1).i32_const(10).i32_rem_u().i32_const(48).i32_add().i32_store8(BYTE)
-        .local_get(1).i32_const(10).i32_div_u().local_tee(1).br_if(0)
-    .end();
-    w.local_get(0).i32_const(0).i32_lt_s().if_(Empty)
-        .local_get(2).i32_const(1).i32_sub().local_tee(2).i32_const(45).i32_store8(BYTE)
-    .end();
-    w.i32_const(32).local_get(2).i32_sub().local_tee(3)
-        .i32_const(4).i32_add().call(alloc).local_tee(4)
-        .local_get(3).i32_store(WORD);
-    w.local_get(4).i32_const(4).i32_add().local_get(2).local_get(3).memory_copy(0, 0);
-    w.local_get(4);
+  // 0 signed input, 1 magnitude, 2 cursor, 3 length, 4 result.
+  // Build backwards in scratch space 16..32. Unsigned division also
+  // handles the magnitude of i32::MIN without an overflow trap.
+  w.local_get(0).local_set(1);
+  w.local_get(0).i32_const(0).i32_lt_s().if_(Empty)
+    .i32_const(0).local_get(0).i32_sub().local_set(1)
+  .end();
+  w.i32_const(32).local_set(2);
+  w.loop_(Empty)
+    .local_get(2).i32_const(1).i32_sub().local_tee(2)
+    .local_get(1).i32_const(10).i32_rem_u().i32_const(48).i32_add().i32_store8(BYTE)
+    .local_get(1).i32_const(10).i32_div_u().local_tee(1).br_if(0)
+  .end();
+  w.local_get(0).i32_const(0).i32_lt_s().if_(Empty)
+    .local_get(2).i32_const(1).i32_sub().local_tee(2).i32_const(45).i32_store8(BYTE)
+  .end();
+  w.i32_const(32).local_get(2).i32_sub().local_tee(3)
+    .i32_const(4).i32_add().call(alloc).local_tee(4)
+    .local_get(3).i32_store(WORD);
+  w.local_get(4).i32_const(4).i32_add().local_get(2).local_get(3).memory_copy(0, 0);
+  w.local_get(4);
 }
 
 #[rustfmt::skip]
 fn equal(w: &mut InstructionSink<'_>) {
-    // 0 lhs, 1 rhs, 2 byte length, 3 offset.
-    w.local_get(0).local_get(1).i32_eq().if_(Empty).i32_const(1).return_().end();
-    w.local_get(0).i32_load(WORD).local_tee(2).local_get(1).i32_load(WORD).i32_ne()
-        .if_(Empty).i32_const(0).return_().end();
-    let data = wasm_encoder::MemArg { offset: 4, ..BYTE };
-    w.block(Empty).loop_(Empty)
-        .local_get(3).local_get(2).i32_ge_u().br_if(1)
-        .local_get(0).local_get(3).i32_add().i32_load8_u(data)
-        .local_get(1).local_get(3).i32_add().i32_load8_u(data)
-        .i32_ne().if_(Empty).i32_const(0).return_().end()
-        .local_get(3).i32_const(1).i32_add().local_set(3).br(0)
-    .end().end();
-    w.i32_const(1);
+  // 0 lhs, 1 rhs, 2 byte length, 3 offset.
+  w.local_get(0).local_get(1).i32_eq().if_(Empty).i32_const(1).return_().end();
+  w.local_get(0).i32_load(WORD).local_tee(2).local_get(1).i32_load(WORD).i32_ne()
+    .if_(Empty).i32_const(0).return_().end();
+  let data = wasm_encoder::MemArg { offset: 4, ..BYTE };
+  w.block(Empty).loop_(Empty)
+    .local_get(3).local_get(2).i32_ge_u().br_if(1)
+    .local_get(0).local_get(3).i32_add().i32_load8_u(data)
+    .local_get(1).local_get(3).i32_add().i32_load8_u(data)
+    .i32_ne().if_(Empty).i32_const(0).return_().end()
+    .local_get(3).i32_const(1).i32_add().local_set(3).br(0)
+  .end().end();
+  w.i32_const(1);
 }
 
 #[rustfmt::skip]
 fn concat(w: &mut InstructionSink<'_>, alloc: u32) {
-    // 0 lhs, 1 rhs, 2 lhs length, 3 rhs length, 4 result.
-    w.local_get(0).i32_load(WORD).local_set(2);
-    w.local_get(1).i32_load(WORD).local_set(3);
-    w.local_get(2).local_get(3).i32_add().i32_const(4).i32_add().call(alloc).local_tee(4)
-        .local_get(2).local_get(3).i32_add().i32_store(WORD);
-    w.local_get(4).i32_const(4).i32_add()
-        .local_get(0).i32_const(4).i32_add().local_get(2).memory_copy(0, 0);
-    w.local_get(4).i32_const(4).i32_add().local_get(2).i32_add()
-        .local_get(1).i32_const(4).i32_add().local_get(3).memory_copy(0, 0);
-    w.local_get(4);
+  // 0 lhs, 1 rhs, 2 lhs length, 3 rhs length, 4 result.
+  w.local_get(0).i32_load(WORD).local_set(2);
+  w.local_get(1).i32_load(WORD).local_set(3);
+  w.local_get(2).local_get(3).i32_add().i32_const(4).i32_add().call(alloc).local_tee(4)
+    .local_get(2).local_get(3).i32_add().i32_store(WORD);
+  w.local_get(4).i32_const(4).i32_add()
+    .local_get(0).i32_const(4).i32_add().local_get(2).memory_copy(0, 0);
+  w.local_get(4).i32_const(4).i32_add().local_get(2).i32_add()
+    .local_get(1).i32_const(4).i32_add().local_get(3).memory_copy(0, 0);
+  w.local_get(4);
 }
 
 #[rustfmt::skip]
 fn width(w: &mut InstructionSink<'_>) {
-    // Byte width of the scalar at the supplied address in valid UTF-8.
-    w.local_get(0).i32_load8_u(BYTE).local_set(0);
-    w.i32_const(1);
-    for lead in [0xc0, 0xe0, 0xf0] {
-        w.local_get(0).i32_const(lead).i32_ge_u().i32_add();
-    }
+  // Byte width of the scalar at the supplied address in valid UTF-8.
+  w.local_get(0).i32_load8_u(BYTE).local_set(0);
+  w.i32_const(1);
+  for lead in [0xc0, 0xe0, 0xf0] {
+    w.local_get(0).i32_const(lead).i32_ge_u().i32_add();
+  }
 }
 
 #[rustfmt::skip]
 fn str_length(w: &mut InstructionSink<'_>, width: u32) {
-    // 0 string, 1 cursor, 2 end, 3 count.
-    w.local_get(0).i32_const(4).i32_add().local_tee(1)
-        .local_get(0).i32_load(WORD).i32_add().local_set(2);
-    w.block(Empty).loop_(Empty)
-        .local_get(1).local_get(2).i32_ge_u().br_if(1)
-        .local_get(1).local_get(1).call(width).i32_add().local_set(1)
-        .local_get(3).i32_const(1).i32_add().local_set(3)
-        .br(0)
-    .end().end();
-    w.local_get(3);
+  // 0 string, 1 cursor, 2 end, 3 count.
+  w.local_get(0).i32_const(4).i32_add().local_tee(1)
+    .local_get(0).i32_load(WORD).i32_add().local_set(2);
+  w.block(Empty).loop_(Empty)
+    .local_get(1).local_get(2).i32_ge_u().br_if(1)
+    .local_get(1).local_get(1).call(width).i32_add().local_set(1)
+    .local_get(3).i32_const(1).i32_add().local_set(3)
+    .br(0)
+  .end().end();
+  w.local_get(3);
 }
 
 #[rustfmt::skip]
 fn str_index(w: &mut InstructionSink<'_>, width: u32, scalar: u32) {
-    // 0 string, 1 remaining scalar index, 2 cursor, 3 end.
-    w.local_get(1).i32_const(0).i32_lt_s().if_(Empty).unreachable().end();
-    w.local_get(0).i32_const(4).i32_add().local_tee(2)
-        .local_get(0).i32_load(WORD).i32_add().local_set(3);
-    w.block(Empty).loop_(Empty)
-        .local_get(2).local_get(3).i32_ge_u().if_(Empty).unreachable().end()
-        .local_get(1).i32_eqz().br_if(1)
-        .local_get(1).i32_const(1).i32_sub().local_set(1)
-        .local_get(2).local_get(2).call(width).i32_add().local_set(2)
-        .br(0)
-    .end().end();
-    w.local_get(2).call(scalar);
+  // 0 string, 1 remaining scalar index, 2 cursor, 3 end.
+  w.local_get(1).i32_const(0).i32_lt_s().if_(Empty).unreachable().end();
+  w.local_get(0).i32_const(4).i32_add().local_tee(2)
+    .local_get(0).i32_load(WORD).i32_add().local_set(3);
+  w.block(Empty).loop_(Empty)
+    .local_get(2).local_get(3).i32_ge_u().if_(Empty).unreachable().end()
+    .local_get(1).i32_eqz().br_if(1)
+    .local_get(1).i32_const(1).i32_sub().local_set(1)
+    .local_get(2).local_get(2).call(width).i32_add().local_set(2)
+    .br(0)
+  .end().end();
+  w.local_get(2).call(scalar);
 }
 
 #[rustfmt::skip]
 fn scalar(w: &mut InstructionSink<'_>, width: u32, alloc: u32) {
-    // 0 cursor, 1 byte width, 2 result.
-    w.local_get(0).call(width).local_set(1);
-    w.i32_const(8).call(alloc).local_tee(2).local_get(1).i32_store(WORD);
-    w.local_get(2).i32_const(4).i32_add().local_get(0).local_get(1).memory_copy(0, 0);
-    w.local_get(2);
+  // 0 cursor, 1 byte width, 2 result.
+  w.local_get(0).call(width).local_set(1);
+  w.i32_const(8).call(alloc).local_tee(2).local_get(1).i32_store(WORD);
+  w.local_get(2).i32_const(4).i32_add().local_get(0).local_get(1).memory_copy(0, 0);
+  w.local_get(2);
 }
 
 #[rustfmt::skip]
 fn list(w: &mut InstructionSink<'_>, alloc: u32) {
-    // Capacity is a count of elements. One extra word stores the length.
-    w.local_get(0).i32_const(LIMIT / 4 - 1).i32_gt_u().if_(Empty).unreachable().end();
-    w.local_get(0).i32_const(1).i32_add().i32_const(2).i32_shl()
-        .call(alloc).local_tee(1).i32_const(0).i32_store(WORD);
-    w.local_get(1);
+  // Capacity is a count of elements. One extra word stores the length.
+  w.local_get(0).i32_const(LIMIT / 4 - 1).i32_gt_u().if_(Empty).unreachable().end();
+  w.local_get(0).i32_const(1).i32_add().i32_const(2).i32_shl()
+    .call(alloc).local_tee(1).i32_const(0).i32_store(WORD);
+  w.local_get(1);
 }
 
 #[rustfmt::skip]
 fn index(w: &mut InstructionSink<'_>) {
-    // An unsigned comparison rejects negative indices too.
-    w.local_get(1).local_get(0).i32_load(WORD).i32_ge_u().if_(Empty).unreachable().end();
-    w.local_get(0).local_get(1).i32_const(2).i32_shl().i32_add()
-        .i32_load(wasm_encoder::MemArg { offset: 4, ..WORD });
+  // An unsigned comparison rejects negative indices too.
+  w.local_get(1).local_get(0).i32_load(WORD).i32_ge_u().if_(Empty).unreachable().end();
+  w.local_get(0).local_get(1).i32_const(2).i32_shl().i32_add()
+    .i32_load(wasm_encoder::MemArg { offset: 4, ..WORD });
 }
 
 #[rustfmt::skip]
 fn push(w: &mut InstructionSink<'_>) {
-    // Internal only. Lowering reserves capacity before building each list.
-    w.local_get(0).local_get(0).i32_load(WORD).i32_const(1).i32_add().i32_store(WORD);
-    w.local_get(0).local_get(0).i32_load(WORD).i32_const(2).i32_shl().i32_add()
-        .local_get(1).i32_store(WORD);
+  // Internal only. Lowering reserves capacity before building each list.
+  w.local_get(0).local_get(0).i32_load(WORD).i32_const(1).i32_add().i32_store(WORD);
+  w.local_get(0).local_get(0).i32_load(WORD).i32_const(2).i32_shl().i32_add()
+    .local_get(1).i32_store(WORD);
 }

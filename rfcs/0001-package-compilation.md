@@ -21,7 +21,7 @@ In `src/main.goo`, use a function defined anywhere in the package.
 
 ```rust
 fn main() {
-    println(even(limit));
+  println(even(limit));
 }
 
 const limit: i32 = base + 1;

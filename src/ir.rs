@@ -5,9 +5,9 @@
 //! Aggregate fields have fixed offsets. Lists additionally carry a length.
 
 use crate::{
-    Span,
-    syntax::{Binary, Unary},
-    types::Ty,
+  Span,
+  syntax::{Binary, Unary},
+  types::Ty,
 };
 
 pub type Reg = u32;
@@ -15,57 +15,57 @@ pub type Code = Vec<Inst>;
 
 #[derive(Debug, serde::Serialize)]
 pub struct Program {
-    pub functions: Vec<Function>,
-    pub entry: Option<usize>,
+  pub functions: Vec<Function>,
+  pub entry: Option<usize>,
 }
 
 #[derive(Debug, serde::Serialize)]
 pub struct Function {
-    pub name: String,
-    pub span: Span,
-    pub public: bool,
-    pub params: Vec<Ty>,
-    pub result: Ty,
-    /// Includes the implicit environment and parameters.
-    pub locals: u32,
-    pub body: Code,
+  pub name: String,
+  pub span: Span,
+  pub public: bool,
+  pub params: Vec<Ty>,
+  pub result: Ty,
+  /// Includes the implicit environment and parameters.
+  pub locals: u32,
+  pub body: Code,
 }
 
 #[derive(Debug, serde::Serialize)]
 pub enum Inst {
-    Set(Reg, Op),
-    If(Reg, Code, Code),
-    Loop(Code),
-    Break,
-    Continue,
-    Return(Reg),
-    Push(Reg, Reg),
-    Write(Reg),
-    Trap(&'static str),
+  Set(Reg, Op),
+  If(Reg, Code, Code),
+  Loop(Code),
+  Break,
+  Continue,
+  Return(Reg),
+  Push(Reg, Reg),
+  Write(Reg),
+  Trap(&'static str),
 }
 
 #[derive(Debug, serde::Serialize)]
 pub enum Op {
-    Unit,
-    Bool(bool),
-    Int(i32),
-    Str(String),
-    Copy(Reg),
-    Unary(Unary, Reg),
-    Binary(Binary, Reg, Reg),
-    Call(usize, Vec<Reg>),
-    Closure(usize, Vec<Reg>),
-    Invoke(Reg, Vec<Reg>),
-    Pack(Vec<Reg>),
-    Field(Reg, u32),
-    ListWithCapacity(Reg),
-    Index(Reg, Reg),
-    /// Native storage length, also used to advance a string cursor.
-    Length(Reg),
-    Concat(Reg, Reg),
-    StrEqual(Reg, Reg),
-    StrLength(Reg),
-    StrIndex(Reg, Reg),
-    ReadScalar(Reg, Reg),
-    IntToStr(Reg),
+  Unit,
+  Bool(bool),
+  Int(i32),
+  Str(String),
+  Copy(Reg),
+  Unary(Unary, Reg),
+  Binary(Binary, Reg, Reg),
+  Call(usize, Vec<Reg>),
+  Closure(usize, Vec<Reg>),
+  Invoke(Reg, Vec<Reg>),
+  Pack(Vec<Reg>),
+  Field(Reg, u32),
+  ListWithCapacity(Reg),
+  Index(Reg, Reg),
+  /// Native storage length, also used to advance a string cursor.
+  Length(Reg),
+  Concat(Reg, Reg),
+  StrEqual(Reg, Reg),
+  StrLength(Reg),
+  StrIndex(Reg, Reg),
+  ReadScalar(Reg, Reg),
+  IntToStr(Reg),
 }

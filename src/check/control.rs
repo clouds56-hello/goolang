@@ -1,288 +1,291 @@
 use super::*;
 
 impl Builder<'_, '_> {
-    pub(super) fn block(&mut self, block: &Block, expected: Option<&Ty>) -> Result<Value> {
-        let saved = self.vars.clone();
-        let mut diverges = false;
-        for stmt in &block.stmts {
-            if diverges {
-                return Err(stmt.span.error("unreachable statement"));
-            }
-            diverges = self.stmt(stmt)?;
+  pub(super) fn block(&mut self, block: &Block, expected: Option<&Ty>) -> Result<Value> {
+    let saved = self.vars.clone();
+    let mut diverges = false;
+    for stmt in &block.stmts {
+      if diverges {
+        return Err(stmt.span.error("unreachable statement"));
+      }
+      diverges = self.stmt(stmt)?;
+    }
+    let result = if let Some(tail) = &block.tail {
+      if diverges {
+        return Err(tail.span.error("unreachable expression"));
+      }
+      self.expr(tail, expected)?
+    } else if diverges {
+      Value::never()
+    } else {
+      let unit = self.unit();
+      self.coerce(unit, expected, block.span)?
+    };
+    self.vars = saved;
+    Ok(result)
+  }
+
+  /// Returns whether control always leaves the surrounding block.
+  fn stmt(&mut self, stmt: &Stmt) -> Result<bool> {
+    match &stmt.value {
+      StmtKind::Let {
+        mutable,
+        name,
+        ty,
+        init,
+      } => {
+        let ty = ty.as_ref().map(|t| self.ty(t)).transpose()?;
+        let mut value = self.expr(init, ty.as_ref())?;
+        if value.ty == Ty::Never {
+          return Ok(true);
         }
-        let result = if let Some(tail) = &block.tail {
-            if diverges {
-                return Err(tail.span.error("unreachable expression"));
-            }
-            self.expr(tail, expected)?
-        } else if diverges {
-            Value::never()
-        } else {
-            let unit = self.unit();
-            self.coerce(unit, expected, block.span)?
+        if *mutable {
+          value.reg = self.op(Op::Copy(value.reg));
+        }
+        self.bind(name, value, *mutable);
+      }
+      StmtKind::Assign(name, op, rhs) => {
+        let Some(var) = self.vars.get(&name.value).cloned() else {
+          return Err(name.span.error(format!("unknown local `{}`", name.value)));
         };
-        self.vars = saved;
-        Ok(result)
-    }
-
-    /// Returns whether control always leaves the surrounding block.
-    fn stmt(&mut self, stmt: &Stmt) -> Result<bool> {
-        match &stmt.value {
-            StmtKind::Let {
-                mutable,
-                name,
-                ty,
-                init,
-            } => {
-                let ty = ty.as_ref().map(|t| self.ty(t)).transpose()?;
-                let mut value = self.expr(init, ty.as_ref())?;
-                if value.ty == Ty::Never {
-                    return Ok(true);
-                }
-                if *mutable {
-                    value.reg = self.op(Op::Copy(value.reg));
-                }
-                self.bind(name, value, *mutable);
-            }
-            StmtKind::Assign(name, op, rhs) => {
-                let Some(var) = self.vars.get(&name.value).cloned() else {
-                    return Err(name.span.error(format!("unknown local `{}`", name.value)));
-                };
-                if !var.mutable {
-                    return Err(name
-                        .span
-                        .error(format!("cannot assign to immutable `{}`", name.value))
-                        .help("Declare a mutable local with `let mut`."));
-                }
-                let value = if let Some(op) = op {
-                    let a = self.read(name)?;
-                    let b = self.expr(rhs, None)?;
-                    self.binary(*op, a, b, stmt.span)?
-                } else {
-                    self.expr(rhs, Some(&var.value.ty))?
-                };
-                self.emit(Inst::Set(var.value.reg, Op::Copy(value.reg)));
-                return Ok(value.ty == Ty::Never);
-            }
-            StmtKind::Eval(expr) => return Ok(self.expr(expr, None)?.ty == Ty::Never),
-            StmtKind::Return(expr) => {
-                let ty = self.ret.clone().ok_or_else(|| {
-                    stmt.span
-                        .error("a lambda with inferred result needs a tail expression")
-                })?;
-                let val = if let Some(e) = expr {
-                    self.expr(e, Some(&ty))?
-                } else {
-                    let unit = self.unit();
-                    self.coerce(unit, Some(&ty), stmt.span)?
-                };
-                self.emit(Inst::Return(val.reg));
-                return Ok(true);
-            }
-            StmtKind::Break | StmtKind::Continue => {
-                if self.loops == 0 {
-                    return Err(stmt.span.error("loop control outside a loop"));
-                }
-                self.emit(if matches!(stmt.value, StmtKind::Break) {
-                    Inst::Break
-                } else {
-                    Inst::Continue
-                });
-                return Ok(true);
-            }
-            StmtKind::While(test, body) => {
-                self.loop_region(|b| {
-                    let cond = b.expr(test, Some(&Ty::Bool))?;
-                    b.emit(Inst::If(cond.reg, vec![], vec![Inst::Break]));
-                    b.block(body, Some(&Ty::Unit))?;
-                    Ok(())
-                })?;
-            }
-            StmtKind::For {
-                var,
-                iter,
-                end,
-                body,
-            } => {
-                let value = self.expr(iter, None)?;
-                if let Some((inclusive, end)) = end {
-                    let begin = self.coerce(value, Some(&Ty::I32), iter.span)?;
-                    let end = self.expr(end, Some(&Ty::I32))?;
-                    self.for_range(var, begin.reg, end.reg, *inclusive, body)?;
-                } else {
-                    let (elem, length) = self.sequence(&value, iter.span)?;
-                    self.for_elements(&value, elem, length, |b, item| {
-                        b.bind(var, item, false);
-                        b.block(body, Some(&Ty::Unit))?;
-                        Ok(())
-                    })?;
-                }
-            }
+        if !var.mutable {
+          return Err(
+            name
+              .span
+              .error(format!("cannot assign to immutable `{}`", name.value))
+              .help("Declare a mutable local with `let mut`."),
+          );
         }
-        Ok(false)
-    }
-
-    fn loop_region(&mut self, f: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
-        self.loops += 1;
-        let (body, _) = self.region(f)?;
-        self.loops -= 1;
-        self.emit(Inst::Loop(body));
-        Ok(())
-    }
-
-    fn for_range(
-        &mut self,
-        name: &Ident,
-        start: Reg,
-        end: Reg,
-        inclusive: bool,
-        body: &Block,
-    ) -> Result<()> {
-        let next = self.op(Op::Copy(start));
-        let step = self.op(Op::Int(1));
-        let done = self.op(Op::Binary(
-            if inclusive { Binary::Gt } else { Binary::Ge },
-            next,
-            end,
-        ));
+        let value = if let Some(op) = op {
+          let a = self.read(name)?;
+          let b = self.expr(rhs, None)?;
+          self.binary(*op, a, b, stmt.span)?
+        } else {
+          self.expr(rhs, Some(&var.value.ty))?
+        };
+        self.emit(Inst::Set(var.value.reg, Op::Copy(value.reg)));
+        return Ok(value.ty == Ty::Never);
+      }
+      StmtKind::Eval(expr) => return Ok(self.expr(expr, None)?.ty == Ty::Never),
+      StmtKind::Return(expr) => {
+        let ty = self.ret.clone().ok_or_else(|| {
+          stmt
+            .span
+            .error("a lambda with inferred result needs a tail expression")
+        })?;
+        let val = if let Some(e) = expr {
+          self.expr(e, Some(&ty))?
+        } else {
+          let unit = self.unit();
+          self.coerce(unit, Some(&ty), stmt.span)?
+        };
+        self.emit(Inst::Return(val.reg));
+        return Ok(true);
+      }
+      StmtKind::Break | StmtKind::Continue => {
+        if self.loops == 0 {
+          return Err(stmt.span.error("loop control outside a loop"));
+        }
+        self.emit(if matches!(stmt.value, StmtKind::Break) {
+          Inst::Break
+        } else {
+          Inst::Continue
+        });
+        return Ok(true);
+      }
+      StmtKind::While(test, body) => {
         self.loop_region(|b| {
-            b.emit(Inst::If(done, vec![Inst::Break], vec![]));
-            let current = b.value(Ty::I32, Op::Copy(next));
-            b.bind(name, current, false);
-            // Test before the increment for inclusive ranges ending at i32::MAX.
-            // Advance before the body so that continue always makes progress.
-            if inclusive {
-                b.emit(Inst::Set(done, Op::Binary(Binary::Eq, next, end)));
-            }
-            b.emit(Inst::Set(next, Op::Binary(Binary::Add, next, step)));
-            if !inclusive {
-                b.emit(Inst::Set(done, Op::Binary(Binary::Eq, next, end)));
-            }
+          let cond = b.expr(test, Some(&Ty::Bool))?;
+          b.emit(Inst::If(cond.reg, vec![], vec![Inst::Break]));
+          b.block(body, Some(&Ty::Unit))?;
+          Ok(())
+        })?;
+      }
+      StmtKind::For {
+        var,
+        iter,
+        end,
+        body,
+      } => {
+        let value = self.expr(iter, None)?;
+        if let Some((inclusive, end)) = end {
+          let begin = self.coerce(value, Some(&Ty::I32), iter.span)?;
+          let end = self.expr(end, Some(&Ty::I32))?;
+          self.for_range(var, begin.reg, end.reg, *inclusive, body)?;
+        } else {
+          let (elem, length) = self.sequence(&value, iter.span)?;
+          self.for_elements(&value, elem, length, |b, item| {
+            b.bind(var, item, false);
             b.block(body, Some(&Ty::Unit))?;
             Ok(())
-        })
+          })?;
+        }
+      }
     }
+    Ok(false)
+  }
 
-    pub(super) fn for_elements(
-        &mut self,
-        seq: &Value,
-        elem: Ty,
-        length: Reg,
-        f: impl FnOnce(&mut Self, Value) -> Result<()>,
-    ) -> Result<()> {
-        let next = self.op(Op::Int(0));
-        let step = self.op(Op::Int(1));
-        let cursor = (seq.ty == Ty::Str).then(|| self.op(Op::Int(0)));
-        self.loop_region(|b| {
-            let done = b.op(Op::Binary(Binary::Ge, next, length));
-            b.emit(Inst::If(done, vec![Inst::Break], vec![]));
-            let item = if let Some(cursor) = cursor {
-                // Offset is measured in the target's native storage units.
-                // Reading a scalar advances by 1 in Python or 1..4 UTF-8 bytes in Wasm.
-                let ch = b.value(Ty::Str, Op::ReadScalar(seq.reg, cursor));
-                let size = b.op(Op::Length(ch.reg));
-                b.emit(Inst::Set(cursor, Op::Binary(Binary::Add, cursor, size)));
-                ch
-            } else {
-                b.value(elem, Op::Index(seq.reg, next))
-            };
-            b.emit(Inst::Set(next, Op::Binary(Binary::Add, next, step)));
-            f(b, item)
-        })
-    }
+  fn loop_region(&mut self, f: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+    self.loops += 1;
+    let (body, _) = self.region(f)?;
+    self.loops -= 1;
+    self.emit(Inst::Loop(body));
+    Ok(())
+  }
 
-    pub(super) fn short_circuit(&mut self, op: Binary, lhs: &Expr, rhs: &Expr) -> Result<Value> {
-        let a = self.expr(lhs, Some(&Ty::Bool))?;
-        let result = self.value(Ty::Bool, Op::Copy(a.reg));
-        let (body, _) = self.region(|b| {
-            let v = b.expr(rhs, Some(&Ty::Bool))?;
-            b.emit(Inst::Set(result.reg, Op::Copy(v.reg)));
-            Ok(())
-        })?;
-        self.emit(if op == Binary::And {
-            Inst::If(a.reg, body, vec![])
+  fn for_range(
+    &mut self,
+    name: &Ident,
+    start: Reg,
+    end: Reg,
+    inclusive: bool,
+    body: &Block,
+  ) -> Result<()> {
+    let next = self.op(Op::Copy(start));
+    let step = self.op(Op::Int(1));
+    let done = self.op(Op::Binary(
+      if inclusive { Binary::Gt } else { Binary::Ge },
+      next,
+      end,
+    ));
+    self.loop_region(|b| {
+      b.emit(Inst::If(done, vec![Inst::Break], vec![]));
+      let current = b.value(Ty::I32, Op::Copy(next));
+      b.bind(name, current, false);
+      // Test before the increment for inclusive ranges ending at i32::MAX.
+      // Advance before the body so that continue always makes progress.
+      if inclusive {
+        b.emit(Inst::Set(done, Op::Binary(Binary::Eq, next, end)));
+      }
+      b.emit(Inst::Set(next, Op::Binary(Binary::Add, next, step)));
+      if !inclusive {
+        b.emit(Inst::Set(done, Op::Binary(Binary::Eq, next, end)));
+      }
+      b.block(body, Some(&Ty::Unit))?;
+      Ok(())
+    })
+  }
+
+  pub(super) fn for_elements(
+    &mut self,
+    seq: &Value,
+    elem: Ty,
+    length: Reg,
+    f: impl FnOnce(&mut Self, Value) -> Result<()>,
+  ) -> Result<()> {
+    let next = self.op(Op::Int(0));
+    let step = self.op(Op::Int(1));
+    let cursor = (seq.ty == Ty::Str).then(|| self.op(Op::Int(0)));
+    self.loop_region(|b| {
+      let done = b.op(Op::Binary(Binary::Ge, next, length));
+      b.emit(Inst::If(done, vec![Inst::Break], vec![]));
+      let item = if let Some(cursor) = cursor {
+        // Offset is measured in the target's native storage units.
+        // Reading a scalar advances by 1 in Python or 1..4 UTF-8 bytes in Wasm.
+        let ch = b.value(Ty::Str, Op::ReadScalar(seq.reg, cursor));
+        let size = b.op(Op::Length(ch.reg));
+        b.emit(Inst::Set(cursor, Op::Binary(Binary::Add, cursor, size)));
+        ch
+      } else {
+        b.value(elem, Op::Index(seq.reg, next))
+      };
+      b.emit(Inst::Set(next, Op::Binary(Binary::Add, next, step)));
+      f(b, item)
+    })
+  }
+
+  pub(super) fn short_circuit(&mut self, op: Binary, lhs: &Expr, rhs: &Expr) -> Result<Value> {
+    let a = self.expr(lhs, Some(&Ty::Bool))?;
+    let result = self.value(Ty::Bool, Op::Copy(a.reg));
+    let (body, _) = self.region(|b| {
+      let v = b.expr(rhs, Some(&Ty::Bool))?;
+      b.emit(Inst::Set(result.reg, Op::Copy(v.reg)));
+      Ok(())
+    })?;
+    self.emit(if op == Binary::And {
+      Inst::If(a.reg, body, vec![])
+    } else {
+      Inst::If(a.reg, vec![], body)
+    });
+    Ok(result)
+  }
+
+  pub(super) fn is_type(&mut self, expr: &Expr, ty: &Type) -> Result<(Value, Value, usize)> {
+    let value = self.expr(expr, None)?;
+    let member = self.ty(ty)?;
+    let Ty::Union(types) = &value.ty else {
+      return Err(expr.span.error("the left operand of `is` must be a union"));
+    };
+    let index = types.iter().position(|t| t == &member).ok_or_else(|| {
+      ty.span
+        .error(format!("{member} is not a member of {}", value.ty))
+    })?;
+    let tag = self.op(Op::Field(value.reg, 0));
+    let target = self.op(Op::Int(index as i32));
+    let test = self.value(Ty::Bool, Op::Binary(Binary::Eq, tag, target));
+    Ok((test, value, index))
+  }
+
+  pub(super) fn branch(
+    &mut self,
+    cond: &Expr,
+    yes: &Block,
+    no: Option<&Expr>,
+    expected: Option<&Ty>,
+  ) -> Result<Value> {
+    let mut narrow = None;
+    let test = if let ExprKind::Is(expr, ty) = &cond.value {
+      let (test, val, index) = self.is_type(expr, ty)?;
+      if let ExprKind::Var(name) = &expr.value
+        && self.vars.get(&name.value).is_some_and(|v| !v.mutable)
+        && let Ty::Union(members) = val.ty
+      {
+        narrow = Some((name, val.reg, members, index));
+      }
+      test
+    } else {
+      self.expr(cond, Some(&Ty::Bool))?
+    };
+    let result = self.new_reg();
+    let (yes_body, yes_ty) = self.region(|b| {
+      if let Some((name, reg, members, index)) = &narrow {
+        let v = b.value(members[*index].clone(), Op::Field(*reg, 1));
+        b.bind(name, v, false);
+      }
+      let value = b.block(
+        yes,
+        if no.is_none() {
+          Some(&Ty::Unit)
         } else {
-            Inst::If(a.reg, vec![], body)
-        });
-        Ok(result)
-    }
-
-    pub(super) fn is_type(&mut self, expr: &Expr, ty: &Type) -> Result<(Value, Value, usize)> {
-        let value = self.expr(expr, None)?;
-        let member = self.ty(ty)?;
-        let Ty::Union(types) = &value.ty else {
-            return Err(expr.span.error("the left operand of `is` must be a union"));
-        };
-        let index = types.iter().position(|t| t == &member).ok_or_else(|| {
-            ty.span
-                .error(format!("{member} is not a member of {}", value.ty))
-        })?;
-        let tag = self.op(Op::Field(value.reg, 0));
-        let target = self.op(Op::Int(index as i32));
-        let test = self.value(Ty::Bool, Op::Binary(Binary::Eq, tag, target));
-        Ok((test, value, index))
-    }
-
-    pub(super) fn branch(
-        &mut self,
-        cond: &Expr,
-        yes: &Block,
-        no: Option<&Expr>,
-        expected: Option<&Ty>,
-    ) -> Result<Value> {
-        let mut narrow = None;
-        let test = if let ExprKind::Is(expr, ty) = &cond.value {
-            let (test, val, index) = self.is_type(expr, ty)?;
-            if let ExprKind::Var(name) = &expr.value
-                && self.vars.get(&name.value).is_some_and(|v| !v.mutable)
-                && let Ty::Union(members) = val.ty
-            {
-                narrow = Some((name, val.reg, members, index));
-            }
-            test
-        } else {
-            self.expr(cond, Some(&Ty::Bool))?
-        };
-        let result = self.new_reg();
-        let (yes_body, yes_ty) = self.region(|b| {
-            if let Some((name, reg, members, index)) = &narrow {
-                let v = b.value(members[*index].clone(), Op::Field(*reg, 1));
-                b.bind(name, v, false);
-            }
-            let value = b.block(
-                yes,
-                if no.is_none() {
-                    Some(&Ty::Unit)
-                } else {
-                    expected
-                },
-            )?;
-            if value.ty != Ty::Never {
-                b.emit(Inst::Set(result, Op::Copy(value.reg)));
-            }
-            Ok(value.ty)
-        })?;
-        let (no_body, no_ty) = self.region(|b| {
-            if let Some((name, reg, members, index)) = &narrow
-                && members.len() == 2
-            {
-                let v = b.value(members[1 - *index].clone(), Op::Field(*reg, 1));
-                b.bind(name, v, false);
-            }
-            let value = if let Some(e) = no {
-                b.expr(e, expected.or((yes_ty != Ty::Never).then_some(&yes_ty)))?
-            } else {
-                b.unit()
-            };
-            if value.ty != Ty::Never {
-                b.emit(Inst::Set(result, Op::Copy(value.reg)));
-            }
-            Ok(value.ty)
-        })?;
-        self.emit(Inst::If(test.reg, yes_body, no_body));
-        Ok(Value {
-            reg: result,
-            ty: if yes_ty == Ty::Never { no_ty } else { yes_ty },
-        })
-    }
+          expected
+        },
+      )?;
+      if value.ty != Ty::Never {
+        b.emit(Inst::Set(result, Op::Copy(value.reg)));
+      }
+      Ok(value.ty)
+    })?;
+    let (no_body, no_ty) = self.region(|b| {
+      if let Some((name, reg, members, index)) = &narrow
+        && members.len() == 2
+      {
+        let v = b.value(members[1 - *index].clone(), Op::Field(*reg, 1));
+        b.bind(name, v, false);
+      }
+      let value = if let Some(e) = no {
+        b.expr(e, expected.or((yes_ty != Ty::Never).then_some(&yes_ty)))?
+      } else {
+        b.unit()
+      };
+      if value.ty != Ty::Never {
+        b.emit(Inst::Set(result, Op::Copy(value.reg)));
+      }
+      Ok(value.ty)
+    })?;
+    self.emit(Inst::If(test.reg, yes_body, no_body));
+    Ok(Value {
+      reg: result,
+      ty: if yes_ty == Ty::Never { no_ty } else { yes_ty },
+    })
+  }
 }

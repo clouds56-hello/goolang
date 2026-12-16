@@ -16,18 +16,18 @@ multi fn scale(x: i32) -> i32 { x * 2 }
 multi fn scale(x: bool) -> i32 { if x { 1 } else { 0 } }
 
 fn score(input: Reading) -> i32 {
-    match input {
-        n: i32 => scale(n),
-        text: str => text.len(),
-    }
+  match input {
+    n: i32 => scale(n),
+    text: str => text.len(),
+  }
 }
 
 fn main() {
-    let bonus = scale(true);
-    let total = [1, 2, 3]
-        |> map(n => score(n) + bonus)
-        |> fold(0, (sum, n) => sum + n);
-    println(total);
+  let bonus = scale(true);
+  let total = [1, 2, 3]
+    |> map(n => score(n) + bonus)
+    |> fold(0, (sum, n) => sum + n);
+  println(total);
 }
 ```
 

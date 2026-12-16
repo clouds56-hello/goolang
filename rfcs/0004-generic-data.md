@@ -14,17 +14,17 @@ A list lookup can fail for ordinary inputs. Callers need a typed way to handle m
 struct Pair<T> { left: T, right: T }
 
 fn first_two<T>(xs: [T]) -> Option<Pair<T>> {
-    let left = xs.get(0)?;
-    let right = xs.get(1)?;
-    Option::Some(Pair { left, right })
+  let left = xs.get(0)?;
+  let right = xs.get(1)?;
+  Option::Some(Pair { left, right })
 }
 
 fn main() {
-    let values = [8, 13, 21];
-    match first_two(values) {
-        Option::Some(pair) => println(pair.left + pair.right),
-        Option::None => println("too short"),
-    }
+  let values = [8, 13, 21];
+  match first_two(values) {
+    Option::Some(pair) => println(pair.left + pair.right),
+    Option::None => println("too short"),
+  }
 }
 ```
 

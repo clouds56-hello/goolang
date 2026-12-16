@@ -4,87 +4,87 @@ use unicode_width::UnicodeWidthStr;
 /// Byte offsets into the original UTF-8 source, with an exclusive end.
 #[derive(serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Span {
-    pub file: usize,
-    pub start: usize,
-    pub end: usize,
+  pub file: usize,
+  pub start: usize,
+  pub end: usize,
 }
 
 impl Span {
-    pub fn through(self, last: Self) -> Self {
-        Self {
-            file: self.file,
-            start: self.start,
-            end: last.end,
-        }
+  pub fn through(self, last: Self) -> Self {
+    Self {
+      file: self.file,
+      start: self.start,
+      end: last.end,
     }
+  }
 
-    pub fn at<T>(self, value: T) -> Spanned<T> {
-        Spanned { value, span: self }
-    }
+  pub fn at<T>(self, value: T) -> Spanned<T> {
+    Spanned { value, span: self }
+  }
 
-    pub(crate) fn error(self, message: impl Into<String>) -> Diagnostic {
-        Diagnostic {
-            span: self,
-            message: message.into(),
-            help: None,
-        }
+  pub(crate) fn error(self, message: impl Into<String>) -> Diagnostic {
+    Diagnostic {
+      span: self,
+      message: message.into(),
+      help: None,
     }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spanned<T> {
-    pub value: T,
-    pub span: Span,
+  pub value: T,
+  pub span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
-    pub span: Span,
-    pub message: String,
-    pub help: Option<String>,
+  pub span: Span,
+  pub message: String,
+  pub help: Option<String>,
 }
 
 impl Diagnostic {
-    pub(crate) fn help(mut self, hint: impl Into<String>) -> Self {
-        self.help = Some(hint.into());
-        self
-    }
+  pub(crate) fn help(mut self, hint: impl Into<String>) -> Self {
+    self.help = Some(hint.into());
+    self
+  }
 
-    pub fn render(&self, filename: &str, source: &str) -> String {
-        let before = &source[..self.span.start];
-        let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
-        let prefix = before.rsplit('\n').next().unwrap();
-        let column = prefix.chars().count() + 1;
-        let rest = &source[self.span.start..];
-        let tail = rest.split('\n').next().unwrap().trim_end_matches('\r');
-        let width = source[self.span.start..self.span.end]
-            .split('\n')
-            .next()
-            .unwrap()
-            .width()
-            .max(1);
-        let pad = prefix
-            .split('\t')
-            .map(|part| " ".repeat(part.width()))
-            .collect::<Vec<_>>()
-            .join("\t");
-        let gutter = " ".repeat(line.to_string().len());
-        let mut result = format!(
-            "error: {}\n{gutter} --> {filename}:{line}:{column}\n{gutter} |\n{line} | {prefix}{tail}\n{gutter} | {pad}{}",
-            self.message,
-            "^".repeat(width)
-        );
-        if let Some(help) = &self.help {
-            result.push_str(&format!("\n{gutter} = help: {help}"));
-        }
-        result
+  pub fn render(&self, filename: &str, source: &str) -> String {
+    let before = &source[..self.span.start];
+    let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
+    let prefix = before.rsplit('\n').next().unwrap();
+    let column = prefix.chars().count() + 1;
+    let rest = &source[self.span.start..];
+    let tail = rest.split('\n').next().unwrap().trim_end_matches('\r');
+    let width = source[self.span.start..self.span.end]
+      .split('\n')
+      .next()
+      .unwrap()
+      .width()
+      .max(1);
+    let pad = prefix
+      .split('\t')
+      .map(|part| " ".repeat(part.width()))
+      .collect::<Vec<_>>()
+      .join("\t");
+    let gutter = " ".repeat(line.to_string().len());
+    let mut result = format!(
+      "error: {}\n{gutter} --> {filename}:{line}:{column}\n{gutter} |\n{line} | {prefix}{tail}\n{gutter} | {pad}{}",
+      self.message,
+      "^".repeat(width)
+    );
+    if let Some(help) = &self.help {
+      result.push_str(&format!("\n{gutter} = help: {help}"));
     }
+    result
+  }
 }
 
 impl fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.message.fmt(f)
-    }
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    self.message.fmt(f)
+  }
 }
 
 impl std::error::Error for Diagnostic {}
