@@ -59,6 +59,20 @@ impl Builder<'_, '_> {
         }
         self.bind_pattern(pattern, value)?;
       }
+      StmtKind::LetElse(pattern, init, otherwise) => {
+        let (success, pending) = self.pattern_condition(pattern, init)?;
+        let (failure, value) = self.region(|b| b.block(otherwise, None, false))?;
+        if value.ty != Ty::Never {
+          return Err(
+            otherwise
+              .span
+              .error("the else block of a pattern binding must exit on every path")
+              .help("Use return, break or continue. Use if let to handle both outcomes locally."),
+          );
+        }
+        self.emit(Inst::If(success, vec![], failure));
+        pending.bind(self);
+      }
       StmtKind::Assign(name, _, rhs) | StmtKind::AssignIndex(name, _, rhs) => {
         let Some(var) = self.vars.get(&name.value).cloned() else {
           return Err(name.span.error(format!("unknown local `{}`", name.value)));

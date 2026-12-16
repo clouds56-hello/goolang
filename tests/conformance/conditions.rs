@@ -156,3 +156,98 @@ fn matching_in_nested_loops_and_result_contexts() {
     "13 bytearray(b'yes') bytearray(b'no')\n",
   );
 }
+
+#[test]
+fn let_else_guide() {
+  let guide = include_str!("../../rfcs/0026-let-else.md");
+  let program = guide
+    .split_once("```rust\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  let output = guide
+    .split_once("```text\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  expect(program, output);
+}
+
+#[test]
+fn let_else_preserves_the_outer_scope_and_tests_once() {
+  expect(
+    r#"
+    struct Item<T> { data: T, enabled: bool }
+    fn fetch(index: i32) -> Option<Item<str>> {
+      print(index);
+      [Item { enabled: true, data: "blue" }, Item { enabled: false, data: "red" }].get(index)
+    }
+    fn choose(data: i32) -> str {
+      let Option::Some(Item { data, enabled: true }) = fetch(data) else {
+        return "missing " + str(data);
+      };
+      data
+    }
+    fn main() {
+      for i in 0..3 { println(":", choose(i)); }
+      let name = "outside";
+      let mut saved: [() => str] = [];
+      for i in 0..3 {
+        let Option::Some(mut name) = if i == 0 { Option::<str>::None } else { Option::Some(str(i)) }
+          else { println(name); continue; };
+        saved = saved.append(() => name);
+        name += "!";
+        println(name);
+      }
+      println(name, saved[0](), saved[1]());
+    }
+    "#,
+    "0: blue\n1: missing 1\n2: missing 2\noutside\n1!\n2!\noutside 1 2\n",
+  );
+}
+
+#[test]
+fn let_else_supports_exhaustive_exits_propagation_and_tail_recursion() {
+  expect(
+    r#"
+    fn walk(n: i32) -> i32 {
+      let 0 = n else { return walk(n - 1); };
+      17
+    }
+    fn parse<T>(input: Result<Option<T>, str>) -> Result<T, str> {
+      let Option::Some(item) = input? else { return Result::Err("empty"); };
+      Result::Ok(item)
+    }
+    fn describe(x: str | int | None) -> str {
+      let value: str = x else {
+        match x {
+          n: int => { return str(n); },
+          _ => { return "-"; },
+        }
+      };
+      value + "!"
+    }
+    fn main() {
+      let mut total = 0;
+      for group in [[1, 2, 0, 1], [2, 1]] {
+        for n in group {
+          let 1 = n else {
+            if n == 0 { break; } else { continue; }
+          };
+          total += n;
+        }
+      }
+      println(total, walk(100000), describe(None), describe(3n), describe("ok"));
+      let args: [Result<Option<int>, str>] = [
+        Result::Err("error"), Result::Ok(Option::None), Result::Ok(Option::Some(9n)),
+      ];
+      println([parse(arg) for arg in args]);
+    }
+    "#,
+    "2 17 - 3 ok!\n[Result::Err(\"error\"), Result::Err(\"empty\"), Result::Ok(9)]\n",
+  );
+}

@@ -193,7 +193,7 @@ fn sign(n: i32) -> str {
 
 Use `let (name, mut count) = pair;` to unpack a tuple. Only `count` can be reassigned. The right side runs once before any of the new names enter scope. Write `(x,)` for a one-element tuple, `()` for unit and `_` to ignore a value. In a loop, `for (key, value) in counts.items() { println(key, value); }` introduces fresh bindings on each iteration.
 
-Struct patterns name fields in any order. In `let Row { key: label, data: (first, _), .. } = row;`, `key` becomes `label` and the tuple in `data` supplies `first`. Use `Row { key, .. }` to keep the original name. List every field or end with `..`. An annotation such as `let (a, b): (int, int) = (1, 2);` applies to the whole value. Bindings in `let` and `for` must always succeed. See the [destructuring guide](../rfcs/0015-destructuring.md) for a complete program.
+Struct patterns name fields in any order. In `let Row { key: label, data: (first, _), .. } = row;`, `key` becomes `label` and the tuple in `data` supplies `first`. Use `Row { key, .. }` to keep the original name. List every field or end with `..`. An annotation such as `let (a, b): (int, int) = (1, 2);` applies to the whole value. Bindings in an ordinary `let` or a `for` loop must always succeed. Add [`else`](#conditional-bindings) to a `let` binding when the pattern can fail. See the [destructuring guide](../rfcs/0015-destructuring.md) for a complete program.
 
 Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, view, dictionary, set or `range`. A `range` value follows its step in either direction. The inline forms `for i in a..b` and `for i in a..=b` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
 
@@ -276,7 +276,9 @@ Use `if let Option::Some(n) = counts.get(key) { n } else { 0n }` for a lookup wi
 
 Use `while let Option::Some(item) = items.get(i) { i += 1; println(item); }` to repeat a successful pattern. The condition runs again after each iteration and after `continue`. A failed test or `break` ends the loop. Every iteration has fresh bindings. A conditional pattern must be able to fail, so use `let` for unconditional unpacking.
 
-The [readings example](../examples/patterns.goo) combines a nested loop pattern with a typed `if let` to skip missing values. The [RFC guide](../rfcs/0017-conditional-bindings.md) shows how to extract tuples and use `continue`.
+Use `let Option::Some(item) = items.get(i) else { return; };` to keep `item` in scope for the rest of the block. The `else` block sees the old bindings and must exit on every path. Inside a loop it can also use `break` or `continue`. Keep the semicolon after the closing brace.
+
+In `let n: int = value else { continue; };` the colon tests a union member, just as it does in `if let`. Without `else` it supplies the expected type of the initializer. The [readings example](../examples/patterns.goo) skips missing measurements this way. The [early exit guide](../rfcs/0026-let-else.md) shows nested tuple patterns and a fallback return.
 
 ## Unions and overloads
 

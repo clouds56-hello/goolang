@@ -44,4 +44,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0023](0023-comprehensions.md) | Collection comprehensions | Implemented |
 | [0024](0024-value-equality.md) | Structural equality | Implemented |
 | [0025](0025-data-display.md) | Displaying records and enum values | Implemented |
-| [0026](0026-let-else.md) | Early exits from pattern bindings | Proposed |
+| [0026](0026-let-else.md) | Early exits from pattern bindings | Implemented |

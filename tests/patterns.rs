@@ -296,3 +296,61 @@ fn conditional_bindings_must_be_refutable_well_typed_and_local() {
     }
   }
 }
+
+#[test]
+fn let_else_rejects_fallthrough_bad_patterns_and_invalid_scope() {
+  let prefix = "let Option::Some(x) = xs.get(0) else ";
+  for (body, message) in [
+    ("{};", "must exit on every path"),
+    ("{ println(0); };", "must exit on every path"),
+    ("{ 42 };", "must exit on every path"),
+    ("{ if flag { return; } };", "must exit on every path"),
+    (
+      "{ match flag { true => { return; }, _ => () } };",
+      "must exit on every path",
+    ),
+    ("{ println(x); return; };", "unknown name `x`"),
+    ("{ break; };", "loop control outside a loop"),
+    ("{ continue; };", "loop control outside a loop"),
+    ("{ return; } println(x);", "expected `;`"),
+    ("return;", "expected `{`"),
+    ("{ return; }; x = 0;", "immutable"),
+    ("{ return; println(0); };", "unreachable statement"),
+  ] {
+    let source = format!("fn f(xs: [i32], flag: bool) {{ {prefix}{body} }}");
+    let pkg = Package::single(source.clone());
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{source}: {}",
+      pkg.render(&err)
+    );
+    if message == "must exit on every path" {
+      assert_eq!(
+        err.span.start,
+        source.find("else ").unwrap() + "else ".len()
+      );
+      assert!(err.help.is_some());
+    }
+  }
+  for (declaration, message) in [
+    ("let (a, _) = (0, 1)", "always matches"),
+    ("let n: i32 = 1", "typed pattern requires a union"),
+    ("let n: str = v", "is not a member"),
+    (
+      "let Option::Some((n, n)) = Option::Some((1, 2))",
+      "duplicate pattern binding",
+    ),
+    ("let Option::Some(n) = [1].get(n)", "unknown name `n`"),
+  ] {
+    let pkg = Package::single(format!(
+      "fn f(v: int | bool) {{ {declaration} else {{ return; }}; }}"
+    ));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{declaration}: {}",
+      pkg.render(&err)
+    );
+  }
+}

@@ -85,7 +85,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn inventory() -> Inventory { {LABEL: MAG, prefix: 0} }",
     "pub fn inventory_total() -> int { let mut total = 0n; for (_, n) in inventory().items() { total += n; } total }",
     "pub fn first_label() -> str { let Boxed { value: (label, _) } = Boxed { value: (LABEL, BASE) }; label }",
-    "pub fn initial_count() -> int { if let Option::Some(n) = inventory().get(LABEL) { n } else { 0n } }",
+    "pub fn initial_count() -> int { let Option::Some(n) = inventory().get(LABEL) else { return 0n; }; n }",
     r#"pub fn total_entries() -> int {
       let pairs = inventory().items();
       let mut total = 0n;

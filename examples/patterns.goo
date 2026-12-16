@@ -16,10 +16,9 @@ fn summarize(stream: [Event]) -> (i32, int) {
   let mut total = 0n;
   while let Option::Some(Event::Reading(value)) = stream.get(index) {
     index += 1;
-    if let n: int = value {
-      total += n;
-      count += 1;
-    }
+    let n: int = value else { continue; };
+    total += n;
+    count += 1;
   }
   (count, total)
 }

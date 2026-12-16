@@ -94,6 +94,7 @@ pub enum StmtKind {
     ty: Option<Type>,
     init: Expr,
   },
+  LetElse(Pattern, Expr, Block),
   Assign(Ident, Option<Binary>, Expr),
   AssignIndex(Ident, Box<Expr>, Expr),
   While(Condition, Block),

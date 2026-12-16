@@ -430,8 +430,17 @@ impl<'s> Parser<'s> {
         };
         self.expect("=")?;
         let init = self.expr()?;
+        let binding = if self.eat("else") {
+          let pattern = match ty {
+            Some(ty) => Self::type_pattern(pattern, ty),
+            None => pattern,
+          };
+          StmtKind::LetElse(pattern, init, self.block()?)
+        } else {
+          StmtKind::Let { pattern, ty, init }
+        };
         self.expect(";")?;
-        StmtKind::Let { pattern, ty, init }
+        binding
       } else if self.eat("while") {
         StmtKind::While(self.condition(false)?, self.block()?)
       } else if self.eat("for") {
@@ -825,14 +834,16 @@ impl<'s> Parser<'s> {
     let pat = self.binding_pattern()?;
     if self.eat(":") {
       let ty = self.ty_before_arm(before_arm)?;
-      return Ok(
-        pat
-          .span
-          .through(ty.span)
-          .at(PatternKind::Typed(Box::new(pat), ty)),
-      );
+      return Ok(Self::type_pattern(pat, ty));
     }
     Ok(pat)
+  }
+
+  fn type_pattern(pat: Pattern, ty: Type) -> Pattern {
+    pat
+      .span
+      .through(ty.span)
+      .at(PatternKind::Typed(Box::new(pat), ty))
   }
 
   fn binding_pattern(&mut self) -> Result<Pattern> {

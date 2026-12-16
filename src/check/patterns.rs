@@ -194,7 +194,7 @@ impl Builder<'_, '_> {
           pattern
             .span
             .error("this pattern can fail to match")
-            .help("Use `if let`, `while let` or a `match` expression to handle the other cases."),
+            .help("Use `let ... else`, `if let`, `while let` or a `match` expression to handle the other cases."),
         );
       }
       P::Variant(name, variant, params) => {

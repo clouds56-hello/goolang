@@ -1,6 +1,6 @@
 # RFC 0026 · Early exits from pattern bindings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-16
 **Related work** [Destructuring](0015-destructuring.md), [conditional bindings](0017-conditional-bindings.md)
 
@@ -55,3 +55,7 @@ Previously valid declarations keep their behavior. The new form uses existing to
 ## Verification
 
 Run the guide and test evaluation order, shadowing, nested patterns, mutable captures, early loop exits, tail calls and error propagation on both targets. Reject unconditional patterns, non-exiting branches, out-of-scope names and invalid control flow. Check package permutations.
+
+## Decision and evidence
+
+Use the existing conditional pattern checker and block exit analysis. This lets `if let`, `while let` and `let ... else` agree on which tests can fail. The [execution tests](../tests/conformance/conditions.rs) run this guide and cover shadowing, captures, effects, propagation, nested exits and tail calls. The [diagnostic tests](../tests/patterns.rs) check scope, refutability, source locations and fallthrough. The [order test](../tests/order.rs) moves a lookup with an early exit across package files.
