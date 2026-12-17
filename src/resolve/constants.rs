@@ -291,6 +291,9 @@ impl Evaluator<'_> {
         {
           return self.width_method(method, prefix, args, live, span);
         }
+        if name == "round" {
+          crate::primitives::round_arity(args.len() + usize::from(prefix.is_some()), span)?;
+        }
         if name == "pow" {
           crate::primitives::power_arity(args.len() + usize::from(prefix.is_some()), span)?;
         }
@@ -333,10 +336,18 @@ impl Evaluator<'_> {
         {
           return Err(first.span.error(format!("`{name}` requires i32 or int")));
         }
-        let b = inputs
-          .next()
-          .map(|e| self.expression(e, live, None))
-          .transpose()?;
+        if op == Operation::Round {
+          crate::primitives::round_operand(&a.kind().into(), first.span)?;
+        }
+        let b = if let Some(second) = inputs.next() {
+          let value = self.expression(second, live, None)?;
+          if op == Operation::Round {
+            crate::primitives::round_precision(&value.kind().into(), second.span)?;
+          }
+          Some(value)
+        } else {
+          None
+        };
         if let Some(third) = inputs.next() {
           let (Operation::Pow, Some(exponent)) = (op, b) else {
             return Err(invalid());

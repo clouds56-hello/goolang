@@ -1,6 +1,6 @@
 # RFC 0074 · Decimal rounding with ties to even
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Python primitives](../docs/primitives.md), [exact integer ratios](0061-integer-ratios.md), [hexadecimal floats](0062-hex-floats.md)
 
@@ -53,3 +53,9 @@ The change introduces a built-in under an ordinary identifier. It adds one scala
 ## Verification
 
 Compare live and folded results with CPython on ties, neighboring binary64 values, small and large magnitudes, extreme precisions, signed zero, subnormal numbers and exceptional inputs. Check result inference, user declarations, argument order and diagnostics. Verify both targets, shuffled declarations, the guide and example and repeatable builds.
+
+## Decision and evidence
+
+Adopt `round` for real numbers. Keep integer results exact by using `int`. The [shared scalar operation](../runtime/src/scalar/rounding.rs) works on integer ratios. The [CPython emitter](../src/python/emit/limits.rs) checks coarse precisions against the input bit length before calling the native operation. Both targets check the magnitude of an integer after rounding.
+
+The [arithmetic tests](../runtime/src/scalar/tests.rs) check ties and their neighbors. [Language tests](../tests/conformance/round.rs) cover constant folding, evaluation order, closures, result inference, skipped expressions and failures. The [host fixture](../tests/fixtures/round.goo) covers stored binary64 values, decimal boundaries on large integers and magnitude limits. The [lap clock](../examples/laps.goo) exercises a carry into the next minute.

@@ -584,7 +584,10 @@ impl Builder {
         self.text("\"");
         self.asm.op(BinaryOp, ADD);
       }
-      ToInt | ToI32 | ToBool | ToFloat | ToComplex | ToBytes | ToStr | Abs | Ord | Chr => {
+      Round if primitive.lhs.integer() && primitive.rhs.is_some_and(Kind::integer) => {
+        self.round_integer(a, b.unwrap());
+      }
+      ToInt | ToI32 | ToBool | ToFloat | ToComplex | ToBytes | ToStr | Abs | Round | Ord | Chr => {
         if op == Chr {
           self.reject_surrogate(a);
         }
@@ -599,6 +602,7 @@ impl Builder {
           ToBytes => "$bytes",
           ToStr => "$str",
           Abs => "$abs",
+          Round => "$round",
           Ord => "$ord",
           Chr => "$chr",
           _ => unreachable!(),

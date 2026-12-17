@@ -4465,3 +4465,99 @@ fn range_coverage_reports_missing_and_unreachable_values() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn round_checks_arity_operands_and_precision_result_type() {
+  for (body, message) in [
+    ("round();", "`round` expects 1 or 2 arguments, got 0"),
+    ("round(1, 2, 3);", "`round` expects 1 or 2 arguments, got 3"),
+    (
+      "3.5.round(1, 2);",
+      "`round` expects 1 or 2 arguments, got 3",
+    ),
+    ("round(\"4\");", "`round` requires i32, int or float"),
+    ("round(4j);", "`round` requires i32, int or float"),
+    ("round(true);", "`round` requires i32, int or float"),
+    ("round([1]);", "`round` requires i32, int or float"),
+    ("round(None);", "`round` requires i32, int or float"),
+    (
+      "round(2.5, 2.0);",
+      "rounding precision requires i32, int or None",
+    ),
+    (
+      "round(1, false);",
+      "rounding precision requires i32, int or None",
+    ),
+    (
+      "round(3, \"2\");",
+      "rounding precision requires i32, int or None",
+    ),
+    (
+      "round(1, ());",
+      "rounding precision requires i32, int or None",
+    ),
+    (
+      "let n: int | None = 3n; round(1.5, n);",
+      "rounding precision requires i32, int or None",
+    ),
+    (
+      "let x: int | float = 3n; round(x);",
+      "`round` requires i32, int or float",
+    ),
+    ("let a: i32 = round(23);", "expected i32, found int"),
+    ("let b: int = round(12.75, 0);", "expected int, found float"),
+    (
+      "let x: float = round(12.75, None);",
+      "expected float, found int",
+    ),
+    ("let y: float = round(12, -1);", "expected float, found int"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn round_constants_reject_invalid_types_even_on_a_skipped_path() {
+  for (source, expected) in [
+    (
+      "const X: int = round(float(\"inf\"));",
+      "cannot round a nonfinite float to int",
+    ),
+    (
+      "const X: int = round(float(\"nan\"), None);",
+      "cannot round a nonfinite float to int",
+    ),
+    (
+      "const X: float = round(1.7976931348623157e308, -308);",
+      "rounded value outside the float range",
+    ),
+    (
+      "const X: int = round();",
+      "`round` expects 1 or 2 arguments, got 0",
+    ),
+    (
+      "const X: int = round(1, 2, 3);",
+      "`round` expects 1 or 2 arguments, got 3",
+    ),
+    (
+      "const X: int = round(\"x\");",
+      "`round` requires i32, int or float",
+    ),
+    (
+      "const X: int = round(1, \"1\");",
+      "rounding precision requires i32, int or None",
+    ),
+    (
+      "const X: bool = true || round(1, false) == 3;",
+      "rounding precision requires i32, int or None",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}

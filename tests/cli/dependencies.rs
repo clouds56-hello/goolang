@@ -360,7 +360,7 @@ fn exported_arithmetic_names_leave_dependency_builtins_intact() {
     "math/src/cycle.goo",
     r#"
     pub fn cycle(n: int) -> (int, int) {
-      divmod(n * pow(5, -1, 13), 13)
+      divmod(round(n) * pow(5, -1, 13), 13)
     }
     "#,
   );
@@ -375,11 +375,12 @@ fn exported_arithmetic_names_leave_dependency_builtins_intact() {
     r#"
     use math::cycle;
     fn main() {
-      println(cycle(9), pow(1, 2, 3), divmod("ab", 2));
+      println(cycle(9), pow(1, 2, 3), divmod("ab", 2), round(4));
     }
     pub fn pow(a: i32, b: i32, c: i32) -> i32 { a + b + c }
     pub fn divmod(a: str, b: i32) -> str { a * b }
+    pub fn round(n: i32) -> i32 { n + 1 }
     "#,
   );
-  both(root, "app", "(5, 7) 6 abab\n");
+  both(root, "app", "(5, 7) 6 abab 5\n");
 }

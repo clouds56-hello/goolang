@@ -133,6 +133,7 @@ impl Builder<'_, '_> {
       Operation::ToComplex | Operation::ToI32 | Operation::ToInt if argc == 2 => 2,
       Operation::FloorDiv => 2,
       Operation::Pow => primitives::power_arity(argc, span)?,
+      Operation::Round => primitives::round_arity(argc, span)?,
       _ => 1,
     };
     arity(span, argc, required)?;
@@ -146,6 +147,9 @@ impl Builder<'_, '_> {
         self.expr(arg, hint.as_ref())?
       }
     };
+    if op == Operation::Round {
+      return self.round_value(a, args.next(), span);
+    }
     if op == Operation::Pow && argc == 3 {
       return self.modular_power(a, args.as_slice(), span);
     }
@@ -333,6 +337,24 @@ impl Builder<'_, '_> {
       }
       _ => unreachable!("unknown built-in {name}"),
     }
+  }
+
+  fn round_value(&mut self, value: Value, digits: Option<&Expr>, span: Span) -> Result<Value> {
+    primitives::round_operand(&value.ty, span)?;
+    let precision = if let Some(expr) = digits {
+      let b = self.expr(expr, None)?;
+      primitives::round_precision(&b.ty, expr.span)?;
+      if b.ty == Ty::Never {
+        return Ok(b);
+      }
+      Some(b)
+    } else {
+      None
+    };
+    if value.ty == Ty::Never {
+      return Ok(value);
+    }
+    self.primitive(Operation::Round, value, precision, span)
   }
 
   fn modular_power(&mut self, base: Value, args: &[Expr], span: Span) -> Result<Value> {

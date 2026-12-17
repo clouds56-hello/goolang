@@ -1,0 +1,30 @@
+// Round before splitting a lap into minutes and seconds. A fraction
+// near the end of a minute can carry into the next one.
+fn clock(elapsed: float) -> str {
+  let (minutes, seconds) = divmod(round(elapsed), 60);
+  f"{minutes}:{str(seconds).zfill(2)}"
+}
+
+fn main() {
+  let laps = [("Lina", 59.625), ("Noah", 62.5), ("Mei", 63.5)];
+  for (name, elapsed) in laps {
+    let delta = (elapsed - 60.0).round(2);
+    println(f"{name} {clock(elapsed)} ({delta} s from target)");
+  }
+}
+
+#[test]
+fn minute_carry() {
+  assert(clock(0.0) == "0:00");
+  assert(clock(59.49) == "0:59");
+  assert(clock(59.5) == "1:00");
+  assert(clock(119.875) == "2:00");
+}
+
+#[test]
+fn ties_to_even() {
+  assert(clock(62.5) == "1:02");
+  assert(clock(63.5) == "1:04");
+  assert(round(1.125, 2) == 1.12);
+  assert(round(1.375, 2) == 1.38);
+}

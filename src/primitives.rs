@@ -64,6 +64,29 @@ pub(crate) fn check_text_arity(
   Ok(())
 }
 
+pub(crate) fn round_arity(count: usize, span: Span) -> Result<usize, Diagnostic> {
+  match count {
+    1 | 2 => Ok(count),
+    _ => Err(span.error(format!("`round` expects 1 or 2 arguments, got {count}"))),
+  }
+}
+
+pub(crate) fn round_operand(ty: &Ty, span: Span) -> Result<(), Diagnostic> {
+  if !matches!(ty, Ty::I32 | Ty::Int | Ty::Float | Ty::Never) {
+    return Err(span.error(format!("`round` requires i32, int or float, found {ty}")));
+  }
+  Ok(())
+}
+
+pub(crate) fn round_precision(ty: &Ty, span: Span) -> Result<(), Diagnostic> {
+  if !matches!(ty, Ty::I32 | Ty::Int | Ty::NoneType | Ty::Never) {
+    return Err(span.error(format!(
+      "rounding precision requires i32, int or None, found {ty}"
+    )));
+  }
+  Ok(())
+}
+
 pub(crate) fn power_arity(count: usize, span: Span) -> Result<usize, Diagnostic> {
   match count {
     2 | 3 => Ok(count),
@@ -129,6 +152,7 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
     "casefold" => CaseFold,
     "conjugate" => Conjugate,
     "abs" => Abs,
+    "round" => Round,
     "floor_div" => FloorDiv,
     "pow" => Pow,
     _ => {

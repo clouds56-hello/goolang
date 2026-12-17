@@ -250,6 +250,27 @@ impl Builder {
     self.at_most(MAX_BITS + 1);
   }
 
+  pub(super) fn round_integer(&mut self, value: Reg, digits: Reg) {
+    // The native integer implementation can build 10 ** -digits. When
+    // that unit is more than twice the magnitude we know the answer.
+    let native = self.asm.label();
+    let done = self.asm.label();
+    self.load(digits);
+    self.bits(value);
+    self.int(3);
+    self.asm.op(BinaryOp, FLOOR_DIV);
+    self.asm.op(UnaryNegative, 0);
+    self.asm.op(CompareOp, LT);
+    self.asm.jump(PopJumpIfFalse, native);
+    self.int(0);
+    self.asm.jump(JumpForward, done);
+    self.asm.mark(native);
+    self.global("$round", true);
+    self.pair(value, digits);
+    self.asm.op(Call, 2);
+    self.asm.mark(done);
+  }
+
   pub(super) fn check_power(&mut self, a: Reg, b: Reg) {
     self.check_sign(b, "negative integer exponent");
     // A base with m bits has magnitude at least 2 ** (m-1).

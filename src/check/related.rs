@@ -365,6 +365,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           | "values"
           | "hex"
           | "to_bytes"
+          | "round"
           | "divmod"
           | "pow"
       )
@@ -443,6 +444,18 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     rest: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    if name.value == "round" {
+      let precision = match rest {
+        [] => None,
+        [digits] => Some(self.expr(digits, locals)?.scalar()?),
+        _ => return None,
+      };
+      return Some(
+        Primitive::new(Operation::Round, source.scalar()?, precision)
+          .result()?
+          .into(),
+      );
+    }
     if name.value == "pow" {
       if !source.scalar()?.integer() || !(1..=2).contains(&rest.len()) {
         return None;

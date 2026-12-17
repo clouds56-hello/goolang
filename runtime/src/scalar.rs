@@ -8,6 +8,7 @@ pub use integer_bytes::IntegerFormat;
 mod numbers;
 mod padding;
 pub(crate) mod radix;
+mod rounding;
 mod tabs;
 
 use Operation as Op;
@@ -110,6 +111,7 @@ opcodes!(Operation {
   FloatFromHex,
   Bin,
   Oct,
+  Round,
 });
 
 impl Operation {
@@ -261,6 +263,7 @@ impl Primitive {
         Neg if x.numeric() => x,
         Invert if x.integer() => x,
         Abs if x.integer() => Int,
+        Round if x.real() => Int,
         BitLength | BitCount if x.integer() => I32,
         Abs if x.numeric() => Float,
         ToI32 if x.real() || matches!(x, Bool | Str | Bytes) => I32,
@@ -321,6 +324,8 @@ impl Primitive {
         }
       }
       Pow if integers => Int,
+      Round if integers || (x.real() && y == NoneType) => Int,
+      Round if x == Float && y.integer() => Float,
       Shl | Shr | BitAnd | BitOr | BitXor if integers => promoted,
       ToInt if self.parses_integer() && y.integer() => Int,
       ToI32 if self.parses_integer() && y.integer() => I32,
@@ -445,7 +450,9 @@ impl Scalar {
   pub fn apply(self, op: Operation, other: Option<Self>) -> Result<Self> {
     let primitive = Primitive::new(op, self.kind(), other.as_ref().map(Self::kind));
     let kind = primitive.result().ok_or("invalid scalar operands")?;
-    let value = if primitive.parses_integer() {
+    let value = if op == Operation::Round {
+      self.round(other)?
+    } else if primitive.parses_integer() {
       radix::Reader::parse(self, other, kind)?
     } else if let Some(b) = other {
       self.binary(op, b, kind)?

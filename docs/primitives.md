@@ -38,6 +38,28 @@ An ordinary integer literal defaults to `i32` when it fits. Larger literals infe
 
 The [scalar expansion limit](targets.md#resource-behavior) is 16 MiB per arithmetic result, counted buffer or repetition. For example, `1n << 134217728` fails because it needs one more bit. The count itself can be large when the result is small.
 
+### Rounding
+
+Use `round(value)` for the nearest integer. With an integer precision, `round(value, digits)` keeps that many places after the decimal point. Negative precision rounds to tens, hundreds and larger units. At a halfway point, choose the even multiple.
+
+```rust
+fn main() {
+  println(round(2.5), round(3.5), round(-1.5));
+  println(round(2.5, 0), 2.675.round(2));
+  println(1250 |> round(-2), 1350 |> round(-2));
+}
+```
+
+```text
+2 4 -2
+2.0 2.67
+1200 1400
+```
+
+The binary64 value written `2.675` is slightly less than the exact decimal midpoint, so the nearest hundredth is `2.67`. To keep a float, supply a precision, even zero. With no precision or an explicit `None`, the result is `int`. Integer inputs always yield `int`, including `round(2147483647, -1)`, which gives `2147483650n`.
+
+A float result keeps the sign of zero. Rounding a nonfinite float to an integer fails. With an integer precision, a nonfinite float keeps its value. Rounding a finite float beyond the binary64 range fails. The [lap example](../examples/laps.goo) rounds total seconds before splitting minutes and seconds. See [RFC 0074](../rfcs/0074-round.md) for the precision rules.
+
 ### Modular powers
 
 Use `pow(base, exponent, modulus)` to compute a remainder without constructing the whole power. For example, the last three digits of `7 ** 1000000000` are `001`. A negative exponent uses the modular inverse. The inverse of 5 modulo 13 is 8 because `5 * 8 % 13 == 1`.

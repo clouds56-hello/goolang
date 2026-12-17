@@ -92,4 +92,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0071](0071-match-guard-bindings.md) | Conditional bindings in match guards | Implemented |
 | [0072](0072-at-bindings.md) | Whole-value bindings in patterns | Implemented |
 | [0073](0073-integer-range-patterns.md) | Integer range patterns | Implemented |
-| [0074](0074-round.md) | Decimal rounding with ties to even | Proposed |
+| [0074](0074-round.md) | Decimal rounding with ties to even | Implemented |

@@ -426,3 +426,50 @@ fn expandtabs_limits_apply_to_the_exact_encoded_result() {
   assert!(int(0).expand_tabs(8).is_err());
   assert!(int(0).expand_tabs(-1).is_err());
 }
+
+#[test]
+fn decimal_midpoints_select_the_even_multiple_for_both_signs() {
+  for value in -5000i32..=5000 {
+    for places in 1..=4 {
+      let unit = 10i32.pow(places);
+      let below = value.div_euclid(unit) * unit;
+      let above = below + unit;
+      let expected = match (value - below).cmp(&(above - value)) {
+        Ordering::Less => below,
+        Ordering::Equal if (below / unit) % 2 == 0 => below,
+        _ => above,
+      };
+      let rounded = eval(S::I32(value), Round, S::I32(-(places as i32)));
+      assert_eq!(rounded, int(expected.into()));
+    }
+  }
+}
+
+#[test]
+fn decimal_rounding_uses_the_exact_stored_float_and_preserves_zero_sign() {
+  for (x, p, y) in [
+    (2.675, 2, 2.67),
+    (1.125, 2, 1.12),
+    (1.375, 2, 1.38),
+    (-0.5, 0, -0.0),
+    (f64::from_bits(1), 323, 0.0),
+    (f64::from_bits(1), 324, f64::from_bits(1)),
+    (-f64::MAX, -309, -0.0),
+    (-1.0, i32::MIN, -0.0),
+    (f64::MAX, i32::MAX, f64::MAX),
+    (f64::INFINITY, -3, f64::INFINITY),
+  ] {
+    assert_eq!(eval(S::float(x), Round, S::I32(p)), S::float(y));
+  }
+  for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+    assert!(S::float(x).apply(Round, None).is_err());
+    assert!(S::float(x).apply(Round, Some(S::None)).is_err());
+  }
+  assert!(S::float(f64::MAX).apply(Round, Some(int(-308))).is_err());
+  let huge = S::Int(-(BigInt::from(1) << 100usize));
+  assert_eq!(eval(int(10), Round, huge.clone()), int(0));
+  assert_eq!(eval(S::float(-1.0), Round, huge), S::float(-0.0));
+  assert_eq!(eval(S::I32(i32::MAX), Round, int(-1)), int(2147483650));
+  assert_eq!(S::float(2.5).apply(Round, None), Ok(int(2)));
+  assert_eq!(S::float(3.5).apply(Round, Some(S::None)), Ok(int(4)));
+}

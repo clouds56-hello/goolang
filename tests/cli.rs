@@ -126,6 +126,14 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "laps.goo",
+    concat!(
+      "Lina 1:00 (-0.38 s from target)\nNoah 1:02 (2.5 s from target)\n",
+      "Mei 1:04 (3.5 s from target)\n",
+    ),
+  );
+  both(
+    &root,
     "leaderboard.goo",
     "1. 梅 — 9\n2. Ada — 9\n3. Jo — 8\n",
   );
@@ -448,6 +456,7 @@ fn library_and_rfc_tests() {
     ("history.goo", 2),
     ("invoice", 2),
     ("invoice/packages/billing", 1),
+    ("laps.goo", 2),
     ("leaderboard.goo", 2),
     ("legs.goo", 2),
     ("locate.goo", 2),
@@ -528,6 +537,7 @@ fn readme_and_language_guide_examples() {
     "80\n0\n0\n",
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n",
     "4000000000 1267650600228229401496703205376\n-2 -3.5 -3 2\n3.0 4.0 (3-4j) 5.0\n",
+    "2 4 -2\n2.0 2.67\n1200 1400\n",
     "1\n8 1\n-5\n",
     "-1 23 59\n(-3, 2) (-3, -2)\n(3.0, 1.5)\n",
     "3602879701896397 36028797018963968\ntrue false\n(-15, 4) 7 1\n",

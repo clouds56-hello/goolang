@@ -1720,3 +1720,66 @@ for f, expected in held:
 "#,
   );
 }
+
+#[test]
+fn rounded_floats_and_large_integers_agree_at_decimal_boundaries() {
+  check_import(
+    include_str!("fixtures/round.goo"),
+    r#"
+import math
+import struct
+import sys
+
+def check(x, digits):
+  expected = round(x, digits)
+  value = m.places(x, digits)
+  assert type(value) is float
+  assert struct.pack("<d", value) == struct.pack("<d", expected)
+
+for e in range(2047):
+  for f in (0, (1 << 51) - 1, (1 << 52) - 1):
+    x, = struct.unpack("<d", struct.pack("<Q", (e << 52) + f))
+    for sign in (1, -1):
+      y = x * sign
+      assert m.whole(y) == m.nearest(y) == round(y)
+      assert type(m.whole(y)) is int
+      check(y, 323 - e % 630)
+      assert m.huge(y, True) == y
+      assert math.copysign(1, m.huge(y, False)) == sign
+for i in range(-1024, 1025):
+  assert m.whole(i + 0.5) == round(i + 0.5)
+for x in (2147483647, -2147483648):
+  assert m.tens(x) == round(x, -1)
+for k in range(1, 301):
+  unit = 10 ** k
+  for d in (-1, 0, 1):
+    x = (k * k + 3) * unit + unit // 2 + d
+    for sign in (-1, 1):
+      assert m.coarse(sign * x, -k) == round(sign * x, -k)
+      assert m.distant(sign * x) == 0
+for x in (math.inf, -math.inf, math.nan):
+  check(x, 2)
+  for f in (m.whole, m.nearest):
+    try:
+      f(x)
+    except (ValueError, OverflowError):
+      pass
+    else:
+      raise AssertionError(x)
+try:
+  m.places(sys.float_info.max, -308)
+except OverflowError:
+  pass
+else:
+  raise AssertionError("expected rounding overflow")
+limit = 1 << (16 * 1024 * 1024 * 8)
+assert m.coarse(limit - 1, 1) == limit - 1
+try:
+  m.coarse(limit - 1, -1)
+except OverflowError:
+  pass
+else:
+  raise AssertionError("rounding up exceeds the integer size limit")
+"#,
+  );
+}
