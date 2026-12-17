@@ -6,6 +6,10 @@ use std::{
 use tempfile::tempdir;
 #[path = "cli/dependencies.rs"]
 mod dependencies;
+#[path = "support/layout.rs"]
+mod layout;
+#[path = "cli/modules.rs"]
+mod modules;
 mod support;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");
@@ -320,10 +324,10 @@ fn moving_items_between_files_preserves_behavior() {
     "pub const top: Count = base + 1;",
     "fn odd(n: Count) -> bool { n != 0 && even(n - 1) }",
     "type Count = i32;",
-    "multi fn prize(b: bool) -> Count { if b { 7 } else { 3 } }",
+    "multi fn prize(b: bool) -> Count { if b { 7 } else { 3 } }
+    multi fn prize(n: Count) -> Count { n * 2 }",
     "fn wrap(item: Boxed) -> Count { item.n }",
     "fn even(n: Count) -> bool { n == 0 || odd(n - 1) }",
-    "multi fn prize(n: Count) -> Count { n * 2 }",
     "const base: i32 = 40;",
     "pub const title: str = \"shuffle 🃏\";",
     "struct Boxed { n: Count }",
@@ -335,8 +339,20 @@ fn moving_items_between_files_preserves_behavior() {
     if permutation % 2 == 1 {
       items.reverse();
     }
-    fs::write(src.join("main.goo"), items[..5].join("\n")).unwrap();
-    fs::write(src.join("other.goo"), items[5..].join("\n")).unwrap();
+    let mut files = [
+      goolang::Source {
+        path: "src/main.goo".into(),
+        text: items[..5].join("\n"),
+      },
+      goolang::Source {
+        path: "src/other.goo".into(),
+        text: items[5..].join("\n"),
+      },
+    ];
+    layout::connect(&mut files);
+    for file in files {
+      fs::write(root.join(file.path), file.text).unwrap();
+    }
     both(&src, "other.goo", "true 80 7 7\n");
     success(&src, &["build"]);
     let binary = (
@@ -424,7 +440,7 @@ fn run_tests_across_members_without_replacing_the_application() {
   assert_eq!(success(&root, &["test"]), "0 passed, 0 failed\n");
   fs::write(
     src.join("checks.goo"),
-    r#"#[test] fn works() { println("two ✨"); assert(double(2) == 4); }
+    r#"#[test] fn works() { println("two ✨"); assert(main::double(2) == 4); }
     #[test] fn broken() { println("before failure"); assert(false); }"#,
   )
   .unwrap();

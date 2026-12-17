@@ -23,7 +23,14 @@ version = "0.1.0"
 
 All regular UTF-8 `.goo` files under `src/` form a single compilation unit. Discovery descends into subdirectories, skips symbolic links and stops at nested package roots. Each file needs complete declarations. A loose source file outside a package's source tree forms its own package.
 
-A package has **one scope**. The compiler collects all top-level names, resolves type aliases and constants by dependency, then checks bodies against the complete set of signatures. Functions can be mutually recursive. A cycle of constants or plain aliases is an error. Duplicate names identify both declaration sites. See [RFC 0001](../rfcs/0001-package-compilation.md) for the two-file version of this example.
+Each file has **its own module scope**. Its path under `src/` determines the module name. A function `even` in `src/math/parity.goo` is `math::parity::even`. To call it as `even(n)` from another file, add `use math::parity::even;` in the file that makes the call. The import applies throughout that file. See [the parity package](../examples/parity/src/main.goo) and [RFC 0082](../rfcs/0082-file-modules.md).
+
+- Use a path from the source root, including in nested files. Import several names with `use model::{Point, Label as Tag};`. Two files can use different aliases or define unrelated helpers with the same name.
+- A path also works for a type, a constructor, a constant or a callback. For example, `model::Point::new(3)` calls an associated function and `values.map(math::square)` passes a function value.
+- A visible type or imported name takes priority over a file of the same name in a member path. For example, if a local type `Record` and `src/Record.goo` coexist, `Record::new()` calls the type’s constructor. Write `package::Record::helper()` for the file’s function.
+- Imports remain local. If `reports.goo` imports `math::square`, another file can import `math::square` directly. The name `reports::square` would require a declaration there.
+
+The compiler collects all declarations across the package, resolves aliases and constants by dependency and checks every body against the complete set of signatures. Functions can be mutually recursive across files. A cycle of constants or plain aliases is an error. Here is the [two-file parity example](../rfcs/0001-package-compilation.md) written in a single file.
 
 ```rust
 fn main() {
@@ -37,7 +44,7 @@ type Count = i32;
 const base: i32 = 41;
 ```
 
-A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. Every file in the same package can use private declarations. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. Overloads stay internal, so give each host entry point a unique wrapper name.
+A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. A private declaration is accessible by path or import within its package. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. Overloads stay internal, so give each host entry point a unique wrapper name.
 
 ### Local dependencies
 
@@ -49,8 +56,9 @@ orders = { path = "packages/orders" }
 billing = { path = "packages/billing" }
 ```
 
-Write `use orders::sample_order as sample;` and `use billing::{Amount, Line, PACKING, subtotal};` in any member. These names are available to all files of the importing package, before or after the import. Use `as` to avoid a collision with another import, a local declaration or a built-in type.
+Write `use orders::sample_order as sample;` and `use billing::{Amount, Line, PACKING, subtotal};` in each file that needs those names. An import can come before or after its use. Use `as` to avoid a collision with another import, a local declaration or a built-in type.
 
+- A dependency import can name a particular module with `use orders::model::Line;`. If more than one file exports `Line`, include the module path. When a dependency and a local module share a name, `use billing::total;` looks in the dependency. Write `use package::billing::total;` for the local module.
 - The dependency key identifies the package in `use`. Its manifest may give the package a different name. Only direct dependencies are in scope. Imports remain private. Use a public type alias or function wrapper to expose a selected interface.
 - `pub` exposes functions, constants, structs, enums and aliases for import. A function keeps access to the private declarations of its own package. Ordinary local bindings may shadow imported names.
 - Paths that reach the same directory share a single package and the same nominal types. Separate directories have separate types even if their display names agree. Cyclic dependencies are errors.
@@ -421,7 +429,7 @@ Use labels on declared functions, including imports and overloads. An alias chan
 
 Write `= expression` after a parameter's type to make it optional. Place all required parameters first. In the example above, `page(edits, count: 1)` starts at zero and `page(edits, skip: 3)` takes every remaining item. The [history example](../examples/history.goo) also keeps the original edit numbers.
 
-The caller evaluates the arguments it supplies, then fills any gaps from left to right. Each missing value is computed anew. A default can read earlier parameters and names in the package that declared the function. The caller's local names are outside that scope. A `return` or `?` in a default finishes just that initializer, using the parameter type as its result type.
+The caller evaluates the arguments it supplies, then fills any gaps from left to right. Each missing value is computed anew. A default can read earlier parameters and names in the file that declared the function. The caller's local names are outside that scope. A `return` or `?` in a default finishes just that initializer, using the parameter type as its result type.
 
 Only direct calls can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Calls from a host also supply every parameter. Generic arguments can come from supplied values, the expected result or explicit type arguments. An omitted default supplies no type information. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044-default-parameters.md).
 

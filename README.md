@@ -19,7 +19,7 @@ fn points(x: Reading) -> i32 {
 type Reading = i32 | str;
 ```
 
-This prints `15`. You can move `points` or `Reading` to another file under `src/` without changing the program. Local statements still run in order.
+This prints `15`. Declarations can appear in any order. To move `points` and `Reading` into `src/scoring.goo`, add `use scoring::{points, Reading};` to `src/main.goo`. Local statements still run in order.
 
 The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and Elixir's pipe. Rakudo's multiple dispatch inspired `multi fn`. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
 
@@ -57,7 +57,7 @@ goo test arithmetic
 goo build arithmetic
 ```
 
-Each package has a `Goo.toml` and a `src/` directory. Every member belongs to one shared scope. Select a package by its root, manifest, source subdirectory, or any member file. A loose `.goo` file also works on its own. Commands default to the current directory.
+Each package has a `Goo.toml` and a `src/` directory. Each source file defines a [module](docs/language.md#packages-and-names). Use `module_a::func()` or add `use module_a::func;` to the file calling `func()`. Select a package by its root, manifest, source subdirectory, or any member file. A loose `.goo` file also works on its own. Commands default to the current directory.
 
 | Command | What it does |
 | --- | --- |
@@ -119,7 +119,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 
 ## Project status
 
-This is a working prototype. Each package has a shared scope. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
+This is a working prototype. The compiler checks every module of a package together. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.

@@ -19,7 +19,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 
 | RFC | Design | Status |
 | --- | --- | --- |
-| [0001](0001-package-compilation.md) | Package compilation and declaration order | Implemented |
+| [0001](0001-package-compilation.md) | Package compilation and declaration order | Implemented, shared scope superseded by [0082](0082-file-modules.md) |
 | [0002](0002-language-core.md) | Expressions, data and dispatch | Implemented |
 | [0003](0003-targets.md) | One program on two targets | Implemented |
 | [0004](0004-generic-data.md) | Generic data and recoverable errors | Implemented |
@@ -38,7 +38,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0017](0017-conditional-bindings.md) | Conditional bindings | Implemented |
 | [0018](0018-generic-aliases.md) | Generic type aliases | Implemented |
 | [0019](0019-explicit-type-arguments.md) | Explicit type arguments in expressions | Implemented |
-| [0020](0020-local-dependencies.md) | Local package dependencies and imports | Implemented |
+| [0020](0020-local-dependencies.md) | Local package dependencies and imports | Implemented, import scope superseded by [0082](0082-file-modules.md) |
 | [0021](0021-text-methods.md) | Text and binary sequence methods | Implemented |
 | [0022](0022-interpolation.md) | String interpolation | Implemented |
 | [0023](0023-comprehensions.md) | Collection comprehensions | Implemented |
@@ -100,4 +100,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0079](0079-complex-formats.md) | Complex numbers in interpolated strings | Implemented |
 | [0080](0080-indexed-updates.md) | Indexed updates on mutable locals | Implemented |
 | [0081](0081-shift-power-assignments.md) | Shift and power assignments | Implemented |
-| [0082](0082-file-modules.md) | File modules and lexical imports | Proposed |
+| [0082](0082-file-modules.md) | File modules and lexical imports | Implemented |

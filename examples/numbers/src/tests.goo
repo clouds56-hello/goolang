@@ -1,3 +1,5 @@
+use lib::{describe, gcd, is_prime};
+
 #[test]
 fn euclidean_algorithm() {
   assert(gcd(54, 24) == 6);

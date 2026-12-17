@@ -1,3 +1,5 @@
+use pricing::{Coupon, Discount, Line, redeem};
+
 fn main() {
   let cart = [
     Line { count: 2, price: 125 },

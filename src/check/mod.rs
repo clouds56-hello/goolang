@@ -306,7 +306,10 @@ impl<'p, 'a> Builder<'p, 'a> {
     if self.env.overloads(ident).is_some() {
       return self.function_value(ident, &[]);
     }
-    Err(ident.span.error(format!("unknown name `{name}`")))
+    let err = ident.span.error(format!("unknown name `{name}`"));
+    Err(self.env.scopes.suggest_import(err, name, |key| {
+      self.env.constants.contains_key(key) || self.env.by_name.contains_key(key)
+    }))
   }
 
   fn literal(&mut self, value: Constant) -> Value {

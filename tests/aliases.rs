@@ -126,10 +126,10 @@ fn transparent_aliases_emit_identical_code_to_their_expansions() {
 
 #[test]
 fn alias_order_and_expansion_limits_apply_across_files() {
-  let mut pkg = Package::single("type A<T> = B<[T]>;");
+  let mut pkg = Package::single("type A<T> = types::B<[T]>;");
   pkg.sources.push(Source {
     path: "types.goo".into(),
-    text: "type B<T> = A<(T, T)>;".to_owned(),
+    text: "type B<T> = main::A<(T, T)>;".to_owned(),
   });
   for _ in 0..2 {
     let err = pkg.check().unwrap_err();

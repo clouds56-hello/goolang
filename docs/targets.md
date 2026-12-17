@@ -15,6 +15,8 @@ goo build examples/numbers --out-dir build/libs
 
 Supply every parameter in declaration order from the host. [Named arguments and default values](language.md#named-arguments) are resolved by the compiler at direct Goolang calls. To expose a shorter signature, export a wrapper that omits the desired arguments.
 
+A unique public name keeps its source spelling. If two [file modules](language.md#packages-and-names) both export `score`, use the qualified names. For example, access `east::score` as `exports["east::score"]` in a Wasm host or `getattr(module, "east::score")` in Python. The same rule applies to public constants.
+
 The [numbers package](../examples/numbers/src/lib.goo) exports `gcd`, `is_prime`, `describe` and `SMALLEST_PRIME`. Its implementation can be shared by a JavaScript host and a CPython host. Run these commands from the repository root with CPython 3.14.
 
 ```sh

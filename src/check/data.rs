@@ -324,7 +324,14 @@ impl Builder<'_, '_> {
     if !types.is_empty() {
       return Err(name.span.error("a specialized method needs a call"));
     }
-    Err(missing_field(ty, name))
+    Err(
+      self
+        .env
+        .scopes
+        .suggest_import(missing_field(ty, name), &name.value, |key| {
+          self.env.by_name.contains_key(key)
+        }),
+    )
   }
 
   pub(super) fn select_member(

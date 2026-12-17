@@ -24,7 +24,7 @@ const check = " #[test] fn ok() { assert(true); }";
 for (const { examples } of [debug, release]) {
   write(examples, "app.goo", program + check);
   write(examples, "lib/Goo.toml", '[package]\nname = "fruit"');
-  write(examples, "lib/src/first.goo", "pub fn price() -> i32 { n() }");
+  write(examples, "lib/src/first.goo", "pub fn price() -> i32 { more::next::n() }");
   write(examples, "lib/src/more/next.goo", "fn n() -> i32 { 7 }");
   write(examples, "lib/src/model/Goo.toml", '[package]\nname = "fruit"');
   write(examples, "lib/src/model/src/label.goo", 'pub const NAME: str = "fig";');

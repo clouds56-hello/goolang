@@ -1,2 +1,4 @@
+use main::odd;
+
 fn even(n: i32) -> bool { n == 0 || odd(n - 1) }
 const base: i32 = 41;

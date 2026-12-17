@@ -1,4 +1,3 @@
-use orders::sample_order as sample;
 use billing::{Amount, Line, PACKING, subtotal};
 
 fn total(lines: [Line]) -> Amount {

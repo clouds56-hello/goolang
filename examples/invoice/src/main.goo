@@ -1,3 +1,7 @@
+use orders::sample_order as sample;
+use billing::Line;
+use package::billing::total;
+
 fn main() {
   let lines = sample();
   for line in lines {

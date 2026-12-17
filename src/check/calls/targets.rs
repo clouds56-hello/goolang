@@ -115,11 +115,10 @@ impl<'p> Builder<'p, '_> {
     name: &Ident,
     args: &[Type],
   ) -> Result<Targets<'p>> {
-    let ids = self.env.overloads(name).ok_or_else(|| {
-      name
-        .span
-        .error(format!("unknown function `{}`", name.value))
-    })?;
+    let ids = self
+      .env
+      .overloads(name)
+      .ok_or_else(|| self.env.unknown_function(name))?;
     self.targets(name, args, ids, None, Substitution::new())
   }
 

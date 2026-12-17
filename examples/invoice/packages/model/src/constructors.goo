@@ -1,3 +1,5 @@
+use line::{Cents, Line};
+
 impl Line {
   pub fn new(label: str, price: Cents, quantity: i32 = 1) -> Self {
     Self { label, price, quantity }

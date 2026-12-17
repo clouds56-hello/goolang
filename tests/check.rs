@@ -1,4 +1,6 @@
 use goolang::{Package, Source, ir::Program};
+#[path = "support/guides.rs"]
+mod guides;
 
 fn check(source: &str) -> Program {
   let pkg = Package::single(source);
@@ -20,22 +22,7 @@ fn assert_body_error(body: &str, expected: &str) {
 
 #[test]
 fn check_all_rfc_packages() {
-  for doc in [
-    include_str!("../rfcs/0001-package-compilation.md"),
-    include_str!("../rfcs/0002-language-core.md"),
-    include_str!("../rfcs/0003-targets.md"),
-    include_str!("../rfcs/0004-generic-data.md"),
-  ] {
-    let mut pkg = Package::single("");
-    pkg.sources = doc
-      .split("```rust\n")
-      .skip(1)
-      .enumerate()
-      .map(|(i, block)| Source {
-        path: format!("src/part{i}.goo").into(),
-        text: block.split("```").next().unwrap().to_owned(),
-      })
-      .collect();
+  for (mut pkg, _) in guides::packages() {
     for _ in 0..2 {
       let code = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
       assert!(code.entry.is_some());
@@ -229,6 +216,7 @@ fn type_arguments_and_propagation_must_be_consistent() {
 fn generic_types_resolve_across_the_package() {
   let mut pkg = Package::single(
     "
+    use pair::{Pair, first};
     type Nested = Option<Pair<i32>>;
     fn main() {
       let field: Nested = Option::Some(Pair { a: 1, b: 2 });
@@ -241,7 +229,7 @@ fn generic_types_resolve_across_the_package() {
   pkg.sources.push(Source {
     path: "pair.goo".into(),
     text: "
-    fn first(x: Nested) -> i32 {
+    fn first(x: main::Nested) -> i32 {
       match x { Option::Some(p) => p.a, Option::None => -1 }
     }
     struct Pair<T> { a: T, b: T }
@@ -326,15 +314,11 @@ fn duplicate_declarations_reference_both_source_locations() {
     ("struct score {}", "type score = bool;"),
     ("multi fn score(x: i32) {}", "multi fn score(n: i32) {}"),
   ] {
-    let mut pkg = Package::single(format!("\n  {first}"));
-    pkg.sources.push(Source {
-      path: "sub/data.goo".into(),
-      text: format!("\n\n{second}"),
-    });
+    let pkg = Package::single(format!("\n  {first}\n{second}"));
     let message = pkg.render(&pkg.check().unwrap_err());
     let col = |source: &str| source.find("score").unwrap() + 1;
     assert!(
-      message.contains(&format!("sub/data.goo:3:{}", col(second))),
+      message.contains(&format!("main.goo:3:{}", col(second))),
       "{message}"
     );
     assert!(
@@ -720,7 +704,7 @@ fn interpolation_reports_the_original_field_location() {
     (r#"f"prefix {12+foo()}""#, "unknown function", "foo"),
   ] {
     let mut pkg = Package::single("struct Point { compute: () => i32 }");
-    let text = format!("fn message(p: Point) -> str {{\n  {field}\n}}");
+    let text = format!("fn message(p: main::Point) -> str {{\n  {field}\n}}");
     pkg.sources.push(Source {
       path: "more.goo".into(),
       text,

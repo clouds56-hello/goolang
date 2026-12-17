@@ -133,7 +133,13 @@ impl TypeResolver<'_> {
         let (template, slots) = if let Some(i) = generic {
           (&Ty::Param(i), 0)
         } else {
-          let unknown = || ty.span.error(format!("unknown type `{name}`"));
+          let unknown = || {
+            self.scopes.suggest_import(
+              ty.span.error(format!("unknown type `{name}`")),
+              name,
+              |key| self.types.contains_key(key),
+            )
+          };
           let key = self.scopes.key(name, ty.span).ok_or_else(unknown)?;
           let ty = self.types.get(key).ok_or_else(unknown)?;
           (ty, self.arity.get(key).copied().unwrap_or_default())
@@ -616,6 +622,15 @@ impl Environment<'_> {
       .map(Vec::as_slice)
   }
 
+  pub(crate) fn unknown_function(&self, name: &Ident) -> Diagnostic {
+    let error = name
+      .span
+      .error(format!("unknown function `{}`", name.value));
+    self
+      .scopes
+      .suggest_import(error, &name.value, |key| self.by_name.contains_key(key))
+  }
+
   pub(crate) fn constant(&self, name: &Ident) -> Option<&Constant> {
     self.constants.get(self.scopes.ident(name)?)
   }
@@ -666,10 +681,12 @@ mod tests {
   fn collect_forward_references_in_either_order() {
     let mut pkg = Package::single(
       "
+      use types::{Count, Link, b};
       const a: Count = b + 2;
       type X = Count | bool;
       struct Entry { link: Link, data: X }
       multi fn f(x: Count) -> Count { x }
+      multi fn f(x: bool) -> bool { x }
       fn main() { f(a); }
     ",
     );
@@ -678,8 +695,7 @@ mod tests {
       text: "
       type Count = i32;
       const b: i32 = 20 * 2;
-      enum Link { End, Next(Entry) }
-      multi fn f(x: bool) -> bool { x }
+      enum Link { End, Next(main::Entry) }
     "
       .into(),
     });

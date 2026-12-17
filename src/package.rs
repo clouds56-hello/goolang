@@ -207,14 +207,14 @@ impl Package {
 
   pub fn parse(&self) -> Result<Module, Diagnostic> {
     let mut module = Module::default();
-    let mut units = Vec::new();
-    for (file, (unit, source)) in self.inputs().enumerate() {
-      let parsed = parser::parse_file(&source.text, file)?;
+    let mut scopes = Scopes::discover(self)?;
+    for (file, (_, source)) in self.inputs().enumerate() {
+      let parsed = parser::parse_file(&source.text, file, &scopes)?;
       module.items.extend(parsed.items);
       module.imports.extend(parsed.imports);
-      units.push(unit);
     }
-    self.graph.bind(&mut module, units)?;
+    scopes.bind(&self.graph, &mut module)?;
+    module.scopes = scopes;
     Ok(module)
   }
 

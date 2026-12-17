@@ -1,0 +1,185 @@
+use super::*;
+
+fn write(root: &Path, path: &str, source: &str) {
+  let filename = root.join(path);
+  fs::create_dir_all(filename.parent().unwrap()).unwrap();
+  fs::write(filename, source).unwrap();
+}
+
+#[test]
+fn qualified_members_and_imports_work_in_their_lexical_file() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'modules'");
+  write(
+    root,
+    "src/module_a.goo",
+    r#"
+    fn func(x: i32) -> i32 { x + 10 }
+    fn sum(xs: [i32]) -> i32 { 91 }
+    const n: i32 = 42;
+    struct Point { x: i32 }
+    impl Point {
+      fn new(x: i32) -> Self { Self { x } }
+      fn score(self) -> i32 { func(self.x) }
+    }
+    enum State<T> { Value(T), Empty }
+    type Wrapper<T> = State<T>;
+    fn identity<T>(x: T) -> T { x }
+    "#,
+  );
+  write(
+    root,
+    "src/module_b.goo",
+    r#"
+    use module_a::func;
+    fn wrapper() -> i32 { 1.func() }
+    fn helper() -> i32 { func(3) }
+    struct Point { x: i32 }
+    impl Point { fn score(self) -> i32 { -self.x } }
+    fn build() -> Point { Point { x: 7 } }
+    "#,
+  );
+  write(
+    root,
+    "src/cfg/labels.goo",
+    r#"
+    const code: i32 = module_a::n + 1;
+    fn saved(x: i32) -> i32 { x * 4 }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use module_b::{wrapper, helper};
+    use cfg::labels::{code, saved as four};
+    fn main() {
+      println(module_a::func(0), wrapper(), helper(), code, 2.four(), [1,2].sum());
+      let a: module_a::Point = module_a::Point::new(5);
+      let b = module_b::build();
+      println(a.score(), b.score());
+      let c: module_a::Wrapper<module_a::Point> = module_a::State::Value(a);
+      let f = module_a::identity::<i32>;
+      match c {
+        module_a::State::Value(module_a::Point { x }) => println(f(x)),
+        module_a::State::Empty => println("empty"),
+      }
+      println([1,2].map(module_a::func));
+    }
+    "#,
+  );
+  both(
+    root,
+    "src/cfg/labels.goo",
+    "10 11 13 43 8 3\n15 -7\n5\n[11, 12]\n",
+  );
+}
+
+#[test]
+fn repeated_public_names_and_test_names_have_distinct_exports() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'scores'");
+  for (module, offset) in [("east", 1), ("west", 2)] {
+    write(
+      root,
+      &format!("src/{module}.goo"),
+      &format!(
+        r#"
+      pub fn score(x: i32) -> i32 {{ x + OFFSET }}
+      pub const OFFSET: i32 = {offset};
+      #[test] fn calculate() {{ assert(score(7) == 7 + {offset}); }}
+    "#
+      ),
+    );
+  }
+  assert_eq!(
+    success(root, &["test", "--list"]),
+    "east::calculate\nwest::calculate\n"
+  );
+  assert!(success(root, &["test"]).contains("2 passed, 0 failed"));
+  assert!(success(root, &["test", "--filter", "west::"]).contains("1 passed, 0 failed"));
+  success(root, &["build"]);
+  let program = r#"
+import importlib.util
+spec = importlib.util.spec_from_file_location("scores", "build/scores.pyc")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+for name, offset in [("east", 1), ("west", 2)]:
+  assert getattr(m, name + "::score")(7) == 7 + offset
+  assert getattr(m, name + "::OFFSET") == offset
+assert not hasattr(m, "score") and not hasattr(m, "OFFSET")
+"#;
+  let check = Command::new(goolang::python::interpreter())
+    .current_dir(root)
+    .args(["-I", "-S", "-c", program])
+    .output()
+    .unwrap();
+  assert!(
+    check.status.success(),
+    "{}",
+    String::from_utf8_lossy(&check.stderr)
+  );
+  for engine in ["bun", "node"] {
+    let check = Command::new(engine)
+      .current_dir(root)
+      .args([
+        "-e",
+        r#"
+      const assert = require('node:assert/strict')
+      const bytes = require('node:fs').readFileSync('build/scores.wasm')
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      for (const [name, offset] of [['east', 1], ['west', 2]]) {
+        assert.equal(api[name + '::score'](7), 7 + offset)
+        assert.equal(api[name + '::OFFSET'].value, offset)
+      }
+      assert.equal(api.score, undefined)
+      assert.equal(api.OFFSET, undefined)
+    "#,
+      ])
+      .output()
+      .unwrap();
+    assert!(
+      check.status.success(),
+      "{engine}: {}",
+      String::from_utf8_lossy(&check.stderr)
+    );
+  }
+}
+
+#[test]
+fn visible_types_keep_priority_over_same_named_files() {
+  let tmp = tempdir().unwrap();
+  let root = tmp.path();
+  write(root, "Goo.toml", "[package]\nname = 'types'");
+  write(root, "src/Record.goo", "fn helper() -> i32 { 2 }");
+  write(root, "src/Imported.goo", "const number: i32 = 9;");
+  write(root, "src/Option.goo", "fn flag() -> bool { true }");
+  write(root, "src/int.goo", "fn twice(n: int) -> int { n * 2 }");
+  write(root, "src/other.goo", "enum Choice { Count(i32), Empty }");
+  let main = r#"
+    fn main() {
+      let value = Record::new(package::Record::helper());
+      let state = Imported::Count(package::Imported::number);
+      let n = match state {
+        Imported::Count(n) => n,
+        Imported::Empty => 0,
+      };
+      let bytes = int::from_bytes(b"B");
+      println(value.n, n, package::int::twice(bytes), Option::Some(package::Option::flag()));
+    }
+    "#;
+  let definitions = "
+    use other::Choice as Imported;
+    struct Record { n: i32 }
+    impl Record { fn new(n: i32) -> Self { Self { n } } }
+    ";
+  for text in [
+    format!("{main}{definitions}"),
+    format!("{definitions}{main}"),
+  ] {
+    write(root, "src/main.goo", &text);
+    both(root, ".", "2 9 132 Option::Some(true)\n");
+  }
+}

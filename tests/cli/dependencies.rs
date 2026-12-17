@@ -121,6 +121,12 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     root,
     "app/src/code.goo",
     r#"
+    use lib::{adjust as convert, CONSTANT as BONUS, identity as copy, Packet as Wrap,};
+    use lib::State as Status;
+    use lib::{combine as project, replay};
+    use lib::{last_field as rpartition, read_lines};
+    use lib::{scale as price, wrap as pack, Job as Work, revise};
+    use lib::{Checked as Outcome, result, payload as contents};
     fn main() {
       let adjust = 99;
       assert("a=b=c".rpartition() == "c");
@@ -195,12 +201,8 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
     root,
     "app/src/sub/imports.goo",
     "
-    use lib::{adjust as convert, CONSTANT as BONUS, identity as copy, Packet as Wrap,};
-    use lib::State as Status;
-    use lib::{combine as project, replay};
-    use lib::{last_field as rpartition, read_lines};
-    use lib::{scale as price, wrap as pack, Job as Work, revise};
-    use lib::{Checked as Outcome, result, payload as contents};
+    use lib::identity as convert;
+    fn other() -> str { convert(\"other\") }
   ",
   );
   both(
@@ -219,7 +221,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
   write(
     root,
     "app/src/mistake.goo",
-    "fn wrong() { project(item: 2, change: convert); }",
+    "use lib::{combine as project, adjust as convert}; fn wrong() { project(item: 2, change: convert); }",
   );
   fails(
     root,
@@ -394,6 +396,7 @@ fn dependency_sampling_keeps_its_builtins_when_the_caller_defines_the_same_names
     root,
     "data/src/rows.goo",
     r#"
+    use config::period;
     pub fn names(xs: [str]) -> [str] {
       [s for s in xs.step_by(period) if s.isidentifier()]
     }
@@ -429,6 +432,7 @@ fn indexed_updates_keep_imported_element_types_and_ignore_function_names() {
     root,
     "scores/src/change.goo",
     r#"
+    use types::{Rows, bonus};
     pub fn change(initial: Rows, key: str, points: i32) -> Rows {
       let mut rows = initial;
       rows[key] += [points];

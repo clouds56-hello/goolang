@@ -3,6 +3,8 @@
 //! and compare every byte, including constant pools and closure IDs.
 
 use goolang::{Package, Source, python, wasm};
+#[path = "support/layout.rs"]
+mod layout;
 
 fn artifacts(package: &Package, tests: &[&str]) -> Vec<Vec<u8>> {
   let main = package
@@ -67,8 +69,8 @@ fn permuting_declarations_preserves_every_artifact() {
       }
     }"#,
     "fn odd(n: Count) -> bool { n > 0 && even(n - 1) }",
-    "multi fn score(s: str) -> Score { s.len() }",
-    "multi fn score(n: Count) -> Score { n }",
+    "multi fn score(s: str) -> Score { s.len() }
+    multi fn score(n: Count) -> Score { n }",
     "fn points(v: Value) -> Score { match v { s: str => score(s), n: Count => score(n) } }",
     "impl Reading {
       fn weight(self) -> Score {
@@ -294,7 +296,11 @@ fn permuting_declarations_preserves_every_artifact() {
         text: group.join("\n"),
       })
       .collect();
+    layout::connect(&mut package.sources);
     package.sources.sort_by(|a, b| a.path.cmp(&b.path));
+    if round % 2 == 1 {
+      package.sources.reverse();
+    }
     let got = artifacts(&package, &tests);
     assert_eq!(got.len(), expected.len());
     for (index, (a, b)) in expected.iter().zip(got).enumerate() {
@@ -328,13 +334,21 @@ fn relocating_and_reordering_a_shared_dependency_preserves_artifacts() {
         manifest.push_str(&format!("{key} = {{ path = '../v{round}-{target}' }}\n"));
       }
       fs::write(path.join("Goo.toml"), manifest).unwrap();
+      let mut files = Vec::new();
       for (i, part) in items.chunks(1 + round % 4).enumerate() {
         let folder = if (i + round) % 2 == 0 {
           "src"
         } else {
           "src/nested"
         };
-        fs::write(path.join(format!("{folder}/s{i}.goo")), part.join("\n")).unwrap();
+        files.push(Source {
+          path: format!("{folder}/s{i}.goo").into(),
+          text: part.join("\n"),
+        });
+      }
+      layout::connect(&mut files);
+      for file in files {
+        fs::write(path.join(file.path), file.text).unwrap();
       }
       path
     };

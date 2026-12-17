@@ -1,6 +1,6 @@
 fn main() {
-  println(even(limit));
+  println(math::parity::even(limit));
 }
 
-const limit: i32 = base + 1;
-fn odd(n: i32) -> bool { n != 0 && even(n - 1) }
+const limit: i32 = math::parity::base + 1;
+fn odd(n: i32) -> bool { n != 0 && math::parity::even(n - 1) }

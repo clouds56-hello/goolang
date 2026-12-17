@@ -1,3 +1,6 @@
+use errors::{ParseError, Parsed, describe};
+use main::{parse, parse_all};
+
 #[test]
 fn decimal_limits() {
   assert(parse("000").ok() == Option::Some(0));

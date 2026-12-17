@@ -1,22 +1,27 @@
 use crate::lexer::{Token, is_ident_start, lex};
+use crate::package::Scopes;
 use crate::syntax::*;
 use crate::{Diagnostic, Span, Spanned};
+use std::collections::BTreeSet;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 
 /// Parse a single source. Package compilation parses each file independently.
 pub fn parse(source: &str) -> Result<Module> {
-  parse_file(source, 0)
+  parse_file(source, 0, &Scopes::default())
 }
 
-pub(crate) fn parse_file(source: &str, file: usize) -> Result<Module> {
+pub(crate) fn parse_file(source: &str, file: usize, scopes: &Scopes) -> Result<Module> {
   let mut parser = Parser {
     tokens: lex(source, file)?,
+    scopes,
+    owners: BTreeSet::new(),
     pos: 0,
     depth: 0,
     height: 0,
     implementation: None,
   };
+  parser.collect_owners();
   let mut module = Module::default();
   while !parser.eof() {
     if parser.eat("use") {
@@ -32,12 +37,20 @@ pub(crate) fn parse_file(source: &str, file: usize) -> Result<Module> {
 
 struct Parser<'s> {
   tokens: Vec<Spanned<Token<'s>>>,
+  scopes: &'s Scopes,
+  owners: BTreeSet<String>,
   pos: usize,
   depth: usize,
   // Deepest expression parsed in the current subtree. A chain parsed
   // iteratively can be much taller than the parser's own call stack.
   height: usize,
   implementation: Option<(Ident, Vec<Ident>)>,
+}
+
+enum PathUse {
+  Type,
+  Record,
+  Value,
 }
 
 const MAX_NESTING: usize = 64;
@@ -106,6 +119,70 @@ impl<'s> Parser<'s> {
     } else {
       self.ident()
     }
+  }
+
+  // A local type or an imported name can own a member even when a
+  // sibling has the same file name. Check all headers before using
+  // this distinction, including those written below the call. Leave
+  // malformed declarations to the normal parser for diagnostics.
+  fn collect_owners(&mut self) {
+    while !self.eof() {
+      match self.text() {
+        "type" | "enum" | "struct" => {
+          let name = self.tokens[self.pos + 1].value.text();
+          if self.scopes.has_module(name, self.span()) {
+            self.owners.insert(name.to_owned());
+          }
+        }
+        "use"
+          if self
+            .tokens
+            .get(self.pos + 2)
+            .is_some_and(|t| t.value.text() == "::") =>
+        {
+          self.pos += 1;
+          let mut imports = Vec::new();
+          if self.imports(&mut imports).is_ok() {
+            for import in imports {
+              if self
+                .scopes
+                .has_module(&import.local.value, import.local.span)
+              {
+                self.owners.insert(import.local.value);
+              }
+            }
+          }
+          continue;
+        }
+        _ => {}
+      }
+      self.pos += 1;
+    }
+    self.pos = 0;
+  }
+
+  // Leave the last component of Type::member for the member parser.
+  // A longer path can name its owner even in a standalone parse with
+  // no package loaded. Never consume the :: before type arguments.
+  fn path_name(&mut self, kind: PathUse) -> Result<Ident> {
+    let mut name = self.ident()?;
+    while self.text() == "::" && valid_identifier(self.tokens[self.pos + 1].value.text()) {
+      let after = self.tokens[self.pos + 2].value.text();
+      let another = after == "::" && self.tokens[self.pos + 3].value.text() != "<";
+      if !another
+        && !matches!(kind, PathUse::Type)
+        && !(after == "{" && matches!(kind, PathUse::Record))
+        && (self.owners.contains(&name.value) || !self.scopes.has_module(&name.value, name.span))
+      {
+        break;
+      }
+      self.pos += 1;
+      let part = self.ident()?;
+      name.value.push_str("::");
+      name.value.push_str(&part.value);
+      name.span = name.span.through(part.span);
+    }
+    Ok(name)
   }
 
   fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
@@ -228,8 +305,15 @@ impl<'s> Parser<'s> {
   }
 
   fn imports(&mut self, imports: &mut Vec<Import>) -> Result<()> {
-    let dependency = self.ident()?;
+    let mut dependency = self.ident()?;
     self.expect("::")?;
+    while !self.eof() && self.tokens[self.pos + 1].value.text() == "::" {
+      let segment = self.ident()?;
+      dependency.value.push_str("::");
+      dependency.value.push_str(&segment.value);
+      dependency.span = dependency.span.through(segment.span);
+      self.expect("::")?;
+    }
     let one = |p: &mut Self| -> Result<Import> {
       let name = p.ident()?;
       let local = if p.eat("as") {
@@ -256,7 +340,7 @@ impl<'s> Parser<'s> {
 
   fn implementation(&mut self, items: &mut Vec<Item>) -> Result<()> {
     let params = self.angle_list(Self::ident)?;
-    let name = self.ident()?;
+    let name = self.path_name(PathUse::Type)?;
     let args = self.angle_list(Self::ident)?;
     if !args
       .iter()
@@ -505,7 +589,11 @@ impl<'s> Parser<'s> {
         TypeKind::Tuple(params)
       }
     } else {
-      let name = self.type_or_variant()?;
+      let name = if self.text() == "None" {
+        self.type_or_variant()?
+      } else {
+        self.path_name(PathUse::Type)?
+      };
       let args = self.angle_list(Self::ty)?;
       let path = self.type_path(name, args)?;
       TypeKind::Named(path.name.value, path.args)
@@ -1222,9 +1310,16 @@ impl<'s> Parser<'s> {
   }
 
   fn name_expression(&mut self, start: Span, free: bool) -> Result<ExprKind> {
-    let name = self.ident()?;
+    let name = self.path_name(if free {
+      PathUse::Record
+    } else {
+      PathUse::Value
+    })?;
     let args = self.type_arguments()?;
     Ok(if args.is_empty() && free && self.eat("=>") {
+      if name.value.contains("::") {
+        return Err(name.span.error("a lambda parameter must be a local name"));
+      }
       let pattern = name.span.at(PatternKind::Bind(name, false));
       ExprKind::Lambda(vec![(pattern, None)], Box::new(self.expr()?))
     } else if self.eat("::") {
@@ -1559,7 +1654,7 @@ impl<'s> Parser<'s> {
         PatternKind::Bool(matches!(s, "true" | "True"))
       }
       _ => {
-        let name = self.ident()?;
+        let name = self.path_name(PathUse::Record)?;
         if self.eat("::") {
           let variant = self.type_or_variant()?;
           let bindings = if self.eat("(") {
@@ -1601,6 +1696,8 @@ impl<'s> Parser<'s> {
             fields,
             rest,
           }
+        } else if name.value.contains("::") {
+          return Err(name.span.error("expected a struct or enum pattern"));
         } else {
           PatternKind::Bind(name, false)
         }

@@ -271,11 +271,7 @@ impl Builder<'_, '_> {
       if let Some(name) = name
         && !Self::builtin(&name.value)
       {
-        return Err(
-          name
-            .span
-            .error(format!("unknown function `{}`", name.value)),
-        );
+        return Err(self.env.unknown_function(name));
       }
       return Err(
         label
@@ -313,11 +309,7 @@ impl Builder<'_, '_> {
           .builtin_call(&name.value, args, input, expected, span)
           .map(Input::Value);
       }
-      return Err(
-        name
-          .span
-          .error(format!("unknown function `{}`", name.value)),
-      );
+      return Err(self.env.unknown_function(name));
     }
     if !types.is_empty() && !(prefix.is_some() && matches!(callee.value, E::Field(..))) {
       return Err(

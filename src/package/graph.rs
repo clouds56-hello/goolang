@@ -13,7 +13,7 @@ pub(super) struct Graph {
 
 #[derive(Clone, Debug)]
 pub(super) struct Unit {
-  root: PathBuf,
+  pub root: PathBuf,
   pub prefix: String,
   pub edges: BTreeMap<String, usize>,
 }

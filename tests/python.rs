@@ -1,4 +1,6 @@
 use goolang::{Package, python};
+#[path = "support/guides.rs"]
+mod guides;
 use std::{fs, process::Command};
 use tempfile::tempdir;
 mod support;
@@ -79,23 +81,11 @@ else:
 #[test]
 fn direct_bytecode_runs_rfc_examples() {
   let temp = tempdir().unwrap();
-  for (doc, expected) in [
-    (
-      include_str!("../rfcs/0001-package-compilation.md"),
-      "true\n",
-    ),
-    (include_str!("../rfcs/0002-language-core.md"), "15\n"),
-    (include_str!("../rfcs/0003-targets.md"), "-2\n"),
-    (include_str!("../rfcs/0004-generic-data.md"), "21\n"),
-  ] {
-    let src = doc
-      .split("```rust\n")
-      .skip(1)
-      .map(|s| s.split("```").next().unwrap())
-      .collect::<Vec<_>>()
-      .join("\n");
+  for (pkg, expected) in guides::packages() {
     let path = temp.path().join("test.pyc");
-    fs::write(&path, compile(&src)).unwrap();
+    let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+    let version = support::python_version().parse().unwrap();
+    fs::write(&path, python::emit_for(&program, version).unwrap()).unwrap();
     let output = Command::new(python::interpreter())
       .args(["-I", "-S"])
       .arg(path)

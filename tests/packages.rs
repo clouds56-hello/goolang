@@ -270,7 +270,7 @@ fn associated_functions_follow_the_defining_package_through_aliases() {
   write(
     root,
     "lib/src/helpers.goo",
-    "impl<T> Boxed<T> {
+    "impl<T> module::Boxed<T> {
       pub fn make(value: T) -> Self { Self::hidden(value) }
       pub fn read(self) -> T { self.secret() }
     }",
@@ -326,4 +326,178 @@ fn associated_functions_follow_the_defining_package_through_aliases() {
   pkg
     .check()
     .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));
+}
+
+#[test]
+fn only_the_current_files_declarations_and_imports_are_unqualified() {
+  let root = tempdir().unwrap();
+  let dir = root.path();
+  package(dir, "app", "", "");
+  write(
+    dir,
+    "app/src/module_a.goo",
+    "
+    fn func(n: i32) -> i32 { n + limit }
+    const limit: Count = 1;
+    type Count = i32;
+    struct Point { x: i32 }
+  ",
+  );
+  write(
+    dir,
+    "app/src/other.goo",
+    "
+    use module_a::{func, func as renamed, limit, Count, Point};
+    fn call(n: Count) -> i32 { renamed(Point { x: n }.x) + n.func() + limit }
+  ",
+  );
+  for (code, missing) in [
+    ("fn f() { func(1); }", "func"),
+    ("fn f() { 1.func(); }", "func"),
+    ("fn f() { let x = func; }", "func"),
+    ("fn f() { println(limit); }", "limit"),
+    ("fn f(n: Count) {}", "Count"),
+    ("fn f(n: Point) {}", "Point"),
+  ] {
+    write(dir, "app/src/module.goo", code);
+    let err = error(dir);
+    assert!(err.contains(&format!("use module_a::{missing};")), "{err}");
+    assert!(err.contains("module.goo:1:"), "{err}");
+  }
+  for (code, diagnostic) in [
+    ("fn f() { renamed(1); }", "unknown function `renamed`"),
+    (
+      "fn f() { other::func(1); }",
+      "unknown function `other::func`",
+    ),
+    ("use other::renamed;", "has no declaration `renamed`"),
+    (
+      "use module_a::func; fn func() {}",
+      "duplicate package name `func`",
+    ),
+    ("fn f(n: Point) {}", "unknown type `Point`"),
+    ("const n: i32 = limit;", "unknown constant `limit`"),
+  ] {
+    write(dir, "app/src/module.goo", code);
+    let err = error(dir);
+    assert!(err.contains(diagnostic), "{err}");
+  }
+}
+
+#[test]
+fn identical_spelling_never_unifies_types_or_combines_sibling_overloads() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(root, "app", "", "");
+  for (module, ty) in [("east", "str"), ("west", "bool")] {
+    write(
+      root,
+      &format!("app/src/{module}.goo"),
+      &format!(
+        "
+      struct Flag {{ id: i32 }}
+      multi fn select(x: {ty}) -> {ty} {{ x }}
+      multi fn select(x: i32) -> i32 {{ x }}
+      fn score() -> i32 {{ 1 }}
+    "
+      ),
+    );
+  }
+  for (code, message) in [
+    (
+      "fn test(x: east::Flag) -> west::Flag { x }",
+      "expected west::Flag, found east::Flag",
+    ),
+    (
+      "use east::select; fn f() { select(true); }",
+      "no matching overload",
+    ),
+    (
+      "use west::select; fn f() { \"x\".select(); }",
+      "no matching overload",
+    ),
+    ("fn f() { score(); }", "unknown function `score`"),
+    (
+      "fn f() { let f = east::score => 2; }",
+      "a lambda parameter must be a local name",
+    ),
+    (
+      "fn f() { let west::value = 2; }",
+      "expected a struct or enum pattern",
+    ),
+  ] {
+    write(root, "app/src/module.goo", code);
+    let err = error(root);
+    assert!(err.contains(message), "{err}");
+    assert!(!err.contains("= help: Add `use"), "{err}");
+  }
+}
+
+#[test]
+fn importing_the_exact_dependency_module_keeps_visibility_and_identity() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(root, "lib", "", "pub fn sample() -> i32 { 5 }");
+  write(
+    root,
+    "lib/src/nested/second.goo",
+    "
+    pub fn sample() -> i32 { 6 }
+    fn private() {}
+    use module::sample as alias;
+  ",
+  );
+  write(root, "app/src/lib.goo", "fn sample() -> i32 { 7 }");
+  for (code, message) in [
+    ("use lib::sample;", "ambiguous import `lib::sample`"),
+    (
+      "use lib::nested::second::private;",
+      "`lib::nested::second::private` is private",
+    ),
+    (
+      "use lib::nested::second::alias;",
+      "has no declaration `alias`",
+    ),
+    ("use lib::module::private;", "has no declaration `private`"),
+  ] {
+    package(root, "app", LIB, code);
+    let err = error(root);
+    assert!(err.contains(message), "{err}");
+  }
+  package(
+    root,
+    "app",
+    LIB,
+    "
+    fn main() { assert(left() + right() + sample() == 18); }
+    use lib::module::sample as left;
+    use lib::nested::second::{sample as right};
+    use package::lib::sample;
+  ",
+  );
+  let pkg = Package::load(root.join("app")).unwrap();
+  pkg
+    .check()
+    .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));
+}
+
+#[test]
+fn duplicate_entries_report_both_files_and_constants_keep_cycle_checks() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  package(root, "app", "", "\nfn main() {}");
+  write(root, "app/src/other.goo", "\n\nfn main() {}");
+  let err = error(root);
+  assert!(
+    err.contains("other.goo:3:4") && err.contains("module.goo:2:4"),
+    "{err}"
+  );
+  write(root, "app/src/module.goo", "const N: i32 = other::M;");
+  write(
+    root,
+    "app/src/other.goo",
+    "use module::N; const M: i32 = N;",
+  );
+  let err = error(root);
+  assert!(err.contains("constant cycle"), "{err}");
 }

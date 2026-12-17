@@ -1,3 +1,5 @@
+use errors::{ParseError, Parsed, describe};
+
 fn main() {
   for input in ["2048", "12x", "", "2147483648"] {
     let text = parse(input).map(n => str(n)).unwrap_or_else(describe);

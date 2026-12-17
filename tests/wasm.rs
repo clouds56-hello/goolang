@@ -1,4 +1,6 @@
 use goolang::{Package, wasm};
+#[path = "support/guides.rs"]
+mod guides;
 use std::{fs, process::Command};
 use tempfile::tempdir;
 
@@ -87,22 +89,11 @@ const WASI: &str = r#"
 
 #[test]
 fn wasi_executes_the_rfc_examples() {
-  for (doc, output) in [
-    (
-      include_str!("../rfcs/0001-package-compilation.md"),
-      "true\n",
-    ),
-    (include_str!("../rfcs/0002-language-core.md"), "15\n"),
-    (include_str!("../rfcs/0003-targets.md"), "-2\n"),
-    (include_str!("../rfcs/0004-generic-data.md"), "21\n"),
-  ] {
-    let code = doc
-      .split("```rust\n")
-      .skip(1)
-      .map(|e| e.split("```").next().unwrap())
-      .collect::<Vec<_>>()
-      .join("\n");
-    assert_eq!(host(binary(&code), "node", WASI), output);
+  for (pkg, output) in guides::packages() {
+    let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+    let bytes = wasm::emit(&program).unwrap();
+    wasmparser::Validator::new().validate_all(&bytes).unwrap();
+    assert_eq!(host(bytes, "node", WASI), output);
   }
 }
 
