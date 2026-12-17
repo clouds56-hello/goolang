@@ -2674,44 +2674,44 @@ fn range_patterns_agree_with_comparisons_and_retain_large_integers() {
       engine,
       r#"
       const assert = require("node:assert/strict")
-const data = require("node:fs").readFileSync("program.wasm")
-const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
-function region(x, y) {
-  let seen = 1
-  const left = -8 <= x && x <= 8
-  if (left || (-4 <= y && y < 4)) {
-    seen += 2
-    if ((left ? x : y) < 0) {
-      seen += 4
-      if (y >= 0) return 10 * seen + 1
-    }
-  }
-  const extreme = x === -2147483648 || x === 2147483647
-  const outer = x < -128 && y < 0 || x >= 128 && y >= 0
-  const middle = x >= -128 && x < 128 && y >= 0 && y <= 255
-  return 10 * seen + (extreme ? 2 : outer ? 3 : middle ? 4 : y < 0 ? 5 : 6)
-}
-const values = [-2147483648, -2147483647, 2147483646, 2147483647, -129, -128, 127, 128, 255, 256]
-for (let i = -16; i <= 16; i++) values.push(i)
-for (const x of values) {
-  for (const y of values) assert.equal(api.region(x, y), region(x, y))
-}
-const unit = 1n << 128n
-const saved = []
-for (let k = -4; k <= 4; k++) {
-  for (let b = -64; b <= 64; b++) {
-    const x = BigInt(k) * unit + BigInt(b)
-    const expected = x < -2n * unit ? 1 : x < 0n ? 2 : x === 0n ? 3 : x < unit ? 4 : 5
-    saved.push([api.save(k, b), expected])
-  }
-}
-api.goo_collect()
-for (const [f, expected] of saved) {
-  assert.equal(api.read(f), expected)
-  api.goo_release(f)
-}
-api.goo_collect()
-assert.equal(api.goo_live(), 0)
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      function region(x, y) {
+        let seen = 1
+        const left = -8 <= x && x <= 8
+        if (left || (-4 <= y && y < 4)) {
+          seen += 2
+          if ((left ? x : y) < 0) {
+            seen += 4
+            if (y >= 0) return 10 * seen + 1
+          }
+        }
+        const extreme = x === -2147483648 || x === 2147483647
+        const outer = x < -128 && y < 0 || x >= 128 && y >= 0
+        const middle = x >= -128 && x < 128 && y >= 0 && y <= 255
+        return 10 * seen + (extreme ? 2 : outer ? 3 : middle ? 4 : y < 0 ? 5 : 6)
+      }
+      const values = [-2147483648, -2147483647, 2147483646, 2147483647, -129, -128, 127, 128, 255, 256]
+      for (let i = -16; i <= 16; i++) values.push(i)
+      for (const x of values) {
+        for (const y of values) assert.equal(api.region(x, y), region(x, y))
+      }
+      const unit = 1n << 128n
+      const saved = []
+      for (let k = -4; k <= 4; k++) {
+        for (let b = -64; b <= 64; b++) {
+          const x = BigInt(k) * unit + BigInt(b)
+          const expected = x < -2n * unit ? 1 : x < 0n ? 2 : x === 0n ? 3 : x < unit ? 4 : 5
+          saved.push([api.save(k, b), expected])
+        }
+      }
+      api.goo_collect()
+      for (const [f, expected] of saved) {
+        assert.equal(api.read(f), expected)
+        api.goo_release(f)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
       "#,
     );
   }
@@ -2726,70 +2726,70 @@ fn rounded_floats_and_large_integers_agree_at_decimal_boundaries() {
       engine,
       r#"
       const assert = require("node:assert/strict")
-const data = require("node:fs").readFileSync("program.wasm")
-const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
-const read = p => {
-  const buf = Buffer.from(api.memory.buffer)
-  const width = buf.readUInt32LE(p)
-  const hex = Buffer.from(buf.subarray(p + 4, p + 4 + width)).reverse().toString("hex")
-  return BigInt.asIntN(width * 8, BigInt("0x" + hex))
-}
-function check(p, expected) {
-  assert.equal(read(p), expected)
-  api.goo_release(p)
-}
-for (const [x, n, y] of [
-  [1.125, 2, 1.12], [1.375, 2, 1.38], [2.675, 2, 2.67],
-  [-0.5, 0, -0], [-0.05, 0, -0], [-0, 8, -0], [5e-324, 323, 0],
-  [5e-324, 324, 5e-324], [-Number.MAX_VALUE, -309, -0],
-  [Infinity, -1, Infinity], [-Infinity, 3, -Infinity], [NaN, 2, NaN],
-]) assert.equal(api.places(x, n), y)
-for (const x of [Number.MIN_VALUE, -0, 2.675, -3.5, Number.MAX_VALUE]) {
-  assert.equal(api.huge(x, 1), x)
-  assert.equal(api.huge(x, 0), x < 0 || Object.is(x, -0) ? -0 : 0)
-}
-for (const [x, y] of [[2147483647, 2147483650n], [-2147483648, -2147483650n]]) {
-  check(api.tens(x), y)
-}
-const saved = []
-for (let i = -1024; i <= 1024; i++) {
-  const expected = BigInt(i % 2 ? i + 1 : i)
-  check(api.whole(i + 0.5), expected)
-  const p = api.nearest(i + 0.5)
-  if (i % 16 === 0) saved.push([p, expected])
-  else check(p, expected)
-}
-check(api.whole(Number.MAX_VALUE), ((1n << 53n) - 1n) << 971n)
-api.goo_collect()
-for (const [p, n] of saved) check(p, n)
-const input = api.goo_alloc(1024)
-function put(n) {
-  const width = Math.ceil(((n < 0n ? -n : n).toString(2).length + 1) / 8)
-  const buf = Buffer.from(api.memory.buffer)
-  const bits = BigInt.asUintN(width * 8, n).toString(16).padStart(2 * width, "0")
-  buf.writeUInt32LE(width, input)
-  Buffer.from(bits, "hex").reverse().copy(buf, input + 4)
-}
-for (let k = 1; k <= 300; k++) {
-  const unit = 10n ** BigInt(k)
-  const base = BigInt(k * k + 3)
-  for (const d of [-1n, 0n, 1n]) {
-    const x = base * unit + unit / 2n + d
-    const expected = (base + BigInt(d > 0n || d === 0n && base % 2n === 1n)) * unit
-    for (const sign of [-1n, 1n]) {
-      put(sign * x)
-      check(api.coarse(input, -k), sign * expected)
-      check(api.distant(input), 0n)
-    }
-  }
-}
-api.goo_collect()
-assert.equal(api.goo_live(), 0)
-for (const x of [Infinity, -Infinity, NaN]) {
-  assert.throws(() => api.whole(x), WebAssembly.RuntimeError)
-  assert.throws(() => api.nearest(x), WebAssembly.RuntimeError)
-}
-assert.throws(() => api.places(Number.MAX_VALUE, -308), WebAssembly.RuntimeError)
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const read = p => {
+        const buf = Buffer.from(api.memory.buffer)
+        const width = buf.readUInt32LE(p)
+        const hex = Buffer.from(buf.subarray(p + 4, p + 4 + width)).reverse().toString("hex")
+        return BigInt.asIntN(width * 8, BigInt("0x" + hex))
+      }
+      function check(p, expected) {
+        assert.equal(read(p), expected)
+        api.goo_release(p)
+      }
+      for (const [x, n, y] of [
+        [1.125, 2, 1.12], [1.375, 2, 1.38], [2.675, 2, 2.67],
+        [-0.5, 0, -0], [-0.05, 0, -0], [-0, 8, -0], [5e-324, 323, 0],
+        [5e-324, 324, 5e-324], [-Number.MAX_VALUE, -309, -0],
+        [Infinity, -1, Infinity], [-Infinity, 3, -Infinity], [NaN, 2, NaN],
+      ]) assert.equal(api.places(x, n), y)
+      for (const x of [Number.MIN_VALUE, -0, 2.675, -3.5, Number.MAX_VALUE]) {
+        assert.equal(api.huge(x, 1), x)
+        assert.equal(api.huge(x, 0), x < 0 || Object.is(x, -0) ? -0 : 0)
+      }
+      for (const [x, y] of [[2147483647, 2147483650n], [-2147483648, -2147483650n]]) {
+        check(api.tens(x), y)
+      }
+      const saved = []
+      for (let i = -1024; i <= 1024; i++) {
+        const expected = BigInt(i % 2 ? i + 1 : i)
+        check(api.whole(i + 0.5), expected)
+        const p = api.nearest(i + 0.5)
+        if (i % 16 === 0) saved.push([p, expected])
+        else check(p, expected)
+      }
+      check(api.whole(Number.MAX_VALUE), ((1n << 53n) - 1n) << 971n)
+      api.goo_collect()
+      for (const [p, n] of saved) check(p, n)
+      const input = api.goo_alloc(1024)
+      function put(n) {
+        const width = Math.ceil(((n < 0n ? -n : n).toString(2).length + 1) / 8)
+        const buf = Buffer.from(api.memory.buffer)
+        const bits = BigInt.asUintN(width * 8, n).toString(16).padStart(2 * width, "0")
+        buf.writeUInt32LE(width, input)
+        Buffer.from(bits, "hex").reverse().copy(buf, input + 4)
+      }
+      for (let k = 1; k <= 300; k++) {
+        const unit = 10n ** BigInt(k)
+        const base = BigInt(k * k + 3)
+        for (const d of [-1n, 0n, 1n]) {
+          const x = base * unit + unit / 2n + d
+          const expected = (base + BigInt(d > 0n || d === 0n && base % 2n === 1n)) * unit
+          for (const sign of [-1n, 1n]) {
+            put(sign * x)
+            check(api.coarse(input, -k), sign * expected)
+            check(api.distant(input), 0n)
+          }
+        }
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const x of [Infinity, -Infinity, NaN]) {
+        assert.throws(() => api.whole(x), WebAssembly.RuntimeError)
+        assert.throws(() => api.nearest(x), WebAssembly.RuntimeError)
+      }
+      assert.throws(() => api.places(Number.MAX_VALUE, -308), WebAssembly.RuntimeError)
       api.goo_reset()
       const maximum = 16 * 1024 * 1024
       const p = api.goo_alloc(maximum + 5)
@@ -2812,44 +2812,44 @@ fn identifier_spelling_matches_both_unicode_positions_and_saved_calls() {
       engine,
       r#"
       const assert = require("node:assert/strict")
-const data = require("node:fs").readFileSync("program.wasm")
-const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
-const { createHash } = require("node:crypto")
-const input = api.goo_alloc(3000004)
-const hostRoots = api.goo_live()
-const valid = s => {
-  const buf = Buffer.from(api.memory.buffer)
-  const size = buf.write(s, input + 4, 3000000, "utf8")
-  buf.writeUInt32LE(size, input)
-  return api.valid(input)
-}
-for (const [text, expected] of [
-  ["", 0], ["_", 1], ["def", 1], ["a_2", 1], ["2nd", 0], ["a\n      ", 0],
-  ["e\u0301", 1], ["\u0301e", 0], ["\u1c899", 1], ["𠀀2", 1], ["a\u0000", 0],
-]) assert.equal(valid(text), expected)
-for (const n of [8189, 8190, 8191, 8192, 8193, 16384, 2000000]) {
-  const prefix = "x".repeat(n)
-  assert.equal(valid(prefix + "\u0301𠀀2"), 1)
-  assert.equal(valid(prefix + "𠀀" + "2".repeat(8192) + "-"), 0)
-}
-// CPython 3.14's first and subsequent character bits, with surrogate holes.
-const flags = Buffer.alloc(0x110000)
-for (let cp = 0; cp < flags.length; cp++) {
-  if (cp < 0xd800 || cp > 0xdfff) flags[cp] = api.positions(cp)
-}
-assert.equal(createHash("sha256").update(flags).digest("hex"),
-  "969d3787c4678e3508f74fbe8c5872fe5416d4be2c96f0927e9957c2e19d5172")
-const saved = []
-for (let i = -12; i < 1024; i++) saved.push([i, api.saved(i)])
-api.goo_collect()
-for (const [i, f] of saved) {
-  assert.equal(api.read(f), Number(i >= 0))
-  api.goo_release(f)
-}
-api.goo_collect()
-assert.equal(api.goo_live(), hostRoots)
-api.goo_reset()
-assert.equal(api.goo_live(), 0)
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const { createHash } = require("node:crypto")
+      const input = api.goo_alloc(3000004)
+      const hostRoots = api.goo_live()
+      const valid = s => {
+        const buf = Buffer.from(api.memory.buffer)
+        const size = buf.write(s, input + 4, 3000000, "utf8")
+        buf.writeUInt32LE(size, input)
+        return api.valid(input)
+      }
+      for (const [text, expected] of [
+        ["", 0], ["_", 1], ["def", 1], ["a_2", 1], ["2nd", 0], ["a\n      ", 0],
+        ["e\u0301", 1], ["\u0301e", 0], ["\u1c899", 1], ["𠀀2", 1], ["a\u0000", 0],
+      ]) assert.equal(valid(text), expected)
+      for (const n of [8189, 8190, 8191, 8192, 8193, 16384, 2000000]) {
+        const prefix = "x".repeat(n)
+        assert.equal(valid(prefix + "\u0301𠀀2"), 1)
+        assert.equal(valid(prefix + "𠀀" + "2".repeat(8192) + "-"), 0)
+      }
+      // CPython 3.14's first and subsequent character bits, with surrogate holes.
+      const flags = Buffer.alloc(0x110000)
+      for (let cp = 0; cp < flags.length; cp++) {
+        if (cp < 0xd800 || cp > 0xdfff) flags[cp] = api.positions(cp)
+      }
+      assert.equal(createHash("sha256").update(flags).digest("hex"),
+        "969d3787c4678e3508f74fbe8c5872fe5416d4be2c96f0927e9957c2e19d5172")
+      const saved = []
+      for (let i = -12; i < 1024; i++) saved.push([i, api.saved(i)])
+      api.goo_collect()
+      for (const [i, f] of saved) {
+        assert.equal(api.read(f), Number(i >= 0))
+        api.goo_release(f)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), hostRoots)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
       "#,
     );
   }
@@ -2864,58 +2864,58 @@ fn sampled_ranges_and_unicode_cursors_keep_only_retained_items() {
       engine,
       r#"
       const assert = require("node:assert/strict")
-const wasm = require("node:fs").readFileSync("program.wasm")
-const api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports
-const word = p => new DataView(api.memory.buffer).getInt32(p, true)
-const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
-const list = p => Array.from({length: word(p)}, (_, i) => word(p + 4 + 4*i))
-const start = api.memory.buffer.byteLength
-const n = 2147483647
-const r = api.progression(0, n, 1)
-const result = api.stats(r, 2, 0, n, 1)
-api.goo_release(r)
-api.goo_collect()
-assert.equal(word(result), 1073741824)
-for (const i of [1, 2, 3, 4]) {
-  const p = word(result + 4*i)
-  assert.equal(word(p), 0)
-  assert.equal(word(p + 4), i % 2 ? 0 : n - 1)
-}
-const exact = 1073741824n * 1073741823n + 7n
-assert.equal(word(result + 20), Number(BigInt.asIntN(32, exact)))
-const total = word(result + 24)
-assert.equal(word(total), 8)
-assert.equal(new DataView(api.memory.buffer).getBigInt64(total + 4, true), exact)
-assert.equal(word(result + 28), 1)
-assert.equal(word(result + 32), 0)
-assert(api.memory.buffer.byteLength - start < 1024 * 1024)
-api.goo_release(result)
-assert.equal(api.count(120000, 4), 120000)
-assert.equal(api.count(120000, n), 1)
-api.goo_collect()
-assert.equal(api.goo_live(), 0)
-const s = "Aé海🌙e\u0301".repeat(1024)
-const utf8 = Buffer.from(s)
-const input = api.goo_alloc(4 + utf8.length)
-const base = api.goo_live()
-const buf = Buffer.from(api.memory.buffer)
-buf.writeInt32LE(utf8.length, input)
-utf8.copy(buf, input + 4)
-const held = api.saved(input, 3)
-api.goo_collect()
-const chars = [...s].reverse().filter((_, i) => i % 3 === 0)
-const saved = list(held)
-assert.equal(saved.length, chars.length)
-for (const [i, fn] of saved.entries()) {
-  const item = api.read(fn)
-  assert.equal(text(item), chars[i])
-  api.goo_release(item)
-}
-api.goo_release(held)
-api.goo_collect()
-assert.equal(api.goo_live(), base)
-api.goo_reset()
-assert.equal(api.goo_live(), 0)
+      const wasm = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const list = p => Array.from({length: word(p)}, (_, i) => word(p + 4 + 4*i))
+      const start = api.memory.buffer.byteLength
+      const n = 2147483647
+      const r = api.progression(0, n, 1)
+      const result = api.stats(r, 2, 0, n, 1)
+      api.goo_release(r)
+      api.goo_collect()
+      assert.equal(word(result), 1073741824)
+      for (const i of [1, 2, 3, 4]) {
+        const p = word(result + 4*i)
+        assert.equal(word(p), 0)
+        assert.equal(word(p + 4), i % 2 ? 0 : n - 1)
+      }
+      const exact = 1073741824n * 1073741823n + 7n
+      assert.equal(word(result + 20), Number(BigInt.asIntN(32, exact)))
+      const total = word(result + 24)
+      assert.equal(word(total), 8)
+      assert.equal(new DataView(api.memory.buffer).getBigInt64(total + 4, true), exact)
+      assert.equal(word(result + 28), 1)
+      assert.equal(word(result + 32), 0)
+      assert(api.memory.buffer.byteLength - start < 1024 * 1024)
+      api.goo_release(result)
+      assert.equal(api.count(120000, 4), 120000)
+      assert.equal(api.count(120000, n), 1)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      const s = "Aé海🌙e\u0301".repeat(1024)
+      const utf8 = Buffer.from(s)
+      const input = api.goo_alloc(4 + utf8.length)
+      const base = api.goo_live()
+      const buf = Buffer.from(api.memory.buffer)
+      buf.writeInt32LE(utf8.length, input)
+      utf8.copy(buf, input + 4)
+      const held = api.saved(input, 3)
+      api.goo_collect()
+      const chars = [...s].reverse().filter((_, i) => i % 3 === 0)
+      const saved = list(held)
+      assert.equal(saved.length, chars.length)
+      for (const [i, fn] of saved.entries()) {
+        const item = api.read(fn)
+        assert.equal(text(item), chars[i])
+        api.goo_release(item)
+      }
+      api.goo_release(held)
+      api.goo_collect()
+      assert.equal(api.goo_live(), base)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
       "#,
     );
   }
