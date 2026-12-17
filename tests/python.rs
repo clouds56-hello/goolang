@@ -2514,3 +2514,35 @@ assert m.total((1, (7,))) == 27
 "#,
   );
 }
+
+#[test]
+fn append_context_exports_native_lists_and_distinct_byte_arrays() {
+  check_import(
+    include_str!("fixtures/append_context.goo"),
+    r#"
+import gc
+
+for x in [0, 1, 32, 100, 127, 128, 255]:
+  rows, old = m.packet(x, 255 - x)
+  assert type(rows) is list and all(type(v) is bytearray for v in rows)
+  assert type(old) is memoryview and old.obj is rows[0] and not old.readonly
+  assert old == b"goo" + bytes([255 - x])
+  assert rows[1] == bytes([x]) + old[1:]
+  assert rows[1] is not rows[0]
+  rows[1][0] = 42
+  assert old[0] == 103
+  next_rows = m.revise(rows[0], 2, x)
+  assert next_rows == [old.tobytes() + bytes([x]), b"go" + bytes([x, 255 - x, x])]
+  assert old[2] == 111
+  old.release()
+
+prefix = [0, -2147483648, 5]
+read = m.save(prefix, 6, 2147483647)
+prefix[2] = 77
+gc.collect()
+a, b = m.recall(read), m.recall(read)
+assert a == b == [[], [0, -2147483648, 5, 6], [6, 2147483647]]
+assert a is not b and a[1] is b[1] and a[2] is b[2]
+"#,
+  );
+}

@@ -229,6 +229,28 @@ On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(
 
 `b"goo"` defaults to `bytes`. For an editable buffer, use `let mut data: bytearray = b"goo";` and write `data[0] = 71;`. The annotation selects the buffer type and `mut` allows reassignment. A single matching union member can also supply the context, as in `let message: Option<bytearray> | None = Option::Some(b"goo");`. Use `bytearray(raw)` to copy an existing byte string. [Slice assignment](language.md#slice-assignment) can change the length. For example, `data[1..] = b"old";` turns `b"goo"` into `b"gold"`. An earlier `memoryview(data)` keeps the original bytes alive. The [sequence guide](language.md#ranges-slices-and-buffers) covers ranges, slices and views. The [collection guide](language.md#dictionaries-and-sets) covers `dict`, `set` and `frozenset`.
 
+### Adding one byte
+
+The prelude calls `append` and `with_byte` can supply the `bytearray` type for a literal. This lets you build an editable buffer directly from `b"goo"`.
+
+```rust
+fn main() {
+  let mut word = b"goo".append(ord(b"d"));
+  let saved = word.memoryview();
+  word[0] = ord(b"G");
+  let food = with_byte(b"good", 0, ord(b"f"));
+  println(saved.decode(), word.decode(), food.decode());
+}
+```
+
+```text
+good Good food
+```
+
+`append(x)` adds a byte at the end. `with_byte(i, x)` replaces an existing byte. Each call returns a new array and takes an `i32` byte in `0..=255`. The view still reads `good` after the index update. If you already have `let raw = b"goo";`, write `raw + b"d"` for `bytes` or `bytearray(raw).append(100)` for an array.
+
+Like other [uniform calls](language.md#uniform-calls), these use the selected function’s signature. A local `append` can give its argument a different type. See [RFC 0096](../rfcs/0096-append-context.md) and the [packet tests](../examples/sequences.goo).
+
 ### Building a buffer from parts
 
 A `bytes` prefix keeps the result immutable. For an editable result, give the literal that starts the expression a `bytearray` context. The suffix can be `bytes`, `bytearray` or a `memoryview`. Only the visible bytes of a view are appended.

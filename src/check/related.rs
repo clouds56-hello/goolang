@@ -23,7 +23,7 @@ pub(super) enum LookupContext {
   Incomplete(Ty),
 }
 
-pub(super) enum SearchContext {
+pub(super) enum ItemContext {
   Independent,
   Element(Ty),
   ResolveKey(Ty),
@@ -219,26 +219,27 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     self.valid(ty)
   }
 
-  // Existing elements determine the comparison type. Only use the
-  // search value to fill an actual hole, e.g. zip([], xs).count(row).
-  pub(super) fn search_context(&mut self, source: &Expr, key: &Expr) -> SearchContext {
-    let locals = Scope::new();
-    let Some(Ty::List(mut item)) = self.expr(source, Some(&locals)) else {
-      return SearchContext::Independent;
-    };
-    if !incomplete(&item) {
-      return SearchContext::Independent;
+  // Preserve the known parts of a list element when searching or
+  // appending. A later value can complete zip([], xs).append(row).
+  pub(super) fn item_context(&mut self, mut item: Ty, key: &Expr) -> ItemContext {
+    if !incomplete(&item) || item == UNRESOLVED {
+      return ItemContext::Independent;
     }
-    let Some(ty) = self.expr(key, Some(&locals)) else {
+    let Some(ty) = self.expr(key, Some(&Scope::new())) else {
       // Only ordinary checking can select an overload or computed callback.
-      return SearchContext::ResolveKey(*item);
+      return ItemContext::ResolveKey(item);
     };
+    if item == Ty::Never && incomplete(&ty) {
+      // For example, an annotated lambda exposes its result only when
+      // checking its body. An empty list supplies no hints of its own.
+      return ItemContext::ResolveKey(item);
+    }
     if fill(&mut item, ty, Evidence::PreferLeft).is_some()
-      && let Some(item) = self.valid(*item)
+      && let Some(item) = self.valid(item)
     {
-      SearchContext::Element(item)
+      ItemContext::Element(item)
     } else {
-      SearchContext::Independent
+      ItemContext::Independent
     }
   }
 
@@ -860,6 +861,24 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           }
           _ => (),
         }
+      }
+      if name.value == "append" && rest.len() == 1 {
+        return match source {
+          Ty::Bytes | Ty::ByteArray => Some(Ty::ByteArray),
+          Ty::List(mut item) => {
+            if incomplete(&item) {
+              let ty = self
+                .expr(&rest[0], locals)
+                .or_else(|| self.unknown_part())?;
+              self.merge_component(&mut item, ty, Evidence::PreferLeft)?;
+            }
+            Some(Ty::List(item))
+          }
+          _ => None,
+        };
+      }
+      if name.value == "with_byte" && rest.len() == 2 {
+        return matches!(source, Ty::Bytes | Ty::ByteArray).then_some(Ty::ByteArray);
       }
       if Self::query_builtin(&name.value) {
         return self.query_result(name, source, first, rest, locals);

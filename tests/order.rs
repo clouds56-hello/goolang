@@ -1766,3 +1766,76 @@ fn nominal_union_tags_reach_alias_expansions_collections_callbacks_and_overloads
     pkg.sources.remove(0);
   }
 }
+
+#[test]
+fn append_context_matches_explicit_types_in_both_call_forms_and_every_file_order() {
+  let build = |dot: bool, typed: bool, extra: bool| {
+    let invoke = |x: &str, name: &str, args: &str| {
+      if dot {
+        format!("({x}).{name}({args})")
+      } else {
+        format!("{name}({x}, {args})")
+      }
+    };
+    let blank = if typed { "list::<int>()" } else { "[]" };
+    let value = if typed { "2n" } else { "2" };
+    let first = invoke(blank, "append", value);
+    let numbers = invoke(&first, "append", value);
+    let bytes = if typed {
+      r#"bytearray(b"goo")"#
+    } else {
+      r#"b"goo""#
+    };
+    let word = invoke(&format!("keep({bytes})"), "append", "100");
+    let title = invoke(&word, "with_byte", "0, 71");
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn updates() {{ assert(build() == (4n, "Good")); }}
+      fn build() -> (int, str) {{
+        let total = {numbers}.sum();
+        use parts::add as sum;
+        (total, {title}.decode())
+      }}
+      fn keep<T>(x: T) -> T {{ x }}
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "parts.goo".into(),
+      text: "fn add(xs: [int]) -> int { sum(xs) }".into(),
+    });
+    if extra {
+      pkg.sources.push(Source {
+        path: "unrelated.goo".into(),
+        text: r#"
+          struct A {}
+          impl A {
+            fn append(self) -> bool { true }
+            fn with_byte(self) -> bool { true }
+            fn sum(self) -> bool { true }
+          }
+          struct B { append: () => str, with_byte: () => str }
+          fn append(xs: [i32], y: i32) -> i32 { -1 }
+          fn with_byte(x: bytes, i: i32, n: i32) -> str { "unused" }
+        "#
+        .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false, true, false), &["updates"]);
+  for dot in [false, true] {
+    for typed in [false, true] {
+      let mut pkg = build(dot, typed, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, bytes) in artifacts(&pkg, &["updates"]).iter().enumerate() {
+          assert!(
+            bytes == &expected[i],
+            "artifact {i}, dot {dot}, typed {typed}"
+          );
+        }
+      }
+    }
+  }
+}

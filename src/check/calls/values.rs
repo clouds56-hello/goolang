@@ -56,11 +56,23 @@ impl Builder<'_, '_> {
   }
 
   fn search_input(&mut self, first: &Expr, key: &mut Argument<'_>) -> Result<Input> {
-    use related::SearchContext;
-    let elem = match related::Preview::new(self).search_context(first, key.expr) {
-      SearchContext::Independent => return self.input(first, None),
-      SearchContext::Element(ty) => ty,
-      SearchContext::ResolveKey(mut item) => {
+    match related::Preview::new(self).receiver(first) {
+      Some(Ty::List(item)) => self.list_input(first, *item, key),
+      _ => self.input(first, None),
+    }
+  }
+
+  pub(super) fn list_input(
+    &mut self,
+    first: &Expr,
+    item: Ty,
+    key: &mut Argument<'_>,
+  ) -> Result<Input> {
+    use related::ItemContext;
+    let elem = match related::Preview::new(self).item_context(item, key.expr) {
+      ItemContext::Independent => return self.input(first, None),
+      ItemContext::Element(ty) => ty,
+      ItemContext::ResolveKey(mut item) => {
         key.infer(self, &mut item)?;
         item
       }

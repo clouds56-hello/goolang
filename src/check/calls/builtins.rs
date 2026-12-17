@@ -270,8 +270,8 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let argc = args.len() + usize::from(prefix.is_some());
     let count = match name {
-      "append" | "add" | "remove" | "divmod" => 2,
-      "insert" | "with_byte" => 3,
+      "add" | "remove" | "divmod" => 2,
+      "insert" => 3,
       _ => 1,
     };
     arity(span, argc, count)?;
@@ -300,18 +300,6 @@ impl Builder<'_, '_> {
         Ok(self.freeze(value))
       }
       "tobytes" => Err(span.error("tobytes requires a byte buffer")),
-      "with_byte" if value.ty == Ty::ByteArray => {
-        self.update_index(value, &rest[0], None, &rest[1], span)
-      }
-      "with_byte" => Err(span.error("with_byte requires a bytearray")),
-      "append" if value.ty == Ty::ByteArray => {
-        let n = self.expr(&rest[0], Some(&Ty::I32))?;
-        let len = self.op(Op::Int(1));
-        let data = self.op(Op::ListWithCapacity(len));
-        self.emit(Inst::Push(data, n.reg));
-        let suffix = self.op(Op::BytesFromList(data));
-        Ok(self.value(Ty::ByteArray, Op::Concat(value.reg, suffix)))
-      }
       "assert" => {
         let test = self.coerce(value, Some(&Ty::Bool), span)?;
         self.emit(Inst::If(
@@ -320,22 +308,6 @@ impl Builder<'_, '_> {
           vec![Inst::Trap("assertion failed")],
         ));
         Ok(self.unit())
-      }
-      "append" => {
-        let Ty::List(elem) = &value.ty else {
-          return Err(span.error("append requires a list"));
-        };
-        let extra = self.expr(&rest[0], Some(elem))?;
-        let len = self.op(Op::Length(value.reg));
-        let one = self.op(Op::Int(1));
-        let cap = self.op(Op::Binary(Binary::Add, len, one));
-        let dest = self.value(value.ty.clone(), Op::ListWithCapacity(cap));
-        self.for_elements(&value, (**elem).clone(), len, |b, v| {
-          b.emit(Inst::Push(dest.reg, v.reg));
-          Ok(())
-        })?;
-        self.emit(Inst::Push(dest.reg, extra.reg));
-        Ok(dest)
       }
       "insert" | "remove" | "add" => self.collection_method(name, value, rest, span),
       _ => unreachable!("unknown built-in {name}"),

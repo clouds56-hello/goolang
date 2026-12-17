@@ -801,3 +801,6 @@ mod keyed_operators;
 
 #[path = "conformance/binary_operators.rs"]
 mod binary_operators;
+
+#[path = "conformance/append_context.rs"]
+mod append_context;

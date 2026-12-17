@@ -5997,3 +5997,54 @@ fn nominal_union_tags_do_not_make_namesakes_interchangeable() {
     }
   }
 }
+
+#[test]
+fn append_context_preserves_stored_values_arity_and_type_errors() {
+  for (body, expected) in [
+    ("append();", "expected 2 arguments, found 0"),
+    ("[1].append(2, 3);", "expected 2 arguments, found 3"),
+    (r#"with_byte(b"x", 0);"#, "expected 3 arguments, found 2"),
+    (
+      "1.append(1);",
+      "append requires a list or bytearray, found i32",
+    ),
+    (
+      r#"let raw = b"g"; raw.append(33);"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let raw = b"g"; with_byte(raw, 0, 71);"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let x = b"x"; (x + b"y").append(1);"#,
+      "expected bytearray, found bytes",
+    ),
+    (r#"b"x".memoryview().append(2);"#, "found memoryview"),
+    (r#"b"g".append(3n);"#, "expected i32, found int"),
+    (r#"b"g".with_byte("a", 127);"#, "expected i32, found str"),
+    ("[1].append(false);", "expected i32, found bool"),
+    (
+      "let xs = [1]; let ys: [int] = xs.append(2);",
+      "expected [int], found [i32]",
+    ),
+    ("[].append([]);", "cannot infer the element type"),
+    ("[].append(1).append(2n);", "expected i32, found int"),
+    ("let x: [int] | [str] = [].append(1);", "found [i32]"),
+    ("append::<i32>([], 2);", "does not take type arguments"),
+    (
+      "[].append(value: 1);",
+      "named arguments require a declared function",
+    ),
+    (
+      r#"let append = false; b"x".append(1);"#,
+      "cannot call a value of type bool",
+    ),
+    (
+      "append({ return; }, 2); println(3);",
+      "unreachable statement",
+    ),
+  ] {
+    assert_body_error(body, expected);
+  }
+}

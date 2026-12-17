@@ -1,6 +1,6 @@
 # RFC 0096 · Context for append and with_byte
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Buffers and views](0011-ranges-and-buffers.md), [Contextual byte literals](0014-contextual-byte-literals.md), [List operators](0048-list-operators.md), [Uniform calls](0083-uniform-calls.md), [Binary operands](0094-binary-operators.md)
 
@@ -36,7 +36,7 @@ A stored byte string keeps its type. For `let raw = b"goo";`, writing `raw.appen
 ## Rules
 
 - Apply the rules to the prelude operations after ordinary uniform call lookup. A receiver method, lexical callback or visible declaration uses its own signature. A callable field can take precedence in the dot form. Preserve the winning declaration's arity and visibility checks.
-- `append` takes a list and one element, or a byte array and one `i32` byte. `with_byte` takes a byte array, an `i32` index and one `i32` byte. The result has the receiver’s type. Evaluate the receiver first, then the other arguments once, in source order. Keep existing bounds and byte checks.
+- `append` takes a list and one element, or a byte array and one `i32` byte. `with_byte` takes a byte array, an `i32` index and one `i32` byte. The result has the receiver’s type. Evaluate the receiver first, then the other arguments once, in source order. Keep existing bounds and byte checks. If the appended item always exits, skip the update and retain the known receiver type when inferring other branches.
 - When the receiver is a list expression, pass a unique expected list type to that expression. A union can supply one applicable list type. With multiple list types, follow the usual literal defaults. Infer an incomplete list from the appended element where possible. Use evidence from the receiver for the argument, including nested positions. Never convert an existing list or its elements to a different type.
 - When the receiver can be a byte literal, give it `bytearray` context. This includes literals reached through a block, a generic identity call or a binary expression. A stored `bytes` or `memoryview` still requires a conversion. A standalone byte literal still defaults to `bytes`.
 - Further calls can use the type of the result. For example, `[].append(1).sum()` returns `1`, and `let data: [bytearray] = [].append(b"x");` constructs a list containing one byte array.
@@ -56,3 +56,9 @@ Run the guide on Wasm and CPython. Compare implicit receivers with explicit cons
 ## Open questions
 
 Should a companion `extend` operation add every element of a typed iterable? A single append here always adds exactly one element.
+
+## Decision and evidence
+
+The [checker](../src/check/calls/updates.rs) chooses a receiver method or callable field before applying any prelude hints. [List element inference](../src/check/calls/values.rs) is shared with search. One revision preserves the list shape when a block binds a result from an overloaded call. Another keeps an early return in `[1n].append({ return; })` from changing `[1]` in an alternate branch to an `i32` list.
+
+The [execution tests](../tests/conformance/append_context.rs) cover snapshots, exits, order of effects, type context and failure cases. [File modules](../tests/cli/modules.rs) and [order tests](../tests/order.rs) check lexical lookup, both call forms and the binaries for implicit and explicit types. [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) exercise [the same exported functions](../tests/fixtures/append_context.goo) with host arrays, views and saved calls.

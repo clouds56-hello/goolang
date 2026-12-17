@@ -24,6 +24,14 @@ fn view_keeps_the_original_buffer() {
 }
 
 #[test]
+fn keep_both_spellings() {
+  let packet = b"id:goo".append(ord(b"d"));
+  let first = packet.len() - payload(packet).len();
+  let history = [].append(packet).append(packet.with_byte(first, ord(b"G")));
+  assert(history.map(p => payload(p).decode()) == ["good", "Good"]);
+}
+
+#[test]
 fn all_octets_in_reverse() {
   let data = bytes(range(255, -1, -1));
   assert(data.len() == 256);

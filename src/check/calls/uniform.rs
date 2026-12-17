@@ -267,6 +267,9 @@ impl Builder<'_, '_> {
         .set_predicate(call, relation, expected)
         .map(Input::Value);
     }
+    if matches!(name.value.as_str(), "append" | "with_byte") {
+      return self.sequence_update(call, expected).map(Input::Value);
+    }
     if name.value == "get" {
       return self.get_call(call, expected).map(Input::Value);
     }

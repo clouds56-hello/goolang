@@ -1,0 +1,21 @@
+pub fn packet(first: i32, last: i32) -> ([bytearray], memoryview) {
+  let word = b"goo".append(last);
+  let before = word.memoryview();
+  let spellings = [].append(word).append(with_byte(word, 0, first));
+  (spellings, before)
+}
+
+pub fn revise(raw: bytearray, index: i32, x: i32) -> [bytearray] {
+  let next = append(raw, x);
+  list().append(next).append(next.with_byte(index, x))
+}
+
+type Saved = () => [[i32]];
+
+pub fn save(prefix: [i32], x: i32, y: i32) -> Saved {
+  let row = prefix.append(x);
+  let pair = [].append(x).append(y);
+  () => [[]].append(row).append(pair)
+}
+
+pub fn recall(read: Saved) -> [[i32]] { read() }

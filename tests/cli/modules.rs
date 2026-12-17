@@ -1136,3 +1136,61 @@ fn binary_operators_use_only_visible_functions_and_prefer_receiver_methods() {
   );
   both(root, ".", "19 19 3\n3 3\n++ok\n=ok\n3f6f6b 3f6f6b 19\n");
 }
+
+#[test]
+fn append_context_belongs_to_the_selected_method_or_lexical_function() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"trail\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod rules as custom;
+    use rules::Trail;
+
+    fn main() {
+      let sample = Trail { start: 10 };
+      println(append(sample, 2), sample.append(2), custom::append(sample, 2));
+      println([].append(5).sum(), b"goo".append(100).decode());
+      {
+        let total = [].append(4);
+        let text = with_byte(b"go", 3);
+        println(total, append([1], 4), sample.append(4));
+        println(text, b"hi".with_byte(2), with_byte(sample));
+        use rules::{charge as append, repeat as with_byte};
+      }
+      println(append([], 4), with_byte(b"go", 0, 71).decode());
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/rules.goo",
+    r#"
+    struct Trail { start: i32 }
+    impl Trail {
+      fn append(self, x: i32) -> i32 { self.start + x }
+      fn with_byte(self) -> i32 { self.start + 1 }
+    }
+    fn append(t: Trail, x: i32) -> i32 { t.start - x }
+    fn charge(xs: [int], x: int) -> int { xs.sum() + x + 100 }
+    fn repeat(buf: bytearray, times: i32) -> str { (buf * times).decode() }
+    "#,
+  );
+  write(
+    root,
+    "src/unrelated.goo",
+    r#"
+    fn append(xs: [i32], x: i32) -> i32 { -1 }
+    fn with_byte(x: bytes, k: i32, y: i32) -> i32 { -1 }
+    struct Other { append: () => str }
+    impl Other { fn with_byte(self) -> str { "unused" } }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "12 12 8\n5 good\n104 105 14\ngogogo hihi 11\n[4] Go\n",
+  );
+}

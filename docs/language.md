@@ -242,7 +242,7 @@ A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` an
 
 When [building a buffer from parts](primitives.md#building-a-buffer-from-parts), the left operand of `+` sets the result type. Both `bytes` and `bytearray` accept a view on the right, including in `data += view;`. A `bytearray` annotation also works with `b"go" + b"o"` and `3 * b"-"`. A named byte string keeps its type.
 
-`bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. A [compound update](#indexed-updates) such as `data[i] ^= mask;` reads and replaces one byte. [Slice assignment](#slice-assignment) can replace several bytes and change the length. Other bindings and closures keep the original.
+`bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. Both calls give a byte literal the array type, so `b"goo".append(100)` builds [an editable buffer](primitives.md#adding-one-byte) containing `good`. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. A [compound update](#indexed-updates) such as `data[i] ^= mask;` reads and replaces one byte. [Slice assignment](#slice-assignment) can replace several bytes and change the length. Other bindings and closures keep the original.
 
 `memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for [hexadecimal text](primitives.md#hexadecimal-bytes). Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.
 
@@ -1038,7 +1038,9 @@ fn main() {
 fn add(n: i32) -> (i32) => i32 { x => x + n }
 ```
 
-Use `a + b` to combine lists of the same element type. Either list can give an empty literal its type, as in `[] + [2, 3]`. With different element types, give the literals a common type such as `let items: [i32 | str] = [1] + ["two"];`. To add a single value, use `append(items, value)`.
+Use `a + b` to combine lists of the same element type. Either list can give an empty literal its type, as in `[] + [2, 3]`. With different element types, give the literals a common type such as `let items: [i32 | str] = [1] + ["two"];`.
+
+Use `items.append(value)` or `append(items, value)` to return a new list with one extra item. The item can give an empty list its type. For example, `[].append(2).append(3).sum()` returns `5`. A result annotation can type both arguments, as in `let counts: [int] = [1].append(2);` or `let rows: [[str]] = [].append([]);`. Existing lists keep their element type. See [RFC 0096](../rfcs/0096-append-context.md) for the inference rules.
 
 A list and an `i32` or `int` count can appear on either side of `*`. Zero or negative counts give an empty list. In `[next()] * 3` the call to `next()` runs once and all three slots contain that value. Use `[next() for _ in range(3)]` for three calls. The [playlist example](../examples/playlist.goo) combines both operators. See [RFC 0048](../rfcs/0048-list-operators.md) for the [size limit](targets.md#resource-behavior) and the rules for shared elements.
 
@@ -1084,7 +1086,7 @@ A nongeneric function with a single signature may be passed by name. A generic f
 | `reversed(xs)` | A list in reverse iteration order |
 | `sorted(xs)`, `sorted(xs, true)` | A new list in ascending or descending order |
 | `sorted_by(xs, key)`, `sorted_by(xs, key, true)` | A new list ordered by the key function, with ties in input order |
-| `append(xs, x)` | Copy a list and append one element |
+| `append(xs, x)` | Return a list or [byte array](primitives.md#adding-one-byte) with one extra element |
 | `str(x)` | Display a scalar, collection, tuple, record, enum value or unit |
 | `repr(x)` | Display the nested form of a value, including quotes around strings |
 | `print(...)`, `println(...)` | Write space-separated values as UTF-8. The second form adds a newline |
