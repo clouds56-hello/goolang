@@ -79,6 +79,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Lap times](examples/laps.goo) | `goo run examples/laps.goo` | [Round elapsed seconds](docs/primitives.md#rounding) before splitting a time into minutes and seconds |
 | [Grades](examples/grades.goo) | `goo run examples/grades.goo` | Classify scores and check the boundaries of each grade with [integer range patterns](docs/language.md#integer-range-patterns) |
 | [Route legs](examples/legs.goo) | `goo run examples/legs.goo` | Keep both endpoints of the longest walk with [whole-value bindings](docs/language.md#whole-value-bindings) |
+| [Race bibs](examples/bibs.goo) | `goo run examples/bibs.goo` | Assign a starting group by checking each runner’s bib number against a [bounded range](docs/language.md#bounded-ranges) |
 | [Bookings](examples/bookings.goo) | `goo run examples/bookings.goo` | Look up a show and a seat using [bindings in match guards](docs/language.md#bindings-in-match-guards) |
 | [Departures](examples/departures.goo) | `goo run examples/departures.goo` | Filter a train board by time and assigned platform using [condition chains](docs/language.md#condition-chains) |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |

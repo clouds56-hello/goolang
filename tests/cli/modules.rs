@@ -2128,3 +2128,46 @@ fn qualified_callbacks_follow_module_aliases_and_block_imports() {
     fails(root, &["check", "."], suggestion);
   }
 }
+
+#[test]
+fn ranges_take_both_bounds_and_free_calls_from_lexical_scope() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'hours'");
+  write(
+    root,
+    "src/desk.goo",
+    r#"
+    const OPEN: i32 = 9;
+    fn last() -> i32 { 16 }
+    fn sum(hours: range) -> i32 { hours.len() }
+    fn hidden() -> i32 { 18 }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod desk as shop;
+    fn main() {
+      let hours = shop::OPEN..=last();
+      println(hours.sum(), sum(hours), 17 in hours);
+      {
+        use desk::sum;
+        println((9..17).sum(), sum(9..17), [hours].map(sum));
+      };
+      println((9..17).sum());
+    }
+    use desk::last;
+    "#,
+  );
+  both(root, ".", "100 100 false\n8 8 [8]\n100\n");
+  for expr in ["hidden()..20", "9..=hidden()"] {
+    write(
+      root,
+      "src/main.goo",
+      &format!("fn main() {{ let r = {expr}; }}"),
+    );
+    fails(root, &["check", "."], "use desk::hidden;");
+  }
+}

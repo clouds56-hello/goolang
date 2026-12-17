@@ -38,6 +38,27 @@ impl Builder<'_, '_> {
     Ok(self.value(Ty::Range, Op::Sequence(Seq::Range, regs)))
   }
 
+  pub(super) fn range_expr(&mut self, bounds: &RangeExpr) -> Result<Value> {
+    let start = self.expr(&bounds.start, Some(&Ty::I32))?.reg;
+    let end = self.expr(&bounds.end, Some(&Ty::I32))?.reg;
+    let one = self.op(Op::Int(1));
+    let stop = if bounds.inclusive {
+      // Stored ranges expose an exclusive i32 stop. Direct loops use a
+      // separate final-element test and can still end at i32::MAX.
+      let max = self.op(Op::Int(i32::MAX));
+      let overflow = self.op(Op::Binary(Binary::Eq, end, max));
+      self.emit(Inst::If(
+        overflow,
+        vec![Inst::Trap("exclusive range stop exceeds i32")],
+        vec![],
+      ));
+      self.op(Op::Binary(Binary::Add, end, one))
+    } else {
+      end
+    };
+    Ok(self.value(Ty::Range, Op::Sequence(Seq::Range, vec![start, stop, one])))
+  }
+
   fn slice_bounds(&mut self, bounds: &SliceBounds, len: Reg) -> Result<Option<Bounds>> {
     let mut bound = |e| self.expr(e, Some(&Ty::I32));
     let start = bounds.start.as_deref().map(&mut bound).transpose()?;

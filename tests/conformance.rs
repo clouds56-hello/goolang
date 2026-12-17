@@ -706,6 +706,8 @@ mod named_callbacks;
 mod prelude_callbacks;
 #[path = "conformance/qualified_callbacks.rs"]
 mod qualified_callbacks;
+#[path = "conformance/range_expressions.rs"]
+mod range_expressions;
 
 #[path = "conformance/defaults.rs"]
 mod defaults;

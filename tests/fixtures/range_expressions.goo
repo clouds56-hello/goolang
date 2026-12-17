@@ -1,0 +1,4 @@
+pub fn open_end(start: i32, stop: i32) -> range { start..stop }
+pub fn closed_end(start: i32, last: i32) -> range { start..=last }
+pub fn intervals(count: i32) -> [range] { (0..count).map(i => i..=i + 3) }
+pub fn total(items: range) -> i32 { items.sum() }

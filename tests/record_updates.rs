@@ -48,6 +48,11 @@ fn update_errors_identify_the_bad_field_base_or_separator() {
     ("P { ..=p };", "use `..base` to update a record", "..="),
     ("let P { x, ..p } = p;", "must end the struct pattern", "p"),
     ("P { x: 5 ..p };", "expected `,`", ".."),
+    ("P { x: 5 /* spacing */ .. p };", "expected `,`", ".."),
+    ("P { x: 5..p, y: 7 };", "expected i32, found P", "p"),
+    ("P { x: 5..=p };", "expected i32, found P", "p"),
+    ("P { x: 5..q };", "expected i32, found Q", "q"),
+    ("P { x: 5..n };", "unknown name `n`", "n"),
     (
       "P { x: 3, ..if true { p } else { q } };",
       "expected P<i32>, found Q",

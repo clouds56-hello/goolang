@@ -113,6 +113,29 @@ enum PathUse {
 
 const MAX_NESTING: usize = 64;
 const AND_BP: u8 = 3;
+const RANGE_BP: u8 = 9;
+const POWER_BP: u8 = 13;
+
+// Direct iterations, subscripts and record updates own their top-level `..`.
+// A nested parenthesized expression, block or argument has its own mode.
+#[derive(Clone, Copy)]
+struct ExprMode {
+  free: bool,
+  ranges: bool,
+}
+
+impl ExprMode {
+  fn value(free: bool) -> Self {
+    Self { free, ranges: true }
+  }
+
+  fn bound(free: bool) -> Self {
+    Self {
+      free,
+      ranges: false,
+    }
+  }
+}
 
 const KEYWORDS: &[&str] = &[
   "pub", "multi", "fn", "const", "type", "enum", "struct", "let", "mut", "return", "if", "else",
@@ -633,10 +656,11 @@ impl<'s> Parser<'s> {
     let pattern = self.binding_pattern()?;
     let pattern = self.alternatives(pattern, false)?;
     self.expect("in")?;
-    let iter = self.expr_bp(0, free)?;
+    let mode = ExprMode::bound(free);
+    let iter = self.expr_bp(0, mode)?;
     let inclusive = self.eat("..=");
     let end = if inclusive || self.eat("..") {
-      Some((inclusive, self.expr_bp(0, free)?))
+      Some((inclusive, self.expr_bp(0, mode)?))
     } else {
       None
     };
@@ -977,7 +1001,7 @@ impl<'s> Parser<'s> {
       if parts.is_empty() {
         subject = self.span();
       }
-      let value = Box::new(self.expr_bp(AND_BP + 1, free)?);
+      let value = Box::new(self.expr_bp(AND_BP + 1, ExprMode::value(free))?);
       if !parts.is_empty() {
         self.grow(start)?;
       }
@@ -1003,7 +1027,7 @@ impl<'s> Parser<'s> {
             .at(ExprKind::Binary(Binary::And, lhs, rhs)),
         );
       }
-      let value = Box::new(self.suffixes(*lhs, subject, 0, free)?);
+      let value = Box::new(self.suffixes(*lhs, subject, 0, ExprMode::value(free))?);
       parts = vec![(head, value)];
     } else if self.text() == "||" {
       return Err(
@@ -1026,7 +1050,7 @@ impl<'s> Parser<'s> {
   }
 
   fn expr(&mut self) -> Result<Expr> {
-    self.expr_bp(0, true)
+    self.expr_bp(0, ExprMode::value(true))
   }
 
   fn call(&mut self, callee: Expr) -> Result<ExprKind> {
@@ -1075,10 +1099,11 @@ impl<'s> Parser<'s> {
   }
 
   fn subscript(&mut self, lhs: Expr) -> Result<ExprKind> {
+    let mode = ExprMode::bound(true);
     let start = if matches!(self.text(), ".." | "..=") {
       None
     } else {
-      Some(Box::new(self.expr()?))
+      Some(Box::new(self.expr_bp(0, mode)?))
     };
     let inclusive = self.eat("..=");
     let subscript = if inclusive || self.eat("..") {
@@ -1091,11 +1116,11 @@ impl<'s> Parser<'s> {
               .help("Supply the last index or use `..` to continue through the end."),
           );
         }
-        Bound::Included(Box::new(self.expr()?))
+        Bound::Included(Box::new(self.expr_bp(0, mode)?))
       } else if self.text() == "]" {
         Bound::Unbounded
       } else {
-        Bound::Excluded(Box::new(self.expr()?))
+        Bound::Excluded(Box::new(self.expr_bp(0, mode)?))
       };
       ExprKind::Slice(Box::new(lhs), SliceBounds { start, end })
     } else {
@@ -1126,19 +1151,19 @@ impl<'s> Parser<'s> {
 
   // Before a block or a match arrow, don't parse the delimiter as the start
   // of a record literal or lambda. Parentheses reopen the full grammar.
-  fn expr_bp(&mut self, min_bp: u8, free: bool) -> Result<Expr> {
+  fn expr_bp(&mut self, min_bp: u8, mode: ExprMode) -> Result<Expr> {
     self.nested(|p| {
       let sibling = std::mem::take(&mut p.height);
       let start = p.span();
-      let lhs = p.atom(free)?;
+      let lhs = p.atom(mode.free)?;
       p.grow(start)?;
-      let expr = p.suffixes(lhs, start, min_bp, free)?;
+      let expr = p.suffixes(lhs, start, min_bp, mode)?;
       p.height = p.height.max(sibling);
       Ok(expr)
     })
   }
 
-  fn suffixes(&mut self, mut lhs: Expr, start: Span, min_bp: u8, free: bool) -> Result<Expr> {
+  fn suffixes(&mut self, mut lhs: Expr, start: Span, min_bp: u8, mode: ExprMode) -> Result<Expr> {
     loop {
       let kind = if self.eat("(") {
         self.call(lhs)?
@@ -1148,6 +1173,8 @@ impl<'s> Parser<'s> {
         self.subscript(lhs)?
       } else if self.eat(".") {
         self.field(lhs, start)?
+      } else if mode.ranges && min_bp <= RANGE_BP && matches!(self.text(), ".." | "..=") {
+        self.range_expr(lhs, mode)?
       } else if min_bp <= 7 && self.eat("is") {
         ExprKind::Is(Box::new(lhs), self.ty()?)
       } else {
@@ -1158,13 +1185,42 @@ impl<'s> Parser<'s> {
           break;
         }
         self.pos += 1;
-        let rhs = self.expr_bp(bp + u8::from(op != Binary::Pow), free)?;
+        let rhs = self.expr_bp(bp + u8::from(op != Binary::Pow), mode)?;
         ExprKind::Binary(op, Box::new(lhs), Box::new(rhs))
       };
       self.grow(start)?;
       lhs = self.since(start).at(kind);
     }
     Ok(lhs)
+  }
+
+  fn range_expr(&mut self, start: Expr, mode: ExprMode) -> Result<ExprKind> {
+    let separator = self.span();
+    let inclusive = self.text() == "..=";
+    self.pos += 1;
+    if self.eof() || matches!(self.text(), ";" | "," | "]" | "}" | ")" | ".." | "..=") {
+      return Err(
+        self
+          .span()
+          .error("expected an upper bound for the range")
+          .help("Give both bounds, as in `0..n` or `1..=n`."),
+      );
+    }
+    let end = self.expr_bp(RANGE_BP + 1, mode)?;
+    if matches!(self.text(), ".." | "..=") {
+      return Err(
+        self
+          .span()
+          .error("a range expression has only two bounds")
+          .help("Use `range(start, stop, step)` to specify a step."),
+      );
+    }
+    Ok(ExprKind::Range(Box::new(RangeExpr {
+      start,
+      end,
+      inclusive,
+      separator,
+    })))
   }
 
   fn grow(&mut self, start: Span) -> Result<()> {
@@ -1191,7 +1247,7 @@ impl<'s> Parser<'s> {
         if matches!(self.text(), "," | "}" | "..") || self.eof() {
           return Err(start.error("expected a base expression after `..` in a record update"));
         }
-        base = Some(Box::new(self.expr()?));
+        base = Some(Box::new(self.expr_bp(0, ExprMode::bound(true))?));
         self.eat(",");
         if self.text() == ".." {
           return Err(
@@ -1266,7 +1322,7 @@ impl<'s> Parser<'s> {
           "!" => Unary::Not,
           _ => Unary::BitNot,
         };
-        ExprKind::Unary(op, Box::new(self.expr_bp(12, free)?))
+        ExprKind::Unary(op, Box::new(self.expr_bp(POWER_BP, ExprMode::value(free))?))
       }
       Token::Text("(") if free && self.lambda_ahead() => self.lambda_expression()?,
       Token::Text("(") => {
@@ -1293,6 +1349,11 @@ impl<'s> Parser<'s> {
           );
         }
         ExprKind::Loop(LoopHead::Label(label), self.block()?)
+      }
+      Token::Text(".." | "..=") => {
+        return Err(start.error("expected a lower bound for the range").help(
+          "Use `0..n` for a range starting at zero. Only slices and patterns can omit a bound.",
+        ));
       }
       Token::Text("let") => {
         return Err(
@@ -1346,7 +1407,7 @@ impl<'s> Parser<'s> {
 
   fn match_expression(&mut self) -> Result<ExprKind> {
     self.pos += 1;
-    let subject = self.expr_bp(0, false)?;
+    let subject = self.expr_bp(0, ExprMode::value(false))?;
     self.expect("{")?;
     let arms = self.comma_list("}", |p| {
       let pattern = p.typed_pattern(true)?;
@@ -1813,14 +1874,14 @@ fn binary(s: &str) -> Option<(u8, Binary)> {
     "<=" => (8, Le),
     ">" => (8, Gt),
     ">=" => (8, Ge),
-    "<<" => (9, Shl),
-    ">>" => (9, Shr),
-    "+" => (10, Add),
-    "-" => (10, Sub),
-    "*" => (11, Mul),
-    "/" => (11, Div),
-    "%" => (11, Rem),
-    "**" => (12, Pow),
+    "<<" => (10, Shl),
+    ">>" => (10, Shr),
+    "+" => (11, Add),
+    "-" => (11, Sub),
+    "*" => (12, Mul),
+    "/" => (12, Div),
+    "%" => (12, Rem),
+    "**" => (POWER_BP, Pow),
     _ => return None,
   })
 }
@@ -1950,6 +2011,33 @@ mod tests {
     assert_eq!(slice(parts[6].value.span), "月");
     assert_eq!(parts[6].conversion, Some(FieldConversion::Ascii));
     assert_eq!(slice(parts[6].spec.as_ref().unwrap().span), ":>8");
+  }
+
+  #[test]
+  fn range_separators_belong_to_their_expression_before_a_comparison() {
+    let source = "const x: bool = n in a << 1 ..= b + 2 && c in 2..4;";
+    let module = parse(source).unwrap();
+    let ItemKind::Const(_, expr) = &module.items[0].kind else {
+      panic!()
+    };
+    let ExprKind::Binary(Binary::And, first, second) = &expr.value else {
+      panic!()
+    };
+    let slice = |s: Span| &source[s.start..s.end];
+    for (condition, start, separator, end) in
+      [(first, "a << 1", "..=", "b + 2"), (second, "2", "..", "4")]
+    {
+      let ExprKind::Binary(Binary::In, _, values) = &condition.value else {
+        panic!()
+      };
+      let ExprKind::Range(bounds) = &values.value else {
+        panic!()
+      };
+      assert_eq!(slice(bounds.start.span), start);
+      assert_eq!(slice(bounds.separator), separator);
+      assert_eq!(slice(bounds.end.span), end);
+      assert_eq!(bounds.inclusive, separator == "..=");
+    }
   }
 
   #[test]

@@ -4534,3 +4534,54 @@ fn inclusive_slices_keep_their_views_and_selected_values_after_collection() {
     );
   }
 }
+
+#[test]
+fn bounded_ranges_use_four_words_and_survive_collection() {
+  let module = binary(include_str!("fixtures/range_expressions.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const words = (p, n) => Array.from(new Int32Array(api.memory.buffer, p, n))
+      const low = -2147483648
+      const high = 2147483647
+      const start = api.memory.buffer.byteLength
+      for (const a of [low, low+1, -5, -1, 0, 3, high-1, high]) {
+        for (const b of [low, -1, 0, 1, high-2, high-1, high]) {
+          for (const [make, stop] of [[api.open_end, b], [api.closed_end, b+1]]) {
+            const n = Math.max(0, stop-a)
+            if (stop > high || n > high) {
+              assert.throws(() => make(a, b), WebAssembly.RuntimeError)
+              api.goo_reset()
+              continue
+            }
+            const r = make(a, b)
+            api.goo_collect()
+            assert.deepEqual(words(r, 4), [n, a, stop, 1])
+            const exact = BigInt(n) * BigInt(a+stop-1) / 2n
+            assert.equal(api.total(r), Number(BigInt.asIntN(32, exact)))
+            api.goo_release(r)
+            api.goo_collect()
+            assert.equal(api.goo_live(), 0)
+          }
+        }
+      }
+      assert(api.memory.buffer.byteLength - start < 1024 * 1024)
+      const list = api.intervals(12000)
+      api.goo_collect()
+      const [length, ...items] = words(list, 12001)
+      assert.equal(length, 12000)
+      for (const [i, p] of items.entries()) {
+        assert.deepEqual(words(p, 4), [4, i, i+4, 1])
+      }
+      api.goo_release(list)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

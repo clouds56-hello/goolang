@@ -48,6 +48,8 @@ The language's existing value semantics make an indexed update cost a copy. A vi
 
 ## Compatibility
 
+[RFC 0113](0113-range-expressions.md) adds `start..stop` and `start..=last` as compact range values. The stored stop stays exclusive. Direct iterations retain their existing bounds.
+
 [RFC 0098](0098-checked-octets.md) accepts both integer widths for byte values and supports dictionary keys and direct row inputs in buffer constructors.
 
 [RFC 0094](0094-binary-operators.md) extends byte-array literal context through concatenation and repetition and permits a byte view on the right of `+` and `+=`.

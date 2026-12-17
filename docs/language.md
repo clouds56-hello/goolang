@@ -295,6 +295,29 @@ Use `!s` before a text format for zero fill, or `abs(z)` to format a magnitude a
 
 Use `range(stop)`, `range(start, stop)` or `range(start, stop, step)` to pass a progression to a function or save it in a variable. The start defaults to zero and the step defaults to one. The stop is exclusive. For example, `range(7, 0, -2)` yields `7, 5, 3, 1`. All bounds and the length must fit `i32`. A zero step fails. Access `.start`, `.stop` and `.step` directly. Length, indexing and membership take constant time. Use `list(r)` to collect the elements.
 
+### Bounded ranges
+
+Use `start..stop` to exclude the stop or `start..=last` to include the last value. Both forms give a compact `range` with step one. If the start is above the last value, the range is empty.
+
+```rust
+fn main() {
+  let hours = 9..17;
+  println(12 in hours, 17 in hours);
+  println((1..=7).sum());
+  println(list((10..20)[2..5]));
+}
+```
+
+This prints `true false`, then `28`, then `[12, 13, 14]`. The range inside parentheses supplies the values. The slice in brackets selects positions within that range. Use parentheses to call a method on a whole range, as in `(1..=7).sum()`. In `1..7.sum()` the call belongs to `7`.
+
+An ordinary range expression needs two `i32` bounds. They run once, left to right. In `n in low + 1..high * 2` the arithmetic supplies the endpoints. Put parentheses around bitwise bounds, as in `(mask & 7)..10`.
+
+A stored range exposes an exclusive `.stop`. Both the stop and the length must fit `i32`. Evaluating `n..=2147483647` fails before the exclusive stop could wrap. A direct loop such as `for i in n..=2147483647` still works because it checks the final element without constructing a range. A parenthesized value such as `for i in (n..=last)` has the usual stored range limits.
+
+The [race bib example](../examples/bibs.goo) stores an interval for each starting group. See [RFC 0113](../rfcs/0113-range-expressions.md).
+
+### Slices and byte buffers
+
 Use `xs[start..end]` for a half-open slice of a list, range, string, byte string, byte array or view. Omitted bounds default to zero and the sequence length, so `xs[..]` spans the whole sequence. Bounds must satisfy `0 <= start <= end <= xs.len()`. String positions count Unicode scalars. A slice keeps the type of its input.
 
 A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` and the step stays `-3`. A boundary within a range uses the value at that position. At the end it uses the original exclusive stop, here `0`. Slicing an already empty range preserves its fields.
@@ -592,7 +615,7 @@ Use `let (name, mut count) = pair;` to unpack a tuple. Only `count` can be reass
 
 Struct patterns name fields in any order. In `let Row { key: label, data: (first, _), .. } = row;`, `key` becomes `label` and the tuple in `data` supplies `first`. Use `Row { key, .. }` to keep the original name. List every field or end with `..`. An annotation such as `let (a, b): (int, int) = (1, 2);` applies to the whole value. Bindings in an ordinary `let` or a `for` loop must always succeed. Add [`else`](#conditional-bindings) to a `let` binding when the pattern can fail. See the [destructuring guide](../rfcs/0015-destructuring.md) for a complete program.
 
-Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, view, dictionary, set or `range`. A `range` value follows its step in either direction. The inline forms `for i in a..b` and `for i in a..=b` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
+Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, view, dictionary, set or `range`. A `range` value follows its step in either direction. The inline forms `for i in a..b` and `for i in a..=b` ascend by one without constructing a [range value](#bounded-ranges). `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
 
@@ -730,7 +753,7 @@ Only direct calls can omit arguments. After `let f = page::<str>;`, call `f(edit
 
 ### Operators
 
-From highest to lowest precedence, operators group as follows. Binary operators associate to the left except for `**`, which associates to the right.
+From highest to lowest precedence, operators group as follows. Binary operators associate to the left except for `**`, which associates to the right. Range delimiters cannot be chained.
 
 | Operation | Operators |
 | --- | --- |
@@ -740,6 +763,7 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 | Multiplication and division | `*`, `/`, `%` |
 | Addition and subtraction | `+`, `-` |
 | Shifts | `<<`, `>>` |
+| [Bounded ranges](#bounded-ranges) | `..`, `..=` |
 | Ordering and membership | `<`, `<=`, `>`, `>=`, `in` |
 | Equality and type test | `==`, `!=`, `is` |
 | Bitwise operations, in descending order | `&`, `^`, <code>&#124;</code> |

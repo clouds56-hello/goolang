@@ -7105,3 +7105,61 @@ fn inclusive_slices_require_i32_positions_and_a_valid_assignment_target() {
     assert_body_error(body, error);
   }
 }
+
+#[test]
+fn bounded_range_errors_identify_the_bound_or_delimiter() {
+  for (body, message, token) in [
+    ("let r = ..5;", "expected a lower bound", ".."),
+    ("let r = ..=5;", "expected a lower bound", "..="),
+    ("let r = 1..;", "expected an upper bound", ";"),
+    ("let r = 3..=;", "expected an upper bound", ";"),
+    ("let r = 1..2..3;", "only two bounds", ".."),
+    ("let r = 1..2..=3;", "only two bounds", "..="),
+    ("let r = (1..2)..3;", "expected i32, found range", "1..2"),
+    ("let r = 1..(2..4);", "expected i32, found range", "2..4"),
+    ("let r = false..1;", "expected i32, found bool", "false"),
+    ("let r = 1..=false;", "expected i32, found bool", "false"),
+    ("let r = 0..2n;", "expected i32, found int", "2n"),
+    ("let r = 2n..=7;", "expected i32, found int", "2n"),
+    (
+      "let r = 1..2147483648;",
+      "integer outside the i32 range",
+      "2147483648",
+    ),
+    ("let r = 1..=missing;", "unknown name", "missing"),
+    (
+      "let r: [i32] = 1..4;",
+      "expected [i32], found range",
+      "1..4",
+    ),
+    (
+      "let x = [1, 2][(0..2)];",
+      "expected i32, found range",
+      "0..2",
+    ),
+    (
+      "let r = { return; }..false;",
+      "expected i32, found bool",
+      "false",
+    ),
+    (
+      "let mut xs = [1]; xs[..] = 0..3;",
+      "expected [i32], found range",
+      "0..3",
+    ),
+  ] {
+    let src = format!("fn main() {{ {body} }}");
+    let pkg = Package::single(&src);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+    assert_eq!(&src[err.span.start..err.span.end], token, "{body}");
+  }
+  let err = Package::single("const HOURS: range = 8..18;")
+    .check()
+    .unwrap_err();
+  assert!(err.message.contains("expected a scalar constant"));
+}

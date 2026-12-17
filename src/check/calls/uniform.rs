@@ -107,6 +107,7 @@ impl<'p> Builder<'p, '_> {
         | E::Interpolate(..)
         | E::Unary(..)
         | E::Binary(..)
+        | E::Range(_)
         | E::Is(..)
         | E::Slice(..)
     ) {

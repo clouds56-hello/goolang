@@ -1,0 +1,42 @@
+// Assign consecutive bib numbers to each starting group.
+struct Wave {
+  name: str,
+  bibs: range,
+}
+
+fn group(waves: [Wave], bib: i32) -> Option<str> {
+  for wave in waves {
+    if bib in wave.bibs { return Option::Some(wave.name); }
+  }
+  Option::None
+}
+
+fn main() {
+  let waves = [
+    Wave { name: "River", bibs: 101..=150 },
+    Wave { name: "Hill", bibs: 151..201 },
+  ];
+  for bib in [102, 150, 151, 201] {
+    let label = group(waves, bib).unwrap_or("unassigned");
+    println(f"Bib {bib} · {label}");
+  }
+  println(f"{waves.map(w => w.bibs.len()).sum()} runners");
+}
+
+#[test]
+fn the_last_bib_belongs_to_exactly_one_wave() {
+  let waves = [
+    Wave { name: "A", bibs: 10..20 },
+    Wave { name: "B", bibs: 20..=25 },
+  ];
+  assert(group(waves, 19) == Option::Some("A"));
+  assert(group(waves, 20) == Option::Some("B"));
+  assert(group(waves, 25) == Option::Some("B"));
+  assert(group(waves, 26).is_none());
+}
+
+#[test]
+fn an_empty_wave_has_no_runners() {
+  let waves = [Wave { name: "A", bibs: 99..99 }];
+  assert(group(waves, 99).is_none());
+}

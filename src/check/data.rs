@@ -215,7 +215,7 @@ impl<'p> Builder<'p, '_> {
     let definition = &self.env.structs[key.as_str()];
     let mut result = vec![None; definition.len()];
     // Evaluate in source order. Pack in the order defined by the struct.
-    for (name, expr) in fields {
+    for (position, (name, expr)) in fields.iter().enumerate() {
       let Some((i, (_, field_ty))) = definition
         .iter()
         .enumerate()
@@ -226,7 +226,26 @@ impl<'p> Builder<'p, '_> {
           name.value, path.name.value
         )));
       };
-      result[i] = Some(self.constructor_arg(expr, field_ty, &definition_args, &mut bound)?);
+      let value = self.constructor_arg(expr, field_ty, &definition_args, &mut bound);
+      // A forgotten comma before `..base` looks like a range. Only suggest
+      // an update when the failing bound actually names this record type.
+      if let Err(error) = &value
+        && base.is_none()
+        && position + 1 == fields.len()
+        && let ExprKind::Range(bounds) = &expr.value
+        && !bounds.inclusive
+        && error.span == bounds.end.span
+        && let Some(Ty::Struct(owner, _)) = related::Preview::new(self).receiver(&bounds.end)
+        && owner == *key
+      {
+        return Err(
+          bounds
+            .separator
+            .error("expected `,` before a record update or an i32 range bound")
+            .help("Write `field: value, ..base` for an update. A range needs two i32 bounds."),
+        );
+      }
+      result[i] = Some(value?);
     }
     if let Some(base) = base {
       // The base runs after every written field, even if no field is inherited.

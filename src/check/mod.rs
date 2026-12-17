@@ -462,6 +462,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         }
       }
       E::Call(..) | E::NamedCall(..) => unreachable!(),
+      E::Range(bounds) => self.range_expr(bounds),
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span),
       E::Binary(
         op @ (Binary::Eq

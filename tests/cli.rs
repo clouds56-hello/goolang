@@ -334,6 +334,14 @@ stop=Park aboard=11 entering=0 leaving=11 aboard + entering - leaving=00
   );
   both(
     &root,
+    "bibs.goo",
+    concat!(
+      "Bib 102 · River\nBib 150 · River\nBib 151 · Hill\n",
+      "Bib 201 · unassigned\n100 runners\n",
+    ),
+  );
+  both(
+    &root,
     "bookings.goo",
     concat!(
       "matinee/A7 matinee seat C12\nevening/A7 evening seat G5\nmatinee/F9 waitlist\n",
@@ -672,6 +680,7 @@ fn library_and_rfc_tests() {
   for (package, count) in [
     ("badges.goo", 2),
     ("batches.goo", 2),
+    ("bibs.goo", 2),
     ("bookings.goo", 2),
     ("canteen", 3),
     ("caret.goo", 2),
@@ -770,6 +779,7 @@ fn readme_and_language_guide_examples() {
     "0042 |Cedar...| 0x002a\n1,234,567 -00012 茶\n|  海🌙  |   [2, 4]\n",
     "37.5% 12,500.00 1.25e+04\n-0.00 +0.00 12.00\n",
     "    2j | 0.00+2.00j\n1.25-0.00j | +1.25+0.00j\n",
+    "true false\n28\n[12, 13, 14]\n",
     "N-042 42\n",
     "2 8\nblue\ngreen\n",
     "true\ntrue\nfalse\n",

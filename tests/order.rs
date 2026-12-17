@@ -3036,3 +3036,46 @@ fn qualified_callbacks_keep_the_same_artifacts_through_owner_aliases() {
     }
   }
 }
+
+#[test]
+fn range_expressions_keep_the_artifacts_of_the_two_argument_constructor() {
+  let build = |use_bounds: bool, reverse: bool| {
+    let mut main = [
+      "use hours::{first, last, sum};",
+      "fn numbers() -> range { range(first(), last()) }",
+      "fn main() { println(numbers().sum(), hours::active(4)); }",
+      "#[test] fn opens() { assert(sum(numbers()) == 15 && hours::active(4)); }",
+    ];
+    let mut hours = [
+      "fn first() -> i32 { 1 }",
+      "fn last() -> i32 { 6 }",
+      "fn active(n: i32) -> bool { n in range(first(), last()) }",
+      "fn sum(r: range) -> i32 { r.fold(0, (v, x) => v + x) }",
+    ];
+    if reverse {
+      main.reverse();
+      hours.reverse();
+    }
+    let source = |text: String| {
+      if use_bounds {
+        text.replace("range(first(), last())", "first()..last()")
+      } else {
+        text
+      }
+    };
+    let mut pkg = Package::single(source(main.join("\n")));
+    pkg.sources.push(Source {
+      path: "hours.goo".into(),
+      text: source(hours.join("\n")),
+    });
+    pkg
+  };
+  let baseline = artifacts(&build(false, false), &["opens"]);
+  for reverse in [false, true] {
+    let mut package = build(true, reverse);
+    for _ in 0..2 {
+      assert!(artifacts(&package, &["opens"]) == baseline);
+      package.sources.reverse();
+    }
+  }
+}

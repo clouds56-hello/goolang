@@ -2866,3 +2866,38 @@ for i, f in enumerate(held):
 "#,
   );
 }
+
+#[test]
+fn bounded_ranges_cross_the_host_boundary_as_native_ranges() {
+  check_import(
+    include_str!("fixtures/range_expressions.goo"),
+    r#"
+import gc
+
+low = -(2**31)
+high = 2**31 - 1
+for a in (low, low+1, -5, -1, 0, 3, high-1, high):
+  for b in (low, -1, 0, 1, high-2, high-1, high):
+    for make, stop in ((m.open_end, b), (m.closed_end, b+1)):
+      if stop > high or stop-a > high:
+        try:
+          make(a, b)
+        except (OverflowError, AssertionError) as error:
+          assert "range" in str(error)
+        else:
+          raise AssertionError((a, b, stop))
+        continue
+      r = make(a, b)
+      assert type(r) is range and (r.start, r.stop, r.step) == (a, stop, 1)
+      n = max(0, stop-a)
+      exact = n * (a + stop - 1) // 2
+      assert len(r) == n and m.total(r) == (exact + 2**31) % 2**32 - 2**31
+
+items = m.intervals(12000)
+gc.collect()
+assert len(items) == 12000
+for i, r in enumerate(items):
+  assert type(r) is range and r == range(i, i+4)
+"#,
+  );
+}

@@ -255,10 +255,21 @@ pub enum ExprKind {
   Field(Box<Expr>, Ident),
   Index(Box<Expr>, Box<Expr>),
   Slice(Box<Expr>, SliceBounds),
+  Range(Box<RangeExpr>),
   Unary(Unary, Box<Expr>),
   Binary(Binary, Box<Expr>, Box<Expr>),
   Is(Box<Expr>, Type),
   Try(Box<Expr>),
+}
+
+/// A compact progression with two explicit integer bounds.
+#[derive(Clone, Debug)]
+pub struct RangeExpr {
+  pub start: Expr,
+  pub end: Expr,
+  pub inclusive: bool,
+  /// The `..` or `..=` token, kept for diagnostics.
+  pub separator: Span,
 }
 
 /// One view of positional, named and explicitly specialized calls.
@@ -301,6 +312,7 @@ impl ExprKind {
     match self {
       E::Specialize(e, _) | E::Field(e, _) | E::Try(e) | E::Is(e, _) | E::Unary(_, e) => visit(e),
       E::Binary(_, a, b) | E::Index(a, b) => visit(a) && visit(b),
+      E::Range(bounds) => visit(&bounds.start) && visit(&bounds.end),
       E::Tuple(items) | E::List(items) | E::Set(items) => items.iter().all(visit),
       E::Dict(pairs) => pairs.iter().all(|(k, v)| visit(k) && visit(v)),
       E::Record(_, fields, base) => {

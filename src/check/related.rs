@@ -411,6 +411,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Literal(value) => value.kind().into(),
       E::Str(_) | E::Interpolate(_) => Ty::Str,
       E::Bool(_) => Ty::Bool,
+      E::Range(_) => Ty::Range,
       E::Var(_) | E::Specialize(..) | E::Variant(..) | E::Field(..) => {
         self.reference_expr(expr, locals, None)?
       }

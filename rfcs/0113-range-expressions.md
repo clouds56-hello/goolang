@@ -1,6 +1,6 @@
 # RFC 0113 · Bounded ranges as values
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Core expressions](0002-language-core.md), [Compact ranges](0011-ranges-and-buffers.md), [Comprehensions](0023-comprehensions.md), [Typed reductions](0037-typed-reductions.md), [Record updates](0047-record-updates.md), [Integer range patterns](0073-integer-range-patterns.md), [Uniform calls](0083-uniform-calls.md), [Inclusive slices](0110-inclusive-slices.md)
 
@@ -58,3 +58,11 @@ Run the guide and an example assigning bib numbers to groups. Check precedence, 
 ## Open questions
 
 An unbounded progression or an interval with arbitrary-precision endpoints would require different size and traversal rules. Both are outside this proposal.
+
+## Decision and evidence
+
+The [parser](../src/parser.rs) leaves the outer separator to an existing loop, slice or update and parses a value everywhere else. A prototype treated `P { ..p ..s }` as one base and hid the second update. Parsing the base with its own delimiter rule restored the two source locations. A field such as `hours: 9..17` still accepts a range. The [record tests](../tests/record_updates.rs) also cover a missing comma before an update.
+
+The [checker](../src/check/sequences.rs) uses the same compact operation as the existing constructor. It validates the inclusive stop before the addition. A comparison of 6,912 half-open expressions with constructor calls found identical binaries for the 4,332 valid pairs and matching errors for the rest. Independent host checks agreed on 11,843 valid inputs and 2,445 failures, including both signed extremes and overlong progressions.
+
+The [execution tests](../tests/conformance/range_expressions.rs) cover the guide, precedence, effects, exits, captures and direct iteration. The [host fixture](../tests/fixtures/range_expressions.goo) checks native types, constant storage for long intervals and 12,000 ranges retained through collection on [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs). The [order tests](../tests/order.rs) compare the half-open form with a constructor across files. The [race bib example](../examples/bibs.goo) uses both forms in record fields.
