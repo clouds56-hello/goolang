@@ -19,6 +19,7 @@ impl Builder<'_, '_> {
           | "set"
           | "frozenset"
           | "list"
+          | "get"
           | "keys"
           | "items"
           | "values"

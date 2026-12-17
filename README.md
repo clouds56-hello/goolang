@@ -110,7 +110,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Roster](examples/roster.goo) | `goo run examples/roster.goo` | Build a score index and select passing students with comprehensions |
 | [Variable-length integers](examples/varints.goo) | `goo run examples/varints.goo` | [Shift](docs/language.md#operators) seven bits at a time to encode and validate unsigned integers |
 | [Revision history](examples/revisions.goo) | `goo run examples/revisions.goo` | [Edit a slice](docs/language.md#slice-assignment) of UTF-8 bytes and branch from an earlier draft |
-| [Vote tally](examples/tally.goo) | `goo run examples/tally.goo` | [Update list and dictionary entries](docs/language.md#indexed-updates) while preserving ballot order and the first appearance of each write-in |
+| [Vote tally](examples/tally.goo) | `goo run examples/tally.goo` | [Count each first write-in from zero](docs/language.md#lookup-with-a-fallback) and preserve ballot order |
 | [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count names in a dictionary and find missing names with a set |
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
 | [Judging panel](examples/panel) | `goo run examples/panel` | Give a list a local scoring rule while `sum(self)` still calls the card’s method |

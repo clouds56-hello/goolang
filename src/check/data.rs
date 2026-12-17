@@ -2,6 +2,12 @@ use super::*;
 use crate::resolve::{MemberAccess, unique};
 use crate::types::{Substitution, infer, substitute};
 
+pub(super) enum ReadMode {
+  Required,
+  Optional,
+  Fallback(Reg),
+}
+
 pub(super) enum Selection {
   Field(u32),
   Method(usize),
@@ -405,6 +411,31 @@ impl Builder<'_, '_> {
         .and_then(|i| fields.get(i).cloned().map(|t| (i, t))),
       _ => None,
     })
+  }
+
+  // Only the successful path may read the row. A written fallback
+  // has already run, even on a hit. Avoid packing an intermediate Option.
+  pub(super) fn guarded_read(
+    &mut self,
+    valid: Reg,
+    elem: Ty,
+    mode: ReadMode,
+    payload: impl FnOnce(&mut Self) -> Reg,
+  ) -> Result<Value> {
+    let ReadMode::Fallback(other) = mode else {
+      return self.optional(valid, elem, |b| Ok(payload(b)));
+    };
+    let reg = self.new_reg();
+    let (found, ()) = self.scoped(|b| {
+      let item = payload(b);
+      b.emit(Inst::Set(reg, Op::Copy(item)));
+    });
+    self.emit(Inst::If(
+      valid,
+      found,
+      vec![Inst::Set(reg, Op::Copy(other))],
+    ));
+    Ok(Value { reg, ty: elem })
   }
 
   // Evaluate the payload only on the successful path and allocate one tag.

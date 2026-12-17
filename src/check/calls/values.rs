@@ -52,16 +52,14 @@ impl Builder<'_, '_> {
       SearchContext::ResolveKey(item) => {
         // Check a computed key once. Its instructions must run after
         // the receiver, including any assignment to a captured input.
-        let saved = self.region(|b| b.search_key(key, &item))?;
+        let saved = self.region(|b| b.item_argument(key, &item))?;
         (saved.1.ty.clone(), Some(saved))
       }
     };
-    let input = match first.value {
-      _ if !related::usable_hint(&elem) => self.input(first, None)?,
-      ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Slice(..) => {
-        self.input(first, Some(&elem))?
-      }
-      _ => Input::Value(self.expr(first, Some(&Ty::list(elem)))?),
+    let input = if related::usable_hint(&elem) {
+      self.contextual_input(first, &Ty::list(elem))?
+    } else {
+      self.input(first, None)?
     };
     let key = saved.map(|(code, value)| {
       self.code.extend(code);
@@ -72,14 +70,14 @@ impl Builder<'_, '_> {
 
   // In a zipped row a computed field may supply one element type
   // while a literal in another field still needs the receiver's hint.
-  fn search_key(&mut self, key: &Expr, item: &Ty) -> Result<Value> {
+  pub(super) fn item_argument(&mut self, key: &Expr, item: &Ty) -> Result<Value> {
     if related::usable_hint(item) {
       return self.expr(key, Some(item));
     }
     if let (ExprKind::Tuple(items), Ty::Tuple(fields)) = (&key.value, item)
       && items.len() == fields.len()
     {
-      let value = self.tuple_from(items, |b, i, e| b.search_key(e, &fields[i]))?;
+      let value = self.tuple_from(items, |b, i, e| b.item_argument(e, &fields[i]))?;
       TypeSize::default().include(&value.ty, key.span)?;
       return Ok(value);
     }

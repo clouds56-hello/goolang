@@ -3483,3 +3483,70 @@ fn translation_reads_host_tables_and_keeps_generated_replacements_alive() {
     );
   }
 }
+
+#[test]
+fn get_default_guards_projected_offsets_and_keeps_returned_lists_alive() {
+  let module = binary(include_str!("fixtures/get_default.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const wasm = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports
+      const mem = () => Buffer.from(api.memory.buffer)
+      const load = p => mem().readInt32LE(p)
+      const words = (...values) => {
+        const p = api.goo_alloc(values.length * 4)
+        values.forEach((v,i) => mem().writeInt32LE(v, p + i*4))
+        return p
+      }
+      const str = v => {
+        const raw = Buffer.from(v)
+        const p = api.goo_alloc(raw.length + 4)
+        mem().writeInt32LE(raw.length, p)
+        raw.copy(mem(), p + 4)
+        return p
+      }
+      const min = -2147483648, max = 2147483647
+      const nums = [0, 13, min, 8]
+      const xs = words(nums.length, ...nums)
+      const keys = new Map([[1, max], [0, 0], [max, 33], [min, -9]])
+      const d = words(keys.size, ...Array.from(keys, ([k,v]) => words(k, v)))
+      const chars = "a🌙山\u0301"
+      const text = str(chars), other = str("end")
+      const raw = words(3, str([77, 0, 255, 8, 19]), 1, 1)
+      for (const i of [min, -1, 0, 1, 2, 3, 4, 5, max]) {
+        assert.equal(api.code(d, i, -47), keys.get(i) ?? -47)
+        assert.equal(api.item(xs, i, 8), nums[i] ?? 8)
+        const c = api.letter(text, i, other)
+        assert.equal(mem().toString("utf8", c + 4, c + 4 + load(c)), [...chars][i] ?? "end")
+        api.goo_release(c)
+        assert.equal(api.octet(raw, i, min), [0, 255, 8][i] ?? min)
+      }
+      const size = api.memory.buffer.byteLength
+      for (const step of [1, 2, 23, max - 1, max]) {
+        const end = Math.floor((max - 1) / step)
+        for (const i of [min, -1, 0, 1, end, end + 1, max]) {
+          const hit = i >= 0 && i <= end
+          const p = api.pair(max, step, i)
+          assert.deepEqual([load(p), load(p + 4)], hit ? [step * i, max - 1 - step*i] : [-1, -1])
+          api.goo_release(p)
+          assert.equal(api.sample(max, 0, step, i, -42), hit ? (end - i)*step : -42)
+        }
+      }
+      assert(api.memory.buffer.byteLength - size < 1024 * 1024)
+      const callbacks = [0, 1, 2].map(k => api.save(17, k))
+      api.goo_collect()
+      const values = callbacks.map(f => api.read(f))
+      for (const f of callbacks) api.goo_release(f)
+      api.goo_collect()
+      assert.deepEqual(values.map(p => Array.from({length: load(p)}, (_,i) => load(p+4+4*i))), [[17, 18], [], [16]])
+      for (const p of values) api.goo_release(p)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

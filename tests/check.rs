@@ -5388,3 +5388,64 @@ fn translation_checks_dictionary_types_binary_arguments_and_constants() {
     assert!(err.message.contains(message), "{source}: {err:?}");
   }
 }
+
+#[test]
+fn get_default_checks_stored_types_keys_indices_and_arity() {
+  for (body, message) in [
+    (r#"get();"#, "get expects 2 or 3 arguments"),
+    (r#"get([1]);"#, "get expects 2 or 3 arguments"),
+    (r#"[1].get();"#, "get expects 2 or 3 arguments"),
+    (r#"[1].get(0, 2, 3);"#, "get expects 2 or 3 arguments"),
+    (
+      r#"get({"x": 1}, "y", 2, 3);"#,
+      "get expects 2 or 3 arguments",
+    ),
+    (r#"{"x": 1}.get(0, 2);"#, "expected str, found i32"),
+    (r#"{"x": 1}.get("x", "0");"#, "expected i32, found str"),
+    (r#"{"a": true}.get("b", 1);"#, "expected bool, found i32"),
+    (r#"{"ab": "c"}.get("a", None);"#, "expected str, found None"),
+    (r#"[1].get(true, 2);"#, "expected i32, found bool"),
+    (r#"[1].get(1, false);"#, "expected i32, found bool"),
+    (r#"range(3).get(1, 2n);"#, "expected i32, found int"),
+    (r#"b"goo".get(1, b"x");"#, "expected i32, found bytes"),
+    (r#""abc".get(1, b"x");"#, "expected str, found bytes"),
+    (
+      r#"get([1], 1, fallback: 3);"#,
+      "named arguments require a declared function",
+    ),
+    (r#"get::<i32>([1], 1, 2);"#, "does not take type arguments"),
+    (
+      r#"let get = 7; [1].get(0, 2);"#,
+      "cannot call a value of type i32",
+    ),
+    (
+      r#"let default: Option<i32> = [1].get(0, 2);"#,
+      "expected Option<i32>, found i32",
+    ),
+    (
+      r#"let d: dict<i32, i32> = {}; let v: Option<i32> = d.get(1, 2);"#,
+      "expected Option<i32>, found i32",
+    ),
+    (
+      r#"let x: i32 = {"x": 1}.get("x");"#,
+      "expected i32, found Option<i32>",
+    ),
+    (r#"dict().get([1], "x");"#, "not an orderable scalar key"),
+    (
+      r#"[].get(0, []);"#,
+      "cannot infer the element type of an empty list",
+    ),
+    (
+      r#"zip([1], [true]).get(0, (2, 1));"#,
+      "expected bool, found i32",
+    ),
+    (r#"1.get(2, 3);"#, "expected a sequence, found i32"),
+    (
+      r#"let values: [i32] = [1]; let u: i32 | str = values.get(0, "x");"#,
+      "expected i32, found str",
+    ),
+    (r#"{1, 2}.get(3, true);"#, "expected i32, found bool"),
+  ] {
+    assert_body_error(body, message);
+  }
+}

@@ -241,7 +241,7 @@ impl Builder<'_, '_> {
     &mut self,
     source: Value,
     key: Value,
-    recover: bool,
+    mode: ReadMode,
     span: Span,
   ) -> Result<Value> {
     let table = source.ty.table(span)?;
@@ -250,7 +250,7 @@ impl Builder<'_, '_> {
     };
     self.check_key(table.key, key.reg);
     let op = Op::Keyed(table, Access::Index, source.reg, Some(key.reg));
-    if !recover {
+    if matches!(mode, ReadMode::Required) {
       return Ok(self.value(*elem, op));
     }
     let found = self.op(Op::Keyed(
@@ -259,7 +259,7 @@ impl Builder<'_, '_> {
       source.reg,
       Some(key.reg),
     ));
-    self.optional(found, *elem, |b| Ok(b.op(op)))
+    self.guarded_read(found, *elem, mode, |b| b.op(op))
   }
 
   pub(super) fn membership(&mut self, left: &Expr, right: &Expr, span: Span) -> Result<Value> {
@@ -336,10 +336,6 @@ impl Builder<'_, '_> {
         "items" => return self.entries(&source, span),
         "keys" => return self.project(&source, 0, span),
         "values" => return self.project(&source, 1, span),
-        "get" => {
-          let key = self.expr(&args[0], hint)?;
-          return self.lookup(source, key, true, span);
-        }
         _ => (),
       }
     }
@@ -486,7 +482,7 @@ impl Builder<'_, '_> {
       b.emit(Inst::If(has.reg, vec![], fail()));
       if let Ty::Dict(_, value) = &small.ty {
         let first = b.value((**value).clone(), Op::Field(row.reg, 1));
-        let second = b.lookup(large.clone(), key, false, span)?;
+        let second = b.lookup(large.clone(), key, ReadMode::Required, span)?;
         let equal = b.binary(Binary::Eq, first, second, span)?;
         b.emit(Inst::If(equal.reg, vec![], fail()));
       }

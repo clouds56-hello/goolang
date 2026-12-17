@@ -1,0 +1,32 @@
+pub fn code(mapping: dict<i32, i32>, key: i32, other: i32) -> i32 {
+  mapping.get(key, other)
+}
+
+pub fn item(items: [i32], i: i32, other: i32) -> i32 {
+  get(items, i, other)
+}
+
+pub fn letter(s: str, i: i32, other: str) -> str {
+  s.get(i, other)
+}
+
+pub fn octet(data: memoryview, i: i32, other: i32) -> i32 {
+  data.get(i, other)
+}
+
+pub fn sample(n: i32, skip: i32, step: i32, i: i32, other: i32) -> i32 {
+  range(n).drop(skip).step_by(step).reversed().get(i, other)
+}
+
+pub fn pair(n: i32, step: i32, i: i32) -> (i32, i32) {
+  let r = range(n);
+  zip(r, r.reversed()).step_by(step).get(i, (-1, -1))
+}
+
+pub fn save(n: i32, key: i32) -> () => [i32] {
+  let rows = {0: [n, n + 1], 1: []};
+  let other = [n - 1];
+  () => rows.get(key, other)
+}
+
+pub fn read(f: () => [i32]) -> [i32] { f() }

@@ -26,6 +26,7 @@ use crate::{
   types::{Ty, TypeSize},
 };
 use context::Hint;
+use data::ReadMode;
 use generated::Generated;
 use goo_runtime::{Operation, Primitive, Sequence};
 use std::collections::BTreeMap;

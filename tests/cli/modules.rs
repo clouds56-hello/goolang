@@ -592,3 +592,50 @@ fn block_imports_leave_use_as_a_contextual_word() {
   );
   both(root, ".", "5 5 104\n104 104 104\n5\n5\n");
 }
+
+#[test]
+fn get_default_uses_the_defining_scope_of_defaults_and_imported_callbacks() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname = 'desk'\n[dependencies]\nstore = { path = 'store' }",
+  );
+  write(root, "store/Goo.toml", "[package]\nname = 'store'");
+  write(
+    root,
+    "store/src/prices.goo",
+    r#"
+    pub struct Line { cents: i32 }
+    impl Line { pub fn get(self) -> i32 { self.cents } }
+    pub fn price(
+      menu: dict<str, Line>, name: str,
+      amount: i32 = menu.get(name, Line { cents: 12 }).get()
+    ) -> i32 { amount }
+    pub fn surcharge(m: dict<str, i32>, k: str, d: i32) -> i32 { m.get(k, d) + 4 }
+    "#,
+  );
+  write(root, "src/unrelated.goo", "fn get(s: str) -> i32 { 90 }");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use store::prices::{Line, price};
+    fn main() {
+      let data = {"tea": 5};
+      let tea = Line { cents: 7 };
+      let quote = {
+        let f = (s: str) => data.get(s, 3);
+        println(tea.get(), get(tea), get(data, "tea", 3));
+        use store::prices::surcharge as get;
+        f
+      };
+      println(quote("tea"), quote("coffee"), data.get("coffee", 3));
+      let get = (s: str) => 42;
+      println(price({"tea": tea}, "tea"), price({}, "water"), get(tea), "x".get());
+    }
+    "#,
+  );
+  both(root, ".", "7 7 9\n9 7 3\n7 12 7 42\n");
+}

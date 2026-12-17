@@ -1,6 +1,6 @@
 # RFC 0088 · Supplying a fallback to `get`
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Dictionaries and sets](0010-keyed-collections.md), [Direct traversal queries](0036-direct-queries.md), [Uniform calls](0083-uniform-calls.md), [Value search](0085-value-search.md)
 
@@ -63,4 +63,8 @@ Creating many entries with a shared default is a separate dictionary constructio
 
 ## Decision and evidence
 
-Review the prototype with particular attention to contextual types and evaluation order.
+Choose an eager fallback of the element type. The [checker](../src/check/calls/get.rs) resolves the receiver and any lexical override first. If a computed operand supplies a missing collection type, its instructions stay at the written argument position. The [guarded read](../src/check/data.rs) only loads a present entry. It copies the selected result without allocating an intermediate option.
+
+The [execution tests](../tests/conformance/get_default.rs) exercise false values, early exits, eager defaults, NaN checks and the guide. The [package tests](../tests/cli/modules.rs) cover a default expression defined in a dependency, an imported alias captured by a lambda and a method of the same name. The [order checks](../tests/order.rs) compare all application and test formats under file permutations. The [host fixture](../tests/fixtures/get_default.goo) covers sliced views, dictionary layouts, extreme indices and closures retained across collection.
+
+A separate model matched 108,000 lookups on each of five hosts, including 46,111 hits and 61,889 misses. The [vote tally](../examples/tally.goo) uses a missing count of zero for the first vote for each new candidate.

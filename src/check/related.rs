@@ -16,6 +16,12 @@ pub(super) use arguments::ArgumentHints;
 
 const EVIDENCE_LIMIT: usize = 65_536;
 
+pub(super) enum LookupContext {
+  Independent,
+  Sequence,
+  Incomplete(Ty),
+}
+
 pub(super) enum SearchContext {
   Independent,
   Element(Ty),
@@ -164,6 +170,32 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     };
     self.valid(ty)
+  }
+
+  // An empty dictionary can take its key from the lookup. Context
+  // and a fallback can fill holes without changing known row fields.
+  pub(super) fn lookup_context(&mut self, source: &Expr, expected: Option<&Ty>) -> LookupContext {
+    use LookupContext::*;
+    let mut ty = match &source.value {
+      ExprKind::Block(b) if b.stmts.is_empty() && b.tail.is_none() => {
+        Ty::dict(Ty::Never, Ty::Never)
+      }
+      _ => match self.expr(source, Some(&Scope::new())) {
+        Some(ty) => ty,
+        None => return Sequence,
+      },
+    };
+    let item = match &mut ty {
+      Ty::List(item) if !incomplete(item) => return Sequence,
+      Ty::List(item) => item,
+      Ty::Dict(k, v) if incomplete(k) || incomplete(v) => v,
+      Ty::Set(item, _) if incomplete(item) => item,
+      _ => return Independent,
+    };
+    if let Some(hint) = expected {
+      let _ = fill(item, hint.clone(), true);
+    }
+    Incomplete(ty)
   }
 
   // Existing elements determine the comparison type. Only use the
@@ -399,6 +431,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         "reversed"
           | "enumerate"
           | "zip"
+          | "get"
           | "items"
           | "keys"
           | "values"
@@ -494,8 +527,21 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if source.outcome().is_some() {
       return self.outcome_result(name, source, rest, locals);
     }
-    if name.value == "get" && matches!(source, Ty::Dict(..)) {
-      return Some(Ty::option(Self::indexed(source)?));
+    if name.value == "get" {
+      let mut item = match source {
+        Ty::Dict(_, value) => *value,
+        other => Self::row_type(other)?,
+      };
+      return match rest {
+        [_] => Some(Ty::option(item)),
+        [_, fallback] => {
+          if incomplete(&item) {
+            fill(&mut item, self.expr(fallback, locals)?, true)?;
+          }
+          Some(item)
+        }
+        _ => None,
+      };
     }
     if matches!(selection, Some((_, false))) && !rest.is_empty() {
       return (source.scalar().is_some() || matches!(source, Ty::ByteArray | Ty::MemoryView))
@@ -562,7 +608,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .result()?
           .into()
       }
-      "first" | "last" | "get" => Ty::option(elem),
+      "first" | "last" => Ty::option(elem),
       _ if selection.is_some() => Ty::option(elem),
       "reversed" | "take" | "drop" | "step_by" | "sorted" | "sorted_by" => Ty::list(elem),
       _ => return None,

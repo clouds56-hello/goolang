@@ -1081,3 +1081,67 @@ fn translation_tables_and_helpers_follow_imports_and_reachable_calls() {
     }
   }
 }
+
+#[test]
+fn get_default_keeps_both_spellings_identical_through_imports_and_methods() {
+  let make = |values: &str, first: &str, second: &str| {
+    let mut pkg = Package::single(format!(
+      r#"
+      use model::Score;
+      fn main() {{ println(scores()); }}
+      #[test] fn points() {{ assert(scores() == (8, 9, 11, 12)); }}
+      fn scores() -> (i32, i32, i32, i32) {{
+        let board = {{"A": Score {{ n: 8 }}}};
+        let absent = Score {{ n: 9 }};
+        let points = {values};
+        let a = {first};
+        let b = {{
+          use bonus::extra as get;
+          {second}
+        }};
+        (points.0, points.1, a, b)
+      }}
+      "#
+    ));
+    for (path, text) in [
+      (
+        "model.goo",
+        "struct Score { n: i32 } impl Score { fn get(self) -> i32 { self.n } }",
+      ),
+      (
+        "other.goo",
+        "fn get(n: i32, k: i32, alt: i32) -> i32 { alt }",
+      ),
+      (
+        "bonus.goo",
+        "fn extra(xs: [i32], k: i32, d: i32) -> i32 { xs.get(k, d) + 1 }",
+      ),
+      ("unused.goo", "struct Tool { get: (str) => i32 }"),
+    ] {
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let direct = make(
+    r#"(get(get(board, "A", absent)), get(get(board, "B", absent)))"#,
+    "get(zip([], [true]), 0, (11, false)).0",
+    "get([], 3, 11)",
+  );
+  let dot = make(
+    r#"(board.get("A", absent).get(), board.get("B", absent).get())"#,
+    "zip([], [true]).get(0, (11, false)).0",
+    "[].get(3, 11)",
+  );
+  let expected = artifacts(&direct, &["points"]);
+  for mut pkg in [direct, dot] {
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      for (i, file) in artifacts(&pkg, &["points"]).iter().enumerate() {
+        assert!(file == &expected[i], "get default changed artifact {i}");
+      }
+    }
+  }
+}

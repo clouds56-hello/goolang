@@ -5,6 +5,7 @@ use crate::types::format_types;
 mod builtins;
 mod direct;
 mod fallible;
+mod get;
 mod hex;
 mod integer_bytes;
 mod ordering;

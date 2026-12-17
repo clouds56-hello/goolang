@@ -249,6 +249,32 @@ This prints `2 8` followed by `blue` and `green`. See [the counting example](../
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
 - Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, text and bytes.
 
+### Lookup with a fallback
+
+```rust
+fn main() {
+  let votes = {"Mina": 0, "Li": 3};
+  println(votes.get("Mina", -1), get(votes, "Ari", -1));
+  println(votes.get("Ari"), votes.len());
+
+  let stops = ["Pier", "Bay"];
+  println(stops.get(0, "End"), stops.get(2, "End"));
+}
+```
+
+The first line prints `0 -1`. The second prints `Option::None 2` because the lookup leaves the dictionary unchanged. The last line prints `Pier End`.
+
+| When you want to… | Write | On a miss |
+| --- | --- | --- |
+| Require an entry | `votes[name]` | Fails |
+| Distinguish a missing entry | `votes.get(name)` | Returns `Option::None` |
+| Use a value of the same type | `votes.get(name, 0)` | Returns `0` |
+| Run a function only on a miss | `votes.get(name).unwrap_or_else(() => estimate())` | Calls `estimate()` |
+
+An explicit fallback always runs, even on a hit. `votes.get(name, estimate())` calls `estimate()` once after evaluating `name`. A present zero, `false`, empty value or `None` counts as a hit.
+
+The same rule applies to positions in lists, ranges, text, binary data and traversals. A negative position or one past the end selects the fallback. A dictionary still accepts a negative key. When the input has no elements, the key and fallback can supply missing types, as in `dict().get("Ari", 0)`. See [RFC 0088](../rfcs/0088-get-default.md).
+
 ### Numbering and pairing items
 
 Use `for (i, item) in items.enumerate() { println(i, item); }` for zero-based positions. Supply a starting `i32` with `items.enumerate(1)`. The index uses ordinary wrapping `i32` arithmetic. A string supplies one Unicode scalar per item.
@@ -370,7 +396,7 @@ fn main() {
 ```
 
 - List and byte-array indices start at zero and must be less than the current length. A byte must stay within `0..=255`. For example, `let mut data: bytearray = b"goo"; data[0] ^= 32;` produces `Goo` when decoded.
-- A dictionary write with `=` replaces an existing value or appends a new key. A compound update such as `counts[key] += 1;` requires an existing key. Use `counts[key] = counts.get(key).unwrap_or(0) + 1;` to count a first occurrence. See the [vote tally](../examples/tally.goo).
+- A dictionary write with `=` replaces an existing value or appends a new key. A compound update such as `counts[key] += 1;` requires an existing key. Use `counts[key] = counts.get(key, 0) + 1;` to count a first occurrence. See the [vote tally](../examples/tally.goo).
 - The original collection and index run once, before the right side. A compound update reads the current element before evaluating the operand. A plain assignment checks the write after evaluating the replacement. An early exit skips the pending write.
 
 The target must be a mutable local with one index or slice. To change an element of a nested list, bind the inner list with `let mut`, update it and assign it back to the outer list. Each write copies the outer collection. When replacing many elements independently, a [comprehension](#comprehensions) can build the result in a single pass. [RFC 0080](../rfcs/0080-indexed-updates.md) gives the detailed rules.
@@ -923,7 +949,7 @@ A nongeneric function with a single signature may be passed by name. A generic f
 
 | Call | Behavior |
 | --- | --- |
-| `len(xs)`, `get(xs, i)` | Length and safe lookup on sequences, including composed traversals |
+| `len(xs)`, `get(xs, i)`, `xs.get(i, other)` | Length and safe lookup with an [optional fallback](#lookup-with-a-fallback), including on composed traversals |
 | `first(xs)`, `last(xs)` | An optional endpoint in iteration order |
 | `take(xs, n)`, `drop(xs, n)` | Keep or skip up to `n` leading items |
 | `xs.count(x)`, `xs.index(x)` | [Count equal items or require the first matching position](#counting-and-locating-equal-items) in a list, range or traversal, with optional bounds |

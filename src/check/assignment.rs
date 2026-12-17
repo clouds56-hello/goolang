@@ -110,7 +110,7 @@ impl Builder<'_, '_> {
       // Compound assignment needs the old element. Lookup can fail
       // before the right operand runs, even when that operand exits.
       let old = if matches!(source.ty, Ty::Dict(..)) {
-        self.lookup(source.clone(), key.clone(), false, index.span)?
+        self.lookup(source.clone(), key.clone(), ReadMode::Required, index.span)?
       } else {
         self.element(&source, elem.clone(), key.reg)
       };

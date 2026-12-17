@@ -616,6 +616,7 @@ fn readme_and_language_guide_examples() {
     "37.5% 12,500.00 1.25e+04\n-0.00 +0.00 12.00\n",
     "    2j | 0.00+2.00j\n1.25-0.00j | +1.25+0.00j\n",
     "2 8\nblue\ngreen\n",
+    "0 -1\nOption::None 2\nPier End\n",
     concat!(
       "[(3, \"Review\"), (2, \"Sketch\")]\n",
       "Option::Some((3, \"Review\")) Option::Some((2, \"Sketch\"))\n",

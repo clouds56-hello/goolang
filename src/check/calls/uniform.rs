@@ -259,6 +259,9 @@ impl Builder<'_, '_> {
     if matches!(name.value.as_str(), "enumerate" | "zip" | "reversed") {
       return self.traversal_call(name, prefix, args, expected, span);
     }
+    if name.value == "get" {
+      return self.get_call(call, expected).map(Input::Value);
+    }
     if Self::query_arity(&name.value).is_some() {
       return self.query_call(name, prefix, args, expected, span);
     }

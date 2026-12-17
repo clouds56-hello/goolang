@@ -783,3 +783,6 @@ mod value_search;
 
 #[path = "conformance/translation.rs"]
 mod translation;
+
+#[path = "conformance/get_default.rs"]
+mod get_default;

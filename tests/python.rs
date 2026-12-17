@@ -2207,3 +2207,39 @@ for fn, args, error in [
 "#,
   );
 }
+
+#[test]
+fn get_default_matches_host_keys_indices_and_saved_branches() {
+  check_import(
+    include_str!("fixtures/get_default.goo"),
+    r#"
+import gc
+
+lo = -(1 << 31)
+hi = (1 << 31) - 1
+data = [0, 11, lo, 27]
+codes = {0: 0, 1: hi, hi: lo, lo: 11}
+letters = "a🌙山\u0301"
+view = memoryview(bytearray(b"x\x00\xff!y"))[1:-1]
+for i in [lo, -1, *range(6), hi]:
+  assert m.code(codes, i, -7) == codes.get(i, -7)
+  for value, fn, other in [(data, m.item, 7), (letters, m.letter, "end"), (view, m.octet, -1)]:
+    expected = value[i] if 0 <= i < len(value) else other
+    assert fn(value, i, other) == expected
+for step in [1, 2, 19, hi - 1, hi]:
+  rows = range(hi)[::step]
+  for i in [lo, -1, 0, 1, len(rows) - 1, len(rows), hi]:
+    pair = (rows[i], hi - 1 - rows[i]) if 0 <= i < len(rows) else (-1, -1)
+    assert m.pair(hi, step, i) == pair
+    for skip in [0, 1, 11, hi - 1, hi]:
+      values = range(hi)[skip::step][::-1]
+      assert m.sample(hi, skip, step, i, -47) == (values[i] if 0 <= i < len(values) else -47)
+callbacks = [m.save(17, k) for k in range(3)]
+gc.collect()
+values = [m.read(f) for f in callbacks]
+del callbacks
+gc.collect()
+assert values == [[17, 18], [], [16]]
+"#,
+  );
+}

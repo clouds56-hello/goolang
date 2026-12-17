@@ -10,8 +10,8 @@ impl Builder<'_, '_> {
     match name {
       "len" | "first" | "last" | "try_collect" => Some((1, 1)),
       "sum" | "any" | "all" => Some((1, 2)),
-      "get" | "take" | "drop" | "step_by" | "find_first" | "position" | "find_map"
-      | "filter_map" | "try_map" => Some((2, 2)),
+      "take" | "drop" | "step_by" | "find_first" | "position" | "find_map" | "filter_map"
+      | "try_map" => Some((2, 2)),
       "fold" | "try_fold" => Some((3, 3)),
       _ => Self::outcome_arity(name).map(|count| (count, count)),
     }
@@ -49,7 +49,7 @@ impl Builder<'_, '_> {
       None => args.split_first().unwrap(),
     };
     let hint = match (&first.value, name.value.as_str()) {
-      (_, "first" | "last" | "get" | "find_first") => context::iterable_element(expected, true),
+      (_, "first" | "last" | "find_first") => context::iterable_element(expected, true),
       (_, "take" | "drop" | "step_by" | "filter") => context::iterable_element(expected, false),
       (ExprKind::List(items), "any" | "all") if items.is_empty() && args.is_empty() => {
         Some(&Ty::Bool)
@@ -97,11 +97,6 @@ impl Builder<'_, '_> {
       ("len", Input::Value(seq)) if matches!(seq.ty, Ty::Set(..) | Ty::Dict(..)) => {
         return Ok(Input::Value(self.value(Ty::I32, Op::Length(seq.reg))));
       }
-      ("get", Input::Value(seq)) if matches!(seq.ty, Ty::Dict(..)) => {
-        return self
-          .collection_method(name, seq, args, span)
-          .map(Input::Value);
-      }
       (_, input) => input,
     };
     let rows = self.prepare_rows(input, span)?;
@@ -131,10 +126,6 @@ impl Builder<'_, '_> {
         reg: rows.length,
       }),
       "first" | "last" => self.endpoint(rows, name == "last"),
-      "get" => {
-        let idx = self.expr(&args[0], Some(&Ty::I32))?;
-        self.row_at(rows, idx.reg, true)
-      }
       "find_first" | "position" | "find_map" | "filter_map" => {
         self.search_rows(name, rows, &args[0], expected)
       }

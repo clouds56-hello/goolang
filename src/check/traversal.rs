@@ -142,14 +142,14 @@ impl Builder<'_, '_> {
   // A single lookup uses scalar indexes even on text. Only a sequential
   // loop initializes cursors. Check the logical row before translating a
   // reversed index, since wraparound could otherwise name an actual item.
-  pub(super) fn row_at(&mut self, rows: Rows, index: Reg, recover: bool) -> Result<Value> {
-    if recover {
+  pub(super) fn row_at(&mut self, rows: Rows, index: Reg, mode: ReadMode) -> Result<Value> {
+    if !matches!(mode, ReadMode::Required) {
       let zero = self.op(Op::Int(0));
       let nonnegative = self.op(Op::Binary(Binary::Ge, index, zero));
       let below = self.op(Op::Binary(Binary::Lt, index, rows.length));
       let valid = self.op(Op::Binary(Binary::BitAnd, nonnegative, below));
-      return self.optional(valid, rows.elem.clone(), |b| {
-        Ok(b.read_row(rows, index).register(b))
+      return self.guarded_read(valid, rows.elem.clone(), mode, |b| {
+        b.read_row(rows, index).register(b)
       });
     }
     self.emit(Inst::CheckIndex(index, rows.length));
@@ -160,13 +160,13 @@ impl Builder<'_, '_> {
     let value = match self.input(base, None)? {
       Input::Rows(rows) => {
         let index = self.expr(index, Some(&Ty::I32))?;
-        return self.row_at(rows, index.reg, false);
+        return self.row_at(rows, index.reg, ReadMode::Required);
       }
       Input::Value(value) => value,
     };
     if let Ty::Dict(key, _) = &value.ty {
       let key = self.expr(index, Some(key))?;
-      return self.lookup(value, key, false, span);
+      return self.lookup(value, key, ReadMode::Required, span);
     }
     let i = self.expr(index, Some(&Ty::I32))?;
     let elem = value
@@ -246,6 +246,21 @@ impl Builder<'_, '_> {
       b.emit(Inst::Push(result.reg, item));
     });
     result
+  }
+
+  // A known collection type can reach a block or conditional intact.
+  // Keep calls such as zip and reversed on the direct traversal path.
+  pub(super) fn contextual_input(&mut self, expr: &Expr, ty: &Ty) -> Result<Input> {
+    if let Ty::List(item) = ty
+      && matches!(
+        expr.value,
+        ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Slice(..)
+      )
+    {
+      self.input(expr, Some(item))
+    } else {
+      self.expr(expr, Some(ty)).map(Input::Value)
+    }
   }
 
   pub(super) fn input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
