@@ -106,6 +106,14 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "grades.goo",
+    concat!(
+      "Paper 1  B\nPaper 2  absent\nPaper 3  F\nPaper 4  A\n",
+      "Paper 5  invalid\nPaper 6  C\nRecorded scores [83, 57, 100, 79]\n",
+    ),
+  );
+  both(
+    &root,
     "headings.goo",
     "2 Straße\n3 Post Code\n4 Δείγμα\n1 ID\n",
   );
@@ -435,6 +443,7 @@ fn library_and_rfc_tests() {
     ("columns.goo", 2),
     ("decimal", 3),
     ("departures.goo", 2),
+    ("grades.goo", 2),
     ("headings.goo", 2),
     ("history.goo", 2),
     ("invoice", 2),
@@ -503,6 +512,7 @@ fn readme_and_language_guide_examples() {
     "3 0 16\n",
     "2 tea\nunknown item\nempty order\nexpected code and quantity\n",
     "(3, 4) 25\n[6] 6\n[1, 2] 3\nother\n",
+    "negative\ndigit 7\ntwo digits\nlarger\n",
     "3 0\n0\n",
     "room 18 room 20\nroom 19\n",
     "[\"A-1\", \"A-2\"]\nB-3\n",

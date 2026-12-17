@@ -387,7 +387,7 @@ Use `|` between alternatives in a match arm or conditional binding. For example,
 
 The first successful alternative supplies the bindings. If the guard fails, execution moves to the next arm. It never retries the other alternatives in that arm. The [alternatives guide](../rfcs/0027-pattern-alternatives.md) shows a guard shared across variants with different field orders.
 
-Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For integers, strings and other open sets of values, include a binding or `_` to cover the remaining inputs.
+Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For strings and other open sets of values, include a binding or `_` to cover the remaining inputs. Integer ranges can cover the entire domain.
 
 ### Bindings in match guards
 
@@ -447,6 +447,38 @@ The parentheses in `n @ (5 | 6)` matter. Without them, the second alternative wo
 Use `let mut point @ (x, mut y) = (3, 4);` to make `point` and `y` independently assignable. Updating `y` leaves `point` unchanged. Loops and comprehensions accept whole-value bindings too. [Lambda parameters](#collections-and-functions-as-values) keep every name immutable. A pattern that might fail needs a match, a conditional binding or a `let` with `else`.
 
 The [route example](../examples/legs.goo) compares distances using four coordinates and keeps the entire winning leg. See [RFC 0072](../rfcs/0072-at-bindings.md) for the binding rules.
+
+### Integer range patterns
+
+Match a range of `i32` or `int` values with `..` or `..=`. The lower bound is included. Use `..` to exclude the upper bound and `..=` to include it. Either end can be open.
+
+```rust
+fn classify(n: i32) -> str {
+  match n {
+    ..0 => "negative",
+    value @ 0..10 => f"digit {value}",
+    10..=99 => "two digits",
+    100.. => "larger",
+  }
+}
+
+fn main() {
+  for n in [-4, 7, 99, 100] { println(classify(n)); }
+}
+```
+
+```text
+negative
+digit 7
+two digits
+larger
+```
+
+These four arms cover all integers. If the last arm began at `101`, the checker would report `100` as missing. Earlier arms take priority where ranges overlap. A guarded arm can fail, so its interval still needs coverage.
+
+Use integer literals for the bounds. For example, `if let octet @ 0..=255 = n` keeps the matched number. For a limit calculated at run time, use a guard. A list pattern beginning with `..` reserves it for the rest. Write `[(..8)]` to match a single element below eight.
+
+The [grades example](../examples/grades.goo) uses ranges inside a union to distinguish absent, invalid and valid scores. See [RFC 0073](../rfcs/0073-integer-range-patterns.md) for the full rules.
 
 ### Associated functions
 

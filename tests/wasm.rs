@@ -2659,3 +2659,55 @@ fn whole_patterns_keep_the_chosen_projection_and_release_all_roots() {
     );
   }
 }
+
+#[test]
+fn range_patterns_agree_with_comparisons_and_retain_large_integers() {
+  let module = binary(include_str!("fixtures/range_patterns.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+const data = require("node:fs").readFileSync("program.wasm")
+const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+function region(x, y) {
+  let seen = 1
+  const left = -8 <= x && x <= 8
+  if (left || (-4 <= y && y < 4)) {
+    seen += 2
+    if ((left ? x : y) < 0) {
+      seen += 4
+      if (y >= 0) return 10 * seen + 1
+    }
+  }
+  const extreme = x === -2147483648 || x === 2147483647
+  const outer = x < -128 && y < 0 || x >= 128 && y >= 0
+  const middle = x >= -128 && x < 128 && y >= 0 && y <= 255
+  return 10 * seen + (extreme ? 2 : outer ? 3 : middle ? 4 : y < 0 ? 5 : 6)
+}
+const values = [-2147483648, -2147483647, 2147483646, 2147483647, -129, -128, 127, 128, 255, 256]
+for (let i = -16; i <= 16; i++) values.push(i)
+for (const x of values) {
+  for (const y of values) assert.equal(api.region(x, y), region(x, y))
+}
+const unit = 1n << 128n
+const saved = []
+for (let k = -4; k <= 4; k++) {
+  for (let b = -64; b <= 64; b++) {
+    const x = BigInt(k) * unit + BigInt(b)
+    const expected = x < -2n * unit ? 1 : x < 0n ? 2 : x === 0n ? 3 : x < unit ? 4 : 5
+    saved.push([api.save(k, b), expected])
+  }
+}
+api.goo_collect()
+for (const [f, expected] of saved) {
+  assert.equal(api.read(f), expected)
+  api.goo_release(f)
+}
+api.goo_collect()
+assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

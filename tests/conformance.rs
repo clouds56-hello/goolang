@@ -744,3 +744,6 @@ mod match_guards;
 
 #[path = "conformance/at_bindings.rs"]
 mod at_bindings;
+
+#[path = "conformance/range_patterns.rs"]
+mod range_patterns;

@@ -2,6 +2,7 @@
 //! projections are wildcards. Processing paths lexicographically decides
 //! parent tags before any children, so two variants may reuse a slot.
 
+mod integers;
 mod lengths;
 
 use super::*;
@@ -15,10 +16,28 @@ pub(super) struct Coverage {
   // An open scalar at the root cannot have any subpatterns. Keep large
   // literal switches linear in the number of arms apart from set lookup.
   literals: BTreeSet<Case>,
+  numbers: integers::Runs,
   work: usize,
 }
 
-type Witness = Vec<(Rc<Test>, usize)>;
+#[derive(Default)]
+struct Guarded {
+  literals: BTreeSet<Case>,
+  numbers: integers::Runs,
+}
+
+#[derive(Clone)]
+enum Choice {
+  Slot(usize),
+  Number(Interval),
+}
+
+type Witness = Vec<(Rc<Test>, Choice)>;
+
+enum Next {
+  Length(u32, u32),
+  Numbers(integers::Partition),
+}
 
 // A search branch shares each row's tests and advances its own cursor.
 // Specializing a variable-length shape can replace one branch's view
@@ -118,9 +137,9 @@ impl Coverage {
     let mut useful = false;
     let mut reached = BTreeMap::new();
     let previous = self.rows.len();
-    let mut literals = Vec::new();
+    let mut choices = Guarded::default();
     for row in paths {
-      let added = self.insert(row.tests, guarded.then_some(&mut literals), plan.span)?;
+      let added = self.insert(row.tests, guarded.then_some(&mut choices), plan.span)?;
       useful |= added;
       // Independent groups can have a covered combination even though
       // every branch still contributes to some other combination.
@@ -135,9 +154,6 @@ impl Coverage {
       // Earlier choices within this arm shadow later ones. A failed guard
       // makes all those inputs available to the next arm again.
       self.rows.truncate(previous);
-      for literal in literals {
-        self.literals.remove(&literal);
-      }
     }
     if !useful {
       return Err(plan.span.error("unreachable match arm"));
@@ -155,7 +171,7 @@ impl Coverage {
   fn insert(
     &mut self,
     mut tests: Tests,
-    temporary: Option<&mut Vec<Case>>,
+    temporary: Option<&mut Guarded>,
     span: Span,
   ) -> Result<bool> {
     tests.sort_unstable_by(|a, b| a.path.cmp(&b.path));
@@ -164,13 +180,24 @@ impl Coverage {
       && test.choices == 0
       && !matches!(test.case, Case::Length(_))
     {
-      if !self.rows.is_empty() || !self.literals.insert(test.case.clone()) {
+      if !self.rows.is_empty() {
         return Ok(false);
       }
-      if let Some(temporary) = temporary {
-        temporary.push(test.case.clone());
+      if let Some(range) = test.case.interval() {
+        return Ok(match temporary {
+          Some(choices) => self.numbers.guarded(range, &mut choices.numbers),
+          None => self.numbers.insert(range),
+        });
       }
-      return Ok(true);
+      return Ok(match temporary {
+        Some(choices) => {
+          !self.literals.contains(&test.case) && choices.literals.insert(test.case.clone())
+        }
+        None => self.literals.insert(test.case.clone()),
+      });
+    }
+    if temporary.is_some_and(|choices| choices.numbers.full()) {
+      return Ok(false);
     }
     let tests = Cursor::from(tests);
     if self.uncovered(tests.clone(), span)?.is_none() {
@@ -186,6 +213,11 @@ impl Coverage {
     ty: &Ty,
     span: Span,
   ) -> Result<Option<String>> {
+    if self.rows.is_empty()
+      && let Some(gap) = self.numbers.gap()
+    {
+      return Ok(Some(gap.example()));
+    }
     let Some(witness) = self.uncovered(Cursor::default(), span)? else {
       return Ok(None);
     };
@@ -207,6 +239,9 @@ impl Coverage {
   // of the earlier rows. An empty row covers all remaining assignments.
   // Use an explicit stack: even a shallow tuple may have many fields.
   fn uncovered(&mut self, candidate: Cursor, span: Span) -> Result<Option<Witness>> {
+    if self.numbers.full() {
+      return Ok(None);
+    }
     let work = &mut self.work;
     let mut charge = |count: usize| -> Result<()> {
       *work = work.saturating_add(count);
@@ -221,7 +256,7 @@ impl Coverage {
     };
     charge(self.rows.len())?;
     let mut pending = vec![(self.rows.clone(), candidate, Vec::new(), None)];
-    while let Some((mut rows, mut candidate, mut witness, lengths)) = pending.pop() {
+    while let Some((mut rows, mut candidate, mut witness, next)) = pending.pop() {
       if rows.is_empty() {
         return Ok(Some(witness));
       }
@@ -238,19 +273,42 @@ impl Coverage {
       if matches!(first.case, Case::Length(_)) {
         // Schedule one length at a time. An early missing case can end the
         // search without allocating every possible specialization.
-        let (len, through) = lengths.unwrap_or_else(|| lengths::bounds(&rows, &candidate, path));
+        let (len, through) = match next {
+          Some(Next::Length(len, through)) => (len, through),
+          _ => lengths::bounds(&rows, &candidate, path),
+        };
         if len < through {
           charge(rows.len() + witness.len() + 1)?;
           pending.push((
             rows.clone(),
             candidate.clone(),
             witness.clone(),
-            Some((len + 1, through)),
+            Some(Next::Length(len + 1, through)),
           ));
         }
         lengths::specialize(&mut rows, &mut candidate, path, len, &mut charge)?;
-        witness.push((first, len as usize));
+        witness.push((first, Choice::Slot(len as usize)));
         pending.push((rows, candidate, witness, None));
+        continue;
+      }
+      let partition = match next {
+        Some(Next::Numbers(partition)) => Some(partition),
+        _ => integers::Partition::new(&rows, &candidate, path),
+      };
+      if let Some(mut partition) = partition {
+        charge(rows.len() + witness.len() + 1)?;
+        let mut branch = rows.clone();
+        let part = partition.specialize(&mut branch);
+        if partition.more() {
+          pending.push((
+            rows,
+            candidate.clone(),
+            witness.clone(),
+            Some(Next::Numbers(partition)),
+          ));
+        }
+        witness.push((first, Choice::Number(part)));
+        pending.push((branch, candidate, witness, None));
         continue;
       }
       if let Ok(i) = candidate.binary_search_by(|test| test.path.cmp(path)) {
@@ -282,7 +340,7 @@ impl Coverage {
           let index = (0..first.choices)
             .find(|i| !choices.contains_key(i))
             .unwrap();
-          witness.push((first.clone(), index));
+          witness.push((first.clone(), Choice::Slot(index)));
         }
         specialize(&mut rows, path, None);
         charge(rows.len())?;
@@ -297,7 +355,7 @@ impl Coverage {
         let mut branch = rows.clone();
         specialize(&mut branch, path, Some(case));
         let mut example = witness.clone();
-        example.push((first.clone(), index));
+        example.push((first.clone(), Choice::Slot(index)));
         pending.push((branch, candidate.clone(), example, None));
       }
     }
@@ -324,13 +382,17 @@ fn specialize(rows: &mut Vec<Cursor>, path: &[Step], selected: Option<&Case>) {
 // particular, printing an example never unfolds a recursive type forever.
 #[derive(Default)]
 struct Example {
-  choice: Option<usize>,
+  choice: Option<Choice>,
   fields: BTreeMap<u32, Example>,
 }
 
 impl Example {
   fn render(&self, env: &Environment<'_>, ty: &Ty, span: Span) -> Result<String> {
-    let index = self.choice.unwrap_or(0);
+    let index = match &self.choice {
+      Some(Choice::Slot(index)) => *index,
+      Some(Choice::Number(range)) => return Ok(range.example()),
+      None => 0,
+    };
     let field = |i: usize, ty: &Ty, args: &[Ty]| -> Result<String> {
       let Some(node) = self.fields.get(&(i as u32)) else {
         return Ok("_".to_owned());

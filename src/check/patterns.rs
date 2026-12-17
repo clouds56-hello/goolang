@@ -7,9 +7,11 @@ use std::rc::Rc;
 
 mod alternatives;
 mod coverage;
+mod integers;
 mod lists;
 mod projections;
 use coverage::Coverage;
+use integers::{Edge, Interval};
 use lists::Shape;
 use projections::{Projections, Subject};
 
@@ -18,6 +20,7 @@ enum Case {
   Tag(usize),
   Bool(bool),
   Int(i32),
+  Range(Rc<Interval>),
   Str(Rc<str>),
   Literal(Rc<Constant>),
   Length(Shape),
@@ -412,6 +415,13 @@ impl Builder<'_, '_> {
         }));
         return self.collect_pattern(plan, &child(path, 1), &member, part);
       }
+      P::Range(parts) => {
+        let range = Interval::check(subject, parts, pattern.span)?;
+        if range == Interval::all() {
+          return Ok(());
+        }
+        Case::Range(Rc::new(range))
+      }
       P::Int(n) if *subject == Ty::I32 => Case::Int(
         i32::try_from(*n).map_err(|_| pattern.span.error("integer outside the i32 range"))?,
       ),
@@ -501,6 +511,7 @@ impl Builder<'_, '_> {
       }
       Case::Bool(b) => (subject, self.op(Op::Bool(b))),
       Case::Int(n) => (subject, self.op(Op::Int(n))),
+      Case::Range(range) => return self.range_test(subject, &range),
       Case::Literal(value) => {
         let kind = value.kind();
         let literal = self.literal((*value).clone());

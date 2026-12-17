@@ -1,6 +1,6 @@
 # RFC 0073 · Integer range patterns
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Nested matches](0016-nested-matches.md), [conditional bindings](0017-conditional-bindings.md), [alternatives](0027-pattern-alternatives.md), [list patterns](0038-list-patterns.md), [whole-value bindings](0072-at-bindings.md)
 
@@ -64,3 +64,9 @@ No currently valid pattern uses a range expression. The Rust syntax API gains an
 ## Verification
 
 Compare the guide and example with ordinary inequality tests. Check signed extremes, large integers, equal endpoints, one-sided ranges, empty intervals, adjacent arms, overlapping guarded alternatives, typed members, lists, recursive data, effects and captures. Compare coverage against small enumerated domains and inspect concrete missing cases. Check compiler limits, package permutations, both output formats and clean-build reproducibility.
+
+## Decision and evidence
+
+Adopt integer range patterns with literal bounds. Retain the list rest at the start of an element and use grouping to resolve the one ambiguity. The [checker](../src/check/patterns/integers.rs) uses half-open intervals and explicit domain edges to handle inclusive maxima. The [coverage search](../src/check/patterns/coverage/integers.rs) merges runs for integer subjects and partitions a nested field only at relevant boundaries.
+
+The [coverage tests](../tests/range_patterns.rs) compare reachability and missing values against enumeration for both integer types, tuples and lists. The [execution tests](../tests/conformance/range_patterns.rs) exercise recursive data, typed unions, list suffixes, guard order and captures. The [host fixture](../tests/fixtures/range_patterns.goo) checks comparisons near the signed limits and the 128-bit boundary. The [grades example](../examples/grades.goo) includes tests for each transition.

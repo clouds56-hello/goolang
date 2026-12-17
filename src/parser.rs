@@ -1323,7 +1323,13 @@ impl<'s> Parser<'s> {
 
   fn binding_pattern(&mut self) -> Result<Pattern> {
     self.nested(|p| {
+      if matches!(p.text(), ".." | "..=") {
+        return p.range_pattern(None);
+      }
       let left = p.pattern_atom()?;
+      if matches!(p.text(), ".." | "..=") {
+        return p.range_pattern(Some(left));
+      }
       if !p.eat("@") {
         return Ok(left);
       }
@@ -1357,6 +1363,66 @@ impl<'s> Parser<'s> {
     })
   }
 
+  fn range_pattern(&mut self, lower: Option<Pattern>) -> Result<Pattern> {
+    let start = lower.as_ref().map_or(self.span(), |part| part.span);
+    if let Some(left) = &lower {
+      Self::integer_bound(left)?;
+    }
+    let inclusive = self.text() == "..=";
+    self.pos += 1;
+    let end = if matches!(
+      self.token(),
+      Token::Text("-") | Token::Int(_) | Token::Literal(_)
+    ) {
+      let bound = self.pattern_atom()?;
+      Self::integer_bound(&bound)?;
+      Some(bound)
+    } else if inclusive || lower.is_none() {
+      let help = if inclusive {
+        "Supply the inclusive upper bound, as in `0..=9`."
+      } else {
+        "Use `_` to match every value or supply at least one integer bound."
+      };
+      return Err(
+        self
+          .span()
+          .error("expected an integer range bound")
+          .help(help),
+      );
+    } else if matches!(
+      self.text(),
+      "if" | "in" | "=>" | "=" | ":" | "," | "|" | ")" | "]" | "}"
+    ) || self.eof()
+    {
+      None
+    } else {
+      return Err(self.span().error("expected an integer range bound"));
+    };
+    if matches!(self.text(), ".." | "..=") {
+      return Err(self.span().error("a range pattern has at most two bounds"));
+    }
+    Ok(
+      self
+        .since(start)
+        .at(PatternKind::Range(Box::new(RangePattern {
+          start: lower,
+          end,
+          inclusive,
+        }))),
+    )
+  }
+
+  fn integer_bound(pattern: &Pattern) -> Result<()> {
+    match pattern.value {
+      PatternKind::Int(_) | PatternKind::Literal(goo_runtime::Scalar::Int(_)) => Ok(()),
+      _ => Err(
+        pattern
+          .span
+          .error("range pattern bounds must be integer literals"),
+      ),
+    }
+  }
+
   fn list_pattern(&mut self) -> Result<PatternKind> {
     self.expect("[")?;
     let mut parts = ListPattern {
@@ -1382,7 +1448,7 @@ impl<'s> Parser<'s> {
             self
               .span()
               .error("expected a rest binding name after `..`")
-              .help("Use `..items` to bind the rest or `..` to discard it.")
+              .help("Use `..items` to bind the rest or `..` to discard it. Group a range element as `(..4)`.")
           })?;
           Some((name, mutable))
         };

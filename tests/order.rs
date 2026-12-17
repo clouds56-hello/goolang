@@ -60,9 +60,9 @@ fn permuting_declarations_preserves_every_artifact() {
     "enum Reading { Missing, Present(Boxed<Value>) }",
     r#"pub fn reading_code(x: Reading) -> i32 {
       match x {
-        Reading::Present(Boxed { value: (n @ (0 | -1): Count) }) => min(n, -1),
+        Reading::Present(Boxed { value: (n @ -1..=0: Count) }) => min(n, -1),
         Reading::Present(Boxed { value: (s: str) }) => score(s),
-        Reading::Present(Boxed { value: (n: Count) }) => score(n),
+        Reading::Present(Boxed { value: (n @ (..-1 | 1..): Count) }) => score(n),
         Reading::Missing => 0,
       }
     }"#,

@@ -4305,3 +4305,163 @@ fn whole_bindings_require_a_name_and_preserve_pattern_and_scope_rules() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn range_patterns_require_nonempty_integer_intervals_and_valid_bindings() {
+  for (body, message) in [
+    (
+      "match 1 { 1..1 => (), _ => () };",
+      "empty integer range pattern",
+    ),
+    (
+      "match 1 { 2..1 => (), _ => () };",
+      "empty integer range pattern",
+    ),
+    (
+      "match 1 { 2..=1 => (), _ => () };",
+      "empty integer range pattern",
+    ),
+    ("if let ..-2147483648 = 2 {}", "empty integer range pattern"),
+    ("if let ..=2147483647 = 2 {}", "this pattern always matches"),
+    (
+      "while let -2147483648.. = 10 {}",
+      "this pattern always matches",
+    ),
+    ("if let ..-1 | -1.. = 1 {}", "this pattern always matches"),
+    ("if let ..=0 | 1.. = 1n {}", "this pattern always matches"),
+    (
+      "if let -2147483649..1 = 0 {}",
+      "integer outside the i32 range",
+    ),
+    (
+      "if let 0..2147483648 = 1 {}",
+      "integer outside the i32 range",
+    ),
+    (
+      "match 1 { 0n..=1 => (), _ => () };",
+      "expected an i32 range bound",
+    ),
+    (
+      "match true { 0..1 => (), _ => () };",
+      "integer range pattern requires i32 or int, found bool",
+    ),
+    (
+      "if let 0..=1 = 1.0 {}",
+      "integer range pattern requires i32 or int, found float",
+    ),
+    (
+      "if let 0..1 = [3] {}",
+      "integer range pattern requires i32 or int, found [i32]",
+    ),
+    (
+      "if let 0.0..=1.0 = 1.0 {}",
+      "range pattern bounds must be integer literals",
+    ),
+    (
+      "if let 1..=2.0 = 1 {}",
+      "range pattern bounds must be integer literals",
+    ),
+    ("match 1 { .. => () };", "expected an integer range bound"),
+    (
+      "match 1 { 0..= => (), _ => () };",
+      "expected an integer range bound",
+    ),
+    ("match 1 { ..= => () };", "expected an integer range bound"),
+    (
+      "match 1 { 1..3..5 => (), _ => () };",
+      "a range pattern has at most two bounds",
+    ),
+    (
+      "match 1 { 0..X => (), _ => () };",
+      "expected an integer range bound",
+    ),
+    (
+      "match 1 { y..7 => (), _ => () };",
+      "range pattern bounds must be integer literals",
+    ),
+    ("match 1 { 1..=2+1 => (), _ => () };", "expected `=>`"),
+    ("let n @ 1..4 = 1;", "this pattern can fail to match"),
+    ("for v @ 1..=6 in [1] {}", "this pattern can fail to match"),
+    (
+      "let f = (v @ 2..=3: i32) => v;",
+      "this pattern can fail to match",
+    ),
+    (
+      "let x: i32 | str = 2; match x { 2.. => (), _ => () };",
+      "integer range pattern requires i32 or int, found i32 | str",
+    ),
+    (
+      "if let value @ 3..=7 = 2 {} else { println(value); }",
+      "unknown name `value`",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn range_coverage_reports_missing_and_unreachable_values() {
+  for (body, message) in [
+    ("match 1 { ..0 => (), 1.. => () };", "missing `0`"),
+    ("match 1n { ..-3n => (), -2n.. => () };", "missing `-3`"),
+    (
+      "match 1 { ..=0 => (), 0..=6 => (), 1..5 => (), _ => () };",
+      "unreachable match arm",
+    ),
+    (
+      "match 1 { ..=0 => (), 1.. => (), _ => () };",
+      "unreachable match arm",
+    ),
+    (
+      "match 1 { ..4 => (), 3 => (), _ => () };",
+      "unreachable match arm",
+    ),
+    (
+      "match 1 { 2 => (), 2..=2 => (), _ => () };",
+      "unreachable match arm",
+    ),
+    (
+      "match 1 { 1..=6 | 2..4 => (), _ => () };",
+      "unreachable pattern alternative",
+    ),
+    (
+      "match 1 { 1..3 | 3..6 | 2..5 => (), _ => () };",
+      "unreachable pattern alternative",
+    ),
+    (
+      "match 1 { 1..3 | n @ 3..6 => (), _ => () };",
+      "first pattern alternative does not bind `n`",
+    ),
+    (
+      "if let x @ 1..4 | mut x @ 5..6 = 1 {}",
+      "same mutability in every alternative",
+    ),
+    (
+      "match (1,true) { (..=4, _) => (), (5.., true) => () };",
+      "missing `(5, false)`",
+    ),
+    (
+      "match (1n,true) { (..0, _) => (), (1.., _) => (), (0, false) => () };",
+      "missing `(0, true)`",
+    ),
+    (
+      "match [1] { [] => (), [(..0), ..] => (), [1.., ..] => () };",
+      "missing `[0]`",
+    ),
+    (
+      "match 1 { 1..=5 if true => (), ..1 => (), 6.. => () };",
+      "missing `1`",
+    ),
+    (
+      "if let ..1 | 1..=3 | 2..4 = 4 {}",
+      "unreachable pattern alternative",
+    ),
+    (
+      "match 2 { ..0 => (), 0..=0 => (), 1..=2147483646 => () };",
+      "missing `2147483647`",
+    ),
+    ("match 2 { -2147483647.. => () };", "missing `-2147483648`"),
+  ] {
+    assert_body_error(body, message);
+  }
+}

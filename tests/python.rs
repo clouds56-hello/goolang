@@ -1675,3 +1675,48 @@ for n, f in held:
 "#,
   );
 }
+
+#[test]
+fn range_patterns_agree_with_comparisons_and_retain_large_integers() {
+  check_import(
+    include_str!("fixtures/range_patterns.goo"),
+    r#"
+import gc
+
+def region(x, y):
+  seen = 1
+  selected = x if -8 <= x <= 8 else y if -4 <= y < 4 else None
+  if selected is not None:
+    seen += 2
+    if selected < 0:
+      seen += 4
+      if y >= 0:
+        return 10 * seen + 1
+  if x in (-2147483648, 2147483647):
+    code = 2
+  elif (x < -128 and y < 0) or (x >= 128 and y >= 0):
+    code = 3
+  elif -128 <= x < 128 and 0 <= y <= 255:
+    code = 4
+  else:
+    code = 5 if y < 0 else 6
+  return 10 * seen + code
+
+values = [-2147483648, -2147483647, 2147483646, 2147483647, -129, -128, 127, 128, 255, 256]
+values.extend(range(-16, 17))
+for x in values:
+  for y in values:
+    assert m.region(x, y) == region(x, y)
+unit = 1 << 128
+held = []
+for k in range(-4, 5):
+  for b in range(-64, 65):
+    x = k * unit + b
+    expected = 1 + sum(x >= edge for edge in [-2 * unit, 0, 1, unit])
+    held.append((m.save(k, b), expected))
+gc.collect()
+for f, expected in held:
+  assert m.read(f) == expected
+"#,
+  );
+}

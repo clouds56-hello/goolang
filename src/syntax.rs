@@ -300,6 +300,13 @@ pub struct ListPattern {
 }
 
 #[derive(Clone, Debug)]
+pub struct RangePattern {
+  pub start: Option<Pattern>,
+  pub end: Option<Pattern>,
+  pub inclusive: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct PatternRest {
   pub span: Span,
   pub binding: Option<(Ident, bool)>,
@@ -309,6 +316,7 @@ pub struct PatternRest {
 pub enum PatternKind {
   Bind(Ident, bool),
   At(Ident, bool, Box<Pattern>),
+  Range(Box<RangePattern>),
   Tuple(Vec<Pattern>),
   List(Box<ListPattern>),
   Struct {
