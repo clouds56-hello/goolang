@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { compare_bytes, discover_examples, reproduce } from "../scripts/reproduce";
+import { compareBytes, discoverExamples, reproduce } from "../scripts/reproduce";
 
 const [compiler, python, base] = Bun.argv.slice(2);
 assert(compiler && python && base, "run with cargo test --test cli -- example_comparison");
@@ -31,7 +31,7 @@ for (const { examples } of [debug, release]) {
   write(examples, "lib/sample.goo", 'fn main() { println("🍐"); }');
   write(examples, "lib/build/old.goo", "invalid");
   write(examples, "lib/build/fruit.wasm", "previous");
-  assert.deepEqual(discover_examples(examples), [
+  assert.deepEqual(discoverExamples(examples), [
     "app.goo", "lib/Goo.toml", "lib/sample.goo", "lib/src/model/Goo.toml",
   ]);
 }
@@ -43,7 +43,7 @@ for (const { examples } of [debug, release]) {
 assert.deepEqual(temporary(), before);
 
 const different = (left: number[], right: number[]) =>
-  compare_bytes("stdout", Buffer.from(left), Buffer.from(right));
+  compareBytes("stdout", Buffer.from(left), Buffer.from(right));
 assert.throws(() => different([0, 255], [0, 254]), /stdout differs at byte 1/);
 assert.throws(() => different([], [0]), /byte 0/);
 assert.throws(() => different([1, 2], [1]), /byte 1/);

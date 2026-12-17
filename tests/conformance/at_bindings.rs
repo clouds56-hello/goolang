@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn at_binding_guide() {
-  super::expect_guide(include_str!("../../rfcs/0072_at_bindings.md"));
+  super::expect_guide(include_str!("../../rfcs/0072-at-bindings.md"));
 }
 
 #[test]

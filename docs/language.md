@@ -23,16 +23,16 @@ version = "0.1.0"
 
 All regular UTF-8 `.goo` files under `src/` form a single compilation unit. Discovery descends into subdirectories, skips symbolic links and stops at nested package roots. Each file needs complete declarations. A loose source file outside a package's source tree forms its own package.
 
-Prefer `snake_case` for filenames, modules, functions, parameters, variables and fields. For example, `src/sales_tax.goo` might define `tax_rate` and `total_due`. Use `PascalCase` for types and enum variants, as in `PaymentStatus::Paid`. These are style conventions. The compiler preserves the spelling of each name.
+Prefer `snake_case` for `.goo` filenames, modules, functions, parameters, variables and fields. For example, `src/sales_tax.goo` might define `tax_rate` and `total_due`. Use `PascalCase` for types and enum variants, as in `PaymentStatus::Paid`. These are style conventions. The compiler preserves the spelling of each name.
 
-Each file has **its own module scope**. Its path under `src/` determines the module name. A function `even` in `src/math/parity.goo` is `math::parity::even`. To call it as `even(n)` from another file, add `use math::parity::even;` in the file that makes the call. A top-level import applies throughout that file. To use a name only within one function or branch, [import it inside a block](#imports-inside-a-block). See [the parity package](../examples/parity/src/main.goo) and [RFC 0082](../rfcs/0082_file_modules.md).
+Each file has **its own module scope**. Its path under `src/` determines the module name. A function `even` in `src/math/parity.goo` is `math::parity::even`. To call it as `even(n)` from another file, add `use math::parity::even;` in the file that makes the call. A top-level import applies throughout that file. To use a name only within one function or branch, [import it inside a block](#imports-inside-a-block). See [the parity package](../examples/parity/src/main.goo) and [RFC 0082](../rfcs/0082-file-modules.md).
 
 - Use a path from the source root, including in nested files. Import several names with `use model::{Point, Label as Tag};`. Two files can use different aliases or define unrelated helpers with the same name.
 - A path also works for a type, a constructor, a constant or a callback. For example, `model::Point::new(3)` calls an associated function and `values.map(math::square)` passes a function value.
 - A visible type or imported name takes priority over a file of the same name in a member path. For example, if a local type `Record` and `src/Record.goo` coexist, `Record::new()` calls the type’s constructor. Write `package::Record::helper()` for the file’s function. This works at any depth. If `model.goo` declares `Cell` and `model/Cell.goo` also exists, `model::Cell::value()` selects the associated function. Use `package::model::Cell::value()` to call the file’s function.
 - A plain `use math::square;` stays local. To offer `reports::square` to other files, write [`pub use math::square;`](#public-re-exports) in `reports.goo`. The original `square` function must be public.
 
-The compiler collects all declarations across the package, resolves aliases and constants by dependency and checks every body against the complete set of signatures. Functions can be mutually recursive across files. A cycle of constants or plain aliases is an error. Here is the [two-file parity example](../rfcs/0001_package_compilation.md) written in a single file.
+The compiler collects all declarations across the package, resolves aliases and constants by dependency and checks every body against the complete set of signatures. Functions can be mutually recursive across files. A cycle of constants or plain aliases is an error. Here is the [two-file parity example](../rfcs/0001-package-compilation.md) written in a single file.
 
 ```rust
 fn main() {
@@ -63,7 +63,7 @@ Now `river::lineup()` and `patio::lineup()` return the two schedules. Run `goo r
 
 - For a dependency file, write `use mod shop::model as stock;`. You can refer to public declarations as `stock::Row` or `stock::Row::new(1)`. Ordinary imports inside the file stay private.
 - A file alias hides a local file of the same name. Use `package::stock::name` for a declaration in the local `src/stock.goo`. To select a file in a subdirectory, give that file its own import.
-- Start each `use` path at the source root or a direct dependency. For example, after importing `stages::garden as patio` with `use mod`, use `use stages::garden::lineup;` to import the function itself. See [RFC 0089](../rfcs/0089_module_aliases.md).
+- Start each `use` path at the source root or a direct dependency. For example, after importing `stages::garden as patio` with `use mod`, use `use stages::garden::lineup;` to import the function itself. See [RFC 0089](../rfcs/0089-module-aliases.md).
 
 ### Imports inside a block
 
@@ -77,7 +77,7 @@ Try `goo run examples/panel`. Each judge gives one mark. The panel drops one low
 | `self.marks.sum()` in `totals` | The [imported scoring rule](../examples/panel/src/judges.goo) | `25` |
 | `self.marks.sum()` in the card’s `sum` method | The built-in list sum | `42` |
 
-You can also import types, constants and overload groups. Write `use stock::{Item, cost as price};` to import two declarations together. Two imports in the same block need distinct local names. Importing inside a function body leaves its parameter types and default expressions alone. A default can contain its own block and imports. A callback keeps the meaning of names where it was written. See [RFC 0086](../rfcs/0086_block_imports.md).
+You can also import types, constants and overload groups. Write `use stock::{Item, cost as price};` to import two declarations together. Two imports in the same block need distinct local names. Importing inside a function body leaves its parameter types and default expressions alone. A default can contain its own block and imports. A callback keeps the meaning of names where it was written. See [RFC 0086](../rfcs/0086-block-imports.md).
 
 ### Local dependencies
 
@@ -108,7 +108,7 @@ The [invoice example](../examples/invoice/packages/billing/src/totals.goo) defin
 
 If you write `billing::totals::subtotal(lines)` in the client, the diagnostic suggests a file import and a shorter qualified call. This keeps the free function selected even if the receiver has a method with that name. A missing bare or dot call can receive a declaration import hint when there is one matching declaration.
 
-Try `goo run examples/invoice` to see two packages exchange shared data. Run `goo test examples/invoice` for the app or `goo test examples/invoice/packages/billing` for one library. The [local dependency guide](../rfcs/0020_local_dependencies.md) gives a smaller two-package program.
+Try `goo run examples/invoice` to see two packages exchange shared data. Run `goo test examples/invoice` for the app or `goo test examples/invoice/packages/billing` for one library. The [local dependency guide](../rfcs/0020-local-dependencies.md) gives a smaller two-package program.
 
 ### Public re-exports
 
@@ -139,7 +139,7 @@ To call `walk.arrival(departure)`, also import `use hikes::guide::arrival;` in t
 - Use `pub use` at file scope. Choose individual public names, optionally in a group. A normal `use` stays local, and a file alias cannot be re-exported.
 - A re-export gives a declaration another public path. The type keeps its identity, methods and defining package. Only that package can add an `impl` or access private methods.
 - Other files may forward the name again. Each chain must reach a declaration. Several paths to that same declaration count once for a short import such as `use hikes::Route;`.
-- A re-export adds no host symbol. For a new host entry point, write a public function in the root package. See [RFC 0103](../rfcs/0103_named_reexports.md).
+- A re-export adds no host symbol. For a new host entry point, write a public function in the root package. See [RFC 0103](../rfcs/0103-named-reexports.md).
 
 ## Source and values
 
@@ -200,7 +200,7 @@ fn main() {
 
 The first line prints `"tea" × 3 = 375 cents`. The second prints `{tags} ["green", "tea"]`. Use `{{` and `}}` for literal braces. Inside a field use ordinary expressions, including quotes, method calls, blocks and `?`. Put a space after the opening delimiter when a field starts with a block or dictionary, as in `f"{ { let n = 2; n * n } }"`.
 
-A field displays its value like `str`. Add `!r` to display a string with quotes and escapes. Fields run once in order. An early exit skips the remaining fields. A scalar constant can interpolate other constants, including ones declared later. Each result can contain up to 16 MiB of UTF-8 text. [RFC 0022](../rfcs/0022_interpolation.md) describes how fields are evaluated.
+A field displays its value like `str`. Add `!r` to display a string with quotes and escapes. Fields run once in order. An early exit skips the remaining fields. A scalar constant can interpolate other constants, including ones declared later. Each result can contain up to 16 MiB of UTF-8 text. [RFC 0022](../rfcs/0022-interpolation.md) describes how fields are evaluated.
 
 ### Field formats
 
@@ -228,7 +228,7 @@ The first line prints `0042 |Cedar...| 0x002a`. A field grows to fit a longer va
 | `,d`, `_d`, `_x` | Group decimal digits in threes. An underscore groups binary, octal and hexadecimal digits in fours. |
 | `c` | Display the integer as a Unicode scalar, with the same checks as `chr`. |
 
-Text aligns left by default and numbers align right. For sign-aware padding, `=` puts the fill after the sign and any base prefix. Use `!s` before a colon to treat a number as text. Width and precision must be literal decimal digits. See [RFC 0077](../rfcs/0077_field_formats.md) for the text and integer grammar and the [byte dump](../examples/dump.goo) for a working example.
+Text aligns left by default and numbers align right. For sign-aware padding, `=` puts the fill after the sign and any base prefix. Use `!s` before a colon to treat a number as text. Width and precision must be literal decimal digits. See [RFC 0077](../rfcs/0077-field-formats.md) for the text and integer grammar and the [byte dump](../examples/dump.goo) for a working example.
 
 ### Decimal places and significant digits
 
@@ -250,7 +250,7 @@ fn main() {
 
 Place `z` after the sign option to treat a rounded zero as positive. The [batch report](../examples/batches.goo) uses this for a tiny shortfall against a target. Use `#` to retain a decimal point and keep significant trailing zeroes with `g`. Uppercase `E`, `F` and `G` capitalize exponent markers and nonfinite values.
 
-With no precision, the explicit presentations use six digits after the point for `f`, `e` and `%`, or six significant digits for `g`. A bare float keeps its usual shortest display. A precision without a presentation, such as `.3`, uses significant digits and reserves at least one fractional digit in fixed point. For example, `f"{100.0:.3}"` produces `1e+02` while `f"{100.0:.3g}"` produces `100`. See [RFC 0078](../rfcs/0078_real_formats.md) for the notation thresholds.
+With no precision, the explicit presentations use six digits after the point for `f`, `e` and `%`, or six significant digits for `g`. A bare float keeps its usual shortest display. A precision without a presentation, such as `.3`, uses significant digits and reserves at least one fractional digit in fixed point. For example, `f"{100.0:.3}"` produces `1e+02` while `f"{100.0:.3g}"` produces `100`. See [RFC 0078](../rfcs/0078-real-formats.md) for the notation thresholds.
 
 ### Complex fields
 
@@ -271,7 +271,7 @@ fn main() {
 
 An explicit `e`, `E`, `f`, `F`, `g` or `G` always prints both components. With no presentation a purely imaginary value such as `2j` keeps its compact spelling. A positive zero real part disappears, while a negative zero real part keeps both components inside parentheses. The `z` option applies to each sign after that layout decision.
 
-Use `!s` before a text format for zero fill, or `abs(z)` to format a magnitude as a percentage. See [RFC 0079](../rfcs/0079_complex_formats.md) and the [signal example](../examples/phasors.goo).
+Use `!s` before a text format for zero fill, or `abs(z)` to format a magnitude as a percentage. See [RFC 0079](../rfcs/0079-complex-formats.md) and the [signal example](../examples/phasors.goo).
 
 ## Ranges, slices and buffers
 
@@ -281,7 +281,7 @@ Use `xs[start..end]` for a half-open slice of a list, range, string, byte string
 
 A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` and the step stays `-3`. A boundary within a range uses the value at that position. At the end it uses the original exclusive stop, here `0`. Slicing an already empty range preserves its fields.
 
-`let mut data: bytearray = b"goo";` creates an editable array. With no expected type a byte literal yields `bytes`, including in `let mut data = b"goo";`. A known `bytearray` parameter accepts a literal in both `edit(b"goo")` and `b"goo".edit()`. When both types could apply, the literal defaults to `bytes`. See [RFC 0014](../rfcs/0014_contextual_byte_literals.md).
+`let mut data: bytearray = b"goo";` creates an editable array. With no expected type a byte literal yields `bytes`, including in `let mut data = b"goo";`. A known `bytearray` parameter accepts a literal in both `edit(b"goo")` and `b"goo".edit()`. When both types could apply, the literal defaults to `bytes`. See [RFC 0014](../rfcs/0014-contextual-byte-literals.md).
 
 The expected type also reaches a literal through [binary transformations and slices](primitives.md#transforming-an-editable-literal). For example, `let mut tag: bytearray = b"  go  ".strip().upper();` makes an editable `GO`. For a split use `let parts: [bytearray] = b"a,b".split(b",");`. An annotation on a direct projection works too, as in `let key: bytearray = b"id=7".partition(b"=").0;`. The [uniform call rules](#uniform-calls) still apply. An imported function named `partition` uses its own signature.
 
@@ -289,7 +289,7 @@ When [building a buffer from parts](primitives.md#building-a-buffer-from-parts),
 
 `bytearray(data)` copies a buffer or constructs one from [an iterable of integers](primitives.md#integer-inputs-for-bytes). `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. Both calls give a byte literal the array type, so `b"goo".append(100)` builds [an editable buffer](primitives.md#adding-one-byte) containing `good`. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. The index is an `i32`. The byte supplied by `append`, `with_byte` or simple assignment can be an `i32` or `int` in `0..=255`. A [compound update](#indexed-updates) such as `data[i] ^= mask;` reads and replaces one byte. [Slice assignment](#slice-assignment) can replace several bytes and change the length. Other bindings and closures keep the original.
 
-`memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for [hexadecimal text](primitives.md#hexadecimal-bytes). Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011_ranges_and_buffers.md) for the rules.
+`memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for [hexadecimal text](primitives.md#hexadecimal-bytes). Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.
 
 ## Dictionaries and sets
 
@@ -305,7 +305,7 @@ fn main() {
 }
 ```
 
-This prints `2 8` followed by `blue` and `green`. See [the counting example](../examples/collections.goo) and [RFC 0010](../rfcs/0010_keyed_collections.md).
+This prints `2 8` followed by `blue` and `green`. See [the counting example](../examples/collections.goo) and [RFC 0010](../rfcs/0010-keyed-collections.md).
 
 - Use `d[key]` for a required key and `d.get(key)` for an `Option<V>`. `key in d` and `d.contains(key)` both test membership. A dictionary iterates over its keys. `keys()`, `values()` and `items()` return lists in insertion order. Each item is a pair.
 - `d.insert(k, v)` returns an updated dictionary. For a mutable local, `d[k] = v;` [rebinds it](#indexed-updates) to that result. Replacing an existing key preserves its position. `d.remove(k)` omits the key if present. `dict(pairs)` builds a dictionary from a list of pairs. In a literal or a merge with `a | b`, the last value for each key wins.
@@ -334,7 +334,7 @@ The three results are `true`, `true` and `false`. Both hours are within opening 
 - Either operand can supply the missing element type. Both `set().issubset([1])` and `{1,}.issuperset([])` are true. With two empty inputs, write a type explicitly, as in `set::<str>().isdisjoint([])`.
 - Both arguments run once in source order. When checking a list, `isdisjoint` stops at the first match and `issuperset` stops at the first missing item. A NaN fails if checked. `issubset` checks all keys as if building a set from the input.
 
-Try `goo run examples/rehearsal.goo` to see the [studio booking example](../examples/rehearsal.goo). See [RFC 0092](../rfcs/0092_set_relations.md) for the full rules.
+Try `goo run examples/rehearsal.goo` to see the [studio booking example](../examples/rehearsal.goo). See [RFC 0092](../rfcs/0092-set-relations.md) for the full rules.
 
 ### Combining sets and dictionaries
 
@@ -361,7 +361,7 @@ The first line prints `[] ["Jo"]`. Merging dictionaries keeps the first position
 - A destination supplies context to a compound update. For example, `groups[0] ^= {2,};` works on a mutable list of sets of `int`. An update evaluates the index once, then reads the old entry before running the right side.
 - Annotations still matter when both sides are empty. Write `let ids: set<int> = set() | set();` or give one constructor explicit type arguments. A stored `set<i32>` needs an explicit conversion such as `{int(x) for x in small}` to combine with `ids`.
 
-Run `goo run examples/pickup.goo` to follow a [dispatch change](../examples/pickup.goo) and find the orders still waiting for a van. See [RFC 0093](../rfcs/0093_keyed_operators.md) for the inference rules.
+Run `goo run examples/pickup.goo` to follow a [dispatch change](../examples/pickup.goo) and find the orders still waiting for a van. See [RFC 0093](../rfcs/0093-keyed-operators.md) for the inference rules.
 
 ### Building a dictionary from keys
 
@@ -370,7 +370,7 @@ Use `dict::fromkeys(["B", "A", "B"], 0)` to start a count for each distinct key.
 - The key source runs first. The initializer runs once, even for an empty source. To run an expression separately for every input, use a [comprehension](#comprehensions).
 - Text supplies one key per Unicode scalar. Binary data supplies `i32` keys. A dictionary supplies keys in insertion order and a set supplies its members in ascending order.
 - Use the result type to fill in missing information, as in `let trays: dict<str, [str]> = dict::fromkeys(rooms, []);`. You can also specify the owner as `dict::<str, [str]>::fromkeys(rooms, [])` or use an alias like `type Trays = dict<str, [str]>;` and `Trays::fromkeys(rooms, [])`.
-- Each entry initially holds the same value. Updating `trays["A"]` leaves the other trays alone. Try `goo run examples/mailroom.goo` to see how the [mailroom](../examples/mailroom.goo) handles return mail and repeated stops. See [RFC 0090](../rfcs/0090_dict_fromkeys.md) for the call rules.
+- Each entry initially holds the same value. Updating `trays["A"]` leaves the other trays alone. Try `goo run examples/mailroom.goo` to see how the [mailroom](../examples/mailroom.goo) handles return mail and repeated stops. See [RFC 0090](../rfcs/0090-dict-fromkeys.md) for the call rules.
 
 ### Dictionary projections
 
@@ -395,7 +395,7 @@ A result type fills in missing information. It cannot change the type of a store
 
 To look for an entry, write `("Mon", 3) in rain.items()` or `rain.items().contains(("Mon", 3))`. Each evaluates its operands from left to right. As with `count`, a known search value can supply missing types. Both `("Mon", 3) in dict().items()` and `[].contains(4)` give `false`.
 
-See [RFC 0091](../rfcs/0091_dictionary_projections.md) and the [rainfall report](../examples/rainfall.goo). Run `goo run examples/rainfall.goo` to see how a correction changes the wettest day.
+See [RFC 0091](../rfcs/0091-dictionary-projections.md) and the [rainfall report](../examples/rainfall.goo). Run `goo run examples/rainfall.goo` to see how a correction changes the wettest day.
 
 ### Lookup with a fallback
 
@@ -421,7 +421,7 @@ The first line prints `0 -1`. The second prints `Option::None 2` because the loo
 
 An explicit fallback always runs, even on a hit. `votes.get(name, estimate())` calls `estimate()` once after evaluating `name`. A present zero, `false`, empty value or `None` counts as a hit.
 
-The same rule applies to positions in lists, ranges, text, binary data and traversals. A negative position or one past the end selects the fallback. A dictionary still accepts a negative key. When the input has no elements, the key and fallback can supply missing types, as in `dict().get("Ari", 0)`. See [RFC 0088](../rfcs/0088_get_default.md).
+The same rule applies to positions in lists, ranges, text, binary data and traversals. A negative position or one past the end selects the fallback. A dictionary still accepts a negative key. When the input has no elements, the key and fallback can supply missing types, as in `dict().get("Ari", 0)`. See [RFC 0088](../rfcs/0088-get-default.md).
 
 ### Numbering and pairing items
 
@@ -429,11 +429,11 @@ Use `for (i, item) in items.enumerate() { println(i, item); }` for zero-based po
 
 Use `zip(names, scores)` or `names.zip(scores)` to read corresponding items. Each row has one field per input. The shortest input determines the number of rows. A dictionary supplies keys in insertion order and a set supplies its members in ascending order. Each argument runs once, even after an empty input.
 
-A saved result such as `let pairs = names.zip(scores);` is an ordinary list of tuples. A loop or comprehension that directly consumes `enumerate` or `zip` generates only the rows it visits. The [playlist example](../examples/playlist.goo) combines them with `titles.zip(seconds).enumerate(1)` to keep the original track numbers while filtering. See [RFC 0030](../rfcs/0030_enumerate_zip.md) for single-input tuples, empty lists and nested calls.
+A saved result such as `let pairs = names.zip(scores);` is an ordinary list of tuples. A loop or comprehension that directly consumes `enumerate` or `zip` generates only the rows it visits. The [playlist example](../examples/playlist.goo) combines them with `titles.zip(seconds).enumerate(1)` to keep the original track numbers while filtering. See [RFC 0030](../rfcs/0030-enumerate-zip.md) for single-input tuples, empty lists and nested calls.
 
-Use `items.reversed()` to read the last item first. In `reversed(zip("abcd", [7, 8]))` the first row is `("b", 8)`, the last complete pair. In `zip(reversed("abcd"), [7, 8])` it is `("d", 7)`. Use `xs.enumerate().reversed()` to keep the original positions. A saved reversal is a list. Direct loops and comprehensions can work backward without building it. See [RFC 0035](../rfcs/0035_reversed.md).
+Use `items.reversed()` to read the last item first. In `reversed(zip("abcd", [7, 8]))` the first row is `("b", 8)`, the last complete pair. In `zip(reversed("abcd"), [7, 8])` it is `("d", 7)`. Use `xs.enumerate().reversed()` to keep the original positions. A saved reversal is a list. Direct loops and comprehensions can work backward without building it. See [RFC 0035](../rfcs/0035-reversed.md).
 
-You can query these traversals directly. `zip(names, scores).len()` returns the shorter length. `names.enumerate().reversed().get(0)` gives the original position and name of the last item, or `Option::None`. Indexing with `[0]` fails on an empty result. Direct calls to `map`, `filter`, `fold`, `any`, `all` and `sum` can visit rows without first saving them all. Each `map` and `filter` still finishes its own callbacks before passing its list to the next call. See [RFC 0036](../rfcs/0036_direct_queries.md).
+You can query these traversals directly. `zip(names, scores).len()` returns the shorter length. `names.enumerate().reversed().get(0)` gives the original position and name of the last item, or `Option::None`. Indexing with `[0]` fails on an empty result. Direct calls to `map`, `filter`, `fold`, `any`, `all` and `sum` can visit rows without first saving them all. Each `map` and `filter` still finishes its own callbacks before passing its list to the next call. See [RFC 0036](../rfcs/0036-direct-queries.md).
 
 ### Pages and endpoints
 
@@ -452,7 +452,7 @@ fn main() {
 }
 ```
 
-Enumerating before taking a page keeps the original numbering. Enumerating a page assigns new positions. A direct consumer can skip discarded rows of `zip`, `enumerate`, `reversed`, `take` and `drop`, including when an exact slice selects the rows. Saving a result still produces an ordinary list. See [the history example](../examples/history.goo) and [RFC 0039](../rfcs/0039_sequence_windows.md).
+Enumerating before taking a page keeps the original numbering. Enumerating a page assigns new positions. A direct consumer can skip discarded rows of `zip`, `enumerate`, `reversed`, `take` and `drop`, including when an exact slice selects the rows. Saving a result still produces an ordinary list. See [the history example](../examples/history.goo) and [RFC 0039](../rfcs/0039-sequence-windows.md).
 
 ### Sampling every kth item
 
@@ -469,7 +469,7 @@ fn main() {
 
 The first call keeps A, C and E with their original numbers 1, 3 and 5. Dropping one item first selects B, D and F. For text the step counts Unicode scalars. For binary data it counts octets.
 
-To sample from the other end, use `names.reversed().step_by(2)`. That starts with F. Reversing the samples with `names.step_by(2).reversed()` starts with E. Saving either result produces a list. A direct query such as `range(2147483647).step_by(2).last()` can go straight to the selected item. See [the tide forecast](../examples/tides.goo) and [RFC 0076](../rfcs/0076_step_by.md).
+To sample from the other end, use `names.reversed().step_by(2)`. That starts with F. Reversing the samples with `names.step_by(2).reversed()` starts with E. Saving either result produces a list. A direct query such as `range(2147483647).step_by(2).last()` can go straight to the selected item. See [the tide forecast](../examples/tides.goo) and [RFC 0076](../rfcs/0076-step-by.md).
 
 ### Comprehensions
 
@@ -490,7 +490,7 @@ This prints `{"west": 4} [4]` followed by `[1, 2, 3, 2, 4, 6]`. The dictionary k
 
 Read the `for` and `if` clauses from left to right as nested loops and guards. The output expression runs once for each combination that passes all guards. A failed guard skips any later inputs and the output. Names introduced by `for` or `if let` are local to the remaining clauses and the output. Closures capture each iteration's values.
 
-An expected type applies to the output expression. For example, `let blocks: [bytearray] = [b"ok" for _ in 0..3];` produces three arrays. A set comprehension with an expected `frozenset<T>` type creates a frozen set. Results are eager. See the [roster example](../examples/roster.goo) and [RFC 0023](../rfcs/0023_comprehensions.md).
+An expected type applies to the output expression. For example, `let blocks: [bytearray] = [b"ok" for _ in 0..3];` produces three arrays. A set comprehension with an expected `frozenset<T>` type creates a frozen set. Results are eager. See the [roster example](../examples/roster.goo) and [RFC 0023](../rfcs/0023-comprehensions.md).
 
 ## Functions, blocks and local mutation
 
@@ -516,7 +516,7 @@ fn sign(n: i32) -> str {
 
 Use `let (name, mut count) = pair;` to unpack a tuple. Only `count` can be reassigned. The right side runs once before any of the new names enter scope. Write `(x,)` for a one-element tuple, `()` for unit and `_` to ignore a value. In a loop, `for (key, value) in counts.items() { println(key, value); }` introduces fresh bindings on each iteration.
 
-Struct patterns name fields in any order. In `let Row { key: label, data: (first, _), .. } = row;`, `key` becomes `label` and the tuple in `data` supplies `first`. Use `Row { key, .. }` to keep the original name. List every field or end with `..`. An annotation such as `let (a, b): (int, int) = (1, 2);` applies to the whole value. Bindings in an ordinary `let` or a `for` loop must always succeed. Add [`else`](#conditional-bindings) to a `let` binding when the pattern can fail. See the [destructuring guide](../rfcs/0015_destructuring.md) for a complete program.
+Struct patterns name fields in any order. In `let Row { key: label, data: (first, _), .. } = row;`, `key` becomes `label` and the tuple in `data` supplies `first`. Use `Row { key, .. }` to keep the original name. List every field or end with `..`. An annotation such as `let (a, b): (int, int) = (1, 2);` applies to the whole value. Bindings in an ordinary `let` or a `for` loop must always succeed. Add [`else`](#conditional-bindings) to a `let` binding when the pattern can fail. See the [destructuring guide](../rfcs/0015-destructuring.md) for a complete program.
 
 Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, view, dictionary, set or `range`. A `range` value follows its step in either direction. The inline forms `for i in a..b` and `for i in a..=b` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
 
@@ -547,7 +547,7 @@ fn main() {
 - A dictionary write with `=` replaces an existing value or appends a new key. A compound update such as `counts[key] += 1;` requires an existing key. Use `counts[key] = counts.get(key, 0) + 1;` to count a first occurrence. See the [vote tally](../examples/tally.goo).
 - The original collection and index run once, before the right side. A compound update reads the current element before evaluating the operand. A plain assignment checks the write after evaluating the replacement. An early exit skips the pending write.
 
-The target must be a mutable local with one index or slice. To change an element of a nested list, bind the inner list with `let mut`, update it and assign it back to the outer list. Each write copies the outer collection. When replacing many elements independently, a [comprehension](#comprehensions) can build the result in a single pass. [RFC 0080](../rfcs/0080_indexed_updates.md) gives the detailed rules.
+The target must be a mutable local with one index or slice. To change an element of a nested list, bind the inner list with `let mut`, update it and assign it back to the outer list. Each write copies the outer collection. When replacing many elements independently, a [comprehension](#comprehensions) can build the result in a single pass. [RFC 0080](../rfcs/0080-indexed-updates.md) gives the detailed rules.
 
 ### Slice assignment
 
@@ -578,7 +578,7 @@ goo gold!
 - Goolang saves the original collection, evaluates the supplied bounds and then the replacement, each once. The replacement can overlap the slice. A return, break or other early exit skips the write.
 - The [same strict bounds](#ranges-slices-and-buffers) apply to reads and writes. After evaluating the replacement, Goolang checks the interval against the original length and the [size limit](targets.md#resource-behavior) against the new length. A byte array can grow to 16 MiB.
 
-Each edit replaces the local with a fresh collection. Earlier bindings, views and closures keep the previous value. See the [revision history example](../examples/revisions.goo) and [RFC 0084](../rfcs/0084_slice_assignment.md).
+Each edit replaces the local with a fresh collection. Earlier bindings, views and closures keep the previous value. See the [revision history example](../examples/revisions.goo) and [RFC 0084](../rfcs/0084-slice-assignment.md).
 
 ### Loop expressions
 
@@ -600,7 +600,7 @@ This prints `64 8`. Reaching the end of the body or executing `continue;` starts
 
 All exits from one loop must agree on a result type. A plain `break;` yields `()`. An annotation can supply the type, as in `let mut data: bytearray = loop { break b"goo"; };`. Only `loop` accepts a break value. Use a plain `break;` with `for` and `while`. Code after a loop is unreachable if no `break` targets that loop.
 
-See [binary search](../examples/locate.goo) for a loop that yields an enum and [RFC 0064](../rfcs/0064_loop_expressions.md) for the full rules.
+See [binary search](../examples/locate.goo) for a loop that yields an enum and [RFC 0064](../rfcs/0064-loop-expressions.md) for the full rules.
 
 ### Loop labels
 
@@ -622,7 +622,7 @@ fn main() {
 
 This prints `12`. Write `break 'rows;` to stop processing all rows. For an outer loop expression such as `'search: loop { ... }`, use `break 'search answer;` to finish it with a value. A plain `break;` or `continue;` still affects the innermost loop.
 
-A label belongs to the enclosing function or lambda. It can share a name with a variable. If two loops have the same label, the inner one takes precedence in its body. See [finding adjacent seats](../examples/seats.goo) and [RFC 0065](../rfcs/0065_loop_labels.md).
+A label belongs to the enclosing function or lambda. It can share a name with a variable. If two loops have the same label, the inner one takes precedence in its body. See [finding adjacent seats](../examples/seats.goo) and [RFC 0065](../rfcs/0065-loop-labels.md).
 
 ### Named arguments
 
@@ -643,7 +643,7 @@ fn page<T>(items: [T], skip: i32 = 0, count: i32 = items.len()) -> [T] {
 
 Expressions run once each, from left to right. In the first call `count` runs before `skip`. Inside `page` the names always refer to the corresponding values. Supply each required parameter exactly once. A parameter spelled `_` can only take a positional argument.
 
-Use labels on declared functions, including imports and overloads. An alias changes the function's local name and preserves its parameter names. On public functions, renaming a parameter can break callers using that label. Function values, built-ins and enum constructors take positional arguments. See [RFC 0043](../rfcs/0043_named_arguments.md) for callback inference and overload selection.
+Use labels on declared functions, including imports and overloads. An alias changes the function's local name and preserves its parameter names. On public functions, renaming a parameter can break callers using that label. Function values, built-ins and enum constructors take positional arguments. See [RFC 0043](../rfcs/0043-named-arguments.md) for callback inference and overload selection.
 
 ### Default parameters
 
@@ -651,7 +651,7 @@ Write `= expression` after a parameter's type to make it optional. Place all req
 
 The caller evaluates the arguments it supplies, then fills any gaps from left to right. Each missing value is computed anew. A default can read earlier parameters and names in the file that declared the function. The caller's local names are outside that scope. A `return` or `?` in a default finishes just that initializer, using the parameter type as its result type.
 
-Only direct calls can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Calls from a host also supply every parameter. Generic arguments can come from supplied values, the expected result or explicit type arguments. An omitted default supplies no type information. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044_default_parameters.md).
+Only direct calls can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Calls from a host also supply every parameter. Generic arguments can come from supplied values, the expected result or explicit type arguments. An omitted default supplies no type information. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044-default-parameters.md).
 
 ### Operators
 
@@ -690,7 +690,7 @@ fn main() {
 }
 ```
 
-This prints `4660 1 32768`. The identifier fits an `i32`, so each shift uses an `i32` count. The number of possible identifiers starts at `2n` because `**=` needs an `int` destination. The [variable-length integer example](../examples/varints.goo) uses [shift assignments](../rfcs/0081_shift_power_assignments.md) to process seven bits at a time.
+This prints `4660 1 32768`. The identifier fits an `i32`, so each shift uses an `i32` count. The number of possible identifiers starts at `2n` because `**=` needs an `int` destination. The [variable-length integer example](../examples/varints.goo) uses [shift assignments](../rfcs/0081-shift-power-assignments.md) to process seven bits at a time.
 
 ### Comparing structured values
 
@@ -709,7 +709,7 @@ This prints `true true` and `false true`. Compare lists, tuples, records, enums 
 
 Use the same aggregate type on both sides. A typed operand can supply context for a literal, constructor or generic call on either side, including `[]`, `{}` and `Option::None`. A union can also be compared with a member or a narrower union. Different tags compare unequal, so the `i32` and `int` alternatives of the same union stay distinct.
 
-Every component must support equality. Numbers retain their usual rules, including NaN comparing unequal to itself even inside a list. Function values and fields of an unknown generic type need an explicit comparison function. [RFC 0024](../rfcs/0024_value_equality.md) covers type inference, aliases and recursion.
+Every component must support equality. Numbers retain their usual rules, including NaN comparing unequal to itself even inside a list. Function values and fields of an unknown generic type need an explicit comparison function. [RFC 0024](../rfcs/0024-value-equality.md) covers type inference, aliases and recursion.
 
 ## Named data and matching
 
@@ -737,15 +737,15 @@ fn main() {
 }
 ```
 
-Use `..point` at the end of a constructor to fill in any fields you left out. The written fields run first, then the base runs once. Both records stay available. In `Player { scores: [], ..player }`, the base also tells the compiler the type of the empty list. Use the same struct and type arguments on both sides. A base can be an expression such as `..load_player(id)?`. See the [leaderboard example](../examples/leaderboard.goo) and [RFC 0047](../rfcs/0047_record_updates.md).
+Use `..point` at the end of a constructor to fill in any fields you left out. The written fields run first, then the base runs once. Both records stay available. In `Player { scores: [], ..player }`, the base also tells the compiler the type of the empty list. Use the same struct and type arguments on both sides. A base can be an expression such as `..load_player(id)?`. See the [leaderboard example](../examples/leaderboard.goo) and [RFC 0047](../rfcs/0047-record-updates.md).
 
 `match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. Tuples, structs and lists can be unpacked directly or inside selected cases, as in `Option::Some((name, _)) => name`. A guard runs after binding the pattern. Parenthesize a struct literal immediately before a condition's opening brace.
 
-Patterns can test individual fields. In `Option::Some((true, n))` the compiler checks for `Some`, tests the first tuple element and binds `n` to the second. A [complete example](../rfcs/0016_nested_matches.md) combines nested variants with struct patterns. In a union, `true: bool` selects a boolean member and tests its value. Use parentheses around the typed pattern to make a field selection clear, as in `Row { data: (n: int), .. }`.
+Patterns can test individual fields. In `Option::Some((true, n))` the compiler checks for `Some`, tests the first tuple element and binds `n` to the second. A [complete example](../rfcs/0016-nested-matches.md) combines nested variants with struct patterns. In a union, `true: bool` selects a boolean member and tests its value. Use parentheses around the typed pattern to make a field selection clear, as in `Row { data: (n: int), .. }`.
 
 Use `|` between alternatives in a match arm or conditional binding. For example, `Event::Reading(n) | Event::Estimate(n)` extracts the same `n` from either event. Each alternative must bind the same names with the same types and mutability. A group may also occur inside a field, as in `Option::Some(1 | 2)`. Parenthesize a typed pattern before a bar, as in `(0: int) | None`, because types can contain `|` too.
 
-The first successful alternative supplies the bindings. If the guard fails, execution moves to the next arm. It never retries the other alternatives in that arm. The [alternatives guide](../rfcs/0027_pattern_alternatives.md) shows a guard shared across variants with different field orders.
+The first successful alternative supplies the bindings. If the guard fails, execution moves to the next arm. It never retries the other alternatives in that arm. The [alternatives guide](../rfcs/0027-pattern-alternatives.md) shows a guard shared across variants with different field orders.
 
 Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For strings and other open sets of values, include a binding or `_` to cover the remaining inputs. Integer ranges can cover the entire domain.
 
@@ -775,7 +775,7 @@ empty order
 expected code and quantity
 ```
 
-Here `labels.get(code)` runs only for a pair with a positive quantity. Only the first arm can use `name`. A missing label moves to the next arm, which tests the original order. Names from the guard also work in subsequent tests of that guard. The [bookings example](../examples/bookings.goo) passes the result of a first lookup to a second lookup. See [RFC 0071](../rfcs/0071_match_guard_bindings.md) for coverage and scope.
+Here `labels.get(code)` runs only for a pair with a positive quantity. Only the first arm can use `name`. A missing label moves to the next arm, which tests the original order. Names from the guard also work in subsequent tests of that guard. The [bookings example](../examples/bookings.goo) passes the result of a first lookup to a second lookup. See [RFC 0071](../rfcs/0071-match-guard-bindings.md) for coverage and scope.
 
 ### Whole-value bindings
 
@@ -806,7 +806,7 @@ The parentheses in `n @ (5 | 6)` matter. Without them, the second alternative wo
 
 Use `let mut point @ (x, mut y) = (3, 4);` to make `point` and `y` independently assignable. Updating `y` leaves `point` unchanged. Loops and comprehensions accept whole-value bindings too. [Lambda parameters](#collections-and-functions-as-values) keep every name immutable. A pattern that might fail needs a match, a conditional binding or a `let` with `else`.
 
-The [route example](../examples/legs.goo) compares distances using four coordinates and keeps the entire winning leg. See [RFC 0072](../rfcs/0072_at_bindings.md) for the binding rules.
+The [route example](../examples/legs.goo) compares distances using four coordinates and keeps the entire winning leg. See [RFC 0072](../rfcs/0072-at-bindings.md) for the binding rules.
 
 ### Integer range patterns
 
@@ -838,7 +838,7 @@ These four arms cover all integers. If the last arm began at `101`, the checker 
 
 Use integer literals for the bounds. For example, `if let octet @ 0..=255 = n` keeps the matched number. For a limit calculated at run time, use a guard. A list pattern beginning with `..` reserves it for the rest. Write `[(..8)]` to match a single element below eight.
 
-The [grades example](../examples/grades.goo) uses ranges inside a union to distinguish absent, invalid and valid scores. See [RFC 0073](../rfcs/0073_integer_range_patterns.md) for the full rules.
+The [grades example](../examples/grades.goo) uses ranges inside a union to distinguish absent, invalid and valid scores. See [RFC 0073](../rfcs/0073-integer-range-patterns.md) for the full rules.
 
 ### Associated functions
 
@@ -868,7 +868,7 @@ struct Segment<T> { start: T, end: T }
 
 Here `between` infers `Point` from the two arguments. To save the function itself, supply the type arguments. A function with its own generic parameters takes a second group, as in `Boxed::<str>::convert::<i32>(7, n => str(n))`. Ordinary calls can infer either group from arguments or the result type. An enum function and a variant cannot share a name.
 
-Use `pub fn` inside an `impl` for other packages. A caller imports the type and can call the function through a renamed import or an alias. The [invoice package](../examples/invoice/packages/model/src/constructors.goo) uses `Line::new` this way. Export a package function to expose a host interface. See [RFC 0056](../rfcs/0056_associated_functions.md) for overloads, private helpers and defaults.
+Use `pub fn` inside an `impl` for other packages. A caller imports the type and can call the function through a renamed import or an alias. The [invoice package](../examples/invoice/packages/model/src/constructors.goo) uses `Line::new` this way. Export a package function to expose a host interface. See [RFC 0056](../rfcs/0056-associated-functions.md) for overloads, private helpers and defaults.
 
 ### Receiver methods
 
@@ -895,7 +895,7 @@ fn main() {
 
 Both readings remain available. A method receives a value just like any other function. The receiver expression runs once, then the written arguments run from left to right, then any defaults run in parameter order. A default can refer to `self`.
 
-`first.offset(by: 2)`, `offset(first, by: 2)` and `Reading::offset(first, by: 2)` all pass the same arguments. To pass a method to `map`, write `readings.map(Reading::label)`. Use `value.map::<str>(f)` to supply a generic method’s own type arguments. The receiver supplies the type parameters of the `impl`. See the [invoice line](../examples/invoice/packages/model/src/line.goo) for a public method and [RFC 0057](../rfcs/0057_receiver_methods.md) for a method on an enum.
+`first.offset(by: 2)`, `offset(first, by: 2)` and `Reading::offset(first, by: 2)` all pass the same arguments. To pass a method to `map`, write `readings.map(Reading::label)`. Use `value.map::<str>(f)` to supply a generic method’s own type arguments. The receiver supplies the type parameters of the `impl`. See the [invoice line](../examples/invoice/packages/model/src/line.goo) for a public method and [RFC 0057](../rfcs/0057-receiver-methods.md) for a method on an enum.
 
 ### Saving a method
 
@@ -917,7 +917,7 @@ fn main() {
 }
 ```
 
-`decorate` has type `(i32) => str`. The unbound function `Tag::name` also takes a `Tag` as its first argument. A stored function takes all remaining arguments in order, including any with defaults. For a generic method, supply the arguments directly with `let repeat = scale.repeat::<str>;` or let the [callback type](#named-callbacks) supply them. The [stamp example](../examples/stamps.goo) uses two callbacks to label binary data. See [RFC 0058](../rfcs/0058_bound_methods.md) for field names and evaluation order.
+`decorate` has type `(i32) => str`. The unbound function `Tag::name` also takes a `Tag` as its first argument. A stored function takes all remaining arguments in order, including any with defaults. For a generic method, supply the arguments directly with `let repeat = scale.repeat::<str>;` or let the [callback type](#named-callbacks) supply them. The [stamp example](../examples/stamps.goo) uses two callbacks to label binary data. See [RFC 0058](../rfcs/0058-bound-methods.md) for field names and evaluation order.
 
 ### List patterns
 
@@ -945,7 +945,7 @@ Use `..rest` to capture a list, `..mut rest` to allow local reassignment, or `..
 
 When the input is a direct `zip`, `enumerate` or `reversed` call, the pattern can skip the unused rows. For example, `if let [(i, item), ..] = xs.enumerate().reversed() { println(i, item); }` reads the last item and its original index. A named rest still gives you a list.
 
-Only an all-rest pattern like `[..items]` works in an ordinary `let` or loop binding. Use a [conditional binding](#conditional-bindings) when the length or contents might differ. Convert other iterables with `list(input)` before using a list pattern. [RFC 0038](../rfcs/0038_list_patterns.md) gives the full rules.
+Only an all-rest pattern like `[..items]` works in an ordinary `let` or loop binding. Use a [conditional binding](#conditional-bindings) when the length or contents might differ. Convert other iterables with `list(input)` before using a list pattern. [RFC 0038](../rfcs/0038-list-patterns.md) gives the full rules.
 
 ### Conditional bindings
 
@@ -955,7 +955,7 @@ Use `while let Option::Some(item) = items.get(i) { i += 1; println(item); }` to 
 
 Use `let Option::Some(item) = items.get(i) else { return; };` to keep `item` in scope for the rest of the block. The `else` block sees the old bindings and must exit on every path. Inside a loop it can also use `break` or `continue`. Keep the semicolon after the closing brace.
 
-In `let n: int = value else { continue; };` the colon tests a union member, just as it does in `if let`. Without `else` it supplies the expected type of the initializer. The [readings example](../examples/patterns.goo) skips missing measurements this way. The [early exit guide](../rfcs/0026_let_else.md) shows nested tuple patterns and a fallback return.
+In `let n: int = value else { continue; };` the colon tests a union member, just as it does in `if let`. Without `else` it supplies the expected type of the initializer. The [readings example](../examples/patterns.goo) skips missing measurements this way. The [early exit guide](../rfcs/0026-let-else.md) shows nested tuple patterns and a fallback return.
 
 ### Condition chains
 
@@ -987,11 +987,11 @@ Here `cup` has a short row, `cake` has no stock and `pear` has no row. Each take
 
 In `while`, failure ends the loop. Each iteration starts again at the first test with fresh bindings. The [departures example](../examples/departures.goo) stops at the end of a time window. In [comprehensions](#comprehensions), failure skips a row, as in `[a for row in rows if let [a, b] = row && a < b]`.
 
-Use parentheses around a disjunction within a chain. Write `if let [x] = row && (x == 1 || x == 3)` so both comparisons have an `x`. For compatibility, `if let false = a && b` still matches the result of `a && b`. To require that `a` is false and `b` is true, write `if !a && b`. See [RFC 0070](../rfcs/0070_condition_chains.md).
+Use parentheses around a disjunction within a chain. Write `if let [x] = row && (x == 1 || x == 3)` so both comparisons have an `x`. For compatibility, `if let false = a && b` still matches the result of `a && b`. To require that `a` is false and `b` is true, write `if !a && b`. See [RFC 0070](../rfcs/0070-condition-chains.md).
 
 ## Unions and overloads
 
-A union stores a tag and one value. If exactly one member fits a literal or constructor, that member supplies its context. For example, `let pending: Option<int> | None = Option::None;` selects `Option<int>`, and `let pages: [bytearray] | None = [b"goo"];` gives each byte literal an editable buffer type. When more than one member fits, use a value with a clear type or explicit arguments such as `Option::<int>::None`. The [union context guide](../rfcs/0028_union_context.md) covers nested literals, aliases, callbacks and empty braces.
+A union stores a tag and one value. If exactly one member fits a literal or constructor, that member supplies its context. For example, `let pending: Option<int> | None = Option::None;` selects `Option<int>`, and `let pages: [bytearray] | None = [b"goo"];` gives each byte literal an editable buffer type. When more than one member fits, use a value with a clear type or explicit arguments such as `Option::<int>::None`. The [union context guide](../rfcs/0028-union-context.md) covers nested literals, aliases, callbacks and empty braces.
 
 Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. If one branch always exits, the other branch's type holds for the rest of that block. A typed match arm such as `amount: i32 => amount` also extracts the payload.
 
@@ -1015,7 +1015,7 @@ fn main() {
 }
 ```
 
-Every overload of a name must use `multi fn`. The static argument types select one most specific signature, independent of source order. Here the patterns make the two calls unambiguous. Passing a value typed as `Credit` directly to `redeem` would fail because neither overload accepts the whole union. See [RFC 0007](../rfcs/0007_union_dispatch.md) for subset, generic and tie rules.
+Every overload of a name must use `multi fn`. The static argument types select one most specific signature, independent of source order. Here the patterns make the two calls unambiguous. Passing a value typed as `Credit` directly to `redeem` would fail because neither overload accepts the whole union. See [RFC 0007](../rfcs/0007-union-dispatch.md) for subset, generic and tie rules.
 
 ### Public overloads
 
@@ -1034,7 +1034,7 @@ The [API module](../examples/radio/packages/wire/src/api.goo) offers the [`hex_l
 
 - A single `use` or `pub use` selects the whole group. Give groups from different files distinct names or keep their module qualifiers. They never merge into a new group.
 - A receiver method still wins in [both call forms](#uniform-calls). A private method or a method with the wrong arguments reports an error. Use a module path to select a free function explicitly.
-- A public overload group creates no host entry, even with one candidate. To offer a particular signature to Wasm or Python, write an ordinary `pub fn` wrapper. See [RFC 0104](../rfcs/0104_public_overloads.md) for a second example with two meanings of `sum`.
+- A public overload group creates no host entry, even with one candidate. To offer a particular signature to Wasm or Python, write an ordinary `pub fn` wrapper. See [RFC 0104](../rfcs/0104-public-overloads.md) for a second example with two meanings of `sum`.
 
 ### Shared parameter types
 
@@ -1059,7 +1059,7 @@ Both overloads take `[int]` for `extras`. That gives `[]` an element type and le
 
 The same rule works for a callback when the overloads agree on its whole signature. With named arguments, the compiler compares the type for the written label in each declaration. A type argument can come from a known receiver or an explicit `::<...>`. A parameter left open in even one declaration supplies no shared type.
 
-If the overloads take `[int]` and `[str]` instead, use `list::<int>()` to disambiguate an empty list. An already typed argument keeps its own arithmetic widths. Stored values retain their types too. Try the [canteen package](../examples/canteen/src/main.goo) and see [RFC 0102](../rfcs/0102_shared_parameter_types.md).
+If the overloads take `[int]` and `[str]` instead, use `list::<int>()` to disambiguate an empty list. An already typed argument keeps its own arithmetic widths. Stored values retain their types too. Try the [canteen package](../examples/canteen/src/main.goo) and see [RFC 0102](../rfcs/0102-shared-parameter-types.md).
 
 ## Uniform calls
 
@@ -1090,7 +1090,7 @@ A qualified name fixes the target. If `metrics.goo` defines its own `sum`, use `
 
 Both spellings give literals the same context. If the visible function `edit` takes `[bytearray]`, then `edit([b"tea" for _ in range(2)])` and `[b"tea" for _ in range(2)].edit()` each pass a list of editable buffers. Adding `edit(self)` to an unrelated record leaves that choice alone. A method on the value you actually pass still takes priority, even when a callback or an index produced the value.
 
-Each expression runs once in written order. For a mutable callback, `value.f()` reads `f` after evaluating `value` and `f(value)` reads it first. See [RFC 0083](../rfcs/0083_uniform_calls.md) for more examples and migration guidance.
+Each expression runs once in written order. For a mutable callback, `value.f()` reads `f` after evaluating `value` and `f(value)` reads it first. See [RFC 0083](../rfcs/0083-uniform-calls.md) for more examples and migration guidance.
 
 ## Collections and functions as values
 
@@ -1129,17 +1129,17 @@ fn add(n: i32) -> (i32) => i32 { x => x + n }
 
 Use `a + b` to combine lists of the same element type. Either list can give an empty literal its type, as in `[] + [2, 3]`. With different element types, give the literals a common type such as `let items: [i32 | str] = [1] + ["two"];`.
 
-Use `items.append(value)` or `append(items, value)` to return a new list with one extra item. The item can give an empty list its type. For example, `[].append(2).append(3).sum()` returns `5`. A result annotation can type both arguments, as in `let counts: [int] = [1].append(2);` or `let rows: [[str]] = [].append([]);`. Existing lists keep their element type. See [RFC 0096](../rfcs/0096_append_context.md) for the inference rules.
+Use `items.append(value)` or `append(items, value)` to return a new list with one extra item. The item can give an empty list its type. For example, `[].append(2).append(3).sum()` returns `5`. A result annotation can type both arguments, as in `let counts: [int] = [1].append(2);` or `let rows: [[str]] = [].append([]);`. Existing lists keep their element type. See [RFC 0096](../rfcs/0096-append-context.md) for the inference rules.
 
-A list and an `i32` or `int` count can appear on either side of `*`. Zero or negative counts give an empty list. In `[next()] * 3` the call to `next()` runs once and all three slots contain that value. Use `[next() for _ in range(3)]` for three calls. The [playlist example](../examples/playlist.goo) combines both operators. See [RFC 0048](../rfcs/0048_list_operators.md) for the [size limit](targets.md#resource-behavior) and the rules for shared elements.
+A list and an `i32` or `int` count can appear on either side of `*`. Zero or negative counts give an empty list. In `[next()] * 3` the call to `next()` runs once and all three slots contain that value. Use `[next() for _ in range(3)]` for three calls. The [playlist example](../examples/playlist.goo) combines both operators. See [RFC 0048](../rfcs/0048-list-operators.md) for the [size limit](targets.md#resource-behavior) and the rules for shared elements.
 
 A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `?` inside a lambda requires a known result type.
 
 A lambda can unpack a tuple or record in its parameter list. In `((i, n)) => i * n` the inner parentheses unpack a single pair. In `(acc, n) => acc + n` the comma separates two arguments. For a standalone function, annotate the whole tuple as in `let area = ((w, h): (i32, i32)) => w * h;`.
 
-Use `_` to discard a field or argument. The [leaderboard](../examples/leaderboard.goo) uses `rows.sorted_by(((_, score)) => score, true)`. A parameter must match every input of its type. Use `match` or `let ... else` in the body for a test such as `Option::Some(value)`. Parameter names must be unique and are immutable. See [RFC 0050](../rfcs/0050_lambda_patterns.md) for nested records and folds.
+Use `_` to discard a field or argument. The [leaderboard](../examples/leaderboard.goo) uses `rows.sorted_by(((_, score)) => score, true)`. A parameter must match every input of its type. Use `match` or `let ... else` in the body for a test such as `Option::Some(value)`. Parameter names must be unique and are immutable. See [RFC 0050](../rfcs/0050-lambda-patterns.md) for nested records and folds.
 
-In `values.map({ ... })`, the block computes `largest` once. The list gives `n` its type even though the lambda comes after a local declaration. The same rule applies to the result of each `if` branch and `match` arm. Only the selected branch creates a callback. A generic call can also supply some parameter types and leave others for you to annotate. See [RFC 0046](../rfcs/0046_callback_context.md) for an example with `(n, text: str) => n + text.len()`.
+In `values.map({ ... })`, the block computes `largest` once. The list gives `n` its type even though the lambda comes after a local declaration. The same rule applies to the result of each `if` branch and `match` arm. Only the selected branch creates a callback. A generic call can also supply some parameter types and leave others for you to annotate. See [RFC 0046](../rfcs/0046-callback-context.md) for an example with `(n, text: str) => n + text.len()`.
 
 ### Named callbacks
 
@@ -1168,7 +1168,7 @@ The first line prints `Row C Row C`. Both direct calls choose the receiver metho
 
 - Write `rows.map(Row::label)` to select the unbound method. Write `let title = row.label;` to save a method with its receiver. The [seat labels example](../examples/seat_labels/src/main.goo) also passes a bound overload to `map`.
 - For `fn identity<T>(x: T) -> T`, use `items.map(identity)` or `let f: (int) => int = identity;`. You can always supply the type directly with `identity::<int>`.
-- Without context, `let sign = label;` is ambiguous. The compiler needs a single most specific signature that accepts the exact callback inputs and any known result. A stored function includes every parameter, even one with a default. Use a lambda to adapt the call, for example `rows.map(row => row.label())`. See [RFC 0105](../rfcs/0105_named_callbacks.md) for details.
+- Without context, `let sign = label;` is ambiguous. The compiler needs a single most specific signature that accepts the exact callback inputs and any known result. A stored function includes every parameter, even one with a default. Use a lambda to adapt the call, for example `rows.map(row => row.label())`. See [RFC 0105](../rfcs/0105-named-callbacks.md) for details.
 
 ### Collection operations
 
@@ -1179,7 +1179,7 @@ The first line prints `Row C Row C`. Both direct calls choose the receiver metho
 | `take(xs, n)`, `drop(xs, n)` | Keep or skip up to `n` leading items |
 | `xs.count(x)`, `xs.index(x)` | [Count equal items or require the first matching position](#counting-and-locating-equal-items) in a list, range or traversal, with optional bounds |
 | `s.find(p, start, end)`, `s.index(p)` | [Search text or bytes](primitives.md#search-within-part-of-the-input) with optional bounds. Binary searches also accept an integer octet. `find` returns `-1` on a miss and `index` fails |
-| `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix with optional bounds. Pass a [tuple of sequences](../rfcs/0053_search_patterns.md) to test several alternatives |
+| `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix with optional bounds. Pass a [tuple of sequences](../rfcs/0053-search-patterns.md) to test several alternatives |
 | `s.replace(p, value, n)`, `s.strip()` | Replace the first `n` matches or trim whitespace. Omitting `n` replaces every match |
 | `s.translate(table)` | [Replace or delete characters or bytes](primitives.md#translation-tables) once per input element. Binary data accepts an optional deletion list |
 | `s.split(sep, n)`, `s.rsplit(sep, n)` | Make up to `n` cuts from the left or right for a nonnegative limit |
@@ -1216,15 +1216,15 @@ Use `players.max_by(p => p.score)` to keep the player with the highest score. Em
 
 Use `errors.any()` on a byte sequence to test for a nonzero octet. With an empty input, `any` returns `false` and `all` returns `true`. Records and tuples require a predicate. For instance, `scores.enumerate().any(p => p.1 > 90)` checks for a high score.
 
-`sum` starts at zero of the element type unless you supply a value. To accumulate fixed-width counts as an arbitrary precision `int`, write `counts.sum(0n)`. The numeric promotion rules of `+` determine the result type even for an empty input. A bare `sum([])` returns `0` of type `i32`. Integer sums can use a range directly, even when reversed. For example, `range(2147483647).sum(0n)` returns `2305843005992468481` without building a list or visiting every number. See [RFC 0037](../rfcs/0037_typed_reductions.md) and the [traffic example](../examples/traffic.goo).
+`sum` starts at zero of the element type unless you supply a value. To accumulate fixed-width counts as an arbitrary precision `int`, write `counts.sum(0n)`. The numeric promotion rules of `+` determine the result type even for an empty input. A bare `sum([])` returns `0` of type `i32`. Integer sums can use a range directly, even when reversed. For example, `range(2147483647).sum(0n)` returns `2305843005992468481` without building a list or visiting every number. See [RFC 0037](../rfcs/0037-typed-reductions.md) and the [traffic example](../examples/traffic.goo).
 
-Order keys can be numbers other than complex values, booleans, strings, binary sequences or `None`. Compare strings by Unicode scalar and buffers by octet. `false` comes before `true`. NaN fails and both signs of floating-point zero tie. With two or more explicit arguments, `max(8, 5, 10)` produces `10` directly. Scalar calls work in constants. See [RFC 0033](../rfcs/0033_extrema.md).
+Order keys can be numbers other than complex values, booleans, strings, binary sequences or `None`. Compare strings by Unicode scalar and buffers by octet. `false` comes before `true`. NaN fails and both signs of floating-point zero tie. With two or more explicit arguments, `max(8, 5, 10)` produces `10` directly. Scalar calls work in constants. See [RFC 0033](../rfcs/0033-extrema.md).
 
-For a descending leaderboard use `players.sorted_by(p => p.score, true)`. The first player among equal scores stays first, and the original list stays unchanged. All arguments run before any key function calls. Each item supplies one key, even in a singleton list. A string supplies characters, so `"cab".sorted()` produces `["a", "b", "c"]`. See [RFC 0034](../rfcs/0034_stable_sorting.md) and the [leaderboard example](../examples/leaderboard.goo).
+For a descending leaderboard use `players.sorted_by(p => p.score, true)`. The first player among equal scores stays first, and the original list stays unchanged. All arguments run before any key function calls. Each item supplies one key, even in a singleton list. A string supplies characters, so `"cab".sorted()` produces `["a", "b", "c"]`. See [RFC 0034](../rfcs/0034-stable-sorting.md) and the [leaderboard example](../examples/leaderboard.goo).
 
 `map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
 
-Strings inside collections use double quotes. `println(["red", "blue"])` prints `["red", "blue"]`. Dictionaries preserve insertion order and sets print in ascending order. A range shows its bounds. A memory view shows the bytes in its window. A union supports display when all of its alternatives do. See [RFC 0013](../rfcs/0013_collection_display.md) for the collection rules.
+Strings inside collections use double quotes. `println(["red", "blue"])` prints `["red", "blue"]`. Dictionaries preserve insertion order and sets print in ascending order. A range shows its bounds. A memory view shows the bytes in its window. A union supports display when all of its alternatives do. See [RFC 0013](../rfcs/0013-collection-display.md) for the collection rules.
 
 ### Extending a sequence
 
@@ -1251,7 +1251,7 @@ A list takes elements of its own type. Text contributes one Unicode scalar per i
 
 A byte array accepts bytes, other arrays, views and iterables of `i32` or `int` values in `0..=255`. Use `title.extend(text.encode())` for UTF-8. For a stored byte string, use `bytearray(raw).extend(more)` if you want an editable result.
 
-The [graymap example](../examples/graymap.goo) adds two rows of pixels to an image header. A single extension can produce up to 4,194,304 list elements or 16,777,216 bytes. See [RFC 0097](../rfcs/0097_extend.md) for evaluation order and size checks.
+The [graymap example](../examples/graymap.goo) adds two rows of pixels to an image header. A single extension can produce up to 4,194,304 list elements or 16,777,216 bytes. See [RFC 0097](../rfcs/0097-extend.md) for evaluation order and size checks.
 
 ### Counting and locating equal items
 
@@ -1271,7 +1271,7 @@ This prints `2 1 3` and `1 3`. A search from position 2 finds the second market 
 
 An unsuccessful `count` returns zero. An unsuccessful `index` fails at runtime. For an optional result use `line.position(stop => stop == "Hill")`. Comparisons follow [value equality](#comparing-structured-values), including for a whole tuple or record. The value can supply a missing type in `[].count(3)`. On [text and binary data](primitives.md#search-within-part-of-the-input) the same names search for patterns. For example, `"aaaa".count("aa")` gives 2 and `["aaaa"].count("aa")` gives 0.
 
-Search a traversal directly to avoid saving its rows. In `range(10).reversed().step_by(2).index(5)`, the selected numbers are `9, 7, 5, 3, 1` and the answer is 2. A range can find a match without scanning its members, even after sampling or reversing. See the [bus stop example](../examples/stops.goo) and [RFC 0085](../rfcs/0085_value_search.md).
+Search a traversal directly to avoid saving its rows. In `range(10).reversed().step_by(2).index(5)`, the selected numbers are `9, 7, 5, 3, 1` and the answer is 2. A range can find a match without scanning its members, even after sampling or reversing. See the [bus stop example](../examples/stops.goo) and [RFC 0085](../rfcs/0085-value-search.md).
 
 ### Finding items
 
@@ -1290,7 +1290,7 @@ fn main() {
 
 Bo is the first person with a recorded vote count, at position `1`. A vote count of `0` is a present value. `filter_map` visits every person, keeping `[0, 5]`. It unwraps one layer and preserves `Some(false)`, `Some("")` and `Some(None)`. For a callback returning a `Result`, use `.ok()` if you want to discard errors.
 
-On text, `"a海".find("海")` searches for a substring and gives `1`. The predicate call `"a海".find_first(ch => ch != "a")` gives `Option::Some("海")`. The [settings example](../examples/settings.goo) shows searching a list of configuration sources. See [RFC 0042](../rfcs/0042_iterable_search.md).
+On text, `"a海".find("海")` searches for a substring and gives `1`. The predicate call `"a海".find_first(ch => ch != "a")` gives `Option::Some("海")`. The [settings example](../examples/settings.goo) shows searching a list of configuration sources. See [RFC 0042](../rfcs/0042-iterable-search.md).
 
 A typed callback parameter can give an input literal its element type, as in `[].position((x: int) => x > 0n)`. It can also reach through `zip` or `reversed`. An expected output can type a lambda result, as in `let blocks: [bytearray] = [1].map(n => b"goo");`. Existing values keep their types.
 
@@ -1314,7 +1314,7 @@ fn main() {
 
 With `try_fold`, the first parameter is the running total and the second is the current item. Its success type must match the starting value. The annotation on `total` gives `?` the return type of the callback. An empty fold succeeds with its starting value.
 
-Use `try_collect` on options or results you already have. A preceding `map` runs to completion before `try_collect` starts. To stop the converter itself, use `try_map`. To drop missing items and keep going, use `filter_map`. The [decimal parser](../examples/decimal/src/main.goo) checks each digit and returns the first parsing error in a batch. [RFC 0045](../rfcs/0045_fallible_iteration.md) includes an execution trace.
+Use `try_collect` on options or results you already have. A preceding `map` runs to completion before `try_collect` starts. To stop the converter itself, use `try_map`. To drop missing items and keep going, use `filter_map`. The [decimal parser](../examples/decimal/src/main.goo) checks each digit and returns the first parsing error in a batch. [RFC 0045](../rfcs/0045-fallible-iteration.md) includes an execution trace.
 
 ### Displaying records and variants
 
@@ -1332,13 +1332,13 @@ fn main() {
 
 The ticket prints as `Ticket { title: "梨", count: 3 }`. Fields appear in declaration order. The next two lines are `first = Option::Some(Ticket { title: "梨", count: 3 })` and `Option::None`.
 
-The display uses the declared name even when the program uses a type alias or renames an import. Type arguments and package paths are omitted. Nested strings use quotes and escapes. Display includes all fields of a record and the active payload of a variant. Every possible field must support display. Select specific fields or provide a formatter when a value contains a function or an unconstrained type parameter. See [RFC 0025](../rfcs/0025_data_display.md).
+The display uses the declared name even when the program uses a type alias or renames an import. Type arguments and package paths are omitted. Nested strings use quotes and escapes. Display includes all fields of a record and the active payload of a variant. Every possible field must support display. Select specific fields or provide a formatter when a value contains a function or an unconstrained type parameter. See [RFC 0025](../rfcs/0025-data-display.md).
 
 ## Generics and recoverable failure
 
 Write type parameters on a function, struct or enum. Type positions require all arguments. Calls and constructors can infer them from the expected result and the supplied values. A constructor can also get missing type arguments from other entries in a list or dictionary, branches of an `if` or `match`, or fields that share a type parameter in the same constructor.
 
-For example, `let rows = [Option::None, Option::Some(7)];` infers `[Option<i32>]`. In `let changes = [Result::Ok(42), Result::Err("missing")];` the two entries together supply `[Result<i32, str>]`. An empty first page in `[[], [1, 2]]` gets its element type from the next page. All entries still run once in source order. See the [related literals guide](../rfcs/0029_related_literals.md).
+For example, `let rows = [Option::None, Option::Some(7)];` infers `[Option<i32>]`. In `let changes = [Result::Ok(42), Result::Err("missing")];` the two entries together supply `[Result<i32, str>]`. An empty first page in `[[], [1, 2]]` gets its element type from the next page. All entries still run once in source order. See the [related literals guide](../rfcs/0029-related-literals.md).
 
 The compiler looks for local evidence such as literals, known names, constructors and calls with a known result. It keeps an already determined first type and never searches overloads for a combination that fits. When the information is missing or ambiguous, give the value context, for example `let missing: Option<i32> = Option::None;`.
 
@@ -1363,7 +1363,7 @@ fn main() {
 }
 ```
 
-Here `first_two([])` uses the declared result `Option<Pair<int>>` to infer `T = int`. A wrapper can pass that context to a literal too. With `fn keep<T>(x: T) -> T { x }`, the binding `let mut data: bytearray = keep(b"goo");` lets you change `data[0]`. Without that annotation the literal is `bytes`. See [RFC 0049](../rfcs/0049_result_context.md) and [the history example](../examples/history.goo).
+Here `first_two([])` uses the declared result `Option<Pair<int>>` to infer `T = int`. A wrapper can pass that context to a literal too. With `fn keep<T>(x: T) -> T { x }`, the binding `let mut data: bytearray = keep(b"goo");` lets you change `data[0]`. Without that annotation the literal is `bytes`. See [RFC 0049](../rfcs/0049-result-context.md) and [the history example](../examples/history.goo).
 
 Result context applies when only one declaration fits the argument count and labels. Competing overloads are selected by their arguments. A union supplies context only when a single member matches the result shape. For example, a function returning `[T]` can use `[int] | str`. With `[int] | [str]` it needs evidence from the arguments or an explicit choice.
 
@@ -1388,7 +1388,7 @@ The list on the right supplies `str` for `[]`. The value `names[1]` gives `name`
 
 Only one declared signature can provide this context. [Receiver priority and lexical scope](#uniform-calls) still select the function. A method can supply a type to a field in its receiver, as in `Carton { tare: 60, items: [] }.load(parts)` in the [packing example](../examples/packing/src/main.goo). Arguments run once in written order, before any omitted defaults.
 
-A type already determined by a literal or a stored value keeps its meaning. For `fn pair<T>(a: T, b: T) -> (T, T)`, `pair(1, 2n)` still fails because the first argument established `i32`. Write `pair(1n, 2n)` to use `int`. If both lists in `merge([], [])` are empty, write `let names: [str] = merge([], []);` or `merge::<str>([], [])`. See [RFC 0099](../rfcs/0099_argument_context.md).
+A type already determined by a literal or a stored value keeps its meaning. For `fn pair<T>(a: T, b: T) -> (T, T)`, `pair(1, 2n)` still fails because the first argument established `i32`. Write `pair(1n, 2n)` to use `int`. If both lists in `merge([], [])` are empty, write `let names: [str] = merge([], []);` or `merge::<str>([], [])`. See [RFC 0099](../rfcs/0099-argument-context.md).
 
 ### Propagating a failure
 
@@ -1425,7 +1425,7 @@ fn main() {
 | How do I compute a message only when needed? | `ids.get(key).ok_or_else(() => f"unknown {key}")` |
 | How do I keep just the successes or errors? | `result.ok()` or `result.err()`, each returning an option |
 
-`[None].first().is_some()` is true. The item exists and its value is the singleton `None`. An absent item gives `Option::None`. Similarly, present values such as `false`, `0` and `""` survive an `unwrap_or` call. See [RFC 0040](../rfcs/0040_option_result_defaults.md) for a complete example.
+`[None].first().is_some()` is true. The item exists and its value is the singleton `None`. An absent item gives `Option::None`. Similarly, present values such as `false`, `0` and `""` survive an `unwrap_or` call. See [RFC 0040](../rfcs/0040-option-result-defaults.md) for a complete example.
 
 ### Mapping and chaining
 
@@ -1447,11 +1447,11 @@ fn main() {
 
 This prints `80`, `0` and `0`. The second row is empty. The third has a score that fails the predicate. Using `map(row => row.first())` would give an `Option<Option<i32>>` and preserve that distinction between a missing row and an empty row.
 
-Use `item.or_else(() => reserve.first())` to try another lookup only if the first is missing. On a result, `or_else` passes the error to the callback. It can change the error type and keeps the same success type. Conversely, `and_then` can change the success type and keeps the same error type. The [decimal package](../examples/decimal/src/main.goo) converts a number to text on success and calls `describe` on failure. [RFC 0041](../rfcs/0041_outcome_chains.md) gives the callback signatures.
+Use `item.or_else(() => reserve.first())` to try another lookup only if the first is missing. On a result, `or_else` passes the error to the callback. It can change the error type and keeps the same success type. Conversely, `and_then` can change the success type and keeps the same error type. The [decimal package](../examples/decimal/src/main.goo) converts a number to text on success and calls `describe` on failure. [RFC 0041](../rfcs/0041-outcome-chains.md) gives the callback signatures.
 
 ### Generic aliases
 
-A generic alias abbreviates an existing type. `type Pair<T> = (T, T);` repeats one parameter, and `type ByName<V> = dict<str, V>;` fixes the key type. Each parameter must occur in the expansion. Aliases can refer to later declarations or other files in the package. Their names can construct and match the underlying struct or enum. See the [alias guide](../rfcs/0018_generic_aliases.md) and the [decimal package](../examples/decimal).
+A generic alias abbreviates an existing type. `type Pair<T> = (T, T);` repeats one parameter, and `type ByName<V> = dict<str, V>;` fixes the key type. Each parameter must occur in the expansion. Aliases can refer to later declarations or other files in the package. Their names can construct and match the underlying struct or enum. See the [alias guide](../rfcs/0018-generic-aliases.md) and the [decimal package](../examples/decimal).
 
 An alias can defer the choice of a concrete union member or key. For example, `type Maybe<T> = T | None;` makes `Maybe<int>` equivalent to `int | None`. After expansion, union members must be concrete and keys must be orderable scalars. This rules out a generic function parameter of type `Maybe<T>`. Use `Option<T>` for generic code with a missing value.
 
@@ -1459,7 +1459,7 @@ Generic bodies are checked once and type parameters erase to one value slot on b
 
 Use `::<...>` in expressions when the context leaves a parameter unknown or you want to choose the type explicitly. Write all parameters in declaration order. For example, `Option::<int>::None` and `dict::<str, int>()` work without annotations. A struct constructor such as `Pair::<int> { left: 1, right: 2 }` supplies context to its fields. Types in declarations keep ordinary angle brackets.
 
-`identity::<int>(3)` and `3.identity::<int>()` make the same typed call. `let f = identity::<int>;` stores a function value. All these uses share the existing body. See the [explicit argument guide](../rfcs/0019_explicit_type_arguments.md) and the [closure example](../examples/closures.goo).
+`identity::<int>(3)` and `3.identity::<int>()` make the same typed call. `let f = identity::<int>;` stores a function value. All these uses share the existing body. See the [explicit argument guide](../rfcs/0019-explicit-type-arguments.md) and the [closure example](../examples/closures.goo).
 
 ## Package tests
 

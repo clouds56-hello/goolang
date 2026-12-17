@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn lambda_patterns_guide() {
-  super::expect_guide(include_str!("../../rfcs/0050_lambda_patterns.md"));
+  super::expect_guide(include_str!("../../rfcs/0050-lambda-patterns.md"));
 }
 
 #[test]

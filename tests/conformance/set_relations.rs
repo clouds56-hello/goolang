@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn set_relations_guide() {
-  super::expect_guide(include_str!("../../rfcs/0092_set_relations.md"));
+  super::expect_guide(include_str!("../../rfcs/0092-set-relations.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn generic_result_guide() {
-  super::expect_guide(include_str!("../../rfcs/0049_result_context.md"));
+  super::expect_guide(include_str!("../../rfcs/0049-result-context.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn character_code_guide() {
-  super::expect_guide(include_str!("../../rfcs/0031_scalar_conversion.md"));
+  super::expect_guide(include_str!("../../rfcs/0031-scalar-conversion.md"));
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn invalid_character_codes_and_lengths_fail_at_runtime() {
 
 #[test]
 fn case_conversion_guide() {
-  super::expect_guide(include_str!("../../rfcs/0032_case_conversion.md"));
+  super::expect_guide(include_str!("../../rfcs/0032-case-conversion.md"));
 }
 
 #[test]

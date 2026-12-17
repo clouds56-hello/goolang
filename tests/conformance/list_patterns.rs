@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn list_guide() {
-  super::expect_guide(include_str!("../../rfcs/0038_list_patterns.md"));
+  super::expect_guide(include_str!("../../rfcs/0038-list-patterns.md"));
 }
 
 #[test]

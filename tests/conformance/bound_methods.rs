@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn bound_methods_guide() {
-  super::expect_guide(include_str!("../../rfcs/0058_bound_methods.md"));
+  super::expect_guide(include_str!("../../rfcs/0058-bound-methods.md"));
 }
 
 #[test]

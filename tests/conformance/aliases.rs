@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn generic_alias_guide() {
-  super::expect_guide(include_str!("../../rfcs/0018_generic_aliases.md"));
+  super::expect_guide(include_str!("../../rfcs/0018-generic-aliases.md"));
 }
 
 #[test]

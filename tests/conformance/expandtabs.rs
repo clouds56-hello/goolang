@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn expandtabs_guide() {
-  super::expect_guide(include_str!("../../rfcs/0069_tab_stops.md"));
+  super::expect_guide(include_str!("../../rfcs/0069-tab-stops.md"));
 }
 
 #[test]

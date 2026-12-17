@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn character_test_guide() {
-  super::expect_guide(include_str!("../../rfcs/0054_character_tests.md"));
+  super::expect_guide(include_str!("../../rfcs/0054-character-tests.md"));
 }
 
 #[test]

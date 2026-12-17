@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn named_arguments_guide() {
-  super::expect_guide(include_str!("../../rfcs/0043_named_arguments.md"));
+  super::expect_guide(include_str!("../../rfcs/0043-named-arguments.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn splitting_guide() {
-  super::expect_guide(include_str!("../../rfcs/0051_splitting.md"));
+  super::expect_guide(include_str!("../../rfcs/0051-splitting.md"));
 }
 
 #[test]

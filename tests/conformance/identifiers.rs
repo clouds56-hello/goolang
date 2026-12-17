@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn identifiers_guide() {
-  super::expect_guide(include_str!("../../rfcs/0075_identifier_tests.md"));
+  super::expect_guide(include_str!("../../rfcs/0075-identifier-tests.md"));
 }
 
 #[test]

@@ -138,7 +138,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 
 ## Project status
 
-This is a working prototype. The compiler checks every module of a package together. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008_managed_values.md) for the sharing rules.
+This is a working prototype. The compiler checks every module of a package together. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.
@@ -146,4 +146,4 @@ This is a working prototype. The compiler checks every module of a package toget
 - The [compiler guide](docs/compiler.md) explains the implementation and verification commands.
 - The [RFC index](rfcs/README.md) tracks design decisions and includes a proposal template.
 
-Use two spaces per indentation level in every language. Prefer `snake_case` for functions, variables, fields and filenames, and `PascalCase` for types and enum variants. Reserve Python source for tests and samples. Run `cargo test --locked` with Bun, Node.js and a supported CPython interpreter installed to check both targets.
+Use two spaces per indentation level in every language. In Goo, prefer `snake_case` for functions, variables, fields and source filenames, and `PascalCase` for types and enum variants. TypeScript may use `camelCase`. Reserve Python source for tests and samples. Run `cargo test --locked` with Bun, Node.js and a supported CPython interpreter installed to check both targets.

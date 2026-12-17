@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn sampling_guide() {
-  super::expect_guide(include_str!("../../rfcs/0076_step_by.md"));
+  super::expect_guide(include_str!("../../rfcs/0076-step-by.md"));
 }
 
 #[test]

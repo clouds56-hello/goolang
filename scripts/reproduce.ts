@@ -10,7 +10,7 @@ const runners = ["bun", "node"] as const;
 
 // Members of a package's src/ directory are compiled as one unit.
 // Nested manifests start new packages even inside a source tree.
-export function discover_examples(root: string) {
+export function discoverExamples(root: string) {
   const examples: string[] = [];
   function visit(folder: string, members: boolean) {
     const entries = readdirSync(join(root, folder), { withFileTypes: true });
@@ -55,7 +55,7 @@ function interpreter(input: string) {
   return { path, version };
 }
 
-export function compare_bytes(label: string, a: Buffer, b: Buffer) {
+export function compareBytes(label: string, a: Buffer, b: Buffer) {
   if (a.equals(b)) return;
   const index = a.findIndex((value, i) => value !== b[i]);
   const offset = index === -1 ? a.length : index;
@@ -71,7 +71,7 @@ function command(checkout: Checkout, selector: string, action: string) {
 
 // Give each output an independent name. Different directories can use
 // the same package name, and a manifest can rename its directory.
-function build_pair(debug: Checkout, release: Checkout, selector: string, out: string, version?: string) {
+function buildPair(debug: Checkout, release: Checkout, selector: string, out: string, version?: string) {
   const format = version ? `py${version}.pyc` : "wasm";
   const flags = version ? ["-t", "python", "--python-version", version] : ["-t", "wasm"];
   function build(checkout: Checkout, mode: string) {
@@ -81,7 +81,7 @@ function build_pair(debug: Checkout, release: Checkout, selector: string, out: s
   }
   const a = build(debug, "debug");
   const b = build(release, "release");
-  compare_bytes(`${selector} ${format}`, readFileSync(a), readFileSync(b));
+  compareBytes(`${selector} ${format}`, readFileSync(a), readFileSync(b));
   return b;
 }
 
@@ -92,36 +92,36 @@ function execute(selector: string, wasm: string, bytecode: Map<string, string>, 
   if (app) {
     const host = readFileSync(join(root, "src/wasm/run.js"), "utf8");
     stdout = run([runners[0], "-e", host, wasm]);
-    compare_bytes(`${selector} stdout on Node`, stdout, run([runners[1], "-e", host, wasm]));
+    compareBytes(`${selector} stdout on Node`, stdout, run([runners[1], "-e", host, wasm]));
   }
   // Loading a Python library must also succeed and produce no output.
   for (const { path, version } of hosts) {
     const bytes = run([path, "-I", "-S", bytecode.get(version)!]);
-    compare_bytes(`${selector} stdout on ${path}`, stdout, bytes);
+    compareBytes(`${selector} stdout on ${path}`, stdout, bytes);
   }
   return app;
 }
 
-function test_pair(debug: Checkout, release: Checkout, selector: string, hosts: Python[]) {
+function testPair(debug: Checkout, release: Checkout, selector: string, hosts: Python[]) {
   const left = command(debug, selector, "test");
   const right = command(release, selector, "test");
   const names = run([...left, "--list"]);
-  compare_bytes(`${selector} test list`, names, run([...right, "--list"]));
+  compareBytes(`${selector} test list`, names, run([...right, "--list"]));
   if (!names.length) return 0;
   for (const { path, version } of hosts) {
     // Each goo test invocation also checks Wasm against Python.
     const flags = ["--python-version", version];
     const a = run([...left, ...flags], { GOO_JS: runners[0], GOO_PYTHON: path });
     const b = run([...right, ...flags], { GOO_JS: runners[1], GOO_PYTHON: path });
-    compare_bytes(`${selector} test report on ${path}`, a, b);
+    compareBytes(`${selector} test report on ${path}`, a, b);
   }
   return names.toString().trimEnd().split("\n").length;
 }
 
 export function reproduce(debug: Checkout, release: Checkout, inputs: string[]) {
-  const examples = discover_examples(release.examples);
+  const examples = discoverExamples(release.examples);
   // Both checkouts must cover exactly the same selectors.
-  const other = discover_examples(debug.examples);
+  const other = discoverExamples(debug.examples);
   if (!examples.length) throw new Error("No examples found");
   if (examples.join("\0") !== other.join("\0")) {
     const missing = examples.filter(path => !other.includes(path));
@@ -138,15 +138,15 @@ export function reproduce(debug: Checkout, release: Checkout, inputs: string[]) 
   try {
     for (const [index, selector] of examples.entries()) {
       const folder = join(out, String(index));
-      const wasm = build_pair(debug, release, selector, folder);
+      const wasm = buildPair(debug, release, selector, folder);
       const bytecode = new Map<string, string>();
       for (const version of formats) {
-        bytecode.set(version, build_pair(debug, release, selector, folder, version));
+        bytecode.set(version, buildPair(debug, release, selector, folder, version));
       }
       binaries += 1 + bytecode.size;
       const app = execute(selector, wasm, bytecode, python);
       if (app) apps++;
-      const count = test_pair(debug, release, selector, python);
+      const count = testPair(debug, release, selector, python);
       if (count) suites++;
       tests += count;
       console.log(`Verified ${selector} (${app ? "application" : "library"})`);

@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn round_guide() {
-  super::expect_guide(include_str!("../../rfcs/0074_round.md"));
+  super::expect_guide(include_str!("../../rfcs/0074-round.md"));
 }
 
 #[test]

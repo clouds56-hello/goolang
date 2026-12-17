@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn iterable_join_guide() {
-  super::expect_guide(include_str!("../../rfcs/0100_iterable_join.md"));
+  super::expect_guide(include_str!("../../rfcs/0100-iterable-join.md"));
 }
 
 #[test]

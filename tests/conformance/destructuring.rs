@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn unpacking_guide() {
-  super::expect_guide(include_str!("../../rfcs/0015_destructuring.md"));
+  super::expect_guide(include_str!("../../rfcs/0015-destructuring.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn conditional_binding_guide() {
-  super::expect_guide(include_str!("../../rfcs/0017_conditional_bindings.md"));
+  super::expect_guide(include_str!("../../rfcs/0017-conditional-bindings.md"));
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn matching_in_nested_loops_and_result_contexts() {
 
 #[test]
 fn let_else_guide() {
-  super::expect_guide(include_str!("../../rfcs/0026_let_else.md"));
+  super::expect_guide(include_str!("../../rfcs/0026-let-else.md"));
 }
 
 #[test]

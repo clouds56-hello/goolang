@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn update_guide() {
-  super::expect_guide(include_str!("../../rfcs/0047_record_updates.md"));
+  super::expect_guide(include_str!("../../rfcs/0047-record-updates.md"));
 }
 
 #[test]

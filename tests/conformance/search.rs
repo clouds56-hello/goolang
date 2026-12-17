@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn search_guide() {
-  super::expect_guide(include_str!("../../rfcs/0042_iterable_search.md"));
+  super::expect_guide(include_str!("../../rfcs/0042-iterable-search.md"));
 }
 
 #[test]

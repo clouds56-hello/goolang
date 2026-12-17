@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn enumerate_and_zip_guide() {
-  super::expect_guide(include_str!("../../rfcs/0030_enumerate_zip.md"));
+  super::expect_guide(include_str!("../../rfcs/0030-enumerate-zip.md"));
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn destructuring_preserves_saved_subtuples_and_original_payloads() {
 
 #[test]
 fn direct_query_guide() {
-  super::expect_guide(include_str!("../../rfcs/0036_direct_queries.md"));
+  super::expect_guide(include_str!("../../rfcs/0036-direct-queries.md"));
 }
 
 #[test]

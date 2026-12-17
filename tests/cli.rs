@@ -610,7 +610,7 @@ fn library_and_rfc_tests() {
     success(root, &["test", "math"]),
     "test adds_two_numbers ... ok\n1 passed, 0 failed\n"
   );
-  let example = include_str!("../rfcs/0005_package_tests.md")
+  let example = include_str!("../rfcs/0005-package-tests.md")
     .split_once("```rust\n")
     .unwrap()
     .1

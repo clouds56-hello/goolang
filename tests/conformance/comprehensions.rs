@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn comprehension_guide() {
-  super::expect_guide(include_str!("../../rfcs/0023_comprehensions.md"));
+  super::expect_guide(include_str!("../../rfcs/0023-comprehensions.md"));
 }
 
 #[test]

@@ -138,7 +138,7 @@ fn host_names_are_reserved_for_exports_only() {
 
 #[test]
 fn public_constants_are_immutable_globals_with_static_string_storage() {
-  let src = include_str!("../rfcs/0006_public_constants.md")
+  let src = include_str!("../rfcs/0006-public-constants.md")
     .split_once("```rust\n")
     .unwrap()
     .1

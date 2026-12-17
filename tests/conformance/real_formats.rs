@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn real_formats_guide() {
-  super::expect_guide(include_str!("../../rfcs/0078_real_formats.md"));
+  super::expect_guide(include_str!("../../rfcs/0078-real-formats.md"));
 }
 
 #[test]

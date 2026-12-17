@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn field_formats_guide() {
-  super::expect_guide(include_str!("../../rfcs/0077_field_formats.md"));
+  super::expect_guide(include_str!("../../rfcs/0077-field-formats.md"));
 }
 
 #[test]

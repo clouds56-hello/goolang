@@ -25,7 +25,7 @@ function run(args: string[], env: Record<string, string> = {}) {
   if (!result.success) process.exit(result.exitCode || 1);
 }
 
-function verify_sources() {
+function verifySources() {
   const listing = Bun.spawnSync(
     ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
     { cwd: root, stderr: "inherit" },
@@ -65,7 +65,7 @@ function verify_sources() {
   console.log("Source layout, indentation and local links passed");
 }
 
-verify_sources();
+verifySources();
 const flags = ["--locked"];
 if (values.offline) flags.push("--offline");
 if (values.release) flags.push("--release");

@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn shared_parameter_types_guide() {
-  super::expect_guide(include_str!("../../rfcs/0102_shared_parameter_types.md"));
+  super::expect_guide(include_str!("../../rfcs/0102-shared-parameter-types.md"));
 }
 
 #[test]

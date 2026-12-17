@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn named_callbacks_guide() {
-  super::expect_guide(include_str!("../../rfcs/0105_named_callbacks.md"));
+  super::expect_guide(include_str!("../../rfcs/0105-named-callbacks.md"));
 }
 
 #[test]

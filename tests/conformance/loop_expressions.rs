@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn loop_expression_guide() {
-  super::expect_guide(include_str!("../../rfcs/0064_loop_expressions.md"));
+  super::expect_guide(include_str!("../../rfcs/0064-loop-expressions.md"));
 }
 
 #[test]

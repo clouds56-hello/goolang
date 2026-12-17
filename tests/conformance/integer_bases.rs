@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn integer_bases_guide() {
-  super::expect_guide(include_str!("../../rfcs/0063_integer_bases.md"));
+  super::expect_guide(include_str!("../../rfcs/0063-integer-bases.md"));
 }
 
 #[test]

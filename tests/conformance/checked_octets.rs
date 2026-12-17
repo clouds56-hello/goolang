@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn checked_octets_guide() {
-  super::expect_guide(include_str!("../../rfcs/0098_checked_octets.md"));
+  super::expect_guide(include_str!("../../rfcs/0098-checked-octets.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn text_method_guide() {
-  super::expect_guide(include_str!("../../rfcs/0021_text_methods.md"));
+  super::expect_guide(include_str!("../../rfcs/0021-text-methods.md"));
 }
 
 #[test]

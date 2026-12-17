@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn range_patterns_guide() {
-  super::expect_guide(include_str!("../../rfcs/0073_integer_range_patterns.md"));
+  super::expect_guide(include_str!("../../rfcs/0073-integer-range-patterns.md"));
 }
 
 #[test]

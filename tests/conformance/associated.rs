@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn associated_functions_guide() {
-  super::expect_guide(include_str!("../../rfcs/0056_associated_functions.md"));
+  super::expect_guide(include_str!("../../rfcs/0056-associated-functions.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn complex_formats_guide() {
-  super::expect_guide(include_str!("../../rfcs/0079_complex_formats.md"));
+  super::expect_guide(include_str!("../../rfcs/0079-complex-formats.md"));
 }
 
 #[test]

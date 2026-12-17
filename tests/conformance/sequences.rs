@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn range_and_buffer_guide() {
-  super::expect_guide(include_str!("../../rfcs/0011_ranges_and_buffers.md"));
+  super::expect_guide(include_str!("../../rfcs/0011-ranges-and-buffers.md"));
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn invalid_sequence_operations_fail_on_both_targets() {
 
 #[test]
 fn contextual_byte_literal_guide() {
-  super::expect_guide(include_str!("../../rfcs/0014_contextual_byte_literals.md"));
+  super::expect_guide(include_str!("../../rfcs/0014-contextual-byte-literals.md"));
 }
 
 #[test]

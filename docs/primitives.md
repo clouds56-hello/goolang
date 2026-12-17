@@ -59,7 +59,7 @@ fn main() {
 
 The binary64 value written `2.675` is slightly less than the exact decimal midpoint, so the nearest hundredth is `2.67`. To keep a float, supply a precision, even zero. With no precision or an explicit `None`, the result is `int`. Integer inputs always yield `int`, including `round(2147483647, -1)`, which gives `2147483650n`.
 
-A float result keeps the sign of zero. Rounding a nonfinite float to an integer fails. With an integer precision, a nonfinite float keeps its value. Rounding a finite float beyond the binary64 range fails. The [lap example](../examples/laps.goo) rounds total seconds before splitting minutes and seconds. See [RFC 0074](../rfcs/0074_round.md) for the precision rules.
+A float result keeps the sign of zero. Rounding a nonfinite float to an integer fails. With an integer precision, a nonfinite float keeps its value. Rounding a finite float beyond the binary64 range fails. The [lap example](../examples/laps.goo) rounds total seconds before splitting minutes and seconds. See [RFC 0074](../rfcs/0074-round.md) for the precision rules.
 
 For display, choose a [field precision](language.md#decimal-places-and-significant-digits) directly. For example, `f"{2.5:.2f}"` produces `2.50` while `round(2.5, 2)` is still the number `2.5`.
 
@@ -129,7 +129,7 @@ true false
 
 Floating-point multiplication rounds `0.1 * 10` to `1.0`. The exact comparison uses two arbitrary-precision integers. The denominator is always positive. Both signs of zero give `(0n, 1n)`. Infinities and NaNs fail the whole-number test and raise a runtime error if you ask for a ratio. Integer values also expose the two `int` components as `numerator` and `denominator`.
 
-On a real number, `.real` and `.conjugate()` preserve the original type and value, including the sign of zero. `.imag` gives zero in that type. The components of a `complex` value are both `float`. See [RFC 0061](../rfcs/0061_integer_ratios.md) and the [sampling example](../examples/sampling.goo).
+On a real number, `.real` and `.conjugate()` preserve the original type and value, including the sign of zero. `.imag` gives zero in that type. The components of a `complex` value are both `float`. See [RFC 0061](../rfcs/0061-integer-ratios.md) and the [sampling example](../examples/sampling.goo).
 
 ### Saving a float exactly
 
@@ -148,7 +148,7 @@ fn main() {
 0.125 -0x0.0p+0
 ```
 
-Input may omit `0x`, the point or the exponent. For example, `float::fromhex("10")` gives `16.0` and `float("10")` gives `10.0`. Uppercase and lowercase both work, as does surrounding ASCII whitespace. Invalid text and finite values that overflow fail. The special forms `inf`, `-inf` and `nan` are accepted. NaNs share one spelling. See [RFC 0062](../rfcs/0062_hex_floats.md).
+Input may omit `0x`, the point or the exponent. For example, `float::fromhex("10")` gives `16.0` and `float("10")` gives `10.0`. Uppercase and lowercase both work, as does surrounding ASCII whitespace. Invalid text and finite values that overflow fail. The special forms `inf`, `-inf` and `nan` are accepted. NaNs share one spelling. See [RFC 0062](../rfcs/0062-hex-floats.md).
 
 ### Integer bases
 
@@ -170,7 +170,7 @@ fn main() {
 
 Choose a base from 2 through 36. The letters `a` through `z` stand for 10 through 35 and also work in uppercase. Bases 2, 8 and 16 allow matching prefixes. With base zero, `0b`, `0o` and `0x` select the base. An unprefixed number uses decimal, with a leading zero allowed only when every digit is zero. For instance, `int("010", 0)` fails, `int("010", 8)` yields `8` and `int("010")` yields `10`.
 
-Text accepts surrounding whitespace, one sign and Unicode decimal digits. You can put one underscore after a prefix or between digits. Use ASCII for `bytes`, `bytearray` and `memoryview` inputs. Integer output uses lowercase digits and puts any minus sign before the prefix. For two's complement output choose a width with `to_bytes`. See [RFC 0063](../rfcs/0063_integer_bases.md), [conversion limits](targets.md#resource-behavior) and the [permissions example](../examples/modes.goo).
+Text accepts surrounding whitespace, one sign and Unicode decimal digits. You can put one underscore after a prefix or between digits. Use ASCII for `bytes`, `bytearray` and `memoryview` inputs. Integer output uses lowercase digits and puts any minus sign before the prefix. For two's complement output choose a width with `to_bytes`. See [RFC 0063](../rfcs/0063-integer-bases.md), [conversion limits](targets.md#resource-behavior) and the [permissions example](../examples/modes.goo).
 
 ### Integer bits and bytes
 
@@ -196,7 +196,7 @@ fn main() {
 
 `n.to_bytes()` writes one unsigned byte. Supply the width in bytes as an `i32`, followed by the byte order and a signed flag. `"big"` puts the most significant byte first and `"little"` puts it last. The defaults are `"big"` and `false`. Set the flag to `true` to use two's complement. The value must fit exactly within the width. Only zero fits a width of zero. For a nonnegative value, `(n.bit_length() + 7) / 8` gives the minimum unsigned width.
 
-`int::from_bytes(data)` returns an `int` and takes the same optional byte order and signed flag. Pass a buffer, a view or an [iterable of integers](#integer-inputs-for-bytes) in its usual order. All elements must be in `0..=255`. An empty input reads as zero. `int(b"42")` parses decimal text and gives `42`. `int::from_bytes(b"42")` reads two bytes and gives `13362`. See [RFC 0060](../rfcs/0060_integer_bytes.md) and the [sensor example](../examples/sensor.goo).
+`int::from_bytes(data)` returns an `int` and takes the same optional byte order and signed flag. Pass a buffer, a view or an [iterable of integers](#integer-inputs-for-bytes) in its usual order. All elements must be in `0..=255`. An empty input reads as zero. `int(b"42")` parses decimal text and gives `42`. `int::from_bytes(b"42")` reads two bytes and gives `13362`. See [RFC 0060](../rfcs/0060-integer-bytes.md) and the [sensor example](../examples/sensor.goo).
 
 ## Text and bytes
 
@@ -223,7 +223,7 @@ This prints `2 7 海🦀` followed by `01e6b5b7f09fa68000ff 1 255`. `str` counts
 
 Use `ord` to obtain an `i32` code point from exactly one Unicode scalar. `chr` converts a valid scalar value in `i32` or `int` back to a string. For example, `ord("é")` yields `233` and `chr(233)` yields `"é"`. The values `0xd800` through `0xdfff` and integers outside `0..=0x10ffff` fail. Combining marks count separately.
 
-On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(b"\xe9")` yields `233`. The UTF-8 encoding of `"é"` has two bytes, so use `ord(b"\xc3\xa9".decode())` to get its code point. See [RFC 0031](../rfcs/0031_scalar_conversion.md).
+On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(b"\xe9")` yields `233`. The UTF-8 encoding of `"é"` has two bytes, so use `ord(b"\xc3\xa9".decode())` to get its code point. See [RFC 0031](../rfcs/0031-scalar-conversion.md).
 
 `bytes()` constructs an empty sequence. `bytes(n)` produces `n` zeroes and `bytes(xs)` copies a list of `i32` or `int` values, checking each octet. `bytes.hex()` yields lowercase hexadecimal text. A byte sequence prints with a `b` prefix and escaped non-printing bytes.
 
@@ -255,7 +255,7 @@ sea id
 
 The view still reads `GOO` after the edit. The list type gives `split` an array input. All three fields from `partition` have the same type, so the annotation on `first` is enough to select that type. The same works for a direct index on a split, as in `let item: bytearray = b"tea milk".split()[1];`, or a slice such as `let item: bytearray = b"[tea]"[1..4];`.
 
-With `let raw = b"goo";`, `raw.upper()` returns `bytes`. Write `bytearray(raw).upper()` to edit a copy. If a result type allows either kind, as in `bytes | bytearray`, a fresh literal still defaults to `bytes`. Try the [kiosk example](../examples/kiosk.goo) or see [RFC 0101](../rfcs/0101_binary_result_context.md) for the complete list of operations.
+With `let raw = b"goo";`, `raw.upper()` returns `bytes`. Write `bytearray(raw).upper()` to edit a copy. If a result type allows either kind, as in `bytes | bytearray`, a fresh literal still defaults to `bytes`. Try the [kiosk example](../examples/kiosk.goo) or see [RFC 0101](../rfcs/0101-binary-result-context.md) for the complete list of operations.
 
 ### Adding one byte
 
@@ -277,7 +277,7 @@ good Good food
 
 `append(x)` adds a byte at the end. `with_byte(i, x)` replaces an existing byte. Each call returns a new array. The new byte can be an `i32` or `int` in `0..=255`. The same rule applies to `word[i] = value;`. The index must be an `i32`. The view still reads `good` after the index update. If you already have `let raw = b"goo";`, write `raw + b"d"` for `bytes` or `bytearray(raw).append(100)` for an array.
 
-Like other [uniform calls](language.md#uniform-calls), these use the selected function’s signature. A local `append` can give its argument a different type. See [RFC 0096](../rfcs/0096_append_context.md) and the [packet tests](../examples/sequences.goo).
+Like other [uniform calls](language.md#uniform-calls), these use the selected function’s signature. A local `append` can give its argument a different type. See [RFC 0096](../rfcs/0096-append-context.md) and the [packet tests](../examples/sequences.goo).
 
 ### Integer inputs for bytes
 
@@ -301,7 +301,7 @@ AB OK
 
 The first two keys are the character codes for `A` and `B`. Their values spell `OK`. The range produces just four selected bytes in reverse order. A value below zero or above 255 fails when read. An empty input produces an empty buffer or the integer zero.
 
-With a single integer, `bytes(3)` creates three zero bytes and `bytes([3])` creates one byte with value 3. Use `n.to_bytes(width)` for a wider number or `text.encode()` for UTF-8. Try the [subnet example](../examples/subnet/src/address.goo) and see [RFC 0098](../rfcs/0098_checked_octets.md).
+With a single integer, `bytes(3)` creates three zero bytes and `bytes([3])` creates one byte with value 3. Use `n.to_bytes(width)` for a wider number or `text.encode()` for UTF-8. Try the [subnet example](../examples/subnet/src/address.goo) and see [RFC 0098](../rfcs/0098-checked-octets.md).
 
 ### Building a buffer from parts
 
@@ -331,7 +331,7 @@ The annotation makes the opening bracket a byte array. Both `+` and `+=` build a
 
 A count can go on either side of `*`. An array annotation can reach a literal in `3 * b"-"` or `b"-" * 3`. Repeating a view gives `bytes`. A stored `bytes` value keeps its type, even where an array is expected. Convert it with `bytearray(value)`.
 
-Each append copies the growing prefix. To add many individual bytes, use [`extend`](language.md#extending-a-sequence) once. For example, `b"go".extend([111, 100])` gives a byte array containing `good`. To assemble many chunks, [join the iterable](#joining-an-iterable) with `b"".join(chunks)`. See [RFC 0094](../rfcs/0094_binary_operators.md) and the [frame example](../examples/frames.goo).
+Each append copies the growing prefix. To add many individual bytes, use [`extend`](language.md#extending-a-sequence) once. For example, `b"go".extend([111, 100])` gives a byte array containing `good`. To assemble many chunks, [join the iterable](#joining-an-iterable) with `b"".join(chunks)`. See [RFC 0094](../rfcs/0094-binary-operators.md) and the [frame example](../examples/frames.goo).
 
 ### Hexadecimal bytes
 
@@ -353,7 +353,7 @@ fn main() {
 Goo 47 6f 6f
 ```
 
-A separator must be a single ASCII character supplied as `str` or `bytes`. It goes between bytes by default. Give a positive `i32` to group from the right or a negative one to group from the left. Zero disables grouping. A view supports the same calls, including `raw.hex(" ", -2)`. Use spaces for a readable round trip. See [RFC 0059](../rfcs/0059_hexadecimal.md) and the [color palette example](../examples/palette.goo).
+A separator must be a single ASCII character supplied as `str` or `bytes`. It goes between bytes by default. Give a positive `i32` to group from the right or a negative one to group from the left. Zero disables grouping. A view supports the same calls, including `raw.hex(" ", -2)`. Use spaces for a readable round trip. See [RFC 0059](../rfcs/0059-hexadecimal.md) and the [color palette example](../examples/palette.goo).
 
 ### Character tests
 
@@ -371,7 +371,7 @@ Use these methods to validate a whole sequence. Text tests use Unicode 16.0. Tes
 | `isnumeric()` | Digits and other numeric characters such as `"⅓"` | Unavailable |
 | `isprintable()` | Letters, marks, numbers, punctuation, symbols and ASCII space | Unavailable |
 
-For a nonempty run of digits suitable for `int`, use `s.isdecimal()` on text and `raw.isdigit()` on bytes. Neither test permits signs or underscores. A string may contain several scalars per displayed character. For instance `"e\u{301}"` is printable, but its combining mark fails `isalpha`. See [RFC 0054](../rfcs/0054_character_tests.md) and the [spreadsheet example](../examples/columns.goo).
+For a nonempty run of digits suitable for `int`, use `s.isdecimal()` on text and `raw.isdigit()` on bytes. Neither test permits signs or underscores. A string may contain several scalars per displayed character. For instance `"e\u{301}"` is printable, but its combining mark fails `isalpha`. See [RFC 0054](../rfcs/0054-character-tests.md) and the [spreadsheet example](../examples/columns.goo).
 
 ### Identifier spelling
 
@@ -387,13 +387,13 @@ fn main() {
 
 The result includes `"tower_2"`, `"茶"`, `"e\u{301}"` and `"class"`. The first character must be `_` or a Unicode 16.0 `XID_Start` character. Later characters must have the `XID_Continue` property, which allows digits and combining marks. Empty strings fail.
 
-The check leaves the spelling unchanged. A keyword can pass, so check reserved words separately when generating code. Goolang's source lexer follows its own Unicode tables. See the [header example](../examples/headers.goo) and [RFC 0075](../rfcs/0075_identifier_tests.md).
+The check leaves the spelling unchanged. A keyword can pass, so check reserved words separately when generating code. Goolang's source lexer follows its own Unicode tables. See the [header example](../examples/headers.goo) and [RFC 0075](../rfcs/0075-identifier-tests.md).
 
 ### Changing case
 
 Use `s.upper()` and `s.lower()` on text. Goolang uses [Unicode 16.0 default case conversion](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/) on both targets. The result can change length. For example, `"Straße".upper()` gives `"STRASSE"`, and `"İ".lower()` contains `i` and a combining dot. `"ΟΣ".lower()` ends in `ς`, while `"ΟΣΑ".lower()` uses `σ`. Conversion is independent of the host locale.
 
-On `bytes`, `bytearray` and `memoryview`, only ASCII letters change. For example, `b"gOo\xff".upper()` gives `b"GOO\xff"`. A byte array produces a new array and a view produces `bytes`. To change the case of UTF-8 text inside a packet, use `raw.decode().upper().encode()`. The [spreadsheet example](../examples/columns.goo) uses ASCII for column names and Unicode for headings. See [RFC 0032](../rfcs/0032_case_conversion.md).
+On `bytes`, `bytearray` and `memoryview`, only ASCII letters change. For example, `b"gOo\xff".upper()` gives `b"GOO\xff"`. A byte array produces a new array and a view produces `bytes`. To change the case of UTF-8 text inside a packet, use `raw.decode().upper().encode()`. The [spreadsheet example](../examples/columns.goo) uses ASCII for column names and Unicode for headings. See [RFC 0032](../rfcs/0032-case-conversion.md).
 
 Use these additional methods on text or binary data. Converted byte arrays are independent copies. Converting a view gives `bytes`. The three tests return `false` when no element has case, including on an empty string.
 
@@ -408,7 +408,7 @@ Use these additional methods on text or binary data. Converted byte arrays are i
 
 Punctuation and digits break a cased run. `"it's".title()` gives `"It'S"`. A case conversion can change the number of scalars. For example, `"ß".swapcase()` gives `"SS"` and applying it again gives `"ss"`.
 
-Use `casefold()` on text to compare names without regard to case. Both `"Straße"` and `"STRASSE"` fold to `"strasse"`. Keep the original for display. Folding uses Unicode 16.0 full default mappings and leaves normalization to the caller. Decode UTF-8 before folding. See [RFC 0055](../rfcs/0055_case_methods.md) and the [headings example](../examples/headings.goo).
+Use `casefold()` on text to compare names without regard to case. Both `"Straße"` and `"STRASSE"` fold to `"strasse"`. Keep the original for display. Folding uses Unicode 16.0 full default mappings and leaves normalization to the caller. Decode UTF-8 before folding. See [RFC 0055](../rfcs/0055-case-methods.md) and the [headings example](../examples/headings.goo).
 
 ### Padding fields
 
@@ -492,7 +492,7 @@ Both forms produce a `dict<i32, str>`. Read or update it with `ord("ß")`. To wr
 
 For binary data, `bytes::maketrans` and `bytearray::maketrans` both return a `bytes` table with all 256 entries. Unlisted bytes keep their values. The optional second argument to `data.translate` deletes matching **input** bytes before lookup. Use `data.translate(None, b"\r")` to remove carriage returns and keep everything else. Any binary argument may be `bytes`, `bytearray` or a visible slice of a `memoryview`. A byte array produces a fresh byte array. Bytes and views produce bytes.
 
-The [route label printer](../examples/labels.goo) converts separators in a binary record before decoding it and expanding letters such as `ü` into `ue`. The [result limit](targets.md#resource-behavior) counts encoded bytes after deletion and expansion. See [RFC 0087](../rfcs/0087_translation_tables.md) for the complete rules.
+The [route label printer](../examples/labels.goo) converts separators in a binary record before decoding it and expanding letters such as `ü` into `ue`. The [result limit](targets.md#resource-behavior) counts encoded bytes after deletion and expansion. See [RFC 0087](../rfcs/0087-translation-tables.md) for the complete rules.
 
 ### Search, split and join
 
@@ -570,7 +570,7 @@ Text joins require `str` items. For example, `",".join(times.values())` fails be
 
 The separator determines the result type. A `bytearray` separator produces a fresh `bytearray`. The annotation on `message` gives `b"|"` this type. A stored `bytes` separator or a view produces `bytes`. To assemble integer octets instead of chunks, use [`bytes(items)` or `bytearray(items)`](#integer-inputs-for-bytes).
 
-An empty input yields an empty result and a single item needs no separator. Empty items count, so `"-".join(["", "a", ""])` gives `"-a-"`. The 16 MiB result limit includes every separator and counts UTF-8 bytes for text. See [RFC 0100](../rfcs/0100_iterable_join.md) and the [line map example](../examples/line_map/src/main.goo).
+An empty input yields an empty result and a single item needs no separator. Empty items count, so `"-".join(["", "a", ""])` gives `"-a-"`. The 16 MiB result limit includes every separator and counts UTF-8 bytes for text. See [RFC 0100](../rfcs/0100-iterable-join.md) and the [line map example](../examples/line_map/src/main.goo).
 
 #### Search within part of the input
 
@@ -578,9 +578,9 @@ Pass an optional start and exclusive end after the pattern in `find`, `rfind`, `
 
 When looking for one byte, pass its `i32` or `int` value to `find`, `rfind`, `index`, `rindex` or `count`. For example, `b"\0\xff".find(255)` yields `1`. Values outside `0..=255` fail even on an empty input. A single zero byte and an empty pattern have different meanings. `b"".count(0)` yields `0` and `b"".count(b"")` yields `1`.
 
-To check several prefixes or suffixes, pass a tuple to `startswith` or `endswith`. For example, `"pear.goo".endswith((".goo", ".txt"))` yields `true`. Each candidate must be a sequence of the right kind. Binary candidates may mix `bytes`, `bytearray` and `memoryview`. The empty tuple `()` offers no choices and always gives `false`. The singleton `("",)` offers one empty string. See [RFC 0053](../rfcs/0053_search_patterns.md) and the [packet example](../examples/sequences.goo).
+To check several prefixes or suffixes, pass a tuple to `startswith` or `endswith`. For example, `"pear.goo".endswith((".goo", ".txt"))` yields `true`. Each candidate must be a sequence of the right kind. Binary candidates may mix `bytes`, `bytearray` and `memoryview`. The empty tuple `()` offers no choices and always gives `false`. The singleton `("",)` offers one empty string. See [RFC 0053](../rfcs/0053-search-patterns.md) and the [packet example](../examples/sequences.goo).
 
-An empty pattern matches every boundary in a valid interval. `"海".find("", 1)` yields `1`, while `"海".find("", 2)` yields `-1`. An empty replacement pattern inserts between elements and at both ends. For example, `"海".replace("", "-")` yields `"-海-"` and `"海".replace("", "-", 1)` yields `"-海"`. See [RFC 0052](../rfcs/0052_search_bounds.md).
+An empty pattern matches every boundary in a valid interval. `"海".find("", 1)` yields `1`, while `"海".find("", 2)` yields `-1`. An empty replacement pattern inserts between elements and at both ends. For example, `"海".replace("", "-")` yields `"-海-"` and `"海".replace("", "-", 1)` yields `"-海"`. See [RFC 0052](../rfcs/0052-search-bounds.md).
 
 #### Splitting and partitioning
 
@@ -588,7 +588,7 @@ Binary whitespace consists of ASCII space, tab, line feed, vertical tab, form fe
 
 Use `partition` to distinguish `"key="` from `"key"`. The triples are `("key", "=", "")` and `("key", "", "")`. An empty middle field means the delimiter was missing. On a miss `rpartition` places the whole input in the last field. Explicit split and partition separators must be nonempty.
 
-`splitlines` treats CRLF as one ending. Empty input has no lines and a final ending adds no extra line. Binary data recognizes CR, LF and CRLF. Text recognizes additional [Unicode line boundaries](../rfcs/0051_splitting.md#rules). See [RFC 0021](../rfcs/0021_text_methods.md), [RFC 0051](../rfcs/0051_splitting.md) and [the record example](../examples/records.goo).
+`splitlines` treats CRLF as one ending. Empty input has no lines and a final ending adds no extra line. Binary data recognizes CR, LF and CRLF. Text recognizes additional [Unicode line boundaries](../rfcs/0051-splitting.md#rules). See [RFC 0021](../rfcs/0021-text-methods.md), [RFC 0051](../rfcs/0051-splitting.md) and [the record example](../examples/records.goo).
 
 ## Missing values and truth
 
@@ -610,4 +610,4 @@ Conditions require `bool`. `true` and `false` also accept the spellings `True` a
 
 ## Sharing data
 
-Goolang uses garbage collection. Passing a value, assigning it to another binding or capturing it in a closure leaves it usable. `let mut` changes which value a binding refers to. A closure keeps its original capture. For a mutable local, [indexed updates](language.md#indexed-updates) replace the binding with an updated list, dictionary or byte array. A [slice assignment](language.md#slice-assignment) can insert or delete list elements or bytes. Other bindings and saved views keep their previous contents. There are no ownership, borrowing or lifetime annotations. [RFC 0008](../rfcs/0008_managed_values.md) describes the collector. [RFC 0009](../rfcs/0009_python_primitives.md) records the scalar rules and their compatibility with existing programs.
+Goolang uses garbage collection. Passing a value, assigning it to another binding or capturing it in a closure leaves it usable. `let mut` changes which value a binding refers to. A closure keeps its original capture. For a mutable local, [indexed updates](language.md#indexed-updates) replace the binding with an updated list, dictionary or byte array. A [slice assignment](language.md#slice-assignment) can insert or delete list elements or bytes. Other bindings and saved views keep their previous contents. There are no ownership, borrowing or lifetime annotations. [RFC 0008](../rfcs/0008-managed-values.md) describes the collector. [RFC 0009](../rfcs/0009-python-primitives.md) records the scalar rules and their compatibility with existing programs.

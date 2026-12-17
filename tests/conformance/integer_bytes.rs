@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn integer_bytes_guide() {
-  super::expect_guide(include_str!("../../rfcs/0060_integer_bytes.md"));
+  super::expect_guide(include_str!("../../rfcs/0060-integer-bytes.md"));
 }
 
 #[test]

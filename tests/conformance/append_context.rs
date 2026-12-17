@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn append_context_guide() {
-  super::expect_guide(include_str!("../../rfcs/0096_append_context.md"));
+  super::expect_guide(include_str!("../../rfcs/0096-append-context.md"));
 }
 
 #[test]

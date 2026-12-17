@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn structural_equality_guide() {
-  super::expect_guide(include_str!("../../rfcs/0024_value_equality.md"));
+  super::expect_guide(include_str!("../../rfcs/0024-value-equality.md"));
 }
 
 #[test]

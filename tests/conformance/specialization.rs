@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn explicit_type_argument_guide() {
-  super::expect_guide(include_str!("../../rfcs/0019_explicit_type_arguments.md"));
+  super::expect_guide(include_str!("../../rfcs/0019-explicit-type-arguments.md"));
 }
 
 #[test]
