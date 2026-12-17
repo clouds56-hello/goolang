@@ -55,7 +55,7 @@ impl Preview<'_, '_, '_> {
     Some(())
   }
 
-  pub(super) fn branch_bindings<'a>(
+  fn branch_bindings<'a>(
     &mut self,
     cond: &'a Condition,
     locals: Option<&Scope<'_>>,
@@ -87,6 +87,24 @@ impl Preview<'_, '_, '_> {
     Some((yes_names, no_names))
   }
 
+  // Later tests see earlier successful bindings. A failed chain can
+  // have stopped anywhere, so only a single test can narrow the else.
+  pub(super) fn add_test<'a>(
+    &mut self,
+    test: &'a Condition,
+    visible: &mut Option<Scope<'a>>,
+  ) -> Bindings<'a> {
+    let Some(names) = visible else {
+      return Vec::new();
+    };
+    let Some((yes, no)) = self.branch_bindings(test, Some(names)) else {
+      *visible = None;
+      return Vec::new();
+    };
+    names.extend(yes.into_iter().map(|(name, ty)| (name, Cow::Owned(ty))));
+    no
+  }
+
   fn scoped_block(&mut self, block: &Block, locals: Option<&Scope<'_>>) -> Option<Ty> {
     let Some(tail) = block.tail.as_deref() else {
       return self.block(block, locals);
@@ -115,16 +133,22 @@ impl Preview<'_, '_, '_> {
     match &expr.value {
       E::Block(block) => self.scoped_block(block, locals),
       E::If(cond, yes, Some(no)) => {
-        let (yes_names, no_names) = self.branch_bindings(cond, locals)?;
+        let mut visible = locals.and_then(|scope| self.nested_scope(scope));
+        let mut no_names = Vec::new();
+        for test in cond {
+          let failed = self.add_test(test, &mut visible);
+          if cond.len() == 1 {
+            no_names = failed;
+          }
+        }
         Some(
           self
             .combine([true, false], |p, then| {
-              let names = if then { &yes_names } else { &no_names };
-              let visible = locals.and_then(|outer| p.extend_scope(outer, names));
               if then {
                 p.scoped_block(yes, visible.as_ref())
               } else {
-                p.scoped_expr(no, visible.as_ref())
+                let other = locals.and_then(|outer| p.extend_scope(outer, &no_names));
+                p.scoped_expr(no, other.as_ref())
               }
             })?
             .0,

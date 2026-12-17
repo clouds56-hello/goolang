@@ -31,7 +31,7 @@ impl Builder<'_, '_> {
     if let Some((generator, rest)) = generators.split_first() {
       return self.for_binding(&generator.iteration, |b| {
         for guard in &generator.guards {
-          b.filter_iteration(guard)?;
+          b.guard_test(guard, Inst::Continue)?;
         }
         b.generate(output, rest, expected, data)
       });

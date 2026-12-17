@@ -146,6 +146,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "departures.goo",
+    "Port in 3 min on platform 4\nPark in 13 min on platform 3\n",
+  );
+  both(
+    &root,
     "seats.goo",
     "2 seats in row 1, starting at seat 2\n3 seats in row 2, starting at seat 3\nno group of 4\n",
   );
@@ -419,6 +424,7 @@ fn library_and_rfc_tests() {
     ("collections.goo", 2),
     ("columns.goo", 2),
     ("decimal", 3),
+    ("departures.goo", 2),
     ("headings.goo", 2),
     ("history.goo", 2),
     ("invoice", 2),
@@ -488,6 +494,7 @@ fn readme_and_language_guide_examples() {
     "room 18 room 20\nroom 19\n",
     "[\"A-1\", \"A-2\"]\nB-3\n",
     "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",
+    "tea 15\ncup unavailable\ncake unavailable\npear unavailable\n",
     "7 10\n",
     "12 true\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",

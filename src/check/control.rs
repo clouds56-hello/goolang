@@ -1,6 +1,13 @@
 use super::*;
 use std::borrow::Cow;
 
+struct BranchTests<'a> {
+  last: TestedCondition<'a>,
+  // For a chain, earlier tests have already bound names for the
+  // following tests. Only the successful body sees this environment.
+  prior: Option<BTreeMap<String, Binding>>,
+}
+
 struct TestedCondition<'a> {
   test: Reg,
   pending: Option<patterns::PendingBindings<'a>>,
@@ -136,16 +143,17 @@ impl Builder<'_, '_> {
       StmtKind::While(label, test, body) => {
         self.loop_region(|b| {
           b.name_loop(label.as_ref());
-          let (success, pending) = match test {
-            Condition::Bool(test) => (b.expr(test, Some(&Ty::Bool))?.reg, None),
-            Condition::Let(pattern, expr) => {
-              let (success, bindings) = b.pattern_condition(pattern, expr)?;
-              (success, Some(bindings))
+          if test.is_empty() {
+            return Err(stmt.span.error("expected at least one condition"));
+          }
+          if let [Condition::Bool(expr)] = test.as_ref() {
+            // A plain while test keeps its original local types.
+            let passed = b.expr(expr, Some(&Ty::Bool))?.reg;
+            b.emit(Inst::If(passed, vec![], vec![Inst::Break]));
+          } else {
+            for part in test {
+              b.guard_test(part, Inst::Break)?;
             }
-          };
-          b.emit(Inst::If(success, vec![], vec![Inst::Break]));
-          if let Some(bindings) = pending {
-            bindings.bind(b);
           }
           b.block(body, Hint::Value(Some(&Ty::Unit)), false)?;
           Ok(())
@@ -275,36 +283,86 @@ impl Builder<'_, '_> {
     })
   }
 
-  pub(super) fn filter_iteration(&mut self, guard: &Condition) -> Result<()> {
+  // A later test runs with the previous test's bindings in scope. Keep
+  // one boolean for the whole chain. Each guarded region writes it at
+  // most once and a false value skips all remaining regions.
+  fn branch_tests<'a>(
+    &mut self,
+    conditions: &'a [Condition],
+    span: Span,
+  ) -> Result<BranchTests<'a>> {
+    let Some((first, rest)) = conditions.split_first() else {
+      return Err(span.error("expected at least one condition"));
+    };
+    let mut current = self.test_condition(first)?;
+    if rest.is_empty() {
+      return Ok(BranchTests {
+        last: current,
+        prior: None,
+      });
+    }
+    let outer = self.vars.clone();
+    let passed = self.op(Op::Copy(current.test));
+    for next in rest {
+      let start = self.code.len();
+      current.bind_success(self);
+      current = self.test_condition(next)?;
+      self.emit(Inst::Set(passed, Op::Copy(current.test)));
+      let body = self.code.split_off(start);
+      self.emit(Inst::If(passed, body, vec![]));
+    }
+    current.test = passed;
+    let visible = std::mem::replace(&mut self.vars, outer);
+    Ok(BranchTests {
+      last: current,
+      prior: Some(visible),
+    })
+  }
+
+  pub(super) fn guard_test(&mut self, guard: &Condition, failure: Inst) -> Result<()> {
     let mut condition = self.test_condition(guard)?;
-    self.emit(Inst::If(condition.test, vec![], vec![Inst::Continue]));
+    self.emit(Inst::If(condition.test, vec![], vec![failure]));
     condition.bind_success(self);
     Ok(())
   }
 
   pub(super) fn branch(
     &mut self,
-    cond: &Condition,
+    cond: &[Condition],
     yes: &Block,
     no: Option<&Expr>,
     expected: Hint<'_>,
     tail: bool,
   ) -> Result<Value> {
-    let mut condition = self.test_condition(cond)?;
+    let BranchTests {
+      last: mut condition,
+      prior,
+    } = self.branch_tests(cond, yes.span)?;
+    let single = prior.is_none();
     let hint = if matches!(expected, Hint::Value(None))
       && let Some(other) = no
     {
-      let mut yes_names = condition
-        .pending
-        .as_ref()
-        .map(|p| p.types())
-        .unwrap_or_default();
+      let mut yes_names = related::Scope::new();
+      if let Some(vars) = &prior {
+        for (name, binding) in vars {
+          if self.vars.get(name).is_none_or(|outer| {
+            outer.value.reg != binding.value.reg || outer.outer != binding.outer
+          }) {
+            yes_names.insert(name, Cow::Borrowed(&binding.value.ty));
+          }
+        }
+      }
+      if let Some(pending) = &condition.pending {
+        yes_names.extend(pending.types());
+      }
       let mut no_names = related::Scope::new();
       if let Some((name, _, members, index)) = &condition.narrow {
         yes_names.insert(&name.value, Cow::Borrowed(&members[*index]));
-        let mut types = members.clone();
-        types.remove(*index);
-        no_names.insert(&name.value, Cow::Owned(Ty::union(types)));
+        if single {
+          let mut types = members.clone();
+          types.remove(*index);
+          no_names.insert(&name.value, Cow::Owned(Ty::union(types)));
+        }
       }
       related::Preview::new(self).related([true, false], |preview, then| {
         if then {
@@ -321,6 +379,9 @@ impl Builder<'_, '_> {
     let mut when_true = None;
     let mut when_false = None;
     let (yes_body, yes_ty) = self.region(|b| {
+      if let Some(visible) = prior {
+        b.vars = visible;
+      }
       when_true = condition.bind_success(b);
       let value = b.block(
         yes,
@@ -336,6 +397,10 @@ impl Builder<'_, '_> {
       }
       Ok(value.ty)
     })?;
+    // A failed chain gives no information about which test failed.
+    if !single {
+      condition.narrow = None;
+    }
     let (no_body, no_ty) = self.region(|b| {
       if let Some((name, reg, members, index)) = &condition.narrow
         && (no.is_some() || yes_ty == Ty::Never)

@@ -259,8 +259,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::If(cond, yes, Some(no)) => {
         // Nested conditions may bind or narrow names. Use only information
         // independent of those names until normal checking enters the branch.
-        let visible = match cond {
-          Condition::Bool(e) if !matches!(e.value, E::Is(..)) => locals,
+        let visible = match cond.as_ref() {
+          [Condition::Bool(e)] if !matches!(e.value, E::Is(..)) => locals,
           _ => None,
         };
         self

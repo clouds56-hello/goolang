@@ -88,6 +88,14 @@ pub enum Condition {
   Let(Box<Pattern>, Box<Expr>),
 }
 
+impl Condition {
+  pub(crate) fn input(&self) -> &Expr {
+    match self {
+      Self::Bool(e) | Self::Let(_, e) => e,
+    }
+  }
+}
+
 #[derive(Clone, Debug)]
 pub struct Iteration {
   pub pattern: Pattern,
@@ -118,7 +126,7 @@ pub enum StmtKind {
   LetElse(Pattern, Expr, Block),
   Assign(Ident, Option<Binary>, Expr),
   AssignIndex(Ident, Box<Expr>, Expr),
-  While(Option<Ident>, Condition, Block),
+  While(Option<Ident>, Box<[Condition]>, Block),
   For(Option<Ident>, Iteration, Block),
   Return(Option<Expr>),
   Break(Option<Ident>, Option<Expr>),
@@ -199,7 +207,7 @@ pub enum ExprKind {
   Set(Vec<Expr>),
   Block(Block),
   Loop(LoopHead, Block),
-  If(Condition, Block, Option<Box<Expr>>),
+  If(Box<[Condition]>, Block, Option<Box<Expr>>),
   Match(Box<Expr>, Vec<Arm>),
   Lambda(Vec<(Pattern, Option<Type>)>, Box<Expr>),
   Call(Box<Expr>, Vec<Expr>),

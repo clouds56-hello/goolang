@@ -41,6 +41,7 @@ struct Parser<'s> {
 }
 
 const MAX_NESTING: usize = 64;
+const AND_BP: u8 = 3;
 
 const KEYWORDS: &[&str] = &[
   "pub", "multi", "fn", "const", "type", "enum", "struct", "let", "mut", "return", "if", "else",
@@ -543,7 +544,7 @@ impl<'s> Parser<'s> {
     loop {
       let mut guards = Vec::new();
       while self.eat("if") {
-        guards.push(self.condition(true)?);
+        guards.extend(self.conditions(true)?);
       }
       generators.push(Generator { iteration, guards });
       if !self.eat("for") {
@@ -696,7 +697,7 @@ impl<'s> Parser<'s> {
     if self.eat("while") {
       Ok(StmtKind::While(
         label,
-        self.condition(false)?,
+        self.conditions(false)?,
         self.block()?,
       ))
     } else {
@@ -799,16 +800,70 @@ impl<'s> Parser<'s> {
     }
   }
 
-  fn condition(&mut self, free: bool) -> Result<Condition> {
-    if self.eat("let") {
-      let pattern = self.pattern()?;
-      self.expect("=")?;
-      return Ok(Condition::Let(
-        Box::new(pattern),
-        Box::new(self.expr_bp(0, free)?),
-      ));
+  fn conditions(&mut self, free: bool) -> Result<Box<[Condition]>> {
+    // Parentheses, calls and blocks reopen the full expression grammar.
+    // At this level, stop just above && so a later let can start a test.
+    let sibling = std::mem::take(&mut self.height);
+    let start = self.span();
+    let mut parts = Vec::new();
+    let mut subject = start;
+    loop {
+      let pattern = if self.eat("let") {
+        let pattern = self.pattern()?;
+        self.expect("=")?;
+        Some(Box::new(pattern))
+      } else {
+        None
+      };
+      if parts.is_empty() {
+        subject = self.span();
+      }
+      let value = Box::new(self.expr_bp(AND_BP + 1, free)?);
+      if !parts.is_empty() {
+        self.grow(start)?;
+      }
+      parts.push((pattern, value));
+      if !self.eat("&&") {
+        break;
+      }
     }
-    Ok(Condition::Bool(Box::new(self.expr_bp(0, free)?)))
+
+    // Keep the original precedence for ordinary expressions, literal
+    // boolean tests and a single binding whose subject ends in a pipe.
+    let simple = parts[0]
+      .0
+      .as_ref()
+      .is_none_or(|p| matches!(p.value, PatternKind::Bool(_)));
+    if (simple || self.text() == "|>") && parts[1..].iter().all(|(p, _)| p.is_none()) {
+      let mut inputs = parts.into_iter();
+      let (head, mut lhs) = inputs.next().unwrap();
+      for (_, rhs) in inputs {
+        lhs = Box::new(
+          subject
+            .through(rhs.span)
+            .at(ExprKind::Binary(Binary::And, lhs, rhs)),
+        );
+      }
+      let value = Box::new(self.suffixes(*lhs, subject, 0, free)?);
+      parts = vec![(head, value)];
+    } else if matches!(self.text(), "||" | "|>") {
+      return Err(
+        self
+          .span()
+          .error("conditional bindings join tests with `&&`")
+          .help("Use parentheses around a disjunction or pipeline inside a condition."),
+      );
+    }
+    self.height = self.height.max(sibling);
+    Ok(
+      parts
+        .into_iter()
+        .map(|(pattern, input)| match pattern {
+          Some(p) => Condition::Let(p, input),
+          None => Condition::Bool(input),
+        })
+        .collect(),
+    )
   }
 
   fn expr(&mut self) -> Result<Expr> {
@@ -1069,6 +1124,15 @@ impl<'s> Parser<'s> {
         }
         ExprKind::Loop(LoopHead::Label(label), self.block()?)
       }
+      Token::Text("let") => {
+        return Err(
+          start
+            .error("a conditional binding must start a test or follow `&&`")
+            .help(
+              "Use if let or while let. Parenthesize a disjunction or pipeline inside a chain.",
+            ),
+        );
+      }
       Token::Text("if") => self.if_expression()?,
       Token::Text("match") => self.match_expression()?,
       Token::Text(word) if word.chars().next().is_some_and(is_ident_start) => {
@@ -1093,7 +1157,7 @@ impl<'s> Parser<'s> {
 
   fn if_expression(&mut self) -> Result<ExprKind> {
     self.pos += 1;
-    let cond = self.condition(false)?;
+    let cond = self.conditions(false)?;
     let yes = self.block()?;
     let no = if self.eat("else") {
       if !matches!(self.text(), "if" | "{") {
@@ -1427,7 +1491,7 @@ fn binary(s: &str) -> Option<(u8, Binary)> {
   Some(match s {
     "|>" => (1, Pipe),
     "||" => (2, Or),
-    "&&" => (3, And),
+    "&&" => (AND_BP, And),
     "|" => (4, BitOr),
     "^" => (5, BitXor),
     "&" => (6, BitAnd),

@@ -205,28 +205,29 @@ impl Preview<'_, '_, '_> {
 
   fn exit_branches(
     &mut self,
-    test: &Condition,
+    tests: &[Condition],
     yes: &Block,
     no: Option<&Expr>,
     locals: Option<&Scope<'_>>,
     target: Exits<'_>,
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
-    let (Condition::Bool(input) | Condition::Let(_, input)) = test;
-    if !self.exit_expr(input, locals, target, visit)? {
-      return Some(false);
+    let mut visible = locals.and_then(|scope| self.nested_scope(scope));
+    let mut no_names = Vec::new();
+    for test in tests {
+      if !self.exit_expr(test.input(), visible.as_ref(), target, visit)? {
+        return Some(false);
+      }
+      let failed = self.add_test(test, &mut visible);
+      if tests.len() == 1 {
+        no_names = failed;
+      }
     }
-    let bindings = self.branch_bindings(test, locals);
-    let names = bindings
-      .as_ref()
-      .and_then(|(yes, _)| self.extend_scope(locals?, yes));
-    if !self.exit_block(yes, names.as_ref(), target, visit)? {
+    if !self.exit_block(yes, visible.as_ref(), target, visit)? {
       return Some(false);
     }
     if let Some(e) = no {
-      let names = bindings
-        .as_ref()
-        .and_then(|(_, no)| self.extend_scope(locals?, no));
+      let names = locals.and_then(|scope| self.extend_scope(scope, &no_names));
       return self.exit_expr(e, names.as_ref(), target, visit);
     }
     Some(true)
@@ -289,17 +290,10 @@ impl Preview<'_, '_, '_> {
       target = outer;
       self.add_iteration(&generator.iteration, &mut visible);
       for test in &generator.guards {
-        let (Condition::Bool(input) | Condition::Let(_, input)) = test;
-        if !self.exit_expr(input, visible.as_ref(), target, visit)? {
+        if !self.exit_expr(test.input(), visible.as_ref(), target, visit)? {
           return Some(false);
         }
-        if let Some(names) = &mut visible {
-          if let Some((yes, _)) = self.branch_bindings(test, Some(names)) {
-            names.extend(yes.into_iter().map(|(name, ty)| (name, Cow::Owned(ty))));
-          } else {
-            visible = None;
-          }
-        }
+        self.add_test(test, &mut visible);
       }
     }
     let scope = visible.as_ref();

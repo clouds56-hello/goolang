@@ -1565,3 +1565,43 @@ for fn, args in [
 "#,
   );
 }
+
+#[test]
+fn condition_chains_leave_only_successful_captures_alive() {
+  check_import(
+    include_str!("fixtures/condition_chains.goo"),
+    r#"
+import gc
+
+def oracle(x, y, z):
+  seen = 0
+  if x >= -4:
+    seen = 1
+    if x % 3:
+      seen = 3
+      if x <= 10:
+        seen = 7
+        n = x + y
+        if n % 3:
+          seen = 15
+          if n >= z:
+            return seen * 256 + 128 + n
+  seen += 16
+  if z % 3:
+    seen += 32
+    if z > 0:
+      return seen * 256 + 128 - z
+  return seen * 256 + 128
+
+for x in range(-6, 13):
+  for y in range(-9, 10):
+    for z in range(-7, 10):
+      assert m.trace(x, y, z) == oracle(x, y, z)
+held = [(n, m.keep(n)) for n in range(-10, 1024)]
+gc.collect()
+for n, f in held:
+  expected = n if n < 0 or n % 3 == 2 else 3 * n + n % 3 + 1
+  assert m.read(f) == expected
+"#,
+  );
+}

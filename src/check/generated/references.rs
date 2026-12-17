@@ -18,9 +18,10 @@ pub(super) fn parameters(expr: &Expr, earlier: &BTreeMap<&str, usize>) -> Vec<us
 
 type Use<'a> = &'a mut dyn FnMut(&Ident);
 
-fn condition(test: &Condition, found: Use<'_>) {
-  let (Condition::Bool(e) | Condition::Let(_, e)) = test;
-  visit(e, found);
+fn conditions(tests: &[Condition], found: Use<'_>) {
+  for test in tests {
+    visit(test.input(), found);
+  }
 }
 
 fn iteration(iter: &Iteration, found: Use<'_>) {
@@ -51,7 +52,7 @@ fn block(body: &Block, found: Use<'_>) {
         visit(rhs, found);
       }
       S::While(_, test, body) => {
-        condition(test, found);
+        conditions(test, found);
         block(body, found);
       }
       S::For(_, iter, body) => {
@@ -73,7 +74,7 @@ fn visit(expr: &Expr, found: Use<'_>) {
     E::Lambda(_, body) => visit(body, found),
     E::Block(body) | E::Loop(_, body) => block(body, found),
     E::If(test, yes, no) => {
-      condition(test, found);
+      conditions(test, found);
       block(yes, found);
       if let Some(e) = no {
         visit(e, found);
@@ -91,9 +92,7 @@ fn visit(expr: &Expr, found: Use<'_>) {
     E::Comprehension(output, generators) => {
       for generator in generators {
         iteration(&generator.iteration, found);
-        for test in &generator.guards {
-          condition(test, found);
-        }
+        conditions(&generator.guards, found);
       }
       match output.as_ref() {
         Projection::List(e) | Projection::Set(e) => visit(e, found),

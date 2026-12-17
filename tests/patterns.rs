@@ -595,3 +595,107 @@ fn alternative_guard_and_body_have_one_copy_across_independent_groups() {
   assert_eq!(calls, 2);
   assert_eq!(comparisons, fields * 2);
 }
+
+#[test]
+fn condition_chains_do_not_narrow_unknown_failure_paths() {
+  for (source, expected) in [
+    (
+      "fn f(x: str | i32) -> str { if let [ok] = [true] && x is str { x } else { str(x + 1) } }",
+      "invalid operands for Add: i32 | str and i32",
+    ),
+    (
+      "fn f(x: str | i32) -> i32 { if let [ok] = [true] && x is str { return x.len(); } x }",
+      "expected i32, found i32 | str",
+    ),
+    (
+      "fn f(x: str | i32) -> str { if x is str && let [v] = [x] {} else { return \"\"; } x }",
+      "expected str, found i32 | str",
+    ),
+    (
+      "fn f(x: str | i32) -> i32 { if x is str && let [n] = [x] { return n.len(); } x }",
+      "expected i32, found i32 | str",
+    ),
+    (
+      "fn f(x: str | i32) { let mut y = x; if y is str && let [a] = [y] { println(a.len()); } }",
+      "expected a sequence, found i32 | str",
+    ),
+    (
+      "fn f(x: Option<i32>) -> str { if let Option::Some(n) = x && n > 0 { \"ok\" } else { n } }",
+      "unknown name `n`",
+    ),
+    (
+      "fn f(x: Option<i32>) -> i32 { if let Option::Some(n) = x && n > 0 { 1 } else { \"zero\" } }",
+      "expected i32, found str",
+    ),
+    (
+      "fn f(x: Option<i32>) -> i32 { if let Option::Some(n) = x && n > 0 { return n; } n }",
+      "unknown name `n`",
+    ),
+    (
+      "fn f(v: Option<i32>) { if let Option::Some(n) = v && n > 2 {} else if let [m] = [n] && m > 1 {} }",
+      "unknown name `n`",
+    ),
+    (
+      "fn f(v: Option<i32>) { if let Option::Some(n) = v && let [s] = [n] && s > 1 { return; } else { return; } println(17); }",
+      "unreachable statement",
+    ),
+    (
+      "fn f() -> i32 { let x = if let [n] = [1] && n > 0 { \"ok\" } else { 3 }; 0 }",
+      "expected str, found i32",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn condition_chains_emit_one_fallback_and_keep_tests_at_constant_depth() {
+  use goolang::ir::{Inst, Op};
+
+  fn visit(code: &[Inst], depth: usize, calls: &mut [usize]) {
+    assert!(
+      depth < 4,
+      "test depth should be independent of chain length"
+    );
+    for inst in code {
+      match inst {
+        Inst::Set(_, Op::Call(target, _)) => calls[*target] += 1,
+        Inst::If(_, yes, no) => {
+          visit(yes, depth + 1, calls);
+          visit(no, depth + 1, calls);
+        }
+        _ => (),
+      }
+    }
+  }
+
+  let count = 48;
+  let tests = vec!["let Option::Some(n) = next(n)"; count].join(" && ");
+  let pkg = Package::single(format!(
+    "
+    pub fn start(n: i32) -> i32 {{ if {tests} {{ done(n) }} else {{ fallback(n) }} }}
+    fn next(n: i32) -> Option<i32> {{ Option::Some(n + 1) }}
+    fn done(n: i32) -> i32 {{ n }}
+    fn fallback(n: i32) -> i32 {{ -n }}
+    "
+  ));
+  let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+  let id = |name| {
+    program
+      .functions
+      .iter()
+      .position(|f| f.name == name)
+      .unwrap()
+  };
+  let mut calls = vec![0; program.functions.len()];
+  visit(&program.functions[id("start")].body, 0, &mut calls);
+  assert_eq!(calls[id("next")], count);
+  assert_eq!(calls[id("done")], 1);
+  assert_eq!(calls[id("fallback")], 1);
+}

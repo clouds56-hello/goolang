@@ -1,0 +1,51 @@
+// Times are minutes after midnight. The board is sorted by departure.
+struct Train {
+  time: i32,
+  route: str,
+}
+
+fn board(trains: [Train], platforms: dict<str, i32>, now: i32, until: i32) -> [str] {
+  let mut lines: [str] = [];
+  let mut i = 0;
+  while let Option::Some(train) = trains.get(i) && train.time <= until {
+    i += 1;
+    if train.time >= now
+      && let Option::Some(track) = platforms.get(train.route)
+      && track > 0 {
+      let wait = train.time - now;
+      lines = lines.append(f"{train.route} in {wait} min on platform {track}");
+    }
+  }
+  lines
+}
+
+fn main() {
+  let trains = [
+    Train { time: 494, route: "Hill" },
+    Train { time: 498, route: "Port" },
+    Train { time: 501, route: "Lake" },
+    Train { time: 508, route: "Park" },
+    Train { time: 526, route: "Hill" },
+  ];
+  let platforms = {"Hill": 1, "Park": 3, "Port": 4};
+  for line in board(trains, platforms, 495, 525) {
+    println(line);
+  }
+}
+
+#[test]
+fn includes_both_ends_of_the_window() {
+  let times = [Train { time: t, route: "Lake" } for t in [29, 30, 40, 41]];
+  assert(board(times, {"Lake": 2}, 30, 40) == [
+    "Lake in 0 min on platform 2",
+    "Lake in 10 min on platform 2",
+  ]);
+}
+
+#[test]
+fn skips_missing_and_unassigned_platforms() {
+  let trains = [Train { time: 32, route: r } for r in ["Hill", "Lake", "Port"]];
+  let lines = board(trains, {"Lake": 0, "Port": 3}, 30, 40);
+  assert(lines == ["Port in 2 min on platform 3"]);
+  assert(board([], {}, 30, 40).len() == 0);
+}

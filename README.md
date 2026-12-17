@@ -76,6 +76,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Patterns](examples/patterns.goo) | `goo run examples/patterns.goo` | Read events until a marker and skip missing measurements |
 | [Routes](examples/routes.goo) | `goo run examples/routes.goo` | Match path segments and capture the folders between a prefix and file name |
 | [Locate](examples/locate.goo) | `goo run examples/locate.goo` | Use a [loop expression](docs/language.md#loop-expressions) to find an ID or its insertion point in a sorted list |
+| [Departures](examples/departures.goo) | `goo run examples/departures.goo` | Filter a train board by time and assigned platform using [condition chains](docs/language.md#condition-chains) |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
 | [Settings](examples/settings.goo) | `goo run examples/settings.goo` | Search settings in priority order, skipping blank values |
 | [History](examples/history.goo) | `goo run examples/history.goo` | Use [named arguments](docs/language.md#named-arguments) and [defaults](docs/language.md#default-parameters) to page through recent edits |

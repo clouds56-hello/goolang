@@ -147,8 +147,9 @@ fn permuting_declarations_preserves_every_artifact() {
     "type Maybe<T> = T | None;",
     "type Checked<T> = Result<T, str>;",
     "pub fn lookup_pair(label: str) -> Checked<Pair<int>> {
-      if let Option::Some(n) = inventory().get(label) {
-        Checked::Ok((n, n + 1))
+      if label.len() > 0 && let Option::Some(n) = inventory().get(label)
+        && let [a, b] = [n, n + 1] {
+        Checked::Ok((a, b))
       } else {
         Checked::Err(label)
       }
@@ -161,7 +162,7 @@ fn permuting_declarations_preserves_every_artifact() {
       let pairs = inventory().items();
       let mut total = 0n;
       let mut i = 0;
-      while let Option::Some((_, count)) = pairs.get(i) {
+      while i < BASE && let Option::Some((_, count)) = pairs.get(i) && count >= 0 {
         i += 1;
         total += count;
       }
@@ -176,7 +177,9 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn same_reading(a: Reading, b: Reading) -> bool { a == b }",
     "pub fn same_numbers(xs: [i32]) -> bool { xs == multiples() && xs != [] }",
     r#"pub fn multiples() -> [i32] { [i * BASE for i in 0..total() if even(i)] }"#,
-    r#"pub fn names() -> dict<str, int> { {k: n for (k, n) in inventory().items() if n > 0} }"#,
+    r#"pub fn names() -> dict<str, int> {
+      {k: n for k in inventory().keys() if let Option::Some(n) = inventory().get(k) && n > 0}
+    }"#,
     r#"pub fn residues() -> set<i32> { {n % BASE for n in multiples()} }"#,
     r#"pub const BANNER: str = f"{LABEL!r} {BASE + 1}";"#,
     r#"pub fn summary() -> str { f"{BANNER} {{total={total()}}}" }"#,

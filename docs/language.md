@@ -506,6 +506,38 @@ Use `let Option::Some(item) = items.get(i) else { return; };` to keep `item` in 
 
 In `let n: int = value else { continue; };` the colon tests a union member, just as it does in `if let`. Without `else` it supplies the expected type of the initializer. The [readings example](../examples/patterns.goo) skips missing measurements this way. The [early exit guide](../rfcs/0026-let-else.md) shows nested tuple patterns and a fallback return.
 
+### Condition chains
+
+Use `&&` to check each step of a lookup in order. Each `let` can use names from earlier matches. The first failed pattern or false test selects the same alternative.
+
+```rust
+fn main() {
+  let shelves = {"tea": [3, 5], "cup": [1], "cake": [0, 8]};
+  for name in ["tea", "cup", "cake", "pear"] {
+    if let Option::Some(row) = shelves.get(name)
+      && let [stock, price] = row
+      && stock > 0 {
+      println(name, stock * price);
+    } else {
+      println(name, "unavailable");
+    }
+  }
+}
+```
+
+```text
+tea 15
+cup unavailable
+cake unavailable
+pear unavailable
+```
+
+Here `cup` has a short row, `cake` has no stock and `pear` has no row. Each takes the same `else`. The names `row`, `stock` and `price` are local to later tests and the successful block. A later pattern can shadow a name. An immutable union checked with `is` also keeps its narrower type through the rest of a successful chain. A failure can come from any step, so the alternative keeps the original types.
+
+In `while`, failure ends the loop. Each iteration starts again at the first test with fresh bindings. The [departures example](../examples/departures.goo) stops at the end of a time window. In [comprehensions](#comprehensions), failure skips a row, as in `[a for row in rows if let [a, b] = row && a < b]`.
+
+Use parentheses around a disjunction or pipeline within a chain. Write `if let [x] = row && (x == 1 || x == 3)` so both comparisons have an `x`. For compatibility, `if let false = a && b` still matches the result of `a && b`. To require that `a` is false and `b` is true, write `if !a && b`. See [RFC 0070](../rfcs/0070-condition-chains.md).
+
 ## Unions and overloads
 
 A union stores a tag and one value. If exactly one member fits a literal or constructor, that member supplies its context. For example, `let pending: Option<int> | None = Option::None;` selects `Option<int>`, and `let pages: [bytearray] | None = [b"goo"];` gives each byte literal an editable buffer type. When more than one member fits, use a value with a clear type or explicit arguments such as `Option::<int>::None`. The [union context guide](../rfcs/0028-union-context.md) covers nested literals, aliases, callbacks and empty braces.

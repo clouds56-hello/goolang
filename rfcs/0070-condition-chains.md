@@ -1,6 +1,6 @@
 # RFC 0070 · Chains of conditional bindings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Conditional bindings](0017-conditional-bindings.md), [comprehensions](0023-comprehensions.md), [list patterns](0038-list-patterns.md), [union dispatch](0007-union-dispatch.md)
 
@@ -56,6 +56,10 @@ Nested branches can express the same tests. Copying an alternative into every fa
 Keep ordinary boolean expressions and their operator precedence. Preserve a single binding with a piped subject. A standalone boolean literal pattern on a compound boolean expression keeps matching the whole expression, including `if let false = a && b`. Use `if !a && b` to test the two facts separately. Parentheses around a subject keep its operators together. No new keywords, package order dependencies or target interfaces.
 
 The Rust syntax API represents the tests of `ExprKind::If` and `StmtKind::While` as a boxed slice of `Condition`. Clients that inspected one condition should iterate this slice in evaluation order. The parser always produces at least one test. Comprehension guards already use a sequence.
+
+## Decision and evidence
+
+The [control flow checker](../src/check/control.rs) uses a shared success flag for `if` and early exits for loops. The [execution suite](../tests/conformance/condition_chains.rs) exercises chained tests and earlier Boolean and pipeline syntax. The [pattern tests](../tests/patterns.rs) count one fallback in a chain of 48 bindings. The [host fixture](../tests/fixtures/condition_chains.goo) records the operands evaluated before each short circuit. See [departures](../examples/departures.goo) for a loop with a time limit and optional platform assignments.
 
 ## Verification
 

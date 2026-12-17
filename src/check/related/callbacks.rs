@@ -75,8 +75,8 @@ impl Preview<'_, '_, '_> {
           .0,
       ),
       E::If(cond, yes, Some(no)) => {
-        let visible = match cond {
-          Condition::Bool(e) if !matches!(e.value, E::Is(..)) => scope,
+        let visible = match cond.as_ref() {
+          [Condition::Bool(e)] if !matches!(e.value, E::Is(..)) => scope,
           _ => None,
         };
         Some(

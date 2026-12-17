@@ -735,3 +735,6 @@ mod padding;
 
 #[path = "conformance/expandtabs.rs"]
 mod expandtabs;
+
+#[path = "conformance/condition_chains.rs"]
+mod condition_chains;

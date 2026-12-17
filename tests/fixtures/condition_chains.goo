@@ -1,0 +1,34 @@
+fn pick(n: i32) -> Option<i32> {
+  if n % 3 == 0 { Option::None } else { Option::Some(n) }
+}
+
+// Each bit identifies an operand that ran. The low part is its result.
+pub fn trace(x: i32, y: i32, z: i32) -> i32 {
+  let mut seen = 0;
+  let value = if x >= -4
+    && let Option::Some(n) = pick({ seen += 1; x })
+    && { seen += 2; n <= 10 }
+    && let Option::Some(n) = pick({ seen += 4; n + y })
+    && { seen += 8; n >= z } {
+    n
+  } else if let Option::Some(n) = pick({ seen += 16; z })
+    && { seen += 32; n > 0 } {
+    -n
+  } else {
+    0
+  };
+  seen * 256 + value + 128
+}
+
+pub fn keep(n: i32) -> () => i32 {
+  let rows = [[n, 1], [n, 2], [n]];
+  if n >= 0
+    && let Option::Some(row) = rows.get(n % 3)
+    && let [x, y] = row {
+    () => x * 3 + y
+  } else {
+    () => n
+  }
+}
+
+pub fn read(f: () => i32) -> i32 { f() }

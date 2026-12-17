@@ -4043,3 +4043,96 @@ fn constant_expandtabs_checks_skipped_types_and_live_limits() {
     );
   }
 }
+
+#[test]
+fn condition_chains_validate_each_pattern_and_keep_names_local() {
+  for (body, message) in [
+    (
+      "if true && let n = 2 { println(n); }",
+      "this pattern always matches",
+    ),
+    (
+      "if let [n] = [1] && let _ = n {}",
+      "this pattern always matches",
+    ),
+    ("if false && let [a] = [bad] {}", "unknown name `bad`"),
+    (
+      "if true && let [x] = [1] && x {}",
+      "expected bool, found i32",
+    ),
+    (
+      "if let [x] = [1] && 3 && x > 0 {}",
+      "expected bool, found i32",
+    ),
+    (
+      "if let [x] = [1] && x > 0 { } else { println(x); }",
+      "unknown name `x`",
+    ),
+    (
+      "if let [x] = [1] && x > 0 {} println(x);",
+      "unknown name `x`",
+    ),
+    ("if x > 0 && let [x] = [1] {}", "unknown name `x`"),
+    ("if let [x] = [1] && let [y] = [y] {}", "unknown name `y`"),
+    (
+      "if let [x] = [1] && let [n, n] = [x, x] {}",
+      "duplicate pattern binding `n`",
+    ),
+    (
+      "while let [x] = [1] && x > 0 { break; } println(x);",
+      "unknown name `x`",
+    ),
+    (
+      "let ns = [n for row in [[1]] if let [n] = row && n > 0]; println(n);",
+      "unknown name `n`",
+    ),
+    (
+      "if let [x] = [1] && { x += 1; true } {}",
+      "cannot assign to immutable `x`",
+    ),
+    (
+      "if true && let [s] = \"abc\" {}",
+      "expected a list, found str",
+    ),
+    (
+      "if let [x] = [1] || x > 1 {}",
+      "conditional bindings join tests with `&&`",
+    ),
+    (
+      "if true || let [x] = [1] {}",
+      "a conditional binding must start a test or follow `&&`",
+    ),
+    (
+      "if true || false && let [x] = [1] {}",
+      "a conditional binding must start a test or follow `&&`",
+    ),
+    (
+      "if (let [x] = [1]) && x > 0 {}",
+      "a conditional binding must start a test or follow `&&`",
+    ),
+    (
+      "let b = true && let [x] = [1];",
+      "a conditional binding must start a test or follow `&&`",
+    ),
+    (
+      "if let [x] = [1] && let [y] = [x] || y > 0 {}",
+      "conditional bindings join tests with `&&`",
+    ),
+    (
+      "if true && let [x] = [1] |> f() {}",
+      "conditional bindings join tests with `&&`",
+    ),
+    ("if true && let [x] [1] {}", "expected `=`"),
+    ("if true && let [x] = [1] { x }", "expected (), found i32"),
+    (
+      "if let [x] = [1] && true { \"a\" } else { x }",
+      "expected (), found str",
+    ),
+    (
+      "if let [x] = [1] && x is str {}",
+      "the left operand of `is` must be a union",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
