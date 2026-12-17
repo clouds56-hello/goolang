@@ -6778,21 +6778,157 @@ fn literal_selection_does_not_search_siblings_or_skip_overloads() {
       "unknown name `unknown`",
     ),
   ] {
-    let mut pkg = Package::single(format!("fn main() {{ {body} }}"));
-    pkg.sources.push(Source {
-      path: "names.goo".into(),
-      text: r#"multi fn label(x: i32) -> str { str(x) }
-        multi fn label(b: bool) -> str { "flag" }"#
-        .into(),
-    });
-    for _ in 0..2 {
-      let err = pkg.check().unwrap_err();
-      assert!(
-        err.message.contains(message),
-        "{body}\n{}",
-        pkg.render(&err)
-      );
-      pkg.sources.reverse();
-    }
+    assert_label_error_in_both_file_orders(body, message);
+  }
+}
+
+#[test]
+fn dictionary_lookup_preserves_fixed_entries_and_checks_missing_types() {
+  for (body, message) in [
+    (
+      r#"let x: bytearray = dict::fromkeys("a", b"raw").get("a", 1);"#,
+      "expected bytearray, found i32",
+    ),
+    (
+      r#"let raw = b"raw"; let x: bytearray = dict::fromkeys("a", raw)["a"];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let saved = {"a": b"raw"}; let x: Option<bytearray> = get(saved, "a");"#,
+      "expected Option<bytearray>, found Option<bytes>",
+    ),
+    (
+      r#"let saved = {"a": b"raw"}; let x: bytearray = saved.get("a", b"none");"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let d = {"a": b"old"}; let x: bytearray = dict(dict(d))["a"];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let x: bytearray = dict::<str, bytes>::fromkeys("a", b"raw")["a"];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let x: [int] = dict::fromkeys([false], [true])[false];"#,
+      "expected [int], found [bool]",
+    ),
+    (
+      r#"let value: int = dict::fromkeys("a", 1)[true];"#,
+      "expected str, found bool",
+    ),
+    (
+      r#"let v: int = dict::fromkeys([], 1)[[4]];"#,
+      "[i32] is not an orderable scalar key",
+    ),
+    (
+      r#"let v: [int] = dict()[1j];"#,
+      "complex is not an orderable scalar key",
+    ),
+    (
+      r#"let v: int = {}[bytearray()];"#,
+      "bytearray is not an orderable scalar key",
+    ),
+    (
+      r#"let x = dict()["a"];"#,
+      "cannot infer the type of empty dict()",
+    ),
+    (
+      r#"let x = {}["a"];"#,
+      "cannot infer the value type of an empty dictionary",
+    ),
+    (
+      r#"let x: [int] = dict::fromkeys("a", [])[unknown];"#,
+      "unknown name `unknown`",
+    ),
+    (
+      r#"let x: bytearray = dict(dict::<str, bytes>::fromkeys("a", b"raw"))["a"];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let x: int = dict([(1, 2), (true, 3)])[true];"#,
+      "expected i32, found bool",
+    ),
+    (
+      r#"let x: int = dict::fromkeys("a", 1).get(0, 1);"#,
+      "expected str, found i32",
+    ),
+    (
+      r#"let x: Option<[int]> | Option<[str]> = dict::fromkeys("a", []).get("a");"#,
+      "cannot infer the element type of an empty list",
+    ),
+    (
+      r#"let x: int = dict::<str, i32>::fromkeys("a", 3)["a"];"#,
+      "expected int, found i32",
+    ),
+    (
+      r#"let x: i32 | str = {"a": 1}.get("a", "other");"#,
+      "expected i32, found str",
+    ),
+    (
+      r#"let x: int = dict([("a", 1, 2)])["a"];"#,
+      "dict entries must have exactly two elements",
+    ),
+    (
+      r#"let x: int = dict([1])["a"];"#,
+      "dict requires a list of key-value pairs",
+    ),
+    (
+      r#"let dict = (rows: [(str, bytes)]) => { "a": rows[0].1 }; let x: bytearray = dict([("a", b"raw")])["a"];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let get = (d: dict<str, bytes>, k: str) => d[k]; let x: bytearray = {"a": b"raw"}.get("a");"#,
+      "expected bytearray, found bytes",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn dictionary_lookup_uses_only_the_visible_callback_group() {
+  for (body, message) in [
+    (
+      r#"let f: (i32) => str = dict::fromkeys("a", label)["a"];"#,
+      "unknown name `label`",
+    ),
+    (
+      r#"let f: (i32) => str = dict().get("a", label);"#,
+      "unknown name `label`",
+    ),
+    (
+      r#"use names::label; let f: (str) => str = dict().get("a", label);"#,
+      "no matching reference",
+    ),
+    (
+      r#"use names::label; let f: (i32) => str = {"a": label}.get("a", false);"#,
+      "expected (i32) => str, found bool",
+    ),
+    (
+      r#"let label = false; let f: (i32) => str = dict([("a", label)])["a"];"#,
+      "expected (i32) => str, found bool",
+    ),
+  ] {
+    assert_label_error_in_both_file_orders(body, message);
+  }
+}
+
+fn assert_label_error_in_both_file_orders(body: &str, message: &str) {
+  let mut pkg = Package::single(format!("fn main() {{ {body} }}"));
+  pkg.sources.push(Source {
+    path: "names.goo".into(),
+    text: r#"multi fn label(x: i32) -> str { str(x) }
+      multi fn label(b: bool) -> str { "flag" }"#
+      .into(),
+  });
+  for _ in 0..2 {
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}\n{}",
+      pkg.render(&err)
+    );
+    pkg.sources.reverse();
   }
 }

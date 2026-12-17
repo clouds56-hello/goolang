@@ -46,8 +46,18 @@ impl<'e> Argument<'e> {
   }
 
   fn infer(&mut self, b: &mut Builder<'_, '_>, slot: &mut Ty) -> Result<()> {
+    self.infer_with(b, slot, None)
+  }
+
+  fn infer_with(
+    &mut self,
+    b: &mut Builder<'_, '_>,
+    slot: &mut Ty,
+    context: Option<Hint<'_>>,
+  ) -> Result<()> {
     if !related::usable_hint(slot) {
-      let saved = b.region(|b| b.expr_at(self.expr, Hint::data(slot), false))?;
+      let hint = context.unwrap_or_else(|| Hint::data(slot));
+      let saved = b.region(|b| b.expr_at(self.expr, hint, false))?;
       *slot = saved.1.ty.clone();
       self.saved = Some(saved);
     }

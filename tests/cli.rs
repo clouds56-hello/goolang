@@ -170,6 +170,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "temperatures.goo",
+    "-5.0 °C, 0.0 °C, 20.0 °C\n23.0 °F, 32.0 °F, 68.0 °F\n268.15 K, 273.15 K, 293.15 K\n",
+  );
+  both(
+    &root,
     "tally.goo",
     concat!(
       "Mina       1\n",
@@ -688,6 +693,7 @@ fn library_and_rfc_tests() {
     ("stamps.goo", 2),
     ("stops.goo", 2),
     ("tally.goo", 2),
+    ("temperatures.goo", 2),
     ("tides.goo", 2),
     ("traffic.goo", 2),
     ("trail", 1),
@@ -729,6 +735,7 @@ fn readme_and_language_guide_examples() {
     "true\ntrue\nfalse\n",
     "[] [\"Jo\"]\n{1, 2} {1, 2} true\n",
     "[3, 0, 7] 12 Wed\n[] [[], []]\n",
+    "[12] Option::None Full\n",
     "0 -1\nOption::None 2\nPier End\n",
     concat!(
       "[(3, \"Review\"), (2, \"Sketch\")]\n",

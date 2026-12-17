@@ -1,0 +1,28 @@
+type Read = (i32) => i32;
+
+struct Gate { label: bytearray, n: i32 }
+
+impl Gate {
+  multi fn read(self, index: i32) -> i32 { self.n + self.label[index] }
+  multi fn read(self, suffix: str) -> str { self.label.decode() + suffix }
+}
+
+fn gate(i: i32) -> Gate {
+  Gate { label: if i < 0 { b"zz" } else { b"AB" }, n: i }
+}
+
+pub fn choose(n: i32, k: i32) -> Read {
+  dict([(i, gate(i).read) for i in range(n)]).get(k, gate(-1).read)
+}
+
+pub fn share(n: i32, k: i32) -> Read {
+  dict::fromkeys(range(n), gate(n).read)[k]
+}
+
+pub fn recall(f: Read, index: i32) -> i32 { f(index) }
+
+pub fn tag(i: i32) -> bytearray {
+  let mut name: bytearray = {0: b"tag"}.get(i, b"box");
+  name[0] -= 32;
+  name
+}

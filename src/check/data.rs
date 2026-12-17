@@ -81,7 +81,7 @@ impl<'p> Builder<'p, '_> {
   ) -> Result<Reg> {
     let ty = substitute(field_ty, definition, expr.span)?
       .ok_or_else(|| expr.span.error("unresolved field arguments"))?;
-    Ok(self.constructor_value(expr, &ty, bindings, None)?.reg)
+    Ok(self.constructor_value(expr, &ty, bindings, None, None)?.reg)
   }
 
   pub(super) fn constructor_value(
@@ -90,12 +90,17 @@ impl<'p> Builder<'p, '_> {
     ty: &Ty,
     bindings: &mut Substitution,
     update: Option<&Ident>,
+    selected: Option<Hint<'_>>,
   ) -> Result<Value> {
     let hint = substitute(ty, bindings, expr.span)?;
     if let Some(hint) = &hint {
       hint.validate(false, expr.span)?;
     }
-    let value = self.expr(expr, hint.as_ref())?;
+    let value = self.literal_item(
+      expr,
+      Hint::Value(hint.as_ref()),
+      selected.filter(|_| hint.is_none()),
+    )?;
     if value.ty != Ty::Never && hint.is_none() && !infer(ty, &value.ty, bindings) {
       if let Some(name) = update {
         return Err(
@@ -225,7 +230,7 @@ impl<'p> Builder<'p, '_> {
     }
     if let Some(base) = base {
       // The base runs after every written field, even if no field is inherited.
-      let original = self.constructor_value(base, ty, &mut bound, Some(name))?;
+      let original = self.constructor_value(base, ty, &mut bound, Some(name), None)?;
       if original.ty == Ty::Never || fields.is_empty() {
         return Ok(original);
       }
@@ -320,7 +325,7 @@ impl<'p> Builder<'p, '_> {
   ) -> Result<Value> {
     let value = if types.is_empty()
       && let Ok(index) = name.value.parse::<usize>()
-      && let Some(selection) = hint.selection(base, Selector::Field(index))
+      && let Some(selection) = hint.selection(self, base, Selector::Field(index))
     {
       self.expr_at(base, selection, false)?
     } else if let Some(shape @ Ty::Tuple(_)) = text::part_shape(base, hint.known())

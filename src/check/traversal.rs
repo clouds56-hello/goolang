@@ -225,15 +225,27 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<Value> {
     let expected = context.known();
-    let hint = expected.and_then(|ty| related::Preview::new(self).indexed_element(base, ty));
-    let input = if let Some(selection) = context.selection(base, Selector::Index) {
-      Input::Value(self.expr_at(base, selection, false)?)
-    } else if hint.is_none()
-      && let Some(shape @ Ty::List(_)) = text::part_shape(base, expected)
+    if expected.is_none()
+      && matches!(&base.value, ExprKind::Block(block) if block.stmts.is_empty() && block.tail.is_none())
     {
+      return Err(
+        base
+          .span
+          .error("cannot infer the value type of an empty dictionary")
+          .help("Annotate the lookup result or give the dictionary a type."),
+      );
+    }
+    let hint = related::Preview::new(self).indexed_source(base, context);
+    let input = if let Some(Ty::Dict(key, item)) = hint {
+      return self.dictionary_index(base, index, *key, *item, span);
+    } else if let Some(selection) = context.selection(self, base, Selector::Index) {
+      Input::Value(self.expr_at(base, selection, false)?)
+    } else if let Some(Ty::List(elem)) = hint {
+      self.input(base, Some(&elem))?
+    } else if let Some(shape @ Ty::List(_)) = text::part_shape(base, expected) {
       Input::Value(self.expr_at(base, Hint::Shape(&shape), false)?)
     } else {
-      self.input(base, hint.as_ref())?
+      self.input(base, None)?
     };
     let value = match input {
       Input::Rows(rows) => {

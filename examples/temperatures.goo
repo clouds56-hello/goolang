@@ -1,0 +1,27 @@
+// Readings arrive in Celsius. Select one formatter for the whole batch.
+fn display(samples: [float], scale: str) -> str {
+  let readings = samples.map({
+    "F": c => f"{c * 1.8 + 32.0:.1f} °F",
+    "K": c => f"{c + 273.15:.2f} K",
+  }.get(scale, c => f"{c:.1f} °C"));
+  ", ".join(readings)
+}
+
+fn main() {
+  let weather = [-5.0, 0.0, 20.0];
+  for scale in ["C", "F", "K"] {
+    println(weather.display(scale));
+  }
+}
+
+#[test]
+fn ice_and_steam() {
+  assert(display([0.0, 100.0], "F") == "32.0 °F, 212.0 °F");
+  assert(display([0.0, 100.0], "K") == "273.15 K, 373.15 K");
+}
+
+#[test]
+fn an_unknown_scale_keeps_celsius() {
+  assert(display([-40.0, 0.0], "other") == "-40.0 °C, 0.0 °C");
+  assert(display([], "F") == "");
+}

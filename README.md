@@ -123,6 +123,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Vote tally](examples/tally.goo) | `goo run examples/tally.goo` | [Count each first write-in from zero](docs/language.md#lookup-with-a-fallback) and preserve ballot order |
 | [Pickup](examples/pickup.goo) | `goo run examples/pickup.goo` | [Merge dispatch sheets and compare sets](docs/language.md#combining-sets-and-dictionaries) to find orders that still need a van |
 | [Rehearsal](examples/rehearsal.goo) | `goo run examples/rehearsal.goo` | [Check set relationships](docs/language.md#testing-set-relationships) to find a studio with the right equipment and open hours |
+| [Temperatures](examples/temperatures.goo) | `goo run examples/temperatures.goo` | [Look up a formatter](docs/language.md#dictionary-lookup-types) for a batch of readings in Celsius, Fahrenheit or kelvin |
 | [Rainfall](examples/rainfall.goo) | `goo run examples/rainfall.goo` | [Use dictionary columns](docs/language.md#dictionary-projections) to total readings and find the wettest day after a correction |
 | [Mailroom](examples/mailroom.goo) | `goo run examples/mailroom.goo` | [Start one tray per room](docs/language.md#building-a-dictionary-from-keys) and deliver letters in route order |
 | [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count names in a dictionary and find missing names with a set |

@@ -415,6 +415,28 @@ To look for an entry, write `("Mon", 3) in rain.items()` or `rain.items().contai
 
 See [RFC 0091](../rfcs/0091-dictionary-projections.md) and the [rainfall report](../examples/rainfall.goo). Run `goo run examples/rainfall.goo` to see how a correction changes the wettest day.
 
+### Dictionary lookup types
+
+A lookup can supply missing types to a dictionary as you build it. The key and the result play different roles.
+
+```rust
+fn main() {
+  let seats: [int] = dict::fromkeys(["A", "B"], [])["A"];
+  let other: Option<[int]> = get(dict::fromkeys([], []), "C");
+  let mut sign: bytearray = {"A": b"open"}.get("B", b"full");
+  sign[0] = 70;
+  println(seats.append(12), other, sign.decode());
+}
+```
+
+This prints `[12] Option::None Full`. The type of `seats` tells the compiler what goes in the empty list. In the second line, `"C"` supplies the key type and `Option<[int]>` supplies the value type `[int]`. On the last lookup both byte literals become editable arrays.
+
+- Use `d[key]` or `d.get(key, fallback)` when the expected type is the value type. For `d.get(key)`, the expected type is `Option<V>`. If `V` itself includes `None`, a stored `None` yields `Option::Some(None)` and a missing key yields `Option::None`.
+- An earlier binding keeps its type. Given `let names = {"A": b"open"};`, the expression `names["A"]` still gives you `bytes`. To edit a copy, use `bytearray(names["A"])`.
+- A lookup can select a callback. In the [temperature example](../examples/temperatures.goo), `samples.map` gives the callback its `float` parameter. The dictionary supplies a formatter for each supported scale, with Celsius as the fallback. Only [visible names](#uniform-calls) can supply a function.
+
+See [RFC 0107](../rfcs/0107-dictionary-lookups.md) for the type rules.
+
 ### Lookup with a fallback
 
 ```rust

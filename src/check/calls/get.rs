@@ -4,7 +4,60 @@
 use super::*;
 
 impl Builder<'_, '_> {
-  pub(super) fn get_call(&mut self, call: &Call<'_>, expected: Option<&Ty>) -> Result<Value> {
+  // In a block or branch the shape can supply a complete type to an
+  // empty result. Where keys are already typed, only constrain values.
+  pub(in crate::check) fn lookup_shape<'t>(&self, expr: &Expr, ty: &'t Ty) -> Hint<'t> {
+    use ExprKind as E;
+    let Ty::Dict(_, value) = ty else {
+      unreachable!()
+    };
+    match &expr.value {
+      E::Block(block) if block.tail.is_some() => Hint::Shape(ty),
+      E::If(..) | E::Loop(..) | E::Match(..) => Hint::Shape(ty),
+      _ if self.dictionary_literal(expr) => {
+        match related::Preview::new(self).collection_shape(expr) {
+          Some(Ty::Dict(k, _)) if related::usable_hint(&k) => Hint::Column(Column::Value, value),
+          _ => Hint::Value(Some(ty)),
+        }
+      }
+      _ => Hint::Value(Some(ty)),
+    }
+  }
+
+  // A computed initializer can have a result invisible to preview.
+  // Check the key source with just the type of the lookup argument.
+  fn with_lookup_key(&mut self, source: &Expr, key: &mut Argument<'_>) -> Result<Value> {
+    let mut ty = Ty::Never;
+    key.infer(self, &mut ty)?;
+    ty.key_kind(key.expr.span)?;
+    self.expr_at(source, Hint::Column(Column::Key, &ty), false)
+  }
+
+  pub(in crate::check) fn dictionary_index(
+    &mut self,
+    source: &Expr,
+    index: &Expr,
+    mut key_type: Ty,
+    item: Ty,
+    span: Span,
+  ) -> Result<Value> {
+    let mut key = Argument::new(index);
+    let data = if key_type == Ty::Never && !related::usable_hint(&item) {
+      self.with_lookup_key(source, &mut key)?
+    } else {
+      key.infer(self, &mut key_type)?;
+      key_type.key_kind(index.span)?;
+      let ty = Ty::dict(key_type, item);
+      self.expr_at(source, Hint::Shape(&ty), false)?
+    };
+    let key = key.read(self, data.ty.key_hint())?;
+    if data.ty == Ty::Never || key.ty == Ty::Never {
+      return Ok(Value::never());
+    }
+    self.lookup(data, key, ReadMode::Required, span)
+  }
+
+  pub(super) fn get_call(&mut self, call: &Call<'_>, context: Hint<'_>) -> Result<Value> {
     let Call {
       name,
       prefix,
@@ -20,7 +73,8 @@ impl Builder<'_, '_> {
     let resolved = if call.member {
       let input = self.input(first, None)?;
       if let Input::Value(base) = &input
-        && let Some(result) = self.member_call(base, prefix, name, written, expected, span)?
+        && let Some(result) =
+          self.member_call(base, prefix, name, written, context.known(), span)?
       {
         return Ok(result);
       }
@@ -35,7 +89,7 @@ impl Builder<'_, '_> {
     let mut fallback = args.get(1).map(Argument::new);
     let input = match resolved {
       Some(input) => input,
-      None => self.get_input(first, &mut key, fallback.as_mut(), expected)?,
+      None => self.get_input(first, &mut key, fallback.as_mut(), context)?,
     };
     self.get_item(input, key, fallback, span)
   }
@@ -45,18 +99,46 @@ impl Builder<'_, '_> {
     first: &Expr,
     key: &mut Argument<'_>,
     fallback: Option<&mut Argument<'_>>,
-    expected: Option<&Ty>,
+    context: Hint<'_>,
   ) -> Result<Input> {
-    let hint = if fallback.is_some() {
-      expected
-    } else {
-      context::iterable_element(expected, true)
-    };
     use related::LookupContext;
-    let mut shape = match related::Preview::new(self).lookup_context(first, hint) {
+    let optional = fallback.is_none();
+    let item = if optional {
+      Hint::Value(context::iterable_element(context.known(), true))
+    } else {
+      context
+    };
+    let hint = item.known();
+    let lookup = related::Preview::new(self).lookup_context(
+      first,
+      hint,
+      fallback.as_ref().map(|arg| arg.expr),
+    );
+    if matches!(lookup, LookupContext::Independent | LookupContext::Sequence)
+      && matches!(item, Hint::Value(Some(_)) | Hint::Callback(..))
+      && self.dictionary_literal(first)
+    {
+      let input = if optional && let Some(ty @ Ty::Union(_)) = hint {
+        Hint::Column(Column::Value, ty)
+      } else {
+        Hint::Select(Selector::Index, &item)
+      };
+      return self.expr_at(first, input, false).map(Input::Value);
+    }
+    let mut shape = match lookup {
       LookupContext::Independent => return self.input(first, None),
       LookupContext::Sequence => return self.input(first, hint),
+      LookupContext::Key => return self.with_lookup_key(first, key).map(Input::Value),
+      LookupContext::Values(ty) => {
+        return self
+          .expr_at(first, Hint::Shape(&ty), false)
+          .map(Input::Value);
+      }
       LookupContext::Incomplete(ty) => ty,
+    };
+    let callback = match (&shape, context) {
+      (Ty::Dict(..), Hint::Callback(..)) => Some(context),
+      _ => None,
     };
     let item = match &mut shape {
       Ty::Dict(k, v) => {
@@ -70,7 +152,8 @@ impl Builder<'_, '_> {
       _ => unreachable!(),
     };
     if let Some(other) = fallback {
-      other.infer(self, item)?;
+      let hint = callback.and_then(|hint| hint.for_item(self, other.expr));
+      other.infer_with(self, item, hint)?;
     }
     if !related::usable_hint(&shape) {
       return self.input(first, hint);

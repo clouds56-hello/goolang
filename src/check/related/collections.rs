@@ -27,23 +27,106 @@ impl Preview<'_, '_, '_> {
       .or_else(|| self.receiver_in(source, scope))
   }
 
-  // Indexing an incomplete list result can supply its missing component.
-  // A known width, key type or method result must retain its own type.
-  pub(in crate::check) fn indexed_element(&mut self, source: &Expr, expected: &Ty) -> Option<Ty> {
-    if !matches!(
-      source.value,
-      ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Slice(..)
-    ) {
-      return None;
-    }
-    let Ty::List(mut elem) = self.collection_shape(source)? else {
-      return None;
+  // Keep completed results intact. Only the direct constructors can
+  // select a literal representation from the expected value type.
+  fn dictionary_context(&mut self, source: &Expr, shape: &mut Ty, expected: Option<&Ty>) -> bool {
+    let Ty::Dict(key, value) = shape else {
+      return false;
     };
-    if !incomplete(&elem) {
+    let partial = incomplete(key) || incomplete(value);
+    if let Some(ty) = expected
+      && **value != *ty
+      && !matches!(ty, Ty::Union(ts) if crate::types::fits_union(value, ts))
+    {
+      if !usable_hint(key)
+        || matches!(
+          source.value,
+          ExprKind::Block(_) | ExprKind::If(..) | ExprKind::Match(..) | ExprKind::Loop(..)
+        )
+      {
+        let target = Ty::dict((**key).clone(), ty.clone());
+        if self.shared_input(source, &target) == Some(true) {
+          **value = ty.clone();
+          return true;
+        }
+      }
+      if incomplete(value) {
+        let _ = fill(value, ty.clone(), Evidence::PreferLeft);
+      }
+    }
+    partial
+  }
+
+  // Resolve required indexes without consulting the key unless the
+  // source is already known to be a dictionary with a missing key.
+  pub(in crate::check) fn indexed_source(
+    &mut self,
+    source: &Expr,
+    context: Hint<'_>,
+  ) -> Option<Ty> {
+    use ExprKind as E;
+    let expected = context.known();
+    let sequence = matches!(source.value, E::Call(..) | E::NamedCall(..) | E::Slice(..));
+    let projection = matches!(source.value, E::Index(..))
+      || matches!(&source.value, E::Field(_, name) if name.value.parse::<usize>().is_ok());
+    if !sequence
+      && !projection
+      && !matches!(
+        source.value,
+        E::Block(_) | E::If(..) | E::Match(..) | E::Loop(..)
+      )
+    {
       return None;
     }
-    merge(&mut elem, expected.clone())?;
-    self.valid(*elem)
+    let mut ty = self.collection_shape(source)?;
+    if let Ty::List(elem) = &mut ty {
+      if !sequence || !incomplete(elem) {
+        return None;
+      }
+      merge(elem, expected?.clone())?;
+      return self.valid(ty);
+    }
+    // A callback may already have an annotated input and a complete
+    // result. Preserve that independent result before filling any holes.
+    if matches!(ty, Ty::Dict(..))
+      && incomplete(&ty)
+      && let Some(actual @ Ty::Dict(..)) = self.receiver_in(source, Some(&Scope::new()))
+    {
+      ty = actual;
+    }
+    if matches!(&ty, Ty::Dict(key, _) if usable_hint(key))
+      && (projection || self.builder.projects_dictionary(source))
+    {
+      return None;
+    }
+    // A callback consumer such as map may supply just the parameters.
+    // Its return type can come from the initializer even with no keys.
+    if let Ty::Dict(key, item) = &mut ty
+      && **key == Ty::Never
+      && incomplete(item)
+      && let Hint::Callback(params, output) = context
+      && let Some([_, init]) = self.builder.dict_from_keys_args(source)
+    {
+      let inputs = params
+        .iter()
+        .map(Option::as_ref)
+        .collect::<Option<Vec<_>>>()?;
+      if let Some(result) = output
+        .cloned()
+        .or_else(|| self.callback_with_inputs(init, &inputs, &Scope::new()))
+      {
+        **item = Ty::function(inputs.into_iter().cloned().collect(), result);
+      }
+    }
+    if self.dictionary_context(source, &mut ty, expected)
+      && let Ty::Dict(key, value) = &ty
+      && (**key == Ty::Never || usable_hint(key))
+      && (usable_hint(value) || (**key == Ty::Never && obscured(value)))
+    {
+      Some(ty)
+    } else {
+      None
+    }
   }
 
   // An empty dictionary can take its key from the lookup. Context
@@ -52,15 +135,62 @@ impl Preview<'_, '_, '_> {
     &mut self,
     source: &Expr,
     expected: Option<&Ty>,
+    fallback: Option<&Expr>,
   ) -> LookupContext {
     use LookupContext::*;
-    let Some(mut ty) = self.expr(source, Some(&Scope::new())) else {
+    let scope = Some(&Scope::new());
+    let Some(mut ty) = self.expr(source, scope).or_else(|| {
+      // A pending reference can take a callback type. A call with an
+      // unknown result still owns its type, including its integer width.
+      self.receiver_in(source, scope).filter(
+        |ty| matches!(ty, Ty::Dict(k, _) if **k == Ty::Never || (missing(ty) && !obscured(ty))),
+      )
+    }) else {
       return Sequence;
     };
+    // An independently typed fallback has priority over a sketch.
+    // Inspect a lambda's annotations only if the fallback itself needs
+    // a parameter type, or there is no fallback to complete the value.
+    if expected.is_none()
+      && let Ty::Dict(key, value) = &ty
+      && incomplete(value)
+      && match fallback {
+        None => **key == Ty::Never,
+        Some(expr) => match &expr.value {
+          ExprKind::Lambda(params, _) => params.iter().any(|(_, ty)| ty.is_none()),
+          _ if peers::reference(expr) => self.receiver_in(expr, scope) == Some(Ty::Never),
+          _ => false,
+        },
+      }
+      && let Some(actual @ Ty::Dict(..)) = self.receiver_in(source, scope)
+    {
+      ty = actual;
+    }
+    let partial = incomplete(&ty);
+    // Option<V> fixes the entire payload. Inject a union member before
+    // building the option, including when a literal still has holes.
+    if fallback.is_none()
+      && partial
+      && let Some(payload @ Ty::Union(_)) = expected
+      && let Ty::Dict(key, value) = &mut ty
+      && (self.builder.dictionary_literal(source) || **value == Ty::Never)
+    {
+      **value = payload.clone();
+      return if usable_hint(key) {
+        Values(ty)
+      } else {
+        Incomplete(ty)
+      };
+    }
+    if matches!(&ty, Ty::Dict(k, v) if **k == Ty::Never && obscured(v)) {
+      return Key;
+    }
+    if self.dictionary_context(source, &mut ty, expected) {
+      return if partial { Incomplete(ty) } else { Values(ty) };
+    }
     let item = match &mut ty {
       Ty::List(item) if !incomplete(item) => return Sequence,
       Ty::List(item) => item,
-      Ty::Dict(k, v) if incomplete(k) || incomplete(v) => v,
       Ty::Set(item, _) if incomplete(item) => item,
       _ => return Independent,
     };

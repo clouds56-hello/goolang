@@ -22,6 +22,8 @@ const EVIDENCE_LIMIT: usize = 65_536;
 pub(super) enum LookupContext {
   Independent,
   Sequence,
+  Key,
+  Values(Ty),
   Incomplete(Ty),
 }
 
@@ -81,6 +83,10 @@ const UNRESOLVED: Ty = Ty::Param(usize::MAX);
 
 pub(super) fn hole(ty: &Ty) -> bool {
   *ty == Ty::Never || *ty == UNRESOLVED
+}
+
+fn obscured(ty: &Ty) -> bool {
+  *ty == UNRESOLVED || ty.parts().any(obscured)
 }
 
 pub(super) fn incomplete(ty: &Ty) -> bool {

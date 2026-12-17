@@ -229,9 +229,6 @@ impl Preview<'_, '_, '_> {
         _ => ty.parts().any(|t| unresolved(t, bound)),
       }
     }
-    fn obscured(ty: &Ty) -> bool {
-      *ty == UNRESOLVED || ty.parts().any(obscured)
-    }
     self.charge(formal)?;
     if !unresolved(formal, bound) {
       return Some(());
@@ -351,7 +348,7 @@ impl Preview<'_, '_, '_> {
     }
   }
 
-  fn shared_input(&mut self, arg: &Expr, expected: &Ty) -> Option<bool> {
+  pub(super) fn shared_input(&mut self, arg: &Expr, expected: &Ty) -> Option<bool> {
     let scope = Scope::new();
     let fits = |ty: &Ty| {
       ty == expected || matches!(expected, Ty::Union(ts) if crate::types::fits_union(ty, ts))

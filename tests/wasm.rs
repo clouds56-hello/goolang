@@ -4344,3 +4344,38 @@ fn selected_closures_retain_only_their_captured_values() {
     );
   }
 }
+
+#[test]
+fn dictionary_lookup_retains_only_the_selected_method_and_its_receiver() {
+  let module = binary(include_str!("fixtures/dictionary_lookups.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const small = api.choose(1, 0)
+      api.goo_collect()
+      const live = api.goo_live()
+      assert(live > 0)
+      const hit = api.choose(16000, 12345)
+      const miss = api.choose(16000, -1)
+      const shared = api.share(16000, 17)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 4 * live)
+      assert.equal(api.recall(hit, 0), 12345 + 65)
+      assert.equal(api.recall(miss, 0), 121)
+      assert.equal(api.recall(shared, 1), 16000 + 66)
+      for (const f of [small, miss, shared]) api.goo_release(f)
+      api.goo_collect()
+      assert.equal(api.goo_live(), live)
+      assert.equal(api.recall(hit, 1), 12345 + 66)
+      api.goo_release(hit)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

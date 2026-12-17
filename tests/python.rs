@@ -2753,3 +2753,26 @@ for which in [b"", b"\0\xff", bytes(range(256))]:
 "#,
   );
 }
+
+#[test]
+fn dictionary_lookup_callbacks_and_buffers_survive_collection() {
+  check_import(
+    include_str!("fixtures/dictionary_lookups.goo"),
+    r#"
+import gc
+
+hit = m.choose(16000, 12345)
+miss = m.choose(16000, -1)
+shared = m.share(16000, 17)
+gc.collect()
+assert [m.recall(f, 0) for f in (hit, miss, shared)] == [12345 + 65, 121, 16000 + 65]
+assert m.recall(hit, 1) == 12345 + 66
+for i, expected in [(0, b"Tag"), (1, b"Box")]:
+  a = m.tag(i)
+  assert type(a) is bytearray and a == expected
+  a[0] = 33
+  gc.collect()
+  assert m.tag(i) == expected
+"#,
+  );
+}

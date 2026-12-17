@@ -17,10 +17,11 @@ pub(super) enum Selector {
 }
 
 impl Selector {
-  fn applies_to(self, expr: &Expr) -> bool {
+  fn applies_to(self, builder: &Builder<'_, '_>, expr: &Expr) -> bool {
     use ExprKind as E;
     match &expr.value {
       E::Index(..) => true,
+      E::Call(..) => self == Self::Index && builder.projects_dictionary(expr),
       E::Field(_, name) => name.value.parse::<usize>().is_ok(),
       E::Tuple(fields) => matches!(self, Self::Field(i) if i < fields.len()),
       E::List(_) | E::Dict(_) => self == Self::Index,
@@ -49,6 +50,9 @@ impl<'a> Hint<'a> {
   pub(super) fn known(self) -> Option<&'a Ty> {
     match self {
       Self::Value(ty) => ty,
+      // A dictionary lookup knows both components. Keep them together
+      // through control flow, then let the producing literal type its keys.
+      Self::Shape(ty @ Ty::Dict(..)) => Some(ty),
       _ => None,
     }
   }
@@ -56,7 +60,12 @@ impl<'a> Hint<'a> {
   // Only an immediate literal (or another projection leading to one)
   // may see the consumer of an index or a numeric field. In particular,
   // a list returned by a call keeps the call's own inference rules.
-  pub(super) fn selection(&self, base: &Expr, selector: Selector) -> Option<Hint<'_>> {
+  pub(super) fn selection(
+    &self,
+    builder: &Builder<'_, '_>,
+    base: &Expr,
+    selector: Selector,
+  ) -> Option<Hint<'_>> {
     if !matches!(
       self,
       Self::Value(Some(_)) | Self::Callback(..) | Self::Select(..)
@@ -64,7 +73,7 @@ impl<'a> Hint<'a> {
       return None;
     }
     selector
-      .applies_to(base)
+      .applies_to(builder, base)
       .then_some(Hint::Select(selector, self))
   }
 
@@ -80,8 +89,13 @@ impl<'a> Hint<'a> {
     if wanted != selector {
       return None;
     }
-    match *next {
-      Self::Select(step, _) => step.applies_to(expr).then_some(*next),
+    next.for_item(builder, expr)
+  }
+
+  pub(super) fn for_item(self, builder: &Builder<'_, '_>, expr: &Expr) -> Option<Self> {
+    match self {
+      Self::Shape(Ty::Tuple(_)) if matches!(expr.value, ExprKind::Tuple(_)) => Some(self),
+      Self::Select(step, _) => step.applies_to(builder, expr).then_some(self),
       Self::Value(Some(ty)) => {
         let ty = literal(&expr.value, Some(ty))?;
         related::SharedHints::default()
@@ -90,8 +104,8 @@ impl<'a> Hint<'a> {
       }
       Self::Callback(_, Some(result)) => related::Preview::new(builder)
         .selected_callback(expr, result)
-        .then_some(*next),
-      Self::Callback(_, None) => Some(*next),
+        .then_some(self),
+      Self::Callback(_, None) => Some(self),
       _ => None,
     }
   }

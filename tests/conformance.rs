@@ -679,6 +679,9 @@ mod list_patterns;
 #[path = "conformance/literal_selection.rs"]
 mod literal_selection;
 
+#[path = "conformance/dictionary_lookups.rs"]
+mod dictionary_lookups;
+
 #[path = "conformance/windows.rs"]
 mod windows;
 

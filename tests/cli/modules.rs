@@ -1744,3 +1744,97 @@ fn literal_selection_preserves_method_priority_and_lexical_callbacks() {
   );
   both(root, ".", "3 3 13 [13]\n3 3 13 13 [13]\n3 3 [23]\n");
 }
+
+#[test]
+fn dictionary_lookup_callbacks_respect_defining_modules_and_receiver_methods() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = "tickets"
+
+    [dependencies]
+    booth = { path = "booth" }
+    "#,
+  );
+  write(root, "booth/Goo.toml", "[package]\nname = \"booth\"");
+  write(
+    root,
+    "booth/src/prices.goo",
+    r#"
+    pub struct Seat { number: i32 }
+    impl Seat {
+      pub fn get(self, more: i32) -> i32 { self.number + more }
+      pub fn sum(self) -> i32 { self.number }
+    }
+    pub multi fn sum(s: Seat) -> i32 { s.number + 100 }
+    pub multi fn sum(name: str) -> i32 { name.len() }
+    pub type Tickets<V> = dict<str, V>;
+    "#,
+  );
+  write(
+    root,
+    "booth/src/api.goo",
+    r#"
+    pub use prices::{Seat, Tickets, sum};
+    pub fn receipt(s: Seat, f: (Seat) => i32 = Tickets::fromkeys("A", sum)["A"]) -> i32 {
+      f(s)
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/other.goo",
+    r#"
+    use mod booth::api;
+    fn sum(s: api::Seat) -> i32 { 500 }
+    fn get(k: bool) -> i32 { 501 }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use booth::api::{Seat, Tickets, receipt};
+
+    fn main() {
+      let seat = Seat { number: 3 };
+      {
+        use booth::api::sum;
+        let f: (Seat) => i32 = Tickets::fromkeys("A", sum)["A"];
+        println(sum(seat), seat.sum(), f(seat), receipt(seat));
+        println([seat].map(Tickets::fromkeys([], sum).get("A", sum)));
+      };
+      {
+        use booth::api::sum as price;
+        println([seat].map(get(dict(), "A", price)), seat.price());
+      };
+      let get = (d: dict<str, bytes>, k: str) => d[k].upper();
+      println(get(seat, 1), seat.get(2), {"k": b"go"}.get("k").decode());
+      let sum = (s: Seat) => s.number + 200;
+      println(sum(seat), [seat].map(dict([("A", sum)])["A"]), receipt(seat));
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "3 3 103 103\n[103]\n[103] 103\n4 5 GO\n3 [203] 103\n",
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use booth::api::Seat;
+    fn main() {
+      let seat = Seat { number: 4 };
+      { use booth::api::sum; println(sum(seat)); };
+      let f: (Seat) => i32 = dict::fromkeys("A", sum)["A"];
+    }
+    "#,
+  );
+  fails(root, &["check", "."], "unknown name `sum`");
+}

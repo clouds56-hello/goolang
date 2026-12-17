@@ -2732,3 +2732,76 @@ fn selected_literals_preserve_artifacts_across_file_and_declaration_order() {
     }
   }
 }
+
+#[test]
+fn dictionary_lookup_artifacts_are_independent_of_file_and_declaration_order() {
+  let build = |explicit: bool, flipped: bool| {
+    let mut main = r#"
+    fn total() -> i32 {
+      use tariff::{Quote, sum, keep};
+      let row = Row { cost: 4 };
+      let price: (Row) => i32 = Quote::fromkeys("p", sum)["p"];
+      let id: (i32) => i32 = dict().get(1, keep);
+      let tag: bytearray = dict([("zone", b"A")])["zone"];
+      let rest: [int] = supply::bins(["a"])["a"];
+      let absent: Option<[int]> = get(dict::fromkeys([], []), "west");
+      assert(absent == Option::None);
+      sum(row) + row.sum() + price(row) + id(tag[0]) + rest.len()
+    }
+    fn main() { println(total()); }
+    #[test] fn billing() { assert(total() == 87); }
+    use supply::Row;
+    "#
+    .to_owned();
+    if explicit {
+      main = main
+        .replace("get(1, keep)", "get(1, keep::<i32>)")
+        .replace(r#"b"A""#, r#"bytearray(b"A")"#)
+        .replace("supply::bins(", "supply::bins::<int>(")
+        .replace("fromkeys([], [])", "fromkeys(list::<str>(), list::<int>())")
+        .replace(", sum)[", ", tariff::sum)[");
+    }
+    let mut pkg = Package::single(main);
+    for (path, source) in [
+      (
+        "supply.goo",
+        "struct Row { cost: i32 }
+        impl Row { fn sum(self) -> i32 { self.cost } }
+        fn bins<T>(rooms: [str]) -> dict<str, [T]> { dict::fromkeys(rooms, []) }",
+      ),
+      (
+        "tariff.goo",
+        "use supply::Row;
+        type Quote<V> = dict<str, V>;
+        multi fn sum(row: Row) -> i32 { row.cost + 10 }
+        multi fn sum(n: i32) -> i32 { n * 2 }
+        fn keep<T>(item: T) -> T { item }",
+      ),
+      (
+        "private.goo",
+        "fn sum(row: supply::Row) -> i32 { 90 }
+        fn keep(i: i32) -> i32 { 91 }
+        fn get(k: bool) -> i32 { 92 }
+        fn hidden(i: i32) -> i32 { 93 }",
+      ),
+    ] {
+      let mut lines: Vec<_> = source.lines().collect();
+      if flipped {
+        lines.reverse();
+      }
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: lines.join("\n"),
+      });
+    }
+    pkg
+  };
+  let reference = artifacts(&build(true, false), &["billing"]);
+  for flipped in [false, true] {
+    let mut pkg = build(false, flipped);
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      assert!(artifacts(&pkg, &["billing"]) == reference);
+    }
+  }
+}

@@ -51,8 +51,9 @@ impl Builder<'_, '_> {
 
     let omitted = span.at(ExprKind::Literal(Constant::None));
     let init = args.get(1).unwrap_or(&omitted);
+    let selected = expected.selected(self, Selector::Index, init);
     let value = self
-      .constructor_value(init, item, &mut bound, None)
+      .constructor_value(init, item, &mut bound, None, selected)
       .map_err(|error| {
         if args.len() == 1 {
           error.help("Omitting the value uses `None`. Supply a second argument of the dictionary’s value type.")

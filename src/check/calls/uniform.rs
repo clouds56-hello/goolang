@@ -287,8 +287,15 @@ impl<'p> Builder<'p, '_> {
     if matches!(name.value.as_str(), "append" | "extend" | "with_byte") {
       return self.sequence_update(call, expected).map(Input::Value);
     }
+    if name.value == "dict"
+      && !call.member
+      && let Some((source, [])) = call.split()
+      && let Some(rows) = super::projections::DictInput::selected(self, source, hint)
+    {
+      return self.selected_dict(source, rows, hint, span);
+    }
     if name.value == "get" {
-      return self.get_call(call, expected).map(Input::Value);
+      return self.get_call(call, hint).map(Input::Value);
     }
     if Self::query_arity(&name.value).is_some() {
       return self.query_call(call, hint);

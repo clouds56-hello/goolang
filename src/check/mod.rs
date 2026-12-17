@@ -373,6 +373,7 @@ impl<'p, 'a> Builder<'p, 'a> {
     };
     let hint = match expected {
       Hint::Value(_) => Hint::Value(literal.or(fields.as_ref())),
+      Hint::Shape(ty @ Ty::Dict(..)) => self.lookup_shape(expr, ty),
       // Check a block's declarations first. An overloaded initializer
       // can establish the integer width needed by the tail expression.
       Hint::Octet if !matches!(expr.value, ExprKind::Block(_)) => {
