@@ -42,7 +42,87 @@ struct Evaluator<'a> {
   values: BTreeMap<String, Constant>,
 }
 
+impl Environment<'_> {
+  // The same presentation can be named once for an entire package.
+  // A local that shadows a constant must never supply its global value.
+  pub(crate) fn call_format<'a>(
+    &self,
+    spec: Option<&Expr>,
+    ty: &Ty,
+    constant: impl FnOnce(&Ident) -> Result<Option<&'a Constant>>,
+  ) -> Result<Option<goo_runtime::FieldFormat>> {
+    let Some(spec) = spec else { return Ok(None) };
+    let invalid = || {
+      spec
+        .span
+        .error("format specification must be a string literal or a `str` constant")
+        .help("Use `\".2f\"` or declare a constant such as `const PRICE: str = \".2f\";`.")
+    };
+    let (text, cache) = match &spec.value {
+      ExprKind::Str(s) | ExprKind::Literal(Constant::Str(s)) => (s, None),
+      ExprKind::Var(name) => match constant(name)? {
+        Some(Constant::Str(s)) => (
+          s,
+          self
+            .scopes
+            .ident(name)
+            .and_then(|key| self.formats.get(key)),
+        ),
+        Some(other) => {
+          return Err(spec.span.error(format!(
+            "expected a `str` format constant, found {}",
+            Ty::from(other.kind())
+          )));
+        }
+        None => return Err(invalid()),
+      },
+      _ => return Err(invalid()),
+    };
+    if text.is_empty() {
+      return Ok(None);
+    }
+    // A short expression can expand to a 16 MiB string. Parse its
+    // grammar once per declaration, then resolve the kind at each use.
+    let parse = || goo_runtime::FormatSpec::parse(text);
+    let options = cache
+      .map_or_else(parse, |cell| *cell.get_or_init(parse))
+      .map_err(|e| spec.span.error(e))?;
+    if *ty == Ty::Never {
+      return Ok(None);
+    }
+    let Some(kind @ (Kind::Str | Kind::I32 | Kind::Int | Kind::Float | Kind::Complex)) =
+      ty.scalar()
+    else {
+      return Err(
+        spec
+          .span
+          .error(format!(
+            "a nonempty format requires text or a number, found {ty}"
+          ))
+          .help("Use `format(str(value), spec)` to format the display as text."),
+      );
+    };
+    options
+      .resolve(kind)
+      .map(Some)
+      .map_err(|e| spec.span.error(e.replace("`!s`", "`str(value)`")))
+  }
+}
+
 impl Evaluator<'_> {
+  fn constant(&self, name: &Ident) -> Result<&Constant> {
+    self
+      .env
+      .scopes
+      .ident(name)
+      .and_then(|key| self.values.get(key))
+      .ok_or_else(|| {
+        self
+          .env
+          .unknown_constant(name, |key| self.defs.contains_key(key))
+      })
+  }
+
   fn width_method(
     &self,
     method: goo_runtime::TextMethod,
@@ -215,21 +295,7 @@ impl Evaluator<'_> {
         C::Str(result)
       }
       E::Bool(b) => C::Bool(*b),
-      E::Var(name) => self
-        .env
-        .scopes
-        .ident(name)
-        .and_then(|key| self.values.get(key))
-        .cloned()
-        .ok_or_else(|| {
-          self.env.scopes.suggest_import(
-            name
-              .span
-              .error(format!("unknown constant `{}`", name.value)),
-            &name.value,
-            |key| self.defs.contains_key(key),
-          )
-        })?,
+      E::Var(name) => self.constant(name)?.clone(),
       E::Unary(Unary::Neg, e)
         if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
       {
@@ -348,6 +414,25 @@ impl Evaluator<'_> {
           crate::primitives::power_arity(args.len() + usize::from(prefix.is_some()), span)?;
         }
         let mut inputs = prefix.into_iter().chain(args.iter());
+        if name == "format" {
+          crate::primitives::format_arity(args.len() + usize::from(prefix.is_some()), span)?;
+          let first = inputs.next().unwrap();
+          let value = self.expression(first, live, None)?;
+          let format = self
+            .env
+            .call_format(inputs.next(), &value.kind().into(), |ident| {
+              self.constant(ident).map(Some)
+            })?;
+          if !live {
+            return Ok(Kind::Str.default_value());
+          }
+          return match format {
+            Some(options) => options
+              .render(value)
+              .map_err(|e| first.span.error(format!("{e} in constant"))),
+            None => apply(Operation::ToStr, value, None),
+          };
+        }
         if name == "to_bytes" {
           return self.write_integer(inputs, live, span);
         }

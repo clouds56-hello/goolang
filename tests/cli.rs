@@ -316,6 +316,11 @@ stop=Park aboard=11 entering=0 leaving=11 aboard + entering - leaving=00
   );
   both(
     &root,
+    "timetable.goo",
+    "Lima.... 09:05–10:15\nOslo.... 12:00–13:30\n",
+  );
+  both(
+    &root,
     "traffic.goo",
     concat!(
       "north — 2500000000 bytes (steady)\nwest — 25 bytes (intermittent)\n",
@@ -748,6 +753,7 @@ fn library_and_rfc_tests() {
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
+    ("timetable.goo", 1),
     ("traffic.goo", 2),
     ("trail", 1),
     ("trail/packages/hikes", 1),
@@ -785,6 +791,7 @@ fn readme_and_language_guide_examples() {
     "0042 |Cedar...| 0x002a\n1,234,567 -00012 茶\n|  海🌙  |   [2, 4]\n",
     "37.5% 12,500.00 1.25e+04\n-0.00 +0.00 12.00\n",
     "    2j | 0.00+2.00j\n1.25-0.00j | +1.25+0.00j\n",
+    "0X000A\n[\"0X000A\", \"0X0014\", \"0X001E\"]\nQueue... 62.5%\n",
     "true false\n28\n[12, 13, 14]\n",
     "123 1\n[39, 41] 0\n[86, 78, 82]\n2 final 43\n",
     "N-042 42\n",

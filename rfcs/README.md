@@ -133,4 +133,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0112](0112-qualified-callbacks.md) | Qualified built-ins as callbacks | Implemented |
 | [0113](0113-range-expressions.md) | Bounded ranges as values | Implemented |
 | [0114](0114-tuple-sequences.md) | Tuples as typed sequences | Implemented |
-| [0115](0115-format-calls.md) | Checked format calls | Proposed |
+| [0115](0115-format-calls.md) | Checked format calls | Implemented |

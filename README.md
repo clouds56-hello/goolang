@@ -97,6 +97,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Headers](examples/headers.goo) | `goo run examples/headers.goo` | [Validate column names](docs/primitives.md#identifier-spelling) and keep the first matching position |
 | [Headings](examples/headings.goo) | `goo run examples/headings.goo` | Find a column by folding case while keeping the first spelling for display |
 | [Caret](examples/caret.goo) | `goo run examples/caret.goo` | Use [tab stops](docs/primitives.md#tab-stops) to line up a pointer under a word |
+| [Timetable](examples/timetable.goo) | `goo run examples/timetable.goo` | [Reuse one format](docs/language.md#reusing-a-format) for the hour and minute of each event |
 | [Receipt](examples/receipt.goo) | `goo run examples/receipt.goo` | [Align columns](docs/primitives.md#padding-fields) and print amounts in whole cents with two decimal places |
 | [Signals](examples/phasors.goo) | `goo run examples/phasors.goo` | Add signals at a common frequency and [display both components](docs/language.md#complex-fields) next to the resulting amplitude |
 | [Batch report](examples/batches.goo) | `goo run examples/batches.goo` | Compare pass rates against a target with [percentages and signed differences](docs/language.md#decimal-places-and-significant-digits) |

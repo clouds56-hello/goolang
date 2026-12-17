@@ -40,6 +40,13 @@ pub(crate) fn field_format(
     .map_err(|e| spec.span.error(e))
 }
 
+pub(crate) fn format_arity(count: usize, span: Span) -> Result<usize, Diagnostic> {
+  match count {
+    1 | 2 => Ok(count),
+    _ => Err(span.error(format!("`format` expects 1 or 2 arguments, got {count}"))),
+  }
+}
+
 impl Binary {
   pub(crate) fn primitive(self) -> Option<Operation> {
     use Operation as Op;

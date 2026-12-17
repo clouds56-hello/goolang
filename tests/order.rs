@@ -3122,3 +3122,53 @@ fn tuple_queries_use_the_same_artifacts_for_both_call_orders() {
     }
   }
 }
+
+#[test]
+fn format_calls_share_the_same_artifacts_for_literal_and_named_specs_in_any_order() {
+  let build = |dot: bool, literal: bool, reverse: bool| {
+    let mut main = [
+      "fn main() { println(FIRST, label(20), [2, 5].map(format)); }",
+      r#"fn label(n: i32) -> str { format(n, CODE) }"#,
+      "const FIRST: str = format(17, CODE);",
+      "use style::HEX as CODE;",
+      r##"#[test] fn labels() { assert(label(31) == "0x001f"); }"##,
+    ];
+    let mut style = [
+      "const HEX: str = PREFIX + DIGITS;",
+      r##"const PREFIX: str = "#";"##,
+      r#"const DIGITS: str = "06x";"#,
+      r#"fn format(n: i32) -> str { "sibling" }"#,
+    ];
+    if reverse {
+      main.reverse();
+      style.reverse();
+    }
+    let mut text = main.join("\n");
+    if dot {
+      text = text
+        .replace("format(n, CODE)", "n.format(CODE)")
+        .replace("format(17, CODE)", "17.format(CODE)");
+    }
+    if literal {
+      text = text.replace("CODE)", r##""#06x")"##);
+    }
+    let mut package = Package::single(text);
+    package.sources.push(Source {
+      path: "style.goo".into(),
+      text: style.join("\n"),
+    });
+    package
+  };
+  let expected = artifacts(&build(false, false, false), &["labels"]);
+  for reverse in [false, true] {
+    for dot in [false, true] {
+      for literal in [false, true] {
+        let mut package = build(dot, literal, reverse);
+        for _ in 0..2 {
+          assert!(artifacts(&package, &["labels"]) == expected);
+          package.sources.reverse();
+        }
+      }
+    }
+  }
+}

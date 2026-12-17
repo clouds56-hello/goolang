@@ -1,0 +1,21 @@
+const TIME: str = "02d";
+
+fn clock(minutes: i32) -> str {
+  let (hour, minute) = divmod(minutes, 60);
+  format(hour, TIME) + ":" + minute.format(TIME)
+}
+
+fn main() {
+  for (place, start, end) in [("Lima", 545, 615), ("Oslo", 720, 810)] {
+    let span = f"{clock(start)}–{clock(end)}";
+    println(place.format(".<8"), span);
+  }
+}
+
+#[test]
+fn boundaries() {
+  assert(clock(0) == "00:00");
+  assert(clock(59) == "00:59");
+  assert(clock(60) == "01:00");
+  assert(clock(1439) == "23:59");
+}

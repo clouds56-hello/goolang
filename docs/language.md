@@ -291,6 +291,30 @@ An explicit `e`, `E`, `f`, `F`, `g` or `G` always prints both components. With n
 
 Use `!s` before a text format for zero fill, or `abs(z)` to format a magnitude as a percentage. See [RFC 0079](../rfcs/0079-complex-formats.md) and the [signal example](../examples/phasors.goo).
 
+### Reusing a format
+
+Use `format(value, spec)` to produce a single string. A named specification keeps all the door codes on a display the same width.
+
+```rust
+const CODE: str = "#06X";
+
+fn main() {
+  let doors = [10, 20, 30];
+  println(format(doors[0], CODE));
+  println(doors.map(n => n.format(CODE)));
+  println(format("Queue", ".<8"), 0.625.format(".1%"));
+}
+```
+
+This prints `0X000A` followed by `["0X000A", "0X0014", "0X001E"]` and `Queue... 62.5%`. The strings use the [field format](#field-formats) that follows the colon in an interpolated field. For example, `n.format(CODE)` here has the same result as `f"{n:#06X}"`.
+
+- The specification must be a string literal or a `str` constant. Import a shared constant with `use style::CODE;` or write `format(id, style::CODE)`. A constant can build the specification, as in `const CODE: str = "#" + "06X";`. A local variable or function parameter cannot supply a specification.
+- Use `format(x)` or `format(x, "")` for the usual display. Pass `format` directly to `map` for this one-argument form. Pass a lambda to use a specific format, as above.
+- For a nonempty specification, use text, an integer, a real number or a complex number. Convert other values to text first, as in `format(str([1, 2]), ">12")`. Use `format(repr(name), ">12")` to include the quotation marks around a string.
+- A string input is ordinary data. For example, `format("{}", ".>4")` gives `"..{}"`. Use [interpolation](#string-interpolation) to insert expressions inside a larger string.
+
+The [timetable example](../examples/timetable.goo) uses one format for hours and minutes. See [RFC 0115](../rfcs/0115-format-calls.md).
+
 ## Ranges, slices and buffers
 
 Use `range(stop)`, `range(start, stop)` or `range(start, stop, step)` to pass a progression to a function or save it in a variable. The start defaults to zero and the step defaults to one. The stop is exclusive. For example, `range(7, 0, -2)` yields `7, 5, 3, 1`. All bounds and the length must fit `i32`. A zero step fails. Access `.start`, `.stop` and `.step` directly. Length, indexing and membership take constant time. Use `list(r)` to collect the elements.
@@ -1376,6 +1400,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 | `sorted_by(xs, key)`, `sorted_by(xs, key, true)` | A new list ordered by the key function, with ties in input order |
 | `extend(xs, more)` | [Add each item of an iterable](#extending-a-sequence) to a new list or byte array containing the original prefix |
 | `append(xs, x)` | Return a list or [byte array](primitives.md#adding-one-byte) with one extra element |
+| `format(x)`, `format(x, spec)` | Display a value with an optional [checked format](#reusing-a-format) |
 | `str(x)` | Display a scalar, collection, tuple, record, enum value or unit |
 | `repr(x)` | Display the nested form of a value, including quotes around strings |
 | `ascii(x)` | Escape non-ASCII characters in the [representation](primitives.md#ascii-representations) of a value |

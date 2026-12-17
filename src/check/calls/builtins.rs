@@ -11,6 +11,7 @@ impl Builder<'_, '_> {
         name,
         "print"
           | "println"
+          | "format"
           | "assert"
           | "enumerate"
           | "zip"
@@ -269,6 +270,7 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let argc = args.len() + usize::from(prefix.is_some());
     let count = match name {
+      "format" => primitives::format_arity(argc, span)?,
       "add" | "remove" | "divmod" => 2,
       "insert" => 3,
       _ => 1,
@@ -279,6 +281,25 @@ impl Builder<'_, '_> {
       None => (self.expr(&args[0], None)?, &args[1..]),
     };
     match name {
+      "format" => {
+        let format = self.env.call_format(rest.first(), &value.ty, |name| {
+          if self.vars.contains_key(&name.value) {
+            return Ok(None);
+          }
+          if let Some(value) = self.env.constant(name) {
+            return Ok(Some(value));
+          }
+          Err(
+            self
+              .env
+              .unknown_constant(name, |key| self.env.constants.contains_key(key)),
+          )
+        })?;
+        match format {
+          Some(options) => Ok(self.value(Ty::Str, Op::Format(options, value.reg))),
+          None => self.convert_display(value, Operation::ToStr, span),
+        }
+      }
       "divmod" => {
         let rhs = self.expr(&rest[0], None)?;
         if let (Ty::Never, ty) | (ty, Ty::Never) = (&value.ty, &rhs.ty)

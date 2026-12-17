@@ -941,6 +941,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
     match name.value.as_str() {
       "len" if matches!(input, Some((_, []))) => return Some(Ty::I32),
+      "format" if matches!(input, Some((_, [] | [_]))) => return Some(Ty::Str),
       "range" => return Some(Ty::Range),
       "bytearray" => return Some(Ty::ByteArray),
       "print" | "println" => return Some(Ty::Unit),

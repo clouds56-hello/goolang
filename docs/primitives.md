@@ -428,6 +428,8 @@ Use `casefold()` on text to compare names without regard to case. Both `"Straße
 
 ### Padding fields
 
+Use [`format(value, spec)`](language.md#reusing-a-format) to combine a width with a presentation. For example, `format(31, "#06x")` yields `"0x001f"`. The specification is a literal or a string constant. For a width calculated at runtime, use a padding method.
+
 `ljust` appends padding and `rjust` prepends it. `center` uses both sides. These methods default to an ASCII space. `zfill` inserts zeroes after a leading ASCII `+` or `-` and at the start otherwise.
 
 ```rust

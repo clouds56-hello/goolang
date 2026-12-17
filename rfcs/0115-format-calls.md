@@ -1,6 +1,6 @@
 # RFC 0115 · Checked format calls
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Scalar constants](0006-public-constants.md), [Interpolation](0022-interpolation.md), [Text and integer fields](0077-field-formats.md), [Real fields](0078-real-formats.md), [Complex fields](0079-complex-formats.md), [Uniform calls](0083-uniform-calls.md), [Prelude callbacks](0111-prelude-callbacks.md)
 
@@ -58,4 +58,6 @@ Runtime specifications would need a common grammar and allocation checks, includ
 
 ## Decision and evidence
 
-The prototype shares the parser, checked field operation and native formatters with interpolation. Review should focus on the scope of named specifications, the single-argument callback and the boundary between a specification and an ordinary string.
+Adopt an ordinary prelude function with a checked specification. Literal and named formats generate the same code. Even a short constant expression can construct a long specification. Parse its grammar once per declaration and resolve the presentation separately at each use so one width can align text and numbers differently. The [timetable](../examples/timetable.goo) supplies the same `02d` to an ordinary call and a dot call. The [execution tests](../tests/conformance/format_calls.rs) distinguish direct method calls from callback references. The [module tests](../tests/cli/modules.rs) cover a missing import, block aliases and user functions named `format`. The [order tests](../tests/order.rs) compare both spellings and both kinds of specification.
+
+The prototype compared 11,880 specifications with Python's built-in formatter over 1,173,940 inputs and presentations per host. All five hosts matched. The [host fixture](../tests/fixtures/format_calls.goo) runs the same boundary checks as interpolation on Wasm and CPython. The [compiler tests](../tests/check.rs) check precise error locations, skipped constants and the absence of a temporary list for a single field.

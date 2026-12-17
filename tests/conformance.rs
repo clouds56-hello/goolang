@@ -786,6 +786,9 @@ mod sampling;
 #[path = "conformance/field_formats.rs"]
 mod field_formats;
 
+#[path = "conformance/format_calls.rs"]
+mod format_calls;
+
 #[path = "conformance/real_formats.rs"]
 mod real_formats;
 

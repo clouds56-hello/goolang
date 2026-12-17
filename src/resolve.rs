@@ -11,7 +11,12 @@ use crate::{
   types::{Ty, TypeSize, covers},
 };
 pub use goo_runtime::Scalar as Constant;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  sync::OnceLock,
+};
+
+type ParsedFormat = std::result::Result<goo_runtime::FormatSpec, &'static str>;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 
@@ -97,6 +102,7 @@ pub struct Environment<'a> {
   pub enums: BTreeMap<String, Vec<(String, Vec<Ty>)>>,
   pub constants: BTreeMap<String, Constant>,
   pub public_constants: BTreeSet<&'a str>,
+  formats: BTreeMap<&'a str, OnceLock<ParsedFormat>>,
   pub functions: Vec<Signature<'a>>,
   pub by_name: BTreeMap<String, Vec<usize>>,
   associated: BTreeMap<String, BTreeMap<String, Associated>>,
@@ -325,6 +331,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     ]),
     constants: BTreeMap::new(),
     public_constants: BTreeSet::new(),
+    formats: BTreeMap::new(),
     functions: vec![],
     by_name: BTreeMap::new(),
     associated: BTreeMap::new(),
@@ -411,7 +418,11 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           if root && exported {
             env.public_constants.insert(name);
           }
-          constants.insert(name, (env.ty(ty, &[])?, expr));
+          let ty = env.ty(ty, &[])?;
+          if ty == Ty::Str {
+            env.formats.insert(name, OnceLock::new());
+          }
+          constants.insert(name, (ty, expr));
         }
         ItemKind::Function {
           implementation,
@@ -740,6 +751,20 @@ impl Environment<'_> {
       return error.help(format!("Use `{path}` to select the module function."));
     }
     error
+  }
+
+  pub(crate) fn unknown_constant(
+    &self,
+    name: &Ident,
+    defined: impl Fn(&str) -> bool,
+  ) -> Diagnostic {
+    self.scopes.suggest_import(
+      name
+        .span
+        .error(format!("unknown constant `{}`", name.value)),
+      &name.value,
+      defined,
+    )
   }
 
   pub(crate) fn constant(&self, name: &Ident) -> Option<&Constant> {

@@ -7269,3 +7269,156 @@ fn tuple_reads_and_direct_queries_do_not_copy_the_fields_into_a_list() {
     ],
   );
 }
+
+#[test]
+fn format_calls_resolve_the_specification_at_the_argument() {
+  for (value, spec, expected) in [
+    ("3", r#""s""#, "use `str(value)`"),
+    ("3", r#"".2d""#, "does not allow a precision"),
+    ("3", r##""#c""##, "character format does not support"),
+    ("3.0", r#""x""#, "float requires a real number format"),
+    ("2j", r#""08f""#, "complex numbers do not support zero fill"),
+    (r#""abc""#, r#""04d""#, "text requires"),
+    ("true", r#"">4""#, "found bool"),
+    ("[1]", r#"">4""#, "found [i32]"),
+    (r#"b"ab""#, r#""x""#, "found bytes"),
+    ("1", r#""16777217d""#, "exceeds 16777216"),
+    ("1", r#"".""#, "requires decimal digits"),
+    ("1", r#""q""#, "unknown format presentation"),
+    ("{ return; }", r#""q""#, "unknown format presentation"),
+    ("1", "WIDTH", "expected a `str` format constant, found int"),
+    ("1", "UNKNOWN", "unknown constant `UNKNOWN`"),
+    ("1", "STYLE", "string literal or a `str` constant"),
+    ("1", "42", "string literal or a `str` constant"),
+    ("1", r#""0" + "2d""#, "string literal or a `str` constant"),
+    ("1", r#"f"0{2}d""#, "string literal or a `str` constant"),
+  ] {
+    for call in [
+      format!("format({value}, {spec})"),
+      format!("({value}).format({spec})"),
+    ] {
+      let source = format!(
+        r#"fn main() {{ let STYLE = "x"; {call}; }}
+        const STYLE: str = "04d";
+        const WIDTH: int = 4;"#
+      );
+      let package = Package::single(&source);
+      let error = package.check().unwrap_err();
+      assert!(
+        error.message.contains(expected),
+        "{}",
+        package.render(&error)
+      );
+      assert_eq!(&source[error.span.start..error.span.end], spec);
+    }
+  }
+}
+
+#[test]
+fn format_calls_check_constants_arity_and_callback_types() {
+  for (body, error) in [
+    ("format();", "expects 1 or 2 arguments, got 0"),
+    (r#"format(1, "x", "y");"#, "expects 1 or 2 arguments, got 3"),
+    (r#"1.format("x", "y");"#, "expects 1 or 2 arguments, got 3"),
+    ("let f = format;", "needs a callback type"),
+    ("let f: (int) => int = format;", "expected int, found str"),
+    (
+      "let f: (i32, str) => str = format;",
+      "string literal or a `str` constant",
+    ),
+    (
+      "let format = 1; 2.format();",
+      "cannot call a value of type i32",
+    ),
+    (
+      r#"if false { format(3.0, "x"); }"#,
+      "float requires a real number format",
+    ),
+  ] {
+    assert_body_error(body, error);
+  }
+
+  for (declaration, expected) in [
+    (r#"const S: str = format(3, S);"#, "cycle"),
+    (r#"const S: str = format(-1, "c");"#, "in constant"),
+    (
+      r#"const S: str = format("a", "🌙<4194306s");"#,
+      "in constant",
+    ),
+    (
+      r#"const S: bool = true || format(3, ".2d") == "";"#,
+      "does not allow a precision",
+    ),
+    (
+      r#"const S: str = format(1, OTHER);"#,
+      "unknown constant `OTHER`",
+    ),
+    (
+      r#"fn f(s: str) -> str { 3.format(s) }"#,
+      "string literal or a `str` constant",
+    ),
+  ] {
+    let package = Package::single(declaration);
+    let error = package.check().unwrap_err();
+    assert!(
+      error.message.contains(expected),
+      "{}",
+      package.render(&error)
+    );
+  }
+}
+
+#[test]
+fn format_calls_recheck_each_use_of_a_large_constant() {
+  let source = format!(
+    r#"const PAD: str = "0" * 65536 + "4d";
+    const FIRST: str = format(1, PAD);
+    fn main() {{ {} "oops".format(PAD); }}"#,
+    "format(2n, PAD);".repeat(64)
+  );
+  let package = Package::single(&source);
+  let error = package.check().unwrap_err();
+  assert!(
+    error.message.contains("text requires"),
+    "{}",
+    package.render(&error)
+  );
+  assert_eq!(error.span.start, source.rfind("PAD").unwrap());
+}
+
+#[test]
+fn format_calls_lower_to_the_checked_field_without_building_an_interpolation() {
+  use goolang::ir::{Inst, Op};
+  let program = check(
+    r##"
+    pub fn named(n: int) -> str { n.format(STYLE) }
+    pub fn direct(n: int) -> str { format(n, "#06X") }
+    pub fn plain(s: str) -> str { format(s, "") }
+    const STYLE: str = "#06X";
+    "##,
+  );
+  let mut seen = 0;
+  for f in &program.functions {
+    match f.name.as_str() {
+      "named" | "direct" => {
+        let [
+          Inst::Set(result, Op::Format(options, _)),
+          Inst::Return(output),
+        ] = f.body.as_slice()
+        else {
+          panic!("unexpected format call for {}: {:?}", f.name, f.body)
+        };
+        assert_eq!(result, output);
+        assert_eq!(options.width, 6);
+        assert_eq!(options.style, 'X');
+        seen += 1;
+      }
+      "plain" => {
+        assert!(matches!(f.body.as_slice(), [Inst::Return(_)]));
+        seen += 1;
+      }
+      _ => {}
+    }
+  }
+  assert_eq!(seen, 3);
+}

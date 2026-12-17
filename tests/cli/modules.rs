@@ -2217,3 +2217,86 @@ fn tuple_queries_and_callbacks_observe_import_scope_and_method_priority() {
     fails(root, &["check", "."], "use marks::higher;");
   }
 }
+
+#[test]
+fn format_calls_use_the_declaring_file_and_preserve_explicit_imports() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"labels\"");
+  write(
+    root,
+    "src/style.goo",
+    r##"
+    const HEX: str = "#06x";
+    const WIDTH: str = "04d";
+    fn format(n: i32, tag: str) -> str { tag + str(n) }
+    struct Pass { seat: i32 }
+    impl Pass {
+      fn format(self, tag: str) -> str { tag + f"{self.seat:02d}" }
+    }
+    "##,
+  );
+  write(
+    root,
+    "src/codes.goo",
+    r#"
+    use style::WIDTH as SPEC;
+    fn badge(n: i32, title: str = 9.format(SPEC)) -> str {
+      title + "/" + n.format(SPEC)
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    const TAG: str = format(11, SPEC);
+    const NEXT: str = 12.format(package::style::HEX);
+    fn main() {
+      let pass = style::Pass { seat: 4 };
+      println(TAG, NEXT, format(3, names::WIDTH), codes::badge(7));
+      println(format(pass, "A"), pass.format("B"), [2, 7].map(format));
+      {
+        let mark = "X";
+        println(8.format(mark), format(7, mark), format(pass, mark), f"{7:03d}");
+        use style::format;
+      }
+      {
+        println(format(5, SPEC));
+        use style::WIDTH as SPEC;
+      }
+      println(9.format(SPEC), style::format(2, "C"));
+    }
+    use style::HEX as SPEC;
+    use mod style as names;
+    "#,
+  );
+  both(
+    root,
+    ".",
+    r#"0x000b 0x000c 0003 0009/0007
+A04 B04 ["2", "7"]
+X8 X7 X04 007
+0005
+0x0009 C2
+"#,
+  );
+  for source in [
+    "const BAD: str = format(1, WIDTH);",
+    "fn main() { 3.format(WIDTH); }",
+  ] {
+    write(root, "src/main.goo", source);
+    fails(root, &["check", "."], "unknown constant `WIDTH`");
+    fails(root, &["check", "."], "use style::WIDTH;");
+  }
+  write(
+    root,
+    "src/main.goo",
+    r#"const BAD: str = format(1, "tag"); use style::format;"#,
+  );
+  fails(
+    root,
+    &["check", "."],
+    "expected a scalar constant expression",
+  );
+}

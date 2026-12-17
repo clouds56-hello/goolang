@@ -2931,7 +2931,16 @@ fn sampled_ranges_and_unicode_cursors_keep_only_retained_items() {
 
 #[test]
 fn formatted_fields_keep_unicode_width_captures_and_checked_output_limits() {
-  let module = binary(include_str!("fixtures/field_formats.goo"));
+  check_formatted_fields(include_str!("fixtures/field_formats.goo"));
+}
+
+#[test]
+fn format_calls_keep_unicode_width_captures_and_checked_output_limits() {
+  check_formatted_fields(include_str!("fixtures/format_calls.goo"));
+}
+
+fn check_formatted_fields(source: &str) {
+  let module = binary(source);
   for engine in ["bun", "node"] {
     host(
       module.clone(),

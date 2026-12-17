@@ -1866,8 +1866,17 @@ assert m.count(120000, limit) == 1
 
 #[test]
 fn formatted_fields_keep_unicode_width_captures_and_checked_output_limits() {
+  check_formatted_fields(include_str!("fixtures/field_formats.goo"));
+}
+
+#[test]
+fn format_calls_keep_unicode_width_captures_and_checked_output_limits() {
+  check_formatted_fields(include_str!("fixtures/format_calls.goo"));
+}
+
+fn check_formatted_fields(source: &str) {
   check_import(
-    include_str!("fixtures/field_formats.goo"),
+    source,
     r#"
 import gc
 
