@@ -130,3 +130,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0109](0109-interpolation-labels.md) | Expression labels in interpolation | Implemented |
 | [0110](0110-inclusive-slices.md) | Inclusive slice bounds | Implemented |
 | [0111](0111-prelude-callbacks.md) | Prelude functions as callbacks | Implemented |
+| [0112](0112-qualified-callbacks.md) | Qualified built-ins as callbacks | Proposed |
