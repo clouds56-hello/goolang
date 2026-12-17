@@ -131,3 +131,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0110](0110-inclusive-slices.md) | Inclusive slice bounds | Implemented |
 | [0111](0111-prelude-callbacks.md) | Prelude functions as callbacks | Implemented, qualified references added by [0112](0112-qualified-callbacks.md) |
 | [0112](0112-qualified-callbacks.md) | Qualified built-ins as callbacks | Implemented |
+| [0113](0113-range-expressions.md) | Bounded ranges as values | Proposed |
