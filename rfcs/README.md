@@ -127,3 +127,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0106](0106-literal-selection.md) | Result types for literal indexes and tuple fields | Implemented |
 | [0107](0107-dictionary-lookups.md) | Type context for dictionary lookups | Implemented |
 | [0108](0108-ascii-display.md) | ASCII representations | Implemented |
+| [0109](0109-interpolation-labels.md) | Expression labels in interpolation | Proposed |
