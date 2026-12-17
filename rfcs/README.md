@@ -96,3 +96,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0075](0075-identifier-tests.md) | Unicode identifier checks on strings | Implemented |
 | [0076](0076-step-by.md) | Sampling an iterable with `step_by` | Implemented |
 | [0077](0077-field-formats.md) | Text and integer formats in interpolated strings | Implemented |
+| [0078](0078-real-formats.md) | Real number formats in interpolated strings | Proposed |
