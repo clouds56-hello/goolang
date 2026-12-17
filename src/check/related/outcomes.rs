@@ -19,7 +19,7 @@ impl Preview<'_, '_, '_> {
       } else {
         self.expr(arg, Some(scope))?
       };
-      merge(&mut success, value)?;
+      self.merge_result(&mut success, value, Evidence::Agree)?;
     }
     Some(success)
   }

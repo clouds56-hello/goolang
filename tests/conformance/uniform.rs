@@ -432,3 +432,150 @@ fn loop_exits_and_independent_generic_arguments_retain_lexical_context() {
     "123one two three\n",
   );
 }
+
+#[test]
+fn checking_a_possible_receiver_keeps_ordinary_literal_and_overload_context() {
+  expect(
+    r#"
+    multi fn measure(n: i32) -> int { int(n) }
+    multi fn measure(s: str) -> str { s }
+
+    fn main() {
+      let key = "a";
+      let f: Option<(i32) => int> = dict([("a", (n: i32) => 2147483647 + 1 + 0n)]).get(key);
+      let g: (i32) => int = {"a": (n: i32) => 2147483647 + 1 + 0n}.dict().get(key, n => 1n);
+      println(f.unwrap_or(n => 7n)(1), g(2));
+      let a = dict([(4n, measure(2))]).get(4, 1);
+      let b = get([(5n, measure(3))].dict(), 8, 2147483647 + 1);
+      println(a, b);
+      let bill = Bill { amount: 3 };
+      let dict = (b: Bill) => {"a": b.amount + 10};
+      println(dict(bill)[key], bill.dict().get(key, 0));
+    }
+
+    struct Bill { amount: i32 }
+    impl Bill {
+      fn dict(self) -> dict<str, i32> { {"a": self.amount} }
+    }
+    "#,
+    "2147483648 2147483648\n2 2147483648\n3 3\n",
+  );
+}
+
+#[test]
+fn generic_lookups_preserve_integer_widths_and_real_receivers() {
+  expect(
+    r#"
+    multi fn amount(n: i32) -> int { int(n) }
+    multi fn amount(s: str) -> str { s }
+    fn store<T>(x: T) -> dict<str, T> { {"a": x} }
+    fn keep<T>(x: T) -> T { x }
+    fn wrap<T>(x: T) -> [T] { [x] }
+    fn select<T, U>(x: T, y: U) -> U { y }
+
+    fn main() {
+      let a = store([amount(2)]).get("a", [1]);
+      let b = get([amount(3)].store(), "b", [2147483647 + 1]);
+      let c: Option<int> = keep(store(amount(4))).get("a");
+      let f: (i32) => i32 = keep({4n: keep}).get(4, keep);
+      println(a, b, c, f(5));
+      let n = 2;
+      let d: Option<int> = select(amount(keep(n)), [2147483647 + 1]).get(0);
+      let e: [int] = get(2.amount().select([[]]), 0, [1]);
+      println(d, e);
+      let h = wrap((n: i32) => 2147483647 + 1 + 0n).get(0, n => n + 1);
+      let i = wrap(amount).get(1, (n: i32) => int(n) + 1);
+      let j = [amount].keep().get(0, (n: i32) => int(n) + 1);
+      println(h(6), i(7), j(8));
+      let seat = ticket(3);
+      println(select(ticket(4), [5]), seat.select([6]));
+      println(ticket(7).read(8));
+    }
+
+    struct Ticket { cost: i32, read: (i32) => i32 }
+    impl Ticket {
+      fn select(self, rows: [i32]) -> i32 { self.cost + rows[0] }
+    }
+    multi fn ticket(n: i32) -> Ticket { Ticket { cost: n, read: m => m + n } }
+    multi fn ticket(text: str) -> str { text }
+
+    struct Other {}
+    impl Other {
+      fn keep(self) {}
+      fn store(self) {}
+      fn get(self) {}
+      fn select(self) {}
+      fn wrap(self) {}
+      fn amount(self) {}
+    }
+    "#,
+    concat!(
+      "[2] [2147483648] Option::Some(4) 5\n",
+      "Option::Some(2147483648) []\n",
+      "-2147483648 8 8\n",
+      "9 9\n",
+      "15\n",
+    ),
+  );
+}
+
+#[test]
+fn overloaded_arguments_keep_possible_method_owners_through_projections() {
+  expect(
+    r#"
+    struct Gift { cost: i32 }
+    enum Fee { Big, Small }
+    struct Price { value: int }
+    struct Bill { get: (i32) => Option<int> }
+
+    impl Gift {
+      fn other(self) -> i32 { self.cost }
+      multi fn mark(n: i32) -> Gift { Gift { cost: n } }
+      multi fn mark(n: str) -> Fee { Fee::Small }
+    }
+    impl Price {
+      fn select(self, rows: [i32]) -> Bill {
+        Bill { get: i => Option::Some(self.value + int(rows[i])) }
+      }
+    }
+    multi fn price(n: i32) -> Price { Price { value: int(n) } }
+    multi fn price(n: str) -> str { n }
+    multi fn size(n: i32) -> i32 { n }
+    multi fn size(n: str) -> str { n }
+    fn select<T, U>(first: T, rows: U) -> U { rows }
+    fn keep<T>(v: T) -> T { v }
+    fn pair(n: i32) -> [int] { [int(n)] }
+
+    fn main() {
+      let gifts = [Gift::mark(n: 3)];
+      let a: Option<int> = select([Gift::mark(1)][0], rows: [2147483647 + 1]).get(0);
+      let b: Option<int> = get(keep(Gift::mark("s")).select([2]), 0);
+      let c: Option<int> = select(if true { Gift::mark(5) } else { gifts[0] }, [3]).get(0);
+      let d: Option<int> = select({ let (t, _) = (size(4), 0); t }, [4]).get(0);
+      let e: Option<int> = select([Gift::mark(2)].first().unwrap_or(gifts[0]), [5]).get(0);
+      let f: Option<int> = select((-size(6)).abs(), [6]).get(0);
+      let g: Option<int> = select([size(7)].sum(), [7]).get(0);
+      println(a, b, c);
+      println(d, e, f, g);
+      let real: Option<int> = keep([price(8)][0]).select([9]).get(0);
+      let read = (0, pair);
+      println(real, [[], read.1(10)]);
+    }
+
+    struct Unrelated {}
+    impl Unrelated {
+      fn select(self) {}
+      fn get(self) {}
+      fn size(self) {}
+      fn keep(self) {}
+      fn sum(self) {}
+      fn abs(self) {}
+    }
+    "#,
+    concat!(
+      "Option::Some(2147483648) Option::Some(2) Option::Some(3)\n",
+      "Option::Some(4) Option::Some(5) Option::Some(6) Option::Some(7)\n",
+      "Option::Some(17) [[], [10]]\n",
+    ),
+  );
+}

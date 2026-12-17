@@ -139,15 +139,35 @@ impl Preview<'_, '_, '_> {
   ) -> LookupContext {
     use LookupContext::*;
     let scope = Some(&Scope::new());
-    let Some(mut ty) = self.expr(source, scope).or_else(|| {
+    let mut ty = match self.expr(source, scope) {
+      Some(ty) => ty,
       // A pending reference can take a callback type. A call with an
       // unknown result still owns its type, including its integer width.
-      self.receiver_in(source, scope).filter(
-        |ty| matches!(ty, Ty::Dict(k, _) if **k == Ty::Never || (missing(ty) && !obscured(ty))),
-      )
-    }) else {
-      return Sequence;
+      None => match self.receiver_in(source, scope) {
+        Some(ty @ (Ty::Dict(..) | Ty::List(_)))
+          if ty.key_hint() == Some(&Ty::Never) || (missing(&ty) && !obscured(&ty)) =>
+        {
+          ty
+        }
+        Some(Ty::List(_)) => return Sequence,
+        // An unexamined input can still be a dictionary. A list hint
+        // could force a generic wrapper to return the wrong collection.
+        _ => return Independent,
+      },
     };
+    // A list of annotated callbacks can supply the fallback's missing
+    // parameters. A fallback with its own compatible type stays independent.
+    if expected.is_none()
+      && let Ty::List(item) = &ty
+      && matches!(**item, Ty::Function(..))
+      && incomplete(item)
+      && let Some(other) = fallback
+      && let Some(Ty::List(actual)) = self.receiver_in(source, scope)
+      && usable_hint(&actual)
+      && self.shared_input(other, &actual) == Some(true)
+    {
+      return Independent;
+    }
     // An independently typed fallback has priority over a sketch.
     // Inspect a lambda's annotations only if the fallback itself needs
     // a parameter type, or there is no fallback to complete the value.

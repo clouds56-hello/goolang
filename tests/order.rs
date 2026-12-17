@@ -2805,3 +2805,41 @@ fn dictionary_lookup_artifacts_are_independent_of_file_and_declaration_order() {
     }
   }
 }
+
+#[test]
+fn unrelated_methods_and_fields_cannot_change_dictionary_lookup_types() {
+  let mut package = Package::single(
+    r#"
+      multi fn amount(n: i32) -> int { int(n) }
+      multi fn amount(text: str) -> str { text }
+      fn keep<T>(v: T) -> T { v }
+      fn store<T>(v: T) -> dict<str, T> { {"a": v} }
+      fn score() -> int {
+        let f: Option<(i32) => int> = dict([("a", (n: i32) => 2147483647 + 1 + 0n)]).get("a");
+        let g: (i32) => int = {"a": (n: i32) => 2147483647 + 1 + 0n}.dict().get("a", n => 0n);
+        let choice: Option<int> = keep(store(amount(3))).get("a");
+        f.unwrap_or(n => 0n)(1) + g(2) + choice.unwrap_or(0n)
+      }
+      fn main() { println(score()); }
+      #[test] fn wide() { assert(score() == 4294967299n); }
+    "#,
+  );
+  let expected = artifacts(&package, &["wide"]);
+  for extra in [
+    "struct Row { dict: (str) => i32 }",
+    "struct Row { n: i32 } impl Row { fn dict(self) -> i32 { self.n } }",
+    "struct Row { get: (int) => i32 } impl Row { fn get(self) -> str { \"a\" } }",
+    "struct Row {} impl Row { fn amount(self) {} fn store(self) {} fn keep(self) {} }",
+  ] {
+    package.sources.push(Source {
+      path: "unrelated.goo".into(),
+      text: extra.into(),
+    });
+    for _ in 0..2 {
+      let actual = artifacts(&package, &["wide"]);
+      assert!(actual == expected, "changed artifacts with {extra}");
+      package.sources.reverse();
+    }
+    package.sources.pop();
+  }
+}

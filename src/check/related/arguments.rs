@@ -128,6 +128,9 @@ impl Preview<'_, '_, '_> {
     let mut inputs = args.positional_inputs();
     let mut first = args.first;
     let mut found = None;
+    let mut ambiguous = false;
+    let mut owners = Vec::new();
+    let mut unbounded = false;
     for target in &targets.choices {
       let sig = &self.builder.env.functions[target.id];
       if !sig.accepts_count(count) {
@@ -139,10 +142,23 @@ impl Preview<'_, '_, '_> {
       let Ok((slots, _)) = sig.argument_slots(name, &inputs, named, 0, name.span) else {
         continue;
       };
+      if self.tracking_owners() && targets.choices.len() > 1 {
+        match target.result.as_ref() {
+          Ty::Param(_) => unbounded = true,
+          Ty::Struct(key, _) | Ty::Enum(key, _) => owners.push(key.clone()),
+          _ => {}
+        }
+      }
       if found.replace((target, slots)).is_some() {
         // Never speculate about the winning overload from argument types.
-        return None;
+        if !self.tracking_owners() || unbounded {
+          return None;
+        }
+        ambiguous = true;
       }
+    }
+    if ambiguous {
+      return self.overloaded(owners);
     }
     let (target, slots) = found?;
     if !target.result.has_param() {
@@ -165,7 +181,9 @@ impl Preview<'_, '_, '_> {
         if delay && peers::reference(inputs[source]) {
           // A fixed reference can already supply its own types. Preserve
           // its position and reuse that evidence during inference.
-          known = known.or_else(|| self.receiver_in(inputs[source], Some(locals)));
+          known = known
+            .filter(|ty| *ty != UNRESOLVED)
+            .or_else(|| self.receiver_in(inputs[source], Some(locals)));
           delay = known == Some(Ty::Never);
         }
         let group = if delay { &mut late } else { &mut early };
@@ -236,7 +254,7 @@ impl Preview<'_, '_, '_> {
     use ExprKind as E;
     let actual = match (formal, &arg.value) {
       (Ty::Function(params, _), _) if peers::reference(arg) => {
-        if let Some(ty) = known.filter(|ty| *ty != Ty::Never) {
+        if let Some(ty) = known.filter(|ty| !hole(ty)) {
           ty
         } else {
           let mut size = TypeSize::default();
@@ -280,8 +298,9 @@ impl Preview<'_, '_, '_> {
         size.include(&ret, arg.span).ok()?;
         Ty::function(types, ret)
       }
-      // A name shared with a method has already required a receiver
-      // preview. Reuse it when the winning group is a free function.
+      // Remember an unsuccessful ordinary preview too. A receiver-only
+      // result cannot supply a generic argument to the lexical function.
+      _ if known == Some(UNRESOLVED) => return None,
       _ => known.or_else(|| self.expr(arg, Some(locals)))?,
     };
     let mut evidence = Substitution::new();

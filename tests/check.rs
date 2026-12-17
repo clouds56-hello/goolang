@@ -4998,15 +4998,32 @@ fn a_deep_call_chain_uses_each_generic_argument_once_per_preview() {
     direct = format!("keep({direct})");
   }
   let dots = ".keep()".repeat(26);
+  // A repeated visit to a wide leaf exhausts the budget even if the
+  // checker only makes one extra pass per call in the chain.
+  let wide = "7,".repeat(400);
+  // No overload below returns a possible owner of select. Revisiting
+  // each ambiguous input would quickly lose the context for [1].
+  let nested = format!("{}n{}", "measure(".repeat(40), ")".repeat(40));
   check(&format!(
     "
     struct Boxed {{ value: [i32] }}
-    impl Boxed {{ fn keep(self) -> [i32] {{ self.value }} }}
+    impl Boxed {{
+      fn keep(self) -> [i32] {{ self.value }}
+      fn measure(self) {{}}
+      fn select(self) {{}}
+      fn get(self) {{}}
+    }}
+    multi fn measure(n: i32) -> i32 {{ n }}
+    multi fn measure(text: str) -> str {{ text }}
+    fn select<T, U>(x: T, y: U) -> U {{ y }}
     fn keep<T>(v: T) -> T {{ v }}
     fn main() {{
       let a = [[], {direct}];
       let b = [[], Boxed {{ value: [8] }}{dots}];
-      println(a, b);
+      let c = [[], [({wide})]{dots}];
+      let n = 3;
+      let d: Option<int> = select({nested}, [1]).get(0);
+      println(a, b, c.len(), d);
     }}
     "
   ));

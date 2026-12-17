@@ -12,10 +12,13 @@ mod collections;
 mod loops;
 mod outcomes;
 mod peers;
+mod receivers;
 mod scopes;
 
 pub(super) use arguments::{ArgumentHints, SharedHints};
 pub(super) use peers::{missing, shared_tuple};
+
+use receivers::{Alternatives, NO_OWNER, UNRESOLVED, opaque};
 
 const EVIDENCE_LIMIT: usize = 65_536;
 
@@ -67,6 +70,7 @@ pub(super) struct Preview<'b, 'p, 'a> {
   builder: &'b Builder<'p, 'a>,
   remaining: usize,
   checking_receiver: bool,
+  alternatives: Alternatives,
   first_only: bool,
   // Octets and binary chunks can have more than one concrete type.
   // Keep the contextual default separate from independent evidence.
@@ -75,18 +79,12 @@ pub(super) struct Preview<'b, 'p, 'a> {
   shared: bool,
 }
 
-// This private type variable represents an unexamined component. No
-// declaration has this parameter index. Unlike a missing literal type
-// (Never), it may hide a concrete method owner. Keep it on the component
-// through projections and generic calls. Neither kind is a valid hint.
-const UNRESOLVED: Ty = Ty::Param(usize::MAX);
-
 pub(super) fn hole(ty: &Ty) -> bool {
-  *ty == Ty::Never || *ty == UNRESOLVED
+  *ty == Ty::Never || opaque(ty)
 }
 
 fn obscured(ty: &Ty) -> bool {
-  *ty == UNRESOLVED || ty.parts().any(obscured)
+  opaque(ty) || ty.parts().any(obscured)
 }
 
 pub(super) fn incomplete(ty: &Ty) -> bool {
@@ -116,17 +114,28 @@ enum Evidence {
 // For example, in zip([], [1n]).count(("a", 1)) the first field supplies
 // str and the second takes int. Peer literals still have to agree.
 fn fill(left: &mut Ty, right: Ty, evidence: Evidence) -> Option<()> {
-  // A different branch cannot prove the type of an unexamined value.
-  // Keep the surrounding collection shape available for dispatch.
-  if *left == UNRESOLVED || right == UNRESOLVED {
-    *left = UNRESOLVED;
-    return Some(());
-  }
+  fill_with(left, right, evidence, None)
+}
+
+fn fill_with(
+  left: &mut Ty,
+  right: Ty,
+  evidence: Evidence,
+  mut receiver: Option<&mut Preview<'_, '_, '_>>,
+) -> Option<()> {
   if *left == Ty::Never {
     *left = right;
     return Some(());
   }
   if right == Ty::Never || *left == right {
+    return Some(());
+  }
+  // An unexamined value cannot supply an argument type.
+  if opaque(left) || opaque(&right) {
+    if let Some(preview) = receiver {
+      return preview.merge_owners(left, &right);
+    }
+    *left = UNRESOLVED;
     return Some(());
   }
   // Only a collection operator can use the default type of a
@@ -142,7 +151,7 @@ fn fill(left: &mut Ty, right: Ty, evidence: Evidence) -> Option<()> {
       _ => {}
     }
   }
-  let merge = |a: &mut Ty, b| fill(a, b, evidence);
+  let mut merge = |a: &mut Ty, b| fill_with(a, b, evidence, receiver.as_deref_mut());
   let (left, right) = match (left, right) {
     (Ty::List(a), Ty::List(b)) => return merge(a, *b),
     (Ty::Set(a, k), Ty::Set(b, l)) if *k == l => return merge(a, *b),
@@ -173,6 +182,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       builder,
       remaining: EVIDENCE_LIMIT,
       checking_receiver: false,
+      alternatives: Alternatives::default(),
       first_only: false,
       default_result: None,
       shared: false,
@@ -212,15 +222,6 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     self.receiver_in(expr, Some(&Scope::new()))
   }
 
-  // Related literals may need the result of a call as evidence. Their
-  // receiver lookup uses the same rules and the same remaining budget.
-  fn receiver_in(&mut self, expr: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
-    let nested = std::mem::replace(&mut self.checking_receiver, true);
-    let ty = self.expr(expr, locals);
-    self.checking_receiver = nested;
-    ty.filter(|t| *t != UNRESOLVED)
-  }
-
   fn unknown_part(&self) -> Option<Ty> {
     (self.checking_receiver && self.remaining != 0).then_some(UNRESOLVED)
   }
@@ -228,8 +229,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   // A conflict can require context, e.g. {1,} | {2n,}. Keep the
   // outer collection visible for method lookup. A projection must
   // still see an unresolved component until both operands are checked.
-  fn merge_component(&self, slot: &mut Ty, other: Ty, evidence: Evidence) -> Option<()> {
-    if fill(slot, other, evidence).is_none() {
+  fn merge_component(&mut self, slot: &mut Ty, other: Ty, evidence: Evidence) -> Option<()> {
+    if self.merge_result(slot, other, evidence).is_none() {
       *slot = self.unknown_part()?;
     }
     Some(())
@@ -272,7 +273,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   // Preserve the known parts of a list element when searching or
   // appending. A later value can complete zip([], xs).append(row).
   pub(super) fn item_context(&mut self, mut item: Ty, arg: &Expr, iterable: bool) -> ItemContext {
-    if !incomplete(&item) || item == UNRESOLVED {
+    if !incomplete(&item) || opaque(&item) {
       return ItemContext::Independent;
     }
     let Some(ty) = self.item_evidence(arg, Some(&Scope::new()), iterable) else {
@@ -360,7 +361,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         // require its context through a branch, including in a callback.
         for item in items {
           self.remaining = self.remaining.checked_sub(1)?;
-          if matches!(preview(self, item), None | Some(Ty::ByteArray | UNRESOLVED)) {
+          if preview(self, item).is_none_or(|t| t == Ty::ByteArray || opaque(&t)) {
             ty = Ty::ByteArray;
             break;
           }
@@ -390,7 +391,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           self.merge_component(av, *bv, Evidence::Agree)?;
         }
         (Ty::List(a), Ty::List(b)) => self.merge_component(a, *b, Evidence::Agree)?,
-        (a, b) => merge(a, b)?,
+        (a, b) => self.merge_result(a, b, Evidence::Agree)?,
       }
       if !incomplete(&ty) {
         break;
@@ -416,10 +417,14 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Unary(Unary::Neg, arg) if matches!(arg.value, E::Int(2147483648)) => Ty::I32,
       E::Unary(Unary::Not, _) | E::Is(..) => Ty::Bool,
       E::Unary(op, arg) => {
-        let operand = self.expr(arg, locals)?.scalar()?;
-        Primitive::new(op.primitive()?, operand, None)
-          .result()?
-          .into()
+        let ty = self.expr(arg, locals)?;
+        if self.tracking_owners() && opaque(&ty) {
+          NO_OWNER
+        } else {
+          Primitive::new(op.primitive()?, ty.scalar()?, None)
+            .result()?
+            .into()
+        }
       }
       E::Binary(
         Binary::And
@@ -436,8 +441,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       ) => Ty::Bool,
       E::Binary(op, left, right) => {
         use Binary::*;
-        let mut a = self.expr(left, locals).or_else(|| self.unknown_part())?;
-        let b = self.expr(right, locals).or_else(|| self.unknown_part())?;
+        let operand = |p: &mut Self, expr: &Expr| {
+          p.expr(expr, locals)
+            .filter(|t| !opaque(t))
+            .or_else(|| p.unknown_part())
+        };
+        let mut a = operand(self, left)?;
+        let b = operand(self, right)?;
         match (op, &mut a, b) {
           // Even if a call on one side is overloaded, the operator
           // still determines the outer shape. Do not guess a projected
@@ -482,6 +492,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           | (Mul, Ty::I32 | Ty::Int | &mut UNRESOLVED, Ty::MemoryView) => Ty::Bytes,
           (Mul, Ty::List(_), Ty::I32 | Ty::Int) => a,
           (Mul, Ty::I32 | Ty::Int, b @ Ty::List(_)) => b,
+          (_, a, b) if self.tracking_owners() && (opaque(a) || opaque(&b)) => NO_OWNER,
           (_, a, b) => Primitive::new(op.primitive()?, a.scalar()?, Some(b.scalar()?))
             .result()?
             .into(),
@@ -690,11 +701,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         [_] => Some(Ty::option(item)),
         [_, fallback] => {
           if incomplete(&item) {
-            fill(
-              &mut item,
-              self.expr(fallback, locals)?,
-              Evidence::PreferLeft,
-            )?;
+            let other = self.expr(fallback, locals)?;
+            self.merge_result(&mut item, other, Evidence::PreferLeft)?;
           }
           Some(item)
         }
@@ -823,18 +831,35 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       .map(|base| (base, args))
       .or_else(|| args.split_first());
     let env = self.builder.env;
+    let local = locals.and_then(|scope| self.variable(name, scope));
+    let declared = env.overloads(name).is_some();
+    let field = prefix.is_some()
+      && local.is_none()
+      && !declared
+      && types.is_empty()
+      && named.is_empty()
+      && (env.has_callable_field(name) || name.value.parse::<usize>().is_ok());
     let mut receiver = None;
-    if env.has_method(name)
+    if (env.has_method(name) || field)
       && let Some((base, rest)) = input
     {
-      let ty = self.receiver_in(base, locals)?;
+      let (ty, dispatch_only) = self.member_input(base, locals, name, field)?;
       if let Some(targets) = self.builder.method_targets(&ty, name, types).ok()? {
         let inputs = calls::Arguments::new(Some(base), rest, named, Some(ty));
         return self.target_result(name, targets, inputs, locals?);
       }
-      receiver = Some(ty);
+      if field && let Some((_, field)) = self.builder.lookup_field(&ty, name).ok()? {
+        match field {
+          Ty::Function(params, ret) => {
+            return (params.len() == args.len() && *ret != Ty::Never).then_some(*ret);
+          }
+          ty if hole(&ty) => return None,
+          _ => {}
+        }
+      }
+      receiver = Some(if dispatch_only { UNRESOLVED } else { ty });
     }
-    if let Some(ty) = locals.and_then(|scope| self.variable(name, scope)) {
+    if let Some(ty) = local {
       return match ty {
         Ty::Function(params, ret)
           if params.len() == count && named.is_empty() && types.is_empty() =>
@@ -844,7 +869,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         _ => None,
       };
     }
-    if env.overloads(name).is_some() {
+    if declared {
       let targets = self.builder.function_targets(name, types).ok()?;
       let inputs = calls::Arguments::new(prefix, args, named, receiver);
       return self.target_result(name, targets, inputs, locals?);
@@ -862,30 +887,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         .ok()?;
       return substitute(&env.types[&name.value], &bound, name.span).ok()?;
     }
-    if let Some(base) = prefix {
-      let field = env.has_callable_field(name);
-      let ty = match receiver {
-        Some(ty) => ty,
-        None if field => self.receiver_in(base, locals)?,
-        None => {
-          let Some(ty) = self.expr(base, locals) else {
-            // A stored callback called len can return a method owner.
-            return (name.value == "len" && args.is_empty()).then_some(Ty::I32);
-          };
-          ty
-        }
+    if let Some(base) = prefix
+      && receiver.is_none()
+    {
+      let Some(ty) = self.expr(base, locals) else {
+        return (name.value == "len" && args.is_empty()).then_some(Ty::I32);
       };
-      if matches!(ty, Ty::Struct(..) | Ty::Tuple(..))
-        && let Some((_, field)) = self.builder.lookup_field(&ty, name).ok()?
-      {
-        match field {
-          Ty::Function(params, ret) => {
-            return (params.len() == args.len() && *ret != Ty::Never).then_some(*ret);
-          }
-          Ty::Never | UNRESOLVED => return None,
-          _ => {}
-        }
-      }
       receiver = Some(ty);
     }
     if let Some(kind) = primitives::constructor(&name.value) {
@@ -899,6 +906,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       _ => {}
     }
     if let Some((first, rest)) = input {
+      if receiver == Some(UNRESOLVED) {
+        return None;
+      }
       let source = receiver.or_else(|| self.expr(first, locals))?;
       if rest.is_empty() {
         match name.value.as_str() {
@@ -940,13 +950,20 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       if name.value == "with_byte" && rest.len() == 2 {
         return matches!(source, Ty::Bytes | Ty::ByteArray).then_some(Ty::ByteArray);
       }
-      if Self::query_builtin(&name.value) {
-        return self.query_result(name, source, first, rest, locals);
-      }
-      if rest.is_empty() {
-        return Self::unary_builtin(name, source);
-      }
-      return None;
+      let result = if Self::query_builtin(&name.value) {
+        self.query_result(name, source, first, rest, locals)
+      } else if rest.is_empty() {
+        Self::unary_builtin(name, source)
+      } else {
+        None
+      };
+      // A scalar operation cannot return a method owner, even when
+      // overload resolution is needed to determine the numeric width.
+      return result.or_else(|| {
+        (self.tracking_owners()
+          && (primitives::builtin(&name.value).is_some() || name.value == "sum"))
+          .then_some(NO_OWNER)
+      });
     }
     match name.value.as_str() {
       "zip" => Some(Ty::list(Ty::Unit)),

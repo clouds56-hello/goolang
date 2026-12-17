@@ -38,7 +38,15 @@ impl Preview<'_, '_, '_> {
     pattern: &'a Pattern,
     conditional: bool,
   ) -> Option<Bindings<'a>> {
-    let subject = self.valid(subject)?;
+    // While ruling out a receiver, a binding can carry an opaque
+    // component through a tuple or a constructor pattern. Ordinary
+    // argument hints still require a complete subject.
+    if self.tracking_owners() && !missing(&subject) {
+      TypeSize::default().include(&subject, pattern.span).ok()?;
+      subject.validate(false, pattern.span).ok()?;
+    } else if !usable_hint(&subject) {
+      return None;
+    }
     self.charge(&subject)?;
     let names = self.builder.pattern_types(&subject, pattern, conditional)?;
     for (_, local) in &names {

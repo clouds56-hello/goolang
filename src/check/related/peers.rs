@@ -60,7 +60,7 @@ impl Sketch {
       self.needed.insert(slot);
     }
     let value = self.values.entry(slot).or_insert(Ty::Never);
-    if *ty == UNRESOLVED && usable_hint(value) {
+    if opaque(ty) && usable_hint(value) {
       return true;
     }
     fill(value, ty.clone(), Evidence::PreferLeft).is_some()
@@ -158,7 +158,7 @@ impl Preview<'_, '_, '_> {
         continue;
       };
       for (slot, ty) in evidence.values {
-        if needed.contains(&slot) && ty != UNRESOLVED {
+        if needed.contains(&slot) && !opaque(&ty) {
           let prior = values.get_mut(&slot)?;
           self.charge(prior)?;
           fill(prior, ty, Evidence::PreferLeft)?;
