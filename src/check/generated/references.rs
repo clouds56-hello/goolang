@@ -83,9 +83,7 @@ fn visit(expr: &Expr, found: Use<'_>) {
     E::Match(value, arms) => {
       visit(value, found);
       for arm in arms {
-        if let Some(e) = &arm.guard {
-          visit(e, found);
-        }
+        conditions(&arm.guard, found);
         visit(&arm.body, found);
       }
     }

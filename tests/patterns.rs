@@ -677,25 +677,30 @@ fn condition_chains_emit_one_fallback_and_keep_tests_at_constant_depth() {
 
   let count = 48;
   let tests = vec!["let Option::Some(n) = next(n)"; count].join(" && ");
-  let pkg = Package::single(format!(
-    "
-    pub fn start(n: i32) -> i32 {{ if {tests} {{ done(n) }} else {{ fallback(n) }} }}
+  for body in [
+    format!("if {tests} {{ done(n) }} else {{ fallback(n) }}"),
+    format!("match n {{ n if {tests} => done(n), _ => fallback(n) }}"),
+  ] {
+    let pkg = Package::single(format!(
+      "
+    pub fn start(n: i32) -> i32 {{ {body} }}
     fn next(n: i32) -> Option<i32> {{ Option::Some(n + 1) }}
     fn done(n: i32) -> i32 {{ n }}
     fn fallback(n: i32) -> i32 {{ -n }}
     "
-  ));
-  let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
-  let id = |name| {
-    program
-      .functions
-      .iter()
-      .position(|f| f.name == name)
-      .unwrap()
-  };
-  let mut calls = vec![0; program.functions.len()];
-  visit(&program.functions[id("start")].body, 0, &mut calls);
-  assert_eq!(calls[id("next")], count);
-  assert_eq!(calls[id("done")], 1);
-  assert_eq!(calls[id("fallback")], 1);
+    ));
+    let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+    let id = |name| {
+      program
+        .functions
+        .iter()
+        .position(|f| f.name == name)
+        .unwrap()
+    };
+    let mut calls = vec![0; program.functions.len()];
+    visit(&program.functions[id("start")].body, 0, &mut calls);
+    assert_eq!(calls[id("next")], count);
+    assert_eq!(calls[id("done")], 1);
+    assert_eq!(calls[id("fallback")], 1);
+  }
 }

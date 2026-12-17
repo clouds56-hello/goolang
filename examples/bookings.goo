@@ -1,0 +1,40 @@
+// Ticket codes use the form event/booking. An empty seat is a waitlist entry.
+type Schedule = dict<str, dict<str, str>>;
+
+fn seat(ticket: str, schedule: Schedule) -> str {
+  match ticket.split("/") {
+    [event, code] if let Option::Some(bookings) = schedule.get(event)
+      && let Option::Some(place) = bookings.get(code) => {
+      if place == "" { "waitlist" } else { f"{event} seat {place}" }
+    },
+    [event, _] if event in schedule => "unknown booking",
+    [_, _] => "unknown event",
+    _ => "expected event/booking",
+  }
+}
+
+fn main() {
+  let schedule = {
+    "matinee": {"A7": "C12", "F9": ""},
+    "evening": {"A7": "G5"},
+  };
+  for ticket in ["matinee/A7", "evening/A7", "matinee/F9", "evening/F9", "gala/F9", "A7"] {
+    println(ticket, seat(ticket, schedule));
+  }
+}
+
+#[test]
+fn the_same_code_can_belong_to_two_events() {
+  let schedule = {"early": {"X1": "E2"}, "late": {"X1": "D4"}};
+  assert(seat("early/X1", schedule) == "early seat E2");
+  assert(seat("late/X1", schedule) == "late seat D4");
+}
+
+#[test]
+fn distinguish_waitlists_missing_entries_and_syntax_errors() {
+  let schedule = {"show": {"X1": ""}};
+  assert(seat("show/X1", schedule) == "waitlist");
+  assert(seat("show/X2", schedule) == "unknown booking");
+  assert(seat("film/X1", schedule) == "unknown event");
+  assert(seat("show/X1/extra", schedule) == "expected event/booking");
+}

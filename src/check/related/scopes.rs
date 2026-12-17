@@ -4,17 +4,15 @@
 
 use super::*;
 
-type Bindings<'a> = Vec<(&'a str, Ty)>;
-
 impl Preview<'_, '_, '_> {
   pub(super) fn extend_scope<'a>(
     &mut self,
     outer: &'a Scope<'_>,
-    bindings: &'a [(&'a str, Ty)],
+    bindings: &'a [(&'a str, LocalType<'_>)],
   ) -> Option<Scope<'a>> {
     self.remaining = self.remaining.checked_sub(bindings.len())?;
     let mut visible = self.nested_scope(outer)?;
-    visible.extend(bindings.iter().map(|(name, ty)| (*name, Cow::Borrowed(ty))));
+    visible.extend(bindings.iter().map(|(name, ty)| (*name, ty.view())));
     Some(visible)
   }
 
@@ -27,8 +25,8 @@ impl Preview<'_, '_, '_> {
     let subject = self.valid(subject)?;
     self.charge(&subject)?;
     let names = self.builder.pattern_types(&subject, pattern, conditional)?;
-    for (_, ty) in &names {
-      self.charge(ty)?;
+    for (_, local) in &names {
+      self.charge(&local.ty)?;
     }
     Some(names)
   }
@@ -49,10 +47,16 @@ impl Preview<'_, '_, '_> {
     } else {
       self.scoped_expr(init, Some(visible))?
     };
-    for (name, ty) in self.pattern_bindings(subject, pattern, conditional)? {
-      visible.insert(name, Cow::Owned(ty));
-    }
+    visible.extend(self.pattern_bindings(subject, pattern, conditional)?);
     Some(())
+  }
+
+  fn immutable_local<'a>(&'a self, name: &Ident, locals: &'a Scope<'_>) -> Option<&'a Ty> {
+    if let Some(local) = locals.get(name.value.as_str()) {
+      return (!local.mutable).then_some(&local.ty);
+    }
+    let outer = self.builder.vars.get(&name.value)?;
+    (!outer.mutable).then_some(&outer.value.ty)
   }
 
   fn branch_bindings<'a>(
@@ -70,16 +74,16 @@ impl Preview<'_, '_, '_> {
       }
       Condition::Bool(test) if let E::Is(base, ty) = &test.value => {
         if let E::Var(name) = &base.value
-          && !locals?.contains_key(name.value.as_str())
-          && let Some(binding) = self.builder.vars.get(&name.value)
-          && !binding.mutable
-          && let Ty::Union(types) = &binding.value.ty
+          && let Some(Ty::Union(types)) = self.immutable_local(name, locals?)
         {
           let member = self.builder.ty(ty).ok()?;
           let mut others = types.clone();
           others.remove(types.iter().position(|t| *t == member)?);
-          yes_names.push((name.value.as_str(), member));
-          no_names.push((name.value.as_str(), Ty::union(others)));
+          yes_names.push((name.value.as_str(), LocalType::owned(member, false)));
+          no_names.push((
+            name.value.as_str(),
+            LocalType::owned(Ty::union(others), false),
+          ));
         }
       }
       _ => (),
@@ -101,8 +105,21 @@ impl Preview<'_, '_, '_> {
       *visible = None;
       return Vec::new();
     };
-    names.extend(yes.into_iter().map(|(name, ty)| (name, Cow::Owned(ty))));
+    names.extend(yes);
     no
+  }
+
+  pub(in crate::check) fn guard_scope<'a>(
+    &mut self,
+    arm: &'a Arm,
+    mut visible: Option<Scope<'a>>,
+  ) -> Option<Scope<'a>> {
+    if arm.has_guard_bindings() {
+      for test in &arm.guard {
+        self.add_test(test, &mut visible);
+      }
+    }
+    visible
   }
 
   fn scoped_block(&mut self, block: &Block, locals: Option<&Scope<'_>>) -> Option<Ty> {
@@ -161,6 +178,7 @@ impl Preview<'_, '_, '_> {
             .combine(arms, |p, arm| {
               let names = p.pattern_bindings(ty.clone(), &arm.pattern, true)?;
               let visible = locals.and_then(|outer| p.extend_scope(outer, &names));
+              let visible = p.guard_scope(arm, visible);
               p.scoped_expr(&arm.body, visible.as_ref())
             })?
             .0,

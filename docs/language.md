@@ -389,6 +389,34 @@ The first successful alternative supplies the bindings. If the guard fails, exec
 
 Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For integers, strings and other open sets of values, include a binding or `_` to cover the remaining inputs.
 
+### Bindings in match guards
+
+After a pattern matches, use `if let` to test a second value and give the arm access to it. As with [condition chains](#condition-chains), `&&` runs each step only if the earlier steps succeeded.
+
+```rust
+fn main() {
+  let labels = {1: "tea", 3: "coffee"};
+  for order in [[1, 2], [2, 1], [3, 0], [4]] {
+    let line = match order {
+      [code, qty] if qty > 0 && let Option::Some(name) = labels.get(code) => f"{qty} {name}",
+      [_, 0] => "empty order",
+      [_, _] => "unknown item",
+      _ => "expected code and quantity",
+    };
+    println(line);
+  }
+}
+```
+
+```text
+2 tea
+unknown item
+empty order
+expected code and quantity
+```
+
+Here `labels.get(code)` runs only for a pair with a positive quantity. Only the first arm can use `name`. A missing label moves to the next arm, which tests the original order. Names from the guard also work in subsequent tests of that guard. The [bookings example](../examples/bookings.goo) passes the result of a first lookup to a second lookup. See [RFC 0071](../rfcs/0071-match-guard-bindings.md) for coverage and scope.
+
 ### Associated functions
 
 An `impl` block groups functions under a struct or enum. Put the block anywhere in the defining package. The type, its functions and their callers can live in separate files. Write `Self` for the current type, including its type arguments.

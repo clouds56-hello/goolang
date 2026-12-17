@@ -2571,3 +2571,48 @@ fn condition_chains_short_circuit_and_preserve_escaping_captures() {
     );
   }
 }
+
+#[test]
+fn match_guards_visit_the_first_alternative_once_and_keep_captures_alive() {
+  let module = binary(include_str!("fixtures/match_guards.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      function oracle(x, y, z) {
+        const first = y === 1 || x === 2
+        const n = y === 1 ? x : y
+        const passes = first && n % 3 !== 0
+        const accepted = passes && n > z
+        const next = !accepted && x > y
+        const second = next && (x + y) % 3 !== 0
+        const last = !accepted && !second
+        const bits = 1 + 2 * first + 4 * passes + 8 * !accepted + 16 * next + 32 * second + 64 * last
+        const value = accepted ? n : second ? x + y + z : z % 3 ? x - z : 0
+        return bits * 256 + value + 128
+      }
+      for (let x = -6; x <= 12; x++) {
+        for (let y = -9; y <= 9; y++) {
+          for (let z = -7; z <= 9; z++) {
+            assert.equal(api.trace(x, y, z), oracle(x, y, z))
+          }
+        }
+      }
+      const saved = []
+      for (let n = -10; n < 1024; n++) saved.push([n, api.keep(n)])
+      api.goo_collect()
+      for (const [n, f] of saved) {
+        const expected = n < 0 || n % 3 === 2 ? n : 3 * n + n % 3 + 1
+        assert.equal(api.read(f), expected)
+        api.goo_release(f)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

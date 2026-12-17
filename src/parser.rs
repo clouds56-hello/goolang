@@ -1129,7 +1129,7 @@ impl<'s> Parser<'s> {
           start
             .error("a conditional binding must start a test or follow `&&`")
             .help(
-              "Use if let or while let. Parenthesize a disjunction or pipeline inside a chain.",
+              "Use a conditional binding in an if, while or guard. Group disjunctions and pipelines with parentheses.",
             ),
         );
       }
@@ -1181,9 +1181,9 @@ impl<'s> Parser<'s> {
     let arms = self.comma_list("}", |p| {
       let pattern = p.typed_pattern(true)?;
       let guard = if p.eat("if") {
-        Some(p.expr_bp(0, false)?)
+        p.conditions(false)?
       } else {
-        None
+        Box::default()
       };
       p.expect("=>")?;
       Ok(Arm {

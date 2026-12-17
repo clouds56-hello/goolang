@@ -16,7 +16,35 @@ pub(super) use arguments::ArgumentHints;
 
 const EVIDENCE_LIMIT: usize = 65_536;
 
-pub(super) type Scope<'s> = BTreeMap<&'s str, Cow<'s, Ty>>;
+// A preview may follow an immutable union through a successful type
+// test. Preserve mutability when copying the visible lexical scope.
+pub(super) struct LocalType<'s> {
+  ty: Cow<'s, Ty>,
+  mutable: bool,
+}
+
+impl<'s> LocalType<'s> {
+  pub(super) fn borrowed(ty: &'s Ty, mutable: bool) -> Self {
+    Self {
+      ty: Cow::Borrowed(ty),
+      mutable,
+    }
+  }
+
+  pub(super) fn owned(ty: Ty, mutable: bool) -> Self {
+    Self {
+      ty: Cow::Owned(ty),
+      mutable,
+    }
+  }
+
+  fn view(&self) -> LocalType<'_> {
+    LocalType::borrowed(&self.ty, self.mutable)
+  }
+}
+
+pub(super) type Scope<'s> = BTreeMap<&'s str, LocalType<'s>>;
+pub(super) type Bindings<'s> = Vec<(&'s str, LocalType<'s>)>;
 
 pub(super) struct Preview<'b, 'p, 'a> {
   builder: &'b Builder<'p, 'a>,
@@ -97,7 +125,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(
       outer
         .iter()
-        .map(|(&name, ty)| (name, Cow::Borrowed(ty.as_ref())))
+        .map(|(&name, local)| (name, local.view()))
         .collect(),
     )
   }
@@ -240,6 +268,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         args.into_iter().next()?
       }
       E::Block(block) => self.block(block, locals)?,
+      // A neighboring literal may need the type of a nested match.
+      // Include names from the arm pattern and its successful guard.
+      E::Match(..) => self.scoped_expr(expr, locals)?,
       E::Loop(head, block) => {
         if let Some((path, fields)) = self.builder.loop_record(head, block) {
           self.record(&path, &fields, None, locals)?
@@ -311,8 +342,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   }
 
   fn variable(&self, name: &Ident, locals: &Scope<'_>) -> Option<Ty> {
-    if let Some(ty) = locals.get(name.value.as_str()) {
-      return Some((**ty).clone());
+    if let Some(local) = locals.get(name.value.as_str()) {
+      return Some(local.ty.as_ref().clone());
     }
     if let Some(binding) = self.builder.vars.get(&name.value) {
       return Some(binding.value.ty.clone());

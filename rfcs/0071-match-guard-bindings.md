@@ -1,6 +1,6 @@
 # RFC 0071 · Conditional bindings in match guards
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Nested matches](0016-nested-matches.md), [pattern alternatives](0027-pattern-alternatives.md), [condition chains](0070-condition-chains.md)
 
@@ -51,6 +51,12 @@ The guarded arm reads the price once. The second arm handles both a missing pric
 Rust [match guards](https://doc.rust-lang.org/reference/expressions/match-expr.html#match-guards) also allow conditional pattern tests. Goolang retains its own single evaluation rule for alternatives. A nested match is still useful when different failures deserve distinct messages. Keeping coverage independent of conditions avoids inferring facts from arbitrary calls and side effects.
 
 Existing plain boolean guards retain their scope and evaluation order. The public Rust syntax field `Arm::guard` becomes a boxed slice of `Condition`. A slice of length zero represents an unguarded arm. The compiler can lower the entire construct to existing branches for both binary targets. No new keyword or host interface is needed.
+
+## Decision and evidence
+
+Reuse the [condition checker](../src/check/control.rs) after selecting the arm pattern. A guarded arm keeps a single success path and leaves the subject available for later patterns. The [type preview](../src/check/related/scopes.rs) follows guard bindings so a nested match can supply an element type to an adjacent empty list. It tracks mutability when narrowing. A standalone boolean guard and a standalone boolean `while` test both keep their original types.
+
+The [language tests](../tests/conformance/match_guards.rs) cover defaults, inference, control flow and captures. The [host fixture](../tests/fixtures/match_guards.goo) exposes which tests ran for overlapping alternatives. See [bookings](../examples/bookings.goo) for two dependent lookups.
 
 ## Verification
 

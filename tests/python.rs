@@ -1605,3 +1605,42 @@ for n, f in held:
 "#,
   );
 }
+
+#[test]
+fn match_guards_short_circuit_once_and_preserve_persistent_captures() {
+  check_import(
+    include_str!("fixtures/match_guards.goo"),
+    r#"
+import gc
+
+def oracle(x, y, z):
+  seen = 1
+  if y == 1 or x == 2:
+    n = x if y == 1 else y
+    seen += 2
+    if n % 3:
+      seen += 4
+      if n > z:
+        return seen * 256 + 128 + n
+  seen += 8
+  if x > y:
+    seen += 16
+    if (x + y) % 3:
+      seen += 32
+      return seen * 256 + 128 + x + y + z
+  seen += 64
+  value = x - z if z % 3 else 0
+  return seen * 256 + 128 + value
+
+for x in range(-6, 13):
+  for y in range(-9, 10):
+    for z in range(-7, 10):
+      assert m.trace(x, y, z) == oracle(x, y, z)
+held = [(n, m.keep(n)) for n in range(-10, 1024)]
+gc.collect()
+for n, f in held:
+  expected = n if n < 0 or n % 3 == 2 else 3 * n + n % 3 + 1
+  assert m.read(f) == expected
+"#,
+  );
+}

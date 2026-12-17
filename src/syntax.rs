@@ -280,8 +280,16 @@ pub struct FormatPart {
 #[derive(Clone, Debug)]
 pub struct Arm {
   pub pattern: Pattern,
-  pub guard: Option<Expr>,
+  /// Empty for an unguarded arm. Later tests can read earlier bindings.
+  pub guard: Box<[Condition]>,
   pub body: Expr,
+}
+
+impl Arm {
+  // A single boolean guard retains the arm pattern's original types.
+  pub(crate) fn has_guard_bindings(&self) -> bool {
+    !matches!(self.guard.as_ref(), [] | [Condition::Bool(_)])
+  }
 }
 
 #[derive(Clone, Debug)]

@@ -146,6 +146,13 @@ fn permuting_declarations_preserves_every_artifact() {
     "type Pair<T> = (T, T);",
     "type Maybe<T> = T | None;",
     "type Checked<T> = Result<T, str>;",
+    "pub fn units(input: Reading) -> int {
+      match input {
+        Reading::Present(b) if let s: str = b.get()
+          && let Option::Some(n) = inventory().get(s) => n,
+        _ => 0n,
+      }
+    }",
     "pub fn lookup_pair(label: str) -> Checked<Pair<int>> {
       if label.len() > 0 && let Option::Some(n) = inventory().get(label)
         && let [a, b] = [n, n + 1] {
@@ -193,6 +200,7 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"#[test] fn separators() {
       assert(records(LABEL) == [(prefix, " ", chr(MOON))]);
       assert(prefix.isalpha() && LABEL.isprintable() && !LABEL.isascii());
+      assert(units(Reading::Present(Boxed { value: LABEL })) == MAG);
       assert(prefix.istitle() == false && prefix.title().istitle());
       assert(HEADING.casefold() == LABEL && LABEL.swapcase() == HEADING);
       assert(RAW.capitalize().istitle() && window().islower());

@@ -1,0 +1,29 @@
+fn pick(n: i32) -> Option<i32> {
+  if n % 3 == 0 { Option::None } else { Option::Some(n) }
+}
+
+// The high bits record which tests ran. The first two alternatives overlap.
+pub fn trace(x: i32, y: i32, z: i32) -> i32 {
+  let mut seen = 0;
+  let value = match { seen += 1; (x, y) } {
+    (n, 1) | (2, n) if let Option::Some(a) = pick({ seen += 2; n })
+      && { seen += 4; a > z } => a,
+    (a, b) if { seen += 8; a > b }
+      && let Option::Some(n) = pick({ seen += 16; a + b })
+      && let [n, extra] = { seen += 32; [n, z] } => n + extra,
+    (a, _) if let Option::Some(v) = pick({ seen += 64; z }) => a - v,
+    _ => 0,
+  };
+  seen * 256 + value + 128
+}
+
+pub fn keep(n: i32) -> () => i32 {
+  let rows = [[n, 1], [n, 2], [n]];
+  match n {
+    x if x >= 0 && let Option::Some(row) = rows.get(x % 3)
+      && let [a, b] = row => () => a * 3 + b,
+    _ => () => n,
+  }
+}
+
+pub fn read(f: () => i32) -> i32 { f() }

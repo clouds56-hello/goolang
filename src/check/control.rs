@@ -1,5 +1,5 @@
 use super::*;
-use std::borrow::Cow;
+use related::LocalType;
 
 struct BranchTests<'a> {
   last: TestedCondition<'a>,
@@ -319,6 +319,33 @@ impl Builder<'_, '_> {
     })
   }
 
+  // A match arm already has its own lexical region. A failed guard
+  // leaves that region without running the body or marking a match.
+  pub(super) fn guarded_arm<T>(
+    &mut self,
+    arm: &Arm,
+    body: impl FnOnce(&mut Self) -> Result<T>,
+  ) -> Result<T> {
+    if arm.guard.is_empty() {
+      return body(self);
+    }
+    let BranchTests {
+      last: mut condition,
+      prior,
+    } = self.branch_tests(&arm.guard, arm.pattern.span)?;
+    let start = self.code.len();
+    if let Some(visible) = prior {
+      self.vars = visible;
+    }
+    if arm.has_guard_bindings() {
+      condition.bind_success(self);
+    }
+    let result = body(self)?;
+    let code = self.code.split_off(start);
+    self.emit(Inst::If(condition.test, code, vec![]));
+    Ok(result)
+  }
+
   pub(super) fn guard_test(&mut self, guard: &Condition, failure: Inst) -> Result<()> {
     let mut condition = self.test_condition(guard)?;
     self.emit(Inst::If(condition.test, vec![], vec![failure]));
@@ -348,7 +375,10 @@ impl Builder<'_, '_> {
           if self.vars.get(name).is_none_or(|outer| {
             outer.value.reg != binding.value.reg || outer.outer != binding.outer
           }) {
-            yes_names.insert(name, Cow::Borrowed(&binding.value.ty));
+            yes_names.insert(
+              name,
+              LocalType::borrowed(&binding.value.ty, binding.mutable),
+            );
           }
         }
       }
@@ -357,11 +387,11 @@ impl Builder<'_, '_> {
       }
       let mut no_names = related::Scope::new();
       if let Some((name, _, members, index)) = &condition.narrow {
-        yes_names.insert(&name.value, Cow::Borrowed(&members[*index]));
+        yes_names.insert(&name.value, LocalType::borrowed(&members[*index], false));
         if single {
           let mut types = members.clone();
           types.remove(*index);
-          no_names.insert(&name.value, Cow::Owned(Ty::union(types)));
+          no_names.insert(&name.value, LocalType::owned(Ty::union(types), false));
         }
       }
       related::Preview::new(self).related([true, false], |preview, then| {

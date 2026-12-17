@@ -738,3 +738,6 @@ mod expandtabs;
 
 #[path = "conformance/condition_chains.rs"]
 mod condition_chains;
+
+#[path = "conformance/match_guards.rs"]
+mod match_guards;

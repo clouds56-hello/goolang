@@ -132,6 +132,13 @@ impl Preview<'_, '_, '_> {
         let Some(outer) = target.nested(label.as_ref()) else {
           return Some(true);
         };
+        // A lone boolean while test introduces no narrower binding.
+        if let [Condition::Bool(expr)] = test.as_ref() {
+          return Some(
+            self.exit_expr(expr, scope, outer, visit)?
+              && self.exit_block(body, scope, outer, visit)?,
+          );
+        }
         self.exit_branches(test, body, None, scope, outer, visit)
       }
       S::For(label, iteration, body) => {
@@ -175,13 +182,16 @@ impl Preview<'_, '_, '_> {
           let bindings = ty
             .as_ref()
             .and_then(|ty| self.pattern_bindings(ty.clone(), &arm.pattern, true));
-          let names = bindings
+          let mut names = bindings
             .as_ref()
             .and_then(|names| self.extend_scope(locals?, names));
-          if let Some(guard) = &arm.guard
-            && !self.exit_expr(guard, names.as_ref(), target, visit)?
-          {
-            return Some(false);
+          for test in &arm.guard {
+            if !self.exit_expr(test.input(), names.as_ref(), target, visit)? {
+              return Some(false);
+            }
+            if arm.has_guard_bindings() {
+              self.add_test(test, &mut names);
+            }
           }
           if !self.exit_expr(&arm.body, names.as_ref(), target, visit)? {
             return Some(false);
@@ -261,11 +271,7 @@ impl Preview<'_, '_, '_> {
     };
     let bindings = ty.and_then(|ty| self.pattern_bindings(ty, &iteration.pattern, false));
     if let Some(bindings) = bindings {
-      names.extend(
-        bindings
-          .into_iter()
-          .map(|(name, ty)| (name, Cow::Owned(ty))),
-      );
+      names.extend(bindings);
     } else {
       *locals = None;
     }

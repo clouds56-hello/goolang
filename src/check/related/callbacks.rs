@@ -56,12 +56,10 @@ impl Preview<'_, '_, '_> {
         for ((pattern, _), &ty) in params.iter().zip(inputs) {
           if let PatternKind::Bind(name, _) = &pattern.value {
             if name.value != "_" {
-              locals.insert(&name.value, Cow::Borrowed(ty));
+              locals.insert(&name.value, LocalType::borrowed(ty, false));
             }
           } else {
-            for (name, part) in self.pattern_bindings(ty.clone(), pattern, false)? {
-              locals.insert(name, Cow::Owned(part));
-            }
+            locals.extend(self.pattern_bindings(ty.clone(), pattern, false)?);
           }
         }
         self.expr(body, Some(&locals))

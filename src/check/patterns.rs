@@ -2,7 +2,8 @@ use super::*;
 use crate::resolve::unique;
 use crate::types::{Substitution, infer, substitute};
 
-use std::{borrow::Cow, rc::Rc};
+use related::LocalType;
+use std::rc::Rc;
 
 mod alternatives;
 mod coverage;
@@ -82,13 +83,18 @@ impl<'a> PendingBindings<'a> {
     self
       .locals
       .iter()
-      .map(|local| (local.name.value.as_str(), Cow::Borrowed(&local.ty)))
-      .chain(
-        self
-          .selected
-          .iter()
-          .map(|local| (local.name.value.as_str(), Cow::Borrowed(&local.value.ty))),
-      )
+      .map(|local| {
+        (
+          local.name.value.as_str(),
+          LocalType::borrowed(&local.ty, local.mutable),
+        )
+      })
+      .chain(self.selected.iter().map(|local| {
+        (
+          local.name.value.as_str(),
+          LocalType::borrowed(&local.value.ty, local.mutable),
+        )
+      }))
       .collect()
   }
 
@@ -202,7 +208,7 @@ impl Builder<'_, '_> {
     subject: &Ty,
     pattern: &'a Pattern,
     conditional: bool,
-  ) -> Option<Vec<(&'a str, Ty)>> {
+  ) -> Option<related::Bindings<'a>> {
     let plan = self
       .check_pattern(&[], subject, pattern, conditional)
       .ok()?;
@@ -210,7 +216,12 @@ impl Builder<'_, '_> {
       plan
         .bindings()
         .into_iter()
-        .map(|local| (local.name.value.as_str(), local.ty.clone()))
+        .map(|local| {
+          (
+            local.name.value.as_str(),
+            LocalType::owned(local.ty.clone(), local.mutable),
+          )
+        })
         .collect(),
     )
   }
@@ -541,9 +552,15 @@ impl Builder<'_, '_> {
         let names = plan
           .bindings()
           .into_iter()
-          .map(|local| (local.name.value.as_str(), Cow::Borrowed(&local.ty)))
+          .map(|local| {
+            (
+              local.name.value.as_str(),
+              LocalType::borrowed(&local.ty, local.mutable),
+            )
+          })
           .collect();
-        preview.expr(&arm.body, Some(&names))
+        let visible = preview.guard_scope(arm, Some(names));
+        preview.expr(&arm.body, visible.as_ref())
       })
     } else {
       None
@@ -555,17 +572,12 @@ impl Builder<'_, '_> {
     let mut covered = Coverage::default();
     for arm in arms {
       let checked = self.check_pattern(&[], &subject_ty, &arm.pattern, true)?;
-      covered.add(&checked, arm.guard.is_some())?;
+      covered.add(&checked, !arm.guard.is_empty())?;
       let (code, arm_ty) = self.region(|b| {
         let (take, pending) = b.test_checked(&subject, checked);
         let (code, arm_ty) = b.region(|b| {
           pending.bind(b);
-          let guard = if let Some(e) = &arm.guard {
-            Some(b.expr(e, Some(&Ty::Bool))?)
-          } else {
-            None
-          };
-          let (body, arm_ty) = b.region(|b| {
+          b.guarded_arm(arm, |b| {
             let hint = expected.or((ty != Ty::Never).then_some(&ty));
             let value = b.expr_at(&arm.body, hint, tail)?;
             if value.ty != Ty::Never {
@@ -579,13 +591,7 @@ impl Builder<'_, '_> {
               }
             }
             Ok(value.ty)
-          })?;
-          if let Some(guard) = guard {
-            b.emit(Inst::If(guard.reg, body, vec![]));
-          } else {
-            b.code.extend(body);
-          }
-          Ok(arm_ty)
+          })
         })?;
         if let Some(take) = take {
           b.emit(Inst::If(take, code, vec![]));

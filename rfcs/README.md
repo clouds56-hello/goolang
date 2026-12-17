@@ -89,4 +89,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0068](0068-padding.md) | Field padding for text and binary data | Implemented |
 | [0069](0069-tab-stops.md) | Tab stops in text and binary data | Implemented |
 | [0070](0070-condition-chains.md) | Chains of conditional bindings | Implemented |
-| [0071](0071-match-guard-bindings.md) | Conditional bindings in match guards | Proposed |
+| [0071](0071-match-guard-bindings.md) | Conditional bindings in match guards | Implemented |

@@ -146,6 +146,14 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "bookings.goo",
+    concat!(
+      "matinee/A7 matinee seat C12\nevening/A7 evening seat G5\nmatinee/F9 waitlist\n",
+      "evening/F9 unknown booking\ngala/F9 unknown event\nA7 expected event/booking\n",
+    ),
+  );
+  both(
+    &root,
     "departures.goo",
     "Port in 3 min on platform 4\nPark in 13 min on platform 3\n",
   );
@@ -420,6 +428,7 @@ fn library_and_rfc_tests() {
   assert!(!root.join("build").exists());
   let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
   for (package, count) in [
+    ("bookings.goo", 2),
     ("caret.goo", 2),
     ("collections.goo", 2),
     ("columns.goo", 2),
@@ -490,6 +499,7 @@ fn readme_and_language_guide_examples() {
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",
     "true true\nfalse true\n",
     "3 0 16\n",
+    "2 tea\nunknown item\nempty order\nexpected code and quantity\n",
     "3 0\n0\n",
     "room 18 room 20\nroom 19\n",
     "[\"A-1\", \"A-2\"]\nB-3\n",

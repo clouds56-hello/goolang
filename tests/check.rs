@@ -4136,3 +4136,79 @@ fn condition_chains_validate_each_pattern_and_keep_names_local() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn match_guards_check_coverage_and_each_binding_in_order() {
+  for (body, message) in [
+    (
+      "match [2] { row if let [x] = row => x };",
+      "non-exhaustive match, missing `[]`",
+    ),
+    (
+      "match true { true if let [n] = [2] => (), false => () };",
+      "non-exhaustive match, missing `true`",
+    ),
+    (
+      "match 2 { _ => 0, x if let [y] = [x] => y };",
+      "unreachable match arm",
+    ),
+    (
+      "match 2 { x if let n = x => n, _ => 0 };",
+      "this pattern always matches",
+    ),
+    (
+      "match [2] { x if let [_] = x && 7 => 1, _ => 0 };",
+      "expected bool, found i32",
+    ),
+    (
+      "match (2, 2) { (x, 0) | (x, 0) if let [n] = [x] => n, _ => 0 };",
+      "unreachable pattern alternative",
+    ),
+    (
+      "match [2] { row if let [x] = row => x, _ => x };",
+      "unknown name `x`",
+    ),
+    (
+      "match [2] { row if let [x] = row => x, _ => 0 }; println(x);",
+      "unknown name `x`",
+    ),
+    (
+      "match [2] { row if let [x] = row => x, _ if x > 0 => 1, _ => 0 };",
+      "unknown name `x`",
+    ),
+    (
+      "match [2] { row if false && let [x] = missing => x, _ => 0 };",
+      "unknown name `missing`",
+    ),
+    (
+      "match true { _ if let [x] = [x] => x, _ => 0 };",
+      "unknown name `x`",
+    ),
+    (
+      "match [2] { row if let [x] = row || true => x, _ => 0 };",
+      "conditional bindings join tests with `&&`",
+    ),
+    (
+      "match [2] { row if let [x] = row && { x = 3; true } => x, _ => 0 };",
+      "cannot assign to immutable `x`",
+    ),
+    (
+      "match [2] { row if let [n] row => n, _ => 0 };",
+      "expected `=`",
+    ),
+    (
+      "match 1 { x if let [n] = x => n, _ => 0 };",
+      "expected a list, found i32",
+    ),
+    (
+      "match [1] { x if let [n] = x => n, _ => false };",
+      "expected i32, found bool",
+    ),
+    (
+      "match [1] { x if let [n, n] = x => n, _ => 0 };",
+      "duplicate pattern binding `n`",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
