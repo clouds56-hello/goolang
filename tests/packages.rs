@@ -539,6 +539,12 @@ fn uniform_calls_reject_hidden_names_and_report_the_selected_method() {
   for (imports, call, message) in [
     ("", "func(row)", "unknown function `func`"),
     ("", "row.func()", "no field `func`"),
+    (
+      "",
+      "func([row for _ in range(1)][0])",
+      "unknown function `func`",
+    ),
+    ("", "[row for _ in range(1)][0].func()", "no field `func`"),
     ("", "row.func(extra: 3)", "no field `func`"),
     ("", "row.func::<i32>()", "no field `func`"),
     ("", "row.func::<i32>(extra: 3)", "no field `func`"),
@@ -578,6 +584,16 @@ fn uniform_calls_reject_hidden_names_and_report_the_selected_method() {
     (
       "use module_a::score;",
       "row.score(\"a\")",
+      "expected i32, found str",
+    ),
+    (
+      "use module_a::score;",
+      "score([row for _ in range(1)][0], \"a\")",
+      "expected i32, found str",
+    ),
+    (
+      "use module_a::score;",
+      "[row for _ in range(1)][0].score(\"a\")",
       "expected i32, found str",
     ),
     (

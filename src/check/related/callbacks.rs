@@ -22,19 +22,6 @@ impl Preview<'_, '_, '_> {
     self.callback_value(callback, inputs, Some(scope))
   }
 
-  fn callback_block(
-    &mut self,
-    block: &Block,
-    inputs: &[&Ty],
-    scope: Option<&Scope<'_>>,
-  ) -> Option<Ty> {
-    let Some(tail) = &block.tail else {
-      return self.block(block, scope).filter(|ty| *ty == Ty::Never);
-    };
-    let visible = if block.stmts.is_empty() { scope } else { None };
-    self.callback_value(tail, inputs, visible)
-  }
-
   fn callback_value(
     &mut self,
     callback: &Expr,
@@ -43,6 +30,8 @@ impl Preview<'_, '_, '_> {
   ) -> Option<Ty> {
     use ExprKind as E;
     self.remaining = self.remaining.checked_sub(1)?;
+    let result =
+      |p: &mut Self, expr: &Expr, names: Option<&Scope<'_>>| p.callback_value(expr, inputs, names);
     match &callback.value {
       E::Lambda(params, body) => {
         if params.len() != inputs.len() {
@@ -59,46 +48,20 @@ impl Preview<'_, '_, '_> {
               locals.insert(&name.value, LocalType::borrowed(ty, false));
             }
           } else {
-            locals.extend(self.pattern_bindings(ty.clone(), pattern, false)?);
+            locals.extend(self.visible_bindings(Some(ty.clone()), pattern, false)?);
           }
         }
         self.expr(body, Some(&locals))
       }
-      E::Block(block) => self.callback_block(block, inputs, scope),
-      E::Loop(head, block) => Some(
-        self
-          .loop_values(head, block, scope, |p, expr, names| {
-            p.callback_value(expr, inputs, names)
-          })?
-          .0,
-      ),
-      E::If(cond, yes, Some(no)) => {
-        let visible = match cond.as_ref() {
-          [Condition::Bool(e)] if !matches!(e.value, E::Is(..)) => scope,
-          _ => None,
-        };
-        Some(
-          self
-            .combine([true, false], |p, then| {
-              if then {
-                p.callback_block(yes, inputs, visible)
-              } else {
-                p.callback_value(no, inputs, visible)
-              }
-            })?
-            .0,
-        )
-      }
-      E::Match(_, arms) => Some(
-        self
-          .combine(arms, |p, arm| p.callback_value(&arm.body, inputs, None))?
-          .0,
-      ),
+      E::Block(block) => self.block_result(block, scope, &result),
+      E::Loop(head, block) => Some(self.loop_values(head, block, scope, result)?.0),
+      E::If(cond, yes, Some(no)) => self.branches(cond, yes, no, scope, &result),
+      E::Match(subject, arms) => self.match_result(subject, arms, scope, &result),
       _ => {
         let Ty::Function(args, ret) = self.expr(callback, scope)? else {
           return None;
         };
-        (args.len() == inputs.len()).then_some(*ret)
+        (args.len() == inputs.len() && *ret != Ty::Never).then_some(*ret)
       }
     }
   }
@@ -107,7 +70,7 @@ impl Preview<'_, '_, '_> {
     self.parameter_at(arg, scope, 1, 0)
   }
 
-  fn parameter_at(
+  pub(super) fn parameter_at(
     &mut self,
     arg: &Expr,
     scope: &Scope<'_>,

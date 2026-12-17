@@ -4,6 +4,10 @@
 
 use super::*;
 
+// A result path can describe a value or the return type of a callback.
+// Both projections must observe exactly the same local bindings.
+type Project<'a, P> = &'a dyn Fn(&mut P, &Expr, Option<&Scope<'_>>) -> Option<Ty>;
+
 impl Preview<'_, '_, '_> {
   pub(super) fn extend_scope<'a>(
     &mut self,
@@ -31,6 +35,67 @@ impl Preview<'_, '_, '_> {
     Some(names)
   }
 
+  // When an overload obscures the type of a binding, retain its name.
+  // A subsequent lookup must not see a shadowed outer declaration.
+  pub(super) fn visible_bindings<'a>(
+    &mut self,
+    subject: Option<Ty>,
+    pattern: &'a Pattern,
+    conditional: bool,
+  ) -> Option<Bindings<'a>> {
+    if let Some(ty) = subject
+      && let Some(names) = self.pattern_bindings(ty, pattern, conditional)
+    {
+      return Some(names);
+    }
+    if !self.checking_receiver {
+      return None;
+    }
+    let mut names = Vec::new();
+    self.shadow(pattern, &mut names)?;
+    Some(names)
+  }
+
+  fn shadow<'a>(&mut self, pattern: &'a Pattern, names: &mut Bindings<'a>) -> Option<()> {
+    use PatternKind as P;
+    self.remaining = self.remaining.checked_sub(1)?;
+    let mut bind = |name: &'a Ident, mutable| {
+      if name.value != "_" {
+        names.push((name.value.as_str(), LocalType::owned(UNRESOLVED, mutable)));
+      }
+    };
+    match &pattern.value {
+      P::Bind(name, mutable) => bind(name, *mutable),
+      P::At(name, mutable, inner) => {
+        bind(name, *mutable);
+        self.shadow(inner, names)?;
+      }
+      P::Tuple(items) | P::Variant(_, _, items) => {
+        for item in items {
+          self.shadow(item, names)?;
+        }
+      }
+      P::Struct { fields, .. } => {
+        for (_, item) in fields {
+          self.shadow(item, names)?;
+        }
+      }
+      P::List(list) => {
+        if let Some((name, mutable)) = list.rest.as_ref().and_then(|r| r.binding.as_ref()) {
+          bind(name, *mutable);
+        }
+        for item in list.prefix.iter().chain(&list.suffix) {
+          self.shadow(item, names)?;
+        }
+      }
+      P::Typed(inner, _) => self.shadow(inner, names)?,
+      // Every alternative must bind the same names.
+      P::Or(options) => self.shadow(options.first()?, names)?,
+      P::Range(..) | P::Int(_) | P::Literal(_) | P::Bool(_) | P::Str(_) => {}
+    }
+    Some(())
+  }
+
   pub(super) fn add_binding<'a>(
     &mut self,
     statement: &'a Stmt,
@@ -43,11 +108,11 @@ impl Preview<'_, '_, '_> {
       _ => return Some(()),
     };
     let subject = if let Some(ty) = annotation {
-      self.builder.ty(ty).ok()?
+      self.builder.ty(ty).ok()
     } else {
-      self.scoped_expr(init, Some(visible))?
+      self.expr(init, Some(visible))
     };
-    visible.extend(self.pattern_bindings(subject, pattern, conditional)?);
+    visible.extend(self.visible_bindings(subject, pattern, conditional)?);
     Some(())
   }
 
@@ -69,8 +134,8 @@ impl Preview<'_, '_, '_> {
     let mut no_names = Bindings::new();
     match cond {
       Condition::Let(pattern, init) => {
-        let ty = self.scoped_expr(init, locals)?;
-        yes_names = self.pattern_bindings(ty, pattern, true)?;
+        let ty = self.expr(init, locals);
+        yes_names = self.visible_bindings(ty, pattern, true)?;
       }
       Condition::Bool(test) if let E::Is(base, ty) = &test.value => {
         if let E::Var(name) = &base.value
@@ -122,69 +187,91 @@ impl Preview<'_, '_, '_> {
     visible
   }
 
-  fn scoped_block(&mut self, block: &Block, locals: Option<&Scope<'_>>) -> Option<Ty> {
-    let Some(tail) = block.tail.as_deref() else {
-      return self.block(block, locals);
-    };
+  pub(in crate::check) fn block(
+    &mut self,
+    block: &Block,
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    self.block_result(block, locals, &Self::expr)
+  }
+
+  pub(super) fn block_result(
+    &mut self,
+    block: &Block,
+    locals: Option<&Scope<'_>>,
+    project: Project<'_, Self>,
+  ) -> Option<Ty> {
+    if block.stmts.is_empty() && block.tail.is_none() {
+      return Some(Ty::dict(Ty::Never, Ty::Never));
+    }
+    if block.tail.is_none()
+      && block.stmts.last().is_some_and(|last| {
+        matches!(
+          last.value,
+          StmtKind::Return(_) | StmtKind::Break(..) | StmtKind::Continue(_)
+        )
+      })
+    {
+      return Some(Ty::Never);
+    }
+    let tail = block.tail.as_deref()?;
     let Some(outer) = locals else {
-      return self.scoped_expr(tail, None);
+      return project(self, tail, None);
     };
     if block.stmts.is_empty() {
-      return self.scoped_expr(tail, locals);
+      return project(self, tail, locals);
     }
     let mut visible = self.nested_scope(outer)?;
     for statement in &block.stmts {
       self.remaining = self.remaining.checked_sub(1)?;
       self.add_binding(statement, &mut visible)?;
     }
-    self.scoped_expr(tail, Some(&visible))
+    project(self, tail, Some(&visible))
   }
 
-  pub(in crate::check) fn scoped_expr(
+  pub(super) fn branches(
     &mut self,
-    expr: &Expr,
+    cond: &[Condition],
+    yes: &Block,
+    no: &Expr,
     locals: Option<&Scope<'_>>,
+    project: Project<'_, Self>,
   ) -> Option<Ty> {
-    use ExprKind as E;
-    self.remaining = self.remaining.checked_sub(1)?;
-    match &expr.value {
-      E::Block(block) => self.scoped_block(block, locals),
-      E::If(cond, yes, Some(no)) => {
-        let mut visible = locals.and_then(|scope| self.nested_scope(scope));
-        let mut no_names = Vec::new();
-        for test in cond {
-          let failed = self.add_test(test, &mut visible);
-          if cond.len() == 1 {
-            no_names = failed;
-          }
-        }
-        Some(
-          self
-            .combine([true, false], |p, then| {
-              if then {
-                p.scoped_block(yes, visible.as_ref())
-              } else {
-                let other = locals.and_then(|outer| p.extend_scope(outer, &no_names));
-                p.scoped_expr(no, other.as_ref())
-              }
-            })?
-            .0,
-        )
+    let mut visible = locals.and_then(|scope| self.nested_scope(scope));
+    let mut no_names = Vec::new();
+    for test in cond {
+      let failed = self.add_test(test, &mut visible);
+      if cond.len() == 1 {
+        no_names = failed;
       }
-      E::Match(subject, arms) => {
-        let ty = self.scoped_expr(subject, locals)?;
-        Some(
-          self
-            .combine(arms, |p, arm| {
-              let names = p.pattern_bindings(ty.clone(), &arm.pattern, true)?;
-              let visible = locals.and_then(|outer| p.extend_scope(outer, &names));
-              let visible = p.guard_scope(arm, visible);
-              p.scoped_expr(&arm.body, visible.as_ref())
-            })?
-            .0,
-        )
-      }
-      _ => self.expr(expr, locals),
     }
+    self
+      .combine([true, false], |p, then| {
+        if then {
+          p.block_result(yes, visible.as_ref(), project)
+        } else {
+          let other = locals.and_then(|outer| p.extend_scope(outer, &no_names));
+          project(p, no, other.as_ref())
+        }
+      })
+      .map(|(ty, _)| ty)
+  }
+
+  pub(super) fn match_result(
+    &mut self,
+    subject: &Expr,
+    arms: &[Arm],
+    locals: Option<&Scope<'_>>,
+    project: Project<'_, Self>,
+  ) -> Option<Ty> {
+    let ty = self.expr(subject, locals);
+    self
+      .combine(arms, |p, arm| {
+        let names = p.visible_bindings(ty.clone(), &arm.pattern, true)?;
+        let visible = locals.and_then(|outer| p.extend_scope(outer, &names));
+        let visible = p.guard_scope(arm, visible);
+        project(p, &arm.body, visible.as_ref())
+      })
+      .map(|(ty, _)| ty)
   }
 }

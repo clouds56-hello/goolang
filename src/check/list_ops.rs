@@ -61,7 +61,7 @@ impl Builder<'_, '_> {
         if evidence.is_none() {
           let scope = related::Scope::new();
           evidence = preview
-            .related([left, right], |p, item| p.scoped_expr(item, Some(&scope)))
+            .related([left, right], |p, item| p.expr(item, Some(&scope)))
             .filter(|ty| matches!(ty, Ty::List(_)));
         }
         if evidence.is_none() && prefer_right && preview.known_list(left).is_none() {

@@ -91,8 +91,7 @@ impl Builder<'_, '_> {
     if lookup == Lookup::Missing {
       return true;
     }
-    let mut preview = related::Preview::new(self);
-    let ty = preview.scoped_expr(base, Some(&related::Scope::new()));
+    let ty = related::Preview::new(self).receiver(base);
     match ty {
       Some(Ty::Struct(..)) if field => true,
       Some(Ty::Struct(key, _) | Ty::Enum(key, _)) => !matches!(

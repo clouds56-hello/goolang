@@ -249,3 +249,186 @@ fn prelude_argument_hints_wait_for_method_and_field_lookup() {
     ),
   );
 }
+
+#[test]
+fn collection_context_survives_comprehensions_overloads_and_patterns() {
+  expect(
+    r#"
+    struct Other {}
+    impl Other {
+      fn fill(self) -> str { "wrong" }
+      fn read(self) -> str { "wrong" }
+      fn fields(self) -> str { "wrong" }
+      fn frozen(self) -> str { "wrong" }
+    }
+    fn fill(items: [bytearray]) -> str { items[0].decode() }
+    fn fields(items: dict<i32,bytearray>) -> str { items[2].decode() }
+    fn frozen(keys: frozenset<int>) -> int { keys.sum() }
+    fn keep<T>(x: T) -> T { x }
+    multi fn values(n: i32) -> [i32] { print("v"); [n] }
+    multi fn values(n: str) -> [str] { [n] }
+    multi fn pair(n: i32) -> (i32, i32) { print("p"); (n, n+1) }
+    multi fn pair(s: str) -> (str, str) { (s, s) }
+    fn main() {
+      let read = (items: [[bytearray]]) => items[0].len();
+      println(
+        fill({ [b"tea" for _ in values(1)] }),
+        keep([b"milk" for _ in range(1)]).fill(),
+        (if true { [b"hot" for _ in range(1)] } else { [] }).fill(),
+        fields({ let (n, _) = pair(2); {n:b"sugar" for _ in 0..1} }),
+        read([[] for _ in values(2)]),
+        [1].map(k => [b"x" for _ in range(k)]).read(),
+        (match values(3) { [x, ..] => {3 for _ in range(x)}, [] => {1,}, }).frozen(),
+      );
+      println(
+        (match values(8) { [v, ..rest] => keep([b"hello"]), _ => [] }).fill(),
+        fill({ let (a, b) = pair(1); [b"world"] })
+      );
+    }
+    "#,
+    "vpvvtea milk hot sugar 0 1 3\nvphello world\n",
+  );
+}
+
+#[test]
+fn computed_elements_and_callback_results_still_select_the_receiver() {
+  expect(
+    r#"
+    struct Item { n: i32 }
+    impl Item {
+      fn sum(self) -> i32 { self.n }
+    }
+    fn sum(v: Item) -> i32 { 900 }
+    struct Data<T> { len: T }
+    fn keep<T>(x: T) -> T { x }
+    multi fn box(n: i32) -> Item { print("b"); Item { n } }
+    multi fn box(x: str) -> str { x }
+    multi fn items(n: i32) -> [Data<() => Item>] {
+      [Data { len: () => box(n) }]
+    }
+    multi fn items(s: str) -> [str] { [s] }
+    fn main() {
+      let n = 900;
+      println(
+        sum([box(i) for i in [1]][0]),
+        keep({1:box(2)})[1].sum(),
+        (match box(3) { n => n, }).sum(),
+        sum({ let n = box(4); n }),
+        items(5)[0].len().sum(),
+        sum((Data { len: () => box(6) }).len()),
+        (0, () => box(7)).1().sum(),
+        sum((box(8), 0).0),
+        main::sum(box(9)),
+      );
+    }
+    "#,
+    "bbbbbbbbb1 2 3 4 5 6 7 8 900\n",
+  );
+}
+
+#[test]
+fn callbacks_in_nested_expressions_keep_their_lexical_names() {
+  expect(
+    r#"
+    struct Token { n: i32 }
+    impl Token {
+      fn score(self) -> i32 { self.n }
+    }
+    fn score(t: Token) -> i32 { 99 }
+
+    fn main() {
+      let len = (n: i32) => Token { n: 100 };
+      let n = ({ let len = (x: i32) => Token { n: x }; 7.len() }, 0).0.score();
+      let m = score([{ let range = (x: i32) => Token { n: x }; 8.range() }][0]);
+      let k = score([9].map(x => {
+        let bytes = (x: i32) => Token { n: x };
+        x.bytes()
+      })[0]);
+      println(n, m, k, len(1).score());
+    }
+    "#,
+    "7 8 9 100\n",
+  );
+}
+
+#[test]
+fn related_empty_lists_use_the_result_of_the_lexical_function() {
+  expect(
+    r#"
+    struct Other {}
+    impl Other {
+      fn fill(self) {}
+      fn as_lines(self) {}
+    }
+    multi fn shape(n: i32) -> (i32, i32) { (n, n+1) }
+    multi fn shape(s: str) -> (str, str) { (s, s) }
+    fn fill(parts: [bytearray]) -> [str] { parts.map(part => part.decode()) }
+    fn keep<T>(x: T) -> T { x }
+
+    fn main() {
+      let as_lines = (items: [bytearray]) => fill(items);
+      let tea = [[], fill({ [b"tea" for _ in range(1)] })];
+      let green = [[], keep([b"green" for _ in range(1)]).fill()];
+      let hot = [[], (match shape(1) { (a, b) => [b"hot" for _ in a..b], }).as_lines()];
+      let milk = [[], fill({ let (n, _) = shape(1); [b"milk" for _ in range(n)] })];
+      println(tea, green, hot, milk);
+    }
+    "#,
+    "[[], [\"tea\"]] [[], [\"green\"]] [[], [\"hot\"]] [[], [\"milk\"]]\n",
+  );
+}
+
+#[test]
+fn branches_and_loops_can_select_a_callback_returning_a_receiver() {
+  expect(
+    r#"
+    struct Item { n: i32 }
+    impl Item { fn score(self) -> i32 { self.n } }
+    fn score(t: Item) -> i32 { -1 }
+    fn call<T>(f: () => T) -> T { f() }
+    fn combine<T>(f: (i32, i32) => T) -> T { f(3, 4) }
+    multi fn make(n: i32) -> Item { print(n); Item { n } }
+    multi fn make(s: str) -> i32 { s.len() }
+    fn main() {
+      let flag = true;
+      let a = call({ let n = 1; () => make(n) }).score();
+      let b = score(call(if flag { () => make(2) } else { () => make(9) }));
+      let c = call(match make(3) { x => () => x, }).score();
+      let d = score(call(loop { break () => make(4); }));
+      let e = combine((x, y) => make(x + y)).score();
+      println(a, b, c, d, e);
+    }
+    "#,
+    "123471 2 3 4 7\n",
+  );
+}
+
+#[test]
+fn loop_exits_and_independent_generic_arguments_retain_lexical_context() {
+  expect(
+    r#"
+    struct Other {}
+    impl Other { fn label(self) -> str { "wrong" } }
+    fn label(parts: [bytearray]) -> str { parts[0].decode() }
+    fn keep<T>(v: T) -> T { v }
+    fn second<T, U>(first: T, second: U) -> U { second }
+    multi fn input(n: i32) -> [i32] { print(n); [n] }
+    multi fn input(s: str) -> str { s }
+    fn main() {
+      let a = label(loop {
+        match input(1) {
+          [_, ..] => { break keep([b"one"]); },
+          [] => { return; },
+        }
+      });
+      let b = ('outer: loop {
+        for n in input(2) { break 'outer keep([b"two"]); }
+        break [];
+      }).label();
+      let c = label(second(input(3), [b"three" for _ in range(1)]));
+      println(a, b, c);
+    }
+    "#,
+    "123one two three\n",
+  );
+}

@@ -36,7 +36,7 @@ impl Exits<'_> {
 
 impl Preview<'_, '_, '_> {
   pub(in crate::check) fn loop_context(&mut self, head: &LoopHead, block: &Block) -> Option<Ty> {
-    let (ty, needed) = self.loop_values(head, block, Some(&Scope::new()), Self::scoped_expr)?;
+    let (ty, needed) = self.loop_values(head, block, Some(&Scope::new()), Self::expr)?;
     if needed { self.valid(ty) } else { None }
   }
 
@@ -184,12 +184,10 @@ impl Preview<'_, '_, '_> {
         if !self.exit_expr(subject, locals, target, visit)? {
           return Some(false);
         }
-        let ty = self.scoped_expr(subject, locals);
+        let ty = self.expr(subject, locals);
         for arm in arms {
           self.remaining = self.remaining.checked_sub(1)?;
-          let bindings = ty
-            .as_ref()
-            .and_then(|ty| self.pattern_bindings(ty.clone(), &arm.pattern, true));
+          let bindings = self.visible_bindings(ty.clone(), &arm.pattern, true);
           let mut names = bindings
             .as_ref()
             .and_then(|names| self.extend_scope(locals?, names));
@@ -274,10 +272,10 @@ impl Preview<'_, '_, '_> {
       Some(Ty::I32)
     } else {
       self
-        .scoped_expr(&iteration.iter, Some(names))
+        .expr(&iteration.iter, Some(names))
         .and_then(Self::row_type)
     };
-    let bindings = ty.and_then(|ty| self.pattern_bindings(ty, &iteration.pattern, false));
+    let bindings = self.visible_bindings(ty, &iteration.pattern, false);
     if let Some(bindings) = bindings {
       names.extend(bindings);
     } else {

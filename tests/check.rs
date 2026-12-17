@@ -5173,3 +5173,34 @@ fn slice_assignment_suggests_only_compatible_conversions() {
     }
   }
 }
+
+#[test]
+fn an_unrelated_method_preserves_only_the_needed_type_parameters() {
+  let source = r#"
+    fn fill(parts: [bytearray]) {}
+    fn apply<T>(f: (T) => T) -> T { loop {} }
+    fn second<T, U>(a: T, b: U) -> U { b }
+    fn unknown<T>() -> T { loop {} }
+    multi fn choose(n: i32) -> i32 { n }
+    multi fn choose(s: str) -> str { s }
+    fn use_context(flag: bool) {
+      fill(apply(x => x));
+      apply(x => []).fill();
+      fill(apply(if flag { x => x } else { x => x }));
+      second(choose(1), []).fill();
+      fill(second(choose(1), unknown()));
+      second([b"a" for _ in range(1)], unknown()).fill();
+    }
+  "#;
+  for extra in ["", "struct Other {} impl Other { fn fill(self) {} }"] {
+    check(&format!("{source}\n{extra}"));
+    let bad = source.replace("fill(apply(x => x))", "fill(second(choose(1), [1]))");
+    let err = Package::single(format!("{bad}\n{extra}"))
+      .check()
+      .unwrap_err();
+    assert!(
+      err.message.contains("expected bytearray, found i32"),
+      "{err:?}"
+    );
+  }
+}

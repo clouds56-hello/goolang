@@ -73,6 +73,18 @@ impl<'a> ArgumentHints<'a> {
   }
 }
 
+// An input we could not inspect only obscures parameters it supplies.
+// In skip<T, U>(first: T, second: U) -> U, a call to an overload in
+// first cannot remove the hint for a literal in second.
+fn mark_unresolved(ty: &Ty, partial: &mut Substitution) {
+  if let Ty::Param(i) = ty {
+    partial.insert(*i, UNRESOLVED);
+  }
+  for part in ty.parts() {
+    mark_unresolved(part, partial);
+  }
+}
+
 impl Preview<'_, '_, '_> {
   pub(super) fn target_result(
     &mut self,
@@ -114,7 +126,7 @@ impl Preview<'_, '_, '_> {
       let mut partial = Substitution::new();
       for source in declaration_order(&slots, count) {
         let slot = slots.get(source).copied().unwrap_or(source);
-        unresolved_input |= self
+        if self
           .argument_evidence(
             &target.params[slot],
             inputs[source],
@@ -123,7 +135,15 @@ impl Preview<'_, '_, '_> {
             Some(&mut partial),
             if source == 0 { first.take() } else { None },
           )
-          .is_none();
+          .is_none()
+        {
+          if self.checking_receiver {
+            self.charge(&target.params[slot])?;
+            mark_unresolved(&target.params[slot], &mut partial);
+          } else {
+            unresolved_input = true;
+          }
+        }
       }
       // Preserve shapes such as page() -> [T] or keep([]) -> [T] for
       // related expressions. No missing slot can become an argument hint.
@@ -162,31 +182,44 @@ impl Preview<'_, '_, '_> {
         _ => ty.parts().any(|t| unresolved(t, bound)),
       }
     }
+    fn obscured(ty: &Ty) -> bool {
+      *ty == UNRESOLVED || ty.parts().any(obscured)
+    }
     self.charge(formal)?;
     if !unresolved(formal, bound) {
       return Some(());
     }
-    let (formal, actual) = match (formal, &arg.value) {
-      (Ty::Function(inputs, ret), ExprKind::Lambda(..)) if inputs.len() <= 1 => {
-        let param = match inputs.first() {
-          None => None,
-          Some(ty) => Some(
-            substitute(ty, bound, arg.span)
-              .ok()?
-              .or_else(|| self.callback_parameter(arg, locals))?,
-          ),
-        };
-        (
-          ret.as_ref(),
-          self.callback_result(arg, param.as_ref(), locals)?,
-        )
+    use ExprKind as E;
+    let actual = match (formal, &arg.value) {
+      // A callback chosen inside a block, match or loop has the same
+      // return type as the lambda which reaches this argument.
+      (
+        Ty::Function(params, _),
+        E::Lambda(..) | E::Block(_) | E::Loop(..) | E::If(..) | E::Match(..),
+      ) => {
+        let mut types = Vec::with_capacity(params.len());
+        let mut size = TypeSize::default();
+        for (i, param) in params.iter().enumerate() {
+          let mut ty = substitute(param, bound, arg.span)
+            .ok()?
+            .or_else(|| self.parameter_at(arg, locals, params.len(), i))?;
+          if ty == Ty::Never
+            && let Some(known) = partial.as_deref()
+            && let Some(prior) = substitute(param, known, arg.span).ok()?
+          {
+            ty = prior;
+          }
+          size.include(&ty, arg.span).ok()?;
+          types.push(ty);
+        }
+        let inputs = types.iter().collect::<Vec<_>>();
+        let ret = self.callback_with_inputs(arg, &inputs, locals)?;
+        size.include(&ret, arg.span).ok()?;
+        Ty::function(types, ret)
       }
       // A name shared with a method has already required a receiver
       // preview. Reuse it when the winning group is a free function.
-      _ => (
-        formal,
-        known.or_else(|| self.scoped_expr(arg, Some(locals)))?,
-      ),
+      _ => known.or_else(|| self.expr(arg, Some(locals)))?,
     };
     let mut evidence = Substitution::new();
     if infer(formal, &actual, &mut evidence) {
@@ -199,6 +232,10 @@ impl Preview<'_, '_, '_> {
           bound.entry(slot).or_insert(ty);
         }
       }
+    } else if self.checking_receiver && obscured(&actual) {
+      // Conflicting holes such as (T) => T against (x) => [] can
+      // still use context. An opaque component requires a real lookup.
+      return None;
     }
     Some(())
   }

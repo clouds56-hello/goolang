@@ -49,17 +49,30 @@ pub(super) type Bindings<'s> = Vec<(&'s str, LocalType<'s>)>;
 pub(super) struct Preview<'b, 'p, 'a> {
   builder: &'b Builder<'p, 'a>,
   remaining: usize,
+  checking_receiver: bool,
   // A later constructor field supplies an argument missing from an earlier field.
   shared: bool,
 }
 
+// This private type variable represents an unexamined component. No
+// declaration has this parameter index. Unlike a missing literal type
+// (Never), it may hide a concrete method owner. Keep it on the component
+// through projections and generic calls. Neither kind is a valid hint.
+const UNRESOLVED: Ty = Ty::Param(usize::MAX);
+
 fn incomplete(ty: &Ty) -> bool {
-  *ty == Ty::Never || ty.parts().any(incomplete)
+  *ty == Ty::Never || *ty == UNRESOLVED || ty.parts().any(incomplete)
 }
 
 // Only fill missing positions. Ordinary checking handles any disagreement
 // between the evidence and the actual expressions, with their source spans.
 fn merge(left: &mut Ty, right: Ty) -> Option<()> {
+  // A different branch cannot prove the type of an unexamined value.
+  // Keep the surrounding collection shape available for dispatch.
+  if *left == UNRESOLVED || right == UNRESOLVED {
+    *left = UNRESOLVED;
+    return Some(());
+  }
   if *left == Ty::Never {
     *left = right;
     return Some(());
@@ -92,27 +105,42 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Self {
       builder,
       remaining: EVIDENCE_LIMIT,
+      checking_receiver: false,
       shared: false,
     }
   }
 
+  pub(super) fn receiver(mut self, expr: &Expr) -> Option<Ty> {
+    self.receiver_in(expr, Some(&Scope::new()))
+  }
+
+  // Related literals may need the result of a call as evidence. Their
+  // receiver lookup uses the same rules and the same remaining budget.
+  fn receiver_in(&mut self, expr: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
+    let nested = std::mem::replace(&mut self.checking_receiver, true);
+    let ty = self.expr(expr, locals);
+    self.checking_receiver = nested;
+    ty.filter(|t| *t != UNRESOLVED)
+  }
+
+  fn unknown_part(&self) -> Option<Ty> {
+    (self.checking_receiver && self.remaining != 0).then_some(UNRESOLVED)
+  }
+
   pub(super) fn missing_result(&mut self, expr: &Expr) -> bool {
     self
-      .scoped_expr(expr, Some(&Scope::new()))
+      .expr(expr, Some(&Scope::new()))
       .is_some_and(|ty| incomplete(&ty))
   }
 
   // Distinguishing a count from the repeated operand only requires
   // a list shape. Supplying an element type requires a complete result.
   pub(super) fn returns_list(&mut self, expr: &Expr) -> bool {
-    matches!(
-      self.scoped_expr(expr, Some(&Scope::new())),
-      Some(Ty::List(_))
-    )
+    matches!(self.expr(expr, Some(&Scope::new())), Some(Ty::List(_)))
   }
 
   pub(super) fn known_list(&mut self, expr: &Expr) -> Option<Ty> {
-    let ty @ Ty::List(_) = self.scoped_expr(expr, Some(&Scope::new()))? else {
+    let ty @ Ty::List(_) = self.expr(expr, Some(&Scope::new()))? else {
       return None;
     };
     self.valid(ty)
@@ -194,25 +222,6 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some((ty, true))
   }
 
-  pub(super) fn block(&mut self, block: &Block, locals: Option<&Scope<'_>>) -> Option<Ty> {
-    if block.stmts.is_empty() && block.tail.is_none() {
-      return Some(Ty::dict(Ty::Never, Ty::Never));
-    }
-    if block.tail.is_none()
-      && block.stmts.last().is_some_and(|last| {
-        matches!(
-          last.value,
-          StmtKind::Return(_) | StmtKind::Break(..) | StmtKind::Continue(_)
-        )
-      })
-    {
-      return Some(Ty::Never);
-    }
-    // Statements can introduce or narrow names before the tail.
-    let visible = if block.stmts.is_empty() { locals } else { None };
-    self.expr(block.tail.as_deref()?, visible)
-  }
-
   pub(super) fn expr(&mut self, expr: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
     use ExprKind as E;
     self.remaining = self.remaining.checked_sub(1)?;
@@ -276,47 +285,46 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         args.into_iter().next()?
       }
       E::Block(block) => self.block(block, locals)?,
-      // A neighboring literal may need the type of a nested match.
-      // Include names from the arm pattern and its successful guard.
-      E::Match(..) => self.scoped_expr(expr, locals)?,
+      E::If(cond, yes, Some(no)) => self.branches(cond, yes, no, locals, &Self::expr)?,
+      E::Match(subject, arms) => self.match_result(subject, arms, locals, &Self::expr)?,
       E::Loop(head, block) => {
         if let Some((path, fields)) = self.builder.loop_record(head, block) {
           self.record(&path, &fields, None, locals)?
         } else {
-          self.loop_values(head, block, locals, Self::scoped_expr)?.0
+          self.loop_values(head, block, locals, Self::expr)?.0
         }
       }
       E::List(items) if items.is_empty() => Ty::list(Ty::Never),
-      E::List(items) => Ty::list(self.combine(items, |p, e| p.expr(e, locals))?.0),
-      E::Set(items) => Ty::set(self.expr(items.first()?, locals)?, false),
+      E::List(items) => {
+        let elem = self
+          .combine(items, |p, e| p.expr(e, locals))
+          .map(|(ty, _)| ty);
+        Ty::list(elem.or_else(|| self.unknown_part())?)
+      }
+      E::Set(items) => {
+        let elem = self
+          .expr(items.first()?, locals)
+          .or_else(|| self.unknown_part())?;
+        Ty::set(elem, false)
+      }
       E::Dict(items) => {
         let (key, _) = items.first()?;
-        let key = self.expr(key, locals)?;
-        let (value, _) = self.combine(items, |p, (_, e)| p.expr(e, locals))?;
-        Ty::dict(key, value)
+        let key = self.expr(key, locals).or_else(|| self.unknown_part())?;
+        let value = self
+          .combine(items, |p, (_, e)| p.expr(e, locals))
+          .map(|(ty, _)| ty);
+        Ty::dict(key, value.or_else(|| self.unknown_part())?)
       }
-      E::If(cond, yes, Some(no)) => {
-        // Nested conditions may bind or narrow names. Use only information
-        // independent of those names until normal checking enters the branch.
-        let visible = match cond.as_ref() {
-          [Condition::Bool(e)] if !matches!(e.value, E::Is(..)) => locals,
-          _ => None,
-        };
-        self
-          .combine([true, false], |p, then| {
-            if then {
-              p.block(yes, visible)
-            } else {
-              p.expr(no, visible)
-            }
-          })?
-          .0
-      }
+      E::Comprehension(output, _) => match &**output {
+        Projection::List(_) => Ty::list(self.unknown_part()?),
+        Projection::Set(_) => Ty::set(self.unknown_part()?, false),
+        Projection::Dict(..) => Ty::dict(self.unknown_part()?, UNRESOLVED),
+      },
       E::Tuple(fields) => {
         let mut size = TypeSize::default();
         let mut types = Vec::new();
         for field in fields {
-          let part = self.expr(field, locals)?;
+          let part = self.expr(field, locals).or_else(|| self.unknown_part())?;
           size.include(&part, field.span).ok()?;
           types.push(part);
         }
@@ -548,7 +556,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     } = site;
     let (name, prefix) = match &callee.value {
       E::Var(name) if locals.is_some() => (name, None),
-      E::Field(base, name) => (name, Some(base.as_ref())),
+      E::Field(base, name) if locals.is_some() => (name, Some(base.as_ref())),
       E::Variant(path, name) if named.is_empty() => {
         return self.qualified(path, name, types, Some(args), locals);
       }
@@ -568,7 +576,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if env.has_method(name)
       && let Some((base, rest)) = input
     {
-      let ty = self.scoped_expr(base, locals)?;
+      let ty = self.receiver_in(base, locals)?;
       if let Some(targets) = self.builder.method_targets(&ty, name, types).ok()? {
         let inputs = calls::Arguments::new(Some(base), rest, named, Some(ty));
         return self.target_result(name, targets, inputs, locals?);
@@ -580,7 +588,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         Ty::Function(params, ret)
           if params.len() == count && named.is_empty() && types.is_empty() =>
         {
-          Some(*ret)
+          (*ret != Ty::Never).then_some(*ret)
         }
         _ => None,
       };
@@ -604,14 +612,28 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return substitute(&env.types[&name.value], &bound, name.span).ok()?;
     }
     if let Some(base) = prefix {
-      let Some(ty) = receiver.or_else(|| self.expr(base, locals)) else {
-        // A length has a known result even with an untyped source.
-        return (name.value == "len" && args.is_empty()).then_some(Ty::I32);
+      let field = env.has_callable_field(name);
+      let ty = match receiver {
+        Some(ty) => ty,
+        None if field => self.receiver_in(base, locals)?,
+        None => {
+          let Some(ty) = self.expr(base, locals) else {
+            // A stored callback called len can return a method owner.
+            return (name.value == "len" && args.is_empty()).then_some(Ty::I32);
+          };
+          ty
+        }
       };
       if matches!(ty, Ty::Struct(..) | Ty::Tuple(..))
-        && let Some((_, Ty::Function(params, ret))) = self.builder.lookup_field(&ty, name).ok()?
+        && let Some((_, field)) = self.builder.lookup_field(&ty, name).ok()?
       {
-        return (params.len() == args.len()).then_some(*ret);
+        match field {
+          Ty::Function(params, ret) => {
+            return (params.len() == args.len() && *ret != Ty::Never).then_some(*ret);
+          }
+          Ty::Never | UNRESOLVED => return None,
+          _ => {}
+        }
       }
       receiver = Some(ty);
     }
@@ -685,7 +707,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if kind.has_param()
       && path.args.is_empty()
       && let Some(base) = base
-      && let Some(ty) = self.scoped_expr(base, locals)
+      && let Some(ty) = self.expr(base, locals)
       && infer(kind, &ty, &mut Substitution::new())
     {
       if !incomplete(&ty) {
@@ -800,7 +822,7 @@ impl Builder<'_, '_> {
   pub(super) fn update_arguments(&self, template: &Ty, base: &Expr) -> Substitution {
     let mut preview = Preview::new(self);
     let mut bound = Substitution::new();
-    if let Some(ty) = preview.scoped_expr(base, Some(&Scope::new()))
+    if let Some(ty) = preview.expr(base, Some(&Scope::new()))
       && infer(template, &ty, &mut bound)
     {
       bound.retain(|_, arg| preview.valid(arg.clone()).is_some());

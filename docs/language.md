@@ -854,6 +854,8 @@ fn main() {
 
 A qualified name fixes the target. If `metrics.goo` defines its own `sum`, use `metrics::sum(cart)` for that function and `Cart::sum(cart)` for the method. An argument error on a selected method stays an error even if a free function could accept the arguments.
 
+Both spellings give literals the same context. If the visible function `edit` takes `[bytearray]`, then `edit([b"tea" for _ in range(2)])` and `[b"tea" for _ in range(2)].edit()` each pass a list of editable buffers. Adding `edit(self)` to an unrelated record leaves that choice alone. A method on the value you actually pass still takes priority, even when a callback or an index produced the value.
+
 Each expression runs once in written order. For a mutable callback, `value.f()` reads `f` after evaluating `value` and `f(value)` reads it first. See [RFC 0083](../rfcs/0083-uniform-calls.md) for more examples and migration guidance.
 
 ## Collections and functions as values

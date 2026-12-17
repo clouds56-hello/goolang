@@ -799,3 +799,50 @@ fn imported_slice_edits_have_the_same_artifacts_in_either_call_syntax() {
     assert!(*a == b, "call syntax or file order changed artifact {i}");
   }
 }
+
+#[test]
+fn a_sibling_method_cannot_remove_context_from_an_imported_call() {
+  let build = |invocation: &str, extra: &str| {
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(drink()); }}
+      fn drink() -> str {{
+        let n = 2;
+        {invocation}
+      }}
+      #[test] fn order() {{ assert(drink() == "tea"); }}
+      use menu::first as serve;
+      "#
+    ));
+    for (path, text) in [
+      (
+        "menu.goo",
+        "fn first(lines: [bytearray]) -> str { lines[0].decode() }",
+      ),
+      ("other.goo", extra),
+    ] {
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let direct = r#"serve({ [b"tea" for _ in range(n)] })"#;
+  let dot = r#"{ [b"tea" for _ in range(n)] }.serve()"#;
+  let extra = r#"
+    struct Book {}
+    impl Book { fn serve(self) -> i32 { 0 } }
+    fn serve(values: [bytes]) -> str { "wrong" }
+  "#;
+  let expected = artifacts(&build(direct, "struct Book {}"), &["order"]);
+  for call in [direct, dot] {
+    let mut pkg = build(call, extra);
+    for _ in 0..3 {
+      pkg.sources.rotate_left(1);
+      for (i, result) in artifacts(&pkg, &["order"]).iter().enumerate() {
+        assert!(result == &expected[i], "{call} changed artifact {i}");
+      }
+    }
+  }
+}
