@@ -106,3 +106,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0085](0085-value-search.md) | Counting and locating equal items | Implemented |
 | [0086](0086-block-imports.md) | Imports inside blocks | Implemented |
 | [0087](0087-translation-tables.md) | Translation tables for text and bytes | Implemented |
+| [0088](0088-get-default.md) | Supplying a fallback to `get` | Proposed |
