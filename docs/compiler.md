@@ -86,6 +86,8 @@ The [integer converter](../runtime/src/scalar/integer_bytes.rs) checks a value a
 
 The [hexadecimal converter](../runtime/src/hex.rs) serves constant evaluation and Wasm. Each 8 KiB input block continues the previous group or digit pair, so a view can refer to part of a large host allocation. The [CPython emitter](../src/python/emit/hex.rs) bounds formatted lengths before native calls. For source inputs over 32 MiB it counts ASCII whitespace to check the decoded length. It copies view contents in logical order for decoding and converts binary input to ASCII text on CPython 3.12 and 3.13.
 
+The [padding routine](../runtime/src/scalar/padding.rs) measures alignment in Unicode scalars or octets. It checks capacity in bytes before building the result. The compiler uses it for constants and Wasm uses it for calls. [CPython](../src/python/emit/limits.rs) checks the size of the input plus the encoded fill repeated for the missing width, then calls the native method.
+
 The [runtime build script](../runtime/build.rs) generates Unicode 16.0 [case mappings](../runtime/src/casing.rs) and disjoint ranges for significant cased and case-ignorable characters. The [bytecode emitter](../src/python/emit/casing.rs) links just the tables used by a program on CPython 3.12 and 3.13. Default case folding uses the common and full entries from the [pinned Unicode data](../runtime/data/README.md). CPython 3.14 uses its native Unicode 16.0 methods.
 
 On earlier interpreters, standard library `re` substitutions handle final sigma and the starts of titlecased runs. Grouping substitutions into blocks bounds the number of temporary strings held at once. Each block takes up to 4,096 scalars and extends through the current run. For a title the run continues through all cased scalars. For sigma it also includes case-ignorable scalars. The next block therefore starts with an element that resets the relevant context. All patterns are compiler-generated.
@@ -182,6 +184,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Lines and partitions](../tests/conformance/splitting.rs) | Directional overlap, all line endings, snapshots, typed triples, missing delimiters and exact field limits |
 | [Sequence conformance](../tests/conformance/sequences.rs) | Extreme ranges, buffer sharing, UTF-8 slicing, evaluation order and strict bounds |
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
+| [Field padding](../tests/conformance/padding.rs) | Alignment, signs, constants, evaluation order and encoded size limits on [text, buffers and views](../tests/fixtures/padding.goo) |
 | [Case methods](../tests/conformance/case_methods.rs) | Full folding, title and swap rules, final sigma, cross-block context, early exits and expansion limits |
 | [Hexadecimal floats](../tests/conformance/hex_floats.rs) | Exact round trips, rounding boundaries, aliases, signed zero, long inputs, special values and syntax errors |
 | [Modular powers](../tests/conformance/modular_powers.rs) | Signed moduli, inverses, large exponents, failure paths and all [integer signatures](../tests/fixtures/modular_powers.goo) |

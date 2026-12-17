@@ -1460,3 +1460,55 @@ for a, b, c in [(-1, 1, edge + 1), (2, 0, -edge - 1)]:
 "#,
   );
 }
+
+#[test]
+fn padding_host_results_use_native_types_and_validate_every_fill() {
+  check_import(
+    include_str!("fixtures/padding.goo"),
+    r#"
+def view(data):
+  return memoryview(bytearray(b"x" + data + b"y"))[1:-1]
+
+for tag, make, result in [
+  ("text", str, str), ("raw", bytes, bytes), ("array", bytearray, bytearray), ("view", view, bytes)
+]:
+  text = tag == "text"
+  for s in ["", "+", "-", "-12", " 1", "é🦀", "á", "−9", "\x00"]:
+    raw = s if text else s.encode()
+    x = make(raw)
+    for n in [-(1 << 31), *range(-2, 14)]:
+      for name in ["center", "ljust", "rjust", "zfill"]:
+        func = getattr(m, tag + "_" + name)
+        for fill in ([".", "π", "🍵", "\x00"] if text else [b"\x00", b"\xff", b"."]):
+          args = () if name == "zfill" else (make(fill),)
+          out = func(x, n, *args)
+          expected = getattr(raw, name)(n, *(() if not args else (fill,)))
+          assert out == expected and type(out) is result
+          if tag == "array":
+            assert out is not x
+            out.clear()
+            assert x == raw
+          if not args:
+            break
+  for invalid in (["", "xy", "é"] if text else [b"", b"00"]):
+    try:
+      getattr(m, tag + "_ljust")(x, -2, make(invalid))
+      raise AssertionError("expected invalid fill length")
+    except TypeError:
+      pass
+limit = 16 * 1024 * 1024
+assert len(m.text_center("", limit // 4, "🦀").encode()) == limit
+for fn, args in [
+  (m.raw_zfill, (b"", (1 << 31) - 1)),
+  (m.text_center, ("", 1 + limit // 4, "🦀")),
+  (m.text_rjust, ("π", limit, ".")),
+  (m.array_ljust, (bytearray(limit + 1), 0, bytearray(b"x"))),
+]:
+  try:
+    fn(*args)
+    raise AssertionError("expected the encoded size limit")
+  except OverflowError:
+    pass
+"#,
+  );
+}

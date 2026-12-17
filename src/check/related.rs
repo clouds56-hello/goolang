@@ -437,7 +437,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
     let selection = primitives::extremum(&name.value);
     if let Some(method) = goo_runtime::TextMethod::named(&name.value) {
-      if !text::arity(method).contains(&(1 + rest.len())) {
+      if !method.arity().contains(&(1 + rest.len())) {
         return None;
       }
       return text::result_type(method, &source);

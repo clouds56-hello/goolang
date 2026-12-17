@@ -78,7 +78,7 @@ fn permuting_declarations_preserves_every_artifact() {
         }
       }
     }",
-    r#"pub const LABEL: str = prefix + " " + chr(MOON);"#,
+    r#"pub const LABEL: str = prefix.ljust(BASE) + chr(MOON);"#,
     r#"const MOON: i32 = "🌙".ord();"#,
     "pub fn next_char(s: str) -> str { chr(s.ord() + 1) }",
     "pub const HEADING: str = LABEL.upper();",
@@ -198,6 +198,7 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(window().partition(RAW).1 == RAW);
       assert(int::from_bytes(window()) == int::from_bytes(RAW));
       assert(int(bin(MAG), 2) == int(MAG.oct(), 8n));
+      assert(prefix.center(BASE, ".") == "total." && str(BASE).zfill(START) == "006");
       assert(MAG.as_integer_ratio() == (MAG.numerator, MAG.denominator));
       assert(divmod(MAG, START) == (floor_div(MAG, START), MAG % START));
       assert(float::fromhex(DECIMAL.hex()) == DECIMAL);

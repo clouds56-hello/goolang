@@ -83,6 +83,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Leaderboard](examples/leaderboard.goo) | `goo run examples/leaderboard.goo` | Update a player’s scores and rank players with stable ties |
 | [Columns](examples/columns.goo) | `goo run examples/columns.goo` | Check ASCII spreadsheet labels, convert column numbers and uppercase headings in several scripts |
 | [Headings](examples/headings.goo) | `goo run examples/headings.goo` | Find a column by folding case while keeping the first spelling for display |
+| [Receipt](examples/receipt.goo) | `goo run examples/receipt.goo` | [Align columns](docs/primitives.md#padding-fields) and print amounts in whole cents with two decimal places |
 | [Records](examples/records.goo) | `goo run examples/records.goo` | Split a binary packet and clean its UTF-8 labels |
 | [Palette](examples/palette.goo) | `goo run examples/palette.goo` | Decode [hex colors](docs/primitives.md#hexadecimal-bytes), invert RGB channels and print groups of three bytes |
 | [Stamps](examples/stamps.goo) | `goo run examples/stamps.goo` | Save a [method as a callback](docs/language.md#saving-a-method) to mark two batches of binary data |

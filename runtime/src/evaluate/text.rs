@@ -228,6 +228,20 @@ pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32, d: i32) -> Option<u32> 
   if op.method.search() {
     return search::evaluate(op, a, b, c as i32, d);
   }
+  if op.method.padding() {
+    let kind = if op.unicode() {
+      crate::Kind::Str
+    } else {
+      crate::Kind::Bytes
+    };
+    let source = super::read(kind, a)?;
+    let fill = if c == 0 {
+      None
+    } else {
+      Some(super::read(kind, c)?)
+    };
+    return super::store(source.padded(op.method, b as i32, fill).ok()?);
+  }
   let raw = bytes(a)?;
   match op.method {
     Join => return join(&raw, b),

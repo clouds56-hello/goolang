@@ -1,0 +1,36 @@
+// Format whole cents without rounding through a float.
+fn main() {
+  let items: [(str, int)] = [("Tea", 450), ("Cake", 605), ("Voucher", -100)];
+  let mut total: int = 0;
+  println(" Sale ".center(20, "-"));
+  for (name, cents) in items {
+    println(row(name, cents));
+    total += cents;
+  }
+  println("-" * 20);
+  println(row("Total", total));
+}
+
+fn money(cents: int) -> str {
+  let (units, rest) = divmod(abs(cents), 100);
+  let sign = if cents < 0 { "-" } else { "" };
+  f"{sign}{units}.{str(rest).zfill(2)}"
+}
+
+fn row(name: str, cents: int) -> str {
+  name.ljust(12, ".") + " " + money(cents).rjust(7)
+}
+
+#[test]
+fn cents_keep_their_sign_and_two_digits() {
+  assert(money(-1) == "-0.01");
+  assert(money(0) == "0.00");
+  assert(money(305) == "3.05");
+  assert(money(9007199254740993) == "90071992547409.93");
+}
+
+#[test]
+fn columns_grow_to_keep_the_full_value() {
+  assert(row("Tea", 450) == "Tea.........    4.50");
+  assert(row("Gift certificate", 123456789) == "Gift certificate 1234567.89");
+}

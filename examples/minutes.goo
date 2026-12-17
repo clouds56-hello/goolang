@@ -2,7 +2,7 @@
 fn main() {
   for offset in [-1441n, -1n, 0n, 725n, 1505n] {
     let (day, hour, minute) = split_minutes(offset);
-    println(f"{offset} min = day {day}, {two(hour)}:{two(minute)}");
+    println(f"{offset} min = day {day}, {str(hour).zfill(2)}:{str(minute).zfill(2)}");
   }
 }
 
@@ -10,10 +10,6 @@ fn split_minutes(total: int) -> (int, int, int) {
   let (day, rest) = divmod(total, 1440);
   let (hour, minute) = rest.divmod(60);
   (day, hour, minute)
-}
-
-fn two(n: int) -> str {
-  if n < 10 { f"0{n}" } else { str(n) }
 }
 
 #[test]

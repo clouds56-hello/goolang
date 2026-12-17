@@ -3845,3 +3845,109 @@ fn modular_constants_check_all_operands_and_evaluate_only_live_calls() {
     );
   }
 }
+
+#[test]
+fn padding_checks_receiver_width_fill_and_result_types() {
+  for (body, message) in [
+    ("center();", "expects 2 to 3 arguments"),
+    ("\"x\".center();", "expects 2 to 3 arguments"),
+    ("\"x\".ljust(3, \"A\", \"B\");", "expects 2 to 3 arguments"),
+    ("\"x\".zfill(3, \".\");", "expects 2 arguments"),
+    ("rjust(42, 3);", "requires text or a binary sequence"),
+    ("[1].ljust(3);", "requires text or a binary sequence"),
+    ("\"x\".ljust(3n);", "expected i32, found int"),
+    ("\"x\".rjust(3.5);", "expected i32, found float"),
+    ("b\"x\".center(None);", "expected i32, found None"),
+    ("\"x\".zfill(false);", "expected i32, found bool"),
+    ("\"x\".ljust(\"4\");", "expected i32, found str"),
+    ("\"x\".center(4, b\"x\");", "expected str as fill"),
+    ("b\"a\".center(4, \"x\");", "as fill, found str"),
+    ("b\"\".ljust(4, 46);", "as fill, found i32"),
+    ("memoryview(b\"\").rjust(4, None);", "as fill, found None"),
+    (
+      "b\"\".zfill(width: 3);",
+      "named arguments require a declared function",
+    ),
+    ("ljust::<bytes>(b\"\", 3);", "does not take type arguments"),
+    (
+      "let x: bytearray = b\"a\".rjust(3);",
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let b: bytes = bytearray(b\"a\").center(4);",
+      "expected bytes, found bytearray",
+    ),
+    (
+      "let b: memoryview = memoryview(b\"a\").zfill(3);",
+      "expected memoryview, found bytes",
+    ),
+    (
+      "let b: bytes = \"x\".rjust(4);",
+      "expected bytes, found str",
+    ),
+    ("\"x\".ljust({ return; }, b\" \");", "expected str as fill"),
+    ("ljust({ return; }, 1, false);", "as fill, found bool"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn constant_padding_checks_types_sizes_and_cycles() {
+  for (source, expected) in [
+    (
+      "const Q: str = \"x\".ljust(1, \"\");",
+      "fill must be one Unicode scalar",
+    ),
+    (
+      "const Q: str = \"x\".center(-1, \"é\");",
+      "fill must be one Unicode scalar",
+    ),
+    (
+      "const Q: bytes = b\"foo\".rjust(6, b\"xy\");",
+      "fill must be one byte",
+    ),
+    (
+      "const Q: bool = false && \"a\".rjust(2, b\"_\") == \"ok\";",
+      "same type as the padded constant",
+    ),
+    (
+      "const Q: bytes = center(b\"x\", 1, \"y\");",
+      "same type as the padded constant",
+    ),
+    (
+      "const Q: str = \"x\".zfill(3n);",
+      "padding width must be i32",
+    ),
+    (
+      "const Q: str = 9.ljust(2);",
+      "padding requires str or bytes",
+    ),
+    (
+      "const Q: bytes = b\"0\".zfill(2147483647);",
+      "resource limit",
+    ),
+    ("const Q: str = \"π\".rjust(16777216);", "resource limit"),
+    (
+      "const Q: str = \"x\".ljust(4194305, \"🧵\");",
+      "resource limit",
+    ),
+    (
+      "const Q: str = \"x\".center(3, \"a\", \"b\");",
+      "expects 2 to 3 arguments",
+    ),
+    (
+      "const Q: str = \"x\".zfill(20); fn zfill(n: str, width:i32) -> str { n }",
+      "expected a scalar constant expression",
+    ),
+    ("const Q: str = \"x\".rjust(4, Q);", "constant cycle"),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}

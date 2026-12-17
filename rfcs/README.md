@@ -86,4 +86,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0065](0065-loop-labels.md) | Loop labels | Implemented |
 | [0066](0066-divmod.md) | Paired quotient and remainder | Implemented |
 | [0067](0067-modular-powers.md) | Modular powers | Implemented |
-| [0068](0068-padding.md) | Field padding for text and binary data | Proposed |
+| [0068](0068-padding.md) | Field padding for text and binary data | Implemented |

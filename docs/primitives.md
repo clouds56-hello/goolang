@@ -264,6 +264,29 @@ Punctuation and digits break a cased run. `"it's".title()` gives `"It'S"`. A cas
 
 Use `casefold()` on text to compare names without regard to case. Both `"Straße"` and `"STRASSE"` fold to `"strasse"`. Keep the original for display. Folding uses Unicode 16.0 full default mappings and leaves normalization to the caller. Decode UTF-8 before folding. See [RFC 0055](../rfcs/0055-case-methods.md) and the [headings example](../examples/headings.goo).
 
+### Padding fields
+
+`ljust` appends padding and `rjust` prepends it. `center` uses both sides. These methods default to an ASCII space. `zfill` inserts zeroes after a leading ASCII `+` or `-` and at the start otherwise.
+
+```rust
+fn main() {
+  println("Tea".ljust(6, "."), "5".rjust(3, "0"), "-9".zfill(4));
+  println("茶".center(4, "-"), "ab".center(5, "-"));
+  let field = memoryview(b"size:7")[5..].rjust(3, b"0");
+  println(field, b"A".ljust(4, b"\x00").hex());
+}
+```
+
+```text
+Tea... 005 -009
+-茶-- --ab-
+b'007' 41000000
+```
+
+The `i32` width sets a minimum length. Negative or smaller widths keep the whole input. Text counts Unicode scalar values, so a combining mark occupies its own position. Supply one scalar as fill. Binary data counts bytes and accepts one byte from `bytes`, `bytearray` or `memoryview`. The fill must have that length even if no padding is necessary. For an odd amount of padding, `center` puts the extra unit on the left for odd widths and on the right for even widths.
+
+Padding preserves the input type, except that views give `bytes`. A `bytearray` always gives an independent array. The [limit](targets.md#resource-behavior) counts UTF-8 bytes for text. See the [receipt](../examples/receipt.goo) for prices in whole cents and [minutes](../examples/minutes.goo) for a clock.
+
 ### Search, split and join
 
 ```rust

@@ -306,3 +306,44 @@ fn modular_power_handles_signed_widths_and_large_magnitudes() {
     );
   }
 }
+
+#[test]
+fn padding_keeps_exact_code_points_and_preserves_the_fill_unit() {
+  use TextMethod::*;
+  let s = |v: &str| S::Str(v.to_owned());
+  let b = |raw: &[u8]| S::Bytes(raw.to_vec());
+  for (method, input, width, fill, expected) in [
+    (LJust, s("é"), 3, None, s("é  ")),
+    (RJust, s("é"), 3, Some(s("🌿")), s("🌿é")),
+    (Center, s("ab"), 5, Some(s("🐍")), s("🐍🐍ab🐍")),
+    (Center, s("a"), 4, Some(s("点")), s("点a点点")),
+    (ZFill, s("-1"), 4, None, s("-001")),
+    (ZFill, s("+"), 3, None, s("+00")),
+    (ZFill, s("−1"), 4, None, s("00−1")),
+    (Center, b(b"a"), 4, Some(b(&[255])), b(&[255, 97, 255, 255])),
+    (ZFill, b(b"-\0"), 5, None, b(b"-000\0")),
+    (RJust, b(b"+1"), 3, Some(b(b"0")), b(b"0+1")),
+  ] {
+    let op = Text::new(method, input.kind() == Kind::Str);
+    assert_eq!(Text::from_code(op.encode()), Some(op));
+    assert_eq!(TextMethod::named(method.name()), Some(method));
+    assert_eq!(
+      input.clone().padded(method, width, fill.clone()),
+      Ok(expected)
+    );
+    assert_eq!(
+      input.clone().padded(method, i32::MIN, fill.clone()),
+      Ok(input.clone())
+    );
+    assert_eq!(input.padded(method, i32::MAX, fill), Err(TOO_LARGE));
+  }
+  for fill in [s(""), s("ab"), s("é"), b(b" ")] {
+    assert!(s("x").padded(Center, 0, Some(fill)).is_err());
+  }
+  for fill in [b(b""), b(b"ab"), s(" ")] {
+    assert!(b(b"xy").padded(LJust, -1, Some(fill)).is_err());
+  }
+  assert!(s("x").padded(ZFill, 3, Some(s("0"))).is_err());
+  assert!(s("x").padded(Strip, 2, None).is_err());
+  assert!(int(1).padded(RJust, 4, None).is_err());
+}

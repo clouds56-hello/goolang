@@ -1,6 +1,6 @@
 # RFC 0068 · Field padding for text and binary data
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Python primitives](0009-python-primitives.md), [scalar limits](0012-scalar-expansion.md), [case methods](0055-case-methods.md), [quotient and remainder](0066-divmod.md)
 
@@ -46,6 +46,10 @@ fn main() {
 ## Compatibility
 
 No new syntax. User functions, fields, methods and local callables keep their existing precedence. Wasm can use the same padding routine as package constant evaluation. The Python target can check expansion and call the native methods. Views and mutable data follow the existing snapshot rules.
+
+## Decision and evidence
+
+Use one [padding routine](../runtime/src/scalar/padding.rs) for constants and Wasm. Python performs [a size check](../src/python/emit/limits.rs) before the native operation. Both [host](../tests/fixtures/padding.goo) and [language tests](../tests/conformance/padding.rs) cover the four receiver types. See [minutes](../examples/minutes.goo) and [receipt](../examples/receipt.goo) for clock fields and signed amounts.
 
 ## Verification
 

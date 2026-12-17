@@ -2379,3 +2379,65 @@ fn modular_powers_preserve_integer_layout_for_every_input_kind() {
     );
   }
 }
+
+#[test]
+fn padding_uses_visible_view_bytes_and_keeps_saved_outputs_alive() {
+  let module = binary(include_str!("fixtures/padding.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const input = raw => {
+        const bytes = Buffer.from(raw)
+        const p = api.goo_alloc(4 + bytes.length)
+        memory().writeUInt32LE(bytes.length, p)
+        bytes.copy(memory(), p + 4)
+        return p
+      }
+      const read = p => memory().subarray(p + 4, p + 4 + memory().readUInt32LE(p))
+      const view = (owner, offset, count) => {
+        const p = api.goo_alloc(16)
+        const fields = [count, owner, offset, 1]
+        fields.forEach((word,i) => memory().writeUInt32LE(word, p + i * 4))
+        return p
+      }
+      const raw = input("X-9Y")
+      const octet = input([255])
+      const source = view(raw, 1, 2)
+      const fill = view(raw, 3, 1)
+      const centered = api.view_center(source, 5, fill)
+      const signed = api.view_zfill(source, 5)
+      const copy = api.array_ljust(raw, 2, octet)
+      const padded = api.array_rjust(raw, 7, octet)
+      read(raw).fill(42)
+      read(octet).fill(0)
+      const text = input("茶")
+      const leaf = input("🌿")
+      for (let n = 0; n < 2048; n++) {
+        const p = api.text_center(text, n, leaf)
+        const extra = Math.max(n - 1, 0)
+        const left = Math.floor(extra / 2)
+        assert.equal(read(p).toString(), "🌿".repeat(left) + "茶" + "🌿".repeat(extra - left))
+        api.goo_release(p)
+      }
+      api.goo_collect()
+      assert.equal(read(centered).toString(), "YY-9Y")
+      assert.equal(read(signed).toString(), "-0009")
+      assert.equal(read(copy).toString(), "X-9Y")
+      assert.deepEqual([...read(padded)], [255, 255, 255, 88, 45, 57, 89])
+      for (const p of [centered, signed, copy, padded]) api.goo_release(p)
+      const bad = input("")
+      assert.throws(() => api.text_rjust(text, 0, bad), WebAssembly.RuntimeError)
+      assert.throws(() => api.raw_center(raw, 0, raw), WebAssembly.RuntimeError)
+      assert.throws(() => api.text_ljust(text, 2147483647, leaf), WebAssembly.RuntimeError)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

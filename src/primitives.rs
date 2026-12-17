@@ -43,6 +43,25 @@ impl Unary {
   }
 }
 
+pub(crate) fn check_text_arity(
+  method: goo_runtime::TextMethod,
+  count: usize,
+  span: Span,
+) -> Result<(), Diagnostic> {
+  let name = method.name();
+  let arity = method.arity();
+  if !arity.contains(&count) {
+    let expected = match (arity.start(), arity.end()) {
+      (a, b) if a == b => a.to_string(),
+      (a, b) => format!("{a} to {b}"),
+    };
+    return Err(span.error(format!(
+      "`{name}` expects {expected} arguments including the receiver, got {count}"
+    )));
+  }
+  Ok(())
+}
+
 pub(crate) fn power_arity(count: usize, span: Span) -> Result<usize, Diagnostic> {
   match count {
     2 | 3 => Ok(count),

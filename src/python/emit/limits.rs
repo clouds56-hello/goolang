@@ -64,6 +64,41 @@ impl Builder {
     self.asm.mark(valid);
   }
 
+  pub(super) fn check_padding(&mut self, args: &[Reg], unicode: bool) {
+    let (data, width) = (args[0], args[1]);
+    let length = |b: &mut Builder| {
+      b.global("$len", true);
+      b.load(data);
+      b.asm.op(Call, 1);
+    };
+    if !unicode {
+      length(self);
+      self.at_most(MAX_BYTES);
+      self.load(width);
+      self.at_most(MAX_BYTES);
+      return;
+    }
+
+    // The native width counts scalars. Add only the missing units,
+    // multiplied by the encoded length of the chosen fill.
+    self.utf8_size(data);
+    let ready = self.asm.label();
+    self.load(width);
+    length(self);
+    self.asm.op(CompareOp, GT);
+    self.asm.jump(PopJumpIfFalse, ready);
+    self.load(width);
+    length(self);
+    self.asm.op(BinaryOp, SUB);
+    if let Some(&fill) = args.get(2) {
+      self.utf8_size(fill);
+      self.asm.op(BinaryOp, MUL);
+    }
+    self.asm.op(BinaryOp, ADD);
+    self.asm.mark(ready);
+    self.at_most(MAX_BYTES);
+  }
+
   // Native splitlines has no cut limit. Each line consumes at least
   // one element, so only large inputs need a count before allocation.
   pub(super) fn check_line_count(&mut self, source: Reg, unicode: bool) {

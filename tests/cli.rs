@@ -172,6 +172,14 @@ fn bundled_programs() {
     "locate.goo",
     "19 at index 1\ninsert 22 at index 2\ninsert 50 at index 4\n",
   );
+  both(
+    &root,
+    "receipt.goo",
+    concat!(
+      "------- Sale -------\nTea.........    4.50\nCake........    6.05\n",
+      "Voucher.....   -1.00\n--------------------\nTotal.......    9.55\n",
+    ),
+  );
   both(&root, "records.goo", "茶 / pear / plum ff0080\n");
   both(
     &root,
@@ -418,6 +426,7 @@ fn library_and_rfc_tests() {
     ("patterns.goo", 2),
     ("playlist.goo", 2),
     ("primitives.goo", 2),
+    ("receipt.goo", 2),
     ("records.goo", 3),
     ("roster.goo", 2),
     ("rotation.goo", 2),
@@ -491,6 +500,7 @@ fn readme_and_language_guide_examples() {
     "02 01 513\n85 ff -123\n10 2\n",
     "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",
     "00-0102-03ff 0001-0203-ff\nGoo 47 6f 6f\n",
+    "Tea... 005 -009\n-茶-- --ab-\nb'007' 41000000\n",
     "3 4 茶|pear||plum\nname 00ff\n",
     "missing 0 9\nfalse true false false\n",
   ];

@@ -41,6 +41,51 @@ struct Evaluator<'a> {
 }
 
 impl Evaluator<'_> {
+  fn padding(
+    &self,
+    method: goo_runtime::TextMethod,
+    prefix: Option<&Expr>,
+    args: &[Expr],
+    live: bool,
+    span: Span,
+  ) -> Result<Constant> {
+    crate::primitives::check_text_arity(method, args.len() + usize::from(prefix.is_some()), span)?;
+    let (input, rest) = match prefix {
+      Some(base) => (base, args),
+      None => (&args[0], &args[1..]),
+    };
+    let data = self.expression(input, live, None)?;
+    if !matches!(data, Constant::Str(_) | Constant::Bytes(_)) {
+      return Err(
+        input
+          .span
+          .error("padding requires str or bytes in a constant"),
+      );
+    }
+    let Constant::I32(width) = self.expression(&rest[0], live, Some(&Ty::I32))? else {
+      return Err(rest[0].span.error("padding width must be i32"));
+    };
+    let fill = if let Some(arg) = rest.get(1) {
+      let value = self.expression(arg, live, None)?;
+      if value.kind() != data.kind() {
+        return Err(
+          arg
+            .span
+            .error("fill must have the same type as the padded constant"),
+        );
+      }
+      Some(value)
+    } else {
+      None
+    };
+    if !live {
+      return Ok(data.kind().default_value());
+    }
+    data
+      .padded(method, width, fill)
+      .map_err(|e| span.error(format!("{e} in constant")))
+  }
+
   fn extremum<'a>(
     &self,
     name: &str,
@@ -228,6 +273,11 @@ impl Evaluator<'_> {
           .is_some_and(|key| self.env.by_name.contains_key(key))
         {
           return Err(span.error("expected a scalar constant expression"));
+        }
+        if let Some(method) = goo_runtime::TextMethod::named(name)
+          && method.padding()
+        {
+          return self.padding(method, prefix, args, live, span);
         }
         if name == "pow" {
           crate::primitives::power_arity(args.len() + usize::from(prefix.is_some()), span)?;

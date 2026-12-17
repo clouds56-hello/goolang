@@ -6,6 +6,7 @@ pub use convert::text_escapes;
 mod integer_bytes;
 pub use integer_bytes::IntegerFormat;
 mod numbers;
+mod padding;
 pub(crate) mod radix;
 
 use Operation as Op;
@@ -633,9 +634,30 @@ text_methods! {
   RPartition => "rpartition",
   Index => "index",
   RIndex => "rindex",
+  LJust => "ljust",
+  RJust => "rjust",
+  Center => "center",
+  ZFill => "zfill",
 }
 
 impl TextMethod {
+  pub fn padding(self) -> bool {
+    matches!(self, Self::LJust | Self::RJust | Self::Center | Self::ZFill)
+  }
+
+  /// Positional argument count, including the receiver.
+  pub fn arity(self) -> std::ops::RangeInclusive<usize> {
+    use TextMethod::*;
+    match self {
+      Strip | LStrip | RStrip | SplitLines => 1..=2,
+      Split | RSplit => 1..=3,
+      Find | RFind | Index | RIndex | Count | StartsWith | EndsWith => 2..=4,
+      Replace => 3..=4,
+      LJust | RJust | Center => 2..=3,
+      _ => 2..=2,
+    }
+  }
+
   pub fn affix(self) -> bool {
     matches!(self, Self::StartsWith | Self::EndsWith)
   }

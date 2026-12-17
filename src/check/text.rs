@@ -17,22 +17,12 @@ pub(super) fn binary(ty: &Ty) -> bool {
   matches!(ty, Ty::Bytes | Ty::ByteArray | Ty::MemoryView)
 }
 
-pub(super) fn arity(method: TextMethod) -> std::ops::RangeInclusive<usize> {
-  use TextMethod::*;
-  match method {
-    Strip | LStrip | RStrip | SplitLines => 1..=2,
-    Split | RSplit => 1..=3,
-    Find | RFind | Index | RIndex | Count | StartsWith | EndsWith => 2..=4,
-    Replace => 3..=4,
-    _ => 2..=2,
-  }
-}
-
 pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
   use TextMethod::*;
   let field = match source {
     Ty::Str | Ty::Bytes | Ty::ByteArray => source.clone(),
     Ty::MemoryView => Ty::Bytes,
+    Ty::Never if method.padding() => Ty::Never,
     _ => return None,
   };
   Some(match method {
@@ -40,7 +30,8 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
     Find | RFind | Index | RIndex | Count => Ty::I32,
     Split | RSplit | SplitLines => Ty::list(field),
     Partition | RPartition => Ty::tuple(vec![field; 3]),
-    Replace | RemovePrefix | RemoveSuffix | Strip | LStrip | RStrip | Join => field,
+    Replace | RemovePrefix | RemoveSuffix | Strip | LStrip | RStrip | Join | LJust | RJust
+    | Center | ZFill => field,
   })
 }
 
@@ -55,16 +46,7 @@ impl Builder<'_, '_> {
     use TextMethod::*;
     let name = method.name();
     let count = args.len() + usize::from(prefix.is_some());
-    let arity = arity(method);
-    if !arity.contains(&count) {
-      let expected = match (arity.start(), arity.end()) {
-        (a, b) if a == b => a.to_string(),
-        (a, b) => format!("{a} to {b}"),
-      };
-      return Err(span.error(format!(
-        "`{name}` expects {expected} arguments including the receiver, got {count}"
-      )));
-    }
+    primitives::check_text_arity(method, count, span)?;
     let (receiver, args) = match prefix {
       Some(v) => (v, args),
       None => (self.expr(&args[0], None)?, &args[1..]),
@@ -82,6 +64,9 @@ impl Builder<'_, '_> {
     };
     let unicode = receiver.ty == Ty::Str;
     let mut op = Text::new(method, unicode);
+    if method.padding() {
+      return self.pad_text(op, receiver.reg, args, ty);
+    }
     if method == Join {
       return self.join_text(op, receiver, &args[0]);
     }
@@ -115,6 +100,36 @@ impl Builder<'_, '_> {
     }
     if method == Replace {
       self.check_replacement(unicode, &operands)?;
+    }
+    Ok(self.value(ty, Op::Text(op, operands)))
+  }
+
+  fn pad_text(&mut self, op: Text, receiver: Reg, args: &[Expr], ty: Ty) -> Result<Value> {
+    let width = self.expr(&args[0], Some(&Ty::I32))?;
+    let mut operands = vec![receiver, width.reg];
+    if let Some(arg) = args.get(1) {
+      let fill = self.expr(arg, None)?;
+      let fill = match &fill.ty {
+        Ty::Never => return Ok(fill),
+        Ty::Str if op.unicode() || ty == Ty::Never => fill,
+        t if binary(t) && !op.unicode() => self.freeze(fill),
+        t => {
+          let expected = match ty {
+            Ty::Str => "str",
+            Ty::Never => "str or a binary sequence",
+            _ => "bytes, bytearray or memoryview",
+          };
+          return Err(
+            arg
+              .span
+              .error(format!("expected {expected} as fill, found {t}")),
+          );
+        }
+      };
+      operands.push(fill.reg);
+    }
+    if width.ty == Ty::Never || ty == Ty::Never {
+      return Ok(Value::never());
     }
     Ok(self.value(ty, Op::Text(op, operands)))
   }

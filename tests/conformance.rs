@@ -729,3 +729,6 @@ mod divmod;
 
 #[path = "conformance/modular_powers.rs"]
 mod modular_powers;
+
+#[path = "conformance/padding.rs"]
+mod padding;
