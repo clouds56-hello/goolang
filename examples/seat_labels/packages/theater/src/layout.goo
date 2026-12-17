@@ -1,0 +1,18 @@
+pub struct Row { code: str, seats: i32 }
+
+impl Row {
+  pub multi fn label(self) -> str { f"Row {self.code}" }
+  pub multi fn label(self, seat: i32) -> str { f"{self.code}{seat}" }
+
+  pub fn tickets(self) -> [str] {
+    range(1, self.seats + 1).map(self.label)
+  }
+}
+
+#[test]
+fn seat_numbers_start_at_one() {
+  let row = Row { code: "D", seats: 2 };
+  assert(row.tickets() == ["D1", "D2"]);
+  let closed = Row { code: "E", seats: 0 };
+  assert(closed.tickets() == list::<str>());
+}

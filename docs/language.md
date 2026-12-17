@@ -917,7 +917,7 @@ fn main() {
 }
 ```
 
-`decorate` has type `(i32) => str`. The unbound function `Tag::name` also takes a `Tag` as its first argument. A stored function takes all remaining arguments in order, including any with defaults. For a generic method supply the method’s type arguments, as in `let repeat = scale.repeat::<str>;`. The [stamp example](../examples/stamps.goo) uses two callbacks to label binary data. See [RFC 0058](../rfcs/0058_bound_methods.md) for field names and evaluation order.
+`decorate` has type `(i32) => str`. The unbound function `Tag::name` also takes a `Tag` as its first argument. A stored function takes all remaining arguments in order, including any with defaults. For a generic method, supply the arguments directly with `let repeat = scale.repeat::<str>;` or let the [callback type](#named-callbacks) supply them. The [stamp example](../examples/stamps.goo) uses two callbacks to label binary data. See [RFC 0058](../rfcs/0058_bound_methods.md) for field names and evaluation order.
 
 ### List patterns
 
@@ -1141,7 +1141,36 @@ Use `_` to discard a field or argument. The [leaderboard](../examples/leaderboar
 
 In `values.map({ ... })`, the block computes `largest` once. The list gives `n` its type even though the lambda comes after a local declaration. The same rule applies to the result of each `if` branch and `match` arm. Only the selected branch creates a callback. A generic call can also supply some parameter types and leave others for you to annotate. See [RFC 0046](../rfcs/0046_callback_context.md) for an example with `(n, text: str) => n + text.len()`.
 
-A nongeneric function with a single signature may be passed by name. A generic function can be passed as `identity::<int>`. The number of explicit parameters must select one signature for a function value. An overloaded call can also use its value arguments to select a signature.
+### Named callbacks
+
+You can pass an overloaded or generic function by name when the caller knows the input types. An annotation can supply the entire signature.
+
+```rust
+struct Row { code: str, seats: i32 }
+
+impl Row {
+  fn label(self) -> str { f"Row {self.code}" }
+}
+
+multi fn label(row: Row) -> str { f"{row.code} ({row.seats})" }
+multi fn label(door: i32) -> str { f"Door {door}" }
+
+fn main() {
+  let row = Row { code: "C", seats: 2 };
+  let sign: (Row) => str = label;
+  println(label(row), row.label());
+  println(sign(row), [row].map(label)[0]);
+  println(" / ".join([1, 2].map(label)));
+}
+```
+
+The first line prints `Row C Row C`. Both direct calls choose the receiver method. In `let sign: (Row) => str = label;` the value `label` names the free functions in scope. The annotation selects the one that takes a `Row`. Passing `label` to `map` makes the same choice for rows and selects the other overload for door numbers.
+
+- Write `rows.map(Row::label)` to select the unbound method. Write `let title = row.label;` to save a method with its receiver. The [seat labels example](../examples/seat_labels/src/main.goo) also passes a bound overload to `map`.
+- For `fn identity<T>(x: T) -> T`, use `items.map(identity)` or `let f: (int) => int = identity;`. You can always supply the type directly with `identity::<int>`.
+- Without context, `let sign = label;` is ambiguous. The compiler needs a single most specific signature that accepts the exact callback inputs and any known result. A stored function includes every parameter, even one with a default. Use a lambda to adapt the call, for example `rows.map(row => row.label())`. See [RFC 0105](../rfcs/0105_named_callbacks.md) for details.
+
+### Collection operations
 
 | Call | Behavior |
 | --- | --- |

@@ -1,6 +1,6 @@
 # RFC 0105 · Named callbacks from expected types
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Overloads](0007_union_dispatch.md), [Explicit type arguments](0019_explicit_type_arguments.md), [Callback context](0046_callback_context.md), [Associated functions](0056_associated_functions.md), [Bound methods](0058_bound_methods.md), [Uniform calls](0083_uniform_calls.md), [Shared parameter types](0102_shared_parameter_types.md), [Public overloads](0104_public_overloads.md)
 
@@ -67,4 +67,8 @@ Leave inference from incomplete input lists and implicit wrappers for later prop
 
 ## Decision and evidence
 
-For local review, should a consumer also supply a known output? The proposal treats a function value as one exact type. This lets `let empty: () => [int] = make_empty;` infer the element type without changing direct call selection.
+A known output is part of the expected function type. This lets `let empty: () => [int] = make_empty;` infer the element type. Input-only consumers can still select the most specific matching function. A direct call continues to use the argument types for overload selection.
+
+The [reference checker](../src/check/calls/references.rs) matches signatures after projecting aliases and checks the winner against all other matches. The [argument preview](../src/check/related/arguments.rs) preserves the position of fixed callbacks and can defer a reference until a later argument supplies its inputs. For example, a selected callback can give an earlier `Option::None` its payload type. A fully bound union in an alias must be compared after expansion even when the member has parameters left to infer.
+
+The [execution tests](../tests/conformance/named_callbacks.rs) run the guide, test receiver effects and distinguish field reads from direct calls. The [specialization checks](../tests/specialization.rs) and [package tests](../tests/packages/public_overloads.rs) cover incompatible or hidden choices. The [order tests](../tests/order.rs) compare applications and test programs and the [collection fixture](../tests/fixtures/callbacks.goo) retains 12,000 bound methods through host collection. The [seat labels example](../examples/seat_labels/src/main.goo) uses free and bound overloads from a local dependency.

@@ -156,14 +156,22 @@ impl Preview<'_, '_, '_> {
       // A call used as evidence can itself take a callback before
       // the value giving its inputs. Only delay the read-only preview
       // of that callback. Preserve order within both groups.
-      let (early, late): (Vec<_>, Vec<_>) =
-        declaration_order(&slots, count)
-          .into_iter()
-          .partition(|&source| {
-            let slot = slots.get(source).copied().unwrap_or(source);
-            !peers::needs_inputs(&target.params[slot], inputs[source], &bound)
-          });
-      for source in early.into_iter().chain(late) {
+      let mut early = Vec::new();
+      let mut late = Vec::new();
+      for source in declaration_order(&slots, count) {
+        let slot = slots.get(source).copied().unwrap_or(source);
+        let mut known = if source == 0 { first.take() } else { None };
+        let mut delay = peers::needs_inputs(&target.params[slot], inputs[source], &bound);
+        if delay && peers::reference(inputs[source]) {
+          // A fixed reference can already supply its own types. Preserve
+          // its position and reuse that evidence during inference.
+          known = known.or_else(|| self.receiver_in(inputs[source], Some(locals)));
+          delay = known == Some(Ty::Never);
+        }
+        let group = if delay { &mut late } else { &mut early };
+        group.push((source, known));
+      }
+      for (source, known) in early.into_iter().chain(late) {
         let slot = slots.get(source).copied().unwrap_or(source);
         if self
           .argument_evidence(
@@ -172,7 +180,7 @@ impl Preview<'_, '_, '_> {
             locals,
             &mut bound,
             Some(&mut partial),
-            if source == 0 { first.take() } else { None },
+            known,
           )
           .is_none()
         {
@@ -230,6 +238,25 @@ impl Preview<'_, '_, '_> {
     }
     use ExprKind as E;
     let actual = match (formal, &arg.value) {
+      (Ty::Function(params, _), _) if peers::reference(arg) => {
+        if let Some(ty) = known.filter(|ty| *ty != Ty::Never) {
+          ty
+        } else {
+          let mut size = TypeSize::default();
+          let types = params
+            .iter()
+            .map(|param| {
+              let ty = substitute(param, bound, arg.span).ok()??;
+              size.include(&ty, arg.span).ok()?;
+              Some(ty)
+            })
+            .collect::<Option<Vec<_>>>();
+          let inputs = types.as_ref().map(|args| args.iter().collect::<Vec<_>>());
+          let ty = self.reference_expr(arg, Some(locals), inputs.as_deref())?;
+          self.charge(&ty)?;
+          ty
+        }
+      }
       // A callback chosen inside a block, match or loop has the same
       // return type as the lambda which reaches this argument.
       (

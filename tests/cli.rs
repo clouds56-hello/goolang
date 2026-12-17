@@ -387,6 +387,11 @@ fn bundled_programs() {
   both(&root, "invoice", "lime 3\npear 2\ntotal cents 825\n");
   both(
     &root,
+    "seat_labels",
+    "Entrance Door 1 / Door 2\nCapacity A (3), B (2)\nRow A A1 A2 A3\nRow B B1 B2\n",
+  );
+  both(
+    &root,
     "radio",
     "Text 47 4f 07 03 e6 b5 b7\nBoth\n47 4f 07 03 e6 b5 b7\n47 4f 07 02 00 ff\n",
   );
@@ -669,6 +674,8 @@ fn library_and_rfc_tests() {
     ("sensor.goo", 2),
     ("subnet", 3),
     ("packing", 3),
+    ("seat_labels", 1),
+    ("seat_labels/packages/theater", 2),
     ("seats.goo", 2),
     ("sequences.goo", 3),
     ("settings.goo", 2),
@@ -744,6 +751,7 @@ fn readme_and_language_guide_examples() {
     "12 15\n",
     "10 10\n11 11\n",
     "12 true\n",
+    "Row C Row C\nC (2) C (2)\nDoor 1 / Door 2\n",
     "[\"C\", \"D\", \"E\", \"F\"]\nKeys ABCD Keys ABCD!\n",
     "2 1 3\n1 3\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",

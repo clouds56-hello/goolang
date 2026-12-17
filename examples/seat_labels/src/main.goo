@@ -1,0 +1,23 @@
+use theater::api::{Row, label};
+
+fn main() {
+  let rows = [Row { code: "A", seats: 3 }, Row { code: "B", seats: 2 }];
+  println("Entrance", " / ".join([1, 2].map(label)));
+  println("Capacity", ", ".join(rows.map(label)));
+  for row in rows {
+    println(row.label(), " ".join(row.tickets()));
+  }
+}
+
+#[test]
+fn labels_depend_on_the_selected_function() {
+  let row = Row { code: "C", seats: 2 };
+  let sign: (Row) => str = label;
+  let title: () => str = row.label;
+  assert(label(row) == row.label());
+  assert(title() == "Row C");
+  assert(sign(row) == "C (2)");
+  assert([row].map(Row::label) == [title()]);
+  assert([row].map(label) == [sign(row)]);
+  assert([1, 2].map(row.label) == row.tickets());
+}

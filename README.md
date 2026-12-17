@@ -105,6 +105,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Sampling](examples/sampling.goo) | `goo run examples/sampling.goo` | Use an [exact ratio](docs/primitives.md#exact-ratios-and-numeric-fields) to check whether a time falls on a frame boundary |
 | [Modes](examples/modes.goo) | `goo run examples/modes.goo` | Read [octal numbers](docs/primitives.md#integer-bases) and show the permission bits as symbols and binary digits |
 | [Sensor](examples/sensor.goo) | `goo run examples/sensor.goo` | Decode a [little-endian](docs/primitives.md#integer-bits-and-bytes) temperature reading and count active flags |
+| [Seat labels](examples/seat_labels/src/main.goo) | `goo run examples/seat_labels` | Pass [named callbacks](docs/language.md#named-callbacks) to `map` to print door signs, row capacities and seat numbers |
 | [Radio frames](examples/radio/src/main.goo) | `goo run examples/radio` | Encode text or binary messages with [public overloads](docs/language.md#public-overloads) and a `b"GO"` prefix |
 | [Canteen](examples/canteen/src/main.goo) | `goo run examples/canteen` | Compare pickup and delivery totals with [overloaded methods](docs/language.md#shared-parameter-types), a local import and an explicit module call |
 | [Kiosk](examples/kiosk.goo) | `goo run examples/kiosk.goo` | [Split a literal into editable tickets](docs/primitives.md#transforming-an-editable-literal) and mark an order ready while keeping the printer’s copy |

@@ -4,6 +4,69 @@
 use super::*;
 
 impl Preview<'_, '_, '_> {
+  // A reference awaiting context has a known outer category. It cannot
+  // own a method, so an unrelated method on another type must not force
+  // evaluation before the lexical consumer supplies its callback type.
+  pub(super) fn reference_value(
+    &mut self,
+    name: &Ident,
+    targets: calls::Targets<'_>,
+    kind: calls::Reference,
+    inputs: Option<&[&Ty]>,
+  ) -> Option<Ty> {
+    self.remaining = self.remaining.checked_sub(targets.choices.len())?;
+    if targets.fixed() {
+      return Some(targets.reference(name, kind, Hint::Value(None)).ok()?.1);
+    }
+    let Some(inputs) = inputs else {
+      return self.checking_receiver.then_some(Ty::Never);
+    };
+    for ty in inputs {
+      self.charge(ty)?;
+    }
+    targets.preview_reference(name, kind, inputs)
+  }
+
+  pub(super) fn reference_expr(
+    &mut self,
+    expr: &Expr,
+    locals: Option<&Scope<'_>>,
+    inputs: Option<&[&Ty]>,
+  ) -> Option<Ty> {
+    use ExprKind as E;
+    use data::Selection;
+    let (base, types) = match &expr.value {
+      E::Specialize(base, types) => (&base.value, types.as_slice()),
+      expr => (expr, &[][..]),
+    };
+    match base {
+      E::Var(name) => {
+        if let Some(ty) = self.variable(name, locals?) {
+          return types.is_empty().then_some(ty);
+        }
+        let targets = self.builder.function_targets(name, types).ok()?;
+        self.reference_value(name, targets, calls::Reference::Function, inputs)
+      }
+      E::Variant(path, name) => self.qualified(path, name, types, None, locals, inputs),
+      E::Field(receiver, name) => {
+        let ty = self.expr(receiver, locals)?;
+        match self
+          .builder
+          .value_member(&ty, name, data::MemberSite::Read(types))
+          .ok()?
+        {
+          Selection::Field(_, ty) | Selection::Sequence(_, ty) | Selection::Numeric(_, ty) => {
+            Some(ty)
+          }
+          Selection::Method(targets) => {
+            self.reference_value(name, targets, calls::Reference::BoundMethod, inputs)
+          }
+        }
+      }
+      _ => None,
+    }
+  }
+
   // Keep an independently typed lambda intact through a wrapper such
   // as Some((n: int) => n + 1). Treating every nested lambda as empty
   // can give a later value control over its already known result.
@@ -95,7 +158,14 @@ impl Preview<'_, '_, '_> {
       E::If(cond, yes, Some(no)) => self.branches(cond, yes, no, scope, &result),
       E::Match(subject, arms) => self.match_result(subject, arms, scope, &result),
       _ => {
-        let Ty::Function(args, ret) = self.expr(callback, scope)? else {
+        let ty = if peers::reference(callback) {
+          let ty = self.reference_expr(callback, scope, Some(inputs))?;
+          self.charge(&ty)?;
+          ty
+        } else {
+          self.expr(callback, scope)?
+        };
+        let Ty::Function(args, ret) = ty else {
           return None;
         };
         (args.len() == inputs.len() && *ret != Ty::Never).then_some(*ret)

@@ -185,6 +185,16 @@ fn private_or_ambiguous_members_do_not_fall_back_to_a_public_function() {
     ("row.combine(2, 3)", "ambiguous call"),
     ("combine(row, 2, 3)", "ambiguous call"),
     ("row.combine", "ambiguous method reference"),
+    (
+      "let cb: () => i32 = row.hidden",
+      "method `hidden` is private",
+    ),
+    ("let cb: (Row) => i32 = Row::hidden", "`hidden` is private"),
+    ("[row].map(Row::hidden)", "`hidden` is private"),
+    (
+      "let cb: (i32, i32) => i32 = row.combine",
+      "no matching reference to `combine`",
+    ),
     ("Row::combine", "use a direct call"),
   ] {
     package(

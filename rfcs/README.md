@@ -37,7 +37,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0016](0016_nested_matches.md) | Nested match patterns | Implemented |
 | [0017](0017_conditional_bindings.md) | Conditional bindings | Implemented |
 | [0018](0018_generic_aliases.md) | Generic type aliases | Implemented |
-| [0019](0019_explicit_type_arguments.md) | Explicit type arguments in expressions | Implemented |
+| [0019](0019_explicit_type_arguments.md) | Explicit type arguments in expressions | Implemented, function references extended by [0105](0105_named_callbacks.md) |
 | [0020](0020_local_dependencies.md) | Local package dependencies and imports | Implemented, import scope superseded by [0082](0082_file_modules.md) |
 | [0021](0021_text_methods.md) | Text and binary sequence methods | Implemented |
 | [0022](0022_interpolation.md) | String interpolation | Implemented |
@@ -74,9 +74,9 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0053](0053_search_patterns.md) | Octet searches and affix tuples | Implemented |
 | [0054](0054_character_tests.md) | Character tests for text and binary data | Implemented |
 | [0055](0055_case_methods.md) | Checking and changing case | Implemented |
-| [0056](0056_associated_functions.md) | Associated functions in `impl` blocks | Implemented |
+| [0056](0056_associated_functions.md) | Associated functions in `impl` blocks | Implemented, function references extended by [0105](0105_named_callbacks.md) |
 | [0057](0057_receiver_methods.md) | Receiver methods on structs and enums | Implemented, call priority superseded by [0083](0083_uniform_calls.md) |
-| [0058](0058_bound_methods.md) | Bound method values | Implemented, pipe syntax superseded by [0083](0083_uniform_calls.md) |
+| [0058](0058_bound_methods.md) | Bound method values | Implemented, pipe syntax superseded by [0083](0083_uniform_calls.md), function references extended by [0105](0105_named_callbacks.md) |
 | [0059](0059_hexadecimal.md) | Hexadecimal byte conversions | Implemented |
 | [0060](0060_integer_bytes.md) | Integer bits and byte order | Implemented |
 | [0061](0061_integer_ratios.md) | Real numbers and exact integer ratios | Implemented |
@@ -123,4 +123,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0102](0102_shared_parameter_types.md) | Shared parameter types in overloaded calls | Implemented |
 | [0103](0103_named_reexports.md) | Explicit public re-exports | Implemented |
 | [0104](0104_public_overloads.md) | Public overload groups | Implemented |
-| [0105](0105_named_callbacks.md) | Named callbacks from expected types | Proposed |
+| [0105](0105_named_callbacks.md) | Named callbacks from expected types | Implemented |

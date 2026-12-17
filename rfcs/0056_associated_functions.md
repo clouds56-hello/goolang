@@ -1,6 +1,6 @@
 # RFC 0056 · Associated functions
 
-**Status** Implemented
+**Status** Implemented, function references extended by [0105](0105_named_callbacks.md)
 **Opened** 2026-12-17
 **Related work** [Package compilation](0001_package_compilation.md), [generic aliases](0018_generic_aliases.md), [explicit calls](0019_explicit_type_arguments.md), [local dependencies](0020_local_dependencies.md), [named arguments](0043_named_arguments.md), [defaults](0044_default_parameters.md)
 

@@ -2572,3 +2572,95 @@ fn publishing_overload_groups_preserves_every_binary_and_host_spelling() {
     }
   }
 }
+
+#[test]
+fn named_callbacks_preserve_selection_and_closure_ids() {
+  let build = |explicit: bool, flipped: bool| {
+    let mut main = r#"
+    use api::{Price, rate, keep};
+
+    fn total() -> i32 {
+      let create: (i32) => Price<i32> = Price::new;
+      let read: (Price<i32>) => i32 = Price::get;
+      let t = create(4);
+      let add: (i32) => i32 = rate;
+      let costs = [1, 2].map(rate).map(keep).map(t.get);
+      let pairs = costs.map(t.pair);
+      read(t) + add(3) + costs.sum() + pairs[0].0 + pairs[1].1
+    }
+
+    fn main() { println(total()); }
+    #[test] fn checkout() { assert(total() == 36); }
+    "#
+    .to_owned();
+    if explicit {
+      main = main
+        .replace("Price::", "Price::<i32>::")
+        .replace("map(keep)", "map(keep::<i32>)")
+        .replace("map(t.pair)", "map(t.pair::<i32>)");
+    }
+    let mut pkg = Package::single(main);
+    for (path, source) in [
+      (
+        "api.goo",
+        r#"
+        pub use model::Ticket as Price;
+        pub use fees::{charge as rate, keep};
+        "#,
+      ),
+      (
+        "fees.goo",
+        r#"
+        pub multi fn charge<T>(value: T) -> i32 { 3 }
+        pub multi fn charge(value: i32) -> i32 { value + 5 }
+        pub multi fn charge(values: [i32]) -> i32 { values.sum() }
+        pub fn keep<T>(x: T) -> T { x }
+        "#,
+      ),
+      (
+        "model.goo",
+        r#"
+        pub struct Ticket<T> { item: T }
+        impl<T> Ticket<T> { multi fn new(item: T) -> Self { Self { item } } }
+        impl<T> Ticket<T> { multi fn get(self) -> T { self.item } }
+        "#,
+      ),
+      (
+        "extras.goo",
+        r#"
+        use model::Ticket;
+        impl<U> Ticket<U> { multi fn new(a: U, b: U) -> Self { Self { item: b } } }
+        impl<U> Ticket<U> { multi fn get(self, other: U) -> U { other } }
+        impl<U> Ticket<U> { fn pair<V>(self, other: V) -> (U, V) { (self.item, other) } }
+        "#,
+      ),
+      (
+        "hidden.goo",
+        r#"
+        multi fn rate(v: i32) -> i32 { 0 }
+        fn keep(x: bool) -> bool { false }
+        struct Other {}
+        impl Other { fn map(self) -> i32 { 0 } }
+        "#,
+      ),
+    ] {
+      let mut lines: Vec<_> = source.trim().lines().collect();
+      if flipped {
+        lines.reverse();
+      }
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: lines.join("\n"),
+      });
+    }
+    pkg
+  };
+  let reference = artifacts(&build(true, false), &["checkout"]);
+  for flipped in [true, false] {
+    let mut pkg = build(false, flipped);
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      assert!(artifacts(&pkg, &["checkout"]) == reference);
+    }
+  }
+}

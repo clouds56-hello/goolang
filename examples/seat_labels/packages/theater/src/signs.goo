@@ -1,0 +1,11 @@
+use layout::Row;
+
+pub multi fn label(row: Row) -> str { f"{row.code} ({row.seats})" }
+pub multi fn label(number: i32) -> str { f"Door {number}" }
+
+#[test]
+fn signs_include_the_seat_count() {
+  let row = Row { code: "B", seats: 4 };
+  assert(signs::label(row) == "B (4)");
+  assert(label(row) == "Row B");
+}

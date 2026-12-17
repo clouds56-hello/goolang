@@ -15,6 +15,7 @@ mod outcomes;
 mod projections;
 mod queries;
 mod ranges;
+mod references;
 mod search;
 mod set_relations;
 mod targets;
@@ -26,6 +27,7 @@ mod windows;
 pub(super) use uniform::Call;
 use uniform::{Lookup, Member, check_value_args};
 
+pub(super) use references::Reference;
 pub(super) use set_relations::SetRelation;
 pub(super) use targets::Targets;
 
@@ -121,12 +123,12 @@ impl Builder<'_, '_> {
     Ok(arguments)
   }
 
-  pub(super) fn function_value(&mut self, name: &Ident, args: &[Type]) -> Result<Value> {
-    let (id, ty) = self.function_type(name, args)?;
-    Ok(self.value(ty, Op::Closure(id, vec![])))
-  }
-
-  pub(super) fn function_type(&self, name: &Ident, args: &[Type]) -> Result<(usize, Ty)> {
+  pub(super) fn function_value(
+    &mut self,
+    name: &Ident,
+    args: &[Type],
+    hint: Hint<'_>,
+  ) -> Result<Value> {
     if self.vars.contains_key(&name.value) || self.env.constant(name).is_some() {
       return Err(
         name
@@ -134,7 +136,10 @@ impl Builder<'_, '_> {
           .error("a local or constant cannot take type arguments"),
       );
     }
-    self.function_targets(name, args)?.as_function(name)
+    let (id, ty) = self
+      .function_targets(name, args)?
+      .reference(name, Reference::Function, hint)?;
+    Ok(self.value(ty, Op::Closure(id, vec![])))
   }
 
   pub(super) fn qualified_value(
@@ -142,7 +147,7 @@ impl Builder<'_, '_> {
     path: &TypePath,
     name: &Ident,
     types: &[Type],
-    expected: Option<&Ty>,
+    hint: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
     if self.env.builtin_member(path, name).is_some() {
@@ -154,7 +159,7 @@ impl Builder<'_, '_> {
       );
     }
     if let Some(targets) = self.associated_targets(path, name, types)? {
-      let (id, ty) = targets.as_function(name)?;
+      let (id, ty) = targets.reference(name, Reference::Function, hint)?;
       return Ok(self.value(ty, Op::Closure(id, vec![])));
     }
     if !types.is_empty() {
@@ -164,7 +169,7 @@ impl Builder<'_, '_> {
           .error("put enum type arguments before the variant name"),
       );
     }
-    self.variant(path, name, &[], expected, span)
+    self.variant(path, name, &[], hint.known(), span)
   }
 
   fn typed_collection(

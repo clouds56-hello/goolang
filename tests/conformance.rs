@@ -688,6 +688,9 @@ mod search;
 #[path = "conformance/named.rs"]
 mod named;
 
+#[path = "conformance/named_callbacks.rs"]
+mod named_callbacks;
+
 #[path = "conformance/defaults.rs"]
 mod defaults;
 

@@ -29,7 +29,8 @@ pub fn projected(count: i32, offset: i32) -> [Step] {
 enum Adjustment { Add([i32]), Subtract([i32]) }
 
 impl Adjustment {
-  fn apply(self, x: i32) -> i32 {
+  multi fn apply(self) -> i32 { self.apply(0) }
+  multi fn apply(self, x: i32) -> i32 {
     match self {
       Self::Add(values) => x + values[0],
       Self::Subtract(values) => x - values[0],

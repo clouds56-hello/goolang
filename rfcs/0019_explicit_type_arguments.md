@@ -1,6 +1,6 @@
 # RFC 0019 · Explicit type arguments in expressions
 
-**Status** Implemented
+**Status** Implemented, function references extended by [0105](0105_named_callbacks.md)
 **Opened** 2026-12-16
 **Related work** [Generic data](0004_generic_data.md), [contextual literals](0014_contextual_byte_literals.md), [generic aliases](0018_generic_aliases.md)
 

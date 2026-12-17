@@ -210,7 +210,7 @@ impl<'p> Builder<'p, '_> {
           Some(value) => value,
           None => self.expr(base, None)?,
         };
-        let f = self.select_member(value, name, data::MemberSite::Call)?;
+        let f = self.select_member(value, name, data::MemberSite::Call, Hint::Value(None))?;
         check_value_args(name.span, types, labels)?;
         self.invoke(f, name.span, None, args, span)
       }

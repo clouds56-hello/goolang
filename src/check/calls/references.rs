@@ -1,0 +1,238 @@
+//! A named function becomes a closure only after one signature is known.
+//! Checking a reference never inserts conversions or calls a default.
+
+use super::targets::Target;
+use super::*;
+use crate::types::{covers, infer};
+
+#[derive(Clone, Copy)]
+pub(in crate::check) enum Reference {
+  Function,
+  BoundMethod,
+}
+
+struct Callback<'a> {
+  inputs: Vec<&'a Ty>,
+  result: Option<&'a Ty>,
+}
+
+impl<'a> Callback<'a> {
+  fn new(hint: Hint<'a>) -> Option<Self> {
+    let (inputs, result) = match hint {
+      Hint::Callback(inputs, result) => (
+        inputs
+          .iter()
+          .map(Option::as_ref)
+          .collect::<Option<Vec<_>>>()?,
+        result,
+      ),
+      _ => {
+        let (args, ret) = context::unique(hint.known(), |ty| match ty {
+          Ty::Function(args, ret) => Some((args, ret.as_ref())),
+          _ => None,
+        })?;
+        (args.iter().collect(), Some(ret))
+      }
+    };
+    Self::complete(inputs, result)
+  }
+
+  fn complete(inputs: Vec<&'a Ty>, result: Option<&'a Ty>) -> Option<Self> {
+    if inputs.iter().any(|ty| related::incomplete(ty)) || result.is_some_and(related::incomplete) {
+      return None;
+    }
+    Some(Self { inputs, result })
+  }
+
+  fn bindings(
+    &self,
+    target: &Target<'_>,
+    captured: usize,
+    initial: &Substitution,
+  ) -> Option<Substitution> {
+    let params = &target.params[captured..];
+    if params.len() != self.inputs.len() {
+      return None;
+    }
+    let mut bound = initial.clone();
+    for (formal, actual) in params.iter().zip(&self.inputs) {
+      if bound.len() == target.slots {
+        break;
+      }
+      if !infer(formal, actual, &mut bound) {
+        return None;
+      }
+    }
+    if bound.len() < target.slots
+      && let Some(ret) = self.result
+      && !infer(&target.result, ret, &mut bound)
+    {
+      return None;
+    }
+    (bound.len() == target.slots).then_some(bound)
+  }
+
+  // Recheck all positions after substitution. Explicit choices can
+  // resolve an open union in an alias, changing its canonical members.
+  fn accepts(&self, ty: &Ty) -> bool {
+    matches!(ty, Ty::Function(args, result)
+      if args.iter().eq(self.inputs.iter().copied())
+        && self.result.is_none_or(|expected| expected == result.as_ref()))
+  }
+
+  fn describe(&self) -> String {
+    let inputs = self
+      .inputs
+      .iter()
+      .map(ToString::to_string)
+      .collect::<Vec<_>>()
+      .join(", ");
+    let output = self
+      .result
+      .map_or_else(|| "_".to_owned(), ToString::to_string);
+    format!("({inputs}) => {output}")
+  }
+}
+
+fn more_specific(a: &Target<'_>, b: &Target<'_>) -> bool {
+  covers(&b.params, &a.params) && !covers(&a.params, &b.params)
+}
+
+impl Targets<'_> {
+  pub(in crate::check) fn fixed(&self) -> bool {
+    matches!(self.choices.as_slice(), [target] if target.slots == self.initial.len())
+  }
+
+  pub(in crate::check) fn reference(
+    &self,
+    name: &Ident,
+    kind: Reference,
+    hint: Hint<'_>,
+  ) -> Result<(usize, Ty)> {
+    let captured = usize::from(matches!(kind, Reference::BoundMethod));
+    if self.fixed() {
+      let target = &self.choices[0];
+      return self.signature(name, target, captured, &self.initial);
+    }
+    let Some(callback) = Callback::new(hint) else {
+      return Err(self.missing_context(name, kind));
+    };
+
+    self.select_reference(name, captured, callback)
+  }
+
+  pub(in crate::check) fn preview_reference(
+    &self,
+    name: &Ident,
+    kind: Reference,
+    inputs: &[&Ty],
+  ) -> Option<Ty> {
+    let callback = Callback::complete(inputs.to_vec(), None)?;
+    let captured = usize::from(matches!(kind, Reference::BoundMethod));
+    Some(self.select_reference(name, captured, callback).ok()?.1)
+  }
+
+  fn select_reference(
+    &self,
+    name: &Ident,
+    captured: usize,
+    callback: Callback<'_>,
+  ) -> Result<(usize, Ty)> {
+    // If a unique winner exists, it replaces any earlier choice and
+    // cannot be replaced. Check it against every match in a second pass.
+    // Keep at most one expanded function type, even for a large group.
+    let mut matches = Vec::new();
+    let mut best: Option<(&Target<'_>, Ty)> = None;
+    for target in &self.choices {
+      let Some(bound) = callback.bindings(target, captured, &self.initial) else {
+        continue;
+      };
+      let ty = match self.signature(name, target, captured, &bound) {
+        Ok((_, ty)) if callback.accepts(&ty) => ty,
+        Err(e) if self.choices.len() == 1 => return Err(e),
+        _ => continue,
+      };
+      matches.push(target);
+      if best
+        .as_ref()
+        .is_none_or(|(other, _)| more_specific(target, other))
+      {
+        best = Some((target, ty));
+      }
+    }
+    let Some((winner, ty)) = best else {
+      return Err(
+        name
+          .span
+          .error(format!(
+            "no matching reference to `{}` for {}",
+            name.value,
+            callback.describe()
+          ))
+          .help("Check all parameters, including defaults, and supply any missing type arguments."),
+      );
+    };
+    if matches
+      .iter()
+      .any(|other| other.id != winner.id && !more_specific(winner, other))
+    {
+      return Err(
+        name
+          .span
+          .error(format!(
+            "ambiguous reference to `{}` for {}",
+            name.value,
+            callback.describe()
+          ))
+          .help("Supply explicit type arguments or wrap a more specific call in a lambda."),
+      );
+    }
+    Ok((winner.id, ty))
+  }
+
+  fn missing_context(&self, name: &Ident, kind: Reference) -> Diagnostic {
+    let error = |message| name.span.error(message);
+    let label = &name.value;
+    match kind {
+      Reference::BoundMethod if self.choices.len() > 1 => {
+        error(format!("ambiguous method reference `{label}`"))
+          .help("Give the method a function type or use a direct call with arguments.")
+      }
+      Reference::BoundMethod => error(format!("method `{label}` needs type arguments as a value"))
+        .help(format!(
+          "Give it a function type or specify the arguments with `value.{label}::<Type>`."
+        )),
+      Reference::Function if self.choices.len() > 1 && !self.initial.is_empty() => {
+        error(format!("ambiguous reference to `{label}`"))
+          .help("Give the reference a function type or use a call with value arguments.")
+      }
+      Reference::Function => name
+        .span
+        .error("use a direct call for an overloaded or generic function")
+        .help("Give the reference a function type or use `name::<Type>` to select a signature."),
+    }
+  }
+
+  fn signature(
+    &self,
+    name: &Ident,
+    target: &Target<'_>,
+    captured: usize,
+    bound: &Substitution,
+  ) -> Result<(usize, Ty)> {
+    let signature = Ty::function(
+      target.params[captured..].to_vec(),
+      target.result.as_ref().clone(),
+    );
+    let ty = substitute(&signature, bound, name.span)?.ok_or_else(|| {
+      name
+        .span
+        .error("unresolved type arguments in function value")
+    })?;
+    ty.validate(false, name.span)?;
+    if let Some(owner) = &self.owner {
+      owner.validate(bound)?;
+    }
+    Ok((target.id, ty))
+  }
+}

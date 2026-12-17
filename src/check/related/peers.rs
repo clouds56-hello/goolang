@@ -22,6 +22,14 @@ pub(in crate::check) fn shared_tuple(ty: &Ty) -> bool {
   matches!(ty, Ty::Tuple(fields) if fields.iter().filter(|t| t.has_param()).take(2).count() == 2)
 }
 
+pub(super) fn reference(arg: &Expr) -> bool {
+  use ExprKind as E;
+  matches!(
+    arg.value,
+    E::Var(_) | E::Variant(..) | E::Field(..) | E::Specialize(..)
+  )
+}
+
 pub(super) fn needs_inputs(formal: &Ty, arg: &Expr, bound: &Substitution) -> bool {
   use ExprKind as E;
   let Ty::Function(params, _) = formal else {
@@ -32,7 +40,7 @@ pub(super) fn needs_inputs(formal: &Ty, arg: &Expr, bound: &Substitution) -> boo
       && match &arg.value {
         E::Lambda(args, _) => args.get(i).is_some_and(|(_, ty)| ty.is_none()),
         E::Block(_) | E::If(..) | E::Match(..) | E::Loop(..) => true,
-        _ => false,
+        _ => reference(arg),
       }
   })
 }
@@ -206,7 +214,9 @@ impl Preview<'_, '_, '_> {
         break;
       }
       self.charge(param)?;
-      if !relevant(param, &|slot| missing.contains_key(&slot)) || needs_inputs(param, arg, bound) {
+      if !relevant(param, &|slot| missing.contains_key(&slot))
+        || (!reference(arg) && needs_inputs(param, arg, bound))
+      {
         continue;
       }
       if let Some(sketch) = self.argument_shape(param, arg, bound, extra, scope) {
@@ -229,6 +239,14 @@ impl Preview<'_, '_, '_> {
     scope: &Scope<'_>,
   ) -> Option<Sketch> {
     let mut actual = self.receiver_in(arg, Some(scope))?;
+    // The declaration supplies the arity even when a named callback
+    // has several signatures. Fill the inputs before asking for a result.
+    if actual == Ty::Never
+      && let Ty::Function(params, _) = formal
+    {
+      self.remaining = self.remaining.checked_sub(params.len())?;
+      actual = Ty::function(vec![Ty::Never; params.len()], Ty::Never);
+    }
     if let Ty::Function(inputs, result) = &mut actual {
       // A lambda can expose its annotations even if its body contains
       // an overload. Never use the body to guess a missing input.

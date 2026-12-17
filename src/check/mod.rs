@@ -282,6 +282,10 @@ impl<'p, 'a> Builder<'p, 'a> {
   }
 
   fn read(&mut self, ident: &Ident) -> Result<Value> {
+    self.read_with_hint(ident, Hint::Value(None))
+  }
+
+  fn read_with_hint(&mut self, ident: &Ident, hint: Hint<'_>) -> Result<Value> {
     let name = &ident.value;
     if let Some(binding) = self.vars.get(name).cloned() {
       if binding.outer {
@@ -307,7 +311,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       return Ok(self.literal(value.clone()));
     }
     if self.env.overloads(ident).is_some() {
-      return self.function_value(ident, &[]);
+      return self.function_value(ident, &[], hint);
     }
     let err = ident.span.error(format!("unknown name `{name}`"));
     Err(self.env.scopes.suggest_import(err, name, |key| {
@@ -416,11 +420,11 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Bool(b) => Ok(self.value(Ty::Bool, Op::Bool(*b))),
       E::Str(s) => Ok(self.value(Ty::Str, Op::Str(s.clone()))),
       E::Interpolate(parts) => self.interpolate(parts),
-      E::Var(ident) => self.read(ident),
+      E::Var(ident) => self.read_with_hint(ident, hint),
       E::Specialize(base, types) => match &base.value {
-        E::Var(name) => self.function_value(name, types),
-        E::Variant(path, name) => self.qualified_value(path, name, types, expected, span),
-        E::Field(receiver, name) => self.field(receiver, name, types, None),
+        E::Var(name) => self.function_value(name, types, hint),
+        E::Variant(path, name) => self.qualified_value(path, name, types, hint, span),
+        E::Field(receiver, name) => self.field(receiver, name, types, hint),
         _ => Err(span.error("a specialized method needs a call")),
       },
       E::Block(block)
@@ -473,14 +477,14 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Match(..) => unreachable!(),
       E::Is(e, ty) => self.is_type(e, ty).map(|(test, _, _)| test),
       E::Try(inner) => self.propagate(inner, span),
-      E::Variant(path, name) => self.qualified_value(path, name, &[], expected, span),
+      E::Variant(path, name) => self.qualified_value(path, name, &[], hint, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),
       E::Tuple(fields) => self.tuple(fields, hint),
       E::List(items) => self.list(items, hint, span),
       E::Comprehension(output, generators) => self.comprehension(output, generators, hint, span),
       E::Dict(items) => self.dict_literal(items, hint, span),
       E::Set(items) => self.set_literal(items, expected, span),
-      E::Field(base, name) => self.field(base, name, &[], expected),
+      E::Field(base, name) => self.field(base, name, &[], hint),
       E::Slice(base, start, end) => {
         let input = self.slice(base, start.as_deref(), end.as_deref(), hint.shape(), span)?;
         Ok(self.materialize(input))

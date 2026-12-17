@@ -214,3 +214,131 @@ fn result_context_requires_a_complete_unambiguous_match() {
     );
   }
 }
+
+#[test]
+fn named_callbacks_require_one_exact_signature_in_scope() {
+  let source = r#"
+  multi fn render(n: i32) -> str { str(n) }
+  multi fn render(flag: bool) -> str { "bool" }
+  multi fn accept(x: i32 | str) -> str { "choice" }
+  multi fn accept(x: bool) -> str { "bool" }
+  multi fn ambiguous<T>(x: T, n: i32) -> i32 { n }
+  multi fn ambiguous<T>(x: i32, n: T) -> i32 { x }
+  multi fn tie<T>(x: T, n: i32) -> i32 { n }
+  multi fn tie<T>(x: i32, n: T) -> str { "other" }
+  multi fn select(f: (i32) => str, a: i32) -> str { f(a) }
+  multi fn select(f: (bool) => str, a: bool) -> str { f(a) }
+  fn keep<T>(x: T) -> T { x }
+  fn missing<T, U>(x: T) -> [U] { [] }
+  fn required<T>(x: T, n: i32 = 9) -> T { x }
+  fn action<A, B>(f: (A, B) => str, first: A) {}
+  type Callback = ((i32) => str) | ((bool) => str);
+  struct Tag<T> { value: T }
+  type Choice<A, B> = Tag<A | B>;
+  impl<T> Tag<T> {
+    fn mark<U>(self, value: U) -> T { self.value }
+    fn make(value: T) -> Self { Self { value } }
+    multi fn tag(self, value: T) -> T { value }
+    multi fn tag(self) -> T { self.value }
+    fn constant() -> i32 { 1 }
+  }
+  fn extra(n: Tag<i32>, x: i32) -> i32 { x }
+  fn bad<A, B>(x: A, y: B, tag: Tag<i32>) {
+    BODY
+  }
+  "#;
+  for (body, message) in [
+    ("let f = render;", "use a direct call"),
+    (
+      "let f: (str) => str = render;",
+      "no matching reference to `render` for (str) => str",
+    ),
+    (
+      "let f: (i32) => str = accept;",
+      "no matching reference to `accept`",
+    ),
+    (
+      "let f: (i32) => (i32 | str) = render;",
+      "no matching reference to `render`",
+    ),
+    ("let f: Callback = render;", "use a direct call"),
+    (
+      "let f: (i32, i32) => i32 = ambiguous;",
+      "ambiguous reference to `ambiguous`",
+    ),
+    ("let x: str = tie(1, 2);", "ambiguous call to `tie`"),
+    (
+      "let f: (i32) => i32 = required;",
+      "no matching reference to `required`",
+    ),
+    ("let f: (A) => B = keep;", "no matching reference to `keep`"),
+    (
+      "let f: (B) => B = keep::<A>;",
+      "expected (T1) => T1, found (T0) => T0",
+    ),
+    (
+      "let f: (bool) => str = tag.mark;",
+      "no matching reference to `mark`",
+    ),
+    ("let f: (i32) => i32 = tag.extra;", "no field `extra`"),
+    (
+      "let f: (i32) => i32 = Tag::tag;",
+      "no matching reference to `tag`",
+    ),
+    (
+      "let f: () => i32 = Tag::constant;",
+      "no matching reference to `constant`",
+    ),
+    (
+      "let f: (i32) => Tag<str> = Tag::make;",
+      "no matching reference to `make`",
+    ),
+    (
+      "let f: (i32 | str) => Tag<i32 | str> = Choice::make;",
+      "no matching reference to `make`",
+    ),
+    (
+      "let v = [3].map(missing);",
+      "no matching reference to `missing` for (i32) => _",
+    ),
+    (
+      "let v = [3].map(required);",
+      "no matching reference to `required`",
+    ),
+    ("action(ambiguous, 3);", "use a direct call"),
+    ("select(render, true);", "use a direct call"),
+    (
+      "let render = 1; let f: (i32) => str = render;",
+      "expected (i32) => str, found i32",
+    ),
+    (
+      "let f: (str) => str = tag.mark::<str>;",
+      "expected (str) => str, found (str) => i32",
+    ),
+  ] {
+    let pkg = Package::single(source.replace("BODY", body));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: expected {message}, got {}",
+      pkg.render(&err)
+    );
+    assert!(err.help.is_some() || !message.contains("reference"));
+  }
+}
+
+#[test]
+fn callback_result_expansion_obeys_the_ordinary_type_limit() {
+  let mut source = "type Row0 = i32;".to_string();
+  for n in 1..=12 {
+    let i = n - 1;
+    source.push_str(&format!("type Row{n} = (Row{i}, Row{i});"));
+  }
+  source.push_str(
+    "fn duplicate<T>(v: T) -> (T, T) { (v, v) }
+    fn check(xs: [Row12]) { let rows = xs.map(duplicate); }",
+  );
+  let pkg = Package::single(source);
+  let err = pkg.check().unwrap_err();
+  assert_eq!(err.message, "expanded type is too large");
+}

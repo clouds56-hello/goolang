@@ -8,11 +8,11 @@ pub(super) enum ReadMode {
   Fallback(Reg),
 }
 
-pub(super) enum Selection {
-  Field(u32),
-  Method(usize),
-  Sequence(Sequence),
-  Numeric(Operation),
+pub(super) enum Selection<'p> {
+  Field(u32, Ty),
+  Method(calls::Targets<'p>),
+  Sequence(Sequence, Ty),
+  Numeric(Operation, Ty),
 }
 
 // A free function can supply a missing dot call, but a plain field
@@ -43,7 +43,7 @@ pub(super) fn constructed(
   Ok(ty)
 }
 
-impl Builder<'_, '_> {
+impl<'p> Builder<'p, '_> {
   // A constructor has two sets of parameters. First express the original
   // definition's fields in the alias's parameters. Then infer those
   // parameters from the context and arguments of this particular call.
@@ -300,16 +300,16 @@ impl Builder<'_, '_> {
     base: &Expr,
     name: &Ident,
     types: &[Type],
-    expected: Option<&Ty>,
+    hint: Hint<'_>,
   ) -> Result<Value> {
-    let value = if let Some(shape @ Ty::Tuple(_)) = text::part_shape(base, expected)
+    let value = if let Some(shape @ Ty::Tuple(_)) = text::part_shape(base, hint.known())
       && name.value.parse::<usize>().is_ok_and(|n| n < 3)
     {
       self.expr_at(base, Hint::Shape(&shape), false)?
     } else {
       self.expr(base, None)?
     };
-    self.select_member(value, name, MemberSite::Read(types))
+    self.select_member(value, name, MemberSite::Read(types), hint)
   }
 
   pub(super) fn value_member(
@@ -317,7 +317,7 @@ impl Builder<'_, '_> {
     ty: &Ty,
     name: &Ident,
     site: MemberSite<'_>,
-  ) -> Result<(Selection, Ty)> {
+  ) -> Result<Selection<'p>> {
     let types = match site {
       MemberSite::Read(types) => types,
       MemberSite::Call => &[],
@@ -326,16 +326,16 @@ impl Builder<'_, '_> {
     // the same name. Explicit type arguments can only select a method.
     if types.is_empty() {
       if let Some((i, field)) = self.lookup_field(ty, name)? {
-        return Ok((Selection::Field(i as u32), field));
+        return Ok(Selection::Field(i as u32, field));
       }
       let field = match (ty, name.value.as_str()) {
-        (Ty::Range, "start") => Some((Selection::Sequence(Sequence::Start), Ty::I32)),
-        (Ty::Range, "stop") => Some((Selection::Sequence(Sequence::Stop), Ty::I32)),
-        (Ty::Range, "step") => Some((Selection::Sequence(Sequence::Step), Ty::I32)),
-        (Ty::MemoryView, "readonly") => Some((Selection::Sequence(Sequence::ReadOnly), Ty::Bool)),
+        (Ty::Range, "start") => Some(Selection::Sequence(Sequence::Start, Ty::I32)),
+        (Ty::Range, "stop") => Some(Selection::Sequence(Sequence::Stop, Ty::I32)),
+        (Ty::Range, "step") => Some(Selection::Sequence(Sequence::Step, Ty::I32)),
+        (Ty::MemoryView, "readonly") => Some(Selection::Sequence(Sequence::ReadOnly, Ty::Bool)),
         (_, property) => primitives::numeric_field(property).and_then(|op| {
           let result = Primitive::new(op, ty.scalar()?, None).result()?;
-          Some((Selection::Numeric(op), result.into()))
+          Some(Selection::Numeric(op, result.into()))
         }),
       };
       if let Some(field) = field {
@@ -343,8 +343,7 @@ impl Builder<'_, '_> {
       }
     }
     if let Some(targets) = self.method_targets(ty, name, types)? {
-      let (id, signature) = targets.as_bound_method(name)?;
-      return Ok((Selection::Method(id), signature));
+      return Ok(Selection::Method(targets));
     }
     if let Ty::Struct(key, _) | Ty::Enum(key, _) = ty
       && self
@@ -383,15 +382,19 @@ impl Builder<'_, '_> {
     value: Value,
     name: &Ident,
     site: MemberSite<'_>,
+    hint: Hint<'_>,
   ) -> Result<Value> {
-    let (selection, ty) = self.value_member(&value.ty, name, site)?;
-    let op = match selection {
-      Selection::Field(i) => Op::Field(value.reg, i),
-      Selection::Sequence(op) => Op::Sequence(op, vec![value.reg]),
-      Selection::Numeric(op) => return self.primitive(op, value, None, name.span),
-      Selection::Method(id) => {
+    let (op, ty) = match self.value_member(&value.ty, name, site)? {
+      Selection::Field(i, ty) => (Op::Field(value.reg, i), ty),
+      Selection::Sequence(op, ty) => (Op::Sequence(op, vec![value.reg]), ty),
+      Selection::Numeric(op, _) => return self.primitive(op, value, None, name.span),
+      Selection::Method(targets) => {
+        let (id, ty) = targets.reference(name, calls::Reference::BoundMethod, hint)?;
         let adapter = self.generated.method_adapter(id, &self.env.functions[id]);
-        Op::Closure(self.env.functions.len() + adapter, vec![value.reg])
+        (
+          Op::Closure(self.env.functions.len() + adapter, vec![value.reg]),
+          ty,
+        )
       }
     };
     Ok(self.value(ty, op))

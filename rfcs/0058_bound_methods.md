@@ -1,6 +1,6 @@
 # RFC 0058 · Bound method values
 
-**Status** Implemented, pipe syntax superseded by [0083](0083_uniform_calls.md)
+**Status** Implemented, pipe syntax superseded by [0083](0083_uniform_calls.md), function references extended by [0105](0105_named_callbacks.md)
 **Opened** 2026-12-17
 **Related work** [Managed values](0008_managed_values.md), [explicit type arguments](0019_explicit_type_arguments.md), [default parameters](0044_default_parameters.md), [associated functions](0056_associated_functions.md), [receiver methods](0057_receiver_methods.md)
 

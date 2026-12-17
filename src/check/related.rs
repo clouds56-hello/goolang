@@ -404,18 +404,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Literal(value) => value.kind().into(),
       E::Str(_) | E::Interpolate(_) => Ty::Str,
       E::Bool(_) => Ty::Bool,
-      E::Var(name) => self.variable(name, locals?).or_else(|| {
-        self.builder.env.overloads(name)?;
-        Some(self.builder.function_type(name, &[]).ok()?.1)
-      })?,
-      E::Specialize(base, args) => match &base.value {
-        E::Var(name) if !locals?.contains_key(name.value.as_str()) => {
-          self.builder.function_type(name, args).ok()?.1
-        }
-        E::Variant(path, name) => self.qualified(path, name, args, None, locals)?,
-        E::Field(base, name) => self.member_type(base, name, args, locals)?,
-        _ => return None,
-      },
+      E::Var(_) | E::Specialize(..) | E::Variant(..) | E::Field(..) => {
+        self.reference_expr(expr, locals, None)?
+      }
       E::Unary(Unary::Neg, arg) if matches!(arg.value, E::Int(2147483648)) => Ty::I32,
       E::Unary(Unary::Not, _) | E::Is(..) => Ty::Bool,
       E::Unary(op, arg) => {
@@ -490,7 +481,6 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             .into(),
         }
       }
-      E::Field(base, name) => self.member_type(base, name, &[], locals)?,
       E::Index(base, _) => Self::indexed(self.expr(base, locals)?)?,
       E::Slice(base, ..) => self.expr(base, locals)?,
       E::Try(value) => {
@@ -545,7 +535,6 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         Ty::tuple(types)
       }
       E::Record(path, fields, base) => self.record(path, fields, base.as_deref(), locals)?,
-      E::Variant(path, name) => self.qualified(path, name, &[], None, locals)?,
       E::Call(..) | E::NamedCall(..) => {
         let result = self.call(expr.value.call_site()?, locals)?;
         if result == Ty::Never
@@ -621,23 +610,6 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       Ty::List(elem) | Ty::Set(elem, _) | Ty::Dict(elem, _) => Some(*elem),
       other => other.sequence_element().cloned(),
     }
-  }
-
-  fn member_type(
-    &mut self,
-    base: &Expr,
-    name: &Ident,
-    types: &[Type],
-    locals: Option<&Scope<'_>>,
-  ) -> Option<Ty> {
-    let ty = self.expr(base, locals)?;
-    Some(
-      self
-        .builder
-        .value_member(&ty, name, data::MemberSite::Read(types))
-        .ok()?
-        .1,
-    )
   }
 
   fn query_result(
@@ -831,7 +803,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Var(name) if locals.is_some() => (name, None),
       E::Field(base, name) if locals.is_some() => (name, Some(base.as_ref())),
       E::Variant(path, name) if named.is_empty() => {
-        return self.qualified(path, name, types, Some(args), locals);
+        return self.qualified(path, name, types, Some(args), locals, None);
       }
       E::Variant(path, name) => {
         let targets = self.builder.associated_targets(path, name, types).ok()??;
@@ -1026,6 +998,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     types: &[Type],
     args: Option<&[Expr]>,
     locals: Option<&Scope<'_>>,
+    inputs: Option<&[&Ty]>,
   ) -> Option<Ty> {
     if let Some(builtin) = self.builder.env.builtin_member(path, name) {
       let args = args?;
@@ -1039,7 +1012,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
     if let Some(targets) = self.builder.associated_targets(path, name, types).ok()? {
       return match args {
-        None => Some(targets.as_function(name).ok()?.1),
+        None => self.reference_value(name, targets, calls::Reference::Function, inputs),
         Some(args) => {
           let inputs = calls::Arguments::new(None, args, &[], None);
           self.target_result(name, targets, inputs, locals?)
