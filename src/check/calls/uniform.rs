@@ -243,7 +243,8 @@ impl Builder<'_, '_> {
     self.invoke(f, name.span, None, args, span)
   }
 
-  pub(super) fn prelude(&mut self, call: &Call<'_>, expected: Option<&Ty>) -> Result<Input> {
+  pub(super) fn prelude(&mut self, call: &Call<'_>, hint: Hint<'_>) -> Result<Input> {
+    let expected = hint.known();
     let Call {
       name,
       prefix,
@@ -257,7 +258,7 @@ impl Builder<'_, '_> {
         .map(Input::Value);
     }
     if matches!(name.value.as_str(), "enumerate" | "zip" | "reversed") {
-      return self.traversal_call(name, prefix, args, expected, span);
+      return self.traversal_call(name, prefix, args, hint, span);
     }
     if matches!(name.value.as_str(), "keys" | "values" | "items") {
       return self.dictionary_projection(call, expected);
@@ -267,14 +268,14 @@ impl Builder<'_, '_> {
         .set_predicate(call, relation, expected)
         .map(Input::Value);
     }
-    if matches!(name.value.as_str(), "append" | "with_byte") {
+    if matches!(name.value.as_str(), "append" | "extend" | "with_byte") {
       return self.sequence_update(call, expected).map(Input::Value);
     }
     if name.value == "get" {
       return self.get_call(call, expected).map(Input::Value);
     }
     if Self::query_arity(&name.value).is_some() {
-      return self.query_call(name, prefix, args, expected, span);
+      return self.query_call(name, prefix, args, hint, span);
     }
     if matches!(name.value.as_str(), "contains" | "count" | "index") {
       return self.search_call(call, expected).map(Input::Value);

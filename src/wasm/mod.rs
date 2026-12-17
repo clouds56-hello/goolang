@@ -62,7 +62,10 @@ impl Layout {
       needed.insert(Helper::List);
       needed.insert(Helper::Push);
     }
-    if needed.contains(&Helper::ListConcat) || needed.contains(&Helper::ListRepeat) {
+    if needed.contains(&Helper::ListConcat)
+      || needed.contains(&Helper::ListRepeat)
+      || needed.contains(&Helper::ListWithPrefix)
+    {
       needed.insert(Helper::List);
     }
     if needed.contains(&Helper::StrIndex) {
@@ -133,6 +136,7 @@ impl Layout {
         }
         Inst::Write(_) => Helper::Write,
         Inst::Push(..) => Helper::Push,
+        Inst::PushByte(..) => Helper::PushByte,
         Inst::Set(_, op) => match op {
           Op::Invoke(..) => {
             self.indirect = true;
@@ -163,6 +167,8 @@ impl Layout {
           | Op::IntegerBytes(_, args) => Helper::evaluator(args.len()),
           Op::BytesFromList(_) => Helper::Bytes,
           Op::ListWithCapacity(_) => Helper::List,
+          Op::ListWithPrefix(..) => Helper::ListWithPrefix,
+          Op::ArrayWithPrefix(..) => Helper::ArrayWithPrefix,
           Op::GrowList(..) => Helper::GrowList,
           Op::Index(..) => Helper::Index,
           Op::StrEqual(..) => Helper::Equal,

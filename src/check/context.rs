@@ -11,10 +11,11 @@ pub(super) enum Column {
 }
 
 /// Only a complete type can constrain an arbitrary expression. Partial
-/// hints reach callbacks or dictionary constructors on result paths.
+/// hints reach callbacks, dictionaries, tuples and lists on result paths.
 #[derive(Clone, Copy)]
 pub(super) enum Hint<'a> {
   Value(Option<&'a Ty>),
+  Shape(&'a Ty),
   Callback(&'a [Option<Ty>], Option<&'a Ty>),
   Column(Column, &'a Ty),
 }
@@ -23,7 +24,27 @@ impl<'a> Hint<'a> {
   pub(super) fn known(self) -> Option<&'a Ty> {
     match self {
       Self::Value(ty) => ty,
-      Self::Callback(..) | Self::Column(..) => None,
+      Self::Shape(_) | Self::Callback(..) | Self::Column(..) => None,
+    }
+  }
+
+  // Only destructure a partial type at a matching tuple, list or
+  // traversal. A component can be used as a normal expected type
+  // once every position in that component is known.
+  pub(super) fn data(ty: &'a Ty) -> Self {
+    if related::usable_hint(ty) {
+      Self::Value(Some(ty))
+    } else if matches!(ty, Ty::List(_) | Ty::Tuple(_)) {
+      Self::Shape(ty)
+    } else {
+      Self::Value(None)
+    }
+  }
+
+  pub(super) fn shape(self) -> Option<&'a Ty> {
+    match self {
+      Self::Shape(ty) => Some(ty),
+      _ => self.known(),
     }
   }
 

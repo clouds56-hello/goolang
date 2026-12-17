@@ -246,21 +246,7 @@ impl Builder<'_, '_> {
     ))
   }
 
-  pub(super) fn tuple(&mut self, items: &[Expr], expected: Option<&Ty>) -> Result<Value> {
-    self.tuple_from(items, |b, index, expr| {
-      let hint = match expected {
-        Some(Ty::Tuple(ts)) => ts.get(index),
-        _ => None,
-      };
-      b.expr(expr, hint)
-    })
-  }
-
-  pub(super) fn tuple_from(
-    &mut self,
-    items: &[Expr],
-    mut resolve: impl FnMut(&mut Self, usize, &Expr) -> Result<Value>,
-  ) -> Result<Value> {
+  pub(super) fn tuple(&mut self, items: &[Expr], hint: Hint<'_>) -> Result<Value> {
     if items.is_empty() {
       return Ok(self.unit());
     }
@@ -268,7 +254,12 @@ impl Builder<'_, '_> {
     let mut types = vec![];
     let mut size = TypeSize::default();
     for (index, expr) in items.iter().enumerate() {
-      let field = resolve(self, index, expr)?;
+      let component = match hint {
+        Hint::Value(Some(Ty::Tuple(ts))) => Hint::Value(ts.get(index)),
+        Hint::Shape(Ty::Tuple(ts)) if ts.len() == items.len() => Hint::data(&ts[index]),
+        _ => Hint::Value(None),
+      };
+      let field = self.expr_at(expr, component, false)?;
       fields.push(field.reg);
       size.include(&field.ty, expr.span)?;
       types.push(field.ty);
@@ -276,13 +267,8 @@ impl Builder<'_, '_> {
     Ok(self.value(Ty::Tuple(types), Op::Pack(fields)))
   }
 
-  pub(super) fn list(
-    &mut self,
-    items: &[Expr],
-    expected: Option<&Ty>,
-    span: Span,
-  ) -> Result<Value> {
-    let mut elem = match expected {
+  pub(super) fn list(&mut self, items: &[Expr], hint: Hint<'_>, span: Span) -> Result<Value> {
+    let mut elem = match hint.known() {
       Some(Ty::List(t)) => Some(t.as_ref().clone()),
       None if items.len() > 1 => self.peer_hint(items),
       _ => None,
@@ -290,7 +276,11 @@ impl Builder<'_, '_> {
     let len = self.op(Op::Int(items.len() as i32));
     let list = self.op(Op::ListWithCapacity(len));
     for item in items {
-      let v = self.expr(item, elem.as_ref())?;
+      let component = match (elem.as_ref(), hint) {
+        (None, Hint::Shape(Ty::List(t))) => Hint::data(t),
+        (ty, _) => Hint::Value(ty),
+      };
+      let v = self.expr_at(item, component, false)?;
       elem = Some(v.ty);
       self.emit(Inst::Push(list, v.reg));
     }

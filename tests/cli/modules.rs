@@ -1194,3 +1194,62 @@ fn append_context_belongs_to_the_selected_method_or_lexical_function() {
     "12 12 8\n5 good\n104 105 14\ngogogo hihi 11\n[4] Go\n",
   );
 }
+
+#[test]
+fn extend_resolves_user_methods_and_only_lexical_functions_before_the_prelude() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"sections\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod ticket as desk;
+    use ticket::Pass;
+
+    fn main() {
+      let day = Pass { hours: 8 };
+      println(day.extend(1), extend(day, 2), desk::extend(day, 1));
+      println(extend([], range(3)), b"go".extend([111, 100]).decode());
+      {
+        println([].extend(2), extend([5], 3), day.extend(4));
+        use deals::bundle as extend;
+      }
+      println([1].extend({3, 2}), extend(day, 5));
+      let extend = (x: bytearray, n: i32) => (x * n).decode();
+      println(b"go".extend(2), extend(b"!", 3), extend(day, 6));
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/ticket.goo",
+    r#"
+    struct Pass { hours: i32 }
+    impl Pass { fn extend(self, n: i32) -> i32 { n + self.hours } }
+    fn extend(day: Pass, n: i32) -> i32 { day.hours + n + 1 }
+    "#,
+  );
+  write(
+    root,
+    "src/deals.goo",
+    r#"
+    fn bundle(xs: [int], n: int) -> int { xs.sum() + n + 10 }
+    "#,
+  );
+  write(
+    root,
+    "src/unrelated.goo",
+    r#"
+    fn extend(left: [i32], right: range) -> i32 { 0 }
+    struct Hidden { extend: (i32) => str }
+    struct Other {}
+    impl Other { fn extend(self, text: str) -> str { text } }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "9 10 10\n[0, 1, 2] good\n12 18 12\n[1, 2, 3] 13\ngogo !!! 14\n",
+  );
+}

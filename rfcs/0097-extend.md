@@ -1,6 +1,6 @@
 # RFC 0097 · Extending lists and byte arrays
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Buffers and views](0011-ranges-and-buffers.md), [Scalar limits](0012-scalar-expansion.md), [Row traversal](0030-enumerate-zip.md), [List operators](0048-list-operators.md), [Uniform calls](0083-uniform-calls.md), [Set predicates](0092-set-relations.md), [Binary operators](0094-binary-operators.md), [Append context](0096-append-context.md)
 
@@ -60,3 +60,11 @@ This adds a prelude name. Existing lexical declarations called `extend` keep pre
 ## Verification
 
 Run the guide and both call forms on every host. Compare results to a separately computed model with empty and repeated inputs, signed values, sliced views, dictionaries, sets, Unicode text, windowed ranges, zipped columns and saved callbacks. Exercise the exact length boundaries and one over, invalid bytes, interruption, aliasing and garbage collection. Inspect generated operations for temporary lists and prefix copies. Compare application and test artifacts after moving declarations, adding unused siblings and qualifying methods. Keep lexical shadowing, user callbacks and field calls working.
+
+## Decision and evidence
+
+The [checker](../src/check/calls/extend.rs) uses the result type or known receiver fields before asking the second argument to supply missing information. For example, in `zip([], [1n]).extend([(load(1), 2)])` an overload of `load` can supply the first column and the second column stays `int`. Both inputs run once in source order.
+
+An early version collected a reversed range on the left before checking the combined size. Both operands now retain direct traversal plans up to the size check. Stored prefixes use one bulk copy, also used by `append`. Rust clients matching the [IR](../src/ir.rs) exhaustively should handle `Op::ListWithPrefix`, `Op::ArrayWithPrefix` and `Inst::PushByte`. The exported layouts are unchanged.
+
+The [graymap example](../examples/graymap.goo) assembles a binary image from a header and two pixel rows. [Execution tests](../tests/conformance/extend.rs) cover evaluation, row inference, length limits and invalid bytes. [Checker tests](../tests/check.rs) inspect the operations. [Module tests](../tests/cli/modules.rs) and [order tests](../tests/order.rs) check lexical lookup and output stability. [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) exercise [shared exports](../tests/fixtures/extend.goo), including host aliases, garbage collection and view lifetimes.

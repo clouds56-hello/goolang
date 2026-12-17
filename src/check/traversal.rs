@@ -15,6 +15,20 @@ pub(super) enum Input {
   Rows(Rows),
 }
 
+impl Input {
+  pub(super) fn element(&self, span: Span) -> Result<&Ty> {
+    match self {
+      Self::Rows(rows) => Ok(&rows.elem),
+      Self::Value(value) if value.ty == Ty::Never => Ok(&value.ty),
+      Self::Value(value) => value
+        .ty
+        .key_hint()
+        .or_else(|| value.ty.sequence_element())
+        .ok_or_else(|| span.error(format!("expected an iterable, found {}", value.ty))),
+    }
+  }
+}
+
 #[derive(Clone)]
 pub(super) struct Rows {
   pub(super) elem: Ty,
@@ -319,12 +333,21 @@ impl Builder<'_, '_> {
 
   pub(super) fn input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
     use ExprKind as E;
+    // In a partial zip, each column gets its own evidence. Bare
+    // holes supply no information, even for an empty list.
+    let elem = elem.filter(|ty| !related::hole(ty));
     // Ordinary inputs already pass through the expression size check.
     // Keep their recursion independent of call and slice temporaries.
+    if matches!(expr.value, E::Call(..) | E::NamedCall(..) | E::Slice(..)) {
+      return self.traversal_input(expr, elem);
+    }
+    if let Some(partial) = elem.filter(|ty| related::incomplete(ty)) {
+      let shape = Ty::list(partial.clone());
+      return self
+        .expr_at(expr, Hint::Shape(&shape), false)
+        .map(Input::Value);
+    }
     let hint = match &expr.value {
-      E::Call(..) | E::NamedCall(..) | E::Slice(..) => {
-        return self.traversal_input(expr, elem);
-      }
       E::List(_) => elem,
       E::Comprehension(output, _) if matches!(**output, Projection::List(_)) => elem,
       _ => None,
@@ -342,7 +365,7 @@ impl Builder<'_, '_> {
           .cloned()
           .map(Ty::list)
           .or_else(|| self.shared_fields(expr));
-        self.call_expr(expr, Hint::Value(hint.as_ref()))?
+        self.call_expr(expr, hint.as_ref().map_or(Hint::Value(None), Hint::data))?
       }
       E::Slice(base, start, end) => {
         self.slice(base, start.as_deref(), end.as_deref(), elem, expr.span)?
@@ -379,15 +402,16 @@ impl Builder<'_, '_> {
     name: &Ident,
     prefix: Option<&Expr>,
     args: &[Expr],
-    expected: Option<&Ty>,
+    context: Hint<'_>,
     span: Span,
   ) -> Result<Input> {
+    let expected = context.known();
     let enumerate = name.value == "enumerate";
     let reverse = name.value == "reversed";
     let mut inputs = prefix.into_iter().chain(args);
     let count = args.len() + usize::from(prefix.is_some());
     let width = if enumerate { 2 } else { count };
-    let fields = context::unique(expected, |ty| {
+    let fields = context::unique(context.shape(), |ty| {
       let Ty::List(elem) = ty else {
         return None;
       };

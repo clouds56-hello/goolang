@@ -3994,3 +3994,72 @@ fn append_context_keeps_saved_lists_and_view_backing_arrays_alive() {
     );
   }
 }
+
+#[test]
+fn extend_copies_prefixes_in_bulk_and_roots_new_rows_across_collections() {
+  let module = binary(include_str!("fixtures/extend.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const memory = () => Buffer.from(e.memory.buffer)
+      const get = p => memory().readUInt32LE(p)
+      const words = (p, n) => Array.from(new Int32Array(e.memory.buffer, p, n))
+      const list = p => words(p+4, get(p))
+      const bytes = p => Array.from(memory().subarray(p+4, p+4+get(p)))
+      const input = values => {
+        const p = e.goo_alloc(4 * values.length)
+        new Int32Array(e.memory.buffer, p, values.length).set(values)
+        return p
+      }
+      const prefix = input([4, 0x3e6f673c])
+      const view = input([2, prefix, 1, 0])
+      const a = e.view_in(prefix, view)
+      const saved = e.remember(prefix, input([2, 0, 255]))
+      memory()[prefix+5] = 32
+      e.goo_collect()
+      assert.deepEqual(bytes(a), [60, 103, 111, 62, 103, 111])
+      const result = e.recall(saved)
+      e.goo_release(saved)
+      e.goo_release(a)
+      e.goo_collect()
+      const [one, two] = list(get(result))
+      assert.deepEqual(words(get(result+4), 4), [6, one, 0, 0])
+      const want = [60, 103, 111, 62, 0, 255]
+      assert.deepEqual(bytes(one), want)
+      assert.deepEqual(bytes(two), want.concat(want))
+      e.goo_release(result)
+      e.goo_collect()
+      assert.equal(e.goo_live(), 0)
+      const huge = input([2147483647, -2147483648, -1, 1])
+      const both = e.take_both(huge, input([3, 0, 3, 1]), 2)
+      assert.deepEqual(list(both), [-2, -3, 2, 1])
+      e.goo_reset()
+      const n = 12000
+      const points = input([1, input([4, 5])])
+      const xs = input([n, ...Array.from({length: n}, (_, i) => i)])
+      const ys = input([n, ...Array.from({length: n}, (_, i) => -i)])
+      e.goo_collect()
+      const fixed = e.goo_live()
+      const pairs = e.points(points, xs, ys)
+      e.goo_collect()
+      assert.equal(e.goo_live(), fixed+n+1)
+      assert.equal(get(pairs+4), get(points+4))
+      assert.deepEqual(words(get(pairs+4*(n+1)), 2), [n-1, 1-n])
+      e.goo_release(pairs)
+      e.goo_collect()
+      assert.equal(e.goo_live(), fixed)
+      e.goo_reset()
+      for (const value of [-1, 256, -2147483648]) {
+        const empty = input([0])
+        assert.throws(() => e.bytes_in(empty, input([2, 1, value])), WebAssembly.RuntimeError)
+        e.goo_reset()
+      }
+      "#,
+    );
+  }
+}

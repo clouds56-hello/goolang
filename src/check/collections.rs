@@ -75,7 +75,7 @@ impl Builder<'_, '_> {
       Some(Ty::Set(t, frozen)) => (Some(Ty::List(t.clone())), *frozen),
       _ => (None, false),
     };
-    let data = self.list(items, hint.as_ref(), span)?;
+    let data = self.list(items, Hint::Value(hint.as_ref()), span)?;
     let ty = Ty::set(data.ty.entry_type().unwrap(), frozen);
     self.collect_table(ty, data.reg, span)
   }

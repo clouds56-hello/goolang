@@ -45,6 +45,8 @@ pub enum Inst {
   ContinueTo(usize),
   Return(Reg),
   Push(Reg, Reg),
+  /// Check and append one octet to private byte-array storage.
+  PushByte(Reg, Reg),
   /// Require an index in [0, length) before projecting a logical row.
   CheckIndex(Reg, Reg),
   /// Require a nonnegative result from a value search.
@@ -93,6 +95,10 @@ pub enum Op {
   Pack(Vec<Reg>),
   Field(Reg, u32),
   ListWithCapacity(Reg),
+  /// Copy the prefix and reserve room for the given number of pushes.
+  ListWithPrefix(Reg, Reg),
+  /// Copy the prefix and reserve room for the given number of byte pushes.
+  ArrayWithPrefix(Reg, Reg),
   /// Append to a private, initially empty list. The backing storage may move.
   GrowList(Reg, Reg),
   Index(Reg, Reg),

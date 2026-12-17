@@ -3,7 +3,8 @@
 
 use super::*;
 
-const MAX_REPEAT_ITEMS: i32 = (goo_runtime::MAX_SCALAR_BYTES / size_of::<u32>()) as i32;
+pub(super) const MAX_LIST_EXPANSION: i32 =
+  (goo_runtime::MAX_SCALAR_BYTES / size_of::<u32>()) as i32;
 
 // List syntax can identify which side of a product accepts element
 // context. Never pass the result type to a count or to scalar arithmetic.
@@ -125,7 +126,7 @@ impl Builder<'_, '_> {
     let positive = self.binary(Binary::Gt, count.clone(), zero.clone(), span)?;
     let times = self.op(Op::Copy(zero.reg));
     let (check, ()) = self.region(|b| {
-      let limit = b.op(Op::Int(MAX_REPEAT_ITEMS));
+      let limit = b.op(Op::Int(MAX_LIST_EXPANSION));
       let maximum = b.value(Ty::I32, Op::Binary(Binary::Div, limit, length));
       let excessive = b.binary(Binary::Gt, count.clone(), maximum, span)?;
       b.emit(Inst::If(

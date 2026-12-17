@@ -109,6 +109,11 @@ impl Codegen<'_> {
             .local_get(*item)
             .call(self.layout.helpers[&Helper::Push]);
         }
+        Inst::PushByte(array, item) => {
+          w.local_get(*array)
+            .local_get(*item)
+            .call(self.layout.helpers[&Helper::PushByte]);
+        }
         Inst::Write(s) => {
           w.local_get(*s).call(self.layout.helpers[&Helper::Write]);
         }
@@ -369,6 +374,8 @@ impl Codegen<'_> {
           .call(helpers[&Helper::Scalar]);
       }
       Op::GrowList(a, b)
+      | Op::ListWithPrefix(a, b)
+      | Op::ArrayWithPrefix(a, b)
       | Op::Index(a, b)
       | Op::StrIndex(a, b)
       | Op::StrOffset(a, b)
@@ -380,6 +387,8 @@ impl Codegen<'_> {
       | Op::ConcatView(a, b) => {
         let helper = match op {
           Op::GrowList(..) => Helper::GrowList,
+          Op::ListWithPrefix(..) => Helper::ListWithPrefix,
+          Op::ArrayWithPrefix(..) => Helper::ArrayWithPrefix,
           Op::ConcatView(..) => Helper::ConcatView,
           Op::ListConcat(..) => Helper::ListConcat,
           Op::ListRepeat(..) => Helper::ListRepeat,

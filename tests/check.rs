@@ -6048,3 +6048,109 @@ fn append_context_preserves_stored_values_arity_and_type_errors() {
     assert_body_error(body, expected);
   }
 }
+
+#[test]
+fn extend_checks_receiver_item_type_arity_and_lexical_bindings() {
+  for (body, expected) in [
+    ("extend();", "expected 2 arguments, found 0"),
+    ("[1].extend();", "expected 2 arguments, found 1"),
+    ("[].extend([1], [2]);", "expected 2 arguments, found 3"),
+    (
+      "1.extend([1]);",
+      "extend requires a list or bytearray, found i32",
+    ),
+    (
+      r#"let x = b"go"; x.extend([111]);"#,
+      "expected bytearray, found bytes",
+    ),
+    (r#"memoryview(b"go").extend(b"o");"#, "found memoryview"),
+    ("[1].extend(3);", "expected an iterable, found i32"),
+    (
+      "[1].extend((1, 2));",
+      "expected an iterable, found (i32, i32)",
+    ),
+    (
+      "let ns: [int] = [1]; ns.extend(range(2));",
+      "extend expects elements of type int, found i32",
+    ),
+    ("[].extend([]);", "cannot infer the element type"),
+    (
+      r#"b"a".extend("text");"#,
+      "requires i32 or int elements, found str",
+    ),
+    (
+      r#"b"a".extend([false]);"#,
+      "requires i32 or int elements, found bool",
+    ),
+    (r#"b"x".extend([b"y".memoryview()]);"#, "found memoryview"),
+    (r#"[1].extend({"name": 3});"#, "expected i32, found str"),
+    ("[[1]].extend([1]);", "expected [i32], found i32"),
+    (
+      "let xs = [1, 2]; let ys: [int] = [].extend(xs);",
+      "expected [int], found [i32]",
+    ),
+    ("extend::<int>([], [1]);", "does not take type arguments"),
+    (
+      "[].extend(values: [1]);",
+      "named arguments require a declared function",
+    ),
+    (
+      "let extend = false; [1].extend([2]);",
+      "cannot call a value of type bool",
+    ),
+    (
+      "[1].extend({ return; }); println(2);",
+      "unreachable statement",
+    ),
+    ("extend({ return; }, missing);", "unknown name"),
+  ] {
+    assert_body_error(body, expected);
+  }
+}
+
+#[test]
+fn extend_allocates_the_result_once_and_uses_direct_row_inputs() {
+  use goolang::ir::{Inst, Op};
+
+  fn inspect(code: &[Inst], ops: &mut Vec<&'static str>) {
+    for inst in code {
+      match inst {
+        Inst::Set(_, Op::ListWithCapacity(_)) => ops.push("list"),
+        Inst::Set(_, Op::ListWithPrefix(..)) => ops.push("copy list"),
+        Inst::Set(_, Op::ArrayWithPrefix(..)) => ops.push("copy array"),
+        Inst::Set(_, Op::ConcatView(..)) => ops.push("view"),
+        Inst::Set(_, Op::GrowList(..) | Op::BytesFromList(_)) => panic!("unexpected temporary"),
+        Inst::PushByte(..) => ops.push("byte"),
+        Inst::Push(..) => ops.push("item"),
+        Inst::If(_, yes, no) => {
+          inspect(yes, ops);
+          inspect(no, ops);
+        }
+        Inst::Loop(body) => {
+          ops.push("loop");
+          inspect(body, ops);
+        }
+        _ => (),
+      }
+    }
+  }
+
+  let program = check(include_str!("fixtures/extend.goo"));
+  for (name, expected) in [
+    ("steps", &["copy list", "loop", "item"][..]),
+    ("letters", &["copy list", "loop", "item"]),
+    ("points", &["copy list", "loop", "item"]),
+    ("take_both", &["list", "loop", "item", "loop", "item"]),
+    ("bytes_in", &["copy array", "loop", "byte"]),
+    ("wide_in", &["copy array", "loop", "byte"]),
+    ("view_in", &["view"]),
+    ("byte_out", &["copy list", "loop", "item"]),
+    ("add_item", &["copy list", "item"]),
+    ("add_byte", &["copy array", "byte"]),
+  ] {
+    let f = program.functions.iter().find(|f| f.name == name).unwrap();
+    let mut ops = Vec::new();
+    inspect(&f.body, &mut ops);
+    assert_eq!(ops, expected, "{name}");
+  }
+}

@@ -22,9 +22,10 @@ impl Builder<'_, '_> {
     name: &Ident,
     prefix: Option<&Expr>,
     args: &[Expr],
-    expected: Option<&Ty>,
+    context: Hint<'_>,
     span: Span,
   ) -> Result<Input> {
+    let expected = context.known();
     let (min, max) = Self::query_arity(&name.value).unwrap();
     let count = args.len() + usize::from(prefix.is_some());
     let check_arity = || {
@@ -50,7 +51,9 @@ impl Builder<'_, '_> {
     };
     let hint = match (&first.value, name.value.as_str()) {
       (_, "first" | "last" | "find_first") => context::iterable_element(expected, true),
-      (_, "take" | "drop" | "step_by" | "filter") => context::iterable_element(expected, false),
+      (_, "take" | "drop" | "step_by" | "filter") => {
+        context::iterable_element(context.shape(), false)
+      }
       (ExprKind::List(items), "any" | "all") if items.is_empty() && args.is_empty() => {
         Some(&Ty::Bool)
       }

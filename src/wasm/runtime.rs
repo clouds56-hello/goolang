@@ -30,6 +30,9 @@ pub(super) enum Helper {
   Index,
   Push,
   GrowList,
+  ListWithPrefix,
+  ArrayWithPrefix,
+  PushByte,
 }
 
 impl Helper {
@@ -56,13 +59,16 @@ impl Helper {
       | Self::PrevCursor
       | Self::Index
       | Self::Push
+      | Self::ListWithPrefix
+      | Self::ArrayWithPrefix
+      | Self::PushByte
       | Self::GrowList => 2,
       _ => 1,
     }
   }
 
   pub fn returns(self) -> bool {
-    !matches!(self, Self::Write | Self::Push)
+    !matches!(self, Self::Write | Self::Push | Self::PushByte)
   }
 
   pub fn body(self, layout: &super::Layout) -> Function {
@@ -71,6 +77,8 @@ impl Helper {
     let locals = match self {
       Self::Eval | Self::Eval4 => 1,
       Self::Equal | Self::Scalar | Self::StrOffset | Self::GrowList => 2,
+      Self::ListWithPrefix | Self::ArrayWithPrefix => 2,
+      Self::PushByte => 1,
       Self::List | Self::SeekCursor => 1,
       Self::Write | Self::Concat | Self::ConcatView | Self::ListConcat | Self::StrLength => 3,
       Self::ToStr | Self::Bytes | Self::ListRepeat => 4,
@@ -123,6 +131,9 @@ impl Helper {
       Self::List => list(out, layout.runtime["gc_object"]),
       Self::Index => index(out),
       Self::Push => push(out),
+      Self::ListWithPrefix => copy_prefix(out, ids[&Self::List], true),
+      Self::ArrayWithPrefix => copy_prefix(out, alloc, false),
+      Self::PushByte => push_byte(out),
       Self::GrowList => grow_list(out, ids[&Self::List], ids[&Self::Push]),
     }
     out.end();
@@ -360,6 +371,33 @@ fn push(w: &mut InstructionSink<'_>) {
   w.local_get(0).local_get(0).i32_load(WORD).i32_const(1).i32_add().i32_store(WORD);
   w.local_get(0).local_get(0).i32_load(WORD).i32_const(2).i32_shl().i32_add()
     .local_get(1).i32_store(WORD);
+}
+
+#[rustfmt::skip]
+fn copy_prefix(w: &mut InstructionSink<'_>, alloc: u32, list: bool) {
+  // 0 prefix, 1 extra slots, 2 original length, 3 result.
+  // Input lengths fit i32. The list allocator takes an element count.
+  // An atomic buffer needs its four-byte header in the allocation size.
+  w.local_get(0).i32_load(WORD).local_tee(2).local_get(1).i32_add();
+  if !list {
+    w.i32_const(4).i32_add();
+  }
+  w.call(alloc).local_tee(3).local_get(0).local_get(2);
+  if list {
+    w.i32_const(2).i32_shl();
+  }
+  // Include the length word. Pushes will fill the remaining space.
+  w.i32_const(4).i32_add().memory_copy(0, 0);
+  w.local_get(3);
+}
+
+#[rustfmt::skip]
+fn push_byte(w: &mut InstructionSink<'_>) {
+  // Only emitted for a fresh array with room for the entire traversal.
+  w.local_get(1).i32_const(255).i32_gt_u().if_(Empty).unreachable().end();
+  w.local_get(0).local_get(0).i32_load(WORD).local_tee(2).i32_add()
+    .local_get(1).i32_store8(wasm_encoder::MemArg { offset: 4, ..BYTE });
+  w.local_get(0).local_get(2).i32_const(1).i32_add().i32_store(WORD);
 }
 
 #[rustfmt::skip]

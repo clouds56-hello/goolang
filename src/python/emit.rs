@@ -136,6 +136,15 @@ impl Builder {
           self.asm.op(ListAppend, 1);
           self.asm.op(PopTop, 0);
         }
+        Inst::PushByte(seq, value) => {
+          self.callable(|f| {
+            f.load(*seq);
+            f.attr("append");
+          });
+          self.load(*value);
+          self.asm.op(Call, 1);
+          self.asm.op(PopTop, 0);
+        }
         Inst::Write(r) => {
           self.global("$write", true);
           self.load(*r);
@@ -283,6 +292,14 @@ impl Builder {
       Op::Pack(fields) => self.pack(fields, 0),
       Op::Field(value, index) => self.field(*value, *index),
       Op::ListWithCapacity(_) => self.asm.op(BuildList, 0),
+      Op::ListWithPrefix(source, _) | Op::ArrayWithPrefix(source, _) => {
+        // CPython grows native containers as items arrive. Only the
+        // new object is ever passed to a push instruction.
+        let list = matches!(op, Op::ListWithPrefix(..));
+        self.global(if list { "$list" } else { "$bytearray" }, true);
+        self.load(*source);
+        self.asm.op(Call, 1);
+      }
       Op::Index(xs, index) | Op::StrIndex(xs, index) | Op::ByteIndex(xs, index) => {
         self.index(*xs, *index);
       }

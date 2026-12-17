@@ -44,6 +44,8 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         Op::Binary(_, a, b)
         | Op::Divmod(_, a, b)
         | Op::GrowList(a, b)
+        | Op::ListWithPrefix(a, b)
+        | Op::ArrayWithPrefix(a, b)
         | Op::Index(a, b)
         | Op::ByteIndex(a, b)
         | Op::Concat(a, b)
@@ -87,7 +89,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
     Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) | Inst::RequirePosition(test) => {
       visit(test)
     }
-    Inst::Push(a, b) | Inst::CheckIndex(a, b) => {
+    Inst::Push(a, b) | Inst::PushByte(a, b) | Inst::CheckIndex(a, b) => {
       visit(a);
       visit(b);
     }

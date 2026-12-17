@@ -16,6 +16,7 @@ impl Builder<'_, '_> {
           | "zip"
           | "reversed"
           | "append"
+          | "extend"
           | "dict"
           | "set"
           | "frozenset"

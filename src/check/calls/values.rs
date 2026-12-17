@@ -69,10 +69,10 @@ impl Builder<'_, '_> {
     key: &mut Argument<'_>,
   ) -> Result<Input> {
     use related::ItemContext;
-    let elem = match related::Preview::new(self).item_context(item, key.expr) {
+    let elem = match related::Preview::new(self).item_context(item, key.expr, false) {
       ItemContext::Independent => return self.input(first, None),
       ItemContext::Element(ty) => ty,
-      ItemContext::ResolveKey(mut item) => {
+      ItemContext::ResolveArgument(mut item) => {
         key.infer(self, &mut item)?;
         item
       }
@@ -94,22 +94,6 @@ impl Builder<'_, '_> {
     let mut key = Argument::new(left);
     let (code, source) = self.region(|b| b.search_input(right, &mut key))?;
     self.contains_input(source, key, code, span)
-  }
-
-  // In a zipped row a computed field may supply one element type
-  // while a literal in another field still needs the receiver's hint.
-  pub(super) fn item_argument(&mut self, key: &Expr, item: &Ty) -> Result<Value> {
-    if related::usable_hint(item) {
-      return self.expr(key, Some(item));
-    }
-    if let (ExprKind::Tuple(items), Ty::Tuple(fields)) = (&key.value, item)
-      && items.len() == fields.len()
-    {
-      let value = self.tuple_from(items, |b, i, e| b.item_argument(e, &fields[i]))?;
-      TypeSize::default().include(&value.ty, key.span)?;
-      return Ok(value);
-    }
-    self.expr(key, None)
   }
 
   fn search_value(

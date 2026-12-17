@@ -1086,6 +1086,7 @@ A nongeneric function with a single signature may be passed by name. A generic f
 | `reversed(xs)` | A list in reverse iteration order |
 | `sorted(xs)`, `sorted(xs, true)` | A new list in ascending or descending order |
 | `sorted_by(xs, key)`, `sorted_by(xs, key, true)` | A new list ordered by the key function, with ties in input order |
+| `extend(xs, more)` | [Add each item of an iterable](#extending-a-sequence) to a new list or byte array containing the original prefix |
 | `append(xs, x)` | Return a list or [byte array](primitives.md#adding-one-byte) with one extra element |
 | `str(x)` | Display a scalar, collection, tuple, record, enum value or unit |
 | `repr(x)` | Display the nested form of a value, including quotes around strings |
@@ -1105,6 +1106,33 @@ For a descending leaderboard use `players.sorted_by(p => p.score, true)`. The fi
 `map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
 
 Strings inside collections use double quotes. `println(["red", "blue"])` prints `["red", "blue"]`. Dictionaries preserve insertion order and sets print in ascending order. A range shows its bounds. A memory view shows the bytes in its window. A union supports display when all of its alternatives do. See [RFC 0013](../rfcs/0013-collection-display.md) for the collection rules.
+
+### Extending a sequence
+
+Use `xs.append(item)` for one element and `xs.extend(more)` for every element in an iterable. Each call returns a fresh value. Assign it back to keep the change.
+
+```rust
+fn main() {
+  let notes = ["C"].extend("DE").append("F");
+  let keys = extend([], range(65, 69));
+  let mut title = b"Keys ".extend(keys);
+  let preview = title.memoryview();
+  title = title.extend(b"?!".memoryview()[1..]);
+  println(notes);
+  println(preview.decode(), title.decode());
+}
+```
+
+```text
+["C", "D", "E", "F"]
+Keys ABCD Keys ABCD!
+```
+
+A list takes elements of its own type. Text contributes one Unicode scalar per item, a dictionary contributes keys in insertion order and a set contributes sorted elements. The receiver or the iterable can supply missing type information. For two empty inputs, write `let ids: [int] = [].extend([]);`.
+
+A byte array accepts bytes, other arrays, views and iterables of `i32` or `int` values in `0..=255`. Use `title.extend(text.encode())` for UTF-8. For a stored byte string, use `bytearray(raw).extend(more)` if you want an editable result.
+
+The [graymap example](../examples/graymap.goo) adds two rows of pixels to an image header. A single extension can produce up to 4,194,304 list elements or 16,777,216 bytes. See [RFC 0097](../rfcs/0097-extend.md) for evaluation order and size checks.
 
 ### Counting and locating equal items
 

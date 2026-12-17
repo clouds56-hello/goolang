@@ -4,6 +4,7 @@ use crate::types::format_types;
 
 mod builtins;
 mod direct;
+mod extend;
 mod fallible;
 mod get;
 mod hex;
@@ -42,7 +43,7 @@ impl<'e> Argument<'e> {
 
   fn infer(&mut self, b: &mut Builder<'_, '_>, slot: &mut Ty) -> Result<()> {
     if !related::usable_hint(slot) {
-      let saved = b.region(|b| b.item_argument(self.expr, slot))?;
+      let saved = b.region(|b| b.expr_at(self.expr, Hint::data(slot), false))?;
       *slot = saved.1.ty.clone();
       self.saved = Some(saved);
     }
@@ -271,7 +272,7 @@ impl Builder<'_, '_> {
     };
     let lookup = self.lookup_call(name);
     if lookup == Lookup::Prelude && types.is_empty() && labels.is_empty() {
-      return self.prelude(&call, expected);
+      return self.prelude(&call, hint);
     }
     self.uniform(&call, lookup, expected).map(Input::Value)
   }

@@ -1839,3 +1839,81 @@ fn append_context_matches_explicit_types_in_both_call_forms_and_every_file_order
     }
   }
 }
+
+#[test]
+fn extend_infers_the_same_types_and_calls_through_aliases_in_every_file_order() {
+  let build = |dot: bool, typed: bool, extra: bool| {
+    let merge = |prefix: &str, arg: &str| {
+      if dot {
+        format!("({prefix}).extend({arg})")
+      } else {
+        format!("extend({prefix}, {arg})")
+      }
+    };
+    let blank = if typed { "list::<int>()" } else { "[]" };
+    let word = if typed {
+      r#"bytearray(b"g")"#
+    } else {
+      r#"b"g""#
+    };
+    let first = merge(&format!("keep({blank})"), "numbers(3)");
+    let total = merge(&first, if typed { "[2n]" } else { "[2]" });
+    let line = merge(&format!("keep({word})"), "b\".oo\".memoryview()[1..]");
+    let rows = merge("range(3).reversed()", "range(2)");
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn extra_rows() {{ assert(build() == (5n, "goo", [2, 1, 0, 0, 1])); }}
+      fn build() -> (int, str, [i32]) {{
+        let total = {total}.sum();
+        use data::total as sum;
+        (total, {line}.decode(), {rows})
+      }}
+      fn keep<T>(x: T) -> T {{ x }}
+      use data::numbers;
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "data.goo".into(),
+      text: r#"
+        fn total(xs: [int]) -> int { xs.sum() }
+        multi fn numbers(x: i32) -> [int] { [int(x)] }
+        multi fn numbers(x: str) -> [str] { [x] }
+      "#
+      .into(),
+    });
+    if extra {
+      pkg.sources.push(Source {
+        path: "noise.goo".into(),
+        text: r#"
+          fn extend(xs: [i32], ys: range) -> bool { true }
+          struct Card { extend: (str) => str }
+          impl Card { fn sum(self) -> i32 { 9 } }
+          struct Ticket {}
+          impl Ticket {
+            fn extend(self) -> str { "unused" }
+            fn keep(self) -> i32 { 9 }
+            fn numbers(self) -> i32 { 9 }
+          }
+        "#
+        .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false, true, false), &["extra_rows"]);
+  for dot in [false, true] {
+    for typed in [false, true] {
+      let mut pkg = build(dot, typed, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, bytes) in artifacts(&pkg, &["extra_rows"]).iter().enumerate() {
+          assert!(
+            bytes == &expected[i],
+            "artifact {i}, dot {dot}, typed {typed}"
+          );
+        }
+      }
+    }
+  }
+}

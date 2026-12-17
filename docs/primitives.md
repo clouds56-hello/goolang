@@ -279,7 +279,7 @@ The annotation makes the opening bracket a byte array. Both `+` and `+=` build a
 
 A count can go on either side of `*`. An array annotation can reach a literal in `3 * b"-"` or `b"-" * 3`. Repeating a view gives `bytes`. A stored `bytes` value keeps its type, even where an array is expected. Convert it with `bytearray(value)`.
 
-Each append copies the growing prefix. To assemble many chunks, collect them in a list and use `b"".join(chunks)`. See [RFC 0094](../rfcs/0094-binary-operators.md) and the [frame example](../examples/frames.goo).
+Each append copies the growing prefix. To add many individual bytes, use [`extend`](language.md#extending-a-sequence) once. For example, `b"go".extend([111, 100])` gives a byte array containing `good`. To assemble many chunks, collect them in a list and use `b"".join(chunks)`. See [RFC 0094](../rfcs/0094-binary-operators.md) and the [frame example](../examples/frames.goo).
 
 ### Hexadecimal bytes
 

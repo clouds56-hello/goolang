@@ -1,0 +1,32 @@
+pub fn steps(prefix: [i32], values: range) -> [i32] { prefix.extend(values) }
+
+pub fn take_both(a: range, b: range, n: i32) -> [i32] {
+  a.reversed().take(n).extend(b.reversed().take(n))
+}
+
+pub fn letters(prefix: [str], names: str) -> [str] {
+  extend(prefix, names.reversed())
+}
+
+pub fn points(prefix: [(i32, i32)], a: [i32], b: [i32]) -> [(i32, i32)] {
+  prefix.extend(a.zip(b))
+}
+
+pub fn bytes_in(prefix: bytearray, data: [i32]) -> bytearray { prefix.extend(data) }
+pub fn wide_in(prefix: bytearray, data: [int]) -> bytearray { extend(prefix, data) }
+pub fn view_in(prefix: bytearray, data: memoryview) -> bytearray { prefix.extend(data) }
+pub fn byte_out(prefix: [i32], data: memoryview) -> [i32] { extend(prefix, data) }
+pub fn add_byte(prefix: bytearray, item: i32) -> bytearray { prefix.append(item) }
+pub fn add_item(prefix: [i32], item: i32) -> [i32] { append(prefix, item) }
+
+type Recall = () => ([bytearray], memoryview);
+
+pub fn remember(data: bytearray, extra: [i32]) -> Recall {
+  let first = data.extend(extra);
+  let old = first.memoryview();
+  let changed = first.extend(old);
+  let rows = [].append(first).extend([changed]);
+  () => (rows, old)
+}
+
+pub fn recall(read: Recall) -> ([bytearray], memoryview) { read() }

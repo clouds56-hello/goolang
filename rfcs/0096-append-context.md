@@ -53,9 +53,9 @@ The new cases were previously rejected. User functions and methods keep their si
 
 Run the guide on Wasm and CPython. Compare implicit receivers with explicit constructors and type annotations across both call forms, orders of declaration, unused siblings and method namesakes. Test typed and untyped lambdas, nested collections, generic calls, unions, early returns, effects, bad indices, byte limits and snapshots. Confirm that both targets return fresh values to hosts.
 
-## Open questions
+## Follow-up
 
-Should a companion `extend` operation add every element of a typed iterable? A single append here always adds exactly one element.
+[RFC 0097](0097-extend.md) adds `extend` for every element of a typed iterable. A single `append` always adds exactly one element.
 
 ## Decision and evidence
 

@@ -467,14 +467,14 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Try(inner) => self.propagate(inner, span),
       E::Variant(path, name) => self.qualified_value(path, name, &[], expected, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),
-      E::Tuple(fields) => self.tuple(fields, expected),
-      E::List(items) => self.list(items, expected, span),
+      E::Tuple(fields) => self.tuple(fields, hint),
+      E::List(items) => self.list(items, hint, span),
       E::Comprehension(output, generators) => self.comprehension(output, generators, hint, span),
       E::Dict(items) => self.dict_literal(items, hint, span),
       E::Set(items) => self.set_literal(items, expected, span),
       E::Field(base, name) => self.field(base, name, &[]),
       E::Slice(base, start, end) => {
-        let elem = context::iterable_element(expected, false);
+        let elem = context::iterable_element(hint.shape(), false);
         let input = self.slice(base, start.as_deref(), end.as_deref(), elem, span)?;
         Ok(self.materialize(input))
       }

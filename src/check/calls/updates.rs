@@ -23,18 +23,23 @@ impl Builder<'_, '_> {
       return Err(span.error(format!("expected {count} arguments, found 0")));
     };
     let resolved = if self.may_have_member(first, name, Lookup::Prelude, prefix.is_some()) {
-      let value = self.expr(first, None)?;
-      if let Some(result) = self.member_call(&value, prefix, name, args, expected, span)? {
+      let input = self.input(first, None)?;
+      if let Input::Value(value) = &input
+        && let Some(result) = self.member_call(value, prefix, name, args, expected, span)?
+      {
         return Ok(result);
       }
-      Some(value)
+      Some(input)
     } else {
       None
     };
     arity(span, 1 + rest.len(), count)?;
+    if name.value == "extend" {
+      return self.extend_call(first, resolved, &rest[0], expected, span);
+    }
     let mut item = Argument::new(&rest[rest.len() - 1]);
     let value = match resolved {
-      Some(value) => value,
+      Some(input) => self.materialize(input),
       None => self.update_receiver(first, replace, &mut item, expected)?,
     };
     if value.ty == Ty::Never {
@@ -85,22 +90,27 @@ impl Builder<'_, '_> {
       // branches, e.g. if flag { [1n].append({ return; }) } else { [2] }.
       return Ok(value);
     }
-    if value.ty == Ty::ByteArray {
-      let len = self.op(Op::Int(1));
-      let data = self.op(Op::ListWithCapacity(len));
-      self.emit(Inst::Push(data, extra.reg));
-      let suffix = self.op(Op::BytesFromList(data));
-      return Ok(self.value(Ty::ByteArray, Op::Concat(value.reg, suffix)));
-    }
-    let len = self.op(Op::Length(value.reg));
     let one = self.op(Op::Int(1));
-    let cap = self.op(Op::Binary(Binary::Add, len, one));
-    let dest = self.value(value.ty.clone(), Op::ListWithCapacity(cap));
-    self.for_elements(&value, elem.clone(), len, |b, v| {
-      b.emit(Inst::Push(dest.reg, v.reg));
-      Ok(())
-    })?;
-    self.emit(Inst::Push(dest.reg, extra.reg));
+    let dest = self.copy_prefix(value, one);
+    self.push_item(&dest, extra.reg);
     Ok(dest)
+  }
+
+  pub(super) fn copy_prefix(&mut self, value: Value, extra: Reg) -> Value {
+    let op = match &value.ty {
+      Ty::List(_) => Op::ListWithPrefix,
+      Ty::ByteArray => Op::ArrayWithPrefix,
+      _ => unreachable!("checked sequence prefix"),
+    };
+    self.value(value.ty, op(value.reg, extra))
+  }
+
+  pub(super) fn push_item(&mut self, dest: &Value, item: Reg) {
+    let push = match &dest.ty {
+      Ty::List(_) => Inst::Push,
+      Ty::ByteArray => Inst::PushByte,
+      _ => unreachable!("checked sequence prefix"),
+    };
+    self.emit(push(dest.reg, item));
   }
 }

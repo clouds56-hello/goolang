@@ -2546,3 +2546,48 @@ assert a is not b and a[1] is b[1] and a[2] is b[2]
 "#,
   );
 }
+
+#[test]
+fn extend_exports_native_snapshots_of_views_rows_and_escaped_values() {
+  check_import(
+    include_str!("fixtures/extend.goo"),
+    r#"
+import gc
+
+huge = range(-2147483648, -1)
+assert m.steps([-8], range(6, 0, -2)) == [-8, 6, 4, 2]
+assert m.take_both(huge, range(3), 2) == [-2, -3, 2, 1]
+assert m.letters(["g"], "éa茶🍐") == ["g", "🍐", "茶", "a", "é"]
+point = (4, 5)
+pairs = m.points([point], [2, 7], [6])
+assert pairs == [point, (2, 6)] and pairs[0] is point
+prefix = bytearray(b"<go>")
+with memoryview(prefix)[1:3] as section:
+  a = m.view_in(prefix, section)
+  b = m.view_in(prefix, section[1:1])
+  assert all(type(x) is bytearray for x in (a, b))
+  assert a == b"<go>go" and b == prefix and b is not prefix
+  assert m.byte_out([0], section) == [0, 103, 111]
+  c = m.wide_in(prefix, [0, 128, 255])
+  assert c == prefix + bytes([0, 128, 255])
+  saved = m.remember(prefix, [0, 255])
+  prefix[1] = 32
+  assert a[1] == b[1] == c[1] == 103
+gc.collect()
+(one, two), view = m.recall(saved)
+assert type(view) is memoryview and view.obj is one and not view.readonly
+assert view == b"<go>" + bytes([0, 255])
+assert type(two) is bytearray and two == one + one
+two[0] = 42
+assert one[0] == 60
+for bad in [-1, 256, 2**80]:
+  try:
+    m.wide_in(prefix, [1, bad])
+  except (OverflowError, ValueError, AssertionError):
+    pass
+  else:
+    raise AssertionError(bad)
+assert prefix == b"< o>"
+"#,
+  );
+}

@@ -26,7 +26,7 @@ pub(super) enum LookupContext {
 pub(super) enum ItemContext {
   Independent,
   Element(Ty),
-  ResolveKey(Ty),
+  ResolveArgument(Ty),
 }
 
 // A preview may follow an immutable union through a successful type
@@ -73,8 +73,12 @@ pub(super) struct Preview<'b, 'p, 'a> {
 // through projections and generic calls. Neither kind is a valid hint.
 const UNRESOLVED: Ty = Ty::Param(usize::MAX);
 
-fn incomplete(ty: &Ty) -> bool {
-  *ty == Ty::Never || *ty == UNRESOLVED || ty.parts().any(incomplete)
+pub(super) fn hole(ty: &Ty) -> bool {
+  *ty == Ty::Never || *ty == UNRESOLVED
+}
+
+pub(super) fn incomplete(ty: &Ty) -> bool {
+  hole(ty) || ty.parts().any(incomplete)
 }
 
 pub(super) fn usable_hint(ty: &Ty) -> bool {
@@ -221,23 +225,24 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 
   // Preserve the known parts of a list element when searching or
   // appending. A later value can complete zip([], xs).append(row).
-  pub(super) fn item_context(&mut self, mut item: Ty, key: &Expr) -> ItemContext {
+  pub(super) fn item_context(&mut self, mut item: Ty, arg: &Expr, iterable: bool) -> ItemContext {
     if !incomplete(&item) || item == UNRESOLVED {
       return ItemContext::Independent;
     }
-    let Some(ty) = self.expr(key, Some(&Scope::new())) else {
+    let Some(ty) = self.item_evidence(arg, Some(&Scope::new()), iterable) else {
       // Only ordinary checking can select an overload or computed callback.
-      return ItemContext::ResolveKey(item);
+      return ItemContext::ResolveArgument(item);
     };
-    if item == Ty::Never && incomplete(&ty) {
-      // For example, an annotated lambda exposes its result only when
-      // checking its body. An empty list supplies no hints of its own.
-      return ItemContext::ResolveKey(item);
+    let computed = incomplete(&ty);
+    if fill(&mut item, ty, Evidence::PreferLeft).is_none() {
+      return ItemContext::Independent;
     }
-    if fill(&mut item, ty, Evidence::PreferLeft).is_some()
-      && let Some(item) = self.valid(item)
-    {
+    if usable_hint(&item) {
       ItemContext::Element(item)
+    } else if computed {
+      // An annotated lambda exposes its result only when checking
+      // its body. Keep useful evidence in the other tuple fields.
+      ItemContext::ResolveArgument(item)
     } else {
       ItemContext::Independent
     }
@@ -532,6 +537,20 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           | "divmod"
           | "pow"
       )
+  }
+
+  fn item_evidence(
+    &mut self,
+    expr: &Expr,
+    locals: Option<&Scope<'_>>,
+    iterable: bool,
+  ) -> Option<Ty> {
+    let arg = self.expr(expr, locals)?;
+    if iterable {
+      Self::row_type(arg)
+    } else {
+      Some(arg)
+    }
   }
 
   fn row_type(source: Ty) -> Option<Ty> {
@@ -862,13 +881,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           _ => (),
         }
       }
-      if name.value == "append" && rest.len() == 1 {
+      if matches!(name.value.as_str(), "append" | "extend") && rest.len() == 1 {
         return match source {
           Ty::Bytes | Ty::ByteArray => Some(Ty::ByteArray),
           Ty::List(mut item) => {
             if incomplete(&item) {
               let ty = self
-                .expr(&rest[0], locals)
+                .item_evidence(&rest[0], locals, name.value == "extend")
                 .or_else(|| self.unknown_part())?;
               self.merge_component(&mut item, ty, Evidence::PreferLeft)?;
             }

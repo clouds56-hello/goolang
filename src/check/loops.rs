@@ -11,6 +11,7 @@ pub(super) struct LoopFrame {
 
 #[derive(Clone)]
 enum PartialHint {
+  Shape(Rc<Ty>),
   Callback(Rc<[Option<Ty>]>),
   Column(Column, Rc<Ty>),
 }
@@ -27,6 +28,7 @@ impl LoopOutput {
   fn new(reg: Reg, hint: Hint<'_>) -> Self {
     let (partial, ty) = match hint {
       Hint::Value(ty) => (None, ty),
+      Hint::Shape(ty) => (Some(PartialHint::Shape(Rc::new(ty.clone()))), None),
       Hint::Callback(args, ty) => (Some(PartialHint::Callback(Rc::from(args))), ty),
       Hint::Column(field, ty) => (Some(PartialHint::Column(field, Rc::new(ty.clone()))), None),
     };
@@ -40,6 +42,7 @@ impl LoopOutput {
 
   fn hint(&self) -> Hint<'_> {
     match &self.partial {
+      Some(PartialHint::Shape(ty)) => Hint::Shape(ty),
       Some(PartialHint::Callback(inputs)) => Hint::Callback(inputs, self.ty.as_deref()),
       Some(PartialHint::Column(field, ty)) => Hint::Column(*field, ty),
       None => Hint::Value(self.ty.as_deref()),

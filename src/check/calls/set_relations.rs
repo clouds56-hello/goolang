@@ -20,18 +20,6 @@ impl SetRelation {
   }
 }
 
-fn element(input: &Input, span: Span) -> Result<&Ty> {
-  match input {
-    Input::Rows(rows) => Ok(&rows.elem),
-    Input::Value(value) if value.ty == Ty::Never => Ok(&value.ty),
-    Input::Value(value) => value
-      .ty
-      .key_hint()
-      .or_else(|| value.ty.sequence_element())
-      .ok_or_else(|| span.error(format!("expected an iterable, found {}", value.ty))),
-  }
-}
-
 impl Builder<'_, '_> {
   pub(super) fn set_predicate(
     &mut self,
@@ -62,7 +50,7 @@ impl Builder<'_, '_> {
       && *item == Ty::Never
     {
       let (code, input) = self.region(|b| b.input(other, None))?;
-      let elem = element(&input, other.span)?;
+      let elem = input.element(other.span)?;
       let hint = (*elem != Ty::Never).then(|| Ty::set(elem.clone(), frozen));
       saved = Some((code, input));
       hint
@@ -96,7 +84,7 @@ impl Builder<'_, '_> {
       }
       None => self.key_input(other, Some(key))?,
     };
-    let elem = element(&input, other.span)?;
+    let elem = input.element(other.span)?;
     if *elem == Ty::Never {
       return Ok(Value::never());
     }

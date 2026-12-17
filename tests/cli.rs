@@ -108,6 +108,11 @@ fn create_check_build_run_and_inspect() {
 fn bundled_programs() {
   let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
   both(&root, "hello.goo", "Hello, Goolang!\n");
+  both(
+    &root,
+    "graymap.goo",
+    "P5\n6 2\n255\n00 33 66 99 cc ff\nff cc 99 66 33 00\n",
+  );
   both(&root, "labels.goo", "Zuerich/Cafe\nHauptstrasse/Tor-West\n");
   both(
     &root,
@@ -582,6 +587,7 @@ fn library_and_rfc_tests() {
     ("dump.goo", 2),
     ("festival", 2),
     ("grades.goo", 2),
+    ("graymap.goo", 2),
     ("headers.goo", 2),
     ("headings.goo", 2),
     ("history.goo", 2),
@@ -684,6 +690,7 @@ fn readme_and_language_guide_examples() {
     "7 10\n",
     "10 10\n11 11\n",
     "12 true\n",
+    "[\"C\", \"D\", \"E\", \"F\"]\nKeys ABCD Keys ABCD!\n",
     "2 1 3\n1 3\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",
     "Option::Some([3, 5, 3])\nOption::None\nOption::Some(11)\nOption::Some([0, 2])\n",

@@ -1,0 +1,33 @@
+// Encode a two-row grayscale ramp in binary PGM format.
+fn graymap(levels: [i32]) -> bytearray {
+  assert(levels.len() > 0);
+  let dimensions = f"{levels.len()} 2\n255\n";
+  let header = b"P5\n".extend(dimensions.encode());
+  header.extend(levels).extend(levels.reversed())
+}
+
+fn main() {
+  let levels = [0].extend(range(51, 256, 51));
+  let image = graymap(levels);
+  let start = image.len() - 2 * levels.len();
+  let raster = image.memoryview()[start..];
+  print(image[..start].decode());
+  println(raster[..levels.len()].hex(" "));
+  println(raster[levels.len()..].hex(" "));
+}
+
+#[test]
+fn each_row_reverses_the_other() {
+  let pixels = [0, 85, 170, 255];
+  let image = graymap(pixels);
+  let header = b"P5\n4 2\n255\n";
+  assert(image[..header.len()] == header);
+  assert(image[header.len()..].hex() == "0055aaffffaa5500");
+  assert(pixels == [0, 85, 170, 255]);
+}
+
+#[test]
+fn a_zero_pixel_is_still_data() {
+  let image = graymap([0]);
+  assert(image.tobytes() == b"P5\n1 2\n255\n\0\0");
+}

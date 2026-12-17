@@ -804,3 +804,6 @@ mod binary_operators;
 
 #[path = "conformance/append_context.rs"]
 mod append_context;
+
+#[path = "conformance/extend.rs"]
+mod extend;
