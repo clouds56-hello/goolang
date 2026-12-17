@@ -101,3 +101,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0080](0080-indexed-updates.md) | Indexed updates on mutable locals | Implemented |
 | [0081](0081-shift-power-assignments.md) | Shift and power assignments | Implemented |
 | [0082](0082-file-modules.md) | File modules and lexical imports | Implemented |
+| [0083](0083-uniform-calls.md) | Uniform calls and lexical lookup | Proposed |
