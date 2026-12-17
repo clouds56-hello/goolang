@@ -1,0 +1,57 @@
+// Encode an unsigned integer in groups of seven bits, least significant
+// group first. The high bit signals that another byte follows.
+fn encode(n: int) -> bytearray {
+  assert(n >= 0);
+  let mut value = n;
+  let mut data = bytearray();
+  loop {
+    let mut part = i32(value & 127);
+    value >>= 7;
+    if value != 0 { part |= 128; }
+    data = data.append(part);
+    if value == 0 { break data; }
+  }
+}
+
+// Accept one complete encoding with no redundant leading group.
+fn decode(data: memoryview) -> Option<int> {
+  if data.len() == 0 { return Option::None; }
+  let last = data.len() - 1;
+  if last > 0 && data[last] == 0 { return Option::None; }
+  let mut value = 0n;
+  for i in range(data.len()).reversed() {
+    let part = data[i];
+    if (part >= 128) != (i < last) { return Option::None; }
+    value <<= 7;
+    value |= part & 127;
+  }
+  Option::Some(value)
+}
+
+fn main() {
+  let mut limit = 2n;
+  limit **= 70;
+  for number in [0n, 127n, 128n, 300n, limit] {
+    let data = encode(number);
+    assert(decode(memoryview(data)) == Option::Some(number));
+    println(f"{number:>22d}  {data.hex(b" ")}");
+  }
+}
+
+#[test]
+fn groups_cross_word_boundaries() {
+  assert(encode(300).hex() == "ac02");
+  for width in range(0, 141, 7) {
+    let n = 1n << width;
+    for value in [n - 1, n, n + 1] {
+      assert(decode(memoryview(encode(value))) == Option::Some(value));
+    }
+  }
+}
+
+#[test]
+fn reject_truncated_extra_and_redundant_groups() {
+  for data in [b"", b"\x80", b"\xff\x81", b"\x00\x01", b"\x81\x00"] {
+    assert(decode(memoryview(data)) == Option::None);
+  }
+}

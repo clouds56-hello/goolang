@@ -172,6 +172,15 @@ fn permuting_declarations_preserves_every_artifact() {
       counts[HEADING] = MAG;
       counts
     }"#,
+    "pub fn block_size() -> int {
+      let mut counts = inventory();
+      counts[prefix] = int(START);
+      counts[prefix] **= BASE;
+      let mut size = counts[prefix];
+      size <<= BASE;
+      size >>= START;
+      size
+    }",
     "pub fn initial_count() -> int { let Option::Some(n) = inventory().get(LABEL) else { return 0n; }; n }",
     r#"pub fn total_entries() -> int {
       let pairs = inventory().items();
@@ -214,6 +223,7 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(prefix.isidentifier() && !LABEL.isidentifier());
       assert(CODE == "total 0x06" && CODE == f"{prefix:<5s} {BASE:#04x}");
       assert(SCALE == "6.338e+29 +300.0%" && SCALE == f"{DECIMAL:.3e} {START:+z.1%}");
+      assert(block_size() == (START ** BASE) << (BASE - START));
       assert(restock()[LABEL] == MAG + BASE + START && restock()[HEADING] == MAG);
       assert(PHASOR == "6.3e+29-2.5j" && PHASOR == f"{VECTOR:.2g}");
       assert(LABEL.enumerate(1).step_by(START).last() == Option::Some((BASE + 1, chr(MOON))));

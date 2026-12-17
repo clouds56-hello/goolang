@@ -58,7 +58,17 @@ impl Builder<'_, '_> {
     }
     let target = old.ty.clone();
     let value = self.binary(op, old, operand, span)?;
-    self.coerce(value, Some(&target), span)
+    self.coerce(value, Some(&target), span).map_err(|err| {
+      match (op, target) {
+        (Binary::Pow, Ty::I32) => err.help(
+          "A power always produces an `int`. Use an `int` destination or convert the result explicitly with `i32(base ** exponent)`.",
+        ),
+        (Binary::Shl | Binary::Shr, Ty::I32) => err.help(
+          "An `int` shift count produces an `int` result. Use an `i32` count for a 32-bit shift.",
+        ),
+        _ => err,
+      }
+    })
   }
 
   pub(super) fn update_index(

@@ -3169,3 +3169,72 @@ fn host_inputs_and_retained_snapshots_survive_indexed_updates() {
     );
   }
 }
+
+#[test]
+fn integer_shift_and_power_assignments_match_native_arithmetic() {
+  let module = binary(include_str!("fixtures/shift_assignments.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const read = p => {
+        const buf = Buffer.from(api.memory.buffer)
+        const width = buf.readUInt32LE(p)
+        const hex = Buffer.from(buf.subarray(p + 4, p + 4 + width)).reverse().toString("hex")
+        return BigInt.asIntN(width * 8, BigInt("0x" + hex))
+      }
+      function check(p, expected) {
+        assert.equal(read(p), expected)
+        api.goo_release(p)
+      }
+      function put(input, n) {
+        const width = Math.ceil(((n < 0n ? -n : n).toString(2).length + 1) / 8)
+        const buf = Buffer.from(api.memory.buffer)
+        const bits = BigInt.asUintN(width * 8, n).toString(16).padStart(2 * width, "0")
+        buf.writeUInt32LE(width, input)
+        Buffer.from(bits, "hex").reverse().copy(buf, input + 4)
+        return input
+      }
+      for (const x of [-2147483648, -31, -1, 0, 1, 31, 2147483647]) {
+        for (const n of [-2147483648, -33, -1, 0, 1, 31, 32, 33, 2147483647]) {
+          assert.equal(api.left(x, n), x << n)
+          assert.equal(api.right(x, n), x >> n)
+        }
+      }
+      const a = api.goo_alloc(32)
+      const b = api.goo_alloc(32)
+      const huge = 1n << 140n
+      for (const x of [-huge-1n, -3n, -1n, 0n, 1n, 3n, huge+1n]) {
+        put(a, x)
+        for (const n of [0n, 1n, 2n, 7n, 64n, 199n]) {
+          put(b, n)
+          check(api.scale(a, b), x << n)
+          check(api.reduce(a, b), x >> n)
+          check(api.raise_to(a, b), x ** n)
+        }
+        check(api.reduce(a, put(b, huge)), x < 0n ? -1n : 0n)
+      }
+      check(api.scale(put(a, 0n), put(b, huge)), 0n)
+      check(api.raise_to(put(a, -1n), put(b, huge+1n)), -1n)
+      const original = [2, 0, 0, 0, 255, 10]
+      new Uint8Array(api.memory.buffer, a, 6).set(original)
+      const result = api.high_bits(a, 4)
+      assert.deepEqual([...new Uint8Array(api.memory.buffer, result, 6)], [2, 0, 0, 0, 15, 10])
+      assert.deepEqual([...new Uint8Array(api.memory.buffer, a, 6)], original)
+      api.goo_release(result)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const operation of [api.scale, api.reduce, api.raise_to]) {
+        const x = put(api.goo_alloc(8), 1n)
+        const n = put(api.goo_alloc(8), -1n)
+        assert.throws(() => operation(x, n), WebAssembly.RuntimeError)
+        api.goo_reset()
+      }
+      "#,
+    );
+  }
+}

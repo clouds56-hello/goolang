@@ -621,8 +621,34 @@ impl<'s> Parser<'s> {
     Ok(binding)
   }
 
+  // Keep the lexer tokens separate. Nested type arguments can end
+  // with >> followed immediately by an initializer, == or =>.
+  fn long_assignment(&self) -> bool {
+    if !matches!(self.text(), "<<" | ">>" | "**") {
+      return false;
+    }
+    let next = &self.tokens[self.pos + 1];
+    next.span.start == self.span().end && next.value.text() == "="
+  }
+
+  fn take_assignment(&mut self) -> Option<Option<Binary>> {
+    if self.eat("=") {
+      return Some(None);
+    }
+    let text = self.text();
+    let (symbol, width) = if self.long_assignment() {
+      (text, 2)
+    } else if matches!(text, "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=") {
+      (&text[..1], 1)
+    } else {
+      return None;
+    };
+    let (_, op) = binary(symbol)?;
+    self.pos += width;
+    Some(Some(op))
+  }
+
   fn assignment(&mut self, expr: Expr, op: Option<Binary>) -> Result<StmtKind> {
-    self.pos += 1;
     let rhs = self.expr()?;
     self.expect(";")?;
     Ok(match expr.value {
@@ -770,7 +796,7 @@ impl<'s> Parser<'s> {
           items.extend(self.comma_list("}", Self::expr)?);
           return Ok(ExprKind::Set(items));
         }
-        if let Some(op) = assignment(self.text()) {
+        if let Some(op) = self.take_assignment() {
           self.assignment(expr, op)?
         } else if self.text() == "}" {
           tail = Some(Box::new(expr));
@@ -984,7 +1010,7 @@ impl<'s> Parser<'s> {
         let Some((bp, op)) = binary(self.text()) else {
           break;
         };
-        if bp < min_bp {
+        if bp < min_bp || self.long_assignment() {
           break;
         }
         self.pos += 1;
@@ -1582,16 +1608,6 @@ impl<'s> Parser<'s> {
     };
     Ok(self.since(start).at(kind))
   }
-}
-
-fn assignment(s: &str) -> Option<Option<Binary>> {
-  if s == "=" {
-    return Some(None);
-  }
-  if matches!(s, "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=") {
-    return Some(Some(binary(&s[..1])?.1));
-  }
-  None
 }
 
 fn binary(s: &str) -> Option<(u8, Binary)> {

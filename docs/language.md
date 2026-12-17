@@ -445,7 +445,25 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 
 With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. Use [`divmod(a, b)`](primitives.md#quotient-and-remainder) for the floor quotient and its remainder. `**` always produces an `int`. Use [`pow(a, b, m)`](primitives.md#modular-powers) for a modular power or inverse. Equality compares scalar values, including mixed numeric types. Use `+` to concatenate strings, bytes or lists and `*` to repeat them.
 
-Operands and arguments evaluate left to right. The second operand of `&&` or `||` runs only when needed. Reassignment is a statement. It supports `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=` and `^=`.
+Operands and arguments evaluate left to right. The second operand of `&&` or `||` runs only when needed. Reassignment is a statement. It supports `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `**=`, `<<=`, `>>=`, `&=`, `|=` and `^=` on mutable locals and [indexed destinations](#indexed-updates).
+
+To unpack a two-byte header, take the top bit as a flag and combine the other 15 bits into an identifier.
+
+```rust
+fn main() {
+  let mut packet: bytearray = b"\x92\x34";
+  let mut id = packet[0] & 127;
+  id <<= 8;
+  id |= packet[1];
+  packet[0] >>= 7;
+
+  let mut capacity = 2n;
+  capacity **= 15;
+  println(id, packet[0], capacity);
+}
+```
+
+This prints `4660 1 32768`. The identifier fits an `i32`, so each shift uses an `i32` count. The number of possible identifiers starts at `2n` because `**=` needs an `int` destination. The [variable-length integer example](../examples/varints.goo) uses [shift assignments](../rfcs/0081-shift-power-assignments.md) to process seven bits at a time.
 
 ### Comparing structured values
 

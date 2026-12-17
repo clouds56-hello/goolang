@@ -768,3 +768,6 @@ mod complex_formats;
 
 #[path = "conformance/indexed_updates.rs"]
 mod indexed_updates;
+
+#[path = "conformance/shift_assignments.rs"]
+mod shift_assignments;

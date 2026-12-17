@@ -60,6 +60,8 @@ A [bound method](../rfcs/0058-bound-methods.md) becomes a closure with one captu
 
 For a [record update](../src/check/data.rs), the checker first looks for concrete type arguments in the surrounding context or the base. The [read-only preview](../src/check/related/scopes.rs) follows block bindings, branches and patterns under the same work limit as other literal inference. Each block extends a single local scope. Ordinary lowering evaluates the explicit fields and then the base, reads just the missing fields and packs the result in declaration order. An update with no explicit fields returns the base directly.
 
+The [parser](../src/parser.rs) recognizes `<<=`, `>>=` and `**=` by looking for an adjacent equals sign in a statement. This leaves the closing angles of `Option<Option<T>>` available to the type parser even when the initializer follows immediately.
+
 The [assignment checker](../src/check/assignment.rs) snapshots a mutable local before lowering an index. A compound update reads the current element before evaluating the right operand. Dictionary insertion uses the existing [table operations](../src/check/collections.rs). The [Wasm sequence evaluator](../runtime/src/evaluate/sequence.rs) copies the outer list into traced storage or copies a byte array into an atomic buffer. The [CPython emitter](../src/python/emit.rs) updates one slot in a fresh native copy.
 
 The [list operators](../src/check/list_ops.rs) check the type of each operand and preserve its evaluation order. Repetition compares the count with the limit divided by the nonzero length before converting an arbitrary-precision count to `i32`. The [Wasm helpers](../src/wasm/runtime.rs) copy slots into traced storage. Repetition doubles the filled prefix and copies any final partial block. The [CPython emitter](../src/python/emit.rs) uses native addition and multiplication.
@@ -175,6 +177,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Scalar semantics](../runtime/src/scalar/tests.rs) | Numeric comparisons, checked conversions, display, and operation signatures |
 | [Default arguments](../tests/defaults.rs) and [execution](../tests/conformance/defaults.rs) | Omitted arguments, order of effects, declaration scope, fresh [host values](../tests/fixtures/defaults.goo) and a 1,050-parameter chain |
 | [List operators](../tests/conformance/list_ops.rs) | Mixed-width counts, literal context, size checks and [shared host rows](../tests/fixtures/list_ops.goo) |
+| [Shift and power assignments](../tests/conformance/shift_assignments.rs) | Adjacent generic types, evaluation order, [fixed and arbitrary precision](../tests/fixtures/shift_assignments.goo), negative counts and large results |
 | [Indexed updates](../tests/conformance/indexed_updates.rs) | Snapshot semantics, compound read order, missing keys, early exits, [host inputs and retained copies](../tests/fixtures/indexed_updates.goo) |
 | [Record updates](../tests/conformance/record_updates.rs) | Source order, [diagnostics and field reads](../tests/record_updates.rs), generic bases, nested updates and [host sharing](../tests/fixtures/record_updates.goo) |
 | [Callback context](../tests/conformance/callbacks.rs) | Partial signatures, nested branches, source order and [captured values retained across collection](../tests/fixtures/callbacks.goo) |

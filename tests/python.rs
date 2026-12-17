@@ -2015,3 +2015,34 @@ assert data == b"goo" and xs == [2**31-1, 5] and d == {2: 20, 1: 10}
 "#,
   );
 }
+
+#[test]
+fn integer_shift_and_power_assignments_match_native_arithmetic() {
+  check_import(
+    include_str!("fixtures/shift_assignments.goo"),
+    r#"
+for x in [-2**31, -31, -1, 0, 1, 31, 2**31-1]:
+  for n in [-2**31, -33, -1, 0, 1, 31, 32, 33, 2**31-1]:
+    assert m.left(x, n) == ((x << (n & 31)) + 2**31) % 2**32 - 2**31
+    assert m.right(x, n) == x >> (n & 31)
+huge = 1 << 140
+for x in [-huge-1, -3, -1, 0, 1, 3, huge+1]:
+  for n in [0, 1, 2, 7, 64, 199]:
+    assert m.scale(x, n) == x << n
+    assert m.reduce(x, n) == x >> n
+    assert m.raise_to(x, n) == x ** n
+  assert m.reduce(x, huge) == (-1 if x < 0 else 0)
+assert m.scale(0, huge) == 0
+assert m.raise_to(-1, huge+1) == -1
+original = bytearray([255, 10])
+assert m.high_bits(original, 4) == bytearray([15, 10])
+assert original == bytearray([255, 10])
+for operation in [m.scale, m.reduce, m.raise_to]:
+  try:
+    operation(1, -1)
+    assert False
+  except ValueError:
+    pass
+"#,
+  );
+}

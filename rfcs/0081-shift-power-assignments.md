@@ -1,6 +1,6 @@
 # RFC 0081 · Shift and power assignments
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Core operators](0002-language-core.md), [Python scalars](0009-python-primitives.md), [Expansion limits](0012-scalar-expansion.md), [Indexed updates](0080-indexed-updates.md)
 
@@ -57,3 +57,9 @@ These compound statements were previously rejected. Fix an existing inconsistenc
 ## Verification
 
 Compare direct and indexed operators with their expanded versions on both targets. Exercise signed and out-of-range shifts, right-associated powers, byte overflow, bad targets, early exits, nested generic types and code compiled in different declaration orders. Verify generated outputs, including applications built before the grammar extension.
+
+## Decision and evidence
+
+The [parser](../src/parser.rs) recognizes the two-character operator and the adjacent equals sign together in an assignment statement. The [assignment checker](../src/check/assignment.rs) explains when a result requires an `int`. All three forms reuse the ordinary binary operations and the existing destination checks.
+
+The [executable cases](../tests/conformance/shift_assignments.rs) check evaluation order, skipped writes, signed shifts, powers, byte limits and adjacent type arguments. The [host fixture](../tests/fixtures/shift_assignments.goo) also covers wide integer inputs and saved byte arrays. Five hosts each matched 196,608 generated arithmetic results. Compiling 1,200 older functions produced 48 byte-identical binaries. The [variable-length integer example](../examples/varints.goo) packs and unpacks unsigned integers up to and beyond 64 bits.

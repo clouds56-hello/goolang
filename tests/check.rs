@@ -4921,3 +4921,79 @@ fn indexed_writes_require_a_mutable_local_and_compatible_key_and_value() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn shift_and_power_assignments_reject_bad_operands_and_targets() {
+  for (body, message) in [
+    (
+      "let mut d = {1: 4}; d[1] >>= 2n;",
+      "expected i32, found int",
+    ),
+    (
+      "let mut d = {1: 4n}; d[1n] >>= 2;",
+      "expected i32, found int",
+    ),
+    ("let mut i = 3n; i **= 3.0;", "invalid operands for Pow"),
+    ("let mut i = 3.0; i **= 3;", "invalid operands for Pow"),
+    ("let mut i = true; i <<= 3;", "invalid operands for Shl"),
+    ("let mut i = 1n; i >>= false;", "invalid operands for Shr"),
+    (
+      "let mut xs = [b\"a\"]; xs[0] <<= 2;",
+      "invalid operands for Shl",
+    ),
+    (
+      "let mut b = b\"x\"; b[0] <<= 2;",
+      "indexed assignment requires a bytearray",
+    ),
+    ("let x = 1; x >>= 3;", "cannot assign to immutable"),
+    ("let a = [2n]; a[0] **= 4;", "cannot assign to immutable"),
+    ("missing **= 2;", "unknown local"),
+    ("let mut x = 4; x << = 2;", "expected an expression"),
+    ("let mut x = 4; x >> = 1;", "expected an expression"),
+    ("let mut x = 4n; x ** = 3;", "expected an expression"),
+    ("let mut x = 4; x >>\n= 1;", "expected an expression"),
+    ("let mut x = 4; x >>= 1", "expected `;`"),
+    ("let mut x = 4; println(x <<= 1);", "expected `,`"),
+    ("let mut x = 4; let z = x >>= 1;", "expected `;`"),
+    ("let mut x = 4; x >>= x <<= 2;", "expected `;`"),
+    (
+      "let mut x = 4; x + 1 <<= 2;",
+      "assignment requires a variable",
+    ),
+    (
+      "let mut x = [[1n]]; x[0][0] **= 2;",
+      "indexed assignment requires a variable",
+    ),
+    ("let mut x = 4n; x **= ;", "expected an expression"),
+    ("let mut x = 1; x<<==1;", "expected an expression"),
+    ("let mut x = 1; x>>=>2;", "expected an expression"),
+    (
+      "let mut x = 4; x <<= { return; }; println(x);",
+      "unreachable statement",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn shift_and_power_assignments_explain_wide_results() {
+  for (body, hint) in [
+    ("let mut small = 2; small **= 3;", "power always produces"),
+    ("let mut small = 1; small <<= 2n;", "shift count"),
+    ("let mut xs = [2]; xs[0] **= 0;", "power always produces"),
+    (
+      "let mut buf: bytearray = b\"x\"; buf[0] **= 1;",
+      "power always produces",
+    ),
+    (
+      "let mut buf: bytearray = b\"x\"; buf[0] >>= 1n;",
+      "shift count",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert_eq!(err.message, "expected i32, found int");
+    assert!(err.help.is_some_and(|help| help.contains(hint)), "{body}");
+  }
+}

@@ -106,6 +106,17 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "varints.goo",
+    concat!(
+      "                     0  00\n",
+      "                   127  7f\n",
+      "                   128  80 01\n",
+      "                   300  ac 02\n",
+      "1180591620717411303424  80 80 80 80 80 80 80 80 80 80 01\n",
+    ),
+  );
+  both(
+    &root,
     "tally.goo",
     concat!(
       "Mina       1\n",
@@ -538,6 +549,7 @@ fn library_and_rfc_tests() {
     ("tally.goo", 2),
     ("tides.goo", 2),
     ("traffic.goo", 2),
+    ("varints.goo", 2),
   ] {
     let output = success(&examples, &["test", package]);
     let expected = format!("{count} passed, 0 failed");
@@ -581,6 +593,7 @@ fn readme_and_language_guide_examples() {
     "64 8\n",
     "12\n",
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",
+    "4660 1 32768\n",
     "true true\nfalse true\n",
     "3 0 16\n",
     "2 tea\nunknown item\nempty order\nexpected code and quantity\n",
