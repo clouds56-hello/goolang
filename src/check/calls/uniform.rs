@@ -332,7 +332,7 @@ impl<'p> Builder<'p, '_> {
         None
       };
       let input = self.expr(first, call.prelude_hint(hint))?;
-      if let Some(result) = self.member_call(&input, prefix, name, args, expected, span)? {
+      if let Some(result) = self.member_call(&input, call, expected)? {
         return Ok(Input::Value(result));
       }
       return self
@@ -349,12 +349,21 @@ impl<'p> Builder<'p, '_> {
   pub(in crate::check) fn member_call(
     &mut self,
     base: &Value,
-    prefix: Option<&Expr>,
-    name: &Ident,
-    args: &[Expr],
+    call: &Call<'_>,
     expected: Option<&Ty>,
-    span: Span,
   ) -> Result<Option<Value>> {
+    // The input of a prelude reference is a parameter. It cannot
+    // redirect an already selected operation to a receiver method.
+    if !call.member {
+      return Ok(None);
+    }
+    let Call {
+      prefix,
+      name,
+      args,
+      span,
+      ..
+    } = *call;
     if let Some(targets) = self.method_targets(&base.ty, name, &[])? {
       let (receiver, rest) = match prefix {
         Some(expr) => (expr, args),

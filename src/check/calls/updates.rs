@@ -10,13 +10,7 @@ impl Builder<'_, '_> {
     call: &Call<'_>,
     expected: Option<&Ty>,
   ) -> Result<Value> {
-    let Call {
-      name,
-      prefix,
-      args,
-      span,
-      ..
-    } = *call;
+    let Call { name, span, .. } = *call;
     let replace = name.value == "with_byte";
     let count = if replace { 3 } else { 2 };
     let Some((first, rest)) = call.split() else {
@@ -25,7 +19,7 @@ impl Builder<'_, '_> {
     let resolved = if call.member {
       let input = self.input(first, None)?;
       if let Input::Value(value) = &input
-        && let Some(result) = self.member_call(value, prefix, name, args, expected, span)?
+        && let Some(result) = self.member_call(value, call, expected)?
       {
         return Ok(result);
       }

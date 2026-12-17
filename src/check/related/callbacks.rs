@@ -44,6 +44,12 @@ impl Preview<'_, '_, '_> {
         if let Some(ty) = self.variable(name, locals?) {
           return types.is_empty().then_some(ty);
         }
+        if types.is_empty()
+          && Builder::builtin(&name.value)
+          && self.builder.env.overloads(name).is_none()
+        {
+          return self.prelude_reference(name, inputs);
+        }
         let targets = self.builder.function_targets(name, types).ok()?;
         self.reference_value(name, targets, calls::Reference::Function, inputs)
       }
@@ -65,6 +71,36 @@ impl Preview<'_, '_, '_> {
       }
       _ => None,
     }
+  }
+
+  // Reuse the ordinary result preview with synthetic locals. The name
+  // has already resolved to the prelude, so skip receiver lookup.
+  fn prelude_reference(&mut self, name: &Ident, inputs: Option<&[&Ty]>) -> Option<Ty> {
+    let Some(inputs) = inputs else {
+      return self.checking_receiver.then_some(Ty::Never);
+    };
+    let mut size = TypeSize::default();
+    for ty in inputs {
+      self.charge(ty)?;
+      if incomplete(ty) {
+        return None;
+      }
+      size.include(ty, name.span).ok()?;
+    }
+    let params = calls::PreludeArguments::new(name.span, inputs.len());
+    let locals = params
+      .names
+      .iter()
+      .zip(inputs)
+      .map(|(arg, ty)| (arg.value.as_str(), LocalType::borrowed(ty, false)))
+      .collect();
+    let result = self.prelude_result(name, params.args.split_first(), None, Some(&locals))?;
+    self.charge(&result)?;
+    size.include(&result, name.span).ok()?;
+    Some(Ty::function(
+      inputs.iter().copied().cloned().collect(),
+      result,
+    ))
   }
 
   // Keep an independently typed lambda intact through a wrapper such

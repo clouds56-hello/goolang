@@ -565,7 +565,11 @@ fn uniform_calls_reject_hidden_names_and_report_the_selected_method() {
     ),
     ("", "static_only(row)", "unknown function `static_only`"),
     ("", "row.static_only()", "requires a type-qualified path"),
-    ("", "let saved = sum", "unknown name `sum`"),
+    (
+      "",
+      "let saved = sum",
+      "prelude function `sum` needs a callback type",
+    ),
     (
       "",
       "sum(self: row)",
@@ -629,6 +633,9 @@ fn uniform_calls_reject_hidden_names_and_report_the_selected_method() {
     );
     let err = error(root);
     assert!(err.contains(message), "{call}: {err}");
+    if call == "let saved = sum" {
+      assert!(err.contains("use module_a::sum;"), "{call}: {err}");
+    }
     if imports.is_empty() && call.contains("func") {
       assert!(err.contains("use module_a::func;"), "{call}: {err}");
     }

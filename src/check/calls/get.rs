@@ -59,7 +59,6 @@ impl Builder<'_, '_> {
 
   pub(super) fn get_call(&mut self, call: &Call<'_>, context: Hint<'_>) -> Result<Value> {
     let Call {
-      name,
       prefix,
       args: written,
       span,
@@ -73,8 +72,7 @@ impl Builder<'_, '_> {
     let resolved = if call.member {
       let input = self.input(first, None)?;
       if let Input::Value(base) = &input
-        && let Some(result) =
-          self.member_call(base, prefix, name, written, context.known(), span)?
+        && let Some(result) = self.member_call(base, call, context.known())?
       {
         return Ok(result);
       }

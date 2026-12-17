@@ -44,7 +44,6 @@ impl Builder<'_, '_> {
     if !method {
       check_arity()?;
     }
-    let written = args;
     let (first, args) = match prefix {
       Some(receiver) => (receiver, args),
       None => args.split_first().unwrap(),
@@ -80,7 +79,7 @@ impl Builder<'_, '_> {
     };
     if method {
       if let Input::Value(base) = &input
-        && let Some(result) = self.member_call(base, prefix, name, written, expected, span)?
+        && let Some(result) = self.member_call(base, call, expected)?
       {
         return Ok(Input::Value(result));
       }

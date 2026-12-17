@@ -892,6 +892,10 @@ steps = m.bound_steps(12000, 7)
 gc.collect()
 for i in range(12000):
   assert m.compute(steps, i, i) == (2 * i + 7 if i % 2 == 0 else -7)
+operations = m.prelude_steps(12000)
+gc.collect()
+for i in range(12000):
+  assert m.compute(operations, i, i) == (i.bit_count() if i % 2 == 0 else i.bit_length())
 "#,
   );
 }

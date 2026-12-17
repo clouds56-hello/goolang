@@ -3248,7 +3248,7 @@ fn integer_ratios_and_properties_check_receivers_and_exact_types() {
     ("let d: int = 0.0.imag;", "expected int, found float"),
     (
       "let a = as_integer_ratio;",
-      "unknown name `as_integer_ratio`",
+      "prelude function `as_integer_ratio` needs a callback type",
     ),
     ("1.0.numerator;", "no field `numerator` on float"),
     ("true.denominator;", "no field `denominator` on bool"),
@@ -3996,7 +3996,10 @@ fn expandtabs_checks_receivers_sizes_and_results() {
       "let out: bytes = bytearray().expandtabs(4);",
       "expected bytes, found bytearray",
     ),
-    ("let v = expandtabs;", "unknown name `expandtabs`"),
+    (
+      "let v = expandtabs;",
+      "prelude function `expandtabs` needs a callback type",
+    ),
   ] {
     assert_body_error(body, message);
   }

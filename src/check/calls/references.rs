@@ -98,6 +98,40 @@ fn more_specific(a: &Target<'_>, b: &Target<'_>) -> bool {
   covers(&b.params, &a.params) && !covers(&a.params, &b.params)
 }
 
+impl Builder<'_, '_> {
+  pub(in crate::check) fn prelude_reference(
+    &mut self,
+    name: &Ident,
+    hint: Hint<'_>,
+  ) -> Result<Value> {
+    let Some(callback) = Callback::new(hint) else {
+      return Err(
+        name
+          .span
+          .error(format!(
+            "prelude function `{}` needs a callback type",
+            name.value
+          ))
+          .help("Give the reference a function type or wrap a call in a typed lambda."),
+      );
+    };
+    let adapter = self
+      .prelude_function(name, &callback.inputs, callback.result)
+      .map_err(|mut error| {
+        error.message = format!(
+          "cannot use `{}` as {} ({})",
+          name.value,
+          callback.describe(),
+          error.message
+        );
+        error
+      })?;
+    let ty = Ty::function(adapter.params.clone(), adapter.result.clone());
+    let index = self.generated.prelude_adapter(ty.clone(), adapter);
+    Ok(self.value(ty, Op::Closure(self.env.functions.len() + index, vec![])))
+  }
+}
+
 impl Targets<'_> {
   pub(in crate::check) fn fixed(&self) -> bool {
     matches!(self.choices.as_slice(), [target] if target.slots == self.initial.len())

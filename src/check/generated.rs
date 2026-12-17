@@ -19,11 +19,25 @@ pub(super) struct Generated {
   pub(super) functions: Vec<Function>,
   defaults: BTreeMap<(usize, usize), defaults::Initializer>,
   methods: BTreeMap<usize, usize>,
+  prelude: BTreeMap<(String, Ty), usize>,
   helpers: BTreeMap<(Derived, Ty), usize>,
   pending: Vec<(Derived, usize)>,
 }
 
 impl Generated {
+  // Bind one closure body per operation and concrete signature. A caller
+  // may have supplied the result or learned it from the checked operation.
+  pub(super) fn prelude_adapter(&mut self, ty: Ty, body: Function) -> usize {
+    *self
+      .prelude
+      .entry((body.name.clone(), ty))
+      .or_insert_with(|| {
+        let index = self.functions.len();
+        self.functions.push(body);
+        index
+      })
+  }
+
   // A closure takes its environment in register zero. A method takes
   // an ordinary receiver argument instead. One private function per
   // declaration bridges the two conventions for every specialization.

@@ -453,7 +453,7 @@ impl Builder<'_, '_> {
       // A record field could be called under this name before the built-in
       // existed. Keep the receiver evaluation and call the original field.
       if let Input::Value(base) = &input
-        && let Some(result) = self.member_call(base, prefix, name, args, expected, span)?
+        && let Some(result) = self.member_call(base, call, expected)?
       {
         return Ok(Input::Value(result));
       }

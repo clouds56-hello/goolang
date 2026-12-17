@@ -334,6 +334,10 @@ fn callback_result_expansion_obeys_the_ordinary_type_limit() {
     let i = n - 1;
     source.push_str(&format!("type Row{n} = (Row{i}, Row{i});"));
   }
+  let callback = format!("{source}fn check(xs: [[Row12]]) {{ let items = xs.map(first); }}");
+  let err = Package::single(&callback).check().unwrap_err();
+  assert_eq!(err.message, "expanded type is too large");
+  assert_eq!(&callback[err.span.start..err.span.end], "first");
   source.push_str(
     "fn duplicate<T>(v: T) -> (T, T) { (v, v) }
     fn check(xs: [Row12]) { let rows = xs.map(duplicate); }",
@@ -341,4 +345,149 @@ fn callback_result_expansion_obeys_the_ordinary_type_limit() {
   let pkg = Package::single(source);
   let err = pkg.check().unwrap_err();
   assert_eq!(err.message, "expanded type is too large");
+}
+
+#[test]
+fn prelude_references_require_known_inputs_and_an_exact_result() {
+  let source = r#"
+  type Choice = ((str) => i32) | ((bytes) => i32);
+  fn apply<A, B>(f: (A, B) => i32, a: A) {}
+  fn bad() { BODY }
+  "#;
+  for (body, name, message) in [
+    ("let f = len;", "len", "needs a callback type"),
+    ("let f: Choice = len;", "len", "needs a callback type"),
+    ("apply(count, [1]);", "count", "needs a callback type"),
+    (
+      "let f: (str) => int = len;",
+      "len",
+      "expected int, found i32",
+    ),
+    (
+      "let f: (str) => (i32 | int) = len;",
+      "len",
+      "expected i32 | int, found i32",
+    ),
+    ("let f: (i32) => i32 = len;", "len", "expected a sequence"),
+    (
+      "let f: () => i32 = len;",
+      "len",
+      "expected 1 argument, found 0",
+    ),
+    (
+      "let f: (str, str) => i32 = len;",
+      "len",
+      "expected 1 argument, found 2",
+    ),
+    (
+      "let f: (str) => bool = contains;",
+      "contains",
+      "expected 2 arguments",
+    ),
+    (
+      "let f: (bytes) => bytearray = upper;",
+      "upper",
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let f: () => [i32] = list::<i32>;",
+      "list",
+      "cannot take type arguments as a value",
+    ),
+    (
+      "let f: (bytes) => int = int::from_bytes;",
+      "from_bytes",
+      "use a direct call",
+    ),
+    (
+      "let rows = [\"x\"].filter(int);",
+      "int",
+      "expected bool, found int",
+    ),
+    (
+      "let len = 3; let f: (str) => i32 = len;",
+      "len",
+      "expected (str) => i32, found i32",
+    ),
+  ] {
+    let src = source.replace("BODY", body);
+    let pkg = Package::single(&src);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+    assert_eq!(&src[err.span.start..err.span.end], name, "{body}");
+  }
+}
+
+#[test]
+fn a_callback_parameter_cannot_supply_a_receiver_method() {
+  let methods = r#"
+  struct N {}
+  impl N {
+    fn sum(self) -> i32 { 1 }
+    fn reversed(self) -> i32 { 2 }
+    fn bytes(self) -> i32 { 3 }
+    fn sorted(self) -> i32 { 4 }
+    fn keys(self) -> i32 { 5 }
+    fn upper(self) -> bytearray { b"OK" }
+    fn hidden(self) -> i32 { 6 }
+  }
+  "#;
+  for name in [
+    "sum", "reversed", "bytes", "sorted", "keys", "upper", "hidden",
+  ] {
+    let src = format!(
+      "{methods} fn main() {{ let n = N {{}}; {name}(n); n.{name}(); [n].map(N::{name}); }}"
+    );
+    Package::single(&src).check().unwrap();
+    let src = src.replace(&format!("map(N::{name})"), &format!("map({name})"));
+    let pkg = Package::single(&src);
+    let err = pkg.check().unwrap_err();
+    assert_eq!(&src[err.span.start..err.span.end], name);
+    if name == "hidden" {
+      assert_eq!(err.message, "unknown name `hidden`");
+    } else {
+      assert!(
+        err
+          .message
+          .contains(&format!("cannot use `{name}` as (N) => _")),
+        "{}",
+        pkg.render(&err)
+      );
+    }
+  }
+}
+
+#[test]
+fn repeated_prelude_references_share_only_the_same_operation_and_signature() {
+  let source = r#"
+  fn main() {
+    let plain: (str) => i32 = len;
+    let lengths: [(str) => i32] = [REPEAT];
+    let size: (bytes) => i32 = len;
+    let code: (str) => i32 = ord;
+    let numbers: () => [i32] = list;
+    let names: () => [str] = list;
+    println(["x"].map(len), lengths[0]("go"), plain("λ"), code("A"), size(b"x"));
+    println(numbers(), names());
+  }
+  "#;
+  let repeated = vec!["len"; 512].join(", ");
+  let pkg = Package::single(source.replace("REPEAT", &repeated));
+  let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+  let private = program
+    .functions
+    .iter()
+    .filter(|f| f.name.starts_with("$prelude_"));
+  assert_eq!(private.clone().count(), 5);
+  assert!(private.clone().all(|f| !f.public));
+  assert_eq!(
+    private
+      .filter(|f| f.name.starts_with("$prelude_len_"))
+      .count(),
+    2
+  );
 }

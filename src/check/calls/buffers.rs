@@ -5,13 +5,7 @@ use super::*;
 
 impl Builder<'_, '_> {
   pub(super) fn buffer_call(&mut self, call: &Call<'_>, expected: Option<&Ty>) -> Result<Value> {
-    let Call {
-      name,
-      prefix,
-      args,
-      span,
-      ..
-    } = *call;
+    let Call { name, span, .. } = *call;
     let array = name.value == "bytearray";
     let Some((source, rest)) = call.split() else {
       let empty = self.literal(Constant::Bytes(vec![]));
@@ -23,7 +17,7 @@ impl Builder<'_, '_> {
     }
     let input = self.sequence_input(source, None)?;
     if let Input::Value(base) = &input
-      && let Some(result) = self.member_call(base, prefix, name, args, expected, span)?
+      && let Some(result) = self.member_call(base, call, expected)?
     {
       return Ok(result);
     }

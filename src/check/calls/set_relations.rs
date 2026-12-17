@@ -27,13 +27,7 @@ impl Builder<'_, '_> {
     relation: SetRelation,
     expected: Option<&Ty>,
   ) -> Result<Value> {
-    let Call {
-      name,
-      prefix,
-      args,
-      span,
-      ..
-    } = *call;
+    let Call { name, span, .. } = *call;
     let Some((first, rest)) = call.split() else {
       return Err(span.error("expected 2 arguments, found 0"));
     };
@@ -59,7 +53,7 @@ impl Builder<'_, '_> {
     };
     let set = self.expr(first, hint.as_ref())?;
     if member {
-      if let Some(result) = self.member_call(&set, prefix, name, args, expected, span)? {
+      if let Some(result) = self.member_call(&set, call, expected)? {
         return Ok(result);
       }
       arity(span, 1 + rest.len(), 2)?;

@@ -702,6 +702,8 @@ mod named;
 
 #[path = "conformance/named_callbacks.rs"]
 mod named_callbacks;
+#[path = "conformance/prelude_callbacks.rs"]
+mod prelude_callbacks;
 
 #[path = "conformance/defaults.rs"]
 mod defaults;

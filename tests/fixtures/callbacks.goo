@@ -45,3 +45,7 @@ pub fn bound_steps(count: i32, offset: i32) -> [Step] {
     step.apply
   })
 }
+
+pub fn prelude_steps(count: i32) -> [Step] {
+  range(count).map(i => if i % 2 == 0 { bit_count } else { bit_length })
+}

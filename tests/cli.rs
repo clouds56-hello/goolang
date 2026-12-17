@@ -187,6 +187,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "transcript.goo",
+    "Words per line 2, 1, 3\n6 words, longest line 3\n",
+  );
+  both(
+    &root,
     "turnstile.goo",
     r#"stop=Quay aboard=00 entering=8 leaving=0 aboard + entering - leaving=08
 stop=Hill aboard=08 entering=5 leaving=2 aboard + entering - leaving=11
@@ -726,6 +731,7 @@ fn library_and_rfc_tests() {
     ("trail", 1),
     ("trail/packages/hikes", 1),
     ("trail/packages/tracks", 1),
+    ("transcript.goo", 2),
     ("turnstile.goo", 2),
     ("varints.goo", 2),
   ] {
@@ -794,6 +800,7 @@ fn readme_and_language_guide_examples() {
     "10 10\n11 11\n",
     "12 true\n",
     "Row C Row C\nC (2) C (2)\nDoor 1 / Door 2\n",
+    "[19, 26] 26\n[4, 6]\n",
     "[\"C\", \"D\", \"E\", \"F\"]\nKeys ABCD Keys ABCD!\n",
     "2 1 3\n1 3\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",

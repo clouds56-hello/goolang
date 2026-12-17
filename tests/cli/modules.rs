@@ -1836,7 +1836,12 @@ fn dictionary_lookup_callbacks_respect_defining_modules_and_receiver_methods() {
     }
     "#,
   );
-  fails(root, &["check", "."], "unknown name `sum`");
+  fails(
+    root,
+    &["check", "."],
+    "cannot use `sum` as (booth::Seat) => i32",
+  );
+  fails(root, &["check", "."], "import of `sum` is out of scope");
 }
 
 #[test]
@@ -2002,4 +2007,63 @@ fn inclusive_slice_endpoints_use_the_receivers_and_local_imports_in_scope() {
     "fn main() { let xs = [1, 2]; println(xs[..=hidden()]); }",
   );
   fails(root, &["check", "."], "unknown function `hidden`");
+}
+
+#[test]
+fn prelude_callbacks_respect_file_imports_block_aliases_and_shadowing() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"rates\"");
+  write(
+    root,
+    "src/prices.goo",
+    r#"
+    multi fn len(s: str) -> i32 { 8 }
+    multi fn len(b: bool) -> i32 { 9 }
+    struct Row { amount: i32 }
+    impl Row { fn sum(self) -> i32 { self.amount } }
+    fn quote(row: Row) -> i32 { row.amount + 100 }
+    "#,
+  );
+  write(
+    root,
+    "src/other.goo",
+    "use prices::len; fn sum(x: str) -> i32 { len(x) }",
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod prices as rates;
+    fn main() {
+      let words = ["一", "two"];
+      let size: (str) => i32 = len;
+      println(words.map(len), words.map(rates::len));
+      {
+        use prices::{len, quote as sum};
+        let row = rates::Row { amount: 6 };
+        println(sum(row), row.sum(), [row].map(sum), [row].map(rates::Row::sum));
+        let labels = () => words.map(len);
+        let len = (s: str) => 42;
+        println(labels(), words.map(len), words.map(size));
+      };
+      println(words.map(len), [[3, 4], [5]].map(sum));
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "[1, 3] [8, 8]\n6 6 [106] [6]\n[8, 8] [42, 42] [1, 3]\n[1, 3] [7, 5]\n",
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"use prices::len; fn main() { let n = [b"go"].map(len); }"#,
+  );
+  fails(
+    root,
+    &["check", "."],
+    "no matching reference to `len` for (bytes) => _",
+  );
 }

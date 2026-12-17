@@ -1366,6 +1366,15 @@ fn selected_callbacks_keep_block_and_iteration_captures_after_collection() {
       api.goo_release(steps)
       api.goo_collect()
       assert.equal(api.goo_live(), 0)
+      const operations = api.prelude_steps(12000)
+      api.goo_collect()
+      for (let i = 0; i < 12000; i++) {
+        const count = i.toString(2).split("1").length - 1
+        assert.equal(api.compute(operations, i, i), i % 2 === 0 ? count : 32 - Math.clz32(i))
+      }
+      api.goo_release(operations)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
       "#,
     );
   }

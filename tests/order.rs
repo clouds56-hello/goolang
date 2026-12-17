@@ -2946,3 +2946,42 @@ fn inclusive_slices_and_edits_preserve_artifacts_under_reordering() {
     reversed.sources.reverse();
   }
 }
+
+#[test]
+fn prelude_adapters_keep_their_ids_under_reordering_and_dead_references() {
+  let build = |reverse, dead| {
+    let mut main = vec![
+      "fn width(s: str, f: (str) => i32 = len) -> i32 { f(s) }",
+      "fn total() -> i32 { rows().map(len).sum() + width(\"go\") }",
+      "use labels::rows;",
+      "fn main() { println(total(), labels::scores()); }",
+      "#[test] fn verify() { assert(total() == 5); assert(labels::scores() == [9, 9]); }",
+    ];
+    if dead {
+      main.push("fn earlier() -> (str) => i32 { len }");
+    }
+    let mut labels = [
+      "fn rows() -> [str] { [\"hi\", \"月\"] }",
+      "fn scores() -> [i32] { rows().map(len) }",
+      "fn len(s: str) -> i32 { 9 }",
+    ];
+    if reverse {
+      main.reverse();
+      labels.reverse();
+    }
+    let mut package = Package::single(main.join("\n"));
+    package.sources.push(Source {
+      path: "labels.goo".into(),
+      text: labels.join("\n"),
+    });
+    package
+  };
+  let baseline = artifacts(&build(false, false), &["verify"]);
+  for dead in [false, true] {
+    let mut package = build(true, dead);
+    for _ in 0..2 {
+      assert!(artifacts(&package, &["verify"]) == baseline);
+      package.sources.reverse();
+    }
+  }
+}

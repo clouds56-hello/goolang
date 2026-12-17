@@ -604,6 +604,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           | "to_bytes"
           | "round"
           | "divmod"
+          | "floor_div"
           | "pow"
       )
   }
@@ -662,6 +663,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         }
       }
       return Some(Ty::Int);
+    }
+    if name.value == "floor_div" {
+      let [rhs] = rest else { return None };
+      let rhs = self.expr(rhs, locals)?.scalar()?;
+      let op = Primitive::new(Operation::FloorDiv, source.scalar()?, Some(rhs));
+      return Some(op.result()?.into());
     }
     if name.value == "divmod" {
       let [divisor] = rest else { return None };
@@ -789,12 +796,14 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         .then(|| Ty::tuple(vec![Ty::Int, Ty::Int]));
     }
     let op = primitives::builtin(&name.value)?;
-    if op == Operation::EscapeAscii {
+    if matches!(op, Operation::Repr | Operation::EscapeAscii) {
       return Some(Ty::Str);
     }
     let binary_case = op.case_name().is_some() && op != Operation::CaseFold;
     let operand = match ty {
-      Ty::ByteArray | Ty::MemoryView if op == Operation::Ord || op.character_test().is_some() => {
+      Ty::ByteArray | Ty::MemoryView
+        if matches!(op, Operation::Ord | Operation::Decode) || op.character_test().is_some() =>
+      {
         goo_runtime::Kind::Bytes
       }
       Ty::ByteArray if binary_case => return Some(ty),
@@ -898,13 +907,26 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       };
       receiver = Some(ty);
     }
+    self.prelude_result(name, input, receiver, locals)
+  }
+
+  fn prelude_result(
+    &mut self,
+    name: &Ident,
+    input: Option<(&Expr, &[Expr])>,
+    receiver: Option<Ty>,
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
     if let Some(kind) = primitives::constructor(&name.value) {
       return Some(kind.into());
     }
     match name.value.as_str() {
-      "len" if count == 1 => return Some(Ty::I32),
+      "len" if matches!(input, Some((_, []))) => return Some(Ty::I32),
       "range" => return Some(Ty::Range),
       "bytearray" => return Some(Ty::ByteArray),
+      "print" | "println" => return Some(Ty::Unit),
+      "assert" if matches!(input, Some((_, []))) => return Some(Ty::Unit),
+      "tobytes" if matches!(input, Some((_, []))) => return Some(Ty::Bytes),
       "memoryview" => return Some(Ty::MemoryView),
       _ => {}
     }
@@ -934,6 +956,16 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           }
           _ => (),
         }
+      }
+      match (name.value.as_str(), &source, rest) {
+        ("insert", Ty::Dict(..), [_, _])
+        | ("add", Ty::Set(..), [_])
+        | ("remove", Ty::Set(..) | Ty::Dict(..), [_])
+          if !incomplete(&source) =>
+        {
+          return Some(source);
+        }
+        _ => {}
       }
       if matches!(name.value.as_str(), "append" | "extend") && rest.len() == 1 {
         return match source {

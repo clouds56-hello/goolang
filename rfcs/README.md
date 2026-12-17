@@ -129,4 +129,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0108](0108-ascii-display.md) | ASCII representations | Implemented |
 | [0109](0109-interpolation-labels.md) | Expression labels in interpolation | Implemented |
 | [0110](0110-inclusive-slices.md) | Inclusive slice bounds | Implemented |
-| [0111](0111-prelude-callbacks.md) | Prelude functions as callbacks | Proposed |
+| [0111](0111-prelude-callbacks.md) | Prelude functions as callbacks | Implemented |

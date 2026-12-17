@@ -1245,6 +1245,27 @@ The first line prints `Row C Row C`. Both direct calls choose the receiver metho
 - For `fn identity<T>(x: T) -> T`, use `items.map(identity)` or `let f: (int) => int = identity;`. You can always supply the type directly with `identity::<int>`.
 - Without context, `let sign = label;` is ambiguous. The compiler needs a single most specific signature that accepts the exact callback inputs and any known result. A stored function includes every parameter, even one with a default. Use a lambda to adapt the call, for example `rows.map(row => row.label())`. See [RFC 0105](../rfcs/0105-named-callbacks.md) for details.
 
+### Prelude callbacks
+
+Pass a built-in by name when the caller knows its inputs. For example, `lines.map(len)` passes one string to `len` each time.
+
+```rust
+fn main() {
+  let lines = ["12 7", "6 9 11"];
+  let parse: (str) => int = int;
+  let rows = lines.map(split).map(fields => fields.map(parse));
+  let totals = rows.map(sum);
+  println(totals, totals.fold(0n, max));
+  println(lines.map(len));
+}
+```
+
+The first line of output is `[19, 26] 26`. Each `sum` takes a list of integers, while `max` takes the running maximum and the next total. The second line is `[4, 6]`, the lengths of the original strings. The [transcript example](../examples/transcript.goo) uses `filter(bool)` to skip empty strings.
+
+A bare name follows lexical scope. A local or imported `sum` shadows the prelude function. To pass a receiver method, write `carts.map(Cart::sum)` or `carts.map(cart => cart.sum())`. Direct calls still prefer [receiver methods](#uniform-calls).
+
+Use a function type when saving the operation. For instance, `let parse: (str, i32) => int = int;` selects the two-argument form with a base. `let parse = int;` leaves the inputs unknown. To adapt a result, use a lambda such as `(word: str) => int(word.len())`. See [RFC 0111](../rfcs/0111-prelude-callbacks.md).
+
 ### Collection operations
 
 | Call | Behavior |

@@ -1,6 +1,6 @@
 # RFC 0111 · Prelude functions as callbacks
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Python scalars](0009-python-primitives.md), [Callback context](0046-callback-context.md), [Uniform calls](0083-uniform-calls.md), [Shared parameter types](0102-shared-parameter-types.md), [Named callbacks](0105-named-callbacks.md)
 
@@ -59,3 +59,9 @@ Run the guide and a program that processes multiple lines of text on both target
 ## Open questions
 
 A future proposal can address references to type-qualified built-ins and explicit type arguments.
+
+## Decision and evidence
+
+Use complete input types and resolve the name before checking the body. A [private function](../src/check/calls/prelude.rs) can use the existing prelude checker for all operations, including variable arities and traversals. This keeps the lexical choice independent of methods on the parameter types. The [result preview](../src/check/related/callbacks.rs) can supply an earlier `Option::None` with the result type of a later callback. A comparison with typed lambdas across 136 operations exposed missing evidence for cases such as `repr` on aggregates and `decode` on views. Both the preview and ordinary checks now agree on the tested signatures.
+
+The [execution cases](../tests/conformance/prelude_callbacks.rs) run the guide and exercise data conversions, effects, branches and generic calls. The [transcript](../examples/transcript.goo) gives `strip`, `bool`, `split`, `len` and `max` their signatures through collection operations. [Specialization tests](../tests/specialization.rs) cover errors, size limits and sharing. [Module tests](../tests/cli/modules.rs) and [order tests](../tests/order.rs) check lexical scope and reproducible builds. The [callback fixture](../tests/fixtures/callbacks.goo) retains 12,000 prelude references through garbage collection on both targets.

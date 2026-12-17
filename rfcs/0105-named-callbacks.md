@@ -55,6 +55,8 @@ Explicit wrappers cover more adaptations. They repeat the argument list and may 
 
 ## Compatibility
 
+[RFC 0111](0111-prelude-callbacks.md) applies the expected signature to bare prelude names.
+
 This extends the single-signature requirements for references in RFCs 0019, 0056 and 0058. Existing explicit choices and direct calls keep their meaning. No syntax, package lookup, host export or bytecode changes are required.
 
 ## Verification

@@ -30,7 +30,7 @@ impl Builder<'_, '_> {
     let resolved = if member {
       let input = self.input(first, None)?;
       if let Input::Value(base) = &input
-        && let Some(result) = self.member_call(base, prefix, name, written, expected, span)?
+        && let Some(result) = self.member_call(base, call, expected)?
       {
         return Ok(result);
       }

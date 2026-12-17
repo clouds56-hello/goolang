@@ -12,6 +12,7 @@ mod hex;
 mod integer_bytes;
 mod ordering;
 mod outcomes;
+mod prelude;
 mod projections;
 mod queries;
 mod ranges;
@@ -27,6 +28,7 @@ mod windows;
 pub(super) use uniform::Call;
 use uniform::{Lookup, Member, check_value_args};
 
+pub(super) use prelude::PreludeArguments;
 pub(super) use references::Reference;
 pub(super) use set_relations::SetRelation;
 pub(super) use targets::Targets;
@@ -144,6 +146,17 @@ impl Builder<'_, '_> {
         name
           .span
           .error("a local or constant cannot take type arguments"),
+      );
+    }
+    if !args.is_empty() && Self::builtin(&name.value) && self.env.overloads(name).is_none() {
+      return Err(
+        name
+          .span
+          .error(format!(
+            "prelude function `{}` cannot take type arguments as a value",
+            name.value
+          ))
+          .help("Give the bare name a function type or wrap the call in a lambda."),
       );
     }
     let (id, ty) = self

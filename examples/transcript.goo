@@ -1,0 +1,20 @@
+fn word_counts(lines: [str]) -> [i32] {
+  lines.map(strip).filter(bool).map(split).map(len)
+}
+
+fn main() {
+  let transcript = ["   First take  ", "", "Cut!", "One more time", "   "];
+  let counts = word_counts(transcript);
+  println("Words per line", ", ".join(counts.map(str)));
+  println(f"{counts.sum()} words, longest line {counts.fold(0, max)}");
+}
+
+#[test]
+fn ignore_silent_lines() {
+  assert(word_counts(["", "  ", "\t"]) == []);
+}
+
+#[test]
+fn count_words_between_spaces() {
+  assert(word_counts(["go\tnow", "  地球 月 火星", "ok"]) == [2, 3, 1]);
+}

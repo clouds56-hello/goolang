@@ -119,13 +119,7 @@ impl Builder<'_, '_> {
     call: &Call<'_>,
     expected: Option<&Ty>,
   ) -> Result<Input> {
-    let Call {
-      name,
-      prefix,
-      args,
-      span,
-      ..
-    } = *call;
+    let Call { name, span, .. } = *call;
     let Some((source, rest)) = call.split() else {
       return Err(span.error("expected 1 argument, found 0"));
     };
@@ -139,7 +133,7 @@ impl Builder<'_, '_> {
     };
     let expected_source = hint.as_ref().map_or(Hint::Value(None), |h| h.as_hint());
     let input = self.expr_at(source, expected_source, false)?;
-    if let Some(result) = self.member_call(&input, prefix, name, args, expected, span)? {
+    if let Some(result) = self.member_call(&input, call, expected)? {
       return Ok(Input::Value(result));
     }
     arity(span, 1 + rest.len(), 1)?;
