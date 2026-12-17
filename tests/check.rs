@@ -662,7 +662,7 @@ fn text_methods_diagnose_mixed_kinds_counts_and_limits() {
     ),
     (r#"let x: str = b"x".strip()"#, "expected str, found bytes"),
     (
-      r#"let x: bytearray = b"x".strip()"#,
+      r#"let raw = b"x"; let x: bytearray = raw.strip()"#,
       "expected bytearray, found bytes",
     ),
     (
@@ -3874,7 +3874,7 @@ fn padding_checks_receiver_width_fill_and_result_types() {
     ),
     ("ljust::<bytes>(b\"\", 3);", "does not take type arguments"),
     (
-      "let x: bytearray = b\"a\".rjust(3);",
+      "let raw = b\"a\"; let x: bytearray = raw.rjust(3);",
       "expected bytearray, found bytes",
     ),
     (
@@ -6496,4 +6496,89 @@ fn join_uses_saved_rows_and_private_buffers_for_chunks_and_windows() {
       ),
     ],
   );
+}
+
+#[test]
+fn binary_context_preserves_stored_inputs_and_other_result_types() {
+  for body in [
+    r#"let raw = b"goo"; let tag: bytearray = raw.upper();"#,
+    r#"let raw = b"goo"; let tag: bytearray = raw[..];"#,
+    r#"let raw = b"id=7"; let f: bytearray = raw.partition(b"=").2;"#,
+    r#"let raw = b"id=7"; let f: bytearray = raw.split(b"=")[1];"#,
+    r#"let fields = b"go!".split(); let tag: bytearray = fields[0];"#,
+    r#"let tag: bytearray = ({ let saved = b"abc"; saved }).strip();"#,
+    r#"let t: bytearray = b"abc".memoryview().upper();"#,
+    r#"let t: bytearray = b"abc".memoryview().partition(b"b").0;"#,
+    r#"let t: bytearray = bytes(b"abc").lower();"#,
+    r#"let t: bytearray = "abc".encode().strip();"#,
+  ] {
+    assert_body_error(body, "expected bytearray, found bytes");
+  }
+  for (body, diagnostic) in [
+    (
+      r#"let mut tag = b"abc".lower(); tag[0] = 88;"#,
+      "indexed assignment requires a bytearray, found bytes",
+    ),
+    (
+      r#"let tag: (bytearray, bytes, bytes) = b"hi".partition(b"i");"#,
+      "expected (bytearray, bytes, bytes), found (bytes, bytes, bytes)",
+    ),
+    (
+      r#"let parts: [bytearray | bytes] = b"x".rsplit();"#,
+      "expected [bytes | bytearray], found [bytes]",
+    ),
+    (
+      r#"let view = b"abc".memoryview(); let s: bytearray = view[1..];"#,
+      "expected bytearray, found memoryview",
+    ),
+    (
+      r#"let t: bytearray = b"abc".casefold();"#,
+      "requires str, found bytes",
+    ),
+    (
+      r#"let t: bytearray = b"abc".endswith(b"c");"#,
+      "expected bytearray, found bool",
+    ),
+    (
+      r#"let t: bytearray = b"abc".find(b"c");"#,
+      "expected bytearray, found i32",
+    ),
+    (
+      r#"let t: bytearray = "abc".upper();"#,
+      "expected bytearray, found str",
+    ),
+  ] {
+    assert_body_error(body, diagnostic);
+  }
+}
+
+#[test]
+fn binary_context_only_projects_the_result_of_a_selected_builtin() {
+  let source = |call: &str| {
+    format!(
+      r#"
+      fn split<T>(input: T) -> [T] {{ [input] }}
+      fn partition<T>(input: T) -> (T, T, T) {{ (input, input, input) }}
+      struct Record {{}}
+      impl Record {{
+        fn split<T>(self, v: T) -> [T] {{ [v] }}
+        fn partition<T>(self, x: T) -> (T, T, T) {{ (x, x, x) }}
+      }}
+      fn main() {{ let n: bytearray = {call}; }}
+      "#
+    )
+  };
+  for call in [
+    r#"b"ab".split()[0]"#,
+    r#"split(b"ab")[0]"#,
+    r#"b"ab".partition().1"#,
+    r#"partition(b"ab").0"#,
+    r#"Record{}.split(b"ab")[0]"#,
+    r#"partition(Record{}, b"ab").2"#,
+  ] {
+    let err = Package::single(source(call)).check().unwrap_err();
+    assert_eq!(err.message, "expected bytearray, found bytes", "{call}");
+  }
+  check(&source(r#"split::<bytearray>(b"ab")[0]"#));
+  check(&source(r#"b"ab".partition::<bytearray>().1"#));
 }

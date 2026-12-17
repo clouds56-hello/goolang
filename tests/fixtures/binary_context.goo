@@ -1,0 +1,31 @@
+pub fn clean(raw: memoryview) -> bytearray {
+  (b" " + raw + b" ").strip().upper()
+}
+
+pub fn fields(raw: memoryview) -> [bytearray] {
+  (b"id," + raw).rsplit(b",", 2)
+}
+
+pub fn header(raw: memoryview) -> (bytearray, bytearray, bytearray) {
+  partition(b"name=" + raw, b"=")
+}
+
+pub fn key(raw: memoryview) -> bytearray {
+  (b"id:" + raw).split(b":")[0].capitalize()
+}
+
+pub fn field(raw: memoryview) -> bytearray {
+  (b"id:" + raw).partition(b":").2[..]
+}
+
+type Read = () => (bytearray, memoryview, [bytearray]);
+
+pub fn save(raw: memoryview) -> Read {
+  let mut label: bytearray = (b"!" + raw).replace(b"!", b"+")[..].ljust(8, b".");
+  let before = label.memoryview();
+  label[0] = ord(b"-");
+  let parts: [bytearray] = split(b"id=" + raw, b"=");
+  () => (label, before, parts)
+}
+
+pub fn load(get: Read) -> (bytearray, memoryview, [bytearray]) { get() }

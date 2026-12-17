@@ -247,6 +247,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     matches!(self.expr(expr, Some(&Scope::new())), Some(Ty::List(_)))
   }
 
+  // Inspect the whole operand so that a call in a block tail or loop
+  // exit sees local bindings. Only the ordinary checker can change a
+  // literal's default kind or reject an incompatible stored value.
   pub(super) fn returns_bytes(&mut self, expr: &Expr) -> bool {
     matches!(self.receiver_in(expr, Some(&Scope::new())), Some(Ty::Bytes))
   }

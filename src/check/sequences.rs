@@ -78,10 +78,15 @@ impl Builder<'_, '_> {
     base: &Expr,
     start: Option<&Expr>,
     end: Option<&Expr>,
-    elem: Option<&Ty>,
+    expected: Option<&Ty>,
     span: Span,
   ) -> Result<Input> {
-    let input = self.input(base, elem)?;
+    let input =
+      if primitives::byte_array_hint(expected) && related::Preview::new(self).returns_bytes(base) {
+        Input::Value(self.expr(base, Some(&Ty::ByteArray))?)
+      } else {
+        self.input(base, context::iterable_element(expected, false))?
+      };
     let len = match &input {
       Input::Rows(rows) => rows.length,
       Input::Value(source) if source.ty.sequence_element().is_some() => {

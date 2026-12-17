@@ -12,6 +12,8 @@ pub(super) enum Column {
 
 /// Only a complete type can constrain an arbitrary expression. Partial
 /// hints reach callbacks, dictionaries, tuples and lists on result paths.
+/// A direct split index or partition field can also supply the shape of
+/// its container without constraining a user function of the same name.
 #[derive(Clone, Copy)]
 pub(super) enum Hint<'a> {
   Value(Option<&'a Ty>),

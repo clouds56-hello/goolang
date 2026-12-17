@@ -296,8 +296,9 @@ impl<'p> Builder<'p, '_> {
     if matches!(name.value.as_str(), "contains" | "count" | "index") {
       return self.search_call(call, expected).map(Input::Value);
     }
+    let array = !call.member && text::array_receiver(&name.value, hint.shape());
     if let Some((first, rest)) = call.split()
-      && (prefix.is_some() || call.member || name.value == "join")
+      && (prefix.is_some() || call.member || array)
     {
       // A constructor can supply context to the whole input, even a
       // nested call or block. Only evaluate it separately if a receiver
@@ -316,16 +317,12 @@ impl<'p> Builder<'p, '_> {
           )
           .map(Input::Value);
       }
-      let hint = match name.value.as_str() {
-        "range" => Some(&Ty::I32),
-        "join"
-          if !call.member
-            && primitives::byte_array_hint(expected)
-            && related::Preview::new(self).receiver(first) == Some(Ty::Bytes) =>
-        {
-          Some(&Ty::ByteArray)
-        }
-        _ => None,
+      let hint = if name.value == "range" {
+        Some(&Ty::I32)
+      } else if array && related::Preview::new(self).returns_bytes(first) {
+        Some(&Ty::ByteArray)
+      } else {
+        None
       };
       let input = self.expr(first, call.prelude_hint(hint))?;
       if let Some(result) = self.member_call(&input, prefix, name, args, expected, span)? {

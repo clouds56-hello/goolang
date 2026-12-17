@@ -229,6 +229,32 @@ On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(
 
 `b"goo"` defaults to `bytes`. For an editable buffer, use `let mut data: bytearray = b"goo";` and write `data[0] = 71;`. The annotation selects the buffer type and `mut` allows reassignment. A single matching union member can also supply the context, as in `let message: Option<bytearray> | None = Option::Some(b"goo");`. Use `bytearray(raw)` to copy an existing byte string. [Slice assignment](language.md#slice-assignment) can change the length. For example, `data[1..] = b"old";` turns `b"goo"` into `b"gold"`. An earlier `memoryview(data)` keeps the original bytes alive. The [sequence guide](language.md#ranges-slices-and-buffers) covers ranges, slices and views. The [collection guide](language.md#dictionaries-and-sets) covers `dict`, `set` and `frozenset`.
 
+### Transforming an editable literal
+
+A `bytearray` result type can reach a byte literal through a chain of operations. Here `strip` and `upper` both preserve the buffer type.
+
+```rust
+fn main() {
+  let mut tag: bytearray = b"  goo  ".strip().upper();
+  let saved = tag.memoryview();
+  tag[0] = ord(b"Z");
+  println(saved.decode(), tag.decode());
+
+  let words: [bytearray] = split(b"sun,sea", b",");
+  let first: bytearray = b"id=42".partition(b"=").0;
+  println(words[1].decode(), first.decode());
+}
+```
+
+```text
+GOO ZOO
+sea id
+```
+
+The view still reads `GOO` after the edit. The list type gives `split` an array input. All three fields from `partition` have the same type, so the annotation on `first` is enough to select that type. The same works for a direct index on a split, as in `let item: bytearray = b"tea milk".split()[1];`, or a slice such as `let item: bytearray = b"[tea]"[1..4];`.
+
+With `let raw = b"goo";`, `raw.upper()` returns `bytes`. Write `bytearray(raw).upper()` to edit a copy. If a result type allows either kind, as in `bytes | bytearray`, a fresh literal still defaults to `bytes`. Try the [kiosk example](../examples/kiosk.goo) or see [RFC 0101](../rfcs/0101-binary-result-context.md) for the complete list of operations.
+
 ### Adding one byte
 
 The prelude calls `append` and `with_byte` can supply the `bytearray` type for a literal. This lets you build an editable buffer directly from `b"goo"`.

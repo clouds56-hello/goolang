@@ -2187,3 +2187,92 @@ fn iterable_join_keeps_artifacts_across_calls_and_unrelated_files() {
     }
   }
 }
+
+#[test]
+fn binary_context_matches_explicit_arrays_in_both_call_forms_and_file_orders() {
+  let build = |dot: bool, explicit: bool, extra: bool| {
+    let raw = if explicit {
+      r#"bytearray(b"goo")"#
+    } else {
+      r#"b"goo""#
+    };
+    let mut code = String::from("fn show() {\n");
+    let methods = [
+      ("upper", ""),
+      ("lower", ""),
+      ("capitalize", ""),
+      ("title", ""),
+      ("swapcase", ""),
+      ("replace", r#"b"o", b"0""#),
+      ("removeprefix", r#"b"go""#),
+      ("removesuffix", r#"b"oo""#),
+      ("strip", ""),
+      ("lstrip", ""),
+      ("rstrip", ""),
+      ("ljust", r#"8, b".""#),
+      ("rjust", r#"8, b".""#),
+      ("center", r#"8, b".""#),
+      ("zfill", "8"),
+      ("expandtabs", "2"),
+      ("translate", "None"),
+      ("join", r#"[b"x", b"y"]"#),
+      ("split", r#"b"o""#),
+      ("rsplit", r#"b"o""#),
+      ("splitlines", "true"),
+      ("partition", r#"b"o""#),
+      ("rpartition", r#"b"o""#),
+      ("slice", ""),
+    ];
+    for (i, (name, args)) in methods.into_iter().enumerate() {
+      let call = match name {
+        "slice" => format!("{raw}[1..]"),
+        _ if dot => format!("{raw}.{name}({args})"),
+        _ if args.is_empty() => format!("{name}({raw})"),
+        _ => format!("{name}({raw}, {args})"),
+      };
+      let (ty, projection) = match name {
+        "split" | "rsplit" | "splitlines" => ("[bytearray]", "[0]"),
+        "partition" | "rpartition" => ("(bytearray, bytearray, bytearray)", ".0"),
+        _ => ("bytearray", ""),
+      };
+      code.push_str(&format!("  let v{i}: {ty} = {call}; println(v{i});\n"));
+      if !projection.is_empty() {
+        code.push_str(&format!(
+          "  let f{i}: bytearray = {call}{projection}; println(f{i});\n"
+        ));
+      }
+    }
+    code.push_str("}\nfn main() { show(); }\n#[test] fn labels() { show(); }\n");
+    let mut pkg = Package::single(code);
+    if extra {
+      pkg.sources.push(Source {
+        path: "tickets.goo".into(),
+        text: r#"
+          fn split(ticket: i32) -> str { "none" }
+          struct Ticket { upper: (str) => str }
+          impl Ticket {
+            fn split(self, places: [str]) -> i32 { places.len() }
+            fn partition(self) -> str { "unused" }
+          }
+        "#
+        .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false, true, false), &["labels"]);
+  for dot in [false, true] {
+    for explicit in [false, true] {
+      let mut pkg = build(dot, explicit, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, file) in artifacts(&pkg, &["labels"]).iter().enumerate() {
+          assert!(
+            file == &expected[i],
+            "artifact {i}, dot {dot}, explicit {explicit}"
+          );
+        }
+      }
+    }
+  }
+}

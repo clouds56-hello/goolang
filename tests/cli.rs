@@ -110,6 +110,11 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "kiosk.goo",
+    "EAST COUNTER\n- 07 TEA -> + 07 TEA\n- 08 SOUP\n",
+  );
+  both(
+    &root,
     "line_map",
     "R2  Quay → Museum → Hill\nHill → Museum → Quay\nR·2\nR2|open|East\n",
   );
@@ -608,6 +613,7 @@ fn library_and_rfc_tests() {
     ("history.goo", 2),
     ("invoice", 2),
     ("invoice/packages/billing", 1),
+    ("kiosk.goo", 2),
     ("labels.goo", 2),
     ("laps.goo", 2),
     ("leaderboard.goo", 2),
@@ -727,6 +733,7 @@ fn readme_and_language_guide_examples() {
     "493 0o755 0b111101101\n-0xff -255 35\n",
     "02 01 513\n85 ff -123\n10 2\n",
     "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",
+    "GOO ZOO\nsea id\n",
     "good Good food\n",
     "AB OK\n16706 20299\n03020100 ff\n",
     "[goo] [Goo]\n+---- Name goo\n",

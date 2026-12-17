@@ -2713,3 +2713,43 @@ assert view == b"XA"
 "#,
   );
 }
+
+#[test]
+fn byte_literal_transformations_return_editable_python_values() {
+  check_import(
+    include_str!("fixtures/binary_context.goo"),
+    r#"
+import gc
+
+owner = bytearray(b"[ ab,c ]")
+raw = memoryview(owner)[1:-1]
+clean = m.clean(raw)
+fields = m.fields(raw)
+header = m.header(raw)
+name, field = m.key(raw), m.field(raw)
+saved = m.save(raw)
+assert type(fields) is list and type(header) is tuple
+assert all(type(v) is bytearray for v in [clean, *fields, *header, name, field])
+assert owner == b"[ ab,c ]"
+owner[2] = 90
+gc.collect()
+assert clean == b"AB,C" and name == b"Id" and field == b" ab,c "
+assert fields == [b"id", b" ab", b"c "]
+assert header == (b"name", b"=", b" ab,c ")
+label, before, parts = m.load(saved)
+assert type(label) is bytearray and type(before) is memoryview and not before.readonly
+assert all(type(part) is bytearray for part in parts)
+assert label == b"- ab,c ." and before == b"+ ab,c ."
+assert before.obj is not label
+assert parts == [b"id", b" ab,c "]
+field[0] = parts[1][1] = label[2] = 88
+assert header[2] == b" ab,c " and raw == b" Zb,c " and before == b"+ ab,c ."
+for which in [b"", b"\0\xff", bytes(range(256))]:
+  view = memoryview(which)
+  assert m.clean(view) == which.strip().upper()
+  assert m.fields(view) == (b"id," + which).rsplit(b",", 2)
+  assert m.header(view) == (b"name=" + which).partition(b"=")
+  assert m.field(view) == which
+"#,
+  );
+}

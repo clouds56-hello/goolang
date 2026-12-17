@@ -4245,3 +4245,70 @@ fn iterable_join_copies_visible_wasm_bytes_and_traces_retained_results() {
     );
   }
 }
+
+#[test]
+fn byte_literal_transforms_keep_views_and_nested_wasm_arrays_alive() {
+  let module = binary(include_str!("fixtures/binary_context.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const memory = () => Buffer.from(e.memory.buffer)
+      const get = p => memory().readUInt32LE(p)
+      const data = p => memory().subarray(p + 4, p + 4 + get(p))
+      const raw = x => {
+        const src = Buffer.from(x)
+        const p = e.goo_alloc(4 + src.length)
+        memory().writeUInt32LE(src.length, p)
+        src.copy(memory(), p + 4)
+        return p
+      }
+      const input = (...xs) => {
+        const p = e.goo_alloc(4 * xs.length)
+        new Int32Array(e.memory.buffer, p, xs.length).set(xs)
+        return p
+      }
+      const read = p => data(p).toString("latin1")
+      const fields = p => Array.from({ length: get(p) }, (_, i) => read(get(p + 4 + i * 4)))
+      const owner = raw("[ ab,c ]")
+      const view = input(6, owner, 1, 0)
+      const upper = e.clean(view)
+      const row = e.fields(view)
+      const tag = e.header(view)
+      const name = e.key(view)
+      const part = e.field(view)
+      const saved = e.save(view)
+      assert.equal(read(owner), "[ ab,c ]")
+      memory()[owner + 6] = 90
+      e.goo_collect()
+      assert.equal(read(upper), "AB,C")
+      assert.deepEqual(fields(row), ["id", " ab", "c "])
+      assert.deepEqual([0, 4, 8].map(i => read(get(tag + i))), ["name", "=", " ab,c "])
+      assert.equal(read(name), "Id")
+      assert.equal(read(part), " ab,c ")
+      for (const p of [upper, row, tag, name, part]) e.goo_release(p)
+      e.goo_collect()
+      const retained = e.load(saved)
+      e.goo_release(saved)
+      e.goo_collect()
+      const label = get(retained)
+      const before = get(retained + 4)
+      const backing = get(before + 4)
+      assert.equal(read(label), "- ab,c .")
+      assert.notEqual(backing, label)
+      assert.equal(get(before), 8)
+      assert.equal(get(before + 8), 0)
+      assert.equal(get(before + 12), 0)
+      assert.equal(read(backing), "+ ab,c .")
+      assert.deepEqual(fields(get(retained + 8)), ["id", " ab,c "])
+      e.goo_release(retained)
+      e.goo_collect()
+      assert.equal(e.goo_live(), 0)
+      "#,
+    );
+  }
+}

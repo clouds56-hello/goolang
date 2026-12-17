@@ -38,6 +38,50 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
   })
 }
 
+fn parts_method(expr: &Expr) -> Option<TextMethod> {
+  let call = expr.value.call_site()?;
+  let name = match &call.callee.value {
+    ExprKind::Var(name) | ExprKind::Field(_, name) => name,
+    _ => return None,
+  };
+  use TextMethod::*;
+  match TextMethod::named(&name.value)? {
+    method @ (Split | RSplit | SplitLines | Partition | RPartition) => Some(method),
+    _ => None,
+  }
+}
+
+// A direct split or partition has one common field type. Forward
+// its shape until ordinary lookup has picked the built-in. A
+// shadowing function receives no extra context.
+pub(super) fn part_shape(expr: &Expr, expected: Option<&Ty>) -> Option<Ty> {
+  if !primitives::byte_array_hint(expected) {
+    return None;
+  }
+  result_type(parts_method(expr)?, &Ty::ByteArray)
+}
+
+// Only a result that distinguishes the two receiver kinds can
+// give a byte literal context. Splits and partitions wrap that kind.
+pub(super) fn array_receiver(name: &str, expected: Option<&Ty>) -> bool {
+  let Some(expected) = expected else {
+    return false;
+  };
+  let Some(method) = TextMethod::named(name) else {
+    return primitives::byte_array_hint(Some(expected))
+      && primitives::builtin(name)
+        .is_some_and(|op| op.case_name().is_some() && op != Operation::CaseFold);
+  };
+  if method.search() {
+    return false;
+  }
+  let array = result_type(method, &Ty::ByteArray).unwrap();
+  match expected {
+    Ty::Union(ts) => ts.contains(&array) && !ts.contains(&result_type(method, &Ty::Bytes).unwrap()),
+    ty => *ty == array,
+  }
+}
+
 impl Builder<'_, '_> {
   pub(super) fn text_method(
     &mut self,

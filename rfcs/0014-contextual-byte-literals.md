@@ -48,6 +48,8 @@ Inferring `bytearray` solely from `mut` would silently change existing programs 
 
 ## Compatibility
 
+[RFC 0100](0100-iterable-join.md) applies array context to a literal separator. [RFC 0101](0101-binary-result-context.md) extends the rule to binary transformations, splits, partitions and slices.
+
 [RFC 0096](0096-append-context.md) lets the prelude operations `append` and `with_byte` supply array context to a byte literal.
 
 [RFC 0094](0094-binary-operators.md) extends byte-array literal context through concatenation and repetition and permits a byte view on the right of `+` and `+=`.

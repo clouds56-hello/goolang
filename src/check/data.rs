@@ -295,8 +295,20 @@ impl Builder<'_, '_> {
     })
   }
 
-  pub(super) fn field(&mut self, base: &Expr, name: &Ident, types: &[Type]) -> Result<Value> {
-    let value = self.expr(base, None)?;
+  pub(super) fn field(
+    &mut self,
+    base: &Expr,
+    name: &Ident,
+    types: &[Type],
+    expected: Option<&Ty>,
+  ) -> Result<Value> {
+    let value = if let Some(shape @ Ty::Tuple(_)) = text::part_shape(base, expected)
+      && name.value.parse::<usize>().is_ok_and(|n| n < 3)
+    {
+      self.expr_at(base, Hint::Shape(&shape), false)?
+    } else {
+      self.expr(base, None)?
+    };
     self.select_member(value, name, MemberSite::Read(types))
   }
 

@@ -225,7 +225,14 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<Value> {
     let hint = expected.and_then(|ty| related::Preview::new(self).indexed_element(base, ty));
-    let value = match self.input(base, hint.as_ref())? {
+    let input = if hint.is_none()
+      && let Some(shape @ Ty::List(_)) = text::part_shape(base, expected)
+    {
+      Input::Value(self.expr_at(base, Hint::Shape(&shape), false)?)
+    } else {
+      self.input(base, hint.as_ref())?
+    };
+    let value = match input {
       Input::Rows(rows) => {
         let index = self.expr(index, Some(&Ty::I32))?;
         return self.row_at(rows, index.reg, ReadMode::Required);
@@ -359,17 +366,19 @@ impl Builder<'_, '_> {
 
   fn traversal_input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
     use ExprKind as E;
+    let list = elem.cloned().map(Ty::list);
     let result = match &expr.value {
       E::Call(..) | E::NamedCall(..) => {
-        let hint = elem
-          .cloned()
-          .map(Ty::list)
-          .or_else(|| self.shared_fields(expr));
+        let hint = list.or_else(|| self.shared_fields(expr));
         self.call_expr(expr, hint.as_ref().map_or(Hint::Value(None), Hint::data))?
       }
-      E::Slice(base, start, end) => {
-        self.slice(base, start.as_deref(), end.as_deref(), elem, expr.span)?
-      }
+      E::Slice(base, start, end) => self.slice(
+        base,
+        start.as_deref(),
+        end.as_deref(),
+        list.as_ref(),
+        expr.span,
+      )?,
       _ => unreachable!("only calls and slices can produce a direct traversal"),
     };
     if let Input::Value(value) = &result {

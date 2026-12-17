@@ -816,3 +816,6 @@ mod argument_context;
 
 #[path = "conformance/join.rs"]
 mod join;
+
+#[path = "conformance/binary_context.rs"]
+mod binary_context;

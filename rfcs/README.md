@@ -119,4 +119,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0098](0098-checked-octets.md) | Checked integer inputs for bytes | Implemented |
 | [0099](0099-argument-context.md) | Type context from later call arguments | Implemented |
 | [0100](0100-iterable-join.md) | Joining text and binary iterables | Implemented |
-| [0101](0101-binary-result-context.md) | Byte-array context for binary transformations | Proposed |
+| [0101](0101-binary-result-context.md) | Byte-array context for binary transformations | Implemented |

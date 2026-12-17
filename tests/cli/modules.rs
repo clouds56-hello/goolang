@@ -1494,3 +1494,69 @@ fn join_selects_the_receiver_then_lexical_helpers_then_the_builtin() {
     "bay|oak A-B\n7 7 17\n.3 +9\n1 2 7\nA:b bay+oak\n",
   );
 }
+
+#[test]
+fn binary_context_follows_methods_and_shadowing_imports() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"passes\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod labels as desk;
+    use labels::Ticket;
+
+    fn main() {
+      let t = Ticket { code: 23 };
+      let first: bytearray = b"go".upper();
+      println(first.decode(), b"go".split()[0].decode());
+      {
+        use labels::{upper, split};
+        println(upper(t), t.upper(), desk::upper(t));
+        println(upper(b"abc"), b"def".upper());
+        let field: bytearray = b"abc".split()[0];
+        println(field.decode(), split(b"def")[0].decode());
+      }
+      {
+        let upper = (b: bytearray) => b.len();
+        println(b" short ".strip().upper(), upper(t), t.upper());
+      }
+      let last: bytearray = upper(b"back");
+      let key: bytearray = b"id=23".partition(b"=").0.upper();
+      println(last.decode(), key.decode());
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/labels.goo",
+    r#"
+    struct Ticket { code: i32 }
+    impl Ticket {
+      fn upper(self) -> i32 { self.code }
+    }
+
+    multi fn upper(t: Ticket) -> i32 { 100 + t.code }
+    multi fn upper(tag: bytes) -> str { "label " + tag.decode() }
+    fn split(tag: bytearray) -> [bytearray] { [tag + b"!"] }
+    "#,
+  );
+  write(
+    root,
+    "src/noise.goo",
+    r#"
+    fn partition(a: bool) -> i32 { 0 }
+    fn upper(v: bytearray) -> bool { false }
+    struct Ticket { split: () => [bytes] }
+    impl Ticket {
+      fn upper(self, v: i32) -> i32 { 0 }
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "GO go\n23 23 123\nlabel abc label def\nabc! def!\n5 23 23\nBACK ID\n",
+  );
+}

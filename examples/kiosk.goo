@@ -1,0 +1,40 @@
+// The kitchen printer marks a waiting ticket with - and a ready one with +.
+fn tickets() -> [bytearray] {
+  b"  - 07 tea\r\n- 08 soup\r\n".strip().upper().splitlines()
+}
+
+fn ready(ticket: bytearray) -> bytearray {
+  let mut slip = ticket;
+  slip[0] = ord(b"+");
+  slip
+}
+
+fn main() {
+  let mut board = tickets();
+  let sent = board[0].memoryview();
+  board[0] = board[0].ready();
+
+  let counter: bytearray = b"counter=east".partition(b"=").2.upper();
+  println(counter.decode(), "COUNTER");
+  println(sent.decode(), "->", board[0].decode());
+  println(board[1].decode());
+}
+
+#[test]
+fn the_printer_keeps_the_original_ticket() {
+  let mut orders = tickets();
+  let sent = orders[0].memoryview();
+  orders[0] = ready(orders[0]);
+  assert(sent.decode() == "- 07 TEA");
+  assert(orders[0].decode() == "+ 07 TEA");
+  assert(orders[1].decode() == "- 08 SOUP");
+}
+
+#[test]
+fn correct_the_number_on_one_copy() {
+  let mut number: bytearray = b"ticket 7".split()[1].zfill(2);
+  let saved = number.memoryview();
+  number[1] = ord(b"8");
+  assert(saved.decode() == "07");
+  assert(number.decode() == "08");
+}
