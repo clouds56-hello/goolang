@@ -14,6 +14,7 @@ mod ranges;
 mod search;
 mod targets;
 mod uniform;
+mod values;
 mod windows;
 
 use uniform::{Call, Lookup, check_value_args};

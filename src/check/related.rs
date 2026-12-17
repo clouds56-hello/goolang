@@ -16,6 +16,12 @@ pub(super) use arguments::ArgumentHints;
 
 const EVIDENCE_LIMIT: usize = 65_536;
 
+pub(super) enum SearchContext {
+  Independent,
+  Element(Ty),
+  ResolveKey(Ty),
+}
+
 // A preview may follow an immutable union through a successful type
 // test. Preserve mutability when copying the visible lexical scope.
 pub(super) struct LocalType<'s> {
@@ -64,9 +70,22 @@ fn incomplete(ty: &Ty) -> bool {
   *ty == Ty::Never || *ty == UNRESOLVED || ty.parts().any(incomplete)
 }
 
+pub(super) fn usable_hint(ty: &Ty) -> bool {
+  !incomplete(ty)
+    && TypeSize::default().include(ty, Span::default()).is_ok()
+    && ty.validate(false, Span::default()).is_ok()
+}
+
 // Only fill missing positions. Ordinary checking handles any disagreement
 // between the evidence and the actual expressions, with their source spans.
 fn merge(left: &mut Ty, right: Ty) -> Option<()> {
+  fill(left, right, false)
+}
+
+// A search key can take context from each known field of its receiver.
+// For example, in zip([], [1n]).count(("a", 1)) the first field supplies
+// str and the second takes int. Peer literals still have to agree.
+fn fill(left: &mut Ty, right: Ty, prefer_left: bool) -> Option<()> {
   // A different branch cannot prove the type of an unexamined value.
   // Keep the surrounding collection shape available for dispatch.
   if *left == UNRESOLVED || right == UNRESOLVED {
@@ -80,6 +99,7 @@ fn merge(left: &mut Ty, right: Ty) -> Option<()> {
   if right == Ty::Never || *left == right {
     return Some(());
   }
+  let merge = |a: &mut Ty, b| fill(a, b, prefer_left);
   let (left, right) = match (left, right) {
     (Ty::List(a), Ty::List(b)) => return merge(a, *b),
     (Ty::Set(a, k), Ty::Set(b, l)) if *k == l => return merge(a, *b),
@@ -89,7 +109,7 @@ fn merge(left: &mut Ty, right: Ty) -> Option<()> {
     }
     (Ty::Enum(n, a), Ty::Enum(m, b)) | (Ty::Struct(n, a), Ty::Struct(m, b)) if *n == m => (a, b),
     (Ty::Tuple(a), Ty::Tuple(b)) => (a, b),
-    _ => return None,
+    _ => return prefer_left.then_some(()),
   };
   if left.len() != right.len() {
     return None;
@@ -146,6 +166,29 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     self.valid(ty)
   }
 
+  // Existing elements determine the comparison type. Only use the
+  // search value to fill an actual hole, e.g. zip([], xs).count(row).
+  pub(super) fn search_context(&mut self, source: &Expr, key: &Expr) -> SearchContext {
+    let locals = Scope::new();
+    let Some(Ty::List(mut item)) = self.expr(source, Some(&locals)) else {
+      return SearchContext::Independent;
+    };
+    if !incomplete(&item) {
+      return SearchContext::Independent;
+    }
+    let Some(ty) = self.expr(key, Some(&locals)) else {
+      // Only ordinary checking can select an overload or computed callback.
+      return SearchContext::ResolveKey(*item);
+    };
+    if fill(&mut item, ty, true).is_some()
+      && let Some(item) = self.valid(*item)
+    {
+      SearchContext::Element(item)
+    } else {
+      SearchContext::Independent
+    }
+  }
+
   // A nested scope borrows existing types and owns the bindings it
   // discovers. A sequence of lets extends one map in declaration order.
   fn nested_scope<'s>(&mut self, outer: &'s Scope<'_>) -> Option<Scope<'s>> {
@@ -169,12 +212,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   }
 
   fn valid(&self, ty: Ty) -> Option<Ty> {
-    if incomplete(&ty) {
-      return None;
-    }
-    TypeSize::default().include(&ty, Span::default()).ok()?;
-    ty.validate(false, Span::default()).ok()?;
-    Some(ty)
+    usable_hint(&ty).then_some(ty)
   }
 
   pub(super) fn related<T>(
@@ -315,11 +353,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .map(|(ty, _)| ty);
         Ty::dict(key, value.or_else(|| self.unknown_part())?)
       }
-      E::Comprehension(output, _) => match &**output {
-        Projection::List(_) => Ty::list(self.unknown_part()?),
-        Projection::Set(_) => Ty::set(self.unknown_part()?, false),
-        Projection::Dict(..) => Ty::dict(self.unknown_part()?, UNRESOLVED),
-      },
+      E::Comprehension(output, generators) => self.projection_type(output, generators, locals)?,
       E::Tuple(fields) => {
         let mut size = TypeSize::default();
         let mut types = Vec::new();
@@ -441,6 +475,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if let Some(method) = goo_runtime::TextMethod::named(&name.value) {
       if !method.arity().contains(&(1 + rest.len())) {
         return None;
+      }
+      if matches!(
+        method,
+        goo_runtime::TextMethod::Count | goo_runtime::TextMethod::Index
+      ) && matches!(source, Ty::List(_) | Ty::Range)
+      {
+        return Some(Ty::I32);
       }
       return text::result_type(method, &source);
     }

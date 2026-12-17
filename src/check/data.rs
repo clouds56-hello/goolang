@@ -224,6 +224,20 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn tuple(&mut self, items: &[Expr], expected: Option<&Ty>) -> Result<Value> {
+    self.tuple_from(items, |b, index, expr| {
+      let hint = match expected {
+        Some(Ty::Tuple(ts)) => ts.get(index),
+        _ => None,
+      };
+      b.expr(expr, hint)
+    })
+  }
+
+  pub(super) fn tuple_from(
+    &mut self,
+    items: &[Expr],
+    mut resolve: impl FnMut(&mut Self, usize, &Expr) -> Result<Value>,
+  ) -> Result<Value> {
     if items.is_empty() {
       return Ok(self.unit());
     }
@@ -231,11 +245,7 @@ impl Builder<'_, '_> {
     let mut types = vec![];
     let mut size = TypeSize::default();
     for (index, expr) in items.iter().enumerate() {
-      let hint = match expected {
-        Some(Ty::Tuple(ts)) => ts.get(index),
-        _ => None,
-      };
-      let field = self.expr(expr, hint)?;
+      let field = resolve(self, index, expr)?;
       fields.push(field.reg);
       size.include(&field.ty, expr.span)?;
       types.push(field.ty);

@@ -912,6 +912,7 @@ A nongeneric function with a single signature may be passed by name. A generic f
 | `len(xs)`, `get(xs, i)` | Length and safe lookup on sequences, including composed traversals |
 | `first(xs)`, `last(xs)` | An optional endpoint in iteration order |
 | `take(xs, n)`, `drop(xs, n)` | Keep or skip up to `n` leading items |
+| `xs.count(x)`, `xs.index(x)` | [Count equal items or require the first matching position](#counting-and-locating-equal-items) in a list, range or traversal, with optional bounds |
 | `s.find(p, start, end)`, `s.index(p)` | [Search text or bytes](primitives.md#search-within-part-of-the-input) with optional bounds. Binary searches also accept an integer octet. `find` returns `-1` on a miss and `index` fails |
 | `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix with optional bounds. Pass a [tuple of sequences](../rfcs/0053-search-patterns.md) to test several alternatives |
 | `s.replace(p, value, n)`, `s.strip()` | Replace the first `n` matches or trim whitespace. Omitting `n` replaces every match |
@@ -956,6 +957,26 @@ For a descending leaderboard use `players.sorted_by(p => p.score, true)`. The fi
 `map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
 
 Strings inside collections use double quotes. `println(["red", "blue"])` prints `["red", "blue"]`. Dictionaries preserve insertion order and sets print in ascending order. A range shows its bounds. A memory view shows the bytes in its window. A union supports display when all of its alternatives do. See [RFC 0013](../rfcs/0013-collection-display.md) for the collection rules.
+
+### Counting and locating equal items
+
+Use `count` to count visits to a stop and `index` to find where the bus returns. Both give an `i32` result.
+
+```rust
+fn main() {
+  let line = ["Pier", "Market", "Museum", "Market", "Pier"];
+  let first = line.index("Market");
+  let next = index(line, "Market", first + 1);
+  println(count(line, "Market"), first, next);
+  println(line.count("Pier", -2), range(10, 40, 5).index(25));
+}
+```
+
+This prints `2 1 3` and `1 3`. A search from position 2 finds the second market visit at position 3. A negative bound counts from the end. Both calls accept an optional start and an exclusive end. Use `i32` positions or `None` for either default. Bounds outside the list are clipped. A reversed or empty interval has no matches.
+
+An unsuccessful `count` returns zero. An unsuccessful `index` fails at runtime. For an optional result use `line.position(stop => stop == "Hill")`. Comparisons follow [value equality](#comparing-structured-values), including for a whole tuple or record. The value can supply a missing type in `[].count(3)`. On [text and binary data](primitives.md#search-within-part-of-the-input) the same names search for patterns. For example, `"aaaa".count("aa")` gives 2 and `["aaaa"].count("aa")` gives 0.
+
+Search a traversal directly to avoid saving its rows. In `range(10).reversed().step_by(2).index(5)`, the selected numbers are `9, 7, 5, 3, 1` and the answer is 2. A range can find a match without scanning its members, even after sampling or reversing. See the [bus stop example](../examples/stops.goo) and [RFC 0085](../rfcs/0085-value-search.md).
 
 ### Finding items
 

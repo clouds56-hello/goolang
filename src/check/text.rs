@@ -80,7 +80,10 @@ impl Builder<'_, '_> {
       let pattern = self.search_pattern(&mut op, &args[0])?;
       let mut operands = vec![receiver.reg, pattern];
       for (arg, default) in args[1..].iter().zip([0, i32::MAX]) {
-        operands.push(self.search_bound(arg, default)?);
+        let bound = self
+          .search_bound(arg)?
+          .unwrap_or_else(|| self.op(Op::Int(default)));
+        operands.push(bound);
       }
       // Unit contributes no alternatives. Still evaluate both bounds.
       return Ok(if op.pattern == TextPattern::Tuple(0) {
@@ -201,11 +204,11 @@ impl Builder<'_, '_> {
     Ok(value.reg)
   }
 
-  fn search_bound(&mut self, arg: &Expr, default: i32) -> Result<Reg> {
+  pub(super) fn search_bound(&mut self, arg: &Expr) -> Result<Option<Reg>> {
     let bound = self.expr(arg, None)?;
     match bound.ty {
-      Ty::I32 | Ty::Never => Ok(bound.reg),
-      Ty::NoneType => Ok(self.op(Op::Int(default))),
+      Ty::I32 | Ty::Never => Ok(Some(bound.reg)),
+      Ty::NoneType => Ok(None),
       ty => Err(arg.span.error(format!("expected i32 or None, found {ty}"))),
     }
   }

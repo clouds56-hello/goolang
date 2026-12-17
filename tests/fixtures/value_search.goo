@@ -1,0 +1,34 @@
+pub fn occurrences(xs: [i32], key: i32, lo: i32, hi: i32) -> i32 {
+  xs.count(key, lo, hi)
+}
+
+pub fn required(xs: [i32], key: i32, lo: i32, hi: i32) -> i32 {
+  index(xs, key, lo, hi)
+}
+
+pub fn progression(a: i32, b: i32, step: i32) -> range {
+  range(a, b, step)
+}
+
+pub fn locate(r: range, key: i32) -> i32 {
+  r.index(key)
+}
+
+pub fn sampled(r: range, step: i32, key: float) -> i32 {
+  r.reversed().step_by(step).count(key)
+}
+
+pub fn later(r: range, step: i32, key: i32) -> () => i32 {
+  () => r.reversed().step_by(step).index(key)
+}
+
+pub fn read(f: () => i32) -> i32 { f() }
+
+pub fn rows(n: i32) -> i32 {
+  let r = range(n);
+  zip(r, r.reversed()).count((n - 1, 0))
+}
+
+pub fn equal_floats(xs: [float], key: float) -> i32 {
+  xs.count(key)
+}

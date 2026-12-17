@@ -3305,3 +3305,59 @@ fn slice_assignment_preserves_host_buffers_and_traces_replaced_lists() {
     );
   }
 }
+
+#[test]
+fn value_search_keeps_positions_compact_and_captures_alive() {
+  let module = binary(include_str!("fixtures/value_search.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const wasm = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports
+      const max = 2147483647, min = -2147483648
+      const values = [2, 3, 0, 2, 1, 2]
+      const xs = api.goo_alloc(4 + 4 * values.length)
+      const view = new DataView(api.memory.buffer)
+      view.setInt32(xs, values.length, true)
+      values.forEach((item, i) => view.setInt32(xs + 4 + 4 * i, item, true))
+      const bounds = [min, -12, -6, -4, -1, 0, 1, 2, 3, 6, 7, 12, max]
+      for (const key of [-1, 0, 1, 2, 3]) {
+        for (const start of bounds) {
+          for (const end of bounds) {
+            const part = values.slice(start, end)
+            const hits = part.filter(x => x === key).length
+            assert.equal(api.occurrences(xs, key, start, end), hits)
+            if (hits) {
+              const lo = start < 0 ? Math.max(start + values.length, 0) : start
+              assert.equal(api.required(xs, key, start, end), lo + part.indexOf(key))
+            }
+          }
+        }
+      }
+      const bytes = api.memory.buffer.byteLength
+      const r = api.progression(min, max - 1, 2)
+      assert.equal(api.locate(r, max - 3), max - 1)
+      const later = api.later(r, 2, min)
+      for (const x of [-Infinity, NaN, 2.5, 2, -0, max - 3, 1e100]) {
+        assert.equal(api.sampled(r, 2, x), Number(x === 0 || x === max - 3))
+      }
+      api.goo_release(r)
+      api.goo_collect()
+      assert.equal(api.memory.buffer.byteLength - bytes < 1024 * 1024, true)
+      assert.equal(api.rows(200000), 1)
+      api.goo_collect()
+      assert.equal(api.read(later), 1073741823)
+      api.goo_release(later)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      assert.throws(() => api.required(xs, 2, 1, 3), WebAssembly.RuntimeError)
+      api.goo_reset()
+      assert.throws(() => api.locate(api.progression(0, max, 2), -1), WebAssembly.RuntimeError)
+      api.goo_reset()
+      "#,
+    );
+  }
+}

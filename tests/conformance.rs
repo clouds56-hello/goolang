@@ -777,3 +777,6 @@ mod shift_assignments;
 
 #[path = "conformance/slice_assignment.rs"]
 mod slice_assignment;
+
+#[path = "conformance/value_search.rs"]
+mod value_search;

@@ -120,6 +120,14 @@ impl Codegen<'_> {
             .unreachable()
             .end();
         }
+        Inst::RequirePosition(index) => {
+          w.local_get(*index)
+            .i32_const(0)
+            .i32_lt_s()
+            .if_(Empty)
+            .unreachable()
+            .end();
+        }
         Inst::Trap(_) => {
           w.unreachable();
         }

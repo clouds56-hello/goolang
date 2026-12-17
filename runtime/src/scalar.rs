@@ -597,6 +597,7 @@ opcodes!(Sequence {
   SpliceList,
   SpliceBytes,
   SpliceFromView,
+  RangePosition,
 });
 
 impl Sequence {

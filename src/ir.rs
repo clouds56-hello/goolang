@@ -47,6 +47,8 @@ pub enum Inst {
   Push(Reg, Reg),
   /// Require an index in [0, length) before projecting a logical row.
   CheckIndex(Reg, Reg),
+  /// Require a nonnegative result from a value search.
+  RequirePosition(Reg),
   Write(Reg),
   Trap(&'static str),
 }

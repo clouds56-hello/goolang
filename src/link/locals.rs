@@ -83,7 +83,9 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         }
       }
     }
-    Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) => visit(test),
+    Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) | Inst::RequirePosition(test) => {
+      visit(test)
+    }
     Inst::Push(a, b) | Inst::CheckIndex(a, b) => {
       visit(a);
       visit(b);

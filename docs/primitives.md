@@ -399,6 +399,8 @@ The first line is `3 4 茶|pear||plum`. The empty field stays in the list. The s
 | `s.partition(sep)`, `s.rpartition(sep)` | Return `(before, separator, after)` for the first or last occurrence |
 | `sep.join(parts)` | Place `sep` between the elements of a list. An empty list yields an empty sequence |
 
+Use [`count` and `index` on a list or range](language.md#counting-and-locating-equal-items) to search for one whole item. For example, `["pear", "pear"].count("pear")` gives 2 and `["pear"].count("ea")` gives 0.
+
 Use string patterns for text and binary patterns for binary sequences. `bytes`, `bytearray` and `memoryview` can be mixed as receiver and pattern. Results preserve the receiver type, including each field of a split. Methods on views yield `bytes` for sequence results. A binary join takes a list of one binary type. The original values remain unchanged.
 
 #### Search within part of the input

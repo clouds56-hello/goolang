@@ -83,6 +83,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Departures](examples/departures.goo) | `goo run examples/departures.goo` | Filter a train board by time and assigned platform using [condition chains](docs/language.md#condition-chains) |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
 | [Settings](examples/settings.goo) | `goo run examples/settings.goo` | Search settings in priority order, skipping blank values |
+| [Bus stops](examples/stops.goo) | `goo run examples/stops.goo` | [Count visits and locate each arrival](docs/language.md#counting-and-locating-equal-items) on a route with repeated stops |
 | [Tides](examples/tides.goo) | `goo run examples/tides.goo` | [Sample](docs/language.md#sampling-every-kth-item) hourly readings every three hours and keep the original times |
 | [History](examples/history.goo) | `goo run examples/history.goo` | Use [named arguments](docs/language.md#named-arguments) and [defaults](docs/language.md#default-parameters) to page through recent edits |
 | [Traffic](examples/traffic.goo) | `goo run examples/traffic.goo` | Check error flags and total fixed-width readings with arbitrary precision |

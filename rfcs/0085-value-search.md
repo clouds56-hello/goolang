@@ -1,6 +1,6 @@
 # RFC 0085 · Counting and locating equal items
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Ranges](0011-ranges-and-buffers.md), [Structural equality](0024-value-equality.md), [Direct queries](0036-direct-queries.md), [Iterable search](0042-iterable-search.md), [Search bounds](0052-search-bounds.md), [Sampling](0076-step-by.md), [Uniform calls](0083-uniform-calls.md)
 
@@ -62,4 +62,6 @@ Heterogeneous tuple search and additional predicate operations are separate desi
 
 ## Decision and evidence
 
-The proposed rules extend the sequence API while reusing comparison and scope decisions from earlier RFCs. Record execution and package checks here when the implementation is ready.
+Choose the same spellings for patterns and individual values. Use [Goolang equality](../src/check/equality.rs) for individual rows so a list of records or a shared NaN keeps the behavior of membership. The [checker](../src/check/calls/values.rs) resolves a computed key once when a list literal needs its type, then emits the receiver's instructions first. A range search works in source positions to avoid overflowing the difference between distant elements. The [test suite](../tests/conformance/value_search.rs) exercises large ranges, reversed Unicode traversals, closures, receiver priority and computed keys.
+
+A missing required match traps on Wasm and raises `ValueError` on CPython. The [Wasm tests](../tests/wasm.rs) and [CPython tests](../tests/python.rs) use the same [exported functions](../tests/fixtures/value_search.goo). Rust clients matching every IR variant should handle `Inst::RequirePosition` and `Sequence::RangePosition`. The [order tests](../tests/order.rs) compare application and test binaries for both call forms with imports, unused sibling names and file permutations. An independent model compared 200,704 counts and 25,619 successful position queries across 49 sequence expressions on five hosts.

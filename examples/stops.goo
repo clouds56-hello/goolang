@@ -1,0 +1,36 @@
+fn main() {
+  let line = ["Pier", "Market", "Museum", "Market", "Pier"];
+  for name in ["Market", "Museum", "Hill"] {
+    let times = line.visits(name).map(clock);
+    let board = if times.len() == 0 { "no service" } else { ", ".join(times) };
+    println(f"{name}  {board}");
+  }
+}
+
+// The bus leaves at 08:00 and takes five minutes between stops.
+fn visits(line: [str], name: str) -> [i32] {
+  let mut start = 0;
+  let times = range(480, 480 + line.len() * 5, 5);
+  [{
+    let next = line.index(name, start);
+    start = next + 1;
+    times[next]
+  } for _ in range(count(line, name))]
+}
+
+fn clock(minutes: i32) -> str {
+  f"{minutes / 60:02}:{minutes % 60:02}"
+}
+
+#[test]
+fn repeated_stops_keep_their_original_times() {
+  let line = ["Pier", "Pier", "Bay", "Pier"];
+  assert(visits(line, "Pier") == [480, 485, 495]);
+  assert(visits(line, "Bay").map(clock) == ["08:10"]);
+}
+
+#[test]
+fn missing_stops_have_no_visits() {
+  assert(visits([], "Bay") == []);
+  assert(["Pier"].visits("Bay") == []);
+}

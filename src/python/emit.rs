@@ -136,6 +136,9 @@ impl Builder {
           self.asm.op(PopTop, 0);
         }
         Inst::CheckIndex(index, len) => self.check_index(*index, Some(*len)),
+        Inst::RequirePosition(index) => {
+          self.check_position(*index, None, "$ValueError", "item not found in sequence");
+        }
         Inst::Trap(message) => self.raise("$AssertionError", message),
       }
     }
@@ -320,6 +323,10 @@ impl Builder {
   }
 
   fn check_index(&mut self, index: Reg, length: Option<Reg>) {
+    self.check_position(index, length, "$IndexError", "index out of bounds");
+  }
+
+  fn check_position(&mut self, index: Reg, length: Option<Reg>, error: &str, message: &str) {
     let invalid = self.asm.label();
     if let Some(length) = length {
       self.pair(index, length);
@@ -332,7 +339,7 @@ impl Builder {
     let valid = self.asm.label();
     self.asm.jump(PopJumpIfFalse, valid);
     self.asm.mark(invalid);
-    self.raise("$IndexError", "index out of bounds");
+    self.raise(error, message);
     self.asm.mark(valid);
   }
 
@@ -425,13 +432,30 @@ impl Builder {
         self.load(dest);
       }
       RangeIndex | ViewIndex => self.index(source, args[1]),
-      RangeContains => {
+      RangeContains | RangePosition => {
         self.callable(|f| {
           f.load(source);
           f.attr("__contains__");
         });
         self.load(args[1]);
         self.asm.op(Call, 1);
+        if op == RangePosition {
+          // Both native operations receive a plain integer. An absent
+          // item must also be usable by a nonthrowing count query.
+          let missing = self.asm.label();
+          let done = self.asm.label();
+          self.asm.jump(PopJumpIfFalse, missing);
+          self.callable(|f| {
+            f.load(source);
+            f.attr("index");
+          });
+          self.load(args[1]);
+          self.asm.op(Call, 1);
+          self.asm.jump(JumpForward, done);
+          self.asm.mark(missing);
+          self.int(-1);
+          self.asm.mark(done);
+        }
       }
       RangeEqual => {
         self.pair(source, args[1]);

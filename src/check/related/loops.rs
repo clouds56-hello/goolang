@@ -283,6 +283,34 @@ impl Preview<'_, '_, '_> {
     }
   }
 
+  // Each generator sees earlier rows and successful guards. In a
+  // lookup, preserve the outer collection if an output is still opaque.
+  pub(super) fn projection_type(
+    &mut self,
+    output: &Projection,
+    generators: &[Generator],
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    let mut visible = locals.and_then(|scope| self.nested_scope(scope));
+    for generator in generators {
+      self.remaining = self.remaining.checked_sub(1 + generator.guards.len())?;
+      self.add_iteration(&generator.iteration, &mut visible);
+      for test in &generator.guards {
+        self.add_test(test, &mut visible);
+      }
+    }
+    let mut item = |expr| {
+      self
+        .expr(expr, visible.as_ref())
+        .or_else(|| self.unknown_part())
+    };
+    Some(match output {
+      Projection::List(value) => Ty::list(item(value)?),
+      Projection::Set(value) => Ty::set(item(value)?, false),
+      Projection::Dict(key, value) => Ty::dict(item(key)?, item(value)?),
+    })
+  }
+
   fn exit_comprehension(
     &mut self,
     output: &Projection,

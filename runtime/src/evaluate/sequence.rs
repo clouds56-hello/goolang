@@ -149,10 +149,19 @@ pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32, d: u32) -> Option<u
     Stop => load(a + 8),
     Step => load(a + 12),
     RangeIndex if b < len => load(a + 4).wrapping_add(b.wrapping_mul(load(a + 12))),
-    RangeContains => {
+    RangeContains | RangePosition => {
+      // The two ends of a progression may be more than i32::MAX apart.
+      // Its length fits i32, so -1 always denotes a missing position.
       let delta = i64::from(b as i32) - i64::from(load(a + 4) as i32);
       let step = i64::from(load(a + 12) as i32);
-      u32::from(step != 0 && delta % step == 0 && (0..i64::from(len)).contains(&(delta / step)))
+      let found = step != 0 && delta % step == 0 && (0..i64::from(len)).contains(&(delta / step));
+      if op == RangeContains {
+        u32::from(found)
+      } else if found {
+        (delta / step) as u32
+      } else {
+        u32::MAX
+      }
     }
     RangeEqual => u32::from(
       len == load(b)

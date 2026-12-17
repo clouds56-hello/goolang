@@ -2402,7 +2402,10 @@ fn search_bounds_and_replacement_counts_are_typed() {
       "b\"a\".index(\"a\");",
       "expected bytes, bytearray or memoryview",
     ),
-    ("1.index(\"x\");", "requires text or a binary sequence"),
+    (
+      "1.index(\"x\");",
+      "requires a list, range, text or binary sequence",
+    ),
     ("index();", "expects 2 to 4 arguments"),
     (
       "\"x\".rindex(\"x\", 0, None, true);",
@@ -5202,5 +5205,63 @@ fn an_unrelated_method_preserves_only_the_needed_type_parameters() {
       err.message.contains("expected bytearray, found i32"),
       "{err:?}"
     );
+  }
+}
+
+#[test]
+fn value_search_requires_comparable_elements_and_positional_bounds() {
+  for (body, message) in [
+    ("[1].count();", "expects 2 to 4 arguments"),
+    ("[].index();", "expects 2 to 4 arguments"),
+    ("count([1], 1, 0, 1, 2);", "expects 2 to 4 arguments"),
+    (
+      "[3].index(3, start: 0);",
+      "named arguments require a declared function",
+    ),
+    (
+      "range(3).count(1, false);",
+      "expected i32 or None, found bool",
+    ),
+    ("[1].count(1, None, 9n);", "expected i32 or None, found int"),
+    (r#"["bay"].count(4);"#, "str and i32"),
+    ("range(4).index(true);", "cannot compare i32 and bool"),
+    (
+      "let v: str | bool = true; range(2).count(v);",
+      "cannot compare i32 and",
+    ),
+    (
+      "let xs: [[i32]] = []; xs.index([false]);",
+      "expected i32, found bool",
+    ),
+    (
+      "let f = (x: i32) => x; [f].count(f);",
+      "invalid operands for Eq",
+    ),
+    (
+      "let xs: [() => i32] = []; xs.index(() => 1);",
+      "invalid operands for Eq",
+    ),
+    ("[].count([]);", "cannot infer the element type"),
+    ("zip([], [true]).count((3, 4));", "expected bool, found i32"),
+    ("let n: bool = [3].count(3);", "expected bool, found i32"),
+    ("let n: int = range(3).index(0);", "expected int, found i32"),
+    (
+      "{1: 2}.count(1);",
+      "requires a list, range, text or binary sequence",
+    ),
+    (
+      "{1,}.index(1);",
+      "requires a list, range, text or binary sequence",
+    ),
+    (
+      "let count = 1; [1].count(1);",
+      "cannot call a value of type i32",
+    ),
+    (
+      "let index = 1; index(range(4), 2);",
+      "cannot call a value of type i32",
+    ),
+  ] {
+    assert_body_error(body, message);
   }
 }

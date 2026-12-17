@@ -110,6 +110,11 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "stops.goo",
+    "Market  08:05, 08:15\nMuseum  08:10\nHill  no service\n",
+  );
+  both(
+    &root,
     "revisions.goo",
     "tea and toast, please.\ntea, please.\n茶, please.\n",
   );
@@ -567,6 +572,7 @@ fn library_and_rfc_tests() {
     ("sequences.goo", 2),
     ("settings.goo", 2),
     ("stamps.goo", 2),
+    ("stops.goo", 2),
     ("tally.goo", 2),
     ("tides.goo", 2),
     ("traffic.goo", 2),
@@ -629,6 +635,7 @@ fn readme_and_language_guide_examples() {
     "7 10\n",
     "10 10\n11 11\n",
     "12 true\n",
+    "2 1 3\n1 3\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",
     "Option::Some([3, 5, 3])\nOption::None\nOption::Some(11)\nOption::Some([0, 2])\n",
     "Ticket { title: \"梨\", count: 3 }\nfirst = Option::Some(Ticket { title: \"梨\", count: 3 })\nOption::None\n",

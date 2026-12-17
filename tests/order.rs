@@ -905,3 +905,61 @@ fn unreachable_declarations_cannot_renumber_live_helpers() {
     }
   }
 }
+
+#[test]
+fn value_search_respects_imports_and_call_spelling_in_every_format() {
+  let build = |body: &str, other: &str| {
+    let mut pkg = Package::single(format!(
+      r#"
+      use timetable::count as minutes;
+      fn main() {{ println(board()); }}
+      fn board() -> (i32, i32, i32, i32) {{
+        let xs = ["A", "B", "A"];
+        let times = range(10, 40, 5);
+        {body}
+      }}
+      #[test] fn arrivals() {{ assert(board() == (2, 10, 1, 1)); }}
+      "#
+    ));
+    for (path, text) in [
+      ("nearby.goo", other),
+      (
+        "timetable.goo",
+        "fn count(n: i32, step: i32 = 5) -> i32 { n * step }",
+      ),
+    ] {
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let direct = r#"
+    (count(xs, "A"), minutes(index(xs, "A", 1)),
+      index(times.reversed().step_by(2), 25), count(zip(xs, times), ("A", 20)))
+  "#;
+  let dot = r#"
+    (xs.count("A"), xs.index("A", 1).minutes(),
+      times.reversed().step_by(2).index(25), xs.zip(times).count(("A", 20)))
+  "#;
+  let other = r#"
+    use timetable::count;
+    struct Point {}
+    impl Point {
+      fn count(self) -> i32 { 99 }
+      fn index(self) -> i32 { 100 }
+    }
+    fn index(s: str, x: str) -> i32 { count(8) }
+  "#;
+  let expected = artifacts(&build(direct, ""), &["arrivals"]);
+  for body in [direct, dot] {
+    let mut pkg = build(body, other);
+    for _ in 0..3 {
+      pkg.sources.rotate_left(1);
+      for (i, file) in artifacts(&pkg, &["arrivals"]).iter().enumerate() {
+        assert!(file == &expected[i], "search changed artifact {i}");
+      }
+    }
+  }
+}

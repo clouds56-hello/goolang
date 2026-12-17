@@ -103,4 +103,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0082](0082-file-modules.md) | File modules and lexical imports | Implemented |
 | [0083](0083-uniform-calls.md) | Uniform calls and lexical lookup | Implemented |
 | [0084](0084-slice-assignment.md) | Slice assignment on lists and byte arrays | Implemented |
-| [0085](0085-value-search.md) | Counting and locating equal items | Proposed |
+| [0085](0085-value-search.md) | Counting and locating equal items | Implemented |

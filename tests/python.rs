@@ -2078,3 +2078,52 @@ for i, f in enumerate(held):
 "#,
   );
 }
+
+#[test]
+fn value_search_matches_native_positions_and_uses_language_equality() {
+  check_import(
+    include_str!("fixtures/value_search.goo"),
+    r#"
+import gc
+
+limits = [-2**31, -12, -6, -4, -1, 0, 1, 2, 3, 6, 7, 12, 2**31 - 1]
+for xs in [[], [2], [2, 3, 0, 2, 1, 2]]:
+  before = xs.copy()
+  for key in [-1, 0, 1, 2, 3]:
+    for start in limits:
+      for end in limits:
+        hits = m.occurrences(xs, key, start, end)
+        assert type(hits) is int and hits == xs[start:end].count(key)
+        if hits:
+          pos = m.required(xs, key, start, end)
+          assert type(pos) is int and pos == xs.index(key, start, end)
+        else:
+          try:
+            m.required(xs, key, start, end)
+          except ValueError:
+            pass
+          else:
+            raise AssertionError((xs, key, start, end))
+  assert xs == before
+r = m.progression(-(2**31), 2**31 - 2, 2)
+assert type(r) is range
+for x in [r[0], r[2], r[-1]]:
+  assert m.locate(r, x) == r.index(x)
+try:
+  m.locate(r, 1)
+except ValueError:
+  pass
+else:
+  raise AssertionError("a range miss must fail")
+later = m.later(r, 2, r[0])
+for x in [float("-inf"), float("nan"), 2.5, 2.0, -0.0, float(r[-1]), 1e100]:
+  assert m.sampled(r, 2, x) == int(x.is_integer() and int(x) in r[::-2])
+del r
+gc.collect()
+assert m.rows(30000) == 1 and m.read(later) == 1073741823
+nan = float("nan")
+assert m.equal_floats([nan, nan], nan) == 0
+assert m.equal_floats([0.0, -0.0], 0.0) == 2
+"#,
+  );
+}

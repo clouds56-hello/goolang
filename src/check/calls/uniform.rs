@@ -21,7 +21,7 @@ pub(super) struct Call<'e> {
 }
 
 impl<'e> Call<'e> {
-  fn split(&self) -> Option<(&'e Expr, &'e [Expr])> {
+  pub(super) fn split(&self) -> Option<(&'e Expr, &'e [Expr])> {
     self
       .prefix
       .map(|base| (base, self.args))
@@ -62,7 +62,13 @@ impl Builder<'_, '_> {
   // An unrelated method must not take away a formal's literal context.
   // Reserve ambiguous expressions for ordinary checking. In particular,
   // overload selection can be more precise than a result preview.
-  fn may_have_member(&self, base: &Expr, name: &Ident, lookup: Lookup, field: bool) -> bool {
+  pub(super) fn may_have_member(
+    &self,
+    base: &Expr,
+    name: &Ident,
+    lookup: Lookup,
+    field: bool,
+  ) -> bool {
     use ExprKind as E;
     let field = field && self.env.has_callable_field(name);
     if !field && !self.env.has_method(name) {
@@ -254,6 +260,10 @@ impl Builder<'_, '_> {
     }
     if Self::query_arity(&name.value).is_some() {
       return self.query_call(name, prefix, args, expected, span);
+    }
+    use goo_runtime::TextMethod;
+    if let Some(method @ (TextMethod::Count | TextMethod::Index)) = TextMethod::named(&name.value) {
+      return self.search_call(call, method, expected).map(Input::Value);
     }
     if let Some((first, rest)) = call.split()
       && (prefix.is_some() || self.env.has_method(name))
