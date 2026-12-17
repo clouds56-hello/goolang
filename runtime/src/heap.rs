@@ -242,6 +242,37 @@ pub(crate) fn traced(mut words: Vec<u32>, children: Vec<(usize, [u32; 2])>) -> u
 }
 
 #[cfg(feature = "primitives")]
+pub(crate) fn text_map(
+  entries: Vec<(char, Option<char>)>,
+  order: impl Iterator<Item = u32>,
+) -> u32 {
+  // Keep the value strings, pairs and indexed dictionary in one
+  // allocation batch. A scalar needs at most two words with its length.
+  HEAP.with_borrow_mut(|h| {
+    let count = entries.len();
+    if h.bytes.saturating_add((1 + count * 6) * 4) > h.threshold {
+      h.collect();
+    }
+    let mut data = Vec::with_capacity(1 + count * 2);
+    data.push(count as u32);
+    let mut empty = None;
+    for (key, replacement) in entries {
+      let value = match replacement {
+        Some(c) => h.register(
+          buffer_words(c.encode_utf8(&mut [0; 4]).as_bytes()),
+          false,
+          0,
+        ),
+        None => *empty.get_or_insert_with(|| h.register(vec![0], false, 0)),
+      };
+      data.push(h.register(vec![key as u32, value], true, 0));
+    }
+    data.extend(order);
+    h.register(data, true, 0)
+  })
+}
+
+#[cfg(feature = "primitives")]
 fn buffer_words(bytes: &[u8]) -> Vec<u32> {
   let mut words = Vec::with_capacity(1 + bytes.len().div_ceil(4));
   words.push(bytes.len() as u32);

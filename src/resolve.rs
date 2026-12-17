@@ -44,6 +44,8 @@ pub(crate) enum BuiltinMember {
   BytesFromHex,
   ArrayFromHex,
   IntFromBytes,
+  TextMap,
+  ByteMap,
 }
 
 impl BuiltinMember {
@@ -53,13 +55,16 @@ impl BuiltinMember {
       Self::BytesFromHex => Ty::Bytes,
       Self::ArrayFromHex => Ty::ByteArray,
       Self::IntFromBytes => Ty::Int,
+      Self::TextMap => Ty::dict(Ty::I32, Ty::Str),
+      Self::ByteMap => Ty::Bytes,
     }
   }
 
   pub(crate) fn accepts(self, count: usize) -> bool {
     match self {
       Self::FloatFromHex | Self::BytesFromHex | Self::ArrayFromHex => count == 1,
-      Self::IntFromBytes => (1..=3).contains(&count),
+      Self::IntFromBytes | Self::TextMap => (1..=3).contains(&count),
+      Self::ByteMap => count == 2,
     }
   }
 }
@@ -614,6 +619,8 @@ impl Environment<'_> {
       ("fromhex", Ty::Bytes) => Some(BuiltinMember::BytesFromHex),
       ("fromhex", Ty::ByteArray) => Some(BuiltinMember::ArrayFromHex),
       ("from_bytes", Ty::Int) => Some(BuiltinMember::IntFromBytes),
+      ("maketrans", Ty::Str) => Some(BuiltinMember::TextMap),
+      ("maketrans", Ty::Bytes | Ty::ByteArray) => Some(BuiltinMember::ByteMap),
       _ => None,
     }
   }

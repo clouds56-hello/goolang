@@ -930,6 +930,7 @@ A nongeneric function with a single signature may be passed by name. A generic f
 | `s.find(p, start, end)`, `s.index(p)` | [Search text or bytes](primitives.md#search-within-part-of-the-input) with optional bounds. Binary searches also accept an integer octet. `find` returns `-1` on a miss and `index` fails |
 | `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix with optional bounds. Pass a [tuple of sequences](../rfcs/0053-search-patterns.md) to test several alternatives |
 | `s.replace(p, value, n)`, `s.strip()` | Replace the first `n` matches or trim whitespace. Omitting `n` replaces every match |
+| `s.translate(table)` | [Replace or delete characters or bytes](primitives.md#translation-tables) once per input element. Binary data accepts an optional deletion list |
 | `s.split(sep, n)`, `s.rsplit(sep, n)` | Make up to `n` cuts from the left or right for a nonnegative limit |
 | `s.partition(sep)`, `s.rpartition(sep)` | Destructure the first or last match as `(before, marker, after)`. The marker is empty on a miss |
 | `s.splitlines()`, `sep.join(parts)` | Read lines or combine a list with a separator. `splitlines(true)` preserves each line ending |

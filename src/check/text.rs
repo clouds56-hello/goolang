@@ -4,6 +4,8 @@
 use super::*;
 use goo_runtime::{MAX_SCALAR_BYTES, MAX_SPLIT_PARTS, Text, TextMethod, TextPattern, TextSource};
 
+mod translation;
+
 pub(super) fn source(ty: &Ty) -> Option<TextSource> {
   match ty {
     Ty::Str => Some(TextSource::Str),
@@ -22,7 +24,7 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
   let field = match source {
     Ty::Str | Ty::Bytes | Ty::ByteArray => source.clone(),
     Ty::MemoryView => Ty::Bytes,
-    Ty::Never if method.takes_width() => Ty::Never,
+    Ty::Never if method.takes_width() || method == Translate => Ty::Never,
     _ => return None,
   };
   Some(match method {
@@ -31,7 +33,7 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
     Split | RSplit | SplitLines => Ty::list(field),
     Partition | RPartition => Ty::tuple(vec![field; 3]),
     Replace | RemovePrefix | RemoveSuffix | Strip | LStrip | RStrip | Join | LJust | RJust
-    | Center | ZFill | ExpandTabs => field,
+    | Center | ZFill | ExpandTabs | Translate => field,
   })
 }
 
@@ -57,6 +59,9 @@ impl Builder<'_, '_> {
         receiver.ty
       ))
     })?;
+    if method == Translate {
+      return self.translate(receiver, args, ty, span);
+    }
     let receiver = if receiver.ty == Ty::MemoryView && !method.search() {
       self.freeze(receiver)
     } else {

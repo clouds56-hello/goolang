@@ -1,0 +1,40 @@
+pub fn text_map(from: str, to: str, delete: str) -> dict<i32, str> {
+  str::maketrans(from, to, delete)
+}
+
+pub fn named(mapping: dict<str, str>) -> dict<i32, str> {
+  str::maketrans(mapping)
+}
+
+pub fn lookup(table: dict<i32, str>, key: i32) -> str { table[key] }
+
+pub fn apply(text: str, table: dict<i32, str>) -> str {
+  text.translate(table)
+}
+
+pub fn save(from: str, to: str) -> (str) => str {
+  let table = str::maketrans(from, to);
+  s => s.translate(table)
+}
+
+pub fn read(f: (str) => str, s: str) -> str { f(s) }
+
+pub fn binary_map(from: bytes, to: bytes) -> bytes {
+  bytearray::maketrans(from, to)
+}
+
+pub fn raw(data: bytes, table: bytes, delete: bytes) -> bytes {
+  translate(data, table, delete)
+}
+
+pub fn array(data: bytearray, table: bytes, delete: bytearray) -> bytearray {
+  data.translate(table, delete)
+}
+
+pub fn visible(data: memoryview, table: memoryview, delete: memoryview) -> bytes {
+  data.translate(table, delete)
+}
+
+pub fn strip(data: memoryview, delete: bytes) -> bytes {
+  data.translate(None, delete)
+}

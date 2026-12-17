@@ -108,6 +108,7 @@ fn create_check_build_run_and_inspect() {
 fn bundled_programs() {
   let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
   both(&root, "hello.goo", "Hello, Goolang!\n");
+  both(&root, "labels.goo", "Zuerich/Cafe\nHauptstrasse/Tor-West\n");
   both(
     &root,
     "stops.goo",
@@ -554,6 +555,7 @@ fn library_and_rfc_tests() {
     ("history.goo", 2),
     ("invoice", 2),
     ("invoice/packages/billing", 1),
+    ("labels.goo", 2),
     ("laps.goo", 2),
     ("leaderboard.goo", 2),
     ("legs.goo", 2),
@@ -662,6 +664,7 @@ fn readme_and_language_guide_examples() {
     "[\"tower_2\", \"茶\", \"é\", \"class\"]\ntrue\n",
     "Tea... 005 -009\n-茶-- --ab-\nb'007' 41000000\n",
     "A   Qty Item\n12  3   Tea\nxy\n782020ff 5a09ff\n",
+    "abss\nmoonlight\nbc a-b\n",
     "3 4 茶|pear||plum\nname 00ff\n",
     "missing 0 9\nfalse true false false\n",
   ];

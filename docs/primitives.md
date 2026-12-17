@@ -357,6 +357,39 @@ Each Unicode scalar counts as one column for text, even a combining mark. Each b
 
 The receiver determines the result type. Byte arrays give independent arrays. Views give `bytes` from their visible slice. The [size limit](targets.md#resource-behavior) applies to the expanded result, including every UTF-8 byte. The [caret example](../examples/caret.goo) uses tab stops to underline a word in a line of source.
 
+### Translation tables
+
+Use `translate` to change several characters at once. Each original character is read once, so swapping `a` and `b` works in either order. A replacement can contain several characters. An empty string deletes the character.
+
+```rust
+fn main() {
+  let mut table = str::maketrans("ab", "ba", "!");
+  table[ord("ß")] = "ss";
+  println("baß!".translate(table));
+
+  let strip = str::maketrans({"🌙": "moon", "·": ""});
+  println(translate("🌙·light", strip));
+
+  let shift = bytes::maketrans(b"ab", b"bc");
+  let line: bytearray = b"a-b";
+  println(line.translate(shift, b"-").decode(), line.decode());
+}
+```
+
+```text
+abss
+moonlight
+bc a-b
+```
+
+`str::maketrans(from, to, remove)` pairs the characters in two strings of equal length, then deletes any character listed in the optional third string. Repeated keys take their last value and keep their first position. You can also pass a dictionary with single-character keys and string replacements.
+
+Both forms produce a `dict<i32, str>`. Read or update it with `ord("ß")`. To write a replacement by code point, use `chr(code)`. You can skip the constructor and supply a dictionary such as `{97: "A"}` to `translate`. A combining mark counts as a separate character.
+
+For binary data, `bytes::maketrans` and `bytearray::maketrans` both return a `bytes` table with all 256 entries. Unlisted bytes keep their values. The optional second argument to `data.translate` deletes matching **input** bytes before lookup. Use `data.translate(None, b"\r")` to remove carriage returns and keep everything else. Any binary argument may be `bytes`, `bytearray` or a visible slice of a `memoryview`. A byte array produces a fresh byte array. Bytes and views produce bytes.
+
+The [route label printer](../examples/labels.goo) converts separators in a binary record before decoding it and expanding letters such as `ü` into `ue`. The [result limit](targets.md#resource-behavior) counts encoded bytes after deletion and expansion. See [RFC 0087](../rfcs/0087-translation-tables.md) for the complete rules.
+
 ### Search, split and join
 
 ```rust

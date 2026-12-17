@@ -3,8 +3,10 @@
 
 mod input;
 mod search;
+mod translation;
 
 pub(super) use input::{classify, field_prefix, hex, parse_digits, parse_integer};
+pub(super) use translation::{byte_map, text_map};
 
 use super::{MAX_BYTES, bytes, goo_read_word as load, heap};
 use crate::{MAX_SPLIT_PARTS, Text, TextMethod::*, character::whitespace};
@@ -205,26 +207,33 @@ fn replace(raw: &[u8], unicode: bool, old: &[u8], new: &[u8], limit: i32) -> Opt
   Some(heap::buffer(&out))
 }
 
+fn append_buffer(out: &mut Vec<u8>, part: u32) -> Option<()> {
+  let len = load(part) as usize;
+  if len > MAX_BYTES - out.len() {
+    return None;
+  }
+  for j in (0..len).step_by(4) {
+    let chunk = load(part + 4 + j as u32).to_le_bytes();
+    out.extend_from_slice(&chunk[..4.min(len - j)]);
+  }
+  Some(())
+}
+
 fn join(sep: &[u8], list: u32) -> Option<u32> {
   let mut out = Vec::new();
   for i in 0..load(list) {
     if i > 0 {
       extend(&mut out, sep)?;
     }
-    let part = load(list + 4 + 4 * i);
-    let len = load(part) as usize;
-    if len > MAX_BYTES - out.len() {
-      return None;
-    }
-    for j in (0..len).step_by(4) {
-      let chunk = load(part + 4 + j as u32).to_le_bytes();
-      out.extend_from_slice(&chunk[..4.min(len - j)]);
-    }
+    append_buffer(&mut out, load(list + 4 + 4 * i))?;
   }
   Some(heap::buffer(&out))
 }
 
 pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
+  if op.method == Translate {
+    return translation::translate(op.source, a, b, c);
+  }
   if op.method.search() {
     return search::evaluate(op, a, b, c as i32, d);
   }

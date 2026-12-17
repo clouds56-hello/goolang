@@ -780,3 +780,6 @@ mod slice_assignment;
 
 #[path = "conformance/value_search.rs"]
 mod value_search;
+
+#[path = "conformance/translation.rs"]
+mod translation;

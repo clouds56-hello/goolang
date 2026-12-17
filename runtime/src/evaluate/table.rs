@@ -91,6 +91,51 @@ pub(super) fn sort(kind: Kind, items: u32, keys: u32, reverse: bool) -> Option<u
   Some(heap::traced(out, vec![]))
 }
 
+fn search(
+  source: u32,
+  count: u32,
+  mapping: bool,
+  compare: impl Fn(u32) -> Option<Ordering>,
+) -> Option<Option<u32>> {
+  let (mut lo, mut hi) = (0, count);
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2;
+    let slot = if mapping {
+      entry(source, count + mid)
+    } else {
+      mid
+    };
+    let item = entry(source, slot);
+    match compare(item)? {
+      Ordering::Equal => return Some(Some(item)),
+      Ordering::Less => lo = mid + 1,
+      Ordering::Greater => hi = mid,
+    }
+  }
+  Some(None)
+}
+
+// Search the existing sorted positions for repeated integer lookups.
+// A host dictionary can omit them. Index its public rows once per pass.
+pub(super) fn integer_values(source: u32) -> impl Fn(i32) -> Option<u32> {
+  let count = load(source);
+  let host = (!heap::indexed(source, count)).then(|| {
+    (0..count)
+      .map(|i| entry(source, i))
+      .map(|row| (load(row) as i32, load(row + 4)))
+      .collect::<BTreeMap<_, _>>()
+  });
+  move |key| {
+    if let Some(values) = &host {
+      return values.get(&key).copied();
+    }
+    let row = search(source, count, true, |row| {
+      Some((load(row) as i32).cmp(&key))
+    })??;
+    Some(load(row + 4))
+  }
+}
+
 impl Table {
   fn key_at(self, item: u32) -> Option<S> {
     ordered(
@@ -152,22 +197,9 @@ impl Table {
       }
       return Some(None);
     }
-    let (mut lo, mut hi) = (0, count);
-    while lo < hi {
-      let mid = lo + (hi - lo) / 2;
-      let slot = if mapping {
-        entry(source, count + mid)
-      } else {
-        mid
-      };
-      let item = entry(source, slot);
-      match self.key_at(item)?.cmp(&target) {
-        Ordering::Equal => return Some(Some(item)),
-        Ordering::Less => lo = mid + 1,
-        Ordering::Greater => hi = mid,
-      }
-    }
-    Some(None)
+    search(source, count, mapping, |item| {
+      Some(self.key_at(item)?.cmp(&target))
+    })
   }
 
   pub(super) fn evaluate(self, action: Access, source: u32, key: u32) -> Option<u32> {

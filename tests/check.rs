@@ -5265,3 +5265,126 @@ fn value_search_requires_comparable_elements_and_positional_bounds() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn translation_checks_dictionary_types_binary_arguments_and_constants() {
+  for (body, message) in [
+    (
+      r#"str::maketrans();"#,
+      "expects a dictionary or two strings",
+    ),
+    (
+      r#"str::maketrans("ab");"#,
+      "expected dict<str, str>, found str",
+    ),
+    (
+      r#"str::maketrans("", "").translate(None);"#,
+      "requires text or a binary sequence",
+    ),
+    (r#"str::maketrans({"x": 1});"#, "expected str, found i32"),
+    (r#"str::maketrans("a", b"b");"#, "expected str, found bytes"),
+    (
+      r#"str::maketrans("a", "b", b"x");"#,
+      "expected str, found bytes",
+    ),
+    (
+      r#"str::maketrans("a", "b", "", "");"#,
+      "expects a dictionary or two strings",
+    ),
+    (r#"bytes::maketrans(b"x");"#, "expects two binary sequences"),
+    (
+      r#"bytearray::maketrans("a", "b");"#,
+      "expected a binary sequence, found str",
+    ),
+    (
+      r#"bytes::maketrans(b"x", None);"#,
+      "expected a binary sequence, found None",
+    ),
+    (
+      r#""a".maketrans("x", "y");"#,
+      "no method or function in scope",
+    ),
+    (r#""a".translate({"x": "y"});"#, "expected i32, found str"),
+    (r#""a".translate({97: 98});"#, "expected str, found i32"),
+    (
+      r#""ab".translate(None);"#,
+      "expected dict<i32, str>, found None",
+    ),
+    (
+      r#""abc".translate({97:"x"}, "c");"#,
+      "expects one dictionary of type dict<i32, str>",
+    ),
+    (r#"b"".translate();"#, "expects 2 to 3 arguments"),
+    (
+      r#"b"".translate({97:"a"});"#,
+      "expected a binary table or None",
+    ),
+    (
+      r#"b"".translate("abc");"#,
+      "expected a binary table or None, found str",
+    ),
+    (
+      r#"b"".translate(None, None);"#,
+      "expected a binary sequence, found None",
+    ),
+    (
+      r#"b"x".translate(None, "");"#,
+      "expected a binary sequence, found str",
+    ),
+    (
+      r#"b"x".translate(None, b"a", b"z");"#,
+      "expects 2 to 3 arguments",
+    ),
+    (
+      r#"b"x".translate(table: None);"#,
+      "named arguments require a declared function",
+    ),
+    (
+      r#"bytes::maketrans(a: b"1", b: b"2");"#,
+      "named arguments require a declared function",
+    ),
+    (
+      r#"let n: bytearray = bytearray::maketrans(b"", b"");"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let n: bytes = bytearray().translate(None);"#,
+      "expected bytes, found bytearray",
+    ),
+    (
+      r#"let translate = 42; b"x".translate(None);"#,
+      "cannot call a value of type i32",
+    ),
+    (
+      r#"translate(1, None);"#,
+      "requires text or a binary sequence, found i32",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+  for (source, message) in [
+    (
+      r#"const BAD: bytes = b"".translate(b"short");"#,
+      "exactly 256 bytes in constant",
+    ),
+    (
+      r#"const BAD: bytes = bytes::maketrans(b"", b"x");"#,
+      "equal length in constant",
+    ),
+    (
+      r#"const BAD: bytes = translate(b"x", 0);"#,
+      "expected bytes or None",
+    ),
+    (
+      r#"const BAD: bool = true || b"".translate(None, "x") == b"";"#,
+      "expected bytes in constant, found str",
+    ),
+    (
+      r#"const BAD: bytes = b"".translate(None); fn translate(v: bytes, n: NoneType) -> bytes {v}"#,
+      "expected a scalar constant expression",
+    ),
+  ] {
+    let err = Package::single(source).check().unwrap_err();
+    assert!(err.message.contains(message), "{source}: {err:?}");
+  }
+}

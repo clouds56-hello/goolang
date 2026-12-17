@@ -3361,3 +3361,125 @@ fn value_search_keeps_positions_compact_and_captures_alive() {
     );
   }
 }
+
+#[test]
+fn translation_reads_host_tables_and_keeps_generated_replacements_alive() {
+  let module = binary(include_str!("fixtures/translation.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const wasm = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const load = p => memory().readUInt32LE(p)
+      const words = (...fields) => {
+        const p = api.goo_alloc(fields.length * 4)
+        fields.forEach((x, i) => memory().writeUInt32LE(x >>> 0, p + 4 * i))
+        return p
+      }
+      const input = data => {
+        const bytes = Buffer.from(data)
+        const p = api.goo_alloc(4 + bytes.length)
+        memory().writeUInt32LE(bytes.length, p)
+        bytes.copy(memory(), p + 4)
+        return p
+      }
+      const read = p => memory().subarray(p + 4, p + 4 + load(p))
+      const text = p => read(p).toString()
+      const dict = rows => words(rows.length, ...rows.map(row => words(...row)))
+      const view = data => {
+        const owner = input([42, ...data, 33])
+        return words(data.length, owner, 1, 1)
+      }
+
+      const from = Array.from({length: 6000}, (_, i) => String.fromCodePoint(5999 - i))
+      from.splice(101, 0, "🦀")
+      const to = from.slice().reverse()
+      const a = input(from.join("")), b = input(to.join(""))
+      const save = api.save(a, b)
+      const table = api.text_map(a, b, input("🦀@"))
+      api.goo_collect()
+      const saved = api.read(save, a)
+      assert.equal(text(saved), to.join(""))
+      assert.equal(load(table), from.length)
+      for (let i = 0; i < from.length; ++i) {
+        const row = load(table + 4 + 4 * i)
+        const key = from[i].codePointAt(0)
+        const value = "🦀@".includes(from[i]) ? "" : to[i]
+        assert.equal(load(row), key)
+        assert.equal(text(load(row + 4)), value)
+        const result = api.lookup(table, key)
+        assert.equal(text(result), value)
+        api.goo_release(result)
+      }
+      for (const p of [save, saved, table]) api.goo_release(p)
+      api.goo_collect()
+      const crab = input("🦀"), sea = input("海")
+      const names = dict([[crab, input("xy")], [sea, input("")]])
+      const mapped = api.named(names)
+      const data = "a".repeat(8191) + "🦀海" + "b".repeat(8191) + "海🦀"
+      const out = api.apply(input(data), mapped)
+      api.goo_release(mapped)
+      api.goo_collect()
+      assert.equal(text(out), data.replaceAll("🦀", "xy").replaceAll("海", ""))
+      api.goo_release(out)
+      api.goo_reset()
+
+      const all = Array.from({length: 256}, (_, i) => i)
+      const reverse = all.slice().reverse()
+      const source = input(all), target = input(reverse)
+      const map = api.binary_map(source, target)
+      assert.deepEqual(read(map), Buffer.from(reverse))
+      const drop = [0, 42, 255, 42]
+      const expected = Buffer.from(all.filter(i => !drop.includes(i)).map(i => 255 - i))
+      const copy = api.array(source, map, input(drop))
+      const visible = api.visible(view(all), view(reverse), view(drop))
+      read(source).fill(0)
+      api.goo_release(map)
+      api.goo_collect()
+      for (const p of [copy, visible]) {
+        assert.deepEqual(read(p), expected)
+        api.goo_release(p)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      api.goo_reset()
+
+      const limit = 16 * 1024 * 1024
+      const large = input("z".repeat(limit + 1))
+      const empty = input("")
+      const chunk = "🦀".repeat(1024)
+      const rules = dict([[120, input(chunk)], [121, empty], [122, large], [-1, large]])
+      const exact = api.apply(input("xy".repeat(4096)), rules)
+      assert.equal(load(exact), limit)
+      assert.equal(read(exact).subarray(-4096).toString(), chunk)
+      api.goo_release(exact)
+      const shrink = api.apply(large, dict([[122, empty]]))
+      assert.equal(text(shrink), "")
+      api.goo_release(shrink)
+      const full = words(limit + 1, large, 0, 1)
+      const short = api.strip(full, input("z"))
+      assert.equal(load(short), 0)
+      api.goo_release(short)
+      const edge = api.strip(words(limit, large, 1, 1), empty)
+      assert.equal(load(edge), limit)
+      api.goo_release(edge)
+      for (const invalid of [
+        () => api.apply(input("xy".repeat(4096) + "!"), rules),
+        () => api.apply(input("z"), rules),
+        () => api.strip(full, empty),
+        () => api.raw(empty, empty, empty),
+        () => api.binary_map(input("a"), empty),
+        () => api.text_map(input("é"), input("ab"), empty),
+        () => api.text_map(input([0xed, 0xa0, 0x80]), input("a"), empty),
+        () => api.apply(input([0xf0, 0x9f, 0xa6]), rules),
+      ]) assert.throws(invalid, WebAssembly.RuntimeError)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

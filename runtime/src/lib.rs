@@ -22,6 +22,7 @@ pub mod character;
 mod evaluate;
 pub mod hex;
 mod scalar;
+pub mod translation;
 
 /// First code point of every Unicode 16.0 decimal digit group.
 pub const DECIMAL_ZEROES: &[u32] = include!(concat!(env!("OUT_DIR"), "/decimal.rs"));

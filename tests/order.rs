@@ -1023,3 +1023,61 @@ fn block_imports_preserve_every_artifact_across_source_and_use_order() {
     }
   }
 }
+
+#[test]
+fn translation_tables_and_helpers_follow_imports_and_reachable_calls() {
+  let build = |first: &str, second: &str, action: &str| {
+    let mut pkg = Package::single(format!(
+      r#"
+      use aliases::Raw;
+      fn main() {{ println(render(), LABEL); }}
+      #[test] fn clean() {{ assert(render() == ("ba", "A", b"bc")); }}
+      fn render() -> (str, str, bytes) {{
+        let table = Word::maketrans("ab", "ba", "!");
+        let bytes = Raw::maketrans(b"ab", b"bc");
+        let label = {{ use local::badge as translate; {action} }};
+        ({first}, label, {second})
+      }}
+      const LABEL: bytes = b"a".translate(CODE);
+      use aliases::Word;
+      const CODE: bytes = Raw::maketrans(b"a", b"b");
+      "#
+    ));
+    for (path, text) in [
+      ("aliases.goo", "type Raw = bytes; type Word = str;"),
+      ("other.goo", "fn translate(x: i32) -> i32 { x }"),
+      ("local.goo", r#"fn badge(s: str) -> str { s.upper() }"#),
+      (
+        "model.goo",
+        "struct Tag {} impl Tag { fn translate(self) {} }",
+      ),
+    ] {
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let direct = || {
+    build(
+      r#"translate("ab!", table)"#,
+      r#"translate(b"ab", bytes)"#,
+      r#"translate("a")"#,
+    )
+  };
+  let dot = build(
+    r#""ab!".translate(table)"#,
+    r#"b"ab".translate(bytes)"#,
+    r#""a".translate()"#,
+  );
+  let expected = artifacts(&direct(), &["clean"]);
+  for mut pkg in [dot, direct()] {
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      for (i, file) in artifacts(&pkg, &["clean"]).iter().enumerate() {
+        assert!(file == &expected[i], "translation changed artifact {i}");
+      }
+    }
+  }
+}

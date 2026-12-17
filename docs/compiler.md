@@ -232,6 +232,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Lines and partitions](../tests/conformance/splitting.rs) | Directional overlap, all line endings, snapshots, typed triples, missing delimiters and exact field limits |
 | [Sequence conformance](../tests/conformance/sequences.rs) | Extreme ranges, buffer sharing, UTF-8 slicing, evaluation order and strict bounds |
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
+| [Translation tables](../tests/conformance/translation.rs) | Simultaneous replacement, deletion, view bounds, constants and [host dictionaries and buffers](../tests/fixtures/translation.goo) across collections |
 | [Tab stops](../tests/conformance/expandtabs.rs) | Combining marks, line resets, size bounds and [host inputs](../tests/fixtures/expandtabs.goo) larger than the output limit |
 | [Field padding](../tests/conformance/padding.rs) | Alignment, signs, constants, evaluation order and encoded size limits on [text, buffers and views](../tests/fixtures/padding.goo) |
 | [Case methods](../tests/conformance/case_methods.rs) | Full folding, title and swap rules, final sigma, cross-block context, early exits and expansion limits |

@@ -2127,3 +2127,83 @@ assert m.equal_floats([0.0, -0.0], 0.0) == 2
 "#,
   );
 }
+
+#[test]
+fn translation_uses_native_tables_snapshots_and_checked_output_sizes() {
+  check_import(
+    include_str!("fixtures/translation.goo"),
+    r#"
+import gc
+
+def view(data):
+  return memoryview(bytearray(b"*" + data + b"!"))[1:-1]
+
+alphabet = "".join(chr(i) for i in range(6000)) + "🦀π"
+target = alphabet[::-1]
+mapping = m.text_map(alphabet, target, "π@")
+native = str.maketrans(alphabet, target, "π@")
+expected = [(k, "" if v is None else chr(v)) for k, v in native.items()]
+assert type(mapping) is dict and list(mapping.items()) == expected
+saved = m.save(alphabet, target)
+mapping[0] = "new"
+gc.collect()
+assert m.read(saved, alphabet) == alphabet.translate(str.maketrans(alphabet, target))
+assert m.lookup(mapping, 0) == "new"
+names = {"🦀": "🦀🦀", "a": "", "\x00": "海"}
+table = m.named(names)
+names.clear()
+assert list(table.items()) == [(129408, "🦀🦀"), (97, ""), (0, "海")]
+for data in ["", "\x00a🦀", "a" * 8191 + "🦀" + "π" * 4096]:
+  for changes in [mapping, table, {}, {-1: "x", 0xd800: "y", 1 << 25: "z"}]:
+    assert m.apply(data, changes) == data.translate(changes)
+
+ramp = bytes(range(256))
+reverse = m.binary_map(ramp, ramp[::-1])
+assert type(reverse) is bytes and reverse == ramp[::-1]
+for data in [b"", b"\x00\xffab", ramp, ramp[::-1] * 32]:
+  for delete in [b"", b"\x00\xff\x00", ramp]:
+    expected = data.translate(reverse, delete)
+    a = bytearray(data)
+    out = m.array(a, reverse, bytearray(delete))
+    assert type(out) is bytearray and out is not a and out == expected
+    out.clear()
+    assert a == data
+    assert m.raw(data, reverse, delete) == expected
+    copy = m.visible(view(data), view(reverse), view(delete))
+    assert type(copy) is bytes and copy == expected
+    assert m.strip(view(data), delete) == data.translate(None, delete)
+
+limit = 16 * 1024 * 1024
+chunk = "🦀" * 1024
+source = "xy" * 4096
+unused = "z" * (limit + 1)
+for padding in [{}, {i: "a" for i in range(9)}]:
+  rules = {120: chunk, 121: "", 122: unused, **padding}
+  assert m.apply(source, rules) == chunk * 4096
+  for text in [source + "!", source + "x", "z"]:
+    try:
+      m.apply(text, rules)
+      raise AssertionError("expected output limit")
+    except OverflowError:
+      pass
+assert m.apply(unused, {122: ""}) == ""
+long = view(unused.encode())
+assert m.strip(long, b"z") == b""
+assert len(m.strip(long[:-1], b"")) == limit
+for fn, args, error in [
+  (m.strip, (long, b""), OverflowError),
+  (m.raw, (b"", b"", b""), ValueError),
+  (m.binary_map, (b"a", b""), ValueError),
+  (m.text_map, ("ab", "x", "b"), ValueError),
+  (m.text_map, ("\ud800", "a", ""), ValueError),
+  (m.text_map, ("a", "\udfff", ""), ValueError),
+  (m.named, ({"\ud800": ""},), ValueError),
+]:
+  try:
+    fn(*args)
+    raise AssertionError("expected invalid translation")
+  except error:
+    pass
+"#,
+  );
+}

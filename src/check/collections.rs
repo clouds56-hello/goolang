@@ -91,7 +91,7 @@ impl Builder<'_, '_> {
     }
   }
 
-  fn collect_table(&mut self, ty: Ty, data: Reg, span: Span) -> Result<Value> {
+  pub(super) fn collect_table(&mut self, ty: Ty, data: Reg, span: Span) -> Result<Value> {
     let table = ty.table(span)?;
     if table.key == Kind::Float {
       let elem = ty.entry_type().unwrap();

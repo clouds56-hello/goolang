@@ -1,0 +1,33 @@
+// The sign printer accepts one route per line with a slash between stops.
+const SEPARATORS: bytes = bytes::maketrans(b"\t", b"/");
+
+fn label(record: memoryview, letters: dict<i32, str>) -> str {
+  let line = record.translate(SEPARATORS, b"\x00\r\n");
+  line.decode().translate(letters)
+}
+
+fn printer_letters() -> dict<i32, str> {
+  str::maketrans({"é": "e", "ü": "ue", "ß": "ss", "–": "-"})
+}
+
+fn main() {
+  let letters = printer_letters();
+  for route in ["Zürich\tCafé\r\n", "Hauptstraße\tTor–West\r\n"] {
+    let record = route.encode().memoryview();
+    println(record.label(letters));
+  }
+}
+
+#[test]
+fn fields_remain_separate_after_expansion() {
+  let data = "Café\tHauptstraße".encode();
+  assert(label(data.memoryview(), printer_letters()) == "Cafe/Hauptstrasse");
+}
+
+#[test]
+fn padding_and_the_frame_stay_out_of_the_label() {
+  let frame: bytearray = b"[A\tB\x00\r\n]";
+  let record = frame.memoryview()[1..7];
+  assert(record.label(printer_letters()) == "A/B");
+  assert(frame[4] == 0);
+}

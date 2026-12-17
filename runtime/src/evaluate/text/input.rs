@@ -18,7 +18,7 @@ impl Input {
     Self::window(ptr, source, byte_len)
   }
 
-  fn host(ptr: u32, source: TextSource) -> Option<Self> {
+  pub(super) fn host(ptr: u32, source: TextSource) -> Option<Self> {
     Self::window(ptr, source, |p| usize::try_from(load(p) as i32).ok())
   }
 
@@ -59,7 +59,7 @@ impl Input {
     &buf[skip..skip + range.len()]
   }
 
-  fn blocks(&self, mut visit: impl FnMut(&[u8]) -> Option<()>) -> Option<()> {
+  pub(super) fn blocks(&self, mut visit: impl FnMut(&[u8]) -> Option<()>) -> Option<()> {
     self.blocks_while(|block| visit(block).map(|()| true))?;
     Some(())
   }

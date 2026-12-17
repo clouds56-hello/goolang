@@ -3,8 +3,75 @@
 
 use super::*;
 use goo_runtime::IntegerFormat;
+use goo_runtime::translation::{ByteTranslation, byte_table};
 
 impl Evaluator<'_> {
+  fn bytes(&self, arg: &Expr, live: bool) -> Result<Vec<u8>> {
+    match self.expression(arg, live, Some(&Ty::Bytes))? {
+      Constant::Bytes(raw) => Ok(raw),
+      value => Err(arg.span.error(format!(
+        "expected bytes in constant, found {}",
+        Ty::from(value.kind())
+      ))),
+    }
+  }
+
+  pub(super) fn byte_map(&self, args: &[Expr], live: bool, span: Span) -> Result<Constant> {
+    let [from, to] = args else {
+      return Err(span.error("binary `maketrans` expects two binary sequences"));
+    };
+    let from = self.bytes(from, live)?;
+    let to = self.bytes(to, live)?;
+    if !live {
+      return Ok(Kind::Bytes.default_value());
+    }
+    let table = byte_table(from.into_iter(), to.into_iter())
+      .map_err(|e| span.error(format!("{e} in constant")))?;
+    Ok(Constant::Bytes(table.into()))
+  }
+
+  pub(super) fn translate_bytes(
+    &self,
+    prefix: Option<&Expr>,
+    args: &[Expr],
+    live: bool,
+    span: Span,
+  ) -> Result<Constant> {
+    crate::primitives::check_text_arity(
+      goo_runtime::TextMethod::Translate,
+      args.len() + usize::from(prefix.is_some()),
+      span,
+    )?;
+    let (source, args) = match prefix {
+      Some(v) => (v, args),
+      None => (&args[0], &args[1..]),
+    };
+    let data = self.bytes(source, live)?;
+    let table = match self.expression(&args[0], live, None)? {
+      Constant::Bytes(raw) => Some(raw),
+      Constant::None => None,
+      _ => {
+        return Err(
+          args[0]
+            .span
+            .error("expected bytes or None as a constant translation table"),
+        );
+      }
+    };
+    let delete = args.get(1).map(|arg| self.bytes(arg, live)).transpose()?;
+    if !live {
+      return Ok(Kind::Bytes.default_value());
+    }
+    let error = |e| span.error(format!("{e} in constant"));
+    let mut map = ByteTranslation::new(table.as_deref()).map_err(error)?;
+    if let Some(raw) = delete {
+      map.delete(&raw);
+    }
+    let mut out = Vec::new();
+    map.append(&mut out, &data).map_err(error)?;
+    Ok(Constant::Bytes(out))
+  }
+
   pub(super) fn hex_parse(&self, args: &[Expr], live: bool, span: Span) -> Result<Constant> {
     let [arg] = args else {
       return Err(span.error("`fromhex` expects one argument"));

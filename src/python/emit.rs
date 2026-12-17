@@ -4,6 +4,7 @@ mod complex;
 mod hex;
 mod limits;
 mod tabs;
+mod translation;
 use super::*;
 use crate::{
   ir::{Inst, Op, Reg},
@@ -83,6 +84,12 @@ impl Builder {
           self.asm.op(StoreFast, *dest);
           match op {
             Op::Format(..) => self.check_text_length(*dest),
+            Op::Text(op, _) if op.method == goo_runtime::TextMethod::Translate && !op.unicode() => {
+              self.global("$len", true);
+              self.load(*dest);
+              self.asm.op(Call, 1);
+              self.at_most(goo_runtime::MAX_SCALAR_BYTES as i64);
+            }
             Op::Apply(primitive, ..) => self.check_result(*primitive, *dest),
             Op::ModularPower(op, _) if op.modulus == Kind::Int => self.check_magnitude(*dest),
             Op::Divmod(operation, ..) => self.check_divmod(*operation, *dest),
@@ -170,6 +177,9 @@ impl Builder {
       Op::Classify(test, source, data) => self.character_test(*test, *source, *data),
       Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
       Op::Text(operation, args) => {
+        if operation.method == goo_runtime::TextMethod::Translate && operation.unicode() {
+          self.check_translation(args[0], args[1]);
+        }
         if operation.method == goo_runtime::TextMethod::ExpandTabs {
           self.check_tabs(args[0], args[1], operation.unicode());
         } else if operation.method.padding() {
@@ -400,6 +410,7 @@ impl Builder {
     use Sequence::*;
     let source = args[0];
     match op {
+      TextMap | ByteMap => self.make_translation(op == TextMap, args),
       RangeText => {
         self.global("$str", true);
         self.load(source);

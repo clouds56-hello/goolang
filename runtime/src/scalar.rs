@@ -598,6 +598,8 @@ opcodes!(Sequence {
   SpliceBytes,
   SpliceFromView,
   RangePosition,
+  TextMap,
+  ByteMap,
 });
 
 impl Sequence {
@@ -657,6 +659,7 @@ text_methods! {
   Center => "center",
   ZFill => "zfill",
   ExpandTabs => "expandtabs",
+  Translate => "translate",
 }
 
 impl TextMethod {
@@ -676,7 +679,7 @@ impl TextMethod {
       Split | RSplit => 1..=3,
       Find | RFind | Index | RIndex | Count | StartsWith | EndsWith => 2..=4,
       Replace => 3..=4,
-      LJust | RJust | Center => 2..=3,
+      LJust | RJust | Center | Translate => 2..=3,
       _ => 2..=2,
     }
   }
@@ -817,7 +820,7 @@ impl Text {
     }
     let method = TextMethod::decode(word as u8 & 127)?;
     let source = TextSource::decode((word >> 7) as u8 & 3)?;
-    if source == TextSource::View && !method.search() {
+    if source == TextSource::View && !method.search() && method != TextMethod::Translate {
       return None;
     }
     let binary = source != TextSource::Str;

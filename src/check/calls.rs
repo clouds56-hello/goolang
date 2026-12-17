@@ -178,9 +178,13 @@ impl Builder<'_, '_> {
               .error("named arguments require a declared function"),
           );
         }
+        use crate::resolve::BuiltinMember::*;
         return match builtin {
-          crate::resolve::BuiltinMember::IntFromBytes => self.read_integer(args, span),
-          _ => self.hex_parse(builtin.result(), args, span),
+          IntFromBytes => self.read_integer(args, span),
+          TextMap | ByteMap => self.make_translation(builtin, args, span),
+          FloatFromHex | BytesFromHex | ArrayFromHex => {
+            self.hex_parse(builtin.result(), args, span)
+          }
         }
         .map(Input::Value);
       }

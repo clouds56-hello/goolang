@@ -126,6 +126,8 @@ pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32, d: u32) -> Option<u
   let len = load(a);
   Some(match op {
     Range => unreachable!(),
+    TextMap => return super::text::text_map(a, b, c),
+    ByteMap => return super::text::byte_map(a, b),
     RangeText => {
       let start = load(a + 4) as i32;
       let stop = load(a + 8) as i32;

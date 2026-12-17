@@ -285,7 +285,8 @@ impl Evaluator<'_> {
               }
               BuiltinMember::BytesFromHex => self.hex_parse(args, live, span),
               BuiltinMember::IntFromBytes => self.read_integer(args, live, span),
-              BuiltinMember::ArrayFromHex => Err(invalid()),
+              BuiltinMember::ByteMap => self.byte_map(args, live, span),
+              BuiltinMember::ArrayFromHex | BuiltinMember::TextMap => Err(invalid()),
             };
           }
           _ => return Err(invalid()),
@@ -303,6 +304,9 @@ impl Evaluator<'_> {
           if self.env.by_name.contains_key(key) {
             return Err(span.error("expected a scalar constant expression"));
           }
+        }
+        if name == "translate" {
+          return self.translate_bytes(prefix, args, live, span);
         }
         if let Some(method) = goo_runtime::TextMethod::named(name)
           && method.takes_width()

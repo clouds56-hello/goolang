@@ -1,6 +1,6 @@
 # RFC 0087 · Translation tables for text and bytes
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Dictionaries](0010-keyed-collections.md), [Byte arrays and views](0011-ranges-and-buffers.md), [Expansion limits](0012-scalar-expansion.md), [Text methods](0021-text-methods.md), [Unicode scalars](0031-scalar-conversion.md), [Associated functions](0056-associated-functions.md), [Uniform calls](0083-uniform-calls.md)
 
@@ -69,4 +69,8 @@ Other text replacement types and user-supplied lookup callbacks can be considere
 
 ## Decision and evidence
 
-Review the concrete table types, binary constants and bounded expansion strategy alongside the prototype.
+Choose ordinary dictionaries and buffers. They work with existing indexing, typed updates, equality, closures and exports on both backends. The [checker](../src/check/text/translation.rs) accepts character-keyed dictionaries at construction and exposes code points for lookup. The [binary translation rules](../runtime/src/translation.rs) are shared with [constant evaluation](../src/resolve/constants/binary.rs).
+
+The [Wasm implementation](../runtime/src/evaluate/text/translation.rs) processes complete Unicode scalars in bounded input blocks. It reuses sorted dictionary positions across calls and builds an index for an unindexed host table. The [CPython emitter](../src/python/emit/translation.rs) translates native constructor results into strings. It checks the final encoded length before native text expansion. A small table can use native occurrence counts. A larger table visits the input once to compute the size. The binary result can only shrink. Rust clients matching every operation should handle `Sequence::TextMap`, `Sequence::ByteMap` and `TextMethod::Translate`.
+
+The [execution tests](../tests/conformance/translation.rs) exercise the guide, swaps, snapshots, aliases and invalid lengths. The [order tests](../tests/order.rs) compare both spellings under imports and source permutations. The [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) host tests use the [same exports](../tests/fixtures/translation.goo) to check GC, native table layouts and exact limits. An independent model compared 3,000 cases covering 684,441 input characters and 1,430,813 octets on five hosts. The [label printer](../examples/labels.goo) uses both types of table.
