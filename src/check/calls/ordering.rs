@@ -2,6 +2,7 @@
 //! Selectors keep one winner. Sorts evaluate a parallel key list once.
 
 use super::*;
+use crate::check::traversal::Rows;
 
 impl Builder<'_, '_> {
   pub(super) fn ordering_call(
@@ -55,7 +56,7 @@ impl Builder<'_, '_> {
     }
     let rows = self.prepare_rows(input, first.span)?;
     if !by_key && let Some(seq) = rows.range() {
-      return self.range_extreme(seq, rows.length, compare);
+      return self.range_extreme(seq, &rows, compare);
     }
     let elem = rows.elem.clone();
     let function = rest
@@ -103,21 +104,19 @@ impl Builder<'_, '_> {
     self.optional(seen, elem, |_| Ok(winner))
   }
 
-  fn range_extreme(&mut self, seq: &Value, len: Reg, compare: Binary) -> Result<Value> {
+  fn range_extreme(&mut self, seq: &Value, rows: &Rows, compare: Binary) -> Result<Value> {
+    let len = rows.length;
     let zero = self.op(Op::Int(0));
     let nonempty = self.op(Op::Binary(Binary::Gt, len, zero));
     self.optional(nonempty, Ty::I32, |b| {
-      let one = b.op(Op::Int(1));
-      let last = b.op(Op::Binary(Binary::Sub, len, one));
-      let first = b.element(seq, Ty::I32, zero);
-      let end = b.element(seq, Ty::I32, last);
-      let best = b.op(Op::Binary(compare, end.reg, first.reg));
+      let (first, end) = b.range_bounds(seq, rows, zero);
+      let best = b.op(Op::Binary(compare, end, first));
       b.emit(Inst::If(
         best,
-        vec![Inst::Set(first.reg, Op::Copy(end.reg))],
+        vec![Inst::Set(first, Op::Copy(end))],
         vec![],
       ));
-      Ok(first.reg)
+      Ok(first)
     })
   }
 

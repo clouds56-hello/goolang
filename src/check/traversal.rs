@@ -4,7 +4,10 @@
 use super::*;
 use std::cell::OnceCell;
 
+mod cursors;
 mod windows;
+
+use cursors::Cursor;
 
 pub(super) enum Input {
   Value(Value),
@@ -15,9 +18,10 @@ pub(super) enum Input {
 pub(super) struct Rows {
   pub(super) elem: Ty,
   pub(super) length: Reg,
-  // In source order the selected interval starts at this index. Apply
-  // the offset after translating any reversal within the interval.
-  offset: Option<Reg>,
+  // The source index is offset + stride * i after any reversal.
+  // Omitted terms mean a zero offset and a unit stride.
+  pub(super) offset: Option<Reg>,
+  pub(super) stride: Option<Reg>,
   // Reversal maps a consumer's index i to last - i for this row.
   last: Option<Reg>,
   source: RowSource,
@@ -28,7 +32,8 @@ impl Rows {
     self.last.is_some()
   }
 
-  // Reversal preserves the elements of a bare range and their extrema.
+  // This is the backing progression. Reductions must also account
+  // for any stride and offset retained in the row projection.
   pub(super) fn range(&self) -> Option<&Value> {
     match &self.source {
       RowSource::Sequence { seq, .. } if seq.ty == Ty::Range => Some(seq),
@@ -74,12 +79,6 @@ impl Row {
 }
 
 #[derive(Clone)]
-struct Cursor {
-  offset: Reg,
-  backwards: bool,
-}
-
-#[derive(Clone)]
 enum RowSource {
   Sequence {
     seq: Value,
@@ -98,6 +97,7 @@ impl Builder<'_, '_> {
       elem,
       length,
       offset: None,
+      stride: None,
       last: None,
       source: RowSource::Sequence {
         seq,
@@ -107,50 +107,12 @@ impl Builder<'_, '_> {
     }
   }
 
-  // A boundary lies between two scalars. None denotes the leading boundary.
-  // A zip can truncate a longer input, so every reversal reflects the
-  // boundary in its own length before the child picks its native offset.
-  fn start_cursors(&mut self, rows: &mut Rows, mut boundary: Option<Reg>, mut backwards: bool) {
-    if rows.last.is_some() {
-      boundary = Some(match boundary {
-        None => rows.length,
-        Some(end) => self.op(Op::Binary(Binary::Sub, rows.length, end)),
-      });
-      backwards = !backwards;
-    }
-    boundary = self.add_offsets(rows.offset, boundary);
-    match &mut rows.source {
-      RowSource::Sequence {
-        seq,
-        full_length,
-        cursor,
-      } if seq.ty == Ty::Str => {
-        let offset = match boundary {
-          None => self.op(Op::Int(0)),
-          Some(end) if end == *full_length => self.op(Op::Length(seq.reg)),
-          Some(end) => self.op(Op::StrOffset(seq.reg, end)),
-        };
-        *cursor = Some(Cursor { offset, backwards });
-      }
-      RowSource::Sequence { .. } => {}
-      RowSource::Enumerate(child, _) => self.start_cursors(child, boundary, backwards),
-      RowSource::Zip(children) => {
-        for child in children {
-          self.start_cursors(child, boundary, backwards);
-        }
-      }
-    }
-  }
-
   pub(super) fn read_row(&mut self, rows: Rows, index: Reg) -> Row {
     let index = match rows.last {
       None => index,
       Some(last) => self.op(Op::Binary(Binary::Sub, last, index)),
     };
-    let index = match rows.offset {
-      Some(offset) => self.op(Op::Binary(Binary::Add, offset, index)),
-      None => index,
-    };
+    let index = self.source_index(&rows, index);
     let fields = match rows.source {
       RowSource::Sequence {
         seq, cursor: None, ..
@@ -159,18 +121,7 @@ impl Builder<'_, '_> {
         seq,
         cursor: Some(cursor),
         ..
-      } => {
-        let Cursor { offset, backwards } = cursor;
-        if backwards {
-          self.emit(Inst::Set(offset, Op::PrevCursor(seq.reg, offset)));
-        }
-        let ch = self.value(Ty::Str, Op::ReadScalar(seq.reg, offset));
-        if !backwards {
-          let size = self.op(Op::Length(ch.reg));
-          self.emit(Inst::Set(offset, Op::Binary(Binary::Add, offset, size)));
-        }
-        return Row::Item(ch);
-      }
+      } => return Row::Item(self.read_cursor(cursor, seq.reg, index)),
       RowSource::Enumerate(input, start) => {
         let position = self.value(Ty::I32, Op::Binary(Binary::Add, start, index));
         vec![Row::Item(position), self.read_row(*input, index)]
@@ -245,7 +196,7 @@ impl Builder<'_, '_> {
     end: Reg,
     body: impl FnOnce(&mut Self, Row, Reg) -> T,
   ) -> T {
-    self.start_cursors(&mut rows, start, false);
+    self.start_cursors(&mut rows, start, false, false);
     let next = self.op(start.map_or(Op::Int(0), Op::Copy));
     let step = self.op(Op::Int(1));
     self.loop_region(|b| {
@@ -415,6 +366,7 @@ impl Builder<'_, '_> {
         elem: Ty::Tuple(vec![Ty::I32, rows.elem.clone()]),
         length: rows.length,
         offset: None,
+        stride: None,
         last: None,
         source: RowSource::Enumerate(Box::new(rows), start),
       }
@@ -445,6 +397,7 @@ impl Builder<'_, '_> {
         elem: Ty::tuple(inputs.iter().map(|row| row.elem.clone()).collect()),
         length,
         offset: None,
+        stride: None,
         last: None,
         source: RowSource::Zip(inputs),
       }

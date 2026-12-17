@@ -753,3 +753,6 @@ mod round;
 
 #[path = "conformance/identifiers.rs"]
 mod identifiers;
+
+#[path = "conformance/sampling.rs"]
+mod sampling;

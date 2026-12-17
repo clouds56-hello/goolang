@@ -1,0 +1,36 @@
+// Exercise compact reductions without allocating the selected rows.
+type Edge = Option<i32>;
+type Stats = (i32, Edge, Edge, Edge, Edge, i32, int, bool, bool);
+
+pub fn stats(r: range, a: i32, skip: i32, count: i32, b: i32) -> Stats {
+  (
+    r.reversed().step_by(a).drop(skip).take(count).reversed().step_by(b).len(),
+    r.reversed().step_by(a).drop(skip).take(count).reversed().step_by(b).first(),
+    r.reversed().step_by(a).drop(skip).take(count).reversed().step_by(b).last(),
+    r.reversed().step_by(a).drop(skip).take(count).reversed().step_by(b).min(),
+    r.reversed().step_by(a).drop(skip).take(count).reversed().step_by(b).max(),
+    r.reversed().step_by(a).drop(skip).take(count).reversed().step_by(b).sum(7),
+    r.reversed().step_by(a).drop(skip).take(count).reversed().step_by(b).sum(7n),
+    r.reversed().step_by(a).drop(skip).take(count).reversed().step_by(b).any(),
+    r.reversed().step_by(a).drop(skip).take(count).reversed().step_by(b).all(),
+  )
+}
+
+pub fn progression(start: i32, stop: i32, step: i32) -> range {
+  range(start, stop, step)
+}
+
+pub fn paired(text: str, n: i32, step: i32, every: i32, skip: i32) -> [(i32, (str, i32))] {
+  zip(text.step_by(step).reversed(), range(n))
+    .enumerate(1).reversed().drop(skip).step_by(every)
+}
+
+pub fn saved(text: str, step: i32) -> [() => str] {
+  [() => ch for ch in text.reversed().step_by(step)]
+}
+
+pub fn read(f: () => str) -> str { f() }
+
+pub fn count(n: i32, step: i32) -> i32 {
+  ("海a🌙é" * n).step_by(step).fold(0, (total, c) => total + i32(c == "海"))
+}

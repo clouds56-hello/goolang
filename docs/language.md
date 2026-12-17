@@ -186,6 +186,23 @@ fn main() {
 
 Enumerating before taking a page keeps the original numbering. Enumerating a page assigns new positions. A direct consumer can skip discarded rows of `zip`, `enumerate`, `reversed`, `take` and `drop`, including when an exact slice selects the rows. Saving a result still produces an ordinary list. See [the history example](../examples/history.goo) and [RFC 0039](../rfcs/0039-sequence-windows.md).
 
+### Sampling every kth item
+
+Use `items.step_by(k)`, `step_by(items, k)` or `items |> step_by(k)` to keep positions `0, k, 2*k, …`. Supply a positive `i32`. Zero and negative steps fail even on empty inputs.
+
+```rust
+fn main() {
+  let names = ["A", "B", "C", "D", "E", "F"];
+  println(names.enumerate(1).step_by(2));
+  println(names.drop(1).step_by(2));
+  println("A海B月" |> step_by(2));
+}
+```
+
+The first call keeps A, C and E with their original numbers 1, 3 and 5. Dropping one item first selects B, D and F. For text the step counts Unicode scalars. For binary data it counts octets.
+
+To sample from the other end, use `names.reversed().step_by(2)`. That starts with F. Reversing the samples with `names.step_by(2).reversed()` starts with E. Saving either result produces a list. A direct query such as `range(2147483647).step_by(2).last()` can go straight to the selected item. See [the tide forecast](../examples/tides.goo) and [RFC 0076](../rfcs/0076-step-by.md).
+
 ### Comprehensions
 
 Use a comprehension to build a list, set or dictionary from selected input values.

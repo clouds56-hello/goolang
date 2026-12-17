@@ -2854,3 +2854,69 @@ assert.equal(api.goo_live(), 0)
     );
   }
 }
+
+#[test]
+fn sampled_ranges_and_unicode_cursors_keep_only_retained_items() {
+  let module = binary(include_str!("fixtures/sampling.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+const wasm = require("node:fs").readFileSync("program.wasm")
+const api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports
+const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+const list = p => Array.from({length: word(p)}, (_, i) => word(p + 4 + 4*i))
+const start = api.memory.buffer.byteLength
+const n = 2147483647
+const r = api.progression(0, n, 1)
+const result = api.stats(r, 2, 0, n, 1)
+api.goo_release(r)
+api.goo_collect()
+assert.equal(word(result), 1073741824)
+for (const i of [1, 2, 3, 4]) {
+  const p = word(result + 4*i)
+  assert.equal(word(p), 0)
+  assert.equal(word(p + 4), i % 2 ? 0 : n - 1)
+}
+const exact = 1073741824n * 1073741823n + 7n
+assert.equal(word(result + 20), Number(BigInt.asIntN(32, exact)))
+const total = word(result + 24)
+assert.equal(word(total), 8)
+assert.equal(new DataView(api.memory.buffer).getBigInt64(total + 4, true), exact)
+assert.equal(word(result + 28), 1)
+assert.equal(word(result + 32), 0)
+assert(api.memory.buffer.byteLength - start < 1024 * 1024)
+api.goo_release(result)
+assert.equal(api.count(120000, 4), 120000)
+assert.equal(api.count(120000, n), 1)
+api.goo_collect()
+assert.equal(api.goo_live(), 0)
+const s = "Aé海🌙e\u0301".repeat(1024)
+const utf8 = Buffer.from(s)
+const input = api.goo_alloc(4 + utf8.length)
+const base = api.goo_live()
+const buf = Buffer.from(api.memory.buffer)
+buf.writeInt32LE(utf8.length, input)
+utf8.copy(buf, input + 4)
+const held = api.saved(input, 3)
+api.goo_collect()
+const chars = [...s].reverse().filter((_, i) => i % 3 === 0)
+const saved = list(held)
+assert.equal(saved.length, chars.length)
+for (const [i, fn] of saved.entries()) {
+  const item = api.read(fn)
+  assert.equal(text(item), chars[i])
+  api.goo_release(item)
+}
+api.goo_release(held)
+api.goo_collect()
+assert.equal(api.goo_live(), base)
+api.goo_reset()
+assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

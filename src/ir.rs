@@ -105,6 +105,13 @@ pub enum Op {
   // Native offset of a scalar boundary and the boundary before it.
   StrOffset(Reg, Reg),
   PrevCursor(Reg, Reg),
+  /// Reposition a native text cursor between two valid scalar indexes.
+  SeekCursor {
+    source: Reg,
+    offset: Reg,
+    from: Reg,
+    to: Reg,
+  },
   ReadScalar(Reg, Reg),
   IntToStr(Reg),
 }

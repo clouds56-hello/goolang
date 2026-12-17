@@ -10,8 +10,8 @@ impl Builder<'_, '_> {
     match name {
       "len" | "first" | "last" | "try_collect" => Some((1, 1)),
       "sum" | "any" | "all" => Some((1, 2)),
-      "get" | "take" | "drop" | "find_first" | "position" | "find_map" | "filter_map"
-      | "try_map" => Some((2, 2)),
+      "get" | "take" | "drop" | "step_by" | "find_first" | "position" | "find_map"
+      | "filter_map" | "try_map" => Some((2, 2)),
       "fold" | "try_fold" => Some((3, 3)),
       _ => Self::outcome_arity(name).map(|count| (count, count)),
     }
@@ -49,7 +49,7 @@ impl Builder<'_, '_> {
     };
     let hint = match (&first.value, name.value.as_str()) {
       (_, "first" | "last" | "get" | "find_first") => context::iterable_element(expected, true),
-      (_, "take" | "drop" | "filter") => context::iterable_element(expected, false),
+      (_, "take" | "drop" | "step_by" | "filter") => context::iterable_element(expected, false),
       (ExprKind::List(items), "any" | "all") if items.is_empty() && args.is_empty() => {
         Some(&Ty::Bool)
       }
@@ -103,6 +103,9 @@ impl Builder<'_, '_> {
       (_, input) => input,
     };
     let rows = self.prepare_rows(input, span)?;
+    if name == "step_by" {
+      return self.sampled_window(rows, &args[0], span);
+    }
     if matches!(name, "take" | "drop") {
       return self.counted_window(rows, &args[0], name == "take", span);
     }
@@ -204,7 +207,7 @@ impl Builder<'_, '_> {
     if predicate.is_none()
       && let Some(seq) = rows.range()
     {
-      return Ok(self.range_truth(seq, rows.length, all));
+      return Ok(self.range_truth(seq, &rows, all));
     }
     let func = predicate
       .map(|expr| self.callback(expr, std::slice::from_ref(&rows.elem), Some(Ty::Bool)))
@@ -272,8 +275,8 @@ impl Builder<'_, '_> {
     };
     if let Some(seq) = rows.range() {
       match acc.ty {
-        Ty::I32 => return Ok(self.fixed_range_sum(seq, rows.length, acc)),
-        Ty::Int => return self.wide_range_sum(seq, rows.length, rows.reversed(), acc, span),
+        Ty::I32 => return Ok(self.fixed_range_sum(seq, &rows, acc)),
+        Ty::Int => return self.wide_range_sum(seq, &rows, acc, span),
         _ => {}
       }
     }

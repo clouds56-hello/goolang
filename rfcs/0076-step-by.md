@@ -1,6 +1,6 @@
 # RFC 0076 · Sampling an iterable with `step_by`
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Paired rows](0030-enumerate-zip.md), [Reversal](0035-reversed.md), [Direct queries](0036-direct-queries.md), [Windows](0039-sequence-windows.md)
 
@@ -56,3 +56,9 @@ Existing source spellings, slices, compact range values, host interfaces and the
 ## Verification
 
 Compare composed traversals with materialized lists and independent references on mixed-width text, binary views, compact ranges and unequal zipped inputs. Cover empty results, signed limits, huge steps, repeated sampling, reversed windows, original and fresh numbering, callback order, captured bindings and short circuits. Check bounds, bad arguments, package resolution, allocation, artifact reproduction and both host interfaces.
+
+## Decision and evidence
+
+Use a positive step and the existing list result. [Window projection](../src/check/traversal/windows.rs) keeps strides in source positions. For example, `range(-2147483648, 2147483647, 2147483647).step_by(2)` selects two values 4,294,967,294 apart. Both [range queries](../src/check/calls/ranges.rs) and indexing handle this case without representing the difference as an `i32` step.
+
+The [guide and traversal tests](../tests/conformance/sampling.rs) exercise slices, reversals, invalid steps and evaluation order. The [host fixture](../tests/fixtures/sampling.goo) compares sampled ranges with Python slicing and keeps characters in saved closures across Wasm collection. Generated checks compared 132,482 range cases and 1,344 compositions with independent answers on all five hosts. The [forecast example](../examples/tides.goo) samples after numbering each reading.

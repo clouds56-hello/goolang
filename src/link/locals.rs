@@ -56,6 +56,17 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           visit(a);
           visit(b);
         }
+        Op::SeekCursor {
+          source,
+          offset,
+          from,
+          to,
+        } => {
+          visit(source);
+          visit(offset);
+          visit(from);
+          visit(to);
+        }
         Op::Invoke(f, args) => {
           visit(f);
           args.iter_mut().for_each(visit);

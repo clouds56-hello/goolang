@@ -330,6 +330,19 @@ impl Codegen<'_> {
       Op::IntToStr(r) => {
         w.local_get(*r).call(helpers[&Helper::ToStr]);
       }
+      Op::SeekCursor {
+        source,
+        offset,
+        from,
+        to,
+      } => {
+        w.local_get(*source)
+          .local_get(*to)
+          .local_get(*from)
+          .i32_sub()
+          .local_get(*offset)
+          .call(helpers[&Helper::SeekCursor]);
+      }
       Op::ReadScalar(s, cursor) => {
         w.local_get(*s)
           .i32_const(4)

@@ -1503,6 +1503,7 @@ fn length_and_lookup_do_not_build_or_visit_all_rows() {
       include_str!("fixtures/windows.goo"),
       &["section", "measure"][..],
     ),
+    (include_str!("fixtures/sampling.goo"), &["stats"][..]),
   ] {
     let program = check(source);
     for &name in names {
@@ -4584,6 +4585,38 @@ fn identifier_spelling_requires_a_single_string() {
     (
       "let v: str | None = \"name\"; v.isidentifier();",
       "requires str, found str | None",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn sampling_requires_an_iterable_and_one_i32_stride() {
+  for (body, message) in [
+    ("step_by();", "expected 2 arguments, found 0"),
+    ("step_by([1], 3, 4);", "expected 2 arguments, found 3"),
+    ("[1].step_by();", "expected 2 arguments, found 1"),
+    ("[1] |> step_by;", "expected 2 arguments, found 1"),
+    ("42.step_by(1);", "expected a sequence, found i32"),
+    ("[1].step_by(2n);", "expected i32, found int"),
+    ("\"x\" |> step_by(false);", "expected i32, found bool"),
+    (
+      "let a: str = \"a\".step_by(1);",
+      "expected str, found [str]",
+    ),
+    (
+      "let a: range = range(3).step_by(1);",
+      "expected range, found [i32]",
+    ),
+    (
+      "let a = [].step_by(1);",
+      "cannot infer the element type of an empty list",
+    ),
+    ("[1].step_by(1).step_by(2.0);", "expected i32, found float"),
+    (
+      "let b: bytearray = b\"abc\".step_by(2);",
+      "expected bytearray, found [i32]",
     ),
   ] {
     assert_body_error(body, message);

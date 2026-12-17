@@ -201,6 +201,8 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(records(LABEL) == [(prefix, " ", chr(MOON))]);
       assert(prefix.isalpha() && LABEL.isprintable() && !LABEL.isascii());
       assert(prefix.isidentifier() && !LABEL.isidentifier());
+      assert(LABEL.enumerate(1).step_by(START).last() == Option::Some((BASE + 1, chr(MOON))));
+      assert(range(BASE).reversed().step_by(START).sum() == 7);
       assert(units(Reading::Present(Boxed { value: LABEL })) == MAG);
       assert(prefix.istitle() == false && prefix.title().istitle());
       assert(HEADING.casefold() == LABEL && LABEL.swapcase() == HEADING);

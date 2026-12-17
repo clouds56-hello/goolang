@@ -69,6 +69,10 @@ impl Layout {
       needed.insert(Helper::Scalar);
       needed.insert(Helper::StrOffset);
     }
+    if needed.contains(&Helper::SeekCursor) {
+      needed.insert(Helper::PrevCursor);
+      needed.insert(Helper::Width);
+    }
     if needed.contains(&Helper::StrLength)
       || needed.contains(&Helper::StrOffset)
       || needed.contains(&Helper::Scalar)
@@ -165,6 +169,7 @@ impl Layout {
           Op::StrIndex(..) => Helper::StrIndex,
           Op::StrOffset(..) => Helper::StrOffset,
           Op::PrevCursor(..) => Helper::PrevCursor,
+          Op::SeekCursor { .. } => Helper::SeekCursor,
           Op::ReadScalar(..) => Helper::Scalar,
           Op::IntToStr(_) => Helper::ToStr,
           Op::Concat(..) => Helper::Concat,

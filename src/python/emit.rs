@@ -272,7 +272,7 @@ impl Builder {
         self.index(*xs, *index);
       }
       // Python string positions are already scalar boundaries.
-      Op::StrOffset(_, index) => self.load(*index),
+      Op::StrOffset(_, index) | Op::SeekCursor { to: index, .. } => self.load(*index),
       Op::PrevCursor(_, index) => {
         self.load(*index);
         self.int(1);

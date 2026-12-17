@@ -2,11 +2,49 @@
 //! point addition or complex addition still requires ordered traversal.
 
 use super::*;
+use crate::check::traversal::Rows;
 
 impl Builder<'_, '_> {
-  pub(super) fn range_truth(&mut self, seq: &Value, len: Reg, all: bool) -> Value {
+  // Both endpoints are in original source order. Only the exact sum
+  // with a seed needs to distinguish the direction of iteration.
+  pub(super) fn range_bounds(&mut self, seq: &Value, rows: &Rows, zero: Reg) -> (Reg, Reg) {
+    let last = self.last_index(rows.length);
+    let end = self.source_index(rows, last);
+    let first = self.element(seq, Ty::I32, rows.offset.unwrap_or(zero));
+    let last = self.element(seq, Ty::I32, end);
+    (first.reg, last.reg)
+  }
+
+  pub(super) fn range_truth(&mut self, seq: &Value, rows: &Rows, all: bool) -> Value {
+    let len = rows.length;
     let zero = self.op(Op::Int(0));
     let has_zero = self.op(Op::Sequence(Sequence::RangeContains, vec![seq.reg, zero]));
+    if let Some(stride) = rows.stride {
+      // Check the position of zero in the original range. Its presence
+      // proves start / step is exact and its negation fits i32. Computing
+      // the sampled step in value space could exceed i32 even for two rows.
+      let (check, ()) = self.scoped(|b| {
+        let start = b.op(Op::Sequence(Sequence::Start, vec![seq.reg]));
+        let step = b.op(Op::Sequence(Sequence::Step, vec![seq.reg]));
+        let quotient = b.op(Op::Binary(Binary::Div, start, step));
+        let index = b.op(Op::Binary(Binary::Sub, zero, quotient));
+        let delta = match rows.offset {
+          Some(offset) => b.op(Op::Binary(Binary::Sub, index, offset)),
+          None => index,
+        };
+        let pos = b.op(Op::Binary(Binary::Div, delta, stride));
+        let remainder = b.op(Op::Binary(Binary::Rem, delta, stride));
+        let aligned = b.op(Op::Binary(Binary::Eq, remainder, zero));
+        let after = b.op(Op::Binary(Binary::Ge, delta, zero));
+        let before = b.op(Op::Binary(Binary::Lt, pos, len));
+        let within = b.op(Op::Binary(Binary::BitAnd, after, before));
+        b.emit(Inst::Set(
+          has_zero,
+          Op::Binary(Binary::BitAnd, within, aligned),
+        ));
+      });
+      self.emit(Inst::If(has_zero, check, vec![]));
+    }
     let no_zero = self.value(Ty::Bool, Op::Unary(Unary::Not, has_zero));
     if all {
       return no_zero;
@@ -19,9 +57,22 @@ impl Builder<'_, '_> {
     self.value(Ty::Bool, Op::Binary(Binary::BitAnd, nonempty, truthy))
   }
 
-  pub(super) fn fixed_range_sum(&mut self, seq: &Value, len: Reg, seed: Value) -> Value {
+  pub(super) fn fixed_range_sum(&mut self, seq: &Value, rows: &Rows, seed: Value) -> Value {
+    let len = rows.length;
     let start = self.op(Op::Sequence(Sequence::Start, vec![seq.reg]));
     let step = self.op(Op::Sequence(Sequence::Step, vec![seq.reg]));
+    // Wrapping the selected start and step is exact modulo 2^32.
+    let start = match rows.offset {
+      Some(offset) => {
+        let skip = self.op(Op::Binary(Binary::Mul, step, offset));
+        self.op(Op::Binary(Binary::Add, start, skip))
+      }
+      None => start,
+    };
+    let step = match rows.stride {
+      Some(k) => self.op(Op::Binary(Binary::Mul, step, k)),
+      None => step,
+    };
     // n * start + n * (n - 1) / 2 * step, modulo 2^32. Divide the
     // even factor first. The odd factor is n for odd n, otherwise n - 1.
     let one = self.op(Op::Int(1));
@@ -38,19 +89,20 @@ impl Builder<'_, '_> {
   pub(super) fn wide_range_sum(
     &mut self,
     seq: &Value,
-    len: Reg,
-    reversed: bool,
+    rows: &Rows,
     seed: Value,
     span: Span,
   ) -> Result<Value> {
+    let len = rows.length;
     let zero = self.op(Op::Int(0));
     let nonempty = self.op(Op::Binary(Binary::Gt, len, zero));
     let (sum, ()) = self.region(|b| {
-      let one = b.op(Op::Int(1));
-      let last = b.op(Op::Binary(Binary::Sub, len, one));
-      let start = b.element(seq, Ty::I32, zero).reg;
-      let end = b.element(seq, Ty::I32, last).reg;
-      let (first, last) = if reversed { (end, start) } else { (start, end) };
+      let (start, end) = b.range_bounds(seq, rows, zero);
+      let (first, last) = if rows.reversed() {
+        (end, start)
+      } else {
+        (start, end)
+      };
       let value = b.derived_call(
         generated::Derived::RangeSum,
         Ty::Int,

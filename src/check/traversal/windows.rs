@@ -16,6 +16,72 @@ impl Builder<'_, '_> {
     }
   }
 
+  // This maps an in-bounds index in ascending order. Reversal belongs
+  // to the caller, so it also works for range extrema and window starts.
+  pub(in crate::check) fn source_index(&mut self, rows: &Rows, index: Reg) -> Reg {
+    let index = match rows.stride {
+      Some(k) => self.op(Op::Binary(Binary::Mul, index, k)),
+      None => index,
+    };
+    match rows.offset {
+      Some(offset) => self.op(Op::Binary(Binary::Add, offset, index)),
+      None => index,
+    }
+  }
+
+  pub(in crate::check) fn sampled_window(
+    &mut self,
+    mut rows: Rows,
+    step: &Expr,
+    span: Span,
+  ) -> Result<Input> {
+    let k = self.expr(step, Some(&Ty::I32))?.reg;
+    let zero = self.op(Op::Int(0));
+    let invalid = self.op(Op::Binary(Binary::Le, k, zero));
+    self.emit(Inst::If(
+      invalid,
+      vec![Inst::Trap("step_by requires a positive step")],
+      vec![],
+    ));
+
+    // For a nonempty input, the last retained position is a multiple
+    // of k at most length - 1. This avoids adding k to a large length.
+    let length = self.op(Op::Int(0));
+    let nonempty = self.op(Op::Binary(Binary::Gt, rows.length, zero));
+    let offset = rows.reversed().then(|| self.op(Op::Int(0)));
+    let (code, ()) = self.scoped(|b| {
+      let last = rows.last.unwrap_or_else(|| b.last_index(rows.length));
+      let steps = b.op(Op::Binary(Binary::Div, last, k));
+      let one = b.op(Op::Int(1));
+      b.emit(Inst::Set(length, Op::Binary(Binary::Add, steps, one)));
+      if let Some(offset) = offset {
+        // Sampling backward may discard a partial step at the low end.
+        let remainder = b.op(Op::Binary(Binary::Rem, last, k));
+        let first = b.source_index(&rows, remainder);
+        b.emit(Inst::Set(offset, Op::Copy(first)));
+      }
+    });
+    self.emit(Inst::If(nonempty, code, vec![]));
+    if let Some(offset) = offset {
+      rows.offset = Some(offset);
+      rows.last = Some(self.last_index(length));
+    }
+    // With two retained items the product is the distance between
+    // two valid source positions. Otherwise the stride is unobservable.
+    rows.stride = Some(if let Some(stride) = rows.stride {
+      let combined = self.op(Op::Int(1));
+      let multiple = self.op(Op::Binary(Binary::Gt, length, combined));
+      let scale = Inst::Set(combined, Op::Binary(Binary::Mul, stride, k));
+      self.emit(Inst::If(multiple, vec![scale], vec![]));
+      combined
+    } else {
+      k
+    });
+    rows.length = length;
+    TypeSize::default().include(&Ty::list(rows.elem.clone()), span)?;
+    Ok(Input::Rows(rows))
+  }
+
   pub(in crate::check) fn window(&mut self, mut rows: Rows, start: Option<Reg>, end: Reg) -> Rows {
     if start.is_none() && end == rows.length {
       return rows;
@@ -37,7 +103,20 @@ impl Builder<'_, '_> {
     } else {
       (start, end)
     };
-    if let Some(range) = rows.range() {
+    if rows.stride.is_some() {
+      if let Some(lo) = lo {
+        // An empty window can begin one past the last sampled row,
+        // where projecting into the source could overflow.
+        let offset = self.op(Op::Int(0));
+        let nonempty = self.op(Op::Binary(Binary::Gt, length, offset));
+        let (code, ()) = self.scoped(|b| {
+          let first = b.source_index(&rows, lo);
+          b.emit(Inst::Set(offset, Op::Copy(first)));
+        });
+        self.emit(Inst::If(nonempty, code, vec![]));
+        rows.offset = Some(offset);
+      }
+    } else if let Some(range) = rows.range() {
       // Keeping a compact progression lets sum, extrema and truth queries
       // continue to use their constant-work implementations.
       let range = self.range_slice(range, rows.length, lo, hi);

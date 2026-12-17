@@ -559,7 +559,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       }
       "first" | "last" | "get" => Ty::option(elem),
       _ if selection.is_some() => Ty::option(elem),
-      "reversed" | "take" | "drop" | "sorted" | "sorted_by" => Ty::list(elem),
+      "reversed" | "take" | "drop" | "step_by" | "sorted" | "sorted_by" => Ty::list(elem),
       _ => return None,
     })
   }

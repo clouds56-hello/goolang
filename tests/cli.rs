@@ -144,6 +144,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "tides.goo",
+    "06:00  123 cm\n09:00  131 cm\n12:00  67 cm\n15:00  56 cm\n18:00  119 cm\n",
+  );
+  both(
+    &root,
     "traffic.goo",
     concat!(
       "north — 2500000000 bytes (steady)\nwest — 25 bytes (intermittent)\n",
@@ -484,6 +489,7 @@ fn library_and_rfc_tests() {
     ("sequences.goo", 2),
     ("settings.goo", 2),
     ("stamps.goo", 2),
+    ("tides.goo", 2),
     ("traffic.goo", 2),
   ] {
     let output = success(&examples, &["test", package]);
@@ -518,6 +524,7 @@ fn readme_and_language_guide_examples() {
       "Option::Some((3, \"Review\")) Option::Some((2, \"Sketch\"))\n",
       "[2147483646, 2147483645, 2147483644]\n7\n",
     ),
+    "[(1, \"A\"), (3, \"C\"), (5, \"E\")]\n[\"B\", \"D\", \"F\"]\n[\"A\", \"B\"]\n",
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
     "64 8\n",

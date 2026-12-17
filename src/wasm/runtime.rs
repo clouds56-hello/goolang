@@ -24,6 +24,7 @@ pub(super) enum Helper {
   StrIndex,
   StrOffset,
   PrevCursor,
+  SeekCursor,
   List,
   Index,
   Push,
@@ -43,6 +44,7 @@ impl Helper {
     match self {
       Self::Eval => 4,
       Self::Eval4 => 5,
+      Self::SeekCursor => 3,
       Self::Equal
       | Self::Concat
       | Self::ListConcat
@@ -67,7 +69,7 @@ impl Helper {
     let locals = match self {
       Self::Eval | Self::Eval4 => 1,
       Self::Equal | Self::Scalar | Self::StrOffset | Self::GrowList => 2,
-      Self::List => 1,
+      Self::List | Self::SeekCursor => 1,
       Self::Write | Self::Concat | Self::ListConcat | Self::StrLength => 3,
       Self::ToStr | Self::Bytes | Self::ListRepeat => 4,
       Self::Width | Self::PrevCursor | Self::StrIndex | Self::Index | Self::Push => 0,
@@ -115,6 +117,7 @@ impl Helper {
       Self::StrIndex => str_index(out, ids[&Self::StrOffset], ids[&Self::Scalar]),
       Self::StrOffset => str_offset(out, ids[&Self::Width]),
       Self::PrevCursor => prev_cursor(out),
+      Self::SeekCursor => seek_cursor(out, ids[&Self::Width], ids[&Self::PrevCursor]),
       Self::List => list(out, layout.runtime["gc_object"]),
       Self::Index => index(out),
       Self::Push => push(out),
@@ -277,6 +280,20 @@ fn str_offset(w: &mut InstructionSink<'_>, width: u32) {
     .br(0)
   .end().end();
   w.local_get(2);
+}
+
+#[rustfmt::skip]
+fn seek_cursor(w: &mut InstructionSink<'_>, width: u32, previous: u32) {
+  // Same locals as str_offset, with 2 initialized to the last byte
+  // offset. Only negative distances need a different scan.
+  w.local_get(1).i32_const(0).i32_lt_s().if_(Empty)
+    .loop_(Empty)
+      .local_get(0).local_get(2).call(previous).local_set(2)
+      .local_get(1).i32_const(1).i32_add().local_tee(1).br_if(0)
+    .end()
+    .local_get(2).return_()
+  .end();
+  str_offset(w, width);
 }
 
 #[rustfmt::skip]

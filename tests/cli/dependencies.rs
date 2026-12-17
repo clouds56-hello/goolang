@@ -384,3 +384,38 @@ fn exported_arithmetic_names_leave_dependency_builtins_intact() {
   );
   both(root, "app", "(5, 7) 6 abab 5\n");
 }
+
+#[test]
+fn dependency_sampling_keeps_its_builtins_when_the_caller_defines_the_same_names() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "data/Goo.toml", "[package]\nname = 'data'");
+  write(
+    root,
+    "data/src/rows.goo",
+    r#"
+    pub fn names(xs: [str]) -> [str] {
+      [s for s in xs.step_by(period) if s.isidentifier()]
+    }
+    "#,
+  );
+  write(root, "data/src/config.goo", "const period: i32 = 2;");
+  write(
+    root,
+    "app/Goo.toml",
+    "[package]\nname = 'app'\n[dependencies]\ndata = {path = '../data'}",
+  );
+  write(
+    root,
+    "app/src/main.goo",
+    r#"
+    use data::names;
+    fn main() {
+      println(names(["名", "ignored", "!", "ignored", "a2"]), step_by(5), isidentifier(0));
+    }
+    pub fn step_by(k: i32) -> i32 { k + 1 }
+    pub fn isidentifier(k: i32) -> bool { k == 1 }
+    "#,
+  );
+  both(root, "app", "[\"名\", \"a2\"] 6 false\n");
+}

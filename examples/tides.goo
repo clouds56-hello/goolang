@@ -1,0 +1,22 @@
+// Readings arrive once per hour, starting at 06:00.
+fn forecast(cm: [i32], hours: i32) -> [(i32, i32)] {
+  cm.enumerate(6).step_by(hours)
+}
+
+fn main() {
+  let levels = [123, 136, 142, 131, 112, 86, 67, 55, 49, 56, 71, 94, 119];
+  for (hour, height) in forecast(levels, 3) {
+    println(f"{str(hour).zfill(2)}:00  {height} cm");
+  }
+}
+
+#[test]
+fn hours_keep_their_original_positions() {
+  assert(forecast([9, 8, 7, 6, 5, 4], 2) == [(6, 9), (8, 7), (10, 5)]);
+}
+
+#[test]
+fn sparse_forecasts() {
+  assert(forecast([], 6) == []);
+  assert(forecast([3, 1], 6) == [(6, 3)]);
+}

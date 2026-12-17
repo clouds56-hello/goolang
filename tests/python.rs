@@ -1810,3 +1810,54 @@ for i, f in held:
 "#,
   );
 }
+
+#[test]
+fn sampled_ranges_and_unicode_cursors_keep_only_retained_items() {
+  check_import(
+    include_str!("fixtures/sampling.goo"),
+    r#"
+import gc
+
+def option(x):
+  return (1,) if x is None else (0, x)
+
+def stats(rows):
+  n = len(rows)
+  first, last = (rows[0], rows[-1]) if n else (None, None)
+  lo, hi = sorted((first, last)) if n else (None, None)
+  total = 7 + (n * (first + last) // 2 if n else 0)
+  fixed = (total + 2**31) % 2**32 - 2**31
+  return (n, option(first), option(last), option(lo), option(hi),
+    fixed, total, n > 1 or bool(first), 0 not in rows)
+
+limit = 2**31 - 1
+for r in [
+  range(0), range(1), range(23), range(-18, 20, 2), range(23, -13, -3),
+  range(-2**31, 1, 2), range(2**31 - 1, -2**31, -2**31),
+  range(-2**31, limit, limit), range(limit, -2**31, -limit),
+  range(limit), range(-1073741823, 1073741824),
+]:
+  for a in (1, 2, 3, 46341, limit):
+    for b in (1, 2, 5, 46341, limit):
+      for skip in (0, 1, 4, limit):
+        for count in (0, 1, 5, limit):
+          rows = r[::-a][skip:skip+count][::-b]
+          assert m.stats(r, a, skip, count, b) == stats(rows), (r, a, skip, count, b)
+
+s = "Aé海🌙e\u0301"
+for step in (1, 2, 3, limit):
+  for n in range(len(s) + 2):
+    for every in (1, 2, 4, limit):
+      for skip in (0, 1, 3, n):
+        pairs = list(enumerate(zip(s[::step][::-1], range(n)), 1))
+        expected = pairs[::-1][skip::every]
+        assert m.paired(s, n, step, every, skip) == expected
+s *= 1024
+held = m.saved(s, 3)
+gc.collect()
+assert [m.read(f) for f in held] == list(s[::-3])
+assert m.count(120000, 4) == 120000
+assert m.count(120000, limit) == 1
+"#,
+  );
+}
