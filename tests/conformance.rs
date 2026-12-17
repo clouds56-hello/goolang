@@ -786,3 +786,6 @@ mod translation;
 
 #[path = "conformance/get_default.rs"]
 mod get_default;
+
+#[path = "conformance/from_keys.rs"]
+mod from_keys;

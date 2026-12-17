@@ -781,3 +781,68 @@ fn module_aliases_preserve_dependency_types_patterns_and_defaults() {
   );
   both(root, ".", "7 3 3 94 8\n502 6 91 6\n[1, 2]\n3\n");
 }
+
+#[test]
+fn from_keys_keeps_type_aliases_and_free_functions_in_their_declaring_scope() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = 'press'
+    [dependencies]
+    store = { path = 'store' }
+    "#,
+  );
+  write(root, "store/Goo.toml", "[package]\nname = 'store'");
+  write(
+    root,
+    "store/src/posts.goo",
+    r#"
+    pub type Letters<T> = dict<str, T>;
+    pub struct Page { title: str }
+    impl Page { pub fn fromkeys(self) -> i32 { self.title.len() } }
+    pub fn fromkeys(page: Page) -> i32 { 100 + page.title.len() }
+    pub fn labels(keys: str, data: Letters<i32> = Letters::fromkeys(keys, 2)) -> i32 {
+      data.values().sum()
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/scoring.goo",
+    "fn score(s: str) -> i32 { s.len() * 3 }",
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod store::posts as library;
+    use store::posts::fromkeys;
+
+    fn main() {
+      let page = library::Page { title: "Hey" };
+      println(fromkeys(page), page.fromkeys(), library::fromkeys(page));
+      let labels = library::Letters::<bytearray>::fromkeys("aba", b"ok");
+      println(labels.keys(), labels["a"].decode(), library::labels("soo"));
+      {
+        let n = "code".fromkeys();
+        use scoring::score as fromkeys;
+        use store::posts::Letters as Card;
+        let dicts: Card<(i32) => i32> = Card::fromkeys("ab", x => x + n);
+        println(dicts["b"](2), page.fromkeys(), fromkeys(page));
+        println(dict::fromkeys("ab", n));
+      }
+      let fromkeys = (s: str) => s.len();
+      println("hi".fromkeys(), page.fromkeys(), fromkeys(page));
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "3 3 103\n[\"a\", \"b\"] ok 4\n14 3 3\n{\"a\": 12, \"b\": 12}\n2 3 3\n",
+  );
+}

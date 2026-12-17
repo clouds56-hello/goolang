@@ -1,0 +1,36 @@
+pub fn counts(xs: [i32], start: i32) -> dict<i32, i32> {
+  dict::fromkeys(xs, start)
+}
+
+pub fn flags(text: str) -> dict<str, None> {
+  dict::fromkeys(text)
+}
+
+pub fn codes(data: memoryview, label: str) -> dict<i32, str> {
+  dict::fromkeys(data.reversed(), label)
+}
+
+pub fn by_name(m: dict<i32, i32>, label: str) -> dict<i32, str> {
+  dict::fromkeys(m, label)
+}
+
+pub fn ranks(xs: [i32], start: i32) -> dict<i32, i32> {
+  dict::fromkeys(frozenset(xs), start)
+}
+
+pub fn every(n: i32, step: i32, skip: i32) -> dict<i32, i32> {
+  dict::fromkeys(range(n).drop(skip).step_by(step).reversed(), n)
+}
+
+pub fn weights(xs: [float]) -> dict<float, i32> {
+  dict::fromkeys(xs, 7)
+}
+
+pub fn save(xs: [i32], n: i32) -> dict<i32, (i32) => [i32]> {
+  let row = [n, n + 1];
+  dict::fromkeys(xs, x => row + [x])
+}
+
+pub fn apply(saved: dict<i32, (i32) => [i32]>, key: i32, x: i32) -> [i32] {
+  saved[key](x)
+}

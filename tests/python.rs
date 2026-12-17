@@ -2243,3 +2243,47 @@ assert values == [[17, 18], [], [16]]
 "#,
   );
 }
+
+#[test]
+fn from_keys_exports_native_dictionaries_with_one_initializer() {
+  check_import(
+    include_str!("fixtures/from_keys.goo"),
+    r#"
+import gc
+import math
+
+xs = [(i * 41) % 257 - 128 for i in range(16000)]
+counts = m.counts(xs, -7)
+assert type(counts) is dict
+assert list(counts.items()) == list(dict.fromkeys(xs, -7).items())
+assert list(m.by_name(counts, "tag").items()) == list(dict.fromkeys(xs, "tag").items())
+assert list(m.ranks(xs, -1)) == sorted(set(xs))
+text = "茶🌕a🌕a\u0301"
+flags = m.flags(text)
+assert type(flags) is dict
+assert list(flags.items()) == list(dict.fromkeys(text).items())
+data = memoryview(bytearray(b"?\xffab\x00ba!"))[1:-1]
+assert list(m.codes(data, "字").items()) == list(dict.fromkeys(reversed(data), "字").items())
+n = (1 << 31) - 1
+assert list(m.every(n, n - 5, 3).items()) == [(n - 2, n), (3, n)]
+saved = m.save(xs, 90)
+gc.collect()
+assert list(saved) == list(counts)
+assert all(f is saved[0] for f in saved.values())
+rows = [m.apply(saved, k, k) for k in counts]
+del saved
+gc.collect()
+assert rows == [[90, 91, k] for k in counts]
+floats = [-0.0, 1.25, 0.0, math.inf, -math.inf, 1.25]
+weights = m.weights(floats)
+assert list(weights.items()) == list(dict.fromkeys(floats, 7).items())
+assert math.copysign(1.0, next(iter(weights))) < 0
+try:
+  m.weights([math.nan])
+except AssertionError as error:
+  assert "NaN collection key" in str(error)
+else:
+  raise AssertionError("accepted NaN as a key")
+"#,
+  );
+}

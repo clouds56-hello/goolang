@@ -1223,3 +1223,66 @@ fn module_aliases_emit_the_same_artifacts_as_direct_paths() {
     }
   }
 }
+
+#[test]
+fn from_keys_uses_the_same_dictionary_code_through_aliases_and_owner_arguments() {
+  let build = |owner: &str, call: &str, import: &str| {
+    let mut main = format!(
+      r#"
+      fn main() {{ println(run()); }}
+      #[test] fn score() {{ assert(run() == (10, 2)); }}
+      fn run() -> (i32, i32) {{
+        let offset = 7;
+        let d: dict<str, (i32) => i32> = {owner}::fromkeys("aba", n => n + offset);
+        let row = model::Ticket {{ value: d["a"](3) }};
+        let tickets = dict::fromkeys(range(3), row);
+        let t = tickets[1];
+        ({call}, d.len())
+      }}
+      "#
+    );
+    main.push_str(import);
+    let mut pkg = Package::single(main);
+    for (path, source) in [
+      (
+        "model.goo",
+        r#"
+        struct Ticket { value: i32 }
+        impl Ticket { fn fromkeys(self) -> i32 { self.value } }
+        type Letters<V> = dict<str, V>;
+        type Rules = Letters<(i32) => i32>;
+        "#,
+      ),
+      (
+        "other.goo",
+        "fn fromkeys(t: model::Ticket) -> i32 { t.value + 1 }",
+      ),
+    ] {
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: source.into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build("dict", "model::Ticket::fromkeys(t)", ""), &["score"]);
+  for (owner, import) in [
+    ("dict::<str, (i32) => i32>", ""),
+    ("model::Rules", ""),
+    ("Map", "use model::Letters as Map;"),
+    ("m::Letters::<(i32) => i32>", "use mod model as m;"),
+  ] {
+    for call in ["fromkeys(t)", "t.fromkeys()"] {
+      let mut pkg = build(owner, call, &format!("use other::fromkeys; {import}"));
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, file) in artifacts(&pkg, &["score"]).iter().enumerate() {
+          assert!(
+            file == &expected[i],
+            "{owner} or {call} changed artifact {i}"
+          );
+        }
+      }
+    }
+  }
+}

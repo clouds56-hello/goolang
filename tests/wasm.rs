@@ -3550,3 +3550,66 @@ fn get_default_guards_projected_offsets_and_keeps_returned_lists_alive() {
     );
   }
 }
+
+#[test]
+fn from_keys_preserves_order_shares_a_callback_and_releases_the_graph() {
+  let module = binary(include_str!("fixtures/from_keys.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const mem = () => Buffer.from(api.memory.buffer)
+      const word = p => mem().readInt32LE(p)
+      const fields = p => Array.from({length: word(p)}, (_, i) => word(p + 4*i + 4))
+      const words = xs => {
+        const p = api.goo_alloc(4 * (xs.length + 1))
+        mem().writeInt32LE(xs.length, p)
+        xs.forEach((x, i) => mem().writeInt32LE(x, p + 4*i + 4))
+        return p
+      }
+      const scalar = x => {
+        const p = api.goo_alloc(8)
+        mem().writeDoubleLE(x, p)
+        return p
+      }
+      const xs = Array.from({length: 16000}, (_, i) => (i * 41) % 257 - 128)
+      const source = words(xs)
+      const floats = words([-0, 1.25, 0, Infinity, -Infinity, 1.25].map(scalar))
+      const hostBlocks = api.goo_live()
+      const expected = [...new Set(xs)]
+      const counts = api.counts(source, -7)
+      const saved = api.save(source, 90)
+      api.goo_collect()
+      assert.deepEqual(fields(counts).map(word), expected)
+      assert(fields(counts).every(row => word(row + 4) === -7))
+      assert.deepEqual(fields(saved).map(word), expected)
+      assert.equal(new Set(fields(saved).map(row => word(row + 4))).size, 1)
+      api.goo_release(counts)
+      api.goo_collect()
+      const n = 2147483647
+      const sparse = api.every(n, n - 5, 3)
+      assert.deepEqual(fields(sparse).map(word), [n - 2, 3])
+      api.goo_release(sparse)
+      const results = expected.map(k => api.apply(saved, k, k))
+      api.goo_release(saved)
+      api.goo_collect()
+      results.forEach((p, i) => {
+        assert.deepEqual(fields(p), [90, 91, expected[i]])
+        api.goo_release(p)
+      })
+      const weights = api.weights(floats)
+      assert.deepEqual(fields(weights).map(row => mem().readDoubleLE(word(row))), [-0, 1.25, Infinity, -Infinity])
+      api.goo_release(weights)
+      api.goo_collect()
+      assert.equal(api.goo_live(), hostBlocks)
+      assert.throws(() => api.weights(words([scalar(NaN)])), WebAssembly.RuntimeError)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

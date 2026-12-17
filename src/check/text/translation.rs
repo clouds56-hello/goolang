@@ -7,7 +7,7 @@ use crate::resolve::BuiltinMember;
 impl Builder<'_, '_> {
   pub(in crate::check) fn make_translation(
     &mut self,
-    method: BuiltinMember,
+    method: BuiltinMember<'_>,
     args: &[Expr],
     span: Span,
   ) -> Result<Value> {
@@ -41,7 +41,7 @@ impl Builder<'_, '_> {
     } else {
       Sequence::ByteMap
     };
-    Ok(self.value(method.result(), Op::Sequence(op, operands)))
+    Ok(self.value(method.result_template(), Op::Sequence(op, operands)))
   }
 
   // Convert each character key with the ordinary scalar check. Retain
@@ -62,7 +62,7 @@ impl Builder<'_, '_> {
       b.emit(Inst::Push(pairs, pair));
       Ok(())
     })?;
-    self.collect_table(BuiltinMember::TextMap.result(), pairs, span)
+    self.collect_table(BuiltinMember::TextMap.result_template(), pairs, span)
   }
 
   fn translation_buffer(&mut self, arg: &Expr, optional: bool) -> Result<Value> {
@@ -105,7 +105,7 @@ impl Builder<'_, '_> {
       let [arg] = args else {
         return Err(span.error("text `translate` expects one dictionary of type dict<i32, str>"));
       };
-      let table = self.expr(arg, Some(&BuiltinMember::TextMap.result()))?;
+      let table = self.expr(arg, Some(&BuiltinMember::TextMap.result_template()))?;
       if table.ty == Ty::Never {
         return Ok(table);
       }

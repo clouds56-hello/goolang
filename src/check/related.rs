@@ -830,8 +830,14 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
     if let Some(builtin) = self.builder.env.builtin_member(path, name) {
-      return (path.args.is_empty() && types.is_empty() && builtin.accepts(args?.len()))
-        .then(|| builtin.result());
+      let args = args?;
+      if !types.is_empty() || !builtin.accepts(args.len()) {
+        return None;
+      }
+      if let crate::resolve::BuiltinMember::DictFromKeys(template) = builtin {
+        return self.key_dictionary(path, template, args, locals);
+      }
+      return path.args.is_empty().then(|| builtin.result_template());
     }
     if let Some(targets) = self.builder.associated_targets(path, name, types).ok()? {
       return match args {
@@ -851,6 +857,44 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     }
     self.constructor(path, &kind, args.iter().zip(&types), locals)
+  }
+
+  fn key_dictionary(
+    &mut self,
+    path: &TypePath,
+    template: &Ty,
+    args: &[Expr],
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    let Ty::Dict(key, item) = template else {
+      return None;
+    };
+    let mut bound = self.builder.owner_bindings(path, template, None).ok()?;
+    let span = path.name.span;
+    if let Some(ty) = substitute(template, &bound, span).ok()? {
+      return Some(ty);
+    }
+    if key.has_param() {
+      let elem = self
+        .expr(&args[0], locals)
+        .and_then(Self::row_type)
+        .or_else(|| self.unknown_part())?;
+      if !infer(key, &elem, &mut bound) {
+        return None;
+      }
+    }
+    if substitute(item, &bound, span).ok()?.is_none() {
+      // An overloaded initializer can return a method owner. Preserve
+      // that uncertainty through indexing and dictionary projections.
+      let initial = match args.get(1) {
+        None => Ty::NoneType,
+        Some(value) => self.expr(value, locals).or_else(|| self.unknown_part())?,
+      };
+      if !infer(item, &initial, &mut bound) {
+        return None;
+      }
+    }
+    substitute(template, &bound, span).ok()?
   }
 
   fn constructor<'e>(

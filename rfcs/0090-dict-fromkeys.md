@@ -1,6 +1,6 @@
 # RFC 0090 · A dictionary from keys and a shared value
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Managed values](0008-managed-values.md), [Keyed collections](0010-keyed-collections.md), [Explicit arguments](0019-explicit-type-arguments.md), [Comprehensions](0023-comprehensions.md), [Uniform calls](0083-uniform-calls.md), [Lookup defaults](0088-get-default.md)
 
@@ -58,4 +58,8 @@ Constructing a fresh value by calling a function per distinct key could be a sep
 
 ## Decision and evidence
 
-Compare the prototype with the guide and the equivalent comprehension using a separately evaluated value.
+Choose a direct associated function with one shared initializer and ordinary dictionary storage. The [constructor](../src/check/collections/from_keys.rs) uses the same type arguments and result context as other data constructors. The [mailroom](../examples/mailroom.goo) starts every tray with the same empty list and then updates one entry at a time.
+
+The [execution tests](../tests/conformance/from_keys.rs) cover the guide, typed empty inputs, repeated keys, early exits and receiver priority after selecting an overloaded value. The [host fixture](../tests/fixtures/from_keys.goo) exercises dictionary order, sparse ranges and callbacks across collection in [Wasm](../tests/wasm.rs) and [Python](../tests/python.rs). The [order tests](../tests/order.rs) compare inferred, explicit and aliased owners across source permutations.
+
+A prototype treated an unresolved overload as an empty value during receiver lookup. An indexed call could select a free function when the stored value had a method. The [preview](../src/check/related.rs) now preserves uncertainty through constructors and projections. All 8,064 generated method calls matched their type-qualified counterparts byte for byte in each format. On each of five hosts a separate model checked 108,000 dictionaries built from 1,296,797 input keys and 747,115 distinct entries.

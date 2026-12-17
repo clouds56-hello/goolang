@@ -266,6 +266,15 @@ This prints `2 8` followed by `blue` and `green`. See [the counting example](../
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
 - Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, text and bytes.
 
+### Building a dictionary from keys
+
+Use `dict::fromkeys(["B", "A", "B"], 0)` to start a count for each distinct key. The result is `{"B": 0, "A": 0}`. Repeating a key keeps its first position. Omit the second argument to store `None` for every key. For example, `dict::fromkeys("aba").get("a")` returns `Option::Some(None)`.
+
+- The key source runs first. The initializer runs once, even for an empty source. To run an expression separately for every input, use a [comprehension](#comprehensions).
+- Text supplies one key per Unicode scalar. Binary data supplies `i32` keys. A dictionary supplies keys in insertion order and a set supplies its members in ascending order.
+- Use the result type to fill in missing information, as in `let trays: dict<str, [str]> = dict::fromkeys(rooms, []);`. You can also specify the owner as `dict::<str, [str]>::fromkeys(rooms, [])` or use an alias like `type Trays = dict<str, [str]>;` and `Trays::fromkeys(rooms, [])`.
+- Each entry initially holds the same value. Updating `trays["A"]` leaves the other trays alone. Try `goo run examples/mailroom.goo` to see how the [mailroom](../examples/mailroom.goo) handles return mail and repeated stops. See [RFC 0090](../rfcs/0090-dict-fromkeys.md) for the call rules.
+
 ### Lookup with a fallback
 
 ```rust

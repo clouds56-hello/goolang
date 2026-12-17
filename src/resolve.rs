@@ -39,17 +39,18 @@ impl Signature<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum BuiltinMember {
+pub(crate) enum BuiltinMember<'a> {
   FloatFromHex,
   BytesFromHex,
   ArrayFromHex,
   IntFromBytes,
   TextMap,
   ByteMap,
+  DictFromKeys(&'a Ty),
 }
 
-impl BuiltinMember {
-  pub(crate) fn result(self) -> Ty {
+impl BuiltinMember<'_> {
+  pub(crate) fn result_template(self) -> Ty {
     match self {
       Self::FloatFromHex => Ty::Float,
       Self::BytesFromHex => Ty::Bytes,
@@ -57,6 +58,7 @@ impl BuiltinMember {
       Self::IntFromBytes => Ty::Int,
       Self::TextMap => Ty::dict(Ty::I32, Ty::Str),
       Self::ByteMap => Ty::Bytes,
+      Self::DictFromKeys(template) => template.clone(),
     }
   }
 
@@ -65,6 +67,7 @@ impl BuiltinMember {
       Self::FloatFromHex | Self::BytesFromHex | Self::ArrayFromHex => count == 1,
       Self::IntFromBytes | Self::TextMap => (1..=3).contains(&count),
       Self::ByteMap => count == 2,
+      Self::DictFromKeys(_) => (1..=2).contains(&count),
     }
   }
 }
@@ -613,8 +616,13 @@ impl Environment<'_> {
     self.types.get(self.scopes.ident(name)?)
   }
 
-  pub(crate) fn builtin_member(&self, path: &TypePath, member: &Ident) -> Option<BuiltinMember> {
+  pub(crate) fn builtin_member(
+    &self,
+    path: &TypePath,
+    member: &Ident,
+  ) -> Option<BuiltinMember<'_>> {
     match (member.value.as_str(), self.lookup_type(&path.name)?) {
+      ("fromkeys", ty @ Ty::Dict(..)) => Some(BuiltinMember::DictFromKeys(ty)),
       ("fromhex", Ty::Float) => Some(BuiltinMember::FloatFromHex),
       ("fromhex", Ty::Bytes) => Some(BuiltinMember::BytesFromHex),
       ("fromhex", Ty::ByteArray) => Some(BuiltinMember::ArrayFromHex),

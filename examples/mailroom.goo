@@ -1,0 +1,40 @@
+type Trays = dict<str, [str]>;
+
+fn sort_mail(route: [str], letters: [(str, str)]) -> (Trays, [str]) {
+  let mut trays = Trays::fromkeys(route, []);
+  let mut returns: [str] = [];
+  for (room, name) in letters {
+    if room in trays {
+      trays[room] = trays[room].append(name);
+    } else {
+      returns = returns.append(name);
+    }
+  }
+  (trays, returns)
+}
+
+fn main() {
+  let route = ["B2", "A3", "A1", "B2"];
+  let letters = [("A1", "Aya"), ("B2", "Sam"), ("D1", "Jo"), ("A1", "Paz")];
+  let (trays, returns) = sort_mail(route, letters);
+  for (room, names) in trays.items() {
+    let label = if names.len() == 0 { "empty" } else { ", ".join(names) };
+    println(room, label);
+  }
+  println("Return", ", ".join(returns));
+}
+
+#[test]
+fn a_second_visit_keeps_the_first_position() {
+  let (trays, returns) = sort_mail(["B", "A", "B"], [("B", "Lu"), ("B", "Ma")]);
+  assert(trays.keys() == ["B", "A"]);
+  assert(trays["B"] == ["Lu", "Ma"]);
+  assert(trays["A"].len() == 0 && returns.len() == 0);
+}
+
+#[test]
+fn a_missing_room_has_no_tray() {
+  let (trays, returns) = sort_mail([], [("C", "Kit")]);
+  assert(trays.len() == 0);
+  assert(returns == ["Kit"]);
+}

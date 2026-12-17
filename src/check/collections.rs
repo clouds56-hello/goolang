@@ -3,6 +3,7 @@
 //! those operations with the same loops and conditionals as user code.
 
 mod comprehension;
+mod from_keys;
 
 use super::*;
 use goo_runtime::{Access, Collection, Kind, Table};

@@ -108,4 +108,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0087](0087-translation-tables.md) | Translation tables for text and bytes | Implemented |
 | [0088](0088-get-default.md) | Supplying a fallback to `get` | Implemented |
 | [0089](0089-module-aliases.md) | Qualified names for imported files | Implemented |
-| [0090](0090-dict-fromkeys.md) | A dictionary from keys and a shared value | Proposed |
+| [0090](0090-dict-fromkeys.md) | A dictionary from keys and a shared value | Implemented |

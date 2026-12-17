@@ -293,6 +293,11 @@ fn bundled_programs() {
   both(&root, "legs.goo", "(2, 1) to (-3, 4) takes 8 blocks\n");
   both(
     &root,
+    "mailroom.goo",
+    "B2 Sam\nA3 empty\nA1 Aya, Paz\nReturn Jo\n",
+  );
+  both(
+    &root,
     "locate.goo",
     "19 at index 1\ninsert 22 at index 2\ninsert 50 at index 4\n",
   );
@@ -571,6 +576,7 @@ fn library_and_rfc_tests() {
     ("leaderboard.goo", 2),
     ("legs.goo", 2),
     ("locate.goo", 2),
+    ("mailroom.goo", 2),
     ("minutes.goo", 2),
     ("modes.goo", 2),
     ("numbers", 2),

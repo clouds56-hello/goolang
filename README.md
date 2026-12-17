@@ -111,6 +111,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Variable-length integers](examples/varints.goo) | `goo run examples/varints.goo` | [Shift](docs/language.md#operators) seven bits at a time to encode and validate unsigned integers |
 | [Revision history](examples/revisions.goo) | `goo run examples/revisions.goo` | [Edit a slice](docs/language.md#slice-assignment) of UTF-8 bytes and branch from an earlier draft |
 | [Vote tally](examples/tally.goo) | `goo run examples/tally.goo` | [Count each first write-in from zero](docs/language.md#lookup-with-a-fallback) and preserve ballot order |
+| [Mailroom](examples/mailroom.goo) | `goo run examples/mailroom.goo` | [Start one tray per room](docs/language.md#building-a-dictionary-from-keys) and deliver letters in route order |
 | [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count names in a dictionary and find missing names with a set |
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
 | [Festival schedule](examples/festival) | `goo run examples/festival` | [Name a file](docs/language.md#file-aliases) to call `river::lineup()` and `patio::lineup()` side by side |

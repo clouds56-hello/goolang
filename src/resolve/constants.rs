@@ -286,7 +286,9 @@ impl Evaluator<'_> {
               BuiltinMember::BytesFromHex => self.hex_parse(args, live, span),
               BuiltinMember::IntFromBytes => self.read_integer(args, live, span),
               BuiltinMember::ByteMap => self.byte_map(args, live, span),
-              BuiltinMember::ArrayFromHex | BuiltinMember::TextMap => Err(invalid()),
+              BuiltinMember::ArrayFromHex
+              | BuiltinMember::TextMap
+              | BuiltinMember::DictFromKeys(_) => Err(invalid()),
             };
           }
           _ => return Err(invalid()),

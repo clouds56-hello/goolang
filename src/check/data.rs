@@ -28,7 +28,12 @@ fn missing_field(subject: &Ty, name: &Ident) -> Diagnostic {
     .error(format!("no field `{}` on {subject}", name.value))
 }
 
-fn constructed(name: &Ident, template: &Ty, bindings: &Substitution, span: Span) -> Result<Ty> {
+pub(super) fn constructed(
+  name: &Ident,
+  template: &Ty,
+  bindings: &Substitution,
+  span: Span,
+) -> Result<Ty> {
   let ty = substitute(template, bindings, span)?.ok_or_else(|| {
     span
       .error(format!("cannot infer all type arguments of {}", name.value))
@@ -52,14 +57,19 @@ impl Builder<'_, '_> {
       unreachable!()
     };
     let definition = args.iter().cloned().enumerate().collect();
-    if !path.args.is_empty() {
-      let slots = self.env.type_slots(&path.name);
-      return Ok((
-        definition,
-        self.type_arguments(&path.name, &path.args, slots)?,
-      ));
+    Ok((definition, self.owner_bindings(path, template, expected)?))
+  }
+
+  pub(super) fn owner_bindings(
+    &self,
+    path: &TypePath,
+    template: &Ty,
+    expected: Option<&Ty>,
+  ) -> Result<Substitution> {
+    if path.args.is_empty() {
+      return Ok(context::result_bindings(template, expected));
     }
-    Ok((definition, context::result_bindings(template, expected)))
+    self.type_arguments(&path.name, &path.args, self.env.type_slots(&path.name))
   }
 
   fn constructor_arg(
@@ -74,7 +84,7 @@ impl Builder<'_, '_> {
     Ok(self.constructor_value(expr, &ty, bindings, None)?.reg)
   }
 
-  fn constructor_value(
+  pub(super) fn constructor_value(
     &mut self,
     expr: &Expr,
     ty: &Ty,

@@ -165,7 +165,8 @@ impl Builder<'_, '_> {
     } = expr.value.call_site().expect("expected a call");
     if let E::Variant(path, member) = &callee.value {
       if let Some(builtin) = self.env.builtin_member(path, member) {
-        if !path.args.is_empty() || !types.is_empty() {
+        use crate::resolve::BuiltinMember::*;
+        if !types.is_empty() || (!path.args.is_empty() && !matches!(builtin, DictFromKeys(_))) {
           return Err(
             member
               .span
@@ -179,12 +180,12 @@ impl Builder<'_, '_> {
               .error("named arguments require a declared function"),
           );
         }
-        use crate::resolve::BuiltinMember::*;
         return match builtin {
+          DictFromKeys(template) => self.dict_from_keys(path, template, args, expected, span),
           IntFromBytes => self.read_integer(args, span),
           TextMap | ByteMap => self.make_translation(builtin, args, span),
           FloatFromHex | BytesFromHex | ArrayFromHex => {
-            self.hex_parse(builtin.result(), args, span)
+            self.hex_parse(builtin.result_template(), args, span)
           }
         }
         .map(Input::Value);

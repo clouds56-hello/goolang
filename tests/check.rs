@@ -5449,3 +5449,102 @@ fn get_default_checks_stored_types_keys_indices_and_arity() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn from_keys_checks_owners_inputs_and_defaults() {
+  for (body, message) in [
+    ("dict::fromkeys();", "expects keys and an optional value"),
+    (
+      "dict::fromkeys(\"y\", 3, 4);",
+      "expects keys and an optional value",
+    ),
+    (
+      "dict::<str>::fromkeys([\"a\"]);",
+      "`dict` expects 2 type arguments",
+    ),
+    (
+      "dict::fromkeys::<str,i32>([\"a\"], 2);",
+      "`fromkeys` does not take type arguments",
+    ),
+    ("dict::fromkeys;", "use a direct call for `fromkeys`"),
+    ("fromkeys([1]);", "unknown function `fromkeys`"),
+    (
+      "{\"i\":3}.fromkeys([\"x\"]);",
+      "no method or function in scope",
+    ),
+    (
+      "dict::fromkeys(\"ab\", value: 3);",
+      "named arguments require a declared function",
+    ),
+    (
+      "dict::fromkeys([1j]);",
+      "complex is not an orderable scalar key",
+    ),
+    (
+      "dict::fromkeys([(1,2)]);",
+      "(i32, i32) is not an orderable scalar key",
+    ),
+    (
+      "dict::fromkeys(zip([1],[2]));",
+      "(i32, i32) is not an orderable scalar key",
+    ),
+    ("dict::fromkeys(4);", "expected a sequence, found i32"),
+    (
+      "dict::<str,int>::fromkeys(range(2), 0);",
+      "expected keys of type str, found i32",
+    ),
+    (
+      "dict::<str,i32>::fromkeys(\"xs\");",
+      "expected i32, found None",
+    ),
+    (
+      "dict::<int,str>::fromkeys([0], 2);",
+      "expected str, found i32",
+    ),
+    (
+      "dict::<[i32],int>::fromkeys([], 0);",
+      "[i32] is not an orderable scalar key",
+    ),
+    ("dict::fromkeys([], 4);", "cannot infer the element type"),
+    (
+      "let data = b\"ab\"; dict::<i32, bytearray>::fromkeys([0], data);",
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let keys = [1]; dict::<int, int>::fromkeys(keys, 0);",
+      "expected [int], found [i32]",
+    ),
+    (
+      "let d: dict<str, str> = dict::fromkeys(\"x\");",
+      "expected str, found None",
+    ),
+    (
+      "let d: dict<int, int> = dict::fromkeys(\"x\", 0);",
+      "expected keys of type int, found str",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+  for (source, message) in [
+    (
+      "type Mirror<K> = dict<K, K>; fn f() { Mirror::fromkeys([1], \"x\"); }",
+      "expected i32, found str",
+    ),
+    (
+      "type Index<V> = dict<str, V>; fn f() { Index::<i32, str>::fromkeys(\"e\", 1); }",
+      "expects 1 type argument",
+    ),
+    (
+      "fn make<T>(xs: [T]) { dict::fromkeys(xs); }",
+      "is not an orderable scalar key",
+    ),
+    (
+      "const SIZE: i32 = dict::fromkeys([1], 2);",
+      "constant expression",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let error = pkg.check().unwrap_err();
+    assert!(error.message.contains(message), "{}", pkg.render(&error));
+  }
+}
