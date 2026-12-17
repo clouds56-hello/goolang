@@ -299,20 +299,35 @@ impl Builder<'_, '_> {
 
   pub(super) fn input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
     use ExprKind as E;
-    let list = elem.cloned().map(Ty::list);
+    // Ordinary inputs already pass through the expression size check.
+    // Keep their recursion independent of call and slice temporaries.
+    let hint = match &expr.value {
+      E::Call(..) | E::NamedCall(..) | E::Binary(Binary::Pipe, ..) | E::Slice(..) => {
+        return self.traversal_input(expr, elem);
+      }
+      E::List(_) => elem,
+      E::Comprehension(output, _) if matches!(**output, Projection::List(_)) => elem,
+      _ => None,
+    };
+    self
+      .expr(expr, hint.cloned().map(Ty::list).as_ref())
+      .map(Input::Value)
+  }
+
+  fn traversal_input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
+    use ExprKind as E;
     let result = match &expr.value {
       E::Call(..) | E::NamedCall(..) | E::Binary(Binary::Pipe, ..) => {
-        let hint = list.or_else(|| self.shared_fields(expr));
+        let hint = elem
+          .cloned()
+          .map(Ty::list)
+          .or_else(|| self.shared_fields(expr));
         self.call_expr(expr, hint.as_ref())?
       }
       E::Slice(base, start, end) => {
         self.slice(base, start.as_deref(), end.as_deref(), elem, expr.span)?
       }
-      E::List(_) => Input::Value(self.expr(expr, list.as_ref())?),
-      E::Comprehension(output, _) if matches!(**output, Projection::List(_)) => {
-        Input::Value(self.expr(expr, list.as_ref())?)
-      }
-      _ => Input::Value(self.expr(expr, None)?),
+      _ => unreachable!("only calls and slices can produce a direct traversal"),
     };
     if let Input::Value(value) = &result {
       TypeSize::default().include(&value.ty, expr.span)?;

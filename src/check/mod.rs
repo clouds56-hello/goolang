@@ -372,13 +372,15 @@ impl<'p, 'a> Builder<'p, 'a> {
   // the boundary of the expression, so mixed operands retain their types.
   fn lower_expr(&mut self, expr: &Expr, hint: Hint<'_>, tail: bool) -> Result<Value> {
     use ExprKind as E;
-    // Keep call chains off the large match frame used by the other
-    // expressions. Each nested argument re-enters the checker here.
+    // Avoid the larger general expression frame for calls and matches.
+    // A nested guard input can re-enter here with the arm and its
+    // pattern projections still on the stack.
     let value = match &expr.value {
       E::Binary(Binary::Pipe, ..) | E::Call(..) | E::NamedCall(..) => {
         let input = self.call_expr(expr, hint.known())?;
         self.materialize(input)
       }
+      E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail)?,
       _ => self.non_call(expr, hint, tail)?,
     };
     TypeSize::default().include(&value.ty, expr.span)?;
@@ -442,7 +444,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, expected, span),
       E::Lambda(params, body) => self.lambda(params, body, hint, span),
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),
-      E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail),
+      E::Match(..) => unreachable!(),
       E::Is(e, ty) => self.is_type(e, ty).map(|(test, _, _)| test),
       E::Try(inner) => self.propagate(inner, span),
       E::Variant(path, name) => self.qualified_value(path, name, &[], expected, span),
