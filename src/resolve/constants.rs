@@ -215,7 +215,7 @@ impl Evaluator<'_> {
         .ident(name)
         .and_then(|key| self.values.get(key))
         .cloned()
-        .ok_or_else(|| span.error(format!("unknown constant `{}`", name.value)))?,
+        .ok_or_else(|| self.env.unknown_item(name, "constant"))?,
       E::Unary(Unary::Neg, e)
         if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
       {

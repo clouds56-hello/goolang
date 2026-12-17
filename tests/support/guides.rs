@@ -30,6 +30,11 @@ pub fn packages() -> impl Iterator<Item = (Package, &'static str)> {
       &["main", "metrics"][..],
       "10 10 12\n19 19\n3\n",
     ),
+    (
+      include_str!("../../rfcs/0089-module-aliases.md"),
+      &["main", "math/squares"][..],
+      "6 14 8\n14 6\n",
+    ),
   ]
   .into_iter()
   .map(|(doc, paths, output)| {

@@ -1,6 +1,6 @@
 # RFC 0089 · Qualified names for imported files
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Package compilation](0001-package-compilation.md), [Dependencies](0020-local-dependencies.md), [File modules](0082-file-modules.md), [Uniform calls](0083-uniform-calls.md), [Block imports](0086-block-imports.md)
 
@@ -59,7 +59,7 @@ Inferring the target kind from `use math::squares as totals;` makes the choice d
 
 ## Compatibility
 
-The new form uses a previously invalid sequence of tokens. Existing declaration imports, including grouped imports and files named `mod`, keep their meaning. Existing host names and binary formats are unchanged. In the Rust syntax API a file import carries a path and a local name without a selected member.
+The new form uses a previously invalid sequence of tokens. Existing declaration imports, including grouped imports and files named `mod`, keep their meaning. Existing host names and binary formats are unchanged. Rust callers of the syntax API must handle `Import.name: Option<Ident>`. A file import carries `None` and a declaration import carries `Some(member)`.
 
 ## Verification
 
@@ -71,4 +71,8 @@ Directory aliases and public re-exports would change what a file makes available
 
 ## Decision and evidence
 
-Evaluate the prototype against the guide, visibility rules and source-order tests.
+Choose `use mod` to keep file and declaration imports unambiguous. A file and a function can both be named `math::squares`. Even in that case the parser can determine which one the author wants before it checks any function body. The [festival schedule](../examples/festival/src/main.goo) uses both the default name and an explicit alias.
+
+The [guide harness](../tests/support/guides.rs) runs this example as two files. The [execution tests](../tests/cli/modules.rs) switch between a file and a type of the same name in nested blocks, then exercise dependencies, defaults, callbacks, patterns and receiver priority. The [diagnostic tests](../tests/packages.rs) cover private declarations, foreign implementations, missing members and accidental bare or dot calls. The [order tests](../tests/order.rs) compare all four application and test formats before and after alias changes.
+
+A separate package with 480 nested imports produced the same application, full test suite and filtered test suite as direct qualification in eight source permutations. The 96 binary comparisons matched. The application and both suites ran on Bun, Node.js and CPython 3.12 through 3.14.

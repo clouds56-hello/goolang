@@ -46,6 +46,23 @@ const base: i32 = 41;
 
 A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. A private declaration is accessible by path or import within its package. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. Overloads stay internal, so give each host entry point a unique wrapper name.
 
+### File aliases
+
+Use `use mod math::parity;` to write `parity::even(4)`. Give the file a different name with `use mod math::parity as p;` and call `p::even(4)`. The qualifier selects declarations in one source file. To call `even(4)` or `4.even()`, bring that function into scope separately with `use math::parity::even;`.
+
+In the [festival schedule](../examples/festival/src/main.goo), both stage files define `NAME` and `lineup()`. These imports keep the names together.
+
+```text
+use mod stages::river;
+use mod stages::garden as patio;
+```
+
+Now `river::lineup()` and `patio::lineup()` return the two schedules. Run `goo run examples/festival` to see them side by side. A file alias also works in a block and follows the same scope rules as other imports.
+
+- For a dependency file, write `use mod shop::model as stock;`. You can refer to public declarations as `stock::Row` or `stock::Row::new(1)`. Imports inside the file stay private.
+- A file alias hides a local file of the same name. Use `package::stock::name` for a declaration in the local `src/stock.goo`. To select a file in a subdirectory, give that file its own import.
+- Start each `use` path at the source root or a direct dependency. For example, after importing `stages::garden as patio` with `use mod`, use `use stages::garden::lineup;` to import the function itself. See [RFC 0089](../rfcs/0089-module-aliases.md).
+
 ### Imports inside a block
 
 A `use` inside a block applies to the whole block, even to expressions above the import. The name is also available in nested blocks. A nested import can give that name a different meaning until the closing brace. A local binding or parameter still wins over an import, and a receiver method has [first priority](#uniform-calls).

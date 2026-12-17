@@ -333,14 +333,18 @@ fn dependency_keys_and_directories_named_package_do_not_redirect_calls() {
     use package::inner::{read, Mark, code};
     use package::remote;
     use package::package::group::{read as nested, Mark as Tag, code as ext};
+    use mod package::inner as own;
+    use mod package::package::group as group;
+    use mod inner::lib as helper_file;
     fn main() {
+      println(own::read(), group::read(), group::code, helper_file::read());
       let a = Mark { x: code };
       let b = Tag { x: ext };
       println(read(), local::read(), remote(), nested(), helper(), a.x, b.x);
     }
     ",
   );
-  both(root, ".", "1 2 4 6 7 3 8\n");
+  both(root, ".", "1 6 8 7\n1 2 4 6 7 3 8\n");
 }
 
 #[test]
@@ -638,4 +642,142 @@ fn get_default_uses_the_defining_scope_of_defaults_and_imported_callbacks() {
     "#,
   );
   both(root, ".", "7 7 9\n9 7 3\n7 12 7 42\n");
+}
+
+#[test]
+fn module_aliases_switch_between_files_and_types_inside_nested_blocks() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname='switches'");
+  write(root, "src/stages.goo", "fn river(x: i32) -> i32 { x * 2 }");
+  write(
+    root,
+    "src/stages/river.goo",
+    r#"
+    fn next() -> i32 { 10 }
+    struct Gate { n: i32 }
+    fn sum(xs: [i32]) -> i32 { xs.len() }
+    multi fn size(x: str) -> i32 { x.len() }
+    multi fn size(x: i32) -> i32 { 4 }
+    "#,
+  );
+  write(
+    root,
+    "src/stages/garden.goo",
+    r#"
+    fn next() -> i32 { 20 }
+    struct Gate { n: i32 }
+    impl Gate { fn next() -> i32 { 30 } }
+    "#,
+  );
+  write(root, "src/mod.goo", "fn next() -> i32 { 40 }");
+  write(root, "src/current.goo", "fn next() -> i32 { 50 }");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use stages::river as twice;
+    use mod::next as mod;
+
+    impl current::Gate {
+      fn open(n: i32) -> Self { Self { n } }
+      fn sum(self) -> i32 { self.n }
+    }
+
+    fn main() {
+      let xs = [1, 2, 3];
+      let g = current::Gate::open(7);
+      println(current::next(), twice(2), mod(), package::current::next());
+      println(xs.sum(), current::sum(xs), sum(g), current::size(3), current::size("go"));
+      {
+        println(current::next(), current::Gate::next());
+        let action = (x: i32) => current::next() + x;
+        {
+          println(current::next(), action(3));
+          println({ use mod stages::river as current; current::next() }, current::next());
+          use stages::garden::Gate as current;
+        }
+        use mod stages::garden as current;
+        println(current::next(), action(5));
+      }
+      println(current::next(), { use mod stages::river; river::next() });
+      println(f"{ { use mod mod as current; current::next() } } {current::next()}");
+    }
+    use mod stages::river as current;
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "10 4 40 50\n6 3 7 4 2\n20 30\n30 23\n10 30\n20 25\n10 10\n40 10\n",
+  );
+}
+
+#[test]
+fn module_aliases_preserve_dependency_types_patterns_and_defaults() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = "client"
+    [dependencies]
+    shop = { path = "dep" }
+    "#,
+  );
+  write(root, "dep/Goo.toml", "[package]\nname = \"shop\"");
+  write(
+    root,
+    "dep/src/model.goo",
+    r#"
+    pub struct Row { n: i32 }
+    impl Row {
+      pub fn new(n: i32) -> Row { Row { n } }
+      pub fn sum(self) -> i32 { self.n }
+    }
+    pub type Alias = Row;
+    pub enum Side { Left(Row), Right }
+    pub const STEP: i32 = 7;
+    pub fn add(x: i32, n: i32 = { use mod model as src; src::STEP }) -> i32 { x + n }
+    pub fn sum(row: Row) -> i32 { row.n + 91 }
+    pub fn keep<T>(x: T) -> T { x }
+    "#,
+  );
+  write(
+    root,
+    "dep/src/model/Row.goo",
+    "pub fn new(n: i32) -> i32 { n + 88 }",
+  );
+  write(
+    root,
+    "src/shop/model.goo",
+    "fn add(n: i32) -> i32 { n + 500 }",
+  );
+  write(root, "src/stock.goo", "fn add(n: i32) -> i32 { n * 2 }");
+  write(root, "src/stock/Row.goo", "fn new(n: i32) -> i32 { n - 4 }");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod shop::model as stock;
+    use mod package::shop::model as mine;
+    use mod shop::model::Row as extra;
+    const X: i32 = stock::STEP;
+    fn main() {
+      let a: stock::Alias = stock::Row::new(3);
+      println(X, a.sum(), sum(a), stock::sum(a), stock::add(1));
+      println(mine::add(2), package::stock::add(3), extra::new(3), package::stock::Row::new(10));
+      let f = stock::keep::<i32>;
+      println([1, 2].map(f));
+      let side = stock::Side::Left(a);
+      match side {
+        stock::Side::Left(stock::Row { n }) => println(n),
+        stock::Side::Right => println(0),
+      };
+    }
+    "#,
+  );
+  both(root, ".", "7 3 3 94 8\n502 6 91 6\n[1, 2]\n3\n");
 }

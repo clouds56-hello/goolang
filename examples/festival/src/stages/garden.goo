@@ -1,0 +1,5 @@
+const NAME: str = "Garden";
+
+fn lineup() -> dict<i32, str> {
+  {18: "Early Bloom", 20: "Silver Moss"}
+}

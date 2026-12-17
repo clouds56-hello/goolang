@@ -866,3 +866,152 @@ fn block_import_hints_apply_to_calls_and_not_plain_field_reads() {
   package(root, "app", "", "fn f() { use util::scale; 3.scale(); }");
   Package::load(root.join("app")).unwrap().check().unwrap();
 }
+
+#[test]
+fn module_aliases_keep_dependencies_private_and_imports_local() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(
+    root,
+    "lib",
+    "",
+    r#"
+    use local::wrapper;
+    const FEE: i32 = 3;
+    fn charge(n: i32) -> i32 { n + FEE }
+    struct Hidden { n: i32 }
+    enum Internal { Ready }
+    pub struct Row { n: i32 }
+    impl Row {
+      fn create() -> Self { Self { n: FEE } }
+      fn secret(self) -> i32 { charge(self.n) }
+    }
+    "#,
+  );
+  write(root, "lib/src/local.goo", "pub fn wrapper() {}");
+  write(root, "lib/src/module/other.goo", "pub fn call() {}");
+  for (source, expected) in [
+    ("const X: i32 = m::FEE;", "`m::FEE` is private"),
+    ("fn f() { m::charge(4); }", "`m::charge` is private"),
+    ("fn f() { let g = m::charge; }", "`m::charge` is private"),
+    ("fn f(x: m::Hidden) {}", "`m::Hidden` is private"),
+    ("fn f() { m::Hidden { n: 1 }; }", "`m::Hidden` is private"),
+    (
+      "fn f(x: m::Row) { match x { m::Hidden { n } => n }; }",
+      "`m::Hidden` is private",
+    ),
+    ("fn f() { m::Internal::Ready; }", "`m::Internal` is private"),
+    (
+      "fn f() { m::Row::create(); }",
+      "function `create` is private",
+    ),
+    (
+      "fn f(x: m::Row) { secret(x); }",
+      "method `secret` is private",
+    ),
+    (
+      "impl m::Row { fn change(self) {} }",
+      "must be a struct or enum declared in this package",
+    ),
+    (
+      "fn f() { m::wrapper(); }",
+      "module `m` has no declaration `wrapper`",
+    ),
+    (
+      "fn f() { m::other::call(); }",
+      "module `m` has no declaration `other`",
+    ),
+    ("fn f() { let g = m; }", "Use `m::item`"),
+    ("fn f(x: m) {}", "Use `m::item`"),
+    ("fn f() { m(); }", "Use `m::item`"),
+    ("use m::Row;", "unknown dependency `m`"),
+  ] {
+    package(
+      root,
+      "app",
+      LIB,
+      &format!("{source}\nuse mod lib::module as m;"),
+    );
+    let diagnostic = error(root);
+    assert!(diagnostic.contains(expected), "{source}\n{diagnostic}");
+    assert!(diagnostic.contains("app/src/module.goo:1:"), "{diagnostic}");
+    if expected.starts_with("`m::") {
+      assert!(diagnostic.contains("lib/src/module.goo:"), "{diagnostic}");
+    }
+  }
+}
+
+#[test]
+fn importing_a_file_never_opens_its_namespace() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(root, "lib", "", "pub struct Row {}");
+  write(
+    root,
+    "app/src/math/squares.goo",
+    "fn double(x: i32) -> i32 { 2 * x } struct Row {}",
+  );
+  write(root, "app/src/u/Row.goo", "fn new() {}");
+  for (source, expected) in [
+    (
+      "use mod lib;",
+      "expected a file path within dependency `lib`",
+    ),
+    ("use mod lib::secret;", "unknown module `lib::secret`"),
+    ("use mod missing;", "unknown module `missing`"),
+    ("use mod math::{squares};", "a module import names one file"),
+    (
+      "use mod math::squares as _;",
+      "an import needs a local name",
+    ),
+    ("use mod math::squares as str;", "shadows a built-in type"),
+    (
+      "use mod math::squares as Self;",
+      "reserved module alias `Self`",
+    ),
+    (
+      "use mod math::squares as package;",
+      "reserved module alias `package`",
+    ),
+    (
+      "use mod math::squares; fn squares() {}",
+      "duplicate package name `squares`",
+    ),
+    (
+      "fn f() { use mod math::squares as x; use math::squares::Row as x; }",
+      "duplicate block import `x`",
+    ),
+    (
+      "fn f<T>(x: T) { use mod math::squares as T; }",
+      "shadows a type parameter",
+    ),
+    (
+      "use mod math::squares as m; impl m::Row { fn new() { use lib::Row as m; } }",
+      "shadows the implementation type",
+    ),
+    (
+      "impl math::squares::Row { fn new() { use mod lib::module as math; } }",
+      "shadows the implementation type",
+    ),
+    (
+      "use mod math::squares as u; fn f() { u::Row::new(); }",
+      "package::u::Row::new",
+    ),
+    (
+      "use mod math::squares; fn f() { double(4); }",
+      "use math::squares::double;",
+    ),
+    (
+      "fn f() { use mod math::squares as s; 4.double(); }",
+      "use math::squares::double;",
+    ),
+    (
+      "fn f() { { use mod math::squares as s; s::double(1); } s::double(2); }",
+      "module alias `s` is out of scope",
+    ),
+  ] {
+    package(root, "app", LIB, source);
+    let diagnostic = error(root);
+    assert!(diagnostic.contains(expected), "{source}\n{diagnostic}");
+  }
+}

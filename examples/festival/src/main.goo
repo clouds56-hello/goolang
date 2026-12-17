@@ -1,0 +1,25 @@
+use mod stages::river;
+use mod stages::garden as patio;
+
+fn main() {
+  println(f"Time   {river::NAME:<14} {patio::NAME}");
+  let left = river::lineup();
+  let right = patio::lineup();
+  for hour in range(18, 21) {
+    let a = left.get(hour, "Break");
+    let b = right.get(hour, "Break");
+    println(f"{hour}:00  {a:<14} {b}");
+  }
+}
+
+#[test]
+fn stages_share_an_opening_time() {
+  assert(river::lineup()[18] == "Paper Kites");
+  assert(patio::lineup()[18] == "Early Bloom");
+}
+
+#[test]
+fn only_the_garden_takes_a_break() {
+  assert(19 in river::lineup());
+  assert(!(19 in patio::lineup()));
+}

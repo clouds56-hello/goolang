@@ -28,8 +28,10 @@ pub struct BlockImports {
 
 #[derive(Clone, Debug)]
 pub struct Import {
+  /// Source path from the package root or a direct dependency.
   pub dependency: Ident,
-  pub name: Ident,
+  /// Selected declaration. A module import binds the file itself.
+  pub name: Option<Ident>,
   pub local: Ident,
 }
 

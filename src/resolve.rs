@@ -641,6 +641,11 @@ impl Environment<'_> {
       .map(Vec::as_slice)
   }
 
+  pub(crate) fn unknown_item(&self, name: &Ident, role: &str) -> Diagnostic {
+    let error = name.span.error(format!("unknown {role} `{}`", name.value));
+    self.scopes.path_error(error, &name.value)
+  }
+
   pub(crate) fn unknown_function(&self, name: &Ident) -> Diagnostic {
     let error = name
       .span

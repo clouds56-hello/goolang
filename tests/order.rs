@@ -1145,3 +1145,81 @@ fn get_default_keeps_both_spellings_identical_through_imports_and_methods() {
     }
   }
 }
+
+#[test]
+fn module_aliases_emit_the_same_artifacts_as_direct_paths() {
+  let build = |alias: &str, early: bool| {
+    let (model, scores, file, block) = if alias.is_empty() {
+      ("game::model", "game::scores", String::new(), String::new())
+    } else {
+      (
+        alias,
+        alias,
+        format!("use mod game::model as {alias};"),
+        format!("use mod game::scores as {alias};"),
+      )
+    };
+    let (top, bottom, first, last) = if early {
+      (&file[..], "", &block[..], "")
+    } else {
+      ("", &file[..], "", &block[..])
+    };
+    let mut pkg = Package::single(format!(
+      r#"
+      {top}
+      fn main() {{ println(run()); }}
+      #[test] fn tally() {{ assert(run() == (5, 8, 7, 6)); }}
+      fn run() -> (i32, i32, i32, i32) {{
+        let row: {model}::Row = {model}::Row::new(5);
+        let doubled = {{
+          {first}
+          let n = {scores}::sum([2, 2]);
+          {last}
+          n
+        }};
+        let f = {model}::keep::<i32>;
+        (sum(row), doubled, f({model}::STEP), [1, 2, 3].sum())
+      }}
+      {bottom}
+      "#
+    ));
+    for (path, text) in [
+      (
+        "game/model.goo",
+        r#"
+        struct Row { n: i32 }
+        impl Row {
+          fn sum(self) -> i32 { self.n }
+          fn new(n: i32) -> Self { Self { n } }
+        }
+        const STEP: i32 = 7;
+        fn keep<T>(x: T) -> T { x }
+        "#,
+      ),
+      (
+        "game/scores.goo",
+        "fn sum(xs: [i32]) -> i32 { xs.fold(0, (n, x) => n + 2 * x) }",
+      ),
+      ("api/Row.goo", "fn new(n: i32) -> i32 { n }"),
+      ("api.goo", "const STEP: i32 = 30;"),
+    ] {
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build("", true), &["tally"]);
+  for alias in ["api", "模型"] {
+    for early in [true, false] {
+      let mut pkg = build(alias, early);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, file) in artifacts(&pkg, &["tally"]).iter().enumerate() {
+          assert!(file == &expected[i], "alias {alias} changed artifact {i}");
+        }
+      }
+    }
+  }
+}

@@ -36,8 +36,12 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
   let mut parser = Parser {
     tokens: input.tokens,
     scopes,
-    owners: input.types,
-    block_owners: BTreeMap::new(),
+    path_heads: input
+      .types
+      .into_iter()
+      .map(|name| (name, PathHead::Item))
+      .collect(),
+    block_heads: BTreeMap::new(),
     block_imports: Vec::new(),
     pos: 0,
     depth: 0,
@@ -66,8 +70,8 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
 struct Parser<'s> {
   tokens: Vec<Spanned<Token<'s>>>,
   scopes: &'s Scopes,
-  owners: BTreeSet<String>,
-  block_owners: BTreeMap<usize, BTreeSet<String>>,
+  path_heads: BTreeMap<String, PathHead>,
+  block_heads: BTreeMap<usize, BTreeMap<String, PathHead>>,
   block_imports: Vec<BlockImports>,
   pos: usize,
   depth: usize,
@@ -75,6 +79,11 @@ struct Parser<'s> {
   // iteratively can be much taller than the parser's own call stack.
   height: usize,
   implementation: Option<(Ident, Vec<Ident>)>,
+}
+
+enum PathHead {
+  Item,
+  Module,
 }
 
 enum PathUse {
@@ -151,6 +160,19 @@ impl<'s> Parser<'s> {
     }
   }
 
+  // A file alias names exactly one source. After alias::Type the
+  // next segment selects a member even if alias/Type.goo also exists.
+  fn module_prefix(&self, name: &Ident) -> bool {
+    if let Some((head, _)) = name.value.split_once("::") {
+      if head != "package" && matches!(self.path_heads.get(head), Some(PathHead::Module)) {
+        return false;
+      }
+    } else if let Some(head) = self.path_heads.get(&name.value) {
+      return matches!(head, PathHead::Module);
+    }
+    self.scopes.has_module(&name.value, name.span)
+  }
+
   // Leave the last component of Type::member for the member parser.
   // A longer path can name its owner even in a standalone parse with
   // no package loaded. Never consume the :: before type arguments.
@@ -162,7 +184,7 @@ impl<'s> Parser<'s> {
       if !another
         && !matches!(kind, PathUse::Type)
         && !(after == "{" && matches!(kind, PathUse::Record))
-        && (self.owners.contains(&name.value) || !self.scopes.has_module(&name.value, name.span))
+        && !self.module_prefix(&name)
       {
         break;
       }

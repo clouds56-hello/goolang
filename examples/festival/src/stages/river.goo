@@ -1,0 +1,5 @@
+const NAME: str = "River";
+
+fn lineup() -> dict<i32, str> {
+  {18: "Paper Kites", 19: "Fireflies", 20: "Night Ferry"}
+}

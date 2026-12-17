@@ -322,7 +322,7 @@ impl Builder<'_, '_> {
         let name = &ty_path.name;
         unique(fields.iter().map(|(name, _)| name), "field")?;
         let Some(template @ Ty::Struct(key, _)) = self.env.lookup_type(name) else {
-          return Err(name.span.error(format!("unknown struct `{}`", name.value)));
+          return Err(self.env.unknown_item(name, "struct"));
         };
         if !self.pattern_matches(ty_path, template, subject)? {
           return Err(

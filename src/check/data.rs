@@ -134,7 +134,7 @@ impl Builder<'_, '_> {
 
   pub(super) fn variant_info(&self, ty: &Ident, variant: &Ident) -> Result<(Ty, usize, Vec<Ty>)> {
     let Some(resolved @ Ty::Enum(name, _)) = self.env.lookup_type(ty) else {
-      return Err(ty.span.error(format!("unknown enum `{}`", ty.value)));
+      return Err(self.env.unknown_item(ty, "enum"));
     };
     let variants = &self.env.enums[name];
     let (idx, (_, fields)) = variants
@@ -187,7 +187,7 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let name = &path.name;
     let Some(ty @ Ty::Struct(key, _)) = self.env.lookup_type(name) else {
-      return Err(name.span.error(format!("unknown struct `{}`", name.value)));
+      return Err(self.env.unknown_item(name, "struct"));
     };
     unique(fields.iter().map(|(n, _)| n), "field")?;
     let (definition_args, mut bound) = self.constructor_types(path, ty, expected)?;

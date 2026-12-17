@@ -23,13 +23,13 @@ pub fn connect(sources: &mut [Source]) {
       imports.push((i, format!("\nuse {module}::{{{names}}};")));
     }
     for import in parsed.imports {
-      imports.push((
-        i,
-        format!(
-          "\nuse {}::{} as {};",
-          import.dependency.value, import.name.value, import.local.value
-        ),
-      ));
+      let path = import.dependency.value;
+      let local = import.local.value;
+      let line = match import.name {
+        Some(member) => format!("\nuse {path}::{} as {local};", member.value),
+        None => format!("\nuse mod {path} as {local};"),
+      };
+      imports.push((i, line));
     }
   }
   for (i, source) in sources.iter_mut().enumerate() {

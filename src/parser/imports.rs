@@ -9,7 +9,7 @@ impl Parser<'_> {
     self.text() == "use" && valid_identifier(self.tokens[self.pos + 1].value.text())
   }
 
-  // Record only local names which could hide a module. The lexer keeps
+  // Record path heads before parsing uses above imports. The lexer keeps
   // braces in comments and literal text out of this token stream. A group
   // import consumes both of its braces in one step.
   pub(super) fn collect_imports(&mut self) {
@@ -21,18 +21,16 @@ impl Parser<'_> {
         let mut imports = Vec::new();
         if self.imports(&mut imports).is_ok() {
           for import in imports {
-            let local = import.local;
-            if self.scopes.has_module(&local.value, local.span) {
-              if let Some(&open) = braces.last() {
-                self
-                  .block_owners
-                  .entry(open)
-                  .or_default()
-                  .insert(local.value);
-              } else {
-                self.owners.insert(local.value);
-              }
-            }
+            let head = if import.name.is_some() {
+              PathHead::Item
+            } else {
+              PathHead::Module
+            };
+            let names = match braces.last() {
+              Some(&open) => self.block_heads.entry(open).or_default(),
+              None => &mut self.path_heads,
+            };
+            names.insert(import.local.value, head);
           }
         } else {
           // The ordinary parse will issue a diagnostic at this declaration.
@@ -53,15 +51,24 @@ impl Parser<'_> {
   }
 
   pub(super) fn braced(&mut self, allow_collection: bool) -> Result<ExprKind> {
-    let Some(mut names) = self.block_owners.remove(&self.span().start) else {
+    let Some(names) = self.block_heads.remove(&self.span().start) else {
       return self.braced_body(allow_collection);
     };
-    // Nested blocks may hide the same file. Remove only the names that
-    // were absent before entering this block.
-    names.retain(|name| self.owners.insert(name.clone()));
+    let mut saved = Vec::with_capacity(names.len());
+    for (name, head) in names {
+      let previous = self.path_heads.insert(name.clone(), head);
+      saved.push((name, previous));
+    }
     let result = self.braced_body(allow_collection);
-    for name in names {
-      self.owners.remove(&name);
+    for (name, previous) in saved {
+      match previous {
+        Some(head) => {
+          self.path_heads.insert(name, head);
+        }
+        None => {
+          self.path_heads.remove(&name);
+        }
+      }
     }
     result
   }
@@ -77,11 +84,15 @@ impl Parser<'_> {
       let name = local.value.as_str();
       let reason = if params.contains(name) {
         "a type parameter"
-      } else if self
-        .implementation
-        .as_ref()
-        .is_some_and(|(owner, _)| name == "Self" || name == owner.value)
-      {
+      } else if self.implementation.as_ref().is_some_and(|(owner, _)| {
+        name == "Self"
+          || name == owner.value
+          || owner.value.split_once("::").is_some_and(|(head, _)| {
+            head == name
+              && (import.name.is_none()
+                || matches!(self.path_heads.get(head), Some(PathHead::Module)))
+          })
+      }) {
         "the implementation type"
       } else {
         continue;
@@ -97,6 +108,34 @@ impl Parser<'_> {
   }
 
   pub(super) fn imports(&mut self, imports: &mut Vec<Import>) -> Result<()> {
+    // A file called mod still permits an ordinary use mod::value.
+    if self.text() == "mod" && valid_identifier(self.tokens[self.pos + 1].value.text()) {
+      self.pos += 1;
+      let mut last = self.ident()?;
+      let mut path = last.clone();
+      while self.eat("::") {
+        if self.text() == "{" {
+          return Err(
+            self
+              .span()
+              .error("a module import names one file")
+              .help("Use a separate declaration import for each group of names."),
+          );
+        }
+        last = self.ident()?;
+        path.value.push_str("::");
+        path.value.push_str(&last.value);
+        path.span = path.span.through(last.span);
+      }
+      let local = if self.eat("as") { self.ident()? } else { last };
+      self.expect(";")?;
+      imports.push(Import {
+        dependency: path,
+        name: None,
+        local,
+      });
+      return Ok(());
+    }
     let mut dependency = self.ident()?;
     self.expect("::")?;
     while !self.eof() && self.tokens[self.pos + 1].value.text() == "::" {
@@ -115,7 +154,7 @@ impl Parser<'_> {
       };
       Ok(Import {
         dependency: dependency.clone(),
-        name,
+        name: Some(name),
         local,
       })
     };
@@ -134,6 +173,33 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn module_aliases_keep_the_file_and_local_spans_separate() {
+    let source = r#"
+      use mod::rate as price;
+      fn run() {
+        rates::charge(price(1));
+        use mod store::rates;
+      }
+      use mod tools::当日 as today;
+    "#;
+    let syntax = parse(source).unwrap();
+    let slice = |span: Span| &source[span.start..span.end];
+    let [value, file] = syntax.imports.as_slice() else {
+      panic!("expected two imports");
+    };
+    assert_eq!(slice(value.dependency.span), "mod");
+    assert_eq!(slice(value.name.as_ref().unwrap().span), "rate");
+    assert_eq!(slice(value.local.span), "price");
+    assert!(file.name.is_none());
+    assert_eq!(slice(file.dependency.span), "tools::当日");
+    assert_eq!(slice(file.local.span), "today");
+    let local = &syntax.block_imports[0].imports[0];
+    assert!(local.name.is_none());
+    assert_eq!(slice(local.dependency.span), "store::rates");
+    assert_eq!(slice(local.local.span), "rates");
+  }
 
   #[test]
   fn block_imports_keep_source_boundaries_and_do_not_become_statements() {

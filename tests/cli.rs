@@ -195,6 +195,16 @@ fn bundled_programs() {
   both(&root, "parity/src/math", "true\n");
   both(
     &root,
+    "festival",
+    concat!(
+      "Time   River          Garden\n",
+      "18:00  Paper Kites    Early Bloom\n",
+      "19:00  Fireflies      Break\n",
+      "20:00  Night Ferry    Silver Moss\n",
+    ),
+  );
+  both(
+    &root,
     "panel",
     "Rae  raw 42  judged 25\n岚  raw 43  judged 26\n",
   );
@@ -549,6 +559,7 @@ fn library_and_rfc_tests() {
     ("decimal", 3),
     ("departures.goo", 2),
     ("dump.goo", 2),
+    ("festival", 2),
     ("grades.goo", 2),
     ("headers.goo", 2),
     ("headings.goo", 2),
