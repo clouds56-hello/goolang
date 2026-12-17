@@ -2424,7 +2424,7 @@ fn search_bounds_and_replacement_counts_are_typed() {
     ),
     (
       "1.index(\"x\");",
-      "requires a list, range, text or binary sequence",
+      "requires a list, tuple, range, text or binary sequence",
     ),
     ("index();", "expects 2 to 4 arguments"),
     (
@@ -5290,11 +5290,11 @@ fn value_search_requires_comparable_elements_and_positional_bounds() {
     ("let n: int = range(3).index(0);", "expected int, found i32"),
     (
       "{1: 2}.count(1);",
-      "requires a list, range, text or binary sequence",
+      "requires a list, tuple, range, text or binary sequence",
     ),
     (
       "{1,}.index(1);",
-      "requires a list, range, text or binary sequence",
+      "requires a list, tuple, range, text or binary sequence",
     ),
     (
       "let count = 1; [1].count(1);",
@@ -6115,8 +6115,8 @@ fn extend_checks_receiver_item_type_arity_and_lexical_bindings() {
     (r#"memoryview(b"go").extend(b"o");"#, "found memoryview"),
     ("[1].extend(3);", "expected an iterable, found i32"),
     (
-      "[1].extend((1, 2));",
-      "expected an iterable, found (i32, i32)",
+      "let src = (1, true); [1].extend(src);",
+      "tuple fields must have the same type",
     ),
     (
       "let ns: [int] = [1]; ns.extend(range(2));",
@@ -6164,6 +6164,7 @@ fn assert_sequence_ops(source: &str, expected: &[(&str, &[&'static str])]) {
     for inst in code {
       match inst {
         Inst::Set(_, Op::ListWithCapacity(_)) => ops.push("list"),
+        Inst::Set(_, Op::TupleIndex(..)) => ops.push("tuple field"),
         Inst::Set(_, Op::ListWithPrefix(..)) => ops.push("copy list"),
         Inst::Set(_, Op::ArrayWithPrefix(..)) => ops.push("copy array"),
         Inst::Set(_, Op::ConcatView(..)) => ops.push("view"),
@@ -6442,7 +6443,10 @@ fn join_checks_rows_empty_windows_and_stored_separator_types() {
     (r#"join()"#, "expects 2 arguments"),
     (r#"join("x");"#, "expects 2 arguments"),
     (r#""x".join("a", "b");"#, "expects 2 arguments"),
-    (r#""".join(("a", "b"));"#, "expected an iterable"),
+    (
+      r#""".join(("a", 2));"#,
+      "tuple fields must have the same type",
+    ),
     (r#""".join({1: "x"});"#, "expects str items, found i32"),
     (
       r#""".join({"x": 1}.values().take(0));"#,
@@ -6910,7 +6914,7 @@ fn dictionary_lookup_preserves_fixed_entries_and_checks_missing_types() {
     ),
     (
       r#"let x: int = dict([1])["a"];"#,
-      "dict requires a list of key-value pairs",
+      "dict requires an iterable of key-value pairs",
     ),
     (
       r#"let dict = (rows: [(str, bytes)]) => { "a": rows[0].1 }; let x: bytearray = dict([("a", b"raw")])["a"];"#,
@@ -7162,4 +7166,106 @@ fn bounded_range_errors_identify_the_bound_or_delimiter() {
     .check()
     .unwrap_err();
   assert!(err.message.contains("expected a scalar constant"));
+}
+
+#[test]
+fn tuple_queries_require_one_item_type_even_for_a_constant_index() {
+  for operation in [
+    "data[0];",
+    "data.get(0);",
+    "data.first();",
+    "data[..];",
+    "data.take(0);",
+    "data.sum();",
+    "data.count(2);",
+    "2 in data;",
+    "data.map(str);",
+    "list(data);",
+    "for x in data {}",
+  ] {
+    let source = format!(r#"fn main() {{ let data = ("x",2); {operation} }}"#);
+    let pkg = Package::single(source);
+    let error = pkg.check().unwrap_err();
+    assert!(
+      error
+        .message
+        .contains("tuple fields must have the same type"),
+      "{}",
+      pkg.render(&error)
+    );
+    assert!(error.help.as_deref().unwrap().contains("unpack"));
+  }
+  let error = Package::single("fn first<A,B>(pair: (A, B)) -> A { pair[0] }")
+    .check()
+    .unwrap_err();
+  assert!(
+    error
+      .message
+      .contains("tuple fields must have the same type")
+  );
+}
+
+#[test]
+fn tuple_reads_keep_element_widths_and_do_not_allow_updates() {
+  for (body, error) in [
+    ("(1,2)[true];", "expected i32, found bool"),
+    ("(1,2).get(3n);", "expected i32, found int"),
+    (r#"(1,2)[0..="last"];"#, "expected i32, found str"),
+    (r#"(1,2).get(2,"last");"#, "expected i32, found str"),
+    (r#"(1,2).count("two");"#, "invalid operands for Eq"),
+    (
+      "let pair = (1,2n); pair.sum();",
+      "tuple fields must have the same type",
+    ),
+    (
+      "let pair = (1,2); let n: int = pair[1];",
+      "expected int, found i32",
+    ),
+    (
+      r#"let pair = (b"a",b"b"); let e: bytearray = pair[0];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let pair: (i32,i32) = (1,2)[..];",
+      "expected (i32, i32), found [i32]",
+    ),
+    (
+      "let pair: [i32] = (1,2);",
+      "expected [i32], found (i32, i32)",
+    ),
+    (
+      "let mut p = (1,2); p[0] = 4;",
+      "indexed assignment requires",
+    ),
+    (
+      "let mut p = (1,2); p[..] = [4];",
+      "slice assignment requires",
+    ),
+    ("(1,2).append(3);", "append requires a list or bytearray"),
+    ("(1,2).extend([3]);", "extend requires a list or bytearray"),
+    (r#"("a","b").sum();"#, "sum requires numeric elements"),
+    (r#"bytes(("a","b"));"#, "bytes requires integer elements"),
+    ("(0,1).map((a,b) => a+b);", "expected 1 argument, found 2"),
+    ("[(0,1)].any();", "any needs a predicate"),
+    ("().len();", "expected a sequence, found ()"),
+    ("let value = (1,{return;},missing);", "unknown name"),
+  ] {
+    assert_body_error(body, error);
+  }
+}
+
+#[test]
+fn tuple_reads_and_direct_queries_do_not_copy_the_fields_into_a_list() {
+  assert_sequence_ops(
+    include_str!("fixtures/tuple_sequences.goo"),
+    &[
+      ("at", &["tuple field"]),
+      ("safe", &["tuple field"]),
+      ("size", &[]),
+      ("sum_tail", &["loop", "tuple field"]),
+      ("cut", &["list", "loop", "tuple field", "item"]),
+      ("backwards", &["list", "loop", "tuple field", "item"]),
+      ("select", &["tuple field"]),
+    ],
+  );
 }

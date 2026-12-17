@@ -281,7 +281,7 @@ Like other [uniform calls](language.md#uniform-calls), these use the selected fu
 
 ### Integer inputs for bytes
 
-Use `bytes(values)` for an immutable byte string or `bytearray(values)` for an editable buffer. `int::from_bytes(values)` interprets the same bytes as an integer. All three read an iterable of `i32` or `int` in order. A dictionary yields its keys. Use `.values()` to select the other column.
+Use `bytes(values)` for an immutable byte string or `bytearray(values)` for an editable buffer. `int::from_bytes(values)` interprets the same bytes as an integer. All three read an iterable of `i32` or `int` in order. For example, `bytes((65, 66))` reads a [pair](language.md#tuples-as-sequences) and produces `b"AB"`. A dictionary yields its keys. Use `.values()` to select the other column.
 
 ```rust
 fn main() {
@@ -552,7 +552,7 @@ The first line is `3 4 茶|pear||plum`. The empty field stays in the list. The s
 | `s.partition(sep)`, `s.rpartition(sep)` | Return `(before, separator, after)` for the first or last occurrence |
 | `sep.join(parts)` | [Place `sep` between successive items](#joining-an-iterable) of a text or binary iterable |
 
-Use [`count` and `index` on a list or range](language.md#counting-and-locating-equal-items) to search for one whole item. For example, `["pear", "pear"].count("pear")` gives 2 and `["pear"].count("ea")` gives 0.
+Use [`count` and `index` on a list, tuple or range](language.md#counting-and-locating-equal-items) to search for one whole item. For example, `["pear", "pear"].count("pear")` gives 2 and `["pear"].count("ea")` gives 0.
 
 Use string patterns for text and binary patterns for binary sequences. `bytes`, `bytearray` and `memoryview` can be mixed as receiver and pattern. Results preserve the receiver type, including each field of a split. Methods on views yield `bytes` for sequence results. The original values remain unchanged.
 

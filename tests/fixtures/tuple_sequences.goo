@@ -1,0 +1,12 @@
+type Data = (i32, i32, i32, i32);
+pub fn make(a: i32, b: i32, c: i32, d: i32) -> Data { (a, b, c, d) }
+pub fn at(data: Data, i: i32) -> i32 { data[i] }
+pub fn safe(data: Data, i: i32) -> i32 { data.get(i, -1) }
+pub fn size(data: Data) -> i32 { data.len() }
+pub fn sum_tail(data: Data) -> i32 { data[1..].sum() }
+pub fn cut(data: Data) -> [i32] { data[1..=2] }
+pub fn backwards(data: Data) -> [i32] { data.reversed() }
+pub fn split_rows(n: i32) -> [(str, str, str)] {
+  (0..n).map(i => f"a{i}=b{i}".partition("="))
+}
+pub fn select(rows: [(str, str, str)], i: i32, j: i32) -> str { rows[i][j] }

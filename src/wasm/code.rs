@@ -347,6 +347,22 @@ impl Codegen<'_> {
           ..WORD
         });
       }
+      Op::TupleIndex(tuple, index, width) => {
+        // Unlike a list, a packed tuple has no leading length word.
+        // The unsigned comparison also rejects negative indexes.
+        w.local_get(*index)
+          .i32_const(*width as i32)
+          .i32_ge_u()
+          .if_(Empty)
+          .unreachable()
+          .end();
+        w.local_get(*tuple)
+          .local_get(*index)
+          .i32_const(2)
+          .i32_shl()
+          .i32_add()
+          .i32_load(WORD);
+      }
       Op::Length(r) => {
         w.local_get(*r).i32_load(WORD);
       }

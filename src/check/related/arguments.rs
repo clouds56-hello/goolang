@@ -151,7 +151,13 @@ impl Preview<'_, '_, '_> {
       }
       if found.replace((target, slots)).is_some() {
         // Never speculate about the winning overload from argument types.
-        if !self.tracking_owners() || unbounded {
+        if !self.tracking_owners() {
+          // With multiple layouts, direct() checks the arguments without
+          // consulting the expected result. A generic wrapper may pass
+          // that independent result straight to a sequence consumer.
+          return self.checking_iterable.then_some(OVERLOADED);
+        }
+        if unbounded {
           return None;
         }
         ambiguous = true;

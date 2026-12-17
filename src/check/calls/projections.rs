@@ -17,7 +17,7 @@ impl DictInput {
       Hint::Column(Column::Key, _) => {
         match related::Preview::new(builder).collection_shape(source)? {
           Ty::Dict(..) => Some(Self::Mapping),
-          Ty::List(_) => Some(Self::Pairs),
+          Ty::List(_) | Ty::Tuple(_) => Some(Self::Pairs),
           _ => None,
         }
       }
@@ -30,7 +30,7 @@ impl DictInput {
     match &expr.value {
       E::Dict(_) => Some(Self::Mapping),
       E::Call(..) if builder.projects_dictionary(expr) => Some(Self::Mapping),
-      E::List(_) => Some(Self::Pairs),
+      E::List(_) | E::Tuple(_) => Some(Self::Pairs),
       E::Comprehension(out, _) => match **out {
         Projection::List(_) => Some(Self::Pairs),
         Projection::Dict(..) => Some(Self::Mapping),
@@ -95,6 +95,12 @@ impl Builder<'_, '_> {
       (DictInput::Pairs, Hint::Select(Selector::Index, next)) => {
         field = Hint::Select(Selector::Field(1), next);
         Hint::Select(Selector::Index, &field)
+      }
+      (DictInput::Pairs, Hint::Column(Column::Key, key))
+        if matches!(source.value, ExprKind::Tuple(_)) =>
+      {
+        pair = Ty::Tuple(vec![key.clone(), Ty::Never]);
+        Hint::TupleItems(&pair)
       }
       (DictInput::Pairs, Hint::Column(Column::Key, key)) => {
         // A zip may have an untyped first column and a computed second one.

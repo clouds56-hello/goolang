@@ -167,7 +167,7 @@ impl Builder<'_, '_> {
       "list" => return Ok(rows),
       "dict" => {
         let Ty::Tuple(pair) = elem else {
-          return Err(span.error("dict requires a list of key-value pairs"));
+          return Err(span.error("dict requires an iterable of key-value pairs"));
         };
         let [key, value] = pair.as_slice() else {
           return Err(span.error("dict entries must have exactly two elements"));
@@ -180,6 +180,9 @@ impl Builder<'_, '_> {
   }
 
   fn collection_input(&mut self, expr: &Expr, target: Option<&Ty>) -> Result<Value> {
+    if matches!(expr.value, ExprKind::Tuple(_)) {
+      return self.tuple_input(expr, target.and_then(Ty::entry_type).as_ref());
+    }
     let Some(target) = target else {
       return self.expr(expr, None);
     };
@@ -187,9 +190,14 @@ impl Builder<'_, '_> {
       let input = self.key_input(expr, Some(key))?;
       return Ok(self.materialize(input));
     }
-    // A dictionary constructor copies a mapping or collects pairs.
-    // Only pass the pair type through a list-shaped source.
+    // Keep the source representation. A dictionary can copy a mapping
+    // or collect pairs. A partition can supply a tuple of byte arrays.
     let shape = related::Preview::new(self).receiver(expr);
+    if let (Ty::List(item), Some(Ty::Tuple(_))) = (target, &shape)
+      && let Some(parts) = text::part_shape(expr, Some(item))
+    {
+      return self.expr_at(expr, Hint::Shape(&parts), false);
+    }
     let hint = match (target, shape) {
       (Ty::Dict(..), Some(Ty::Dict(..))) => Some(target.clone()),
       (_, Some(Ty::List(_))) => target.entry_type().map(Ty::list),

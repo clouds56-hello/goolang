@@ -23,7 +23,10 @@ impl Selector {
       E::Index(..) => true,
       E::Call(..) => self == Self::Index && builder.projects_dictionary(expr),
       E::Field(_, name) => name.value.parse::<usize>().is_ok(),
-      E::Tuple(fields) => matches!(self, Self::Field(i) if i < fields.len()),
+      E::Tuple(fields) => match self {
+        Self::Field(i) => i < fields.len(),
+        Self::Index => !fields.is_empty(),
+      },
       E::List(_) | E::Dict(_) => self == Self::Index,
       E::Comprehension(output, _) => self == Self::Index && !matches!(**output, Projection::Set(_)),
       _ => false,
@@ -42,6 +45,8 @@ pub(super) enum Hint<'a> {
   Octet,
   Callback(&'a [Option<Ty>], Option<&'a Ty>),
   Column(Column, &'a Ty),
+  // One consumer supplies the type for every field of a tuple literal.
+  TupleItems(&'a Ty),
   // Chain selectors on the stack until the chosen literal item is checked.
   Select(Selector, &'a Hint<'a>),
 }
@@ -116,6 +121,9 @@ impl<'a> Hint<'a> {
     match (self, ty) {
       (Self::Select(Selector::Index, next), Ty::List(item) | Ty::Dict(_, item)) => {
         next.satisfied_by(item)
+      }
+      (Self::Select(Selector::Index, next), Ty::Tuple(fields)) => {
+        fields.iter().all(|field| next.satisfied_by(field))
       }
       (Self::Select(Selector::Field(i), next), Ty::Tuple(fields)) => {
         fields.get(i).is_some_and(|field| next.satisfied_by(field))

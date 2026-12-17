@@ -29,7 +29,9 @@ impl LoopOutput {
   fn new(reg: Reg, hint: Hint<'_>) -> Self {
     let (partial, ty) = match hint {
       Hint::Value(ty) => (None, ty),
-      Hint::Select(..) => unreachable!("only direct literal projections receive a selection"),
+      Hint::Select(..) | Hint::TupleItems(_) => {
+        unreachable!("only direct literals receive item hints")
+      }
       Hint::Octet => (Some(PartialHint::Octet), None),
       Hint::Shape(ty) => (Some(PartialHint::Shape(Rc::new(ty.clone()))), None),
       Hint::Callback(args, ty) => (Some(PartialHint::Callback(Rc::from(args))), ty),

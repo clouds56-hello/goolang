@@ -18,7 +18,7 @@ mod scopes;
 pub(super) use arguments::{ArgumentHints, SharedHints};
 pub(super) use peers::{missing, shared_tuple};
 
-use receivers::{Alternatives, NO_OWNER, UNRESOLVED, opaque};
+use receivers::{Alternatives, NO_OWNER, OVERLOADED, UNRESOLVED, opaque};
 
 const EVIDENCE_LIMIT: usize = 65_536;
 
@@ -70,6 +70,7 @@ pub(super) struct Preview<'b, 'p, 'a> {
   builder: &'b Builder<'p, 'a>,
   remaining: usize,
   checking_receiver: bool,
+  checking_iterable: bool,
   alternatives: Alternatives,
   first_only: bool,
   // Octets and binary chunks can have more than one concrete type.
@@ -182,6 +183,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       builder,
       remaining: EVIDENCE_LIMIT,
       checking_receiver: false,
+      checking_iterable: false,
       alternatives: Alternatives::default(),
       first_only: false,
       default_result: None,
@@ -319,6 +321,18 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 
   fn valid(&self, ty: Ty) -> Option<Ty> {
     usable_hint(&ty).then_some(ty)
+  }
+
+  pub(super) fn tuple_item(&mut self, fields: &[Expr]) -> Option<Ty> {
+    let scope = Scope::new();
+    let mut item = Ty::Never;
+    let mut missing = false;
+    for expr in fields {
+      let ty = self.expr(expr, Some(&scope))?;
+      missing |= incomplete(&ty);
+      merge(&mut item, ty)?;
+    }
+    if missing { self.valid(item) } else { None }
   }
 
   pub(super) fn related<T>(
@@ -500,7 +514,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         }
       }
       E::Index(base, _) => Self::indexed(self.expr(base, locals)?)?,
-      E::Slice(base, ..) => self.expr(base, locals)?,
+      E::Slice(base, ..) => match self.expr(base, locals)? {
+        ty @ Ty::Tuple(_) => Ty::list(Self::row_type(ty)?),
+        ty => ty,
+      },
       E::Try(value) => {
         let Ty::Enum(name, args) = self.expr(value, locals)? else {
           return None;
@@ -566,6 +583,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       _ => return None,
     };
     self.charge(&ty)?;
+    // An overload used in a branch can share a type with an empty
+    // list, or with a callback which needs its result type in advance.
+    if ty == OVERLOADED && expr.value.call_site().is_none() {
+      return Some(UNRESOLVED);
+    }
     Some(ty)
   }
 
@@ -691,7 +713,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       if matches!(
         method,
         goo_runtime::TextMethod::Count | goo_runtime::TextMethod::Index
-      ) && matches!(source, Ty::List(_) | Ty::Range)
+      ) && matches!(source, Ty::List(_) | Ty::Tuple(_) | Ty::Range)
       {
         return Some(Ty::I32);
       }

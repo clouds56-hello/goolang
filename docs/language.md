@@ -316,9 +316,35 @@ A stored range exposes an exclusive `.stop`. Both the stop and the length must f
 
 The [race bib example](../examples/bibs.goo) stores an interval for each starting group. See [RFC 0113](../rfcs/0113-range-expressions.md).
 
+### Tuples as sequences
+
+Use a tuple when the number of items is part of the type. If all the fields have the same type, you can read them in order with a loop, a comprehension or a [collection operation](#collection-operations).
+
+```rust
+fn main() {
+  let times = (43, 39, 41);
+  let best = times.min().unwrap_or(0);
+  println(times.sum(), times.index(best));
+  println(times[1..], times.get(3, 0));
+  println([n * 2 for n in times]);
+
+  let event = ("final", times);
+  println(event.len(), event.0, event.1[0]);
+}
+```
+
+This prints `123 1`, then `[39, 41] 0`, `[86, 78, 82]` and `2 final 43`. All three times are `i32` values, so the search can compare them and the comprehension can double them. A slice such as `times[1..]` produces a list. Its length can depend on runtime bounds.
+
+- Every tuple has a length. The name and times in `event` have different types. Use `event.0` or unpack the tuple with `let (name, times) = event;`. Even `event[0]` would require a single element type.
+- For a position chosen at runtime, `times[i]` requires `0 <= i < times.len()`. Use `times.get(i)` for an `Option<i32>` or `times.get(i, 0)` for a fallback. Use `list(times)` to work with a list that you can extend or update.
+- A generic `(T, T)` can supply two items of type `T`. Fields may share a type through aliases or an explicit union. The checker can use the type of `[1]` to complete `([], [1]).map(len)`. It never creates a union just to make a tuple iterable.
+- Write `(x,)` for one item. Empty parentheses `()` mean unit. A callback receives the whole row, so `[(2, 3), (4, 5)].map(sum)` gives `[5, 9]`.
+
+The [judging example](../examples/judges.goo) checks all five marks before dropping the highest and lowest. See [RFC 0114](../rfcs/0114-tuple-sequences.md).
+
 ### Slices and byte buffers
 
-Use `xs[start..end]` for a half-open slice of a list, range, string, byte string, byte array or view. Omitted bounds default to zero and the sequence length, so `xs[..]` spans the whole sequence. Bounds must satisfy `0 <= start <= end <= xs.len()`. String positions count Unicode scalars. A slice keeps the type of its input.
+Use `xs[start..end]` for a half-open slice of a list, tuple, range, string, byte string, byte array or view. Omitted bounds default to zero and the sequence length, so `xs[..]` spans the whole sequence. Bounds must satisfy `0 <= start <= end <= xs.len()`. String positions count Unicode scalars. A tuple with one common field type gives a list. Other slices keep the type of their input.
 
 A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` and the step stays `-3`. A boundary within a range uses the value at that position. At the end it uses the original exclusive stop, here `0`. Slicing an already empty range preserves its fields.
 
@@ -362,7 +388,7 @@ fn main() {
 }
 ```
 
-This prints `N-042 42`. The dictionary values use `bytearray` and the lookup key uses `str`. The inner empty list gets its element type from `queue`. A list or dictionary uses the same value type for every index, even when you write a constant index. A tuple field such as `(n, callback).1` supplies context only to `callback`.
+This prints `N-042 42`. The dictionary values use `bytearray` and the lookup key uses `str`. The inner empty list gets its element type from `queue`. A list or dictionary uses the same value type for every index, even when you write a constant index. A tuple field such as `(n, callback).1` supplies context only to `callback`. A [tuple subscript](#tuples-as-sequences) can supply the result type to every field, as in `let part: bytearray = (b"A", b"B")[i];`.
 
 You can chain selections, including on [comprehensions](#comprehensions). In `items.map([render][0])`, `map` supplies the callback input type. The [usual scope rules](#uniform-calls) still apply. If you already saved `let templates = [b"N-000"];`, the elements are `bytes`. Use `bytearray(templates[0])` to copy one into an editable array. See [RFC 0106](../rfcs/0106-literal-selection.md).
 
@@ -383,10 +409,10 @@ fn main() {
 This prints `2 8` followed by `blue` and `green`. See [the counting example](../examples/collections.goo) and [RFC 0010](../rfcs/0010-keyed-collections.md).
 
 - Use `d[key]` for a required key and `d.get(key)` for an `Option<V>`. `key in d` and `d.contains(key)` both test membership. A dictionary iterates over its keys. `keys()`, `values()` and `items()` return lists in insertion order. Each item is a pair.
-- `d.insert(k, v)` returns an updated dictionary. For a mutable local, `d[k] = v;` [rebinds it](#indexed-updates) to that result. Replacing an existing key preserves its position. `d.remove(k)` omits the key if present. `dict(pairs)` builds a dictionary from a list of pairs. In a literal or a merge with `a | b`, the last value for each key wins.
+- `d.insert(k, v)` returns an updated dictionary. For a mutable local, `d[k] = v;` [rebinds it](#indexed-updates) to that result. Replacing an existing key preserves its position. `d.remove(k)` omits the key if present. `dict(pairs)` builds a dictionary from an iterable of pairs. In a literal or a merge with `a | b`, the last value for each key wins.
 - `set(xs)`, `frozenset(xs)` and `list(xs)` collect iterable elements. For a singleton use `{value,}`. The spelling `{value}` is a block. Annotate empty collections, for example `let seen: set<str> = set();` or `let scores: dict<str, int> = {};`. Without a dictionary context `{}` still yields unit.
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
-- Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, text and bytes.
+- Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, tuples with a common field type, ranges, text and binary data.
 
 ### Testing set relationships
 
@@ -518,7 +544,7 @@ The first line prints `0 -1`. The second prints `Option::None 2` because the loo
 
 An explicit fallback always runs, even on a hit. `votes.get(name, estimate())` calls `estimate()` once after evaluating `name`. A present zero, `false`, empty value or `None` counts as a hit.
 
-The same rule applies to positions in lists, ranges, text, binary data and traversals. A negative position or one past the end selects the fallback. A dictionary still accepts a negative key. When the input has no elements, the key and fallback can supply missing types, as in `dict().get("Ari", 0)`. See [RFC 0088](../rfcs/0088-get-default.md).
+The same rule applies to positions in lists, [tuples with a common field type](#tuples-as-sequences), ranges, text, binary data and traversals. A negative position or one past the end selects the fallback. A dictionary still accepts a negative key. When the input has no elements, the key and fallback can supply missing types, as in `dict().get("Ari", 0)`. See [RFC 0088](../rfcs/0088-get-default.md).
 
 ### Numbering and pairing items
 
@@ -1320,7 +1346,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 | `len(xs)`, `get(xs, i)`, `xs.get(i, other)` | Length and safe lookup with an [optional fallback](#lookup-with-a-fallback), including on composed traversals |
 | `first(xs)`, `last(xs)` | An optional endpoint in iteration order |
 | `take(xs, n)`, `drop(xs, n)` | Keep or skip up to `n` leading items |
-| `xs.count(x)`, `xs.index(x)` | [Count equal items or require the first matching position](#counting-and-locating-equal-items) in a list, range or traversal, with optional bounds |
+| `xs.count(x)`, `xs.index(x)` | [Count equal items or require the first matching position](#counting-and-locating-equal-items) in a list, [tuple](#tuples-as-sequences), range or traversal, with optional bounds |
 | `s.find(p, start, end)`, `s.index(p)` | [Search text or bytes](primitives.md#search-within-part-of-the-input) with optional bounds. Binary searches also accept an integer octet. `find` returns `-1` on a miss and `index` fails |
 | `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix with optional bounds. Pass a [tuple of sequences](../rfcs/0053-search-patterns.md) to test several alternatives |
 | `s.replace(p, value, n)`, `s.strip()` | Replace the first `n` matches or trim whitespace. Omitting `n` replaces every match |
@@ -1358,7 +1384,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 
 Use `players.max_by(p => p.score)` to keep the player with the highest score. Empty inputs produce `Option::None`. A key function runs once per item, in order. Equal scores keep the first player. `let lowest: Option<int> = min([]);` supplies the element type for an empty list.
 
-Use `errors.any()` on a byte sequence to test for a nonzero octet. With an empty input, `any` returns `false` and `all` returns `true`. Records and tuples require a predicate. For instance, `scores.enumerate().any(p => p.1 > 90)` checks for a high score.
+Use `errors.any()` on a byte sequence to test for a nonzero octet. With an empty input, `any` returns `false` and `all` returns `true`. A sequence of records or tuples requires a predicate. The expression `(0, 1).any()` tests two integers, while `[(0, 1)].any(p => p.1 > 0)` tests a pair. For instance, `scores.enumerate().any(p => p.1 > 90)` checks for a high score.
 
 `sum` starts at zero of the element type unless you supply a value. To accumulate fixed-width counts as an arbitrary precision `int`, write `counts.sum(0n)`. The numeric promotion rules of `+` determine the result type even for an empty input. A bare `sum([])` returns `0` of type `i32`. Integer sums can use a range directly, even when reversed. For example, `range(2147483647).sum(0n)` returns `2305843005992468481` without building a list or visiting every number. See [RFC 0037](../rfcs/0037-typed-reductions.md) and the [traffic example](../examples/traffic.goo).
 
@@ -1413,7 +1439,7 @@ fn main() {
 
 This prints `2 1 3` and `1 3`. A search from position 2 finds the second market visit at position 3. A negative bound counts from the end. Both calls accept an optional start and an exclusive end. Use `i32` positions or `None` for either default. Bounds outside the list are clipped. A reversed or empty interval has no matches.
 
-An unsuccessful `count` returns zero. An unsuccessful `index` fails at runtime. For an optional result use `line.position(stop => stop == "Hill")`. Comparisons follow [value equality](#comparing-structured-values), including for a whole tuple or record. The value can supply a missing type in `[].count(3)`. On [text and binary data](primitives.md#search-within-part-of-the-input) the same names search for patterns. For example, `"aaaa".count("aa")` gives 2 and `["aaaa"].count("aa")` gives 0.
+An unsuccessful `count` returns zero. An unsuccessful `index` fails at runtime. For an optional result use `line.position(stop => stop == "Hill")`. Comparisons follow [value equality](#comparing-structured-values), including for a whole tuple or record. The value can supply a missing type in `[].count(3)`. Use `(4, 7, 4).count(4)` to count two occurrences in a tuple. On [text and binary data](primitives.md#search-within-part-of-the-input) the same names search for patterns. For example, `"aaaa".count("aa")` gives 2 and `["aaaa"].count("aa")` gives 0.
 
 Search a traversal directly to avoid saving its rows. In `range(10).reversed().step_by(2).index(5)`, the selected numbers are `9, 7, 5, 3, 1` and the answer is 2. A range can find a match without scanning its members, even after sampling or reversing. See the [bus stop example](../examples/stops.goo) and [RFC 0085](../rfcs/0085-value-search.md).
 

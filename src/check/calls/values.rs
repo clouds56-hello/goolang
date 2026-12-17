@@ -56,6 +56,12 @@ impl Builder<'_, '_> {
   fn search_input(&mut self, first: &Expr, key: &mut Argument<'_>) -> Result<Input> {
     match related::Preview::new(self).receiver(first) {
       Some(Ty::List(item)) => self.list_input(first, *item, key),
+      Some(ty @ Ty::Tuple(_)) if matches!(first.value, ExprKind::Tuple(_)) => {
+        match ty.sequence_element() {
+          Some(item) => self.list_input(first, item.clone(), key),
+          None => self.input(first, None),
+        }
+      }
       _ => self.input(first, None),
     }
   }
@@ -104,7 +110,7 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let rows = match input {
       Input::Rows(rows) => rows,
-      Input::Value(seq) if matches!(seq.ty, Ty::List(_) | Ty::Range) => {
+      Input::Value(seq) if matches!(seq.ty, Ty::List(_) | Ty::Tuple(_) | Ty::Range) => {
         self.prepare_rows(Input::Value(seq), span)?
       }
       Input::Value(seq) if text::source(&seq.ty).is_some() => {
@@ -119,7 +125,7 @@ impl Builder<'_, '_> {
       }
       Input::Value(seq) => {
         return Err(span.error(format!(
-          "`{}` requires a list, range, text or binary sequence, found {}",
+          "`{}` requires a list, tuple, range, text or binary sequence, found {}",
           method.name(),
           seq.ty
         )));
@@ -178,15 +184,15 @@ impl Builder<'_, '_> {
       Some(saved) => saved,
       None => match &input {
         Input::Rows(rows) => self.equality_operand(expr, &rows.elem)?,
-        Input::Value(Value {
-          ty: Ty::List(elem), ..
-        }) => self.equality_operand(expr, elem)?,
+        Input::Value(value) if matches!(value.ty, Ty::List(_) | Ty::Tuple(_)) => {
+          self.equality_operand(expr, input.element(span)?)?
+        }
         Input::Value(value) => self.expr(expr, value.ty.key_hint())?,
       },
     };
     self.code.extend(deferred);
     let rows = match input {
-      Input::Value(value) if !matches!(value.ty, Ty::List(_)) => {
+      Input::Value(value) if !matches!(value.ty, Ty::List(_) | Ty::Tuple(_)) => {
         return self.contains(value, key, span);
       }
       other => self.prepare_rows(other, span)?,

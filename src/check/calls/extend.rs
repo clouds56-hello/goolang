@@ -125,6 +125,7 @@ impl Builder<'_, '_> {
     };
     match shape {
       Some(Ty::List(_)) => self.contextual_input(expr, &Ty::list(item.clone())),
+      Some(Ty::Tuple(_)) => self.input(expr, Some(item)),
       Some(Ty::Set(..) | Ty::Dict(..)) => self.key_input(expr, Some(item)),
       _ => self.input(expr, None),
     }

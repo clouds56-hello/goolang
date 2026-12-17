@@ -95,12 +95,13 @@ impl Builder<'_, '_> {
         .outcome_call(name, input, args, expected, span)
         .map(Input::Value);
     }
-    let input = match (name, input) {
-      ("len", Input::Value(seq)) if matches!(seq.ty, Ty::Set(..) | Ty::Dict(..)) => {
-        return Ok(Input::Value(self.value(Ty::I32, Op::Length(seq.reg))));
-      }
-      (_, input) => input,
-    };
+    // Length is available even when the fields have different types.
+    if name == "len"
+      && let Input::Value(seq) = &input
+      && matches!(seq.ty, Ty::Tuple(_) | Ty::Set(..) | Ty::Dict(..))
+    {
+      return Ok(Input::Value(self.value(Ty::I32, seq.sequence_length())));
+    }
     let rows = self.prepare_rows(input, span)?;
     if name == "step_by" {
       return self.sampled_window(rows, &args[0], span);

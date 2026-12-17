@@ -2901,3 +2901,41 @@ for i, r in enumerate(items):
 "#,
   );
 }
+
+#[test]
+fn tuple_sequences_keep_native_tuples_and_produce_list_slices() {
+  check_import(
+    include_str!("fixtures/tuple_sequences.goo"),
+    r#"
+import gc
+
+values = (-(2**31), 2**31-1, 4, 5)
+data = m.make(*values)
+assert type(data) is tuple and data == values
+assert m.size(data) == 4 and m.sum_tail(data) == -2147483640
+for i, value in enumerate(data):
+  assert m.at(data, i) == value and m.safe(data, i) == value
+for i in (-2**31, -1, 4, 2**31-1):
+  assert m.safe(data, i) == -1
+  try:
+    m.at(data, i)
+  except IndexError:
+    pass
+  else:
+    raise AssertionError(i)
+part = m.cut(data)
+assert type(part) is list and part == list(data[1:3])
+saved = m.backwards(data)
+assert type(saved) is list and saved == list(data[::-1])
+rows = m.split_rows(12000)
+gc.collect()
+assert len(rows) == 12000
+for i, row in enumerate(rows):
+  assert type(row) is tuple and row == (f"a{i}", "=", f"b{i}")
+field = m.select(rows, 7777, 2)
+del rows
+gc.collect()
+assert field == "b7777"
+"#,
+  );
+}

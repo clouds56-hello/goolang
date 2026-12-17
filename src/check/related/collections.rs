@@ -155,6 +155,16 @@ impl Preview<'_, '_, '_> {
         _ => return Independent,
       },
     };
+    if matches!(source.value, ExprKind::Tuple(_)) {
+      let Some(item) = ty.sequence_element() else {
+        return Sequence;
+      };
+      // Only the element participates in lookup inference. The literal
+      // keeps its arity and representation when it receives this hint.
+      ty = Ty::list(item.clone());
+    } else if matches!(ty, Ty::Tuple(_)) && text::part_shape(source, expected).is_some() {
+      return Sequence;
+    }
     // A list of annotated callbacks can supply the fallback's missing
     // parameters. A fallback with its own compatible type stays independent.
     if expected.is_none()

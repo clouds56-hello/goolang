@@ -314,7 +314,10 @@ impl Builder {
         self.load(*source);
         self.asm.op(Call, 1);
       }
-      Op::Index(xs, index) | Op::StrIndex(xs, index) | Op::ByteIndex(xs, index) => {
+      Op::Index(xs, index)
+      | Op::TupleIndex(xs, index, _)
+      | Op::StrIndex(xs, index)
+      | Op::ByteIndex(xs, index) => {
         self.index(*xs, *index);
       }
       // Python string positions are already scalar boundaries.

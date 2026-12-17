@@ -15,6 +15,22 @@ pub(super) enum Input {
   Rows(Rows),
 }
 
+impl Ty {
+  pub(super) fn checked_element(&self, span: Span) -> Result<Option<&Self>> {
+    let item = self.sequence_element();
+    if item.is_none() && matches!(self, Ty::Tuple(_)) {
+      return Err(
+        span
+          .error(format!(
+            "tuple fields must have the same type for sequence operations, found {self}"
+          ))
+          .help("Use a positional field such as `pair.0` or unpack the tuple."),
+      );
+    }
+    Ok(item)
+  }
+}
+
 impl Input {
   pub(super) fn element(&self, span: Span) -> Result<&Ty> {
     match self {
@@ -23,7 +39,7 @@ impl Input {
       Self::Value(value) => value
         .ty
         .key_hint()
-        .or_else(|| value.ty.sequence_element())
+        .or(value.ty.checked_element(span)?)
         .ok_or_else(|| span.error(format!("expected an iterable, found {}", value.ty))),
     }
   }
@@ -242,7 +258,7 @@ impl Builder<'_, '_> {
       Input::Value(self.expr_at(base, selection, false)?)
     } else if let Some(Ty::List(elem)) = hint {
       self.input(base, Some(&elem))?
-    } else if let Some(shape @ Ty::List(_)) = text::part_shape(base, expected) {
+    } else if let Some(shape) = text::part_shape(base, expected) {
       Input::Value(self.expr_at(base, Hint::Shape(&shape), false)?)
     } else {
       self.input(base, None)?
@@ -261,7 +277,7 @@ impl Builder<'_, '_> {
     let i = self.expr(index, Some(&Ty::I32))?;
     let elem = value
       .ty
-      .sequence_element()
+      .checked_element(base.span)?
       .ok_or_else(|| base.span.error(format!("cannot index {}", value.ty)))?;
     Ok(self.element(&value, elem.clone(), i.reg))
   }
@@ -344,13 +360,30 @@ impl Builder<'_, '_> {
     if let Ty::List(item) = ty
       && matches!(
         expr.value,
-        ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Slice(..)
+        ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Slice(..) | ExprKind::Tuple(_)
       )
     {
       self.input(expr, Some(item))
     } else {
       self.expr(expr, Some(ty)).map(Input::Value)
     }
+  }
+
+  // Ordinary tuple fields are independent. When a literal supplies a
+  // sequence, complete missing types only if all known parts agree.
+  pub(super) fn tuple_input(&mut self, expr: &Expr, hint: Option<&Ty>) -> Result<Value> {
+    let ExprKind::Tuple(fields) = &expr.value else {
+      unreachable!()
+    };
+    let peer = if hint.is_none() && fields.len() > 1 {
+      related::Preview::new(self).tuple_item(fields)
+    } else {
+      None
+    };
+    let context = hint
+      .or(peer.as_ref())
+      .map_or(Hint::Value(None), Hint::TupleItems);
+    self.expr_at(expr, context, false)
   }
 
   pub(super) fn input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
@@ -362,6 +395,9 @@ impl Builder<'_, '_> {
     // Keep their recursion independent of call and slice temporaries.
     if matches!(expr.value, E::Call(..) | E::NamedCall(..) | E::Slice(..)) {
       return self.traversal_input(expr, elem);
+    }
+    if matches!(expr.value, E::Tuple(_)) {
+      return self.tuple_input(expr, elem).map(Input::Value);
     }
     if let Some(partial) = elem.filter(|ty| related::incomplete(ty)) {
       let shape = Ty::list(partial.clone());
@@ -383,6 +419,14 @@ impl Builder<'_, '_> {
     use ExprKind as E;
     let list = elem.cloned().map(Ty::list);
     let result = match &expr.value {
+      // A generic wrapper can return a tuple or another iterable
+      // unchanged. Preserve its shape when applying an item hint.
+      E::Call(..) | E::NamedCall(..)
+        if elem.is_some() && related::Preview::new(self).independent_iterable(expr) =>
+      {
+        let shape = text::part_shape(expr, elem);
+        self.call_expr(expr, shape.as_ref().map_or(Hint::Value(None), Hint::Shape))?
+      }
       E::Call(..) | E::NamedCall(..) => {
         let hint = list.or_else(|| self.shared_fields(expr));
         self.call_expr(expr, hint.as_ref().map_or(Hint::Value(None), Hint::data))?

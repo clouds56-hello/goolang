@@ -4585,3 +4585,58 @@ fn bounded_ranges_use_four_words_and_survive_collection() {
     );
   }
 }
+
+#[test]
+fn indexed_tuple_fields_keep_the_packed_layout_and_survive_collection() {
+  let module = binary(include_str!("fixtures/tuple_sequences.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const words = (p, n) => Array.from(new Int32Array(api.memory.buffer, p, n))
+      const text = p => new TextDecoder().decode(new Uint8Array(api.memory.buffer, p+4, words(p, 1)[0]))
+      const values = [-2147483648, 2147483647, 4, 5]
+      for (const i of [-2147483648, -1, 4, 2147483647]) {
+        const data = api.make(...values)
+        assert.equal(api.safe(data, i), -1)
+        assert.throws(() => api.at(data, i), WebAssembly.RuntimeError)
+        api.goo_reset()
+      }
+      const data = api.make(...values)
+      assert.deepEqual(words(data, 4), values)
+      assert.equal(api.size(data), 4)
+      for (const [i, x] of values.entries()) {
+        assert.equal(api.at(data, i), x)
+        assert.equal(api.safe(data, i), x)
+      }
+      assert.equal(api.sum_tail(data), -2147483640)
+      const part = api.cut(data)
+      const saved = api.backwards(data)
+      api.goo_release(data)
+      api.goo_collect()
+      assert.deepEqual(words(saved, 5), [4, ...values.slice().reverse()])
+      assert.deepEqual(words(part, 3), [2, values[1], values[2]])
+      api.goo_release(saved)
+      api.goo_release(part)
+      const rows = api.split_rows(12000)
+      api.goo_collect()
+      const [length, ...addresses] = words(rows, 12001)
+      assert.equal(length, 12000)
+      for (const [i, p] of addresses.entries()) {
+        assert.deepEqual(words(p, 3).map(text), ["a"+i, "=", "b"+i])
+      }
+      const field = api.select(rows, 7777, 2)
+      api.goo_release(rows)
+      api.goo_collect()
+      assert.equal(text(field), "b7777")
+      api.goo_release(field)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

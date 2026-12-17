@@ -111,6 +111,17 @@ impl Ty {
   pub(crate) fn sequence_element(&self) -> Option<&Self> {
     match self {
       Self::List(elem) => Some(elem),
+      Self::Tuple(fields) => {
+        // A diverging field never produces a value to read.
+        let item = fields
+          .iter()
+          .find(|ty| **ty != Self::Never)
+          .or_else(|| fields.first())?;
+        fields
+          .iter()
+          .all(|ty| ty == item || *ty == Self::Never)
+          .then_some(item)
+      }
       Self::Str => Some(&Self::Str),
       Self::Bytes | Self::ByteArray | Self::MemoryView | Self::Range => Some(&Self::I32),
       _ => None,

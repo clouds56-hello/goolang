@@ -3079,3 +3079,46 @@ fn range_expressions_keep_the_artifacts_of_the_two_argument_constructor() {
     }
   }
 }
+
+#[test]
+fn tuple_queries_use_the_same_artifacts_for_both_call_orders() {
+  let build = |dot: bool, reverse: bool| {
+    let mut main = [
+      "fn main() { println(points(), marks::sum(data())); }",
+      "fn points() -> i32 { let inputs = (data(), (2, 3, 4)); inputs.map(sum).sum() + data()[0] }",
+      "use marks::{data, Marks};",
+      "#[test] fn totals() { let row: Marks = data(); assert(points() == 16 && row.sum() == 6); }",
+    ];
+    let mut marks = [
+      "fn sum(row: Marks) -> i32 { row[1..].fold(0, (total, n) => total + n) }",
+      "fn data() -> Marks { (1, 2, 3) }",
+      "type Marks = (i32, i32, i32);",
+    ];
+    if reverse {
+      main.reverse();
+      marks.reverse();
+    }
+    let mut text = main.join("\n");
+    if !dot {
+      text = text
+        .replace("inputs.map(sum).sum()", "sum(map(inputs, sum))")
+        .replace("row.sum()", "sum(row)");
+    }
+    let mut package = Package::single(text);
+    package.sources.push(Source {
+      path: "marks.goo".into(),
+      text: marks.join("\n"),
+    });
+    package
+  };
+  let expected = artifacts(&build(false, false), &["totals"]);
+  for reverse in [false, true] {
+    for dot in [false, true] {
+      let mut package = build(dot, reverse);
+      for _ in 0..2 {
+        assert!(artifacts(&package, &["totals"]) == expected);
+        package.sources.reverse();
+      }
+    }
+  }
+}

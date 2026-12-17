@@ -6,13 +6,14 @@ use super::*;
 use crate::resolve::MemberAccess;
 use crate::types::TypeName;
 
-// Each private parameter index stands for an unexamined result. One
-// slot can have any owner, another has none. The rest identify sets
-// of nominal owners. Each allocation costs a step of the preview budget
-// and no declaration can have this many generic parameters.
+// Private parameter indices stand for unresolved results, values with
+// no owner, overloads checked without a result hint and sets of possible
+// owners. Each set costs a step of the preview budget. No declaration
+// can have this many generic parameters.
 pub(super) const UNRESOLVED: Ty = Ty::Param(usize::MAX);
 pub(super) const NO_OWNER: Ty = Ty::Param(usize::MAX - 1);
-const FIRST_ALTERNATIVE: usize = usize::MAX - EVIDENCE_LIMIT - 1;
+pub(super) const OVERLOADED: Ty = Ty::Param(usize::MAX - 2);
+const FIRST_ALTERNATIVE: usize = usize::MAX - EVIDENCE_LIMIT - 2;
 
 pub(super) fn opaque(ty: &Ty) -> bool {
   matches!(ty, Ty::Param(i) if *i >= FIRST_ALTERNATIVE)
@@ -27,7 +28,7 @@ pub(super) struct Alternatives {
 impl Alternatives {
   fn names<'t>(&'t self, ty: &'t Ty) -> Option<&'t [TypeName]> {
     match ty {
-      &UNRESOLVED => None,
+      &UNRESOLVED | &OVERLOADED => None,
       &NO_OWNER => Some(&[]),
       Ty::Param(i) => self
         .owners
@@ -83,6 +84,18 @@ impl Preview<'_, '_, '_> {
   // Only member_input can use a bounded set to rule out a particular name.
   pub(super) fn receiver_in(&mut self, expr: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
     self.receiver_type(expr, locals).filter(|t| !opaque(t))
+  }
+
+  // A tuple, set or other known iterable has its own representation.
+  // For id(overload(x)), a direct call can also supply a concrete value
+  // independently. Leave ambiguous branches to the list context.
+  pub(in crate::check) fn independent_iterable(mut self, expr: &Expr) -> bool {
+    self.checking_iterable = true;
+    match self.receiver_type(expr, Some(&Scope::new())) {
+      Some(OVERLOADED | Ty::Tuple(_) | Ty::Set(..) | Ty::Dict(..)) => true,
+      Some(Ty::List(_)) | None => false,
+      Some(other) => other.sequence_element().is_some(),
+    }
   }
 
   fn receiver_type(&mut self, expr: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {

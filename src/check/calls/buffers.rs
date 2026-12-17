@@ -39,7 +39,10 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn octet_source(ty: &Ty) -> bool {
-    matches!(ty, Ty::List(_) | Ty::Set(..) | Ty::Dict(..) | Ty::Range)
+    matches!(
+      ty,
+      Ty::List(_) | Ty::Tuple(_) | Ty::Set(..) | Ty::Dict(..) | Ty::Range
+    )
   }
 
   // Both emitters have a native conversion from a stored i32 list.

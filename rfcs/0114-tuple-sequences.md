@@ -1,6 +1,6 @@
 # RFC 0114 · Tuples as typed sequences
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Destructuring](0015-destructuring.md), [Numbering and pairing](0030-enumerate-zip.md), [Direct queries](0036-direct-queries.md), [Reductions](0037-typed-reductions.md), [Prefix alternatives](0053-search-patterns.md), [Value search](0085-value-search.md), [Literal selection](0106-literal-selection.md), [Typed callbacks](0111-prelude-callbacks.md)
 
@@ -45,6 +45,7 @@ The station has two different field types. Its length is still two. Use `station
 - For `t[i]` require `i: i32` and `0 <= i < t.len()`. Fail at runtime for a bad position. Use `get` for an optional result or an eagerly evaluated fallback. Apply the strict bounds of ordinary half-open and inclusive slices. A slice yields `[T]`, including `t[..]` and a slice with static bounds. Keep a direct traversal until a list value is needed. A slice shares its elements with the original tuple. Use `list(t)` to collect all the fields explicitly. Indexed assignment, slice assignment and list updates still require a supported destination.
 - Membership, `contains`, `count` and `index` compare whole elements using the list equality rules. Search bounds follow [RFC 0085](0085-value-search.md), including negative bounds. Continue to treat a tuple supplied as the pattern for `startswith` or `endswith` as alternatives, including a mix of buffer types.
 - A consumer that knows its element type can supply that type to the fields of a fresh tuple literal. A direct subscript can pass the result context to all eligible fields. A direct partition subscript such as `b"a=b".partition(b"=")[0]` can select an editable byte literal when the context expects `bytearray`. A positional projection such as `.0` still guides only the selected field. Matching evidence in a sequence literal can complete a missing type, as in `([], [1]).map(len)`. Preserve stored types and reject incompatible fields. Never form a union solely to allow iteration.
+- A result such as `let values: [i32] = id((1, 2)).reversed();` specifies a list of output values. The input to `id<T>(x: T) -> T` can still be a tuple, range, string, binary sequence, set or dictionary. A direct overloaded call supplies its own result when more than one signature matches the argument names and count. Preserve the usual list context for `id([])` and for branches that depend on it. Resolve any visible method or lexical function as usual.
 - The single field in `(x,)` can supply one row. Empty parentheses `()` still denote unit. A tuple has no automatic truth conversion. The distinction matters for `(0, 1).any()`, which tests two integers, and `[(0, 1)].any()`, which requires a predicate over pairs.
 - The Wasm layout remains one word per field. Its indexed load checks the unsigned position against the static arity before computing a field address. CPython keeps a native tuple, rejects negative positions and uses a native subscript. Direct traversal requires no input list. Both targets keep the tuple and reachable elements live while they are in use.
 
@@ -54,7 +55,7 @@ An implicit union for every mixed tuple would introduce tags and conversions on 
 
 ## Compatibility
 
-Existing field projections, unpacking, tuple patterns, prefix alternatives, collection truth rules and function signatures retain their meaning. Programs that tried to use tuples as sequences can now succeed. The public Wasm and Python tuple representations stay the same. Rust tools matching the intermediate representation exhaustively must handle `Op::TupleIndex(Reg, Reg, u32)`. The last operand is the field count.
+Existing field projections, unpacking, tuple patterns, prefix alternatives, collection truth rules and function signatures retain their meaning. Programs that tried to use tuples as sequences can now succeed. The same applies to a generic wrapper around another iterable when a list result previously forced the input to be a list too. Diagnostics for `count`, `index` and `dict` now describe the additional inputs. The public Wasm and Python tuple representations stay the same. Rust tools matching the intermediate representation exhaustively must handle `Op::TupleIndex(Reg, Reg, u32)`. The last operand is the field count.
 
 ## Verification
 
@@ -66,4 +67,6 @@ Tuple concatenation and repetition need separate rules for the result type and i
 
 ## Decision and evidence
 
-The prototype reads the packed fields in place. It checks the arity before address arithmetic and keeps slicing on the same path as other direct traversals. Review should focus on mixed tuples, the list result of a slice and when an expected type may guide fresh literal fields.
+The [judging example](../examples/judges.goo) accepts exactly five marks. It validates every mark, sorts the values and totals the middle three. The [execution tests](../tests/conformance/tuple_sequences.rs) cover mixed fields, effects, checked positions and typed wrappers. The [IR tests](../tests/check.rs) check that a sum over a slice needs no list allocation. Both [Wasm](../tests/wasm.rs) and [Python](../tests/python.rs) call the same [public functions](../tests/fixtures/tuple_sequences.goo) with host tuples.
+
+The prototype read a tuple with 16,383 integer fields on both targets. Adding one more field reached the existing expanded type limit. During testing, treating every unknown return type as independent lost the type of an empty list in a branch. The checker now distinguishes a direct overloaded call from a missing type in a branch. The [package tests](../tests/cli/modules.rs) also check imported functions and the priority of receiver methods.

@@ -123,6 +123,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "judges.goo",
+    "Mei 25/30\nAli 27/30\nLou check marks\n",
+  );
+  both(
+    &root,
     "kiosk.goo",
     "EAST COUNTER\n- 07 TEA -> + 07 TEA\n- 08 SOUP\n",
   );
@@ -698,6 +703,7 @@ fn library_and_rfc_tests() {
     ("history.goo", 2),
     ("invoice", 2),
     ("invoice/packages/billing", 1),
+    ("judges.goo", 2),
     ("kiosk.goo", 2),
     ("labels.goo", 2),
     ("laps.goo", 2),
@@ -780,6 +786,7 @@ fn readme_and_language_guide_examples() {
     "37.5% 12,500.00 1.25e+04\n-0.00 +0.00 12.00\n",
     "    2j | 0.00+2.00j\n1.25-0.00j | +1.25+0.00j\n",
     "true false\n28\n[12, 13, 14]\n",
+    "123 1\n[39, 41] 0\n[86, 78, 82]\n2 final 43\n",
     "N-042 42\n",
     "2 8\nblue\ngreen\n",
     "true\ntrue\nfalse\n",

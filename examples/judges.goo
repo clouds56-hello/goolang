@@ -1,0 +1,37 @@
+// Five judges each give a mark from zero to ten.
+type Marks = (i32, i32, i32, i32, i32);
+
+fn score(marks: Marks) -> Option<i32> {
+  if !marks.all(n => n in 0..=10) { return Option::None; }
+  // Discard one low and one high mark, even when they tie.
+  let ordered = marks.sorted();
+  Option::Some(ordered[1..marks.len() - 1].sum())
+}
+
+fn main() {
+  let rounds = [
+    ("Mei", (8, 7, 9, 8, 10)),
+    ("Ali", (9, 9, 9, 9, 9)),
+    ("Lou", (7, 8, 11, 8, 9)),
+  ];
+  for (name, marks) in rounds {
+    match score(marks) {
+      Option::Some(points) => println(f"{name} {points}/30"),
+      Option::None => println(f"{name} check marks"),
+    };
+  }
+}
+
+#[test]
+fn discard_exactly_two_marks() {
+  assert(score((0, 10, 4, 6, 8)) == Option::Some(18));
+  assert(score((7, 7, 7, 7, 7)) == Option::Some(21));
+  assert(score((10, 8, 8, 9, 10)) == Option::Some(27));
+}
+
+#[test]
+fn check_every_judge_before_sorting() {
+  assert(score((-1, 8, 8, 8, 8)).is_none());
+  assert(score((9, 9, 11, 9, 9)).is_none());
+  assert(score((0, 0, 10, 10, 10)) == Option::Some(20));
+}

@@ -2171,3 +2171,49 @@ fn ranges_take_both_bounds_and_free_calls_from_lexical_scope() {
     fails(root, &["check", "."], "use desk::hidden;");
   }
 }
+
+#[test]
+fn tuple_queries_and_callbacks_observe_import_scope_and_method_priority() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'judging'");
+  write(
+    root,
+    "src/marks.goo",
+    r#"
+    type Pair = (i32, i32);
+    fn sum(pair: Pair) -> i32 { pair[0] * pair[1] }
+    fn higher(pair: Pair) -> i32 { max(pair.0, pair.1) }
+    struct Judge { value: i32 }
+    impl Judge { fn sum(self) -> i32 { self.value + 10 } }
+    fn judge(value: i32) -> Judge { Judge { value } }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn main() {
+      let pair: Pair = (3, 5);
+      let judges = (judge(3), judge(5));
+      println(pair.sum(), sum(pair), [pair].map(sum));
+      {
+        use marks::sum;
+        println(pair.sum(), sum(pair), [pair].map(sum));
+        println(judges[0].sum(), sum(judges[1]), judges.map(marks::Judge::sum));
+      };
+      println(pair.sum(), marks::higher(pair));
+    }
+    use marks::{Pair, judge};
+    "#,
+  );
+  both(root, ".", "8 8 [8]\n15 15 [15]\n13 15 [13, 15]\n8 5\n");
+  for expr in ["higher((1,2))", "(1,2).higher()", "[(1,2)].map(higher)"] {
+    write(
+      root,
+      "src/main.goo",
+      &format!("fn main() {{ let n = {expr}; }}"),
+    );
+    fails(root, &["check", "."], "use marks::higher;");
+  }
+}

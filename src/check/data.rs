@@ -2,6 +2,16 @@ use super::*;
 use crate::resolve::{MemberAccess, unique};
 use crate::types::{Substitution, infer, substitute};
 
+impl Value {
+  pub(super) fn sequence_length(&self) -> Op {
+    match &self.ty {
+      Ty::Tuple(fields) => Op::Int(fields.len() as i32),
+      Ty::Str => Op::StrLength(self.reg),
+      _ => Op::Length(self.reg),
+    }
+  }
+}
+
 pub(super) enum ReadMode {
   Required,
   Optional,
@@ -296,9 +306,12 @@ impl<'p> Builder<'p, '_> {
       let component = match hint {
         Hint::Value(Some(Ty::Tuple(ts))) => Hint::Value(ts.get(index)),
         Hint::Shape(Ty::Tuple(ts)) if ts.len() == items.len() => Hint::data(&ts[index]),
+        Hint::TupleItems(item) => Hint::data(item),
         _ => Hint::Value(None),
       };
-      let selected = hint.selected(self, Selector::Field(index), expr);
+      let selected = hint
+        .selected(self, Selector::Field(index), expr)
+        .or_else(|| hint.selected(self, Selector::Index, expr));
       let field = self.literal_item(expr, component, selected)?;
       fields.push(field.reg);
       size.include(&field.ty, expr.span)?;
@@ -527,19 +540,15 @@ impl<'p> Builder<'p, '_> {
   pub(super) fn sequence(&mut self, value: &Value, span: Span) -> Result<(Ty, Reg)> {
     let elem = value
       .ty
-      .sequence_element()
+      .checked_element(span)?
       .ok_or_else(|| span.error(format!("expected a sequence, found {}", value.ty)))?;
-    let length = if value.ty == Ty::Str {
-      Op::StrLength(value.reg)
-    } else {
-      Op::Length(value.reg)
-    };
-    Ok((elem.clone(), self.op(length)))
+    Ok((elem.clone(), self.op(value.sequence_length())))
   }
 
   pub(super) fn element(&mut self, value: &Value, ty: Ty, index: Reg) -> Value {
     let op = match value.ty {
       Ty::Str => Op::StrIndex(value.reg, index),
+      Ty::Tuple(ref fields) => Op::TupleIndex(value.reg, index, fields.len() as u32),
       Ty::Bytes | Ty::ByteArray => Op::ByteIndex(value.reg, index),
       Ty::Range => Op::Sequence(Sequence::RangeIndex, vec![value.reg, index]),
       Ty::MemoryView => Op::Sequence(Sequence::ViewIndex, vec![value.reg, index]),

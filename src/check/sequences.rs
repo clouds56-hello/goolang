@@ -121,6 +121,14 @@ impl Builder<'_, '_> {
       } else {
         self.input(base, context::iterable_element(expected, false))?
       };
+    // A tuple slice has a runtime length, so it produces a list.
+    // Keep the projection as rows for an immediate consumer.
+    let input = match input {
+      Input::Value(ref value) if matches!(value.ty, Ty::Tuple(_)) => {
+        Input::Rows(self.prepare_rows(input, base.span)?)
+      }
+      other => other,
+    };
     let len = match &input {
       Input::Rows(rows) => rows.length,
       Input::Value(source) if source.ty.sequence_element().is_some() => {
