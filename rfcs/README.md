@@ -135,3 +135,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0114](0114-tuple-sequences.md) | Tuples as typed sequences | Implemented |
 | [0115](0115-format-calls.md) | Checked format calls | Implemented |
 | [0116](0116-sequence-insert.md) | Inserting a list item or byte | Implemented |
+| [0117](0117-tuple-concatenation.md) | Concatenating tuples | Proposed |
