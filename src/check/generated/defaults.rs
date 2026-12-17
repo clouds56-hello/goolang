@@ -23,7 +23,7 @@ impl Generated {
           let inputs = references::parameters(expr, &earlier);
           let index = generated.functions.len();
           generated.functions.push(Function {
-            name: format!("$default{id}_{slot}"),
+            name: "$default".into(),
             span: expr.span,
             public: false,
             params: inputs.iter().map(|&i| sig.params[i].clone()).collect(),

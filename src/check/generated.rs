@@ -38,7 +38,7 @@ impl Generated {
       let result = receiver + 1;
       let args = std::iter::once(receiver).chain(1..receiver).collect();
       self.functions.push(Function {
-        name: format!("$bound{method}"),
+        name: "$bound".into(),
         span: sig.name.span,
         public: false,
         params: sig.params[1..].to_vec(),
@@ -61,16 +61,16 @@ impl Generated {
     }
     let index = self.functions.len();
     let (name, params, result) = match kind {
-      Derived::Equal => ("equal", vec![key.1.clone(); 2], Ty::Bool),
-      Derived::Display => ("display", vec![key.1.clone()], Ty::Str),
+      Derived::Equal => ("$equal", vec![key.1.clone(); 2], Ty::Bool),
+      Derived::Display => ("$display", vec![key.1.clone()], Ty::Str),
       Derived::RangeSum => (
-        "range_sum",
+        "$range_sum",
         vec![Ty::Int, Ty::I32, Ty::I32, Ty::I32],
         Ty::Int,
       ),
     };
     self.functions.push(Function {
-      name: format!("${name}{index}"),
+      name: name.into(),
       span,
       public: false,
       params,

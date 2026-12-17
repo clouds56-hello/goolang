@@ -28,32 +28,42 @@ fn targets(code: &mut [Inst], visit: &mut impl FnMut(&mut usize)) {
   });
 }
 
-pub(crate) fn link(mut program: Program) -> Program {
-  let mut work = program
-    .functions
-    .iter()
-    .enumerate()
-    .filter(|(id, f)| f.public || Some(*id) == program.entry)
-    .map(|(id, _)| id)
-    .collect::<Vec<_>>();
+pub(crate) fn link(mut program: Program, declared: usize) -> Program {
+  // Traverse from the roots in signature order. A shared helper might
+  // first have been requested while checking a dead declaration.
   let mut live = vec![false; program.functions.len()];
-  while let Some(id) = work.pop() {
-    if !live[id] {
+  let mut order = Vec::new();
+  for (id, function) in program.functions.iter().enumerate() {
+    if function.public || Some(id) == program.entry {
       live[id] = true;
-      targets(&mut program.functions[id].body, &mut |callee| {
-        work.push(*callee)
-      });
+      order.push(id);
     }
   }
+  let mut next = 0;
+  while let Some(&id) = order.get(next) {
+    next += 1;
+    targets(&mut program.functions[id].body, &mut |&mut callee| {
+      if !live[callee] {
+        live[callee] = true;
+        order.push(callee);
+      }
+    });
+  }
 
-  // Compact in canonical signature order for deterministic function IDs.
+  // Keep source declarations in signature order, followed by helpers
+  // in order of discovery. Only linked IDs belong in their debug names.
   let mut ids = vec![0; live.len()];
-  let mut functions = vec![];
-  for (id, function) in program.functions.into_iter().enumerate() {
-    if live[id] {
-      ids[id] = functions.len();
-      functions.push(function);
+  let mut functions = Vec::with_capacity(order.len());
+  let mut slots: Vec<_> = program.functions.into_iter().map(Some).collect();
+  let source = (0..declared).filter(|&id| live[id]);
+  let generated = order.into_iter().filter(|&id| id >= declared);
+  for id in source.chain(generated) {
+    let mut function = slots[id].take().unwrap();
+    ids[id] = functions.len();
+    if id >= declared {
+      function.name.push_str(&ids[id].to_string());
     }
+    functions.push(function);
   }
   let mut references = vec![0usize; functions.len()];
   for function in &mut functions {
@@ -98,5 +108,41 @@ mod tests {
     assert_eq!(p.entry, Some(2));
     assert_eq!(p.functions[0].name, "choose");
     assert_eq!(p.functions[1].name, "increment");
+  }
+
+  #[test]
+  fn generated_names_use_linked_ids_outside_the_source_namespace() {
+    let program = Package::single(
+      "
+      pub fn lambda2(x: i32) -> i32 { x + 2 }
+      fn main() {
+        let inc = (x: i32) => x + 1;
+        println(inc(39).lambda2());
+      }
+      ",
+    )
+    .check()
+    .unwrap();
+    let names: Vec<_> = program.functions.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["lambda2", "main", "$lambda2"]);
+    assert!(program.functions[0].public);
+    assert_eq!(program.entry, Some(1));
+  }
+
+  #[test]
+  fn a_tail_dispatcher_cannot_share_a_declared_name() {
+    let program = Package::single(
+      "
+      fn even(n: i32) -> bool { n == 0 || odd(n - 1) }
+      fn odd(n: i32) -> bool { n != 0 && even(n - 1) }
+      pub fn tail_group_3(n: i32) -> bool { even(n) }
+      ",
+    )
+    .check()
+    .unwrap();
+    assert_eq!(program.functions[2].name, "tail_group_3");
+    assert!(program.functions[2].public);
+    assert_eq!(program.functions[3].name, "$tail_group3");
+    assert!(!program.functions[3].public);
   }
 }

@@ -846,3 +846,62 @@ fn a_sibling_method_cannot_remove_context_from_an_imported_call() {
     }
   }
 }
+
+#[test]
+fn unreachable_declarations_cannot_renumber_live_helpers() {
+  let mut pkg = Package::single(
+    "
+    struct Score { marks: [i32] }
+
+    impl Score {
+      fn points(self, n: i32) -> i32 { self.marks.sum() + n }
+    }
+
+    fn adjust(score: Score, change: (i32) => i32 = x => x + 1) -> i32 {
+      let f = score.points;
+      change(f(0))
+    }
+
+    fn total() -> i32 {
+      let score = Score { marks: [20, 21] };
+      let same = score == Score { marks: [20, 21] };
+      let wide = range(0, 3).sum(0n);
+      let next = (n: i32) => n - 3;
+      println(score, same, wide);
+      next(adjust(score)) + i32(wide)
+    }
+
+    fn main() { println(total()); }
+
+    #[test]
+    fn answer() { assert(total() == 42); }
+    ",
+  );
+  let expected = artifacts(&pkg, &["answer"]);
+
+  // The checker visits account before adjust and total. It requests shared
+  // helpers in a different order and creates defaults and a lambda of its own.
+  pkg.sources.push(Source {
+    path: "aaa.goo".into(),
+    text: "
+    use main::Score;
+    fn account(score: Score, initial: int = 1n) {
+      let read = score.points;
+      let double = (n: i32) => n * 2;
+      println(double(read(1)), range(10).sum(initial), score, score == score);
+    }
+
+    struct Extra {}
+    impl Extra {
+      fn points(self, n: i32) -> i32 { n }
+    }
+    "
+    .into(),
+  });
+  for _ in 0..2 {
+    pkg.sources.reverse();
+    for (i, file) in artifacts(&pkg, &["answer"]).iter().enumerate() {
+      assert!(file == &expected[i], "dead code changed artifact {i}");
+    }
+  }
+}

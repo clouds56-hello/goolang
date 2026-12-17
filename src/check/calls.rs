@@ -344,7 +344,7 @@ impl Builder<'_, '_> {
       .chain(b.code)
       .collect();
     b.generated.functions.push(Function {
-      name: format!("lambda{id}"),
+      name: "$lambda".into(),
       span,
       public: false,
       params: types,

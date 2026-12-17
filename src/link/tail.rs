@@ -154,7 +154,7 @@ fn dispatch(program: &mut Program, members: &[usize]) {
   }
   cases.push(Inst::Trap("invalid tail call state"));
   program.functions.push(Function {
-    name: format!("tail_group_{worker_id}"),
+    name: format!("$tail_group{worker_id}"),
     span,
     public: false,
     params,
