@@ -105,3 +105,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0084](0084-slice-assignment.md) | Slice assignment on lists and byte arrays | Implemented |
 | [0085](0085-value-search.md) | Counting and locating equal items | Implemented |
 | [0086](0086-block-imports.md) | Imports inside blocks | Implemented |
+| [0087](0087-translation-tables.md) | Translation tables for text and bytes | Proposed |
