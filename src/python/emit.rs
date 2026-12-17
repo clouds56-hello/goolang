@@ -383,6 +383,12 @@ impl Builder {
     }
   }
 
+  fn slice_key(&mut self, start: Reg, end: Reg) {
+    self.global("$slice", true);
+    self.pair(start, end);
+    self.asm.op(Call, 2);
+  }
+
   fn sequence(&mut self, op: Sequence, args: &[Reg], dest: Reg) {
     use Sequence::*;
     let source = args[0];
@@ -452,11 +458,15 @@ impl Builder {
         self.load(source);
         self.asm.op(Call, 1);
       }
-      Replace | ReplaceList => {
-        self.check_index(args[1], None);
+      Replace | ReplaceList | SpliceList | SpliceBytes | SpliceFromView => {
+        let slice = matches!(op, SpliceList | SpliceBytes | SpliceFromView);
+        if !slice {
+          self.check_index(args[1], None);
+        }
         // Only the fresh container is updated. Elements of a copied
         // list can still be reachable from earlier snapshots.
-        self.global(if op == Replace { "$bytearray" } else { "$list" }, true);
+        let list = matches!(op, ReplaceList | SpliceList);
+        self.global(if list { "$list" } else { "$bytearray" }, true);
         self.load(source);
         self.asm.op(Call, 1);
         self.asm.op(StoreFast, dest);
@@ -464,16 +474,19 @@ impl Builder {
           f.load(dest);
           f.attr("__setitem__");
         });
-        self.pair(args[1], args[2]);
+        if slice {
+          self.slice_key(args[1], args[2]);
+          self.load(args[3]);
+        } else {
+          self.pair(args[1], args[2]);
+        }
         self.asm.op(Call, 2);
         self.asm.op(PopTop, 0);
         self.load(dest);
       }
       SliceBytes | SliceView | SliceStr | SliceList => {
         self.load(source);
-        self.global("$slice", true);
-        self.pair(args[1], args[2]);
-        self.asm.op(Call, 2);
+        self.slice_key(args[1], args[2]);
         self.asm.op(BinarySubscript, 0);
       }
     }

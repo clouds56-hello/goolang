@@ -77,7 +77,7 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
     return table::sort(kind, a, b, c != 0);
   }
   if let Some(seq) = Sequence::from_code(operation) {
-    return sequence::evaluate(seq, a, b, c);
+    return sequence::evaluate(seq, a, b, c, d as u32);
   }
   if let Some(op) = crate::Text::from_code(operation) {
     return text::evaluate(op, a, b, c, d);

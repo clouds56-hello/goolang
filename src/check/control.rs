@@ -1,4 +1,5 @@
 use super::*;
+use assignment::Target;
 use related::LocalType;
 
 struct BranchTests<'a> {
@@ -76,9 +77,15 @@ impl Builder<'_, '_> {
         self.emit(Inst::If(success, vec![], failure));
         pending.bind(self);
       }
-      StmtKind::Assign(name, op, rhs) => return self.assign(name, None, *op, rhs, stmt.span),
+      StmtKind::Assign(name, op, rhs) => {
+        return self.assign(name, Target::Local(*op), rhs, stmt.span);
+      }
       StmtKind::AssignIndex(name, index, op, rhs) => {
-        return self.assign(name, Some(index), *op, rhs, stmt.span);
+        return self.assign(name, Target::Index(index, *op), rhs, stmt.span);
+      }
+      StmtKind::AssignSlice(name, start, end, rhs) => {
+        let target = Target::Slice(start.as_deref(), end.as_deref());
+        return self.assign(name, target, rhs, stmt.span);
       }
       StmtKind::Eval(expr) => return Ok(self.expr(expr, None)?.ty == Ty::Never),
       StmtKind::Return(expr) => {

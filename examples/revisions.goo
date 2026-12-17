@@ -1,0 +1,44 @@
+// Save a new revision after the selected one. Earlier revisions survive.
+// Editing an older version discards the redo history in the new list.
+fn revise(versions: [bytearray], index: i32, phrase: str, text: str) -> Option<[bytearray]> {
+  let mut page = versions.get(index)?;
+  let needle = phrase.encode();
+  let start = page.find(needle);
+  if start < 0 { return Option::None; }
+  page[start..start + needle.len()] = text.encode();
+  let mut history = versions;
+  history[index + 1..] = [page];
+  Option::Some(history)
+}
+
+fn main() {
+  let original: [bytearray] = [b"tea, please."];
+  let Option::Some(drafts) = original.revise(0, "tea", "tea and toast") else { return; };
+  let Option::Some(revised) = drafts.revise(0, "tea", "茶") else { return; };
+  println(drafts[1].decode());
+  for page in revised { println(page.decode()); }
+}
+
+#[test]
+fn a_branch_keeps_the_original_history() {
+  let saved: [bytearray] = [b"red", b"red apple", b"red apples"];
+  let changed = saved.revise(0, "red", "green").unwrap_or([]);
+  assert(changed.len() == 2 && changed[1].decode() == "green");
+  assert(saved[0].decode() == "red" && saved[2].decode() == "red apples");
+}
+
+#[test]
+fn edits_use_byte_offsets_and_replace_only_the_first_match() {
+  let start = ["茶 tea tea".encode().bytearray()];
+  let next = start.revise(0, "tea", "茶").unwrap_or([]);
+  assert(next[1].decode() == "茶 茶 tea");
+  let shorter = next.revise(1, "茶 ", "").unwrap_or([]);
+  assert(shorter[2].decode() == "茶 tea");
+}
+
+#[test]
+fn a_missing_page_or_phrase_skips_the_edit() {
+  let saved: [bytearray] = [b"hello"];
+  assert(saved.revise(1, "hello", "hi").is_none());
+  assert(saved.revise(0, "bye", "hi").is_none());
+}

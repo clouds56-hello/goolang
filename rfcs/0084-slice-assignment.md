@@ -1,6 +1,6 @@
 # RFC 0084 · Slice assignment
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Managed values](0008-managed-values.md), [Ranges and buffers](0011-ranges-and-buffers.md), [Scalar limits](0012-scalar-expansion.md), [Byte literals](0014-contextual-byte-literals.md), [List operators](0048-list-operators.md), [Indexed updates](0080-indexed-updates.md), [Uniform calls](0083-uniform-calls.md)
 
@@ -57,3 +57,9 @@ The new statements were previously rejected. Add `StmtKind::AssignSlice` for Rus
 ## Verification
 
 Exercise the guide, empty and overlapping replacements, contextual lists, generic functions, shared views and closures, nested loop exits, source order, exact size limits and malformed code. Compare both targets with an independent model, test native host inputs and outputs, permute declarations and reproduce the example artifacts.
+
+## Decision
+
+Use the existing slice grammar for both reads and writes. Plain assignment can resize the collection in one operation and still keep old bindings intact. The [checker](../src/check/sequences.rs) delays the interval and size checks until the replacement is available. The [Wasm evaluator](../runtime/src/evaluate/sequence.rs) copies three segments into a single result. The [CPython emitter](../src/python/emit.rs) assigns a native slice of a fresh copy.
+
+The [conformance cases](../tests/conformance/slice_assignment.rs) cover the guide, types, evaluation order, early exits, overlaps and the byte limit. The [host fixture](../tests/fixtures/slice_assignment.goo) exercises inputs and retained closures under repeated edits. The [order test](../tests/order.rs) compares both call spellings across file permutations. An independent model matched 98,304 edits on each of five hosts. The [revision history example](../examples/revisions.goo) applies both forms of slice assignment to a UTF-8 document and its saved versions.

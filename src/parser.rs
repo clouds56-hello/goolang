@@ -755,6 +755,15 @@ impl<'s> Parser<'s> {
         };
         StmtKind::AssignIndex(name, index, op, rhs)
       }
+      ExprKind::Slice(base, start, end) => {
+        let ExprKind::Var(name) = base.value else {
+          return Err(base.span.error("slice assignment requires a variable"));
+        };
+        if op.is_some() {
+          return Err(expr.span.error("slice assignment only supports `=`"));
+        }
+        StmtKind::AssignSlice(name, start, end, rhs)
+      }
       _ => return Err(expr.span.error("assignment requires a variable")),
     })
   }

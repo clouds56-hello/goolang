@@ -748,3 +748,54 @@ fn nested_type_and_module_paths_are_independent_of_file_order() {
     }
   }
 }
+
+#[test]
+fn imported_slice_edits_have_the_same_artifacts_in_either_call_syntax() {
+  let mut edits = [
+    "fn replace<T>(xs: [T], value: T) -> [T] {
+      let mut result = xs;
+      result[1..] = [value];
+      result
+    }",
+    "fn prefix(data: bytearray, first: memoryview) -> bytearray {
+      let mut next = data;
+      next[..0] = first;
+      next
+    }",
+  ];
+  let build = |items: &[&str], lists: &str, buffers: &str| {
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(answer()); }}
+      fn answer() -> str {{
+        let data: bytearray = b"ea";
+        let first = memoryview(b"t");
+        let names = ["a", "b"];
+        let word = {buffers};
+        let changed = {lists};
+        changed[1]
+      }}
+      #[test] fn spelling() {{ assert(answer() == "tea"); }}
+      use edits::{{replace, prefix}};
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "edits.goo".into(),
+      text: items.join("\n"),
+    });
+    pkg
+  };
+  let a = build(
+    &edits,
+    "replace(names, word.decode())",
+    "prefix(data, first)",
+  );
+  edits.reverse();
+  let mut b = build(&edits, "names.replace(word.decode())", "data.prefix(first)");
+  b.sources.reverse();
+  let left = artifacts(&a, &["spelling"]);
+  let right = artifacts(&b, &["spelling"]);
+  for (i, (a, b)) in left.iter().zip(right).enumerate() {
+    assert!(*a == b, "call syntax or file order changed artifact {i}");
+  }
+}

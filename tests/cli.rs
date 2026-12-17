@@ -110,6 +110,11 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "revisions.goo",
+    "tea and toast, please.\ntea, please.\n茶, please.\n",
+  );
+  both(
+    &root,
     "varints.goo",
     concat!(
       "                     0  00\n",
@@ -606,6 +611,7 @@ fn readme_and_language_guide_examples() {
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
     "[0, 2] [3, 2] {\"tea\": 3, \"pear\": 3}\n",
+    "goo gold!\n[\"east\", \"west\", \"south\"]\n",
     "64 8\n",
     "12\n",
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",

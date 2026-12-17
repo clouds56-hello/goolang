@@ -4,16 +4,21 @@
 
 use super::{Sequence, byte, goo_read_word as load, heap};
 
-fn buffer(start: u32, len: u32, update: Option<(u32, u8)>) -> u32 {
+fn packed(len: u32, read: impl Fn(u32) -> u8) -> Vec<u32> {
   let mut words = Vec::with_capacity(1 + (len as usize).div_ceil(4));
   words.push(len);
   for i in (0..len).step_by(4) {
     let mut octets = [0; 4];
     for j in 0..4.min(len - i) {
-      octets[j as usize] = byte(start + i + j);
+      octets[j as usize] = read(i + j);
     }
     words.push(u32::from_le_bytes(octets));
   }
+  words
+}
+
+fn buffer(start: u32, len: u32, update: Option<(u32, u8)>) -> u32 {
+  let mut words = packed(len, |i| byte(start + i));
   if let Some((i, value)) = update {
     let shift = (i % 4) * 8;
     let element = &mut words[1 + (i / 4) as usize];
@@ -22,13 +27,57 @@ fn buffer(start: u32, len: u32, update: Option<(u32, u8)>) -> u32 {
   heap::atomic(words)
 }
 
+fn items(source: u32, start: u32, end: u32) -> impl Iterator<Item = u32> {
+  (start..end).map(move |i| load(source + 4 + 4 * i))
+}
+
 // Copy the outer list only. The traced words keep shared elements alive.
 fn list(source: u32, start: u32, end: u32) -> Vec<u32> {
   let len = end - start;
   let mut data = Vec::with_capacity(1 + len as usize);
   data.push(len);
-  data.extend((start..end).map(|i| load(source + 4 + 4 * i)));
+  data.extend(items(source, start, end));
   data
+}
+
+// Both inputs stay rooted in the caller, even for an overlapping view.
+// Build the complete result before registering it with the collector.
+fn splice(op: Sequence, source: u32, start: u32, end: u32, insert: u32) -> Option<u32> {
+  let old = load(source);
+  if start > end || end > old {
+    return None;
+  }
+  let added = load(insert);
+  let len = (old - (end - start)).checked_add(added)?;
+  if op == Sequence::SpliceList {
+    let capacity = (len as usize).checked_add(1)?;
+    if capacity > isize::MAX as usize / size_of::<u32>() {
+      return None;
+    }
+    let mut data = Vec::with_capacity(capacity);
+    data.push(len);
+    data.extend(items(source, 0, start));
+    data.extend(items(insert, 0, added));
+    data.extend(items(source, end, old));
+    return Some(heap::traced(data, vec![]));
+  }
+  if len as usize > super::MAX_BYTES {
+    return None;
+  }
+  let from = if op == Sequence::SpliceFromView {
+    load(insert + 4) + 4 + load(insert + 8)
+  } else {
+    insert + 4
+  };
+  Some(heap::atomic(packed(len, |i| {
+    if i < start {
+      byte(source + 4 + i)
+    } else if i < start + added {
+      byte(from + (i - start))
+    } else {
+      byte(source + 4 + end + (i - start - added))
+    }
+  })))
 }
 
 fn range(start: i32, stop: i32, step: i32) -> Option<u32> {
@@ -69,7 +118,7 @@ fn scalar_offset(text: u32, pos: u32) -> Option<u32> {
   (start <= end).then_some(start)
 }
 
-pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32) -> Option<u32> {
+pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32, d: u32) -> Option<u32> {
   use Sequence::*;
   if op == Range {
     return range(a as i32, b as i32, c as i32);
@@ -131,6 +180,7 @@ pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32) -> Option<u32> {
       data[1 + b as usize] = c;
       heap::traced(data, vec![])
     }
+    SpliceList | SpliceBytes | SpliceFromView => return splice(op, a, b, c, d),
     _ => return None,
   })
 }

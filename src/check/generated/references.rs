@@ -51,6 +51,13 @@ fn block(body: &Block, found: Use<'_>) {
         visit(index, found);
         visit(rhs, found);
       }
+      S::AssignSlice(name, start, end, rhs) => {
+        found(name);
+        for bound in start.iter().chain(end) {
+          visit(bound, found);
+        }
+        visit(rhs, found);
+      }
       S::While(_, test, body) => {
         conditions(test, found);
         block(body, found);

@@ -126,6 +126,7 @@ pub enum StmtKind {
   LetElse(Pattern, Expr, Block),
   Assign(Ident, Option<Binary>, Expr),
   AssignIndex(Ident, Box<Expr>, Option<Binary>, Expr),
+  AssignSlice(Ident, Option<Box<Expr>>, Option<Box<Expr>>, Expr),
   While(Option<Ident>, Box<[Condition]>, Block),
   For(Option<Ident>, Iteration, Block),
   Return(Option<Expr>),

@@ -80,7 +80,7 @@ Use two spaces per indentation level. Identifiers are case sensitive and may con
 | `bool` | `true`, `false`, `True`, `False` | Boolean |
 | `None` | `None` | Singleton missing value, also called `NoneType` |
 | `range` | `range(7, 0, -2)` | Compact progression of `i32` values |
-| `bytearray` | `bytearray([65, 66])` | Byte buffer supporting indexed updates |
+| `bytearray` | `bytearray([65, 66])` | Byte buffer supporting index and slice assignment |
 | `memoryview` | `memoryview(b"goo")[1..]` | View sharing storage with a byte buffer |
 | `bytes` | `b"goo\x00"`, `bytes([0, 255])` | Immutable sequence of octets |
 | `str` | `"海🌙"` | Unicode string |
@@ -209,7 +209,7 @@ A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` an
 
 `let mut data: bytearray = b"goo";` creates an editable array. With no expected type a byte literal yields `bytes`, including in `let mut data = b"goo";`. A known `bytearray` parameter accepts a literal in both `edit(b"goo")` and `b"goo".edit()`. When both types could apply, the literal defaults to `bytes`. See [RFC 0014](../rfcs/0014-contextual-byte-literals.md).
 
-`bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. A [compound update](#indexed-updates) such as `data[i] ^= mask;` reads and replaces one byte. Other bindings and closures keep the original.
+`bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. A [compound update](#indexed-updates) such as `data[i] ^= mask;` reads and replaces one byte. [Slice assignment](#slice-assignment) can replace several bytes and change the length. Other bindings and closures keep the original.
 
 `memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for [hexadecimal text](primitives.md#hexadecimal-bytes). Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.
 
@@ -359,7 +359,38 @@ fn main() {
 - A dictionary write with `=` replaces an existing value or appends a new key. A compound update such as `counts[key] += 1;` requires an existing key. Use `counts[key] = counts.get(key).unwrap_or(0) + 1;` to count a first occurrence. See the [vote tally](../examples/tally.goo).
 - The original collection and index run once, before the right side. A compound update reads the current element before evaluating the operand. A plain assignment checks the write after evaluating the replacement. An early exit skips the pending write.
 
-Only a single index on a mutable local can be updated. To change an element of a nested list, bind the inner list with `let mut`, update it and assign it back to the outer list. Each write copies the outer collection. When replacing many elements independently, a [comprehension](#comprehensions) can build the result in a single pass. [RFC 0080](../rfcs/0080-indexed-updates.md) gives the detailed rules.
+The target must be a mutable local with one index or slice. To change an element of a nested list, bind the inner list with `let mut`, update it and assign it back to the outer list. Each write copies the outer collection. When replacing many elements independently, a [comprehension](#comprehensions) can build the result in a single pass. [RFC 0080](../rfcs/0080-indexed-updates.md) gives the detailed rules.
+
+### Slice assignment
+
+Use `name[start..end] = replacement;` to edit a contiguous region of a mutable list or byte array. The start is inclusive and the end is exclusive. The replacement can have a different length.
+
+```rust
+fn main() {
+  let mut data: bytearray = b"goo";
+  let before = data.memoryview();
+  data[1..] = b"old";
+  data[4..4] = b"!";
+  println(before.decode(), data.decode());
+
+  let mut stops = ["north", "south"];
+  stops[1..1] = ["east", "west"];
+  stops[..1] = [];
+  println(stops);
+}
+```
+
+```text
+goo gold!
+["east", "west", "south"]
+```
+
+- Use `xs[i..i]` to insert, `xs[i..j] = [];` to delete from a list, and `xs[..]` to replace the whole collection. To delete bytes, use `b""` as the replacement.
+- Replace part of a list of `T` with a list of `T`. A byte array accepts `bytes`, `bytearray` or the visible bytes of a `memoryview`. Use `text.encode()` for UTF-8 or `bytearray(values)` for integer elements.
+- Goolang saves the original collection, evaluates the supplied bounds and then the replacement, each once. The replacement can overlap the slice. A return, break or other early exit skips the write.
+- The [same strict bounds](#ranges-slices-and-buffers) apply to reads and writes. After evaluating the replacement, Goolang checks the interval against the original length and the [size limit](targets.md#resource-behavior) against the new length. A byte array can grow to 16 MiB.
+
+Each edit replaces the local with a fresh collection. Earlier bindings, views and closures keep the previous value. See the [revision history example](../examples/revisions.goo) and [RFC 0084](../rfcs/0084-slice-assignment.md).
 
 ### Loop expressions
 

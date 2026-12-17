@@ -124,6 +124,14 @@ impl Preview<'_, '_, '_> {
         self.exit_expr(index, scope, target, visit)?
           && self.exit_expr(value, scope, target, visit)?,
       ),
+      S::AssignSlice(_, start, end, value) => {
+        for bound in start.iter().chain(end) {
+          if !self.exit_expr(bound, scope, target, visit)? {
+            return Some(false);
+          }
+        }
+        self.exit_expr(value, scope, target, visit)
+      }
       S::LetElse(_, init, otherwise) => Some(
         self.exit_expr(init, scope, target, visit)?
           && self.exit_block(otherwise, scope, target, visit)?,

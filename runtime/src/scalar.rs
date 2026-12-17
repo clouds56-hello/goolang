@@ -594,6 +594,9 @@ opcodes!(Sequence {
   Utf8Size,
   FloatRatio,
   ReplaceList,
+  SpliceList,
+  SpliceBytes,
+  SpliceFromView,
 });
 
 impl Sequence {

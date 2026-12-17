@@ -4849,8 +4849,8 @@ fn indexed_writes_require_a_mutable_local_and_compatible_key_and_value() {
       "indexed assignment requires a variable",
     ),
     (
-      "let mut xs = [1]; xs[..] = [1];",
-      "assignment requires a variable",
+      "let mut xs = [[1]]; xs[..][0] = [1];",
+      "indexed assignment requires a variable",
     ),
     (
       "let mut xs = [1]; let read = () => { xs[0] += 3; };",
@@ -5070,5 +5070,106 @@ fn prelude_constructors_keep_the_same_input_context_in_both_spellings() {
       }
     "#;
     check(&format!("{extra}\n{source}"));
+  }
+}
+
+#[test]
+fn slice_assignment_rejects_invalid_destinations_bounds_and_replacements() {
+  for (body, message) in [
+    ("let xs = [1]; xs[..] = [];", "cannot assign to immutable"),
+    (
+      "let mut raw = b\"x\"; raw[..] = b\"\";",
+      "slice assignment requires a bytearray",
+    ),
+    ("let mut s = \"abc\"; s[..] = \"a\";", "found str"),
+    (
+      "let mut m = memoryview(b\"abc\"); m[..] = b\"a\";",
+      "found memoryview",
+    ),
+    ("let mut r = range(3); r[..] = [1];", "found range"),
+    ("let mut d = {1: 2}; d[..] = {};", "found dict"),
+    (
+      "let mut xs = [[1]]; xs[0][..] = [];",
+      "slice assignment requires a variable",
+    ),
+    (
+      "let mut xs = [1]; xs[..][..] = [];",
+      "slice assignment requires a variable",
+    ),
+    ("[1][..] = [2];", "slice assignment requires a variable"),
+    ("missing[1..2] = [];", "unknown local"),
+    (
+      "let mut xs = [1]; xs[..] += [1];",
+      "slice assignment only supports",
+    ),
+    (
+      "let mut xs = [1]; xs[0..1] **= 2;",
+      "slice assignment only supports",
+    ),
+    (
+      "let mut xs = [1]; xs[0n..] = [1];",
+      "expected i32, found int",
+    ),
+    (
+      "let mut xs = [1]; xs[..false] = [1];",
+      "expected i32, found bool",
+    ),
+    (
+      "let mut xs = [1]; xs[..] = [1n];",
+      "expected i32, found int",
+    ),
+    ("let mut xs = [1]; xs[..] = 3;", "expected [i32], found i32"),
+    (
+      "let mut xs = [1]; xs[..] = b\"a\";",
+      "expected [i32], found bytes",
+    ),
+    (
+      "let mut a: bytearray = b\"\"; a[..] = [1];",
+      "bytes, bytearray or memoryview",
+    ),
+    (
+      "let mut a: bytearray = b\"\"; a[..] = \"x\";",
+      "bytes, bytearray or memoryview",
+    ),
+    (
+      "let mut xs = [1]; let f = () => { xs[..] = []; };",
+      "cannot assign to immutable",
+    ),
+    (
+      "let mut xs = [1]; xs[{ return; }..] = missing;",
+      "unknown name",
+    ),
+    (
+      "let mut xs = [1]; xs[..{ return; }] = []; println(1);",
+      "unreachable statement",
+    ),
+    (
+      "let mut xs = [1]; xs[..] = { return; }; println(1);",
+      "unreachable statement",
+    ),
+    ("let mut xs = [1]; xs[..] = [1]", "expected `;`"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn slice_assignment_suggests_only_compatible_conversions() {
+  for (expr, hint) in [
+    ("[1]", Some("bytearray(values)")),
+    ("[1n]", Some("bytearray(values)")),
+    ("{1, 2}", Some("bytearray(values)")),
+    ("range(3)", Some("bytearray(values)")),
+    (r#""tea""#, Some("text.encode()")),
+    ("false", None),
+    ("[true]", None),
+  ] {
+    let source = format!(r#"fn main() {{ let mut a: bytearray = b""; a[..] = {expr}; }}"#);
+    let err = Package::single(&source).check().unwrap_err();
+    assert_eq!(&source[err.span.start..err.span.end], expr);
+    match hint {
+      Some(text) => assert!(err.help.unwrap().contains(text), "{expr}"),
+      None => assert!(err.help.is_none(), "{expr}"),
+    }
   }
 }

@@ -2036,3 +2036,45 @@ for operation in [m.scale, m.reduce, m.raise_to]:
 "#,
   );
 }
+
+#[test]
+fn slice_assignment_matches_native_slices_and_preserves_host_inputs() {
+  check_import(
+    include_str!("fixtures/slice_assignment.goo"),
+    r#"
+import gc
+
+base = bytearray(b"abcdefgh")
+items = list(base)
+for start in range(len(base) + 1):
+  for end in range(start, len(base) + 1):
+    for size in [0, 1, 3, 4, 5, len(base)]:
+      replacement = bytes(range(size))
+      raw = base.copy()
+      raw[start:end] = replacement
+      actual = m.patch(base, start, end, replacement)
+      assert type(actual) is bytearray and actual == raw and actual is not base
+      data = items.copy()
+      data[start:end] = items[:size]
+      value = m.edit(items, start, end, items[:size])
+      assert type(value) is list and value == data and value is not items
+view = m.clip(base, 1, 7)
+assert isinstance(view, memoryview)
+assert m.paste(base, 2, 5, view) == b"abbcdefgfgh"
+assert m.edit(items, 2, 5, items) == list(b"ababcdefghfgh")
+assert base == b"abcdefgh" and items == list(base) and view.tobytes() == b"bcdefg"
+for start, end in [(-1, 0), (1, 0), (0, 9), (9, 9), (-2**31, 2**31-1)]:
+  for f, args in [(m.edit, (items, start, end, [])), (m.paste, (base, start, end, view))]:
+    try:
+      f(*args)
+      assert False
+    except AssertionError as error:
+      assert "invalid slice bounds" in str(error)
+held = [m.saved(i) for i in range(64)]
+assert m.churn(12000) == (list(range(11992, 12000)), b"ABCDEFGH")
+gc.collect()
+for i, f in enumerate(held):
+  assert m.read(f) == ([f"item {i}", "old", "end"], [f"item {i}", f"copy {i}", f"new {i}", "end"])
+"#,
+  );
+}

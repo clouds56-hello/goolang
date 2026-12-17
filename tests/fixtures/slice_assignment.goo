@@ -1,0 +1,41 @@
+pub fn edit(xs: [i32], start: i32, end: i32, items: [i32]) -> [i32] {
+  let mut next = xs;
+  next[start..end] = items;
+  next
+}
+
+pub fn patch(data: bytearray, start: i32, end: i32, items: bytes) -> bytearray {
+  let mut next = data;
+  next[start..end] = items;
+  next
+}
+
+pub fn paste(data: bytearray, start: i32, end: i32, clip: memoryview) -> bytearray {
+  let mut next = data;
+  next[start..end] = clip;
+  next
+}
+
+pub fn clip(data: bytearray, start: i32, end: i32) -> memoryview {
+  data.memoryview()[start..end]
+}
+
+pub fn saved(n: i32) -> () => ([str], [str]) {
+  let mut words = [f"item {n}", "old", "end"];
+  let first = words;
+  words[1..2] = [f"copy {n}", f"new {n}"];
+  () => (first, words)
+}
+
+pub fn read(f: () => ([str], [str])) -> ([str], [str]) { f() }
+
+pub fn churn(n: i32) -> ([i32], bytearray) {
+  let mut xs = [0] * 8;
+  let mut raw: bytearray = b"........";
+  for i in range(n) {
+    let k = i % 8;
+    xs[k..k+1] = [i];
+    raw[k..k+1] = bytearray([65 + k]);
+  }
+  (xs, raw)
+}

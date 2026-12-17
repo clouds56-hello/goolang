@@ -774,3 +774,6 @@ mod indexed_updates;
 
 #[path = "conformance/shift_assignments.rs"]
 mod shift_assignments;
+
+#[path = "conformance/slice_assignment.rs"]
+mod slice_assignment;

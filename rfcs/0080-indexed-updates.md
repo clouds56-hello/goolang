@@ -44,7 +44,7 @@ Without `mut`, `let scores = [1, 2]; scores[0] += 3;` fails during checking. A p
 
 ## Rules
 
-- An indexed assignment statement has the form `name[index] op value;`. The target must name a mutable local. Accept `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=` and `^=`. [RFC 0081](0081-shift-power-assignments.md) adds `<<=`, `>>=` and `**=`. A function parameter, capture, field, slice, call result or nested index cannot be the target.
+- An indexed assignment statement has the form `name[index] op value;`. The target must name a mutable local. Accept `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=` and `^=`. [RFC 0081](0081-shift-power-assignments.md) adds `<<=`, `>>=` and `**=`. A function parameter, capture, field, call result or nested index cannot be the target. [RFC 0084](0084-slice-assignment.md) defines plain assignment to a slice separately.
 - For `[T]` the index is `i32` and the new element has type `T`. The index must be at least zero and less than the current length. List length never changes. A `bytearray` uses the same index rule and requires an `i32` element in `0..=255`.
 - For `dict<K, V>` the key has type `K`. A plain assignment inserts or replaces a `V`, with the order and key checks of `insert`. New keys go last. Replacing an existing key preserves its position and original spelling. A NaN key is invalid.
 - Evaluate the current collection, then the index or key, each once. A plain assignment evaluates the right side with the element type as its expected type, then performs the checked replacement. This preserves the evaluation order of byte-array writes. A compound assignment first reads the indexed value using ordinary indexing rules. A bad index or a missing key therefore fails before the right side runs.

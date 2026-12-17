@@ -3229,3 +3229,79 @@ fn integer_shift_and_power_assignments_match_native_arithmetic() {
     );
   }
 }
+
+#[test]
+fn slice_assignment_preserves_host_buffers_and_traces_replaced_lists() {
+  let module = binary(include_str!("fixtures/slice_assignment.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const wasm = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const word = p => memory().readInt32LE(p)
+      const list = p => Array.from({length: word(p)}, (_, i) => word(p + 4 + 4 * i))
+      const text = p => memory().toString("latin1", p + 4, p + 4 + word(p))
+      const input = (data, width) => {
+        const p = api.goo_alloc(4 + width * data.length)
+        const raw = memory()
+        raw.writeInt32LE(data.length, p)
+        data.forEach((n, i) => {
+          if (width === 1) raw.writeUInt8(n, p + 4 + i)
+          else raw.writeInt32LE(n, p + 4 + 4 * i)
+        })
+        return p
+      }
+      const source = "abcdefgh"
+      const values = [...Buffer.from(source)]
+      const xs = input(values, 4), data = input(values, 1)
+      for (let start = 0; start <= values.length; start++) {
+        for (let end = start; end <= values.length; end++) {
+          for (const n of [0, 1, 3, 4, 5, 8]) {
+            const items = values.slice(0, n)
+            const expected = [...values.slice(0, start), ...items, ...values.slice(end)]
+            const a = api.edit(xs, start, end, input(items, 4))
+            const b = api.patch(data, start, end, input(items, 1))
+            assert.deepEqual(list(a), expected)
+            assert.equal(text(b), String.fromCharCode(...expected))
+            api.goo_release(a)
+            api.goo_release(b)
+          }
+        }
+      }
+      const clip = api.clip(data, 1, 7)
+      assert.equal(text(api.paste(data, 2, 5, clip)), "abbcdefgfgh")
+      assert.deepEqual(list(api.edit(xs, 2, 5, xs)), [...Buffer.from("ababcdefghfgh")])
+      assert.equal(text(data), source)
+      assert.deepEqual(list(xs), values)
+      api.goo_reset()
+      const held = Array.from({length: 64}, (_, i) => api.saved(i))
+      const before = api.memory.buffer.byteLength
+      const pair = api.churn(12000)
+      assert.deepEqual(list(word(pair)), Array.from({length: 8}, (_, i) => 11992 + i))
+      assert.equal(text(word(pair + 4)), "ABCDEFGH")
+      api.goo_release(pair)
+      api.goo_collect()
+      assert(api.memory.buffer.byteLength - before < 8 * 1024 * 1024)
+      for (const [n, f] of held.entries()) {
+        const result = api.read(f)
+        assert.deepEqual(list(word(result)).map(text), ["item " + n, "old", "end"])
+        assert.deepEqual(list(word(result + 4)).map(text), ["item " + n, "copy " + n, "new " + n, "end"])
+        api.goo_release(result)
+        api.goo_release(f)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const [lo, hi] of [[-1, 0], [1, 0], [0, 9], [9, 9], [-2147483648, 2147483647]]) {
+        assert.throws(() => api.edit(input(values, 4), lo, hi, input([], 4)), WebAssembly.RuntimeError)
+        api.goo_reset()
+        assert.throws(() => api.patch(input(values, 1), lo, hi, input([], 1)), WebAssembly.RuntimeError)
+        api.goo_reset()
+      }
+      "#,
+    );
+  }
+}

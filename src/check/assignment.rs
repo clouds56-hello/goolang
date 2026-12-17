@@ -3,23 +3,33 @@
 
 use super::*;
 
+pub(super) enum Target<'a> {
+  Local(Option<Binary>),
+  Index(&'a Expr, Option<Binary>),
+  Slice(Option<&'a Expr>, Option<&'a Expr>),
+}
+
 impl Builder<'_, '_> {
   pub(super) fn assign(
     &mut self,
     name: &Ident,
-    index: Option<&Expr>,
-    op: Option<Binary>,
+    target: Target<'_>,
     rhs: &Expr,
     span: Span,
   ) -> Result<bool> {
     let Some(var) = self.vars.get(&name.value).cloned() else {
       return Err(name.span.error(format!("unknown local `{}`", name.value)));
     };
-    if index.is_some() && var.value.ty == Ty::Bytes {
+    if !matches!(target, Target::Local(_)) && var.value.ty == Ty::Bytes {
+      let kind = if matches!(target, Target::Slice(..)) {
+        "slice"
+      } else {
+        "indexed"
+      };
       return Err(
         name
           .span
-          .error("indexed assignment requires a bytearray, found bytes")
+          .error(format!("{kind} assignment requires a bytearray, found bytes"))
           .help(format!(
             "For a literal use `let mut {}: bytearray = b\"...\";`. For an existing value use `bytearray(value)`.",
             name.value
@@ -34,14 +44,20 @@ impl Builder<'_, '_> {
           .help("Declare a mutable local with `let mut`."),
       );
     }
-    let value = if let Some(index) = index {
-      let source = self.read(name)?;
-      self.update_index(source, index, op, rhs, span)?
-    } else if let Some(op) = op {
-      let original = self.read(name)?;
-      self.compound(original, op, rhs, span)?
-    } else {
-      self.expr(rhs, Some(&var.value.ty))?
+    let value = match target {
+      Target::Local(None) => self.expr(rhs, Some(&var.value.ty))?,
+      Target::Local(Some(op)) => {
+        let original = self.read(name)?;
+        self.compound(original, op, rhs, span)?
+      }
+      Target::Index(index, op) => {
+        let source = self.read(name)?;
+        self.update_index(source, index, op, rhs, span)?
+      }
+      Target::Slice(start, end) => {
+        let source = self.read(name)?;
+        self.update_slice(source, start, end, rhs, span)?
+      }
     };
     if value.ty == Ty::Never {
       return Ok(true);
