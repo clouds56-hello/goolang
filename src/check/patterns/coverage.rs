@@ -418,7 +418,7 @@ impl Example {
         }
       }
       Ty::Enum(name, args) => {
-        let (variant, fields) = &env.enums[name][index];
+        let (variant, fields) = &env.enums[name.as_str()][index];
         let mut result = format!("{name}::{variant}");
         if !fields.is_empty() {
           let parts: Vec<_> = fields
@@ -450,7 +450,7 @@ impl Example {
       }
       Ty::Struct(name, args) => {
         let mut parts = Vec::new();
-        let fields = &env.structs[name];
+        let fields = &env.structs[name.as_str()];
         for &key in self.fields.keys() {
           let i = key as usize;
           let (label, ty) = &fields[i];

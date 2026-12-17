@@ -119,7 +119,7 @@ pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&
 // context to a literal input without coercing other iterables.
 pub(super) fn iterable_element(expected: Option<&Ty>, optional: bool) -> Option<&Ty> {
   unique(expected, |ty| match ty {
-    Ty::Enum(key, params) if optional && key == "Option" => params.first(),
+    Ty::Enum(key, params) if optional && key.as_str() == "Option" => params.first(),
     Ty::List(elem) if !optional => Some(elem.as_ref()),
     _ => None,
   })

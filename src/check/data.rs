@@ -146,7 +146,7 @@ impl Builder<'_, '_> {
     let Some(resolved @ Ty::Enum(name, _)) = self.env.lookup_type(ty) else {
       return Err(self.env.unknown_item(ty, "enum"));
     };
-    let variants = &self.env.enums[name];
+    let variants = &self.env.enums[name.as_str()];
     let (idx, (_, fields)) = variants
       .iter()
       .enumerate()
@@ -207,7 +207,7 @@ impl Builder<'_, '_> {
     {
       bound = self.update_arguments(ty, base);
     }
-    let definition = &self.env.structs[key];
+    let definition = &self.env.structs[key.as_str()];
     let mut result = vec![None; definition.len()];
     // Evaluate in source order. Pack in the order defined by the struct.
     for (name, expr) in fields {
@@ -403,7 +403,7 @@ impl Builder<'_, '_> {
 
   pub(super) fn lookup_field(&self, subject: &Ty, name: &Ident) -> Result<Option<(usize, Ty)>> {
     Ok(match subject {
-      Ty::Struct(key, args) => self.env.structs[key]
+      Ty::Struct(key, args) => self.env.structs[key.as_str()]
         .iter()
         .enumerate()
         .find(|(_, (n, _))| n == &name.value)

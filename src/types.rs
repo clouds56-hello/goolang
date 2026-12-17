@@ -1,7 +1,10 @@
 //! Static types used for name resolution, overload selection, and lowering.
 
+mod name;
+
 use crate::{Diagnostic, Span};
 use goo_runtime::Kind;
+pub use name::TypeName;
 use std::collections::BTreeSet;
 use std::fmt::{self, Display};
 
@@ -25,8 +28,8 @@ pub enum Ty {
   /// The flag distinguishes a native frozenset from a set.
   Set(Box<Ty>, bool),
   Tuple(Vec<Ty>),
-  Struct(String, Vec<Ty>),
-  Enum(String, Vec<Ty>),
+  Struct(TypeName, Vec<Ty>),
+  Enum(TypeName, Vec<Ty>),
   Union(Vec<Ty>),
   Function(Vec<Ty>, Box<Ty>),
   /// The index of a type parameter in the enclosing declaration.

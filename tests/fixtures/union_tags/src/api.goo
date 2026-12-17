@@ -1,0 +1,55 @@
+use zoo::{Alpha as Local, Beta, Cold, Warm, Seat as Late};
+use kit::cards::Alpha as Guest;
+use mod bank;
+
+struct Badge<T> { value: T }
+type Pair = Beta | Local;
+type Full = Guest | Pair | i32;
+type Wrapped<T> = Badge<Beta> | Badge<T>;
+
+pub fn tagged(first: bool) -> Pair {
+  if first { Local { n: 1 } } else { Beta { n: 2 } }
+}
+
+pub fn widened(value: Pair) -> Full { value }
+
+pub fn foreign(first: bool) -> Guest | Local {
+  if first { Local { n: 3 } } else { Guest { n: 4 } }
+}
+
+pub fn nested(first: bool) -> Wrapped<Local> {
+  if first { Badge { value: Local { n: 5 } } } else { Badge { value: Beta { n: 6 } } }
+}
+
+pub fn event(first: bool) -> Warm | Cold {
+  if first { Cold::Id(7) } else { Warm::Id(8) }
+}
+
+pub fn seats(first: bool) -> Late | bank::Seat {
+  if first { bank::Seat { n: 9 } } else { Late { n: 10 } }
+}
+
+pub fn total(x: Late | bank::Seat) -> i32 {
+  if x is Late { sum(x) } else { x.sum() }
+}
+fn sum(x: Late) -> i32 { -1 }
+
+pub fn read(value: Full) -> i32 {
+  if value is i32 { value }
+  else if value is Local { label(value) }
+  else if value is Guest { label(value) }
+  else { value.label() }
+}
+multi fn label(x: Beta) -> i32 { x.n + 200 }
+multi fn label(x: Local) -> i32 { x.n + 100 }
+multi fn label(x: Guest) -> i32 { x.n + 300 }
+
+#[test]
+fn tags() {
+  assert(read(widened(tagged(true))) == 101);
+  assert(read(widened(tagged(false))) == 202);
+  assert(read(foreign(false)) == 304);
+  assert(total(seats(true)) == 19 && total(seats(false)) == 30);
+  assert(event(true) != event(false));
+  assert(nested(true) == nested(true));
+}

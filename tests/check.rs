@@ -5963,3 +5963,37 @@ fn binary_operators_keep_diagnostics_when_a_sibling_adds_a_method() {
   assert_eq!(other.message, error.message);
   assert_eq!(other.span, error.span);
 }
+
+#[test]
+fn nominal_union_tags_do_not_make_namesakes_interchangeable() {
+  for (decl, expr, expected) in [
+    (
+      "struct Alpha { n: i32 }",
+      "other::Alpha { n: 1 }",
+      "other::Alpha",
+    ),
+    (
+      "enum Alpha { Id(i32) }",
+      "other::Alpha::Id(1)",
+      "other::Alpha",
+    ),
+  ] {
+    let mut pkg = Package::single(format!(
+      r#"
+      {decl}
+      struct Beta {{ n: i32 }}
+      fn main() {{ let value: Alpha | Beta = {expr}; }}
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "other.goo".into(),
+      text: decl.into(),
+    });
+    for _ in 0..2 {
+      let error = pkg.check().unwrap_err();
+      assert!(error.message.contains("main::Alpha"), "{error:?}");
+      assert!(error.message.contains(expected), "{error:?}");
+      pkg.sources.reverse();
+    }
+  }
+}

@@ -1,0 +1,6 @@
+// No declarations from this file are used by the other modules.
+struct Alpha { unused: bool }
+type Cold = bool;
+pub struct Seat { row: str }
+impl Seat { fn sum(self) -> i32 { 99 } }
+fn sum(id: i32) -> bool { false }

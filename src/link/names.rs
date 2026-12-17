@@ -11,7 +11,7 @@ pub(super) fn declarations(
   live: &[bool],
 ) -> Vec<usize> {
   let mut source: Vec<_> = (0..env.functions.len()).filter(|&i| live[i]).collect();
-  let names = &env.scopes.short_names;
+  let names = &env.scopes.namesakes;
   if names.is_empty() {
     return source;
   }
@@ -31,7 +31,10 @@ pub(super) fn declarations(
   let mut owners = BTreeMap::new();
   for &id in &source {
     let (owner, member) = split(id);
-    let key = (names.get(owner).map_or(owner, String::as_str), member);
+    let Some(spellings) = names.get(owner) else {
+      continue;
+    };
+    let key = (&spellings.short, member);
     let unique = owners.entry(key).or_insert(Some(owner));
     if *unique != Some(owner) {
       *unique = None;
@@ -43,12 +46,18 @@ pub(super) fn declarations(
       continue;
     }
     let (owner, member) = split(id);
-    if let Some(short) = names.get(owner)
-      && owners[&(short.as_str(), member)].is_some()
-    {
+    let Some(spellings) = names.get(owner) else {
+      continue;
+    };
+    let label = if owners[&(&spellings.short, member)].is_some() {
+      &spellings.short
+    } else {
+      &spellings.qualified
+    };
+    if owner != label {
       function.name = match member {
-        Some(method) => format!("{short}::{method}"),
-        None => short.to_owned(),
+        Some(method) => format!("{label}::{method}"),
+        None => label.clone(),
       };
     }
   }

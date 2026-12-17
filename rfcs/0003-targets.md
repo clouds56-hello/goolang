@@ -33,6 +33,8 @@ An earlier prototype built Python syntax trees with a Python helper. The project
 
 ## Compatibility
 
+[RFC 0095](0095-nominal-type-order.md) corrects the union tag order for types with file-qualified names. Hosts using these tags should check `goo ir` when rebuilding.
+
 Python bytecode depends on the interpreter version. The target defaults to CPython 3.14. Select a matching version explicitly with `--python-version 3.12`, `3.13`, or `3.14`. The corresponding bytecode magic numbers are 3531, 3571, and 3627. The initial WebAssembly host interface is documented with the compiler.
 
 ## Verification

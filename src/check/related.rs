@@ -889,7 +889,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     let kind @ Ty::Struct(key, _) = env.lookup_type(&path.name)? else {
       return None;
     };
-    let definitions = env.structs.get(key)?;
+    let definitions = env.structs.get(key.as_str())?;
     if base.is_none() && definitions.len() != fields.len() {
       return None;
     }

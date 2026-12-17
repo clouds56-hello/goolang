@@ -160,8 +160,12 @@ assert constants.abs == -42
 }
 
 fn check_import(source: &str, script: &str) {
+  check_bytecode_import(compile(source), script);
+}
+
+fn check_bytecode_import(data: Vec<u8>, script: &str) {
   let dir = tempdir().unwrap();
-  fs::write(dir.path().join("fixture.pyc"), compile(source)).unwrap();
+  fs::write(dir.path().join("fixture.pyc"), data).unwrap();
   let setup = r#"
 import importlib.util
 spec = importlib.util.spec_from_file_location("fixture", "fixture.pyc")
@@ -2478,6 +2482,35 @@ try:
   raise AssertionError("expected a memoryview")
 except TypeError:
   pass
+"#,
+  );
+}
+
+#[test]
+fn nominal_union_tags_survive_structs_enums_and_widening_in_host_calls() {
+  let pkg = Package::load("tests/fixtures/union_tags").unwrap();
+  let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+  let data = python::emit_for(&program, support::python_version().parse().unwrap()).unwrap();
+  check_bytecode_import(
+    data,
+    r#"
+for tag, first in enumerate((True, False)):
+  pair = m.tagged(first)
+  assert pair == (tag, (tag + 1,))
+  wide = m.widened(pair)
+  assert wide == (tag + 1, (tag + 1,))
+  assert m.read(wide) == 101 * (tag + 1)
+  assert m.foreign(first) == (tag, (tag + 3,))
+  assert m.nested(first) == (tag, ((tag + 5,),))
+  assert m.event(first) == (tag, (1 - tag, tag + 7))
+  seat = m.seats(first)
+  assert seat == (tag, (tag + 9,))
+  assert m.total(seat) == (19, 30)[tag]
+assert m.read((0, -7)) == -7
+for tag in (1, 2, 3):
+  assert m.read((tag, (5,))) == 100 * tag + 5
+assert m.total((0, (7,))) == 17
+assert m.total((1, (7,))) == 27
 "#,
   );
 }

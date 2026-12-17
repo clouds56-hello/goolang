@@ -3894,3 +3894,55 @@ fn binary_operators_append_visible_bytes_and_trace_views_captured_before_an_upda
     );
   }
 }
+
+#[test]
+fn nominal_union_tags_cross_the_host_boundary_in_declaration_name_order() {
+  let pkg = Package::load("tests/fixtures/union_tags").unwrap();
+  let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+  let module = wasm::emit(&program).unwrap();
+  for engine in ["node", "bun"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const input = (...values) => {
+        const p = api.goo_alloc(4 * values.length)
+        new Int32Array(api.memory.buffer, p, values.length).set(values)
+        return p
+      }
+      const fields = p => [word(p), word(p+4)]
+      const row = p => [word(p), word(word(p+4))]
+      for (const tag of [0, 1]) {
+        const first = 1 - tag
+        const pair = api.tagged(first)
+        assert.deepEqual(row(pair), [tag, tag+1])
+        const wide = api.widened(pair)
+        api.goo_release(pair)
+        api.goo_collect()
+        assert.deepEqual(row(wide), [tag+1, tag+1])
+        assert.equal(api.read(wide), 101 * (tag+1))
+        assert.deepEqual(row(api.foreign(first)), [tag, tag+3])
+        const nested = api.nested(first)
+        assert.deepEqual([word(nested), word(word(word(nested+4)))], [tag, tag+5])
+        const event = api.event(first)
+        assert.deepEqual([word(event), ...fields(word(event+4))], [tag, 1-tag, tag+7])
+        const seat = api.seats(first)
+        assert.deepEqual(row(seat), [tag, tag+9])
+        assert.equal(api.total(seat), tag ? 30 : 19)
+      }
+      assert.equal(api.read(input(0, -7)), -7)
+      for (const tag of [1, 2, 3]) {
+        assert.equal(api.read(input(tag, input(5))), tag * 100 + 5)
+      }
+      assert.equal(api.total(input(0, input(7))), 17)
+      assert.equal(api.total(input(1, input(7))), 27)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

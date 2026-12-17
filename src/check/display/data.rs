@@ -8,7 +8,7 @@ impl Builder<'_, '_> {
     let input = self.new_reg();
     match ty {
       Ty::Struct(name, args) => {
-        let definition = &self.env.structs[name];
+        let definition = &self.env.structs[name.as_str()];
         let fields = generated::fields(args, definition.iter().map(|(_, ty)| ty), span)?;
         let label = name.rsplit("::").next().unwrap();
         let text = self.display_fields(input, label, &fields, Some(definition), span)?;
@@ -17,7 +17,7 @@ impl Builder<'_, '_> {
       Ty::Enum(name, args) => {
         let tag = self.op(Op::Field(input, 0));
         let label = name.rsplit("::").next().unwrap();
-        for (i, (variant, fields)) in self.env.enums[name].iter().enumerate() {
+        for (i, (variant, fields)) in self.env.enums[name.as_str()].iter().enumerate() {
           let fields = generated::fields(args, fields, span)?;
           let case = format!("{label}::{variant}");
           let index = self.op(Op::Int(i as i32));

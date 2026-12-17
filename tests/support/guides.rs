@@ -35,6 +35,11 @@ pub fn packages() -> impl Iterator<Item = (Package, &'static str)> {
       &["main", "math/squares"][..],
       "6 14 8\n14 6\n",
     ),
+    (
+      include_str!("../../rfcs/0095-nominal-type-order.md"),
+      &["main", "other"][..],
+      "Alpha { n: 1 } Beta { n: 2 }\n1 -2\n",
+    ),
   ]
   .into_iter()
   .map(|(doc, paths, output)| {

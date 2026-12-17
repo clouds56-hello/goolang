@@ -336,7 +336,7 @@ impl Builder<'_, '_> {
           self.collect_pattern(plan, &child(path, i), &ty, part)?;
         }
         if !rest
-          && let Some((missing, _)) = self.env.structs[key]
+          && let Some((missing, _)) = self.env.structs[key.as_str()]
             .iter()
             .find(|(n, _)| !fields.iter().any(|(field, _)| field.value == *n))
         {
@@ -388,7 +388,7 @@ impl Builder<'_, '_> {
         plan.tests.push(Rc::new(Test {
           path: path.to_vec(),
           case: Case::Tag(tag),
-          choices: self.env.enums[key].len(),
+          choices: self.env.enums[key.as_str()].len(),
         }));
         for (i, (param, field)) in params.iter().zip(&fields).enumerate() {
           let ty = substitute(field, &bound, param.span)?

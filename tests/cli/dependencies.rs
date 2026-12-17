@@ -474,3 +474,76 @@ fn indexed_updates_keep_imported_element_types_and_ignore_function_names() {
     "{\"tea\": [3]} {\"tea\": [3, 7, 9], \"new\": [8, 7]} 2 3\n",
   );
 }
+
+#[test]
+fn nominal_union_tags_keep_shared_dependency_types_across_both_import_routes() {
+  let tmp = tempdir().unwrap();
+  let root = tmp.path();
+  write(root, "common/Goo.toml", "[package]\nname = 'common'");
+  write(
+    root,
+    "common/src/cards.goo",
+    r#"
+    pub struct Pass { value: i32 }
+    impl Pass { pub fn sum(self) -> i32 { self.value + 10 } }
+    "#,
+  );
+  for dep in ["east", "west"] {
+    write(
+      root,
+      &format!("{dep}/Goo.toml"),
+      &format!("[package]\nname = '{dep}'\n[dependencies]\nbase = {{ path = '../common' }}"),
+    );
+    write(
+      root,
+      &format!("{dep}/src/window.goo"),
+      "use mod base::cards; pub type Remote = cards::Pass;",
+    );
+  }
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = 'venue'
+
+    [dependencies]
+    west = { path = 'west' }
+    east = { path = 'east' }
+    "#,
+  );
+  write(root, "src/zone.goo", "struct Pass { value: i32 }");
+  let main = r#"
+    use zone::Pass;
+    use east::window::Remote as Ticket;
+    use mod west::window;
+
+    fn main() {
+      let pass = choose(true);
+      let ticket = choose(false);
+      println(read(pass), ticket.read(), sum(window::Remote { value: 3 }));
+    }
+    fn sum(x: Pass) -> i32 { x.value }
+    pub fn choose(local: bool) -> Ticket | Pass {
+      if local { Pass { value: 1 } } else { Ticket { value: 2 } }
+    }
+    pub fn read(x: window::Remote | Pass) -> i32 {
+      if x is Pass { x.sum() } else { sum(x) }
+    }
+  "#;
+  let build = |text: &str| {
+    write(root, "src/main.goo", text);
+    both(root, ".", "1 12 13\n");
+    success(root, &["build", ".", "--out-dir", "out"]);
+    ["venue.wasm", "venue.pyc"].map(|file| fs::read(root.join("out").join(file)).unwrap())
+  };
+  let before = build(main);
+  write(root, "src/other.goo", "struct Pass { flag: bool }");
+  write(
+    root,
+    "common/src/extra.goo",
+    "pub struct Pass { number: int }",
+  );
+  let after = build(&main.replace("use east::", "use west::"));
+  assert!(before == after);
+}

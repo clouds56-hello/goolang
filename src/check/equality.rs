@@ -53,13 +53,16 @@ impl Builder<'_, '_> {
       Ty::List(item) => self.equal_list(pair, item)?,
       Ty::Tuple(fields) => self.equal_fields(pair, fields, 0)?,
       Ty::Struct(name, args) => {
-        let fields =
-          generated::fields(args, self.env.structs[name].iter().map(|(_, ty)| ty), span)?;
+        let fields = generated::fields(
+          args,
+          self.env.structs[name.as_str()].iter().map(|(_, ty)| ty),
+          span,
+        )?;
         self.equal_fields(pair, &fields, 0)?;
       }
       Ty::Enum(name, args) => {
         let tag = self.equal_tags(pair);
-        for (id, (_, fields)) in self.env.enums[name].iter().enumerate() {
+        for (id, (_, fields)) in self.env.enums[name.as_str()].iter().enumerate() {
           let fields = generated::fields(args, fields, span)?;
           self.equal_case(pair, tag, id as i32, &fields)?;
         }

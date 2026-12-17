@@ -114,7 +114,15 @@ A sliced view keeps the same buffer reachable. Copy it with `bytes(view)` for an
 
 A dictionary pair is two words containing its key and value. Each key must be distinct. A host only writes the count and pair pointers. The Wasm runtime maintains an additional private index for dictionaries it constructs. Both kinds of sets have the same Wasm representation. Supply unique sorted elements. On CPython use exactly the declared outer collection type. Hosts are responsible for nested element types. Goolang updates produce new collections. Leave shared inputs unchanged while the program can access them.
 
-Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` and `Err` use one. Union tags follow the sorted member types shown by `goo ir` for the corresponding signature. Closure layouts are internal to the compiled package. Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
+Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` and `Err` use one. Closure layouts are internal to the compiled package. Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
+
+### Union tags
+
+Read the `Union` member list in `goo ir` for the relevant parameter or result. The first member uses tag zero, the second uses one, and so on. A wider union can assign a different tag to the same type. Use the order shown in the signature, even when the names appear out of alphabetical order.
+
+For example, [the host fixture](../tests/fixtures/union_tags/src/api.goo) declares `Beta | Local`. The name `Local` refers to `zoo::Alpha`. The first tag identifies `Alpha` and the second identifies `Beta`. A Python call to `tagged(True)` returns `(0, (1,))`. Passing that result to `widened` returns `(1, (1,))` because the larger union also contains `i32`. On Wasm read the first word for the tag and the next word for the payload.
+
+[RFC 0095](../rfcs/0095-nominal-type-order.md) corrected the order of structs and enums with file-qualified names. If your host encoded tag numbers using an earlier build, compare the old and new signatures before exchanging values. Aliases and unused names in other files now preserve the relative order of existing members.
 
 ## Resource behavior
 

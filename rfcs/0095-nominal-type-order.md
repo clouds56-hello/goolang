@@ -1,6 +1,6 @@
 # RFC 0095 · Union tags across file modules
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Package builds](0001-package-compilation.md), [Target interfaces](0003-targets.md), [Union dispatch](0007-union-dispatch.md), [Local dependencies](0020-local-dependencies.md), [File modules](0082-file-modules.md), [Qualified file imports](0089-module-aliases.md)
 
@@ -35,7 +35,13 @@ Alpha { n: 1 } Beta { n: 2 }
 1 -2
 ```
 
-Add `src/other.goo` containing `struct Alpha { note: str }`. The program still refers to the type declared in its own file. A CPython host calling `tagged(True)` receives `(0, (1,))` in both builds. A Wasm host reads zero from the tag word of the result. Passing that value back into `read` gives 1.
+Now add `src/other.goo`.
+
+```rust
+struct Alpha { note: str }
+```
+
+The program still refers to the type declared in its own file. A CPython host calling `tagged(True)` receives `(0, (1,))` in both builds. A Wasm host reads zero from the tag word of the result. Passing that value back into `read` gives 1.
 
 The two declarations remain distinct. Passing `other::Alpha { note: "hi" }` to `read` fails. An import alias changes how a type is written in the importing file and leaves its declaration identity intact.
 
@@ -46,6 +52,7 @@ The two declarations remain distinct. Passing `other::Alpha { note: "hi" }` to `
 - If two declarations have the same name in the same package, compare their defining module paths from the source root, in lexical order. Do this even when one declaration is public and can keep a shorter lookup key. Compare concrete type arguments after declaration identity. Aliases expand before comparison.
 - Use that ordering recursively for union construction, specialization, overload ordering, narrowing, injection and widening. Tags count from zero in the resulting member order. Keep enum variant tags in declaration order. Preserve lexical name resolution, method priority, distinct nominal types and the existing rules for choosing an overload.
 - The resolved spelling shown by `goo ir` can gain a qualifier. The relative order of existing members must survive adding an unused declaration, changing an import alias or permuting sources and declarations. Adding a member to a union or renaming one of its distinct types may change the mapping. Moving one of two like-named declarations to a different module can also affect their relative order.
+- For a linked method that shares its name and owner spelling with another reachable method, retain each owner's defining file in the label. Apply this even when one owner can keep a short public key. A single reachable private label keeps its short form. Public host exports and test names keep their existing lookup rules.
 
 ## Alternatives and costs
 
@@ -57,7 +64,7 @@ Store a stable comparison key with each declared type, sharing it across type oc
 
 This corrects an observable host interface. Existing unions that include file-qualified names may change tag assignments once. Rebuild matching callers and check `goo ir` before passing or decoding union values. Unions ordered entirely by distinct names without file qualifiers keep their order. No new Goolang syntax, runtime objects or host slots are needed.
 
-The proposed Rust compiler interface carries a `types::TypeName` in `Ty::Struct` and `Ty::Enum`. For a resolved declaration, clone the name from its template to preserve identity. Use `name.as_str()` to look up its metadata and `name.to_string()` for an owned spelling. The serialized IR still uses a string in the same position.
+The Rust compiler interface carries a `types::TypeName` in `Ty::Struct` and `Ty::Enum`. For a resolved declaration, clone the name from its template to preserve identity. Use `name.as_str()` to look up its metadata and `name.to_string()` for an owned spelling. The serialized IR still uses a string in the same position.
 
 ## Verification
 
@@ -65,4 +72,6 @@ Compare host input and output tags, displays, comparisons, overloads and retaggi
 
 ## Decision and evidence
 
-Compare the prototype against the observed tag changes and existing programs.
+Implemented. An [identity shared by type occurrences](../src/types/name.rs) makes ordering, equality and hashing independent of the lookup spelling. The [file scopes](../src/package/imports.rs) retain both spellings for repeated names. The [linker](../src/link/names.rs) needs both even for a public struct. In a test with `bank::Seat::sum` and `zoo::Seat::sum` the latter could be labelled `Seat::sum` until a third file declared a public `Seat`. Keeping both live methods qualified stabilizes the name and index of each one.
+
+The [order tests](../tests/order.rs) check aliases, overloads, nested types, method labels and serialized IR. The [host fixture](../tests/fixtures/union_tags/src/api.goo) supplies the [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) tests with exact cases for input tags, output tags, enum payloads, widening and narrowing. The [dependency test](../tests/cli/dependencies.rs) changes the route to a shared type and checks the emitted binaries. A comparison over 9,072 generated package pairs found 2,538 changes with the previous compiler and none after this correction.

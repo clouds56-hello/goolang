@@ -269,14 +269,20 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
         type_arity.insert(name.clone(), params.len());
         types.insert(
           name.clone(),
-          Ty::Enum(name.clone(), (0..params.len()).map(Ty::Param).collect()),
+          Ty::Enum(
+            module.scopes.type_name(&item.name),
+            (0..params.len()).map(Ty::Param).collect(),
+          ),
         );
       }
       ItemKind::Struct(params, _) => {
         type_arity.insert(name.clone(), params.len());
         types.insert(
           name.clone(),
-          Ty::Struct(name.clone(), (0..params.len()).map(Ty::Param).collect()),
+          Ty::Struct(
+            module.scopes.type_name(&item.name),
+            (0..params.len()).map(Ty::Param).collect(),
+          ),
         );
       }
       _ => (),

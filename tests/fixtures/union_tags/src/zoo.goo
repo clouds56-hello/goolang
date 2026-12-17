@@ -1,0 +1,7 @@
+struct Alpha { n: i32 }
+struct Beta { n: i32 }
+pub struct Seat { n: i32 }
+impl Seat { fn sum(self) -> i32 { self.n + 20 } }
+
+enum Cold { Missing, Id(i32) }
+enum Warm { Id(i32), Missing }

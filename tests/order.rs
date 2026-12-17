@@ -1655,3 +1655,114 @@ fn binary_operators_keep_output_stable_across_imports_calls_and_file_order() {
     }
   }
 }
+
+#[test]
+fn nominal_union_tags_keep_identity_and_binary_order_when_lookups_need_qualification() {
+  use goolang::types::Ty;
+  use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+  let mut pkg = Package::load("tests/fixtures/union_tags").unwrap();
+  let noise = pkg
+    .sources
+    .iter()
+    .position(|s| s.path.ends_with("noise.goo"))
+    .unwrap();
+  let unrelated = pkg.sources.remove(noise);
+  let signatures = |pkg: &Package| {
+    pkg
+      .check()
+      .unwrap_or_else(|err| panic!("{}", pkg.render(&err)))
+      .functions
+      .into_iter()
+      .filter(|f| f.public)
+      .map(|f| (f.name, (f.params, f.result)))
+      .collect::<BTreeMap<_, _>>()
+  };
+  let expected = artifacts(&pkg, &["tags"]);
+  let before = signatures(&pkg);
+  assert_eq!(before["tagged"].1.to_string(), "Alpha | Beta");
+  pkg.sources.push(unrelated);
+  let after = signatures(&pkg);
+  assert_eq!(before, after);
+  assert_eq!(after["tagged"].1.to_string(), "zoo::Alpha | Beta");
+  assert_eq!(after["event"].1.to_string(), "zoo::Cold | Warm");
+  assert_eq!(after["foreign"].1.to_string(), "zoo::Alpha | kit::Alpha");
+  assert_eq!(after["seats"].1.to_string(), "bank::Seat | zoo::Seat");
+  assert_eq!(
+    serde_json::to_value(&after["tagged"].1).unwrap(),
+    serde_json::json!({"Union": [{"Struct": ["zoo::Alpha", []]}, {"Struct": ["Beta", []]}]})
+  );
+
+  // A set of the types from both builds collapses only references
+  // to the same declaration. The imported Alpha and both Seats survive.
+  let types = [&before, &after].into_iter().flat_map(|sigs| {
+    ["tagged", "foreign", "seats"].into_iter().flat_map(|f| {
+      let Ty::Union(types) = &sigs[f].1 else {
+        panic!("expected union")
+      };
+      types
+    })
+  });
+  assert_eq!(types.clone().collect::<HashSet<_>>().len(), 5);
+  assert_eq!(types.collect::<BTreeSet<_>>().len(), 5);
+
+  for alternate in [false, true] {
+    if alternate {
+      let api = pkg
+        .sources
+        .iter_mut()
+        .find(|s| s.path.ends_with("api.goo"))
+        .unwrap();
+      api.text = api
+        .text
+        .replace("Local", "Resident")
+        .replace("Guest", "Visitor")
+        .replace("Beta | Resident", "Resident | Beta");
+    }
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      assert_eq!(before, signatures(&pkg));
+      for (i, bytes) in artifacts(&pkg, &["tags"]).iter().enumerate() {
+        assert!(bytes == &expected[i], "artifact {i}, alternate {alternate}");
+      }
+    }
+  }
+}
+
+#[test]
+fn nominal_union_tags_reach_alias_expansions_collections_callbacks_and_overloads() {
+  let mut pkg = Package::single(
+    r#"
+    struct A { n: i32 }
+    struct A0 { n: i32 }
+    type Row<T> = (i32, dict<str,[T]>);
+    type Rows = Row<A0> | Row<A>;
+    type Read = (() => A0) | (() => A);
+    pub fn rows(first: bool) -> Rows {
+      if first { (1, {"a": [A { n: 1 }]}) } else { (2, {"b": [A0 { n: 2 }]}) }
+    }
+    fn one() -> A { A { n: 1 } }
+    fn two() -> A0 { A0 { n: 2 } }
+    pub fn choose(first: bool) -> Read { if first { one } else { two } }
+    multi fn value(x: A) -> i32 { x.n + 10 }
+    multi fn value(x: A0) -> i32 { x.n + 20 }
+    pub fn number(f: Read) -> i32 {
+      if f is (() => A) { value(f()) } else { f().value() }
+    }
+    fn main() { println(rows(false), number(choose(true)), number(choose(false))); }
+    #[test] fn ids() { assert(number(choose(true)) == 11 && number(choose(false)) == 22); }
+    "#,
+  );
+  let expected = artifacts(&pkg, &["ids"]);
+  for declaration in ["type A = bool;", "fn A() {}", "struct A {}", "enum A { X }"] {
+    pkg.sources.push(Source {
+      path: "zoo.goo".into(),
+      text: declaration.into(),
+    });
+    pkg.sources.reverse();
+    for (i, bytes) in artifacts(&pkg, &["ids"]).iter().enumerate() {
+      assert!(bytes == &expected[i], "{declaration} changed artifact {i}");
+    }
+    pkg.sources.remove(0);
+  }
+}

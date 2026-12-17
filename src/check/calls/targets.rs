@@ -175,12 +175,12 @@ impl<'p> Builder<'p, '_> {
     };
     // The receiver already supplies every argument of its nominal type,
     // including any fixed or repeated arguments introduced by aliases.
-    let template = &self.env.types[key];
+    let template = &self.env.types[key.as_str()];
     let (Ty::Struct(_, parameters) | Ty::Enum(_, parameters)) = template else {
       unreachable!()
     };
     let owner = Owner {
-      name: name.span.at(key.clone()),
+      name: name.span.at(key.to_string()),
       template,
       args: parameters,
       slots: args.len(),

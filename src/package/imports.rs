@@ -68,14 +68,21 @@ impl File {
   }
 }
 
+// When several files declare the same name, keep both spellings even
+// for a unique public item. Its host key can stay short while the
+// linker needs its full file path to distinguish two reachable methods.
+#[derive(Clone, Debug)]
+pub(crate) struct Spellings {
+  pub short: String,
+  pub qualified: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Scopes {
   files: Vec<File>,
   modules: Vec<BTreeMap<String, usize>>,
   builtins: BTreeSet<String>,
-  // Qualified declaration keys with a shorter spelling available to
-  // the linker. Resolution always uses the original key.
-  pub(crate) short_names: BTreeMap<String, String>,
+  pub(crate) namesakes: BTreeMap<String, Spellings>,
 }
 
 impl Scopes {
@@ -322,6 +329,22 @@ impl Scopes {
     }
   }
 
+  // Use the declaration's file even when public visibility lets it
+  // keep the short key alongside a private namesake. An explicit
+  // package:: escape is a lookup detail, outside the module path.
+  pub(crate) fn type_name(&self, name: &Ident) -> crate::types::TypeName {
+    let key = name.value.as_str();
+    let short = self
+      .namesakes
+      .get(key)
+      .map(|s| s.short.as_str())
+      .filter(|&s| s != key);
+    let module = self.files.get(name.span.file).map_or("", |file| {
+      file.path.strip_prefix("package::").unwrap_or(&file.path)
+    });
+    crate::types::TypeName::declared(key, short, module)
+  }
+
   pub fn same_package(&self, a: Span, b: Span) -> bool {
     self.files.is_empty() || self.files[a.file].unit == self.files[b.file].unit
   }
@@ -437,23 +460,24 @@ impl Scopes {
         let mut public = locations
           .iter()
           .filter(|&&i| self.files[i].declarations[name].public);
-        let unique = if locations.len() == 1 {
-          locations.first()
-        } else {
-          public.next().filter(|_| public.next().is_none())
-        };
+        let unique = public.next().filter(|_| public.next().is_none());
         for &index in locations {
           let file = &mut self.files[index];
-          let key = if unique == Some(&index) {
-            format!("{prefix}{name}")
+          let short = format!("{prefix}{name}");
+          let definition = file.declarations.get_mut(name).unwrap();
+          if locations.len() == 1 {
+            definition.key = short;
+            continue;
+          }
+          let qualified = format!("{prefix}{}::{name}", file.path);
+          definition.key = if unique == Some(&index) {
+            short.clone()
           } else {
-            let key = format!("{prefix}{}::{name}", file.path);
-            self
-              .short_names
-              .insert(key.clone(), format!("{prefix}{name}"));
-            key
+            qualified.clone()
           };
-          file.declarations.get_mut(name).unwrap().key = key;
+          self
+            .namesakes
+            .insert(definition.key.clone(), Spellings { short, qualified });
         }
       }
     }

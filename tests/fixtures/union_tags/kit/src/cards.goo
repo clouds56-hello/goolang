@@ -1,0 +1,1 @@
+pub struct Alpha { n: i32 }

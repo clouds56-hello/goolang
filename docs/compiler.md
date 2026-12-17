@@ -56,6 +56,8 @@ The linker visits the entry point and exports in signature order, then follows c
 
 The binder qualifies declarations that share a name across files. After tracing calls, the linker [chooses private function labels](../src/link/names.rs) using only reachable declarations. Two live functions called `score` in separate files retain their paths. When only one survives, it keeps the same label and position as in a package without the other declaration. Overloads in one file share a label. Member functions use the same rule for their owner. Public exports and selected tests keep the names used for host lookup and filtering.
 
+For a [struct or enum name](../src/types/name.rs), type comparison uses the declaration name with its dependency prefix. Only namesakes in the same package need the defining module path as a second key. The compiler shares this identity across substitutions. It applies recursively when sorting [union members](targets.md#union-tags) and overloaded signatures. A file qualifier added for lookup or display leaves the identity unchanged. The linker retains both defining file paths for two reachable methods with the same owner spelling and method name, including when one owner is public.
+
 The parser records each `impl` function with its owner and block parameters. The resolver keeps the type’s member names separate from package names and checks the defining package before accepting an implementation. The [call checker](../src/check/calls/targets.rs) substitutes an alias’s type arguments into the signature, then binds the function’s own parameters. A projection changes the types visible at a call site. All aliases use the same function body and identifier. Package exports remain the only host entry points.
 
 For a [receiver method](../rfcs/0057-receiver-methods.md), the parser gives `self` the current `Self` type. The [resolver](../src/resolve.rs) checks that overloads agree on whether they take a receiver. The [call checker](../src/check/calls/uniform.rs) uses the first positional argument’s static type to look for a receiver method in either spelling. The fallback searches lexical bindings and file imports. The prelude can consume a traversal directly or pass an ordinary receiver to a method. The [argument checker](../src/check/calls/direct.rs) reuses the receiver register and calls the same function as a type-qualified call. Named arguments still refer to their original parameter positions. The [preview](../src/check/related/arguments.rs) skips positions whose parameters are already known so a chain of generic calls visits each receiver once.
@@ -200,11 +202,14 @@ fn build(path: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
 
 Use `Package::single` for in-memory source. `Package::load` reads local dependencies. `Package::sources` lists root members and `Package::dependency_count()` counts unique direct and transitive dependencies. `Package::test_suite` takes a name substring and returns a separately linked program with the selected tests. Public compiler types and the JSON representation are experimental.
 
+The first field of `Ty::Struct` and `Ty::Enum` is a `types::TypeName`. Clone the resolved name to retain declaration identity. Use `name.as_str()` for a lookup in `Environment::structs` or `Environment::enums`. Its JSON representation remains the lookup string.
+
 ## What the checks cover
 
 | Suite | Evidence |
 | --- | --- |
 | [Scalar semantics](../runtime/src/scalar/tests.rs) | Numeric comparisons, checked conversions, display, and operation signatures |
+| [Union tags](../tests/fixtures/union_tags/src/api.goo) | [Name collisions and aliases](../tests/order.rs), [shared dependencies](../tests/cli/dependencies.rs), widening and host payloads on [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) |
 | [Default arguments](../tests/defaults.rs) and [execution](../tests/conformance/defaults.rs) | Omitted arguments, order of effects, declaration scope, fresh [host values](../tests/fixtures/defaults.goo) and a 1,050-parameter chain |
 | [List operators](../tests/conformance/list_ops.rs) | Mixed-width counts, literal context, size checks and [shared host rows](../tests/fixtures/list_ops.goo) |
 | [Shift and power assignments](../tests/conformance/shift_assignments.rs) | Adjacent generic types, evaluation order, [fixed and arbitrary precision](../tests/fixtures/shift_assignments.goo), negative counts and large results |

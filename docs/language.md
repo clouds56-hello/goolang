@@ -950,6 +950,8 @@ A union stores a tag and one value. If exactly one member fits a literal or cons
 
 Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. If one branch always exits, the other branch's type holds for the rest of that block. A typed match arm such as `amount: i32 => amount` also extracts the payload.
 
+If two files each declare a struct named `Seat`, the union `bank::Seat | zoo::Seat` has two members even if the fields match. Importing one declaration under a second name still refers to the same type. An unused name in a sibling file leaves the [host tags](targets.md#union-tags) of an existing union intact.
+
 ```rust
 type Credit = i32 | str;
 
