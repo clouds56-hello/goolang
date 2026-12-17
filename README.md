@@ -87,6 +87,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Traffic](examples/traffic.goo) | `goo run examples/traffic.goo` | Check error flags and total fixed-width readings with arbitrary precision |
 | [Leaderboard](examples/leaderboard.goo) | `goo run examples/leaderboard.goo` | Update a player’s scores and rank players with stable ties |
 | [Columns](examples/columns.goo) | `goo run examples/columns.goo` | Check ASCII spreadsheet labels, convert column numbers and uppercase headings in several scripts |
+| [Headers](examples/headers.goo) | `goo run examples/headers.goo` | [Validate column names](docs/primitives.md#identifier-spelling) and keep the first matching position |
 | [Headings](examples/headings.goo) | `goo run examples/headings.goo` | Find a column by folding case while keeping the first spelling for display |
 | [Caret](examples/caret.goo) | `goo run examples/caret.goo` | Use [tab stops](docs/primitives.md#tab-stops) to line up a pointer under a word |
 | [Receipt](examples/receipt.goo) | `goo run examples/receipt.goo` | [Align columns](docs/primitives.md#padding-fields) and print amounts in whole cents with two decimal places |

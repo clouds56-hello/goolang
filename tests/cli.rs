@@ -114,6 +114,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "headers.goo",
+    "{\"city\": 1, \"平均\": 2, \"wind_speed\": 4, \"_id\": 7}\n",
+  );
+  both(
+    &root,
     "headings.goo",
     "2 Straße\n3 Post Code\n4 Δείγμα\n1 ID\n",
   );
@@ -452,6 +457,7 @@ fn library_and_rfc_tests() {
     ("decimal", 3),
     ("departures.goo", 2),
     ("grades.goo", 2),
+    ("headers.goo", 2),
     ("headings.goo", 2),
     ("history.goo", 2),
     ("invoice", 2),
@@ -546,6 +552,7 @@ fn readme_and_language_guide_examples() {
     "02 01 513\n85 ff -123\n10 2\n",
     "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",
     "00-0102-03ff 0001-0203-ff\nGoo 47 6f 6f\n",
+    "[\"tower_2\", \"茶\", \"é\", \"class\"]\ntrue\n",
     "Tea... 005 -009\n-茶-- --ab-\nb'007' 41000000\n",
     "A   Qty Item\n12  3   Tea\nxy\n782020ff 5a09ff\n",
     "3 4 茶|pear||plum\nname 00ff\n",

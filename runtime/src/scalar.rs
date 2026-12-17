@@ -112,6 +112,7 @@ opcodes!(Operation {
   Bin,
   Oct,
   Round,
+  IsIdentifier,
 });
 
 impl Operation {

@@ -750,3 +750,6 @@ mod range_patterns;
 
 #[path = "conformance/round.rs"]
 mod round;
+
+#[path = "conformance/identifiers.rs"]
+mod identifiers;

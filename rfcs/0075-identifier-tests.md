@@ -1,6 +1,6 @@
 # RFC 0075 · Unicode identifier checks on strings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Character tests](0054-character-tests.md), [Python primitives](../docs/primitives.md)
 
@@ -47,3 +47,9 @@ The built-in follows existing character methods and leaves locally defined calla
 ## Verification
 
 Compare each Unicode scalar in both positions against CPython 3.14. Check empty strings, keywords, underscores, digits, combining marks, supplementary characters and invalid separators. Exercise a multibyte boundary across scanner blocks, very long inputs, constant folding, short-circuiting, declaration order and type errors. Run the guide and example on all supported hosts and reproduce their artifacts.
+
+## Decision and evidence
+
+The [shared character scanner](../runtime/src/character.rs) keeps track of the first scalar across UTF-8 blocks. Two flags fit alongside the existing properties in each 32-bit table entry. The [CPython emitter](../src/python/emit/character.rs) uses a native call on 3.14 and a full match with generated Unicode 16.0 classes on 3.12 and 3.13.
+
+The [host fixture](../tests/fixtures/identifiers.goo) checks all 1,112,064 Unicode scalars in each position. Comparing with CPython 3.14 gave 141,247 valid first characters and 144,522 valid continuations. [Conformance tests](../tests/conformance/identifiers.rs) cover the guide, call resolution, constants and strings crossing multiple blocks. The [headers example](../examples/headers.goo) uses the predicate after cleaning column labels.

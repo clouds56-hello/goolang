@@ -1783,3 +1783,30 @@ else:
 "#,
   );
 }
+
+#[test]
+fn identifier_spelling_matches_both_unicode_positions_and_saved_calls() {
+  check_import(
+    include_str!("fixtures/identifiers.goo"),
+    r#"
+import gc, hashlib, sys
+assert hasattr(m, "$match_str_isidentifier") == (sys.version_info[:2] < (3, 14))
+for text in ("_", "a_2", "class", "e\u0301", "名", "\u1c899", "𠀀2"):
+  assert m.valid(text) is True
+for text in ("", "2nd", "\u0301e", "a\n", "a\0", "\ud800"):
+  assert m.valid(text) is False
+for n in (8189, 8190, 8191, 8192, 8193, 16384, 2000000):
+  assert m.valid("x" * n + "\u0301𠀀2")
+  assert not m.valid("x" * n + "𠀀" + "2" * 8192 + "-")
+flags = bytearray(0x110000)
+for cp in range(len(flags)):
+  if not 0xd800 <= cp <= 0xdfff:
+    flags[cp] = m.positions(cp)
+assert hashlib.sha256(flags).hexdigest() == "969d3787c4678e3508f74fbe8c5872fe5416d4be2c96f0927e9957c2e19d5172"
+held = [(i, m.saved(i)) for i in range(-12, 1024)]
+gc.collect()
+for i, f in held:
+  assert m.read(f) is (i >= 0)
+"#,
+  );
+}

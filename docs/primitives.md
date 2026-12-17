@@ -256,6 +256,7 @@ Use these methods to validate a whole sequence. Text tests use Unicode 16.0. Tes
 | --- | --- | --- |
 | `isascii()` | U+0000 through U+007F, including control characters | 0 through 127 |
 | `isspace()` | The whitespace recognized by `strip()` | 9 through 13 and 32 |
+| `isidentifier()` | Valid [identifier spelling](#identifier-spelling) | Unavailable |
 | `isalpha()` | Letters such as `"茶"` | `A` through `Z` and `a` through `z` |
 | `isalnum()` | Letters and numeric characters | ASCII letters and digits |
 | `isdecimal()` | Decimal digits such as `"४"` | Unavailable |
@@ -264,6 +265,22 @@ Use these methods to validate a whole sequence. Text tests use Unicode 16.0. Tes
 | `isprintable()` | Letters, marks, numbers, punctuation, symbols and ASCII space | Unavailable |
 
 For a nonempty run of digits suitable for `int`, use `s.isdecimal()` on text and `raw.isdigit()` on bytes. Neither test permits signs or underscores. A string may contain several scalars per displayed character. For instance `"e\u{301}"` is printable, but its combining mark fails `isalpha`. See [RFC 0054](../rfcs/0054-character-tests.md) and the [spreadsheet example](../examples/columns.goo).
+
+### Identifier spelling
+
+Use `s.isidentifier()` or `isidentifier(s)` to check whether a string can spell a Python identifier. Decode binary input first.
+
+```rust
+fn main() {
+  let labels = ["tower_2", "2nd", "茶", "e\u{301}", "\u{301}e", "class"];
+  println([s for s in labels if s.isidentifier()]);
+  println(b"part_3".decode() |> isidentifier);
+}
+```
+
+The result includes `"tower_2"`, `"茶"`, `"e\u{301}"` and `"class"`. The first character must be `_` or a Unicode 16.0 `XID_Start` character. Later characters must have the `XID_Continue` property, which allows digits and combining marks. Empty strings fail.
+
+The check leaves the spelling unchanged. A keyword can pass, so check reserved words separately when generating code. Goolang's source lexer follows its own Unicode tables. See the [header example](../examples/headers.goo) and [RFC 0075](../rfcs/0075-identifier-tests.md).
 
 ### Changing case
 

@@ -1,0 +1,28 @@
+// Keep the first column for each valid name. Positions start at one.
+fn columns(labels: [str]) -> dict<str, i32> {
+  let mut positions: dict<str, i32> = {};
+  for (i, raw) in labels.enumerate(1) {
+    let key = raw.strip().replace(" ", "_").casefold();
+    if key.isidentifier() && !positions.contains(key) {
+      positions = positions.insert(key, i);
+    }
+  }
+  positions
+}
+
+fn main() {
+  let labels = [" City ", "平均", "2nd", "Wind Speed", "city", "CO₂", "_id"];
+  println(columns(labels));
+}
+
+#[test]
+fn first_valid_spelling_wins() {
+  let result = columns(["Rain mm", "rain_mm", "Station", "STATION"]);
+  assert(result == {"rain_mm": 1, "station": 3});
+}
+
+#[test]
+fn start_and_continuation_rules() {
+  let result = columns(["", "56", "é", "e\u{301}", "\u{301}e", "海3", "_"]);
+  assert(result == {"é": 3, "e\u{301}": 4, "海3": 6, "_": 7});
+}

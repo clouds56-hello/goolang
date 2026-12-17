@@ -5,7 +5,7 @@
 use super::*;
 use goo_runtime::{
   Operation,
-  character::{CharacterTest, TESTS, cased_ranges},
+  character::{CharacterTest, TESTS, cased_ranges, identifier_continuations},
 };
 
 fn matcher(test: CharacterTest, unicode: bool) -> String {
@@ -15,6 +15,10 @@ fn matcher(test: CharacterTest, unicode: bool) -> String {
 
 fn pattern(test: CharacterTest, unicode: bool) -> String {
   let accepted = casing::class(&test.ranges(unicode));
+  if test.op == Operation::IsIdentifier {
+    let rest = casing::class(&identifier_continuations());
+    return format!("{accepted}{rest}*+");
+  }
   if !test.tests_case() {
     let quantifier = if test.accepts_empty() { '*' } else { '+' };
     return format!("{accepted}{quantifier}");

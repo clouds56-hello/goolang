@@ -93,4 +93,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0072](0072-at-bindings.md) | Whole-value bindings in patterns | Implemented |
 | [0073](0073-integer-range-patterns.md) | Integer range patterns | Implemented |
 | [0074](0074-round.md) | Decimal rounding with ties to even | Implemented |
-| [0075](0075-identifier-tests.md) | Unicode identifier checks on strings | Proposed |
+| [0075](0075-identifier-tests.md) | Unicode identifier checks on strings | Implemented |

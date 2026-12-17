@@ -153,7 +153,7 @@ fn properties() -> String {
   use GeneralCategory::*;
   use flags::*;
 
-  let mut bits = vec![0u8; 0x110000];
+  let mut bits = vec![0u16; 0x110000];
   for line in include_str!("data/DerivedNumericType-16.0.0.txt").lines() {
     let spec = line.split('#').next().unwrap().trim();
     if spec.is_empty() {
@@ -175,6 +175,8 @@ fn properties() -> String {
   for (flag, class) in [
     (LOWERCASE, property(r"\p{Lowercase}")),
     (UPPERCASE, property(r"\p{Uppercase}")),
+    (IDENT_START, property(r"\p{XID_Start}")),
+    (IDENT_CONTINUE, property(r"\p{XID_Continue}")),
   ] {
     for range in class.ranges() {
       for value in &mut bits[range.start() as usize..=range.end() as usize] {
@@ -182,6 +184,9 @@ fn properties() -> String {
       }
     }
   }
+
+  // Python also accepts an underscore in the first position.
+  bits[b'_' as usize] |= IDENT_START;
 
   for ch in '\0'..=char::MAX {
     let value = &mut bits[ch as usize];
@@ -219,7 +224,7 @@ fn properties() -> String {
   let mut changes = Vec::new();
   for (point, &flags) in bits.iter().enumerate() {
     if point == 0 || bits[point - 1] != flags {
-      changes.push(((point as u32) << 8) | u32::from(flags));
+      changes.push(((point as u32) << FLAG_BITS) | u32::from(flags));
     }
   }
   format!("&{changes:?}\n")

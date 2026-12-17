@@ -750,12 +750,17 @@ fn unicode_tables_are_linked_only_for_reachable_dynamic_text_conversions() {
   assert!(large.len() > small.len() + 8192);
   let ascii = "pub fn spaces(s: str) -> bool { s.isspace() || s.isascii() }";
   let only_bytes = "pub fn number(s: memoryview) -> bool { s.isdigit() }";
-  let folded = r#"const LABEL: bool = "茶".isalpha(); fn unused(s: str) -> bool { s.isnumeric() }"#;
+  let folded = r#"
+    const LABEL: bool = "茶".isalpha() && "海2".isidentifier();
+    fn unused(s: str) -> bool { s.isnumeric() || s.isidentifier() }
+  "#;
   let plain = binary(ascii);
   assert_eq!(plain, binary(&format!("{ascii} {folded}")));
   let letters = binary("pub fn letters(s: str) -> bool { s.isalpha() }");
   assert!(letters.len() > plain.len() + 8192);
   assert!(letters.len() > binary(only_bytes).len() + 8192);
+  let names = binary("pub fn names(s: str) -> bool { s.isidentifier() }");
+  assert!(names.len() > plain.len() + 8192);
 }
 
 #[test]
@@ -2793,6 +2798,58 @@ assert.throws(() => api.places(Number.MAX_VALUE, -308), WebAssembly.RuntimeError
       bytes.fill(255, p + 4, p + 4 + maximum)
       bytes[p + 4 + maximum] = 0
       assert.throws(() => api.coarse(p, -1), WebAssembly.RuntimeError)
+      "#,
+    );
+  }
+}
+
+#[test]
+fn identifier_spelling_matches_both_unicode_positions_and_saved_calls() {
+  let module = binary(include_str!("fixtures/identifiers.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+const data = require("node:fs").readFileSync("program.wasm")
+const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+const { createHash } = require("node:crypto")
+const input = api.goo_alloc(3000004)
+const hostRoots = api.goo_live()
+const valid = s => {
+  const buf = Buffer.from(api.memory.buffer)
+  const size = buf.write(s, input + 4, 3000000, "utf8")
+  buf.writeUInt32LE(size, input)
+  return api.valid(input)
+}
+for (const [text, expected] of [
+  ["", 0], ["_", 1], ["def", 1], ["a_2", 1], ["2nd", 0], ["a\n      ", 0],
+  ["e\u0301", 1], ["\u0301e", 0], ["\u1c899", 1], ["𠀀2", 1], ["a\u0000", 0],
+]) assert.equal(valid(text), expected)
+for (const n of [8189, 8190, 8191, 8192, 8193, 16384, 2000000]) {
+  const prefix = "x".repeat(n)
+  assert.equal(valid(prefix + "\u0301𠀀2"), 1)
+  assert.equal(valid(prefix + "𠀀" + "2".repeat(8192) + "-"), 0)
+}
+// CPython 3.14's first and subsequent character bits, with surrogate holes.
+const flags = Buffer.alloc(0x110000)
+for (let cp = 0; cp < flags.length; cp++) {
+  if (cp < 0xd800 || cp > 0xdfff) flags[cp] = api.positions(cp)
+}
+assert.equal(createHash("sha256").update(flags).digest("hex"),
+  "969d3787c4678e3508f74fbe8c5872fe5416d4be2c96f0927e9957c2e19d5172")
+const saved = []
+for (let i = -12; i < 1024; i++) saved.push([i, api.saved(i)])
+api.goo_collect()
+for (const [i, f] of saved) {
+  assert.equal(api.read(f), Number(i >= 0))
+  api.goo_release(f)
+}
+api.goo_collect()
+assert.equal(api.goo_live(), hostRoots)
+api.goo_reset()
+assert.equal(api.goo_live(), 0)
       "#,
     );
   }

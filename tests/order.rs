@@ -200,6 +200,7 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"#[test] fn separators() {
       assert(records(LABEL) == [(prefix, " ", chr(MOON))]);
       assert(prefix.isalpha() && LABEL.isprintable() && !LABEL.isascii());
+      assert(prefix.isidentifier() && !LABEL.isidentifier());
       assert(units(Reading::Present(Boxed { value: LABEL })) == MAG);
       assert(prefix.istitle() == false && prefix.title().istitle());
       assert(HEADING.casefold() == LABEL && LABEL.swapcase() == HEADING);

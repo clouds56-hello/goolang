@@ -4561,3 +4561,31 @@ fn round_constants_reject_invalid_types_even_on_a_skipped_path() {
     );
   }
 }
+
+#[test]
+fn identifier_spelling_requires_a_single_string() {
+  for (body, message) in [
+    ("b\"foo\".isidentifier();", "requires str, found bytes"),
+    (
+      "let v: bytearray = b\"foo\"; isidentifier(v);",
+      "requires str, found bytearray",
+    ),
+    (
+      "memoryview(b\"ok\").isidentifier();",
+      "requires str, found memoryview",
+    ),
+    ("isidentifier(1);", "requires str, found i32"),
+    ("isidentifier();", "expected 1 argument, found 0"),
+    ("\"x\".isidentifier(\"z\");", "expected 1 argument, found 2"),
+    (
+      "let x: i32 = \"a\".isidentifier();",
+      "expected i32, found bool",
+    ),
+    (
+      "let v: str | None = \"name\"; v.isidentifier();",
+      "requires str, found str | None",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
