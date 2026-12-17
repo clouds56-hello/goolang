@@ -648,3 +648,40 @@ fn loop_labels_disappear_after_target_resolution() {
     }
   }
 }
+
+#[test]
+fn closing_generic_angles_preserve_adjacent_comparisons_guards_and_match_arrows() {
+  let build = |gap: &str| {
+    let mut source = String::new();
+    for depth in 1..=6 {
+      let ty = format!("{}i32{}", "Option<".repeat(depth), ">".repeat(depth));
+      let value = format!("{}7{}", "Option::Some(".repeat(depth), ")".repeat(depth));
+      source.push_str(&format!(
+        r#"
+        pub fn check_{depth}() -> str {{
+          let data: {ty}{gap}={value};
+          let subject: str | {ty}{gap}=data;
+          assert(subject is {ty}{gap}==true);
+          let label = f"{{if let v: {ty}{gap}=subject {{ 1 }} else {{ 0 }}:04d}}";
+          match subject {{
+            item: {ty}{gap}=> label,
+            _: str => "missing",
+          }}
+        }}
+        "#
+      ));
+    }
+    source.push_str(
+      r#"
+      fn main() { println(check_1(), check_2()); }
+      #[test] fn boundary() { assert(check_1() == "0001" && check_2() == "0001"); }
+      "#,
+    );
+    artifacts(&Package::single(source), &["boundary"])
+  };
+  let compact = build("");
+  let spaced = build(" ");
+  for (i, (a, b)) in compact.iter().zip(&spaced).enumerate() {
+    assert!(a == b, "angle spacing changed artifact {i}");
+  }
+}

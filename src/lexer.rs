@@ -114,6 +114,12 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
         }
         Token::Text(&source[start..lexer.offset])
       }
+      // A type can end immediately before a comparison or match arm.
+      // Leave the two characters of == and => together in that case.
+      '>' if source[start..].starts_with(">==") || source[start..].starts_with(">=>") => {
+        lexer.bump();
+        Token::Text(">")
+      }
       _ => {
         const LONG: &[&str] = &[
           "..=", "->", "=>", "::", "==", "!=", ">=", "<=", "&&", "||", "|>", "..", "+=", "-=",
@@ -140,7 +146,9 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
         Token::Text(")" | "]") => field.groups = field.groups.saturating_sub(1),
         // An if-let pattern can carry a type at the field's outer level.
         Token::Text("let") if field.outer() => field.pattern = true,
-        Token::Text("=") if field.outer() => field.pattern = false,
+        // The parser splits >= into a closing angle and a binding
+        // equals sign after an odd number of nested type arguments.
+        Token::Text("=" | ">=") if field.outer() => field.pattern = false,
         _ => (),
       }
     }
