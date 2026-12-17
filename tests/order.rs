@@ -2053,3 +2053,67 @@ fn argument_context_emits_the_explicit_call_in_both_spellings_and_all_file_order
     }
   }
 }
+
+#[test]
+fn qualifying_a_missing_dependency_call_preserves_all_artifacts_after_reordering() {
+  use std::fs;
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  for (file, text) in [
+    (
+      "Goo.toml",
+      "[package]\nname='client'\n[dependencies]\nshop={path='dep'}",
+    ),
+    ("dep/Goo.toml", "[package]\nname='pricing'"),
+    (
+      "dep/src/package/rates.goo",
+      "pub fn cost(x: i32) -> i32 { x * 3 }",
+    ),
+    (
+      "dep/src/another.goo",
+      "pub fn cost(x: i32) -> i32 { x * 4 }",
+    ),
+    ("src/main.goo", ""),
+    ("src/rates.goo", "fn cost(x: i32) -> i32 { x * 5 }"),
+    ("src/shop_rates.goo", "fn cost(x: i32) -> i32 { x * 6 }"),
+  ] {
+    let path = root.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+  }
+  let mut package = Package::load(root).unwrap();
+  let body = r#"
+    fn total() -> i32 { shop::package::rates::cost(3) + rates::cost(2) + shop_rates::cost(1) }
+    fn main() { println(total()); }
+    #[test] fn prices() { assert(total() == 25); }
+  "#;
+  let mut expected = None;
+  for _ in 0..package.sources.len() {
+    package.sources.rotate_left(1);
+    let main = package
+      .sources
+      .iter()
+      .position(|s| s.path.ends_with("main.goo"))
+      .unwrap();
+    package.sources[main].text = body.into();
+    let err = package.check().unwrap_err();
+    let import = "use mod shop::package::rates as shop_rates_2;";
+    let qualified = "shop_rates_2::cost";
+    assert_eq!(
+      err.help,
+      Some(format!("Add `{import}` and use `{qualified}` here.")),
+      "{}",
+      package.render(&err),
+    );
+    let text = &mut package.sources[main].text;
+    text.replace_range(err.span.start..err.span.end, qualified);
+    text.push_str(import);
+    let fixed = artifacts(&package, &["prices"]);
+    package.sources[main].text = format!(
+      "use mod shop::package::rates as original; {}",
+      body.replace("shop::package::rates::cost", "original::cost")
+    );
+    let reference = expected.get_or_insert_with(|| artifacts(&package, &["prices"]));
+    assert!(&fixed == reference);
+  }
+}

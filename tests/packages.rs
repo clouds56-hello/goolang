@@ -1089,3 +1089,226 @@ fn argument_context_never_imports_a_sibling_or_bypasses_method_visibility() {
   );
   Package::load(root.join("app")).unwrap().check().unwrap();
 }
+
+#[test]
+fn dependency_import_hints_repair_calls_constants_types_and_patterns() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(root, "lib", "", "");
+  write(
+    root,
+    "lib/src/office/cards.goo",
+    r#"
+    pub struct Pass { level: i32 }
+    impl Pass {
+      pub fn new(level: i32) -> Self { Self { level } }
+      fn private() -> Self { Self { level: 0 } }
+    }
+    pub enum Kind { Regular, Other }
+    pub type Ticket<T> = (T, Pass);
+    pub type Mask = int;
+    pub type Flags<T> = dict<str, T>;
+    pub struct Batch<T> { item: T }
+    pub const FEE: i32 = 5;
+    pub fn rate<T>(x: T) -> T { x }
+    "#,
+  );
+  // A type and a nested file can both declare a matching member.
+  write(
+    root,
+    "lib/src/office/cards/Pass.goo",
+    "pub fn new(n: i32) -> i32 { n }",
+  );
+  // Either key names the same declaration. The hint uses the first.
+  let deps = format!("{LIB}\nshop = {{ path = '../lib' }}");
+  package(root, "app", &deps, "");
+  write(
+    root,
+    "app/src/extra.goo",
+    "use mod lib::office::cards as hidden;",
+  );
+  let mut pkg = Package::load(root.join("app")).unwrap();
+  for (member, code) in [
+    ("rate", "fn f() { rate(4); }"),
+    ("rate", "fn f() { 4.rate::<i32>(); }"),
+    ("rate", "fn f() { let g = rate::<i32>; g(4); }"),
+    ("FEE", "const C: i32 = FEE + 2;"),
+    ("FEE", "fn f() { println(FEE); }"),
+    ("Pass", "fn f() { Pass::new(2); }"),
+    ("Pass", "fn f() { let p = Pass { level: 1 }; }"),
+    ("Pass", "fn f(p: Pass) { println(p.level); }"),
+    ("Kind", "fn f() { let k = Kind::Regular; }"),
+    ("Ticket", "type A = Ticket<i32>;"),
+    ("Mask", r#"const M: int = Mask::from_bytes(b"A");"#),
+    ("Mask", r#"fn f() { Mask::from_bytes(b"B"); }"#),
+    (
+      "Kind",
+      "use lib::Kind as K; fn f(k: K) { match k { Kind::Regular => (), _ => (), } }",
+    ),
+    (
+      "Pass",
+      "use lib::Pass as P; fn f(p: P) { let Pass { level } = p; }",
+    ),
+  ] {
+    for _ in 0..2 {
+      pkg.sources.reverse();
+      let main = pkg
+        .sources
+        .iter()
+        .position(|s| s.path.ends_with("module.goo"))
+        .unwrap();
+      pkg.sources[main].text = code.into();
+      let err = pkg.check().unwrap_err();
+      let import = format!("use lib::office::cards::{member};");
+      let help = err.help.as_deref().unwrap_or("");
+      assert!(help.contains(&import), "{code}\n{}", pkg.render(&err));
+      pkg.sources[main].text.push_str(&format!("\n{import}"));
+      pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+    }
+  }
+  for (member, code) in [
+    ("rate", "fn f() { $path::<i32>(4); }"),
+    ("rate", "fn f() { let g = $path::<i32>; g(3); }"),
+    ("FEE", "const C: i32 = $path;"),
+    ("FEE", "fn f() { println($path); }"),
+    ("Pass", "fn f() { $path::new(2); }"),
+    ("Pass", "fn f(p: $path) { println(p.level); }"),
+    ("Pass", "fn f() { let p = $path { level: 1 }; }"),
+    ("Kind", "fn f() { let k = $path::Regular; }"),
+    ("Ticket", "type A = $path<i32>;"),
+    ("Mask", r#"const M: int = $path::from_bytes(b"A");"#),
+    ("Mask", r#"fn f() { $path::from_bytes(b"B"); }"#),
+    (
+      "Flags",
+      r#"fn f() { $path::<[i32]>::fromkeys("ab", [1]); }"#,
+    ),
+    (
+      "Batch",
+      "fn f() { let b = $path::<Option<i32>> { item: Option::None }; }",
+    ),
+    (
+      "Kind",
+      "use lib::Kind as K; fn f(k: K) { match k { $path::Regular => (), _ => (), } }",
+    ),
+    (
+      "Pass",
+      "use lib::Pass as P; fn f(p: P) { let $path { level } = p; }",
+    ),
+  ] {
+    for prefix in ["shop", "shop::office::cards"] {
+      let name = format!("{prefix}::{member}");
+      let main = pkg
+        .sources
+        .iter()
+        .position(|s| s.path.ends_with("module.goo"))
+        .unwrap();
+      pkg.sources[main].text = code.replace("$path", &name);
+      let err = pkg.check().unwrap_err();
+      let import = "use mod shop::office::cards;";
+      let replacement = format!("cards::{member}");
+      assert_eq!(
+        err.help,
+        Some(format!("Add `{import}` and use `{replacement}` here.")),
+        "{}",
+        pkg.render(&err)
+      );
+      pkg.sources[main].text = format!("{import} {}", code.replace("$path", &replacement));
+      pkg.sources.reverse();
+      pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+    }
+  }
+}
+
+#[test]
+fn import_advice_keeps_private_transitive_and_ambiguous_names_hidden() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(root, "base", "", "pub fn indirect() {}");
+  package(
+    root,
+    "lib",
+    "base = { path = '../base' }",
+    r#"
+    use base::indirect;
+    fn secret() {}
+    pub fn duplicate() {}
+    pub fn shared() {}
+    pub struct Pass {}
+    impl Pass { fn private() {} }
+  "#,
+  );
+  write(root, "lib/src/other.goo", "pub fn duplicate() {}");
+  write(root, "app/src/local.goo", "fn shared() {}");
+  for code in [
+    "fn f() { secret(); }",
+    "fn f() { indirect(); }",
+    "fn f() { base::indirect(); }",
+    "fn f() { lib::module::indirect(); }",
+    "fn f() { lib::duplicate(); }",
+    "fn f() { duplicate(); }",
+    "fn f() { shared(); }",
+    "fn f() { Pass::private(); }",
+    "fn f() { Pass::missing(); }",
+    "fn f() { lib::module::missing(); }",
+    "fn f() { let a = 4.duplicate; }",
+  ] {
+    package(root, "app", LIB, code);
+    let diagnostic = error(root);
+    assert!(!diagnostic.contains("help:"), "{code}\n{diagnostic}");
+  }
+  package(root, "app", LIB, "fn f() { lib::module::secret(); }");
+  let private = error(root);
+  assert!(
+    private.contains("`lib::module::secret` is private"),
+    "{private}"
+  );
+  assert!(private.contains("lib/src/module.goo"), "{private}");
+  package(root, "app", LIB, "fn f() { lib::other::duplicate(); }");
+  assert!(error(root).contains("use mod lib::other;"));
+}
+
+#[test]
+fn import_hints_follow_the_nearest_alias_and_keep_import_paths_rooted() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(root, "lib", "", "pub fn rate(n: i32) -> i32 { n * 2 }");
+  write(
+    root,
+    "app/src/other.goo",
+    "fn rate(n: i32) -> i32 { n + 2 }",
+  );
+  for (code, hint) in [
+    (
+      "use desk::rate as price; use mod lib::module as desk;",
+      "use lib::module::rate as price;",
+    ),
+    (
+      "use mod other as desk; fn f() { { use desk::rate; } use mod lib::module as desk; }",
+      "use lib::module::rate;",
+    ),
+    (
+      "use mod lib::module as desk; fn f() { use mod other as desk; use desk::rate; }",
+      "use other::rate;",
+    ),
+    (
+      "use mod lib::module as desk; fn f() { lib::module::rate(3); }",
+      "Use `desk::rate` here.",
+    ),
+    (
+      "fn f() { lib::module::rate(3); use mod lib::module as counter; }",
+      "Use `counter::rate` here.",
+    ),
+    (
+      "use mod lib::module as desk; fn f() { use mod other as desk; lib::module::rate(3); }",
+      "Add `use mod lib::module as lib_module;`",
+    ),
+    (
+      "fn f() { { use lib::rate as price; } 4.price(); }",
+      "The import of `price` is out of scope",
+    ),
+  ] {
+    package(root, "app", LIB, code);
+    let diagnostic = error(root);
+    assert!(diagnostic.contains(hint), "{code}\n{diagnostic}");
+  }
+}

@@ -215,7 +215,15 @@ impl Evaluator<'_> {
         .ident(name)
         .and_then(|key| self.values.get(key))
         .cloned()
-        .ok_or_else(|| self.env.unknown_item(name, "constant"))?,
+        .ok_or_else(|| {
+          self.env.scopes.suggest_import(
+            name
+              .span
+              .error(format!("unknown constant `{}`", name.value)),
+            &name.value,
+            |key| self.defs.contains_key(key),
+          )
+        })?,
       E::Unary(Unary::Neg, e)
         if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
       {
@@ -263,7 +271,19 @@ impl Evaluator<'_> {
           E::Field(base, name) => (name.value.as_str(), Some(&**base)),
           E::Variant(path, name) => {
             let Some(builtin) = self.env.builtin_member(path, name) else {
-              return Err(invalid());
+              let owner = &path.name;
+              return Err(self.env.scopes.suggest_import(
+                owner.span.error("invalid operands in constant expression"),
+                &owner.value,
+                |key| {
+                  self
+                    .env
+                    .types
+                    .get(key)
+                    .and_then(|ty| Environment::builtin_on(ty, name))
+                    .is_some_and(|m| m.result_template().scalar().is_some())
+                },
+              ));
             };
             if !path.args.is_empty() {
               return Err(
@@ -402,6 +422,14 @@ impl Evaluator<'_> {
         apply(op, a, b)?
       }
       _ => {
+        if let E::Variant(path, member) = &expr.value
+          && let Some(error) = self
+            .env
+            .scopes
+            .dependency_member_error(&path.name, member, |key| self.defs.contains_key(key))
+        {
+          return Err(error);
+        }
         return Err(
           span
             .error("expected a scalar constant expression")

@@ -146,7 +146,7 @@ impl TypeResolver<'_> {
             self.scopes.suggest_import(
               ty.span.error(format!("unknown type `{name}`")),
               name,
-              |key| self.types.contains_key(key),
+              |key| self.types.contains_key(key) || self.arity.contains_key(key),
             )
           };
           let key = self.scopes.key(name, ty.span).ok_or_else(unknown)?;
@@ -627,7 +627,11 @@ impl Environment<'_> {
     path: &TypePath,
     member: &Ident,
   ) -> Option<BuiltinMember<'_>> {
-    match (member.value.as_str(), self.lookup_type(&path.name)?) {
+    Self::builtin_on(self.lookup_type(&path.name)?, member)
+  }
+
+  fn builtin_on<'t>(ty: &'t Ty, member: &Ident) -> Option<BuiltinMember<'t>> {
+    match (member.value.as_str(), ty) {
       ("fromkeys", ty @ Ty::Dict(..)) => Some(BuiltinMember::DictFromKeys(ty)),
       ("fromhex", Ty::Float) => Some(BuiltinMember::FloatFromHex),
       ("fromhex", Ty::Bytes) => Some(BuiltinMember::BytesFromHex),
@@ -657,7 +661,49 @@ impl Environment<'_> {
 
   pub(crate) fn unknown_item(&self, name: &Ident, role: &str) -> Diagnostic {
     let error = name.span.error(format!("unknown {role} `{}`", name.value));
-    self.scopes.path_error(error, &name.value)
+    self.scopes.suggest_import(error, &name.value, |key| {
+      matches!(
+        (role, self.types.get(key)),
+        ("struct", Some(Ty::Struct(..))) | ("enum", Some(Ty::Enum(..)))
+      )
+    })
+  }
+
+  pub(crate) fn unknown_member(&self, owner: &Ident, member: &Ident) -> Diagnostic {
+    // The same spelling can represent a missing type (Pass::new)
+    // or an unimported file member (shop::cards::rate).
+    let has_member = |key: &str| {
+      let Some(template) = self.types.get(key) else {
+        return false;
+      };
+      let (Ty::Struct(ty, _) | Ty::Enum(ty, _)) = template else {
+        return Self::builtin_on(template, member).is_some();
+      };
+      self
+        .enums
+        .get(ty.as_str())
+        .is_some_and(|variants| variants.iter().any(|(v, _)| *v == member.value))
+        || matches!(
+          self.associated(ty.as_str(), member, MemberAccess::Qualified),
+          Ok(Some(_))
+        )
+    };
+    // A type can share its path with a nested file. Prefer a
+    // matching type member, just as we do for an imported type.
+    if let Some(error) = self
+      .scopes
+      .dependency_error(&owner.value, owner.span, &has_member)
+    {
+      return error;
+    }
+    if let Some(error) = self.scopes.dependency_member_error(owner, member, |key| {
+      self.by_name.contains_key(key) || self.constants.contains_key(key)
+    }) {
+      return error;
+    }
+    let error = owner.span.error(format!("unknown type `{}`", owner.value));
+    let error = self.scopes.suggest_import(error, &owner.value, has_member);
+    self.suggest_module_function(error, owner, member)
   }
 
   pub(crate) fn unknown_function(&self, name: &Ident) -> Diagnostic {

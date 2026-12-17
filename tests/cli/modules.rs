@@ -1375,3 +1375,58 @@ fn argument_context_preserves_lexical_imports_and_receiver_priority() {
   );
   both(root, ".", "[1, 2] 4 5 41\n106 7\n42\n");
 }
+
+#[test]
+fn dependency_import_advice_preserves_a_qualified_call_beside_a_method() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = "client"
+    [dependencies]
+    shop = { path = "library" }
+  "#,
+  );
+  write(root, "library/Goo.toml", "[package]\nname = 'pricing'");
+  write(
+    root,
+    "library/src/cards.goo",
+    r#"
+    pub struct Card { score: i32 }
+    impl Card { pub fn sum(self) -> i32 { self.score } }
+    pub fn sum(c: Card) -> i32 { c.score + 10 }
+    pub fn scale(n: i32) -> i32 { n * 3 }
+  "#,
+  );
+  write(root, "src/cards/lobby.goo", "fn extra() -> i32 { 2 }");
+  let source = r#"
+    use shop::{Card, sum};
+    fn main() {
+      let c = Card { score: 7 };
+      println(c.sum(), sum(c), shop::cards::sum(c), cards::lobby::extra());
+      println(4.scale());
+    }
+  "#;
+  write(root, "src/main.goo", source);
+  let import = "use mod shop::cards as shop_cards;";
+  fails(
+    root,
+    &["check"],
+    &format!("Add `{import}` and use `shop_cards::sum` here."),
+  );
+  let source = format!(
+    "{import} {}",
+    source.replace("shop::cards::sum", "shop_cards::sum")
+  );
+  write(root, "src/main.goo", &source);
+  fails(root, &["check"], "Add `use shop::cards::scale;`");
+  write(
+    root,
+    "src/main.goo",
+    &format!("{source}\nuse shop::cards::scale;"),
+  );
+  both(root, ".", "7 7 17 2\n12\n");
+}

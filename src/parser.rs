@@ -173,6 +173,27 @@ impl<'s> Parser<'s> {
     self.scopes.has_module(&name.value, name.span)
   }
 
+  // In dep::file::Type::<T>::member the specialization belongs to
+  // the type, even if the file is missing its import. Look past the
+  // type arguments without consuming them or splitting a >> token.
+  fn specialized_owner(&self, record: bool) -> bool {
+    let mut depth = 1usize;
+    for pair in self.tokens[self.pos + 4..].windows(2) {
+      match pair[0].value.text() {
+        "<" => depth += 1,
+        ">" => depth -= 1,
+        ">>" if depth >= 2 => depth -= 2,
+        ";" | "{" | "}" | ">>" => return false,
+        _ => continue,
+      }
+      if depth == 0 {
+        let after = pair[1].value.text();
+        return after == "::" || (record && after == "{");
+      }
+    }
+    false
+  }
+
   // Leave the last component of Type::member for the member parser.
   // A longer path can name its owner even in a standalone parse with
   // no package loaded. Never consume the :: before type arguments.
@@ -185,6 +206,7 @@ impl<'s> Parser<'s> {
         && !matches!(kind, PathUse::Type)
         && !(after == "{" && matches!(kind, PathUse::Record))
         && !self.module_prefix(&name)
+        && !(after == "::" && self.specialized_owner(matches!(kind, PathUse::Record)))
       {
         break;
       }

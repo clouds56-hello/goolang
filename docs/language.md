@@ -96,6 +96,16 @@ Write `use orders::sample_order as sample;` and `use billing::{Amount, Line, PAC
 - Paths that reach the same directory share a single package and the same nominal types. Separate directories have separate types even if their display names agree. Cyclic dependencies are errors.
 - The compiler checks the complete graph and links the code that the root needs. Only the root provides the entry point, host exports and selected tests. Each built artifact runs independently of the source tree.
 
+The [invoice example](../examples/invoice/packages/billing/src/totals.goo) defines `subtotal` in the billing package. The dependency key `billing` belongs in the import. Choose a spelling at the call site.
+
+| To write | Add this import in the calling file or block |
+| --- | --- |
+| `subtotal(lines)` or `lines.subtotal()` | `use billing::totals::subtotal;` |
+| `totals::subtotal(lines)` | `use mod billing::totals;` |
+| `prices::subtotal(lines)` | `use mod billing::totals as prices;` |
+
+If you write `billing::totals::subtotal(lines)` in the client, the diagnostic suggests a file import and a shorter qualified call. This keeps the free function selected even if the receiver has a method with that name. A missing bare or dot call can receive a declaration import hint when there is one matching declaration.
+
 Try `goo run examples/invoice` to see two packages exchange shared data. Run `goo test examples/invoice` for the app or `goo test examples/invoice/packages/billing` for one library. The [local dependency guide](../rfcs/0020-local-dependencies.md) gives a smaller two-package program.
 
 ## Source and values

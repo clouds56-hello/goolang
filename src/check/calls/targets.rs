@@ -129,7 +129,7 @@ impl<'p> Builder<'p, '_> {
     types: &[Type],
   ) -> Result<Option<Targets<'p>>> {
     let Some(template) = self.env.lookup_type(&path.name) else {
-      return Ok(None);
+      return Err(self.env.unknown_member(&path.name, name));
     };
     let (Ty::Struct(key, args) | Ty::Enum(key, args)) = template else {
       return Ok(None);

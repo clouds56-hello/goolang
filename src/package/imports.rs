@@ -2,6 +2,8 @@
 //! declarations and imports. Keep paths separate from lexical bindings:
 //! importing a name in one file never adds a member to its module.
 
+mod hints;
+
 use super::*;
 use crate::{
   Span,
@@ -81,6 +83,7 @@ pub(crate) struct Spellings {
 pub(crate) struct Scopes {
   files: Vec<File>,
   modules: Vec<BTreeMap<String, usize>>,
+  dependencies: Vec<BTreeMap<String, usize>>,
   builtins: BTreeSet<String>,
   pub(crate) namesakes: BTreeMap<String, Spellings>,
 }
@@ -89,6 +92,12 @@ impl Scopes {
   pub(super) fn discover(package: &Package) -> Result<Self, Diagnostic> {
     let mut scopes = Self {
       modules: vec![BTreeMap::new(); package.graph.units.len().max(1)],
+      dependencies: package
+        .graph
+        .units
+        .iter()
+        .map(|u| u.edges.clone())
+        .collect(),
       builtins: crate::resolve::builtin_types().into_keys().collect(),
       ..Self::default()
     };
@@ -197,6 +206,15 @@ impl Scopes {
     self.modules[unit].get(path).copied()
   }
 
+  // An explicit package:: path to an existing file wins over a
+  // dependency literally called package. Keep suggestions in sync.
+  fn dependency(&self, unit: usize, head: &str, path: Option<&str>) -> Option<usize> {
+    if head == "package" && path.is_some_and(|p| self.modules[unit].contains_key(p)) {
+      return None;
+    }
+    self.dependencies.get(unit)?.get(head).copied()
+  }
+
   pub(crate) fn has_module(&self, path: &str, span: Span) -> bool {
     if path == "Self" || self.builtins.contains(path) {
       return false;
@@ -251,82 +269,6 @@ impl Scopes {
 
   pub fn ident<'a>(&'a self, name: &'a Ident) -> Option<&'a str> {
     self.key(&name.value, name.span)
-  }
-
-  pub(crate) fn path_error(&self, error: Diagnostic, name: &str) -> Diagnostic {
-    let span = error.span;
-    let Some(file) = self.files.get(span.file) else {
-      return error;
-    };
-    if let Some((path, member)) = name.rsplit_once("::") {
-      if let Some(item) = self.qualified_member(path, member, span) {
-        if !item.public && !self.same_package(item.span, span) {
-          return private_member(name, span, item.span);
-        }
-      } else if let Some(Imported {
-        target: Target::Module(_),
-        span: binding,
-        ..
-      }) = file.imported(path, span.start)
-      {
-        return span
-          .error(format!("module `{path}` has no declaration `{member}`"))
-          .previous(*binding)
-          .help("A module alias selects one file. Import other files separately with `use mod`.");
-      }
-      return error;
-    }
-    if let Some(Imported {
-      target: Target::Module(_),
-      ..
-    }) = file.imported(name, span.start)
-    {
-      return error.help(format!(
-        "Use `{name}::item` to select a declaration in this file."
-      ));
-    }
-    if let Some(blocks) = file.blocks.get(name)
-      && self.key(name, span).is_none()
-      && blocks
-        .0
-        .values()
-        .flatten()
-        .any(|i| matches!(i.target, Target::Module(_)))
-    {
-      return span
-        .error(format!("module alias `{name}` is out of scope"))
-        .help("Move its `use mod` declaration into an enclosing block or to file scope.");
-    }
-    error
-  }
-
-  // Other modules are consulted only after lexical lookup fails. Avoid
-  // suggesting a name when it would conflict or the choice is ambiguous.
-  pub(crate) fn suggest_import(
-    &self,
-    error: Diagnostic,
-    name: &str,
-    accepts: impl Fn(&str) -> bool,
-  ) -> Diagnostic {
-    let Some(file) = self.files.get(error.span.file) else {
-      return error;
-    };
-    if name.contains("::") || file.imported(name, error.span.start).is_some() {
-      return self.path_error(error, name);
-    }
-    if self.key(name, error.span).is_some() {
-      return error;
-    }
-    let mut paths = self.modules[file.unit].values().filter_map(|&i| {
-      let source = &self.files[i];
-      accepts(&source.declarations.get(name)?.key).then_some(&source.path)
-    });
-    match (paths.next(), paths.next()) {
-      (Some(path), None) => error.help(format!(
-        "Add `use {path}::{name};` at file scope or in an enclosing block."
-      )),
-      _ => error,
-    }
   }
 
   // Use the declaration's file even when public visibility lets it
@@ -392,13 +334,13 @@ impl Scopes {
     let owners = self.collect(module)?;
     self.assign_keys(graph, &owners);
     for import in &module.imports {
-      let (target, unit) = self.import_source(graph, &owners, import)?;
+      let (target, unit) = self.resolve_import(&owners, module, import)?;
       self.bind_import(&import.local, target, unit, None)?;
     }
     for block in &module.block_imports {
       crate::resolve::unique(block.imports.iter().map(|i| &i.local), "block import")?;
       for import in &block.imports {
-        let (target, unit) = self.import_source(graph, &owners, import)?;
+        let (target, unit) = self.resolve_import(&owners, module, import)?;
         self.bind_import(&import.local, target, unit, Some(block.span))?;
       }
     }
@@ -483,9 +425,22 @@ impl Scopes {
     }
   }
 
+  fn resolve_import(
+    &self,
+    owners: &[Owners],
+    module: &Module,
+    import: &Import,
+  ) -> Result<(Target, usize), Diagnostic> {
+    self.import_source(owners, import).map_err(|error| {
+      match self.alias_import_hint(owners, module, import) {
+        Some(help) => error.help(help),
+        None => error,
+      }
+    })
+  }
+
   fn import_source(
     &self,
-    graph: &Graph,
     owners: &[Owners],
     import: &Import,
   ) -> Result<(Target, usize), Diagnostic> {
@@ -496,13 +451,7 @@ impl Scopes {
       .value
       .split_once("::")
       .map_or((path.value.as_str(), None), |(h, t)| (h, Some(t)));
-    let local_path =
-      head == "package" && submodule.is_some() && self.module(unit, &path.value).is_some();
-    let edge = graph
-      .units
-      .get(unit)
-      .and_then(|p| p.edges.get(head))
-      .filter(|_| !local_path);
+    let edge = self.dependency(unit, head, submodule);
     let Some(member) = &import.name else {
       if matches!(local.value.as_str(), "package" | "Self") {
         return Err(
@@ -512,7 +461,7 @@ impl Scopes {
             .help("Choose a different local name with `as`."),
         );
       }
-      let index = if let Some(&target) = edge {
+      let index = if let Some(target) = edge {
         let file = submodule.ok_or_else(|| {
           path
             .span
@@ -534,7 +483,7 @@ impl Scopes {
       return Ok((Target::Module(index), self.files[index].unit));
     };
     let name = &member.value;
-    let target = if let Some(&target) = edge {
+    let target = if let Some(target) = edge {
       if let Some(path) = submodule {
         // After a dependency key, every segment belongs to the path in
         // that package, including an actual directory named package.
@@ -581,10 +530,7 @@ impl Scopes {
         item.span,
       ));
     }
-    Ok((
-      Target::Declaration(item.key.clone()),
-      edge.copied().unwrap_or(unit),
-    ))
+    Ok((Target::Declaration(item.key.clone()), edge.unwrap_or(unit)))
   }
 
   fn bind_import(
