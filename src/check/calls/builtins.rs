@@ -46,23 +46,7 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<Value> {
     if matches!(name, "print" | "println") {
-      let mut values: Vec<_> = prefix.into_iter().collect();
-      for arg in args {
-        values.push(self.expr(arg, None)?);
-      }
-      for (index, value) in values.into_iter().enumerate() {
-        if index > 0 {
-          let space = self.op(Op::Str(" ".into()));
-          self.emit(Inst::Write(space));
-        }
-        let text = self.render_value(value, false, span)?;
-        self.emit(Inst::Write(text.reg));
-      }
-      if name == "println" {
-        let newline = self.op(Op::Str("\n".into()));
-        self.emit(Inst::Write(newline));
-      }
-      return Ok(self.unit());
+      return self.print_values(name, args, prefix, span);
     }
     let argc = args.len() + usize::from(prefix.is_some());
     if name == "as_integer_ratio" {
@@ -94,132 +78,187 @@ impl Builder<'_, '_> {
     if let Some(op) =
       primitives::builtin(name).or_else(|| (name == "bytearray").then_some(Operation::ToBytes))
     {
-      if argc == 0
-        && let Some(kind) = primitives::constructor(name)
-      {
-        return Ok(self.literal(kind.default_value()));
-      }
-      let parse = matches!(op, Operation::ToI32 | Operation::ToInt) && argc >= 2;
-      if parse && argc > 2 {
-        return Err(span.error(format!("`{name}` expects at most 2 arguments, got {argc}")));
-      }
-      let required = match op {
-        Operation::ToComplex | Operation::ToI32 | Operation::ToInt if argc == 2 => 2,
-        Operation::FloorDiv | Operation::Pow => 2,
-        _ => 1,
-      };
-      arity(span, argc, required)?;
-      let mut args = args.iter();
-      let a = match prefix {
-        Some(value) => value,
-        None => {
-          let arg = args.next().unwrap();
-          let empty = matches!(&arg.value, ExprKind::List(xs) if xs.is_empty());
-          let hint = (op == Operation::ToBytes && empty).then(|| Ty::list(Ty::I32));
-          self.expr(arg, hint.as_ref())?
-        }
-      };
-      if op == Operation::ToBytes {
-        return self.build_buffer(a, name == "bytearray", span);
-      }
-      if op == Operation::IsInteger {
-        return match a.ty {
-          Ty::Never => Ok(a),
-          Ty::I32 | Ty::Int | Ty::Float => self.primitive(op, a, None, span),
-          _ => Err(span.error(format!(
-            "`is_integer` requires i32, int or float, found {}",
-            a.ty
-          ))),
-        };
-      }
-      if matches!(
-        op,
-        Operation::BitLength | Operation::BitCount | Operation::Bin | Operation::Oct
-      ) {
-        match a.ty {
-          Ty::Never => return Ok(a),
-          Ty::I32 | Ty::Int => return self.primitive(op, a, None, span),
-          _ => return Err(span.error(format!("`{name}` requires i32 or int, found {}", a.ty))),
-        }
-      }
-      if let Some(test) = op.character_test() {
-        use goo_runtime::{Kind, TextSource};
-        let binary = test.accepts(Kind::Bytes);
-        if a.ty == Ty::Never {
-          return Ok(a);
-        }
-        let source = text::source(&a.ty)
-          .filter(|s| binary || *s == TextSource::Str)
-          .ok_or_else(|| {
-            let types = if binary {
-              "str, bytes, bytearray or memoryview"
-            } else {
-              "str"
-            };
-            span.error(format!("`{name}` requires {types}, found {}", a.ty))
-          })?;
-        return Ok(self.value(Ty::Bool, Op::Classify(test, source, a.reg)));
-      }
-      if op.case_name().is_some() {
-        if a.ty == Ty::Never {
-          return Ok(a);
-        }
-        if op == Operation::CaseFold && a.ty != Ty::Str {
-          return Err(span.error(format!("`casefold` requires str, found {}", a.ty)));
-        }
-        let array = a.ty == Ty::ByteArray;
-        let input = self.freeze(a);
-        let result = self.primitive(op, input, None, span)?;
-        return if array {
-          self.build_buffer(result, true, span)
-        } else {
-          Ok(result)
-        };
-      }
-      if matches!(op, Operation::ToStr | Operation::Repr) {
-        return self.render_value(a, op == Operation::Repr, span);
-      }
-      if op == Operation::ToBool {
-        return self.truth(a, span);
-      }
-      let a = if matches!(
-        op,
-        Operation::Ord
-          | Operation::Decode
-          | Operation::ToInt
-          | Operation::ToI32
-          | Operation::ToFloat
-      ) {
-        self.freeze(a)
-      } else {
-        a
-      };
-      if parse {
-        let base = args.next().unwrap();
-        let value = self.expr(base, None)?;
-        if !matches!(a.ty, Ty::Str | Ty::Bytes | Ty::Never) {
-          return Err(span.error(format!(
-            "`{name}` with a base requires str, bytes, bytearray or memoryview, found {}",
-            a.ty
-          )));
-        }
-        if !matches!(value.ty, Ty::I32 | Ty::Int | Ty::Never) {
-          return Err(base.span.error(format!(
-            "integer base requires i32 or int, found {}",
-            value.ty
-          )));
-        }
-        if a.ty == Ty::Never {
-          return Ok(a);
-        }
-        if value.ty == Ty::Never {
-          return Ok(value);
-        }
-        return self.primitive(op, a, Some(value), span);
-      }
-      let b = args.next().map(|e| self.expr(e, None)).transpose()?;
-      return self.primitive(op, a, b, span);
+      return self.scalar_call(name, op, args, prefix, span);
     }
+    self.value_call(name, args, prefix, span)
+  }
+
+  fn print_values(
+    &mut self,
+    name: &str,
+    args: &[Expr],
+    prefix: Option<Value>,
+    span: Span,
+  ) -> Result<Value> {
+    let mut values: Vec<_> = prefix.into_iter().collect();
+    for arg in args {
+      values.push(self.expr(arg, None)?);
+    }
+    for (index, value) in values.into_iter().enumerate() {
+      if index > 0 {
+        let space = self.op(Op::Str(" ".into()));
+        self.emit(Inst::Write(space));
+      }
+      let text = self.render_value(value, false, span)?;
+      self.emit(Inst::Write(text.reg));
+    }
+    if name == "println" {
+      let newline = self.op(Op::Str("\n".into()));
+      self.emit(Inst::Write(newline));
+    }
+    Ok(self.unit())
+  }
+
+  // Nested scalar arguments recurse through this function. Keep the
+  // operation-specific work outside the stack frame used to evaluate them.
+  fn scalar_call(
+    &mut self,
+    name: &str,
+    op: Operation,
+    args: &[Expr],
+    prefix: Option<Value>,
+    span: Span,
+  ) -> Result<Value> {
+    let argc = args.len() + usize::from(prefix.is_some());
+    if argc == 0
+      && let Some(kind) = primitives::constructor(name)
+    {
+      return Ok(self.literal(kind.default_value()));
+    }
+    let parse = matches!(op, Operation::ToI32 | Operation::ToInt) && argc >= 2;
+    if parse && argc > 2 {
+      return Err(span.error(format!("`{name}` expects at most 2 arguments, got {argc}")));
+    }
+    let required = match op {
+      Operation::ToComplex | Operation::ToI32 | Operation::ToInt if argc == 2 => 2,
+      Operation::FloorDiv | Operation::Pow => 2,
+      _ => 1,
+    };
+    arity(span, argc, required)?;
+    let mut args = args.iter();
+    let a = match prefix {
+      Some(value) => value,
+      None => {
+        let arg = args.next().unwrap();
+        let empty = matches!(&arg.value, ExprKind::List(xs) if xs.is_empty());
+        let hint = (op == Operation::ToBytes && empty).then(|| Ty::list(Ty::I32));
+        self.expr(arg, hint.as_ref())?
+      }
+    };
+    if parse {
+      let a = self.freeze(a);
+      let base = args.next().unwrap();
+      let value = self.expr(base, None)?;
+      if !matches!(a.ty, Ty::Str | Ty::Bytes | Ty::Never) {
+        return Err(span.error(format!(
+          "`{name}` with a base requires str, bytes, bytearray or memoryview, found {}",
+          a.ty
+        )));
+      }
+      if !matches!(value.ty, Ty::I32 | Ty::Int | Ty::Never) {
+        return Err(base.span.error(format!(
+          "integer base requires i32 or int, found {}",
+          value.ty
+        )));
+      }
+      if a.ty == Ty::Never {
+        return Ok(a);
+      }
+      if value.ty == Ty::Never {
+        return Ok(value);
+      }
+      return self.primitive(op, a, Some(value), span);
+    }
+    if let Some(arg) = args.next() {
+      let b = self.expr(arg, None)?;
+      return self.primitive(op, a, Some(b), span);
+    }
+    self.unary_builtin(name, op, a, span)
+  }
+
+  fn unary_builtin(&mut self, name: &str, op: Operation, a: Value, span: Span) -> Result<Value> {
+    if op == Operation::ToBytes {
+      return self.build_buffer(a, name == "bytearray", span);
+    }
+    if op == Operation::IsInteger {
+      return match a.ty {
+        Ty::Never => Ok(a),
+        Ty::I32 | Ty::Int | Ty::Float => self.primitive(op, a, None, span),
+        _ => Err(span.error(format!(
+          "`is_integer` requires i32, int or float, found {}",
+          a.ty
+        ))),
+      };
+    }
+    if matches!(
+      op,
+      Operation::BitLength | Operation::BitCount | Operation::Bin | Operation::Oct
+    ) {
+      match a.ty {
+        Ty::Never => return Ok(a),
+        Ty::I32 | Ty::Int => return self.primitive(op, a, None, span),
+        _ => return Err(span.error(format!("`{name}` requires i32 or int, found {}", a.ty))),
+      }
+    }
+    if let Some(test) = op.character_test() {
+      use goo_runtime::{Kind, TextSource};
+      let binary = test.accepts(Kind::Bytes);
+      if a.ty == Ty::Never {
+        return Ok(a);
+      }
+      let source = text::source(&a.ty)
+        .filter(|s| binary || *s == TextSource::Str)
+        .ok_or_else(|| {
+          let types = if binary {
+            "str, bytes, bytearray or memoryview"
+          } else {
+            "str"
+          };
+          span.error(format!("`{name}` requires {types}, found {}", a.ty))
+        })?;
+      return Ok(self.value(Ty::Bool, Op::Classify(test, source, a.reg)));
+    }
+    if op.case_name().is_some() {
+      if a.ty == Ty::Never {
+        return Ok(a);
+      }
+      if op == Operation::CaseFold && a.ty != Ty::Str {
+        return Err(span.error(format!("`casefold` requires str, found {}", a.ty)));
+      }
+      let array = a.ty == Ty::ByteArray;
+      let input = self.freeze(a);
+      let result = self.primitive(op, input, None, span)?;
+      return if array {
+        self.build_buffer(result, true, span)
+      } else {
+        Ok(result)
+      };
+    }
+    if matches!(op, Operation::ToStr | Operation::Repr) {
+      return self.render_value(a, op == Operation::Repr, span);
+    }
+    if op == Operation::ToBool {
+      return self.truth(a, span);
+    }
+    let a = if matches!(
+      op,
+      Operation::Ord | Operation::Decode | Operation::ToInt | Operation::ToI32 | Operation::ToFloat
+    ) {
+      self.freeze(a)
+    } else {
+      a
+    };
+    self.primitive(op, a, None, span)
+  }
+
+  fn value_call(
+    &mut self,
+    name: &str,
+    args: &[Expr],
+    prefix: Option<Value>,
+    span: Span,
+  ) -> Result<Value> {
+    let argc = args.len() + usize::from(prefix.is_some());
     let count = match name {
       "append" | "contains" | "add" | "remove" | "divmod" => 2,
       "insert" | "with_byte" => 3,

@@ -3445,8 +3445,12 @@ fn integer_bases_check_live_and_skipped_constants() {
 // Exercise the normal compiler thread stack near the syntax limit.
 // Oversized input must also reach the diagnostic without an overflow.
 #[test]
-fn deeply_nested_control_flow_stays_within_the_syntax_budget() {
+fn deeply_nested_expressions_stay_within_the_syntax_budget() {
   for (prefix, leaf, suffix, depth) in [
+    ("pow(1, ", "3n", ")", 62),
+    ("int(", "1", ")", 62),
+    ("append(", "[1]", ", 4)", 61),
+    ("replace(\"a\", \"a\", ", "\"x\"", ")", 62),
     ("match 3 { _ => ", "1", " }", 62),
     ("[1 for i in ", "[1]", "]", 61),
     ("loop { break match 3 { _ => ", "1", " }; }", 20),
