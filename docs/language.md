@@ -1399,6 +1399,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 | `sorted(xs)`, `sorted(xs, true)` | A new list in ascending or descending order |
 | `sorted_by(xs, key)`, `sorted_by(xs, key, true)` | A new list ordered by the key function, with ties in input order |
 | `extend(xs, more)` | [Add each item of an iterable](#extending-a-sequence) to a new list or byte array containing the original prefix |
+| `insert(xs, i, x)` | [Place one item](#inserting-an-item) before a position in a new list or byte array |
 | `append(xs, x)` | Return a list or [byte array](primitives.md#adding-one-byte) with one extra element |
 | `format(x)`, `format(x, spec)` | Display a value with an optional [checked format](#reusing-a-format) |
 | `str(x)` | Display a scalar, collection, tuple, record, enum value or unit |
@@ -1447,6 +1448,31 @@ A list takes elements of its own type. Text contributes one Unicode scalar per i
 A byte array accepts bytes, other arrays, views and iterables of `i32` or `int` values in `0..=255`. Use `title.extend(text.encode())` for UTF-8. For a stored byte string, use `bytearray(raw).extend(more)` if you want an editable result.
 
 The [graymap example](../examples/graymap.goo) adds two rows of pixels to an image header. A single extension can produce up to 4,194,304 list elements or 16,777,216 bytes. See [RFC 0097](../rfcs/0097-extend.md) for evaluation order and size checks.
+
+### Inserting an item
+
+Use `xs.insert(i, x)` to place one item before position `i`. Both `insert(xs, i, x)` and the dot call return a new sequence. The original stays available.
+
+```rust
+fn main() {
+  let cards = ["Ace", "King"];
+  println(cards.insert(-1, "Queen"), cards);
+  println(insert(cards, -20, "Jack"), cards.insert(20, "Ten"));
+  println(insert(b"go", 2, 111n).decode());
+}
+```
+
+```text
+["Ace", "Queen", "King"] ["Ace", "King"]
+["Jack", "Ace", "King"] ["Ace", "King", "Ten"]
+goo
+```
+
+The position is an `i32`. Negative positions count from the end. A position before the start puts the item first. A position past the end adds it at the end. These rules apply to insertion. A read like `cards[-1]` still fails. Use `cards.last()` to read the last item safely.
+
+The item can supply a missing element type, as in `[].insert(0, 7n)`. A [byte literal](primitives.md#adding-one-byte) supplies a new byte array. The byte can be an `i32` or `int` from 0 through 255. When inserting into a [dictionary](#dictionaries-and-sets), the second argument is a key.
+
+For a direct traversal like `range(5).reversed().insert(1, 9)`, the compiler can put the new item in place as it builds the list. Insertion has the same size limits as `extend`. Use [slice assignment](#slice-assignment) for several items together. See the [print queue](../examples/priority_queue.goo) and [RFC 0116](../rfcs/0116-sequence-insert.md).
 
 ### Counting and locating equal items
 

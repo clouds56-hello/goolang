@@ -837,6 +837,9 @@ mod append_context;
 #[path = "conformance/extend.rs"]
 mod extend;
 
+#[path = "conformance/sequence_insert.rs"]
+mod sequence_insert;
+
 #[path = "conformance/checked_octets.rs"]
 mod checked_octets;
 

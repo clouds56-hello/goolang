@@ -2948,3 +2948,37 @@ assert field == "b7777"
 "#,
   );
 }
+
+#[test]
+fn sequence_insert_agrees_with_native_positions_and_retains_the_saved_snapshots() {
+  check_import(
+    include_str!("fixtures/insert.goo"),
+    r#"
+import gc
+
+for pos in [-2147483648, -4, -2, -1, 0, 1, 3, 4, 2147483647]:
+  items = [-2147483648, 0, 2147483647]
+  data = bytearray([0, 127, 255])
+  xs, raw = items.copy(), data.copy()
+  with memoryview(raw) as prior:
+    saved = m.remember(xs, raw, pos, 17, 128)
+    assert xs == items and prior == data
+  xs.clear()
+  raw.clear()
+  gc.collect()
+  first, buf, view, last, revised = m.revise(saved, -1, -9, 3)
+  assert type(first) is type(last) is list and first is not last
+  assert type(buf) is type(revised) is bytearray and buf is not revised
+  assert type(view) is memoryview and view.obj is buf and not view.readonly
+  items.insert(pos, 17)
+  data.insert(pos, 128)
+  assert first == items and buf == data and view == data
+  items.insert(-1, -9)
+  data.insert(-1, 3)
+  assert last == items and revised == data
+  revised[0] ^= 255
+  assert view[0] != revised[0]
+  view.release()
+"#,
+  );
+}

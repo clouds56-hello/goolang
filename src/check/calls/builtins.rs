@@ -272,7 +272,6 @@ impl Builder<'_, '_> {
     let count = match name {
       "format" => primitives::format_arity(argc, span)?,
       "add" | "remove" | "divmod" => 2,
-      "insert" => 3,
       _ => 1,
     };
     arity(span, argc, count)?;
@@ -329,7 +328,7 @@ impl Builder<'_, '_> {
         ));
         Ok(self.unit())
       }
-      "insert" | "remove" | "add" => self.collection_method(name, value, rest, span),
+      "remove" | "add" => self.collection_method(name, value, rest, span),
       _ => unreachable!("unknown built-in {name}"),
     }
   }

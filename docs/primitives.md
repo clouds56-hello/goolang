@@ -259,7 +259,7 @@ With `let raw = b"goo";`, `raw.upper()` returns `bytes`. Write `bytearray(raw).u
 
 ### Adding one byte
 
-The prelude calls `append` and `with_byte` can supply the `bytearray` type for a literal. This lets you build an editable buffer directly from `b"goo"`.
+The prelude calls `append`, `insert` and `with_byte` can supply the `bytearray` type for a literal. This lets you build an editable buffer directly from `b"goo"`.
 
 ```rust
 fn main() {
@@ -275,7 +275,7 @@ fn main() {
 good Good food
 ```
 
-`append(x)` adds a byte at the end. `with_byte(i, x)` replaces an existing byte. Each call returns a new array. The new byte can be an `i32` or `int` in `0..=255`. The same rule applies to `word[i] = value;`. The index must be an `i32`. The view still reads `good` after the index update. If you already have `let raw = b"goo";`, write `raw + b"d"` for `bytes` or `bytearray(raw).append(100)` for an array.
+`append(x)` adds a byte at the end. [`insert(i, x)`](language.md#inserting-an-item) adds a byte before position `i`. For example, `b"go".insert(-1, 111n)` gives `bytearray(b'goo')`. `with_byte(i, x)` replaces an existing byte. Each call returns a new array. The new byte can be an `i32` or `int` in `0..=255`. The same rule applies to `word[i] = value;`. The index must be an `i32`. The view still reads `good` after the index update. If you already have `let raw = b"goo";`, write `raw + b"d"` for `bytes` or `bytearray(raw).append(100)` for an array.
 
 Like other [uniform calls](language.md#uniform-calls), these use the selected function’s signature. A local `append` can give its argument a different type. See [RFC 0096](../rfcs/0096-append-context.md) and the [packet tests](../examples/sequences.goo).
 

@@ -987,13 +987,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         }
         _ => {}
       }
-      if matches!(name.value.as_str(), "append" | "extend") && rest.len() == 1 {
+      if let ("append" | "extend", [extra]) | ("insert", [_, extra]) = (name.value.as_str(), rest) {
         return match source {
           Ty::Bytes | Ty::ByteArray => Some(Ty::ByteArray),
           Ty::List(mut item) => {
             if incomplete(&item) {
               let ty = self
-                .item_evidence(&rest[0], locals, name.value == "extend")
+                .item_evidence(extra, locals, name.value == "extend")
                 .or_else(|| self.unknown_part())?;
               self.merge_component(&mut item, ty, Evidence::PreferLeft)?;
             }

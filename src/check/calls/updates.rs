@@ -3,6 +3,7 @@
 //! either kind of receiver the prelude operation's context.
 
 use super::*;
+use traversal::Rows;
 
 impl Builder<'_, '_> {
   pub(super) fn sequence_update(
@@ -12,7 +13,8 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let Call { name, span, .. } = *call;
     let replace = name.value == "with_byte";
-    let count = if replace { 3 } else { 2 };
+    let insert = name.value == "insert";
+    let count = if replace || insert { 3 } else { 2 };
     let Some((first, rest)) = call.split() else {
       return Err(span.error(format!("expected {count} arguments, found 0")));
     };
@@ -32,15 +34,36 @@ impl Builder<'_, '_> {
       return self.extend_call(first, resolved, &rest[0], expected, span);
     }
     let mut item = Argument::new(&rest[rest.len() - 1]);
-    let value = match resolved {
-      Some(input) => self.materialize(input),
-      None => self.update_receiver(first, replace, &mut item, expected)?,
+    let input = match resolved {
+      Some(input) => input,
+      None => self.update_receiver(first, &name.value, &mut item, expected)?,
     };
+    let value = match input {
+      Input::Rows(rows) if insert => {
+        let pos = self.expr(&rest[0], Some(&Ty::I32))?;
+        let extra = item.read(self, Some(&rows.elem))?;
+        if pos.ty == Ty::Never || extra.ty == Ty::Never {
+          // Only the type can reach a sibling branch. Do not collect
+          // an unreachable traversal to recover its list type.
+          let zero = self.op(Op::Int(0));
+          return Ok(self.value(Ty::list(rows.elem), Op::ListWithCapacity(zero)));
+        }
+        return Ok(self.insert_row(rows, pos.reg, extra.reg));
+      }
+      other => self.materialize(other),
+    };
+    if insert && matches!(value.ty, Ty::Dict(..)) {
+      return self.collection_method("insert", value, rest, span);
+    }
     if value.ty == Ty::Never {
       if replace {
         self.expr(&rest[0], Some(&Ty::I32))?;
         self.byte_operand(item.expr)?;
       } else {
+        if insert {
+          // This could also be a dictionary key.
+          self.expr(&rest[0], None)?;
+        }
         item.read(self, None)?;
       }
       return Ok(value);
@@ -51,44 +74,122 @@ impl Builder<'_, '_> {
       }
       return self.update_index(value, &rest[0], None, item.expr, span);
     }
-    self.append_item(value, item, first.span)
+    let position = if insert {
+      if !matches!(value.ty, Ty::List(_) | Ty::ByteArray) {
+        return Err(span.error(format!("cannot call `insert` on {}", value.ty)));
+      }
+      Some(self.expr(&rest[0], Some(&Ty::I32))?)
+    } else {
+      None
+    };
+    self.add_item(value, position, item, first.span)
   }
 
   fn update_receiver(
     &mut self,
     first: &Expr,
-    replace: bool,
+    method: &str,
     item: &mut Argument<'_>,
     expected: Option<&Ty>,
-  ) -> Result<Value> {
+  ) -> Result<Input> {
     match related::Preview::new(self).receiver(first) {
-      Some(Ty::Bytes) => self.expr(first, Some(&Ty::ByteArray)),
-      Some(Ty::List(elem)) if !replace => {
+      Some(Ty::Bytes) => self.expr(first, Some(&Ty::ByteArray)).map(Input::Value),
+      Some(Ty::List(elem)) if method != "with_byte" => {
         if let Some(elem) = context::iterable_element(expected, false) {
-          return self.expr(first, Some(&Ty::list(elem.clone())));
+          let list = Ty::list(elem.clone());
+          if method != "insert" {
+            return self.expr(first, Some(&list)).map(Input::Value);
+          }
+          // Check the receiver before the new item even when its
+          // elements have not been collected into a list.
+          return match self.contextual_input(first, &list)? {
+            Input::Value(v) => self.coerce(v, Some(&list), first.span).map(Input::Value),
+            Input::Rows(rows) if rows.elem != *elem => Err(
+              first
+                .span
+                .error(format!("expected {list}, found [{}]", rows.elem)),
+            ),
+            rows => Ok(rows),
+          };
         }
-        let input = self.list_input(first, *elem, item)?;
-        Ok(self.materialize(input))
+        self.list_input(first, *elem, item)
       }
-      _ => self.expr(first, None),
+      _ if method == "insert" => self.input(first, None),
+      _ => self.expr(first, None).map(Input::Value),
     }
   }
 
-  fn append_item(&mut self, value: Value, item: Argument<'_>, span: Span) -> Result<Value> {
+  fn add_item(
+    &mut self,
+    value: Value,
+    position: Option<Value>,
+    item: Argument<'_>,
+    span: Span,
+  ) -> Result<Value> {
     let extra = match &value.ty {
       Ty::List(elem) => item.read(self, Some(elem))?,
       Ty::ByteArray => self.byte_operand(item.expr)?,
       ty => return Err(span.error(format!("append requires a list or bytearray, found {ty}"))),
     };
-    if extra.ty == Ty::Never {
-      // No append will run. Keep its established result type for other
+    if extra.ty == Ty::Never || position.as_ref().is_some_and(|pos| pos.ty == Ty::Never) {
+      // No update will run. Keep its established result type for other
       // branches, e.g. if flag { [1n].append({ return; }) } else { [2] }.
       return Ok(value);
+    }
+    if let Some(pos) = position {
+      return Ok(self.insert_item(value, pos.reg, extra.reg));
     }
     let one = self.op(Op::Int(1));
     let dest = self.copy_prefix(value, one);
     self.push_item(&dest, extra.reg);
     Ok(dest)
+  }
+
+  // Direct rows can be much longer than a list. Check the final size
+  // before reserving any slots and visit each source row exactly once.
+  fn insert_row(&mut self, rows: Rows, raw: Reg, item: Reg) -> Value {
+    let len = rows.length;
+    let zero = self.op(Op::Int(0));
+    let one = self.op(Op::Int(1));
+    self.extension_size(len, one, false);
+    let pos = self.limit_position(raw, len, len, zero);
+    let cap = self.op(Op::Binary(Binary::Add, len, one));
+    let result = self.value(Ty::list(rows.elem.clone()), Op::ListWithCapacity(cap));
+    let insert = |b: &mut Self, index| {
+      let here = b.op(Op::Binary(Binary::Eq, pos, index));
+      b.emit(Inst::If(here, vec![Inst::Push(result.reg, item)], vec![]));
+    };
+    insert(self, zero);
+    self.for_window(rows, None, len, |b, row, next| {
+      let value = row.register(b);
+      b.emit(Inst::Push(result.reg, value));
+      insert(b, next);
+    });
+    result
+  }
+
+  fn insert_item(&mut self, source: Value, raw: Reg, item: Reg) -> Value {
+    let len = self.op(Op::Length(source.reg));
+    let zero = self.op(Op::Int(0));
+    let one = self.op(Op::Int(1));
+    let pos = self.limit_position(raw, len, len, zero);
+    let array = source.ty == Ty::ByteArray;
+    self.extension_size(len, one, array);
+
+    // Inserting at a boundary replaces an empty slice. Build a single
+    // replacement element so both targets use the ordinary splice.
+    let (op, single) = if array {
+      let empty = self.op(Op::Scalar(Constant::Bytes(vec![])));
+      (Sequence::SpliceBytes, Op::ArrayWithPrefix(empty, one))
+    } else {
+      (Sequence::SpliceList, Op::ListWithCapacity(one))
+    };
+    let single = self.value(source.ty.clone(), single);
+    self.push_item(&single, item);
+    self.value(
+      source.ty,
+      Op::Sequence(op, vec![source.reg, pos, pos, single.reg]),
+    )
   }
 
   pub(super) fn copy_prefix(&mut self, value: Value, extra: Reg) -> Value {

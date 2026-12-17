@@ -2300,3 +2300,63 @@ X8 X7 X04 007
     "expected a scalar constant expression",
   );
 }
+
+#[test]
+fn sequence_insert_obeys_lexical_scope_while_methods_keep_priority() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"labels\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod tags as labels;
+    use tags::Tag;
+
+    fn main() {
+      let tag = Tag { code: 7 };
+      println(tag.insert(2), insert(tag, 1), labels::insert(tag, 3));
+      println(b"ac".insert(-1, 98).decode(), insert([], 1, 7n));
+      {
+        use local::stamp as insert;
+        println(b"cat".insert(3, 5), insert(b"go", 2, 6), tag.insert(4));
+      }
+      let dict = {"a": 1};
+      println(dict.insert("a", 3), insert(dict, "b", 2));
+      let insert = (xs: [int], at: int, n: int) => xs.sum() + at + n;
+      println([].insert(5n, 3), insert([1], 2, 3n), insert(tag, 9));
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/tags.goo",
+    r#"
+    struct Tag { code: i32 }
+    impl Tag { fn insert(self, n: i32) -> i32 { self.code + n } }
+    fn insert(tag: Tag, n: i32) -> i32 { tag.code * n }
+    "#,
+  );
+  write(
+    root,
+    "src/local.goo",
+    r#"
+    fn stamp(xs: bytes, i: i32, n: i32) -> i32 { xs.len() + i + n }
+    "#,
+  );
+  write(
+    root,
+    "src/unrelated.goo",
+    r#"
+    fn insert(xs: [i32], i: i32, n: i32) -> str { "hidden" }
+    struct Envelope { insert: (i32, i32) => str }
+    struct Other {}
+    impl Other { fn insert(self, text: str) -> str { text } }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "9 8 21\nabc [7]\n11 10 11\n{\"a\": 3} {\"a\": 1, \"b\": 2}\n8 6 16\n",
+  );
+}

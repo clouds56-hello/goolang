@@ -7422,3 +7422,80 @@ fn format_calls_lower_to_the_checked_field_without_building_an_interpolation() {
   }
   assert_eq!(seen, 3);
 }
+
+#[test]
+fn sequence_insert_requires_a_position_and_a_typed_item() {
+  for (body, expected) in [
+    ("insert();", "expected 3 arguments, found 0"),
+    ("[1].insert(0);", "expected 3 arguments, found 2"),
+    ("insert([1], 0, 1, 2);", "expected 3 arguments, found 4"),
+    ("[1].insert(1n, 2);", "expected i32, found int"),
+    (r#"insert([1], 1, "bad");"#, "expected i32, found str"),
+    (
+      r#"[2n].insert({ return; }, "x");"#,
+      "expected int, found str",
+    ),
+    (
+      r#"b"a".insert(0, 1.0);"#,
+      "expected i32 or int for a byte, found float",
+    ),
+    (
+      r#"let b = b""; b.insert(0, 1);"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"b"".memoryview().insert(0, 1);"#,
+      "cannot call `insert` on memoryview",
+    ),
+    ("(1, 2).insert(1, 7);", "cannot call `insert` on (i32, i32)"),
+    ("range(3).insert(1, 7);", "cannot call `insert` on range"),
+    (
+      "[].insert(0, []);",
+      "cannot infer the element type of an empty list",
+    ),
+    (r#"{"x": 1}.insert(0, 2);"#, "expected str, found i32"),
+    (
+      "let f: ([i32], int, i32) => [i32] = insert;",
+      "expected i32, found int",
+    ),
+    (
+      "[1].insert(i: 0, item: 2);",
+      "named arguments require a declared function",
+    ),
+  ] {
+    assert_body_error(body, expected);
+  }
+}
+
+#[test]
+fn sequence_insert_reserves_one_list_for_the_entire_traversal() {
+  assert_sequence_ops(
+    r#"
+    pub fn edit(end: i32, pos: i32, item: i32) -> [i32] {
+      range(end).reversed().insert(pos, item)
+    }
+    pub fn labels(text: str, pos: i32) -> [(i32, str)] {
+      insert(text.enumerate(), pos, (0, "x"))
+    }
+    "#,
+    &[
+      ("edit", &["list", "item", "loop", "item", "item"]),
+      ("labels", &["list", "item", "loop", "item", "item"]),
+    ],
+  );
+}
+
+#[test]
+fn sequence_insert_and_append_check_the_list_before_the_item() {
+  for call in ["append(3n)", "insert(0, 3n)"] {
+    for receiver in ["range(3).reversed()", "saved"] {
+      let source = format!(
+        "fn accept(xs: [int]) {{}} fn main() {{ let saved = range(3).reversed(); accept({receiver}.{call}); }}"
+      );
+      let package = Package::single(&source);
+      let error = package.check().unwrap_err();
+      assert_eq!(error.message, "expected [int], found [i32]");
+      assert_eq!(&source[error.span.start..error.span.end], receiver);
+    }
+  }
+}

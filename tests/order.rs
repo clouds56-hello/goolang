@@ -3172,3 +3172,79 @@ fn format_calls_share_the_same_artifacts_for_literal_and_named_specs_in_any_orde
     }
   }
 }
+
+#[test]
+fn sequence_insert_spelling_and_module_order_preserve_all_artifacts() {
+  let build = |dot: bool, explicit: bool, extra: bool| {
+    let edit = |base: &str, pos: &str, item: &str| {
+      if dot {
+        format!("({base}).insert({pos}, {item})")
+      } else {
+        format!("insert({base}, {pos}, {item})")
+      }
+    };
+    let list = if explicit { "list::<int>()" } else { "[]" };
+    let bytes = if explicit {
+      r#"bytearray(b"ac")"#
+    } else {
+      r#"b"ac""#
+    };
+    let values = edit(&format!("keep({list})"), "AT", "make(7)");
+    let bytes = edit(&format!("keep({bytes})"), "AT", "98n");
+    let rows = edit("range(3).reversed()", "AT", "8");
+    let table = edit(r#"{"key": 1}"#, r#""key""#, "9");
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn changed() {{
+        assert(build() == ([7n], "abc", [2, 1, 8, 0], 9));
+      }}
+      fn build() -> ([int], str, [i32], i32) {{
+        ({values}, {bytes}.decode(), {rows}, {table}["key"])
+      }}
+      fn keep<T>(x: T) -> T {{ x }}
+      use parts::{{POSITION as AT, make}};
+      "#
+    ));
+    package.sources.push(Source {
+      path: "parts.goo".into(),
+      text: r#"
+        const POSITION: i32 = -1;
+        multi fn make(n: i32) -> int { int(n) }
+        multi fn make(text: str) -> str { text }
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn insert(raw: bytes, i: i32, n: int) -> bool { false }
+          struct Point { insert: (int) => str }
+          struct Spare {}
+          impl Spare {
+            fn insert(self) -> str { "unused" }
+            fn keep(self) -> i32 { 9 }
+          }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["changed"]);
+  for dot in [false, true] {
+    for explicit in [false, true] {
+      let mut pkg = build(dot, explicit, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["changed"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, explicit {explicit}"
+          );
+        }
+      }
+    }
+  }
+}

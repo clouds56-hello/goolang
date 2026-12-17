@@ -4649,3 +4649,57 @@ fn indexed_tuple_fields_keep_the_packed_layout_and_survive_collection() {
     );
   }
 }
+
+#[test]
+fn sequence_insert_keeps_the_first_list_and_array_alive_through_a_saved_call() {
+  let module = binary(include_str!("fixtures/insert.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const mem = () => Buffer.from(e.memory.buffer)
+      const word = p => mem().readUInt32LE(p)
+      const words = (p, n) => Array.from(new Int32Array(e.memory.buffer, p, n))
+      const list = p => words(p + 4, word(p))
+      const data = p => Array.from(mem().subarray(p + 4, p + 4 + word(p)))
+      const xs = e.goo_alloc(16)
+      const raw = e.goo_alloc(7)
+      const base = e.goo_live()
+      for (const pos of [-2147483648, -4, -2, -1, 0, 1, 3, 4, 2147483647]) {
+        const items = [-2147483648, 0, 2147483647]
+        const bytes = [0, 127, 255]
+        new Int32Array(e.memory.buffer, xs, 4).set([3, ...items])
+        mem().writeUInt32LE(3, raw)
+        mem().set(bytes, raw + 4)
+        const saved = e.remember(xs, raw, pos, 17, 128)
+        assert.deepEqual(list(xs), items)
+        assert.deepEqual(data(raw), bytes)
+        mem().fill(0, xs, xs + 16)
+        mem().fill(0, raw, raw + 7)
+        e.goo_collect()
+        const result = e.revise(saved, -1, -9, 3)
+        e.goo_release(saved)
+        e.goo_collect()
+        const [first, buffer, view, last, revised] = words(result, 5)
+        assert.equal(new Set([xs, raw, first, buffer, view, last, revised]).size, 7)
+        items.splice(pos, 0, 17)
+        bytes.splice(pos, 0, 128)
+        assert.deepEqual(list(first), items)
+        assert.deepEqual(data(buffer), bytes)
+        assert.deepEqual(words(view, 4), [4, buffer, 0, 0])
+        items.splice(-1, 0, -9)
+        bytes.splice(-1, 0, 3)
+        assert.deepEqual(list(last), items)
+        assert.deepEqual(data(revised), bytes)
+        e.goo_release(result)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      "#,
+    );
+  }
+}

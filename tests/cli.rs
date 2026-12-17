@@ -731,6 +731,7 @@ fn library_and_rfc_tests() {
     ("phasors.goo", 2),
     ("playlist.goo", 2),
     ("primitives.goo", 2),
+    ("priority_queue.goo", 1),
     ("radio", 1),
     ("radio/packages/wire", 3),
     ("receipt.goo", 2),
@@ -767,6 +768,11 @@ fn library_and_rfc_tests() {
     assert_eq!(output.lines().last(), Some(expected.as_str()), "{package}");
   }
   both(&examples, "patterns.goo", "readings 2 total 42\n");
+  both(
+    &examples,
+    "priority_queue.goo",
+    "1. invoices\n2. tickets\n3. poster\n",
+  );
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
     &examples,
@@ -833,6 +839,7 @@ fn readme_and_language_guide_examples() {
     "[19, 26] 26\n[4, 6]\n",
     "[17, 260]\n[[0, 17], [1, 4]]\n",
     "[\"C\", \"D\", \"E\", \"F\"]\nKeys ABCD Keys ABCD!\n",
+    "[\"Ace\", \"Queen\", \"King\"] [\"Ace\", \"King\"]\n[\"Jack\", \"Ace\", \"King\"] [\"Ace\", \"King\", \"Ten\"]\ngoo\n",
     "2 1 3\n1 3\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",
     "Option::Some([3, 5, 3])\nOption::None\nOption::Some(11)\nOption::Some([0, 2])\n",

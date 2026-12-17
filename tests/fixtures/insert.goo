@@ -1,0 +1,15 @@
+type Saved = () => ([i32], bytearray, memoryview);
+
+pub fn remember(xs: [i32], raw: bytearray, i: i32, item: i32, octet: i32) -> Saved {
+  let values = xs.insert(i, item);
+  let data = insert(raw, i, int(octet));
+  let view = data.memoryview();
+  () => (values, data, view)
+}
+
+pub fn revise(saved: Saved, i: i32, item: i32, octet: i32)
+  -> ([i32], bytearray, memoryview, [i32], bytearray) {
+  let (xs, data, view) = saved();
+  let add: ([i32], i32, i32) => [i32] = insert;
+  (xs, data, view, add(xs, i, item), data.insert(i, octet))
+}

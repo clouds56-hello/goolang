@@ -176,7 +176,7 @@ impl Builder<'_, '_> {
     })
   }
 
-  fn extension_size(&mut self, len: Reg, extra: Reg, array: bool) {
+  pub(super) fn extension_size(&mut self, len: Reg, extra: Reg, array: bool) {
     let (max, message) = if array {
       (
         goo_runtime::MAX_SCALAR_BYTES as i32,

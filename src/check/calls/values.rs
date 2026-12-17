@@ -222,7 +222,7 @@ impl Builder<'_, '_> {
     Ok((start, end))
   }
 
-  fn limit_position(&mut self, raw: Reg, length: Reg, high: Reg, zero: Reg) -> Reg {
+  pub(super) fn limit_position(&mut self, raw: Reg, length: Reg, high: Reg, zero: Reg) -> Reg {
     // Adding a nonnegative length to a negative bound always fits i32.
     // A parameter or capture can still be in use after this call.
     let pos = self.op(Op::Copy(raw));

@@ -1,6 +1,6 @@
 # RFC 0116 · Inserting a list item or byte
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Dictionaries](0010-keyed-collections.md), [Uniform calls](0083-uniform-calls.md), [Slice assignment](0084-slice-assignment.md), [Value search](0085-value-search.md), [Append](0096-append-context.md), [Extend](0097-extend.md), [Octets](0098-checked-octets.md), [Prelude callbacks](0111-prelude-callbacks.md)
 
@@ -61,4 +61,6 @@ Removing an item or returning a removed element together with the shorter sequen
 
 ## Decision and evidence
 
-The prototype uses the established splice for a stored sequence. Building a temporary list before insertion made a large reversed range allocate before its size could be checked. The revised implementation checks a direct traversal first and writes its rows into the result as it goes. Review should also consider clipping at the ends and the cost of returning a new sequence.
+Adopt clipped positions and return an independent sequence so [the print queue](../examples/priority_queue.goo) can retain its earlier state. The [checker](../src/check/calls/updates.rs) uses the established splice for a stored sequence. Building a temporary list before insertion made a large reversed range allocate before its size could be checked. The revised implementation checks a direct traversal first and writes its rows into the result as it goes.
+
+The [execution tests](../tests/conformance/sequence_insert.rs) exercise signed extremes, direct rows, exits and both size limits. The [host fixture](../tests/fixtures/insert.goo) retains a list, array and view across collections. The prototype matched native insertion in 32,000 generated cases per host. The [package tests](../tests/cli/modules.rs) and [order tests](../tests/order.rs) cover lexical lookup, dictionary compatibility and artifact equality. A comparison of 16,800 `append` and `with_byte` programs caught a change to error locations. Preserving their original receiver check restored all the earlier diagnostics and artifacts.

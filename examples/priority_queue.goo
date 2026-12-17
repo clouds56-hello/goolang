@@ -1,0 +1,29 @@
+struct Job {
+  name: str,
+  priority: i32,
+}
+
+fn enqueue(queue: [Job], next: Job) -> [Job] {
+  // Wait behind earlier jobs of the same priority.
+  let slot = queue.position(job => job.priority < next.priority).unwrap_or(queue.len());
+  queue.insert(slot, next)
+}
+
+fn main() {
+  let waiting = [Job { name: "invoices", priority: 3 }, Job { name: "poster", priority: 1 }];
+  let ready = waiting.enqueue(Job { name: "tickets", priority: 3 });
+  for (number, job) in ready.enumerate(1) {
+    println(f"{number}. {job.name}");
+  }
+}
+
+#[test]
+fn higher_priority_goes_first_and_ties_stay_in_order() {
+  let report = Job { name: "report", priority: 1 };
+  let map = Job { name: "map", priority: 2 };
+  let notes = Job { name: "notes", priority: 2 };
+  let first = enqueue([], report);
+  let ready = first.enqueue(map).enqueue(notes);
+  assert(ready == [map, notes, report]);
+  assert(first == [report]);
+}
