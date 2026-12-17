@@ -33,7 +33,7 @@ A field such as `f"{42:.2d}"` is a compile-time error. Integer digits cannot be 
 
 ## Rules
 
-A field has an ordinary expression, an optional conversion (`!s` or `!r`), and an optional colon followed by a literal specification. Empty specifications leave display unchanged. Braces in the enclosing string keep their existing escape rules. A specification contains no nested expressions. A colon in a label, a typed pattern, a qualified name, an argument list, a dictionary or a record keeps its existing meaning.
+A field has an ordinary expression, an optional conversion (`!s` or `!r`), and an optional colon followed by a literal specification. [RFC 0108](0108-ascii-display.md) adds `!a`. [RFC 0109](0109-interpolation-labels.md) allows `=` after the expression and before any conversion. Empty specifications leave display unchanged. Braces in the enclosing string keep their existing escape rules. A specification contains no nested expressions. A colon in a label, a typed pattern, a qualified name, an argument list, a dictionary or a record keeps its existing meaning.
 
 Read the specification from left to right. Square brackets below mark optional parts.
 

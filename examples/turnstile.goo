@@ -1,0 +1,23 @@
+// Count passengers at each stop and show the calculation for each reading.
+fn reading(stop: str, aboard: i32, entering: i32, leaving: i32) -> str {
+  f"{stop=!s} {aboard=:02d} {entering=} {leaving=} {aboard + entering - leaving=:02d}"
+}
+
+fn main() {
+  let mut aboard = 0;
+  for (stop, entering, leaving) in [("Quay", 8, 0), ("Hill", 5, 2), ("Park", 0, 11)] {
+    println(reading(stop, aboard, entering, leaving));
+    aboard += entering - leaving;
+  }
+}
+
+#[test]
+fn show_both_counts_with_two_digits() {
+  let result = reading("Bay", 8, 6, 3);
+  assert(result == "stop=Bay aboard=08 entering=6 leaving=3 aboard + entering - leaving=11");
+}
+
+#[test]
+fn last_passenger_leaves() {
+  assert(reading("Park", 1, 0, 1).endswith("aboard + entering - leaving=00"));
+}

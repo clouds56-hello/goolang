@@ -16,6 +16,7 @@ pub fn parse(source: &str) -> Result<Module> {
 // Only type declarations can own members through a qualified type path.
 // An ordinary import only shadows a file locally.
 pub(crate) struct SourceTokens<'s> {
+  source: &'s str,
   tokens: Vec<Spanned<Token<'s>>>,
   pub types: BTreeSet<String>,
   pub has_reexports: bool,
@@ -36,6 +37,7 @@ impl<'s> SourceTokens<'s> {
       }
     }
     Ok(Self {
+      source,
       tokens,
       types,
       has_reexports,
@@ -45,6 +47,7 @@ impl<'s> SourceTokens<'s> {
 
 pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Module> {
   let mut parser = Parser {
+    source: input.source,
     tokens: input.tokens,
     scopes,
     path_heads: input
@@ -82,6 +85,7 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
 }
 
 struct Parser<'s> {
+  source: &'s str,
   tokens: Vec<Spanned<Token<'s>>>,
   scopes: &'s Scopes,
   path_heads: BTreeMap<String, PathHead>,
@@ -1383,20 +1387,25 @@ impl<'s> Parser<'s> {
   }
 
   fn interpolation(&mut self) -> Result<ExprKind> {
+    fn literal(span: Span, text: &str) -> FormatPart {
+      FormatPart {
+        value: span.at(ExprKind::Str(text.to_owned())),
+        conversion: None,
+        spec: None,
+      }
+    }
+
     self.pos += 1;
     let mut parts = Vec::new();
     while self.token() != &Token::FormatEnd {
       if let Token::Str(part) = self.token() {
-        parts.push(FormatPart {
-          value: self.span().at(ExprKind::Str(part.clone())),
-          conversion: None,
-          spec: None,
-        });
+        parts.push(literal(self.span(), part));
         self.pos += 1;
         continue;
       }
+      let open = self.span();
       self.expect("{")?;
-      if self.text() == "}" || matches!(self.token(), Token::FormatSpec(_)) {
+      if matches!(self.text(), "}" | "=") || matches!(self.token(), Token::FormatSpec(_)) {
         return Err(
           self
             .span()
@@ -1405,8 +1414,28 @@ impl<'s> Parser<'s> {
         );
       }
       let value = self.expr()?;
+      let label = self.eat("=");
+      if label {
+        if !matches!(self.token(), Token::Text("!" | "}") | Token::FormatSpec(_)) {
+          return Err(
+            self
+              .span()
+              .error("expected `!`, `:` or `}` after an interpolation label")
+              .help("Use `==` to compare values or end a field with `=` to show its expression."),
+          );
+        }
+        // The expression's span omits surrounding whitespace and comments.
+        // Slice the original file so escapes and nested braces stay literal.
+        let span = Span {
+          start: open.end,
+          end: self.span().start,
+          ..open
+        };
+        parts.push(literal(span, &self.source[span.start..span.end]));
+      }
       let conversion = if !self.eat("!") {
-        None
+        // Even an empty explicit format suppresses the implicit !r.
+        (label && self.text() == "}").then_some(FieldConversion::Repr)
       } else if self.eat("r") {
         Some(FieldConversion::Repr)
       } else if self.eat("a") {
@@ -1421,6 +1450,14 @@ impl<'s> Parser<'s> {
             .help("Use `!s` for display, `!r` for a representation or `!a` for an ASCII representation."),
         );
       };
+      if self.text() == "=" {
+        return Err(
+          self
+            .span()
+            .error("place `=` before the interpolation conversion")
+            .help("Write `{value=!s}` to label a value using ordinary display."),
+        );
+      }
       let mut spec = None;
       if let Token::FormatSpec(text) = self.token() {
         if !text.is_empty() {
@@ -1871,6 +1908,36 @@ mod tests {
       assert_eq!(slice(label.span), name);
       assert_eq!(slice(expr.span), value);
     }
+  }
+
+  #[test]
+  fn interpolation_labels_keep_the_original_spans_and_conversion() {
+    let source = r#"const S: str = f"→{ /* x */ (月 + 1) =  }{月=:}{月=!a:>8}";"#;
+    let module = parse(source).unwrap();
+    let ItemKind::Const(_, expr) = &module.items[0].kind else {
+      panic!()
+    };
+    let ExprKind::Interpolate(parts) = &expr.value else {
+      panic!()
+    };
+    let slice = |s: Span| &source[s.start..s.end];
+    assert_eq!(parts.len(), 7);
+    for (index, expected) in [
+      (0, "→"),
+      (1, " /* x */ (月 + 1) =  "),
+      (3, "月="),
+      (5, "月="),
+    ] {
+      let label = &parts[index];
+      assert_eq!(slice(label.value.span), expected);
+      assert!(matches!(&label.value.value, ExprKind::Str(s) if s == expected));
+      assert!(label.conversion.is_none() && label.spec.is_none());
+    }
+    assert_eq!(parts[2].conversion, Some(FieldConversion::Repr));
+    assert!(parts[4].conversion.is_none() && parts[4].spec.is_none());
+    assert_eq!(slice(parts[6].value.span), "月");
+    assert_eq!(parts[6].conversion, Some(FieldConversion::Ascii));
+    assert_eq!(slice(parts[6].spec.as_ref().unwrap().span), ":>8");
   }
 
   #[test]

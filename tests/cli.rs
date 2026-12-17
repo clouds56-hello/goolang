@@ -179,6 +179,14 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "turnstile.goo",
+    r#"stop=Quay aboard=00 entering=8 leaving=0 aboard + entering - leaving=08
+stop=Hill aboard=08 entering=5 leaving=2 aboard + entering - leaving=11
+stop=Park aboard=11 entering=0 leaving=11 aboard + entering - leaving=00
+"#,
+  );
+  both(
+    &root,
     "temperatures.goo",
     "-5.0 °C, 0.0 °C, 20.0 °C\n23.0 °F, 32.0 °F, 68.0 °F\n268.15 K, 273.15 K, 293.15 K\n",
   );
@@ -709,6 +717,7 @@ fn library_and_rfc_tests() {
     ("trail", 1),
     ("trail/packages/hikes", 1),
     ("trail/packages/tracks", 1),
+    ("turnstile.goo", 2),
     ("varints.goo", 2),
   ] {
     let output = success(&examples, &["test", package]);

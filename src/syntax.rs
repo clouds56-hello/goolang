@@ -321,6 +321,7 @@ pub struct NamedCall {
 }
 
 /// Literal fragments are ordinary, unquoted string expressions.
+/// A source label such as `x=` in `f"{x=}"` is a literal before its value.
 #[derive(Clone, Debug)]
 pub struct FormatPart {
   pub value: Expr,

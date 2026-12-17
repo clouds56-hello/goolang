@@ -1,6 +1,6 @@
 # RFC 0109 · Expression labels in interpolation
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Interpolation](0022-interpolation.md), [Field formats](0077-field-formats.md), [Uniform calls](0083-uniform-calls.md), [ASCII representations](0108-ascii-display.md)
 
@@ -56,6 +56,8 @@ Existing valid fields keep their behavior. Inputs such as `f"{value=}"` previous
 
 Run the guide and a complete example on both targets. Check exact source text, multibyte identifiers, CRLF, nested braces, skipped and returning expressions, every conversion, an empty format, width, precision and numeric presentations. Test constants, module imports, uniform calls and reordered files. Compare diagnostics at their original spans. Stress long adjacent fields, the nesting limit and combined output at the size boundary.
 
-## Open questions
+## Decision and evidence
 
-An option to omit source labels in production builds would change program output. This proposal gives every build the same behavior.
+The [parser](../src/parser.rs) preserves the source slice and supplies `!r` only for a bare label. This approach keeps the usual formatting and control flow on both targets. It also makes the label part of the output in every build. A separate switch to remove labels would change the meaning of the program.
+
+The [turnstile example](../examples/turnstile.goo) and [conformance tests](../tests/conformance/interpolation_labels.rs) cover calculations, constants, field conversions, source whitespace and comments, early exits and size limits. [Diagnostics](../tests/check.rs) retain the original spans. [Module tests](../tests/cli/modules.rs) exercise lexical imports and receiver priority. [Order tests](../tests/order.rs) compare application and test artifacts across declaration orders and explicit prefixes.

@@ -2877,3 +2877,38 @@ fn ascii_constants_and_converted_fields_preserve_artifacts_under_reordering() {
     reversed.sources.reverse();
   }
 }
+
+#[test]
+fn interpolation_labels_preserve_artifacts_under_reordering_and_explicit_prefixes() {
+  let build = |reverse: bool, labelled: bool| {
+    let mut code = [
+      r#"const CITY: str = f"{station::NAME=!a}";"#,
+      r#"fn line(x: str) -> str { f"{x=}|{x=:}|{x.len() = :04d}" }"#,
+      r#"fn main() { println(CITY, line(station::NAME)); }"#,
+      r#"#[test] fn escaped() { assert(line("a") == "x=\"a\"|x=a|x.len() = 0001"); }"#,
+    ];
+    if reverse {
+      code.reverse();
+    }
+    let mut source = code.join("\n");
+    if !labelled {
+      source = source
+        .replace("{station::NAME=!a}", "station::NAME={station::NAME!a}")
+        .replace("{x=}", "x={x!r}");
+    }
+    let mut p = Package::single(source);
+    p.sources.push(Source {
+      path: "station.goo".into(),
+      text: r#"const NAME: str = "海";"#.into(),
+    });
+    p
+  };
+  let baseline = artifacts(&build(false, true), &["escaped"]);
+  for labelled in [false, true] {
+    let mut p = build(true, labelled);
+    for _ in 0..2 {
+      assert!(artifacts(&p, &["escaped"]) == baseline);
+      p.sources.reverse();
+    }
+  }
+}

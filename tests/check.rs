@@ -706,6 +706,18 @@ fn interpolation_reports_the_original_field_location() {
     (r#"f"{1+}""#, "expected an expression", "}"),
     (r#"f"hello {f"内側 {missing}"}""#, "unknown name", "missing"),
     (r#"f"{x!}""#, "unsupported interpolation conversion", "}"),
+    (
+      r#"f"{=}""#,
+      "expected an expression in an interpolation",
+      "=",
+    ),
+    (r#"f"{1 = 2}""#, "after an interpolation label", "2"),
+    (r#"f"{s = =}""#, "after an interpolation label", "="),
+    (r#"f"{p!r=}""#, "before the interpolation conversion", "="),
+    (r#"f"{2=!z}""#, "unsupported interpolation conversion", "z"),
+    (r#"f"{3=!a:04x}""#, "text requires the `s` format", ":04x"),
+    (r#"f"{f"海 {missing=}"}""#, "unknown name", "missing"),
+    (r#"f"{p=}""#, "cannot display () => i32", "p"),
     (r#"f"{1 2}""#, "expected `}`", "2"),
     (r#"f"{p}""#, "cannot display () => i32", "p"),
     (r#"f"prefix {12+foo()}""#, "unknown function", "foo"),
@@ -7002,4 +7014,34 @@ fn ascii_checks_call_shapes_and_limits_before_precision() {
     );
   }
   check(r#"const OK: bool = true || ascii("🌙" * 1677722) == "";"#);
+}
+
+#[test]
+fn interpolation_labels_check_dependencies_skipped_formats_and_utf8_budgets() {
+  for (source, expected) in [
+    (
+      r#"const A: str = f"{B=}"; const B: str = f"{A=!s}";"#,
+      "constant cycle",
+    ),
+    (
+      r#"const BAD: bool = true || f"{1=!s:d}" == "";"#,
+      "text requires",
+    ),
+    (
+      r#"const BAD: str = f"{"🌙" * 4194303}{"a"=!s}";"#,
+      "interpolated constant exceeds 16 MiB",
+    ),
+  ] {
+    let package = Package::single(source);
+    let err = package.check().unwrap_err();
+    assert!(err.message.contains(expected), "{}", package.render(&err));
+  }
+  check(r#"const OK: str = f"{"🌙" * 4194303}{""=!s}x";"#);
+  let nested = format!(
+    "fn f() {{ {}42{} }}",
+    "f\"{".repeat(1000),
+    "=!s}\"".repeat(1000)
+  );
+  let err = Package::single(nested).check().unwrap_err();
+  assert!(err.message.contains("nesting"), "{}", err.message);
 }

@@ -204,6 +204,22 @@ A plain field or a field with `!s` displays its value like `str`. Add `!r` for a
 
 Fields run once in order. An early exit skips the remaining fields. A scalar constant can interpolate other constants, including ones declared later. Each result can contain up to 16 MiB of UTF-8 text. [RFC 0022](../rfcs/0022-interpolation.md) describes how fields are evaluated.
 
+### Expression labels
+
+Put `=` after a field expression to show its spelling and value together. For `let fares = [3, 5, 7];`, `f"{fares.sum()=}"` gives `fares.sum()=15`. The call runs once. The [turnstile example](../examples/turnstile.goo) uses this form to trace passenger counts at each stop.
+
+A labelled value uses `!r` by default. Add a conversion or a format to choose how to display it. With `let name = "café";` the fields below print the following text.
+
+| Interpolation | Printed result |
+| --- | --- |
+| `f"{name=}"` | `name="café"` |
+| `f"{name = !s}"` | `name = café` |
+| `f"{name=!a}"` | `name="caf\xe9"` |
+| `f"{name=:}"` | `name=café` |
+| `f"{name.len() = :04d}"` | `name.len() = 0004` |
+
+Width and precision apply to the value alone. The label keeps the exact source spelling, including whitespace, comments and string literals. Keep sensitive text out of fields you log. A single `=` ends the expression. To display a comparison, use `f"{fares.len() == 3=}"`. See [RFC 0109](../rfcs/0109-interpolation-labels.md).
+
 ### Field formats
 
 Put a colon after a field expression to choose a presentation and a minimum width.

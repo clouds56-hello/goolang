@@ -628,6 +628,9 @@ mod search_patterns;
 #[path = "conformance/interpolation.rs"]
 mod interpolation;
 
+#[path = "conformance/interpolation_labels.rs"]
+mod interpolation_labels;
+
 #[path = "conformance/comprehensions.rs"]
 mod comprehensions;
 

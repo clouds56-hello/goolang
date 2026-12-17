@@ -1896,3 +1896,62 @@ sibling Card { text: "caf\xe9" } "caf\xe9"
     "expected a scalar constant expression",
   );
 }
+
+#[test]
+fn interpolation_labels_keep_file_paths_and_receiver_priority() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"fares\"");
+  write(
+    root,
+    "src/station.goo",
+    r#"
+    struct Row { fare: i32 }
+
+    impl Row {
+      fn sum(self) -> i32 { self.fare }
+    }
+
+    fn sum(row: Row) -> i32 { 10 + row.fare }
+    fn count(items: [i32]) -> i32 { items.len() }
+    fn report(row: Row) -> str { f"{row.fare=}" }
+
+    const CITY: str = "東京";
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    const HEAD: str = f"{station::CITY=!a}";
+
+    fn main() {
+      let row = Row { fare: 4 };
+      println(HEAD);
+      println(f"{row.sum()=} {sum(row)=} {station::sum(row)=}");
+      println(f"{[1, 2].sum()=} {station::report(row)=}");
+      {
+        println(f"{[1, 2].sum()=} {sum(row)=}");
+        use station::count as sum;
+      }
+    }
+
+    use station::Row;
+    "#,
+  );
+  both(
+    root,
+    ".",
+    r#"station::CITY="\u6771\u4eac"
+row.sum()=4 sum(row)=4 station::sum(row)=14
+[1, 2].sum()=3 station::report(row)="row.fare=4"
+[1, 2].sum()=2 sum(row)=4
+"#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"fn main() { let row = station::Row { fare: 4 }; println(f"{row.report()=}"); }"#,
+  );
+  fails(root, &["check", "."], "no method or function in scope");
+}
