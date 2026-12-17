@@ -63,6 +63,8 @@ pub(super) struct Preview<'b, 'p, 'a> {
   builder: &'b Builder<'p, 'a>,
   remaining: usize,
   checking_receiver: bool,
+  // Only a byte operand permits a default integer width.
+  default_integer: bool,
   // A later constructor field supplies an argument missing from an earlier field.
   shared: bool,
 }
@@ -161,7 +163,25 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       builder,
       remaining: EVIDENCE_LIMIT,
       checking_receiver: false,
+      default_integer: false,
       shared: false,
+    }
+  }
+
+  // A computed call can return either integer width. When no width
+  // can be established, try the previous i32 default for missing
+  // results along this path. Both reads share the preview budget.
+  pub(super) fn byte_hint(mut self, expr: &Expr) -> Option<&'static Ty> {
+    let locals = Scope::new();
+    let mut ty = self.receiver_in(expr, Some(&locals));
+    if ty.is_none() || ty == Some(Ty::Never) {
+      self.default_integer = true;
+      ty = self.receiver_in(expr, Some(&locals)).or(ty);
+    }
+    match ty {
+      Some(Ty::Int) => Some(&Ty::Int),
+      Some(Ty::I32 | Ty::Never) => Some(&Ty::I32),
+      _ => None,
     }
   }
 
@@ -492,7 +512,14 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       }
       E::Record(path, fields, base) => self.record(path, fields, base.as_deref(), locals)?,
       E::Variant(path, name) => self.qualified(path, name, &[], None, locals)?,
-      E::Call(..) | E::NamedCall(..) => self.call(expr.value.call_site()?, locals)?,
+      E::Call(..) | E::NamedCall(..) => {
+        let result = self.call(expr.value.call_site()?, locals)?;
+        if self.default_integer && result == Ty::Never {
+          Ty::I32
+        } else {
+          result
+        }
+      }
       _ => return None,
     };
     self.charge(&ty)?;

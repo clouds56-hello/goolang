@@ -45,8 +45,10 @@ impl Builder<'_, '_> {
     if value.ty == Ty::Never {
       if replace {
         self.expr(&rest[0], Some(&Ty::I32))?;
+        self.byte_operand(item.expr)?;
+      } else {
+        item.read(self, None)?;
       }
-      item.read(self, replace.then_some(&Ty::I32))?;
       return Ok(value);
     }
     if replace {
@@ -79,12 +81,11 @@ impl Builder<'_, '_> {
   }
 
   fn append_item(&mut self, value: Value, item: Argument<'_>, span: Span) -> Result<Value> {
-    let elem = match &value.ty {
-      Ty::List(elem) => elem.as_ref(),
-      Ty::ByteArray => &Ty::I32,
+    let extra = match &value.ty {
+      Ty::List(elem) => item.read(self, Some(elem))?,
+      Ty::ByteArray => self.byte_operand(item.expr)?,
       ty => return Err(span.error(format!("append requires a list or bytearray, found {ty}"))),
     };
-    let extra = item.read(self, Some(elem))?;
     if extra.ty == Ty::Never {
       // No append will run. Keep its established result type for other
       // branches, e.g. if flag { [1n].append({ return; }) } else { [2] }.

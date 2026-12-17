@@ -200,48 +200,17 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn build_buffer(&mut self, source: Value, array: bool, span: Span) -> Result<Value> {
-    let bytes = match &source.ty {
+    let data = match &source.ty {
+      Ty::Never => return Ok(source),
       Ty::Bytes => source,
+      Ty::ByteArray if array => source,
       Ty::ByteArray | Ty::MemoryView => self.freeze(source),
-      Ty::List(_) | Ty::Range | Ty::Set(..) => {
-        if source.ty == Ty::Range {
-          // A nonzero step produces distinct values. At most 256 can be
-          // bytes. Reject impossible inputs before materializing a list.
-          let len = self.op(Op::Length(source.reg));
-          let limit = self.op(Op::Int(256));
-          let too_long = self.op(Op::Binary(Binary::Gt, len, limit));
-          self.emit(Inst::If(
-            too_long,
-            vec![Inst::Trap("range contains values outside the byte range")],
-            vec![],
-          ));
-        }
-        let xs = self.collect_list(source, span)?;
-        let Ty::List(elem) = xs.ty.clone() else {
-          unreachable!()
-        };
-        let items = match *elem {
-          Ty::I32 => xs.reg,
-          Ty::Int => {
-            let len = self.op(Op::Length(xs.reg));
-            let dest = self.op(Op::ListWithCapacity(len));
-            self.for_elements(&xs, Ty::Int, len, |b, x| {
-              let byte = b.primitive(Operation::ToI32, x, None, span)?;
-              b.emit(Inst::Push(dest, byte.reg));
-              Ok(())
-            })?;
-            dest
-          }
-          _ => return Err(span.error("bytes requires integer elements")),
-        };
-        self.value(Ty::Bytes, Op::BytesFromList(items))
-      }
       _ => self.primitive(Operation::ToBytes, source, None, span)?,
     };
     Ok(if array {
-      self.value(Ty::ByteArray, Op::Sequence(Seq::Array, vec![bytes.reg]))
+      self.value(Ty::ByteArray, Op::Sequence(Seq::Array, vec![data.reg]))
     } else {
-      bytes
+      data
     })
   }
 }

@@ -1,0 +1,30 @@
+use address::dotted;
+
+fn main() {
+  let subnet = address::network("192.0.2");
+  // A Subnet has its own dotted method. A byte array uses the import.
+  println(dotted(subnet));
+  for last in [1n, 42, 254] {
+    let host = subnet.address(last);
+    println(host.dotted(), int::from_bytes(host));
+  }
+}
+
+#[test]
+fn both_call_forms_choose_the_same_formatter() {
+  let subnet = address::network("198.51.100");
+  assert(subnet.dotted() == "198.51.100.0/24");
+  assert(dotted(subnet) == subnet.dotted());
+  let host = subnet.address(42);
+  assert(host.dotted() == "198.51.100.42");
+  assert(dotted(host) == host.dotted());
+}
+
+#[test]
+fn saved_views_keep_the_original_address() {
+  let mut host = address::network("203.0.113").address(7);
+  let original = host.memoryview();
+  host[3] = int("12");
+  assert(host.dotted() == "203.0.113.12");
+  assert(original.hex() == "cb007107");
+}

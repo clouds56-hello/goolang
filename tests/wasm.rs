@@ -4063,3 +4063,80 @@ fn extend_copies_prefixes_in_bulk_and_roots_new_rows_across_collections() {
     );
   }
 }
+
+#[test]
+fn checked_octets_use_direct_buffers_and_keep_views_alive_on_wasm() {
+  let module = binary(include_str!("fixtures/checked_octets.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const memory = () => Buffer.from(e.memory.buffer)
+      const get = p => memory().readUInt32LE(p)
+      const bytes = p => Array.from(memory().subarray(p+4, p+4+get(p)))
+      const input = (...values) => {
+        const p = e.goo_alloc(4 * values.length)
+        new Int32Array(e.memory.buffer, p, values.length).set(values)
+        return p
+      }
+      const list = (...values) => input(values.length, ...values)
+      const integer = n => input(2, n)
+      const raw = [0, 65, 128, 255]
+      const xs = list(...raw)
+      const ys = list(...raw.map(integer))
+      const mutable = e.edit(xs)
+      const fixed = e.pack(xs)
+      const copy = e.duplicate(mutable)
+      const immutable = e.fixed(mutable)
+      const wide = e.wide(ys)
+      const swap = e.swap(ys)
+      const saved = e.save(ys, integer(71))
+      memory()[xs+4] = memory()[mutable+4] = memory()[get(ys+4)+4] = 99
+      e.goo_collect()
+      for (const p of [fixed, copy, immutable, wide]) assert.deepEqual(bytes(p), raw)
+      assert.deepEqual(bytes(swap), [255, 128, 65, 0])
+      for (const p of [fixed, mutable, copy, immutable, wide, swap]) e.goo_release(p)
+      const result = e.load(saved)
+      e.goo_release(saved)
+      e.goo_collect()
+      const data = get(result)
+      const view = get(result+4)
+      const old = get(view+4)
+      assert.notEqual(data, old)
+      assert.deepEqual(bytes(data), [71, 65, 128, 255])
+      assert.deepEqual(bytes(old), raw)
+      assert.deepEqual(bytes(get(result+8)), [255, 128, 65, 71])
+      const rev = e.window(view, 2)
+      assert.deepEqual(bytes(rev), [128, 0])
+      e.goo_release(result)
+      e.goo_release(rev)
+      e.goo_collect()
+      assert.equal(e.goo_live(), 0)
+      const entries = list(input(integer(1), 65), input(integer(0), 66), input(integer(255), 67))
+      assert.deepEqual(bytes(e.labels(entries)), [1, 0, 255])
+      assert.deepEqual(bytes(e.signs(entries)), [1, 0, 255])
+      assert.deepEqual(bytes(e.row(entries)), [67, 66, 65])
+      const all = e.compact(input(256, 0, 256, 1))
+      assert.deepEqual(bytes(all), Array.from({length: 256}, (_, i) => 255-i))
+      const huge = input(2147483647, 0, 2147483647, 1)
+      assert.deepEqual(bytes(e.end(huge, 3)), [2, 1, 0])
+      const size = e.memory.buffer.byteLength
+      assert.throws(() => e.compact(huge), WebAssembly.RuntimeError)
+      assert.equal(e.memory.buffer.byteLength, size)
+      e.goo_reset()
+      for (const bad of [-1, 256]) {
+        const invalid = integer(bad)
+        assert.throws(() => e.wide(list(invalid)), WebAssembly.RuntimeError)
+        e.goo_reset()
+      }
+      const large = input(5, 65, 1)
+      assert.throws(() => e.change(input(1, 65), 0, large), WebAssembly.RuntimeError)
+      e.goo_reset()
+      "#,
+    );
+  }
+}

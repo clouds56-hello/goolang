@@ -6021,7 +6021,10 @@ fn append_context_preserves_stored_values_arity_and_type_errors() {
       "expected bytearray, found bytes",
     ),
     (r#"b"x".memoryview().append(2);"#, "found memoryview"),
-    (r#"b"g".append(3n);"#, "expected i32, found int"),
+    (
+      r#"b"g".append(false);"#,
+      "expected i32 or int for a byte, found bool",
+    ),
     (r#"b"g".with_byte("a", 127);"#, "expected i32, found str"),
     ("[1].append(false);", "expected i32, found bool"),
     (
@@ -6108,8 +6111,7 @@ fn extend_checks_receiver_item_type_arity_and_lexical_bindings() {
   }
 }
 
-#[test]
-fn extend_allocates_the_result_once_and_uses_direct_row_inputs() {
+fn assert_sequence_ops(source: &str, expected: &[(&str, &[&'static str])]) {
   use goolang::ir::{Inst, Op};
 
   fn inspect(code: &[Inst], ops: &mut Vec<&'static str>) {
@@ -6119,7 +6121,11 @@ fn extend_allocates_the_result_once_and_uses_direct_row_inputs() {
         Inst::Set(_, Op::ListWithPrefix(..)) => ops.push("copy list"),
         Inst::Set(_, Op::ArrayWithPrefix(..)) => ops.push("copy array"),
         Inst::Set(_, Op::ConcatView(..)) => ops.push("view"),
-        Inst::Set(_, Op::GrowList(..) | Op::BytesFromList(_)) => panic!("unexpected temporary"),
+        Inst::Set(_, Op::GrowList(..)) => panic!("unexpected temporary"),
+        Inst::Set(_, Op::BytesFromList(_)) => ops.push("bytes from list"),
+        Inst::Set(_, Op::ArrayFromList(_)) => ops.push("array from list"),
+        Inst::Set(_, Op::FinishBytes(_)) => ops.push("finish"),
+        Inst::Trap("range contains values outside the byte range") => ops.push("limit"),
         Inst::PushByte(..) => ops.push("byte"),
         Inst::Push(..) => ops.push("item"),
         Inst::If(_, yes, no) => {
@@ -6135,22 +6141,114 @@ fn extend_allocates_the_result_once_and_uses_direct_row_inputs() {
     }
   }
 
-  let program = check(include_str!("fixtures/extend.goo"));
-  for (name, expected) in [
-    ("steps", &["copy list", "loop", "item"][..]),
-    ("letters", &["copy list", "loop", "item"]),
-    ("points", &["copy list", "loop", "item"]),
-    ("take_both", &["list", "loop", "item", "loop", "item"]),
-    ("bytes_in", &["copy array", "loop", "byte"]),
-    ("wide_in", &["copy array", "loop", "byte"]),
-    ("view_in", &["view"]),
-    ("byte_out", &["copy list", "loop", "item"]),
-    ("add_item", &["copy list", "item"]),
-    ("add_byte", &["copy array", "byte"]),
-  ] {
+  let program = check(source);
+  for &(name, expected) in expected {
     let f = program.functions.iter().find(|f| f.name == name).unwrap();
     let mut ops = Vec::new();
     inspect(&f.body, &mut ops);
     assert_eq!(ops, expected, "{name}");
   }
+}
+
+#[test]
+fn extend_allocates_the_result_once_and_uses_direct_row_inputs() {
+  assert_sequence_ops(
+    include_str!("fixtures/extend.goo"),
+    &[
+      ("steps", &["copy list", "loop", "item"]),
+      ("letters", &["copy list", "loop", "item"]),
+      ("points", &["copy list", "loop", "item"]),
+      ("take_both", &["list", "loop", "item", "loop", "item"]),
+      ("bytes_in", &["copy array", "loop", "byte"]),
+      ("wide_in", &["copy array", "loop", "byte"]),
+      ("view_in", &["view"]),
+      ("byte_out", &["copy list", "loop", "item"]),
+      ("add_item", &["copy list", "item"]),
+      ("add_byte", &["copy array", "byte"]),
+    ],
+  );
+}
+
+#[test]
+fn checked_octets_accept_both_widths_only_at_byte_values() {
+  for (body, message) in [
+    (
+      r#"b"a".with_byte(0, "b");"#,
+      "expected i32 or int for a byte",
+    ),
+    (
+      r#"let mut data: bytearray = b"a"; data[0] = 3.5;"#,
+      "found float",
+    ),
+    (
+      r#"let n: int | i32 = 2; b"a".append(n);"#,
+      "found i32 | int",
+    ),
+    (r#"b"a".with_byte(0n, 66n);"#, "expected i32, found int"),
+    (
+      r#"let mut a: bytearray = b"a"; a[0] += 1n;"#,
+      "expected i32, found int",
+    ),
+    ("[1].append(2n);", "expected i32, found int"),
+    (
+      r#"let x = b"g"; x.append(1n);"#,
+      "expected bytearray, found bytes",
+    ),
+    ("dict().bytes();", "cannot infer the type of empty dict()"),
+    ("bytes(range(3).enumerate());", "found (i32, i32)"),
+    (
+      "bytearray({1: false}.values());",
+      "bytearray requires integer elements, found bool",
+    ),
+    (
+      "int::from_bytes({true: 1});",
+      "int::from_bytes requires integer elements, found bool",
+    ),
+    ("bytes(1, 2);", "bytes takes zero or one argument"),
+    (
+      "bytes(data: []);",
+      "named arguments require a declared function",
+    ),
+    (
+      "let bytes = (xs: [bool]) => xs.len(); [1n].bytes();",
+      "expected bool, found int",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+
+  for (expr, hint) in [
+    (r#"bytearray("abc")"#, "text.encode()"),
+    (r#"bytes({"n": 65})"#, "data.values()"),
+    (r#"int::from_bytes({"n": 65})"#, "data.values()"),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {expr}; }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.help.as_deref().is_some_and(|s| s.contains(hint)),
+      "{err:?}"
+    );
+  }
+}
+
+#[test]
+fn checked_octets_reject_impossible_ranges_before_collecting_rows() {
+  assert_sequence_ops(
+    include_str!("fixtures/checked_octets.goo"),
+    &[
+      ("pack", &["bytes from list"]),
+      ("edit", &["array from list"]),
+      ("wide", &["copy array", "loop", "byte", "finish"]),
+      ("swap", &["copy array", "loop", "byte"]),
+      (
+        "compact",
+        &["limit", "copy array", "loop", "byte", "finish"],
+      ),
+      ("end", &["limit", "copy array", "loop", "byte"]),
+      ("window", &["copy array", "loop", "byte"]),
+      ("labels", &["copy array", "loop", "byte", "finish"]),
+      ("signs", &["copy array", "loop", "byte"]),
+      ("row", &["copy array", "loop", "byte"]),
+    ],
+  );
 }

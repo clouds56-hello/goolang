@@ -268,6 +268,9 @@ impl Builder<'_, '_> {
         .set_predicate(call, relation, expected)
         .map(Input::Value);
     }
+    if matches!(name.value.as_str(), "bytes" | "bytearray") {
+      return self.buffer_call(call, expected).map(Input::Value);
+    }
     if matches!(name.value.as_str(), "append" | "extend" | "with_byte") {
       return self.sequence_update(call, expected).map(Input::Value);
     }
@@ -286,10 +289,8 @@ impl Builder<'_, '_> {
       // A constructor can supply context to the whole input, even a
       // nested call or block. Only evaluate it separately if a receiver
       // method or callable field could take priority.
-      if matches!(
-        name.value.as_str(),
-        "list" | "dict" | "set" | "frozenset" | "bytes" | "bytearray"
-      ) && !self.may_have_member(first, name, Lookup::Prelude, prefix.is_some())
+      if matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset")
+        && !self.may_have_member(first, name, Lookup::Prelude, prefix.is_some())
       {
         if !rest.is_empty() {
           return Err(span.error(format!("{} takes zero or one argument", name.value)));

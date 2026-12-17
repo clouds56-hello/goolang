@@ -807,3 +807,6 @@ mod append_context;
 
 #[path = "conformance/extend.rs"]
 mod extend;
+
+#[path = "conformance/checked_octets.rs"]
+mod checked_octets;

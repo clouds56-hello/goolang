@@ -51,7 +51,11 @@ impl Preview<'_, '_, '_> {
             locals.extend(self.visible_bindings(Some(ty.clone()), pattern, false)?);
           }
         }
-        self.expr(body, Some(&locals))
+        let result = self.expr(body, Some(&locals));
+        if self.default_integer && result.as_ref().is_none_or(hole) {
+          return self.return_width(body, Some(&locals)).or(result);
+        }
+        result
       }
       E::Block(block) => self.block_result(block, scope, &result),
       E::Loop(head, block) => Some(self.loop_values(head, block, scope, result)?.0),

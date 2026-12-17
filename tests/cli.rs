@@ -110,6 +110,11 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "subnet",
+    "192.0.2.0/24\n192.0.2.1 3221225985\n192.0.2.42 3221226026\n192.0.2.254 3221226238\n",
+  );
+  both(
+    &root,
     "graymap.goo",
     "P5\n6 2\n255\n00 33 66 99 cc ff\nff cc 99 66 33 00\n",
   );
@@ -619,6 +624,7 @@ fn library_and_rfc_tests() {
     ("routes.goo", 2),
     ("sampling.goo", 3),
     ("sensor.goo", 2),
+    ("subnet", 3),
     ("seats.goo", 2),
     ("sequences.goo", 3),
     ("settings.goo", 2),
@@ -709,6 +715,7 @@ fn readme_and_language_guide_examples() {
     "02 01 513\n85 ff -123\n10 2\n",
     "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",
     "good Good food\n",
+    "AB OK\n16706 20299\n03020100 ff\n",
     "[goo] [Goo]\n+---- Name goo\n",
     "00-0102-03ff 0001-0203-ff\nGoo 47 6f 6f\n",
     "[\"tower_2\", \"茶\", \"é\", \"class\"]\ntrue\n",

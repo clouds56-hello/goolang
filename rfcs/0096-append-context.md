@@ -55,6 +55,8 @@ Run the guide on Wasm and CPython. Compare implicit receivers with explicit cons
 
 ## Follow-up
 
+[RFC 0098](0098-checked-octets.md) also permits an `int` byte for `append` and `with_byte`. The index remains an `i32`.
+
 [RFC 0097](0097-extend.md) adds `extend` for every element of a typed iterable. A single `append` always adds exactly one element.
 
 ## Decision and evidence

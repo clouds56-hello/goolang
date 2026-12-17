@@ -48,6 +48,8 @@ The language's existing value semantics make an indexed update cost a copy. A vi
 
 ## Compatibility
 
+[RFC 0098](0098-checked-octets.md) accepts both integer widths for byte values and supports dictionary keys and direct row inputs in buffer constructors.
+
 [RFC 0094](0094-binary-operators.md) extends byte-array literal context through concatenation and repetition and permits a byte view on the right of `+` and `+=`.
 
 [RFC 0080](0080-indexed-updates.md) extends indexed writes with compound operators and covers lists and dictionaries. [RFC 0084](0084-slice-assignment.md) adds slice assignment to lists and byte arrays.

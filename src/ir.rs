@@ -67,6 +67,10 @@ pub enum Op {
   ModularPower(goo_runtime::ModularPower, [Reg; 3]),
   ByteIndex(Reg, Reg),
   BytesFromList(Reg),
+  /// Copy an i32 list directly into a new byte array, checking each item.
+  ArrayFromList(Reg),
+  /// Finalize private byte storage. No writes may follow this operation.
+  FinishBytes(Reg),
   Keyed(goo_runtime::Table, goo_runtime::Access, Reg, Option<Reg>),
   Entries(goo_runtime::Collection, Reg),
   /// Optional parallel keys have already been evaluated in input order.

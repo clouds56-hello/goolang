@@ -1,0 +1,33 @@
+// A /24 uses its first three octets to identify the network.
+struct Subnet { prefix: bytearray }
+
+fn network(text: str) -> Subnet {
+  let parts = text.split(".");
+  assert(parts.len() == 3);
+  Subnet { prefix: parts.map(part => int(part)).bytearray() }
+}
+
+impl Subnet {
+  fn address(self, last: int) -> bytearray {
+    self.prefix.append(last)
+  }
+
+  fn dotted(self) -> str {
+    self.address(0).dotted() + "/24"
+  }
+}
+
+fn dotted(octets: bytearray) -> str {
+  ".".join(octets.map(n => str(n)))
+}
+
+#[test]
+fn addresses_keep_the_same_prefix() {
+  let subnet = network("192.0.2");
+  let first = subnet.address(1);
+  let last = subnet.address(254);
+  assert(first[..3] == last[..3]);
+  assert(first.hex() == "c0000201");
+  assert(last.hex() == "c00002fe");
+  assert(subnet.prefix.len() == 3);
+}

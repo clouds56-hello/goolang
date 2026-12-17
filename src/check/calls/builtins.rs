@@ -68,19 +68,13 @@ impl Builder<'_, '_> {
     if name == "range" {
       return self.range(args, prefix, span);
     }
-    if name == "bytearray" && argc == 0 {
-      let empty = self.literal(Constant::Bytes(vec![]));
-      return self.build_buffer(empty, true, span);
-    }
     if matches!(name, "list" | "dict" | "set" | "frozenset") {
       if argc > 1 {
         return Err(span.error(format!("{name} takes zero or one argument")));
       }
       return self.construct_collection(name, args.first(), prefix, expected, span);
     }
-    if let Some(op) =
-      primitives::builtin(name).or_else(|| (name == "bytearray").then_some(Operation::ToBytes))
-    {
+    if let Some(op) = primitives::builtin(name) {
       return self.scalar_call(name, op, args, prefix, span);
     }
     self.value_call(name, args, prefix, span)
@@ -143,12 +137,7 @@ impl Builder<'_, '_> {
     let mut args = args.iter();
     let a = match prefix {
       Some(value) => value,
-      None => {
-        let arg = args.next().unwrap();
-        let empty = matches!(&arg.value, ExprKind::List(xs) if xs.is_empty());
-        let hint = (op == Operation::ToBytes && empty).then(|| Ty::list(Ty::I32));
-        self.expr(arg, hint.as_ref())?
-      }
+      None => self.expr(args.next().unwrap(), None)?,
     };
     if op == Operation::Round {
       return self.round_value(a, args.next(), span);
@@ -188,9 +177,6 @@ impl Builder<'_, '_> {
   }
 
   fn unary_builtin(&mut self, name: &str, op: Operation, a: Value, span: Span) -> Result<Value> {
-    if op == Operation::ToBytes {
-      return self.build_buffer(a, name == "bytearray", span);
-    }
     if op == Operation::IsInteger {
       return match a.ty {
         Ty::Never => Ok(a),

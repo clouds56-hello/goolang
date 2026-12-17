@@ -263,7 +263,7 @@ impl Codegen<'_> {
         }
         w.call(helpers[&helper]);
       }
-      Op::BytesFromList(list) => {
+      Op::BytesFromList(list) | Op::ArrayFromList(list) => {
         w.local_get(*list).call(helpers[&Helper::Bytes]);
       }
       Op::ByteIndex(data, i) => {
@@ -279,7 +279,9 @@ impl Codegen<'_> {
           .i32_add()
           .i32_load8_u(MemArg { offset: 4, ..BYTE });
       }
-      Op::Copy(r) | Op::Entries(_, r) => {
+      // A freshly built array already has the byte string layout.
+      // Freezing an existing array still copies it for host isolation.
+      Op::Copy(r) | Op::FinishBytes(r) | Op::Entries(_, r) => {
         w.local_get(*r);
       }
       Op::Unary(Unary::Neg, r) => {

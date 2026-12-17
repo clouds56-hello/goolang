@@ -51,6 +51,8 @@ An implicit host byte order would make a file depend on the machine that wrote i
 
 ## Compatibility
 
+[RFC 0098](0098-checked-octets.md) extends `int::from_bytes` to dictionary keys and shares traversal with byte constructors. Order and sign arguments still run before the selected octets are checked.
+
 The [hexadecimal decoder](0059-hexadecimal.md) reads character pairs. This decoder reads the input octets directly. Existing integer constructors keep their decimal conversions. User functions, variants, fields and declared methods retain their lookup priority. An older CPython can produce an empty result when asked to write signed `-1` in zero bytes. Reject that lossy case on every target.
 
 ## Verification

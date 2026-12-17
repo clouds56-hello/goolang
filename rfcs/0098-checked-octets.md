@@ -1,6 +1,6 @@
 # RFC 0098 · Checked integer inputs for bytes
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Ranges and buffers](0011-ranges-and-buffers.md), [Scalar limits](0012-scalar-expansion.md), [Byte literals](0014-contextual-byte-literals.md), [Integer bytes](0060-integer-bytes.md), [Indexed updates](0080-indexed-updates.md), [Uniform calls](0083-uniform-calls.md), [Appending one element](0096-append-context.md), [Extending a sequence](0097-extend.md)
 
@@ -35,6 +35,7 @@ A byte is an integer from `0` through `255`. Writing `word[0] = 256n;` fails at 
 ## Rules
 
 - The prelude accepts an `i32` or `int` value in `data.append(value)` and `data.with_byte(index, value)` on a `bytearray`. The same rule applies to the ordinary call forms and to `data[index] = value;`. Check each byte without wrapping or truncation, including values outside the range of `i32`. A read still produces `i32`.
+- Use the width of the supplied value. When a generic result needs context, keep the existing `i32` default unless the expression supplies an `int` result. Follow the block's actual bindings, including results of overloaded calls. A callback with an explicit integer return can supply the width of a missing result. Keep the usual source order and type checks on all branches.
 - Preserve the existing type of an index, `i32`. Compound assignment computes a new element with the existing operator rules and still requires an `i32` result. Other destinations such as a list of `i32` retain their own element type.
 - `bytes(data)`, `bytearray(data)` and `int::from_bytes(data, ...)` accept any supported iterable of `i32` or `int`. Use the visible order of the input. This includes dictionary keys in insertion order, values from an explicit `values()` projection, sets in sorted order and the selected rows of a range or reversed window. Check only the selected values. An empty input contributes no bytes. Supply `i32` for an otherwise untyped empty list or set of bytes. Independent type parameters, such as the value type of an empty dictionary, still need evidence.
 - Keep existing zero-argument constructors, buffer and view conversions and byte counts. In `bytes(n)` and `bytearray(n)` a single integer is a length. Use `bytes([n])` for a single byte or `n.to_bytes(width)` for its binary representation. `int::from_bytes` still requires a buffer or iterable and keeps its byte order and sign rules.
@@ -53,3 +54,11 @@ Existing successful source programs keep their results. Some previous type error
 ## Verification
 
 Run the guide and a practical example on Wasm and all supported Python versions. Check both integer widths, all octets, huge values of either sign, short and oversized range windows, empty collections, integer keys, projections, views, sign and byte order. Test errors, early exits, effects, scope and order of declarations. Inspect emitted operations for unwanted list materialization, verify GC and caller snapshots with host inputs, and compare results to an independent model.
+
+## Decision and evidence
+
+The [constructors](../src/check/calls/buffers.rs) use the same checks as [byte extension](../src/check/calls/extend.rs). The [type preview](../src/check/related.rs) can use the original `i32` default for missing generic results. Always passing that type hid computed `int` values inside blocks. Removing it entirely broke expressions such as `first_item([])` in a branch that would have received a result type from the byte write. The final checker follows block bindings and callback returns, and tries the default within its normal work limit.
+
+Rust clients matching every [IR operation](../src/ir.rs) should handle `Op::ArrayFromList` for a direct conversion from a list of `i32` and `Op::FinishBytes` for a newly filled array that becomes a byte string. Wasm reuses that private storage. Both targets copy a host array converted to `bytes`.
+
+Run [the subnet package](../examples/subnet/src/main.goo) to try the syntax. [Execution tests](../tests/conformance/checked_octets.rs) check the guide, visible rows, order, bounds, callbacks and saved values. [Compiler tests](../tests/check.rs) inspect the range check and allocations. [Package](../tests/cli/modules.rs) and [order tests](../tests/order.rs) exercise method priority and lexical scope. [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) use the [same exported functions](../tests/fixtures/checked_octets.goo) with host inputs and saved views.

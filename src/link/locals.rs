@@ -37,6 +37,8 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         | Op::Classify(_, _, a)
         | Op::Entries(_, a)
         | Op::BytesFromList(a)
+        | Op::ArrayFromList(a)
+        | Op::FinishBytes(a)
         | Op::Length(a)
         | Op::ListWithCapacity(a)
         | Op::StrLength(a)

@@ -336,8 +336,9 @@ impl Builder {
         self.pair(*a, *b);
         self.asm.op(CompareOp, EQ);
       }
-      Op::BytesFromList(r) => {
-        self.global("$bytes", true);
+      Op::BytesFromList(r) | Op::ArrayFromList(r) | Op::FinishBytes(r) => {
+        let array = matches!(op, Op::ArrayFromList(_));
+        self.global(if array { "$bytearray" } else { "$bytes" }, true);
         self.load(*r);
         self.asm.op(Call, 1);
       }

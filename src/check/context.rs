@@ -16,6 +16,7 @@ pub(super) enum Column {
 pub(super) enum Hint<'a> {
   Value(Option<&'a Ty>),
   Shape(&'a Ty),
+  Octet,
   Callback(&'a [Option<Ty>], Option<&'a Ty>),
   Column(Column, &'a Ty),
 }
@@ -24,7 +25,7 @@ impl<'a> Hint<'a> {
   pub(super) fn known(self) -> Option<&'a Ty> {
     match self {
       Self::Value(ty) => ty,
-      Self::Shape(_) | Self::Callback(..) | Self::Column(..) => None,
+      Self::Octet | Self::Shape(_) | Self::Callback(..) | Self::Column(..) => None,
     }
   }
 

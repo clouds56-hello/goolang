@@ -122,6 +122,8 @@ impl Builder<'_, '_> {
         self.element(&source, elem.clone(), key.reg)
       };
       self.compound(old, op, rhs, span)?
+    } else if source.ty == Ty::ByteArray {
+      self.byte_operand(rhs)?
     } else {
       self.expr(rhs, Some(elem))?
     };

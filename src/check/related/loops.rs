@@ -9,27 +9,33 @@ use super::*;
 type Visit<'v, P> = &'v mut dyn FnMut(&mut P, Option<&Expr>, Option<&Scope<'_>>) -> bool;
 
 #[derive(Clone, Copy)]
-struct Exits<'a> {
-  label: Option<&'a str>,
-  local: bool,
+enum Exits<'a> {
+  Break { label: Option<&'a str>, local: bool },
+  Return,
 }
 
 impl Exits<'_> {
-  fn accepts(self, label: Option<&Ident>) -> bool {
-    match label {
-      Some(name) => self.label == Some(name.value.as_str()),
-      None => self.local,
+  fn accepts(self, name: Option<&Ident>) -> bool {
+    let Self::Break { label, local } = self else {
+      return false;
+    };
+    match name {
+      Some(name) => label == Some(name.value.as_str()),
+      None => local,
     }
   }
 
-  fn nested(self, label: Option<&Ident>) -> Option<Self> {
-    let name = self.label?;
-    if label.is_some_and(|inner| inner.value == name) {
+  fn nested(self, name: Option<&Ident>) -> Option<Self> {
+    let Self::Break { label, .. } = self else {
+      return Some(self);
+    };
+    let label = label?;
+    if name.is_some_and(|inner| inner.value == label) {
       return None;
     }
-    Some(Self {
+    Some(Self::Break {
+      label: Some(label),
       local: false,
-      ..self
     })
   }
 }
@@ -57,6 +63,9 @@ impl Preview<'_, '_, '_> {
       values.push(ty);
       more
     })?;
+    if self.default_integer && values.is_empty() {
+      return Some((Ty::Never, false));
+    }
     self.combine(values, |_, ty| ty)
   }
 
@@ -67,11 +76,26 @@ impl Preview<'_, '_, '_> {
     locals: Option<&Scope<'_>>,
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
-    let target = Exits {
+    let target = Exits::Break {
       label: head.label().map(|name| name.value.as_str()),
       local: true,
     };
     self.exit_block(block, locals, target, visit)
+  }
+
+  // A callback with explicit returns needs its result type before its
+  // body can be checked. An overload at the tail can hide this type.
+  // Visit returns in the same scopes as loop exits, skipping lambdas.
+  pub(super) fn return_width(&mut self, expr: &Expr, scope: Option<&Scope<'_>>) -> Option<Ty> {
+    let mut width = None;
+    self.exit_expr(expr, scope, Exits::Return, &mut |p, value, visible| {
+      width = value.map(|value| match p.expr(value, visible) {
+        Some(Ty::Int) => Ty::Int,
+        _ => Ty::I32,
+      });
+      false
+    })?;
+    width
   }
 
   fn exit_block(
@@ -109,6 +133,9 @@ impl Preview<'_, '_, '_> {
   ) -> Option<bool> {
     use StmtKind as S;
     match statement {
+      S::Return(value) if matches!(target, Exits::Return) => {
+        Some(visit(self, value.as_ref(), scope))
+      }
       S::Break(label, value) => {
         if let Some(e) = value
           && !self.exit_expr(e, scope, target, visit)?

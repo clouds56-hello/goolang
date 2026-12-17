@@ -165,7 +165,7 @@ impl Layout {
           | Op::Text(_, args)
           | Op::Hex(_, args)
           | Op::IntegerBytes(_, args) => Helper::evaluator(args.len()),
-          Op::BytesFromList(_) => Helper::Bytes,
+          Op::BytesFromList(_) | Op::ArrayFromList(_) => Helper::Bytes,
           Op::ListWithCapacity(_) => Helper::List,
           Op::ListWithPrefix(..) => Helper::ListWithPrefix,
           Op::ArrayWithPrefix(..) => Helper::ArrayWithPrefix,

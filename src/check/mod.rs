@@ -369,6 +369,14 @@ impl<'p, 'a> Builder<'p, 'a> {
     };
     let hint = match expected {
       Hint::Value(_) => Hint::Value(literal.or(fields.as_ref())),
+      // Check a block's declarations first. An overloaded initializer
+      // can establish the integer width needed by the tail expression.
+      Hint::Octet if !matches!(expr.value, ExprKind::Block(_)) => {
+        match related::Preview::new(self).byte_hint(expr) {
+          Some(ty) => Hint::Value(Some(ty)),
+          None => Hint::Octet,
+        }
+      }
       partial => partial,
     };
     let value = self.lower_expr(expr, hint, tail)?;

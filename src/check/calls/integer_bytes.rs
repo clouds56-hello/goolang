@@ -23,24 +23,27 @@ impl Builder<'_, '_> {
       )));
     }
     let (input, rest) = args.split_first().unwrap();
-    let empty = matches!(&input.value, ExprKind::List(items) if items.is_empty());
-    let hint = empty.then(|| Ty::list(Ty::I32));
-    let data = self.expr(input, hint.as_ref())?;
+    let data = self.sequence_input(input, None)?;
     let (order, signed) = self.byte_options(rest)?;
-    let (op, reg) = match &data.ty {
-      Ty::Never => return Ok(data),
-      Ty::Bytes | Ty::ByteArray => (IntegerBytes::Read, data.reg),
-      Ty::MemoryView => (IntegerBytes::ReadView, data.reg),
-      Ty::List(_) | Ty::Set(..) | Ty::Range => (
+    let (op, reg) = match data {
+      Input::Value(value) if !Self::octet_source(&value.ty) => match value.ty {
+        Ty::Never => return Ok(value),
+        Ty::Bytes | Ty::ByteArray => (IntegerBytes::Read, value.reg),
+        Ty::MemoryView => (IntegerBytes::ReadView, value.reg),
+        ty => {
+          return Err(input.span.error(format!(
+            "`from_bytes` requires a byte buffer or integer sequence, found {ty}"
+          )));
+        }
+      },
+      // The reader accepts a byte array directly. Check the selected
+      // octets only after evaluating the order and sign arguments.
+      data => (
         IntegerBytes::Read,
-        self.build_buffer(data, false, input.span)?.reg,
+        self
+          .collect_octets(data, "int::from_bytes", input.span)?
+          .reg,
       ),
-      _ => {
-        return Err(input.span.error(format!(
-          "`from_bytes` requires a byte buffer or integer sequence, found {}",
-          data.ty
-        )));
-      }
     };
     Ok(self.value(Ty::Int, Op::IntegerBytes(op, vec![reg, order, signed])))
   }

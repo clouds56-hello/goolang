@@ -44,7 +44,7 @@ impl Builder<'_, '_> {
         self.code.extend(code);
         input
       }
-      None => self.extension_input(other, list_item)?,
+      None => self.sequence_input(other, list_item)?,
     };
     let elem = input.element(other.span)?;
     if *elem == Ty::Never {
@@ -105,7 +105,9 @@ impl Builder<'_, '_> {
     }
   }
 
-  fn extension_input(&mut self, expr: &Expr, list_item: Option<&Ty>) -> Result<Input> {
+  // List consumers can provide a known item type. A byte consumer
+  // accepts either integer width and can default a missing one.
+  pub(super) fn sequence_input(&mut self, expr: &Expr, list_item: Option<&Ty>) -> Result<Input> {
     let shape = related::Preview::new(self).receiver(expr);
     let item = match list_item {
       Some(item) => item,
@@ -160,11 +162,11 @@ impl Builder<'_, '_> {
     Ok(dest)
   }
 
-  fn push_rows(&mut self, dest: &Value, rows: Rows, span: Span) -> Result<()> {
+  pub(super) fn push_rows(&mut self, dest: &Value, rows: Rows, span: Span) -> Result<()> {
     self.for_rows(rows, |b, row| {
       let value = row.into_value(b);
-      let item = if dest.ty == Ty::ByteArray && value.ty == Ty::Int {
-        b.primitive(Operation::ToI32, value, None, span)?
+      let item = if dest.ty == Ty::ByteArray {
+        b.byte_word(value, span)?
       } else {
         value
       };

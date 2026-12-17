@@ -1917,3 +1917,66 @@ fn extend_infers_the_same_types_and_calls_through_aliases_in_every_file_order() 
     }
   }
 }
+
+#[test]
+fn checked_octets_resolve_the_same_declarations_before_and_after_reordering() {
+  let build = |dot: bool, extra: bool| {
+    let call = |name: &str, value: &str| {
+      if dot {
+        format!("({value}).{name}()")
+      } else {
+        format!("{name}({value})")
+      }
+    };
+    let order = call("bytes", "codes");
+    let bytes = call("bytearray", "range(4).reversed()");
+    let typed = call("bytes", "set()");
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(output()); }}
+      #[test] fn first_byte() {{ assert(output() == ("AB", "04020100", 0)); }}
+      fn output() -> (str, str, i32) {{
+        let codes = {{65n: true, 66: false}};
+        let mut data = {bytes};
+        data[0] = {{ let code = read("4"); code }};
+        ({order}.decode(), data.hex(), {typed}.len())
+      }}
+      use parser::read;
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "parser.goo".into(),
+      text: r#"
+        multi fn read(raw: i32) -> i32 { raw }
+        multi fn read(raw: str) -> int { int(raw) }
+      "#
+      .into(),
+    });
+    if extra {
+      pkg.sources.push(Source {
+        path: "noise.goo".into(),
+        text: r#"
+          fn read(raw: str) -> bool { false }
+          struct Frame { bytes: (int) => str }
+          impl Frame {
+            fn read(self) -> int { 7 }
+            fn bytearray(self) -> str { "unused" }
+            fn reversed(self) -> i32 { 8 }
+          }
+        "#
+        .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false, false), &["first_byte"]);
+  for dot in [true, false] {
+    let mut pkg = build(dot, true);
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      for (i, bytes) in artifacts(&pkg, &["first_byte"]).iter().enumerate() {
+        assert!(bytes == &expected[i], "artifact {i}, dot {dot}");
+      }
+    }
+  }
+}

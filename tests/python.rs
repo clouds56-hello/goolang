@@ -2591,3 +2591,57 @@ assert prefix == b"< o>"
 "#,
   );
 }
+
+#[test]
+fn checked_octets_return_native_python_types_and_keep_inputs_independent() {
+  check_import(
+    include_str!("fixtures/checked_octets.goo"),
+    r#"
+import gc
+
+raw = [0, 65, 128, 255]
+a, b = m.pack(raw), m.edit(raw)
+assert type(a) is bytes and type(b) is bytearray and a == b == bytes(raw)
+c, d = m.wide(raw), m.swap(raw)
+assert type(c) is bytes and type(d) is bytearray and c == a == d[::-1]
+saved = m.save(raw, 71)
+raw[1] = 42
+gc.collect()
+array, view, text = m.load(saved)
+assert type(array) is bytearray and type(text) is bytes
+assert type(view) is memoryview and not view.readonly
+assert array == bytes([71, 65, 128, 255]) and text == array[::-1]
+assert view == bytes([0, 65, 128, 255]) == a == b == c
+assert view.obj is not array
+edit = m.change(array, 1, 90)
+copy, original, more = m.duplicate(array), m.fixed(array), m.add_one(array, 0)
+assert type(original) is bytes and type(copy) is bytearray and copy is not array
+array[0] = 9
+assert original == copy and edit == bytes([71, 90, 128, 255])
+assert more == original + b"\0" and original == text[::-1]
+assert m.window(view[1:], 2) == bytes([255, 65])
+assert m.compact(range(256)) == bytes(range(255, -1, -1))
+assert m.end(range(2147483647), 3) == b"\x02\x01\x00"
+items = {1: 65, 0: 66, 255: 67}
+assert m.signs(items) == int.from_bytes(bytes(items), "little", signed=True)
+assert m.labels(items) == bytes(items)
+assert m.row(items) == b"CBA"
+assert m.labels({}) == b"" and m.signs({}) == 0
+for bad in [-1, 256, -2**100, 2**100 + 42]:
+  for call in [
+    lambda: m.add_one(array, bad),
+    lambda: m.change(array, 0, bad),
+    lambda: m.wide([0, bad]),
+    lambda: m.swap([bad]),
+    lambda: m.signs({bad: 1}),
+  ]:
+    try:
+      call()
+    except (OverflowError, ValueError, AssertionError):
+      pass
+    else:
+      raise AssertionError(bad)
+assert array[0] == 9 and original[0] == 71
+"#,
+  );
+}

@@ -196,7 +196,7 @@ fn main() {
 
 `n.to_bytes()` writes one unsigned byte. Supply the width in bytes as an `i32`, followed by the byte order and a signed flag. `"big"` puts the most significant byte first and `"little"` puts it last. The defaults are `"big"` and `false`. Set the flag to `true` to use two's complement. The value must fit exactly within the width. Only zero fits a width of zero. For a nonnegative value, `(n.bit_length() + 7) / 8` gives the minimum unsigned width.
 
-`int::from_bytes(data)` returns an `int` and takes the same optional byte order and signed flag. You can pass a buffer, a view, an integer list, a range or an integer set in its usual iteration order. All elements must be in `0..=255`. An empty input reads as zero. `int(b"42")` parses decimal text and gives `42`. `int::from_bytes(b"42")` reads two bytes and gives `13362`. See [RFC 0060](../rfcs/0060-integer-bytes.md) and the [sensor example](../examples/sensor.goo).
+`int::from_bytes(data)` returns an `int` and takes the same optional byte order and signed flag. Pass a buffer, a view or an [iterable of integers](#integer-inputs-for-bytes) in its usual order. All elements must be in `0..=255`. An empty input reads as zero. `int(b"42")` parses decimal text and gives `42`. `int::from_bytes(b"42")` reads two bytes and gives `13362`. See [RFC 0060](../rfcs/0060-integer-bytes.md) and the [sensor example](../examples/sensor.goo).
 
 ## Text and bytes
 
@@ -247,9 +247,33 @@ fn main() {
 good Good food
 ```
 
-`append(x)` adds a byte at the end. `with_byte(i, x)` replaces an existing byte. Each call returns a new array and takes an `i32` byte in `0..=255`. The view still reads `good` after the index update. If you already have `let raw = b"goo";`, write `raw + b"d"` for `bytes` or `bytearray(raw).append(100)` for an array.
+`append(x)` adds a byte at the end. `with_byte(i, x)` replaces an existing byte. Each call returns a new array. The new byte can be an `i32` or `int` in `0..=255`. The same rule applies to `word[i] = value;`. The index must be an `i32`. The view still reads `good` after the index update. If you already have `let raw = b"goo";`, write `raw + b"d"` for `bytes` or `bytearray(raw).append(100)` for an array.
 
 Like other [uniform calls](language.md#uniform-calls), these use the selected function’s signature. A local `append` can give its argument a different type. See [RFC 0096](../rfcs/0096-append-context.md) and the [packet tests](../examples/sequences.goo).
+
+### Integer inputs for bytes
+
+Use `bytes(values)` for an immutable byte string or `bytearray(values)` for an editable buffer. `int::from_bytes(values)` interprets the same bytes as an integer. All three read an iterable of `i32` or `int` in order. A dictionary yields its keys. Use `.values()` to select the other column.
+
+```rust
+fn main() {
+  let table = {65n: 79n, 66: 75};
+  println(table.bytes().decode(), table.values().bytearray().decode());
+  println(int::from_bytes(table), int::from_bytes(table.values()));
+  let ramp = range(2147483647).take(4).reversed().bytes();
+  println(ramp.hex(), bytes([255n]).hex());
+}
+```
+
+```text
+AB OK
+16706 20299
+03020100 ff
+```
+
+The first two keys are the character codes for `A` and `B`. Their values spell `OK`. The range produces just four selected bytes in reverse order. A value below zero or above 255 fails when read. An empty input produces an empty buffer or the integer zero.
+
+With a single integer, `bytes(3)` creates three zero bytes and `bytes([3])` creates one byte with value 3. Use `n.to_bytes(width)` for a wider number or `text.encode()` for UTF-8. Try the [subnet example](../examples/subnet/src/address.goo) and see [RFC 0098](../rfcs/0098-checked-octets.md).
 
 ### Building a buffer from parts
 

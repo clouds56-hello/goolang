@@ -1253,3 +1253,61 @@ fn extend_resolves_user_methods_and_only_lexical_functions_before_the_prelude() 
     "9 10 10\n[0, 1, 2] good\n12 18 12\n[1, 2, 3] 13\ngogo !!! 14\n",
   );
 }
+
+#[test]
+fn checked_octets_respect_methods_and_imports_only_in_their_lexical_scope() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"ink\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod ink as pen;
+    use ink::Color;
+    fn main() {
+      let color = Color { level: 6 };
+      println(color.bytes(), bytes(color), bytearray(color), pen::raw(color));
+      println(b"a".append(ink::code(1)).decode());
+      {
+        let bytes = pen::price;
+        use ink::tag as append;
+        println([].bytes(), bytes([10]), bytes(color), [1].append(3n), color.append(2));
+      }
+      let order = {66n: 1, 65n: 2};
+      println(order.bytes().decode(), bytearray(order).decode(), pen::report(order));
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/ink.goo",
+    r#"
+    struct Color { level: i32 }
+    impl Color {
+      fn bytes(self) -> i32 { self.level }
+      fn bytearray(self) -> str { "color" }
+      fn append(self, amount: i32) -> i32 { self.level + amount }
+    }
+    fn raw(color: Color) -> i32 { color.level + 1 }
+    fn price(parts: [int]) -> int { parts.sum() + 2 }
+    fn tag(ids: [int], n: int) -> int { ids.sum() * 10n + n }
+    multi fn code(token: i32) -> int { 98n }
+    multi fn code(token: bool) -> str { "x" }
+    fn report(order: dict<int, i32>) -> str { order.reversed().bytearray().decode() }
+    "#,
+  );
+  write(
+    root,
+    "src/unrelated.goo",
+    r#"
+    fn append(xs: [i32], n: i32) -> i32 { n }
+    struct Coupon { bytes: (str) => str }
+    impl Coupon {
+      fn bytearray(self) -> str { "coupon" }
+      fn code(self) -> bool { true }
+    }
+    "#,
+  );
+  both(root, ".", "6 6 color 7\nab\n2 12 6 13 8\nBA BA AB\n");
+}

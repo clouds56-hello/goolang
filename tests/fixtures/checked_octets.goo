@@ -1,0 +1,32 @@
+pub fn pack(data: [i32]) -> bytes { data.bytes() }
+pub fn edit(data: [i32]) -> bytearray { data.bytearray() }
+pub fn wide(data: [int]) -> bytes { bytes(data) }
+pub fn swap(data: [int]) -> bytearray { bytearray(data.reversed()) }
+pub fn compact(data: range) -> bytes { bytes(data.reversed()) }
+pub fn end(data: range, count: i32) -> bytearray { data.take(count).reversed().bytearray() }
+pub fn window(data: memoryview, stride: i32) -> bytearray {
+  data.step_by(stride).reversed().bytearray()
+}
+
+pub fn labels(items: dict<int, i32>) -> bytes { items.bytes() }
+pub fn signs(items: dict<int, i32>) -> int { int::from_bytes(items, "little", true) }
+pub fn row(items: dict<int, i32>) -> bytearray { items.values().reversed().bytearray() }
+
+pub fn change(data: bytearray, index: i32, code: int) -> bytearray {
+  data.with_byte(index, code)
+}
+
+pub fn add_one(data: bytearray, code: int) -> bytearray { data.append(code) }
+pub fn duplicate(data: bytearray) -> bytearray { data.bytearray() }
+pub fn fixed(data: bytearray) -> bytes { bytes(data) }
+
+type Read = () => (bytearray, memoryview, bytes);
+pub fn save(data: [int], code: int) -> Read {
+  let mut array = data.bytearray();
+  let before = array.memoryview();
+  array[0] = code;
+  let text = array.reversed().bytes();
+  () => (array, before, text)
+}
+
+pub fn load(get: Read) -> (bytearray, memoryview, bytes) { get() }
