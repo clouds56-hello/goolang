@@ -3680,3 +3680,70 @@ fn a_labeled_exit_uses_the_type_and_reachability_of_its_target() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn divmod_requires_two_real_arguments_and_promotes_both_tuple_fields() {
+  for (body, message) in [
+    ("divmod();", "expected 2 arguments, found 0"),
+    ("divmod(1);", "expected 2 arguments, found 1"),
+    ("divmod(2, 3, 4);", "expected 2 arguments, found 3"),
+    ("1.divmod();", "expected 2 arguments, found 1"),
+    ("1 |> divmod(2, 3);", "expected 2 arguments, found 3"),
+    ("divmod(true, 2);", "found bool and i32"),
+    ("divmod(2, false);", "found i32 and bool"),
+    ("divmod(1j, 2);", "found complex and i32"),
+    ("1.divmod(2.0 + 1j);", "found i32 and complex"),
+    ("[1] |> divmod(3);", "found [i32] and i32"),
+    ("divmod(b\"3\", 4);", "found bytes and i32"),
+    ("divmod(None, 2);", "found None and i32"),
+    ("divmod(2, \"2\");", "found i32 and str"),
+    (
+      "divmod(a: 1, b: 2);",
+      "named arguments require a declared function",
+    ),
+    ("divmod::<int>(1, 2);", "does not take type arguments"),
+    (
+      "let x: (i32, i32) = divmod(7, 2);",
+      "expected (i32, i32), found (int, int)",
+    ),
+    (
+      "let x: (int, int) = divmod(2.0, 3);",
+      "expected (int, int), found (float, float)",
+    ),
+    (
+      "let x: (float, float) = divmod(9, 3);",
+      "expected (float, float), found (int, int)",
+    ),
+    ("let x = divmod(4, 2).2;", "no field `2` on (int, int)"),
+    (
+      "let (q, r, extra) = divmod(8, 3);",
+      "tuple has 2 fields, pattern has 3",
+    ),
+    ("divmod(\"x\", { return; });", "requires two real numbers"),
+    ("divmod({ return; }, false);", "requires two real numbers"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn divmod_is_a_runtime_tuple() {
+  for (source, expected) in [
+    (
+      "const PAIR: (int, int) = divmod(9, 4);",
+      "expected a scalar constant expression",
+    ),
+    (
+      "const DAY: int = divmod(123, 24).0;",
+      "invalid operands in constant expression",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}

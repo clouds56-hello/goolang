@@ -74,6 +74,8 @@ The [Wasm search implementation](../runtime/src/evaluate/text/search.rs) walks U
 
 The [member checker](../src/check/data.rs) shares field selection between inference and lowering. Real and imaginary components of real values reuse the input or a typed zero. [Exact ratios](../rfcs/0061-integer-ratios.md) of integers use an ordinary tuple. For floats the [Wasm runtime](../runtime/src/evaluate/sequence.rs) reduces the binary fraction and registers both signed integers and their parent in a single [allocation batch](../runtime/src/heap.rs). CPython calls its native ratio method.
 
+[Paired division](../runtime/src/scalar/numbers.rs) uses one integer division for both fields. For floating-point inputs, `divmod`, `floor_div` and `%` share the remainder and quotient adjustments. Wasm registers two untraced values and a traced tuple together. Python bytecode calls the native `divmod` and [checks each integer field](../src/python/emit/limits.rs) that could exceed the scalar limit.
+
 The [hexadecimal float parser](../runtime/src/hex/float.rs) retains up to 64 leading bits and records whether any discarded digit is nonzero. After adjusting for the point and binary exponent it rounds once, using a fixed step for subnormal values. The [Wasm runtime](../runtime/src/evaluate.rs) reads the input directly from linear memory. CPython uses the native `fromhex` and `hex` methods.
 
 The [integer text reader](../runtime/src/scalar/radix.rs) recognizes signs and prefixes across block boundaries, normalizes Unicode decimal digits and discards leading zeros. For bases that are powers of two it packs digits directly into the integer. Other bases use groups of up to 1,024 digits. Each pass combines pairs of groups using one common power of the base. Both the reader and [character tests](../runtime/src/evaluate/text/input.rs) consume complete UTF-8 scalars in each Wasm block. Integer formatting checks the bit count, prefix and sign against the string size limit before calling the formatter.
@@ -180,6 +182,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
 | [Case methods](../tests/conformance/case_methods.rs) | Full folding, title and swap rules, final sigma, cross-block context, early exits and expansion limits |
 | [Hexadecimal floats](../tests/conformance/hex_floats.rs) | Exact round trips, rounding boundaries, aliases, signed zero, long inputs, special values and syntax errors |
+| [Paired division](../tests/conformance/divmod.rs) | Promotion, signs, evaluation order, name resolution and failures. [Host tests](../tests/fixtures/divmod.goo) cover native tuples, magnitude limits and collection |
 | [Integer ratios](../tests/conformance/ratios.rs) | Exact fractions, numeric fields, signed zero, nonfinite values, side effects and member lookup |
 | [Integer bases](../tests/conformance/integer_bases.rs) | Prefix selection, separators, signs, type inference, explicit bases, Unicode input, buffer views and output limits |
 | [Integer bytes](../tests/conformance/integer_bytes.rs) | Width, order, sign, exact magnitude limits, default arguments, constants and sequence inputs |

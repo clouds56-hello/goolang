@@ -1,6 +1,6 @@
 # RFC 0066 · Paired quotient and remainder
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Python primitive values](0009-python-primitives.md), [scalar limits](0012-scalar-expansion.md), [integer ratios](0061-integer-ratios.md)
 
@@ -43,6 +43,10 @@ The minute before day zero is minute 59 of hour 23 on day -1. The ordinary `i32`
 ## Compatibility
 
 No new keywords or operators. Existing `/`, `%` and `floor_div` expressions retain their results. Store both fields before exposing the tuple to the collector. The Python target can call the native operation directly.
+
+## Decision and evidence
+
+Use [paired arithmetic](../runtime/src/scalar/numbers.rs) and widen integer results so the floor rule holds across the entire `i32` range. The [minute offset example](../examples/minutes.goo) demonstrates negative offsets. The [conformance tests](../tests/conformance/divmod.rs) cover all type pairs and evaluation order. Both [Wasm](../tests/wasm.rs) and [Python](../tests/python.rs) exercise the same [exported functions](../tests/fixtures/divmod.goo), including collection and result limits.
 
 ## Verification
 

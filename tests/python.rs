@@ -1373,3 +1373,52 @@ for n, saved in cases:
 "#,
   );
 }
+
+#[test]
+fn divmod_returns_native_pairs_and_checks_both_integer_fields() {
+  check_import(
+    include_str!("fixtures/divmod.goo"),
+    r#"
+import math, struct
+big = (1 << 3000) - 37
+for fn, a, b in [
+  (m.fixed, -(1 << 31), -1),
+  (m.integers, -big**2, big + 1),
+  (m.narrow_divisor, big, -3),
+  (m.narrow_dividend, -1, big),
+]:
+  pair = fn(a, b)
+  assert type(pair) is tuple and all(type(n) is int for n in pair)
+  assert pair == divmod(a, b)
+for fn, a, b in [
+  (m.reals, -0.0, 2.0),
+  (m.reals, 0.0, -2.0),
+  (m.reals, 1.0, 0.1),
+  (m.reals, math.nextafter(1.0, 2.0), 0.1),
+  (m.reals, 5e-324, -1.0),
+  (m.mixed, 2**63 + 9, -0.25),
+  (m.reverse, -1.0, 3),
+]:
+  pair = fn(a, b)
+  assert type(pair) is tuple and all(type(n) is float for n in pair)
+  assert struct.pack(">dd", *pair) == struct.pack(">dd", *divmod(a, b))
+limit = 8 * 16 * 1024 * 1024
+edge = 1 << limit
+assert m.narrow_divisor(edge, 2) == (edge >> 1, 0)
+assert m.narrow_dividend(-1, edge) == (-1, edge - 1)
+for fn, a, b, error in [
+  (m.fixed, 1, 0, ZeroDivisionError),
+  (m.reals, 1.0, -0.0, ZeroDivisionError),
+  (m.mixed, big, 0.5, OverflowError),
+  (m.reverse, 0.5, big, OverflowError),
+  (m.narrow_divisor, edge, 1, OverflowError),
+  (m.narrow_dividend, -1, edge + 1, OverflowError),
+]:
+  try:
+    fn(a, b)
+    raise AssertionError("expected " + error.__name__)
+  except error:
+    pass
+"#,
+  );
+}

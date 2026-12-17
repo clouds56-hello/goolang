@@ -151,6 +151,14 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "minutes.goo",
+    concat!(
+      "-1441 min = day -2, 23:59\n-1 min = day -1, 23:59\n0 min = day 0, 00:00\n",
+      "725 min = day 0, 12:05\n1505 min = day 1, 01:05\n",
+    ),
+  );
+  both(
+    &root,
     "modes.goo",
     "0o755 rwxr-xr-x 0b111101101\n0o640 rw-r----- 0b110100000\n0o404 r-----r-- 0b100000100\n",
   );
@@ -398,6 +406,7 @@ fn library_and_rfc_tests() {
     ("invoice/packages/billing", 1),
     ("leaderboard.goo", 2),
     ("locate.goo", 2),
+    ("minutes.goo", 2),
     ("modes.goo", 2),
     ("numbers", 2),
     ("palette.goo", 2),
@@ -468,6 +477,7 @@ fn readme_and_language_guide_examples() {
     "80\n0\n0\n",
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n",
     "4000000000 1267650600228229401496703205376\n-2 -3.5 -3 2\n3.0 4.0 (3-4j) 5.0\n",
+    "-1 23 59\n(-3, 2) (-3, -2)\n(3.0, 1.5)\n",
     "3602879701896397 36028797018963968\ntrue false\n(-15, 4) 7 1\n",
     "0x1.999999999999ap-4 true\n0.125 -0x0.0p+0\n",
     "493 0o755 0b111101101\n-0xff -255 35\n",

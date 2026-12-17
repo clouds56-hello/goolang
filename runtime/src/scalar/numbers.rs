@@ -86,37 +86,41 @@ pub(super) fn integer(a: BigInt, op: Op, b: BigInt) -> Result<S> {
   }))
 }
 
+// Recover the quotient from the unadjusted remainder. The rounded
+// result of 1.0 / 0.1 is 10.0, but its floor quotient is 9.0.
+fn float_divmod(a: f64, b: f64) -> Result<(f64, f64)> {
+  if b == 0.0 {
+    return Err(ZERO);
+  }
+  let rem = a % b;
+  let opposite = rem != 0.0 && (rem < 0.0) != (b < 0.0);
+  let q = (a - rem) / b - f64::from(opposite);
+  let quotient = if q == 0.0 {
+    0.0f64.copysign(a / b)
+  } else {
+    let floor = q.floor();
+    floor + f64::from(q - floor > 0.5)
+  };
+  let remainder = if rem == 0.0 {
+    0.0f64.copysign(b)
+  } else if opposite {
+    rem + b
+  } else {
+    rem
+  };
+  Ok((quotient, remainder))
+}
+
 pub(super) fn real(a: f64, op: Op, b: f64) -> Result<S> {
   use Op::*;
   Ok(S::float(match op {
     Add => a + b,
     Sub => a - b,
     Mul => a * b,
-    Div | Rem | FloorDiv if b == 0.0 => return Err(ZERO),
+    Div if b == 0.0 => return Err(ZERO),
     Div => a / b,
-    Rem | FloorDiv => {
-      // Recover the quotient from the remainder before rounding. For
-      // example 1.0 divided by 0.1 rounds to 10.0, but floors to 9.0.
-      let rem = a % b;
-      let opposite = rem != 0.0 && (rem < 0.0) != (b < 0.0);
-      if op == Rem {
-        if rem == 0.0 {
-          0.0f64.copysign(b)
-        } else if opposite {
-          rem + b
-        } else {
-          rem
-        }
-      } else {
-        let q = (a - rem) / b - f64::from(opposite);
-        if q == 0.0 {
-          0.0f64.copysign(a / b)
-        } else {
-          let floor = q.floor();
-          floor + f64::from(q - floor > 0.5)
-        }
-      }
-    }
+    Rem => float_divmod(a, b)?.1,
+    FloorDiv => float_divmod(a, b)?.0,
     _ => return Err("invalid real operator"),
   }))
 }
@@ -146,6 +150,24 @@ pub(super) fn complex((a, b): (f64, f64), op: Op, (c, d): (f64, f64)) -> Result<
 }
 
 impl S {
+  pub fn divmod(self, other: Self) -> Result<(Self, Self)> {
+    let op = super::Divmod::new(self.kind(), other.kind()).ok_or("divmod requires real numbers")?;
+    if op.component() == super::Kind::Float {
+      let (q, r) = float_divmod(self.as_float()?, other.as_float()?)?;
+      return Ok((S::float(q), S::float(r)));
+    }
+    let a = self.into_int()?;
+    let b = other.into_int()?;
+    if b.is_zero() {
+      return Err(ZERO);
+    }
+    let (q, r) = a.div_mod_floor(&b);
+    if q.bits().max(r.bits()) > MAX_BITS {
+      return Err(TOO_LARGE);
+    }
+    Ok((S::Int(q), S::Int(r)))
+  }
+
   pub(super) fn compare(&self, other: &Self) -> Option<Ordering> {
     // Complex ordering is rejected by the checker. A difference in
     // imaginary parts only matters for equality and inequality.

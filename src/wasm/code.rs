@@ -192,6 +192,13 @@ impl Codegen<'_> {
           .i32_const(0)
           .call(helpers[&Helper::Eval]);
       }
+      Op::Divmod(operation, a, b) => {
+        w.i32_const(operation.encode() as i32)
+          .local_get(*a)
+          .local_get(*b)
+          .i32_const(0)
+          .call(helpers[&Helper::Eval]);
+      }
       Op::Apply(_, a, b) | Op::Keyed(_, _, a, b) => {
         let operation = match op {
           Op::Apply(primitive, ..) => primitive.encode(),

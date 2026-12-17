@@ -43,6 +43,11 @@ impl Unary {
   }
 }
 
+pub(crate) fn divmod(a: &Ty, b: &Ty) -> Option<(goo_runtime::Divmod, Ty)> {
+  let op = goo_runtime::Divmod::new(a.scalar()?, b.scalar()?)?;
+  Some((op, Ty::tuple(vec![op.component().into(); 2])))
+}
+
 pub(crate) fn numeric_field(name: &str) -> Option<Operation> {
   match name {
     "real" => Some(Operation::Real),

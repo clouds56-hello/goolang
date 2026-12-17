@@ -2243,3 +2243,64 @@ fn loop_results_survive_collection_with_captured_iteration_data() {
     );
   }
 }
+
+#[test]
+fn divmod_pairs_keep_children_alive_without_tracing_binary64_bits() {
+  let module = binary(include_str!("fixtures/divmod.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const read = (p, real) => {
+        const mem = Buffer.from(api.memory.buffer)
+        return [p, p + 4].map(slot => {
+          const field = mem.readUInt32LE(slot)
+          if (real) return mem.readDoubleLE(field)
+          return mem.readIntLE(field + 4, mem.readUInt32LE(field))
+        })
+      }
+      const saved = []
+      for (let x = -2048; x <= 2048; x++) {
+        for (const y of [-31, 13]) {
+          const a = x * 1048575
+          const q = Math.floor(a / y)
+          const expected = [q || 0, a - q * y]
+          const p = api.fixed(a, y)
+          assert.deepEqual(read(p, false), expected)
+          if (x % 257 === 0) saved.push([p, expected])
+          else api.goo_release(p)
+        }
+      }
+      const near = api.reals(1, 0.1)
+      const zeros = api.reals(0, -2)
+      api.goo_collect()
+      for (const [p, expected] of saved) {
+        assert.deepEqual(read(p, false), expected)
+        api.goo_release(p)
+      }
+      assert.deepEqual(read(near, true), [9, 0.09999999999999995])
+      assert.deepEqual(read(zeros, true), [-0, -0])
+      api.goo_release(near)
+      api.goo_release(zeros)
+      const wide = api.fixed(-2147483648, -1)
+      assert.deepEqual(read(wide, false), [2147483648, 0])
+      // The remainder contains a valid pointer in its low word.
+      const tiny = wide * Number.MIN_VALUE
+      const subnormal = api.reals(tiny, 1)
+      api.goo_release(wide)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 3)
+      assert.deepEqual(read(subnormal, true), [0, tiny])
+      api.goo_release(subnormal)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      assert.throws(() => api.fixed(1, 0), WebAssembly.RuntimeError)
+      assert.throws(() => api.reals(1, -0), WebAssembly.RuntimeError)
+      "#,
+    );
+  }
+}

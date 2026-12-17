@@ -151,7 +151,7 @@ impl Layout {
             self.unicode_tables |= *source == goo_runtime::TextSource::Str && test.needs_table();
             Helper::Eval
           }
-          Op::Keyed(..) | Op::Sorted { .. } => Helper::Eval,
+          Op::Keyed(..) | Op::Divmod(..) | Op::Sorted { .. } => Helper::Eval,
           Op::Sequence(_, args)
           | Op::Text(_, args)
           | Op::Hex(_, args)

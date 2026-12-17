@@ -94,6 +94,16 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
   if let Some(op) = crate::IntegerBytes::from_code(operation) {
     return integer_bytes(op, a, b, c, d);
   }
+  if let Some(op) = crate::Divmod::from_code(operation) {
+    let pair = read(op.lhs, a)?.divmod(read(op.rhs, b)?).ok()?;
+    return Some(match pair {
+      (S::Int(q), S::Int(r)) => {
+        heap::buffer_tuple([&q.to_signed_bytes_le(), &r.to_signed_bytes_le()])
+      }
+      (S::Float(q), S::Float(r)) => heap::float_pair(q, r),
+      _ => return None,
+    });
+  }
   let primitive = Primitive::decode(operation)?;
   if primitive.parses_integer() {
     let base = match primitive.rhs {

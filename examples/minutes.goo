@@ -1,0 +1,36 @@
+// Offsets in minutes from midnight on day zero.
+fn main() {
+  for offset in [-1441n, -1n, 0n, 725n, 1505n] {
+    let (day, hour, minute) = split_minutes(offset);
+    println(f"{offset} min = day {day}, {two(hour)}:{two(minute)}");
+  }
+}
+
+fn split_minutes(total: int) -> (int, int, int) {
+  let (day, rest) = divmod(total, 1440);
+  let (hour, minute) = rest.divmod(60);
+  (day, hour, minute)
+}
+
+fn two(n: int) -> str {
+  if n < 10 { f"0{n}" } else { str(n) }
+}
+
+#[test]
+fn either_side_of_midnight() {
+  assert(split_minutes(-1441) == (-2, 23, 59));
+  assert(split_minutes(-1440) == (-1, 0, 0));
+  assert(split_minutes(-1) == (-1, 23, 59));
+  assert(split_minutes(0) == (0, 0, 0));
+  assert(split_minutes(1440) == (1, 0, 0));
+}
+
+#[test]
+fn offsets_round_trip() {
+  let huge = 2 ** 256;
+  for total in [-huge, -1399n, 0n, 59n, 10000n, huge] {
+    let (day, hour, minute) = split_minutes(total);
+    assert(hour >= 0 && hour < 24 && minute >= 0 && minute < 60);
+    assert((day * 24 + hour) * 60 + minute == total);
+  }
+}

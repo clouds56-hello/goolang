@@ -723,3 +723,6 @@ mod loop_expressions;
 
 #[path = "conformance/loop_labels.rs"]
 mod loop_labels;
+
+#[path = "conformance/divmod.rs"]
+mod divmod;

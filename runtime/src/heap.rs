@@ -272,21 +272,38 @@ pub(crate) fn buffer_tuple<const N: usize>(parts: [&[u8]; N]) -> u32 {
 
 #[cfg(feature = "primitives")]
 fn buffer_fields(parts: &[&[u8]], list: bool) -> u32 {
+  let words = parts.iter().map(|s| 1 + s.len().div_ceil(4)).sum();
+  atomic_fields(parts.iter().map(|bytes| buffer_words(bytes)), words, list)
+}
+
+#[cfg(feature = "primitives")]
+pub(crate) fn float_pair(a: u64, b: u64) -> u32 {
+  let fields = [a, b]
+    .into_iter()
+    .map(|bits| vec![bits as u32, (bits >> 32) as u32]);
+  atomic_fields(fields, 4, false)
+}
+
+#[cfg(feature = "primitives")]
+fn atomic_fields(
+  fields: impl ExactSizeIterator<Item = Vec<u32>>,
+  payload: usize,
+  list: bool,
+) -> u32 {
   // A new field is only reachable after its list or tuple reaches the caller.
   // Reserve the entire batch before registering any of the fields.
   HEAP.with_borrow_mut(|h| {
-    let payload: usize = parts.iter().map(|s| s.len().div_ceil(4)).sum();
-    let slots = usize::from(list) + parts.len();
-    let size = (slots + parts.len() + payload) * 4;
+    let slots = usize::from(list) + fields.len();
+    let size = (slots + payload) * 4;
     if h.bytes.saturating_add(size) > h.threshold {
       h.collect();
     }
     let mut words = Vec::with_capacity(slots);
     if list {
-      words.push(parts.len() as u32);
+      words.push(fields.len() as u32);
     }
-    for part in parts {
-      words.push(h.register(buffer_words(part), false, 0));
+    for field in fields {
+      words.push(h.register(field, false, 0));
     }
     h.register(words, true, 0)
   })

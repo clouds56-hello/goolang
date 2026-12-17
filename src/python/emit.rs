@@ -80,8 +80,10 @@ impl Builder {
         Inst::Set(dest, op) => {
           self.expression(*dest, op);
           self.asm.op(StoreFast, *dest);
-          if let Op::Apply(primitive, ..) = op {
-            self.check_result(*primitive, *dest);
+          match op {
+            Op::Apply(primitive, ..) => self.check_result(*primitive, *dest),
+            Op::Divmod(operation, ..) => self.check_divmod(*operation, *dest),
+            _ => (),
           }
         }
         Inst::If(test, yes, no) => {
@@ -144,6 +146,11 @@ impl Builder {
       Op::Str(s) => self.text(s),
       Op::Scalar(v) => self.scalar(v),
       Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
+      Op::Divmod(_, a, b) => {
+        self.global("$divmod", true);
+        self.pair(*a, *b);
+        self.asm.op(Call, 2);
+      }
       Op::Hex(operation, args) => self.hex(*operation, args, dest),
       Op::IntegerBytes(op, args) => self.integer_bytes(*op, args, dest),
       Op::Classify(test, source, data) => self.character_test(*test, *source, *data),

@@ -36,6 +36,24 @@ impl Builder {
     }
   }
 
+  pub(super) fn check_divmod(&mut self, op: goo_runtime::Divmod, dest: Reg) {
+    if op.component() != Kind::Int {
+      return;
+    }
+    // The quotient fits the dividend's magnitude. The remainder
+    // fits the divisor's. Only host integers may exceed our limit.
+    for (index, input) in [(0, op.lhs), (1, op.rhs)] {
+      if input == Kind::Int {
+        self.callable(|f| {
+          f.field(dest, index);
+          f.attr("bit_length");
+        });
+        self.asm.op(Call, 0);
+        self.at_most(MAX_BITS);
+      }
+    }
+  }
+
   // Consume the size at the top of the stack.
   pub(super) fn at_most(&mut self, maximum: i64) {
     self.int(maximum);

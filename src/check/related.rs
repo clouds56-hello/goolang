@@ -326,7 +326,15 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       || primitives::ordering(name)
       || matches!(
         name,
-        "reversed" | "enumerate" | "zip" | "items" | "keys" | "values" | "hex" | "to_bytes"
+        "reversed"
+          | "enumerate"
+          | "zip"
+          | "items"
+          | "keys"
+          | "values"
+          | "hex"
+          | "to_bytes"
+          | "divmod"
       )
   }
 
@@ -403,6 +411,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     rest: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    if name.value == "divmod" {
+      let [divisor] = rest else { return None };
+      return Some(primitives::divmod(&source, &self.expr(divisor, locals)?)?.1);
+    }
     if name.value == "to_bytes" {
       return (rest.len() <= 3 && matches!(source, Ty::I32 | Ty::Int)).then_some(Ty::Bytes);
     }

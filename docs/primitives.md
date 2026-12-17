@@ -38,6 +38,30 @@ An ordinary integer literal defaults to `i32` when it fits. Larger literals infe
 
 The [scalar expansion limit](targets.md#resource-behavior) is 16 MiB per arithmetic result, counted buffer or repetition. For example, `1n << 134217728` fails because it needs one more bit. The count itself can be large when the result is small.
 
+### Quotient and remainder
+
+Use `divmod(a, b)` when you need both the floor quotient and the remainder. For example, one minute before midnight on day zero belongs to the previous day.
+
+```rust
+fn main() {
+  let (day, minutes) = divmod(-1, 1440);
+  let (hour, minute) = minutes.divmod(60);
+  println(day, hour, minute);
+  println(divmod(-7, 3), divmod(7, -3));
+  println(divmod(9, 2.5));
+}
+```
+
+```text
+-1 23 59
+(-3, 2) (-3, -2)
+(3.0, 1.5)
+```
+
+Integer inputs yield `(int, int)`, even for two `i32` values. The pair `(q, r)` satisfies `q * b + r == a`. A nonzero remainder has the divisor's sign. This also handles `divmod(-2147483648, -1)`, whose quotient is too large for `i32`.
+
+A `float` input gives `(float, float)`. The quotient and remainder round together, so `divmod(1.0, 0.1)` gives `(9.0, 0.09999999999999995)`. Dividing by zero fails. See [minute offsets](../examples/minutes.goo) for a complete example.
+
 ### Exact ratios and numeric fields
 
 `is_integer()` answers whether a value is finite and whole. It works on `float`, `int` and `i32`. For the exact fraction stored in a finite value, destructure the pair from `as_integer_ratio()`.

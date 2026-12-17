@@ -199,6 +199,7 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(int::from_bytes(window()) == int::from_bytes(RAW));
       assert(int(bin(MAG), 2) == int(MAG.oct(), 8n));
       assert(MAG.as_integer_ratio() == (MAG.numerator, MAG.denominator));
+      assert(divmod(MAG, START) == (floor_div(MAG, START), MAG % START));
       assert(float::fromhex(DECIMAL.hex()) == DECIMAL);
       assert(DECIMAL.is_integer() && DECIMAL.as_integer_ratio().1 == 1n);
       assert(MAG.bit_length() == 101 && MAG.bit_count() == (START.bit_count() + 1));

@@ -28,6 +28,7 @@ impl Builder<'_, '_> {
           | "remove"
           | "range"
           | "as_integer_ratio"
+          | "divmod"
           | "to_bytes"
           | "bytearray"
           | "memoryview"
@@ -220,7 +221,7 @@ impl Builder<'_, '_> {
       return self.primitive(op, a, b, span);
     }
     let count = match name {
-      "append" | "contains" | "add" | "remove" => 2,
+      "append" | "contains" | "add" | "remove" | "divmod" => 2,
       "insert" | "with_byte" => 3,
       _ => 1,
     };
@@ -230,6 +231,21 @@ impl Builder<'_, '_> {
       None => (self.expr(&args[0], None)?, &args[1..]),
     };
     match name {
+      "divmod" => {
+        let rhs = self.expr(&rest[0], None)?;
+        if let (Ty::Never, ty) | (ty, Ty::Never) = (&value.ty, &rhs.ty)
+          && (*ty == Ty::Never || ty.scalar().is_some_and(goo_runtime::Kind::real))
+        {
+          return Ok(Value::never());
+        }
+        let (op, ty) = primitives::divmod(&value.ty, &rhs.ty).ok_or_else(|| {
+          span.error(format!(
+            "`divmod` requires two real numbers, found {} and {}",
+            value.ty, rhs.ty
+          ))
+        })?;
+        Ok(self.value(ty, Op::Divmod(op, value.reg, rhs.reg)))
+      }
       "memoryview" => self.view(value, span),
       "tobytes" if matches!(value.ty, Ty::Bytes | Ty::ByteArray | Ty::MemoryView) => {
         Ok(self.freeze(value))

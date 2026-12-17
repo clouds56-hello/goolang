@@ -151,3 +151,81 @@ fn search_codes_keep_the_method_representation_and_tuple_width() {
     }
   }
 }
+
+#[test]
+fn divmod_accepts_only_real_operands_and_round_trips_the_signature() {
+  let kinds = [
+    Kind::I32,
+    Kind::Int,
+    Kind::Float,
+    Kind::Complex,
+    Kind::Bool,
+    Kind::Str,
+    Kind::Bytes,
+    Kind::NoneType,
+  ];
+  for lhs in kinds {
+    for rhs in kinds {
+      let op = Divmod::new(lhs, rhs);
+      let a = lhs.default_value();
+      let b = match rhs {
+        Kind::I32 => S::I32(1),
+        Kind::Int => int(1),
+        Kind::Float => S::float(1.0),
+        _ => rhs.default_value(),
+      };
+      let code = u32::from_le_bytes([lhs as u8, rhs as u8, 0, 8]);
+      assert_eq!(Divmod::from_code(code), op);
+      assert_eq!(Primitive::decode(code), None);
+      if let Some(signature) = op {
+        assert_eq!(signature.encode(), code);
+        let part = if [lhs, rhs].contains(&Kind::Float) {
+          S::float(0.0)
+        } else {
+          int(0)
+        };
+        assert_eq!(signature.component(), part.kind());
+        assert_eq!(a.divmod(b), Ok((part.clone(), part)));
+      } else {
+        assert!(!lhs.real() || !rhs.real());
+        assert!(a.divmod(b).is_err());
+      }
+    }
+  }
+  for bytes in [[255, 0, 0, 8], [0, 255, 0, 8], [0, 0, 1, 8], [0, 0, 0, 0]] {
+    assert_eq!(Divmod::from_code(u32::from_le_bytes(bytes)), None);
+  }
+}
+
+#[test]
+fn divmod_widens_before_dividing_and_preserves_zero_signs() {
+  let cases = (i32::MIN..=i32::MIN + 1)
+    .chain(-32..=32)
+    .chain(i32::MAX - 1..=i32::MAX);
+  for x in cases.clone() {
+    for y in cases.clone() {
+      let pair = S::I32(x).divmod(S::I32(y));
+      if y == 0 {
+        assert_eq!(pair, Err(ZERO));
+        continue;
+      }
+      let (a, b) = (i64::from(x), i64::from(y));
+      let q = a / b - i64::from(a % b != 0 && (a < 0) != (b < 0));
+      assert_eq!(pair, Ok((int(q), int(a - q * b))));
+    }
+  }
+  for (a, b, q, r) in [
+    (0.0, -1.0, -0.0, -0.0),
+    (-0.0, 1.0, -0.0, 0.0),
+    (-0.0, -1.0, 0.0, -0.0),
+    (6.0, -3.0, -2.0, -0.0),
+    (1.0, 0.1, 9.0, 0.09999999999999995),
+    (-5e-324, 1.0, -1.0, 1.0),
+  ] {
+    let pair = S::float(a).divmod(S::float(b));
+    assert_eq!(pair, Ok((S::float(q), S::float(r))));
+  }
+  for zero in [S::I32(0), int(0), S::float(0.0), S::float(-0.0)] {
+    assert_eq!(S::float(1.0).divmod(zero), Err(ZERO));
+  }
+}

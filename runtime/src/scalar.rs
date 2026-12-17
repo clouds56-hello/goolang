@@ -164,6 +164,40 @@ impl Kind {
   }
 }
 
+/// The two components have the same type. Preserve both input kinds
+/// so Wasm can use i32 operands directly without allocating boxes.
+#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Divmod {
+  pub lhs: Kind,
+  pub rhs: Kind,
+}
+
+impl Divmod {
+  pub fn new(lhs: Kind, rhs: Kind) -> Option<Self> {
+    (lhs.real() && rhs.real()).then_some(Self { lhs, rhs })
+  }
+
+  pub fn component(self) -> Kind {
+    if self.lhs == Kind::Float || self.rhs == Kind::Float {
+      Kind::Float
+    } else {
+      Kind::Int
+    }
+  }
+
+  pub fn encode(self) -> u32 {
+    u32::from_le_bytes([self.lhs as u8, self.rhs as u8, 0, 8])
+  }
+
+  pub fn from_code(word: u32) -> Option<Self> {
+    let [lhs, rhs, 0, 8] = word.to_le_bytes() else {
+      return None;
+    };
+    Self::new(Kind::decode(lhs)?, Kind::decode(rhs)?)
+  }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Primitive {
