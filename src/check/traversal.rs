@@ -329,7 +329,8 @@ impl Builder<'_, '_> {
     let hint = |index| fields.and_then(|fields| fields.get(index));
 
     let first = if let Some(expr) = inputs.next() {
-      let input = self.input(expr, hint(usize::from(enumerate)))?;
+      let elem = self.prelude_hint(expr, name, prefix, hint(usize::from(enumerate)));
+      let input = self.input(expr, elem)?;
       // A record field could be called under this name before the built-in
       // existed. Keep the receiver evaluation and call the original field.
       if let Input::Value(base) = &input

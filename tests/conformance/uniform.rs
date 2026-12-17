@@ -199,3 +199,53 @@ fn default_expressions_capture_callback_parameters_used_only_after_a_dot() {
     "(8, 16) (10, 20) (12, 24)\n",
   );
 }
+
+#[test]
+fn prelude_argument_hints_wait_for_method_and_field_lookup() {
+  expect(
+    r#"
+    struct Point { x: i32 }
+    impl Point {
+      fn min(self, n: i32) -> i32 { self.x - n }
+      fn map(self, f: (i32) => i32) -> i32 { f(self.x) }
+      fn first(self) -> Option<i32> { Option::Some(self.x) }
+      fn sorted(self) -> [i32] { [self.x] }
+      fn reversed(self) -> [i32] { [-self.x] }
+      fn range(self, n: i32) -> i32 { self.x + n }
+      fn bytes(self) -> i32 { self.x }
+      fn bytearray(self) -> i32 { self.x }
+    }
+    struct Actions<T> { max: T, take: (i32) => [i32], range: () => str }
+    fn id<T>(value: T) -> T { value }
+    multi fn make(n: i32) -> Point { print("P"); Point { x: n } }
+    multi fn make(s: str) -> str { s }
+
+    fn main() {
+      let p = Point { x: 9 };
+      let lo: i32 = min(id(p), 2);
+      let hi: i32 = id(make(5)).min(1);
+      let start: Option<i32> = first(id(make(3)));
+      let asc: [i32] = id(p).sorted();
+      let desc: [i32] = reversed(id(make(6)));
+      println(lo, hi, start, asc, desc);
+      println(map(id(p), (n: i32) => 2 * n), id(make(4)).map((n: i32) => n + 3));
+      let a = Actions {
+        max: (x: i32) => x * 3,
+        take: n => [n, n + 1],
+        range: () => "run",
+      };
+      let largest: i32 = id(a).max(2);
+      let out: [i32] = id(a).take(4);
+      println(largest, out, id(a).range(), range(id(p), 3), id(p).range(2));
+      println(bytes([]), [].bytes(), bytearray([]), [].bytearray());
+      println(bytes(id(p)), id(p).bytearray());
+      let numbers: [int] = [].reversed();
+      println(numbers, range(2147483647).reversed().first());
+    }
+    "#,
+    concat!(
+      "PPP7 4 Option::Some(3) [9] [-6]\nP18 7\n6 [4, 5] run 12 11\n",
+      "b'' b'' bytearray(b'') bytearray(b'')\n9 9\n[] Option::Some(2147483646)\n",
+    ),
+  );
+}

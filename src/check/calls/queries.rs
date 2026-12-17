@@ -72,7 +72,8 @@ impl Builder<'_, '_> {
         ("fold" | "try_fold", [_, step]) => self.reducer_input(step, 1),
         _ => None,
       };
-      self.input(first, hint.or(typed.as_ref()))?
+      let elem = self.prelude_hint(first, name, prefix, hint.or(typed.as_ref()));
+      self.input(first, elem)?
     };
     if method {
       if let Input::Value(base) = &input

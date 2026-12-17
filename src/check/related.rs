@@ -166,13 +166,17 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     mut preview: impl FnMut(&mut Self, T) -> Option<Ty>,
   ) -> Option<(Ty, bool)> {
     let mut items = items.into_iter();
-    let mut ty = loop {
+    self.remaining = self.remaining.checked_sub(1)?;
+    let mut ty = preview(self, items.next()?)?;
+    while ty == Ty::Never {
+      // If every branch needs context, keep the hole visible to the
+      // caller. A missing preview could instead hide a concrete method.
+      let Some(next) = items.next() else {
+        return Some((Ty::Never, true));
+      };
       self.remaining = self.remaining.checked_sub(1)?;
-      let value = preview(self, items.next()?)?;
-      if value != Ty::Never {
-        break value;
-      }
-    };
+      ty = preview(self, next)?;
+    }
     if !incomplete(&ty) {
       return Some((ty, false));
     }

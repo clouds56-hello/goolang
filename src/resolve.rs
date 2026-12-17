@@ -92,6 +92,7 @@ pub struct Environment<'a> {
   pub by_name: BTreeMap<String, Vec<usize>>,
   associated: BTreeMap<String, BTreeMap<String, Associated>>,
   method_names: BTreeSet<&'a str>,
+  callable_fields: BTreeSet<&'a str>,
   pub entry: Option<usize>,
 }
 
@@ -296,6 +297,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     by_name: BTreeMap::new(),
     associated: BTreeMap::new(),
     method_names: BTreeSet::new(),
+    callable_fields: BTreeSet::new(),
     entry: None,
   };
   for (params, _) in aliases.values() {
@@ -342,11 +344,16 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
         ItemKind::Struct(params, fields) => {
           env.check_generics(params)?;
           unique(fields.iter().map(|(n, _)| n), "field")?;
-          let fields = fields
-            .iter()
-            .map(|(n, t)| Ok((n.value.clone(), env.ty(t, params)?)))
-            .collect::<Result<_>>()?;
-          env.structs.insert(name.into(), fields);
+          let mut resolved = Vec::with_capacity(fields.len());
+          for (n, t) in fields {
+            let ty = env.ty(t, params)?;
+            // A generic field can become callable after specialization.
+            if matches!(ty, Ty::Function(..) | Ty::Param(_)) {
+              env.callable_fields.insert(&n.value);
+            }
+            resolved.push((n.value.clone(), ty));
+          }
+          env.structs.insert(name.into(), resolved);
         }
         ItemKind::Enum(params, variants) => {
           env.check_generics(params)?;
@@ -558,6 +565,10 @@ impl Environment<'_> {
 
   pub(crate) fn has_method(&self, name: &Ident) -> bool {
     self.method_names.contains(name.value.as_str())
+  }
+
+  pub(crate) fn has_callable_field(&self, name: &Ident) -> bool {
+    self.callable_fields.contains(name.value.as_str())
   }
 
   pub(crate) fn associated(

@@ -62,9 +62,10 @@ impl Builder<'_, '_> {
   // An unrelated method must not take away a formal's literal context.
   // Reserve ambiguous expressions for ordinary checking. In particular,
   // overload selection can be more precise than a result preview.
-  fn may_have_method(&self, base: &Expr, name: &Ident, lookup: Lookup) -> bool {
+  fn may_have_member(&self, base: &Expr, name: &Ident, lookup: Lookup, field: bool) -> bool {
     use ExprKind as E;
-    if !self.env.has_method(name) {
+    let field = field && self.env.has_callable_field(name);
+    if !field && !self.env.has_method(name) {
       return false;
     }
     if matches!(
@@ -93,6 +94,7 @@ impl Builder<'_, '_> {
     let mut preview = related::Preview::new(self);
     let ty = preview.scoped_expr(base, Some(&related::Scope::new()));
     match ty {
+      Some(Ty::Struct(..)) if field => true,
       Some(Ty::Struct(key, _) | Ty::Enum(key, _)) => !matches!(
         self
           .env
@@ -102,6 +104,20 @@ impl Builder<'_, '_> {
       None => true,
       _ => false,
     }
+  }
+
+  // A consumer may infer a list element or a numeric operand from its
+  // result. That hint belongs to the built-in, and could otherwise force
+  // id(record) to have list or scalar type before member selection.
+  pub(in crate::check) fn prelude_hint<'a>(
+    &self,
+    first: &Expr,
+    name: &Ident,
+    prefix: Option<&Expr>,
+    hint: Option<&'a Ty>,
+  ) -> Option<&'a Ty> {
+    let hint = hint?;
+    (!self.may_have_member(first, name, Lookup::Prelude, prefix.is_some())).then_some(hint)
   }
 
   pub(super) fn uniform(
@@ -134,7 +150,7 @@ impl Builder<'_, '_> {
       None
     };
     if let Some((first, rest)) = call.split()
-      && self.may_have_method(first, name, lookup)
+      && self.may_have_member(first, name, lookup, false)
     {
       let value = self.expr(first, None)?;
       if let Some(targets) = self.method_targets(&value.ty, name, types)? {
@@ -243,21 +259,30 @@ impl Builder<'_, '_> {
     if let Some((first, rest)) = call.split()
       && (prefix.is_some() || self.env.has_method(name))
     {
-      // Collection constructors supply element context to these inputs.
-      if matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset")
-        && matches!(
-          first.value,
-          ExprKind::List(..) | ExprKind::Comprehension(..)
-        )
-      {
+      // Pass the unevaluated literal to the constructor in both forms.
+      // This includes the i32 element hint for bytes([]) and [].bytes().
+      if matches!(
+        name.value.as_str(),
+        "list" | "dict" | "set" | "frozenset" | "bytes" | "bytearray"
+      ) && matches!(
+        first.value,
+        ExprKind::List(..) | ExprKind::Comprehension(..)
+      ) {
         if !rest.is_empty() {
           return Err(span.error(format!("{} takes zero or one argument", name.value)));
         }
         return self
-          .construct_collection(&name.value, Some(first), None, expected, span)
+          .builtin_call(
+            &name.value,
+            std::slice::from_ref(first),
+            None,
+            expected,
+            span,
+          )
           .map(Input::Value);
       }
-      let input = self.expr(first, None)?;
+      let hint = (name.value == "range").then_some(&Ty::I32);
+      let input = self.expr(first, self.prelude_hint(first, name, prefix, hint))?;
       if let Some(result) = self.member_call(&input, prefix, name, args, expected, span)? {
         return Ok(Input::Value(result));
       }

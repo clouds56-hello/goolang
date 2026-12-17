@@ -5040,3 +5040,35 @@ fn a_method_on_another_type_keeps_context_for_a_generic_result() {
     "#,
   );
 }
+
+#[test]
+fn prelude_constructors_keep_the_same_input_context_in_both_spellings() {
+  for extra in [
+    "",
+    "struct Other {}
+    impl Other {
+      fn range(self) {}
+      fn min(self) {}
+      fn max(self) {}
+      fn bytes(self) {}
+      fn bytearray(self) {}
+    }",
+    "struct Fields { range: () => i32, bytes: () => i32, bytearray: () => i32 }",
+  ] {
+    let source = r#"
+      fn unknown<T>() -> T { loop {} }
+      fn test(flag: bool) {
+        let a: range = range(unknown());
+        let b: range = unknown().range();
+        let c: range = range(unknown(), 2);
+        let d: range = { unknown() }.range(2);
+        let e: [bytes] = [bytes([]), [].bytes()];
+        let f: [bytearray] = [bytearray([]), [].bytearray()];
+        let g: range = range(if flag { unknown() } else { unknown() });
+        let h: int = min(loop { break unknown(); }, 2);
+        let i: int = (match flag { true => unknown(), false => unknown() }).max(3);
+      }
+    "#;
+    check(&format!("{extra}\n{source}"));
+  }
+}

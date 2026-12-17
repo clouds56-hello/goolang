@@ -23,12 +23,11 @@ impl Builder<'_, '_> {
     };
     let explicit = matches!(selection, Some((_, false))) && !rest.is_empty();
     let input = if explicit {
-      // Preserve literal context without coercing an unrelated record
-      // receiver before resolving a possible callable field.
-      Input::Value(self.lower_expr(first, Hint::Value(expected), false)?)
+      let hint = self.prelude_hint(first, name, prefix, expected);
+      Input::Value(self.lower_expr(first, Hint::Value(hint), false)?)
     } else {
       let hint = context::iterable_element(expected, selection.is_some());
-      self.input(first, hint)?
+      self.input(first, self.prelude_hint(first, name, prefix, hint))?
     };
     if let Input::Value(base) = &input
       && let Some(result) = self.member_call(base, prefix, name, args, expected, span)?
