@@ -62,7 +62,8 @@ fn main() {
       .expect("failed to start the runtime build");
     assert!(
       status.success(),
-      "could not build the Goolang runtime. Install the wasm32-unknown-unknown Rust target with rustup target add wasm32-unknown-unknown"
+      "could not build {file} for wasm32-unknown-unknown ({status}). See the compiler errors above. \
+      If the target is missing, run `rustup target add wasm32-unknown-unknown`."
     );
     std::fs::copy(
       output.join("wasm32-unknown-unknown/runtime/goo_runtime.wasm"),
