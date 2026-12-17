@@ -279,15 +279,14 @@ impl Builder<'_, '_> {
     if let Some((first, rest)) = call.split()
       && (prefix.is_some() || self.env.has_method(name))
     {
-      // Pass the unevaluated literal to the constructor in both forms.
-      // This includes the i32 element hint for bytes([]) and [].bytes().
+      // A constructor can supply context to the whole input, even a
+      // nested call or block. Only evaluate it separately if a receiver
+      // method or callable field could take priority.
       if matches!(
         name.value.as_str(),
         "list" | "dict" | "set" | "frozenset" | "bytes" | "bytearray"
-      ) && matches!(
-        first.value,
-        ExprKind::List(..) | ExprKind::Comprehension(..)
-      ) {
+      ) && !self.may_have_member(first, name, Lookup::Prelude, prefix.is_some())
+      {
         if !rest.is_empty() {
           return Err(span.error(format!("{} takes zero or one argument", name.value)));
         }

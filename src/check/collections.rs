@@ -135,19 +135,7 @@ impl Builder<'_, '_> {
     let source = if let Some(v) = prefix {
       v
     } else if let Some(e) = arg {
-      let list = hint.and_then(Ty::entry_type).map(Ty::list);
-      let context = match &e.value {
-        ExprKind::List(_) => list.as_ref(),
-        ExprKind::Comprehension(output, _) => match (&**output, hint) {
-          (Projection::List(_), _) => list.as_ref(),
-          (Projection::Set(_), Some(Ty::Set(..))) | (Projection::Dict(..), Some(Ty::Dict(..))) => {
-            hint
-          }
-          _ => None,
-        },
-        _ => None,
-      };
-      self.expr(e, context)?
+      self.collection_input(e, hint)?
     } else {
       let Some(ty) = hint else {
         return Err(
@@ -187,6 +175,25 @@ impl Builder<'_, '_> {
       _ => Ty::set(elem, name == "frozenset"),
     };
     self.collect_table(ty, rows.reg, span)
+  }
+
+  fn collection_input(&mut self, expr: &Expr, target: Option<&Ty>) -> Result<Value> {
+    let Some(target) = target else {
+      return self.expr(expr, None);
+    };
+    if let Ty::Set(key, _) = target {
+      let input = self.key_input(expr, Some(key))?;
+      return Ok(self.materialize(input));
+    }
+    // A dictionary constructor copies a mapping or collects pairs.
+    // Only pass the pair type through a list-shaped source.
+    let shape = related::Preview::new(self).receiver(expr);
+    let hint = match (target, shape) {
+      (Ty::Dict(..), Some(Ty::Dict(..))) => Some(target.clone()),
+      (_, Some(Ty::List(_))) => target.entry_type().map(Ty::list),
+      _ => None,
+    };
+    self.expr(expr, hint.as_ref())
   }
 
   pub(super) fn entries(&mut self, source: &Value, span: Span) -> Result<Value> {

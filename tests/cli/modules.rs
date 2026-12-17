@@ -998,3 +998,85 @@ fn set_relations_obey_imports_and_receiver_visibility() {
   );
   fails(root, &["check", "."], "method `isdisjoint` is private");
 }
+
+#[test]
+fn operator_context_survives_lexical_imports_overloads_and_sibling_methods() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"lineup\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod ballot as box;
+    use results::sum;
+
+    fn main() {
+      let card = box::Card { value: 5 };
+      println(card.sum(), sum(card), results::sum(set()));
+      let extra = (box::draw(0) | {})[1];
+      println(extra.sum(), sum((box::draw(0) | {})[1]));
+      let left = {1,} | box::winners(0);
+      println(left, left.sum());
+      println(sum({ {1,} | box::winners(0) }));
+      {
+        let total = sum({
+          let flag = true;
+          if flag { {2,} | box::winners(0) } else { frozenset() }
+        });
+        println(total);
+        println(({ {1,} | box::winners(0) }).sum(), sum({ {2,} | frozenset([3n]) }));
+        use results::seed_sum as sum;
+      }
+      let bytes = ({ {1n: b"a"} | {2: bytearray(b"b")} }).join();
+      println(bytes);
+      use results::join;
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/results.goo",
+    r#"
+    fn sum(x: set<int>) -> int { x.len().int() }
+    fn seed_sum(x: frozenset<int>) -> int { x.len().int() * 10 }
+    fn join(rows: dict<int, bytearray>) -> bytearray { rows[1] + rows[2] }
+    "#,
+  );
+  write(
+    root,
+    "src/ballot.goo",
+    r#"
+    struct Card { value: i32 }
+    impl Card {
+      fn sum(self) -> i32 { self.value + 1 }
+    }
+    multi fn winners(id: i32) -> frozenset<int> { frozenset([7]) }
+    multi fn winners(id: str) -> set<str> { {id,} }
+    multi fn draw(id: i32) -> dict<int, Card> { {1: Card { value: 9 }} }
+    multi fn draw(id: str) -> dict<str, [str]> { {id: []} }
+    "#,
+  );
+  write(
+    root,
+    "src/other.goo",
+    r#"
+    fn sum(x: set<int>) -> i32 { -1 }
+    fn join(x: str) -> str { x }
+    struct Banner { sum: () => i32, join: () => str }
+    impl Banner {
+      fn set(self) -> i32 { 2 }
+      fn frozenset(self) -> i32 { 3 }
+    }
+    struct Stage {}
+    impl Stage {
+      fn join(self) -> i32 { 2 }
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "6 6 0\n10 10\n{1, 7} 2\n2\n20\n20 20\nbytearray(b'ab')\n",
+  );
+}

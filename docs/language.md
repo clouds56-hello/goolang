@@ -289,6 +289,33 @@ The three results are `true`, `true` and `false`. Both hours are within opening 
 
 Try `goo run examples/rehearsal.goo` to see the [studio booking example](../examples/rehearsal.goo). See [RFC 0092](../rfcs/0092-set-relations.md) for the full rules.
 
+### Combining sets and dictionaries
+
+A collection can give its key and value types to the other side of an operator. This is useful when a new entry starts with an empty list, or a set stores integers wider than `i32`.
+
+```rust
+fn main() {
+  let mut shows: dict<str, [str]> = {};
+  shows |= {"Loft": ["Kai"], "Hall": []};
+  let schedule = {} | shows | {"Hall": ["Jo"]};
+  println(shows["Hall"], schedule["Hall"]);
+
+  let mut ids: set<int> = {1, 4};
+  ids |= {2, 6};
+  ids -= frozenset([4, 6]);
+  println(ids, set() | ids, ids <= {1, 2, 3});
+}
+```
+
+The first line prints `[] ["Jo"]`. Merging dictionaries keeps the first position of each key and takes its last value. `schedule` has a new name for the Hall slot while `shows` still has the empty list. The second line prints `{1, 2} {1, 2} true`.
+
+- Use `|` to merge dictionaries. Keys and values can take context from different operands. For example, `{1n: []} | {2: [3n]}` has type `dict<int, [int]>`.
+- Sets can have different kinds if their members have the same type. The left side determines the result kind. With `ids` above, `frozenset() | ids` produces a `frozenset<int>` and `ids | frozenset()` produces a `set<int>`. Equality and subset checks also accept an empty set when the other side supplies its member type.
+- A destination supplies context to a compound update. For example, `groups[0] ^= {2,};` works on a mutable list of sets of `int`. An update evaluates the index once, then reads the old entry before running the right side.
+- Annotations still matter when both sides are empty. Write `let ids: set<int> = set() | set();` or give one constructor explicit type arguments. A stored `set<i32>` needs an explicit conversion such as `{int(x) for x in small}` to combine with `ids`.
+
+Run `goo run examples/pickup.goo` to follow a [dispatch change](../examples/pickup.goo) and find the orders still waiting for a van. See [RFC 0093](../rfcs/0093-keyed-operators.md) for the inference rules.
+
 ### Building a dictionary from keys
 
 Use `dict::fromkeys(["B", "A", "B"], 0)` to start a count for each distinct key. The result is `{"B": 0, "A": 0}`. Repeating a key keeps its first position. Omit the second argument to store `None` for every key. For example, `dict::fromkeys("aba").get("a")` returns `Option::Some(None)`.

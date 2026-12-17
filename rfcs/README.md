@@ -111,4 +111,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0090](0090-dict-fromkeys.md) | A dictionary from keys and a shared value | Implemented |
 | [0091](0091-dictionary-projections.md) | Type inference and traversal for dictionary projections | Implemented |
 | [0092](0092-set-relations.md) | Set relationships with iterable inputs | Implemented |
-| [0093](0093-keyed-operators.md) | Type context for set and dictionary operators | Proposed |
+| [0093](0093-keyed-operators.md) | Type context for set and dictionary operators | Implemented |

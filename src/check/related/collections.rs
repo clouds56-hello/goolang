@@ -20,7 +20,7 @@ impl Preview<'_, '_, '_> {
   // Prefer evidence from known peers, including an early empty literal.
   // If an overloaded expression prevents that, keep its surrounding shape
   // without trying to predict the overloaded result.
-  fn collection_shape(&mut self, source: &Expr) -> Option<Ty> {
+  pub(in crate::check) fn collection_shape(&mut self, source: &Expr) -> Option<Ty> {
     let scope = Some(&Scope::new());
     self
       .expr(source, scope)
@@ -65,7 +65,7 @@ impl Preview<'_, '_, '_> {
       _ => return Independent,
     };
     if let Some(hint) = expected {
-      let _ = fill(item, hint.clone(), true);
+      let _ = fill(item, hint.clone(), Evidence::PreferLeft);
     }
     Incomplete(ty)
   }

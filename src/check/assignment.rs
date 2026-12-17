@@ -67,8 +67,15 @@ impl Builder<'_, '_> {
   }
 
   fn compound(&mut self, old: Value, op: Binary, rhs: &Expr, span: Span) -> Result<Value> {
-    let hint = (op == Binary::Add && matches!(old.ty, Ty::List(_))).then_some(&old.ty);
-    let operand = self.expr(rhs, hint)?;
+    let operand = match (op, &old.ty) {
+      (Binary::Add, Ty::List(_)) | (Binary::BitOr, Ty::Dict(..)) => {
+        self.expr(rhs, Some(&old.ty))?
+      }
+      (Binary::BitOr | Binary::BitAnd | Binary::BitXor | Binary::Sub, Ty::Set(..)) => {
+        self.set_operand(rhs, &old.ty)?
+      }
+      _ => self.expr(rhs, None)?,
+    };
     if operand.ty == Ty::Never {
       return Ok(operand);
     }

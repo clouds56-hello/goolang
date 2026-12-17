@@ -86,13 +86,20 @@ pub(super) fn usable_hint(ty: &Ty) -> bool {
 // Only fill missing positions. Ordinary checking handles any disagreement
 // between the evidence and the actual expressions, with their source spans.
 fn merge(left: &mut Ty, right: Ty) -> Option<()> {
-  fill(left, right, false)
+  fill(left, right, Evidence::Agree)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Evidence {
+  Agree,
+  PreferLeft,
+  LiteralDefaults,
 }
 
 // A search key can take context from each known field of its receiver.
 // For example, in zip([], [1n]).count(("a", 1)) the first field supplies
 // str and the second takes int. Peer literals still have to agree.
-fn fill(left: &mut Ty, right: Ty, prefer_left: bool) -> Option<()> {
+fn fill(left: &mut Ty, right: Ty, evidence: Evidence) -> Option<()> {
   // A different branch cannot prove the type of an unexamined value.
   // Keep the surrounding collection shape available for dispatch.
   if *left == UNRESOLVED || right == UNRESOLVED {
@@ -106,7 +113,20 @@ fn fill(left: &mut Ty, right: Ty, prefer_left: bool) -> Option<()> {
   if right == Ty::Never || *left == right {
     return Some(());
   }
-  let merge = |a: &mut Ty, b| fill(a, b, prefer_left);
+  // Only a collection operator can use the default type of a
+  // literal as a placeholder. The ordinary checker still enforces
+  // the actual type of every binding, signature and stored value.
+  if evidence == Evidence::LiteralDefaults {
+    match (&*left, &right) {
+      (Ty::I32, Ty::Int) | (Ty::Bytes, Ty::ByteArray) => {
+        *left = right;
+        return Some(());
+      }
+      (Ty::Int, Ty::I32) | (Ty::ByteArray, Ty::Bytes) => return Some(()),
+      _ => {}
+    }
+  }
+  let merge = |a: &mut Ty, b| fill(a, b, evidence);
   let (left, right) = match (left, right) {
     (Ty::List(a), Ty::List(b)) => return merge(a, *b),
     (Ty::Set(a, k), Ty::Set(b, l)) if *k == l => return merge(a, *b),
@@ -120,7 +140,7 @@ fn fill(left: &mut Ty, right: Ty, prefer_left: bool) -> Option<()> {
       (a, b)
     }
     (Ty::Tuple(a), Ty::Tuple(b)) => (a, b),
-    _ => return prefer_left.then_some(()),
+    _ => return (evidence == Evidence::PreferLeft).then_some(()),
   };
   if left.len() != right.len() {
     return None;
@@ -158,6 +178,24 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     (self.checking_receiver && self.remaining != 0).then_some(UNRESOLVED)
   }
 
+  // A conflict can require context, e.g. {1,} | {2n,}. Keep the
+  // outer collection visible for method lookup. A projection must
+  // still see an unresolved component until both operands are checked.
+  fn merge_component(&self, slot: &mut Ty, other: Ty, evidence: Evidence) -> Option<()> {
+    if fill(slot, other, evidence).is_none() {
+      *slot = self.unknown_part()?;
+    }
+    Some(())
+  }
+
+  pub(super) fn combined_dictionary(&mut self, a: &Ty, b: &Ty) -> Option<Ty> {
+    self.charge(a)?;
+    self.charge(b)?;
+    let mut combined = a.clone();
+    fill(&mut combined, b.clone(), Evidence::LiteralDefaults)?;
+    self.valid(combined)
+  }
+
   pub(super) fn missing_result(&mut self, expr: &Expr) -> bool {
     self
       .expr(expr, Some(&Scope::new()))
@@ -191,7 +229,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       // Only ordinary checking can select an overload or computed callback.
       return SearchContext::ResolveKey(*item);
     };
-    if fill(&mut item, ty, true).is_some()
+    if fill(&mut item, ty, Evidence::PreferLeft).is_some()
       && let Some(item) = self.valid(*item)
     {
       SearchContext::Element(item)
@@ -263,7 +301,24 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         continue;
       };
       self.charge(&ty)?;
-      merge(&mut ty, other)?;
+      match (&mut ty, other) {
+        // The three collection forms cannot have a user method.
+        // Branches can still need the caller to choose the kind of a
+        // literal set or to supply missing fields inside the collection.
+        (Ty::Set(a, k), Ty::Set(b, l)) => {
+          if *k == l {
+            self.merge_component(a, *b, Evidence::Agree)?;
+          } else {
+            **a = self.unknown_part()?;
+          }
+        }
+        (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
+          self.merge_component(ak, *bk, Evidence::Agree)?;
+          self.merge_component(av, *bv, Evidence::Agree)?;
+        }
+        (Ty::List(a), Ty::List(b)) => self.merge_component(a, *b, Evidence::Agree)?,
+        (a, b) => merge(a, b)?,
+      }
       if !incomplete(&ty) {
         break;
       }
@@ -305,18 +360,57 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .result()?
           .into()
       }
-      E::Binary(Binary::And | Binary::Or | Binary::Eq | Binary::Ne | Binary::In, _, _) => Ty::Bool,
+      E::Binary(
+        Binary::And
+        | Binary::Or
+        | Binary::Eq
+        | Binary::Ne
+        | Binary::In
+        | Binary::Lt
+        | Binary::Le
+        | Binary::Gt
+        | Binary::Ge,
+        _,
+        _,
+      ) => Ty::Bool,
       E::Binary(op, left, right) => {
-        let mut a = self.expr(left, locals)?;
-        let b = self.expr(right, locals)?;
-        match (op, &a, &b) {
-          (Binary::Add, Ty::List(_), Ty::List(_)) => {
-            merge(&mut a, b)?;
+        use Binary::*;
+        let mut a = self.expr(left, locals).or_else(|| self.unknown_part())?;
+        let b = self.expr(right, locals).or_else(|| self.unknown_part())?;
+        match (op, &mut a, b) {
+          // Even if a call on one side is overloaded, the operator
+          // still determines the outer shape. Do not guess a projected
+          // value's type or use a partial shape to select a method.
+          (BitOr | BitAnd | BitXor | Sub, Ty::Set(_, kind), UNRESOLVED) => {
+            Ty::set(UNRESOLVED, *kind)
+          }
+          (BitOr | BitAnd | BitXor | Sub, &mut UNRESOLVED, Ty::Set(..)) => {
+            Ty::set(UNRESOLVED, false)
+          }
+          (BitOr, Ty::Dict(..), UNRESOLVED) | (BitOr, &mut UNRESOLVED, Ty::Dict(..)) => {
+            Ty::dict(UNRESOLVED, UNRESOLVED)
+          }
+          (Add, Ty::List(_), UNRESOLVED) | (Add, &mut UNRESOLVED, Ty::List(_)) => {
+            Ty::list(UNRESOLVED)
+          }
+          (BitOr | BitAnd | BitXor | Sub, Ty::Set(left, _), Ty::Set(right, _)) => {
+            // The left operand selects the set kind. Only the item
+            // types have to agree, including across nested operations.
+            self.merge_component(left, *right, Evidence::LiteralDefaults)?;
             a
           }
-          (Binary::Mul, Ty::List(_), Ty::I32 | Ty::Int) => a,
-          (Binary::Mul, Ty::I32 | Ty::Int, Ty::List(_)) => b,
-          _ => Primitive::new(op.primitive()?, a.scalar()?, Some(b.scalar()?))
+          (BitOr, Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
+            self.merge_component(ak, *bk, Evidence::LiteralDefaults)?;
+            self.merge_component(av, *bv, Evidence::LiteralDefaults)?;
+            a
+          }
+          (Add, Ty::List(first), Ty::List(second)) => {
+            self.merge_component(first, *second, Evidence::Agree)?;
+            a
+          }
+          (Mul, Ty::List(_), Ty::I32 | Ty::Int) => a,
+          (Mul, Ty::I32 | Ty::Int, b @ Ty::List(_)) => b,
+          (_, a, b) => Primitive::new(op.primitive()?, a.scalar()?, Some(b.scalar()?))
             .result()?
             .into(),
         }
@@ -520,7 +614,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         [_] => Some(Ty::option(item)),
         [_, fallback] => {
           if incomplete(&item) {
-            fill(&mut item, self.expr(fallback, locals)?, true)?;
+            fill(
+              &mut item,
+              self.expr(fallback, locals)?,
+              Evidence::PreferLeft,
+            )?;
           }
           Some(item)
         }

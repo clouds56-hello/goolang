@@ -3751,3 +3751,76 @@ fn set_relations_read_compact_ranges_and_keep_captured_sets_alive() {
     );
   }
 }
+
+#[test]
+fn keyed_operators_preserve_order_and_captured_entries_after_collection() {
+  let module = binary(include_str!("fixtures/keyed_operators.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const word = p => Buffer.from(api.memory.buffer).readInt32LE(p)
+      const list = p => Array.from({length: word(p)}, (_, i) => word(p + 4*i + 4))
+      const input = xs => {
+        const p = api.goo_alloc(4 * (xs.length + 1))
+        const buf = new Int32Array(api.memory.buffer, p, xs.length + 1)
+        buf[0] = xs.length
+        buf.set(xs, 1)
+        return p
+      }
+      const n = 12000
+      const a = Array.from({length: n}, (_,i) => i - n/2)
+      const b = a.map(i => i + n/2)
+      const x = input(a)
+      const y = input(b)
+      const parts = api.parts(x, y)
+      api.goo_collect()
+      const union = a.concat(b.slice(n/2))
+      const both = b.slice(0,n/2)
+      const diff = a.slice(0,n/2)
+      const xor = diff.concat(b.slice(n/2))
+      assert.deepEqual([0,4,8,12].map(i => list(word(parts+i))), [union,both,diff,xor])
+      assert.deepEqual(list(x), a)
+      assert.deepEqual(list(y), b)
+      const flags = api.compare(x, word(parts))
+      assert.deepEqual([0,4,8,12,16,20].map(i => word(flags+i)), [0,1,1,0,0,1])
+      api.goo_release(parts)
+      api.goo_release(flags)
+      const low = -2147483648, high = 2147483647
+      const wide = api.wide(input([low, 0, high, 7, 7]), input([0, 7, 9]))
+      assert.deepEqual(list(wide), [low, -1, 0, 0, 9, high])
+      const first = api.table(x, y)
+      const second = api.table(y, x)
+      const save = api.save(first, second, 0)
+      const merged = api.merge(first, second, -1, 42)
+      api.goo_release(first)
+      api.goo_release(second)
+      api.goo_collect()
+      const rows = p => list(p).map(row => [word(row), word(row+4)])
+      const pairs = (xs, ys) => xs.map((x,i) => [x,ys[i]])
+      const before = new Map(pairs(a,b))
+      before.set(-1,42)
+      assert.deepEqual(rows(word(merged)), [...before])
+      assert.deepEqual(rows(word(merged+4)), [...new Map([...before,...pairs(b,a)])])
+      assert.equal(word(merged+8), 0)
+      api.goo_release(merged)
+      api.goo_collect()
+      const out = api.recall(save)
+      api.goo_release(save)
+      api.goo_collect()
+      const read = p => rows(p).map(([k,row]) => [k,list(row)])
+      const nested = new Map(pairs(a,b.map(y => [y])))
+      nested.set(0,[])
+      assert.deepEqual(read(word(out)), [...nested])
+      assert.deepEqual(read(word(out+4)), [...new Map([...nested,...pairs(b,a.map(x => [x]))])])
+      api.goo_release(out)
+      api.goo_reset()
+      assert.equal(api.goo_live(),0)
+      "#,
+    );
+  }
+}

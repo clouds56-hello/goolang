@@ -11,6 +11,7 @@ mod equality;
 mod generated;
 mod list_ops;
 mod loops;
+mod operands;
 mod patterns;
 mod related;
 mod sequences;
@@ -443,9 +444,20 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       E::Call(..) | E::NamedCall(..) => unreachable!(),
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span),
-      E::Binary(op @ (Binary::Eq | Binary::Ne), lhs, rhs) => {
-        self.equality_expr(*op, lhs, rhs, span)
-      }
+      E::Binary(
+        op @ (Binary::Eq
+        | Binary::Ne
+        | Binary::Lt
+        | Binary::Le
+        | Binary::Gt
+        | Binary::Ge
+        | Binary::BitOr
+        | Binary::BitAnd
+        | Binary::BitXor
+        | Binary::Sub),
+        lhs,
+        rhs,
+      ) => self.paired_expr(*op, lhs, rhs, hint, span),
       E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs),
       E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, expected, span),
       E::Lambda(params, body) => self.lambda(params, body, hint, span),
@@ -499,6 +511,18 @@ impl<'p, 'a> Builder<'p, 'a> {
         (Mul, Ty::I32 | Ty::Int, Ty::List(_)) => self.repeat_list(b, a, span),
         _ => Err(invalid()),
       };
+    }
+    if let (Ty::Never, ty) | (ty, Ty::Never) = (&a.ty, &b.ty)
+      && matches!(
+        (op, ty),
+        (BitOr | Eq | Ne, Ty::Dict(..))
+          | (
+            BitOr | BitAnd | BitXor | Sub | Eq | Ne | Lt | Le | Gt | Ge,
+            Ty::Set(..)
+          )
+      )
+    {
+      return Ok(Value::never());
     }
     if matches!(a.ty, Ty::Dict(..) | Ty::Set(..)) {
       return self.collection_binary(op, a, b, span);

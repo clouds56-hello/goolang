@@ -1,0 +1,45 @@
+// A van drops out after the morning assignments are sent.
+type Fleet = dict<str, [int]>;
+
+fn loaded(vans: Fleet) -> set<int> {
+  {id for orders in vans.values() for id in orders}
+}
+
+fn morning() -> Fleet {
+  {"Red": [401, 402], "Blue": [403, 404]}
+}
+
+fn reassign(original: Fleet) -> Fleet {
+  let mut vans = original;
+  vans |= {"Blue": [], "Green": [403, 405]};
+  vans
+}
+
+fn main() {
+  let original = morning();
+  let mut requested = original.loaded();
+  requested |= {405, 406};
+  requested -= frozenset([404]);
+  let updated = original.reassign();
+  println("Blue before", original["Blue"]);
+  println("Blue after", updated["Blue"]);
+  println("Green", updated["Green"]);
+  println("Awaiting pickup", list(requested - updated.loaded()));
+}
+
+#[test]
+fn updates_keep_the_original_dispatch_sheet() {
+  let original = morning();
+  let updated = reassign(original);
+  assert(original["Blue"] == [403, 404]);
+  assert(updated["Blue"] == []);
+  assert(updated.keys() == ["Red", "Blue", "Green"]);
+}
+
+#[test]
+fn late_orders_need_a_van_unless_cancelled() {
+  let all = morning().loaded() | {405, 406};
+  let waiting = all - reassign(morning()).loaded();
+  assert(waiting == {404, 406});
+  assert((waiting - frozenset([404])) == {406,});
+}

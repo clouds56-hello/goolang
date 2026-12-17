@@ -795,3 +795,6 @@ mod dictionary_projections;
 
 #[path = "conformance/set_relations.rs"]
 mod set_relations;
+
+#[path = "conformance/keyed_operators.rs"]
+mod keyed_operators;

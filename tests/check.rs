@@ -5778,3 +5778,97 @@ fn set_relations_query_distinct_inputs_without_collecting_them() {
     assert!(direct(&f.body), "{name}");
   }
 }
+
+#[test]
+fn keyed_operators_require_compatible_keys_values_and_unambiguous_context() {
+  for (body, expected) in [
+    (
+      r#"let x = set() | set();"#,
+      "cannot infer the type of empty set()",
+    ),
+    (
+      r#"let x: set<int> | set<str> = set() ^ frozenset();"#,
+      "cannot infer the type of empty set()",
+    ),
+    (
+      r#"let x = {} | dict();"#,
+      "cannot infer the type of empty dict()",
+    ),
+    (
+      r#"let x: dict<int,str> | dict<str,int> = dict() | {};"#,
+      "cannot infer the type of empty dict()",
+    ),
+    (
+      r#"let x: dict<str,int> = {} | {1: 2};"#,
+      "expected str, found i32",
+    ),
+    (
+      r#"let x: set<int> = {1,} | {"str",};"#,
+      "invalid operands for BitOr: set<int> and set<str>",
+    ),
+    (
+      r#"let s: set<int> = {1,}; let a = {2,}; let b = s | a;"#,
+      "invalid operands for BitOr: set<int> and set<i32>",
+    ),
+    (
+      r#"let mut s: set<int> = {1,}; let a = frozenset([2]); s &= a;"#,
+      "invalid operands for BitAnd: set<int> and frozenset<i32>",
+    ),
+    (
+      r#"let mut d: dict<str,bytearray> = {}; let v = {"x": b"goo"}; d |= v;"#,
+      "expected dict<str, bytearray>, found dict<str, bytes>",
+    ),
+    (
+      r#"let ds:dict<int,[str]>={}; let d = {1:["x"]}; let x = d == ds;"#,
+      "invalid operands for Eq: dict<i32, [str]> and dict<int, [str]>",
+    ),
+    (r#"let a = {true,} - {1,};"#, "invalid operands"),
+    (r#"let x = {1: 2} <= {1: 2};"#, "invalid operands"),
+    (r#"let x = {1: 2} | set([1]);"#, "invalid operands"),
+    (r#"let x: set<int> = {} | {1,};"#, "invalid operands"),
+    (
+      r#"let ids: frozenset<int> = {1,}; let t = {2,} | ids; let u: frozenset<int> = t;"#,
+      "expected frozenset<int>, found set<int>",
+    ),
+    (
+      r#"let x: frozenset<int> = set([1]) | frozenset([2]);"#,
+      "expected frozenset<int>, found set",
+    ),
+    (
+      r#"let ds: dict<str,(i32)=>int> = {}; let x = {"a": n => "a"} | ds;"#,
+      "expected int, found str",
+    ),
+    (
+      r#"let d:set<int> = set(); let a = d == set::<i32>();"#,
+      "invalid operands for Eq: set<int> and set<i32>",
+    ),
+    (
+      r#"let d:set<int> = set(); let e = {2,}; let a = d < e;"#,
+      "invalid operands",
+    ),
+    (r#"let x = {[1],} | set();"#, "orderable scalar key"),
+  ] {
+    assert_body_error(body, expected);
+  }
+}
+
+#[test]
+fn unrelated_methods_do_not_change_errors_in_a_collection_argument() {
+  let mut pkg = Package::single(
+    r#"
+    fn accept(xs: set<str>) {}
+    fn main() {
+      accept({ set([1]) | {"x",} });
+    }
+    "#,
+  );
+  let error = pkg.check().unwrap_err();
+  assert!(error.message.contains("expected str, found i32"));
+  pkg.sources.push(Source {
+    path: "unrelated.goo".into(),
+    text: "struct Test {} impl Test { fn accept(self) {} fn set(self) {} }".into(),
+  });
+  let other = pkg.check().unwrap_err();
+  assert_eq!(error.message, other.message);
+  assert_eq!(error.span, other.span);
+}

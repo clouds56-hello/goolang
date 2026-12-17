@@ -1,0 +1,49 @@
+type Open = set<i32>;
+type Fixed = frozenset<i32>;
+type Scores = dict<i32, i32>;
+type Roster = dict<i32, [i32]>;
+type Saved = () => (Roster, Roster);
+
+pub fn parts(a: Open, b: Fixed) -> (Open, Fixed, Open, Fixed) {
+  let union = set() | a | b;
+  let mut groups: [Fixed] = [frozenset() | b, b];
+  groups[0] &= a;
+  groups[1] ^= a;
+  let mut rest = a;
+  rest -= b;
+  (union, groups[0], rest, groups[1])
+}
+
+pub fn compare(a: Open, b: Fixed) -> (bool, bool, bool, bool, bool, bool) {
+  (a == b, b != a, a < b, b <= a, a > b, b >= a)
+}
+
+pub fn wide(xs: [i32], ys: [i32]) -> [i32] {
+  let mut first: set<int> = {int(x) << 80 for x in xs};
+  let mut second: frozenset<int> = {int(y) << 80 for y in ys};
+  first |= {0, 1};
+  second ^= {-1, 0};
+  [i32(x >> 80) for x in first ^ second]
+}
+
+pub fn table(keys: [i32], data: [i32]) -> Scores {
+  dict(zip(keys, data))
+}
+
+pub fn merge(a: Scores, b: Scores, key: i32, value: i32) -> (Scores, Scores, bool) {
+  let mut d = {} | a;
+  d |= {key: value};
+  let first = d;
+  d |= b;
+  (first, d, d == (b | first))
+}
+
+pub fn save(a: Scores, b: Scores, key: i32) -> Saved {
+  let mut rows: Roster = {} | {k: [v] for (k, v) in a.items()};
+  rows |= {key: []};
+  let before = () => rows;
+  rows |= {k: [v] for (k, v) in b.items()};
+  () => (before(), rows)
+}
+
+pub fn recall(read: Saved) -> (Roster, Roster) { read() }

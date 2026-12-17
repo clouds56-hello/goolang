@@ -1497,3 +1497,86 @@ fn set_relations_preserve_artifacts_through_method_selection_and_sibling_names()
     }
   }
 }
+
+#[test]
+fn keyed_operators_preserve_artifacts_under_file_order_and_type_hints() {
+  let build = |dot: bool, explicit: bool, extra: bool| {
+    let (one, other, empty, array) = if explicit {
+      (
+        "1n",
+        "frozenset::<int>",
+        "dict::<int, bytearray>()",
+        "bytearray(b\"x\")",
+      )
+    } else {
+      ("1", "frozenset", "{}", "b\"x\"")
+    };
+    let invoke = |name: &str, arg: &str| {
+      if dot {
+        format!("({arg}).{name}()")
+      } else {
+        format!("{name}({arg})")
+      }
+    };
+    let a = invoke("score", &format!("{{ {{{one},}} | choose(1) }}"));
+    let b = invoke(
+      "read",
+      &format!("{{ {{1n: {array}}} | {{2: bytearray(b\"y\")}} }}"),
+    );
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(run()); }}
+      #[test] fn operators() {{ assert(run() == (2, 120, 3, 1)); }}
+      fn run() -> (i32, i32, i32, i32) {{
+        let mut ids: set<int> = {{3,}};
+        ids |= {other}([{one}, 2]);
+        let rows: dict<int, bytearray> = {empty} | {{{one}: {array}}};
+        ({a}, {b}, ids.len(), rows.len())
+      }}
+      use ranking::{{score, read, choose}};
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "ranking.goo".into(),
+      text: r#"
+        fn score(xs: frozenset<int>) -> i32 { xs.len() }
+        fn read(d: dict<int, bytearray>) -> i32 { d[1][0] }
+        multi fn choose(n: i32) -> frozenset<int> { {2,} }
+        multi fn choose(n: str) -> set<str> { {n,} }
+      "#
+      .into(),
+    });
+    if extra {
+      pkg.sources.push(Source {
+        path: "sibling.goo".into(),
+        text: r#"
+          fn score(x: str) -> i32 { -1 }
+          struct Other {}
+          impl Other {
+            fn read(self) -> bool { true }
+            fn score(self) -> i32 { 0 }
+            fn choose(self) -> i32 { 42 }
+          }
+          struct Fields { score: () => int, read: () => int }
+        "#
+        .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false, true, false), &["operators"]);
+  for dot in [false, true] {
+    for explicit in [false, true] {
+      let mut pkg = build(dot, explicit, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, bytes) in artifacts(&pkg, &["operators"]).iter().enumerate() {
+          assert!(
+            bytes == &expected[i],
+            "artifact {i}, dot {dot}, explicit {explicit}"
+          );
+        }
+      }
+    }
+  }
+}

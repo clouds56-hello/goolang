@@ -2392,3 +2392,49 @@ assert other == set(keys)
 "#,
   );
 }
+
+#[test]
+fn keyed_operators_keep_native_kinds_and_snapshot_inputs_for_callbacks() {
+  check_import(
+    include_str!("fixtures/keyed_operators.goo"),
+    r#"
+import gc
+
+n = 12000
+xs = list(range(-n // 2, n // 2))
+ys = list(range(n))
+a, b = set(xs), frozenset(ys)
+parts = m.parts(a, b)
+assert tuple(map(type, parts)) == (set, frozenset, set, frozenset)
+assert parts == (a | b, b & a, a - b, b ^ a)
+assert a == set(xs) and b == frozenset(ys)
+assert m.compare(a, frozenset(parts[0])) == (False, True, True, False, False, True)
+try:
+  m.compare(a, parts[0])
+  raise AssertionError("expected a frozenset")
+except TypeError:
+  pass
+assert m.wide([-(2**31), 0, 2**31-1, 7, 7], [0, 7, 9]) == [-(2**31), -1, 0, 0, 9, 2**31-1]
+
+left, right = m.table(xs, ys), m.table(ys, xs)
+first, last, same = m.merge(left, right, -1, 42)
+prior = left | {-1: 42}
+assert list(first.items()) == list(prior.items())
+assert list(last.items()) == list((prior | right).items()) and same is False
+assert left == dict(zip(xs, ys)) and right == dict(zip(ys, xs))
+saved = m.save(left, right, 0)
+left.clear()
+right.clear()
+gc.collect()
+before, after = m.recall(saved)
+del saved
+gc.collect()
+base = {x: [y] for x, y in zip(xs, ys)} | {0: []}
+new = base | {y: [x] for x, y in zip(xs, ys)}
+assert list(before.items()) == list(base.items())
+assert list(after.items()) == list(new.items())
+assert before[-1] is after[-1]
+assert before[0] is not after[0] and before[0] == []
+    "#,
+  );
+}
