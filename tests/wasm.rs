@@ -4703,3 +4703,43 @@ fn sequence_insert_keeps_the_first_list_and_array_alive_through_a_saved_call() {
     );
   }
 }
+
+#[test]
+fn tuple_concatenation_traces_both_halves_after_the_sources_are_released() {
+  let module = binary(include_str!("fixtures/tuple_add.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const read = (p, n) => Array.from(words(p, n))
+      const pair = e.goo_alloc(8)
+      const base = e.goo_live()
+      for (const n of [0, 1, 127, 255]) {
+        const start = e.prefix(n)
+        const end = e.suffix(read(start, 2)[1], 5)
+        const fields = read(start, 2).concat(read(end, 2))
+        const joined = e.join(start, end)
+        assert.equal(new Set([start, end, joined]).size, 3)
+        e.goo_release(start)
+        e.goo_release(end)
+        words(pair, 2).set([n, -n])
+        const duplicate = e.duplicate(pair)
+        words(pair, 2).fill(0)
+        e.goo_collect()
+        assert.deepEqual(read(duplicate, 4), [n, 0 - n, n, 0 - n])
+        assert.deepEqual(read(joined, 4), fields)
+        assert.equal(e.read(joined), 2 * n + 5 + 66)
+        e.goo_release(joined)
+        e.goo_release(duplicate)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      "#,
+    );
+  }
+}

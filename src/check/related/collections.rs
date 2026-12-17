@@ -155,7 +155,7 @@ impl Preview<'_, '_, '_> {
         _ => return Independent,
       },
     };
-    if matches!(source.value, ExprKind::Tuple(_)) {
+    if tuple_ops::literal_width(&source.value).is_some() {
       let Some(item) = ty.sequence_element() else {
         return Sequence;
       };

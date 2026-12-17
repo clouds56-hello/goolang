@@ -23,6 +23,9 @@ impl related::Preview<'_, '_, '_> {
       E::Binary(Binary::BitOr | Binary::BitAnd | Binary::BitXor | Binary::Sub, a, b) if keyed => {
         self.form(a, true).min(self.form(b, true))
       }
+      E::Binary(Binary::Add, a, b) if tuple_ops::literal_width(&expr.value).is_some() => {
+        self.form(a, false).max(self.form(b, false))
+      }
       E::Binary(Binary::Add, a, b) if list_ops::list_form(expr) => {
         self.form(a, false).min(self.form(b, false))
       }

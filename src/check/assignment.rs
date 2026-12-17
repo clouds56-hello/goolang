@@ -83,6 +83,9 @@ impl Builder<'_, '_> {
     let value = self.binary(op, old, operand, span)?;
     self.coerce(value, Some(&target), span).map_err(|err| {
       match (op, target) {
+        (Binary::Add, Ty::Tuple(_)) => err.help(
+          "Adding tuples changes the number of fields. Bind the result to a new variable.",
+        ),
         (Binary::Pow, Ty::I32) => err.help(
           "A power always produces an `int`. Use an `int` destination or convert the result explicitly with `i32(base ** exponent)`.",
         ),

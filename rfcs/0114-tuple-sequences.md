@@ -63,7 +63,7 @@ Run the guide and a scoring example. Test singleton, mixed and nested tuples, al
 
 ## Open questions
 
-Tuple concatenation and repetition need separate rules for the result type and its size. Neither is needed for a read-only traversal.
+[RFC 0117](0117-tuple-concatenation.md) defines concatenation. Repetition still needs rules for the result type and its size.
 
 ## Decision and evidence
 

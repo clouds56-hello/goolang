@@ -56,7 +56,7 @@ impl Builder<'_, '_> {
   fn search_input(&mut self, first: &Expr, key: &mut Argument<'_>) -> Result<Input> {
     match related::Preview::new(self).receiver(first) {
       Some(Ty::List(item)) => self.list_input(first, *item, key),
-      Some(ty @ Ty::Tuple(_)) if matches!(first.value, ExprKind::Tuple(_)) => {
+      Some(ty @ Ty::Tuple(_)) if tuple_ops::literal_width(&first.value).is_some() => {
         match ty.sequence_element() {
           Some(item) => self.list_input(first, item.clone(), key),
           None => self.input(first, None),

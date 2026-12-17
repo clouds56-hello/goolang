@@ -295,17 +295,18 @@ impl<'p> Builder<'p, '_> {
     }
   }
 
-  pub(super) fn tuple(&mut self, items: &[Expr], hint: Hint<'_>) -> Result<Value> {
-    if items.is_empty() {
+  pub(super) fn tuple(&mut self, expr: &Expr, hint: Hint<'_>) -> Result<Value> {
+    let width = tuple_ops::literal_width(&expr.value).unwrap();
+    if width == 0 {
       return Ok(self.unit());
     }
     let mut fields = vec![];
     let mut types = vec![];
     let mut size = TypeSize::default();
-    for (index, expr) in items.iter().enumerate() {
+    for (index, expr) in tuple_ops::literal_fields(expr).enumerate() {
       let component = match hint {
         Hint::Value(Some(Ty::Tuple(ts))) => Hint::Value(ts.get(index)),
-        Hint::Shape(Ty::Tuple(ts)) if ts.len() == items.len() => Hint::data(&ts[index]),
+        Hint::Shape(Ty::Tuple(ts)) if ts.len() == width => Hint::data(&ts[index]),
         Hint::TupleItems(item) => Hint::data(item),
         _ => Hint::Value(None),
       };

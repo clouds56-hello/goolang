@@ -23,10 +23,11 @@ impl Selector {
       E::Index(..) => true,
       E::Call(..) => self == Self::Index && builder.projects_dictionary(expr),
       E::Field(_, name) => name.value.parse::<usize>().is_ok(),
-      E::Tuple(fields) => match self {
-        Self::Field(i) => i < fields.len(),
-        Self::Index => !fields.is_empty(),
-      },
+      E::Tuple(_) | E::Binary(Binary::Add, ..) => tuple_ops::literal_width(&expr.value)
+        .is_some_and(|width| match self {
+          Self::Field(i) => i < width,
+          Self::Index => width != 0,
+        }),
       E::List(_) | E::Dict(_) => self == Self::Index,
       E::Comprehension(output, _) => self == Self::Index && !matches!(**output, Projection::Set(_)),
       _ => false,
@@ -99,7 +100,7 @@ impl<'a> Hint<'a> {
 
   pub(super) fn for_item(self, builder: &Builder<'_, '_>, expr: &Expr) -> Option<Self> {
     match self {
-      Self::Shape(Ty::Tuple(_)) if matches!(expr.value, ExprKind::Tuple(_)) => Some(self),
+      Self::Shape(Ty::Tuple(_)) if tuple_ops::literal_width(&expr.value).is_some() => Some(self),
       Self::Select(step, _) => step.applies_to(builder, expr).then_some(self),
       Self::Value(Some(ty)) => {
         let ty = literal(&expr.value, Some(ty))?;
@@ -216,6 +217,10 @@ pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&
   };
   let form = match expr {
     E::Tuple(fields) => Form::Tuple(fields.len()),
+    E::Binary(Binary::Add, ..) => match tuple_ops::literal_width(expr) {
+      Some(width) => Form::Tuple(width),
+      None => return expected,
+    },
     E::Lambda(params, _) => Form::Lambda(params.len()),
     E::List(_) => Form::List,
     E::Dict(_) => Form::Dict,

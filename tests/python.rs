@@ -2982,3 +2982,29 @@ for pos in [-2147483648, -4, -2, -1, 0, 1, 3, 4, 2147483647]:
 "#,
   );
 }
+
+#[test]
+fn tuple_concatenation_keeps_native_fields_and_their_references() {
+  check_import(
+    include_str!("fixtures/tuple_add.goo"),
+    r#"
+import gc
+
+for n in [0, 1, 127, 255]:
+  start = m.prefix(n)
+  end = m.suffix(start[1], 5)
+  joined = m.join(start, end)
+  assert type(joined) is tuple and len(joined) == 4
+  assert all(x is y for x, y in zip(joined, start + end))
+  del start, end
+  gc.collect()
+  assert joined[0] == [n, n + 1]
+  assert joined[1] == bytearray([n, 66, 67])
+  assert joined[2].obj is joined[1] and bytes(joined[2]) == b"BC"
+  assert m.read(joined) == 2 * n + 5 + 66
+  joined[2].release()
+  pair = (n, -n)
+  assert m.duplicate(pair) == pair + pair
+"#,
+  );
+}

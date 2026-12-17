@@ -78,6 +78,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Locate](examples/locate.goo) | `goo run examples/locate.goo` | Use a [loop expression](docs/language.md#loop-expressions) to find an ID or its insertion point in a sorted list |
 | [Lap times](examples/laps.goo) | `goo run examples/laps.goo` | [Round elapsed seconds](docs/primitives.md#rounding) before splitting a time into minutes and seconds |
 | [Judges](examples/judges.goo) | `goo run examples/judges.goo` | Check five marks and total the middle three with [tuples as sequences](docs/language.md#tuples-as-sequences) |
+| [Swatches](examples/swatches.goo) | `goo run examples/swatches.goo` | [Add an alpha channel to an RGB tuple](docs/language.md#concatenating-tuples) and print hexadecimal colors |
 | [Grades](examples/grades.goo) | `goo run examples/grades.goo` | Classify scores and check the boundaries of each grade with [integer range patterns](docs/language.md#integer-range-patterns) |
 | [Route legs](examples/legs.goo) | `goo run examples/legs.goo` | Keep both endpoints of the longest walk with [whole-value bindings](docs/language.md#whole-value-bindings) |
 | [Race bibs](examples/bibs.goo) | `goo run examples/bibs.goo` | Assign a starting group by checking each runner’s bib number against a [bounded range](docs/language.md#bounded-ranges) |

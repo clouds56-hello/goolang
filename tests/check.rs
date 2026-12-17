@@ -7499,3 +7499,155 @@ fn sequence_insert_and_append_check_the_list_before_the_item() {
     }
   }
 }
+
+#[test]
+fn tuple_addition_rejects_non_tuples_and_changes_in_assignment_width() {
+  for (body, message, advice) in [
+    (
+      "() + (1,);",
+      "invalid operands for Add: () and (i32,)",
+      "unit",
+    ),
+    (
+      "(1,) + ();",
+      "invalid operands for Add: (i32,) and ()",
+      "unit",
+    ),
+    ("(1, 2) + [3];", "invalid operands for Add", "list(pair)"),
+    ("[3] + (1, 2);", "invalid operands for Add", "list(pair)"),
+    ("(1, 2) + 3;", "invalid operands for Add", "(item,)"),
+    ("3 + (1,);", "invalid operands for Add", "(item,)"),
+    (
+      "let mut a = (1, 2); a += (3,);",
+      "expected (i32, i32), found (i32, i32, i32)",
+      "new variable",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(err.message.contains(message), "{}", pkg.render(&err));
+    assert!(
+      err.help.as_ref().unwrap().contains(advice),
+      "{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn tuple_addition_checks_fields_shape_and_context() {
+  for (body, message) in [
+    (
+      "let xs: (i32,) = (1,) + (2,);",
+      "expected (i32,), found (i32, i32)",
+    ),
+    (
+      "let xs: (i32, str) = (1,) + (2,);",
+      "expected str, found i32",
+    ),
+    ("let xs = ([],) + ([1],);", "cannot infer the element type"),
+    (
+      r#"let x: ([i32], str) | ([int], str) = ([],) + ("",);"#,
+      "cannot infer the element type",
+    ),
+    (
+      r#"let b = b"x"; let x: (i32, bytearray) = (1,) + (b,);"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let p = (2,); let x: (int, int) = p + (1,);",
+      "expected (int,), found (i32,)",
+    ),
+    (
+      "let p = (1,); let xs: [int] = list(p + (2,));",
+      "expected [int], found [i32]",
+    ),
+    (
+      r#"((1, "a") + (3,))[0];"#,
+      "tuple fields must have the same type",
+    ),
+    ("((1,) + (2,)).2;", "no field `2` on (i32, i32)"),
+    (
+      "let x: (int, int) = (1n,) + {return;}; missing;",
+      "unreachable",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+  let source = r#"fn main() { "a".startswith(("a",) + (2,) + ("c",)); }"#;
+  let err = Package::single(source).check().unwrap_err();
+  assert!(err.message.contains("candidate 2 expected str"));
+  assert_eq!(&source[err.span.start..err.span.end], "2");
+}
+
+#[test]
+fn a_tuple_result_does_not_retype_the_other_side_of_an_early_exit() {
+  for body in ["(1,) + { return; }", "{ return; } + (1,)"] {
+    let source = format!("fn main() {{ let pair: (int, int) = {body}; }}");
+    let program = check(&source);
+    let function = &program.functions[program.entry.unwrap()];
+    assert!(
+      function
+        .body
+        .iter()
+        .any(|inst| { matches!(inst, goolang::ir::Inst::Set(_, goolang::ir::Op::Int(1))) })
+    );
+  }
+  check("fn main() { let pair: (i32, i32) = (1n,) + {return;}; }");
+}
+
+#[test]
+fn tuple_addition_checks_the_expanded_type_before_allocating_the_result() {
+  use std::fmt::Write;
+  for (item, levels) in [("1", 14), ("[1]", 13)] {
+    let mut prefix = format!("fn main() {{ let t0 = ({item},);");
+    let mut sum = "t0".to_owned();
+    for i in 1..levels {
+      let last = i - 1;
+      write!(prefix, "let t{i} = t{last} + t{last};").unwrap();
+      write!(sum, " + t{i}").unwrap();
+    }
+    check(&format!("{prefix} let all = {sum}; }}"));
+    let too_many = "all + t0";
+    let source = format!("{prefix} let all = {sum}; {too_many}; }}");
+    let err = Package::single(&source).check().unwrap_err();
+    assert_eq!(err.message, "expanded type is too large");
+    assert_eq!(&source[err.span.start..err.span.end], too_many);
+  }
+}
+
+#[test]
+fn tuple_joins_pack_fresh_literals_and_copy_saved_blocks_without_projections() {
+  use goolang::ir::{Inst, Op};
+  let program = check(
+    r#"
+    pub fn fresh() -> (i32, i32, i32) { (1,) + ((2,) + (3,)) }
+    pub fn saved(left: (int, str), right: (bool,)) -> (int, str, bool) { left + right }
+    "#,
+  );
+  let body = |name| {
+    &program
+      .functions
+      .iter()
+      .find(|f| f.name == name)
+      .unwrap()
+      .body
+  };
+  assert!(matches!(
+    body("fresh").as_slice(),
+    [
+      Inst::Set(_, Op::Int(1)),
+      Inst::Set(_, Op::Int(2)),
+      Inst::Set(_, Op::Int(3)),
+      Inst::Set(_, Op::Pack(fields)),
+      Inst::Return(_),
+    ] if fields.len() == 3
+  ));
+  assert!(matches!(
+    body("saved").as_slice(),
+    [
+      Inst::Set(out, Op::TupleConcat { left: 1, right: 2, left_width: 2, right_width: 1 }),
+      Inst::Return(result),
+    ] if out == result
+  ));
+}

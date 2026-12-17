@@ -751,6 +751,7 @@ fn library_and_rfc_tests() {
     ("settings.goo", 2),
     ("stamps.goo", 2),
     ("stops.goo", 2),
+    ("swatches.goo", 1),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -774,6 +775,11 @@ fn library_and_rfc_tests() {
     "1. invoices\n2. tickets\n3. poster\n",
   );
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
+  both(
+    &examples,
+    "swatches.goo",
+    "leaf #266c4fff\nshade #266c4f80\n",
+  );
   both(
     &examples,
     "collections.goo",
@@ -800,6 +806,7 @@ fn readme_and_language_guide_examples() {
     "0X000A\n[\"0X000A\", \"0X0014\", \"0X001E\"]\nQueue... 62.5%\n",
     "true false\n28\n[12, 13, 14]\n",
     "123 1\n[39, 41] 0\n[86, 78, 82]\n2 final 43\n",
+    "north 20 24\n66 (20, 24)\n",
     "N-042 42\n",
     "2 8\nblue\ngreen\n",
     "true\ntrue\nfalse\n",

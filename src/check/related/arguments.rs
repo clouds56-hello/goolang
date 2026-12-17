@@ -155,7 +155,7 @@ impl Preview<'_, '_, '_> {
           // With multiple layouts, direct() checks the arguments without
           // consulting the expected result. A generic wrapper may pass
           // that independent result straight to a sequence consumer.
-          return self.checking_iterable.then_some(OVERLOADED);
+          return self.mark_overloads.then_some(OVERLOADED);
         }
         if unbounded {
           return None;

@@ -30,7 +30,8 @@ impl DictInput {
     match &expr.value {
       E::Dict(_) => Some(Self::Mapping),
       E::Call(..) if builder.projects_dictionary(expr) => Some(Self::Mapping),
-      E::List(_) | E::Tuple(_) => Some(Self::Pairs),
+      E::List(_) => Some(Self::Pairs),
+      _ if tuple_ops::literal_width(&expr.value).is_some() => Some(Self::Pairs),
       E::Comprehension(out, _) => match **out {
         Projection::List(_) => Some(Self::Pairs),
         Projection::Dict(..) => Some(Self::Mapping),
@@ -97,7 +98,7 @@ impl Builder<'_, '_> {
         Hint::Select(Selector::Index, &field)
       }
       (DictInput::Pairs, Hint::Column(Column::Key, key))
-        if matches!(source.value, ExprKind::Tuple(_)) =>
+        if tuple_ops::literal_width(&source.value).is_some() =>
       {
         pair = Ty::Tuple(vec![key.clone(), Ty::Never]);
         Hint::TupleItems(&pair)

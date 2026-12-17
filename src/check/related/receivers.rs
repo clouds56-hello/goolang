@@ -86,11 +86,31 @@ impl Preview<'_, '_, '_> {
     self.receiver_type(expr, locals).filter(|t| !opaque(t))
   }
 
+  // Count literal fields without requiring their types. Each operand of
+  // a chain shares the preview's budget. An unresolved overload can use
+  // the remaining fields only if the opposite width is fixed.
+  pub(in crate::check) fn tuple_width(&mut self, expr: &Expr) -> Option<tuple_ops::Width> {
+    use tuple_ops::Width::*;
+    self.remaining = self.remaining.checked_sub(1)?;
+    match &expr.value {
+      ExprKind::Tuple(fields) => (!fields.is_empty()).then_some(Exact(fields.len())),
+      ExprKind::Binary(Binary::Add, a, b) => Some(self.tuple_width(a)?.plus(self.tuple_width(b)?)),
+      _ => {
+        self.mark_overloads = true;
+        match self.receiver_type(expr, Some(&Scope::new()))? {
+          Ty::Tuple(fields) => Some(Exact(fields.len())),
+          OVERLOADED => Some(AtLeast(1)),
+          _ => None,
+        }
+      }
+    }
+  }
+
   // A tuple, set or other known iterable has its own representation.
   // For id(overload(x)), a direct call can also supply a concrete value
   // independently. Leave ambiguous branches to the list context.
   pub(in crate::check) fn independent_iterable(mut self, expr: &Expr) -> bool {
-    self.checking_iterable = true;
+    self.mark_overloads = true;
     match self.receiver_type(expr, Some(&Scope::new())) {
       Some(OVERLOADED | Ty::Tuple(_) | Ty::Set(..) | Ty::Dict(..)) => true,
       Some(Ty::List(_)) | None => false,

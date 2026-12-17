@@ -341,6 +341,31 @@ impl Codegen<'_> {
           .call_indirect(0, self.types.id(internal_arity(args.len()), true));
       }
       Op::Pack(fields) => self.pack(w, dest, None, fields),
+      Op::TupleConcat {
+        left,
+        right,
+        left_width,
+        right_width,
+      } => {
+        // Tuples are traced blocks of four-byte slots with no header.
+        // Both sources stay rooted across the single allocation.
+        let first = 4 * *left_width as i32;
+        let second = 4 * *right_width as i32;
+        w.i32_const(first + second)
+          .call(self.layout.runtime["gc_object"])
+          .local_set(dest);
+        w.local_get(dest)
+          .local_get(*left)
+          .i32_const(first)
+          .memory_copy(0, 0);
+        w.local_get(dest)
+          .i32_const(first)
+          .i32_add()
+          .local_get(*right)
+          .i32_const(second)
+          .memory_copy(0, 0);
+        w.local_get(dest);
+      }
       Op::Field(r, field) => {
         w.local_get(*r).i32_load(MemArg {
           offset: *field as u64 * 4,

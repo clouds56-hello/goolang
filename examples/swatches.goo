@@ -1,0 +1,29 @@
+type Rgb = (i32, i32, i32);
+type Rgba = (i32, i32, i32, i32);
+
+fn with_alpha(rgb: Rgb, alpha: i32) -> Rgba {
+  rgb + (alpha,)
+}
+
+fn swatch(name: str, color: Rgba) -> (str, str) {
+  (name,) + ("#" + bytes(color).hex(),)
+}
+
+fn main() {
+  let moss = (38, 108, 79);
+  for (name, code) in [
+    swatch("leaf", with_alpha(moss, 255)),
+    swatch("shade", with_alpha(moss, 128)),
+  ] {
+    println(name, code);
+  }
+}
+
+#[test]
+fn alpha_leaves_the_three_channels_intact() {
+  let rgb = (255, 0, 16);
+  let rgba = rgb.with_alpha(0);
+  assert(rgba == (255, 0, 16, 0));
+  assert(rgb == (255, 0, 16));
+  assert(swatch("clear", rgba) == ("clear", "#ff001000"));
+}

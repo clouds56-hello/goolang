@@ -3248,3 +3248,69 @@ fn sequence_insert_spelling_and_module_order_preserve_all_artifacts() {
     }
   }
 }
+
+#[test]
+fn tuple_join_spelling_and_module_order_preserve_all_artifacts() {
+  let build = |dot: bool, single: bool, extra: bool| {
+    let part = if dot { "7.part()" } else { "part(7)" };
+    let head = if single {
+      "(LABEL, [])"
+    } else {
+      "(LABEL,) + ([],)"
+    };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn joined() {{
+        assert(build() == ("id", 0, 7n, "x!", 5));
+      }}
+      fn build() -> (str, i32, int, str, i32) {{
+        let row: Row = {head} + {part} + (b"x!", 5);
+        (row.0, row.1.len(), row.2, row.3.decode(), row.4)
+      }}
+      type Row = (str, [int], int, bytearray, i32);
+      use parts::{{NAME as LABEL, part}};
+      "#
+    ));
+    package.sources.push(Source {
+      path: "parts.goo".into(),
+      text: r#"
+        const NAME: str = "id";
+        multi fn part(n: i32) -> (int,) { (int(n),) }
+        multi fn part(text: str) -> (str, i32) { (text, text.len()) }
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn part(n: i32) -> bool { false }
+          struct Point { part: (int) => str }
+          struct Spare {}
+          impl Spare {
+            fn part(self) -> str { "unused" }
+            fn len(self) -> i32 { 9 }
+          }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["joined"]);
+  for dot in [false, true] {
+    for single in [false, true] {
+      let mut pkg = build(dot, single, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["joined"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, single {single}"
+          );
+        }
+      }
+    }
+  }
+}

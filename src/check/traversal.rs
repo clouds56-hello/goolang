@@ -358,10 +358,10 @@ impl Builder<'_, '_> {
   // Keep calls such as zip and reversed on the direct traversal path.
   pub(super) fn contextual_input(&mut self, expr: &Expr, ty: &Ty) -> Result<Input> {
     if let Ty::List(item) = ty
-      && matches!(
+      && (matches!(
         expr.value,
-        ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Slice(..) | ExprKind::Tuple(_)
-      )
+        ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Slice(..)
+      ) || tuple_ops::literal_width(&expr.value).is_some())
     {
       self.input(expr, Some(item))
     } else {
@@ -372,11 +372,8 @@ impl Builder<'_, '_> {
   // Ordinary tuple fields are independent. When a literal supplies a
   // sequence, complete missing types only if all known parts agree.
   pub(super) fn tuple_input(&mut self, expr: &Expr, hint: Option<&Ty>) -> Result<Value> {
-    let ExprKind::Tuple(fields) = &expr.value else {
-      unreachable!()
-    };
-    let peer = if hint.is_none() && fields.len() > 1 {
-      related::Preview::new(self).tuple_item(fields)
+    let peer = if hint.is_none() && tuple_ops::literal_width(&expr.value).unwrap() > 1 {
+      related::Preview::new(self).tuple_item(expr)
     } else {
       None
     };
@@ -396,7 +393,7 @@ impl Builder<'_, '_> {
     if matches!(expr.value, E::Call(..) | E::NamedCall(..) | E::Slice(..)) {
       return self.traversal_input(expr, elem);
     }
-    if matches!(expr.value, E::Tuple(_)) {
+    if tuple_ops::literal_width(&expr.value).is_some() {
       return self.tuple_input(expr, elem).map(Input::Value);
     }
     if let Some(partial) = elem.filter(|ty| related::incomplete(ty)) {

@@ -366,6 +366,27 @@ This prints `123 1`, then `[39, 41] 0`, `[86, 78, 82]` and `2 final 43`. All thr
 
 The [judging example](../examples/judges.goo) checks all five marks before dropping the highest and lowest. See [RFC 0114](../rfcs/0114-tuple-sequences.md).
 
+### Concatenating tuples
+
+Use `+` to put the fields of two tuples into a new tuple. The field types can differ.
+
+```rust
+fn main() {
+  let sample = (20, 24);
+  let tagged = ("north",) + sample;
+  println(tagged.0, tagged.1, tagged.2);
+  println((sample + (22,)).sum(), sample);
+}
+```
+
+This prints `north 20 24` and `66 (20, 24)`. The first result has type `(str, i32, i32)`. The second join keeps all three numbers as `i32`, so it supports `sum`. The original `sample` still has two fields.
+
+- Add one field with `sample + (22,)`. Keep a pair together as one field with `("north",) + (sample,)`. Empty parentheses mean unit. To add a unit field, use `sample + ((),)`.
+- A result type can guide the two sides when the split is clear. For example, `let row: (int, [str]) = (7,) + ([],);` gives the empty list a type. A series of fresh literals also accepts context as a single literal, as in `let ids: [int] = list((1,) + (2,));`. Stored fields keep their types.
+- Use a new variable for a wider result. Even a mutable variable has a fixed type, so `sample += (22,);` would change its width. For a collection that grows as the program runs, use a list.
+
+The [swatch example](../examples/swatches.goo) adds a fourth channel to each RGB color. See [RFC 0117](../rfcs/0117-tuple-concatenation.md).
+
 ### Slices and byte buffers
 
 Use `xs[start..end]` for a half-open slice of a list, tuple, range, string, byte string, byte array or view. Omitted bounds default to zero and the sequence length, so `xs[..]` spans the whole sequence. Bounds must satisfy `0 <= start <= end <= xs.len()`. String positions count Unicode scalars. A tuple with one common field type gives a list. Other slices keep the type of their input.

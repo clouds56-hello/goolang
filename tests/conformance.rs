@@ -711,6 +711,9 @@ mod range_expressions;
 #[path = "conformance/tuple_sequences.rs"]
 mod tuple_sequences;
 
+#[path = "conformance/tuple_add.rs"]
+mod tuple_add;
+
 #[path = "conformance/defaults.rs"]
 mod defaults;
 

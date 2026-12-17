@@ -70,7 +70,7 @@ pub(super) struct Preview<'b, 'p, 'a> {
   builder: &'b Builder<'p, 'a>,
   remaining: usize,
   checking_receiver: bool,
-  checking_iterable: bool,
+  mark_overloads: bool,
   alternatives: Alternatives,
   first_only: bool,
   // Octets and binary chunks can have more than one concrete type.
@@ -183,7 +183,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       builder,
       remaining: EVIDENCE_LIMIT,
       checking_receiver: false,
-      checking_iterable: false,
+      mark_overloads: false,
       alternatives: Alternatives::default(),
       first_only: false,
       default_result: None,
@@ -323,11 +323,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     usable_hint(&ty).then_some(ty)
   }
 
-  pub(super) fn tuple_item(&mut self, fields: &[Expr]) -> Option<Ty> {
+  pub(super) fn tuple_item(&mut self, source: &Expr) -> Option<Ty> {
     let scope = Scope::new();
     let mut item = Ty::Never;
     let mut missing = false;
-    for expr in fields {
+    for expr in tuple_ops::literal_fields(source) {
       let ty = self.expr(expr, Some(&scope))?;
       missing |= incomplete(&ty);
       merge(&mut item, ty)?;
@@ -488,6 +488,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           (BitOr, Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
             self.merge_component(ak, *bk, Evidence::LiteralDefaults)?;
             self.merge_component(av, *bv, Evidence::LiteralDefaults)?;
+            a
+          }
+          (Add, Ty::Tuple(first), Ty::Tuple(second)) => {
+            first.extend(second);
             a
           }
           (Add, Ty::List(first), Ty::List(second)) => {

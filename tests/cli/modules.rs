@@ -2360,3 +2360,59 @@ fn sequence_insert_obeys_lexical_scope_while_methods_keep_priority() {
     "9 8 21\nabc [7]\n11 10 11\n{\"a\": 3} {\"a\": 1, \"b\": 2}\n8 6 16\n",
   );
 }
+
+#[test]
+fn joined_tuple_fields_keep_method_priority_and_lexical_functions() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"cards\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use cards::{Card, collect};
+    use cards::sum;
+    fn main() {
+      let pair = collect(4);
+      let row: (str, Card, [int], i32) = ("south",) + pair + ([], 11);
+      let items: [int] = row.2;
+      println(row.0, row.1.sum(), sum(row.1), cards::sum(row.1));
+      let values = (3,) + (7,);
+      println(values.total(), total(values));
+      {
+        use local::score as sum;
+        println(values.sum(), sum(values), row.1.sum(), sum(row.1));
+      }
+      println(items, row.3);
+    }
+    fn total(values: (i32, i32)) -> i32 { values.0 + values.1 }
+    "#,
+  );
+  write(
+    root,
+    "src/cards.goo",
+    r#"
+    struct Card { n: i32 }
+    impl Card { fn sum(self) -> i32 { self.n + 1 } }
+    fn sum(card: Card) -> i32 { card.n * 2 }
+    fn collect(n: i32) -> (Card,) { (Card { n },) }
+    "#,
+  );
+  write(
+    root,
+    "src/local.goo",
+    r#"
+    fn score(pair: (i32, i32)) -> i32 { pair.1 - pair.0 }
+    "#,
+  );
+  write(
+    root,
+    "src/unrelated.goo",
+    r#"
+    fn total(pair: (i32, i32)) -> str { "hidden" }
+    struct Unused { sum: () => int }
+    impl Unused { fn total(self) -> bool { false } }
+    "#,
+  );
+  both(root, ".", "south 5 5 8\n10 10\n4 4 5 5\n[] 11\n");
+}

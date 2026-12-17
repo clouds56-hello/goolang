@@ -30,6 +30,13 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
+    if op == Binary::Add
+      && let Some((prefix, suffix)) = self.tuple_operands(left, right, expected)
+    {
+      let a = self.expr(left, Some(&prefix))?;
+      let b = self.expr(right, Some(&suffix))?;
+      return self.binary(op, a, b, span);
+    }
     let mut preview = related::Preview::new(self);
     let target = context::unique(expected, |ty| matches!(ty, Ty::List(_)).then_some(ty));
     let call = matches!(left.value, ExprKind::Call(..) | ExprKind::NamedCall(..));

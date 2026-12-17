@@ -1,6 +1,6 @@
 # RFC 0117 · Concatenating tuples
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [List operators](0048-list-operators.md), [Uniform calls](0083-uniform-calls.md), [Selecting from literals](0106-literal-selection.md), [Tuples as sequences](0114-tuple-sequences.md)
 
@@ -59,4 +59,6 @@ Repetition needs a separate decision about the count, zero results and the stati
 
 ## Decision and evidence
 
-The local prototype compared direct projection of each field with a single operation on two tuples. The latter keeps the generated function short even at the type limit. Deriving a split from just one known width changed the meaning of some programs whose other operand returned early. The revised rule requires evidence for both sides, allowing a direct overload to choose independently. The remaining review checks focus on contextual typing and compatibility across targets.
+The local prototype compared direct projection of each field with a single operation on two tuples. The latter keeps the generated function short even at the type limit. Deriving a split from just one known width changed the meaning of some programs whose other operand returned early. The revised rule requires evidence for both sides, allowing a direct overload to choose independently. The [checker tests](../tests/check.rs) cover both early exits, the type limit, field diagnostics and the emitted operations.
+
+The [swatch example](../examples/swatches.goo) retains three color components and adds an alpha channel. The [execution tests](../tests/conformance/tuple_add.rs) check callbacks, snapshots and literal contexts. The [package tests](../tests/cli/modules.rs) verify method priority and block imports. The [order tests](../tests/order.rs) compare all four application and test formats. Both [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) use the [same exported joins](../tests/fixtures/tuple_add.goo) after releasing the two inputs.

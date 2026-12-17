@@ -51,6 +51,9 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         | Op::ArrayWithPrefix(a, b)
         | Op::Index(a, b)
         | Op::TupleIndex(a, b, _)
+        | Op::TupleConcat {
+          left: a, right: b, ..
+        }
         | Op::ByteIndex(a, b)
         | Op::Concat(a, b)
         | Op::ConcatView(a, b)

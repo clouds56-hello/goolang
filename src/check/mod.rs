@@ -17,6 +17,7 @@ mod related;
 mod sequences;
 mod text;
 mod traversal;
+mod tuple_ops;
 
 use crate::primitives::{self, integer, integer_hint, operand_hint};
 use crate::{
@@ -463,6 +464,9 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       E::Call(..) | E::NamedCall(..) => unreachable!(),
       E::Range(bounds) => self.range_expr(bounds),
+      E::Binary(Binary::Add, ..) if tuple_ops::literal_width(&expr.value).is_some() => {
+        self.tuple(expr, hint)
+      }
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span),
       E::Binary(
         op @ (Binary::Eq
@@ -487,7 +491,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Try(inner) => self.propagate(inner, span),
       E::Variant(path, name) => self.qualified_value(path, name, &[], hint, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),
-      E::Tuple(fields) => self.tuple(fields, hint),
+      E::Tuple(_) => self.tuple(expr, hint),
       E::List(items) => self.list(items, hint, span),
       E::Comprehension(output, generators) => self.comprehension(output, generators, hint, span),
       E::Dict(items) => self.dict_literal(items, hint, span),
@@ -522,6 +526,20 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
     if matches!(op, Add | Mul) && (a.ty == Ty::Never || b.ty == Ty::Never) {
       return Ok(Value::never());
+    }
+    if op == Add && (matches!(a.ty, Ty::Tuple(_)) || matches!(b.ty, Ty::Tuple(_))) {
+      return match (&a.ty, &b.ty) {
+        (Ty::Tuple(_), Ty::Tuple(_)) => self.concat_tuples(a, b, span),
+        (Ty::Unit, _) | (_, Ty::Unit) => Err(invalid().help(
+          "Empty parentheses are unit. Both operands of tuple addition must be nonempty tuples.",
+        )),
+        (Ty::List(_), _) | (_, Ty::List(_)) => {
+          Err(invalid().help(
+            "For a list result, use `list(pair)` on a tuple whose fields have the same type.",
+          ))
+        }
+        _ => Err(invalid().help("To add one field, write a single-item tuple such as `(item,)`.")),
+      };
     }
     if matches!(a.ty, Ty::List(_)) || matches!(b.ty, Ty::List(_)) {
       return match (op, &a.ty, &b.ty) {

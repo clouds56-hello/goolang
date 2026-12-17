@@ -104,6 +104,13 @@ pub enum Op {
   Field(Reg, u32),
   /// Checked access to a packed tuple. The width comes from the static type.
   TupleIndex(Reg, Reg, u32),
+  /// Both tuple widths are fixed by their types, in fields.
+  TupleConcat {
+    left: Reg,
+    right: Reg,
+    left_width: u32,
+    right_width: u32,
+  },
   ListWithCapacity(Reg),
   /// Copy the prefix and reserve room for the given number of pushes.
   ListWithPrefix(Reg, Reg),

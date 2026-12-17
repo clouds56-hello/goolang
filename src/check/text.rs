@@ -213,9 +213,10 @@ impl Builder<'_, '_> {
       Ty::Tuple(fields) if op.method.affix() => {
         for (i, ty) in fields.iter().enumerate() {
           if *ty != Ty::Never && !compatible(ty) {
-            let span = match &arg.value {
-              ExprKind::Tuple(items) => items[i].span,
-              _ => arg.span,
+            let span = if tuple_ops::literal_width(&arg.value).is_some() {
+              tuple_ops::literal_fields(arg).nth(i).unwrap().span
+            } else {
+              arg.span
             };
             return Err(span.error(format!(
               "`{}` candidate {} expected {expected}, found {ty}",
