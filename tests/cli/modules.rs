@@ -1,11 +1,5 @@
 use super::*;
 
-fn write(root: &Path, path: &str, source: &str) {
-  let filename = root.join(path);
-  fs::create_dir_all(filename.parent().unwrap()).unwrap();
-  fs::write(filename, source).unwrap();
-}
-
 #[test]
 fn qualified_members_and_imports_work_in_their_lexical_file() {
   let temp = tempdir().unwrap();

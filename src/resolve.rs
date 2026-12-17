@@ -18,6 +18,7 @@ type Result<T> = std::result::Result<T, Diagnostic>;
 #[derive(Debug)]
 pub struct Signature<'a> {
   pub name: &'a Ident,
+  /// A named host export in this build. Source access is checked at lookup.
   pub public: bool,
   pub test: bool,
   pub generics: &'a [Ident],
@@ -214,6 +215,20 @@ pub(crate) fn builtin_types() -> BTreeMap<String, Ty> {
   ])
 }
 
+pub(crate) fn overload_visibility(item: &Item, first: Span, public: bool) -> Result<()> {
+  if item.public == public {
+    return Ok(());
+  }
+  Err(
+    item
+      .name
+      .span
+      .error("overloads must agree on visibility")
+      .previous(first)
+      .help("Use `pub multi fn` for the entire group or remove `pub` from every candidate."),
+  )
+}
+
 pub fn resolve(module: &Module) -> Result<Environment<'_>> {
   module.scopes.check_imports(module)?;
   let mut types = builtin_types();
@@ -235,11 +250,10 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     let name = &item.name.value;
     let associated = item.implementation().is_some();
     let group = groups.entry((associated, name)).or_default();
-    let multi = matches!(item.kind, ItemKind::Function { multi: true, .. });
     if (!associated && types.contains_key(name))
       || group
         .first()
-        .is_some_and(|prev| !multi || !matches!(prev.kind, ItemKind::Function { multi: true, .. }))
+        .is_some_and(|prev| !item.is_multi() || !prev.is_multi())
     {
       let what = if associated {
         "associated function"
@@ -254,6 +268,9 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       } else {
         error.help("Choose a different name. This type is built into the language.")
       });
+    }
+    if let Some(first) = group.first() {
+      overload_visibility(item, first.name.span, first.public)?;
     }
     if name == "_" {
       return Err(item.name.span.error("a declaration needs a name"));
@@ -338,12 +355,14 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     for &item in &items {
       let root = module.scopes.is_root(item.name.span);
       let original = name.rsplit("::").next().unwrap();
+      // A public group is available to source callers even with only
+      // one candidate. Only an ordinary free function has a host ABI.
       let exported = match &item.kind {
-        ItemKind::Function { test, .. } => !associated && (item.public || *test),
+        ItemKind::Function { multi, .. } => !associated && item.public && !multi,
         ItemKind::Const(..) => item.public,
         _ => false,
       };
-      if exported
+      if (exported || matches!(item.kind, ItemKind::Function { test: true, .. }))
         && (matches!(original, "_start" | "memory")
           || goo_runtime::HOST_FUNCTIONS.contains(&original)
           || (original.starts_with("__") && original.ends_with("__")))
@@ -389,7 +408,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           env.enums.insert(name.into(), variants);
         }
         ItemKind::Const(ty, expr) => {
-          if root && item.public {
+          if root && exported {
             env.public_constants.insert(name);
           }
           constants.insert(name, (env.ty(ty, &[])?, expr));
@@ -423,7 +442,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           env.check_generics(generics)?;
           let signature = Signature {
             name: &item.name,
-            public: !associated && root && item.public,
+            public: root && exported,
             test: root && *test,
             generics,
             params: params
@@ -449,15 +468,6 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
                 .span
                 .error("invalid test function")
                 .help("Use `#[test] fn name() { ... }` on a private function other than main."),
-            );
-          }
-          if *multi && item.public {
-            return Err(
-              item
-                .name
-                .span
-                .error("an overloaded name cannot be exported")
-                .help("Expose a single public wrapper for each host signature."),
             );
           }
           if !associated && original == "main" {

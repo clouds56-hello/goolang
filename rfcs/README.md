@@ -122,4 +122,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0101](0101-binary-result-context.md) | Byte-array context for binary transformations | Implemented |
 | [0102](0102-shared-parameter-types.md) | Shared parameter types in overloaded calls | Implemented |
 | [0103](0103-named-reexports.md) | Explicit public re-exports | Implemented |
-| [0104](0104-public-overloads.md) | Public overload groups | Proposed |
+| [0104](0104-public-overloads.md) | Public overload groups | Implemented |

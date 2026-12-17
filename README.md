@@ -21,7 +21,7 @@ type Reading = i32 | str;
 
 This prints `15`. Declarations can appear in any order. To move `points` and `Reading` into `src/scoring.goo`, add `use scoring::{points, Reading};` to `src/main.goo`. Local statements still run in order.
 
-The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and [uniform calls](docs/language.md#uniform-calls). Both `sum(items)` and `items.sum()` prefer a receiver method to a free function. Free functions must be in scope. Rakudo's multiple dispatch inspired `multi fn`. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
+The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and [uniform calls](docs/language.md#uniform-calls). Both `sum(items)` and `items.sum()` prefer a receiver method to a free function. Free functions must be in scope. Rakudo's multiple dispatch inspired `multi fn`. Write [`pub multi fn`](docs/language.md#public-overloads) to share an overload group with another package. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
 
 ## Try it
 
@@ -105,6 +105,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Sampling](examples/sampling.goo) | `goo run examples/sampling.goo` | Use an [exact ratio](docs/primitives.md#exact-ratios-and-numeric-fields) to check whether a time falls on a frame boundary |
 | [Modes](examples/modes.goo) | `goo run examples/modes.goo` | Read [octal numbers](docs/primitives.md#integer-bases) and show the permission bits as symbols and binary digits |
 | [Sensor](examples/sensor.goo) | `goo run examples/sensor.goo` | Decode a [little-endian](docs/primitives.md#integer-bits-and-bytes) temperature reading and count active flags |
+| [Radio frames](examples/radio/src/main.goo) | `goo run examples/radio` | Encode text or binary messages with [public overloads](docs/language.md#public-overloads) and a `b"GO"` prefix |
 | [Canteen](examples/canteen/src/main.goo) | `goo run examples/canteen` | Compare pickup and delivery totals with [overloaded methods](docs/language.md#shared-parameter-types), a local import and an explicit module call |
 | [Kiosk](examples/kiosk.goo) | `goo run examples/kiosk.goo` | [Split a literal into editable tickets](docs/primitives.md#transforming-an-editable-literal) and mark an order ready while keeping the printer’s copy |
 | [Line map](examples/line_map/src/main.goo) | `goo run examples/line_map` | [Join a route’s stops](docs/primitives.md#joining-an-iterable), reverse the trip and send a binary display message |

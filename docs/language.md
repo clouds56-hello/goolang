@@ -44,7 +44,7 @@ type Count = i32;
 const base: i32 = 41;
 ```
 
-A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. A private declaration is accessible by path or import within its package. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. Overloads stay internal, so give each host entry point a unique wrapper name.
+A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. A private declaration is accessible by path or import within its package. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. [Public overloads](#public-overloads) are available to Goolang callers. Give each host signature its own `pub fn` wrapper.
 
 ### File aliases
 
@@ -1014,6 +1014,25 @@ fn main() {
 ```
 
 Every overload of a name must use `multi fn`. The static argument types select one most specific signature, independent of source order. Here the patterns make the two calls unambiguous. Passing a value typed as `Credit` directly to `redeem` would fail because neither overload accepts the whole union. See [RFC 0007](../rfcs/0007-union-dispatch.md) for subset, generic and tie rules.
+
+### Public overloads
+
+Write `pub multi fn` on **every candidate** to make an overload group available in another package. A free group belongs to one file. A method group belongs to a type, even when its declarations appear in separate `impl` blocks.
+
+The [radio example](../examples/radio/src/main.goo) depends on a package named `wire`. Its [`Channel` type](../examples/radio/packages/wire/src/packets.goo) has two `frame` methods. One accepts text, the other accepts bytes. These calls come from the application's `messages` function, which returns an `Option`.
+
+```text
+let text = channel.frame(b"GO", "海")?;
+let sample = frame(channel, b"GO", b"\x00\xff")?;
+```
+
+Both methods require a `bytearray` prefix. The literal `b"GO"` takes that type directly. The text method encodes its message as UTF-8 and passes the bytes to the second method. The frame stores its payload size in one byte, so either method returns `Option::None` for a payload longer than 255 bytes.
+
+The [API module](../examples/radio/packages/wire/src/api.goo) offers the [`hex_lines` functions](../examples/radio/packages/wire/src/display.goo) as `dump`. The application imports `use wire::api::{Channel, dump};`. Both `packets[0].dump()` and `dump(packets)` use that group. One formats a packet and one formats a list.
+
+- A single `use` or `pub use` selects the whole group. Give groups from different files distinct names or keep their module qualifiers. They never merge into a new group.
+- A receiver method still wins in [both call forms](#uniform-calls). A private method or a method with the wrong arguments reports an error. Use a module path to select a free function explicitly.
+- A public overload group creates no host entry, even with one candidate. To offer a particular signature to Wasm or Python, write an ordinary `pub fn` wrapper. See [RFC 0104](../rfcs/0104-public-overloads.md) for a second example with two meanings of `sum`.
 
 ### Shared parameter types
 

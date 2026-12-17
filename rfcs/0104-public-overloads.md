@@ -1,6 +1,6 @@
 # RFC 0104 · Public overload groups
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Overload selection](0007-union-dispatch.md), [Local dependencies](0020-local-dependencies.md), [Associated functions](0056-associated-functions.md), [Receiver methods](0057-receiver-methods.md), [File modules](0082-file-modules.md), [Uniform calls](0083-uniform-calls.md), [Shared parameter types](0102-shared-parameter-types.md), [Public re-exports](0103-named-reexports.md)
 
@@ -104,3 +104,9 @@ Should an explicit function type be able to select one overload for use as a cal
 ## Decision and evidence
 
 Proposed after reproducing a host export diagnostic for the billing group. A local version using two private groups in separate files prints the expected amounts on both targets.
+
+The [binder](../src/package/imports.rs) validates visibility before importing a free group. The [resolver](../src/resolve.rs) applies the same check to all groups, including methods on a type declared across several files. Each candidate is available for static calls and needs no separate host entry. An ordinary public wrapper in a sibling file keeps its export spelling.
+
+The [CLI tests](../tests/cli/public_overloads.rs) execute the guide with and without the free import, check a generic owner and re-exported callbacks, inspect the host interfaces and call a 1,031-parameter overload. The [package tests](../tests/packages/public_overloads.rs) cover mixed visibility, private and ambiguous methods, collisions and invalid declarations. The [artifact tests](../tests/order.rs) compare signatures, host names and generated code before and after publication.
+
+Independent checks matched 46,592 application and test binaries across 5,824 variants. The [radio example](../examples/radio/src/main.goo) calls public methods on a [channel](../examples/radio/packages/wire/src/packets.goo) with a byte literal as an editable prefix. It also imports two formatting functions under a [shared name](../examples/radio/packages/wire/src/api.goo).

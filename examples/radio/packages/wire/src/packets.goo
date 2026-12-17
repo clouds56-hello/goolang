@@ -1,0 +1,34 @@
+pub struct Channel { number: i32 }
+
+impl Channel {
+  pub multi fn frame(self, prefix: bytearray, body: str) -> Option<bytes> {
+    self.frame(prefix, body.encode())
+  }
+
+  // Two prefix bytes, one channel byte, one size byte, then the payload.
+  pub multi fn frame(self, prefix: bytearray, body: bytes) -> Option<bytes> {
+    if prefix.len() != 2 || self.number < 0 || self.number > 255 || body.len() > 255 {
+      return Option::None;
+    }
+    let header = prefix.append(self.number).append(body.len());
+    Option::Some(bytes(header.extend(body)))
+  }
+}
+
+#[test]
+fn a_prefix_can_be_reused() {
+  let prefix: bytearray = b"GO";
+  let channel = Channel { number: 2 };
+  assert(channel.frame(prefix, b"") == Option::Some(b"GO\x02\x00"));
+  assert(channel.frame(prefix, "A") == Option::Some(b"GO\x02\x01A"));
+  assert(prefix == b"GO");
+}
+
+#[test]
+fn the_size_field_counts_encoded_bytes() {
+  let channel = Channel { number: 255 };
+  let full = channel.frame(b"GO", "海" * 85).unwrap_or(b"");
+  assert(full.len() == 259 && full[3] == 255);
+  assert(channel.frame(b"GO", "海" * 86) == Option::None);
+  assert(channel.frame(b"G", "A") == Option::None);
+}

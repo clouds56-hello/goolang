@@ -15,6 +15,13 @@ use std::{
   sync::Arc,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DefinitionKind {
+  Type,
+  Overloads,
+  Value,
+}
+
 #[derive(Clone, Debug)]
 struct Definition {
   // Even a long path or identifier needs one allocation across a chain.
@@ -24,7 +31,7 @@ struct Definition {
   // Keep the defining package across re-exports, even though span
   // identifies the local binding for duplicate-name diagnostics.
   origin: usize,
-  is_type: bool,
+  kind: DefinitionKind,
 }
 
 #[derive(Clone, Debug)]
@@ -220,7 +227,11 @@ impl Scopes {
         if self.files[file].has_type_owner {
           let (parent, name) = path.rsplit_once("::").unwrap();
           let parent = &self.files[modules[parent]];
-          if !parent.declarations.get(name).is_some_and(|d| d.is_type) {
+          if !parent
+            .declarations
+            .get(name)
+            .is_some_and(|d| d.kind == DefinitionKind::Type)
+          {
             self.files[file].has_type_owner = false;
             changed = true;
           }
@@ -413,7 +424,14 @@ impl Scopes {
             .help("Choose a different name. This type is built into the language."),
         );
       }
-      if !file.declarations.contains_key(name) {
+      if let Some(first) = file.declarations.get(name) {
+        // Imports need the group's visibility before resolving bodies.
+        // In particular a private first candidate must not hide a mixed
+        // group behind a private-import error.
+        if first.kind == DefinitionKind::Overloads && item.is_multi() {
+          crate::resolve::overload_visibility(item, first.span, first.public)?;
+        }
+      } else {
         owners[file.unit]
           .entry(name.clone())
           .or_default()
@@ -425,10 +443,13 @@ impl Scopes {
             span,
             public: item.public,
             origin: file.unit,
-            is_type: matches!(
-              item.kind,
-              ItemKind::Struct(..) | ItemKind::Enum(..) | ItemKind::Alias(..)
-            ),
+            kind: match item.kind {
+              ItemKind::Struct(..) | ItemKind::Enum(..) | ItemKind::Alias(..) => {
+                DefinitionKind::Type
+              }
+              ItemKind::Function { multi: true, .. } => DefinitionKind::Overloads,
+              _ => DefinitionKind::Value,
+            },
           },
         );
       }
@@ -441,11 +462,12 @@ impl Scopes {
       let package = graph.units.get(unit);
       let prefix = package.map_or("", |p| p.prefix.as_str());
       for (name, locations) in names {
-        // Keep a unique public API stable even when another file adds
-        // a private helper of the same name.
-        let mut public = locations
-          .iter()
-          .filter(|&&i| self.files[i].declarations[name].public);
+        // Neither a private helper nor a public overload group changes
+        // the host spelling of an ordinary public function or constant.
+        let mut public = locations.iter().filter(|&&i| {
+          let declaration = &self.files[i].declarations[name];
+          declaration.public && declaration.kind != DefinitionKind::Overloads
+        });
         let unique = public.next().filter(|_| public.next().is_none());
         for &index in locations {
           let file = &mut self.files[index];

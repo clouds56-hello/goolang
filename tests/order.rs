@@ -2479,3 +2479,96 @@ fn reexports_preserve_application_and_test_artifacts_across_file_orders() {
     }
   }
 }
+
+#[test]
+fn publishing_overload_groups_preserves_every_binary_and_host_spelling() {
+  let build = |public: bool, flipped: bool| {
+    let mut pkg = Package::single(
+      r#"
+      use model::Meter;
+      use rates::apply;
+      pub fn sum(x: i32) -> i32 { rates::sum(x) }
+      pub const BASE: i32 = 2;
+      fn total() -> int {
+        let m = Meter::make([2, 3]);
+        let n = Meter::make(4);
+        let rows = rates::sum([1, 2]);
+        let add = apply(n, x => x + 1);
+        sum(m) + m.sum([], "SAVE") + m.sum([2], 1n) + add + int(sum(rows))
+      }
+      fn main() { println(total()); }
+      #[test] fn charge() { assert(total() == 26n); }
+      "#,
+    );
+    let mut add = |path: &str, mut items: Vec<&str>| {
+      if flipped {
+        items.reverse();
+      }
+      let mut text = items.join("\n");
+      if public {
+        text = text.replace("multi fn", "pub multi fn");
+      }
+      pkg.sources.push(Source {
+        path: path.into(),
+        text,
+      });
+    };
+    add(
+      "rates.goo",
+      vec![
+        "use model::Meter;",
+        "multi fn sum(n: i32) -> i32 { n * main::BASE }",
+        "multi fn sum(ns: [i32]) -> i32 { ns.fold(0, (s, n) => s + n) }",
+        "multi fn apply(x: int, f: (int) => int) -> int { f(x) }",
+        "multi fn apply(m: Meter, f: (int) => int) -> int { f(m.sum()) }",
+        "multi fn BASE(n: i32) -> i32 { n }",
+        "multi fn unused() {}",
+      ],
+    );
+    add(
+      "model.goo",
+      vec![
+        "pub struct Meter { rows: [i32] }",
+        "impl Meter { multi fn make(n: i32) -> Self { Self { rows: [n] } } }",
+        "impl Meter { multi fn sum(self) -> int { int(self.rows.sum()) } }",
+      ],
+    );
+    add(
+      "extras.goo",
+      vec![
+        "use model::Meter as M;",
+        "impl M { multi fn make(rows: [i32]) -> Self { Self { rows } } }",
+        "impl M { multi fn sum(self, extra: [int], discount: int) -> int {
+        self.sum() + extra.sum() - discount
+      } }",
+        r#"impl M { multi fn sum(self, extra: [int], code: str) -> int {
+        self.sum(extra, if code == "SAVE" { 1n } else { 0n })
+      } }"#,
+      ],
+    );
+    pkg
+  };
+  let reference = artifacts(&build(false, false), &["charge"]);
+  for flipped in [false, true] {
+    let mut pkg = build(true, flipped);
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      let program = pkg.check().unwrap();
+      let names: Vec<_> = program
+        .functions
+        .iter()
+        .filter(|f| f.public)
+        .map(|f| f.name.as_str())
+        .collect();
+      assert_eq!(names, ["sum"]);
+      assert!(program.constants.contains_key("BASE"));
+      for (i, (a, b)) in reference
+        .iter()
+        .zip(artifacts(&pkg, &["charge"]))
+        .enumerate()
+      {
+        assert!(*a == b, "visibility or source order changed artifact {i}");
+      }
+    }
+  }
+}

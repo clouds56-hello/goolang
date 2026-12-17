@@ -1,0 +1,29 @@
+use wire::api::{Channel, dump};
+
+fn main() {
+  let channel = Channel { number: 7 };
+  match messages(channel) {
+    Option::Some(packets) => {
+      println("Text", packets[0].dump());
+      println("Both");
+      println(dump(packets));
+    },
+    Option::None => println("Invalid channel or frame size"),
+  }
+}
+
+fn messages(channel: Channel) -> Option<[bytes]> {
+  let text = channel.frame(b"GO", "海")?;
+  let sample = frame(channel, b"GO", b"\x00\xff")?;
+  Option::Some([text, sample])
+}
+
+#[test]
+fn text_and_its_utf8_bytes_give_the_same_frame() {
+  let channel = Channel { number: 7 };
+  let first = channel.frame(b"GO", "海");
+  let next = frame(channel, b"GO", "海".encode());
+  assert(first == next);
+  assert(first == Option::Some(b"GO\x07\x03\xe6\xb5\xb7"));
+  assert(messages(Channel { number: 256 }) == Option::None);
+}

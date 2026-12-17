@@ -10,9 +10,17 @@ mod dependencies;
 mod layout;
 #[path = "cli/modules.rs"]
 mod modules;
+#[path = "cli/public_overloads.rs"]
+mod public_overloads;
 mod support;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");
+
+fn write(root: &Path, file: &str, source: &str) {
+  let path = root.join(file);
+  fs::create_dir_all(path.parent().unwrap()).unwrap();
+  fs::write(path, source).unwrap();
+}
 
 fn command(dir: &Path, args: &[&str]) -> Output {
   Command::new(GOO)
@@ -379,6 +387,11 @@ fn bundled_programs() {
   both(&root, "invoice", "lime 3\npear 2\ntotal cents 825\n");
   both(
     &root,
+    "radio",
+    "Text 47 4f 07 03 e6 b5 b7\nBoth\n47 4f 07 03 e6 b5 b7\n47 4f 07 02 00 ff\n",
+  );
+  both(
+    &root,
     "trail",
     "Cedar Lake\nWalking 85 min\nWith a break 95 min\nLeave 09:15, arrive 10:50\nWith a longer break 11:05\n",
   );
@@ -645,6 +658,8 @@ fn library_and_rfc_tests() {
     ("phasors.goo", 2),
     ("playlist.goo", 2),
     ("primitives.goo", 2),
+    ("radio", 1),
+    ("radio/packages/wire", 3),
     ("receipt.goo", 2),
     ("records.goo", 3),
     ("roster.goo", 2),

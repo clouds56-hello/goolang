@@ -67,6 +67,8 @@ Implicitly making every first parameter of type `Self` a receiver would silently
 
 ## Compatibility
 
+[RFC 0104](0104-public-overloads.md) allows public method overloads, including declarations split across implementations of the same type. All candidates agree on visibility and receiver mode.
+
 There are no new global keywords. Existing declarations use explicit types for every parameter. A method lowers to the same calls, tail calls and function values as the corresponding qualified function. The two targets share dispatch and argument evaluation. Record layout, garbage collection and the host calling convention stay the same.
 
 ## Verification

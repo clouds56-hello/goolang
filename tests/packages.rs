@@ -3,6 +3,8 @@ use goolang::Package;
 use std::{fs, path::Path};
 use tempfile::tempdir;
 
+#[path = "packages/public_overloads.rs"]
+mod public_overloads;
 #[path = "packages/reexports.rs"]
 mod reexports;
 

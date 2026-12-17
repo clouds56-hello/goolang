@@ -70,6 +70,8 @@ Ordinary names such as `make_label` are adequate for one factory. Qualifying the
 
 ## Compatibility
 
+[RFC 0104](0104-public-overloads.md) allows groups of public associated functions. Write `pub multi fn` for every candidate on the type.
+
 No new global keywords are needed. Existing variant paths, struct construction and package functions keep their meaning. The two bytecode emitters can use the existing direct calls and closures. The feature introduces no object layout, collector or host API changes.
 
 ## Verification

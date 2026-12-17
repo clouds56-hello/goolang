@@ -80,7 +80,7 @@ Run the guide on both backends. Compare direct and forwarded spellings across re
 
 ## Open questions
 
-Should public overload groups be available to source callers even when a host export needs a single signature? This proposal keeps the existing restrictions on `pub multi fn`.
+[RFC 0104](0104-public-overloads.md) permits `pub multi fn` and forwarding an entire free group under one name. Hosts still need a single-signature wrapper.
 
 ## Decision and evidence
 

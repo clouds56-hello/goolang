@@ -46,6 +46,8 @@ Using declaration order breaks package semantics. Counting members is easy to im
 
 ## Compatibility
 
+[RFC 0104](0104-public-overloads.md) allows a package to publish an entire group with `pub multi fn`. The caller uses the same static selection rules.
+
 [RFC 0095](0095-nominal-type-order.md) corrects the union tag order for types with file-qualified names. Hosts using these tags should check `goo ir` when rebuilding.
 
 Calls previously selected by union size alone can become ambiguous. Define an exact overload or explicitly bind the argument at the intended union type. A generic overload accepting a list can now be distinguished from a general catch-all.

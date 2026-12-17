@@ -45,6 +45,10 @@ pub struct Item {
 }
 
 impl Item {
+  pub(crate) fn is_multi(&self) -> bool {
+    matches!(self.kind, ItemKind::Function { multi: true, .. })
+  }
+
   pub(crate) fn implementation(&self) -> Option<&Implementation> {
     match &self.kind {
       ItemKind::Function { implementation, .. } => implementation.as_ref(),

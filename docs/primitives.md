@@ -229,6 +229,8 @@ On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(
 
 `b"goo"` defaults to `bytes`. For an editable buffer, use `let mut data: bytearray = b"goo";` and write `data[0] = 71;`. The annotation selects the buffer type and `mut` allows reassignment. A single matching union member can also supply the context, as in `let message: Option<bytearray> | None = Option::Some(b"goo");`. Use `bytearray(raw)` to copy an existing byte string. [Slice assignment](language.md#slice-assignment) can change the length. For example, `data[1..] = b"old";` turns `b"goo"` into `b"gold"`. An earlier `memoryview(data)` keeps the original bytes alive. The [sequence guide](language.md#ranges-slices-and-buffers) covers ranges, slices and views. The [collection guide](language.md#dictionaries-and-sets) covers `dict`, `set` and `frozenset`.
 
+A shared parameter type also works across packages. In the [radio example](../examples/radio/src/main.goo), both public `frame` methods accept a `bytearray` prefix. Write `channel.frame(b"GO", "海")` for text or `channel.frame(b"GO", b"\x00\xff")` for raw bytes. The [two methods](../examples/radio/packages/wire/src/packets.goo) each construct a new frame, so a caller can reuse a saved prefix.
+
 ### Transforming an editable literal
 
 A `bytearray` result type can reach a byte literal through a chain of operations. Here `strip` and `upper` both preserve the buffer type.

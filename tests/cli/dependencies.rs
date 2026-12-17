@@ -1,11 +1,5 @@
 use super::*;
 
-fn write(root: &Path, file: &str, source: &str) {
-  let path = root.join(file);
-  fs::create_dir_all(path.parent().unwrap()).unwrap();
-  fs::write(path, source).unwrap();
-}
-
 #[test]
 fn package_guide_runs_from_every_selector_and_standalone_artifacts() {
   let output = tempdir().unwrap();

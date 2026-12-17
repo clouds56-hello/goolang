@@ -1,0 +1,11 @@
+pub multi fn hex_lines(packet: bytes) -> str { packet.hex(" ") }
+
+pub multi fn hex_lines(packets: [bytes]) -> str {
+  "\n".join(packets.map(packet => hex_lines(packet)))
+}
+
+#[test]
+fn keep_one_line_per_packet() {
+  assert(hex_lines([b"A", b"\x00\xff"]) == "41\n00 ff");
+  assert(hex_lines(list::<bytes>()) == "");
+}
