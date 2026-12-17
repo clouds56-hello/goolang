@@ -152,8 +152,8 @@ impl Preview<'_, '_, '_> {
         self.exit_expr(index, scope, target, visit)?
           && self.exit_expr(value, scope, target, visit)?,
       ),
-      S::AssignSlice(_, start, end, value) => {
-        for bound in start.iter().chain(end) {
+      S::AssignSlice(_, bounds, value) => {
+        for bound in bounds.expressions() {
           if !self.exit_expr(bound, scope, target, visit)? {
             return Some(false);
           }

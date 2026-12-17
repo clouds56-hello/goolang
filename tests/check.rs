@@ -7045,3 +7045,54 @@ fn interpolation_labels_check_dependencies_skipped_formats_and_utf8_budgets() {
   let err = Package::single(nested).check().unwrap_err();
   assert!(err.message.contains("nesting"), "{}", err.message);
 }
+
+#[test]
+fn inclusive_slices_require_i32_positions_and_a_valid_assignment_target() {
+  for (body, message, fragment) in [
+    ("let x = [1, 2][..=];", "expected a last index", "]"),
+    (
+      "let mut xs = [1]; xs[0..=] = [];",
+      "expected a last index",
+      "]",
+    ),
+    (
+      "let x = [1, 2][true..=1];",
+      "expected i32, found bool",
+      "true",
+    ),
+    ("let x = [1, 2][0..=1n];", "expected i32, found int", "1n"),
+    (
+      "let mut xs = [1]; xs[..=false] = [];",
+      "expected i32, found bool",
+      "false",
+    ),
+    ("let x = [1][..=missing];", "unknown name", "missing"),
+    ("let x = [1][..=0..=1];", "expected `]`", "..="),
+  ] {
+    let source = format!("fn main() {{ {body} }}");
+    let err = Package::single(&source).check().unwrap_err();
+    assert!(err.message.contains(message), "{body}: {}", err.message);
+    assert_eq!(&source[err.span.start..err.span.end], fragment);
+  }
+  for (body, error) in [
+    ("let x = 1[..=0];", "cannot slice i32"),
+    (
+      r#"let mut b = b"foo"; b[..=0] = b"c";"#,
+      "slice assignment requires a bytearray",
+    ),
+    (
+      "let mut xs = [[1, 2]]; xs[0][..=0] = [];",
+      "slice assignment requires a variable",
+    ),
+    (
+      "let mut xs = [1]; xs[..=0] += [2];",
+      "slice assignment only supports `=`",
+    ),
+    (
+      r#"let mut b: bytearray = b"abc"; b[..=1] = "z";"#,
+      "bytearray slice assignment requires bytes",
+    ),
+  ] {
+    assert_body_error(body, error);
+  }
+}

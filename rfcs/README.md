@@ -128,4 +128,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0107](0107-dictionary-lookups.md) | Type context for dictionary lookups | Implemented |
 | [0108](0108-ascii-display.md) | ASCII representations | Implemented |
 | [0109](0109-interpolation-labels.md) | Expression labels in interpolation | Implemented |
-| [0110](0110-inclusive-slices.md) | Inclusive slice bounds | Proposed |
+| [0110](0110-inclusive-slices.md) | Inclusive slice bounds | Implemented |

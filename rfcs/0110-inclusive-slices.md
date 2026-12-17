@@ -1,6 +1,6 @@
 # RFC 0110 · Inclusive slice bounds
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Ranges and buffers](0011-ranges-and-buffers.md), [Sequence windows](0039-sequence-windows.md), [Integer range patterns](0073-integer-range-patterns.md), [Slice assignment](0084-slice-assignment.md), [Selection types](0106-literal-selection.md)
 
@@ -59,6 +59,8 @@ This accepts previously rejected source. Both targets can reuse their half-open 
 
 Compare every interval of short inputs with an independent model. Include source and receiver side effects, returning bounds, invalid replacements, exact limits, captures through collection, byte views, Unicode text, direct traversals and extreme ranges. Exercise file order and lexical lookup. Compare existing half-open binaries against the earlier compiler and execute generated programs on Wasm and CPython.
 
-## Open questions
+## Decision and evidence
 
-Negative positions, clipped endpoints and strided slice syntax remain separate design choices. This RFC retains strict bounds.
+Use strict inclusive endpoints for reads and writes. [The checker](../src/check/sequences.rs) validates the last index before converting it to the half-open end already understood by the targets. A write evaluates its replacement first. This preserves the existing evaluation order, overflow checks and storage layouts. Negative positions, clipped endpoints and strided slices remain separate design choices.
+
+The [repair example](../examples/repair.goo) uses both forms of inclusive slicing. [Conformance tests](../tests/conformance/inclusive_slices.rs) cover extreme ranges, computed bounds, Unicode, early exits, old aliases and size limits. [Module tests](../tests/cli/modules.rs) exercise lookup within bounds and [order tests](../tests/order.rs) compare reordered builds. The [host fixture](../tests/fixtures/inclusive_slices.goo) checks all intervals of a mixed-width string, view offsets and captured values after collection on [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs).

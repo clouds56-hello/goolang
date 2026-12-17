@@ -1,0 +1,28 @@
+// A radio report gives the first and last positions with a bad reading.
+fn repair(samples: [i32], first: i32, last: i32) -> [i32] {
+  let mut fixed = samples;
+  fixed[first..=last] = [0 for _ in samples[first..=last]];
+  fixed
+}
+
+fn main() {
+  let original = [4, 5, 99, 98, 97, 6];
+  let first = 2;
+  let last = 4;
+  println(f"{original[first..=last]=}");
+  println(repair(original, first, last));
+  println(original[..=first]);
+}
+
+#[test]
+fn equal_positions_replace_one_reading() {
+  let samples = [7, 99, 8];
+  assert(repair(samples, 1, 1) == [7, 0, 8]);
+  assert(samples == [7, 99, 8]);
+}
+
+#[test]
+fn repair_the_whole_recording() {
+  let samples = [99, 98, 97];
+  assert(repair(samples, 0, samples.len() - 1) == [0, 0, 0]);
+}

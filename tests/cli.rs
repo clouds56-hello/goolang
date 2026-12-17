@@ -179,6 +179,14 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "repair.goo",
+    r#"original[first..=last]=[99, 98, 97]
+[4, 5, 0, 0, 0, 6]
+[4, 5, 99]
+"#,
+  );
+  both(
+    &root,
     "turnstile.goo",
     r#"stop=Quay aboard=00 entering=8 leaving=0 aboard + entering - leaving=08
 stop=Hill aboard=08 entering=5 leaving=2 aboard + entering - leaving=11
@@ -681,6 +689,7 @@ fn library_and_rfc_tests() {
     ("mailroom.goo", 2),
     ("rainfall.goo", 2),
     ("rehearsal.goo", 2),
+    ("repair.goo", 2),
     ("pickup.goo", 2),
     ("frames.goo", 2),
     ("minutes.goo", 2),

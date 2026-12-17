@@ -1,6 +1,7 @@
 //! Syntax before name resolution, type checking, and desugaring.
 
 use crate::{Span, Spanned};
+use std::ops::Bound;
 
 pub type Ident = Spanned<String>;
 pub type Type = Spanned<TypeKind>;
@@ -135,6 +136,26 @@ pub enum Projection {
   Dict(Expr, Expr),
 }
 
+/// Positions in a sequence. A missing start means zero.
+#[derive(Clone, Debug)]
+pub struct SliceBounds {
+  pub start: Option<Box<Expr>>,
+  pub end: Bound<Box<Expr>>,
+}
+
+impl SliceBounds {
+  pub fn end_expr(&self) -> Option<&Expr> {
+    match &self.end {
+      Bound::Included(e) | Bound::Excluded(e) => Some(e),
+      Bound::Unbounded => None,
+    }
+  }
+
+  pub(crate) fn expressions(&self) -> impl Iterator<Item = &Expr> {
+    self.start.as_deref().into_iter().chain(self.end_expr())
+  }
+}
+
 #[derive(Clone, Debug)]
 pub enum StmtKind {
   Let {
@@ -145,7 +166,7 @@ pub enum StmtKind {
   LetElse(Pattern, Expr, Block),
   Assign(Ident, Option<Binary>, Expr),
   AssignIndex(Ident, Box<Expr>, Option<Binary>, Expr),
-  AssignSlice(Ident, Option<Box<Expr>>, Option<Box<Expr>>, Expr),
+  AssignSlice(Ident, SliceBounds, Expr),
   While(Option<Ident>, Box<[Condition]>, Block),
   For(Option<Ident>, Iteration, Block),
   Return(Option<Expr>),
@@ -233,7 +254,7 @@ pub enum ExprKind {
   NamedCall(Box<NamedCall>),
   Field(Box<Expr>, Ident),
   Index(Box<Expr>, Box<Expr>),
-  Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
+  Slice(Box<Expr>, SliceBounds),
   Unary(Unary, Box<Expr>),
   Binary(Binary, Box<Expr>, Box<Expr>),
   Is(Box<Expr>, Type),
@@ -292,9 +313,7 @@ impl ExprKind {
           && call.positional.iter().all(&mut visit)
           && call.named.iter().all(|(_, value)| visit(value))
       }
-      E::Slice(base, from, to) => {
-        visit(base) && from.as_deref().is_none_or(&mut visit) && to.as_deref().is_none_or(visit)
-      }
+      E::Slice(base, bounds) => visit(base) && bounds.expressions().all(visit),
       E::Literal(_)
       | E::Int(_)
       | E::Bool(_)

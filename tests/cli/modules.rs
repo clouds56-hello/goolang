@@ -1955,3 +1955,51 @@ row.sum()=4 sum(row)=4 station::sum(row)=14
   );
   fails(root, &["check", "."], "no method or function in scope");
 }
+
+#[test]
+fn inclusive_slice_endpoints_use_the_receivers_and_local_imports_in_scope() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"windows\"");
+  write(
+    root,
+    "src/zone.goo",
+    r#"
+    struct Window { begin: i32, end: i32 }
+    impl Window {
+      fn last(self) -> i32 { self.end }
+    }
+    fn last(w: Window) -> i32 { w.end + 1 }
+    fn start(w: Window) -> i32 { w.begin }
+    fn hidden() -> i32 { 1 }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn main() {
+      let w = Window { begin: 1, end: 2 };
+      let mut xs = [10, 20, 30, 40];
+      println(xs[..=last(w)], xs[..=w.last()], xs[..=zone::last(w)]);
+      {
+        xs[w.first()..=w.last()] = b"OK".map(n => n);
+        use zone::start as first;
+      }
+      println(xs);
+    }
+    use zone::{Window, last};
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "[10, 20, 30] [10, 20, 30] [10, 20, 30, 40]\n[10, 79, 75, 40]\n",
+  );
+  write(
+    root,
+    "src/main.goo",
+    "fn main() { let xs = [1, 2]; println(xs[..=hidden()]); }",
+  );
+  fails(root, &["check", "."], "unknown function `hidden`");
+}

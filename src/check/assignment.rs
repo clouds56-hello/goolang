@@ -6,7 +6,7 @@ use super::*;
 pub(super) enum Target<'a> {
   Local(Option<Binary>),
   Index(&'a Expr, Option<Binary>),
-  Slice(Option<&'a Expr>, Option<&'a Expr>),
+  Slice(&'a SliceBounds),
 }
 
 impl Builder<'_, '_> {
@@ -54,9 +54,9 @@ impl Builder<'_, '_> {
         let source = self.read(name)?;
         self.update_index(source, index, op, rhs, span)?
       }
-      Target::Slice(start, end) => {
+      Target::Slice(bounds) => {
         let source = self.read(name)?;
-        self.update_slice(source, start, end, rhs, span)?
+        self.update_slice(source, bounds, rhs, span)?
       }
     };
     if value.ty == Ty::Never {

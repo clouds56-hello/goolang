@@ -387,13 +387,7 @@ impl Builder<'_, '_> {
         let hint = list.or_else(|| self.shared_fields(expr));
         self.call_expr(expr, hint.as_ref().map_or(Hint::Value(None), Hint::data))?
       }
-      E::Slice(base, start, end) => self.slice(
-        base,
-        start.as_deref(),
-        end.as_deref(),
-        list.as_ref(),
-        expr.span,
-      )?,
+      E::Slice(base, bounds) => self.slice(base, bounds, list.as_ref(), expr.span)?,
       _ => unreachable!("only calls and slices can produce a direct traversal"),
     };
     if let Input::Value(value) = &result {

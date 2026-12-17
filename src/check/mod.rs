@@ -486,8 +486,8 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Dict(items) => self.dict_literal(items, hint, span),
       E::Set(items) => self.set_literal(items, expected, span),
       E::Field(base, name) => self.field(base, name, &[], hint),
-      E::Slice(base, start, end) => {
-        let input = self.slice(base, start.as_deref(), end.as_deref(), hint.shape(), span)?;
+      E::Slice(base, bounds) => {
+        let input = self.slice(base, bounds, hint.shape(), span)?;
         Ok(self.materialize(input))
       }
       E::Index(base, index) => self.subscript(base, index, hint, span),

@@ -1,5 +1,6 @@
 use super::*;
 use goo_runtime::Sequence as Seq;
+use std::ops::Bound;
 use traversal::Input;
 
 struct Bounds {
@@ -7,6 +8,7 @@ struct Bounds {
   start: Option<Reg>,
   end: Reg,
   len: Reg,
+  inclusive: bool,
 }
 
 impl Builder<'_, '_> {
@@ -36,15 +38,10 @@ impl Builder<'_, '_> {
     Ok(self.value(Ty::Range, Op::Sequence(Seq::Range, regs)))
   }
 
-  fn slice_bounds(
-    &mut self,
-    start: Option<&Expr>,
-    end: Option<&Expr>,
-    len: Reg,
-  ) -> Result<Option<Bounds>> {
+  fn slice_bounds(&mut self, bounds: &SliceBounds, len: Reg) -> Result<Option<Bounds>> {
     let mut bound = |e| self.expr(e, Some(&Ty::I32));
-    let start = start.map(&mut bound).transpose()?;
-    let end = end.map(bound).transpose()?;
+    let start = bounds.start.as_deref().map(&mut bound).transpose()?;
+    let end = bounds.end_expr().map(bound).transpose()?;
     if start.iter().chain(&end).any(|v| v.ty == Ty::Never) {
       return Ok(None);
     }
@@ -52,32 +49,48 @@ impl Builder<'_, '_> {
       start: start.map(|v| v.reg),
       end: end.map_or(len, |v| v.reg),
       len,
+      inclusive: matches!(bounds.end, Bound::Included(_)),
     }))
   }
 
-  // Both targets use strict half-open intervals. The write checks its
-  // bounds after evaluating the replacement, so keep this step separate.
-  fn check_bounds(&mut self, bounds: &Bounds) -> Reg {
+  // A write checks its bounds after the replacement has run. Return the
+  // half-open interval shared by both targets and direct traversals.
+  fn check_bounds(&mut self, bounds: &Bounds) -> (Reg, Reg) {
     let zero = self.op(Op::Int(0));
     let begin = bounds.start.unwrap_or(zero);
-    for (lo, hi) in [(zero, begin), (begin, bounds.end), (bounds.end, bounds.len)] {
-      if lo != hi {
-        let reversed = self.op(Op::Binary(Binary::Gt, lo, hi));
+    let past = if bounds.inclusive {
+      Binary::Ge
+    } else {
+      Binary::Gt
+    };
+    for (lo, op, hi) in [
+      (zero, Binary::Gt, begin),
+      (begin, Binary::Gt, bounds.end),
+      (bounds.end, past, bounds.len),
+    ] {
+      if lo != hi || op == Binary::Ge {
+        let invalid = self.op(Op::Binary(op, lo, hi));
         self.emit(Inst::If(
-          reversed,
+          invalid,
           vec![Inst::Trap("invalid slice bounds")],
           vec![],
         ));
       }
     }
-    begin
+    let end = if bounds.inclusive {
+      // The last position is strictly below len, so this cannot wrap.
+      let one = self.op(Op::Int(1));
+      self.op(Op::Binary(Binary::Add, bounds.end, one))
+    } else {
+      bounds.end
+    };
+    (begin, end)
   }
 
   pub(super) fn slice(
     &mut self,
     base: &Expr,
-    start: Option<&Expr>,
-    end: Option<&Expr>,
+    bounds: &SliceBounds,
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Input> {
@@ -94,13 +107,13 @@ impl Builder<'_, '_> {
       }
       Input::Value(source) => return Err(span.error(format!("cannot slice {}", source.ty))),
     };
-    let Some(bounds) = self.slice_bounds(start, end, len)? else {
+    let Some(bounds) = self.slice_bounds(bounds, len)? else {
       // No slice can run after an unconditional exit. Keep the original
       // sequence type available to the rest of a call chain.
       return Ok(input);
     };
-    let begin = self.check_bounds(&bounds);
-    let Bounds { start, end, .. } = bounds;
+    let (begin, end) = self.check_bounds(&bounds);
+    let start = bounds.start;
     let source = match input {
       Input::Rows(rows) => return Ok(Input::Rows(self.window(rows, start, end))),
       Input::Value(source) => source,
@@ -122,8 +135,7 @@ impl Builder<'_, '_> {
   pub(super) fn update_slice(
     &mut self,
     source: Value,
-    start: Option<&Expr>,
-    end: Option<&Expr>,
+    bounds: &SliceBounds,
     rhs: &Expr,
     span: Span,
   ) -> Result<Value> {
@@ -137,7 +149,7 @@ impl Builder<'_, '_> {
       }
     };
     let len = self.op(Op::Length(source.reg));
-    let bounds = self.slice_bounds(start, end, len)?;
+    let bounds = self.slice_bounds(bounds, len)?;
     let value = self.expr(rhs, expected)?;
     let op = match (&source.ty, &value.ty) {
       (_, Ty::Never) => return Ok(value),
@@ -161,10 +173,10 @@ impl Builder<'_, '_> {
     let Some(bounds) = bounds else {
       return Ok(Value::never());
     };
-    let begin = self.check_bounds(&bounds);
+    let (begin, end) = self.check_bounds(&bounds);
     // Compare against the remaining space so no intermediate sum can
     // exceed i32, even when a long interval gets shorter.
-    let removed = self.op(Op::Binary(Binary::Sub, bounds.end, begin));
+    let removed = self.op(Op::Binary(Binary::Sub, end, begin));
     let retained = self.op(Op::Binary(Binary::Sub, len, removed));
     let max = self.op(Op::Int(limit));
     let available = self.op(Op::Binary(Binary::Sub, max, retained));
@@ -177,7 +189,7 @@ impl Builder<'_, '_> {
     ));
     Ok(self.value(
       source.ty,
-      Op::Sequence(op, vec![source.reg, begin, bounds.end, value.reg]),
+      Op::Sequence(op, vec![source.reg, begin, end, value.reg]),
     ))
   }
 

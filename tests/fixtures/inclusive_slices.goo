@@ -1,0 +1,31 @@
+pub fn window(first: i32, last: i32) -> (str, bytes, bytearray, memoryview, range, [i32]) {
+  let text = "A月🌙éΣZ";
+  let data: bytearray = b"012345";
+  let view = memoryview(b"_012345_")[1..7];
+  let numbers = range(18, 1, -3);
+  let positions = range(12).reversed().step_by(2)[first..=last];
+  (
+    text[first..=last],
+    b"012345"[first..=last],
+    data[first..=last],
+    view[first..=last],
+    numbers[first..=last],
+    positions,
+  )
+}
+
+pub fn replace(data: bytearray, first: i32, last: i32, items: bytes) -> bytearray {
+  let mut next = data;
+  next[first..=last] = items;
+  next
+}
+
+pub fn saved(n: i32) -> () => (memoryview, [str]) {
+  let data: bytearray = bytearray(f"({n})".encode());
+  let view = data.memoryview()[1..=data.len() - 2];
+  let mut rows = ["first", "old", "last"];
+  rows[1..=1] = [view.decode(), f"new {n}"];
+  () => (view, rows)
+}
+
+pub fn read(f: () => (memoryview, [str])) -> (memoryview, [str]) { f() }

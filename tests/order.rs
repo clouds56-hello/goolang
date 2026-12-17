@@ -2912,3 +2912,37 @@ fn interpolation_labels_preserve_artifacts_under_reordering_and_explicit_prefixe
     }
   }
 }
+
+#[test]
+fn inclusive_slices_and_edits_preserve_artifacts_under_reordering() {
+  let build = |reverse| {
+    let mut main = [
+      "use route::{LAST, first};",
+      "fn section() -> [i32] { stops()[first()..=LAST] }",
+      "fn stops() -> [i32] { range(6).reversed()[..=4] }",
+      "fn main() { println(section(), route::edit(stops())); }",
+      "#[test] fn verify() { assert(section() == [4, 3]); }",
+    ];
+    let mut other = [
+      "const LAST: i32 = 2;",
+      "fn first() -> i32 { 1 }",
+      "fn edit(values: [i32]) -> [i32] { let mut v = values; v[..=LAST] = []; v }",
+    ];
+    if reverse {
+      main.reverse();
+      other.reverse();
+    }
+    let mut p = Package::single(main.join("\n"));
+    p.sources.push(Source {
+      path: "route.goo".into(),
+      text: other.join("\n"),
+    });
+    p
+  };
+  let baseline = artifacts(&build(false), &["verify"]);
+  let mut reversed = build(true);
+  for _ in 0..2 {
+    assert!(artifacts(&reversed, &["verify"]) == baseline);
+    reversed.sources.reverse();
+  }
+}

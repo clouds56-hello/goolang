@@ -309,6 +309,22 @@ When [building a buffer from parts](primitives.md#building-a-buffer-from-parts),
 
 `memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for [hexadecimal text](primitives.md#hexadecimal-bytes). Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.
 
+### Inclusive slices
+
+Use `xs[first..=last]` when you know the position of the last item to include. Omit the first position to start at zero. Both positions must be `i32` values, and `0 <= first <= last < xs.len()` must hold. A slice with `..=` always selects at least one item.
+
+| Expression | Result |
+| --- | --- |
+| `[4, 5, 6][1..=2]` | `[5, 6]` |
+| `"A月🌙Z"[..=2]` | `"A月🌙"` |
+| `b"abc"[1..=1]` | `b"b"` |
+| `b"abc"[1..1]` | `b""` |
+| `range(10, 0, -3)[1..=3]` | `range(7, 0, -3)` |
+
+An inclusive slice needs a last index. Use `xs[first..]` to keep the tail or `xs[..]` for the whole sequence, including an empty one. The index `xs.len()` is past the end, so `xs[..=xs.len()]` fails. Use [`take` and `drop`](#pages-and-endpoints) for a page that can be shorter than requested.
+
+The [repair example](../examples/repair.goo) uses [slice assignment](#slice-assignment) to replace a run of bad readings. [RFC 0110](../rfcs/0110-inclusive-slices.md) describes how the bounds work for compact ranges, direct traversals and buffer views.
+
 ### Selecting from a literal
 
 A result annotation can fill in the types inside a list, dictionary or tuple literal. The [badge printer](../examples/badges.goo) uses the entrance to choose an editable template.
@@ -631,6 +647,7 @@ goo gold!
 ["east", "west", "south"]
 ```
 
+- Use `xs[i..=j] = items;` to include position `j` in the edit. For example, `data[1..=2] = b"old";` changes an editable `b"goo"` to `b"gold"`. Equal [inclusive bounds](#inclusive-slices) replace one item.
 - Use `xs[i..i]` to insert, `xs[i..j] = [];` to delete from a list, and `xs[..]` to replace the whole collection. To delete bytes, use `b""` as the replacement.
 - Replace part of a list of `T` with a list of `T`. A byte array accepts `bytes`, `bytearray` or the visible bytes of a `memoryview`. Use `text.encode()` for UTF-8 or `bytearray(values)` for integer elements.
 - Goolang saves the original collection, evaluates the supplied bounds and then the replacement, each once. The replacement can overlap the slice. A return, break or other early exit skips the write.

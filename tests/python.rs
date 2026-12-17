@@ -2815,3 +2815,46 @@ for fn in (m.size, m.clipped):
 "#,
   );
 }
+
+#[test]
+fn inclusive_slice_windows_match_native_positions_and_preserve_the_last_stop() {
+  check_import(
+    include_str!("fixtures/inclusive_slices.goo"),
+    r#"
+import gc
+
+text = "A月🌙éΣZ"
+source = bytearray(b"012345")
+for first in range(len(text)):
+  for last in range(first, len(text)):
+    end = last + 1
+    s, raw, data, view, nums, rows = m.window(first, last)
+    assert s == text[first:end]
+    assert type(raw) is bytes and type(data) is bytearray
+    assert view.readonly and raw == data == view.tobytes() == source[first:end]
+    assert list(nums) == list(range(18, 1, -3))[first:end]
+    assert nums.start == 18 - first * 3 and nums.step == -3
+    assert nums.stop == (1 if end == 6 else 18 - end * 3)
+    assert rows == list(range(11, 0, -2))[first:end]
+    for items in [b"", b"a", b"longer text"]:
+      expected = source.copy()
+      expected[first:end] = items
+      assert m.replace(source, first, last, items) == expected
+      assert source == b"012345"
+
+for first, last in [(-1, 0), (0, -1), (2, 1), (0, 6), (6, 6), (0, 2**31 - 1), (-2**31, 0)]:
+  for fn, args in [(m.window, (first, last)), (m.replace, (source, first, last, b""))]:
+    try:
+      fn(*args)
+      assert False
+    except AssertionError as err:
+      assert "invalid slice bounds" in str(err)
+held = [m.saved(i) for i in range(256)]
+gc.collect()
+for i, f in enumerate(held):
+  view, rows = m.read(f)
+  assert not view.readonly and view.tobytes() == str(i).encode()
+  assert rows == ["first", str(i), f"new {i}", "last"]
+"#,
+  );
+}

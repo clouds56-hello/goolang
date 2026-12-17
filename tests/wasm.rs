@@ -4443,3 +4443,77 @@ fn ascii_escapes_all_scalars_and_keeps_converted_text_alive() {
     );
   }
 }
+
+#[test]
+fn inclusive_slices_keep_their_views_and_selected_values_after_collection() {
+  let module = binary(include_str!("fixtures/inclusive_slices.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const word = p => memory().readInt32LE(p)
+      const words = (p, n) => Array.from({length: n}, (_, i) => word(p + 4 * i))
+      const text = p => memory().toString("utf8", p + 4, p + 4 + word(p))
+      const data = s => {
+        const p = api.goo_alloc(4 + s.length)
+        memory().writeInt32LE(s.length, p)
+        memory().write(s, p + 4, "ascii")
+        return p
+      }
+      const input = "012345"
+      const original = data(input)
+      const chars = Array.from("A月🌙éΣZ")
+      for (let first = 0; first < 6; first++) {
+        for (let last = first; last < 6; last++) {
+          const end = last + 1
+          const n = end - first
+          const p = api.window(first, last)
+          api.goo_collect()
+          const [s, raw, buf, view, nums, rows] = words(p, 6)
+          assert.equal(text(s), chars.slice(first, end).join(""))
+          assert.equal(text(raw), input.slice(first, end))
+          assert.equal(text(buf), text(raw))
+          const [size, owner, offset, readonly] = words(view, 4)
+          assert.deepEqual([size, text(owner), offset, readonly], [n, "_012345_", 1 + first, 1])
+          assert.deepEqual(words(nums, 4), [n, 18 - 3 * first, end === 6 ? 1 : 18 - 3 * end, -3])
+          assert.deepEqual(words(rows, n + 1), [n, ...[11, 9, 7, 5, 3, 1].slice(first, end)])
+          api.goo_release(p)
+          for (const items of ["", "a", "longer text"]) {
+            const q = data(items)
+            const result = api.replace(original, first, last, q)
+            assert.equal(text(result), input.slice(0, first) + items + input.slice(end))
+            assert.equal(text(original), input)
+            api.goo_release(result)
+            api.goo_release(q)
+          }
+        }
+      }
+      api.goo_release(original)
+      const held = Array.from({length: 256}, (_, i) => api.saved(i))
+      api.goo_collect()
+      for (const [i, fn] of held.entries()) {
+        const p = api.read(fn)
+        const [view, rows] = words(p, 2)
+        const [size, owner, offset, readonly] = words(view, 4)
+        assert.deepEqual([size, text(owner), offset, readonly], [String(i).length, "(" + i + ")", 1, 0])
+        assert.deepEqual(words(rows + 4, word(rows)).map(text), ["first", String(i), "new " + i, "last"])
+        api.goo_release(p)
+        api.goo_release(fn)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const [lo, hi] of [[-1, 0], [0, -1], [2, 1], [0, 6], [6, 6], [0, 2147483647], [-2147483648, 0]]) {
+        assert.throws(() => api.window(lo, hi), WebAssembly.RuntimeError)
+        api.goo_reset()
+        assert.throws(() => api.replace(data(input), lo, hi, data("")), WebAssembly.RuntimeError)
+        api.goo_reset()
+      }
+      "#,
+    );
+  }
+}

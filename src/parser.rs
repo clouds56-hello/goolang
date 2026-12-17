@@ -3,6 +3,7 @@ use crate::package::Scopes;
 use crate::syntax::*;
 use crate::{Diagnostic, Span, Spanned};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
 
 mod imports;
 
@@ -767,14 +768,14 @@ impl<'s> Parser<'s> {
         };
         StmtKind::AssignIndex(name, index, op, rhs)
       }
-      ExprKind::Slice(base, start, end) => {
+      ExprKind::Slice(base, bounds) => {
         let ExprKind::Var(name) = base.value else {
           return Err(base.span.error("slice assignment requires a variable"));
         };
         if op.is_some() {
           return Err(expr.span.error("slice assignment only supports `=`"));
         }
-        StmtKind::AssignSlice(name, start, end, rhs)
+        StmtKind::AssignSlice(name, bounds, rhs)
       }
       _ => return Err(expr.span.error("assignment requires a variable")),
     })
@@ -1074,18 +1075,29 @@ impl<'s> Parser<'s> {
   }
 
   fn subscript(&mut self, lhs: Expr) -> Result<ExprKind> {
-    let start = if self.text() == ".." {
+    let start = if matches!(self.text(), ".." | "..=") {
       None
     } else {
       Some(Box::new(self.expr()?))
     };
-    let subscript = if self.eat("..") {
-      let end = if self.text() == "]" {
-        None
+    let inclusive = self.eat("..=");
+    let subscript = if inclusive || self.eat("..") {
+      let end = if inclusive {
+        if self.text() == "]" {
+          return Err(
+            self
+              .span()
+              .error("expected a last index after `..=`")
+              .help("Supply the last index or use `..` to continue through the end."),
+          );
+        }
+        Bound::Included(Box::new(self.expr()?))
+      } else if self.text() == "]" {
+        Bound::Unbounded
       } else {
-        Some(Box::new(self.expr()?))
+        Bound::Excluded(Box::new(self.expr()?))
       };
-      ExprKind::Slice(Box::new(lhs), start, end)
+      ExprKind::Slice(Box::new(lhs), SliceBounds { start, end })
     } else {
       ExprKind::Index(Box::new(lhs), start.unwrap())
     };

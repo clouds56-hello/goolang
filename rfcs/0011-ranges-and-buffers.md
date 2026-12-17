@@ -52,7 +52,7 @@ The language's existing value semantics make an indexed update cost a copy. A vi
 
 [RFC 0094](0094-binary-operators.md) extends byte-array literal context through concatenation and repetition and permits a byte view on the right of `+` and `+=`.
 
-[RFC 0080](0080-indexed-updates.md) extends indexed writes with compound operators and covers lists and dictionaries. [RFC 0084](0084-slice-assignment.md) adds slice assignment to lists and byte arrays.
+[RFC 0080](0080-indexed-updates.md) extends indexed writes with compound operators and covers lists and dictionaries. [RFC 0084](0084-slice-assignment.md) adds slice assignment to lists and byte arrays. [RFC 0110](0110-inclusive-slices.md) supports an inclusive last index.
 
 Reserve the three type names. The new syntax appears inside brackets. Existing list and record assignments keep their meaning. Python hosts must pass ranges in the supported integer domain and views of contiguous unsigned octets.
 

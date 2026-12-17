@@ -121,6 +121,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Playlist](examples/playlist.goo) | `goo run examples/playlist.goo` | Repeat an encore, pair titles with durations and keep the track numbers |
 | [Roster](examples/roster.goo) | `goo run examples/roster.goo` | Build a score index and select passing students with comprehensions |
 | [Variable-length integers](examples/varints.goo) | `goo run examples/varints.goo` | [Shift](docs/language.md#operators) seven bits at a time to encode and validate unsigned integers |
+| [Repair readings](examples/repair.goo) | `goo run examples/repair.goo` | Replace a block of samples using [the first and last positions](docs/language.md#inclusive-slices) |
 | [Revision history](examples/revisions.goo) | `goo run examples/revisions.goo` | [Edit a slice](docs/language.md#slice-assignment) of UTF-8 bytes and branch from an earlier draft |
 | [Vote tally](examples/tally.goo) | `goo run examples/tally.goo` | [Count each first write-in from zero](docs/language.md#lookup-with-a-fallback) and preserve ballot order |
 | [Pickup](examples/pickup.goo) | `goo run examples/pickup.goo` | [Merge dispatch sheets and compare sets](docs/language.md#combining-sets-and-dictionaries) to find orders that still need a van |

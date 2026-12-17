@@ -83,9 +83,8 @@ impl Builder<'_, '_> {
       StmtKind::AssignIndex(name, index, op, rhs) => {
         return self.assign(name, Target::Index(index, *op), rhs, stmt.span);
       }
-      StmtKind::AssignSlice(name, start, end, rhs) => {
-        let target = Target::Slice(start.as_deref(), end.as_deref());
-        return self.assign(name, target, rhs, stmt.span);
+      StmtKind::AssignSlice(name, bounds, rhs) => {
+        return self.assign(name, Target::Slice(bounds), rhs, stmt.span);
       }
       StmtKind::Eval(expr) => return Ok(self.expr(expr, None)?.ty == Ty::Never),
       StmtKind::Return(expr) => {
