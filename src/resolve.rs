@@ -240,8 +240,9 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       };
       let error = item.name.span.error(format!("duplicate {what} `{name}`"));
       return Err(if let Some(first) = group.first() {
-        error.previous(first.name.span)
-          .help("Package names are shared across files. Overloads require `multi fn` on every definition.")
+        error
+          .previous(first.name.span)
+          .help("Choose a different name or mark every overload with `multi fn`.")
       } else {
         error.help("Choose a different name. This type is built into the language.")
       });
@@ -640,6 +641,23 @@ impl Environment<'_> {
     self
       .scopes
       .suggest_import(error, &name.value, |key| self.by_name.contains_key(key))
+  }
+
+  pub(crate) fn suggest_module_function(
+    &self,
+    error: Diagnostic,
+    owner: &Ident,
+    member: &Ident,
+  ) -> Diagnostic {
+    let path = format!("package::{}::{}", owner.value, member.value);
+    if self
+      .scopes
+      .key(&path, owner.span)
+      .is_some_and(|key| self.by_name.contains_key(key))
+    {
+      return error.help(format!("Use `{path}` to select the module function."));
+    }
+    error
   }
 
   pub(crate) fn constant(&self, name: &Ident) -> Option<&Constant> {

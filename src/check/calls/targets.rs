@@ -136,10 +136,11 @@ impl<'p> Builder<'p, '_> {
     };
     let Some(ids) = self.env.associated(key, name, MemberAccess::Qualified)? else {
       if matches!(template, Ty::Struct(..)) {
-        return Err(name.span.error(format!(
+        let error = name.span.error(format!(
           "no associated function `{}` on `{}`",
           name.value, path.name.value
-        )));
+        ));
+        return Err(self.env.suggest_module_function(error, &path.name, name));
       }
       return Ok(None);
     };

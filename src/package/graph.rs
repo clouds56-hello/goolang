@@ -58,9 +58,13 @@ impl Graph {
           let next = graph.units.len();
           graph.sources.extend(sources.into_iter().map(|s| (next, s)));
           seen.insert(root.clone(), next);
+          // Local module keys can begin with package:: to disambiguate
+          // a file from a dependency. Keep a dependency literally named
+          // package in its own namespace. @ cannot begin a module name.
+          let key = if name == "package" { "@package" } else { &name };
           graph.units.push(Unit {
             root,
-            prefix: format!("{}{name}::", parent.prefix),
+            prefix: format!("{}{key}::", parent.prefix),
             edges: BTreeMap::new(),
           });
           pending.push_back((next, child.dependencies));

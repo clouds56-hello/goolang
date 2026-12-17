@@ -208,8 +208,13 @@ impl Package {
   pub fn parse(&self) -> Result<Module, Diagnostic> {
     let mut module = Module::default();
     let mut scopes = Scopes::discover(self)?;
+    let mut scanned = scopes.type_owners(self)?;
     for (file, (_, source)) in self.inputs().enumerate() {
-      let parsed = parser::parse_file(&source.text, file, &scopes)?;
+      let input = match scanned.remove(&file) {
+        Some(input) => input,
+        None => parser::SourceTokens::new(&source.text, file)?,
+      };
+      let parsed = parser::parse_file(input, &scopes)?;
       module.items.extend(parsed.items);
       module.imports.extend(parsed.imports);
     }

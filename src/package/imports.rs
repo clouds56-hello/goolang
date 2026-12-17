@@ -7,7 +7,7 @@ use crate::{
   Span,
   syntax::{Ident, Import},
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, btree_map::Entry};
 
 #[derive(Clone, Debug)]
 struct Definition {
@@ -27,6 +27,7 @@ struct Imported {
 struct File {
   unit: usize,
   path: String,
+  has_type_owner: bool,
   declarations: BTreeMap<String, Definition>,
   imports: BTreeMap<String, Imported>,
 }
@@ -102,6 +103,7 @@ impl Scopes {
           .is_some_and(|p| p.edges.contains_key(head));
       scopes.files.push(File {
         unit,
+        has_type_owner: false,
         path: if collision {
           format!("package::{path}")
         } else {
@@ -112,6 +114,35 @@ impl Scopes {
       });
     }
     Ok(scopes)
+  }
+
+  // With both model.goo and model/Row.goo, model::Row may already
+  // name a type. Read only the possible parent files in advance and
+  // reuse their tokens when parsing the corresponding bodies.
+  pub(super) fn type_owners<'s>(
+    &mut self,
+    package: &'s Package,
+  ) -> Result<BTreeMap<usize, parser::SourceTokens<'s>>, Diagnostic> {
+    let mut scanned = BTreeMap::new();
+    for modules in &self.modules {
+      for (path, &file) in modules {
+        let Some((parent, name)) = path.rsplit_once("::") else {
+          continue;
+        };
+        let Some(&index) = modules.get(parent) else {
+          continue;
+        };
+        let input = match scanned.entry(index) {
+          Entry::Occupied(entry) => entry.into_mut(),
+          Entry::Vacant(entry) => entry.insert(parser::SourceTokens::new(
+            &package.source(index).text,
+            index,
+          )?),
+        };
+        self.files[file].has_type_owner = input.types.contains(name);
+      }
+    }
+    Ok(scanned)
   }
 
   fn module(&self, unit: usize, path: &str) -> Option<usize> {
@@ -126,7 +157,8 @@ impl Scopes {
     self
       .files
       .get(span.file)
-      .is_some_and(|file| self.module(file.unit, path).is_some())
+      .and_then(|file| self.module(file.unit, path))
+      .is_some_and(|i| !self.files[i].has_type_owner || path.starts_with("package::"))
   }
 
   pub fn key<'a>(&'a self, name: &'a str, span: Span) -> Option<&'a str> {
@@ -314,7 +346,9 @@ impl Scopes {
       .filter(|_| !local_path);
     let target = if let Some(&target) = edge {
       if let Some(path) = submodule {
-        self.module(target, path)
+        // After a dependency key, every segment belongs to the path in
+        // that package, including an actual directory named package.
+        self.modules[target].get(path).copied()
       } else if let Some(locations) = owners[target].get(name) {
         let mut public = locations
           .iter()

@@ -8,20 +8,39 @@ type Result<T> = std::result::Result<T, Diagnostic>;
 
 /// Parse a single source. Package compilation parses each file independently.
 pub fn parse(source: &str) -> Result<Module> {
-  parse_file(source, 0, &Scopes::default())
+  parse_file(SourceTokens::new(source, 0)?, &Scopes::default())
 }
 
-pub(crate) fn parse_file(source: &str, file: usize, scopes: &Scopes) -> Result<Module> {
+// Only type declarations can own members through a qualified type path.
+// An import may shadow a file locally, but never adds a type to its module.
+pub(crate) struct SourceTokens<'s> {
+  tokens: Vec<Spanned<Token<'s>>>,
+  pub types: BTreeSet<String>,
+}
+
+impl<'s> SourceTokens<'s> {
+  pub fn new(source: &'s str, file: usize) -> Result<Self> {
+    let tokens = lex(source, file)?;
+    let types = tokens
+      .windows(2)
+      .filter(|pair| matches!(pair[0].value.text(), "type" | "enum" | "struct"))
+      .map(|pair| pair[1].value.text().to_owned())
+      .collect();
+    Ok(Self { tokens, types })
+  }
+}
+
+pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Module> {
   let mut parser = Parser {
-    tokens: lex(source, file)?,
+    tokens: input.tokens,
     scopes,
-    owners: BTreeSet::new(),
+    owners: input.types,
     pos: 0,
     depth: 0,
     height: 0,
     implementation: None,
   };
-  parser.collect_owners();
+  parser.collect_imports();
   let mut module = Module::default();
   while !parser.eof() {
     if parser.eat("use") {
@@ -121,42 +140,31 @@ impl<'s> Parser<'s> {
     }
   }
 
-  // A local type or an imported name can own a member even when a
-  // sibling has the same file name. Check all headers before using
-  // this distinction, including those written below the call. Leave
-  // malformed declarations to the normal parser for diagnostics.
-  fn collect_owners(&mut self) {
+  // A later import can also shadow a module in this file. Leave
+  // malformed imports to the normal parser for diagnostics.
+  fn collect_imports(&mut self) {
     while !self.eof() {
-      match self.text() {
-        "type" | "enum" | "struct" => {
-          let name = self.tokens[self.pos + 1].value.text();
-          if self.scopes.has_module(name, self.span()) {
-            self.owners.insert(name.to_owned());
-          }
-        }
-        "use"
-          if self
-            .tokens
-            .get(self.pos + 2)
-            .is_some_and(|t| t.value.text() == "::") =>
-        {
-          self.pos += 1;
-          let mut imports = Vec::new();
-          if self.imports(&mut imports).is_ok() {
-            for import in imports {
-              if self
-                .scopes
-                .has_module(&import.local.value, import.local.span)
-              {
-                self.owners.insert(import.local.value);
-              }
+      if self.text() == "use"
+        && self
+          .tokens
+          .get(self.pos + 2)
+          .is_some_and(|t| t.value.text() == "::")
+      {
+        self.pos += 1;
+        let mut imports = Vec::new();
+        if self.imports(&mut imports).is_ok() {
+          for import in imports {
+            if self
+              .scopes
+              .has_module(&import.local.value, import.local.span)
+            {
+              self.owners.insert(import.local.value);
             }
           }
-          continue;
         }
-        _ => {}
+      } else {
+        self.pos += 1;
       }
-      self.pos += 1;
     }
     self.pos = 0;
   }

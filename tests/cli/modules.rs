@@ -228,3 +228,117 @@ fn receiver_priority_is_local_to_each_call_and_keeps_explicit_paths() {
   );
   both(root, ".", "6 6 (6, 7) 8\n7 7 8\n10 10 7\n5 5\n");
 }
+
+#[test]
+fn nested_files_leave_qualified_types_and_their_members_intact() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "Goo.toml", "[package]\nname = 'nested'");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn main() {
+      let cell = model::Cell::new(8);
+      let f = model::Cell::read;
+      let pick = model::Alias::id::<i32>;
+      let other = model::Cell::id::<str>;
+      let v: model::Tag = model::Tag::Value(cell);
+      let value = match v {
+        model::Tag::Value(model::Cell { x }) => x,
+        model::Tag::Empty => 0,
+      };
+      println(value, f(cell), cell.read(), read(cell), pick(2), other("ok"));
+      println(model::Cell::value(), package::model::Cell::value(), from_file());
+      println(model::Alias::value(), package::model::Alias::value());
+      println(model::Tag::Empty, package::model::Tag::Empty());
+    }
+    use model::Cell::value as from_file;
+    "#,
+  );
+  write(
+    root,
+    "src/model.goo",
+    "
+    impl Cell {
+      fn new(x: i32) -> Self { Self { x } }
+      fn read(self) -> i32 { self.x }
+      fn value() -> i32 { 9 }
+      fn id<T>(x: T) -> T { x }
+    }
+    type Alias = Cell;
+    enum Tag { Empty, Value(Cell) }
+    struct Cell { x: i32 }
+    ",
+  );
+  write(root, "src/model/Cell.goo", "fn value() -> i32 { 40 }");
+  write(root, "src/model/Alias.goo", "fn value() -> i32 { 41 }");
+  write(root, "src/model/Tag.goo", "fn Empty() -> i32 { 42 }");
+  both(root, ".", "8 8 8 8 2 ok\n9 40 40\n9 41\nTag::Empty 42\n");
+}
+
+#[test]
+fn dependency_keys_and_directories_named_package_do_not_redirect_calls() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(
+    root,
+    "Goo.toml",
+    "
+    [package]
+    name = 'client'
+    [dependencies]
+    package = { path = 'dep' }
+    inner = { path = 'helper' }
+    ",
+  );
+  write(root, "helper/Goo.toml", "[package]\nname = 'helper'");
+  write(root, "helper/src/lib.goo", "pub fn read() -> i32 { 7 }");
+  write(root, "dep/Goo.toml", "[package]\nname = 'dep'");
+  write(
+    root,
+    "dep/src/inner.goo",
+    "pub fn read() -> i32 { 4 }
+    pub fn remote() -> i32 { inner::read() }
+    pub struct Mark { x: i32 }
+    pub const code: i32 = 5;",
+  );
+  write(
+    root,
+    "dep/src/package/group.goo",
+    "pub fn read() -> i32 { 6 }
+    pub struct Mark { x: i32 }
+    pub const code: i32 = 8;",
+  );
+  write(root, "dep/src/group.goo", "pub fn read() -> i32 { 99 }");
+  write(
+    root,
+    "src/inner.goo",
+    "pub fn read() -> i32 { 1 }
+    pub struct Mark { x: i32 }
+    pub const code: i32 = 3;",
+  );
+  write(
+    root,
+    "src/local.goo",
+    "pub fn read() -> i32 { 2 }
+    pub struct Mark { x: i32 }
+    pub const code: i32 = 9;",
+  );
+  write(
+    root,
+    "src/main.goo",
+    "
+    use inner::read as helper;
+    use package::inner::{read, Mark, code};
+    use package::remote;
+    use package::package::group::{read as nested, Mark as Tag, code as ext};
+    fn main() {
+      let a = Mark { x: code };
+      let b = Tag { x: ext };
+      println(read(), local::read(), remote(), nested(), helper(), a.x, b.x);
+    }
+    ",
+  );
+  both(root, ".", "1 2 4 6 7 3 8\n");
+}

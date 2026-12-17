@@ -27,7 +27,7 @@ Each file has **its own module scope**. Its path under `src/` determines the mod
 
 - Use a path from the source root, including in nested files. Import several names with `use model::{Point, Label as Tag};`. Two files can use different aliases or define unrelated helpers with the same name.
 - A path also works for a type, a constructor, a constant or a callback. For example, `model::Point::new(3)` calls an associated function and `values.map(math::square)` passes a function value.
-- A visible type or imported name takes priority over a file of the same name in a member path. For example, if a local type `Record` and `src/Record.goo` coexist, `Record::new()` calls the type’s constructor. Write `package::Record::helper()` for the file’s function.
+- A visible type or imported name takes priority over a file of the same name in a member path. For example, if a local type `Record` and `src/Record.goo` coexist, `Record::new()` calls the type’s constructor. Write `package::Record::helper()` for the file’s function. This works at any depth. If `model.goo` declares `Cell` and `model/Cell.goo` also exists, `model::Cell::value()` selects the associated function. Use `package::model::Cell::value()` to call the file’s function.
 - Imports remain local. If `reports.goo` imports `math::square`, another file can import `math::square` directly. The name `reports::square` would require a declaration there.
 
 The compiler collects all declarations across the package, resolves aliases and constants by dependency and checks every body against the complete set of signatures. Functions can be mutually recursive across files. A cycle of constants or plain aliases is an error. Here is the [two-file parity example](../rfcs/0001-package-compilation.md) written in a single file.
@@ -59,6 +59,7 @@ billing = { path = "packages/billing" }
 Write `use orders::sample_order as sample;` and `use billing::{Amount, Line, PACKING, subtotal};` in each file that needs those names. An import can come before or after its use. Use `as` to avoid a collision with another import, a local declaration or a built-in type.
 
 - A dependency import can name a particular module with `use orders::model::Line;`. If more than one file exports `Line`, include the module path. When a dependency and a local module share a name, `use billing::total;` looks in the dependency. Write `use package::billing::total;` for the local module.
+- After a dependency key, use the path inside that dependency’s `src/`. For example, `use orders::package::model::Line;` refers to `src/package/model.goo` in `orders`. If you name a dependency `package`, a matching explicit local path takes priority. A different key avoids that conflict.
 - The dependency key identifies the package in `use`. Its manifest may give the package a different name. Only direct dependencies are in scope. Imports remain private. Use a public type alias or function wrapper to expose a selected interface.
 - `pub` exposes functions, constants, structs, enums and aliases for import. A function keeps access to the private declarations of its own package. Ordinary local bindings may shadow imported names.
 - Paths that reach the same directory share a single package and the same nominal types. Separate directories have separate types even if their display names agree. Cyclic dependencies are errors.

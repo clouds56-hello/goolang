@@ -144,7 +144,9 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
-    let (kind, index, types) = self.variant_info(&path.name, variant)?;
+    let (kind, index, types) = self
+      .variant_info(&path.name, variant)
+      .map_err(|e| self.env.suggest_module_function(e, &path.name, variant))?;
     if types.len() != args.len() {
       return Err(span.error(format!(
         "expected {} variant fields, found {}",

@@ -713,3 +713,38 @@ fn closing_generic_angles_preserve_adjacent_comparisons_guards_and_match_arrows(
     assert!(a == b, "angle spacing changed artifact {i}");
   }
 }
+
+#[test]
+fn nested_type_and_module_paths_are_independent_of_file_order() {
+  let mut pkg = Package::single(
+    "fn main() { println(value()); }
+    fn value() -> i32 {
+      let point = math::model::Point::new(40);
+      math::model::Point::read(point) + package::math::model::Point::read()
+    }
+    #[test] fn answer() { assert(value() == 42); }",
+  );
+  for (path, text) in [
+    ("math/model.goo", "struct Point { x: i32 }"),
+    (
+      "math/methods.goo",
+      "impl math::model::Point {
+        fn new(x: i32) -> Self { Self { x } }
+        fn read(self) -> i32 { self.x }
+      }",
+    ),
+    ("math/model/Point.goo", "fn read() -> i32 { 2 }"),
+  ] {
+    pkg.sources.push(Source {
+      path: path.into(),
+      text: text.into(),
+    });
+  }
+  let expected = artifacts(&pkg, &["answer"]);
+  for _ in 0..4 {
+    pkg.sources.rotate_left(1);
+    for (i, actual) in artifacts(&pkg, &["answer"]).iter().enumerate() {
+      assert!(actual == &expected[i], "changed artifact {i}");
+    }
+  }
+}

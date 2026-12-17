@@ -640,3 +640,36 @@ fn constant_calls_respect_later_declarations_and_imports_in_both_forms() {
   );
   Package::load(root.join("app")).unwrap().check().unwrap();
 }
+
+#[test]
+fn type_paths_suggest_the_file_only_for_an_explicit_module_function() {
+  let tmp = tempdir().unwrap();
+  let root = tmp.path();
+  write(
+    root,
+    "app/src/model.goo",
+    "struct Point {} enum State { Empty }",
+  );
+  for name in ["Point", "State"] {
+    write(
+      root,
+      &format!("app/src/model/{name}.goo"),
+      "fn make() -> i32 { 2 } const count: i32 = 4;",
+    );
+    for member in ["make", "count", "absent"] {
+      let path = format!("model::{name}::{member}");
+      package(root, "app", "", &format!("fn f() {{ {path}(); }}"));
+      let pkg = Package::load(root.join("app")).unwrap();
+      let err = pkg.check().unwrap_err();
+      assert!(err.message.contains(member), "{}", pkg.render(&err));
+      let hint =
+        (member == "make").then(|| format!("Use `package::{path}` to select the module function."));
+      assert_eq!(err.help, hint);
+    }
+  }
+  // A file's import shadows a name in that file only.
+  write(root, "app/src/model.goo", "use other::Point;");
+  write(root, "app/src/other.goo", "struct Point {}");
+  package(root, "app", "", "fn f() -> i32 { model::Point::make() }");
+  Package::load(root.join("app")).unwrap().check().unwrap();
+}
