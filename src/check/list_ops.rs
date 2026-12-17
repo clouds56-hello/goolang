@@ -1,4 +1,4 @@
-//! Typed list operations. Both operands have run before a size check.
+//! Sequence arithmetic. Both operands have run before a size check.
 //! Counts can be arbitrary-precision integers and must never wrap to i32.
 
 use super::*;
@@ -17,6 +17,33 @@ pub(super) fn list_form(expr: &Expr) -> bool {
     E::Match(_, arms) => arms.iter().any(|arm| list_form(&arm.body)),
     E::Binary(Binary::Add | Binary::Mul, a, b) => list_form(a) || list_form(b),
     _ => false,
+  }
+}
+
+impl related::Preview<'_, '_, '_> {
+  // Only a byte literal in a result position can change kind. A suffix
+  // is independent of the left type and a count keeps its own context.
+  fn byte_result(&mut self, expr: &Expr) -> bool {
+    use ExprKind as E;
+    match &expr.value {
+      E::Literal(Constant::Bytes(_)) => true,
+      // An ordinary result hint can reach the input of a generic call
+      // such as keep(b"hi"). Avoid constraining a call used as a count.
+      E::Call(..) | E::NamedCall(..) => self.returns_bytes(expr),
+      E::Binary(Binary::Add, left, _) => self.byte_result(left),
+      E::Binary(Binary::Mul, a, b) => self.byte_result(a) || self.byte_result(b),
+      E::Block(block) => block.tail.as_deref().is_some_and(|e| self.byte_result(e)),
+      E::If(_, yes, Some(no)) => {
+        yes.tail.as_deref().is_some_and(|e| self.byte_result(e)) || self.byte_result(no)
+      }
+      E::Match(_, arms) => arms.iter().any(|arm| self.byte_result(&arm.body)),
+      E::Loop(head, block) => {
+        self.visit_exits(head, block, None, &mut |p, value, _| {
+          !value.is_some_and(|e| p.byte_result(e))
+        }) == Some(false)
+      }
+      _ => false,
+    }
   }
 }
 
@@ -49,6 +76,7 @@ impl Builder<'_, '_> {
         || list_form(right)
         || preview.returns_list(right)
     });
+    let array = primitives::byte_array_hint(expected);
     let mut evidence = None;
     let first = match op {
       Binary::Add if list_result.is_some() => list_result,
@@ -76,12 +104,15 @@ impl Builder<'_, '_> {
         evidence.as_ref()
       }
       Binary::Mul if left_list => list_result,
+      Binary::Add | Binary::Mul if array && preview.byte_result(left) => Some(&Ty::ByteArray),
       _ => operand_hint(left, expected),
     };
+    let repeat_array = op == Binary::Mul && array && preview.byte_result(right);
     let a = self.lower_expr(left, Hint::Value(first), false)?;
     let second = match (op, &a.ty) {
       (Binary::Add, Ty::List(_)) => Some(&a.ty),
       (Binary::Mul, Ty::I32 | Ty::Int) if list_result.is_some() => list_result,
+      (Binary::Mul, Ty::I32 | Ty::Int) if repeat_array => Some(&Ty::ByteArray),
       _ => operand_hint(right, expected),
     };
     let b = self.lower_expr(right, Hint::Value(second), false)?;

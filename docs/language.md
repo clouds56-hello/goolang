@@ -240,6 +240,8 @@ A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` an
 
 `let mut data: bytearray = b"goo";` creates an editable array. With no expected type a byte literal yields `bytes`, including in `let mut data = b"goo";`. A known `bytearray` parameter accepts a literal in both `edit(b"goo")` and `b"goo".edit()`. When both types could apply, the literal defaults to `bytes`. See [RFC 0014](../rfcs/0014-contextual-byte-literals.md).
 
+When [building a buffer from parts](primitives.md#building-a-buffer-from-parts), the left operand of `+` sets the result type. Both `bytes` and `bytearray` accept a view on the right, including in `data += view;`. A `bytearray` annotation also works with `b"go" + b"o"` and `3 * b"-"`. A named byte string keeps its type.
+
 `bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. A [compound update](#indexed-updates) such as `data[i] ^= mask;` reads and replaces one byte. [Slice assignment](#slice-assignment) can replace several bytes and change the length. Other bindings and closures keep the original.
 
 `memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for [hexadecimal text](primitives.md#hexadecimal-bytes). Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.

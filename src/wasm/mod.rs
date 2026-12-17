@@ -174,6 +174,7 @@ impl Layout {
           Op::ReadScalar(..) => Helper::Scalar,
           Op::IntToStr(_) => Helper::ToStr,
           Op::Concat(..) => Helper::Concat,
+          Op::ConcatView(..) => Helper::ConcatView,
           Op::ListConcat(..) => Helper::ListConcat,
           Op::ListRepeat(..) => Helper::ListRepeat,
           _ => continue,

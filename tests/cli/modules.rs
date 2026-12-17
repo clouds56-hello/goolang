@@ -1080,3 +1080,59 @@ fn operator_context_survives_lexical_imports_overloads_and_sibling_methods() {
     "6 6 0\n10 10\n{1, 7} 2\n2\n20\n20 20\nbytearray(b'ab')\n",
   );
 }
+
+#[test]
+fn binary_operators_use_only_visible_functions_and_prefer_receiver_methods() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"frames\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod framing as wire;
+    use framing::sum;
+
+    fn main() {
+      let view = wire::body(1);
+      let token = wire::Token { value: 9 };
+      println(token.sum(), sum(token), wire::sum(b"a" + view));
+      println(sum({ b"!" + wire::body(1) }), (b"*" + view).sum());
+      {
+        println((loop { break 2 * b"+" + wire::body(1); }).sum());
+        println(sum({ b"=" + wire::body(1) }));
+        use labels::name as sum;
+      }
+      let sum = (line: bytearray) => line.hex();
+      println((b"?" + view).sum(), sum(b"?" + view), sum(token));
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/framing.goo",
+    r#"
+    struct Token { value: i32 }
+    impl Token { fn sum(self) -> i32 { self.value + 10 } }
+    fn sum(buf: bytearray) -> i32 { buf.len() }
+    multi fn body(i: i32) -> memoryview { b".ok".memoryview()[i..] }
+    multi fn body(flag: bool) -> bytearray { b"?" }
+    "#,
+  );
+  write(
+    root,
+    "src/labels.goo",
+    "fn name(buf: bytearray) -> str { buf.decode() }",
+  );
+  write(
+    root,
+    "src/other.goo",
+    r#"
+    fn sum(x: bytes) -> i32 { 0 }
+    fn body(x: i32) -> i32 { 1 }
+    struct Banner { sum: () => bool }
+    impl Banner { fn bytearray(self) -> bool { false } }
+    "#,
+  );
+  both(root, ".", "19 19 3\n3 3\n++ok\n=ok\n3f6f6b 3f6f6b 19\n");
+}

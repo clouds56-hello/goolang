@@ -798,3 +798,6 @@ mod set_relations;
 
 #[path = "conformance/keyed_operators.rs"]
 mod keyed_operators;
+
+#[path = "conformance/binary_operators.rs"]
+mod binary_operators;

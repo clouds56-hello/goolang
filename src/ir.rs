@@ -99,6 +99,8 @@ pub enum Op {
   /// Native storage length, also used to advance a string cursor.
   Length(Reg),
   Concat(Reg, Reg),
+  /// Append the visible octets of a view to bytes or a byte array.
+  ConcatView(Reg, Reg),
   /// Shallow copies of list slots. Repetition receives a checked i32 count.
   ListConcat(Reg, Reg),
   ListRepeat(Reg, Reg),

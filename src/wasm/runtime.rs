@@ -16,6 +16,7 @@ pub(super) enum Helper {
   ToStr,
   Equal,
   Concat,
+  ConcatView,
   ListConcat,
   ListRepeat,
   Width,
@@ -47,6 +48,7 @@ impl Helper {
       Self::SeekCursor => 3,
       Self::Equal
       | Self::Concat
+      | Self::ConcatView
       | Self::ListConcat
       | Self::ListRepeat
       | Self::StrIndex
@@ -70,7 +72,7 @@ impl Helper {
       Self::Eval | Self::Eval4 => 1,
       Self::Equal | Self::Scalar | Self::StrOffset | Self::GrowList => 2,
       Self::List | Self::SeekCursor => 1,
-      Self::Write | Self::Concat | Self::ListConcat | Self::StrLength => 3,
+      Self::Write | Self::Concat | Self::ConcatView | Self::ListConcat | Self::StrLength => 3,
       Self::ToStr | Self::Bytes | Self::ListRepeat => 4,
       Self::Width | Self::PrevCursor | Self::StrIndex | Self::Index | Self::Push => 0,
     };
@@ -108,8 +110,8 @@ impl Helper {
       Self::Bytes => bytes(out, alloc),
       Self::ToStr => to_str(out, alloc),
       Self::Equal => equal(out),
-      Self::Concat => concat(out, alloc, false),
-      Self::ListConcat => concat(out, ids[&Self::List], true),
+      Self::Concat | Self::ConcatView => concat(out, alloc, self),
+      Self::ListConcat => concat(out, ids[&Self::List], self),
       Self::ListRepeat => repeat_list(out, ids[&Self::List]),
       Self::Width => width(out),
       Self::StrLength => str_length(out, ids[&Self::Width]),
@@ -194,10 +196,21 @@ fn equal(w: &mut InstructionSink<'_>) {
 }
 
 #[rustfmt::skip]
-fn concat(w: &mut InstructionSink<'_>, alloc: u32, list: bool) {
+fn concat(w: &mut InstructionSink<'_>, alloc: u32, kind: Helper) {
+  let list = kind == Helper::ListConcat;
   // 0 lhs, 1 rhs, 2 lhs length, 3 rhs length, 4 result.
   w.local_get(0).i32_load(WORD).local_set(2);
   w.local_get(1).i32_load(WORD).local_set(3);
+  if kind == Helper::ConcatView {
+    // Check the visible interval against its backing buffer before
+    // allocating. The offset is absolute even for nested view slices.
+    w.local_get(1).i32_load(wasm_encoder::MemArg { offset: 4, ..WORD }).local_set(4);
+    w.local_get(1).i32_load(wasm_encoder::MemArg { offset: 8, ..WORD }).local_tee(1)
+      .local_get(4).i32_load(WORD).i32_gt_u()
+      .local_get(3).local_get(4).i32_load(WORD).local_get(1).i32_sub().i32_gt_u().i32_or()
+      .if_(Empty).unreachable().end();
+    w.local_get(4).local_get(1).i32_add().local_set(1);
+  }
   // The list allocator takes an element count and returns a traced
   // object. Strings and buffers use byte sizes including their header.
   w.local_get(2).local_get(3).i32_add();

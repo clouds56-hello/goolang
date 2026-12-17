@@ -501,9 +501,11 @@ impl<'p, 'a> Builder<'p, 'a> {
     {
       return self.structural_equality(op, a, b, span);
     }
+    if matches!(op, Add | Mul) && (a.ty == Ty::Never || b.ty == Ty::Never) {
+      return Ok(Value::never());
+    }
     if matches!(a.ty, Ty::List(_)) || matches!(b.ty, Ty::List(_)) {
       return match (op, &a.ty, &b.ty) {
-        (Add | Mul, Ty::Never, _) | (Add | Mul, _, Ty::Never) => Ok(Value::never()),
         (Add, Ty::List(_), Ty::List(_)) if a.ty == b.ty => {
           Ok(self.value(a.ty, Op::ListConcat(a.reg, b.reg)))
         }
@@ -541,11 +543,19 @@ impl<'p, 'a> Builder<'p, 'a> {
     if matches!(a.ty, Ty::ByteArray | Ty::MemoryView)
       || matches!(b.ty, Ty::ByteArray | Ty::MemoryView)
     {
-      if op == Add
-        && matches!(a.ty, Ty::Bytes | Ty::ByteArray)
-        && matches!(b.ty, Ty::Bytes | Ty::ByteArray)
-      {
-        return Ok(self.value(a.ty, Op::Concat(a.reg, b.reg)));
+      if op == Add && text::binary(&a.ty) && text::binary(&b.ty) {
+        if a.ty == Ty::MemoryView {
+          return Err(
+            invalid()
+              .help("Choose a result type on the left with `view.tobytes()` or `bytearray(view)`."),
+          );
+        }
+        let concat = if b.ty == Ty::MemoryView {
+          Op::ConcatView
+        } else {
+          Op::Concat
+        };
+        return Ok(self.value(a.ty, concat(a.reg, b.reg)));
       }
       if matches!(op, Eq | Ne | Lt | Le | Gt | Ge | Mul) {
         let array = op == Mul && (a.ty == Ty::ByteArray || b.ty == Ty::ByteArray);

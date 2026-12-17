@@ -3824,3 +3824,73 @@ fn keyed_operators_preserve_order_and_captured_entries_after_collection() {
     );
   }
 }
+
+#[test]
+fn binary_operators_append_visible_bytes_and_trace_views_captured_before_an_update() {
+  let module = binary(include_str!("fixtures/binary_operators.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const word = p => memory().readUInt32LE(p)
+      const input = bytes => {
+        const p = api.goo_alloc(bytes.length + 4)
+        memory().writeUInt32LE(bytes.length, p)
+        bytes.copy(memory(), p+4)
+        return p
+      }
+      const read = p => Buffer.from(memory().subarray(p+4, p+4+word(p)))
+      const pair = p => [read(word(p)), read(word(p+4))]
+      const view = (p, start, n, ro) => {
+        const v = api.goo_alloc(16)
+        new Uint32Array(api.memory.buffer, v, 4).set([n, p, start, ro])
+        return v
+      }
+      const prefix = Buffer.from([0, 255, 7])
+      const raw = input(prefix)
+      const data = Buffer.from("*data*")
+      const line = input(data)
+      const wide = Buffer.from(Array.from({length: 131329}, (_,i) => i % 256))
+      const outer = input(wide)
+      const tail = view(outer, 3, wide.length - 5, 1)
+      const empty = view(outer, wide.length, 0, 0)
+      const suffix = wide.subarray(3, -2)
+      const added = api.append(raw, line, tail)
+      const decorated = api.decorate(tail, 2, 65541, 3)
+      const unchanged = api.append(raw, line, empty)
+      api.goo_collect()
+      assert.deepEqual(pair(added), [Buffer.concat([prefix, suffix]), Buffer.concat([data, suffix])])
+      const piece = suffix.subarray(2, 65541)
+      assert.deepEqual(pair(decorated), [">", ".../"].map(x => Buffer.concat([Buffer.from(x), piece])))
+      assert.deepEqual(pair(unchanged), [prefix, data])
+      assert.notEqual(word(unchanged+4), line)
+      const d = api.duplicate(line, 1, 5)
+      const old = word(d)
+      assert.deepEqual([0,4,8,12].map(i => word(old+i)), [6, line, 0, 0])
+      assert.deepEqual(read(word(d+4)), Buffer.from("*data*data"))
+      const saved = api.save(line, view(word(d+4), 6, 4, 0))
+      for (const p of [added, decorated, unchanged, d]) api.goo_release(p)
+      api.goo_collect()
+      const result = api.recall(saved)
+      api.goo_release(saved)
+      api.goo_collect()
+      assert.deepEqual(pair(result), [Buffer.from("=data"), Buffer.from("*data*datadata")])
+      assert.deepEqual(read(line), data)
+      assert.deepEqual(read(outer), wide)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      for (const [start, count] of [[2, 2], [4, 0], [0xffffffff, 1], [1, 0xffffffff]]) {
+        const p = input(prefix)
+        const bad = view(p, start, count, 1)
+        assert.throws(() => api.append(p, p, bad), WebAssembly.RuntimeError)
+        api.goo_reset()
+      }
+      "#,
+    );
+  }
+}

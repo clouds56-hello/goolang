@@ -1,0 +1,33 @@
+type Pair = (bytes, bytearray);
+type Saved = () => Pair;
+
+pub fn append(raw: bytes, data: bytearray, tail: memoryview) -> Pair {
+  let mut line = data;
+  line += tail;
+  (raw + tail, line)
+}
+
+pub fn decorate(view: memoryview, start: i32, end: i32, n: i32) -> Pair {
+  let piece = view[start..][..end - start];
+  let mut labels = {0: b">"};
+  labels[0] += piece;
+  let mut fields: [bytearray] = [n * b"." + b"/"];
+  fields[0] += piece;
+  (labels[0], fields[0])
+}
+
+pub fn duplicate(data: bytearray, start: i32, end: i32) -> (memoryview, bytearray) {
+  let mut line = data;
+  let original = line.memoryview();
+  line += original[start..end];
+  (original, line)
+}
+
+pub fn save(data: bytearray, tail: memoryview) -> Saved {
+  let mut combined = data + tail;
+  let before = combined.memoryview()[data.len()..];
+  combined += before;
+  () => (b"=" + before, combined)
+}
+
+pub fn recall(read: Saved) -> Pair { read() }

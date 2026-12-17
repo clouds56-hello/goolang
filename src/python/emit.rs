@@ -311,7 +311,7 @@ impl Builder {
         self.pair(*source, *count);
         self.asm.op(BinaryOp, MUL);
       }
-      Op::ListConcat(a, b) | Op::Concat(a, b) => {
+      Op::ListConcat(a, b) | Op::Concat(a, b) | Op::ConcatView(a, b) => {
         self.pair(*a, *b);
         self.asm.op(BinaryOp, ADD);
       }

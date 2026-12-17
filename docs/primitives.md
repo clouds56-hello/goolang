@@ -229,6 +229,36 @@ On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(
 
 `b"goo"` defaults to `bytes`. For an editable buffer, use `let mut data: bytearray = b"goo";` and write `data[0] = 71;`. The annotation selects the buffer type and `mut` allows reassignment. A single matching union member can also supply the context, as in `let message: Option<bytearray> | None = Option::Some(b"goo");`. Use `bytearray(raw)` to copy an existing byte string. [Slice assignment](language.md#slice-assignment) can change the length. For example, `data[1..] = b"old";` turns `b"goo"` into `b"gold"`. An earlier `memoryview(data)` keeps the original bytes alive. The [sequence guide](language.md#ranges-slices-and-buffers) covers ranges, slices and views. The [collection guide](language.md#dictionaries-and-sets) covers `dict`, `set` and `frozenset`.
 
+### Building a buffer from parts
+
+A `bytes` prefix keeps the result immutable. For an editable result, give the literal that starts the expression a `bytearray` context. The suffix can be `bytes`, `bytearray` or a `memoryview`. Only the visible bytes of a view are appended.
+
+```rust
+fn main() {
+  let row = b"[goo]";
+  let name = row.memoryview()[1..4];
+  let mut tag: bytearray = b"[" + name;
+  tag += b"]";
+  let old = tag.memoryview();
+  tag[1] = 71;
+  println(old.decode(), tag.decode());
+  let mut rule: bytearray = tag.len() * b"-";
+  rule[0] = 43;
+  println(rule.decode(), (b"Name " + name).decode());
+}
+```
+
+```text
+[goo] [Goo]
++---- Name goo
+```
+
+The annotation makes the opening bracket a byte array. Both `+` and `+=` build a new value. A view of an earlier value keeps reading that version. To put a view first, choose `name.tobytes() + b"!"` or `bytearray(name) + b"!"`.
+
+A count can go on either side of `*`. An array annotation can reach a literal in `3 * b"-"` or `b"-" * 3`. Repeating a view gives `bytes`. A stored `bytes` value keeps its type, even where an array is expected. Convert it with `bytearray(value)`.
+
+Each append copies the growing prefix. To assemble many chunks, collect them in a list and use `b"".join(chunks)`. See [RFC 0094](../rfcs/0094-binary-operators.md) and the [frame example](../examples/frames.goo).
+
 ### Hexadecimal bytes
 
 Use `bytes::fromhex` for immutable data or `bytearray::fromhex` to edit the result. Both accept `str`, `bytes`, `bytearray` and `memoryview`. Each pair of ASCII hex digits gives one byte. You can mix cases and put ASCII whitespace around pairs. `"6 7"`, `"0x67"` and `"67-6f"` are invalid.

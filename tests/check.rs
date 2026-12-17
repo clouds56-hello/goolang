@@ -5872,3 +5872,94 @@ fn unrelated_methods_do_not_change_errors_in_a_collection_argument() {
   assert_eq!(error.message, other.message);
   assert_eq!(error.span, other.span);
 }
+
+#[test]
+fn binary_operators_require_a_buffer_prefix_and_preserve_stored_kinds() {
+  for (body, message) in [
+    (
+      r#"let mut x = b"a" + b"b"; x[0] = 65;"#,
+      "indexed assignment requires a bytearray, found bytes",
+    ),
+    (
+      r#"let mut x = b"a"; x += b"b".memoryview(); x[0] = 65;"#,
+      "indexed assignment requires a bytearray, found bytes",
+    ),
+    (
+      r#"let x = b"a".memoryview() + b"b";"#,
+      "invalid operands for Add: memoryview and bytes",
+    ),
+    (
+      r#"let v = b"a".memoryview(); let x = v + v;"#,
+      "invalid operands for Add: memoryview and memoryview",
+    ),
+    (
+      r#"let mut v = b"".memoryview(); v += b"b";"#,
+      "invalid operands for Add: memoryview and bytes",
+    ),
+    (
+      r#"let x = "a" + memoryview(b"b");"#,
+      "invalid operands for Add: str and memoryview",
+    ),
+    (
+      r#"let x: bytearray = b"z" + [0];"#,
+      "invalid operands for Add: bytearray and [i32]",
+    ),
+    (
+      r#"let s: bytearray = b"x"; let x: bytes = s + b"b";"#,
+      "expected bytes, found bytearray",
+    ),
+    (
+      r#"let s = b"x"; let x: bytearray = s + b"b";"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let s = b"x"; let x: bytearray = s + s.memoryview();"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let s = b"x"; let x: bytearray = 3 * s;"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let s = b"x"; let x: bytearray = s * 3n;"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let x: bytearray = 3 * b"-".memoryview();"#,
+      "expected bytearray, found bytes",
+    ),
+    (r#"let x: bytearray = true * b"!";"#, "invalid operands"),
+    (
+      r#"let mut x: bytearray = b"a"; x += "b";"#,
+      "invalid operands",
+    ),
+    (
+      r#"let mut a: [bytes] = []; a[0] += [3];"#,
+      "invalid operands",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+  let pkg = Package::single(r#"fn main() { let x = memoryview(b"a") + b"b"; }"#);
+  let error = pkg.render(&pkg.check().unwrap_err());
+  assert!(error.contains("view.tobytes()") && error.contains("bytearray(view)"));
+}
+
+#[test]
+fn binary_operators_keep_diagnostics_when_a_sibling_adds_a_method() {
+  let mut pkg = Package::single(
+    r#"
+    fn read(buf: bytearray) {}
+    fn main() { ({ b"tag" + [1] }).read(); }
+    "#,
+  );
+  let error = pkg.check().unwrap_err();
+  assert!(error.message.contains("bytearray and [i32]"));
+  pkg.sources.push(Source {
+    path: "hidden.goo".into(),
+    text: "struct Other {} impl Other { fn read(self) {} }".into(),
+  });
+  let other = pkg.check().unwrap_err();
+  assert_eq!(other.message, error.message);
+  assert_eq!(other.span, error.span);
+}

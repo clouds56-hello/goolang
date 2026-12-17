@@ -376,9 +376,11 @@ impl Codegen<'_> {
       | Op::StrEqual(a, b)
       | Op::ListConcat(a, b)
       | Op::ListRepeat(a, b)
-      | Op::Concat(a, b) => {
+      | Op::Concat(a, b)
+      | Op::ConcatView(a, b) => {
         let helper = match op {
           Op::GrowList(..) => Helper::GrowList,
+          Op::ConcatView(..) => Helper::ConcatView,
           Op::ListConcat(..) => Helper::ListConcat,
           Op::ListRepeat(..) => Helper::ListRepeat,
           Op::Index(..) => Helper::Index,

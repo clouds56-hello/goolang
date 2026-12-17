@@ -48,6 +48,8 @@ Inferring `bytearray` solely from `mut` would silently change existing programs 
 
 ## Compatibility
 
+[RFC 0094](0094-binary-operators.md) extends byte-array literal context through concatenation and repetition and permits a byte view on the right of `+` and `+=`.
+
 Unannotated literals keep their type. Direct calls remain unchanged except where the new rule accepts a previously rejected literal. A unique receiver parameter can now supply the same literal context as a direct call. Use an explicit annotation when an overload needs the array type.
 
 ## Verification

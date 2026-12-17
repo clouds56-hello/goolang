@@ -1580,3 +1580,78 @@ fn keyed_operators_preserve_artifacts_under_file_order_and_type_hints() {
     }
   }
 }
+
+#[test]
+fn binary_operators_keep_output_stable_across_imports_calls_and_file_order() {
+  let build = |dot: bool, explicit: bool, extra: bool| {
+    let byte = if explicit {
+      "bytearray(b\"+\")"
+    } else {
+      "b\"+\""
+    };
+    let invoke = |expr: &str| {
+      if dot {
+        format!("({expr}).read()")
+      } else {
+        format!("read({expr})")
+      }
+    };
+    let a = invoke(&format!("{{ {byte} + suffix(1) }}"));
+    let b = invoke(&format!("loop {{ break 2 * {byte} + suffix(1); }}"));
+    let c = invoke(&format!("{{ keep({byte} + suffix(1)) * 2 }}"));
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn buffers() {{ assert(build() == ("+go", "++go", "+go+go")); }}
+      fn build() -> (str, str, str) {{
+        let parts = ({a}, {b}, {c});
+        use packet::decode as read;
+        parts
+      }}
+      fn keep<T>(x: T) -> T {{ x }}
+      use packet::suffix;
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "packet.goo".into(),
+      text: r#"
+        fn decode(x: bytearray) -> str { x.decode() }
+        multi fn suffix(i: i32) -> memoryview { b".go".memoryview()[i..] }
+        multi fn suffix(i: str) -> bytes { i.encode() }
+      "#
+      .into(),
+    });
+    if extra {
+      pkg.sources.push(Source {
+        path: "unrelated.goo".into(),
+        text: r#"
+          fn read(x: str) -> i32 { -1 }
+          struct Test {}
+          impl Test {
+            fn keep(self) -> i32 { 0 }
+            fn read(self) -> bool { true }
+            fn suffix(self) -> i32 { 0 }
+          }
+          struct Other { read: () => str, keep: () => i32 }
+        "#
+        .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false, true, false), &["buffers"]);
+  for dot in [false, true] {
+    for explicit in [false, true] {
+      let mut pkg = build(dot, explicit, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, bytes) in artifacts(&pkg, &["buffers"]).iter().enumerate() {
+          assert!(
+            bytes == &expected[i],
+            "artifact {i}, dot {dot}, explicit {explicit}"
+          );
+        }
+      }
+    }
+  }
+}

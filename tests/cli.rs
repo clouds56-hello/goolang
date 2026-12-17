@@ -291,6 +291,7 @@ fn bundled_programs() {
     "0o755 rwxr-xr-x 0b111101101\n0o640 rw-r----- 0b110100000\n0o404 r-----r-- 0b100000100\n",
   );
   both(&root, "legs.goo", "(2, 1) to (-3, 4) takes 8 blocks\n");
+  both(&root, "frames.goo", "7e 03 45 67 6f 6f\nReceived goo\n");
   both(
     &root,
     "pickup.goo",
@@ -595,6 +596,7 @@ fn library_and_rfc_tests() {
     ("rainfall.goo", 2),
     ("rehearsal.goo", 2),
     ("pickup.goo", 2),
+    ("frames.goo", 2),
     ("minutes.goo", 2),
     ("modes.goo", 2),
     ("numbers", 2),
@@ -699,6 +701,7 @@ fn readme_and_language_guide_examples() {
     "493 0o755 0b111101101\n-0xff -255 35\n",
     "02 01 513\n85 ff -123\n10 2\n",
     "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",
+    "[goo] [Goo]\n+---- Name goo\n",
     "00-0102-03ff 0001-0203-ff\nGoo 47 6f 6f\n",
     "[\"tower_2\", \"茶\", \"é\", \"class\"]\ntrue\n",
     "Tea... 005 -009\n-茶-- --ab-\nb'007' 41000000\n",

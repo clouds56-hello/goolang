@@ -1,0 +1,52 @@
+// A frame starts with a marker, a one-byte length and an additive
+// checksum. Only the selected bytes in a view form the payload.
+fn frame(body: memoryview) -> Option<bytearray> {
+  if body.len() > 255 { return Option::None; }
+  let mut packet: bytearray = b"\x7e" + 2 * b"\x00";
+  packet[1] = body.len();
+  packet[2] = body.sum() & 255;
+  packet += body;
+  Option::Some(packet)
+}
+
+fn payload(packet: memoryview) -> Option<memoryview> {
+  if packet.len() < 3 || packet[0] != 126 { return Option::None; }
+  let body = packet[3..];
+  if body.len() != packet[1] || (body.sum() & 255) != packet[2] {
+    return Option::None;
+  }
+  Option::Some(body)
+}
+
+fn main() {
+  let row = b"[goo]";
+  let Option::Some(packet) = row.memoryview()[1..4].frame() else { return; };
+  let Option::Some(body) = packet.memoryview().payload() else { return; };
+  println(packet.hex(" "));
+  println((b"Received " + body).decode());
+}
+
+#[test]
+fn check_the_size_before_writing_the_header() {
+  for n in [0, 1, 254, 255] {
+    let data: bytearray = n * b"\xff";
+    let Option::Some(packet) = frame(memoryview(data)) else {
+      assert(false);
+      return;
+    };
+    assert(packet.len() == 3 + n && packet[2] == (255 * n & 255));
+    assert(payload(memoryview(packet)) == Option::Some(memoryview(data)));
+  }
+  assert(frame(memoryview(bytes(256))) == Option::None);
+}
+
+#[test]
+fn detect_a_damaged_frame_and_keep_the_previous_view() {
+  let mut packet: bytearray = b"\x7e\x03\x45" + b"goo";
+  let saved = packet.memoryview();
+  packet[3] = 71;
+  assert(payload(packet.memoryview()) == Option::None);
+  assert(payload(saved[..5]) == Option::None);
+  assert(payload(saved[..2]) == Option::None);
+  assert(payload(saved) == Option::Some(memoryview(b"goo")));
+}

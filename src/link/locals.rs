@@ -47,6 +47,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         | Op::Index(a, b)
         | Op::ByteIndex(a, b)
         | Op::Concat(a, b)
+        | Op::ConcatView(a, b)
         | Op::ListConcat(a, b)
         | Op::ListRepeat(a, b)
         | Op::StrEqual(a, b)

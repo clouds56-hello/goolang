@@ -2438,3 +2438,46 @@ assert before[0] is not after[0] and before[0] == []
     "#,
   );
 }
+
+#[test]
+fn binary_operators_preserve_native_buffer_kinds_and_live_views() {
+  check_import(
+    include_str!("fixtures/binary_operators.goo"),
+    r#"
+import gc
+
+raw = b"\x00\xffprefix"
+data = bytearray(b"*data*")
+wide = bytes(range(256)) * 513
+for src in (b"", wide, bytearray(wide), data):
+  with memoryview(src)[1:-1] as tail:
+    a, b = m.append(raw, data, tail)
+    assert type(a) is bytes and a == raw + tail
+    assert type(b) is bytearray and b == data + tail and b is not data
+    start, end = len(tail) // 3, len(tail) // 2
+    label, line = m.decorate(tail, start, end, 3)
+    assert type(label) is bytes and label == b">" + tail[start:end]
+    assert type(line) is bytearray and line == b".../" + tail[start:end]
+    b[0] = 0
+    assert data == b"*data*" and tail == src[1:-1]
+
+view, longer = m.duplicate(data, 1, 5)
+assert view.obj is data and not view.readonly and view == b"*data*"
+assert type(longer) is bytearray and longer == b"*data*data"
+with memoryview(longer)[6:] as suffix:
+  cb = m.save(data, suffix)
+data[0] = 33
+longer[6] = 33
+view.release()
+gc.collect()
+a, b = m.recall(cb)
+assert type(a) is bytes and a == b"=data"
+assert type(b) is bytearray and b == b"*data*datadata"
+try:
+  m.append(raw, data, raw)
+  raise AssertionError("expected a memoryview")
+except TypeError:
+  pass
+"#,
+  );
+}

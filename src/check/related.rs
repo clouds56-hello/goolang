@@ -208,6 +208,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     matches!(self.expr(expr, Some(&Scope::new())), Some(Ty::List(_)))
   }
 
+  pub(super) fn returns_bytes(&mut self, expr: &Expr) -> bool {
+    matches!(self.receiver_in(expr, Some(&Scope::new())), Some(Ty::Bytes))
+  }
+
   pub(super) fn known_list(&mut self, expr: &Expr) -> Option<Ty> {
     let ty @ Ty::List(_) = self.expr(expr, Some(&Scope::new()))? else {
       return None;
@@ -408,6 +412,17 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             self.merge_component(first, *second, Evidence::Agree)?;
             a
           }
+          // A binary prefix fixes the result kind. Preserve it during
+          // member lookup even if the suffix will need a diagnostic.
+          (Add, Ty::Bytes | Ty::ByteArray, suffix)
+            if self.checking_receiver || text::binary(&suffix) =>
+          {
+            a
+          }
+          (Mul, Ty::ByteArray | Ty::Bytes, Ty::I32 | Ty::Int | UNRESOLVED) => a,
+          (Mul, Ty::I32 | Ty::Int | &mut UNRESOLVED, b @ (Ty::ByteArray | Ty::Bytes)) => b,
+          (Mul, Ty::MemoryView, Ty::I32 | Ty::Int | UNRESOLVED)
+          | (Mul, Ty::I32 | Ty::Int | &mut UNRESOLVED, Ty::MemoryView) => Ty::Bytes,
           (Mul, Ty::List(_), Ty::I32 | Ty::Int) => a,
           (Mul, Ty::I32 | Ty::Int, b @ Ty::List(_)) => b,
           (_, a, b) => Primitive::new(op.primitive()?, a.scalar()?, Some(b.scalar()?))
