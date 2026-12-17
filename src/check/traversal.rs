@@ -221,11 +221,14 @@ impl Builder<'_, '_> {
     &mut self,
     base: &Expr,
     index: &Expr,
-    expected: Option<&Ty>,
+    context: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
+    let expected = context.known();
     let hint = expected.and_then(|ty| related::Preview::new(self).indexed_element(base, ty));
-    let input = if hint.is_none()
+    let input = if let Some(selection) = context.selection(base, Selector::Index) {
+      Input::Value(self.expr_at(base, selection, false)?)
+    } else if hint.is_none()
       && let Some(shape @ Ty::List(_)) = text::part_shape(base, expected)
     {
       Input::Value(self.expr_at(base, Hint::Shape(&shape), false)?)

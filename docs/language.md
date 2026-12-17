@@ -291,6 +291,24 @@ When [building a buffer from parts](primitives.md#building-a-buffer-from-parts),
 
 `memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for [hexadecimal text](primitives.md#hexadecimal-bytes). Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.
 
+### Selecting from a literal
+
+A result annotation can fill in the types inside a list, dictionary or tuple literal. The [badge printer](../examples/badges.goo) uses the entrance to choose an editable template.
+
+```rust
+fn main() {
+  let entrance = "north";
+  let mut badge: bytearray = {"north": b"N-000", "south": b"S-000"}[entrance];
+  badge[2..] = b"042";
+  let queue: [int] = [[]][0];
+  println(badge.decode(), queue.append(42).sum());
+}
+```
+
+This prints `N-042 42`. The dictionary values use `bytearray` and the lookup key uses `str`. The inner empty list gets its element type from `queue`. A list or dictionary uses the same value type for every index, even when you write a constant index. A tuple field such as `(n, callback).1` supplies context only to `callback`.
+
+You can chain selections, including on [comprehensions](#comprehensions). In `items.map([render][0])`, `map` supplies the callback input type. The [usual scope rules](#uniform-calls) still apply. If you already saved `let templates = [b"N-000"];`, the elements are `bytes`. Use `bytearray(templates[0])` to copy one into an editable array. See [RFC 0106](../rfcs/0106-literal-selection.md).
+
 ## Dictionaries and sets
 
 ```rust

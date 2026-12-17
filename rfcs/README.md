@@ -124,4 +124,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0103](0103-named-reexports.md) | Explicit public re-exports | Implemented |
 | [0104](0104-public-overloads.md) | Public overload groups | Implemented |
 | [0105](0105-named-callbacks.md) | Named callbacks from expected types | Implemented |
-| [0106](0106-literal-selection.md) | Result types for literal indexes and tuple fields | Proposed |
+| [0106](0106-literal-selection.md) | Result types for literal indexes and tuple fields | Implemented |

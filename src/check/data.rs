@@ -246,6 +246,21 @@ impl<'p> Builder<'p, '_> {
     ))
   }
 
+  // A projected value can borrow its consumer's type to complete a
+  // literal. Leave union injection to the result of the lookup. Later
+  // elements must use the actual type of the first one.
+  pub(super) fn literal_item(
+    &mut self,
+    expr: &Expr,
+    hint: Hint<'_>,
+    selected: Option<Hint<'_>>,
+  ) -> Result<Value> {
+    match selected {
+      Some(context) => self.lower_expr(expr, context, false),
+      None => self.expr_at(expr, hint, false),
+    }
+  }
+
   pub(super) fn tuple(&mut self, items: &[Expr], hint: Hint<'_>) -> Result<Value> {
     if items.is_empty() {
       return Ok(self.unit());
@@ -259,7 +274,8 @@ impl<'p> Builder<'p, '_> {
         Hint::Shape(Ty::Tuple(ts)) if ts.len() == items.len() => Hint::data(&ts[index]),
         _ => Hint::Value(None),
       };
-      let field = self.expr_at(expr, component, false)?;
+      let selected = hint.selected(self, Selector::Field(index), expr);
+      let field = self.literal_item(expr, component, selected)?;
       fields.push(field.reg);
       size.include(&field.ty, expr.span)?;
       types.push(field.ty);
@@ -268,10 +284,10 @@ impl<'p> Builder<'p, '_> {
   }
 
   pub(super) fn list(&mut self, items: &[Expr], hint: Hint<'_>, span: Span) -> Result<Value> {
-    let mut elem = match hint.known() {
-      Some(Ty::List(t)) => Some(t.as_ref().clone()),
-      None if items.len() > 1 => self.peer_hint(items),
-      _ => None,
+    let (mut elem, mut selected) = match hint.known() {
+      Some(Ty::List(t)) => (Some(t.as_ref().clone()), None),
+      None => self.literal_hints(hint, items.iter()),
+      _ => (None, None),
     };
     let len = self.op(Op::Int(items.len() as i32));
     let list = self.op(Op::ListWithCapacity(len));
@@ -280,7 +296,7 @@ impl<'p> Builder<'p, '_> {
         (None, Hint::Shape(Ty::List(t))) => Hint::data(t),
         (ty, _) => Hint::Value(ty),
       };
-      let v = self.expr_at(item, component, false)?;
+      let v = self.literal_item(item, component, selected.take())?;
       elem = Some(v.ty);
       self.emit(Inst::Push(list, v.reg));
     }
@@ -302,7 +318,12 @@ impl<'p> Builder<'p, '_> {
     types: &[Type],
     hint: Hint<'_>,
   ) -> Result<Value> {
-    let value = if let Some(shape @ Ty::Tuple(_)) = text::part_shape(base, hint.known())
+    let value = if types.is_empty()
+      && let Ok(index) = name.value.parse::<usize>()
+      && let Some(selection) = hint.selection(base, Selector::Field(index))
+    {
+      self.expr_at(base, selection, false)?
+    } else if let Some(shape @ Ty::Tuple(_)) = text::part_shape(base, hint.known())
       && name.value.parse::<usize>().is_ok_and(|n| n < 3)
     {
       self.expr_at(base, Hint::Shape(&shape), false)?

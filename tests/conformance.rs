@@ -676,6 +676,9 @@ mod reductions;
 #[path = "conformance/list_patterns.rs"]
 mod list_patterns;
 
+#[path = "conformance/literal_selection.rs"]
+mod literal_selection;
+
 #[path = "conformance/windows.rs"]
 mod windows;
 

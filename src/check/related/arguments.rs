@@ -338,6 +338,19 @@ impl SharedHints {
 }
 
 impl Preview<'_, '_, '_> {
+  // A generic consumer can know the return type before the inputs.
+  // An annotated lambda may already produce that result independently.
+  // Supplying it again would change widths in the body.
+  pub(in crate::check) fn selected_callback(self, expr: &Expr, result: &Ty) -> bool {
+    match self.receiver(expr) {
+      Some(Ty::Never) => true,
+      Some(Ty::Function(args, out)) => {
+        args.iter().any(incomplete) || (*out != *result && Self::compatible(&out, result))
+      }
+      _ => false,
+    }
+  }
+
   fn shared_input(&mut self, arg: &Expr, expected: &Ty) -> Option<bool> {
     let scope = Scope::new();
     let fits = |ty: &Ty| {
@@ -388,11 +401,12 @@ impl Preview<'_, '_, '_> {
       .any(|(a, b)| Self::needs_callback(a, b))
   }
 
-  // A missing component can accept a type. The two literal defaults
-  // can change only when the ordinary checker sees the actual literal.
+  // The ordinary checker decides whether a default can change. A set
+  // literal can take the frozen form, but a stored set keeps its kind.
   fn compatible(actual: &Ty, expected: &Ty) -> bool {
     match (actual, expected) {
       (Ty::Never, _) | (Ty::I32, Ty::Int) | (Ty::Bytes, Ty::ByteArray) => true,
+      (Ty::Set(a, false), Ty::Set(b, true)) => Self::compatible(a, b),
       (_, Ty::Union(ts)) => actual == expected || ts.iter().any(|ty| Self::compatible(actual, ty)),
       _ => crate::types::match_parts(actual, expected, Self::compatible),
     }

@@ -1,0 +1,26 @@
+type Reader = (i32) => i32;
+
+struct Badge { code: bytearray, id: i32 }
+
+impl Badge {
+  multi fn read(self, position: i32) -> i32 {
+    self.code[position] + self.id
+  }
+
+  multi fn read(self, suffix: str) -> str {
+    self.code.decode() + suffix
+  }
+}
+
+fn badge(i: i32) -> Badge {
+  let code: bytearray = [b"AB", b"CD"][i % 2];
+  Badge { code, id: i }
+}
+
+pub fn choose(count: i32, slot: i32) -> Reader {
+  [badge(i).read for i in range(count)][slot]
+}
+
+pub fn recall(saved: Reader, position: i32) -> i32 {
+  saved(position)
+}

@@ -2664,3 +2664,71 @@ fn named_callbacks_preserve_selection_and_closure_ids() {
     }
   }
 }
+
+#[test]
+fn selected_literals_preserve_artifacts_across_file_and_declaration_order() {
+  let build = |explicit: bool, flipped: bool| {
+    let mut main = r#"
+    use crates::Row;
+    fn total() -> i32 {
+      use fees::{sum, keep};
+      let row = Row { n: 3 };
+      let stored: (Row) => i32 = [sum][0];
+      let id: (i32) => i32 = (false, keep).1;
+      let packet: bytearray = [{true: b"A"}][0][true];
+      let pending: Option<int> | None = [Option::None][0];
+      let extra: [int] = {i: [] for i in range(2)}[1];
+      assert(pending is Option<int>);
+      sum(row) + row.sum() + stored(row) + id(packet[0]) + extra.len()
+    }
+    fn main() { println(total()); }
+    #[test] fn dispatch() { assert(total() == 84); }
+    "#
+    .to_owned();
+    if explicit {
+      main = main
+        .replace("false, keep", "false, keep::<i32>")
+        .replace(r#"b"A""#, r#"bytearray(b"A")"#)
+        .replace("Option::None", "Option::<int>::None")
+        .replace("i: []", "i: list::<int>()");
+    }
+    let mut pkg = Package::single(main);
+    for (path, source) in [
+      (
+        "crates.goo",
+        "struct Row { n: i32 }
+        impl Row { fn sum(self) -> i32 { self.n } }",
+      ),
+      (
+        "fees.goo",
+        "use crates::Row;
+        multi fn sum(row: Row) -> i32 { row.n + 10 }
+        multi fn sum(n: i32) -> i32 { n * 2 }
+        fn keep<T>(x: T) -> T { x }",
+      ),
+      (
+        "hidden.goo",
+        "fn sum(row: crates::Row) -> i32 { 90 }
+        fn keep(x: i32) -> i32 { 91 }",
+      ),
+    ] {
+      let mut lines: Vec<_> = source.lines().collect();
+      if flipped {
+        lines.reverse();
+      }
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: lines.join("\n"),
+      });
+    }
+    pkg
+  };
+  let reference = artifacts(&build(true, false), &["dispatch"]);
+  for flipped in [false, true] {
+    let mut pkg = build(false, flipped);
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      assert!(artifacts(&pkg, &["dispatch"]) == reference);
+    }
+  }
+}

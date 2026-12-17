@@ -43,7 +43,8 @@ impl Builder<'_, '_> {
           Some(Ty::List(elem)) => Some(elem.as_ref()),
           _ => None,
         };
-        let value = self.project_item(expr, hint)?;
+        let selected = expected.selected(self, Selector::Index, expr);
+        let value = self.project_item(expr, hint, selected)?;
         (Ty::list(value.ty), value.reg)
       }
       Projection::Set(expr) => {
@@ -51,15 +52,16 @@ impl Builder<'_, '_> {
           Some(Ty::Set(elem, frozen)) => (Some(elem.as_ref()), *frozen),
           _ => (None, false),
         };
-        let value = self.project_item(expr, hint)?;
+        let value = self.project_item(expr, hint, None)?;
         value.ty.key_kind(expr.span)?;
         (Ty::set(value.ty, frozen), value.reg)
       }
       Projection::Dict(key, val) => {
         let (k, v) = expected.dictionary();
-        let k = self.project_item(key, k)?;
+        let k = self.project_item(key, k, None)?;
         k.ty.key_kind(key.span)?;
-        let v = self.project_item(val, v)?;
+        let selected = expected.selected(self, Selector::Index, val);
+        let v = self.project_item(val, v, selected)?;
         let pair = self.op(Op::Pack(vec![k.reg, v.reg]));
         (Ty::dict(k.ty, v.ty), pair)
       }
@@ -68,15 +70,23 @@ impl Builder<'_, '_> {
     Ok(ty)
   }
 
-  fn project_item(&mut self, expr: &Expr, hint: Option<&Ty>) -> Result<Value> {
-    let mut value = self.expr(expr, hint)?;
+  fn project_item(
+    &mut self,
+    expr: &Expr,
+    hint: Option<&Ty>,
+    selected: Option<Hint<'_>>,
+  ) -> Result<Value> {
+    let mut value = self.literal_item(expr, Hint::Value(hint), selected)?;
     if value.ty == Ty::Never {
-      value.ty = hint.cloned().ok_or_else(|| {
-        expr
-          .span
-          .error("cannot infer a comprehension result from an expression that always exits")
-          .help("Annotate the result collection with its element type.")
-      })?;
+      value.ty = hint
+        .or_else(|| selected.and_then(Hint::known))
+        .cloned()
+        .ok_or_else(|| {
+          expr
+            .span
+            .error("cannot infer a comprehension result from an expression that always exits")
+            .help("Annotate the result collection with its element type.")
+        })?;
     }
     Ok(value)
   }

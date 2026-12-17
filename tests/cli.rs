@@ -384,6 +384,11 @@ fn bundled_programs() {
     "stamps.goo",
     "morning 4101 410a 41ff\nevening 4201 420a 42ff\n",
   );
+  both(
+    &root,
+    "badges.goo",
+    "N-008 N-009 N-010 N-011\nS-099 S-100 S-101\n",
+  );
   both(&root, "invoice", "lime 3\npear 2\ntotal cents 825\n");
   both(
     &root,
@@ -625,6 +630,7 @@ fn library_and_rfc_tests() {
   assert!(!root.join("build").exists());
   let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
   for (package, count) in [
+    ("badges.goo", 2),
     ("batches.goo", 2),
     ("bookings.goo", 2),
     ("canteen", 3),
@@ -718,6 +724,7 @@ fn readme_and_language_guide_examples() {
     "0042 |Cedar...| 0x002a\n1,234,567 -00012 茶\n|  海🌙  |   [2, 4]\n",
     "37.5% 12,500.00 1.25e+04\n-0.00 +0.00 12.00\n",
     "    2j | 0.00+2.00j\n1.25-0.00j | +1.25+0.00j\n",
+    "N-042 42\n",
     "2 8\nblue\ngreen\n",
     "true\ntrue\nfalse\n",
     "[] [\"Jo\"]\n{1, 2} {1, 2} true\n",

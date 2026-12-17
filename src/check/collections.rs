@@ -46,16 +46,18 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<Value> {
     let (k, v) = hint.dictionary();
-    let (mut key, mut value) = (k.cloned(), v.cloned());
-    if value.is_none() && items.len() > 1 && hint.known().is_none() {
-      value = self.peer_hint(items.iter().map(|(_, value)| value));
-    }
+    let mut key = k.cloned();
+    let (mut value, mut selected) = if v.is_none() && hint.known().is_none() {
+      self.literal_hints(hint, items.iter().map(|(_, value)| value))
+    } else {
+      (v.cloned(), None)
+    };
     let n = self.op(Op::Int(items.len() as i32));
     let data = self.op(Op::ListWithCapacity(n));
     for (left, right) in items {
       let k = self.expr(left, key.as_ref())?;
       k.ty.key_kind(left.span)?;
-      let v = self.expr(right, value.as_ref())?;
+      let v = self.literal_item(right, Hint::Value(value.as_ref()), selected.take())?;
       let pair = self.op(Op::Pack(vec![k.reg, v.reg]));
       self.emit(Inst::Push(data, pair));
       key = Some(k.ty);

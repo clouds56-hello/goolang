@@ -6699,3 +6699,100 @@ fn shared_parameters_bound_type_evidence_across_all_arguments() {
   check(&source(&format!("true, {arg}, {arg}, list::<int>()")));
   check(&source(&format!("true, entries: [], a: {arg}, b: {arg}")));
 }
+
+#[test]
+fn literal_selection_preserves_the_unselected_values_and_key_constraints() {
+  for (body, message) in [
+    (
+      r#"let data = [b"go"]; let x: bytearray = data[0];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let raw = b"go"; let x: bytearray = [raw][0];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let x: bytearray = list([b"go"])[0];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let x: bytearray = [b"go"][0..1][0];"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let xs = {1, 2}; let y: frozenset<i32> = [xs][0];",
+      "expected frozenset<i32>, found set<i32>",
+    ),
+    (
+      "let x: [int] = ([], []).0;",
+      "cannot infer the element type",
+    ),
+    (
+      "let x: [int] | [str] = [[]][0];",
+      "cannot infer the element type",
+    ),
+    (
+      "let x: [int] = [[], [true]][0];",
+      "expected int, found bool",
+    ),
+    (
+      "let x: int = {false: 1, false: true}[false];",
+      "expected int, found bool",
+    ),
+    (
+      r#"let x: [int] = {i: [] for i in range(0)}["first"];"#,
+      "expected i32, found str",
+    ),
+    (
+      r#"let x: int = {"a": 1, false: 2}["a"];"#,
+      "expected str, found bool",
+    ),
+    (
+      "let x: [int] = [missing for i in range(0)][0];",
+      "unknown name `missing`",
+    ),
+    ("let x: int = {1, 2}[0];", "cannot index set<i32>"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn literal_selection_does_not_search_siblings_or_skip_overloads() {
+  for (body, message) in [
+    ("let f: (i32) => str = [label][0];", "unknown name `label`"),
+    (
+      "use names::label; let f: (i32) => str = (label, label).1;",
+      "use a direct call",
+    ),
+    (
+      "use names::label; let f: (str) => str = [label][0];",
+      "no matching reference",
+    ),
+    (
+      "let label = false; let f: (i32) => str = [label][0];",
+      "expected (i32) => str, found bool",
+    ),
+    (
+      "let f: (i32) => str = [names::label][unknown];",
+      "unknown name `unknown`",
+    ),
+  ] {
+    let mut pkg = Package::single(format!("fn main() {{ {body} }}"));
+    pkg.sources.push(Source {
+      path: "names.goo".into(),
+      text: r#"multi fn label(x: i32) -> str { str(x) }
+        multi fn label(b: bool) -> str { "flag" }"#
+        .into(),
+    });
+    for _ in 0..2 {
+      let err = pkg.check().unwrap_err();
+      assert!(
+        err.message.contains(message),
+        "{body}\n{}",
+        pkg.render(&err)
+      );
+      pkg.sources.reverse();
+    }
+  }
+}

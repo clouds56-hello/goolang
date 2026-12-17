@@ -1678,3 +1678,69 @@ fn reexported_types_own_members_and_patterns_ahead_of_files() {
   );
   both(root, ".", "2 3\n0 5\n16 17 14\n18 2\n");
 }
+
+#[test]
+fn literal_selection_preserves_method_priority_and_lexical_callbacks() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = "market"
+
+    [dependencies]
+    counter = { path = "counter" }
+    "#,
+  );
+  write(root, "counter/Goo.toml", "[package]\nname = \"counter\"");
+  write(
+    root,
+    "counter/src/model.goo",
+    r#"
+    pub struct Row { n: i32 }
+    impl Row { pub fn sum(self) -> i32 { self.n } }
+    "#,
+  );
+  write(
+    root,
+    "counter/src/fees.goo",
+    r#"
+    pub use model::Row;
+    pub multi fn sum(row: Row) -> i32 { row.n + 10 }
+    pub multi fn sum(n: i32) -> i32 { n * 2 }
+    "#,
+  );
+  write(
+    root,
+    "src/hidden.goo",
+    r#"
+    use counter::fees::Row;
+    fn sum(row: Row) -> i32 { 90 }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use counter::fees::Row;
+
+    fn main() {
+      let row = Row { n: 3 };
+      {
+        use counter::fees::sum;
+        let saved: (Row) => i32 = [sum][0];
+        println(sum(row), row.sum(), saved(row), [row].map([sum][0]));
+      };
+      {
+        use counter::fees::sum as price;
+        println(sum(row), row.sum(), price(row), row.price(), [row].map({"one": price}["one"]));
+      };
+      let sum = (r: Row) => r.n + 20;
+      println(sum(row), row.sum(), [row].map((sum, true).0));
+    }
+    "#,
+  );
+  both(root, ".", "3 3 13 [13]\n3 3 13 13 [13]\n3 3 [23]\n");
+}

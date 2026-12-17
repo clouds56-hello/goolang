@@ -1,0 +1,34 @@
+// Print visitor badges in a separate number range for each entrance.
+fn badge(entrance: str, number: i32) -> bytearray {
+  assert(1 <= number && number <= 999);
+  let mut code: bytearray = {"north": b"N-000", "south": b"S-000"}[entrance];
+  code[2..] = f"{number:03d}".encode();
+  code
+}
+
+fn batch(entrance: str, first: i32, count: i32) -> str {
+  let tags = [badge(entrance, n) for n in range(first, first + count)];
+  b" ".join(tags).decode()
+}
+
+fn main() {
+  println(batch("north", 8, 4));
+  println(batch("south", 99, 3));
+}
+
+#[test]
+fn numbering_keeps_three_digits() {
+  assert(batch("north", 8, 4) == "N-008 N-009 N-010 N-011");
+  assert(badge("south", 999).decode() == "S-999");
+  assert(batch("north", 1, 0) == "");
+}
+
+#[test]
+fn editing_one_badge_keeps_the_earlier_print_run() {
+  let mut current = badge("south", 42);
+  let printed = current.memoryview();
+  current[0] = 78;
+  assert(current.decode() == "N-042");
+  assert(printed.decode() == "S-042");
+  assert(badge("south", 42).decode() == "S-042");
+}

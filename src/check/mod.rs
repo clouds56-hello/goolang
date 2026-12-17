@@ -26,7 +26,7 @@ use crate::{
   syntax::*,
   types::{Ty, TypeSize},
 };
-use context::{Column, Hint};
+use context::{Column, Hint, Selector};
 use data::ReadMode;
 use generated::Generated;
 use goo_runtime::{Operation, Primitive, Sequence};
@@ -489,7 +489,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         let input = self.slice(base, start.as_deref(), end.as_deref(), hint.shape(), span)?;
         Ok(self.materialize(input))
       }
-      E::Index(base, index) => self.subscript(base, index, expected, span),
+      E::Index(base, index) => self.subscript(base, index, hint, span),
     }
   }
 

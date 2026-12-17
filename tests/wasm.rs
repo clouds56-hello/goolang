@@ -4312,3 +4312,35 @@ fn byte_literal_transforms_keep_views_and_nested_wasm_arrays_alive() {
     );
   }
 }
+
+#[test]
+fn selected_closures_retain_only_their_captured_values() {
+  let module = binary(include_str!("fixtures/literal_selection.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const small = api.choose(1, 0)
+      api.goo_collect()
+      const live = api.goo_live()
+      assert(live > 0)
+      const large = api.choose(16000, 11999)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 2 * live)
+      assert.equal(api.recall(large, 1), 11999 + 68)
+      assert.equal(api.recall(small, 0), 65)
+      api.goo_release(small)
+      api.goo_collect()
+      assert.equal(api.goo_live(), live)
+      assert.equal(api.recall(large, 0), 11999 + 67)
+      api.goo_release(large)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

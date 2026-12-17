@@ -10,6 +10,26 @@ pub(super) enum Column {
   Value,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Selector {
+  Index,
+  Field(usize),
+}
+
+impl Selector {
+  fn applies_to(self, expr: &Expr) -> bool {
+    use ExprKind as E;
+    match &expr.value {
+      E::Index(..) => true,
+      E::Field(_, name) => name.value.parse::<usize>().is_ok(),
+      E::Tuple(fields) => matches!(self, Self::Field(i) if i < fields.len()),
+      E::List(_) | E::Dict(_) => self == Self::Index,
+      E::Comprehension(output, _) => self == Self::Index && !matches!(**output, Projection::Set(_)),
+      _ => false,
+    }
+  }
+}
+
 /// Only a complete type can constrain an arbitrary expression. Partial
 /// hints reach callbacks, dictionaries, tuples and lists on result paths.
 /// A direct split index or partition field can also supply the shape of
@@ -21,13 +41,75 @@ pub(super) enum Hint<'a> {
   Octet,
   Callback(&'a [Option<Ty>], Option<&'a Ty>),
   Column(Column, &'a Ty),
+  // Chain selectors on the stack until the chosen literal item is checked.
+  Select(Selector, &'a Hint<'a>),
 }
 
 impl<'a> Hint<'a> {
   pub(super) fn known(self) -> Option<&'a Ty> {
     match self {
       Self::Value(ty) => ty,
-      Self::Octet | Self::Shape(_) | Self::Callback(..) | Self::Column(..) => None,
+      _ => None,
+    }
+  }
+
+  // Only an immediate literal (or another projection leading to one)
+  // may see the consumer of an index or a numeric field. In particular,
+  // a list returned by a call keeps the call's own inference rules.
+  pub(super) fn selection(&self, base: &Expr, selector: Selector) -> Option<Hint<'_>> {
+    if !matches!(
+      self,
+      Self::Value(Some(_)) | Self::Callback(..) | Self::Select(..)
+    ) {
+      return None;
+    }
+    selector
+      .applies_to(base)
+      .then_some(Hint::Select(selector, self))
+  }
+
+  pub(super) fn selected(
+    self,
+    builder: &Builder<'_, '_>,
+    selector: Selector,
+    expr: &Expr,
+  ) -> Option<Self> {
+    let Self::Select(wanted, next) = self else {
+      return None;
+    };
+    if wanted != selector {
+      return None;
+    }
+    match *next {
+      Self::Select(step, _) => step.applies_to(expr).then_some(*next),
+      Self::Value(Some(ty)) => {
+        let ty = literal(&expr.value, Some(ty))?;
+        related::SharedHints::default()
+          .needs(builder, expr, ty)
+          .then_some(Self::Value(Some(ty)))
+      }
+      Self::Callback(_, Some(result)) => related::Preview::new(builder)
+        .selected_callback(expr, result)
+        .then_some(*next),
+      Self::Callback(_, None) => Some(*next),
+      _ => None,
+    }
+  }
+
+  // A later item can already complete an earlier literal. Follow the
+  // same indexes and tuple fields on that type before replacing it.
+  pub(super) fn satisfied_by(self, ty: &Ty) -> bool {
+    match (self, ty) {
+      (Self::Select(Selector::Index, next), Ty::List(item) | Ty::Dict(_, item)) => {
+        next.satisfied_by(item)
+      }
+      (Self::Select(Selector::Field(i), next), Ty::Tuple(fields)) => {
+        fields.get(i).is_some_and(|field| next.satisfied_by(field))
+      }
+      (Self::Value(Some(expected)), _) => {
+        ty == expected || matches!(expected, Ty::Union(ts) if crate::types::fits_union(ty, ts))
+      }
+      _ => true,
     }
   }
 
