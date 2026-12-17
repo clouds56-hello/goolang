@@ -28,7 +28,7 @@ fn bases_and_signs_apply_to_constants_and_every_buffer_kind() {
       let mut data: bytearray = b"!3_f?";
       let view = memoryview(data)[1..4];
       data[1] = 52;
-      println(int(view, 16), int(data[1..4], 16), "z" |> int(36));
+      println(int(view, 16), int(data[1..4], 16), "z".int(36));
       let large = 1n << 5000;
       println(int(large.hex(), 0) == large, int((-large).bin(), 2) == -large);
     }
@@ -54,8 +54,8 @@ fn calls_preserve_effects_type_inference_and_member_priority() {
     fn exit() -> i32 { i32("bad", { return 7; }) }
     fn early() -> int { int({ return 6n; }, 1) }
     fn main() {
-      println(int(input(), base()), input().i32(base()), input() |> int(base()));
-      println(bin(value()), value().oct(), value() |> hex);
+      println(int(input(), base()), input().i32(base()), input().int(base()));
+      println(bin(value()), value().oct(), value().hex());
       let groups = [[], [bin(3), 2.oct(), 1n.hex()]];
       let words = [[], [b"1".int(2), memoryview(b"2").int(3)]];
       let nums = [[], ["12".i32(3)]];

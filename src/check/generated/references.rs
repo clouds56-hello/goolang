@@ -101,6 +101,14 @@ fn visit(expr: &Expr, found: Use<'_>) {
       }
     }
     _ => {
+      // A dot call can use an earlier callback parameter. Include the
+      // selector in the initializer's scope even when a method or field
+      // might later win. A plain field read has no such dependency.
+      if let Some(call) = expr.value.call_site()
+        && let E::Field(_, name) = &call.callee.value
+      {
+        found(name);
+      }
       expr.value.visit_operands(|e| {
         visit(e, found);
         true

@@ -15,6 +15,7 @@ pub(super) fn evaluate(
     dependencies.constant(name, expr, env.scopes);
   }
   let mut evaluator = Evaluator {
+    defs: &defs,
     values: BTreeMap::new(),
     env,
   };
@@ -36,6 +37,7 @@ pub(super) fn evaluate(
 }
 
 struct Evaluator<'a> {
+  defs: &'a Definitions<'a>,
   env: &'a Environment<'a>,
   values: BTreeMap<String, Constant>,
 }
@@ -288,13 +290,19 @@ impl Evaluator<'_> {
           }
           _ => return Err(invalid()),
         };
-        if self
-          .env
-          .scopes
-          .key(name, callee.span)
-          .is_some_and(|key| self.env.by_name.contains_key(key))
-        {
-          return Err(span.error("expected a scalar constant expression"));
+        if let Some(key) = self.env.scopes.key(name, callee.span) {
+          // Use the declarations, including later constants whose values
+          // have not been computed yet. Either call spelling sees them.
+          if let Some((ty, _)) = self.defs.get(key) {
+            return Err(
+              callee
+                .span
+                .error(format!("cannot call a value of type {ty}")),
+            );
+          }
+          if self.env.by_name.contains_key(key) {
+            return Err(span.error("expected a scalar constant expression"));
+          }
         }
         if let Some(method) = goo_runtime::TextMethod::named(name)
           && method.takes_width()

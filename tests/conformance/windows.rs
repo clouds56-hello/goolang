@@ -155,7 +155,7 @@ fn endpoint_and_window_types_follow_iteration_order_and_context() {
       println(first([None]), last([Option::Some(3)]), list::<str>().last());
       println("ε海🌙".first(), "ε海🌙".last(), b"\0\xff".take(9), bytearray(b"ABC").drop(2));
       println(memoryview(b"xyz").first(), memoryview(b"xyz").last());
-      println(pairs.first(), pairs |> last, zip("ab", range(3)).last());
+      println(pairs.first(), pairs.last(), zip("ab", range(3)).last());
       println(pick([("a", 8)]), range(4).take(0).first());
       let d = {"z": 7, "b": 3, "a": 1};
       println(first(d), d.last(), d.drop(1), d.take(2));
@@ -188,9 +188,12 @@ fn new_queries_preserve_function_and_callable_field_resolution() {
       Methods { first: x => x + "!", drop: () => 9 }
     }
     fn main() {
-      let take = (x: i32) => x * 2;
-      println(3 |> take, [1, 2, 3].take(1), fields().first("ok"), fields().drop());
-      println("user" |> last, last(5), "text".last(), [4].first());
+      let local_take = {
+        let take = (x: i32) => x * 2;
+        3.take()
+      };
+      println(local_take, [1, 2, 3].take(1), fields().first("ok"), fields().drop());
+      println("user".last(), last(5), "text".last(), [4].first());
     }
     multi fn last(x: i32) -> i32 { x + 3 }
     multi fn last(x: str) -> str { x.upper() }

@@ -6,7 +6,7 @@ fn generic_result_guide() {
 }
 
 #[test]
-fn lists_methods_pipes_and_defaults_take_element_types_from_context() {
+fn lists_methods_and_defaults_take_element_types_from_context() {
   expect(
     r#"
     fn blank<T>() -> [T] { [] }
@@ -21,7 +21,7 @@ fn lists_methods_pipes_and_defaults_take_element_types_from_context() {
       println(copy([]) + xs, xs + copy([]), keep([]) + xs, copy(items: []) + xs);
       assert([1] + blank() + xs == [1n, 2n, 5n]);
       let a: [bytearray] = [b"goo"].copy();
-      let b: [bytearray] = [b"foo"] |> copy;
+      let b: [bytearray] = [b"foo"].copy();
       let c: [bytearray] = copy(items: keep(blank())) * 10;
       println(a, b, c);
       let rows = [blank(), copy(), keep([]), xs];

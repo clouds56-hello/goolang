@@ -16,7 +16,7 @@ fn explicit_extrema_preserve_types_and_first_ties() {
     const FLAG: bool = min(false, true);
     const WORD: str = "海".max("z", "晴");
     fn main() {
-      let big: int = 1 |> max(7, HUGE);
+      let big: int = 1.max(7, HUGE);
       let buff: bytearray = b"a".max(b"abc", b"ab");
       println(big, SMALL, WORD, SKIP, FLAG, buff.hex());
       println(FIRST, max(-0.0, 0.0), min(0.0, -0.0), max(false, true), min(None, None));
@@ -40,7 +40,7 @@ fn optional_extrema_follow_sequence_order_and_context() {
     r#"
     fn main() {
       let a: Option<int> = min([]);
-      let b: Option<str> | None = [] |> max;
+      let b: Option<str> | None = [].max();
       let c: Option<bytearray> = [b"cat", b"bee", b"dog"].min();
       let vals = [Option::None, min([4, 2]), [1].max_by(n => n)];
       let dicts = [Option::None, {"x": 1, "b": 2}.max()];
@@ -79,8 +79,8 @@ fn selectors_run_once_per_item_in_order_and_keep_the_original_payload() {
     fn key() -> (i32) => i32 { print("k"); x => mark(x) % 2 }
     fn winner<T>(xs: [T], score: (T) => int) -> Option<T> { xs.max_by(score) }
     fn main() {
-      println(min(mark(3), mark(2), mark(1)), mark(3) |> max(mark(4)));
-      println(items().min_by(key()), items() |> max_by(key()));
+      println(min(mark(3), mark(2), mark(1)), mark(3).max(mark(4)));
+      println(items().min_by(key()), items().max_by(key()));
       println(min_by(list::<i32>(), key()));
       let labels = ["a", "bb", "cc"];
       let limit = 7;
@@ -110,8 +110,11 @@ fn selection_with_duplicate_names_uses_ordinary_resolution() {
     struct F { min: (i32) => str, max_by: () => i32 }
     fn make() -> F { print("f"); F { min: n => str(n), max_by: () => 7 } }
     fn main() {
-      let min = (s: str) => s + "!";
-      println(min("ok"), 4 |> max, make().min(8), make().max_by());
+      let local_min = {
+        let min = (s: str) => s + "!";
+        min("ok")
+      };
+      println(local_min, 4.max(), make().min(8), make().max_by());
       println([2, 1].min());
     }
     pub fn max(x: i32) -> i32 { x + 10 }
@@ -181,7 +184,7 @@ fn stable_sorting_handles_signed_zeros_unicode_and_large_keys() {
       println(floats.sorted(true));
       println([true, false, true].sorted(), sorted([None, None]), b"ZAABA".sorted());
       let huge = 1n << 110;
-      let big = [huge, -4, 0, huge / 2.0 |> int, -huge];
+      let big = [huge, -4, 0, (huge / 2.0).int(), -huge];
       assert(big.sorted() == [-huge, -4, 0, huge >> 1, huge]);
       assert(big.sorted(true) == [huge, huge >> 1, 0, -4, -huge]);
       let words = ["海", "🍒", "B", "aa", "A", "a", ""];
@@ -222,7 +225,7 @@ fn sorting_evaluates_all_arguments_then_each_key_once() {
       let win = source(hand).sorted_by(selector(), direction());
       println("=", win, hand);
       let empty: [i32] = sorted_by([], selector(), direction());
-      let typed: [int] | None = [] |> sorted;
+      let typed: [int] | None = [].sorted();
       println("=", empty, typed);
       let groups = [[], sorted("茶b")];
       println(groups);
@@ -232,7 +235,7 @@ fn sorting_evaluates_all_arguments_then_each_key_once() {
       println(ranking(marks, s => s.lower()));
       println(marks.sorted_by(s => None, true));
       let mut source = [1, 3, 2];
-      let result = source |> sorted({ source = [9]; true });
+      let result = source.sorted({ source = [9]; true });
       println(result, source);
     }
     "#,
@@ -251,8 +254,11 @@ fn sorting_preserves_shadowed_names() {
     struct Actions { sorted_by: (str) => str }
     fn main() {
       let actions = Actions { sorted_by: s => s + "!" };
-      let sorted_by = (x: i32) => x * 3;
-      println([1, 2].sorted(), sorted_by(5), actions.sorted_by("ok"));
+      let local_sorted_by = {
+        let sorted_by = (x: i32) => x * 3;
+        sorted_by(5)
+      };
+      println([1, 2].sorted(), local_sorted_by, actions.sorted_by("ok"));
       println([4, 1, 3].sorted_by(n => n));
     }
     pub fn sorted(xs: [i32]) -> i32 { xs.sum() }
@@ -317,7 +323,7 @@ fn reversed_inputs_use_snapshot_order_and_native_elements() {
     r#"
     fn main() {
       let e: [str] = [].reversed();
-      let a: [int] | None = [] |> reversed;
+      let a: [int] | None = [].reversed();
       let b: [bytearray] = reversed([b"a", b"b"]);
       let groups = [[], "ab".reversed(), reversed("c")];
       println(e, a, b, groups, zip().reversed());
@@ -392,14 +398,17 @@ fn reversed_composition_evaluates_once_and_respects_user_names() {
     fn backwards<T>(xs: [T]) -> [T] { reversed(xs) }
     fn main() {
       println(zip(mark("abc").reversed(), mark("de")).reversed());
-      let reversed = (x: i32) => x + 8;
-      println(actions().reversed(1), reversed(2), backwards([3, 4]));
+      let local_reversed = {
+        let reversed = (x: i32) => x + 8;
+        reversed(2)
+      };
+      println(actions().reversed(1), local_reversed, backwards([3, 4]));
     }
     "#,
     "abcde[(\"b\", \"e\"), (\"c\", \"d\")]\n!5 10 [4, 3]\n",
   );
   expect(
-    "fn main() { println(4 |> reversed, 5.reversed()); } fn reversed(x: i32) -> i32 { x + 1 }",
+    "fn main() { println(reversed(4), 5.reversed()); } fn reversed(x: i32) -> i32 { x + 1 }",
     "5 6\n",
   );
 }

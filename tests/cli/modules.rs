@@ -183,3 +183,48 @@ fn visible_types_keep_priority_over_same_named_files() {
     both(root, ".", "2 9 132 Option::Some(true)\n");
   }
 }
+
+#[test]
+fn receiver_priority_is_local_to_each_call_and_keeps_explicit_paths() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'cart'");
+  write(
+    root,
+    "src/pricing.goo",
+    r#"
+    struct Cart { prices: [i32] }
+    impl Cart {
+      fn sum(self) -> i32 { self.prices.sum() }
+    }
+    fn total(cart: Cart) -> i32 { cart.sum() + 1 }
+    fn fee(value: i32) -> i32 { value + 2 }
+    "#,
+  );
+  write(
+    root,
+    "src/checkout.goo",
+    r#"
+    use pricing::{Cart, total as sum, fee};
+    fn applied(cart: Cart) -> i32 { cart.sum().fee() }
+    fn both(cart: Cart) -> (i32, i32) { (sum(cart), pricing::total(cart)) }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use pricing::{Cart, total as with_fee};
+    use checkout::{applied, both};
+    fn main() {
+      let cart = Cart { prices: [1, 2, 3] };
+      println(sum(cart), cart.sum(), both(cart), applied(cart));
+      println(with_fee(cart), cart.with_fee(), pricing::fee(cart.sum()));
+      let with_fee = (c: Cart) => sum(c) + 4;
+      println(cart.with_fee(), with_fee(cart), pricing::total(cart));
+      println([2, 3].sum(), sum([2, 3]));
+    }
+    "#,
+  );
+  both(root, ".", "6 6 (6, 7) 8\n7 7 8\n10 10 7\n5 5\n");
+}

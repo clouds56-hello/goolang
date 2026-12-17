@@ -15,7 +15,7 @@ const HEADER: str = "ID\tQty\tItem".expandtabs(4);
 
 fn main() {
   println(HEADER);
-  println("1\t12\tTea" |> expandtabs(4));
+  println("1\t12\tTea".expandtabs(4));
   println(expandtabs("a\tb", 0));
   println("π\tX".expandtabs().len());
   println(b"\xff\tX".expandtabs(4).hex());
@@ -32,7 +32,7 @@ ff20202058
 
 ## Rules
 
-- Add `expandtabs()` and `expandtabs(size)`. The default size is eight. Accept a signed `i32`. Evaluate the receiver and optional size once in order. Direct calls and pipe calls use the ordinary built-in resolution rules.
+- Add `expandtabs()` and `expandtabs(size)`. The default size is eight. Accept a signed `i32`. Evaluate the receiver and optional size once in order. Direct and dot calls use the ordinary built-in resolution rules.
 - Begin at column zero. For a positive size `s`, a tab at column `c` becomes `s - (c % s)` ASCII spaces. Two consecutive tabs each advance to a new stop. For zero or negative sizes remove the tabs.
 - Copy carriage return and newline and reset the column to zero on either. Copy every other input unit and count it as one column, including combining marks, wide characters and other line separators. A unit is a Unicode scalar for `str` and a byte for a binary sequence.
 - Return `str` for text, `bytes` for bytes and views, and an independent `bytearray` for a byte array. Only process bytes in the visible slice of a view. A size of `2147483647` is valid for an input without tabs.

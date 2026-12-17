@@ -15,7 +15,7 @@ const LAST: int = pow(7, 1000000000, 1000);
 
 fn main() {
   println(LAST, 7.pow(5, 1000));
-  println(pow(3, -1, 11), 3 |> pow(-2, 11));
+  println(pow(3, -1, 11), 3.pow(-2, 11));
   println(pow(2, 4, -7), pow(0, 0, -7));
   println(pow(2, 10), 2 ** 10);
 }
@@ -32,7 +32,7 @@ Four is the inverse of three modulo eleven because `3 * 4` leaves a remainder of
 
 ## Rules
 
-- Extend the built-in `pow` with a third positional argument. The base, exponent and modulus must each be an `i32` or `int`. The result is `int`. Reject calls such as `pow(2, 3.0, 5)` during type checking. Evaluate arguments once from left to right. Keep the usual precedence for user declarations and the ordinary receiver and pipe call forms.
+- Extend the built-in `pow` with a third positional argument. The base, exponent and modulus must each be an `i32` or `int`. The result is `int`. Reject calls such as `pow(2, 3.0, 5)` during type checking. Evaluate arguments once from left to right. Keep the usual precedence for user declarations and the ordinary direct and receiver call forms.
 - The modulus `m` must be nonzero. When `m` is `1` or `-1`, the result is always zero. A nonzero result has the modulus's sign, with a magnitude strictly smaller than `abs(m)`, as in [`divmod`](0066-divmod.md).
 - For exponent `e >= 0`, return the mathematical integer power reduced modulo `m`. This includes `0 ** 0 == 1`. A negative exponent uses the modular inverse of the base raised to `-e`. If the base and modulus have a common factor greater than one, no inverse exists and the call fails. An inverse of zero modulo a unit follows the unit rule.
 - Do the calculation with arbitrary precision and reduce during exponentiation. Apply the [existing size limit](0012-scalar-expansion.md) to the result. Never narrow the exponent or negate it in fixed-width arithmetic.

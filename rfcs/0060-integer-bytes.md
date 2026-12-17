@@ -22,7 +22,7 @@ fn main() {
   let width = (mask.bit_length() + 7) / 8;
   let packet = mask.to_bytes(width);
   println(mask.bit_length(), mask.bit_count(), packet.len());
-  println((packet |> int::from_bytes) == mask);
+  println(int::from_bytes(packet) == mask);
 }
 ```
 
@@ -41,7 +41,7 @@ true
 - `n.to_bytes(length, byteorder, signed)` returns `bytes`. Its three trailing arguments are optional and positional. Defaults are `1`, `"big"` and `false`. Accept `i32` or `int` for `n` and a nonnegative `i32` length. The result has exactly that many bytes. Reject out-of-range values without truncation. At length zero only zero fits.
 - `int::from_bytes(data, byteorder, signed)` returns `int`. It requires a source and has the same order and sign defaults. Accept `bytes`, `bytearray`, `memoryview` and the integer lists, ranges and sets accepted by `bytes(data)`. Use the selected bytes of a view, the iteration order of a collection and strict octet bounds. An empty source gives zero. An empty list has element type `i32` here.
 - A byte order is a `str` equal to `"big"` for most significant byte first or `"little"` for least significant byte first. The `bool` sign flag selects two's complement when true and unsigned binary otherwise. For a nonzero width of `b` bits, unsigned values range from zero through `2**b - 1`. Signed values range from `-(2**(b-1))` through `2**(b-1) - 1`. Pad a negative value with ones and any other value with zeroes.
-- Integer methods work as free calls and pipes. The constructor works through transparent aliases of `int` and takes its source either directly or from a pipe. The existing rules for name resolution, built-in calls, callbacks and evaluation order apply. Evaluate operands once each in source order.
+- Integer methods also work as free calls. The constructor works through transparent aliases of `int` and takes its source as the first argument. The existing rules for name resolution, built-in calls, callbacks and evaluation order apply. Evaluate operands once each in source order.
 - Support scalar constants with the same signatures and a `bytes` source for `from_bytes`. Type-check all operands of a constant and only evaluate operations reached at runtime. Invalid values in a live initializer are compile-time errors. They fail at runtime in ordinary functions.
 - Apply the 16 MiB scalar limit to the requested byte count before allocating output. A decoded `int` has the same maximum magnitude as arithmetic results. A sign byte in the Wasm host representation does not contribute to magnitude.
 

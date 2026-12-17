@@ -15,7 +15,7 @@ const HEADING: str = "Straße".upper();
 
 fn main() {
   println(HEADING, "ΟΣ".lower(), lower("ΟΣΑ"));
-  let dotted = "İ" |> lower;
+  let dotted = "İ".lower();
   println([ord(c) for c in dotted]);
   let mut tag: bytearray = b"gOo\xff";
   let saved = memoryview(tag);
@@ -36,7 +36,7 @@ STRASSE ος οσα
 
 ## Rules
 
-- `upper(value)` and `lower(value)` each accept a single `str`, `bytes`, `bytearray` or `memoryview`. Ordinary calls, receivers and pipes evaluate the input once and respect existing name resolution. Scalar constants can use either operation.
+- `upper(value)` and `lower(value)` each accept a single `str`, `bytes`, `bytearray` or `memoryview`. Ordinary calls and receivers evaluate the input once and respect existing name resolution. Scalar constants can use either operation.
 - For text apply the [Unicode 16.0 default case algorithms in section 3.13](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/). Use full, locale-independent mappings, including expansions. Preserve the original order. There is no normalization. No host locale or later character assignment changes the result.
 - For lowercasing `Σ`, examine the original text. Skip case-ignorable characters on each side, including any that are also cased. Use `ς` if the preceding significant character is cased and the next significant character is absent or uncased. Use `σ` in every other context. For instance, `"AΣ'B"` becomes `"aσ'b"`.
 - For binary data map ASCII `A` through `Z` or `a` through `z` only. Other octets are preserved. The result keeps the input type, except that a view yields `bytes`. Every operation preserves the original sequence and earlier snapshots.

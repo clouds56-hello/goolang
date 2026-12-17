@@ -2,15 +2,9 @@ use super::*;
 use goo_runtime::{Hex, HexOutput, TextSource};
 
 impl Builder<'_, '_> {
-  pub(super) fn hex_parse(
-    &mut self,
-    result: Ty,
-    args: &[Expr],
-    prefix: Option<&Expr>,
-    span: Span,
-  ) -> Result<Value> {
-    arity(span, args.len() + usize::from(prefix.is_some()), 1)?;
-    let input = prefix.unwrap_or_else(|| &args[0]);
+  pub(super) fn hex_parse(&mut self, result: Ty, args: &[Expr], span: Span) -> Result<Value> {
+    arity(span, args.len(), 1)?;
+    let input = &args[0];
     if result == Ty::Float {
       let data = self.expr(input, Some(&Ty::Str))?;
       if data.ty == Ty::Never {

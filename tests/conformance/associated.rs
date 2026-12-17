@@ -29,7 +29,7 @@ fn aliases_project_owner_and_member_arguments_independently() {
       let h: Pair<str> = Pair::convert::<i32>(4, n => str(n), "Y");
       println(a, b, c);
       println(d, e, f(3, 4));
-      println(g, h, Pair::parts(a), c |> Reverse::flip |> Duo::parts);
+      println(g, h, Pair::parts(a), Duo::parts(Reverse::flip(c)));
       println(PairList::new([1], [2]), PairList::<str>::new([], []));
       let make = Reverse::<str, i32>::convert::<str>;
       println(make("abc", x => x.len(), "xyz"));
@@ -75,13 +75,13 @@ fn associated_calls_give_context_to_earlier_expressions() {
     }
     fn main() {
       let values = [Boxed::new([]), Boxed::new([1, 2])];
-      let more = [[], [1, 2] |> Boxed::new |> Boxed::unwrap];
+      let more = [[], Boxed::unwrap(Boxed::new([1, 2]))];
       let lifted = [Option::None, Option::Some(Boxed::<str>::of(7, n => str(n)))];
       let named = [Boxed::new([]), Boxed::of(transform: n => [n + 1], input: 5)];
       let later = [Option::None, Option::Some(Boxed::<str>::of::<i32>)];
       let typed: Option<Boxed<str>> = Boxed::empty();
       println(values, more, lifted, named, later.len(), typed);
-      let list = [Boxed::new([]), 2 |> Boxed::of(transform: x => [x])];
+      let list = [Boxed::new([]), Boxed::of(2, transform: x => [x])];
       println(list);
     }
     "#,
@@ -104,7 +104,7 @@ fn split_implementations_share_names_variants_and_private_helpers() {
       println(Label::show(3), Label::show("x"), Label::show::<bool>(true));
       println(Label::main(9), main_label(), Label::len(), len([1, 2]));
       println(Label::wrap(last: note(3), first: note(1)));
-      println(note(4) |> Label::wrap);
+      println(Label::wrap(note(4)));
       let f = Label::wrap;
       println(f(5, 6, 7), f"{Label::main(8)}");
       let impl = 3;

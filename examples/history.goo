@@ -29,5 +29,5 @@ fn short_and_missing_pages() {
   assert(recent(ids, count: 1) == [(3, 30)]);
   assert(recent(ids, skip: 2) == [(1, 10)]);
   assert(recent(ids, skip: 7, count: 2).first() == Option::None);
-  assert((ids |> recent(count: 0)) == []);
+  assert(ids.recent(count: 0) == []);
 }

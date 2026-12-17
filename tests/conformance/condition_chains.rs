@@ -17,11 +17,11 @@ fn ordinary_boolean_precedence_and_lone_binding_inputs_stay_unchanged() {
           println(a, b, if let false = a && b { 1 } else { 0 },
             if let false = a || b { 1 } else { 0 },
             if let false = (a || b) && a { 1 } else { 0 },
-            if a && b |> flip() { 1 } else { 0 },
+            if (a && b).flip() { 1 } else { 0 },
             if a || b && !a { 1 } else { 0 });
         }
       }
-      if let Option::Some(n) = 12 |> maybe() { println(n); }
+      if let Option::Some(n) = 12.maybe() { println(n); }
       println([n for n in [1, 3, 6] if n > 2 && n < 5 || n == 6]);
     }
     "#,
@@ -257,7 +257,7 @@ fn alternatives_and_direct_traversals_share_the_condition_scope() {
       let packet = Packet { good: true, samples: [10, 20, 30, 40] };
       if let Packet { good: true, samples } = packet
         && let [(0, a), .., (_, b)] = samples.enumerate()
-        && let Option::Some(answer) = ([a, b] |> largest()) {
+        && let Option::Some(answer) = [a, b].largest() {
         println(answer);
       }
     }

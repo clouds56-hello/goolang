@@ -20,7 +20,7 @@ fn braces_comments_escapes_and_nested_fields_use_the_expression_grammar() {
         ("tea", 3).1 + 1
       } {match 3 { 1 => "one", _ => "many" }}");
       println(f" hi \"{1}\":\t{"cat"}\\ ".strip(), f"{1}{2}{3}", f"{f(1)}".len());
-      println(f"{"a,b".split(",") |> map(x => f"<{x}>")}");
+      println(f"{"a,b".split(",").map(x => f"<{x}>")}");
     }
     "#,
     concat!(

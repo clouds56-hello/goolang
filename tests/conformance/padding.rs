@@ -17,7 +17,7 @@ fn alignments_signs_constants_and_snapshot_types() {
     fn main() {
       println(CODE, HEX.hex(), T, SKIP);
       println(repr("".ljust(3)), repr("x".rjust(4)), repr("ab".center(5)));
-      println("a".center(4, "."), center("ab", 5, "."), "π" |> center(6, "猫"));
+      println("a".center(4, "."), center("ab", 5, "."), "π".center(6, "猫"));
       println("é".ljust(4, "-"), "💿".rjust(4, "π").len());
       for data in ["", "-", "+", "007", "+9", "-9", "--", "−9", " 1"] {
         println(data.zfill(4), data.zfill(-2147483648) == data);
@@ -64,12 +64,12 @@ fn receiver_width_and_fill_run_once_in_order() {
     fn fill() -> str { print("f"); "-" }
     fn first() -> i32 { ljust({ return 1; }, width(), fill()) }
     fn second() -> i32 { val().rjust({ return 2; }, fill()) }
-    fn third() -> i32 { val() |> center(width(), { return 3; }) }
+    fn third() -> i32 { val().center(width(), { return 3; }) }
 
     fn main() {
       println(ljust(val(), width(), fill()));
       println(val().rjust(width(), fill()));
-      println(val() |> center(width(), fill()));
+      println(val().center(width(), fill()));
       println(first(), second(), third());
       let mut x: bytearray = b"abc";
       let y = x.center({ x[0] = 90; 7 }, memoryview(x)[0..1]);
@@ -91,7 +91,7 @@ fn receiver_width_and_fill_run_once_in_order() {
 fn declared_functions_take_precedence_in_all_three_call_forms() {
   expect(
     r#"
-    fn main() { println(center(3, 2), 4.center(7), 2 |> center(1)); }
+    fn main() { println(center(3, 2), 4.center(7), 2.center(1)); }
     pub fn center(a: i32, b: i32) -> i32 { a + b }
     "#,
     "5 11 3\n",

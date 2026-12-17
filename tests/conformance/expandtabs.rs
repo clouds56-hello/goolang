@@ -54,8 +54,8 @@ fn expandtabs_calls_evaluate_once_and_keep_the_original_input() {
     fn main() {
       println(expandtabs(val(), width()));
       println(val().expandtabs(width()));
-      println(val() |> expandtabs(width()));
-      println(val() |> expandtabs());
+      println(val().expandtabs(width()));
+      println(val().expandtabs());
       println(first(), second());
       let mut data: bytearray = b"a\t";
       let old = data.expandtabs({ data[0] = 90; 4 });
@@ -78,7 +78,7 @@ fn expandtabs_calls_evaluate_once_and_keep_the_original_input() {
 fn package_function_takes_precedence_over_expandtabs() {
   expect(
     r#"
-    fn main() { println(expandtabs(3, 2), 4.expandtabs(7), 2 |> expandtabs(1)); }
+    fn main() { println(expandtabs(3, 2), 4.expandtabs(7), 2.expandtabs(1)); }
     pub fn expandtabs(a: i32, b: i32) -> i32 { a + b }
     "#,
     "5 11 3\n",

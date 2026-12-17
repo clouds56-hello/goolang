@@ -42,7 +42,7 @@ fn sums_keep_the_seed_and_input_snapshots_and_preserve_rounding_order() {
     fn items() -> [i32] { print("i"); [2147483647, 1, 3] }
     fn seed() -> int { print("s"); 2n }
     fn main() {
-      println(items().sum(seed()), items() |> sum(seed()));
+      println(items().sum(seed()), sum(items(), seed()));
       let original = 7;
       let mut xs = [1, 3];
       println(xs.sum({ xs = [9]; original }), xs, original);
@@ -73,7 +73,7 @@ fn truth_reductions_cover_scalar_and_collection_conversions() {
     fn main() {
       let empty: [complex] = [];
       assert(!empty.any() && empty.all());
-      assert(![].any() && ([] |> all));
+      assert(![].any() && [].all());
       assert([true, false].any() && ![true, false].all());
       assert(![0, 0].any() && ![0n, 8n].all());
       assert(![0.0, -0.0].any() && [float("nan"), -0.5].all());
@@ -107,9 +107,12 @@ fn reduction_call_resolution_is_independent_of_builtin_arity() {
     r#"
     struct F { any: () => i32, sum: (i32) => str }
     fn main() {
-      let any = (s: str) => s + "!";
+      let local_any = {
+        let any = (s: str) => s + "!";
+        any("yes")
+      };
       let f = F { any: () => 7, sum: n => str(n + 2) };
-      println(any("yes"), f.any(), f.sum(8), [true].any(), 4 |> all);
+      println(local_any, f.any(), f.sum(8), [true].any(), 4.all());
       println([1, 0].any(), [1, 0].sum(5));
     }
     fn all(i: i32) -> i32 { i + 1 }

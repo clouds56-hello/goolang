@@ -131,7 +131,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       let adjust = 99;
       assert("a=b=c".rpartition() == "c");
       assert(rpartition("z=") == "");
-      assert(("x=7" |> rpartition) == "7");
+      assert("x=7".rpartition() == "7");
       assert(read_lines("a=b=c\r\nx=7\n") == ["a=b", "x"]);
       let p = Wrap::<int> { data: 1 << 65 };
       let s = Status::<Wrap<int>>::Ready(p);
@@ -174,16 +174,16 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       assert(pack::<int>(n, () => 3).data == 3n);
       let OFFSET = 50;
       assert(price(2) == 10 && 2.price(extra: OFFSET) == 56);
-      assert((2 |> price(by: 9)) == 28);
+      assert(2.price(by: 9) == 28);
       assert(p.project(change: item => item.data) == n);
-      assert((2 |> project::<i32, i32>(change: convert)) == 5);
+      assert(2.project::<i32, i32>(change: convert) == 5);
       let rows = [Option::None, contents(packet: p)];
       assert(rows[1] == Option::Some(n));
       let closure: (i32) => i32 = n => n.convert() + LOCAL;
       if let Status::Ready(Wrap { data }) = s {
         println(closure(3), adjust, helper(1), data);
       }
-      println([1n, 2n].map(copy::<int>), 4 |> convert);
+      println([1n, 2n].map(copy::<int>), 4.convert());
       if let Outcome::Ok(n) = result::<str>("ok") { println(n); }
       println(use(as(2)));
       println(f"{TITLE} -> {convert(LOCAL)}");

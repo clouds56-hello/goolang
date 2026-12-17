@@ -22,7 +22,7 @@ fn main() {
   let ranked = entries.sorted_by(e => e.score, true);
   println([e.name for e in ranked]);
   println(entries[0].name, sorted("茶ab"));
-  println(range(4) |> sorted(true));
+  println(range(4).sorted(true));
 }
 ```
 
@@ -42,7 +42,7 @@ Jo ["a", "b", "茶"]
 - Both operations accept all `for` inputs, including dictionaries by key, Unicode text by scalar, binary data by octet and nested traversals. The result type is `[T]` for an element of type `T`. A unique expected list type can provide the element type of a list literal. Empty inputs yield an empty list.
 - Use the order of [RFC 0033](0033-extrema.md). Keep equal keys in input order in both directions, including opposite signs of zero. Return the original elements. Never modify the input, sort the payload as a tie-breaker or require the payload to have an order when a key is supplied.
 - Evaluate each argument expression once from left to right. Then evaluate keys once per item in iteration order. Reject NaN on encountering it, before visiting the next item. A singleton still requires a valid key. Reject incorrect arity, callback types and unsupported key types at compile time.
-- Receiver calls and pipes follow ordinary function resolution. Preserve callable fields, declared functions, captured snapshots and public type layouts. Honor the language's existing list and memory limits.
+- Receiver calls follow ordinary function resolution. Preserve callable fields, declared functions, captured snapshots and public type layouts. Honor the language's existing list and memory limits.
 
 ## Alternatives and costs
 

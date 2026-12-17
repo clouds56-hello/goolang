@@ -38,7 +38,7 @@ fn arguments_preserve_effects_snapshots_loop_control_and_propagation() {
     fn main() {
       println(digits(c: tap(3), a: tap(1), b: tap(2)));
       println(tap(1).digits(c: tap(3), b: tap(2)));
-      println(tap(1) |> digits(c: tap(3), b: tap(2)));
+      println(tap(1).digits(c: tap(3), b: tap(2)));
       println(digits(tap(1), c: tap(3), b: tap(2)));
       println(probe(2));
       println(probe(-2));
@@ -99,7 +99,7 @@ fn named_generics_infer_earlier_callbacks_and_typed_literals() {
       println(choose(other: Maybe::None, prefer: true, seed: [2n]));
       println(packet(flags: [], data: b"goo", tag: 1 << 70));
       println([1n, 2n].project::<int, int>(f: identity::<int>));
-      println([3] |> project(f: n => n * n));
+      println([3].project(f: n => n * n));
       let seed = 5;
       println(choose(prefer: true, seed: seed, other: Maybe::Some(3),));
       println(choose(Option::Some(1), prefer: true, other: Maybe::Some(Maybe::None)));
@@ -140,7 +140,7 @@ fn overloads_match_labels_and_compare_specificity_in_call_order() {
       println(mark(x: true, s: "B"));
       println(mark::<bool>(x: true, s: "C"));
       println(convert(radix: 10, value: "base"), convert(offset: 1, value: 3));
-      println(2.convert(offset: 1), "base" |> convert(radix: 2));
+      println(2.convert(offset: 1), "base".convert(radix: 2));
       println(group(label: "name", input: []), group(code: 3, input: []));
     }
     "#,
@@ -163,7 +163,7 @@ fn a_trap_stops_the_remaining_written_arguments() {
 }
 
 #[test]
-fn declared_call_results_supply_context_to_peers_pipes_and_nested_callbacks() {
+fn declared_call_results_supply_context_to_peers_and_nested_callbacks() {
   expect(
     r#"
     fn wrap<T>(x: T, copy: bool) -> Option<T> {
@@ -177,12 +177,12 @@ fn declared_call_results_supply_context_to_peers_pipes_and_nested_callbacks() {
       let items = [Option::None, wrap(copy: true, x: 3)];
       let more = [Option::None, wrap::<int>(copy: true, x: 1 << 60)];
       let moved = [Option::None, "abc".wrap(copy: true)];
-      let piped = [Option::None, "def" |> wrap(copy: true)];
+      let chained = [Option::None, "def".wrap(copy: true)];
       let a = apply(change: v => v + 1, input: identity(4));
       let b = apply(change: v => v * 2, input: scalar(b: 4, a: 1));
       let c = apply(change: v => v * 3, input: apply(change: x => x.len(), input: "hi"));
       assert(apply(change: n => n + 1, input: 7.identity::<i32>()) == 8);
-      println(items, more, moved, piped, a, b, c);
+      println(items, more, moved, chained, a, b, c);
       println(Option::None.unwrap_or(scalar(b: 2, a: 1)));
     }
     "#,

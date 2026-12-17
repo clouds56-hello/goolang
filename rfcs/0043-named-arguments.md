@@ -13,7 +13,7 @@ A call such as `window(records, 25, 5)` gives little indication of which number 
 ```rust
 fn main() {
   println(format(7, fill: "0", width: 3));
-  println(42 |> format(width: 4, fill: "."));
+  println(42.format(width: 4, fill: "."));
   println(9.format(fill: "-", width: 3));
   println(convert(f: n => n * 2, value: 6));
   println(format(width: mark("w", 3), value: mark("v", 5), fill: "0"));
@@ -44,17 +44,17 @@ wv005
 
 The final line starts with `wv` because the width expression appears first. The call still passes `5` as the value and `3` as the width.
 
-`format(7, width: 3, "0")` fails. Give the last argument its name, or put every argument in parameter order and omit all labels. A pipe or method already supplies the first argument, so `7.format(value: 9, width: 3, fill: "0")` supplies `value` twice.
+`format(7, width: 3, "0")` fails. Give the last argument its name, or put every argument in parameter order and omit all labels. A dot call already supplies the first argument, so `7.format(value: 9, width: 3, fill: "0")` supplies `value` twice.
 
 ## Rules
 
 - A call may end with one or more `name: expression` arguments separated by commas. A trailing comma is allowed. All positional arguments precede the named ones. A label is an identifier and never reads a local variable. A path such as `Option::Some(3)` remains an ordinary expression.
-- Only a call resolved to a declared function supports labels. This includes an imported alias, a method resolved to a function, a piped call and an explicitly specialized function call. Lookup and shadowing rules are unchanged. Built-ins, function values, callable fields and enum constructors have positional signatures. Record literals keep their field syntax.
-- A receiver or piped input supplies parameter zero. Positional values fill the remaining prefix. Each label selects a remaining parameter by its exact source name. A discarded `_` parameter is positional. Every parameter must receive exactly one value. Reject repeated assignments, missing inputs, unknown labels and positional arguments following a label. Diagnose the offending label or value where available.
+- Only a call resolved to a declared function supports labels. This includes an imported alias, a method resolved to a function and an explicitly specialized function call. Lookup and shadowing rules are unchanged. Built-ins, function values, callable fields and enum constructors have positional signatures. Record literals keep their field syntax.
+- A receiver supplies parameter zero. Positional values fill the remaining prefix. Each label selects a remaining parameter by its exact source name. A discarded `_` parameter is positional. Every parameter must receive exactly one value. Reject repeated assignments, missing inputs, unknown labels and positional arguments following a label. Diagnose the offending label or value where available.
 - Resolve the whole package before matching calls. Parameter names never distinguish otherwise duplicate declarations. For an overload set, first consider arity, explicit type arguments and the ability to bind the provided labels. If this leaves a single candidate, check each argument with the context of its declared parameter. In a generic call the checker can inspect a later expression that supplies an earlier parameter. This allows `convert(f: n => n * 2, value: 6)` even though the text places the lambda first.
 - The [type preview](0029-related-literals.md) shares a bounded amount of work across the arguments of a call. It only uses complete types and cannot introduce bindings or narrow a variable. As of [RFC 0049](0049-result-context.md), the preview can follow local bindings in a later argument's block. If its type remains unclear, annotate the lambda or supply explicit type arguments. A value that never returns provides no evidence for a type parameter.
 - When more than one candidate remains, no single candidate supplies contextual types. Check argument types once, then compare viable signatures with their parameters aligned to the written arguments. Use the existing most-specific rule. A tie stays ambiguous. File or declaration order cannot choose the winner.
-- Evaluate the receiver or pipe input first, then each written argument once from left to right. Effects, snapshots, captures, early returns and `?` follow that order. Only after those evaluations does the call pass values in the declaration's parameter order.
+- Evaluate the receiver first, then each written argument once from left to right. Effects, snapshots, captures, early returns and `?` follow that order. Only after those evaluations does the call pass values in the declaration's parameter order.
 - Named calls use the ordinary positional calling convention on both targets, including for tail recursion. Public exports retain their existing arity and parameter order. No label information is required at runtime.
 
 ## Alternatives and costs

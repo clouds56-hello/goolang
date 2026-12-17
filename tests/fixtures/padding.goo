@@ -7,7 +7,7 @@ pub fn text_rjust(v: str, n: i32, f: str) -> str {
 }
 
 pub fn text_center(v: str, n: i32, f: str) -> str {
-  v |> center(n, f)
+  v.center(n, f)
 }
 
 pub fn text_zfill(v: str, n: i32) -> str {
@@ -19,7 +19,7 @@ pub fn raw_ljust(v: bytes, n: i32, f: bytes) -> bytes {
 }
 
 pub fn raw_rjust(v: bytes, n: i32, f: bytes) -> bytes {
-  v |> rjust(n, f)
+  v.rjust(n, f)
 }
 
 pub fn raw_center(v: bytes, n: i32, f: bytes) -> bytes {
@@ -31,7 +31,7 @@ pub fn raw_zfill(v: bytes, n: i32) -> bytes {
 }
 
 pub fn array_ljust(v: bytearray, n: i32, f: bytearray) -> bytearray {
-  v |> ljust(n, f)
+  v.ljust(n, f)
 }
 
 pub fn array_rjust(v: bytearray, n: i32, f: bytearray) -> bytearray {
@@ -43,7 +43,7 @@ pub fn array_center(v: bytearray, n: i32, f: bytearray) -> bytearray {
 }
 
 pub fn array_zfill(v: bytearray, n: i32) -> bytearray {
-  v |> zfill(n)
+  v.zfill(n)
 }
 
 pub fn view_ljust(v: memoryview, n: i32, f: memoryview) -> bytes {
@@ -55,7 +55,7 @@ pub fn view_rjust(v: memoryview, n: i32, f: memoryview) -> bytes {
 }
 
 pub fn view_center(v: memoryview, n: i32, f: memoryview) -> bytes {
-  v |> center(n, f)
+  v.center(n, f)
 }
 
 pub fn view_zfill(v: memoryview, n: i32) -> bytes {

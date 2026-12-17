@@ -942,13 +942,13 @@ impl<'s> Parser<'s> {
       }
     }
 
-    // Keep the original precedence for ordinary expressions, literal
-    // boolean tests and a single binding whose subject ends in a pipe.
+    // Keep the original precedence for ordinary expressions and
+    // literal boolean tests.
     let simple = parts[0]
       .0
       .as_ref()
       .is_none_or(|p| matches!(p.value, PatternKind::Bool(_)));
-    if (simple || self.text() == "|>") && parts[1..].iter().all(|(p, _)| p.is_none()) {
+    if simple && parts[1..].iter().all(|(p, _)| p.is_none()) {
       let mut inputs = parts.into_iter();
       let (head, mut lhs) = inputs.next().unwrap();
       for (_, rhs) in inputs {
@@ -960,12 +960,12 @@ impl<'s> Parser<'s> {
       }
       let value = Box::new(self.suffixes(*lhs, subject, 0, free)?);
       parts = vec![(head, value)];
-    } else if matches!(self.text(), "||" | "|>") {
+    } else if self.text() == "||" {
       return Err(
         self
           .span()
           .error("conditional bindings join tests with `&&`")
-          .help("Use parentheses around a disjunction or pipeline inside a condition."),
+          .help("Use parentheses around a disjunction inside a condition."),
       );
     }
     self.height = self.height.max(sibling);
@@ -1243,7 +1243,7 @@ impl<'s> Parser<'s> {
           start
             .error("a conditional binding must start a test or follow `&&`")
             .help(
-              "Use a conditional binding in an if, while or guard. Group disjunctions and pipelines with parentheses.",
+              "Use a conditional binding in an if, while or guard. Group disjunctions with parentheses.",
             ),
         );
       }
@@ -1710,7 +1710,6 @@ impl<'s> Parser<'s> {
 fn binary(s: &str) -> Option<(u8, Binary)> {
   use Binary::*;
   Some(match s {
-    "|>" => (1, Pipe),
     "||" => (2, Or),
     "&&" => (AND_BP, And),
     "|" => (4, BitOr),
@@ -1834,11 +1833,11 @@ mod tests {
 
   #[test]
   fn precedence_and_associativity() {
-    let module = parse("const x: i32 = 1 - 2 - 3 * 4 |> f;").unwrap();
+    let module = parse("const x: i32 = 1 - 2 - 3 * 4 | 5;").unwrap();
     let ItemKind::Const(_, e) = &module.items[0].kind else {
       panic!()
     };
-    let ExprKind::Binary(Binary::Pipe, sub, _) = &e.value else {
+    let ExprKind::Binary(Binary::BitOr, sub, _) = &e.value else {
       panic!()
     };
     let ExprKind::Binary(Binary::Sub, left, right) = &sub.value else {

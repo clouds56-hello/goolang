@@ -69,7 +69,7 @@ fn directional_methods_keep_snapshots_types_and_argument_order() {
     fn limit() -> i32 { print("N"); 1 }
     fn main() {
       println(log("a/b/c").rsplit(log("/"), limit()));
-      println(log("x") |> splitlines(keep()));
+      println(log("x").splitlines(keep()));
       println(partition(log("1=2"), log("=")));
       println(1.rpartition(2), rpartition(2, 3));
       let mut record: bytearray = b"k=v=u\n";
@@ -78,11 +78,11 @@ fn directional_methods_keep_snapshots_types_and_argument_order() {
       let (a, b, c): (bytearray, bytearray, bytearray) = record.partition(sep);
       let parts: [bytes] = rsplit(view, bytearray(b"="), 1);
       let lines: [bytearray] = splitlines(record);
-      let raw: (bytes, bytes, bytes) = view |> partition(bytearray(b"="));
+      let raw: (bytes, bytes, bytes) = view.partition(bytearray(b"="));
       record[0] = 78;
       println(a, b, c, parts, lines, raw, record);
       let choices = [[], record.splitlines(true), record.rsplit(sep)];
-      let chunks = [[], rsplit(view, None, 1), view |> splitlines()];
+      let chunks = [[], rsplit(view, None, 1), view.splitlines()];
       println(choices, chunks);
     }
     fn rpartition(n: i32, value: i32) -> i32 { n * 10 + value }

@@ -137,11 +137,11 @@ fn named_control_can_leave_implicit_comprehension_loops() {
     r#"
     fn main() {
       let mut visited = 0;
-      let mut sum = 0;
+      let mut total = 0;
       'line: for i in 1..6 {
         visited += 1;
         let xs = [{ if i == 3 { continue 'line; } if i == 5 { break 'line; } i * j } for j in 1..3];
-        sum += xs.sum();
+        total += xs.sum();
       }
       let first = 'search: loop {
         if false { break Option::None; }
@@ -152,7 +152,7 @@ fn named_control_can_leave_implicit_comprehension_loops() {
         if false { break []; }
         let unused = [v for v in 1..5 if { if v > 2 { break 'outer [v]; } true }];
       };
-      println(visited, sum, first, second);
+      println(visited, total, first, second);
     }
     "#,
     "5 21 Option::Some((2, 4)) [3]\n",

@@ -17,7 +17,7 @@ fn main() {
   println(reversed(zip(labels, [7, 8])));
   println(zip(reversed(labels), [7, 8]));
   println([f"{n}={c}" for (n, c) in "abc".enumerate(1).reversed()]);
-  for n in range(2147483647) |> reversed {
+  for n in range(2147483647).reversed() {
     println(n);
     break;
   }
@@ -38,7 +38,7 @@ This prints
 
 ## Rules
 
-- `reversed(input)` returns `[T]` for any input with `for` element type `T`. Use ordinary list context for an empty list, for example `let xs: [i32] = reversed([]);`. Accept function, receiver and pipe syntax. Preserve user declarations and callable fields.
+- `reversed(input)` returns `[T]` for any input with `for` element type `T`. Use ordinary list context for an empty list, for example `let xs: [i32] = reversed([]);`. Accept function and receiver syntax. Preserve user declarations and callable fields.
 - Visit each element in exactly the opposite order to forward iteration. Dictionary keys run in reverse insertion order, set members in descending order. Strings reverse Unicode scalars, including combining marks as individual elements. Binary inputs reverse raw octets. Earlier snapshots and original values remain unchanged.
 - Reverse complete rows when applied to `zip`. First truncate every input to the length of the shortest one. Reversing a zip input instead starts at that input's own end. Reversing an enumeration preserves its assigned indexes, including `i32` wraparound. Enumerating a reversal assigns fresh ascending indexes.
 - Run input expressions exactly once in ordinary source order. A stored list can be visited repeatedly. Direct loops, comprehensions and composed traversals can read rows on demand without constructing the reversed list. A loop transfer always advances or exits all affected cursors together. No per-item scan from the beginning of a string is required.

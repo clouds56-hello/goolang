@@ -20,7 +20,6 @@ impl Builder<'_, '_> {
   pub(super) fn query_call(
     &mut self,
     name: &Ident,
-    method: bool,
     prefix: Option<&Expr>,
     args: &[Expr],
     expected: Option<&Ty>,
@@ -40,9 +39,11 @@ impl Builder<'_, '_> {
         )))
       }
     };
+    let method = prefix.is_some() || (!args.is_empty() && self.env.has_method(name));
     if !method {
       check_arity()?;
     }
+    let written = args;
     let (first, args) = match prefix {
       Some(receiver) => (receiver, args),
       None => args.split_first().unwrap(),
@@ -75,7 +76,7 @@ impl Builder<'_, '_> {
     };
     if method {
       if let Input::Value(base) = &input
-        && let Some(result) = self.member_call(base, first, name, args, expected, span)?
+        && let Some(result) = self.member_call(base, prefix, name, written, expected, span)?
       {
         return Ok(Input::Value(result));
       }

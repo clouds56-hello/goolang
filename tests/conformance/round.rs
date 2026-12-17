@@ -35,14 +35,14 @@ fn rounding_types_flow_through_lists_lambdas_and_default_parameters() {
     fn precision(x: float, n: int = -1) -> float { x.round(n) }
     fn main() {
       let xs = [[], [round(2.5), (-3.5).round(), round(1, None)]];
-      let ys = [[], [2.5.round(0), 2.675 |> round(2), identity(round(-1.5, 0n))]];
+      let ys = [[], [2.5.round(0), 2.675.round(2), identity(round(-1.5, 0n))]];
       let zs = [Option::None, Option::Some(2.5.round(None))];
       let calls = [[], [choose(2)]];
       println(xs, ys, zs, calls);
       println(precision(15.0), precision(25.0), precision(-35.0, -1));
       let sizes: [int] = [round(3), round(7n, 5), round(15, -1)];
       println(sizes);
-      let f = (x: float) => x |> round;
+      let f = (x: float) => x.round();
       println(f(1.5), f(2.5), f(-3.5));
     }
     "#,
@@ -70,7 +70,7 @@ fn value_and_precision_run_once_in_source_order() {
     fn main() {
       println(round(step(1.25), places(1)));
       println(step(-1.75).round(places(1)));
-      println(step(-2.5) |> round(places(0)));
+      println(step(-2.5).round(places(0)));
       let mut k = 0;
       let n = round({ k += 1; 145n }, { k *= 2; -1 });
       println(k, n);
@@ -148,7 +148,7 @@ fn package_function_named_round_takes_precedence() {
   expect(
     r#"
     fn main() {
-      println(round(3), 4 |> round);
+      println(round(3), 4.round());
     }
     fn round(x: i32) -> i32 { x * 2 }
     "#,

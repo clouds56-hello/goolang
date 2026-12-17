@@ -13,7 +13,7 @@ A point, a label and a packet can each have a `new` function. A package-wide nam
 ```rust
 fn main() {
   let pair = Pair::both(7);
-  let label = 3 |> Label::from_count(prefix: "part");
+  let label = Label::from_count(3, prefix: "part");
   println(pair.left, pair.right, label.text);
   let create = Label::from_count;
   println(create(4, "line").text);
@@ -60,7 +60,7 @@ For a generic owner and a generic function, put type arguments on the part that 
 - The block parameters are in scope throughout each function. Function type parameters follow the block parameters and share the same uniqueness and shadowing rules. Within a block `Self` in a type, constructor, pattern or qualified path stands for the implementing type with its current arguments. Write the actual type name when different arguments are wanted. `impl` and `Self` remain available as ordinary names outside these contexts.
 - Associated names are separate from the surrounding package and from functions on other types. Apply ordinary function uniqueness and `multi fn` overload rules within each type. For example, `enum Sign { Plus } impl Sign { fn Plus() {} }` is rejected because `Sign::Plus` already names a variant. A function named `main` inside an implementation is an ordinary associated function. Keep `#[test]` declarations at package scope.
 - A private function is visible throughout the defining package. `pub fn` makes the function accessible through the type in other packages. Import the type, optionally renaming it. No separate function import is needed. Associated functions have no independent host export. A public package function can expose a chosen host signature.
-- An expression path can use `Type::function` or `Type::<A>::function::<B>`. A path naming an enum variant retains the existing constructor behavior. Pass positional, named or piped arguments with the existing left-to-right order. Default expressions run in declaration order after the written arguments.
+- An expression path can use `Type::function` or `Type::<A>::function::<B>`. A path naming an enum variant retains the existing constructor behavior. Pass positional or named arguments with the existing left-to-right order. Default expressions run in declaration order after the written arguments.
 - A type alias selects the underlying functions. Substitute its template into each signature before inferring arguments, preserving fixed, reordered, nested and repeated types. A function value needs a single signature with explicit type arguments for any remaining generic parameters. Its type contains all parameters, including the ones with defaults.
 - This RFC covers type-qualified calls. All parameters are written with types. Dot calls keep their existing meaning. The receiver shorthand `fn f(self)` is a separate design step.
 
@@ -74,7 +74,7 @@ No new global keywords are needed. Existing variant paths, struct construction a
 
 ## Verification
 
-Run the guide. Exercise mutually recursive associated functions, split implementations, fields, constants, variants, interpolated expressions, defaults, named arguments, pipes and stored function values. Check generic owner and function arguments separately and in combination. Compare artifact bytes across member permutations and relocated packages. Check private access, duplicate functions, aliases, malformed targets, missing types, unused bodies and explicit argument errors. Verify host exports and both targets on all supported runtimes.
+Run the guide. Exercise mutually recursive associated functions, split implementations, fields, constants, variants, interpolated expressions, defaults, named arguments and stored function values. Check generic owner and function arguments separately and in combination. Compare artifact bytes across member permutations and relocated packages. Check private access, duplicate functions, aliases, malformed targets, missing types, unused bodies and explicit argument errors. Verify host exports and both targets on all supported runtimes.
 
 ## Decision and evidence
 

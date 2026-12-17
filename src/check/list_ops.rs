@@ -31,10 +31,7 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let mut preview = related::Preview::new(self);
     let target = context::unique(expected, |ty| matches!(ty, Ty::List(_)).then_some(ty));
-    let call = matches!(
-      left.value,
-      ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Binary(Binary::Pipe, ..)
-    );
+    let call = matches!(left.value, ExprKind::Call(..) | ExprKind::NamedCall(..));
     let candidate = call
       || matches!(
         left.value,

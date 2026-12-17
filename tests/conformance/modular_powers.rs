@@ -17,7 +17,7 @@ fn signed_moduli_inverses_constant_folding_and_arbitrary_exponents() {
       println(SMALL, REV, LARGE, DORMANT);
       println(pow(0, 0, -1), pow(0, -3, 1), pow(0, -123, -1), pow(0, 0, 5));
       println(pow(5, -1, -23), pow(-5, -1, 23), pow(-5, -3, -23));
-      println(pow(2, 10), 2 ** 10, 2.pow(10), 2 |> pow(10));
+      println(pow(2, 10), 2 ** 10, 2.pow(10), 2n.pow(10n));
       println(pow(-2147483648, -2147483648, -2147483647), pow(1, 0, -2147483648));
       println(pow(2, 1n << 4096, 97), pow(2, -(1n << 4096), -97));
       let n = (1n << 4096) - 1;
@@ -50,10 +50,10 @@ fn single_evaluation_early_returns_and_call_precedence() {
     fn main() {
       println(pow(log(2), log(3), log(5)));
       println(log(7).pow(log(2), log(3)));
-      println(log(4) |> pow(log(3), log(9)));
+      println(log(4).pow(log(3), log(9)));
       println(first(), second(), third());
       let pairs = [[], [pow(2, 3, 5)]];
-      let opts = [Option::None, Option::Some(3 |> pow(-1, 11))];
+      let opts = [Option::None, Option::Some(3.pow(-1, 11))];
       let plain = [[], [pow(2, 7)]];
       println(pairs, opts, plain);
       println([1, 2, 3].map(n => n.pow(-1, 11)));
@@ -85,7 +85,7 @@ fn user_defined_powers_shadow_the_builtin() {
   expect(
     r#"
     fn main() {
-      println(pow("one", 2, "!"), "go".pow(3, "?"), "up" |> pow(2, "."));
+      println(pow("one", 2, "!"), "go".pow(3, "?"), "up".pow(2, "."));
     }
 
     pub fn pow(text: str, n: i32, end: str) -> str { text * n + end }
@@ -101,7 +101,7 @@ fn invalid_moduli_missing_inverses_and_negative_plain_powers_stop_execution() {
     "pow(1, -1, 0n)",
     "pow(0, -3, 17)",
     "6.pow(-1, -9)",
-    "(-8) |> pow(-17n, 4)",
+    "(-8).pow(-17n, 4)",
     "pow(0n, -4000, 1n << 4096)",
     "pow(2, -1)",
     "2 ** -1",

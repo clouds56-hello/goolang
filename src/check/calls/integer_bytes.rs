@@ -15,22 +15,14 @@ impl Builder<'_, '_> {
     Ok((order, signed))
   }
 
-  pub(super) fn read_integer(
-    &mut self,
-    args: &[Expr],
-    prefix: Option<&Expr>,
-    span: Span,
-  ) -> Result<Value> {
-    let count = args.len() + usize::from(prefix.is_some());
+  pub(super) fn read_integer(&mut self, args: &[Expr], span: Span) -> Result<Value> {
+    let count = args.len();
     if !crate::resolve::BuiltinMember::IntFromBytes.accepts(count) {
       return Err(span.error(format!(
         "`from_bytes` expects 1 to 3 arguments, got {count}"
       )));
     }
-    let (input, rest) = prefix
-      .map(|arg| (arg, args))
-      .or_else(|| args.split_first())
-      .unwrap();
+    let (input, rest) = args.split_first().unwrap();
     let empty = matches!(&input.value, ExprKind::List(items) if items.is_empty());
     let hint = empty.then(|| Ty::list(Ty::I32));
     let data = self.expr(input, hint.as_ref())?;

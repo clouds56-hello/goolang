@@ -16,7 +16,7 @@ const THOUSANDS: int = round(12500, -3);
 fn main() {
   println(round(2.5), round(3.5), round(-2.5));
   println(2.5.round(0), 3.5.round(0));
-  println(2.675 |> round(2));
+  println(2.675.round(2));
   println(THOUSANDS, round(13500n, -3n));
 }
 ```
@@ -34,7 +34,7 @@ Use `round(x, 2)` for two places after the point. A precision such as `2.0` is a
 
 ## Rules
 
-- Provide `round(x)` and `round(x, digits)` as free calls, methods and pipeline stages. Evaluate each argument once, from left to right. A package definition or local callable takes precedence where ordinary built-ins permit it. The same numeric operation is available in scalar constant expressions.
+- Provide `round(x)` and `round(x, digits)` as free calls and methods. Evaluate each argument once, from left to right. A package definition or local callable takes precedence where ordinary built-ins permit it. The same numeric operation is available in scalar constant expressions.
 - Accept `i32`, `int` and `float` inputs. With no precision or an explicit `None`, return the nearest `int`. With an `i32` or `int` precision, return `float` for a float input and `int` for either integer width. An `i32` result can exceed its original width when rounded to tens. For example `round(2147483647, -1)` yields `2147483650n`.
 - For an integer precision `d`, select the nearest multiple of ten raised to `-d`. On an exact tie choose the even multiple. A negative precision rounds to the left of the point. Round from the exact stored value. A float result converts the selected multiple back to binary64 once. A zero float result keeps the sign of its input.
 - Requesting an integer result from NaN or infinity fails. With integer precision, return nonfinite float values unchanged. Fail if rounding a finite float would overflow the float range. Invalid constants produce diagnostics unless evaluation short-circuits. Enforce the existing scalar size limit on integer results.

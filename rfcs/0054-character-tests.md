@@ -19,7 +19,7 @@ fn main() {
   println("茶2".isalnum(), "茶2".isalpha(), "茶".encode().isalpha());
   let packet: bytearray = b"GOO 42";
   println(packet.isascii(), memoryview(packet)[4..].isdigit());
-  println(isspace("\u{a0}"), b"\xa0".isspace(), " " |> isprintable);
+  println(isspace("\u{a0}"), b"\xa0".isspace(), " ".isprintable());
   assert(HEADER && "".isascii() && "".isprintable());
 }
 
@@ -59,7 +59,7 @@ Each operation has a single receiver and returns `bool`. With the empty-input ex
 
 Use Unicode 16.0. The numeric levels come from [Numeric_Type](https://www.unicode.org/Public/16.0.0/ucd/extracted/DerivedNumericType.txt). Letter and printable status use [General_Category](https://www.unicode.org/reports/tr44/#General_Category_Values). Text whitespace includes U+001C through U+001F and the Unicode White_Space property. Binary classification never consults a locale.
 
-Evaluate the receiver exactly once. Support ordinary calls, pipes and methods. A visible function declaration keeps precedence. Scalar expressions in constants use the same rules. No method changes a collection, buffer or view.
+Evaluate the receiver exactly once. Support ordinary calls and methods. A visible function declaration keeps precedence. Scalar expressions in constants use the same rules. No method changes a collection, buffer or view.
 
 ## Alternatives and costs
 

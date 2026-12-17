@@ -253,7 +253,7 @@ impl Builder<'_, '_> {
     // Ordinary inputs already pass through the expression size check.
     // Keep their recursion independent of call and slice temporaries.
     let hint = match &expr.value {
-      E::Call(..) | E::NamedCall(..) | E::Binary(Binary::Pipe, ..) | E::Slice(..) => {
+      E::Call(..) | E::NamedCall(..) | E::Slice(..) => {
         return self.traversal_input(expr, elem);
       }
       E::List(_) => elem,
@@ -268,7 +268,7 @@ impl Builder<'_, '_> {
   fn traversal_input(&mut self, expr: &Expr, elem: Option<&Ty>) -> Result<Input> {
     use ExprKind as E;
     let result = match &expr.value {
-      E::Call(..) | E::NamedCall(..) | E::Binary(Binary::Pipe, ..) => {
+      E::Call(..) | E::NamedCall(..) => {
         let hint = elem
           .cloned()
           .map(Ty::list)
@@ -304,7 +304,6 @@ impl Builder<'_, '_> {
   pub(super) fn traversal_call(
     &mut self,
     name: &Ident,
-    method: bool,
     prefix: Option<&Expr>,
     args: &[Expr],
     expected: Option<&Ty>,
@@ -333,9 +332,8 @@ impl Builder<'_, '_> {
       let input = self.input(expr, hint(usize::from(enumerate)))?;
       // A record field could be called under this name before the built-in
       // existed. Keep the receiver evaluation and call the original field.
-      if method
-        && let Input::Value(base) = &input
-        && let Some(result) = self.member_call(base, expr, name, args, expected, span)?
+      if let Input::Value(base) = &input
+        && let Some(result) = self.member_call(base, prefix, name, args, expected, span)?
       {
         return Ok(Input::Value(result));
       }

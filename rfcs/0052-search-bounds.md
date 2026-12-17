@@ -37,7 +37,7 @@ Choose `find` when a missing match is an expected result. Use `index` when the m
 
 ## Rules
 
-Use the ordinary method, direct and pipe forms. Evaluate the receiver and each supplied argument exactly once in source order. A visible function keeps precedence over any of these built-ins. The pattern types follow RFC 0021. A text receiver takes text. Binary receivers and patterns can independently be `bytes`, `bytearray` or `memoryview`. Count Unicode scalars in text and octets in binary data.
+Use the ordinary method and direct forms. Evaluate the receiver and each supplied argument exactly once in source order. A visible function keeps precedence over any of these built-ins. The pattern types follow RFC 0021. A text receiver takes text. Binary receivers and patterns can independently be `bytes`, `bytearray` or `memoryview`. Count Unicode scalars in text and octets in binary data.
 
 | Call | Meaning |
 | --- | --- |

@@ -67,7 +67,7 @@ Use `row.first().map(n => n + 1)` when the callback returns an ordinary number. 
 - `map` and `map_err` wrap the callback result in the same variant. A callback returning another option or result therefore creates a nested value. `and_then` and `or_else` forward the callback result directly. `filter` keeps a present item when the predicate is true and returns a missing option otherwise. A failed predicate cannot invent a result error.
 - Check the complete callback type even on a branch that cannot be taken. For results, `and_then` preserves the error type and `or_else` preserves the success type. Transparent aliases follow the same rules.
 - A compatible expected wrapper gives context to a lambda's output. The receiver supplies the callback parameter type. An annotation or named function can also supply a parameter type for an incomplete receiver. Use explicit type arguments when neither the receiver nor the callback nor the surrounding type determines a component. An explicit `return` or `?` in the lambda needs a known return type and returns from that lambda.
-- Use free calls, methods or pipes. Keep existing package functions, overloads, local variables and callable fields. For iterable inputs, `map` and `filter` retain their list operations.
+- Use free calls or methods. Keep existing package functions, overloads, local variables and callable fields. For iterable inputs, `map` and `filter` retain their list operations.
 
 ## Alternatives and costs
 
@@ -83,6 +83,6 @@ Run the guide and the decimal package on both targets. Check all variants agains
 
 ## Decision and evidence
 
-Keep the two kinds of transformation explicit. `map` can produce a nested value. `and_then` forwards an already wrapped value. The [execution tests](../tests/conformance/outcomes.rs) compare chains with handwritten matches over 1,001 inputs and cover expression order, conditional invocation, callback propagation and literal types through pipes. The [checker tests](../tests/check.rs) reject incompatible errors, successes, predicates and callback arities.
+Keep the two kinds of transformation explicit. `map` can produce a nested value. `and_then` forwards an already wrapped value. The [execution tests](../tests/conformance/outcomes.rs) compare chains with handwritten matches over 1,001 inputs and cover expression order, conditional invocation, callback propagation and literal types through call chains. The [checker tests](../tests/check.rs) reject incompatible errors, successes, predicates and callback arities.
 
 The [decimal package](../examples/decimal/src/main.goo) and its [tests](../examples/decimal/src/tests.goo) show converting either branch to text. The [host fixture](../tests/fixtures/outcomes.goo) returns 20,000 results carrying strings or integer errors. The [Wasm checks](../tests/wasm.rs) count the retained allocations before and after release. The [Python checks](../tests/python.rs) verify each native tuple after collection.

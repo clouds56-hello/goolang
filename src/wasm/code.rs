@@ -297,7 +297,7 @@ impl Codegen<'_> {
           Binary::Gt => w.i32_gt_s(),
           Binary::Le => w.i32_le_s(),
           Binary::Ge => w.i32_ge_s(),
-          Binary::In | Binary::Pow | Binary::Pipe | Binary::And | Binary::Or => {
+          Binary::In | Binary::Pow | Binary::And | Binary::Or => {
             unreachable!("desugared in the checker")
           }
         };

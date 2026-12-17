@@ -30,8 +30,8 @@ fn aliases_constants_and_sliced_views_keep_the_requested_types() {
       assert(hex(b"", b".", 0) == "" && b"\xff".hex(" ", -2147483648) == "ff");
       println(pair.hex(" ", 0), array.hex("|", -2), memoryview(array).hex("-", 2));
       let frames = [[], [Frame::fromhex(b"cafe")]];
-      let arrays = [Option::None, Option::Some("99" |> Editable::fromhex())];
-      let tags = [[], [array |> hex(":", -2)]];
+      let arrays = [Option::None, Option::Some(Editable::fromhex("99"))];
+      let tags = [[], [array.hex(":", -2)]];
       println(frames, arrays, tags);
     }
 
@@ -57,8 +57,8 @@ fn each_operand_runs_once_in_order_and_user_names_remain_available() {
     fn main() {
       println(hex(take(), sep(), group()));
       println(take().hex(sep(), group()));
-      println(take() |> hex(sep(), group()));
-      println(bytes::fromhex(raw()).hex(), (raw() |> bytearray::fromhex).hex());
+      println(take().hex(sep(), group()));
+      println(bytes::fromhex(raw()).hex(), bytearray::fromhex(raw()).hex());
       let hex = (n: i32) => n + 1;
       let fromhex = (n: i32) => n * 2;
       println(hex(2), fromhex(3), Custom::fromhex(9).hex(), Flag::fromhex(4));

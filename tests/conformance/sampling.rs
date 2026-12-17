@@ -52,7 +52,7 @@ fn sampling_preserves_argument_order_and_snapshot_semantics() {
     fn main() {
       println(items().step_by(mark(2)).take(mark(3)));
       println(step_by(items(), mark(1)).step_by(mark(2)).last());
-      println(items() |> step_by(mark(3)) |> first);
+      println(items().step_by(mark(3)).first());
       println(items().map(n => mark(n)).step_by(mark(2)).first());
       println(range(0).step_by(mark(2)).len());
       let mut xs = [3, 4, 5];
@@ -80,7 +80,7 @@ fn package_functions_and_local_values_take_precedence() {
   expect(
     r#"
     fn main() {
-      println(step_by(4, 3), 4.step_by(3), 4 |> step_by(3));
+      println(step_by(4, 3), 4.step_by(3), main::step_by(4, 3));
       let step_by = (s: str) => s.len();
       println(step_by("hello"));
     }

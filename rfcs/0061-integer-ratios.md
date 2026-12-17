@@ -15,7 +15,7 @@ fn main() {
   let (n, d) = 0.1.as_integer_ratio();
   println(n, d, n * 10 == d);
   println((-3.75).as_integer_ratio(), 42.as_integer_ratio());
-  println(3.0.is_integer(), is_integer(3.5), 9n |> is_integer);
+  println(3.0.is_integer(), is_integer(3.5), 9n.is_integer());
   let x = -7;
   println(x.real, x.imag, x.conjugate());
 }
@@ -36,7 +36,7 @@ Use the integer pair for exact comparisons. Dividing two `int` values gives a `f
 - `as_integer_ratio()` returns a tuple of type `(int, int)`. For an integer `x` it returns `(int(x), 1n)`, preserving every bit. For a finite float it returns the exact binary value as a reduced fraction with a positive denominator. Both signs of zero give `(0n, 1n)`. Nonfinite inputs produce a runtime error.
 - Integers also expose `numerator` and `denominator` as individual `int` fields. The pair `(x.numerator, x.denominator)` equals `x.as_integer_ratio()` for any `i32` or `int`. On a float, use the ratio method.
 - For `i32`, `int` and `float`, the `real` field and `conjugate()` method return the value unchanged. The `imag` field gives zero in the same type, with a positive sign for float zero. Preserve existing behavior for `complex`, whose two fields are floats. The two new queries require a real number. `bool` remains a separate type.
-- Free functions, dot calls and pipes use the same signatures. Evaluate the numeric operand exactly once, even if the result is known from the type. Keep user-declared names, fields and methods ahead of built-in calls according to the usual lookup rules.
+- Free functions and dot calls use the same signatures. Evaluate the numeric operand exactly once, even if the result is known from the type. Keep user-declared names, fields and methods ahead of built-in calls according to the usual lookup rules.
 - Scalar constants support `is_integer`, `real`, `imag`, `numerator`, `denominator` and `conjugate`. Tuple results use ordinary value expressions, destructuring, selection and display. The permitted types of package constants stay unchanged.
 - Use the existing tuple ABI. Keep both integers live as long as their tuple is reachable. No new host data representation is required.
 

@@ -135,10 +135,7 @@ impl Builder<'_, '_> {
     // and chains. Never coerce an existing option to a different wrapper.
     if !incomplete(outcome.success)
       && (expected.is_none_or(|ty| ty == outcome.success)
-        || !matches!(
-          receiver.value,
-          ExprKind::Call(..) | ExprKind::Binary(Binary::Pipe, ..)
-        ))
+        || !matches!(receiver.value, ExprKind::Call(..)))
     {
       return None;
     }

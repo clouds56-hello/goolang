@@ -58,7 +58,7 @@ true true
 | `Result<T, E>` | `ok()` | `Option<T>` containing the success, if any |
 | `Result<T, E>` | `err()` | `Option<E>` containing the error, if any |
 
-- Only the two prelude enums and their transparent aliases support these operations. Use function, method or pipe syntax. Preserve package functions, local bindings, overloads and callable fields.
+- Only the two prelude enums and their transparent aliases support these operations. Use function or method syntax. Preserve package functions, local bindings, overloads and callable fields.
 - Evaluate the input and then the argument once, in that order. A value argument is eager, even on success. For a callback argument, evaluating the expression that produces the function is also eager. Only invoke the function on the missing or error branch. An option callback takes no arguments. A result recovery callback takes one error. A callback has ordinary capture and return rules.
 - Read only the active payload. A missing option, an error and a success with a false or empty value stay distinct. `Option::Some(None).is_some()` is true. The singleton `None` has no option methods.
 - The success type supplies context to the fallback. For an incomplete constructor the expected return type or known fallback can supply the missing success type, as in `Option::None.unwrap_or(7)`. An expected `Result<T, E>` supplies context to both sides of `ok_or`. Use a type alias, annotation or explicit type arguments when a type is still unknown.

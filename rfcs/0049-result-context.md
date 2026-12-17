@@ -40,7 +40,7 @@ Writing `let xs = page();` leaves the element type unknown. Give the binding a t
 
 ## Rules
 
-- Consider declared function calls, including imports, method syntax, pipes, named arguments and omitted defaults. Apply the existing arity, explicit type argument and label checks first.
+- Consider declared function calls, including imports, method syntax, named arguments and omitted defaults. Apply the existing arity, explicit type argument and label checks first.
 - When one signature remains and the call omits explicit type arguments, match its declared result against the expected type before checking arguments. Infer by structure, including repeated parameters, nominal type names and nested function positions. Use a match only if the whole result fits. A caller's type parameters are fixed types.
 - For an expected union, use a binding only if exactly one member matches. Thus `[int] | str` can supply the element of `page()`. In `[int] | [str]`, either member fits. Leave inference to the arguments or require explicit types. A result consisting of a bare parameter can match every member.
 - Use the bindings as context for the written arguments. Infer other parameters from those arguments as usual. Keep the [named argument](0043-named-arguments.md) and [default value](0044-default-parameters.md) rules. Evaluate once in source order, followed by omitted defaults in declaration order. Check the final result in its original context.
@@ -57,7 +57,7 @@ The syntax, function bodies, calling conventions, garbage collection and data la
 
 ## Verification
 
-Run the guide and compare the code with explicit specializations. Exercise generic callers, nested results, aliases, collection elements, list operators, defaults, named arguments, methods, pipes, imports, callbacks, early exits and source order. Reject conflicts, unsolved parameters, ambiguous unions and attempts to use results to break overload ties. Shuffle files and declarations and compare both application and test outputs for Wasm and all supported CPython versions.
+Run the guide and compare the code with explicit specializations. Exercise generic callers, nested results, aliases, collection elements, list operators, defaults, named arguments, methods, imports, callbacks, early exits and source order. Reject conflicts, unsolved parameters, ambiguous unions and attempts to use results to break overload ties. Shuffle files and declarations and compare both application and test outputs for Wasm and all supported CPython versions.
 
 ## Decision and evidence
 

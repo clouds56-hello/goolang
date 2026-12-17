@@ -120,10 +120,18 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
         lexer.bump();
         Token::Text(">")
       }
+      '|' if lexer.consume("|>") => {
+        return Err(
+          lexer
+            .from(start)
+            .error("the pipe operator `|>` has been removed")
+            .help("Use `value.f(args)` or `f(value, args)`."),
+        );
+      }
       _ => {
         const LONG: &[&str] = &[
-          "..=", "->", "=>", "::", "==", "!=", ">=", "<=", "&&", "||", "|>", "..", "+=", "-=",
-          "**", "*=", "/=", "%=", "<<", ">>", "&=", "|=", "^=",
+          "..=", "->", "=>", "::", "==", "!=", ">=", "<=", "&&", "||", "..", "+=", "-=", "**",
+          "*=", "/=", "%=", "<<", ">>", "&=", "|=", "^=",
         ];
         if !LONG.iter().any(|s| lexer.consume(s)) {
           lexer.bump();
@@ -512,7 +520,7 @@ mod tests {
   #[test]
   fn unicode_comments_and_numbers() {
     let tokens = lex(
-      "/* /* nested */ ok */ 0xFF 0b10 0o7 1_000 // ->\n 谁 @ 值 |> \"🌟\\u{1F600}\"",
+      "/* /* nested */ ok */ 0xFF 0b10 0o7 1_000 // ->\n 谁 @ 值 | \"🌟\\u{1F600}\"",
       0,
     )
     .unwrap();
@@ -527,11 +535,22 @@ mod tests {
         Token::Text("谁"),
         Token::Text("@"),
         Token::Text("值"),
-        Token::Text("|>"),
+        Token::Text("|"),
         Token::Str("🌟😀".into()),
         Token::End
       ]
     );
+  }
+
+  #[test]
+  fn removed_pipe_only_fails_in_expressions() {
+    let source = r#"f"{values |> sum}""#;
+    let diagnostic = lex(source, 0).unwrap_err();
+    assert!(diagnostic.message.contains("`|>` has been removed"));
+    let rendered = diagnostic.render("demo.goo", source);
+    assert!(rendered.contains("demo.goo:1:11"), "{rendered}");
+    assert!(rendered.contains("value.f(args)"), "{rendered}");
+    lex(r#""|>" /* |> */ f"{x:|>10}" // |>"#, 0).unwrap();
   }
 
   #[test]

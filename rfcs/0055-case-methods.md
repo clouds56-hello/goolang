@@ -35,7 +35,7 @@ Compare folded text with folded text. Store the original if it will be displayed
 
 ## Rules
 
-All methods below take a single receiver. They also work as direct calls and pipe targets. Evaluate the argument once. Existing declarations have their usual precedence, and scalar constant expressions use the same rules as dynamic calls.
+All methods below take a single receiver. They also work as direct calls. Evaluate the argument once. Existing declarations have their usual precedence, and scalar constant expressions use the same rules as dynamic calls.
 
 Use Unicode 16.0 for `str`. A cased scalar is lowercase, uppercase or a titlecase letter. This includes characters outside the ordinary letter categories. For `bytes`, `bytearray` and `memoryview` use just ASCII uppercase and lowercase letters.
 

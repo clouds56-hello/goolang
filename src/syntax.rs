@@ -163,7 +163,6 @@ pub enum Binary {
   Ge,
   And,
   Or,
-  Pipe,
 }
 
 #[derive(Clone, Debug)]
@@ -221,7 +220,38 @@ pub enum ExprKind {
   Try(Box<Expr>),
 }
 
+/// One view of positional, named and explicitly specialized calls.
+/// A field in callee position can also name a lexical function.
+pub(crate) struct CallSite<'e> {
+  pub callee: &'e Expr,
+  pub types: &'e [Type],
+  pub positional: &'e [Expr],
+  pub named: &'e [(Ident, Expr)],
+}
+
 impl ExprKind {
+  pub(crate) fn call_site(&self) -> Option<CallSite<'_>> {
+    let (callee, positional, named) = match self {
+      Self::Call(callee, args) => (callee.as_ref(), args.as_slice(), &[][..]),
+      Self::NamedCall(call) => (
+        &call.callee,
+        call.positional.as_slice(),
+        call.named.as_slice(),
+      ),
+      _ => return None,
+    };
+    let (callee, types) = match &callee.value {
+      Self::Specialize(base, types) => (base.as_ref(), types.as_slice()),
+      _ => (callee, &[][..]),
+    };
+    Some(CallSite {
+      callee,
+      types,
+      positional,
+      named,
+    })
+  }
+
   /// Visit inputs that share the current scope in source order. Stop
   /// when the visitor returns false. Callers handle blocks, branches,
   /// loop bodies, comprehensions and lambdas with their own scoping rules.

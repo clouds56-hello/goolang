@@ -33,7 +33,7 @@ fn method_calls_infer_callback_inputs_results_and_later_context() {
       let d = c.copy(value: "new");
       let get = Boxed::<str>::extract;
       println(read(), get(c), d.extract(), b.copy().extract());
-      println(Boxed::map(b, n => 2 * n), b |> Boxed::map(f: n => n + 4));
+      println(Boxed::map(b, n => 2 * n), map(b, f: n => n + 4));
       let p = Pair::new((2, 3));
       println(p.map(((x, y)) => x * y), call(p, t => t.0 + t.1));
       println(Buffer::new(b"goo").copy(value: b"hi").extract());
@@ -68,7 +68,7 @@ fn receivers_run_once_before_named_arguments_and_defaults() {
       println(w.len(), w.sum(3), w.first().x, w.max(4), w.sorted(), w.zip(5));
       println(w.reversed(), w.enumerate(), w.upper(), w.twice(10), twice(10));
       println(w.pick(3), w.pick("abc"), w.pick::<bool>(false));
-      println(w.score(), Word::score(w));
+      println(w.score(), score(w), Word::score(w), main::score(w));
     }
     fn note(n: i32) -> i32 { print(n); n }
     fn make(n: i32) -> Word {
@@ -97,7 +97,7 @@ fn receivers_run_once_before_named_arguments_and_defaults() {
       fn score(self) -> i32 { self.x }
     }
     "#,
-    "132410\n4671128\nsize 5 2 6 sorted 2:5\nback 2 Up 12 20\n5 -1 0\n20 2\n",
+    "132410\n4671128\nsize 5 2 6 sorted 2:5\nback 2 Up 12 20\n5 -1 0\n2 2 2 20\n",
   );
 }
 

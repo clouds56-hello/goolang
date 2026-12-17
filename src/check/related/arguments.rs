@@ -60,104 +60,32 @@ impl<'a> ArgumentHints<'a> {
       if other <= source {
         continue;
       }
-      preview.argument_evidence(&self.formal[other], self.inputs[other], &scope, bound, None);
+      preview.argument_evidence(
+        &self.formal[other],
+        self.inputs[other],
+        &scope,
+        bound,
+        None,
+        None,
+      );
     }
     self.remaining = preview.remaining;
   }
 }
 
 impl Preview<'_, '_, '_> {
-  pub(super) fn pipe_result(&mut self, arg: &Expr, rhs: &Expr, locals: &Scope<'_>) -> Option<Ty> {
-    use ExprKind as E;
-    if let E::NamedCall(call) = &rhs.value {
-      return self.named_result(call, Some(arg), locals);
-    }
-    let (callee, args) = match &rhs.value {
-      E::Call(callee, args) => (callee.as_ref(), args.as_slice()),
-      _ => (rhs, &[][..]),
-    };
-    let (callee, types) = match &callee.value {
-      E::Specialize(base, types) => (base.as_ref(), types.as_slice()),
-      _ => (callee, &[][..]),
-    };
-    match &callee.value {
-      E::Var(name) => self.call(name, types, Some(arg), args, locals),
-      E::Field(base, name) => {
-        let Ty::Function(params, result) = self.member_type(base, name, types, Some(locals))?
-        else {
-          return None;
-        };
-        (params.len() == 1 + args.len()).then_some(*result)
-      }
-      E::Variant(path, name) => {
-        if let Some(builtin) = self.builder.env.builtin_member(path, name) {
-          return (path.args.is_empty() && types.is_empty() && builtin.accepts(1 + args.len()))
-            .then(|| builtin.result());
-        }
-        let targets = self.builder.associated_targets(path, name, types).ok()??;
-        self.target_result(name, targets, Some(arg), args, &[], locals)
-      }
-      _ => None,
-    }
-  }
-
-  pub(super) fn named_result(
-    &mut self,
-    call: &NamedCall,
-    prefix: Option<&Expr>,
-    locals: &Scope<'_>,
-  ) -> Option<Ty> {
-    use ExprKind as E;
-    let (callee, types) = match &call.callee.value {
-      E::Specialize(base, types) => (base.as_ref(), types.as_slice()),
-      _ => (&call.callee, &[][..]),
-    };
-    let (name, prefix) = match &callee.value {
-      E::Var(name) if self.variable(name, locals).is_none() => (name, prefix),
-      E::Field(base, name) if prefix.is_none() => {
-        return self.dot_result(
-          name,
-          base,
-          types,
-          &call.positional,
-          &call.named,
-          Some(locals),
-        );
-      }
-      E::Variant(path, name) => {
-        let targets = self.builder.associated_targets(path, name, types).ok()??;
-        return self.target_result(name, targets, prefix, &call.positional, &call.named, locals);
-      }
-      _ => return None,
-    };
-    self.declared_result(name, types, prefix, &call.positional, &call.named, locals)
-  }
-
-  pub(super) fn declared_result(
-    &mut self,
-    name: &Ident,
-    types: &[Type],
-    prefix: Option<&Expr>,
-    args: &[Expr],
-    named: &[(Ident, Expr)],
-    locals: &Scope<'_>,
-  ) -> Option<Ty> {
-    let targets = self.builder.function_targets(name, types).ok()?;
-    self.target_result(name, targets, prefix, args, named, locals)
-  }
-
   pub(super) fn target_result(
     &mut self,
     name: &Ident,
     targets: calls::Targets<'_>,
-    prefix: Option<&Expr>,
-    args: &[Expr],
-    named: &[(Ident, Expr)],
+    args: calls::Arguments<'_, Ty>,
     locals: &Scope<'_>,
   ) -> Option<Ty> {
-    let count = usize::from(prefix.is_some()) + args.len() + named.len();
+    let named = args.named;
+    let count = usize::from(args.prefix.is_some()) + args.positional.len() + named.len();
     self.remaining = self.remaining.checked_sub(count + targets.choices.len())?;
-    let mut inputs: Vec<_> = prefix.into_iter().chain(args).collect();
+    let mut inputs = args.positional_inputs();
+    let mut first = args.first;
     let mut found = None;
     for target in &targets.choices {
       let sig = &self.builder.env.functions[target.id];
@@ -180,18 +108,22 @@ impl Preview<'_, '_, '_> {
       return Some(target.result.as_ref().clone());
     }
     let mut bound = targets.initial;
+    let mut unresolved_input = false;
     if targets.infer {
       inputs.extend(named.iter().map(|(_, value)| value));
       let mut partial = Substitution::new();
       for source in declaration_order(&slots, count) {
         let slot = slots.get(source).copied().unwrap_or(source);
-        self.argument_evidence(
-          &target.params[slot],
-          inputs[source],
-          locals,
-          &mut bound,
-          Some(&mut partial),
-        );
+        unresolved_input |= self
+          .argument_evidence(
+            &target.params[slot],
+            inputs[source],
+            locals,
+            &mut bound,
+            Some(&mut partial),
+            if source == 0 { first.take() } else { None },
+          )
+          .is_none();
       }
       // Preserve shapes such as page() -> [T] or keep([]) -> [T] for
       // related expressions. No missing slot can become an argument hint.
@@ -202,7 +134,14 @@ impl Preview<'_, '_, '_> {
           .or_insert_with(|| partial.remove(&slot).unwrap_or(Ty::Never));
       }
     }
-    substitute(&target.result, &bound, name.span).ok()?
+    let result = substitute(&target.result, &bound, name.span).ok()??;
+    // An unconstrained result such as empty<T>() needs context. A hole
+    // caused by an unexamined argument, as in id(overloaded(x)), can
+    // instead hide a concrete receiver. Only the former is a useful hint.
+    if unresolved_input && incomplete(&result) {
+      return None;
+    }
+    Some(result)
   }
 
   fn argument_evidence(
@@ -212,6 +151,7 @@ impl Preview<'_, '_, '_> {
     locals: &Scope<'_>,
     bound: &mut Substitution,
     mut partial: Option<&mut Substitution>,
+    known: Option<Ty>,
   ) -> Option<()> {
     // A method has already supplied the owner's parameters from its
     // receiver. Revisiting it at each step of a chain repeats the entire
@@ -224,7 +164,7 @@ impl Preview<'_, '_, '_> {
     }
     self.charge(formal)?;
     if !unresolved(formal, bound) {
-      return None;
+      return Some(());
     }
     let (formal, actual) = match (formal, &arg.value) {
       (Ty::Function(inputs, ret), ExprKind::Lambda(..)) if inputs.len() <= 1 => {
@@ -241,7 +181,12 @@ impl Preview<'_, '_, '_> {
           self.callback_result(arg, param.as_ref(), locals)?,
         )
       }
-      _ => (formal, self.scoped_expr(arg, Some(locals))?),
+      // A name shared with a method has already required a receiver
+      // preview. Reuse it when the winning group is a free function.
+      _ => (
+        formal,
+        known.or_else(|| self.scoped_expr(arg, Some(locals)))?,
+      ),
     };
     let mut evidence = Substitution::new();
     if infer(formal, &actual, &mut evidence) {

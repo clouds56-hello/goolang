@@ -380,7 +380,7 @@ impl<'p, 'a> Builder<'p, 'a> {
     // A nested guard input can re-enter here with the arm and its
     // pattern projections still on the stack.
     let value = match &expr.value {
-      E::Binary(Binary::Pipe, ..) | E::Call(..) | E::NamedCall(..) => {
+      E::Call(..) | E::NamedCall(..) => {
         let input = self.call_expr(expr, hint.known())?;
         self.materialize(input)
       }
@@ -439,7 +439,7 @@ impl<'p, 'a> Builder<'p, 'a> {
           Ok(self.value(Ty::Bool, Op::Unary(*op, inner.reg)))
         }
       }
-      E::Binary(Binary::Pipe, ..) | E::Call(..) | E::NamedCall(..) => unreachable!(),
+      E::Call(..) | E::NamedCall(..) => unreachable!(),
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span),
       E::Binary(op @ (Binary::Eq | Binary::Ne), lhs, rhs) => {
         self.equality_expr(*op, lhs, rhs, span)

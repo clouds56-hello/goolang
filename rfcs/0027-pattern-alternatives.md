@@ -52,7 +52,7 @@ unchanged
 ## Rules
 
 - Separate two or more patterns with `|`. Alternatives can occur at the top level of a match arm, in `if let`, `while let`, `let ... else` and comprehension guards, or inside another pattern. Ordinary declarations and loop bindings retain their existing unconditional forms.
-- A colon still consumes a type, including any union bars. Group a typed alternative before the next bar, as in `(0: int) | None`. To test several literals in a single union member, write `(1 | 2): int`. Expression operators, pipes and ordinary type annotations retain their meanings.
+- A colon still consumes a type, including any union bars. Group a typed alternative before the next bar, as in `(0: int) | None`. To test several literals in a single union member, write `(1 | 2): int`. Expression operators and ordinary type annotations retain their meanings.
 - All alternatives in a group must bind the same names, with the same resolved types and mutability. Their source order and field paths may differ. Ignore `_`. A name may occur only once along any successful path.
 - Evaluate the input once. Select the first matching alternative in source order within each group. The enclosing guard runs once with those bindings. If it fails, proceed to the next arm or skip that comprehension iteration. Do not retry the remaining alternatives. The body is shared. Captures, mutation and tail calls follow the ordinary pattern rules.
 - An arm contributes to exhaustiveness only when unguarded. A later alternative that contributes no new input is unreachable, even within a guarded arm. For nested groups, a choice is useful if at least one combination containing it is reachable. Reject a conditional binding when the entire pattern covers its input type.

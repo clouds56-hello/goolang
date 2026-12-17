@@ -58,7 +58,7 @@ fn unicode_levels_empty_values_and_block_boundaries() {
 }
 
 #[test]
-fn ordinary_calls_pipes_and_methods_evaluate_their_input_once() {
+fn ordinary_calls_and_methods_evaluate_their_input_once() {
   expect(
     r#"
     struct Rules { isascii: (i32) => i32 }
@@ -67,13 +67,16 @@ fn ordinary_calls_pipes_and_methods_evaluate_their_input_once() {
     fn view() -> memoryview { print("v"); memoryview(b"  ") }
     fn stop() -> bool { isalpha({ return true; }) }
     fn main() {
-      let rows = [[], [read().isalpha(), data() |> isdigit, isspace(view())]];
-      let labels = [Option::None, Option::Some(read() |> isprintable)];
+      let rows = [[], [read().isalpha(), data().isdigit(), isspace(view())]];
+      let labels = [Option::None, Option::Some(read().isprintable())];
       let rules = Rules { isascii: x => x * 2 };
       println(rows, labels, stop());
-      let isascii = (x: i32) => x + 1;
-      println(isascii(2), rules.isascii(2), "茶".isascii());
-      println(isalnum("4"), "A".isalnum(), 0 |> isnumeric);
+      let local_isascii = {
+        let isascii = (x: i32) => x + 1;
+        isascii(2)
+      };
+      println(local_isascii, rules.isascii(2), "茶".isascii());
+      println(isalnum("4"), "A".isalnum(), 0.isnumeric());
     }
     fn isalnum(s: str) -> str { s + "!" }
     fn isnumeric(n: i32) -> i32 { n + 3 }

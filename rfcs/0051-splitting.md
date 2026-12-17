@@ -42,7 +42,7 @@ A binary record uses binary separators. Write `record.partition(b"=")`. The expr
 
 ## Rules
 
-Evaluate the receiver, then arguments once each in source order. Keep the existing name resolution rules for methods, direct calls and pipes. For example `path.rsplit("/", 1)`, `rsplit(path, "/", 1)` and `path |> rsplit("/", 1)` give the same result in the absence of a user declaration.
+Evaluate the receiver, then arguments once each in source order. Keep the existing name resolution rules for methods and direct calls. For example `path.rsplit("/", 1)` and `rsplit(path, "/", 1)` give the same result in the absence of a user declaration.
 
 The field type `F` is `str` for text, `bytearray` for byte arrays and `bytes` for both bytes and views. Text requires text separators. The three binary forms can be mixed. Every field, including the separator in a successful partition, is a snapshot of type `F`.
 

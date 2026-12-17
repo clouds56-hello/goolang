@@ -95,7 +95,7 @@ fn evaluation_order_and_short_circuiting() {
     fn note(x: i32) -> i32 { print(x); x }
     fn combine(a: i32, b: i32) -> i32 { 10 * a + b }
     fn main() {
-      println(note(1) |> combine(note(2)));
+      println(note(1).combine(note(2)));
       let p = Pair { b: note(3), a: note(4) };
       println(p.a, p.b);
       let mut x = 1;
@@ -711,6 +711,9 @@ mod row_callbacks;
 
 #[path = "conformance/associated.rs"]
 mod associated;
+
+#[path = "conformance/uniform.rs"]
+mod uniform;
 
 #[path = "conformance/methods.rs"]
 mod methods;

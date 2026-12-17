@@ -1,3 +1,3 @@
 pub fn read(s: str) -> float { float::fromhex(s) }
 pub fn show(x: float) -> str { x.hex() }
-pub fn normalize(s: str) -> str { s |> float::fromhex |> hex }
+pub fn normalize(s: str) -> str { float::fromhex(s).hex() }

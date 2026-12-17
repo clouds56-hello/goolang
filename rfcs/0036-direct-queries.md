@@ -52,7 +52,7 @@ The input and result types of existing calls stay the same. Use the form that ma
 
 ## Verification
 
-Compare direct calls with saved small lists over mixed input types and truncated rows. Test negative and past-end indexes, side effects, captures, callable fields, method syntax and pipes. Check the generated instructions and host memory growth for large ranges. Verify examples and package reorderings across all supported runtimes.
+Compare direct calls with saved small lists over mixed input types and truncated rows. Test negative and past-end indexes, side effects, captures, callable fields and method syntax. Check the generated instructions and host memory growth for large ranges. Verify examples and package reorderings across all supported runtimes.
 
 ## Decision and evidence
 

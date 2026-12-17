@@ -22,7 +22,7 @@ fn first_matches_stop_before_later_faults_and_empty_inputs_create_the_callback()
       for size in [0, 2, 5, 2147483647] {
         println(source(size).find_first(pred(2)));
         println(position(source(size), pred(2)));
-        println(source(size) |> find_map(projection(2)));
+        println(source(size).find_map(projection(2)));
       }
       println(source(0).filter_map(projection(2)));
       println(source(3).filter_map(projection(2)));
@@ -72,7 +72,7 @@ fn projections_preserve_false_and_empty_values_and_use_context() {
       let pages: [Maybe<int>] = [Option::None, [].find_first((n: int) => n != 0n)];
       println(zero, items, pages, [].find_first(n => n > 0).unwrap_or(7));
       let found: Maybe<bytearray> | None = ["x"].find_map(s => Maybe::Some(b"goo"));
-      let data: [bytearray] | None = range(2) |> filter_map(_ => Option::Some(b"G"));
+      let data: [bytearray] | None = range(2).filter_map(_ => Option::Some(b"G"));
       let wide: [int] = [1, 2].map(x => 1 << 50);
       let arrays: [bytearray] = [1].map(n => b"goo");
       let mut start: bytearray = [1].find_map(n => Maybe::Some(b"goo")).unwrap_or(b"");
@@ -197,9 +197,12 @@ fn call_precedence_snapshots_and_closures_keep_their_values() {
     }
 
     fn main() {
-      let find_map = (n: i32) => n + 1;
-      println(2 |> find_map, custom().find_first(), custom().filter_map(2, "x"));
-      println(position(7), "hi".position(), "go" |> position);
+      let local_find_map = {
+        let find_map = (n: i32) => n + 1;
+        2.find_map()
+      };
+      println(local_find_map, custom().find_first(), custom().filter_map(2, "x"));
+      println(position(7), "hi".position(), "go".position());
       println([1, 0].find_map(n => Option::Some(n)));
       let mut source = [9, 1];
       let hit = source.find_first({ source = [5]; (n: i32) => n >= 1 });

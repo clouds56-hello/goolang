@@ -14,7 +14,7 @@ Checking whether any byte in a packet is nonzero currently needs a callback. Tot
 fn main() {
   let counts = [2147483647, 1];
   println(counts.sum(), counts.sum(0n));
-  println(sum([1, 2, 3], 0.5), b"ABC" |> sum(10));
+  println(sum([1, 2, 3], 0.5), b"ABC".sum(10));
   println(any(b"\x00\x01"), all(["go", ""]), all([1, 2, 3]));
   println([[], [3]].any(), [None, None].any());
   println(any([]), all([]), sum([]));
@@ -42,7 +42,7 @@ true
 - For an empty input, `any` returns false and `all` returns true. If the input is a bare empty list literal in a one-argument call, use `[bool]`. Each item of a dictionary is a key. Each item of a binary input is an `i32` octet.
 - `sum(xs)` starts with zero of the numeric element type. `sum(xs, start)` accepts a numeric initial value. Its result has the same type as adding the two numeric types. From lowest to highest these are `i32`, `int`, `float` and `complex`. The wider type is the accumulator type for the entire operation. Convert the start once before processing any items, including an empty input. A bare empty list literal in a sum uses `[i32]`, giving `sum([]) == 0` and preserving the type of an explicit start.
 - Apply the usual addition rules from left to right, including wrapping `i32` results, scalar resource limits, and the order of floating-point rounding. An implementation may use compact range arithmetic where this produces the same result and failures. A predicate must still run once per visited item.
-- Evaluate the input and any additional argument once in source order before visiting any item. Keep the input snapshot. Support function calls, receiver calls and pipes. Existing local values, declarations and callable fields keep their normal resolution.
+- Evaluate the input and any additional argument once in source order before visiting any item. Keep the input snapshot. Support function calls and receiver calls. Existing local values, declarations and callable fields keep their normal resolution.
 
 ## Alternatives and costs
 

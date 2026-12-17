@@ -73,7 +73,7 @@ fn search_arguments_preserve_order_and_early_exits() {
       0
     }
     fn main() {
-      println(mark("red") |> startswith((mark("r"), mark("no")), n(0), n(2)));
+      println(mark("red").startswith((mark("r"), mark("no")), n(0), n(2)));
       println(endswith(mark("x"), empty(), n(1), n(2)));
       println(find(mark("aa").encode(), n(97), n(0), n(2)));
       println(early(), exit_pattern(), exit_candidate());
@@ -89,7 +89,7 @@ fn search_arguments_preserve_order_and_early_exits() {
       let aliases = (data, memoryview(data)[1..]);
       let original = data.startswith(aliases, { data[0] = 42; 0 });
       println(original, data.startswith(aliases), data.endswith(aliases));
-      println(data.find(data[0]), data.rindex(int(data[2])), data |> count(42));
+      println(data.find(data[0]), data.rindex(int(data[2])), data.count(42));
     }
     "#,
     concat!(
@@ -130,7 +130,7 @@ fn declarations_still_take_precedence_for_octets_and_affix_tuples() {
   expect(
     r#"
     fn main() {
-      println(b"x".find(120), find(b"x", 1), b"" |> find(3));
+      println(b"x".find(120), find(b"x", 1), b"".find(3));
       println("x".endswith(("x", "a")), endswith("y", ("b", "z")));
     }
     fn find(s: bytes, n: i32) -> i32 { s.len() + n }

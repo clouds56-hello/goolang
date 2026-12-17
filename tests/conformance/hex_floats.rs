@@ -21,11 +21,11 @@ fn constant_and_runtime_conversions_round_once() {
       assert(SKIP && SMALLEST == 5e-324 && TEXT == (-1.0).hex());
       println(TEXT, NEG_ZERO, LIMIT);
       for s in ["1.00000000000008", "1.00000000000018", ".fffffffffffff8p-1022"] {
-        let n: Binary64 = s |> Binary64::fromhex();
+        let n: Binary64 = Binary64::fromhex(s);
         println(n.hex(), n == float::fromhex(hex(n)));
       }
       for s in ["10", "\t -f. \r", "+iNF", "-inFiniTy", "-NaN"] {
-        println(s |> Binary64::fromhex |> hex);
+        println(Binary64::fromhex(s).hex());
       }
       let zeros = "0" * 65536;
       println(float::fromhex("-0x1" + zeros + "p-262144").hex());
@@ -53,14 +53,16 @@ fn constant_and_runtime_conversions_round_once() {
 fn each_operand_runs_once_and_fields_take_priority() {
   expect(
     r#"
+    type Number = float;
     fn raw() -> str { print("s"); "A.B" }
     fn get() -> float { print("v"); -0.5 }
     fn exit() -> i32 { float::fromhex({ return 7; }) }
     fn main() {
-      println(float::fromhex(raw()), raw() |> float::fromhex, get().hex(), hex(get()), get() |> hex);
+      let show_hex = (n: float) => n.hex();
+      println(float::fromhex(raw()), Number::fromhex(raw()), get().hex(), hex(get()), get().show_hex());
       let xs = [[], [float::fromhex("a")]];
       let names = [[], [get().hex()]];
-      let fields = [Option::None, Option::Some(raw() |> float::fromhex)];
+      let fields = [Option::None, Option::Some(float::fromhex(raw()))];
       println(xs, names, fields, exit());
       let r = Record { hex: (n: i32) => n + 1 };
       println(r.hex(8), Label::fromhex("ok"));

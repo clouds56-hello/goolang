@@ -21,7 +21,7 @@ fn main() {
   let totals = dict::<str, int>().insert("visits", 3);
   if let Option::None = empty { println("empty"); }
   println(ids, data.decode(), box.value);
-  println(totals["visits"], 4 |> identity::<int>);
+  println(totals["visits"], 4.identity::<int>());
 }
 
 fn missing<T>() -> Option<T> { Option::<T>::None }
@@ -42,7 +42,7 @@ empty
 ## Rules
 
 - Use `name::<A, B>` in expressions to supply all type arguments in declaration order. The `::` marker separates specialization from comparisons and shifts. Type arguments may contain nested applications, functions, tuples, unions and in-scope type parameters. Reject empty argument lists, incomplete applications, unexpected parameters and unknown types.
-- Specialize a named function in a direct call, as a value, in a pipe or in a dot call. Pass each argument once in the ordinary evaluation order, with the specialized parameter type as context whenever the signature is unique. A reference such as `identity::<int>` is an ordinary function value. A local value shadows the package function as usual. A local function value already has a fixed type.
+- Specialize a named function in a direct call, as a value or in a dot call. Pass each argument once in the ordinary evaluation order, with the specialized parameter type as context whenever the signature is unique. A reference such as `identity::<int>` is an ordinary function value. A local value shadows the package function as usual. A local function value already has a fixed type.
 - With overloads, explicit type arity filters the candidates before ordinary argument matching. A specialized reference requires a single candidate after that filter. A call still needs a unique most specific applicable signature. Multiple candidates do not supply competing literal or lambda hints.
 - Write `Boxed::<int> { value: 1 }` or `Result::<int, str>::Ok(1)` for nominal constructors. Alias names take their own parameters. Patterns continue to infer from the matched subject. Resolve each explicit argument in the caller's type environment. A caller's generic parameter stays fixed throughout the application.
 - Explicit `list`, `dict`, `set` and `frozenset` constructors accept the same type arguments as in type positions. This includes empty constructors. Check both the input and the constructed type. The remaining built-ins have no declared type parameter list.
@@ -59,7 +59,7 @@ Existing inferred calls retain their dispatch and evaluation order. Previously a
 
 ## Verification
 
-Run the guide and check generic function references, caller parameters, aliases, overloaded calls, empty collections, nested angle brackets, side effects, method and pipe forms, forward declarations, callback inference and erased output on both targets. Reject changes of type through a supposedly fixed parameter and ambiguous references.
+Run the guide and check generic function references, caller parameters, aliases, overloaded calls, empty collections, nested angle brackets, side effects, direct and dot forms, forward declarations, callback inference and erased output on both targets. Reject changes of type through a supposedly fixed parameter and ambiguous references.
 
 ## Decision and evidence
 

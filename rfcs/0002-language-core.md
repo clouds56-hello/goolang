@@ -1,6 +1,6 @@
 # RFC 0002 · Expressions, data and dispatch
 
-**Status** Implemented
+**Status** Implemented, pipe syntax superseded by [0083](0083-uniform-calls.md)
 **Opened** 2026-12-16
 
 ## Problem
@@ -25,8 +25,8 @@ fn score(input: Reading) -> i32 {
 fn main() {
   let bonus = scale(true);
   let total = [1, 2, 3]
-    |> map(n => score(n) + bonus)
-    |> fold(0, (sum, n) => sum + n);
+    .map(n => score(n) + bonus)
+    .fold(0, (sum, n) => sum + n);
   println(total);
 }
 ```
@@ -36,14 +36,14 @@ The three scores after adding the bonus are 3, 5 and 7. This prints `15`. Removi
 ## Rules
 
 - Use Rust-style braces, typed function signatures, immutable `let`, opt-in `mut`, explicit statement terminators and expression-valued blocks. An omitted result type means `()`. Conditions must be `bool`.
-- Evaluate operands and call arguments left to right. `&&` and `||` short-circuit. `value |> f(x)` passes the value once as the first argument. `value |> f` is the unary form.
+- Evaluate operands and call arguments left to right. `&&` and `||` short-circuit. `value.f(x)` passes the value once as the first argument. `value.f()` is the unary form.
 - `type` aliases are transparent. A union accepts its member types with a runtime tag. A typed match pattern binds the payload at the selected type. Check exhaustiveness, ignoring guarded arms for coverage.
 - Named structs and enums are nominal. Values are immutable. Lists are homogeneous. Functions can be passed as values. Arrow lambdas capture values at construction and infer parameter types from context when available.
 - A function with multiple implementations requires `multi fn` on every candidate. Use the most specific applicable parameter signature at compile time. Reject duplicate signatures and ambiguous calls. A result type alone cannot select an overload.
 
 ## Alternatives and costs
 
-The syntax borrows Rust's block expressions, Scala's arrow functions and collection operations, TypeScript's unions, and Elixir's pipe. A runtime dispatch system like Rakudo's offers different trade-offs for open-ended overload sets. Goolang's closed package permits static selection, making the same call possible on both backends. Tagged unions require extra storage. An explicit enum is still useful when several cases carry the same type.
+The syntax borrows Rust's block expressions, Scala's arrow functions and collection operations, and TypeScript's unions. A runtime dispatch system like Rakudo's offers different trade-offs for open-ended overload sets. Goolang's closed package permits static selection, making the same call possible on both backends. Tagged unions require extra storage. An explicit enum is still useful when several cases carry the same type.
 
 ## Compatibility
 

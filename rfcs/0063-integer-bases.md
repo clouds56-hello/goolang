@@ -14,8 +14,8 @@ A permissions field may arrive as octal, a flag mask as hexadecimal and a debugg
 const MASK: int = int("0x_2a", 0);
 
 fn main() {
-  println(bin(MASK), MASK.oct(), MASK |> hex);
-  let mode = "755" |> i32(8);
+  println(bin(MASK), MASK.oct(), MASK.hex());
+  let mode = "755".i32(8);
   println(mode, mode.oct());
   println(int("Z", 36), i32(b"-0B101", 0), (-255).hex());
   assert(int(hex(MASK), 0) == MASK);
@@ -37,7 +37,7 @@ fn main() {
 - A base is zero or 2 through 36. Ignore surrounding whitespace. Read an optional sign and at least one digit. Bases 2, 8 and 16 allow their matching prefix in either case. Other letters retain their ordinary digit values when in range. For example, `int("0b10", 16)` is `2832n`.
 - For base zero, use the prefix if present. Otherwise read decimal, with the restriction that an initial zero allows only zeros in the remaining digits. One underscore may separate consecutive digits or immediately follow a prefix. Reject other underscores, missing digits, out-of-range digits, internal whitespace, trailing material and embedded zero bytes.
 - An `i32` conversion checks the signed range. Integer input and output retain the existing scalar limits. Count the sign, prefix and digits in the formatted size and check before allocating the result. Respect the interpreter's configured [digit limit](https://docs.python.org/3/library/stdtypes.html#integer-string-conversion-length-limitation) for conversions involving bases other than powers of two.
-- Use ordinary direct calls, methods and pipes. Evaluate arguments once from left to right. Keep declared functions, receiver methods and function fields ahead of the built-ins. The pure scalar forms work in constant expressions. Report invalid data in live constant expressions at compile time and in executed code at runtime. Check types even for skipped constant expressions.
+- Use ordinary direct calls and methods. Evaluate arguments once from left to right. Keep declared functions, receiver methods and function fields ahead of the built-ins. The pure scalar forms work in constant expressions. Report invalid data in live constant expressions at compile time and in executed code at runtime. Check types even for skipped constant expressions.
 
 ## Alternatives and costs
 

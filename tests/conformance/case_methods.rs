@@ -70,7 +70,7 @@ fn title_and_sigma_context_cross_block_boundaries() {
 }
 
 #[test]
-fn direct_method_and_pipe_calls_check_each_input_once() {
+fn direct_and_dot_calls_check_each_input_once() {
   expect(
     r#"
     struct Display { title: (i32) => i32 }
@@ -80,13 +80,16 @@ fn direct_method_and_pipe_calls_check_each_input_once() {
     fn main() {
       let titles = [Option::None, Option::Some(tag().title())];
       let caps = [[], [memoryview(tag()).capitalize()]];
-      let keys = [Option::None, Option::Some(label() |> casefold)];
+      let keys = [Option::None, Option::Some(label().casefold())];
       let flags = [[], [isupper(tag()), label().islower()]];
       println(titles, caps, keys, flags, done());
       let actions = Display { title: n => n * 2 };
-      let title = (n: i32) => n + 1;
-      println(title(3), actions.title(3), "gOo".title());
-      println("ok".swapcase(), 2 |> istitle);
+      let local_title = {
+        let title = (n: i32) => n + 1;
+        title(3)
+      };
+      println(local_title, actions.title(3), "gOo".title());
+      println("ok".swapcase(), 2.istitle());
     }
     fn swapcase(s: str) -> str { s + "!" }
     fn istitle(n: i32) -> i32 { n * n }

@@ -82,9 +82,7 @@ impl related::Preview<'_, '_, '_> {
       E::Record(path, ..) if path.args.is_empty() => Form::Literal,
       E::Comprehension(..) | E::Int(_) | E::Literal(Constant::Bytes(_)) => Form::Literal,
       // A generic result may need more context than a literal.
-      E::Call(..) | E::NamedCall(..) | E::Binary(Binary::Pipe, ..) if self.missing_result(expr) => {
-        Form::Incomplete
-      }
+      E::Call(..) | E::NamedCall(..) if self.missing_result(expr) => Form::Incomplete,
       _ => Form::Typed,
     }
   }

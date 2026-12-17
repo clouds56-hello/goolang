@@ -32,7 +32,7 @@ fn score(name: str) -> Checked<i32> {
 }
 
 fn total(names: [str]) -> Checked<i32> {
-  names |> try_fold(0, (sum, name) => Checked::Ok(sum + score(name)?))
+  names.try_fold(0, (sum, name) => Checked::Ok(sum + score(name)?))
 }
 ```
 
@@ -59,7 +59,7 @@ The following table uses `F<T>` for either `Option<T>` or `Result<T, E>` with a 
 | `try_collect(xs)` | Items of type `F<T>` | `F<[T]>` |
 | `try_fold(xs, start, step)` | Items of type `T`, a value of type `A` and `(A, T) => F<A>` | `F<A>` |
 
-- These are ordinary built-ins. Each accepts direct, method and pipe syntax. The existing lookup rules for declarations, imports, local bindings and callable fields apply. A transparent alias of a prelude enum works. A user-defined enum with similarly named variants does not qualify.
+- These are ordinary built-ins. Each accepts direct and dot syntax. The existing lookup rules for declarations, imports, local bindings and callable fields apply. A transparent alias of a prelude enum works. A user-defined enum with similarly named variants does not qualify.
 - Evaluate all argument expressions once from left to right before inspecting any rows. This includes constructing a callback even on an empty input. A list literal and any preceding eager operation finish normally before traversal starts.
 - Follow the input's ordinary iteration order. On `Some` or `Ok`, retain the payload and continue. On `None` or `Err`, return that failure immediately with its original error payload. No later step or converter runs. Earlier effects remain visible. A trap remains a trap.
 - `try_map` and `try_collect` produce an ordered list inside a single success. Only one layer is unwrapped. If an item is `Some(Option::None)`, the inner missing option is a successful list element. On empty input both operations succeed with an empty list.

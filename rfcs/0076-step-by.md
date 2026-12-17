@@ -16,7 +16,7 @@ fn main() {
   println(stops.enumerate(1).step_by(2));
   println(stops.reversed().step_by(2));
   println(stops.step_by(2).reversed());
-  println("日a月b火" |> step_by(2));
+  println("日a月b火".step_by(2));
   println(step_by(range(2147483647), 1000000000));
 }
 ```
@@ -35,7 +35,7 @@ The argument is an `i32`. A call such as `stops.step_by(2n)` is a type error. A 
 
 ## Rules
 
-- `step_by(items, k)`, `items.step_by(k)` and `items |> step_by(k)` select positions `0, k, 2*k, …` strictly below the input length. The result has type `[T]` for an iterable of `T`. For an empty input the length is zero. Otherwise it is one plus the integer quotient of `len - 1` by `k`.
+- `step_by(items, k)` and `items.step_by(k)` select positions `0, k, 2*k, …` strictly below the input length. The result has type `[T]` for an iterable of `T`. For an empty input the length is zero. Otherwise it is one plus the integer quotient of `len - 1` by `k`.
 - Each step must be positive. A step greater than the length of a nonempty input selects exactly one item. Repeated sampling must work even if the product of the two steps would exceed `i32`. The step counts positions in the immediate input, including on a descending range.
 - A string supplies Unicode scalars. A binary sequence or a view supplies `i32` octets. Dictionaries supply keys in insertion order and sets supply members in ascending order. Zip stops at its shortest input before sampling. An earlier enumeration keeps its numbers, and an enumeration after sampling assigns new ones.
 - Evaluate the receiver and then the step exactly once in source order. Check the step before any subsequent arguments or consumers. Earlier calls to `map` or `filter` finish their callbacks. An iterable expression keeps its value if a later argument reassigns a binding.

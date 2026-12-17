@@ -105,14 +105,14 @@ fn typed_patterns_and_union_tests_refine_successful_arms() {
 }
 
 #[test]
-fn alternatives_pipelines_and_traversals_bind_guard_fields() {
+fn alternatives_calls_and_traversals_bind_guard_fields() {
   expect(
     r#"
     enum Event { Text(str), Count(i32), End }
     fn key(x: str) -> [str] { x.split("=") }
     fn parse(e: Event) -> str {
       match e {
-        Event::Text(line) if let ["name" | "title", v] = (line |> key())
+        Event::Text(line) if let ["name" | "title", v] = line.key()
           && (v == "tea" || v == "cake") => v,
         Event::Text(line) if let [(0, part), ..] = line.split("=").enumerate() => part,
         Event::Count(n) if let 1 | 2 = n => "pair",

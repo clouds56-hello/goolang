@@ -75,7 +75,7 @@ fn caller_parameters_cannot_be_reinferred_or_reordered() {
     "list::<A>([b])",
     "id::<A>(1)",
     "pass::<B, A>(a, b)",
-    "id::<A>(b) |> id::<B>",
+    "id::<A>(b).id::<B>()",
     "b.id::<A>()",
   ] {
     let pkg = Package::single(format!(

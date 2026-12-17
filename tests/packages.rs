@@ -300,6 +300,14 @@ fn associated_functions_follow_the_defining_package_through_aliases() {
       "use lib::Count; fn f() { let g = Count::secret; }",
       "method `secret` is private",
     ),
+    (
+      "use lib::Count; fn f() { secret(Count::make(3)); }",
+      "method `secret` is private",
+    ),
+    (
+      "use lib::Count; fn secret(n: Count) {} fn f() { secret(Count::make(3)); }",
+      "method `secret` is private",
+    ),
     ("use lib::make;", "has no declaration `make`"),
   ] {
     package(root, "app", LIB, code);
@@ -319,7 +327,8 @@ fn associated_functions_follow_the_defining_package_through_aliases() {
     "use lib::{Boxed, Count};
     fn f() -> Boxed<i32> {
       let read = Count::make(5).read;
-      Count::make(read())
+      let boxed = Count::make(read());
+      Count::make(boxed.read())
     }",
   );
   let pkg = Package::load(root.join("app")).unwrap();
@@ -500,4 +509,134 @@ fn duplicate_entries_report_both_files_and_constants_keep_cycle_checks() {
   );
   let err = error(root);
   assert!(err.contains("constant cycle"), "{err}");
+}
+
+#[test]
+fn uniform_calls_reject_hidden_names_and_report_the_selected_method() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(root, "app", "", "");
+  write(
+    root,
+    "app/src/module_a.goo",
+    "
+    struct Row { value: i32 }
+    impl Row {
+      fn sum(self) -> i32 { self.value }
+      fn score(self, x: i32) -> i32 { self.value + x }
+      fn static_only(row: Row) -> i32 { row.value }
+    }
+    fn func(r: Row) -> i32 { r.value + 1 }
+    fn sum(r: Row, x: i32) -> i32 { x }
+    fn score(r: Row, x: str) -> str { x }
+    ",
+  );
+  write(
+    root,
+    "app/src/other.goo",
+    "use module_a::func; fn visible(r: module_a::Row) -> i32 { r.func() }",
+  );
+  for (imports, call, message) in [
+    ("", "func(row)", "unknown function `func`"),
+    ("", "row.func()", "no field `func`"),
+    ("", "row.func(extra: 3)", "no field `func`"),
+    ("", "row.func::<i32>()", "no field `func`"),
+    ("", "row.func::<i32>(extra: 3)", "no field `func`"),
+    (
+      "use module_a::func as apply;",
+      "func(row)",
+      "unknown function `func`",
+    ),
+    (
+      "use module_a::func as apply;",
+      "row.func()",
+      "no field `func`",
+    ),
+    ("", "static_only(row)", "unknown function `static_only`"),
+    ("", "row.static_only()", "requires a type-qualified path"),
+    ("", "let saved = sum", "unknown name `sum`"),
+    (
+      "",
+      "sum(self: row)",
+      "named arguments require a declared function",
+    ),
+    (
+      "use module_a::sum;",
+      "sum(row, 1)",
+      "expected 0 arguments, found 1",
+    ),
+    (
+      "use module_a::sum;",
+      "row.sum(1)",
+      "expected 0 arguments, found 1",
+    ),
+    (
+      "use module_a::score;",
+      "score(row, \"a\")",
+      "expected i32, found str",
+    ),
+    (
+      "use module_a::score;",
+      "row.score(\"a\")",
+      "expected i32, found str",
+    ),
+    (
+      "",
+      "let sum = 5; [1].sum()",
+      "cannot call a value of type i32",
+    ),
+    (
+      "",
+      "let sum = 5; sum([1])",
+      "cannot call a value of type i32",
+    ),
+    (
+      "",
+      "let sum = (x: str) => x; [1].sum()",
+      "expected str, found [i32]",
+    ),
+    (
+      "",
+      "let sum = (x: str) => x; sum([1])",
+      "expected str, found [i32]",
+    ),
+  ] {
+    write(
+      root,
+      "app/src/module.goo",
+      &format!("use module_a::Row; {imports} fn f(row: Row) {{ {call}; }}"),
+    );
+    let err = error(root);
+    assert!(err.contains(message), "{call}: {err}");
+    if imports.is_empty() && call.contains("func") {
+      assert!(err.contains("use module_a::func;"), "{call}: {err}");
+    }
+  }
+}
+
+#[test]
+fn constant_calls_respect_later_declarations_and_imports_in_both_forms() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(root, "app", "", "");
+  write(root, "app/src/settings.goo", "const upper: i32 = 12;");
+  for arg in ["upper(\"hi\")", "\"hi\".upper()"] {
+    for decl in ["const upper: i32 = 12;", "use settings::upper;"] {
+      for body in [
+        format!("const TEXT: str = {arg};"),
+        format!("fn f() {{ {arg}; }}"),
+      ] {
+        let path = "app/src/module.goo";
+        write(root, path, &format!("{body} {decl}"));
+        let err = error(root);
+        assert!(err.contains("cannot call a value of type i32"), "{err}");
+      }
+    }
+  }
+  write(
+    root,
+    "app/src/module.goo",
+    "const x: str = \"hi\".upper(); const y: str = upper(\"hi\");",
+  );
+  Package::load(root.join("app")).unwrap().check().unwrap();
 }

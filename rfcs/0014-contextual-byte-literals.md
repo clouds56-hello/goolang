@@ -6,7 +6,7 @@
 
 ## Problem
 
-An editable literal currently requires `bytearray(b"goo")` even where a declaration or parameter specifies `bytearray`. The extra constructor makes the distinction between the literal and the variable hard to see. The checker also evaluates receivers and piped values before it knows whether a single signature supplies an expected type.
+An editable literal currently requires `bytearray(b"goo")` even where a declaration or parameter specifies `bytearray`. The extra constructor makes the distinction between the literal and the variable hard to see. The checker also evaluates receivers before it knows whether a single signature supplies an expected type.
 
 ## Guide
 
@@ -16,7 +16,8 @@ fn main() {
   let old = memoryview(data);
   data[0] = 71;
   println(old.decode(), data.decode());
-  println(edit(b"goo"), b"goo".edit(), b"goo" |> edit);
+  let apply = edit;
+  println(edit(b"goo"), b"goo".edit(), b"goo".apply());
 }
 
 fn edit(input: bytearray) -> str {
@@ -37,8 +38,8 @@ Goo Goo Goo
 
 - A byte literal defaults to `bytes`. Where the expected type is `bytearray`, create a fresh byte array. Where a union accepts both types, prefer `bytes`. A union that accepts `bytearray` and excludes `bytes` gives the literal the `bytearray` context.
 - Apply the rule to ordinary contextual positions, including initializers, reassignments, returns, arguments, branches, tuple and list elements, record fields and enum payloads. A named `bytes` value retains its own type. Public constants remain scalar values.
-- A unique signature of the requested arity provides context for its first argument in direct, method and piped calls. Apply the same rule to calls through function values. This also gives integer literals, lambda parameters and empty lists the same context in each form. Multiple candidate signatures supply no hints. Use the default literal type for overload resolution.
-- Evaluate the piped expression exactly once and before the callee expression and remaining arguments. Type checking may inspect a callee first. Keep the order of effects intact on both targets.
+- A unique signature of the requested arity provides context for its first argument in direct and dot calls. Apply the same rule to calls through function values. This also gives integer literals, lambda parameters and empty lists the same context in each form. Multiple candidate signatures supply no hints. Use the default literal type for overload resolution.
+- Evaluate each receiver exactly once and before reading a local callable and remaining arguments. Type checking may inspect a callee first. Keep the order of effects intact on both targets.
 - Indexed updates still require a mutable local and preserve snapshots. Use existing byte-array construction on both targets. A typed literal can cross a CPython host interface as a native `bytearray`. A Wasm result uses a fresh managed allocation.
 
 ## Alternatives and costs
@@ -47,7 +48,7 @@ Inferring `bytearray` solely from `mut` would silently change existing programs 
 
 ## Compatibility
 
-Unannotated literals keep their type. Direct calls remain unchanged except where the new rule accepts a previously rejected literal. A unique receiver or pipeline parameter can now supply the same literal context as a direct call. Use an explicit annotation when an overload needs the array type.
+Unannotated literals keep their type. Direct calls remain unchanged except where the new rule accepts a previously rejected literal. A unique receiver parameter can now supply the same literal context as a direct call. Use an explicit annotation when an overload needs the array type.
 
 ## Verification
 

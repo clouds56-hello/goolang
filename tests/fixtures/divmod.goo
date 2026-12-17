@@ -2,7 +2,7 @@ pub fn integers(a: int, b: int) -> (int, int) { divmod(a, b) }
 pub fn fixed(a: i32, b: i32) -> (int, int) { a.divmod(b) }
 pub fn narrow_divisor(a: int, b: i32) -> (int, int) { divmod(a, b) }
 pub fn narrow_dividend(a: i32, b: int) -> (int, int) { divmod(a, b) }
-pub fn reals(a: float, b: float) -> (float, float) { a |> divmod(b) }
+pub fn reals(a: float, b: float) -> (float, float) { a.divmod(b) }
 pub fn mixed(a: int, b: float) -> (float, float) { divmod(a, b) }
 pub fn reverse(a: float, b: int) -> (float, float) { divmod(a, b) }
 pub fn separate(a: float, b: float) -> (float, float) { (floor_div(a, b), a % b) }

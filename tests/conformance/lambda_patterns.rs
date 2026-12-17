@@ -92,7 +92,7 @@ fn parameter_types_flow_through_branches_named_calls_and_generic_results() {
       let found = rows.enumerate().find_first(((i, Row { n, .. })) => i + n == 5);
       let lists = [[], rows.zip(offset).map(((Row { name, .. }, n)) => (name, n))];
       let counts = {"red": 3, "pink": 4};
-      let tags = counts.items() |> sorted_by(((_, n)) => n) |> map(((s, i)) => f"{s}={i}");
+      let tags = counts.items().sorted_by(((_, n)) => n).map(((s, i)) => f"{s}={i}");
       println(offset, sums, run, found);
       println(lists, tags);
     }
@@ -110,11 +110,11 @@ fn unit_singletons_list_rests_and_discarded_parameters_keep_their_arity() {
     r#"
     fn main() {
       let rows = [("a", [1, 2]), ("b", [3])];
-      let values = rows.map(((key, [..xs])) => (key, xs.sum()));
+      let totals = rows.map(((key, [..xs])) => (key, xs.sum()));
       let size = [(), ()].map((()) => 7).sum();
       let solo = zip([2, 3]).map(((x,)) => x * x);
       let empty = zip().map((()) => 0);
-      println(values, size, solo, empty);
+      println(totals, size, solo, empty);
       let f = ((_, x): (str, int), (_, y): (str, int), _: str) => x + y;
       println(f(("hi", 10), ("yo", 11), "unused"));
 

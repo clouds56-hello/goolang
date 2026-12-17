@@ -39,7 +39,7 @@ Write `if let Option::Some(n) = item && (n == 1 || n == 2)`. Writing `if let Opt
 
 ## Rules
 
-- In an `if`, `else if`, `while` or comprehension filter, join a conditional binding to other bindings or boolean expressions with `&&`. Write `let` for each pattern. Each pattern must be able to fail, as in [RFC 0017](0017-conditional-bindings.md). Use parentheses around a disjunction or pipeline inside a chain.
+- In an `if`, `else if`, `while` or comprehension filter, join a conditional binding to other bindings or boolean expressions with `&&`. Write `let` for each pattern. Each pattern must be able to fail, as in [RFC 0017](0017-conditional-bindings.md). Use parentheses around a disjunction inside a chain.
 - Check every operand. At runtime visit operands from left to right once each, stopping on the first false result or failed match. Evaluate each subject before introducing its names. A name in a later pattern can shadow an earlier name. Duplicates within one pattern retain the existing diagnostic.
 - The remaining tests and successful body can use the new names. A direct `x is T` in a chain narrows an immutable union binding in the same scope. The alternative and code after the conditional keep the outer names and types. A failure can have come from any operand. A lone type test retains its existing branch and continuation rules.
 - A failed `while` test ends the loop. Each new attempt, including after `continue`, starts with the first operand and fresh bindings. In a comprehension, failure skips the current row. Success supplies bindings to later clauses and the output.
@@ -53,13 +53,13 @@ Nested branches can express the same tests. Copying an alternative into every fa
 
 ## Compatibility
 
-Keep ordinary boolean expressions and their operator precedence. Preserve a single binding with a piped subject. A standalone boolean literal pattern on a compound boolean expression keeps matching the whole expression, including `if let false = a && b`. Use `if !a && b` to test the two facts separately. Parentheses around a subject keep its operators together. No new keywords, package order dependencies or target interfaces.
+Keep ordinary boolean expressions and their operator precedence. A standalone boolean literal pattern on a compound boolean expression keeps matching the whole expression, including `if let false = a && b`. Use `if !a && b` to test the two facts separately. Parentheses around a subject keep its operators together. No new keywords, package order dependencies or target interfaces.
 
 The Rust syntax API represents the tests of `ExprKind::If` and `StmtKind::While` as a boxed slice of `Condition`. Clients that inspected one condition should iterate this slice in evaluation order. The parser always produces at least one test. Comprehension guards already use a sequence.
 
 ## Decision and evidence
 
-The [control flow checker](../src/check/control.rs) uses a shared success flag for `if` and early exits for loops. The [execution suite](../tests/conformance/condition_chains.rs) exercises chained tests and earlier Boolean and pipeline syntax. The [pattern tests](../tests/patterns.rs) count one fallback in a chain of 48 bindings. The [host fixture](../tests/fixtures/condition_chains.goo) records the operands evaluated before each short circuit. See [departures](../examples/departures.goo) for a loop with a time limit and optional platform assignments.
+The [control flow checker](../src/check/control.rs) uses a shared success flag for `if` and early exits for loops. The [execution suite](../tests/conformance/condition_chains.rs) exercises chained tests and boolean expressions with grouped calls. The [pattern tests](../tests/patterns.rs) count one fallback in a chain of 48 bindings. The [host fixture](../tests/fixtures/condition_chains.goo) records the operands evaluated before each short circuit. See [departures](../examples/departures.goo) for a loop with a time limit and optional platform assignments.
 
 ## Verification
 

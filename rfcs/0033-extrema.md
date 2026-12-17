@@ -24,7 +24,7 @@ fn main() {
   }
   let empty: Option<int> = max([]);
   println(empty, "海ab".min(), b"AZ".max());
-  println(min(12, 3, 7), 9 |> max(5), LIMIT);
+  println(min(12, 3, 7), 9.max(5), LIMIT);
 }
 
 const LIMIT: int = max(10, 2 ** 12);
@@ -47,7 +47,7 @@ Option::None Option::Some("a") Option::Some(90)
 - Use ordinary `for` order, including Unicode scalars, raw octets, dictionary keys, set members and composed traversals. A range without a key function can use its endpoints. Avoid copying an entire input just to keep the current winner.
 - With two or more arguments, `min(a, b, ...)` and `max(a, b, ...)` select one of the arguments and return `T` directly. Evaluate all arguments once, left to right, before selection. All must have the same type. An expected result type can guide literals, and the first argument supplies the type for subsequent ones. Support scalar calls in constant expressions.
 - Order keys consistently with the [keyed collections](0010-keyed-collections.md). Use signed numerical order for `i32`, `int` and `float`, `false` before `true`, Unicode scalar order for `str`, and octet order for `bytes`, `bytearray` or `memoryview`. Keys of type `None` all compare equal. Treat either sign of floating-point zero as equal and preserve the winning sign. NaN fails even as the only key.
-- Support free calls, receiver syntax and pipes. Preserve declared functions and callable record fields. A missing input, unsupported key type, mismatched arguments or incorrectly typed callback is a checking error. Invalid constant operations fail while checking. Preserve ordinary constant short-circuiting.
+- Support free calls and receiver syntax. Preserve declared functions and callable record fields. A missing input, unsupported key type, mismatched arguments or incorrectly typed callback is a checking error. Invalid constant operations fail while checking. Preserve ordinary constant short-circuiting.
 
 ## Alternatives and costs
 

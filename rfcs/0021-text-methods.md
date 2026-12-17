@@ -34,7 +34,7 @@ key 00ff
 
 ## Rules
 
-Use the ordinary built-in calling forms. `find(s, part)`, `s.find(part)` and `s |> find(part)` are equivalent. Visible package functions keep precedence. Evaluate the receiver and all arguments once, from left to right.
+Use the ordinary built-in calling forms. `find(s, part)` and `s.find(part)` are equivalent. Visible package functions keep precedence. Evaluate the receiver and all arguments once, from left to right.
 
 For a `str` receiver each pattern, separator, replacement or strip set is a `str`. A binary receiver (`bytes`, `bytearray` or `memoryview`) accepts any of the three binary types as those arguments. Sequence results have the receiver type, except that operations on views produce `bytes`. No operation changes its inputs. Text positions count Unicode scalar values and binary positions count octets.
 
@@ -62,7 +62,7 @@ Library functions over slices could implement part of this API. A common set of 
 
 ## Compatibility
 
-No new keywords, type syntax, host layouts or imports. Method and pipe calls follow the existing name resolution rules. Existing byte literal defaults remain in force.
+No new keywords, type syntax, host layouts or imports. Direct and dot calls follow the existing name resolution rules. Existing byte literal defaults remain in force.
 
 ## Verification
 

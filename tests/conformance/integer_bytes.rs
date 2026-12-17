@@ -20,12 +20,12 @@ fn aliases_constants_zero_width_and_integer_sequences() {
     fn main() {
       println(MASK, DATA.hex(), MINS, POWER, OK, SKIP);
       assert(0.to_bytes(0) == b"" && (-1n).to_bytes(3, "big", true) == b"\xff\xff\xff");
-      assert(int::from_bytes([]) == 0 && ([] |> int::from_bytes) == 0);
+      assert(int::from_bytes([]) == 0 && int::from_bytes([], "little") == 0);
       assert(int::from_bytes(b"", "little", true) == 0 && int::from_bytes(b"42") == 0x3432);
       assert(255.to_bytes() == b"\xff" && int::from_bytes(b"\xff") == 255);
       let buf: bytearray = b"\x01\x80";
       let signed = Number::from_bytes(buf, "little", true);
-      let a = [[], [buf |> Number::from_bytes("big")]];
+      let a = [[], [Number::from_bytes(buf, "big")]];
       let b = [Option::None, Option::Some(MASK.to_bytes(2, "big", true))];
       println(signed, a, b);
       println(int::from_bytes([252n, 0n], "big", true), int::from_bytes(range(3)), int::from_bytes({2, 1, 0}));
@@ -56,12 +56,12 @@ fn evaluation_order_works_with_both_byte_orders_and_declared_methods() {
     fn width() -> i32 { print("w"); 2 }
     fn n() -> int { print("n"); -300n }
     fn main() {
-      println(data() |> int::from_bytes(order(), flag()));
+      println(int::from_bytes(data(), order(), flag()));
       println(int::from_bytes(data(), order(), flag()));
       println(n().to_bytes(width(), order(), flag()).hex());
       println(to_bytes(n(), width(), order(), flag()).hex());
-      println((n() |> to_bytes(width(), order(), flag())).hex());
-      println(n().bit_count(), bit_length(n()), n() |> bit_count);
+      println(n().to_bytes(width(), order(), flag()).hex());
+      println(n().bit_count(), bit_length(n()), bit_count(n()));
       let d = Digit::from_bytes(42);
       println(d.to_bytes(), d.bit_count(), Flag::from_bytes(1));
     }

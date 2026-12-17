@@ -3,10 +3,10 @@ pub fn big_character(code: int) -> str { chr(code) }
 pub fn code_point(text: str) -> i32 { text.ord() }
 pub fn octet(raw: bytes) -> i32 { ord(raw) }
 pub fn from_array(data: bytearray) -> i32 { data.ord() }
-pub fn from_view(view: memoryview) -> i32 { view |> ord }
+pub fn from_view(view: memoryview) -> i32 { view.ord() }
 
 pub fn capitals(text: str) -> str { text.upper() }
 pub fn small(text: str) -> str { lower(text) }
 pub fn raw_caps(data: bytes) -> bytes { upper(data) }
 pub fn array_small(data: bytearray) -> bytearray { data.lower() }
-pub fn view_caps(view: memoryview) -> bytes { view |> upper }
+pub fn view_caps(view: memoryview) -> bytes { view.upper() }

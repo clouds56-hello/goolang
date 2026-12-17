@@ -96,7 +96,7 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub fn total() -> Score {
       let bonus = BASE;
       let values: [Value] = [1, "ab"];
-      values |> map(v => Reading::from(v).weight() + bonus) |> sum
+      values.map(v => Reading::from(v).weight() + bonus).sum()
     }"#,
     "#[test] fn totals() { assert(total() == 15 && number(None) == MAG && computed() == LABEL.len() && scaled() == 27); }",
     "#[test] fn even_zero() { assert(even(0) && fresh() == Checked::Ok([])); }",
@@ -132,7 +132,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn checked_value() -> Checked<int> {
       'read: loop {
         for _ in range(BASE) {
-          break 'read Checked::<int>::Ok(MAG |> identity::<int>);
+          break 'read Checked::<int>::Ok(MAG.identity::<int>());
         }
         break Checked::Ok(0);
       }
@@ -197,7 +197,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn tags() -> frozenset<str> { frozenset(inventory().keys()) }",
     "pub fn window() -> memoryview { memoryview(bytearray(RAW))[..] }",
     "pub fn steps() -> range { range(BASE, 0, -1) }",
-    r#"pub fn packet() -> bytearray { b"goo" |> edit }"#,
+    r#"pub fn packet() -> bytearray { b"goo".edit() }"#,
     "fn edit(xs: bytearray) -> bytearray { xs.with_byte(0, BASE) }",
     r#"pub fn describe(x: Reading) -> str { f"{x}" }"#,
     "pub fn same_reading(a: Reading, b: Reading) -> bool { a == b }",
@@ -478,7 +478,7 @@ fn redundant_argument_names_leave_every_artifact_unchanged() {
   for call in [
     "convert(x: n, f: v => add(x: v * 2, y: 2))",
     "n.convert(f: v => add(v * 2, y: 2))",
-    "n |> convert(f: v => add(v * 2, y: 2))",
+    "n.convert(f: v => add(v * 2, y: 2))",
   ] {
     for (i, (a, b)) in positional.iter().zip(build(call)).enumerate() {
       assert!(*a == b, "unexpected difference in artifact {i} for {call}");
@@ -638,8 +638,12 @@ fn receiver_calls_emit_the_same_artifacts_as_qualified_calls() {
   };
   let dot = build("cell.change(f: x => x * 2).read()");
   let qualified = build("Cell::read(Cell::<i32>::change::<i32>(cell, x => x * 2))");
-  for (i, (a, b)) in dot.iter().zip(qualified).enumerate() {
-    assert!(*a == b, "unexpected difference in artifact {i}");
+  let direct = build("read(change(cell, f: x => x * 2))");
+  let mixed = build("read(cell.change::<i32>(f: x => x * 2))");
+  for (form, actual) in [("dot", dot), ("direct", direct), ("mixed", mixed)] {
+    for (i, (a, b)) in actual.iter().zip(&qualified).enumerate() {
+      assert!(a == b, "{form} call differs in artifact {i}");
+    }
   }
 }
 

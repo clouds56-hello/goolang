@@ -153,9 +153,10 @@ fn expected_buffers_default_overloads_and_snapshots() {
       let optional: bytearray | None = b"x";
       println(both is bytes, optional is bytearray);
       let letter: Buffer = if true { b"x" } else { b"y" };
-      println(letter, b"x" |> kind, b"x".kind(), kind(b"x"), show(b"x"));
+      let raw: bytes = b"x";
+      println(letter, raw.kind(), b"x".kind(), kind(b"x"), show(b"x"));
       let f: (bytearray) => str = show;
-      println(b"x" |> f, f(b"x"));
+      println(b"x".f(), f(b"x"));
     }
     "#,
     concat!(
@@ -167,7 +168,7 @@ fn expected_buffers_default_overloads_and_snapshots() {
 }
 
 #[test]
-fn pipeline_context_preserves_effect_order() {
+fn dot_call_context_preserves_effect_order() {
   expect(
     r#"
     fn big(n: int) -> int { n }
@@ -176,11 +177,12 @@ fn pipeline_context_preserves_effect_order() {
     fn note(n: i32) -> i32 { print(n); n }
     fn twice(f: (i32) => i32, x: i32) -> i32 { f(f(x)) }
     fn main() {
-      println([] |> len_of, (1 << 40) |> big, 42.big(), (x => x + 1) |> twice(1));
+      println([].len_of(), (1 << 40).big(), 42.big(), (x => x + 1).twice(1));
       let increment: (i32) => i32 = n => n + 1;
       let mut action = increment;
-      println({ action = n => n + 2; note(1) } |> action);
-      println({ note(1); b"A" } |> { note(2); copy }(note(3)));
+      println({ action = n => n + 2; note(1) }.action());
+      let first: bytearray = { note(1); b"A" };
+      println({ note(2); copy }(first, note(3)));
     }
     "#,
     "0 1099511627776 42 3\n13\n12368\n",

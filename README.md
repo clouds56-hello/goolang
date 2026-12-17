@@ -7,8 +7,8 @@ fn main() {
   let batch: [Reading] = [3, "snow", 5];
   let bonus = 1;
   let total = batch
-    |> map(x => points(x) + bonus)
-    |> sum;
+    .map(x => points(x) + bonus)
+    .sum();
   println(total);
 }
 
@@ -21,7 +21,7 @@ type Reading = i32 | str;
 
 This prints `15`. Declarations can appear in any order. To move `points` and `Reading` into `src/scoring.goo`, add `use scoring::{points, Reading};` to `src/main.goo`. Local statements still run in order.
 
-The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and Elixir's pipe. Rakudo's multiple dispatch inspired `multi fn`. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
+The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and [uniform calls](docs/language.md#uniform-calls). Both `sum(items)` and `items.sum()` prefer a receiver method to a free function. Free functions must be in scope. Rakudo's multiple dispatch inspired `multi fn`. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
 
 ## Try it
 
@@ -113,7 +113,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |
 | [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generic functions, callback inference and Unicode |
 | [Invoice](examples/invoice) | `goo run examples/invoice` | Share `Line::new` and the [`amount` method](examples/invoice/packages/model/src/line.goo) across three dependencies |
-| [Checkout](examples/checkout) | `goo run examples/checkout` | Pipelines, overloads, unions and match guards |
+| [Checkout](examples/checkout) | `goo run examples/checkout` | Chained calls, overloads, unions and match guards |
 | [Decimal](examples/decimal) | `goo run examples/decimal` | Parse digits with `try_fold`, stop a batch on its first error with `try_map` and describe typed errors |
 | [Numbers](examples/numbers) | `goo test examples/numbers` | Library exports, host samples and package tests |
 

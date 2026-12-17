@@ -31,7 +31,7 @@ fn main() {
 
 ## Rules
 
-- Add `ljust(width, fill)`, `rjust(width, fill)` and `center(width, fill)` with an optional fill, and `zfill(width)`. Each method accepts ordinary direct and pipe calls under the existing resolution rules. Evaluate receiver, width and fill once in that order.
+- Add `ljust(width, fill)`, `rjust(width, fill)` and `center(width, fill)` with an optional fill, and `zfill(width)`. Each method accepts ordinary direct and dot calls under the existing resolution rules. Evaluate receiver, width and fill once in that order.
 - A `str` counts Unicode scalar values. A binary sequence counts bytes. Return the receiver's type for `str`, `bytes` and `bytearray`. A `memoryview` gives `bytes` from its visible range. A `bytearray` result has independent storage even if no padding is necessary.
 - The width is an `i32`. A width no larger than the current length preserves the contents. This includes negative widths. Never truncate.
 - Default to one ASCII space. An explicit text fill must be a `str` of one scalar. For binary data accept one byte from `bytes`, `bytearray` or `memoryview`. Check the type statically, including on unused constant paths. Validate the length whenever the call runs, including for a width smaller than the current length. Reject `"a".center(2, b".")` while checking. Reject `"a".center(1, "..")` at runtime or during evaluation of a live constant.

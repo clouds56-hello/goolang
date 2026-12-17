@@ -55,9 +55,9 @@ fn shared_fields_and_calls_evaluate_the_operand_once() {
     fn main() {
       println(next().real, next().imag, conjugate(next()), next().is_integer());
       println(big().imag, is_integer(big()), big().real.bit_count());
-      println(as_integer_ratio(next()), fraction() |> as_integer_ratio, fraction().real);
+      println(as_integer_ratio(next()), fraction().as_integer_ratio(), fraction().real);
       let fractions = [[], [fraction().as_integer_ratio()]];
-      let integers = [Option::None, Option::Some(next() |> as_integer_ratio)];
+      let integers = [Option::None, Option::Some(next().as_integer_ratio())];
       let parts = [[], [big().imag, fraction().as_integer_ratio().1]];
       let starts = [[], [range(2).start]];
       let checks = [[], [memoryview(b"ok").readonly, fraction().is_integer()]];
@@ -107,7 +107,7 @@ fn package_functions_and_record_fields_keep_priority() {
   expect(
     r#"
     fn main() {
-      println("abcd".is_integer(), true |> as_integer_ratio, 2.conjugate());
+      println("abcd".is_integer(), true.as_integer_ratio(), 2.conjugate());
       let data = Item { numerator: "top", denominator: "bottom" };
       println(data.numerator, data.denominator);
     }

@@ -38,7 +38,7 @@ fn generic_callables_keep_the_callers_parameters_and_alias_order() {
 }
 
 #[test]
-fn overload_selection_method_pipe_and_callback_inference() {
+fn overload_selection_method_and_callback_inference() {
   expect(
     r#"
     multi fn pick<T>(x: T) -> T { x }
@@ -50,11 +50,11 @@ fn overload_selection_method_pipe_and_callback_inference() {
     fn trace(n: i32) -> i32 { print(n); n }
     fn main() {
       let f = pick::<int, str>;
-      println(f((8, "xyz")), 123.pick::<int>(), (34, "abc") |> pick::<int, str>);
+      println(f((8, "xyz")), 123.pick::<int>(), (34, "abc").pick::<int, str>());
       println(kind::<i32>(3), kind::<i32>([3]));
-      println(trace(1) |> merge::<i32, i32, str>(trace(2), (a, b) => str(a + b)));
+      println(trace(1).merge::<i32, i32, str>(trace(2), (a, b) => str(a + b)));
       println(trace(3).merge::<i32, i32, i32>(trace(4), (a, b) => a * b));
-      println(transform(7, n => str(n)), 40 |> transform(n => n + 2));
+      println(transform(7, n => str(n)), 40.transform(n => n + 2));
       println(merge(2, "a", (n, s) => s * n));
       let v = 8 >> 2;
       println(v < 3, pick::<int>(8) >> 2, 5 > pick::<i32>(3));
@@ -71,9 +71,9 @@ fn typed_collections_enforce_value_context_and_keep_union_tags() {
     fn id<T>(x: T) -> T { x }
     fn main() {
       let empty = list::<(str, int)>();
-      let d = [] |> dict::<str, int>;
+      let d = [].dict::<str, int>();
       println(empty, d);
-      let s = [1, 2] |> set::<int>;
+      let s = [1, 2].set::<int>();
       println(s, [("key", 1)].dict::<str, int>());
       let buffers = list::<bytearray>([b"goo", b"abc"]);
       let mut b = buffers[1];

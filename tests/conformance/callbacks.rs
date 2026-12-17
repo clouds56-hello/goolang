@@ -39,7 +39,7 @@ fn generic_calls_retain_known_inputs_and_results() {
       println(parse(0), parse(1), parse(7));
       println(use("ok"), use(3n));
       println(make(convert: { let n = 3; v => v.len() * n }, v: "abc"));
-      println(7 |> make(if f { x => x - 1 } else { x => x * 3 }));
+      println(7.make(if f { x => x - 1 } else { x => x * 3 }));
       println(8.make::<i32, str>({ let label = "n"; x => f"{label}{x}" }));
     }
     "#,

@@ -15,7 +15,7 @@ const TENTH: float = float::fromhex("0x1.999999999999ap-4");
 
 fn main() {
   println(TENTH == 0.1, TENTH.hex());
-  let n = "  -0X1.CP+1  " |> float::fromhex;
+  let n = float::fromhex("  -0X1.CP+1  ");
   println(n, hex(n));
   println((-0.0).hex(), float::fromhex("1p-1074").hex());
 }
@@ -34,7 +34,7 @@ true 0x1.999999999999ap-4
 - `x.hex()` on a `float` returns a lowercase `str`. Spell finite nonzero values with a sign for negative values, `0x`, one leading digit, a point, 13 hexadecimal fraction digits, `p` and a signed decimal exponent. Normal values have leading digit one. Subnormal values use zero and exponent `-1022`. Spell zeros `0x0.0p+0` and `-0x0.0p+0`. Spell infinities `inf` and `-inf` and all NaNs `nan`. NaN payloads and signs do not round-trip.
 - `float::fromhex(s)` takes a `str`. Ignore ASCII spaces and characters 9 through 13 around the input. Accept an optional sign, optional `0x`, hexadecimal digits with at most one point, then an optional `p` exponent with an optional sign and decimal digits. The significand needs at least one digit. A written exponent needs at least one digit. Accept either case and the separate signed forms `inf`, `infinity` and `nan`. Reject separators, embedded whitespace, non-ASCII characters and trailing material.
 - Interpret the exponent as a power of two. Round once to the nearest binary64 value, breaking ties toward the even significand. Preserve signs on underflow to zero. Reject finite inputs rounding beyond the maximum finite magnitude. Very large exponents remain valid on an all-zero significand.
-- Inherit the existing direct, method and pipe rules for `hex` and qualified built-in rules for `fromhex`. Resolve aliases through the result type. Evaluate the input exactly once. The pure scalar forms work in constants and report invalid live data at compile time. Invalid data in an ordinary call fails at runtime.
+- Inherit the existing direct and dot call rules for `hex` and qualified built-in rules for `fromhex`. Resolve aliases through the result type. Evaluate the input exactly once. The pure scalar forms work in constants and report invalid live data at compile time. Invalid data in an ordinary call fails at runtime.
 - Preserve existing byte output, byte decoding, package declarations, decimal conversions and literal grammar.
 
 ## Alternatives and costs

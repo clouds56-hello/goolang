@@ -19,7 +19,7 @@ fn main() {
   let mut field: bytearray = b"\xe9";
   let saved = memoryview(field);
   field[0] = FIRST;
-  println(ord(field), saved.ord(), saved |> ord |> chr);
+  println(ord(field), saved.ord(), saved.ord().chr());
   let codes = [ord(c) for c in "A🌙"];
   println(codes, "".join([chr(n) for n in codes]));
 }
@@ -39,7 +39,7 @@ This prints
 
 - `ord` takes one `str` containing exactly one Unicode scalar or one `bytes`, `bytearray` or `memoryview` containing exactly one octet. It returns that scalar or byte value as an `i32`. Combining sequences count each scalar separately. There is no normalization or implicit decoding.
 - `chr` takes one `i32` or `int` and returns a one-scalar `str`. Accept 0 through `0x10ffff` inclusive, excluding the surrogate range `0xd800` through `0xdfff`. Check the full input before converting to a smaller integer. Booleans require explicit conversion.
-- Ordinary calls, receiver syntax and pipes follow existing lookup and left-to-right evaluation. User declarations take priority, followed by callable record fields on a receiver. Scalar calls and methods work in constants. Invalid input values fail during constant evaluation or at runtime. Type and arity errors are diagnosed during checking.
+- Ordinary calls and receiver syntax follow existing lookup and left-to-right evaluation. User declarations take priority, followed by callable record fields on a receiver. Scalar calls and methods work in constants. Invalid input values fail during constant evaluation or at runtime. Type and arity errors are diagnosed during checking.
 - Use the same scalar validation at the Python boundary, including for a host string containing a single surrogate. Wasm strings continue to contain valid UTF-8. Byte arrays and views retain their original contents.
 
 ## Alternatives and costs

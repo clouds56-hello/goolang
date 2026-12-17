@@ -12,12 +12,12 @@ fn all_input_types_and_floor_identities() {
     fn main() {
       let a: (int, int) = divmod(7, 3);
       let b: (int, int) = 7.divmod(3n);
-      let c: (int, int) = 7n |> divmod(3);
+      let c: (int, int) = 7n.divmod(3);
       let d: (int, int) = divmod(7n, 3n);
       println(a, b, c, d);
       let e: (float, float) = divmod(7, 3.0);
       let f: (float, float) = 7n.divmod(3.0);
-      let g: (float, float) = 7.0 |> divmod(3);
+      let g: (float, float) = 7.0.divmod(3);
       let h: (float, float) = divmod(7.0, 3n);
       let i: (float, float) = 7.0.divmod(3.0);
       println(e, f, g, h, i);
@@ -45,7 +45,7 @@ fn signed_zero_rounding_and_numeric_extremes() {
       let (q, r) = divmod(-big, 97);
       println(q * 97 + r == -big, r, q.bit_length());
       println(divmod(-2147483648, -1), divmod(7n, -3), divmod(-7, -3n));
-      println(divmod(3, .5), 7n.divmod(-2.5), (-7.5) |> divmod(2n));
+      println(divmod(3, .5), 7n.divmod(-2.5), (-7.5).divmod(2n));
       println(divmod(1.0, .1), divmod(-9.0, -2.5), divmod(0.0, -3));
       let z = -0.0;
       let inf = float("inf");
@@ -78,11 +78,11 @@ fn evaluation_order_inference_and_local_resolution() {
     fn stop_second() -> i32 { divmod(note(3), { return 9; }) }
 
     fn main() {
-      println(divmod(note(6), note(2)), note(7).divmod(note(3)), note(8) |> divmod(note(4)));
+      println(divmod(note(6), note(2)), note(7).divmod(note(3)), note(8).divmod(note(4)));
       println(stop_first(), stop_second());
       let pairs = [[], [divmod(7, 3)]];
       let fs = [[], [(-7.0).divmod(3)]];
-      let opt = [Option::None, Option::Some(15 |> divmod(4))];
+      let opt = [Option::None, Option::Some(15.divmod(4))];
       let mapped = [1, 2, 3].map(n => n.divmod(2));
       println(pairs, fs, opt, mapped);
       let f = (v: i32) => v + 10;
@@ -110,7 +110,7 @@ fn a_declared_function_takes_precedence_in_each_call_form() {
   expect(
     r#"
     fn main() {
-      println(divmod("foo", 2), "bar".divmod(3), "qua" |> divmod(4));
+      println(divmod("foo", 2), "bar".divmod(3), "qua".divmod(4));
     }
 
     pub fn divmod(value: str, n: i32) -> str { value * n }
@@ -125,7 +125,7 @@ fn zero_divisors_and_out_of_range_float_conversions_stop_execution() {
     "divmod(1, 0)",
     "divmod(-1n, 0n)",
     "1.0.divmod(-0.0)",
-    "3 |> divmod(0.0)",
+    "3.divmod(0.0)",
     "divmod(8.0, 0)",
     "divmod(1n << 4096, 1.0)",
     "divmod(0.25, 1n << 4096)",

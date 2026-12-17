@@ -7,7 +7,7 @@ pub fn power_001(base: i32, exponent: i32, modulus: int) -> int {
 }
 
 pub fn power_010(base: i32, exponent: int, modulus: i32) -> int {
-  base |> pow(exponent, modulus)
+  base.pow(exponent, modulus)
 }
 
 pub fn power_011(base: i32, exponent: int, modulus: int) -> int {
@@ -19,7 +19,7 @@ pub fn power_100(base: int, exponent: i32, modulus: i32) -> int {
 }
 
 pub fn power_101(base: int, exponent: i32, modulus: int) -> int {
-  base |> pow(exponent, modulus)
+  base.pow(exponent, modulus)
 }
 
 pub fn power_110(base: int, exponent: int, modulus: i32) -> int {

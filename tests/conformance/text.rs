@@ -106,7 +106,7 @@ fn methods_evaluate_operands_once_and_respect_package_functions() {
     fn mark(x: str) -> str { print(x); x }
     fn limit() -> i32 { print("cut"); 1 }
     fn main() {
-      println(mark("a") |> replace(mark("a"), mark("ok")));
+      println(mark("a").replace(mark("a"), mark("ok")));
       println(mark("1,2,3").split(mark(","), limit()));
       println(mark("/").join([mark("1"), mark("2")]));
       println(123.count("12"), count(42, "x"));

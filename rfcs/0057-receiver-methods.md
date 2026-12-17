@@ -1,6 +1,6 @@
 # RFC 0057 · Receiver methods
 
-**Status** Implemented
+**Status** Implemented, call priority superseded by [0083](0083-uniform-calls.md)
 **Opened** 2026-12-17
 **Related work** [Package compilation](0001-package-compilation.md), [managed values](0008-managed-values.md), [named arguments](0043-named-arguments.md), [defaults](0044-default-parameters.md), [record updates](0047-record-updates.md), [associated functions](0056-associated-functions.md)
 
@@ -56,14 +56,14 @@ The first parameter `self` is the point or state at the left of the dot. In `sta
 - In a function declared inside `impl`, a bare `self` in the first position declares a receiver. Its type is `Self` including every parameter of the block. It is required. Reject `fn f(n: i32, self)` and `fn f(self = value)`. Ordinary parameters with names and explicit types keep their previous meaning, including a parameter named `self`.
 - The receiver follows ordinary parameter rules. No special reference, ownership, mutability or lifetime syntax is needed. A record update can return a new value. Closures may capture `self` under the existing capture rules.
 - `value.f(args)` supplies `value` at position zero of the selected method. Evaluate that expression exactly once, before every written argument. Evaluate the remaining arguments in source order and defaults in declaration order. A default may use `self`. A second `self: value` argument in a dot call is an error.
-- Resolve a dot call in this order. First consider an in-scope package function. Otherwise use the receiver’s type to look for a method, then a function-valued field, then an applicable built-in. Once a name selects a function group, a visibility error, wrong arity or type mismatch is an error for that group. A function declared without a receiver is available through the type only. A field access without a call continues to read a field.
+- Apply [RFC 0083](0083-uniform-calls.md) to `f(value, args)` and `value.f(args)`. First consider a method on the receiver’s type, then a lexical binding or visible function. A dot call can select a function-valued field before a built-in. Once a name selects a function group, a visibility error, wrong arity or type mismatch is an error for that group. A function declared without a receiver is available through the type only. A field access without a call continues to read a field.
 - Look up a method on the underlying struct or enum, including through type aliases. A private method is accessible throughout the defining package. A `pub fn` method is reachable in other packages through values of its type. Neither receives an independent host export. A method cannot share a name with an enum variant. All overloads of a name must agree on whether there is a receiver.
 - Use the type of the receiver to bind the block parameters. Infer the function’s type arguments as for a direct call or give them after the method name. For `impl<T> Boxed<T>` with `fn map<U>(self, f: (T) => U) -> Boxed<U>` the call `b.map::<str>(x => str(x))` supplies only `U`. If the receiver itself needs context, annotate it or supply its type arguments first.
-- Qualified calls, pipes and unbound function values use the ordinary associated function rules. `p |> Point::shift(dx: 2)` passes `p` as the first argument. `let measure = Point::squared;` gives a function taking one `Point`. Qualified syntax also works when a package function has the same name.
+- Qualified calls and unbound function values use the ordinary associated function rules. `Point::shift(p, dx: 2)` passes `p` as the first argument. `let measure = Point::squared;` gives a function taking one `Point`. Qualified syntax also works when a package function has the same name.
 
 ## Alternatives and costs
 
-Implicitly making every first parameter of type `Self` a receiver would silently extend the set of dot calls when a helper happens to take that type. A bare `self` records the intention at the declaration. Keeping package functions first preserves the existing meaning of a call such as `rows.map(f)` when a package defines `map`. The cost is that importing such a function can affect dot calls in the importing package. Use `Type::method` to select a method explicitly.
+Implicitly making every first parameter of type `Self` a receiver would silently extend the set of dot calls when a helper happens to take that type. A bare `self` records the intention at the declaration. The original proposal put package functions first. That allowed imports to change the meaning of a method call. [RFC 0083](0083-uniform-calls.md) gives methods priority and allows a module path to select a free function.
 
 ## Compatibility
 

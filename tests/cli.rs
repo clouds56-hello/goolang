@@ -621,6 +621,7 @@ fn readme_and_language_guide_examples() {
     "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",
     "tea 15\ncup unavailable\ncake unavailable\npear unavailable\n",
     "7 10\n",
+    "10 10\n11 11\n",
     "12 true\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",
     "Option::Some([3, 5, 3])\nOption::None\nOption::Some(11)\nOption::Some([0, 2])\n",

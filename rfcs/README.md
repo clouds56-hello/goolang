@@ -20,7 +20,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | RFC | Design | Status |
 | --- | --- | --- |
 | [0001](0001-package-compilation.md) | Package compilation and declaration order | Implemented, shared scope superseded by [0082](0082-file-modules.md) |
-| [0002](0002-language-core.md) | Expressions, data and dispatch | Implemented |
+| [0002](0002-language-core.md) | Expressions, data and dispatch | Implemented, pipe syntax superseded by [0083](0083-uniform-calls.md) |
 | [0003](0003-targets.md) | One program on two targets | Implemented |
 | [0004](0004-generic-data.md) | Generic data and recoverable errors | Implemented |
 | [0005](0005-package-tests.md) | Tests as package members | Implemented |
@@ -75,8 +75,8 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0054](0054-character-tests.md) | Character tests for text and binary data | Implemented |
 | [0055](0055-case-methods.md) | Checking and changing case | Implemented |
 | [0056](0056-associated-functions.md) | Associated functions in `impl` blocks | Implemented |
-| [0057](0057-receiver-methods.md) | Receiver methods on structs and enums | Implemented |
-| [0058](0058-bound-methods.md) | Bound method values | Implemented |
+| [0057](0057-receiver-methods.md) | Receiver methods on structs and enums | Implemented, call priority superseded by [0083](0083-uniform-calls.md) |
+| [0058](0058-bound-methods.md) | Bound method values | Implemented, pipe syntax superseded by [0083](0083-uniform-calls.md) |
 | [0059](0059-hexadecimal.md) | Hexadecimal byte conversions | Implemented |
 | [0060](0060-integer-bytes.md) | Integer bits and byte order | Implemented |
 | [0061](0061-integer-ratios.md) | Real numbers and exact integer ratios | Implemented |
@@ -101,4 +101,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0080](0080-indexed-updates.md) | Indexed updates on mutable locals | Implemented |
 | [0081](0081-shift-power-assignments.md) | Shift and power assignments | Implemented |
 | [0082](0082-file-modules.md) | File modules and lexical imports | Implemented |
-| [0083](0083-uniform-calls.md) | Uniform calls and lexical lookup | Proposed |
+| [0083](0083-uniform-calls.md) | Uniform calls and lexical lookup | Implemented |

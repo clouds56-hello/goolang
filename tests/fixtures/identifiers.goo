@@ -2,7 +2,7 @@ pub fn valid(text: str) -> bool { text.isidentifier() }
 
 pub fn positions(cp: i32) -> i32 {
   let c = chr(cp);
-  i32(isidentifier(c)) + 2 * i32(("a" + c) |> isidentifier)
+  i32(isidentifier(c)) + 2 * i32(("a" + c).isidentifier())
 }
 
 pub fn saved(n: i32) -> () => bool {

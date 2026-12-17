@@ -1,0 +1,301 @@
+//! Both spellings use the same lexical lookup and the same receiver.
+//! Keep the dot separate for callable fields and for evaluation order.
+
+use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lookup {
+  Local,
+  Declared,
+  Prelude,
+  Missing,
+}
+
+pub(super) struct Call<'e> {
+  pub name: &'e Ident,
+  pub prefix: Option<&'e Expr>,
+  pub types: &'e [Type],
+  pub args: &'e [Expr],
+  pub labels: &'e [(Ident, Expr)],
+  pub span: Span,
+}
+
+impl<'e> Call<'e> {
+  fn split(&self) -> Option<(&'e Expr, &'e [Expr])> {
+    self
+      .prefix
+      .map(|base| (base, self.args))
+      .or_else(|| self.args.split_first())
+  }
+}
+
+pub(super) fn check_value_args(span: Span, types: &[Type], labels: &[(Ident, Expr)]) -> Result<()> {
+  if let Some((label, _)) = labels.first() {
+    return Err(named_value_error(label));
+  }
+  if !types.is_empty() {
+    return Err(span.error("a local or field cannot take type arguments"));
+  }
+  Ok(())
+}
+
+fn named_value_error(label: &Ident) -> Diagnostic {
+  label
+    .span
+    .error("named arguments require a declared function")
+    .help("Use positional arguments for built-ins, function values and enum constructors.")
+}
+
+impl Builder<'_, '_> {
+  pub(super) fn lookup_call(&self, name: &Ident) -> Lookup {
+    if self.vars.contains_key(&name.value) || self.env.constant(name).is_some() {
+      Lookup::Local
+    } else if self.env.overloads(name).is_some() {
+      Lookup::Declared
+    } else if Self::builtin(&name.value) {
+      Lookup::Prelude
+    } else {
+      Lookup::Missing
+    }
+  }
+
+  // An unrelated method must not take away a formal's literal context.
+  // Reserve ambiguous expressions for ordinary checking. In particular,
+  // overload selection can be more precise than a result preview.
+  fn may_have_method(&self, base: &Expr, name: &Ident, lookup: Lookup) -> bool {
+    use ExprKind as E;
+    if !self.env.has_method(name) {
+      return false;
+    }
+    if matches!(
+      base.value,
+      E::List(..)
+        | E::Dict(..)
+        | E::Set(..)
+        | E::Comprehension(..)
+        | E::Tuple(..)
+        | E::Lambda(..)
+        | E::Literal(..)
+        | E::Str(..)
+        | E::Int(..)
+        | E::Bool(..)
+        | E::Interpolate(..)
+        | E::Unary(..)
+        | E::Binary(..)
+        | E::Is(..)
+        | E::Slice(..)
+    ) {
+      return false;
+    }
+    if lookup == Lookup::Missing {
+      return true;
+    }
+    let mut preview = related::Preview::new(self);
+    let ty = preview.scoped_expr(base, Some(&related::Scope::new()));
+    match ty {
+      Some(Ty::Struct(key, _) | Ty::Enum(key, _)) => !matches!(
+        self
+          .env
+          .associated(&key, name, crate::resolve::MemberAccess::Method),
+        Ok(None)
+      ),
+      None => true,
+      _ => false,
+    }
+  }
+
+  pub(super) fn uniform(
+    &mut self,
+    call: &Call<'_>,
+    lookup: Lookup,
+    expected: Option<&Ty>,
+  ) -> Result<Value> {
+    let Call {
+      name,
+      prefix,
+      types,
+      args,
+      labels,
+      span,
+    } = *call;
+    let mut evaluated = None;
+    // A direct call reads a mutable local before its arguments. Reading
+    // an outer binding would also capture it, so defer immutable reads
+    // until we know that this call actually uses the binding.
+    let saved = if lookup == Lookup::Local
+      && prefix.is_none()
+      && self
+        .vars
+        .get(&name.value)
+        .is_some_and(|b| b.mutable && !b.outer)
+    {
+      Some(self.read(name)?)
+    } else {
+      None
+    };
+    if let Some((first, rest)) = call.split()
+      && self.may_have_method(first, name, lookup)
+    {
+      let value = self.expr(first, None)?;
+      if let Some(targets) = self.method_targets(&value.ty, name, types)? {
+        let inputs = Arguments::new(Some(first), rest, labels, Some(value));
+        return self.direct(name, targets, inputs, expected, span);
+      }
+      evaluated = Some(value);
+    }
+    match lookup {
+      Lookup::Declared => {
+        let inputs = Arguments::new(prefix, args, labels, evaluated);
+        self.direct(
+          name,
+          self.function_targets(name, types)?,
+          inputs,
+          expected,
+          span,
+        )
+      }
+      Lookup::Prelude => {
+        if let Some((label, _)) = labels.first() {
+          return Err(named_value_error(label));
+        }
+        self.typed_collection(name, types, args, prefix, evaluated, span)
+      }
+      Lookup::Local => {
+        check_value_args(name.span, types, labels)?;
+        self.local_call(call, evaluated, saved)
+      }
+      Lookup::Missing => {
+        let Some(base) = prefix else {
+          return Err(self.env.unknown_function(name));
+        };
+        // Diagnose missing declarations (including an import hint)
+        // before checking arguments intended for a callable field.
+        let f = match evaluated {
+          Some(value) => self.select_member(value, name, &[])?,
+          None => self.field(base, name, &[])?,
+        };
+        check_value_args(name.span, types, labels)?;
+        self.invoke(f, name.span, None, args, span)
+      }
+    }
+  }
+
+  fn local_call(
+    &mut self,
+    call: &Call<'_>,
+    evaluated: Option<Value>,
+    saved: Option<Value>,
+  ) -> Result<Value> {
+    let Call {
+      name,
+      prefix,
+      args,
+      span,
+      ..
+    } = *call;
+    // A dot expression reads a mutable callback after its receiver.
+    // A direct call takes the snapshot before the first argument.
+    if let Some(base) = prefix {
+      let input = if let Some(value) = evaluated {
+        value
+      } else {
+        let ty = self.vars.get(&name.value).and_then(|binding| {
+          if let Ty::Function(params, _) = &binding.value.ty {
+            params.first().cloned()
+          } else {
+            None
+          }
+        });
+        self.expr(base, ty.as_ref())?
+      };
+      let f = self.read(name)?;
+      return self.invoke(f, name.span, Some(input), args, span);
+    }
+    let f = match saved {
+      Some(value) => value,
+      None => self.read(name)?,
+    };
+    if let Some(value) = evaluated {
+      return self.invoke(f, name.span, Some(value), &args[1..], span);
+    }
+    self.invoke(f, name.span, None, args, span)
+  }
+
+  pub(super) fn prelude(&mut self, call: &Call<'_>, expected: Option<&Ty>) -> Result<Input> {
+    let Call {
+      name,
+      prefix,
+      args,
+      span,
+      ..
+    } = *call;
+    if primitives::ordering(&name.value) {
+      return self
+        .ordering_call(name, prefix, args, expected, span)
+        .map(Input::Value);
+    }
+    if matches!(name.value.as_str(), "enumerate" | "zip" | "reversed") {
+      return self.traversal_call(name, prefix, args, expected, span);
+    }
+    if Self::query_arity(&name.value).is_some() {
+      return self.query_call(name, prefix, args, expected, span);
+    }
+    if let Some((first, rest)) = call.split()
+      && (prefix.is_some() || self.env.has_method(name))
+    {
+      // Collection constructors supply element context to these inputs.
+      if matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset")
+        && matches!(
+          first.value,
+          ExprKind::List(..) | ExprKind::Comprehension(..)
+        )
+      {
+        if !rest.is_empty() {
+          return Err(span.error(format!("{} takes zero or one argument", name.value)));
+        }
+        return self
+          .construct_collection(&name.value, Some(first), None, expected, span)
+          .map(Input::Value);
+      }
+      let input = self.expr(first, None)?;
+      if let Some(result) = self.member_call(&input, prefix, name, args, expected, span)? {
+        return Ok(Input::Value(result));
+      }
+      return self
+        .builtin_call(&name.value, rest, Some(input), expected, span)
+        .map(Input::Value);
+    }
+    self
+      .builtin_call(&name.value, args, None, expected, span)
+      .map(Input::Value)
+  }
+
+  // Built-ins can retain uncollected rows. Only ordinary values can
+  // have methods. Only an explicit dot can call a stored field.
+  pub(in crate::check) fn member_call(
+    &mut self,
+    base: &Value,
+    prefix: Option<&Expr>,
+    name: &Ident,
+    args: &[Expr],
+    expected: Option<&Ty>,
+    span: Span,
+  ) -> Result<Option<Value>> {
+    if let Some(targets) = self.method_targets(&base.ty, name, &[])? {
+      let (receiver, rest) = match prefix {
+        Some(expr) => (expr, args),
+        None => args.split_first().unwrap(),
+      };
+      let inputs = Arguments::new(Some(receiver), rest, &[], Some(base.clone()));
+      return self.direct(name, targets, inputs, expected, span).map(Some);
+    }
+    if prefix.is_none() || !matches!(base.ty, Ty::Struct(..)) {
+      return Ok(None);
+    }
+    let Some((index, ty @ Ty::Function(..))) = self.lookup_field(&base.ty, name)? else {
+      return Ok(None);
+    };
+    let field = self.value(ty, Op::Field(base.reg, index as u32));
+    self.invoke(field, name.span, None, args, span).map(Some)
+  }
+}

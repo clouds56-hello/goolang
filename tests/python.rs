@@ -19,7 +19,7 @@ fn standalone_bytecode_and_sourceless_import() {
     fn main() {
       let label = "total 🌎";
       let delta = 2;
-      let v = [1, 2, 3] |> map(x => square(x) + delta) |> sum;
+      let v = [1, 2, 3].map(x => square(x) + delta).sum();
       println(label, v, square(-3));
     }
     pub fn square(n: i32) -> i32 { n * n }

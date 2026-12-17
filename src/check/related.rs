@@ -213,6 +213,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     use ExprKind as E;
     self.remaining = self.remaining.checked_sub(1)?;
     let ty = match &expr.value {
+      // A callback has a known outer shape even before the surrounding
+      // signature supplies its inputs. Never use these holes as a hint.
+      E::Lambda(params, _) => {
+        self.remaining = self.remaining.checked_sub(params.len())?;
+        Ty::function(vec![Ty::Never; params.len()], Ty::Never)
+      }
       E::Int(n) => integer(*n, None, expr.span).ok()?.kind().into(),
       E::Literal(value) => value.kind().into(),
       E::Str(_) | E::Interpolate(_) => Ty::Str,
@@ -238,8 +244,6 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           .into()
       }
       E::Binary(Binary::And | Binary::Or | Binary::Eq | Binary::Ne | Binary::In, _, _) => Ty::Bool,
-      E::NamedCall(call) => self.named_result(call, None, locals?)?,
-      E::Binary(Binary::Pipe, arg, rhs) => self.pipe_result(arg, rhs, locals?)?,
       E::Binary(op, left, right) => {
         let mut a = self.expr(left, locals)?;
         let b = self.expr(right, locals)?;
@@ -316,18 +320,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       }
       E::Record(path, fields, base) => self.record(path, fields, base.as_deref(), locals)?,
       E::Variant(path, name) => self.qualified(path, name, &[], None, locals)?,
-      E::Call(callee, args) => match &callee.value {
-        E::Variant(path, name) => self.qualified(path, name, &[], Some(args), locals)?,
-        E::Var(name) => self.call(name, &[], None, args, locals?)?,
-        E::Specialize(base, types) => match &base.value {
-          E::Var(name) => self.call(name, types, None, args, locals?)?,
-          E::Variant(path, name) => self.qualified(path, name, types, Some(args), locals)?,
-          E::Field(receiver, name) => self.dot_result(name, receiver, types, args, &[], locals)?,
-          _ => return None,
-        },
-        E::Field(base, name) => self.dot_result(name, base, &[], args, &[], locals)?,
-        _ => return None,
-      },
+      E::Call(..) | E::NamedCall(..) => self.call(expr.value.call_site()?, locals)?,
       _ => return None,
     };
     self.charge(&ty)?;
@@ -387,53 +380,6 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   ) -> Option<Ty> {
     let ty = self.expr(base, locals)?;
     Some(self.builder.value_member(&ty, name, types).ok()?.1)
-  }
-
-  fn dot_result(
-    &mut self,
-    name: &Ident,
-    base: &Expr,
-    types: &[Type],
-    args: &[Expr],
-    named: &[(Ident, Expr)],
-    locals: Option<&Scope<'_>>,
-  ) -> Option<Ty> {
-    if self.builder.env.overloads(name).is_some() {
-      return self.declared_result(name, types, Some(base), args, named, locals?);
-    }
-    let length = name.value == "len" && args.is_empty() && named.is_empty() && types.is_empty();
-    let Some(source) = self.expr(base, locals) else {
-      // Built-in length has a fixed result even if the input depends
-      // on a binding unavailable to the preview.
-      return (length && !self.builder.env.has_method(name)).then_some(Ty::I32);
-    };
-    if let Some(targets) = self.builder.method_targets(&source, name, types).ok()? {
-      return self.target_result(name, targets, Some(base), args, named, locals?);
-    }
-    if !types.is_empty() || !named.is_empty() {
-      return None;
-    }
-    if matches!(source, Ty::Struct(..) | Ty::Tuple(..))
-      && let Some((_, Ty::Function(params, ret))) = self.builder.lookup_field(&source, name).ok()?
-    {
-      return (params.len() == args.len()).then_some(*ret);
-    }
-    if length {
-      return Some(Ty::I32);
-    }
-    if Self::query_builtin(&name.value) {
-      return self.query_result(name, source, base, args, locals);
-    }
-    if args.len() <= 1
-      && matches!(name.value.as_str(), "int" | "i32")
-      && text::source(&source).is_some()
-    {
-      return Some(primitives::constructor(&name.value)?.into());
-    }
-    if args.is_empty() {
-      return Self::unary_builtin(name, source);
-    }
-    None
   }
 
   fn query_result(
@@ -586,31 +532,84 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(Primitive::new(op, operand, None).result()?.into())
   }
 
-  fn call(
-    &mut self,
-    name: &Ident,
-    types: &[Type],
-    prefix: Option<&Expr>,
-    args: &[Expr],
-    locals: &Scope<'_>,
-  ) -> Option<Ty> {
+  // Preview the same first argument and the same overload group in both
+  // spellings. Keep its type for field and prelude queries below.
+  fn call(&mut self, site: CallSite<'_>, locals: Option<&Scope<'_>>) -> Option<Ty> {
+    use ExprKind as E;
+    let CallSite {
+      callee,
+      types,
+      positional: args,
+      named,
+    } = site;
+    let (name, prefix) = match &callee.value {
+      E::Var(name) if locals.is_some() => (name, None),
+      E::Field(base, name) => (name, Some(base.as_ref())),
+      E::Variant(path, name) if named.is_empty() => {
+        return self.qualified(path, name, types, Some(args), locals);
+      }
+      E::Variant(path, name) => {
+        let targets = self.builder.associated_targets(path, name, types).ok()??;
+        let inputs = calls::Arguments::new(None, args, named, None);
+        return self.target_result(name, targets, inputs, locals?);
+      }
+      _ => return None,
+    };
     let count = args.len() + usize::from(prefix.is_some());
-    if let Some(ty) = self.variable(name, locals) {
+    let input = prefix
+      .map(|base| (base, args))
+      .or_else(|| args.split_first());
+    let env = self.builder.env;
+    let mut receiver = None;
+    if env.has_method(name)
+      && let Some((base, rest)) = input
+    {
+      let ty = self.scoped_expr(base, locals)?;
+      if let Some(targets) = self.builder.method_targets(&ty, name, types).ok()? {
+        let inputs = calls::Arguments::new(Some(base), rest, named, Some(ty));
+        return self.target_result(name, targets, inputs, locals?);
+      }
+      receiver = Some(ty);
+    }
+    if let Some(ty) = locals.and_then(|scope| self.variable(name, scope)) {
       return match ty {
-        Ty::Function(params, ret) if params.len() == count => Some(*ret),
+        Ty::Function(params, ret)
+          if params.len() == count && named.is_empty() && types.is_empty() =>
+        {
+          Some(*ret)
+        }
         _ => None,
       };
     }
-    let env = self.builder.env;
     if env.overloads(name).is_some() {
-      return self.declared_result(name, types, prefix, args, &[], locals);
+      let targets = self.builder.function_targets(name, types).ok()?;
+      let inputs = calls::Arguments::new(prefix, args, named, receiver);
+      return self.target_result(name, targets, inputs, locals?);
     }
-    if !types.is_empty() && matches!(name.value.as_str(), "list" | "set" | "frozenset" | "dict") {
+    if !named.is_empty() {
+      return None;
+    }
+    if !types.is_empty() {
+      if !matches!(name.value.as_str(), "list" | "set" | "frozenset" | "dict") {
+        return None;
+      }
       let bound = self
         .builder
         .type_arguments(name, types, env.type_arity[&name.value])
         .ok()?;
       return substitute(&env.types[&name.value], &bound, name.span).ok()?;
+    }
+    if let Some(base) = prefix {
+      let Some(ty) = receiver.or_else(|| self.expr(base, locals)) else {
+        // A length has a known result even with an untyped source.
+        return (name.value == "len" && args.is_empty()).then_some(Ty::I32);
+      };
+      if matches!(ty, Ty::Struct(..) | Ty::Tuple(..))
+        && let Some((_, Ty::Function(params, ret))) = self.builder.lookup_field(&ty, name).ok()?
+      {
+        return (params.len() == args.len()).then_some(*ret);
+      }
+      receiver = Some(ty);
     }
     if let Some(kind) = primitives::constructor(&name.value) {
       return Some(kind.into());
@@ -622,16 +621,35 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       "memoryview" => return Some(Ty::MemoryView),
       _ => {}
     }
-    if let Some((first, rest)) = prefix
-      .map(|input| (input, args))
-      .or_else(|| args.split_first())
-    {
+    if let Some((first, rest)) = input {
+      let source = receiver.or_else(|| self.expr(first, locals))?;
+      if rest.is_empty() {
+        match name.value.as_str() {
+          "list" => return Some(Ty::list(Self::row_type(source)?)),
+          "set" | "frozenset" => {
+            return Some(Ty::set(Self::row_type(source)?, name.value == "frozenset"));
+          }
+          "dict" => {
+            return match source {
+              Ty::Dict(..) => Some(source),
+              other => match Self::row_type(other)? {
+                Ty::Tuple(mut pair) if pair.len() == 2 => {
+                  let value = pair.pop()?;
+                  Some(Ty::dict(pair.pop()?, value))
+                }
+                Ty::Never => Some(Ty::dict(Ty::Never, Ty::Never)),
+                _ => None,
+              },
+            };
+          }
+          _ => (),
+        }
+      }
       if Self::query_builtin(&name.value) {
-        let source = self.expr(first, Some(locals))?;
-        return self.query_result(name, source, first, rest, Some(locals));
+        return self.query_result(name, source, first, rest, locals);
       }
       if rest.is_empty() {
-        return Self::unary_builtin(name, self.expr(first, Some(locals))?);
+        return Self::unary_builtin(name, source);
       }
       return None;
     }
@@ -699,7 +717,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if let Some(targets) = self.builder.associated_targets(path, name, types).ok()? {
       return match args {
         None => Some(targets.as_function(name).ok()?.1),
-        Some(args) => self.target_result(name, targets, None, args, &[], locals?),
+        Some(args) => {
+          let inputs = calls::Arguments::new(None, args, &[], None);
+          self.target_result(name, targets, inputs, locals?)
+        }
       };
     }
     if !types.is_empty() {

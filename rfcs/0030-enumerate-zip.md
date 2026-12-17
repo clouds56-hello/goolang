@@ -19,7 +19,7 @@ fn main() {
   }
   let marks = [f"{i}:{c}" for (i, c) in enumerate("海🌙")];
   println(marks);
-  let readings = b"AZ" |> zip(range(7, 0, -2));
+  let readings = b"AZ".zip(range(7, 0, -2));
   println(readings, readings.len());
 }
 ```
@@ -40,7 +40,7 @@ This prints
 - `enumerate(xs)` creates a list of `(i32, T)` pairs for elements of type `T`. `enumerate(xs, start)` begins at the given `i32`. The default is zero. Index addition follows the language's ordinary wrapping `i32` arithmetic.
 - `zip(a, b, ...)` creates a list of tuples in argument order. Stop at the length of the shortest input. `zip(xs)` yields one-field tuples and `zip()` yields the empty list of unit values.
 - Each input follows `for` iteration. Strings yield Unicode scalars. Buffers, views and ranges yield `i32` values. A dictionary yields keys in insertion order. A set yields members in ascending order. Lists retain their element type. Each argument expression runs once in source order, including arguments after an empty iterable. A mutable binding used as input supplies its value at that point.
-- Accept ordinary calls, receiver calls and pipes. Preserve local functions and declared overloads. A callable field on a record remains callable. In an expected list of tuples, matching fields can provide element types for list literals, including empty lists and nested calls.
+- Accept ordinary calls and receiver calls. Preserve local functions and declared overloads. A callable field on a record remains callable. In an expected list of tuples, matching fields can provide element types for list literals, including empty lists and nested calls.
 - A saved result is an ordinary list that can be indexed, displayed, passed to another function, compared or traversed repeatedly. Each direct `for` or comprehension can generate rows as needed. Compose directly nested `zip` and `enumerate` calls without an intermediate list. Evaluate all input expressions before visiting any rows. A `continue` advances every input and a `break` or `return` stops further work. A closure captures the row's values.
 - Use the same structured loop lowering for both targets. Scan string inputs with independent cursors. Keep every live input and saved row reachable by the collector. Apply existing type size, index and memory rules.
 

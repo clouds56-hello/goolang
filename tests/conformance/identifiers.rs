@@ -21,7 +21,7 @@ fn identifiers_distinguish_start_continuation_and_keyword_spelling() {
         "x\n", "\tx", "a\0", "a\u{200b}", "\u{10ffff}", "\u{37a}"];
       println([s for s in good if !s.isidentifier()]);
       println([s for s in bad if s.isidentifier()]);
-      println(source("_first").isidentifier(), isidentifier(source("part2")), source("0") |> isidentifier);
+      println(source("_first").isidentifier(), isidentifier(source("part2")), source("0").isidentifier());
       println(b"key_2".decode().isidentifier());
     }
     "#,
@@ -60,7 +60,7 @@ fn package_and_local_functions_named_isidentifier_take_precedence() {
   expect(
     r#"
     fn main() {
-      println("42".isidentifier(), "a" |> isidentifier, isidentifier("ok"));
+      println("42".isidentifier(), "a".isidentifier(), isidentifier("ok"));
       let isidentifier = (n: i32) => n % 2 == 0;
       println(isidentifier(2));
     }

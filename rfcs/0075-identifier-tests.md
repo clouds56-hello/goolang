@@ -14,7 +14,7 @@ When a program imports a table of named columns, allowing only letters rejects u
 fn main() {
   let names = ["", "class", "_", "part_2", "2nd", "名", "e\u{301}", "two words"];
   println([name for name in names if name.isidentifier()]);
-  println(isidentifier("x9"), "\u{301}x" |> isidentifier);
+  println(isidentifier("x9"), "\u{301}x".isidentifier());
 }
 ```
 
@@ -29,7 +29,7 @@ Calling `b"tag".isidentifier()` is a type error. Decode a UTF-8 byte string befo
 
 ## Rules
 
-- Provide `s.isidentifier()`, `isidentifier(s)` and `s |> isidentifier`. Accept exactly one `str`, evaluate it once and return `bool`. Support ordinary call resolution and scalar constant expressions.
+- Provide `s.isidentifier()` and `isidentifier(s)`. Accept exactly one `str`, evaluate it once and return `bool`. Support ordinary call resolution and scalar constant expressions.
 - The string must be nonempty. The first Unicode scalar must be an underscore or have the Unicode 16.0 `XID_Start` property. Each remaining scalar must have the `XID_Continue` property. A digit may follow the first character. An internal UTF-8 block boundary has no effect on these positions.
 - Use the input as supplied. The check performs no normalization, trimming, case folding, spelling changes or keyword lookup. Reserved words can satisfy these character rules.
 - Keep the source lexer independent. Its Unicode identifier tables may advance with the compiler dependency. This text operation uses the same fixed Unicode release as the other string predicates. It does not predict whether a name can be declared in a particular scope.

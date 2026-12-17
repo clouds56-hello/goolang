@@ -53,7 +53,7 @@ impl Binary {
       Self::Le => Op::Le,
       Self::Gt => Op::Gt,
       Self::Ge => Op::Ge,
-      Self::In | Self::Pipe | Self::And | Self::Or => return None,
+      Self::In | Self::And | Self::Or => return None,
     })
   }
 }

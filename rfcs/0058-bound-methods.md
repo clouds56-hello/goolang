@@ -1,6 +1,6 @@
 # RFC 0058 · Bound method values
 
-**Status** Implemented
+**Status** Implemented, pipe syntax superseded by [0083](0083-uniform-calls.md)
 **Opened** 2026-12-17
 **Related work** [Managed values](0008-managed-values.md), [explicit type arguments](0019-explicit-type-arguments.md), [default parameters](0044-default-parameters.md), [associated functions](0056-associated-functions.md), [receiver methods](0057-receiver-methods.md)
 
@@ -42,8 +42,8 @@ The stored `triple` uses the scale in effect when the method was selected. Reass
 - In a value expression, `receiver.name` first reads an existing field. If there is no field, select a visible receiver method on the underlying struct or enum. Look up the method using the receiver’s static type, including when an alias or import supplies that type. Package functions, built-ins and associated functions without a receiver keep their existing rules. A method can be private to the defining package.
 - Evaluate the receiver exactly once when creating the function value. Preserve that value through assignments, loop iterations, further closure captures and garbage collection. A later call uses the saved value as the first argument. The resulting function accepts the remaining parameters in declaration order, including any with defaults. As with other function values, supply those arguments positionally.
 - A method value needs a single specialized signature. The receiver supplies its own type arguments. For a method with type parameters, use `value.name::<T>` to supply them. This spelling explicitly selects a method. Reject `let repeat = scale.repeat;` in the example because the method’s own parameter `T` is missing. Multiple matching overloads require a direct call.
-- `receiver.name(args)` remains a direct dot call under [RFC 0057](0057-receiver-methods.md). The distinction matters for names shared with fields and package functions. For instance, if an object has a field `run` and a method `run`, `let action = obj.run;` reads the field. In the absence of a package function named `run`, `obj.run()` calls the method. `Type::run` always selects the unbound method.
-- A pipe such as `n |> scale.apply` uses the selected function value. Evaluate the left side before the receiver, then any other written arguments. A pipe into `Scale::apply` uses the qualified function and requires a scale as its first argument.
+- `receiver.name(args)` remains a direct dot call under [RFC 0057](0057-receiver-methods.md). The distinction matters for names shared with fields and package functions. For instance, if an object has a field `run` and a method `run`, `let action = obj.run;` reads the field. Both `obj.run()` and `run(obj)` call the method. `Type::run` always selects the unbound method.
+- Use `scale.apply(n)` or `Scale::apply(scale, n)`. To use a saved method, write `let f = scale.apply;` and then `n.f()` or `f(n)`. See [RFC 0083](0083-uniform-calls.md) for evaluation order.
 
 ## Alternatives and costs
 
@@ -55,10 +55,10 @@ The change makes additional value expressions legal. It preserves all direct cal
 
 ## Verification
 
-Execute the guide. Check generic, overloaded, imported and private methods, collisions, fields, defaults, evaluation order, receivers captured from loops, nested callbacks and pipes. Check inferred callback types and typed literals. Verify forwarding function sharing and pruning, unchanged direct calls, declaration order and host retention through collection on both targets.
+Execute the guide. Check generic, overloaded, imported and private methods, collisions, fields, defaults, evaluation order, receivers captured from loops, nested callbacks and dot calls. Check inferred callback types and typed literals. Verify forwarding function sharing and pruning, unchanged direct calls, declaration order and host retention through collection on both targets.
 
 ## Decision and evidence
 
 The [checker](../src/check/data.rs) looks for a field first on plain access and resolves a method when appropriate. A bound method captures the evaluated receiver in an ordinary closure. All specializations use the same [private forwarding function](../src/check/generated.rs). The [stamp example](../examples/stamps.goo) uses successive versions of a receiver to apply two different labels to the same inputs.
 
-The [conformance tests](../tests/conformance/bound_methods.rs) check pipe order, nested captures, callbacks and name collisions. [Frontend tests](../tests/check.rs) check invalid references and sharing. [Package tests](../tests/packages.rs) cover private access, and [order tests](../tests/order.rs) use stored methods across files and dependency packages. The [host fixture](../tests/fixtures/callbacks.goo) retains 12,000 distinct enum receivers with nested lists through collection on [CPython](../tests/python.rs) and [Wasm](../tests/wasm.rs). [Wide calls](../tests/conformance.rs) check 999, 1,000 and 1,050 explicit arguments.
+The [conformance tests](../tests/conformance/bound_methods.rs) check evaluation order, nested captures, callbacks and name collisions. [Frontend tests](../tests/check.rs) check invalid references and sharing. [Package tests](../tests/packages.rs) cover private access, and [order tests](../tests/order.rs) use stored methods across files and dependency packages. The [host fixture](../tests/fixtures/callbacks.goo) retains 12,000 distinct enum receivers with nested lists through collection on [CPython](../tests/python.rs) and [Wasm](../tests/wasm.rs). [Wide calls](../tests/conformance.rs) check 999, 1,000 and 1,050 explicit arguments.

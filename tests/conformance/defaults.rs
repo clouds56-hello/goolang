@@ -32,7 +32,7 @@ fn generic_defaults_keep_literal_context_and_capture_earlier_inputs() {
       println(first(), second(), factory(42)());
       println(packet(), packet(payload: b"ab", tag: None));
       println(slide(f: n => n + 3, x: 4));
-      println(7 |> slide(f: n => n - 1), true.slide(), slide::<int>(3, f: v => v * 5));
+      println(7.slide(f: n => n - 1), true.slide(), slide::<int>(3, f: v => v * 5));
       println(apply(change: n => Option::Some(n.len()), item: "Goo"), apply::<i32, str>(1));
       println([Maybe::None, echo(x: Maybe::Some(4))]);
       println([Maybe::None, slide(f: v => v, x: Maybe::Some(9))]);
@@ -83,7 +83,7 @@ fn defaults_run_after_explicit_arguments_and_have_their_own_return_scope() {
       println(packed());
       println(packed(d: mark("d", 9), b: mark("b", 6)));
       println(mark("a", 5).packed(c: mark("c", 7)));
-      println(mark("a", 2) |> packed(d: mark("d", 9), b: mark("b", 6)));
+      println(mark("a", 2).packed(d: mark("d", 9), b: mark("b", 6)));
       let mut i = 1;
       println(packed(d: i, a: { i += 1; i }), i);
       println(probe(-1));

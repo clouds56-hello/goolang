@@ -1,7 +1,7 @@
 pub fn parse(s: str, base: i32) -> int { int(s, base) }
 pub fn narrow(s: str, base: i32) -> i32 { i32(s, base) }
 pub fn normalize(s: str, base: i32) -> str { int(s, base).hex() }
-pub fn scan(s: memoryview, base: int) -> int { s |> int(base) }
+pub fn scan(s: memoryview, base: int) -> int { s.int(base) }
 pub fn binary(n: int) -> str { bin(n) }
 pub fn octal(n: int) -> str { n.oct() }
-pub fn hexadecimal(n: int) -> str { n |> hex }
+pub fn hexadecimal(n: int) -> str { n.hex() }

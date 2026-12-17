@@ -12,7 +12,7 @@ fn bounds_preserve_absolute_positions_and_distinguish_invalid_windows() {
     fn main() {
       let s = "🐟.é🐟.é";
       println(s.find("é", 2), s.rfind("é", 0, -1), s.index("🐟", 1), s.rindex("🐟", 1, 4));
-      println(find(s, ".", -4), s |> count("🐟", -4, None), s.find("é🐟", 2, 3));
+      println(find(s, ".", -4), s.count("🐟", -4, None), s.find("é🐟", 2, 3));
       println(s.startswith("🐟.", -3, -1), s.endswith(".é", None, 3), s.endswith("é", None, -1));
       println(s.find("", 6), s.rfind("", 6), s.count("", 6), s.startswith("", 6), s.endswith("", 6));
       println(s.find("", 7), s.rfind("", 7), s.count("", 7), s.startswith("", 7), s.endswith("", 7));
@@ -71,7 +71,7 @@ fn operands_run_in_order_before_search_or_replacement() {
     }
     fn main() {
       println(log("a:b:c").find(log(":"), n(2), n(5)));
-      println(log("xxy") |> rindex(log("x"), omit(), n(2)));
+      println(log("xxy").rindex(log("x"), omit(), n(2)));
       println(count(log("xx"), log(""), n(1), omit()));
       println(replace(log("aaa"), log("a"), log("Z"), n(1)));
       let mut s = "a:b:c";

@@ -13,7 +13,7 @@ fn defaults_supply_context_for_incomplete_constructors_and_lookups() {
     type Checked<T> = Result<T, str>;
 
     fn or_value<T>(input: Maybe<T>, fallback: T) -> T {
-      input |> unwrap_or(fallback)
+      input.unwrap_or(fallback)
     }
 
     fn recover<U, E>(input: Result<U, E>, f: (E) => U) -> U {
@@ -21,7 +21,7 @@ fn defaults_supply_context_for_incomplete_constructors_and_lookups() {
     }
 
     fn main() {
-      println(Option::None.unwrap_or(7), Maybe::None |> unwrap_or_else(() => 9));
+      println(Option::None.unwrap_or(7), Maybe::None.unwrap_or_else(() => 9));
       println(Result::Err(4).unwrap_or("no"), Checked::Err("oops").unwrap_or_else(e => e));
       println([].first().unwrap_or(42), get_default(), [].get(0).unwrap_or(8));
       let mut data: bytearray = Option::None.unwrap_or(b"goo");
@@ -71,7 +71,7 @@ fn default_arguments_are_eager_and_callbacks_are_conditional() {
         println(read(i).unwrap_or(value()));
         println(read(i).unwrap_or_else(make()));
         println(unwrap_or_else(ok_or(read(i), error()), recover()));
-        println(read(i) |> ok_or_else(error));
+        println(read(i).ok_or_else(error));
       }
       let mut x = Option::Some(3);
       println(x.unwrap_or({ x = Option::None; 9 }), x);
@@ -131,7 +131,7 @@ fn presence_is_independent_of_payload_truth() {
       let error = none.ok_or("");
       println(plain, choice, nothing.is_some(), nothing.is_none(), nothing.unwrap_or(None));
       println(empty.is_ok(), empty.is_err(), empty.ok(), empty.err(), empty.unwrap_or([1]));
-      println(is_some(none), none |> is_none, error |> is_err, is_ok(error), ok(error), err(error));
+      println(is_some(none), none.is_none(), error.is_err(), is_ok(error), ok(error), err(error));
       let done: Result<None, bool> = nothing.ok_or_else(() => false);
       println(done, done.ok(), done.err());
       let have = Option::Some(0).ok_or_else(() => [true][1]);
@@ -166,9 +166,11 @@ fn defaults_preserve_local_function_overload_and_field_resolution() {
     }
 
     fn main() {
-      let unwrap_or = (n: i32) => n + 2;
-      println(4 |> unwrap_or, unwrap_or(7), fields().is_some("ok"), fields().ok_or());
-      println("one" |> is_err, is_err(5), "abc".is_err());
+      {
+        let unwrap_or = (n: i32) => n + 2;
+        println(4.unwrap_or(), unwrap_or(7), fields().is_some("ok"), fields().ok_or());
+      };
+      println("one".is_err(), is_err(5), "abc".is_err());
       println([5].last().unwrap_or(7), [1, 2].map(x => x + 1));
     }
 
@@ -270,7 +272,7 @@ fn chains_accept_generic_callbacks_and_context_through_each_call_style() {
     fn identity<T>(v: T) -> T { v }
 
     fn flatten<T>(outer: Option<Option<T>>) -> Option<T> {
-      outer |> and_then(identity::<Option<T>>)
+      outer.and_then(identity::<Option<T>>)
     }
 
     fn apply<T, U, E>(v: Result<T, E>, f: (T) => Result<U, E>) -> Result<U, E> {
@@ -278,21 +280,21 @@ fn chains_accept_generic_callbacks_and_context_through_each_call_style() {
     }
 
     fn main() {
-      println([].get(0).unwrap_or(8), unwrap_or(get([], 0), 8), [] |> get(0) |> unwrap_or(8));
+      println([].get(0).unwrap_or(8), unwrap_or(get([], 0), 8), get([], 0).unwrap_or(8));
       let mut a: bytearray = Option::Some(1).map(n => b"goo").unwrap_or(b"");
       let mut b: bytearray = [b"goo"].first().unwrap_or(b"");
-      let mut c: bytearray = Option::Some(1) |> map(n => b"goo") |> unwrap_or_else(() => b"");
+      let mut c: bytearray = Option::Some(1).map(n => b"goo").unwrap_or_else(() => b"");
       let mut d: bytearray = [b"goo"].first().or_else(() => Option::Some(b"?")).unwrap_or(b"");
       a[0] = 71;
       b[1] = 79;
       c[2] = 79;
       d[0] = 66;
       println(a.decode(), b.decode(), c.decode(), d.decode());
-      let parts = [Option::None, Option::Some(2) |> map(x => x + 1)];
+      let parts = [Option::None, Option::Some(2).map(x => x + 1)];
       println(parts, parts.map(x => x.unwrap_or(1)));
       println(flatten(Option::Some(Option::Some(5))), flatten(Option::Some(Option::<int>::None)));
       let sample = apply(Result::<i32, str>::Ok(2), n => Result::<int, str>::Ok(int(n)));
-      println(map_err(sample, e => e.len()) |> map(n => n + 5n));
+      println(map_err(sample, e => e.len()).map(n => n + 5n));
       println(filter(Option::Some(0), n => n == 1), or_else(Option::None, () => [0].first()));
     }
     "#,
@@ -323,8 +325,10 @@ fn chains_preserve_overloads_local_bindings_callable_fields_and_list_methods() {
     }
 
     fn main() {
-      let map = (x: i32) => x + 9;
-      println(2 |> map, handlers().or_else("ok"), handlers().filter(), handlers().map_err());
+      {
+        let map = (x: i32) => x + 9;
+        println(2.map(), handlers().or_else("ok"), handlers().filter(), handlers().map_err());
+      };
       println(2.and_then(), and_then("m"), [2, 3].map(x => x * x).filter(x => x > 4));
       println(Option::Some(2).map(x => x * x).filter(x => x > 4));
     }

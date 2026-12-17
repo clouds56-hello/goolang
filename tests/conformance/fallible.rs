@@ -48,7 +48,7 @@ fn evaluation_preserves_factory_effects_snapshots_and_early_propagation() {
     fn main() {
       println(try_map(source(false), convert()));
       println(source(true).try_map(convert()));
-      println(source(false) |> try_fold(init(), make_step()));
+      println(source(false).try_fold(init(), make_step()));
       println(try_fold(source(true), init(), make_step()));
       println(probe([1, 2, -1, 99]), probe([2, 3]));
       println([mark(Option::None), mark(Option::Some(1))].try_collect());
@@ -85,7 +85,7 @@ fn item_shapes_aliases_and_literal_context_cross_collection_and_reduction() {
     fn main() {
       println(try_collect([Option::Some(0), Option::Some(1)]));
       println([Option::Some(false), Option::Some(true)].try_collect());
-      println([Checked::Ok(0), Checked::Err("first"), Checked::Err("later")] |> try_collect);
+      println([Checked::Ok(0), Checked::Err("first"), Checked::Err("later")].try_collect());
       println([Maybe::Some(Maybe::None), Maybe::Some(Maybe::Some(3))].try_collect());
       println([Maybe::Some(None), Maybe::Some(None)].try_collect());
       println(["a", "字A"].try_map(decode), try_map(["", "X"], decode));
@@ -196,10 +196,12 @@ fn callable_fields_and_local_functions_keep_precedence() {
         try_fold: (yes, n) => if yes { n } else { 0 },
       };
       println(obj.try_collect(), obj.try_map(7), obj.try_fold(true, 9));
-      let try_map = (n: i32) => n + 1;
-      let try_fold = () => 8;
-      let try_collect = (n: i32) => str(n);
-      println(try_map(3), try_fold(), 2 |> try_collect);
+      {
+        let try_map = (n: i32) => n + 1;
+        let try_fold = () => 8;
+        let try_collect = (n: i32) => str(n);
+        println(try_map(3), try_fold(), 2.try_collect());
+      };
       println([1].try_map(n => Option::Some(n)));
     }
     "#,
@@ -215,7 +217,7 @@ fn declared_operations_keep_argument_names_and_defaults() {
     fn try_collect(s: str) -> str { s.upper() }
     fn try_map<T>(val: T) -> T { val }
     fn main() {
-      println(try_fold(5), 3.try_fold(adjust: 9), "hi" |> try_collect);
+      println(try_fold(5), 3.try_fold(adjust: 9), "hi".try_collect());
       println([1].try_map(), try_map::<bool>(val: false));
     }
     "#,

@@ -51,7 +51,7 @@ fn conversion_calls_use_normal_resolution_and_evaluate_once() {
     fn main() {
       let a = [Option::None, Option::Some(read().ord())];
       let b = [Option::None, Option::Some(chr(65))];
-      let c = [Option::None, Option::Some(read() |> ord |> chr)];
+      let c = [Option::None, Option::Some(read().ord().chr())];
       println(a, b, c);
       println(fns().ord("ok"), fns().chr());
       let ord = (s: str) => s + "!";
@@ -63,7 +63,7 @@ fn conversion_calls_use_normal_resolution_and_evaluate_once() {
   );
   expect(
     r#"
-    fn main() { println(ord("abc"), "abc".ord(), 3 |> chr); }
+    fn main() { println(ord("abc"), "abc".ord(), 3.chr()); }
     pub fn ord(s: str) -> str { s + "?" }
     pub fn chr(n: i32) -> i32 { 2 * n }
     "#,
@@ -173,8 +173,11 @@ fn case_operations_keep_declared_names_and_field_calls() {
     struct Actions { upper: () => str }
     fn main() {
       let actions = Actions { upper: () => "field" };
-      let upper = (s: str) => s + "!";
-      println(actions.upper(), upper("ok"), "abc".upper(), "ok".lower(), lower(12));
+      let local_upper = {
+        let upper = (s: str) => s + "!";
+        upper("ok")
+      };
+      println(actions.upper(), local_upper, "abc".upper(), "ok".lower(), lower(12));
     }
     multi fn lower(x: str) -> str { x + "?" }
     multi fn lower(x: i32) -> i32 { x * 2 }

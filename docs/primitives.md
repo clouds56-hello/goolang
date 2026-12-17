@@ -47,7 +47,7 @@ Use `round(value)` for the nearest integer. With an integer precision, `round(va
 fn main() {
   println(round(2.5), round(3.5), round(-1.5));
   println(round(2.5, 0), 2.675.round(2));
-  println(1250 |> round(-2), 1350 |> round(-2));
+  println(1250.round(-2), 1350.round(-2));
 }
 ```
 
@@ -72,7 +72,7 @@ fn main() {
   println(pow(7, 1000000000, 1000));
   let inverse = 5.pow(-1, 13);
   println(inverse, 5 * inverse % 13);
-  println(2 |> pow(4, -7));
+  println(2.pow(4, -7));
 }
 ```
 
@@ -249,7 +249,7 @@ fn main() {
 Goo 47 6f 6f
 ```
 
-A separator must be a single ASCII character supplied as `str` or `bytes`. It goes between bytes by default. Give a positive `i32` to group from the right or a negative one to group from the left. Zero disables grouping. The same rules work on a view or in a pipe such as `raw |> hex(" ", -2)`. Use spaces for a readable round trip. See [RFC 0059](../rfcs/0059-hexadecimal.md) and the [color palette example](../examples/palette.goo).
+A separator must be a single ASCII character supplied as `str` or `bytes`. It goes between bytes by default. Give a positive `i32` to group from the right or a negative one to group from the left. Zero disables grouping. A view supports the same calls, including `raw.hex(" ", -2)`. Use spaces for a readable round trip. See [RFC 0059](../rfcs/0059-hexadecimal.md) and the [color palette example](../examples/palette.goo).
 
 ### Character tests
 
@@ -277,7 +277,7 @@ Use `s.isidentifier()` or `isidentifier(s)` to check whether a string can spell 
 fn main() {
   let labels = ["tower_2", "2nd", "茶", "e\u{301}", "\u{301}e", "class"];
   println([s for s in labels if s.isidentifier()]);
-  println(b"part_3".decode() |> isidentifier);
+  println(b"part_3".decode().isidentifier());
 }
 ```
 
@@ -337,7 +337,7 @@ Padding preserves the input type, except that views give `bytes`. A `bytearray` 
 fn main() {
   let row = "A\tQty\tItem";
   println(row.expandtabs(4));
-  println("12\t3\tTea" |> expandtabs(4));
+  println("12\t3\tTea".expandtabs(4));
   println("x\ty".expandtabs(0));
   let mut data: bytearray = b"x\t\xff";
   let wide = data.expandtabs(3);

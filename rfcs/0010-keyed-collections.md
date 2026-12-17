@@ -20,7 +20,7 @@ fn main() {
   let fruit: set<str> = {"pear", "lime", "pear"};
   let wanted = frozenset(["pear", "apple"]);
   for key in fruit | wanted { println(key); }
-  println(initial["pear"], stock.get("fig") |> count, "lime" in fruit);
+  println(initial["pear"], stock.get("fig").count(), "lime" in fruit);
 }
 
 fn count(found: Option<int>) -> int {

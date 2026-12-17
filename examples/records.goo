@@ -3,8 +3,8 @@ fn unpack(record: bytes) -> Option<(str, bytes)> {
   let (header, marker, payload) = record.partition(b"\0");
   if marker == b"" { return Option::None; }
   let labels = header.decode().split(",")
-    |> map(s => s.strip())
-    |> filter(s => s.len() > 0);
+    .map(s => s.strip())
+    .filter(s => s.len() > 0);
   Option::Some((" / ".join(labels), payload))
 }
 

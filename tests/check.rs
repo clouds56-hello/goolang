@@ -1923,7 +1923,7 @@ fn named_calls_report_invalid_bindings_and_overload_ties() {
     ("pair(x: 1, b: 2);", "unknown argument `x` for `pair`"),
     ("pair(b: true, a: 1);", "expected i32, found bool"),
     ("1.pair(a:2);", "already supplied positionally"),
-    ("1 |> pair(a: 2);", "already supplied positionally"),
+    ("main::pair(1, a: 2);", "already supplied positionally"),
     (
       "discard(_: 4, v: 3);",
       "discarded parameter is positional only",
@@ -1979,7 +1979,7 @@ fn named_calls_point_to_both_assignments_to_one_parameter() {
     ("pair(a: 1, a: 2)", "a"),
     ("pair(10, a: 2)", "10"),
     ("11.pair(a: 2)", "11"),
-    ("12 |> pair(a: 2)", "12"),
+    ("12.pair(a: 2)", "12"),
   ] {
     let pkg = Package::single(format!(
       "fn pair(a: i32, b: i32) {{}} fn main() {{ {call}; }}"
@@ -2788,8 +2788,8 @@ fn receiver_signatures_and_method_arguments_are_checked() {
       "expected (), found i32",
     ),
     (
-      "struct P {} impl P { fn bar(self) -> i32 { 5 } } fn bar(p: P) -> bool { true } fn f() -> i32 { P {}.bar() }",
-      "expected i32, found bool",
+      "struct P {} impl P { fn bar(self) -> i32 { 5 } } fn bar(p: P) -> bool { true } fn f() -> bool { P {}.bar() }",
+      "expected bool, found i32",
     ),
     (
       "struct S<X> { n: X } impl<U> S<U> { fn apply<V>(self, f: (U) => V) -> V { f(self.n) } } fn foo() { S { n: 1 }.apply::<str,i32>(x => str(x)); }",
@@ -2941,7 +2941,7 @@ fn hexadecimal_calls_check_type_arity_and_mutability() {
     ("b\"\".hex(\"-\", 2_147_483_648);", "outside the i32 range"),
     ("bytes::fromhex();", "expected 1 argument, found 0"),
     (
-      "b\"00\" |> bytes::fromhex(\"11\");",
+      "bytes::fromhex(b\"00\", \"11\");",
       "expected 1 argument, found 2",
     ),
     (
@@ -3088,7 +3088,7 @@ fn integer_byte_methods_require_correct_arguments_and_result_types() {
       "expected bool, found i32",
     ),
     (
-      "b\"\" |> int::from_bytes(\"big\", false, true);",
+      "int::from_bytes(b\"\", \"big\", false, true);",
       "expects 1 to 3 arguments",
     ),
     (
@@ -3244,11 +3244,11 @@ fn integer_ratios_and_properties_check_receivers_and_exact_types() {
 fn float_hex_requires_text_and_forbids_binary_grouping() {
   for (body, message) in [
     ("1.0.hex(\"-\");", "takes no separator"),
-    ("(-1.0) |> hex(\" \", 1);", "takes no separator"),
+    ("(-1.0).hex(\" \", 1);", "takes no separator"),
     ("hex(1.0, None);", "takes no separator"),
     ("float::fromhex();", "expected 1 argument, found 0"),
     (
-      "\"1\" |> float::fromhex(\"2\");",
+      "float::fromhex(\"1\", \"2\");",
       "expected 1 argument, found 2",
     ),
     ("float::fromhex(b\"01\");", "expected str, found bytes"),
@@ -3342,7 +3342,7 @@ fn integer_bases_check_types_and_arities() {
     ("bin();", "expected 1 argument, found 0"),
     ("bin(1.0);", "requires i32 or int, found float"),
     ("true.oct();", "requires i32 or int, found bool"),
-    ("\"a\" |> bin;", "requires i32 or int, found str"),
+    ("\"a\".bin();", "requires i32 or int, found str"),
     ("1.hex(\" \");", "takes no separator"),
     ("hex(8n, \" \", 1);", "takes no separator"),
     ("hex(1j);", "found complex"),
@@ -3355,7 +3355,7 @@ fn integer_bases_check_types_and_arities() {
     ("int(\"abc\", true);", "integer base requires i32 or int"),
     ("\"ff\".int(\"16\");", "integer base requires i32 or int"),
     ("int(b\"11\", 10, false);", "expects at most 2 arguments"),
-    ("\"3\" |> i32(4, 5);", "expects at most 2 arguments"),
+    ("\"3\".i32(4, 5);", "expects at most 2 arguments"),
     ("let x: i32 = int(\"1\", 2);", "expected i32, found int"),
     ("let y: int = i32(\"2\", 3);", "expected int, found i32"),
     (
@@ -3691,12 +3691,12 @@ fn divmod_requires_two_real_arguments_and_promotes_both_tuple_fields() {
     ("divmod(1);", "expected 2 arguments, found 1"),
     ("divmod(2, 3, 4);", "expected 2 arguments, found 3"),
     ("1.divmod();", "expected 2 arguments, found 1"),
-    ("1 |> divmod(2, 3);", "expected 2 arguments, found 3"),
+    ("1.divmod(2, 3);", "expected 2 arguments, found 3"),
     ("divmod(true, 2);", "found bool and i32"),
     ("divmod(2, false);", "found i32 and bool"),
     ("divmod(1j, 2);", "found complex and i32"),
     ("1.divmod(2.0 + 1j);", "found i32 and complex"),
-    ("[1] |> divmod(3);", "found [i32] and i32"),
+    ("[1].divmod(3);", "found [i32] and i32"),
     ("divmod(b\"3\", 4);", "found bytes and i32"),
     ("divmod(None, 2);", "found None and i32"),
     ("divmod(2, \"2\");", "found i32 and str"),
@@ -3758,7 +3758,7 @@ fn a_power_with_a_modulus_requires_three_integer_inputs() {
     ("pow(5);", "expects 2 or 3 arguments, got 1"),
     ("pow(1, 2, 3, 4);", "expects 2 or 3 arguments, got 4"),
     ("1.pow(2, 3, 4);", "expects 2 or 3 arguments, got 4"),
-    ("2 |> pow();", "expects 2 or 3 arguments, got 1"),
+    ("2.pow();", "expects 2 or 3 arguments, got 1"),
     ("pow(1.0, 2, 3);", "found float, i32 and i32"),
     ("pow(1, 2.0, 3);", "found i32, float and i32"),
     ("pow(1, 2, 3.0);", "found i32, i32 and float"),
@@ -3775,10 +3775,7 @@ fn a_power_with_a_modulus_requires_three_integer_inputs() {
     ),
     ("pow::<int>(1, 2, 3);", "does not take type arguments"),
     ("let x: i32 = pow(7, 2, 3);", "expected i32, found int"),
-    (
-      "let f: float = 3 |> pow(2, 3);",
-      "expected float, found int",
-    ),
+    ("let f: float = 3.pow(2, 3);", "expected float, found int"),
     ("pow(1, { return; }, false);", "requires three integers"),
     ("pow({ return; }, \"x\", 23);", "requires three integers"),
     ("pow(\"bad\", 1, { return; });", "requires three integers"),
@@ -3957,7 +3954,7 @@ fn expandtabs_checks_receivers_sizes_and_results() {
     ("expandtabs(7);", "requires text or a binary sequence"),
     ("[1].expandtabs();", "requires text or a binary sequence"),
     ("b\"A\".expandtabs(false);", "expected i32, found bool"),
-    ("\"abc\" |> expandtabs(1.5);", "expected i32, found float"),
+    ("\"abc\".expandtabs(1.5);", "expected i32, found float"),
     ("\"x\".expandtabs(7n);", "expected i32, found int"),
     (
       "\"x\".expandtabs(2147483648);",
@@ -4116,7 +4113,7 @@ fn condition_chains_validate_each_pattern_and_keep_names_local() {
       "conditional bindings join tests with `&&`",
     ),
     (
-      "if true && let [x] = [1] |> f() {}",
+      "if true && let [x] = [1] || true {}",
       "conditional bindings join tests with `&&`",
     ),
     ("if true && let [x] [1] {}", "expected `=`"),
@@ -4591,10 +4588,10 @@ fn sampling_requires_an_iterable_and_one_i32_stride() {
     ("step_by();", "expected 2 arguments, found 0"),
     ("step_by([1], 3, 4);", "expected 2 arguments, found 3"),
     ("[1].step_by();", "expected 2 arguments, found 1"),
-    ("[1] |> step_by;", "expected 2 arguments, found 1"),
+    ("[1].step_by();", "expected 2 arguments, found 1"),
     ("42.step_by(1);", "expected a sequence, found i32"),
     ("[1].step_by(2n);", "expected i32, found int"),
-    ("\"x\" |> step_by(false);", "expected i32, found bool"),
+    ("\"x\".step_by(false);", "expected i32, found bool"),
     (
       "let a: str = \"a\".step_by(1);",
       "expected str, found [str]",
@@ -4980,4 +4977,66 @@ fn shift_and_power_assignments_explain_wide_results() {
     assert_eq!(err.message, "expected i32, found int");
     assert!(err.help.is_some_and(|help| help.contains(hint)), "{body}");
   }
+}
+
+#[test]
+fn a_deep_call_chain_uses_each_generic_argument_once_per_preview() {
+  // Exhausting the preview budget would lose the type of the empty
+  // list. This also exercises a real receiver at the end of the chain.
+  let mut direct = "[7]".to_owned();
+  for _ in 0..54 {
+    direct = format!("keep({direct})");
+  }
+  let dots = ".keep()".repeat(26);
+  check(&format!(
+    "
+    struct Boxed {{ value: [i32] }}
+    impl Boxed {{ fn keep(self) -> [i32] {{ self.value }} }}
+    fn keep<T>(v: T) -> T {{ v }}
+    fn main() {{
+      let a = [[], {direct}];
+      let b = [[], Boxed {{ value: [8] }}{dots}];
+      println(a, b);
+    }}
+    "
+  ));
+}
+
+#[test]
+fn pipe_migration_points_to_the_operator() {
+  for call in [
+    "items |> sum",
+    "items |> map(f) |> sum",
+    "(items |> helper(2))",
+  ] {
+    let source = format!("fn main() {{ let items = [1, 2]; {call}; }}");
+    let pkg = Package::single(&source);
+    let err = pkg.check().unwrap_err();
+    assert_eq!(&source[err.span.start..err.span.end], "|>");
+    let rendered = pkg.render(&err);
+    assert!(
+      rendered.contains("value.f(args)") && rendered.contains("f(value, args)"),
+      "{rendered}"
+    );
+  }
+}
+
+#[test]
+fn a_method_on_another_type_keeps_context_for_a_generic_result() {
+  check(
+    r#"
+    struct Other {}
+    impl Other { fn read(self) -> str { "unused" } }
+
+    fn read(n: int) -> int { n }
+    fn empty<T>() -> T { loop {} }
+    fn identity<T>(v: T) -> T { v }
+
+    fn typed() -> int {
+      read(empty()) + empty().read()
+        + read(identity(empty())) + identity(empty()).read()
+        + read(Option::None.unwrap_or_else(() => empty()))
+    }
+    "#,
+  );
 }

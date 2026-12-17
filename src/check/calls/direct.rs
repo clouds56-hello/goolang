@@ -133,7 +133,7 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
-    let mut inputs: Vec<_> = args.prefix.into_iter().chain(args.positional).collect();
+    let mut inputs = args.positional_inputs();
     let named = args.named;
     let choices = &targets.choices;
     if !named.is_empty() {
@@ -142,7 +142,7 @@ impl Builder<'_, '_> {
         return Err(label.span.error("a discarded parameter is positional only"));
       }
     }
-    let implicit = usize::from(args.receiver.is_some());
+    let implicit = usize::from(args.first.is_some() && targets.owner.is_some());
     let argc = inputs.len() + named.len();
     let mut candidates = Vec::new();
     for target in choices {
@@ -184,13 +184,7 @@ impl Builder<'_, '_> {
     } else {
       None
     };
-    let values = self.arguments(
-      &inputs,
-      args.receiver,
-      hint,
-      &targets.initial,
-      targets.infer,
-    )?;
+    let values = self.arguments(&inputs, args.first, hint, &targets.initial, targets.infer)?;
     self.finish_call(name, &targets, candidates, values, implicit, span)
   }
 
@@ -312,7 +306,7 @@ impl Builder<'_, '_> {
   fn arguments(
     &mut self,
     inputs: &[&Expr],
-    receiver: Option<Value>,
+    mut first: Option<Value>,
     hint: Option<&Layout<'_>>,
     initial: &Substitution,
     infer_args: bool,
@@ -326,17 +320,14 @@ impl Builder<'_, '_> {
     // Lower exactly once in source order. A guard that returns from the
     // caller can narrow names seen by subsequent arguments, never earlier ones.
     let mut values = Vec::with_capacity(inputs.len());
-    // A dot call has already evaluated its receiver to find the method.
-    // Keep its position in the signature and never lower it a second time.
-    values.extend(receiver);
-    for (source, arg) in inputs.iter().enumerate().skip(values.len()) {
+    for (source, arg) in inputs.iter().enumerate() {
       let formal = hint.map(|layout| &layout.formal[source]);
       if let Some(hints) = &mut pending
         && formal.is_some_and(Ty::has_param)
       {
         hints.before(self, source, &mut bound);
       }
-      values.push(self.argument(arg, formal, &mut bound, infer_args)?);
+      values.push(self.argument(arg, formal, &mut bound, infer_args, first.take())?);
     }
     Ok(values)
   }
@@ -347,6 +338,7 @@ impl Builder<'_, '_> {
     formal: Option<&Ty>,
     bound: &mut Substitution,
     infer_args: bool,
+    evaluated: Option<Value>,
   ) -> Result<Value> {
     let ty = formal
       .map(|t| substitute(t, bound, arg.span))
@@ -354,7 +346,11 @@ impl Builder<'_, '_> {
       .flatten();
     // Substitute each position independently. One unknown parameter or
     // result must not discard information about the rest of the signature.
-    let value = if ty.is_none()
+    // Looking for a method can evaluate an argument before choosing
+    // a free function. Coerce it and use the same inference below.
+    let value = if let Some(value) = evaluated {
+      self.coerce(value, ty.as_ref(), arg.span)?
+    } else if ty.is_none()
       && let Some(Ty::Function(inputs, result)) = formal
     {
       let mut inputs = inputs

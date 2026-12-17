@@ -21,7 +21,7 @@ fn main() {
   let ids = range(2147483647);
   println(ids.reversed()[2..5]);
   println(ids[10..20].sum());
-  println("Aé海🌙" |> drop(1) |> take(2));
+  println("Aé海🌙".drop(1).take(2));
 }
 ```
 
@@ -42,7 +42,7 @@ The exact slice `names[1..6]` fails at runtime. Use `names.drop(1).take(5)` for 
 
 - `first(input)` and `last(input)` return `Option<T>` for any iterable of `T`. An empty input yields `Option::None`. An element whose own value is `None` still yields `Option::Some(None)`. The last row of a zip is the last complete row.
 - `take(input, n)` returns a list of the first `min(n, len(input))` items. `drop(input, n)` returns the remaining list. A negative `i32` count fails at runtime. Both operations accept zero. Strings yield Unicode scalars of type `str` and binary inputs yield `i32` octets. Dictionaries supply keys in insertion order and sets use their ordinary iteration order.
-- The free functions, methods and pipes have the same meaning. Package functions, local function values and callable fields keep their existing precedence. An expected list type or option type can supply the element type of an empty list, as in `let end: Option<int> = last([]);`.
+- The free functions and methods have the same meaning. Package functions, local function values and callable fields keep their existing precedence. An expected list type or option type can supply the element type of an empty list, as in `let end: Option<int> = last([]);`.
 - Evaluate the input, then each count or slice bound once in source order, even on empty inputs. Validate the interval after evaluating both bounds. Earlier inputs remain snapshots. Callbacks inside an already completed `map` or `filter` still run for every appropriate item.
 - The half-open slice `input[lo..hi]` keeps the strict rule `0 <= lo <= hi <= len(input)`. Omitted bounds default to zero and the length. The result type of each previously supported slice is unchanged.
 - A range slice produces a compact `range` with the original step. A boundary inside the range denotes the value at that index. A boundary at the end denotes the original exclusive stop, even when the next arithmetic step would exceed `i32`. An already empty range retains all three fields. For example, `range(8, 0, -3)[1..]` has start `5`, stop `0` and step `-3`.

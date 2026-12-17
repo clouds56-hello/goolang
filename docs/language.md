@@ -206,7 +206,7 @@ Use `xs[start..end]` for a half-open slice of a list, range, string, byte string
 
 A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` and the step stays `-3`. A boundary within a range uses the value at that position. At the end it uses the original exclusive stop, here `0`. Slicing an already empty range preserves its fields.
 
-`let mut data: bytearray = b"goo";` creates an editable array. With no expected type a byte literal yields `bytes`, including in `let mut data = b"goo";`. A known `bytearray` parameter accepts a literal with any of the three call forms `edit(b"goo")`, `b"goo".edit()` and `b"goo" |> edit`. When both types could apply, the literal defaults to `bytes`. See [RFC 0014](../rfcs/0014-contextual-byte-literals.md).
+`let mut data: bytearray = b"goo";` creates an editable array. With no expected type a byte literal yields `bytes`, including in `let mut data = b"goo";`. A known `bytearray` parameter accepts a literal in both `edit(b"goo")` and `b"goo".edit()`. When both types could apply, the literal defaults to `bytes`. See [RFC 0014](../rfcs/0014-contextual-byte-literals.md).
 
 `bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. A [compound update](#indexed-updates) such as `data[i] ^= mask;` reads and replaces one byte. Other bindings and closures keep the original.
 
@@ -238,7 +238,7 @@ This prints `2 8` followed by `blue` and `green`. See [the counting example](../
 
 Use `for (i, item) in items.enumerate() { println(i, item); }` for zero-based positions. Supply a starting `i32` with `items.enumerate(1)`. The index uses ordinary wrapping `i32` arithmetic. A string supplies one Unicode scalar per item.
 
-Use `zip(names, scores)`, `names.zip(scores)` or `names |> zip(scores)` to read corresponding items. Each row has one field per input. The shortest input determines the number of rows. A dictionary supplies keys in insertion order and a set supplies its members in ascending order. Each argument runs once, even after an empty input.
+Use `zip(names, scores)` or `names.zip(scores)` to read corresponding items. Each row has one field per input. The shortest input determines the number of rows. A dictionary supplies keys in insertion order and a set supplies its members in ascending order. Each argument runs once, even after an empty input.
 
 A saved result such as `let pairs = names.zip(scores);` is an ordinary list of tuples. A loop or comprehension that directly consumes `enumerate` or `zip` generates only the rows it visits. The [playlist example](../examples/playlist.goo) combines them with `titles.zip(seconds).enumerate(1)` to keep the original track numbers while filtering. See [RFC 0030](../rfcs/0030-enumerate-zip.md) for single-input tuples, empty lists and nested calls.
 
@@ -267,14 +267,14 @@ Enumerating before taking a page keeps the original numbering. Enumerating a pag
 
 ### Sampling every kth item
 
-Use `items.step_by(k)`, `step_by(items, k)` or `items |> step_by(k)` to keep positions `0, k, 2*k, …`. Supply a positive `i32`. Zero and negative steps fail even on empty inputs.
+Use `items.step_by(k)` or `step_by(items, k)` to keep positions `0, k, 2*k, …`. Supply a positive `i32`. Zero and negative steps fail even on empty inputs.
 
 ```rust
 fn main() {
   let names = ["A", "B", "C", "D", "E", "F"];
   println(names.enumerate(1).step_by(2));
   println(names.drop(1).step_by(2));
-  println("A海B月" |> step_by(2));
+  println("A海B月".step_by(2));
 }
 ```
 
@@ -406,14 +406,14 @@ A label belongs to the enclosing function or lambda. It can share a name with a 
 
 ### Named arguments
 
-Give an argument its parameter name and a colon. Put any positional arguments first. In a method or a pipe, the input already fills the first position.
+Give an argument its parameter name and a colon. Put any positional arguments first. In a dot call, the receiver already fills the first position.
 
 ```rust
 fn main() {
   let edits = ["Draft", "Sketch", "Review", "Publish"];
   println(page(edits, count: 2, skip: 1));
   println(edits.page(skip: 3));
-  println(edits |> page(count: 1));
+  println(edits.page(count: 1));
 }
 
 fn page<T>(items: [T], skip: i32 = 0, count: i32 = items.len()) -> [T] {
@@ -449,7 +449,6 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 | Equality and type test | `==`, `!=`, `is` |
 | Bitwise operations, in descending order | `&`, `^`, <code>&#124;</code> |
 | Short-circuit logic, in descending order | `&&`, <code>&#124;&#124;</code> |
-| Pipe | <code>&#124;&gt;</code> |
 
 With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. Use [`divmod(a, b)`](primitives.md#quotient-and-remainder) for the floor quotient and its remainder. `**` always produces an `int`. Use [`pow(a, b, m)`](primitives.md#modular-powers) for a modular power or inverse. Equality compares scalar values, including mixed numeric types. Use `+` to concatenate strings, bytes or lists and `*` to repeat them.
 
@@ -676,7 +675,7 @@ fn main() {
 
 Both readings remain available. A method receives a value just like any other function. The receiver expression runs once, then the written arguments run from left to right, then any defaults run in parameter order. A default can refer to `self`.
 
-`first.offset(by: 2)`, `Reading::offset(first, by: 2)` and `first |> Reading::offset(by: 2)` all pass the same arguments. To pass a method to `map`, write `readings.map(Reading::label)`. Use `value.map::<str>(f)` to supply a generic method’s own type arguments. The receiver supplies the type parameters of the `impl`. See the [invoice line](../examples/invoice/packages/model/src/line.goo) for a public method and [RFC 0057](../rfcs/0057-receiver-methods.md) for a method on an enum.
+`first.offset(by: 2)`, `offset(first, by: 2)` and `Reading::offset(first, by: 2)` all pass the same arguments. To pass a method to `map`, write `readings.map(Reading::label)`. Use `value.map::<str>(f)` to supply a generic method’s own type arguments. The receiver supplies the type parameters of the `impl`. See the [invoice line](../examples/invoice/packages/model/src/line.goo) for a public method and [RFC 0057](../rfcs/0057-receiver-methods.md) for a method on an enum.
 
 ### Saving a method
 
@@ -768,7 +767,7 @@ Here `cup` has a short row, `cake` has no stock and `pear` has no row. Each take
 
 In `while`, failure ends the loop. Each iteration starts again at the first test with fresh bindings. The [departures example](../examples/departures.goo) stops at the end of a time window. In [comprehensions](#comprehensions), failure skips a row, as in `[a for row in rows if let [a, b] = row && a < b]`.
 
-Use parentheses around a disjunction or pipeline within a chain. Write `if let [x] = row && (x == 1 || x == 3)` so both comparisons have an `x`. For compatibility, `if let false = a && b` still matches the result of `a && b`. To require that `a` is false and `b` is true, write `if !a && b`. See [RFC 0070](../rfcs/0070-condition-chains.md).
+Use parentheses around a disjunction within a chain. Write `if let [x] = row && (x == 1 || x == 3)` so both comparisons have an `x`. For compatibility, `if let false = a && b` still matches the result of `a && b`. To require that `a` is false and `b` is true, write `if !a && b`. See [RFC 0070](../rfcs/0070-condition-chains.md).
 
 ## Unions and overloads
 
@@ -796,9 +795,36 @@ fn main() {
 
 Every overload of a name must use `multi fn`. The static argument types select one most specific signature, independent of source order. Here the patterns make the two calls unambiguous. Passing a value typed as `Credit` directly to `redeem` would fail because neither overload accepts the whole union. See [RFC 0007](../rfcs/0007-union-dispatch.md) for subset, generic and tie rules.
 
-## Collections and functions as values
+## Uniform calls
 
-`x |> f(a)` calls `f(x, a)` and `x |> f` calls `f(x)`. The left side is evaluated once. For a dot call such as `xs.map(f)`, the compiler looks for a package function first, then a [receiver method](#receiver-methods), a function stored in a field and finally a built-in. Use `Type::method(value, ...)` when a package function has the same name as the method. A plain expression such as `row.map` reads the field if it exists. Otherwise it can [save a receiver method](#saving-a-method).
+Write `sum(items)` or `items.sum()`. A dot passes its left side as the first argument, so both forms use the same receiver and arguments. For example, `values.map(f).sum()` computes `sum(map(values, f))`.
+
+```rust
+struct Cart { prices: [i32] }
+
+impl Cart {
+  fn sum(self) -> i32 { self.prices.sum() }
+}
+
+fn sum_with_fee(cart: Cart) -> i32 { cart.sum() + 2 }
+
+fn main() {
+  let cart = Cart { prices: [2, 3, 5] };
+  let discount = (n: i32) => n - 1;
+  println(sum(cart), cart.sum());
+  println(cart.sum_with_fee().discount(), discount(sum_with_fee(cart)));
+}
+```
+
+1. A [receiver method](#receiver-methods) on the first positional argument takes priority in both forms. The example uses `Cart::sum` for the cart and the built-in `sum` for the list of prices.
+2. Otherwise the compiler looks for a local binding, then a function declared or imported in this file. If `sum_with_fee` lives in `metrics.goo`, write `metrics::sum_with_fee(cart)` or add `use metrics::sum_with_fee;` before using a bare or dot call. Importing a type alone leaves its module’s free functions out of scope. A local `let sum = 0;` shadows the built-in in both spellings. Use a different name such as `total` for the accumulator.
+3. A dot call can also invoke a function stored in a field. Built-ins from the prelude come last. A plain expression such as `row.map` reads a field if one exists. Otherwise it can [save a receiver method](#saving-a-method).
+
+A qualified name fixes the target. If `metrics.goo` defines its own `sum`, use `metrics::sum(cart)` for that function and `Cart::sum(cart)` for the method. An argument error on a selected method stays an error even if a free function could accept the arguments.
+
+Each expression runs once in written order. For a mutable callback, `value.f()` reads `f` after evaluating `value` and `f(value)` reads it first. See [RFC 0083](../rfcs/0083-uniform-calls.md) for more examples and migration guidance.
+
+## Collections and functions as values
 
 ```rust
 fn main() {
@@ -810,8 +836,8 @@ fn main() {
   assert(beat == 2 * intro + ["end"]);
   assert(intro.len() == 2);
   let values = [1, 2, 3, 4]
-    |> filter(n => n % 2 == 0)
-    |> map(step);
+    .filter(n => n % 2 == 0)
+    .map(step);
   let total = values.fold(0, (acc, n) => acc + n);
   let gaps = values.map({
     let largest = values.max().unwrap_or(0);
@@ -1058,7 +1084,7 @@ Generic bodies are checked once and type parameters erase to one value slot on b
 
 Use `::<...>` in expressions when the context leaves a parameter unknown or you want to choose the type explicitly. Write all parameters in declaration order. For example, `Option::<int>::None` and `dict::<str, int>()` work without annotations. A struct constructor such as `Pair::<int> { left: 1, right: 2 }` supplies context to its fields. Types in declarations keep ordinary angle brackets.
 
-`identity::<int>(3)`, `3.identity::<int>()` and `3 |> identity::<int>` make the same typed call. `let f = identity::<int>;` stores a function value. All these uses share the existing body. See the [explicit argument guide](../rfcs/0019-explicit-type-arguments.md) and the [closure example](../examples/closures.goo).
+`identity::<int>(3)` and `3.identity::<int>()` make the same typed call. `let f = identity::<int>;` stores a function value. All these uses share the existing body. See the [explicit argument guide](../rfcs/0019-explicit-type-arguments.md) and the [closure example](../examples/closures.goo).
 
 ## Package tests
 

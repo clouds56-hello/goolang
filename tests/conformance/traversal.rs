@@ -44,7 +44,7 @@ fn arguments_run_once_in_source_order_and_saved_rows_keep_their_values() {
       println("=", empty);
       for _ in zip(read(3), read(0), read(4)) { println("bad"); }
       println("!");
-      let pairs = read(5) |> enumerate(mark(6)) |> zip(read(7));
+      let pairs = read(5).enumerate(mark(6)).zip(read(7));
       println("=", pairs);
       let mut data: bytearray = b"goo";
       let before = data.zip({ data[0] = 71; data });
@@ -96,7 +96,7 @@ fn saved_traversals_use_context_for_list_inputs_and_generic_items() {
   expect(
     r#"
     fn pairs<T, U>(left: [T], right: [U]) -> [(T, U)] {
-      left |> zip(right)
+      left.zip(right)
     }
     fn positions<T>(items: [T]) -> [(i32, T)] { enumerate(items) }
     fn main() {
@@ -104,7 +104,7 @@ fn saved_traversals_use_context_for_list_inputs_and_generic_items() {
       let b: [(i32, bytearray)] = [b"ok"].enumerate();
       let c: [(i32, (Option<str>, int))] = zip([Option::None], [7]).enumerate();
       let d: [(int, str)] | None = zip(list(), ["a"]);
-      let e: [(int, bytearray)] = [1, 2] |> zip([b"x" for i in 0..2]);
+      let e: [(int, bytearray)] = [1, 2].zip([b"x" for i in 0..2]);
       let f: [(int, int)] | [(i32, str)] = enumerate([]);
       assert(f is [(i32, str)]);
       println(a, b, c, d, e);
@@ -127,7 +127,7 @@ fn declarations_local_function_values_and_record_fields_keep_their_calls() {
   expect(
     r#"
     fn main() {
-      println(zip(1, 2), 4 |> zip(3), enumerate(5));
+      println(zip(1, 2), 4.zip(3), enumerate(5));
       for x in zip(7, 8) { println(x); }
       println([x for x in 9.enumerate()]);
     }
@@ -144,10 +144,12 @@ fn declarations_local_function_values_and_record_fields_keep_their_calls() {
       Fields { zip: x => [x], enumerate: () => ["field"] }
     }
     fn main() {
-      let zip = (n: i32) => [n + 1];
-      let enumerate = (x: str) => x + "!";
-      println(zip(1), "local" |> enumerate);
-      for n in zip(2) { println(n); }
+      {
+        let zip = (n: i32) => [n + 1];
+        let enumerate = (x: str) => x + "!";
+        println(zip(1), "local".enumerate());
+        for n in zip(2) { println(n); }
+      };
       println("=", fields().zip(7), fields().enumerate());
       for v in fields().zip(9) { println("=", v); }
       println([1].zip("x"));
@@ -257,7 +259,7 @@ fn direct_callbacks_preserve_evaluation_order_and_stop_on_the_decisive_item() {
       println(input(3).reversed().get(mark(2)));
       println(input(3).reversed()[mark(0)]);
       println(input(4).reversed().all(predicate()));
-      println(input(4).reversed() |> any(predicate()));
+      println(input(4).reversed().any(predicate()));
       println(input(0).reversed().any(predicate()));
       println(fold(input(3).reversed(), mark(5), step()));
       println(input(4).reversed().filter(predicate()));
@@ -291,9 +293,12 @@ fn direct_queries_honor_method_and_function_resolution() {
       Actions { get: () => "ok", len: n => n + 1, any: n => n == 5, fold: () => 8 }
     }
     fn main() {
-      let filter = (s: str) => s + "!";
+      let local_filter = {
+        let filter = (s: str) => s + "!";
+        filter("go")
+      };
       println(make().get(), make().len(9), make().any(5), make().fold());
-      println(filter("go"), 4 |> sum, zip("ab").get(1));
+      println(local_filter, 4.sum(), zip("ab").get(1));
       println(zip("ab").map(r => r.0), [2, 1].reversed().filter(x => x > 0));
     }
     fn sum(n: i32) -> i32 { n * 3 }

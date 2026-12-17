@@ -48,7 +48,7 @@ Option::Some(3)
 | `find_map(xs, project)` | `(T) => Option<U>` | `Option<U>` | First `Some` |
 | `filter_map(xs, project)` | `(T) => Option<U>` | `[U]` | End of input |
 
-- Use ordinary functions, pipes or methods. Iteration order and element types match a `for` loop. A dictionary supplies keys. Use `items()` for key and value pairs. A string supplies Unicode scalars as strings. Binary inputs supply octets as `i32` values.
+- Use ordinary functions or methods. Iteration order and element types match a `for` loop. A dictionary supplies keys. Use `items()` for key and value pairs. A string supplies Unicode scalars as strings. Binary inputs supply octets as `i32` values.
 - Evaluate the input, then the expression producing the callback, once each. Do this even for an empty input. Invoke the callback once per visited item, in order. A direct traversal can stop without producing or saving later rows. A saved list or a call such as `map` has already completed its own effects before a search begins.
 - A search with no match returns `Option::None`. `position` counts from zero in the current traversal. Slicing, reversing and dropping rows change those positions. An existing enumeration keeps its own labels.
 - An optional projection tests the variant. It keeps `Some(false)`, `Some(0)` and `Some(None)`. It removes exactly one option layer when writing a list. Returning a `Result` directly is an error. Call `ok()` to explicitly discard an error.

@@ -1,7 +1,7 @@
 pub fn places(x: float, n: i32) -> float { x.round(n) }
 pub fn whole(x: float) -> int { round(x) }
 pub fn nearest(x: float) -> int { round(x, None) }
-pub fn coarse(x: int, n: i32) -> int { x |> round(n) }
+pub fn coarse(x: int, n: i32) -> int { x.round(n) }
 pub fn tens(x: i32) -> int { round(x, -1) }
 pub fn huge(x: float, positive: bool) -> float {
   let k = 1n << 100;

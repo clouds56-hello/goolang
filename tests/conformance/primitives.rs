@@ -87,7 +87,7 @@ fn byte_sequences_are_distinct_from_unicode_strings() {
       let text = "海🦀\x00";
       println(text.len(), text.encode().len(), text.encode().decode() == text);
       println(b"ab" * 2 + 2n * b"!", bytes(2), bytes(), bytes(raw) == raw);
-      println(raw.get(-1) |> show, raw.get(2) |> show, raw.get(6) |> show);
+      println(raw.get(-1).show(), raw.get(2).show(), raw.get(6).show());
       println("a" * 3, 2 * "π", "foo" < "goo", b"'" , b"\\");
     }
     fn show(value: Option<i32>) -> i32 {

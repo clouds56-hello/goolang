@@ -50,7 +50,7 @@ The result is `true` if any candidate matches the selected prefix or suffix. The
 
 ### Evaluation
 
-Evaluate the receiver, the pattern expression and then each supplied bound once in source order. Evaluate every field of a tuple expression before testing a candidate. An empty tuple still evaluates its receiver and bounds. An early exit in an argument takes effect before the method checks the octet or starts matching. Use the same rules for method, direct and piped calls. A visible user declaration continues to take precedence.
+Evaluate the receiver, the pattern expression and then each supplied bound once in source order. Evaluate every field of a tuple expression before testing a candidate. An empty tuple still evaluates its receiver and bounds. An early exit in an argument takes effect before the method checks the octet or starts matching. Use the same rules for method and direct calls. A visible user declaration continues to take precedence.
 
 ## Alternatives and costs
 

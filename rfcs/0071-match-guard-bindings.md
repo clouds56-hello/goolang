@@ -39,7 +39,7 @@ The guarded arm reads the price once. The second arm handles both a missing pric
 
 ## Rules
 
-- In `match`, an arm can have a guard of the form `pattern if let pattern = input => body`. Join boolean operands and conditional bindings with `&&` as in [RFC 0070](0070-condition-chains.md). Use parentheses around a disjunction or pipeline inside a chain.
+- In `match`, an arm can have a guard of the form `pattern if let pattern = input => body`. Join boolean operands and conditional bindings with `&&` as in [RFC 0070](0070-condition-chains.md). Use parentheses around a disjunction inside a chain.
 - Match the subject against the arm pattern first. Evaluate the guard only after the pattern succeeds. The guard can use the names of the selected pattern alternative. Each successful test supplies bindings for the remaining tests and the arm body. Each conditional pattern must be able to fail.
 - A failed test skips the remaining guard operands and the body. Continue with the next arm on the original subject. Keep effects on outer variables. Drop the arm's local bindings. A later arm can reuse the same names. A later binding inside a guard may also shadow an earlier name.
 - Overlapping alternatives follow [RFC 0027](0027-pattern-alternatives.md). Select the first successful alternative once. Run at most one guard for this arm, even when another alternative could have supplied different values.

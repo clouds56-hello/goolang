@@ -48,7 +48,7 @@ fn methods_supply_callback_context_including_for_empty_inputs() {
 }
 
 #[test]
-fn bound_receivers_run_at_selection_and_pipes_keep_source_order() {
+fn bound_receivers_run_at_selection_and_arguments_keep_source_order() {
   expect(
     r#"
     struct Shift { factor: i32 }
@@ -65,12 +65,14 @@ fn bound_receivers_run_at_selection_and_pipes_keep_source_order() {
       let saved = shift(2).add;
       println(saved(4, 6), saved(3, 4));
       println(shift(7).add(3));
-      println(note(1) |> shift(2).add(note(3)));
+      let input = note(1);
+      println(shift(2).add(input, note(3)));
       let f = shift(4).constant;
       println(f(), f());
       let make = shift(5).factory;
       println(make()(8), make()(9));
-      println(note(3) |> shift(4).with::<i32>);
+      let first = note(3);
+      println(shift(4).with::<i32>(first));
       println(shift(8).decorate());
       let callback = shift(3).with::<bytearray>;
       println(callback(b"goo"));
@@ -91,7 +93,7 @@ fn plain_fields_package_functions_and_methods_have_distinct_roles() {
       let w = Word { score: x => x + 30, value: 4 };
       let score = w.score;
       let double = w.double;
-      println(w.score(2), score(2), w.double(2), double(2), Word::double(w, 2));
+      println(w.score(2), score(2), w.double(2), double(2), Word::double(w, 2), main::double(w, 2));
       let other = w.score::<str>;
       println(other("a"), w.score::<bool>(false));
       let choose = w.select::<i32>;
@@ -109,6 +111,6 @@ fn plain_fields_package_functions_and_methods_have_distinct_roles() {
     }
     fn double(w: Word, n: i32) -> i32 { w.value + n }
     "#,
-    "4 32 6 8 8\n4 4\n4 5\n4 3\n",
+    "4 32 8 8 8 6\n4 4\n4 5\n4 3\n",
   );
 }

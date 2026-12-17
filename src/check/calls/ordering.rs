@@ -8,7 +8,6 @@ impl Builder<'_, '_> {
   pub(super) fn ordering_call(
     &mut self,
     name: &Ident,
-    method: bool,
     prefix: Option<&Expr>,
     args: &[Expr],
     expected: Option<&Ty>,
@@ -31,9 +30,8 @@ impl Builder<'_, '_> {
       let hint = context::iterable_element(expected, selection.is_some());
       self.input(first, hint)?
     };
-    if method
-      && let Input::Value(base) = &input
-      && let Some(result) = self.member_call(base, first, name, args, expected, span)?
+    if let Input::Value(base) = &input
+      && let Some(result) = self.member_call(base, prefix, name, args, expected, span)?
     {
       return Ok(result);
     }
