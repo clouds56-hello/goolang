@@ -51,6 +51,8 @@ Requiring an annotation everywhere keeps the checker simpler. It also makes the 
 
 ## Compatibility
 
+[RFC 0102](0102-shared-parameter-types.md) answers the question about identical parameter types below. It lets several declarations supply the same fixed type for a written argument. Inference from other supplied arguments still requires a single declaration.
+
 This extends calls that lacked sufficient evidence. It adds no syntax, runtime dispatch, package visibility or binary format. Existing explicit annotations, overloads and stored values keep their meanings.
 
 ## Verification

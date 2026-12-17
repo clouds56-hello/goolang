@@ -6582,3 +6582,120 @@ fn binary_context_only_projects_the_result_of_a_selected_builtin() {
   check(&source(r#"split::<bytearray>(b"ab")[0]"#));
   check(&source(r#"b"ab".partition::<bytearray>().1"#));
 }
+
+#[test]
+fn shared_parameters_require_a_fixed_type_in_every_candidate() {
+  let empty = "cannot infer the element type of an empty list";
+  let callback = "cannot infer the type of `n`";
+  for (declarations, call, message) in [
+    (
+      "multi fn f(k: i32, x: [int]) {} multi fn f(k: bool, x: [str]) {}",
+      "f(1, []);",
+      empty,
+    ),
+    (
+      "multi fn f<T>(k: T, x: [T]) {} multi fn f<T>(k: (T, T), x: [T]) {}",
+      "1.f([]);",
+      empty,
+    ),
+    (
+      "multi fn f(k: i32, x: [int]) {} multi fn f<T>(k: T, x: [T]) {}",
+      "f(1, []);",
+      empty,
+    ),
+    (
+      "multi fn f<T>(x: [T], y: T, k: bool) {} multi fn f<T>(x: [T], y: T, k: str) {}",
+      "f([], 1, true);",
+      empty,
+    ),
+    (
+      "multi fn f<T>(k: i32, x: [T]) -> T { x[0] } multi fn f<T>(k: bool, x: [T]) -> T { x[0] }",
+      "let n: int = f(1, []);",
+      empty,
+    ),
+    (
+      "multi fn f(k: i32, x: (int) => int) {} multi fn f(k: bool, x: (i32) => int) {}",
+      "f(1, n => 1n);",
+      callback,
+    ),
+    (
+      "multi fn f(k: i32, x: (int) => int) {} multi fn f(k: bool, x: (int) => str) {}",
+      "1.f(n => 1n);",
+      callback,
+    ),
+    (
+      "multi fn f(k: i32, x: [int] | [str]) {} multi fn f(k: bool, x: [int] | [str]) {}",
+      "f(1, []);",
+      empty,
+    ),
+    (
+      "struct A {} struct B {}
+      multi fn f(k: i32, x: [A]) {} multi fn f(k: bool, x: [B]) {}",
+      "f(x: [], k: 1);",
+      empty,
+    ),
+    (
+      "struct Node {} impl Node {
+        multi fn f(self, k: i32, x: [int]) {} multi fn f(self, k: bool, x: [str]) {}
+      }
+      fn f(n: Node, k: i32, x: [int]) {}",
+      "f(Node {}, 1, []);",
+      empty,
+    ),
+    (
+      "multi fn f(k: i32, x: [int]) {} multi fn f(x: [int], k: i32) {}",
+      "f(x: [], k: 1);",
+      "ambiguous call to `f` for ([int], i32)",
+    ),
+    (
+      "multi fn f(k: i32 | str, x: [int]) {} multi fn f(k: bool | i32, x: [int]) {}",
+      "f(1, []);",
+      "ambiguous call to `f` for (i32, [int])",
+    ),
+    (
+      "multi fn f(k: i32, x: [int]) {} multi fn f(k: bool, x: [int]) {}",
+      r#"f("key", []);"#,
+      "no matching overload of `f` for (str, [int])",
+    ),
+    (
+      "multi fn f(k: i32, x: bytearray) {} multi fn f(k: bool, x: bytearray) {}",
+      r#"let raw = b"x"; f(1, raw);"#,
+      "no matching overload of `f` for (i32, bytes)",
+    ),
+    (
+      "multi fn f(k: i32, x: int) {} multi fn f(k: bool, x: int) {}",
+      "let n = 1; f(1, n);",
+      "no matching overload of `f` for (i32, i32)",
+    ),
+    (
+      "multi fn f(k: i32, x: (int) => int) {} multi fn f(k: bool, x: (int) => int) {}",
+      "f(1, n => true);",
+      "expected int, found bool",
+    ),
+  ] {
+    let pkg = Package::single(format!("{declarations} fn main() {{ {call} }}"));
+    let err = pkg.check().unwrap_err();
+    assert_eq!(err.message, message, "{call}\n{}", pkg.render(&err));
+  }
+}
+
+#[test]
+fn shared_parameters_bound_type_evidence_across_all_arguments() {
+  let body = "let _ = 1; ".repeat(10000);
+  let arg = format!("{{ {body} 1 }}");
+  let source = |args: &str| {
+    format!(
+      "multi fn debit(tag: bool, a: i32, b: i32, entries: [int]) {{}}
+      multi fn debit(tag: str, a: i32, b: i32, entries: [int]) {{}}
+      fn main() {{ debit({args}); }}"
+    )
+  };
+  let pkg = Package::single(source(&format!("true, {arg}, {arg}, []")));
+  let err = pkg.check().unwrap_err();
+  assert!(
+    err.message.contains("cannot infer the element type"),
+    "{err}"
+  );
+  check(&source(&format!("true, {arg}, {arg}, list::<int>()")));
+  check(&source(&format!("true, entries: [], a: {arg}, b: {arg}")));
+}

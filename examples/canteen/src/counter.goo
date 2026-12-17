@@ -1,0 +1,25 @@
+struct Basket { prices: [int] }
+
+impl Basket {
+  multi fn sum(self) -> int {
+    self.prices.sum()
+  }
+
+  multi fn sum(self, extras: [int], discount: int) -> int {
+    self.sum() + extras.sum() - discount
+  }
+
+  multi fn sum(self, extras: [int], code: str) -> int {
+    let discount = if code == "SAVE" { 3n } else { 0n };
+    self.sum(extras, discount)
+  }
+}
+
+#[test]
+fn the_two_discounts_use_the_same_extras() {
+  let order = Basket { prices: [6, 7] };
+  assert(order.sum([], "SAVE") == 10n);
+  assert(sum(order, [2], 3n) == 12n);
+  assert(order.sum([2], "SAVE") == 12n);
+  assert(order.sum([], "UNKNOWN") == order.sum());
+}

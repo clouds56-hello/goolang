@@ -49,6 +49,8 @@ Requiring `.tobytes()` works but allocates a temporary proportional to the view 
 
 ## Compatibility
 
+[RFC 0102](0102-shared-parameter-types.md) allows a shared `bytearray` parameter type to reach literal operands when several candidate signatures agree on it.
+
 Keep all existing syntax, host signatures, GC rules and module visibility. Preserve ordinary arithmetic, list and text operations, and the meaning of explicit constructors. The rules extend literal context to expressions that previously needed a conversion. Rust consumers that match every `ir::Op` variant must handle `ConcatView`. It takes a byte string or byte array first and a view second.
 
 ## Verification

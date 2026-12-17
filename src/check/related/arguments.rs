@@ -279,3 +279,95 @@ impl Preview<'_, '_, '_> {
     Some(())
   }
 }
+
+// An independently matching argument keeps its existing widths. For
+// example, 2147483647 + 1 + 0n already yields int. A new int hint would
+// widen the first addition and change its value.
+pub(in crate::check) struct SharedHints {
+  remaining: usize,
+}
+
+impl Default for SharedHints {
+  fn default() -> Self {
+    Self {
+      remaining: EVIDENCE_LIMIT,
+    }
+  }
+}
+
+impl SharedHints {
+  pub(in crate::check) fn needs(
+    &mut self,
+    builder: &Builder<'_, '_>,
+    arg: &Expr,
+    expected: &Ty,
+  ) -> bool {
+    let mut preview = Preview::new(builder);
+    preview.remaining = self.remaining;
+    let result = preview.shared_input(arg, expected);
+    self.remaining = preview.remaining;
+    result.unwrap_or(false)
+  }
+}
+
+impl Preview<'_, '_, '_> {
+  fn shared_input(&mut self, arg: &Expr, expected: &Ty) -> Option<bool> {
+    let scope = Scope::new();
+    let fits = |ty: &Ty| {
+      ty == expected || matches!(expected, Ty::Union(ts) if crate::types::fits_union(ty, ts))
+    };
+    self.first_only = true;
+    let actual = self.receiver_in(arg, Some(&scope))?;
+    if fits(&actual) || !Self::compatible(&actual, expected) {
+      return Some(false);
+    }
+    // Ordinary peer inference can fill a missing component after all.
+    // Preserve that narrower result until the selected call widens it.
+    if incomplete(&actual) {
+      self.first_only = false;
+      let merged = if Self::needs_callback(&actual, expected) {
+        self.expr(arg, Some(&scope))
+      } else {
+        self.receiver_in(arg, Some(&scope))
+      };
+      if merged.as_ref().is_some_and(fits) {
+        return Some(false);
+      }
+    }
+    Some(self.remaining > 0)
+  }
+
+  // The ordinary peer pass can infer data in an annotated lambda's
+  // body. It cannot infer an earlier lambda parameter from a later
+  // lambda, or a missing function type from a later lambda's signature.
+  fn needs_callback(actual: &Ty, expected: &Ty) -> bool {
+    fn contains_callback(ty: &Ty) -> bool {
+      matches!(ty, Ty::Function(..)) || ty.parts().any(contains_callback)
+    }
+    if actual == &Ty::Never {
+      return contains_callback(expected);
+    }
+    if let Ty::Function(inputs, _) = actual
+      && inputs.iter().any(incomplete)
+    {
+      return true;
+    }
+    if let Ty::Union(types) = expected {
+      return types.iter().any(|ty| Self::needs_callback(actual, ty));
+    }
+    actual
+      .parts()
+      .zip(expected.parts())
+      .any(|(a, b)| Self::needs_callback(a, b))
+  }
+
+  // A missing component can accept a type. The two literal defaults
+  // can change only when the ordinary checker sees the actual literal.
+  fn compatible(actual: &Ty, expected: &Ty) -> bool {
+    match (actual, expected) {
+      (Ty::Never, _) | (Ty::I32, Ty::Int) | (Ty::Bytes, Ty::ByteArray) => true,
+      (_, Ty::Union(ts)) => actual == expected || ts.iter().any(|ty| Self::compatible(actual, ty)),
+      _ => crate::types::match_parts(actual, expected, Self::compatible),
+    }
+  }
+}

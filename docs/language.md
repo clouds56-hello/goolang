@@ -984,6 +984,31 @@ fn main() {
 
 Every overload of a name must use `multi fn`. The static argument types select one most specific signature, independent of source order. Here the patterns make the two calls unambiguous. Passing a value typed as `Credit` directly to `redeem` would fail because neither overload accepts the whole union. See [RFC 0007](../rfcs/0007-union-dispatch.md) for subset, generic and tie rules.
 
+### Shared parameter types
+
+If all the overloads that accept the argument count and labels agree on one parameter's type, it can help type a literal or callback in that position.
+
+```rust
+multi fn total(price: int, extras: [int]) -> int {
+  price + extras.sum()
+}
+
+multi fn total(prices: [int], extras: [int]) -> int {
+  prices.sum() + extras.sum()
+}
+
+fn main() {
+  let lunch = [5n, 7];
+  println(total(12n, []), lunch.total([3]));
+}
+```
+
+Both overloads take `[int]` for `extras`. That gives `[]` an element type and lets `3` use `int`. The program prints `12 15`. The first arguments have different types, so the first price uses `12n` to specify `int`.
+
+The same rule works for a callback when the overloads agree on its whole signature. With named arguments, the compiler compares the type for the written label in each declaration. A type argument can come from a known receiver or an explicit `::<...>`. A parameter left open in even one declaration supplies no shared type.
+
+If the overloads take `[int]` and `[str]` instead, use `list::<int>()` to disambiguate an empty list. An already typed argument keeps its own arithmetic widths. Stored values retain their types too. Try the [canteen package](../examples/canteen/src/main.goo) and see [RFC 0102](../rfcs/0102-shared-parameter-types.md).
+
 ## Uniform calls
 
 Write `sum(items)` or `items.sum()`. A dot passes its left side as the first argument, so both forms use the same receiver and arguments. For example, `values.map(f).sum()` computes `sum(map(values, f))`.

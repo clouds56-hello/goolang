@@ -110,6 +110,11 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "canteen",
+    "Lunch 12\nWith a voucher 9\nWith tea 15\nPickup 12 Delivered 14\n",
+  );
+  both(
+    &root,
     "kiosk.goo",
     "EAST COUNTER\n- 07 TEA -> + 07 TEA\n- 08 SOUP\n",
   );
@@ -599,6 +604,7 @@ fn library_and_rfc_tests() {
   for (package, count) in [
     ("batches.goo", 2),
     ("bookings.goo", 2),
+    ("canteen", 3),
     ("caret.goo", 2),
     ("collections.goo", 2),
     ("columns.goo", 2),
@@ -712,6 +718,7 @@ fn readme_and_language_guide_examples() {
     "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",
     "tea 15\ncup unavailable\ncake unavailable\npear unavailable\n",
     "7 10\n",
+    "12 15\n",
     "10 10\n11 11\n",
     "12 true\n",
     "[\"C\", \"D\", \"E\", \"F\"]\nKeys ABCD Keys ABCD!\n",

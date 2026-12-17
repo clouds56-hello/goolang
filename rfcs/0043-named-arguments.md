@@ -63,6 +63,8 @@ Using `name = value` would resemble assignment. A colon follows the field syntax
 
 ## Compatibility
 
+[RFC 0102](0102-shared-parameter-types.md) extends the multiple-candidate rule. Several declarations can supply the same fixed parameter type after aligning each label to its slot. They still compete using the actual argument types.
+
 Existing positional calls keep their meaning and binary layout. Renaming a parameter can affect callers that spell its name, so names in a public function are part of its source interface. Changing the local alias used to import a function leaves its parameter names alone. [RFC 0044](0044-default-parameters.md) extends these rules to allow omitted arguments on declarations with defaults.
 
 ## Verification

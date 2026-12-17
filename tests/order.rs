@@ -2276,3 +2276,122 @@ fn binary_context_matches_explicit_arrays_in_both_call_forms_and_file_orders() {
     }
   }
 }
+
+#[test]
+fn shared_parameters_preserve_method_and_function_artifacts_across_files() {
+  let build = |style: &str, explicit: bool, reverse: bool| {
+    let empty = if explicit { "list::<int>()" } else { "[]" };
+    let extras = if explicit { "[3n, 5n]" } else { "[3, 5]" };
+    let lambda = if explicit {
+      "(n: int) => n + 2n"
+    } else {
+      "n => n + 2"
+    };
+    let sum = |extra: &str, code: &str| match style {
+      "dot" => format!("cart.sum({extra}, {code})"),
+      "qualified" => format!("Cart::sum(cart, {extra}, {code})"),
+      _ => format!("sum(cart, {extra}, {code})"),
+    };
+    let first = sum(empty, "true");
+    let second = sum(extras, r#""tea""#);
+    let mut pkg = Package::single(format!(
+      r#"
+      use prices::{{Cart, change, sum}};
+      fn main() {{ println(bill()); }}
+      #[test] fn charges() {{ assert(bill() == (7n, 15n, 9n)); }}
+      fn bill() -> (int, int, int) {{
+        let cart = Cart {{ price: 7 }};
+        ({first}, {second}, change(apply: {lambda}, code: "tea"))
+      }}
+      "#
+    ));
+    let mut methods = [
+      "multi fn sum(self, items: [int], key: bool) -> int { items.fold(self.price, (x, y) => x + y) }",
+      "multi fn sum(self, items: [int], key: str) -> int { items.fold(self.price, (x, y) => x + y) }",
+    ];
+    let mut functions = [
+      "multi fn change(code: bool, apply: (int) => int) -> int { apply(0n) }",
+      "multi fn change(apply: (int) => int, code: str) -> int { apply(7n) }",
+    ];
+    if reverse {
+      methods.reverse();
+      functions.reverse();
+    }
+    let members = methods.join("\n");
+    let functions = functions.join("\n");
+    pkg.sources.push(Source {
+      path: "prices.goo".into(),
+      text: format!(
+        r#"
+        struct Cart {{ price: int }}
+        impl Cart {{ {members} }}
+        fn sum(cart: Cart, rows: [str], key: bool) -> int {{ 0n }}
+        {functions}
+        "#
+      ),
+    });
+    if reverse {
+      pkg.sources.push(Source {
+        path: "unused.goo".into(),
+        text: r#"
+          struct Cart { sum: ([str], str) => str }
+          fn sum(rows: [str]) -> str { "unused" }
+          impl Cart {
+            fn change(self, f: (bool) => int) -> int { f(false) }
+          }
+        "#
+        .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build("qualified", true, false), &["charges"]);
+  for style in ["ordinary", "dot", "qualified"] {
+    for explicit in [true, false] {
+      let mut pkg = build(style, explicit, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, file) in artifacts(&pkg, &["charges"]).iter().enumerate() {
+          assert!(
+            file == &expected[i],
+            "artifact {i}, {style}, explicit {explicit}"
+          );
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn shared_parameters_keep_typed_matches_and_union_injection_in_place() {
+  let build = |other: &str| {
+    Package::single(format!(
+      r#"
+      type Maybe = Option<int> | None;
+      type Rates = [(int) => [int]];
+
+      multi fn quote(k: i32, tax: Maybe, rates: Rates) -> [int] {{ rates[0](3n) }}
+      multi fn quote(k: str, {other}) -> [int] {{ [] }}
+      fn run(flag: bool) -> [int] {{
+        quote(
+          7,
+          if flag {{ Option::None }} else {{ Option::Some(2147483647 + 1 + 0n) }},
+          [(n: int) => match flag {{
+            true => [],
+            false => [2147483647 + 1 + 0n, n],
+          }}],
+        )
+      }}
+      fn main() {{ println(run(false)); }}
+      #[test] fn first() {{ assert(run(true).len() == 0); }}
+      "#
+    ))
+  };
+  let independent = artifacts(&build("tax: bool, rates: str"), &["first"]);
+  for (i, file) in artifacts(&build("tax: Maybe, rates: Rates"), &["first"])
+    .iter()
+    .enumerate()
+  {
+    assert!(file == &independent[i], "artifact {i}");
+  }
+}

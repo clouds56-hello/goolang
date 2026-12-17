@@ -1,0 +1,26 @@
+use counter::Basket;
+use mod checkout::delivery;
+
+fn main() {
+  let lunch = Basket { prices: [5, 7] };
+  println("Lunch", lunch.sum());
+  println("With a voucher", sum(lunch, [], "SAVE"));
+  println("With tea", lunch.sum([3], 0n));
+  {
+    use checkout::delivery::sum;
+    println("Pickup", sum(lunch), "Delivered", delivery::sum(lunch));
+  }
+}
+
+#[test]
+fn the_receiver_selects_the_counter_price() {
+  let meal = Basket { prices: [8, 3] };
+  {
+    use checkout::delivery::sum;
+    assert(sum(meal) == 11n);
+    assert(meal.sum() == 11n);
+    assert(delivery::sum(meal) == 13n);
+    assert(meal.prices.sum() == 13n);
+  }
+  assert(meal.prices.sum() == 11n);
+}

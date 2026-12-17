@@ -48,6 +48,8 @@ Inferring `bytearray` solely from `mut` would silently change existing programs 
 
 ## Compatibility
 
+[RFC 0102](0102-shared-parameter-types.md) also lets several overloads supply `bytearray` when they agree on the type of the written argument. Disagreement between `bytes` and `bytearray` keeps the default.
+
 [RFC 0100](0100-iterable-join.md) applies array context to a literal separator. [RFC 0101](0101-binary-result-context.md) extends the rule to binary transformations, splits, partitions and slices.
 
 [RFC 0096](0096-append-context.md) lets the prelude operations `append` and `with_byte` supply array context to a byte literal.

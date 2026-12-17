@@ -14,7 +14,7 @@ mod outcomes;
 mod peers;
 mod scopes;
 
-pub(super) use arguments::ArgumentHints;
+pub(super) use arguments::{ArgumentHints, SharedHints};
 pub(super) use peers::{missing, shared_tuple};
 
 const EVIDENCE_LIMIT: usize = 65_536;
@@ -65,6 +65,7 @@ pub(super) struct Preview<'b, 'p, 'a> {
   builder: &'b Builder<'p, 'a>,
   remaining: usize,
   checking_receiver: bool,
+  first_only: bool,
   // Octets and binary chunks can have more than one concrete type.
   // Keep the contextual default separate from independent evidence.
   default_result: Option<&'b Ty>,
@@ -166,6 +167,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       builder,
       remaining: EVIDENCE_LIMIT,
       checking_receiver: false,
+      first_only: false,
       default_result: None,
       shared: false,
     }
@@ -339,6 +341,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       };
       self.remaining = self.remaining.checked_sub(1)?;
       ty = preview(self, next)?;
+    }
+    // For a shared parameter inspect the first reachable value before
+    // merging peers. A later lambda can have typed parameters while
+    // the first one still needs the declared callback signature.
+    if self.first_only {
+      return Some((ty, false));
     }
     if !incomplete(&ty) {
       if self.default_result == Some(&Ty::ByteArray) && ty == Ty::Bytes {

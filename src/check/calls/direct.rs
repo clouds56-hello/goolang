@@ -105,6 +105,29 @@ impl<'a> Layout<'a> {
     }
   }
 
+  // Each written argument has one entry in every compatible layout.
+  // Resolve only bindings already known before argument inference. Slot
+  // numbers of unbound parameters in different signatures are unrelated.
+  fn fixed(&self, source: usize, initial: &Substitution, span: Span) -> Option<Cow<'_, Ty>> {
+    let ty = &self.formal[source];
+    if !ty.has_param() {
+      return Some(Cow::Borrowed(ty));
+    }
+    let resolved = substitute(ty, initial, span).ok()??;
+    related::usable_hint(&resolved).then_some(Cow::Owned(resolved))
+  }
+
+  fn shared<'s>(
+    layouts: &'s [Self],
+    source: usize,
+    initial: &Substitution,
+    span: Span,
+  ) -> Option<Cow<'s, Ty>> {
+    let mut types = layouts.iter().map(|l| l.fixed(source, initial, span));
+    let first = types.next()??;
+    types.all(|ty| ty.as_ref() == Some(&first)).then_some(first)
+  }
+
   fn slot(&self, source: usize) -> usize {
     self.slots.get(source).copied().unwrap_or(source)
   }
@@ -174,17 +197,16 @@ impl Builder<'_, '_> {
       )));
     }
     inputs.extend(named.iter().map(|(_, value)| value));
-    let hint = if let [layout] = candidates.as_slice() {
+    let values = if let [layout] = candidates.as_slice() {
       if targets.infer {
         for (slot, ty) in context::result_bindings(layout.result, expected) {
           targets.initial.entry(slot).or_insert(ty);
         }
       }
-      Some(layout)
+      self.arguments(&inputs, args.first, layout, &targets.initial, targets.infer)?
     } else {
-      None
+      self.overloaded_arguments(&inputs, args.first, &candidates, &targets.initial)?
     };
-    let values = self.arguments(&inputs, args.first, hint, &targets.initial, targets.infer)?;
     self.finish_call(name, &targets, candidates, values, implicit, span)
   }
 
@@ -303,30 +325,54 @@ impl Builder<'_, '_> {
     Ok(self.value(selected.result.clone(), Op::Call(id, regs)))
   }
 
+  fn overloaded_arguments(
+    &mut self,
+    inputs: &[&Expr],
+    mut first: Option<Value>,
+    layouts: &[Layout<'_>],
+    initial: &Substitution,
+  ) -> Result<Vec<Value>> {
+    let mut hints = related::SharedHints::default();
+    let mut values = Vec::with_capacity(inputs.len());
+    for (source, arg) in inputs.iter().enumerate() {
+      let value = if let Some(value) = first.take() {
+        value
+      } else if let Some(ty) = Layout::shared(layouts, source, initial, arg.span)
+        && let Some(expected) = context::literal(&arg.value, Some(&ty))
+        && hints.needs(self, arg, expected)
+      {
+        // Keep the argument's own static type for overload selection.
+        // Only the selected signature can inject a union in finish_call.
+        self.lower_expr(arg, Hint::Value(Some(expected)), false)?
+      } else {
+        self.expr(arg, None)?
+      };
+      values.push(value);
+    }
+    Ok(values)
+  }
+
   fn arguments(
     &mut self,
     inputs: &[&Expr],
     mut first: Option<Value>,
-    hint: Option<&Layout<'_>>,
+    layout: &Layout<'_>,
     initial: &Substitution,
     infer_args: bool,
   ) -> Result<Vec<Value>> {
     let mut bound = initial.clone();
-    let mut pending = hint
-      .filter(|layout| {
-        infer_args
-          && (inputs.len() > 1 || layout.formal.first().is_some_and(related::shared_tuple))
-          && layout.formal.iter().any(Ty::has_param)
-      })
-      .map(|layout| related::ArgumentHints::new(inputs, &layout.formal, &layout.slots));
+    let mut pending = (infer_args
+      && (inputs.len() > 1 || layout.formal.first().is_some_and(related::shared_tuple))
+      && layout.formal.iter().any(Ty::has_param))
+    .then(|| related::ArgumentHints::new(inputs, &layout.formal, &layout.slots));
     // Lower exactly once in source order. A guard that returns from the
     // caller can narrow names seen by subsequent arguments, never earlier ones.
     let mut values = Vec::with_capacity(inputs.len());
     for (source, arg) in inputs.iter().enumerate() {
-      let formal = hint.map(|layout| &layout.formal[source]);
+      let formal = &layout.formal[source];
       let shape = if let Some(hints) = &mut pending
         && first.is_none()
-        && formal.is_some_and(Ty::has_param)
+        && formal.has_param()
       {
         hints.before(self, source, &mut bound)
       } else {
@@ -347,16 +393,13 @@ impl Builder<'_, '_> {
   fn argument(
     &mut self,
     arg: &Expr,
-    formal: Option<&Ty>,
+    formal: &Ty,
     bound: &mut Substitution,
     infer_args: bool,
     evaluated: Option<Value>,
     shape: Option<&Ty>,
   ) -> Result<Value> {
-    let ty = formal
-      .map(|t| substitute(t, bound, arg.span))
-      .transpose()?
-      .flatten();
+    let ty = substitute(formal, bound, arg.span)?;
     // Substitute each position independently. One unknown parameter or
     // result must not discard information about the rest of the signature.
     // Looking for a method can evaluate an argument before choosing
@@ -368,7 +411,7 @@ impl Builder<'_, '_> {
     {
       self.expr_at(arg, Hint::Shape(shape), false)?
     } else if ty.is_none()
-      && let Some(Ty::Function(inputs, result)) = formal
+      && let Ty::Function(inputs, result) = formal
     {
       let mut inputs = inputs
         .iter()
@@ -380,11 +423,8 @@ impl Builder<'_, '_> {
     } else {
       self.expr(arg, ty.as_ref())?
     };
-    if infer_args
-      && value.ty != Ty::Never
-      && let Some(t) = formal
-    {
-      infer(t, &value.ty, bound);
+    if infer_args && value.ty != Ty::Never {
+      infer(formal, &value.ty, bound);
     }
     Ok(value)
   }

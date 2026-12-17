@@ -1,6 +1,6 @@
 # RFC 0102 · Shared parameter types in overloaded calls
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Overload selection](0007-union-dispatch.md), [Byte literals](0014-contextual-byte-literals.md), [Named arguments](0043-named-arguments.md), [Default parameters](0044-default-parameters.md), [Callback context](0046-callback-context.md), [Result context](0049-result-context.md), [Uniform calls](0083-uniform-calls.md), [Argument context](0099-argument-context.md)
 
@@ -50,7 +50,7 @@ If one overload needs `[int]` and another needs `[str]`, `[]` still needs an ele
 - For each argument independently, apply aliases, known owner arguments and explicit type arguments. Use a shared type only if every remaining signature gives this expression exactly the same fully determined type. An unbound parameter in any candidate, even one with the same spelling or index, prevents agreement. An enclosing function's own type parameter is already fixed in its body.
 - A shared type can supply missing components, including empty collections, generic constructors and callback signatures. It can also provide the type of a literal whose usual default would fail, including `int` for an integer or `bytearray` for binary data. Use the usual rules for a unique union member. Keep a complete, independently matching argument and its arithmetic widths intact.
 - Do not use a different argument's apparent type to remove candidates when computing this context. Competing declarations cannot use the expected result to settle a tie. After checking all inputs, use the existing applicability, specificity, omitted-default and ambiguity rules. Independently typed values retain their types.
-- Use bounded, read-only type evidence. An inconclusive preview leaves the expression to ordinary checking. Avoid speculative lowering. Evaluate each supplied argument once in source order, followed by the selected declaration's defaults in parameter order. Keep guard narrowing, captures, early exits and `?` in their original positions.
+- Use a bounded, read-only preview that shares 65,536 steps across the arguments of a call. Inspect the first reachable result before merging alternatives. When an earlier component is missing, account for ordinary inference from related values. A typed callback can supply its own result type. An untyped callback can still need the shared signature even if a later lambda has explicit parameters. An inconclusive preview leaves the expression to ordinary checking. Avoid speculative lowering. Evaluate each supplied argument once in source order, followed by the selected declaration's defaults in parameter order. Keep guard narrowing, captures, early exits and `?` in their original positions.
 - Use the existing direct call representation for Wasm and CPython. No runtime search or new syntax is required.
 
 ## Alternatives and costs
@@ -74,3 +74,7 @@ Should a shared callback input type help when the candidates disagree on the cal
 ## Decision and evidence
 
 Proposed in response to the open question in RFC 0099. The original compiler rejects the empty list in the guide. The explicit spelling yields the two expected lines on both targets. The arithmetic example above reproduces the risk of changing an independently typed input.
+
+Implemented agreement on complete parameter types after aligning supplied arguments in the [direct call checker](../src/check/calls/direct.rs). The [shared preview](../src/check/related/arguments.rs) protects width-sensitive expressions and keeps an ordinary branch's narrower result until the chosen call widens it. Review found that merging callback signatures too soon could hide an untyped parameter. Always supplying the common type could also change code for an already typed callback with a `match` body.
+
+The [conformance tests](../tests/conformance/shared_parameters.rs) cover the guide, generic owners, fixed parameters, effects, defaults, early exits, guards, numeric widths and snapshots. The [checker tests](../tests/check.rs) exercise conflicting signatures, ambiguous labels and the work limit. The [module tests](../tests/cli/modules.rs) and [order tests](../tests/order.rs) check receiver priority, imports, labels and equivalent output in all four formats. Try [the canteen](../examples/canteen/src/main.goo) for a multi-file example.

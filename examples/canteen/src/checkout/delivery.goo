@@ -1,0 +1,14 @@
+use counter::Basket;
+
+multi fn sum(order: Basket) -> int { sum(order.prices) }
+
+multi fn sum(prices: [int]) -> int {
+  prices.fold(2n, (total, price) => total + price)
+}
+
+#[test]
+fn charge_delivery_once_per_basket() {
+  let basket = Basket { prices: [4, 3, 5] };
+  assert(basket.prices.sum() == 14n);
+  assert(basket.sum() == 12n);
+}

@@ -1560,3 +1560,68 @@ fn binary_context_follows_methods_and_shadowing_imports() {
     "GO go\n23 23 123\nlabel abc label def\nabc! def!\n5 23 23\nBACK ID\n",
   );
 }
+
+#[test]
+fn shared_parameter_types_respect_method_priority_and_lexical_aliases() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"counter\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod sales::prices as desk;
+    use sales::prices::Order;
+
+    fn main() {
+      let cart = Order { quantity: 7 };
+      println(cart.sum([], true), sum(cart, [8], "paid"));
+      {
+        use sales::prices::{sum, format as label};
+        println(sum(cart, [], false), cart.sum([5], true), desk::sum(cart, [], "paid"));
+        println(label("T", n => str(n + 1)), cart.label(n => str(n + 2)));
+        println("paid".sum([]), sum("total", [2, 3]));
+      }
+      {
+        let sum = (n: bool) => 0;
+        println(cart.sum([], true), sum(cart, [2], "x"));
+      }
+      println([3, 7].sum());
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/sales/prices.goo",
+    r#"
+    struct Order { quantity: int }
+    impl Order {
+      multi fn sum(self, extra: [int], flag: bool) -> int {
+        extra.fold(self.quantity, (a, b) => a + b)
+      }
+      multi fn sum(self, extra: [int], label: str) -> int {
+        extra.fold(self.quantity, (a, b) => a + b)
+      }
+    }
+
+    multi fn sum(order: Order, extra: [int], label: str = "new") -> int { order.quantity + 10n }
+    multi fn sum(label: str, extra: [int]) -> int { extra.fold(0n, (a, b) => a + b) }
+    multi fn format(label: str, show: (int) => str) -> str { label + show(4n) }
+    multi fn format(order: Order, show: (int) => str) -> str { show(order.quantity) }
+    "#,
+  );
+  write(
+    root,
+    "src/other.goo",
+    r#"
+    use sales::prices::Order;
+    fn sum(x: Order, rows: [str], key: str) -> int { 98n }
+    fn label(o: Order, f: (str) => str) -> str { "unused" }
+    struct Item { sum: ([str]) => str }
+    impl Item {
+      fn label(self, n: bool) -> str { "unused" }
+    }
+    "#,
+  );
+  both(root, ".", "7 15\n7 12 17\nT5 9\n0 5\n7 9\n10\n");
+}

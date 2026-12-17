@@ -819,3 +819,6 @@ mod join;
 
 #[path = "conformance/binary_context.rs"]
 mod binary_context;
+
+#[path = "conformance/shared_parameters.rs"]
+mod shared_parameters;
