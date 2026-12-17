@@ -2158,7 +2158,7 @@ fn only_the_two_prelude_enums_support_fallible_iteration() {
 fn partial_callback_errors_point_at_the_offending_parameter_or_value() {
   for (body, message, token) in [
     (
-      "choose(1, (n, s) => n + s.len(), \"abc\");",
+      "choose(1, (n, s) => n + s.len(), missing());",
       "cannot infer the type of `s`",
       "s",
     ),
@@ -2183,7 +2183,7 @@ fn partial_callback_errors_point_at_the_offending_parameter_or_value() {
       "n",
     ),
     (
-      "fixed(0, n => n+1, 1);",
+      "fixed(0, n => n+1, missing());",
       "cannot infer the type of `n`",
       "n",
     ),
@@ -2201,6 +2201,7 @@ fn partial_callback_errors_point_at_the_offending_parameter_or_value() {
     let src = format!(
       "fn choose<A, B, C>(a: A, f: (A, B) => C, b: B) -> C {{ f(a, b) }}
       fn fixed<A, B>(val: B, f: (A) => B, a: A) -> B {{ f(a) }}
+      fn missing<T>() -> T {{ loop {{}} }}
       fn main() {{ {body} }}"
     );
     let pkg = Package::single(&src);
@@ -6251,4 +6252,103 @@ fn checked_octets_reject_impossible_ranges_before_collecting_rows() {
       ("row", &["copy array", "loop", "byte"]),
     ],
   );
+}
+
+#[test]
+fn argument_context_requires_evidence_for_one_signature_and_respects_existing_types() {
+  let functions = r#"
+    fn merge<T>(left: [T], right: [T]) -> [T] { left + right }
+    fn choose<T>(a: Option<T>, b: T) -> T { a.unwrap_or(b) }
+    fn blank<T>() -> T { loop {} }
+    fn pair<T>(x: T, y: T) -> (T, T) { (x, y) }
+    fn skipped<T>(x: Option<T>, items: [T] = []) -> [T] { items }
+    fn invoke<T, U>(f: (T) => U, x: T) -> U { f(x) }
+    fn prefer<T>(f: (T) => T, x: T) -> T { f(x) }
+    multi fn pick(x: i32) -> int { int(x) }
+    multi fn pick(x: bool) -> str { "ok" }
+    multi fn join(x: [i32], y: [i32]) -> [i32] { x + y }
+    multi fn join(x: [str], y: [str]) -> [str] { x + y }
+  "#;
+  for (body, message) in [
+    ("merge([], []);", "cannot infer the element type"),
+    ("[].join([1]);", "cannot infer the element type"),
+    (
+      "choose(Option::None, blank());",
+      "cannot infer all type arguments of Option",
+    ),
+    (
+      "choose(Option::None, pick(1));",
+      "cannot infer all type arguments of Option",
+    ),
+    (
+      "skipped(Option::None);",
+      "cannot infer all type arguments of Option",
+    ),
+    ("pair(1, 2n);", "expected i32, found int"),
+    ("pair((1, []), (2n, [5]));", "expected i32, found int"),
+    (
+      r#"let b: bytearray = b"go"; pair(b"goo", b);"#,
+      "expected bytes, found bytearray",
+    ),
+    ("merge::<str>([], [4]);", "expected str, found i32"),
+    (
+      "merge(left: [], r: [1]);",
+      "unknown argument `r` for `merge`",
+    ),
+    ("prefer(x => 4, blank());", "cannot infer the type of `x`"),
+    (
+      "let f = x => x + 1; invoke(f, 3);",
+      "cannot infer the type of `x`",
+    ),
+    ("invoke((x: str) => x.len(), 4);", "expected str, found i32"),
+    ("invoke(x => x + 1, true);", "invalid operands for Add"),
+    (
+      "let v: i32 | str = 1; invoke(n => v + 1, { if v is str { return; } v });",
+      "invalid operands for Add: i32 | str and i32",
+    ),
+  ] {
+    let pkg = Package::single(format!("{functions} fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}\n{}",
+      pkg.render(&err)
+    );
+  }
+  check(&format!(
+    "{functions} fn main() {{
+      let x: [int] = merge([], []);
+      let s: Option<int> = Option::None;
+      choose(s, pick(1));
+      let v = pick(1);
+      choose(Option::None, v);
+      merge::<str>([], []);
+    }}"
+  ));
+}
+
+#[test]
+fn argument_context_stops_at_the_preview_limit_and_accepts_explicit_types() {
+  let options = format!("{}Option::Some(3)", "Option::None, ".repeat(12000));
+  let source = |types: &str| {
+    format!(
+      "fn join<T>(a: [T], b: [T]) -> [T] {{ a + b }}
+      fn main() {{ let xs = [].join{types}([{options}]); }}"
+    )
+  };
+  let pkg = Package::single(source(""));
+  let err = pkg.check().unwrap_err();
+  assert!(
+    err.message.contains("cannot infer the element type"),
+    "{err}"
+  );
+  check(&source("::<Option<i32>>"));
+  let mut expression = "1".to_owned();
+  for _ in 0..42 {
+    expression = format!("apply(n => n + 1, {expression})");
+  }
+  check(&format!(
+    "fn apply<T, U>(f: (T) => U, x: T) -> U {{ f(x) }}
+    fn main() {{ let answer = {expression}; }}"
+  ));
 }

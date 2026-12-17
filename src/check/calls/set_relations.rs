@@ -37,7 +37,7 @@ impl Builder<'_, '_> {
     let Some((first, rest)) = call.split() else {
       return Err(span.error("expected 2 arguments, found 0"));
     };
-    let member = self.may_have_member(first, name, Lookup::Prelude, prefix.is_some());
+    let member = call.member;
     if !member {
       arity(span, 1 + rest.len(), 2)?;
     }

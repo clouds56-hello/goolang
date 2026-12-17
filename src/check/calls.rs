@@ -23,7 +23,8 @@ mod updates;
 mod values;
 mod windows;
 
-use uniform::{Call, Lookup, check_value_args};
+pub(super) use uniform::Call;
+use uniform::{Lookup, Member, check_value_args};
 
 pub(super) use set_relations::SetRelation;
 pub(super) use targets::Targets;
@@ -263,15 +264,28 @@ impl Builder<'_, '_> {
           .map(Input::Value);
       }
     };
-    let call = Call {
+    let mut call = Call {
       name,
       prefix,
       types,
       args,
       labels,
       span,
+      member: false,
     };
     let lookup = self.lookup_call(name);
+    if let Some((first, rest)) = call.split() {
+      match self.member_lookup(first, &call, lookup)? {
+        Member::Absent => {}
+        Member::Check => call.member = true,
+        Member::Infer(targets) => {
+          let inputs = Arguments::new(Some(first), rest, labels, None);
+          return self
+            .direct(name, targets, inputs, expected, span)
+            .map(Input::Value);
+        }
+      }
+    }
     if lookup == Lookup::Prelude && types.is_empty() && labels.is_empty() {
       return self.prelude(&call, hint);
     }

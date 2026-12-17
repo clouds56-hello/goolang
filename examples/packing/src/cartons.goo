@@ -1,0 +1,22 @@
+struct Carton<T> {
+  tare: i32,
+  items: [T],
+}
+
+impl<T> Carton<T> {
+  fn load(self, more: [T]) -> Carton<T> {
+    Carton { items: self.items + more, ..self }
+  }
+
+  fn weight(self, grams: (T) => i32) -> i32 {
+    self.tare + self.items.map(grams).sum()
+  }
+}
+
+#[test]
+fn a_second_load_preserves_the_first_packing_list() {
+  let first = Carton { tare: 40, items: [] }.load([20, 50]);
+  let second = load(first, [4]);
+  assert(first.weight(n => n) == 110);
+  assert(second.weight(n => n) == 114);
+}

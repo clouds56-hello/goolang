@@ -142,7 +142,7 @@ impl Builder<'_, '_> {
         return Err(label.span.error("a discarded parameter is positional only"));
       }
     }
-    let implicit = usize::from(args.first.is_some() && targets.owner.is_some());
+    let implicit = usize::from(args.prefix.is_some() && targets.owner.is_some());
     let argc = inputs.len() + named.len();
     let mut candidates = Vec::new();
     for target in choices {
@@ -314,7 +314,9 @@ impl Builder<'_, '_> {
     let mut bound = initial.clone();
     let mut pending = hint
       .filter(|layout| {
-        infer_args && !layout.slots.is_empty() && layout.formal.iter().any(Ty::has_param)
+        infer_args
+          && (inputs.len() > 1 || layout.formal.first().is_some_and(related::shared_tuple))
+          && layout.formal.iter().any(Ty::has_param)
       })
       .map(|layout| related::ArgumentHints::new(inputs, &layout.formal, &layout.slots));
     // Lower exactly once in source order. A guard that returns from the
@@ -322,12 +324,22 @@ impl Builder<'_, '_> {
     let mut values = Vec::with_capacity(inputs.len());
     for (source, arg) in inputs.iter().enumerate() {
       let formal = hint.map(|layout| &layout.formal[source]);
-      if let Some(hints) = &mut pending
+      let shape = if let Some(hints) = &mut pending
+        && first.is_none()
         && formal.is_some_and(Ty::has_param)
       {
-        hints.before(self, source, &mut bound);
-      }
-      values.push(self.argument(arg, formal, &mut bound, infer_args, first.take())?);
+        hints.before(self, source, &mut bound)
+      } else {
+        None
+      };
+      values.push(self.argument(
+        arg,
+        formal,
+        &mut bound,
+        infer_args,
+        first.take(),
+        shape.as_ref(),
+      )?);
     }
     Ok(values)
   }
@@ -339,6 +351,7 @@ impl Builder<'_, '_> {
     bound: &mut Substitution,
     infer_args: bool,
     evaluated: Option<Value>,
+    shape: Option<&Ty>,
   ) -> Result<Value> {
     let ty = formal
       .map(|t| substitute(t, bound, arg.span))
@@ -350,6 +363,10 @@ impl Builder<'_, '_> {
     // a free function. Coerce it and use the same inference below.
     let value = if let Some(value) = evaluated {
       self.coerce(value, ty.as_ref(), arg.span)?
+    } else if ty.is_none()
+      && let Some(shape) = shape
+    {
+      self.expr_at(arg, Hint::Shape(shape), false)?
     } else if ty.is_none()
       && let Some(Ty::Function(inputs, result)) = formal
     {

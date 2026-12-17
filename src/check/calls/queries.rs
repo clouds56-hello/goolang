@@ -17,14 +17,14 @@ impl Builder<'_, '_> {
     }
   }
 
-  pub(super) fn query_call(
-    &mut self,
-    name: &Ident,
-    prefix: Option<&Expr>,
-    args: &[Expr],
-    context: Hint<'_>,
-    span: Span,
-  ) -> Result<Input> {
+  pub(super) fn query_call(&mut self, call: &Call<'_>, context: Hint<'_>) -> Result<Input> {
+    let Call {
+      name,
+      prefix,
+      args,
+      span,
+      ..
+    } = *call;
     let expected = context.known();
     let (min, max) = Self::query_arity(&name.value).unwrap();
     let count = args.len() + usize::from(prefix.is_some());
@@ -40,7 +40,7 @@ impl Builder<'_, '_> {
         )))
       }
     };
-    let method = prefix.is_some() || (!args.is_empty() && self.env.has_method(name));
+    let method = call.member;
     if !method {
       check_arity()?;
     }
@@ -75,7 +75,7 @@ impl Builder<'_, '_> {
         ("fold" | "try_fold", [_, step]) => self.reducer_input(step, 1),
         _ => None,
       };
-      let elem = self.prelude_hint(first, name, prefix, hint.or(typed.as_ref()));
+      let elem = call.prelude_hint(hint.or(typed.as_ref()));
       self.input(first, elem)?
     };
     if method {

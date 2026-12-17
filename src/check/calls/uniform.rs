@@ -11,16 +11,30 @@ pub(super) enum Lookup {
   Missing,
 }
 
-pub(super) struct Call<'e> {
+pub(super) enum Member<'p> {
+  Absent,
+  Check,
+  Infer(Targets<'p>),
+}
+
+pub(in crate::check) struct Call<'e> {
   pub name: &'e Ident,
   pub prefix: Option<&'e Expr>,
   pub types: &'e [Type],
   pub args: &'e [Expr],
   pub labels: &'e [(Ident, Expr)],
   pub span: Span,
+  // Ordinary checking must still try a receiver method or callable field.
+  pub member: bool,
 }
 
 impl<'e> Call<'e> {
+  // A hint from a built-in could choose an operand type before a
+  // method or a callable field gets a chance to see the receiver.
+  pub(in crate::check) fn prelude_hint<'a>(&self, hint: Option<&'a Ty>) -> Option<&'a Ty> {
+    if self.member { None } else { hint }
+  }
+
   pub(super) fn split(&self) -> Option<(&'e Expr, &'e [Expr])> {
     self
       .prefix
@@ -46,7 +60,7 @@ fn named_value_error(label: &Ident) -> Diagnostic {
     .help("Use positional arguments for built-ins, function values and enum constructors.")
 }
 
-impl Builder<'_, '_> {
+impl<'p> Builder<'p, '_> {
   pub(super) fn lookup_call(&self, name: &Ident) -> Lookup {
     if self.vars.contains_key(&name.value) || self.env.constant(name).is_some() {
       Lookup::Local
@@ -62,17 +76,21 @@ impl Builder<'_, '_> {
   // An unrelated method must not take away a formal's literal context.
   // Reserve ambiguous expressions for ordinary checking. In particular,
   // overload selection can be more precise than a result preview.
-  pub(super) fn may_have_member(
+  pub(super) fn member_lookup(
     &self,
     base: &Expr,
-    name: &Ident,
+    call: &Call<'_>,
     lookup: Lookup,
-    field: bool,
-  ) -> bool {
+  ) -> Result<Member<'p>> {
     use ExprKind as E;
-    let field = field && self.env.has_callable_field(name);
+    let name = call.name;
+    let field = lookup == Lookup::Prelude
+      && call.prefix.is_some()
+      && call.types.is_empty()
+      && call.labels.is_empty()
+      && self.env.has_callable_field(name);
     if !field && !self.env.has_method(name) {
-      return false;
+      return Ok(Member::Absent);
     }
     if matches!(
       base.value,
@@ -92,37 +110,33 @@ impl Builder<'_, '_> {
         | E::Is(..)
         | E::Slice(..)
     ) {
-      return false;
+      return Ok(Member::Absent);
     }
-    if lookup == Lookup::Missing {
-      return true;
-    }
-    let ty = related::Preview::new(self).receiver(base);
-    match ty {
-      Some(Ty::Struct(..)) if field => true,
-      Some(Ty::Struct(key, _) | Ty::Enum(key, _)) => !matches!(
+    let Some(ty) = related::Preview::new(self).receiver(base) else {
+      return Ok(Member::Check);
+    };
+    if let Ty::Struct(key, _) | Ty::Enum(key, _) = &ty {
+      // With an empty field or payload the known owner still selects
+      // its methods. Let the signature check the receiver together
+      // with the remaining arguments before lowering any of them.
+      if related::missing(&ty) {
+        if let Some(targets) = self.method_targets(&ty, name, call.types)? {
+          return Ok(Member::Infer(targets));
+        }
+      } else if !matches!(
         self
           .env
-          .associated(&key, name, crate::resolve::MemberAccess::Method),
+          .associated(key, name, crate::resolve::MemberAccess::Method),
         Ok(None)
-      ),
-      None => true,
-      _ => false,
+      ) {
+        return Ok(Member::Check);
+      }
     }
-  }
-
-  // A consumer may infer a list element or a numeric operand from its
-  // result. That hint belongs to the built-in, and could otherwise force
-  // id(record) to have list or scalar type before member selection.
-  pub(in crate::check) fn prelude_hint<'a>(
-    &self,
-    first: &Expr,
-    name: &Ident,
-    prefix: Option<&Expr>,
-    hint: Option<&'a Ty>,
-  ) -> Option<&'a Ty> {
-    let hint = hint?;
-    (!self.may_have_member(first, name, Lookup::Prelude, prefix.is_some())).then_some(hint)
+    if lookup == Lookup::Missing || (field && matches!(ty, Ty::Struct(..))) {
+      Ok(Member::Check)
+    } else {
+      Ok(Member::Absent)
+    }
   }
 
   pub(super) fn uniform(
@@ -138,6 +152,7 @@ impl Builder<'_, '_> {
       args,
       labels,
       span,
+      ..
     } = *call;
     let mut evaluated = None;
     // A direct call reads a mutable local before its arguments. Reading
@@ -154,8 +169,8 @@ impl Builder<'_, '_> {
     } else {
       None
     };
-    if let Some((first, rest)) = call.split()
-      && self.may_have_member(first, name, lookup, false)
+    if call.member
+      && let Some((first, rest)) = call.split()
     {
       let value = self.expr(first, None)?;
       if let Some(targets) = self.method_targets(&value.ty, name, types)? {
@@ -253,12 +268,10 @@ impl Builder<'_, '_> {
       ..
     } = *call;
     if primitives::ordering(&name.value) {
-      return self
-        .ordering_call(name, prefix, args, expected, span)
-        .map(Input::Value);
+      return self.ordering_call(call, expected).map(Input::Value);
     }
     if matches!(name.value.as_str(), "enumerate" | "zip" | "reversed") {
-      return self.traversal_call(name, prefix, args, hint, span);
+      return self.traversal_call(call, hint);
     }
     if matches!(name.value.as_str(), "keys" | "values" | "items") {
       return self.dictionary_projection(call, expected);
@@ -278,20 +291,18 @@ impl Builder<'_, '_> {
       return self.get_call(call, expected).map(Input::Value);
     }
     if Self::query_arity(&name.value).is_some() {
-      return self.query_call(name, prefix, args, hint, span);
+      return self.query_call(call, hint);
     }
     if matches!(name.value.as_str(), "contains" | "count" | "index") {
       return self.search_call(call, expected).map(Input::Value);
     }
     if let Some((first, rest)) = call.split()
-      && (prefix.is_some() || self.env.has_method(name))
+      && (prefix.is_some() || call.member)
     {
       // A constructor can supply context to the whole input, even a
       // nested call or block. Only evaluate it separately if a receiver
       // method or callable field could take priority.
-      if matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset")
-        && !self.may_have_member(first, name, Lookup::Prelude, prefix.is_some())
-      {
+      if matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset") && !call.member {
         if !rest.is_empty() {
           return Err(span.error(format!("{} takes zero or one argument", name.value)));
         }
@@ -306,7 +317,7 @@ impl Builder<'_, '_> {
           .map(Input::Value);
       }
       let hint = (name.value == "range").then_some(&Ty::I32);
-      let input = self.expr(first, self.prelude_hint(first, name, prefix, hint))?;
+      let input = self.expr(first, call.prelude_hint(hint))?;
       if let Some(result) = self.member_call(&input, prefix, name, args, expected, span)? {
         return Ok(Input::Value(result));
       }

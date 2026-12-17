@@ -20,7 +20,7 @@ impl Builder<'_, '_> {
     };
     let hint = if rest.is_empty()
       && let Some(target) = expected
-      && !self.may_have_member(source, name, Lookup::Prelude, prefix.is_some())
+      && !call.member
     {
       related::Preview::new(self).projection_hint(source, &name.value, target)?
     } else {

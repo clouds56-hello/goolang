@@ -15,9 +15,7 @@ impl Builder<'_, '_> {
       ..
     } = *call;
     let inputs = call.split();
-    let member = inputs.is_some_and(|(source, _)| {
-      self.may_have_member(source, name, Lookup::Prelude, prefix.is_some())
-    });
+    let member = call.member;
     // count and index also accept bounds. contains uses a single key.
     let method = TextMethod::named(&name.value);
     let count = written.len() + usize::from(prefix.is_some());

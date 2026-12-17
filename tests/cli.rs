@@ -110,6 +110,11 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "packing",
+    "Lamp  480 g\nCable  35 g\nPacked  575 g\n",
+  );
+  both(
+    &root,
     "subnet",
     "192.0.2.0/24\n192.0.2.1 3221225985\n192.0.2.42 3221226026\n192.0.2.254 3221226238\n",
   );
@@ -625,6 +630,7 @@ fn library_and_rfc_tests() {
     ("sampling.goo", 3),
     ("sensor.goo", 2),
     ("subnet", 3),
+    ("packing", 3),
     ("seats.goo", 2),
     ("sequences.goo", 3),
     ("settings.goo", 2),
@@ -702,6 +708,7 @@ fn readme_and_language_guide_examples() {
     "Option::Some([3, 5, 3])\nOption::None\nOption::Some(11)\nOption::Some([0, 2])\n",
     "Ticket { title: \"梨\", count: 3 }\nfirst = Option::Some(Ticket { title: \"梨\", count: 3 })\nOption::None\n",
     "too short\n5\n",
+    "[\"Ada\", \"Lin\"] 3 4\n",
     "value 7\nnegative\n",
     "80\n0\n0\n",
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n",

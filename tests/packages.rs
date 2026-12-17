@@ -1015,3 +1015,77 @@ fn importing_a_file_never_opens_its_namespace() {
     assert!(diagnostic.contains(expected), "{source}\n{diagnostic}");
   }
 }
+
+#[test]
+fn argument_context_never_imports_a_sibling_or_bypasses_method_visibility() {
+  let tmp = tempdir().unwrap();
+  let root = tmp.path();
+  package(
+    root,
+    "lib",
+    "",
+    r#"
+    pub enum Slot<T> { Empty, Full(T) }
+    impl<T> Slot<T> {
+      pub fn pick(self, item: T) -> T { item }
+      fn hidden(self, item: T) -> T { item }
+    }
+    "#,
+  );
+  write(
+    root,
+    "app/src/tools.goo",
+    "fn merge<T>(left: [T], right: [T]) -> [T] { left + right }",
+  );
+  for (body, expected) in [
+    ("merge([], [1]);", "unknown function `merge`"),
+    (
+      "use mod tools as t; t::merge([], [3]); [1].merge([2]);",
+      "no method or function in scope",
+    ),
+    (
+      "{ use tools::merge; [].merge([1]); } merge([], [2]);",
+      "unknown function `merge`",
+    ),
+    ("Slot::Empty.hidden(4);", "method `hidden` is private"),
+    ("hidden(Slot::Empty, 4);", "method `hidden` is private"),
+    (
+      "let pick = (s: Slot<i32>) => 2; pick(Slot::Empty);",
+      "expected 1 argument, found 0",
+    ),
+    (
+      "Slot::Empty.pick(other: 4);",
+      "unknown argument `other` for `pick`",
+    ),
+  ] {
+    package(
+      root,
+      "app",
+      LIB,
+      &format!(
+        "use lib::Slot;
+        fn hidden(s: Slot<i32>, n: i32) -> i32 {{ n }}
+        fn run() {{ {body} }}"
+      ),
+    );
+    let diagnostic = error(root);
+    assert!(diagnostic.contains(expected), "{body}\n{diagnostic}");
+  }
+  package(
+    root,
+    "app",
+    LIB,
+    r#"
+    use lib::Slot;
+    use tools::merge as add;
+    fn pick(n: i32) -> str { "unused" }
+    fn run() {
+      let a = [].add([1]);
+      let b = Slot::Empty.pick(4);
+      let c = pick(Slot::Empty, item: 7);
+      assert(a == [1] && b + c == 11);
+    }
+    "#,
+  );
+  Package::load(root.join("app")).unwrap().check().unwrap();
+}

@@ -377,22 +377,37 @@ fn infer_union(members: &[Ty], actual: &Ty, bindings: &mut Substitution) -> bool
 }
 
 pub(crate) fn infer(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bool {
-  fn fields(fs: &[Ty], values: &[Ty], bindings: &mut Substitution) -> bool {
-    fs.len() == values.len() && fs.iter().zip(values).all(|(f, a)| infer(f, a, bindings))
-  }
   match (formal, actual) {
     (Ty::Union(ts), actual) if formal.has_param() => infer_union(ts, actual, bindings),
     (Ty::Param(i), actual) => bindings.entry(*i).or_insert_with(|| actual.clone()) == actual,
-    (Ty::Set(f, frozen), Ty::Set(a, other)) => frozen == other && infer(f, a, bindings),
-    (Ty::Dict(k, v), Ty::Dict(a, b)) => infer(k, a, bindings) && infer(v, b, bindings),
-    (Ty::List(formal), Ty::List(actual)) => infer(formal, actual, bindings),
+    _ => match_parts(formal, actual, |f, a| infer(f, a, bindings)),
+  }
+}
+
+// Both checking and read-only type previews need the same nominal names,
+// arity and component order. Each handles its own type variables.
+pub(crate) fn match_parts(
+  formal: &Ty,
+  actual: &Ty,
+  mut part: impl FnMut(&Ty, &Ty) -> bool,
+) -> bool {
+  match (formal, actual) {
+    (Ty::Set(f, frozen), Ty::Set(a, other)) => frozen == other && part(f, a),
+    (Ty::Dict(k, v), Ty::Dict(a, b)) => part(k, a) && part(v, b),
+    (Ty::List(f), Ty::List(a)) => part(f, a),
     (Ty::Function(args, output), Ty::Function(values, result)) => {
-      fields(args, values, bindings) && infer(output, result, bindings)
+      args.len() == values.len()
+        && args.iter().zip(values).all(|(f, a)| part(f, a))
+        && part(output, result)
     }
-    (Ty::Enum(n, args), Ty::Enum(m, values)) | (Ty::Struct(n, args), Ty::Struct(m, values)) => {
-      n == m && fields(args, values, bindings)
+    (Ty::Enum(n, args), Ty::Enum(m, values)) | (Ty::Struct(n, args), Ty::Struct(m, values))
+      if n == m =>
+    {
+      args.len() == values.len() && args.iter().zip(values).all(|(f, a)| part(f, a))
     }
-    (Ty::Tuple(ts), Ty::Tuple(values)) => fields(ts, values, bindings),
+    (Ty::Tuple(ts), Ty::Tuple(values)) => {
+      ts.len() == values.len() && ts.iter().zip(values).all(|(f, a)| part(f, a))
+    }
     (f, a) => f == a,
   }
 }

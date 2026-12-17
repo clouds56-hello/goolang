@@ -4,6 +4,18 @@
 
 use super::*;
 
+// A literal with a missing type also previews as Never. Check for an
+// actual control transfer before projecting a union past a guard.
+fn exits(block: &Block) -> bool {
+  block.tail.is_none()
+    && block.stmts.last().is_some_and(|last| {
+      matches!(
+        last.value,
+        StmtKind::Return(_) | StmtKind::Break(..) | StmtKind::Continue(_)
+      )
+    })
+}
+
 // A result path can describe a value or the return type of a callback.
 // Both projections must observe exactly the same local bindings.
 type Project<'a, P> = &'a dyn Fn(&mut P, &Expr, Option<&Scope<'_>>) -> Option<Ty>;
@@ -105,6 +117,22 @@ impl Preview<'_, '_, '_> {
     let (pattern, init, annotation, conditional) = match &statement.value {
       S::Let { pattern, ty, init } => (pattern, init, ty.as_ref(), false),
       S::LetElse(pattern, init, _) => (pattern, init, None, true),
+      S::Eval(expr) => {
+        if let ExprKind::If(tests, yes, no) = &expr.value
+          && let [test @ Condition::Bool(cond)] = tests.as_ref()
+          && matches!(cond.value, ExprKind::Is(..))
+        {
+          let left = exits(yes);
+          let right = no
+            .as_ref()
+            .is_some_and(|e| matches!(&e.value, ExprKind::Block(b) if exits(b)));
+          if left != right {
+            let (when_true, when_false) = self.branch_bindings(test, Some(visible))?;
+            visible.extend(if left { when_false } else { when_true });
+          }
+        }
+        return Some(());
+      }
       _ => return Some(()),
     };
     let subject = if let Some(ty) = annotation {
@@ -204,14 +232,7 @@ impl Preview<'_, '_, '_> {
     if block.stmts.is_empty() && block.tail.is_none() {
       return Some(Ty::dict(Ty::Never, Ty::Never));
     }
-    if block.tail.is_none()
-      && block.stmts.last().is_some_and(|last| {
-        matches!(
-          last.value,
-          StmtKind::Return(_) | StmtKind::Break(..) | StmtKind::Continue(_)
-        )
-      })
-    {
+    if exits(block) {
       return Some(Ty::Never);
     }
     let tail = block.tail.as_deref()?;

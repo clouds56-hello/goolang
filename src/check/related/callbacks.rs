@@ -4,6 +4,39 @@
 use super::*;
 
 impl Preview<'_, '_, '_> {
+  // Keep an independently typed lambda intact through a wrapper such
+  // as Some((n: int) => n + 1). Treating every nested lambda as empty
+  // can give a later value control over its already known result.
+  pub(super) fn lambda_shape(&mut self, expr: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
+    let ExprKind::Lambda(params, _) = &expr.value else {
+      return None;
+    };
+    self.remaining = self.remaining.checked_sub(params.len())?;
+    if !self.checking_receiver {
+      return Some(Ty::function(vec![Ty::Never; params.len()], Ty::Never));
+    }
+    let mut types = Vec::with_capacity(params.len());
+    let mut size = TypeSize::default();
+    for (_, annotation) in params {
+      let ty = match annotation {
+        Some(a) => self.builder.ty(a).ok()?,
+        None => Ty::Never,
+      };
+      size.include(&ty, expr.span).ok()?;
+      types.push(ty);
+    }
+    let result = if types.iter().any(incomplete) {
+      Ty::Never
+    } else {
+      let args = types.iter().collect::<Vec<_>>();
+      self
+        .callback_value(expr, &args, locals)
+        .unwrap_or(UNRESOLVED)
+    };
+    size.include(&result, expr.span).ok()?;
+    Some(Ty::function(types, result))
+  }
+
   pub(super) fn callback_result(
     &mut self,
     callback: &Expr,

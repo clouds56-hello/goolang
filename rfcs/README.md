@@ -117,4 +117,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0096](0096-append-context.md) | Context for append and with_byte | Implemented |
 | [0097](0097-extend.md) | Extending lists and byte arrays | Implemented |
 | [0098](0098-checked-octets.md) | Checked integer inputs for bytes | Implemented |
-| [0099](0099-argument-context.md) | Type context from later call arguments | Proposed |
+| [0099](0099-argument-context.md) | Type context from later call arguments | Implemented |

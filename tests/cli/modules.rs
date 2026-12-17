@@ -1311,3 +1311,67 @@ fn checked_octets_respect_methods_and_imports_only_in_their_lexical_scope() {
   );
   both(root, ".", "6 6 color 7\nab\n2 12 6 13 8\nBA BA AB\n");
 }
+
+#[test]
+fn argument_context_preserves_lexical_imports_and_receiver_priority() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'dispatch'");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod steps as stage;
+    use choices::Ticket;
+    use steps::apply as invoke;
+
+    fn main() {
+      let a = [].sum([1, 2]);
+      use steps::joined_sum as sum;
+      let b = Ticket::Blank.sum(4);
+      let c = sum(Ticket::Blank, 5);
+      let d = invoke(n => n + 1, 40);
+      println(a, b, c, d);
+      {
+        let sum = (n: i32) => n + 100;
+        println(6.sum(), sum(Ticket::Blank, 7));
+      }
+      println(stage::apply(n => n * 2, 21));
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/steps.goo",
+    r#"
+    fn joined_sum<T>(left: [T], right: [T]) -> [T] { left + right }
+    fn apply<T, U>(f: (T) => U, n: T) -> U { f(n) }
+    "#,
+  );
+  write(
+    root,
+    "src/choices.goo",
+    r#"
+    enum Ticket<T> { Blank, Assigned(T) }
+    impl<T> Ticket<T> {
+      fn sum(self, n: T) -> T {
+        match self { Ticket::Blank => n, Ticket::Assigned(x) => x, }
+      }
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/other.goo",
+    r#"
+    fn sum(items: [i32], other: [i32]) -> str { "wrong" }
+    fn invoke(n: i32) -> i32 { 99 }
+    struct Different {}
+    impl Different {
+      fn sum(self, ignored: bool) -> bool { false }
+      fn invoke(self) -> bool { false }
+    }
+    "#,
+  );
+  both(root, ".", "[1, 2] 4 5 41\n106 7\n42\n");
+}

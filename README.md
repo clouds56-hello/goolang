@@ -105,6 +105,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Sampling](examples/sampling.goo) | `goo run examples/sampling.goo` | Use an [exact ratio](docs/primitives.md#exact-ratios-and-numeric-fields) to check whether a time falls on a frame boundary |
 | [Modes](examples/modes.goo) | `goo run examples/modes.goo` | Read [octal numbers](docs/primitives.md#integer-bases) and show the permission bits as symbols and binary digits |
 | [Sensor](examples/sensor.goo) | `goo run examples/sensor.goo` | Decode a [little-endian](docs/primitives.md#integer-bits-and-bytes) temperature reading and count active flags |
+| [Packing](examples/packing/src/main.goo) | `goo run examples/packing` | [Infer types from later arguments](docs/language.md#types-from-later-arguments) while filling a carton and printing its labels |
 | [Subnet](examples/subnet/src/main.goo) | `goo run examples/subnet` | [Build addresses](docs/primitives.md#integer-inputs-for-bytes) from integer octets and use the same call spelling for a method and an imported function |
 | [Graymap](examples/graymap.goo) | `goo run examples/graymap.goo` | [Extend a byte array](docs/language.md#extending-a-sequence) with two rows of grayscale pixels |
 | [Frames](examples/frames.goo) | `goo run examples/frames.goo` | [Build a frame](docs/primitives.md#building-a-buffer-from-parts) from a byte view and check its length and checksum |

@@ -1980,3 +1980,76 @@ fn checked_octets_resolve_the_same_declarations_before_and_after_reordering() {
     }
   }
 }
+
+#[test]
+fn argument_context_emits_the_explicit_call_in_both_spellings_and_all_file_orders() {
+  let build = |style: &str, sibling: bool| {
+    let (items, selected, applied) = match style {
+      "dot" => ("[].join([4])", "Slot::Blank.sum(9)", "(n => n + 1).run(5)"),
+      "free" => ("join([], [4])", "sum(Slot::Blank, 9)", "run(n => n + 1, 5)"),
+      "named" => (
+        "join(a: [], b: [4])",
+        "sum(Slot::Blank, other: 9)",
+        "run(f: n => n + 1, x: 5)",
+      ),
+      _ => (
+        "ops::merge::<i32>([], [4])",
+        "Slot::<i32>::sum(Slot::Blank, 9)",
+        "ops::invoke::<i32, i32>(n => n + 1, 5)",
+      ),
+    };
+    let mut pkg = Package::single(format!(
+      r#"
+      use choices::Slot;
+      use tools::merge as join;
+      use mod tools as ops;
+      fn main() {{ println(result()); }}
+      #[test] fn values() {{ assert(result() == ([4], 9, 6)); }}
+      fn result() -> ([i32], i32, i32) {{
+        use tools::invoke as run;
+        let values = {items};
+        let value = {selected};
+        let out = {applied};
+        (values, value, out)
+      }}
+      fn sum(x: i32, y: i32) -> str {{ "not selected" }}
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "tools.goo".into(),
+      text: "fn merge<T>(a: [T], b: [T]) -> [T] { a + b }
+        fn invoke<T, U>(f: (T) => U, x: T) -> U { f(x) }"
+        .into(),
+    });
+    pkg.sources.push(Source {
+      path: "choices.goo".into(),
+      text: "enum Slot<T> { Blank, Item(T) }
+        impl<T> Slot<T> { fn sum(self, other: T) -> T { other } }"
+        .into(),
+    });
+    if sibling {
+      pkg.sources.push(Source {
+        path: "unrelated.goo".into(),
+        text: "struct Other {}
+          impl Other {
+            fn join(self) -> i32 { 1 }
+            fn sum(self) -> i32 { 2 }
+            fn run(self) -> i32 { 3 }
+          }
+          fn join(a: [int], b: [int]) -> int { 0 }"
+          .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build("explicit", false), &["values"]);
+  for style in ["dot", "free", "named", "explicit"] {
+    let mut pkg = build(style, true);
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      for (i, bytes) in artifacts(&pkg, &["values"]).iter().enumerate() {
+        assert!(bytes == &expected[i], "artifact {i}, spelling {style}");
+      }
+    }
+  }
+}

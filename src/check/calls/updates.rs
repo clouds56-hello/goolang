@@ -22,7 +22,7 @@ impl Builder<'_, '_> {
     let Some((first, rest)) = call.split() else {
       return Err(span.error(format!("expected {count} arguments, found 0")));
     };
-    let resolved = if self.may_have_member(first, name, Lookup::Prelude, prefix.is_some()) {
+    let resolved = if call.member {
       let input = self.input(first, None)?;
       if let Input::Value(value) = &input
         && let Some(result) = self.member_call(value, prefix, name, args, expected, span)?

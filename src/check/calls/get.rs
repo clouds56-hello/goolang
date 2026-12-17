@@ -17,7 +17,7 @@ impl Builder<'_, '_> {
     let (first, args) = call.split().ok_or_else(arity)?;
     // Actual methods and callable fields can have a different arity
     // and result type. Give them the receiver before applying hints.
-    let resolved = if self.may_have_member(first, name, Lookup::Prelude, prefix.is_some()) {
+    let resolved = if call.member {
       let input = self.input(first, None)?;
       if let Input::Value(base) = &input
         && let Some(result) = self.member_call(base, prefix, name, written, expected, span)?

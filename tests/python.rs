@@ -2645,3 +2645,27 @@ assert array[0] == 9 and original[0] == 71
 "#,
   );
 }
+
+#[test]
+fn argument_context_keeps_distinct_captures_after_python_collection() {
+  check_import(
+    include_str!("fixtures/argument_context.goo"),
+    r#"
+import gc
+
+samples = [(9, 0, 0), (-6, 17, 1), (17, -9, 11), (-2147483648, 3, 4096)]
+saved = [m.series(*args) for args in samples]
+gc.collect()
+for first, step, count in reversed(samples):
+  callback = saved.pop()
+  a = m.recall(callback, 2)
+  gc.collect()
+  b = m.recall(callback, 3)
+  del callback
+  gc.collect()
+  assert type(a) is list and type(b) is list and a is not b
+  assert a == [first + k * step + 2 for k in range(count)]
+  assert b == [first + k * step + 3 for k in range(count)]
+"#,
+  );
+}

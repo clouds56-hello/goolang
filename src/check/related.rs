@@ -11,9 +11,11 @@ mod callbacks;
 mod collections;
 mod loops;
 mod outcomes;
+mod peers;
 mod scopes;
 
 pub(super) use arguments::ArgumentHints;
+pub(super) use peers::{missing, shared_tuple};
 
 const EVIDENCE_LIMIT: usize = 65_536;
 
@@ -362,10 +364,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     let ty = match &expr.value {
       // A callback has a known outer shape even before the surrounding
       // signature supplies its inputs. Never use these holes as a hint.
-      E::Lambda(params, _) => {
-        self.remaining = self.remaining.checked_sub(params.len())?;
-        Ty::function(vec![Ty::Never; params.len()], Ty::Never)
-      }
+      E::Lambda(..) => self.lambda_shape(expr, locals)?,
       E::Int(n) => integer(*n, None, expr.span).ok()?.kind().into(),
       E::Literal(value) => value.kind().into(),
       E::Str(_) | E::Interpolate(_) => Ty::Str,

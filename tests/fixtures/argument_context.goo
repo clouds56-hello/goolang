@@ -1,0 +1,25 @@
+type Saved = (i32) => [i32];
+
+enum Source<T> { Empty, Data(T) }
+
+impl<T> Source<T> {
+  fn get(self, items: T) -> T {
+    match self { Source::Empty => items, Source::Data(data) => data, }
+  }
+}
+
+fn column<T, U>(start: [U], render: (T) => U, items: [T]) -> [U] {
+  start + items.map(render)
+}
+
+fn build<T, U>(f: (T) => U, value: T) -> U { f(value) }
+
+pub fn series(first: i32, step: i32, count: i32) -> Saved {
+  let indices = range(count).list();
+  let items = [].column(i => first + i * step, indices);
+  let selected = Source::Empty.get(items);
+  let saved = build(row => (delta: i32) => row.map(n => n + delta), selected);
+  saved
+}
+
+pub fn recall(saved: Saved, delta: i32) -> [i32] { saved(delta) }

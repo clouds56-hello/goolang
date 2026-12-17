@@ -1248,6 +1248,31 @@ Here `first_two([])` uses the declared result `Option<Pair<int>>` to infer `T = 
 
 Result context applies when only one declaration fits the argument count and labels. Competing overloads are selected by their arguments. A union supplies context only when a single member matches the result shape. For example, a function returning `[T]` can use `[int] | str`. With `[int] | [str]` it needs evidence from the arguments or an explicit choice.
 
+### Types from later arguments
+
+One argument can supply a missing type in another. The same rule works for a receiver, a positional argument or an argument with a label.
+
+```rust
+fn main() {
+  let names = [].merge(["Ada", "Lin"]);
+  let size = compute(name => name.len(), names[1]);
+  let count = choose(Option::None, size + 1);
+  println(names, size, count);
+}
+
+fn merge<T>(left: [T], right: [T]) -> [T] { left + right }
+fn compute<T, U>(f: (T) => U, item: T) -> U { f(item) }
+fn choose<T>(value: Option<T>, other: T) -> T { value.unwrap_or(other) }
+```
+
+The list on the right supplies `str` for `[]`. The value `names[1]` gives `name` the type `str`, so `size` is an `i32`. The final call can then infer `Option<i32>` for its first argument.
+
+Only one declared signature can provide this context. [Receiver priority and lexical scope](#uniform-calls) still select the function. A method can supply a type to a field in its receiver, as in `Carton { tare: 60, items: [] }.load(parts)` in the [packing example](../examples/packing/src/main.goo). Arguments run once in written order, before any omitted defaults.
+
+A type already determined by a literal or a stored value keeps its meaning. For `fn pair<T>(a: T, b: T) -> (T, T)`, `pair(1, 2n)` still fails because the first argument established `i32`. Write `pair(1n, 2n)` to use `int`. If both lists in `merge([], [])` are empty, write `let names: [str] = merge([], []);` or `merge::<str>([], [])`. See [RFC 0099](../rfcs/0099-argument-context.md).
+
+### Propagating a failure
+
 The prelude provides `Option<T>` with `Some(T)` and `None`, plus `Result<T, E>` with `Ok(T)` and `Err(E)`. Postfix `?` evaluates its operand once. A success yields its payload. A failure returns from the enclosing function. The wrapper must match the return type and an error must have the same type as the enclosing result's error.
 
 ```rust

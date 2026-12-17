@@ -1,6 +1,6 @@
-//! A named call may mention a callback before the value supplying its
-//! parameter type. Only look ahead at earlier declaration slots. Reuse the
-//! type preview budget across all the arguments of one call.
+//! A named call may mention a later declaration slot first. Keep that
+//! rule's preview independent of the extra work for missing arguments.
+//! Each pass shares its budget across the entire call.
 
 use super::*;
 
@@ -11,6 +11,8 @@ pub(in crate::check) struct ArgumentHints<'a> {
   sources: Vec<usize>,
   next: usize,
   remaining: usize,
+  peer_budget: usize,
+  partial: Substitution,
 }
 
 // A gap left for a default has no source expression and supplies no evidence.
@@ -28,7 +30,11 @@ impl<'a> ArgumentHints<'a> {
     formal: &'a [Ty],
     slots: &'a [usize],
   ) -> Self {
-    let sources = declaration_order(slots, inputs.len());
+    let sources = if slots.is_empty() {
+      vec![]
+    } else {
+      declaration_order(slots, inputs.len())
+    };
     Self {
       inputs,
       formal,
@@ -36,6 +42,8 @@ impl<'a> ArgumentHints<'a> {
       sources,
       next: 0,
       remaining: EVIDENCE_LIMIT,
+      peer_budget: EVIDENCE_LIMIT,
+      partial: Substitution::new(),
     }
   }
 
@@ -44,7 +52,28 @@ impl<'a> ArgumentHints<'a> {
     builder: &Builder<'_, '_>,
     source: usize,
     bound: &mut Substitution,
-  ) {
+  ) -> Option<Ty> {
+    if !self.slots.is_empty() {
+      self.declared_first(builder, source, bound);
+    }
+    if self.peer_budget == 0
+      || (source + 1 == self.inputs.len() && !shared_tuple(&self.formal[source]))
+    {
+      return None;
+    }
+    let mut preview = Preview::new(builder);
+    preview.remaining = self.peer_budget;
+    let shape = preview.complete_argument(
+      &self.inputs[source..],
+      &self.formal[source..],
+      bound,
+      &self.partial,
+    );
+    self.peer_budget = preview.remaining;
+    shape
+  }
+
+  fn declared_first(&mut self, builder: &Builder<'_, '_>, source: usize, bound: &mut Substitution) {
     let end = self.slots[source];
     if self.remaining == 0 {
       return;
@@ -65,7 +94,7 @@ impl<'a> ArgumentHints<'a> {
         self.inputs[other],
         &scope,
         bound,
-        None,
+        Some(&mut self.partial),
         None,
       );
     }
@@ -76,7 +105,7 @@ impl<'a> ArgumentHints<'a> {
 // An input we could not inspect only obscures parameters it supplies.
 // In skip<T, U>(first: T, second: U) -> U, a call to an overload in
 // first cannot remove the hint for a literal in second.
-fn mark_unresolved(ty: &Ty, partial: &mut Substitution) {
+pub(super) fn mark_unresolved(ty: &Ty, partial: &mut Substitution) {
   if let Ty::Param(i) = ty {
     partial.insert(*i, UNRESOLVED);
   }
@@ -124,7 +153,17 @@ impl Preview<'_, '_, '_> {
     if targets.infer {
       inputs.extend(named.iter().map(|(_, value)| value));
       let mut partial = Substitution::new();
-      for source in declaration_order(&slots, count) {
+      // A call used as evidence can itself take a callback before
+      // the value giving its inputs. Only delay the read-only preview
+      // of that callback. Preserve order within both groups.
+      let (early, late): (Vec<_>, Vec<_>) =
+        declaration_order(&slots, count)
+          .into_iter()
+          .partition(|&source| {
+            let slot = slots.get(source).copied().unwrap_or(source);
+            !peers::needs_inputs(&target.params[slot], inputs[source], &bound)
+          });
+      for source in early.into_iter().chain(late) {
         let slot = slots.get(source).copied().unwrap_or(source);
         if self
           .argument_evidence(

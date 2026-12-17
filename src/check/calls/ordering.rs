@@ -5,14 +5,14 @@ use super::*;
 use crate::check::traversal::Rows;
 
 impl Builder<'_, '_> {
-  pub(super) fn ordering_call(
-    &mut self,
-    name: &Ident,
-    prefix: Option<&Expr>,
-    args: &[Expr],
-    expected: Option<&Ty>,
-    span: Span,
-  ) -> Result<Value> {
+  pub(super) fn ordering_call(&mut self, call: &Call<'_>, expected: Option<&Ty>) -> Result<Value> {
+    let Call {
+      name,
+      prefix,
+      args,
+      span,
+      ..
+    } = *call;
     let selection = primitives::extremum(&name.value);
     let (first, rest) = if let Some(receiver) = prefix {
       (receiver, args)
@@ -23,11 +23,11 @@ impl Builder<'_, '_> {
     };
     let explicit = matches!(selection, Some((_, false))) && !rest.is_empty();
     let input = if explicit {
-      let hint = self.prelude_hint(first, name, prefix, expected);
+      let hint = call.prelude_hint(expected);
       Input::Value(self.lower_expr(first, Hint::Value(hint), false)?)
     } else {
       let hint = context::iterable_element(expected, selection.is_some());
-      self.input(first, self.prelude_hint(first, name, prefix, hint))?
+      self.input(first, call.prelude_hint(hint))?
     };
     if let Input::Value(base) = &input
       && let Some(result) = self.member_call(base, prefix, name, args, expected, span)?

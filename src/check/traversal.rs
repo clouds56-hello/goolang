@@ -399,12 +399,16 @@ impl Builder<'_, '_> {
 
   pub(super) fn traversal_call(
     &mut self,
-    name: &Ident,
-    prefix: Option<&Expr>,
-    args: &[Expr],
+    call: &calls::Call<'_>,
     context: Hint<'_>,
-    span: Span,
   ) -> Result<Input> {
+    let calls::Call {
+      name,
+      prefix,
+      args,
+      span,
+      ..
+    } = *call;
     let expected = context.known();
     let enumerate = name.value == "enumerate";
     let reverse = name.value == "reversed";
@@ -426,7 +430,7 @@ impl Builder<'_, '_> {
     let hint = |index| fields.and_then(|fields| fields.get(index));
 
     let first = if let Some(expr) = inputs.next() {
-      let elem = self.prelude_hint(expr, name, prefix, hint(usize::from(enumerate)));
+      let elem = call.prelude_hint(hint(usize::from(enumerate)));
       let input = self.input(expr, elem)?;
       // A record field could be called under this name before the built-in
       // existed. Keep the receiver evaluation and call the original field.

@@ -1,0 +1,12 @@
+fn column<T, U>(heading: Option<U>, render: (T) => U, items: [T]) -> [U] {
+  let cells = items.map(render);
+  match heading {
+    Option::Some(title) => [title] + cells,
+    Option::None => cells,
+  }
+}
+
+#[test]
+fn an_empty_column_keeps_its_heading() {
+  assert(column(Option::Some("ID"), (n: i32) => str(n), []) == ["ID"]);
+}

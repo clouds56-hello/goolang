@@ -42,7 +42,7 @@ prepare [4, 5]
 
 The block builds a callback once. Its final lambda captures `bonus` and gets the type of `x` from the list. Both alternatives in `if doubled` get that same item type. In `combine`, the first argument supplies the type of `n`. The parameter `text: str` supplies another type. The return value determines `C`.
 
-`combine(4, (n, text) => n + text.len(), "Goo")` still needs the annotation for `text`. The input that determines `B` comes after the callback in the declaration. Put `text: str` on the parameter or specify all three type arguments.
+As of [RFC 0099](0099-argument-context.md), `combine(4, (n, text) => n + text.len(), "Goo")` can also use the final argument to infer `str` for `text`. If that argument also needs context, give `text` an annotation or specify all three type arguments.
 
 ## Rules
 

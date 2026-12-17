@@ -4140,3 +4140,40 @@ fn checked_octets_use_direct_buffers_and_keep_views_alive_on_wasm() {
     );
   }
 }
+
+#[test]
+fn argument_context_preserves_callbacks_and_their_captured_lists_across_collection() {
+  let module = binary(include_str!("fixtures/argument_context.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const list = p => {
+        const n = new DataView(api.memory.buffer).getUint32(p, true)
+        return Array.from(new Int32Array(api.memory.buffer, p+4, n))
+      }
+      const samples = [[9, 0, 0], [-6, 17, 1], [17, -9, 11], [-2147483648, 3, 4096]]
+      const callbacks = samples.map(args => api.series(...args))
+      api.goo_collect()
+      for (let i = samples.length - 1; i >= 0; i--) {
+        const [first, step, count] = samples[i]
+        const a = api.recall(callbacks[i], 2)
+        api.goo_collect()
+        const b = api.recall(callbacks[i], 3)
+        api.goo_release(callbacks[i])
+        api.goo_collect()
+        assert.deepEqual(list(a), Array.from({length: count}, (_, k) => first + k * step + 2))
+        assert.deepEqual(list(b), Array.from({length: count}, (_, k) => first + k * step + 3))
+        api.goo_release(a)
+        api.goo_release(b)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

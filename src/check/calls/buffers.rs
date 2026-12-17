@@ -18,7 +18,7 @@ impl Builder<'_, '_> {
       return self.build_buffer(empty, array, span);
     };
     let arity_error = || span.error(format!("{} takes zero or one argument", name.value));
-    if !rest.is_empty() && !self.may_have_member(source, name, Lookup::Prelude, prefix.is_some()) {
+    if !rest.is_empty() && !call.member {
       return Err(arity_error());
     }
     let input = self.sequence_input(source, None)?;

@@ -1,0 +1,28 @@
+use cartons::Carton;
+use report::column;
+
+struct Part {
+  name: str,
+  grams: i32,
+}
+
+fn main() {
+  let box = Carton { tare: 60, items: [] }.load([
+    Part { name: "Lamp", grams: 480 },
+    Part { name: "Cable", grams: 35 },
+  ]);
+
+  let labels = column(Option::None, part => f"{part.name}  {part.grams} g", box.items);
+  for label in labels {
+    println(label);
+  }
+  println(f"Packed  {box.weight(part => part.grams)} g");
+}
+
+#[test]
+fn a_heading_uses_the_same_type_as_the_labels() {
+  let parts = [Part { name: "Case", grams: 102 }];
+  let labels = Option::Some("Contents").column(part => part.name, parts);
+  assert(labels == ["Contents", "Case"]);
+  assert(Option::None.column(part => part.grams, parts) == [102]);
+}

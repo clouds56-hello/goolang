@@ -173,8 +173,8 @@ impl<'p> Builder<'p, '_> {
     let Some(ids) = self.env.associated(key, name, MemberAccess::Method)? else {
       return Ok(None);
     };
-    // The receiver already supplies every argument of its nominal type,
-    // including any fixed or repeated arguments introduced by aliases.
+    // A preview can identify the nominal owner before all of its
+    // arguments are available. Only complete positions bind here.
     let template = &self.env.types[key.as_str()];
     let (Ty::Struct(_, parameters) | Ty::Enum(_, parameters)) = template else {
       unreachable!()
@@ -185,7 +185,12 @@ impl<'p> Builder<'p, '_> {
       args: parameters,
       slots: args.len(),
     };
-    let initial = args.iter().cloned().enumerate().collect();
+    let initial = args
+      .iter()
+      .enumerate()
+      .filter(|(_, t)| !related::incomplete(t))
+      .map(|(i, t)| (i, t.clone()))
+      .collect();
     self
       .targets(name, types, ids, Some(owner), initial)
       .map(Some)
