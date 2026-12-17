@@ -890,14 +890,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     }
     if !types.is_empty() {
-      if !matches!(name.value.as_str(), "list" | "set" | "frozenset" | "dict") {
-        return None;
-      }
-      let bound = self
+      return self
         .builder
-        .type_arguments(name, types, env.type_arity[&name.value])
-        .ok()?;
-      return substitute(&env.types[&name.value], &bound, name.span).ok()?;
+        .collection_type(name, types, count, name.span)
+        .ok();
     }
     if let Some(base) = prefix
       && receiver.is_none()
@@ -1049,6 +1045,23 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(ty)
   }
 
+  fn builtin_result(
+    &mut self,
+    path: &TypePath,
+    builtin: crate::resolve::BuiltinMember<'_>,
+    args: &[Expr],
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    if !builtin.accepts(args.len()) {
+      return None;
+    }
+    if let crate::resolve::BuiltinMember::DictFromKeys(template) = builtin {
+      self.key_dictionary(path, template, args, locals)
+    } else {
+      Some(builtin.result_template())
+    }
+  }
+
   fn qualified(
     &mut self,
     path: &TypePath,
@@ -1058,15 +1071,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     locals: Option<&Scope<'_>>,
     inputs: Option<&[&Ty]>,
   ) -> Option<Ty> {
-    if let Some(builtin) = self.builder.env.builtin_member(path, name) {
-      let args = args?;
-      if !types.is_empty() || !builtin.accepts(args.len()) {
-        return None;
-      }
-      if let crate::resolve::BuiltinMember::DictFromKeys(template) = builtin {
-        return self.key_dictionary(path, template, args, locals);
-      }
-      return path.args.is_empty().then(|| builtin.result_template());
+    if let Some(builtin) = self.builder.builtin_member(path, name, types).ok()? {
+      return match args {
+        Some(args) => self.builtin_result(path, builtin, args, locals),
+        None => self.prelude_reference(name, calls::PreludeTarget::Member(path, builtin), inputs),
+      };
     }
     if let Some(targets) = self.builder.associated_targets(path, name, types).ok()? {
       return match args {

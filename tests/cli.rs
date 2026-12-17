@@ -187,6 +187,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "serials.goo",
+    "Missing device 002B\nMissing device FF01\n",
+  );
+  both(
+    &root,
     "transcript.goo",
     "Words per line 2, 1, 3\n6 words, longest line 3\n",
   );
@@ -721,6 +726,7 @@ fn library_and_rfc_tests() {
     ("seat_labels/packages/theater", 2),
     ("seats.goo", 2),
     ("sequences.goo", 3),
+    ("serials.goo", 2),
     ("settings.goo", 2),
     ("stamps.goo", 2),
     ("stops.goo", 2),
@@ -801,6 +807,7 @@ fn readme_and_language_guide_examples() {
     "12 true\n",
     "Row C Row C\nC (2) C (2)\nDoor 1 / Door 2\n",
     "[19, 26] 26\n[4, 6]\n",
+    "[17, 260]\n[[0, 17], [1, 4]]\n",
     "[\"C\", \"D\", \"E\", \"F\"]\nKeys ABCD Keys ABCD!\n",
     "2 1 3\n1 3\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",

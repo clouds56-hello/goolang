@@ -136,6 +136,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Judging panel](examples/panel) | `goo run examples/panel` | Give a list a local scoring rule while `sum(self)` still calls the card’s method |
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |
 | [Transcript](examples/transcript.goo) | `goo run examples/transcript.goo` | [Pass built-ins as callbacks](docs/language.md#prelude-callbacks) to skip blank lines and count words |
+| [Serial numbers](examples/serials.goo) | `goo run examples/serials.goo` | [Decode hexadecimal tags](docs/language.md#qualified-callbacks) and list the devices missing from a scan |
 | [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generic functions, callback inference and Unicode |
 | [Invoice](examples/invoice) | `goo run examples/invoice` | Share `Line::new` and the [`amount` method](examples/invoice/packages/model/src/line.goo) across three dependencies |
 | [Checkout](examples/checkout) | `goo run examples/checkout` | Chained calls, overloads, unions and match guards |

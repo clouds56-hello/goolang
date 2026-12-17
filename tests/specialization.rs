@@ -338,6 +338,10 @@ fn callback_result_expansion_obeys_the_ordinary_type_limit() {
   let err = Package::single(&callback).check().unwrap_err();
   assert_eq!(err.message, "expanded type is too large");
   assert_eq!(&callback[err.span.start..err.span.end], "first");
+  let specialized = callback.replace("map(first)", "map(list::<Row12>)");
+  let err = Package::single(&specialized).check().unwrap_err();
+  assert_eq!(err.message, "expanded type is too large");
+  assert_eq!(&specialized[err.span.start..err.span.end], "list::<Row12>");
   source.push_str(
     "fn duplicate<T>(v: T) -> (T, T) { (v, v) }
     fn check(xs: [Row12]) { let rows = xs.map(duplicate); }",
@@ -389,15 +393,11 @@ fn prelude_references_require_known_inputs_and_an_exact_result() {
       "upper",
       "expected bytearray, found bytes",
     ),
+    ("let f = list::<i32>;", "list", "needs a callback type"),
     (
-      "let f: () => [i32] = list::<i32>;",
-      "list",
-      "cannot take type arguments as a value",
-    ),
-    (
-      "let f: (bytes) => int = int::from_bytes;",
+      "let f = int::from_bytes;",
       "from_bytes",
-      "use a direct call",
+      "needs a callback type",
     ),
     (
       "let rows = [\"x\"].filter(int);",
@@ -489,5 +489,191 @@ fn repeated_prelude_references_share_only_the_same_operation_and_signature() {
       .filter(|f| f.name.starts_with("$prelude_len_"))
       .count(),
     2
+  );
+}
+
+#[test]
+fn qualified_callbacks_report_the_failing_name_or_type_argument() {
+  let source = r#"
+  type Rows<T> = dict<str, [T]>;
+  type Same<T> = dict<T, T>;
+  fn bad() { BODY }
+  "#;
+  for (body, name, message) in [
+    ("let f = len::<i32>;", "len", "does not take type arguments"),
+    ("let f = list::<Missing>;", "Missing", "unknown type"),
+    (
+      "let f: (str) => bytes = bytes::from_hex;",
+      "from_hex",
+      "no associated function `from_hex` on `bytes`",
+    ),
+    (
+      "int::frombytes(b\"a\");",
+      "frombytes",
+      "no associated function `frombytes` on `int`",
+    ),
+    (
+      "let f = Rows::missing;",
+      "missing",
+      "no associated function `missing` on `Rows`",
+    ),
+    (
+      "let f: () => [str] = list::<i32>;",
+      "list",
+      "expected [str], found [i32]",
+    ),
+    (
+      "let f: (str, str) => [str] = list::<str>;",
+      "list",
+      "takes zero or one argument",
+    ),
+    (
+      "let f: () => dict<str, i32> = dict::<str>;",
+      "dict",
+      "expects 2 type arguments",
+    ),
+    (
+      "let list = (s: str) => s; let f: (str) => [str] = list::<str>;",
+      "list",
+      "a local or constant",
+    ),
+    (
+      "let f: (str) => bytes = bytes::fromhex::<str>;",
+      "fromhex",
+      "does not take type arguments",
+    ),
+    (
+      "let f: (str) => bytes = bytes::<str>::fromhex;",
+      "fromhex",
+      "does not take type arguments",
+    ),
+    (
+      "let f: (str) => bytes = fromhex;",
+      "fromhex",
+      "unknown name",
+    ),
+    (
+      "let f: (i32) => bytes = bytes::fromhex;",
+      "fromhex",
+      "requires str, bytes, bytearray or memoryview",
+    ),
+    (
+      "let f: (str) => bytearray = bytes::fromhex;",
+      "fromhex",
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let f: (str) => bytes = bytearray::fromhex;",
+      "fromhex",
+      "expected bytes, found bytearray",
+    ),
+    (
+      "let f: () => float = float::fromhex;",
+      "fromhex",
+      "expected 1 argument, found 0",
+    ),
+    (
+      "let f: (bytes, bool) => int = int::from_bytes;",
+      "from_bytes",
+      "expected str, found bool",
+    ),
+    (
+      "let f: (bytes, str, i32) => int = int::from_bytes;",
+      "from_bytes",
+      "expected bool, found i32",
+    ),
+    (
+      "let f: (bytes) => bytes = bytearray::maketrans;",
+      "maketrans",
+      "expects two binary sequences",
+    ),
+    (
+      "let f: (str) => dict<str, int> = dict::fromkeys;",
+      "fromkeys",
+      "expected int, found None",
+    ),
+    (
+      "let f: (str, int) => dict<str, int> = dict::<str>::fromkeys;",
+      "dict",
+      "expects 2 type arguments",
+    ),
+    (
+      "let f = dict::fromkeys::<str, int>;",
+      "fromkeys",
+      "does not take type arguments",
+    ),
+    (
+      "let f: (str, i32) => dict<str, i32> = Same::fromkeys;",
+      "fromkeys",
+      "expected str, found i32",
+    ),
+    (
+      "let f: (str, i32) => dict<str, i32> = Rows::<str>::fromkeys;",
+      "fromkeys",
+      "expected [str], found i32",
+    ),
+    (
+      "let f = dict::<Missing, int>::fromkeys;",
+      "Missing",
+      "unknown type",
+    ),
+    (
+      "let f: (str) => dict<str, None> = dict::<str, Missing>::fromkeys;",
+      "Missing",
+      "unknown type",
+    ),
+  ] {
+    let src = source.replace("BODY", body);
+    let pkg = Package::single(&src);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(message),
+      "{body}: {}",
+      pkg.render(&err)
+    );
+    assert_eq!(&src[err.span.start..err.span.end], name, "{body}");
+  }
+}
+
+#[test]
+fn qualified_callbacks_share_private_bodies_by_operation_and_signature() {
+  let src = r#"
+  type Packet = bytes;
+  type Rows<V> = dict<str, V>;
+  fn main() {
+    let codecs: [(str) => bytes] = [bytes::fromhex, REPEAT];
+    let tables: [(bytes, bytes) => bytes] = [bytes::maketrans, bytearray::maketrans];
+    let build: [(str, int) => Rows<int>] = [
+      dict::fromkeys, dict::<str, int>::fromkeys, Rows::fromkeys, Rows::<int>::fromkeys
+    ];
+    let words: [(str) => [str]] = [list, list::<str>];
+    let from_text: (str) => bytearray = bytearray::fromhex;
+    let from_bytes: (bytes) => bytes = Packet::fromhex;
+    println(codecs[1]("41"), tables[0](b"A", b"B"), build[0]("ab", 3));
+    println(words[0]("go"), from_text("62"), from_bytes(b"43"));
+  }
+  "#;
+  let repeated = vec!["Packet::fromhex"; 512].join(", ");
+  let pkg = Package::single(src.replace("REPEAT", &repeated));
+  let program = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+  let members = program
+    .functions
+    .iter()
+    .filter(|f| f.name.starts_with("$member_"));
+  assert_eq!(members.clone().count(), 5);
+  assert!(members.clone().all(|f| !f.public));
+  assert_eq!(
+    members
+      .filter(|f| f.name.starts_with("$member_bytes_fromhex_"))
+      .count(),
+    2
+  );
+  assert_eq!(
+    program
+      .functions
+      .iter()
+      .filter(|f| f.name.starts_with("$prelude_list_"))
+      .count(),
+    1
   );
 }

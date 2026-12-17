@@ -2981,7 +2981,7 @@ fn hexadecimal_calls_check_type_arity_and_mutability() {
     ),
     (
       "let unpack = bytes::fromhex;",
-      "use a direct call for `fromhex`",
+      "prelude function `bytes::fromhex` needs a callback type",
     ),
     (
       "bytes::fromhex::<str>(\"ff\");",
@@ -3116,7 +3116,7 @@ fn integer_byte_methods_require_correct_arguments_and_result_types() {
     ),
     (
       "let read = int::from_bytes;",
-      "use a direct call for `from_bytes`",
+      "prelude function `int::from_bytes` needs a callback type",
     ),
     (
       "int::from_bytes::<i32>(b\"f\");",
@@ -3292,7 +3292,10 @@ fn float_hex_requires_text_and_forbids_binary_grouping() {
       "float::fromhex::<str>(\"f\");",
       "does not take type arguments",
     ),
-    ("let f = float::fromhex;", "use a direct call for `fromhex`"),
+    (
+      "let f = float::fromhex;",
+      "prelude function `float::fromhex` needs a callback type",
+    ),
     (
       "let n: int = float::fromhex(\"ff\");",
       "expected int, found float",
@@ -5506,7 +5509,10 @@ fn from_keys_checks_owners_inputs_and_defaults() {
       "dict::fromkeys::<str,i32>([\"a\"], 2);",
       "`fromkeys` does not take type arguments",
     ),
-    ("dict::fromkeys;", "use a direct call for `fromkeys`"),
+    (
+      "dict::fromkeys;",
+      "prelude function `dict::fromkeys` needs a callback type",
+    ),
     ("fromkeys([1]);", "unknown function `fromkeys`"),
     (
       "{\"i\":3}.fromkeys([\"x\"]);",

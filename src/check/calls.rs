@@ -28,7 +28,7 @@ mod windows;
 pub(super) use uniform::Call;
 use uniform::{Lookup, Member, check_value_args};
 
-pub(super) use prelude::PreludeArguments;
+pub(super) use prelude::{PreludeArguments, PreludeTarget};
 pub(super) use references::Reference;
 pub(super) use set_relations::SetRelation;
 pub(super) use targets::Targets;
@@ -149,15 +149,7 @@ impl Builder<'_, '_> {
       );
     }
     if !args.is_empty() && Self::builtin(&name.value) && self.env.overloads(name).is_none() {
-      return Err(
-        name
-          .span
-          .error(format!(
-            "prelude function `{}` cannot take type arguments as a value",
-            name.value
-          ))
-          .help("Give the bare name a function type or wrap the call in a lambda."),
-      );
+      return self.prelude_reference(name, PreludeTarget::Function(args), hint);
     }
     let (id, ty) = self
       .function_targets(name, args)?
@@ -173,13 +165,8 @@ impl Builder<'_, '_> {
     hint: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
-    if self.env.builtin_member(path, name).is_some() {
-      return Err(
-        name
-          .span
-          .error(format!("use a direct call for `{}`", name.value))
-          .help("Wrap the call in a lambda to pass it as a callback."),
-      );
+    if let Some(builtin) = self.builtin_member(path, name, types)? {
+      return self.prelude_reference(name, PreludeTarget::Member(path, builtin), hint);
     }
     if let Some(targets) = self.associated_targets(path, name, types)? {
       let (id, ty) = targets.reference(name, Reference::Function, hint)?;
@@ -195,6 +182,30 @@ impl Builder<'_, '_> {
     self.variant(path, name, &[], hint.known(), span)
   }
 
+  pub(super) fn collection_type(
+    &self,
+    name: &Ident,
+    types: &[Type],
+    count: usize,
+    span: Span,
+  ) -> Result<Ty> {
+    if !matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset") {
+      return Err(
+        name
+          .span
+          .error(format!("`{}` does not take type arguments", name.value)),
+      );
+    }
+    if count > 1 {
+      return Err(span.error(format!("{} takes zero or one argument", name.value)));
+    }
+    let bound = self.type_arguments(name, types, self.env.type_arity[&name.value])?;
+    let ty = substitute(&self.env.types[&name.value], &bound, span)?
+      .ok_or_else(|| span.error("unresolved type arguments in collection"))?;
+    ty.validate(false, span)?;
+    Ok(ty)
+  }
+
   fn typed_collection(
     &mut self,
     name: &Ident,
@@ -204,20 +215,8 @@ impl Builder<'_, '_> {
     evaluated: Option<Value>,
     span: Span,
   ) -> Result<Value> {
-    if !matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset") {
-      return Err(
-        name
-          .span
-          .error(format!("`{}` does not take type arguments", name.value)),
-      );
-    }
-    if args.len() + usize::from(prefix.is_some()) > 1 {
-      return Err(span.error(format!("{} takes zero or one argument", name.value)));
-    }
-    let bound = self.type_arguments(name, types, self.env.type_arity[&name.value])?;
-    let ty = substitute(&self.env.types[&name.value], &bound, span)?
-      .ok_or_else(|| span.error("unresolved type arguments in collection"))?;
-    ty.validate(false, span)?;
+    let count = args.len() + usize::from(prefix.is_some());
+    let ty = self.collection_type(name, types, count, span)?;
     let input = prefix.or_else(|| args.first());
     let value = self.construct_collection(&name.value, input, evaluated, Some(&ty), span)?;
     self.coerce(value, Some(&ty), span)
@@ -236,15 +235,7 @@ impl Builder<'_, '_> {
       named: labels,
     } = expr.value.call_site().expect("expected a call");
     if let E::Variant(path, member) = &callee.value {
-      if let Some(builtin) = self.env.builtin_member(path, member) {
-        use crate::resolve::BuiltinMember::*;
-        if !types.is_empty() || (!path.args.is_empty() && !matches!(builtin, DictFromKeys(_))) {
-          return Err(
-            member
-              .span
-              .error(format!("`{}` does not take type arguments", member.value)),
-          );
-        }
+      if let Some(builtin) = self.builtin_member(path, member, types)? {
         if let Some((label, _)) = labels.first() {
           return Err(
             label
@@ -252,15 +243,9 @@ impl Builder<'_, '_> {
               .error("named arguments require a declared function"),
           );
         }
-        return match builtin {
-          DictFromKeys(template) => self.dict_from_keys(path, template, args, hint, span),
-          IntFromBytes => self.read_integer(args, span),
-          TextMap | ByteMap => self.make_translation(builtin, args, span),
-          FloatFromHex | BytesFromHex | ArrayFromHex => {
-            self.hex_parse(builtin.result_template(), args, span)
-          }
-        }
-        .map(Input::Value);
+        return self
+          .builtin_member_call(path, builtin, args, hint, span)
+          .map(Input::Value);
       }
       if let Some(targets) = self.associated_targets(path, member, types)? {
         let inputs = Arguments::new(None, args, labels, None);

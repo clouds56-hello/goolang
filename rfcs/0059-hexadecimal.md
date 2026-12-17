@@ -1,6 +1,6 @@
 # RFC 0059 · Hexadecimal byte conversions
 
-**Status** Implemented
+**Status** Implemented, callbacks extended by [0112](0112-qualified-callbacks.md)
 **Opened** 2026-12-17
 **Related work** [Byte buffers](0011-ranges-and-buffers.md), [scalar limits](0012-scalar-expansion.md), [contextual byte literals](0014-contextual-byte-literals.md), [associated functions](0056-associated-functions.md)
 
@@ -38,7 +38,7 @@ For a round trip use no separator or ASCII whitespace. `bytes::fromhex("6 7")` f
 - `hex(raw)` and `raw.hex()` return two lowercase ASCII digits per byte in order. Accept `bytes`, `bytearray` or the selected region of a `memoryview`. Free functions and method calls accept the same trailing arguments.
 - The optional separator must be a `str` or `bytes` value containing exactly one ASCII character, including when the input is empty. The optional second argument after the receiver is an `i32` group size. It requires a separator and defaults to one. Positive sizes count bytes from the right, negative sizes from the left. Zero suppresses separators. Use the full magnitude even for `-2147483648`. Never insert a leading or trailing separator.
 - `bytes::fromhex(source)` returns `bytes` and `bytearray::fromhex(source)` produces a fresh `bytearray`. Accept `str`, `bytes`, `bytearray` and `memoryview`. Read ASCII digits `0` through `9` and `A` through `F` in either case. Skip ASCII space and bytes 9 through 13 only before, between or after complete pairs. Empty or whitespace-only input produces an empty result. Reject all other characters, incomplete pairs and prefixes such as `0x`.
-- Resolve these built-ins through their result type, including transparent aliases. They take one positional argument. As with other overloaded built-ins, use a lambda to make a callback. Declared functions, variants and user-defined associated functions keep their usual resolution. No unqualified `fromhex` binding is added.
+- Resolve these built-ins through their result type, including transparent aliases. They take one positional argument. [RFC 0112](0112-qualified-callbacks.md) allows a typed callback such as `fields.map(bytes::fromhex)`. Declared functions, variants and user-defined associated functions keep their usual resolution. No unqualified `fromhex` binding is added.
 - Evaluate each operand once in source order. Pure scalar constant expressions support direct `bytes::fromhex` calls and free or method `hex` calls on `bytes`. Check types even in skipped operands of a constant expression. Invalid data in a live constant is a compile-time error. The same data fails at runtime in ordinary code.
 - Apply the [16 MiB result limit](0012-scalar-expansion.md) to decoded octets and encoded text including separators. For `n` bytes the text length is `2 * n` plus `(n - 1) / abs(group)` rounded down when `n` and the group are nonzero and a separator was supplied. Check this length before formatting.
 

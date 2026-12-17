@@ -896,6 +896,10 @@ operations = m.prelude_steps(12000)
 gc.collect()
 for i in range(12000):
   assert m.compute(operations, i, i) == (i.bit_count() if i % 2 == 0 else i.bit_length())
+decoders = m.decoders(12000)
+gc.collect()
+for i in range(12000):
+  assert m.unpack(decoders, i) == (65 if i % 2 == 0 else 52)
 "#,
   );
 }

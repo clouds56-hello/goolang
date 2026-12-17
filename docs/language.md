@@ -1266,6 +1266,29 @@ A bare name follows lexical scope. A local or imported `sum` shadows the prelude
 
 Use a function type when saving the operation. For instance, `let parse: (str, i32) => int = int;` selects the two-argument form with a base. `let parse = int;` leaves the inputs unknown. To adapt a result, use a lambda such as `(word: str) => int(word.len())`. See [RFC 0111](../rfcs/0111-prelude-callbacks.md).
 
+### Qualified callbacks
+
+Pass a type-qualified function or a collection constructor when the caller knows the argument types.
+
+```rust
+type Packet = bytes;
+
+fn main() {
+  let data = ["00 11", "01 04"].map(Packet::fromhex);
+  let unpack: (bytes) => int = int::from_bytes;
+  println(data.map(unpack));
+  println(data.map(list::<i32>));
+}
+```
+
+This prints `[17, 260]` followed by `[[0, 17], [1, 4]]`. Each `Packet::fromhex` call reads one string. The alias `Packet` names the same decoder as `bytes`. The next two calls to `map` read the buffers as unsigned integers and as lists of byte values.
+
+- `int::from_bytes` takes one to three arguments. The annotation above selects the one-buffer form. To choose an order and signedness, write `let read: (bytes, str, bool) => int = int::from_bytes;`.
+- `list::<i32>` specifies the element type. Use `let empty: () => [i32] = list::<i32>;` for a constructor with no input. You can also pass `set::<T>`, `frozenset::<T>` and `dict::<K, V>` with the usual key restrictions.
+- Other qualified callbacks include `float::fromhex`, `bytearray::fromhex`, the `maketrans` functions on strings and binary buffers, and [`dict::fromkeys`](#building-a-dictionary-from-keys). A name such as `fromhex` by itself still needs a declaration in scope.
+
+See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/0112-qualified-callbacks.md).
+
 ### Collection operations
 
 | Call | Behavior |

@@ -2,6 +2,81 @@
 //! There is no host function to look up and no receiver to bind.
 
 use super::*;
+use crate::resolve::BuiltinMember;
+
+#[derive(Clone, Copy)]
+pub(in crate::check) enum PreludeTarget<'a> {
+  Function(&'a [Type]),
+  Member(&'a TypePath, BuiltinMember<'a>),
+}
+
+impl PreludeTarget<'_> {
+  pub(super) fn label(self, name: &Ident) -> String {
+    match self {
+      Self::Function(_) => name.value.clone(),
+      Self::Member(path, _) => format!("{}::{}", path.name.value, name.value),
+    }
+  }
+
+  // An alias can spell the same operation in another module. Give its
+  // adapter one stable name, independent of which file referred to it.
+  fn symbol(self, name: &Ident) -> String {
+    use BuiltinMember::*;
+    let owner = match self {
+      Self::Function(_) => return format!("$prelude_{}_", name.value),
+      Self::Member(_, builtin) => match builtin {
+        FloatFromHex => "float",
+        BytesFromHex | ByteMap => "bytes",
+        ArrayFromHex => "bytearray",
+        IntFromBytes => "int",
+        TextMap => "str",
+        DictFromKeys(_) => "dict",
+      },
+    };
+    format!("$member_{owner}_{}_", name.value)
+  }
+}
+
+impl<'p> Builder<'p, '_> {
+  pub(in crate::check) fn builtin_member(
+    &self,
+    path: &TypePath,
+    member: &Ident,
+    types: &[Type],
+  ) -> Result<Option<BuiltinMember<'p>>> {
+    let Some(op) = self.env.builtin_member(path, member) else {
+      return Ok(None);
+    };
+    if !types.is_empty() || (!path.args.is_empty() && !matches!(op, BuiltinMember::DictFromKeys(_)))
+    {
+      return Err(
+        member
+          .span
+          .error(format!("`{}` does not take type arguments", member.value)),
+      );
+    }
+    Ok(Some(op))
+  }
+
+  pub(super) fn builtin_member_call(
+    &mut self,
+    path: &TypePath,
+    builtin: BuiltinMember<'_>,
+    args: &[Expr],
+    hint: Hint<'_>,
+    span: Span,
+  ) -> Result<Value> {
+    use BuiltinMember::*;
+    match builtin {
+      DictFromKeys(template) => self.dict_from_keys(path, template, args, hint, span),
+      IntFromBytes => self.read_integer(args, span),
+      TextMap | ByteMap => self.make_translation(builtin, args, span),
+      FloatFromHex | BytesFromHex | ArrayFromHex => {
+        self.hex_parse(builtin.result_template(), args, span)
+      }
+    }
+  }
+}
 
 pub(in crate::check) struct PreludeArguments {
   pub names: Vec<Ident>,
@@ -20,9 +95,28 @@ impl PreludeArguments {
 }
 
 impl Builder<'_, '_> {
+  // Diagnose bad explicit types even when there is no callback
+  // signature yet. An actual call validates them during lowering.
+  pub(super) fn check_prelude_types(&self, name: &Ident, target: PreludeTarget<'_>) -> Result<()> {
+    match target {
+      PreludeTarget::Function(types) if !types.is_empty() => {
+        self.collection_type(name, types, 0, name.span)?;
+      }
+      PreludeTarget::Member(path, BuiltinMember::DictFromKeys(template))
+        if !path.args.is_empty() =>
+      {
+        let bound = self.owner_bindings(path, template, None)?;
+        data::constructed(&path.name, template, &bound, path.name.span)?;
+      }
+      _ => {}
+    }
+    Ok(())
+  }
+
   pub(super) fn prelude_function(
     &mut self,
     name: &Ident,
+    target: PreludeTarget<'_>,
     inputs: &[&Ty],
     expected: Option<&Ty>,
   ) -> Result<Function> {
@@ -32,17 +126,29 @@ impl Builder<'_, '_> {
     for (arg, ty) in params.names.iter().zip(inputs) {
       body.param(arg, (*ty).clone());
     }
-    let call = Call {
-      name,
-      prefix: None,
-      types: &[],
-      args: &params.args,
-      labels: &[],
-      span,
-      member: false,
+    let hint = Hint::Value(expected);
+    let args = &params.args;
+    let value = match target {
+      PreludeTarget::Function([]) => {
+        let call = Call {
+          name,
+          prefix: None,
+          types: &[],
+          args,
+          labels: &[],
+          span,
+          member: false,
+        };
+        let input = body.prelude(&call, hint)?;
+        body.materialize(input)
+      }
+      PreludeTarget::Function(types) => {
+        body.typed_collection(name, types, args, None, None, span)?
+      }
+      PreludeTarget::Member(path, builtin) => {
+        body.builtin_member_call(path, builtin, args, hint, span)?
+      }
     };
-    let input = body.prelude(&call, Hint::Value(expected))?;
-    let value = body.materialize(input);
     if let Some(result) = expected
       && *result != value.ty
     {
@@ -50,7 +156,7 @@ impl Builder<'_, '_> {
     }
     body.emit(Inst::Return(value.reg));
     Ok(Function {
-      name: format!("$prelude_{}_", name.value),
+      name: target.symbol(name),
       span,
       public: false,
       params: inputs.iter().copied().cloned().collect(),

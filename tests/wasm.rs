@@ -1375,6 +1375,14 @@ fn selected_callbacks_keep_block_and_iteration_captures_after_collection() {
       api.goo_release(operations)
       api.goo_collect()
       assert.equal(api.goo_live(), 0)
+      const decoders = api.decoders(12000)
+      api.goo_collect()
+      for (let i = 0; i < 12000; i++) {
+        assert.equal(api.unpack(decoders, i), i % 2 === 0 ? 65 : 52)
+      }
+      api.goo_release(decoders)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
       "#,
     );
   }

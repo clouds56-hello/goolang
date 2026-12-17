@@ -77,7 +77,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0056](0056-associated-functions.md) | Associated functions in `impl` blocks | Implemented, function references extended by [0105](0105-named-callbacks.md) |
 | [0057](0057-receiver-methods.md) | Receiver methods on structs and enums | Implemented, call priority superseded by [0083](0083-uniform-calls.md) |
 | [0058](0058-bound-methods.md) | Bound method values | Implemented, pipe syntax superseded by [0083](0083-uniform-calls.md), function references extended by [0105](0105-named-callbacks.md) |
-| [0059](0059-hexadecimal.md) | Hexadecimal byte conversions | Implemented |
+| [0059](0059-hexadecimal.md) | Hexadecimal byte conversions | Implemented, callbacks extended by [0112](0112-qualified-callbacks.md) |
 | [0060](0060-integer-bytes.md) | Integer bits and byte order | Implemented |
 | [0061](0061-integer-ratios.md) | Real numbers and exact integer ratios | Implemented |
 | [0062](0062-hex-floats.md) | Hexadecimal floating-point text | Implemented |
@@ -108,7 +108,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0087](0087-translation-tables.md) | Translation tables for text and bytes | Implemented |
 | [0088](0088-get-default.md) | Supplying a fallback to `get` | Implemented |
 | [0089](0089-module-aliases.md) | Qualified names for imported files | Implemented |
-| [0090](0090-dict-fromkeys.md) | A dictionary from keys and a shared value | Implemented |
+| [0090](0090-dict-fromkeys.md) | A dictionary from keys and a shared value | Implemented, callbacks extended by [0112](0112-qualified-callbacks.md) |
 | [0091](0091-dictionary-projections.md) | Type inference and traversal for dictionary projections | Implemented |
 | [0092](0092-set-relations.md) | Set relationships with iterable inputs | Implemented |
 | [0093](0093-keyed-operators.md) | Type context for set and dictionary operators | Implemented |
@@ -129,5 +129,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0108](0108-ascii-display.md) | ASCII representations | Implemented |
 | [0109](0109-interpolation-labels.md) | Expression labels in interpolation | Implemented |
 | [0110](0110-inclusive-slices.md) | Inclusive slice bounds | Implemented |
-| [0111](0111-prelude-callbacks.md) | Prelude functions as callbacks | Implemented |
-| [0112](0112-qualified-callbacks.md) | Qualified built-ins as callbacks | Proposed |
+| [0111](0111-prelude-callbacks.md) | Prelude functions as callbacks | Implemented, qualified references added by [0112](0112-qualified-callbacks.md) |
+| [0112](0112-qualified-callbacks.md) | Qualified built-ins as callbacks | Implemented |

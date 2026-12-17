@@ -1,6 +1,6 @@
 # RFC 0112 · Qualified built-ins as callbacks
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Explicit type arguments](0019-explicit-type-arguments.md), [Binary hex](0059-hexadecimal.md), [Integer bytes](0060-integer-bytes.md), [Hexadecimal floats](0062-hex-floats.md), [Translation tables](0087-translation-tables.md), [From keys](0090-dict-fromkeys.md), [Named callbacks](0105-named-callbacks.md), [Prelude callbacks](0111-prelude-callbacks.md)
 
@@ -56,3 +56,9 @@ Run the guide and a device checklist on both targets. Compare typed lambdas with
 ## Open questions
 
 Inferring a signature without a consumer or annotation is outside this proposal.
+
+## Decision and evidence
+
+Keep the input signature explicit in the surrounding code and use a single [operation checker](../src/check/calls/prelude.rs) for calls and saved references. The [preview](../src/check/related/callbacks.rs) can infer the result without emitting code. A prototype comparison against typed lambdas covered 51 paths and 350 input signatures per path. The same cases agreed when a preceding `Option::None` needed the result type. Testing incomplete references also exposed two misleading diagnostics. The checker now validates explicit type arguments even without a signature and points out missing associated functions on built-in types.
+
+The [serial number example](../examples/serials.goo) uses a decoder and a dictionary initializer through aliases. [Execution tests](../tests/conformance/qualified_callbacks.rs) exercise the guide, data types, effects and failures. [Specialization tests](../tests/specialization.rs) cover diagnostic spans, size limits and shared private functions. [Package tests](../tests/cli/modules.rs) keep lexical names separate from receiver methods and [order tests](../tests/order.rs) compare applications and test suites across aliases. The [callback fixture](../tests/fixtures/callbacks.goo) retains 12,000 decoders through collection on both targets.

@@ -704,6 +704,8 @@ mod named;
 mod named_callbacks;
 #[path = "conformance/prelude_callbacks.rs"]
 mod prelude_callbacks;
+#[path = "conformance/qualified_callbacks.rs"]
+mod qualified_callbacks;
 
 #[path = "conformance/defaults.rs"]
 mod defaults;

@@ -2067,3 +2067,64 @@ fn prelude_callbacks_respect_file_imports_block_aliases_and_shadowing() {
     "no matching reference to `len` for (bytes) => _",
   );
 }
+
+#[test]
+fn qualified_callbacks_follow_module_aliases_and_block_imports() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"scanner\"");
+  write(
+    root,
+    "src/ledger.goo",
+    r#"
+    type Packet = bytes;
+    type Labels<V> = dict<str, V>;
+    fn fromhex(text: str) -> bytes { text.encode() }
+    fn twice<T>(value: T) -> [T] { [value, value] }
+    struct Ticket { number: i32 }
+    impl Ticket {
+      fn fromhex(text: str) -> Self { Self { number: text.len() } }
+      fn list(self) -> i32 { self.number }
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod ledger as formats;
+    use ledger::{Packet as Tag, Ticket};
+    fn main() {
+      let tags = ["41", "42"];
+      println(tags.map(formats::Packet::fromhex), tags.map(Tag::fromhex));
+      let rows = tags.map(Ticket::fromhex);
+      {
+        use ledger::{Labels as Table, fromhex, twice};
+        let list = twice::<str>;
+        let make: (str, int) => Table<int> = Table::<int>::fromkeys;
+        println(make("aba", 4), tags.map(fromhex), tags.map(list));
+        println(rows[0].list(), list(rows[0]), rows.map(Ticket::list));
+      };
+      println(tags.map(list::<str>), tags.map(bytes::fromhex));
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    concat!(
+      "[b'A', b'B'] [b'A', b'B']\n",
+      "{\"a\": 4, \"b\": 4} [b'41', b'42'] [[\"41\", \"41\"], [\"42\", \"42\"]]\n",
+      "2 2 [2, 2]\n",
+      "[[\"4\", \"1\"], [\"4\", \"2\"]] [b'A', b'B']\n",
+    ),
+  );
+  for (path, suggestion) in [
+    ("Packet::fromhex", "use ledger::Packet;"),
+    ("fromhex", "use ledger::fromhex;"),
+  ] {
+    let src = format!("fn main() {{ let read: (str) => bytes = {path}; }}");
+    write(root, "src/main.goo", &src);
+    fails(root, &["check", "."], suggestion);
+  }
+}

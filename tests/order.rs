@@ -2985,3 +2985,54 @@ fn prelude_adapters_keep_their_ids_under_reordering_and_dead_references() {
     }
   }
 }
+
+#[test]
+fn qualified_callbacks_keep_the_same_artifacts_through_owner_aliases() {
+  let build = |aliased: bool, dead: bool| {
+    let mut main = vec![
+      "use wire::{Packet, Rows};",
+      "fn main() { println(parse(), wire::decode()); }",
+      "#[test] fn verify() { assert(parse() == 65); }",
+      r#"fn parse() -> int {
+        let rows: (str, int) => dict<str, int> = dict::fromkeys;
+        let table: (bytes, bytes) => bytes = bytes::maketrans;
+        let data = ["41"].map(bytes::fromhex);
+        let code = data[0].translate(table(b"B", b"C"));
+        rows("a", int::from_bytes(code))["a"]
+      }"#,
+    ];
+    if dead {
+      main.push("fn unused() -> (str) => bytes { Packet::fromhex }");
+    }
+    let mut wire = [
+      "type Packet = bytes;",
+      "type Rows<T> = dict<str, T>;",
+      r#"fn decode() -> [[i32]] { ["42"].map(Packet::fromhex).map(list::<i32>) }"#,
+    ];
+    if aliased {
+      main.reverse();
+      wire.reverse();
+    }
+    let mut text = main.join("\n");
+    if aliased {
+      text = text
+        .replace("dict::fromkeys", "Rows::<int>::fromkeys")
+        .replace("bytes::maketrans", "bytearray::maketrans")
+        .replace("bytes::fromhex", "Packet::fromhex");
+    }
+    let mut pkg = Package::single(text);
+    pkg.sources.push(Source {
+      path: "wire.goo".into(),
+      text: wire.join("\n"),
+    });
+    pkg
+  };
+  let baseline = artifacts(&build(false, false), &["verify"]);
+  for dead in [false, true] {
+    let mut pkg = build(true, dead);
+    for _ in 0..2 {
+      assert!(artifacts(&pkg, &["verify"]) == baseline);
+      pkg.sources.reverse();
+    }
+  }
+}

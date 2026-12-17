@@ -64,18 +64,23 @@ impl<'p> Builder<'p, '_> {
     let Some(template) = self.env.lookup_type(&path.name) else {
       return Err(self.env.unknown_member(&path.name, name));
     };
+    let missing = || {
+      let error = name.span.error(format!(
+        "no associated function `{}` on `{}`",
+        name.value, path.name.value
+      ));
+      self.env.suggest_module_function(error, &path.name, name)
+    };
     let (Ty::Struct(key, args) | Ty::Enum(key, args)) = template else {
-      return Ok(None);
+      return Err(missing());
     };
     let Some(ids) = self.env.associated(key, name, MemberAccess::Qualified)? else {
-      if matches!(template, Ty::Struct(..)) {
-        let error = name.span.error(format!(
-          "no associated function `{}` on `{}`",
-          name.value, path.name.value
-        ));
-        return Err(self.env.suggest_module_function(error, &path.name, name));
-      }
-      return Ok(None);
+      // Only an enum can fall through to variant lookup.
+      return if matches!(template, Ty::Enum(..)) {
+        Ok(None)
+      } else {
+        Err(missing())
+      };
     };
     let slots = self.env.type_slots(&path.name);
     let initial = if path.args.is_empty() {

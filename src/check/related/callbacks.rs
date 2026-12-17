@@ -44,11 +44,8 @@ impl Preview<'_, '_, '_> {
         if let Some(ty) = self.variable(name, locals?) {
           return types.is_empty().then_some(ty);
         }
-        if types.is_empty()
-          && Builder::builtin(&name.value)
-          && self.builder.env.overloads(name).is_none()
-        {
-          return self.prelude_reference(name, inputs);
+        if Builder::builtin(&name.value) && self.builder.env.overloads(name).is_none() {
+          return self.prelude_reference(name, calls::PreludeTarget::Function(types), inputs);
         }
         let targets = self.builder.function_targets(name, types).ok()?;
         self.reference_value(name, targets, calls::Reference::Function, inputs)
@@ -75,7 +72,12 @@ impl Preview<'_, '_, '_> {
 
   // Reuse the ordinary result preview with synthetic locals. The name
   // has already resolved to the prelude, so skip receiver lookup.
-  fn prelude_reference(&mut self, name: &Ident, inputs: Option<&[&Ty]>) -> Option<Ty> {
+  pub(super) fn prelude_reference(
+    &mut self,
+    name: &Ident,
+    target: calls::PreludeTarget<'_>,
+    inputs: Option<&[&Ty]>,
+  ) -> Option<Ty> {
     let Some(inputs) = inputs else {
       return self.checking_receiver.then_some(Ty::Never);
     };
@@ -94,7 +96,18 @@ impl Preview<'_, '_, '_> {
       .zip(inputs)
       .map(|(arg, ty)| (arg.value.as_str(), LocalType::borrowed(ty, false)))
       .collect();
-    let result = self.prelude_result(name, params.args.split_first(), None, Some(&locals))?;
+    let result = match target {
+      calls::PreludeTarget::Function([]) => {
+        self.prelude_result(name, params.args.split_first(), None, Some(&locals))
+      }
+      calls::PreludeTarget::Function(types) => self
+        .builder
+        .collection_type(name, types, inputs.len(), name.span)
+        .ok(),
+      calls::PreludeTarget::Member(path, builtin) => {
+        self.builtin_result(path, builtin, &params.args, Some(&locals))
+      }
+    }?;
     self.charge(&result)?;
     size.include(&result, name.span).ok()?;
     Some(Ty::function(

@@ -1,6 +1,6 @@
 # RFC 0111 · Prelude functions as callbacks
 
-**Status** Implemented
+**Status** Implemented, qualified references added by [0112](0112-qualified-callbacks.md)
 **Opened** 2026-12-18
 **Related work** [Python scalars](0009-python-primitives.md), [Callback context](0046-callback-context.md), [Uniform calls](0083-uniform-calls.md), [Shared parameter types](0102-shared-parameter-types.md), [Named callbacks](0105-named-callbacks.md)
 
@@ -50,7 +50,7 @@ Lambdas already express conversions and can select a method or reorder arguments
 
 ## Compatibility
 
-Direct calls, qualified paths and explicitly bound methods keep their rules. Previously rejected references can now compile or receive a more specific diagnostic. No grammar, public export or host lookup changes are required. A reference uses the bare spelling. Type-qualified built-ins such as `int::from_bytes` and explicitly specialized constructors such as `list::<int>` still require a call. Wrap one in a lambda to pass it to another function.
+Direct calls, qualified paths and explicitly bound methods keep their rules. Previously rejected references can now compile or receive a more specific diagnostic. No grammar, public export or host lookup changes are required. [RFC 0112](0112-qualified-callbacks.md) extends these rules to type-qualified built-ins such as `int::from_bytes` and explicit collection constructors such as `list::<int>`.
 
 ## Verification
 
@@ -58,7 +58,7 @@ Run the guide and a program that processes multiple lines of text on both target
 
 ## Open questions
 
-A future proposal can address references to type-qualified built-ins and explicit type arguments.
+[RFC 0112](0112-qualified-callbacks.md) resolves the question of references to type-qualified built-ins and explicit type arguments.
 
 ## Decision and evidence
 

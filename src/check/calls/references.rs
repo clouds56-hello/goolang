@@ -102,25 +102,30 @@ impl Builder<'_, '_> {
   pub(in crate::check) fn prelude_reference(
     &mut self,
     name: &Ident,
+    target: PreludeTarget<'_>,
     hint: Hint<'_>,
   ) -> Result<Value> {
     let Some(callback) = Callback::new(hint) else {
+      self.check_prelude_types(name, target)?;
       return Err(
         name
           .span
           .error(format!(
             "prelude function `{}` needs a callback type",
-            name.value
+            target.label(name)
           ))
           .help("Give the reference a function type or wrap a call in a typed lambda."),
       );
     };
     let adapter = self
-      .prelude_function(name, &callback.inputs, callback.result)
+      .prelude_function(name, target, &callback.inputs, callback.result)
       .map_err(|mut error| {
+        if error.span != name.span {
+          return error;
+        }
         error.message = format!(
           "cannot use `{}` as {} ({})",
-          name.value,
+          target.label(name),
           callback.describe(),
           error.message
         );

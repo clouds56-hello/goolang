@@ -1,0 +1,34 @@
+// Each tag holds a device's numeric serial number in big-endian order.
+type Tag = bytes;
+type Checklist<V> = dict<int, V>;
+
+fn serials(tags: [str]) -> [int] {
+  tags.map(Tag::fromhex).map(int::from_bytes)
+}
+
+fn missing(expected: [str], scanned: [str]) -> [int] {
+  let start: ([int], bool) => Checklist<bool> = Checklist::fromkeys;
+  let mut seen = start(serials(expected), false);
+  for serial in serials(scanned) {
+    if serial in seen { seen[serial] = true; }
+  }
+  [serial for serial in seen if !seen[serial]]
+}
+
+fn main() {
+  let expected = ["00 0a", "00 2b", "01 00", "ff 01"];
+  let scanned = ["0100", "000A", "abc0"];
+  for id in missing(expected, scanned) {
+    println(f"Missing device {id:04X}");
+  }
+}
+
+#[test]
+fn duplicate_scans_and_leading_zeroes_match_the_same_serial() {
+  assert(missing(["00 01", "02", "01"], ["01", "01"]) == [2n]);
+}
+
+#[test]
+fn ignore_unexpected_serials() {
+  assert(missing(["12 34"], ["56 78", "1234"]) == []);
+}

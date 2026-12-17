@@ -314,7 +314,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       return self.function_value(ident, &[], hint);
     }
     let result = if Self::builtin(name) {
-      self.prelude_reference(ident, hint)
+      self.prelude_reference(ident, calls::PreludeTarget::Function(&[]), hint)
     } else {
       Err(ident.span.error(format!("unknown name `{name}`")))
     };

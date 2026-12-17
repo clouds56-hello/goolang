@@ -1,6 +1,6 @@
 # RFC 0090 · A dictionary from keys and a shared value
 
-**Status** Implemented
+**Status** Implemented, callbacks extended by [0112](0112-qualified-callbacks.md)
 **Opened** 2026-12-17
 **Related work** [Managed values](0008-managed-values.md), [Keyed collections](0010-keyed-collections.md), [Explicit arguments](0019-explicit-type-arguments.md), [Comprehensions](0023-comprehensions.md), [Uniform calls](0083-uniform-calls.md), [Lookup defaults](0088-get-default.md)
 
@@ -33,7 +33,7 @@ For an empty list of keys, `dict::fromkeys([], 0)` cannot infer a key type. Supp
 
 ## Rules
 
-- `dict::fromkeys(keys)` and `dict::fromkeys(keys, value)` are direct calls to a built-in associated function. Type arguments go on the owner. An alias of a dictionary type, including a generic or imported alias, can name the owner. Apply ordinary argument counts and types to the alias before expanding it. Named arguments and taking the built-in as a function value are outside this interface.
+- `dict::fromkeys(keys)` and `dict::fromkeys(keys, value)` are direct calls to a built-in associated function. Type arguments go on the owner. An alias of a dictionary type, including a generic or imported alias, can name the owner. Apply ordinary argument counts and types to the alias before expanding it. Calls take positional arguments. [RFC 0112](0112-qualified-callbacks.md) extends this interface to typed function values.
 - The association adds no free function to lexical scope. A user declaration called `fromkeys` continues to control a bare or dot call, and a receiver method keeps priority. `dict::fromkeys` always requests the dictionary operation.
 - Evaluate the key source once and then evaluate the supplied value once, including for empty input. Run both before inserting entries. Early exits and failures in either expression keep their ordinary order. Reuse the resulting value for each distinct key. An update of one binding keeps all earlier values and captures alive under the existing GC rules.
 - Traverse the keys in ordinary iteration order. A dictionary supplies keys, a set supplies sorted members, text supplies single-scalar strings, and binary data supplies `i32` elements. Accept composed iterables with scalar elements. Preserve first position and use the ordinary equality, orderability and NaN checks for dictionary keys.
