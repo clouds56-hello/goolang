@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn dictionary_and_set_guide() {
-  super::expect_guide(include_str!("../../rfcs/0010-keyed-collections.md"));
+  super::expect_guide(include_str!("../../rfcs/0010_keyed_collections.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn union_context_guide() {
-  super::expect_guide(include_str!("../../rfcs/0028-union-context.md"));
+  super::expect_guide(include_str!("../../rfcs/0028_union_context.md"));
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn callback_arity_and_omitted_type_arguments_respect_union_context() {
 
 #[test]
 fn related_literals_guide() {
-  super::expect_guide(include_str!("../../rfcs/0029-related-literals.md"));
+  super::expect_guide(include_str!("../../rfcs/0029_related_literals.md"));
 }
 
 #[test]

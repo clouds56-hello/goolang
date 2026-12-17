@@ -138,7 +138,7 @@ fn host_names_are_reserved_for_exports_only() {
 
 #[test]
 fn public_constants_are_immutable_globals_with_static_string_storage() {
-  let src = include_str!("../rfcs/0006-public-constants.md")
+  let src = include_str!("../rfcs/0006_public_constants.md")
     .split_once("```rust\n")
     .unwrap()
     .1
@@ -1274,7 +1274,7 @@ fn fallible_operations_keep_the_result_and_release_abandoned_prefixes() {
       const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
       const word = p => new DataView(api.memory.buffer).getInt32(p, true)
       const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
-      const checkError = (result, i, value) => {
+      const check_error = (result, i, value) => {
         api.goo_collect()
         assert.equal(word(result), 1)
         const pair = word(result + 4)
@@ -1287,10 +1287,10 @@ fn fallible_operations_keep_the_result_and_release_abandoned_prefixes() {
       }
       const before = api.memory.buffer.byteLength
       const n = 2147483647
-      checkError(api.labels(n, 4), 4, 4)
-      checkError(api.total(n, 3), 3, n - 4)
+      check_error(api.labels(n, 4), 4, 4)
+      check_error(api.total(n, 3), 3, n - 4)
       assert(api.memory.buffer.byteLength - before < 1024 * 1024)
-      checkError(api.labels(20001, 20000), 20000, 20000)
+      check_error(api.labels(20001, 20000), 20000, 20000)
       const rows = api.labels(20000, -1)
       api.goo_collect()
       assert.equal(word(rows), 0)
@@ -2019,13 +2019,13 @@ fn integer_bytes_keep_signed_host_integers_separate_from_packet_order() {
       put(source, max + 6)
       put(view, max + 4, source, 1, 1)
       read(source).fill(255)
-      const minusOne = api.unpack(view, big, 1)
-      assert.deepEqual([...read(minusOne)], [255])
+      const minus_one = api.unpack(view, big, 1)
+      assert.deepEqual([...read(minus_one)], [255])
       read(source).fill(0)
       read(source)[1] = 1
       const one = api.unpack(view, little, 0)
       assert.deepEqual([...read(one)], [1])
-      assert.throws(() => api.pack(minusOne, 0, big, 1), WebAssembly.RuntimeError)
+      assert.throws(() => api.pack(minus_one, 0, big, 1), WebAssembly.RuntimeError)
       assert.throws(() => api.pack(one, max + 1, big, 0), WebAssembly.RuntimeError)
       assert.throws(() => api.unpack(view, big, 0), WebAssembly.RuntimeError)
       read(source).fill(255)
@@ -2807,7 +2807,7 @@ fn identifier_spelling_matches_both_unicode_positions_and_saved_calls() {
       const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
       const { createHash } = require("node:crypto")
       const input = api.goo_alloc(3000004)
-      const hostRoots = api.goo_live()
+      const host_roots = api.goo_live()
       const valid = s => {
         const buf = Buffer.from(api.memory.buffer)
         const size = buf.write(s, input + 4, 3000000, "utf8")
@@ -2838,7 +2838,7 @@ fn identifier_spelling_matches_both_unicode_positions_and_saved_calls() {
         api.goo_release(f)
       }
       api.goo_collect()
-      assert.equal(api.goo_live(), hostRoots)
+      assert.equal(api.goo_live(), host_roots)
       api.goo_reset()
       assert.equal(api.goo_live(), 0)
       "#,
@@ -3579,7 +3579,7 @@ fn from_keys_preserves_order_shares_a_callback_and_releases_the_graph() {
       const xs = Array.from({length: 16000}, (_, i) => (i * 41) % 257 - 128)
       const source = words(xs)
       const floats = words([-0, 1.25, 0, Infinity, -Infinity, 1.25].map(scalar))
-      const hostBlocks = api.goo_live()
+      const host_blocks = api.goo_live()
       const expected = [...new Set(xs)]
       const counts = api.counts(source, -7)
       const saved = api.save(source, 90)
@@ -3605,7 +3605,7 @@ fn from_keys_preserves_order_shares_a_callback_and_releases_the_graph() {
       assert.deepEqual(fields(weights).map(row => mem().readDoubleLE(word(row))), [-0, 1.25, Infinity, -Infinity])
       api.goo_release(weights)
       api.goo_collect()
-      assert.equal(api.goo_live(), hostBlocks)
+      assert.equal(api.goo_live(), host_blocks)
       assert.throws(() => api.weights(words([scalar(NaN)])), WebAssembly.RuntimeError)
       api.goo_reset()
       assert.equal(api.goo_live(), 0)
@@ -3640,7 +3640,7 @@ fn dictionary_projections_retain_saved_columns_after_dictionary_release() {
       const values = keys.map((_,i) => i % 7 - 2)
       const ids = words(keys)
       const scores = words(values)
-      const hostBlocks = api.goo_live()
+      const host_blocks = api.goo_live()
       const d = api.build(ids, scores)
       api.goo_collect()
       const live = api.goo_live()
@@ -3680,7 +3680,7 @@ fn dictionary_projections_retain_saved_columns_after_dictionary_release() {
       assert.deepEqual(list(word(pair+4)), values)
       api.goo_release(pair)
       api.goo_collect()
-      assert.equal(api.goo_live(), hostBlocks)
+      assert.equal(api.goo_live(), host_blocks)
       api.goo_reset()
       assert.equal(api.goo_live(), 0)
       "#,

@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn case_methods_guide() {
-  super::expect_guide(include_str!("../../rfcs/0055-case-methods.md"));
+  super::expect_guide(include_str!("../../rfcs/0055_case_methods.md"));
 }
 
 #[test]

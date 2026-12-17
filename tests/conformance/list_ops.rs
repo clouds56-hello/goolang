@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn list_operator_guide() {
-  super::expect_guide(include_str!("../../rfcs/0048-list-operators.md"));
+  super::expect_guide(include_str!("../../rfcs/0048_list_operators.md"));
 }
 
 #[test]

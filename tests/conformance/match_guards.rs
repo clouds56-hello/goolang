@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn guard_binding_guide() {
-  super::expect_guide(include_str!("../../rfcs/0071-match-guard-bindings.md"));
+  super::expect_guide(include_str!("../../rfcs/0071_match_guard_bindings.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn chain_guide() {
-  super::expect_guide(include_str!("../../rfcs/0070-condition-chains.md"));
+  super::expect_guide(include_str!("../../rfcs/0070_condition_chains.md"));
 }
 
 #[test]

@@ -383,7 +383,7 @@ fn nested_closures_capture_once_at_creation_even_when_a_branch_is_skipped() {
 
 #[test]
 fn union_tags_and_overload_specificity_survive_declaration_order() {
-  let guide = include_str!("../rfcs/0007-union-dispatch.md")
+  let guide = include_str!("../rfcs/0007_union_dispatch.md")
     .split_once("```rust\n")
     .unwrap()
     .1
@@ -536,7 +536,7 @@ fn wide_direct_and_indirect_calls_preserve_all_arguments() {
 
 #[test]
 fn automatic_memory_management_preserves_captures_and_tail_arguments() {
-  let guide = include_str!("../rfcs/0008-managed-values.md")
+  let guide = include_str!("../rfcs/0008_managed_values.md")
     .split_once("```rust\n")
     .unwrap()
     .1

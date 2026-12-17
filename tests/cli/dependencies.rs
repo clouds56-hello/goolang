@@ -6,7 +6,7 @@ fn package_guide_runs_from_every_selector_and_standalone_artifacts() {
   {
     let dir = tempdir().unwrap();
     let root = dir.path();
-    let guide = include_str!("../../rfcs/0020-local-dependencies.md");
+    let guide = include_str!("../../rfcs/0020_local_dependencies.md");
     let mut toml = guide
       .split("```toml\n")
       .skip(1)

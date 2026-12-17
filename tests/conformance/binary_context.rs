@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn binary_context_guide() {
-  super::expect_guide(include_str!("../../rfcs/0101-binary-result-context.md"));
+  super::expect_guide(include_str!("../../rfcs/0101_binary_result_context.md"));
 }
 
 #[test]

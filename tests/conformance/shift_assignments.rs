@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn shift_assignments_guide() {
-  super::expect_guide(include_str!("../../rfcs/0081-shift-power-assignments.md"));
+  super::expect_guide(include_str!("../../rfcs/0081_shift_power_assignments.md"));
 }
 
 #[test]

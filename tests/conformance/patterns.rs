@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn nested_match_guide() {
-  super::expect_guide(include_str!("../../rfcs/0016-nested-matches.md"));
+  super::expect_guide(include_str!("../../rfcs/0016_nested_matches.md"));
 }
 
 #[test]

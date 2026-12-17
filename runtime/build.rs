@@ -11,8 +11,8 @@ use unicode_general_category::{GeneralCategory, get_general_category};
 fn main() {
   println!("cargo:rerun-if-changed=build.rs");
   println!("cargo:rerun-if-changed=src/character/flags.rs");
-  println!("cargo:rerun-if-changed=data/DerivedNumericType-16.0.0.txt");
-  println!("cargo:rerun-if-changed=data/CaseFolding-16.0.0.txt");
+  println!("cargo:rerun-if-changed=data/derived_numeric_type_16_0_0.txt");
+  println!("cargo:rerun-if-changed=data/case_folding_16_0_0.txt");
   let dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
   fs::write(dir.join("decimal.rs"), decimal_groups()).expect("write Unicode decimal group starts");
   fs::write(dir.join("casing.rs"), case_tables()).expect("write Unicode case tables");
@@ -73,7 +73,7 @@ fn case_tables() -> String {
 fn casefold(out: &mut String) {
   // Unicode lists the mappings in ascending scalar order. Use the
   // default full mappings and skip both simple-only and Turkic entries.
-  let data = include_str!("data/CaseFolding-16.0.0.txt");
+  let data = include_str!("data/case_folding_16_0_0.txt");
   let mut folds = data
     .lines()
     .filter_map(|line| {
@@ -154,7 +154,7 @@ fn properties() -> String {
   use flags::*;
 
   let mut bits = vec![0u16; 0x110000];
-  for line in include_str!("data/DerivedNumericType-16.0.0.txt").lines() {
+  for line in include_str!("data/derived_numeric_type_16_0_0.txt").lines() {
     let spec = line.split('#').next().unwrap().trim();
     if spec.is_empty() {
       continue;

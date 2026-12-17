@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn from_keys_guide() {
-  super::expect_guide(include_str!("../../rfcs/0090-dict-fromkeys.md"));
+  super::expect_guide(include_str!("../../rfcs/0090_dict_fromkeys.md"));
 }
 
 #[test]

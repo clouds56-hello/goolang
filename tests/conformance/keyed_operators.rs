@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn keyed_operator_guide() {
-  super::expect_guide(include_str!("../../rfcs/0093-keyed-operators.md"));
+  super::expect_guide(include_str!("../../rfcs/0093_keyed_operators.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn dictionary_projections_guide() {
-  super::expect_guide(include_str!("../../rfcs/0091-dictionary-projections.md"));
+  super::expect_guide(include_str!("../../rfcs/0091_dictionary_projections.md"));
 }
 
 #[test]

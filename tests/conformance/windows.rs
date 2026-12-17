@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn sequence_window_guide() {
-  super::expect_guide(include_str!("../../rfcs/0039-sequence-windows.md"));
+  super::expect_guide(include_str!("../../rfcs/0039_sequence_windows.md"));
 }
 
 #[test]

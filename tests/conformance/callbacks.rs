@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn callback_context_guide() {
-  super::expect_guide(include_str!("../../rfcs/0046-callback-context.md"));
+  super::expect_guide(include_str!("../../rfcs/0046_callback_context.md"));
 }
 
 #[test]

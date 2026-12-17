@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn named_loop_guide() {
-  super::expect_guide(include_str!("../../rfcs/0065-loop-labels.md"));
+  super::expect_guide(include_str!("../../rfcs/0065_loop_labels.md"));
 }
 
 #[test]

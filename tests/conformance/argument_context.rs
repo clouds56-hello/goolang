@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn later_arguments_guide() {
-  super::expect_guide(include_str!("../../rfcs/0099-argument-context.md"));
+  super::expect_guide(include_str!("../../rfcs/0099_argument_context.md"));
 }
 
 #[test]

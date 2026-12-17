@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn defaults_guide() {
-  super::expect_guide(include_str!("../../rfcs/0040-option-result-defaults.md"));
+  super::expect_guide(include_str!("../../rfcs/0040_option_result_defaults.md"));
 }
 
 #[test]
@@ -203,7 +203,7 @@ fn eager_defaults_and_selected_callbacks_preserve_faults() {
 
 #[test]
 fn chains_guide() {
-  super::expect_guide(include_str!("../../rfcs/0041-outcome-chains.md"));
+  super::expect_guide(include_str!("../../rfcs/0041_outcome_chains.md"));
 }
 
 #[test]

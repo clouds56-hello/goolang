@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn get_default_guide() {
-  super::expect_guide(include_str!("../../rfcs/0088-get-default.md"));
+  super::expect_guide(include_str!("../../rfcs/0088_get_default.md"));
 }
 
 #[test]

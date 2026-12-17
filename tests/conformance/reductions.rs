@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn reduction_guide() {
-  super::expect_guide(include_str!("../../rfcs/0037-typed-reductions.md"));
+  super::expect_guide(include_str!("../../rfcs/0037_typed_reductions.md"));
 }
 
 #[test]

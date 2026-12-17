@@ -1809,10 +1809,10 @@ mod tests {
   #[test]
   fn parse_design_examples() {
     for rfc in [
-      include_str!("../rfcs/0001-package-compilation.md"),
-      include_str!("../rfcs/0002-language-core.md"),
-      include_str!("../rfcs/0003-targets.md"),
-      include_str!("../rfcs/0004-generic-data.md"),
+      include_str!("../rfcs/0001_package_compilation.md"),
+      include_str!("../rfcs/0002_language_core.md"),
+      include_str!("../rfcs/0003_targets.md"),
+      include_str!("../rfcs/0004_generic_data.md"),
     ] {
       for block in rfc.split("```rust\n").skip(1) {
         let source = block.split("```").next().unwrap();

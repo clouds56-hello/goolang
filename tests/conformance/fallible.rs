@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn fallible_iteration_guide() {
-  super::expect_guide(include_str!("../../rfcs/0045-fallible-iteration.md"));
+  super::expect_guide(include_str!("../../rfcs/0045_fallible_iteration.md"));
 }
 
 #[test]

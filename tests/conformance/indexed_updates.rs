@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn indexed_updates_guide() {
-  super::expect_guide(include_str!("../../rfcs/0080-indexed-updates.md"));
+  super::expect_guide(include_str!("../../rfcs/0080_indexed_updates.md"));
 }
 
 #[test]

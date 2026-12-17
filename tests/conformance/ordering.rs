@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn extrema_guide() {
-  super::expect_guide(include_str!("../../rfcs/0033-extrema.md"));
+  super::expect_guide(include_str!("../../rfcs/0033_extrema.md"));
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn extrema_track_earliest_indexes_across_repeated_traversals() {
 
 #[test]
 fn sorting_guide() {
-  super::expect_guide(include_str!("../../rfcs/0034-stable-sorting.md"));
+  super::expect_guide(include_str!("../../rfcs/0034_stable_sorting.md"));
 }
 
 #[test]
@@ -314,7 +314,7 @@ fn stable_ties_and_wide_keyword_constant_indexes() {
 
 #[test]
 fn reversed_guide() {
-  super::expect_guide(include_str!("../../rfcs/0035-reversed.md"));
+  super::expect_guide(include_str!("../../rfcs/0035_reversed.md"));
 }
 
 #[test]

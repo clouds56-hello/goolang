@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn binary_operators_guide() {
-  super::expect_guide(include_str!("../../rfcs/0094-binary-operators.md"));
+  super::expect_guide(include_str!("../../rfcs/0094_binary_operators.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn hexadecimal_guide() {
-  super::expect_guide(include_str!("../../rfcs/0059-hexadecimal.md"));
+  super::expect_guide(include_str!("../../rfcs/0059_hexadecimal.md"));
 }
 
 #[test]

@@ -4,7 +4,7 @@ use super::*;
 fn a_public_group_only_supplies_free_calls_inside_its_import_scope() {
   let temp = tempdir().unwrap();
   let root = temp.path();
-  let guide = include_str!("../../rfcs/0104-public-overloads.md");
+  let guide = include_str!("../../rfcs/0104_public_overloads.md");
   let blocks = |fence| {
     guide
       .split(fence)

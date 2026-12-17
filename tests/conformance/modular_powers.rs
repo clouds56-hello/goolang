@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn modular_powers_guide() {
-  super::expect_guide(include_str!("../../rfcs/0067-modular-powers.md"));
+  super::expect_guide(include_str!("../../rfcs/0067_modular_powers.md"));
 }
 
 #[test]

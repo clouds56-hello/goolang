@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn receiver_methods_guide() {
-  super::expect_guide(include_str!("../../rfcs/0057-receiver-methods.md"));
+  super::expect_guide(include_str!("../../rfcs/0057_receiver_methods.md"));
 }
 
 #[test]

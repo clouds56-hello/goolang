@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn rfc_0009() {
-  super::expect_guide(include_str!("../../rfcs/0009-python-primitives.md"));
+  super::expect_guide(include_str!("../../rfcs/0009_python_primitives.md"));
 }
 
 #[test]
@@ -326,7 +326,7 @@ fn unicode_numeric_text_uses_the_same_decimal_groups_everywhere() {
 
 #[test]
 fn scalar_expansion_guide_and_exact_limit() {
-  super::expect_guide(include_str!("../../rfcs/0012-scalar-expansion.md"));
+  super::expect_guide(include_str!("../../rfcs/0012_scalar_expansion.md"));
   expect(
     r#"
     fn main() {

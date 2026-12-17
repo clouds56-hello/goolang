@@ -5,43 +5,43 @@ pub fn packages() -> impl Iterator<Item = (Package, &'static str)> {
   let single = &["main"][..];
   [
     (
-      include_str!("../../rfcs/0001-package-compilation.md"),
+      include_str!("../../rfcs/0001_package_compilation.md"),
       &["main", "math/parity"][..],
       "true\n",
     ),
     (
-      include_str!("../../rfcs/0002-language-core.md"),
+      include_str!("../../rfcs/0002_language_core.md"),
       single,
       "15\n",
     ),
-    (include_str!("../../rfcs/0003-targets.md"), single, "-2\n"),
+    (include_str!("../../rfcs/0003_targets.md"), single, "-2\n"),
     (
-      include_str!("../../rfcs/0004-generic-data.md"),
+      include_str!("../../rfcs/0004_generic_data.md"),
       single,
       "21\n",
     ),
     (
-      include_str!("../../rfcs/0082-file-modules.md"),
+      include_str!("../../rfcs/0082_file_modules.md"),
       &["main", "settings", "math/parity"][..],
       "true true\n",
     ),
     (
-      include_str!("../../rfcs/0083-uniform-calls.md"),
+      include_str!("../../rfcs/0083_uniform_calls.md"),
       &["main", "metrics"][..],
       "10 10 12\n19 19\n3\n",
     ),
     (
-      include_str!("../../rfcs/0089-module-aliases.md"),
+      include_str!("../../rfcs/0089_module_aliases.md"),
       &["main", "math/squares"][..],
       "6 14 8\n14 6\n",
     ),
     (
-      include_str!("../../rfcs/0095-nominal-type-order.md"),
+      include_str!("../../rfcs/0095_nominal_type_order.md"),
       &["main", "other"][..],
       "Alpha { n: 1 } Beta { n: 2 }\n1 -2\n",
     ),
     (
-      include_str!("../../rfcs/0103-named-reexports.md"),
+      include_str!("../../rfcs/0103_named_reexports.md"),
       &["main", "api", "shop/orders"][..],
       "8 8 10\n10 12\n",
     ),

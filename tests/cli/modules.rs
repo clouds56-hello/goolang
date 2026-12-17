@@ -345,7 +345,7 @@ fn dependency_keys_and_directories_named_package_do_not_redirect_calls() {
 fn block_import_guide() {
   let temp = tempdir().unwrap();
   let root = temp.path();
-  let guide = include_str!("../../rfcs/0086-block-imports.md");
+  let guide = include_str!("../../rfcs/0086_block_imports.md");
   let mut files = guide
     .split("```rust\n")
     .skip(1)

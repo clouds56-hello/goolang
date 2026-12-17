@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn integer_ratios_guide() {
-  super::expect_guide(include_str!("../../rfcs/0061-integer-ratios.md"));
+  super::expect_guide(include_str!("../../rfcs/0061_integer_ratios.md"));
 }
 
 #[test]

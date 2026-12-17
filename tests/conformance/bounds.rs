@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn search_bounds_guide() {
-  super::expect_guide(include_str!("../../rfcs/0052-search-bounds.md"));
+  super::expect_guide(include_str!("../../rfcs/0052_search_bounds.md"));
 }
 
 #[test]

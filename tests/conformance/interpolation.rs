@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn interpolation_guide() {
-  super::expect_guide(include_str!("../../rfcs/0022-interpolation.md"));
+  super::expect_guide(include_str!("../../rfcs/0022_interpolation.md"));
 }
 
 #[test]

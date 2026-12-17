@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn hexadecimal_floats_guide() {
-  super::expect_guide(include_str!("../../rfcs/0062-hex-floats.md"));
+  super::expect_guide(include_str!("../../rfcs/0062_hex_floats.md"));
 }
 
 #[test]

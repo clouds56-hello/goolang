@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn divmod_guide() {
-  super::expect_guide(include_str!("../../rfcs/0066-divmod.md"));
+  super::expect_guide(include_str!("../../rfcs/0066_divmod.md"));
 }
 
 #[test]

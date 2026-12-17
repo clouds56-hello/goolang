@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn formatting_guide() {
-  super::expect_guide(include_str!("../../rfcs/0013-collection-display.md"));
+  super::expect_guide(include_str!("../../rfcs/0013_collection_display.md"));
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn shared_unicode_entries_cannot_expand_without_limit() {
 
 #[test]
 fn record_and_enum_display_guide() {
-  super::expect_guide(include_str!("../../rfcs/0025-data-display.md"));
+  super::expect_guide(include_str!("../../rfcs/0025_data_display.md"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn translation_guide() {
-  super::expect_guide(include_str!("../../rfcs/0087-translation-tables.md"));
+  super::expect_guide(include_str!("../../rfcs/0087_translation_tables.md"));
 }
 
 #[test]

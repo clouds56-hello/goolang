@@ -2,7 +2,7 @@ use super::expect;
 
 #[test]
 fn slice_assignment_guide() {
-  super::expect_guide(include_str!("../../rfcs/0084-slice-assignment.md"));
+  super::expect_guide(include_str!("../../rfcs/0084_slice_assignment.md"));
 }
 
 #[test]

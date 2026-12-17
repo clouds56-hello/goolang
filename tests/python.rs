@@ -119,7 +119,7 @@ fn binary_formats_have_versioned_magic_numbers() {
 
 #[test]
 fn public_constants_are_module_attributes() {
-  let src = include_str!("../rfcs/0006-public-constants.md")
+  let src = include_str!("../rfcs/0006_public_constants.md")
     .split_once("```rust\n")
     .unwrap()
     .1

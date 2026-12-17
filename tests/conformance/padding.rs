@@ -2,7 +2,7 @@ use super::{expect, run};
 
 #[test]
 fn padding_guide() {
-  super::expect_guide(include_str!("../../rfcs/0068-padding.md"));
+  super::expect_guide(include_str!("../../rfcs/0068_padding.md"));
 }
 
 #[test]
