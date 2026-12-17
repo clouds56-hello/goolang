@@ -88,6 +88,8 @@ The [hexadecimal converter](../runtime/src/hex.rs) serves constant evaluation an
 
 The [padding routine](../runtime/src/scalar/padding.rs) measures alignment in Unicode scalars or octets. It checks capacity in bytes before building the result. The compiler uses it for constants and Wasm uses it for calls. [CPython](../src/python/emit/limits.rs) checks the size of the input plus the encoded fill repeated for the missing width, then calls the native method.
 
+[Tab expansion](../runtime/src/scalar/tabs.rs) counts columns since the previous tab, carriage return or newline. One pass checks the exact encoded length, and a second writes the result. For [CPython](../src/python/emit/tabs.rs), a single helper per input family first checks a bound from the number of tabs. It scans the positions only when necessary. Wasm reads [long inputs](../runtime/src/evaluate/text/input.rs) in blocks when removing tabs.
+
 The [runtime build script](../runtime/build.rs) generates Unicode 16.0 [case mappings](../runtime/src/casing.rs) and disjoint ranges for significant cased and case-ignorable characters. The [bytecode emitter](../src/python/emit/casing.rs) links just the tables used by a program on CPython 3.12 and 3.13. Default case folding uses the common and full entries from the [pinned Unicode data](../runtime/data/README.md). CPython 3.14 uses its native Unicode 16.0 methods.
 
 On earlier interpreters, standard library `re` substitutions handle final sigma and the starts of titlecased runs. Grouping substitutions into blocks bounds the number of temporary strings held at once. Each block takes up to 4,096 scalars and extends through the current run. For a title the run continues through all cased scalars. For sigma it also includes case-ignorable scalars. The next block therefore starts with an element that resets the relevant context. All patterns are compiler-generated.
@@ -184,6 +186,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Lines and partitions](../tests/conformance/splitting.rs) | Directional overlap, all line endings, snapshots, typed triples, missing delimiters and exact field limits |
 | [Sequence conformance](../tests/conformance/sequences.rs) | Extreme ranges, buffer sharing, UTF-8 slicing, evaluation order and strict bounds |
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
+| [Tab stops](../tests/conformance/expandtabs.rs) | Combining marks, line resets, size bounds and [host inputs](../tests/fixtures/expandtabs.goo) larger than the output limit |
 | [Field padding](../tests/conformance/padding.rs) | Alignment, signs, constants, evaluation order and encoded size limits on [text, buffers and views](../tests/fixtures/padding.goo) |
 | [Case methods](../tests/conformance/case_methods.rs) | Full folding, title and swap rules, final sigma, cross-block context, early exits and expansion limits |
 | [Hexadecimal floats](../tests/conformance/hex_floats.rs) | Exact round trips, rounding boundaries, aliases, signed zero, long inputs, special values and syntax errors |

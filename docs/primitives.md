@@ -287,6 +287,34 @@ The `i32` width sets a minimum length. Negative or smaller widths keep the whole
 
 Padding preserves the input type, except that views give `bytes`. A `bytearray` always gives an independent array. The [limit](targets.md#resource-behavior) counts UTF-8 bytes for text. See the [receipt](../examples/receipt.goo) for prices in whole cents and [minutes](../examples/minutes.goo) for a clock.
 
+### Tab stops
+
+`expandtabs()` advances to the next multiple of eight columns at each tab. Pass an `i32` to change the spacing. A size of zero or less removes every tab.
+
+```rust
+fn main() {
+  let row = "A\tQty\tItem";
+  println(row.expandtabs(4));
+  println("12\t3\tTea" |> expandtabs(4));
+  println("x\ty".expandtabs(0));
+  let mut data: bytearray = b"x\t\xff";
+  let wide = data.expandtabs(3);
+  data[0] = 90;
+  println(wide.hex(), data.hex());
+}
+```
+
+```text
+A   Qty Item
+12  3   Tea
+xy
+782020ff 5a09ff
+```
+
+Each Unicode scalar counts as one column for text, even a combining mark. Each byte counts as one column for binary data. A carriage return or newline resets the column to zero. At a tab stop a tab inserts a full group of spaces.
+
+The receiver determines the result type. Byte arrays give independent arrays. Views give `bytes` from their visible slice. The [size limit](targets.md#resource-behavior) applies to the expanded result, including every UTF-8 byte. The [caret example](../examples/caret.goo) uses tab stops to underline a word in a line of source.
+
 ### Search, split and join
 
 ```rust

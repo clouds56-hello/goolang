@@ -228,13 +228,19 @@ pub(super) fn evaluate(op: Text, a: u32, b: u32, c: u32, d: i32) -> Option<u32> 
   if op.method.search() {
     return search::evaluate(op, a, b, c as i32, d);
   }
-  if op.method.padding() {
+  if op.method.takes_width() {
+    if op.method == ExpandTabs && b as i32 <= 0 && load(a) as usize > MAX_BYTES {
+      return input::without_tabs(a, op.source);
+    }
     let kind = if op.unicode() {
       crate::Kind::Str
     } else {
       crate::Kind::Bytes
     };
     let source = super::read(kind, a)?;
+    if op.method == ExpandTabs {
+      return super::store(source.expand_tabs(b as i32).ok()?);
+    }
     let fill = if c == 0 {
       None
     } else {

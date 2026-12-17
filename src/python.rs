@@ -112,6 +112,7 @@ fn emit_module(
     module.link_case_tables(&f)?;
     module.link_character_tests(&f);
     module.link_line_checks(&f)?;
+    module.link_tab_checks(&f)?;
     module.link_hex_checks(&f)?;
     module.define(&internal, f.finish()?);
     if function.public || program.entry == Some(id) {

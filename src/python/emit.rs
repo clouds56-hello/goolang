@@ -3,6 +3,7 @@ mod character;
 mod complex;
 mod hex;
 mod limits;
+mod tabs;
 use super::*;
 use crate::{
   ir::{Inst, Op, Reg},
@@ -164,7 +165,9 @@ impl Builder {
       Op::Classify(test, source, data) => self.character_test(*test, *source, *data),
       Op::Sequence(operation, args) => self.sequence(*operation, args, dest),
       Op::Text(operation, args) => {
-        if operation.method.padding() {
+        if operation.method == goo_runtime::TextMethod::ExpandTabs {
+          self.check_tabs(args[0], args[1], operation.unicode());
+        } else if operation.method.padding() {
           self.check_padding(args, operation.unicode());
         }
         if operation.method == goo_runtime::TextMethod::SplitLines {

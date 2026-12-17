@@ -2441,3 +2441,89 @@ fn padding_uses_visible_view_bytes_and_keeps_saved_outputs_alive() {
     );
   }
 }
+
+#[test]
+fn expandtabs_handles_slices_and_long_host_inputs_across_collections() {
+  let module = binary(include_str!("fixtures/expandtabs.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const input = raw => {
+        const bytes = Buffer.from(raw)
+        const p = api.goo_alloc(4 + bytes.length)
+        memory().writeUInt32LE(bytes.length, p)
+        bytes.copy(memory(), p + 4)
+        return p
+      }
+      const read = p => memory().subarray(p + 4, p + 4 + memory().readUInt32LE(p))
+      const view = (owner, offset, count) => {
+        const p = api.goo_alloc(16)
+        const fields = [count, owner, offset, 1]
+        fields.forEach((word,i) => memory().writeUInt32LE(word, p + i * 4))
+        return p
+      }
+      const expand = (s, size = 8) => {
+        let column = 0
+        let out = ""
+        for (const c of s) {
+          if (c === "\t") {
+            if (size > 0) {
+              const spaces = size - column % size
+              column += spaces
+              out += " ".repeat(spaces)
+            }
+          } else {
+            out += c
+            column = (c === "\r" || c === "\n") ? 0 : column + 1
+          }
+        }
+        return out
+      }
+      const sample = "\t\t茶\t🦀\té\r\n1\t\u0301\u2028\t"
+      const text = input(sample)
+      const all = Buffer.from(Array.from({length: 256}, (_,i) => i))
+      const raw = input(all)
+      const source = view(raw, 5, 246)
+      const visible = all.subarray(5, 251).toString("latin1")
+      const saved = api.view_default(source)
+      const copy = api.array(raw, 1)
+      for (let n = -3; n < 1024; n++) {
+        for (const [p, expected, encoding] of [
+          [api.text(text, n), expand(sample, n), "utf8"],
+          [api.array(raw, n), expand(all.toString("latin1"), n), "latin1"],
+          [api.view(source, n), expand(visible, n), "latin1"],
+        ]) {
+          assert.equal(read(p).toString(encoding), expected)
+          api.goo_release(p)
+        }
+      }
+      read(raw).fill(42)
+      api.goo_collect()
+      assert.equal(read(saved).toString("latin1"), expand(visible))
+      assert.equal(read(copy).toString("latin1"), expand(all.toString("latin1"), 1))
+      api.goo_release(saved)
+      api.goo_release(copy)
+      const limit = 16 * 1024 * 1024
+      const long = input("\t".repeat(8191) + "🦀" + "\t".repeat(limit))
+      const result = api.text(long, 0)
+      assert.equal(read(result).toString(), "🦀")
+      api.goo_release(result)
+      const tail = view(long, 3, read(long).length - 4)
+      const short = api.view(tail, -2147483648)
+      assert.equal(read(short).toString(), "🦀")
+      api.goo_release(short)
+      read(long).fill(10)
+      assert.throws(() => api.raw(long, 0), WebAssembly.RuntimeError)
+      assert.throws(() => api.text(text, 2147483647), WebAssembly.RuntimeError)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

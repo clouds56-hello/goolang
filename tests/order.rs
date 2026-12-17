@@ -81,7 +81,7 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub const LABEL: str = prefix.ljust(BASE) + chr(MOON);"#,
     r#"const MOON: i32 = "🌙".ord();"#,
     "pub fn next_char(s: str) -> str { chr(s.ord() + 1) }",
-    "pub const HEADING: str = LABEL.upper();",
+    r#"pub const HEADING: str = (prefix + "\t").expandtabs(START).upper() + chr(MOON);"#,
     "pub const HIGHEST: int = max(START + 0n, MAG, pow(START, -1, 7));",
     "pub fn peak(values: [str]) -> Option<str> { values.max_by(s => s.len()) }",
     "pub fn cycles(rows: [Labelled<Count>], n: Count) -> [Labelled<Count>] {
@@ -199,6 +199,7 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(int::from_bytes(window()) == int::from_bytes(RAW));
       assert(int(bin(MAG), 2) == int(MAG.oct(), 8n));
       assert(prefix.center(BASE, ".") == "total." && str(BASE).zfill(START) == "006");
+      assert((prefix + "\t").expandtabs(START) + chr(MOON) == LABEL);
       assert(MAG.as_integer_ratio() == (MAG.numerator, MAG.denominator));
       assert(divmod(MAG, START) == (floor_div(MAG, START), MAG % START));
       assert(float::fromhex(DECIMAL.hex()) == DECIMAL);

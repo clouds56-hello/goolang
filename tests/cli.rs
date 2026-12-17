@@ -174,6 +174,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "caret.goo",
+    "    let answer = mystery(7);\n                 ^~~~~~~\n",
+  );
+  both(
+    &root,
     "receipt.goo",
     concat!(
       "------- Sale -------\nTea.........    4.50\nCake........    6.05\n",
@@ -410,6 +415,7 @@ fn library_and_rfc_tests() {
   assert!(!root.join("build").exists());
   let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
   for (package, count) in [
+    ("caret.goo", 2),
     ("collections.goo", 2),
     ("columns.goo", 2),
     ("decimal", 3),
@@ -501,6 +507,7 @@ fn readme_and_language_guide_examples() {
     "2 7 海🦀\n01e6b5b7f09fa68000ff 1 255\n",
     "00-0102-03ff 0001-0203-ff\nGoo 47 6f 6f\n",
     "Tea... 005 -009\n-茶-- --ab-\nb'007' 41000000\n",
+    "A   Qty Item\n12  3   Tea\nxy\n782020ff 5a09ff\n",
     "3 4 茶|pear||plum\nname 00ff\n",
     "missing 0 9\nfalse true false false\n",
   ];

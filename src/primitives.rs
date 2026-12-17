@@ -43,6 +43,8 @@ impl Unary {
   }
 }
 
+pub(crate) const DEFAULT_TAB_SIZE: i32 = 8;
+
 pub(crate) fn check_text_arity(
   method: goo_runtime::TextMethod,
   count: usize,

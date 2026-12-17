@@ -732,3 +732,6 @@ mod modular_powers;
 
 #[path = "conformance/padding.rs"]
 mod padding;
+
+#[path = "conformance/expandtabs.rs"]
+mod expandtabs;

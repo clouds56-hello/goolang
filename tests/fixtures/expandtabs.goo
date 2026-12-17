@@ -1,0 +1,11 @@
+pub fn text(v: str, n: i32) -> str { v.expandtabs(n) }
+pub fn text_default(v: str) -> str { v.expandtabs() }
+
+pub fn raw(v: bytes, n: i32) -> bytes { expandtabs(v, n) }
+pub fn raw_default(v: bytes) -> bytes { v.expandtabs() }
+
+pub fn array(v: bytearray, n: i32) -> bytearray { v |> expandtabs(n) }
+pub fn array_default(v: bytearray) -> bytearray { v.expandtabs() }
+
+pub fn view(v: memoryview, n: i32) -> bytes { v.expandtabs(n) }
+pub fn view_default(v: memoryview) -> bytes { v.expandtabs() }

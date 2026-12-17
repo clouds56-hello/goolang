@@ -3917,11 +3917,11 @@ fn constant_padding_checks_types_sizes_and_cycles() {
     ),
     (
       "const Q: str = \"x\".zfill(3n);",
-      "padding width must be i32",
+      "`zfill` width must be i32",
     ),
     (
       "const Q: str = 9.ljust(2);",
-      "padding requires str or bytes",
+      "`ljust` requires str or bytes",
     ),
     (
       "const Q: bytes = b\"0\".zfill(2147483647);",
@@ -3941,6 +3941,98 @@ fn constant_padding_checks_types_sizes_and_cycles() {
       "expected a scalar constant expression",
     ),
     ("const Q: str = \"x\".rjust(4, Q);", "constant cycle"),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn expandtabs_checks_receivers_sizes_and_results() {
+  for (body, message) in [
+    ("expandtabs();", "expects 1 to 2 arguments"),
+    ("\"x\".expandtabs(1, 2);", "expects 1 to 2 arguments"),
+    ("expandtabs(7);", "requires text or a binary sequence"),
+    ("[1].expandtabs();", "requires text or a binary sequence"),
+    ("b\"A\".expandtabs(false);", "expected i32, found bool"),
+    ("\"abc\" |> expandtabs(1.5);", "expected i32, found float"),
+    ("\"x\".expandtabs(7n);", "expected i32, found int"),
+    (
+      "\"x\".expandtabs(2147483648);",
+      "integer outside the i32 range",
+    ),
+    ("\"x\".expandtabs(missing);", "unknown name `missing`"),
+    (
+      "let out: str = b\"abc\".expandtabs();",
+      "expected str, found bytes",
+    ),
+    (
+      "let out: bytearray = memoryview(b\"abc\").expandtabs(4);",
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let out: bytes = bytearray().expandtabs(4);",
+      "expected bytes, found bytearray",
+    ),
+    ("let v = expandtabs;", "unknown name `expandtabs`"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn constant_expandtabs_checks_skipped_types_and_live_limits() {
+  for (source, expected) in [
+    ("const A: str = expandtabs();", "expects 1 to 2 arguments"),
+    (
+      "const A: str = \"x\".expandtabs(1, 2);",
+      "expects 1 to 2 arguments",
+    ),
+    (
+      "const A: bytes = expandtabs(true);",
+      "`expandtabs` requires str or bytes",
+    ),
+    (
+      "const A: str = \"x\".expandtabs(2n);",
+      "`expandtabs` width must be i32",
+    ),
+    (
+      "const A: str = \"x\".expandtabs(false);",
+      "`expandtabs` width must be i32",
+    ),
+    (
+      "const A: bool = false && \"a\".expandtabs(true) == \"\";",
+      "`expandtabs` width must be i32",
+    ),
+    (
+      "const A: str = \"\\t\".expandtabs(2147483647);",
+      "scalar value exceeds the resource limit",
+    ),
+    (
+      "const A: str = \"🍵\\t\".expandtabs(16777214);",
+      "scalar value exceeds the resource limit",
+    ),
+    (
+      "const A: bytes = b\"a\\tb\\t\".expandtabs(8388609);",
+      "scalar value exceeds the resource limit",
+    ),
+    (
+      "const A: str = \"x\".expandtabs(A.len());",
+      "constant cycle",
+    ),
+    (
+      "const A: bytearray = bytearray(b\"abc\").expandtabs(4);",
+      "expected a scalar constant expression",
+    ),
+    (
+      "const A: str = \"x\".expandtabs(8); fn expandtabs(v: str, n: i32) -> str { v }",
+      "expected a scalar constant expression",
+    ),
   ] {
     let pkg = Package::single(source);
     let err = pkg.check().unwrap_err();

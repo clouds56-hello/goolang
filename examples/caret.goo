@@ -1,0 +1,32 @@
+// Mark the first occurrence of a token in one line of source text.
+const TAB: i32 = 4;
+
+fn main() {
+  let line = "\tlet\tanswer = mystery(7);";
+  if let Option::Some(marked) = mark(line, "mystery") {
+    println(marked);
+  }
+}
+
+fn mark(line: str, token: str) -> Option<str> {
+  let start = line.find(token);
+  if start < 0 || token.len() == 0 { return Option::None; }
+  let stop = start + token.len();
+  let left = line[..start].expandtabs(TAB).len();
+  let right = line[..stop].expandtabs(TAB).len();
+  let pointer = " " * left + "^" + "~" * (right - left - 1);
+  Option::Some(line.expandtabs(TAB) + "\n" + pointer)
+}
+
+#[test]
+fn tabs_start_at_the_current_column() {
+  assert(mark("a\tb", "b") == Option::Some("a   b\n    ^"));
+  assert(mark("\t\tword", "word") == Option::Some("        word\n        ^~~~"));
+  assert(mark("abX\tY", "X\tY") == Option::Some("abX Y\n  ^~~"));
+}
+
+#[test]
+fn missing_or_empty_tokens_have_no_mark() {
+  assert(mark("text", "missing") == Option::None);
+  assert(mark("text", "") == Option::None);
+}

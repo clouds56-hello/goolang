@@ -41,7 +41,7 @@ struct Evaluator<'a> {
 }
 
 impl Evaluator<'_> {
-  fn padding(
+  fn width_method(
     &self,
     method: goo_runtime::TextMethod,
     prefix: Option<&Expr>,
@@ -56,14 +56,23 @@ impl Evaluator<'_> {
     };
     let data = self.expression(input, live, None)?;
     if !matches!(data, Constant::Str(_) | Constant::Bytes(_)) {
-      return Err(
-        input
-          .span
-          .error("padding requires str or bytes in a constant"),
-      );
+      return Err(input.span.error(format!(
+        "`{}` requires str or bytes in a constant",
+        method.name()
+      )));
     }
-    let Constant::I32(width) = self.expression(&rest[0], live, Some(&Ty::I32))? else {
-      return Err(rest[0].span.error("padding width must be i32"));
+    let width = match rest.first() {
+      None => crate::primitives::DEFAULT_TAB_SIZE,
+      Some(arg) => {
+        let Constant::I32(n) = self.expression(arg, live, Some(&Ty::I32))? else {
+          return Err(
+            arg
+              .span
+              .error(format!("`{}` width must be i32", method.name())),
+          );
+        };
+        n
+      }
     };
     let fill = if let Some(arg) = rest.get(1) {
       let value = self.expression(arg, live, None)?;
@@ -81,9 +90,12 @@ impl Evaluator<'_> {
     if !live {
       return Ok(data.kind().default_value());
     }
-    data
-      .padded(method, width, fill)
-      .map_err(|e| span.error(format!("{e} in constant")))
+    if method == goo_runtime::TextMethod::ExpandTabs {
+      data.expand_tabs(width)
+    } else {
+      data.padded(method, width, fill)
+    }
+    .map_err(|e| span.error(format!("{e} in constant")))
   }
 
   fn extremum<'a>(
@@ -275,9 +287,9 @@ impl Evaluator<'_> {
           return Err(span.error("expected a scalar constant expression"));
         }
         if let Some(method) = goo_runtime::TextMethod::named(name)
-          && method.padding()
+          && method.takes_width()
         {
-          return self.padding(method, prefix, args, live, span);
+          return self.width_method(method, prefix, args, live, span);
         }
         if name == "pow" {
           crate::primitives::power_arity(args.len() + usize::from(prefix.is_some()), span)?;

@@ -1,6 +1,6 @@
 # RFC 0069 · Tab stops in text and binary data
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Python primitives](0009-python-primitives.md), [scalar limits](0012-scalar-expansion.md), [field padding](0068-padding.md)
 
@@ -47,6 +47,10 @@ The maximum expansion per tab can prove that a result fits. A larger estimate is
 ## Compatibility
 
 No new keywords or operators. Local callables, user functions, fields and methods keep their precedence. The compiler and Wasm can share the expansion routine. CPython can use the native method after checking its result size.
+
+## Decision and evidence
+
+Share the [column calculation](../runtime/src/scalar/tabs.rs) between constant evaluation and Wasm. Emit [a size check](../src/python/emit/tabs.rs) for the native Python method. The [language tests](../tests/conformance/expandtabs.rs) exercise exact sizes and the [host functions](../tests/fixtures/expandtabs.goo) accept text, bytes, arrays and views. See the [caret example](../examples/caret.goo) for a use of two prefix lengths to position a marker.
 
 ## Verification
 

@@ -8,6 +8,7 @@ pub use integer_bytes::IntegerFormat;
 mod numbers;
 mod padding;
 pub(crate) mod radix;
+mod tabs;
 
 use Operation as Op;
 use Scalar as S;
@@ -638,6 +639,7 @@ text_methods! {
   RJust => "rjust",
   Center => "center",
   ZFill => "zfill",
+  ExpandTabs => "expandtabs",
 }
 
 impl TextMethod {
@@ -645,11 +647,15 @@ impl TextMethod {
     matches!(self, Self::LJust | Self::RJust | Self::Center | Self::ZFill)
   }
 
+  pub fn takes_width(self) -> bool {
+    self.padding() || self == Self::ExpandTabs
+  }
+
   /// Positional argument count, including the receiver.
   pub fn arity(self) -> std::ops::RangeInclusive<usize> {
     use TextMethod::*;
     match self {
-      Strip | LStrip | RStrip | SplitLines => 1..=2,
+      Strip | LStrip | RStrip | SplitLines | ExpandTabs => 1..=2,
       Split | RSplit => 1..=3,
       Find | RFind | Index | RIndex | Count | StartsWith | EndsWith => 2..=4,
       Replace => 3..=4,

@@ -103,6 +103,28 @@ impl Input {
   }
 }
 
+// Removing tabs can bring a long host input back under the result
+// limit. Read complete scalars in blocks instead of copying the input.
+pub(super) fn without_tabs(ptr: u32, source: TextSource) -> Option<u32> {
+  let input = Input::host(ptr, source)?;
+  let mut result = Vec::new();
+  input.blocks(|block| {
+    if input.unicode {
+      str::from_utf8(block).ok()?;
+    }
+    for &byte in block {
+      if byte != b'\t' {
+        if result.len() == super::MAX_BYTES {
+          return None;
+        }
+        result.push(byte);
+      }
+    }
+    Some(())
+  })?;
+  Some(heap::buffer(&result))
+}
+
 pub(in crate::evaluate) fn classify(
   test: CharacterTest,
   source: TextSource,

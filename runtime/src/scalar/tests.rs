@@ -347,3 +347,82 @@ fn padding_keeps_exact_code_points_and_preserves_the_fill_unit() {
   assert!(s("x").padded(Strip, 2, None).is_err());
   assert!(int(1).padded(RJust, 4, None).is_err());
 }
+
+#[test]
+fn expandtabs_resets_on_cr_and_lf_and_counts_scalars_or_bytes() {
+  for unicode in [false, true] {
+    let method = TextMethod::ExpandTabs;
+    let op = Text::new(method, unicode);
+    assert_eq!(Text::from_code(op.encode()), Some(op));
+    assert_eq!(TextMethod::named(method.name()), Some(method));
+  }
+  let mut state = 73_u32;
+  let mut next = || {
+    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+    (state >> 16) as u8
+  };
+  let alphabet = [
+    '\t', '\n', '\r', '\x0b', ' ', '🌿', '文', 'é', '\u{301}', '\u{2028}',
+  ];
+  for _ in 0..256 {
+    let data: Vec<_> = (0..next()).map(|_| next()).collect();
+    let text: String = data
+      .iter()
+      .map(|&b| alphabet[b as usize % alphabet.len()])
+      .collect();
+    for n in [i32::MIN, -1, 0, 1, 2, 4, 7, 8, 15] {
+      let expand = |s: &str| {
+        let mut out = String::new();
+        let mut column = 0;
+        for ch in s.chars() {
+          match ch {
+            '\t' => {
+              if n > 0 {
+                let spaces = n - column % n;
+                out.extend(std::iter::repeat_n(' ', spaces as usize));
+                column += spaces;
+              }
+            }
+            _ => {
+              out.push(ch);
+              column = if matches!(ch, '\r' | '\n') {
+                0
+              } else {
+                column + 1
+              };
+            }
+          }
+        }
+        out
+      };
+      assert_eq!(
+        S::Str(text.clone()).expand_tabs(n),
+        Ok(S::Str(expand(&text)))
+      );
+      let raw: String = data.iter().copied().map(char::from).collect();
+      let expected = expand(&raw).chars().map(|c| c as u8).collect();
+      assert_eq!(
+        S::Bytes(data.clone()).expand_tabs(n),
+        Ok(S::Bytes(expected))
+      );
+    }
+  }
+}
+
+#[test]
+fn expandtabs_limits_apply_to_the_exact_encoded_result() {
+  let s = |v: &str| S::Str(v.to_owned());
+  assert_eq!(s("🌿").expand_tabs(i32::MAX), Ok(s("🌿")));
+  assert_eq!(s("\t").expand_tabs(i32::MAX), Err(TOO_LARGE));
+  assert_eq!(s("🌿\t").expand_tabs(MAX_BYTES as i32 - 2), Err(TOO_LARGE));
+  assert_eq!(
+    S::Bytes(vec![b'\t'; MAX_BYTES + 2]).expand_tabs(0),
+    Ok(S::Bytes(vec![]))
+  );
+  assert_eq!(
+    S::Bytes(vec![42; MAX_BYTES + 1]).expand_tabs(-1),
+    Err(TOO_LARGE)
+  );
+  assert!(int(0).expand_tabs(8).is_err());
+  assert!(int(0).expand_tabs(-1).is_err());
+}

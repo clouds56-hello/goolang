@@ -1512,3 +1512,56 @@ for fn, args in [
 "#,
   );
 }
+
+#[test]
+fn expandtabs_matches_native_types_offsets_and_size_checks() {
+  check_import(
+    include_str!("fixtures/expandtabs.goo"),
+    r#"
+import gc
+
+def view(data):
+  return memoryview(bytearray(b"\tX\t" + data + b"\tY\t"))[3:-3]
+
+for tag, make, result in [
+  ("text", str, str), ("raw", bytes, bytes), ("array", bytearray, bytearray), ("view", view, bytes)
+]:
+  text = tag == "text"
+  call = getattr(m, tag)
+  default = getattr(m, tag + "_default")
+  for s in ["", "\t", "\r\t\t", "abc", "x\t\n\tz", "é\t🦀\t", "á\t", "\x00\t\u2028\t", *([] if text else [bytes(range(256))])]:
+    raw = s.encode() if not text and isinstance(s, str) else s
+    x = make(raw)
+    assert default(x) == raw.expandtabs()
+    for n in [-(1 << 31), *range(-2, 16), 65536]:
+      out = call(x, n)
+      assert out == raw.expandtabs(n) and type(out) is result
+      if tag == "array":
+        assert out is not x
+        out.clear()
+        assert x == raw
+saved = m.view(view(b"a\t\xff"), 3)
+gc.collect()
+assert saved == b"a  \xff"
+limit = 16 * 1024 * 1024
+long = "\t" * 8191 + "🦀" + "\t" * limit
+assert m.text(long, 0) == "🦀"
+assert m.view(view(long.encode()), -1) == "🦀".encode()
+assert len(m.raw(b"a\tb\t", limit // 2)) == limit
+assert m.text("no tabs", (1 << 31) - 1) == "no tabs"
+for fn, args in [
+  (m.text, ("\t", (1 << 31) - 1)),
+  (m.text, ("🦀\t", limit - 2)),
+  (m.text, ("X\nY\rZ\t", limit - 3)),
+  (m.raw, (b"a\tb\t", limit // 2 + 1)),
+  (m.array, (bytearray(limit + 2), -1)),
+  (m.view, (view(b"abc\t"), (1 << 31) - 1)),
+]:
+  try:
+    fn(*args)
+    raise AssertionError("expected the encoded size limit")
+  except OverflowError:
+    pass
+"#,
+  );
+}

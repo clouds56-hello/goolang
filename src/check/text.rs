@@ -22,7 +22,7 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
   let field = match source {
     Ty::Str | Ty::Bytes | Ty::ByteArray => source.clone(),
     Ty::MemoryView => Ty::Bytes,
-    Ty::Never if method.padding() => Ty::Never,
+    Ty::Never if method.takes_width() => Ty::Never,
     _ => return None,
   };
   Some(match method {
@@ -31,7 +31,7 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
     Split | RSplit | SplitLines => Ty::list(field),
     Partition | RPartition => Ty::tuple(vec![field; 3]),
     Replace | RemovePrefix | RemoveSuffix | Strip | LStrip | RStrip | Join | LJust | RJust
-    | Center | ZFill => field,
+    | Center | ZFill | ExpandTabs => field,
   })
 }
 
@@ -64,8 +64,8 @@ impl Builder<'_, '_> {
     };
     let unicode = receiver.ty == Ty::Str;
     let mut op = Text::new(method, unicode);
-    if method.padding() {
-      return self.pad_text(op, receiver.reg, args, ty);
+    if method.takes_width() {
+      return self.width_method(op, receiver.reg, args, ty);
     }
     if method == Join {
       return self.join_text(op, receiver, &args[0]);
@@ -104,8 +104,11 @@ impl Builder<'_, '_> {
     Ok(self.value(ty, Op::Text(op, operands)))
   }
 
-  fn pad_text(&mut self, op: Text, receiver: Reg, args: &[Expr], ty: Ty) -> Result<Value> {
-    let width = self.expr(&args[0], Some(&Ty::I32))?;
+  fn width_method(&mut self, op: Text, receiver: Reg, args: &[Expr], ty: Ty) -> Result<Value> {
+    let width = match args.first() {
+      Some(arg) => self.expr(arg, Some(&Ty::I32))?,
+      None => self.value(Ty::I32, Op::Int(primitives::DEFAULT_TAB_SIZE)),
+    };
     let mut operands = vec![receiver, width.reg];
     if let Some(arg) = args.get(1) {
       let fill = self.expr(arg, None)?;
