@@ -5671,3 +5671,110 @@ fn dictionary_projections_materialize_only_the_requested_lists() {
     assert_eq!((snapshots, lists), (entries, columns), "{name}");
   }
 }
+
+#[test]
+fn set_relations_check_one_iterable_with_the_same_key_type() {
+  for (body, message) in [
+    (
+      "[1].issubset([2]);",
+      "`issubset` requires a set or frozenset, found [i32]",
+    ),
+    (
+      "isdisjoint(\"x\", \"x\");",
+      "`isdisjoint` requires a set or frozenset, found str",
+    ),
+    (
+      "{1: true}.issuperset([1]);",
+      "`issuperset` requires a set or frozenset, found dict",
+    ),
+    (
+      "set().issubset([[1]]);",
+      "[i32] is not an orderable scalar key",
+    ),
+    (
+      "set().issubset(zip(\"a\", [2]));",
+      "(str, i32) is not an orderable scalar key",
+    ),
+    (
+      "set().issuperset([1j]);",
+      "complex is not an orderable scalar key",
+    ),
+    (
+      "set().issubset(set());",
+      "cannot infer the type of empty set()",
+    ),
+    (
+      "set::<str>().isdisjoint(range(2));",
+      "`isdisjoint` expected elements of type str, found i32",
+    ),
+    ("issubset();", "expected 2 arguments, found 0"),
+    ("set().issuperset();", "expected 2 arguments, found 1"),
+    (
+      "isdisjoint({1,}, [1], [2]);",
+      "expected 2 arguments, found 3",
+    ),
+    ("{1,}.issubset(4);", "expected an iterable, found i32"),
+    (
+      "{1,}.isdisjoint::<i32>([1]);",
+      "`isdisjoint` does not take type arguments",
+    ),
+    (
+      "{1,}.issubset(items: [1]);",
+      "named arguments require a declared function",
+    ),
+    ("{1,}.issuperset([\"1\"]);", "expected i32, found str"),
+    (
+      "{1,}.isdisjoint(\"1\");",
+      "`isdisjoint` expected elements of type i32, found str",
+    ),
+    ("{1,} <= [1];", "invalid operands for Le"),
+    (
+      "{1,}.isdisjoint(dict::<str, i32>());",
+      "expected dict<i32, i32>, found dict<str, i32>",
+    ),
+    (
+      "{1n,}.issubset(b\"12\");",
+      "`issubset` expected elements of type int, found i32",
+    ),
+    (
+      "set().issuperset([]);",
+      "cannot infer the element type of an empty list",
+    ),
+    ("{1,}.issuperset([1n]);", "expected i32, found int"),
+    (
+      "{1n,}.issubset(list::<i32>());",
+      "`issubset` expected elements of type int, found i32",
+    ),
+    (
+      "let isdisjoint = 1; set::<str>().isdisjoint([]);",
+      "cannot call a value of type i32",
+    ),
+    (
+      "let xs = [1]; set::<int>().issubset(xs);",
+      "expected [int], found [i32]",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn set_relations_query_distinct_inputs_without_collecting_them() {
+  use goolang::ir::{Inst, Op};
+
+  fn direct(code: &[Inst]) -> bool {
+    code.iter().all(|inst| match inst {
+      Inst::Set(_, Op::ListWithCapacity(_) | Op::GrowList(..)) | Inst::Push(..) => false,
+      Inst::Set(_, Op::Keyed(_, goo_runtime::Access::Collect, ..)) => false,
+      Inst::If(_, yes, no) => direct(yes) && direct(no),
+      Inst::Loop(body) => direct(body),
+      _ => true,
+    })
+  }
+
+  let program = check(include_str!("fixtures/set_relations.goo"));
+  for name in ["sets", "mapping", "wide", "sample"] {
+    let f = program.functions.iter().find(|f| f.name == name).unwrap();
+    assert!(direct(&f.body), "{name}");
+  }
+}

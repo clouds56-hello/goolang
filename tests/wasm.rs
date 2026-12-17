@@ -3687,3 +3687,67 @@ fn dictionary_projections_retain_saved_columns_after_dictionary_release() {
     );
   }
 }
+
+#[test]
+fn set_relations_read_compact_ranges_and_keep_captured_sets_alive() {
+  let module = binary(include_str!("fixtures/set_relations.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = data => {
+        const p = api.goo_alloc(4 * data.length)
+        new Int32Array(api.memory.buffer, p, data.length).set(data)
+        return p
+      }
+      const list = xs => words([xs.length, ...xs])
+      const check = (p, expected) => {
+        api.goo_collect()
+        assert.deepEqual([...new Int32Array(api.memory.buffer, p, 3)], expected)
+        api.goo_release(p)
+      }
+      const high = 2147483647, low = -2147483648
+      const nums = list([0, 2, high - 1])
+      const r = words([high, 0, high, 1])
+      const before = api.memory.buffer.byteLength
+      check(api.wide(nums, 0, high, 1), [1, 0, 0])
+      check(api.wide(nums, 1, high, 2), [0, 0, 1])
+      check(api.wide(nums, high, low, low), [0, 0, 1])
+      check(api.sample(nums, r, 0, 2), [1, 0, 0])
+      check(api.sample(nums, r, 1, 2), [0, 0, 0])
+      check(api.sample(nums, r, high, high), [0, 1, 1])
+      assert(api.memory.buffer.byteLength - before < 1024 * 1024)
+
+      const d = list([words([0, 11]), words([2, 4]), words([high-1, 3])])
+      check(api.mapping(nums, d), [1, 1, 0])
+      check(api.column(nums, d, 2), [0, 0, 1])
+      const xs = Array.from({length: 16000}, (_, i) => (i * 29) % 509)
+      const keys = list(xs)
+      const all = list(Array.from({length: 509}, (_, i) => i))
+      const extra = list(xs.concat([-1]))
+      const repeated = list(Array(2000).fill(1))
+      const none = list([-4, -3])
+      api.goo_collect()
+      const baseline = api.goo_live()
+      const f = api.save(keys)
+      api.goo_collect()
+      for (const [data, expected] of [
+        [keys, [1, 1, 0]], [extra, [1, 0, 0]], [repeated, [0, 1, 0]], [none, [0, 0, 1]]
+      ]) {
+        check(api.lists(all, data), expected)
+        check(api.read(f, data), expected)
+      }
+      check(api.sets(all, all), [1, 1, 0])
+      api.goo_release(f)
+      api.goo_collect()
+      assert.equal(api.goo_live(), baseline)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

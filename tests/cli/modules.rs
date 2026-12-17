@@ -918,3 +918,83 @@ fn dictionary_projections_respect_block_imports_sibling_files_and_methods() {
     "[\"A\", \"C\"] 7 13 0\n[4] [4] [99]\n18 18 -1\n[\"8\"] [\"8\"] [\"hall\"]\n[3, 4] [\"A\", \"C\"]\n",
   );
 }
+
+#[test]
+fn set_relations_obey_imports_and_receiver_visibility() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = "playhouse"
+    [dependencies]
+    house = { path = "house" }
+    "#,
+  );
+  write(root, "house/Goo.toml", "[package]\nname = \"house\"");
+  write(
+    root,
+    "house/src/tickets.goo",
+    r#"
+    pub struct Pass { zone: i32 }
+    impl Pass {
+      pub fn issubset(self) -> i32 { self.zone }
+      pub fn issuperset(self, extra: i32) -> i32 { self.zone + extra }
+      fn isdisjoint(self) -> bool { false }
+    }
+    pub fn issubset(p: Pass) -> i32 { 100 + p.zone }
+    pub fn isdisjoint(p: Pass) -> bool { true }
+    pub fn allowed(s: set<str>, names: [str] = ["hall"]) -> bool {
+      s.issuperset(names)
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/local.goo",
+    r#"
+    fn issuperset(names: set<str>, key: str) -> str { key }
+    fn isdisjoint(xs: set<i32>, ys: [i32]) -> i32 { 17 }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod house::tickets as booth;
+    use house::tickets::issubset;
+
+    fn main() {
+      let pass = booth::Pass { zone: 4 };
+      println(pass.issubset(), issubset(pass), booth::issubset(pass));
+      let route = {"hall", "cafe"};
+      println(route.issuperset(["cafe"]), booth::allowed(route));
+      {
+        println(route.issuperset("library"), issuperset(pass, 2), pass.issuperset(1));
+        use local::issuperset;
+      }
+      println(isdisjoint({3,}, [2]), local::isdisjoint({3,}, [2]));
+      println(booth::isdisjoint(pass));
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "4 4 104\ntrue true\nlibrary 6 5\ntrue 17\ntrue\n",
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use house::tickets::{Pass, isdisjoint};
+    fn main() {
+      let value = Pass { zone: 3 };
+      println(isdisjoint(value));
+    }
+    "#,
+  );
+  fails(root, &["check", "."], "method `isdisjoint` is private");
+}

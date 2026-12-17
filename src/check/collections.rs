@@ -195,6 +195,29 @@ impl Builder<'_, '_> {
     Ok(self.value(Ty::list(elem), Op::Entries(table.form, source.reg)))
   }
 
+  pub(super) fn key_input(&mut self, keys: &Expr, hint: Option<&Ty>) -> Result<Input> {
+    let Some(key) = hint else {
+      return self.input(keys, None);
+    };
+    key.key_kind(keys.span)?;
+    // Only the key type is known. A dictionary input supplies its own
+    // value type, and a non-collection input keeps its native shape.
+    let source = match related::Preview::new(self).receiver(keys) {
+      Some(Ty::List(_)) => Ty::list(key.clone()),
+      Some(Ty::Set(_, frozen)) => Ty::set(key.clone(), frozen),
+      Some(Ty::Dict(_, item)) if related::usable_hint(&item) => Ty::dict(key.clone(), *item),
+      Some(Ty::Dict(..)) => {
+        // A computed value may still need overload resolution. The key
+        // alone is enough to type the source of fromkeys or a literal.
+        return self
+          .expr_at(keys, Hint::Column(Column::Key, key), false)
+          .map(Input::Value);
+      }
+      _ => return self.input(keys, hint),
+    };
+    self.contextual_input(keys, &source)
+  }
+
   pub(super) fn collect_list(&mut self, source: Value, span: Span) -> Result<Value> {
     match source.ty {
       Ty::List(_) => Ok(source),

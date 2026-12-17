@@ -5,6 +5,7 @@ impl Builder<'_, '_> {
     primitives::builtin(name).is_some()
       || primitives::ordering(name)
       || Self::query_arity(name).is_some()
+      || SetRelation::named(name).is_some()
       || goo_runtime::TextMethod::named(name).is_some()
       || matches!(
         name,

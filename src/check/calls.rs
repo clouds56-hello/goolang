@@ -14,6 +14,7 @@ mod projections;
 mod queries;
 mod ranges;
 mod search;
+mod set_relations;
 mod targets;
 mod uniform;
 mod values;
@@ -21,6 +22,7 @@ mod windows;
 
 use uniform::{Call, Lookup, check_value_args};
 
+pub(super) use set_relations::SetRelation;
 pub(super) use targets::Targets;
 
 use crate::types::{Substitution, substitute};

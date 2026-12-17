@@ -9,6 +9,7 @@ mod windows;
 
 use cursors::Cursor;
 
+#[derive(Clone)]
 pub(super) enum Input {
   Value(Value),
   Rows(Rows),

@@ -111,6 +111,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Variable-length integers](examples/varints.goo) | `goo run examples/varints.goo` | [Shift](docs/language.md#operators) seven bits at a time to encode and validate unsigned integers |
 | [Revision history](examples/revisions.goo) | `goo run examples/revisions.goo` | [Edit a slice](docs/language.md#slice-assignment) of UTF-8 bytes and branch from an earlier draft |
 | [Vote tally](examples/tally.goo) | `goo run examples/tally.goo` | [Count each first write-in from zero](docs/language.md#lookup-with-a-fallback) and preserve ballot order |
+| [Rehearsal](examples/rehearsal.goo) | `goo run examples/rehearsal.goo` | [Check set relationships](docs/language.md#testing-set-relationships) to find a studio with the right equipment and open hours |
 | [Rainfall](examples/rainfall.goo) | `goo run examples/rainfall.goo` | [Use dictionary columns](docs/language.md#dictionary-projections) to total readings and find the wettest day after a correction |
 | [Mailroom](examples/mailroom.goo) | `goo run examples/mailroom.goo` | [Start one tray per room](docs/language.md#building-a-dictionary-from-keys) and deliver letters in route order |
 | [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count names in a dictionary and find missing names with a set |

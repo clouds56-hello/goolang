@@ -1,0 +1,51 @@
+// Hours are local start times for one-hour rehearsal slots.
+struct Room {
+  name: str,
+  gear: set<str>,
+  busy: frozenset<i32>,
+}
+
+impl Room {
+  fn fits(self, needs: [str], times: set<i32>) -> bool {
+    self.gear.issuperset(needs) && self.busy.isdisjoint(times)
+  }
+}
+
+fn available(rooms: [Room], needs: [str], slots: [i32]) -> [str] {
+  let hours = set(slots);
+  if hours.len() > 0 && hours.issubset(range(9, 18)) {
+    [room.name for room in rooms if room.fits(needs, hours)]
+  } else {
+    []
+  }
+}
+
+fn studios() -> [Room] {
+  [
+    Room { name: "Loft", gear: {"piano", "mic"}, busy: frozenset([14]) },
+    Room { name: "Hall", gear: {"mic", "drums"}, busy: frozenset([11]) },
+    Room { name: "Booth", gear: {"mic",}, busy: frozenset() },
+  ]
+}
+
+fn main() {
+  let rooms = studios();
+  println("Choir", ", ".join(available(rooms, ["mic", "piano"], [10, 11])));
+  println("Vocals", ", ".join(available(rooms, ["mic"], [14, 15])));
+  println("Band", ", ".join(available(rooms, ["mic", "drums"], [16, 17])));
+}
+
+#[test]
+fn repeated_requests_keep_the_same_rooms() {
+  let rooms = studios();
+  assert(available(rooms, ["mic", "mic"], [11, 11]) == ["Loft", "Booth"]);
+  assert(available(rooms, ["piano"], [13, 14]).len() == 0);
+}
+
+#[test]
+fn bookings_need_at_least_one_slot_during_opening_hours() {
+  let rooms = studios();
+  assert(available(rooms, [], [9, 17]).len() == 3);
+  assert(available(rooms, [], [17, 18]).len() == 0);
+  assert(available(rooms, [], []).len() == 0);
+}

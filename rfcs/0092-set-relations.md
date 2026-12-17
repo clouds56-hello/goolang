@@ -1,6 +1,6 @@
 # RFC 0092 · Set relationships with iterable inputs
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Dictionaries and sets](0010-keyed-collections.md), [Direct queries](0036-direct-queries.md), [Uniform calls](0083-uniform-calls.md), [Value search](0085-value-search.md), [Dictionary projections](0091-dictionary-projections.md)
 
@@ -63,4 +63,8 @@ Named operations that return the union, intersection or difference of several it
 
 ## Decision and evidence
 
-Compare set operands with the existing operators and iterable operands with explicit membership tests. Check the memory used by large range inputs.
+The [checker](../src/check/calls/set_relations.rs) checks methods and lexical bindings before applying a set signature. A set receiver with an unknown element type can learn it from the second expression. Delaying the second expression's instructions preserves the receiver's effects. A dictionary with an overloaded initializer can accept a key hint independently of its value type.
+
+Use ordinary comparisons for two sets. A dictionary and a range already support direct membership. Their sizes can rule out containment, and disjointness only needs to visit the smaller side. A list can have duplicates, so its raw length cannot disprove containment. The [conformance tests](../tests/conformance/set_relations.rs) include repeated elements, failing probes and both directions of type inference. The [package tests](../tests/cli/modules.rs) and [artifact comparisons](../tests/order.rs) exercise imports and methods of the same name.
+
+[Wasm](../tests/wasm.rs) and [Python](../tests/python.rs) exercise [compact ranges and captured sets](../tests/fixtures/set_relations.goo) across host collection. The [rehearsal example](../examples/rehearsal.goo) checks available hours, equipment and conflicts.

@@ -197,7 +197,11 @@ impl Builder<'_, '_> {
       }
       other => self.prepare_rows(other, span)?,
     };
-    // Membership uses the first equal row. A missing item is false.
+    self.contains_row(rows, key, span)
+  }
+
+  // Membership uses the first equal row. A missing item is false.
+  pub(super) fn contains_row(&mut self, rows: Rows, key: Value, span: Span) -> Result<Value> {
     if key.ty == Ty::Never {
       return Ok(key);
     }

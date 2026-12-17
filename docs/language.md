@@ -266,6 +266,29 @@ This prints `2 8` followed by `blue` and `green`. See [the counting example](../
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
 - Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, text and bytes.
 
+### Testing set relationships
+
+Use `issubset` to check that every required item is present. Use `issuperset` to check that a set can cover a request. Use `isdisjoint` to check that two inputs have no elements in common.
+
+```rust
+fn main() {
+  let hours = {10, 11};
+  let gear = frozenset(["mic", "piano"]);
+  let booked = {11: "band", 15: "choir"};
+  println(hours.issubset(range(9, 18)));
+  println(issuperset(gear, ["mic", "mic"]));
+  println(hours.isdisjoint(booked));
+}
+```
+
+The three results are `true`, `true` and `false`. Both hours are within opening hours. Repeating `"mic"` makes no difference. The dictionary supplies its keys, so 11 is a conflict.
+
+- The receiver is a `set<T>` or `frozenset<T>`. The other input can be any iterable with the same element type. For example, `{"a", "b"}.issubset("aba")` checks characters, and `{65,}.issubset(b"ABC")` checks byte values.
+- Either operand can supply the missing element type. Both `set().issubset([1])` and `{1,}.issuperset([])` are true. With two empty inputs, write a type explicitly, as in `set::<str>().isdisjoint([])`.
+- Both arguments run once in source order. When checking a list, `isdisjoint` stops at the first match and `issuperset` stops at the first missing item. A NaN fails if checked. `issubset` checks all keys as if building a set from the input.
+
+Try `goo run examples/rehearsal.goo` to see the [studio booking example](../examples/rehearsal.goo). See [RFC 0092](../rfcs/0092-set-relations.md) for the full rules.
+
 ### Building a dictionary from keys
 
 Use `dict::fromkeys(["B", "A", "B"], 0)` to start a count for each distinct key. The result is `{"B": 0, "A": 0}`. Repeating a key keeps its first position. Omit the second argument to store `None` for every key. For example, `dict::fromkeys("aba").get("a")` returns `Option::Some(None)`.

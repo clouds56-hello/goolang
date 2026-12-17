@@ -792,3 +792,6 @@ mod from_keys;
 
 #[path = "conformance/dictionary_projections.rs"]
 mod dictionary_projections;
+
+#[path = "conformance/set_relations.rs"]
+mod set_relations;

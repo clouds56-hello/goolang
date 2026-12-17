@@ -1,0 +1,46 @@
+type Flags = (bool, bool, bool);
+
+pub fn lists(s: set<i32>, xs: [i32]) -> Flags {
+  (s.issubset(xs), s.issuperset(xs), s.isdisjoint(xs))
+}
+
+pub fn sets(s: set<i32>, other: frozenset<i32>) -> Flags {
+  (issubset(s, other), issuperset(s, other), isdisjoint(s, other))
+}
+
+pub fn mapping(s: frozenset<i32>, d: dict<i32, i32>) -> Flags {
+  (s.issubset(d), s.issuperset(d), s.isdisjoint(d))
+}
+
+pub fn column(s: set<i32>, d: dict<i32, i32>, k: i32) -> Flags {
+  (s.issubset(d.values().step_by(k)), s.issuperset(d.values().step_by(k)),
+    s.isdisjoint(d.values().step_by(k)))
+}
+
+pub fn wide(s: set<i32>, start: i32, stop: i32, step: i32) -> Flags {
+  let r = range(start, stop, step);
+  (s.issubset(r), s.issuperset(r), s.isdisjoint(r))
+}
+
+pub fn sample(s: frozenset<i32>, r: range, n: i32, k: i32) -> Flags {
+  (s.issubset(r.drop(n).reversed().step_by(k)),
+    s.issuperset(r.drop(n).reversed().step_by(k)),
+    s.isdisjoint(r.drop(n).reversed().step_by(k)))
+}
+
+pub fn codes(s: frozenset<i32>, data: memoryview) -> Flags {
+  (issubset(s, data), issuperset(s, data), isdisjoint(s, data))
+}
+
+pub fn letters(s: set<str>, text: str) -> Flags {
+  (s.issubset(text), s.issuperset(text), s.isdisjoint(text))
+}
+
+pub fn save(xs: [i32]) -> ([i32]) => Flags {
+  let s = set(xs);
+  ys => lists(s, ys)
+}
+
+pub fn read(check: ([i32]) => Flags, ys: [i32]) -> Flags {
+  check(ys)
+}

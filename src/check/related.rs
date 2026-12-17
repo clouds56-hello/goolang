@@ -403,6 +403,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 
   fn query_builtin(name: &str) -> bool {
     Builder::query_arity(name).is_some()
+      || calls::SetRelation::named(name).is_some()
       || goo_runtime::TextMethod::named(name).is_some()
       || primitives::ordering(name)
       || matches!(
@@ -455,6 +456,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     rest: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    if calls::SetRelation::named(&name.value).is_some() {
+      return (matches!(source, Ty::Set(..)) && rest.len() == 1).then_some(Ty::Bool);
+    }
     if name.value == "round" {
       let precision = match rest {
         [] => None,

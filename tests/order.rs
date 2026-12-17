@@ -1365,3 +1365,64 @@ fn dictionary_projections_preserve_artifacts_through_spelling_and_result_hints()
     }
   }
 }
+
+#[test]
+fn set_relations_preserve_artifacts_through_method_selection_and_sibling_names() {
+  let build = |dot: bool, explicit: bool, unrelated: bool| {
+    let owner = if explicit { "set::<str>" } else { "set" };
+    let call = if dot {
+      format!("{owner}().issubset(names), mask.issuperset([1]), mask.isdisjoint(range(3))")
+    } else {
+      format!("issubset({owner}(), names), issuperset(mask, [1]), isdisjoint(mask, range(3))")
+    };
+    let score = match (explicit, dot) {
+      (true, _) => "model::Rule::issubset(rule)",
+      (false, true) => "rule.issubset()",
+      _ => "issubset(rule)",
+    };
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(run()); }}
+      #[test] fn policies() {{ assert(run() == (true, true, false, 3)); }}
+      fn run() -> (bool, bool, bool, i32) {{
+        let names = ["red"];
+        let mask = frozenset([1, 2]);
+        let rule = model::Rule {{ n: 3 }};
+        ({call}, {score})
+      }}
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "model.goo".into(),
+      text: "struct Rule { n: i32 } impl Rule { fn issubset(self) -> i32 { self.n } }".into(),
+    });
+    if unrelated {
+      pkg.sources.push(Source {
+        path: "other.goo".into(),
+        text: r#"
+          fn issuperset(n: i32) -> i32 { n }
+          struct Test { isdisjoint: (str) => str }
+          impl Test { fn issubset(self) -> bool { true } }
+          fn issubset(rule: model::Rule) -> i32 { -1 }
+        "#
+        .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false, true, false), &["policies"]);
+  for dot in [false, true] {
+    for explicit in [false, true] {
+      let mut pkg = build(dot, explicit, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, bytes) in artifacts(&pkg, &["policies"]).iter().enumerate() {
+          assert!(
+            bytes == &expected[i],
+            "artifact {i}, dot {dot}, explicit {explicit}"
+          );
+        }
+      }
+    }
+  }
+}

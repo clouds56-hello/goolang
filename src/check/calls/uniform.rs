@@ -262,6 +262,11 @@ impl Builder<'_, '_> {
     if matches!(name.value.as_str(), "keys" | "values" | "items") {
       return self.dictionary_projection(call, expected);
     }
+    if let Some(relation) = SetRelation::named(&name.value) {
+      return self
+        .set_predicate(call, relation, expected)
+        .map(Input::Value);
+    }
     if name.value == "get" {
       return self.get_call(call, expected).map(Input::Value);
     }

@@ -73,20 +73,4 @@ impl Builder<'_, '_> {
     })?;
     self.collect_table(result, entries, span)
   }
-
-  fn key_input(&mut self, keys: &Expr, hint: Option<&Ty>) -> Result<Input> {
-    let Some(key) = hint else {
-      return self.input(keys, None);
-    };
-    key.key_kind(keys.span)?;
-    // Only the key type is known. A dictionary input supplies its own
-    // value type, and a non-collection input keeps its native shape.
-    let source = match related::Preview::new(self).receiver(keys) {
-      Some(Ty::List(_)) => Ty::list(key.clone()),
-      Some(Ty::Set(_, frozen)) => Ty::set(key.clone(), frozen),
-      Some(Ty::Dict(_, item)) if related::usable_hint(&item) => Ty::dict(key.clone(), *item),
-      _ => return self.input(keys, hint),
-    };
-    self.contextual_input(keys, &source)
-  }
 }

@@ -2340,3 +2340,55 @@ assert found == keys and seen == values
 "#,
   );
 }
+
+#[test]
+fn set_relations_check_native_inputs_without_expanding_a_range() {
+  check_import(
+    include_str!("fixtures/set_relations.goo"),
+    r#"
+import gc
+import tracemalloc
+
+def flags(s, data):
+  return (s.issubset(data), s.issuperset(data), s.isdisjoint(data))
+
+def coverage(s, r):
+  common = sum(k in r for k in s)
+  return (common == len(s), common == len(r), common == 0)
+
+high = (1 << 31) - 1
+low = -(1 << 31)
+s = {0, 2, high - 1}
+tracemalloc.start()
+for r in (range(high), range(low, high, 3), range(high, low, low), range(0)):
+  hits = m.wide(s, r.start, r.stop, r.step)
+  assert hits == coverage(s, r) and all(type(v) is bool for v in hits)
+  for n, k in [(0, 2), (1, 3), (high, 1), (0, high)]:
+    assert m.sample(frozenset(s), r, n, k) == coverage(s, r[n:][::-k])
+peak = tracemalloc.get_traced_memory()[1]
+tracemalloc.stop()
+assert peak < 65536, peak
+
+data = memoryview(bytearray(b"~\x00a\xffa!"))[1:-1]
+assert m.codes(frozenset(data), data) == (True, True, False)
+assert m.letters({"", "エ", "🌜"}, "🌜エエ") == (False, True, False)
+assert m.letters({"a🌜"}, "a🌜") == (False, False, True)
+d = {0: 11, 2: 4, high - 1: 3}
+assert m.mapping(frozenset(s), d) == flags(s, d)
+assert m.column(s, d, 2) == flags(s, list(d.values())[::2])
+
+keys = [(i * 29) % 509 for i in range(16000)]
+other = set(keys)
+check = m.save(keys)
+gc.collect()
+for values in ([], keys, keys + [-1], [-3, -3, -4], [1] * 2000):
+  wanted = flags(other, values)
+  assert m.lists(other, values) == wanted
+  assert m.sets(other, frozenset(values)) == wanted
+  assert m.read(check, values) == wanted
+del check
+gc.collect()
+assert other == set(keys)
+"#,
+  );
+}
