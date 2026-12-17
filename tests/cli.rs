@@ -106,6 +106,17 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "phasors.goo",
+    concat!(
+      "Signals               Sum  Amplitude\n",
+      "single        +3.00+4.00j      5.000\n",
+      "in phase      +6.00+8.00j     10.000\n",
+      "opposed       +0.00+0.00j      0.000\n",
+      "residual      +0.12+0.00j      0.125\n",
+    ),
+  );
+  both(
+    &root,
     "batches.goo",
     concat!(
       "Pass rate against a 95% target\n",
@@ -499,6 +510,7 @@ fn library_and_rfc_tests() {
     ("numbers", 2),
     ("palette.goo", 2),
     ("patterns.goo", 2),
+    ("phasors.goo", 2),
     ("playlist.goo", 2),
     ("primitives.goo", 2),
     ("receipt.goo", 2),
@@ -543,6 +555,7 @@ fn readme_and_language_guide_examples() {
     "\"tea\" × 3 = 375 cents\n{tags} [\"green\", \"tea\"]\n",
     "0042 |Cedar...| 0x002a\n1,234,567 -00012 茶\n|  海🌙  |   [2, 4]\n",
     "37.5% 12,500.00 1.25e+04\n-0.00 +0.00 12.00\n",
+    "    2j | 0.00+2.00j\n1.25-0.00j | +1.25+0.00j\n",
     "2 8\nblue\ngreen\n",
     concat!(
       "[(3, \"Review\"), (2, \"Sketch\")]\n",

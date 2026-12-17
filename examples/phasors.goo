@@ -1,0 +1,29 @@
+// Signals at one frequency add as complex values. Two contributions
+// can cancel even when each has a large amplitude.
+fn report(label: str, signals: [complex]) -> str {
+  let total = signals.sum(0j);
+  f"{label:<10} {total:>+z14.2f} {abs(total):>10.3f}"
+}
+
+fn main() {
+  let first = complex(3.0, 4.0);
+  println("Signals               Sum  Amplitude");
+  println(report("single", [first]));
+  println(report("in phase", [first, first]));
+  println(report("opposed", [first, -first]));
+  println(report("residual", [first, complex(-2.875, -4.0001)]));
+}
+
+#[test]
+fn opposite_signals_cancel() {
+  let z = complex(3, 4);
+  assert(abs(z) == 5.0);
+  assert(report("total", [z, -z]) == report("total", []));
+}
+
+#[test]
+fn precision_only_changes_the_label() {
+  let z = complex(0.125, -0.0001);
+  assert(f"{z:+z.2f}" == "+0.12+0.00j");
+  assert(z.imag < 0.0);
+}

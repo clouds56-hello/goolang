@@ -1,0 +1,18 @@
+pub fn forms(z: complex) -> [str] {
+  [
+    f"{z:>12}", f"{z:+z#}", f"{z: .3}", f"{z:🌙^15.2f}",
+    f"{z:+z14,.2f}", f"{z:_.3G}", f"{z:#.0e}", f"{z: .17g}",
+  ]
+}
+
+pub fn saved(re: float, im: float) -> () => str {
+  let z = complex(re, im);
+  () => f"{z:+z.1f}"
+}
+
+pub fn read(f: () => str) -> str { f() }
+pub fn short(z: complex) -> str { f"{z:.16777216g}" }
+pub fn long(z: complex) -> i32 { f"{z:.8388605f}".len() }
+pub fn compact(z: complex) -> i32 { f"{z:z#.16777214}".len() }
+pub fn wide(z: complex) -> i32 { f"{z:🌙^4194307}".len() }
+pub fn precise(z: complex) -> str { f"{z:#.16777216F}" }

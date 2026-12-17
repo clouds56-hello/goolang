@@ -3047,3 +3047,63 @@ fn real_fields_preserve_digits_and_bound_actual_output() {
     );
   }
 }
+
+#[test]
+fn complex_formats_bound_both_components_and_preserve_captures() {
+  let module = binary(include_str!("fixtures/complex_formats.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const check = (p, expected) => {
+        assert.equal(text(p), expected)
+        api.goo_release(p)
+      }
+      const held = []
+      for (let i = -64; i <= 64; i++) {
+        const re = (i < 0 ? -1 : 1) * (Math.abs(i) + 0.25)
+        const first = (i < 0 ? "-" : "+") + Math.abs(i) + ".2"
+        const im = i % 2 ? -0.001 : -2.75
+        held.push([api.saved(re, im), first + (i % 2 ? "+0.0j" : "-2.8j")])
+      }
+      api.goo_collect()
+      for (const [f, expected] of held) {
+        check(api.read(f), expected)
+        api.goo_release(f)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      const pair = (re, im) => {
+        const p = api.goo_alloc(16)
+        const data = Buffer.from(api.memory.buffer)
+        data.writeDoubleLE(re, p)
+        data.writeDoubleLE(im, p + 8)
+        return p
+      }
+      check(api.short(pair(0, -0)), "0-0j")
+      check(api.short(pair(1.25, 0.5)), "1.25+0.5j")
+      check(api.precise(pair(Infinity, -Infinity)), "INF-INFj")
+      assert.equal(api.long(pair(1, 2)), 1 << 24)
+      assert.equal(api.compact(pair(0, 2)), 1 << 24)
+      assert.equal(api.wide(pair(1, 2)), 4194307)
+      api.goo_reset()
+      for (const call of [
+        () => api.long(pair(-1, 2)),
+        () => api.compact(pair(-0, 2)),
+        () => api.wide(pair(0, 2)),
+        () => api.precise(pair(0, 2)),
+        () => api.precise(pair(Infinity, 0)),
+      ]) {
+        assert.throws(call, WebAssembly.RuntimeError)
+        api.goo_reset()
+      }
+      "#,
+    );
+  }
+}

@@ -20,9 +20,9 @@ pub(crate) fn field_format(
     Kind::Str
   } else {
     kind.ok_or_else(|| {
-      spec
-        .span
-        .error("format requires text, an integer or a float, use `!s` for display")
+      spec.span.error(
+        "format requires text, an integer, a float or a complex number, use `!s` for display",
+      )
     })?
   };
   spec

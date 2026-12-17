@@ -762,3 +762,6 @@ mod field_formats;
 
 #[path = "conformance/real_formats.rs"]
 mod real_formats;
+
+#[path = "conformance/complex_formats.rs"]
+mod complex_formats;

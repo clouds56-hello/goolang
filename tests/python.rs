@@ -1942,3 +1942,42 @@ for f, arg in [
 "#,
   );
 }
+
+#[test]
+fn complex_formats_bound_both_components_and_preserve_captures() {
+  check_import(
+    include_str!("fixtures/complex_formats.goo"),
+    r#"
+import gc
+import math
+import sys
+
+values = [0.0, -0.0, 5e-324, -0.001, 1.25, 99.99, 1000.5, 1e-6]
+values.extend([sys.float_info.max, -math.inf, math.inf, math.nan])
+specs = (">12", "+z#", " .3", "🌙^15.2f", "+z14,.2f", "_.3G", '#.0e', " .17g")
+held = []
+for re in values:
+  for im in values:
+    z = complex(re, im)
+    assert m.forms(z) == [format(z, spec) for spec in specs]
+    assert m.short(z) == format(z, ".1075g")
+    held.append((m.saved(re, im), format(z, "+z.1f")))
+gc.collect()
+for f, expected in held:
+  assert m.read(f) == expected
+assert m.long(1+2j) == 1 << 24
+assert m.compact(2j) == 1 << 24
+assert m.wide(1+2j) == 4194307
+assert m.precise(complex(math.inf, -math.inf)) == "INF-INFj"
+for f, arg in [
+  (m.long, -1+2j), (m.wide, 2j), (m.compact, complex(-0.0, 2.0)),
+  (m.precise, 2j), (m.precise, complex(math.inf, 0.0)),
+]:
+  try:
+    f(arg)
+    assert False
+  except OverflowError:
+    pass
+"#,
+  );
+}

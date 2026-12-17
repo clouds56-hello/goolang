@@ -138,6 +138,7 @@ impl FieldFormat {
         };
         self.pad("", "", text, 1)
       }
+      _ if self.kind == Kind::Complex => self.complex(value.parts()?),
       style if real_style(style) => self.real(value.as_float()?),
       _ => self.integer(value),
     }
@@ -274,6 +275,9 @@ mod tests {
       ("+z#017.3G", Kind::I32),
       ("#.0%", Kind::Float),
       (".15", Kind::Float),
+      ("z", Kind::Complex),
+      ("#12.3", Kind::Complex),
+      ("🌙^+z19,.4G", Kind::Complex),
     ] {
       let options = format(input, kind);
       assert_eq!(FieldFormat::decode(options.encode()), Some(options));
@@ -328,6 +332,45 @@ mod tests {
       let spec = format(style, Kind::Float);
       assert!(spec.precision_probe().is_none());
       assert!(spec.python_spec().contains(".1075"));
+    }
+  }
+
+  #[test]
+  fn complex_previews_count_only_visible_finite_components() {
+    let values = [
+      0.0,
+      -0.0,
+      0.0001,
+      f64::MAX,
+      f64::from_bits(1),
+      f64::NAN,
+      f64::NEG_INFINITY,
+    ];
+    for style in ["e", "E", "f", "F", "g", "G", ""] {
+      let spec = format(&format!("🌙^+z#52,.8388608{style}"), Kind::Complex);
+      let (preview, extra) = spec.precision_probe().unwrap();
+      let width = preview.precision.unwrap();
+      assert_eq!(width + extra, 8388608);
+      assert_eq!(preview.width, 0);
+      for re in values {
+        for im in values {
+          let length = |options: FieldFormat| {
+            let S::Str(text) = options.render(S::complex(re, im)).unwrap() else {
+              unreachable!()
+            };
+            text.len()
+          };
+          let visible = !style.is_empty() || re.to_bits() != 0;
+          let count = usize::from(visible && re.is_finite()) + usize::from(im.is_finite());
+          let len = length(preview);
+          assert_eq!(len / width as usize, count);
+          let longer = FieldFormat {
+            precision: Some(width + 4096),
+            ..preview
+          };
+          assert_eq!(length(longer), len + 4096 * count);
+        }
+      }
     }
   }
 

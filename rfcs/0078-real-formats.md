@@ -57,7 +57,7 @@ No finite binary64 value needs more than 1,074 fractional places to be exact. Li
 
 ## Compatibility
 
-These rules accept previously rejected fields. Default interpolation, integer presentations, package lookup, source syntax outside fields and both public host interfaces stay unchanged. Locale-sensitive output and grouping the fractional part are outside this RFC.
+These rules accept previously rejected fields. Default interpolation, integer presentations, package lookup, source syntax outside fields and both public host interfaces stay unchanged. [RFC 0079](0079-complex-formats.md) extends the decimal rules to complex components. Locale-sensitive output and grouping the fractional part are outside this RFC.
 
 ## Verification
 

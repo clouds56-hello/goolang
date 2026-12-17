@@ -703,6 +703,8 @@ fn interpolation_reports_the_original_field_location() {
     (r#"f"{1!z}""#, "unsupported interpolation conversion", "z"),
     (r#"f"{1:02q}""#, "unknown format presentation", ":02q"),
     (r#"f"{1.0:08x}""#, "float requires a real number", ":08x"),
+    (r#"f"{1j:.0%}""#, "complex numbers require", ":.0%"),
+    (r#"f"{1j:0>8g}""#, "do not support zero fill", ":0>8g"),
     (r#"f"{-1:+z04d}""#, "`z` requires a real number", ":+z04d"),
     (
       r#"f"{1:.2d}""#,
@@ -4760,6 +4762,80 @@ fn constant_real_formats_bound_actual_output_and_check_skipped_syntax() {
     (
       "const B: bool = false && f\"{1:z}\" == \"\";",
       "`z` requires a real number",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn complex_numbers_reject_component_padding_and_incompatible_presentations() {
+  for (body, message) in [
+    ("f\"{1j:%}\";", "complex numbers require"),
+    (
+      "f\"{1j:05.2e}\";",
+      "complex numbers do not support zero fill",
+    ),
+    (
+      "f\"{1j:0<12.3}\";",
+      "complex numbers do not support zero fill",
+    ),
+    (
+      "f\"{1j:=12.2G}\";",
+      "complex numbers do not support zero fill",
+    ),
+    ("f\"{1j:X}\";", "complex numbers require"),
+    ("f\"{1j:s}\";", "complex numbers require"),
+    ("f\"{1j!s:.2g}\";", "text requires the `s` format"),
+    (
+      "f\"{1j:🌙=14.4}\";",
+      "complex numbers do not support zero fill",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn complex_constants_check_the_combined_field_size_and_skipped_options() {
+  for (source, expected) in [
+    (
+      "const Z: str = f\"{2j:.8388606f}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const Z: str = f\"{complex(-0.0, 1.0):.8388605f}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const Z: str = f\"{1j:#.16777215}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const Z: str = f\"{complex(1e101, 2):.8388601e}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const Z: str = f\"{complex(-0.0, 1.0):z#.16777214}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const Z: str = f\"{1j:🌙^4194308.0F}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const SKIP: bool = true || f\"{2j:.2%}\" == \"\";",
+      "complex numbers require",
+    ),
+    (
+      "const SKIP: bool = false && f\"{1j:0^8}\" == \"\";",
+      "complex numbers do not support zero fill",
     ),
   ] {
     let pkg = Package::single(source);

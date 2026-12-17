@@ -2,11 +2,69 @@
 //! precision. Larger precisions can only add zeroes to the coefficient.
 
 use super::*;
+use crate::scalar::convert::real_text;
 
 struct Decimal {
   coefficient: String,
   zeros: usize,
   suffix: String,
+}
+
+// A component keeps a potentially long run of zeroes as a count until
+// we know that the entire field fits, including the other component.
+struct Component {
+  sign: &'static str,
+  digits: Decimal,
+}
+
+impl Component {
+  fn len(&self) -> usize {
+    self.sign.len() + self.digits.coefficient.len() + self.digits.zeros + self.digits.suffix.len()
+  }
+
+  fn write(&self, out: &mut String) {
+    out.push_str(self.sign);
+    out.push_str(&self.digits.coefficient);
+    out.extend(std::iter::repeat_n('0', self.digits.zeros));
+    out.push_str(&self.digits.suffix);
+  }
+}
+
+impl FieldFormat {
+  pub(super) fn complex(self, (real, imaginary): (f64, f64)) -> Result<S> {
+    let compact = self.style == IMPLICIT_REAL;
+    // In compact form only positive zero can hide the real part.
+    // The z option is applied to the components after this decision.
+    let both = !compact || real.to_bits() != 0;
+    let parentheses = compact && both;
+    let mut part = Self { width: 0, ..self };
+    let first = if both {
+      let value = part.component(real)?;
+      part.sign = '+';
+      Some(value)
+    } else {
+      None
+    };
+    let last = part.component(imaginary)?;
+    let columns =
+      first.as_ref().map_or(0, Component::len) + last.len() + 1 + 2 * usize::from(parentheses);
+    if columns > MAX_BYTES {
+      return Err(TOO_LARGE);
+    }
+    let mut out = String::with_capacity(columns);
+    if parentheses {
+      out.push('(');
+    }
+    if let Some(real) = first {
+      real.write(&mut out);
+    }
+    last.write(&mut out);
+    out.push('j');
+    if parentheses {
+      out.push(')');
+    }
+    self.pad("", "", out, columns)
+  }
 }
 
 impl FieldFormat {
@@ -15,6 +73,16 @@ impl FieldFormat {
   }
 
   pub(super) fn real(self, value: f64) -> Result<S> {
+    let Component { sign, digits } = self.component(value)?;
+    let mut text = digits.coefficient;
+    text.reserve_exact(digits.zeros + digits.suffix.len());
+    text.extend(std::iter::repeat_n('0', digits.zeros));
+    text.push_str(&digits.suffix);
+    let columns = text.len();
+    self.pad(sign, "", text, columns)
+  }
+
+  fn component(self, value: f64) -> Result<Component> {
     let percent = self.style == '%';
     let x = if percent { value * 100.0 } else { value };
     if !x.is_finite() {
@@ -26,8 +94,14 @@ impl FieldFormat {
       if percent {
         word.push('%');
       }
-      let columns = word.len();
-      return self.pad(sign, "", word, columns);
+      return Ok(Component {
+        sign,
+        digits: Decimal {
+          coefficient: word,
+          zeros: 0,
+          suffix: String::new(),
+        },
+      });
     }
 
     let mut digits = self.decimal(x.abs());
@@ -46,18 +120,14 @@ impl FieldFormat {
       return Err(TOO_LARGE);
     }
 
-    let mut text = self.group_digits(digits.coefficient, 3, outside)?;
-    text.reserve_exact(outside - sign.len());
-    text.push_str(&fraction);
-    text.extend(std::iter::repeat_n('0', digits.zeros));
-    text.push_str(&digits.suffix);
-    let columns = text.len();
-    self.pad(sign, "", text, columns)
+    digits.coefficient = self.group_digits(digits.coefficient, 3, outside)?;
+    digits.coefficient.push_str(&fraction);
+    Ok(Component { sign, digits })
   }
 
   fn decimal(self, x: f64) -> Decimal {
     if self.style == IMPLICIT_REAL && self.precision.is_none() {
-      let mut coefficient = S::float(x).display();
+      let mut coefficient = real_text(x, self.kind == Kind::Complex);
       let suffix = coefficient
         .find('e')
         .map(|i| coefficient.split_off(i))
@@ -90,7 +160,8 @@ impl FieldFormat {
     let raw = format!("{x:.places$e}");
     let (mantissa, exp) = raw.split_once('e').unwrap();
     let exp = exp.parse::<i32>().unwrap();
-    let implicit = self.style == IMPLICIT_REAL;
+    // A precision on compact complex output has the thresholds of g.
+    let implicit = self.style == IMPLICIT_REAL && self.kind != Kind::Complex;
     let fixed = general && (-4..p.max(1) as i32 - i32::from(implicit)).contains(&exp);
     let mut coefficient = mantissa.to_owned();
     let mut suffix = String::new();

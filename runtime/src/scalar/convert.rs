@@ -306,7 +306,7 @@ fn parse_complex(s: &str) -> Result<S> {
   Ok(S::complex(real, im))
 }
 
-fn real_text(f: f64, complex: bool) -> String {
+pub(super) fn real_text(f: f64, complex: bool) -> String {
   if f.is_nan() {
     return "nan".into();
   }

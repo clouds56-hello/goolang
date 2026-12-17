@@ -90,12 +90,13 @@ impl FormatSpec {
   pub fn resolve(self, kind: Kind) -> Result<FieldFormat> {
     let style = self.style.unwrap_or(match kind {
       Kind::Str => 's',
-      Kind::Float => IMPLICIT_REAL,
+      Kind::Float | Kind::Complex => IMPLICIT_REAL,
       _ => 'd',
     });
     if self.coerce_zero && !real_style(style) {
       return Err("`z` requires a real number presentation");
     }
+    let fill = self.fill.unwrap_or(if self.zero { '0' } else { ' ' });
     let default_align = if kind == Kind::Str {
       if style != 's' {
         return Err("text requires the `s` format or no presentation");
@@ -108,9 +109,19 @@ impl FormatSpec {
         return Err("text does not support a sign, prefix, grouping or `=` alignment");
       }
       Align::Left
+    } else if kind == Kind::Complex {
+      if !real_style(style) || style == '%' {
+        return Err("complex numbers require e, E, f, F, g, G or no presentation");
+      }
+      if fill == '0' || self.align == Some(Align::AfterSign) {
+        return Err("complex numbers do not support zero fill or `=` alignment");
+      }
+      Align::Right
     } else {
       if !kind.integer() && kind != Kind::Float {
-        return Err("format requires text, an integer or a float, use `!s` for display");
+        return Err(
+          "format requires text, an integer, a float or a complex number, use `!s` for display",
+        );
       }
       if !real_style(style) {
         if kind == Kind::Float {
@@ -127,7 +138,7 @@ impl FormatSpec {
     Ok(FieldFormat {
       kind,
       style,
-      fill: self.fill.unwrap_or(if self.zero { '0' } else { ' ' }),
+      fill,
       align: self.align.unwrap_or(default_align),
       coerce_zero: self.coerce_zero,
       sign: self.sign.unwrap_or('-'),
@@ -201,7 +212,9 @@ impl FieldFormat {
   // threshold a short preview measures the exact cost of the field.
   pub fn precision_probe(self) -> Option<(Self, u32)> {
     let precision = self.precision?;
-    if !real_style(self.style) || self.trims_zeros() || precision <= MAX_BYTES as u32 - 512 {
+    let parts = if self.kind == Kind::Complex { 2 } else { 1 };
+    if !real_style(self.style) || self.trims_zeros() || precision <= MAX_BYTES as u32 / parts - 512
+    {
       return None;
     }
     let exact = MAX_PLACES as u32 + 1;

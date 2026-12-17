@@ -1,6 +1,6 @@
 # RFC 0079 · Complex numbers in interpolated strings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Python scalar values](0009-python-primitives.md), [Field formats](0077-field-formats.md), [Real number formats](0078-real-formats.md)
 
@@ -53,3 +53,9 @@ The change accepts additional fields without changing the calling convention, ex
 ## Verification
 
 Compare supported Python versions for signed zeros, omitted precision, notation changes, infinities, NaNs, grouping and non-ASCII fill. Test constants across files, captures held through collection, skipped expressions, error spans and the combined byte budget. Include oversized, single-component and nonfinite cases. Run both targets and compare fresh builds.
+
+## Decision and evidence
+
+Adopt one field for a complete complex number. The [component formatter](../runtime/src/scalar/format/real.rs) records long runs of zeroes by length. For a large precision that preserves trailing zeroes, the [native bytecode emitter](../src/python/emit/limits.rs) measures a short preview to determine the combined cost before allocating the field.
+
+The [conformance tests](../tests/conformance/complex_formats.rs) cover notation, constants, early exits and rounding. The [host fixture](../tests/fixtures/complex_formats.goo) exercises retained closures, sign bits, nonfinite inputs and the combined output limit. A differential run compared 551,360 complex fields and 39 precision boundaries on each of five hosts. The [signal example](../examples/phasors.goo) adds complex numbers and displays the resulting amplitude.

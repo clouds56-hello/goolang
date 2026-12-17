@@ -92,6 +92,8 @@ For [field formats](../rfcs/0077-field-formats.md), the [lexer](../src/lexer.rs)
 
 The [real number formatter](../runtime/src/scalar/format/real.rs) rounds a binary64 magnitude directly to decimal digits. General format moves the point in that rounded coefficient when fixed notation applies. Even the smallest subnormal needs at most 1,074 fractional places. The formatter counts any further zeroes before allocating space for them. Native bytecode caps precision for general formats that discard trailing zeroes. For large results that retain them, it measures the exact digits first and reserves room for the extra zeroes.
 
+A [complex field](../rfcs/0079-complex-formats.md) uses the same digit generation twice when both components are visible. A preview with precision 1,075 has at least that many characters per visible finite component. All other characters combined, including the grouped whole parts, occupy fewer than 1,075 positions. Dividing the preview length by 1,075 therefore gives the number of components that need additional zeroes.
+
 The [padding routine](../runtime/src/scalar/padding.rs) measures alignment in Unicode scalars or octets. It checks capacity in bytes before building the result. The compiler uses it for constants and Wasm uses it for calls. [CPython](../src/python/emit/limits.rs) checks the size of the input plus the encoded fill repeated for the missing width, then calls the native method.
 
 [Tab expansion](../runtime/src/scalar/tabs.rs) counts columns since the previous tab, carriage return or newline. One pass checks the exact encoded length, and a second writes the result. For [CPython](../src/python/emit/tabs.rs), a single helper per input family first checks a bound from the number of tabs. It scans the positions only when necessary. Wasm reads [long inputs](../runtime/src/evaluate/text/input.rs) in blocks when removing tabs.
@@ -202,6 +204,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Comprehensions](../tests/conformance/comprehensions.rs) | Clause ordering, type hints, scoped bindings, sparse results, early exits and 62 nested iterations |
 | [Field formats](../tests/conformance/field_formats.rs) | Typed presentations, signs, grouped digits, multibyte fills, [saved values and size limits](../tests/fixtures/field_formats.goo) |
 | [Real number formats](../tests/conformance/real_formats.rs) | Decimal rounding, exponent selection, signed zero, percentages and [large precision checks](../tests/fixtures/real_formats.goo) |
+| [Complex number formats](../tests/conformance/complex_formats.rs) | Component signs, shared width, compact layout and [combined precision limits](../tests/fixtures/complex_formats.goo) |
 | [Interpolation](../tests/conformance/interpolation.rs) | Nested expressions, constant folding, quoted output, control flow and 2,048 adjacent fields |
 | [Text and binary methods](../tests/conformance/text.rs) | 2,600 paired text and byte results, whitespace, size limits and non-overlapping patterns |
 | [Search patterns](../tests/conformance/search_patterns.rs) | All octets, mixed tuple types, early returns and [host-supplied candidates](../tests/fixtures/search_patterns.goo) |

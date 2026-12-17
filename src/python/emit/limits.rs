@@ -144,13 +144,28 @@ impl Builder {
         self.at_most(limit);
       }
     }
-    // All digits beyond the preview are zeroes. A nonfinite result
-    // stays short and always fits, even with the reserved space.
     if let Some((preview, extra)) = format.precision_probe() {
       self.global("$len", true);
       self.native_format(preview, value);
       self.asm.op(Call, 1);
-      self.at_most(MAX_BYTES - i64::from(extra));
+      if format.kind == Kind::Complex {
+        // Each visible finite component contributes exactly one run
+        // of extra zeroes. Divide the preview length by its precision
+        // to count those runs. Signs, grouping, parentheses and both
+        // whole parts together use fewer than 1,075 other characters.
+        self.asm.op(StoreFast, dest);
+        self.load(dest);
+        self.load(dest);
+        self.int(i64::from(preview.precision.unwrap()));
+        self.asm.op(BinaryOp, FLOOR_DIV);
+        self.int(i64::from(extra));
+        self.asm.op(BinaryOp, MUL);
+        self.asm.op(BinaryOp, ADD);
+        self.at_most(MAX_BYTES);
+      } else {
+        // Nonfinite reals also fit with the unused zeroes reserved.
+        self.at_most(MAX_BYTES - i64::from(extra));
+      }
     }
     // Only a width over a quarter of the byte budget can overflow
     // through padding. Measure the unpadded value before requesting

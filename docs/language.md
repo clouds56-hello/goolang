@@ -169,6 +169,27 @@ Place `z` after the sign option to treat a rounded zero as positive. The [batch 
 
 With no precision, the explicit presentations use six digits after the point for `f`, `e` and `%`, or six significant digits for `g`. A bare float keeps its usual shortest display. A precision without a presentation, such as `.3`, uses significant digits and reserves at least one fractional digit in fixed point. For example, `f"{100.0:.3}"` produces `1e+02` while `f"{100.0:.3g}"` produces `100`. See [RFC 0078](../rfcs/0078-real-formats.md) for the notation thresholds.
 
+### Complex fields
+
+Use `.2f` to show the real and imaginary parts to two decimal places. Both parts get the same precision. Width counts the complete field, including the sign between the parts and the final `j`.
+
+```rust
+fn main() {
+  let z = complex(1.25, -0.0001);
+  println(f"{2j:>6} | {2j:.2f}");
+  println(f"{z:.2f} | {z:+z.2f}");
+}
+```
+
+```text
+    2j | 0.00+2.00j
+1.25-0.00j | +1.25+0.00j
+```
+
+An explicit `e`, `E`, `f`, `F`, `g` or `G` always prints both components. With no presentation a purely imaginary value such as `2j` keeps its compact spelling. A positive zero real part disappears, while a negative zero real part keeps both components inside parentheses. The `z` option applies to each sign after that layout decision.
+
+Use `!s` before a text format for zero fill, or `abs(z)` to format a magnitude as a percentage. See [RFC 0079](../rfcs/0079-complex-formats.md) and the [signal example](../examples/phasors.goo).
+
 ## Ranges, slices and buffers
 
 Use `range(stop)`, `range(start, stop)` or `range(start, stop, step)` to pass a progression to a function or save it in a variable. The start defaults to zero and the step defaults to one. The stop is exclusive. For example, `range(7, 0, -2)` yields `7, 5, 3, 1`. All bounds and the length must fit `i32`. A zero step fails. Access `.start`, `.stop` and `.step` directly. Length, indexing and membership take constant time. Use `list(r)` to collect the elements.
