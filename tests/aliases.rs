@@ -144,3 +144,38 @@ fn alias_order_and_expansion_limits_apply_across_files() {
   let err = Package::single(code).check().unwrap_err();
   assert_eq!(err.message, "expanded type is too large");
 }
+
+#[test]
+fn a_union_alias_needs_consistent_fixed_arguments() {
+  for (owner, value) in [
+    ("Either", "union"),
+    ("Either::<str, bool>", "union"),
+    ("Either::<int, int>", "union"),
+    ("Either::<int, bool>", "union"),
+    ("Either::<int, bool>", "single"),
+    ("Either::<i32, i32>", "union"),
+  ] {
+    let pkg = Package::single(format!(
+      r#"
+      struct Row<T> {{ v: T }}
+      type Either<A, B> = Row<A | B>;
+      impl<T> Row<T> {{
+        fn pair<U>(self, x: U) -> (T, U) {{ (self.v, x) }}
+      }}
+      fn f(union: Row<str | int>, single: Row<int>) {{
+        {owner}::pair({value}, false);
+      }}
+      "#
+    ));
+    let e = pkg.check().unwrap_err();
+    assert!(
+      if owner == "Either" {
+        e.message.contains("no matching overload")
+      } else {
+        e.message.starts_with("expected Row<")
+      },
+      "{owner} {value}: {}",
+      pkg.render(&e)
+    );
+  }
+}

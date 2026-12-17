@@ -356,16 +356,6 @@ fn infer_union(members: &[Ty], actual: &Ty, bindings: &mut Substitution) -> bool
   let Some(member) = unknown else {
     return false;
   };
-  if let Ty::Param(i) = member
-    && let Some(bound) = bindings.get(i)
-  {
-    let types = match bound {
-      Ty::Union(ts) => ts.as_slice(),
-      t => std::slice::from_ref(t),
-    };
-    return types.iter().all(|t| actual.binary_search(t).is_ok())
-      && remaining.iter().all(|t| types.binary_search(t).is_ok());
-  }
   if remaining.is_empty() {
     return actual.len() == 1 && infer(member, &actual[0], bindings);
   }
@@ -378,7 +368,19 @@ fn infer_union(members: &[Ty], actual: &Ty, bindings: &mut Substitution) -> bool
 
 pub(crate) fn infer(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bool {
   match (formal, actual) {
-    (Ty::Union(ts), actual) if formal.has_param() => infer_union(ts, actual, bindings),
+    (Ty::Union(ts), actual) if formal.has_param() => {
+      // An alias can have several parameterized members even when
+      // every argument is already fixed. Compare the canonical type
+      // in that case, including members that collapse after expansion.
+      if !bindings.is_empty() {
+        match substitute(formal, bindings, Span::default()) {
+          Ok(Some(known)) => return &known == actual,
+          Err(_) => return false,
+          Ok(None) => (),
+        }
+      }
+      infer_union(ts, actual, bindings)
+    }
     (Ty::Param(i), actual) => bindings.entry(*i).or_insert_with(|| actual.clone()) == actual,
     _ => match_parts(formal, actual, |f, a| infer(f, a, bindings)),
   }

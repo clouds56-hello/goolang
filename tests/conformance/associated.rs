@@ -155,3 +155,36 @@ fn split_implementations_share_names_variants_and_private_helpers() {
     ),
   );
 }
+
+#[test]
+fn fixed_union_aliases_compare_their_expanded_members() {
+  expect(
+    r#"
+    struct Row<T> { v: T }
+    type Either<A, B> = Row<A | B>;
+    type Entries<A, B> = Row<[A] | [B] | None>;
+
+    impl<T> Row<T> {
+      fn pair<U>(self, x: U) -> (T, U) { (self.v, x) }
+    }
+
+    fn main() {
+      let r: Row<str | int> = Row { v: "x" };
+      let s = Row { v: 9 };
+      let t: Entries<bool, str> = Row { v: ["hi"] };
+      println(Either::<str, int>::pair(r, true));
+      println(Either::<int, str>::pair(r, 42));
+      println(Either::<i32, i32>::pair(s, "a"));
+      println(Entries::<bool, str>::pair(t, [3]));
+      println(Either::<str | int, str>::pair(r, 9));
+    }
+    "#,
+    concat!(
+      "(\"x\", true)\n",
+      "(\"x\", 42)\n",
+      "(9, \"a\")\n",
+      "([\"hi\"], [3])\n",
+      "(\"x\", 9)\n",
+    ),
+  );
+}
