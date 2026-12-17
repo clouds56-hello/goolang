@@ -2,6 +2,7 @@
 //! an ordinary list, while a direct loop consumes the same rows in place.
 
 use super::*;
+use std::cell::OnceCell;
 
 mod windows;
 
@@ -40,14 +41,16 @@ impl Rows {
 // actually needs the tuple value. A user-provided element stays intact.
 pub(super) enum Row {
   Item(Value),
-  Tuple(Ty, Vec<Row>),
+  // A row belongs to one projection path. A whole binding and names
+  // for its parts may request the same synthetic tuple more than once.
+  Tuple(Ty, Vec<Row>, OnceCell<Reg>),
 }
 
 impl Row {
   pub(super) fn ty(&self) -> &Ty {
     match self {
       Row::Item(item) => &item.ty,
-      Row::Tuple(ty, _) => ty,
+      Row::Tuple(ty, ..) => ty,
     }
   }
 
@@ -55,17 +58,17 @@ impl Row {
     let reg = self.register(builder);
     match self {
       Row::Item(item) => item,
-      Row::Tuple(ty, _) => Value { ty, reg },
+      Row::Tuple(ty, ..) => Value { ty, reg },
     }
   }
 
   pub(super) fn register(&self, builder: &mut Builder<'_, '_>) -> Reg {
     match self {
       Row::Item(item) => item.reg,
-      Row::Tuple(_, fields) => {
+      Row::Tuple(_, fields, packed) => *packed.get_or_init(|| {
         let regs = fields.iter().map(|field| field.register(builder)).collect();
         builder.op(Op::Pack(regs))
-      }
+      }),
     }
   }
 }
@@ -182,7 +185,7 @@ impl Builder<'_, '_> {
           .collect()
       }
     };
-    Row::Tuple(rows.elem, fields)
+    Row::Tuple(rows.elem, fields, OnceCell::new())
   }
 
   // A single lookup uses scalar indexes even on text. Only a sequential

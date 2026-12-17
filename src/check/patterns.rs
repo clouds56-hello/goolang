@@ -158,7 +158,7 @@ pub(super) fn lambda_bindings(params: &[(Pattern, Option<Type>)]) -> Result<()> 
   fn collect<'a>(pat: &'a Pattern, names: &mut Vec<&'a Ident>) -> Result<()> {
     use PatternKind as P;
     let (name, mutable) = match &pat.value {
-      P::Bind(name, mutable) => (name, *mutable),
+      P::Bind(name, mutable) | P::At(name, mutable, _) => (name, *mutable),
       P::Tuple(parts) => {
         for part in parts {
           collect(part, names)?;
@@ -190,6 +190,9 @@ pub(super) fn lambda_bindings(params: &[(Pattern, Option<Type>)]) -> Result<()> 
     }
     if name.value != "_" {
       names.push(name);
+    }
+    if let P::At(_, _, inner) = &pat.value {
+      collect(inner, names)?;
     }
     Ok(())
   }
@@ -267,7 +270,7 @@ impl Builder<'_, '_> {
   ) -> Result<()> {
     use PatternKind as P;
     let case = match &pattern.value {
-      P::Bind(name, mutable) => {
+      P::Bind(name, mutable) | P::At(name, mutable, _) => {
         if name.value != "_" {
           plan.locals.push(Local {
             path: path.to_vec(),
@@ -275,6 +278,11 @@ impl Builder<'_, '_> {
             mutable: *mutable,
             ty: subject.clone(),
           });
+        }
+        // The alias and its test refer to the same projection. Only
+        // the inner pattern adds restrictions to the coverage plan.
+        if let P::At(_, _, inner) = &pattern.value {
+          return self.collect_pattern(plan, path, subject, inner);
         }
         return Ok(());
       }

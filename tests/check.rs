@@ -4212,3 +4212,94 @@ fn match_guards_check_coverage_and_each_binding_in_order() {
     assert_body_error(body, message);
   }
 }
+
+#[test]
+fn whole_bindings_require_a_name_and_preserve_pattern_and_scope_rules() {
+  for (body, message) in [
+    ("let _ @ (x, y) = (1, 2);", "expected a name before `@`"),
+    ("let mut _ @ v = 1;", "expected a name before `@`"),
+    ("let 7 @ x = 7;", "expected a binding name before `@`"),
+    (
+      "if let [v] @ x = [1] {}",
+      "expected a binding name before `@`",
+    ),
+    ("let n @ = 1;", "expected a pattern after `@`"),
+    (
+      "match 1 { x @ => (), _ => () };",
+      "expected a pattern after `@`",
+    ),
+    ("if let n @ @ 1 = 1 {}", "expected a pattern after `@`"),
+    ("let x @ (x, _) = (1, 2);", "duplicate pattern binding `x`"),
+    ("let x @ x = 1;", "duplicate pattern binding `x`"),
+    ("let n @ 1 = 1;", "this pattern can fail"),
+    ("let row @ [x] = [1];", "this pattern can fail"),
+    ("for row @ [a, b] in [[1, 2]] {}", "this pattern can fail"),
+    ("if let v @ _ = 1 {}", "this pattern always matches"),
+    (
+      "while let v @ (a, b) = (1, 2) {}",
+      "this pattern always matches",
+    ),
+    (
+      "match 7 { n @ 7 | 8 => n, _ => 0 };",
+      "alternative does not bind `n`",
+    ),
+    (
+      "match 7 { n @ 7 | mut n @ 8 => n, _ => 0 };",
+      "same mutability",
+    ),
+    (
+      "match (1, \"s\") { (x @ 1, _) | (_, x @ \"s\") => (), _ => () };",
+      "expected i32 in every alternative",
+    ),
+    ("match true { yes @ true => yes };", "missing `false`"),
+    (
+      "match false { b @ _ => b, true => true };",
+      "unreachable match arm",
+    ),
+    (
+      "match 1 { n @ 1 => n, v @ 1 => v, _ => 0 };",
+      "unreachable match arm",
+    ),
+    (
+      "if let x @ (1 | 1) = 1 {}",
+      "unreachable pattern alternative",
+    ),
+    (
+      "match 7 { n @ \"wrong\" => (), _ => () };",
+      "incompatible pattern for i32",
+    ),
+    (
+      "let item @ (a, b) = (1, 3); item = (2, 4);",
+      "immutable `item`",
+    ),
+    ("let mut item @ (a, b) = (1, 3); a = 0;", "immutable `a`"),
+    (
+      "let f = (mut whole @ (x, y): (i32, i32)) => x + y;",
+      "lambda parameters are immutable",
+    ),
+    (
+      "let f = (all @ (mut x, y): (i32, i32)) => x + y;",
+      "lambda parameters are immutable",
+    ),
+    (
+      "let f = (whole @ (whole, y): (i32, i32)) => y;",
+      "duplicate lambda parameter `whole`",
+    ),
+    (
+      "let f = (whole @ (x, y): (i32, i32), whole: str) => y;",
+      "duplicate lambda parameter `whole`",
+    ),
+    ("let f = (v @ [x]: [i32]) => x;", "this pattern can fail"),
+    ("let f = (v @ (x,y)) => v;", "cannot infer the input type"),
+    (
+      "if let row @ [n] = [2] {} else { println(row); }",
+      "unknown name `row`",
+    ),
+    ("if let t @ [a] = t {}", "unknown name `t`"),
+    ("let r = 1 @ 2;", "expected `;`"),
+    ("let v = f\"{1 @ 2}\";", "expected `}`"),
+    ("let a @ b: str = 1;", "expected str, found i32"),
+  ] {
+    assert_body_error(body, message);
+  }
+}

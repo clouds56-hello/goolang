@@ -1322,7 +1322,39 @@ impl<'s> Parser<'s> {
   }
 
   fn binding_pattern(&mut self) -> Result<Pattern> {
-    self.nested(Self::pattern_atom)
+    self.nested(|p| {
+      let left = p.pattern_atom()?;
+      if !p.eat("@") {
+        return Ok(left);
+      }
+      let PatternKind::Bind(name, mutable) = left.value else {
+        return Err(left.span.error("expected a binding name before `@`"));
+      };
+      if name.value == "_" {
+        return Err(
+          name
+            .span
+            .error("expected a name before `@`, found `_`")
+            .help("Remove `_ @` to match the pattern without keeping the whole value."),
+        );
+      }
+      if matches!(
+        p.text(),
+        "=" | "=>" | "," | "}" | "]" | ")" | "|" | "&&" | "@" | ";"
+      ) || p.eof()
+      {
+        return Err(p.span().error("expected a pattern after `@`"));
+      }
+      // Bind more tightly than type tests and alternatives. Parentheses
+      // in the operand reopen the full pattern grammar.
+      let right = p.binding_pattern()?;
+      Ok(
+        left
+          .span
+          .through(right.span)
+          .at(PatternKind::At(name, mutable, Box::new(right))),
+      )
+    })
   }
 
   fn list_pattern(&mut self) -> Result<PatternKind> {

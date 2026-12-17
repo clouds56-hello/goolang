@@ -704,3 +704,47 @@ fn condition_chains_emit_one_fallback_and_keep_tests_at_constant_depth() {
     assert_eq!(calls[id("fallback")], 1);
   }
 }
+
+#[test]
+fn whole_bindings_share_traversal_tuples_and_input_evaluation() {
+  use goolang::ir::{Inst, Op};
+
+  fn tally(code: &[Inst], calls: &mut usize, tuples: &mut usize) {
+    for inst in code {
+      match inst {
+        Inst::Set(_, Op::Call(..)) => *calls += 1,
+        Inst::Set(_, Op::Pack(..)) => *tuples += 1,
+        Inst::Loop(body) => tally(body, calls, tuples),
+        Inst::If(_, yes, no) => {
+          tally(yes, calls, tuples);
+          tally(no, calls, tuples);
+        }
+        _ => (),
+      }
+    }
+  }
+
+  let pkg = Package::single(
+    "
+    fn count() -> i32 { 4 }
+    pub fn projected() {
+      for a @ b @ (_, c @ d @ (x, y)) in range(count()).zip(range(5)).enumerate() {
+        println(a, b, c, d, x, y);
+      }
+    }
+    pub fn matched() {
+      if let [a @ b @ (_, c @ d @ (x, y)), ..] = range(count()).zip(range(5)).enumerate() {
+        println(a, b, c, d, x, y);
+      }
+    }
+  ",
+  );
+  let ir = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+  for name in ["projected", "matched"] {
+    let function = ir.functions.iter().find(|f| f.name == name).unwrap();
+    let (mut calls, mut tuples) = (0, 0);
+    tally(&function.body, &mut calls, &mut tuples);
+    assert_eq!(calls, 1, "{name}");
+    assert_eq!(tuples, 2, "{name}");
+  }
+}

@@ -63,7 +63,7 @@ impl Builder<'_, '_> {
     mut path: &[Step],
     fields: &mut Fields,
   ) -> Reg {
-    while let (Row::Tuple(_, parts), [Step::Field(index), tail @ ..]) = (row, path) {
+    while let (Row::Tuple(_, parts, _), [Step::Field(index), tail @ ..]) = (row, path) {
       row = &parts[*index as usize];
       path = tail;
     }

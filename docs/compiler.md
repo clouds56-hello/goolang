@@ -132,6 +132,8 @@ The [parser](../src/parser.rs) stores a chain of tests as a slice in `ExprKind::
 
 The [projection code](../src/check/patterns/projections.rs) uses a traversal's computed length to match it directly. After the length test succeeds, matching reads just the rows used by tests or bindings. A named rest collects the specified interval with a cursor per string. Row indices stay relative to the original traversal, so enumeration keeps its original positions even inside a reversed slice.
 
+For a [whole-value binding](../rfcs/0072-at-bindings.md), the [pattern checker](../src/check/patterns.rs) records a local at the current path, then checks the nested pattern at that same path. Only the nested pattern contributes tests. A whole list binding on a direct traversal collects the same rows as `[..all]` after the tests succeed. Each synthetic [traversal row](../src/check/traversal.rs) remembers the register for its tuple so that keeping an outer tuple and an inner pair packs each one once.
+
 [Alternatives](../src/check/patterns/alternatives.rs) check each branch against the first branch's bindings. They copy selected values into shared registers by name. Only coverage analysis expands independent choices into combinations. It counts those combinations before allocating them and tracks which source branches contribute at least one reachable case. For a guarded arm it removes the temporary coverage before checking the next arm.
 
 Register 0 stores the closure environment. Arguments start at 1, followed by temporaries. An instruction consumes registers whose values were already evaluated. A read of a mutable binding takes a snapshot before any later operand executes. This keeps source evaluation order independent of each target's stack convention.
@@ -166,6 +168,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Alias analysis](../tests/aliases.rs) and [execution](../tests/conformance/aliases.rs) | Transparent layouts, fixed and repeated arguments, recursive definitions, key checks and type growth |
 | [Loop labels](../tests/conformance/loop_labels.rs) | Shadowing, crossings through guards and comprehensions, 56 nested loops and [binary comparisons](../tests/order.rs) after renaming |
 | [Loop expressions](../tests/conformance/loop_expressions.rs) | Break targets, result types, early exits, nested control, default arguments and [captured iteration values](../tests/fixtures/loop_expressions.goo) after collection |
+| [Whole-value bindings](../tests/conformance/at_bindings.rs) | Type annotations, nested projections, traversal order, [tuple packing](../tests/patterns.rs) and [retained closures](../tests/fixtures/at_bindings.goo) |
 | [Match guards](../tests/conformance/match_guards.rs) | Captures, shadowing, typed unions, coverage and [short-circuit effects](../tests/fixtures/match_guards.goo) for overlapping alternatives |
 | [Condition chains](../tests/conformance/condition_chains.rs) | Effects, captures, loop exits, narrowing, defaults, [branch depth](../tests/patterns.rs) and [host callbacks](../tests/fixtures/condition_chains.goo) |
 | [Conditional bindings](../tests/conformance/conditions.rs) | Scoped names, repeated input effects, nested loops, propagation and tail calls |

@@ -308,6 +308,7 @@ pub struct PatternRest {
 #[derive(Clone, Debug)]
 pub enum PatternKind {
   Bind(Ident, bool),
+  At(Ident, bool, Box<Pattern>),
   Tuple(Vec<Pattern>),
   List(Box<ListPattern>),
   Struct {

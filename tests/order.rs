@@ -47,7 +47,7 @@ fn permuting_declarations_preserves_every_artifact() {
       rows.fold(0, (sum, (Boxed { value }, times)) => sum + value * times)
     }",
     "pub fn row_total(n: Count) -> Count {
-      range(n).zip(range(n)).enumerate().fold(0, (s, (i, (x, y))) => s + i + x + y)
+      range(n).zip(range(n)).enumerate().fold(0, (s, (i, pair @ (x, _))) => s + i + x + pair.1)
     }",
     "#[test] fn lambda_rows() {
       assert(weighted([(Boxed { value: BASE }, 2)]) == 12);
@@ -60,7 +60,7 @@ fn permuting_declarations_preserves_every_artifact() {
     "enum Reading { Missing, Present(Boxed<Value>) }",
     r#"pub fn reading_code(x: Reading) -> i32 {
       match x {
-        Reading::Present(Boxed { value: ((0 | -1): Count) }) => -1,
+        Reading::Present(Boxed { value: (n @ (0 | -1): Count) }) => min(n, -1),
         Reading::Present(Boxed { value: (s: str) }) => score(s),
         Reading::Present(Boxed { value: (n: Count) }) => score(n),
         Reading::Missing => 0,
@@ -155,8 +155,8 @@ fn permuting_declarations_preserves_every_artifact() {
     }",
     "pub fn lookup_pair(label: str) -> Checked<Pair<int>> {
       if label.len() > 0 && let Option::Some(n) = inventory().get(label)
-        && let [a, b] = [n, n + 1] {
-        Checked::Ok((a, b))
+        && let pair @ [_, b] = [n, n + 1] {
+        Checked::Ok((pair[0], b))
       } else {
         Checked::Err(label)
       }

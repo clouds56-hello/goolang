@@ -76,6 +76,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Patterns](examples/patterns.goo) | `goo run examples/patterns.goo` | Read events until a marker and skip missing measurements |
 | [Routes](examples/routes.goo) | `goo run examples/routes.goo` | Match path segments and capture the folders between a prefix and file name |
 | [Locate](examples/locate.goo) | `goo run examples/locate.goo` | Use a [loop expression](docs/language.md#loop-expressions) to find an ID or its insertion point in a sorted list |
+| [Route legs](examples/legs.goo) | `goo run examples/legs.goo` | Keep both endpoints of the longest walk with [whole-value bindings](docs/language.md#whole-value-bindings) |
 | [Bookings](examples/bookings.goo) | `goo run examples/bookings.goo` | Look up a show and a seat using [bindings in match guards](docs/language.md#bindings-in-match-guards) |
 | [Departures](examples/departures.goo) | `goo run examples/departures.goo` | Filter a train board by time and assigned platform using [condition chains](docs/language.md#condition-chains) |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |

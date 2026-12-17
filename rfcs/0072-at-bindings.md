@@ -1,6 +1,6 @@
 # RFC 0072 · Whole-value bindings in patterns
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Destructuring](0015-destructuring.md), [pattern alternatives](0027-pattern-alternatives.md), [list patterns](0038-list-patterns.md), [lambda patterns](0050-lambda-patterns.md), [match guards](0071-match-guard-bindings.md)
 
@@ -56,3 +56,9 @@ The lexer previously rejected `@` outside literals and comments. Expressions and
 ## Verification
 
 Run the guide and programs with equivalent manual bindings. Check declarations, alternatives, literals, typed union members, nested lists, variants, direct traversal rows, guards, early exits, shadowing, mutation, closures, collectable values and duplicate names. Verify coverage, refutability, diagnostics, stack limits, shuffled declarations and both sets of binary artifacts.
+
+## Decision and evidence
+
+Adopt `@` for whole-value bindings. The [checker](../src/check/patterns.rs) associates each name with its path and type. The existing test plans handle coverage, alternatives and union members. The [traversal code](../src/check/traversal.rs) packs a synthetic pair at most once per projection, including when both a parent tuple and that pair have names.
+
+The [guide and execution tests](../tests/conformance/at_bindings.rs) exercise the scope and grouping rules and a failed match on a billion rows. The [projection tests](../tests/patterns.rs) check the number of calls and tuples. The [host fixture](../tests/fixtures/at_bindings.goo) compares overlapping alternatives and keeps closures across collection. The [route example](../examples/legs.goo) includes equal distances and coordinates at both `i32` limits.

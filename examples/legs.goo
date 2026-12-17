@@ -1,0 +1,39 @@
+type Point = (i32, i32);
+type Leg = (Point, Point);
+
+// Preserve the first longest leg, including both original endpoints.
+fn longest(stops: [Point]) -> Option<(Leg, int)> {
+  if stops.len() < 2 { return Option::None; }
+  let mut best: Option<(Leg, int)> = Option::None;
+  let mut distance = -1n;
+  for leg @ ((x, y), (u, v)) in stops.zip(stops[1..]) {
+    let blocks = abs(int(u) - int(x)) + abs(int(v) - int(y));
+    if blocks > distance {
+      distance = blocks;
+      best = Option::Some((leg, blocks));
+    }
+  }
+  best
+}
+
+fn main() {
+  let stops = [(0, 0), (2, 1), (-3, 4), (0, 0)];
+  if let Option::Some(((start, end), blocks)) = longest(stops) {
+    println(f"{start} to {end} takes {blocks} blocks");
+  }
+}
+
+#[test]
+fn ties_keep_the_earliest_leg() {
+  let route = [(2, 0), (2, 3), (5, 3)];
+  assert(longest(route) == Option::Some((((2, 0), (2, 3)), 3n)));
+  assert(longest([(0, 0), (0, 0)]).is_some());
+}
+
+#[test]
+fn empty_short_and_wide_routes() {
+  assert(longest([]).is_none());
+  assert(longest([(4, 1)]).is_none());
+  let route = [(-2147483648, 1), (2147483647, -1)];
+  assert(longest(route) == Option::Some(((route[0], route[1]), 4294967297n)));
+}

@@ -2616,3 +2616,46 @@ fn match_guards_visit_the_first_alternative_once_and_keep_captures_alive() {
     );
   }
 }
+
+#[test]
+fn whole_patterns_keep_the_chosen_projection_and_release_all_roots() {
+  let module = binary(include_str!("fixtures/at_bindings.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      function oracle(x, y, z) {
+        const matched = y === 1 || z === 2
+        const n = y === 1 ? x : z
+        let value = x < z ? 3 * x + 5 * z - y : y
+        if (matched && n > 0) {
+          const [a, b] = y === 1 ? [x, y] : [y, z]
+          value = 7 * x + 5 * a + 3 * b + n
+        }
+        return (matched ? 3 : 1) * 1024 + value
+      }
+      for (let x = -6; x <= 12; x++) {
+        for (let y = -9; y <= 9; y++) {
+          for (let z = -7; z <= 9; z++) {
+            assert.equal(api.trace(x, y, z), oracle(x, y, z))
+          }
+        }
+      }
+      const saved = []
+      for (let n = -10; n < 1024; n++) saved.push([n, api.keep(n)])
+      api.goo_collect()
+      for (const [n, f] of saved) {
+        const expected = 2 * n + (n < 0 ? 1 : 3)
+        assert.equal(api.read(f), expected)
+        api.goo_release(f)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

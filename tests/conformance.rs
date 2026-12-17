@@ -741,3 +741,6 @@ mod condition_chains;
 
 #[path = "conformance/match_guards.rs"]
 mod match_guards;
+
+#[path = "conformance/at_bindings.rs"]
+mod at_bindings;

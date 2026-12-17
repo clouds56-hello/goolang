@@ -417,6 +417,37 @@ expected code and quantity
 
 Here `labels.get(code)` runs only for a pair with a positive quantity. Only the first arm can use `name`. A missing label moves to the next arm, which tests the original order. Names from the guard also work in subsequent tests of that guard. The [bookings example](../examples/bookings.goo) passes the result of a first lookup to a second lookup. See [RFC 0071](../rfcs/0071-match-guard-bindings.md) for coverage and scope.
 
+### Whole-value bindings
+
+Write `name @ pattern` to keep the value you're taking apart. The expression on the right of `=` runs once. In a match arm, both the whole value and its parts are available to the guard and body.
+
+```rust
+fn main() {
+  let point @ (x, y) = (3, 4);
+  println(point, x * x + y * y);
+  for row in [[6], [1, 2], []] {
+    match row {
+      pair @ [a, b] => println(pair, a + b),
+      single @ [n @ (5 | 6)] => println(single, n),
+      _ => println("other"),
+    }
+  }
+}
+```
+
+```text
+(3, 4) 25
+[6] 6
+[1, 2] 3
+other
+```
+
+The parentheses in `n @ (5 | 6)` matter. Without them, the second alternative would be missing `n`. On a union, `n @ 5: i32` gives `n` the type `i32`. To keep the original union as well, use `original @ (n: i32)`.
+
+Use `let mut point @ (x, mut y) = (3, 4);` to make `point` and `y` independently assignable. Updating `y` leaves `point` unchanged. Loops and comprehensions accept whole-value bindings too. [Lambda parameters](#collections-and-functions-as-values) keep every name immutable. A pattern that might fail needs a match, a conditional binding or a `let` with `else`.
+
+The [route example](../examples/legs.goo) compares distances using four coordinates and keeps the entire winning leg. See [RFC 0072](../rfcs/0072-at-bindings.md) for the binding rules.
+
 ### Associated functions
 
 An `impl` block groups functions under a struct or enum. Put the block anywhere in the defining package. The type, its functions and their callers can live in separate files. Write `Self` for the current type, including its type arguments.

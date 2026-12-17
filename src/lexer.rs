@@ -110,7 +110,7 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
         ];
         if !LONG.iter().any(|s| lexer.consume(s)) {
           lexer.bump();
-          if !"(){}[];:,.=<>+-*/%!&|^~?#".contains(ch) {
+          if !"(){}[];:,.=<>+-*/%!&|^~?#@".contains(ch) {
             return Err(
               lexer
                 .from(start)
@@ -428,7 +428,7 @@ mod tests {
   #[test]
   fn unicode_comments_and_numbers() {
     let tokens = lex(
-      "/* /* nested */ ok */ 0xFF 0b10 0o7 1_000 // ->\n 谁 |> \"🌟\\u{1F600}\"",
+      "/* /* nested */ ok */ 0xFF 0b10 0o7 1_000 // ->\n 谁 @ 值 |> \"🌟\\u{1F600}\"",
       0,
     )
     .unwrap();
@@ -441,6 +441,8 @@ mod tests {
         Token::Int(7),
         Token::Int(1000),
         Token::Text("谁"),
+        Token::Text("@"),
+        Token::Text("值"),
         Token::Text("|>"),
         Token::Str("🌟😀".into()),
         Token::End
@@ -460,7 +462,7 @@ mod tests {
       "12k",
       "3__0",
       "4_",
-      "@",
+      "$",
     ] {
       assert!(lex(bad, 0).is_err(), "{bad}");
     }

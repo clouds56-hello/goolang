@@ -1644,3 +1644,34 @@ for n, f in held:
 "#,
   );
 }
+
+#[test]
+fn whole_patterns_keep_the_chosen_projection_and_preserve_captures() {
+  check_import(
+    include_str!("fixtures/at_bindings.goo"),
+    r#"
+import gc
+
+def oracle(x, y, z):
+  if y == 1:
+    if x > 0:
+      return 3072 + 13 * x + 3
+    visits = 3
+  elif z == 2:
+    return 3072 + 7 * x + 5 * y + 8
+  else:
+    visits = 1
+  return visits * 1024 + (3 * x + 5 * z - y if x < z else y)
+
+for x in range(-6, 13):
+  for y in range(-9, 10):
+    for z in range(-7, 10):
+      assert m.trace(x, y, z) == oracle(x, y, z)
+held = [(n, m.keep(n)) for n in range(-10, 1024)]
+gc.collect()
+for n, f in held:
+  expected = 2 * n + (1 if n < 0 else 3)
+  assert m.read(f) == expected
+"#,
+  );
+}

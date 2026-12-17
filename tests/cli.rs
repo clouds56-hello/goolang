@@ -180,6 +180,7 @@ fn bundled_programs() {
     "modes.goo",
     "0o755 rwxr-xr-x 0b111101101\n0o640 rw-r----- 0b110100000\n0o404 r-----r-- 0b100000100\n",
   );
+  both(&root, "legs.goo", "(2, 1) to (-3, 4) takes 8 blocks\n");
   both(
     &root,
     "locate.goo",
@@ -439,6 +440,7 @@ fn library_and_rfc_tests() {
     ("invoice", 2),
     ("invoice/packages/billing", 1),
     ("leaderboard.goo", 2),
+    ("legs.goo", 2),
     ("locate.goo", 2),
     ("minutes.goo", 2),
     ("modes.goo", 2),
@@ -500,6 +502,7 @@ fn readme_and_language_guide_examples() {
     "true true\nfalse true\n",
     "3 0 16\n",
     "2 tea\nunknown item\nempty order\nexpected code and quantity\n",
+    "(3, 4) 25\n[6] 6\n[1, 2] 3\nother\n",
     "3 0\n0\n",
     "room 18 room 20\nroom 19\n",
     "[\"A-1\", \"A-2\"]\nB-3\n",
