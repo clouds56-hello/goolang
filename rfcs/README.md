@@ -114,3 +114,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0093](0093-keyed-operators.md) | Type context for set and dictionary operators | Implemented |
 | [0094](0094-binary-operators.md) | Byte literals and binary view operands | Implemented |
 | [0095](0095-nominal-type-order.md) | Union tags across file modules | Implemented |
+| [0096](0096-append-context.md) | Context for append and with_byte | Proposed |
