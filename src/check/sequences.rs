@@ -85,27 +85,6 @@ impl Builder<'_, '_> {
     )))
   }
 
-  pub(super) fn replace_byte(
-    &mut self,
-    source: Value,
-    index: &Expr,
-    rhs: &Expr,
-    span: Span,
-  ) -> Result<Value> {
-    if source.ty != Ty::ByteArray {
-      return Err(span.error(format!(
-        "indexed assignment requires a bytearray, found {}",
-        source.ty
-      )));
-    }
-    let index = self.expr(index, Some(&Ty::I32))?;
-    let value = self.expr(rhs, Some(&Ty::I32))?;
-    Ok(self.value(
-      Ty::ByteArray,
-      Op::Sequence(Seq::Replace, vec![source.reg, index.reg, value.reg]),
-    ))
-  }
-
   pub(super) fn view(&mut self, source: Value, span: Span) -> Result<Value> {
     let readonly = match source.ty {
       Ty::Bytes => true,

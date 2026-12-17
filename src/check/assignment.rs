@@ -1,0 +1,109 @@
+//! Reassignment replaces one local. Snapshot the original value before
+//! evaluating the index or right operand, either of which can rebind it.
+
+use super::*;
+
+impl Builder<'_, '_> {
+  pub(super) fn assign(
+    &mut self,
+    name: &Ident,
+    index: Option<&Expr>,
+    op: Option<Binary>,
+    rhs: &Expr,
+    span: Span,
+  ) -> Result<bool> {
+    let Some(var) = self.vars.get(&name.value).cloned() else {
+      return Err(name.span.error(format!("unknown local `{}`", name.value)));
+    };
+    if index.is_some() && var.value.ty == Ty::Bytes {
+      return Err(
+        name
+          .span
+          .error("indexed assignment requires a bytearray, found bytes")
+          .help(format!(
+            "For a literal use `let mut {}: bytearray = b\"...\";`. For an existing value use `bytearray(value)`.",
+            name.value
+          )),
+      );
+    }
+    if !var.mutable {
+      return Err(
+        name
+          .span
+          .error(format!("cannot assign to immutable `{}`", name.value))
+          .help("Declare a mutable local with `let mut`."),
+      );
+    }
+    let value = if let Some(index) = index {
+      let source = self.read(name)?;
+      self.update_index(source, index, op, rhs, span)?
+    } else if let Some(op) = op {
+      let original = self.read(name)?;
+      self.compound(original, op, rhs, span)?
+    } else {
+      self.expr(rhs, Some(&var.value.ty))?
+    };
+    if value.ty == Ty::Never {
+      return Ok(true);
+    }
+    self.emit(Inst::Set(var.value.reg, Op::Copy(value.reg)));
+    Ok(false)
+  }
+
+  fn compound(&mut self, old: Value, op: Binary, rhs: &Expr, span: Span) -> Result<Value> {
+    let hint = (op == Binary::Add && matches!(old.ty, Ty::List(_))).then_some(&old.ty);
+    let operand = self.expr(rhs, hint)?;
+    if operand.ty == Ty::Never {
+      return Ok(operand);
+    }
+    let target = old.ty.clone();
+    let value = self.binary(op, old, operand, span)?;
+    self.coerce(value, Some(&target), span)
+  }
+
+  pub(super) fn update_index(
+    &mut self,
+    source: Value,
+    index: &Expr,
+    op: Option<Binary>,
+    rhs: &Expr,
+    span: Span,
+  ) -> Result<Value> {
+    let (key_ty, elem): (&Ty, &Ty) = match &source.ty {
+      Ty::ByteArray => (&Ty::I32, &Ty::I32),
+      Ty::List(item) => (&Ty::I32, item),
+      Ty::Dict(key, item) => (key, item),
+      ty => {
+        return Err(span.error(format!(
+          "indexed assignment requires a bytearray, list or dictionary, found {ty}"
+        )));
+      }
+    };
+    let key = self.expr(index, Some(key_ty))?;
+    let value = if let Some(op) = op {
+      // Compound assignment needs the old element. Lookup can fail
+      // before the right operand runs, even when that operand exits.
+      let old = if matches!(source.ty, Ty::Dict(..)) {
+        self.lookup(source.clone(), key.clone(), false, index.span)?
+      } else {
+        self.element(&source, elem.clone(), key.reg)
+      };
+      self.compound(old, op, rhs, span)?
+    } else {
+      self.expr(rhs, Some(elem))?
+    };
+    if key.ty == Ty::Never || value.ty == Ty::Never {
+      return Ok(Value::never());
+    }
+    let replace = match source.ty {
+      Ty::ByteArray => Sequence::Replace,
+      Ty::List(_) => Sequence::ReplaceList,
+      Ty::Dict(..) => return self.insert_entry(source, key.reg, value.reg, span),
+      _ => unreachable!(),
+    };
+    Ok(self.value(
+      source.ty,
+      Op::Sequence(replace, vec![source.reg, key.reg, value.reg]),
+    ))
+  }
+}

@@ -765,3 +765,6 @@ mod real_formats;
 
 #[path = "conformance/complex_formats.rs"]
 mod complex_formats;
+
+#[path = "conformance/indexed_updates.rs"]
+mod indexed_updates;

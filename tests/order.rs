@@ -164,6 +164,14 @@ fn permuting_declarations_preserves_every_artifact() {
     "pub fn inventory() -> Inventory { {LABEL: MAG, prefix: 0} }",
     "pub fn inventory_total() -> int { let mut total = 0n; for (_, n) in inventory().items() { total += n; } total }",
     "pub fn first_label() -> str { let Boxed { value: (label, _) } = Boxed { value: (LABEL, BASE) }; label }",
+    r#"pub fn restock() -> Inventory {
+      let mut counts = inventory();
+      let mut amounts = [START, BASE];
+      amounts[0] += BASE;
+      counts[LABEL] += amounts[0];
+      counts[HEADING] = MAG;
+      counts
+    }"#,
     "pub fn initial_count() -> int { let Option::Some(n) = inventory().get(LABEL) else { return 0n; }; n }",
     r#"pub fn total_entries() -> int {
       let pairs = inventory().items();
@@ -206,6 +214,7 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(prefix.isidentifier() && !LABEL.isidentifier());
       assert(CODE == "total 0x06" && CODE == f"{prefix:<5s} {BASE:#04x}");
       assert(SCALE == "6.338e+29 +300.0%" && SCALE == f"{DECIMAL:.3e} {START:+z.1%}");
+      assert(restock()[LABEL] == MAG + BASE + START && restock()[HEADING] == MAG);
       assert(PHASOR == "6.3e+29-2.5j" && PHASOR == f"{VECTOR:.2g}");
       assert(LABEL.enumerate(1).step_by(START).last() == Option::Some((BASE + 1, chr(MOON))));
       assert(range(BASE).reversed().step_by(START).sum() == 7);

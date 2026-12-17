@@ -1,0 +1,39 @@
+pub fn bump(xs: [i32], index: i32, delta: i32) -> [i32] {
+  let mut copy = xs;
+  copy[index] += delta;
+  copy
+}
+
+pub fn put(old: dict<i32, i32>, key: i32, value: i32) -> dict<i32, i32> {
+  let mut next = old;
+  next[key] = value;
+  next
+}
+
+pub fn add(old: dict<i32, i32>, key: i32, delta: i32) -> dict<i32, i32> {
+  let mut next = old;
+  next[key] += delta;
+  next
+}
+
+pub fn patch(old: bytearray, offset: i32, mask: i32) -> bytearray {
+  let mut next = old;
+  next[offset] ^= mask;
+  next
+}
+
+pub fn saved(n: i32) -> () => ([str], [str]) {
+  let mut words = [f"input {n}", f"item {n}"];
+  let old = words;
+  words[0] += "!";
+  words[1] = f"done {n}";
+  () => (old, words)
+}
+
+pub fn read(f: () => ([str], [str])) -> ([str], [str]) { f() }
+
+pub fn bins(n: i32) -> [i32] {
+  let mut counts = [0] * 64;
+  for index in range(n) { counts[index % 64] += 1; }
+  counts
+}

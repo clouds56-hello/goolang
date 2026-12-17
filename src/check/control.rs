@@ -76,43 +76,9 @@ impl Builder<'_, '_> {
         self.emit(Inst::If(success, vec![], failure));
         pending.bind(self);
       }
-      StmtKind::Assign(name, _, rhs) | StmtKind::AssignIndex(name, _, rhs) => {
-        let Some(var) = self.vars.get(&name.value).cloned() else {
-          return Err(name.span.error(format!("unknown local `{}`", name.value)));
-        };
-        if matches!(stmt.value, StmtKind::AssignIndex(..)) && var.value.ty == Ty::Bytes {
-          return Err(
-            name
-              .span
-              .error("indexed assignment requires a bytearray, found bytes")
-              .help(format!(
-                "For a literal use `let mut {}: bytearray = b\"...\";`. For an existing value use `bytearray(value)`.",
-                name.value
-              )),
-          );
-        }
-        if !var.mutable {
-          return Err(
-            name
-              .span
-              .error(format!("cannot assign to immutable `{}`", name.value))
-              .help("Declare a mutable local with `let mut`."),
-          );
-        }
-        let value = if let StmtKind::AssignIndex(_, index, _) = &stmt.value {
-          let source = self.read(name)?;
-          self.replace_byte(source, index, rhs, stmt.span)?
-        } else if let StmtKind::Assign(_, Some(op), _) = &stmt.value {
-          let a = self.read(name)?;
-          let hint = (*op == Binary::Add && matches!(a.ty, Ty::List(_))).then_some(&a.ty);
-          let b = self.expr(rhs, hint)?;
-          let result = self.binary(*op, a, b, stmt.span)?;
-          self.coerce(result, Some(&var.value.ty), stmt.span)?
-        } else {
-          self.expr(rhs, Some(&var.value.ty))?
-        };
-        self.emit(Inst::Set(var.value.reg, Op::Copy(value.reg)));
-        return Ok(value.ty == Ty::Never);
+      StmtKind::Assign(name, op, rhs) => return self.assign(name, None, *op, rhs, stmt.span),
+      StmtKind::AssignIndex(name, index, op, rhs) => {
+        return self.assign(name, Some(index), *op, rhs, stmt.span);
       }
       StmtKind::Eval(expr) => return Ok(self.expr(expr, None)?.ty == Ty::Never),
       StmtKind::Return(expr) => {

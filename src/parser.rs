@@ -627,11 +627,11 @@ impl<'s> Parser<'s> {
     self.expect(";")?;
     Ok(match expr.value {
       ExprKind::Var(name) => StmtKind::Assign(name, op, rhs),
-      ExprKind::Index(base, index) if op.is_none() => {
+      ExprKind::Index(base, index) => {
         let ExprKind::Var(name) = base.value else {
           return Err(base.span.error("indexed assignment requires a variable"));
         };
-        StmtKind::AssignIndex(name, index, rhs)
+        StmtKind::AssignIndex(name, index, op, rhs)
       }
       _ => return Err(expr.span.error("assignment requires a variable")),
     })

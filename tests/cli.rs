@@ -106,6 +106,17 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "tally.goo",
+    concat!(
+      "Mina       1\n",
+      "Jose       0\n",
+      "Li         3\n",
+      "Ari        2  write-in\n",
+      "Zoe        1  write-in\n",
+    ),
+  );
+  both(
+    &root,
     "phasors.goo",
     concat!(
       "Signals               Sum  Amplitude\n",
@@ -524,6 +535,7 @@ fn library_and_rfc_tests() {
     ("sequences.goo", 2),
     ("settings.goo", 2),
     ("stamps.goo", 2),
+    ("tally.goo", 2),
     ("tides.goo", 2),
     ("traffic.goo", 2),
   ] {
@@ -565,6 +577,7 @@ fn readme_and_language_guide_examples() {
     "[(1, \"A\"), (3, \"C\"), (5, \"E\")]\n[\"B\", \"D\", \"F\"]\n[\"A\", \"B\"]\n",
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
+    "[0, 2] [3, 2] {\"tea\": 3, \"pear\": 3}\n",
     "64 8\n",
     "12\n",
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",

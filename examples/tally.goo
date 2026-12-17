@@ -1,0 +1,40 @@
+// Listed candidates keep their place on the ballot. Write-ins appear
+// in the order of their first vote.
+fn tally(names: [str], votes: [str]) -> ([i32], dict<str, i32>) {
+  let positions = {name: i for (i, name) in names.enumerate()};
+  let mut counts = [0] * names.len();
+  let mut others: dict<str, i32> = dict();
+  for vote in votes {
+    if let Option::Some(i) = positions.get(vote) {
+      counts[i] += 1;
+    } else {
+      others[vote] = others.get(vote).unwrap_or(0) + 1;
+    }
+  }
+  (counts, others)
+}
+
+fn main() {
+  let names = ["Mina", "Jose", "Li"];
+  let votes = ["Li", "Mina", "Ari", "Li", "Zoe", "Ari", "Li"];
+  let (counts, write_ins) = tally(names, votes);
+  for (name, count) in names.zip(counts) {
+    println(f"{name:<8} {count:>3d}");
+  }
+  for (name, count) in write_ins.items() {
+    println(f"{name:<8} {count:>3d}  write-in");
+  }
+}
+
+#[test]
+fn candidates_with_no_votes_keep_their_positions() {
+  let (counts, others) = tally(["Mina", "Jose", "Li"], ["Li", "Li", "Mina"]);
+  assert(counts == [1, 0, 2] && others.len() == 0);
+}
+
+#[test]
+fn repeated_write_ins_share_the_first_entry() {
+  let (counts, others) = tally([], ["Zoe", "Ari", "Zoe"]);
+  assert(counts.len() == 0);
+  assert(others.items() == [("Zoe", 2), ("Ari", 1)]);
+}

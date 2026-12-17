@@ -48,6 +48,8 @@ The language's existing value semantics make an indexed update cost a copy. A vi
 
 ## Compatibility
 
+[RFC 0080](0080-indexed-updates.md) extends indexed writes with compound operators and covers lists and dictionaries.
+
 Reserve the three type names. The new syntax appears inside brackets. Existing list and record assignments keep their meaning. Python hosts must pass ranges in the supported integer domain and views of contiguous unsigned octets.
 
 ## Verification

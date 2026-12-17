@@ -298,7 +298,10 @@ impl Builder<'_, '_> {
         Ok(self.freeze(value))
       }
       "tobytes" => Err(span.error("tobytes requires a byte buffer")),
-      "with_byte" => self.replace_byte(value, &rest[0], &rest[1], span),
+      "with_byte" if value.ty == Ty::ByteArray => {
+        self.update_index(value, &rest[0], None, &rest[1], span)
+      }
+      "with_byte" => Err(span.error("with_byte requires a bytearray")),
       "append" if value.ty == Ty::ByteArray => {
         let n = self.expr(&rest[0], Some(&Ty::I32))?;
         let len = self.op(Op::Int(1));

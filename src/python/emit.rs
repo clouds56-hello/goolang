@@ -452,10 +452,11 @@ impl Builder {
         self.load(source);
         self.asm.op(Call, 1);
       }
-      Replace => {
+      Replace | ReplaceList => {
         self.check_index(args[1], None);
-        // Mutate a fresh native array before making it observable.
-        self.global("$bytearray", true);
+        // Only the fresh container is updated. Elements of a copied
+        // list can still be reachable from earlier snapshots.
+        self.global(if op == Replace { "$bytearray" } else { "$list" }, true);
         self.load(source);
         self.asm.op(Call, 1);
         self.asm.op(StoreFast, dest);

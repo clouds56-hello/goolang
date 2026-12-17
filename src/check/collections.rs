@@ -349,10 +349,31 @@ impl Builder<'_, '_> {
       ("insert", Ty::Dict(_, ty)) => {
         let k = self.expr(&args[0], hint)?;
         let v = self.expr(&args[1], Some(ty))?;
-        (Some(self.op(Op::Pack(vec![k.reg, v.reg]))), None)
+        return self.insert_entry(source, k.reg, v.reg, span);
       }
       _ => return Err(span.error(format!("cannot call `{name}` on {}", source.ty))),
     };
+    self.update_table(source, addition, removal, span)
+  }
+
+  pub(super) fn insert_entry(
+    &mut self,
+    source: Value,
+    key: Reg,
+    value: Reg,
+    span: Span,
+  ) -> Result<Value> {
+    let pair = self.op(Op::Pack(vec![key, value]));
+    self.update_table(source, Some(pair), None, span)
+  }
+
+  fn update_table(
+    &mut self,
+    source: Value,
+    addition: Option<Reg>,
+    removal: Option<Value>,
+    span: Span,
+  ) -> Result<Value> {
     let rows = self.entries(&source, span)?;
     let (elem, len) = self.sequence(&rows, span)?;
     let size = if addition.is_some() {

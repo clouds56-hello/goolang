@@ -593,6 +593,7 @@ opcodes!(Sequence {
   RangeText,
   Utf8Size,
   FloatRatio,
+  ReplaceList,
 });
 
 impl Sequence {

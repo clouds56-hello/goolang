@@ -22,6 +22,15 @@ fn buffer(start: u32, len: u32, update: Option<(u32, u8)>) -> u32 {
   heap::atomic(words)
 }
 
+// Copy the outer list only. The traced words keep shared elements alive.
+fn list(source: u32, start: u32, end: u32) -> Vec<u32> {
+  let len = end - start;
+  let mut data = Vec::with_capacity(1 + len as usize);
+  data.push(len);
+  data.extend((start..end).map(|i| load(source + 4 + 4 * i)));
+  data
+}
+
 fn range(start: i32, stop: i32, step: i32) -> Option<u32> {
   if step == 0 {
     return None;
@@ -116,10 +125,10 @@ pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32) -> Option<u32> {
       let end = scalar_offset(a, c)?;
       buffer(begin, end - begin, None)
     }
-    SliceList if b <= c && c <= len => {
-      let mut data = Vec::with_capacity((1 + c - b) as usize);
-      data.push(c - b);
-      data.extend((b..c).map(|i| load(a + 4 + 4 * i)));
+    SliceList if b <= c && c <= len => heap::traced(list(a, b, c), vec![]),
+    ReplaceList if b < len => {
+      let mut data = list(a, 0, len);
+      data[1 + b as usize] = c;
       heap::traced(data, vec![])
     }
     _ => return None,

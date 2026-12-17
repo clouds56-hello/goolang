@@ -1,5 +1,6 @@
 //! Check all package bodies and lower expression-valued control flow once.
 
+mod assignment;
 mod calls;
 mod collections;
 mod context;

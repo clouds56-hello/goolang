@@ -544,7 +544,8 @@ fn range_and_buffer_type_errors() {
       "let mut a = memoryview(b\"x\"); a[0] = 0;",
       "requires a bytearray",
     ),
-    ("let mut xs = [2]; xs[0] = 3;", "requires a bytearray"),
+    ("let mut xs = [2]; xs[0] = false;", "expected i32"),
+    ("let xs = [2]; xs[0] = 3;", "immutable"),
     ("let v = [1, 2][true..];", "expected i32"),
     ("let n = 10[..];", "cannot slice"),
   ] {
@@ -4845,5 +4846,78 @@ fn complex_constants_check_the_combined_field_size_and_skipped_options() {
       "{source} should report {expected:?}\n{}",
       pkg.render(&err)
     );
+  }
+}
+
+#[test]
+fn indexed_writes_require_a_mutable_local_and_compatible_key_and_value() {
+  for (body, message) in [
+    ("let xs = [1]; xs[0] += 1;", "cannot assign to immutable"),
+    ("let mut xs = [1]; xs[-1n] = 0;", "expected i32, found int"),
+    ("let mut xs = [1]; xs[0] += 1n;", "expected i32, found int"),
+    (
+      "let mut xs = [1n]; xs[0] /= 1;",
+      "expected int, found float",
+    ),
+    (
+      "let mut xs = [1]; xs[0] += \"1\";",
+      "invalid operands for Add",
+    ),
+    (
+      "let mut xs = [[1]]; xs[0][0] = 2;",
+      "indexed assignment requires a variable",
+    ),
+    (
+      "let mut xs = [1]; xs[..] = [1];",
+      "assignment requires a variable",
+    ),
+    (
+      "let mut xs = [1]; let read = () => { xs[0] += 3; };",
+      "cannot assign to immutable",
+    ),
+    (
+      "let mut d = {\"a\": 2}; d[true] = 1;",
+      "expected str, found bool",
+    ),
+    (
+      "let mut d = {\"a\": 2}; d[\"a\"] += 2.5;",
+      "expected i32, found float",
+    ),
+    (
+      "let mut d = {\"a\": 2}; d[\"a\"] = b\"x\";",
+      "expected i32, found bytes",
+    ),
+    (
+      "let d = {\"a\": 1}; d[\"a\"] = 2;",
+      "cannot assign to immutable",
+    ),
+    (
+      "let mut a = b\"foo\"; a[0] ^= 32;",
+      "indexed assignment requires a bytearray",
+    ),
+    (
+      "let mut a: bytearray = b\"a\"; a[0] += 2n;",
+      "expected i32, found int",
+    ),
+    (
+      "let mut v = memoryview(b\"foo\"); v[0] += 1;",
+      "found memoryview",
+    ),
+    ("let mut text = \"hello\"; text[0] = \"A\";", "found str"),
+    ("let mut a = range(3); a[0] = 3;", "found range"),
+    ("[1, 2][1] = 0;", "indexed assignment requires a variable"),
+    ("missing[0] = 3;", "unknown local"),
+    ("[1].with_byte(0, 1);", "with_byte requires a bytearray"),
+    ("let mut a = [1]; a[{ return; }] = missing;", "unknown name"),
+    (
+      "let mut a = [1]; a[{ return; }] = 3; println(2);",
+      "unreachable statement",
+    ),
+    (
+      "let mut d = {\"a\": 2}; d[\"a\"] += { return; }; println(2);",
+      "unreachable statement",
+    ),
+  ] {
+    assert_body_error(body, message);
   }
 }

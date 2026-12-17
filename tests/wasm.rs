@@ -3107,3 +3107,65 @@ fn complex_formats_bound_both_components_and_preserve_captures() {
     );
   }
 }
+
+#[test]
+fn host_inputs_and_retained_snapshots_survive_indexed_updates() {
+  let module = binary(include_str!("fixtures/indexed_updates.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const list = p => Array.from({length: word(p)}, (_, i) => word(p + 4 + 4*i))
+      const entries = p => list(p).map(q => [word(q), word(q + 4)])
+      const input = (...items) => {
+        const p = api.goo_alloc(4 * items.length)
+        const bytes = Buffer.from(api.memory.buffer)
+        items.forEach((x, i) => bytes.writeInt32LE(x, p + 4*i))
+        return p
+      }
+      const xs = input(2, 2147483647, 5)
+      const data = input(3, 0x6f6f67)
+      const map = input(2, input(2, 20), input(1, 10))
+      assert.deepEqual(list(api.bump(xs, 0, 1)), [-2147483648, 5])
+      assert.deepEqual(entries(api.add(map, 2, -4)), [[2, 16], [1, 10]])
+      assert.deepEqual(entries(api.put(map, 3, 0)), [[2, 20], [1, 10], [3, 0]])
+      assert.equal(text(api.patch(data, 0, 32)), "Goo")
+      assert.deepEqual(list(xs), [2147483647, 5])
+      assert.deepEqual(entries(map), [[2, 20], [1, 10]])
+      assert.equal(text(data), "goo")
+      api.goo_reset()
+      const held = Array.from({length: 128}, (_, n) => api.saved(n))
+      const before = api.memory.buffer.byteLength
+      const counts = api.bins(120000)
+      assert.deepEqual(list(counts), Array(64).fill(1875))
+      api.goo_release(counts)
+      api.goo_collect()
+      assert(api.memory.buffer.byteLength - before < 8 * 1024 * 1024)
+      for (const [n, f] of held.entries()) {
+        const result = api.read(f)
+        assert.deepEqual(list(word(result)).map(text), ["input " + n, "item " + n])
+        assert.deepEqual(list(word(result + 4)).map(text), ["input " + n + "!", "done " + n])
+        api.goo_release(result)
+        api.goo_release(f)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const call of [
+        () => api.bump(input(1, 3), -1, 1),
+        () => api.bump(input(0), 0, 1),
+        () => api.add(input(0), 1, 2),
+        () => api.patch(input(1, 0), 0, 65535),
+      ]) {
+        assert.throws(call, WebAssembly.RuntimeError)
+        api.goo_reset()
+      }
+      "#,
+    );
+  }
+}

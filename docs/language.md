@@ -200,7 +200,7 @@ A range slice stays compact. In `range(8, 0, -3)[1..]`, the first item is `5` an
 
 `let mut data: bytearray = b"goo";` creates an editable array. With no expected type a byte literal yields `bytes`, including in `let mut data = b"goo";`. A known `bytearray` parameter accepts a literal with any of the three call forms `edit(b"goo")`, `b"goo".edit()` and `b"goo" |> edit`. When both types could apply, the literal defaults to `bytes`. See [RFC 0014](../rfcs/0014-contextual-byte-literals.md).
 
-`bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. Other bindings and closures keep the original.
+`bytearray(data)` copies a buffer or constructs one from integer elements. `bytearray(n)` creates `n` zero bytes. Use `data.with_byte(i, x)` and `data.append(x)` to create updated arrays. For a `let mut` byte array, `data[i] = x;` rebinds `data` to the updated value. A [compound update](#indexed-updates) such as `data[i] ^= mask;` reads and replaces one byte. Other bindings and closures keep the original.
 
 `memoryview(data)` shares storage with the buffer. A view keeps its backing buffer alive, even when sliced or returned from a function. `.readonly` describes the backing buffer. All view operations in Goolang are read-only. Use `.tobytes()` for a snapshot, `.decode()` for UTF-8 and `.hex()` for [hexadecimal text](primitives.md#hexadecimal-bytes). Try the [packet example](../examples/sequences.goo) and see [RFC 0011](../rfcs/0011-ranges-and-buffers.md) for the rules.
 
@@ -221,7 +221,7 @@ fn main() {
 This prints `2 8` followed by `blue` and `green`. See [the counting example](../examples/collections.goo) and [RFC 0010](../rfcs/0010-keyed-collections.md).
 
 - Use `d[key]` for a required key and `d.get(key)` for an `Option<V>`. `key in d` and `d.contains(key)` both test membership. A dictionary iterates over its keys. `keys()`, `values()` and `items()` return lists in insertion order. Each item is a pair.
-- `d.insert(k, v)` returns an updated dictionary. Replacing an existing key preserves its position. `d.remove(k)` omits the key if present. `dict(pairs)` builds a dictionary from a list of pairs. In a literal or a merge with `a | b`, the last value for each key wins.
+- `d.insert(k, v)` returns an updated dictionary. For a mutable local, `d[k] = v;` [rebinds it](#indexed-updates) to that result. Replacing an existing key preserves its position. `d.remove(k)` omits the key if present. `dict(pairs)` builds a dictionary from a list of pairs. In a literal or a merge with `a | b`, the last value for each key wins.
 - `set(xs)`, `frozenset(xs)` and `list(xs)` collect iterable elements. For a singleton use `{value,}`. The spelling `{value}` is a block. Annotate empty collections, for example `let seen: set<str> = set();` or `let scores: dict<str, int> = {};`. Without a dictionary context `{}` still yields unit.
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
 - Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, text and bytes.
@@ -297,7 +297,7 @@ An expected type applies to the output expression. For example, `let blocks: [by
 
 ## Functions, blocks and local mutation
 
-Declare parameter types and write `-> T` for a result. A block yields its final expression. A trailing semicolon discards that expression. An empty block yields `()`. A local comes into scope after its initializer. Later bindings may shadow it. `let mut` allows reassignment of the local itself. Fields, list elements and function parameters are immutable.
+Declare parameter types and write `-> T` for a result. A block yields its final expression. A trailing semicolon discards that expression. An empty block yields `()`. A local comes into scope after its initializer. Later bindings may shadow it. `let mut` allows reassignment of the local itself. A field or function parameter cannot be reassigned. A [single indexed update](#indexed-updates) rebinds its local.
 
 ```rust
 fn main() {
@@ -324,6 +324,33 @@ Struct patterns name fields in any order. In `let Row { key: label, data: (first
 Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, view, dictionary, set or `range`. A `range` value follows its step in either direction. The inline forms `for i in a..b` and `for i in a..=b` ascend by one. `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
+
+### Indexed updates
+
+A `let mut` local can hold a list, dictionary or byte array. Assign to one position to replace the local with an updated collection. A previous binding, view or closure still sees the original value.
+
+```rust
+fn main() {
+  let mut totals = [0, 2];
+  let previous = totals;
+  totals[0] += 3;
+
+  let mut counts = {"tea": 1};
+  counts["pear"] = totals[0];
+  counts["tea"] += totals[1];
+  println(previous, totals, counts);
+}
+```
+
+```text
+[0, 2] [3, 2] {"tea": 3, "pear": 3}
+```
+
+- List and byte-array indices start at zero and must be less than the current length. A byte must stay within `0..=255`. For example, `let mut data: bytearray = b"goo"; data[0] ^= 32;` produces `Goo` when decoded.
+- A dictionary write with `=` replaces an existing value or appends a new key. A compound update such as `counts[key] += 1;` requires an existing key. Use `counts[key] = counts.get(key).unwrap_or(0) + 1;` to count a first occurrence. See the [vote tally](../examples/tally.goo).
+- The original collection and index run once, before the right side. A compound update reads the current element before evaluating the operand. A plain assignment checks the write after evaluating the replacement. An early exit skips the pending write.
+
+Only a single index on a mutable local can be updated. To change an element of a nested list, bind the inner list with `let mut`, update it and assign it back to the outer list. Each write copies the outer collection. When replacing many elements independently, a [comprehension](#comprehensions) can build the result in a single pass. [RFC 0080](../rfcs/0080-indexed-updates.md) gives the detailed rules.
 
 ### Loop expressions
 

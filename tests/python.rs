@@ -1981,3 +1981,37 @@ for f, arg in [
 "#,
   );
 }
+
+#[test]
+fn host_inputs_and_retained_snapshots_survive_indexed_updates() {
+  check_import(
+    include_str!("fixtures/indexed_updates.goo"),
+    r#"
+import gc
+
+xs = [2**31-1, 5]
+d = {2: 20, 1: 10}
+data = bytearray(b"goo")
+assert m.bump(xs, 0, 1) == [-2**31, 5]
+assert list(m.add(d, 2, -4).items()) == [(2, 16), (1, 10)]
+assert list(m.put(d, 3, 0).items()) == [(2, 20), (1, 10), (3, 0)]
+assert m.patch(data, 0, 32) == b"Goo"
+assert xs == [2**31-1, 5] and d == {2: 20, 1: 10} and data == b"goo"
+held = [m.saved(n) for n in range(128)]
+assert m.bins(120000) == [1875] * 64
+gc.collect()
+for n, f in enumerate(held):
+  assert m.read(f) == ([f"input {n}", f"item {n}"], [f"input {n}!", f"done {n}"])
+for f, args, error in [
+  (m.bump, (xs, -1, 1), IndexError), (m.bump, ([], 0, 1), IndexError),
+  (m.patch, (data, 0, 0xffff), ValueError), (m.add, (d, 7, 1), KeyError),
+]:
+  try:
+    f(*args)
+    assert False
+  except error:
+    pass
+assert data == b"goo" and xs == [2**31-1, 5] and d == {2: 20, 1: 10}
+"#,
+  );
+}

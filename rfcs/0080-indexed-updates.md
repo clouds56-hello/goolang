@@ -1,6 +1,6 @@
 # RFC 0080 · Indexed updates on mutable locals
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Dictionaries and sets](0010-keyed-collections.md), [Ranges and buffers](0011-ranges-and-buffers.md), [Contextual byte literals](0014-contextual-byte-literals.md), [List operations](0048-list-operators.md)
 
@@ -65,3 +65,9 @@ Byte-array replacement keeps its established evaluation order, bounds and value 
 ## Verification
 
 Check generic lists and dictionaries, contextual literals, union and closure elements, stable key order, invalid keys, byte limits and indexed arithmetic. Test operand order on success, missing keys, bad indices and early exits. Keep snapshots and views alive across collection and invoke functions from both native host interfaces. Compare shuffled packages, bytecode versions, fresh builds and a complete example.
+
+## Decision and evidence
+
+Use the same [assignment checker](../src/check/assignment.rs) for local and indexed updates. Dictionary writes share the [insertion path](../src/check/collections.rs). Wasm copies the selected [outer list or buffer](../runtime/src/evaluate/sequence.rs). The CPython emitter makes a fresh native container and updates the chosen slot directly.
+
+The [executable cases](../tests/conformance/indexed_updates.rs) check typed literals, snapshots, failed lookups, loop exits and the order of effects. The [host fixture](../tests/fixtures/indexed_updates.goo) keeps 128 closures through 120,000 updates and verifies that inputs stay intact. An independent model matched 129,879 mixed update steps across 4,096 cases on each of five hosts. The [vote tally](../examples/tally.goo) uses both a list and a dictionary.

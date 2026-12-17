@@ -46,7 +46,7 @@ fn block(body: &Block, found: Use<'_>) {
         found(name);
         visit(rhs, found);
       }
-      S::AssignIndex(name, index, rhs) => {
+      S::AssignIndex(name, index, _, rhs) => {
         found(name);
         visit(index, found);
         visit(rhs, found);

@@ -419,3 +419,54 @@ fn dependency_sampling_keeps_its_builtins_when_the_caller_defines_the_same_names
   );
   both(root, "app", "[\"名\", \"a2\"] 6 false\n");
 }
+
+#[test]
+fn indexed_updates_keep_imported_element_types_and_ignore_function_names() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "scores/Goo.toml", "[package]\nname = 'scores'");
+  write(
+    root,
+    "scores/src/change.goo",
+    r#"
+    pub fn change(initial: Rows, key: str, points: i32) -> Rows {
+      let mut rows = initial;
+      rows[key] += [points];
+      let mut extra = rows[key];
+      extra[0] += bonus;
+      rows["new"] = extra;
+      rows
+    }
+    "#,
+  );
+  write(
+    root,
+    "scores/src/types.goo",
+    "pub type Rows = dict<str, [i32]>; const bonus: i32 = 5;",
+  );
+  write(
+    root,
+    "app/Goo.toml",
+    "[package]\nname = 'app'\n[dependencies]\nscores = {path = '../scores'}",
+  );
+  write(
+    root,
+    "app/src/main.goo",
+    r#"
+    use scores::{change, Rows};
+    fn main() {
+      let list = (x: i32) => x * 3;
+      let data: Rows = {"tea": [3]};
+      let mut out = change(data, "tea", 7);
+      out["tea"] += [9];
+      println(data, out, insert(1), list(1));
+    }
+    pub fn insert(x: i32) -> i32 { x + 1 }
+    "#,
+  );
+  both(
+    root,
+    "app",
+    "{\"tea\": [3]} {\"tea\": [3, 7, 9], \"new\": [8, 7]} 2 3\n",
+  );
+}
