@@ -60,6 +60,8 @@ The binary64 value written `2.675` is slightly less than the exact decimal midpo
 
 A float result keeps the sign of zero. Rounding a nonfinite float to an integer fails. With an integer precision, a nonfinite float keeps its value. Rounding a finite float beyond the binary64 range fails. The [lap example](../examples/laps.goo) rounds total seconds before splitting minutes and seconds. See [RFC 0074](../rfcs/0074-round.md) for the precision rules.
 
+For display, choose a [field precision](language.md#decimal-places-and-significant-digits) directly. For example, `f"{2.5:.2f}"` produces `2.50` while `round(2.5, 2)` is still the number `2.5`.
+
 ### Modular powers
 
 Use `pow(base, exponent, modulus)` to compute a remainder without constructing the whole power. For example, the last three digits of `7 ** 1000000000` are `001`. A negative exponent uses the modular inverse. The inverse of 5 modulo 13 is 8 because `5 * 8 % 13 == 1`.

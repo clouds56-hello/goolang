@@ -144,6 +144,14 @@ impl Builder {
         self.at_most(limit);
       }
     }
+    // All digits beyond the preview are zeroes. A nonfinite result
+    // stays short and always fits, even with the reserved space.
+    if let Some((preview, extra)) = format.precision_probe() {
+      self.global("$len", true);
+      self.native_format(preview, value);
+      self.asm.op(Call, 1);
+      self.at_most(MAX_BYTES - i64::from(extra));
+    }
     // Only a width over a quarter of the byte budget can overflow
     // through padding. Measure the unpadded value before requesting
     // such a field, using the same checked input register both times.

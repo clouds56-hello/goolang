@@ -48,7 +48,7 @@ Read the specification from left to right. Square brackets below mark optional p
 - A zero before the width supplies a zero fill when there is no explicit fill. On an integer with no explicit alignment it selects `=`. On text the default alignment stays left. An explicit fill and alignment take precedence.
 - A comma groups decimal digits from the right in threes. An underscore does the same for decimal and groups the other bases in fours. Zeroes inserted by sign-aware zero padding take part in grouping. Inserting a separator can make the result one character wider than requested.
 - The integer presentation `c` uses the Unicode scalar at the given code point. Invalid code points, including surrogates, fail like `chr`. Signs, `#`, precision and grouping are invalid for `c`.
-- Other displayable values can use a conversion followed by a text format. Intrinsic display and conversions are independent of local and package names. Unconverted nonempty formats in this RFC require text or an integer. A later RFC can extend available presentations.
+- Other displayable values can use a conversion followed by a text format. Intrinsic display and conversions are independent of local and package names. Unconverted nonempty formats in this RFC require text or an integer. [RFC 0078](0078-real-formats.md) adds real number presentations.
 - Each field evaluates once in order. Short-circuiting, early exits and package-wide constant evaluation follow the original interpolation rules. Validate even skipped specifications. Only evaluated fields perform data-dependent conversions. Apply the 16 MiB UTF-8 limit to the rendered field and the joined result. Preserve the [host conversion limits](../docs/targets.md#resource-behavior).
 
 ## Alternatives and costs

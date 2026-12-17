@@ -1,0 +1,15 @@
+pub fn formats(x: float) -> [str] {
+  [
+    f"{x:0=+z14,.2f}", f"{x:.3g}", f"{x:#.0E}", f"{x:.2%}",
+    f"{x:#.3}", f"{x:.17G}", f"{x:☀^10}", f"{x:.1074f}"
+  ]
+}
+
+pub fn saved(x: float) -> () => str { () => f"{x:+z.1f}" }
+pub fn read(f: () => str) -> str { f() }
+pub fn amount(n: int) -> str { f"{n:,.2f}" }
+pub fn compact(x: float) -> str { f"{x:.16777216g}" }
+pub fn precise(x: float) -> i32 { f"{x:.16777214f}".len() }
+pub fn too_many(x: float) -> i32 { f"{x:#.16777216G}".len() }
+pub fn scaled(x: float) -> i32 { f"{x:.16777216%}".len() }
+pub fn padded(x: float) -> i32 { f"{x:🌙^4194307.0%}".len() }

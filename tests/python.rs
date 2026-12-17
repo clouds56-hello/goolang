@@ -1900,3 +1900,45 @@ for f, arg in [(m.wide, ""), (m.grouped, 1), (m.digits, 1 << 13421772)]:
 "#,
   );
 }
+
+#[test]
+fn real_fields_preserve_digits_and_bound_actual_output() {
+  check_import(
+    include_str!("fixtures/real_formats.goo"),
+    r#"
+import gc
+import math
+import sys
+
+specs = ("0=+z14,.2f", ".3g", '#.0E', ".2%", '#.3', ".17G", "☀^10", ".1074f")
+values = [0.0, -0.0, -0.05, 1.25, 1.35, 2.675, 9.995, 999.5, sys.float_info.max]
+values += [5e-324, -5e-324, sys.float_info.min, math.nan, math.inf, -math.inf]
+for exponent in (-308, -100, -5, -4, 0, 1, 2, 3, 5, 15, 16, 80, 308):
+  x = float("1e" + str(exponent))
+  values.extend([math.nextafter(x, 0.0), x, math.nextafter(x, math.inf)])
+saved = []
+for x in values:
+  assert m.formats(x) == [format(x, spec) for spec in specs]
+  assert m.compact(x) == format(x, ".1075g")
+  saved.append((m.saved(x), format(x, "+z.1f")))
+gc.collect()
+for f, expected in saved:
+  assert m.read(f) == expected
+for n in [1, 2**53 + 1, 2**53 + 3, -(2**127), 2**1023]:
+  assert m.amount(n) == format(n, ",.2f")
+assert m.precise(1.0) == 1 << 24
+assert m.too_many(math.inf) == 3
+assert m.scaled(sys.float_info.max) == 4
+assert m.padded(1.0) == 4194307
+for f, arg in [
+  (m.amount, 2**1024), (m.precise, -0.0), (m.too_many, 1.0),
+  (m.scaled, 0.0), (m.padded, 0.0),
+]:
+  try:
+    f(arg)
+    assert False
+  except OverflowError:
+    pass
+"#,
+  );
+}

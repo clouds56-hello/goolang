@@ -22,7 +22,7 @@ pub(crate) fn field_format(
     kind.ok_or_else(|| {
       spec
         .span
-        .error("format requires text or an integer, use `!s` for display")
+        .error("format requires text, an integer or a float, use `!s` for display")
     })?
   };
   spec

@@ -9,6 +9,7 @@ pub struct FormatSpec {
   fill: Option<char>,
   align: Option<Align>,
   sign: Option<char>,
+  coerce_zero: bool,
   alternate: bool,
   zero: bool,
   width: u32,
@@ -53,6 +54,7 @@ impl FormatSpec {
       .next_if(|&c| alignment(c).is_some())
       .and_then(alignment);
     let sign = chars.next_if(|c| matches!(c, '+' | '-' | ' '));
+    let coerce_zero = chars.next_if_eq(&'z').is_some();
     let alternate = chars.next_if_eq(&'#').is_some();
     let zero = chars.next_if_eq(&'0').is_some();
     let width = count(&mut chars)?.unwrap_or(0);
@@ -66,13 +68,16 @@ impl FormatSpec {
     if chars.next().is_some() {
       return Err("invalid format specification");
     }
-    if !matches!(style, None | Some('s' | 'b' | 'o' | 'd' | 'x' | 'X' | 'c')) {
+    if style.is_some_and(|c| {
+      c == IMPLICIT_REAL || !(real_style(c) || matches!(c, 's' | 'b' | 'o' | 'd' | 'x' | 'X' | 'c'))
+    }) {
       return Err("unknown format presentation");
     }
     Ok(Self {
       fill,
       align,
       sign,
+      coerce_zero,
       alternate,
       zero,
       width,
@@ -83,49 +88,70 @@ impl FormatSpec {
   }
 
   pub fn resolve(self, kind: Kind) -> Result<FieldFormat> {
-    let mut align = self.align.unwrap_or(Align::Right);
-    let style = if kind == Kind::Str {
-      if !matches!(self.style, None | Some('s')) {
+    let style = self.style.unwrap_or(match kind {
+      Kind::Str => 's',
+      Kind::Float => IMPLICIT_REAL,
+      _ => 'd',
+    });
+    if self.coerce_zero && !real_style(style) {
+      return Err("`z` requires a real number presentation");
+    }
+    let default_align = if kind == Kind::Str {
+      if style != 's' {
         return Err("text requires the `s` format or no presentation");
       }
-      if self.sign.is_some() || self.alternate || self.group.is_some() || align == Align::AfterSign
+      if self.sign.is_some()
+        || self.alternate
+        || self.group.is_some()
+        || self.align == Some(Align::AfterSign)
       {
         return Err("text does not support a sign, prefix, grouping or `=` alignment");
       }
-      align = self.align.unwrap_or(Align::Left);
-      's'
-    } else if kind.integer() {
-      let style = self.style.unwrap_or('d');
-      if style == 's' {
-        return Err("integer format cannot use `s`, use `!s` to convert to text");
-      }
-      if self.precision.is_some() {
-        return Err("integer format does not allow a precision");
-      }
-      if style == 'c' && (self.sign.is_some() || self.alternate || self.group.is_some()) {
-        return Err("character format does not support a sign, prefix or grouping");
-      }
-      if self.group == Some(',') && style != 'd' {
-        return Err("comma grouping requires decimal digits");
-      }
-      if self.zero && self.align.is_none() {
-        align = Align::AfterSign;
-      }
-      style
+      Align::Left
     } else {
-      return Err("format requires text or an integer, use `!s` for display");
+      if !kind.integer() && kind != Kind::Float {
+        return Err("format requires text, an integer or a float, use `!s` for display");
+      }
+      if !real_style(style) {
+        if kind == Kind::Float {
+          return Err("float requires a real number format or no presentation");
+        }
+        self.check_integer(style)?;
+      }
+      if self.zero {
+        Align::AfterSign
+      } else {
+        Align::Right
+      }
     };
     Ok(FieldFormat {
       kind,
       style,
       fill: self.fill.unwrap_or(if self.zero { '0' } else { ' ' }),
-      align,
+      align: self.align.unwrap_or(default_align),
+      coerce_zero: self.coerce_zero,
       sign: self.sign.unwrap_or('-'),
       alternate: self.alternate,
       width: self.width,
       group: self.group,
       precision: self.precision,
     })
+  }
+
+  fn check_integer(self, style: char) -> Result<()> {
+    if style == 's' {
+      return Err("integer format cannot use `s`, use `!s` to convert to text");
+    }
+    if self.precision.is_some() {
+      return Err("integer format does not allow a precision");
+    }
+    if style == 'c' && (self.sign.is_some() || self.alternate || self.group.is_some()) {
+      return Err("character format does not support a sign, prefix or grouping");
+    }
+    if self.group == Some(',') && style != 'd' {
+      return Err("comma grouping requires decimal digits");
+    }
+    Ok(())
   }
 }
 
@@ -142,6 +168,9 @@ impl FieldFormat {
     if self.sign != '-' {
       spec.push(self.sign);
     }
+    if self.coerce_zero {
+      spec.push('z');
+    }
     if self.alternate {
       spec.push('#');
     }
@@ -151,16 +180,39 @@ impl FieldFormat {
     if let Some(group) = self.group {
       spec.push(group);
     }
-    if let Some(precision) = self.precision {
+    if let Some(mut precision) = self.precision {
+      // Additional significant places generate only discarded zeroes.
+      if self.trims_zeros() {
+        precision = precision.min(MAX_PLACES as u32 + 1);
+      }
       spec.push('.');
       spec.push_str(&precision.to_string());
     }
-    spec.push(self.style);
+    if self.style != IMPLICIT_REAL {
+      spec.push(self.style);
+    }
     spec
   }
 }
 
 impl FieldFormat {
+  // A finite binary64 value has at most 309 whole digits and 102
+  // separators. Allow space for signs, point and suffix. Above this
+  // threshold a short preview measures the exact cost of the field.
+  pub fn precision_probe(self) -> Option<(Self, u32)> {
+    let precision = self.precision?;
+    if !real_style(self.style) || self.trims_zeros() || precision <= MAX_BYTES as u32 - 512 {
+      return None;
+    }
+    let exact = MAX_PLACES as u32 + 1;
+    let preview = Self {
+      precision: Some(exact),
+      width: 0,
+      ..self
+    };
+    Some((preview, precision - exact))
+  }
+
   // Grouping and a sign or prefix reduce the number of available digits.
   // For power-of-two bases this gives an exact bound on the bit length.
   // A grouped zero-filled field can need an extra separator at full width.

@@ -1,6 +1,6 @@
 # RFC 0078 · Real number formats in interpolated strings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Field formats](0077-field-formats.md), [Rounding](0074-round.md), [Exact ratios](0061-integer-ratios.md)
 
@@ -62,3 +62,9 @@ These rules accept previously rejected fields. Default interpolation, integer pr
 ## Verification
 
 Compare fixed-point, exponential, general, percentage and default forms with supported Python versions. Include subnormal values, midpoint neighbors, changes of notation caused by rounding, signed zero, integer conversions, percentage overflow, nonfinite values and very high precision. Exercise short circuits, error locations, byte limits, typed constants across files, closures and clean builds. Run a complete example on both backends.
+
+## Decision and evidence
+
+Use the [shared decimal formatter](../runtime/src/scalar/format/real.rs) for constant evaluation and Wasm. Generate one rounded coefficient and use its exponent to select the final presentation. Native CPython bytecode uses [checked output sizing](../src/python/emit/limits.rs) before requesting exceptionally large precisions.
+
+The [guide and conformance cases](../tests/conformance/real_formats.rs) cover the change of notation at a rounded threshold, integer conversion, skipped fields and evaluation order. The [host tests](../tests/fixtures/real_formats.goo) include saved closures, subnormals, percentage overflow and the byte limit. A differential run compared 397,680 outputs on each of five hosts, followed by 38 checks of high precision and output boundaries. The [batch report](../examples/batches.goo) formats a rate and its difference from a target.

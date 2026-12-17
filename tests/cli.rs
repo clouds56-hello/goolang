@@ -106,6 +106,18 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "batches.goo",
+    concat!(
+      "Pass rate against a 95% target\n",
+      "Batch        Total    Rate    Delta\n",
+      "Willow       1,000   97.1%   +2.10 pp\n",
+      "Oak        100,000   95.0%   +0.00 pp\n",
+      "Cedar            8   87.5%   -7.50 pp\n",
+      "Maple            0    no samples\n",
+    ),
+  );
+  both(
+    &root,
     "dump.goo",
     concat!(
       "0000  47 4f 4f 00 74 65 73 74  |GOO.test|\n",
@@ -464,6 +476,7 @@ fn library_and_rfc_tests() {
   assert!(!root.join("build").exists());
   let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
   for (package, count) in [
+    ("batches.goo", 2),
     ("bookings.goo", 2),
     ("caret.goo", 2),
     ("collections.goo", 2),
@@ -529,6 +542,7 @@ fn readme_and_language_guide_examples() {
     "2 海 🌙\n",
     "\"tea\" × 3 = 375 cents\n{tags} [\"green\", \"tea\"]\n",
     "0042 |Cedar...| 0x002a\n1,234,567 -00012 茶\n|  海🌙  |   [2, 4]\n",
+    "37.5% 12,500.00 1.25e+04\n-0.00 +0.00 12.00\n",
     "2 8\nblue\ngreen\n",
     concat!(
       "[(3, \"Review\"), (2, \"Sketch\")]\n",

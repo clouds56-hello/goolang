@@ -3,6 +3,20 @@
 
 use super::{Kind, MAX_BYTES, Result, S, TOO_LARGE};
 
+mod real;
+
+// An omitted presentation keeps the shortest representation by default
+// and uses different notation thresholds from explicit general format.
+const IMPLICIT_REAL: char = '\0';
+const MAX_PLACES: usize = 1074;
+
+fn real_style(style: char) -> bool {
+  matches!(
+    style,
+    IMPLICIT_REAL | 'e' | 'E' | 'f' | 'F' | 'g' | 'G' | '%'
+  )
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod spec;
 #[cfg(not(target_arch = "wasm32"))]
@@ -27,6 +41,7 @@ pub struct FieldFormat {
   pub precision: Option<u32>,
   align: Align,
   sign: char,
+  coerce_zero: bool,
   alternate: bool,
   group: Option<char>,
 }
@@ -41,6 +56,7 @@ impl FieldFormat {
         ' ' => 8,
         _ => 0,
       }
+      | (u8::from(self.coerce_zero) << 7)
       | (u8::from(self.alternate) << 4)
       | match self.group {
         Some(',') => 32,
@@ -71,7 +87,7 @@ impl FieldFormat {
       8 => ' ',
       _ => return None,
     };
-    let group = match flags >> 5 {
+    let group = match (flags >> 5) & 3 {
       0 => None,
       1 => Some(','),
       2 => Some('_'),
@@ -89,6 +105,7 @@ impl FieldFormat {
       precision,
       align,
       sign,
+      coerce_zero: flags & 128 != 0,
       alternate: flags & 16 != 0,
       group,
     })
@@ -121,6 +138,7 @@ impl FieldFormat {
         };
         self.pad("", "", text, 1)
       }
+      style if real_style(style) => self.real(value.as_float()?),
       _ => self.integer(value),
     }
   }
@@ -250,10 +268,66 @@ mod tests {
       ("-5d", Kind::I32),
       ("+08", Kind::I32),
       ("04c", Kind::Int),
+      ("z", Kind::Float),
+      ("0=+z#18_.2f", Kind::Float),
+      ("🔹^z14,.0E", Kind::Int),
+      ("+z#017.3G", Kind::I32),
+      ("#.0%", Kind::Float),
+      (".15", Kind::Float),
     ] {
       let options = format(input, kind);
       assert_eq!(FieldFormat::decode(options.encode()), Some(options));
       assert_eq!(format(&options.python_spec(), kind), options);
+    }
+  }
+
+  #[test]
+  fn seventeen_digits_recover_binary64_across_every_finite_exponent() {
+    let spec = format(".17g", Kind::Float);
+    let mask = (1u64 << 52) - 1;
+    for exponent in 0..=2046u64 {
+      for mantissa in [0, 1, mask / 3, mask] {
+        let bits = (exponent << 52) | mantissa;
+        for original in [bits, bits | (1 << 63)] {
+          let S::Str(text) = spec.render(S::Float(original)).unwrap() else {
+            unreachable!()
+          };
+          assert_eq!(text.parse::<f64>().unwrap().to_bits(), original, "{text}");
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn precision_probes_account_for_exact_digits_and_trailing_zeroes() {
+    for style in ["f", "E", "g", "G", "", "%"] {
+      let spec = format(&format!("+z#20,.16777216{style}"), Kind::Float);
+      let (preview, extra) = spec.precision_probe().unwrap();
+      assert_eq!(preview.width, 0);
+      assert_eq!(preview.precision.unwrap() + extra, MAX_BYTES as u32);
+      for x in [
+        -0.0,
+        0.0001,
+        f64::from_bits(1),
+        f64::MIN_POSITIVE,
+        1.25,
+        1e305,
+      ] {
+        let length = |options: FieldFormat| {
+          let S::Str(text) = options.render(S::float(x)).unwrap() else {
+            unreachable!()
+          };
+          text.len()
+        };
+        let mut longer = preview;
+        longer.precision = Some(preview.precision.unwrap() + 512);
+        assert_eq!(length(longer), length(preview) + 512);
+      }
+    }
+    for style in [".16777216", ".16777216g", ".16777216G"] {
+      let spec = format(style, Kind::Float);
+      assert!(spec.precision_probe().is_none());
+      assert!(spec.python_spec().contains(".1075"));
     }
   }
 

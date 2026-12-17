@@ -2982,3 +2982,68 @@ fn formatted_fields_keep_unicode_width_captures_and_checked_output_limits() {
     );
   }
 }
+
+#[test]
+fn real_fields_preserve_digits_and_bound_actual_output() {
+  let module = binary(include_str!("fixtures/real_formats.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const check = (p, expected) => {
+        assert.equal(text(p), expected)
+        api.goo_release(p)
+      }
+      const held = []
+      for (let i = -64; i <= 64; i++) {
+        const sign = i < 0 ? "-" : "+"
+        const units = Math.abs(i)
+        const tenth = units % 2 === 0 ? "2" : "8"
+        const x = (i < 0 ? -1 : 1) * (units + (units % 2 === 0 ? 0.25 : 0.75))
+        held.push([api.saved(x), sign + units + "." + tenth])
+      }
+      held.push([api.saved(-0.0), "+0.0"], [api.saved(-0.001), "+0.0"])
+      api.goo_collect()
+      for (const [f, expected] of held) {
+        check(api.read(f), expected)
+        api.goo_release(f)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      check(api.compact(-0), "-0")
+      check(api.compact(1.25), "1.25")
+      const tiny = (5n ** 1074n).toString()
+      check(api.compact(Number.MIN_VALUE), tiny[0] + "." + tiny.slice(1) + "e-324")
+      assert.equal(api.precise(1), 1 << 24)
+      assert.equal(api.too_many(Infinity), 3)
+      assert.equal(api.scaled(Number.MAX_VALUE), 4)
+      assert.equal(api.padded(1), 4194307)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const call of [
+        () => api.precise(-0),
+        () => api.too_many(1),
+        () => api.scaled(0),
+        () => api.padded(0),
+        () => {
+          const input = api.goo_alloc(133)
+          const data = Buffer.from(api.memory.buffer)
+          data.writeUInt32LE(129, input)
+          data.fill(0, input + 4, input + 132)
+          data[input + 132] = 1
+          return api.amount(input)
+        },
+      ]) {
+        assert.throws(call, WebAssembly.RuntimeError)
+        api.goo_reset()
+      }
+      "#,
+    );
+  }
+}

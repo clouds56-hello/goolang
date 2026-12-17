@@ -145,7 +145,29 @@ The first line prints `0042 |Cedar...| 0x002a`. A field grows to fit a longer va
 | `,d`, `_d`, `_x` | Group decimal digits in threes. An underscore groups binary, octal and hexadecimal digits in fours. |
 | `c` | Display the integer as a Unicode scalar, with the same checks as `chr`. |
 
-Text aligns left by default and integers align right. For sign-aware padding, `=` puts the fill after the sign and any base prefix. Use `!s` before a colon to treat a number as text. Width and precision must be literal decimal digits. See [RFC 0077](../rfcs/0077-field-formats.md) for the full grammar and the [byte dump](../examples/dump.goo) for a working example.
+Text aligns left by default and numbers align right. For sign-aware padding, `=` puts the fill after the sign and any base prefix. Use `!s` before a colon to treat a number as text. Width and precision must be literal decimal digits. See [RFC 0077](../rfcs/0077-field-formats.md) for the text and integer grammar and the [byte dump](../examples/dump.goo) for a working example.
+
+### Decimal places and significant digits
+
+Use `.2f` to show two decimal places, `.2e` for scientific notation or `.3g` for three significant digits. A percentage multiplies by 100 before rounding. These presentations accept `float`, `i32` and `int`. They convert an integer to `float` first, so keep `d` for exact integer digits.
+
+```rust
+fn main() {
+  let rate = 0.375;
+  let change = -0.0001;
+  println(f"{rate:.1%} {12500:,.2f} {12500:.2e}");
+  println(f"{change:.2f} {change:+z.2f} {12.0:#.4g}");
+}
+```
+
+```text
+37.5% 12,500.00 1.25e+04
+-0.00 +0.00 12.00
+```
+
+Place `z` after the sign option to treat a rounded zero as positive. The [batch report](../examples/batches.goo) uses this for a tiny shortfall against a target. Use `#` to retain a decimal point and keep significant trailing zeroes with `g`. Uppercase `E`, `F` and `G` capitalize exponent markers and nonfinite values.
+
+With no precision, the explicit presentations use six digits after the point for `f`, `e` and `%`, or six significant digits for `g`. A bare float keeps its usual shortest display. A precision without a presentation, such as `.3`, uses significant digits and reserves at least one fractional digit in fixed point. For example, `f"{100.0:.3}"` produces `1e+02` while `f"{100.0:.3g}"` produces `100`. See [RFC 0078](../rfcs/0078-real-formats.md) for the notation thresholds.
 
 ## Ranges, slices and buffers
 

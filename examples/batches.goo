@@ -1,0 +1,33 @@
+const TARGET: float = 0.95;
+
+fn row(name: str, passed: i32, total: i32) -> str {
+  let label = f"{name:<8} {total:>9,d}";
+  if total == 0 { return f"{label}    no samples"; }
+  let rate = float(passed) / total;
+  let points = 100.0 * (rate - TARGET);
+  f"{label} {rate:>7.1%} {points:+z7.2f} pp"
+}
+
+fn main() {
+  println(f"Pass rate against a {TARGET:.0%} target");
+  println("Batch        Total    Rate    Delta");
+  for (name, passed, total) in [
+    ("Willow", 971, 1000),
+    ("Oak", 94_999, 100_000),
+    ("Cedar", 7, 8),
+    ("Maple", 0, 0),
+  ] {
+    println(row(name, passed, total));
+  }
+}
+
+#[test]
+fn a_small_shortfall_rounds_to_positive_zero() {
+  assert(row("Oak", 94_999, 100_000) == "Oak        100,000   95.0%   +0.00 pp");
+}
+
+#[test]
+fn missing_samples_have_no_rate() {
+  assert(row("Maple", 0, 0) == "Maple            0    no samples");
+  assert(row("Cedar", 7, 8) == "Cedar            8   87.5%   -7.50 pp");
+}

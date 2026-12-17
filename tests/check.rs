@@ -702,6 +702,8 @@ fn interpolation_reports_the_original_field_location() {
     (r#"f"{1}{2""#, "unterminated interpolation field", "{"),
     (r#"f"{1!z}""#, "unsupported interpolation conversion", "z"),
     (r#"f"{1:02q}""#, "unknown format presentation", ":02q"),
+    (r#"f"{1.0:08x}""#, "float requires a real number", ":08x"),
+    (r#"f"{-1:+z04d}""#, "`z` requires a real number", ":+z04d"),
     (
       r#"f"{1:.2d}""#,
       "integer format does not allow a precision",
@@ -4688,6 +4690,76 @@ fn format_constants_validate_skipped_fields_and_bound_output() {
     (
       "const SKIP: bool = false && f\"{1:03s}\" == \"\";",
       "integer format cannot use `s`",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn real_presentations_require_compatible_values_and_literal_options() {
+  for (body, message) in [
+    ("f\"{2.5:x}\";", "float requires a real number format"),
+    ("f\"{2.5!r:.2f}\";", "text requires the `s` format"),
+    ("f\"{2.5!s:%}\";", "text requires the `s` format"),
+    ("f\"{1:z}\";", "`z` requires a real number"),
+    ("f\"{1n:z#x}\";", "`z` requires a real number"),
+    ("f\"{\"x\":z}\";", "`z` requires a real number"),
+    ("f\"{1:.4}\";", "integer format does not allow a precision"),
+    ("f\"{1.0:zz.2f}\";", "invalid format specification"),
+    ("f\"{1.0:#z.2f}\";", "invalid format specification"),
+    (
+      "f\"{1.0:.16777217g}\";",
+      "format width or precision exceeds",
+    ),
+    ("f\"{1.0:\\0}\";", "unknown format presentation"),
+    ("f\"{false:.2f}\";", "use `!s` for display"),
+    ("f\"{1.0:05.2%f}\";", "invalid format specification"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn constant_real_formats_bound_actual_output_and_check_skipped_syntax() {
+  for (source, expected) in [
+    (
+      "const S: str = f\"{(1n << 1024):.3e}\";",
+      "integer too large for float",
+    ),
+    (
+      "const S: str = f\"{0.0:.16777215f}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const S: str = f\"{-1.0:.16777214F}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const S: str = f\"{1.0:.16777211e}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const S: str = f\"{1.0:#.16777216g}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const S: str = f\"{1.0:🌙^4194308.0%}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const B: bool = true || f\"{42.0:z0x}\" == \"\";",
+      "`z` requires a real number",
+    ),
+    (
+      "const B: bool = false && f\"{1:z}\" == \"\";",
+      "`z` requires a real number",
     ),
   ] {
     let pkg = Package::single(source);

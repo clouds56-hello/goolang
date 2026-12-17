@@ -190,6 +190,7 @@ fn permuting_declarations_preserves_every_artifact() {
     r#"pub fn residues() -> set<i32> { {n % BASE for n in multiples()} }"#,
     r#"pub const BANNER: str = f"{LABEL!r} {BASE + 1}";"#,
     r#"pub const CODE: str = f"{LABEL:.5s} {BASE:#04x}";"#,
+    r#"pub const SCALE: str = f"{DECIMAL:.3e} {START:+z.1%}";"#,
     r#"pub fn summary() -> str { f"{BANNER} {{total={total()}}}" }"#,
     r#"pub fn words() -> str { "-".join(LABEL.strip().split()).replace("a", prefix) }"#,
     r#"pub fn fragments() -> [bytearray] { packet().split(RAW, BASE) }"#,
@@ -203,6 +204,7 @@ fn permuting_declarations_preserves_every_artifact() {
       assert(prefix.isalpha() && LABEL.isprintable() && !LABEL.isascii());
       assert(prefix.isidentifier() && !LABEL.isidentifier());
       assert(CODE == "total 0x06" && CODE == f"{prefix:<5s} {BASE:#04x}");
+      assert(SCALE == "6.338e+29 +300.0%" && SCALE == f"{DECIMAL:.3e} {START:+z.1%}");
       assert(LABEL.enumerate(1).step_by(START).last() == Option::Some((BASE + 1, chr(MOON))));
       assert(range(BASE).reversed().step_by(START).sum() == 7);
       assert(units(Reading::Present(Boxed { value: LABEL })) == MAG);
