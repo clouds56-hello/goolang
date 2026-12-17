@@ -1,0 +1,26 @@
+fn dump(data: memoryview) -> [str] {
+  [line(offset, data[offset..min(offset + 8, data.len())])
+    for offset in range(data.len()).step_by(8)]
+}
+
+fn line(offset: i32, row: memoryview) -> str {
+  let ascii = "".join([if b >= 32 && b < 127 { chr(b) } else { "." } for b in row]);
+  f"{offset:04x}  {row.hex(" "):<23}  |{ascii}|"
+}
+
+fn main() {
+  let packet: bytearray = b"GOO\x00test\nbytes:\x7f\xfe\xff";
+  for row in dump(memoryview(packet)) { println(row); }
+}
+
+#[test]
+fn a_partial_row_keeps_the_text_column_aligned() {
+  let bytes = memoryview(b"xG\x00\xffy");
+  assert(dump(bytes[1..4]) == ["0000  47 00 ff                 |G..|"]);
+}
+
+#[test]
+fn no_extra_row_at_an_exact_boundary() {
+  assert(dump(memoryview(b"")).len() == 0);
+  assert(dump(memoryview(b"12345678")) == ["0000  31 32 33 34 35 36 37 38  |12345678|"]);
+}

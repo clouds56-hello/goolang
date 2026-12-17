@@ -95,4 +95,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0074](0074-round.md) | Decimal rounding with ties to even | Implemented |
 | [0075](0075-identifier-tests.md) | Unicode identifier checks on strings | Implemented |
 | [0076](0076-step-by.md) | Sampling an iterable with `step_by` | Implemented |
-| [0077](0077-field-formats.md) | Text and integer formats in interpolated strings | Proposed |
+| [0077](0077-field-formats.md) | Text and integer formats in interpolated strings | Implemented |

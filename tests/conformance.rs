@@ -756,3 +756,6 @@ mod identifiers;
 
 #[path = "conformance/sampling.rs"]
 mod sampling;
+
+#[path = "conformance/field_formats.rs"]
+mod field_formats;

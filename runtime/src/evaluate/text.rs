@@ -4,7 +4,7 @@
 mod input;
 mod search;
 
-pub(super) use input::{classify, hex, parse_digits, parse_integer};
+pub(super) use input::{classify, field_prefix, hex, parse_digits, parse_integer};
 
 use super::{MAX_BYTES, bytes, goo_read_word as load, heap};
 use crate::{MAX_SPLIT_PARTS, Text, TextMethod::*, character::whitespace};

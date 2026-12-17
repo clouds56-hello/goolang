@@ -1228,13 +1228,14 @@ impl<'s> Parser<'s> {
       if let Token::Str(part) = self.token() {
         parts.push(FormatPart {
           value: self.span().at(ExprKind::Str(part.clone())),
-          quoted: false,
+          conversion: None,
+          spec: None,
         });
         self.pos += 1;
         continue;
       }
       self.expect("{")?;
-      if self.text() == "}" {
+      if self.text() == "}" || matches!(self.token(), Token::FormatSpec(_)) {
         return Err(
           self
             .span()
@@ -1243,25 +1244,34 @@ impl<'s> Parser<'s> {
         );
       }
       let value = self.expr()?;
-      let quoted = self.eat("!");
-      if quoted && !self.eat("r") {
+      let conversion = if !self.eat("!") {
+        None
+      } else if self.eat("r") {
+        Some(FieldConversion::Repr)
+      } else if self.eat("s") {
+        Some(FieldConversion::Display)
+      } else {
         return Err(
           self
             .span()
             .error("unsupported interpolation conversion")
-            .help("Use `!r` to display quotes and escapes, or omit the conversion."),
+            .help("Use `!r` for quoted text or `!s` for ordinary display."),
         );
-      }
-      if self.text() == ":" {
-        return Err(
-          self
-            .span()
-            .error("format specifiers are unsupported")
-            .help("Convert the value inside the expression instead."),
-        );
+      };
+      let mut spec = None;
+      if let Token::FormatSpec(text) = self.token() {
+        if !text.is_empty() {
+          let format = goo_runtime::FormatSpec::parse(text).map_err(|e| self.span().error(e))?;
+          spec = Some(Box::new(self.span().at(format)));
+        }
+        self.pos += 1;
       }
       self.expect("}")?;
-      parts.push(FormatPart { value, quoted });
+      parts.push(FormatPart {
+        value,
+        conversion,
+        spec,
+      });
     }
     self.pos += 1;
     Ok(ExprKind::Interpolate(parts))

@@ -88,6 +88,8 @@ The [integer converter](../runtime/src/scalar/integer_bytes.rs) checks a value a
 
 The [hexadecimal converter](../runtime/src/hex.rs) serves constant evaluation and Wasm. Each 8 KiB input block continues the previous group or digit pair, so a view can refer to part of a large host allocation. The [CPython emitter](../src/python/emit/hex.rs) bounds formatted lengths before native calls. For source inputs over 32 MiB it counts ASCII whitespace to check the decoded length. It copies view contents in logical order for decoding and converts binary input to ASCII text on CPython 3.12 and 3.13.
 
+For [field formats](../rfcs/0077-field-formats.md), the [lexer](../src/lexer.rs) retains literal whitespace, fill characters and leading zeroes. The [parser and type rules](../runtime/src/scalar/format/spec.rs) resolve the options before code generation. The [shared formatter](../runtime/src/scalar/format.rs) handles constants and dynamic Wasm fields. A [bounded input scan](../runtime/src/evaluate/text/input.rs) reads only the necessary UTF-8 blocks for a text precision. The [CPython emitter](../src/python/emit/limits.rs) checks digit counts and large padding requests before calling the native format method. Every part still passes through the interpolation byte budget.
+
 The [padding routine](../runtime/src/scalar/padding.rs) measures alignment in Unicode scalars or octets. It checks capacity in bytes before building the result. The compiler uses it for constants and Wasm uses it for calls. [CPython](../src/python/emit/limits.rs) checks the size of the input plus the encoded fill repeated for the missing width, then calls the native method.
 
 [Tab expansion](../runtime/src/scalar/tabs.rs) counts columns since the previous tab, carriage return or newline. One pass checks the exact encoded length, and a second writes the result. For [CPython](../src/python/emit/tabs.rs), a single helper per input family first checks a bound from the number of tabs. It scans the positions only when necessary. Wasm reads [long inputs](../runtime/src/evaluate/text/input.rs) in blocks when removing tabs.
@@ -196,6 +198,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Collection and data display](../tests/conformance/display.rs) | Record fields, variant tags, nested strings, deterministic ordering, exact size limits and 10,000 formatted pairs |
 | [Structural equality](../tests/conformance/equality.rs) | Tags, ordered fields, NaN, membership, shared helpers and 50,000-node comparisons |
 | [Comprehensions](../tests/conformance/comprehensions.rs) | Clause ordering, type hints, scoped bindings, sparse results, early exits and 62 nested iterations |
+| [Field formats](../tests/conformance/field_formats.rs) | Typed presentations, signs, grouped digits, multibyte fills, [saved values and size limits](../tests/fixtures/field_formats.goo) |
 | [Interpolation](../tests/conformance/interpolation.rs) | Nested expressions, constant folding, quoted output, control flow and 2,048 adjacent fields |
 | [Text and binary methods](../tests/conformance/text.rs) | 2,600 paired text and byte results, whitespace, size limits and non-overlapping patterns |
 | [Search patterns](../tests/conformance/search_patterns.rs) | All octets, mixed tuple types, early returns and [host-supplied candidates](../tests/fixtures/search_patterns.goo) |

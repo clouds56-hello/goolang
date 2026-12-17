@@ -61,7 +61,16 @@ impl Builder<'_, '_> {
         diverges = true;
         continue;
       }
-      let text = self.render_value(value, field.quoted, field.value.span)?;
+      let format = primitives::field_format(field, value.ty.scalar())?;
+      let mut text = if format.is_none() || field.conversion.is_some() {
+        let quoted = field.conversion == Some(FieldConversion::Repr);
+        self.render_value(value, quoted, field.value.span)?
+      } else {
+        value
+      };
+      if let Some(format) = format {
+        text = self.value(Ty::Str, Op::Format(format, text.reg));
+      }
       if !diverges {
         self.push_part(&parts, text.reg);
       }

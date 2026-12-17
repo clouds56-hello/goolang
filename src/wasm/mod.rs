@@ -151,6 +151,7 @@ impl Layout {
               primitive.lhs == goo_runtime::Kind::Str && primitive.op.case_name().is_some();
             Helper::Eval
           }
+          Op::Format(..) => Helper::Eval4,
           Op::Classify(test, source, _) => {
             self.unicode_tables |= *source == goo_runtime::TextSource::Str && test.needs_table();
             Helper::Eval

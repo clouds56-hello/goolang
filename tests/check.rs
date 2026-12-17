@@ -700,8 +700,13 @@ fn interpolation_reports_the_original_field_location() {
     (r#"f"broken }""#, "unmatched `}`", "}"),
     (r#"f"{value""#, "unterminated interpolation field", "{"),
     (r#"f"{1}{2""#, "unterminated interpolation field", "{"),
-    (r#"f"{1!s}""#, "unsupported interpolation conversion", "s"),
-    (r#"f"{1:02}""#, "format specifiers are unsupported", ":"),
+    (r#"f"{1!z}""#, "unsupported interpolation conversion", "z"),
+    (r#"f"{1:02q}""#, "unknown format presentation", ":02q"),
+    (
+      r#"f"{1:.2d}""#,
+      "integer format does not allow a precision",
+      ":.2d",
+    ),
     (r#"f"{1+}""#, "expected an expression", "}"),
     (r#"f"hello {f"内側 {missing}"}""#, "unknown name", "missing"),
     (r#"f"{x!}""#, "unsupported interpolation conversion", "}"),
@@ -4620,5 +4625,77 @@ fn sampling_requires_an_iterable_and_one_i32_stride() {
     ),
   ] {
     assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn invalid_format_options_fail_during_checking() {
+  for (body, message) in [
+    ("f\"{2:+c}\";", "character format does not support a sign"),
+    ("f\"{1:,X}\";", "comma grouping requires decimal digits"),
+    ("f\"{3:>s}\";", "integer format cannot use `s`"),
+    ("f\"{2!r:x}\";", "text requires the `s` format"),
+    ("f\"{\"hi\":^8d}\";", "text requires the `s` format"),
+    ("f\"{\"hi\":+5}\";", "text does not support a sign"),
+    ("f\"{1:{2}d}\";", "nested format fields are unsupported"),
+    ("f\"{1:16777217}\";", "format width or precision exceeds"),
+    (
+      "f\"{\"abc\":.9999999999999999999999999999s}\";",
+      "format width or precision exceeds",
+    ),
+    ("f\"{1:０１d}\";", "invalid format specification"),
+    ("f\"{1:.d}\";", "format precision requires decimal digits"),
+    ("f\"{1:##x}\";", "invalid format specification"),
+    ("f\"{1:2\";", "unterminated format specification"),
+    ("f\"{[1]:>5}\";", "use `!s` for display"),
+    ("f\"{\"a\":=5s}\";", "text does not support a sign"),
+    (
+      "f\"{:d}\";",
+      "expected an expression in an interpolation field",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn format_constants_validate_skipped_fields_and_bound_output() {
+  for (source, expected) in [
+    (
+      "const S: str = f\"{-1:c}\";",
+      "chr requires a Unicode scalar",
+    ),
+    (
+      "const S: str = f\"{0xd800:c}\";",
+      "chr requires a Unicode scalar",
+    ),
+    (
+      "const S: str = f\"{1114112n:c}\";",
+      "chr requires a Unicode scalar",
+    ),
+    (
+      "const S: str = f\"{\"\":🌙^4194305}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const S: str = f\"{1:016777216,d}\";",
+      "exceeds the resource limit",
+    ),
+    (
+      "const SKIP: bool = true || f\"{1:+c}\" == \"\";",
+      "character format does not support a sign",
+    ),
+    (
+      "const SKIP: bool = false && f\"{1:03s}\" == \"\";",
+      "integer format cannot use `s`",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
   }
 }

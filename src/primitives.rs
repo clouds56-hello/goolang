@@ -2,10 +2,35 @@
 
 use crate::{
   Diagnostic, Span,
-  syntax::{Binary, Unary},
+  syntax::{Binary, FormatPart, Unary},
   types::Ty,
 };
 use goo_runtime::{Kind, Operation, Scalar};
+
+// An explicit conversion runs before formatting, even when the
+// original value is a number. Constants and dynamic fields agree.
+pub(crate) fn field_format(
+  part: &FormatPart,
+  kind: Option<Kind>,
+) -> Result<Option<goo_runtime::FieldFormat>, Diagnostic> {
+  let Some(spec) = &part.spec else {
+    return Ok(None);
+  };
+  let kind = if part.conversion.is_some() {
+    Kind::Str
+  } else {
+    kind.ok_or_else(|| {
+      spec
+        .span
+        .error("format requires text or an integer, use `!s` for display")
+    })?
+  };
+  spec
+    .value
+    .resolve(kind)
+    .map(Some)
+    .map_err(|e| spec.span.error(e))
+}
 
 impl Binary {
   pub(crate) fn primitive(self) -> Option<Operation> {

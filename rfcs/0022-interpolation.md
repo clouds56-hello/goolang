@@ -58,7 +58,7 @@ Execute the guide, compare nested text and collection display across both target
 
 ## Open questions
 
-Numeric width, precision, alignment, debug labels and additional conversion flags can be considered separately.
+[RFC 0077](0077-field-formats.md) adds text and integer presentations, alignment, text precision and `!s`. Debug labels remain an open question.
 
 ## Decision and evidence
 

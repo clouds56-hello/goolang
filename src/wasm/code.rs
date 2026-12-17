@@ -185,6 +185,15 @@ impl Codegen<'_> {
           .local_get(*reverse)
           .call(helpers[&Helper::Eval]);
       }
+      Op::Format(format, value) => {
+        let [op, fill, width, precision] = format.encode();
+        w.i32_const(op as i32)
+          .local_get(*value)
+          .i32_const(fill as i32)
+          .i32_const(width as i32)
+          .i32_const(precision as i32)
+          .call(helpers[&Helper::Eval4]);
+      }
       Op::Classify(test, source, data) => {
         w.i32_const(test.encode(*source) as i32)
           .local_get(*data)

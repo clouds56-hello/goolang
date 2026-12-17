@@ -175,15 +175,25 @@ impl Evaluator<'_> {
       E::Interpolate(parts) => {
         let mut result = String::new();
         for part in parts {
-          let value = self.expression(&part.value, live, None)?;
-          let op = if part.quoted {
-            Operation::Repr
-          } else {
-            Operation::ToStr
-          };
-          let C::Str(text) = apply(op, value, None)? else {
-            unreachable!()
-          };
+          let mut value = self.expression(&part.value, live, None)?;
+          let format = crate::primitives::field_format(part, Some(value.kind()))?;
+          if !live {
+            continue;
+          }
+          if format.is_none() || part.conversion.is_some() {
+            let op = if part.conversion == Some(FieldConversion::Repr) {
+              Operation::Repr
+            } else {
+              Operation::ToStr
+            };
+            value = apply(op, value, None)?;
+          }
+          if let Some(format) = format {
+            value = format
+              .render(value)
+              .map_err(|e| part.value.span.error(format!("{e} in constant")))?;
+          }
+          let C::Str(text) = value else { unreachable!() };
           if text.len() > MAX_DATA - result.len() {
             return Err(
               part

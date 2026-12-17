@@ -106,6 +106,15 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "dump.goo",
+    concat!(
+      "0000  47 4f 4f 00 74 65 73 74  |GOO.test|\n",
+      "0008  0a 62 79 74 65 73 3a 7f  |.bytes:.|\n",
+      "0010  fe ff                    |..|\n",
+    ),
+  );
+  both(
+    &root,
     "grades.goo",
     concat!(
       "Paper 1  B\nPaper 2  absent\nPaper 3  F\nPaper 4  A\n",
@@ -461,6 +470,7 @@ fn library_and_rfc_tests() {
     ("columns.goo", 2),
     ("decimal", 3),
     ("departures.goo", 2),
+    ("dump.goo", 2),
     ("grades.goo", 2),
     ("headers.goo", 2),
     ("headings.goo", 2),
@@ -518,6 +528,7 @@ fn readme_and_language_guide_examples() {
     "true\n",
     "2 海 🌙\n",
     "\"tea\" × 3 = 375 cents\n{tags} [\"green\", \"tea\"]\n",
+    "0042 |Cedar...| 0x002a\n1,234,567 -00012 茶\n|  海🌙  |   [2, 4]\n",
     "2 8\nblue\ngreen\n",
     concat!(
       "[(3, \"Review\"), (2, \"Sketch\")]\n",

@@ -2,6 +2,7 @@
 //! to allocate the result. Mirror the shared scalar evaluator's bounds.
 
 use super::*;
+use goo_runtime::FieldFormat;
 
 const MAX_BYTES: i64 = goo_runtime::MAX_SCALAR_BYTES as i64;
 const MAX_BITS: i64 = 8 * MAX_BYTES;
@@ -66,37 +67,103 @@ impl Builder {
 
   pub(super) fn check_padding(&mut self, args: &[Reg], unicode: bool) {
     let (data, width) = (args[0], args[1]);
-    let length = |b: &mut Builder| {
-      b.global("$len", true);
-      b.load(data);
-      b.asm.op(Call, 1);
-    };
     if !unicode {
-      length(self);
+      self.global("$len", true);
+      self.load(data);
+      self.asm.op(Call, 1);
       self.at_most(MAX_BYTES);
       self.load(width);
       self.at_most(MAX_BYTES);
       return;
     }
+    self.check_padded_text(
+      data,
+      |b| b.load(width),
+      |b| {
+        if let Some(&fill) = args.get(2) {
+          b.utf8_size(fill);
+          b.asm.op(BinaryOp, MUL);
+        }
+      },
+    );
+  }
 
+  fn check_padded_text(
+    &mut self,
+    data: Reg,
+    width: impl Fn(&mut Self),
+    scale: impl FnOnce(&mut Self),
+  ) {
+    let length = |b: &mut Self| {
+      b.global("$len", true);
+      b.load(data);
+      b.asm.op(Call, 1);
+    };
     // The native width counts scalars. Add only the missing units,
     // multiplied by the encoded length of the chosen fill.
     self.utf8_size(data);
     let ready = self.asm.label();
-    self.load(width);
+    width(self);
     length(self);
     self.asm.op(CompareOp, GT);
     self.asm.jump(PopJumpIfFalse, ready);
-    self.load(width);
+    width(self);
     length(self);
     self.asm.op(BinaryOp, SUB);
-    if let Some(&fill) = args.get(2) {
-      self.utf8_size(fill);
-      self.asm.op(BinaryOp, MUL);
-    }
+    scale(self);
     self.asm.op(BinaryOp, ADD);
     self.asm.mark(ready);
     self.at_most(MAX_BYTES);
+  }
+
+  fn native_format(&mut self, format: FieldFormat, value: Reg) {
+    self.callable(|f| {
+      f.load(value);
+      f.attr("__format__");
+    });
+    self.text(&format.python_spec());
+    self.asm.op(Call, 1);
+  }
+
+  pub(super) fn format_field(&mut self, format: FieldFormat, value: Reg, dest: Reg) {
+    if format.style == 'c' {
+      self.reject_surrogate(value);
+    }
+    if let Some(limit) = format.integer_bit_limit(false) {
+      let negative = format.integer_bit_limit(true).unwrap();
+      if format.kind == Kind::Int || limit < 32 || negative < 32 {
+        self.bits(value);
+        if limit != negative {
+          self.load(value);
+          self.int(0);
+          self.asm.op(CompareOp, LT);
+          self.int(limit - negative);
+          self.asm.op(BinaryOp, MUL);
+          self.asm.op(BinaryOp, ADD);
+        }
+        self.at_most(limit);
+      }
+    }
+    // Only a width over a quarter of the byte budget can overflow
+    // through padding. Measure the unpadded value before requesting
+    // such a field, using the same checked input register both times.
+    if i64::from(format.width) > MAX_BYTES / 4
+      && (matches!(format.style, 's' | 'c') || !format.fill.is_ascii())
+    {
+      let mut plain = format;
+      plain.width = 0;
+      self.native_format(plain, value);
+      self.asm.op(StoreFast, dest);
+      self.check_padded_text(
+        dest,
+        |b| b.int(i64::from(format.width)),
+        |b| {
+          b.int(format.fill.len_utf8() as i64);
+          b.asm.op(BinaryOp, MUL);
+        },
+      );
+    }
+    self.native_format(format, value);
   }
 
   // Native splitlines has no cut limit. Each line consumes at least

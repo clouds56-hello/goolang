@@ -103,6 +103,32 @@ impl Input {
   }
 }
 
+// Precision counts scalars in the output. A host can supply a much
+// longer string, so stop at the selected boundary in the final block.
+pub(in crate::evaluate) fn field_prefix(ptr: u32, mut remaining: usize) -> Option<crate::Scalar> {
+  let input = Input::host(ptr, TextSource::Str)?;
+  let mut result = String::with_capacity(input.len.min(remaining));
+  if remaining != 0 {
+    input.blocks_while(|block| {
+      let text = str::from_utf8(block).ok()?;
+      let mut len = text.len();
+      for (i, _) in text.char_indices() {
+        if remaining == 0 {
+          len = i;
+          break;
+        }
+        remaining -= 1;
+      }
+      if result.len() + len > super::MAX_BYTES {
+        return None;
+      }
+      result.push_str(&text[..len]);
+      Some(remaining != 0)
+    })?;
+  }
+  Some(crate::Scalar::Str(result))
+}
+
 // Removing tabs can bring a long host input back under the result
 // limit. Read complete scalars in blocks instead of copying the input.
 pub(super) fn without_tabs(ptr: u32, source: TextSource) -> Option<u32> {

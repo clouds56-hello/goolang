@@ -274,7 +274,14 @@ pub struct NamedCall {
 #[derive(Clone, Debug)]
 pub struct FormatPart {
   pub value: Expr,
-  pub quoted: bool,
+  pub conversion: Option<FieldConversion>,
+  pub spec: Option<Box<Spanned<goo_runtime::FormatSpec>>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldConversion {
+  Display,
+  Repr,
 }
 
 #[derive(Clone, Debug)]

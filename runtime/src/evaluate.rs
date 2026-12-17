@@ -110,6 +110,13 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
     let modulus = read(op.modulus, c)?;
     return store(base.modular_power(exponent, modulus).ok()?);
   }
+  if let Some(format) = crate::FieldFormat::decode([operation, b, c, d as u32]) {
+    let value = match (format.kind, format.precision) {
+      (Kind::Str, Some(n)) if goo_read_word(a) > n => text::field_prefix(a, n as usize)?,
+      _ => read(format.kind, a)?,
+    };
+    return store(format.render(value).ok()?);
+  }
   let primitive = Primitive::decode(operation)?;
   if primitive.parses_integer() {
     let base = match primitive.rhs {

@@ -1,6 +1,6 @@
 # RFC 0077 · Text and integer formats in interpolated strings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Interpolation](0022-interpolation.md), [Padding](0068-padding.md), [Integer bases](0063-integer-bases.md), [Scalar limits](0012-scalar-expansion.md)
 
@@ -57,8 +57,14 @@ The [Python format specification](https://docs.python.org/3/library/string.html#
 
 ## Compatibility
 
-A field with no new syntax preserves its existing display. The two backends keep their host interfaces. The Wasm evaluator receives checked formatting options. The CPython emitter can call the native formatting method after performing any required Goolang display conversion.
+A field with no new syntax preserves its existing display. Rust callers inspecting `FormatPart` can match its `conversion` and `spec` fields. The previous `quoted` flag represented only `!r`. The two backends keep their host interfaces. The Wasm evaluator receives checked formatting options. The CPython emitter can call the native formatting method after performing any required Goolang display conversion.
 
 ## Verification
 
 Run the guide and a complete application. Check each alignment, multibyte fill characters, escaped braces, named arguments, type annotations, nested fields, constants, negative integers, large magnitudes, padding, grouped bases, scalar boundaries and incorrect flags. Compare independent results for both targets. Verify order-independent packages, skipped operations, captured values, size failures and byte-for-byte reproduction.
+
+## Decision and evidence
+
+Adopt checked literal specifications and the explicit `!s` conversion. The [options](../runtime/src/scalar/format/spec.rs) determine the representation once. The [Rust formatter](../runtime/src/scalar/format.rs) groups digits after inserting sign-aware zeroes. A direct text precision on Wasm can read a prefix from a host string larger than the result limit.
+
+The [conformance cases](../tests/conformance/field_formats.rs) exercise expression boundaries, earlier constants, early exits and captures. The [host fixture](../tests/fixtures/field_formats.goo) checks code points, UTF-8 block boundaries and storage limits. A differential run compared 224,900 fields from 6,400 specifications on each of five hosts. The [byte dump](../examples/dump.goo) combines a hexadecimal offset with a left-aligned column of bytes.

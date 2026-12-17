@@ -76,6 +76,7 @@ pub enum Op {
   Text(goo_runtime::Text, Vec<Reg>),
   Hex(goo_runtime::Hex, Vec<Reg>),
   IntegerBytes(goo_runtime::IntegerBytes, Vec<Reg>),
+  Format(goo_runtime::FieldFormat, Reg),
   Classify(
     goo_runtime::character::CharacterTest,
     goo_runtime::TextSource,

@@ -1,0 +1,22 @@
+pub fn tag(n: i32, text: str) -> str {
+  f"{n:+#010x} {text:.<9.4s}"
+}
+
+pub fn saved(n: i32, text: str) -> () => str {
+  let result = tag(n, text);
+  () => f"[{result:^24}]"
+}
+
+pub fn read(f: () => str) -> str { f() }
+
+pub fn radices(n: int) -> [str] {
+  [f"{n:+013,d}", f"{n:#019_b}", f"{n:#_o}", f"{n:0=+#15_X}", f"{n:海>12x}"]
+}
+
+pub fn character(n: i32) -> str { f"{n:*^7c}" }
+pub fn wide(text: str) -> i32 { f"{text:🌙<4194305s}".len() }
+pub fn exact(text: str) -> i32 { f"{text:🌙<4194304s}".len() }
+pub fn grouped(n: i32) -> i32 { f"{n:016777216,d}".len() }
+pub fn digits(n: int) -> i32 { f"{n:#_b}".len() }
+pub fn clipped(s: str) -> str { f"{s:.3s}" }
+pub fn block(s: str) -> str { f"{s:.8192s}" }

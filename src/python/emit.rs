@@ -82,6 +82,7 @@ impl Builder {
           self.expression(*dest, op);
           self.asm.op(StoreFast, *dest);
           match op {
+            Op::Format(..) => self.check_text_length(*dest),
             Op::Apply(primitive, ..) => self.check_result(*primitive, *dest),
             Op::ModularPower(op, _) if op.modulus == Kind::Int => self.check_magnitude(*dest),
             Op::Divmod(operation, ..) => self.check_divmod(*operation, *dest),
@@ -147,6 +148,7 @@ impl Builder {
       Op::Int(i) => self.int(i64::from(*i)),
       Op::Str(s) => self.text(s),
       Op::Scalar(v) => self.scalar(v),
+      Op::Format(format, value) => self.format_field(*format, *value, dest),
       Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
       Op::ModularPower(_, args) => {
         self.global("$pow", true);

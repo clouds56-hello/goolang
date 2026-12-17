@@ -9,6 +9,7 @@ pub(crate) enum Token<'s> {
   Literal(Scalar),
   Str(String),
   FormatStart,
+  FormatSpec(String),
   FormatEnd,
   End,
 }
@@ -70,6 +71,16 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
         fields.extend(lexer.format_part(field.literal, &mut tokens)?);
         continue;
       }
+      ':'
+        if fields.last().is_some_and(Field::accepts_spec)
+          && !source[start..].starts_with("::")
+          && !tokens
+            .last()
+            .is_some_and(|t| t.value.text().starts_with('\'')) =>
+      {
+        lexer.bump();
+        Token::FormatSpec(lexer.format_spec(start)?)
+      }
       'b' if source[start..].starts_with("b\"") => {
         lexer.bump();
         let text = lexer.string(start, true, fields.last())?;
@@ -125,6 +136,11 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
       match token {
         Token::Text("{") => field.depth += 1,
         Token::Text("}") => field.depth -= 1,
+        Token::Text("(" | "[") => field.groups += 1,
+        Token::Text(")" | "]") => field.groups = field.groups.saturating_sub(1),
+        // An if-let pattern can carry a type at the field's outer level.
+        Token::Text("let") if field.outer() => field.pattern = true,
+        Token::Text("=") if field.outer() => field.pattern = false,
         _ => (),
       }
     }
@@ -177,9 +193,19 @@ struct Field {
   literal: usize,
   open: Span,
   depth: usize,
+  groups: usize,
+  pattern: bool,
 }
 
 impl Field {
+  fn outer(&self) -> bool {
+    self.depth == 0 && self.groups == 0
+  }
+
+  fn accepts_spec(&self) -> bool {
+    self.outer() && !self.pattern
+  }
+
   fn unclosed(&self) -> Diagnostic {
     self
       .open
@@ -324,6 +350,8 @@ impl<'s> Lexer<'s> {
             literal,
             open,
             depth: 0,
+            groups: 0,
+            pattern: false,
           }));
         }
         Some('}') => {
@@ -344,6 +372,37 @@ impl<'s> Lexer<'s> {
           value.push(c);
         }
         None => return Err(self.from(literal).error("unterminated interpolated string")),
+      }
+    }
+  }
+
+  // Whitespace, a leading zero and punctuation are significant here.
+  // Leave the closing brace for the normal field-resumption path.
+  fn format_spec(&mut self, start: usize) -> Result<String, Diagnostic> {
+    let mut spec = String::new();
+    loop {
+      match self.peek() {
+        Some('}') => return Ok(spec),
+        Some('{') => {
+          let open = self.offset;
+          self.bump();
+          return Err(
+            self
+              .from(open)
+              .error("nested format fields are unsupported"),
+          );
+        }
+        None | Some('"') => {
+          return Err(self.from(start).error("unterminated format specification"));
+        }
+        Some('\\') => {
+          self.bump();
+          spec.push(self.escape(false)?);
+        }
+        Some(ch) => {
+          self.bump();
+          spec.push(ch);
+        }
       }
     }
   }
@@ -424,6 +483,23 @@ impl<'s> Lexer<'s> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn specifications_start_only_at_a_complete_field_boundary() {
+    let source = r#"f"{pair(item: Foo::new({ "a": 1 }), f: (x: i32) => x):0>5}
+      {if let n: i32 = x { n } else { 0 }:+04d}
+      {'outer: loop { break 'outer 42; }:#06x}
+      {f"{n: 5}":\u{1f319}^8}""#;
+    let specs: Vec<_> = lex(source, 0)
+      .unwrap()
+      .into_iter()
+      .filter_map(|t| match t.value {
+        Token::FormatSpec(spec) => Some(spec),
+        _ => None,
+      })
+      .collect();
+    assert_eq!(specs, ["0>5", "+04d", "#06x", " 5", "🌙^8"]);
+  }
 
   #[test]
   fn unicode_comments_and_numbers() {

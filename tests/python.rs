@@ -1861,3 +1861,42 @@ assert m.count(120000, limit) == 1
 "#,
   );
 }
+
+#[test]
+fn formatted_fields_keep_unicode_width_captures_and_checked_output_limits() {
+  check_import(
+    include_str!("fixtures/field_formats.goo"),
+    r#"
+import gc
+
+for n in [0, 1, -1, -2**31, 2**31-1, 10**80, -10**80]:
+  assert m.radices(n) == [format(n, s) for s in ('+013,d', '#019_b', '#_o', '0=+#15_X', '海>12x')]
+for cp in [0, 32, 255, 0x8336, 0x1f319, 0x10ffff]:
+  assert m.character(cp) == format(cp, "*^7c")
+for cp in [-1, 0xd800, 0xdfff, 0x110000]:
+  try:
+    m.character(cp)
+    assert False
+  except (ValueError, OverflowError):
+    pass
+s = "e\u0301月🌙!"
+assert m.clipped(s) == s[:3]
+assert m.clipped(s + "x" * (1 << 24)) == s[:3]
+crossing = "a" * 8191 + "🌙茶"
+assert m.block(crossing) == crossing[:8192]
+held = [m.saved(n, s) for n in range(-64, 64)]
+gc.collect()
+for n, f in enumerate(held, -64):
+  expected = format(n, "+#010x") + " " + format(s, ".<9.4s")
+  assert m.read(f) == "[" + expected.center(24) + "]"
+assert m.exact("") == 4194304
+assert m.wide("abc") == 4194305
+for f, arg in [(m.wide, ""), (m.grouped, 1), (m.digits, 1 << 13421772)]:
+  try:
+    f(arg)
+    assert False
+  except OverflowError:
+    pass
+"#,
+  );
+}

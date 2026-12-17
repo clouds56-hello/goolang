@@ -2920,3 +2920,65 @@ assert.equal(api.goo_live(), 0)
     );
   }
 }
+
+#[test]
+fn formatted_fields_keep_unicode_width_captures_and_checked_output_limits() {
+  let module = binary(include_str!("fixtures/field_formats.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const word = p => new DataView(api.memory.buffer).getInt32(p, true)
+      const text = p => Buffer.from(api.memory.buffer, p + 4, word(p)).toString()
+      const string = s => {
+        const data = Buffer.from(s)
+        const p = api.goo_alloc(4 + data.length)
+        const b = Buffer.from(api.memory.buffer)
+        b.writeInt32LE(data.length, p)
+        data.copy(b, p + 4)
+        return p
+      }
+      const s = string("e\u0301月🌙!")
+      const held = []
+      for (let n = -64; n < 64; n++) held.push([n, api.saved(n, s)])
+      api.goo_collect()
+      for (const [n, f] of held) {
+        const result = api.read(f)
+        const hex = (n < 0 ? "-0x" : "+0x") + Math.abs(n).toString(16).padStart(7, "0")
+        assert.equal(text(result), "[  " + hex + " e\u0301月🌙.....  ]")
+        api.goo_release(result)
+        api.goo_release(f)
+      }
+      const scalar = api.character(0x1f319)
+      assert.equal(text(scalar), "***🌙***")
+      api.goo_release(scalar)
+      api.goo_reset()
+      const crossing = "a".repeat(8191) + "🌙茶"
+      assert.equal(text(api.block(string(crossing))), "a".repeat(8191) + "🌙")
+      const large = string("🌙é海!" + "A".repeat(1 << 24))
+      const start = api.memory.buffer.byteLength
+      assert.equal(text(api.clipped(large)), "🌙é海")
+      assert(api.memory.buffer.byteLength - start < 1024 * 1024)
+      api.goo_reset()
+      assert.equal(api.exact(string("")), 4194304)
+      assert.equal(api.wide(string("abc")), 4194305)
+      api.goo_collect()
+      assert.equal(api.goo_live(), 0)
+      for (const call of [
+        () => api.character(-1),
+        () => api.character(0xd800),
+        () => api.character(0x110000),
+        () => api.wide(string("")),
+        () => api.grouped(1),
+      ]) {
+        assert.throws(call, WebAssembly.RuntimeError)
+        api.goo_reset()
+      }
+      "#,
+    );
+  }
+}

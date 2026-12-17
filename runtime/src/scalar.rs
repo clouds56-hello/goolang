@@ -3,6 +3,10 @@
 
 mod convert;
 pub use convert::text_escapes;
+mod format;
+pub use format::FieldFormat;
+#[cfg(not(target_arch = "wasm32"))]
+pub use format::FormatSpec;
 mod integer_bytes;
 pub use integer_bytes::IntegerFormat;
 mod numbers;

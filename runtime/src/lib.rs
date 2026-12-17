@@ -26,9 +26,12 @@ mod scalar;
 /// First code point of every Unicode 16.0 decimal digit group.
 pub const DECIMAL_ZEROES: &[u32] = include!(concat!(env!("OUT_DIR"), "/decimal.rs"));
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use scalar::FormatSpec;
 pub use scalar::{
-  Access, Collection, Divmod, Hex, HexOutput, IntegerBytes, IntegerFormat, Kind, ModularPower,
-  Operation, Primitive, Scalar, Sequence, Table, Text, TextMethod, TextPattern, TextSource,
+  Access, Collection, Divmod, FieldFormat, Hex, HexOutput, IntegerBytes, IntegerFormat, Kind,
+  ModularPower, Operation, Primitive, Scalar, Sequence, Table, Text, TextMethod, TextPattern,
+  TextSource,
 };
 
 /// Limit the number of separately allocated fields in a single split.

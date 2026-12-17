@@ -117,7 +117,35 @@ fn main() {
 
 The first line prints `"tea" × 3 = 375 cents`. The second prints `{tags} ["green", "tea"]`. Use `{{` and `}}` for literal braces. Inside a field use ordinary expressions, including quotes, method calls, blocks and `?`. Put a space after the opening delimiter when a field starts with a block or dictionary, as in `f"{ { let n = 2; n * n } }"`.
 
-A field displays its value like `str`. Add `!r` to display a string with quotes and escapes. Fields run once in order. An early exit skips the remaining fields. A scalar constant can interpolate other constants, including ones declared later. Each result can contain up to 16 MiB of UTF-8 text. [RFC 0022](../rfcs/0022-interpolation.md) gives the complete rules.
+A field displays its value like `str`. Add `!r` to display a string with quotes and escapes. Fields run once in order. An early exit skips the remaining fields. A scalar constant can interpolate other constants, including ones declared later. Each result can contain up to 16 MiB of UTF-8 text. [RFC 0022](../rfcs/0022-interpolation.md) describes how fields are evaluated.
+
+### Field formats
+
+Put a colon after a field expression to choose a presentation and a minimum width.
+
+```rust
+fn main() {
+  let id = 42;
+  let name = "Cedar";
+  println(f"{id:04d} |{name:.<8}| {id:#06x}");
+  println(f"{1234567n:,d} {-12:+06d} {0x8336:c}");
+  println(f"|{"海🌙A":^6.2s}| {[2, 4]!s:>8}");
+}
+```
+
+The first line prints `0042 |Cedar...| 0x002a`. A field grows to fit a longer value. Text precision limits the number of Unicode scalars before padding. For example, `^6.2s` keeps `海🌙` and adds two spaces on each side. Width counts scalars, so a terminal may display a different number of columns.
+
+| Format | Meaning |
+| --- | --- |
+| `<8`, `>8`, `^8` | Align left, right or center in eight positions. An extra space goes on the right when centering. |
+| `.<8` | Fill the remaining positions on the right with dots. Any one Unicode scalar can be the fill. |
+| `!s:>8`, `!r:>8` | Align the ordinary or quoted display of any printable value. |
+| `04d`, `+06d` | Pad decimal integers with zeroes after the sign. Use `+` for an explicit sign or a space for a leading blank on nonnegative values. |
+| `b`, `o`, `x`, `X` | Format an integer in binary, octal or hexadecimal. Add `#` for the base prefix. |
+| `,d`, `_d`, `_x` | Group decimal digits in threes. An underscore groups binary, octal and hexadecimal digits in fours. |
+| `c` | Display the integer as a Unicode scalar, with the same checks as `chr`. |
+
+Text aligns left by default and integers align right. For sign-aware padding, `=` puts the fill after the sign and any base prefix. Use `!s` before a colon to treat a number as text. Width and precision must be literal decimal digits. See [RFC 0077](../rfcs/0077-field-formats.md) for the full grammar and the [byte dump](../examples/dump.goo) for a working example.
 
 ## Ranges, slices and buffers
 
