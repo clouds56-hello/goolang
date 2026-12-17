@@ -107,3 +107,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0086](0086-block-imports.md) | Imports inside blocks | Implemented |
 | [0087](0087-translation-tables.md) | Translation tables for text and bytes | Implemented |
 | [0088](0088-get-default.md) | Supplying a fallback to `get` | Implemented |
+| [0089](0089-module-aliases.md) | Qualified names for imported files | Proposed |
