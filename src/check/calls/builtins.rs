@@ -269,7 +269,7 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let argc = args.len() + usize::from(prefix.is_some());
     let count = match name {
-      "append" | "contains" | "add" | "remove" | "divmod" => 2,
+      "append" | "add" | "remove" | "divmod" => 2,
       "insert" | "with_byte" => 3,
       _ => 1,
     };
@@ -336,9 +336,7 @@ impl Builder<'_, '_> {
         self.emit(Inst::Push(dest.reg, extra.reg));
         Ok(dest)
       }
-      "keys" | "values" | "items" | "contains" | "insert" | "remove" | "add" => {
-        self.collection_method(name, value, rest, span)
-      }
+      "insert" | "remove" | "add" => self.collection_method(name, value, rest, span),
       _ => unreachable!("unknown built-in {name}"),
     }
   }

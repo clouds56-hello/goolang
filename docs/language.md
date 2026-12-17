@@ -275,6 +275,31 @@ Use `dict::fromkeys(["B", "A", "B"], 0)` to start a count for each distinct key.
 - Use the result type to fill in missing information, as in `let trays: dict<str, [str]> = dict::fromkeys(rooms, []);`. You can also specify the owner as `dict::<str, [str]>::fromkeys(rooms, [])` or use an alias like `type Trays = dict<str, [str]>;` and `Trays::fromkeys(rooms, [])`.
 - Each entry initially holds the same value. Updating `trays["A"]` leaves the other trays alone. Try `goo run examples/mailroom.goo` to see how the [mailroom](../examples/mailroom.goo) handles return mail and repeated stops. See [RFC 0090](../rfcs/0090-dict-fromkeys.md) for the call rules.
 
+### Dictionary projections
+
+For a `dict<K, V>`, `keys()` gives you a `[K]`, `values()` a `[V]` and `items()` a `[(K, V)]`. All three keep insertion order. You can also write `keys(d)`, `values(d)` and `items(d)`.
+
+```rust
+fn main() {
+  let mut rain = {"Mon": 3, "Tue": 0, "Wed": 7};
+  let before = rain.values();
+  rain["Wed"] = 9;
+  println(before, rain.values().sum(), rain.keys()[2]);
+
+  let rows: [(str, i32)] = dict().items();
+  let trays: [[str]] = dict::fromkeys("ab", []).values();
+  println(rows, trays);
+}
+```
+
+The first line prints `[3, 0, 7] 12 Wed`. The saved list keeps Wednesday's old reading. The second line prints `[] [[], []]`. The type of `rows` supplies both dictionary types. For `trays`, the string supplies the key type and `[[str]]` tells the compiler what each empty list holds.
+
+A result type fills in missing information. It cannot change the type of a stored entry. In `let names: [str] = dict().keys();` the value type is still unknown. Use `dict::<str, i32>().keys()` or give the dictionary an initializer, as in `dict::fromkeys([], 0).keys()`.
+
+To look for an entry, write `("Mon", 3) in rain.items()` or `rain.items().contains(("Mon", 3))`. Each evaluates its operands from left to right. As with `count`, a known search value can supply missing types. Both `("Mon", 3) in dict().items()` and `[].contains(4)` give `false`.
+
+See [RFC 0091](../rfcs/0091-dictionary-projections.md) and the [rainfall report](../examples/rainfall.goo). Run `goo run examples/rainfall.goo` to see how a correction changes the wettest day.
+
 ### Lookup with a fallback
 
 ```rust

@@ -1286,3 +1286,82 @@ fn from_keys_uses_the_same_dictionary_code_through_aliases_and_owner_arguments()
     }
   }
 }
+
+#[test]
+fn dictionary_projections_preserve_artifacts_through_spelling_and_result_hints() {
+  let package = |items: &str, column: &str, score: &str| {
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(run()); }}
+      #[test] fn projected() {{ assert(run() == 9); }}
+      fn run() -> i32 {{
+        let blank: [(str, [i32])] = {items};
+        let n = blank.len() + 7;
+        let callbacks: [(i32) => i32] = {column};
+        let ticket = hall::Ticket {{ n: callbacks[0](2) }};
+        {score}
+      }}
+      use mod seats as hall;
+      use bonus::sum;
+      "#
+    ));
+    for (path, source) in [
+      (
+        "seats.goo",
+        r#"
+        type Row<T> = dict<str, T>;
+        struct Ticket { n: i32 }
+        impl Ticket { fn sum(self) -> i32 { self.n } }
+        "#,
+      ),
+      (
+        "bonus.goo",
+        r#"
+        fn items() -> i32 { 2 }
+        fn values() -> i32 { 5 }
+        fn sum(t: seats::Ticket) -> i32 { t.n + 1 }
+        "#,
+      ),
+    ] {
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: source.into(),
+      });
+    }
+    pkg
+  };
+  let explicit = package(
+    "dict::<str, [i32]>().items()",
+    r#"dict::<str, (i32) => i32>::fromkeys("x", i => i + n).values()"#,
+    "hall::Ticket::sum(ticket)",
+  );
+  let expected = artifacts(&explicit, &["projected"]);
+  for (empty, column, score) in [
+    (
+      "dict().items()",
+      r#"hall::Row::fromkeys("x", i => i + n).values()"#,
+      "ticket.sum()",
+    ),
+    (
+      "items({})",
+      r#"values(dict::fromkeys("x", i => i + n))"#,
+      "sum(ticket)",
+    ),
+    (
+      "items(dict())",
+      r#"values(hall::Row::fromkeys("x", i => i + n))"#,
+      "ticket.sum()",
+    ),
+  ] {
+    let mut pkg = package(empty, column, score);
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      for (i, bytes) in artifacts(&pkg, &["projected"]).iter().enumerate() {
+        assert!(
+          bytes == &expected[i],
+          "{empty} or {column} changed artifact {i}"
+        );
+      }
+    }
+  }
+}

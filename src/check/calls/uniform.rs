@@ -259,15 +259,17 @@ impl Builder<'_, '_> {
     if matches!(name.value.as_str(), "enumerate" | "zip" | "reversed") {
       return self.traversal_call(name, prefix, args, expected, span);
     }
+    if matches!(name.value.as_str(), "keys" | "values" | "items") {
+      return self.dictionary_projection(call, expected);
+    }
     if name.value == "get" {
       return self.get_call(call, expected).map(Input::Value);
     }
     if Self::query_arity(&name.value).is_some() {
       return self.query_call(name, prefix, args, expected, span);
     }
-    use goo_runtime::TextMethod;
-    if let Some(method @ (TextMethod::Count | TextMethod::Index)) = TextMethod::named(&name.value) {
-      return self.search_call(call, method, expected).map(Input::Value);
+    if matches!(name.value.as_str(), "contains" | "count" | "index") {
+      return self.search_call(call, expected).map(Input::Value);
     }
     if let Some((first, rest)) = call.split()
       && (prefix.is_some() || self.env.has_method(name))

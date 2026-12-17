@@ -3,36 +3,6 @@
 
 use super::*;
 
-// When an empty collection needs a type from a computed operand,
-// check that operand once and put its code in the original position.
-struct Argument<'e> {
-  expr: &'e Expr,
-  saved: Option<(Code, Value)>,
-}
-
-impl<'e> Argument<'e> {
-  fn new(expr: &'e Expr) -> Self {
-    Self { expr, saved: None }
-  }
-
-  fn infer(&mut self, b: &mut Builder<'_, '_>, slot: &mut Ty) -> Result<()> {
-    if !related::usable_hint(slot) {
-      let saved = b.region(|b| b.item_argument(self.expr, slot))?;
-      *slot = saved.1.ty.clone();
-      self.saved = Some(saved);
-    }
-    Ok(())
-  }
-
-  fn read(self, b: &mut Builder<'_, '_>, hint: Option<&Ty>) -> Result<Value> {
-    if let Some((code, value)) = self.saved {
-      b.code.extend(code);
-      return b.coerce(value, hint, self.expr.span);
-    }
-    b.expr(self.expr, hint)
-  }
-}
-
 impl Builder<'_, '_> {
   pub(super) fn get_call(&mut self, call: &Call<'_>, expected: Option<&Ty>) -> Result<Value> {
     let Call {

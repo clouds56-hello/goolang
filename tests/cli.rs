@@ -293,6 +293,11 @@ fn bundled_programs() {
   both(&root, "legs.goo", "(2, 1) to (-3, 4) takes 8 blocks\n");
   both(
     &root,
+    "rainfall.goo",
+    "Rainy days Mon, Wed, Thu\nTotal 20 mm\nWettest Wed\n",
+  );
+  both(
+    &root,
     "mailroom.goo",
     "B2 Sam\nA3 empty\nA1 Aya, Paz\nReturn Jo\n",
   );
@@ -577,6 +582,7 @@ fn library_and_rfc_tests() {
     ("legs.goo", 2),
     ("locate.goo", 2),
     ("mailroom.goo", 2),
+    ("rainfall.goo", 2),
     ("minutes.goo", 2),
     ("modes.goo", 2),
     ("numbers", 2),
@@ -633,6 +639,7 @@ fn readme_and_language_guide_examples() {
     "37.5% 12,500.00 1.25e+04\n-0.00 +0.00 12.00\n",
     "    2j | 0.00+2.00j\n1.25-0.00j | +1.25+0.00j\n",
     "2 8\nblue\ngreen\n",
+    "[3, 0, 7] 12 Wed\n[] [[], []]\n",
     "0 -1\nOption::None 2\nPier End\n",
     concat!(
       "[(3, \"Review\"), (2, \"Sketch\")]\n",

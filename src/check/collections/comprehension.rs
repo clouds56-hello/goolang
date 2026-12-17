@@ -8,7 +8,7 @@ impl Builder<'_, '_> {
     &mut self,
     output: &Projection,
     generators: &[Generator],
-    expected: Option<&Ty>,
+    expected: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
     let zero = self.op(Op::Int(0));
@@ -25,7 +25,7 @@ impl Builder<'_, '_> {
     &mut self,
     output: &Projection,
     generators: &[Generator],
-    expected: Option<&Ty>,
+    expected: Hint<'_>,
     data: Reg,
   ) -> Result<Ty> {
     if let Some((generator, rest)) = generators.split_first() {
@@ -39,7 +39,7 @@ impl Builder<'_, '_> {
 
     let (ty, item) = match output {
       Projection::List(expr) => {
-        let hint = match expected {
+        let hint = match expected.known() {
           Some(Ty::List(elem)) => Some(elem.as_ref()),
           _ => None,
         };
@@ -47,7 +47,7 @@ impl Builder<'_, '_> {
         (Ty::list(value.ty), value.reg)
       }
       Projection::Set(expr) => {
-        let (hint, frozen) = match expected {
+        let (hint, frozen) = match expected.known() {
           Some(Ty::Set(elem, frozen)) => (Some(elem.as_ref()), *frozen),
           _ => (None, false),
         };
@@ -56,10 +56,7 @@ impl Builder<'_, '_> {
         (Ty::set(value.ty, frozen), value.reg)
       }
       Projection::Dict(key, val) => {
-        let (k, v) = match expected {
-          Some(Ty::Dict(k, v)) => (Some(k.as_ref()), Some(v.as_ref())),
-          _ => (None, None),
-        };
+        let (k, v) = expected.dictionary();
         let k = self.project_item(key, k)?;
         k.ty.key_kind(key.span)?;
         let v = self.project_item(val, v)?;

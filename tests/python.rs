@@ -2287,3 +2287,56 @@ else:
 "#,
   );
 }
+
+#[test]
+fn dictionary_projections_are_stable_lists_and_length_needs_no_snapshot() {
+  check_import(
+    include_str!("fixtures/dictionary_projections.goo"),
+    r#"
+import gc
+import tracemalloc
+
+n = 16000
+keys = [(i * 97) % n for i in range(n)]
+values = [i % 7 - 2 for i in range(n)]
+d = m.build(keys, values)
+assert list(d.items()) == list(zip(keys, values))
+tracemalloc.start()
+for f in (m.key_length, m.value_length, m.entry_length):
+  assert f(d) == n
+assert m.slice_length(d, 4, 7) == len(keys[4::7])
+peak = tracemalloc.get_traced_memory()[1]
+tracemalloc.stop()
+assert peak < 65536, peak
+assert m.key_at(d, n - 1) == keys[-1]
+assert m.total(d) == sum(values)
+assert m.tagged(d, keys[-1]) is True
+assert m.recorded(d, values[3], 3, 7) is True
+assert m.recorded(d, values[2], 3, 7) is False
+assert m.together(d, keys[-1], values[-1]) is True
+assert m.together(d, keys[-1], values[-2]) is False
+assert m.first_two(d) == sum(values[:2])
+assert m.first_two({1: 8}) == 8
+assert m.first_two({}) == -1
+for count, step in [(0, 1), (3, 37), (n, 7), (n + 1, 1 << 30)]:
+  wanted = values[count:][::-step]
+  for i in [-1, 0, 1, len(wanted) - 1, len(wanted)]:
+    assert m.sample(d, count, step, i, 42) == (wanted[i] if 0 <= i < len(wanted) else 42)
+  assert m.select(d, count, step) == values[:count][::-step]
+  assert m.pair(d, count, step) == list(zip(keys[::-1][count:], values[::step]))[::-1]
+assert m.scan(d, 0, 2, keys[20]) == sum(max(0, v) for v in values[:20:2])
+assert m.scan(d, 1, 3, -1) == sum(max(0, v) for v in values[1::3])
+
+size, pairs = m.retain(d)
+f = m.save(d)
+d.clear()
+gc.collect()
+assert size == n and type(pairs) is list and pairs == list(zip(keys, values))
+found, seen = m.recall(f)
+del f
+gc.collect()
+assert type(found) is type(seen) is list
+assert found == keys and seen == values
+"#,
+  );
+}

@@ -1,10 +1,10 @@
-//! Keyed collections project to lists for iteration. Only construction,
-//! projection and lookup need backend-specific operations. Updates compose
-//! those operations with the same loops and conditionals as user code.
+//! Keyed collections expose ordered entries. Updates compose construction,
+//! projection and lookup with the same loops and conditionals as user code.
 
 mod comprehension;
 mod from_keys;
 
+use super::traversal::Input;
 use super::*;
 use goo_runtime::{Access, Collection, Kind, Table};
 
@@ -22,7 +22,7 @@ impl Ty {
     })
   }
 
-  fn key_hint(&self) -> Option<&Ty> {
+  pub(super) fn key_hint(&self) -> Option<&Ty> {
     match self {
       Ty::Dict(k, _) | Ty::Set(k, _) => Some(k),
       _ => None,
@@ -42,14 +42,14 @@ impl Builder<'_, '_> {
   pub(super) fn dict_literal(
     &mut self,
     items: &[(Expr, Expr)],
-    expected: Option<&Ty>,
+    hint: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
-    let (mut key, mut value) = match expected {
-      Some(Ty::Dict(k, v)) => (Some((**k).clone()), Some((**v).clone())),
-      None if items.len() > 1 => (None, self.peer_hint(items.iter().map(|(_, value)| value))),
-      _ => (None, None),
-    };
+    let (k, v) = hint.dictionary();
+    let (mut key, mut value) = (k.cloned(), v.cloned());
+    if value.is_none() && items.len() > 1 && hint.known().is_none() {
+      value = self.peer_hint(items.iter().map(|(_, value)| value));
+    }
     let n = self.op(Op::Int(items.len() as i32));
     let data = self.op(Op::ListWithCapacity(n));
     for (left, right) in items {
@@ -195,45 +195,15 @@ impl Builder<'_, '_> {
     Ok(self.value(Ty::list(elem), Op::Entries(table.form, source.reg)))
   }
 
-  fn project(&mut self, source: &Value, field: u32, span: Span) -> Result<Value> {
-    let Ty::Dict(k, v) = &source.ty else {
-      return Err(span.error("expected a dictionary"));
-    };
-    let selected = if field == 0 { k } else { v };
-    let rows = self.entries(source, span)?;
-    let (elem, len) = self.sequence(&rows, span)?;
-    let list = self.op(Op::ListWithCapacity(len));
-    self.for_elements(&rows, elem, len, |b, row| {
-      let value = b.op(Op::Field(row.reg, field));
-      b.emit(Inst::Push(list, value));
-      Ok(())
-    })?;
-    Ok(Value {
-      reg: list,
-      ty: Ty::List(selected.clone()),
-    })
-  }
-
-  pub(super) fn iterable(&mut self, source: Value, span: Span) -> Result<Value> {
-    match source.ty {
-      Ty::Dict(..) => self.project(&source, 0, span),
-      Ty::Set(..) => self.entries(&source, span),
-      _ => Ok(source),
-    }
-  }
-
   pub(super) fn collect_list(&mut self, source: Value, span: Span) -> Result<Value> {
-    let seq = self.iterable(source, span)?;
-    if matches!(seq.ty, Ty::List(_)) {
-      return Ok(seq);
+    match source.ty {
+      Ty::List(_) => Ok(source),
+      Ty::Set(..) => self.entries(&source, span),
+      _ => {
+        let rows = self.prepare_rows(Input::Value(source), span)?;
+        Ok(self.materialize(Input::Rows(rows)))
+      }
     }
-    let (elem, len) = self.sequence(&seq, span)?;
-    let dest = self.value(Ty::list(elem.clone()), Op::ListWithCapacity(len));
-    self.for_elements(&seq, elem, len, |b, value| {
-      b.emit(Inst::Push(dest.reg, value.reg));
-      Ok(())
-    })?;
-    Ok(dest)
   }
 }
 
@@ -263,23 +233,7 @@ impl Builder<'_, '_> {
     self.guarded_read(found, *elem, mode, |b| b.op(op))
   }
 
-  pub(super) fn membership(&mut self, left: &Expr, right: &Expr, span: Span) -> Result<Value> {
-    // Determine the key type before checking the literal on the left.
-    // Delay the right operand's instructions to preserve source order.
-    let (code, source) = self.region(|b| b.expr(right, None))?;
-    let key = self.member_key(&source.ty, left)?;
-    self.code.extend(code);
-    self.contains(source, key, span)
-  }
-
-  fn member_key(&mut self, source: &Ty, left: &Expr) -> Result<Value> {
-    match source {
-      Ty::List(element) => self.equality_operand(left, element),
-      _ => self.expr(left, source.key_hint()),
-    }
-  }
-
-  fn contains(&mut self, source: Value, key: Value, span: Span) -> Result<Value> {
+  pub(super) fn contains(&mut self, source: Value, key: Value, span: Span) -> Result<Value> {
     match &source.ty {
       Ty::Dict(k, _) | Ty::Set(k, _) => {
         let key = self.coerce(key, Some(k), span)?;
@@ -302,20 +256,6 @@ impl Builder<'_, '_> {
           Op::Sequence(Sequence::RangeContains, vec![source.reg, k.reg]),
         ))
       }
-      Ty::List(_) => {
-        let result = self.value(Ty::Bool, Op::Bool(false));
-        let (elem, len) = self.sequence(&source, span)?;
-        self.for_elements(&source, elem, len, |b, value| {
-          let equal = b.binary(Binary::Eq, value, key, span)?;
-          b.emit(Inst::If(
-            equal.reg,
-            vec![Inst::Set(result.reg, Op::Bool(true)), Inst::Break],
-            vec![],
-          ));
-          Ok(())
-        })?;
-        Ok(result)
-      }
       ty => Err(span.error(format!("membership requires a collection, found {ty}"))),
     }
   }
@@ -328,18 +268,6 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<Value> {
     let hint = source.ty.key_hint();
-    if name == "contains" {
-      let key = self.member_key(&source.ty, &args[0])?;
-      return self.contains(source, key, span);
-    }
-    if let Ty::Dict(..) = source.ty {
-      match name {
-        "items" => return self.entries(&source, span),
-        "keys" => return self.project(&source, 0, span),
-        "values" => return self.project(&source, 1, span),
-        _ => (),
-      }
-    }
     let (addition, removal) = match (name, &source.ty) {
       ("remove", Ty::Dict(..) | Ty::Set(..)) => (None, Some(self.expr(&args[0], hint)?)),
       ("add", Ty::Set(..)) => (Some(self.expr(&args[0], hint)?.reg), None),

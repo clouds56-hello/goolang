@@ -5548,3 +5548,126 @@ fn from_keys_checks_owners_inputs_and_defaults() {
     assert!(error.message.contains(message), "{}", pkg.render(&error));
   }
 }
+
+#[test]
+fn dictionary_projections_require_unambiguous_compatible_types() {
+  for (body, message) in [
+    (
+      "let xs: [i32] = dict().values();",
+      "cannot infer the type of empty dict()",
+    ),
+    (
+      "let xs: [str] = keys(dict());",
+      "cannot infer the type of empty dict()",
+    ),
+    (
+      "let xs: [(str, i32)] | [(int, i32)] = dict().items();",
+      "cannot infer the type of empty dict()",
+    ),
+    (
+      "let xs: [int] = {\"a\": 2}.values();",
+      "expected [int], found [i32]",
+    ),
+    (
+      "let xs: [bytearray] = {1: b\"ok\"}.values();",
+      "expected [bytearray], found [bytes]",
+    ),
+    (
+      "let d: dict<int, str> = {1: \"ok\"}; let xs: [(i32, str)] = d.items();",
+      "expected [(i32, str)], found [(int, str)]",
+    ),
+    (
+      "let xs: [str] = dict::fromkeys([], []).keys();",
+      "cannot infer the element type of an empty list",
+    ),
+    (
+      "let xs: [([int], i32)] = dict().items();",
+      "[int] is not an orderable scalar key",
+    ),
+    (
+      "let xs: [bytearray] = dict::fromkeys([], 0).keys();",
+      "bytearray is not an orderable scalar key",
+    ),
+    (
+      "dict().items(s: 1);",
+      "named arguments require a declared function",
+    ),
+    (
+      "dict().items::<i32>();",
+      "`items` does not take type arguments",
+    ),
+    ("keys();", "expected 1 argument, found 0"),
+    ("{1: 2}.values(3);", "expected 1 argument, found 2"),
+    ("[1].keys();", "cannot call `keys` on [i32]"),
+    ("items((1, 2));", "cannot call `items` on (i32, i32)"),
+    (
+      "let keys = 4; {1: 2}.keys();",
+      "cannot call a value of type i32",
+    ),
+    (
+      "let values = (n: i32) => n * 2; {\"a\": 1}.values();",
+      "expected i32, found dict<str, i32>",
+    ),
+    (
+      "let xs: [(int, int)] = dict::<i32, i32>().items();",
+      "expected [(int, int)], found [(i32, i32)]",
+    ),
+    (
+      "let item: int = {\"a\": 1}.values()[0];",
+      "expected int, found i32",
+    ),
+    (
+      "let xs: [(str, i32, bool)] = dict().items();",
+      "cannot infer the type of empty dict()",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+  // The list key rules eliminate one union member.
+  check("fn f() -> [(str, i32)] | [([int], i32)] { dict().items() }");
+}
+
+#[test]
+fn dictionary_projections_materialize_only_the_requested_lists() {
+  use goolang::ir::{Inst, Op};
+
+  fn inspect(code: &[Inst], snapshots: &mut usize, lists: &mut usize) {
+    for inst in code {
+      match inst {
+        Inst::Set(_, Op::Entries(..)) => *snapshots += 1,
+        Inst::Set(_, Op::ListWithCapacity(_)) => *lists += 1,
+        Inst::If(_, yes, no) => {
+          inspect(yes, snapshots, lists);
+          inspect(no, snapshots, lists);
+        }
+        Inst::Loop(body) => inspect(body, snapshots, lists),
+        _ => (),
+      }
+    }
+  }
+
+  let program = check(include_str!("fixtures/dictionary_projections.goo"));
+  for (name, entries, columns) in [
+    ("entry_length", 0, 0),
+    ("key_length", 0, 0),
+    ("value_length", 0, 0),
+    ("slice_length", 0, 0),
+    ("first_two", 1, 0),
+    ("key_at", 1, 0),
+    ("sample", 1, 0),
+    ("retain", 1, 0),
+    ("total", 1, 0),
+    ("scan", 1, 0),
+    ("tagged", 1, 0),
+    ("recorded", 1, 0),
+    ("together", 1, 0),
+    ("select", 1, 1),
+    ("pair", 2, 1),
+    ("save", 2, 2),
+  ] {
+    let f = program.functions.iter().find(|f| f.name == name).unwrap();
+    let (mut snapshots, mut lists) = (0, 0);
+    inspect(&f.body, &mut snapshots, &mut lists);
+    assert_eq!((snapshots, lists), (entries, columns), "{name}");
+  }
+}

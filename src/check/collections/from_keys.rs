@@ -10,7 +10,7 @@ impl Builder<'_, '_> {
     path: &TypePath,
     template: &Ty,
     args: &[Expr],
-    expected: Option<&Ty>,
+    expected: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
     let ([keys] | [keys, _]) = args else {
@@ -19,7 +19,18 @@ impl Builder<'_, '_> {
     let Ty::Dict(key, item) = template else {
       unreachable!("fromkeys requires a dictionary owner");
     };
-    let mut bound = self.owner_bindings(path, template, expected)?;
+    let mut bound = self.owner_bindings(path, template, expected.known())?;
+    if path.args.is_empty()
+      && let Hint::Column(field, ty) = expected
+    {
+      let part = match field {
+        Column::Key => key,
+        Column::Value => item,
+      };
+      if !infer(part, ty, &mut bound) {
+        bound.clear();
+      }
+    }
     let hint = substitute(key, &bound, keys.span)?;
     let input = self.key_input(keys, hint.as_ref())?;
     let rows = match input {

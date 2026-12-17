@@ -10,6 +10,7 @@ mod hex;
 mod integer_bytes;
 mod ordering;
 mod outcomes;
+mod projections;
 mod queries;
 mod ranges;
 mod search;
@@ -23,6 +24,42 @@ use uniform::{Call, Lookup, check_value_args};
 pub(super) use targets::Targets;
 
 use crate::types::{Substitution, substitute};
+
+// When an empty collection needs a type from a computed operand,
+// check that operand once and put its code in the original position.
+struct Argument<'e> {
+  expr: &'e Expr,
+  saved: Option<(Code, Value)>,
+}
+
+impl<'e> Argument<'e> {
+  fn new(expr: &'e Expr) -> Self {
+    Self { expr, saved: None }
+  }
+
+  fn infer(&mut self, b: &mut Builder<'_, '_>, slot: &mut Ty) -> Result<()> {
+    if !related::usable_hint(slot) {
+      let saved = b.region(|b| b.item_argument(self.expr, slot))?;
+      *slot = saved.1.ty.clone();
+      self.saved = Some(saved);
+    }
+    Ok(())
+  }
+
+  fn emit(self, b: &mut Builder<'_, '_>) -> Option<Value> {
+    let (code, value) = self.saved?;
+    b.code.extend(code);
+    Some(value)
+  }
+
+  fn read(self, b: &mut Builder<'_, '_>, hint: Option<&Ty>) -> Result<Value> {
+    let expr = self.expr;
+    match self.emit(b) {
+      Some(value) => b.coerce(value, hint, expr.span),
+      None => b.expr(expr, hint),
+    }
+  }
+}
 
 // A dot supplies a leading expression. Resolving a possible receiver
 // may already have produced its value, or its type during a preview.
@@ -154,8 +191,9 @@ impl Builder<'_, '_> {
 
   // Keep traversal calls uncollected until the caller decides whether
   // it needs a list value or can consume each row directly.
-  pub(super) fn call_expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Result<Input> {
+  pub(super) fn call_expr(&mut self, expr: &Expr, hint: Hint<'_>) -> Result<Input> {
     use ExprKind as E;
+    let expected = hint.known();
     let span = expr.span;
     let CallSite {
       callee,
@@ -181,7 +219,7 @@ impl Builder<'_, '_> {
           );
         }
         return match builtin {
-          DictFromKeys(template) => self.dict_from_keys(path, template, args, expected, span),
+          DictFromKeys(template) => self.dict_from_keys(path, template, args, hint, span),
           IntFromBytes => self.read_integer(args, span),
           TextMap | ByteMap => self.make_translation(builtin, args, span),
           FloatFromHex | BytesFromHex | ArrayFromHex => {

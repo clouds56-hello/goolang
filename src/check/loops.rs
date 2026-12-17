@@ -10,30 +10,38 @@ pub(super) struct LoopFrame {
 }
 
 #[derive(Clone)]
+enum PartialHint {
+  Callback(Rc<[Option<Ty>]>),
+  Column(Column, Rc<Ty>),
+}
+
+#[derive(Clone)]
 struct LoopOutput {
   reg: Reg,
-  inputs: Option<Rc<[Option<Ty>]>>,
+  partial: Option<PartialHint>,
   ty: Option<Rc<Ty>>,
   reached: bool,
 }
 
 impl LoopOutput {
   fn new(reg: Reg, hint: Hint<'_>) -> Self {
-    let (inputs, ty) = match hint {
+    let (partial, ty) = match hint {
       Hint::Value(ty) => (None, ty),
-      Hint::Callback(args, ty) => (Some(Rc::from(args)), ty),
+      Hint::Callback(args, ty) => (Some(PartialHint::Callback(Rc::from(args))), ty),
+      Hint::Column(field, ty) => (Some(PartialHint::Column(field, Rc::new(ty.clone()))), None),
     };
     Self {
       reg,
-      inputs,
+      partial,
       ty: ty.cloned().map(Rc::new),
       reached: false,
     }
   }
 
   fn hint(&self) -> Hint<'_> {
-    match &self.inputs {
-      Some(inputs) => Hint::Callback(inputs, self.ty.as_deref()),
+    match &self.partial {
+      Some(PartialHint::Callback(inputs)) => Hint::Callback(inputs, self.ty.as_deref()),
+      Some(PartialHint::Column(field, ty)) => Hint::Column(*field, ty),
       None => Hint::Value(self.ty.as_deref()),
     }
   }
@@ -161,7 +169,7 @@ impl Builder<'_, '_> {
     let output = self.loops[index].output.as_mut().unwrap();
     if !output.reached {
       output.ty = Some(Rc::new(value.ty.clone()));
-      output.inputs = None;
+      output.partial = None;
       output.reached = true;
     }
     let ty = output.ty.clone();

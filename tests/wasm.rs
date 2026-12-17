@@ -3613,3 +3613,77 @@ fn from_keys_preserves_order_shares_a_callback_and_releases_the_graph() {
     );
   }
 }
+
+#[test]
+fn dictionary_projections_retain_saved_columns_after_dictionary_release() {
+  let module = binary(include_str!("fixtures/dictionary_projections.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const mem = () => Buffer.from(api.memory.buffer)
+      const word = p => mem().readInt32LE(p)
+      const list = p => Array.from({length: word(p)}, (_, i) => word(p + 4*i + 4))
+      const words = xs => {
+        const p = api.goo_alloc(4 * (xs.length + 1))
+        const buf = mem()
+        buf.writeInt32LE(xs.length, p)
+        xs.forEach((x, i) => buf.writeInt32LE(x, p + 4*i + 4))
+        return p
+      }
+      const n = 16000
+      const keys = Array.from({length: n}, (_,i) => i * 97 % n)
+      const values = keys.map((_,i) => i % 7 - 2)
+      const ids = words(keys)
+      const scores = words(values)
+      const hostBlocks = api.goo_live()
+      const d = api.build(ids, scores)
+      api.goo_collect()
+      const live = api.goo_live()
+      for (const length of [api.key_length, api.value_length, api.entry_length]) {
+        assert.equal(length(d), n)
+      }
+      assert.equal(api.slice_length(d, 4, 7), Math.ceil((n - 4) / 7))
+      assert.equal(api.key_at(d, n-1), keys[n-1])
+      assert.equal(api.total(d), values.reduce((a,b) => a+b, 0))
+      assert.equal(api.tagged(d, keys[n-1]), 1)
+      assert.equal(api.recorded(d, values[3], 3, 7), 1)
+      assert.equal(api.recorded(d, values[2], 3, 7), 0)
+      assert.equal(api.together(d, keys[n-1], values[n-1]), 1)
+      assert.equal(api.together(d, keys[n-1], values[n-2]), 0)
+      assert.equal(api.first_two(d), values[0] + values[1])
+      assert.equal(api.scan(d, 0, 2, keys[20]), values.slice(0,20).reduce(
+        (s,x,i) => i%2 ? s : s+Math.max(0,x), 0
+      ))
+      assert.equal(api.sample(d, 3, 37, 5, -9), values[n-1-37*5])
+      assert.equal(api.sample(d, 4, 2147483647, 1, -9), -9)
+      api.goo_collect()
+      assert.equal(api.goo_live(), live)
+      const retained = api.retain(d)
+      const f = api.save(d)
+      api.goo_release(d)
+      api.goo_collect()
+      assert.equal(word(retained), n)
+      const rows = list(word(retained+4))
+      assert.deepEqual(rows.map(word), keys)
+      assert.deepEqual(rows.map(p => word(p+4)), values)
+      api.goo_release(retained)
+      api.goo_collect()
+      const pair = api.recall(f)
+      api.goo_release(f)
+      api.goo_collect()
+      assert.deepEqual(list(word(pair)), keys)
+      assert.deepEqual(list(word(pair+4)), values)
+      api.goo_release(pair)
+      api.goo_collect()
+      assert.equal(api.goo_live(), hostBlocks)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

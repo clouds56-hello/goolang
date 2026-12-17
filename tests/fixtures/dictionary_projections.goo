@@ -1,0 +1,72 @@
+type Scores = dict<i32, i32>;
+
+pub fn build(xs: [i32], ys: [i32]) -> Scores {
+  dict(zip(xs, ys))
+}
+
+pub fn key_length(d: Scores) -> i32 { d.keys().len() }
+pub fn value_length(d: Scores) -> i32 { len(values(d)) }
+pub fn entry_length(d: Scores) -> i32 { len(d.items()) }
+
+pub fn slice_length(d: Scores, n: i32, step: i32) -> i32 {
+  keys(d).drop(n).step_by(step).reversed().len()
+}
+
+pub fn key_at(d: Scores, i: i32) -> i32 { keys(d)[i] }
+pub fn total(d: Scores) -> i32 { d.values().sum() }
+
+pub fn sample(d: Scores, n: i32, step: i32, i: i32, other: i32) -> i32 {
+  d.values().drop(n).reversed().step_by(step).get(i, other)
+}
+
+pub fn first_two(d: Scores) -> i32 {
+  match d.values() {
+    [a, b, ..] => a + b,
+    [a] => a,
+    [] => -1,
+  }
+}
+
+pub fn retain(d: Scores) -> (i32, [(i32, i32)]) {
+  let entries = d.items();
+  (entries.len(), entries)
+}
+
+pub fn pair(d: Scores, n: i32, step: i32) -> [(i32, i32)] {
+  d.keys().reversed().drop(n).zip(values(d).step_by(step)).reversed()
+}
+
+pub fn select(d: Scores, n: i32, step: i32) -> [i32] {
+  d.values().take(n).reversed().step_by(step)
+}
+
+pub fn scan(d: Scores, n: i32, step: i32, limit: i32) -> i32 {
+  let mut result = 0;
+  for (k, v) in d.keys().zip(d.values()).drop(n).step_by(step) {
+    if k == limit { break; }
+    if v > 0 { result += v; }
+  }
+  result
+}
+
+pub fn save(d: Scores) -> () => ([i32], [i32]) {
+  let ids = d.keys();
+  let marks = d.values();
+  () => (ids, marks)
+}
+
+pub fn recall(f: () => ([i32], [i32])) -> ([i32], [i32]) {
+  f()
+}
+
+pub fn tagged(d: Scores, k: i32) -> bool {
+  k in d.keys().reversed()
+}
+
+pub fn recorded(d: Scores, v: i32, n: i32, step: i32) -> bool {
+  d.values().drop(n).step_by(step).contains(v)
+}
+
+pub fn together(d: Scores, k: i32, v: i32) -> bool {
+  contains(d.keys().zip(d.values()), (k, v))
+}

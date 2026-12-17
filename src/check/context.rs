@@ -4,19 +4,35 @@
 use super::*;
 use crate::types::{Substitution, infer};
 
-/// A complete type can constrain any expression. A partially known callback
-/// only constrains lambdas on result paths. It is never a Goolang type.
+#[derive(Clone, Copy)]
+pub(super) enum Column {
+  Key,
+  Value,
+}
+
+/// Only a complete type can constrain an arbitrary expression. Partial
+/// hints reach callbacks or dictionary constructors on result paths.
 #[derive(Clone, Copy)]
 pub(super) enum Hint<'a> {
   Value(Option<&'a Ty>),
   Callback(&'a [Option<Ty>], Option<&'a Ty>),
+  Column(Column, &'a Ty),
 }
 
 impl<'a> Hint<'a> {
   pub(super) fn known(self) -> Option<&'a Ty> {
     match self {
       Self::Value(ty) => ty,
-      Self::Callback(..) => None,
+      Self::Callback(..) | Self::Column(..) => None,
+    }
+  }
+
+  pub(super) fn dictionary(self) -> (Option<&'a Ty>, Option<&'a Ty>) {
+    match self {
+      Self::Value(Some(Ty::Dict(k, v))) => (Some(k), Some(v)),
+      Self::Column(Column::Key, key) => (Some(key), None),
+      Self::Column(Column::Value, value) => (None, Some(value)),
+      _ => (None, None),
     }
   }
 

@@ -87,6 +87,10 @@ enum RowSource {
     full_length: Reg,
     cursor: Option<Cursor>,
   },
+  Column {
+    entries: Reg,
+    field: u32,
+  },
   Enumerate(Box<Rows>, Reg),
   Zip(Vec<Rows>),
 }
@@ -107,6 +111,44 @@ impl Builder<'_, '_> {
     }
   }
 
+  // The host dictionary layout exposes pairs in insertion order. Keep
+  // the field selection until a consumer asks for an individual row.
+  pub(super) fn dictionary_column(
+    &mut self,
+    input: &Value,
+    column: Column,
+    span: Span,
+  ) -> Result<Rows> {
+    let Ty::Dict(key, value) = &input.ty else {
+      return Err(span.error("expected a dictionary"));
+    };
+    // Adjacent columns of one dictionary, as in zip(d.keys(), d.values()),
+    // can use the same snapshot. Any intervening computation starts afresh.
+    let (entries, length) = match self.code.as_slice() {
+      [
+        ..,
+        Inst::Set(rows, Op::Entries(goo_runtime::Collection::Dict, dict)),
+        Inst::Set(len, Op::Length(read)),
+      ] if rows == read && *dict == input.reg => (*rows, *len),
+      _ => {
+        let rows = self.entries(input, span)?.reg;
+        (rows, self.op(Op::Length(rows)))
+      }
+    };
+    let (elem, field) = match column {
+      Column::Key => ((**key).clone(), 0),
+      Column::Value => ((**value).clone(), 1),
+    };
+    Ok(Rows {
+      elem,
+      length,
+      offset: None,
+      stride: None,
+      last: None,
+      source: RowSource::Column { entries, field },
+    })
+  }
+
   pub(super) fn read_row(&mut self, rows: Rows, index: Reg) -> Row {
     let index = match rows.last {
       None => index,
@@ -122,6 +164,10 @@ impl Builder<'_, '_> {
         cursor: Some(cursor),
         ..
       } => return Row::Item(self.read_cursor(cursor, seq.reg, index)),
+      RowSource::Column { entries, field } => {
+        let pair = self.op(Op::Index(entries, index));
+        return Row::Item(self.value(rows.elem, Op::Field(pair, field)));
+      }
       RowSource::Enumerate(input, start) => {
         let position = self.value(Ty::I32, Op::Binary(Binary::Add, start, index));
         vec![Row::Item(position), self.read_row(*input, index)]
@@ -156,8 +202,15 @@ impl Builder<'_, '_> {
     Ok(self.read_row(rows, index).into_value(self))
   }
 
-  pub(super) fn subscript(&mut self, base: &Expr, index: &Expr, span: Span) -> Result<Value> {
-    let value = match self.input(base, None)? {
+  pub(super) fn subscript(
+    &mut self,
+    base: &Expr,
+    index: &Expr,
+    expected: Option<&Ty>,
+    span: Span,
+  ) -> Result<Value> {
+    let hint = expected.and_then(|ty| related::Preview::new(self).indexed_element(base, ty));
+    let value = match self.input(base, hint.as_ref())? {
       Input::Rows(rows) => {
         let index = self.expr(index, Some(&Ty::I32))?;
         return self.row_at(rows, index.reg, ReadMode::Required);
@@ -288,7 +341,7 @@ impl Builder<'_, '_> {
           .cloned()
           .map(Ty::list)
           .or_else(|| self.shared_fields(expr));
-        self.call_expr(expr, hint.as_ref())?
+        self.call_expr(expr, Hint::Value(hint.as_ref()))?
       }
       E::Slice(base, start, end) => {
         self.slice(base, start.as_deref(), end.as_deref(), elem, expr.span)?
@@ -306,7 +359,11 @@ impl Builder<'_, '_> {
       Input::Rows(rows) => return Ok(rows),
       Input::Value(value) => value,
     };
-    let seq = self.iterable(value, span)?;
+    let seq = match value.ty {
+      Ty::Dict(..) => return self.dictionary_column(&value, Column::Key, span),
+      Ty::Set(..) => self.entries(&value, span)?,
+      _ => value,
+    };
     let (elem, length) = self.sequence(&seq, span)?;
     Ok(Self::sequence_rows(seq, elem, length))
   }

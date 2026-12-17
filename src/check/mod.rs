@@ -25,7 +25,7 @@ use crate::{
   syntax::*,
   types::{Ty, TypeSize},
 };
-use context::Hint;
+use context::{Column, Hint};
 use data::ReadMode;
 use generated::Generated;
 use goo_runtime::{Operation, Primitive, Sequence};
@@ -384,7 +384,7 @@ impl<'p, 'a> Builder<'p, 'a> {
     // pattern projections still on the stack.
     let value = match &expr.value {
       E::Call(..) | E::NamedCall(..) => {
-        let input = self.call_expr(expr, hint.known())?;
+        let input = self.call_expr(expr, hint)?;
         self.materialize(input)
       }
       E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail)?,
@@ -458,10 +458,8 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),
       E::Tuple(fields) => self.tuple(fields, expected),
       E::List(items) => self.list(items, expected, span),
-      E::Comprehension(output, generators) => {
-        self.comprehension(output, generators, expected, span)
-      }
-      E::Dict(items) => self.dict_literal(items, expected, span),
+      E::Comprehension(output, generators) => self.comprehension(output, generators, hint, span),
+      E::Dict(items) => self.dict_literal(items, hint, span),
       E::Set(items) => self.set_literal(items, expected, span),
       E::Field(base, name) => self.field(base, name, &[]),
       E::Slice(base, start, end) => {
@@ -469,7 +467,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         let input = self.slice(base, start.as_deref(), end.as_deref(), elem, span)?;
         Ok(self.materialize(input))
       }
-      E::Index(base, index) => self.subscript(base, index, span),
+      E::Index(base, index) => self.subscript(base, index, expected, span),
     }
   }
 

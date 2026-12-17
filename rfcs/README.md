@@ -109,4 +109,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0088](0088-get-default.md) | Supplying a fallback to `get` | Implemented |
 | [0089](0089-module-aliases.md) | Qualified names for imported files | Implemented |
 | [0090](0090-dict-fromkeys.md) | A dictionary from keys and a shared value | Implemented |
-| [0091](0091-dictionary-projections.md) | Type inference and traversal for dictionary projections | Proposed |
+| [0091](0091-dictionary-projections.md) | Type inference and traversal for dictionary projections | Implemented |

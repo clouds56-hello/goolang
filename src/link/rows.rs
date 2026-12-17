@@ -1,5 +1,6 @@
-//! Pass the parts of a freshly built tuple straight to a private callback
-//! that only reads its fields. Work on logical registers before slot reuse.
+//! Skip unused entry snapshots and pass the parts of a freshly built tuple
+//! straight to a private callback that only reads its fields. Check logical
+//! register uses before slot reuse.
 
 use super::{locals, walk};
 use crate::{
@@ -18,9 +19,10 @@ pub(super) fn lower(program: &mut Program, references: &[usize]) {
   for caller in 0..functions.len() {
     let function = &mut functions[caller];
     let mut sites = Sites::default();
-    let (mut packs, mut invokes) = (false, false);
+    let (mut packs, mut invokes, mut entries) = (false, false, false);
     walk(&mut function.body, &mut |inst| match inst {
       Inst::Set(_, Op::Pack(_)) => packs = true,
+      Inst::Set(_, Op::Entries(goo_runtime::Collection::Dict, _)) => entries = true,
       Inst::Set(_, Op::Invoke(..)) => invokes = true,
       Inst::Set(out, Op::Closure(id, _))
         if references[*id] == 1 && Some(*id) != program.entry && *id != caller =>
@@ -29,7 +31,7 @@ pub(super) fn lower(program: &mut Program, references: &[usize]) {
       }
       _ => (),
     });
-    if !packs || !invokes || sites.closures.is_empty() {
+    if !entries && (!packs || !invokes || sites.closures.is_empty()) {
       continue;
     }
     sites.mentions.resize(function.locals as usize, 0);
@@ -63,6 +65,17 @@ impl Sites {
           self.rewrite(no, functions);
         }
         Inst::Loop(inner) => self.rewrite(inner, functions),
+        // len(d.keys()) needs the original dictionary's length. Only
+        // replace an adjacent snapshot whose sole read is this length.
+        Inst::Set(_, Op::Length(input))
+          if self.mentions[*input as usize] == 2
+            && let Some(Inst::Set(rows, Op::Entries(goo_runtime::Collection::Dict, dict))) =
+              out.last()
+            && rows == input =>
+        {
+          *input = *dict;
+          out.pop();
+        }
         Inst::Set(_, Op::Invoke(closure, args))
           if self.mentions[*closure as usize] == 2
             && let Some(&id) = self.closures.get(closure)

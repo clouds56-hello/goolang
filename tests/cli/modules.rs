@@ -846,3 +846,75 @@ fn from_keys_keeps_type_aliases_and_free_functions_in_their_declaring_scope() {
     "3 3 103\n[\"a\", \"b\"] ok 4\n14 3 3\n{\"a\": 12, \"b\": 12}\n2 3 3\n",
   );
 }
+
+#[test]
+fn dictionary_projections_respect_block_imports_sibling_files_and_methods() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = 'show'
+    [dependencies]
+    hall = { path = 'hall' }
+    "#,
+  );
+  write(root, "hall/Goo.toml", "[package]\nname = 'hall'");
+  write(
+    root,
+    "hall/src/rows.goo",
+    r#"
+    pub type Seats<T> = dict<str, T>;
+    pub struct Ticket { id: i32 }
+    impl Ticket {
+      pub fn sum(self) -> i32 { self.id + 10 }
+      pub fn keys(self) -> [str] { [str(self.id)] }
+    }
+    pub fn sum(t: Ticket) -> i32 { -1 }
+    pub fn keys(t: Ticket) -> [str] { ["hall"] }
+    pub fn values(d: Seats<i32>) -> [i32] { [d.get("C", 0)] }
+    pub fn empty(rows: [(str, i32)] = dict().items()) -> i32 { rows.len() }
+    "#,
+  );
+  write(
+    root,
+    "src/hidden.goo",
+    r#"
+    fn sum(xs: [i32]) -> i32 { 13 }
+    fn values(d: dict<str, i32>) -> [i32] { [99] }
+    fn keys(d: dict<str, i32>) -> [str] { ["hidden"] }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod hall::rows as gate;
+
+    fn main() {
+      let d: gate::Seats<i32> = {"A": 3, "C": 4};
+      println(d.keys(), d.values().sum(), hidden::sum(d.values()), gate::empty());
+      {
+        println(values(d), d.values(), hidden::values(d));
+        use hall::rows::values;
+      }
+      {
+        let t = gate::Ticket { id: 8 };
+        let ids = gate::Seats::fromkeys("AB", t).values();
+        println(sum(ids[0]), ids[1].sum(), gate::sum(t));
+        let labels: [str] = keys(t);
+        println(labels, t.keys(), gate::keys(t));
+        use hall::rows::{keys, sum};
+      }
+      println(d.values(), keys(d));
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "[\"A\", \"C\"] 7 13 0\n[4] [4] [99]\n18 18 -1\n[\"8\"] [\"8\"] [\"hall\"]\n[3, 4] [\"A\", \"C\"]\n",
+  );
+}

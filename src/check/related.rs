@@ -8,6 +8,7 @@ use std::borrow::Cow;
 
 mod arguments;
 mod callbacks;
+mod collections;
 mod loops;
 mod outcomes;
 mod scopes;
@@ -114,6 +115,10 @@ fn fill(left: &mut Ty, right: Ty, prefer_left: bool) -> Option<()> {
       return merge(av, *bv);
     }
     (Ty::Enum(n, a), Ty::Enum(m, b)) | (Ty::Struct(n, a), Ty::Struct(m, b)) if *n == m => (a, b),
+    (Ty::Function(a, output), Ty::Function(b, result)) => {
+      merge(output, *result)?;
+      (a, b)
+    }
     (Ty::Tuple(a), Ty::Tuple(b)) => (a, b),
     _ => return prefer_left.then_some(()),
   };
@@ -170,32 +175,6 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     };
     self.valid(ty)
-  }
-
-  // An empty dictionary can take its key from the lookup. Context
-  // and a fallback can fill holes without changing known row fields.
-  pub(super) fn lookup_context(&mut self, source: &Expr, expected: Option<&Ty>) -> LookupContext {
-    use LookupContext::*;
-    let mut ty = match &source.value {
-      ExprKind::Block(b) if b.stmts.is_empty() && b.tail.is_none() => {
-        Ty::dict(Ty::Never, Ty::Never)
-      }
-      _ => match self.expr(source, Some(&Scope::new())) {
-        Some(ty) => ty,
-        None => return Sequence,
-      },
-    };
-    let item = match &mut ty {
-      Ty::List(item) if !incomplete(item) => return Sequence,
-      Ty::List(item) => item,
-      Ty::Dict(k, v) if incomplete(k) || incomplete(v) => v,
-      Ty::Set(item, _) if incomplete(item) => item,
-      _ => return Independent,
-    };
-    if let Some(hint) = expected {
-      let _ = fill(item, hint.clone(), true);
-    }
-    Incomplete(ty)
   }
 
   // Existing elements determine the comparison type. Only use the
@@ -432,6 +411,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           | "enumerate"
           | "zip"
           | "get"
+          | "contains"
           | "items"
           | "keys"
           | "values"
@@ -576,7 +556,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         }
         Ty::list(Ty::tuple(items))
       }
-      "any" | "all" => Ty::Bool,
+      "any" | "all" | "contains" => Ty::Bool,
       "position" => Ty::option(Ty::I32),
       "filter" | "map" | "find_first" | "filter_map" | "find_map" | "try_map" => {
         self.projection(&name.value, elem, rest.first()?, locals)?
@@ -857,44 +837,6 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     }
     self.constructor(path, &kind, args.iter().zip(&types), locals)
-  }
-
-  fn key_dictionary(
-    &mut self,
-    path: &TypePath,
-    template: &Ty,
-    args: &[Expr],
-    locals: Option<&Scope<'_>>,
-  ) -> Option<Ty> {
-    let Ty::Dict(key, item) = template else {
-      return None;
-    };
-    let mut bound = self.builder.owner_bindings(path, template, None).ok()?;
-    let span = path.name.span;
-    if let Some(ty) = substitute(template, &bound, span).ok()? {
-      return Some(ty);
-    }
-    if key.has_param() {
-      let elem = self
-        .expr(&args[0], locals)
-        .and_then(Self::row_type)
-        .or_else(|| self.unknown_part())?;
-      if !infer(key, &elem, &mut bound) {
-        return None;
-      }
-    }
-    if substitute(item, &bound, span).ok()?.is_none() {
-      // An overloaded initializer can return a method owner. Preserve
-      // that uncertainty through indexing and dictionary projections.
-      let initial = match args.get(1) {
-        None => Ty::NoneType,
-        Some(value) => self.expr(value, locals).or_else(|| self.unknown_part())?,
-      };
-      if !infer(item, &initial, &mut bound) {
-        return None;
-      }
-    }
-    substitute(template, &bound, span).ok()?
   }
 
   fn constructor<'e>(

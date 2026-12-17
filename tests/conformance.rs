@@ -789,3 +789,6 @@ mod get_default;
 
 #[path = "conformance/from_keys.rs"]
 mod from_keys;
+
+#[path = "conformance/dictionary_projections.rs"]
+mod dictionary_projections;

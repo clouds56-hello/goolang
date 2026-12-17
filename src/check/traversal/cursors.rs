@@ -60,7 +60,7 @@ impl Builder<'_, '_> {
           Cursor::Consecutive { offset, backwards }
         });
       }
-      RowSource::Sequence { .. } => {}
+      RowSource::Sequence { .. } | RowSource::Column { .. } => {}
       RowSource::Enumerate(child, _) => self.start_cursors(child, boundary, backwards, sampled),
       RowSource::Zip(children) => {
         for child in children {

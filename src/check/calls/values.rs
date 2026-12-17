@@ -6,12 +6,7 @@ use crate::check::traversal::Rows;
 use goo_runtime::TextMethod;
 
 impl Builder<'_, '_> {
-  pub(super) fn search_call(
-    &mut self,
-    call: &Call<'_>,
-    method: TextMethod,
-    expected: Option<&Ty>,
-  ) -> Result<Value> {
+  pub(super) fn search_call(&mut self, call: &Call<'_>, expected: Option<&Ty>) -> Result<Value> {
     let Call {
       prefix,
       name,
@@ -23,13 +18,18 @@ impl Builder<'_, '_> {
     let member = inputs.is_some_and(|(source, _)| {
       self.may_have_member(source, name, Lookup::Prelude, prefix.is_some())
     });
-    let arity =
-      || primitives::check_text_arity(method, written.len() + usize::from(prefix.is_some()), span);
+    // count and index also accept bounds. contains uses a single key.
+    let method = TextMethod::named(&name.value);
+    let count = written.len() + usize::from(prefix.is_some());
+    let arity = || match method {
+      Some(method) => primitives::check_text_arity(method, count, span),
+      None => arity(span, count, 2),
+    };
     if !member {
       arity()?;
     }
     let (first, args) = inputs.expect("a member or a search has a receiver");
-    let (input, saved) = if member {
+    let resolved = if member {
       let input = self.input(first, None)?;
       if let Input::Value(base) = &input
         && let Some(result) = self.member_call(base, prefix, name, written, expected, span)?
@@ -37,35 +37,51 @@ impl Builder<'_, '_> {
         return Ok(result);
       }
       arity()?;
-      (input, None)
+      Some(input)
     } else {
-      self.search_input(first, &args[0])?
+      None
     };
-    self.search_value(method, input, saved, args, span)
+    let mut probe = Argument::new(&args[0]);
+    let input = match resolved {
+      Some(input) => input,
+      None => self.search_input(first, &mut probe)?,
+    };
+    match method {
+      Some(method) => {
+        let saved = probe.emit(self);
+        self.search_value(method, input, saved, args, span)
+      }
+      None => self.contains_input(input, probe, Vec::new(), span),
+    }
   }
 
-  fn search_input(&mut self, first: &Expr, key: &Expr) -> Result<(Input, Option<Value>)> {
+  fn search_input(&mut self, first: &Expr, key: &mut Argument<'_>) -> Result<Input> {
     use related::SearchContext;
-    let (elem, saved) = match related::Preview::new(self).search_context(first, key) {
-      SearchContext::Independent => return Ok((self.input(first, None)?, None)),
-      SearchContext::Element(ty) => (ty, None),
-      SearchContext::ResolveKey(item) => {
-        // Check a computed key once. Its instructions must run after
-        // the receiver, including any assignment to a captured input.
-        let saved = self.region(|b| b.item_argument(key, &item))?;
-        (saved.1.ty.clone(), Some(saved))
+    let elem = match related::Preview::new(self).search_context(first, key.expr) {
+      SearchContext::Independent => return self.input(first, None),
+      SearchContext::Element(ty) => ty,
+      SearchContext::ResolveKey(mut item) => {
+        key.infer(self, &mut item)?;
+        item
       }
     };
-    let input = if related::usable_hint(&elem) {
-      self.contextual_input(first, &Ty::list(elem))?
+    if related::usable_hint(&elem) {
+      self.contextual_input(first, &Ty::list(elem))
     } else {
-      self.input(first, None)?
-    };
-    let key = saved.map(|(code, value)| {
-      self.code.extend(code);
-      value
-    });
-    Ok((input, key))
+      self.input(first, None)
+    }
+  }
+
+  pub(in crate::check) fn membership(
+    &mut self,
+    left: &Expr,
+    right: &Expr,
+    span: Span,
+  ) -> Result<Value> {
+    // Determine both types before committing the right operand's instructions.
+    let mut key = Argument::new(left);
+    let (code, source) = self.region(|b| b.search_input(right, &mut key))?;
+    self.contains_input(source, key, code, span)
   }
 
   // In a zipped row a computed field may supply one element type
@@ -152,6 +168,47 @@ impl Builder<'_, '_> {
       ty: Ty::I32,
       reg: result,
     })
+  }
+
+  // For "in" the probe runs before the source. For contains() the
+  // source has already run, including any bounds checks or snapshots.
+  fn contains_input(
+    &mut self,
+    input: Input,
+    probe: Argument<'_>,
+    deferred: Code,
+    span: Span,
+  ) -> Result<Value> {
+    let expr = probe.expr;
+    let key = match probe.emit(self) {
+      Some(saved) => saved,
+      None => match &input {
+        Input::Rows(rows) => self.equality_operand(expr, &rows.elem)?,
+        Input::Value(Value {
+          ty: Ty::List(elem), ..
+        }) => self.equality_operand(expr, elem)?,
+        Input::Value(value) => self.expr(expr, value.ty.key_hint())?,
+      },
+    };
+    self.code.extend(deferred);
+    let rows = match input {
+      Input::Value(value) if !matches!(value.ty, Ty::List(_)) => {
+        return self.contains(value, key, span);
+      }
+      other => self.prepare_rows(other, span)?,
+    };
+    // Membership uses the first equal row. A missing item is false.
+    if key.ty == Ty::Never {
+      return Ok(key);
+    }
+    let zero = self.op(Op::Int(0));
+    let end = rows.length;
+    let position = if let Some(range) = rows.range() {
+      self.range_search(range, &rows, key, (zero, end), true, span)?
+    } else {
+      self.scan_equal(rows, key, None, end, true, span)?
+    };
+    Ok(self.value(Ty::Bool, Op::Binary(Binary::Ge, position, zero)))
   }
 
   fn search_limits(&mut self, args: &[Expr]) -> Result<(Option<Reg>, Option<Reg>)> {
