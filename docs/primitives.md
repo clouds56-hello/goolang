@@ -303,7 +303,7 @@ The annotation makes the opening bracket a byte array. Both `+` and `+=` build a
 
 A count can go on either side of `*`. An array annotation can reach a literal in `3 * b"-"` or `b"-" * 3`. Repeating a view gives `bytes`. A stored `bytes` value keeps its type, even where an array is expected. Convert it with `bytearray(value)`.
 
-Each append copies the growing prefix. To add many individual bytes, use [`extend`](language.md#extending-a-sequence) once. For example, `b"go".extend([111, 100])` gives a byte array containing `good`. To assemble many chunks, collect them in a list and use `b"".join(chunks)`. See [RFC 0094](../rfcs/0094-binary-operators.md) and the [frame example](../examples/frames.goo).
+Each append copies the growing prefix. To add many individual bytes, use [`extend`](language.md#extending-a-sequence) once. For example, `b"go".extend([111, 100])` gives a byte array containing `good`. To assemble many chunks, [join the iterable](#joining-an-iterable) with `b"".join(chunks)`. See [RFC 0094](../rfcs/0094-binary-operators.md) and the [frame example](../examples/frames.goo).
 
 ### Hexadecimal bytes
 
@@ -506,11 +506,43 @@ The first line is `3 4 茶|pear||plum`. The empty field stays in the list. The s
 | `s.rsplit(sep, n)` | Choose cuts from the right. Both arguments are optional, as for `split` |
 | `s.splitlines()`, `s.splitlines(true)` | Read lines, optionally keeping each line ending |
 | `s.partition(sep)`, `s.rpartition(sep)` | Return `(before, separator, after)` for the first or last occurrence |
-| `sep.join(parts)` | Place `sep` between the elements of a list. An empty list yields an empty sequence |
+| `sep.join(parts)` | [Place `sep` between successive items](#joining-an-iterable) of a text or binary iterable |
 
 Use [`count` and `index` on a list or range](language.md#counting-and-locating-equal-items) to search for one whole item. For example, `["pear", "pear"].count("pear")` gives 2 and `["pear"].count("ea")` gives 0.
 
-Use string patterns for text and binary patterns for binary sequences. `bytes`, `bytearray` and `memoryview` can be mixed as receiver and pattern. Results preserve the receiver type, including each field of a split. Methods on views yield `bytes` for sequence results. A binary join takes a list of one binary type. The original values remain unchanged.
+Use string patterns for text and binary patterns for binary sequences. `bytes`, `bytearray` and `memoryview` can be mixed as receiver and pattern. Results preserve the receiver type, including each field of a split. Methods on views yield `bytes` for sequence results. The original values remain unchanged.
+
+#### Joining an iterable
+
+Use `sep.join(parts)` or `join(sep, parts)`. The built-in visits the same items as a `for` loop. A string yields one Unicode scalar at a time. A dictionary yields keys in insertion order. Use `values()` for its values and `map` for any formatting.
+
+```rust
+fn main() {
+  let times = {"Quay": 0, "Museum": 4, "Hill": 9};
+  println(" → ".join(times));
+  println(join(" / ", times.values().map(n => str(n))));
+  println("·".join("R2"));
+
+  let state: bytearray = b"open";
+  let side = b"[East]".memoryview()[1..5];
+  let mut message: bytearray = b"|".join([b"R2", state, side]);
+  message[1] = 51;
+  println(message.decode());
+}
+```
+
+```text
+Quay → Museum → Hill
+0 / 4 / 9
+R·2
+R3|open|East
+```
+
+Text joins require `str` items. For example, `",".join(times.values())` fails because the times are integers. Binary joins accept `bytes`, `bytearray`, `memoryview` and unions of those types. To store a mixture for later use, write `let parts: [bytes | bytearray | memoryview] = [b"R2", state, side];`. A direct list in the call can infer the mixture. Only visible bytes of a view enter the result.
+
+The separator determines the result type. A `bytearray` separator produces a fresh `bytearray`. The annotation on `message` gives `b"|"` this type. A stored `bytes` separator or a view produces `bytes`. To assemble integer octets instead of chunks, use [`bytes(items)` or `bytearray(items)`](#integer-inputs-for-bytes).
+
+An empty input yields an empty result and a single item needs no separator. Empty items count, so `"-".join(["", "a", ""])` gives `"-a-"`. The 16 MiB result limit includes every separator and counts UTF-8 bytes for text. See [RFC 0100](../rfcs/0100-iterable-join.md) and the [line map example](../examples/line_map/src/main.goo).
 
 #### Search within part of the input
 

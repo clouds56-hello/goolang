@@ -297,7 +297,7 @@ impl<'p> Builder<'p, '_> {
       return self.search_call(call, expected).map(Input::Value);
     }
     if let Some((first, rest)) = call.split()
-      && (prefix.is_some() || call.member)
+      && (prefix.is_some() || call.member || name.value == "join")
     {
       // A constructor can supply context to the whole input, even a
       // nested call or block. Only evaluate it separately if a receiver
@@ -316,7 +316,17 @@ impl<'p> Builder<'p, '_> {
           )
           .map(Input::Value);
       }
-      let hint = (name.value == "range").then_some(&Ty::I32);
+      let hint = match name.value.as_str() {
+        "range" => Some(&Ty::I32),
+        "join"
+          if !call.member
+            && primitives::byte_array_hint(expected)
+            && related::Preview::new(self).receiver(first) == Some(Ty::Bytes) =>
+        {
+          Some(&Ty::ByteArray)
+        }
+        _ => None,
+      };
       let input = self.expr(first, call.prelude_hint(hint))?;
       if let Some(result) = self.member_call(&input, prefix, name, args, expected, span)? {
         return Ok(Input::Value(result));

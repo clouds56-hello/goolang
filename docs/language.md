@@ -1076,7 +1076,8 @@ A nongeneric function with a single signature may be passed by name. A generic f
 | `s.translate(table)` | [Replace or delete characters or bytes](primitives.md#translation-tables) once per input element. Binary data accepts an optional deletion list |
 | `s.split(sep, n)`, `s.rsplit(sep, n)` | Make up to `n` cuts from the left or right for a nonnegative limit |
 | `s.partition(sep)`, `s.rpartition(sep)` | Destructure the first or last match as `(before, marker, after)`. The marker is empty on a miss |
-| `s.splitlines()`, `sep.join(parts)` | Read lines or combine a list with a separator. `splitlines(true)` preserves each line ending |
+| `s.splitlines()` | Read lines. `splitlines(true)` preserves each line ending |
+| `sep.join(parts)`, `join(sep, parts)` | [Join an iterable](primitives.md#joining-an-iterable) of strings or binary chunks. A string supplies Unicode scalars and a dictionary supplies keys |
 | `map(xs, f)` | A list containing each result |
 | `filter(xs, keep)` | A list containing the elements for which `keep` is true |
 | `find_first(xs, keep)` | The first matching item as an option |

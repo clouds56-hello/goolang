@@ -4,6 +4,8 @@
 **Opened** 2026-12-16
 **Related work** [Scalar types](0009-python-primitives.md), [buffers](0011-ranges-and-buffers.md), [resource limits](0012-scalar-expansion.md) and [byte literals](0014-contextual-byte-literals.md).
 
+[RFC 0100](0100-iterable-join.md) extends the original `join` rule below to typed iterables and mixed binary chunks.
+
 ## Problem
 
 Reading a delimited record currently requires a loop over individual characters. Even a simple search needs care to report the correct index after a multibyte character. Binary records need the same operations without requiring valid UTF-8.

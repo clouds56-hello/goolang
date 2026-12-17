@@ -1,0 +1,21 @@
+struct Line {
+  code: str,
+  stops: dict<str, i32>,
+}
+
+impl Line {
+  fn join(self, arrow: str) -> str {
+    self.code + "  " + arrow.join(self.stops)
+  }
+
+  fn return_trip(self) -> str {
+    " → ".join(self.stops.keys().reversed())
+  }
+}
+
+#[test]
+fn names_follow_the_timetable() {
+  let route = Line { code: "R5", stops: {"Zoo": 0, "Bay": 7} };
+  assert(route.join(" → ") == "R5  Zoo → Bay");
+  assert(route.return_trip() == "Bay → Zoo");
+}

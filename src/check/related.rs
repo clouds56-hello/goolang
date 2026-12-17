@@ -65,8 +65,9 @@ pub(super) struct Preview<'b, 'p, 'a> {
   builder: &'b Builder<'p, 'a>,
   remaining: usize,
   checking_receiver: bool,
-  // Only a byte operand permits a default integer width.
-  default_integer: bool,
+  // Octets and binary chunks can have more than one concrete type.
+  // Keep the contextual default separate from independent evidence.
+  default_result: Option<&'b Ty>,
   // A later constructor field supplies an argument missing from an earlier field.
   shared: bool,
 }
@@ -165,7 +166,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       builder,
       remaining: EVIDENCE_LIMIT,
       checking_receiver: false,
-      default_integer: false,
+      default_result: None,
       shared: false,
     }
   }
@@ -177,7 +178,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     let locals = Scope::new();
     let mut ty = self.receiver_in(expr, Some(&locals));
     if ty.is_none() || ty == Some(Ty::Never) {
-      self.default_integer = true;
+      self.default_result = Some(&Ty::I32);
       ty = self.receiver_in(expr, Some(&locals)).or(ty);
     }
     match ty {
@@ -185,6 +186,18 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       Some(Ty::I32 | Ty::Never) => Some(&Ty::I32),
       _ => None,
     }
+  }
+
+  // A generic result can take the first chunk's type, even inside
+  // a callback or a conditional. Do not constrain an independent
+  // buffer or guess the result of an overload.
+  pub(super) fn chunk_hint<'c: 'b>(mut self, expr: &Expr, first: &'c Ty) -> Option<&'c Ty> {
+    if matches!(expr.value, ExprKind::Literal(Constant::Bytes(_))) {
+      return (*first == Ty::ByteArray).then_some(first);
+    }
+    self.default_result = Some(first);
+    let ty = self.receiver(expr)?;
+    (ty == *first || ty == Ty::Never).then_some(first)
   }
 
   pub(super) fn receiver(mut self, expr: &Expr) -> Option<Ty> {
@@ -325,6 +338,17 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       ty = preview(self, next)?;
     }
     if !incomplete(&ty) {
+      if self.default_result == Some(&Ty::ByteArray) && ty == Ty::Bytes {
+        // The first result may be a byte literal. A later array can
+        // require its context through a branch, including in a callback.
+        for item in items {
+          self.remaining = self.remaining.checked_sub(1)?;
+          if matches!(preview(self, item), None | Some(Ty::ByteArray | UNRESOLVED)) {
+            ty = Ty::ByteArray;
+            break;
+          }
+        }
+      }
       return Some((ty, false));
     }
     for item in items {
@@ -513,8 +537,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Variant(path, name) => self.qualified(path, name, &[], None, locals)?,
       E::Call(..) | E::NamedCall(..) => {
         let result = self.call(expr.value.call_site()?, locals)?;
-        if self.default_integer && result == Ty::Never {
-          Ty::I32
+        if result == Ty::Never
+          && let Some(ty) = self.default_result
+        {
+          ty.clone()
         } else {
           result
         }

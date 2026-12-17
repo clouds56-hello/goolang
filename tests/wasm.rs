@@ -4177,3 +4177,71 @@ fn argument_context_preserves_callbacks_and_their_captured_lists_across_collecti
     );
   }
 }
+
+#[test]
+fn iterable_join_copies_visible_wasm_bytes_and_traces_retained_results() {
+  let module = binary(include_str!("fixtures/join.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const memory = () => Buffer.from(e.memory.buffer)
+      const get = p => memory().readUInt32LE(p)
+      const data = p => memory().subarray(p + 4, p + 4 + get(p))
+      const raw = x => {
+        const src = Buffer.from(x)
+        const p = e.goo_alloc(4 + src.length)
+        memory().writeUInt32LE(src.length, p)
+        src.copy(memory(), p + 4)
+        return p
+      }
+      const input = (...xs) => {
+        const p = e.goo_alloc(4 * xs.length)
+        new Int32Array(e.memory.buffer, p, xs.length).set(xs)
+        return p
+      }
+      const list = (...xs) => input(xs.length, ...xs)
+      const text = raw("A🌿é\0中")
+      const sep = raw("·")
+      const owner = raw([120, 0, 65, 122])
+      const mark = raw([255])
+      const divider = raw(":")
+      const view = input(2, owner, 1, 0)
+      const empty = input(0, owner, 4, 0)
+      const parts = list(input(0, mark), input(1, owner), input(2, view))
+      const all = e.chars(text, sep)
+      const stripe = e.stripe(text, 2, sep)
+      const joined = e.views(list(empty, view, view), input(1, raw("[:]"), 1, 1))
+      const result = e.window(parts, raw("-"), 2)
+      const direct = e.chunks(mark, owner, view)
+      const mixed = e.mixed(parts, divider)
+      const saved = e.save(text, parts, divider)
+      memory()[owner + 5] = memory()[divider + 4] = 88
+      e.goo_collect()
+      assert.equal(data(all).toString(), "A·🌿·e·́·\0·中")
+      assert.equal(data(stripe).toString(), "中·́·🌿")
+      assert.equal(data(joined).toString(), ":\0A:\0A")
+      assert.equal(data(result).toString(), "\0A-x\0Az")
+      for (const p of [direct, mixed]) {
+        assert.deepEqual([...data(p)], [255, 58, 120, 0, 65, 122, 58, 0, 65])
+      }
+      memory()[direct + 4] = 0
+      assert.equal(data(mixed)[0], 255)
+      for (const p of [all, stripe, joined, result, direct, mixed]) e.goo_release(p)
+      e.goo_collect()
+      const retained = e.load(saved)
+      e.goo_release(saved)
+      e.goo_collect()
+      assert.equal(data(get(retained)).toString(), "A·🌿·e·́·\0·中")
+      assert.deepEqual([...data(get(retained + 4))], [255, 58, 120, 0, 65, 122, 58, 0, 65])
+      e.goo_release(retained)
+      e.goo_collect()
+      assert.equal(e.goo_live(), 0)
+      "#,
+    );
+  }
+}

@@ -651,9 +651,15 @@ fn text_methods_diagnose_mixed_kinds_counts_and_limits() {
     (r#"strip()"#, "expects 1 to 2 arguments"),
     (r#""x".split("x", 1, 2)"#, "expects 1 to 3 arguments"),
     (r#"1.find(1)"#, "requires text or a binary sequence"),
-    (r#"b"".join(["a"])"#, "expects a list of bytes"),
+    (
+      r#"b"".join(["a"])"#,
+      "expects bytes, bytearray or memoryview items",
+    ),
     (r#""".join([b"x"])"#, "expected str"),
-    (r#"b"".join(b"no")"#, "expects a list of bytes"),
+    (
+      r#"b"".join(b"no")"#,
+      "expects bytes, bytearray or memoryview items",
+    ),
     (r#"let x: str = b"x".strip()"#, "expected str, found bytes"),
     (
       r#"let x: bytearray = b"x".strip()"#,
@@ -6126,6 +6132,9 @@ fn assert_sequence_ops(source: &str, expected: &[(&str, &[&'static str])]) {
         Inst::Set(_, Op::BytesFromList(_)) => ops.push("bytes from list"),
         Inst::Set(_, Op::ArrayFromList(_)) => ops.push("array from list"),
         Inst::Set(_, Op::FinishBytes(_)) => ops.push("finish"),
+        Inst::Set(_, Op::FinishText(_)) => ops.push("finish text"),
+        Inst::Set(_, Op::JoinScalars { .. }) => ops.push("characters"),
+        Inst::PushBuffer(..) => ops.push("chunk"),
         Inst::Trap("range contains values outside the byte range") => ops.push("limit"),
         Inst::PushByte(..) => ops.push("byte"),
         Inst::Push(..) => ops.push("item"),
@@ -6351,4 +6360,140 @@ fn argument_context_stops_at_the_preview_limit_and_accepts_explicit_types() {
     "fn apply<T, U>(f: (T) => U, x: T) -> U {{ f(x) }}
     fn main() {{ let answer = {expression}; }}"
   ));
+}
+
+#[test]
+fn join_supplies_a_list_only_to_inputs_that_can_take_the_context() {
+  check(
+    r#"
+    fn value<T>() -> T { loop {} }
+    fn fallback<T>(x: T = value::<T>()) -> T { x }
+    fn same<T>(x: T) -> T { x }
+    fn produce<T>(f: () => T) -> T { f() }
+    multi fn read(code: i32) -> str { "ok" }
+    multi fn read(code: bool) -> dict<str, i32> { {"tea": 1} }
+    multi fn part(code: i32) -> bytes { b"a" }
+    multi fn part(code: bool) -> bytearray { b"b" }
+    fn main() {
+      let sep = ":";
+      sep.join(value());
+      join(sep, fallback());
+      sep.join(same(value()));
+      sep.join(produce(() => value()));
+      sep.join({ let n = 1; value() });
+      sep.join(if true { value() } else { value() });
+      sep.join(Option::None.unwrap_or(value()));
+      sep.join(same(read(2)));
+      sep.join(same(read(true)));
+
+      let first: bytearray = b"a";
+      b"".join([first, same(if true { value() } else { part(true) })]);
+      b"".join([first, produce(() => if true { b"x" } else { part(true) })]);
+      b"".join([first, match false { true => b"x", false => first, }]);
+      b"".join([first, loop { if true { break b"x"; } break part(true); }]);
+      b"".join([first, { let x = b"b"; x }, part(5), same(part(false))]);
+    }
+    "#,
+  );
+}
+
+#[test]
+fn join_checks_rows_empty_windows_and_stored_separator_types() {
+  for (body, message) in [
+    (r#"join()"#, "expects 2 arguments"),
+    (r#"join("x");"#, "expects 2 arguments"),
+    (r#""x".join("a", "b");"#, "expects 2 arguments"),
+    (r#""".join(("a", "b"));"#, "expected an iterable"),
+    (r#""".join({1: "x"});"#, "expects str items, found i32"),
+    (
+      r#""".join({"x": 1}.values().take(0));"#,
+      "expects str items, found i32",
+    ),
+    (r#"b"".join(range(0));"#, "memoryview items, found i32"),
+    (r#"join(b"", b"hi");"#, "memoryview items, found i32"),
+    (
+      r#"let a: [bytes | str | memoryview] = []; b"".join(a);"#,
+      "memoryview items, found str | bytes | memoryview",
+    ),
+    (
+      r#"let sep = b""; let b: bytearray = join(sep, []);"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let b: bytearray = b"".memoryview().join([]);"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let a = bytearray(b"a"); let parts = [b"b", a];"#,
+      "expected bytes, found bytearray",
+    ),
+    (
+      r#"let join = 42; "".join("a");"#,
+      "cannot call a value of type i32",
+    ),
+    (
+      r#"let join = 42; join("", "a");"#,
+      "cannot call a value of type i32",
+    ),
+    (
+      r#""a".join({ return; }); println(1);"#,
+      "unreachable statement",
+    ),
+    (
+      r#"join({ return; }, ["a", "b"]); println(1);"#,
+      "unreachable statement",
+    ),
+    (
+      r#""x".join(["a", { return; }, "z"]); println(1);"#,
+      "unreachable statement",
+    ),
+    (
+      r#"b"x".join([{ return; }]); println(1);"#,
+      "unreachable statement",
+    ),
+    (r#""x".join([{ return; }, missing]);"#, "unknown name"),
+    ("join({ return; }, missing);", "unknown name"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn join_uses_saved_rows_and_private_buffers_for_chunks_and_windows() {
+  let text = &[
+    "loop",
+    "copy array",
+    "loop",
+    "chunk",
+    "chunk",
+    "finish text",
+  ];
+  let union = &["loop", "copy array", "loop", "chunk", "chunk", "chunk"];
+  assert_sequence_ops(
+    include_str!("fixtures/join.goo"),
+    &[
+      ("chars", &["characters"]),
+      ("plain", &["loop"]),
+      ("stripe", text),
+      ("from_keys", text),
+      ("from_values", text),
+      ("mixed", union),
+      (
+        "window",
+        &[
+          "loop",
+          "copy array",
+          "loop",
+          "chunk",
+          "chunk",
+          "chunk",
+          "finish",
+        ],
+      ),
+      (
+        "views",
+        &["loop", "copy array", "loop", "chunk", "chunk", "finish"],
+      ),
+    ],
+  );
 }

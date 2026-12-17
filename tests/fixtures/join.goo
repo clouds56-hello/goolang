@@ -1,0 +1,35 @@
+pub fn chars(text: str, sep: str) -> str { sep.join(text) }
+
+pub fn stripe(text: str, n: i32, sep: str) -> str {
+  join(sep, text.reversed().step_by(n))
+}
+
+pub fn from_keys(rows: dict<str, i32>, sep: str) -> str { sep.join(rows) }
+
+pub fn from_values(rows: dict<i32, str>, sep: str) -> str {
+  sep.join(rows.values().reversed().drop(1))
+}
+
+pub fn plain(words: [str], sep: str) -> str { sep.join(words) }
+
+pub fn views(parts: [memoryview], sep: memoryview) -> bytes { join(sep, parts) }
+
+pub fn chunks(mark: bytes, data: bytearray, view: memoryview) -> bytearray {
+  b":".join([mark, data, view])
+}
+
+type Part = bytes | bytearray | memoryview;
+pub fn mixed(parts: [Part], sep: bytearray) -> bytearray { sep.join(parts) }
+
+pub fn window(parts: [Part], sep: bytes, n: i32) -> bytes {
+  sep.join(parts.reversed().take(n))
+}
+
+type Read = () => (str, bytearray);
+pub fn save(text: str, parts: [Part], sep: bytearray) -> Read {
+  let label = "·".join(text);
+  let data = mixed(parts, sep);
+  () => (label, data)
+}
+
+pub fn load(get: Read) -> (str, bytearray) { get() }

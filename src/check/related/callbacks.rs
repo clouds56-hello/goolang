@@ -85,7 +85,7 @@ impl Preview<'_, '_, '_> {
           }
         }
         let result = self.expr(body, Some(&locals));
-        if self.default_integer && result.as_ref().is_none_or(hole) {
+        if self.default_result == Some(&Ty::I32) && result.as_ref().is_none_or(hole) {
           return self.return_width(body, Some(&locals)).or(result);
         }
         result

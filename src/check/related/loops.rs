@@ -59,11 +59,12 @@ impl Preview<'_, '_, '_> {
         Some(expr) => project(p, expr, scope),
         None => Some(Ty::Unit),
       };
-      let more = ty.as_ref().is_none_or(incomplete);
+      let more = ty.as_ref().is_none_or(incomplete)
+        || p.default_result == Some(&Ty::ByteArray) && ty == Some(Ty::Bytes);
       values.push(ty);
       more
     })?;
-    if self.default_integer && values.is_empty() {
+    if self.default_result == Some(&Ty::I32) && values.is_empty() {
       return Some((Ty::Never, false));
     }
     self.combine(values, |_, ty| ty)

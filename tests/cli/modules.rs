@@ -1430,3 +1430,67 @@ fn dependency_import_advice_preserves_a_qualified_call_beside_a_method() {
   );
   both(root, ".", "7 7 17 2\n12\n");
 }
+
+#[test]
+fn join_selects_the_receiver_then_lexical_helpers_then_the_builtin() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"station\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use mod signs as board;
+    use signs::Gate;
+
+    fn main() {
+      let place = Gate { number: 7 };
+      let route = {"bay": 1, "oak": 2};
+      println("|".join(route), join("-", "AB"));
+      {
+        use signs::join;
+        println(place.join([]), join(place, []), board::join(place, [2n]));
+        println(".".join([3n]), join("+", [4n, 5]));
+      }
+      {
+        let join = board::count;
+        println("x".join([]), join("x", [4]), join(place, []));
+      }
+      let line: bytearray = b":".join([b"A", b"/b/".memoryview()[1..2]]);
+      println(line.decode(), join("+", route));
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/signs.goo",
+    r#"
+    struct Gate { number: i32 }
+
+    impl Gate {
+      fn join(self, extras: [str]) -> i32 { self.number + extras.len() }
+    }
+
+    multi fn join(gate: Gate, extras: [int]) -> i32 { gate.number + 10 }
+    multi fn join(prefix: str, values: [int]) -> str { prefix + str(values.sum()) }
+    fn count(prefix: str, values: [i32]) -> i32 { prefix.len() + values.len() }
+    "#,
+  );
+  write(
+    root,
+    "src/noise.goo",
+    r#"
+    use signs::Gate;
+    fn join(prefix: str, words: dict<str, i32>) -> str { "unused" }
+    struct Ticket { join: (bytes) => str }
+    impl Ticket {
+      fn join(self, n: bool) -> str { "ticket" }
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "bay|oak A-B\n7 7 17\n.3 +9\n1 2 7\nA:b bay+oak\n",
+  );
+}

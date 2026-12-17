@@ -76,7 +76,8 @@ impl Layout {
       needed.insert(Helper::PrevCursor);
       needed.insert(Helper::Width);
     }
-    if needed.contains(&Helper::StrLength)
+    if needed.contains(&Helper::JoinScalars)
+      || needed.contains(&Helper::StrLength)
       || needed.contains(&Helper::StrOffset)
       || needed.contains(&Helper::Scalar)
     {
@@ -137,6 +138,7 @@ impl Layout {
         Inst::Write(_) => Helper::Write,
         Inst::Push(..) => Helper::Push,
         Inst::PushByte(..) => Helper::PushByte,
+        Inst::PushBuffer(_, _, source) => Helper::push_buffer(*source),
         Inst::Set(_, op) => match op {
           Op::Invoke(..) => {
             self.indirect = true;
@@ -173,6 +175,7 @@ impl Layout {
           Op::Index(..) => Helper::Index,
           Op::StrEqual(..) => Helper::Equal,
           Op::StrLength(_) => Helper::StrLength,
+          Op::JoinScalars { .. } => Helper::JoinScalars,
           Op::StrIndex(..) => Helper::StrIndex,
           Op::StrOffset(..) => Helper::StrOffset,
           Op::PrevCursor(..) => Helper::PrevCursor,

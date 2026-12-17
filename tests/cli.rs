@@ -110,6 +110,11 @@ fn bundled_programs() {
   both(&root, "hello.goo", "Hello, Goolang!\n");
   both(
     &root,
+    "line_map",
+    "R2  Quay → Museum → Hill\nHill → Museum → Quay\nR·2\nR2|open|East\n",
+  );
+  both(
+    &root,
     "packing",
     "Lamp  480 g\nCable  35 g\nPacked  575 g\n",
   );
@@ -607,6 +612,7 @@ fn library_and_rfc_tests() {
     ("laps.goo", 2),
     ("leaderboard.goo", 2),
     ("legs.goo", 2),
+    ("line_map", 3),
     ("locate.goo", 2),
     ("mailroom.goo", 2),
     ("rainfall.goo", 2),
@@ -730,6 +736,7 @@ fn readme_and_language_guide_examples() {
     "A   Qty Item\n12  3   Tea\nxy\n782020ff 5a09ff\n",
     "abss\nmoonlight\nbc a-b\n",
     "3 4 茶|pear||plum\nname 00ff\n",
+    "Quay → Museum → Hill\n0 / 4 / 9\nR·2\nR3|open|East\n",
     "missing 0 9\nfalse true false false\n",
   ];
   let snippets = [

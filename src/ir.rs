@@ -47,6 +47,8 @@ pub enum Inst {
   Push(Reg, Reg),
   /// Check and append one octet to private byte-array storage.
   PushByte(Reg, Reg),
+  /// Append a measured UTF-8 string, buffer or visible view to private storage.
+  PushBuffer(Reg, Reg, goo_runtime::TextSource),
   /// Require an index in [0, length) before projecting a logical row.
   CheckIndex(Reg, Reg),
   /// Require a nonnegative result from a value search.
@@ -71,6 +73,8 @@ pub enum Op {
   ArrayFromList(Reg),
   /// Finalize private byte storage. No writes may follow this operation.
   FinishBytes(Reg),
+  /// Finalize private storage containing complete UTF-8 chunks.
+  FinishText(Reg),
   Keyed(goo_runtime::Table, goo_runtime::Access, Reg, Option<Reg>),
   Entries(goo_runtime::Collection, Reg),
   /// Optional parallel keys have already been evaluated in input order.
@@ -116,6 +120,12 @@ pub enum Op {
   ListRepeat(Reg, Reg),
   StrEqual(Reg, Reg),
   StrLength(Reg),
+  /// Interleave a separator and the Unicode scalars of one string.
+  JoinScalars {
+    separator: Reg,
+    text: Reg,
+    size: Reg,
+  },
   StrIndex(Reg, Reg),
   // Native offset of a scalar boundary and the boundary before it.
   StrOffset(Reg, Reg),

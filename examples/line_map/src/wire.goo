@@ -1,0 +1,14 @@
+fn frame(code: str, status: bytearray, platform: memoryview) -> bytearray {
+  b"|".join([code.encode(), status, platform])
+}
+
+#[test]
+fn a_frame_keeps_its_status_and_excludes_the_brackets() {
+  let mut status: bytearray = b"open";
+  let platform = b"[East]".memoryview()[1..5];
+  let mut message = frame("R2", status, platform);
+  status[0] = 79;
+  message[1] = 51;
+  assert(message.decode() == "R3|open|East");
+  assert(status.decode() == "Open");
+}

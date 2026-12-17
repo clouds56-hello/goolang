@@ -39,6 +39,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         | Op::BytesFromList(a)
         | Op::ArrayFromList(a)
         | Op::FinishBytes(a)
+        | Op::FinishText(a)
         | Op::Length(a)
         | Op::ListWithCapacity(a)
         | Op::StrLength(a)
@@ -61,6 +62,15 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         | Op::ReadScalar(a, b) => {
           visit(a);
           visit(b);
+        }
+        Op::JoinScalars {
+          separator,
+          text,
+          size,
+        } => {
+          visit(separator);
+          visit(text);
+          visit(size);
         }
         Op::SeekCursor {
           source,
@@ -91,7 +101,10 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
     Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) | Inst::RequirePosition(test) => {
       visit(test)
     }
-    Inst::Push(a, b) | Inst::PushByte(a, b) | Inst::CheckIndex(a, b) => {
+    Inst::Push(a, b)
+    | Inst::PushByte(a, b)
+    | Inst::PushBuffer(a, b, _)
+    | Inst::CheckIndex(a, b) => {
       visit(a);
       visit(b);
     }

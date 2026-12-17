@@ -145,6 +145,23 @@ impl Builder {
           self.asm.op(Call, 1);
           self.asm.op(PopTop, 0);
         }
+        Inst::PushBuffer(seq, part, source) => {
+          self.callable(|f| {
+            f.load(*seq);
+            f.attr("extend");
+          });
+          if *source == TextSource::Str {
+            self.callable(|f| {
+              f.load(*part);
+              f.attr("encode");
+            });
+            self.asm.op(Call, 0);
+          } else {
+            self.load(*part);
+          }
+          self.asm.op(Call, 1);
+          self.asm.op(PopTop, 0);
+        }
         Inst::Write(r) => {
           self.global("$write", true);
           self.load(*r);
@@ -335,6 +352,23 @@ impl Builder {
       Op::StrEqual(a, b) => {
         self.pair(*a, *b);
         self.asm.op(CompareOp, EQ);
+      }
+      Op::JoinScalars {
+        separator, text, ..
+      } => {
+        self.callable(|f| {
+          f.load(*separator);
+          f.attr("join");
+        });
+        self.load(*text);
+        self.asm.op(Call, 1);
+      }
+      Op::FinishText(r) => {
+        self.callable(|f| {
+          f.load(*r);
+          f.attr("decode");
+        });
+        self.asm.op(Call, 0);
       }
       Op::BytesFromList(r) | Op::ArrayFromList(r) | Op::FinishBytes(r) => {
         let array = matches!(op, Op::ArrayFromList(_));

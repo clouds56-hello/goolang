@@ -22,6 +22,7 @@ pub(super) enum Helper {
   Width,
   Scalar,
   StrLength,
+  JoinScalars,
   StrIndex,
   StrOffset,
   PrevCursor,
@@ -33,6 +34,7 @@ pub(super) enum Helper {
   ListWithPrefix,
   ArrayWithPrefix,
   PushByte,
+  PushBuffer { view: bool },
 }
 
 impl Helper {
@@ -44,11 +46,17 @@ impl Helper {
     }
   }
 
+  pub(super) fn push_buffer(source: goo_runtime::TextSource) -> Self {
+    Self::PushBuffer {
+      view: source == goo_runtime::TextSource::View,
+    }
+  }
+
   pub fn arity(self) -> usize {
     match self {
       Self::Eval => 4,
       Self::Eval4 => 5,
-      Self::SeekCursor => 3,
+      Self::SeekCursor | Self::JoinScalars => 3,
       Self::Equal
       | Self::Concat
       | Self::ConcatView
@@ -62,13 +70,17 @@ impl Helper {
       | Self::ListWithPrefix
       | Self::ArrayWithPrefix
       | Self::PushByte
+      | Self::PushBuffer { .. }
       | Self::GrowList => 2,
       _ => 1,
     }
   }
 
   pub fn returns(self) -> bool {
-    !matches!(self, Self::Write | Self::Push | Self::PushByte)
+    !matches!(
+      self,
+      Self::Write | Self::Push | Self::PushByte | Self::PushBuffer { .. }
+    )
   }
 
   pub fn body(self, layout: &super::Layout) -> Function {
@@ -78,9 +90,15 @@ impl Helper {
       Self::Eval | Self::Eval4 => 1,
       Self::Equal | Self::Scalar | Self::StrOffset | Self::GrowList => 2,
       Self::ListWithPrefix | Self::ArrayWithPrefix => 2,
+      Self::JoinScalars => 5,
       Self::PushByte => 1,
       Self::List | Self::SeekCursor => 1,
-      Self::Write | Self::Concat | Self::ConcatView | Self::ListConcat | Self::StrLength => 3,
+      Self::PushBuffer { .. }
+      | Self::Write
+      | Self::Concat
+      | Self::ConcatView
+      | Self::ListConcat
+      | Self::StrLength => 3,
       Self::ToStr | Self::Bytes | Self::ListRepeat => 4,
       Self::Width | Self::PrevCursor | Self::StrIndex | Self::Index | Self::Push => 0,
     };
@@ -123,6 +141,7 @@ impl Helper {
       Self::ListRepeat => repeat_list(out, ids[&Self::List]),
       Self::Width => width(out),
       Self::StrLength => str_length(out, ids[&Self::Width]),
+      Self::JoinScalars => join_scalars(out, ids[&Self::Width], alloc),
       Self::Scalar => scalar(out, ids[&Self::Width], alloc),
       Self::StrIndex => str_index(out, ids[&Self::StrOffset], ids[&Self::Scalar]),
       Self::StrOffset => str_offset(out, ids[&Self::Width]),
@@ -134,6 +153,7 @@ impl Helper {
       Self::ListWithPrefix => copy_prefix(out, ids[&Self::List], true),
       Self::ArrayWithPrefix => copy_prefix(out, alloc, false),
       Self::PushByte => push_byte(out),
+      Self::PushBuffer { view } => push_buffer(out, view),
       Self::GrowList => grow_list(out, ids[&Self::List], ids[&Self::Push]),
     }
     out.end();
@@ -206,6 +226,19 @@ fn equal(w: &mut InstructionSink<'_>) {
   w.i32_const(1);
 }
 
+// With the view in local 1 and its length in 3, validate its
+// absolute interval and point local 1 at owner + offset. The callers
+// add four bytes for the owner's header. Local 4 is scratch space.
+#[rustfmt::skip]
+fn view_source(w: &mut InstructionSink<'_>) {
+  w.local_get(1).i32_load(wasm_encoder::MemArg { offset: 4, ..WORD }).local_set(4);
+  w.local_get(1).i32_load(wasm_encoder::MemArg { offset: 8, ..WORD }).local_tee(1)
+    .local_get(4).i32_load(WORD).i32_gt_u()
+    .local_get(3).local_get(4).i32_load(WORD).local_get(1).i32_sub().i32_gt_u().i32_or()
+    .if_(Empty).unreachable().end();
+  w.local_get(4).local_get(1).i32_add().local_set(1);
+}
+
 #[rustfmt::skip]
 fn concat(w: &mut InstructionSink<'_>, alloc: u32, kind: Helper) {
   let list = kind == Helper::ListConcat;
@@ -213,14 +246,7 @@ fn concat(w: &mut InstructionSink<'_>, alloc: u32, kind: Helper) {
   w.local_get(0).i32_load(WORD).local_set(2);
   w.local_get(1).i32_load(WORD).local_set(3);
   if kind == Helper::ConcatView {
-    // Check the visible interval against its backing buffer before
-    // allocating. The offset is absolute even for nested view slices.
-    w.local_get(1).i32_load(wasm_encoder::MemArg { offset: 4, ..WORD }).local_set(4);
-    w.local_get(1).i32_load(wasm_encoder::MemArg { offset: 8, ..WORD }).local_tee(1)
-      .local_get(4).i32_load(WORD).i32_gt_u()
-      .local_get(3).local_get(4).i32_load(WORD).local_get(1).i32_sub().i32_gt_u().i32_or()
-      .if_(Empty).unreachable().end();
-    w.local_get(4).local_get(1).i32_add().local_set(1);
+    view_source(w);
   }
   // The list allocator takes an element count and returns a traced
   // object. Strings and buffers use byte sizes including their header.
@@ -286,6 +312,29 @@ fn str_length(w: &mut InstructionSink<'_>, width: u32) {
     .br(0)
   .end().end();
   w.local_get(3);
+}
+
+#[rustfmt::skip]
+fn join_scalars(w: &mut InstructionSink<'_>, width: u32, alloc: u32) {
+  // 0 separator, 1 text, 2 measured byte size, 3 input cursor,
+  // 4 input end, 5 scalar width, 6 result, 7 output cursor.
+  w.local_get(2).i32_const(4).i32_add().call(alloc)
+    .local_tee(6).local_get(2).i32_store(WORD);
+  w.local_get(6).i32_const(4).i32_add().local_set(7);
+  w.local_get(1).i32_const(4).i32_add().local_tee(3)
+    .local_get(1).i32_load(WORD).i32_add().local_set(4);
+  // The ordinary identity cases have already returned the input.
+  w.block(Empty).loop_(Empty)
+    .local_get(3).call(width).local_tee(5)
+      .local_get(4).local_get(3).i32_sub().i32_gt_u().if_(Empty).unreachable().end()
+    .local_get(7).local_get(3).local_get(5).memory_copy(0, 0)
+    .local_get(3).local_get(5).i32_add().local_tee(3).local_get(4).i32_eq().br_if(1)
+    .local_get(7).local_get(5).i32_add().local_tee(7)
+      .local_get(0).i32_const(4).i32_add().local_get(0).i32_load(WORD).memory_copy(0, 0)
+    .local_get(7).local_get(0).i32_load(WORD).i32_add().local_set(7)
+    .br(0)
+  .end().end();
+  w.local_get(6);
 }
 
 #[rustfmt::skip]
@@ -398,6 +447,19 @@ fn push_byte(w: &mut InstructionSink<'_>) {
   w.local_get(0).local_get(0).i32_load(WORD).local_tee(2).i32_add()
     .local_get(1).i32_store8(wasm_encoder::MemArg { offset: 4, ..BYTE });
   w.local_get(0).local_get(2).i32_const(1).i32_add().i32_store(WORD);
+}
+
+#[rustfmt::skip]
+fn push_buffer(w: &mut InstructionSink<'_>, view: bool) {
+  // The caller reserved the whole result before emitting these copies.
+  w.local_get(0).i32_load(WORD).local_set(2);
+  w.local_get(1).i32_load(WORD).local_set(3);
+  if view {
+    view_source(w);
+  }
+  w.local_get(0).i32_const(4).i32_add().local_get(2).i32_add()
+    .local_get(1).i32_const(4).i32_add().local_get(3).memory_copy(0, 0);
+  w.local_get(0).local_get(2).local_get(3).i32_add().i32_store(WORD);
 }
 
 #[rustfmt::skip]

@@ -4,6 +4,7 @@
 use super::*;
 use goo_runtime::{MAX_SCALAR_BYTES, MAX_SPLIT_PARTS, Text, TextMethod, TextPattern, TextSource};
 
+mod join;
 mod translation;
 
 pub(super) fn source(ty: &Ty) -> Option<TextSource> {
@@ -24,7 +25,7 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
   let field = match source {
     Ty::Str | Ty::Bytes | Ty::ByteArray => source.clone(),
     Ty::MemoryView => Ty::Bytes,
-    Ty::Never if method.takes_width() || method == Translate => Ty::Never,
+    Ty::Never if method.takes_width() || matches!(method, Translate | Join) => Ty::Never,
     _ => return None,
   };
   Some(match method {
@@ -318,51 +319,5 @@ impl Builder<'_, '_> {
       vec![],
     ));
     Ok(result)
-  }
-
-  fn join_text(&mut self, op: Text, separator: Value, arg: &Expr) -> Result<Value> {
-    let empty = matches!(&arg.value, ExprKind::List(xs) if xs.is_empty());
-    let hint = if op.unicode() {
-      Some(Ty::list(Ty::Str))
-    } else {
-      empty.then(|| Ty::list(Ty::Bytes))
-    };
-    let list = self.expr(arg, hint.as_ref())?;
-    let elem = match &list.ty {
-      Ty::List(elem) if op.unicode() || binary(elem) => *elem.clone(),
-      _ => {
-        return Err(arg.span.error(format!(
-          "binary `join` expects a list of bytes, bytearray or memoryview, found {}",
-          list.ty
-        )));
-      }
-    };
-    let count = self.op(Op::Length(list.reg));
-    let copies = (elem == Ty::MemoryView).then(|| self.op(Op::ListWithCapacity(count)));
-    let space = self.op(Op::Int(MAX_SCALAR_BYTES as i32));
-    let width = self.text_size(op.unicode(), separator.reg);
-    let gap = self.op(Op::Int(0));
-    self.for_elements(&list, elem, count, |b, item| {
-      let size = b.text_size(op.unicode(), item.reg);
-      for cost in [gap, size] {
-        let excessive = b.op(Op::Binary(Binary::Gt, cost, space));
-        b.emit(Inst::If(
-          excessive,
-          vec![Inst::Trap("join exceeds the resource limit")],
-          vec![],
-        ));
-        b.emit(Inst::Set(space, Op::Binary(Binary::Sub, space, cost)));
-      }
-      b.emit(Inst::Set(gap, Op::Copy(width)));
-      if let Some(parts) = copies {
-        let bytes = b.freeze(item);
-        b.emit(Inst::Push(parts, bytes.reg));
-      }
-      Ok(())
-    })?;
-    Ok(self.value(
-      separator.ty,
-      Op::Text(op, vec![separator.reg, copies.unwrap_or(list.reg)]),
-    ))
   }
 }

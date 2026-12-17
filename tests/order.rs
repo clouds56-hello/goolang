@@ -2117,3 +2117,73 @@ fn qualifying_a_missing_dependency_call_preserves_all_artifacts_after_reordering
     assert!(&fixed == reference);
   }
 }
+
+#[test]
+fn iterable_join_keeps_artifacts_across_calls_and_unrelated_files() {
+  let build = |dot: bool, extra: bool| {
+    let join = |sep: &str, parts: &str| {
+      if dot {
+        format!("{sep}.join({parts})")
+      } else {
+        format!("join({sep}, {parts})")
+      }
+    };
+    let keys = join(r#""/""#, "route");
+    let text = join(r#""·""#, "label");
+    let body = join(r#"b":""#, r#"[code(3), code(true), code("ok")]"#);
+    let custom = join("gate", "[]");
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(show()); }}
+      #[test] fn route_label() {{ assert(show() == ("bay/oak", "N·2", "a:b:c", 7)); }}
+      fn show() -> (str, str, str, i32) {{
+        let route = {{"bay": 5, "oak": 8}};
+        let label = "N2";
+        let packet: bytearray = {body};
+        let gate = Gate {{ number: 7 }};
+        ({keys}, {text}, packet.decode(), {custom})
+      }}
+      use parts::{{code, Gate}};
+      "#
+    ));
+    pkg.sources.push(Source {
+      path: "parts.goo".into(),
+      text: r#"
+        multi fn code(k: i32) -> bytes { b"a" }
+        multi fn code(k: bool) -> bytearray { b"b" }
+        multi fn code(k: str) -> memoryview { b"(c)".memoryview()[1..2] }
+        struct Gate { number: i32 }
+        impl Gate {
+          fn join(self, tags: [str]) -> i32 { self.number + tags.len() }
+        }
+        fn join(gate: Gate, tags: [int]) -> i32 { 99 }
+      "#
+      .into(),
+    });
+    if extra {
+      pkg.sources.push(Source {
+        path: "other.goo".into(),
+        text: r#"
+          fn join(label: str, keys: dict<str, i32>) -> str { "unused" }
+          fn code(n: i32) -> i32 { 0 }
+          struct Gate { join: (str) => bool }
+          impl Gate {
+            fn join(self, input: bytes) -> bool { true }
+          }
+        "#
+        .into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false, false), &["route_label"]);
+  for dot in [true, false] {
+    let mut pkg = build(dot, true);
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      for (i, file) in artifacts(&pkg, &["route_label"]).iter().enumerate() {
+        assert!(file == &expected[i], "artifact {i}, dot {dot}");
+      }
+    }
+  }
+}

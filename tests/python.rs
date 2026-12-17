@@ -2669,3 +2669,47 @@ for first, step, count in reversed(samples):
 "#,
   );
 }
+
+#[test]
+fn iterable_join_returns_independent_python_buffers_and_unicode_text() {
+  check_import(
+    include_str!("fixtures/join.goo"),
+    r#"
+import gc
+
+text = "A🌿é\0中"
+sep = "·"
+assert m.chars(text, sep) == sep.join(text)
+assert m.stripe(text, 2, sep) == sep.join(text[::-2])
+assert m.plain(["", text, ""], sep) == sep + text + sep
+assert m.from_keys({"x": 1, "a": 2}, sep) == "x·a"
+assert m.from_values({4: "x", 2: "a", 8: "b"}, sep) == "a·x"
+mark = b"\xff"
+data = bytearray(b"x\0Az")
+view = memoryview(data)[1:][0:2]
+empty = view[1:1]
+divider = bytearray(b":")
+parts = [(0, mark), (1, data), (2, view)]
+fixed = m.views([empty, view, view[1:]], memoryview(divider))
+direct = m.chunks(mark, data, view)
+mixed = m.mixed(parts, divider)
+result = m.window(parts, b"-", 2)
+saved = m.save(text, parts, divider)
+assert type(fixed) is type(result) is bytes
+assert type(mixed) is type(direct) is bytearray
+assert type(m.mixed([], divider)) is bytearray
+assert m.mixed([(1, data)], divider) is not data
+data[1] = divider[0] = 88
+parts.clear()
+gc.collect()
+label, retained = m.load(saved)
+assert type(retained) is bytearray and type(label) is str
+assert label == sep.join(text)
+assert mixed == direct == retained == b"\xff:x\0Az:\0A"
+assert fixed == b":\0A:A" and result == b"\0A-x\0Az"
+direct[0] = 42
+assert mixed[0] == retained[0] == 255
+assert view == b"XA"
+"#,
+  );
+}

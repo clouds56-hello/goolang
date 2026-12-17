@@ -813,3 +813,6 @@ mod checked_octets;
 
 #[path = "conformance/argument_context.rs"]
 mod argument_context;
+
+#[path = "conformance/join.rs"]
+mod join;

@@ -1,0 +1,21 @@
+use board::Line;
+use wire::frame;
+
+fn main() {
+  let route = Line { code: "R2", stops: {"Quay": 0, "Museum": 4, "Hill": 9} };
+  println(route.join(" → "));
+  println(route.return_trip());
+  println("·".join(route.code));
+
+  let platform = b"[East]".memoryview()[1..5];
+  let status: bytearray = b"open";
+  println(frame(route.code, status, platform).decode());
+}
+
+#[test]
+fn route_methods_and_free_join_have_separate_scopes() {
+  let route = Line { code: "S1", stops: {"Lake": 0, "Park": 5} };
+  assert(join(route, " / ") == "S1  Lake / Park");
+  assert(join(" / ", route.stops) == "Lake / Park");
+  assert(route.return_trip() == "Park → Lake");
+}

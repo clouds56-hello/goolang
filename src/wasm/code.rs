@@ -114,6 +114,11 @@ impl Codegen<'_> {
             .local_get(*item)
             .call(self.layout.helpers[&Helper::PushByte]);
         }
+        Inst::PushBuffer(array, part, source) => {
+          w.local_get(*array)
+            .local_get(*part)
+            .call(self.layout.helpers[&Helper::push_buffer(*source)]);
+        }
         Inst::Write(s) => {
           w.local_get(*s).call(self.layout.helpers[&Helper::Write]);
         }
@@ -281,7 +286,7 @@ impl Codegen<'_> {
       }
       // A freshly built array already has the byte string layout.
       // Freezing an existing array still copies it for host isolation.
-      Op::Copy(r) | Op::FinishBytes(r) | Op::Entries(_, r) => {
+      Op::Copy(r) | Op::FinishBytes(r) | Op::FinishText(r) | Op::Entries(_, r) => {
         w.local_get(*r);
       }
       Op::Unary(Unary::Neg, r) => {
@@ -347,6 +352,16 @@ impl Codegen<'_> {
       }
       Op::ListWithCapacity(r) => {
         w.local_get(*r).call(helpers[&Helper::List]);
+      }
+      Op::JoinScalars {
+        separator,
+        text,
+        size,
+      } => {
+        w.local_get(*separator)
+          .local_get(*text)
+          .local_get(*size)
+          .call(helpers[&Helper::JoinScalars]);
       }
       Op::StrLength(r) => {
         w.local_get(*r).call(helpers[&Helper::StrLength]);
