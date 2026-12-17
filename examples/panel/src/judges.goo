@@ -1,0 +1,18 @@
+// Drop one low mark and one high mark when at least three are present.
+fn trimmed_sum(marks: [i32]) -> i32 {
+  if marks.len() < 3 { return marks.sum(); }
+  let ranked = marks.sorted();
+  ranked[1..ranked.len() - 1].sum()
+}
+
+#[test]
+fn ties_remove_one_mark_at_each_end() {
+  assert([8, 5, 8, 5, 6].trimmed_sum() == 19);
+  assert([7, 7, 7].trimmed_sum() == 7);
+}
+
+#[test]
+fn small_panels_keep_every_mark() {
+  assert(trimmed_sum([]) == 0);
+  assert([6, 9].trimmed_sum() == 15);
+}

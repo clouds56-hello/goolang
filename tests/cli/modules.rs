@@ -342,3 +342,253 @@ fn dependency_keys_and_directories_named_package_do_not_redirect_calls() {
   );
   both(root, ".", "1 2 4 6 7 3 8\n");
 }
+
+#[test]
+fn block_import_guide() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let guide = include_str!("../../rfcs/0086-block-imports.md");
+  let mut files = guide
+    .split("```rust\n")
+    .skip(1)
+    .map(|part| part.split_once("```").unwrap().0);
+  let main = files.next().unwrap();
+  write(root, "Goo.toml", "[package]\nname = 'invoices'");
+  write(root, "src/main.goo", main);
+  write(root, "src/store.goo", files.next().unwrap());
+  let expected = guide
+    .split_once("```text\n")
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0;
+  both(root, "src/store.goo", expected);
+  write(
+    root,
+    "src/main.goo",
+    &main.replace("invoice(prices)", "prices.discounted()"),
+  );
+  fails(root, &["check"], "use store::discounted;");
+}
+
+#[test]
+fn block_imports_keep_callbacks_defaults_and_dependencies_in_their_own_scope() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = 'blocks'
+    [dependencies]
+    fees = { path = 'fees' }
+    "#,
+  );
+  write(
+    root,
+    "fees/Goo.toml",
+    r#"
+    [package]
+    name = 'fees'
+    "#,
+  );
+  write(
+    root,
+    "fees/src/updates.goo",
+    r#"
+    pub fn scale(n: i32, by: i32 = 4) -> i32 { n * by }
+    pub fn charge(n: i32, fee: i32 = { use local::amount; n.amount() }) -> i32 { n + fee }
+    pub const limit: i32 = 5;
+    pub struct Bill { price: i32 }
+    impl Bill { pub fn scale(self) -> i32 { self.price + 100 } }
+    "#,
+  );
+  write(
+    root,
+    "fees/src/local.goo",
+    "fn amount(n: i32) -> i32 { n * 2 }",
+  );
+  write(
+    root,
+    "src/local.goo",
+    "fn amount(n: i32) -> i32 { n * 500 }",
+  );
+  write(
+    root,
+    "src/extra.goo",
+    r#"
+    multi fn scale(n: i32) -> i32 { n + 10 }
+    multi fn scale(s: str) -> i32 { s.len() }
+    fn identity<T>(x: T) -> T { x }
+    fn echo(n: i32) -> i32 { n * n }
+    fn inc(n: i32) -> i32 { n + 1 }
+    const limit: i32 = 80;
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use extra::inc as scale;
+
+    fn callback(base: i32) -> (i32) => i32 {
+      let f = (x: i32) => {
+        let y = { use extra::scale; x.scale() + scale("go") };
+        x.scale() + y + base
+      };
+      return f;
+      use fees::updates::scale;
+    }
+
+    fn apply(scale: (i32) => i32, x: i32) -> i32 {
+      use extra::scale;
+      scale(x) + x.scale()
+    }
+
+    fn main() {
+      let f = callback(5);
+      println(3.scale(), f(3), apply(x => x * 3, 2));
+      {
+        let b = Bill { price: 5 };
+        println(3.scale(), scale(4, by: 3), b.scale(), scale(b), charge(7), limit);
+        use fees::updates::{scale, limit, Bill, charge};
+        {
+          println(3.scale(), limit, copy::<str>("ok"), [3, 4].map(f));
+          use extra::{scale, identity as copy, limit};
+        }
+        println(3.scale(), limit);
+      }
+      if 3.scale() == 4 {
+        use extra::echo as scale;
+        println(3.scale());
+      } else { println(scale(3)); }
+      let actions = [(n: i32) => { use extra::scale; n.scale() + i } for i in [1,2]];
+      println(actions[0](2), actions[1](2));
+      for x in [scale(1), 2.scale()] {
+        print(x.scale());
+        use extra::scale;
+      }
+      println(3.scale());
+      println(match 3.scale() {
+        4 => { use fees::scale; 2.scale() },
+        x => { use extra::scale; x.scale() },
+      });
+      println(f"{ { use extra::scale; 3.scale() } } {3.scale()}");
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "4 32 12\n12 12 105 105 21 5\n13 80 ok [32, 37]\n12 5\n9\n13 14\n12134\n8\n13 4\n",
+  );
+}
+
+#[test]
+fn block_imports_hide_same_named_modules_only_in_their_own_region() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = 'bindings'
+    "#,
+  );
+  write(root, "src/Cell.goo", "fn value() -> i32 { 99 }");
+  write(root, "src/State.goo", "fn Key(n: i32) -> i32 { n + 90 }");
+  write(
+    root,
+    "src/west.goo",
+    r#"
+    struct Cell { n: i32 }
+    impl Cell {
+      fn value() -> i32 { 10 }
+      fn local(self) -> Self {
+        use east::add;
+        Self { n: self.n.add() }
+      }
+    }
+    type Alias = Cell;
+    enum State<T> { Key(T), Null }
+    "#,
+  );
+  write(
+    root,
+    "src/east.goo",
+    r#"
+    struct Cell {}
+    impl Cell { fn value() -> i32 { 20 } }
+    fn add(n: i32) -> i32 { n + 1 }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn main() {
+      println(Cell::value(), State::Key(3));
+      {
+        let c: Cell = Cell { n: Cell::value() };
+        let y: State<Cell> = State::Key(c.local());
+        println(match y {
+          State::Null => -1,
+          State::Key(Cell { n }) => n,
+        });
+        {
+          println(Cell::value(), package::Cell::value());
+          {
+            use west::Alias as Cell;
+            println(Cell::value());
+          }
+          println(Cell::value());
+          use east::Cell;
+        }
+        println(Cell::value(), package::State::Key(2));
+        use west::{Alias as Cell, State};
+      }
+      println(Cell::value(), State::Key(1));
+      println(f"{ { use east::Cell; Cell::value() } } {Cell::value()}");
+      println(({ use west::Cell; Cell::value() }, Cell::value()));
+    }
+    "#,
+  );
+  both(
+    root,
+    "src/Cell.goo",
+    "99 93\n11\n20 99\n10\n20\n10 92\n99 91\n20 99\n(10, 99)\n",
+  );
+}
+
+#[test]
+fn block_imports_leave_use_as_a_contextual_word() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'words'");
+  write(root, "src/use.goo", "fn inc(n: i32) -> i32 { n + 100 }");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn use(n: i32) -> i32 { n + 1 }
+    fn main() {
+      use(1);
+      use::inc(0);
+      println(use(4), 4.use(), use::inc(4));
+      {
+        use use::inc as use;
+        println(use(4), 4.use(), package::use::inc(4));
+      }
+      println(use(4));
+      let mut use = 3;
+      use += 2;
+      use in [3, 4, 5];
+      println(use);
+    }
+    "#,
+  );
+  both(root, ".", "5 5 104\n104 104 104\n5\n5\n");
+}

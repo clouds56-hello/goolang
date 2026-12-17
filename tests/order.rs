@@ -963,3 +963,63 @@ fn value_search_respects_imports_and_call_spelling_in_every_format() {
     }
   }
 }
+
+#[test]
+fn block_imports_preserve_every_artifact_across_source_and_use_order() {
+  let build = |early: &str, late: &str, body: &str| {
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(board()); }}
+      #[test] fn offsets() {{ assert(board() == (16, 11, 6, 99)); }}
+      fn board() -> (i32, i32, i32, i32) {{
+        {early}
+        let n = Point::value();
+        let f = (x: i32) => {{
+          let y = x.adjust();
+          use west::add as adjust;
+          y
+        }};
+        let z = {{ use north::add as adjust; n.adjust() }};
+        let result = {body};
+        {late}
+        result
+      }}
+      "#
+    ));
+    for (path, text) in [
+      ("west.goo", "fn add(n: i32) -> i32 { n + 1 }"),
+      ("north.goo", "fn add(n: i32) -> i32 { n + 6 }"),
+      ("Point.goo", "fn value() -> i32 { 99 }"),
+      (
+        "model.goo",
+        "struct Row {} impl Row { fn value() -> i32 { 10 } }",
+      ),
+      (
+        "east.goo",
+        "fn sub(n: i32, by: i32 = 4) -> i32 { n - by } const unused: i32 = 6;",
+      ),
+    ] {
+      pkg.sources.push(Source {
+        path: path.into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let early = "use model::Row as Point; use east::sub as adjust;";
+  let late = "use east::{unused, sub as adjust}; use model::Row as Point;";
+  let direct = "(z, f(n), adjust(n), package::Point::value())";
+  let dot = "(z, n.f(), n.adjust(), package::Point::value())";
+  let expected = artifacts(&build(early, "", direct), &["offsets"]);
+  for (first, last) in [(early, ""), ("", late)] {
+    for spelling in [direct, dot] {
+      let mut pkg = build(first, last, spelling);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, file) in artifacts(&pkg, &["offsets"]).iter().enumerate() {
+          assert!(file == &expected[i], "block import changed artifact {i}");
+        }
+      }
+    }
+  }
+}

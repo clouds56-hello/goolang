@@ -2,7 +2,9 @@ use crate::lexer::{Token, is_ident_start, lex};
 use crate::package::Scopes;
 use crate::syntax::*;
 use crate::{Diagnostic, Span, Spanned};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+mod imports;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 
@@ -35,6 +37,8 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
     tokens: input.tokens,
     scopes,
     owners: input.types,
+    block_owners: BTreeMap::new(),
+    block_imports: Vec::new(),
     pos: 0,
     depth: 0,
     height: 0,
@@ -51,6 +55,11 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
       module.items.push(parser.item()?);
     }
   }
+  // Blocks finish inside out. Resolve outer imports before their shadows.
+  parser
+    .block_imports
+    .sort_unstable_by_key(|block| block.span.start);
+  module.block_imports = parser.block_imports;
   Ok(module)
 }
 
@@ -58,6 +67,8 @@ struct Parser<'s> {
   tokens: Vec<Spanned<Token<'s>>>,
   scopes: &'s Scopes,
   owners: BTreeSet<String>,
+  block_owners: BTreeMap<usize, BTreeSet<String>>,
+  block_imports: Vec<BlockImports>,
   pos: usize,
   depth: usize,
   // Deepest expression parsed in the current subtree. A chain parsed
@@ -138,35 +149,6 @@ impl<'s> Parser<'s> {
     } else {
       self.ident()
     }
-  }
-
-  // A later import can also shadow a module in this file. Leave
-  // malformed imports to the normal parser for diagnostics.
-  fn collect_imports(&mut self) {
-    while !self.eof() {
-      if self.text() == "use"
-        && self
-          .tokens
-          .get(self.pos + 2)
-          .is_some_and(|t| t.value.text() == "::")
-      {
-        self.pos += 1;
-        let mut imports = Vec::new();
-        if self.imports(&mut imports).is_ok() {
-          for import in imports {
-            if self
-              .scopes
-              .has_module(&import.local.value, import.local.span)
-            {
-              self.owners.insert(import.local.value);
-            }
-          }
-        }
-      } else {
-        self.pos += 1;
-      }
-    }
-    self.pos = 0;
   }
 
   // Leave the last component of Type::member for the member parser.
@@ -312,40 +294,6 @@ impl<'s> Parser<'s> {
     }
   }
 
-  fn imports(&mut self, imports: &mut Vec<Import>) -> Result<()> {
-    let mut dependency = self.ident()?;
-    self.expect("::")?;
-    while !self.eof() && self.tokens[self.pos + 1].value.text() == "::" {
-      let segment = self.ident()?;
-      dependency.value.push_str("::");
-      dependency.value.push_str(&segment.value);
-      dependency.span = dependency.span.through(segment.span);
-      self.expect("::")?;
-    }
-    let one = |p: &mut Self| -> Result<Import> {
-      let name = p.ident()?;
-      let local = if p.eat("as") {
-        p.ident()?
-      } else {
-        name.clone()
-      };
-      Ok(Import {
-        dependency: dependency.clone(),
-        name,
-        local,
-      })
-    };
-    if self.eat("{") {
-      if self.text() == "}" {
-        return Err(self.span().error("an import group needs at least one name"));
-      }
-      imports.extend(self.comma_list("}", one)?);
-    } else {
-      imports.push(one(self)?);
-    }
-    self.expect(";")
-  }
-
   fn implementation(&mut self, items: &mut Vec<Item>) -> Result<()> {
     let params = self.angle_list(Self::ident)?;
     let name = self.path_name(PathUse::Type)?;
@@ -455,6 +403,7 @@ impl<'s> Parser<'s> {
         None
       };
       self.expect("(")?;
+      let first_block = self.block_imports.len();
       let mut defaults = Vec::new();
       let mut first = true;
       let params = self.comma_list(")", |p| {
@@ -478,6 +427,7 @@ impl<'s> Parser<'s> {
         name.span.at(TypeKind::Tuple(vec![]))
       };
       let body = self.block()?;
+      self.check_block_names(first_block, &generics)?;
       (
         name,
         ItemKind::Function {
@@ -839,14 +789,21 @@ impl<'s> Parser<'s> {
 
   // The first expression and its following delimiter distinguish blocks,
   // collection literals and comprehensions without parsing them twice.
-  fn braced(&mut self, allow_collection: bool) -> Result<ExprKind> {
+  fn braced_body(&mut self, mut allow_collection: bool) -> Result<ExprKind> {
     let start = self.span();
     self.expect("{")?;
     let mut stmts = Vec::new();
+    let mut imports = Vec::new();
     let mut tail = None;
     while self.text() != "}" {
       if self.eof() {
         return Err(self.span().error("expected `}` to close the block"));
+      }
+      if self.starts_import() {
+        self.pos += 1;
+        self.imports(&mut imports)?;
+        allow_collection = false;
+        continue;
       }
       let stmt_start = self.span();
       let stmt = if self.eat("let") {
@@ -916,11 +873,11 @@ impl<'s> Parser<'s> {
       stmts.push(self.since(stmt_start).at(stmt));
     }
     self.expect("}")?;
-    Ok(ExprKind::Block(Block {
-      span: self.since(start),
-      stmts,
-      tail,
-    }))
+    let span = self.since(start);
+    if !imports.is_empty() {
+      self.block_imports.push(BlockImports { span, imports });
+    }
+    Ok(ExprKind::Block(Block { span, stmts, tail }))
   }
 
   fn terminator(&mut self) -> Result<()> {

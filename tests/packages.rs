@@ -689,3 +689,180 @@ fn type_paths_suggest_the_file_only_for_an_explicit_module_function() {
   package(root, "app", "", "fn f() -> i32 { model::Point::make() }");
   Package::load(root.join("app")).unwrap().check().unwrap();
 }
+
+#[test]
+fn block_imports_reject_escaping_names_and_invalid_aliases() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  package(
+    root,
+    "lib",
+    "",
+    "fn hidden() {} pub fn cost(s: str) -> i32 { s.len() }",
+  );
+  write(
+    root,
+    "app/src/util.goo",
+    "fn helper(x: i32) -> i32 { x + 1 } struct Row {} const amount: i32 = 9;",
+  );
+  for (src, expected) in [
+    ("fn f() { use lib::hidden; }", "`lib::hidden` is private"),
+    ("fn f() { use lib::absent; }", "has no declaration `absent`"),
+    (
+      "fn f() { use missing::helper; }",
+      "unknown dependency `missing`",
+    ),
+    ("fn f() { use util::{}; }", "at least one name"),
+    ("fn f() { use util::helper }", "expected `;`"),
+    (
+      "fn f() { use util::helper as _; }",
+      "an import needs a local name",
+    ),
+    (
+      "fn f() { use util::helper as str; }",
+      "shadows a built-in type",
+    ),
+    (
+      "fn f() { use util::{helper, helper}; }",
+      "duplicate block import `helper`",
+    ),
+    (
+      "fn f() { use lib::cost as h; use util::helper as h; }",
+      "duplicate block import `h`",
+    ),
+    (
+      "fn f<T>(v: T) { use util::Row as T; }",
+      "shadows a type parameter",
+    ),
+    (
+      "fn f<T>(v: T, n: i32 = { use util::Row as T; 0 }) {}",
+      "shadows a type parameter",
+    ),
+    (
+      "struct X {} impl X { fn go(self) { use util::Row as X; } }",
+      "shadows the implementation type",
+    ),
+    (
+      "struct X {} impl X { fn go() { use util::Row as Self; } }",
+      "shadows the implementation type",
+    ),
+    (
+      "fn f() { { use util::helper; helper(1); } helper(2); }",
+      "unknown function `helper`",
+    ),
+    (
+      "fn f() { { use util::helper; } { 1.helper(); } }",
+      "no field `helper`",
+    ),
+    (
+      "fn f() { if true { use util::helper; } else { 1.helper(); } }",
+      "no field `helper`",
+    ),
+    (
+      "fn f() { if helper(1) > 0 { use util::helper; } }",
+      "unknown function `helper`",
+    ),
+    (
+      "fn f() { for x in [helper(1)] { use util::helper; } }",
+      "unknown function `helper`",
+    ),
+    (
+      "fn f() { let f = (x: i32) => { use util::helper; x.helper() }; helper(1); }",
+      "unknown function `helper`",
+    ),
+    (
+      "fn f() { use util::helper; } fn g() { 1.helper(); }",
+      "no field `helper`",
+    ),
+    (
+      "fn f(a: i32 = 1.helper()) { use util::helper; }",
+      "no field `helper`",
+    ),
+    (
+      "fn f(a: i32 = { use util::helper; 1.helper() }) { helper(a); }",
+      "unknown function `helper`",
+    ),
+    ("fn f(a: Row) { use util::Row; }", "unknown type `Row`"),
+    (
+      "fn f() { { use util::Row; } let x: Row = 1; }",
+      "unknown type `Row`",
+    ),
+    (
+      "fn f() { { use util::amount; } println(amount); }",
+      "unknown name `amount`",
+    ),
+    (
+      "fn f() { use util::helper; let helper = 0; 1.helper(); }",
+      "cannot call a value of type i32",
+    ),
+    (
+      "fn f() { return; use lib::hidden; }",
+      "`lib::hidden` is private",
+    ),
+    (
+      "fn f() { use module::helper; } fn g() { use util::helper; }",
+      "has no declaration `helper`",
+    ),
+    (
+      "fn f() { use util::helper; { use lib::cost as helper; 1.helper(); } }",
+      "expected str, found i32",
+    ),
+    (
+      "fn f() { let x = { use util::helper; 1: helper(2) }; }",
+      "expected `;` or the end of the block",
+    ),
+    (
+      "fn f() { let x = { use util::helper; helper(2), }; }",
+      "expected `;` or the end of the block",
+    ),
+  ] {
+    package(root, "app", LIB, src);
+    let diagnostic = error(root);
+    assert!(diagnostic.contains(expected), "{src}\n{diagnostic}");
+    assert!(diagnostic.contains("app/src/module.goo:1:"), "{diagnostic}");
+    if expected == "no field `helper`" || expected == "unknown function `helper`" {
+      assert!(
+        diagnostic.contains("help: Add `use util::helper;`"),
+        "{diagnostic}"
+      );
+    }
+    if expected.starts_with("duplicate block") {
+      assert!(diagnostic.contains("first declared at"), "{diagnostic}");
+    }
+  }
+}
+
+#[test]
+fn block_import_hints_apply_to_calls_and_not_plain_field_reads() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "app/src/util.goo",
+    "fn scale(n: i32) -> i32 { n * 2 }",
+  );
+  package(root, "app", "", "fn f() { 3.scale(); }");
+  let diagnostic = error(root);
+  assert!(
+    diagnostic.contains("no method or function in scope"),
+    "{diagnostic}"
+  );
+  assert!(diagnostic.contains("use util::scale;"), "{diagnostic}");
+  assert!(diagnostic.contains("enclosing block"), "{diagnostic}");
+  for import in ["", "use util::scale;"] {
+    package(
+      root,
+      "app",
+      "",
+      &format!("fn f() {{ {import} let x = 3.scale; }}"),
+    );
+    let diagnostic = error(root);
+    assert!(
+      diagnostic.contains("no field `scale` on i32"),
+      "{diagnostic}"
+    );
+    assert!(!diagnostic.contains("help: Add"), "{diagnostic}");
+  }
+  package(root, "app", "", "fn f() { use util::scale; 3.scale(); }");
+  Package::load(root.join("app")).unwrap().check().unwrap();
+}

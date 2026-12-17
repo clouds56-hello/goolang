@@ -425,7 +425,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
     let ty = self.expr(base, locals)?;
-    Some(self.builder.value_member(&ty, name, types).ok()?.1)
+    Some(
+      self
+        .builder
+        .value_member(&ty, name, data::MemberSite::Read(types))
+        .ok()?
+        .1,
+    )
   }
 
   fn query_result(

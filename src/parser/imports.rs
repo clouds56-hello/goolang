@@ -1,0 +1,178 @@
+//! Import declarations are scoped to a file or an entire statement block.
+//! A type imported after a member path may still determine how to parse it.
+
+use super::*;
+
+impl Parser<'_> {
+  // Leave calls, paths and variable references named `use` alone.
+  pub(super) fn starts_import(&self) -> bool {
+    self.text() == "use" && valid_identifier(self.tokens[self.pos + 1].value.text())
+  }
+
+  // Record only local names which could hide a module. The lexer keeps
+  // braces in comments and literal text out of this token stream. A group
+  // import consumes both of its braces in one step.
+  pub(super) fn collect_imports(&mut self) {
+    let mut braces = Vec::new();
+    while !self.eof() {
+      if self.starts_import() {
+        self.pos += 1;
+        let saved = self.pos;
+        let mut imports = Vec::new();
+        if self.imports(&mut imports).is_ok() {
+          for import in imports {
+            let local = import.local;
+            if self.scopes.has_module(&local.value, local.span) {
+              if let Some(&open) = braces.last() {
+                self
+                  .block_owners
+                  .entry(open)
+                  .or_default()
+                  .insert(local.value);
+              } else {
+                self.owners.insert(local.value);
+              }
+            }
+          }
+        } else {
+          // The ordinary parse will issue a diagnostic at this declaration.
+          self.pos = saved;
+        }
+        continue;
+      }
+      match self.text() {
+        "{" => braces.push(self.span().start),
+        "}" => {
+          braces.pop();
+        }
+        _ => (),
+      }
+      self.pos += 1;
+    }
+    self.pos = 0;
+  }
+
+  pub(super) fn braced(&mut self, allow_collection: bool) -> Result<ExprKind> {
+    let Some(mut names) = self.block_owners.remove(&self.span().start) else {
+      return self.braced_body(allow_collection);
+    };
+    // Nested blocks may hide the same file. Remove only the names that
+    // were absent before entering this block.
+    names.retain(|name| self.owners.insert(name.clone()));
+    let result = self.braced_body(allow_collection);
+    for name in names {
+      self.owners.remove(&name);
+    }
+    result
+  }
+
+  pub(super) fn check_block_names(&self, start: usize, generics: &[Ident]) -> Result<()> {
+    let blocks = &self.block_imports[start..];
+    if blocks.is_empty() {
+      return Ok(());
+    }
+    let params: BTreeSet<_> = generics.iter().map(|n| n.value.as_str()).collect();
+    for import in blocks.iter().flat_map(|block| &block.imports) {
+      let local = &import.local;
+      let name = local.value.as_str();
+      let reason = if params.contains(name) {
+        "a type parameter"
+      } else if self
+        .implementation
+        .as_ref()
+        .is_some_and(|(owner, _)| name == "Self" || name == owner.value)
+      {
+        "the implementation type"
+      } else {
+        continue;
+      };
+      return Err(
+        local
+          .span
+          .error(format!("import `{name}` shadows {reason}"))
+          .help("Choose a different local name with `as`."),
+      );
+    }
+    Ok(())
+  }
+
+  pub(super) fn imports(&mut self, imports: &mut Vec<Import>) -> Result<()> {
+    let mut dependency = self.ident()?;
+    self.expect("::")?;
+    while !self.eof() && self.tokens[self.pos + 1].value.text() == "::" {
+      let segment = self.ident()?;
+      dependency.value.push_str("::");
+      dependency.value.push_str(&segment.value);
+      dependency.span = dependency.span.through(segment.span);
+      self.expect("::")?;
+    }
+    let one = |p: &mut Self| -> Result<Import> {
+      let name = p.ident()?;
+      let local = if p.eat("as") {
+        p.ident()?
+      } else {
+        name.clone()
+      };
+      Ok(Import {
+        dependency: dependency.clone(),
+        name,
+        local,
+      })
+    };
+    if self.eat("{") {
+      if self.text() == "}" {
+        return Err(self.span().error("an import group needs at least one name"));
+      }
+      imports.extend(self.comma_list("}", one)?);
+    } else {
+      imports.push(one(self)?);
+    }
+    self.expect(";")
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn block_imports_keep_source_boundaries_and_do_not_become_statements() {
+    let source = r#"
+      use root::outer;
+      fn run() {
+        let s = "one}";
+        let x = { use lookup::{key, name as label}; key(label) };
+        use lookup::key as pair;
+        pair(x)
+      }
+      fn after() { use root::test; }
+    "#;
+    let module = parse(source).unwrap();
+    let [first, nested, next] = module.block_imports.as_slice() else {
+      panic!("expected exactly three local import scopes");
+    };
+    let slice = |span: Span| &source[span.start..span.end];
+    let ItemKind::Function { body, .. } = &module.items[0].kind else {
+      panic!("expected run");
+    };
+    assert_eq!(module.imports.len(), 1);
+    assert_eq!(first.span, body.span);
+    assert_eq!(body.stmts.len(), 2);
+    assert_eq!(slice(body.tail.as_ref().unwrap().span), "pair(x)");
+    assert_eq!(first.imports[0].local.value, "pair");
+    assert_eq!(
+      slice(nested.span),
+      "{ use lookup::{key, name as label}; key(label) }"
+    );
+    assert_eq!(nested.imports.len(), 2);
+    assert_eq!(slice(nested.imports[1].local.span), "label");
+    assert_eq!(slice(next.span), "{ use root::test; }");
+
+    let standalone = parse("fn f() { use other::x; }").unwrap();
+    let err = crate::check(&standalone).unwrap_err();
+    assert!(
+      err.message.contains("unknown dependency `other`"),
+      "{err:?}"
+    );
+  }
+}

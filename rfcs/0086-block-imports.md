@@ -1,6 +1,6 @@
 # RFC 0086 · Imports inside blocks
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Packages](0001-package-compilation.md), [Local dependencies](0020-local-dependencies.md), [Receiver methods](0057-receiver-methods.md), [File modules](0082-file-modules.md), [Uniform calls](0083-uniform-calls.md)
 
@@ -72,4 +72,6 @@ Importing a namespace as a whole and re-exporting selected names are independent
 
 ## Decision and evidence
 
-Review local lookup, path ambiguity and the effect on the public Rust syntax representation alongside the implementation.
+Keep imports as declarations with whole-block scope. They reuse the same package and dependency resolver as file imports. The [parser](../src/parser/imports.rs) handles ambiguous paths before it sees a later import. In the Rust syntax API, `Module.imports` still holds file imports and `Module.block_imports` groups the new declarations by source span. The [binder](../src/package/imports.rs) selects a binding at the source location of a reference. No new statement or backend operation is needed.
+
+The [guide and CLI tests](../tests/cli/modules.rs) cover the working example, nested type and file names, escaped callbacks, dependency defaults and existing uses of the word `use`. The [package tests](../tests/packages.rs) check invalid imports, missing names and diagnostics. A plain field read no longer suggests importing a free function. The [order tests](../tests/order.rs) compare all four formats with grouped, unused and late imports. A separate generated package with 480 nested blocks and 1,440 local imports matched fully qualified calls in 96 binary comparisons. See the [judging panel](../examples/panel/src/main.goo) for a method and a block import with the same name.

@@ -23,7 +23,7 @@ version = "0.1.0"
 
 All regular UTF-8 `.goo` files under `src/` form a single compilation unit. Discovery descends into subdirectories, skips symbolic links and stops at nested package roots. Each file needs complete declarations. A loose source file outside a package's source tree forms its own package.
 
-Each file has **its own module scope**. Its path under `src/` determines the module name. A function `even` in `src/math/parity.goo` is `math::parity::even`. To call it as `even(n)` from another file, add `use math::parity::even;` in the file that makes the call. The import applies throughout that file. See [the parity package](../examples/parity/src/main.goo) and [RFC 0082](../rfcs/0082-file-modules.md).
+Each file has **its own module scope**. Its path under `src/` determines the module name. A function `even` in `src/math/parity.goo` is `math::parity::even`. To call it as `even(n)` from another file, add `use math::parity::even;` in the file that makes the call. A top-level import applies throughout that file. To use a name only within one function or branch, [import it inside a block](#imports-inside-a-block). See [the parity package](../examples/parity/src/main.goo) and [RFC 0082](../rfcs/0082-file-modules.md).
 
 - Use a path from the source root, including in nested files. Import several names with `use model::{Point, Label as Tag};`. Two files can use different aliases or define unrelated helpers with the same name.
 - A path also works for a type, a constructor, a constant or a callback. For example, `model::Point::new(3)` calls an associated function and `values.map(math::square)` passes a function value.
@@ -45,6 +45,20 @@ const base: i32 = 41;
 ```
 
 A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. A private declaration is accessible by path or import within its package. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. Overloads stay internal, so give each host entry point a unique wrapper name.
+
+### Imports inside a block
+
+A `use` inside a block applies to the whole block, even to expressions above the import. The name is also available in nested blocks. A nested import can give that name a different meaning until the closing brace. A local binding or parameter still wins over an import, and a receiver method has [first priority](#uniform-calls).
+
+Try `goo run examples/panel`. Each judge gives one mark. The panel drops one low and one high mark when there are at least three judges. The [card’s `totals` method](../examples/panel/src/main.goo) imports `use judges::trimmed_sum as sum;` only for that calculation.
+
+| Call | Selected operation | Rae’s result |
+| --- | --- | --- |
+| `sum(self)` in `totals` | The card’s own method | `42` |
+| `self.marks.sum()` in `totals` | The [imported scoring rule](../examples/panel/src/judges.goo) | `25` |
+| `self.marks.sum()` in the card’s `sum` method | The built-in list sum | `42` |
+
+You can also import types, constants and overload groups. Write `use stock::{Item, cost as price};` to import two declarations together. Two imports in the same block need distinct local names. Importing inside a function body leaves its parameter types and default expressions alone. A default can contain its own block and imports. A callback keeps the meaning of names where it was written. See [RFC 0086](../rfcs/0086-block-imports.md).
 
 ### Local dependencies
 
@@ -849,8 +863,8 @@ fn main() {
 ```
 
 1. A [receiver method](#receiver-methods) on the first positional argument takes priority in both forms. The example uses `Cart::sum` for the cart and the built-in `sum` for the list of prices.
-2. Otherwise the compiler looks for a local binding, then a function declared or imported in this file. If `sum_with_fee` lives in `metrics.goo`, write `metrics::sum_with_fee(cart)` or add `use metrics::sum_with_fee;` before using a bare or dot call. Importing a type alone leaves its module’s free functions out of scope. A local `let sum = 0;` shadows the built-in in both spellings. Use a different name such as `total` for the accumulator.
-3. A dot call can also invoke a function stored in a field. Built-ins from the prelude come last. A plain expression such as `row.map` reads a field if one exists. Otherwise it can [save a receiver method](#saving-a-method).
+2. Otherwise the compiler looks for a local binding, then the nearest [block import](#imports-inside-a-block), then a function declared or imported at file scope. If `sum_with_fee` lives in `metrics.goo`, write `metrics::sum_with_fee(cart)` or add `use metrics::sum_with_fee;` in the calling block or file to enable a bare or dot call. Importing a type alone leaves its module’s free functions out of scope. A local `let sum = 0;` shadows the built-in in both spellings. Use a different name such as `total` for the accumulator.
+3. A dot call can also invoke a function stored in a field. Built-ins from the prelude come last. A plain expression such as `row.map` reads a field if one exists. Otherwise it can [save a receiver method](#saving-a-method). Importing a free function leaves the meaning of `row.map` unchanged.
 
 A qualified name fixes the target. If `metrics.goo` defines its own `sum`, use `metrics::sum(cart)` for that function and `Cart::sum(cart)` for the method. An argument error on a selected method stays an error even if a free function could accept the arguments.
 
@@ -1143,7 +1157,7 @@ Use `::<...>` in expressions when the context leaves a parameter unknown or you 
 
 ## Package tests
 
-Mark a private, nongeneric function with `#[test]`. A test has no parameters and returns unit. It can use any package member, including a helper in another file. This example lives in a library.
+Mark a private, nongeneric function with `#[test]`. A test has no parameters and returns unit. It can reach a helper in another file by an explicit path or an import in the test or its file. This example lives in a library.
 
 ```rust
 #[test]

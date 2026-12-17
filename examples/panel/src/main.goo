@@ -1,0 +1,33 @@
+fn main() {
+  let cards = [
+    Card { name: "Rae", marks: [7, 9, 8, 10, 8] },
+    Card { name: "岚", marks: [8, 9, 8, 9, 9] },
+  ];
+  for card in cards {
+    let (raw, judged) = card.totals();
+    println(f"{card.name}  raw {raw}  judged {judged}");
+  }
+}
+
+struct Card {
+  name: str,
+  marks: [i32],
+}
+
+impl Card {
+  fn sum(self) -> i32 { self.marks.sum() }
+
+  fn totals(self) -> (i32, i32) {
+    use judges::trimmed_sum as sum;
+    // The card has its own method. The list uses the local scoring rule.
+    (sum(self), self.marks.sum())
+  }
+}
+
+#[test]
+fn a_local_rule_keeps_the_original_total_available() {
+  let card = Card { name: "Sol", marks: [9, 6, 9, 4, 8] };
+  assert(card.totals() == (36, 23));
+  assert(card.marks.sum() == 36);
+  assert(card.marks == [9, 6, 9, 4, 8]);
+}

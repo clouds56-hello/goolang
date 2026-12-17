@@ -194,6 +194,11 @@ fn bundled_programs() {
   both(&root, "parity/src/math", "true\n");
   both(
     &root,
+    "panel",
+    "Rae  raw 42  judged 25\n岚  raw 43  judged 26\n",
+  );
+  both(
+    &root,
     "columns.goo",
     "A (1) STRASSE\nZ (26) 東京\nAA (27) ΚΌΣΜΟΣ\n",
   );
@@ -557,6 +562,7 @@ fn library_and_rfc_tests() {
     ("modes.goo", 2),
     ("numbers", 2),
     ("palette.goo", 2),
+    ("panel", 3),
     ("patterns.goo", 2),
     ("phasors.goo", 2),
     ("playlist.goo", 2),

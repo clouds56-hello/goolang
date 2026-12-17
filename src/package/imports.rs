@@ -23,6 +23,25 @@ struct Imported {
   unit: usize,
 }
 
+// Each block changes the binding at its opening brace and restores it
+// just after its closing brace. The parser supplies enclosing scopes
+// first. A lookup needs one predecessor search even for many disjoint
+// blocks that import the same name.
+#[derive(Clone, Debug, Default)]
+struct BlockBindings(BTreeMap<usize, Option<Imported>>);
+
+impl BlockBindings {
+  fn visible(&self, at: usize) -> Option<&Imported> {
+    self.0.range(..=at).next_back()?.1.as_ref()
+  }
+
+  fn bind(&mut self, scope: Span, import: Imported) {
+    let outer = self.visible(scope.start).cloned();
+    self.0.insert(scope.start, Some(import));
+    self.0.insert(scope.end, outer);
+  }
+}
+
 #[derive(Clone, Debug)]
 struct File {
   unit: usize,
@@ -30,6 +49,7 @@ struct File {
   has_type_owner: bool,
   declarations: BTreeMap<String, Definition>,
   imports: BTreeMap<String, Imported>,
+  blocks: BTreeMap<String, BlockBindings>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -111,6 +131,7 @@ impl Scopes {
         },
         declarations: BTreeMap::new(),
         imports: BTreeMap::new(),
+        blocks: BTreeMap::new(),
       });
     }
     Ok(scopes)
@@ -170,6 +191,9 @@ impl Scopes {
       let index = self.module(file.unit, path)?;
       return Some(&self.files[index].declarations.get(member)?.key);
     }
+    if let Some(import) = file.blocks.get(name).and_then(|b| b.visible(span.start)) {
+      return Some(&import.key);
+    }
     if let Some(definition) = file.declarations.get(name) {
       return Some(&definition.key);
     }
@@ -202,7 +226,9 @@ impl Scopes {
       accepts(&source.declarations.get(name)?.key).then_some(&source.path)
     });
     match (paths.next(), paths.next()) {
-      (Some(path), None) => error.help(format!("Add `use {path}::{name};` to this file.")),
+      (Some(path), None) => error.help(format!(
+        "Add `use {path}::{name};` at file scope or in an enclosing block."
+      )),
       _ => error,
     }
   }
@@ -217,7 +243,10 @@ impl Scopes {
 
   pub fn check_imports(&self, module: &Module) -> Result<(), Diagnostic> {
     if self.files.is_empty()
-      && let Some(import) = module.imports.first()
+      && let Some(import) = module
+        .imports
+        .first()
+        .or_else(|| module.block_imports.first()?.imports.first())
     {
       return Err(unknown_dependency(&import.dependency));
     }
@@ -245,7 +274,14 @@ impl Scopes {
     self.assign_keys(graph, &owners);
     for import in &module.imports {
       let (key, unit) = self.import_source(graph, &owners, import)?;
-      self.bind_import(&import.local, key, unit)?;
+      self.bind_import(&import.local, key, unit, None)?;
+    }
+    for block in &module.block_imports {
+      crate::resolve::unique(block.imports.iter().map(|i| &i.local), "block import")?;
+      for import in &block.imports {
+        let (key, unit) = self.import_source(graph, &owners, import)?;
+        self.bind_import(&import.local, key, unit, Some(block.span))?;
+      }
     }
     self.qualify(module)
   }
@@ -398,7 +434,13 @@ impl Scopes {
     Ok((item.key.clone(), edge.copied().unwrap_or(unit)))
   }
 
-  fn bind_import(&mut self, local: &Ident, key: String, unit: usize) -> Result<(), Diagnostic> {
+  fn bind_import(
+    &mut self,
+    local: &Ident,
+    key: String,
+    unit: usize,
+    block: Option<Span>,
+  ) -> Result<(), Diagnostic> {
     if local.value == "_" {
       return Err(local.span.error("an import needs a local name"));
     }
@@ -411,6 +453,19 @@ impl Scopes {
       );
     }
     let file = &mut self.files[local.span.file];
+    let import = Imported {
+      key,
+      span: local.span,
+      unit,
+    };
+    if let Some(scope) = block {
+      file
+        .blocks
+        .entry(local.value.clone())
+        .or_default()
+        .bind(scope, import);
+      return Ok(());
+    }
     if let Some(previous) = file
       .declarations
       .get(&local.value)
@@ -425,14 +480,7 @@ impl Scopes {
           .help("Choose a different local name with `as`."),
       );
     }
-    file.imports.insert(
-      local.value.clone(),
-      Imported {
-        key,
-        span: local.span,
-        unit,
-      },
-    );
+    file.imports.insert(local.value.clone(), import);
     Ok(())
   }
 

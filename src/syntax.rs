@@ -11,8 +11,19 @@ pub type Pattern = Spanned<PatternKind>;
 #[derive(Clone, Debug, Default)]
 pub struct Module {
   pub items: Vec<Item>,
+  /// Imports at file scope, independent of item order.
   pub imports: Vec<Import>,
+  /// Local declarations grouped by their enclosing source block.
+  pub block_imports: Vec<BlockImports>,
   pub(crate) scopes: crate::package::Scopes,
+}
+
+/// The bindings apply throughout `span`, including nested expressions.
+/// Like file imports they have no runtime statement.
+#[derive(Clone, Debug)]
+pub struct BlockImports {
+  pub span: Span,
+  pub imports: Vec<Import>,
 }
 
 #[derive(Clone, Debug)]

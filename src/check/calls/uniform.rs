@@ -191,10 +191,11 @@ impl Builder<'_, '_> {
         };
         // Diagnose missing declarations (including an import hint)
         // before checking arguments intended for a callable field.
-        let f = match evaluated {
-          Some(value) => self.select_member(value, name, &[])?,
-          None => self.field(base, name, &[])?,
+        let value = match evaluated {
+          Some(value) => value,
+          None => self.expr(base, None)?,
         };
+        let f = self.select_member(value, name, data::MemberSite::Call)?;
         check_value_args(name.span, types, labels)?;
         self.invoke(f, name.span, None, args, span)
       }

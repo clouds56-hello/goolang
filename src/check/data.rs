@@ -9,6 +9,13 @@ pub(super) enum Selection {
   Numeric(Operation),
 }
 
+// A free function can supply a missing dot call, but a plain field
+// read can only select data or an actual bound method.
+pub(super) enum MemberSite<'a> {
+  Read(&'a [Type]),
+  Call,
+}
+
 fn missing_field(subject: &Ty, name: &Ident) -> Diagnostic {
   name
     .span
@@ -284,15 +291,19 @@ impl Builder<'_, '_> {
 
   pub(super) fn field(&mut self, base: &Expr, name: &Ident, types: &[Type]) -> Result<Value> {
     let value = self.expr(base, None)?;
-    self.select_member(value, name, types)
+    self.select_member(value, name, MemberSite::Read(types))
   }
 
   pub(super) fn value_member(
     &self,
     ty: &Ty,
     name: &Ident,
-    types: &[Type],
+    site: MemberSite<'_>,
   ) -> Result<(Selection, Ty)> {
+    let types = match site {
+      MemberSite::Read(types) => types,
+      MemberSite::Call => &[],
+    };
     // Reading an existing field must keep working even if a method has
     // the same name. Explicit type arguments can only select a method.
     if types.is_empty() {
@@ -336,23 +347,26 @@ impl Builder<'_, '_> {
     if !types.is_empty() {
       return Err(name.span.error("a specialized method needs a call"));
     }
-    Err(
-      self
+    let mut error = missing_field(ty, name);
+    if matches!(site, MemberSite::Call) {
+      error
+        .message
+        .push_str(" and no method or function in scope with that name");
+      error = self
         .env
         .scopes
-        .suggest_import(missing_field(ty, name), &name.value, |key| {
-          self.env.by_name.contains_key(key)
-        }),
-    )
+        .suggest_import(error, &name.value, |key| self.env.by_name.contains_key(key));
+    }
+    Err(error)
   }
 
   pub(super) fn select_member(
     &mut self,
     value: Value,
     name: &Ident,
-    types: &[Type],
+    site: MemberSite<'_>,
   ) -> Result<Value> {
-    let (selection, ty) = self.value_member(&value.ty, name, types)?;
+    let (selection, ty) = self.value_member(&value.ty, name, site)?;
     let op = match selection {
       Selection::Field(i) => Op::Field(value.reg, i),
       Selection::Sequence(op) => Op::Sequence(op, vec![value.reg]),

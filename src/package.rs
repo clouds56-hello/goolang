@@ -217,6 +217,7 @@ impl Package {
       let parsed = parser::parse_file(input, &scopes)?;
       module.items.extend(parsed.items);
       module.imports.extend(parsed.imports);
+      module.block_imports.extend(parsed.block_imports);
     }
     scopes.bind(&self.graph, &mut module)?;
     module.scopes = scopes;

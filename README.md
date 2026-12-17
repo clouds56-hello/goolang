@@ -57,7 +57,7 @@ goo test arithmetic
 goo build arithmetic
 ```
 
-Each package has a `Goo.toml` and a `src/` directory. Each source file defines a [module](docs/language.md#packages-and-names). Use `module_a::func()` or add `use module_a::func;` to the file calling `func()`. Select a package by its root, manifest, source subdirectory, or any member file. A loose `.goo` file also works on its own. Commands default to the current directory.
+Each package has a `Goo.toml` and a `src/` directory. Each source file defines a [module](docs/language.md#packages-and-names). Use `module_a::func()` or add `use module_a::func;` to the file or [block](docs/language.md#imports-inside-a-block) that needs `func()` or `value.func()`. Select a package by its root, manifest, source subdirectory, or any member file. A loose `.goo` file also works on its own. Commands default to the current directory.
 
 | Command | What it does |
 | --- | --- |
@@ -112,6 +112,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Vote tally](examples/tally.goo) | `goo run examples/tally.goo` | [Update list and dictionary entries](docs/language.md#indexed-updates) while preserving ballot order and the first appearance of each write-in |
 | [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count names in a dictionary and find missing names with a set |
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
+| [Judging panel](examples/panel) | `goo run examples/panel` | Give a list a local scoring rule while `sum(self)` still calls the card’s method |
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |
 | [Closures](examples/closures.goo) | `goo run examples/closures.goo` | Generic functions, callback inference and Unicode |
 | [Invoice](examples/invoice) | `goo run examples/invoice` | Share `Line::new` and the [`amount` method](examples/invoice/packages/model/src/line.goo) across three dependencies |
