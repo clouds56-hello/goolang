@@ -789,6 +789,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         .then(|| Ty::tuple(vec![Ty::Int, Ty::Int]));
     }
     let op = primitives::builtin(&name.value)?;
+    if op == Operation::EscapeAscii {
+      return Some(Ty::Str);
+    }
     let binary_case = op.case_name().is_some() && op != Operation::CaseFold;
     let operand = match ty {
       Ty::ByteArray | Ty::MemoryView if op == Operation::Ord || op.character_test().is_some() => {

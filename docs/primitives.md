@@ -355,6 +355,22 @@ Goo 47 6f 6f
 
 A separator must be a single ASCII character supplied as `str` or `bytes`. It goes between bytes by default. Give a positive `i32` to group from the right or a negative one to group from the left. Zero disables grouping. A view supports the same calls, including `raw.hex(" ", -2)`. Use spaces for a readable round trip. See [RFC 0059](../rfcs/0059-hexadecimal.md) and the [color palette example](../examples/palette.goo).
 
+### ASCII representations
+
+Use `ascii(value)` or `value.ascii()` to display a value in an ASCII log. It starts with `repr(value)`, keeps existing quotes and escapes, then escapes each remaining non-ASCII character. Use [`isascii()`](#character-tests) to check the original text.
+
+| Expression | Printed result |
+| --- | --- |
+| `repr("café")` | `"café"` |
+| `ascii("café")` | `"caf\xe9"` |
+| `"月🌙".ascii()` | `"\u6708\U0001f319"` |
+| `ascii(["é", "\n"])` | `["\xe9", "\n"]` |
+| `ascii("\\xe9")` | `"\\xe9"` |
+
+The escape has two hexadecimal digits through U+00FF, four through U+FFFF and eight for larger scalars. Strings within collections keep one pair of quotes. The [field log](../examples/field_log.goo) uses `f"{note!a}"` to keep each note on one line. Like `!r`, `!a` uses the built-in representation even if a method or local binding supplies a different `ascii`.
+
+[Field formats](language.md#field-formats) apply to the converted text. For `name = "café"`, `f"{name!a:>12}"` puts three spaces before the nine characters of `"caf\xe9"`. A precision may cut through an escape. The complete result must fit within 16 MiB before truncation. See [RFC 0108](../rfcs/0108-ascii-display.md).
+
 ### Character tests
 
 Use these methods to validate a whole sequence. Text tests use Unicode 16.0. Tests on `bytes`, `bytearray` and `memoryview` use ASCII and read the selected bytes directly. Each method returns `bool`. An empty sequence passes `isascii` and `isprintable` and fails every other test below.

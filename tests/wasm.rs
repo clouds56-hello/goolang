@@ -4379,3 +4379,67 @@ fn dictionary_lookup_retains_only_the_selected_method_and_its_receiver() {
     );
   }
 }
+
+#[test]
+fn ascii_escapes_all_scalars_and_keeps_converted_text_alive() {
+  let module = binary(include_str!("fixtures/ascii_display.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const bytes = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const write = (p, text) => {
+        const buf = memory()
+        buf.writeUInt32LE(buf.write(text, p + 4, "utf8"), p)
+        return p
+      }
+      const read = p => {
+        const buf = memory()
+        const text = buf.toString("utf8", p + 4, p + 4 + buf.readUInt32LE(p))
+        api.goo_release(p)
+        return text
+      }
+      const escape = c => {
+        const n = c.codePointAt(0)
+        if (n < 128) return c
+        const hex = n.toString(16)
+        if (n <= 255) return "\\x" + hex.padStart(2, "0")
+        if (n <= 65535) return "\\u" + hex.padStart(4, "0")
+        return "\\U" + hex.padStart(8, "0")
+      }
+      const p = api.goo_alloc(8192 * 4 + 4)
+      const baseline = api.goo_live()
+      for (let start = 0; start < 0x110000; start += 8192) {
+        let input = ""
+        for (let n = start; n < start + 8192; n++) {
+          if (n < 0xd800 || n >= 0xe000) input += String.fromCodePoint(n)
+        }
+        write(p, input)
+        const expected = Array.from(read(api.quoted(p)), escape).join("")
+        assert.equal(read(api.escape(p)), expected)
+      }
+      const held = Array.from({length: 512}, (_, i) => api.saved(write(p, "雪🌙" + i)))
+      api.goo_collect()
+      for (const [i, fn] of held.entries()) {
+        assert.equal(read(api.read(fn)), '"\\u96ea\\U0001f319' + i + '"')
+        api.goo_release(fn)
+      }
+      api.goo_collect()
+      assert.equal(api.goo_live(), baseline)
+      const edge = "🌙".repeat(1677721) + "ABCD"
+      const large = write(api.goo_alloc(Buffer.byteLength(edge) + 5), edge)
+      assert.equal(api.size(large), 1 << 24)
+      assert.equal(read(api.clipped(large)), '"\\U0')
+      for (const fn of [api.size, api.clipped]) {
+        api.goo_reset()
+        const extra = write(api.goo_alloc(Buffer.byteLength(edge) + 5), edge + "x")
+        assert.throws(() => fn(extra), WebAssembly.RuntimeError)
+      }
+      "#,
+    );
+  }
+}

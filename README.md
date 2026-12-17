@@ -83,6 +83,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Departures](examples/departures.goo) | `goo run examples/departures.goo` | Filter a train board by time and assigned platform using [condition chains](docs/language.md#condition-chains) |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
 | [Settings](examples/settings.goo) | `goo run examples/settings.goo` | Search settings in priority order, skipping blank values |
+| [Field log](examples/field_log.goo) | `goo run examples/field_log.goo` | Write multilingual notes as numbered lines using [ASCII representations](docs/primitives.md#ascii-representations) |
 | [Route labels](examples/labels.goo) | `goo run examples/labels.goo` | [Translate](docs/primitives.md#translation-tables) binary separators and expand letters for a sign printer |
 | [Bus stops](examples/stops.goo) | `goo run examples/stops.goo` | [Count visits and locate each arrival](docs/language.md#counting-and-locating-equal-items) on a route with repeated stops |
 | [Tides](examples/tides.goo) | `goo run examples/tides.goo` | [Sample](docs/language.md#sampling-every-kth-item) hourly readings every three hours and keep the original times |

@@ -58,7 +58,7 @@ Execute the guide, compare nested text and collection display across both target
 
 ## Open questions
 
-[RFC 0077](0077-field-formats.md) adds text and integer presentations, alignment, text precision and `!s`. Debug labels remain an open question.
+[RFC 0077](0077-field-formats.md) adds text and integer presentations, alignment, text precision and `!s`. [RFC 0108](0108-ascii-display.md) adds `!a` for ASCII representations. Debug labels remain an open question.
 
 ## Decision and evidence
 

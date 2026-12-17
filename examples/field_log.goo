@@ -1,0 +1,25 @@
+// The field logger accepts seven-bit text. Keep the original note
+// for the observer and quote it once for the log.
+fn log_line(number: i32, note: str) -> str {
+  f"{number:04d} {note!a}"
+}
+
+fn main() {
+  let notes = ["Café", "東京", "Moon 🌙", "First line\nSecond line"];
+  for (index, note) in notes.enumerate() {
+    println(log_line(index + 1, note));
+  }
+}
+
+#[test]
+fn one_physical_line_per_note() {
+  let line = log_line(3, "a\tb\n🌙");
+  assert(line.isascii());
+  assert(line == "0003 \"a\\tb\\n\\U0001f319\"");
+}
+
+#[test]
+fn distinguish_an_escape_from_the_character_it_names() {
+  assert("é".ascii() == "\"\\xe9\"");
+  assert(ascii("\\xe9") == "\"\\\\xe9\"");
+}

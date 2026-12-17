@@ -473,3 +473,14 @@ fn decimal_rounding_uses_the_exact_stored_float_and_preserves_zero_sign() {
   assert_eq!(S::float(2.5).apply(Round, None), Ok(int(2)));
   assert_eq!(S::float(3.5).apply(Round, Some(S::None)), Ok(int(4)));
 }
+
+#[test]
+fn ascii_escaping_only_changes_non_ascii_scalars() {
+  let text = "A\\t\"\n\u{7f}\u{80}ÿĀ\u{ffff}\u{10000}\u{10ffff}";
+  let expected = "A\\t\"\n\u{7f}\\x80\\xff\\u0100\\uffff\\U00010000\\U0010ffff";
+  let output = S::Str(text.into()).apply(EscapeAscii, None).unwrap();
+  assert_eq!(output, S::Str(expected.into()));
+  assert_eq!(output.clone().apply(EscapeAscii, None).unwrap(), output);
+  assert!(S::Bytes(vec![255]).apply(EscapeAscii, None).is_err());
+  assert!(S::I32(1).apply(EscapeAscii, None).is_err());
+}

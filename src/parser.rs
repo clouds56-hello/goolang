@@ -1409,6 +1409,8 @@ impl<'s> Parser<'s> {
         None
       } else if self.eat("r") {
         Some(FieldConversion::Repr)
+      } else if self.eat("a") {
+        Some(FieldConversion::Ascii)
       } else if self.eat("s") {
         Some(FieldConversion::Display)
       } else {
@@ -1416,7 +1418,7 @@ impl<'s> Parser<'s> {
           self
             .span()
             .error("unsupported interpolation conversion")
-            .help("Use `!r` for quoted text or `!s` for ordinary display."),
+            .help("Use `!s` for display, `!r` for a representation or `!a` for an ASCII representation."),
         );
       };
       let mut spec = None;

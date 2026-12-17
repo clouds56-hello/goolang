@@ -117,6 +117,7 @@ opcodes!(Operation {
   Oct,
   Round,
   IsIdentifier,
+  EscapeAscii,
 });
 
 impl Operation {
@@ -277,6 +278,7 @@ impl Primitive {
         ToComplex if x.numeric() || matches!(x, Bool | Str) => Complex,
         ToBool => Bool,
         ToStr | Repr => Str,
+        EscapeAscii if x == Str => Str,
         ToBytes if x.integer() || x == Bytes => Bytes,
         Encode if x == Str => Bytes,
         Decode if x == Bytes => Str,

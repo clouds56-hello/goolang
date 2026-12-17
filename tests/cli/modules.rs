@@ -1838,3 +1838,61 @@ fn dictionary_lookup_callbacks_respect_defining_modules_and_receiver_methods() {
   );
   fails(root, &["check", "."], "unknown name `sum`");
 }
+
+#[test]
+fn ascii_obeys_file_scope_and_receiver_priority_while_fields_stay_intrinsic() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"notes_app\"");
+  write(
+    root,
+    "src/notes.goo",
+    r#"
+    fn ascii(s: str) -> str { "sibling" }
+    fn label(s: str) -> str { "alias" }
+
+    struct Card { text: str }
+    impl Card {
+      fn ascii(self) -> str { self.text }
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use notes::Card;
+    const HEAD: str = ascii(TITLE);
+
+    fn main() {
+      let card = Card { text: TITLE };
+      println(HEAD, "雪".ascii(), ascii(card), card.ascii());
+      {
+        println(ascii(TITLE), TITLE.ascii(), f"{TITLE!a}");
+        use notes::label as ascii;
+      }
+      println(notes::ascii(TITLE), f"{card!a}", ascii(TITLE));
+    }
+
+    const TITLE: str = "café";
+    "#,
+  );
+  both(
+    root,
+    ".",
+    r#""caf\xe9" "\u96ea" café café
+alias alias "caf\xe9"
+sibling Card { text: "caf\xe9" } "caf\xe9"
+"#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"const H: str = "x".ascii(); use notes::ascii;"#,
+  );
+  fails(
+    root,
+    &["check", "."],
+    "expected a scalar constant expression",
+  );
+}

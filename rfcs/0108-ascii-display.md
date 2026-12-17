@@ -1,6 +1,6 @@
 # RFC 0108 · ASCII representations
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Scalar constants](0006-public-constants.md), [Expansion limits](0012-scalar-expansion.md), [Collection display](0013-collection-display.md), [Interpolation](0022-interpolation.md), [Structured display](0025-data-display.md), [Field formats](0077-field-formats.md), [Uniform calls](0083-uniform-calls.md)
 
@@ -56,6 +56,8 @@ There is no new keyword, host import or package format. A previously unresolved 
 
 Compare both call forms and interpolation on constant and computed values. Include every escape width, nested containers, records, enums, Unicode controls and text precision. Compare all representable Unicode scalars on both targets, check boundary sizes, and exercise lexical shadowing and receiver priority in a separate module. Verify the emitted application and test programs with declarations and files reordered. Run all examples on Wasm and CPython.
 
-## Open questions
+## Decision and evidence
 
-Reading these spellings back from a file and adding more string-literal escapes are separate design choices.
+Use the ordinary Goo representation so nested data, strings and existing escapes retain their spelling on each target. The [field log](../examples/field_log.goo) demonstrates how a note with a line break or a supplementary character fits on one ASCII line. Reading these spellings back from a file and adding more string-literal escapes remain separate design choices.
+
+[Conformance tests](../tests/conformance/ascii_display.rs) exercise the guide, nested data, width and precision, and control flow. The display functions, `print` and `println` propagate an argument that always exits. Earlier versions rejected some of these expressions with `cannot display !`. [Negative tests](../tests/check.rs) check unsupported inputs, skipped expressions and oversized constants. [Module tests](../tests/cli/modules.rs) cover lexical scope, and [order tests](../tests/order.rs) compare reordered builds. [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) tests check every Unicode scalar, retained results after collection and the 16 MiB boundary.

@@ -91,13 +91,22 @@ impl Builder<'_, '_> {
     for arg in args {
       values.push(self.expr(arg, None)?);
     }
+    let mut diverges = false;
     for (index, value) in values.into_iter().enumerate() {
+      if value.ty == Ty::Never {
+        // No value exists here. Still check the other arguments.
+        diverges = true;
+        continue;
+      }
       if index > 0 {
         let space = self.op(Op::Str(" ".into()));
         self.emit(Inst::Write(space));
       }
       let text = self.render_value(value, false, span)?;
       self.emit(Inst::Write(text.reg));
+    }
+    if diverges {
+      return Ok(Value::never());
     }
     if name == "println" {
       let newline = self.op(Op::Str("\n".into()));
@@ -231,8 +240,11 @@ impl Builder<'_, '_> {
         Ok(result)
       };
     }
-    if matches!(op, Operation::ToStr | Operation::Repr) {
-      return self.render_value(a, op == Operation::Repr, span);
+    if matches!(
+      op,
+      Operation::ToStr | Operation::Repr | Operation::EscapeAscii
+    ) {
+      return self.convert_display(a, op, span);
     }
     if op == Operation::ToBool {
       return self.truth(a, span);

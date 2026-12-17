@@ -575,6 +575,9 @@ mod collections;
 #[path = "conformance/destructuring.rs"]
 mod destructuring;
 
+#[path = "conformance/ascii_display.rs"]
+mod ascii_display;
+
 #[path = "conformance/display.rs"]
 mod display;
 

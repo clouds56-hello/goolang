@@ -2,10 +2,18 @@
 
 use crate::{
   Diagnostic, Span,
-  syntax::{Binary, FormatPart, Unary},
+  syntax::{Binary, FieldConversion, FormatPart, Unary},
   types::Ty,
 };
 use goo_runtime::{Kind, Operation, Scalar};
+
+pub(crate) fn field_conversion(part: &FormatPart) -> Operation {
+  match part.conversion {
+    Some(FieldConversion::Repr) => Operation::Repr,
+    Some(FieldConversion::Ascii) => Operation::EscapeAscii,
+    Some(FieldConversion::Display) | None => Operation::ToStr,
+  }
+}
 
 // An explicit conversion runs before formatting, even when the
 // original value is a number. Constants and dynamic fields agree.
@@ -158,6 +166,7 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
     "bool" => ToBool,
     "str" => ToStr,
     "repr" => Repr,
+    "ascii" => EscapeAscii,
     "bytes" => ToBytes,
     "encode" => Encode,
     "decode" => Decode,

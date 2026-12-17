@@ -85,10 +85,7 @@ impl Builder {
           match op {
             Op::Format(..) => self.check_text_length(*dest),
             Op::Text(op, _) if op.method == goo_runtime::TextMethod::Translate && !op.unicode() => {
-              self.global("$len", true);
-              self.load(*dest);
-              self.asm.op(Call, 1);
-              self.at_most(goo_runtime::MAX_SCALAR_BYTES as i64);
+              self.check_byte_length(*dest);
             }
             Op::Apply(primitive, ..) => self.check_result(*primitive, *dest),
             Op::ModularPower(op, _) if op.modulus == Kind::Int => self.check_magnitude(*dest),
@@ -185,7 +182,7 @@ impl Builder {
       Op::Str(s) => self.text(s),
       Op::Scalar(v) => self.scalar(v),
       Op::Format(format, value) => self.format_field(*format, *value, dest),
-      Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
+      Op::Apply(p, a, b) => self.primitive(*p, *a, *b, dest),
       Op::ModularPower(_, args) => {
         self.global("$pow", true);
         for &arg in args {
@@ -647,7 +644,7 @@ impl Builder {
 
   // CPython already implements the unbounded and mixed numeric cases.
   // These instructions deliberately skip the i32 wrapping sequence.
-  fn primitive(&mut self, primitive: Primitive, a: Reg, b: Option<Reg>) {
+  fn primitive(&mut self, primitive: Primitive, a: Reg, b: Option<Reg>, dest: Reg) {
     use goo_runtime::Operation::*;
     let op = primitive.op;
     if let Some(name) = op.case_name() {
@@ -673,6 +670,26 @@ impl Builder {
           },
           0,
         );
+      }
+      EscapeAscii => {
+        // The input already has Goo quoting. The ASCII encoder leaves
+        // those escapes alone and spells each remaining scalar once.
+        self.callable(|f| {
+          f.load(a);
+          f.attr("encode");
+        });
+        self.text("ascii");
+        self.text("backslashreplace");
+        self.asm.op(Call, 2);
+        self.asm.op(StoreFast, dest);
+        // One ASCII byte gives one character. Reject excessive expansion
+        // before allocating a second copy as a string.
+        self.check_byte_length(dest);
+        self.callable(|f| {
+          f.load(dest);
+          f.attr("decode");
+        });
+        self.asm.op(Call, 0);
       }
       Repr => {
         debug_assert_eq!(primitive.lhs, Kind::Str);

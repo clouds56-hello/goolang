@@ -63,8 +63,7 @@ impl Builder<'_, '_> {
       }
       let format = primitives::field_format(field, value.ty.scalar())?;
       let mut text = if format.is_none() || field.conversion.is_some() {
-        let quoted = field.conversion == Some(FieldConversion::Repr);
-        self.render_value(value, quoted, field.value.span)?
+        self.convert_display(value, primitives::field_conversion(field), field.value.span)?
       } else {
         value
       };
@@ -82,6 +81,23 @@ impl Builder<'_, '_> {
       ty: Ty::Str,
       reg: self.join_parts(parts),
     })
+  }
+
+  pub(super) fn convert_display(
+    &mut self,
+    value: Value,
+    op: Operation,
+    span: Span,
+  ) -> Result<Value> {
+    if value.ty == Ty::Never {
+      return Ok(value);
+    }
+    let text = self.render_value(value, op != Operation::ToStr, span)?;
+    if op == Operation::EscapeAscii {
+      self.primitive(op, text, None, span)
+    } else {
+      Ok(text)
+    }
   }
 
   pub(super) fn render_value(&mut self, v: Value, nested: bool, span: Span) -> Result<Value> {

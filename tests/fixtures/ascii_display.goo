@@ -1,0 +1,9 @@
+pub fn quoted(text: str) -> str { repr(text) }
+pub fn escape(text: str) -> str { text.ascii() }
+pub fn clipped(text: str) -> str { f"{text!a:.4s}" }
+pub fn size(text: str) -> i32 { ascii(text).len() }
+pub fn saved(text: str) -> () => str {
+  let rendered = f"{text!a}";
+  () => rendered
+}
+pub fn read(f: () => str) -> str { f() }

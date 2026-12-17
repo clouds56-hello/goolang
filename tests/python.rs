@@ -2776,3 +2776,42 @@ for i, expected in [(0, b"Tag"), (1, b"Box")]:
 "#,
   );
 }
+
+#[test]
+fn ascii_escapes_every_scalar_and_checks_expansion_before_precision() {
+  check_import(
+    include_str!("fixtures/ascii_display.goo"),
+    r#"
+import gc
+
+def escaped(c):
+  n = ord(c)
+  if n < 128:
+    return c
+  if n <= 255:
+    return "\\x%02x" % n
+  if n <= 65535:
+    return "\\u%04x" % n
+  return "\\U%08x" % n
+
+for start in range(0, 0x110000, 8192):
+  text = "".join(chr(n) for n in range(start, start + 8192) if not 0xd800 <= n < 0xe000)
+  expected = "".join(map(escaped, m.quoted(text)))
+  assert m.escape(text) == expected
+
+held = [m.saved("雪🌙" + str(i)) for i in range(512)]
+gc.collect()
+for i, fn in enumerate(held):
+  assert m.read(fn) == '"\\u96ea\\U0001f319' + str(i) + '"'
+edge = "🌙" * 1677721 + "ABCD"
+assert m.size(edge) == 1 << 24
+assert m.clipped(edge) == '"\\U0'
+for fn in (m.size, m.clipped):
+  try:
+    fn(edge + "x")
+    assert False
+  except OverflowError:
+    pass
+"#,
+  );
+}

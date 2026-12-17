@@ -200,7 +200,9 @@ fn main() {
 
 The first line prints `"tea" × 3 = 375 cents`. The second prints `{tags} ["green", "tea"]`. Use `{{` and `}}` for literal braces. Inside a field use ordinary expressions, including quotes, method calls, blocks and `?`. Put a space after the opening delimiter when a field starts with a block or dictionary, as in `f"{ { let n = 2; n * n } }"`.
 
-A field displays its value like `str`. Add `!r` to display a string with quotes and escapes. Fields run once in order. An early exit skips the remaining fields. A scalar constant can interpolate other constants, including ones declared later. Each result can contain up to 16 MiB of UTF-8 text. [RFC 0022](../rfcs/0022-interpolation.md) describes how fields are evaluated.
+A plain field or a field with `!s` displays its value like `str`. Add `!r` for a representation with quotes around strings. Use `!a` to [escape non-ASCII characters](primitives.md#ascii-representations) in that representation. For example, when `name` is `"café"`, `f"{name!a}"` produces `"caf\xe9"` including the quotes. Field conversions keep their meaning even when a local name shadows a built-in function.
+
+Fields run once in order. An early exit skips the remaining fields. A scalar constant can interpolate other constants, including ones declared later. Each result can contain up to 16 MiB of UTF-8 text. [RFC 0022](../rfcs/0022-interpolation.md) describes how fields are evaluated.
 
 ### Field formats
 
@@ -222,7 +224,7 @@ The first line prints `0042 |Cedar...| 0x002a`. A field grows to fit a longer va
 | --- | --- |
 | `<8`, `>8`, `^8` | Align left, right or center in eight positions. An extra space goes on the right when centering. |
 | `.<8` | Fill the remaining positions on the right with dots. Any one Unicode scalar can be the fill. |
-| `!s:>8`, `!r:>8` | Align the ordinary or quoted display of any printable value. |
+| `!s:>8`, `!r:>8`, `!a:>8` | Align ordinary display, a quoted representation or its ASCII form. |
 | `04d`, `+06d` | Pad decimal integers with zeroes after the sign. Use `+` for an explicit sign or a space for a leading blank on nonnegative values. |
 | `b`, `o`, `x`, `X` | Format an integer in binary, octal or hexadecimal. Add `#` for the base prefix. |
 | `,d`, `_d`, `_x` | Group decimal digits in threes. An underscore groups binary, octal and hexadecimal digits in fours. |
@@ -1249,6 +1251,7 @@ The first line prints `Row C Row C`. Both direct calls choose the receiver metho
 | `append(xs, x)` | Return a list or [byte array](primitives.md#adding-one-byte) with one extra element |
 | `str(x)` | Display a scalar, collection, tuple, record, enum value or unit |
 | `repr(x)` | Display the nested form of a value, including quotes around strings |
+| `ascii(x)` | Escape non-ASCII characters in the [representation](primitives.md#ascii-representations) of a value |
 | `print(...)`, `println(...)` | Write space-separated values as UTF-8. The second form adds a newline |
 | `assert(condition)` | Fail immediately if the condition is false |
 

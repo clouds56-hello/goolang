@@ -692,6 +692,7 @@ fn interpolation_reports_the_original_field_location() {
     (r#"f"{value""#, "unterminated interpolation field", "{"),
     (r#"f"{1}{2""#, "unterminated interpolation field", "{"),
     (r#"f"{1!z}""#, "unsupported interpolation conversion", "z"),
+    (r#"f"{2!a:08x}""#, "text requires the `s` format", ":08x"),
     (r#"f"{1:02q}""#, "unknown format presentation", ":02q"),
     (r#"f"{1.0:08x}""#, "float requires a real number", ":08x"),
     (r#"f"{1j:.0%}""#, "complex numbers require", ":.0%"),
@@ -6948,4 +6949,57 @@ fn assert_label_error_in_both_file_orders(body: &str, message: &str) {
     );
     pkg.sources.reverse();
   }
+}
+
+#[test]
+fn ascii_checks_call_shapes_and_limits_before_precision() {
+  for (source, expected) in [
+    ("fn main() { ascii(); }", "expected 1 argument, found 0"),
+    (
+      r#"fn main() { "x".ascii(2); }"#,
+      "expected 1 argument, found 2",
+    ),
+    ("fn main() { ascii((x: i32) => x); }", "cannot display"),
+    (
+      "fn main() { println(ascii({ return; }), (x: i32) => x); }",
+      "cannot display",
+    ),
+    (
+      r#"fn main() { let ascii = 0; "x".ascii(); }"#,
+      "cannot call a value of type i32",
+    ),
+    (
+      r#"const A: str = f"{B!a}"; const B: str = A.ascii();"#,
+      "constant cycle",
+    ),
+    (
+      r#"const A: str = "x".ascii(); fn ascii(x: str) -> str { x }"#,
+      "expected a scalar constant expression",
+    ),
+    (
+      r#"const A: bool = true || ascii("x", 1) == "";"#,
+      "invalid operands in constant",
+    ),
+    (
+      r#"const A: bool = true || f"{1!a:04d}" == "";"#,
+      "text requires the `s` format",
+    ),
+    (
+      r#"const A: str = ascii("🌙" * 1677722);"#,
+      "scalar value exceeds the resource limit in constant",
+    ),
+    (
+      r#"const B: str = "🌙" * 1677722; const A: str = f"{B!a:.1s}";"#,
+      "scalar value exceeds the resource limit in constant",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source}: {}",
+      pkg.render(&err)
+    );
+  }
+  check(r#"const OK: bool = true || ascii("🌙" * 1677722) == "";"#);
 }

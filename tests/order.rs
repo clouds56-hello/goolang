@@ -2843,3 +2843,37 @@ fn unrelated_methods_and_fields_cannot_change_dictionary_lookup_types() {
     package.sources.pop();
   }
 }
+
+#[test]
+fn ascii_constants_and_converted_fields_preserve_artifacts_under_reordering() {
+  let build = |reverse| {
+    let mut code = [
+      r#"const TARGET: str = f"{CITY!a}";"#,
+      r#"fn line(s: str) -> str { f"{s!a:>12s} {TARGET}" }"#,
+      r#"const CITY: str = "東京";"#,
+      r#"fn main() { println(line(CITY), banner(CITY)); }"#,
+      r#"#[test] fn escaped() { assert(TARGET == CITY.ascii() && TARGET == ascii(CITY)); }"#,
+      "use station::banner;",
+    ];
+    let mut other = [
+      r#"fn ascii(s: str) -> str { s }"#,
+      r#"fn banner(s: str) -> str { f"{ascii(s)} {s!a}" }"#,
+    ];
+    if reverse {
+      code.reverse();
+      other.reverse();
+    }
+    let mut p = Package::single(code.join("\n"));
+    p.sources.push(Source {
+      path: "station.goo".into(),
+      text: other.join("\n"),
+    });
+    p
+  };
+  let expected = artifacts(&build(false), &["escaped"]);
+  let mut reversed = build(true);
+  for _ in 0..2 {
+    assert!(artifacts(&reversed, &["escaped"]) == expected);
+    reversed.sources.reverse();
+  }
+}

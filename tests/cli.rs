@@ -170,6 +170,15 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "field_log.goo",
+    r#"0001 "Caf\xe9"
+0002 "\u6771\u4eac"
+0003 "Moon \U0001f319"
+0004 "First line\nSecond line"
+"#,
+  );
+  both(
+    &root,
     "temperatures.goo",
     "-5.0 °C, 0.0 °C, 20.0 °C\n23.0 °F, 32.0 °F, 68.0 °F\n268.15 K, 273.15 K, 293.15 K\n",
   );
@@ -646,6 +655,7 @@ fn library_and_rfc_tests() {
     ("departures.goo", 2),
     ("dump.goo", 2),
     ("festival", 2),
+    ("field_log.goo", 2),
     ("grades.goo", 2),
     ("graymap.goo", 2),
     ("headers.goo", 2),

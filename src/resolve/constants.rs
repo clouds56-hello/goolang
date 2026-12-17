@@ -152,6 +152,17 @@ impl Evaluator<'_> {
     let span = expr.span;
     let invalid = || span.error("invalid operands in constant expression");
     let apply = |op, a: Constant, b: Option<Constant>| -> Result<Constant> {
+      // ASCII conversion first produces the same representation used
+      // by an ordinary quoted field. Do no conversion on a skipped path.
+      let a = if op == Operation::EscapeAscii && b.is_none() {
+        if !live {
+          return Ok(Kind::Str.default_value());
+        }
+        a.apply(Operation::Repr, None)
+          .map_err(|e| span.error(format!("{e} in constant")))?
+      } else {
+        a
+      };
       let ty = Primitive::new(op, a.kind(), b.as_ref().map(C::kind))
         .result()
         .ok_or_else(invalid)?;
@@ -183,12 +194,7 @@ impl Evaluator<'_> {
             continue;
           }
           if format.is_none() || part.conversion.is_some() {
-            let op = if part.conversion == Some(FieldConversion::Repr) {
-              Operation::Repr
-            } else {
-              Operation::ToStr
-            };
-            value = apply(op, value, None)?;
+            value = apply(crate::primitives::field_conversion(part), value, None)?;
           }
           if let Some(format) = format {
             value = format

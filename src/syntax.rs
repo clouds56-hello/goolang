@@ -332,6 +332,7 @@ pub struct FormatPart {
 pub enum FieldConversion {
   Display,
   Repr,
+  Ascii,
 }
 
 #[derive(Clone, Debug)]

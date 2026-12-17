@@ -15,10 +15,7 @@ impl Builder {
     match primitive.op {
       Ord if primitive.lhs == Kind::Str => self.reject_surrogate(dest),
       op if op.case_name().is_some() && primitive.lhs == Kind::Bytes => {
-        self.global("$len", true);
-        self.load(dest);
-        self.asm.op(Call, 1);
-        self.at_most(MAX_BYTES);
+        self.check_byte_length(dest);
       }
       op if op == Repr || op.case_name().is_some() => self.check_text_length(dest),
       ToI32 => {
@@ -68,10 +65,7 @@ impl Builder {
   pub(super) fn check_padding(&mut self, args: &[Reg], unicode: bool) {
     let (data, width) = (args[0], args[1]);
     if !unicode {
-      self.global("$len", true);
-      self.load(data);
-      self.asm.op(Call, 1);
-      self.at_most(MAX_BYTES);
+      self.check_byte_length(data);
       self.load(width);
       self.at_most(MAX_BYTES);
       return;
@@ -324,6 +318,13 @@ impl Builder {
 
   pub(super) fn check_text_length(&mut self, text: Reg) {
     self.utf8_size(text);
+    self.at_most(MAX_BYTES);
+  }
+
+  pub(super) fn check_byte_length(&mut self, data: Reg) {
+    self.global("$len", true);
+    self.load(data);
+    self.asm.op(Call, 1);
     self.at_most(MAX_BYTES);
   }
 

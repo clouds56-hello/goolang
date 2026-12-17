@@ -58,6 +58,7 @@ impl S {
         S::Str(out)
       }
       (ToStr | Repr, v) => S::Str(v.display()),
+      (EscapeAscii, S::Str(text)) => S::Str(escape_ascii(text)?),
       (ToBytes, v @ S::Bytes(_)) => v,
       (ToBytes, v) => {
         let n = v
@@ -209,6 +210,36 @@ impl S {
       }
     }
   }
+}
+
+// The input is a finished Goo representation. Its existing backslashes
+// and quotes are significant, so only replace non-ASCII scalars.
+fn escape_ascii(text: String) -> Result<String> {
+  if text.is_ascii() {
+    return Ok(text);
+  }
+  let mut bytes = 0;
+  for c in text.chars() {
+    bytes += match c {
+      '\0'..='\x7f' => 1,
+      '\u{80}'..='\u{ff}' => 4,
+      '\u{100}'..='\u{ffff}' => 6,
+      _ => 10,
+    };
+    if bytes > MAX_BYTES {
+      return Err(TOO_LARGE);
+    }
+  }
+  let mut out = String::with_capacity(bytes);
+  for c in text.chars() {
+    match c {
+      '\0'..='\x7f' => out.push(c),
+      '\u{80}'..='\u{ff}' => write!(out, "\\x{:02x}", u32::from(c)).unwrap(),
+      '\u{100}'..='\u{ffff}' => write!(out, "\\u{:04x}", u32::from(c)).unwrap(),
+      _ => write!(out, "\\U{:08x}", u32::from(c)).unwrap(),
+    }
+  }
+  Ok(out)
 }
 
 fn escape(c: char) -> Option<String> {
