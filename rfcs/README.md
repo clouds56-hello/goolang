@@ -85,4 +85,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0064](0064-loop-expressions.md) | Loop expressions and break values | Implemented |
 | [0065](0065-loop-labels.md) | Loop labels | Implemented |
 | [0066](0066-divmod.md) | Paired quotient and remainder | Implemented |
-| [0067](0067-modular-powers.md) | Modular powers | Proposed |
+| [0067](0067-modular-powers.md) | Modular powers | Implemented |

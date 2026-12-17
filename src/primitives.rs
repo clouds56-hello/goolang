@@ -43,6 +43,13 @@ impl Unary {
   }
 }
 
+pub(crate) fn power_arity(count: usize, span: Span) -> Result<usize, Diagnostic> {
+  match count {
+    2 | 3 => Ok(count),
+    _ => Err(span.error(format!("`pow` expects 2 or 3 arguments, got {count}"))),
+  }
+}
+
 pub(crate) fn divmod(a: &Ty, b: &Ty) -> Option<(goo_runtime::Divmod, Ty)> {
   let op = goo_runtime::Divmod::new(a.scalar()?, b.scalar()?)?;
   Some((op, Ty::tuple(vec![op.component().into(); 2])))

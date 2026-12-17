@@ -82,6 +82,7 @@ impl Builder {
           self.asm.op(StoreFast, *dest);
           match op {
             Op::Apply(primitive, ..) => self.check_result(*primitive, *dest),
+            Op::ModularPower(op, _) if op.modulus == Kind::Int => self.check_magnitude(*dest),
             Op::Divmod(operation, ..) => self.check_divmod(*operation, *dest),
             _ => (),
           }
@@ -146,6 +147,13 @@ impl Builder {
       Op::Str(s) => self.text(s),
       Op::Scalar(v) => self.scalar(v),
       Op::Apply(p, a, b) => self.primitive(*p, *a, *b),
+      Op::ModularPower(_, args) => {
+        self.global("$pow", true);
+        for &arg in args {
+          self.load(arg);
+        }
+        self.asm.op(Call, 3);
+      }
       Op::Divmod(_, a, b) => {
         self.global("$divmod", true);
         self.pair(*a, *b);

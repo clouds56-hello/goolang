@@ -104,6 +104,12 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
       _ => return None,
     });
   }
+  if let Some(op) = crate::ModularPower::from_code(operation) {
+    let base = read(op.base, a)?;
+    let exponent = read(op.exponent, b)?;
+    let modulus = read(op.modulus, c)?;
+    return store(base.modular_power(exponent, modulus).ok()?);
+  }
   let primitive = Primitive::decode(operation)?;
   if primitive.parses_integer() {
     let base = match primitive.rhs {

@@ -60,6 +60,7 @@ pub enum Op {
   Scalar(goo_runtime::Scalar),
   Apply(goo_runtime::Primitive, Reg, Option<Reg>),
   Divmod(goo_runtime::Divmod, Reg, Reg),
+  ModularPower(goo_runtime::ModularPower, [Reg; 3]),
   ByteIndex(Reg, Reg),
   BytesFromList(Reg),
   Keyed(goo_runtime::Table, goo_runtime::Access, Reg, Option<Reg>),

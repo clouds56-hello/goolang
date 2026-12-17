@@ -229,6 +229,9 @@ impl Evaluator<'_> {
         {
           return Err(span.error("expected a scalar constant expression"));
         }
+        if name == "pow" {
+          crate::primitives::power_arity(args.len() + usize::from(prefix.is_some()), span)?;
+        }
         let mut inputs = prefix.into_iter().chain(args.iter());
         if name == "to_bytes" {
           return self.write_integer(inputs, live, span);
@@ -272,8 +275,20 @@ impl Evaluator<'_> {
           .next()
           .map(|e| self.expression(e, live, None))
           .transpose()?;
-        if inputs.next().is_some() {
-          return Err(invalid());
+        if let Some(third) = inputs.next() {
+          let (Operation::Pow, Some(exponent)) = (op, b) else {
+            return Err(invalid());
+          };
+          let modulus = self.expression(third, live, None)?;
+          if goo_runtime::ModularPower::new(a.kind(), exponent.kind(), modulus.kind()).is_none() {
+            return Err(span.error("`pow` with a modulus requires three integers"));
+          }
+          if !live {
+            return Ok(Kind::Int.default_value());
+          }
+          return a
+            .modular_power(exponent, modulus)
+            .map_err(|e| span.error(format!("{e} in constant")));
         }
         if let Some(base) = &b
           && matches!(op, Operation::ToI32 | Operation::ToInt)

@@ -74,6 +74,8 @@ The [Wasm search implementation](../runtime/src/evaluate/text/search.rs) walks U
 
 The [member checker](../src/check/data.rs) shares field selection between inference and lowering. Real and imaginary components of real values reuse the input or a typed zero. [Exact ratios](../rfcs/0061-integer-ratios.md) of integers use an ordinary tuple. For floats the [Wasm runtime](../runtime/src/evaluate/sequence.rs) reduces the binary fraction and registers both signed integers and their parent in a single [allocation batch](../runtime/src/heap.rs). CPython calls its native ratio method.
 
+[Modular powers](../rfcs/0067-modular-powers.md) use the same Rust arithmetic in [constant evaluation](../src/resolve/constants.rs) and [Wasm](../runtime/src/evaluate.rs). For a negative exponent the evaluator first takes the modular inverse. It reads the magnitude of the exponent one bit at a time and reduces after each square and multiplication. Python calls the native three-argument `pow` and checks the magnitude of the result when the modulus has type `int`.
+
 [Paired division](../runtime/src/scalar/numbers.rs) uses one integer division for both fields. For floating-point inputs, `divmod`, `floor_div` and `%` share the remainder and quotient adjustments. Wasm registers two untraced values and a traced tuple together. Python bytecode calls the native `divmod` and [checks each integer field](../src/python/emit/limits.rs) that could exceed the scalar limit.
 
 The [hexadecimal float parser](../runtime/src/hex/float.rs) retains up to 64 leading bits and records whether any discarded digit is nonzero. After adjusting for the point and binary exponent it rounds once, using a fixed step for subnormal values. The [Wasm runtime](../runtime/src/evaluate.rs) reads the input directly from linear memory. CPython uses the native `fromhex` and `hex` methods.
@@ -182,6 +184,7 @@ Use `Package::single` for in-memory source. `Package::load` reads local dependen
 | [Collection conformance](../tests/conformance/collections.rs) | Typed dictionaries, generic values, set algebra, ordering and thousands of duplicate keys |
 | [Case methods](../tests/conformance/case_methods.rs) | Full folding, title and swap rules, final sigma, cross-block context, early exits and expansion limits |
 | [Hexadecimal floats](../tests/conformance/hex_floats.rs) | Exact round trips, rounding boundaries, aliases, signed zero, long inputs, special values and syntax errors |
+| [Modular powers](../tests/conformance/modular_powers.rs) | Signed moduli, inverses, large exponents, failure paths and all [integer signatures](../tests/fixtures/modular_powers.goo) |
 | [Paired division](../tests/conformance/divmod.rs) | Promotion, signs, evaluation order, name resolution and failures. [Host tests](../tests/fixtures/divmod.goo) cover native tuples, magnitude limits and collection |
 | [Integer ratios](../tests/conformance/ratios.rs) | Exact fractions, numeric fields, signed zero, nonfinite values, side effects and member lookup |
 | [Integer bases](../tests/conformance/integer_bases.rs) | Prefix selection, separators, signs, type inference, explicit bases, Unicode input, buffer views and output limits |

@@ -46,6 +46,7 @@ fn emit_module(
   for builtin in [
     "abs",
     "divmod",
+    "pow",
     "bin",
     "oct",
     "hex",

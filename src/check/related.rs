@@ -335,6 +335,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           | "hex"
           | "to_bytes"
           | "divmod"
+          | "pow"
       )
   }
 
@@ -411,6 +412,17 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     rest: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    if name.value == "pow" {
+      if !source.scalar()?.integer() || !(1..=2).contains(&rest.len()) {
+        return None;
+      }
+      for arg in rest {
+        if !self.expr(arg, locals)?.scalar()?.integer() {
+          return None;
+        }
+      }
+      return Some(Ty::Int);
+    }
     if name.value == "divmod" {
       let [divisor] = rest else { return None };
       return Some(primitives::divmod(&source, &self.expr(divisor, locals)?)?.1);

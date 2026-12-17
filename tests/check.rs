@@ -3448,6 +3448,8 @@ fn integer_bases_check_live_and_skipped_constants() {
 fn deeply_nested_expressions_stay_within_the_syntax_budget() {
   for (prefix, leaf, suffix, depth) in [
     ("pow(1, ", "3n", ")", 62),
+    ("pow(2, ", "1n", ", 3)", 62),
+    ("2.pow(", "1n", ", 3)", 62),
     ("int(", "1", ")", 62),
     ("append(", "[1]", ", 4)", 61),
     ("replace(\"a\", \"a\", ", "\"x\"", ")", 62),
@@ -3740,6 +3742,98 @@ fn divmod_is_a_runtime_tuple() {
     (
       "const DAY: int = divmod(123, 24).0;",
       "invalid operands in constant expression",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{source} should report {expected:?}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
+fn a_power_with_a_modulus_requires_three_integer_inputs() {
+  for (body, message) in [
+    ("pow();", "expects 2 or 3 arguments, got 0"),
+    ("pow(5);", "expects 2 or 3 arguments, got 1"),
+    ("pow(1, 2, 3, 4);", "expects 2 or 3 arguments, got 4"),
+    ("1.pow(2, 3, 4);", "expects 2 or 3 arguments, got 4"),
+    ("2 |> pow();", "expects 2 or 3 arguments, got 1"),
+    ("pow(1.0, 2, 3);", "found float, i32 and i32"),
+    ("pow(1, 2.0, 3);", "found i32, float and i32"),
+    ("pow(1, 2, 3.0);", "found i32, i32 and float"),
+    ("pow(1, false, 3);", "found i32, bool and i32"),
+    ("pow(false, 1, 3);", "found bool, i32 and i32"),
+    ("pow(1, 2, true);", "found i32, i32 and bool"),
+    ("pow(1, 2, 3j);", "found i32, i32 and complex"),
+    ("[1, 2].pow(3, 4);", "found [i32], i32 and i32"),
+    ("pow(1, b\"7\", 4);", "found i32, bytes and i32"),
+    ("pow(1, 2, None);", "found i32, i32 and None"),
+    (
+      "pow(a: 1, b: 2, m: 3);",
+      "named arguments require a declared function",
+    ),
+    ("pow::<int>(1, 2, 3);", "does not take type arguments"),
+    ("let x: i32 = pow(7, 2, 3);", "expected i32, found int"),
+    (
+      "let f: float = 3 |> pow(2, 3);",
+      "expected float, found int",
+    ),
+    ("pow(1, { return; }, false);", "requires three integers"),
+    ("pow({ return; }, \"x\", 23);", "requires three integers"),
+    ("pow(\"bad\", 1, { return; });", "requires three integers"),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn modular_constants_check_all_operands_and_evaluate_only_live_calls() {
+  for (source, expected) in [
+    ("const VALUE: int = pow(2, 3, 0);", "modulus cannot be zero"),
+    (
+      "const VALUE: int = pow(0, -1, 3);",
+      "base is not invertible",
+    ),
+    (
+      "const VALUE: int = pow(-6, -1, -9);",
+      "base is not invertible",
+    ),
+    ("const VALUE: int = 2.pow(-1, 4);", "base is not invertible"),
+    (
+      "const VALUE: int = pow(2, -1);",
+      "negative integer exponent",
+    ),
+    (
+      "const VALUE: int = pow(2, 3, 4.0);",
+      "requires three integers",
+    ),
+    (
+      "const VALUE: bool = true || pow(false, 1, 1) == 0;",
+      "requires three integers",
+    ),
+    (
+      "const VALUE: bool = false && pow(1, 2, \"1\") == 0;",
+      "requires three integers",
+    ),
+    (
+      "const VALUE: int = pow(1, 2, 3, 4);",
+      "expects 2 or 3 arguments, got 4",
+    ),
+    (
+      "const VALUE: int = 2.pow();",
+      "expects 2 or 3 arguments, got 1",
+    ),
+    (
+      "const VALUE: int = pow(1, 2, 3); fn pow(a: i32, b: i32, c: i32) -> int { 1 }",
+      "expected a scalar constant expression",
+    ),
+    (
+      "const VALUE: i32 = pow(2, 4, 5);",
+      "expected i32, found int",
     ),
   ] {
     let pkg = Package::single(source);

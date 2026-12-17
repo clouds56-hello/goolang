@@ -131,7 +131,8 @@ impl Builder<'_, '_> {
     }
     let required = match op {
       Operation::ToComplex | Operation::ToI32 | Operation::ToInt if argc == 2 => 2,
-      Operation::FloorDiv | Operation::Pow => 2,
+      Operation::FloorDiv => 2,
+      Operation::Pow => primitives::power_arity(argc, span)?,
       _ => 1,
     };
     arity(span, argc, required)?;
@@ -145,6 +146,9 @@ impl Builder<'_, '_> {
         self.expr(arg, hint.as_ref())?
       }
     };
+    if op == Operation::Pow && argc == 3 {
+      return self.modular_power(a, args.as_slice(), span);
+    }
     if parse {
       let a = self.freeze(a);
       let base = args.next().unwrap();
@@ -329,6 +333,28 @@ impl Builder<'_, '_> {
       }
       _ => unreachable!("unknown built-in {name}"),
     }
+  }
+
+  fn modular_power(&mut self, base: Value, args: &[Expr], span: Span) -> Result<Value> {
+    let exponent = self.expr(&args[0], None)?;
+    let modulus = self.expr(&args[1], None)?;
+    let types = [&base.ty, &exponent.ty, &modulus.ty];
+    if let [Some(a), Some(b), Some(c)] = types.map(Ty::scalar)
+      && let Some(op) = goo_runtime::ModularPower::new(a, b, c)
+    {
+      let regs = [base.reg, exponent.reg, modulus.reg];
+      return Ok(self.value(Ty::Int, Op::ModularPower(op, regs)));
+    }
+    if types
+      .into_iter()
+      .all(|ty| matches!(ty, Ty::I32 | Ty::Int | Ty::Never))
+    {
+      return Ok(Value::never());
+    }
+    Err(span.error(format!(
+      "`pow` with a modulus requires three integers, found {}, {} and {}",
+      base.ty, exponent.ty, modulus.ty
+    )))
   }
 
   fn integer_ratio(&mut self, prefix: Option<Value>, args: &[Expr], span: Span) -> Result<Value> {

@@ -1,0 +1,29 @@
+// A turntable starts at slot zero and advances five slots at each stop.
+const SLOTS: int = 13;
+const STEP: int = 5;
+const INVERSE: int = pow(STEP, -1, SLOTS);
+
+fn main() {
+  for slot in [0n, 1n, 5n, 12n] {
+    println(f"slot {slot} at stop {stop_for(slot)}");
+  }
+}
+
+fn stop_for(slot: int) -> int {
+  slot * INVERSE % SLOTS
+}
+
+#[test]
+fn one_lap_visits_every_slot() {
+  for stop in 0..13 {
+    let slot = stop * STEP % SLOTS;
+    assert(stop_for(slot) == stop);
+  }
+}
+
+#[test]
+fn step_and_inverse_cancel() {
+  assert(STEP * INVERSE % SLOTS == 1);
+  assert(stop_for(1) == stop_for(SLOTS + 1));
+  assert(stop_for(-1) == stop_for(SLOTS - 1));
+}

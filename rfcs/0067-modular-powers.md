@@ -1,6 +1,6 @@
 # RFC 0067 · Modular powers
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-17
 **Related work** [Python primitive values](0009-python-primitives.md), [scalar limits](0012-scalar-expansion.md), [paired division](0066-divmod.md)
 
@@ -47,6 +47,10 @@ Time depends on the bit lengths of the exponent and the modulus. The ordinary sc
 ## Compatibility
 
 Two-argument `pow` and `**` keep their existing nonnegative integer exponent rule. The compiler and the Wasm runtime share Rust arithmetic. CPython bytecode calls the native built-in. No new global names or keywords are required.
+
+## Decision and evidence
+
+Use the existing call syntax and [repeated squaring](../runtime/src/scalar/numbers.rs). Reducing after each product avoids constructing an unbounded power. A small signed representative also keeps small products inexpensive when the modulus is large. The [rotation example](../examples/rotation.goo) uses an inverse in a package constant. The [language tests](../tests/conformance/modular_powers.rs) cover both arities and skipped branches. The [host fixture](../tests/fixtures/modular_powers.goo) covers every combination of `i32` and `int` on [Wasm](../tests/wasm.rs) and [Python](../tests/python.rs).
 
 ## Verification
 

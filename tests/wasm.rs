@@ -2304,3 +2304,78 @@ fn divmod_pairs_keep_children_alive_without_tracing_binary64_bits() {
     );
   }
 }
+
+#[test]
+fn modular_powers_preserve_integer_layout_for_every_input_kind() {
+  let module = binary(include_str!("fixtures/modular_powers.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const data = require("node:fs").readFileSync("program.wasm")
+      const api = new WebAssembly.Instance(new WebAssembly.Module(data)).exports
+      const memory = () => Buffer.from(api.memory.buffer)
+      const small = p => memory().readIntLE(p + 4, memory().readUInt32LE(p))
+      const slots = [api.goo_alloc(8), api.goo_alloc(8), api.goo_alloc(8)]
+      const saved = []
+      for (let kind = 0; kind < 8; kind++) {
+        const pow = api["power_" + kind.toString(2).padStart(3, "0")]
+        for (let a = -9; a <= 9; a++) {
+          for (let m = -11; m <= 11; m++) {
+            if (!m) continue
+            const reduce = x => (x % m + m) % m || 0
+            for (const e of [-5, -1, 0, 1, 4, 13]) {
+              let base = a
+              if (e < 0) {
+                // Find the inverse by inspecting a single period.
+                base = 0
+                while (base < Math.abs(m) && reduce(a * base) !== reduce(1)) base++
+                if (base === Math.abs(m)) continue
+              }
+              let expected = reduce(1)
+              for (let i = 0; i < Math.abs(e); i++) expected = reduce(expected * base)
+              const args = [a, e, m].map((x, i) => {
+                if (!(kind & (4 >> i))) return x
+                memory().writeUInt32LE(4, slots[i])
+                memory().writeInt32LE(x, slots[i] + 4)
+                return slots[i]
+              })
+              const p = pow(...args)
+              assert.equal(small(p), expected)
+              if (a === 3 && e === -1 && m === 11) saved.push(p)
+              else api.goo_release(p)
+            }
+          }
+        }
+      }
+      const width = 2048
+      const m = api.goo_alloc(width + 8)
+      memory().writeUInt32LE(width + 1, m)
+      memory().fill(255, m + 4, m + 4 + width)
+      memory()[m + 4 + width] = 0
+      const inverse = api.power_001(2, -1, m)
+      const cube = api.power_001(2, 3, m)
+      api.goo_collect()
+      assert.equal(small(cube), 8)
+      assert.equal(memory().readUInt32LE(inverse), width + 1)
+      assert.equal(memory()[inverse + 3 + width], 128)
+      assert.equal(memory()[inverse + 4 + width], 0)
+      assert.equal(memory().subarray(inverse + 4, inverse + 3 + width).every(x => x === 0), true)
+      assert.equal(saved.length, 8)
+      for (const p of saved) {
+        assert.equal(small(p), 4)
+        api.goo_release(p)
+      }
+      api.goo_release(inverse)
+      api.goo_release(cube)
+      api.goo_collect()
+      assert.throws(() => api.power_000(2, -1, 6), WebAssembly.RuntimeError)
+      assert.throws(() => api.power_000(1, 1, 0), WebAssembly.RuntimeError)
+      api.goo_reset()
+      assert.equal(api.goo_live(), 0)
+      "#,
+    );
+  }
+}

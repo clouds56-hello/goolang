@@ -152,20 +152,21 @@ fn search_codes_keep_the_method_representation_and_tuple_width() {
   }
 }
 
+const KINDS: [Kind; 8] = [
+  Kind::I32,
+  Kind::Int,
+  Kind::Float,
+  Kind::Complex,
+  Kind::Bool,
+  Kind::Str,
+  Kind::Bytes,
+  Kind::NoneType,
+];
+
 #[test]
 fn divmod_accepts_only_real_operands_and_round_trips_the_signature() {
-  let kinds = [
-    Kind::I32,
-    Kind::Int,
-    Kind::Float,
-    Kind::Complex,
-    Kind::Bool,
-    Kind::Str,
-    Kind::Bytes,
-    Kind::NoneType,
-  ];
-  for lhs in kinds {
-    for rhs in kinds {
+  for lhs in KINDS {
+    for rhs in KINDS {
       let op = Divmod::new(lhs, rhs);
       let a = lhs.default_value();
       let b = match rhs {
@@ -227,5 +228,81 @@ fn divmod_widens_before_dividing_and_preserves_zero_signs() {
   }
   for zero in [S::I32(0), int(0), S::float(0.0), S::float(-0.0)] {
     assert_eq!(S::float(1.0).divmod(zero), Err(ZERO));
+  }
+}
+
+#[test]
+fn modular_power_checks_all_three_operand_kinds_before_conversion() {
+  for a in KINDS {
+    for b in KINDS {
+      for c in KINDS {
+        let valid = a.integer() && b.integer() && c.integer();
+        let op = ModularPower::new(a, b, c);
+        assert_eq!(op.is_some(), valid);
+        let code = u32::from_le_bytes([a as u8, b as u8, c as u8, 9]);
+        assert_eq!(ModularPower::from_code(code), op);
+        assert!(Divmod::from_code(code).is_none());
+        assert!(Primitive::decode(code).is_none());
+        let modulus = match c {
+          Kind::I32 => S::I32(-7),
+          Kind::Int => int(-7),
+          _ => c.default_value(),
+        };
+        let result = a.default_value().modular_power(b.default_value(), modulus);
+        if let Some(sig) = op {
+          assert_eq!(sig.encode(), code);
+          assert_eq!(result, Ok(int(-6)));
+        } else {
+          assert!(result.is_err());
+        }
+      }
+    }
+  }
+  for fields in [[0, 0, 0, 8], [0, 0, 255, 9], [0, 255, 0, 9], [255, 0, 0, 9]] {
+    assert!(ModularPower::from_code(u32::from_le_bytes(fields)).is_none());
+  }
+}
+
+#[test]
+fn modular_power_agrees_with_small_signed_residue_classes() {
+  use num_integer::Integer;
+  for base in -10_i64..=10 {
+    for m in -12_i64..=12 {
+      if m == 0 {
+        assert!(int(base).modular_power(int(0), int(m)).is_err());
+        continue;
+      }
+      let inverse = (0..m.abs()).find(|v| (base * v - 1) % m == 0);
+      for e in -8_i64..=9 {
+        let result = int(base).modular_power(int(e), int(m));
+        let factor = if e < 0 { inverse } else { Some(base) };
+        let Some(factor) = factor else {
+          assert!(result.is_err());
+          continue;
+        };
+        let power = factor.pow(e.unsigned_abs() as u32);
+        assert_eq!(result, Ok(int(power.mod_floor(&m))), "{base}, {e}, {m}");
+      }
+    }
+  }
+}
+
+#[test]
+fn modular_power_handles_signed_widths_and_large_magnitudes() {
+  let large = BigInt::from(1) << 32768_usize;
+  let huge = S::Int(&large + 1);
+  assert_eq!(int(7).modular_power(int(3), huge.clone()), Ok(int(343)));
+  assert_eq!(S::Int(large).modular_power(int(2), huge), Ok(int(1)));
+  assert_eq!(
+    S::I32(i32::MIN).modular_power(S::I32(i32::MIN), S::I32(-i32::MAX)),
+    Ok(int(-2147483646))
+  );
+  for sign in [-1, 1] {
+    let exponent = S::Int(BigInt::from(sign) << 4096_usize);
+    assert_eq!(int(0).modular_power(exponent.clone(), int(-1)), Ok(int(0)));
+    assert_eq!(
+      int(2).modular_power(exponent, int(97)),
+      Ok(int(if sign == 1 { 61 } else { 35 }))
+    );
   }
 }

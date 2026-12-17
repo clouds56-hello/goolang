@@ -164,6 +164,40 @@ impl Kind {
   }
 }
 
+/// Operand representations for the three-argument form of pow.
+#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModularPower {
+  pub base: Kind,
+  pub exponent: Kind,
+  pub modulus: Kind,
+}
+
+impl ModularPower {
+  pub fn new(base: Kind, exponent: Kind, modulus: Kind) -> Option<Self> {
+    (base.integer() && exponent.integer() && modulus.integer()).then_some(Self {
+      base,
+      exponent,
+      modulus,
+    })
+  }
+
+  pub fn encode(self) -> u32 {
+    u32::from_le_bytes([self.base as u8, self.exponent as u8, self.modulus as u8, 9])
+  }
+
+  pub fn from_code(word: u32) -> Option<Self> {
+    let [base, exponent, modulus, 9] = word.to_le_bytes() else {
+      return None;
+    };
+    Self::new(
+      Kind::decode(base)?,
+      Kind::decode(exponent)?,
+      Kind::decode(modulus)?,
+    )
+  }
+}
+
 /// The two components have the same type. Preserve both input kinds
 /// so Wasm can use i32 operands directly without allocating boxes.
 #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]

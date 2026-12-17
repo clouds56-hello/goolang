@@ -349,3 +349,37 @@ fn associated_names_and_dependency_functions_have_distinct_identities() {
   );
   both(root, "app", "1 12 23\n");
 }
+
+#[test]
+fn exported_arithmetic_names_leave_dependency_builtins_intact() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "math/Goo.toml", "[package]\nname = 'math'");
+  write(
+    root,
+    "math/src/cycle.goo",
+    r#"
+    pub fn cycle(n: int) -> (int, int) {
+      divmod(n * pow(5, -1, 13), 13)
+    }
+    "#,
+  );
+  write(
+    root,
+    "app/Goo.toml",
+    "[package]\nname = 'app'\n[dependencies]\nmath = {path = '../math'}",
+  );
+  write(
+    root,
+    "app/src/main.goo",
+    r#"
+    use math::cycle;
+    fn main() {
+      println(cycle(9), pow(1, 2, 3), divmod("ab", 2));
+    }
+    pub fn pow(a: i32, b: i32, c: i32) -> i32 { a + b + c }
+    pub fn divmod(a: str, b: i32) -> str { a * b }
+    "#,
+  );
+  both(root, "app", "(5, 7) 6 abab\n");
+}

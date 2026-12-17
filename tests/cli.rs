@@ -131,6 +131,11 @@ fn bundled_programs() {
   );
   both(
     &root,
+    "rotation.goo",
+    "slot 0 at stop 0\nslot 1 at stop 8\nslot 5 at stop 1\nslot 12 at stop 5\n",
+  );
+  both(
+    &root,
     "routes.goo",
     "home\nuser 梅\nnotes.md in root\nbuild.md in docs / howto\nno route\n",
   );
@@ -415,6 +420,7 @@ fn library_and_rfc_tests() {
     ("primitives.goo", 2),
     ("records.goo", 3),
     ("roster.goo", 2),
+    ("rotation.goo", 2),
     ("routes.goo", 2),
     ("sampling.goo", 3),
     ("sensor.goo", 2),
@@ -477,6 +483,7 @@ fn readme_and_language_guide_examples() {
     "80\n0\n0\n",
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n",
     "4000000000 1267650600228229401496703205376\n-2 -3.5 -3 2\n3.0 4.0 (3-4j) 5.0\n",
+    "1\n8 1\n-5\n",
     "-1 23 59\n(-3, 2) (-3, -2)\n(3.0, 1.5)\n",
     "3602879701896397 36028797018963968\ntrue false\n(-15, 4) 7 1\n",
     "0x1.999999999999ap-4 true\n0.125 -0x0.0p+0\n",

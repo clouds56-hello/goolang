@@ -38,6 +38,27 @@ An ordinary integer literal defaults to `i32` when it fits. Larger literals infe
 
 The [scalar expansion limit](targets.md#resource-behavior) is 16 MiB per arithmetic result, counted buffer or repetition. For example, `1n << 134217728` fails because it needs one more bit. The count itself can be large when the result is small.
 
+### Modular powers
+
+Use `pow(base, exponent, modulus)` to compute a remainder without constructing the whole power. For example, the last three digits of `7 ** 1000000000` are `001`. A negative exponent uses the modular inverse. The inverse of 5 modulo 13 is 8 because `5 * 8 % 13 == 1`.
+
+```rust
+fn main() {
+  println(pow(7, 1000000000, 1000));
+  let inverse = 5.pow(-1, 13);
+  println(inverse, 5 * inverse % 13);
+  println(2 |> pow(4, -7));
+}
+```
+
+```text
+1
+8 1
+-5
+```
+
+All three inputs are integers and the result is `int`. The modulus must be nonzero. A nonzero result has the sign of the modulus. For negative exponents, the base and modulus must have no common factor greater than one. For example, `pow(2, -1, 6)` fails. With modulus `1` or `-1`, every result is zero. See the [turntable example](../examples/rotation.goo) for a use of inverses in cyclic schedules.
+
 ### Quotient and remainder
 
 Use `divmod(a, b)` when you need both the floor quotient and the remainder. For example, one minute before midnight on day zero belongs to the previous day.

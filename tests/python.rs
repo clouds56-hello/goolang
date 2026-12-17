@@ -1422,3 +1422,41 @@ for fn, a, b, error in [
 "#,
   );
 }
+
+#[test]
+fn modular_powers_match_python_and_check_the_reduced_integer() {
+  check_import(
+    include_str!("fixtures/modular_powers.goo"),
+    r#"
+import itertools
+for kinds in itertools.product((0, 1), repeat=3):
+  func = getattr(m, "power_" + "".join(map(str, kinds)))
+  for a, b, c in itertools.product([-9, -1, 0, 2, 7], [-7, -1, 0, 2, 9], range(-9, 10)):
+    try:
+      expected = pow(a, b, c)
+    except ValueError:
+      try:
+        func(a, b, c)
+        raise AssertionError((kinds, a, b, c))
+      except ValueError:
+        continue
+    answer = func(a, b, c)
+    assert type(answer) is int and answer == expected, (kinds, a, b, c)
+huge = 1 << 4096
+for d in [huge, huge + 1, 1 - huge, -huge]:
+  if d % 3:
+    assert m.power_111(3, -657, d) == pow(3, -657, d)
+  assert m.power_110(-d, huge - 1, -97) == pow(-d, huge - 1, -97)
+edge = 1 << (8 * 16 * 1024 * 1024)
+assert m.power_001(2, 3, edge + 1) == 8
+assert m.power_001(-1, 1, edge) == edge - 1
+assert m.power_001(2, 3, -edge - 1) == 7 - edge
+for a, b, c in [(-1, 1, edge + 1), (2, 0, -edge - 1)]:
+  try:
+    m.power_001(a, b, c)
+    raise AssertionError("expected the result size limit")
+  except OverflowError:
+    pass
+"#,
+  );
+}

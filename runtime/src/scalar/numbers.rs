@@ -86,6 +86,52 @@ pub(super) fn integer(a: BigInt, op: Op, b: BigInt) -> Result<S> {
   }))
 }
 
+fn modular_power(mut base: BigInt, exponent: BigInt, modulus: BigInt) -> Result<BigInt> {
+  if modulus.is_zero() {
+    return Err("pow modulus cannot be zero");
+  }
+  if modulus.bits() == 1 {
+    return Ok(BigInt::ZERO);
+  }
+  if exponent.is_zero() {
+    return Ok(BigInt::from(1).mod_floor(&modulus));
+  }
+  if exponent.is_negative() {
+    base = base
+      .modinv(&modulus)
+      .ok_or("base is not invertible for the given modulus")?;
+  } else {
+    base %= &modulus;
+  }
+  // Prefer a small signed representative, especially for -1 modulo a large number.
+  if base.bits() + 1 >= modulus.bits() {
+    let other = if base.sign() == modulus.sign() {
+      &base - &modulus
+    } else {
+      &base + &modulus
+    };
+    if other.magnitude() < base.magnitude() {
+      base = other;
+    }
+  }
+  if base.bits() <= 1 {
+    if !base.is_zero() && exponent.is_even() {
+      base = BigInt::from(1);
+    }
+    return Ok(base.mod_floor(&modulus));
+  }
+  // Read the magnitude even for a negative exponent. The high bit is already
+  // represented by the initial base. Reduce after each square and product.
+  let mut value = base.clone();
+  for bit in (0..exponent.bits() - 1).rev() {
+    value = (&value * &value) % &modulus;
+    if exponent.magnitude().bit(bit) {
+      value = (value * &base) % &modulus;
+    }
+  }
+  Ok(value.mod_floor(&modulus))
+}
+
 // Recover the quotient from the unadjusted remainder. The rounded
 // result of 1.0 / 0.1 is 10.0, but its floor quotient is 9.0.
 fn float_divmod(a: f64, b: f64) -> Result<(f64, f64)> {
@@ -150,6 +196,16 @@ pub(super) fn complex((a, b): (f64, f64), op: Op, (c, d): (f64, f64)) -> Result<
 }
 
 impl S {
+  pub fn modular_power(self, exponent: Self, modulus: Self) -> Result<Self> {
+    super::ModularPower::new(self.kind(), exponent.kind(), modulus.kind())
+      .ok_or("three-argument pow requires integers")?;
+    let result = modular_power(self.into_int()?, exponent.into_int()?, modulus.into_int()?)?;
+    if result.bits() > MAX_BITS {
+      return Err(TOO_LARGE);
+    }
+    Ok(S::Int(result))
+  }
+
   pub fn divmod(self, other: Self) -> Result<(Self, Self)> {
     let op = super::Divmod::new(self.kind(), other.kind()).ok_or("divmod requires real numbers")?;
     if op.component() == super::Kind::Float {

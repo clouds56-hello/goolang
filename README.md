@@ -86,6 +86,7 @@ Each package has a `Goo.toml` and a `src/` directory. Every member belongs to on
 | [Records](examples/records.goo) | `goo run examples/records.goo` | Split a binary packet and clean its UTF-8 labels |
 | [Palette](examples/palette.goo) | `goo run examples/palette.goo` | Decode [hex colors](docs/primitives.md#hexadecimal-bytes), invert RGB channels and print groups of three bytes |
 | [Stamps](examples/stamps.goo) | `goo run examples/stamps.goo` | Save a [method as a callback](docs/language.md#saving-a-method) to mark two batches of binary data |
+| [Rotation](examples/rotation.goo) | `goo run examples/rotation.goo` | Use a [modular inverse](docs/primitives.md#modular-powers) to find when a turntable reaches a slot |
 | [Minutes](examples/minutes.goo) | `goo run examples/minutes.goo` | Use [`divmod`](docs/primitives.md#quotient-and-remainder) to split signed minute offsets into days and clock times |
 | [Sampling](examples/sampling.goo) | `goo run examples/sampling.goo` | Use an [exact ratio](docs/primitives.md#exact-ratios-and-numeric-fields) to check whether a time falls on a frame boundary |
 | [Modes](examples/modes.goo) | `goo run examples/modes.goo` | Read [octal numbers](docs/primitives.md#integer-bases) and show the permission bits as symbols and binary digits |

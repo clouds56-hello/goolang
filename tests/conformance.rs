@@ -726,3 +726,6 @@ mod loop_labels;
 
 #[path = "conformance/divmod.rs"]
 mod divmod;
+
+#[path = "conformance/modular_powers.rs"]
+mod modular_powers;
