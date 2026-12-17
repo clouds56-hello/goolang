@@ -94,7 +94,6 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       body: b.code,
     });
   }
-  let declared = functions.len();
   functions.extend(generated.finish(env)?);
   let program = Program {
     functions,
@@ -105,7 +104,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       .map(|&name| (name.to_owned(), env.constants[name].clone()))
       .collect(),
   };
-  Ok(crate::link::link(program, declared))
+  Ok(crate::link::link(program, env))
 }
 
 #[derive(Clone, Debug)]

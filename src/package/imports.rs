@@ -73,6 +73,9 @@ pub(crate) struct Scopes {
   files: Vec<File>,
   modules: Vec<BTreeMap<String, usize>>,
   builtins: BTreeSet<String>,
+  // Qualified declaration keys with a shorter spelling available to
+  // the linker. Resolution always uses the original key.
+  pub(crate) short_names: BTreeMap<String, String>,
 }
 
 impl Scopes {
@@ -444,7 +447,11 @@ impl Scopes {
           let key = if unique == Some(&index) {
             format!("{prefix}{name}")
           } else {
-            format!("{prefix}{}::{name}", file.path)
+            let key = format!("{prefix}{}::{name}", file.path);
+            self
+              .short_names
+              .insert(key.clone(), format!("{prefix}{name}"));
+            key
           };
           file.declarations.get_mut(name).unwrap().key = key;
         }

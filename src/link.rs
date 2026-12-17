@@ -1,8 +1,12 @@
 //! Assemble just the package functions reachable from entry points and the
 //! public interface. Semantic checking has already visited every item.
 
-use crate::ir::{Inst, Op, Program};
+use crate::{
+  ir::{Inst, Op, Program},
+  resolve::Environment,
+};
 mod locals;
+mod names;
 mod rows;
 mod tail;
 
@@ -28,7 +32,8 @@ fn targets(code: &mut [Inst], visit: &mut impl FnMut(&mut usize)) {
   });
 }
 
-pub(crate) fn link(mut program: Program, declared: usize) -> Program {
+pub(crate) fn link(mut program: Program, env: &Environment<'_>) -> Program {
+  let declared = env.functions.len();
   // Traverse from the roots in signature order. A shared helper might
   // first have been requested while checking a dead declaration.
   let mut live = vec![false; program.functions.len()];
@@ -38,6 +43,15 @@ pub(crate) fn link(mut program: Program, declared: usize) -> Program {
       live[id] = true;
       order.push(id);
     }
+  }
+  if let Some(main) = program.entry
+    && !program.functions[main].public
+    && program.functions[main].name != "main"
+  {
+    // A sibling type or constant named main cannot change the order
+    // in which the entry point and public functions request helpers.
+    program.functions[main].name = "main".into();
+    order.sort_by_key(|&id| &program.functions[id].name);
   }
   let mut next = 0;
   while let Some(&id) = order.get(next) {
@@ -54,10 +68,10 @@ pub(crate) fn link(mut program: Program, declared: usize) -> Program {
   // in order of discovery. Only linked IDs belong in their debug names.
   let mut ids = vec![0; live.len()];
   let mut functions = Vec::with_capacity(order.len());
+  let source = names::declarations(&mut program, env, &live);
   let mut slots: Vec<_> = program.functions.into_iter().map(Some).collect();
-  let source = (0..declared).filter(|&id| live[id]);
   let generated = order.into_iter().filter(|&id| id >= declared);
-  for id in source.chain(generated) {
+  for id in source.into_iter().chain(generated) {
     let mut function = slots[id].take().unwrap();
     ids[id] = functions.len();
     if id >= declared {

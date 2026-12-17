@@ -848,6 +848,77 @@ fn a_sibling_method_cannot_remove_context_from_an_imported_call() {
 }
 
 #[test]
+fn only_reachable_namesakes_can_qualify_private_function_labels() {
+  let mut pkg = Package::single(
+    r#"
+    use scores::{Card, points};
+    pub fn start() -> i32 { points(20) }
+    fn total() -> i32 { points(Card { value: 1 }.next()) + start() }
+    fn main() { println(total()); }
+    #[test] fn count() { assert(total() == 24); }
+    "#,
+  );
+  pkg.sources.push(Source {
+    path: "scores.goo".into(),
+    text: r#"
+      struct Card { value: i32 }
+      impl Card { fn next(self) -> i32 { self.value + 1 } }
+      multi fn points(n: i32) -> i32 { n + 1 }
+      multi fn points(n: str) -> i32 { n.len() }
+    "#
+    .into(),
+  });
+  let baseline = artifacts(&pkg, &["count"]);
+  pkg.sources.push(Source {
+    path: "notes.goo".into(),
+    text: r#"
+      fn points(n: bool) -> i32 { if n { 1 } else { 0 } }
+      fn total() -> i32 { 0 }
+      fn start() -> str { "open" }
+      struct Card {}
+      impl Card { fn next(self) {} }
+      const main: i32 = 1;
+    "#
+    .into(),
+  });
+  for _ in 0..pkg.sources.len() {
+    pkg.sources.rotate_left(1);
+    for (i, bytes) in artifacts(&pkg, &["count"]).iter().enumerate() {
+      assert!(bytes == &baseline[i], "artifact {i}");
+    }
+  }
+
+  let mut both = Package::single(
+    r#"
+    fn main() { println(scores::points(1), scores::points("a"), notes::points(true)); }
+    "#,
+  );
+  both.sources.extend(
+    pkg
+      .sources
+      .into_iter()
+      .filter(|s| s.path != std::path::Path::new("main.goo")),
+  );
+  let p = both.check().unwrap();
+  let labels: Vec<_> = p.functions.iter().map(|f| f.name.as_str()).collect();
+  assert_eq!(
+    labels,
+    ["main", "notes::points", "scores::points", "scores::points"]
+  );
+}
+
+#[test]
+fn linking_a_filtered_test_keeps_its_qualified_name() {
+  let mut pkg = Package::single("#[test] fn scoring() {}");
+  pkg.sources.push(Source {
+    path: "other.goo".into(),
+    text: "#[test] fn scoring() {}".into(),
+  });
+  let filtered = pkg.test_suite("other::scoring").unwrap();
+  assert_eq!(filtered.names().collect::<Vec<_>>(), ["other::scoring"]);
+}
+
+#[test]
 fn unreachable_declarations_cannot_renumber_live_helpers() {
   let mut pkg = Package::single(
     "
