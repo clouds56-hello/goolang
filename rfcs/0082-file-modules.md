@@ -55,6 +55,8 @@ A file move can change its module path. Update the references and imports at the
 
 ## Compatibility
 
+[RFC 0103](0103-named-reexports.md) adds an explicit exception for `pub use`. A public re-export introduces a file member that points to the original public declaration. Ordinary imports remain local.
+
 [RFC 0095](0095-nominal-type-order.md) corrects the union tag order for types with file-qualified names. Hosts using these tags should check `goo ir` when rebuilding.
 
 This supersedes the shared-scope rules of [RFC 0001](0001-package-compilation.md) and the package-wide imports of [RFC 0020](0020-local-dependencies.md). Previously implicit cross-file references need an explicit path or import. Package selection, dependency visibility, code generation and the order of evaluation are unchanged.

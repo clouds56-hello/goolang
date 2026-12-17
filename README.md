@@ -124,6 +124,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Mailroom](examples/mailroom.goo) | `goo run examples/mailroom.goo` | [Start one tray per room](docs/language.md#building-a-dictionary-from-keys) and deliver letters in route order |
 | [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count names in a dictionary and find missing names with a set |
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
+| [Trail planner](examples/trail/src/main.goo) | `goo run examples/trail` | [Re-export a route and its timings](docs/language.md#public-re-exports) and compare walking time with a trip including breaks |
 | [Festival schedule](examples/festival) | `goo run examples/festival` | [Name a file](docs/language.md#file-aliases) to call `river::lineup()` and `patio::lineup()` side by side |
 | [Judging panel](examples/panel) | `goo run examples/panel` | Give a list a local scoring rule while `sum(self)` still calls the card’s method |
 | [Parity](examples/parity) | `goo run examples/parity/src/math` | Cross-file recursion and forward constants |

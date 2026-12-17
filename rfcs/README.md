@@ -121,4 +121,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0100](0100-iterable-join.md) | Joining text and binary iterables | Implemented |
 | [0101](0101-binary-result-context.md) | Byte-array context for binary transformations | Implemented |
 | [0102](0102-shared-parameter-types.md) | Shared parameter types in overloaded calls | Implemented |
-| [0103](0103-named-reexports.md) | Explicit public re-exports | Proposed |
+| [0103](0103-named-reexports.md) | Explicit public re-exports | Implemented |

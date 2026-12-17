@@ -78,6 +78,8 @@ Source inclusion would let dependencies capture unrelated names from the importi
 
 ## Compatibility
 
+[RFC 0103](0103-named-reexports.md) adds `pub use` for selected public names. A consumer can import those names through its direct dependency. Other declarations in the transitive dependency stay out of scope.
+
 Existing manifests, package roots and loose files need no changes. `use` and `as` are contextual in import declarations. An existing function or binding with either spelling retains its meaning. Both targets continue to emit one artifact each.
 
 ## Verification

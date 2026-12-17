@@ -9,6 +9,8 @@ use std::collections::VecDeque;
 pub(super) struct Graph {
   pub units: Vec<Unit>,
   pub sources: Vec<(usize, Source)>,
+  /// Direct and transitive dependencies before their dependents, excluding the root.
+  pub dependency_order: Vec<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -73,13 +75,14 @@ impl Graph {
         graph.units[id].edges.insert(name, target);
       }
     }
-    graph.reject_cycles()?;
+    graph.dependency_order = graph.order_dependencies()?;
     Ok(graph)
   }
 
   // Keep the active chain separate from completed nodes. Sharing a node
   // across siblings is legal. A back edge to the active chain is a cycle.
-  fn reject_cycles(&self) -> Result<(), String> {
+  fn order_dependencies(&self) -> Result<Vec<usize>, String> {
+    let mut order = Vec::new();
     let mut done = vec![false; self.units.len()];
     let mut active = vec![None; self.units.len()];
     active[0] = Some(0);
@@ -104,9 +107,12 @@ impl Graph {
       } else {
         done[*id] = true;
         active[*id] = None;
+        if *id != 0 {
+          order.push(*id);
+        }
         stack.pop();
       }
     }
-    Ok(())
+    Ok(order)
   }
 }

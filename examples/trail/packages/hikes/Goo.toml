@@ -1,0 +1,6 @@
+[package]
+name = "hikes"
+version = "0.1.0"
+
+[dependencies]
+maps = { path = "../tracks" }

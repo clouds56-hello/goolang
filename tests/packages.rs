@@ -3,6 +3,9 @@ use goolang::Package;
 use std::{fs, path::Path};
 use tempfile::tempdir;
 
+#[path = "packages/reexports.rs"]
+mod reexports;
+
 fn write(root: &Path, file: &str, text: &str) {
   let path = root.join(file);
   fs::create_dir_all(path.parent().unwrap()).unwrap();

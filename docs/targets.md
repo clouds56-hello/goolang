@@ -17,6 +17,8 @@ Supply every parameter in declaration order from the host. [Named arguments and 
 
 A unique public name keeps its source spelling. If two [file modules](language.md#packages-and-names) both export `score`, use the qualified names. For example, access `east::score` as `exports["east::score"]` in a Wasm host or `getattr(module, "east::score")` in Python. The same rule applies to public constants.
 
+A [`pub use` declaration](language.md#public-re-exports) adds a path for Goolang callers. The host still sees the original exports of the root package. To expose a dependency function or give a function an additional host name, declare a public wrapper in the root package.
+
 The [numbers package](../examples/numbers/src/lib.goo) exports `gcd`, `is_prime`, `describe` and `SMALLEST_PRIME`. Its implementation can be shared by a JavaScript host and a CPython host. Run these commands from the repository root with CPython 3.14.
 
 ```sh

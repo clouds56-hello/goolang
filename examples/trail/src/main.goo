@@ -1,0 +1,24 @@
+use hikes::guide::{Route, duration};
+use mod hikes::guide;
+
+fn main() {
+  let walk = Route { name: "Cedar Lake", legs: [22, 35, 28] };
+  let departure = 9 * 60 + 15;
+  println(walk.name);
+  println("Walking", duration(walk), "min");
+  println("With a break", guide::duration(walk), "min");
+  {
+    use hikes::guide::arrival;
+    println("Leave 09:15, arrive", walk.arrival(departure));
+    println("With a longer break", walk.arrival(departure, rest: 25));
+  }
+}
+
+#[test]
+fn a_qualified_call_adds_the_stop_once() {
+  let walk = Route { name: "Lake", legs: [12, 15] };
+  assert(duration(walk) == walk.duration());
+  assert(duration(walk) == 27);
+  assert(guide::duration(walk) == 37);
+  assert(guide::duration(walk, rest: 20) == 47);
+}

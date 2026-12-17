@@ -2395,3 +2395,87 @@ fn shared_parameters_keep_typed_matches_and_union_injection_in_place() {
     assert!(file == &independent[i], "artifact {i}");
   }
 }
+
+#[test]
+fn reexports_preserve_application_and_test_artifacts_across_file_orders() {
+  let program = "
+    fn main() { println(price()); }
+    fn price() -> i32 {
+      let x: Entry<i32> = Entry { value: START };
+      let saved: Number = x;
+      let step: (i32) => i32 = plus;
+      let total = sum(saved) + x.sum() + prices::sum(x);
+      let extra = [START].map(step)[0];
+      total + extra + prices::sum(saved, fee: 4)
+    }
+    const START: i32 = OFFSET + 1;
+    #[test] fn forwarding() { assert(price() == 22); }
+    use prices::{Entry, Number, plus, sum, OFFSET};
+  ";
+  let definitions = [
+    "pub struct Boxed<T> { value: T }",
+    "pub type Amount = Boxed<i32>;",
+    "pub const BASE: i32 = 2;",
+    "pub fn increment(n: i32) -> i32 { n + 1 }",
+    "pub fn delivery(x: Amount, fee: i32 = BASE) -> i32 { x.value + fee }",
+  ];
+  let direct = "source::{Boxed as Entry, Amount as Number, increment as plus,
+    delivery as sum, BASE as OFFSET}";
+  let build = |forward: bool, reverse: bool| {
+    let mut sources = definitions;
+    if reverse {
+      sources.reverse();
+    }
+    let (main, owner) = if forward {
+      (program.to_string(), "prices::Entry")
+    } else {
+      (
+        program
+          .replace("prices::{Entry, Number, plus, sum, OFFSET}", direct)
+          .replace("prices::sum", "source::delivery"),
+        "source::Boxed",
+      )
+    };
+    let mut pkg = Package::single(main);
+    let mut add = |name: &str, text: String| {
+      pkg.sources.push(Source {
+        path: name.into(),
+        text,
+      });
+    };
+    add("source.goo", sources.join("\n"));
+    add(
+      "methods.goo",
+      format!("impl<T> {owner}<T> {{ fn sum(self) -> T {{ self.value }} }}"),
+    );
+    if forward {
+      add("middle.goo", format!("pub use {direct};"));
+      let mut groups = [
+        "pub use middle::{sum, plus};",
+        "pub use middle::{Number, OFFSET, Entry};",
+      ];
+      if reverse {
+        groups.reverse();
+      }
+      add("prices.goo", groups.join("\n"));
+      // These aliases are only source paths. Sharing names with other
+      // public declarations here cannot change their host spelling.
+      add(
+        "again.goo",
+        "pub use source::{Boxed, BASE, delivery};".into(),
+      );
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false, false), &["forwarding"]);
+  for reverse in [false, true] {
+    let mut pkg = build(true, reverse);
+    for _ in 0..pkg.sources.len() {
+      pkg.sources.rotate_left(1);
+      let actual = artifacts(&pkg, &["forwarding"]);
+      for (i, (a, b)) in expected.iter().zip(actual).enumerate() {
+        assert!(*a == b, "changed artifact {i}, reverse {reverse}");
+      }
+    }
+  }
+}

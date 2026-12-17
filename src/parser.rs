@@ -14,21 +14,32 @@ pub fn parse(source: &str) -> Result<Module> {
 }
 
 // Only type declarations can own members through a qualified type path.
-// An import may shadow a file locally, but never adds a type to its module.
+// An ordinary import only shadows a file locally.
 pub(crate) struct SourceTokens<'s> {
   tokens: Vec<Spanned<Token<'s>>>,
   pub types: BTreeSet<String>,
+  pub has_reexports: bool,
 }
 
 impl<'s> SourceTokens<'s> {
   pub fn new(source: &'s str, file: usize) -> Result<Self> {
     let tokens = lex(source, file)?;
-    let types = tokens
-      .windows(2)
-      .filter(|pair| matches!(pair[0].value.text(), "type" | "enum" | "struct"))
-      .map(|pair| pair[1].value.text().to_owned())
-      .collect();
-    Ok(Self { tokens, types })
+    let mut types = BTreeSet::new();
+    let mut has_reexports = false;
+    for pair in tokens.windows(2) {
+      match pair[0].value.text() {
+        "type" | "enum" | "struct" => {
+          types.insert(pair[1].value.text().to_owned());
+        }
+        "pub" if pair[1].value.text() == "use" => has_reexports = true,
+        _ => (),
+      }
+    }
+    Ok(Self {
+      tokens,
+      types,
+      has_reexports,
+    })
   }
 }
 
@@ -51,8 +62,11 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
   parser.collect_imports();
   let mut module = Module::default();
   while !parser.eof() {
-    if parser.eat("use") {
-      parser.imports(&mut module.imports)?;
+    if parser.starts_reexport() {
+      parser.pos += 2;
+      parser.imports(&mut module.imports, true)?;
+    } else if parser.eat("use") {
+      parser.imports(&mut module.imports, false)?;
     } else if parser.eat("impl") {
       parser.implementation(&mut module.items)?;
     } else {
@@ -843,9 +857,17 @@ impl<'s> Parser<'s> {
       if self.eof() {
         return Err(self.span().error("expected `}` to close the block"));
       }
+      if self.starts_reexport() {
+        return Err(
+          self
+            .span()
+            .error("a public re-export requires file scope")
+            .help("Move `pub use` to file scope or use a private `use` in this block."),
+        );
+      }
       if self.starts_import() {
         self.pos += 1;
-        self.imports(&mut imports)?;
+        self.imports(&mut imports, false)?;
         allow_collection = false;
         continue;
       }

@@ -68,7 +68,7 @@ Run the guide and its rejected call. Check both call forms with reordered and gr
 
 ## Open questions
 
-Importing a namespace as a whole and re-exporting selected names are independent choices.
+[RFC 0103](0103-named-reexports.md) adds re-exports of selected public names at file scope. A block import always stays local.
 
 ## Decision and evidence
 

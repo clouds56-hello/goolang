@@ -67,7 +67,7 @@ Run the guide and rejected calls. Check aliases in files, nested blocks, callbac
 
 ## Open questions
 
-Directory aliases and public re-exports would change what a file makes available and can be considered separately.
+[RFC 0103](0103-named-reexports.md) adds `pub use` for selected declarations. File aliases stay private to their enclosing scope. Directory aliases remain an open question.
 
 ## Decision and evidence
 

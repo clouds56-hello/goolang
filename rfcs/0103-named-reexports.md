@@ -1,6 +1,6 @@
 # RFC 0103 · Explicit public re-exports
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Local dependencies](0020-local-dependencies.md), [File modules](0082-file-modules.md), [Uniform calls](0083-uniform-calls.md), [Block imports](0086-block-imports.md), [Module aliases](0089-module-aliases.md), [Type identity](0095-nominal-type-order.md)
 
@@ -85,3 +85,9 @@ Should public overload groups be available to source callers even when a host ex
 ## Decision and evidence
 
 Proposed after reproducing the missing member error for an ordinary import. The same program using the original declarations directly prints the expected amounts on both targets.
+
+The [parser](../src/parser/imports.rs) records visibility for each selected name. The [binder](../src/package/imports/reexports.rs) consumes pending names iteratively in dependency order. The local spelling points to the original definition and retains its defining package. This keeps host exports, type identities and implementation permissions stable. During review, a forwarded enum and a deeper file sharing its name exposed an ambiguity in patterns. The [package reader](../src/package.rs) checks provisional type paths after binding and repeats parsing when a path actually selects a file.
+
+The [guide tests](../tests/support/guides.rs) run the example on both targets. [Package tests](../tests/packages/reexports.rs) exercise visibility, missing names, cycles, implementation permissions and diagnostics. [Module tests](../tests/cli/modules.rs) cover type paths and patterns. [Dependency tests](../tests/cli/dependencies.rs) check shared declarations and host boundaries. [Artifact tests](../tests/order.rs) compare forwarded and direct calls in every application and test format.
+
+Independent checks matched 23,600 binaries across 2,950 generated packages and diagnosed cycles of 65,536 names with a 1 MiB stack. The [trail planner](../examples/trail/src/main.goo) shows a route type and two operations exposed by one dependency through [its guide module](../examples/trail/packages/hikes/src/guide.goo).

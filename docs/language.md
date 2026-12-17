@@ -28,7 +28,7 @@ Each file has **its own module scope**. Its path under `src/` determines the mod
 - Use a path from the source root, including in nested files. Import several names with `use model::{Point, Label as Tag};`. Two files can use different aliases or define unrelated helpers with the same name.
 - A path also works for a type, a constructor, a constant or a callback. For example, `model::Point::new(3)` calls an associated function and `values.map(math::square)` passes a function value.
 - A visible type or imported name takes priority over a file of the same name in a member path. For example, if a local type `Record` and `src/Record.goo` coexist, `Record::new()` calls the type’s constructor. Write `package::Record::helper()` for the file’s function. This works at any depth. If `model.goo` declares `Cell` and `model/Cell.goo` also exists, `model::Cell::value()` selects the associated function. Use `package::model::Cell::value()` to call the file’s function.
-- Imports remain local. If `reports.goo` imports `math::square`, another file can import `math::square` directly. The name `reports::square` would require a declaration there.
+- A plain `use math::square;` stays local. To offer `reports::square` to other files, write [`pub use math::square;`](#public-re-exports) in `reports.goo`. The original `square` function must be public.
 
 The compiler collects all declarations across the package, resolves aliases and constants by dependency and checks every body against the complete set of signatures. Functions can be mutually recursive across files. A cycle of constants or plain aliases is an error. Here is the [two-file parity example](../rfcs/0001-package-compilation.md) written in a single file.
 
@@ -59,7 +59,7 @@ use mod stages::garden as patio;
 
 Now `river::lineup()` and `patio::lineup()` return the two schedules. Run `goo run examples/festival` to see them side by side. A file alias also works in a block and follows the same scope rules as other imports.
 
-- For a dependency file, write `use mod shop::model as stock;`. You can refer to public declarations as `stock::Row` or `stock::Row::new(1)`. Imports inside the file stay private.
+- For a dependency file, write `use mod shop::model as stock;`. You can refer to public declarations as `stock::Row` or `stock::Row::new(1)`. Ordinary imports inside the file stay private.
 - A file alias hides a local file of the same name. Use `package::stock::name` for a declaration in the local `src/stock.goo`. To select a file in a subdirectory, give that file its own import.
 - Start each `use` path at the source root or a direct dependency. For example, after importing `stages::garden as patio` with `use mod`, use `use stages::garden::lineup;` to import the function itself. See [RFC 0089](../rfcs/0089-module-aliases.md).
 
@@ -89,9 +89,9 @@ billing = { path = "packages/billing" }
 
 Write `use orders::sample_order as sample;` and `use billing::{Amount, Line, PACKING, subtotal};` in each file that needs those names. An import can come before or after its use. Use `as` to avoid a collision with another import, a local declaration or a built-in type.
 
-- A dependency import can name a particular module with `use orders::model::Line;`. If more than one file exports `Line`, include the module path. When a dependency and a local module share a name, `use billing::total;` looks in the dependency. Write `use package::billing::total;` for the local module.
+- A dependency import can name a particular module with `use orders::model::Line;`. If the name `Line` identifies different public declarations, include the module path. When a dependency and a local module share a name, `use billing::total;` looks in the dependency. Write `use package::billing::total;` for the local module.
 - After a dependency key, use the path inside that dependency’s `src/`. For example, `use orders::package::model::Line;` refers to `src/package/model.goo` in `orders`. If you name a dependency `package`, a matching explicit local path takes priority. A different key avoids that conflict.
-- The dependency key identifies the package in `use`. Its manifest may give the package a different name. Only direct dependencies are in scope. Imports remain private. Use a public type alias or function wrapper to expose a selected interface.
+- The dependency key identifies the package in `use`. Its manifest may give the package a different name. Only direct dependencies are in scope. A library can forward selected public names from its dependencies with `pub use`.
 - `pub` exposes functions, constants, structs, enums and aliases for import. A function keeps access to the private declarations of its own package. Ordinary local bindings may shadow imported names.
 - Paths that reach the same directory share a single package and the same nominal types. Separate directories have separate types even if their display names agree. Cyclic dependencies are errors.
 - The compiler checks the complete graph and links the code that the root needs. Only the root provides the entry point, host exports and selected tests. Each built artifact runs independently of the source tree.
@@ -107,6 +107,37 @@ The [invoice example](../examples/invoice/packages/billing/src/totals.goo) defin
 If you write `billing::totals::subtotal(lines)` in the client, the diagnostic suggests a file import and a shorter qualified call. This keeps the free function selected even if the receiver has a method with that name. A missing bare or dot call can receive a declaration import hint when there is one matching declaration.
 
 Try `goo run examples/invoice` to see two packages exchange shared data. Run `goo test examples/invoice` for the app or `goo test examples/invoice/packages/billing` for one library. The [local dependency guide](../rfcs/0020-local-dependencies.md) gives a smaller two-package program.
+
+### Public re-exports
+
+A file can offer public declarations from several modules under one path. In the [trail planner](../examples/trail/src/main.goo), the [guide module](../examples/trail/packages/hikes/src/guide.goo) brings a route type and two functions together.
+
+```text
+pub use maps::paths::Track as Route;
+pub use timing::{elapsed as duration, arrival};
+```
+
+The application depends on `hikes`. It can use the type and functions without a direct dependency on `maps`.
+
+```text
+use hikes::guide::{Route, duration};
+use mod hikes::guide;
+```
+
+Run `goo run examples/trail`. The walk has legs of 22, 35 and 28 minutes.
+
+| Call | Meaning | Minutes |
+| --- | --- | --- |
+| `duration(walk)` or `walk.duration()` | The [route method](../examples/trail/packages/tracks/src/paths.goo) adds walking time | 85 |
+| `guide::duration(walk)` | The [forwarded function](../examples/trail/packages/hikes/src/timing.goo) includes the default break | 95 |
+| `guide::duration(walk, rest: 25)` | The caller sets the break | 110 |
+
+To call `walk.arrival(departure)`, also import `use hikes::guide::arrival;` in that file or block. The qualified spelling `guide::arrival(walk, departure)` works with just the file alias.
+
+- Use `pub use` at file scope. Choose individual public names, optionally in a group. A normal `use` stays local, and a file alias cannot be re-exported.
+- A re-export gives a declaration another public path. The type keeps its identity, methods and defining package. Only that package can add an `impl` or access private methods.
+- Other files may forward the name again. Each chain must reach a declaration. Several paths to that same declaration count once for a short import such as `use hikes::Route;`.
+- A re-export adds no host symbol. For a new host entry point, write a public function in the root package. See [RFC 0103](../rfcs/0103-named-reexports.md).
 
 ## Source and values
 

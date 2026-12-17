@@ -1,0 +1,18 @@
+use maps::paths::Track;
+
+const BREAK: i32 = 10;
+
+pub fn elapsed(walk: Track, rest: i32 = BREAK) -> i32 {
+  walk.duration() + rest
+}
+
+pub fn arrival(walk: Track, departure: i32, rest: i32 = BREAK) -> str {
+  let minutes = (departure + elapsed(walk, rest)) % (24 * 60);
+  f"{minutes / 60:02}:{minutes % 60:02}"
+}
+
+#[test]
+fn a_late_start_can_cross_midnight() {
+  let walk = Track { name: "Lookout", legs: [15, 20] };
+  assert(arrival(walk, 23 * 60 + 25) == "00:10");
+}

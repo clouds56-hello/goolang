@@ -206,21 +206,37 @@ impl Package {
   }
 
   pub fn parse(&self) -> Result<Module, Diagnostic> {
-    let mut module = Module::default();
     let mut scopes = Scopes::discover(self)?;
-    let mut scanned = scopes.type_owners(self)?;
+    let scanned = scopes.type_owners(self)?;
+    let mut module = self.parse_files(&scopes, scanned)?;
+    scopes.bind(&self.graph, &module)?;
+    if module.imports.iter().any(|i| i.public) && scopes.confirm_type_owners() {
+      // The imports and item headers are unchanged. Only the resolved
+      // type versus file choice in expression and pattern paths can differ.
+      drop(module);
+      module = self.parse_files(&scopes, BTreeMap::new())?;
+    }
+    scopes.qualify(&mut module)?;
+    module.scopes = scopes;
+    Ok(module)
+  }
+
+  fn parse_files<'s>(
+    &'s self,
+    scopes: &Scopes,
+    mut scanned: BTreeMap<usize, parser::SourceTokens<'s>>,
+  ) -> Result<Module, Diagnostic> {
+    let mut module = Module::default();
     for (file, (_, source)) in self.inputs().enumerate() {
       let input = match scanned.remove(&file) {
         Some(input) => input,
         None => parser::SourceTokens::new(&source.text, file)?,
       };
-      let parsed = parser::parse_file(input, &scopes)?;
+      let parsed = parser::parse_file(input, scopes)?;
       module.items.extend(parsed.items);
       module.imports.extend(parsed.imports);
       module.block_imports.extend(parsed.block_imports);
     }
-    scopes.bind(&self.graph, &mut module)?;
-    module.scopes = scopes;
     Ok(module)
   }
 

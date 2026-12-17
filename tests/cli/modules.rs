@@ -1625,3 +1625,62 @@ fn shared_parameter_types_respect_method_priority_and_lexical_aliases() {
   );
   both(root, ".", "7 15\n7 12 17\nT5 9\n0 5\n7 9\n10\n");
 }
+
+#[test]
+fn reexported_types_own_members_and_patterns_ahead_of_files() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'paths'");
+  write(
+    root,
+    "src/source.goo",
+    r#"
+    pub enum Mode { Fresh, More(i32) }
+    pub struct Meter { n: i32 }
+    impl Meter {
+      pub fn new(x: i32) -> Self { Self { n: x + 1 } }
+    }
+    pub type Alias = Meter;
+    pub fn fee() -> i32 { 2 }
+    "#,
+  );
+  write(
+    root,
+    "src/second.goo",
+    "pub use source::{Mode, Meter, Alias, fee};",
+  );
+  write(
+    root,
+    "src/api.goo",
+    r#"
+    pub use second::{Mode as State, Meter as Row, Alias as Entry, fee as Calc};
+    "#,
+  );
+  write(
+    root,
+    "src/api/State.goo",
+    "fn Fresh() -> i32 { 14 }\nfn More() -> i32 { 15 }",
+  );
+  write(root, "src/api/Row.goo", "fn new(x: i32) -> i32 { 16 }");
+  write(root, "src/api/Entry.goo", "fn new(x: i32) -> i32 { 17 }");
+  write(root, "src/api/Calc.goo", "fn new(x: i32) -> i32 { 18 }");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn take(x: api::State) -> i32 {
+      match x {
+        api::State::Fresh => 0,
+        api::State::More(n) => n,
+      }
+    }
+    fn main() {
+      println(api::Row::new(1).n, api::Entry::new(2).n);
+      println(take(api::State::Fresh), take(api::State::More(5)));
+      println(package::api::Row::new(1), package::api::Entry::new(2), package::api::State::Fresh());
+      println(api::Calc::new(0), api::Calc());
+    }
+    "#,
+  );
+  both(root, ".", "2 3\n0 5\n16 17 14\n18 2\n");
+}

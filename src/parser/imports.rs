@@ -4,6 +4,10 @@
 use super::*;
 
 impl Parser<'_> {
+  pub(super) fn starts_reexport(&self) -> bool {
+    self.text() == "pub" && self.tokens[self.pos + 1].value.text() == "use"
+  }
+
   // Leave calls, paths and variable references named `use` alone.
   pub(super) fn starts_import(&self) -> bool {
     self.text() == "use" && valid_identifier(self.tokens[self.pos + 1].value.text())
@@ -19,7 +23,7 @@ impl Parser<'_> {
         self.pos += 1;
         let saved = self.pos;
         let mut imports = Vec::new();
-        if self.imports(&mut imports).is_ok() {
+        if self.imports(&mut imports, false).is_ok() {
           for import in imports {
             let head = if import.name.is_some() {
               PathHead::Item
@@ -107,9 +111,17 @@ impl Parser<'_> {
     Ok(())
   }
 
-  pub(super) fn imports(&mut self, imports: &mut Vec<Import>) -> Result<()> {
+  pub(super) fn imports(&mut self, imports: &mut Vec<Import>, public: bool) -> Result<()> {
     // A file called mod still permits an ordinary use mod::value.
     if self.text() == "mod" && valid_identifier(self.tokens[self.pos + 1].value.text()) {
+      if public {
+        return Err(
+          self
+            .span()
+            .error("a public re-export must name a declaration")
+            .help("Use `pub use path::{name, other};` to expose selected names."),
+        );
+      }
       self.pos += 1;
       let mut last = self.ident()?;
       let mut path = last.clone();
@@ -130,6 +142,7 @@ impl Parser<'_> {
       let local = if self.eat("as") { self.ident()? } else { last };
       self.expect(";")?;
       imports.push(Import {
+        public,
         dependency: path,
         name: None,
         local,
@@ -153,6 +166,7 @@ impl Parser<'_> {
         name.clone()
       };
       Ok(Import {
+        public,
         dependency: dependency.clone(),
         name: Some(name),
         local,
@@ -173,6 +187,29 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn public_imports_keep_individual_names_and_allow_a_file_called_mod() {
+    let source = r#"
+      pub use mod::{A as First, B,};
+      use data::C;
+      pub use data::use as value;
+      fn use() { use other::D; }
+    "#;
+    let parsed = parse(source).unwrap();
+    let [a, b, c, value] = parsed.imports.as_slice() else {
+      panic!("expected four imports");
+    };
+    let slice = |s: Span| &source[s.start..s.end];
+    assert!(a.public && b.public && value.public);
+    assert!(!c.public && !parsed.block_imports[0].imports[0].public);
+    assert_eq!(slice(a.dependency.span), "mod");
+    assert_eq!(slice(a.name.as_ref().unwrap().span), "A");
+    assert_eq!(slice(a.local.span), "First");
+    assert_eq!(slice(b.local.span), "B");
+    assert_eq!(slice(value.name.as_ref().unwrap().span), "use");
+    assert_eq!(slice(value.local.span), "value");
+  }
 
   #[test]
   fn module_aliases_keep_the_file_and_local_spans_separate() {

@@ -1,0 +1,11 @@
+pub struct Track { name: str, legs: [i32] }
+
+impl Track {
+  pub fn duration(self) -> i32 { self.legs.sum() }
+}
+
+#[test]
+fn add_each_leg_once() {
+  let walk = Track { name: "Creek", legs: [5, 8, 3] };
+  assert(walk.duration() == 16);
+}

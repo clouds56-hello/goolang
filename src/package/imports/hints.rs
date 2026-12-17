@@ -40,8 +40,9 @@ impl Scopes {
     } else {
       format!(" as {}", import.local.value)
     };
+    let visibility = if import.public { "pub " } else { "" };
     Some(format!(
-      "Import paths start at the package or a direct dependency. Use `use {path}::{member}{rename};`."
+      "Import paths start at the package or a direct dependency. Use `{visibility}use {path}::{member}{rename};`."
     ))
   }
 
@@ -106,7 +107,7 @@ impl Scopes {
         .0
         .values()
         .flatten()
-        .any(|binding| matches!(&binding.target, Target::Declaration(key) if accepts(key)))
+        .any(|binding| matches!(&binding.target, Target::Declaration(item) if accepts(&item.key)))
     {
       return error.help(format!(
         "The import of `{name}` is out of scope. Move it into an enclosing block or to file scope."
@@ -118,7 +119,8 @@ impl Scopes {
   fn import_path(&self, unit: usize, name: &str, accepts: &dyn Fn(&str) -> bool) -> Option<String> {
     let local = self.modules[unit].values().filter_map(|&index| {
       let file = &self.files[index];
-      accepts(&file.declarations.get(name)?.key).then(|| (index, file.path.clone()))
+      let key = &file.declarations.get(name)?.key;
+      accepts(key).then(|| (key, file.path.clone()))
     });
     let external = self
       .dependencies
@@ -128,14 +130,14 @@ impl Scopes {
       .flat_map(|(head, &target)| {
         self.exports(target, name).filter_map(move |(path, index)| {
           self.dependency(unit, head, Some(path))?;
-          accepts(&self.files[index].declarations[name].key)
-            .then(|| (index, format!("{head}::{path}")))
+          let key = &self.files[index].declarations[name].key;
+          accepts(key).then(|| (key, format!("{head}::{path}")))
         })
       });
-    // Multiple dependency keys can point to the same declaration.
+    // Several public paths or dependency keys can forward a single declaration.
     let mut candidates = local.chain(external);
-    let (index, path) = candidates.next()?;
-    candidates.all(|(other, _)| other == index).then_some(path)
+    let (key, path) = candidates.next()?;
+    candidates.all(|(other, _)| other == key).then_some(path)
   }
 
   fn exports<'a>(&'a self, unit: usize, name: &'a str) -> impl Iterator<Item = (&'a str, usize)> {
@@ -184,7 +186,8 @@ impl Scopes {
     } else {
       let mut exports = self.exports(target, member);
       let first = exports.next()?;
-      if exports.next().is_some() {
+      let key = &self.files[first.1].declarations[member].key;
+      if exports.any(|(_, i)| self.files[i].declarations[member].key != *key) {
         return None;
       }
       first

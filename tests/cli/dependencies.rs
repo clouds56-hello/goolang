@@ -256,16 +256,25 @@ fn linked_host_libraries_only_export_the_root_interface() {
     "root/src/api.goo",
     "
     use backend::{add_two as increase, OFFSET};
+    pub use backend::{add_two as adjust, OFFSET as SHIFT, unused as main};
     pub fn calculate(x: i32) -> i32 { increase(n: x) + INCREMENT }
     pub const INCREMENT: i32 = OFFSET + 1;
   ",
+  );
+  write(
+    root,
+    "root/src/export.goo",
+    "pub use api::{calculate as apply, INCREMENT as STEP};",
   );
   fails(root, &["run", "root"], "no main");
   success(root, &["build", "root", "--out-dir", "binary"]);
   let out = root.join("binary");
   for js in ["bun", "node"] {
-    let output = Command::new(js).current_dir(&out)
-      .args(["-e", r#"
+    let output = Command::new(js)
+      .current_dir(&out)
+      .args([
+        "-e",
+        r#"
         const assert = require("node:assert/strict")
         const bytes = require("node:fs").readFileSync("root.wasm")
         const mod = new WebAssembly.Module(bytes)
@@ -273,11 +282,15 @@ fn linked_host_libraries_only_export_the_root_interface() {
         const api = new WebAssembly.Instance(mod).exports
         assert.equal(api.calculate(37), 42)
         assert.equal(api.INCREMENT.value, 3)
-        for (const name of ["_start", "main", "increase", "OFFSET", "add_two", "unused", "helper"]) {
+        for (const name of ["_start", "main", "increase", "OFFSET", "add_two", "unused", "helper",
+          "adjust", "SHIFT", "apply", "STEP"]) {
           assert.equal(api[name], undefined, name)
         }
         assert(!Object.keys(api).some(name => name.includes("backend::")))
-      "#]).output().unwrap();
+      "#,
+      ])
+      .output()
+      .unwrap();
     assert!(
       output.status.success(),
       "{js}: {}",
@@ -298,7 +311,7 @@ api = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(api)
 assert api.calculate(37) == 42
 assert api.INCREMENT == 3
-for name in ("main", "increase", "OFFSET", "add_two", "unused", "helper"):
+for name in ("main", "increase", "OFFSET", "add_two", "unused", "helper", "adjust", "SHIFT", "apply", "STEP"):
   assert not hasattr(api, name), name
 assert not any(name.startswith("backend::") for name in vars(api))
 "#,
@@ -546,4 +559,104 @@ fn nominal_union_tags_keep_shared_dependency_types_across_both_import_routes() {
   );
   let after = build(&main.replace("use east::", "use west::"));
   assert!(before == after);
+}
+
+#[test]
+fn two_public_paths_share_a_single_dependency_declaration() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    r#"
+    [package]
+    name = "market"
+    [dependencies]
+    shop = { path = "shop" }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use shop::{Cart, FEE, delivered as sum};
+    use mod shop::right as courier;
+
+    fn main() {
+      let order: Cart = Cart::new([5, 3]);
+      println(sum(order), order.sum(), courier::delivered(order));
+      let pack: courier::Cart = order;
+      println(FEE, pack.sum(), sum(order), courier::delivered(pack, extra: 5));
+      {
+        use shop::delivered;
+        println(order.delivered(), delivered(order, extra: 9));
+      }
+    }
+    "#,
+  );
+  write(
+    root,
+    "shop/Goo.toml",
+    r#"
+    [package]
+    name = "shop"
+    [dependencies]
+    local = { path = "../branch" }
+    other = { path = "../shared" }
+    "#,
+  );
+  write(
+    root,
+    "shop/src/left.goo",
+    r#"
+    pub use local::{Order as Cart, FEE, packed as delivered};
+    "#,
+  );
+  write(
+    root,
+    "shop/src/right.goo",
+    r#"
+    pub use other::model::{Basket as Cart, FEE, charge as delivered};
+    "#,
+  );
+  write(
+    root,
+    "branch/Goo.toml",
+    r#"
+    [package]
+    name = "local"
+    [dependencies]
+    inventory = { path = "../shared" }
+    "#,
+  );
+  write(
+    root,
+    "branch/src/mid.goo",
+    r#"
+    pub use inventory::{Basket as Order, FEE, charge as packed};
+    "#,
+  );
+  write(root, "shared/Goo.toml", "[package]\nname = \"shared\"");
+  write(
+    root,
+    "shared/src/model.goo",
+    r#"
+    pub struct Basket { prices: [i32] }
+    pub const FEE: i32 = 2;
+    pub const BONUS: i32 = 77;
+    impl Basket {
+      pub fn new(prices: [i32]) -> Self { Self { prices } }
+      pub fn sum(self) -> i32 { self.prices.sum() }
+      fn secret(self) -> i32 { 12 }
+    }
+    fn amount() -> i32 { FEE }
+    pub fn charge(x: Basket, extra: i32 = amount()) -> i32 { x.sum() + extra }
+    "#,
+  );
+  write(
+    root,
+    "shared/src/copy.goo",
+    "pub use model::{Basket, FEE, charge};",
+  );
+  both(root, ".", "8 8 10\n2 8 8 13\n10 17\n");
 }

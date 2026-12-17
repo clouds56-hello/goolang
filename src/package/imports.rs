@@ -1,26 +1,35 @@
 //! A package is checked together, but each source file has its own
-//! declarations and imports. Keep paths separate from lexical bindings:
-//! importing a name in one file never adds a member to its module.
+//! declarations and imports. Only an explicit public re-export adds an
+//! imported name to the members of a module.
 
 mod hints;
+mod reexports;
 
 use super::*;
 use crate::{
   Span,
-  syntax::{Ident, Import},
+  syntax::{Ident, Import, ItemKind},
 };
-use std::collections::{BTreeSet, btree_map::Entry};
+use std::{
+  collections::{BTreeSet, btree_map::Entry},
+  sync::Arc,
+};
 
 #[derive(Clone, Debug)]
 struct Definition {
-  key: String,
+  // Even a long path or identifier needs one allocation across a chain.
+  key: Arc<str>,
   span: Span,
   public: bool,
+  // Keep the defining package across re-exports, even though span
+  // identifies the local binding for duplicate-name diagnostics.
+  origin: usize,
+  is_type: bool,
 }
 
 #[derive(Clone, Debug)]
 enum Target {
-  Declaration(String),
+  Declaration(Definition),
   Module(usize),
 }
 
@@ -28,7 +37,6 @@ enum Target {
 struct Imported {
   target: Target,
   span: Span,
-  unit: usize,
 }
 
 // Each block changes the binding at its opening brace and restores it
@@ -195,10 +203,31 @@ impl Scopes {
             index,
           )?),
         };
-        self.files[file].has_type_owner = input.types.contains(name);
+        // A forwarded enum can appear in a pattern. Keep its last
+        // component separate until we know what the parent forwards.
+        self.files[file].has_type_owner = input.types.contains(name) || input.has_reexports;
       }
     }
     Ok(scanned)
+  }
+
+  // Binding an alias can only change how a member path was parsed
+  // when a parent has public imports and the child names a file.
+  pub(super) fn confirm_type_owners(&mut self) -> bool {
+    let mut changed = false;
+    for modules in &self.modules {
+      for (path, &file) in modules {
+        if self.files[file].has_type_owner {
+          let (parent, name) = path.rsplit_once("::").unwrap();
+          let parent = &self.files[modules[parent]];
+          if !parent.declarations.get(name).is_some_and(|d| d.is_type) {
+            self.files[file].has_type_owner = false;
+            changed = true;
+          }
+        }
+      }
+    }
+    changed
   }
 
   fn module(&self, unit: usize, path: &str) -> Option<usize> {
@@ -246,25 +275,26 @@ impl Scopes {
     self.qualified_file(path, span)?.declarations.get(member)
   }
 
-  pub fn key<'a>(&'a self, name: &'a str, span: Span) -> Option<&'a str> {
-    if self.files.is_empty() {
-      return Some(name);
-    }
+  fn declaration(&self, name: &str, span: Span) -> Option<&Definition> {
     let file = &self.files[span.file];
     if let Some((path, member)) = name.rsplit_once("::") {
       let item = self.qualified_member(path, member, span)?;
-      return (item.public || self.same_package(item.span, span)).then_some(&item.key);
+      return (item.public || item.origin == file.unit).then_some(item);
     }
     if let Some(import) = file.imported(name, span.start) {
       return match &import.target {
-        Target::Declaration(key) => Some(key),
+        Target::Declaration(item) => Some(item),
         Target::Module(_) => None,
       };
     }
-    if let Some(definition) = file.declarations.get(name) {
-      return Some(&definition.key);
+    file.declarations.get(name)
+  }
+
+  pub fn key<'a>(&'a self, name: &'a str, span: Span) -> Option<&'a str> {
+    if self.files.is_empty() || self.builtins.contains(name) {
+      return Some(name);
     }
-    self.builtins.contains(name).then_some(name)
+    Some(&self.declaration(name, span)?.key)
   }
 
   pub fn ident<'a>(&'a self, name: &'a Ident) -> Option<&'a str> {
@@ -315,6 +345,14 @@ fn private_member(name: &str, span: Span, declaration: Span) -> Diagnostic {
     .help("Import a public declaration or expose this name with `pub` in its own package.")
 }
 
+fn duplicate_import(local: &Ident, previous: Span) -> Diagnostic {
+  local
+    .span
+    .error(format!("duplicate package name `{}`", local.value))
+    .previous(previous)
+    .help("Choose a different local name with `as`.")
+}
+
 fn unknown_dependency(name: &Ident) -> Diagnostic {
   name
     .span
@@ -330,21 +368,22 @@ fn unknown_dependency(name: &Ident) -> Diagnostic {
 type Owners = BTreeMap<String, Vec<usize>>;
 
 impl Scopes {
-  pub(super) fn bind(&mut self, graph: &Graph, module: &mut Module) -> Result<(), Diagnostic> {
-    let owners = self.collect(module)?;
+  pub(super) fn bind(&mut self, graph: &Graph, module: &Module) -> Result<(), Diagnostic> {
+    let mut owners = self.collect(module)?;
     self.assign_keys(graph, &owners);
-    for import in &module.imports {
-      let (target, unit) = self.resolve_import(&owners, module, import)?;
-      self.bind_import(&import.local, target, unit, None)?;
+    self.reexports(graph, module, &mut owners)?;
+    for import in module.imports.iter().filter(|i| !i.public) {
+      let target = self.resolve_import(&owners, module, import)?;
+      self.bind_import(&import.local, target, None)?;
     }
     for block in &module.block_imports {
       crate::resolve::unique(block.imports.iter().map(|i| &i.local), "block import")?;
       for import in &block.imports {
-        let (target, unit) = self.resolve_import(&owners, module, import)?;
-        self.bind_import(&import.local, target, unit, Some(block.span))?;
+        let target = self.resolve_import(&owners, module, import)?;
+        self.bind_import(&import.local, target, Some(block.span))?;
       }
     }
-    self.qualify(module)
+    Ok(())
   }
 
   fn collect(&mut self, module: &Module) -> Result<Vec<Owners>, Diagnostic> {
@@ -358,7 +397,7 @@ impl Scopes {
       let name = &item.name.value;
       let file = &mut self.files[span.file];
       if name == "main"
-        && matches!(item.kind, crate::syntax::ItemKind::Function { .. })
+        && matches!(item.kind, ItemKind::Function { .. })
         && let Some(first) = mains[file.unit].replace(span)
         && first.file != span.file
       {
@@ -382,9 +421,14 @@ impl Scopes {
         file.declarations.insert(
           name.clone(),
           Definition {
-            key: String::new(),
+            key: Arc::default(),
             span,
             public: item.public,
+            origin: file.unit,
+            is_type: matches!(
+              item.kind,
+              ItemKind::Struct(..) | ItemKind::Enum(..) | ItemKind::Alias(..)
+            ),
           },
         );
       }
@@ -408,18 +452,19 @@ impl Scopes {
           let short = format!("{prefix}{name}");
           let definition = file.declarations.get_mut(name).unwrap();
           if locations.len() == 1 {
-            definition.key = short;
+            definition.key = short.into();
             continue;
           }
           let qualified = format!("{prefix}{}::{name}", file.path);
           definition.key = if unique == Some(&index) {
-            short.clone()
+            short.as_str()
           } else {
-            qualified.clone()
-          };
+            qualified.as_str()
+          }
+          .into();
           self
             .namesakes
-            .insert(definition.key.clone(), Spellings { short, qualified });
+            .insert(definition.key.to_string(), Spellings { short, qualified });
         }
       }
     }
@@ -430,7 +475,7 @@ impl Scopes {
     owners: &[Owners],
     module: &Module,
     import: &Import,
-  ) -> Result<(Target, usize), Diagnostic> {
+  ) -> Result<Target, Diagnostic> {
     self.import_source(owners, import).map_err(|error| {
       match self.alias_import_hint(owners, module, import) {
         Some(help) => error.help(help),
@@ -439,19 +484,20 @@ impl Scopes {
     })
   }
 
-  fn import_source(
-    &self,
-    owners: &[Owners],
-    import: &Import,
-  ) -> Result<(Target, usize), Diagnostic> {
-    let local = &import.local;
-    let path = &import.dependency;
-    let unit = self.files[local.span.file].unit;
-    let (head, submodule) = path
+  fn split_import<'a>(&self, path: &'a Ident) -> (&'a str, Option<&'a str>, Option<usize>) {
+    let unit = self.files[path.span.file].unit;
+    let (head, tail) = path
       .value
       .split_once("::")
       .map_or((path.value.as_str(), None), |(h, t)| (h, Some(t)));
-    let edge = self.dependency(unit, head, submodule);
+    (head, tail, self.dependency(unit, head, tail))
+  }
+
+  fn import_source(&self, owners: &[Owners], import: &Import) -> Result<Target, Diagnostic> {
+    let local = &import.local;
+    let path = &import.dependency;
+    let unit = self.files[local.span.file].unit;
+    let (head, submodule, edge) = self.split_import(path);
     let Some(member) = &import.name else {
       if matches!(local.value.as_str(), "package" | "Self") {
         return Err(
@@ -480,7 +526,7 @@ impl Scopes {
           .error(format!("unknown module `{}`", path.value))
           .help("Name one source file relative to src/ or to a direct dependency.")
       })?;
-      return Ok((Target::Module(index), self.files[index].unit));
+      return Ok(Target::Module(index));
     };
     let name = &member.value;
     let target = if let Some(target) = edge {
@@ -523,23 +569,17 @@ impl Scopes {
         path.value
       )));
     };
-    if !item.public && edge.is_some() {
+    if !item.public && (import.public || edge.is_some()) {
       return Err(private_member(
         &format!("{}::{name}", path.value),
         member.span,
         item.span,
       ));
     }
-    Ok((Target::Declaration(item.key.clone()), edge.unwrap_or(unit)))
+    Ok(Target::Declaration(item.clone()))
   }
 
-  fn bind_import(
-    &mut self,
-    local: &Ident,
-    target: Target,
-    unit: usize,
-    block: Option<Span>,
-  ) -> Result<(), Diagnostic> {
+  fn check_import_name(&self, local: &Ident) -> Result<(), Diagnostic> {
     if local.value == "_" {
       return Err(local.span.error("an import needs a local name"));
     }
@@ -551,11 +591,20 @@ impl Scopes {
           .help("Choose a different local name with `as`."),
       );
     }
+    Ok(())
+  }
+
+  fn bind_import(
+    &mut self,
+    local: &Ident,
+    target: Target,
+    block: Option<Span>,
+  ) -> Result<(), Diagnostic> {
+    self.check_import_name(local)?;
     let file = &mut self.files[local.span.file];
     let import = Imported {
       target,
       span: local.span,
-      unit,
     };
     if let Some(scope) = block {
       file
@@ -571,43 +620,30 @@ impl Scopes {
       .map(|d| d.span)
       .or_else(|| file.imports.get(&local.value).map(|v| v.span))
     {
-      return Err(
-        local
-          .span
-          .error(format!("duplicate package name `{}`", local.value))
-          .previous(previous)
-          .help("Choose a different local name with `as`."),
-      );
+      return Err(duplicate_import(local, previous));
     }
     file.imports.insert(local.value.clone(), import);
     Ok(())
   }
 
-  fn qualify(&self, module: &mut Module) -> Result<(), Diagnostic> {
+  pub(super) fn qualify(&self, module: &mut Module) -> Result<(), Diagnostic> {
     for item in &mut module.items {
       let file = &self.files[item.name.span.file];
       if let Some(implementation) = item.implementation() {
         let target = &implementation.target;
         let (_, member) = item.name.value.rsplit_once("::").unwrap();
-        let local = if let Some((path, _)) = target.value.rsplit_once("::") {
-          self
-            .qualified_file(path, target.span)
-            .is_some_and(|owner| owner.unit == file.unit)
-        } else {
-          file
-            .imports
-            .get(&target.value)
-            .is_none_or(|i| i.unit == file.unit)
-        };
-        let Some(owner) = self.ident(target).filter(|_| local) else {
+        let Some(owner) = self
+          .declaration(&target.value, target.span)
+          .filter(|d| d.origin == file.unit)
+        else {
           return Err(target.span.error(format!(
             "impl target `{}` must be a struct or enum declared in this package",
             target.value
           )));
         };
-        item.name.value = format!("{owner}::{member}");
+        item.name.value = format!("{}::{member}", owner.key);
       } else {
-        item.name.value = file.declarations[&item.name.value].key.clone();
+        item.name.value = file.declarations[&item.name.value].key.to_string();
       }
     }
     Ok(())

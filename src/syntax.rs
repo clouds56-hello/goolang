@@ -28,6 +28,8 @@ pub struct BlockImports {
 
 #[derive(Clone, Debug)]
 pub struct Import {
+  /// A file-level `pub use` also exposes the name as a module member.
+  pub public: bool,
   /// Source path from the package root or a direct dependency.
   pub dependency: Ident,
   /// Selected declaration. A module import binds the file itself.

@@ -379,6 +379,11 @@ fn bundled_programs() {
   both(&root, "invoice", "lime 3\npear 2\ntotal cents 825\n");
   both(
     &root,
+    "trail",
+    "Cedar Lake\nWalking 85 min\nWith a break 95 min\nLeave 09:15, arrive 10:50\nWith a longer break 11:05\n",
+  );
+  both(
+    &root,
     "decimal",
     "[2048] 2048\n[12x] invalid digit x\n[] missing number\n[2147483648] out of range\n",
   );
@@ -657,6 +662,9 @@ fn library_and_rfc_tests() {
     ("tally.goo", 2),
     ("tides.goo", 2),
     ("traffic.goo", 2),
+    ("trail", 1),
+    ("trail/packages/hikes", 1),
+    ("trail/packages/tracks", 1),
     ("varints.goo", 2),
   ] {
     let output = success(&examples, &["test", package]);

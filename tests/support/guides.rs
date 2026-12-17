@@ -40,6 +40,11 @@ pub fn packages() -> impl Iterator<Item = (Package, &'static str)> {
       &["main", "other"][..],
       "Alpha { n: 1 } Beta { n: 2 }\n1 -2\n",
     ),
+    (
+      include_str!("../../rfcs/0103-named-reexports.md"),
+      &["main", "api", "shop/orders"][..],
+      "8 8 10\n10 12\n",
+    ),
   ]
   .into_iter()
   .map(|(doc, paths, output)| {
