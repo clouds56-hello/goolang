@@ -153,3 +153,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0132](0132-parameter-patterns.md) | Patterns in function parameters | Implemented |
 | [0133](0133-lambda-results.md) | Declared lambda results | Implemented |
 | [0134](0134-contextual-callbacks.md) | Contextual callback parameters | Implemented |
+| [0135](0135-callback-result-inference.md) | Inferring results from contextual callbacks | Proposed |
