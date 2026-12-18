@@ -878,3 +878,5 @@ mod scan;
 
 #[path = "conformance/predicate_windows.rs"]
 mod predicate_windows;
+#[path = "conformance/tuple_arguments.rs"]
+mod tuple_arguments;

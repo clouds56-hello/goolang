@@ -5103,3 +5103,43 @@ fn predicate_window_results_retain_their_entries_after_collection() {
     );
   }
 }
+
+#[test]
+fn tuple_arguments_keep_projected_fields_live_after_releasing_the_source() {
+  let module = binary(include_str!("fixtures/tuple_arguments.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const read = (p, n) => Array.from(words(p, n))
+      const input = e.goo_alloc(16)
+      const base = e.goo_live()
+      words(input, 4).set([3, 1, 5, 3])
+      const steps = e.running(input, 10)
+      const snapshots = e.snapshots(12, 7)
+      assert.deepEqual(read(steps, 5), [4, 10, 11, 16, 19])
+      assert.deepEqual(read(snapshots, 5), [12, 7, 19, 7, 12])
+      e.goo_release(steps)
+      e.goo_release(snapshots)
+      for (const i of [0, 17, 255, 256, 9000]) {
+        const row = e.entry(i, 20)
+        const moved = e.move_by(row, 10)
+        const parts = read(row, 3)
+        e.goo_release(row)
+        e.goo_collect()
+        assert.deepEqual(read(moved, 3), [i + 10, parts[1], parts[2]])
+        assert.equal(e.read(moved), i + 95 + i % 256)
+        e.goo_release(moved)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      e.goo_release(input)
+      "#,
+    );
+  }
+}

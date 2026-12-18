@@ -282,7 +282,7 @@ impl Builder<'_, '_> {
     match name {
       "format" => {
         let format = self.env.call_format(rest.first(), &value.ty, |name| {
-          if self.vars.contains_key(&name.value) {
+          if self.vars.contains_key(&name.value) || self.spreads.contains_key(&name.value) {
             return Ok(None);
           }
           if let Some(value) = self.env.constant(name) {

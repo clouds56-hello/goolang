@@ -58,6 +58,10 @@ impl<'s> LocalType<'s> {
     }
   }
 
+  pub(super) fn into_type(self) -> Ty {
+    self.ty.into_owned()
+  }
+
   fn view(&self) -> LocalType<'_> {
     LocalType::borrowed(&self.ty, self.mutable)
   }
@@ -624,6 +628,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if let Some(binding) = self.builder.vars.get(&name.value) {
       return Some(binding.value.ty.clone());
     }
+    if let Some(field) = self.builder.spreads.get(&name.value) {
+      return Some(field.value.ty.clone());
+    }
     Some(self.builder.env.constant(name)?.kind().into())
   }
 
@@ -880,10 +887,48 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(Primitive::new(op, operand, None).result()?.into())
   }
 
+  fn spread_call(&mut self, site: CallSite<'_>, locals: &Scope<'_>) -> Option<Ty> {
+    let mut args = Vec::new();
+    let mut fields = Vec::new();
+    let mut visible = self.nested_scope(locals)?;
+    self.after_argument(site.callee, &mut visible)?;
+    for arg in site.positional {
+      if let ExprKind::Spread(source) = &arg.value {
+        let Ty::Tuple(types) = self.expr(source, Some(&visible))? else {
+          return None;
+        };
+        for (index, ty) in types.into_iter().enumerate() {
+          let name = calls::field_name(arg.span, index);
+          args.push(arg.span.at(ExprKind::Var(name.clone())));
+          fields.push((name, ty));
+        }
+      } else {
+        args.push(arg.clone());
+      }
+      self.after_argument(arg, &mut visible)?;
+    }
+    let mut scope = self.nested_scope(locals)?;
+    scope.extend(
+      fields
+        .iter()
+        .map(|(name, ty)| (name.value.as_str(), LocalType::borrowed(ty, false))),
+    );
+    self.call(
+      CallSite {
+        positional: &args,
+        ..site
+      },
+      Some(&scope),
+    )
+  }
+
   // Preview the same first argument and the same overload group in both
   // spellings. Keep its type for field and prelude queries below.
   fn call(&mut self, site: CallSite<'_>, locals: Option<&Scope<'_>>) -> Option<Ty> {
     use ExprKind as E;
+    if site.has_spread() {
+      return self.spread_call(site, locals?);
+    }
     let CallSite {
       callee,
       types,
@@ -1280,7 +1325,9 @@ impl Builder<'_, '_> {
   pub(super) fn shared_fields(&self, expr: &Expr) -> Option<Ty> {
     let path = match &expr.value {
       ExprKind::Record(path, fields, _) if fields.len() > 1 => path,
-      ExprKind::Call(callee, args) if args.len() > 1 => {
+      ExprKind::Call(callee, args)
+        if args.len() > 1 || matches!(args.first()?.value, ExprKind::Spread(_)) =>
+      {
         let ExprKind::Variant(path, _) = &callee.value else {
           return None;
         };

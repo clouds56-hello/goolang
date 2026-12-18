@@ -1,6 +1,6 @@
 # RFC 0125 · Tuple arguments
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Named arguments](0043-named-arguments.md), [Defaults](0044-default-parameters.md), [Uniform calls](0083-uniform-calls.md), [Argument context](0099-argument-context.md), [Tuple rest patterns](0121-tuple-rest-patterns.md)
 
@@ -61,5 +61,7 @@ Run the guide, mixed calls, callbacks, defaults, guards, value-producing loops a
 Expansion inside tuple literals and variadic declarations would each need separate rules. Neither is required for calling a fixed signature.
 
 ## Decision and evidence
+
+Adopt fixed tuple expansion. The [checker](../src/check/calls/spread.rs) can use the existing positional layouts and the [walking route](../examples/coordinates.goo) can pass adjacent points directly. The [execution tests](../tests/conformance/tuple_arguments.rs) cover effects, inference and early exits. The [host tests](../tests/fixtures/tuple_arguments.goo) exercise shared views, callbacks and mutable snapshots.
 
 The local prototype preserved all acceptances and diagnostic messages in 32,768 comparisons for each of the two forms. An early version checked tuple sources before earlier guards and loop exits. The revised checker keeps those effects in written order.

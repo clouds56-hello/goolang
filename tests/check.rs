@@ -8296,3 +8296,108 @@ fn predicate_window_queries_retain_the_interval_until_collection() {
     &[("size", &["loop"]), ("last_small", &["loop"])],
   );
 }
+
+#[test]
+fn tuple_arguments_preserve_positions_types_and_diagnostic_ranges() {
+  for (body, message, token) in [
+    ("f(...);", "expected a tuple after `...`", "..."),
+    ("f(...,3);", "expected a tuple after `...`", "..."),
+    ("f(a: 1, ...p);", "positional arguments must precede", "..."),
+    ("f(a: ...p);", "start of a positional argument", "..."),
+    ("let x = [...p];", "start of a positional argument", "..."),
+    ("let x = ...p;", "start of a positional argument", "..."),
+    (
+      "f(...());",
+      "expected a tuple after `...`, found ()",
+      "...()",
+    ),
+    (
+      "f(...[1,2]);",
+      "expected a tuple after `...`, found [i32]",
+      "...[1,2]",
+    ),
+    (
+      "f(...3);",
+      "expected a tuple after `...`, found i32",
+      "...3",
+    ),
+    (
+      "f(...0..2);",
+      "expected a tuple after `...`, found range",
+      "...0..2",
+    ),
+    ("f(...missing);", "unknown name", "missing"),
+    ("f(...(1,));", "expected 2 arguments, found 1", "f(...(1,))"),
+    ("f(...p, 3);", "expected 2 arguments, found 3", "f(...p, 3)"),
+    ("f(...p, b: 1);", "already supplied positionally", "b"),
+    (
+      "f(...((1, 2),));",
+      "expected 2 arguments, found 1",
+      "f(...((1, 2),))",
+    ),
+    (
+      "let x = (1, true); f(...x);",
+      "expected i32, found bool",
+      "...x",
+    ),
+    (
+      "let x = (b\"a\",); edit(...x);",
+      "expected bytearray, found bytes",
+      "...x",
+    ),
+    ("f(..3);", "expected a lower bound", ".."),
+    ("println(1...5);", "expected i32, found float", ".5"),
+  ] {
+    let source = format!(
+      "fn f(a:i32,b:i32) {{}} fn edit(x:bytearray) {{}} fn main() {{ let p = (1,2); {body} }}"
+    );
+    let pkg = Package::single(source.clone());
+    let err = pkg.check().unwrap_err();
+    assert!(err.message.contains(message), "{body} {}", pkg.render(&err));
+    assert_eq!(&source[err.span.start..err.span.end], token, "{body}");
+  }
+}
+
+#[test]
+fn a_later_spread_or_guard_cannot_retype_an_earlier_argument() {
+  for (body, error) in [
+    (
+      "let t:i32|None=1; println(t+1, ...if t is None {return;} else {(1,2)});",
+      "invalid operands",
+    ),
+    (
+      "let t:(i32,i32)|None=(1,2); println(...t, if t is None {return;} else {1});",
+      "expected a tuple",
+    ),
+    (
+      "let mut t:(i32,i32)|None=(1,2); println(if t is None {return;} else {1}, ...t);",
+      "expected a tuple",
+    ),
+    (
+      "let t:(i32,i32)|None=(1,2); println({ if t is None {return;}; 1 }, ...t);",
+      "expected a tuple",
+    ),
+    (
+      "let t:(i32,i32)|None=(1,2); println(true && (if t is None {return;} else {true}), ...t);",
+      "expected a tuple",
+    ),
+    (
+      "let x = loop { println({if false {break 1;} 3}, ...{if true {break 2n;}; (4,5)}); };",
+      "expected i32, found int",
+    ),
+  ] {
+    assert_body_error(body, error);
+  }
+}
+
+#[test]
+fn combined_spreads_share_the_expanded_type_limit() {
+  assert_body_error(
+    "let t = (1,) * 8193; println(...t, ...t);",
+    "expanded type is too large",
+  );
+  assert_body_error(
+    "let t = ([1],) * 4097; println(...t, ...t);",
+    "expanded type is too large",
+  );
+}

@@ -1,0 +1,40 @@
+type Entry = (i32, memoryview, (i32) => i32);
+
+fn assemble(n: i32, data: memoryview, apply: (i32) => i32, offset: i32 = 0) -> Entry {
+  (n + offset, data, apply)
+}
+
+fn payload(n: i32, shift: i32) -> (memoryview, (i32) => i32) {
+  let bytes = b"AB".insert(0, n & 255);
+  (bytes.memoryview()[..2], x => x + shift)
+}
+
+pub fn entry(n: i32, shift: i32) -> Entry {
+  assemble(n, ...payload(n, shift))
+}
+
+pub fn move_by(row: Entry, shift: i32) -> Entry {
+  assemble(...row, offset: shift)
+}
+
+fn score(n: i32, data: memoryview, apply: (i32) => i32) -> i32 {
+  n + apply(data[0]) + data[1]
+}
+
+pub fn read(row: Entry) -> i32 {
+  score(...row)
+}
+
+fn numbers(a: i32, b: i32, middle: i32, c: i32, d: i32) -> (i32, i32, i32, i32, i32) {
+  (a, b, middle, c, d)
+}
+
+pub fn snapshots(a: i32, b: i32) -> (i32, i32, i32, i32, i32) {
+  let mut pair = (a, b);
+  numbers(...pair, { pair = (b, a); a + b }, ...pair)
+}
+
+pub fn running(xs: [i32], initial: i32) -> [i32] {
+  let args = (initial, (acc: i32, x: i32) => acc + x);
+  xs.scan(...args)
+}

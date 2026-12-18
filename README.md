@@ -83,6 +83,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Stopovers](examples/stopovers.goo) | `goo run examples/stopovers.goo` | [Unpack the middle of a tuple](docs/language.md#tuple-rest-patterns) to print the stops on a ticket |
 | [Meeting times](examples/meeting_times.goo) | `goo run examples/meeting_times.goo` | [Reduce sets of replies](docs/language.md#reducing-from-the-first-item) to find times that work for everyone |
 | [Balances](examples/balances.goo) | `goo run examples/balances.goo` | [Keep a running balance](docs/language.md#keeping-running-totals) after each transaction |
+| [Walking route](examples/coordinates.goo) | `goo run examples/coordinates.goo` | [Pass two coordinate pairs](docs/language.md#tuple-arguments) to calculate the distance of each leg |
 | [Instrument readings](examples/preamble.goo) | `goo run examples/preamble.goo` | [Skip the opening notes](docs/language.md#taking-and-dropping-a-leading-run) and preserve later comments among the readings |
 | [Grades](examples/grades.goo) | `goo run examples/grades.goo` | Classify scores and check the boundaries of each grade with [integer range patterns](docs/language.md#integer-range-patterns) |
 | [Route legs](examples/legs.goo) | `goo run examples/legs.goo` | Keep both endpoints of the longest walk with [whole-value bindings](docs/language.md#whole-value-bindings) |

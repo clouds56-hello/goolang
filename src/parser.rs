@@ -1080,7 +1080,11 @@ impl<'s> Parser<'s> {
               .help("Give this argument its parameter name or move it before the first label."),
           );
         }
-        positional.push(self.expr()?);
+        if self.text() == "..." {
+          self.spread_arguments(&mut positional)?;
+        } else {
+          positional.push(self.expr()?);
+        }
       }
       if self.eat(")") {
         break;
@@ -1096,6 +1100,22 @@ impl<'s> Parser<'s> {
         named,
       })))
     }
+  }
+
+  fn spread_arguments(&mut self, args: &mut Vec<Expr>) -> Result<()> {
+    let start = self.span();
+    self.pos += 1;
+    if matches!(self.text(), ")" | ",") {
+      return Err(self.since(start).error("expected a tuple after `...`"));
+    }
+    let source = self.expr()?;
+    match source.value {
+      // Preserve contextual types, even for empty collections, lambdas
+      // and byte literals. An empty pair of parentheses is unit.
+      ExprKind::Tuple(items) if !items.is_empty() => args.extend(items),
+      _ => args.push(self.since(start).at(ExprKind::Spread(Box::new(source)))),
+    }
+    Ok(())
   }
 
   fn subscript(&mut self, lhs: Expr) -> Result<ExprKind> {
@@ -1349,6 +1369,13 @@ impl<'s> Parser<'s> {
           );
         }
         ExprKind::Loop(LoopHead::Label(label), self.block()?)
+      }
+      Token::Text("...") => {
+        return Err(
+          start
+            .error("`...` is only allowed at the start of a positional argument")
+            .help("Use `f(...pair)` to pass the fields of a tuple."),
+        );
       }
       Token::Text(".." | "..=") => {
         return Err(start.error("expected a lower bound for the range").help(

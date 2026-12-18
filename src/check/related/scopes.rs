@@ -126,19 +126,7 @@ impl Preview<'_, '_, '_> {
       S::Let { pattern, ty, init } => (pattern, init, ty.as_ref(), false),
       S::LetElse(pattern, init, _) => (pattern, init, None, true),
       S::Eval(expr) => {
-        if let ExprKind::If(tests, yes, no) = &expr.value
-          && let [test @ Condition::Bool(cond)] = tests.as_ref()
-          && matches!(cond.value, ExprKind::Is(..))
-        {
-          let left = exits(yes);
-          let right = no
-            .as_ref()
-            .is_some_and(|e| matches!(&e.value, ExprKind::Block(b) if exits(b)));
-          if left != right {
-            let (when_true, when_false) = self.branch_bindings(test, Some(visible))?;
-            visible.extend(if left { when_false } else { when_true });
-          }
-        }
+        self.after_guard(expr, visible)?;
         return Some(());
       }
       _ => return Some(()),
@@ -149,6 +137,41 @@ impl Preview<'_, '_, '_> {
       self.expr(init, Some(visible))
     };
     visible.extend(self.visible_bindings(subject, pattern, conditional)?);
+    Some(())
+  }
+
+  // Follow just the operands that can affect the next argument.
+  // A short-circuit right side runs with its own bindings.
+  pub(in crate::check) fn after_argument<'a>(
+    &mut self,
+    expr: &'a Expr,
+    visible: &mut Scope<'a>,
+  ) -> Option<()> {
+    self.remaining = self.remaining.checked_sub(1)?;
+    match &expr.value {
+      ExprKind::If(..) => self.after_guard(expr, visible),
+      ExprKind::Binary(Binary::And | Binary::Or, left, _) => self.after_argument(left, visible),
+      _ => expr
+        .value
+        .visit_operands(|inner| self.after_argument(inner, visible).is_some())
+        .then_some(()),
+    }
+  }
+
+  fn after_guard<'a>(&mut self, expr: &'a Expr, visible: &mut Scope<'a>) -> Option<()> {
+    if let ExprKind::If(tests, yes, no) = &expr.value
+      && let [test @ Condition::Bool(cond)] = tests.as_ref()
+      && matches!(cond.value, ExprKind::Is(..))
+    {
+      let left = exits(yes);
+      let right = no
+        .as_ref()
+        .is_some_and(|e| matches!(&e.value, ExprKind::Block(b) if exits(b)));
+      if left != right {
+        let (when_true, when_false) = self.branch_bindings(test, Some(visible))?;
+        visible.extend(if left { when_false } else { when_true });
+      }
+    }
     Some(())
   }
 

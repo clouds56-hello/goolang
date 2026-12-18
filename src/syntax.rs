@@ -252,6 +252,9 @@ pub enum ExprKind {
   Lambda(Vec<(Pattern, Option<Type>)>, Box<Expr>),
   Call(Box<Expr>, Vec<Expr>),
   NamedCall(Box<NamedCall>),
+  /// Expand a tuple in a positional argument. Inline tuple literals
+  /// supply their fields directly during parsing.
+  Spread(Box<Expr>),
   Field(Box<Expr>, Ident),
   Index(Box<Expr>, Box<Expr>),
   Slice(Box<Expr>, SliceBounds),
@@ -281,6 +284,15 @@ pub(crate) struct CallSite<'e> {
   pub named: &'e [(Ident, Expr)],
 }
 
+impl CallSite<'_> {
+  pub(crate) fn has_spread(&self) -> bool {
+    self
+      .positional
+      .iter()
+      .any(|arg| matches!(arg.value, ExprKind::Spread(_)))
+  }
+}
+
 impl ExprKind {
   pub(crate) fn call_site(&self) -> Option<CallSite<'_>> {
     let (callee, positional, named) = match self {
@@ -307,10 +319,15 @@ impl ExprKind {
   /// Visit inputs that share the current scope in source order. Stop
   /// when the visitor returns false. Callers handle blocks, branches,
   /// loop bodies, comprehensions and lambdas with their own scoping rules.
-  pub(crate) fn visit_operands(&self, mut visit: impl FnMut(&Expr) -> bool) -> bool {
+  pub(crate) fn visit_operands<'e>(&'e self, mut visit: impl FnMut(&'e Expr) -> bool) -> bool {
     use ExprKind as E;
     match self {
-      E::Specialize(e, _) | E::Field(e, _) | E::Try(e) | E::Is(e, _) | E::Unary(_, e) => visit(e),
+      E::Specialize(e, _)
+      | E::Spread(e)
+      | E::Field(e, _)
+      | E::Try(e)
+      | E::Is(e, _)
+      | E::Unary(_, e) => visit(e),
       E::Binary(_, a, b) | E::Index(a, b) => visit(a) && visit(b),
       E::Range(bounds) => visit(&bounds.start) && visit(&bounds.end),
       E::Tuple(items) | E::List(items) | E::Set(items) => items.iter().all(visit),

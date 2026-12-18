@@ -3230,3 +3230,26 @@ for n, cut in [(0, 1), (1, 0), (2, 2), (10000, 7999)]:
 "#,
   );
 }
+
+#[test]
+fn tuple_arguments_preserve_views_and_closures_in_new_results() {
+  check_import(
+    include_str!("fixtures/tuple_arguments.goo"),
+    r#"
+import gc
+
+assert m.snapshots(12, 7) == (12, 7, 19, 7, 12)
+assert m.running([1, 5, 3], 10) == [10, 11, 16, 19]
+for i in (0, 17, 255, 256, 9000):
+  row = m.entry(i, 20)
+  moved = m.move_by(row, 10)
+  assert moved[0] == i + 10
+  assert moved[1] is row[1] and moved[2] is row[2]
+  del row
+  gc.collect()
+  assert bytes(moved[1]) == bytes([i % 256, 65])
+  assert m.read(moved) == i + 95 + i % 256
+  moved[1].release()
+"#,
+  );
+}

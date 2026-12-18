@@ -3828,3 +3828,73 @@ fn predicate_window_spelling_and_module_order_preserve_all_artifacts() {
     }
   }
 }
+
+#[test]
+fn tuple_arguments_preserve_artifacts_across_calls_and_module_order() {
+  let build = |dot: bool, alias: bool, extra: bool| {
+    let maker = if alias { "pair" } else { "ops::parts" };
+    let call = if dot {
+      format!("point.join(...{maker}(3))")
+    } else {
+      format!("join(point, ...{maker}(3))")
+    };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn spread() {{ assert(build() == (234, 567, 19)); }}
+      fn build() -> (i32, i32, i32) {{
+        let point = Point {{ n: 2 }};
+        let args = (Point {{ n: 5 }}, 6, 7);
+        let last = (1, 9);
+        ({call}, join(...args), finish(...last))
+      }}
+      fn join(point: Point, a: i32, b: i32) -> i32 {{ -1 }}
+      use ops::parts as pair;
+      use ops::digits as finish;
+      use ops::Point;
+      "#
+    ));
+    package.sources.push(Source {
+      path: "ops.goo".into(),
+      text: r#"
+        impl Point {
+          fn join(self, a: i32, b: i32) -> i32 { self.n * 100 + digits(a, b) }
+        }
+        struct Point { n: i32 }
+        fn parts(a: i32) -> (i32, i32) { (a, a + 1) }
+        multi fn digits(a: i32, b: i32) -> i32 { 10 * a + b }
+        multi fn digits(a: str, b: str) -> str { a + b }
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn finish(a: i32, b: i32) -> i32 { -1 }
+          fn pair(a: i32) -> (i32, i32) { (8, 9) }
+          fn hidden(a: i32, b: i32) -> i32 { -1 }
+          struct Spare {}
+          impl Spare { fn join(self, s: str) -> str { s } }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["spread"]);
+  for dot in [false, true] {
+    for alias in [false, true] {
+      let mut pkg = build(dot, alias, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["spread"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, alias {alias}"
+          );
+        }
+      }
+    }
+  }
+}

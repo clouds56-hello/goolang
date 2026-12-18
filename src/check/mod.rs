@@ -141,6 +141,7 @@ struct Builder<'p, 'a> {
   // Slots are allocated on first use, even through another lambda.
   captures: BTreeMap<String, Reg>,
   next: Reg,
+  spreads: BTreeMap<String, calls::SpreadField>,
   loops: Vec<loops::LoopFrame>,
   code: Code,
 }
@@ -160,6 +161,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       vars: BTreeMap::new(),
       captures: BTreeMap::new(),
       next: 1,
+      spreads: BTreeMap::new(),
       loops: vec![],
       code: vec![],
     }
@@ -307,6 +309,13 @@ impl<'p, 'a> Builder<'p, 'a> {
         return Ok(self.value(binding.value.ty, Op::Copy(binding.value.reg)));
       }
       return Ok(binding.value);
+    }
+    if let Some(field) = self.spreads.get_mut(name) {
+      let value = field.value.clone();
+      if let Some(pending) = field.pending.take() {
+        self.emit_spread(*pending, ident.span)?;
+      }
+      return Ok(value);
     }
     if let Some(value) = self.env.constant(ident) {
       return Ok(self.literal(value.clone()));
@@ -492,6 +501,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Variant(path, name) => self.qualified_value(path, name, &[], hint, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),
       E::Tuple(_) => self.tuple(expr, hint),
+      E::Spread(_) => Err(span.error("`...` requires a positional argument")),
       E::List(items) => self.list(items, hint, span),
       E::Comprehension(output, generators) => self.comprehension(output, generators, hint, span),
       E::Dict(items) => self.dict_literal(items, hint, span),

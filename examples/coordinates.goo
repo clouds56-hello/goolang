@@ -1,0 +1,24 @@
+// Each leg of the walk uses two consecutive coordinates.
+type Point = (i32, i32);
+
+fn blocks(x0: i32, y0: i32, x1: i32, y1: i32) -> int {
+  abs(x1 - x0) + abs(y1 - y0)
+}
+
+fn distances(route: [Point]) -> [int] {
+  route.zip(route.drop(1)).map(((from, to)) => blocks(...from, ...to))
+}
+
+#[test]
+fn turning_back_counts_both_legs() {
+  let stop = (4, 6);
+  let home = (1, 2);
+  assert(distances([home, stop, home]) == [7n, 7n]);
+  assert(distances([home]).len() == 0);
+}
+
+fn main() {
+  let route = [(1, 2), (4, 6), (4, 3), (6, 3)];
+  let legs = distances(route);
+  println(legs, legs.sum());
+}

@@ -2787,3 +2787,50 @@ fn predicate_windows_use_only_visible_callbacks_and_keep_imports_local() {
   );
   fails(root, &["check", "."], "expected 1 argument, found 2");
 }
+
+#[test]
+fn spreading_a_receiver_preserves_lexical_scope_and_qualified_lookup() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'points'");
+  write(
+    root,
+    "src/ops.goo",
+    r#"
+    struct Point { n: i32 }
+    impl Point { fn sum(self, b: i32) -> i32 { self.n + b } }
+    fn sum(p: Point, b: i32) -> i32 { -1 }
+    fn pair(n: i32) -> (Point, i32) { (Point { n }, 2) }
+    fn hidden(p: Point, b: i32) -> i32 { 99 }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use ops::sum as same;
+    fn main() {
+      let args = ops::pair(3);
+      let part = (args.1,);
+      println(sum(...args), args.0.sum(...part), ops::sum(...args), same(...args));
+      {
+        println(local(...args), args.0.local(...part));
+        use ops::hidden as local;
+      }
+    }
+    "#,
+  );
+  both(root, ".", "5 5 -1 -1\n99 99\n");
+  write(
+    root,
+    "src/main.goo",
+    "fn main() { hidden(...ops::pair(3)); }",
+  );
+  fails(root, &["check", "."], "unknown function `hidden`");
+  write(
+    root,
+    "src/main.goo",
+    "fn main() { let t=(3,); ops::pair(3).0.hidden(...t); }",
+  );
+  fails(root, &["check", "."], "no method or function in scope");
+}

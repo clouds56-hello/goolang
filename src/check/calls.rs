@@ -21,12 +21,14 @@ mod references;
 mod removal;
 mod search;
 mod set_relations;
+mod spread;
 mod targets;
 mod uniform;
 mod updates;
 mod values;
 mod windows;
 
+pub(super) use spread::{SpreadField, field_name};
 pub(super) use uniform::Call;
 use uniform::{Lookup, Member, check_value_args};
 
@@ -228,15 +230,22 @@ impl Builder<'_, '_> {
   // Keep traversal calls uncollected until the caller decides whether
   // it needs a list value or can consume each row directly.
   pub(super) fn call_expr(&mut self, expr: &Expr, hint: Hint<'_>) -> Result<Input> {
+    let site = expr.value.call_site().expect("expected a call");
+    if site.has_spread() {
+      return self.spread_call(site, hint, expr.span);
+    }
+    self.call_site(site, hint, expr.span)
+  }
+
+  fn call_site(&mut self, site: CallSite<'_>, hint: Hint<'_>, span: Span) -> Result<Input> {
     use ExprKind as E;
     let expected = hint.known();
-    let span = expr.span;
     let CallSite {
       callee,
       types,
       positional: args,
       named: labels,
-    } = expr.value.call_site().expect("expected a call");
+    } = site;
     if let E::Variant(path, member) = &callee.value {
       if let Some(builtin) = self.builtin_member(path, member, types)? {
         if let Some((label, _)) = labels.first() {

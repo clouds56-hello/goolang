@@ -23,6 +23,7 @@ struct LoopOutput {
   partial: Option<PartialHint>,
   ty: Option<Rc<Ty>>,
   reached: bool,
+  probing: bool,
 }
 
 impl LoopOutput {
@@ -42,6 +43,7 @@ impl LoopOutput {
       partial,
       ty: ty.cloned().map(Rc::new),
       reached: false,
+      probing: false,
     }
   }
 
@@ -142,6 +144,30 @@ impl Builder<'_, '_> {
     })
   }
 
+  // A spread needs a width before earlier arguments are checked. If
+  // one of its exits could establish an enclosing loop's result, defer
+  // that spread until any earlier break has supplied its context.
+  pub(super) fn probe_exits<T>(&mut self, check: impl FnOnce(&mut Self) -> T) -> (T, bool) {
+    let mut targets = Vec::new();
+    for (index, frame) in self.loops.iter_mut().enumerate() {
+      if let Some(output) = &mut frame.output
+        && output.ty.is_none()
+        && !output.probing
+      {
+        output.probing = true;
+        targets.push(index);
+      }
+    }
+    let result = check(self);
+    let mut deferred = false;
+    for index in targets {
+      let output = self.loops[index].output.as_mut().unwrap();
+      output.probing = false;
+      deferred |= std::mem::take(&mut output.reached);
+    }
+    (result, deferred)
+  }
+
   pub(super) fn break_loop(
     &mut self,
     label: Option<&Ident>,
@@ -163,6 +189,10 @@ impl Builder<'_, '_> {
       return Ok(());
     };
 
+    if target.probing {
+      self.loops[index].output.as_mut().unwrap().reached = true;
+      return Ok(());
+    }
     let value = if let Some(e) = expr {
       self.expr_at(e, target.hint(), false)?
     } else {

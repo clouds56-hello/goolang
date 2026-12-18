@@ -759,6 +759,7 @@ fn library_and_rfc_tests() {
     ("meeting_times.goo", 1),
     ("balances.goo", 2),
     ("preamble.goo", 1),
+    ("coordinates.goo", 1),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -811,6 +812,7 @@ fn library_and_rfc_tests() {
     "preamble.goo",
     "Notes 2\n12:00 23\n# check probe\n12:05 24\n",
   );
+  both(&examples, "coordinates.goo", "[7, 3, 2] 12\n");
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
     &examples,
@@ -872,6 +874,7 @@ fn readme_and_language_guide_examples() {
     "goo gold!\n[\"east\", \"west\", \"south\"]\n",
     "64 8\n",
     "12\n",
+    "7\n14\n",
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",
     "4660 1 32768\n",
     "true true\nfalse true\n",

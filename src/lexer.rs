@@ -128,6 +128,19 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
             .help("Use `value.f(args)` or `f(value, args)`."),
         );
       }
+      // A new positional argument cannot start with an open range.
+      // Read its three dots together even before a decimal digit.
+      '.'
+        if source[start..].starts_with("...")
+          && (matches!(tokens.last().map(|t| t.value.text()), Some("(" | ","))
+            || !source
+              .as_bytes()
+              .get(start + 3)
+              .is_some_and(u8::is_ascii_digit)) =>
+      {
+        lexer.consume("...");
+        Token::Text("...")
+      }
       _ => {
         const LONG: &[&str] = &[
           "..=", "->", "=>", "::", "==", "!=", ">=", "<=", "&&", "||", "..", "+=", "-=", "**",

@@ -887,6 +887,31 @@ This prints `12`. Write `break 'rows;` to stop processing all rows. For an outer
 
 A label belongs to the enclosing function or lambda. It can share a name with a variable. If two loops have the same label, the inner one takes precedence in its body. See [finding adjacent seats](../examples/seats.goo) and [RFC 0065](../rfcs/0065-loop-labels.md).
 
+### Tuple arguments
+
+Put `...` before a tuple to pass each field as a positional argument. A function taking four coordinates can accept two stored points this way.
+
+```rust
+fn blocks(x0: i32, y0: i32, x1: i32, y1: i32, scale: int = 1) -> int {
+  (abs(x1 - x0) + abs(y1 - y0)) * scale
+}
+
+fn main() {
+  let start = (1, 2);
+  let finish = (4, 6);
+  println(blocks(...start, ...finish));
+  println(blocks(...start, 4, 6, scale: 2));
+}
+```
+
+The calls print `7` and `14`. Each point supplies its two coordinates in field order. You can mix ordinary arguments and spreads, then add [named arguments](#named-arguments). A plain `start` still passes the pair as a single argument.
+
+A spread evaluates its source once at its written position. If the first field is a receiver, `f(...args)` follows the same [lookup rules](#uniform-calls) as `f(args.0, args.1)` for a pair. A singleton such as `(7,)` supplies one argument. Nested tuples remain single fields. Use a tuple with a known shape. A list can have any length, and `()` is unit.
+
+An inline tuple passes its fields directly. For a parameter of type `bytearray`, `edit(...(b"go",))` receives the same hint as `edit(b"go")`. With `let args = (b"go",);` the stored field is already `bytes`. Use `let args: (bytearray,) = (b"go",);` to choose the editable type when creating the tuple.
+
+The [walking route](../examples/coordinates.goo) uses a pair of points for each leg. See [RFC 0125](../rfcs/0125-tuple-arguments.md) for evaluation order and the combined type limit for computed spreads.
+
 ### Named arguments
 
 Give an argument its parameter name and a colon. Put any positional arguments first. In a dot call, the receiver already fills the first position.
