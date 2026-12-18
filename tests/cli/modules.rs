@@ -2938,3 +2938,35 @@ fn a_local_unzip_import_ends_at_the_block_boundary() {
   );
   both(root, ".", "([1], [2]) 1\n1 1\n([1], [2]) 1\n");
 }
+
+#[test]
+fn a_same_package_flatten_requires_a_path_or_an_import() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'batches'");
+  write(
+    root,
+    "src/tools.goo",
+    r#"
+    multi fn flatten(xs: [[i32]]) -> i32 { xs.len() }
+    multi fn flatten(xs: [str]) -> str { "".join(xs) }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use tools::flatten as count;
+    fn main() {
+      let xs = [[1], [], [2]];
+      println(xs.flatten(), xs.count());
+      {
+        use tools::flatten;
+        println(flatten(xs), ["g", "oo"].flatten());
+      }
+      println(flatten(xs), tools::flatten(xs));
+    }
+    "#,
+  );
+  both(root, ".", "[1, 2] 3\n3 goo\n[1, 2] 3\n");
+}

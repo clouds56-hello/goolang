@@ -673,6 +673,40 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
   }
 
+  // An outer tuple can contain lists with different amounts of type
+  // evidence. Apply the result item type before checking they agree.
+  pub(super) fn flatten_row(&mut self, source: &Expr, item: Option<&Ty>) -> Option<Ty> {
+    let ty = self.expr(source, Some(&Scope::new()))?;
+    let row = match ty {
+      Ty::Tuple(fields) if item.is_some() => fields.into_iter().next()?,
+      _ => Self::row_type(ty)?,
+    };
+    match row {
+      Ty::Never | Ty::List(_) => Some(Ty::list(item?.clone())),
+      Ty::Set(_, frozen) => Some(Ty::set(item?.clone(), frozen)),
+      Ty::Dict(_, value) => Some(Ty::Dict(Box::new(item?.clone()), value)),
+      Ty::Tuple(fields) => {
+        let width = fields.len();
+        let ty = if let Some(item) = item {
+          item.clone()
+        } else {
+          // A flattenable tuple has one field type, so in zip([], [1])
+          // the second column can complete the first one.
+          if !fields.iter().any(incomplete) {
+            return None;
+          }
+          let mut ty = Ty::Never;
+          for field in fields {
+            merge(&mut ty, field)?;
+          }
+          self.valid(ty)?
+        };
+        tuple_ops::repeated(&Ty::Tuple(vec![ty]), width, source.span).ok()
+      }
+      _ => None,
+    }
+  }
+
   fn row_type(source: Ty) -> Option<Ty> {
     match source {
       Ty::List(elem) | Ty::Set(elem, _) | Ty::Dict(elem, _) => Some(*elem),
@@ -803,6 +837,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       "enumerate" if rest.len() <= 1 => Ty::list(Ty::tuple(vec![Ty::I32, elem])),
       "pairwise" if rest.is_empty() => Ty::list(Ty::Tuple(vec![elem.clone(), elem])),
       "unzip" if rest.is_empty() => Ty::Tuple(elem.column_lists()?),
+      "flatten" if rest.is_empty() => Ty::list(if elem == Ty::Never {
+        elem
+      } else {
+        Self::row_type(elem)?
+      }),
       "zip" => {
         let mut size = TypeSize::default();
         size.include(&elem, first.span).ok()?;

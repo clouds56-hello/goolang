@@ -1,0 +1,28 @@
+type Entry = (i32, str, (i32) => i32);
+
+pub fn batches(n: i32, width: i32, shift: i32) -> [[Entry]] {
+  [[(i, str(i), (x: i32) => x + i + shift) for i in start..min(start + width, n)]
+    for start in range(0, n, width)]
+}
+
+pub fn collect(groups: [[Entry]]) -> [Entry] {
+  groups.flatten()
+}
+
+pub fn score(entry: Entry) -> i32 {
+  let (id, label, apply) = entry;
+  assert(label == str(id));
+  apply(id)
+}
+
+pub fn columns(xs: [i32], step: i32, count: i32) -> [i32] {
+  xs.pairwise().reversed().step_by(step).take(count).flatten()
+}
+
+pub fn combine(n: i32, m: i32) -> [i32] {
+  [range(n), range(m)].flatten()
+}
+
+pub fn adjacent(n: i32) -> [i32] {
+  (0..n).pairwise().flatten()
+}

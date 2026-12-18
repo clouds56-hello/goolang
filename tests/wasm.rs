@@ -5268,3 +5268,43 @@ fn unzip_keeps_column_members_reachable_after_releasing_rows() {
     );
   }
 }
+
+#[test]
+fn flatten_keeps_stored_closures_and_bounds_expansion_before_each_group() {
+  let module = binary(include_str!("fixtures/flatten.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const read = (p, n) => Array.from(new Int32Array(e.memory.buffer, p, n))
+      const list = p => read(p + 4, read(p, 1)[0])
+      const base = e.goo_live()
+      const groups = e.batches(10000, 31, 5)
+      const saved = list(groups).flatMap(list)
+      const entries = e.collect(groups)
+      e.goo_release(groups)
+      e.goo_collect()
+      assert.deepEqual(list(entries), saved)
+      for (const [i, p] of saved.entries()) {
+        assert.equal(e.score(p), 2 * i + 5)
+      }
+      e.goo_release(entries)
+      const merged = e.combine(1023, 2)
+      assert.deepEqual(list(merged).slice(-4), [1021, 1022, 0, 1])
+      e.goo_release(merged)
+      e.goo_collect()
+      assert.equal(e.goo_live(), base)
+      const bytes = e.memory.buffer.byteLength
+      assert.throws(() => e.adjacent(2097154), WebAssembly.RuntimeError)
+      assert.equal(e.memory.buffer.byteLength, bytes)
+      e.goo_reset()
+      assert.throws(() => e.combine(1, 2147483647), WebAssembly.RuntimeError)
+      assert.equal(e.memory.buffer.byteLength, bytes)
+      "#,
+    );
+  }
+}

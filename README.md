@@ -84,6 +84,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Meeting times](examples/meeting_times.goo) | `goo run examples/meeting_times.goo` | [Reduce sets of replies](docs/language.md#reducing-from-the-first-item) to find times that work for everyone |
 | [Balances](examples/balances.goo) | `goo run examples/balances.goo` | [Keep a running balance](docs/language.md#keeping-running-totals) after each transaction |
 | [Elevation](examples/elevation.goo) | `goo run examples/elevation.goo` | [Compare consecutive readings](docs/language.md#adjacent-pairs) and add up the climbs |
+| [Parcel manifest](examples/parcels.goo) | `goo run examples/parcels.goo` | [Combine deliveries](docs/language.md#flattening-one-level) and total the weight in unloading order |
 | [Scoreboard](examples/scoreboard.goo) | `goo run examples/scoreboard.goo` | [Separate players and scores](docs/language.md#collecting-tuple-columns) to calculate each player's gap from the leader |
 | [Checkpoints](examples/checkpoints.goo) | `goo run examples/checkpoints.goo` | [Test for points and route segments](docs/language.md#tuple-truth), including a point at the origin |
 | [Walking route](examples/coordinates.goo) | `goo run examples/coordinates.goo` | [Pass two coordinate pairs](docs/language.md#tuple-arguments) to calculate the distance of each leg |

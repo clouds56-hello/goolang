@@ -147,4 +147,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0126](0126-pairwise.md) | Adjacent pairs | Implemented |
 | [0127](0127-tuple-truth.md) | Tuple truth | Implemented |
 | [0128](0128-unzip.md) | Collecting tuple columns | Implemented |
-| [0129](0129-flatten.md) | Flattening one level of iterables | Proposed |
+| [0129](0129-flatten.md) | Flattening one level of iterables | Implemented |

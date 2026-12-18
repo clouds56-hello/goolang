@@ -2,13 +2,13 @@
 //! Callback expressions run before the first item, including on empty inputs.
 
 use super::*;
-use crate::check::traversal::{Row, Rows};
+use crate::check::traversal::Rows;
 use goo_runtime::Kind;
 
 impl Builder<'_, '_> {
   pub(in crate::check) fn query_arity(name: &str) -> Option<(usize, usize)> {
     match name {
-      "len" | "first" | "last" | "try_collect" | "unzip" => Some((1, 1)),
+      "len" | "first" | "last" | "try_collect" | "unzip" | "flatten" => Some((1, 1)),
       "sum" | "any" | "all" => Some((1, 2)),
       "take" | "drop" | "take_while" | "drop_while" | "step_by" | "find_first" | "position"
       | "find_map" | "filter_map" | "try_map" | "reduce" => Some((2, 2)),
@@ -72,6 +72,8 @@ impl Builder<'_, '_> {
         ) if hint.is_none() => self.callback_input(arg),
         ("try_collect", []) => context::collected_item(expected),
         ("unzip", []) => context::unzip_row(context.shape()),
+        ("flatten", []) if !method => related::Preview::new(self)
+          .flatten_row(first, context::iterable_element(context.shape(), false)),
         ("fold" | "try_fold" | "scan", [_, step]) => self.reducer_input(step, 1),
         ("reduce", [step]) if hint.is_none() => {
           related::Preview::new(self).reduce_item(step, &related::Scope::new())
@@ -137,6 +139,7 @@ impl Builder<'_, '_> {
       }),
       "first" | "last" => self.endpoint(rows, name == "last"),
       "unzip" => self.unzip_rows(rows, span),
+      "flatten" => self.flatten_rows(rows, span),
       "find_first" | "position" | "find_map" | "filter_map" => {
         self.search_rows(name, rows, &args[0], expected)
       }
@@ -181,46 +184,6 @@ impl Builder<'_, '_> {
       "sum" => self.sum(rows, args.first(), span),
       _ => unreachable!(),
     }
-  }
-
-  fn unzip_rows(&mut self, rows: Rows, span: Span) -> Result<Value> {
-    let columns = rows.elem.column_lists().ok_or_else(|| {
-      span
-        .error(format!(
-          "unzip requires tuple elements, found {}",
-          rows.elem
-        ))
-        .help("Pass a sequence of tuples, such as `pairs` or `d.items()`.")
-    })?;
-    let width = columns.len();
-    let ty = Ty::Tuple(columns);
-    TypeSize::default().include(&ty, span)?;
-
-    // Reserve space for the complete result before visiting any row.
-    // Divide the budget so a large row count cannot overflow a product.
-    let limit = self.op(Op::Int(list_ops::MAX_LIST_EXPANSION / width as i32));
-    let too_long = self.op(Op::Binary(Binary::Gt, rows.length, limit));
-    self.emit(Inst::If(
-      too_long,
-      vec![Inst::Trap("unzipped columns exceed the list element limit")],
-      vec![],
-    ));
-    let lists: Vec<_> = (0..width)
-      .map(|_| self.op(Op::ListWithCapacity(rows.length)))
-      .collect();
-    self.for_rows(rows, |b, row| {
-      // A direct zip or enumerate already exposes each column.
-      // A stored tuple needs one read per field.
-      for (index, &list) in lists.iter().enumerate() {
-        let item = match &row {
-          Row::Tuple(_, parts, _) => parts[index].register(b),
-          Row::Item(value) => b.op(Op::Field(value.reg, index as u32)),
-        };
-        b.emit(Inst::Push(list, item));
-      }
-      Ok(())
-    })?;
-    Ok(self.value(ty, Op::Pack(lists)))
   }
 
   fn fold_rows(

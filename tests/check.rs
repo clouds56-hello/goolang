@@ -1331,6 +1331,12 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
     pub fn inner(xs: [i32], ys: str) -> ([i32], [(i32, str)]) {
       xs.zip(ys).enumerate().unzip()
     }
+    pub fn linear(xs: [i32]) -> [i32] {
+      xs.zip(xs).flatten()
+    }
+    pub fn retained(xs: [i32]) -> [(i32, i32)] {
+      xs.enumerate().pairwise().flatten()
+    }
   "#,
   );
   for (name, expected) in [
@@ -1344,6 +1350,8 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
     ("whole", (1, 2)),
     ("split", (2, 1)),
     ("inner", (2, 2)),
+    ("linear", (1, 0)),
+    ("retained", (1, 2)),
   ] {
     let f = program.functions.iter().find(|f| f.name == name).unwrap();
     let (mut lists, mut tuples) = (0, 0);
@@ -6208,7 +6216,7 @@ fn assert_sequence_ops(source: &str, expected: &[(&str, &[&'static str])]) {
         Inst::Set(_, Op::ListWithPrefix(..)) => ops.push("copy list"),
         Inst::Set(_, Op::ArrayWithPrefix(..)) => ops.push("copy array"),
         Inst::Set(_, Op::ConcatView(..)) => ops.push("view"),
-        Inst::Set(_, Op::GrowList(..)) => panic!("unexpected temporary"),
+        Inst::Set(_, Op::GrowList(..)) => ops.push("grow"),
         Inst::Set(_, Op::BytesFromList(_)) => ops.push("bytes from list"),
         Inst::Set(_, Op::ArrayFromList(_)) => ops.push("array from list"),
         Inst::Set(_, Op::FinishBytes(_)) => ops.push("finish"),
@@ -8646,6 +8654,76 @@ fn unzip_builds_each_output_column_in_a_single_loop() {
         "separate",
         &["list", "list", "list", "loop", "item", "item", "item"],
       ),
+    ],
+  );
+}
+
+#[test]
+fn flatten_requires_an_iterable_at_both_levels() {
+  for (statement, message) in [
+    ("flatten();", "expected 1 argument, found 0"),
+    ("[[1]].flatten(1);", "expected 1 argument, found 2"),
+    ("flatten(42);", "expected a sequence, found i32"),
+    (
+      "[1, 2].flatten();",
+      "flatten requires iterable elements, found i32",
+    ),
+    (
+      "zip().flatten();",
+      "flatten requires iterable elements, found ()",
+    ),
+    (
+      "[(1, true)].flatten();",
+      "tuple fields must have the same type",
+    ),
+    (
+      r#"([1], ["a"]).flatten();"#,
+      "tuple fields must have the same type",
+    ),
+    (
+      "{1: [2]}.flatten();",
+      "flatten requires iterable elements, found i32",
+    ),
+    ("[[], []].flatten();", "cannot infer the element type"),
+    ("zip([], []).flatten();", "cannot infer the element type"),
+    (
+      "let xs: [str] | [i32] = [[], []].flatten();",
+      "cannot infer the element type",
+    ),
+    ("let a: [str] = [[1]].flatten();", "expected str, found i32"),
+    (
+      "let f = flatten;",
+      "prelude function `flatten` needs a callback type",
+    ),
+    (
+      "let f: ([[i32]]) => [str] = flatten;",
+      "cannot use `flatten`",
+    ),
+    (
+      "let flatten = true; [[1]].flatten();",
+      "cannot call a value of type bool",
+    ),
+    (
+      "flatten::<i32>([[1]]);",
+      "`flatten` does not take type arguments",
+    ),
+    (
+      "flatten(rows: [[1]]);",
+      "named arguments require a declared function",
+    ),
+  ] {
+    assert_body_error(statement, message);
+  }
+}
+
+#[test]
+fn flatten_uses_one_fixed_list_for_tuples_and_grows_one_list_for_other_groups() {
+  assert_sequence_ops(
+    include_str!("fixtures/flatten.goo"),
+    &[
+      ("columns", &["list", "loop", "item", "item"]),
+      ("adjacent", &["list", "loop", "item", "item"]),
+      ("collect", &["list", "loop", "loop", "grow"]),
     ],
   );
 }

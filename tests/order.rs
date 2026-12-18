@@ -4094,3 +4094,70 @@ fn unzip_preserves_aliases_and_file_scope_under_source_reordering() {
     }
   }
 }
+
+#[test]
+fn flatten_preserves_local_lookup_around_hidden_helpers_and_methods() {
+  let build = |dot: bool, alias: bool, extra: bool| {
+    let read = if alias { "data" } else { "ops::pairs" };
+    let call = if dot {
+      format!("{read}(3).flatten()")
+    } else {
+      format!("flatten({read}(3))")
+    };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn paths() {{ assert(build() == ([3, 4], [0, 2, 1, 3])); }}
+      fn build() -> (Numbers, [i32]) {{
+        let rows: [Entry] = [(0, 2), (1, 3)];
+        let collect: ([Entry]) => Numbers = flatten;
+        let left = collect(rows);
+        let both = {call};
+        (both, left)
+      }}
+      use ops::Numbers;
+      use ops::pairs as data;
+      use ops::Entry;
+      "#
+    ));
+    package.sources.push(Source {
+      path: "ops.goo".into(),
+      text: r#"
+        fn pairs(n: i32) -> [Entry] { [(n, n + 1)] }
+        type Entry = (i32, i32);
+        type Numbers = [i32];
+        fn flatten(xs: [Entry]) -> str { "x" }
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn flatten(xs: [i32]) -> i32 { 0 }
+          fn data(n: i32) -> i32 { 0 }
+          struct Point { flatten: () => str }
+          struct Spare {}
+          impl Spare { fn flatten(self) -> str { "unused" } }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["paths"]);
+  for dot in [false, true] {
+    for alias in [false, true] {
+      let mut pkg = build(dot, alias, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["paths"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, alias {alias}"
+          );
+        }
+      }
+    }
+  }
+}

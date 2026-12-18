@@ -1,0 +1,26 @@
+// Each van brings a batch. Keep unloading order, including within a batch.
+type Parcel = (str, i32);
+
+fn manifest(deliveries: [[Parcel]]) -> ([str], i32) {
+  let (labels, weights) = deliveries.flatten().unzip();
+  (labels, weights.sum())
+}
+
+#[test]
+fn empty_vans_do_not_change_the_order() {
+  let first = [("A", 4), ("B", 7)];
+  let last = [("C", 3)];
+  assert(manifest([first, [], last]) == (["A", "B", "C"], 14));
+}
+
+#[test]
+fn no_deliveries_give_an_empty_manifest() {
+  assert(manifest([]) == ([], 0));
+}
+
+fn main() {
+  let vans = [[("BX-8", 4), ("BX-1", 7)], [], [("BX-6", 3)]];
+  let (labels, weight) = manifest(vans);
+  println(", ".join(labels));
+  println(f"{weight} kg");
+}

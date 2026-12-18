@@ -1,6 +1,6 @@
 # RFC 0129 · Flattening one level of iterables
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Comprehensions](0023-comprehensions.md), [Direct queries](0036-direct-queries.md), [Uniform calls](0083-uniform-calls.md), [Extending sequences](0097-extend.md), [Tuples as sequences](0114-tuple-sequences.md), [Collecting tuple columns](0128-unzip.md)
 
@@ -53,5 +53,7 @@ Compare with nested comprehensions. Cover empty groups, one-level depth, UTF-8, 
 A combined mapping and flattening operation would need to specify callback result types and when the callback stops on a size error.
 
 ## Decision and evidence
+
+Use a single level of iteration so a program can collect the groups it wants and retain any inner structure. See the [parcel manifest](../examples/parcels.goo) and [execution tests](../tests/conformance/flatten.rs) for examples. The [checker tests](../tests/check.rs) verify one list and no outer tuple allocation for a direct zip. The [host fixture](../tests/fixtures/flatten.goo) covers compact inputs and the lifetime of stored entries.
 
 A prototype preserved all 12,149 successful programs in a 102,784-program comparison and accepted 1,560 more. The first version checked tuple fields too early for `let ids: [int] = ([1], [], [2]).flatten();`. Applying the result type before checking agreement fixed this case. The updated prototype passed 32,000 generated cases on each of the five hosts.

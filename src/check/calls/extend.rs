@@ -188,6 +188,10 @@ impl Builder<'_, '_> {
         "extended list exceeds the element limit",
       )
     };
+    self.check_growth(len, extra, max, message);
+  }
+
+  pub(super) fn check_growth(&mut self, len: Reg, extra: Reg, max: i32, message: &'static str) {
     // A negative remaining size rejects an oversized prefix even if
     // the suffix is empty. Adding the lengths directly could overflow.
     let max = self.op(Op::Int(max));

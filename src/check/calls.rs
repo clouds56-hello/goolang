@@ -4,6 +4,7 @@ use crate::types::format_types;
 
 mod buffers;
 mod builtins;
+mod columns;
 mod direct;
 mod extend;
 mod fallible;

@@ -230,7 +230,9 @@ For [inclusive slices](../rfcs/0110-inclusive-slices.md), [the checker](../src/c
 
 For [adjacent pairs](../rfcs/0126-pairwise.md), the [window code](../src/check/traversal/windows.rs) combines two positions of the same evaluated input. The second position starts one row later on nonempty input. Each side of the zip uses its own text cursor. A compact range keeps its original bounds on both sides. A direct length query reads no elements, and a destructuring loop can use both fields without allocating a tuple.
 
-For [`unzip`](../rfcs/0128-unzip.md), each item type in the expected tuple of lists can supply a field type for the input row. The [query checker](../src/check/calls/queries.rs) checks the combined output size before creating any column lists. One loop appends all fields. A saved tuple needs field reads. A direct producer such as `zip` exposes the fields already, so only the result tuple and any nested tuples kept as elements need packing.
+For [`unzip`](../rfcs/0128-unzip.md), each item type in the expected tuple of lists can supply a field type for the input row. The [column code](../src/check/calls/columns.rs) checks the combined output size before creating any column lists. One loop appends all fields. A saved tuple needs field reads. A direct producer such as `zip` exposes the fields already, so only the result tuple and any nested tuples kept as elements need packing.
+
+For [`flatten`](../rfcs/0129-flatten.md), homogeneous tuple rows give the final list size before the loop. A direct producer can push each field straight into the list. When group lengths can differ, the same code grows one private list and tests each length against the remaining space before visiting that group's items.
 
 For [tuple truth](../rfcs/0127-tuple-truth.md), the checker evaluates the argument before producing a boolean. A direct `bool` call can read the length of an uncollected traversal. For tuple rows, the [query checker](../src/check/calls/queries.rs) can answer predicate-free `any` from the length and `all` with a constant. It still builds the traversal plan first, so a bound check or an exit in an argument takes effect. Explicit predicates use the regular loop.
 
@@ -317,6 +319,7 @@ The first field of `Ty::Struct` and `Ty::Enum` is a `types::TypeName`. Clone the
 | [Search and projection](../tests/conformance/search.rs) | Effect order, stopped searches, nested empty inputs, mixed-width text, callback captures, [large searches and retained rows](../tests/fixtures/search.goo) |
 | [Fallible iteration](../tests/conformance/fallible.rs) | Callback order, discarded prefixes, unchanged errors, type context and retained [host values](../tests/fixtures/fallible.goo) |
 | [Option and Result](../tests/conformance/outcomes.rs) | Eager arguments, lazy recovery, 1,001 comparisons with explicit matches and 20,000 retained [host results](../tests/fixtures/outcomes.goo) |
+| [Flattening one level](../tests/conformance/flatten.rs) | Group order, typed empty inputs, field agreement, closures and octet snapshots |
 | [Collecting tuple columns](../tests/conformance/unzip.rs) | Column types, traversal order, empty inputs, lexical calls and nested rows |
 | [Tuple truth](../tests/conformance/tuple_truth.rs) | Row presence, field tests, lexical predicates and evaluation order |
 | [Adjacent pairs](../tests/conformance/pairwise.rs) | Overlap, cursor positions, snapshots, compact ranges and callback context |

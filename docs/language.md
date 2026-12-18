@@ -688,6 +688,24 @@ Use `scores.items().unzip()` for a dictionary of players and scores. Iterating t
 
 The row type determines the number of columns. A singleton row produces a singleton tuple of lists. A list of lists has no fixed column count. If the input is an empty literal, annotate the result as in the last two lines. A single call can collect up to 4,194,304 entries across all columns. See [RFC 0128](../rfcs/0128-unzip.md).
 
+### Flattening one level
+
+Use `groups.flatten()` or `flatten(groups)` to collect the items from each group in order. This is a shorter way to write `[x for group in groups for x in group]`. Empty groups contribute no items.
+
+```rust
+fn main() {
+  let groups = [[4, 7], [], [2], [8, 3]];
+  println(groups.flatten(), flatten(groups).sum());
+  println([[[1], [2]], [[3]]].flatten());
+}
+```
+
+The first line prints `[4, 7, 2, 8, 3] 24`. The second prints `[[1], [2], [3]]` because one call removes one level. Use a result type to fill in missing information, as in `let ids: [int] = ([1], [], [2]).flatten();`.
+
+For `let rows = [(1, 2), (3, 4)];` the expression `rows.flatten()` gives `[1, 2, 3, 4]`. Calling `rows.unzip().flatten()` reads down each column and gives `[1, 3, 2, 4]`. When a pair contains different field types, use `unzip` to keep the columns separate.
+
+The [parcel manifest](../examples/parcels.goo) uses `deliveries.flatten().unzip()` to combine batches of parcels and then separate their labels and weights. A single `flatten` can collect up to 4,194,304 items. See [RFC 0129](../rfcs/0129-flatten.md).
+
 ### Adjacent pairs
 
 Use `xs.pairwise()` to compare each reading with the next one. For example, a series of heights gives a sequence of climbs and descents.
@@ -1602,6 +1620,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 | `min_by(xs, key)`, `max_by(xs, key)` | Select the first element with the smallest or largest key |
 | `min(a, b, ...)`, `max(a, b, ...)` | Select one of two or more same-typed values directly |
 | `reversed(xs)` | A list in reverse iteration order |
+| `flatten(groups)` | [Collect one level of nested iterables](#flattening-one-level) in order |
 | `unzip(rows)` | [Collect each tuple field](#collecting-tuple-columns) into its own list |
 | `pairwise(xs)` | [Adjacent pairs](#adjacent-pairs) in traversal order |
 | `sorted(xs)`, `sorted(xs, true)` | A new list in ascending or descending order |

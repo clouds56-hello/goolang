@@ -3340,3 +3340,32 @@ else:
 "#,
   );
 }
+
+#[test]
+fn flatten_collects_native_objects_and_rejects_oversized_groups() {
+  check_import(
+    include_str!("fixtures/flatten.goo"),
+    r#"
+import gc
+
+assert m.columns([5, 4, 7, 1], 2, 2) == [7, 1, 5, 4]
+assert m.combine(3, 2) == [0, 1, 2, 0, 1]
+assert m.adjacent(0) == []
+groups = m.batches(10000, 31, 5)
+entries = m.collect(groups)
+assert type(entries) is list and len(entries) == 10000
+assert all(a is b for a, b in zip(entries, (row for group in groups for row in group)))
+del groups
+gc.collect()
+for i, entry in enumerate(entries):
+  assert m.score(entry) == 2 * i + 5
+for fn, args in ((m.adjacent, (2097154,)), (m.combine, (1, 2147483647))):
+  try:
+    fn(*args)
+  except AssertionError as error:
+    assert "flattened list exceeds the element limit" in str(error)
+  else:
+    raise AssertionError("accepted too many flattened elements")
+"#,
+  );
+}
