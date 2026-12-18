@@ -150,3 +150,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0129](0129-flatten.md) | Flattening one level of iterables | Implemented |
 | [0130](0130-literal-exits.md) | Type evidence across exits in literals | Implemented |
 | [0131](0131-loop-sources.md) | User-defined loop sources | Implemented |
+| [0132](0132-parameter-patterns.md) | Patterns in function parameters | Proposed |
