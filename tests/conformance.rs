@@ -896,3 +896,6 @@ mod iterable;
 
 #[path = "conformance/fn_patterns.rs"]
 mod fn_patterns;
+
+#[path = "conformance/lambda_results.rs"]
+mod lambda_results;

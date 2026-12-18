@@ -361,7 +361,7 @@ impl Builder<'_, '_> {
   pub(super) fn lambda(
     &mut self,
     params: &[(Pattern, Option<Type>)],
-    body: &Expr,
+    body: &LambdaBody,
     hint: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
@@ -412,6 +412,21 @@ impl Builder<'_, '_> {
       }
       types.push(ty);
     }
+    let ret = if let LambdaBody::Block { result, .. } = body {
+      let ty = self.ty(result)?;
+      if let Some(expected) = ret
+        && expected != ty
+      {
+        return Err(
+          result
+            .span
+            .error(format!("expected {expected}, found {ty}")),
+        );
+      }
+      Some(ty)
+    } else {
+      ret
+    };
     let mut b = Builder::new(self.env, self.generated, self.generics, ret.clone());
     b.bind_parameters(params.iter().map(|(pattern, _)| pattern).zip(&types))?;
     for (name, binding) in &self.vars {
@@ -421,7 +436,11 @@ impl Builder<'_, '_> {
         outer: true,
       });
     }
-    let value = b.expr_at(body, Hint::Value(ret.as_ref()), ret.is_some())?;
+    let output = Hint::Value(ret.as_ref());
+    let value = match body {
+      LambdaBody::Expression(expr) => b.expr_at(expr, output, ret.is_some())?,
+      LambdaBody::Block { body, .. } => b.block(body, output, true)?,
+    };
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
     }

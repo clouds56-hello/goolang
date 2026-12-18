@@ -116,15 +116,21 @@ impl Preview<'_, '_, '_> {
     ))
   }
 
+  fn declared_result(&mut self, result: &Type) -> Option<Ty> {
+    let ty = self.builder.ty(result).ok()?;
+    self.charge(&ty)?;
+    Some(ty)
+  }
+
   // Keep an independently typed lambda intact through a wrapper such
   // as Some((n: int) => n + 1). Treating every nested lambda as empty
   // can give a later value control over its already known result.
   pub(super) fn lambda_shape(&mut self, expr: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
-    let ExprKind::Lambda(params, _) = &expr.value else {
+    let ExprKind::Lambda(params, body) = &expr.value else {
       return None;
     };
     self.remaining = self.remaining.checked_sub(params.len())?;
-    if !self.checking_receiver {
+    if !self.checking_receiver && matches!(**body, LambdaBody::Expression(_)) {
       return Some(Ty::function(vec![Ty::Never; params.len()], Ty::Never));
     }
     let mut types = Vec::with_capacity(params.len());
@@ -137,7 +143,11 @@ impl Preview<'_, '_, '_> {
       size.include(&ty, expr.span).ok()?;
       types.push(ty);
     }
-    let result = if types.iter().any(incomplete) {
+    // A local result annotation remains useful even if a later
+    // argument will supply one or more of the parameter types.
+    let result = if let LambdaBody::Block { result, .. } = body.as_ref() {
+      self.declared_result(result)?
+    } else if types.iter().any(incomplete) {
       Ty::Never
     } else {
       let args = types.iter().collect::<Vec<_>>();
@@ -182,6 +192,10 @@ impl Preview<'_, '_, '_> {
         if params.len() != inputs.len() {
           return None;
         }
+        let body = match body.as_ref() {
+          LambdaBody::Expression(expr) => expr,
+          LambdaBody::Block { result, .. } => return self.declared_result(result),
+        };
         let Some(scope) = scope else {
           return self.expr(body, None);
         };

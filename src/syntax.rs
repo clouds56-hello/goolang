@@ -229,6 +229,14 @@ impl LoopHead {
   }
 }
 
+/// Arrow lambdas take an expression. A declared result introduces
+/// a block with the same tail and return rules as a named function.
+#[derive(Clone, Debug)]
+pub enum LambdaBody {
+  Expression(Expr),
+  Block { result: Type, body: Block },
+}
+
 #[derive(Clone, Debug)]
 pub enum ExprKind {
   Int(i64),
@@ -249,7 +257,7 @@ pub enum ExprKind {
   Loop(LoopHead, Block),
   If(Box<[Condition]>, Block, Option<Box<Expr>>),
   Match(Box<Expr>, Vec<Arm>),
-  Lambda(Vec<(Pattern, Option<Type>)>, Box<Expr>),
+  Lambda(Vec<(Pattern, Option<Type>)>, Box<LambdaBody>),
   Call(Box<Expr>, Vec<Expr>),
   NamedCall(Box<NamedCall>),
   /// Expand a tuple in a positional argument. Inline tuple literals

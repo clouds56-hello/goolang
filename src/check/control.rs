@@ -91,7 +91,8 @@ impl Builder<'_, '_> {
         let ty = self.ret.clone().ok_or_else(|| {
           stmt
             .span
-            .error("a lambda with inferred result needs a tail expression")
+            .error("`return` in a lambda needs a known result type")
+            .help("Declare the result on the lambda, for example `(x: i32) -> i32 { return x; }`.")
         })?;
         let val = if let Some(e) = expr {
           self.expr_at(e, Hint::Value(Some(&ty)), true)?

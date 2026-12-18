@@ -3408,3 +3408,23 @@ assert m.apply(saved, 2) == 17
 "#,
   );
 }
+
+#[test]
+fn typed_lambdas_retain_their_captures_and_return_to_the_caller() {
+  check_import(
+    include_str!("fixtures/lambda_results.goo"),
+    r#"
+import gc
+
+items = [4, -9, 10]
+read = m.reader(items, 2)
+items.clear()
+steps = m.steps(7, 10000)
+gc.collect()
+assert [m.read(read, i, -1) for i in range(-1, 4)] == [-1, 6, -1, 12, -1]
+for i, f in enumerate(steps):
+  assert m.apply(f, i) == 7 + 2 * i
+  assert m.apply(f, -1) == 7
+"#,
+  );
+}

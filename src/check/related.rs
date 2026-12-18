@@ -293,7 +293,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if usable_hint(&item) {
       ItemContext::Element(item)
     } else if computed {
-      // An annotated lambda exposes its result only when checking
+      // An arrow lambda may reveal its result only when checking
       // its body. Keep useful evidence in the other tuple fields.
       ItemContext::ResolveArgument(item)
     } else {

@@ -4260,3 +4260,41 @@ fn declared_parameter_patterns_match_explicit_bindings_across_files() {
     assert!(artifacts(&pkg, &["sample"]) == reference);
   }
 }
+
+#[test]
+fn a_declared_lambda_result_matches_contextual_typing_through_a_reexport() {
+  let build = |local: bool| {
+    let declaration = if local {
+      "let f = (x: i32) -> Item"
+    } else {
+      "let f: (i32) => Item = (x: i32) =>"
+    };
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(score(3)); }}
+      #[test] fn check() {{ assert(score(4) == 9); }}
+      fn score(cap: i32) -> i32 {{
+        {declaration} {{ return make(x + cap); }};
+        f(5).n
+      }}
+      use api::Label as Item;
+      use data::create as make;
+      "#,
+    ));
+    pkg.sources.push(Source {
+      path: "data.goo".into(),
+      text: "fn create(n: i32) -> Row { Row { n } } pub struct Row { n: i32 }".into(),
+    });
+    pkg.sources.push(Source {
+      path: "api.goo".into(),
+      text: "pub use data::Row as Label;".into(),
+    });
+    pkg
+  };
+  let expected = artifacts(&build(false), &["check"]);
+  let mut pkg = build(true);
+  for _ in 0..pkg.sources.len() {
+    pkg.sources.rotate_left(1);
+    assert!(artifacts(&pkg, &["check"]) == expected);
+  }
+}

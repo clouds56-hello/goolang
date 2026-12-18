@@ -81,7 +81,10 @@ fn visit(expr: &Expr, found: Use<'_>) {
   use ExprKind as E;
   match &expr.value {
     E::Var(name) => found(name),
-    E::Lambda(_, body) => visit(body, found),
+    E::Lambda(_, body) => match body.as_ref() {
+      LambdaBody::Expression(expr) => visit(expr, found),
+      LambdaBody::Block { body, .. } => block(body, found),
+    },
     E::Block(body) | E::Loop(_, body) => block(body, found),
     E::If(test, yes, no) => {
       conditions(test, found);

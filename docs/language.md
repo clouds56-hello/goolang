@@ -1566,6 +1566,24 @@ Use `_` to discard a field or argument. The [leaderboard](../examples/leaderboar
 
 In `values.map({ ... })`, the block computes `largest` once. The list gives `n` its type even though the lambda comes after a local declaration. The same rule applies to the result of each `if` branch and `match` arm. Only the selected branch creates a callback. A generic call can also supply some parameter types and leave others for you to annotate. See [RFC 0046](../rfcs/0046-callback-context.md) for an example with `(n, text: str) => n + text.len()`.
 
+### Declaring a lambda result
+
+Write `(inputs) -> Type { ... }` to give a lambda its own result type. In this example the list determines that `n` has type `i32`. The annotation tells the compiler what each early return and the last expression must produce.
+
+```rust
+fn main() {
+  let values = [-2, 0, 4].map((n) -> i32 {
+    if n < 0 { return 0; }
+    2 * n
+  });
+  println(values);
+}
+```
+
+The output is `[0, 0, 8]`. Each `return` ends one callback. The other elements still run. A callback returning `Option` or `Result` can also use `?` to leave early. See the [greenhouse readings](../examples/greenhouse.goo) and [RFC 0133](../rfcs/0133-lambda-results.md).
+
+Use parentheses around the inputs, including `()` for no arguments. A standalone declaration can give both types, as in `let double = (n: int) -> int { n * 2 };`. For a function-valued result, write `let add = (x: i32) -> (i32) => i32 { y => x + y };`. The block begins after the complete result type. The shorter `x => expression` form still works when inference or a caller supplies the result.
+
 ### Named callbacks
 
 You can pass an overloaded or generic function by name when the caller knows the input types. An annotation can supply the entire signature.

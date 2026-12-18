@@ -2308,7 +2308,7 @@ fn partial_callback_context_stays_on_the_value_paths() {
     ),
     (
       "[1].map({ n => { return n; } });",
-      "inferred result needs a tail expression",
+      "`return` in a lambda needs a known result type",
     ),
     (
       "[1].map({ n => Option::Some(Option::Some(n)?) });",
@@ -9038,4 +9038,142 @@ fn argument_labels_belong_to_whole_parameters() {
     let err = Package::single(&src).check().unwrap_err();
     assert!(err.message.contains(message), "{src} {err:?}");
   }
+}
+
+#[test]
+fn result_markers_require_a_parameter_list_type_and_block() {
+  for (body, message, at) in [
+    ("x -> i32 { x }", "needs a parameter list", "x"),
+    (
+      "(n: i32) -> { n }",
+      "expected a lambda result type after `->`",
+      "{",
+    ),
+    ("(n: i32) -> i32 n", "expected a block", "n"),
+    ("(n: i32) -> i32 => n", "expected a block", "=>"),
+    ("(n) -> i32 { n }", "cannot infer the type of `n`", "n"),
+    ("(n: i32) -> Label { n }", "unknown type `Label`", "Label"),
+    (
+      "(n: i32 = 1) -> i32 { n }",
+      "only declared function parameters",
+      "=",
+    ),
+    (
+      "((x, x): (i32, i32)) -> i32 { x }",
+      "duplicate lambda parameter",
+      "x",
+    ),
+    (
+      "([x, ..]: [i32]) -> i32 { x }",
+      "this pattern can fail",
+      "[x, ..]",
+    ),
+  ] {
+    let src = format!("fn main() {{ let f = {body}; }}");
+    let err = Package::single(&src).check().unwrap_err();
+    assert!(err.message.contains(message), "{src} {err:?}");
+    assert_eq!(&src[err.span.start..err.span.end], at);
+  }
+}
+
+#[test]
+fn declared_results_constrain_the_body_and_must_agree_with_the_context() {
+  for (body, message, at) in [
+    (
+      "let f = (n: i32) -> str { return n; };",
+      "expected str, found i32",
+      "n",
+    ),
+    (
+      "let f = (n: i32) -> str { str(n); };",
+      "expected str, found ()",
+      "{ str(n); }",
+    ),
+    (
+      "let f = () -> i32 { return; };",
+      "expected i32, found ()",
+      "return;",
+    ),
+    (
+      "let f = () -> dict<str, int> {};",
+      "expected dict<str, int>, found ()",
+      "{}",
+    ),
+    (
+      "let f = (n: i32) -> int { n };",
+      "expected int, found i32",
+      "n",
+    ),
+    (
+      "let f: (i32) => i32 = (x) -> int { int(x) };",
+      "expected i32, found int",
+      "int",
+    ),
+    (
+      "let f: (i32) => int = (x: int) -> int { x };",
+      "expected i32, found int",
+      "x",
+    ),
+    (
+      "let f = () -> (i32) => str { (n) -> i32 { n } };",
+      "expected str, found i32",
+      "i32",
+    ),
+    (
+      "let f = (r: Option<i32>) -> Result<i32, str> { Result::Ok(r?) };",
+      "cannot propagate Option",
+      "r?",
+    ),
+    (
+      "let f = (r: Result<i32, i32>) -> Result<str, str> { Result::Ok(str(r?)) };",
+      "cannot propagate Result",
+      "r?",
+    ),
+    (
+      "let f = () -> i32 { return 0; 1 };",
+      "unreachable expression",
+      "1",
+    ),
+    (
+      "let mut n = 3; let f = () -> () { n += 1; };",
+      "cannot assign to immutable",
+      "n",
+    ),
+    (
+      "loop { let f = () -> i32 { break; }; break; }",
+      "loop control outside",
+      "break;",
+    ),
+  ] {
+    let src = format!("fn main() {{ {body} }}");
+    let err = Package::single(&src).check().unwrap_err();
+    assert!(err.message.contains(message), "{src} {err:?}");
+    assert_eq!(&src[err.span.start..err.span.end], at, "{src}");
+  }
+}
+
+#[test]
+fn an_unconstrained_exit_points_to_the_lambda_result_syntax() {
+  for body in [
+    "(n: i32) => { return n; }",
+    "(n: Option<i32>) => Option::Some(n?)",
+  ] {
+    let pkg = Package::single(format!("fn main() {{ let f = {body}; }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(err.message.contains("known"), "{err:?}");
+    assert!(err.help.unwrap().contains("->"));
+  }
+}
+
+#[test]
+fn the_function_type_limit_includes_the_declared_result() {
+  let source = |width| {
+    format!(
+      "type Wide = ({}); fn f() {{ let identity = (x: Wide) -> Wide {{ x }}; }}",
+      "i32, ".repeat(width),
+    )
+  };
+  check(&source(8190));
+  let err = Package::single(source(8191)).check().unwrap_err();
+  assert!(err.message.contains("too large"), "{err:?}");
 }

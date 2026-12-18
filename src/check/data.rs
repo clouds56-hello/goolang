@@ -134,6 +134,10 @@ impl<'p> Builder<'p, '_> {
 
   pub(super) fn propagate(&mut self, inner: &Expr, span: Span) -> Result<Value> {
     let input = self.expr(inner, None)?;
+    if self.ret.is_none() && input.ty.outcome().is_some() {
+      return Err(span.error("`?` requires a known Option or Result return type")
+        .help("Declare the lambda result, for example `(x: Option<i32>) -> Option<i32> { Option::Some(x? + 1) }`."));
+    }
     let (Ty::Enum(..), Some(ret @ Ty::Enum(..))) = (&input.ty, &self.ret) else {
       return Err(
         span.error("`?` requires an Option or Result operand and a matching return type"),

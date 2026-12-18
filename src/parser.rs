@@ -1350,7 +1350,7 @@ impl<'s> Parser<'s> {
         };
         ExprKind::Unary(op, Box::new(self.expr_bp(POWER_BP, ExprMode::value(free))?))
       }
-      Token::Text("(") if free && self.lambda_ahead() => self.lambda_expression()?,
+      Token::Text("(") if self.lambda_ahead(free) => self.lambda_expression()?,
       Token::Text("(") => return self.parenthesized(start),
       Token::Text("[") => self.list_expression()?,
       Token::Text("{") => self.nested(|p| p.braced(true))?,
@@ -1421,8 +1421,29 @@ impl<'s> Parser<'s> {
       p.reject_default()?;
       Ok((pattern, ty))
     })?;
-    self.expect("=>")?;
-    Ok(ExprKind::Lambda(params, Box::new(self.expr()?)))
+    let body = if self.eat("->") {
+      if self.text() == "{" {
+        return Err(
+          self
+            .span()
+            .error("expected a lambda result type after `->`")
+            .help("Write a type here or replace `->` with `=>` to infer the result."),
+        );
+      }
+      let result = self.ty()?;
+      if self.text() != "{" {
+        return Err(self.span().error("expected a block after the lambda result type")
+          .help("Write `(x: i32) -> i32 { x + 1 }` or use `(x: i32) => x + 1` for an inferred result."));
+      }
+      LambdaBody::Block {
+        result,
+        body: self.block()?,
+      }
+    } else {
+      self.expect("=>")?;
+      LambdaBody::Expression(self.expr()?)
+    };
+    Ok(ExprKind::Lambda(params, Box::new(body)))
   }
 
   fn if_expression(&mut self) -> Result<ExprKind> {
@@ -1472,12 +1493,26 @@ impl<'s> Parser<'s> {
       PathUse::Value
     })?;
     let args = self.type_arguments()?;
+    if args.is_empty() && self.text() == "->" && !name.value.contains("::") {
+      return Err(
+        name
+          .span
+          .error("a lambda with a declared result needs a parameter list")
+          .help(format!(
+            "Put parentheses around the input, as in `({}) -> T {{ ... }}`.",
+            name.value
+          )),
+      );
+    }
     Ok(if args.is_empty() && free && self.eat("=>") {
       if name.value.contains("::") {
         return Err(name.span.error("a lambda parameter must be a local name"));
       }
       let pattern = name.span.at(PatternKind::Bind(name, false));
-      ExprKind::Lambda(vec![(pattern, None)], Box::new(self.expr()?))
+      ExprKind::Lambda(
+        vec![(pattern, None)],
+        Box::new(LambdaBody::Expression(self.expr()?)),
+      )
     } else if self.eat("::") {
       let path = self.type_path(name, args)?;
       let member = self.type_or_variant()?;
@@ -1589,7 +1624,9 @@ impl<'s> Parser<'s> {
     Ok(ExprKind::Interpolate(parts))
   }
 
-  fn lambda_ahead(&self) -> bool {
+  // An arrow can introduce a match arm after a guard expression.
+  // A result marker always introduces a lambda with its own block.
+  fn lambda_ahead(&self, free: bool) -> bool {
     let mut depth = 0;
     for (i, token) in self.tokens.iter().enumerate().skip(self.pos) {
       match token.value.text() {
@@ -1597,7 +1634,8 @@ impl<'s> Parser<'s> {
         ")" => {
           depth -= 1;
           if depth == 0 {
-            return self.tokens[i + 1].value.text() == "=>";
+            let next = self.tokens[i + 1].value.text();
+            return next == "->" || free && next == "=>";
           }
         }
         _ => (),

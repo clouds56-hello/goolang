@@ -1,6 +1,6 @@
 # RFC 0133 · Declared lambda results
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Functions as values](0002-language-core.md), [Generic data and errors](0004-generic-data.md), [Callback context](0046-callback-context.md), [Lambda patterns](0050-lambda-patterns.md), [Function parameter patterns](0132-parameter-patterns.md)
 
@@ -66,3 +66,5 @@ Should inference eventually combine early exits in an unannotated arrow lambda? 
 ## Decision and evidence
 
 Of 20,160 paired declarations, 15,900 produced the same four binaries and 4,260 failed in both forms. The prototype preserved all 56,901 earlier successes across 155,594 inputs. The block marker also allows an immediately invoked typed lambda in a condition without changing how the parser finds a match arm.
+
+The [greenhouse example](../examples/greenhouse.goo) uses a local result with propagation and a second lambda with contextual input. The [execution tests](../tests/conformance/lambda_results.rs) check nested blocks, captures, result hints and method priority. The [order tests](../tests/order.rs) compare emitted files for the two forms. The [host fixture](../tests/fixtures/lambda_results.goo) exercises early returns after collection.

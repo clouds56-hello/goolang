@@ -1,0 +1,40 @@
+type Sample = (str, Option<i32>);
+
+fn greenhouse(samples: [Sample], low: i32, high: i32) -> [str] {
+  let inspect = (value: Option<i32>) -> Result<i32, str> {
+    let degrees = value.ok_or("offline")?;
+    if degrees < low { return Result::Err("too cold"); }
+    if degrees > high { return Result::Err("too warm"); }
+    Result::Ok(degrees)
+  };
+
+  samples.map(((name, value)) -> str {
+    let status = match inspect(value) {
+      Result::Ok(n) => f"{n} °C",
+      Result::Err(reason) => reason
+    };
+    f"{name} {status}"
+  })
+}
+
+#[test]
+fn boundaries_are_included() {
+  let rows = [("A", Option::Some(16)), ("B", Option::Some(24))];
+  assert(greenhouse(rows, 16, 24) == ["A 16 °C", "B 24 °C"]);
+}
+
+#[test]
+fn a_missing_reading_does_not_stop_the_next_check() {
+  let rows = [("A", Option::None), ("B", Option::Some(25))];
+  assert(greenhouse(rows, 16, 24) == ["A offline", "B too warm"]);
+}
+
+fn main() {
+  let rows = [
+    ("Gate", Option::Some(9)),
+    ("North", Option::None),
+    ("South", Option::Some(21)),
+    ("Roof", Option::Some(26))
+  ];
+  for line in greenhouse(rows, 16, 24) { println(line); }
+}

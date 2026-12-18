@@ -3108,3 +3108,40 @@ fn function_patterns_resolve_in_the_declaring_package_and_keep_whole_labels() {
   );
   fails(root, &["check", "."], "private");
 }
+
+#[test]
+fn lambda_result_types_use_the_header_scope_and_respect_dependency_visibility() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let model = r#"
+    pub struct Tag { n: i32 }
+    pub fn make(n: i32) -> Tag { Tag { n } }
+  "#;
+  write(root, "model/src/api.goo", model);
+  write(root, "src/other.goo", "struct Ticket { name: str }");
+  let main = r#"
+    fn main() {
+      let issue = (n: i32) -> Ticket {
+        use other::Ticket;
+        let local = Ticket { name: "unused" };
+        make(n)
+      };
+      println(issue(42).n);
+      use model::api::{Tag as Ticket, make};
+    }
+  "#;
+  write(root, "src/main.goo", main);
+  both(root, ".", "42\n");
+  write(
+    root,
+    "model/src/api.goo",
+    &model.replace("pub struct", "struct"),
+  );
+  fails(root, &["check", "."], "private");
+}

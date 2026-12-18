@@ -5376,3 +5376,38 @@ fn declared_patterns_unpack_host_slots_and_trace_escaped_projections() {
     );
   }
 }
+
+#[test]
+fn typed_lambdas_keep_projected_items_alive_until_release() {
+  let module = binary(include_str!("fixtures/lambda_results.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const items = e.goo_alloc(16)
+      const base = e.goo_live()
+      words(items, 4).set([3, 4, -9, 10])
+      const reader = e.reader(items, 2)
+      words(items, 4).fill(0)
+      const steps = e.steps(7, 10000)
+      e.goo_collect()
+      const results = [-1, 0, 1, 2, 3].map(i => e.read(reader, i, -1))
+      assert.deepEqual(results, [-1, 6, -1, 12, -1])
+      const callbacks = Array.from(words(steps + 4, 10000))
+      for (let i = 0; i < callbacks.length; i++) {
+        assert.equal(e.apply(callbacks[i], i), 7 + 2 * i)
+        assert.equal(e.apply(callbacks[i], -1), 7)
+      }
+      e.goo_release(steps)
+      e.goo_release(reader)
+      e.goo_collect()
+      assert.equal(e.goo_live(), base)
+      "#,
+    );
+  }
+}
