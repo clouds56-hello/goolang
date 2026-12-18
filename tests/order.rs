@@ -3314,3 +3314,91 @@ fn tuple_join_spelling_and_module_order_preserve_all_artifacts() {
     }
   }
 }
+
+#[test]
+fn keyed_update_spelling_and_module_order_preserve_all_artifacts() {
+  let build = |dot: bool, explicit: bool, extra: bool| {
+    let scores = if explicit {
+      "dict::<str, [int]>()"
+    } else {
+      "dict()"
+    };
+    let ids = if explicit { "set::<int>()" } else { "set()" };
+    let fixed = if explicit {
+      "frozenset::<str>()"
+    } else {
+      "frozenset()"
+    };
+    let call = |first: &str, op: &str, args: &str| {
+      if dot {
+        format!("{first}.{op}({args})")
+      } else {
+        format!("{op}({first}, {args})")
+      }
+    };
+    let d = call(scores, "insert", "LABEL, [make(4)]");
+    let s = call(ids, "add", "make(7)");
+    let f = call(fixed, "remove", "make(true)");
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn changed() {{
+        assert(build() == (4n, 1, 0, "abc", [1, 2]));
+      }}
+      fn build() -> Row {{
+        let d = {d};
+        let s = {s};
+        let f = {f};
+        let text = b"ac".insert(-1, 98);
+        (d[LABEL][0], s.len(), f.len(), text.decode(), [1].insert(1, 2))
+      }}
+      type Row = (int, i32, i32, str, [i32]);
+      use parts::{{make, NAME as LABEL}};
+      "#
+    ));
+    package.sources.push(Source {
+      path: "parts.goo".into(),
+      text: r#"
+        const NAME: str = "id";
+        multi fn make(n: i32) -> int { int(n) }
+        multi fn make(test: bool) -> str { "other" }
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn insert(n: i32, key: i32, value: i32) -> bool { false }
+          fn add(n: i32, key: i32) -> bool { false }
+          fn remove(n: i32, key: i32) -> bool { false }
+          struct Point { add: (int) => int, remove: (str) => int }
+          struct Spare {}
+          impl Spare {
+            fn insert(self) -> str { "unused" }
+            fn add(self) -> bool { true }
+            fn remove(self) -> i32 { 4 }
+            fn make(self) -> i32 { 7 }
+          }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["changed"]);
+  for dot in [false, true] {
+    for explicit in [false, true] {
+      let mut pkg = build(dot, explicit, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["changed"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, explicit {explicit}"
+          );
+        }
+      }
+    }
+  }
+}

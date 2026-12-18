@@ -120,7 +120,7 @@ enum Source<'a> {
 }
 
 impl related::Preview<'_, '_, '_> {
-  fn literal_set(&mut self, expr: &Expr) -> bool {
+  pub(super) fn literal_set(&mut self, expr: &Expr) -> bool {
     use ExprKind as E;
     match &expr.value {
       E::Set(_) => true,

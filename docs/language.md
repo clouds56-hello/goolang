@@ -455,9 +455,29 @@ This prints `2 8` followed by `blue` and `green`. See [the counting example](../
 
 - Use `d[key]` for a required key and `d.get(key)` for an `Option<V>`. `key in d` and `d.contains(key)` both test membership. A dictionary iterates over its keys. `keys()`, `values()` and `items()` return lists in insertion order. Each item is a pair.
 - `d.insert(k, v)` returns an updated dictionary. For a mutable local, `d[k] = v;` [rebinds it](#indexed-updates) to that result. Replacing an existing key preserves its position. `d.remove(k)` omits the key if present. `dict(pairs)` builds a dictionary from an iterable of pairs. In a literal or a merge with `a | b`, the last value for each key wins.
-- `set(xs)`, `frozenset(xs)` and `list(xs)` collect iterable elements. For a singleton use `{value,}`. The spelling `{value}` is a block. Annotate empty collections, for example `let seen: set<str> = set();` or `let scores: dict<str, int> = {};`. Without a dictionary context `{}` still yields unit.
+- `set(xs)`, `frozenset(xs)` and `list(xs)` collect iterable elements. For a singleton use `{value,}`. The spelling `{value}` is a block. When no other expression gives an empty collection its type, add an annotation, for example `let seen: set<str> = set();` or `let scores: dict<str, int> = {};`. Without a dictionary context `{}` still yields unit.
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
 - Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, tuples with a common field type, ranges, text and binary data.
+
+### Starting with an empty collection
+
+An insertion can tell the compiler both types in an empty dictionary. For example, `dict().insert("Blue", 7)` creates a `dict<str, i32>`. The equivalent free call is `insert(dict(), "Blue", 7)`. You can also start with `{}.insert("Blue", 7)`. A stored `()` stays unit.
+
+```rust
+fn main() {
+  let rounds = {"Blue": []}.insert("Red", [7, 3]);
+  let crews = set().add("Red").add("Blue");
+  for crew in crews {
+    println(crew, rounds[crew].sum());
+  }
+}
+```
+
+This prints `Blue 0` and `Red 10`. The scores for Red supply the element type for Blue's empty list. The first call to `add` gives the set its string type. Each call returns a new collection, so an earlier round keeps its scores.
+
+A result annotation can fill gaps too. Use `let scores: dict<str, [int]> = dict().insert("Blue", []);` when all the lists are empty. A removal like `dict().remove("Blue")` still needs a value type. Write `dict::<str, int>().remove("Blue")` or annotate the result. For a set, a single member suffices even for removal, as in `frozenset().remove(7)`.
+
+See the [standings example](../examples/standings.goo) and [RFC 0118](../rfcs/0118-keyed-updates.md).
 
 ### Testing set relationships
 

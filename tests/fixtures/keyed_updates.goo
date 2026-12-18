@@ -1,0 +1,22 @@
+type Scores = dict<i32, [i32]>;
+type Snapshot = (Scores, Scores, set<i32>, frozenset<i32>);
+type Read = () => Snapshot;
+type Packets = dict<i32, bytearray>;
+
+pub fn remember(a: i32, b: i32, c: i32, skip: i32) -> Read {
+  let before = dict().insert(a, [a, b]).insert(b, [b, c]);
+  let after = before.insert(a, [c, a]).insert(c, [c, b]).remove(skip);
+  let active = set().add(a).add(b).add(c).remove(skip);
+  let frozen = frozenset().add(c).add(a).remove(skip);
+  () => (before, after, active, frozen)
+}
+
+pub fn recall(read: Read) -> Snapshot {
+  read()
+}
+
+pub fn packets(a: i32, b: i32) -> (Packets, memoryview, Packets) {
+  let data: Packets = {}.insert(a, b"go").insert(b, b"hi");
+  let saved = data[a].memoryview();
+  (data, saved, data.insert(a, b"ok"))
+}

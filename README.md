@@ -130,6 +130,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Revision history](examples/revisions.goo) | `goo run examples/revisions.goo` | [Edit a slice](docs/language.md#slice-assignment) of UTF-8 bytes and branch from an earlier draft |
 | [Vote tally](examples/tally.goo) | `goo run examples/tally.goo` | [Count each first write-in from zero](docs/language.md#lookup-with-a-fallback) and preserve ballot order |
 | [Pickup](examples/pickup.goo) | `goo run examples/pickup.goo` | [Merge dispatch sheets and compare sets](docs/language.md#combining-sets-and-dictionaries) to find orders that still need a van |
+| [Standings](examples/standings.goo) | `goo run examples/standings.goo` | [Start with an empty dictionary and set](docs/language.md#starting-with-an-empty-collection) and tally each team's scores |
 | [Rehearsal](examples/rehearsal.goo) | `goo run examples/rehearsal.goo` | [Check set relationships](docs/language.md#testing-set-relationships) to find a studio with the right equipment and open hours |
 | [Temperatures](examples/temperatures.goo) | `goo run examples/temperatures.goo` | [Look up a formatter](docs/language.md#dictionary-lookup-types) for a batch of readings in Celsius, Fahrenheit or kelvin |
 | [Rainfall](examples/rainfall.goo) | `goo run examples/rainfall.goo` | [Use dictionary columns](docs/language.md#dictionary-projections) to total readings and find the wettest day after a correction |

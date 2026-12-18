@@ -1,25 +1,26 @@
-//! A list and the new item can help type each other. A byte literal
-//! has only one applicable buffer type. Resolve members before giving
-//! either kind of receiver the prelude operation's context.
+//! Resolve members before passing context to a collection update.
+//! A single receiver preview distinguishes a dictionary insertion
+//! from a positional insertion into a list or byte array.
 
 use super::*;
 use traversal::Rows;
 
 impl Builder<'_, '_> {
-  pub(super) fn sequence_update(
-    &mut self,
-    call: &Call<'_>,
-    expected: Option<&Ty>,
-  ) -> Result<Value> {
+  pub(super) fn update_call(&mut self, call: &Call<'_>, expected: Option<&Ty>) -> Result<Value> {
     let Call { name, span, .. } = *call;
     let replace = name.value == "with_byte";
     let insert = name.value == "insert";
+    let keyed = matches!(name.value.as_str(), "add" | "remove");
     let count = if replace || insert { 3 } else { 2 };
     let Some((first, rest)) = call.split() else {
       return Err(span.error(format!("expected {count} arguments, found 0")));
     };
     let resolved = if call.member {
-      let input = self.input(first, None)?;
+      let input = if keyed {
+        Input::Value(self.expr(first, None)?)
+      } else {
+        self.input(first, None)?
+      };
       if let Input::Value(value) = &input
         && let Some(result) = self.member_call(value, call, expected)?
       {
@@ -33,10 +34,23 @@ impl Builder<'_, '_> {
     if name.value == "extend" {
       return self.extend_call(first, resolved, &rest[0], expected, span);
     }
+    // A bare pair of braces can construct a dictionary where the
+    // operation requires one. Preview callback inputs before asking
+    // the updated item to complete a genuinely missing component.
+    let shape = if resolved.is_some() {
+      None
+    } else if (insert || name.value == "remove") && empty_braces(first) {
+      Some(Ty::dict(Ty::Never, Ty::Never))
+    } else {
+      related::Preview::new(self).receiver(first)
+    };
+    if keyed || insert && matches!(shape, Some(Ty::Dict(..))) {
+      return self.keyed_update(call, resolved, shape, expected);
+    }
     let mut item = Argument::new(&rest[rest.len() - 1]);
     let input = match resolved {
       Some(input) => input,
-      None => self.update_receiver(first, &name.value, &mut item, expected)?,
+      None => self.update_receiver(first, &name.value, shape, &mut item, expected)?,
     };
     let value = match input {
       Input::Rows(rows) if insert => {
@@ -52,8 +66,9 @@ impl Builder<'_, '_> {
       }
       other => self.materialize(other),
     };
+    // An overload can hide its result until ordinary checking.
     if insert && matches!(value.ty, Ty::Dict(..)) {
-      return self.collection_method("insert", value, rest, span);
+      return self.keyed_update(call, Some(Input::Value(value)), None, expected);
     }
     if value.ty == Ty::Never {
       if replace {
@@ -89,10 +104,11 @@ impl Builder<'_, '_> {
     &mut self,
     first: &Expr,
     method: &str,
+    shape: Option<Ty>,
     item: &mut Argument<'_>,
     expected: Option<&Ty>,
   ) -> Result<Input> {
-    match related::Preview::new(self).receiver(first) {
+    match shape {
       Some(Ty::Bytes) => self.expr(first, Some(&Ty::ByteArray)).map(Input::Value),
       Some(Ty::List(elem)) if method != "with_byte" => {
         if let Some(elem) = context::iterable_element(expected, false) {

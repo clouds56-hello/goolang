@@ -4743,3 +4743,68 @@ fn tuple_concatenation_traces_both_halves_after_the_sources_are_released() {
     );
   }
 }
+
+#[test]
+fn inferred_keyed_updates_retain_traced_snapshots_and_views() {
+  let module = binary(include_str!("fixtures/keyed_updates.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const fs = require("node:fs")
+      const code = fs.readFileSync("program.wasm")
+      const module_bytes = new WebAssembly.Module(code)
+      assert.deepEqual(WebAssembly.Module.imports(module_bytes), [])
+      const e = new WebAssembly.Instance(module_bytes).exports
+      const cases = [[1, 2, 3, 0], [2, 2, 3, 2], [1, 2, 1, 2], [-2147483648, 2147483647, 0, 5]]
+      const words = (p, n) => Array.from(new Int32Array(e.memory.buffer, p, n))
+      const word = p => new Int32Array(e.memory.buffer, p, 1)[0]
+      const list = p => words(p + 4, word(p))
+      const bytes = p => Buffer.from(e.memory.buffer, p + 4, word(p)).toString("ascii")
+      const table = (p, load) => list(p).map(q => [word(q), load(word(q + 4))])
+      const members = (xs, skip) => [...new Set(xs)].filter(x => x !== skip).sort((a, b) => a - b)
+      const base = e.goo_live()
+      for (const [a, b, c, skip] of cases) {
+        const read = e.remember(a, b, c, skip)
+        e.goo_collect()
+        const row = e.recall(read)
+        e.goo_release(read)
+        e.goo_collect()
+        const [first, second, active, frozen] = words(row, 4)
+        const before = new Map([[a, [a, b]], [b, [b, c]]])
+        const after = new Map(before)
+        after.set(a, [c, a])
+        after.set(c, [c, b])
+        after.delete(skip)
+        assert.notEqual(first, second)
+        assert.deepEqual(table(first, list), [...before])
+        assert.deepEqual(table(second, list), [...after])
+        if (![a, c, skip].includes(b)) {
+          const previous = new Map(table(first, x => x))
+          const current = new Map(table(second, x => x))
+          assert.equal(previous.get(b), current.get(b))
+        }
+        assert.deepEqual(list(active), members([a, b, c], skip))
+        assert.deepEqual(list(frozen), members([c, a], skip))
+        const packets = e.packets(a, b)
+        e.goo_collect()
+        const [original, view, latest] = words(packets, 3)
+        const expected = new Map([[a, "go"], [b, "hi"]])
+        assert.deepEqual(table(original, bytes), [...expected])
+        const start = new Map(table(original, x => x)).get(a)
+        assert.deepEqual(words(view, 4), [2, start, 0, 0])
+        expected.set(a, "ok")
+        assert.deepEqual(table(latest, bytes), [...expected])
+        const end = new Map(table(latest, x => x)).get(a)
+        assert.notEqual(start, end)
+        e.goo_release(packets)
+        e.goo_release(row)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      "#,
+    );
+  }
+}

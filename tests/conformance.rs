@@ -857,3 +857,6 @@ mod binary_context;
 
 #[path = "conformance/shared_parameters.rs"]
 mod shared_parameters;
+
+#[path = "conformance/keyed_updates.rs"]
+mod keyed_updates;

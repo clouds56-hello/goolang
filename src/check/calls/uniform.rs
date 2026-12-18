@@ -287,9 +287,9 @@ impl<'p> Builder<'p, '_> {
     }
     if matches!(
       name.value.as_str(),
-      "append" | "extend" | "insert" | "with_byte"
+      "append" | "extend" | "insert" | "with_byte" | "add" | "remove"
     ) {
-      return self.sequence_update(call, expected).map(Input::Value);
+      return self.update_call(call, expected).map(Input::Value);
     }
     if name.value == "dict"
       && !call.member

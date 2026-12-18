@@ -1,6 +1,6 @@
 # RFC 0118 · Types for dictionary and set updates
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Keyed collections](0010-keyed-collections.md), [Uniform calls](0083-uniform-calls.md), [Dictionary constructors](0090-dict-fromkeys.md), [Projections](0091-dictionary-projections.md), [Keyed operators](0093-keyed-operators.md), [Lookup context](0107-dictionary-lookups.md), [Sequence insertion](0116-sequence-insert.md)
 
@@ -63,3 +63,7 @@ The rules for inferring empty update inputs do not change which types can serve 
 ## Decision and evidence
 
 In the first local prototype a later argument could replace the known input of a lambda in the receiver. For `{"a": (x: i32) => x + 1}.insert("b", x => x + 2)` that lost the parameter type of the second callback. Inspecting independently typed callbacks first preserves the earlier information. The revised prototype kept all 7,648 successful cases in a generated suite of 31,360 callback updates.
+
+The [checker](../src/check/calls/keyed_updates.rs) now uses the receiver preview and the existing saved argument mechanism. In 36,096 generated calls it kept all 2,664 successful cases and accepted 2,974 more. These include 354 calls where an early return in the receiver skips the arguments of `add` or `remove`. The callback suite gained 1,632 successes. A separate set of 36,096 positional insertion cases kept the same results and diagnostics. Explicit and inferred calls across 2,304 package variations produced identical application and test binaries.
+
+The [language tests](../tests/conformance/keyed_updates.rs) exercise both call spellings, effects and exits. The [host fixture](../tests/fixtures/keyed_updates.goo) retains a pair of score tables in a closure and keeps a view across a packet replacement. Each of the five hosts passed 32,000 sets of inputs. The [standings example](../examples/standings.goo) starts with the first score and keeps earlier rounds available.

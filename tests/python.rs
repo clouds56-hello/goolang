@@ -3008,3 +3008,42 @@ for n in [0, 1, 127, 255]:
 "#,
   );
 }
+
+#[test]
+fn inferred_keyed_updates_keep_native_types_and_snapshots() {
+  check_import(
+    include_str!("fixtures/keyed_updates.goo"),
+    r#"
+import gc
+
+for a, b, c, skip in [[1, 2, 3, 0], [2, 2, 3, 2], [1, 2, 1, 2], [-2147483648, 2147483647, 0, 5]]:
+  read = m.remember(a, b, c, skip)
+  gc.collect()
+  first, second, active, frozen = m.recall(read)
+  del read
+  gc.collect()
+  before = {a: [a, b], b: [b, c]}
+  after = before.copy()
+  after[a] = [c, a]
+  after[c] = [c, b]
+  after.pop(skip, None)
+  assert type(first) is type(second) is dict and first is not second
+  assert list(first.items()) == list(before.items())
+  assert list(second.items()) == list(after.items())
+  if b not in (a, c, skip):
+    assert first[b] is second[b]
+  assert type(active) is set and active == {a, b, c} - {skip}
+  assert type(frozen) is frozenset and frozen == frozenset((c, a)) - {skip}
+  original, view, latest = m.packets(a, b)
+  expected = {a: b"go", b: b"hi"}
+  assert list(original.items()) == list(expected.items())
+  assert type(original[a]) is bytearray and view.obj is original[a]
+  assert type(view) is memoryview and not view.readonly
+  expected[a] = b"ok"
+  assert list(latest.items()) == list(expected.items())
+  latest[a][0] = 33
+  assert bytes(view) == (b"hi" if a == b else b"go")
+  view.release()
+"#,
+  );
+}

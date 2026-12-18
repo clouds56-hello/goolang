@@ -2416,3 +2416,80 @@ fn joined_tuple_fields_keep_method_priority_and_lexical_functions() {
   );
   both(root, ".", "south 5 5 8\n10 10\n4 4 5 5\n[] 11\n");
 }
+
+#[test]
+fn keyed_updates_respect_receiver_methods_and_lexical_scope() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"scores\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use values::Card;
+    use mod values as ops;
+
+    fn main() {
+      let card = Card { code: 7 };
+      let d = dict().insert("n", card);
+      println(d["n"].add(2), add(card, 3), ops::add(card, 4));
+      println(insert({}, "x", 2), set().add(4), remove(frozenset(), "x"));
+      {
+        use local::{edit as insert, erase as remove, plus as add};
+        println({}.insert(2, 5), insert({}, 3, 4), add(5, 3));
+        println(card.insert(2, 1), remove(card, 3), remove("a", "b"));
+      }
+      let add = (x: i32, y: i32) => x * y;
+      println(card.add(1), 5.add(3));
+      println(dict().insert("x", 7).remove("x"));
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/values.goo",
+    r#"
+    struct Card { code: i32 }
+    impl Card {
+      fn add(self, n: i32) -> i32 { self.code + n }
+      fn insert(self, a: i32, b: i32) -> i32 { self.code + a + b }
+      fn remove(self, n: i32) -> i32 { self.code - n }
+    }
+    fn add(card: Card, n: i32) -> i32 { card.code * n }
+    "#,
+  );
+  write(
+    root,
+    "src/local.goo",
+    r#"
+    fn edit(u: (), i: i32, v: i32) -> i32 { i * v }
+    fn erase(s: str, t: str) -> str { s + t }
+    fn plus(x: i32, y: i32) -> i32 { x + y }
+    "#,
+  );
+  write(
+    root,
+    "src/spare.goo",
+    r#"
+    fn insert(x: (), a: i32, b: i32) -> str { "hidden" }
+    fn remove(x: (), a: str) -> str { "hidden" }
+    fn add(n: i32, v: i32) -> str { "hidden" }
+    struct Other { insert: (i32, i32) => int, add: (i32) => int, remove: (int) => bool }
+    impl Other {
+      fn insert(self, a: int, b: int) -> str { "unused" }
+      fn add(self) -> bool { true }
+      fn remove(self, k: i32) -> int { int(k) }
+      fn keep(self) -> int { 0n }
+      fn choose(self) -> str { "" }
+      fn dict(self) -> str { "" }
+      fn set(self) -> str { "" }
+      fn frozenset(self) -> str { "" }
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "9 10 28\n{\"x\": 2} {4,} frozenset()\n10 12 8\n10 4 ab\n8 15\n{}\n",
+  );
+}

@@ -300,27 +300,6 @@ impl Builder<'_, '_> {
     }
   }
 
-  pub(super) fn collection_method(
-    &mut self,
-    name: &str,
-    source: Value,
-    args: &[Expr],
-    span: Span,
-  ) -> Result<Value> {
-    let hint = source.ty.key_hint();
-    let (addition, removal) = match (name, &source.ty) {
-      ("remove", Ty::Dict(..) | Ty::Set(..)) => (None, Some(self.expr(&args[0], hint)?)),
-      ("add", Ty::Set(..)) => (Some(self.expr(&args[0], hint)?.reg), None),
-      ("insert", Ty::Dict(_, ty)) => {
-        let k = self.expr(&args[0], hint)?;
-        let v = self.expr(&args[1], Some(ty))?;
-        return self.insert_entry(source, k.reg, v.reg, span);
-      }
-      _ => return Err(span.error(format!("cannot call `{name}` on {}", source.ty))),
-    };
-    self.update_table(source, addition, removal, span)
-  }
-
   pub(super) fn insert_entry(
     &mut self,
     source: Value,
@@ -332,7 +311,7 @@ impl Builder<'_, '_> {
     self.update_table(source, Some(pair), None, span)
   }
 
-  fn update_table(
+  pub(super) fn update_table(
     &mut self,
     source: Value,
     addition: Option<Reg>,

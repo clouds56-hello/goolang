@@ -136,4 +136,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0115](0115-format-calls.md) | Checked format calls | Implemented |
 | [0116](0116-sequence-insert.md) | Inserting a list item or byte | Implemented |
 | [0117](0117-tuple-concatenation.md) | Concatenating tuples | Implemented |
-| [0118](0118-keyed-updates.md) | Types for dictionary and set updates | Proposed |
+| [0118](0118-keyed-updates.md) | Types for dictionary and set updates | Implemented |

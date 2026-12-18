@@ -1,0 +1,23 @@
+type Marks = dict<str, [i32]>;
+
+fn mark(scores: Marks, team: str, points: i32) -> Marks {
+  scores.insert(team, scores.get(team, []).append(points))
+}
+
+fn main() {
+  let scores = dict().insert("Comets", [7]);
+  let after = scores.mark("Skates", 5).mark("Comets", 4);
+  let invited = set().add("Skates").add("Comets").add("Jets");
+  for team in invited {
+    let points = after.get(team, []);
+    println(team, points.len(), points.sum());
+  }
+}
+
+#[test]
+fn an_extra_turn_keeps_the_previous_round() {
+  let first = dict().insert("Skates", [5]);
+  let last = first.mark("Skates", 4);
+  assert(first["Skates"] == [5]);
+  assert(last["Skates"] == [5, 4]);
+}

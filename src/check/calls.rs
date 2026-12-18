@@ -10,6 +10,7 @@ mod fallible;
 mod get;
 mod hex;
 mod integer_bytes;
+mod keyed_updates;
 mod ordering;
 mod outcomes;
 mod prelude;
@@ -28,6 +29,7 @@ mod windows;
 pub(super) use uniform::Call;
 use uniform::{Lookup, Member, check_value_args};
 
+pub(super) use keyed_updates::empty_braces;
 pub(super) use prelude::{PreludeArguments, PreludeTarget};
 pub(super) use references::Reference;
 pub(super) use set_relations::SetRelation;

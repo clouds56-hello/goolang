@@ -7651,3 +7651,87 @@ fn tuple_joins_pack_fresh_literals_and_copy_saved_blocks_without_projections() {
     ] if out == result
   ));
 }
+
+#[test]
+fn updates_require_compatible_keys_and_values() {
+  for (body, message) in [
+    (
+      r#"let d = dict().insert("x", []);"#,
+      "cannot infer the element type",
+    ),
+    (
+      r#"let d = dict().insert("x", x => x);"#,
+      "cannot infer the type of `x`",
+    ),
+    (
+      r#"let d = dict().insert((1, 2), "x");"#,
+      "is not an orderable scalar key",
+    ),
+    (
+      "let s = set().add([1]);",
+      "[i32] is not an orderable scalar key",
+    ),
+    (
+      r#"let s = frozenset().add(bytearray(b"a"));"#,
+      "bytearray is not an orderable scalar key",
+    ),
+    (
+      r#"let d = {"x": []}.insert(1, [2]);"#,
+      "expected str, found i32",
+    ),
+    (
+      r#"let d: dict<str, int> = dict().insert("x", true);"#,
+      "expected int, found bool",
+    ),
+    (
+      "let k = 1; let d: dict<int, int> = dict().insert(k, 3);",
+      "expected int, found i32",
+    ),
+    (
+      r#"let v = b"go"; let d: dict<int, bytearray> = dict().insert(1, v);"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      "let d = {1: 2}; let r: dict<int, int> = d.insert(3, 4);",
+      "expected dict<int, int>, found dict<i32, i32>",
+    ),
+    (
+      "let s = {1,}; let r: frozenset<i32> = s.add(2);",
+      "expected frozenset<i32>, found set<i32>",
+    ),
+    (
+      "let s: frozenset<int> = set().add(3);",
+      "expected frozenset<int>, found set<i32>",
+    ),
+    (
+      "let s: set<int> = frozenset().remove(3);",
+      "expected set<int>, found frozenset<i32>",
+    ),
+    (
+      "let u = {}; let d = u.insert(1, 2);",
+      "cannot call `insert` on ()",
+    ),
+    ("let s = {}.add(5);", "cannot call `add` on ()"),
+    (
+      r#"let d: dict<str, [int]> | dict<str, [i32]> = dict().insert("a", []);"#,
+      "cannot infer the element type",
+    ),
+    (
+      r#"let d: dict<str, [i32]> | dict<str, [int]> = dict().insert("a", []);"#,
+      "cannot infer the element type",
+    ),
+  ] {
+    assert_body_error(body, message);
+  }
+}
+
+#[test]
+fn removal_alone_cannot_supply_an_empty_dictionary_value_type() {
+  for empty in ["dict()", "{}"] {
+    let source = format!("fn main() {{ let d = {empty}.remove(2); }}");
+    let err = Package::single(&source).check().unwrap_err();
+    assert_eq!(&source[err.span.start..err.span.end], empty);
+    assert!(err.message.contains("cannot infer the value type"));
+    assert!(err.help.as_deref().unwrap().contains("dict::<K, V>()"));
+  }
+}

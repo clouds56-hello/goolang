@@ -933,6 +933,19 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     self.prelude_result(name, input, receiver, locals)
   }
 
+  fn update_component(
+    &mut self,
+    ty: &mut Ty,
+    arg: &Expr,
+    locals: Option<&Scope<'_>>,
+  ) -> Option<()> {
+    if missing(ty) {
+      let value = self.expr(arg, locals).or_else(|| self.unknown_part())?;
+      self.merge_component(ty, value, Evidence::PreferLeft)?;
+    }
+    Some(())
+  }
+
   fn prelude_result(
     &mut self,
     name: &Ident,
@@ -981,12 +994,20 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           _ => (),
         }
       }
-      match (name.value.as_str(), &source, rest) {
-        ("insert", Ty::Dict(..), [_, _])
-        | ("add", Ty::Set(..), [_])
-        | ("remove", Ty::Set(..) | Ty::Dict(..), [_])
-          if !incomplete(&source) =>
-        {
+      let mut source =
+        if matches!(name.value.as_str(), "insert" | "remove") && calls::empty_braces(first) {
+          Ty::dict(Ty::Never, Ty::Never)
+        } else {
+          source
+        };
+      match (name.value.as_str(), &mut source, rest) {
+        ("insert", Ty::Dict(k, v), [key, item]) => {
+          self.update_component(k, key, locals)?;
+          self.update_component(v, item, locals)?;
+          return Some(source);
+        }
+        ("add" | "remove", Ty::Set(k, _), [key]) | ("remove", Ty::Dict(k, _), [key]) => {
+          self.update_component(k, key, locals)?;
           return Some(source);
         }
         _ => {}
