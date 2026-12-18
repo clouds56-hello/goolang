@@ -3145,3 +3145,101 @@ fn lambda_result_types_use_the_header_scope_and_respect_dependency_visibility() 
   );
   fails(root, &["check", "."], "private");
 }
+
+#[test]
+fn contextual_callbacks_see_the_callers_imports_and_only_suggest_viable_functions() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname='prices'");
+  write(
+    root,
+    "src/ops.goo",
+    r#"
+    fn read<T>(x: T, using cost: (T) => i32) -> i32 { x.cost() }
+    fn cost(x: i32) -> i32 { 0 }
+    fn defaulted(n: i32, x: i32 = read(n)) -> i32 { x }
+  "#,
+  );
+  write(
+    root,
+    "src/rates.goo",
+    r#"
+    fn cost(n: i32) -> i32 { n * 2 }
+    fn fixed(n: i32) -> i32 { 9 }
+  "#,
+  );
+  write(root, "src/other.goo", "fn cost<T>(n: i32) -> i32 { n }");
+  write(root, "src/main.goo", "fn main() { println(ops::read(4)); }");
+  fails(root, &["check", "."], "no callback `cost` in scope");
+  // The generic in other.goo has an unbound type argument. The remaining
+  // two compatible names are ambiguous as import suggestions.
+  let output = command(root, &["check", "."]);
+  assert!(!String::from_utf8_lossy(&output.stderr).contains("Add `use"));
+  write(
+    root,
+    "src/ops.goo",
+    r#"
+    fn read<T>(x: T, using cost: (T) => i32) -> i32 { x.cost() }
+    fn defaulted(n: i32, x: i32 = read(n)) -> i32 { x }
+    use rates::fixed as cost;
+  "#,
+  );
+  fails(root, &["check", "."], "Add `use rates::cost;`");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use rates::cost;
+    use ops::read as price;
+    fn main() {
+      println(ops::read(4), 4.price(), ops::defaulted(4));
+      {
+        println(price(4));
+        use rates::fixed as cost;
+      }
+      println(price(4));
+    }
+  "#,
+  );
+  both(root, ".", "8 8 9\n9\n8\n");
+}
+
+#[test]
+fn contextual_methods_respect_dependency_visibility_and_explicit_overrides() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let model = r#"
+    pub struct Row { n: i32 }
+    impl Row { pub fn score(self) -> i32 { self.n } }
+    pub fn compute<T>(x: T, using score: (T) => i32) -> i32 { score(x) }
+  "#;
+  let main = r#"
+    use model::data::{Row, compute};
+    fn score(row: Row) -> i32 { 7 }
+    fn main() {
+      let row = Row { n: 42 };
+      println(compute(row), row.compute(score: score));
+    }
+  "#;
+  write(root, "model/src/data.goo", model);
+  write(root, "src/main.goo", main);
+  both(root, ".", "42 7\n");
+  write(
+    root,
+    "model/src/data.goo",
+    &model.replace("pub fn score", "fn score"),
+  );
+  fails(root, &["check", "."], "method `score` is private");
+  write(
+    root,
+    "src/main.goo",
+    &main.replace("compute(row)", "compute(row, score)"),
+  );
+  both(root, ".", "7 7\n");
+}

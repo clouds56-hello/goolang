@@ -1,0 +1,32 @@
+type Score = (i32) => i32;
+
+pub fn evaluate(n: i32, using score: Score) -> i32 {
+  n.score()
+}
+
+fn keep(using score: Score) -> Score {
+  n => evaluate(n)
+}
+
+fn shifted(offset: i32) -> Score {
+  let score = (n: i32) => n + offset;
+  keep()
+}
+
+pub fn handlers(offset: i32, count: i32) -> [Score] {
+  [shifted(offset + i) for i in 0..count]
+}
+
+struct Rate { base: i32 }
+
+impl Rate {
+  fn quote(self, qty: i32) -> i32 { self.base * qty }
+}
+
+fn priced<T>(product: T, using quote: (T, i32) => i32) -> Score {
+  n => product.quote(n)
+}
+
+pub fn price(base: i32) -> Score {
+  priced(Rate { base })
+}

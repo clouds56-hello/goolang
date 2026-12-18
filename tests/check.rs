@@ -9177,3 +9177,173 @@ fn the_function_type_limit_includes_the_declared_result() {
   let err = Package::single(source(8191)).check().unwrap_err();
   assert!(err.message.contains("too large"), "{err:?}");
 }
+
+#[test]
+fn using_requires_one_named_immutable_callback_in_the_optional_suffix() {
+  for (params, message, at) in [
+    ("using score: i32", "requires a function type", "i32"),
+    ("using score: T", "requires a function type", "T"),
+    ("using _: (T) => i32", "needs a callback name", "_"),
+    ("using mut f: () => T", "parameters are immutable", "mut"),
+    ("using f @ (x,): (T,)", "single callback name", "@"),
+    (
+      "using f: () => i32 = () => 1",
+      "cannot also have a default",
+      "=",
+    ),
+    (
+      "using f: () => T, x: T",
+      "a required parameter cannot follow",
+      "x",
+    ),
+    ("x: T, using x: (T) => i32", "duplicate parameter", "x"),
+  ] {
+    let source = format!("fn call<T>({params}) {{}}");
+    let err = Package::single(&source).check().unwrap_err();
+    assert!(err.message.contains(message), "{source} {err:?}");
+    assert_eq!(&source[err.span.start..err.span.end], at);
+  }
+  let pkg = Package::single("struct Row {} impl Row { fn check(using self) {} }");
+  assert!(
+    pkg
+      .check()
+      .unwrap_err()
+      .message
+      .contains("a receiver cannot")
+  );
+}
+
+#[test]
+fn contextual_lookup_requires_an_exact_reference_and_respects_shadowing() {
+  for (helper, local, message) in [
+    ("", "", "no callback `score` in scope"),
+    (
+      "fn score(n: i32) -> i32 { n }",
+      "let score = false;",
+      "found bool",
+    ),
+    (
+      "fn score(n: i32) -> str { str(n) }",
+      "",
+      "found (i32) => str",
+    ),
+    ("fn score(n: str) -> i32 { 0 }", "", "found (str) => i32"),
+    (
+      "fn score(n: i32, k: i32 = 0) -> i32 { n + k }",
+      "",
+      "found (i32, i32) => i32",
+    ),
+    (
+      "fn score(n: i32, using f: () => i32) -> i32 { f() } fn f() -> i32 { 1 }",
+      "",
+      "found (i32, () => i32) => i32",
+    ),
+  ] {
+    for call in ["3.apply()", "apply(3)"] {
+      let src = format!(
+        "{helper} fn apply<T>(n: T, using score: (T) => i32) -> i32 {{ score(n) }}
+        fn main() {{ {local} println({call}); }}"
+      );
+      let err = Package::single(&src).check().unwrap_err();
+      assert!(err.message.contains(message), "{src} {err:?}");
+      assert_eq!(&src[err.span.start..err.span.end], "apply");
+    }
+  }
+}
+
+#[test]
+fn a_callback_method_blocks_fallback_and_needs_the_full_receiver_type() {
+  for (extra, expected) in [
+    ("fn score(self) -> str { \"wrong\" }", "found (Row) => str"),
+    (
+      "fn score(self, x: i32 = 1) -> i32 { x }",
+      "found (Row, i32) => i32",
+    ),
+  ] {
+    let source = format!(
+      "struct Row {{}} impl Row {{ {extra} }}
+      fn score(r: Row) -> i32 {{ 1 }}
+      fn read<T>(x: T, using score: (T) => i32) -> i32 {{ x.score() }}
+      fn main() {{ read(Row {{}}); }}"
+    );
+    let err = Package::single(&source).check().unwrap_err();
+    assert!(err.message.contains(expected), "{source} {err:?}");
+    check(&source.replace("read(Row {})", "read(Row {}, score)"));
+  }
+  for (row, value) in [
+    (
+      "struct Row {} impl Row { fn score(r: Row) -> i32 { 1 } }",
+      "Row {}",
+    ),
+    ("struct Row { score: () => i32 }", "Row { score: () => 1 }"),
+  ] {
+    let src = format!(
+      "{row} fn read<T>(x: T, using score: (T) => i32) -> i32 {{ x.score() }}
+      fn main() {{ read({value}); }}"
+    );
+    let err = Package::single(src).check().unwrap_err();
+    assert!(
+      err.message.contains("no callback `score` in scope"),
+      "{err:?}"
+    );
+  }
+}
+
+#[test]
+fn lookup_cannot_choose_a_different_overload_or_satisfy_an_indirect_call() {
+  let src = "
+    fn one(n: i32) -> i32 { n }
+    multi fn get(x: i32, using one: (i32) => i32) -> i32 { one(x) }
+    multi fn get(x: i32, using two: (i32) => bool) -> i32 { 2 }
+    fn main() { get(3); }
+  ";
+  let err = Package::single(src).check().unwrap_err();
+  assert!(err.message.contains("ambiguous call"), "{err:?}");
+  let src = src.replace(
+    "get(x: i32, using one: (i32)",
+    "get<T>(x: T, using one: (T)",
+  );
+  let err = Package::single(src).check().unwrap_err();
+  assert!(
+    err.message.contains("no callback `two` in scope"),
+    "{err:?}"
+  );
+  let src = "
+    fn one(n: i32) -> i32 { n }
+    fn apply(x: i32, using one: (i32) => i32) -> i32 { one(x) }
+    fn main() { let f = apply; f(3); }
+  ";
+  let err = Package::single(src).check().unwrap_err();
+  assert!(
+    err.message.contains("expected 2 arguments, found 1"),
+    "{err:?}"
+  );
+}
+
+#[test]
+fn an_omitted_callback_needs_a_complete_type_and_obeys_the_expansion_limit() {
+  let src = "
+    fn make() -> i32 { 3 }
+    fn get<T>(using make: () => T) -> T { make() }
+    fn main() { let x = get(); }
+  ";
+  let err = Package::single(src).check().unwrap_err();
+  assert!(
+    err.message.contains("cannot infer the type of omitted"),
+    "{err:?}"
+  );
+  check(&src.replace("let x =", "let x: i32 ="));
+  check(&src.replace("get();", "get::<i32>();"));
+
+  let src = format!(
+    "type Row = ({});
+    fn copy<T>(x: T, using dup: (T) => T) -> T {{ dup(x) }}
+    fn duplicate(x: Row) -> Row {{ copy(x) }}",
+    "i32,".repeat(8191)
+  );
+  let err = Package::single(src).check().unwrap_err();
+  assert!(
+    err.message.contains("expanded type is too large"),
+    "{err:?}"
+  );
+}

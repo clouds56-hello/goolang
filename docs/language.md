@@ -1077,6 +1077,36 @@ The caller evaluates the arguments it supplies, then fills any gaps from left to
 
 Only direct calls can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Calls from a host also supply every parameter. Generic arguments can come from supplied values, the expected result or explicit type arguments. An omitted default supplies no type information. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044-default-parameters.md).
 
+### Contextual callbacks
+
+Use `using` when a generic function needs a named operation. For example, a sign needs a label for its next stop. Every caller can choose how to make that label.
+
+```rust
+struct Stop { line: str, number: i32 }
+
+impl Stop {
+  fn label(self) -> str { f"{self.line} {self.number}" }
+}
+
+fn sign<T>(place: T, using label: (T) => str) -> str {
+  f"Next stop {place.label()}"
+}
+
+fn main() {
+  let here = Stop { line: "Red", number: 7 };
+  println(here.sign());
+  println(sign(here, label: s => s.line));
+  let label = (n: i32) => f"Gate {n}";
+  println(sign(3));
+}
+```
+
+The first call finds `Stop::label`. The second supplies a shorter label explicitly. The third uses the local `label` function. Within `sign`, `place.label()` is a uniform call to the parameter. It would work as `label(place)` too.
+
+To omit a callback at a direct call, Goo needs its complete function type. After selecting the called function, Goo first looks for a receiver method on the callback's first input type. It then looks for a local value, a function in scope or a prelude function. Imports belong to the caller. A sibling file's free function needs an import such as `use signs::label;`. A private method or a name with the wrong type causes an error. Supply `label: ...` to make an explicit choice.
+
+Keep `using` parameters and ordinary defaults after all required inputs. A later default can call an earlier callback. A function value such as `let f = sign::<Stop>;` requires both inputs, as in `f(here, Stop::label)`. See the [workshop program](../examples/workshop.goo) for forwarding a callback across two generic calls and [RFC 0134](../rfcs/0134-contextual-callbacks.md) for overloads and evaluation order.
+
 ### Operators
 
 From highest to lowest precedence, operators group as follows. Binary operators associate to the left except for `**`, which associates to the right. Range delimiters cannot be chained.

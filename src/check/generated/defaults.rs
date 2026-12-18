@@ -12,6 +12,7 @@ pub(super) struct Initializer {
 impl Generated {
   pub(in crate::check) fn with_defaults(env: &Environment<'_>) -> Result<Self> {
     let mut generated = Self::default();
+    let callbacks = references::Callbacks::new(env);
     for (id, sig) in env.functions.iter().enumerate() {
       if sig.defaults.is_empty() {
         continue;
@@ -19,9 +20,8 @@ impl Generated {
       let mut earlier = BTreeMap::new();
       let mut names = sig.bindings.iter().copied().peekable();
       for slot in 0..sig.params.len() {
-        if slot >= sig.required() {
-          let expr = &sig.defaults[slot - sig.required()];
-          let inputs = references::parameters(expr, &earlier);
+        if let Some(ParameterDefault::Expression(expr)) = sig.default_at(slot) {
+          let inputs = references::parameters(expr, &earlier, &callbacks);
           let index = generated.functions.len();
           generated.functions.push(Function {
             name: "$default".into(),
@@ -44,7 +44,9 @@ impl Generated {
 
     for (id, slot) in generated.defaults.keys().copied().collect::<Vec<_>>() {
       let sig = &env.functions[id];
-      let expr = &sig.defaults[slot - sig.required()];
+      let Some(ParameterDefault::Expression(expr)) = sig.default_at(slot) else {
+        unreachable!("only expressions have initializer functions")
+      };
       let result = &sig.params[slot];
       let mut b = Builder::new(env, &mut generated, sig.generics, Some(result.clone()));
       let initializer = &b.generated.defaults[&(id, slot)];

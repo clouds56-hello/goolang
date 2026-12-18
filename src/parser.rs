@@ -310,6 +310,50 @@ impl<'s> Parser<'s> {
     Ok((name, self.ty()?))
   }
 
+  // Only a name after `using` marks a callback. In particular,
+  // `using: i32` and `using { n }: using` remain ordinary patterns.
+  fn using_parameter(&mut self) -> Result<Option<(Ident, Type)>> {
+    if self.text() != "using" {
+      return Ok(None);
+    }
+    let next = self.tokens[self.pos + 1].value.text();
+    if next == "mut" {
+      return Err(
+        self.tokens[self.pos + 1]
+          .span
+          .error("parameters are immutable"),
+      );
+    }
+    if !valid_identifier(next) {
+      return Ok(None);
+    }
+    self.pos += 1;
+    let name = self.ident()?;
+    if name.value == "_" {
+      return Err(name.span.error("a `using` parameter needs a callback name"));
+    }
+    if name.value == "self" && self.text() != ":" {
+      return Err(name.span.error("a receiver cannot be a `using` parameter"));
+    }
+    if self.text() != ":" {
+      return Err(
+        self
+          .span()
+          .error("expected `:` after the single callback name"),
+      );
+    }
+    self.pos += 1;
+    let ty = self.ty()?;
+    if self.text() == "=" {
+      return Err(
+        self
+          .span()
+          .error("a `using` parameter cannot also have a default expression"),
+      );
+    }
+    Ok(Some((name, ty)))
+  }
+
   fn function_parameter(
     &mut self,
     owner: Option<&mut Implementation>,
@@ -499,10 +543,21 @@ impl<'s> Parser<'s> {
       let mut defaults = Vec::new();
       let mut first = true;
       let params = self.comma_list(")", |p| {
-        let (pattern, ty) = p.function_parameter(implementation.as_mut(), first)?;
-        first = false;
+        let is_first = std::mem::take(&mut first);
+        if let Some((name, ty)) = p.using_parameter()? {
+          defaults.push(ParameterDefault::Using(name.clone()));
+          return Ok((name.span.at(PatternKind::Bind(name, false)), ty));
+        }
+        let (pattern, ty) = p.function_parameter(implementation.as_mut(), is_first)?;
         if p.eat("=") {
-          defaults.push(p.expr()?);
+          defaults.push(ParameterDefault::Expression(p.expr()?));
+        } else if matches!(defaults.last(), Some(ParameterDefault::Using(_))) {
+          return Err(
+            pattern
+              .span
+              .error("a required parameter cannot follow a `using` parameter")
+              .help("Move required parameters before optional ones."),
+          );
         } else if !defaults.is_empty() {
           return Err(
             pattern

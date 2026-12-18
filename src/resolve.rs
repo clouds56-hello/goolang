@@ -35,7 +35,7 @@ pub struct Signature<'a> {
   pub patterns: Vec<&'a Pattern>,
   /// Input position and bound name, in pattern order. Discards have no binding.
   pub bindings: Vec<(usize, &'a Ident)>,
-  pub defaults: &'a [Expr],
+  pub defaults: &'a [ParameterDefault],
   pub result: Ty,
   pub body: &'a Block,
 }
@@ -43,6 +43,10 @@ pub struct Signature<'a> {
 impl Signature<'_> {
   pub(crate) fn required(&self) -> usize {
     self.params.len() - self.defaults.len()
+  }
+
+  pub(crate) fn default_at(&self, slot: usize) -> Option<&ParameterDefault> {
+    self.defaults.get(slot.checked_sub(self.required())?)
   }
 
   pub(crate) fn accepts_count(&self, count: usize) -> bool {
@@ -472,6 +476,18 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
             result: env.ty(result, generics)?,
             body,
           };
+          for (slot, (_, syntax)) in params.iter().enumerate().skip(signature.required()) {
+            if let Some(ParameterDefault::Using(name)) = signature.default_at(slot)
+              && !matches!(signature.params[slot], Ty::Function(..))
+            {
+              return Err(
+                syntax
+                  .span
+                  .error(format!("`using {}` requires a function type", name.value))
+                  .help("Declare a callback such as `using score: (T) => i32`."),
+              );
+            }
+          }
           if *test
             && (item.public
               || *multi

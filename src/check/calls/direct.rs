@@ -146,6 +146,7 @@ struct Candidate<'a> {
   layout: Layout<'a>,
   params: Vec<Ty>,
   result: Ty,
+  bound: Substitution,
 }
 
 impl Candidate<'_> {
@@ -305,6 +306,7 @@ impl Builder<'_, '_> {
         layout,
         params,
         result,
+        bound,
       });
     }
     let mut best = viable
@@ -330,7 +332,16 @@ impl Builder<'_, '_> {
     }
     let id = selected.layout.id;
     for &slot in &selected.layout.omitted {
-      regs[slot] = self.default_value(id, slot, &regs);
+      // Keep only the bindings during overload selection. Expand each
+      // omitted callback separately after committing to the winner.
+      let sig = &self.env.functions[id];
+      regs[slot] = if let Some(ParameterDefault::Using(callback)) = sig.default_at(slot) {
+        let ty = substitute(&selected.layout.params[slot], &selected.bound, span)?
+          .expect("omitted types were checked during overload selection");
+        self.using_argument(callback, &ty, name.span)?
+      } else {
+        self.default_value(id, slot, &regs)
+      };
     }
     Ok(self.value(selected.result.clone(), Op::Call(id, regs)))
   }

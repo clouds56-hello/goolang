@@ -3,20 +3,86 @@
 //! A wide declaration with independent defaults needs no quadratic argument
 //! lists, even when all defaults are omitted.
 
-use crate::syntax::*;
+use crate::{package::Scopes, resolve::Environment, syntax::*};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn parameters(expr: &Expr, earlier: &BTreeMap<&str, usize>) -> Vec<usize> {
+// Omitted callbacks can refer to earlier inputs without spelling them
+// in a default expression. Free names use file and block imports.
+// A member's owner is not yet known, so keep the possible names for
+// that selector. Actual method selection still uses the receiver type.
+pub(super) struct Callbacks<'a> {
+  scopes: &'a Scopes,
+  functions: BTreeMap<&'a str, BTreeSet<&'a str>>,
+  members: BTreeMap<&'a str, BTreeSet<&'a str>>,
+}
+
+impl<'a> Callbacks<'a> {
+  pub(super) fn new(env: &Environment<'a>) -> Self {
+    let mut names = Self {
+      scopes: env.scopes,
+      functions: BTreeMap::new(),
+      members: BTreeMap::new(),
+    };
+    for sig in &env.functions {
+      for default in sig.defaults {
+        let ParameterDefault::Using(callback) = default else {
+          continue;
+        };
+        let key = sig.name.value.as_str();
+        let set = if env.by_name.contains_key(key) {
+          names.functions.entry(key).or_default()
+        } else {
+          let (_, selector) = key
+            .rsplit_once("::")
+            .expect("qualified associated function");
+          names.members.entry(selector).or_default()
+        };
+        set.insert(&callback.value);
+      }
+    }
+    names
+  }
+}
+
+pub(super) fn parameters(
+  expr: &Expr,
+  earlier: &BTreeMap<&str, usize>,
+  callbacks: &Callbacks<'_>,
+) -> Vec<usize> {
+  if earlier.is_empty() {
+    return vec![];
+  }
   let mut slots = BTreeSet::new();
-  visit(expr, &mut |name| {
-    if let Some(&slot) = earlier.get(name.value.as_str()) {
+  let mut add = |name: &str| {
+    if let Some(&slot) = earlier.get(name) {
       slots.insert(slot);
+    }
+  };
+  visit(expr, &mut |reference| match reference {
+    Reference::Read(name) => add(&name.value),
+    Reference::Call(name) => {
+      if callbacks.functions.is_empty() && callbacks.members.is_empty() {
+        return;
+      }
+      let free = callbacks
+        .scopes
+        .ident(name)
+        .and_then(|key| callbacks.functions.get(key));
+      let members = callbacks.members.get(name.value.as_str());
+      for input in free.into_iter().chain(members).flatten() {
+        add(input);
+      }
     }
   });
   slots.into_iter().collect()
 }
 
-type Use<'a> = &'a mut dyn FnMut(&Ident);
+enum Reference<'a> {
+  Read(&'a Ident),
+  Call(&'a Ident),
+}
+
+type Use<'a> = &'a mut dyn FnMut(Reference<'_>);
 
 fn conditions(tests: &[Condition], found: Use<'_>) {
   for test in tests {
@@ -30,7 +96,9 @@ fn iteration(iter: &Iteration, found: Use<'_>) {
     visit(end, found);
   } else {
     // A source can select an earlier callback parameter as its iterator.
-    found(&iter.iter.span.at("iter".to_owned()));
+    let name = iter.iter.span.at("iter".to_owned());
+    found(Reference::Read(&name));
+    found(Reference::Call(&name));
   }
 }
 
@@ -46,16 +114,16 @@ fn block(body: &Block, found: Use<'_>) {
         block(otherwise, found);
       }
       S::Assign(name, _, rhs) => {
-        found(name);
+        found(Reference::Read(name));
         visit(rhs, found);
       }
       S::AssignIndex(name, index, _, rhs) => {
-        found(name);
+        found(Reference::Read(name));
         visit(index, found);
         visit(rhs, found);
       }
       S::AssignSlice(name, bounds, rhs) => {
-        found(name);
+        found(Reference::Read(name));
         for bound in bounds.expressions() {
           visit(bound, found);
         }
@@ -80,7 +148,7 @@ fn block(body: &Block, found: Use<'_>) {
 fn visit(expr: &Expr, found: Use<'_>) {
   use ExprKind as E;
   match &expr.value {
-    E::Var(name) => found(name),
+    E::Var(name) => found(Reference::Read(name)),
     E::Lambda(_, body) => match body.as_ref() {
       LambdaBody::Expression(expr) => visit(expr, found),
       LambdaBody::Block { body, .. } => block(body, found),
@@ -117,10 +185,15 @@ fn visit(expr: &Expr, found: Use<'_>) {
       // A dot call can use an earlier callback parameter. Include the
       // selector in the initializer's scope even when a method or field
       // might later win. A plain field read has no such dependency.
-      if let Some(call) = expr.value.call_site()
-        && let E::Field(_, name) = &call.callee.value
-      {
-        found(name);
+      if let Some(call) = expr.value.call_site() {
+        match &call.callee.value {
+          E::Field(_, name) => {
+            found(Reference::Read(name));
+            found(Reference::Call(name));
+          }
+          E::Var(name) | E::Variant(_, name) => found(Reference::Call(name)),
+          _ => {}
+        }
       }
       expr.value.visit_operands(|e| {
         visit(e, found);

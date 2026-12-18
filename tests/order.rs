@@ -4298,3 +4298,53 @@ fn a_declared_lambda_result_matches_contextual_typing_through_a_reexport() {
     assert!(artifacts(&pkg, &["check"]) == expected);
   }
 }
+
+#[test]
+fn contextual_callbacks_match_explicit_references_in_every_file_order() {
+  let build = |implicit: bool| {
+    let (free, method) = if implicit {
+      ("", "")
+    } else {
+      (", score", ", model::Fee::score")
+    };
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(sum()); }}
+      #[test] fn check() {{ assert(sum() == 15); }}
+      fn sum() -> i32 {{
+        let a = call(6{free});
+        let b = ops::invoke(model::Fee {{ n: 6 }}{method});
+        use api::adjust as score;
+        a + b
+      }}
+      use ops::invoke as call;
+      "#,
+    ));
+    for (name, text) in [
+      (
+        "ops",
+        "fn invoke<T>(x: T, using score: (T) => i32) -> i32 { x.score() }
+        fn score(x: i32) -> i32 { 0 }",
+      ),
+      ("api", "pub use model::adjust;"),
+      (
+        "model",
+        "pub fn adjust(x: i32) -> i32 { x + 1 }
+        struct Fee { n: i32 }
+        impl Fee { fn score(self) -> i32 { self.n + 2 } }",
+      ),
+    ] {
+      pkg.sources.push(Source {
+        path: format!("{name}.goo").into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false), &["check"]);
+  let mut pkg = build(true);
+  for _ in 0..pkg.sources.len() {
+    pkg.sources.rotate_left(1);
+    assert!(artifacts(&pkg, &["check"]) == expected);
+  }
+}

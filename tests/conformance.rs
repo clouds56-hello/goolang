@@ -899,3 +899,6 @@ mod fn_patterns;
 
 #[path = "conformance/lambda_results.rs"]
 mod lambda_results;
+
+#[path = "conformance/using.rs"]
+mod using;

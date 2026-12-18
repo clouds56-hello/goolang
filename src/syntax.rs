@@ -67,6 +67,15 @@ pub struct Implementation {
   pub receiver: bool,
 }
 
+/// How a direct call supplies an omitted trailing parameter.
+#[derive(Clone, Debug)]
+pub enum ParameterDefault {
+  /// Evaluate an expression in the declaring function's scope.
+  Expression(Expr),
+  /// Resolve a callback by name in the caller's scope.
+  Using(Ident),
+}
+
 #[derive(Clone, Debug)]
 pub enum ItemKind {
   Function {
@@ -75,8 +84,8 @@ pub enum ItemKind {
     multi: bool,
     generics: Vec<Ident>,
     params: Vec<(Pattern, Type)>,
-    /// Initializers for the final `defaults.len()` parameters, in order.
-    defaults: Vec<Expr>,
+    /// Omission rules for the final `defaults.len()` parameters, in order.
+    defaults: Vec<ParameterDefault>,
     result: Type,
     body: Block,
   },

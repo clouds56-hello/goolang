@@ -134,7 +134,7 @@ impl<'p> Builder<'p, '_> {
       .map(Some)
   }
 
-  fn targets(
+  pub(super) fn targets(
     &self,
     name: &Ident,
     types: &[Type],

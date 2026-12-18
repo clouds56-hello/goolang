@@ -1,6 +1,6 @@
 # RFC 0134 · Contextual callback parameters
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Default parameters](0044-default-parameters.md), [Receiver methods](0057-receiver-methods.md), [Uniform calls](0083-uniform-calls.md), [Named callbacks](0105-named-callbacks.md), [Prelude callbacks](0111-prelude-callbacks.md), [Loop sources](0131-loop-sources.md)
 
@@ -71,3 +71,5 @@ Should a uniquely typed callback result be able to infer a type argument left un
 ## Decision and evidence
 
 The isolated prototype preserved the output fingerprints of 88,737 existing programs. The 15,936 successful callback comparisons matched the explicit forms. A separate package check varied imports, aliases, file order and declaration order in 2,304 builds.
+
+Keep the lookup local to a direct call. The [workshop example](../examples/workshop.goo) forwards a time estimate to a second generic function. The [execution tests](../tests/conformance/using.rs) cover method priority, overrides and captures. The [package checks](../tests/cli/modules.rs) exercise import suggestions and dependency privacy. The [host fixture](../tests/fixtures/using.goo) keeps callbacks alive across garbage collection and checks the full argument count on both targets.

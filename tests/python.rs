@@ -3428,3 +3428,22 @@ for i, f in enumerate(steps):
 "#,
   );
 }
+
+#[test]
+fn contextual_callbacks_keep_full_host_arity_and_capture_their_environment() {
+  check_import(
+    include_str!("fixtures/using.goo"),
+    r#"
+import gc
+
+assert m.evaluate.__code__.co_argcount == 2
+price = m.price(7)
+handlers = m.handlers(8, 10000)
+gc.collect()
+assert m.evaluate(6, price) == 42
+assert len(handlers) == 10000
+for i, f in enumerate(handlers):
+  assert m.evaluate(i, f) == 8 + i * 2
+"#,
+  );
+}

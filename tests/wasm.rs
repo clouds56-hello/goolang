@@ -5411,3 +5411,34 @@ fn typed_lambdas_keep_projected_items_alive_until_release() {
     );
   }
 }
+
+#[test]
+fn contextual_callbacks_are_ordinary_host_values_and_keep_their_captures_alive() {
+  let module = binary(include_str!("fixtures/using.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const base = e.goo_live()
+      assert.equal(e.evaluate.length, 2)
+      const price = e.price(7)
+      const handlers = e.handlers(8, 10000)
+      e.goo_collect()
+      assert.equal(e.evaluate(6, price), 42)
+      const words = Array.from(new Int32Array(e.memory.buffer, handlers, 10001))
+      assert.equal(words[0], 10000)
+      for (let i = 0; i < 10000; i++) {
+        assert.equal(e.evaluate(i, words[i + 1]), 8 + i * 2)
+      }
+      e.goo_release(price)
+      e.goo_release(handlers)
+      e.goo_collect()
+      assert.equal(e.goo_live(), base)
+      "#,
+    );
+  }
+}

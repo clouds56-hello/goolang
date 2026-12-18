@@ -1,0 +1,48 @@
+struct Session { talk: i32, questions: i32 }
+
+impl Session {
+  fn minutes(self) -> i32 { self.talk + self.questions }
+}
+
+fn duration<T>(sessions: [T], using minutes: (T) => i32) -> i32 {
+  let mut total = 0;
+  for session in sessions { total += session.minutes(); }
+  total
+}
+
+fn fits<T>(sessions: [T], limit: i32, using minutes: (T) => i32) -> bool {
+  sessions.duration() <= limit
+}
+
+fn morning() -> [Session] {
+  [
+    Session { talk: 20, questions: 5 },
+    Session { talk: 30, questions: 10 },
+    Session { talk: 15, questions: 5 }
+  ]
+}
+
+fn main() {
+  let plan = morning();
+  println(f"Full program {plan.duration()} min");
+  let short = plan.duration(minutes: s => s.talk);
+  println(f"Talks only {short} min");
+}
+
+#[test]
+fn time_for_questions_counts_by_default() {
+  assert(morning().fits(85));
+  assert(!morning().fits(75));
+}
+
+#[test]
+fn an_explicit_choice_is_forwarded() {
+  assert(morning().fits(75, minutes: s => s.talk));
+}
+
+#[test]
+fn a_local_rule_can_add_setup_time_to_raw_lengths() {
+  let setup = 5;
+  let minutes = (n: i32) => n + setup;
+  assert([20, 30, 15].duration() == 80);
+}
