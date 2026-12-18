@@ -9,7 +9,7 @@ pub(in crate::check) fn missing(ty: &Ty) -> bool {
   *ty == Ty::Never || ty.parts().any(missing)
 }
 
-fn relevant(ty: &Ty, test: &impl Fn(usize) -> bool) -> bool {
+pub(super) fn relevant(ty: &Ty, test: &impl Fn(usize) -> bool) -> bool {
   match ty {
     Ty::Param(slot) => test(*slot),
     _ => ty.parts().any(|part| relevant(part, test)),

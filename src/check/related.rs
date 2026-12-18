@@ -17,6 +17,7 @@ mod receivers;
 mod scopes;
 
 pub(super) use arguments::{ArgumentHints, SharedHints};
+pub(super) use contextual::ContextualCall;
 pub(super) use peers::{missing, shared_tuple};
 
 use receivers::{Alternatives, NO_OWNER, OVERLOADED, UNRESOLVED, opaque};

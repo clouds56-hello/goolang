@@ -3295,3 +3295,52 @@ fn inferring_a_contextual_result_requires_a_visible_callback_in_the_caller() {
   );
   both(root, ".", "item 7\n");
 }
+
+#[test]
+fn lambda_inputs_require_a_visible_operation_at_the_call_site() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let model = r#"
+    pub struct Row { text: str }
+    pub fn project<S, T, U>(value: S, f: (T) => U, using key: (S) => T) -> U {
+      f(key(value))
+    }
+  "#;
+  write(root, "model/src/data.goo", model);
+  write(
+    root,
+    "src/names.goo",
+    r#"
+    use model::data::Row;
+    fn key(row: Row) -> str { row.text }
+  "#,
+  );
+  let main = r#"
+    use model::data::{Row, project};
+    fn main() {
+      let row = Row { text: "tea" };
+      println(project(f: x => x.len(), value: row));
+    }
+  "#;
+  write(root, "src/main.goo", main);
+  fails(root, &["check", "."], "Add `use names::key;`");
+  let imported = main.replace("let row", "use names::key; let row");
+  write(root, "src/main.goo", &imported);
+  both(root, ".", "3\n");
+
+  let method = "impl Row { pub fn key(self) -> [str] { [self.text] } }";
+  write(root, "model/src/data.goo", &format!("{model}{method}"));
+  both(root, ".", "1\n");
+  let private = method.replace("pub fn", "fn");
+  write(root, "model/src/data.goo", &format!("{model}{private}"));
+  fails(root, &["check", "."], "method `key` is private");
+  let explicit = imported.replace("value: row", "value: row, key: key");
+  write(root, "src/main.goo", &explicit);
+  both(root, ".", "3\n");
+}

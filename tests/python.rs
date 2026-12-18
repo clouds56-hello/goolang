@@ -3450,8 +3450,17 @@ for i, f in enumerate(handlers):
 
 #[test]
 fn contextual_results_can_be_retained_function_values() {
+  check_contextual_handlers(include_str!("fixtures/using_result.goo"));
+}
+
+#[test]
+fn inferred_lambda_inputs_keep_captured_values_after_collection() {
+  check_contextual_handlers(include_str!("fixtures/context_inputs.goo"));
+}
+
+fn check_contextual_handlers(source: &str) {
   check_import(
-    include_str!("fixtures/using_result.goo"),
+    source,
     r#"
 import gc
 

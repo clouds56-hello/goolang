@@ -43,7 +43,7 @@ fn the_sensor_supplies_its_unit_correction() {
 
 #[test]
 fn an_explicit_callback_can_choose_another_result_type() {
-  let elevated = scan().readings(reading: (s: Sample) => s.reading() >= 18);
+  let elevated = scan().readings(reading: s => s.reading() >= 18);
   assert(elevated == [true, true, false]);
 }
 

@@ -1,6 +1,6 @@
 # RFC 0136 · Inferring lambda inputs from contextual callbacks
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Uniform calls](0083-uniform-calls.md), [Argument context](0099-argument-context.md), [Named callbacks](0105-named-callbacks.md), [Lambda results](0133-lambda-results.md), [Contextual parameters](0134-contextual-callbacks.md), [Inferring callback results](0135-callback-result-inference.md)
 
@@ -62,3 +62,7 @@ Should this extend to multiple possible layouts if their callback parameters agr
 ## Decision and evidence
 
 The initial prototype matched 24,576 explicitly typed controls across all four binary formats. Tests with later function references and partly annotated lambdas exposed additional sources of evidence. The revised prototype uses those types and checks written and omitted callbacks in dependency order.
+
+Adopt this rule. A second comparison found that a block returning a typed local can already constrain an overloaded operation. Inspect a returned function's own type first. If the preview cannot tell whether it needs an input type, leave it to ordinary checking. Wide lambda tests also exposed repeated previews of the same expression. Reading the function shape once allowed 4,000 inputs to fit within the existing budget.
+
+See the [execution tests](../tests/conformance/context_inputs.rs), [package checks](../tests/cli/modules.rs), [host fixture](../tests/fixtures/context_inputs.goo) and [readings example](../examples/readings.goo).

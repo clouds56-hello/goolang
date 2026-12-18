@@ -4394,3 +4394,54 @@ fn callbacks_infer_the_same_results_as_explicit_types_through_imports() {
     assert!(artifacts(&pkg, &["check"]) == expected);
   }
 }
+
+#[test]
+fn a_contextual_callback_can_type_an_earlier_lambda_across_module_boundaries() {
+  let build = |typed: bool| {
+    let render = if typed { "(n: i32) => [n]" } else { "n => [n]" };
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(values()); }}
+      #[test] fn check() {{ assert(values() == [8]); }}
+      fn values() -> [i32] {{
+        let row = api::Row {{ n: 7 }};
+        let out = transform(render: {render}, value: row);
+        use api::score as key;
+        out
+      }}
+      use ops::convert as transform;
+      "#,
+    ));
+    for (name, text) in [
+      (
+        "ops",
+        "
+        fn convert<S, T, R>(value: S, render: (T) => R, using key: (S) => T) -> R {
+          render(key(value))
+        }
+        fn key(x: model::Row) -> str { \"hidden\" }
+      ",
+      ),
+      ("api", "pub use model::{Row, score};"),
+      (
+        "model",
+        "
+        pub fn score(row: Row) -> i32 { row.n + 1 }
+        pub struct Row { n: i32 }
+      ",
+      ),
+    ] {
+      pkg.sources.push(Source {
+        path: format!("{name}.goo").into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(true), &["check"]);
+  let mut pkg = build(false);
+  for _ in 0..pkg.sources.len() {
+    pkg.sources.rotate_left(1);
+    assert!(artifacts(&pkg, &["check"]) == expected);
+  }
+}

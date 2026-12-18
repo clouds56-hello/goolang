@@ -1,6 +1,6 @@
 # RFC 0135 · Inferring results from contextual callbacks
 
-**Status** Implemented
+**Status** Implemented, extended by [RFC 0136](0136-contextual-lambda-inputs.md)
 **Opened** 2026-12-18
 **Related work** [Result context](0049-result-context.md), [Uniform calls](0083-uniform-calls.md), [Argument context](0099-argument-context.md), [Named callbacks](0105-named-callbacks.md), [Loop sources](0131-loop-sources.md), [Contextual callbacks](0134-contextual-callbacks.md)
 

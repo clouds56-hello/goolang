@@ -5445,7 +5445,16 @@ fn contextual_callbacks_are_ordinary_host_values_and_keep_their_captures_alive()
 
 #[test]
 fn inferred_contextual_results_retain_captured_values_across_collection() {
-  let module = binary(include_str!("fixtures/using_result.goo"));
+  check_contextual_handlers(include_str!("fixtures/using_result.goo"));
+}
+
+#[test]
+fn inferred_lambda_inputs_keep_captured_values_after_collection() {
+  check_contextual_handlers(include_str!("fixtures/context_inputs.goo"));
+}
+
+fn check_contextual_handlers(source: &str) {
+  let module = binary(source);
   for engine in ["bun", "node"] {
     host(
       module.clone(),

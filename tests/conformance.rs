@@ -903,5 +903,7 @@ mod lambda_results;
 #[path = "conformance/using.rs"]
 mod using;
 
+#[path = "conformance/context_inputs.rs"]
+mod context_inputs;
 #[path = "conformance/using_result.rs"]
 mod using_result;

@@ -1128,6 +1128,27 @@ The input type must be known first so that a method on the receiver gets priorit
 
 A type annotation or a written argument can still constrain the result. If several overloads of the enclosing call accept the same argument layout, supply the callback explicitly or choose the type arguments with `::<...>`. Use a qualified name such as `metrics::score(get(3))` to call a particular free function when the inferred receiver has a `score` method. See [RFC 0135](../rfcs/0135-callback-result-inference.md).
 
+### Lambda inputs from callbacks
+
+A callback's result can also tell Goo what a lambda receives. In this example `parse` turns text into a count, so Goo checks `n => n * 2` with `n` of type `i32`.
+
+```rust
+fn convert<T, U, R>(value: T, render: (U) => R, using parse: (T) => U) -> R {
+  render(parse(value))
+}
+
+fn parse(text: str) -> i32 { text.len() }
+
+fn main() {
+  println(convert("tea", n => n * 2));
+  println(convert(render: n => [n], value: "pear"));
+}
+```
+
+This prints `6` and `[4]`. A [later argument](#types-from-later-arguments) can supply the source type. The expressions still run once in written order. The [readings example](../examples/readings.goo) uses `scan().readings(reading: s => s.reading() >= 18)`. The source's `iter` method tells Goo that `s` is a `Sample`.
+
+A missing parser needs an import or an explicit argument such as `parse: words::parse`. If the callbacks depend on each other and no input type is known, supply an annotation or explicit type arguments. See [RFC 0136](../rfcs/0136-contextual-lambda-inputs.md).
+
 ### Operators
 
 From highest to lowest precedence, operators group as follows. Binary operators associate to the left except for `**`, which associates to the right. Range delimiters cannot be chained.

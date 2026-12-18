@@ -9447,3 +9447,110 @@ fn callback_evidence_cannot_choose_between_call_layouts() {
   check(&src.replace("f(3)", "f(3, choose)"));
   check(&src.replace("f(3)", "f::<i32>(3)"));
 }
+
+#[test]
+fn a_missing_lambda_input_can_point_to_a_failed_callback_lookup() {
+  let run = "fn run<S, T, R>(f: (T) => R, value: S, using key: (S) => T) -> R { f(key(value)) }";
+  for (declaration, local, call, expected, part) in [
+    (
+      "",
+      "",
+      "run(n => n, 3)",
+      "no callback `key` in scope",
+      "run",
+    ),
+    (
+      "",
+      "",
+      "run(((x, y)) => x + y, 3)",
+      "no callback `key` in scope",
+      "run",
+    ),
+    (
+      "",
+      "let key = 1;",
+      "run(n => n, 3)",
+      "for `using key`, found i32",
+      "run",
+    ),
+    (
+      "fn key(x: str) -> i32 { 1 }",
+      "",
+      "run(n => n, 3)",
+      "found (str) => i32",
+      "run",
+    ),
+    (
+      "fn key(x: i32) -> i32 { x }",
+      "",
+      "run((n: str) => n, 3)",
+      "expected (i32) => str",
+      "run",
+    ),
+    (
+      "fn key(x: i32) -> i32 { x }",
+      "",
+      "run(n => unknown(n), 3)",
+      "unknown function `unknown`",
+      "unknown",
+    ),
+  ] {
+    let src = format!("{run} {declaration} fn main() {{ {local} {call}; }}");
+    let error = Package::single(&src).check().unwrap_err();
+    assert!(error.message.contains(expected), "{src} {error:?}");
+    assert_eq!(&src[error.span.start..error.span.end], part);
+  }
+}
+
+#[test]
+fn a_lambda_does_not_create_evidence_for_an_unseeded_cycle() {
+  let src = "
+    fn key(x: i32) -> str { str(x) }
+    fn length(s: str) -> i32 { s.len() }
+    fn run<S, T>(f: (T) => i32, using key: (S) => T, using length: (T) => S) -> i32 { 1 }
+    fn main() { println(run(n => n.len())); }
+  ";
+  let err = Package::single(src).check().unwrap_err();
+  assert!(err.message.contains("cannot infer the type of `n`"));
+  check(&src.replace("n =>", "(n: str) =>"));
+  check(&src.replace("run(n", "run::<i32, str>(n"));
+}
+
+#[test]
+fn callback_inputs_do_not_choose_the_enclosing_overload() {
+  let src = "
+    fn key(x: i32) -> str { str(x) }
+    multi fn run<S, T>(x: S, f: (T) => i32, using key: (S) => T) -> i32 { f(key(x)) }
+    multi fn run(x: str, f: (i32) => i32) -> i32 { f(x.len()) }
+    fn main() { println(run(3, n => n.len())); }
+  ";
+  let err = Package::single(src).check().unwrap_err();
+  assert!(
+    err.message.contains("cannot infer the type of `n`"),
+    "{err:?}"
+  );
+  check(&src.replace("run(3", "run::<i32, str>(3"));
+}
+
+#[test]
+fn wide_contextual_lambdas_share_one_input_preview() {
+  let fields = (0..512)
+    .map(|i| format!("x{i}"))
+    .collect::<Vec<_>>()
+    .join(",");
+  let params = vec!["T"; 512].join(",");
+  let values = vec!["x"; 512].join(",");
+  check(&format!(
+    "
+    fn seed() -> i32 {{ 1 }}
+    fn run<T, R>(f: ({params}) => R, using seed: () => T) -> R {{
+      let x = seed();
+      f({values})
+    }}
+    fn main() {{
+      let n = run(if true {{ ({fields}) => x0 }} else {{ ({fields}) => x511 }});
+      println(n);
+    }}
+  "
+  ));
+}

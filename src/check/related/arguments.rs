@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod inputs;
+
 pub(in crate::check) struct ArgumentHints<'a> {
   inputs: &'a [&'a Expr],
   formal: &'a [Ty],
@@ -12,10 +14,11 @@ pub(in crate::check) struct ArgumentHints<'a> {
   next: usize,
   remaining: usize,
   peer_budget: usize,
+  callback_budget: usize,
   partial: Substitution,
 }
 
-// A gap left for a default has no source expression and supplies no evidence.
+// Gaps for omitted defaults have no entry in source order.
 fn declaration_order(slots: &[usize], count: usize) -> Vec<usize> {
   let mut sources: Vec<_> = (0..count).collect();
   if !slots.is_empty() {
@@ -43,6 +46,7 @@ impl<'a> ArgumentHints<'a> {
       next: 0,
       remaining: EVIDENCE_LIMIT,
       peer_budget: EVIDENCE_LIMIT,
+      callback_budget: EVIDENCE_LIMIT,
       partial: Substitution::new(),
     }
   }
@@ -52,24 +56,35 @@ impl<'a> ArgumentHints<'a> {
     builder: &Builder<'_, '_>,
     source: usize,
     bound: &mut Substitution,
+    call: ContextualCall<'_>,
   ) -> Option<Ty> {
     if !self.slots.is_empty() {
       self.declared_first(builder, source, bound);
     }
-    if self.peer_budget == 0
-      || (source + 1 == self.inputs.len() && !shared_tuple(&self.formal[source]))
-    {
-      return None;
-    }
     let mut preview = Preview::new(builder);
     preview.remaining = self.peer_budget;
-    let shape = preview.complete_argument(
-      &self.inputs[source..],
-      &self.formal[source..],
-      bound,
-      &self.partial,
-    );
+    let formal = &self.formal[source];
+    let shape = if self.peer_budget > 0 && (source + 1 < self.inputs.len() || shared_tuple(formal))
+    {
+      preview.complete_argument(
+        &self.inputs[source..],
+        &self.formal[source..],
+        bound,
+        &self.partial,
+      )
+    } else {
+      None
+    };
     self.peer_budget = preview.remaining;
+    if !call.omitted.is_empty()
+      && self.callback_budget > 0
+      && peers::needs_inputs(formal, self.inputs[source], bound)
+    {
+      // A speculative callback cannot spend the budget for later literals.
+      preview.remaining = self.callback_budget;
+      self.callback_inputs(&mut preview, source, call, bound);
+      self.callback_budget = preview.remaining;
+    }
     shape
   }
 
@@ -195,7 +210,27 @@ impl Preview<'_, '_, '_> {
         let group = if delay { &mut late } else { &mut early };
         group.push((source, known));
       }
-      for (source, known) in early.into_iter().chain(late) {
+      let context = ContextualCall {
+        span: name.span,
+        id: target.id,
+        params: &target.params,
+        omitted: &omitted,
+      };
+      let mut pending = Vec::new();
+      if !late.is_empty() && context.has_callback(self.builder) {
+        for &(source, _) in &late {
+          let slot = slots.get(source).copied().unwrap_or(source);
+          pending.push((&target.params[slot], inputs[source]));
+        }
+      }
+      let prefix = early.len();
+      for (index, (source, known)) in early.into_iter().chain(late).enumerate() {
+        if index == prefix && !pending.is_empty() && bound.len() < target.slots {
+          for &(formal, arg) in &pending {
+            self.lambda_annotations(formal, arg, &mut bound)?;
+          }
+          self.callback_results(context, locals, &mut bound, &pending);
+        }
         let slot = slots.get(source).copied().unwrap_or(source);
         if self
           .argument_evidence(
@@ -217,14 +252,7 @@ impl Preview<'_, '_, '_> {
         }
       }
       if !omitted.is_empty() && bound.len() < target.slots {
-        self.contextual_results(
-          name.span,
-          target.id,
-          &target.params,
-          &omitted,
-          locals,
-          &mut bound,
-        );
+        self.contextual_results(context, locals, &mut bound);
       }
       // Preserve shapes such as page() -> [T] or keep([]) -> [T] for
       // related expressions. No missing slot can become an argument hint.

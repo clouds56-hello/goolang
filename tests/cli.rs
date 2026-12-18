@@ -926,6 +926,7 @@ fn readme_and_language_guide_examples() {
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",
     "Next stop Red 7\nNext stop Red\nNext stop Gate 3\n",
     "4\nGOO\n",
+    "6\n[4]\n",
     "4660 1 32768\n",
     "true true\nfalse true\n",
     "3 0 16\n",

@@ -137,6 +137,15 @@ impl<'a> Layout<'a> {
     types.all(|ty| ty.as_ref() == Some(&first)).then_some(first)
   }
 
+  fn context(&self, span: Span) -> related::ContextualCall<'_> {
+    related::ContextualCall {
+      span,
+      id: self.id,
+      params: self.params,
+      omitted: &self.omitted,
+    }
+  }
+
   fn slot(&self, source: usize) -> usize {
     self.slots.get(source).copied().unwrap_or(source)
   }
@@ -213,7 +222,14 @@ impl Builder<'_, '_> {
           targets.initial.entry(slot).or_insert(ty);
         }
       }
-      self.arguments(&inputs, args.first, layout, &targets.initial, targets.infer)?
+      self.arguments(
+        &inputs,
+        args.first,
+        layout,
+        &targets.initial,
+        targets.infer,
+        name.span,
+      )?
     } else {
       self.overloaded_arguments(&inputs, args.first, &candidates, &targets.initial)?
     };
@@ -250,10 +266,7 @@ impl Builder<'_, '_> {
       // An implicit callback cannot break a tie between overloads.
       if unique_layout && infer_args && !layout.omitted.is_empty() {
         related::Preview::for_call(self).contextual_results(
-          name.span,
-          layout.id,
-          layout.params,
-          &layout.omitted,
+          layout.context(name.span),
           &related::Scope::new(),
           &mut bound,
         );
@@ -395,10 +408,13 @@ impl Builder<'_, '_> {
     layout: &Layout<'_>,
     initial: &Substitution,
     infer_args: bool,
+    span: Span,
   ) -> Result<Vec<Value>> {
     let mut bound = initial.clone();
     let mut pending = (infer_args
-      && (inputs.len() > 1 || layout.formal.first().is_some_and(related::shared_tuple))
+      && (inputs.len() > 1
+        || !layout.omitted.is_empty()
+        || layout.formal.first().is_some_and(related::shared_tuple))
       && layout.formal.iter().any(Ty::has_param))
     .then(|| related::ArgumentHints::new(inputs, &layout.formal, &layout.slots));
     // Lower exactly once in source order. A guard that returns from the
@@ -410,18 +426,29 @@ impl Builder<'_, '_> {
         && first.is_none()
         && formal.has_param()
       {
-        hints.before(self, source, &mut bound)
+        hints.before(self, source, &mut bound, layout.context(span))
       } else {
         None
       };
-      values.push(self.argument(
+      let value = self.argument(
         arg,
         formal,
         &mut bound,
         infer_args,
         first.take(),
         shape.as_ref(),
-      )?);
+      );
+      if let Err(error) = &value
+        && !layout.omitted.is_empty()
+        && let Some(hints) = &pending
+        && let Some((slot, probe)) =
+          hints.missing_callback(self, source, error.span, layout.context(span), &bound)
+        && let Some(ParameterDefault::Using(callback)) =
+          self.env.functions[layout.id].default_at(slot)
+      {
+        self.check_callback_inputs(callback, &layout.params[slot], &probe, span)?;
+      }
+      values.push(value?);
     }
     Ok(values)
   }

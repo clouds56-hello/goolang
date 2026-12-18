@@ -269,7 +269,12 @@ impl Preview<'_, '_, '_> {
   // An annotation is independent of local value bindings. Follow only
   // result expressions so that a lambda in a condition or statement never
   // determines the element type. Ordinary checking verifies every branch.
-  fn parameter_annotation(&mut self, expr: &Expr, arity: usize, index: usize) -> Option<Ty> {
+  pub(super) fn parameter_annotation(
+    &mut self,
+    expr: &Expr,
+    arity: usize,
+    index: usize,
+  ) -> Option<Ty> {
     use ExprKind as E;
     self.remaining = self.remaining.checked_sub(1)?;
     match &expr.value {
