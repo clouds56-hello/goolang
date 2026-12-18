@@ -1325,29 +1325,26 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 }
 
 impl Builder<'_, '_> {
-  pub(super) fn literal_hints<'e, 'h>(
+  pub(super) fn literal_evidence<'e>(
     &self,
-    hint: Hint<'h>,
+    hint: Hint<'_>,
     items: impl ExactSizeIterator<Item = &'e Expr> + Clone,
-  ) -> (Option<Ty>, Option<Hint<'h>>) {
+  ) -> Option<Ty> {
     let Some(first) = items.clone().next() else {
-      let ty = match hint {
+      return match hint {
         Hint::Select(Selector::Index, next) => next.known().cloned(),
         _ => None,
       };
-      return (ty, None);
     };
-    let selected = hint.selected(self, Selector::Index, first);
-    if items.len() > 1 {
-      let scope = Scope::new();
-      let peer = Preview::new(self).related(items, |p, expr| p.expr(expr, Some(&scope)));
-      if let Some(ty) = peer
-        && selected.is_none_or(|context| context.satisfied_by(&ty))
-      {
-        return (Some(ty), None);
-      }
+    if items.len() <= 1 {
+      return None;
     }
-    (None, selected)
+    let scope = Scope::new();
+    let peer = Preview::new(self).related(items, |p, expr| p.expr(expr, Some(&scope)))?;
+    let selected = hint.selected(self, Selector::Index, first);
+    selected
+      .is_none_or(|context| context.satisfied_by(&peer))
+      .then_some(peer)
   }
 
   // The base is checked last. Preview its known arguments so that an

@@ -47,23 +47,29 @@ impl Builder<'_, '_> {
   ) -> Result<Value> {
     let (k, v) = hint.dictionary();
     let mut key = k.cloned();
-    let (mut value, mut selected) = if v.is_none() && hint.known().is_none() {
-      self.literal_hints(hint, items.iter().map(|(_, value)| value))
+    let mut value = if v.is_none() && hint.known().is_none() {
+      self.literal_evidence(hint, items.iter().map(|(_, value)| value))
     } else {
-      (v.cloned(), None)
+      v.cloned()
     };
     let n = self.op(Op::Int(items.len() as i32));
     let data = self.op(Op::ListWithCapacity(n));
     for (left, right) in items {
       let k = self.expr(left, key.as_ref())?;
-      k.ty.key_kind(left.span)?;
-      let v = self.literal_item(right, Hint::Value(value.as_ref()), selected.take())?;
-      let pair = self.op(Op::Pack(vec![k.reg, v.reg]));
+      if k.ty != Ty::Never {
+        k.ty.key_kind(left.span)?;
+        key = Some(k.ty);
+      }
+      let entry = self.collection_item(right, hint, &mut value)?;
+      let pair = self.op(Op::Pack(vec![k.reg, entry]));
       self.emit(Inst::Push(data, pair));
-      key = Some(k.ty);
-      value = Some(v.ty);
     }
-    let ty = Ty::dict(key.unwrap(), value.unwrap());
+    let key = key.ok_or_else(|| {
+      span
+        .error("cannot infer a dictionary key type when every key exits")
+        .help("Annotate the dictionary with its key and value types.")
+    })?;
+    let ty = Ty::dict(key, value.unwrap_or(Ty::Never));
     self.collect_table(ty, data, span)
   }
 
@@ -78,7 +84,15 @@ impl Builder<'_, '_> {
       _ => (None, false),
     };
     let data = self.list(items, Hint::Value(hint.as_ref()), span)?;
-    let ty = Ty::set(data.ty.entry_type().unwrap(), frozen);
+    let elem = data.ty.entry_type().unwrap();
+    if elem == Ty::Never {
+      return Err(
+        span
+          .error("cannot infer a set element type when every element exits")
+          .help("Annotate the set with its element type."),
+      );
+    }
+    let ty = Ty::set(elem, frozen);
     self.collect_table(ty, data.reg, span)
   }
 

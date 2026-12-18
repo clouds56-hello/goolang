@@ -1,6 +1,6 @@
 # RFC 0130 · Type evidence across exits in literals
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Related literals](0029-related-literals.md), [Loop expressions](0064-loop-expressions.md), [Literal selection](0106-literal-selection.md), [Tuple sequences](0114-tuple-sequences.md)
 
@@ -58,5 +58,7 @@ Cover leading, middle, trailing and repeated exits. Test key and value order, tu
 More general analysis of unreachable code inside composite expressions is outside this correction.
 
 ## Decision and evidence
+
+Use the same type evidence as the entries that can produce values. The [execution tests](../tests/conformance/literal_exits.rs) cover the guide, source order and loops, and the [checker tests](../tests/check.rs) check diagnostics on later items and incompatible selections.
 
 Among 23,114 generated literal programs the prototype accepted 8,049 additional cases and rejected 160 previously accepted mismatches. Removing the exit reproduced every one of those type errors on the previous compiler. All 14,211 cases accepted by the prototype ran with both boolean inputs on CPython 3.12, 3.13, 3.14 and both Wasm hosts. An additional 86,400 call and scope controls retained their earlier results.

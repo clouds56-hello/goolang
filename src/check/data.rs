@@ -313,7 +313,13 @@ impl<'p> Builder<'p, '_> {
       let selected = hint
         .selected(self, Selector::Field(index), expr)
         .or_else(|| hint.selected(self, Selector::Index, expr));
-      let field = self.literal_item(expr, component, selected)?;
+      let mut field = self.literal_item(expr, component, selected)?;
+      // A field that always exits can still occupy a typed position.
+      if field.ty == Ty::Never
+        && let Some(ty) = component.known()
+      {
+        field.ty = ty.clone();
+      }
       fields.push(field.reg);
       size.include(&field.ty, expr.span)?;
       types.push(field.ty);
@@ -321,28 +327,54 @@ impl<'p> Builder<'p, '_> {
     Ok(self.value(Ty::Tuple(types), Op::Pack(fields)))
   }
 
+  // A list element or dictionary value that exits provides no type
+  // evidence. Until an item produces a value, an index result can
+  // still supply context to a later literal.
+  pub(super) fn collection_item(
+    &mut self,
+    item: &Expr,
+    hint: Hint<'_>,
+    elem: &mut Option<Ty>,
+  ) -> Result<Reg> {
+    let component = match (elem.as_ref(), hint) {
+      (None, Hint::Shape(Ty::List(t))) => Hint::data(t),
+      (ty, _) => Hint::Value(ty),
+    };
+    let selected = if elem.is_none() {
+      hint.selected(self, Selector::Index, item)
+    } else {
+      None
+    };
+    let value = self.literal_item(item, component, selected)?;
+    if value.ty != Ty::Never {
+      *elem = Some(value.ty);
+    }
+    Ok(value.reg)
+  }
+
   pub(super) fn list(&mut self, items: &[Expr], hint: Hint<'_>, span: Span) -> Result<Value> {
-    let (mut elem, mut selected) = match hint.known() {
-      Some(Ty::List(t)) => (Some(t.as_ref().clone()), None),
-      None => self.literal_hints(hint, items.iter()),
-      _ => (None, None),
+    let mut elem = match hint.known() {
+      Some(Ty::List(t)) => Some(t.as_ref().clone()),
+      None => self.literal_evidence(hint, items.iter()),
+      _ => None,
     };
     let len = self.op(Op::Int(items.len() as i32));
     let list = self.op(Op::ListWithCapacity(len));
     for item in items {
-      let component = match (elem.as_ref(), hint) {
-        (None, Hint::Shape(Ty::List(t))) => Hint::data(t),
-        (ty, _) => Hint::Value(ty),
-      };
-      let v = self.literal_item(item, component, selected.take())?;
-      elem = Some(v.ty);
-      self.emit(Inst::Push(list, v.reg));
+      let reg = self.collection_item(item, hint, &mut elem)?;
+      self.emit(Inst::Push(list, reg));
     }
-    let elem = elem.ok_or_else(|| {
-      span
-        .error("cannot infer the element type of an empty list")
-        .help("Use an annotation such as `let xs: [i32] = [];`.")
-    })?;
+    let elem = match elem {
+      Some(elem) => elem,
+      None if !items.is_empty() => Ty::Never,
+      None => {
+        return Err(
+          span
+            .error("cannot infer the element type of an empty list")
+            .help("Use an annotation such as `let xs: [i32] = [];`."),
+        );
+      }
+    };
     Ok(Value {
       reg: list,
       ty: Ty::list(elem),

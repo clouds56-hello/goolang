@@ -481,6 +481,12 @@ This prints `N-042 42`. The dictionary values use `bytearray` and the lookup key
 
 You can chain selections, including on [comprehensions](#comprehensions). In `items.map([render][0])`, `map` supplies the callback input type. The [usual scope rules](#uniform-calls) still apply. If you already saved `let templates = [b"N-000"];`, the elements are `bytes`. Use `bytearray(templates[0])` to copy one into an editable array. See [RFC 0106](../rfcs/0106-literal-selection.md).
 
+### Early exits in literals
+
+A block that always exits supplies no item type. In `[read(1), { return [7]; }, read(3)]` the first call runs, the function returns `[7]` and the third item is skipped. The compiler still checks all three items. An annotation or another entry can give the list its element type. A dictionary applies this rule independently to keys and values.
+
+An index can supply the result type after an initial exit. For example, in `let x: int = [{ return 7; }, 2][0];` the literal `2` still has type `int`. An exit in the final position cannot hide a mismatch between the other entries and the declared type. See [RFC 0130](../rfcs/0130-literal-exits.md).
+
 ## Dictionaries and sets
 
 ```rust

@@ -878,6 +878,8 @@ mod scan;
 
 #[path = "conformance/flatten.rs"]
 mod flatten;
+#[path = "conformance/literal_exits.rs"]
+mod literal_exits;
 #[path = "conformance/pairwise.rs"]
 mod pairwise;
 #[path = "conformance/predicate_windows.rs"]

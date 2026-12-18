@@ -8727,3 +8727,82 @@ fn flatten_uses_one_fixed_list_for_tuples_and_grows_one_list_for_other_groups() 
     ],
   );
 }
+
+#[test]
+fn literal_exits_still_check_the_remaining_items_at_their_own_spans() {
+  for (source, message, token) in [
+    (
+      "fn f() -> [i32] { [1, { return [4]; }, false] }",
+      "expected i32, found bool",
+      "false",
+    ),
+    (
+      "fn f() -> [str] { [{ return []; }, 4] }",
+      "expected str, found i32",
+      "4",
+    ),
+    (
+      "fn f() -> [int] { [{ return []; }, { return [true]; }] }",
+      "expected int, found bool",
+      "true",
+    ),
+    (
+      "fn f() -> [[int]] { [[1], { return []; }, [true]] }",
+      "expected int, found bool",
+      "true",
+    ),
+    (
+      r#"fn f() -> (i32, str) { ({ return (1, "b"); }, 3) }"#,
+      "expected str, found i32",
+      "3",
+    ),
+    (
+      r#"fn f() -> set<i32> { {3, { return {1,}; }, "a"} }"#,
+      "expected i32, found str",
+      r#""a""#,
+    ),
+    (
+      r#"fn f() -> dict<str, i32> { {"a": 1, { return {"c": 3}; }: 2, 4: 4} }"#,
+      "expected str, found i32",
+      "4",
+    ),
+    (
+      r#"fn f() -> dict<str, i32> { {"a": 1, "b": { return {"c": 3}; }, "c": false} }"#,
+      "expected i32, found bool",
+      "false",
+    ),
+    (
+      "fn f() -> i32 { let m = {{ return 1; }: 1, [2]: 2}; m.len() }",
+      "is not an orderable scalar key",
+      "[2]",
+    ),
+    (
+      "fn f() -> dict<str, i32> { {{ return {}; }: bad()} }",
+      "unknown function `bad`",
+      "bad",
+    ),
+  ] {
+    let error = Package::single(source).check().unwrap_err();
+    assert!(error.message.contains(message), "{source}: {error:?}");
+    assert_eq!(&source[error.span.start..error.span.end], token, "{source}");
+  }
+}
+
+#[test]
+fn a_trailing_exit_cannot_hide_the_type_of_a_literal_lookup() {
+  for expr in [
+    "[false, false, { continue; }][0]",
+    "{0: false, 1: { break; }}[0]",
+  ] {
+    let body = format!("for i in 0..3 {{ let n: i32 = {expr}; }}");
+    assert_body_error(&body, "expected i32, found bool");
+  }
+  assert_body_error(
+    "let xs = {{ return; },};",
+    "cannot infer a set element type when every element exits",
+  );
+  assert_body_error(
+    "let xs = {{ return; }: 1};",
+    "cannot infer a dictionary key type when every key exits",
+  );
+}
