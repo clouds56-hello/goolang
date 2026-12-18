@@ -763,6 +763,7 @@ fn library_and_rfc_tests() {
     ("elevation.goo", 2),
     ("checkpoints.goo", 2),
     ("scoreboard.goo", 2),
+    ("sheets.goo", 3),
     ("shifts.goo", 2),
     ("parcels.goo", 2),
     ("tally.goo", 2),
@@ -832,6 +833,7 @@ fn library_and_rfc_tests() {
     "shifts.goo",
     "North at 9:00\nNorth at 10:00\nSouth at 14:00\n",
   );
+  both(&examples, "sheets.goo", "Plum 1–4\nPlum 5–8\nPlum 9–10\n");
   both(&examples, "parcels.goo", "BX-8, BX-1, BX-6\n14 kg\n");
   both(&examples, "elevation.goo", "[5, 2, 1] 8\n");
   both(&examples, "coordinates.goo", "[7, 3, 2] 12\n");
@@ -902,6 +904,7 @@ fn readme_and_language_guide_examples() {
     "64 8\n",
     "12\n",
     "7\n14\n",
+    "(4, 5)\n(5, 6)\n(4, 6)\n",
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",
     "4660 1 32768\n",
     "true true\nfalse true\n",

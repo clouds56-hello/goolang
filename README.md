@@ -94,6 +94,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Race bibs](examples/bibs.goo) | `goo run examples/bibs.goo` | Assign a starting group by checking each runner’s bib number against a [bounded range](docs/language.md#bounded-ranges) |
 | [Bookings](examples/bookings.goo) | `goo run examples/bookings.goo` | Look up a show and a seat using [bindings in match guards](docs/language.md#bindings-in-match-guards) |
 | [Departures](examples/departures.goo) | `goo run examples/departures.goo` | Filter a train board by time and assigned platform using [condition chains](docs/language.md#condition-chains) |
+| [Label sheets](examples/sheets.goo) | `goo run examples/sheets.goo` | [Unpack function parameters](docs/language.md#parameter-patterns) and calculate a default from the two dimensions of a sheet |
 | [Delivery schedule](examples/shifts.goo) | `goo run examples/shifts.goo` | [Iterate a custom type](docs/language.md#user-defined-loop-sources) to list the hours when each desk accepts deliveries |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
 | [Settings](examples/settings.goo) | `goo run examples/settings.goo` | Search settings in priority order, skipping blank values |

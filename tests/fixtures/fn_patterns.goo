@@ -1,0 +1,20 @@
+type Point = (i32, i32);
+type Handler = (i32) => i32;
+
+pub fn shift(point @ (x, y): Point, _: i32, (dx, dy): Point, _: i32) -> Point {
+  assert(point.0 == x);
+  (x + dx, y + dy)
+}
+
+fn combine((first, ..middle, last): (i32, [i32], str, i32),
+  f: Handler = n => first + last + middle.0.len() + middle.1.len() + n) -> Handler {
+  f
+}
+
+pub fn save((first, last): Point, [..items]: [i32], text: str) -> Handler {
+  combine((first, items, text, last))
+}
+
+pub fn apply(f: Handler, n: i32) -> i32 {
+  f(n)
+}

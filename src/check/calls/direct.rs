@@ -44,21 +44,25 @@ impl Signature<'_> {
       }
       return Ok((vec![], (count..total).collect()));
     }
-    let mut names: BTreeMap<_, _> = self
-      .bindings
-      .iter()
-      .enumerate()
-      .map(|(i, name)| (name.value.as_str(), i))
+    let mut names: BTreeMap<_, _> = (0..total)
+      .filter_map(|i| self.label(i).map(|name| (name.value.as_str(), i)))
       .collect();
     let mut slots: Vec<_> = (0..prefix.len()).collect();
     for (label, _) in named {
       let name = &label.value;
       let Some(slot) = names.remove(name.as_str()) else {
-        return Err(
-          label
-            .span
-            .error(format!("unknown argument `{name}` for `{}`", callee.value)),
-        );
+        let error = label
+          .span
+          .error(format!("unknown argument `{name}` for `{}`", callee.value));
+        // A projected name belongs to the body. Point the caller at the
+        // whole input when they try to use a component as a label.
+        let Some(&(slot, _)) = self.bindings.iter().find(|(_, id)| id.value == *name) else {
+          return Err(error);
+        };
+        return Err(error.help(match self.label(slot) {
+          Some(outer) => format!("Pass the whole value using `{}:`.", outer.value),
+          None => "Pass the whole value as a positional argument.".to_owned(),
+        }));
       };
       if let Some(previous) = prefix.get(slot) {
         return Err(
@@ -72,14 +76,19 @@ impl Signature<'_> {
       }
       slots.push(slot);
     }
-    let mut omitted: Vec<_> = names.into_values().filter(|&i| i >= prefix.len()).collect();
-    omitted.sort_unstable();
+    // Unlabeled patterns and repeated discards also occupy input slots.
+    let mut supplied = vec![false; total];
+    for &slot in &slots {
+      supplied[slot] = true;
+    }
+    let omitted: Vec<_> = (prefix.len()..total).filter(|&i| !supplied[i]).collect();
     if let Some(&slot) = omitted.first()
       && slot < self.required()
     {
       return Err(span.error(format!(
-        "missing argument `{}` for `{}`",
-        self.bindings[slot].value, callee.value
+        "missing {} for `{}`",
+        self.argument_name(slot, implicit),
+        callee.value
       )));
     }
     let identity = slots.iter().copied().eq(0..count);
@@ -251,8 +260,9 @@ impl Builder<'_, '_> {
             return Err(
               span
                 .error(format!(
-                  "cannot infer the type of omitted argument `{}` for `{}`",
-                  sig.bindings[slot].value, name.value
+                  "cannot infer the type of omitted {} for `{}`",
+                  sig.argument_name(slot, implicit),
+                  name.value
                 ))
                 .help(
                   "Supply the argument, annotate the result or provide explicit type arguments.",

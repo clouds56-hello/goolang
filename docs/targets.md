@@ -116,6 +116,8 @@ Supply exactly the declared fields of a [tuple](language.md#tuples-as-sequences)
 
 [Repeating a tuple](language.md#repeating-a-tuple) uses the same flat layout. A count of one returns the source. Larger products share the original field objects. The [host fixture](../tests/fixtures/tuple_repeat.goo) repeats a list, byte array, view and closure together. A Wasm host can release the source after retaining the result. Each copy still refers to the same four values.
 
+A [parameter pattern](language.md#parameter-patterns) still takes one host argument. Pass a pair as one tuple on Python or one pointer to the two fields on Wasm. Supply a value for each `_` position as well. An all-rest list pattern `[..items]` retains the original list. Leave the list unchanged while a saved callback can read it. The [host fixture](../tests/fixtures/fn_patterns.goo) returns a callback that retains fields from a tuple rest.
+
 A [tuple argument](language.md#tuple-arguments) supplies fixed positional values at the call site. Passing a tuple without `...` uses one argument slot. Both targets retain the original field objects when unpacking. The [host fixture](../tests/fixtures/tuple_arguments.goo) constructs a new tuple from the original view and closure after changing one coordinate. A host can release the input and still use the returned fields.
 
 A [named tuple rest](language.md#tuple-rest-patterns) keeps the original field objects. A whole rest returns the original value. A nonempty partial rest uses the tuple layout even for a single field. An empty rest uses unit, so a public function returning it has no Wasm result and returns `None` on CPython. The [host fixture](../tests/fixtures/tuple_rest.goo) extracts the list, buffer, view and closure from a longer tuple.

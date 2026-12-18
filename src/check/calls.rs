@@ -376,7 +376,7 @@ impl Builder<'_, '_> {
       }
       _ => None,
     };
-    patterns::lambda_bindings(params)?;
+    crate::resolve::Parameters::Lambda.bindings(params)?;
     let mut types = Vec::new();
     for (i, (pattern, annotation)) in params.iter().enumerate() {
       let expected = match hint {
@@ -413,17 +413,7 @@ impl Builder<'_, '_> {
       types.push(ty);
     }
     let mut b = Builder::new(self.env, self.generated, self.generics, ret.clone());
-    // Reserve every parameter position before unpacking any fields.
-    let slots: Vec<_> = types.iter().map(|_| b.new_reg()).collect();
-    for (((pattern, _), ty), reg) in params.iter().zip(&types).zip(slots) {
-      b.bind_pattern(
-        pattern,
-        traversal::Row::Item(Value {
-          reg,
-          ty: ty.clone(),
-        }),
-      )?;
-    }
+    b.bind_parameters(params.iter().map(|(pattern, _)| pattern).zip(&types))?;
     for (name, binding) in &self.vars {
       b.vars.entry(name.clone()).or_insert_with(|| Binding {
         value: binding.value.clone(),

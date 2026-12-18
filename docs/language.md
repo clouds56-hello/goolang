@@ -891,7 +891,7 @@ This prints `Ada (3, 5, 2) 10 true` and `3 2`. The fields before and after `..co
 
 - Choose at most one rest. Place it first, last or between fields. The compiler checks that the tuple has enough fields. A pattern without a rest must account for every field.
 - Keep the comma for a one-field result. In `let (x, ..tail) = (1, "tea");`, `tail` is `("tea",)`. Read the string with `tail.0`. With no remaining fields the rest is unit. The pattern `(..all)` binds the whole tuple.
-- Use `..mut tail` when a local binding needs reassignment. Its type and width stay fixed. Lambda parameters are immutable. Put a type annotation after the complete tuple pattern.
+- Use `..mut tail` when a local binding needs reassignment. Its type and width stay fixed. Function and lambda parameters are immutable. Put a type annotation after the complete tuple pattern.
 - In a conditional pattern the prefix and suffix can test values. For example, `(..0, ..tail)` matches a tuple whose first field is a negative integer. The first `..` starts an [integer range](#integer-range-patterns).
 - A [list rest](#list-patterns) yields a list and can depend on runtime length. A tuple rest has a fixed type, so a pattern such as `(first, .., last)` works in an ordinary `let` or loop when there are at least two fields.
 
@@ -1024,6 +1024,29 @@ A spread evaluates its source once at its written position. If the first field i
 An inline tuple passes its fields directly. For a parameter of type `bytearray`, `edit(...(b"go",))` receives the same hint as `edit(b"go")`. With `let args = (b"go",);` the stored field is already `bytes`. Use `let args: (bytearray,) = (b"go",);` to choose the editable type when creating the tuple.
 
 The [walking route](../examples/coordinates.goo) uses a pair of points for each leg. See [RFC 0125](../rfcs/0125-tuple-arguments.md) for evaluation order and the combined type limit for computed spreads.
+
+### Parameter patterns
+
+A function can unpack a value where it declares the parameter. Annotate the whole pattern. Each pattern takes one argument, even when it introduces several names.
+
+```rust
+type Point = (i32, i32);
+
+fn offset(p @ (x, y): Point, by: i32 = x + y) -> Point {
+  assert(p == (x, y));
+  (x + by, y + by)
+}
+
+fn main() {
+  println(offset(p: (1, 2)));
+  println(offset(by: 2, p: (3, 4)));
+  println((3, 5).offset(by: 1));
+}
+```
+
+This prints `(4, 5)`, `(5, 6)` and `(4, 6)`. The caller can use `p:` because `p` names the whole point. The two coordinates are available in later defaults and in the body. Writing `(x, y): Point` alone makes the parameter positional. Passing `...point` would supply two arguments.
+
+You can also unpack a struct, use a [tuple rest](#tuple-rest-patterns), bind a list with `[..items]` or discard several inputs with `_`. Each name must be unique and immutable. Use a pattern that matches every value of the declared type. Put a test such as `Option::Some(value)` in a `match` or `let ... else` inside the body. In a method, keep the receiver as `self`. See the [label sheets example](../examples/sheets.goo) and [RFC 0132](../rfcs/0132-parameter-patterns.md).
 
 ### Named arguments
 
@@ -1206,7 +1229,7 @@ other
 
 The parentheses in `n @ (5 | 6)` matter. Without them, the second alternative would be missing `n`. On a union, `n @ 5: i32` gives `n` the type `i32`. To keep the original union as well, use `original @ (n: i32)`.
 
-Use `let mut point @ (x, mut y) = (3, 4);` to make `point` and `y` independently assignable. Updating `y` leaves `point` unchanged. Loops and comprehensions accept whole-value bindings too. [Lambda parameters](#collections-and-functions-as-values) keep every name immutable. A pattern that might fail needs a match, a conditional binding or a `let` with `else`.
+Use `let mut point @ (x, mut y) = (3, 4);` to make `point` and `y` independently assignable. Updating `y` leaves `point` unchanged. Loops and comprehensions accept whole-value bindings too. [Function parameters](#parameter-patterns) and [lambda parameters](#collections-and-functions-as-values) keep every name immutable. A pattern that might fail needs a match, a conditional binding or a `let` with `else`.
 
 The [route example](../examples/legs.goo) compares distances using four coordinates and keeps the entire winning leg. See [RFC 0072](../rfcs/0072-at-bindings.md) for the binding rules.
 

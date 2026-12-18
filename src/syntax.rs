@@ -74,7 +74,7 @@ pub enum ItemKind {
     test: bool,
     multi: bool,
     generics: Vec<Ident>,
-    params: Vec<(Ident, Type)>,
+    params: Vec<(Pattern, Type)>,
     /// Initializers for the final `defaults.len()` parameters, in order.
     defaults: Vec<Expr>,
     result: Type,

@@ -8887,3 +8887,155 @@ fn iteration_leaves_other_operations_and_the_underlying_traversal_intact() {
     ],
   );
 }
+
+#[test]
+fn declared_parameters_reject_tests_mutation_and_mismatched_shapes() {
+  for (src, expected, at) in [
+    (
+      "fn f(Option::Some(x): Option<i32>) {}",
+      "this pattern can fail",
+      "Option::Some(x)",
+    ),
+    (
+      "fn f([x, ..]: [i32]) {}",
+      "this pattern can fail",
+      "[x, ..]",
+    ),
+    ("fn f((0, x): (i32, i32)) {}", "this pattern can fail", "0"),
+    ("fn f(mut n: i32) {}", "parameters are immutable", "n"),
+    (
+      "fn f((x, ..mut tail): (i32, i32)) {}",
+      "parameters are immutable",
+      "tail",
+    ),
+    (
+      "fn f((x, _): (i32, i32)) { x = 3; }",
+      "cannot assign to immutable `x`",
+      "x",
+    ),
+    (
+      "fn f((a, b, c): (i32, i32)) {}",
+      "tuple has 2 fields",
+      "(a, b, c)",
+    ),
+    ("fn f((a, b): i32) {}", "expected a tuple", "(a, b)"),
+    (
+      "struct R { x: i32, y: i32 } fn f(R { x }: R) {}",
+      "missing field `y`",
+      "R { x }",
+    ),
+    ("fn f((x, y)) {}", "expected `:`", ")"),
+    (
+      "fn f((x, y): (i32, i32) = (1, true)) {}",
+      "expected i32",
+      "true",
+    ),
+    (
+      "fn f(n: i32 = 0, (x, y): (i32, i32)) {}",
+      "a required parameter cannot follow",
+      "(x, y)",
+    ),
+    (
+      "fn f(n: i32 = x, (x, y): (i32, i32) = (2, 3)) {}",
+      "unknown name `x`",
+      "x",
+    ),
+    (
+      "fn f((x, y): (i32, i32) = (x, y)) {}",
+      "unknown name `x`",
+      "x",
+    ),
+  ] {
+    let err = Package::single(src).check().unwrap_err();
+    assert!(err.message.contains(expected), "{src} {err:?}");
+    assert_eq!(&src[err.span.start..err.span.end], at, "{src}");
+  }
+}
+
+#[test]
+fn parameter_names_are_distinct_and_patterns_do_not_distinguish_overloads() {
+  for (src, name, message) in [
+    (
+      "fn f(x @ (x, y): (i32, i32)) {}",
+      "x",
+      "duplicate parameter",
+    ),
+    (
+      "fn f(pair @ (x, y): (i32, i32), x: i32) {}",
+      "x",
+      "duplicate parameter",
+    ),
+    (
+      "fn f((a, b): (i32, i32), (b, c): (i32, i32)) {}",
+      "b",
+      "duplicate parameter",
+    ),
+    (
+      "struct A {} impl A { fn f(self, (self, y): (i32, i32)) {} }",
+      "self",
+      "duplicate parameter",
+    ),
+    (
+      "multi fn f((x, _): (i32, i32)) {} multi fn f((_, y): (i32, i32)) {}",
+      "f",
+      "duplicate overload",
+    ),
+  ] {
+    let err = Package::single(src).check().unwrap_err();
+    assert!(err.message.contains(message), "{src} {err:?}");
+    let first = err.previous.unwrap();
+    assert!(first.end <= err.span.start);
+    assert_eq!(&src[first.start..first.end], name);
+    assert_eq!(&src[err.span.start..err.span.end], name);
+  }
+}
+
+#[test]
+fn argument_labels_belong_to_whole_parameters() {
+  for (pattern, hint) in [
+    ("pair @ (x, y)", "`pair:`"),
+    ("(x, y)", "positional argument"),
+  ] {
+    let src = format!("fn f({pattern}: (i32, i32)) {{}} fn main() {{ f(x: (1, 2)); }}");
+    let err = Package::single(&src).check().unwrap_err();
+    assert_eq!(err.message, "unknown argument `x` for `f`");
+    assert_eq!(&src[err.span.start..err.span.end], "x");
+    assert!(err.help.unwrap().contains(hint));
+  }
+  for (decl, call, message) in [
+    (
+      "fn f((x, y): (i32, i32), n: i32) {}",
+      "f(n: 0)",
+      "missing positional argument 1",
+    ),
+    (
+      "fn f(_: i32, n: i32) {}",
+      "f(n: 0)",
+      "missing positional argument 1",
+    ),
+    (
+      "fn f((x, y): (i32, i32)) {}",
+      "f(...(1, 2))",
+      "expected 1 argument, found 2",
+    ),
+    (
+      "fn f((x, y): (i32, i32), n: i32 = 0) {}",
+      "let g = f; g((1, 2))",
+      "expected 2 arguments, found 1",
+    ),
+    (
+      "struct A {} impl A { fn f(self, (x, y): (i32, i32), n: i32) {} }",
+      "let a = A {}; a.f(n: 0)",
+      "missing positional argument 1",
+    ),
+    (
+      "struct A {} impl A { fn f<T>(self, ([..xs],): ([T],) = ([],)) {} }",
+      "let a = A {}; a.f()",
+      "cannot infer the type of omitted positional argument 1",
+    ),
+  ] {
+    let src = format!("{decl} fn main() {{ {call}; }}");
+    let err = Package::single(&src).check().unwrap_err();
+    assert!(err.message.contains(message), "{src} {err:?}");
+  }
+}

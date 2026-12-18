@@ -17,7 +17,8 @@ impl Generated {
         continue;
       }
       let mut earlier = BTreeMap::new();
-      for (slot, name) in sig.bindings.iter().enumerate() {
+      let mut names = sig.bindings.iter().copied().peekable();
+      for slot in 0..sig.params.len() {
         if slot >= sig.required() {
           let expr = &sig.defaults[slot - sig.required()];
           let inputs = references::parameters(expr, &earlier);
@@ -35,7 +36,7 @@ impl Generated {
             .defaults
             .insert((id, slot), Initializer { index, inputs });
         }
-        if name.value != "_" {
+        while let Some((_, name)) = names.next_if(|(i, _)| *i == slot) {
           earlier.insert(name.value.as_str(), slot);
         }
       }
@@ -48,9 +49,9 @@ impl Generated {
       let mut b = Builder::new(env, &mut generated, sig.generics, Some(result.clone()));
       let initializer = &b.generated.defaults[&(id, slot)];
       let index = initializer.index;
-      for i in initializer.inputs.clone() {
-        b.param(sig.bindings[i], sig.params[i].clone());
-      }
+      // An initializer can read several names projected from one argument.
+      let inputs = initializer.inputs.clone();
+      b.bind_parameters(inputs.iter().map(|&i| (sig.patterns[i], &sig.params[i])))?;
       let value = b.expr_at(expr, Hint::Value(Some(result)), true)?;
       if value.ty != Ty::Never {
         b.emit(Inst::Return(value.reg));

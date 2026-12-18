@@ -3059,3 +3059,52 @@ fn an_iter_method_in_a_dependency_keeps_its_visibility_and_priority() {
   );
   fails(root, &["check", "."], "method `iter` is private");
 }
+
+#[test]
+fn function_patterns_resolve_in_the_declaring_package_and_keep_whole_labels() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='cart'\n[dependencies]\nstore={path='store'}",
+  );
+  write(root, "store/Goo.toml", "[package]\nname='store'");
+  write(
+    root,
+    "store/src/stock.goo",
+    "pub struct Row { units: (i32, i32) }",
+  );
+  let api = r#"
+    pub use stock::Row as Entry;
+    pub fn total(item @ Entry { units: (count, price) }: Entry, tax: i32 = charge(count * price)) -> i32 {
+      count * price + tax
+    }
+    fn charge(n: i32) -> i32 { n / 5 }
+  "#;
+  write(root, "store/src/api.goo", api);
+  let main = r#"
+    use store::api::{Entry as Line, total as cost};
+    struct Entry { price: str }
+    fn charge(n: i32) -> i32 { 99 }
+    fn main() {
+      let row = Line { units: (2, 10) };
+      println(cost(item: row), row.cost(tax: 1));
+    }
+  "#;
+  write(root, "src/main.goo", main);
+  both(root, ".", "24 21\n");
+  write(
+    root,
+    "src/main.goo",
+    &main.replace("item: row", "count: row"),
+  );
+  fails(root, &["check", "."], "unknown argument `count` for `cost`");
+  write(root, "src/main.goo", main);
+  write(
+    root,
+    "store/src/api.goo",
+    &api.replace("pub fn total", "fn total"),
+  );
+  fails(root, &["check", "."], "private");
+}

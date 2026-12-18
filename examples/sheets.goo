@@ -1,0 +1,38 @@
+// Cut a roll of labels into sheets, keeping a short final sheet.
+struct Roll { design: str, count: i32 }
+type Grid = (i32, i32);
+
+fn sheets(
+  roll @ Roll { count, .. }: Roll,
+  layout @ (cols, rows): Grid = (3, 2),
+  per_sheet: i32 = cols * rows
+) -> [str] {
+  assert(count >= 0 && cols > 0 && rows > 0 && cols <= 2147483647 / rows);
+  assert(per_sheet > 0 && per_sheet <= cols * rows);
+  [f"{roll.design} {start + 1}–{start + min(count - start, per_sheet)}"
+    for start in range(0, count, per_sheet)]
+}
+
+#[test]
+fn short_final_sheet() {
+  let roll = Roll { design: "Pear", count: 8 };
+  assert(roll.sheets() == ["Pear 1–6", "Pear 7–8"]);
+}
+
+#[test]
+fn empty_roll() {
+  assert(sheets(roll: Roll { design: "Lime", count: 0 }) == []);
+}
+
+#[test]
+fn reserve_the_last_row() {
+  let roll = Roll { design: "Fig", count: 6 };
+  assert(roll.sheets(per_sheet: 3) == ["Fig 1–3", "Fig 4–6"]);
+}
+
+fn main() {
+  let plum = Roll { design: "Plum", count: 10 };
+  for label in sheets(layout: (2, 2), roll: plum) {
+    println(label);
+  }
+}

@@ -79,9 +79,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
   let mut generated = Generated::with_defaults(env)?;
   for sig in &env.functions {
     let mut b = Builder::new(env, &mut generated, sig.generics, Some(sig.result.clone()));
-    for (name, ty) in sig.bindings.iter().zip(&sig.params) {
-      b.param(name, ty.clone());
-    }
+    b.bind_parameters(sig.patterns.iter().copied().zip(&sig.params))?;
     let value = b.block(sig.body, Hint::Value(Some(&sig.result)), true)?;
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
@@ -205,6 +203,28 @@ impl<'p, 'a> Builder<'p, 'a> {
         },
       );
     }
+  }
+
+  // Arguments occupy consecutive slots, including discarded positions.
+  // Allocate every slot before a pattern can create projection registers.
+  fn bind_parameters<'s>(
+    &mut self,
+    params: impl ExactSizeIterator<Item = (&'s Pattern, &'s Ty)>,
+  ) -> Result<()> {
+    let first = self.next;
+    self.next += params.len() as Reg;
+    for (offset, (pattern, ty)) in params.enumerate() {
+      let value = Value {
+        reg: first + offset as Reg,
+        ty: ty.clone(),
+      };
+      if let PatternKind::Bind(name, false) = &pattern.value {
+        self.bind(name, value, false);
+      } else {
+        self.bind_pattern(pattern, traversal::Row::Item(value))?;
+      }
+    }
+    Ok(())
   }
 
   fn param(&mut self, name: &Ident, ty: Ty) {

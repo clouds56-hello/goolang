@@ -3,6 +3,9 @@
 
 mod constants;
 mod order;
+mod parameters;
+
+pub(crate) use parameters::{Parameters, refutable};
 
 use crate::{
   Diagnostic, Span,
@@ -28,7 +31,10 @@ pub struct Signature<'a> {
   pub test: bool,
   pub generics: &'a [Ident],
   pub params: Vec<Ty>,
-  pub bindings: Vec<&'a Ident>,
+  /// One pattern per positional input, in declaration order.
+  pub patterns: Vec<&'a Pattern>,
+  /// Input position and bound name, in pattern order. Discards have no binding.
+  pub bindings: Vec<(usize, &'a Ident)>,
   pub defaults: &'a [Expr],
   pub result: Ty,
   pub body: &'a Block,
@@ -449,7 +455,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           if defaults.len() > params.len() {
             return Err(item.name.span.error("more default values than parameters"));
           }
-          unique(params.iter().map(|(n, _)| n), "parameter")?;
+          let bindings = Parameters::Function.bindings(params)?;
           env.check_generics(generics)?;
           let signature = Signature {
             name: &item.name,
@@ -460,7 +466,8 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
               .iter()
               .map(|(_, ty)| env.ty(ty, generics))
               .collect::<Result<_>>()?,
-            bindings: params.iter().map(|(n, _)| n).collect(),
+            patterns: params.iter().map(|(pattern, _)| pattern).collect(),
+            bindings,
             defaults,
             result: env.ty(result, generics)?,
             body,

@@ -314,13 +314,15 @@ impl<'s> Parser<'s> {
     &mut self,
     owner: Option<&mut Implementation>,
     first: bool,
-  ) -> Result<(Ident, Type)> {
+  ) -> Result<(Pattern, Type)> {
     let next = self.tokens.get(self.pos + 1).map(|t| t.value.text());
     if matches!(self.text(), "&" | "mut") && next == Some("self") {
       return Err(self.span().error("write the receiver as `self`"));
     }
-    if self.text() != "self" || next == Some(":") {
-      return self.param();
+    if self.text() != "self" || matches!(next, Some(":" | "@")) {
+      let pattern = self.binding_pattern()?;
+      self.expect(":")?;
+      return Ok((pattern, self.ty()?));
     }
     let name = self.ident()?;
     let span = name.span;
@@ -335,7 +337,11 @@ impl<'s> Parser<'s> {
     }
     owner.receiver = true;
     let path = self.type_path(span.at("Self".to_owned()), vec![])?;
-    Ok((name, span.at(TypeKind::Named(path.name.value, path.args))))
+    let pattern = span.at(PatternKind::Bind(name, false));
+    Ok((
+      pattern,
+      span.at(TypeKind::Named(path.name.value, path.args)),
+    ))
   }
 
   fn angle_list<T>(&mut self, mut parse: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
@@ -493,19 +499,19 @@ impl<'s> Parser<'s> {
       let mut defaults = Vec::new();
       let mut first = true;
       let params = self.comma_list(")", |p| {
-        let (name, ty) = p.function_parameter(implementation.as_mut(), first)?;
+        let (pattern, ty) = p.function_parameter(implementation.as_mut(), first)?;
         first = false;
         if p.eat("=") {
           defaults.push(p.expr()?);
         } else if !defaults.is_empty() {
           return Err(
-            name
+            pattern
               .span
               .error("a required parameter cannot follow a default parameter")
               .help("Move this parameter before the defaults or give it a default value."),
           );
         }
-        Ok((name, ty))
+        Ok((pattern, ty))
       })?;
       let result = if self.eat("->") {
         self.ty()?

@@ -3390,3 +3390,21 @@ for i, handler in enumerate(handlers):
 "#,
   );
 }
+
+#[test]
+fn declared_patterns_unpack_host_slots_and_retain_callback_inputs() {
+  check_import(
+    include_str!("fixtures/fn_patterns.goo"),
+    r#"
+import gc
+
+point = (3, 5)
+assert m.shift(point, 7, (-1, 2), 9) == (2, 7)
+items = [4, 3, 2]
+saved = m.save(point, items, "tea🌿")
+del point, items
+gc.collect()
+assert m.apply(saved, 2) == 17
+"#,
+  );
+}

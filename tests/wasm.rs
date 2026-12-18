@@ -5339,3 +5339,40 @@ fn user_defined_sources_keep_ranges_compact_and_loop_captures_alive() {
     );
   }
 }
+
+#[test]
+fn declared_patterns_unpack_host_slots_and_trace_escaped_projections() {
+  let module = binary(include_str!("fixtures/fn_patterns.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const point = e.goo_alloc(8)
+      const delta = e.goo_alloc(8)
+      const items = e.goo_alloc(16)
+      const text = e.goo_alloc(12)
+      words(point, 2).set([3, 5])
+      words(delta, 2).set([-1, 2])
+      words(items, 4).set([3, 4, 3, 2])
+      const bytes = Buffer.from("tea🌿")
+      words(text, 1)[0] = bytes.length
+      new Uint8Array(e.memory.buffer, text + 4, bytes.length).set(bytes)
+      const base = e.goo_live()
+      const shifted = e.shift(point, 7, delta, 9)
+      assert.deepEqual(Array.from(words(shifted, 2)), [2, 7])
+      e.goo_release(shifted)
+      const saved = e.save(point, items, text)
+      e.goo_collect()
+      assert.equal(e.apply(saved, 2), 17)
+      e.goo_release(saved)
+      e.goo_collect()
+      assert.equal(e.goo_live(), base)
+      "#,
+    );
+  }
+}

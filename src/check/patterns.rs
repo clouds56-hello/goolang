@@ -1,5 +1,5 @@
 use super::*;
-use crate::resolve::unique;
+use crate::resolve::{refutable, unique};
 use crate::types::{Substitution, infer, substitute};
 
 use related::LocalType;
@@ -151,76 +151,12 @@ fn extend(path: &[Step], step: Step) -> Vec<Step> {
   projection
 }
 
-fn refutable(pattern: &Pattern) -> Diagnostic {
-  pattern.span.error("this pattern can fail to match").help(
-    "Use `let ... else`, `if let`, `while let` or a `match` expression to handle the other cases.",
-  )
-}
-
 fn tuple_fields(subject: &Ty, span: Span) -> Result<&[Ty]> {
   match subject {
     Ty::Tuple(fields) => Ok(fields),
     Ty::Unit => Ok(&[]),
     other => Err(span.error(format!("expected a tuple, found {other}"))),
   }
-}
-
-// Validate names before inference, including discarded positions that do
-// not produce local bindings. Ordinary pattern checking validates types.
-pub(super) fn lambda_bindings(params: &[(Pattern, Option<Type>)]) -> Result<()> {
-  fn add<'a>(name: &'a Ident, mutable: bool, names: &mut Vec<&'a Ident>) -> Result<()> {
-    if mutable {
-      return Err(
-        name
-          .span
-          .error("lambda parameters are immutable")
-          .help("Use `let mut` in the lambda body to make a mutable local."),
-      );
-    }
-    if name.value != "_" {
-      names.push(name);
-    }
-    Ok(())
-  }
-  fn collect<'a>(pat: &'a Pattern, names: &mut Vec<&'a Ident>) -> Result<()> {
-    use PatternKind as P;
-    match &pat.value {
-      P::Bind(name, mutable) => add(name, *mutable, names)?,
-      P::At(name, mutable, inner) => {
-        add(name, *mutable, names)?;
-        collect(inner, names)?;
-      }
-      P::Tuple(parts) => {
-        for part in parts {
-          collect(part, names)?;
-        }
-      }
-      P::Struct { fields, .. } => {
-        for (_, field) in fields {
-          collect(field, names)?;
-        }
-      }
-      P::List(parts) if !Shape::of(parts).unconditional() => return Err(refutable(pat)),
-      P::List(parts) | P::TupleRest(parts) => {
-        for field in &parts.prefix {
-          collect(field, names)?;
-        }
-        if let Some((name, mutable)) = parts.rest.as_ref().and_then(|r| r.binding.as_ref()) {
-          add(name, *mutable, names)?;
-        }
-        for field in &parts.suffix {
-          collect(field, names)?;
-        }
-      }
-      _ => return Err(refutable(pat)),
-    }
-    Ok(())
-  }
-  let mut names = Vec::with_capacity(params.len());
-  for (pattern, _) in params {
-    collect(pattern, &mut names)?;
-  }
-  unique(names, "lambda parameter")
 }
 
 impl Builder<'_, '_> {

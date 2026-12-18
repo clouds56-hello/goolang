@@ -893,3 +893,6 @@ mod unzip;
 
 #[path = "conformance/iterable.rs"]
 mod iterable;
+
+#[path = "conformance/fn_patterns.rs"]
+mod fn_patterns;

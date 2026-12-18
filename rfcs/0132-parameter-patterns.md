@@ -1,6 +1,6 @@
 # RFC 0132 · Patterns in function parameters
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Destructuring](0015-destructuring.md), [Named arguments](0043-named-arguments.md), [Defaults](0044-default-parameters.md), [Lambda patterns](0050-lambda-patterns.md), [Whole values](0072-at-bindings.md), [Tuple rest patterns](0121-tuple-rest-patterns.md)
 
@@ -24,7 +24,12 @@ fn main() {
 }
 ```
 
-This prints `(6, 8)` and `(3, 3)`. Each pair fills one argument. The first pair can also arrive through a dot call.
+```text
+(6, 8)
+(3, 3)
+```
+
+Each pair fills one argument. The first pair can also arrive through a dot call.
 
 Give the whole input a name to accept a named argument. The default below can read both coordinates.
 
@@ -77,3 +82,5 @@ Should a method ever unpack the implicit receiver in its signature? The receiver
 ## Decision and evidence
 
 In a 115,274-program comparison the prototype preserved all 36,613 previous successes. For 4,388 newly accepted programs the Wasm binary and all three Python bytecode files matched those from explicit bindings at the start of the body and any initializer that read the input. Testing a version that unpacked values after a print showed why the comparison needs to preserve operation order.
+
+Keep one input per pattern, with a label only on a whole-value name. The [label sheet example](../examples/sheets.goo) uses two fields to set a later default. The [execution tests](../tests/conformance/fn_patterns.rs) exercise saved methods, callbacks, tail calls and wide inputs. The [package tests](../tests/cli/modules.rs) check label visibility and the [order tests](../tests/order.rs) compare binaries with explicit bindings across files. The [host fixture](../tests/fixtures/fn_patterns.goo) exercises discarded positions and captured input fields.

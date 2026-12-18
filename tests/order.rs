@@ -4211,3 +4211,52 @@ fn implicit_and_explicit_iteration_agree_across_module_order() {
     }
   }
 }
+
+#[test]
+fn declared_parameter_patterns_match_explicit_bindings_across_files() {
+  let build = |explicit: bool| {
+    let mut pkg = Package::single(
+      r#"
+      fn main() { println(score(row: source::build(3))); }
+      #[test] fn sample() { assert(score(row: source::build(3)) == 10); }
+      use links::score;
+      "#,
+    );
+    let (param, bind) = if explicit {
+      ("row", "let Item { meta: (x, y), .. } = row;")
+    } else {
+      ("row @ Item { meta: (x, y), .. }", "")
+    };
+    pkg.sources.push(Source {
+      path: "ops.goo".into(),
+      text: format!(
+        r#"
+        pub multi fn score({param}: Item<i32>, n: i32 = {{ {bind} x + y }}) -> i32 {{
+          {bind}
+          x + y + n
+        }}
+        use links::Row as Item;
+        "#,
+      ),
+    });
+    pkg.sources.push(Source {
+      path: "source.goo".into(),
+      text: r#"
+      fn build(n: i32) -> Row<i32> { Row { meta: (n, 2), mark: true } }
+      pub struct Row<T> { meta: (T, i32), mark: bool }
+      "#
+      .into(),
+    });
+    pkg.sources.push(Source {
+      path: "links.goo".into(),
+      text: "pub use ops::score; pub use source::Row;".into(),
+    });
+    pkg
+  };
+  let reference = artifacts(&build(true), &["sample"]);
+  let mut pkg = build(false);
+  for _ in 0..pkg.sources.len() {
+    pkg.sources.rotate_left(1);
+    assert!(artifacts(&pkg, &["sample"]) == reference);
+  }
+}
