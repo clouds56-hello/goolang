@@ -152,3 +152,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0131](0131-loop-sources.md) | User-defined loop sources | Implemented |
 | [0132](0132-parameter-patterns.md) | Patterns in function parameters | Implemented |
 | [0133](0133-lambda-results.md) | Declared lambda results | Implemented |
+| [0134](0134-contextual-callbacks.md) | Contextual callback parameters | Proposed |
