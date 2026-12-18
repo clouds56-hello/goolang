@@ -140,3 +140,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0119](0119-sequence-remove.md) | Removing a list item or byte | Implemented |
 | [0120](0120-tuple-repetition.md) | Repeating a tuple | Implemented |
 | [0121](0121-tuple-rest-patterns.md) | Tuple rest patterns | Implemented |
+| [0122](0122-reduce.md) | Reduction from the first item | Proposed |
