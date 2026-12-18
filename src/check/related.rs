@@ -815,6 +815,16 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         result.outcome()?.with_success(seed)
       }
       "fold" => self.expr(rest.first()?, locals)?,
+      "scan" => {
+        let [seed, step] = rest else {
+          return None;
+        };
+        let item = locals
+          .and_then(|scope| self.parameter_at(step, scope, 2, 0))
+          .filter(usable_hint)
+          .or_else(|| self.expr(seed, locals))?;
+        Ty::list(item)
+      }
       "sum" => {
         let element = if matches!(&first.value, ExprKind::List(items) if items.is_empty()) {
           goo_runtime::Kind::I32

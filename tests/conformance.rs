@@ -872,3 +872,6 @@ mod tuple_rest;
 
 #[path = "conformance/reduce.rs"]
 mod reduce;
+
+#[path = "conformance/scan.rs"]
+mod scan;

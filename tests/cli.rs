@@ -757,6 +757,7 @@ fn library_and_rfc_tests() {
     ("rhythm.goo", 1),
     ("stopovers.goo", 1),
     ("meeting_times.goo", 1),
+    ("balances.goo", 2),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -798,6 +799,11 @@ fn library_and_rfc_tests() {
     &examples,
     "meeting_times.goo",
     "10:30, 11:00\nNo common time\nNo replies\n",
+  );
+  both(
+    &examples,
+    "balances.goo",
+    "Opening 100\n+45 -> 145\n-70 -> 75\n+30 -> 105\n",
   );
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
@@ -879,6 +885,7 @@ fn readme_and_language_guide_examples() {
     "[19, 26] 26\n[4, 6]\n",
     "[17, 260]\n[[0, 17], [1, 4]]\n",
     "Option::Some({\"Wed\",})\nOption::None\nOption::Some(13)\n4\n",
+    "[0, 3, 4, 9]\n[(\"Goo\", 3), (\"☕\", 4), (\"ready\", 9)]\n[0]\n",
     "[\"C\", \"D\", \"E\", \"F\"]\nKeys ABCD Keys ABCD!\n",
     "[\"Ace\", \"Queen\", \"King\"] [\"Ace\", \"King\"]\n[\"Jack\", \"Ace\", \"King\"] [\"Ace\", \"King\", \"Ten\"]\ngoo\n",
     "[\"tea\", \"juice\", \"tea\"] [\"juice\", \"tea\"]\n[\"juice\", \"tea\"]\neg\n",

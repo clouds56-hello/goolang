@@ -5011,3 +5011,46 @@ fn reduce_keeps_the_selected_entry_rooted_after_its_list_is_released() {
     );
   }
 }
+
+#[test]
+fn scan_keeps_views_and_captures_reachable_through_the_history() {
+  let module = binary(include_str!("fixtures/scan.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const read = (p, n) => Array.from(words(p, n))
+      const list = p => read(p + 4, words(p, 1)[0])
+      const input = e.goo_alloc(24)
+      const base = e.goo_live()
+      words(input, 6).set([5, 3, 1, 5, 8, 1])
+      const totals = e.totals(input, 4)
+      const trail = e.trail(input, 0, 2, 3)
+      words(input, 6).fill(0)
+      e.goo_collect()
+      assert.deepEqual(list(totals), [4, 7, 8, 13, 21, 22])
+      assert.deepEqual(list(trail).map(p => read(p, 2)), [[0, 1], [-5, 32], [-8, 997], [-9, 30910]])
+      e.goo_release(totals)
+      e.goo_release(trail)
+      for (const n of [0, 1, 10000]) {
+        const history = e.log_entries(n, 70)
+        e.goo_collect()
+        const entries = list(history)
+        assert.equal(entries.length, n + 1)
+        for (const [j, p] of entries.entries()) {
+          assert.equal(words(p, 1)[0], j)
+          assert.equal(e.read(p), j + 135 + j % 256)
+        }
+        e.goo_release(history)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      "#,
+    );
+  }
+}

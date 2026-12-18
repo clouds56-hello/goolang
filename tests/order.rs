@@ -3691,3 +3691,71 @@ fn reduce_spelling_and_module_order_preserve_all_artifacts() {
     }
   }
 }
+
+#[test]
+fn scan_spelling_and_module_order_preserve_all_artifacts() {
+  let build = |dot: bool, alias: bool, extra: bool| {
+    let step = if alias { "subtract" } else { "ops::combine" };
+    let call = if dot {
+      format!("numbers.scan(30n, {step})")
+    } else {
+      format!("scan(numbers, 30n, {step})")
+    };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn balances() {{ assert(build() == (3n, "start/a/b", 5)); }}
+      fn build() -> (int, str, i32) {{
+        let numbers: [Score] = [20, 4, 3];
+        let total = {call};
+        let joined = ["a", "b"].scan("start", subtract);
+        let empty: [i32] = list::<i32>().scan(5, max);
+        (total[3], joined[2], empty[0])
+      }}
+      use ops::combine as subtract;
+      use ops::Score;
+      "#
+    ));
+    package.sources.push(Source {
+      path: "ops.goo".into(),
+      text: r#"
+        multi fn combine(a: Score, b: Score) -> Score { a - b }
+        multi fn combine(a: str, b: str) -> str { a + "/" + b }
+        type Score = int;
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn scan(n: i32) -> bool { false }
+          fn subtract(a: int, b: int) -> int { b }
+          struct Point { scan: (int) => str }
+          struct Spare {}
+          impl Spare {
+            fn scan(self) -> str { "unused" }
+            fn max(self) -> i32 { 9 }
+          }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["balances"]);
+  for dot in [false, true] {
+    for alias in [false, true] {
+      let mut pkg = build(dot, alias, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["balances"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, alias {alias}"
+          );
+        }
+      }
+    }
+  }
+}

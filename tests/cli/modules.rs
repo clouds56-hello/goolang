@@ -2692,3 +2692,52 @@ fn reduce_uses_visible_callbacks_and_scopes_imports_to_their_block() {
     "expected i32, found (i32, i32) => i32",
   );
 }
+
+#[test]
+fn scan_keeps_callbacks_lexical_and_respects_block_imports() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'register'");
+  write(
+    root,
+    "src/ops.goo",
+    r#"
+    fn scan(xs: [i32], fee: i32 = 0) -> i32 { xs.sum() + fee }
+    fn subtract(a: i32, b: i32) -> i32 { a - b }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use ops::subtract as minus;
+    fn main() {
+      let amounts = [8, 3];
+      println(amounts.scan(20, minus), scan(amounts, 20, ops::subtract));
+      {
+        println(amounts.scan(fee: 4), scan(amounts));
+        use ops::scan;
+      }
+      println(amounts.scan(10, max), ops::scan(amounts, 2));
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "[20, 12, 9] [20, 12, 9]\n15 11\n[10, 10, 10] 13\n",
+  );
+  write(
+    root,
+    "src/main.goo",
+    "fn main() { println([8, 3].scan(20, subtract)); }",
+  );
+  fails(root, &["check", "."], "unknown name `subtract`");
+  fails(root, &["check", "."], "use ops::subtract;");
+  write(
+    root,
+    "src/main.goo",
+    "use ops::scan; fn main() { println([8, 3].scan(10, max)); }",
+  );
+  fails(root, &["check", "."], "expected 1 to 2 arguments, found 3");
+}

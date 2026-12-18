@@ -12,7 +12,7 @@ impl Builder<'_, '_> {
       "sum" | "any" | "all" => Some((1, 2)),
       "take" | "drop" | "step_by" | "find_first" | "position" | "find_map" | "filter_map"
       | "try_map" | "reduce" => Some((2, 2)),
-      "fold" | "try_fold" => Some((3, 3)),
+      "fold" | "try_fold" | "scan" => Some((3, 3)),
       _ => Self::outcome_arity(name).map(|count| (count, count)),
     }
   }
@@ -71,7 +71,7 @@ impl Builder<'_, '_> {
           [arg],
         ) if hint.is_none() => self.callback_input(arg),
         ("try_collect", []) => context::collected_item(expected),
-        ("fold" | "try_fold", [_, step]) => self.reducer_input(step, 1),
+        ("fold" | "try_fold" | "scan", [_, step]) => self.reducer_input(step, 1),
         ("reduce", [step]) if hint.is_none() => {
           related::Preview::new(self).reduce_item(step, &related::Scope::new())
         }
@@ -172,28 +172,62 @@ impl Builder<'_, '_> {
       }
       "any" | "all" => self.quantify(name, rows, args.first(), span),
       "reduce" => self.reduce_rows(rows, &args[0]),
-      "fold" => {
-        let seed_hint = self.reducer_input(&args[1], 0);
-        let seed_ty = seed_hint
-          .as_ref()
-          .or_else(|| expected.filter(|ty| !matches!(ty, Ty::Union(_))));
-        let init = self.expr(&args[0], seed_ty)?;
-        let (func, _) = self.callback(
-          &args[1],
-          &[init.ty.clone(), elem.clone()],
-          Some(init.ty.clone()),
-        )?;
-        let acc = self.value(init.ty, Op::Copy(init.reg));
-        self.for_rows(rows, |b, row| {
-          let item = row.register(b);
-          b.emit(Inst::Set(acc.reg, Op::Invoke(func, vec![acc.reg, item])));
-          Ok(())
-        })?;
-        Ok(acc)
-      }
+      "fold" | "scan" => self.fold_rows(rows, &args[0], &args[1], expected, name == "scan"),
       "sum" => self.sum(rows, args.first(), span),
       _ => unreachable!(),
     }
+  }
+
+  fn fold_rows(
+    &mut self,
+    rows: Rows,
+    start: &Expr,
+    step: &Expr,
+    expected: Option<&Ty>,
+    scan: bool,
+  ) -> Result<Value> {
+    let seed_hint = self.reducer_input(step, 0);
+    let seed_ty = seed_hint.as_ref().or_else(|| {
+      if scan {
+        context::iterable_element(expected, false)
+      } else {
+        expected.filter(|ty| !matches!(ty, Ty::Union(_)))
+      }
+    });
+    let init = self.expr(start, seed_ty)?;
+    let (func, _) = self.callback(
+      step,
+      &[init.ty.clone(), rows.elem.clone()],
+      Some(init.ty.clone()),
+    )?;
+    let acc = self.value(init.ty, Op::Copy(init.reg));
+    let history = scan.then(|| self.scan_list(rows.length, &acc));
+    self.for_rows(rows, |b, row| {
+      let item = row.register(b);
+      b.emit(Inst::Set(acc.reg, Op::Invoke(func, vec![acc.reg, item])));
+      if let Some(list) = &history {
+        b.emit(Inst::Push(list.reg, acc.reg));
+      }
+      Ok(())
+    })?;
+    Ok(history.unwrap_or(acc))
+  }
+
+  fn scan_list(&mut self, length: Reg, seed: &Value) -> Value {
+    // Reserve the seed slot only after checking the original length.
+    // A compact range may already have i32::MAX items.
+    let limit = self.op(Op::Int(list_ops::MAX_LIST_EXPANSION));
+    let too_long = self.op(Op::Binary(Binary::Ge, length, limit));
+    self.emit(Inst::If(
+      too_long,
+      vec![Inst::Trap("scan result exceeds the list element limit")],
+      vec![],
+    ));
+    let one = self.op(Op::Int(1));
+    let capacity = self.op(Op::Binary(Binary::Add, length, one));
+    let list = self.value(Ty::list(seed.ty.clone()), Op::ListWithCapacity(capacity));
+    self.emit(Inst::Push(list.reg, seed.reg));
+    list
   }
 
   fn reduce_rows(&mut self, rows: Rows, step: &Expr) -> Result<Value> {

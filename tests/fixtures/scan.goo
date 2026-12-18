@@ -1,0 +1,28 @@
+type Entry = (i32, memoryview, (i32) => i32);
+
+pub fn totals(xs: [i32], opening: i32) -> [i32] {
+  xs.scan(opening, (a, b) => a + b)
+}
+
+pub fn trail(xs: [i32], skip: i32, step: i32, count: i32) -> [(i32, i32)] {
+  xs.enumerate(1).drop(skip).step_by(step).take(count).reversed()
+    .scan((0, 1), ((i, a), (j, b)) => (i - j, a * 31 + b))
+}
+
+fn entry(n: i32, shift: i32) -> Entry {
+  let data = b"AB".insert(0, n % 256);
+  (n, data.memoryview()[..2], x => x + shift + n)
+}
+
+pub fn log_entries(n: i32, shift: i32) -> [Entry] {
+  scan(0..n, entry(0, shift), (last, i) => entry(last.0 + 1, shift))
+}
+
+pub fn read(row: Entry) -> i32 {
+  let (_, bytes, apply) = row;
+  apply(bytes[0]) + bytes[1]
+}
+
+pub fn running(n: i32) -> [i32] {
+  (0..n).scan(0, (a, b) => a + b)
+}

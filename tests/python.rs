@@ -3177,3 +3177,28 @@ for n in [1, 5, 10000]:
 "#,
   );
 }
+
+#[test]
+fn scan_retains_every_entry_in_a_native_list() {
+  check_import(
+    include_str!("fixtures/scan.goo"),
+    r#"
+import gc
+
+assert m.totals([], 7) == [7]
+xs = [3, 1, 5, 8, 1]
+assert m.totals(xs, 4) == [4, 7, 8, 13, 21, 22]
+assert m.trail(xs, 0, 2, 3) == [(0, 1), (-5, 32), (-8, 997), (-9, 30910)]
+assert xs == [3, 1, 5, 8, 1]
+for n in [0, 1, 10000]:
+  rows = m.log_entries(n, 70)
+  assert type(rows) is list and len(rows) == n + 1
+  gc.collect()
+  for j, entry in enumerate(rows):
+    assert entry[0] == j
+    assert bytes(entry[1]) == bytes([j % 256, 65])
+    assert m.read(entry) == j + 135 + j % 256
+    entry[1].release()
+"#,
+  );
+}

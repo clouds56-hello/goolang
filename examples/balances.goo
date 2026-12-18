@@ -1,0 +1,23 @@
+fn balances(opening: int, changes: [int]) -> [int] {
+  changes.scan(opening, (balance, amount) => balance + amount)
+}
+
+fn main() {
+  let changes: [int] = [45, -70, 30];
+  let history = balances(100, changes);
+  println("Opening", history[0]);
+  for (change, balance) in zip(changes, history.drop(1)) {
+    println(f"{change:+d} -> {balance}");
+  }
+}
+
+#[test]
+fn an_empty_statement_keeps_the_opening_balance() {
+  assert(balances(15, []) == [15n]);
+}
+
+#[test]
+fn the_last_balance_includes_every_change() {
+  let changes: [int] = [10, -25];
+  assert(balances(20, changes).last() == Option::Some(20n + changes.sum()));
+}

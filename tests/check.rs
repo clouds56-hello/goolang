@@ -8176,3 +8176,63 @@ fn reduce_consumes_rows_without_a_temporary_list_or_an_option_per_item() {
   visit(&total.body, false, &mut packs, &mut steps);
   assert_eq!((packs, steps), (2, 1));
 }
+
+#[test]
+fn scan_requires_explicit_input_and_consistent_accumulator_types() {
+  for (expr, message) in [
+    ("scan()", "expected 3 arguments, found 0"),
+    ("[1].scan(0)", "expected 3 arguments, found 2"),
+    ("scan([1], 0, 1, max)", "expected 3 arguments, found 4"),
+    (
+      "[1].scan(0, step: max)",
+      "named arguments require a declared function",
+    ),
+    (
+      "scan::<int>([1], 0, max)",
+      "`scan` does not take type arguments",
+    ),
+    ("1.scan(0, max)", "expected a sequence, found i32"),
+    (
+      "(1, true).scan(0, (a, b) => a)",
+      "tuple fields must have the same type",
+    ),
+    ("[].scan(0, max)", "cannot infer the element type"),
+    ("[1].scan(0, a => a)", "expected 2 arguments, found 1"),
+    ("[1].scan(0, 3)", "expected (i32, i32) => i32, found i32"),
+    ("[5n].scan(0, (a, b) => a + b)", "expected i32, found int"),
+    (
+      "list::<i32>().scan(0, (a, b) => a == b)",
+      "expected i32, found bool",
+    ),
+    ("[1].scan(0, (a, b) => [a, b])", "expected i32, found [i32]"),
+    ("scan", "needs a callback type"),
+  ] {
+    assert_body_error(&format!("let x = {expr};"), message);
+  }
+  assert_body_error(
+    "let s = 0; let xs: [int] = [1].scan(s, max);",
+    "expected int, found i32",
+  );
+  assert_body_error(
+    "let f: ([int], int, (int, int) => int) => int = scan;",
+    "expected int, found [int]",
+  );
+  assert_body_error(
+    "let scan = 2; [1].scan(0, max);",
+    "cannot call a value of type i32",
+  );
+}
+
+#[test]
+fn scan_collects_one_output_and_never_materializes_its_direct_input() {
+  let ops = ["list", "item", "loop", "item"];
+  assert_sequence_ops(
+    include_str!("fixtures/scan.goo"),
+    &[
+      ("totals", &ops),
+      ("running", &ops),
+      ("trail", &ops),
+      ("log_entries", &ops),
+    ],
+  );
+}
