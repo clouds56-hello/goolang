@@ -151,3 +151,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0130](0130-literal-exits.md) | Type evidence across exits in literals | Implemented |
 | [0131](0131-loop-sources.md) | User-defined loop sources | Implemented |
 | [0132](0132-parameter-patterns.md) | Patterns in function parameters | Implemented |
+| [0133](0133-lambda-results.md) | Declared lambda results | Proposed |
