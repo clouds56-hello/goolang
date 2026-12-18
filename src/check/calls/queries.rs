@@ -10,8 +10,8 @@ impl Builder<'_, '_> {
     match name {
       "len" | "first" | "last" | "try_collect" => Some((1, 1)),
       "sum" | "any" | "all" => Some((1, 2)),
-      "take" | "drop" | "step_by" | "find_first" | "position" | "find_map" | "filter_map"
-      | "try_map" | "reduce" => Some((2, 2)),
+      "take" | "drop" | "take_while" | "drop_while" | "step_by" | "find_first" | "position"
+      | "find_map" | "filter_map" | "try_map" | "reduce" => Some((2, 2)),
       "fold" | "try_fold" | "scan" => Some((3, 3)),
       _ => Self::outcome_arity(name).map(|count| (count, count)),
     }
@@ -50,7 +50,7 @@ impl Builder<'_, '_> {
     };
     let hint = match (&first.value, name.value.as_str()) {
       (_, "first" | "last" | "find_first" | "reduce") => context::iterable_element(expected, true),
-      (_, "take" | "drop" | "step_by" | "filter") => {
+      (_, "take" | "drop" | "take_while" | "drop_while" | "step_by" | "filter") => {
         context::iterable_element(context.shape(), false)
       }
       (ExprKind::List(items), "any" | "all") if items.is_empty() && args.is_empty() => {
@@ -67,7 +67,7 @@ impl Builder<'_, '_> {
       let typed = match (name.value.as_str(), args) {
         (
           "map" | "filter" | "try_map" | "find_first" | "position" | "find_map" | "filter_map"
-          | "any" | "all",
+          | "take_while" | "drop_while" | "any" | "all",
           [arg],
         ) if hint.is_none() => self.callback_input(arg),
         ("try_collect", []) => context::collected_item(expected),
@@ -111,6 +111,9 @@ impl Builder<'_, '_> {
     }
     if matches!(name, "take" | "drop") {
       return self.counted_window(rows, &args[0], name == "take", span);
+    }
+    if matches!(name, "take_while" | "drop_while") {
+      return self.predicate_window(rows, &args[0], name == "take_while", span);
     }
     self
       .consume_rows(name, rows, args, expected, span)

@@ -8236,3 +8236,63 @@ fn scan_collects_one_output_and_never_materializes_its_direct_input() {
     ],
   );
 }
+
+#[test]
+fn predicate_windows_require_one_boolean_callback_even_for_empty_inputs() {
+  for name in ["take_while", "drop_while"] {
+    for (body, message) in [
+      ("P()", "expected 2 arguments, found 0"),
+      ("[1].P()", "expected 2 arguments, found 1"),
+      ("[1].P(true, false)", "expected 2 arguments, found 3"),
+      (
+        "[1].P(test: bool)",
+        "named arguments require a declared function",
+      ),
+      ("P::<i32>([1], bool)", "does not take type arguments"),
+      ("[].P(bool)", "cannot infer the element type"),
+      ("(1, true).P(bool)", "tuple fields must have the same type"),
+      ("1.P(bool)", "expected a sequence, found i32"),
+      ("[1].P(3)", "expected (i32) => bool, found i32"),
+      ("[1].P((x, y) => true)", "expected 1 argument, found 2"),
+      ("[1].P(x => x)", "expected bool, found i32"),
+      ("list::<int>().P(x => x)", "expected bool, found int"),
+      ("[1].P(abs)", "cannot use `abs` as (i32) => bool"),
+      ("[1].P((1) => true)", "this pattern can fail to match"),
+      ("P", "needs a callback type"),
+    ] {
+      assert_body_error(&format!("let y = {};", body.replace('P', name)), message);
+    }
+    assert_body_error(
+      &format!("let xs = [1]; let r: [int] = xs.{name}(bool);"),
+      "expected [int], found [i32]",
+    );
+    assert_body_error(
+      &format!("let {name} = true; [1].{name}(bool);"),
+      "cannot call a value of type bool",
+    );
+    assert_body_error(
+      &format!("let f: ([i32], (i32) => bool) => bool = {name};"),
+      "expected bool, found [i32]",
+    );
+  }
+}
+
+#[test]
+fn predicate_window_queries_retain_the_interval_until_collection() {
+  assert_sequence_ops(
+    include_str!("fixtures/predicate_windows.goo"),
+    &[
+      ("before", &["loop", "list", "loop", "item"]),
+      ("after", &["loop", "list", "loop", "item"]),
+      ("page", &["loop", "list", "loop", "item"]),
+      ("picked", &["loop", "loop", "list", "loop", "item"]),
+    ],
+  );
+  assert_sequence_ops(
+    r#"
+    pub fn size(n: i32) -> i32 { (0..n).drop_while(x => x < 3).len() }
+    pub fn last_small(n: i32) -> Option<i32> { (0..n).take_while(x => x < 8).last() }
+    "#,
+    &[("size", &["loop"]), ("last_small", &["loop"])],
+  );
+}

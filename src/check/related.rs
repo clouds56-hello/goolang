@@ -777,6 +777,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         _ => (),
       }
     }
+    if let ("take_while" | "drop_while", [predicate]) = (name.value.as_str(), rest) {
+      let item = locals
+        .and_then(|scope| self.callback_parameter(predicate, scope))
+        .filter(usable_hint)
+        .or_else(|| Self::row_type(source))?;
+      return Some(Ty::list(item));
+    }
     if let ("reduce", [step]) = (name.value.as_str(), rest) {
       let item = locals
         .and_then(|scope| self.reduce_item(step, scope))

@@ -41,10 +41,43 @@ impl Builder<'_, '_> {
       vec![Inst::Set(limit, Op::Copy(length))],
       vec![],
     ));
+    self.select_window(rows, limit, take, span)
+  }
+
+  pub(super) fn predicate_window(
+    &mut self,
+    rows: Rows,
+    predicate: &Expr,
+    take: bool,
+    span: Span,
+  ) -> Result<Input> {
+    let (test, _) = self.callback(predicate, std::slice::from_ref(&rows.elem), Some(Ty::Bool))?;
+    // With no failing row the whole input is the matching prefix.
+    // Probe a copy of the traversal so the selected window starts with
+    // its own cursors, even after a partial UTF-8 scan.
+    let limit = self.op(Op::Copy(rows.length));
+    let one = self.op(Op::Int(1));
+    self.for_window(rows.clone(), None, rows.length, |b, row, next| {
+      let item = row.register(b);
+      let keep = b.op(Op::Invoke(test, vec![item]));
+      b.emit(Inst::If(
+        keep,
+        vec![],
+        vec![
+          Inst::Set(limit, Op::Binary(Binary::Sub, next, one)),
+          Inst::Break,
+        ],
+      ));
+    });
+    self.select_window(rows, limit, take, span)
+  }
+
+  fn select_window(&mut self, rows: Rows, limit: Reg, take: bool, span: Span) -> Result<Input> {
     let window = if take {
       self.window(rows, None, limit)
     } else {
-      self.window(rows, Some(limit), length)
+      let end = rows.length;
+      self.window(rows, Some(limit), end)
     };
     TypeSize::default().include(&Ty::list(window.elem.clone()), span)?;
     Ok(Input::Rows(window))

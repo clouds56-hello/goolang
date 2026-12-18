@@ -3759,3 +3759,72 @@ fn scan_spelling_and_module_order_preserve_all_artifacts() {
     }
   }
 }
+
+#[test]
+fn predicate_window_spelling_and_module_order_preserve_all_artifacts() {
+  let build = |dot: bool, alias: bool, extra: bool| {
+    let test = if alias { "positive" } else { "ops::valid" };
+    let call = if dot {
+      format!("numbers.drop_while({test})")
+    } else {
+      format!("drop_while(numbers, {test})")
+    };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn split() {{ assert(build() == (24n, 0n, 1)); }}
+      fn build() -> (int, int, i32) {{
+        let numbers: [Score] = [20, 4, 0, 3];
+        let tail = {call};
+        let head = numbers.take_while(positive);
+        let names = ["one", "", "two"].take_while(positive);
+        (head.sum(), tail[0], names.len())
+      }}
+      use ops::valid as positive;
+      use ops::Score;
+      "#
+    ));
+    package.sources.push(Source {
+      path: "ops.goo".into(),
+      text: r#"
+        multi fn valid(x: Score) -> bool { x > 0n }
+        multi fn valid(s: str) -> bool { s.len() > 0 }
+        type Score = int;
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn take_while(n: i32) -> bool { false }
+          fn drop_while(n: i32) -> bool { false }
+          fn positive(n: int) -> bool { false }
+          struct Point { take_while: (int) => str }
+          struct Spare {}
+          impl Spare {
+            fn take_while(self) -> str { "unused" }
+            fn drop_while(self) -> str { "unused" }
+          }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["split"]);
+  for dot in [false, true] {
+    for alias in [false, true] {
+      let mut pkg = build(dot, alias, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["split"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, alias {alias}"
+          );
+        }
+      }
+    }
+  }
+}

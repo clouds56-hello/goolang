@@ -3202,3 +3202,31 @@ for n in [0, 1, 10000]:
 "#,
   );
 }
+
+#[test]
+fn predicate_windows_return_native_lists_with_original_entries() {
+  check_import(
+    include_str!("fixtures/predicate_windows.goo"),
+    r#"
+import gc
+
+assert m.split([1, 2, 7, 3], 4) == ([1, 2], [7, 3])
+assert m.picked([5, 6, 0, 7, 8, 9, 3], 0, 2, 4, 6) == [(5, 8)]
+assert m.head("A🌍雪x") == "A🌍"
+assert m.tail("a😀雪éb", 2) == "雪a"
+assert m.page(2147483647) == [4, 5, 6]
+for n, cut in [(0, 1), (1, 0), (2, 2), (10000, 7999)]:
+  rows = m.entries(n, 70)
+  a = m.before(rows, cut)
+  b = m.after(rows, cut)
+  assert type(a) is list and type(b) is list
+  assert len(a) == min(cut, n) and len(a) + len(b) == n
+  assert all(x is y for x, y in zip(a + b, rows))
+  del rows
+  gc.collect()
+  for j, row in enumerate(a + b):
+    assert m.read(row) == j + 135 + j % 256
+    row[1].release()
+"#,
+  );
+}

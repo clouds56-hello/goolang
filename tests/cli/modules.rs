@@ -2741,3 +2741,49 @@ fn scan_keeps_callbacks_lexical_and_respects_block_imports() {
   );
   fails(root, &["check", "."], "expected 1 to 2 arguments, found 3");
 }
+
+#[test]
+fn predicate_windows_use_only_visible_callbacks_and_keep_imports_local() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'station'");
+  write(
+    root,
+    "src/ops.goo",
+    r#"
+    fn take_while(xs: [i32], offset: i32 = 0) -> i32 { xs.sum() + offset }
+    fn drop_while(xs: [i32]) -> i32 { xs.len() }
+    fn large(n: i32) -> bool { n > 5 }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use ops::large as above;
+    fn main() {
+      let rows = [8, 3, 7];
+      println(rows.take_while(above), drop_while(rows, ops::large));
+      {
+        println(rows.take_while(offset: 2), drop_while(rows));
+        use ops::{take_while, drop_while};
+      }
+      println(rows.drop_while(above), ops::take_while(rows));
+    }
+    "#,
+  );
+  both(root, ".", "[8] [3, 7]\n20 3\n[3, 7] 18\n");
+  write(
+    root,
+    "src/main.goo",
+    "fn main() { println([8, 3].drop_while(large)); }",
+  );
+  fails(root, &["check", "."], "unknown name `large`");
+  fails(root, &["check", "."], "use ops::large;");
+  write(
+    root,
+    "src/main.goo",
+    "use ops::drop_while; fn main() { println([8, 3].drop_while(bool)); }",
+  );
+  fails(root, &["check", "."], "expected 1 argument, found 2");
+}

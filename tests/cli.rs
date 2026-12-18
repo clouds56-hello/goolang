@@ -758,6 +758,7 @@ fn library_and_rfc_tests() {
     ("stopovers.goo", 1),
     ("meeting_times.goo", 1),
     ("balances.goo", 2),
+    ("preamble.goo", 1),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -804,6 +805,11 @@ fn library_and_rfc_tests() {
     &examples,
     "balances.goo",
     "Opening 100\n+45 -> 145\n-70 -> 75\n+30 -> 105\n",
+  );
+  both(
+    &examples,
+    "preamble.goo",
+    "Notes 2\n12:00 23\n# check probe\n12:05 24\n",
   );
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
@@ -857,6 +863,7 @@ fn readme_and_language_guide_examples() {
       "Option::Some((3, \"Review\")) Option::Some((2, \"Sketch\"))\n",
       "[2147483646, 2147483645, 2147483644]\n7\n",
     ),
+    "123 B7\n1237\n[4, 5, 6]\n",
     "[(1, \"A\"), (3, \"C\"), (5, \"E\")]\n[\"B\", \"D\", \"F\"]\n[\"A\", \"B\"]\n",
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",

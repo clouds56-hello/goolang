@@ -1,0 +1,43 @@
+type Entry = (i32, memoryview, (i32) => i32);
+
+pub fn entries(n: i32, shift: i32) -> [Entry] {
+  (0..n).map(i => {
+    let data = b"AB".insert(0, i % 256);
+    (i, data.memoryview()[..2], x => x + shift + i)
+  })
+}
+
+pub fn before(rows: [Entry], limit: i32) -> [Entry] {
+  rows.take_while(row => row.0 < limit)
+}
+
+pub fn after(rows: [Entry], limit: i32) -> [Entry] {
+  drop_while(rows, row => row.0 < limit)
+}
+
+pub fn read(row: Entry) -> i32 {
+  let (_, bytes, apply) = row;
+  apply(bytes[0]) + bytes[1]
+}
+
+pub fn split(xs: [i32], bound: i32) -> ([i32], [i32]) {
+  let below = (x: i32) => x < bound;
+  (xs.take_while(below), xs.drop_while(below))
+}
+
+pub fn picked(xs: [i32], skip: i32, step: i32, count: i32, stop: i32) -> [(i32, i32)] {
+  xs.enumerate(1).drop(skip).step_by(step).take(count).reversed()
+    .drop_while(((i, x)) => i > stop).take_while(((i, x)) => x != 0).reversed()
+}
+
+pub fn head(text: str) -> str {
+  "".join(text.take_while(c => c != "雪"))
+}
+
+pub fn tail(text: str, step: i32) -> str {
+  "".join(text.step_by(step).reversed().drop_while(c => c != "雪"))
+}
+
+pub fn page(n: i32) -> [i32] {
+  (0..n).drop_while(i => i < 4).take(3)
+}

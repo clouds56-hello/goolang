@@ -142,4 +142,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0121](0121-tuple-rest-patterns.md) | Tuple rest patterns | Implemented |
 | [0122](0122-reduce.md) | Reduction from the first item | Implemented |
 | [0123](0123-scan.md) | Running accumulators | Implemented |
-| [0124](0124-predicate-windows.md) | Taking and dropping a leading run | Proposed |
+| [0124](0124-predicate-windows.md) | Taking and dropping a leading run | Implemented |

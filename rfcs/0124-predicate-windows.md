@@ -1,6 +1,6 @@
 # RFC 0124 · Taking and dropping a leading run
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Direct queries](0036-direct-queries.md), [Sequence windows](0039-sequence-windows.md), [Callback context](0046-callback-context.md), [Uniform calls](0083-uniform-calls.md)
 
@@ -59,4 +59,6 @@ A combined operation could return both halves with one set of predicate calls. I
 
 ## Decision and evidence
 
-A prototype used the existing traversal loop to find the boundary and passed the selected interval to the same projection as `take` and `drop`. In 38,400 mixed call cases it preserved 2,046 successful programs and enabled 3,316 additional calls.
+Adopt the first failure as a shared boundary rule for the two operations. The [implementation](../src/check/calls/windows.rs) uses the ordinary traversal loop and then the same projections as `take` and `drop`. The [instrument readings example](../examples/preamble.goo) keeps later comments in their original positions.
+
+The [execution tests](../tests/conformance/predicate_windows.rs) cover callback order, failure, snapshots and compact ranges. In 38,400 generated calls all 2,046 existing successes retained identical binaries and 3,316 additional calls compiled. On five hosts, 32,000 inputs per host checked [retained entries](../tests/fixtures/predicate_windows.goo), nested operations and string boundaries. A separate comparison included four million matching items and a suffix of a range with 2,147,483,647 rows.

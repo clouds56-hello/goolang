@@ -1,0 +1,19 @@
+fn is_note(line: str) -> bool {
+  line.startswith("#")
+}
+
+fn main() {
+  let lines = ["# station 3", "# noon", "12:00 23", "# check probe", "12:05 24"];
+  let notes = lines.take_while(is_note);
+  let readings = lines.drop_while(is_note);
+  println("Notes", notes.len());
+  for line in readings {
+    println(line);
+  }
+}
+
+#[test]
+fn a_later_note_stays_among_the_readings() {
+  let rows = ["# morning", "18", "# wind", "23"];
+  assert(drop_while(rows, is_note) == ["18", "# wind", "23"]);
+}

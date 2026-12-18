@@ -665,6 +665,33 @@ fn main() {
 
 Enumerating before taking a page keeps the original numbering. Enumerating a page assigns new positions. A direct consumer can skip discarded rows of `zip`, `enumerate`, `reversed`, `take` and `drop`, including when an exact slice selects the rows. Saving a result still produces an ordinary list. See [the history example](../examples/history.goo) and [RFC 0039](../rfcs/0039-sequence-windows.md).
 
+### Taking and dropping a leading run
+
+Use `take_while` for the initial run of items that pass a test. Use `drop_while` for the rest, including the first item that fails. Both stop testing at that first failure. For example, a label can have digits after its first letter.
+
+```rust
+fn main() {
+  let label = "123B7";
+  let digits = label.take_while(isdigit);
+  let suffix = drop_while(label, isdigit);
+  println("".join(digits), "".join(suffix));
+  println("".join(label.filter(isdigit)));
+  println((0..2147483647).drop_while(n => n < 4).take(3));
+}
+```
+
+```text
+123 B7
+1237
+[4, 5, 6]
+```
+
+The first test stops on `B`, so the final `7` stays with the suffix. A filter tests every character. Like `take` and `drop`, these operations return lists, so join the characters to get strings again.
+
+Each call evaluates its predicate expression once and checks the entire leading run before a later operation starts. To call the predicate only once per tested character when you need both parts, keep `digits` and use `label.drop(digits.len())`. If every item passes, `drop_while` gives an empty list. An empty input gives an empty result in either case.
+
+The last line skips four numbers and collects only three. A direct consumer can use the bounds of the selected window. See the [instrument readings example](../examples/preamble.goo) and [RFC 0124](../rfcs/0124-predicate-windows.md).
+
 ### Sampling every kth item
 
 Use `items.step_by(k)` or `step_by(items, k)` to keep positions `0, k, 2*k, …`. Supply a positive `i32`. Zero and negative steps fail even on empty inputs.
@@ -1458,6 +1485,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 | `len(xs)`, `get(xs, i)`, `xs.get(i, other)` | Length and safe lookup with an [optional fallback](#lookup-with-a-fallback), including on composed traversals |
 | `first(xs)`, `last(xs)` | An optional endpoint in iteration order |
 | `take(xs, n)`, `drop(xs, n)` | Keep or skip up to `n` leading items |
+| `take_while(xs, pred)`, `drop_while(xs, pred)` | [Keep or skip the leading run](#taking-and-dropping-a-leading-run) that passes a test |
 | `xs.count(x)`, `xs.index(x)` | [Count equal items or require the first matching position](#counting-and-locating-equal-items) in a list, [tuple](#tuples-as-sequences), range or traversal, with optional bounds |
 | `s.find(p, start, end)`, `s.index(p)` | [Search text or bytes](primitives.md#search-within-part-of-the-input) with optional bounds. Binary searches also accept an integer octet. `find` returns `-1` on a miss and `index` fails |
 | `s.startswith(p)`, `s.endswith(p)` | Test a prefix or suffix with optional bounds. Pass a [tuple of sequences](../rfcs/0053-search-patterns.md) to test several alternatives |

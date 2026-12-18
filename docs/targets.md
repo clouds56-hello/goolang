@@ -152,6 +152,8 @@ Saved [`enumerate` and `zip` results](../rfcs/0030-enumerate-zip.md) use the exi
 
 [Reduction](language.md#reducing-from-the-first-item) returns the ordinary option layout. An empty traversal produces tag one alone. A nonempty traversal produces tag zero and one value, even for a singleton. In the [host fixture](../tests/fixtures/reduce.goo), `choose` returns a selected entry with its original view and closure. Keeping the outer option alive retains that entry after releasing the list.
 
+[Predicate windows](language.md#taking-and-dropping-a-leading-run) preserve compact input ranges until a consumer needs a list. An exported `take_while` or `drop_while` result uses the ordinary list representation. The [host fixture](../tests/fixtures/predicate_windows.goo) selects entries containing memory views and closures. Retaining each output list keeps its entries live after the input is released.
+
 [Scan](language.md#keeping-running-totals) returns a list with one slot for the initial value and one for each row. Both targets permit up to 4,194,303 input items after any windowing. They check the limit after evaluating the arguments and before allocating the result or invoking the step. The [host fixture](../tests/fixtures/scan.goo) keeps views and closures live through the returned list.
 
 [Comprehensions](../rfcs/0023-comprehensions.md) grow a temporary list as entries pass their guards. Wasm keeps the current list and new item rooted during growth and returns the standard length-prefixed list. CPython appends to a native list. Dictionary and set construction use those entries, so repeated keys count toward temporary storage.

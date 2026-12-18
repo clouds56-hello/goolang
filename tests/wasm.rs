@@ -5054,3 +5054,52 @@ fn scan_keeps_views_and_captures_reachable_through_the_history() {
     );
   }
 }
+
+#[test]
+fn predicate_window_results_retain_their_entries_after_collection() {
+  let module = binary(include_str!("fixtures/predicate_windows.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const read = (p, n) => Array.from(words(p, n))
+      const list = p => read(p + 4, words(p, 1)[0])
+      const input = e.goo_alloc(32)
+      const base = e.goo_live()
+      words(input, 5).set([4, 1, 2, 7, 3])
+      const pair = e.split(input, 4)
+      words(input, 8).set([7, 5, 6, 0, 7, 8, 9, 3])
+      const selected = e.picked(input, 0, 2, 4, 6)
+      words(input, 8).fill(0)
+      const page = e.page(2147483647)
+      e.goo_collect()
+      assert.deepEqual(read(pair, 2).map(list), [[1, 2], [7, 3]])
+      assert.deepEqual(list(selected).map(p => read(p, 2)), [[5, 8]])
+      assert.deepEqual(list(page), [4, 5, 6])
+      for (const p of [pair, selected, page]) e.goo_release(p)
+      for (const [n, cut] of [[0, 1], [1, 0], [2, 2], [10000, 7999]]) {
+        const rows = e.entries(n, 70)
+        const original = list(rows)
+        const a = e.before(rows, cut)
+        const b = e.after(rows, cut)
+        e.goo_release(rows)
+        e.goo_collect()
+        assert.deepEqual(list(a), original.slice(0, cut))
+        assert.deepEqual(list(b), original.slice(cut))
+        for (const [j, p] of original.entries()) {
+          assert.equal(e.read(p), j + 135 + j % 256)
+        }
+        e.goo_release(a)
+        e.goo_release(b)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      "#,
+    );
+  }
+}
