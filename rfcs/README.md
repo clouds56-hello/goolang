@@ -144,3 +144,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0123](0123-scan.md) | Running accumulators | Implemented |
 | [0124](0124-predicate-windows.md) | Taking and dropping a leading run | Implemented |
 | [0125](0125-tuple-arguments.md) | Tuple arguments | Implemented |
+| [0126](0126-pairwise.md) | Adjacent pairs | Proposed |
