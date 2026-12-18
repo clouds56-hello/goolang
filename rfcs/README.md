@@ -154,3 +154,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0133](0133-lambda-results.md) | Declared lambda results | Implemented |
 | [0134](0134-contextual-callbacks.md) | Contextual callback parameters | Implemented, result inference extended by [0135](0135-callback-result-inference.md) |
 | [0135](0135-callback-result-inference.md) | Inferring results from contextual callbacks | Implemented |
+| [0136](0136-contextual-lambda-inputs.md) | Inferring lambda inputs from contextual callbacks | Proposed |
