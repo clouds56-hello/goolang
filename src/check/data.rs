@@ -72,25 +72,29 @@ impl<'p> Builder<'p, '_> {
     &self,
     path: &TypePath,
     template: &Ty,
+    slots: usize,
     expected: Option<&Ty>,
   ) -> Result<(Substitution, Substitution)> {
     let (Ty::Struct(_, args) | Ty::Enum(_, args)) = template else {
       unreachable!()
     };
     let definition = args.iter().cloned().enumerate().collect();
-    Ok((definition, self.owner_bindings(path, template, expected)?))
+    Ok((
+      definition,
+      self.owner_bindings(path, template, slots, expected)?,
+    ))
   }
 
   pub(super) fn owner_bindings(
     &self,
     path: &TypePath,
     template: &Ty,
+    slots: usize,
     expected: Option<&Ty>,
   ) -> Result<Substitution> {
     if path.args.is_empty() {
       return Ok(context::result_bindings(template, expected, None));
     }
-    let slots = self.env.type_slots(&path.name);
     let mut bound = self.type_arguments(&path.name, &path.args, slots)?;
     if bound.len() < slots {
       for (index, ty) in context::result_bindings(template, expected, Some(&bound)) {
@@ -228,7 +232,8 @@ impl<'p> Builder<'p, '_> {
         args.len()
       )));
     }
-    let (definition_args, mut bound) = self.constructor_types(path, &kind, expected)?;
+    let (kind, slots) = self.env.expression_template(path, &kind)?;
+    let (definition_args, mut bound) = self.constructor_types(path, &kind, slots, expected)?;
     let mut fields = vec![self.op(Op::Int(index as i32))];
     let partial = self.partial_types(&path.args);
     for (arg, ty) in args.iter().zip(&types) {
@@ -249,7 +254,9 @@ impl<'p> Builder<'p, '_> {
       return Err(self.env.unknown_item(name, "struct"));
     };
     unique(fields.iter().map(|(n, _)| n), "field")?;
-    let (definition_args, mut bound) = self.constructor_types(path, ty, expected)?;
+    let (ty, slots) = self.env.expression_template(path, ty)?;
+    let ty = ty.as_ref();
+    let (definition_args, mut bound) = self.constructor_types(path, ty, slots, expected)?;
     let partial = self.partial_types(&path.args);
     if (bound.is_empty() || partial)
       && ty.has_param()

@@ -1,6 +1,6 @@
 # RFC 0018 · Generic type aliases
 
-**Status** Implemented
+**Status** Implemented, extended by [0139](0139-type-parameter-defaults.md)
 **Opened** 2026-12-16
 **Related work** [Package compilation](0001-package-compilation.md), [generic data](0004-generic-data.md), [keyed collections](0010-keyed-collections.md), [matching](0016-nested-matches.md)
 

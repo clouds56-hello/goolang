@@ -1223,6 +1223,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     };
     let definitions = env.structs.get(key.as_str())?;
+    let (kind, slots) = env.expression_template(path, kind).ok()?;
+    let kind = kind.as_ref();
     if base.is_none() && definitions.len() != fields.len() {
       return None;
     }
@@ -1244,7 +1246,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       let (_, ty) = definitions.iter().find(|(n, _)| *n == name.value)?;
       pairs.push((expr, ty));
     }
-    let mut ty = self.constructor(path, kind, pairs, locals)?;
+    let mut ty = self.constructor(path, kind, slots, pairs, locals)?;
     if let Some(source) = source {
       merge(&mut ty, source)?;
     }
@@ -1300,18 +1302,19 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if types.len() != args.len() {
       return None;
     }
-    self.constructor(path, &kind, args.iter().zip(&types), locals)
+    let (kind, slots) = self.builder.env.expression_template(path, &kind).ok()?;
+    self.constructor(path, &kind, slots, args.iter().zip(&types), locals)
   }
 
   fn constructor<'e>(
     &mut self,
     path: &TypePath,
     kind: &Ty,
+    slots: usize,
     fields: impl IntoIterator<Item = (&'e Expr, &'e Ty)>,
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
     let span = path.name.span;
-    let slots = self.builder.env.type_slots(&path.name);
     let specific = if path.args.is_empty() {
       if slots == 0 {
         return Some(kind.clone());

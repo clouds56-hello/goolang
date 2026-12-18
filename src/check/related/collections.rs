@@ -312,10 +312,15 @@ impl Preview<'_, '_, '_> {
     args: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    let (template, slots) = self.builder.env.expression_template(path, template).ok()?;
+    let template = template.as_ref();
     let Ty::Dict(key, item) = template else {
       return None;
     };
-    let mut bound = self.builder.owner_bindings(path, template, None).ok()?;
+    let mut bound = self
+      .builder
+      .owner_bindings(path, template, slots, None)
+      .ok()?;
     let span = path.name.span;
     if let Some(ty) = substitute(template, &bound, span).ok()? {
       return Some(ty);

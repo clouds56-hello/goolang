@@ -220,8 +220,9 @@ impl Builder<'_, '_> {
     }
     // Self in an impl binds the owner's parameters to the current
     // function's types. A plain name can match any instantiation.
-    let bound = self.type_arguments(&path.name, &path.args, self.env.type_slots(&path.name))?;
-    Ok(substitute(template, &bound, path.name.span)?.as_ref() == Some(subject))
+    let (template, slots) = self.env.expression_template(path, template)?;
+    let bound = self.type_arguments(&path.name, &path.args, slots)?;
+    Ok(substitute(&template, &bound, path.name.span)?.as_ref() == Some(subject))
   }
 
   fn collect_pattern<'a>(

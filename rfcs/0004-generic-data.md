@@ -1,6 +1,6 @@
 # RFC 0004 · Generic data and recoverable errors
 
-**Status** Implemented
+**Status** Implemented, extended by [0139](0139-type-parameter-defaults.md)
 **Opened** 2026-12-16
 **Related work** [Expressions, data and dispatch](0002-language-core.md)
 

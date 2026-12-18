@@ -179,3 +179,147 @@ fn a_union_alias_needs_consistent_fixed_arguments() {
     );
   }
 }
+
+#[test]
+fn type_defaults_report_the_invalid_parameter_or_application() {
+  for (src, expected, at) in [
+    (
+      "type Bad<K = str, V> = (K, V);",
+      "required type parameter cannot follow",
+      "V",
+    ),
+    (
+      "struct Bad<K = K> { key: K }",
+      "default cannot refer to `K`",
+      "K",
+    ),
+    (
+      "enum Bad<T = Option<U>, U = str> { Row(T, U) }",
+      "default cannot refer to `U`",
+      "U",
+    ),
+    (
+      "type Bad<T = Missing> = T;",
+      "unknown type `Missing`",
+      "Missing",
+    ),
+    ("type Bad<T = Bad> = T;", "type default cycle", "Bad"),
+    (
+      "struct A<T = B> {} enum B<U = A> { Empty }",
+      "type default cycle",
+      "A",
+    ),
+    (
+      "type Id<T = str, V = T> = V;",
+      "unused alias parameter",
+      "T",
+    ),
+    (
+      "type Pair<K, V = K> = (K, V); type Bad = Pair;",
+      "expects 1 to 2 type arguments",
+      "Pair",
+    ),
+    (
+      "enum Row<A, B = [A]> { Y } fn f() { let x = Row::<i32, str, i32>::Y; }",
+      "expects 1 to 2 type arguments",
+      "Row",
+    ),
+    (
+      "type Short<A, B = A> = dict<B, A>; type Bad = Short<[str]>;",
+      "orderable scalar key",
+      "Short<[str]>",
+    ),
+    (
+      "type Reply<T, E = str> = Result<T, E>; fn f() { let x = Reply::<_>::Err(\"bad\"); }",
+      "cannot infer this type argument",
+      "_",
+    ),
+    (
+      "struct Pair<T, U = T> { k: T, v: U } fn f() { let p = Pair::<_> { k: 4, v: \"four\" }; }",
+      "expected i32, found str",
+      "\"four\"",
+    ),
+    (
+      "struct Row<T = str> { x: T } impl Row { fn empty(self) {} }",
+      "expects 1 type parameter",
+      "Row",
+    ),
+    (
+      "fn id<T = i32>(x: T) -> T { x }",
+      "type parameter defaults belong",
+      "=",
+    ),
+    (
+      "struct Row<T = str> { x: T } impl<T = str> Row<T> { fn empty(self) {} }",
+      "type parameter defaults belong",
+      "=",
+    ),
+    (
+      "type X<T = i32> = T; multi fn f(x: X) {} multi fn f(x: i32) {}",
+      "duplicate overload",
+      "f",
+    ),
+    (
+      "type X<A,B=A>=Result<A,B>; fn f(x: X<_>) {}",
+      "whole type argument in an expression",
+      "_",
+    ),
+  ] {
+    let pkg = Package::single(src);
+    let err = pkg.check().unwrap_err();
+    assert!(
+      err.message.contains(expected),
+      "{src}\n{}",
+      pkg.render(&err)
+    );
+    assert_eq!(&src[err.span.start..err.span.end], at, "{src}");
+  }
+}
+
+#[test]
+fn omitted_defaults_resolve_long_chains_iteratively() {
+  let mut links = String::new();
+  for i in 0..2048 {
+    links.push_str(&format!("type A{i}<T = A{}> = T;\n", i + 1));
+  }
+  let program = |last: &str| {
+    Package::single(format!(
+      "{links}type A2048 = {last}; fn f(x: A0) -> i32 {{ x }}"
+    ))
+  };
+  // A supplied argument skips the recursive default on A0.
+  program("A0<i32>").check().unwrap();
+  let err = program("A0").check().unwrap_err();
+  assert!(err.message.contains("type default cycle"));
+}
+
+#[test]
+fn dependent_defaults_observe_expanded_type_limits() {
+  for nested in [false, true] {
+    let mut params = String::from("T0 = i32");
+    let max = if nested { 127 } else { 13 };
+    for i in 1..=max {
+      let t = format!("T{}", i - 1);
+      let next = if nested {
+        format!("[{t}]")
+      } else {
+        format!("({t}, {t})")
+      };
+      params.push_str(&format!(", T{i} = {next}"));
+      if i + 1 < max {
+        continue;
+      }
+      for use_site in ["fn f(x: Row) {}", "fn f() { let x = Row::<str> {}; }"] {
+        let pkg = Package::single(format!("struct Row<{params}> {{}} {use_site}"));
+        if i + 1 == max {
+          pkg.check().unwrap();
+        } else {
+          assert_eq!(
+            pkg.check().unwrap_err().message,
+            "expanded type is too large"
+          );
+        }
+      }
+    }
+  }
+}

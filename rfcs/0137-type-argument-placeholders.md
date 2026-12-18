@@ -1,6 +1,6 @@
 # RFC 0137 · Type argument placeholders
 
-**Status** Implemented
+**Status** Implemented, extended by [0139](0139-type-parameter-defaults.md)
 **Opened** 2026-12-18
 **Related work** [Explicit type arguments](0019-explicit-type-arguments.md), [Union context](0028-union-context.md), [Argument context](0099-argument-context.md), [Named callbacks](0105-named-callbacks.md), [Contextual parameters](0134-contextual-callbacks.md)
 

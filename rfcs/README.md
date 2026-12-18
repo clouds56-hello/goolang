@@ -22,7 +22,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0001](0001-package-compilation.md) | Package compilation and declaration order | Implemented, shared scope superseded by [0082](0082-file-modules.md) |
 | [0002](0002-language-core.md) | Expressions, data and dispatch | Implemented, pipe syntax superseded by [0083](0083-uniform-calls.md) |
 | [0003](0003-targets.md) | One program on two targets | Implemented |
-| [0004](0004-generic-data.md) | Generic data and recoverable errors | Implemented |
+| [0004](0004-generic-data.md) | Generic data and recoverable errors | Implemented, extended by [0139](0139-type-parameter-defaults.md) |
 | [0005](0005-package-tests.md) | Tests as package members | Implemented |
 | [0006](0006-public-constants.md) | Public scalar constants | Implemented |
 | [0007](0007-union-dispatch.md) | Union conversion and overload selection | Implemented |
@@ -36,8 +36,8 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0015](0015-destructuring.md) | Destructuring bindings | Implemented, extended by [0138](0138-exhaustive-bindings.md) |
 | [0016](0016-nested-matches.md) | Nested match patterns | Implemented |
 | [0017](0017-conditional-bindings.md) | Conditional bindings | Implemented |
-| [0018](0018-generic-aliases.md) | Generic type aliases | Implemented |
-| [0019](0019-explicit-type-arguments.md) | Explicit type arguments in expressions | Implemented, function references extended by [0105](0105-named-callbacks.md) and placeholders by [0137](0137-type-argument-placeholders.md) |
+| [0018](0018-generic-aliases.md) | Generic type aliases | Implemented, extended by [0139](0139-type-parameter-defaults.md) |
+| [0019](0019-explicit-type-arguments.md) | Explicit type arguments in expressions | Implemented, function references extended by [0105](0105-named-callbacks.md) and placeholders by [0137](0137-type-argument-placeholders.md), defaults by [0139](0139-type-parameter-defaults.md) |
 | [0020](0020-local-dependencies.md) | Local package dependencies and imports | Implemented, import scope superseded by [0082](0082-file-modules.md) |
 | [0021](0021-text-methods.md) | Text and binary sequence methods | Implemented |
 | [0022](0022-interpolation.md) | String interpolation | Implemented |
@@ -155,6 +155,6 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0134](0134-contextual-callbacks.md) | Contextual callback parameters | Implemented, result inference extended by [0135](0135-callback-result-inference.md) |
 | [0135](0135-callback-result-inference.md) | Inferring results from contextual callbacks | Implemented, lambda inputs extended by [0136](0136-contextual-lambda-inputs.md) |
 | [0136](0136-contextual-lambda-inputs.md) | Inferring lambda inputs from contextual callbacks | Implemented |
-| [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented |
+| [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented, extended by [0139](0139-type-parameter-defaults.md) |
 | [0138](0138-exhaustive-bindings.md) | Exhaustive binding patterns | Implemented |
-| [0139](0139-type-parameter-defaults.md) | Default type parameters | Proposed |
+| [0139](0139-type-parameter-defaults.md) | Default type parameters | Implemented |

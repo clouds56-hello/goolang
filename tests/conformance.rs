@@ -907,6 +907,8 @@ mod using;
 mod context_inputs;
 #[path = "conformance/exhaustive_bindings.rs"]
 mod exhaustive_bindings;
+#[path = "conformance/type_defaults.rs"]
+mod type_defaults;
 #[path = "conformance/type_holes.rs"]
 mod type_holes;
 #[path = "conformance/using_result.rs"]

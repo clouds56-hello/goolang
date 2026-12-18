@@ -3421,3 +3421,46 @@ fn exhaustive_patterns_respect_imports_and_new_variants_in_dependencies() {
   write(root, "src/main.goo", &complete);
   both(root, ".", "Hill\n");
 }
+
+#[test]
+fn default_types_resolve_in_the_dependencies_that_declared_them() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  write(root, "model/src/problem.goo", "pub enum Problem { Busy }");
+  let decl = "pub type Reply<T, E = Status> = Result<T, E>;";
+  let model = format!("{decl} use problem::Problem as Status;");
+  write(root, "model/src/api.goo", &model);
+  let main = r#"
+    use model::problem::Problem;
+    enum Status { Busy }
+
+    fn main() {
+      use model::api::Reply;
+      let read = Reply::<_>::Ok(8);
+      let failed: Reply<i32> = Reply::Err(Problem::Busy);
+      let local: Reply<i32, Status> = Reply::Err(Status::Busy);
+      println(read.unwrap_or(0), failed.is_err(), local.is_err());
+    }
+  "#;
+  write(root, "src/main.goo", main);
+  both(root, ".", "8 true true\n");
+  write(
+    root,
+    "src/main.goo",
+    &main.replace("Problem::Busy", "Status::Busy"),
+  );
+  fails(
+    root,
+    &["check", "."],
+    "expected model::Problem, found Status",
+  );
+  write(root, "src/main.goo", main);
+  write(root, "model/src/api.goo", decl);
+  fails(root, &["check", "."], "unknown type `Status`");
+}

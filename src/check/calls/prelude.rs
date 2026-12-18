@@ -105,8 +105,9 @@ impl Builder<'_, '_> {
       PreludeTarget::Member(path, BuiltinMember::DictFromKeys(template))
         if !path.args.is_empty() =>
       {
-        let bound = self.owner_bindings(path, template, None)?;
-        data::constructed(path, template, &bound, path.name.span)?;
+        let (template, slots) = self.env.expression_template(path, template)?;
+        let bound = self.owner_bindings(path, &template, slots, None)?;
+        data::constructed(path, &template, &bound, path.name.span)?;
       }
       _ => {}
     }

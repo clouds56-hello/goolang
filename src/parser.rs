@@ -416,6 +416,27 @@ impl<'s> Parser<'s> {
     Ok(args)
   }
 
+  // Defaults belong to type declarations. An impl still lists all
+  // parameters of its owner, and function arguments use inference.
+  fn type_parameters(&mut self) -> Result<TypeParameters> {
+    let mut defaults = Vec::new();
+    let names = self.angle_list(|p| {
+      let name = p.ident()?;
+      if p.eat("=") {
+        defaults.push(p.ty()?);
+      } else if !defaults.is_empty() {
+        return Err(
+          name
+            .span
+            .error("a required type parameter cannot follow a default")
+            .help("Move the required parameters first or give this parameter a default type."),
+        );
+      }
+      Ok(name)
+    })?;
+    Ok(TypeParameters { names, defaults })
+  }
+
   // In expression position `::<` is unambiguous even when the name
   // resolves to a declaration in a different file.
   fn type_arguments(&mut self) -> Result<Vec<Type>> {
@@ -430,10 +451,23 @@ impl<'s> Parser<'s> {
     }
   }
 
+  fn parameter_name(&mut self) -> Result<Ident> {
+    let name = self.ident()?;
+    if self.text() == "=" {
+      return Err(
+        self
+          .span()
+          .error("type parameter defaults belong on a struct, enum or type alias")
+          .help("List the parameter name here. Supply a type on the call or let Goo infer it."),
+      );
+    }
+    Ok(name)
+  }
+
   fn implementation(&mut self, items: &mut Vec<Item>) -> Result<()> {
-    let params = self.angle_list(Self::ident)?;
+    let params = self.angle_list(Self::parameter_name)?;
     let name = self.path_name(PathUse::Type)?;
-    let args = self.angle_list(Self::ident)?;
+    let args = self.angle_list(Self::parameter_name)?;
     if !args
       .iter()
       .map(|p| &p.value)
@@ -517,7 +551,7 @@ impl<'s> Parser<'s> {
     }
     let (name, kind) = if self.eat("fn") {
       let mut name = self.ident()?;
-      let mut generics = self.angle_list(Self::ident)?;
+      let mut generics = self.angle_list(Self::parameter_name)?;
       let mut implementation = if let Some((owner, params)) = &self.implementation {
         if name.value == "_" {
           return Err(name.span.error("an associated function needs a name"));
@@ -594,14 +628,14 @@ impl<'s> Parser<'s> {
       return Err(self.span().error("expected `fn` after `multi`"));
     } else if self.eat("type") {
       let name = self.ident()?;
-      let generics = self.angle_list(Self::ident)?;
+      let generics = self.type_parameters()?;
       self.expect("=")?;
       let ty = self.ty()?;
       self.expect(";")?;
       (name, ItemKind::Alias(generics, ty))
     } else if self.eat("struct") {
       let name = self.ident()?;
-      let generics = self.angle_list(Self::ident)?;
+      let generics = self.type_parameters()?;
       self.expect("{")?;
       let fields = self.comma_list("}", |p| {
         let field = p.param()?;
@@ -611,7 +645,7 @@ impl<'s> Parser<'s> {
       (name, ItemKind::Struct(generics, fields))
     } else if self.eat("enum") {
       let name = self.ident()?;
-      let generics = self.angle_list(Self::ident)?;
+      let generics = self.type_parameters()?;
       self.expect("{")?;
       let variants = self.comma_list("}", |p| {
         let variant = p.type_or_variant()?;

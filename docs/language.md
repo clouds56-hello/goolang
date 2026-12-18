@@ -2035,7 +2035,7 @@ The display uses the declared name even when the program uses a type alias or re
 
 ## Generics and recoverable failure
 
-Write type parameters on a function, struct or enum. Type positions require all arguments. Calls and constructors can infer them from the expected result and the supplied values. A constructor can also get missing type arguments from other entries in a list or dictionary, branches of an `if` or `match`, or fields that share a type parameter in the same constructor.
+Write type parameters on a function, struct, enum or type alias. Type positions require all arguments without [defaults](#default-type-parameters). Calls and constructors can infer them from the expected result and the supplied values. A constructor can also get missing type arguments from other entries in a list or dictionary, branches of an `if` or `match`, or fields that share a type parameter in the same constructor.
 
 For example, `let rows = [Option::None, Option::Some(7)];` infers `[Option<i32>]`. In `let changes = [Result::Ok(42), Result::Err("missing")];` the two entries together supply `[Result<i32, str>]`. An empty first page in `[[], [1, 2]]` gets its element type from the next page. All entries still run once in source order. See the [related literals guide](../rfcs/0029-related-literals.md).
 
@@ -2156,9 +2156,30 @@ An alias can defer the choice of a concrete union member or key. For example, `t
 
 Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Earlier arguments can determine a lambda's inputs while its result is inferred from its body or the enclosing call's result type.
 
-Use `::<...>` in expressions when the context leaves a parameter unknown or you want to choose the type explicitly. Write one argument per parameter in declaration order. Use `_` for a position you want Goo to infer. For example, `Option::<int>::None` and `dict::<str, int>()` work without annotations. A struct constructor such as `Pair::<int> { left: 1, right: 2 }` supplies context to its fields. Types in declarations keep ordinary angle brackets.
+Use `::<...>` in expressions when the context leaves a parameter unknown or you want to choose the type explicitly. Write arguments in declaration order. A type name can omit trailing arguments with defaults. Use `_` for a position you want Goo to infer. For example, `Option::<int>::None` and `dict::<str, int>()` work without annotations. A struct constructor such as `Pair::<int> { left: 1, right: 2 }` supplies context to its fields. Types in declarations keep ordinary angle brackets.
 
 `identity::<int>(3)` and `3.identity::<int>()` make the same typed call. `let f = identity::<int>;` stores a function value. All these uses share the existing body. See the [explicit argument guide](../rfcs/0019-explicit-type-arguments.md) and the [closure example](../examples/closures.goo).
+
+### Default type parameters
+
+A struct, enum or type alias can supply defaults for its last type parameters. An entry can use the same type for its key and value by default.
+
+```rust
+struct Entry<K, V = K> { key: K, value: V }
+
+fn main() {
+  let start: Entry<str> = Entry { key: "gate", value: "north" };
+  let next = Entry::<_> { key: 2, value: 3 };
+  let count: Entry<str, i32> = Entry { key: "free", value: 12 };
+  println(start.value, next.value, count.value);
+}
+```
+
+This prints `north 3 12`. In `Entry<str>`, the omitted `V` takes the value of `K`. In `Entry::<_>`, Goo infers `K` from the key and uses that type for both fields. Write `Entry::<_, _>` to infer each field independently.
+
+Give every parameter after the first default a default of its own. Each one can refer to earlier parameters and to types in the declaring file's scope. For `struct Row<K, V = K, S = [V]> { key: K, value: V, history: S }`, writing `Row<str, i32>` makes `history` a list of integers. When all parameters have defaults, the type name alone is enough in an annotation.
+
+A constructor with no explicit type arguments still uses the expected result and the supplied values. For `type Reply<T, E = str> = Result<T, E>;`, the two entries in `[Reply::Ok(3), Reply::Err(false)]` agree on `Reply<i32, bool>`. For a lone success, write `Reply::<_>::Ok(3)` to select the usual text error. See the [ticket example](../examples/tickets.goo) and [RFC 0139](../rfcs/0139-type-parameter-defaults.md).
 
 ### Type argument placeholders
 

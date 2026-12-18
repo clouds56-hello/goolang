@@ -4,6 +4,7 @@
 mod constants;
 mod order;
 mod parameters;
+mod templates;
 
 pub(crate) use parameters::{Parameters, refutable};
 
@@ -108,6 +109,7 @@ pub struct Environment<'a> {
   /// Declared parameters of named templates, independent of the shape of
   /// their expansions. Omitted built-in scalars are nullary.
   pub type_arity: BTreeMap<String, usize>,
+  type_defaults: BTreeMap<String, templates::Defaults>,
   pub structs: BTreeMap<String, Vec<(String, Ty)>>,
   pub enums: BTreeMap<String, Vec<(String, Vec<Ty>)>>,
   pub constants: BTreeMap<String, Constant>,
@@ -139,10 +141,8 @@ pub(crate) fn unique<'a>(names: impl IntoIterator<Item = &'a Ident>, what: &str)
 // Account for siblings as they are built. A type application replaces
 // its arguments with the expanded template, which can use them repeatedly.
 struct TypeResolver<'a> {
-  scopes: &'a Scopes,
-  types: &'a BTreeMap<String, Ty>,
-  arity: &'a BTreeMap<String, usize>,
-  generics: &'a [Ident],
+  env: &'a Environment<'a>,
+  parameter: &'a dyn Fn(&str) -> Option<usize>,
   size: TypeSize,
   template: bool,
 }
@@ -155,26 +155,32 @@ impl TypeResolver<'_> {
   fn part(&mut self, ty: &Type) -> Result<Ty> {
     Ok(match &ty.value {
       TypeKind::Named(name, params) => {
-        let generic = self.generics.iter().position(|p| &p.value == name);
-        let (template, slots) = if let Some(i) = generic {
-          (&Ty::Param(i), 0)
+        let generic = (self.parameter)(name);
+        let (template, slots, defaults) = if let Some(i) = generic {
+          (&Ty::Param(i), 0, None)
         } else {
           let unknown = || {
             if name == "_" {
               return ty.span.error("`_` needs a whole type argument in an expression")
                 .help("Use a concrete type here. In an expression, write a placeholder as in `make::<_, str>(value)`.");
             }
-            self.scopes.suggest_import(
+            self.env.scopes.suggest_import(
               ty.span.error(format!("unknown type `{name}`")),
               name,
-              |key| self.types.contains_key(key) || self.arity.contains_key(key),
+              |key| self.env.types.contains_key(key) || self.env.type_arity.contains_key(key),
             )
           };
-          let key = self.scopes.key(name, ty.span).ok_or_else(unknown)?;
-          let ty = self.types.get(key).ok_or_else(unknown)?;
-          (ty, self.arity.get(key).copied().unwrap_or_default())
+          let key = self.env.scopes.key(name, ty.span).ok_or_else(unknown)?;
+          let ty = self.env.types.get(key).ok_or_else(unknown)?;
+          (
+            ty,
+            self.env.type_arity.get(key).copied().unwrap_or_default(),
+            self.env.type_defaults.get(key),
+          )
         };
-        if params.len() != slots {
+        if let Some(defaults) = defaults {
+          defaults.check(name, params.len(), slots, ty.span)?;
+        } else if params.len() != slots {
           return Err(ty.span.error(format!(
             "`{name}` expects {slots} type arguments, found {}",
             params.len()
@@ -185,7 +191,10 @@ impl TypeResolver<'_> {
           return Ok(template.clone());
         }
         let before = self.size;
-        let bound = self.parts(params)?.into_iter().enumerate().collect();
+        let mut bound = self.parts(params)?.into_iter().enumerate().collect();
+        if let Some(defaults) = defaults {
+          defaults.fill(&mut bound, slots, &mut self.size, ty.span)?;
+        }
         let expanded = crate::types::substitute(template, &bound, ty.span)?
           .ok_or_else(|| ty.span.error("unresolved type arguments"))?;
         self.size = before;
@@ -260,8 +269,6 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     ("Option".to_owned(), 1),
     ("Result".to_owned(), 2),
   ]);
-  let mut aliases = BTreeMap::new();
-  let mut dependencies = order::Dependencies::default();
   // A dependency called Point and a local type called Point may each
   // define Point::new. Keep the two namespaces separate. Processing
   // package declarations first makes all variants available to impls.
@@ -297,28 +304,26 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     }
     group.push(item);
     match &item.kind {
-      ItemKind::Alias(params, ty) => {
-        type_arity.insert(name.clone(), params.len());
-        aliases.insert(name.as_str(), (params, ty));
-        dependencies.alias(name, ty, &module.scopes);
+      ItemKind::Alias(params, _) => {
+        type_arity.insert(name.clone(), params.names.len());
       }
       ItemKind::Enum(params, _) => {
-        type_arity.insert(name.clone(), params.len());
+        type_arity.insert(name.clone(), params.names.len());
         types.insert(
           name.clone(),
           Ty::Enum(
             module.scopes.type_name(&item.name),
-            (0..params.len()).map(Ty::Param).collect(),
+            (0..params.names.len()).map(Ty::Param).collect(),
           ),
         );
       }
       ItemKind::Struct(params, _) => {
-        type_arity.insert(name.clone(), params.len());
+        type_arity.insert(name.clone(), params.names.len());
         types.insert(
           name.clone(),
           Ty::Struct(
             module.scopes.type_name(&item.name),
-            (0..params.len()).map(Ty::Param).collect(),
+            (0..params.names.len()).map(Ty::Param).collect(),
           ),
         );
       }
@@ -329,6 +334,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     scopes: &module.scopes,
     types,
     type_arity,
+    type_defaults: BTreeMap::new(),
     structs: BTreeMap::new(),
     enums: BTreeMap::from([
       (
@@ -353,23 +359,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     callable_fields: BTreeSet::new(),
     entry: None,
   };
-  for (params, _) in aliases.values() {
-    env.check_generics(params)?;
-  }
-  for name in dependencies.ordered("type alias")? {
-    let (params, alias) = aliases[name];
-    let ty = env.resolve_type(alias, params, !params.is_empty())?;
-    let mut used = vec![false; params.len()];
-    ty.mark_params(&mut used);
-    if let Some(i) = used.iter().position(|b| !b) {
-      let p = &params[i];
-      return Err(
-        p.span
-          .error(format!("unused alias parameter `{}`", p.value)),
-      );
-    }
-    env.types.insert(name.to_owned(), ty);
-  }
+  env.resolve_templates(groups.values().map(|items| items[0]))?;
   // Resolve variant counts before collecting any parameter bindings.
   // A function may unpack an enum or alias declared in a later module.
   for items in groups.values() {
@@ -377,7 +367,6 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     let ItemKind::Enum(params, variants) = &item.kind else {
       continue;
     };
-    env.check_generics(params)?;
     if variants.is_empty() {
       return Err(item.name.span.error("an enum needs at least one variant"));
     }
@@ -387,7 +376,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       .map(|(n, fields)| {
         let fields = fields
           .iter()
-          .map(|t| env.ty(t, params))
+          .map(|t| env.ty(t, &params.names))
           .collect::<Result<_>>()?;
         Ok((n.value.clone(), fields))
       })
@@ -421,11 +410,10 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       }
       match &item.kind {
         ItemKind::Struct(params, fields) => {
-          env.check_generics(params)?;
           unique(fields.iter().map(|(n, _)| n), "field")?;
           let mut resolved = Vec::with_capacity(fields.len());
           for (n, t) in fields {
-            let ty = env.ty(t, params)?;
+            let ty = env.ty(t, &params.names)?;
             // A generic field can become callable after specialization.
             if matches!(ty, Ty::Function(..) | Ty::Param(_)) {
               env.callable_fields.insert(&n.value);
@@ -822,15 +810,22 @@ impl Environment<'_> {
   }
 
   pub fn ty(&self, ty: &Type, generics: &[Ident]) -> Result<Ty> {
-    self.resolve_type(ty, generics, false)
+    self.resolve_type(
+      ty,
+      |name| generics.iter().position(|p| p.value == name),
+      false,
+    )
   }
 
-  fn resolve_type(&self, ty: &Type, generics: &[Ident], template: bool) -> Result<Ty> {
+  fn resolve_type(
+    &self,
+    ty: &Type,
+    parameter: impl Fn(&str) -> Option<usize>,
+    template: bool,
+  ) -> Result<Ty> {
     let expanded = TypeResolver {
-      scopes: self.scopes,
-      types: &self.types,
-      arity: &self.type_arity,
-      generics,
+      env: self,
+      parameter: &parameter,
       size: TypeSize::default(),
       template,
     }

@@ -76,6 +76,14 @@ pub enum ParameterDefault {
   Using(Ident),
 }
 
+/// A named type can omit trailing arguments that have defaults.
+#[derive(Clone, Debug, Default)]
+pub struct TypeParameters {
+  pub names: Vec<Ident>,
+  /// One entry for each trailing parameter, in declaration order.
+  pub defaults: Vec<Type>,
+}
+
 #[derive(Clone, Debug)]
 pub enum ItemKind {
   Function {
@@ -89,9 +97,9 @@ pub enum ItemKind {
     result: Type,
     body: Block,
   },
-  Alias(Vec<Ident>, Type),
-  Struct(Vec<Ident>, Vec<(Ident, Type)>),
-  Enum(Vec<Ident>, Vec<(Ident, Vec<Type>)>),
+  Alias(TypeParameters, Type),
+  Struct(TypeParameters, Vec<(Ident, Type)>),
+  Enum(TypeParameters, Vec<(Ident, Vec<Type>)>),
   Const(Type, Expr),
 }
 

@@ -5463,6 +5463,11 @@ fn exhaustive_bindings_retain_values_across_collection() {
   check_contextual_handlers(include_str!("fixtures/exhaustive_bindings.goo"));
 }
 
+#[test]
+fn default_types_preserve_stored_callbacks_and_their_environments() {
+  check_contextual_handlers(include_str!("fixtures/type_defaults.goo"));
+}
+
 fn check_contextual_handlers(source: &str) {
   let module = binary(source);
   for engine in ["bun", "node"] {

@@ -4542,3 +4542,63 @@ fn exhaustive_bindings_resolve_aliases_and_defaults_before_their_uses() {
     assert!(artifacts(&pkg, &["prices"]) == expected);
   }
 }
+
+#[test]
+fn type_defaults_erase_across_modules_and_forward_declarations() {
+  let mut pkg = Package::single(
+    r#"
+    fn main() { println(total()); }
+    #[test] fn read() { assert(total() == 14); }
+
+    fn total() -> i32 {
+      use facade::{Row, Line};
+      let a = Row::<_>::make(2, 3, [4]);
+      let b: Line = Line { key: 7, value: 5, rows: [] };
+      let value: (Row<i32>) => i32 = Row::<_>::take;
+      a.rows[0] + value(a) + b.key
+    }
+
+    struct Common {}
+    "#,
+  );
+  for (name, text) in [
+    ("facade", "pub use model::{Entry as Line, Item as Row};"),
+    ("shared", "pub type Common = i32; pub type Words<T> = [T];"),
+    (
+      "model",
+      "
+      pub type Item<K, V = K> = Entry<K, V>;
+      impl<K, V, S> Entry<K, V, S> {
+        pub fn make(key: K, value: V, rows: S) -> Self { Self { key, value, rows } }
+        pub fn take(self) -> V { self.value }
+      }
+
+      pub struct Entry<K = Common, V = K, S = Words<V>> { key: K, value: V, rows: S }
+      use shared::{Words, Common};
+    ",
+    ),
+  ] {
+    pkg.sources.push(Source {
+      path: format!("{name}.goo").into(),
+      text: text.into(),
+    });
+  }
+  let expected = artifacts(&pkg, &["read"]);
+  for _ in 0..pkg.sources.len() {
+    pkg.sources.rotate_left(1);
+    assert!(artifacts(&pkg, &["read"]) == expected);
+  }
+  pkg.sources[0].text = pkg.sources[0]
+    .text
+    .replace("Row::<_>", "Row::<i32, i32>")
+    .replace("Line =", "Line<i32, i32, [i32]> =")
+    .replace("Row<i32>", "Row<i32, i32>");
+  pkg.sources[3].text = pkg.sources[3]
+    .text
+    .replace(
+      "Item<K, V = K> = Entry<K, V>",
+      "Item<K, V> = Entry<K, V, [V]>",
+    )
+    .replace("K = Common, V = K, S = Words<V>", "K, V, S");
+  assert!(artifacts(&pkg, &["read"]) == expected);
+}

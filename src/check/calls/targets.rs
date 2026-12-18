@@ -25,15 +25,21 @@ pub(in crate::check) struct Targets<'a> {
 
 pub(in crate::check) struct Owner<'a> {
   name: Ident,
-  template: &'a Ty,
-  args: &'a [Ty],
+  template: Cow<'a, Ty>,
   slots: usize,
 }
 
 impl Owner<'_> {
+  fn args(&self) -> &[Ty] {
+    let (Ty::Struct(_, args) | Ty::Enum(_, args)) = self.template.as_ref() else {
+      unreachable!()
+    };
+    args
+  }
+
   pub(super) fn validate(&self, bindings: &Substitution) -> Result<()> {
     let span = self.name.span;
-    let ty = substitute(self.template, bindings, span)?.ok_or_else(|| {
+    let ty = substitute(&self.template, bindings, span)?.ok_or_else(|| {
       span
         .error(format!(
           "cannot infer all type arguments of `{}`",
@@ -74,7 +80,7 @@ impl<'p> Builder<'p, '_> {
       ));
       self.env.suggest_module_function(error, &path.name, name)
     };
-    let (Ty::Struct(key, args) | Ty::Enum(key, args)) = template else {
+    let (Ty::Struct(key, _) | Ty::Enum(key, _)) = template else {
       return Err(missing());
     };
     let Some(ids) = self.env.associated(key, name, MemberAccess::Qualified)? else {
@@ -85,7 +91,7 @@ impl<'p> Builder<'p, '_> {
         Err(missing())
       };
     };
-    let slots = self.env.type_slots(&path.name);
+    let (template, slots) = self.env.expression_template(path, template)?;
     let initial = if path.args.is_empty() {
       Substitution::new()
     } else {
@@ -94,7 +100,6 @@ impl<'p> Builder<'p, '_> {
     let owner = Owner {
       name: path.name.clone(),
       template,
-      args,
       slots,
     };
     let mut targets = self.targets(name, types, ids, Some(owner), initial)?;
@@ -119,13 +124,9 @@ impl<'p> Builder<'p, '_> {
     // A preview can identify the nominal owner before all of its
     // arguments are available. Only complete positions bind here.
     let template = &self.env.types[key.as_str()];
-    let (Ty::Struct(_, parameters) | Ty::Enum(_, parameters)) = template else {
-      unreachable!()
-    };
     let owner = Owner {
       name: name.span.at(key.to_string()),
-      template,
-      args: parameters,
+      template: Cow::Borrowed(template),
       slots: args.len(),
     };
     let initial = args
@@ -147,7 +148,7 @@ impl<'p> Builder<'p, '_> {
     owner: Option<Owner<'p>>,
     mut initial: Substitution,
   ) -> Result<Targets<'p>> {
-    let before = owner.as_ref().map_or(0, |o| o.args.len());
+    let before = owner.as_ref().map_or(0, |o| o.args().len());
     let after = owner.as_ref().map_or(0, |o| o.slots);
     let arity = |id: usize| self.env.functions[id].generics.len() - before;
     if !types.is_empty() {
@@ -159,9 +160,14 @@ impl<'p> Builder<'p, '_> {
       let explicit = self.type_arguments(name, types, slots)?;
       initial.extend(explicit.into_iter().map(|(i, ty)| (after + i, ty)));
     }
-    let projection = owner
-      .as_ref()
-      .filter(|o| before != after || o.args.iter().enumerate().any(|(i, ty)| *ty != Ty::Param(i)));
+    let projection = owner.as_ref().filter(|o| {
+      before != after
+        || o
+          .args()
+          .iter()
+          .enumerate()
+          .any(|(i, ty)| *ty != Ty::Param(i))
+    });
     let mut choices = Vec::new();
     for &id in ids {
       let member_slots = arity(id);
@@ -173,7 +179,7 @@ impl<'p> Builder<'p, '_> {
         // Map the original block parameters through the alias, then
         // shift the function's own parameters past the alias slots.
         let bound = owner
-          .args
+          .args()
           .iter()
           .cloned()
           .chain((after..after + member_slots).map(Ty::Param))

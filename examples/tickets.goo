@@ -1,3 +1,5 @@
+type Sale<T, E = Problem> = Result<T, E>;
+
 struct Ticket { show: str, seat: i32 }
 
 enum Problem { SoldOut(str), Closed }
@@ -6,7 +8,7 @@ fn reject<T, E>(reason: E) -> Result<T, E> {
   Result::Err(reason)
 }
 
-fn receipt(order: Result<Ticket, Problem>) -> str {
+fn receipt(order: Sale<Ticket>) -> str {
   match order {
     Result::Ok(Ticket { show, seat }) => f"{show} · seat {seat}",
     Result::Err(Problem::SoldOut(show)) => f"{show} · sold out",
@@ -15,7 +17,7 @@ fn receipt(order: Result<Ticket, Problem>) -> str {
 }
 
 fn main() {
-  let open = Result::<_, Problem>::Ok(Ticket { show: "Dawn", seat: 8 });
+  let open = Sale::<_>::Ok(Ticket { show: "Dawn", seat: 8 });
   let full = reject::<Ticket, _>(Problem::SoldOut("Dusk"));
   for message in [open, full].map(receipt) {
     println(message);
@@ -25,12 +27,12 @@ fn main() {
 #[test]
 fn seat_on_confirmation() {
   let ticket = Ticket { show: "Stars", seat: 7 };
-  let ok = Result::<_, Problem>::Ok(ticket);
+  let ok = Sale::<Ticket>::Ok(ticket);
   assert(receipt(ok) == "Stars · seat 7");
 }
 
 #[test]
 fn after_hours() {
-  let decline: (Problem) => Result<Ticket, Problem> = reject::<Ticket, _>;
+  let decline: (Problem) => Sale<Ticket> = reject::<Ticket, _>;
   assert(receipt(decline(Problem::Closed)) == "Box office closed");
 }

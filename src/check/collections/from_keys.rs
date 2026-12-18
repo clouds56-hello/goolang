@@ -16,10 +16,12 @@ impl Builder<'_, '_> {
     let ([keys] | [keys, _]) = args else {
       return Err(span.error("`dict::fromkeys` expects keys and an optional value"));
     };
+    let (template, slots) = self.env.expression_template(path, template)?;
+    let template = template.as_ref();
     let Ty::Dict(key, item) = template else {
       unreachable!("fromkeys requires a dictionary owner");
     };
-    let mut bound = self.owner_bindings(path, template, expected.known())?;
+    let mut bound = self.owner_bindings(path, template, slots, expected.known())?;
     if self.open_types(&path.args)
       && let Hint::Column(field, ty) = expected
     {

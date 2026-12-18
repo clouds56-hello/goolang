@@ -1,6 +1,6 @@
 # RFC 0139 · Default type parameters
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Generic data](0004-generic-data.md), [Generic aliases](0018-generic-aliases.md), [Explicit type arguments](0019-explicit-type-arguments.md), [Associated functions](0056-associated-functions.md), [Placeholders](0137-type-argument-placeholders.md)
 
@@ -67,5 +67,7 @@ Compare shortened paths with equivalent aliases and full applications. Test succ
 A bare constructor might eventually use a default when a parameter remains unknown after inference. That would require deciding how much evidence to collect from surrounding literals and callbacks. Function parameter defaults at the type level would also need rules for overloads.
 
 ## Decision and evidence
+
+Accepted. A written type or owner path can omit a defaulted suffix. Representing that path as a shorter template gives repeated and dependent parameters the same behavior as an explicit alias. See the [resolution checks](../tests/aliases.rs), [module order checks](../tests/order.rs) and [execution tests](../tests/conformance/type_defaults.rs).
 
 The prototype compared 51,840 pairs of programs. All 41,472 accepted pairs agreed on signatures and bytes. Both forms rejected the remaining pairs for missing inference evidence. A case where `A<K = B, V = i32>` and `B<X = A<i32>>` refer to each other showed why a supplied prefix must skip the corresponding defaults. The revised resolver accepts that pair and rejects a genuine cycle through an omitted argument.

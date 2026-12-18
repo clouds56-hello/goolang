@@ -1,0 +1,19 @@
+type Step<T = i32, U = T> = (T) => U;
+
+struct Saved<T, F = Step<T>> { value: T, step: F }
+
+impl<T, F> Saved<T, F> {
+  fn callback(self) -> F { self.step }
+}
+
+pub fn handlers(items: [i32], shift: i32) -> [Step] {
+  let saved = [Saved::<_> { value: n, step: x => n + shift + x } for n in items];
+  saved.map(Saved::<i32>::callback)
+}
+
+pub fn apply(f: Step, value: i32) -> i32 { f(value) }
+
+pub fn labels(items: [i32]) -> [str] {
+  let format: Step<i32, str> = n => f"#{n}";
+  items.map(format)
+}
