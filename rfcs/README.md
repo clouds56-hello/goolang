@@ -137,3 +137,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0116](0116-sequence-insert.md) | Inserting a list item or byte | Implemented |
 | [0117](0117-tuple-concatenation.md) | Concatenating tuples | Implemented |
 | [0118](0118-keyed-updates.md) | Types for dictionary and set updates | Implemented |
+| [0119](0119-sequence-remove.md) | Removing a list item or byte | Proposed |
