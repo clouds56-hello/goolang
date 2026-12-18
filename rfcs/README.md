@@ -146,3 +146,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0125](0125-tuple-arguments.md) | Tuple arguments | Implemented |
 | [0126](0126-pairwise.md) | Adjacent pairs | Implemented |
 | [0127](0127-tuple-truth.md) | Tuple truth | Implemented |
+| [0128](0128-unzip.md) | Collecting tuple columns | Proposed |
