@@ -8806,3 +8806,84 @@ fn a_trailing_exit_cannot_hide_the_type_of_a_literal_lookup() {
     "cannot infer a dictionary key type when every key exits",
   );
 }
+
+#[test]
+fn loops_stop_after_one_iter_call_and_report_the_source() {
+  for (decl, binding, error) in [
+    ("", "", "expected a sequence, found Batch"),
+    (
+      "fn iter(b: Batch) -> Batch { b }",
+      "",
+      "`iter` must return an iterable, found Batch",
+    ),
+    (
+      "impl Batch { fn iter(self) -> i32 { 1 } }",
+      "",
+      "`iter` must return an iterable, found i32",
+    ),
+    (
+      "fn iter(b: Batch) -> (i32, bool) { (1, true) }",
+      "",
+      "tuple fields must have the same type",
+    ),
+    (
+      "impl Batch { fn iter(self, n: i32) -> range { range(n) } } fn iter(b: Batch) -> [i32] { [1] }",
+      "",
+      "expected 1 argument, found 0",
+    ),
+    (
+      "fn iter(b: Batch) -> [i32] { [1] }",
+      "let iter = false;",
+      "cannot call a value of type bool",
+    ),
+    (
+      "",
+      "let iter = (s: str) => [s];",
+      "expected str, found Batch",
+    ),
+    (
+      "",
+      "{ let iter = (b: Batch) => [1]; }",
+      "expected a sequence, found Batch",
+    ),
+  ] {
+    for body in ["for x in input {}", "let result = [x for x in input];"] {
+      let src = format!(
+        "struct Batch {{}} {decl} fn main() {{ let input = Batch {{}}; {binding} {body} }}"
+      );
+      let diag = Package::single(&src).check().unwrap_err();
+      assert!(diag.message.contains(error), "{diag:?} for {src}");
+      assert_eq!(&src[diag.span.start..diag.span.end], "input");
+    }
+  }
+  let src = "fn collect<S>(source: S) -> [i32] { [x for x in source] }";
+  let error = Package::single(src).check().unwrap_err();
+  assert!(
+    error
+      .message
+      .contains("cannot iterate over type parameter `S`")
+  );
+  assert!(error.help.unwrap().contains("callback"));
+}
+
+#[test]
+fn iteration_leaves_other_operations_and_the_underlying_traversal_intact() {
+  let src = "struct Shift {} impl Shift { fn iter(self) -> range { 0..3 } }";
+  for (expr, error) in [
+    ("day[0]", "cannot index Shift"),
+    ("day.sum()", "expected a sequence, found Shift"),
+    ("[x for (x,y) in day]", "expected a tuple, found i32"),
+  ] {
+    let source = format!("{src} fn main() {{ let day = Shift {{}}; {expr}; }}");
+    let diag = Package::single(source).check().unwrap_err();
+    assert!(diag.message.contains(error), "{diag:?} for {expr}");
+  }
+  assert_sequence_ops(
+    include_str!("fixtures/iterable.goo"),
+    &[
+      ("first_after", &["loop"]),
+      ("select", &["list", "loop", "grow"]),
+      ("handlers", &["list", "loop", "grow"]),
+    ],
+  );
+}

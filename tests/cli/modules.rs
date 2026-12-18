@@ -2970,3 +2970,92 @@ fn a_same_package_flatten_requires_a_path_or_an_import() {
   );
   both(root, ".", "[1, 2] 3\n3 goo\n[1, 2] 3\n");
 }
+
+#[test]
+fn loop_sources_use_only_the_lexically_visible_iteration_function() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'routes'");
+  write(
+    root,
+    "src/tools.goo",
+    r#"
+    struct Parcel { id: i32 }
+    fn iter(p: Parcel) -> [i32] { [p.id, p.id + 1] }
+    fn characters(p: Parcel) -> str { str(p.id) }
+    "#,
+  );
+  write(
+    root,
+    "src/extra.goo",
+    "fn iter(n: i32) -> range { range(n) }",
+  );
+  let source = r#"
+    use tools::Parcel;
+    use mod tools as helpers;
+    fn main() {
+      let p = Parcel { id: 42 };
+      println([x for x in p]);
+    }
+  "#;
+  write(root, "src/main.goo", source);
+  fails(root, &["check", "."], "Add `use tools::iter;`");
+  write(
+    root,
+    "src/extra.goo",
+    "fn iter(p: tools::Parcel) -> str { str(p.id) }",
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use tools::{Parcel, iter};
+    fn main() {
+      let p = Parcel { id: 42 };
+      println([x for x in p]);
+      {
+        println([x for x in p]);
+        use tools::characters as iter;
+      }
+      println([x for x in p]);
+    }
+    "#,
+  );
+  both(root, ".", "[42, 43]\n[\"4\", \"2\"]\n[42, 43]\n");
+}
+
+#[test]
+fn an_iter_method_in_a_dependency_keeps_its_visibility_and_priority() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='office'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let file = r#"
+    pub struct Day { end: i32 }
+    impl Day { pub fn iter(self) -> range { range(self.end) } }
+  "#;
+  write(root, "model/src/time.goo", file);
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use model::time::Day;
+    fn iter(day: Day) -> [i32] { [99] }
+    fn main() {
+      let day = Day { end: 3 };
+      println([n for n in day]);
+    }
+    "#,
+  );
+  both(root, ".", "[0, 1, 2]\n");
+  write(
+    root,
+    "model/src/time.goo",
+    &file.replace("pub fn iter", "fn iter"),
+  );
+  fails(root, &["check", "."], "method `iter` is private");
+}

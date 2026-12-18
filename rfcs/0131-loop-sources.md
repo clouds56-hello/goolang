@@ -1,6 +1,6 @@
 # RFC 0131 · User-defined loop sources
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Generic data](0004-generic-data.md), [Comprehensions](0023-comprehensions.md), [Receiver methods](0057-receiver-methods.md), [File modules](0082-file-modules.md), [Uniform calls](0083-uniform-calls.md)
 
@@ -68,3 +68,5 @@ Should generic signatures be able to require iteration without accepting an expl
 ## Decision and evidence
 
 The prototype matched the explicit dot call for all 1,918 newly accepted programs in a 135,754-program comparison. All 29,209 earlier successes retained their binary fingerprints. A lexical function named `iter` takes precedence over a callable field, as it does in a written dot call. A method still takes precedence over both.
+
+Keep one call and reuse the normal traversal of its result. The [delivery schedule](../examples/shifts.goo) shows how this keeps the meaning of a shift in one place. The [execution tests](../tests/conformance/iterable.rs) cover effects, default expressions, captures and generic arguments. The [package tests](../tests/cli/modules.rs) check import hints and dependency privacy. The [host fixture](../tests/fixtures/iterable.goo) tests early exit from a large range and closures retained after the loop.

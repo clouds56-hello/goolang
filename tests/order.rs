@@ -4161,3 +4161,53 @@ fn flatten_preserves_local_lookup_around_hidden_helpers_and_methods() {
     }
   }
 }
+
+#[test]
+fn implicit_and_explicit_iteration_agree_across_module_order() {
+  let build = |explicit: bool, local: bool| {
+    let suffix = if explicit { ".iter()" } else { "" };
+    let import = "use views::items as iter;";
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(read()); }}
+      #[test] fn rows() {{ assert(read() == [4, 5, 6]); }}
+      fn read() -> [i32] {{
+        let batch = data::Batch {{ rows: [4, 5] }};
+        let ids = data::Window {{ end: 1 }};
+        let result = [x for x in batch{suffix}] + [i + 6 for i in ids{suffix}];
+        {}
+        result
+      }}
+      {}
+      "#,
+      if local { import } else { "" },
+      if local { "" } else { import },
+    ));
+    pkg.sources.push(Source {
+      path: "data.goo".into(),
+      text: r#"
+        impl Window { fn iter(self) -> range { range(self.end) } }
+        struct Window { end: i32 }
+        fn iter(b: Batch<i32>) -> str { "hidden" }
+        struct Batch<T> { rows: [T] }
+      "#
+      .into(),
+    });
+    pkg.sources.push(Source {
+      path: "views.goo".into(),
+      text: "fn items<T>(batch: data::Batch<T>) -> [T] { batch.rows }".into(),
+    });
+    pkg
+  };
+  let reference = artifacts(&build(true, false), &["rows"]);
+  for explicit in [true, false] {
+    for local in [true, false] {
+      let mut pkg = build(explicit, local);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        let result = artifacts(&pkg, &["rows"]);
+        assert!(result == reference, "explicit {explicit}, local {local}");
+      }
+    }
+  }
+}

@@ -5308,3 +5308,34 @@ fn flatten_keeps_stored_closures_and_bounds_expansion_before_each_group() {
     );
   }
 }
+
+#[test]
+fn user_defined_sources_keep_ranges_compact_and_loop_captures_alive() {
+  let module = binary(include_str!("fixtures/iterable.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const base = e.goo_live()
+      assert.equal(e.first_after(3, 2), -1)
+      const bytes = e.memory.buffer.byteLength
+      assert.equal(e.first_after(2147483647, 2), 3)
+      assert.equal(e.memory.buffer.byteLength, bytes)
+      const p = e.handlers(10000, 4)
+      e.goo_collect()
+      const rows = Array.from(new Int32Array(e.memory.buffer, p, 10001))
+      assert.equal(rows[0], 10000)
+      for (let i = 0; i < 10000; i++) {
+        assert.equal(e.apply(rows[i + 1], i), i * 2 + 4)
+      }
+      e.goo_release(p)
+      e.goo_collect()
+      assert.equal(e.goo_live(), base)
+      "#,
+    );
+  }
+}

@@ -847,6 +847,32 @@ Conditions take `bool`. `if` expressions need compatible branch types. Without a
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
 
+### User-defined loop sources
+
+A type can decide what `for` should visit. Give it an `iter(self)` method that returns a list, range or other built-in iterable.
+
+```rust
+struct Shift { start: i32, end: i32 }
+
+impl Shift {
+  fn iter(self) -> range { self.start..self.end }
+}
+
+fn main() {
+  let day = Shift { start: 8, end: 12 };
+  let mut total = 0;
+  for hour in day { total += hour; }
+  println(total);
+  println([hour for hour in day if hour % 2 == 0]);
+}
+```
+
+This prints `38` and `[8, 10]`. Each loop evaluates its source once and calls `day.iter()` once. A range can stay compact even when the loop exits early. For an example with nested loops, see the [delivery schedule](../examples/shifts.goo).
+
+For a struct, enum or type parameter, the compiler uses the source's static type and the same rules as a [dot call](#uniform-calls). A method has priority. A function such as `fn iter(s: Shift) -> range { s.start..s.end }` can also supply the traversal when it is in scope. Import a helper from another module with `use hours::iter;`. A callback parameter named `iter` can supply the traversal in a generic function.
+
+Built-in iterables keep their ordinary behavior. The implicit call applies only to `for` statements and comprehensions, and its result must be directly iterable. To use a collection operation on the result, write the call explicitly, as in `day.iter().sum()`. See [RFC 0131](../rfcs/0131-loop-sources.md).
+
 ### Tuple rest patterns
 
 Use `..` to skip adjacent fields. Write `..name` to bind those fields as a tuple.

@@ -149,4 +149,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0128](0128-unzip.md) | Collecting tuple columns | Implemented |
 | [0129](0129-flatten.md) | Flattening one level of iterables | Implemented |
 | [0130](0130-literal-exits.md) | Type evidence across exits in literals | Implemented |
-| [0131](0131-loop-sources.md) | User-defined loop sources | Proposed |
+| [0131](0131-loop-sources.md) | User-defined loop sources | Implemented |

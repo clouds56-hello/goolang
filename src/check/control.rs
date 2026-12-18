@@ -160,7 +160,7 @@ impl Builder<'_, '_> {
         bind(b, traversal::Row::Item(value))
       })
     } else {
-      let rows = self.iteration_rows(&iteration.iter, None)?;
+      let rows = self.loop_source(&iteration.iter)?;
       self.for_rows(rows, bind)
     }
   }

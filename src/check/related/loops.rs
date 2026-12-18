@@ -294,6 +294,37 @@ impl Preview<'_, '_, '_> {
     }
   }
 
+  fn loop_item(&mut self, expr: &Expr, source: Ty, scope: &Scope<'_>) -> Option<Ty> {
+    use calls::IterationTarget;
+    // Opaque preview markers can represent several possible owners.
+    // A lexical function cannot rule out a method on one of them.
+    if opaque(&source) {
+      return None;
+    }
+    if !source.can_supply_iteration() {
+      return Self::row_type(source);
+    }
+    let name = expr.span.at("iter".to_owned());
+    let local = self.variable(&name, scope);
+    let target = self
+      .builder
+      .iteration_target(&source, &name, local.is_some())
+      .ok()??;
+    let seq = match target {
+      IterationTarget::Function(targets) => {
+        let inputs = calls::Arguments::new(Some(expr), &[], &[], Some(source));
+        self.target_result(&name, targets, inputs, scope)?
+      }
+      IterationTarget::Local => match local? {
+        Ty::Function(params, ret) if params.len() == 1 => *ret,
+        _ => return None,
+      },
+      IterationTarget::Field(_, Ty::Function(params, ret)) if params.is_empty() => *ret,
+      _ => return None,
+    };
+    Self::row_type(seq)
+  }
+
   fn add_iteration<'a>(&mut self, iteration: &'a Iteration, locals: &mut Option<Scope<'a>>) {
     let Some(names) = locals else { return };
     let ty = if iteration.end.is_some() {
@@ -301,7 +332,7 @@ impl Preview<'_, '_, '_> {
     } else {
       self
         .expr(&iteration.iter, Some(names))
-        .and_then(Self::row_type)
+        .and_then(|source| self.loop_item(&iteration.iter, source, names))
     };
     let bindings = self.visible_bindings(ty, &iteration.pattern, false);
     if let Some(bindings) = bindings {

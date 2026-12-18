@@ -890,3 +890,6 @@ mod tuple_arguments;
 mod tuple_truth;
 #[path = "conformance/unzip.rs"]
 mod unzip;
+
+#[path = "conformance/iterable.rs"]
+mod iterable;

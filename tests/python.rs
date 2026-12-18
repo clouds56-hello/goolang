@@ -3369,3 +3369,24 @@ for fn, args in ((m.adjacent, (2097154,)), (m.combine, (1, 2147483647))):
 "#,
   );
 }
+
+#[test]
+fn user_defined_sources_retain_loop_captures_and_allow_early_exit() {
+  check_import(
+    include_str!("fixtures/iterable.goo"),
+    r#"
+import gc
+
+xs = [4, 1, 7, 2]
+out = m.select(xs, 3)
+assert out == [4, 7] and xs == [4, 1, 7, 2]
+assert m.first_after(2147483647, 2) == 3
+assert m.first_after(3, 2) == -1
+handlers = m.handlers(10000, 4)
+gc.collect()
+assert len(handlers) == 10000
+for i, handler in enumerate(handlers):
+  assert m.apply(handler, i) == i * 2 + 4
+"#,
+  );
+}

@@ -1,0 +1,28 @@
+// Each delivery slot starts on the hour. The closing hour is excluded.
+struct Shift { desk: str, start: i32, end: i32 }
+
+impl Shift {
+  fn iter(self) -> range { self.start..self.end }
+}
+
+fn schedule(shifts: [Shift]) -> [str] {
+  [f"{shift.desk} at {hour}:00" for shift in shifts for hour in shift]
+}
+
+#[test]
+fn closing_time_is_excluded() {
+  let morning = Shift { desk: "A", start: 9, end: 11 };
+  assert(schedule([morning]) == ["A at 9:00", "A at 10:00"]);
+}
+
+#[test]
+fn closed_desks_have_no_slots() {
+  let closed = Shift { desk: "B", start: 12, end: 12 };
+  assert(schedule([closed]) == []);
+}
+
+fn main() {
+  let early = Shift { desk: "North", start: 9, end: 11 };
+  let late = Shift { desk: "South", start: 14, end: 15 };
+  for slot in schedule([early, late]) { println(slot); }
+}

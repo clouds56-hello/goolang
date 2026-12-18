@@ -21,6 +21,10 @@ pub(super) fn can_yield_rows(expr: &Expr) -> bool {
 }
 
 impl Ty {
+  pub(super) fn can_supply_iteration(&self) -> bool {
+    matches!(self, Ty::Struct(..) | Ty::Enum(..) | Ty::Param(_))
+  }
+
   pub(super) fn column_lists(&self) -> Option<Vec<Ty>> {
     let Ty::Tuple(fields) = self else { return None };
     (!fields.is_empty()).then(|| fields.iter().cloned().map(Ty::list).collect())

@@ -28,6 +28,9 @@ fn iteration(iter: &Iteration, found: Use<'_>) {
   visit(&iter.iter, found);
   if let Some((_, end)) = &iter.end {
     visit(end, found);
+  } else {
+    // A source can select an earlier callback parameter as its iterator.
+    found(&iter.iter.span.at("iter".to_owned()));
   }
 }
 

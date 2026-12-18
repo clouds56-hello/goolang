@@ -11,6 +11,7 @@ mod fallible;
 mod get;
 mod hex;
 mod integer_bytes;
+mod iteration;
 mod keyed_updates;
 mod ordering;
 mod outcomes;
@@ -33,6 +34,7 @@ pub(super) use spread::{SpreadField, field_name};
 pub(super) use uniform::Call;
 use uniform::{Lookup, Member, check_value_args};
 
+pub(super) use iteration::IterationTarget;
 pub(super) use keyed_updates::empty_braces;
 pub(super) use prelude::{PreludeArguments, PreludeTarget};
 pub(super) use references::Reference;

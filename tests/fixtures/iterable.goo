@@ -1,0 +1,35 @@
+struct Batch<T> { items: [T] }
+struct Hours { count: i32 }
+
+impl<T> Batch<T> {
+  fn iter(self) -> [T] { self.items }
+}
+
+impl Hours {
+  fn iter(self) -> range { range(self.count) }
+}
+
+pub fn select(xs: [i32], limit: i32) -> [i32] {
+  let batch = Batch { items: xs };
+  [x for x in batch if x >= limit]
+}
+
+pub fn first_after(count: i32, after: i32) -> i32 {
+  let hours = Hours { count };
+  for i in hours {
+    if i <= after { continue; }
+    return i;
+  }
+  -1
+}
+
+type Handler = (i32) => i32;
+
+pub fn handlers(count: i32, base: i32) -> [Handler] {
+  let hours = Hours { count };
+  [n => n + base + i for i in hours]
+}
+
+pub fn apply(f: Handler, n: i32) -> i32 {
+  f(n)
+}

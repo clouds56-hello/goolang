@@ -763,6 +763,7 @@ fn library_and_rfc_tests() {
     ("elevation.goo", 2),
     ("checkpoints.goo", 2),
     ("scoreboard.goo", 2),
+    ("shifts.goo", 2),
     ("parcels.goo", 2),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
@@ -825,6 +826,11 @@ fn library_and_rfc_tests() {
     &examples,
     "scoreboard.goo",
     "Ada trails by 2\nLin leads\nSam trails by 1\n",
+  );
+  both(
+    &examples,
+    "shifts.goo",
+    "North at 9:00\nNorth at 10:00\nSouth at 14:00\n",
   );
   both(&examples, "parcels.goo", "BX-8, BX-1, BX-6\n14 kg\n");
   both(&examples, "elevation.goo", "[5, 2, 1] 8\n");
@@ -889,6 +895,7 @@ fn readme_and_language_guide_examples() {
     "[(1, \"A\"), (3, \"C\"), (5, \"E\")]\n[\"B\", \"D\", \"F\"]\n[\"A\", \"B\"]\n",
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
+    "38\n[8, 10]\n",
     "Ada (3, 5, 2) 10 true\n3 2\n",
     "[0, 2] [3, 2] {\"tea\": 3, \"pear\": 3}\n",
     "goo gold!\n[\"east\", \"west\", \"south\"]\n",
