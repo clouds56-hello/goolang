@@ -155,3 +155,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0134](0134-contextual-callbacks.md) | Contextual callback parameters | Implemented, result inference extended by [0135](0135-callback-result-inference.md) |
 | [0135](0135-callback-result-inference.md) | Inferring results from contextual callbacks | Implemented, lambda inputs extended by [0136](0136-contextual-lambda-inputs.md) |
 | [0136](0136-contextual-lambda-inputs.md) | Inferring lambda inputs from contextual callbacks | Implemented |
+| [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Proposed |
