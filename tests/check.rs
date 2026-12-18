@@ -3481,11 +3481,15 @@ fn deeply_nested_expressions_stay_within_the_syntax_budget() {
     ("2.pow(", "1n", ", 3)", 62),
     ("int(", "1", ")", 62),
     ("append(", "[1]", ", 4)", 61),
+    ("extend(", "[1]", ", [1])", 61),
+    ("[].extend(", "[1]", ")", 61),
     ("replace(\"a\", \"a\", ", "\"x\"", ")", 62),
     ("match 3 { _ => ", "1", " }", 62),
     ("match 2 { v if let 1 = ", "1", " => v, _ => 0 }", 62),
     ("match 2 { v if let [1] = ", "[1]", " => [v], _ => [] }", 61),
     ("[1 for i in ", "[1]", "]", 61),
+    ("[1 for i in [1] if let [v] = ", "[1]", "]", 61),
+    ("[1 for i in [1] if ", "true", "].len() == 1", 15),
     ("loop { break match 3 { _ => ", "1", " }; }", 20),
     ("loop { break ", "42", "; }", 31),
   ] {
@@ -3500,6 +3504,26 @@ fn deeply_nested_expressions_stay_within_the_syntax_budget() {
     let err = Package::single(program(100)).check().unwrap_err();
     assert!(err.message.contains("nesting limit"), "{err:?}");
   }
+}
+
+#[test]
+fn deep_expressions_reach_innermost_overloads_and_pattern_errors() {
+  // Each empty receiver needs evidence from the inner argument.
+  let prefix = "list().extend(".repeat(61);
+  let suffix = ")".repeat(61);
+  check(&format!(
+    r#"
+    fn f() {{ let values = {prefix}load(1){suffix}; }}
+    multi fn load(n: i32) -> [i32] {{ [n] }}
+    multi fn load(s: str) -> [str] {{ [s] }}
+    "#
+  ));
+  let tests = "[1 for i in [1] if let true = ".repeat(61);
+  let close = "]".repeat(61);
+  assert_body_error(
+    &format!("let values = {tests}true{close};"),
+    "incompatible pattern for [i32]",
+  );
 }
 
 #[test]

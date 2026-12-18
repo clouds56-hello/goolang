@@ -1345,31 +1345,11 @@ impl<'s> Parser<'s> {
         ExprKind::Unary(op, Box::new(self.expr_bp(POWER_BP, ExprMode::value(free))?))
       }
       Token::Text("(") if free && self.lambda_ahead() => self.lambda_expression()?,
-      Token::Text("(") => {
-        self.pos += 1;
-        let mut fields = self.comma_list(")", Self::expr)?;
-        if fields.len() == 1 && self.tokens[self.pos - 2].value.text() != "," {
-          return Ok(fields.pop().unwrap());
-        }
-        ExprKind::Tuple(fields)
-      }
+      Token::Text("(") => return self.parenthesized(start),
       Token::Text("[") => self.list_expression()?,
       Token::Text("{") => self.nested(|p| p.braced(true))?,
-      Token::Text("loop") if free && self.loop_ahead() => {
-        ExprKind::Loop(LoopHead::Word(self.ident()?), self.block()?)
-      }
-      Token::Text(s) if s.starts_with('\'') => {
-        let label = self.loop_label()?.unwrap();
-        self.expect(":")?;
-        if !self.eat("loop") {
-          return Err(
-            self
-              .span()
-              .error("a label must introduce a loop, while or for"),
-          );
-        }
-        ExprKind::Loop(LoopHead::Label(label), self.block()?)
-      }
+      Token::Text("loop") if free && self.loop_ahead() => self.loop_expression()?,
+      Token::Text(s) if s.starts_with('\'') => self.loop_expression()?,
       Token::Text("...") => {
         return Err(
           start
@@ -1399,6 +1379,32 @@ impl<'s> Parser<'s> {
       _ => return Err(start.error("expected an expression")),
     };
     Ok(self.since(start).at(kind))
+  }
+
+  fn parenthesized(&mut self, start: Span) -> Result<Expr> {
+    self.pos += 1;
+    let mut fields = self.comma_list(")", Self::expr)?;
+    if fields.len() == 1 && self.tokens[self.pos - 2].value.text() != "," {
+      return Ok(fields.pop().unwrap());
+    }
+    Ok(self.since(start).at(ExprKind::Tuple(fields)))
+  }
+
+  fn loop_expression(&mut self) -> Result<ExprKind> {
+    let head = if let Some(label) = self.loop_label()? {
+      self.expect(":")?;
+      if !self.eat("loop") {
+        return Err(
+          self
+            .span()
+            .error("a label must introduce a loop, while or for"),
+        );
+      }
+      LoopHead::Label(label)
+    } else {
+      LoopHead::Word(self.ident()?)
+    };
+    Ok(ExprKind::Loop(head, self.block()?))
   }
 
   fn lambda_expression(&mut self) -> Result<ExprKind> {

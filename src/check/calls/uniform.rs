@@ -261,13 +261,7 @@ impl<'p> Builder<'p, '_> {
 
   pub(super) fn prelude(&mut self, call: &Call<'_>, hint: Hint<'_>) -> Result<Input> {
     let expected = hint.known();
-    let Call {
-      name,
-      prefix,
-      args,
-      span,
-      ..
-    } = *call;
+    let Call { name, span, .. } = *call;
     if primitives::ordering(&name.value) {
       return self.ordering_call(call, expected).map(Input::Value);
     }
@@ -310,6 +304,20 @@ impl<'p> Builder<'p, '_> {
     if matches!(name.value.as_str(), "contains" | "count" | "index") {
       return self.search_call(call, expected).map(Input::Value);
     }
+    self.prelude_value(call, hint).map(Input::Value)
+  }
+
+  // Keep the temporaries for receiver lookup off the recursive path
+  // through traversals, queries and collection updates.
+  fn prelude_value(&mut self, call: &Call<'_>, hint: Hint<'_>) -> Result<Value> {
+    let expected = hint.known();
+    let Call {
+      name,
+      prefix,
+      args,
+      span,
+      ..
+    } = *call;
     let array = !call.member && text::array_receiver(&name.value, hint.shape());
     if let Some((first, rest)) = call.split()
       && (prefix.is_some() || call.member || array)
@@ -321,15 +329,13 @@ impl<'p> Builder<'p, '_> {
         if !rest.is_empty() {
           return Err(span.error(format!("{} takes zero or one argument", name.value)));
         }
-        return self
-          .builtin_call(
-            &name.value,
-            std::slice::from_ref(first),
-            None,
-            expected,
-            span,
-          )
-          .map(Input::Value);
+        return self.builtin_call(
+          &name.value,
+          std::slice::from_ref(first),
+          None,
+          expected,
+          span,
+        );
       }
       let hint = if name.value == "range" {
         Some(&Ty::I32)
@@ -340,15 +346,11 @@ impl<'p> Builder<'p, '_> {
       };
       let input = self.expr(first, call.prelude_hint(hint))?;
       if let Some(result) = self.member_call(&input, call, expected)? {
-        return Ok(Input::Value(result));
+        return Ok(result);
       }
-      return self
-        .builtin_call(&name.value, rest, Some(input), expected, span)
-        .map(Input::Value);
+      return self.builtin_call(&name.value, rest, Some(input), expected, span);
     }
-    self
-      .builtin_call(&name.value, args, None, expected, span)
-      .map(Input::Value)
+    self.builtin_call(&name.value, args, None, expected, span)
   }
 
   // Built-ins can retain uncollected rows. Only ordinary values can

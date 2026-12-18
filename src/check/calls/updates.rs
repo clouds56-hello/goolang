@@ -8,16 +8,15 @@ use traversal::Rows;
 impl Builder<'_, '_> {
   pub(super) fn update_call(&mut self, call: &Call<'_>, expected: Option<&Ty>) -> Result<Value> {
     let Call { name, span, .. } = *call;
-    let replace = name.value == "with_byte";
-    let insert = name.value == "insert";
-    let remove = name.value == "remove";
-    let add = name.value == "add";
-    let count = if replace || insert { 3 } else { 2 };
+    let count = match name.value.as_str() {
+      "with_byte" | "insert" => 3,
+      _ => 2,
+    };
     let Some((first, rest)) = call.split() else {
       return Err(span.error(format!("expected {count} arguments, found 0")));
     };
     let resolved = if call.member {
-      let input = if add {
+      let input = if name.value == "add" {
         Input::Value(self.expr(first, None)?)
       } else {
         self.input(first, None)?
@@ -33,8 +32,25 @@ impl Builder<'_, '_> {
     };
     arity(span, 1 + rest.len(), count)?;
     if name.value == "extend" {
-      return self.extend_call(first, resolved, &rest[0], expected, span);
+      self.extend_call(first, resolved, &rest[0], expected, span)
+    } else {
+      self.update_item(call, first, rest, resolved, expected)
     }
+  }
+
+  fn update_item(
+    &mut self,
+    call: &Call<'_>,
+    first: &Expr,
+    rest: &[Expr],
+    resolved: Option<Input>,
+    expected: Option<&Ty>,
+  ) -> Result<Value> {
+    let Call { name, span, .. } = *call;
+    let replace = name.value == "with_byte";
+    let insert = name.value == "insert";
+    let remove = name.value == "remove";
+    let add = name.value == "add";
     // A bare pair of braces can construct a dictionary where the
     // operation requires one. Preview callback inputs before asking
     // the updated item to complete a genuinely missing component.

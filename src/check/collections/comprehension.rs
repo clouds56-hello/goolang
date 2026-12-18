@@ -37,6 +37,11 @@ impl Builder<'_, '_> {
       });
     }
 
+    self.emit_projection(output, expected, data)
+  }
+
+  // Only the innermost clause needs projection temporaries.
+  fn emit_projection(&mut self, output: &Projection, expected: Hint<'_>, data: Reg) -> Result<Ty> {
     let (ty, item) = match output {
       Projection::List(expr) => {
         let hint = match expected.known() {

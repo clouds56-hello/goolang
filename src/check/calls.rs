@@ -246,46 +246,12 @@ impl Builder<'_, '_> {
       positional: args,
       named: labels,
     } = site;
-    if let E::Variant(path, member) = &callee.value {
-      if let Some(builtin) = self.builtin_member(path, member, types)? {
-        if let Some((label, _)) = labels.first() {
-          return Err(
-            label
-              .span
-              .error("named arguments require a declared function"),
-          );
-        }
-        return self
-          .builtin_member_call(path, builtin, args, hint, span)
-          .map(Input::Value);
-      }
-      if let Some(targets) = self.associated_targets(path, member, types)? {
-        let inputs = Arguments::new(None, args, labels, None);
-        return self
-          .direct(member, targets, inputs, expected, span)
-          .map(Input::Value);
-      }
-      if !types.is_empty() {
-        return Err(
-          member
-            .span
-            .error("put enum type arguments before the variant name"),
-        );
-      }
-      if labels.is_empty() {
-        return self
-          .variant(path, member, args, expected, span)
-          .map(Input::Value);
-      }
-    }
     let (name, prefix) = match &callee.value {
       E::Var(name) => (name, None),
       E::Field(base, name) => (name, Some(base.as_ref())),
       _ => {
-        check_value_args(callee.span, types, labels)?;
-        let f = self.expr(callee, None)?;
         return self
-          .invoke(f, callee.span, None, args, span)
+          .qualified_or_value_call(site, hint, span)
           .map(Input::Value);
       }
     };
@@ -315,6 +281,52 @@ impl Builder<'_, '_> {
       return self.prelude(&call, hint);
     }
     self.uniform(&call, lookup, expected).map(Input::Value)
+  }
+
+  // Keep associated targets and function values off the stack while
+  // checking arguments to ordinary name and receiver calls.
+  fn qualified_or_value_call(
+    &mut self,
+    site: CallSite<'_>,
+    hint: Hint<'_>,
+    span: Span,
+  ) -> Result<Value> {
+    let CallSite {
+      callee,
+      types,
+      positional: args,
+      named: labels,
+    } = site;
+    let expected = hint.known();
+    if let ExprKind::Variant(path, member) = &callee.value {
+      if let Some(builtin) = self.builtin_member(path, member, types)? {
+        if let Some((label, _)) = labels.first() {
+          return Err(
+            label
+              .span
+              .error("named arguments require a declared function"),
+          );
+        }
+        return self.builtin_member_call(path, builtin, args, hint, span);
+      }
+      if let Some(targets) = self.associated_targets(path, member, types)? {
+        let inputs = Arguments::new(None, args, labels, None);
+        return self.direct(member, targets, inputs, expected, span);
+      }
+      if !types.is_empty() {
+        return Err(
+          member
+            .span
+            .error("put enum type arguments before the variant name"),
+        );
+      }
+      if labels.is_empty() {
+        return self.variant(path, member, args, expected, span);
+      }
+    }
+    check_value_args(callee.span, types, labels)?;
+    let f = self.expr(callee, None)?;
+    self.invoke(f, callee.span, None, args, span)
   }
 
   fn invoke(
