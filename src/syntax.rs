@@ -383,11 +383,14 @@ impl Arm {
 }
 
 #[derive(Clone, Debug)]
-pub struct ListPattern {
+pub struct SequencePattern {
   pub prefix: Vec<Pattern>,
   pub rest: Option<PatternRest>,
   pub suffix: Vec<Pattern>,
 }
+
+/// Existing name for the parts of a list pattern.
+pub type ListPattern = SequencePattern;
 
 #[derive(Clone, Debug)]
 pub struct RangePattern {
@@ -408,6 +411,8 @@ pub enum PatternKind {
   At(Ident, bool, Box<Pattern>),
   Range(Box<RangePattern>),
   Tuple(Vec<Pattern>),
+  /// A tuple with one rest between its prefix and suffix patterns.
+  TupleRest(Box<SequencePattern>),
   List(Box<ListPattern>),
   Struct {
     path: TypePath,

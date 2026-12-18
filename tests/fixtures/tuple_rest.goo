@@ -1,0 +1,34 @@
+type Ticket = (i32, [i32], bytearray, memoryview, (i32) => i32, str);
+type Contents = ([i32], bytearray, memoryview, (i32) => i32);
+
+pub fn ticket(n: i32, shift: i32) -> Ticket {
+  let data = b"BC".insert(0, n);
+  (n, [n, n + 1], data, data.memoryview()[1..], x => x + shift, "end")
+}
+
+pub fn contents(ticket: Ticket) -> Contents {
+  let (_, ..body, _) = ticket;
+  body
+}
+
+pub fn read(row: Contents) -> i32 {
+  let (xs, data, view, add) = row;
+  add(xs[0]) + data[0] + view[0]
+}
+
+pub fn whole(ticket: Ticket) -> Ticket {
+  let (..all) = ticket;
+  all
+}
+
+pub fn label(ticket: Ticket) -> (str,) {
+  let (_, _, _, _, _, ..end) = ticket;
+  end
+}
+
+pub fn choose(row: (i32, i32, i32, i32)) -> (i32, i32) {
+  match row {
+    (0, ..pair, _) | (_, 0, ..pair) => pair,
+    (..start, _, _) => start,
+  }
+}

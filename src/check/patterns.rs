@@ -48,6 +48,8 @@ enum Step {
   Item(u32),
   FromEnd(u32),
   Rest(u32, u32),
+  // Starting field and number of fields in a tuple binding.
+  TupleRest(u32, u32),
 }
 
 type Tests = Vec<Rc<Test>>;
@@ -155,34 +157,18 @@ fn refutable(pattern: &Pattern) -> Diagnostic {
   )
 }
 
+fn tuple_fields(subject: &Ty, span: Span) -> Result<&[Ty]> {
+  match subject {
+    Ty::Tuple(fields) => Ok(fields),
+    Ty::Unit => Ok(&[]),
+    other => Err(span.error(format!("expected a tuple, found {other}"))),
+  }
+}
+
 // Validate names before inference, including discarded positions that do
 // not produce local bindings. Ordinary pattern checking validates types.
 pub(super) fn lambda_bindings(params: &[(Pattern, Option<Type>)]) -> Result<()> {
-  fn collect<'a>(pat: &'a Pattern, names: &mut Vec<&'a Ident>) -> Result<()> {
-    use PatternKind as P;
-    let (name, mutable) = match &pat.value {
-      P::Bind(name, mutable) | P::At(name, mutable, _) => (name, *mutable),
-      P::Tuple(parts) => {
-        for part in parts {
-          collect(part, names)?;
-        }
-        return Ok(());
-      }
-      P::Struct { fields, .. } => {
-        for (_, field) in fields {
-          collect(field, names)?;
-        }
-        return Ok(());
-      }
-      P::List(parts) if Shape::of(parts).unconditional() => {
-        let Some((name, mutable)) = parts.rest.as_ref().and_then(|rest| rest.binding.as_ref())
-        else {
-          return Ok(());
-        };
-        (name, *mutable)
-      }
-      _ => return Err(refutable(pat)),
-    };
+  fn add<'a>(name: &'a Ident, mutable: bool, names: &mut Vec<&'a Ident>) -> Result<()> {
     if mutable {
       return Err(
         name
@@ -194,8 +180,39 @@ pub(super) fn lambda_bindings(params: &[(Pattern, Option<Type>)]) -> Result<()> 
     if name.value != "_" {
       names.push(name);
     }
-    if let P::At(_, _, inner) = &pat.value {
-      collect(inner, names)?;
+    Ok(())
+  }
+  fn collect<'a>(pat: &'a Pattern, names: &mut Vec<&'a Ident>) -> Result<()> {
+    use PatternKind as P;
+    match &pat.value {
+      P::Bind(name, mutable) => add(name, *mutable, names)?,
+      P::At(name, mutable, inner) => {
+        add(name, *mutable, names)?;
+        collect(inner, names)?;
+      }
+      P::Tuple(parts) => {
+        for part in parts {
+          collect(part, names)?;
+        }
+      }
+      P::Struct { fields, .. } => {
+        for (_, field) in fields {
+          collect(field, names)?;
+        }
+      }
+      P::List(parts) if !Shape::of(parts).unconditional() => return Err(refutable(pat)),
+      P::List(parts) | P::TupleRest(parts) => {
+        for field in &parts.prefix {
+          collect(field, names)?;
+        }
+        if let Some((name, mutable)) = parts.rest.as_ref().and_then(|r| r.binding.as_ref()) {
+          add(name, *mutable, names)?;
+        }
+        for field in &parts.suffix {
+          collect(field, names)?;
+        }
+      }
+      _ => return Err(refutable(pat)),
     }
     Ok(())
   }
@@ -290,17 +307,7 @@ impl Builder<'_, '_> {
         return Ok(());
       }
       P::Tuple(patterns) => {
-        let fields: &[Ty] = match subject {
-          Ty::Tuple(fields) => fields,
-          Ty::Unit => &[],
-          other => {
-            return Err(
-              pattern
-                .span
-                .error(format!("expected a tuple, found {other}")),
-            );
-          }
-        };
+        let fields = tuple_fields(subject, pattern.span)?;
         if fields.len() != patterns.len() {
           return Err(pattern.span.error(format!(
             "tuple has {} {}, pattern has {}",
@@ -311,6 +318,43 @@ impl Builder<'_, '_> {
         }
         for (i, (part, ty)) in patterns.iter().zip(fields).enumerate() {
           self.collect_pattern(plan, &child(path, i), ty, part)?;
+        }
+        return Ok(());
+      }
+      P::TupleRest(parts) => {
+        let fields = tuple_fields(subject, pattern.span)?;
+        let start = parts.prefix.len();
+        let required = start + parts.suffix.len();
+        if fields.len() < required {
+          return Err(pattern.span.error(format!(
+            "tuple has {} {}, pattern needs at least {required}",
+            fields.len(),
+            if fields.len() == 1 { "field" } else { "fields" },
+          )));
+        }
+        let end = fields.len() - parts.suffix.len();
+        for (i, field) in parts.prefix.iter().enumerate() {
+          self.collect_pattern(plan, &child(path, i), &fields[i], field)?;
+        }
+        if let Some((name, mutable)) = parts.rest.as_ref().and_then(|r| r.binding.as_ref())
+          && name.value != "_"
+        {
+          // A rest binds fixed fields. It adds no test and a whole
+          // tuple binding can reuse the input, including unit.
+          let path = if required == 0 {
+            path.to_vec()
+          } else {
+            extend(path, Step::TupleRest(start as u32, (end - start) as u32))
+          };
+          plan.locals.push(Local {
+            path,
+            name,
+            mutable: *mutable,
+            ty: Ty::tuple(fields[start..end].to_vec()),
+          });
+        }
+        for (i, field) in parts.suffix.iter().enumerate() {
+          self.collect_pattern(plan, &child(path, end + i), &fields[end + i], field)?;
         }
         return Ok(());
       }

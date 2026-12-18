@@ -2601,3 +2601,40 @@ fn tuple_repeat_resolves_count_names_in_lexical_scope() {
   );
   fails(root, &["check", "."], "integer literal or a named constant");
 }
+
+#[test]
+fn tuple_rest_bindings_preserve_module_scope_and_uniform_calls() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'rounds'");
+  write(
+    root,
+    "src/scoring.goo",
+    r#"
+    fn card() -> (str, i32, i32, bool) { ("Ada", 3, 7, true) }
+    fn total(pair: (i32, i32)) -> i32 { pair.sum() }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn main() {
+      let (name, ..marks, active) = scoring::card();
+      {
+        println(name, marks.points(), points(marks), active);
+        use scoring::total as points;
+      }
+      println(scoring::total(marks));
+    }
+    "#,
+  );
+  both(root, ".", "Ada 10 10 true\n10\n");
+  write(
+    root,
+    "src/main.goo",
+    "fn main() { let (_, ..marks, _) = scoring::card(); println(marks.total()); }",
+  );
+  fails(root, &["check", "."], "no method or function in scope");
+  fails(root, &["check", "."], "use scoring::total;");
+}

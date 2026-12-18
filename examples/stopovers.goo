@@ -1,0 +1,26 @@
+type Route = (str, str, str, str, i32);
+
+fn ticket(route: Route) -> str {
+  let (start, ..stops, finish, minutes) = route;
+  let via = " / ".join(stops);
+  let hours = minutes / 60;
+  let rest = minutes % 60;
+  f"{start} → {finish} via {via} ({hours}h {rest:02d}m)"
+}
+
+fn main() {
+  for route in [
+    ("York", "Leeds", "Preston", "Lancaster", 143),
+    ("Exeter", "Taunton", "Bristol", "Bath", 89),
+  ] {
+    println(ticket(route));
+  }
+}
+
+#[test]
+fn the_last_field_is_the_duration() {
+  let route = ("A", "B", "C", "D", 65);
+  let (.., minutes) = route;
+  assert(minutes == 65);
+  assert(ticket(route) == "A → D via B / C (1h 05m)");
+}

@@ -341,6 +341,18 @@ impl Builder {
         self.load(*r);
         self.asm.op(Call, 1);
       }
+      Op::TupleFields {
+        source,
+        start,
+        width,
+      } => {
+        self.load(*source);
+        self.global("$slice", true);
+        self.int(i64::from(*start));
+        self.int(i64::from(start + width));
+        self.asm.op(Call, 2);
+        self.asm.op(BinarySubscript, 0);
+      }
       Op::TupleRepeat { source, count, .. } => {
         self.load(*source);
         self.int(i64::from(*count));

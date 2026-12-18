@@ -111,6 +111,12 @@ pub enum Op {
     left_width: u32,
     right_width: u32,
   },
+  /// A nonempty, statically selected run of fields forming a new tuple.
+  TupleFields {
+    source: Reg,
+    start: u32,
+    width: u32,
+  },
   /// Repeat a packed tuple of a statically known width and count.
   TupleRepeat {
     source: Reg,

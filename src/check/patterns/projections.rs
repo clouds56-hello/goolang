@@ -53,7 +53,7 @@ impl Builder<'_, '_> {
           let end = self.position_from_end(rows.length, after);
           return Row::Item(self.collect_window(rows.clone(), start, end));
         }
-        Step::Field(_) => unreachable!("a traversal produces a list"),
+        Step::Field(_) | Step::TupleRest(..) => unreachable!("a traversal produces a list"),
       };
       self.read_row(rows.clone(), index)
     });
@@ -72,6 +72,18 @@ impl Builder<'_, '_> {
       row = &parts[*index as usize];
       path = tail;
     }
+    // Select the middle columns of a direct zip or enumerate row
+    // before packing. The discarded columns need no tuple allocation.
+    if let (Row::Tuple(_, parts, _), [Step::TupleRest(start, width)]) = (row, path) {
+      if *width == 0 {
+        return self.op(Op::Unit);
+      }
+      let regs = parts[*start as usize..(*start + *width) as usize]
+        .iter()
+        .map(|part| part.register(self))
+        .collect();
+      return self.op(Op::Pack(regs));
+    }
     let base = row.register(self);
     self.project_path(base, path, fields)
   }
@@ -80,6 +92,12 @@ impl Builder<'_, '_> {
     path.iter().fold(root, |base, &i| {
       *fields.entry((base, i)).or_insert_with(|| match i {
         Step::Field(index) => self.op(Op::Field(base, index)),
+        Step::TupleRest(_, 0) => self.op(Op::Unit),
+        Step::TupleRest(start, width) => self.op(Op::TupleFields {
+          source: base,
+          start,
+          width,
+        }),
         Step::Item(index) => {
           let position = self.op(Op::Int(index as i32));
           self.op(Op::Index(base, position))

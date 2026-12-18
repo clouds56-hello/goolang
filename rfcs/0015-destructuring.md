@@ -43,7 +43,7 @@ pear
 ## Rules
 
 - Accept a name, `_`, a tuple or a named struct pattern in `let` and `for` bindings. Patterns nest. Evaluate the initializer once, in the outer scope, before introducing names. A loop binds its pattern afresh for each item. Matching `counts.items()` destructures key-value pairs. Iterating `counts` itself continues to yield keys.
-- `(x)` groups a pattern. `(x,)` binds a one-element tuple. `()` matches unit. Other tuple arities must match exactly. A type annotation after a `let` pattern describes the entire initializer and supplies its ordinary literal context.
+- `(x)` groups a pattern. `(x,)` binds a one-element tuple. `()` matches unit. Tuple arities must match exactly unless a [rest pattern](0121-tuple-rest-patterns.md) accounts for the remaining fields. A type annotation after a `let` pattern describes the entire initializer and supplies its ordinary literal context.
 - A struct pattern names its struct or a matching alias. Field selection is independent of source order. Use shorthand `Row { key, .. }`, renaming `Row { key: label, .. }` or nested patterns. Cover every field or end with `..`. Reject duplicate or unknown fields and incompatible specializations. Resolve generic field types against the subject's type arguments.
 - Write `mut` immediately before the name to make an individual binding mutable. Reassigning it leaves the original value and other bindings unchanged. Reject duplicate names anywhere in one pattern. Repeated `_` is permitted. Outer names can be shadowed.
 - A match arm can use these bindings for its subject, in the payload of a matched variant, or on the selected side of a union type test. Check the variant or union tag before accessing any payload. Evaluate a guard with the new bindings in scope.

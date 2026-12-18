@@ -755,6 +755,7 @@ fn library_and_rfc_tests() {
     ("stops.goo", 2),
     ("swatches.goo", 1),
     ("rhythm.goo", 1),
+    ("stopovers.goo", 1),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -786,6 +787,11 @@ fn library_and_rfc_tests() {
     &examples,
     "rhythm.goo",
     "1 kick  90\n2 hat   40\n3 kick  90\n4 hat   40\n5 kick  90\n6 hat   40\n7 snare 85\n8 hat   60\n",
+  );
+  both(
+    &examples,
+    "stopovers.goo",
+    "York → Lancaster via Leeds / Preston (2h 23m)\nExeter → Bath via Taunton / Bristol (1h 29m)\n",
   );
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
@@ -842,6 +848,7 @@ fn readme_and_language_guide_examples() {
     "[(1, \"A\"), (3, \"C\"), (5, \"E\")]\n[\"B\", \"D\", \"F\"]\n[\"A\", \"B\"]\n",
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
+    "Ada (3, 5, 2) 10 true\n3 2\n",
     "[0, 2] [3, 2] {\"tea\": 3, \"pear\": 3}\n",
     "goo gold!\n[\"east\", \"west\", \"south\"]\n",
     "64 8\n",

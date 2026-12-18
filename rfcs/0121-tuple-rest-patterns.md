@@ -1,6 +1,6 @@
 # RFC 0121 · Tuple rest patterns
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Destructuring](0015-destructuring.md), [Nested matches](0016-nested-matches.md), [List patterns](0038-list-patterns.md), [Lambda patterns](0050-lambda-patterns.md), [Integer range patterns](0073-integer-range-patterns.md), [Tuple repetition](0120-tuple-repetition.md)
 
@@ -59,4 +59,6 @@ Argument unpacking and variadic functions require separate call and overload rul
 
 ## Decision and evidence
 
-The prototype preserves existing numeric bounds by inspecting the token after `..` in a tuple pattern. It maps suffix tests to ordinary absolute field positions. In 6,600 generated boolean matches this gave the same coverage and emitted binaries as writing all the omitted fields explicitly. Typed middle bindings can keep their field types without adding a runtime length test.
+Adopt a single optional rest with a statically typed tuple result. The [parser](../src/parser.rs) distinguishes a rest from a range by the token following `..`. The [checker](../src/check/patterns.rs) turns each suffix test into an ordinary field projection. The [execution suite](../tests/conformance/tuple_rest.rs) covers the guide, nested bindings, closures, guards and alternatives. The [stopover example](../examples/stopovers.goo) uses both named and discarded rests.
+
+In a prototype comparison, 6,600 generated boolean matches had the same coverage as the corresponding patterns with explicit wildcards. Complete matches produced 7,956 identical binaries. Across 14,256 previous pattern programs, all 6,895 successful builds and all 7,361 diagnostics stayed the same. On each of five hosts, 32,000 inputs across 317 field selections exercised the [shared fixture](../tests/fixtures/tuple_rest.goo), including retained lists, arrays, views and functions.

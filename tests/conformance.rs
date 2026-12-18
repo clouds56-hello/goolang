@@ -866,3 +866,6 @@ mod sequence_remove;
 
 #[path = "conformance/tuple_repeat.rs"]
 mod tuple_repeat;
+
+#[path = "conformance/tuple_rest.rs"]
+mod tuple_rest;

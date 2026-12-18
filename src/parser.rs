@@ -1706,61 +1706,102 @@ impl<'s> Parser<'s> {
     }
   }
 
-  fn list_pattern(&mut self) -> Result<PatternKind> {
-    self.expect("[")?;
-    let mut parts = ListPattern {
+  // Lists reserve an initial .. for their rest. In a tuple a numeric
+  // bound still starts a range, including the grouped pattern (..3).
+  fn starts_rest(&self, tuple: bool) -> bool {
+    if self.text() != ".." {
+      return false;
+    }
+    if !tuple {
+      return true;
+    }
+    let next = self.tokens[self.pos + 1].value.text();
+    matches!(next, "," | ")" | "mut" | "(" | "[" | "{") || valid_identifier(next)
+  }
+
+  fn pattern_rest(&mut self, end: &str) -> Result<PatternRest> {
+    let span = self.span();
+    self.pos += 1;
+    let binding = if self.text() == "," || self.text() == end {
+      None
+    } else {
+      let mutable = self.eat("mut");
+      let name = self.ident().map_err(|_| {
+        let error = self.span().error("expected a rest binding name after `..`");
+        if end == ")" {
+          error.help("Use `..fields` to bind the remaining fields or `..` to skip them.")
+        } else {
+          error.help("Use `..items` to bind the rest or `..` to discard it. Group a range element as `(..4)`.")
+        }
+      })?;
+      if end == ")" && self.text() == ":" {
+        return Err(
+          self
+            .span()
+            .error("a tuple rest takes its type from the remaining fields")
+            .help("Annotate the whole tuple after the closing `)`."),
+        );
+      }
+      Some((name, mutable))
+    };
+    Ok(PatternRest { span, binding })
+  }
+
+  fn sequence_pattern(&mut self) -> Result<Pattern> {
+    let start = self.span();
+    let tuple = self.text() == "(";
+    let end = if tuple { ")" } else { "]" };
+    self.pos += 1;
+    let mut parts = SequencePattern {
       prefix: Vec::new(),
       rest: None,
       suffix: Vec::new(),
     };
-    while !self.eat("]") {
-      let span = self.span();
-      if self.eat("..") {
+    while !self.eat(end) {
+      if self.starts_rest(tuple) {
         if let Some(previous) = &parts.rest {
+          let kind = if tuple { "tuple" } else { "list" };
           return Err(
-            span
-              .error("a list pattern can have only one `..`")
+            self
+              .span()
+              .error(format!("a {kind} pattern can have only one `..`"))
               .previous(previous.span),
           );
         }
-        let binding = if matches!(self.text(), "," | "]") {
-          None
-        } else {
-          let mutable = self.eat("mut");
-          let name = self.ident().map_err(|_| {
-            self
-              .span()
-              .error("expected a rest binding name after `..`")
-              .help("Use `..items` to bind the rest or `..` to discard it. Group a range element as `(..4)`.")
-          })?;
-          Some((name, mutable))
-        };
-        parts.rest = Some(PatternRest { span, binding });
+        parts.rest = Some(self.pattern_rest(end)?);
+      } else if tuple && self.text() == "mut" && self.tokens[self.pos + 1].value.text() == ".." {
+        return Err(
+          self
+            .span()
+            .error("put `mut` after the tuple rest marker")
+            .help("Use `..mut fields` for a mutable binding."),
+        );
       } else if parts.rest.is_some() {
         parts.suffix.push(self.pattern()?);
       } else {
         parts.prefix.push(self.pattern()?);
       }
-      if self.eat("]") {
+      if self.eat(end) {
         break;
       }
       self.expect(",")?;
     }
-    Ok(PatternKind::List(Box::new(parts)))
+    let kind = if !tuple {
+      PatternKind::List(Box::new(parts))
+    } else if parts.rest.is_some() {
+      PatternKind::TupleRest(Box::new(parts))
+    } else if parts.prefix.len() == 1 && self.tokens[self.pos - 2].value.text() != "," {
+      return Ok(parts.prefix.pop().unwrap());
+    } else {
+      PatternKind::Tuple(parts.prefix)
+    };
+    Ok(self.since(start).at(kind))
   }
 
   fn pattern_atom(&mut self) -> Result<Pattern> {
     let start = self.span();
     let kind = match self.token().clone() {
-      Token::Text("(") => {
-        self.pos += 1;
-        let mut fields = self.comma_list(")", Self::pattern)?;
-        if fields.len() == 1 && self.tokens[self.pos - 2].value.text() != "," {
-          return Ok(fields.pop().unwrap());
-        }
-        PatternKind::Tuple(fields)
-      }
-      Token::Text("[") => self.list_pattern()?,
+      Token::Text("(" | "[") => return self.sequence_pattern(),
       Token::Text("mut") => {
         self.pos += 1;
         if matches!(self.text(), "(" | "[") {

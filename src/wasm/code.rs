@@ -341,6 +341,23 @@ impl Codegen<'_> {
           .call_indirect(0, self.types.id(internal_arity(args.len()), true));
       }
       Op::Pack(fields) => self.pack(w, dest, None, fields),
+      Op::TupleFields {
+        source,
+        start,
+        width,
+      } => {
+        let bytes = *width as i32 * 4;
+        w.i32_const(bytes)
+          .call(self.layout.runtime["gc_object"])
+          .local_set(dest);
+        w.local_get(dest)
+          .local_get(*source)
+          .i32_const(*start as i32 * 4)
+          .i32_add()
+          .i32_const(bytes)
+          .memory_copy(0, 0)
+          .local_get(dest);
+      }
       Op::TupleRepeat {
         source,
         width,

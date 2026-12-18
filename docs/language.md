@@ -733,6 +733,30 @@ Conditions take `bool`. `if` expressions need compatible branch types. Without a
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
 
+### Tuple rest patterns
+
+Use `..` to skip adjacent fields. Write `..name` to bind those fields as a tuple.
+
+```rust
+fn main() {
+  let order = ("Ada", 3, 5, 2, true);
+  let (name, ..counts, paid) = order;
+  println(name, counts, counts.sum(), paid);
+  let (first, .., last) = counts;
+  println(first, last);
+}
+```
+
+This prints `Ada (3, 5, 2) 10 true` and `3 2`. The fields before and after `..counts` leave exactly three numbers in the middle. They all have type `i32`, so `counts.sum()` works. A rest can also hold a mixture of types.
+
+- Choose at most one rest. Place it first, last or between fields. The compiler checks that the tuple has enough fields. A pattern without a rest must account for every field.
+- Keep the comma for a one-field result. In `let (x, ..tail) = (1, "tea");`, `tail` is `("tea",)`. Read the string with `tail.0`. With no remaining fields the rest is unit. The pattern `(..all)` binds the whole tuple.
+- Use `..mut tail` when a local binding needs reassignment. Its type and width stay fixed. Lambda parameters are immutable. Put a type annotation after the complete tuple pattern.
+- In a conditional pattern the prefix and suffix can test values. For example, `(..0, ..tail)` matches a tuple whose first field is a negative integer. The first `..` starts an [integer range](#integer-range-patterns).
+- A [list rest](#list-patterns) yields a list and can depend on runtime length. A tuple rest has a fixed type, so a pattern such as `(first, .., last)` works in an ordinary `let` or loop when there are at least two fields.
+
+See the [stopover example](../examples/stopovers.goo) and [RFC 0121](../rfcs/0121-tuple-rest-patterns.md).
+
 ### Indexed updates
 
 A `let mut` local can hold a list, dictionary or byte array. Assign to one position to replace the local with an updated collection. A previous binding, view or closure still sees the original value.

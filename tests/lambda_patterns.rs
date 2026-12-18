@@ -108,6 +108,11 @@ fn rejected_patterns_keep_errors_at_the_relevant_input() {
       "_",
     ),
     (
+      "pairs.map(((x, ..mut tail)) => tail);",
+      "lambda parameters are immutable",
+      "tail",
+    ),
+    (
       "[[1]].map(([..mut vals]) => vals);",
       "lambda parameters are immutable",
       "vals",
@@ -159,6 +164,9 @@ fn duplicate_names_link_both_parameters_even_before_inference() {
     ("rows.map((Row { name: n, price: n }) => n);", "n"),
     ("let f = ((x, y): (i32, i32), y: i32) => x * y;", "y"),
     ("let f = ((p, [..p])) => p;", "p"),
+    ("pairs.map(((x, ..x)) => x);", "x"),
+    ("let f = ((..y, y)) => y;", "y"),
+    ("let f = ((_, ..a), a) => a;", "a"),
   ] {
     let pkg = example(body);
     let err = pkg.check().unwrap_err();

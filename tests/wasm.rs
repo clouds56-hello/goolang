@@ -4909,3 +4909,52 @@ fn tuple_repeat_traces_each_field_after_the_source_is_released() {
     );
   }
 }
+
+#[test]
+fn tuple_rest_keeps_the_captured_fields_alive_after_collection() {
+  let module = binary(include_str!("fixtures/tuple_rest.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const read = (p, n) => Array.from(words(p, n))
+      const input = e.goo_alloc(16)
+      const base = e.goo_live()
+      for (const n of [0, 1, 127, 255]) {
+        const ticket = e.ticket(n, 5)
+        const fields = read(ticket, 6)
+        const whole = e.whole(ticket)
+        assert.equal(whole, ticket)
+        e.goo_release(whole)
+        const body = e.contents(ticket)
+        const label = e.label(ticket)
+        assert.equal(new Set([ticket, body, label]).size, 3)
+        e.goo_release(ticket)
+        e.goo_collect()
+        assert.deepEqual(read(body, 4), fields.slice(1, 5))
+        assert.deepEqual(read(label, 1), fields.slice(5))
+        assert.equal(e.read(body), 2 * n + 5 + 66)
+        e.goo_release(body)
+        e.goo_release(label)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      for (const row of [[0, 0, 2, 3], [1, 0, 2, 3], [1, 1, 2, 3]]) {
+        words(input, 4).set(row)
+        const pair = e.choose(input)
+        words(input, 4).fill(0)
+        const start = row[0] === 0 ? 1 : row[1] === 0 ? 2 : 0
+        assert.deepEqual(read(pair, 2), row.slice(start, start + 2))
+        e.goo_release(pair)
+      }
+      e.goo_collect()
+      assert.equal(e.goo_live(), base)
+      "#,
+    );
+  }
+}

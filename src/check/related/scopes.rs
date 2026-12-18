@@ -100,11 +100,11 @@ impl Preview<'_, '_, '_> {
           self.shadow(item, names)?;
         }
       }
-      P::List(list) => {
-        if let Some((name, mutable)) = list.rest.as_ref().and_then(|r| r.binding.as_ref()) {
+      P::List(parts) | P::TupleRest(parts) => {
+        if let Some((name, mutable)) = parts.rest.as_ref().and_then(|r| r.binding.as_ref()) {
           bind(name, *mutable);
         }
-        for item in list.prefix.iter().chain(&list.suffix) {
+        for item in parts.prefix.iter().chain(&parts.suffix) {
           self.shadow(item, names)?;
         }
       }

@@ -139,4 +139,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0118](0118-keyed-updates.md) | Types for dictionary and set updates | Implemented |
 | [0119](0119-sequence-remove.md) | Removing a list item or byte | Implemented |
 | [0120](0120-tuple-repetition.md) | Repeating a tuple | Implemented |
-| [0121](0121-tuple-rest-patterns.md) | Tuple rest patterns | Proposed |
+| [0121](0121-tuple-rest-patterns.md) | Tuple rest patterns | Implemented |

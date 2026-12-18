@@ -3121,3 +3121,32 @@ for n in [0, 1, 127, 255]:
 "#,
   );
 }
+
+#[test]
+fn tuple_rest_returns_a_native_tuple_with_shared_fields() {
+  check_import(
+    include_str!("fixtures/tuple_rest.goo"),
+    r#"
+import gc
+
+for n in [0, 1, 127, 255]:
+  ticket = m.ticket(n, 5)
+  assert m.whole(ticket) is ticket
+  label = m.label(ticket)
+  body = m.contents(ticket)
+  assert type(body) is tuple and len(body) == 4
+  assert all(a is b for a, b in zip(body, ticket[1:-1]))
+  del ticket
+  gc.collect()
+  assert label == ("end",)
+  assert body[0] == [n, n + 1]
+  assert body[1] == bytearray([n, 66, 67])
+  assert body[2].obj is body[1] and bytes(body[2]) == b"BC"
+  assert m.read(body) == 2 * n + 5 + 66
+  body[2].release()
+assert m.choose((0, 0, 2, 3)) == (0, 2)
+assert m.choose((1, 0, 2, 3)) == (2, 3)
+assert m.choose((1, 1, 2, 3)) == (1, 1)
+"#,
+  );
+}

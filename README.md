@@ -80,6 +80,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Judges](examples/judges.goo) | `goo run examples/judges.goo` | Check five marks and total the middle three with [tuples as sequences](docs/language.md#tuples-as-sequences) |
 | [Swatches](examples/swatches.goo) | `goo run examples/swatches.goo` | [Add an alpha channel to an RGB tuple](docs/language.md#concatenating-tuples) and print hexadecimal colors |
 | [Rhythm](examples/rhythm.goo) | `goo run examples/rhythm.goo` | [Repeat a tuple](docs/language.md#repeating-a-tuple) of drum hits and add a two-step fill |
+| [Stopovers](examples/stopovers.goo) | `goo run examples/stopovers.goo` | [Unpack the middle of a tuple](docs/language.md#tuple-rest-patterns) to print the stops on a ticket |
 | [Grades](examples/grades.goo) | `goo run examples/grades.goo` | Classify scores and check the boundaries of each grade with [integer range patterns](docs/language.md#integer-range-patterns) |
 | [Route legs](examples/legs.goo) | `goo run examples/legs.goo` | Keep both endpoints of the longest walk with [whole-value bindings](docs/language.md#whole-value-bindings) |
 | [Race bibs](examples/bibs.goo) | `goo run examples/bibs.goo` | Assign a starting group by checking each runner’s bib number against a [bounded range](docs/language.md#bounded-ranges) |

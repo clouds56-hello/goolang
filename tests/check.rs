@@ -1313,6 +1313,12 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
     pub fn saved(xs: [i32], ys: str) -> [(i32, (i32, str))] {
       xs.zip(ys).enumerate()
     }
+    pub fn rest(xs: [i32], ys: str) -> [(i32, str)] {
+      [middle for (_, ..middle, _) in zip(xs, xs, ys, ys)]
+    }
+    pub fn discard(xs: [i32], ys: str) -> [str] {
+      [last for (.., last) in zip(xs, xs, ys, ys)]
+    }
     pub fn paired(xs: [i32], ys: str) -> [(i32, str)] {
       [pair for (_, pair) in xs.zip(ys).enumerate()]
     }
@@ -1326,6 +1332,8 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
     ("last", (0, 0)),
     ("kept", (1, 0)),
     ("saved", (1, 2)),
+    ("rest", (1, 1)),
+    ("discard", (1, 0)),
     ("paired", (1, 1)),
     ("whole", (1, 2)),
   ] {
@@ -7944,5 +7952,128 @@ fn tuple_repeat_keeps_one_source_and_an_immediate_count_in_the_ir() {
       Inst::Set(field, Op::Field(row, 5)),
       Inst::Return(result),
     ] if out == row && field == result
+  ));
+}
+
+#[test]
+fn tuple_rest_rejects_incompatible_shapes_bindings_and_coverage() {
+  for (body, expected) in [
+    (
+      "let (a, ..x, b) = (1,);",
+      "tuple has 1 field, pattern needs at least 2",
+    ),
+    (
+      "let (a, ..) = ();",
+      "tuple has 0 fields, pattern needs at least 1",
+    ),
+    ("let (..xs) = [1];", "expected a tuple, found [i32]"),
+    ("let (..x) = 1;", "expected a tuple, found i32"),
+    (
+      "let (a, ..r) = (1, 2); let b: i32 = r;",
+      "expected i32, found (i32,)",
+    ),
+    (
+      "let (a, ..r) = (1,); let b: (i32,) = r;",
+      "expected (i32,), found ()",
+    ),
+    (
+      "let (..r, b) = (1, 2); r = (4,);",
+      "cannot assign to immutable `r`",
+    ),
+    (
+      "let (..mut r, b) = (1, 2); r = (4, 5);",
+      "expected (i32,), found (i32, i32)",
+    ),
+    ("let (1, ..x) = (2, 3);", "this pattern can fail to match"),
+    ("if let (..x, y) = (1, 2) {}", "this pattern always matches"),
+    (
+      "match (true, 7) { (true, ..x) => x };",
+      "non-exhaustive match, missing `(false, _)`",
+    ),
+    (
+      "match (true, 7) { (true, ..) => 0, (true, 7) => 1, _ => 2 };",
+      "unreachable match arm",
+    ),
+    (
+      r#"match (true, 7, "q") { (true, ..p, _) | (false, _, ..p) => p };"#,
+      "binding `p` has type (str,), expected (i32,)",
+    ),
+    (
+      "match (true, 7) { (true, ..x) | (false, ..y) => 0 };",
+      "does not bind `x`",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(err.message.contains(expected), "{}", pkg.render(&err));
+  }
+}
+
+#[test]
+fn tuple_rest_reports_both_occurrences_of_a_repeated_marker_or_name() {
+  for (pat, token, message) in [
+    ("(_, ..a, ..b)", "..", "only one `..`"),
+    ("(.., x, ..)", "..", "only one `..`"),
+    ("(a, ..a)", "a", "duplicate pattern binding"),
+    ("(..z, z)", "z", "duplicate pattern binding"),
+    ("((..x), ..x)", "x", "duplicate pattern binding"),
+  ] {
+    let source = format!("fn main() {{ let {pat} = ((1, 2), 3, 4); }}");
+    let err = Package::single(&source).check().unwrap_err();
+    assert!(err.message.contains(message), "{err:?}");
+    let earlier = err.previous.unwrap();
+    assert!(earlier.start < err.span.start);
+    assert_eq!(&source[earlier.start..earlier.end], token);
+    assert_eq!(&source[err.span.start..err.span.end], token);
+  }
+}
+
+#[test]
+fn tuple_rest_diagnostics_suggest_where_to_place_names_and_types() {
+  for (pat, at, help) in [
+    ("(mut ..items, last)", "mut", "..mut fields"),
+    ("(..mut, last)", ",", "..fields"),
+    ("(a, ..(x, y))", "(", "..fields"),
+    ("(a, ..tail: (i32,))", ":", "whole tuple"),
+  ] {
+    let src = format!("fn main() {{ let {pat} = (1, 2); }}");
+    let err = Package::single(&src).check().unwrap_err();
+    assert_eq!(&src[err.span.start..err.span.end], at);
+    assert!(err.help.unwrap().contains(help));
+  }
+}
+
+#[test]
+fn tuple_rest_projects_only_a_named_nonempty_partial_result() {
+  use goolang::ir::{Inst, Op};
+  let program = check(
+    r#"
+    pub fn whole(p: (int, str)) -> (int, str) { let (..all) = p; all }
+    pub fn middle(p: (i32, int, str, i32)) -> (int, str) { let (_, ..r, _) = p; r }
+    pub fn empty(p: (i32, int)) { let (_, ..r, _) = p; r }
+    pub fn skip(p: (i32, int, str)) -> str { let (.., s) = p; s }
+    "#,
+  );
+  let body = |name| {
+    program
+      .functions
+      .iter()
+      .find(|f| f.name == name)
+      .unwrap()
+      .body
+      .as_slice()
+  };
+  assert!(matches!(body("whole"), [Inst::Return(1)]));
+  assert!(matches!(
+    body("middle"),
+    [Inst::Set(out, Op::TupleFields {source: 1, start: 1, width: 2}), Inst::Return(value)] if out == value
+  ));
+  assert!(matches!(
+    body("empty"),
+    [Inst::Set(_, Op::Unit), Inst::Return(_)]
+  ));
+  assert!(matches!(
+    body("skip"),
+    [Inst::Set(_, Op::Field(1, 2)), Inst::Return(_)]
   ));
 }

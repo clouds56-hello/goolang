@@ -3555,3 +3555,71 @@ fn tuple_product_spelling_and_module_order_preserve_all_artifacts() {
     }
   }
 }
+
+#[test]
+fn tuple_rest_spelling_and_module_order_preserve_all_artifacts() {
+  let build = |dot: bool, short: bool, extra: bool| {
+    let part = if dot { "7.part()" } else { "part(7)" };
+    let skip = if short {
+      "(name, .., active)"
+    } else {
+      "(name, _, _, _, active)"
+    };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn unpacked() {{
+        assert(build() == ("id", 7n, 0, "go", true));
+      }}
+      fn build() -> (str, int, i32, str, bool) {{
+        let row = {part};
+        let (_, ..body, _) = row;
+        let {skip} = row;
+        (name, body.0, body.1.len(), body.2.decode(), active)
+      }}
+      use parts::part;
+      "#
+    ));
+    package.sources.push(Source {
+      path: "parts.goo".into(),
+      text: r#"
+        multi fn part(n: i32) -> Row { ("id", int(n), [], b"go", true) }
+        multi fn part(text: str) -> (str, i32) { (text, text.len()) }
+        type Row = (str, int, [int], bytearray, bool);
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn part(n: i32) -> bool { false }
+          struct Point { part: (int) => str }
+          type Row = (str, bool);
+          struct Spare {}
+          impl Spare {
+            fn part(self) -> str { "unused" }
+            fn len(self) -> i32 { 9 }
+          }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["unpacked"]);
+  for dot in [false, true] {
+    for short in [false, true] {
+      let mut pkg = build(dot, short, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["unpacked"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, short {short}"
+          );
+        }
+      }
+    }
+  }
+}
