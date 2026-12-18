@@ -33,7 +33,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0012](0012-scalar-expansion.md) | Limits for scalar expansion | Implemented |
 | [0013](0013-collection-display.md) | Displaying built-in collections | Implemented |
 | [0014](0014-contextual-byte-literals.md) | Contextual byte literals | Implemented |
-| [0015](0015-destructuring.md) | Destructuring bindings | Implemented |
+| [0015](0015-destructuring.md) | Destructuring bindings | Implemented, extended by [0138](0138-exhaustive-bindings.md) |
 | [0016](0016-nested-matches.md) | Nested match patterns | Implemented |
 | [0017](0017-conditional-bindings.md) | Conditional bindings | Implemented |
 | [0018](0018-generic-aliases.md) | Generic type aliases | Implemented |
@@ -45,7 +45,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0024](0024-value-equality.md) | Structural equality | Implemented |
 | [0025](0025-data-display.md) | Displaying records and enum values | Implemented |
 | [0026](0026-let-else.md) | Early exits from pattern bindings | Implemented |
-| [0027](0027-pattern-alternatives.md) | Pattern alternatives | Implemented |
+| [0027](0027-pattern-alternatives.md) | Pattern alternatives | Implemented, extended by [0138](0138-exhaustive-bindings.md) |
 | [0028](0028-union-context.md) | Context from a union member | Implemented |
 | [0029](0029-related-literals.md) | Inferring related data literals | Implemented |
 | [0030](0030-enumerate-zip.md) | Enumerating and combining iterables | Implemented |
@@ -68,7 +68,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0047](0047-record-updates.md) | Record updates | Implemented |
 | [0048](0048-list-operators.md) | List concatenation and repetition | Implemented |
 | [0049](0049-result-context.md) | Inferring type arguments from a call's result | Implemented |
-| [0050](0050-lambda-patterns.md) | Destructuring lambda parameters | Implemented |
+| [0050](0050-lambda-patterns.md) | Destructuring lambda parameters | Implemented, extended by [0138](0138-exhaustive-bindings.md) |
 | [0051](0051-splitting.md) | Splitting lines and extracting fields | Implemented |
 | [0052](0052-search-bounds.md) | Search bounds and replacement counts | Implemented |
 | [0053](0053-search-patterns.md) | Octet searches and affix tuples | Implemented |
@@ -150,10 +150,10 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0129](0129-flatten.md) | Flattening one level of iterables | Implemented |
 | [0130](0130-literal-exits.md) | Type evidence across exits in literals | Implemented |
 | [0131](0131-loop-sources.md) | User-defined loop sources | Implemented |
-| [0132](0132-parameter-patterns.md) | Patterns in function parameters | Implemented |
+| [0132](0132-parameter-patterns.md) | Patterns in function parameters | Implemented, extended by [0138](0138-exhaustive-bindings.md) |
 | [0133](0133-lambda-results.md) | Declared lambda results | Implemented |
 | [0134](0134-contextual-callbacks.md) | Contextual callback parameters | Implemented, result inference extended by [0135](0135-callback-result-inference.md) |
 | [0135](0135-callback-result-inference.md) | Inferring results from contextual callbacks | Implemented, lambda inputs extended by [0136](0136-contextual-lambda-inputs.md) |
 | [0136](0136-contextual-lambda-inputs.md) | Inferring lambda inputs from contextual callbacks | Implemented |
 | [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented |
-| [0138](0138-exhaustive-bindings.md) | Exhaustive binding patterns | Proposed |
+| [0138](0138-exhaustive-bindings.md) | Exhaustive binding patterns | Implemented |

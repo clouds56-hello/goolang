@@ -21,6 +21,7 @@ fn every_subset_of_boolean_pair_patterns_agrees_with_enumeration() {
   for subset in 0..1 << patterns.len() {
     let mut covered = 0u8;
     let mut redundant = None;
+    let mut alternatives = Vec::new();
     let mut source = String::from("fn f(pair: (bool, bool)) { match pair { ");
     for (i, (pattern, accepts)) in patterns.iter().enumerate() {
       if subset & (1 << i) == 0 {
@@ -30,9 +31,22 @@ fn every_subset_of_boolean_pair_patterns_agrees_with_enumeration() {
         redundant = Some(source.len());
       }
       covered |= accepts;
+      alternatives.push(pattern.as_str());
       source.push_str(&format!("{pattern} => (), "));
     }
     source.push_str("} }");
+    if !alternatives.is_empty() {
+      let binding = format!(
+        "fn f(pair: (bool, bool)) {{ let {} = pair; }}",
+        alternatives.join(" | ")
+      );
+      let succeeds = Package::single(&binding).check().is_ok();
+      assert_eq!(
+        succeeds,
+        covered == 0b1111 && redundant.is_none(),
+        "{binding}"
+      );
+    }
     let pkg = Package::single(source.clone());
     let result = pkg.check();
     if let Some(offset) = redundant {
@@ -746,5 +760,181 @@ fn whole_bindings_share_traversal_tuples_and_input_evaluation() {
     tally(&function.body, &mut calls, &mut tuples);
     assert_eq!(calls, 1, "{name}");
     assert_eq!(tuples, 2, "{name}");
+  }
+}
+
+#[test]
+fn unconditional_patterns_reject_gaps_and_inconsistent_bindings_at_the_source() {
+  for (src, expected, at) in [
+    (
+      "enum Id { V(i32) } fn f(Id::V(1): Id) {}",
+      "this pattern can fail",
+      "1",
+    ),
+    (
+      "enum Id { V(i32) } fn f(Id::V(a, b): Id) {}",
+      "expected 1 binding",
+      "Id::V(a, b)",
+    ),
+    (
+      "enum Id { V(i32) } fn f(Id::Missing(n): Id) {}",
+      "no variant",
+      "Missing",
+    ),
+    (
+      "enum Id { V(i32) } fn f(Id::V(n): i32) {}",
+      "expected i32",
+      "Id",
+    ),
+    (
+      "fn f(Result::Ok(n) | Result::Err(n): Result<str, i32>) {}",
+      "expected str",
+      "n",
+    ),
+    (
+      "fn f(Result::Ok(n) | Result::Err(_): Result<str, i32>) {}",
+      "does not bind",
+      "Result::Err(_)",
+    ),
+    (
+      "fn f(Result::Ok(n) | Result::Err(mut n): Result<i32, i32>) {}",
+      "parameters are immutable",
+      "n",
+    ),
+    (
+      "fn f((true, _) | (false, mut _): (bool, i32)) {}",
+      "parameters are immutable",
+      "_",
+    ),
+    (
+      "fn f() { let g = ((true, _) | (false, mut _): (bool, i32)) => 0; }",
+      "lambda parameters are immutable",
+      "_",
+    ),
+    (
+      "fn f() { let g = ([] | [..mut _, _]: [i32]) => 0; }",
+      "lambda parameters are immutable",
+      "_",
+    ),
+    (
+      "fn f((true, x) | (false, x): (bool, i32), x: i32) {}",
+      "duplicate parameter",
+      "x",
+    ),
+    (
+      "fn f(v: (bool, i32)) { let (true, n) | (false, mut n) = v; }",
+      "same mutability",
+      "n",
+    ),
+    (
+      "fn f(v: bool) { let true | true = v; }",
+      "unreachable pattern alternative",
+      "true",
+    ),
+    (
+      "fn f(v: i32) { let x @ ..0 | x @ 1.. = v; }",
+      "pattern can fail",
+      "x @ ..0 | x @ 1..",
+    ),
+    (
+      "fn f(v: int) { let x @ ..=2147483647 = v; }",
+      "pattern can fail",
+      "..=2147483647",
+    ),
+    (
+      "fn f(v: None | i32) { let None = v; }",
+      "pattern can fail",
+      "None",
+    ),
+    (
+      "fn f(v: Result<i32, i32>) { let Result::Ok(x) | Result::Err(x) = v else { return; }; }",
+      "always matches",
+      "Result::Ok(x) | Result::Err(x)",
+    ),
+    (
+      "fn f(v: [i32]) { let [] | [_, _] = v; }",
+      "pattern can fail",
+      "[] | [_, _]",
+    ),
+    (
+      "fn f(v: Option<i32>) { let Option::Some(n) = v; }",
+      "pattern can fail",
+      "Option::Some(n)",
+    ),
+    (
+      "fn f(v: (i32, i32)) { let (n, n) | (n, _) = v; }",
+      "duplicate pattern binding",
+      "n",
+    ),
+    (
+      "fn f(v: i32) { let n @ 0 | n @ 2 = v; }",
+      "pattern can fail",
+      "n @ 0 | n @ 2",
+    ),
+    (
+      "enum Tag { A(i32), B(str, i32) } fn use_tag(t @ (Tag::A(x) | Tag::B(_, x)): Tag) {} fn main() { use_tag(x: Tag::A(2)); }",
+      "unknown argument",
+      "x",
+    ),
+  ] {
+    let pkg = Package::single(src);
+    let error = pkg.check().unwrap_err();
+    assert!(
+      error.message.contains(expected),
+      "{src}\n{}",
+      pkg.render(&error)
+    );
+    assert_eq!(&src[error.span.start..error.span.end], at, "{src}");
+  }
+}
+
+#[test]
+fn a_shared_projection_needs_no_tag_test_or_extra_copy_of_the_body() {
+  use goolang::ir::{Inst, Op};
+
+  let pkg = Package::single(
+    "
+    enum Id { Code(i32) }
+
+    pub fn unwrap(Id::Code(value): Id) -> i32 { value }
+    pub fn payload(Result::Ok(x) | Result::Err(x): Result<i32, i32>) -> i32 { x }
+    pub fn branch(v: (i32, i32)) -> i32 {
+      let (0 | 1, n) | (n, _) = v;
+      n
+    }
+    ",
+  );
+  let p = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+  let body = |name: &str| &p.functions.iter().find(|f| f.name == name).unwrap().body;
+  for name in ["unwrap", "payload"] {
+    assert!(
+      matches!(
+        body(name).as_slice(),
+        [Inst::Set(reg, Op::Field(1, 1)), Inst::Return(out)] if reg == out
+      ),
+      "{name}: {:?}",
+      body(name)
+    );
+  }
+  assert!(body("branch").iter().any(|i| matches!(i, Inst::If(..))));
+}
+
+#[test]
+fn unconditional_bindings_observe_coverage_limits_in_every_position() {
+  let fields = vec!["true | false"; 13].join(", ");
+  let ty = vec!["bool"; 13].join(", ");
+  for src in [
+    format!("fn f(v: ({ty})) {{ let ({fields}) = v; }}"),
+    format!("fn f(({fields}): ({ty})) {{}}"),
+    format!("fn f(xs: [({ty})]) {{ for ({fields}) in xs {{}} }}"),
+    format!("fn f(xs: [({ty})]) {{ let ys = [1 for ({fields}) in xs]; }}"),
+    format!("fn f(xs: [({ty})]) {{ xs.map((({fields})) => 1); }}"),
+  ] {
+    let error = Package::single(src).check().unwrap_err();
+    assert_eq!(
+      error.message,
+      "pattern alternative expansion limit exceeded"
+    );
+    assert!(error.help.is_some());
   }
 }

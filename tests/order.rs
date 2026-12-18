@@ -4495,3 +4495,50 @@ fn partial_arguments_erase_to_the_same_calls_after_reordering_modules() {
     assert!(artifacts(&pkg, &["check"]) == expected);
   }
 }
+
+#[test]
+fn exhaustive_bindings_resolve_aliases_and_defaults_before_their_uses() {
+  let mut pkg = Package::single(
+    r#"
+    fn main() { println(sum()); }
+    #[test] fn prices() { assert(sum() == 11); }
+    fn sum() -> i32 {
+      let Batch::Rows(items) = Batch::Rows([Unit::Cash(4), Unit::Card("A", 7)]);
+      let take = (Unit::Cash(x) | Unit::Card(_, x): Unit<i32>) => x;
+      use api::{Batch, Payment as Unit};
+      cost(row: items[0]) + take(items[1])
+    }
+    use ops::price as cost;
+  "#,
+  );
+  for (name, text) in [
+    (
+      "ops",
+      "
+      fn price<T>(row @ (Charge::Cash(n) | Charge::Card(_, n)): Charge<T>, value: T = n) -> T {
+        value
+      }
+      use api::Payment as Charge;
+    ",
+    ),
+    ("api", "pub use model::{Batch, Pay as Payment};"),
+    (
+      "model",
+      "
+      pub type Pay<T> = Event<T>;
+      pub enum Batch<T> { Rows([Pay<T>]) }
+      pub enum Event<T> { Cash(T), Card(str, T) }
+    ",
+    ),
+  ] {
+    pkg.sources.push(Source {
+      path: format!("{name}.goo").into(),
+      text: text.into(),
+    });
+  }
+  let expected = artifacts(&pkg, &["prices"]);
+  for _ in 0..pkg.sources.len() {
+    pkg.sources.rotate_left(1);
+    assert!(artifacts(&pkg, &["prices"]) == expected);
+  }
+}

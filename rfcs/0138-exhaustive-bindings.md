@@ -1,6 +1,6 @@
 # RFC 0138 · Exhaustive binding patterns
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Destructuring](0015-destructuring.md), [Nested patterns](0016-nested-matches.md), [Alternatives](0027-pattern-alternatives.md), [Lambda parameters](0050-lambda-patterns.md), [Integer ranges](0073-integer-range-patterns.md), [Declared parameters](0132-parameter-patterns.md)
 
@@ -61,5 +61,7 @@ Compare all binding sites with conditional bindings and one-arm matches. Check o
 A parameter pattern could have a separate argument label in future. This proposal retains `name @ pattern` for callers that need a label.
 
 ## Decision and evidence
+
+Accepted. Ordinary and conditional bindings now agree about whether a pattern can fail. The [execution tests](../tests/conformance/exhaustive_bindings.rs) cover each binding site, and [coverage tests](../tests/patterns.rs) compare every nonempty subset of the nine boolean pair patterns with all four possible inputs.
 
 Of 3,936 generated pattern and subject combinations, 2,198 covered their input. The prototype agreed with conditional checks and one-arm matches in all seven binding contexts. A test with `(0 | 1, n) | (n, _)` showed why a nested test must survive when it chooses the field. The revised prototype returns `7` for `(7, 5)` on both targets.

@@ -4,10 +4,9 @@ enum Position { Found(i32), Insert(i32) }
 fn main() {
   let ids = [12, 19, 31, 48];
   for id in [19, 22, 50] {
-    match locate(ids, id) {
-      Position::Found(i) => println(f"{id} at index {i}"),
-      Position::Insert(i) => println(f"insert {id} at index {i}"),
-    }
+    let position @ (Position::Found(i) | Position::Insert(i)) = locate(ids, id);
+    let prefix = if let Position::Insert(_) = position { "insert " } else { "" };
+    println(f"{prefix}{id} at index {i}");
   }
 }
 

@@ -1,6 +1,6 @@
 # RFC 0050 · Destructuring lambda parameters
 
-**Status** Implemented
+**Status** Implemented, extended by [0138](0138-exhaustive-bindings.md)
 **Opened** 2026-12-17
 **Related work** [Destructuring bindings](0015-destructuring.md), [traversal rows](0030-enumerate-zip.md), [list patterns](0038-list-patterns.md), [callback type context](0046-callback-context.md), [generic results](0049-result-context.md)
 

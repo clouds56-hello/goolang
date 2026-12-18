@@ -75,7 +75,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Hello](examples/hello.goo) | `goo run examples/hello.goo` | A single source file |
 | [Patterns](examples/patterns.goo) | `goo run examples/patterns.goo` | Read events until a marker and skip missing measurements |
 | [Routes](examples/routes.goo) | `goo run examples/routes.goo` | Match path segments and capture the folders between a prefix and file name |
-| [Locate](examples/locate.goo) | `goo run examples/locate.goo` | Use a [loop expression](docs/language.md#loop-expressions) to find an ID or its insertion point in a sorted list |
+| [Locate](examples/locate.goo) | `goo run examples/locate.goo` | Use a [loop expression](docs/language.md#loop-expressions) to search a sorted list and [bind the index](docs/language.md#exhaustive-bindings) for either outcome |
 | [Lap times](examples/laps.goo) | `goo run examples/laps.goo` | [Round elapsed seconds](docs/primitives.md#rounding) before splitting a time into minutes and seconds |
 | [Judges](examples/judges.goo) | `goo run examples/judges.goo` | Check five marks and total the middle three with [tuples as sequences](docs/language.md#tuples-as-sequences) |
 | [Swatches](examples/swatches.goo) | `goo run examples/swatches.goo` | [Add an alpha channel to an RGB tuple](docs/language.md#concatenating-tuples) and print hexadecimal colors |

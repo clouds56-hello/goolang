@@ -16,73 +16,113 @@ pub(crate) fn refutable(pattern: &Pattern) -> Diagnostic {
 }
 
 impl Parameters {
-  pub(crate) fn bindings<T>(self, params: &[(Pattern, T)]) -> Result<Vec<(usize, &Ident)>> {
+  pub(crate) fn bindings<'a, T>(
+    self,
+    env: &Environment<'_>,
+    params: &'a [(Pattern, T)],
+  ) -> Result<Vec<(usize, &'a Ident)>> {
     let kind = match self {
       Self::Function => "parameter",
       Self::Lambda => "lambda parameter",
     };
-    let mut names = Vec::with_capacity(params.len());
+    let mut bindings = ParameterNames {
+      env,
+      kind,
+      slot: 0,
+      names: Vec::with_capacity(params.len()),
+    };
     for (slot, (pattern, _)) in params.iter().enumerate() {
-      collect(pattern, &mut |name, mutable| {
-        if mutable {
-          return Err(
-            name
-              .span
-              .error(format!("{kind}s are immutable"))
-              .help("Use `let mut` in the body to make a mutable local."),
-          );
-        }
-        if name.value != "_" {
-          names.push((slot, name));
-        }
-        Ok(())
-      })?;
+      bindings.slot = slot;
+      bindings.collect(pattern, false)?;
     }
-    unique(names.iter().map(|&(_, name)| name), kind)?;
-    Ok(names)
+    unique(bindings.names.iter().map(|&(_, name)| name), kind)?;
+    Ok(bindings.names)
   }
 }
 
-fn collect<'a>(
-  pattern: &'a Pattern,
-  add: &mut impl FnMut(&'a Ident, bool) -> Result<()>,
-) -> Result<()> {
-  use PatternKind as P;
-  match &pattern.value {
-    P::Bind(name, mutable) => add(name, *mutable)?,
-    P::At(name, mutable, inner) => {
-      add(name, *mutable)?;
-      collect(inner, add)?;
+struct ParameterNames<'a, 'e> {
+  env: &'e Environment<'e>,
+  kind: &'static str,
+  slot: usize,
+  names: Vec<(usize, &'a Ident)>,
+}
+
+impl<'a> ParameterNames<'a, '_> {
+  fn add(&mut self, name: &'a Ident, mutable: bool) -> Result<()> {
+    if mutable {
+      return Err(
+        name
+          .span
+          .error(format!("{}s are immutable", self.kind))
+          .help("Use `let mut` in the body to make a mutable local."),
+      );
     }
-    P::Tuple(parts) => {
-      for part in parts {
-        collect(part, add)?;
-      }
+    if name.value != "_" {
+      self.names.push((self.slot, name));
     }
-    P::Struct { fields, .. } => {
-      for (_, field) in fields {
-        collect(field, add)?;
-      }
-    }
-    P::List(parts)
-      if parts.rest.is_none() || !parts.prefix.is_empty() || !parts.suffix.is_empty() =>
-    {
-      return Err(refutable(pattern));
-    }
-    P::List(parts) | P::TupleRest(parts) => {
-      for field in &parts.prefix {
-        collect(field, add)?;
-      }
-      if let Some((name, mutable)) = parts.rest.as_ref().and_then(|r| r.binding.as_ref()) {
-        add(name, *mutable)?;
-      }
-      for field in &parts.suffix {
-        collect(field, add)?;
-      }
-    }
-    _ => return Err(refutable(pattern)),
+    Ok(())
   }
-  Ok(())
+
+  fn collect(&mut self, pattern: &'a Pattern, alternative: bool) -> Result<()> {
+    use PatternKind as P;
+    match &pattern.value {
+      P::Bind(name, mutable) => self.add(name, *mutable)?,
+      P::At(name, mutable, inner) => {
+        self.add(name, *mutable)?;
+        self.collect(inner, alternative)?;
+      }
+      P::Variant(path, _, _)
+        if !alternative
+          && let Some(Ty::Enum(key, _)) = self.env.lookup_type(&path.name)
+          && self.env.enums[key.as_str()].len() != 1 =>
+      {
+        return Err(refutable(pattern));
+      }
+      P::Tuple(parts) | P::Variant(_, _, parts) => {
+        for part in parts {
+          self.collect(part, alternative)?;
+        }
+      }
+      // The type checker verifies that all alternatives introduce the
+      // same bindings. Count them once for labels and later defaults.
+      P::Or(choices) => {
+        self.collect(&choices[0], true)?;
+        let end = self.names.len();
+        for choice in &choices[1..] {
+          self.collect(choice, true)?;
+          self.names.truncate(end);
+        }
+      }
+      P::Typed(inner, _) if alternative => self.collect(inner, true)?,
+      P::Struct { fields, .. } => {
+        for (_, field) in fields {
+          self.collect(field, alternative)?;
+        }
+      }
+      P::List(parts)
+        if !alternative
+          && (parts.rest.is_none() || !parts.prefix.is_empty() || !parts.suffix.is_empty()) =>
+      {
+        return Err(refutable(pattern));
+      }
+      P::List(parts) | P::TupleRest(parts) => {
+        for field in &parts.prefix {
+          self.collect(field, alternative)?;
+        }
+        if let Some((name, mutable)) = parts.rest.as_ref().and_then(|r| r.binding.as_ref()) {
+          self.add(name, *mutable)?;
+        }
+        for field in &parts.suffix {
+          self.collect(field, alternative)?;
+        }
+      }
+      // A range may cover all of i32. None can also be a singleton type.
+      P::Range(_) | P::Literal(Constant::None) => {}
+      _ if alternative => {}
+      _ => return Err(refutable(pattern)),
+    }
+    Ok(())
+  }
 }
 
 impl Signature<'_> {

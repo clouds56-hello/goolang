@@ -1,6 +1,6 @@
 # RFC 0027 · Pattern alternatives
 
-**Status** Implemented
+**Status** Implemented, extended by [0138](0138-exhaustive-bindings.md)
 **Opened** 2026-12-16
 **Related work** [Nested match patterns](0016-nested-matches.md), [conditional bindings](0017-conditional-bindings.md), [early exits](0026-let-else.md)
 

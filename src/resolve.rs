@@ -370,6 +370,30 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     }
     env.types.insert(name.to_owned(), ty);
   }
+  // Resolve variant counts before collecting any parameter bindings.
+  // A function may unpack an enum or alias declared in a later module.
+  for items in groups.values() {
+    let item = items[0];
+    let ItemKind::Enum(params, variants) = &item.kind else {
+      continue;
+    };
+    env.check_generics(params)?;
+    if variants.is_empty() {
+      return Err(item.name.span.error("an enum needs at least one variant"));
+    }
+    unique(variants.iter().map(|(n, _)| n), "variant")?;
+    let variants = variants
+      .iter()
+      .map(|(n, fields)| {
+        let fields = fields
+          .iter()
+          .map(|t| env.ty(t, params))
+          .collect::<Result<_>>()?;
+        Ok((n.value.clone(), fields))
+      })
+      .collect::<Result<_>>()?;
+    env.enums.insert(item.name.value.clone(), variants);
+  }
   let mut constants = BTreeMap::new();
   for ((associated, name), items) in groups {
     let mut signatures = vec![];
@@ -410,24 +434,6 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           }
           env.structs.insert(name.into(), resolved);
         }
-        ItemKind::Enum(params, variants) => {
-          env.check_generics(params)?;
-          if variants.is_empty() {
-            return Err(item.name.span.error("an enum needs at least one variant"));
-          }
-          unique(variants.iter().map(|(n, _)| n), "variant")?;
-          let variants = variants
-            .iter()
-            .map(|(n, fields)| {
-              let fields = fields
-                .iter()
-                .map(|t| env.ty(t, params))
-                .collect::<Result<_>>()?;
-              Ok((n.value.clone(), fields))
-            })
-            .collect::<Result<_>>()?;
-          env.enums.insert(name.into(), variants);
-        }
         ItemKind::Const(ty, expr) => {
           if root && exported {
             env.public_constants.insert(name);
@@ -463,7 +469,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           if defaults.len() > params.len() {
             return Err(item.name.span.error("more default values than parameters"));
           }
-          let bindings = Parameters::Function.bindings(params)?;
+          let bindings = Parameters::Function.bindings(&env, params)?;
           env.check_generics(generics)?;
           let signature = Signature {
             name: &item.name,
@@ -523,7 +529,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           }
           signatures.push(signature);
         }
-        ItemKind::Alias(..) => (),
+        ItemKind::Alias(..) | ItemKind::Enum(..) => (),
       }
     }
     signatures.sort_by(|a, b| a.params.cmp(&b.params));

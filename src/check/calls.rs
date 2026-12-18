@@ -362,7 +362,7 @@ impl Builder<'_, '_> {
       }
       _ => None,
     };
-    crate::resolve::Parameters::Lambda.bindings(params)?;
+    crate::resolve::Parameters::Lambda.bindings(self.env, params)?;
     let mut types = Vec::new();
     for (i, (pattern, annotation)) in params.iter().enumerate() {
       let expected = match hint {

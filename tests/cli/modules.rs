@@ -3384,3 +3384,40 @@ fn partial_type_arguments_use_lexical_imports_and_receiver_priority() {
   write(root, "model/src/data.goo", &format!("{ty}{private}"));
   fails(root, &["check", "."], "method `label` is private");
 }
+
+#[test]
+fn exhaustive_patterns_respect_imports_and_new_variants_in_dependencies() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let data = "pub enum Label<T> { Text(T) }";
+  write(root, "model/src/data.goo", data);
+  write(root, "src/names.goo", "use model::data::Label;");
+  let main = r#"
+    fn main() {
+      use mod model::data;
+      let row = data::Label::Text("Hill");
+      let Label::Text(name) = row;
+      println(name);
+    }
+  "#;
+  write(root, "src/main.goo", main);
+  fails(root, &["check", "."], "unknown enum `Label`");
+  let imported = main.replace("let row", "use model::data::Label; let row");
+  write(root, "src/main.goo", &imported);
+  both(root, ".", "Hill\n");
+  let data = data.replace("Text(T)", "Text(T), Code(i32, T)");
+  write(root, "model/src/data.goo", &data);
+  fails(root, &["check", "."], "this pattern can fail");
+  let complete = imported.replace(
+    "Label::Text(name)",
+    "Label::Text(name) | Label::Code(_, name)",
+  );
+  write(root, "src/main.goo", &complete);
+  both(root, ".", "Hill\n");
+}

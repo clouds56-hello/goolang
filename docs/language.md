@@ -847,6 +847,29 @@ Conditions take `bool`. `if` expressions need compatible branch types. Without a
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
 
+### Exhaustive bindings
+
+A pattern can bind a value directly if it covers every case of the input type. Use `|` when several cases supply the same information. Both payment methods below carry an amount, but the card also carries a name.
+
+```rust
+enum Payment { Cash(i32), Card(str, i32) }
+
+fn main() {
+  let sales = [Payment::Cash(6), Payment::Card("Ada", 9)];
+  let mut total = 0;
+  for Payment::Cash(n) | Payment::Card(_, n) in sales {
+    total += n;
+  }
+  println(total);
+}
+```
+
+This prints `15`. Each iteration binds `n` from the first matching alternative. Each alternative must bind the same names with the same types and mutability. The rule also applies to `let`, comprehensions, function parameters and lambdas. For an enum with just one variant, such as `enum Id { Code(str) }`, you can write `let Id::Code(name) = id;`.
+
+Coverage depends on the type. Even after `let sale = Payment::Cash(6);`, the type of `sale` is `Payment`. Use `if let Payment::Cash(n) = sale { println(n); }` to handle cash alone. Adding a new payment method requires updating any binding that would miss it.
+
+In `let Payment::Cash(n) | Payment::Card(_, n): Payment = sale;` the annotation covers the whole pattern. The same holds for parameters. In a [conditional binding](#conditional-bindings), a type test after `|` applies to the last alternative. Use parentheses to test the group. See the [binary search example](../examples/locate.goo) and [RFC 0138](../rfcs/0138-exhaustive-bindings.md).
+
 ### User-defined loop sources
 
 A type can decide what `for` should visit. Give it an `iter(self)` method that returns a list, range or other built-in iterable.
@@ -1046,7 +1069,7 @@ fn main() {
 
 This prints `(4, 5)`, `(5, 6)` and `(4, 6)`. The caller can use `p:` because `p` names the whole point. The two coordinates are available in later defaults and in the body. Writing `(x, y): Point` alone makes the parameter positional. Passing `...point` would supply two arguments.
 
-You can also unpack a struct, use a [tuple rest](#tuple-rest-patterns), bind a list with `[..items]` or discard several inputs with `_`. Each name must be unique and immutable. Use a pattern that matches every value of the declared type. Put a test such as `Option::Some(value)` in a `match` or `let ... else` inside the body. In a method, keep the receiver as `self`. See the [label sheets example](../examples/sheets.goo) and [RFC 0132](../rfcs/0132-parameter-patterns.md).
+You can also unpack a struct, use a [tuple rest](#tuple-rest-patterns), bind a list with `[..items]` or discard several inputs with `_`. Each name must be unique and immutable. Use an [exhaustive pattern](#exhaustive-bindings) that matches every value of the declared type. Put a test such as `Option::Some(value)` in a `match` or `let ... else` inside the body. In a method, keep the receiver as `self`. See the [label sheets example](../examples/sheets.goo) and [RFC 0132](../rfcs/0132-parameter-patterns.md).
 
 ### Named arguments
 

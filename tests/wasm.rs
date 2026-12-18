@@ -5458,6 +5458,11 @@ fn placeholders_preserve_the_types_and_captures_of_stored_callbacks() {
   check_contextual_handlers(include_str!("fixtures/type_holes.goo"));
 }
 
+#[test]
+fn exhaustive_bindings_retain_values_across_collection() {
+  check_contextual_handlers(include_str!("fixtures/exhaustive_bindings.goo"));
+}
+
 fn check_contextual_handlers(source: &str) {
   let module = binary(source);
   for engine in ["bun", "node"] {

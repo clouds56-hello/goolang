@@ -364,7 +364,7 @@ impl<'s> Parser<'s> {
       return Err(self.span().error("write the receiver as `self`"));
     }
     if self.text() != "self" || matches!(next, Some(":" | "@")) {
-      let pattern = self.binding_pattern()?;
+      let pattern = self.parameter_pattern()?;
       self.expect(":")?;
       return Ok((pattern, self.ty()?));
     }
@@ -715,7 +715,7 @@ impl<'s> Parser<'s> {
 
   fn iteration(&mut self, free: bool) -> Result<Iteration> {
     let pattern = self.binding_pattern()?;
-    let pattern = self.alternatives(pattern, false)?;
+    let pattern = self.alternatives(pattern, |p| p.annotated_pattern(false))?;
     self.expect("in")?;
     let mode = ExprMode::bound(free);
     let iter = self.expr_bp(0, mode)?;
@@ -794,7 +794,8 @@ impl<'s> Parser<'s> {
 
   fn let_binding(&mut self) -> Result<StmtKind> {
     let pattern = self.binding_pattern()?;
-    let pattern = self.alternatives(pattern, false)?;
+    let ungrouped = self.text() == "|";
+    let pattern = self.alternatives(pattern, Self::binding_pattern)?;
     let ty = if self.eat(":") {
       Some(self.ty()?)
     } else {
@@ -804,6 +805,9 @@ impl<'s> Parser<'s> {
     let init = self.expr()?;
     let binding = if self.eat("else") {
       let pattern = match ty {
+        // A conditional binding keeps the same type tests as a match
+        // arm. An ungrouped colon applies to the final alternative.
+        Some(ty) if ungrouped => Self::type_last_alternative(pattern, ty),
         Some(ty) => Self::type_pattern(pattern, ty),
         None => pattern,
       };
@@ -1471,7 +1475,7 @@ impl<'s> Parser<'s> {
   fn lambda_expression(&mut self) -> Result<ExprKind> {
     self.pos += 1;
     let params = self.comma_list(")", |p| {
-      let pattern = p.binding_pattern()?;
+      let pattern = p.parameter_pattern()?;
       let ty = if p.eat(":") { Some(p.ty()?) } else { None };
       p.reject_default()?;
       Ok((pattern, ty))
@@ -1705,17 +1709,28 @@ impl<'s> Parser<'s> {
 
   fn typed_pattern(&mut self, before_arm: bool) -> Result<Pattern> {
     let first = self.annotated_pattern(before_arm)?;
-    self.alternatives(first, before_arm)
+    self.alternatives(first, |p| p.annotated_pattern(before_arm))
   }
 
-  fn alternatives(&mut self, first: Pattern, before_arm: bool) -> Result<Pattern> {
+  // The parameter annotation describes the whole input. A type test
+  // inside a single alternative must be grouped, as in `(_: A) | (_: B)`.
+  fn parameter_pattern(&mut self) -> Result<Pattern> {
+    let first = self.binding_pattern()?;
+    self.alternatives(first, Self::binding_pattern)
+  }
+
+  fn alternatives(
+    &mut self,
+    first: Pattern,
+    next: impl Fn(&mut Self) -> Result<Pattern>,
+  ) -> Result<Pattern> {
     if self.text() != "|" {
       return Ok(first);
     }
     let start = first.span;
     let mut branches = vec![first];
     while self.eat("|") {
-      branches.push(self.annotated_pattern(before_arm)?);
+      branches.push(next(self)?);
     }
     Ok(self.since(start).at(PatternKind::Or(branches)))
   }
@@ -1727,6 +1742,16 @@ impl<'s> Parser<'s> {
       return Ok(Self::type_pattern(pat, ty));
     }
     Ok(pat)
+  }
+
+  fn type_last_alternative(pattern: Pattern, ty: Type) -> Pattern {
+    let PatternKind::Or(mut choices) = pattern.value else {
+      unreachable!()
+    };
+    let last = choices.pop().unwrap();
+    let span = pattern.span.through(ty.span);
+    choices.push(Self::type_pattern(last, ty));
+    span.at(PatternKind::Or(choices))
   }
 
   fn type_pattern(pat: Pattern, ty: Type) -> Pattern {

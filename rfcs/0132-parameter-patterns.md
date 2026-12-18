@@ -1,6 +1,6 @@
 # RFC 0132 · Patterns in function parameters
 
-**Status** Implemented
+**Status** Implemented, extended by [0138](0138-exhaustive-bindings.md)
 **Opened** 2026-12-18
 **Related work** [Destructuring](0015-destructuring.md), [Named arguments](0043-named-arguments.md), [Defaults](0044-default-parameters.md), [Lambda patterns](0050-lambda-patterns.md), [Whole values](0072-at-bindings.md), [Tuple rest patterns](0121-tuple-rest-patterns.md)
 

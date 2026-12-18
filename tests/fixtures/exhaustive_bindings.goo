@@ -1,0 +1,18 @@
+enum Datum<T> { Sensor(T), Estimate(str, T) }
+
+type Step = (i32) => i32;
+
+fn reading(n: i32) -> Datum<i32> {
+  if n % 2 == 0 { Datum::Sensor(n) } else { Datum::Estimate("manual", n) }
+}
+
+pub fn handlers(items: [i32], shift: i32) -> [Step] {
+  let rows = items.map(reading);
+  [(n: i32) => x + n + shift for Datum::Sensor(x) | Datum::Estimate(_, x) in rows]
+}
+
+pub fn apply(f: Step, value: i32) -> i32 { f(value) }
+
+pub fn labels(items: [i32]) -> [str] {
+  items.map(reading).map((Datum::Estimate(_, x) | Datum::Sensor(x)) => f"#{x}")
+}

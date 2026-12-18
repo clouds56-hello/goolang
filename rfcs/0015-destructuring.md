@@ -1,6 +1,6 @@
 # RFC 0015 · Destructuring bindings
 
-**Status** Implemented
+**Status** Implemented, extended by [0138](0138-exhaustive-bindings.md)
 **Opened** 2026-12-16
 **Related work** [Expressions and data](0002-language-core.md), [generic data](0004-generic-data.md), [collections](0010-keyed-collections.md)
 

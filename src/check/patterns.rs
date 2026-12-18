@@ -204,6 +204,13 @@ impl Builder<'_, '_> {
       plan.bindings().iter().map(|local| local.name),
       "pattern binding",
     )?;
+    if !conditional && !plan.always_matches()? {
+      let mut error = refutable(pattern);
+      if let [choices] = plan.groups.as_slice() {
+        error.span = choices[0].span.through(choices.last().unwrap().span);
+      }
+      return Err(error);
+    }
     Ok(plan)
   }
 
@@ -332,7 +339,6 @@ impl Builder<'_, '_> {
       P::List(parts) if plan.conditional || Shape::of(parts).unconditional() => {
         return self.collect_list_pattern(plan, path, subject, parts, pattern.span);
       }
-      _ if !plan.conditional => return Err(refutable(pattern)),
       P::Or(branches) => {
         let group = branches
           .iter()
@@ -364,12 +370,17 @@ impl Builder<'_, '_> {
         let Ty::Enum(key, args) = subject else {
           unreachable!()
         };
+        let choices = self.env.enums[key.as_str()].len();
+        if plan.conditional {
+          plan.tests.push(Rc::new(Test {
+            path: path.to_vec(),
+            case: Case::Tag(tag),
+            choices,
+          }));
+        } else if choices != 1 {
+          return Err(refutable(pattern));
+        }
         let bound = args.iter().cloned().enumerate().collect();
-        plan.tests.push(Rc::new(Test {
-          path: path.to_vec(),
-          case: Case::Tag(tag),
-          choices: self.env.enums[key.as_str()].len(),
-        }));
         for (i, (param, field)) in params.iter().zip(&fields).enumerate() {
           let ty = substitute(field, &bound, param.span)?
             .ok_or_else(|| param.span.error("unresolved enum arguments"))?;
@@ -377,6 +388,18 @@ impl Builder<'_, '_> {
         }
         return Ok(());
       }
+      P::Literal(Constant::None) if *subject == Ty::NoneType => return Ok(()),
+      P::Range(parts) => {
+        let range = Interval::check(subject, parts, pattern.span)?;
+        if range == Interval::all() {
+          return Ok(());
+        }
+        if !plan.conditional {
+          return Err(refutable(pattern));
+        }
+        Case::Range(Rc::new(range))
+      }
+      _ if !plan.conditional => return Err(refutable(pattern)),
       P::Typed(part, ty) => {
         let Ty::Union(members) = subject else {
           return Err(ty.span.error("a typed pattern requires a union value"));
@@ -395,18 +418,10 @@ impl Builder<'_, '_> {
         }));
         return self.collect_pattern(plan, &child(path, 1), &member, part);
       }
-      P::Range(parts) => {
-        let range = Interval::check(subject, parts, pattern.span)?;
-        if range == Interval::all() {
-          return Ok(());
-        }
-        Case::Range(Rc::new(range))
-      }
       P::Int(n) if *subject == Ty::I32 => Case::Int(
         i32::try_from(*n).map_err(|_| pattern.span.error("integer outside the i32 range"))?,
       ),
       P::Int(n) if *subject == Ty::Int => Case::Literal(Rc::new(Constant::Int((*n).into()))),
-      P::Literal(Constant::None) if *subject == Ty::NoneType => return Ok(()),
       P::Literal(Constant::None) if let Ty::Union(members) = subject => {
         Case::Tag(members.binary_search(&Ty::NoneType).map_err(|_| {
           pattern
@@ -446,7 +461,16 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn bind_pattern(&mut self, pattern: &Pattern, row: traversal::Row) -> Result<()> {
-    let checked = self.check_pattern(&[], row.ty(), pattern, false)?;
+    let mut checked = self.check_pattern(&[], row.ty(), pattern, false)?;
+    // Exhaustive alternatives need a runtime choice only if they
+    // read different parts of the subject.
+    checked.common_projections();
+    if !checked.groups.is_empty() {
+      let subject = Subject::Value(row.register(self));
+      let (_, pending) = self.test_checked(&subject, checked);
+      pending.bind(self);
+      return Ok(());
+    }
     let mut fields = BTreeMap::new();
     for Local {
       path,

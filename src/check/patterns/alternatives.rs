@@ -15,6 +15,32 @@ impl<'a> Checked<'a> {
     result
   }
 
+  // Called only after proving exhaustiveness. A group such as
+  // Ok(n) | Err(n) binds n at slot one in either case. Project it once
+  // without a tag test. Nested groups stay under their enclosing tests.
+  pub(super) fn common_projections(&mut self) {
+    self.groups.retain_mut(|choices| {
+      // A nested choice may filter only one branch of this group.
+      // Its tests still decide whether to try the next alternative.
+      let (first, rest) = choices.split_first_mut().unwrap();
+      if !first.groups.is_empty()
+        || rest.iter().any(|branch| {
+          !branch.groups.is_empty()
+            || first.locals.len() != branch.locals.len()
+            || first
+              .locals
+              .iter()
+              .zip(&branch.locals)
+              .any(|(a, b)| a.name.value != b.name.value || a.path != b.path)
+        })
+      {
+        return true;
+      }
+      self.locals.append(&mut first.locals);
+      false
+    });
+  }
+
   fn named_bindings(&self) -> BTreeMap<&'a str, &Local<'a>> {
     self
       .bindings()
