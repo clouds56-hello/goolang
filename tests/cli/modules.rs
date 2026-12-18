@@ -2493,3 +2493,64 @@ fn keyed_updates_respect_receiver_methods_and_lexical_scope() {
     "9 10 28\n{\"x\": 2} {4,} frozenset()\n10 12 8\n10 4 ab\n8 15\n{}\n",
   );
 }
+
+#[test]
+fn removal_obeys_lexical_scope_and_method_priority_in_a_package() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"orders\"");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use warehouse::Crate;
+    use mod warehouse as stock;
+
+    fn main() {
+      let parcel = Crate { count: 5 };
+      println(parcel.remove(2), remove(parcel, 3), stock::remove(parcel, 4));
+      println([2, 1, 2].remove(2), remove(b"reed", 101).decode());
+      {
+        use local::deduct as remove;
+        println([4, 7].remove(2), remove([1, 2, 3], 3), parcel.remove(1));
+      }
+      let remove = (a: [i32], b: i32) => a.len() + b;
+      println([3].remove(7), remove(parcel, 4), stock::remove(parcel, 2));
+    }
+    "#,
+  );
+  write(
+    root,
+    "src/warehouse.goo",
+    r#"
+    struct Crate { count: i32 }
+
+    impl Crate {
+      fn remove(self, n: i32) -> i32 { self.count - n }
+    }
+
+    fn remove(c: Crate, n: i32) -> i32 { c.count * n }
+    "#,
+  );
+  write(
+    root,
+    "src/local.goo",
+    r#"
+    fn deduct(xs: [i32], n: i32) -> i32 { xs.len() * n }
+    "#,
+  );
+  write(
+    root,
+    "src/spare.goo",
+    r#"
+    fn remove(xs: [i32], n: i32) -> str { "invisible" }
+    struct Other { remove: (str) => int }
+    impl Other {
+      fn remove(self, n: int) -> int { n }
+      fn bytearray(self) -> int { 7n }
+      fn reversed(self) -> bool { false }
+    }
+    "#,
+  );
+  both(root, ".", "3 2 20\n[1, 2] red\n4 9 4\n8 1 10\n");
+}

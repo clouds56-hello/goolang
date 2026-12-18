@@ -1441,6 +1441,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 | `sorted_by(xs, key)`, `sorted_by(xs, key, true)` | A new list ordered by the key function, with ties in input order |
 | `extend(xs, more)` | [Add each item of an iterable](#extending-a-sequence) to a new list or byte array containing the original prefix |
 | `insert(xs, i, x)` | [Place one item](#inserting-an-item) before a position in a new list or byte array |
+| `remove(xs, x)` | [Omit the first equal item](#removing-one-item) from a list or byte array, or omit a key or member from a dictionary or set |
 | `append(xs, x)` | Return a list or [byte array](primitives.md#adding-one-byte) with one extra element |
 | `format(x)`, `format(x, spec)` | Display a value with an optional [checked format](#reusing-a-format) |
 | `str(x)` | Display a scalar, collection, tuple, record, enum value or unit |
@@ -1514,6 +1515,35 @@ The position is an `i32`. Negative positions count from the end. A position befo
 The item can supply a missing element type, as in `[].insert(0, 7n)`. A [byte literal](primitives.md#adding-one-byte) supplies a new byte array. The byte can be an `i32` or `int` from 0 through 255. When inserting into a [dictionary](#dictionaries-and-sets), the second argument is a key.
 
 For a direct traversal like `range(5).reversed().insert(1, 9)`, the compiler can put the new item in place as it builds the list. Insertion has the same size limits as `extend`. Use [slice assignment](#slice-assignment) for several items together. See the [print queue](../examples/priority_queue.goo) and [RFC 0116](../rfcs/0116-sequence-insert.md).
+
+### Removing one item
+
+Use `xs.remove(x)` or `remove(xs, x)` to omit the first item equal to `x`. Each call returns a new sequence. If no item matches, it has the same contents as the input.
+
+```rust
+fn main() {
+  let stock = ["tea", "juice", "tea"];
+  let left = stock.remove("tea");
+  println(stock, left);
+  println(left.remove("water"));
+  println(b"egg".remove(103).decode());
+}
+```
+
+```text
+["tea", "juice", "tea"] ["juice", "tea"]
+["juice", "tea"]
+eg
+```
+
+The first cup of tea is gone. The last cup keeps its place after the juice. In `b"egg"`, 103 is the byte for `g`. [Byte arrays](primitives.md#adding-one-byte) accept one `i32` or `int` between 0 and 255. An existing `bytes` binding needs a conversion such as `bytearray(raw).remove(103)`.
+
+- Lists compare values by the same rules as `index`. A missing item leaves the length unchanged. To remove every equal item, use `xs.filter(v => v != x)`.
+- For a known position `i` in a mutable list, use `xs[i..=i] = [];`. The argument in `xs.remove(0)` is a value to find.
+- A [dictionary or set](#dictionaries-and-sets) removes a key or member. For a traversal like `range(8).reversed().remove(5)`, the result is a list in traversal order.
+- The result has the same [size limits](targets.md#resource-behavior) as insertion. An input one item over the limit fits only when a match is found.
+
+See the [pantry example](../examples/pantry.goo) and [RFC 0119](../rfcs/0119-sequence-remove.md).
 
 ### Counting and locating equal items
 

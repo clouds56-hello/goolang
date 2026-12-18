@@ -1,6 +1,6 @@
 # RFC 0119 · Removing a list item or byte
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Keyed collections](0010-keyed-collections.md), [Uniform calls](0083-uniform-calls.md), [Value searches](0085-value-search.md), [Byte arguments](0098-checked-octets.md), [Sequence insertion](0116-sequence-insert.md), [Keyed updates](0118-keyed-updates.md)
 
@@ -64,3 +64,7 @@ Removing and returning a value at a particular position would require a result t
 ## Decision and evidence
 
 An initial prototype checked the length of a direct traversal but allowed a saved list with the same contents to exceed the result limit. Using the result length for both paths keeps saving an intermediate list from changing the outcome. The revised prototype passed the exact boundary for a hit and a miss on each host.
+
+Adopt the first equal item and keep the contents on a miss, consistent with dictionary and set updates. The [implementation](../src/check/calls/removal.rs) uses the established list and binary searches for stored sequences. For a direct traversal it emits one loop and one list, skipping one item and ending the comparisons once it finds a match.
+
+The [guide and execution tests](../tests/conformance/sequence_remove.rs) cover nested equality, snapshots, mixed numeric types, evaluation order, direct traversal and limits. The [pantry](../examples/pantry.goo) records requests that could not be filled. The [host fixture](../tests/fixtures/sequence_remove.goo) passed 32,000 generated cases per host. In 35,840 calls the prototype preserved all 724 prior successful programs and accepted 2,452 more. Across 2,304 package variations the compiler produced identical application and test binaries and 11,520 expected errors with matching spans.

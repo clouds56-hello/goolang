@@ -3402,3 +3402,91 @@ fn keyed_update_spelling_and_module_order_preserve_all_artifacts() {
     }
   }
 }
+
+#[test]
+fn sequence_removal_uses_the_same_code_in_either_spelling_and_module_order() {
+  let build = |dot: bool, explicit: bool, extra: bool| {
+    let typed = |ty: &str| {
+      if explicit {
+        format!(": {ty}")
+      } else {
+        String::new()
+      }
+    };
+    let call = |first: &str, key: &str| {
+      if dot {
+        format!("{first}.remove({key})")
+      } else {
+        format!("remove({first}, {key})")
+      }
+    };
+    let items = call("[1, 2, 1]", "make(1)");
+    let packet = call(r#"b"goo""#, "make(111)");
+    let rows = call("range(7).reversed().step_by(2)", "4");
+    let names = call(r#"[NAME, "B", NAME]"#, "make(true)");
+    let nums = typed("[i32]");
+    let array = typed("bytearray");
+    let labels = typed("[str]");
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn changed() {{
+        assert(build() == ([2, 1], "go", [6, 2, 0], ["B", "A"], 0));
+      }}
+      fn build() -> Row {{
+        let x{nums} = {items};
+        let b{array} = {packet};
+        let y{nums} = {rows};
+        let z{labels} = {names};
+        let d = dict().insert(NAME, 1).remove(NAME);
+        (x, b.decode(), y, z, d.len())
+      }}
+      type Row = ([i32], str, [i32], [str], i32);
+      use parts::{{make, TAG as NAME}};
+      "#
+    ));
+    package.sources.push(Source {
+      path: "parts.goo".into(),
+      text: r#"
+        const TAG: str = "A";
+        multi fn make(n: i32) -> int { int(n) }
+        multi fn make(test: bool) -> str { TAG }
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn remove(values: [i32], item: int) -> bool { false }
+          fn make(n: i32) -> str { "hidden" }
+          struct Point { remove: (str) => int }
+          struct Spare {}
+          impl Spare {
+            fn remove(self) -> i32 { 4 }
+            fn make(self) -> i32 { 7 }
+            fn reversed(self) -> str { "" }
+            fn step_by(self) -> str { "" }
+          }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["changed"]);
+  for dot in [false, true] {
+    for explicit in [false, true] {
+      let mut pkg = build(dot, explicit, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["changed"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, explicit {explicit}"
+          );
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 //! Resolve members before passing context to a collection update.
-//! A single receiver preview distinguishes a dictionary insertion
-//! from a positional insertion into a list or byte array.
+//! A single receiver preview distinguishes updates to dictionaries
+//! and sets from updates to lists and byte arrays.
 
 use super::*;
 use traversal::Rows;
@@ -10,13 +10,14 @@ impl Builder<'_, '_> {
     let Call { name, span, .. } = *call;
     let replace = name.value == "with_byte";
     let insert = name.value == "insert";
-    let keyed = matches!(name.value.as_str(), "add" | "remove");
+    let remove = name.value == "remove";
+    let add = name.value == "add";
     let count = if replace || insert { 3 } else { 2 };
     let Some((first, rest)) = call.split() else {
       return Err(span.error(format!("expected {count} arguments, found 0")));
     };
     let resolved = if call.member {
-      let input = if keyed {
+      let input = if add {
         Input::Value(self.expr(first, None)?)
       } else {
         self.input(first, None)?
@@ -39,12 +40,17 @@ impl Builder<'_, '_> {
     // the updated item to complete a genuinely missing component.
     let shape = if resolved.is_some() {
       None
-    } else if (insert || name.value == "remove") && empty_braces(first) {
+    } else if (insert || remove) && empty_braces(first) {
       Some(Ty::dict(Ty::Never, Ty::Never))
     } else {
       related::Preview::new(self).receiver(first)
     };
-    if keyed || insert && matches!(shape, Some(Ty::Dict(..))) {
+    let keyed = |ty: &Ty| match ty {
+      Ty::Dict(..) => insert || remove,
+      Ty::Set(..) => remove,
+      _ => false,
+    };
+    if add || shape.as_ref().is_some_and(keyed) {
       return self.keyed_update(call, resolved, shape, expected);
     }
     let mut item = Argument::new(&rest[rest.len() - 1]);
@@ -53,6 +59,7 @@ impl Builder<'_, '_> {
       None => self.update_receiver(first, &name.value, shape, &mut item, expected)?,
     };
     let value = match input {
+      Input::Rows(rows) if remove => return self.remove_row(rows, item),
       Input::Rows(rows) if insert => {
         let pos = self.expr(&rest[0], Some(&Ty::I32))?;
         let extra = item.read(self, Some(&rows.elem))?;
@@ -67,7 +74,7 @@ impl Builder<'_, '_> {
       other => self.materialize(other),
     };
     // An overload can hide its result until ordinary checking.
-    if insert && matches!(value.ty, Ty::Dict(..)) {
+    if keyed(&value.ty) {
       return self.keyed_update(call, Some(Input::Value(value)), None, expected);
     }
     if value.ty == Ty::Never {
@@ -82,6 +89,9 @@ impl Builder<'_, '_> {
         item.read(self, None)?;
       }
       return Ok(value);
+    }
+    if remove {
+      return self.remove_item(value, item, span);
     }
     if replace {
       if value.ty != Ty::ByteArray {
@@ -113,10 +123,10 @@ impl Builder<'_, '_> {
       Some(Ty::List(elem)) if method != "with_byte" => {
         if let Some(elem) = context::iterable_element(expected, false) {
           let list = Ty::list(elem.clone());
-          if method != "insert" {
+          if !matches!(method, "insert" | "remove") {
             return self.expr(first, Some(&list)).map(Input::Value);
           }
-          // Check the receiver before the new item even when its
+          // Check the receiver before the argument even when its
           // elements have not been collected into a list.
           return match self.contextual_input(first, &list)? {
             Input::Value(v) => self.coerce(v, Some(&list), first.span).map(Input::Value),
@@ -130,7 +140,7 @@ impl Builder<'_, '_> {
         }
         self.list_input(first, *elem, item)
       }
-      _ if method == "insert" => self.input(first, None),
+      _ if matches!(method, "insert" | "remove") => self.input(first, None),
       _ => self.expr(first, None).map(Input::Value),
     }
   }

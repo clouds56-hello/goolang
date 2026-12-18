@@ -119,6 +119,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Packing](examples/packing/src/main.goo) | `goo run examples/packing` | [Infer types from later arguments](docs/language.md#types-from-later-arguments) while filling a carton and printing its labels |
 | [Subnet](examples/subnet/src/main.goo) | `goo run examples/subnet` | [Build addresses](docs/primitives.md#integer-inputs-for-bytes) from integer octets and use the same call spelling for a method and an imported function |
 | [Badges](examples/badges.goo) | `goo run examples/badges.goo` | [Select a byte template](docs/language.md#selecting-from-a-literal) by entrance and fill in a three-digit number |
+| [Pantry](examples/pantry.goo) | `goo run examples/pantry.goo` | [Remove the first matching item](docs/language.md#removing-one-item) for each order and report missing stock |
 | [Print queue](examples/priority_queue.goo) | `goo run examples/priority_queue.goo` | [Insert a job](docs/language.md#inserting-an-item) after earlier jobs of the same priority |
 | [Graymap](examples/graymap.goo) | `goo run examples/graymap.goo` | [Extend a byte array](docs/language.md#extending-a-sequence) with two rows of grayscale pixels |
 | [Frames](examples/frames.goo) | `goo run examples/frames.goo` | [Build a frame](docs/primitives.md#building-a-buffer-from-parts) from a byte view and check its length and checksum |

@@ -860,3 +860,6 @@ mod shared_parameters;
 
 #[path = "conformance/keyed_updates.rs"]
 mod keyed_updates;
+
+#[path = "conformance/sequence_remove.rs"]
+mod sequence_remove;

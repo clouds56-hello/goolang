@@ -1,0 +1,32 @@
+type Pick = ([i32], [i32]);
+type Read = () => Pick;
+
+pub fn save(a: i32, b: i32, c: i32, key: i32) -> Read {
+  let before = [a, b, c, a];
+  let after = before.remove(key);
+  () => (before, after)
+}
+
+pub fn recall(read: Read) -> Pick { read() }
+
+pub fn rows(a: i32, b: i32, c: i32, key: i32) -> [i32] {
+  [a, b, c, a].reversed().remove(key)
+}
+
+pub fn packet(a: i32, b: i32, key: i32) -> (bytearray, memoryview, bytearray) {
+  let src = bytearray([a, b, a]);
+  let view = src.memoryview();
+  (src, view, src.remove(key))
+}
+
+pub fn subtract(input: [i32], key: i32) -> [i32] {
+  remove(input, key)
+}
+
+pub fn drop_first(input: bytearray, key: int) -> bytearray {
+  input.remove(key)
+}
+
+pub fn nested(input: [[i32]], key: [i32]) -> [[i32]] {
+  input.remove(key)
+}

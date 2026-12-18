@@ -1,0 +1,28 @@
+fn fill(requests: [str], stock: [str]) -> ([str], [str]) {
+  let mut available = stock;
+  let mut missing: [str] = [];
+  for name in requests {
+    let next = available.remove(name);
+    if next.len() == available.len() {
+      missing = missing.append(name);
+    }
+    available = next;
+  }
+  (available, missing)
+}
+
+fn main() {
+  let stock = ["tea", "coffee", "tea", "cocoa"];
+  let (left, missing) = fill(["tea", "juice", "coffee"], stock);
+  println("left", left);
+  println("missing", missing);
+}
+
+#[test]
+fn each_request_takes_at_most_one_item() {
+  let stock = ["tea", "tea"];
+  let (left, missing) = fill(["tea", "tea", "tea"], stock);
+  assert(left.len() == 0);
+  assert(missing == ["tea"]);
+  assert(stock.len() == 2);
+}

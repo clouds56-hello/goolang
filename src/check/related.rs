@@ -1012,7 +1012,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         }
         _ => {}
       }
-      if let ("append" | "extend", [extra]) | ("insert", [_, extra]) = (name.value.as_str(), rest) {
+      if let ("append" | "extend" | "remove", [extra]) | ("insert", [_, extra]) =
+        (name.value.as_str(), rest)
+      {
         return match source {
           Ty::Bytes | Ty::ByteArray => Some(Ty::ByteArray),
           Ty::List(mut item) => {

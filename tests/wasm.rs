@@ -4808,3 +4808,63 @@ fn inferred_keyed_updates_retain_traced_snapshots_and_views() {
     );
   }
 }
+
+#[test]
+fn sequence_removal_traces_copies_and_retains_original_views() {
+  let module = binary(include_str!("fixtures/sequence_remove.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => Array.from(new Int32Array(e.memory.buffer, p, n))
+      const length = p => words(p, 1)[0]
+      const list = p => words(p + 4, length(p))
+      const bytes = p => Array.from(new Uint8Array(e.memory.buffer, p + 4, length(p)))
+      const allocate = data => {
+        const p = e.goo_alloc((data.length + 1) * 4)
+        new Int32Array(e.memory.buffer, p, data.length + 1).set([data.length, ...data])
+        return p
+      }
+      const a = allocate([1])
+      const b = allocate([2])
+      const c = allocate([1])
+      const host = allocate([a, b, c])
+      const probe = allocate([1])
+      const base = e.goo_live()
+      const nested = e.nested(host, probe)
+      e.goo_collect()
+      assert.deepEqual(list(nested), [b, c])
+      assert.deepEqual(list(host), [a, b, c])
+      e.goo_release(nested)
+      for (const key of [1, 2, 3, 255]) {
+        const read = e.save(1, 2, 3, key)
+        e.goo_collect()
+        const row = e.recall(read)
+        e.goo_release(read)
+        e.goo_collect()
+        const [first, second] = words(row, 2)
+        assert.notEqual(first, second)
+        assert.deepEqual(list(first), [1, 2, 3, 1])
+        const expected = list(first)
+        if (expected.includes(key)) expected.splice(expected.indexOf(key), 1)
+        assert.deepEqual(list(second), expected)
+        e.goo_release(row)
+        const packet = e.packet(1, 2, key)
+        e.goo_collect()
+        const [src, view, out] = words(packet, 3)
+        assert.notEqual(src, out)
+        assert.deepEqual(words(view, 4), [3, src, 0, 0])
+        assert.deepEqual(bytes(src), [1, 2, 1])
+        assert.deepEqual(bytes(out), key === 1 ? [2, 1] : key === 2 ? [1, 1] : [1, 2, 1])
+        e.goo_release(packet)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      "#,
+    );
+  }
+}

@@ -239,7 +239,7 @@ impl Builder<'_, '_> {
     pos
   }
 
-  fn scan_equal(
+  pub(super) fn scan_equal(
     &mut self,
     rows: Rows,
     key: Value,

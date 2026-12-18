@@ -18,6 +18,7 @@ mod projections;
 mod queries;
 mod ranges;
 mod references;
+mod removal;
 mod search;
 mod set_relations;
 mod targets;

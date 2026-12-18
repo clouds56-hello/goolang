@@ -3047,3 +3047,51 @@ for a, b, c, skip in [[1, 2, 3, 0], [2, 2, 3, 2], [1, 2, 1, 2], [-2147483648, 21
 "#,
   );
 }
+
+#[test]
+fn sequence_removal_preserves_host_inputs_and_their_nested_references() {
+  check_import(
+    include_str!("fixtures/sequence_remove.goo"),
+    r#"
+import gc
+
+inner = [[1], [2], [1]]
+out = m.nested(inner, [1])
+assert out[0] is inner[1] and out[1] is inner[2]
+assert inner == [[1], [2], [1]]
+for key in [1, 2, 3, 255]:
+  read = m.save(1, 2, 3, key)
+  gc.collect()
+  first, second = m.recall(read)
+  del read
+  gc.collect()
+  expected = [1, 2, 3, 1]
+  if key in expected:
+    expected.remove(key)
+  assert type(first) is type(second) is list and first is not second
+  assert first == [1, 2, 3, 1] and second == expected
+  assert m.subtract(first, key) == expected
+  original, view, result = m.packet(1, 2, key)
+  assert type(original) is type(result) is bytearray and original is not result
+  assert view.obj is original and not view.readonly
+  expected = bytearray([1, 2, 1])
+  if key in expected:
+    expected.remove(key)
+  assert result == expected and m.drop_first(original, key) == expected
+  result[0] ^= 1
+  assert bytes(view) == original == bytearray([1, 2, 1])
+  view.release()
+
+limit = 16777216
+data = bytearray(limit + 1)
+data[-1] = 1
+assert len(m.drop_first(data, 1)) == limit
+try:
+  m.drop_first(data, 2)
+except AssertionError as error:
+  assert "after removal" in str(error)
+else:
+  raise AssertionError("accepted an oversized result without a match")
+"#,
+  );
+}

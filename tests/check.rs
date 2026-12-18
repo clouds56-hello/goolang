@@ -7735,3 +7735,90 @@ fn removal_alone_cannot_supply_an_empty_dictionary_value_type() {
     assert!(err.help.as_deref().unwrap().contains("dict::<K, V>()"));
   }
 }
+
+#[test]
+fn sequence_removal_requires_comparable_list_items_or_integer_bytes() {
+  for (body, expected) in [
+    ("let xs = [].remove([]);", "cannot infer the element type"),
+    ("let xs = [[]].remove([]);", "cannot infer the element type"),
+    (
+      r#"let xs = [1, 2].remove("x");"#,
+      "invalid operands for Eq: i32 and str",
+    ),
+    (
+      "let xs = [(n: i32) => n].remove((n: i32) => n);",
+      "invalid operands for Eq",
+    ),
+    (
+      "let xs = [1, 2]; let out: [int] = xs.remove(1);",
+      "expected [int], found [i32]",
+    ),
+    (
+      "let xs: bytearray = [1].remove(2);",
+      "expected bytearray, found [i32]",
+    ),
+    (
+      r#"let raw = b"go"; let xs = raw.remove(111);"#,
+      "expected bytearray, found bytes",
+    ),
+    (
+      r#"let xs: bytes = b"go".remove(111);"#,
+      "expected bytes, found bytearray",
+    ),
+    (
+      r#"let xs = b"go".remove(b"o");"#,
+      "expected i32 or int for a byte, found bytes",
+    ),
+    (
+      "let xs = bytearray().remove(1.0);",
+      "expected i32 or int for a byte, found float",
+    ),
+    (
+      r#"b"go".memoryview().remove(111);"#,
+      "cannot call `remove` on memoryview",
+    ),
+    ("(1, 2).remove(1);", "cannot call `remove` on (i32, i32)"),
+    ("range(5).remove(3);", "cannot call `remove` on range"),
+    (r#""tea".remove("e");"#, "cannot call `remove` on str"),
+    ("[1].remove();", "expected 2 arguments, found 1"),
+    ("remove([1], 2, 3);", "expected 2 arguments, found 3"),
+  ] {
+    assert_body_error(body, expected);
+  }
+}
+
+#[test]
+fn sequence_removal_checks_the_probe_at_its_own_span() {
+  for (receiver, probe) in [
+    ("[1]", "false"),
+    ("range(3).reversed()", r#""one""#),
+    (r#"b"go""#, "2.0"),
+  ] {
+    for call in [
+      format!("{receiver}.remove({probe})"),
+      format!("remove({receiver}, {probe})"),
+    ] {
+      let src = format!("fn main() {{ let result = {call}; }}");
+      let err = Package::single(&src).check().unwrap_err();
+      assert_eq!(&src[err.span.start..err.span.end], probe, "{src}");
+    }
+  }
+}
+
+#[test]
+fn sequence_removal_collects_direct_inputs_in_one_loop_and_one_list() {
+  assert_sequence_ops(
+    r#"
+    pub fn shorten(end: i32, item: i32) -> [i32] {
+      range(end).reversed().remove(item)
+    }
+    pub fn labels(text: str, item: str) -> [(i32, str)] {
+      remove(text.enumerate(), (0, item))
+    }
+    "#,
+    &[
+      ("shorten", &["list", "loop", "item"]),
+      ("labels", &["list", "loop", "item"]),
+    ],
+  );
+}

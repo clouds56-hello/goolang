@@ -727,6 +727,7 @@ fn library_and_rfc_tests() {
     ("numbers", 2),
     ("palette.goo", 2),
     ("panel", 3),
+    ("pantry.goo", 1),
     ("patterns.goo", 2),
     ("phasors.goo", 2),
     ("playlist.goo", 2),
@@ -769,6 +770,11 @@ fn library_and_rfc_tests() {
     let expected = format!("{count} passed, 0 failed");
     assert_eq!(output.lines().last(), Some(expected.as_str()), "{package}");
   }
+  both(
+    &examples,
+    "pantry.goo",
+    "left [\"tea\", \"cocoa\"]\nmissing [\"juice\"]\n",
+  );
   both(&examples, "patterns.goo", "readings 2 total 42\n");
   both(
     &examples,
@@ -854,6 +860,7 @@ fn readme_and_language_guide_examples() {
     "[17, 260]\n[[0, 17], [1, 4]]\n",
     "[\"C\", \"D\", \"E\", \"F\"]\nKeys ABCD Keys ABCD!\n",
     "[\"Ace\", \"Queen\", \"King\"] [\"Ace\", \"King\"]\n[\"Jack\", \"Ace\", \"King\"] [\"Ace\", \"King\", \"Ten\"]\ngoo\n",
+    "[\"tea\", \"juice\", \"tea\"] [\"juice\", \"tea\"]\n[\"juice\", \"tea\"]\neg\n",
     "2 1 3\n1 3\n",
     "Option::Some(\"Bo\")\nOption::Some(1)\nOption::Some(0)\n[0, 5]\n",
     "Option::Some([3, 5, 3])\nOption::None\nOption::Some(11)\nOption::Some([0, 2])\n",
