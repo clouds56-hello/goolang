@@ -82,7 +82,40 @@ impl Builder<'_, '_> {
     Ok(Input::Rows(rows))
   }
 
-  pub(in crate::check) fn window(&mut self, mut rows: Rows, start: Option<Reg>, end: Reg) -> Rows {
+  // The second projection starts one logical row later, even on a
+  // reversed or sampled input. Each projection gets its own text cursor.
+  pub(super) fn adjacent_pairs(&mut self, rows: Rows) -> Rows {
+    let start = self.op(Op::Int(0));
+    let present = self.op(Op::Binary(Binary::Gt, rows.length, start));
+    self.emit(Inst::If(
+      present,
+      vec![Inst::Set(start, Op::Int(1))],
+      vec![],
+    ));
+    // Both children will only supply indexed rows. A range can keep
+    // its original bounds and use the same offset as a list here.
+    let second = self.project_window(rows.clone(), Some(start), rows.length, false);
+    Rows {
+      elem: Ty::Tuple(vec![rows.elem.clone(), rows.elem.clone()]),
+      length: second.length,
+      offset: None,
+      stride: None,
+      last: None,
+      source: RowSource::Zip(vec![rows, second]),
+    }
+  }
+
+  pub(in crate::check) fn window(&mut self, rows: Rows, start: Option<Reg>, end: Reg) -> Rows {
+    self.project_window(rows, start, end, true)
+  }
+
+  fn project_window(
+    &mut self,
+    mut rows: Rows,
+    start: Option<Reg>,
+    end: Reg,
+    slice_range: bool,
+  ) -> Rows {
     if start.is_none() && end == rows.length {
       return rows;
     }
@@ -116,7 +149,7 @@ impl Builder<'_, '_> {
         self.emit(Inst::If(nonempty, code, vec![]));
         rows.offset = Some(offset);
       }
-    } else if let Some(range) = rows.range() {
+    } else if slice_range && let Some(range) = rows.range() {
       // Keeping a compact progression lets sum, extrema and truth queries
       // continue to use their constant-work implementations.
       let range = self.range_slice(range, rows.length, lo, hi);

@@ -470,10 +470,11 @@ impl Builder<'_, '_> {
     } = *call;
     let expected = context.known();
     let enumerate = name.value == "enumerate";
+    let pairwise = name.value == "pairwise";
     let reverse = name.value == "reversed";
     let mut inputs = prefix.into_iter().chain(args);
     let count = args.len() + usize::from(prefix.is_some());
-    let width = if enumerate { 2 } else { count };
+    let width = if enumerate || pairwise { 2 } else { count };
     let fields = context::unique(context.shape(), |ty| {
       let Ty::List(elem) = ty else {
         return None;
@@ -484,7 +485,10 @@ impl Builder<'_, '_> {
       let Ty::Tuple(fields) = &**elem else {
         return None;
       };
-      (fields.len() == width && (!enumerate || fields[0] == Ty::I32)).then_some(fields.as_slice())
+      (fields.len() == width
+        && (!enumerate || fields[0] == Ty::I32)
+        && (!pairwise || fields[0] == fields[1]))
+        .then_some(fields.as_slice())
     });
     let hint = |index| fields.and_then(|fields| fields.get(index));
 
@@ -513,6 +517,11 @@ impl Builder<'_, '_> {
         Some(self.last_index(rows.length))
       };
       rows
+    } else if pairwise {
+      let Some(rows) = first.filter(|_| count == 1) else {
+        return Err(span.error("pairwise expects exactly one iterable"));
+      };
+      self.adjacent_pairs(rows)
     } else if enumerate {
       let Some(rows) = first.filter(|_| count <= 2) else {
         return Err(span.error("enumerate expects an iterable and an optional i32 start"));

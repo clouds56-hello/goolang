@@ -876,6 +876,8 @@ mod reduce;
 #[path = "conformance/scan.rs"]
 mod scan;
 
+#[path = "conformance/pairwise.rs"]
+mod pairwise;
 #[path = "conformance/predicate_windows.rs"]
 mod predicate_windows;
 #[path = "conformance/tuple_arguments.rs"]

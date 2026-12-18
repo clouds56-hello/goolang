@@ -2834,3 +2834,43 @@ fn spreading_a_receiver_preserves_lexical_scope_and_qualified_lookup() {
   );
   fails(root, &["check", "."], "no method or function in scope");
 }
+
+#[test]
+fn pairwise_uses_the_prelude_until_a_local_import_is_visible() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'trail'");
+  write(
+    root,
+    "src/ops.goo",
+    r#"
+    fn pairwise(xs: [i32], offset: i32 = 1) -> i32 { xs.sum() + offset }
+    fn series() -> [i32] { [3, 7, 2] }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use ops::pairwise as summarize;
+    fn main() {
+      let xs = ops::series();
+      println(pairwise(xs), xs.summarize());
+      {
+        println(xs.pairwise(), pairwise(xs, offset: 3));
+        use ops::pairwise;
+      }
+      println(xs.pairwise());
+    }
+    "#,
+  );
+  both(root, ".", "[(3, 7), (7, 2)] 13\n13 15\n[(3, 7), (7, 2)]\n");
+  write(root, "src/main.goo", "fn main() { pairwise(series()); }");
+  fails(root, &["check", "."], "unknown function `series`");
+  write(
+    root,
+    "src/main.goo",
+    "use ops::pairwise; fn main() { [1].pairwise(true); }",
+  );
+  fails(root, &["check", "."], "expected i32, found bool");
+}

@@ -5143,3 +5143,45 @@ fn tuple_arguments_keep_projected_fields_live_after_releasing_the_source() {
     );
   }
 }
+
+#[test]
+fn pairwise_keeps_shared_entries_reachable_after_the_input_is_released() {
+  let module = binary(include_str!("fixtures/pairwise.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const read = (p, n) => Array.from(new Int32Array(e.memory.buffer, p, n))
+      const list = p => read(p + 4, read(p, 1)[0])
+      const base = e.goo_live()
+      assert.equal(e.count(2147483647), 2147483646)
+      const pairs = e.final_pairs(4)
+      assert.deepEqual(list(pairs).map(p => read(p, 2)), [[2, 3], [1, 2], [0, 1]])
+      e.goo_release(pairs)
+      for (const n of [0, 1, 2, 10000]) {
+        const rows = e.entries(n, 17)
+        const saved = list(rows)
+        const result = e.neighbors(rows)
+        e.goo_release(rows)
+        e.goo_collect()
+        const values = list(result)
+        assert.equal(values.length, Math.max(0, n - 1))
+        for (const [i, pair] of values.entries()) {
+          const [a, b] = read(pair, 2)
+          assert.equal(a, saved[i])
+          assert.equal(b, saved[i + 1])
+          assert.equal(e.read(a), 82 + i + i % 256)
+          assert.equal(e.read(b), 83 + i + (i + 1) % 256)
+        }
+        e.goo_release(result)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      "#,
+    );
+  }
+}

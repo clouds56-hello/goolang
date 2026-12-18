@@ -271,7 +271,10 @@ impl<'p> Builder<'p, '_> {
     if primitives::ordering(&name.value) {
       return self.ordering_call(call, expected).map(Input::Value);
     }
-    if matches!(name.value.as_str(), "enumerate" | "zip" | "reversed") {
+    if matches!(
+      name.value.as_str(),
+      "enumerate" | "pairwise" | "zip" | "reversed"
+    ) {
       return self.traversal_call(call, hint);
     }
     if matches!(name.value.as_str(), "keys" | "values" | "items") {

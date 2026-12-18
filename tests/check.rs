@@ -8401,3 +8401,94 @@ fn combined_spreads_share_the_expanded_type_limit() {
     "expanded type is too large",
   );
 }
+
+#[test]
+fn pairwise_requires_one_visible_iterable_with_a_common_element_type() {
+  for (expression, message) in [
+    ("pairwise()", "pairwise expects exactly one iterable"),
+    ("[1,2].pairwise(1)", "pairwise expects exactly one iterable"),
+    (
+      "pairwise([1], [2])",
+      "pairwise expects exactly one iterable",
+    ),
+    (
+      "pairwise(xs: [1])",
+      "named arguments require a declared function",
+    ),
+    ("pairwise::<int>([1])", "does not take type arguments"),
+    ("pairwise(1)", "expected a sequence, found i32"),
+    (
+      "(1, true).pairwise()",
+      "tuple fields must have the same type",
+    ),
+    ("[].pairwise()", "cannot infer the element type"),
+    ("pairwise", "needs a callback type"),
+    ("[1].pairwise", "no field `pairwise`"),
+    ("[1,2].pairwise()[0].2", "no field `2`"),
+    ("[1].pairwise().map(((x,y,z)) => y)", "tuple has 2 fields"),
+  ] {
+    assert_body_error(&format!("let y = {expression};"), message);
+  }
+  assert_body_error(
+    "let f: ([i32]) => [i32] = pairwise;",
+    "cannot use `pairwise`",
+  );
+  assert_body_error(
+    "let xs = [1,2]; let p: [(int,int)] = xs.pairwise();",
+    "found [(i32, i32)]",
+  );
+  assert_body_error(
+    "let xs = [b\"a\"]; let p: [(bytearray,bytearray)] = pairwise(xs);",
+    "found [(bytes, bytes)]",
+  );
+  assert_body_error(
+    "let pairwise = true; [1,2].pairwise();",
+    "cannot call a value of type bool",
+  );
+  assert_body_error(
+    &format!("range(2){}.len();", ".pairwise()".repeat(14)),
+    "expanded type is too large",
+  );
+}
+
+#[test]
+fn direct_pairwise_counts_and_loops_do_not_materialize_pairs_or_a_second_range() {
+  use goo_runtime::Sequence;
+  use goolang::ir::{Inst, Op};
+
+  fn inspect(code: &[Inst], ranges: &mut usize) {
+    for instruction in code {
+      match instruction {
+        Inst::Set(_, Op::Sequence(Sequence::Range, _)) => *ranges += 1,
+        Inst::Set(_, Op::Pack(_) | Op::ListWithCapacity(_)) => panic!("unexpected collection"),
+        Inst::If(_, yes, no) => {
+          inspect(yes, ranges);
+          inspect(no, ranges);
+        }
+        Inst::Loop(body) => inspect(body, ranges),
+        _ => (),
+      }
+    }
+  }
+  let source = r#"
+    pub fn count(n: i32) -> i32 { (0..n).pairwise().len() }
+    pub fn gaps(n: i32) -> i32 {
+      let mut total = 0;
+      for (a, b) in pairwise(0..n) { total += b - a; }
+      total
+    }
+  "#;
+  assert_sequence_ops(source, &[("count", &[]), ("gaps", &["loop"])]);
+  for function in check(source).functions.iter().filter(|f| f.public) {
+    let mut ranges = 0;
+    inspect(&function.body, &mut ranges);
+    assert_eq!(ranges, 1, "{}", function.name);
+  }
+  assert_sequence_ops(
+    include_str!("fixtures/pairwise.goo"),
+    &[
+      ("neighbors", &["list", "loop", "item"]),
+      ("final_pairs", &["list", "loop", "item"]),
+    ],
+  );
+}

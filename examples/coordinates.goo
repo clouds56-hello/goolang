@@ -6,7 +6,7 @@ fn blocks(x0: i32, y0: i32, x1: i32, y1: i32) -> int {
 }
 
 fn distances(route: [Point]) -> [int] {
-  route.zip(route.drop(1)).map(((from, to)) => blocks(...from, ...to))
+  route.pairwise().map(((from, to)) => blocks(...from, ...to))
 }
 
 #[test]

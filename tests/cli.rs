@@ -760,6 +760,7 @@ fn library_and_rfc_tests() {
     ("balances.goo", 2),
     ("preamble.goo", 1),
     ("coordinates.goo", 1),
+    ("elevation.goo", 2),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -812,6 +813,7 @@ fn library_and_rfc_tests() {
     "preamble.goo",
     "Notes 2\n12:00 23\n# check probe\n12:05 24\n",
   );
+  both(&examples, "elevation.goo", "[5, 2, 1] 8\n");
   both(&examples, "coordinates.goo", "[7, 3, 2] 12\n");
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
@@ -860,6 +862,7 @@ fn readme_and_language_guide_examples() {
     "[3, 0, 7] 12 Wed\n[] [[], []]\n",
     "[12] Option::None Full\n",
     "0 -1\nOption::None 2\nPier End\n",
+    "[(4, 9), (9, 7), (7, 11)]\n[5, -2, 4]\n[]\n",
     concat!(
       "[(3, \"Review\"), (2, \"Sketch\")]\n",
       "Option::Some((3, \"Review\")) Option::Some((2, \"Sketch\"))\n",

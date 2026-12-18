@@ -1,6 +1,6 @@
 # RFC 0126 · Adjacent pairs
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Zip](0030-enumerate-zip.md), [Reversed traversal](0035-reversed.md), [Sequence windows](0039-sequence-windows.md), [Sampling](0076-step-by.md), [Uniform calls](0083-uniform-calls.md), [Tuple arguments](0125-tuple-arguments.md)
 
@@ -36,7 +36,7 @@ A stop finishes one leg and starts the next. A single stop gives no legs. Writin
 - Use normal iteration order and element types. Strings yield Unicode scalars as strings. A binary buffer or view supplies integer octets. Dictionaries supply keys. A tuple used as the source requires a common field type. A tuple used as an element stays one field of the pair.
 - An expected pair list with matching field types can supply the element type of an empty input or a literal. A previously stored sequence keeps its type. The expanded output type must fit the ordinary type limit even in a direct traversal.
 - Evaluate the input once. Apply preceding reversals, windows and strides before pairing. A following reversal changes row order and preserves the order inside each row. For `[1, 2, 3]`, reversing first starts with `(3, 2)`. Pairing first and then reversing starts with `(2, 3)`.
-- A saved result is an ordinary list of tuples with the usual collection limit. Pair fields retain references to the original element objects. A direct loop, comprehension, lookup or traversal can read projected positions without storing the pair list. A direct length or endpoint query works on a compact range larger than a materialized list.
+- A saved result uses the same list of tuples and allocation rules as `zip`. Pair fields retain references to the original element objects. A direct loop, comprehension, lookup or traversal can read projected positions without storing the pair list. A direct length or endpoint query works on a compact range larger than a materialized list.
 
 ## Alternatives and costs
 
@@ -57,5 +57,9 @@ Compare both spellings with an independent adjacent-index calculation on CPython
 Grouping into disjoint chunks and collecting wider overlapping windows have different final-row rules. They can be considered separately.
 
 ## Decision and evidence
+
+Keep the original input and use two positions in its traversal. The [walking route](../examples/coordinates.goo) now reads the route once. The [elevation example](../examples/elevation.goo) selects only uphill segments with a comprehension.
+
+The [checker tests](../tests/check.rs) verify that a direct count or destructuring loop needs just one range. The [execution tests](../tests/conformance/pairwise.rs) cover composition, lexical resolution and evaluation order. The [host fixture](../tests/fixtures/pairwise.goo) exercises retained entries on both targets.
 
 An initial prototype built a second range to shift the right position. Using a logical offset removes that allocation and the range index read in a length query. In 38,400 generated calls all 4,042 existing successes retained identical binaries and 1,582 additional calls compiled.

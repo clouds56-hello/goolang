@@ -152,6 +152,8 @@ A [list repetition](../rfcs/0048-list-operators.md) can produce up to 4,194,304 
 
 Saved [`enumerate` and `zip` results](../rfcs/0030-enumerate-zip.md) use the existing list and tuple layouts. Direct iterations generate rows as needed, including over large ranges. The [host tests](../tests/wasm.rs) retain an entire nested result across a forced collection and check that releasing it makes the entries collectible.
 
+[Adjacent pairs](language.md#adjacent-pairs) use the same layout as two-column zip results. Two pairs that share a source entry keep that entry live through either tuple. The [host tests](../tests/fixtures/pairwise.goo) read the shared views and call captured functions after releasing the source list.
+
 [Reduction](language.md#reducing-from-the-first-item) returns the ordinary option layout. An empty traversal produces tag one alone. A nonempty traversal produces tag zero and one value, even for a singleton. In the [host fixture](../tests/fixtures/reduce.goo), `choose` returns a selected entry with its original view and closure. Keeping the outer option alive retains that entry after releasing the list.
 
 [Predicate windows](language.md#taking-and-dropping-a-leading-run) preserve compact input ranges until a consumer needs a list. An exported `take_while` or `drop_while` result uses the ordinary list representation. The [host fixture](../tests/fixtures/predicate_windows.goo) selects entries containing memory views and closures. Retaining each output list keeps its entries live after the input is released.

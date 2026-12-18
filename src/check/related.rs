@@ -643,6 +643,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         name,
         "reversed"
           | "enumerate"
+          | "pairwise"
           | "zip"
           | "get"
           | "contains"
@@ -800,6 +801,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     let elem = Self::row_type(source)?;
     Some(match name.value.as_str() {
       "enumerate" if rest.len() <= 1 => Ty::list(Ty::tuple(vec![Ty::I32, elem])),
+      "pairwise" if rest.is_empty() => Ty::list(Ty::Tuple(vec![elem.clone(), elem])),
       "zip" => {
         let mut size = TypeSize::default();
         size.include(&elem, first.span).ok()?;

@@ -3253,3 +3253,30 @@ for i in (0, 17, 255, 256, 9000):
 "#,
   );
 }
+
+#[test]
+fn pairwise_shares_neighboring_entries_and_retains_their_fields() {
+  check_import(
+    include_str!("fixtures/pairwise.goo"),
+    r#"
+import gc
+
+assert m.count(2147483647) == 2147483646
+assert m.final_pairs(4) == [(2, 3), (1, 2), (0, 1)]
+assert m.gaps([9, 1, 2, 3, 4, 5], 1, 2, 3) == [(3, 1), (5, 3)]
+assert m.letters("a0雪1🌍", 2) == [("雪", "a"), ("🌍", "雪")]
+for n in (0, 1, 2, 10000):
+  rows = m.entries(n, 17)
+  pairs = m.neighbors(rows)
+  assert len(pairs) == max(0, n - 1)
+  assert all(a is rows[i] and b is rows[i + 1] for i, (a, b) in enumerate(pairs))
+  del rows
+  gc.collect()
+  for i, (a, b) in enumerate(pairs):
+    assert m.read(a) == 82 + i + i % 256
+    assert m.read(b) == 83 + i + (i + 1) % 256
+    if i:
+      assert pairs[i - 1][1] is a
+"#,
+  );
+}

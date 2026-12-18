@@ -3898,3 +3898,65 @@ fn tuple_arguments_preserve_artifacts_across_calls_and_module_order() {
     }
   }
 }
+
+#[test]
+fn pairwise_uses_the_same_visible_source_in_either_spelling() {
+  let build = |dot: bool, alias: bool, extra: bool| {
+    let read = if alias { "heights" } else { "ops::values" };
+    let call = if dot {
+      format!("{read}(3).pairwise()")
+    } else {
+      format!("pairwise({read}(3))")
+    };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn paths() {{ assert(build() == ([4, -2], 8)); }}
+      fn build() -> ([Score], i32) {{
+        let delta = {call}.map(((a, b)) => b - a);
+        let nums = [1, 2, 3];
+        (delta, nums.pairwise().map(((a, b)) => a + b).sum())
+      }}
+      use ops::values as heights;
+      use ops::Score;
+      "#
+    ));
+    package.sources.push(Source {
+      path: "ops.goo".into(),
+      text: r#"
+        fn values(n: Score) -> [Score] { [n, n + 4, n + 2] }
+        type Score = i32;
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn pairwise(xs: [i32]) -> i32 { 0 }
+          fn heights(n: i32) -> i32 { 0 }
+          struct Point { pairwise: () => str }
+          struct Spare {}
+          impl Spare { fn pairwise(self) -> str { "unused" } }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["paths"]);
+  for dot in [false, true] {
+    for alias in [false, true] {
+      let mut pkg = build(dot, alias, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["paths"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, alias {alias}"
+          );
+        }
+      }
+    }
+  }
+}

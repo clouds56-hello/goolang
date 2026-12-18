@@ -14,6 +14,7 @@ impl Builder<'_, '_> {
           | "format"
           | "assert"
           | "enumerate"
+          | "pairwise"
           | "zip"
           | "reversed"
           | "append"
