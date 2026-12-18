@@ -464,7 +464,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       E::Call(..) | E::NamedCall(..) => unreachable!(),
       E::Range(bounds) => self.range_expr(bounds),
-      E::Binary(Binary::Add, ..) if tuple_ops::literal_width(&expr.value).is_some() => {
+      E::Binary(Binary::Add, ..) if tuple_ops::pack_width(&expr.value).is_some() => {
         self.tuple(expr, hint)
       }
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span),
@@ -483,7 +483,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         rhs,
       ) => self.paired_expr(*op, lhs, rhs, hint, span),
       E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs),
-      E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, expected, span),
+      E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, hint, span),
       E::Lambda(params, body) => self.lambda(params, body, hint, span),
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),
       E::Match(..) => unreachable!(),
@@ -526,6 +526,16 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
     if matches!(op, Add | Mul) && (a.ty == Ty::Never || b.ty == Ty::Never) {
       return Ok(Value::never());
+    }
+    if op == Mul
+      && matches!(
+        (&a.ty, &b.ty),
+        (Ty::Unit, Ty::I32 | Ty::Int) | (Ty::I32 | Ty::Int, Ty::Unit)
+      )
+    {
+      return Err(invalid().help(
+        "Empty parentheses are unit. To repeat a tuple containing unit, write `((),) * 2`.",
+      ));
     }
     if op == Add && (matches!(a.ty, Ty::Tuple(_)) || matches!(b.ty, Ty::Tuple(_))) {
       return match (&a.ty, &b.ty) {

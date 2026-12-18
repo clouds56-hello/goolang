@@ -341,6 +341,11 @@ impl Builder {
         self.load(*r);
         self.asm.op(Call, 1);
       }
+      Op::TupleRepeat { source, count, .. } => {
+        self.load(*source);
+        self.int(i64::from(*count));
+        self.asm.op(BinaryOp, MUL);
+      }
       Op::ListRepeat(source, count) => {
         self.pair(*source, *count);
         self.asm.op(BinaryOp, MUL);

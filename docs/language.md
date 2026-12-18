@@ -387,6 +387,29 @@ This prints `north 20 24` and `66 (20, 24)`. The first result has type `(str, i3
 
 The [swatch example](../examples/swatches.goo) adds a fourth channel to each RGB color. See [RFC 0117](../rfcs/0117-tuple-concatenation.md).
 
+### Repeating a tuple
+
+Use `*` to repeat the fields of a tuple. The count can go on either side.
+
+```rust
+const ROUNDS: i32 = 3;
+
+fn main() {
+  let beat = ("tap", 2);
+  let rhythm = beat * ROUNDS;
+  println(rhythm, rhythm.5);
+  println(2 * (beat,));
+}
+```
+
+This prints `("tap", 2, "tap", 2, "tap", 2) 2` and `(("tap", 2), ("tap", 2))`. The first expression repeats the two fields. The second repeats a single field that holds the whole pair. Both evaluate the source once.
+
+- The count fixes the width of the result. Use a positive integer literal or an `i32` or `int` constant in scope. To compute a count, write `const ROUNDS: int = 1n + 2;`. A count of one keeps the original tuple. For a wider tuple, use a new binding.
+- Every copy keeps the same field types. The annotation in `let rows: ([int], [int]) = ([],) * 2;` supplies the missing element type. With a fresh literal a selection can supply it too, as in `let row: [int] = (([],) * 2).1;`.
+- For a runtime count or an empty result, repeat a list. Use `[beat] * n` for a list of pairs. For a flat list when the fields have one type, use `list((1, 2)) * n`. The [type size limits](#implementation-limits) apply to the entire tuple.
+
+The [rhythm example](../examples/rhythm.goo) combines a repeated beat and a two-step fill. See [RFC 0120](../rfcs/0120-tuple-repetition.md).
+
 ### Slices and byte buffers
 
 Use `xs[start..end]` for a half-open slice of a list, tuple, range, string, byte string, byte array or view. Omitted bounds default to zero and the sequence length, so `xs[..]` spans the whole sequence. Bounds must satisfy `0 <= start <= end <= xs.len()`. String positions count Unicode scalars. A tuple with one common field type gives a list. Other slices keep the type of their input.
@@ -860,7 +883,7 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 | Bitwise operations, in descending order | `&`, `^`, <code>&#124;</code> |
 | Short-circuit logic, in descending order | `&&`, <code>&#124;&#124;</code> |
 
-With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. Use [`divmod(a, b)`](primitives.md#quotient-and-remainder) for the floor quotient and its remainder. `**` always produces an `int`. Use [`pow(a, b, m)`](primitives.md#modular-powers) for a modular power or inverse. Equality compares scalar values, including mixed numeric types. Use `+` to concatenate strings, bytes or lists and `*` to repeat them.
+With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. Use [`divmod(a, b)`](primitives.md#quotient-and-remainder) for the floor quotient and its remainder. `**` always produces an `int`. Use [`pow(a, b, m)`](primitives.md#modular-powers) for a modular power or inverse. Equality compares scalar values, including mixed numeric types. Use `+` to concatenate strings, binary sequences, lists or [tuples](#concatenating-tuples) and `*` to repeat them. For [tuple repetition](#repeating-a-tuple), use a positive integer literal or constant.
 
 Operands and arguments evaluate left to right. The second operand of `&&` or `||` runs only when needed. Reassignment is a statement. It supports `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `**=`, `<<=`, `>>=`, `&=`, `|=` and `^=` on mutable locals and [indexed destinations](#indexed-updates).
 

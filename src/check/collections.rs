@@ -180,7 +180,7 @@ impl Builder<'_, '_> {
   }
 
   fn collection_input(&mut self, expr: &Expr, target: Option<&Ty>) -> Result<Value> {
-    if tuple_ops::literal_width(&expr.value).is_some() {
+    if self.tuple_literal_width(expr).is_some() {
       return self.tuple_input(expr, target.and_then(Ty::entry_type).as_ref());
     }
     let Some(target) = target else {

@@ -67,6 +67,7 @@ impl Builder<'_, '_> {
   }
 
   fn compound(&mut self, old: Value, op: Binary, rhs: &Expr, span: Span) -> Result<Value> {
+    let operand_start = self.code.len();
     let operand = match (op, &old.ty) {
       (Binary::Add, Ty::List(_)) | (Binary::BitOr, Ty::Dict(..)) => {
         self.expr(rhs, Some(&old.ty))?
@@ -80,11 +81,21 @@ impl Builder<'_, '_> {
       return Ok(operand);
     }
     let target = old.ty.clone();
-    let value = self.binary(op, old, operand, span)?;
+    let value = if op == Binary::Mul
+      && matches!(old.ty, Ty::Tuple(_))
+      && matches!(operand.ty, Ty::I32 | Ty::Int)
+    {
+      self.repeat_tuple(old, rhs, Some((operand_start, operand.reg)))?
+    } else {
+      self.binary(op, old, operand, span)?
+    };
     self.coerce(value, Some(&target), span).map_err(|err| {
       match (op, target) {
         (Binary::Add, Ty::Tuple(_)) => err.help(
           "Adding tuples changes the number of fields. Bind the result to a new variable.",
+        ),
+        (Binary::Mul, Ty::Tuple(_)) => err.help(
+          "Repeating a tuple changes its width. Bind the result to a new variable.",
         ),
         (Binary::Pow, Ty::I32) => err.help(
           "A power always produces an `int`. Use an `int` destination or convert the result explicitly with `i32(base ** exponent)`.",

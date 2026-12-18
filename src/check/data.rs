@@ -296,7 +296,7 @@ impl<'p> Builder<'p, '_> {
   }
 
   pub(super) fn tuple(&mut self, expr: &Expr, hint: Hint<'_>) -> Result<Value> {
-    let width = tuple_ops::literal_width(&expr.value).unwrap();
+    let width = tuple_ops::pack_width(&expr.value).unwrap();
     if width == 0 {
       return Ok(self.unit());
     }

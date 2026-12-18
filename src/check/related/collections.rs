@@ -155,7 +155,7 @@ impl Preview<'_, '_, '_> {
         _ => return Independent,
       },
     };
-    if tuple_ops::literal_width(&source.value).is_some() {
+    if self.builder.tuple_literal_width(source).is_some() {
       let Some(item) = ty.sequence_element() else {
         return Sequence;
       };

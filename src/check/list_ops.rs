@@ -27,15 +27,19 @@ impl Builder<'_, '_> {
     op: Binary,
     left: &Expr,
     right: &Expr,
-    expected: Option<&Ty>,
+    hint: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
+    let expected = hint.known();
     if op == Binary::Add
-      && let Some((prefix, suffix)) = self.tuple_operands(left, right, expected)
+      && let Some(sum) = self.tuple_addition(left, right, hint, span)
     {
-      let a = self.expr(left, Some(&prefix))?;
-      let b = self.expr(right, Some(&suffix))?;
-      return self.binary(op, a, b, span);
+      return sum;
+    }
+    if op == Binary::Mul
+      && let Some(product) = self.tuple_product(left, right, hint)
+    {
+      return product;
     }
     let mut preview = related::Preview::new(self);
     let target = context::unique(expected, |ty| matches!(ty, Ty::List(_)).then_some(ty));
@@ -89,6 +93,7 @@ impl Builder<'_, '_> {
       _ => operand_hint(left, expected),
     };
     let repeat_array = op == Binary::Mul && array && preview.returns_bytes(right);
+    let first_start = self.code.len();
     let a = self.lower_expr(left, Hint::Value(first), false)?;
     let second = match (op, &a.ty) {
       (Binary::Add, Ty::List(_)) => Some(&a.ty),
@@ -96,7 +101,19 @@ impl Builder<'_, '_> {
       (Binary::Mul, Ty::I32 | Ty::Int) if repeat_array => Some(&Ty::ByteArray),
       _ => operand_hint(right, expected),
     };
+    let second_start = self.code.len();
     let b = self.lower_expr(right, Hint::Value(second), false)?;
+    if op == Binary::Mul {
+      match (&a.ty, &b.ty) {
+        (Ty::Tuple(_), Ty::I32 | Ty::Int) => {
+          return self.repeat_tuple(a, right, Some((second_start, b.reg)));
+        }
+        (Ty::I32 | Ty::Int, Ty::Tuple(_)) => {
+          return self.repeat_tuple(b, left, Some((first_start, a.reg)));
+        }
+        _ => {}
+      }
+    }
     self.binary(op, a, b, span)
   }
 

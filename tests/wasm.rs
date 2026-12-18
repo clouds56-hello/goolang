@@ -4868,3 +4868,44 @@ fn sequence_removal_traces_copies_and_retains_original_views() {
     );
   }
 }
+
+#[test]
+fn tuple_repeat_traces_each_field_after_the_source_is_released() {
+  let module = binary(include_str!("fixtures/tuple_repeat.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const read = (p, n) => Array.from(words(p, n))
+      const input = e.goo_alloc(8)
+      const base = e.goo_live()
+      for (const n of [0, 1, 127, 255]) {
+        words(input, 2).set([n, 0 - n])
+        const same = e.once(input)
+        assert.equal(same, input)
+        e.goo_release(same)
+        const copy = e.double(input)
+        words(input, 2).fill(0)
+        const part = e.phrase(n, 5)
+        const fields = read(part, 4)
+        const repeated = e.play(part)
+        assert.notEqual(repeated, part)
+        e.goo_release(part)
+        e.goo_collect()
+        assert.deepEqual(read(copy, 4), [n, 0 - n, n, 0 - n])
+        assert.deepEqual(read(repeated, 12), fields.concat(fields, fields))
+        assert.equal(e.read(repeated), 2 * n + 5 + 66)
+        e.goo_release(repeated)
+        e.goo_release(copy)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      "#,
+    );
+  }
+}

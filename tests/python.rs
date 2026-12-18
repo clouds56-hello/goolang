@@ -3095,3 +3095,29 @@ else:
 "#,
   );
 }
+
+#[test]
+fn tuple_repeat_keeps_native_references_to_all_source_fields() {
+  check_import(
+    include_str!("fixtures/tuple_repeat.goo"),
+    r#"
+import gc
+
+for n in [0, 1, 127, 255]:
+  pair = (n, -n)
+  assert m.once(pair) is pair
+  assert m.double(pair) == pair * 2
+  part = m.phrase(n, 5)
+  repeated = m.play(part)
+  assert type(repeated) is tuple and len(repeated) == 12
+  assert all(a is b for a, b in zip(repeated, part * 3))
+  del part
+  gc.collect()
+  assert repeated[0] == [n, n + 1]
+  assert repeated[1] == bytearray([n, 66, 67])
+  assert repeated[10].obj is repeated[5] and bytes(repeated[6]) == b"BC"
+  assert m.read(repeated) == 2 * n + 5 + 66
+  repeated[2].release()
+"#,
+  );
+}

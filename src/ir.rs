@@ -111,6 +111,12 @@ pub enum Op {
     left_width: u32,
     right_width: u32,
   },
+  /// Repeat a packed tuple of a statically known width and count.
+  TupleRepeat {
+    source: Reg,
+    width: u32,
+    count: u32,
+  },
   ListWithCapacity(Reg),
   /// Copy the prefix and reserve room for the given number of pushes.
   ListWithPrefix(Reg, Reg),

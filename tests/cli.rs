@@ -754,6 +754,7 @@ fn library_and_rfc_tests() {
     ("standings.goo", 1),
     ("stops.goo", 2),
     ("swatches.goo", 1),
+    ("rhythm.goo", 1),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -780,6 +781,11 @@ fn library_and_rfc_tests() {
     &examples,
     "priority_queue.goo",
     "1. invoices\n2. tickets\n3. poster\n",
+  );
+  both(
+    &examples,
+    "rhythm.goo",
+    "1 kick  90\n2 hat   40\n3 kick  90\n4 hat   40\n5 kick  90\n6 hat   40\n7 snare 85\n8 hat   60\n",
   );
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
@@ -819,6 +825,7 @@ fn readme_and_language_guide_examples() {
     "true false\n28\n[12, 13, 14]\n",
     "123 1\n[39, 41] 0\n[86, 78, 82]\n2 final 43\n",
     "north 20 24\n66 (20, 24)\n",
+    "(\"tap\", 2, \"tap\", 2, \"tap\", 2) 2\n((\"tap\", 2), (\"tap\", 2))\n",
     "N-042 42\n",
     "2 8\nblue\ngreen\n",
     "Blue 0\nRed 10\n",

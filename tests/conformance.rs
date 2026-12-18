@@ -863,3 +863,6 @@ mod keyed_updates;
 
 #[path = "conformance/sequence_remove.rs"]
 mod sequence_remove;
+
+#[path = "conformance/tuple_repeat.rs"]
+mod tuple_repeat;

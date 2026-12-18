@@ -3490,3 +3490,68 @@ fn sequence_removal_uses_the_same_code_in_either_spelling_and_module_order() {
     }
   }
 }
+
+#[test]
+fn tuple_product_spelling_and_module_order_preserve_all_artifacts() {
+  let build = |dot: bool, reverse: bool, extra: bool| {
+    let part = if dot { "7.part()" } else { "part(7)" };
+    let product = if reverse { "COUNT * row" } else { "row * 2n" };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn repeated() {{
+        assert(build() == ("id", 7n, 0, "x!", 7n));
+      }}
+      fn build() -> (str, int, i32, str, int) {{
+        let row: Row = {part} + (LABEL, [], b"x!");
+        let fields = {product};
+        (fields.1, fields.0, fields.6.len(), fields.7.decode(), fields.4)
+      }}
+      type Row = (int, str, [int], bytearray);
+      use parts::{{NAME as LABEL, part, TIMES as COUNT}};
+      "#
+    ));
+    package.sources.push(Source {
+      path: "parts.goo".into(),
+      text: r#"
+        const TIMES: i32 = 1 + 1;
+        const NAME: str = "id";
+        multi fn part(n: i32) -> (int,) { (int(n),) }
+        multi fn part(text: str) -> (str, i32) { (text, text.len()) }
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn part(n: i32) -> bool { false }
+          struct Point { part: (int) => str }
+          const COUNT: i32 = 3;
+          struct Spare {}
+          impl Spare {
+            fn part(self) -> str { "unused" }
+            fn len(self) -> i32 { 9 }
+          }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["repeated"]);
+  for dot in [false, true] {
+    for reverse in [false, true] {
+      let mut pkg = build(dot, reverse, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["repeated"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, reverse {reverse}"
+          );
+        }
+      }
+    }
+  }
+}

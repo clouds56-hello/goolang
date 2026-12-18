@@ -63,7 +63,7 @@ Run the guide and a scoring example. Test singleton, mixed and nested tuples, al
 
 ## Open questions
 
-[RFC 0117](0117-tuple-concatenation.md) defines concatenation. Repetition still needs rules for the result type and its size.
+[RFC 0117](0117-tuple-concatenation.md) defines concatenation. [RFC 0120](0120-tuple-repetition.md) defines repetition and its size limits.
 
 ## Decision and evidence
 

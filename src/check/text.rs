@@ -213,7 +213,7 @@ impl Builder<'_, '_> {
       Ty::Tuple(fields) if op.method.affix() => {
         for (i, ty) in fields.iter().enumerate() {
           if *ty != Ty::Never && !compatible(ty) {
-            let span = if tuple_ops::literal_width(&arg.value).is_some() {
+            let span = if tuple_ops::pack_width(&arg.value).is_some() {
               tuple_ops::literal_fields(arg).nth(i).unwrap().span
             } else {
               arg.span

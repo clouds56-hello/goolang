@@ -67,7 +67,7 @@ pub(super) type Scope<'s> = BTreeMap<&'s str, LocalType<'s>>;
 pub(super) type Bindings<'s> = Vec<(&'s str, LocalType<'s>)>;
 
 pub(super) struct Preview<'b, 'p, 'a> {
-  builder: &'b Builder<'p, 'a>,
+  pub(super) builder: &'b Builder<'p, 'a>,
   remaining: usize,
   checking_receiver: bool,
   mark_overloads: bool,
@@ -509,6 +509,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           (Mul, Ty::I32 | Ty::Int | &mut UNRESOLVED, b @ (Ty::ByteArray | Ty::Bytes)) => b,
           (Mul, Ty::MemoryView, Ty::I32 | Ty::Int | UNRESOLVED)
           | (Mul, Ty::I32 | Ty::Int | &mut UNRESOLVED, Ty::MemoryView) => Ty::Bytes,
+          (Mul, Ty::Tuple(_), Ty::I32 | Ty::Int) => self.repeated_tuple(&a, right, locals)?,
+          (Mul, Ty::I32 | Ty::Int, b @ Ty::Tuple(_)) => self.repeated_tuple(&b, left, locals)?,
           (Mul, Ty::List(_), Ty::I32 | Ty::Int) => a,
           (Mul, Ty::I32 | Ty::Int, b @ Ty::List(_)) => b,
           (_, a, b) if self.tracking_owners() && (opaque(a) || opaque(&b)) => NO_OWNER,
@@ -593,6 +595,19 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return Some(UNRESOLVED);
     }
     Some(ty)
+  }
+
+  fn repeated_tuple(&self, ty: &Ty, times: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
+    if let ExprKind::Var(name) = &times.value
+      && locals?.contains_key(name.value.as_str())
+    {
+      return None;
+    }
+    let copies = self.builder.tuple_count(times)?;
+    if copies == 0 || copies > self.remaining {
+      return None;
+    }
+    tuple_ops::repeated(ty, copies, times.span).ok()
   }
 
   fn indexed(ty: Ty) -> Option<Ty> {

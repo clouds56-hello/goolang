@@ -282,6 +282,23 @@ pub(crate) struct TypeSize {
 }
 
 impl TypeSize {
+  const MAX_NODES: usize = 16_384;
+
+  // The root stays a single tuple. Each field's complete subtree
+  // occurs once per copy. Check the budget before duplicating it.
+  pub fn tuple_copies(ty: &Ty, count: usize, span: Span) -> Result<(), Diagnostic> {
+    let mut size = Self::default();
+    size.include(ty, span)?;
+    if (size.nodes - 1).saturating_mul(count) >= Self::MAX_NODES {
+      return Err(
+        span
+          .error("expanded type is too large")
+          .help("Use fewer copies or repeat a list when all fields have the same type."),
+      );
+    }
+    Ok(())
+  }
+
   pub fn include(&mut self, ty: &Ty, span: Span) -> Result<(), Diagnostic> {
     self.visit(ty, span, None, 1)
   }
@@ -299,7 +316,7 @@ impl TypeSize {
       return self.visit(t, span, None, depth);
     }
     self.nodes += 1;
-    if depth > 128 || self.nodes > 16_384 {
+    if depth > 128 || self.nodes > Self::MAX_NODES {
       return Err(
         span
           .error("expanded type is too large")

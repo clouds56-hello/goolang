@@ -1,0 +1,23 @@
+type Hit = (str, i32);
+type Bar = (Hit, Hit, Hit, Hit, Hit, Hit, Hit, Hit);
+
+fn groove() -> Bar {
+  let beat = (("kick", 90), ("hat", 40));
+  beat * REPEATS + (("snare", 85), ("hat", 60))
+}
+
+fn main() {
+  for (step, (drum, volume)) in groove().enumerate() {
+    println(f"{step + 1} {drum:5} {volume}");
+  }
+}
+
+const REPEATS: i32 = 3;
+
+#[test]
+fn the_last_two_steps_are_a_fill() {
+  let bar = groove();
+  assert(bar[0..6] == list(3 * (("kick", 90), ("hat", 40))));
+  assert(bar.6 == ("snare", 85));
+  assert(bar.7 == ("hat", 60));
+}

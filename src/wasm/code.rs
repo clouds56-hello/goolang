@@ -341,6 +341,34 @@ impl Codegen<'_> {
           .call_indirect(0, self.types.id(internal_arity(args.len()), true));
       }
       Op::Pack(fields) => self.pack(w, dest, None, fields),
+      Op::TupleRepeat {
+        source,
+        width,
+        count,
+      } => {
+        // Allocate one traced block, copy the original tuple once,
+        // then double the initialized prefix up to the final width.
+        let mut filled = 4 * *width as i32;
+        let total = filled * *count as i32;
+        w.i32_const(total)
+          .call(self.layout.runtime["gc_object"])
+          .local_set(dest);
+        w.local_get(dest)
+          .local_get(*source)
+          .i32_const(filled)
+          .memory_copy(0, 0);
+        while filled < total {
+          let n = filled.min(total - filled);
+          w.local_get(dest)
+            .i32_const(filled)
+            .i32_add()
+            .local_get(dest)
+            .i32_const(n)
+            .memory_copy(0, 0);
+          filled += n;
+        }
+        w.local_get(dest);
+      }
       Op::TupleConcat {
         left,
         right,

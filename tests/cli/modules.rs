@@ -2554,3 +2554,50 @@ fn removal_obeys_lexical_scope_and_method_priority_in_a_package() {
   );
   both(root, ".", "3 2 20\n[1, 2] red\n4 9 4\n8 1 10\n");
 }
+
+#[test]
+fn tuple_repeat_resolves_count_names_in_lexical_scope() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = \"beats\"");
+  write(root, "src/meter.goo", "pub const COPIES: int = 1n + 1;");
+  write(root, "src/pattern.goo", "pub use meter::COPIES as TIMES;");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn main() {
+      let COPIES = 4;
+      let rows: [[int]] = list(([],) * package::meter::COPIES);
+      println(rows, COPIES * (3 + 1));
+      println(("hit",) * COUNT, pattern::TIMES * (1,));
+      {
+        println(BARS * (true,));
+        use meter::COPIES as BARS;
+      }
+    }
+    use pattern::TIMES as COUNT;
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "[[], []] 16\n(\"hit\", \"hit\") (1, 1)\n(true, true)\n",
+  );
+
+  write(root, "src/main.goo", "fn main() { let r = (1,) * COPIES; }");
+  fails(root, &["check", "."], "unknown name `COPIES`");
+  fails(root, &["check", "."], "use meter::COPIES;");
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use meter::COPIES;
+    fn main() {
+      let COPIES = 2;
+      let r = (1,) * COPIES;
+    }
+    "#,
+  );
+  fails(root, &["check", "."], "integer literal or a named constant");
+}

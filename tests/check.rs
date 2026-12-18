@@ -7822,3 +7822,127 @@ fn sequence_removal_collects_direct_inputs_in_one_loop_and_one_list() {
     ],
   );
 }
+
+#[test]
+fn tuple_repeat_points_to_invalid_counts_and_suggests_a_list() {
+  for (count, message, advice) in [
+    ("0", "positive count", "list"),
+    ("-3n", "positive count", "list"),
+    ("ZERO", "positive count", "list"),
+    (
+      "copies",
+      "integer literal or a named constant",
+      "list(pair)",
+    ),
+    ("n()", "integer literal or a named constant", "list(pair)"),
+    ("(1 + 1)", "integer literal or a named constant", "[pair]"),
+  ] {
+    for expr in [format!("{count} * pair"), format!("pair * {count}")] {
+      let source = format!(
+        "fn n() -> i32 {{ 2 }} const ZERO: int = 2n - 2;\n\
+        fn main() {{ let copies = 3; let pair = (1, 2); {expr}; }}"
+      );
+      let pkg = Package::single(&source);
+      let err = pkg.check().unwrap_err();
+      assert!(err.message.contains(message), "{}", pkg.render(&err));
+      assert!(err.help.as_ref().unwrap().contains(advice));
+      let bad = &source[err.span.start..err.span.end];
+      let expected = count
+        .strip_prefix('(')
+        .and_then(|text| text.strip_suffix(')'))
+        .unwrap_or(count);
+      assert_eq!(bad, expected);
+    }
+  }
+}
+
+#[test]
+fn tuple_repeat_checks_types_and_assignment_width() {
+  for (body, message) in [
+    ("() * 3;", "invalid operands for Mul"),
+    ("2 * ();", "invalid operands for Mul"),
+    ("(1,) * 2.0;", "invalid operands for Mul"),
+    ("[1] * (2,);", "invalid operands for Mul"),
+    ("let p: (int, i32) = (1,) * 2;", "expected (int, i32)"),
+    (
+      "let a = (1,); let p: (int, int) = 2 * a;",
+      "expected (int,), found (i32,)",
+    ),
+    (
+      "let p: ([int], [int]) | ([str], [str]) = ([],) * 2;",
+      "cannot infer the element type",
+    ),
+    (
+      "let p = ([],) * 2 + ([3],);",
+      "cannot infer the element type",
+    ),
+    (
+      "let p = (1, true) * 2; p[1];",
+      "tuple fields must have the same type",
+    ),
+  ] {
+    let pkg = Package::single(format!("fn main() {{ {body} }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(err.message.contains(message), "{}", pkg.render(&err));
+  }
+  for target in ["let mut p = (1,); p", "let mut xs = [(1,)]; xs[0]"] {
+    let pkg = Package::single(format!("fn main() {{ {target} *= 2; }}"));
+    let err = pkg.check().unwrap_err();
+    assert!(err.message.contains("expected (i32,), found (i32, i32)"));
+    assert!(err.help.unwrap().contains("new variable"));
+  }
+}
+
+#[test]
+fn tuple_repeat_bounds_the_expanded_type_before_copying_fields() {
+  for (part, limit) in [("(1,)", 16383), ("([1],)", 8191), ("((1, 2),)", 5461)] {
+    check(&format!("fn main() {{ let row = {part} * {limit}; }}"));
+    for count in [
+      format!("{}", limit + 1),
+      "4294967298".into(),
+      "999999999999999999999999999999999999999n".into(),
+    ] {
+      let source = format!("fn main() {{ let row = {count} * {part}; }}");
+      let err = Package::single(&source).check().unwrap_err();
+      assert_eq!(err.message, "expanded type is too large");
+      assert_eq!(&source[err.span.start..err.span.end], count);
+    }
+  }
+}
+
+#[test]
+fn tuple_repeat_keeps_one_source_and_an_immediate_count_in_the_ir() {
+  use goolang::ir::{Inst, Op};
+  let program = check(
+    r#"
+    pub fn twice(p: (int, str)) -> (int, str, int, str) { N * p }
+    pub fn once(p: (int, str)) -> (int, str) { p * 1n }
+    pub fn field(p: (int, str)) -> str { (p * 3n).5 }
+    const N: int = 2n;
+    "#,
+  );
+  let body = |name| {
+    &program
+      .functions
+      .iter()
+      .find(|f| f.name == name)
+      .unwrap()
+      .body
+  };
+  assert!(matches!(
+    body("twice").as_slice(),
+    [
+      Inst::Set(out, Op::TupleRepeat { source: 1, width: 2, count: 2 }),
+      Inst::Return(result),
+    ] if out == result
+  ));
+  assert!(matches!(body("once").as_slice(), [Inst::Return(1)]));
+  assert!(matches!(
+    body("field").as_slice(),
+    [
+      Inst::Set(out, Op::TupleRepeat { source: 1, width: 2, count: 3 }),
+      Inst::Set(field, Op::Field(row, 5)),
+      Inst::Return(result),
+    ] if out == row && field == result
+  ));
+}

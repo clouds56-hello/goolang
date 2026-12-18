@@ -1,6 +1,6 @@
 # RFC 0120 · Repeating a tuple
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Constants](0006-public-constants.md), [List operators](0048-list-operators.md), [Selecting from literals](0106-literal-selection.md), [Tuples as sequences](0114-tuple-sequences.md), [Concatenating tuples](0117-tuple-concatenation.md)
 
@@ -57,4 +57,6 @@ A later proposal could consider a general syntax for constant expressions in typ
 
 ## Decision and evidence
 
-The prototype preserved previously valid operator programs in two comparison suites. A first attempt passed context only from a complete tuple annotation. Selecting a field or converting a repeated literal into a list then lost useful information. Routing the hint to the written source field covers those cases while preserving a single evaluation. Further checks cover diagnostics, limits and the cost of very wide products.
+Adopt positive literal and named constant counts, with an unchanged tuple representation and a single source evaluation. The [checker](../src/check/tuple_ops.rs) routes hints to the written fields. The [execution tests](../tests/conformance/tuple_repeat.rs) cover the guide, generic and overloaded calls, snapshots, bounds and the maximum width. The [rhythm example](../examples/rhythm.goo) combines addition and repetition.
+
+In the prototype, 32,000 inputs on each of five hosts matched explicit field sequences across 192 widths and counts. The [host checks](../tests/fixtures/tuple_repeat.goo) kept nested references alive after releasing the source. A function reading a dynamic field of a repeated singleton took four IR instructions at both 2 and 16,383 copies. The Wasm module grew by 200 bytes and all three CPython file sizes stayed the same. The operator comparison preserved all 7,032 earlier successes across 44,928 products and added 1,884.

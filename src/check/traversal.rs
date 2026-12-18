@@ -361,7 +361,7 @@ impl Builder<'_, '_> {
       && (matches!(
         expr.value,
         ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Slice(..)
-      ) || tuple_ops::literal_width(&expr.value).is_some())
+      ) || self.tuple_literal_width(expr).is_some())
     {
       self.input(expr, Some(item))
     } else {
@@ -372,7 +372,7 @@ impl Builder<'_, '_> {
   // Ordinary tuple fields are independent. When a literal supplies a
   // sequence, complete missing types only if all known parts agree.
   pub(super) fn tuple_input(&mut self, expr: &Expr, hint: Option<&Ty>) -> Result<Value> {
-    let peer = if hint.is_none() && tuple_ops::literal_width(&expr.value).unwrap() > 1 {
+    let peer = if hint.is_none() && self.tuple_literal_width(expr).unwrap() > 1 {
       related::Preview::new(self).tuple_item(expr)
     } else {
       None
@@ -393,7 +393,7 @@ impl Builder<'_, '_> {
     if matches!(expr.value, E::Call(..) | E::NamedCall(..) | E::Slice(..)) {
       return self.traversal_input(expr, elem);
     }
-    if tuple_ops::literal_width(&expr.value).is_some() {
+    if self.tuple_literal_width(expr).is_some() {
       return self.tuple_input(expr, elem).map(Input::Value);
     }
     if let Some(partial) = elem.filter(|ty| related::incomplete(ty)) {

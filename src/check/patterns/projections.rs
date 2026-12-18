@@ -21,7 +21,7 @@ pub(super) struct Projections {
 impl Builder<'_, '_> {
   pub(super) fn pattern_subject(&mut self, expr: &Expr) -> Result<(Ty, Subject)> {
     // A tuple pattern consumes individual fields, each with its own type.
-    if tuple_ops::literal_width(&expr.value).is_some() {
+    if self.tuple_literal_width(expr).is_some() {
       let value = self.expr(expr, None)?;
       return Ok((value.ty, Subject::Value(value.reg)));
     }

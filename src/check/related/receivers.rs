@@ -94,7 +94,17 @@ impl Preview<'_, '_, '_> {
     self.remaining = self.remaining.checked_sub(1)?;
     match &expr.value {
       ExprKind::Tuple(fields) => (!fields.is_empty()).then_some(Exact(fields.len())),
-      ExprKind::Binary(Binary::Add, a, b) => Some(self.tuple_width(a)?.plus(self.tuple_width(b)?)),
+      ExprKind::Binary(Binary::Add, a, b) => self.tuple_width(a)?.plus(self.tuple_width(b)?),
+      ExprKind::Binary(Binary::Mul, a, b) => {
+        let (source, _, n) = self.builder.static_product(a, b)?;
+        if n == 0 {
+          return None;
+        }
+        match self.tuple_width(source)? {
+          Exact(k) => Some(Exact(k.checked_mul(n)?)),
+          AtLeast(k) => Some(AtLeast(k.checked_mul(n)?)),
+        }
+      }
       _ => {
         self.mark_overloads = true;
         match self.receiver_type(expr, Some(&Scope::new()))? {

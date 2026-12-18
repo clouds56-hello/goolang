@@ -55,7 +55,7 @@ Run the guide and a color swatch example. Check singletons, mixed fields, aliase
 
 ## Open questions
 
-Repetition needs a separate decision about the count, zero results and the static result type. This proposal covers concatenation only.
+[RFC 0120](0120-tuple-repetition.md) defines tuple repetition, including the count, the static result type and the rule for zero.
 
 ## Decision and evidence
 
