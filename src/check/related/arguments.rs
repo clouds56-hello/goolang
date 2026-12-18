@@ -139,7 +139,7 @@ impl Preview<'_, '_, '_> {
       if !named.is_empty() || count < sig.params.len() {
         self.remaining = self.remaining.checked_sub(sig.params.len())?;
       }
-      let Ok((slots, _)) = sig.argument_slots(name, &inputs, named, 0, name.span) else {
+      let Ok((slots, omitted)) = sig.argument_slots(name, &inputs, named, 0, name.span) else {
         continue;
       };
       if self.tracking_owners() && targets.choices.len() > 1 {
@@ -149,7 +149,7 @@ impl Preview<'_, '_, '_> {
           _ => {}
         }
       }
-      if found.replace((target, slots)).is_some() {
+      if found.replace((target, slots, omitted)).is_some() {
         // Never speculate about the winning overload from argument types.
         if !self.tracking_owners() {
           // With multiple layouts, direct() checks the arguments without
@@ -166,7 +166,7 @@ impl Preview<'_, '_, '_> {
     if ambiguous {
       return self.overloaded(owners);
     }
-    let (target, slots) = found?;
+    let (target, slots, omitted) = found?;
     if !target.result.has_param() {
       return Some(target.result.as_ref().clone());
     }
@@ -215,6 +215,16 @@ impl Preview<'_, '_, '_> {
             unresolved_input = true;
           }
         }
+      }
+      if !omitted.is_empty() && bound.len() < target.slots {
+        self.contextual_results(
+          name.span,
+          target.id,
+          &target.params,
+          &omitted,
+          locals,
+          &mut bound,
+        );
       }
       // Preserve shapes such as page() -> [T] or keep([]) -> [T] for
       // related expressions. No missing slot can become an argument hint.

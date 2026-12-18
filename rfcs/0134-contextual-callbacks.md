@@ -66,7 +66,7 @@ Compare each omitted callback with an explicit reference on Python and Wasm. Che
 
 ## Open questions
 
-Should a uniquely typed callback result be able to infer a type argument left unknown by the caller? That would help a generic loop whose item type appears only in its `iter` callback and result. This proposal requires the caller to supply the missing context.
+Should a uniquely typed callback result be able to infer a type argument left unknown by the caller? That would help a generic loop whose item type appears only in its `iter` callback and result. [RFC 0135](0135-callback-result-inference.md) extends this rule when all callback inputs are known.
 
 ## Decision and evidence
 

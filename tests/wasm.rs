@@ -5442,3 +5442,32 @@ fn contextual_callbacks_are_ordinary_host_values_and_keep_their_captures_alive()
     );
   }
 }
+
+#[test]
+fn inferred_contextual_results_retain_captured_values_across_collection() {
+  let module = binary(include_str!("fixtures/using_result.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const input = e.goo_alloc(16)
+      const base = e.goo_live()
+      words(input, 4).set([3, 1, -2, 9])
+      const steps = e.handlers(input, 7)
+      words(input, 4).fill(0)
+      e.goo_collect()
+      assert.equal(words(steps, 1)[0], 3)
+      const result = Array.from(words(steps + 4, 3)).map(f => e.apply(f, 2))
+      assert.deepEqual(result, [10, 7, 18])
+      e.goo_release(steps)
+      e.goo_collect()
+      assert.equal(e.goo_live(), base)
+      "#,
+    );
+  }
+}

@@ -94,6 +94,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Race bibs](examples/bibs.goo) | `goo run examples/bibs.goo` | Assign a starting group by checking each runner’s bib number against a [bounded range](docs/language.md#bounded-ranges) |
 | [Bookings](examples/bookings.goo) | `goo run examples/bookings.goo` | Look up a show and a seat using [bindings in match guards](docs/language.md#bindings-in-match-guards) |
 | [Departures](examples/departures.goo) | `goo run examples/departures.goo` | Filter a train board by time and assigned platform using [condition chains](docs/language.md#condition-chains) |
+| [Sensor readings](examples/readings.goo) | `goo run examples/readings.goo` | [Infer a generic result](docs/language.md#results-from-callbacks) from a loop source and its row operation |
 | [Workshop schedule](examples/workshop.goo) | `goo run examples/workshop.goo` | Forward a [contextual callback](docs/language.md#contextual-callbacks) to count questions or just the talks |
 | [Greenhouse readings](examples/greenhouse.goo) | `goo run examples/greenhouse.goo` | [Declare a lambda result](docs/language.md#declaring-a-lambda-result) to handle a missing reading without stopping the remaining checks |
 | [Label sheets](examples/sheets.goo) | `goo run examples/sheets.goo` | [Unpack function parameters](docs/language.md#parameter-patterns) and calculate a default from the two dimensions of a sheet |

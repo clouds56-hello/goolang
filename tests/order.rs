@@ -4348,3 +4348,49 @@ fn contextual_callbacks_match_explicit_references_in_every_file_order() {
     assert!(artifacts(&pkg, &["check"]) == expected);
   }
 }
+
+#[test]
+fn callbacks_infer_the_same_results_as_explicit_types_through_imports() {
+  let build = |annotate: bool| {
+    let types = if annotate { "::<Item, [i32]>" } else { "" };
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(run()); }}
+      #[test] fn check() {{ assert(run() == [5, 6]); }}
+      fn run() -> [i32] {{
+        let item = Item {{ n: 5 }};
+        let result = compute{types}(item);
+        use api::values as key;
+        result
+      }}
+      use api::Row as Item;
+      use helper::project as compute;
+      "#,
+    ));
+    for (name, text) in [
+      (
+        "helper",
+        "fn project<T, U>(x: T, using key: (T) => U) -> U { key(x) }",
+      ),
+      ("api", "pub use model::{Row, values};"),
+      (
+        "model",
+        "pub struct Row { n: i32 }
+      pub fn values(r: Row) -> [i32] { [r.n, r.n + 1] }",
+      ),
+      ("unrelated", "fn key(x: model::Row) -> bool { false }"),
+    ] {
+      pkg.sources.push(Source {
+        path: format!("{name}.goo").into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(true), &["check"]);
+  let mut pkg = build(false);
+  for _ in 0..pkg.sources.len() {
+    pkg.sources.rotate_left(1);
+    assert!(artifacts(&pkg, &["check"]) == expected);
+  }
+}

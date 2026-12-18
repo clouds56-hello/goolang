@@ -3447,3 +3447,20 @@ for i, f in enumerate(handlers):
 "#,
   );
 }
+
+#[test]
+fn contextual_results_can_be_retained_function_values() {
+  check_import(
+    include_str!("fixtures/using_result.goo"),
+    r#"
+import gc
+
+items = [1, -2, 9]
+assert m.labels(items) == ['#1', '#-2', '#9']
+steps = m.handlers(items, 7)
+items.clear()
+gc.collect()
+assert [m.apply(f, 2) for f in steps] == [10, 7, 18]
+"#,
+  );
+}

@@ -236,6 +236,7 @@ impl Builder<'_, '_> {
     let infer_args = targets.infer;
     let actual: Vec<_> = values.iter().map(|v| v.ty.clone()).collect();
     let mut viable = Vec::new();
+    let unique_layout = candidates.len() == 1;
     'candidate: for layout in candidates {
       let sig = &self.env.functions[layout.id];
       let mut bound = targets.initial.clone();
@@ -245,6 +246,17 @@ impl Builder<'_, '_> {
             continue 'candidate;
           }
         }
+      }
+      // An implicit callback cannot break a tie between overloads.
+      if unique_layout && infer_args && !layout.omitted.is_empty() {
+        related::Preview::for_call(self).contextual_results(
+          name.span,
+          layout.id,
+          layout.params,
+          &layout.omitted,
+          &related::Scope::new(),
+          &mut bound,
+        );
       }
       if let Some(owner) = &targets.owner
         && let Err(err) = owner.validate(&bound)
@@ -258,6 +270,9 @@ impl Builder<'_, '_> {
         let param = &layout.params[slot];
         if param.has_param() && substitute(param, &bound, span)?.is_none() {
           if choices.len() == 1 {
+            if let Some(ParameterDefault::Using(callback)) = sig.default_at(slot) {
+              self.check_callback_inputs(callback, param, &bound, name.span)?;
+            }
             return Err(
               span
                 .error(format!(

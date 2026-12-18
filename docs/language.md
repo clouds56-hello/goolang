@@ -1103,9 +1103,30 @@ fn main() {
 
 The first call finds `Stop::label`. The second supplies a shorter label explicitly. The third uses the local `label` function. Within `sign`, `place.label()` is a uniform call to the parameter. It would work as `label(place)` too.
 
-To omit a callback at a direct call, Goo needs its complete function type. After selecting the called function, Goo first looks for a receiver method on the callback's first input type. It then looks for a local value, a function in scope or a prelude function. Imports belong to the caller. A sibling file's free function needs an import such as `use signs::label;`. A private method or a name with the wrong type causes an error. Supply `label: ...` to make an explicit choice.
+To omit a callback at a direct call, Goo needs its input types. After selecting the called function, Goo first looks for a receiver method on the callback's first input type. It then looks for a local value, a function in scope or a prelude function. Imports belong to the caller. A sibling file's free function needs an import such as `use signs::label;`. A private method or a name with the wrong type causes an error. Supply `label: ...` to make an explicit choice.
 
 Keep `using` parameters and ordinary defaults after all required inputs. A later default can call an earlier callback. A function value such as `let f = sign::<Stop>;` requires both inputs, as in `f(here, Stop::label)`. See the [workshop program](../examples/workshop.goo) for forwarding a callback across two generic calls and [RFC 0134](../rfcs/0134-contextual-callbacks.md) for overloads and evaluation order.
+
+### Results from callbacks
+
+A callback can tell Goo the result of a generic operation. Here the local `parse` accepts text and returns its length. The caller can immediately use `count` as an integer. Passing an explicit lambda makes the same operation return text instead.
+
+```rust
+fn convert<T, U>(value: T, using parse: (T) => U) -> U {
+  value.parse()
+}
+
+fn main() {
+  let parse = (s: str) => s.len();
+  let count = convert("Goo");
+  println(count + 1);
+  println(convert("Goo", parse: text => text.upper()));
+}
+```
+
+The input type must be known first so that a method on the receiver gets priority. A zero-argument callback such as `using make: () => T` can supply `T` directly. A method returning `[T]` can supply the element type of a generic loop. The [sensor example](../examples/readings.goo) uses the loop's item type to find a second callback.
+
+A type annotation or a written argument can still constrain the result. If several overloads of the enclosing call accept the same argument layout, supply the callback explicitly or choose the type arguments with `::<...>`. Use a qualified name such as `metrics::score(get(3))` to call a particular free function when the inferred receiver has a `score` method. See [RFC 0135](../rfcs/0135-callback-result-inference.md).
 
 ### Operators
 

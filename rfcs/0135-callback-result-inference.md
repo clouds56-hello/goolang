@@ -1,6 +1,6 @@
 # RFC 0135 · Inferring results from contextual callbacks
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Result context](0049-result-context.md), [Uniform calls](0083-uniform-calls.md), [Argument context](0099-argument-context.md), [Named callbacks](0105-named-callbacks.md), [Loop sources](0131-loop-sources.md), [Contextual callbacks](0134-contextual-callbacks.md)
 
@@ -72,3 +72,5 @@ Should inference eventually handle calls with several layouts when written argum
 ## Decision and evidence
 
 The initial prototype matched all 24,576 fully specified controls. A separate argument check exposed an overloaded callback that selected an integer before a later argument could supply a string. Deferring the choice during that preview retained all 16,200 earlier successes in 29,160 mixed cases. Test method collisions separately because newly available receiver types can change the selected operation.
+
+Adopt result inference with known inputs. The [readings example](../examples/readings.goo) infers the loop item first and then the measurement. The [execution tests](../tests/conformance/using_result.rs) cover generic results, dependency order, method collisions and evaluation order. The [package checks](../tests/cli/modules.rs) cover private methods and suggested imports. The [host fixture](../tests/fixtures/using_result.goo) checks that returned functions keep their captured values. A reverse chain of 1,024 callbacks ran on all five hosts.

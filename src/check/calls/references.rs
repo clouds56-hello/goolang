@@ -160,6 +160,10 @@ impl Targets<'_> {
     self.select_reference(name, captured, callback)
   }
 
+  pub(super) fn matches_reference(&self, name: &Ident, hint: Hint<'_>) -> bool {
+    Callback::new(hint).is_some_and(|callback| self.select_reference(name, 0, callback).is_ok())
+  }
+
   pub(in crate::check) fn preview_reference(
     &self,
     name: &Ident,

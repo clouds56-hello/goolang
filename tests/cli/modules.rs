@@ -3243,3 +3243,55 @@ fn contextual_methods_respect_dependency_visibility_and_explicit_overrides() {
   );
   both(root, ".", "7 7\n");
 }
+
+#[test]
+fn inferring_a_contextual_result_requires_a_visible_callback_in_the_caller() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let model = r#"
+    pub struct Entry { n: i32 }
+    pub fn project<T, U>(x: T, using key: (T) => U) -> U { x.key() }
+  "#;
+  write(root, "model/src/data.goo", model);
+  write(
+    root,
+    "src/names.goo",
+    r#"
+    use model::data::Entry;
+    fn key(row: Entry) -> str { f"item {row.n}" }
+  "#,
+  );
+  write(root, "src/extra.goo", "fn key(n: str) -> bool { true }");
+  let main = r#"
+    use model::data::{Entry, project};
+    fn main() {
+      let item = Entry { n: 7 };
+      let x = project(item);
+      println(x);
+    }
+  "#;
+  write(root, "src/main.goo", main);
+  fails(root, &["check", "."], "Add `use names::key;`");
+  let imported = main.replace("println(x);", "use names::key; println(x);");
+  write(root, "src/main.goo", &imported);
+  both(root, ".", "item 7\n");
+
+  let method = "impl Entry { pub fn key(self) -> i32 { self.n } }";
+  write(root, "model/src/data.goo", &format!("{model}{method}"));
+  both(root, ".", "7\n");
+  let private = method.replace("pub fn", "fn");
+  write(root, "model/src/data.goo", &format!("{model}{private}"));
+  fails(root, &["check", "."], "method `key` is private");
+  write(
+    root,
+    "src/main.goo",
+    &imported.replace("project(item)", "project(item, key)"),
+  );
+  both(root, ".", "item 7\n");
+}

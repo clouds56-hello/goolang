@@ -902,3 +902,6 @@ mod lambda_results;
 
 #[path = "conformance/using.rs"]
 mod using;
+
+#[path = "conformance/using_result.rs"]
+mod using_result;

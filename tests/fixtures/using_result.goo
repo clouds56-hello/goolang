@@ -1,0 +1,27 @@
+struct Batch<T> { rows: [T] }
+
+impl<T> Batch<T> {
+  fn iter(self) -> [T] { self.rows }
+}
+
+fn convert<S, T, U>(
+  source: S, using convert_row: (T) => U, using iter: (S) => [T]
+) -> [U] {
+  [row.convert_row() for row in source]
+}
+
+type Step = (i32) => i32;
+
+pub fn handlers(items: [i32], shift: i32) -> [Step] {
+  let convert_row = (x: i32) => (n: i32) => x + n + shift;
+  let result = Batch { rows: items }.convert();
+  result
+}
+
+pub fn apply(f: Step, value: i32) -> i32 { f(value) }
+
+pub fn labels(items: [i32]) -> [str] {
+  let convert_row = (x: i32) => f"#{x}";
+  let result = convert(Batch { rows: items });
+  result
+}

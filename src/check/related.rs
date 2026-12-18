@@ -9,6 +9,7 @@ use std::borrow::Cow;
 mod arguments;
 mod callbacks;
 mod collections;
+mod contextual;
 mod loops;
 mod outcomes;
 mod peers;
@@ -74,6 +75,7 @@ pub(super) struct Preview<'b, 'p, 'a> {
   pub(super) builder: &'b Builder<'p, 'a>,
   remaining: usize,
   checking_receiver: bool,
+  resolve_callback_overloads: bool,
   mark_overloads: bool,
   alternatives: Alternatives,
   first_only: bool,
@@ -187,11 +189,21 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       builder,
       remaining: EVIDENCE_LIMIT,
       checking_receiver: false,
+      resolve_callback_overloads: false,
       mark_overloads: false,
       alternatives: Alternatives::default(),
       first_only: false,
       default_result: None,
       shared: false,
+    }
+  }
+
+  // A direct call and a receiver lookup establish a type independently.
+  // Related arguments can still have stronger contextual evidence.
+  pub(super) fn for_call(builder: &'b Builder<'p, 'a>) -> Self {
+    Self {
+      resolve_callback_overloads: true,
+      ..Self::new(builder)
     }
   }
 

@@ -1,0 +1,55 @@
+struct Sweep<T> { rows: [T] }
+
+impl<T> Sweep<T> {
+  fn iter(self) -> [T] { self.rows }
+}
+
+struct Sample { raw: i32, offset: i32 }
+
+impl Sample {
+  fn reading(self) -> i32 { self.raw - self.offset }
+}
+
+fn readings<S, T, U>(
+  source: S,
+  using reading: (T) => U,
+  using iter: (S) => [T]
+) -> [U] {
+  [row.reading() for row in source]
+}
+
+fn scan() -> Sweep<Sample> {
+  Sweep { rows: [
+    Sample { raw: 22, offset: 2 },
+    Sample { raw: 17, offset: -1 },
+    Sample { raw: 16, offset: 0 }
+  ] }
+}
+
+fn main() {
+  let corrected = scan().readings();
+  let logs = Sweep { rows: ["ok", "warn", "ok"] };
+  let reading = (status: str) => status == "warn";
+  let warnings = readings(logs);
+  println(corrected);
+  println(warnings);
+}
+
+#[test]
+fn the_sensor_supplies_its_unit_correction() {
+  let corrected = scan().readings();
+  assert(corrected == [20, 18, 16]);
+}
+
+#[test]
+fn an_explicit_callback_can_choose_another_result_type() {
+  let elevated = scan().readings(reading: (s: Sample) => s.reading() >= 18);
+  assert(elevated == [true, true, false]);
+}
+
+#[test]
+fn a_typed_empty_sweep_keeps_the_item_type() {
+  let empty: Sweep<Sample> = Sweep { rows: [] };
+  let out = readings(empty);
+  assert(out.len() == 0);
+}

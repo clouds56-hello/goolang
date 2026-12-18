@@ -113,7 +113,7 @@ impl<'p> Builder<'p, '_> {
     ) {
       return Ok(Member::Absent);
     }
-    let Some(ty) = related::Preview::new(self).receiver(base) else {
+    let Some(ty) = related::Preview::for_call(self).receiver(base) else {
       return Ok(Member::Check);
     };
     if let Ty::Struct(key, _) | Ty::Enum(key, _) = &ty {

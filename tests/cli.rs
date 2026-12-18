@@ -763,6 +763,7 @@ fn library_and_rfc_tests() {
     ("elevation.goo", 2),
     ("checkpoints.goo", 2),
     ("scoreboard.goo", 2),
+    ("readings.goo", 3),
     ("workshop.goo", 3),
     ("greenhouse.goo", 2),
     ("sheets.goo", 3),
@@ -834,6 +835,11 @@ fn library_and_rfc_tests() {
     &examples,
     "shifts.goo",
     "North at 9:00\nNorth at 10:00\nSouth at 14:00\n",
+  );
+  both(
+    &examples,
+    "readings.goo",
+    "[20, 18, 16]\n[false, true, false]\n",
   );
   both(
     &examples,
@@ -919,6 +925,7 @@ fn readme_and_language_guide_examples() {
     "(4, 5)\n(5, 6)\n(4, 6)\n",
     "[\"Sketch\", \"Review\"]\n[\"Publish\"]\n[\"Draft\"]\n",
     "Next stop Red 7\nNext stop Red\nNext stop Gate 3\n",
+    "4\nGOO\n",
     "4660 1 32768\n",
     "true true\nfalse true\n",
     "3 0 16\n",

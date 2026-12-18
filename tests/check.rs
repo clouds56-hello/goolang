@@ -9321,17 +9321,13 @@ fn lookup_cannot_choose_a_different_overload_or_satisfy_an_indirect_call() {
 }
 
 #[test]
-fn an_omitted_callback_needs_a_complete_type_and_obeys_the_expansion_limit() {
+fn a_nullary_callback_can_infer_a_result_and_obeys_the_expansion_limit() {
   let src = "
     fn make() -> i32 { 3 }
     fn get<T>(using make: () => T) -> T { make() }
     fn main() { let x = get(); }
   ";
-  let err = Package::single(src).check().unwrap_err();
-  assert!(
-    err.message.contains("cannot infer the type of omitted"),
-    "{err:?}"
-  );
+  check(src);
   check(&src.replace("let x =", "let x: i32 ="));
   check(&src.replace("get();", "get::<i32>();"));
 
@@ -9346,4 +9342,108 @@ fn an_omitted_callback_needs_a_complete_type_and_obeys_the_expansion_limit() {
     err.message.contains("expanded type is too large"),
     "{err:?}"
   );
+}
+
+#[test]
+fn a_missing_callback_result_still_checks_lookup_and_inputs_at_the_call() {
+  let project = "fn run<X, Y>(n: X, using key: (X) => Y) -> Y { key(n) }";
+  for (declaration, local, expected) in [
+    ("", "", "no callback `key` in scope"),
+    (
+      "fn key(x: i32) -> i32 { x }",
+      "let key = false;",
+      "expected (i32) => _ for `using key`, found bool",
+    ),
+    ("fn key(x: str) -> i32 { 0 }", "", "found (str) => i32"),
+    (
+      "fn key(x: i32, n: i32 = 1) -> i32 { x + n }",
+      "",
+      "found (i32, i32) => i32",
+    ),
+    (
+      "fn key<T>(x: i32) -> [T] { [] }",
+      "",
+      "no matching reference to `key`",
+    ),
+  ] {
+    let src = format!("{project} {declaration} fn main() {{ {local} println(3.run()); }}");
+    let err = Package::single(&src).check().unwrap_err();
+    assert!(err.message.contains(expected), "{src} {err:?}");
+    assert_eq!(&src[err.span.start..err.span.end], "run");
+  }
+  check(&format!(
+    "{project} fn key<T>(x: i32) -> [T] {{ [] }}
+    fn main() {{ let items: [i32] = run(3); }}"
+  ));
+}
+
+#[test]
+fn inferring_a_callback_result_cannot_overwrite_existing_evidence() {
+  for (src, expected) in [
+    (
+      "
+      fn make() -> i32 { 1 }
+      fn run<T>(using make: () => T) -> T { make() }
+      fn main() { let x: str = run(); }
+    ",
+      "expected () => str for `using make`",
+    ),
+    (
+      "
+      fn a(x: i32) -> str { str(x) }
+      fn b(x: i32) -> i32 { x }
+      fn go<T, U>(x: T, using a: (T) => U, using b: (T) => U) -> U { a(x) }
+      fn main() { go(3); }
+    ",
+      "expected (i32) => str for `using b`",
+    ),
+    (
+      "
+      fn run<T, U>(n: T, using dup: (T) => (U, U)) -> U { dup(n).0 }
+      fn dup(n: i32) -> (i32, str) { (n, str(n)) }
+      fn main() { run(3); }
+    ",
+      "result (i32, str) does not match",
+    ),
+  ] {
+    let err = Package::single(src).check().unwrap_err();
+    assert!(err.message.contains(expected), "{src} {err:?}");
+  }
+}
+
+#[test]
+fn a_cycle_of_callbacks_needs_a_starting_type() {
+  let src = "
+    fn a(n: i32) -> str { str(n) }
+    fn b(s: str) -> i32 { s.len() }
+    fn go<A, B>(x: i32, using a: (A) => B, using b: (B) => A) -> i32 { x }
+    fn main() { println(go(0)); }
+  ";
+  let err = Package::single(src).check().unwrap_err();
+  assert!(
+    err
+      .message
+      .contains("cannot infer the type of omitted argument `a`")
+  );
+  check(&src.replace("go(0)", "go(0, a)"));
+  check(&src.replace("go(0)", "go::<i32, str>(0)"));
+  check(
+    &src
+      .replace("go<A, B>(x: i32", "go<A, B>(x: A")
+      .replace("-> i32 { x }", "-> i32 { 1 }"),
+  );
+}
+
+#[test]
+fn callback_evidence_cannot_choose_between_call_layouts() {
+  let src = "
+    multi fn f<T>(x: i32, using choose: (i32) => T) -> T { choose(x) }
+    multi fn f(x: str) -> str { x }
+    fn choose(x: i32) -> i32 { x }
+    fn main() { println(f(3)); }
+  ";
+  let err = Package::single(src).check().unwrap_err();
+  assert!(err.message.contains("no matching overload of `f`"));
+  check(&src.replace("f(3)", "f(3, choose)"));
+  check(&src.replace("f(3)", "f::<i32>(3)"));
 }
