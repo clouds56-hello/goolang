@@ -148,3 +148,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0127](0127-tuple-truth.md) | Tuple truth | Implemented |
 | [0128](0128-unzip.md) | Collecting tuple columns | Implemented |
 | [0129](0129-flatten.md) | Flattening one level of iterables | Implemented |
+| [0130](0130-literal-exits.md) | Type evidence across exits in literals | Proposed |
