@@ -1,0 +1,37 @@
+struct Batch<T> { items: [T] }
+
+impl<T> Batch<T> {
+  fn iter(self) -> [T] { self.items }
+}
+
+fn transform<S, T, U>(
+  source: S, apply: (T) => U, using iter: (S) => [T]
+) -> [U] {
+  [apply(item) for item in source]
+}
+
+fn retain<T, U>(x: T, value: U) -> U { value }
+
+type Step = (i32) => i32;
+
+pub fn handlers(items: [i32], shift: i32) -> [Step] {
+  let batch = Batch::<_> { items };
+  let result = transform::<_, _, Step>(
+    apply: x => (n: i32) => x + n + shift,
+    source: batch
+  );
+  let kept: (i32, [Step]) => [Step] = retain::<_, [Step]>;
+  kept(shift, result)
+}
+
+pub fn apply(f: Step, value: i32) -> i32 { f(value) }
+
+pub fn labels(items: [i32]) -> [str] {
+  let result = Batch::<_> { items }.transform::<_, i32, _>(x => f"#{x}");
+  result
+}
+
+pub fn distinct(items: [i32]) -> [i32] {
+  let seen = dict::<_, bool>::fromkeys(items, true);
+  seen.keys()
+}

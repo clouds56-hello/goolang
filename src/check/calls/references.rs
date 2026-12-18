@@ -69,7 +69,7 @@ impl<'a> Callback<'a> {
     {
       return None;
     }
-    (bound.len() == target.slots).then_some(bound)
+    Some(bound)
   }
 
   // Recheck all positions after substitution. Explicit choices can
@@ -153,9 +153,29 @@ impl Targets<'_> {
       let target = &self.choices[0];
       return self.signature(name, target, captured, &self.initial);
     }
-    let Some(callback) = Callback::new(hint) else {
-      return Err(self.missing_context(name, kind));
-    };
+    let callback = Callback::new(hint)
+      .or_else(|| {
+        // A partially specified reference with one declaration can also
+        // use its fixed types to pick a unique function in a result union.
+        let [target] = self.choices.as_slice() else {
+          return None;
+        };
+        if self.placeholders.is_empty()
+          || self.initial.is_empty()
+          || !matches!(hint.known(), Some(Ty::Union(_)))
+        {
+          return None;
+        }
+        let template = Ty::function(
+          target.params[captured..].to_vec(),
+          target.result.as_ref().clone(),
+        );
+        let ty = context::unique(hint.known(), |t| {
+          context::result_match(&template, t, Some(&self.initial)).map(|_| t)
+        })?;
+        Callback::new(Hint::Value(Some(ty)))
+      })
+      .ok_or_else(|| self.missing_context(name, kind))?;
 
     self.select_reference(name, captured, callback)
   }
@@ -190,6 +210,14 @@ impl Targets<'_> {
       let Some(bound) = callback.bindings(target, captured, &self.initial) else {
         continue;
       };
+      if bound.len() != target.slots {
+        if self.choices.len() == 1
+          && let Some(at) = self.unresolved(&bound)
+        {
+          return Err(missing_type(at));
+        }
+        continue;
+      }
       let ty = match self.signature(name, target, captured, &bound) {
         Ok((_, ty)) if callback.accepts(&ty) => ty,
         Err(e) if self.choices.len() == 1 => return Err(e),
@@ -234,6 +262,11 @@ impl Targets<'_> {
   }
 
   fn missing_context(&self, name: &Ident, kind: Reference) -> Diagnostic {
+    if self.choices.len() == 1
+      && let Some(at) = self.unresolved(&self.initial)
+    {
+      return missing_type(at);
+    }
     let error = |message| name.span.error(message);
     let label = &name.value;
     match kind {

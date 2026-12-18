@@ -677,3 +677,113 @@ fn qualified_callbacks_share_private_bodies_by_operation_and_signature() {
     1
   );
 }
+
+#[test]
+fn unresolved_placeholders_report_the_missing_position() {
+  for (stmt, argument) in [
+    ("let v = Result::<_, str>::Err(\"x\");", 0),
+    ("let v = Result::<_, _>::Ok(1);", 1),
+    ("let v = Marker::<_> {};", 0),
+    ("let v = dict::<str, _>();", 0),
+    ("let v = list::<_>();", 0),
+    ("let v = pick::<_, str>;", 0),
+    ("let v = unused::<i32, _>(4);", 0),
+    ("let f: (i32) => i32 = unused::<_, _>;", 1),
+    ("let v = Marker::<_>::make::<_>();", 0),
+    ("let v = Marker::<int>::make::<_>();", 0),
+  ] {
+    let src = format!(
+      "struct Marker<T> {{}}
+      impl<T> Marker<T> {{ fn make<U>() -> i32 {{ 0 }} }}
+      fn pick<A, B>(x: A, y: B) -> A {{ x }}
+      fn unused<A, B>(x: A) -> A {{ x }}
+      fn main() {{ {stmt} }}"
+    );
+    let pkg = Package::single(&src);
+    let error = pkg.check().unwrap_err();
+    let offset = src.match_indices('_').nth(argument).unwrap().0;
+    assert_eq!(error.message, "cannot infer this type argument", "{stmt}");
+    assert_eq!(
+      (error.span.start, error.span.end),
+      (offset, offset + 1),
+      "{stmt}"
+    );
+    assert!(pkg.render(&error).contains("Replace `_`"), "{stmt}");
+  }
+}
+
+#[test]
+fn placeholders_cannot_change_explicit_or_stored_types() {
+  for (body, message) in [
+    ("let t: _ = 1;", "whole type argument"),
+    ("let t: Option<_> = Option::Some(3);", "whole type argument"),
+    ("id::<Option<_>>(Option::Some(1));", "whole type argument"),
+    ("pair::<_>(1, 2);", "expects 2 type arguments"),
+    ("pair::<_, _, _>(1, 2);", "expects 2 type arguments"),
+    ("pair::<_, Missing>(1, 2);", "unknown type `Missing`"),
+    ("len::<_>([true]);", "does not take type arguments"),
+    (
+      "let f = id::<int>; f::<_>(2);",
+      "cannot take type arguments",
+    ),
+    (
+      "let n = 1; pair::<int, _>(n, 2);",
+      "expected int, found i32",
+    ),
+    (
+      "let n = 1; dict::<int, _>([(n, 3)]);",
+      "expected int, found i32",
+    ),
+    (
+      "let n = 1; dict::<_, int>([(3, n)]);",
+      "expected int, found i32",
+    ),
+    ("dict::<[i32], _>();", "orderable scalar key"),
+    ("set::<_>([[1]]);", "orderable scalar key"),
+    ("Result::<_, str>::Err(3);", "expected str, found i32"),
+    ("let f: (str) => i32 = id::<_>;", "no matching reference"),
+    (
+      "let x: Choice = Result::<_, str>::Err(\"x\");",
+      "cannot infer this type argument",
+    ),
+    (
+      "let base = Tag { a: 3, b: true }; Tag::<int, _> { b: true, ..base };",
+      "expected Tag<int, bool>",
+    ),
+  ] {
+    let src = format!(
+      "type Choice = Result<i32, str> | Result<int, str>;
+      struct Tag<A, B> {{ a: A, b: B }}
+      fn id<T>(x: T) -> T {{ x }}
+      fn pair<A, B>(x: A, y: B) -> (A, B) {{ (x, y) }}
+      fn main() {{ {body} }}"
+    );
+    let pkg = Package::single(src);
+    let error = pkg.check().unwrap_err();
+    assert!(
+      error.message.contains(message),
+      "{body} expected {message}\n{}",
+      pkg.render(&error)
+    );
+  }
+}
+
+#[test]
+fn in_scope_parameters_are_fixed_even_when_another_position_is_open() {
+  for body in [
+    "fn f<X, Y>(x: X, y: Y) { pair::<X, _>(y, x); }",
+    "fn f<X, Y>(x: X, y: Y) { pair::<_, X>(x, y); }",
+    "fn f<_>(x: _) { pair::<_, str>(1, \"s\"); }",
+    "fn f<_>(x: _) { let y: _ = 3; }",
+  ] {
+    let pkg = Package::single(format!(
+      "fn pair<A, B>(x: A, y: B) -> (A, B) {{ (x, y) }} {body}"
+    ));
+    let error = pkg.check().unwrap_err();
+    assert!(
+      error.message.contains("expected T"),
+      "{}",
+      pkg.render(&error)
+    );
+  }
+}

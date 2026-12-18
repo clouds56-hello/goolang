@@ -3458,6 +3458,11 @@ fn inferred_lambda_inputs_keep_captured_values_after_collection() {
   check_contextual_handlers(include_str!("fixtures/context_inputs.goo"));
 }
 
+#[test]
+fn placeholders_preserve_the_types_and_captures_of_stored_callbacks() {
+  check_contextual_handlers(include_str!("fixtures/type_holes.goo"));
+}
+
 fn check_contextual_handlers(source: &str) {
   check_import(
     source,

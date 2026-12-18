@@ -18,6 +18,9 @@ pub(in crate::check) struct Targets<'a> {
   pub initial: Substitution,
   pub owner: Option<Owner<'a>>,
   pub infer: bool,
+  // The declaration index includes owner slots. Keep the source span
+  // for each position explicitly requested by the caller.
+  pub(super) placeholders: Vec<(usize, Span)>,
 }
 
 pub(in crate::check) struct Owner<'a> {
@@ -94,9 +97,11 @@ impl<'p> Builder<'p, '_> {
       args,
       slots,
     };
-    self
-      .targets(name, types, ids, Some(owner), initial)
-      .map(Some)
+    let mut targets = self.targets(name, types, ids, Some(owner), initial)?;
+    if self.partial_types(&path.args) {
+      targets.record_placeholders(&path.args, 0);
+    }
+    Ok(Some(targets))
   }
 
   pub(in crate::check) fn method_targets(
@@ -205,11 +210,34 @@ impl<'p> Builder<'p, '_> {
       )));
     }
     let infer = initial.is_empty() || choices.iter().any(|target| target.slots > initial.len());
-    Ok(Targets {
+    let mut targets = Targets {
       choices,
       initial,
       owner,
       infer,
-    })
+      placeholders: Vec::new(),
+    };
+    if self.partial_types(types) {
+      targets.record_placeholders(types, after);
+    }
+    Ok(targets)
+  }
+}
+
+impl Targets<'_> {
+  fn record_placeholders(&mut self, types: &[Type], offset: usize) {
+    for (index, ty) in types.iter().enumerate() {
+      if placeholder(ty) {
+        self.placeholders.push((offset + index, ty.span));
+      }
+    }
+  }
+
+  pub(super) fn unresolved(&self, bound: &Substitution) -> Option<Span> {
+    self
+      .placeholders
+      .iter()
+      .filter_map(|(i, span)| (!bound.contains_key(i)).then_some(*span))
+      .min_by_key(|at| at.start)
   }
 }

@@ -4445,3 +4445,53 @@ fn a_contextual_callback_can_type_an_earlier_lambda_across_module_boundaries() {
     assert!(artifacts(&pkg, &["check"]) == expected);
   }
 }
+
+#[test]
+fn partial_arguments_erase_to_the_same_calls_after_reordering_modules() {
+  let build = |partial: bool| {
+    let value = if partial { "_" } else { "i32" };
+    let owner = if partial { "_" } else { "Boxed<i32>" };
+    let mut pkg = Package::single(format!(
+      r#"
+      fn main() {{ println(points()); }}
+      #[test] fn check() {{ assert(points() == 8); }}
+      fn points() -> i32 {{
+        let row = Boxed::<{value}> {{ item: 7 }};
+        let f: (Boxed<i32>) => i32 = Boxed::<{value}>::take;
+        let n = transform::<{owner}, str, {value}>(x: row, read: f, tag: "n");
+        use ops::convert as transform;
+        n + 1
+      }}
+      use api::Boxed;
+      "#,
+    ));
+    for (name, text) in [
+      (
+        "ops",
+        "
+        fn convert<X, Y, Z>(x: X, tag: Y, read: (X) => Z) -> Z { read(x) }
+      ",
+      ),
+      ("api", "pub use model::Boxed;"),
+      (
+        "model",
+        "
+        impl<T> Boxed<T> { pub fn take(self) -> T { self.item } }
+        pub struct Boxed<T> { item: T }
+      ",
+      ),
+    ] {
+      pkg.sources.push(Source {
+        path: format!("{name}.goo").into(),
+        text: text.into(),
+      });
+    }
+    pkg
+  };
+  let expected = artifacts(&build(false), &["check"]);
+  let mut pkg = build(true);
+  for _ in 0..pkg.sources.len() {
+    pkg.sources.rotate_left(1);
+    assert!(artifacts(&pkg, &["check"]) == expected);
+  }
+}

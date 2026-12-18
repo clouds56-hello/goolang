@@ -39,14 +39,25 @@ fn missing_field(subject: &Ty, name: &Ident) -> Diagnostic {
 }
 
 pub(super) fn constructed(
-  name: &Ident,
+  path: &TypePath,
   template: &Ty,
   bindings: &Substitution,
   span: Span,
 ) -> Result<Ty> {
   let ty = substitute(template, bindings, span)?.ok_or_else(|| {
+    if let Some((_, ty)) = path
+      .args
+      .iter()
+      .enumerate()
+      .find(|(i, _)| !bindings.contains_key(i))
+    {
+      return calls::missing_type(ty.span);
+    }
     span
-      .error(format!("cannot infer all type arguments of {}", name.value))
+      .error(format!(
+        "cannot infer all type arguments of {}",
+        path.name.value
+      ))
       .help("Provide explicit type arguments with `::<...>` or add an annotation.")
   })?;
   ty.validate(false, span)?;
@@ -77,9 +88,16 @@ impl<'p> Builder<'p, '_> {
     expected: Option<&Ty>,
   ) -> Result<Substitution> {
     if path.args.is_empty() {
-      return Ok(context::result_bindings(template, expected));
+      return Ok(context::result_bindings(template, expected, None));
     }
-    self.type_arguments(&path.name, &path.args, self.env.type_slots(&path.name))
+    let slots = self.env.type_slots(&path.name);
+    let mut bound = self.type_arguments(&path.name, &path.args, slots)?;
+    if bound.len() < slots {
+      for (index, ty) in context::result_bindings(template, expected, Some(&bound)) {
+        bound.entry(index).or_insert(ty);
+      }
+    }
+    Ok(bound)
   }
 
   fn constructor_arg(
@@ -88,10 +106,15 @@ impl<'p> Builder<'p, '_> {
     field_ty: &Ty,
     definition: &Substitution,
     bindings: &mut Substitution,
+    partial: bool,
   ) -> Result<Reg> {
     let ty = substitute(field_ty, definition, expr.span)?
       .ok_or_else(|| expr.span.error("unresolved field arguments"))?;
-    Ok(self.constructor_value(expr, &ty, bindings, None, None)?.reg)
+    Ok(
+      self
+        .constructor_value(expr, &ty, bindings, partial, None, None)?
+        .reg,
+    )
   }
 
   pub(super) fn constructor_value(
@@ -99,6 +122,7 @@ impl<'p> Builder<'p, '_> {
     expr: &Expr,
     ty: &Ty,
     bindings: &mut Substitution,
+    partial: bool,
     update: Option<&Ident>,
     selected: Option<Hint<'_>>,
   ) -> Result<Value> {
@@ -106,10 +130,18 @@ impl<'p> Builder<'p, '_> {
     if let Some(hint) = &hint {
       hint.validate(false, expr.span)?;
     }
+    let shape = if partial && hint.is_none() {
+      related::Preview::new(self).partial_argument(ty, expr, bindings)
+    } else {
+      None
+    };
+    let context = shape
+      .as_ref()
+      .map_or(Hint::Value(hint.as_ref()), Hint::data);
     let value = self.literal_item(
       expr,
-      Hint::Value(hint.as_ref()),
-      selected.filter(|_| hint.is_none()),
+      context,
+      selected.filter(|_| context.known().is_none()),
     )?;
     if value.ty != Ty::Never && hint.is_none() && !infer(ty, &value.ty, bindings) {
       if let Some(name) = update {
@@ -198,13 +230,11 @@ impl<'p> Builder<'p, '_> {
     }
     let (definition_args, mut bound) = self.constructor_types(path, &kind, expected)?;
     let mut fields = vec![self.op(Op::Int(index as i32))];
+    let partial = self.partial_types(&path.args);
     for (arg, ty) in args.iter().zip(&types) {
-      fields.push(self.constructor_arg(arg, ty, &definition_args, &mut bound)?);
+      fields.push(self.constructor_arg(arg, ty, &definition_args, &mut bound, partial)?);
     }
-    Ok(self.value(
-      constructed(&path.name, &kind, &bound, span)?,
-      Op::Pack(fields),
-    ))
+    Ok(self.value(constructed(path, &kind, &bound, span)?, Op::Pack(fields)))
   }
 
   pub(super) fn record(
@@ -220,11 +250,14 @@ impl<'p> Builder<'p, '_> {
     };
     unique(fields.iter().map(|(n, _)| n), "field")?;
     let (definition_args, mut bound) = self.constructor_types(path, ty, expected)?;
-    if bound.is_empty()
+    let partial = self.partial_types(&path.args);
+    if (bound.is_empty() || partial)
       && ty.has_param()
       && let Some(base) = base
     {
-      bound = self.update_arguments(ty, base);
+      for (index, arg) in self.update_arguments(ty, base) {
+        bound.entry(index).or_insert(arg);
+      }
     }
     let definition = &self.env.structs[key.as_str()];
     let mut result = vec![None; definition.len()];
@@ -240,7 +273,7 @@ impl<'p> Builder<'p, '_> {
           name.value, path.name.value
         )));
       };
-      let value = self.constructor_arg(expr, field_ty, &definition_args, &mut bound);
+      let value = self.constructor_arg(expr, field_ty, &definition_args, &mut bound, partial);
       // A forgotten comma before `..base` looks like a range. Only suggest
       // an update when the failing bound actually names this record type.
       if let Err(error) = &value
@@ -263,7 +296,7 @@ impl<'p> Builder<'p, '_> {
     }
     if let Some(base) = base {
       // The base runs after every written field, even if no field is inherited.
-      let original = self.constructor_value(base, ty, &mut bound, Some(name), None)?;
+      let original = self.constructor_value(base, ty, &mut bound, partial, Some(name), None)?;
       if original.ty == Ty::Never || fields.is_empty() {
         return Ok(original);
       }
@@ -279,7 +312,7 @@ impl<'p> Builder<'p, '_> {
       )));
     }
     Ok(self.value(
-      constructed(name, ty, &bound, name.span)?,
+      constructed(path, ty, &bound, name.span)?,
       Op::Pack(result.into_iter().flatten().collect()),
     ))
   }

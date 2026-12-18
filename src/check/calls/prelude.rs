@@ -106,7 +106,7 @@ impl Builder<'_, '_> {
         if !path.args.is_empty() =>
       {
         let bound = self.owner_bindings(path, template, None)?;
-        data::constructed(&path.name, template, &bound, path.name.span)?;
+        data::constructed(path, template, &bound, path.name.span)?;
       }
       _ => {}
     }
@@ -129,21 +129,22 @@ impl Builder<'_, '_> {
     let hint = Hint::Value(expected);
     let args = &params.args;
     let value = match target {
-      PreludeTarget::Function([]) => {
+      PreludeTarget::Function(types) => {
         let call = Call {
           name,
           prefix: None,
-          types: &[],
+          types,
           args,
           labels: &[],
           span,
           member: false,
         };
-        let input = body.prelude(&call, hint)?;
-        body.materialize(input)
-      }
-      PreludeTarget::Function(types) => {
-        body.typed_collection(name, types, args, None, None, span)?
+        if types.is_empty() {
+          let input = body.prelude(&call, hint)?;
+          body.materialize(input)
+        } else {
+          body.typed_collection(&call, None, expected)?
+        }
       }
       PreludeTarget::Member(path, builtin) => {
         body.builtin_member_call(path, builtin, args, hint, span)?

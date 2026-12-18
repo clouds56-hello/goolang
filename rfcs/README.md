@@ -37,7 +37,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0016](0016-nested-matches.md) | Nested match patterns | Implemented |
 | [0017](0017-conditional-bindings.md) | Conditional bindings | Implemented |
 | [0018](0018-generic-aliases.md) | Generic type aliases | Implemented |
-| [0019](0019-explicit-type-arguments.md) | Explicit type arguments in expressions | Implemented, function references extended by [0105](0105-named-callbacks.md) |
+| [0019](0019-explicit-type-arguments.md) | Explicit type arguments in expressions | Implemented, function references extended by [0105](0105-named-callbacks.md) and placeholders by [0137](0137-type-argument-placeholders.md) |
 | [0020](0020-local-dependencies.md) | Local package dependencies and imports | Implemented, import scope superseded by [0082](0082-file-modules.md) |
 | [0021](0021-text-methods.md) | Text and binary sequence methods | Implemented |
 | [0022](0022-interpolation.md) | String interpolation | Implemented |
@@ -155,4 +155,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0134](0134-contextual-callbacks.md) | Contextual callback parameters | Implemented, result inference extended by [0135](0135-callback-result-inference.md) |
 | [0135](0135-callback-result-inference.md) | Inferring results from contextual callbacks | Implemented, lambda inputs extended by [0136](0136-contextual-lambda-inputs.md) |
 | [0136](0136-contextual-lambda-inputs.md) | Inferring lambda inputs from contextual callbacks | Implemented |
-| [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Proposed |
+| [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented |

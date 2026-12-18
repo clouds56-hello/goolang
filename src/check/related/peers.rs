@@ -85,6 +85,34 @@ impl Sketch {
 }
 
 impl Preview<'_, '_, '_> {
+  // A fixed position can be nested inside the same argument as an
+  // open one, e.g. `f::<int, _>((1, "x"))`. Preview the open fields,
+  // then restore all fixed positions before lowering the expression.
+  pub(in crate::check) fn partial_argument(
+    &mut self,
+    formal: &Ty,
+    arg: &Expr,
+    bound: &Substitution,
+  ) -> Option<Ty> {
+    if bound.is_empty()
+      || matches!(formal, Ty::Param(_) | Ty::Function(..))
+      || !relevant(formal, &|i| bound.contains_key(&i))
+      || !relevant(formal, &|i| !bound.contains_key(&i))
+    {
+      return None;
+    }
+    self.charge(formal)?;
+    let scope = Scope::new();
+    let mut sketch = self.argument_shape(formal, arg, bound, &Substitution::new(), &scope)?;
+    for (index, ty) in &mut sketch.values {
+      if let Some(known) = bound.get(index) {
+        self.charge(known)?;
+        *ty = known.clone();
+      }
+    }
+    substitute(formal, &sketch.values, arg.span).ok()?
+  }
+
   pub(super) fn complete_argument(
     &mut self,
     inputs: &[&Expr],

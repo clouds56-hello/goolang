@@ -771,6 +771,7 @@ fn library_and_rfc_tests() {
     ("parcels.goo", 2),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
+    ("tickets.goo", 2),
     ("tides.goo", 2),
     ("timetable.goo", 1),
     ("traffic.goo", 2),
@@ -852,6 +853,7 @@ fn library_and_rfc_tests() {
     "Gate too cold\nNorth offline\nSouth 21 °C\nRoof too warm\n",
   );
   both(&examples, "sheets.goo", "Plum 1–4\nPlum 5–8\nPlum 9–10\n");
+  both(&examples, "tickets.goo", "Dawn · seat 8\nDusk · sold out\n");
   both(&examples, "parcels.goo", "BX-8, BX-1, BX-6\n14 kg\n");
   both(&examples, "elevation.goo", "[5, 2, 1] 8\n");
   both(&examples, "coordinates.goo", "[7, 3, 2] 12\n");
@@ -959,6 +961,7 @@ fn readme_and_language_guide_examples() {
     "[\"Ada\", \"Lin\"] 3 4\n",
     "value 7\nnegative\n",
     "80\n0\n0\n",
+    "12 0\n",
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n",
     "4000000000 1267650600228229401496703205376\n-2 -3.5 -3 2\n3.0 4.0 (3-4j) 5.0\n",
     "2 4 -2\n2.0 2.67\n1200 1400\n",

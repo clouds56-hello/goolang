@@ -5,6 +5,7 @@ use crate::types::format_types;
 mod buffers;
 mod builtins;
 mod columns;
+mod constructors;
 mod direct;
 mod extend;
 mod fallible;
@@ -119,7 +120,27 @@ impl<'e, T> Arguments<'e, T> {
   }
 }
 
+pub(super) fn missing_type(span: Span) -> Diagnostic {
+  span
+    .error("cannot infer this type argument")
+    .help("Replace `_` with a type or supply a type annotation for the expression.")
+}
+
+fn placeholder(ty: &Type) -> bool {
+  matches!(&ty.value, TypeKind::Named(name, args) if name == "_" && args.is_empty())
+}
+
 impl Builder<'_, '_> {
+  // A generic named `_` already denotes a type in its declaration.
+  // Only an unbound, whole argument in expression syntax is a hole.
+  pub(super) fn partial_types(&self, args: &[Type]) -> bool {
+    args.iter().any(placeholder) && !self.generics.iter().any(|param| param.value == "_")
+  }
+
+  pub(super) fn open_types(&self, args: &[Type]) -> bool {
+    args.is_empty() || self.partial_types(args)
+  }
+
   pub(super) fn type_arguments(
     &self,
     name: &Ident,
@@ -136,7 +157,11 @@ impl Builder<'_, '_> {
     }
     let mut arguments = Substitution::new();
     let mut size = TypeSize::default();
+    let partial = self.partial_types(args);
     for (i, arg) in args.iter().enumerate() {
+      if partial && placeholder(arg) {
+        continue;
+      }
       let ty = self.ty(arg)?;
       size.include(&ty, arg.span)?;
       arguments.insert(i, ty);
@@ -189,46 +214,6 @@ impl Builder<'_, '_> {
       );
     }
     self.variant(path, name, &[], hint.known(), span)
-  }
-
-  pub(super) fn collection_type(
-    &self,
-    name: &Ident,
-    types: &[Type],
-    count: usize,
-    span: Span,
-  ) -> Result<Ty> {
-    if !matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset") {
-      return Err(
-        name
-          .span
-          .error(format!("`{}` does not take type arguments", name.value)),
-      );
-    }
-    if count > 1 {
-      return Err(span.error(format!("{} takes zero or one argument", name.value)));
-    }
-    let bound = self.type_arguments(name, types, self.env.type_arity[&name.value])?;
-    let ty = substitute(&self.env.types[&name.value], &bound, span)?
-      .ok_or_else(|| span.error("unresolved type arguments in collection"))?;
-    ty.validate(false, span)?;
-    Ok(ty)
-  }
-
-  fn typed_collection(
-    &mut self,
-    name: &Ident,
-    types: &[Type],
-    args: &[Expr],
-    prefix: Option<&Expr>,
-    evaluated: Option<Value>,
-    span: Span,
-  ) -> Result<Value> {
-    let count = args.len() + usize::from(prefix.is_some());
-    let ty = self.collection_type(name, types, count, span)?;
-    let input = prefix.or_else(|| args.first());
-    let value = self.construct_collection(&name.value, input, evaluated, Some(&ty), span)?;
-    self.coerce(value, Some(&ty), span)
   }
 
   // Keep traversal calls uncollected until the caller decides whether

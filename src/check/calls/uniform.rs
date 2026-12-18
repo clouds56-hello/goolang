@@ -195,7 +195,7 @@ impl<'p> Builder<'p, '_> {
         if let Some((label, _)) = labels.first() {
           return Err(named_value_error(label));
         }
-        self.typed_collection(name, types, args, prefix, evaluated, span)
+        self.typed_collection(call, evaluated, expected)
       }
       Lookup::Local => {
         check_value_args(name.span, types, labels)?;

@@ -2133,9 +2133,25 @@ An alias can defer the choice of a concrete union member or key. For example, `t
 
 Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Earlier arguments can determine a lambda's inputs while its result is inferred from its body or the enclosing call's result type.
 
-Use `::<...>` in expressions when the context leaves a parameter unknown or you want to choose the type explicitly. Write all parameters in declaration order. For example, `Option::<int>::None` and `dict::<str, int>()` work without annotations. A struct constructor such as `Pair::<int> { left: 1, right: 2 }` supplies context to its fields. Types in declarations keep ordinary angle brackets.
+Use `::<...>` in expressions when the context leaves a parameter unknown or you want to choose the type explicitly. Write one argument per parameter in declaration order. Use `_` for a position you want Goo to infer. For example, `Option::<int>::None` and `dict::<str, int>()` work without annotations. A struct constructor such as `Pair::<int> { left: 1, right: 2 }` supplies context to its fields. Types in declarations keep ordinary angle brackets.
 
 `identity::<int>(3)` and `3.identity::<int>()` make the same typed call. `let f = identity::<int>;` stores a function value. All these uses share the existing body. See the [explicit argument guide](../rfcs/0019-explicit-type-arguments.md) and the [closure example](../examples/closures.goo).
+
+### Type argument placeholders
+
+Use `_` when you know one type and the compiler can infer the others. For a successful ticket sale, the seat number supplies the success type. For a failed sale, the message supplies the error type.
+
+```rust
+fn main() {
+  let sold = Result::<_, str>::Ok(12);
+  let full = Result::<i32, _>::Err("sold out");
+  println(sold.unwrap_or(0), full.unwrap_or(0));
+}
+```
+
+Each `_` counts as one argument. A supplied value, a result annotation or a callback signature can fill it. In `let full = Result::<_, str>::Err("sold out");` nothing tells Goo the success type. Write `i32` in that position or annotate `full` as `Result<i32, str>`.
+
+Use `_` for a whole type argument on an expression, including a function, a method, a record or an alias. Type annotations still require complete types. A generic parameter already named `_` keeps its usual meaning. See the [ticket example](../examples/tickets.goo) and [RFC 0137](../rfcs/0137-type-argument-placeholders.md).
 
 ## Package tests
 

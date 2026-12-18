@@ -218,18 +218,12 @@ impl Builder<'_, '_> {
     inputs.extend(named.iter().map(|(_, value)| value));
     let values = if let [layout] = candidates.as_slice() {
       if targets.infer {
-        for (slot, ty) in context::result_bindings(layout.result, expected) {
+        let fixed = (!targets.placeholders.is_empty()).then_some(&targets.initial);
+        for (slot, ty) in context::result_bindings(layout.result, expected, fixed) {
           targets.initial.entry(slot).or_insert(ty);
         }
       }
-      self.arguments(
-        &inputs,
-        args.first,
-        layout,
-        &targets.initial,
-        targets.infer,
-        name.span,
-      )?
+      self.arguments(&inputs, args.first, layout, &targets, name.span)?
     } else {
       self.overloaded_arguments(&inputs, args.first, &candidates, &targets.initial)?
     };
@@ -270,6 +264,21 @@ impl Builder<'_, '_> {
           &related::Scope::new(),
           &mut bound,
         );
+      }
+      // An explicit placeholder requests an inferred type even when a
+      // declaration never mentions this parameter in its signature.
+      if let Some(at) = targets.unresolved(&bound) {
+        if unique_layout {
+          for &slot in &layout.omitted {
+            if let Some(ParameterDefault::Using(callback)) = sig.default_at(slot)
+              && substitute(&layout.params[slot], &bound, span)?.is_none()
+            {
+              self.check_callback_inputs(callback, &layout.params[slot], &bound, name.span)?;
+            }
+          }
+          return Err(missing_type(at));
+        }
+        continue 'candidate;
       }
       if let Some(owner) = &targets.owner
         && let Err(err) = owner.validate(&bound)
@@ -406,11 +415,11 @@ impl Builder<'_, '_> {
     inputs: &[&Expr],
     mut first: Option<Value>,
     layout: &Layout<'_>,
-    initial: &Substitution,
-    infer_args: bool,
+    targets: &Targets<'_>,
     span: Span,
   ) -> Result<Vec<Value>> {
-    let mut bound = initial.clone();
+    let infer_args = targets.infer;
+    let mut bound = targets.initial.clone();
     let mut pending = (infer_args
       && (inputs.len() > 1
         || !layout.omitted.is_empty()
@@ -430,6 +439,13 @@ impl Builder<'_, '_> {
       } else {
         None
       };
+      let shape = shape.or_else(|| {
+        if !targets.placeholders.is_empty() && first.is_none() {
+          related::Preview::new(self).partial_argument(formal, arg, &bound)
+        } else {
+          None
+        }
+      });
       let value = self.argument(
         arg,
         formal,
@@ -472,7 +488,7 @@ impl Builder<'_, '_> {
     } else if ty.is_none()
       && let Some(shape) = shape
     {
-      self.expr_at(arg, Hint::Shape(shape), false)?
+      self.expr_at(arg, Hint::data(shape), false)?
     } else if ty.is_none()
       && let Ty::Function(inputs, result) = formal
     {

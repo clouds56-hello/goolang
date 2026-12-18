@@ -285,6 +285,26 @@ impl Preview<'_, '_, '_> {
     Ok(selected)
   }
 
+  // Combine the chosen column with the other column from the source.
+  // The source may be a computed mapping or an iterable of pairs.
+  pub(in crate::check) fn dictionary_target(
+    &mut self,
+    name: &Ident,
+    expr: &Expr,
+    column: Hint<'_>,
+  ) -> Option<Ty> {
+    let Ty::Dict(key, item) =
+      self.prelude_result(name, Some((expr, &[])), None, Some(&Scope::new()))?
+    else {
+      return None;
+    };
+    match column {
+      Hint::Column(Column::Key, k) => Some(Ty::dict(k.clone(), self.valid(*item)?)),
+      Hint::Column(Column::Value, v) => Some(Ty::dict(self.valid(*key)?, v.clone())),
+      _ => None,
+    }
+  }
+
   pub(super) fn key_dictionary(
     &mut self,
     path: &TypePath,
@@ -300,7 +320,7 @@ impl Preview<'_, '_, '_> {
     if let Some(ty) = substitute(template, &bound, span).ok()? {
       return Some(ty);
     }
-    if key.has_param() {
+    if substitute(key, &bound, span).ok()?.is_none() {
       let elem = self
         .expr(&args[0], locals)
         .and_then(Self::row_type)

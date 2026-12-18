@@ -3344,3 +3344,43 @@ fn lambda_inputs_require_a_visible_operation_at_the_call_site() {
   write(root, "src/main.goo", &explicit);
   both(root, ".", "3\n");
 }
+
+#[test]
+fn partial_type_arguments_use_lexical_imports_and_receiver_priority() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let ty = "pub struct Row<T> { value: T }";
+  write(root, "model/src/data.goo", ty);
+  write(
+    root,
+    "src/ops.goo",
+    r#"
+    use model::data::Row;
+    fn label<T>(r: Row<i32>, tag: T) -> str { "free" }
+  "#,
+  );
+  let main = r#"
+    use model::data::Row;
+    fn main() {
+      let row = Row::<_> { value: 4 };
+      println(label::<_>(row, "n"), row.label::<_>(7), ops::label::<_>(row, true));
+    }
+  "#;
+  write(root, "src/main.goo", main);
+  fails(root, &["check", "."], "use ops::label;");
+  let imported = main.replace("let row", "use ops::label; let row");
+  write(root, "src/main.goo", &imported);
+  both(root, ".", "free free free\n");
+  let method = r#"impl<T> Row<T> { pub fn label<U>(self, tag: U) -> str { "method" } }"#;
+  write(root, "model/src/data.goo", &format!("{ty}{method}"));
+  both(root, ".", "method method free\n");
+  let private = method.replace("pub fn", "fn");
+  write(root, "model/src/data.goo", &format!("{ty}{private}"));
+  fails(root, &["check", "."], "method `label` is private");
+}

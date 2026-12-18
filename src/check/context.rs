@@ -193,15 +193,37 @@ pub(super) fn unique<'a, T>(
 
 // A constructor or a single declared function can infer parameters by
 // matching its whole result. Discard every partial or ambiguous match.
-pub(super) fn result_bindings(template: &Ty, expected: Option<&Ty>) -> Substitution {
+pub(super) fn result_bindings(
+  template: &Ty,
+  expected: Option<&Ty>,
+  fixed: Option<&Substitution>,
+) -> Substitution {
   if expected.is_none() || !template.has_param() {
     return Substitution::new();
   }
-  unique(expected, |hint| {
-    let mut bindings = Substitution::new();
-    (*hint != Ty::Never && infer(template, hint, &mut bindings)).then_some(bindings)
-  })
-  .unwrap_or_default()
+  unique(expected, |hint| result_match(template, hint, fixed)).unwrap_or_default()
+}
+
+// Filter union alternatives before testing uniqueness. A written type
+// can distinguish Result<i32, str> from Result<str, i32> even when the
+// variant has no payload for the inferred slot.
+pub(super) fn result_match(
+  template: &Ty,
+  hint: &Ty,
+  fixed: Option<&Substitution>,
+) -> Option<Substitution> {
+  let mut bindings = Substitution::new();
+  if *hint == Ty::Never || !infer(template, hint, &mut bindings) {
+    return None;
+  }
+  if let Some(fixed) = fixed
+    && bindings
+      .iter()
+      .any(|(i, ty)| fixed.get(i).is_some_and(|t| t != ty))
+  {
+    return None;
+  }
+  Some(bindings)
 }
 
 pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&'a Ty> {

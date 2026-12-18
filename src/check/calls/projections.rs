@@ -72,7 +72,7 @@ impl Builder<'_, '_> {
     let ExprKind::Variant(path, name) = &callee.value else {
       return None;
     };
-    (path.args.is_empty()
+    (self.open_types(&path.args)
       && (1..=2).contains(&args.len())
       && matches!(
         self.env.builtin_member(path, name),

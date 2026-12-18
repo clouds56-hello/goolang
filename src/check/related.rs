@@ -1055,10 +1055,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       return None;
     }
     if !types.is_empty() {
-      return self
-        .builder
-        .collection_type(name, types, count, name.span)
-        .ok();
+      return self.typed_collection_result(name, types, input, receiver, locals);
     }
     if let Some(base) = prefix
       && receiver.is_none()
@@ -1082,6 +1079,26 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       self.merge_component(ty, value, Evidence::PreferLeft)?;
     }
     Some(())
+  }
+
+  fn typed_collection_result(
+    &mut self,
+    name: &Ident,
+    types: &[Type],
+    input: Option<(&Expr, &[Expr])>,
+    receiver: Option<Ty>,
+    locals: Option<&Scope<'_>>,
+  ) -> Option<Ty> {
+    let count = input.map_or(0, |(_, rest)| 1 + rest.len());
+    let mut ty = self
+      .builder
+      .collection_type(name, types, count, name.span)
+      .ok()?;
+    if incomplete(&ty) {
+      let inferred = self.prelude_result(name, input, receiver, locals)?;
+      fill(&mut ty, inferred, Evidence::PreferLeft)?;
+    }
+    Some(ty)
   }
 
   fn prelude_result(
@@ -1211,7 +1228,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
     let mut source = None;
     if kind.has_param()
-      && path.args.is_empty()
+      && self.builder.open_types(&path.args)
       && let Some(base) = base
       && let Some(ty) = self.expr(base, locals)
       && infer(kind, &ty, &mut Substitution::new())
@@ -1295,16 +1312,21 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   ) -> Option<Ty> {
     let span = path.name.span;
     let slots = self.builder.env.type_slots(&path.name);
-    if !path.args.is_empty() {
-      let specific = self
+    let specific = if path.args.is_empty() {
+      if slots == 0 {
+        return Some(kind.clone());
+      }
+      Substitution::new()
+    } else {
+      let bound = self
         .builder
         .type_arguments(&path.name, &path.args, slots)
         .ok()?;
-      return substitute(kind, &specific, span).ok()?;
-    }
-    if slots == 0 {
-      return Some(kind.clone());
-    }
+      if bound.len() == slots {
+        return substitute(kind, &bound, span).ok()?;
+      }
+      bound
+    };
     let (Ty::Struct(_, args) | Ty::Enum(_, args)) = kind else {
       return None;
     };
@@ -1313,7 +1335,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     for (expr, field) in fields {
       let formal = substitute(field, &definition, expr.span).ok()??;
       self.charge(&formal)?;
-      if !formal.has_param() {
+      if !formal.has_param()
+        || (!specific.is_empty() && substitute(&formal, &specific, span).ok()?.is_some())
+      {
         continue;
       }
       let actual = self.expr(expr, locals)?;
@@ -1322,6 +1346,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         return None;
       }
       for (slot, ty) in evidence {
+        if specific.contains_key(&slot) {
+          continue;
+        }
         if let Some(entry) = inferred.get_mut(&slot) {
           self.shared |= incomplete(entry);
           merge(entry, ty)?;
@@ -1330,6 +1357,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         }
       }
     }
+    inferred.extend(specific);
     for i in 0..slots {
       inferred.entry(i).or_insert(Ty::Never);
     }
@@ -1387,7 +1415,7 @@ impl Builder<'_, '_> {
       }
       _ => return None,
     };
-    if !path.args.is_empty() || self.env.type_slots(&path.name) == 0 {
+    if !self.open_types(&path.args) || self.env.type_slots(&path.name) == 0 {
       return None;
     }
     let mut preview = Preview::new(self);

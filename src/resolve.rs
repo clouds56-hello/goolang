@@ -160,6 +160,10 @@ impl TypeResolver<'_> {
           (&Ty::Param(i), 0)
         } else {
           let unknown = || {
+            if name == "_" {
+              return ty.span.error("`_` needs a whole type argument in an expression")
+                .help("Use a concrete type here. In an expression, write a placeholder as in `make::<_, str>(value)`.");
+            }
             self.scopes.suggest_import(
               ty.span.error(format!("unknown type `{name}`")),
               name,

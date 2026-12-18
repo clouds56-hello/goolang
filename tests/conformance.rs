@@ -905,5 +905,7 @@ mod using;
 
 #[path = "conformance/context_inputs.rs"]
 mod context_inputs;
+#[path = "conformance/type_holes.rs"]
+mod type_holes;
 #[path = "conformance/using_result.rs"]
 mod using_result;

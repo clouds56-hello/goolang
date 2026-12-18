@@ -1,6 +1,6 @@
 # RFC 0137 · Type argument placeholders
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Explicit type arguments](0019-explicit-type-arguments.md), [Union context](0028-union-context.md), [Argument context](0099-argument-context.md), [Named callbacks](0105-named-callbacks.md), [Contextual parameters](0134-contextual-callbacks.md)
 
@@ -60,5 +60,7 @@ Run the guide and compare partially and fully specified applications across both
 Should partial type annotations such as `let answer: Result<_, str>` be accepted in future? This proposal only covers arguments in expression paths.
 
 ## Decision and evidence
+
+Keep `_` local to a single expression argument so a caller can choose either side of `Result` without changing arity or evaluation. The [ticket example](../examples/tickets.goo) shows both positions. The [execution tests](../tests/conformance/type_holes.rs) cover both types of call, nested evidence and fixed union alternatives. The [type checks](../tests/specialization.rs) reject unresolved and inconsistent positions. The [package tests](../tests/order.rs) compare the emitted bytes with fully typed controls in different file orders.
 
 The prototype matched 24,576 explicitly typed controls across WebAssembly and all three supported Python bytecode versions. A nested tuple and a computed dictionary exposed cases where a written type could be lost. Both now use the known parts of a type to check the original expression once.

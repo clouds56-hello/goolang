@@ -67,7 +67,7 @@ impl related::Preview<'_, '_, '_> {
         .unwrap_or(Form::Incomplete)
         .max(Form::Aggregate),
       E::Block(block) if block.stmts.is_empty() && block.tail.is_none() => Form::Incomplete,
-      E::Variant(path, _) if path.args.is_empty() => Form::Incomplete,
+      E::Variant(path, _) if self.builder.open_types(&path.args) => Form::Incomplete,
       E::Call(f, args)
         if args.is_empty()
           && matches!(&f.value, E::Var(name) if matches!(
@@ -76,7 +76,7 @@ impl related::Preview<'_, '_, '_> {
       {
         Form::Incomplete
       }
-      E::Call(f, _) if matches!(&f.value, E::Variant(path, _) if path.args.is_empty()) => {
+      E::Call(f, _) if matches!(&f.value, E::Variant(path, _) if self.builder.open_types(&path.args)) => {
         Form::Literal
       }
       E::Loop(..) if self.missing_result(expr) => Form::Incomplete,
@@ -91,7 +91,7 @@ impl related::Preview<'_, '_, '_> {
         });
         best.unwrap_or(Form::Literal)
       }
-      E::Record(path, ..) if path.args.is_empty() => Form::Literal,
+      E::Record(path, ..) if self.builder.open_types(&path.args) => Form::Literal,
       E::Comprehension(..) | E::Int(_) | E::Literal(Constant::Bytes(_)) => Form::Literal,
       // A generic result may need more context than a literal.
       E::Call(..) | E::NamedCall(..) if self.missing_result(expr) => Form::Incomplete,

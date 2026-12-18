@@ -100,10 +100,9 @@ impl Preview<'_, '_, '_> {
       calls::PreludeTarget::Function([]) => {
         self.prelude_result(name, params.args.split_first(), None, Some(&locals))
       }
-      calls::PreludeTarget::Function(types) => self
-        .builder
-        .collection_type(name, types, inputs.len(), name.span)
-        .ok(),
+      calls::PreludeTarget::Function(types) => {
+        self.typed_collection_result(name, types, params.args.split_first(), None, Some(&locals))
+      }
       calls::PreludeTarget::Member(path, builtin) => {
         self.builtin_result(path, builtin, &params.args, Some(&locals))
       }
