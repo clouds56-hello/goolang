@@ -157,3 +157,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0136](0136-contextual-lambda-inputs.md) | Inferring lambda inputs from contextual callbacks | Implemented |
 | [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented |
 | [0138](0138-exhaustive-bindings.md) | Exhaustive binding patterns | Implemented |
+| [0139](0139-type-parameter-defaults.md) | Default type parameters | Proposed |
