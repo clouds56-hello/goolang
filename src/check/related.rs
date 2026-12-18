@@ -777,6 +777,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         _ => (),
       }
     }
+    if let ("reduce", [step]) = (name.value.as_str(), rest) {
+      let item = locals
+        .and_then(|scope| self.reduce_item(step, scope))
+        .or_else(|| Self::row_type(source))?;
+      return Some(Ty::option(item));
+    }
     let elem = Self::row_type(source)?;
     Some(match name.value.as_str() {
       "enumerate" if rest.len() <= 1 => Ty::list(Ty::tuple(vec![Ty::I32, elem])),

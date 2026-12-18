@@ -8077,3 +8077,102 @@ fn tuple_rest_projects_only_a_named_nonempty_partial_result() {
     [Inst::Set(_, Op::Field(1, 2)), Inst::Return(_)]
   ));
 }
+
+#[test]
+fn reduce_checks_the_step_and_result_even_if_no_combination_runs() {
+  for (expr, why) in [
+    ("reduce()", "expected 2 arguments, found 0"),
+    ("[1].reduce()", "expected 2 arguments, found 1"),
+    ("reduce([1], 0, max)", "expected 2 arguments, found 3"),
+    (
+      "[1].reduce(step: max)",
+      "named arguments require a declared function",
+    ),
+    (
+      "reduce::<i32>([1], max)",
+      "`reduce` does not take type arguments",
+    ),
+    ("1.reduce(max)", "expected a sequence, found i32"),
+    (
+      "(1, true).reduce((a, b) => a)",
+      "tuple fields must have the same type",
+    ),
+    ("[].reduce(max)", "cannot infer the element type"),
+    ("[1].reduce(3)", "expected (i32, i32) => i32, found i32"),
+    ("[1].reduce(a => a)", "expected 2 arguments, found 1"),
+    ("[1].reduce((a, b) => a == b)", "expected i32, found bool"),
+    (
+      "[1].reduce((a, b) => Option::Some(a))",
+      "expected i32, found Option<i32>",
+    ),
+    (
+      "[].reduce((a: int, b) => false)",
+      "expected int, found bool",
+    ),
+    ("(0..0).reduce((a: int, b) => a)", "expected i32, found int"),
+    ("[1].reduce(pow)", "cannot use `pow` as (i32, i32) => i32"),
+    ("[1].reduce((1, b) => b)", "this pattern can fail to match"),
+    ("reduce", "needs a callback type"),
+  ] {
+    assert_body_error(&format!("let y = {expr};"), why);
+  }
+  assert_body_error(
+    "let xs = [1]; let r: Option<int> = xs.reduce(max);",
+    "expected Option<int>, found Option<i32>",
+  );
+  assert_body_error(
+    "let f: ([int], (int, int) => int) => int = reduce;",
+    "expected int, found Option<int>",
+  );
+  assert_body_error(
+    "let reduce = 3; [1].reduce(max);",
+    "cannot call a value of type i32",
+  );
+}
+
+#[test]
+fn reduce_consumes_rows_without_a_temporary_list_or_an_option_per_item() {
+  use goolang::ir::{Inst, Op};
+
+  let src = include_str!("fixtures/reduce.goo");
+  assert_sequence_ops(
+    src,
+    &[
+      ("total", &["loop"]),
+      ("subtract", &["loop"]),
+      ("digest", &["loop"]),
+      ("choose", &["loop"]),
+    ],
+  );
+  let program = check(src);
+  let total = program
+    .functions
+    .iter()
+    .find(|f| f.name == "total")
+    .unwrap();
+  let mut packs = 0;
+  let mut steps = 0;
+  fn visit(code: &[Inst], in_loop: bool, packs: &mut usize, steps: &mut usize) {
+    for inst in code {
+      match inst {
+        Inst::Loop(body) => visit(body, true, packs, steps),
+        Inst::If(_, yes, no) => {
+          visit(yes, in_loop, packs, steps);
+          visit(no, in_loop, packs, steps);
+        }
+        Inst::Set(_, Op::Pack(_)) => {
+          assert!(!in_loop);
+          *packs += 1;
+        }
+        Inst::Set(_, Op::Invoke(_, args)) => {
+          assert!(in_loop);
+          assert_eq!(args.len(), 2);
+          *steps += 1;
+        }
+        _ => (),
+      }
+    }
+  }
+  visit(&total.body, false, &mut packs, &mut steps);
+  assert_eq!((packs, steps), (2, 1));
+}

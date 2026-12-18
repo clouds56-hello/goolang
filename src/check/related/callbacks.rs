@@ -226,6 +226,16 @@ impl Preview<'_, '_, '_> {
     self.parameter_at(arg, scope, 1, 0)
   }
 
+  // In reduce the accumulator, element and result have the same type.
+  // Look for an annotation on either parameter before previewing the
+  // callback value. A surrounding list or branch needs this evidence too.
+  pub(in crate::check) fn reduce_item(&mut self, step: &Expr, scope: &Scope<'_>) -> Option<Ty> {
+    self
+      .parameter_annotation(step, 2, 0)
+      .filter(usable_hint)
+      .or_else(|| self.parameter_at(step, scope, 2, 1).filter(usable_hint))
+  }
+
   pub(super) fn parameter_at(
     &mut self,
     arg: &Expr,

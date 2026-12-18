@@ -11,7 +11,7 @@ impl Builder<'_, '_> {
       "len" | "first" | "last" | "try_collect" => Some((1, 1)),
       "sum" | "any" | "all" => Some((1, 2)),
       "take" | "drop" | "step_by" | "find_first" | "position" | "find_map" | "filter_map"
-      | "try_map" => Some((2, 2)),
+      | "try_map" | "reduce" => Some((2, 2)),
       "fold" | "try_fold" => Some((3, 3)),
       _ => Self::outcome_arity(name).map(|count| (count, count)),
     }
@@ -49,7 +49,7 @@ impl Builder<'_, '_> {
       None => args.split_first().unwrap(),
     };
     let hint = match (&first.value, name.value.as_str()) {
-      (_, "first" | "last" | "find_first") => context::iterable_element(expected, true),
+      (_, "first" | "last" | "find_first" | "reduce") => context::iterable_element(expected, true),
       (_, "take" | "drop" | "step_by" | "filter") => {
         context::iterable_element(context.shape(), false)
       }
@@ -72,6 +72,9 @@ impl Builder<'_, '_> {
         ) if hint.is_none() => self.callback_input(arg),
         ("try_collect", []) => context::collected_item(expected),
         ("fold" | "try_fold", [_, step]) => self.reducer_input(step, 1),
+        ("reduce", [step]) if hint.is_none() => {
+          related::Preview::new(self).reduce_item(step, &related::Scope::new())
+        }
         _ => None,
       };
       let elem = call.prelude_hint(hint.or(typed.as_ref()));
@@ -168,6 +171,7 @@ impl Builder<'_, '_> {
         Ok(dest)
       }
       "any" | "all" => self.quantify(name, rows, args.first(), span),
+      "reduce" => self.reduce_rows(rows, &args[0]),
       "fold" => {
         let seed_hint = self.reducer_input(&args[1], 0);
         let seed_ty = seed_hint
@@ -190,6 +194,28 @@ impl Builder<'_, '_> {
       "sum" => self.sum(rows, args.first(), span),
       _ => unreachable!(),
     }
+  }
+
+  fn reduce_rows(&mut self, rows: Rows, step: &Expr) -> Result<Value> {
+    let elem = rows.elem.clone();
+    let (combine, _) = self.callback(step, &[elem.clone(), elem.clone()], Some(elem.clone()))?;
+    // Give the accumulator a root before entering the loop. Even unit,
+    // false and None are valid first items, so track presence separately.
+    let acc = self.op(Op::Unit);
+    let seen = self.op(Op::Bool(false));
+    self.for_rows(rows, |b, row| {
+      let item = row.register(b);
+      b.emit(Inst::If(
+        seen,
+        vec![Inst::Set(acc, Op::Invoke(combine, vec![acc, item]))],
+        vec![
+          Inst::Set(acc, Op::Copy(item)),
+          Inst::Set(seen, Op::Bool(true)),
+        ],
+      ));
+      Ok(())
+    })?;
+    self.optional(seen, elem, |_| Ok(acc))
   }
 
   fn quantify(

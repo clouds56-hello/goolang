@@ -1,0 +1,21 @@
+fn meeting_times(replies: [set<str>]) -> str {
+  match replies.reduce((left, right) => left & right) {
+    Option::None => "No replies",
+    Option::Some(times) if times.len() == 0 => "No common time",
+    Option::Some(times) => ", ".join(times),
+  }
+}
+
+fn main() {
+  let morning = {"09:00", "10:30", "11:00"};
+  let afternoon = {"13:00", "14:00"};
+  let flexible = {"10:30", "11:00", "14:00"};
+  println(meeting_times([morning, flexible]));
+  println(meeting_times([morning, afternoon]));
+  println(meeting_times([]));
+}
+
+#[test]
+fn a_single_reply_keeps_every_time() {
+  assert(meeting_times([{"13:30", "09:00"}]) == "09:00, 13:30");
+}

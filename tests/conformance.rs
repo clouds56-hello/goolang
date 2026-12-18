@@ -869,3 +869,6 @@ mod tuple_repeat;
 
 #[path = "conformance/tuple_rest.rs"]
 mod tuple_rest;
+
+#[path = "conformance/reduce.rs"]
+mod reduce;

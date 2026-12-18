@@ -3150,3 +3150,30 @@ assert m.choose((1, 1, 2, 3)) == (1, 1)
 "#,
   );
 }
+
+#[test]
+fn reduce_returns_one_option_and_keeps_the_selected_entry_alive() {
+  check_import(
+    include_str!("fixtures/reduce.goo"),
+    r#"
+import gc
+
+assert m.subtract([]) == (1,)
+assert m.subtract([0]) == (0, 0)
+assert m.subtract([8, 3, 2]) == (0, 3)
+assert m.digest([3, 1, 5, 8, 1], 0, 2, 3) == (0, (1, 1119))
+assert m.total(100000) == (0, 704982704)
+assert m.choose([]) == (1,)
+for n in [1, 5, 10000]:
+  rows = m.entries(n, 100)
+  chosen = m.choose(rows)
+  winner = min(n - 1, 6)
+  assert chosen[0] == 0 and chosen[1] is rows[winner]
+  del rows
+  gc.collect()
+  assert bytes(chosen[1][1]) == bytes([winner, 65])
+  assert m.read(chosen[1]) == 165 + 2 * winner
+  chosen[1][1].release()
+"#,
+  );
+}

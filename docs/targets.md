@@ -150,6 +150,8 @@ A [list repetition](../rfcs/0048-list-operators.md) can produce up to 4,194,304 
 
 Saved [`enumerate` and `zip` results](../rfcs/0030-enumerate-zip.md) use the existing list and tuple layouts. Direct iterations generate rows as needed, including over large ranges. The [host tests](../tests/wasm.rs) retain an entire nested result across a forced collection and check that releasing it makes the entries collectible.
 
+[Reduction](language.md#reducing-from-the-first-item) returns the ordinary option layout. An empty traversal produces tag one alone. A nonempty traversal produces tag zero and one value, even for a singleton. In the [host fixture](../tests/fixtures/reduce.goo), `choose` returns a selected entry with its original view and closure. Keeping the outer option alive retains that entry after releasing the list.
+
 [Comprehensions](../rfcs/0023-comprehensions.md) grow a temporary list as entries pass their guards. Wasm keeps the current list and new item rooted during growth and returns the standard length-prefixed list. CPython appends to a native list. Dictionary and set construction use those entries, so repeated keys count toward temporary storage.
 
 A single `split`, `rsplit` or `splitlines` can produce up to 1,048,576 fields. Use `split(sep, n)` or `rsplit(sep, n)` when only the first or last few fields matter. Wasm registers all fields with their list or [partition tuple](../rfcs/0051-splitting.md) so retaining the outer value keeps its fields alive. CPython checks large inputs before calling `splitlines`. Binary partition fields all have the receiver’s type, with views producing `bytes`.

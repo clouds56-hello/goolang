@@ -4958,3 +4958,56 @@ fn tuple_rest_keeps_the_captured_fields_alive_after_collection() {
     );
   }
 }
+
+#[test]
+fn reduce_keeps_the_selected_entry_rooted_after_its_list_is_released() {
+  let module = binary(include_str!("fixtures/reduce.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const words = (p, n) => new Int32Array(e.memory.buffer, p, n)
+      const read = (p, n) => Array.from(words(p, n))
+      const input = e.goo_alloc(24)
+      const base = e.goo_live()
+      for (const xs of [[], [0], [8, 3, 2]]) {
+        words(input, 6).set([xs.length, ...xs])
+        const result = e.subtract(input)
+        const want = xs.length ? [0, xs.reduce((a, b) => a - b)] : [1]
+        assert.deepEqual(read(result, want.length), want)
+        e.goo_release(result)
+      }
+      words(input, 6).set([5, 3, 1, 5, 8, 1])
+      const digest = e.digest(input, 0, 2, 3)
+      const [tag, pair] = read(digest, 2)
+      assert.equal(tag, 0)
+      assert.deepEqual(read(pair, 2), [1, 1119])
+      e.goo_release(digest)
+      const sum = e.total(100000)
+      assert.deepEqual(read(sum, 2), [0, 704982704])
+      e.goo_release(sum)
+      for (const n of [0, 1, 5, 10000]) {
+        const rows = e.entries(n, 100)
+        const result = e.choose(rows)
+        const winner = Math.min(n - 1, 6)
+        const entry = n ? read(rows, winner + 2)[winner + 1] : 0
+        e.goo_release(rows)
+        e.goo_collect()
+        if (n === 0) {
+          assert.deepEqual(read(result, 1), [1])
+        } else {
+          assert.deepEqual(read(result, 2), [0, entry])
+          assert.equal(e.read(entry), 165 + 2 * winner)
+        }
+        e.goo_release(result)
+        e.goo_collect()
+        assert.equal(e.goo_live(), base)
+      }
+      "#,
+    );
+  }
+}

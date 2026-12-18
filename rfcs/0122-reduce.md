@@ -1,6 +1,6 @@
 # RFC 0122 · Reduction from the first item
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Direct queries](0036-direct-queries.md), [Typed reductions](0037-typed-reductions.md), [Callback context](0046-callback-context.md), [Uniform calls](0083-uniform-calls.md), [Named callbacks](0105-named-callbacks.md), [Prelude callbacks](0111-prelude-callbacks.md)
 
@@ -58,4 +58,6 @@ An early-exit reduction would need a separate rule for a missing first item and 
 
 ## Decision and evidence
 
-The prototype uses the same traversal and callback checks as `fold`. A presence flag distinguishes an empty traversal from every possible value of `T`. In a comparison of 38,400 calls, all 1,426 previously accepted programs kept identical binaries and 2,398 additional calls succeeded.
+Adopt `reduce` with a single final option. It distinguishes no inputs from an empty or missing item and works with the ordinary [traversal loop](../src/check/calls/queries.rs). The [scheduler](../examples/meeting_times.goo) covers both kinds of absence.
+
+The prototype initially checked a typed step in isolation but lost its parameter type in `[Option::None, [].reduce(add)]`. The [shared preview](../src/check/related/callbacks.rs) now uses either callback parameter while checking related expressions. The [execution tests](../tests/conformance/reduce.rs) cover this case, effects and failure order. In 38,400 generated calls, all 1,426 previously accepted programs kept identical binaries. On five hosts, 32,000 inputs per host checked computed rows, order and [retained references](../tests/fixtures/reduce.goo). A separate run reduced 4,194,311 direct items without allocating an intermediate list.

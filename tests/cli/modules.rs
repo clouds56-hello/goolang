@@ -2638,3 +2638,57 @@ fn tuple_rest_bindings_preserve_module_scope_and_uniform_calls() {
   fails(root, &["check", "."], "no method or function in scope");
   fails(root, &["check", "."], "use scoring::total;");
 }
+
+#[test]
+fn reduce_uses_visible_callbacks_and_scopes_imports_to_their_block() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'scores'");
+  write(
+    root,
+    "src/ops.goo",
+    r#"
+    fn reduce(xs: [i32], offset: i32 = 0) -> i32 { xs.sum() + offset }
+    fn subtract(a: i32, b: i32) -> i32 { a - b }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use ops::subtract as minus;
+    fn main() {
+      let marks = [8, 3];
+      println(marks.reduce(minus), reduce(marks, ops::subtract));
+      {
+        println(marks.reduce(offset: 4), reduce(marks));
+        use ops::reduce;
+      }
+      let f: ([i32], (i32, i32) => i32) => Option<i32> = reduce;
+      println(f(marks, max), ops::reduce(marks, 2));
+    }
+    "#,
+  );
+  both(
+    root,
+    ".",
+    "Option::Some(5) Option::Some(5)\n15 11\nOption::Some(8) 13\n",
+  );
+  write(
+    root,
+    "src/main.goo",
+    "fn main() { println([8, 3].reduce(subtract)); }",
+  );
+  fails(root, &["check", "."], "unknown name `subtract`");
+  fails(root, &["check", "."], "use ops::subtract;");
+  write(
+    root,
+    "src/main.goo",
+    "use ops::reduce; fn main() { println([8, 3].reduce(ops::subtract)); }",
+  );
+  fails(
+    root,
+    &["check", "."],
+    "expected i32, found (i32, i32) => i32",
+  );
+}

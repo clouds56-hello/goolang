@@ -756,6 +756,7 @@ fn library_and_rfc_tests() {
     ("swatches.goo", 1),
     ("rhythm.goo", 1),
     ("stopovers.goo", 1),
+    ("meeting_times.goo", 1),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -792,6 +793,11 @@ fn library_and_rfc_tests() {
     &examples,
     "stopovers.goo",
     "York → Lancaster via Leeds / Preston (2h 23m)\nExeter → Bath via Taunton / Bristol (1h 29m)\n",
+  );
+  both(
+    &examples,
+    "meeting_times.goo",
+    "10:30, 11:00\nNo common time\nNo replies\n",
   );
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
   both(
@@ -872,6 +878,7 @@ fn readme_and_language_guide_examples() {
     "Row C Row C\nC (2) C (2)\nDoor 1 / Door 2\n",
     "[19, 26] 26\n[4, 6]\n",
     "[17, 260]\n[[0, 17], [1, 4]]\n",
+    "Option::Some({\"Wed\",})\nOption::None\nOption::Some(13)\n4\n",
     "[\"C\", \"D\", \"E\", \"F\"]\nKeys ABCD Keys ABCD!\n",
     "[\"Ace\", \"Queen\", \"King\"] [\"Ace\", \"King\"]\n[\"Jack\", \"Ace\", \"King\"] [\"Ace\", \"King\", \"Ten\"]\ngoo\n",
     "[\"tea\", \"juice\", \"tea\"] [\"juice\", \"tea\"]\n[\"juice\", \"tea\"]\neg\n",

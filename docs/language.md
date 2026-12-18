@@ -644,7 +644,7 @@ A saved result such as `let pairs = names.zip(scores);` is an ordinary list of t
 
 Use `items.reversed()` to read the last item first. In `reversed(zip("abcd", [7, 8]))` the first row is `("b", 8)`, the last complete pair. In `zip(reversed("abcd"), [7, 8])` it is `("d", 7)`. Use `xs.enumerate().reversed()` to keep the original positions. A saved reversal is a list. Direct loops and comprehensions can work backward without building it. See [RFC 0035](../rfcs/0035-reversed.md).
 
-You can query these traversals directly. `zip(names, scores).len()` returns the shorter length. `names.enumerate().reversed().get(0)` gives the original position and name of the last item, or `Option::None`. Indexing with `[0]` fails on an empty result. Direct calls to `map`, `filter`, `fold`, `any`, `all` and `sum` can visit rows without first saving them all. Each `map` and `filter` still finishes its own callbacks before passing its list to the next call. See [RFC 0036](../rfcs/0036-direct-queries.md).
+You can query these traversals directly. `zip(names, scores).len()` returns the shorter length. `names.enumerate().reversed().get(0)` gives the original position and name of the last item, or `Option::None`. Indexing with `[0]` fails on an empty result. Direct calls to `map`, `filter`, `fold`, `reduce`, `any`, `all` and `sum` can visit rows without first saving them all. Each `map` and `filter` still finishes its own callbacks before passing its list to the next call. See [RFC 0036](../rfcs/0036-direct-queries.md).
 
 ### Pages and endpoints
 
@@ -1474,6 +1474,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 | `find_map(xs, f)` | First `Some` returned by `f`, or a missing option |
 | `filter_map(xs, f)` | A list of all the present values returned by `f`, in order |
 | `fold(xs, initial, step)` | Left fold with `step(accumulator, element)` |
+| `reduce(xs, combine)` | [Start with the first item](#reducing-from-the-first-item) and combine left to right, returning an option |
 | `try_map(xs, convert)` | Collect successful conversions or return the first missing value or error |
 | `try_collect(xs)` | Turn a sequence of options or results into a single option or result containing a list |
 | `try_fold(xs, initial, step)` | Stop a left fold when a step returns `None` or `Err` |
@@ -1507,9 +1508,37 @@ Order keys can be numbers other than complex values, booleans, strings, binary s
 
 For a descending leaderboard use `players.sorted_by(p => p.score, true)`. The first player among equal scores stays first, and the original list stays unchanged. All arguments run before any key function calls. Each item supplies one key, even in a singleton list. A string supplies characters, so `"cab".sorted()` produces `["a", "b", "c"]`. See [RFC 0034](../rfcs/0034-stable-sorting.md) and the [leaderboard example](../examples/leaderboard.goo).
 
-`map`, `filter`, `fold`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
+`map`, `filter`, `fold`, `reduce`, `any` and `all` also take strings, passing each scalar to the callback as a one-scalar string. For bytes, these callbacks receive an `i32` octet. List elements share one type. Use an annotation for empty lists, for example `let ids: [i32] = [];`.
 
 Strings inside collections use double quotes. `println(["red", "blue"])` prints `["red", "blue"]`. Dictionaries preserve insertion order and sets print in ascending order. A range shows its bounds. A memory view shows the bytes in its window. A union supports display when all of its alternatives do. See [RFC 0013](../rfcs/0013-collection-display.md) for the collection rules.
+
+### Reducing from the first item
+
+Use `xs.reduce(combine)` to start with the first item and combine each later item with the running result. For instance, intersecting sets of available days starts with one person's reply. An empty set of shared days means that people replied and have no day in common. An empty list of replies gives `Option::None`.
+
+```rust
+fn main() {
+  let groups = [{"Mon", "Wed"}, {"Tue", "Wed"}];
+  println(groups.reduce((a, b) => a & b));
+  let nobody: [set<str>] = [];
+  println(nobody.reduce((a, b) => a & b));
+  println(reduce([20, 4, 3], (a, b) => a - b));
+  println(["Goo", "月"].fold(0, (n, word) => n + word.len()));
+}
+```
+
+```text
+Option::Some({"Wed",})
+Option::None
+Option::Some(13)
+4
+```
+
+The subtraction runs left to right, so the answer is `(20 - 4) - 3`. An input containing only `20` gives `Option::Some(20)`. The input and callback expressions each run once, even when there are fewer than two items and the callback itself never runs.
+
+For items of type `T` the callback has type `(T, T) => T` and the result is `Option<T>`. Either a typed step or a result annotation can supply a missing item type, as in `let biggest: Option<int> = [].reduce(max);`. Use `fold` when the running result needs its own type or an explicit starting value. In the last line, the words are strings and the running count is an `i32`.
+
+See the [meeting times example](../examples/meeting_times.goo) and [RFC 0122](../rfcs/0122-reduce.md).
 
 ### Extending a sequence
 
