@@ -15,6 +15,11 @@ pub(super) enum Input {
   Rows(Rows),
 }
 
+pub(super) fn can_yield_rows(expr: &Expr) -> bool {
+  use ExprKind as E;
+  matches!(expr.value, E::Call(..) | E::NamedCall(..) | E::Slice(..))
+}
+
 impl Ty {
   pub(super) fn checked_element(&self, span: Span) -> Result<Option<&Self>> {
     let item = self.sequence_element();
@@ -358,10 +363,7 @@ impl Builder<'_, '_> {
   // Keep calls such as zip and reversed on the direct traversal path.
   pub(super) fn contextual_input(&mut self, expr: &Expr, ty: &Ty) -> Result<Input> {
     if let Ty::List(item) = ty
-      && (matches!(
-        expr.value,
-        ExprKind::Call(..) | ExprKind::NamedCall(..) | ExprKind::Slice(..)
-      ) || self.tuple_literal_width(expr).is_some())
+      && (can_yield_rows(expr) || self.tuple_literal_width(expr).is_some())
     {
       self.input(expr, Some(item))
     } else {
@@ -390,7 +392,7 @@ impl Builder<'_, '_> {
     let elem = elem.filter(|ty| !related::hole(ty));
     // Ordinary inputs already pass through the expression size check.
     // Keep their recursion independent of call and slice temporaries.
-    if matches!(expr.value, E::Call(..) | E::NamedCall(..) | E::Slice(..)) {
+    if can_yield_rows(expr) {
       return self.traversal_input(expr, elem);
     }
     if self.tuple_literal_width(expr).is_some() {

@@ -318,9 +318,11 @@ impl<'p> Builder<'p, '_> {
       span,
       ..
     } = *call;
+    let truth = name.value == "bool"
+      && matches!(call.split(), Some((arg, [])) if traversal::can_yield_rows(arg));
     let array = !call.member && text::array_receiver(&name.value, hint.shape());
     if let Some((first, rest)) = call.split()
-      && (prefix.is_some() || call.member || array)
+      && (prefix.is_some() || call.member || array || truth)
     {
       // A constructor can supply context to the whole input, even a
       // nested call or block. Only evaluate it separately if a receiver
@@ -344,7 +346,16 @@ impl<'p> Builder<'p, '_> {
       } else {
         None
       };
-      let input = self.expr(first, call.prelude_hint(hint))?;
+      let input = if truth {
+        // A direct traversal already has a length. Ordinary values
+        // still go through receiver lookup and scalar conversion.
+        match self.input(first, None)? {
+          Input::Rows(rows) => return Ok(self.nonempty(rows.length)),
+          Input::Value(value) => value,
+        }
+      } else {
+        self.expr(first, call.prelude_hint(hint))?
+      };
       if let Some(result) = self.member_call(&input, call, expected)? {
         return Ok(result);
       }

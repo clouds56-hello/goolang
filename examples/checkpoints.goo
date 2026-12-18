@@ -1,0 +1,26 @@
+type Point = (i32, i32);
+
+fn report(track: [Point]) -> (bool, bool, bool) {
+  let at_origin = ((x, y): Point) => x == 0 && y == 0;
+  let has_points = track.any();
+  let visits_origin = track.any(at_origin);
+  let has_legs = track.pairwise().any();
+  (has_points, visits_origin, has_legs)
+}
+
+#[test]
+fn a_single_point_at_the_origin_still_counts() {
+  let origin = (0, 0);
+  assert(!origin.any());
+  assert(report([origin]) == (true, true, false));
+}
+
+#[test]
+fn empty_tracks_have_no_points() {
+  assert(report([]) == (false, false, false));
+}
+
+fn main() {
+  println(report([(0, 0)]));
+  println(report([(2, 1), (1, 4)]));
+}

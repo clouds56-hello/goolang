@@ -882,3 +882,5 @@ mod pairwise;
 mod predicate_windows;
 #[path = "conformance/tuple_arguments.rs"]
 mod tuple_arguments;
+#[path = "conformance/tuple_truth.rs"]
+mod tuple_truth;

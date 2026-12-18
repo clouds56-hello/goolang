@@ -1,6 +1,6 @@
 # RFC 0127 · Tuple truth
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Python primitives](0009-python-primitives.md), [Direct queries](0036-direct-queries.md), [Typed reductions](0037-typed-reductions.md), [Uniform calls](0083-uniform-calls.md), [Prelude callbacks](0111-prelude-callbacks.md), [Tuples as sequences](0114-tuple-sequences.md), [Adjacent pairs](0126-pairwise.md)
 
@@ -58,5 +58,7 @@ Compare both call forms, typed callbacks, local bindings and receiver methods. C
 Truth conversions for records, enums and unit remain outside this proposal.
 
 ## Decision and evidence
+
+Apply the sequence emptiness rule to an explicitly converted tuple. Keeping `()` as unit avoids changing procedure results. The [execution tests](../tests/conformance/tuple_truth.rs) distinguish item and field tests, effects, errors and lexical predicates. The [checker tests](../tests/check.rs) compare direct and saved results. The [host fixture](../tests/fixtures/tuple_truth.goo) verifies closures kept alive by tuple filters.
 
 The prototype preserved all 11,923 successful programs in a 76,544-case comparison and accepted 1,546 more. Direct traversal checks changed 216 sets of emitted binaries. All 216 program bodies produced the same output on both targets before and after the change. The guide and a 32,000-input comparison passed on all five hosts.

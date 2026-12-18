@@ -761,6 +761,7 @@ fn library_and_rfc_tests() {
     ("preamble.goo", 1),
     ("coordinates.goo", 1),
     ("elevation.goo", 2),
+    ("checkpoints.goo", 2),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -813,6 +814,11 @@ fn library_and_rfc_tests() {
     "preamble.goo",
     "Notes 2\n12:00 23\n# check probe\n12:05 24\n",
   );
+  both(
+    &examples,
+    "checkpoints.goo",
+    "(true, true, false)\n(true, false, true)\n",
+  );
   both(&examples, "elevation.goo", "[5, 2, 1] 8\n");
   both(&examples, "coordinates.goo", "[7, 3, 2] 12\n");
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
@@ -852,6 +858,7 @@ fn readme_and_language_guide_examples() {
     "0X000A\n[\"0X000A\", \"0X0014\", \"0X001E\"]\nQueue... 62.5%\n",
     "true false\n28\n[12, 13, 14]\n",
     "123 1\n[39, 41] 0\n[86, 78, 82]\n2 final 43\n",
+    "true false false\ntrue true [true]\nfalse\nfalse true\n",
     "north 20 24\n66 (20, 24)\n",
     "(\"tap\", 2, \"tap\", 2, \"tap\", 2) 2\n((\"tap\", 2), (\"tap\", 2))\n",
     "N-042 42\n",

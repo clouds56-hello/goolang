@@ -3960,3 +3960,70 @@ fn pairwise_uses_the_same_visible_source_in_either_spelling() {
     }
   }
 }
+#[test]
+fn tuple_truth_preserves_method_and_import_scope_across_files() {
+  let build = |dot: bool, alias: bool, extra: bool| {
+    let read = if alias { "visits" } else { "ops::records" };
+    let call = if dot {
+      format!("{read}(3).any()")
+    } else {
+      format!("any({read}(3))")
+    };
+    let flag = if dot { "base.bool()" } else { "bool(base)" };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn paths() {{ assert(build() == (true, [true, true], true, true)); }}
+      fn build() -> (bool, [bool], bool, bool) {{
+        let base: Entry = (0, "");
+        let f: (Entry) => bool = bool;
+        let rows = [base, (0, "")];
+        let yes = rows.map(f);
+        let each = rows.all();
+        ({call}, yes, {flag}, each)
+      }}
+      use ops::records as visits;
+      use ops::Entry;
+      "#
+    ));
+    package.sources.push(Source {
+      path: "ops.goo".into(),
+      text: r#"
+        fn records(n: i32) -> [Entry] { [(n, "")] }
+        type Entry = (i32, str);
+        fn any(xs: [Entry]) -> i32 { 0 }
+        fn all(xs: [Entry]) -> str { "x" }
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn all(xs: [i32]) -> i32 { 0 }
+          fn visits(n: i32) -> i32 { 0 }
+          struct Point { bool: () => str }
+          struct Spare {}
+          impl Spare { fn bool(self) -> str { "unused" } }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["paths"]);
+  for dot in [false, true] {
+    for alias in [false, true] {
+      let mut pkg = build(dot, alias, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["paths"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, alias {alias}"
+          );
+        }
+      }
+    }
+  }
+}

@@ -1543,8 +1543,8 @@ fn reductions_need_numeric_sums_and_convertible_items_or_predicates() {
     ("any([1], x => x, true);", "any expects 1 or 2 arguments"),
     ("[1].sum(0,0);", "sum expects 1 or 2 arguments"),
     (
-      r#"zip("a").any();"#,
-      "any needs a predicate for elements of type (str,)",
+      "zip().any();",
+      "any needs a predicate for elements of type ()",
     ),
     (
       "any([Option::Some(1)]);",
@@ -7278,7 +7278,7 @@ fn tuple_reads_keep_element_widths_and_do_not_allow_updates() {
     (r#"("a","b").sum();"#, "sum requires numeric elements"),
     (r#"bytes(("a","b"));"#, "bytes requires integer elements"),
     ("(0,1).map((a,b) => a+b);", "expected 1 argument, found 2"),
-    ("[(0,1)].any();", "any needs a predicate"),
+    ("[(0,1)].any(p => p.0);", "expected bool, found i32"),
     ("().len();", "expected a sequence, found ()"),
     ("let value = (1,{return;},missing);", "unknown name"),
   ] {
@@ -8513,6 +8513,57 @@ fn direct_pairwise_counts_and_loops_do_not_materialize_pairs_or_a_second_range()
     &[
       ("neighbors", &["list", "loop", "item"]),
       ("final_pairs", &["list", "loop", "item"]),
+    ],
+  );
+}
+#[test]
+fn tuple_truth_is_explicit_and_keeps_unit_distinct() {
+  for (statement, message) in [
+    ("if (true,) {};", "expected bool, found (bool,)"),
+    ("while (true,) { break; }", "expected bool, found (bool,)"),
+    (
+      "match 1 { n if (n > 0,) => {}, _ => {} };",
+      "expected bool, found (bool,)",
+    ),
+    ("!(false,);", "expected bool, found (bool,)"),
+    ("bool(());", "invalid operand for ToBool: ()"),
+    ("bool(([],));", "cannot infer the element type"),
+    ("zip().map(bool);", "cannot use `bool` as (())"),
+    ("(false, 0).any();", "tuple fields must have the same type"),
+    ("[(0, 0)].all(p => p);", "expected bool, found (i32, i32)"),
+    ("let f: ((i32,)) => i32 = bool;", "expected i32, found bool"),
+    ("let n: i32 = (true,).bool();", "expected i32, found bool"),
+    (
+      "let bool = 1; (true,).bool();",
+      "cannot call a value of type i32",
+    ),
+    (
+      "let xs: [i32 | (i32,)] = [0, (1,)]; xs.any();",
+      "needs a predicate",
+    ),
+  ] {
+    assert_body_error(statement, message);
+  }
+}
+
+#[test]
+fn tuple_reductions_can_skip_row_reads_only_without_a_predicate() {
+  assert_sequence_ops(
+    include_str!("fixtures/tuple_truth.goo"),
+    &[("has_pair", &[]), ("every_pair", &[]), ("has_rows", &[])],
+  );
+  assert_sequence_ops(
+    r#"
+    pub fn seen(n: i32) -> bool { bool(range(n).pairwise()) }
+    pub fn checked(n: i32) -> bool { range(n).pairwise().all(bool) }
+    pub fn saved(n: i32) -> bool { let rows = range(n).pairwise(); rows.bool() }
+    pub fn copied(n: i32) -> bool { bool(list(range(n).pairwise())) }
+    "#,
+    &[
+      ("seen", &[]),
+      ("checked", &["loop"]),
+      ("saved", &["list", "loop", "item"]),
+      ("copied", &["list", "loop", "item"]),
     ],
   );
 }

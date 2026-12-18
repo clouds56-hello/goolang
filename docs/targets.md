@@ -154,6 +154,8 @@ Saved [`enumerate` and `zip` results](../rfcs/0030-enumerate-zip.md) use the exi
 
 [Adjacent pairs](language.md#adjacent-pairs) use the same layout as two-column zip results. Two pairs that share a source entry keep that entry live through either tuple. The [host tests](../tests/fixtures/pairwise.goo) read the shared views and call captured functions after releasing the source list.
 
+[Tuple truth](language.md#tuple-truth) yields a native Python boolean or a Wasm `i32` boolean. A direct test such as `bool(xs.pairwise())` can use the number of rows. If an explicit predicate visits a row, it still receives the complete tuple.
+
 [Reduction](language.md#reducing-from-the-first-item) returns the ordinary option layout. An empty traversal produces tag one alone. A nonempty traversal produces tag zero and one value, even for a singleton. In the [host fixture](../tests/fixtures/reduce.goo), `choose` returns a selected entry with its original view and closure. Keeping the outer option alive retains that entry after releasing the list.
 
 [Predicate windows](language.md#taking-and-dropping-a-leading-run) preserve compact input ranges until a consumer needs a list. An exported `take_while` or `drop_while` result uses the ordinary list representation. The [host fixture](../tests/fixtures/predicate_windows.goo) selects entries containing memory views and closures. Retaining each output list keeps its entries live after the input is released.

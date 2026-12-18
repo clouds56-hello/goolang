@@ -626,7 +626,7 @@ fn label(x: int | None) -> str {
 
 The output is `missing 0 9` followed by `false true false false`. `None` has exactly one value. Its type can also be written `NoneType`. Unit `()` remains the default result for a function. `Option::None` remains a tagged enum variant. Match a union with `match x { None => 0, n: int => n }` or narrow an immutable local with `is`. An early return, break or continue can leave only one possible branch.
 
-Conditions require `bool`. `true` and `false` also accept the spellings `True` and `False`. `bool(x)` returns false for zero, empty sequences or collections, and `None`. The ordinary text form stays lowercase.
+Conditions require `bool`. `true` and `false` also accept the spellings `True` and `False`. `bool(x)` returns false for zero, empty sequences or collections, and `None`. A [tuple](language.md#tuple-truth) always has at least one field, so `bool((0, 0))` is `true`. The built-in conversion still requires an explicit call in a condition. Unit `()` has no truth conversion. The ordinary text form of booleans stays lowercase.
 
 ## Sharing data
 

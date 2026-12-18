@@ -66,7 +66,7 @@ impl Preview<'_, '_, '_> {
   ) -> Option<Ty> {
     use ExprKind as E;
     let expected = context.known();
-    let sequence = matches!(source.value, E::Call(..) | E::NamedCall(..) | E::Slice(..));
+    let sequence = traversal::can_yield_rows(source);
     let projection = matches!(source.value, E::Index(..))
       || matches!(&source.value, E::Field(_, name) if name.value.parse::<usize>().is_ok());
     if !sequence

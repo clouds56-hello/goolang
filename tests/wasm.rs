@@ -5185,3 +5185,42 @@ fn pairwise_keeps_shared_entries_reachable_after_the_input_is_released() {
     );
   }
 }
+#[test]
+fn tuple_truth_keeps_closures_and_handles_large_direct_traversals() {
+  let module = binary(include_str!("fixtures/tuple_truth.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const read = (p, n) => Array.from(new Int32Array(e.memory.buffer, p, n))
+      const list = p => read(p + 4, read(p, 1)[0])
+      const base = e.goo_live()
+      for (const n of [0, 1, 2, 2147483647]) {
+        assert.equal(e.has_pair(n), Number(n > 1))
+        assert.equal(e.every_pair(n), 1)
+        assert.equal(e.has_rows(n), Number(n > 1))
+      }
+      const fields = e.fields(0, 0)
+      assert.deepEqual(read(fields, 3), [1, 0, 0])
+      e.goo_release(fields)
+      const rows = e.visits(10000)
+      const saved = list(rows)
+      const kept = e.keep(rows)
+      e.goo_release(rows)
+      e.goo_collect()
+      assert.deepEqual(list(kept), saved)
+      for (const [i, row] of saved.entries()) {
+        assert.equal(e.matches_visit(row, i), 1)
+        assert.equal(e.matches_visit(row, i + 1), 0)
+      }
+      e.goo_release(kept)
+      e.goo_collect()
+      assert.equal(e.goo_live(), base)
+      "#,
+    );
+  }
+}

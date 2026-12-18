@@ -366,6 +366,27 @@ This prints `123 1`, then `[39, 41] 0`, `[86, 78, 82]` and `2 final 43`. All thr
 
 The [judging example](../examples/judges.goo) checks all five marks before dropping the highest and lowest. See [RFC 0114](../rfcs/0114-tuple-sequences.md).
 
+### Tuple truth
+
+Every tuple has at least one field, so `bool(pair)` is always `true`. This includes `(false,)`, `(0, 0)` and `("", None)`. The expressions `pair.any()` and `pair.all()` test the fields themselves. As with other sequence operations, the fields must have a common type.
+
+```rust
+fn main() {
+  let pair = (0, 0);
+  let rows = [pair];
+  println(bool(pair), pair.any(), pair.all());
+  println(rows.any(), rows.all(), rows.map(bool));
+  println(rows.any(((x, y)) => x > 0 || y > 0));
+  println(range(1).pairwise().any(), range(3).pairwise().bool());
+}
+```
+
+The first line prints `true false false`. Both zeroes are false when tested individually. The second prints `true true [true]` because the list contains one nonempty tuple. The predicate on the third line looks for a positive coordinate and returns `false`.
+
+The last line prints `false true`. One reading produces no pairs and three readings produce two. With a row type such as `(str, i32)`, `rows.any()` asks whether there is a row and `rows.all()` is always true, even when there are no rows. Use an explicit predicate to test a field.
+
+An `if` condition still needs a `bool`. Empty parentheses `()` mean unit, so `bool(())` is a type error. See the [checkpoint example](../examples/checkpoints.goo) and [RFC 0127](../rfcs/0127-tuple-truth.md).
+
 ### Concatenating tuples
 
 Use `+` to put the fields of two tuples into a new tuple. The field types can differ.
@@ -1576,7 +1597,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 
 Use `players.max_by(p => p.score)` to keep the player with the highest score. Empty inputs produce `Option::None`. A key function runs once per item, in order. Equal scores keep the first player. `let lowest: Option<int> = min([]);` supplies the element type for an empty list.
 
-Use `errors.any()` on a byte sequence to test for a nonzero octet. With an empty input, `any` returns `false` and `all` returns `true`. A sequence of records or tuples requires a predicate. The expression `(0, 1).any()` tests two integers, while `[(0, 1)].any(p => p.1 > 0)` tests a pair. For instance, `scores.enumerate().any(p => p.1 > 90)` checks for a high score.
+Use `errors.any()` on a byte sequence to test for a nonzero octet. With an empty input, `any` returns `false` and `all` returns `true`. A sequence of records requires a predicate. A [tuple row](#tuple-truth) always converts to `true`. Write `scores.enumerate().any(p => p.1 > 90)` to check for a high score.
 
 `sum` starts at zero of the element type unless you supply a value. To accumulate fixed-width counts as an arbitrary precision `int`, write `counts.sum(0n)`. The numeric promotion rules of `+` determine the result type even for an empty input. A bare `sum([])` returns `0` of type `i32`. Integer sums can use a range directly, even when reversed. For example, `range(2147483647).sum(0n)` returns `2305843005992468481` without building a list or visiting every number. See [RFC 0037](../rfcs/0037-typed-reductions.md) and the [traffic example](../examples/traffic.goo).
 

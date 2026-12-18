@@ -55,7 +55,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0034](0034-stable-sorting.md) | Stable sorting | Implemented |
 | [0035](0035-reversed.md) | Reversed traversal | Implemented |
 | [0036](0036-direct-queries.md) | Direct queries over traversals | Implemented |
-| [0037](0037-typed-reductions.md) | Typed reductions | Implemented |
+| [0037](0037-typed-reductions.md) | Typed reductions | Implemented, tuple truth superseded by [0127](0127-tuple-truth.md) |
 | [0038](0038-list-patterns.md) | List patterns | Implemented |
 | [0039](0039-sequence-windows.md) | Sequence windows and endpoints | Implemented |
 | [0040](0040-option-result-defaults.md) | Option and Result defaults | Implemented |
@@ -132,7 +132,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0111](0111-prelude-callbacks.md) | Prelude functions as callbacks | Implemented, qualified references added by [0112](0112-qualified-callbacks.md) |
 | [0112](0112-qualified-callbacks.md) | Qualified built-ins as callbacks | Implemented |
 | [0113](0113-range-expressions.md) | Bounded ranges as values | Implemented |
-| [0114](0114-tuple-sequences.md) | Tuples as typed sequences | Implemented |
+| [0114](0114-tuple-sequences.md) | Tuples as typed sequences | Implemented, tuple truth superseded by [0127](0127-tuple-truth.md) |
 | [0115](0115-format-calls.md) | Checked format calls | Implemented |
 | [0116](0116-sequence-insert.md) | Inserting a list item or byte | Implemented |
 | [0117](0117-tuple-concatenation.md) | Concatenating tuples | Implemented |
@@ -145,4 +145,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0124](0124-predicate-windows.md) | Taking and dropping a leading run | Implemented |
 | [0125](0125-tuple-arguments.md) | Tuple arguments | Implemented |
 | [0126](0126-pairwise.md) | Adjacent pairs | Implemented |
-| [0127](0127-tuple-truth.md) | Tuple truth | Proposed |
+| [0127](0127-tuple-truth.md) | Tuple truth | Implemented |

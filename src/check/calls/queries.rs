@@ -263,10 +263,19 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<Value> {
     let all = name == "all";
-    if predicate.is_none()
-      && let Some(seq) = rows.range()
-    {
-      return Ok(self.range_truth(seq, &rows, all));
+    if predicate.is_none() {
+      // The source and all its arguments have run. Each tuple row
+      // is nonempty, regardless of the values in its fields.
+      if matches!(rows.elem, Ty::Tuple(_)) {
+        return Ok(if all {
+          self.value(Ty::Bool, Op::Bool(true))
+        } else {
+          self.nonempty(rows.length)
+        });
+      }
+      if let Some(seq) = rows.range() {
+        return Ok(self.range_truth(seq, &rows, all));
+      }
     }
     let func = predicate
       .map(|expr| self.callback(expr, std::slice::from_ref(&rows.elem), Some(Ty::Bool)))

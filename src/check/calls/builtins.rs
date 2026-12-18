@@ -396,10 +396,17 @@ impl Builder<'_, '_> {
     Ok(self.value(Ty::tuple(vec![Ty::Int, Ty::Int]), op))
   }
 
+  pub(super) fn nonempty(&mut self, length: Reg) -> Value {
+    let zero = self.op(Op::Int(0));
+    self.value(Ty::Bool, Op::Binary(Binary::Ne, length, zero))
+  }
+
   pub(super) fn truth(&mut self, value: Value, span: Span) -> Result<Value> {
     match value.ty {
       Ty::Bool => Ok(value),
       Ty::NoneType => Ok(self.value(Ty::Bool, Op::Bool(false))),
+      // The empty product is unit. Every tuple has at least one field.
+      Ty::Tuple(_) => Ok(self.value(Ty::Bool, Op::Bool(true))),
       Ty::List(_)
       | Ty::Dict(..)
       | Ty::Set(..)
@@ -410,8 +417,7 @@ impl Builder<'_, '_> {
       | Ty::Bytes => {
         // Native string length suffices for emptiness on either backend.
         let len = self.op(Op::Length(value.reg));
-        let zero = self.op(Op::Int(0));
-        Ok(self.value(Ty::Bool, Op::Binary(Binary::Ne, len, zero)))
+        Ok(self.nonempty(len))
       }
       _ => self.primitive(Operation::ToBool, value, None, span),
     }

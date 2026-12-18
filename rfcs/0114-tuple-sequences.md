@@ -1,6 +1,6 @@
 # RFC 0114 · Tuples as typed sequences
 
-**Status** Implemented
+**Status** Implemented, tuple truth superseded by [0127](0127-tuple-truth.md)
 **Opened** 2026-12-18
 **Related work** [Destructuring](0015-destructuring.md), [Numbering and pairing](0030-enumerate-zip.md), [Direct queries](0036-direct-queries.md), [Reductions](0037-typed-reductions.md), [Prefix alternatives](0053-search-patterns.md), [Value search](0085-value-search.md), [Literal selection](0106-literal-selection.md), [Typed callbacks](0111-prelude-callbacks.md)
 
@@ -46,7 +46,7 @@ The station has two different field types. Its length is still two. Use `station
 - Membership, `contains`, `count` and `index` compare whole elements using the list equality rules. Search bounds follow [RFC 0085](0085-value-search.md), including negative bounds. Continue to treat a tuple supplied as the pattern for `startswith` or `endswith` as alternatives, including a mix of buffer types.
 - A consumer that knows its element type can supply that type to the fields of a fresh tuple literal. A direct subscript can pass the result context to all eligible fields. A direct partition subscript such as `b"a=b".partition(b"=")[0]` can select an editable byte literal when the context expects `bytearray`. A positional projection such as `.0` still guides only the selected field. Matching evidence in a sequence literal can complete a missing type, as in `([], [1]).map(len)`. Preserve stored types and reject incompatible fields. Never form a union solely to allow iteration.
 - A result such as `let values: [i32] = id((1, 2)).reversed();` specifies a list of output values. The input to `id<T>(x: T) -> T` can still be a tuple, range, string, binary sequence, set or dictionary. A direct overloaded call supplies its own result when more than one signature matches the argument names and count. Preserve the usual list context for `id([])` and for branches that depend on it. Resolve any visible method or lexical function as usual.
-- The single field in `(x,)` can supply one row. Empty parentheses `()` still denote unit. A tuple has no automatic truth conversion. The distinction matters for `(0, 1).any()`, which tests two integers, and `[(0, 1)].any()`, which requires a predicate over pairs.
+- The single field in `(x,)` can supply one row. Empty parentheses `()` still denote unit. This RFC originally excluded tuple truth. Under [RFC 0127](0127-tuple-truth.md), `(0, 0).any()` tests two integers and gives `false`. The call `[(0, 0)].any()` tests one nonempty tuple and gives `true`.
 - The Wasm layout remains one word per field. Its indexed load checks the unsigned position against the static arity before computing a field address. CPython keeps a native tuple, rejects negative positions and uses a native subscript. Direct traversal requires no input list. Both targets keep the tuple and reachable elements live while they are in use.
 
 ## Alternatives and costs

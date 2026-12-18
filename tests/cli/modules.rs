@@ -2874,3 +2874,35 @@ fn pairwise_uses_the_prelude_until_a_local_import_is_visible() {
   );
   fails(root, &["check", "."], "expected i32, found bool");
 }
+#[test]
+fn local_reductions_have_their_own_scope_for_tuple_rows() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'visits'");
+  write(
+    root,
+    "src/tools.goo",
+    r#"
+    fn any(xs: [Point]) -> str { "local any" }
+    fn all(xs: [Point]) -> str { "local all" }
+    type Point = (i32, i32);
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use tools::Point;
+    fn main() {
+      let xs: [Point] = [(0, 0)];
+      println(any(xs), xs.all());
+      {
+        use tools::{any, all};
+        println(xs.any(), all(xs));
+      }
+      println(xs.any(), xs.all());
+    }
+    "#,
+  );
+  both(root, ".", "true true\nlocal any local all\ntrue true\n");
+}

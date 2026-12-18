@@ -3280,3 +3280,29 @@ for n in (0, 1, 2, 10000):
 "#,
   );
 }
+#[test]
+fn tuple_truth_returns_native_booleans_and_preserves_filtered_entries() {
+  check_import(
+    include_str!("fixtures/tuple_truth.goo"),
+    r#"
+import gc
+
+assert m.fields(0, 0) == (True, False, False)
+assert m.fields(0, 4) == (True, True, False)
+assert all(type(v) is bool for v in m.fields(3, 4))
+for n in (0, 1, 2, 2147483647):
+  assert m.has_pair(n) is (n > 1)
+  assert m.every_pair(n) is True
+  assert m.has_rows(n) is (n > 1)
+rows = m.visits(10000)
+kept = m.keep(rows)
+assert kept is not rows and len(kept) == len(rows)
+assert all(a is b for a, b in zip(kept, rows))
+del rows
+gc.collect()
+for j, row in enumerate(kept):
+  assert m.matches_visit(row, j) is True
+  assert m.matches_visit(row, j + 1) is False
+"#,
+  );
+}

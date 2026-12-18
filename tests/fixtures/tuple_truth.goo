@@ -1,0 +1,31 @@
+type Visit = (str, (i32) => bool);
+
+pub fn visits(n: i32) -> [Visit] {
+  (0..n).map(i => (str(i), (x: i32) => x == i))
+}
+
+pub fn keep(rows: [Visit]) -> [Visit] {
+  rows.filter(bool)
+}
+
+pub fn matches_visit(row: Visit, index: i32) -> bool {
+  let (label, matches) = row;
+  bool(row) && matches(index) && label == str(index)
+}
+
+pub fn fields(a: i32, b: i32) -> (bool, bool, bool) {
+  let pair = (a, b);
+  (pair.bool(), pair.any(), pair.all())
+}
+
+pub fn has_pair(n: i32) -> bool {
+  (0..n).pairwise().any()
+}
+
+pub fn every_pair(n: i32) -> bool {
+  (0..n).pairwise().all()
+}
+
+pub fn has_rows(n: i32) -> bool {
+  bool(zip(0..n, 0..n).reversed().drop(1))
+}

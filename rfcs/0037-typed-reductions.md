@@ -1,6 +1,6 @@
 # RFC 0037 · Typed reductions
 
-**Status** Implemented
+**Status** Implemented, tuple truth superseded by [0127](0127-tuple-truth.md)
 **Opened** 2026-12-16
 **Related work** [Python primitives](0009-python-primitives.md), [ranges](0011-ranges-and-buffers.md), [direct queries](0036-direct-queries.md)
 
@@ -34,7 +34,7 @@ false true 0
 true
 ```
 
-`sum(["3", "4"], 0)` is a type error. Parse each number first with `["3", "4"].map(s => int(s)).sum()`. A tuple has no automatic truth value. Use a predicate such as `rows.all(row => row.1 > 0)`.
+`sum(["3", "4"], 0)` is a type error. Parse each number first with `["3", "4"].map(s => int(s)).sum()`. This RFC originally required a predicate for a tuple row. [RFC 0127](0127-tuple-truth.md) gives each tuple a true value. Use `rows.all(row => row.1 > 0)` to test a field.
 
 ## Rules
 
