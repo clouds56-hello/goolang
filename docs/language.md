@@ -667,6 +667,27 @@ Use `items.reversed()` to read the last item first. In `reversed(zip("abcd", [7,
 
 You can query these traversals directly. `zip(names, scores).len()` returns the shorter length. `names.enumerate().reversed().get(0)` gives the original position and name of the last item, or `Option::None`. Indexing with `[0]` fails on an empty result. Direct calls to `map`, `filter`, `fold`, `reduce`, `scan`, `any`, `all` and `sum` can visit rows without first saving them all. Each `map` and `filter` still finishes its own callbacks before passing its list to the next call. See [RFC 0036](../rfcs/0036-direct-queries.md).
 
+### Collecting tuple columns
+
+Use `rows.unzip()` or `unzip(rows)` to collect a list for each field. Each column keeps the order of the rows. This works even when the fields have different types.
+
+```rust
+fn main() {
+  let results = [("Ada", 7), ("Lin", 9)];
+  let (names, points) = results.unzip();
+  println(names, points.sum());
+  println(zip(names, points));
+  let empty: ([str], [int]) = unzip([]);
+  println(empty);
+}
+```
+
+Here `names` is a `[str]` and `points` is an `[i32]`. To combine a stored tuple of columns, write `zip(...columns)`. A `zip` ends at its shortest input. Unzipping it recovers only the items that made it into complete rows.
+
+Use `scores.items().unzip()` for a dictionary of players and scores. Iterating the dictionary on its own gives you only the keys. The [scoreboard](../examples/scoreboard.goo) calculates a gap for each player in registration order.
+
+The row type determines the number of columns. A singleton row produces a singleton tuple of lists. A list of lists has no fixed column count. If the input is an empty literal, annotate the result as in the last two lines. A single call can collect up to 4,194,304 entries across all columns. See [RFC 0128](../rfcs/0128-unzip.md).
+
 ### Adjacent pairs
 
 Use `xs.pairwise()` to compare each reading with the next one. For example, a series of heights gives a sequence of climbs and descents.
@@ -1581,6 +1602,7 @@ See the [serial number example](../examples/serials.goo) and [RFC 0112](../rfcs/
 | `min_by(xs, key)`, `max_by(xs, key)` | Select the first element with the smallest or largest key |
 | `min(a, b, ...)`, `max(a, b, ...)` | Select one of two or more same-typed values directly |
 | `reversed(xs)` | A list in reverse iteration order |
+| `unzip(rows)` | [Collect each tuple field](#collecting-tuple-columns) into its own list |
 | `pairwise(xs)` | [Adjacent pairs](#adjacent-pairs) in traversal order |
 | `sorted(xs)`, `sorted(xs, true)` | A new list in ascending or descending order |
 | `sorted_by(xs, key)`, `sorted_by(xs, key, true)` | A new list ordered by the key function, with ties in input order |

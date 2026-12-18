@@ -4027,3 +4027,70 @@ fn tuple_truth_preserves_method_and_import_scope_across_files() {
     }
   }
 }
+
+#[test]
+fn unzip_preserves_aliases_and_file_scope_under_source_reordering() {
+  let build = |dot: bool, alias: bool, extra: bool| {
+    let read = if alias { "data" } else { "ops::pairs" };
+    let call = if dot {
+      format!("{read}(3).unzip()")
+    } else {
+      format!("unzip({read}(3))")
+    };
+    let mut package = Package::single(format!(
+      r#"
+      fn main() {{ println(build()); }}
+      #[test] fn paths() {{ assert(build() == (([3], [""]), [0, 1])); }}
+      fn build() -> (Columns, [i32]) {{
+        let rows: [Entry] = [(0, "a"), (1, "b")];
+        let split: ([Entry]) => Columns = unzip;
+        let left = split(rows).0;
+        let both = {call};
+        (both, left)
+      }}
+      use ops::Columns;
+      use ops::pairs as data;
+      use ops::Entry;
+      "#
+    ));
+    package.sources.push(Source {
+      path: "ops.goo".into(),
+      text: r#"
+        fn pairs(n: i32) -> [Entry] { [(n, "")] }
+        type Entry = (i32, str);
+        type Columns = ([i32], [str]);
+        fn unzip(xs: [Entry]) -> str { "x" }
+      "#
+      .into(),
+    });
+    if extra {
+      package.sources.push(Source {
+        path: "extra.goo".into(),
+        text: r#"
+          fn unzip(xs: [i32]) -> i32 { 0 }
+          fn data(n: i32) -> i32 { 0 }
+          struct Point { unzip: () => str }
+          struct Spare {}
+          impl Spare { fn unzip(self) -> str { "unused" } }
+        "#
+        .into(),
+      });
+    }
+    package
+  };
+  let original = artifacts(&build(false, true, false), &["paths"]);
+  for dot in [false, true] {
+    for alias in [false, true] {
+      let mut pkg = build(dot, alias, true);
+      for _ in 0..pkg.sources.len() {
+        pkg.sources.rotate_left(1);
+        for (i, generated) in artifacts(&pkg, &["paths"]).iter().enumerate() {
+          assert!(
+            generated == &original[i],
+            "artifact {i}, dot {dot}, alias {alias}"
+          );
+        }
+      }
+    }
+  }
+}

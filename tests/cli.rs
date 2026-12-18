@@ -762,6 +762,7 @@ fn library_and_rfc_tests() {
     ("coordinates.goo", 1),
     ("elevation.goo", 2),
     ("checkpoints.goo", 2),
+    ("scoreboard.goo", 2),
     ("tally.goo", 2),
     ("temperatures.goo", 2),
     ("tides.goo", 2),
@@ -819,6 +820,11 @@ fn library_and_rfc_tests() {
     "checkpoints.goo",
     "(true, true, false)\n(true, false, true)\n",
   );
+  both(
+    &examples,
+    "scoreboard.goo",
+    "Ada trails by 2\nLin leads\nSam trails by 1\n",
+  );
   both(&examples, "elevation.goo", "[5, 2, 1] 8\n");
   both(&examples, "coordinates.goo", "[7, 3, 2] 12\n");
   both(&examples, "sequences.goo", "goo Goo\n30 00010203\n");
@@ -869,6 +875,7 @@ fn readme_and_language_guide_examples() {
     "[3, 0, 7] 12 Wed\n[] [[], []]\n",
     "[12] Option::None Full\n",
     "0 -1\nOption::None 2\nPier End\n",
+    "[\"Ada\", \"Lin\"] 16\n[(\"Ada\", 7), (\"Lin\", 9)]\n([], [])\n",
     "[(4, 9), (9, 7), (7, 11)]\n[5, -2, 4]\n[]\n",
     concat!(
       "[(3, \"Review\"), (2, \"Sketch\")]\n",

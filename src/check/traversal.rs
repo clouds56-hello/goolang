@@ -21,6 +21,11 @@ pub(super) fn can_yield_rows(expr: &Expr) -> bool {
 }
 
 impl Ty {
+  pub(super) fn column_lists(&self) -> Option<Vec<Ty>> {
+    let Ty::Tuple(fields) = self else { return None };
+    (!fields.is_empty()).then(|| fields.iter().cloned().map(Ty::list).collect())
+  }
+
   pub(super) fn checked_element(&self, span: Span) -> Result<Option<&Self>> {
     let item = self.sequence_element();
     if item.is_none() && matches!(self, Ty::Tuple(_)) {

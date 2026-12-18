@@ -1325,6 +1325,12 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
     pub fn whole(xs: [i32], ys: str) -> [(i32, (i32, str))] {
       [row for row in xs.zip(ys).enumerate()]
     }
+    pub fn split(xs: [i32], ys: str) -> ([i32], [str]) {
+      xs.zip(ys).unzip()
+    }
+    pub fn inner(xs: [i32], ys: str) -> ([i32], [(i32, str)]) {
+      xs.zip(ys).enumerate().unzip()
+    }
   "#,
   );
   for (name, expected) in [
@@ -1336,6 +1342,8 @@ fn nested_direct_traversal_materializes_only_the_requested_result() {
     ("discard", (1, 0)),
     ("paired", (1, 1)),
     ("whole", (1, 2)),
+    ("split", (2, 1)),
+    ("inner", (2, 2)),
   ] {
     let f = program.functions.iter().find(|f| f.name == name).unwrap();
     let (mut lists, mut tuples) = (0, 0);
@@ -8564,6 +8572,80 @@ fn tuple_reductions_can_skip_row_reads_only_without_a_predicate() {
       ("checked", &["loop"]),
       ("saved", &["list", "loop", "item"]),
       ("copied", &["list", "loop", "item"]),
+    ],
+  );
+}
+
+#[test]
+fn unzip_requires_one_fixed_tuple_type_and_checks_result_growth() {
+  for (statement, message) in [
+    ("unzip();", "expected 1 argument, found 0"),
+    ("[(1, 2)].unzip(3);", "expected 1 argument, found 2"),
+    ("unzip(1);", "expected a sequence, found i32"),
+    ("[].unzip();", "cannot infer the element type"),
+    ("zip().unzip();", "unzip requires tuple elements, found ()"),
+    (
+      "[[1], [2, 3]].unzip();",
+      "unzip requires tuple elements, found [i32]",
+    ),
+    (
+      r#"{"a": 1}.unzip();"#,
+      "unzip requires tuple elements, found str",
+    ),
+    ("[(1, 2), (3, true)].unzip();", "expected i32, found bool"),
+    (
+      "((1, 2), (3, true)).unzip();",
+      "tuple fields must have the same type",
+    ),
+    (
+      "let xs: [(i32, i32) | i32] = [(1, 2)]; xs.unzip();",
+      "unzip requires tuple elements",
+    ),
+    (
+      "let (a, b) = zip([1]).unzip();",
+      "tuple has 1 field, pattern has 2",
+    ),
+    (
+      "let f = unzip;",
+      "prelude function `unzip` needs a callback type",
+    ),
+    (
+      "let f: ([(i32, str)]) => ([str], [i32]) = unzip;",
+      "cannot use `unzip`",
+    ),
+    (
+      "unzip::<i32>([(1, 2)]);",
+      "`unzip` does not take type arguments",
+    ),
+    (
+      "unzip(rows: [(1, 2)]);",
+      "named arguments require a declared function",
+    ),
+    (
+      "let unzip = true; [(1, 2)].unzip();",
+      "cannot call a value of type bool",
+    ),
+  ] {
+    assert_body_error(statement, message);
+  }
+  let fields = "i32,".repeat(8192);
+  assert_body_error(
+    &format!("let rows: [({fields})] = []; rows.unzip();"),
+    "expanded type is too large",
+  );
+}
+
+#[test]
+fn unzip_builds_each_output_column_in_a_single_loop() {
+  assert_sequence_ops(
+    include_str!("fixtures/unzip.goo"),
+    &[
+      ("indices", &["list", "list", "loop", "item", "item"]),
+      ("edges", &["list", "list", "loop", "item", "item"]),
+      (
+        "separate",
+        &["list", "list", "list", "loop", "item", "item", "item"],
+      ),
     ],
   );
 }

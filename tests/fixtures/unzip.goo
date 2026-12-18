@@ -1,0 +1,28 @@
+type Entry = (i32, str, (i32) => i32);
+type Columns = ([i32], [str], [(i32) => i32]);
+
+pub fn records(n: i32, shift: i32) -> [Entry] {
+  (0..n).map(i => (i, str(i), (x: i32) => x + i + shift))
+}
+
+pub fn separate(rows: [Entry]) -> Columns {
+  rows.unzip()
+}
+
+pub fn score(columns: Columns, i: i32) -> i32 {
+  let (ids, labels, apply) = columns;
+  assert(labels[i] == str(ids[i]));
+  apply[i](ids[i])
+}
+
+pub fn sample(xs: [i32], text: str, step: i32, count: i32) -> ([i32], [str]) {
+  zip(xs, text).step_by(step).take(count).unzip()
+}
+
+pub fn edges(n: i32) -> ([i32], [i32]) {
+  (0..n).pairwise().reversed().take(2).unzip()
+}
+
+pub fn indices(n: i32) -> ([i32], [i32]) {
+  (0..n).enumerate().unzip()
+}

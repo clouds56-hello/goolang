@@ -1,6 +1,6 @@
 # RFC 0128 · Collecting tuple columns
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-18
 **Related work** [Enumerate and zip](0030-enumerate-zip.md), [Direct queries](0036-direct-queries.md), [Uniform calls](0083-uniform-calls.md), [Dictionary projections](0091-dictionary-projections.md), [Tuple arguments](0125-tuple-arguments.md), [Adjacent pairs](0126-pairwise.md)
 
@@ -57,5 +57,7 @@ Run the guide and check empty, singleton, wide, mixed and nested rows. Compare s
 Transposing rows of dynamic width would need a separate decision on unequal lengths and empty inputs.
 
 ## Decision and evidence
+
+Use the known row type to produce a fixed tuple of lists in one traversal. The [scoreboard](../examples/scoreboard.goo) computes the distance to the leader for each player. The [execution tests](../tests/conformance/unzip.rs) cover empty inputs, ordering, field types and lexical lookup. The [checker tests](../tests/check.rs) check allocation counts and type growth. The [host fixture](../tests/fixtures/unzip.goo) exercises the size limit and closure retention.
 
 An isolated prototype preserved the binaries of 12,405 valid programs in a 93,184-case comparison. Both targets passed 32,000 generated cases per host. A shared limit keeps the maximum allocation independent of row width. The prototype accepted 2,097,152 pairs and rejected one more before allocating the result lists.

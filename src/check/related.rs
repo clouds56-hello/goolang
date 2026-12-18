@@ -802,6 +802,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(match name.value.as_str() {
       "enumerate" if rest.len() <= 1 => Ty::list(Ty::tuple(vec![Ty::I32, elem])),
       "pairwise" if rest.is_empty() => Ty::list(Ty::Tuple(vec![elem.clone(), elem])),
+      "unzip" if rest.is_empty() => Ty::Tuple(elem.column_lists()?),
       "zip" => {
         let mut size = TypeSize::default();
         size.include(&elem, first.span).ok()?;

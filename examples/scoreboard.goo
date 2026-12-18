@@ -1,0 +1,27 @@
+// Keep the players in registration order and show how far each trails the leader.
+fn gaps(scores: dict<str, i32>) -> [(str, i32)] {
+  let (players, points) = scores.items().unzip();
+  let best = points.max().unwrap_or(0);
+  zip(players, points.map(score => best - score))
+}
+
+#[test]
+fn ties_and_corrections_keep_registration_order() {
+  let scores = dict([("Ada", 6), ("Lin", 9), ("Sam", 9), ("Ada", 7)]);
+  assert(gaps(scores) == [("Ada", 2), ("Lin", 0), ("Sam", 0)]);
+  let rows = scores.items();
+  assert(zip(...rows.unzip()) == rows);
+}
+
+#[test]
+fn an_empty_board_stays_empty() {
+  assert(gaps(dict()).len() == 0);
+}
+
+fn main() {
+  let scores = {"Ada": 7, "Lin": 9, "Sam": 8};
+  for (name, gap) in gaps(scores) {
+    if gap == 0 { println(f"{name} leads"); }
+    else { println(f"{name} trails by {gap}"); }
+  }
+}

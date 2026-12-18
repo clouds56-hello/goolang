@@ -5224,3 +5224,47 @@ fn tuple_truth_keeps_closures_and_handles_large_direct_traversals() {
     );
   }
 }
+
+#[test]
+fn unzip_keeps_column_members_reachable_after_releasing_rows() {
+  let module = binary(include_str!("fixtures/unzip.goo"));
+  for engine in ["bun", "node"] {
+    host(
+      module.clone(),
+      engine,
+      r#"
+      const assert = require("node:assert/strict")
+      const code = require("node:fs").readFileSync("program.wasm")
+      const e = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      const read = (p, n) => Array.from(new Int32Array(e.memory.buffer, p, n))
+      const list = p => read(p + 4, read(p, 1)[0])
+      const base = e.goo_live()
+      const empty = e.indices(0)
+      const [a, b] = read(empty, 2)
+      assert.notEqual(a, b)
+      assert.deepEqual([list(a), list(b)], [[], []])
+      e.goo_release(empty)
+      const edges = e.edges(2147483647)
+      assert.deepEqual(read(edges, 2).map(list), [[2147483645, 2147483644], [2147483646, 2147483645]])
+      e.goo_release(edges)
+      const rows = e.records(10000, 5)
+      const saved = list(rows).map(p => read(p, 3))
+      const result = e.separate(rows)
+      e.goo_release(rows)
+      e.goo_collect()
+      const columns = read(result, 3).map(list)
+      assert.deepEqual(columns.map(c => c.length), [10000, 10000, 10000])
+      for (const [i, row] of saved.entries()) {
+        assert.deepEqual(columns.map(c => c[i]), row)
+        assert.equal(e.score(result, i), 2 * i + 5)
+      }
+      e.goo_release(result)
+      e.goo_collect()
+      assert.equal(e.goo_live(), base)
+      const bytes = e.memory.buffer.byteLength
+      assert.throws(() => e.indices(2097153), WebAssembly.RuntimeError)
+      assert.equal(e.memory.buffer.byteLength, bytes)
+      "#,
+    );
+  }
+}

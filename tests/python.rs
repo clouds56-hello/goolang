@@ -3306,3 +3306,37 @@ for j, row in enumerate(kept):
 "#,
   );
 }
+
+#[test]
+fn unzip_returns_native_lists_and_keeps_stored_objects_after_collection() {
+  check_import(
+    include_str!("fixtures/unzip.goo"),
+    r#"
+import gc
+
+source = [4, 5, 6]
+columns = m.sample(source, "水a🌍", 2, 3)
+assert columns == ([4, 6], ["水", "🌍"])
+assert source == [4, 5, 6]
+empty = m.indices(0)
+assert empty == ([], []) and empty[0] is not empty[1]
+assert m.edges(2147483647) == ([2147483645, 2147483644], [2147483646, 2147483645])
+rows = m.records(10000, 5)
+columns = m.separate(rows)
+assert type(columns) is tuple and len(columns) == 3
+for j, column in enumerate(columns):
+  assert type(column) is list and len(column) == len(rows)
+  assert all(x is row[j] for x, row in zip(column, rows))
+del rows
+gc.collect()
+for i in range(10000):
+  assert m.score(columns, i) == 2 * i + 5
+try:
+  m.indices(2097153)
+except AssertionError as error:
+  assert "unzipped columns exceed the list element limit" in str(error)
+else:
+  raise AssertionError("accepted more than 4194304 output elements")
+"#,
+  );
+}

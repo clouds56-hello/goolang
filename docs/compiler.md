@@ -230,6 +230,8 @@ For [inclusive slices](../rfcs/0110-inclusive-slices.md), [the checker](../src/c
 
 For [adjacent pairs](../rfcs/0126-pairwise.md), the [window code](../src/check/traversal/windows.rs) combines two positions of the same evaluated input. The second position starts one row later on nonempty input. Each side of the zip uses its own text cursor. A compact range keeps its original bounds on both sides. A direct length query reads no elements, and a destructuring loop can use both fields without allocating a tuple.
 
+For [`unzip`](../rfcs/0128-unzip.md), each item type in the expected tuple of lists can supply a field type for the input row. The [query checker](../src/check/calls/queries.rs) checks the combined output size before creating any column lists. One loop appends all fields. A saved tuple needs field reads. A direct producer such as `zip` exposes the fields already, so only the result tuple and any nested tuples kept as elements need packing.
+
 For [tuple truth](../rfcs/0127-tuple-truth.md), the checker evaluates the argument before producing a boolean. A direct `bool` call can read the length of an uncollected traversal. For tuple rows, the [query checker](../src/check/calls/queries.rs) can answer predicate-free `any` from the length and `all` with a constant. It still builds the traversal plan first, so a bound check or an exit in an argument takes effect. Explicit predicates use the regular loop.
 
 A `step_by` traversal maps a row position `i` to `offset + stride * i` after any reversal. When sampling from the end, the remainder of `(length - 1) % step` gives the lowest selected position in the previous traversal. The checker multiplies successive strides only when two or more rows remain. In that case the difference between two selected positions fits `i32`. [Sampled text cursors](../src/check/traversal/cursors.rs) track the previous scalar index and native offset. Wasm moves by the signed difference between successive reads and allocates only the requested characters. CPython can use the scalar index directly.
@@ -315,6 +317,7 @@ The first field of `Ty::Struct` and `Ty::Enum` is a `types::TypeName`. Clone the
 | [Search and projection](../tests/conformance/search.rs) | Effect order, stopped searches, nested empty inputs, mixed-width text, callback captures, [large searches and retained rows](../tests/fixtures/search.goo) |
 | [Fallible iteration](../tests/conformance/fallible.rs) | Callback order, discarded prefixes, unchanged errors, type context and retained [host values](../tests/fixtures/fallible.goo) |
 | [Option and Result](../tests/conformance/outcomes.rs) | Eager arguments, lazy recovery, 1,001 comparisons with explicit matches and 20,000 retained [host results](../tests/fixtures/outcomes.goo) |
+| [Collecting tuple columns](../tests/conformance/unzip.rs) | Column types, traversal order, empty inputs, lexical calls and nested rows |
 | [Tuple truth](../tests/conformance/tuple_truth.rs) | Row presence, field tests, lexical predicates and evaluation order |
 | [Adjacent pairs](../tests/conformance/pairwise.rs) | Overlap, cursor positions, snapshots, compact ranges and callback context |
 | [Sampling](../tests/conformance/sampling.rs) | Repeated steps, reversed slices, original positions, side effects, [compact reductions and Unicode closures](../tests/fixtures/sampling.goo) |

@@ -259,6 +259,22 @@ pub(super) fn iterable_element(expected: Option<&Ty>, optional: bool) -> Option<
   })
 }
 
+// Each result list supplies one field of the input row. Keep the
+// row shape intact so zip can pass a separate hint to every source.
+pub(super) fn unzip_row(expected: Option<&Ty>) -> Option<Ty> {
+  unique(expected, |ty| {
+    let Ty::Tuple(columns) = ty else { return None };
+    let fields = columns
+      .iter()
+      .map(|column| match column {
+        Ty::List(item) => Some((**item).clone()),
+        _ => None,
+      })
+      .collect::<Option<_>>()?;
+    Some(Ty::Tuple(fields))
+  })
+}
+
 // A collected Option<[T]> or Result<[T], E> supplies the expected type
 // Option<T> or Result<T, E> for one input or one converter result.
 pub(super) fn collected_item(expected: Option<&Ty>) -> Option<Ty> {

@@ -2906,3 +2906,35 @@ fn local_reductions_have_their_own_scope_for_tuple_rows() {
   );
   both(root, ".", "true true\nlocal any local all\ntrue true\n");
 }
+
+#[test]
+fn a_local_unzip_import_ends_at_the_block_boundary() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'columns'");
+  write(
+    root,
+    "src/tools.goo",
+    r#"
+    type Pair = (i32, i32);
+    fn unzip(xs: [Pair]) -> i32 { xs.len() }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use tools::{Pair, unzip as count};
+    fn main() {
+      let rows: [Pair] = [(1, 2)];
+      println(rows.unzip(), rows.count());
+      {
+        println(unzip(rows), rows.unzip());
+        use tools::unzip;
+      }
+      println(unzip(rows), tools::unzip(rows));
+    }
+    "#,
+  );
+  both(root, ".", "([1], [2]) 1\n1 1\n([1], [2]) 1\n");
+}
