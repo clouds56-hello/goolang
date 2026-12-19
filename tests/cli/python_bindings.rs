@@ -193,30 +193,151 @@ fn result_checks_participate_in_python_context_unwinding() {
 
 #[test]
 fn checked_returns_on_bytecode_and_native_extensions() {
+  check_library(
+    "bindings",
+    include_str!("../fixtures/python_bindings.goo"),
+    include_str!("../fixtures/python_bindings.py"),
+  );
+}
+
+#[test]
+fn recoverable_calls_preserve_exception_identity_and_cleanup() {
+  check_library(
+    "recovery",
+    include_str!("../fixtures/python_results.goo"),
+    include_str!("../fixtures/python_results.py"),
+  );
+}
+
+fn check_library(module: &str, source: &str, script: &str) {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "lib.goo", source);
+  write(root, "verify.py", script);
+  for (target, suffix) in [("python", "pyc"), ("extension", "so")] {
+    if target == "extension" && goolang::native::check_host().is_err() {
+      continue;
+    }
+    let name = format!("{module}.{suffix}");
+    success(root, &["build", "lib.goo", "-t", target, "-o", &name]);
+    assert!(
+      Command::new(goolang::python::interpreter())
+        .current_dir(root)
+        .args(["-X", "dev", "-I", "-S", "verify.py", &name])
+        .status()
+        .unwrap()
+        .success()
+    );
+  }
+}
+
+#[test]
+fn recoverable_binding_guide_and_unsupported_results() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let guide = include_str!("../../rfcs/0166-python-results.md");
+  let section = |fence| {
+    guide
+      .split_once(fence)
+      .unwrap()
+      .1
+      .split_once("```")
+      .unwrap()
+      .0
+  };
+  write(root, "recover.goo", section("```rust\n"));
+  run_hosts(root, "recover.goo", section("```text\n"));
+  fails(
+    root,
+    &["check", "recover.goo", "-t", "wasm"],
+    "Python import",
+  );
+  for (ty, error) in [
+    ("Result<int, str>", "requires PyObject as the Result error"),
+    (
+      "Result<int, Option<PyObject>>",
+      "requires PyObject as the Result error",
+    ),
+    (
+      "Result<Result<int, PyObject>, PyObject>",
+      "unsupported Python binding result",
+    ),
+    (
+      "Result<[str], PyObject>",
+      "unsupported Python binding result",
+    ),
+  ] {
+    write(
+      root,
+      "bad.goo",
+      &format!(
+        "use python::PyObject; use python::builtins as py; fn parse(x: str) -> {ty} = py::int;"
+      ),
+    );
+    fails(root, &["check", "bad.goo"], error);
+  }
+  // Import errors precede every call and cannot become an Err.
+  write(
+    root,
+    "late.goo",
+    "use python::PyObject; use python::unavailable_166 as u; fn f() -> Result<int, PyObject> = u::num; fn main() { println(f().is_err()); }",
+  );
+  success(root, &["check", "late.goo"]);
+  fails(
+    root,
+    &["run", "late.goo", "-t", "python"],
+    "ModuleNotFoundError",
+  );
+}
+
+#[test]
+fn inspect_json_lines_continues_after_bad_records() {
   let temp = tempdir().unwrap();
   let root = temp.path();
   write(
     root,
-    "bindings.goo",
-    include_str!("../fixtures/python_bindings.goo"),
+    "inspect.goo",
+    include_str!("../../workloads/inspect_records.goo"),
   );
   write(
     root,
-    "verify.py",
-    include_str!("../fixtures/python_bindings.py"),
+    "workloads/byte_lm/train.jsonl",
+    include_str!("../../workloads/byte_lm/train.jsonl"),
   );
-  for (target, name) in [("python", "bindings.pyc"), ("extension", "bindings.so")] {
-    if target == "extension" && goolang::native::check_host().is_err() {
+  run_hosts(
+    root,
+    "inspect.goo",
+    "3 accepted, 0 rejected, 41 training bytes\n",
+  );
+  write(
+    root,
+    "rows.jsonl",
+    r#"{"body":"a\r\nb"}
+{
+{"text":"missing"}
+{"body":false}
+{"body":"\ud800"}
+{"body":"海"}
+"#,
+  );
+  for target in ["python", "native"] {
+    if target == "native" && goolang::native::check_host().is_err() {
       continue;
     }
-    success(root, &["build", "bindings.goo", "-t", target, "-o", name]);
-    assert!(
-      Command::new(goolang::python::interpreter())
-        .current_dir(root)
-        .args(["-I", "-S", "verify.py", name])
-        .status()
-        .unwrap()
-        .success()
+    assert_eq!(
+      success(
+        root,
+        &[
+          "run",
+          "-t",
+          target,
+          "inspect.goo",
+          "--",
+          "rows.jsonl",
+          "body"
+        ]
+      ),
+      "line 2 JSONDecodeError\nline 3 KeyError\nline 4 TypeError\nline 5 UnicodeEncodeError\n2 accepted, 4 rejected, 8 training bytes\n"
     );
   }
 }

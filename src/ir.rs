@@ -89,6 +89,13 @@ pub enum Inst {
   /// Enter a Python context manager. Only a successful entry assigns
   /// the optional binding and executes the protected body.
   With(Reg, Option<Reg>, Code),
+  /// Check a single Python binding. A matching Python Exception
+  /// is assigned to error before executing the recovery path.
+  TryPython {
+    body: Code,
+    error: Reg,
+    handler: Code,
+  },
   /// A Goo manager has already entered. Whenever control leaves the
   /// first block, run the checked exit call in the second block.
   Finally(Code, Code),

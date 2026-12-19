@@ -7,6 +7,7 @@ use super::{Result, Version};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Byte {
   BeforeWith,
+  CheckExcMatch,
   Copy,
   LoadSpecial,
   PopExcept,
@@ -56,6 +57,7 @@ impl Byte {
     // Each row lists CPython 3.12, 3.13, and 3.14 in order.
     let ids = match self {
       BeforeWith => [53, 2, 0],
+      CheckExcMatch => [36, 7, 6],
       Copy => [120, 61, 59],
       LoadSpecial => [0, 0, 95],
       PopExcept => [89, 31, 29],
@@ -131,6 +133,7 @@ impl Byte {
         (1, 0)
       }
       BeforeWith | LoadSpecial | PushExcInfo => (1, 2),
+      CheckExcMatch => (2, 2),
       Copy => (arg, arg + 1),
       Swap => (arg, arg),
       Reraise => (arg + 1, arg),

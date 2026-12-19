@@ -60,7 +60,13 @@ impl Sites {
     let mut out = Vec::with_capacity(code.len());
     for mut inst in std::mem::take(code) {
       match &mut inst {
-        Inst::If(_, a, b) | Inst::Finally(a, b) => {
+        Inst::If(_, a, b)
+        | Inst::Finally(a, b)
+        | Inst::TryPython {
+          body: a,
+          handler: b,
+          ..
+        } => {
           self.rewrite(a, functions);
           self.rewrite(b, functions);
         }
@@ -166,7 +172,13 @@ fn remove_fields(code: &mut Code, input: Reg) {
   code.retain_mut(|inst| {
     match inst {
       Inst::Set(_, Op::Field(reg, _)) if *reg == input => return false,
-      Inst::If(_, a, b) | Inst::Finally(a, b) => {
+      Inst::If(_, a, b)
+      | Inst::Finally(a, b)
+      | Inst::TryPython {
+        body: a,
+        handler: b,
+        ..
+      } => {
         remove_fields(a, input);
         remove_fields(b, input);
       }

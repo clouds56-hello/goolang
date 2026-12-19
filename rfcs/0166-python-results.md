@@ -1,6 +1,6 @@
 # RFC 0166 · Recoverable Python calls
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Typed Python bindings](0165-typed-python-bindings.md), [Python contexts](0148-python-contexts.md), [recoverable errors](0004-generic-data.md)
 
@@ -100,7 +100,9 @@ entry point and exception handling machinery for those bindings.
 Earlier direct return declarations, handwritten wrappers and dynamic
 Python calls keep their raising behavior. This accepts a previously
 rejected result type for a Python declaration. Portable programs retain
-their existing representation of `Result` and target support.
+their existing representation of `Result` and target support. Rust
+visitors over the compiler's public intermediate representation must
+account for `Inst::TryPython`, including its body, error slot and handler.
 
 ## Verification
 
@@ -119,5 +121,21 @@ exception filters can be considered independently.
 
 ## Decision and evidence
 
-Proposed for callers that want to inspect or propagate a Python failure
-with Goo's existing `Result` operations.
+Adopted for callers that want to inspect or propagate a Python failure
+with Goo's existing `Result` operations. The [checker](../src/check/python.rs)
+wraps only the binding's work. The [bytecode handler](../src/python/emit/contexts.rs)
+matches the exception class directly. The [native host](../src/native/contexts.c)
+keeps the exception while it releases temporaries and restores the
+previous error boundary.
+
+The [record inspector](../workloads/inspect_records.goo) counts 41
+normalized UTF-8 bytes in the sample shard. The
+[execution tests](../tests/cli/python_bindings.rs) check that valid
+records after malformed JSON, missing keys, incorrect types and
+unencodable text still contribute to the total. The
+[extension and bytecode fixture](../tests/fixtures/python_results.py)
+checks identity, reentry, interrupts, exception groups, live exception
+state, suppression and collection on CPython 3.12 through 3.14.
+The [order tests](../tests/order.rs) compare application and test
+binaries, including native Linux. Both compiler profiles reproduced
+the earlier 545 portable example artifacts.

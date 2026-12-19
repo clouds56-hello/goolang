@@ -160,6 +160,23 @@ impl<'code> Body<'code> {
         Inst::With(manager, binding, body) => {
           self.context(body, Context::Python(*manager, *binding), python);
         }
+        Inst::TryPython {
+          body,
+          error,
+          handler,
+        } => {
+          self.line("{ GooContext *call = py_enter_cleanup();");
+          self.line("  if (setjmp(call->failure) == 0) {");
+          self.depth += 1;
+          self.block(body, python);
+          self.line("  py_pop_context();");
+          self.line("} else {");
+          self.line(format_args!("  r[{error}] = py_caught_error();"));
+          self.block(handler, python);
+          self.line("}");
+          self.depth -= 1;
+          self.line("}");
+        }
         Inst::Finally(body, cleanup) => self.context(body, Context::Goo(cleanup), python),
         Inst::Loop(body) => {
           let id = self.next;
@@ -241,7 +258,7 @@ fn needs_roots(code: &[Inst]) -> bool {
     ),
     Inst::If(_, yes, no) => needs_roots(yes) || needs_roots(no),
     Inst::Loop(body) => needs_roots(body),
-    Inst::With(..) | Inst::Finally(..) => true,
+    Inst::With(..) | Inst::Finally(..) | Inst::TryPython { .. } => true,
     _ => false,
   })
 }
@@ -368,7 +385,7 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
 pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   fn has_contexts(code: &[Inst]) -> bool {
     code.iter().any(|inst| match inst {
-      Inst::With(..) | Inst::Finally(..) => true,
+      Inst::With(..) | Inst::Finally(..) | Inst::TryPython { .. } => true,
       Inst::Loop(body) => has_contexts(body),
       Inst::If(_, yes, no) => has_contexts(yes) || has_contexts(no),
       _ => false,

@@ -107,6 +107,19 @@ static PyObject *py_pop_context(void) {
   return exit;
 }
 
+// Fetch the raised object before discarding temporaries. Preserve the
+// caller's handled exception and rethrow interrupts to the next boundary.
+static W py_caught_error(void) {
+  PyObject *error = PyErr_GetRaisedException();
+  gc_unwind(active_context->depth);
+  py_pop_context();
+  if (!PyErr_GivenExceptionMatches(error, PyExc_Exception)) {
+    PyErr_SetRaisedException(error);
+    py_error();
+  }
+  return py_hold(error);
+}
+
 // Keep the original Python exception active during a Goo exit. A failure
 // in that exit jumps back to the same boundary once, with the new error.
 _Noreturn static void py_rethrow_cleanup(void) {

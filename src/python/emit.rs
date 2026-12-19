@@ -120,6 +120,13 @@ impl Builder {
         Inst::With(manager, binding, body) => {
           self.context(body, Context::Python(*manager, *binding), flow);
         }
+        Inst::TryPython {
+          body,
+          error,
+          handler,
+        } => {
+          self.try_python(body, *error, handler, flow);
+        }
         Inst::Finally(body, cleanup) => self.context(body, Context::Goo(cleanup), flow),
         Inst::Loop(body) => {
           let head = self.asm.label();

@@ -10,6 +10,37 @@ pub(super) struct Manager<'code> {
 }
 
 impl Builder {
+  pub(super) fn try_python<'code>(
+    &mut self,
+    body: &'code [Inst],
+    error: Reg,
+    handler: &'code [Inst],
+    flow: &mut Flow<'code>,
+  ) {
+    let failed = self.asm.label();
+    let caught = self.asm.label();
+    let end = self.asm.label();
+    let depth = flow.managers.last().map_or(0, |m| m.depth);
+    self.asm.protect(Some(failed), depth);
+    self.block(body, flow);
+    self.protect_contexts(&flow.managers);
+    self.asm.jump(JumpForward, end);
+
+    // The stack holds lasti and the exception. CHECK_EXC_MATCH uses
+    // the actual exception class. No user code runs in the handler, so
+    // the caller's handled exception can stay in place throughout.
+    self.asm.mark(failed);
+    self.global("$Exception", false);
+    self.asm.op(CheckExcMatch, 0);
+    self.asm.jump(PopJumpIfTrue, caught);
+    self.asm.op(Reraise, 1);
+    self.asm.mark(caught);
+    self.asm.op(StoreFast, error);
+    self.asm.op(PopTop, 0);
+    self.block(handler, flow);
+    self.asm.mark(end);
+  }
+
   fn exit_slots(&self) -> u32 {
     if self.asm.version == Version::Py314 {
       2

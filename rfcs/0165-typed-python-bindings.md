@@ -123,8 +123,9 @@ programs and compare generated artifacts on all targets.
 
 ## Open questions
 
-Catching Python exceptions as Goo results, adapters for callbacks,
-typed collections and tensor descriptors are separate decisions.
+[RFC 0166](0166-python-results.md) addresses catching Python exceptions
+as Goo results. Adapters for callbacks, typed collections and tensor
+descriptors are separate decisions.
 
 ## Decision and evidence
 

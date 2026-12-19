@@ -14,7 +14,13 @@ fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
   for inst in code {
     visit(inst);
     match inst {
-      Inst::If(_, a, b) | Inst::Finally(a, b) => {
+      Inst::If(_, a, b)
+      | Inst::Finally(a, b)
+      | Inst::TryPython {
+        body: a,
+        handler: b,
+        ..
+      } => {
         walk(a, visit);
         walk(b, visit);
       }

@@ -1,0 +1,47 @@
+// Preview JSON Lines from the project root with the existing Python
+// decoder. Keep going after malformed rows and identify the failing line.
+use std::env::arg;
+use std::fs::read_lines;
+use python::builtins as py;
+use python::json;
+use python::operator;
+use python::PyObject;
+
+fn parse(line: str) -> Result<PyObject, PyObject> = json::loads;
+fn field_text(record: PyObject, key: str) -> Result<str, PyObject> = operator::getitem;
+
+fn record_size(line: str, key: str) -> Result<int, PyObject> {
+  let record = parse(line)?;
+  let text = field_text(record, key)?;
+  let normalized = text.replace("\r\n", "\n").replace("\r", "\n");
+  Result::Ok(int(normalized.encode().len()) + 1n)
+}
+
+fn main() {
+  let path = arg(0).unwrap_or("workloads/byte_lm/train.jsonl");
+  let key = arg(1).unwrap_or("text");
+  let mut total = 0n;
+  let mut rejected = 0n;
+  let mut size = 0n;
+  for entry in read_lines(path) {
+    total += 1n;
+    let line = match entry {
+      Result::Ok(line) => line,
+      Result::Err(error) => {
+        println(f"{path} line {total} {error}");
+        assert(false);
+        return;
+      },
+    };
+    match record_size(line, key) {
+      Result::Ok(n) => { size += n; },
+      Result::Err(error) => {
+        let name = str(py::type(error).__name__);
+        println(f"line {total} {name}");
+        rejected += 1n;
+      },
+    }
+  }
+  let accepted = total - rejected;
+  println(f"{accepted} accepted, {rejected} rejected, {size} training bytes");
+}

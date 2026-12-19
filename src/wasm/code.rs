@@ -68,7 +68,9 @@ impl<'code> Codegen<'_, 'code> {
   fn block(&mut self, w: &mut InstructionSink<'_>, code: &'code [Inst], depth: u32) {
     for inst in code {
       match inst {
-        Inst::With(..) => unreachable!("Python imports require a Python host"),
+        Inst::With(..) | Inst::TryPython { .. } => {
+          unreachable!("Python imports require a Python host")
+        }
         Inst::Finally(body, cleanup) => {
           self.cleanups.push(cleanup);
           self.block(w, body, depth);

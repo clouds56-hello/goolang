@@ -1,0 +1,71 @@
+use python::goo_result_test as lib;
+use python::PyObject as Object;
+use python::sys;
+
+pub const Exception: i32 = 42;
+type Attempt<T> = Result<T, Object>;
+
+fn invoke(x: Object) -> Attempt<Object> = lib::call;
+fn integer(x: Object) -> Attempt<i32> = lib::call;
+fn text(x: Object) -> Attempt<str> = lib::call;
+fn discard(x: Object) -> Attempt<()> = lib::call;
+fn nothing(x: Object) -> Attempt<None> = lib::call;
+fn absent() -> Attempt<Object> = lib::absent;
+fn defaulted(x: Object = lib::before()) -> Attempt<Object> = lib::call;
+fn direct(x: Object) -> Object = lib::call;
+
+pub fn probe(x: Object) -> (bool, Object) {
+  match invoke(x) {
+    Result::Ok(value) => (true, value),
+    Result::Err(error) => (false, error),
+  }
+}
+
+pub fn active(x: Object) -> (bool, Object) {
+  (invoke(x).is_ok(), sys::exception())
+}
+
+pub fn checked(x: Object) -> Object {
+  match integer(x) {
+    Result::Ok(n) => lib::pair(n, n),
+    Result::Err(error) => error,
+  }
+}
+
+pub fn utf8(x: Object) -> Object {
+  match text(x) {
+    Result::Ok(s) => lib::pair(s, s),
+    Result::Err(error) => error,
+  }
+}
+
+pub fn results(x: Object) -> (bool, bool) {
+  (discard(x).is_ok(), nothing(x).is_ok())
+}
+
+pub fn lookup() -> Object {
+  match absent() {
+    Result::Ok(value) => value,
+    Result::Err(error) => error,
+  }
+}
+
+pub fn before_call(default_arg: bool) -> bool {
+  if default_arg { defaulted().is_ok() } else { invoke(lib::before()).is_ok() }
+}
+
+pub fn unprotected(x: Object) -> Object { direct(x) }
+
+pub fn inside(manager: Object, x: Object) -> str {
+  with manager {
+    return if invoke(x).is_ok() { "ok" } else { "err" };
+  }
+  "suppressed"
+}
+
+pub fn batch(xs: [Object]) -> (bool, Object) {
+  match xs.try_map(invoke) {
+    Result::Ok(values) => (true, lib::call(values)),
+    Result::Err(error) => (false, error),
+  }
+}

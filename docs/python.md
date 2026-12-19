@@ -161,6 +161,52 @@ The [trainer](../workloads/byte_lm/src/main.goo) checks the clock's
 It discards the generator returned by `torch.manual_seed`. See
 [RFC 0165](../rfcs/0165-typed-python-bindings.md) for the full rules.
 
+## Recover from Python exceptions
+
+Return `Result<T, PyObject>` from a binding to handle a failure at the
+call site. For example, a corpus inspector can keep its Python JSON
+decoder while using Goo's `?` operator for bad records.
+
+```rust
+use python::json;
+use python::operator;
+use python::PyObject;
+
+fn parse(line: str) -> Result<PyObject, PyObject> = json::loads;
+fn field_text(record: PyObject, key: str) -> Result<str, PyObject> = operator::getitem;
+
+fn read_text(line: str) -> Result<str, PyObject> {
+  let record = parse(line)?;
+  field_text(record, "text")
+}
+```
+
+Run the [complete inspector](../workloads/inspect_records.goo) from the
+repository root. It prints the line number and exception class for each
+bad record and counts normalized UTF-8 bytes in the remaining records.
+
+```sh
+goo run workloads/inspect_records.goo -t python
+goo run workloads/inspect_records.goo -t native -- workloads/byte_lm/train.jsonl text
+```
+
+The sample prints `3 accepted, 0 rejected, 41 training bytes` on both
+hosts. You can pass a file and a field name after `--`. This preview uses
+Python's JSON rules. The [trainer](../workloads/byte_lm/README.md) uses
+Goo's JSON parser and stops on invalid input.
+
+`Ok` holds the checked return. `Err` holds the original Python exception,
+including its traceback. You can inspect it, map it to an application
+error or pass it on. The protected work starts after the caller evaluates
+arguments and defaults. It includes the member lookup, call and result
+checks. A missing module still fails when the program loads.
+
+The boundary catches what Python's `except Exception` catches.
+`KeyboardInterrupt`, `SystemExit` and other exceptions outside that class
+still propagate. An outer `with` sees an ordinary return for `Err`. To let
+the manager handle an exception instead, use a direct binding. See
+[RFC 0166](../rfcs/0166-python-results.md) for a runnable `?` example.
+
 ## Python names that are Goo keywords
 
 Write a Python attribute or a named argument with its original spelling,

@@ -36,17 +36,19 @@ fn typed_python_bindings_keep_their_lexical_target_in_any_order() {
       (
         "main",
         vec![
-          "use ops::{power, root};",
+          "use ops::{power, root, try_root};",
           "use python::builtins as lib;",
           "fn count(xs: [float]) -> i32 = lib::len;",
-          "fn main() { println(count([power(4.0)].map(root))); }",
-          "#[test] fn test_root() { assert(root(power(7.0)) == 7.0); }",
+          "fn main() { println(count([power(4.0)].map(root)), try_root(-1.0).is_err()); }",
+          "#[test] fn test_root() { assert(root(power(7.0)) == 7.0 && try_root(0.0).is_ok()); }",
         ],
       ),
       (
         "ops",
         vec![
           "fn root(lib: float) -> Number = lib::sqrt;",
+          "fn try_root(lib: float) -> Result<Number, PyObject> = lib::sqrt;",
+          "use python::PyObject;",
           "fn power(n: Number, exp: Number = 2.0) -> Number = lib::pow;",
           "type Number = float;",
           "use python::math as lib;",

@@ -122,6 +122,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         }
       }
     }
+    Inst::TryPython { error, .. } => visit(error),
     Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) | Inst::RequirePosition(test) => {
       visit(test)
     }
@@ -189,7 +190,12 @@ impl Scan {
             registers(inst, |reg| self.intervals[*reg as usize].last = self.clock);
           });
         }
-        Inst::If(_, yes, no) => {
+        Inst::If(_, yes, no)
+        | Inst::TryPython {
+          body: yes,
+          handler: no,
+          ..
+        } => {
           self.block(yes, entered, inputs);
           self.block(no, entered, inputs);
         }

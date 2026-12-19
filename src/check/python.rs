@@ -35,6 +35,54 @@ impl Builder<'_, '_> {
     target: &Ident,
     sig: &crate::resolve::Signature<'_>,
   ) -> Result<Value> {
+    let Some(crate::types::Outcome {
+      success,
+      error: Some(ty),
+    }) = sig.result.outcome()
+    else {
+      return self.call_binding(target, sig, &sig.result);
+    };
+    if *ty != Ty::PyObject {
+      return Err(
+        target
+          .span
+          .error(format!(
+            "a Python binding requires PyObject as the Result error, found {ty}"
+          ))
+          .help("Import python::PyObject and convert the error in a Goo wrapper if needed."),
+      );
+    }
+    // The caller has already evaluated all arguments, including defaults.
+    // Protect just the Python lookup, the call and its return checks.
+    let dest = self.new_reg();
+    let error = self.new_reg();
+    let (body, ()) = self.region(|b| {
+      let value = b.call_binding(target, sig, success)?;
+      let tag = b.op(Op::Int(0));
+      b.emit(Inst::Set(dest, Op::Pack(vec![tag, value.reg])));
+      Ok(())
+    })?;
+    let (handler, ()) = self.scoped(|b| {
+      let tag = b.op(Op::Int(1));
+      b.emit(Inst::Set(dest, Op::Pack(vec![tag, error])));
+    });
+    self.emit(Inst::TryPython {
+      body,
+      error,
+      handler,
+    });
+    Ok(Value {
+      reg: dest,
+      ty: sig.result.clone(),
+    })
+  }
+
+  fn call_binding(
+    &mut self,
+    target: &Ident,
+    sig: &crate::resolve::Signature<'_>,
+    result: &Ty,
+  ) -> Result<Value> {
     // Resolve outside the parameter bindings. A pattern still forwards
     // its original positional slot, even when it discards every field.
     let function = self.python_import(target).ok_or_else(|| {
@@ -56,7 +104,7 @@ impl Builder<'_, '_> {
       args,
       keywords: vec![],
     });
-    match &sig.result {
+    match result {
       Ty::Unit => Ok(self.unit()),
       Ty::PyObject => Ok(value),
       ty if ty.scalar().is_some() || *ty == Ty::ByteArray => Ok(self.value(

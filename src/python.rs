@@ -105,6 +105,16 @@ fn emit_module(
   if let Some(imports) = &program.python_imports {
     module.load_name("repr");
     module.store_name("$repr");
+    // A binding has one outer recovery boundary. Save the built-in
+    // before a Python import or public Goo name can shadow it.
+    if program.functions.iter().any(|f| {
+      f.body
+        .iter()
+        .any(|i| matches!(i, crate::ir::Inst::TryPython { .. }))
+    }) {
+      module.load_name("Exception");
+      module.store_name("$Exception");
+    }
     for path in imports {
       module.import_python(path);
     }
