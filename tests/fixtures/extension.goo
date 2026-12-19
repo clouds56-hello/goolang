@@ -1,0 +1,34 @@
+use python::PyObject;
+use python::builtins as py;
+use python::goo_bridge_fixture::current;
+
+pub const TITLE: str = "bridge";
+pub const LIMIT: int = 12345678901234567890;
+
+pub fn token() -> PyObject { current }
+pub fn identity(value: PyObject) -> PyObject { value }
+pub fn same(values: [(str, [PyObject])]) -> [(str, [PyObject])] { values }
+pub fn flip(bits: [bool]) -> [bool] { bits.map(x => !x) }
+pub fn echo(n: int, z: complex, x: float, b: bytes) -> (int, complex, float, bytes) {
+  (n, z, x, b)
+}
+pub fn grow(data: bytearray) -> bytearray { data.append(255) }
+pub fn view(data: bytes) -> memoryview { data.memoryview()[1..] }
+pub fn counts(n: i32) -> dict<str, i32> { {"n": n} }
+pub fn every_other(n: i32) -> range { range(0, n, 2) }
+pub fn unique(values: [i32]) -> set<i32> { set(values) }
+pub fn divide(x: i32, y: i32) -> i32 { x / y }
+pub fn text(value: str) -> str { value }
+pub fn visit(callback: PyObject, x: PyObject) -> PyObject {
+  callback([x], flag: true)
+}
+pub fn stringify(value: PyObject) -> str { str(value) }
+pub fn clear(value: PyObject) { value.clear(); }
+pub fn first(values: [i32]) -> i32 { values[0] }
+pub fn collect(x: PyObject) -> PyObject {
+  for i in range(500) {
+    py::list([x]);
+  }
+  x
+}
+fn main() { assert(false); }

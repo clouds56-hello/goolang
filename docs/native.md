@@ -42,8 +42,9 @@ goo test workloads/byte_lm -t native
 ```
 
 At build time `GOO_PYTHON_CONFIG` selects the configuration executable
-that supplies `--includes --embed --ldflags`. The default is
-`python3-config`. Flags must be separable by whitespace. The linker uses
+that supplies `--includes --embed --ldflags`. Otherwise the compiler checks
+for `<absolute GOO_PYTHON path>-config` before using `python3-config`.
+Flags must be separable by whitespace. The linker uses
 the reported absolute library directories as runtime search paths.
 Use a trusted installation. At run time `GOO_PYTHON` selects the
 interpreter path used for package discovery. It must match the linked
@@ -58,8 +59,9 @@ Checking does not load Python or require headers. A native application
 loads imports at startup and keeps the generated artifact directory
 off the default search path. Missing packages and uncaught exceptions
 print Python diagnostics and fail the process. Libraries using the C
-interface below cannot import Python. Choose `-t python` to make a
-Python library with Python imports.
+interface below cannot import Python. Use `-t extension` for a
+[native Python module](python.md#compile-a-python-extension) or
+`-t python` for a bytecode library.
 
 Native Goo collections and buffers are copied into Python values.
 Keep a Python list, NumPy array or PyTorch tensor as a `PyObject` to

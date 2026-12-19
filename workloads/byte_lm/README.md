@@ -76,6 +76,16 @@ Set `GOO_TEST_NATIVE=1` on Linux to repeat the same training run as a
 native executable. The test compares its loss report and every saved
 checkpoint tensor to the bytecode run on the selected device.
 
+You can also load the training code into an existing Python process as
+a [compiled extension](../../docs/python.md#compile-a-python-extension).
+The same reference compares its public entry points with PyTorch.
+
+```sh
+goo build workloads/byte_lm -t extension
+python3 tests/byte_lm.py workloads/byte_lm/build/byte_lm.so
+python3 tests/byte_lm.py workloads/byte_lm/build/byte_lm.so cuda
+```
+
 To run just the reference comparison on a compatible host, use the
 matching interpreter for the bytecode version.
 

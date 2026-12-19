@@ -85,6 +85,7 @@ struct Input {
 #[derive(Clone, Copy, ValueEnum)]
 enum BuildTarget {
   Both,
+  Extension,
   Native,
   Wasm,
   #[value(alias = "pyc")]
@@ -100,17 +101,19 @@ enum Target {
 }
 
 impl BuildTarget {
-  fn targets(self) -> &'static [Target] {
-    match self {
+  fn targets(self) -> Result<&'static [Target], String> {
+    Ok(match self {
+      Self::Extension => return Err("a Python extension is loaded with `import`. Use `goo build -t extension` and run tests with a program target.".into()),
       Self::Both => &[Target::Wasm, Target::Python],
       Self::Native => &[Target::Native],
       Self::Wasm => &[Target::Wasm],
       Self::Python => &[Target::Python],
-    }
+    })
   }
 
   fn check(self, program: &Program) -> Result<(), String> {
     match self {
+      Self::Extension => native::check_extension(program),
       Self::Native => native::check_target(program),
       Self::Both | Self::Wasm => wasm::check_target(program),
       Self::Python => Ok(()),
@@ -192,14 +195,26 @@ fn build(
   dir: Option<PathBuf>,
   output: Option<PathBuf>,
 ) -> Result<(), String> {
-  let targets = target.targets();
+  let dir = dir.unwrap_or_else(|| pkg.root.join("build"));
+  if matches!(target, BuildTarget::Extension) {
+    let name = pkg.name.replace('-', "_");
+    let path = output.unwrap_or_else(|| dir.join(format!("{name}.so")));
+    validate_output(&path)?;
+    let module = path
+      .file_name()
+      .and_then(|s| s.to_str())
+      .and_then(|s| s.split('.').next())
+      .unwrap_or_default();
+    let bytes = native::emit_extension(program, module)?;
+    return install(vec![(path, bytes, false)]);
+  }
+  let targets = target.targets()?;
   if targets.len() > 1 && output.is_some() {
     return Err(
-      "use -o with --target wasm, --target python or --target native, or use --out-dir for both"
+      "use -o with --target wasm, --target python, --target native or --target extension, or use --out-dir for both"
         .into(),
     );
   }
-  let dir = dir.unwrap_or_else(|| pkg.root.join("build"));
   let mut pending = Vec::new();
   for target in targets {
     let path = output.clone().unwrap_or_else(|| match target {
@@ -207,14 +222,7 @@ fn build(
       Target::Native => dir.join(&pkg.name),
       _ => dir.join(format!("{}.{}", pkg.name, target.extension())),
     });
-    if path.extension().is_some_and(|s| s == "goo")
-      || path.file_name().is_some_and(|s| s == "Goo.toml")
-    {
-      return Err(format!(
-        "refusing to overwrite Goolang input {}",
-        path.display()
-      ));
-    }
+    validate_output(&path)?;
     let bytes = target.compile(program, version)?;
     pending.push((
       path,
@@ -222,7 +230,23 @@ fn build(
       matches!(target, Target::Native) && program.entry.is_some(),
     ));
   }
-  // Generate every artifact before replacing any previous successful build.
+  install(pending)
+}
+
+fn validate_output(path: &Path) -> Result<(), String> {
+  if path.extension().is_some_and(|s| s == "goo")
+    || path.file_name().is_some_and(|s| s == "Goo.toml")
+  {
+    return Err(format!(
+      "refusing to overwrite Goolang input {}",
+      path.display()
+    ));
+  }
+  Ok(())
+}
+
+// Generate every artifact before replacing any previous successful build.
+fn install(pending: Vec<(PathBuf, Vec<u8>, bool)>) -> Result<(), String> {
   let mut staged = Vec::new();
   for (path, bytes, executable) in pending {
     let write = || -> io::Result<_> {
@@ -339,6 +363,7 @@ fn test(
   filter: Option<String>,
   list: bool,
 ) -> Result<(), String> {
+  let targets = target.targets()?;
   let package = Package::load(input.path)?;
   let suite = package
     .test_suite(filter.as_deref().unwrap_or_default())
@@ -361,7 +386,7 @@ fn test(
   }
   let mut binaries = Vec::new();
   if count != 0 {
-    for &target in target.targets() {
+    for &target in targets {
       let path = match target {
         Target::Wasm => temporary(target, wasm::emit(&suite.program)?)?,
         Target::Python => temporary(target, python::emit_tests(&suite, version)?)?,

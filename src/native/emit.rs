@@ -283,15 +283,24 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
   out.push_str("}\n");
 }
 
-pub(super) fn source(program: &Program, tests: bool) -> String {
+pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   let mut out = String::from(include_str!("runtime.c"));
   let mut conversions = python::Conversions::default();
-  let (start, finish) = if let Some(modules) = &program.python_imports {
-    python::imports(&mut out, modules);
+  let (start, finish) = if program.python_imports.is_some() || matches!(mode, Mode::Extension(_)) {
+    python::imports(
+      &mut out,
+      program
+        .python_imports
+        .as_ref()
+        .unwrap_or(&Default::default()),
+    );
     ("py_start(argc, argv); py_imports();", "py_done()")
   } else {
     ("", "0")
   };
+  if matches!(mode, Mode::Extension(_)) {
+    out.push_str(include_str!("extension.c"));
+  }
   let definition_start = out.len();
   for id in 0..program.functions.len() {
     writeln!(out, "static W f{id}(W, const W *);").unwrap();
@@ -305,7 +314,7 @@ pub(super) fn source(program: &Program, tests: bool) -> String {
   out.push_str("    default: trap(\"invalid closure\");\n  }\n}\n");
   for (id, f) in program.functions.iter().enumerate() {
     function(&mut out, id, f, &mut conversions);
-    if program.entry.is_none() && f.public && !tests {
+    if program.entry.is_none() && f.public && matches!(mode, Mode::Normal) {
       let args = if f.params.is_empty() { "NULL" } else { "args" };
       export(
         &mut out,
@@ -316,7 +325,9 @@ pub(super) fn source(program: &Program, tests: bool) -> String {
       );
     }
   }
-  if tests {
+  if let Mode::Extension(module) = mode {
+    extension::generate(&mut out, &mut conversions, program, module);
+  } else if matches!(mode, Mode::Tests) {
     out.push_str(
       "int main(int argc, char **argv) {\n  require(argc == 2, \"missing test name\");\n",
     );

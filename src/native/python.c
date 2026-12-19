@@ -7,13 +7,17 @@
 extern W gc_foreign(uintptr_t);
 extern uintptr_t gc_foreign_value(W);
 extern uintptr_t gc_take_released(void);
-static PyObject *imports;
+static _Thread_local PyObject *imports;
 
 static void py_release(void) {
   uintptr_t value;
   while ((value = gc_take_released())) Py_DECREF((PyObject *)value);
 }
 
+#ifdef GOO_EXTENSION
+static PyObject *checked(PyObject *);
+static PyObject *transfer(PyObject *);
+#else
 static int py_done(void) {
   if (!Py_IsInitialized()) return 0;
   goo_reset();
@@ -33,6 +37,10 @@ static PyObject *checked(PyObject *value) {
   return value;
 }
 
+static PyObject *transfer(PyObject *value) {
+  return value;
+}
+
 static void py_start(int argc, char **argv) {
   PyConfig config;
   PyConfig_InitPythonConfig(&config);
@@ -47,6 +55,11 @@ static void py_start(int argc, char **argv) {
   if (PyStatus_Exception(status)) Py_ExitStatusException(status);
   imports = checked(PyDict_New());
 }
+#endif
+
+static void drop(PyObject *value) {
+  Py_DECREF(transfer(value));
+}
 
 // Match IMPORT_NAME and the nonempty from-list used by the bytecode
 // backend. A member can be an attribute or a lazily imported submodule.
@@ -55,14 +68,14 @@ static void py_bind(const char *path, const char *module, const char *member) {
   if (member) {
     PyObject *names = checked(Py_BuildValue("(s)", member));
     PyObject *parent = PyImport_ImportModuleLevel(module, NULL, NULL, names, 0);
-    Py_DECREF(names);
+    drop(names);
     value = PyObject_GetAttrString(checked(parent), member);
-    Py_DECREF(parent);
+    drop(parent);
   } else {
     value = PyImport_ImportModule(module);
   }
   int status = PyDict_SetItemString(imports, path, checked(value));
-  Py_DECREF(value);
+  drop(value);
   if (status < 0) py_error();
 }
 
@@ -70,7 +83,7 @@ static void py_bind(const char *path, const char *module, const char *member) {
 // held by the Goo handle. A collection can enqueue Python destructors,
 // which run here after returning from the Rust allocator.
 static W py_hold(PyObject *value) {
-  W ref = gc_foreign((uintptr_t)checked(value));
+  W ref = gc_foreign((uintptr_t)transfer(checked(value)));
   py_release();
   return ref;
 }
@@ -89,7 +102,7 @@ static W py_imported(const char *path) {
 
 static W py_item(W ref, PyObject *key) {
   PyObject *item = PyObject_GetItem(py_get(ref), key);
-  Py_DECREF(key);
+  drop(key);
   return py_hold(item);
 }
 
@@ -106,16 +119,16 @@ static W py_call(W ref, W positional, W count, const GooArg *args) {
   for (W i = 0; i < count; i++) {
     PyObject *value = args[i].convert(args[i].value);
     if (i < positional) {
-      PyTuple_SET_ITEM(values, i, value);
+      PyTuple_SET_ITEM(values, i, transfer(value));
     } else {
       int status = PyDict_SetItemString(keywords, args[i].keyword, value);
-      Py_DECREF(value);
+      drop(value);
       if (status < 0) py_error();
     }
   }
   PyObject *result = PyObject_Call(py_get(ref), values, keywords);
-  Py_XDECREF(keywords);
-  Py_DECREF(values);
+  if (keywords) drop(keywords);
+  drop(values);
   return py_hold(result);
 }
 
@@ -151,7 +164,7 @@ static PyObject *py_view(W value) {
   require(p[2] <= owner[0] && p[0] <= owner[0] - p[2], "invalid view");
   PyObject *copy = py_octets((char *)(owner + 1) + p[2], p[0], p[3]);
   PyObject *view = PyMemoryView_FromObject(copy);
-  Py_DECREF(copy);
+  drop(copy);
   return checked(view);
 }
 
@@ -162,16 +175,16 @@ static PyObject *py_signed(PyObject *object, const char *method, PyObject *arg) 
   PyObject *args = checked(Py_BuildValue("(Os)", arg, "little"));
   PyObject *kwargs = checked(Py_BuildValue("{s:O}", "signed", Py_True));
   PyObject *result = PyObject_Call(fn, args, kwargs);
-  Py_DECREF(kwargs);
-  Py_DECREF(args);
-  Py_DECREF(fn);
+  drop(kwargs);
+  drop(args);
+  drop(fn);
   return checked(result);
 }
 
 static PyObject *py_integer(W value) {
   PyObject *bytes = py_buffer(value, true);
   PyObject *integer = py_signed((PyObject *)&PyLong_Type, "from_bytes", bytes);
-  Py_DECREF(bytes);
+  drop(bytes);
   return integer;
 }
 
@@ -179,7 +192,7 @@ static PyObject *py_list(W value, ToPython convert) {
   W *p = data(value);
   PyObject *list = checked(PyList_New(p[0]));
   for (W i = 0; i < p[0]; i++) {
-    PyList_SET_ITEM(list, i, convert(p[1 + i]));
+    PyList_SET_ITEM(list, i, transfer(convert(p[1 + i])));
   }
   return list;
 }
@@ -192,8 +205,8 @@ static PyObject *py_dict(W value, ToPython key, ToPython val) {
     PyObject *k = key(pair[0]);
     PyObject *v = val(pair[1]);
     int status = PyDict_SetItem(dict, k, v);
-    Py_DECREF(k);
-    Py_DECREF(v);
+    drop(k);
+    drop(v);
     if (status < 0) py_error();
   }
   return dict;
@@ -202,7 +215,7 @@ static PyObject *py_dict(W value, ToPython key, ToPython val) {
 static PyObject *py_set(W value, ToPython convert, bool frozen) {
   PyObject *list = py_list(value, convert);
   PyObject *set = frozen ? PyFrozenSet_New(list) : PySet_New(list);
-  Py_DECREF(list);
+  drop(list);
   return checked(set);
 }
 
@@ -211,14 +224,14 @@ static W from_py_text(PyObject *text) {
   const char *src = PyUnicode_AsUTF8AndSize(checked(text), &length);
   if (!src) py_error();
   W result = buffer(src, checked_size(length));
-  Py_DECREF(text);
+  drop(text);
   return result;
 }
 
 static W from_py_bytes(PyObject *value) {
   PyObject *bytes = checked(PyObject_CallOneArg((PyObject *)&PyBytes_Type, value));
   W result = buffer(PyBytes_AS_STRING(bytes), checked_size(PyBytes_GET_SIZE(bytes)));
-  Py_DECREF(bytes);
+  drop(bytes);
   return result;
 }
 
@@ -231,7 +244,7 @@ static W from_py_bool(PyObject *value) {
 static W from_py_i32(PyObject *value) {
   PyObject *number = checked(PyNumber_Long(value));
   unsigned long result = PyLong_AsUnsignedLongMask(number);
-  Py_DECREF(number);
+  drop(number);
   if (PyErr_Occurred()) py_error();
   return (W)result;
 }
@@ -239,14 +252,14 @@ static W from_py_i32(PyObject *value) {
 static W from_py_float(PyObject *value) {
   PyObject *number = checked(PyObject_CallOneArg((PyObject *)&PyFloat_Type, value));
   double result = PyFloat_AS_DOUBLE(number);
-  Py_DECREF(number);
+  drop(number);
   return box_float(result);
 }
 
 static W from_py_complex(PyObject *value) {
   PyObject *number = checked(PyObject_CallOneArg((PyObject *)&PyComplex_Type, value));
   Py_complex z = PyComplex_AsCComplex(number);
-  Py_DECREF(number);
+  drop(number);
   if (PyErr_Occurred()) py_error();
   return literal((double[]){z.real, z.imag}, 2 * sizeof(double));
 }
@@ -255,16 +268,16 @@ static W from_py_int(PyObject *value) {
   PyObject *number = checked(PyNumber_Long(value));
   PyObject *width = checked(PyObject_CallMethod(number, "bit_length", NULL));
   Py_ssize_t bits = PyLong_AsSsize_t(width);
-  Py_DECREF(width);
+  drop(width);
   if (bits < 0) py_error();
   PyObject *length = checked(PyLong_FromSsize_t(bits / 8 + 1));
   PyObject *bytes = py_signed(number, "to_bytes", length);
-  Py_DECREF(length);
-  Py_DECREF(number);
+  drop(length);
+  drop(number);
   W size = checked_size(PyBytes_GET_SIZE(bytes));
   const unsigned char *p = (unsigned char *)PyBytes_AS_STRING(bytes);
   if (size > 1 && p[size - 1] == 255 && p[size - 2] >= 128) size--;
   W result = buffer(p, size);
-  Py_DECREF(bytes);
+  drop(bytes);
   return result;
 }

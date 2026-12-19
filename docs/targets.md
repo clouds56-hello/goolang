@@ -13,7 +13,7 @@ goo build examples/numbers --out-dir build/libs
 
 ## Native code
 
-Use `goo build -t native` on little-endian Linux with Clang. The [native guide](native.md) covers standalone executables, shared libraries, the C calling convention, GC handles and benchmarking. Native compilation uses the same package rules and checked IR.
+Use `goo build -t native` on little-endian Linux with Clang. The [native guide](native.md) covers standalone executables, shared libraries, the C calling convention, GC handles and benchmarking. Choose `goo build -t extension` for an [importable native CPython module](python.md#compile-a-python-extension). Native compilation uses the same package rules and checked IR.
 
 ## Call a library
 

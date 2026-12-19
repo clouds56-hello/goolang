@@ -64,7 +64,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | Command | What it does |
 | --- | --- |
 | `goo check [path]` | Check every member and local dependency, including private functions and tests |
-| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python` or `-t native` |
+| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python`, `-t native` or `-t extension` |
 | `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
 | `goo test [path]` | Run each `#[test]` in isolation. Compare Wasm and CPython output by default, or select a single target |
 | `goo ir [path]` | Print the checked, linked intermediate representation as JSON |
@@ -173,7 +173,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 This is a working prototype. The compiler checks every module of a package together. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on all targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
 - The [standard library](docs/standard_library.md) supplies Goo modules for preparing sequences and computing statistics.
-- [Python interoperability](docs/python.md) covers importing installed modules from Goo and calling Goo from Python.
+- [Python interoperability](docs/python.md) covers imports, bytecode libraries and [compiled extension modules](docs/python.md#compile-a-python-extension).
 - [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA.
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.

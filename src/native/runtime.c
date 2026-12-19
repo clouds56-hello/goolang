@@ -27,16 +27,23 @@ extern W goo_collect(void);
 extern void goo_reset(void);
 
 #ifdef GOO_WITH_PYTHON
-static int py_done(void);
 _Noreturn static void py_error(void);
+#ifndef GOO_EXTENSION
+static int py_done(void);
+#endif
 #endif
 
 _Noreturn static void trap(const char *reason) {
+#ifdef GOO_EXTENSION
+  PyErr_SetString(PyExc_RuntimeError, reason);
+  py_error();
+#else
   fprintf(stderr, "Goo runtime error: %s\n", reason);
 #ifdef GOO_WITH_PYTHON
   py_done();
 #endif
   exit(1);
+#endif
 }
 
 static inline void require(bool valid, const char *reason) {

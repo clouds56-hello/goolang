@@ -10,6 +10,30 @@ use std::ops::Range;
 const START: u32 = 1 << 24;
 const END: u32 = !3;
 
+// A Python callback can enter another function in this same shared
+// object. Suspend the outer heap, including its root frames and pending
+// destructors. Moving a Heap keeps each Vec allocation at its old address.
+thread_local! {
+  static SUSPENDED: RefCell<Vec<Heap>> = const { RefCell::new(Vec::new()) };
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_suspend() {
+  let outer = HEAP.replace(Heap {
+    threshold: MIN_THRESHOLD,
+    ..Heap::default()
+  });
+  SUSPENDED.with_borrow_mut(|stack| stack.push(outer));
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_resume() {
+  let outer = SUSPENDED.with_borrow_mut(|stack| stack.pop().expect("no suspended Goo activation"));
+  HEAP.set(outer);
+}
+
 // An opaque pointer is owned by the embedding code. Scan just the Goo
 // handle. Finalizers can reenter a language runtime, so return dead
 // references to C only after the collector has released its borrow.
@@ -165,6 +189,29 @@ pub extern "C" fn goo_size(handle: u32) -> u32 {
 mod tests {
   use super::*;
   use crate::heap::exports::*;
+
+  #[test]
+  fn nested_heap_scopes_do_not_share_roots_or_pending_releases() {
+    goo_reset();
+    let handle = gc_pin(gc_foreign(12));
+    gc_foreign(13);
+    goo_collect();
+    gc_suspend();
+    assert_eq!(goo_live(), 0);
+    assert_eq!(gc_take_released(), 0);
+    assert_eq!(gc_foreign(14), handle);
+    gc_suspend();
+    assert_eq!(gc_foreign_value(handle), 0);
+    gc_resume();
+    assert_eq!(gc_foreign_value(handle), 14);
+    goo_reset();
+    assert_eq!(gc_take_released(), 14);
+    gc_resume();
+    assert_eq!(gc_foreign_value(handle), 12);
+    assert_eq!(gc_take_released(), 13);
+    goo_reset();
+    assert_eq!(gc_take_released(), 12);
+  }
 
   #[test]
   fn foreign_references_follow_roots_and_release_exactly_once() {

@@ -1,5 +1,6 @@
 //! Native compilation through the Clang/LLVM toolchain.
 mod emit;
+mod extension;
 mod numeric;
 mod ops;
 mod python;
@@ -9,6 +10,15 @@ use crate::{
   types::Ty,
 };
 use std::{env, fmt::Write, fs, process::Command};
+
+pub use extension::check_extension;
+
+#[derive(Clone, Copy)]
+enum Mode<'a> {
+  Normal,
+  Tests,
+  Extension(&'a str),
+}
 
 #[cfg(all(target_os = "linux", target_endian = "little"))]
 static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime/native.a"));
@@ -26,7 +36,7 @@ pub fn check_target(program: &Program) -> Result<(), String> {
   check_host()?;
   if program.python_imports.is_some() && program.entry.is_none() {
     return Err(
-      "a native C library cannot import Python. Use --target python for a Python library or supply a main function.".into(),
+      "a native C library cannot import Python. Use --target extension or --target python for a Python library, or supply a main function.".into(),
     );
   }
   Ok(())
@@ -36,26 +46,36 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
   fs::read(compile(program)?).map_err(|e| format!("cannot read native output: {e}"))
 }
 
+pub fn emit_extension(program: &Program, module: &str) -> Result<Vec<u8>, String> {
+  if !crate::package::valid_package_name(module) || module.contains('-') {
+    return Err(format!(
+      "invalid Python extension name {module:?}. Use an ASCII identifier before the first dot."
+    ));
+  }
+  let path = link(program, Mode::Extension(module))?;
+  fs::read(path).map_err(|e| format!("cannot read Python extension: {e}"))
+}
+
 /// Keep the linker's output alive until the caller finishes executing it.
 /// Copying the file through a writable descriptor in the driver can cause
 /// ETXTBSY if another thread forks before that descriptor closes.
 pub fn compile(program: &Program) -> Result<tempfile::TempPath, String> {
-  link(program, false)
+  link(program, Mode::Normal)
 }
 
 pub fn compile_tests(suite: &crate::TestSuite) -> Result<tempfile::TempPath, String> {
-  link(&suite.program, true)
+  link(&suite.program, Mode::Tests)
 }
 
-fn link(program: &Program, tests: bool) -> Result<tempfile::TempPath, String> {
-  if tests {
-    check_host()?;
-  } else {
-    check_target(program)?;
+fn link(program: &Program, mode: Mode<'_>) -> Result<tempfile::TempPath, String> {
+  match mode {
+    Mode::Tests => check_host()?,
+    Mode::Normal => check_target(program)?,
+    Mode::Extension(_) => check_extension(program)?,
   }
   let work = tempfile::tempdir().map_err(|e| e.to_string())?;
   let dir = work.path();
-  let unit = emit::source(program, tests);
+  let unit = emit::source(program, mode);
   fs::write(dir.join("module.c"), unit).map_err(|e| e.to_string())?;
   fs::write(dir.join("runtime.a"), RUNTIME).map_err(|e| e.to_string())?;
   let clang = env::var_os("GOO_CLANG").unwrap_or_else(|| "clang".into());
@@ -67,18 +87,21 @@ fn link(program: &Program, tests: bool) -> Result<tempfile::TempPath, String> {
     "-ffunction-sections",
     "-fdata-sections",
   ]);
-  if !tests && program.entry.is_none() {
+  let extension = matches!(mode, Mode::Extension(_));
+  if extension || matches!(mode, Mode::Normal) && program.entry.is_none() {
     // Bind a shared library to its own collector even when the host has
     // already loaded another Goo library with global symbol visibility.
     let exports = dir.join("exports.map");
-    fs::write(&exports, "{ global: goo_*; local: *; };").map_err(|e| e.to_string())?;
+    let symbols = if extension { "PyInit_*" } else { "goo_*" };
+    fs::write(&exports, format!("{{ global: {symbols}; local: *; }};"))
+      .map_err(|e| e.to_string())?;
+    if extension {
+      command.arg("-DGOO_EXTENSION");
+    } else {
+      command.arg("-Wl,-u,goo_alloc");
+    }
     command
-      .args([
-        "-fPIC",
-        "-shared",
-        "-Wl,-Bsymbolic-functions",
-        "-Wl,-u,goo_alloc",
-      ])
+      .args(["-fPIC", "-shared", "-Wl,-Bsymbolic-functions"])
       .args(["-Xlinker", "--version-script", "-Xlinker"])
       .arg(exports);
   }
@@ -86,8 +109,8 @@ fn link(program: &Program, tests: bool) -> Result<tempfile::TempPath, String> {
     .map_err(|e| e.to_string())?
     .into_temp_path();
   command.arg(dir.join("module.c")).arg(dir.join("runtime.a"));
-  if program.python_imports.is_some() {
-    python::configure(&mut command)?;
+  if extension || program.python_imports.is_some() {
+    python::configure(&mut command, extension)?;
   }
   let output = command
     .args(["-Wl,--gc-sections", "-Wl,-s", "-lm", "-lpthread", "-ldl", "-o"])

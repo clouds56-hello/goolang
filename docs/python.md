@@ -112,3 +112,59 @@ accepts a `PyObject` argument from Python and can return it unchanged.
 The [target guide](targets.md#call-a-library) covers scalar checks, public
 names and aggregate layouts. See [RFC 0141](../rfcs/0141-python-imports.md)
 for the import rules.
+
+## Compile a Python extension
+
+To migrate an existing Python project one function at a time, compile
+a Goo package to an importable native extension. On little-endian Linux,
+install Clang and the matching CPython 3.12, 3.13 or 3.14 development
+files. Use `GOO_PYTHON_CONFIG` to select the installation. The compiler
+also looks for a configuration tool next to an absolute `GOO_PYTHON`
+path before trying `python3-config`.
+
+```sh
+goo check examples/numbers -t extension
+goo build examples/numbers -t extension -o examples/numbers/build/goo_numbers.so
+cd examples/numbers/build
+python3
+```
+
+```python
+import goo_numbers
+assert goo_numbers.gcd(54, 24) == 6
+assert goo_numbers.describe(97) == "97 is prime"
+```
+
+The example uses `goo_numbers` to avoid shadowing Python's standard
+`numbers` module. The default is
+`build/<package>.so` with hyphens replaced by underscores. With `-o`
+the compiler uses the part of the filename before the first dot.
+Use an ASCII identifier. Renaming a compiled module changes the
+initialization symbol Python looks for, so rebuild to rename it.
+
+The loading interpreter must match the build's CPython ABI. The
+extension uses [multi-phase initialization](https://docs.python.org/3/c-api/extension-modules.html)
+and keeps separate imports for each module instance. Loading executes
+imports and initializes public constants. It leaves `main` untouched.
+Public functions accept positional arguments in declaration order.
+
+| Goo argument | Python input |
+| --- | --- |
+| `i32`, `int` | Built-in `int`, with `i32` wrapping modulo 2³² |
+| `float` | Built-in `float` or `int` |
+| `bool`, `complex`, `str`, `bytes`, `bytearray` | Matching built-in type |
+| `None`, `()` | `None` |
+| `[T]`, tuple | Built-in list or tuple with recursively checked contents |
+| `PyObject` | Any object, preserving identity |
+
+Results also support dictionaries, sets, frozen sets, ranges and
+memory views. A unit result becomes `None`. Typed Goo containers are
+snapshots. Pass `PyObject` to retain Python identity and side effects.
+Expose a wrapper for any unsupported type. Check the export surface
+before building with `goo check -t extension`.
+
+An invalid argument raises `TypeError`. A Goo trap raises `RuntimeError`.
+Exceptions from Python reach the original Python caller. A callback can
+enter the extension again. Each active call has its own GC roots and
+temporary Python references. See the [tested extension example](../rfcs/0144-python-extensions.md)
+and [training comparison](../tests/byte_lm.py).

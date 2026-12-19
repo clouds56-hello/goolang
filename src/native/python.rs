@@ -6,10 +6,21 @@ use goo_runtime::Kind;
 use ops::escape;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn configure(command: &mut Command) -> Result<(), String> {
-  let config = env::var_os("GOO_PYTHON_CONFIG").unwrap_or_else(|| "python3-config".into());
-  let result = Command::new(&config)
-    .args(["--includes", "--embed", "--ldflags"])
+pub(super) fn configure(command: &mut Command, extension: bool) -> Result<(), String> {
+  let config = env::var_os("GOO_PYTHON_CONFIG")
+    .or_else(|| {
+      let mut path = env::var_os("GOO_PYTHON")?;
+      path.push("-config");
+      let file = std::path::Path::new(&path);
+      (file.is_absolute() && file.is_file()).then_some(path)
+    })
+    .unwrap_or_else(|| "python3-config".into());
+  let mut options = Command::new(&config);
+  options.arg("--includes");
+  if !extension {
+    options.args(["--embed", "--ldflags"]);
+  }
+  let result = options
     .output()
     .map_err(|e| format!("cannot launch {config:?} for native Python hosting: {e}. Install CPython development files or set GOO_PYTHON_CONFIG."))?;
   if !result.status.success() {
@@ -62,14 +73,14 @@ pub(super) struct Conversions {
 impl Conversions {
   /// Children precede their parent. Goo nominal types cannot appear in
   /// arguments, so these fully specialized definitions are acyclic.
-  fn converter(&mut self, ty: &Ty) -> String {
+  pub(super) fn converter(&mut self, ty: &Ty) -> String {
     if let Some(id) = self.ids.get(ty) {
       return format!("to_py_{id}");
     }
     let children = ty.parts().map(|t| self.converter(t)).collect::<Vec<_>>();
     let body = match ty {
-      Ty::PyObject => "return Py_NewRef(py_get(value));".into(),
-      Ty::NoneType | Ty::Unit => "return Py_NewRef(Py_None);".into(),
+      Ty::PyObject => "return checked(Py_NewRef(py_get(value)));".into(),
+      Ty::NoneType | Ty::Unit => "return checked(Py_NewRef(Py_None));".into(),
       Ty::I32 => "return checked(PyLong_FromLong((int32_t)value));".into(),
       Ty::Bool => "return checked(PyBool_FromLong(value));".into(),
       Ty::Float => "return checked(PyFloat_FromDouble(unbox_float(value)));".into(),
@@ -91,7 +102,7 @@ impl Conversions {
         for (i, convert) in children.iter().enumerate() {
           writeln!(
             body,
-            "  PyTuple_SET_ITEM(tuple, {i}, {convert}(data(value)[{i}]));"
+            "  PyTuple_SET_ITEM(tuple, {i}, transfer({convert}(data(value)[{i}])));"
           )
           .unwrap();
         }

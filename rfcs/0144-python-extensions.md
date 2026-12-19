@@ -1,6 +1,6 @@
 # RFC 0144 · Importable native Python extensions
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Python imports](0141-python-imports.md), [Native compilation](0142-native-aot.md), [Native Python hosting](0143-native-python.md)
 
@@ -84,8 +84,8 @@ a `PyObject` to call a Python function instead.
 - Preserve `PyObject` identity in both directions. Copy native collections.
   Keep the calling thread's managed roots and temporary Python references
   live for the duration of a call. Clean them up before returning, including
-  on an exception. For now reject nested entry into the same extension on
-  the same thread.
+  on an exception. Give each nested call its own heap and reference scope.
+  Restore the outer scope on return. Respect Python's recursion limit.
 - Forward Python exceptions, including the original instance. Translate
   Goo traps to `RuntimeError`. An invalid argument raises `TypeError`.
   A later call must still work. A native C library's process-level trap
@@ -109,10 +109,22 @@ compare its output, gradients and weights against the PyTorch reference.
 
 ## Open questions
 
-Reentrant calls require nested heap scopes. Numerical kernels need a
-separate contract for dtype, device, layout and autograd.
+Numerical kernels need a separate contract for dtype, device, layout
+and autograd.
 
 ## Decision and evidence
 
 Support incremental migration in either direction. A Python extension
 serves an existing Python host and keeps its error handling intact.
+
+The initial prototype rejected nested entry. A callback between two
+instances of the same module exposed the limitation. Suspending the
+outer heap makes that use case and direct callbacks safe while leaving
+the original GC handles intact.
+
+The [extension emitter](../src/native/extension.rs) generates CPython
+entry points with a [per-call exception boundary](../src/native/extension.c).
+[Integration tests](../tests/extensions.rs) cover all three ABIs,
+concurrent calls, nested GC, module isolation and recovery from exceptions.
+The [training comparison](../tests/byte_lm.py) matched the independently
+computed logits, gradients, loss and weights on both CPU and CUDA.
