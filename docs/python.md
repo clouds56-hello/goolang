@@ -166,6 +166,12 @@ You can nest Python managers and [Goo managers](language.md#context-managers).
 An exception escaping a Goo block runs its `exit` before reaching an
 outer Python manager. If a Python manager suppresses the error inside
 a Goo block, execution resumes there with the Goo manager still active.
+
+The [CUDA training loop](../workloads/byte_lm/src/steps.goo) nests
+PyTorch's `with cuda::stream(side)` inside Goo's `with warmup as side`.
+PyTorch restores the original stream first. The Goo manager then makes
+that stream wait for any updates queued before a failure.
+
 When a generic manager leaves its result type completely open, a
 package that imports Python still supplies the `PyObject` hint. To
 choose a Goo manager explicitly, give the result a type or supply the

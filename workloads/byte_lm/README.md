@@ -150,9 +150,16 @@ GOO_DEVICE=cuda GOO_MODEL=kernel GOO_CUDA_GRAPH=1 GOO_TIMING=1 GOO_STEPS=512 goo
 ```
 
 The [loop](src/steps.goo) runs three real updates on a side stream
-to initialize the optimizer and kernels. It captures one fixed-shape
-step and replays it for each remaining update. For runs of three steps
-or fewer, every update runs directly. [AdamW](https://docs.pytorch.org/docs/stable/generated/torch.optim.AdamW.html)
+to initialize the optimizer and kernels. The [Goo context manager](../../docs/language.md#context-managers)
+in `with warmup as side` makes the side stream wait for its inputs.
+Inside that block, `with cuda::stream(side)` selects the stream for
+PyTorch. When PyTorch restores the original stream, `exit` on `Warmup`
+makes it wait for the work queued on the side stream. Both steps run
+even if an update raises.
+
+After warmup, the loop captures one fixed-shape step and replays it
+for each remaining update. For runs of three steps or fewer, every
+update runs directly. [AdamW](https://docs.pytorch.org/docs/stable/generated/torch.optim.AdamW.html)
 uses `capturable=True` when replay is enabled.
 
 Sampling runs **inside** the graph so each replay draws a new batch.
@@ -198,7 +205,9 @@ The [CUDA integration test](../../tests/replay.py) compares both hosts
 to direct execution with identical optimizer settings. It checks
 checkpoint tensors and loss reports for 1 to 33 steps. In the bytecode
 process it also checks the replay count, CUDA random generator state,
-current stream and gradient recording.
+current stream and gradient recording. An injected warmup failure
+checks that the original stream is restored and waits for the side
+stream before the error reaches the caller.
 
 ```sh
 cargo test --locked --test python cuda_graph_training -- --ignored --nocapture

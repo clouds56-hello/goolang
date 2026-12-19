@@ -4,6 +4,22 @@ use python::torch::cuda;
 type Step = () => PyObject;
 const WARMUP: i32 = 3;
 
+// The side stream consumes the original stream's inputs. Once PyTorch
+// restores the original stream, it must wait for every queued update,
+// even when an update raised before warmup finished.
+struct Warmup { original: PyObject, side: PyObject }
+
+impl Warmup {
+  fn enter(self) -> PyObject {
+    self.side.wait_stream(self.original);
+    self.side
+  }
+
+  fn exit(self) {
+    self.original.wait_stream(self.side);
+  }
+}
+
 fn report(step: i32, loss: PyObject) {
   if step % 16 == 0 {
     println(f"step {step}  training loss {float(loss.item()):.4f}");
@@ -20,21 +36,20 @@ fn run_steps(count: i32, replay: bool, update: Step) {
 
   // Warm up the complete step on a side stream, including the optimizer
   // state and the CUDA module. These updates count toward the requested run.
-  let original = cuda::current_stream();
-  let side = cuda::Stream();
-  side.wait_stream(original);
-  with cuda::stream(side) {
-    for step in range(WARMUP) {
-      report(step + 1, update());
+  let warmup = Warmup { original: cuda::current_stream(), side: cuda::Stream() };
+  with warmup as side {
+    with cuda::stream(side) {
+      for step in range(WARMUP) {
+        report(step + 1, update());
+      }
     }
   }
-  original.wait_stream(side);
 
   // Capture also records the CUDA sampler. Each replay draws a fresh
   // batch and writes the same loss buffer. Read it only after replay.
   let graph = cuda::CUDAGraph();
   let mut captured: Option<PyObject> = Option::None;
-  with cuda::graph(graph, stream: side) {
+  with cuda::graph(graph, stream: warmup.side) {
     captured = Option::Some(update());
   }
   let Option::Some(loss) = captured else { return; };
@@ -42,5 +57,5 @@ fn run_steps(count: i32, replay: bool, update: Step) {
     graph.replay();
     report(step + 1, loss);
   }
-  original.synchronize();
+  warmup.original.synchronize();
 }

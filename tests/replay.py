@@ -24,6 +24,45 @@ corpus = "Three little birds sang together. 三只鸟\n" * 4
 torch.set_num_threads(1)
 
 
+def check_failed_warmup():
+  env = {
+    "GOO_DEVICE": "cuda",
+    "GOO_CUDA_GRAPH": "1",
+    "GOO_STEPS": "4",
+    "GOO_MODEL": "default",
+    "GOO_OPTIMIZER": "adamw",
+    "GOO_CORPUS": str(root / "corpus.txt"),
+    "GOO_CHECKPOINT": "",
+  }
+  parent = torch.cuda.current_stream()
+  waits = []
+  wait_stream = torch.cuda.Stream.wait_stream
+  failure = RuntimeError("stop during warmup")
+  side = None
+
+  def wait(stream, other):
+    waits.append((stream, other, torch.cuda.current_stream()))
+    wait_stream(stream, other)
+
+  def fail(*args, **kwargs):
+    nonlocal side
+    side = torch.cuda.current_stream()
+    assert side != parent and (side, parent, parent) in waits
+    waits.clear()
+    raise failure
+
+  with patch.dict(os.environ, env), patch.object(torch.cuda.Stream, "wait_stream", wait):
+    with patch.object(torch.optim.AdamW, "zero_grad", fail):
+      try:
+        api.main()
+      except RuntimeError as error:
+        assert error is failure
+      else:
+        raise AssertionError("warmup failure was swallowed")
+  assert torch.cuda.current_stream() == parent
+  assert waits.count((parent, side, parent)) == 1, waits
+
+
 def eager(variant, method, steps, bf16):
   torch.manual_seed(42)
   rows = torch.tensor(list(corpus.encode()), device="cuda").unfold(0, 17, 1)
@@ -120,6 +159,7 @@ def compare(variant, method, steps):
   print(variant, method, precision, steps, "steps,", calls, "replays, eager weights, losses and sampler matched")
 
 
+check_failed_warmup()
 for case in [
   ("kernel", "adamw", 1),
   ("default", "adamw", 3),
