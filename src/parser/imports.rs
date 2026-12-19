@@ -25,7 +25,7 @@ impl Parser<'_> {
         let mut imports = Vec::new();
         if self.imports(&mut imports, false).is_ok() {
           for import in imports {
-            let head = if import.name.is_some() {
+            let head = if import.name.is_some() && !self.scopes.python_path(&import.dependency) {
               PathHead::Item
             } else {
               PathHead::Module

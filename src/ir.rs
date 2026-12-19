@@ -19,6 +19,25 @@ pub struct Program {
   pub entry: Option<usize>,
   /// Only public constants need a runtime binding. All uses are folded.
   pub constants: std::collections::BTreeMap<String, crate::resolve::Constant>,
+  /// Present when any unit uses the CPython interface. A type-only
+  /// import requests the host without importing an external module.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub python_imports: Option<std::collections::BTreeSet<String>>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub enum PythonOp {
+  Imported(String),
+  Attribute(Reg, String),
+  Index(Reg, Reg),
+  /// Keyword names correspond to the final arguments, in written order.
+  Call {
+    function: Reg,
+    args: Vec<Reg>,
+    keywords: Vec<String>,
+  },
+  Convert(goo_runtime::Kind, Reg),
+  Repr(Reg),
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -59,6 +78,7 @@ pub enum Inst {
 
 #[derive(Debug, serde::Serialize)]
 pub enum Op {
+  Python(Box<PythonOp>),
   Unit,
   Bool(bool),
   Int(i32),

@@ -7,7 +7,7 @@ mod tabs;
 mod translation;
 use super::*;
 use crate::{
-  ir::{Inst, Op, Reg},
+  ir::{Inst, Op, PythonOp, Reg},
   syntax::{Binary, Unary},
 };
 use goo_runtime::{Access, Collection, Kind, Primitive, Sequence, TextPattern, TextSource};
@@ -174,8 +174,56 @@ impl Builder {
     }
   }
 
+  fn python_op(&mut self, op: &PythonOp) {
+    match op {
+      PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
+      PythonOp::Attribute(base, name) => {
+        self.load(*base);
+        self.attr(name);
+      }
+      PythonOp::Index(base, key) => {
+        self.pair(*base, *key);
+        self.asm.op(BinarySubscript, 0);
+      }
+      PythonOp::Call {
+        function,
+        args,
+        keywords,
+      } => {
+        self.callable(|b| b.load(*function));
+        for &arg in args {
+          self.load(arg);
+        }
+        if keywords.is_empty() {
+          self.asm.op(Call, args.len() as u32);
+        } else {
+          self.keyword_call(args.len() as u32, keywords);
+        }
+      }
+      PythonOp::Convert(kind, value) => {
+        let name = if *kind == Kind::I32 {
+          "$int".to_owned()
+        } else {
+          format!("${}", Ty::from(*kind))
+        };
+        self.global(&name, true);
+        self.load(*value);
+        self.asm.op(Call, 1);
+        if *kind == Kind::I32 {
+          self.wrap();
+        }
+      }
+      PythonOp::Repr(value) => {
+        self.global("$repr", true);
+        self.load(*value);
+        self.asm.op(Call, 1);
+      }
+    }
+  }
+
   fn expression(&mut self, dest: Reg, op: &Op) {
     match op {
+      Op::Python(op) => self.python_op(op),
       Op::Unit => self.literal(Literal::None),
       Op::Bool(b) => self.literal(Literal::Bool(*b)),
       Op::Int(i) => self.int(i64::from(*i)),

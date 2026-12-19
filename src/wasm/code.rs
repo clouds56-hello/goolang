@@ -176,6 +176,7 @@ impl Codegen<'_> {
   fn expression(&mut self, w: &mut InstructionSink<'_>, dest: Reg, op: &Op) {
     let helpers = &self.layout.helpers;
     match op {
+      Op::Python(_) => unreachable!("Python imports were rejected before Wasm emission"),
       Op::Unit => {
         w.i32_const(0);
       }

@@ -261,6 +261,9 @@ pub(crate) fn overload_visibility(item: &Item, first: Span, public: bool) -> Res
 pub fn resolve(module: &Module) -> Result<Environment<'_>> {
   module.scopes.check_imports(module)?;
   let mut types = builtin_types();
+  if module.scopes.python_imports.is_some() {
+    types.insert("$PyObject".into(), Ty::PyObject);
+  }
   let mut type_arity = BTreeMap::from([
     ("list".to_owned(), 1),
     ("dict".to_owned(), 2),

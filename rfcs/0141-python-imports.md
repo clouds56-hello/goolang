@@ -1,6 +1,6 @@
 # RFC 0141 · Calling Python from Goo
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Targets](0003-targets.md), [Uniform calls](0083-uniform-calls.md), [Standard library](0140-standard-library.md)
 
@@ -61,3 +61,5 @@ Typed foreign declarations, converting exceptions into Goo results and exporting
 ## Decision and evidence
 
 The local discussion prioritized incremental migration of Python projects and training with existing libraries. The initial boundary uses direct bytecode generation and explicit conversions.
+
+The [CLI cases](../tests/cli/python_imports.rs) cover lexical imports, dependency loading and target selection. The [host tests](../tests/python.rs) check keyword order, errors and object identity. The implementation keeps the existing Goo label syntax, so the example optimizer argument from the discussion is written `lr: 0.001`.

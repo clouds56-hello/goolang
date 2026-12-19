@@ -13,6 +13,7 @@ mod list_ops;
 mod loops;
 mod operands;
 mod patterns;
+mod python;
 mod related;
 mod sequences;
 mod text;
@@ -22,7 +23,7 @@ mod tuple_ops;
 use crate::primitives::{self, integer, integer_hint, operand_hint};
 use crate::{
   Diagnostic, Package, Span,
-  ir::{Code, Function, Inst, Op, Program, Reg},
+  ir::{Code, Function, Inst, Op, Program, PythonOp, Reg},
   resolve::{Constant, Environment, resolve},
   syntax::*,
   types::{Ty, TypeSize},
@@ -98,6 +99,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
   let program = Program {
     functions,
     entry: env.entry,
+    python_imports: env.scopes.python_imports.clone(),
     constants: env
       .public_constants
       .iter()
@@ -339,6 +341,13 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
     if let Some(value) = self.env.constant(ident) {
       return Ok(self.literal(value.clone()));
+    }
+    if let Some((path, member)) = self.env.scopes.python_name(ident) {
+      let value = self.python_value(PythonOp::Imported(path.to_owned()));
+      return Ok(match member {
+        Some(name) => self.python_value(PythonOp::Attribute(value.reg, name.to_owned())),
+        None => value,
+      });
     }
     if self.env.overloads(ident).is_some() {
       return self.function_value(ident, &[], hint);

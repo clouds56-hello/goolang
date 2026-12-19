@@ -19,6 +19,7 @@ pub(super) enum ReadMode {
 }
 
 pub(super) enum Selection<'p> {
+  PythonAttribute,
   Field(u32, Ty),
   Method(calls::Targets<'p>),
   Sequence(Sequence, Ty),
@@ -460,6 +461,9 @@ impl<'p> Builder<'p, '_> {
     // Reading an existing field must keep working even if a method has
     // the same name. Explicit type arguments can only select a method.
     if types.is_empty() {
+      if *ty == Ty::PyObject {
+        return Ok(Selection::PythonAttribute);
+      }
       if let Some((i, field)) = self.lookup_field(ty, name)? {
         return Ok(Selection::Field(i as u32, field));
       }
@@ -520,6 +524,9 @@ impl<'p> Builder<'p, '_> {
     hint: Hint<'_>,
   ) -> Result<Value> {
     let (op, ty) = match self.value_member(&value.ty, name, site)? {
+      Selection::PythonAttribute => {
+        return Ok(self.python_value(PythonOp::Attribute(value.reg, name.value.clone())));
+      }
       Selection::Field(i, ty) => (Op::Field(value.reg, i), ty),
       Selection::Sequence(op, ty) => (Op::Sequence(op, vec![value.reg]), ty),
       Selection::Numeric(op, _) => return self.primitive(op, value, None, name.span),

@@ -1,6 +1,6 @@
 # Running and embedding Goolang
 
-`goo build` checks a whole package once and writes two independently runnable artifacts. The compiler includes the binary emitters. It needs no interpreter, Python source, WebAssembly text assembler or external linker. For a single target, a chosen output path or a different CPython version, use the following forms.
+`goo build` checks a portable package once and writes two independently runnable artifacts. The compiler includes the binary emitters. It needs no interpreter, Python source, WebAssembly text assembler or external linker. For a single target, a chosen output path or a different CPython version, use the following forms.
 
 ```sh
 goo build examples/checkout
@@ -40,6 +40,8 @@ gcd 6
 The [JavaScript sample](../examples/numbers/host.mjs) also runs in Node.js. It reads the string returned by `describe` from WebAssembly memory. The [Python sample](../examples/numbers/host.py) imports a standalone bytecode module under an explicit name. Either sample accepts a path to the corresponding binary as its first argument. The [CLI tests](../tests/cli.rs) copy them into a temporary directory with only the compiled artifacts.
 
 ## CPython bytecode
+
+Packages with [explicit Python imports](python.md) require `-t python`. Checking a package never loads imported modules. Use `goo check -t wasm` to check portability.
 
 Choose the format explicitly at build time. The same flag selects the default interpreter command for `run` and `test`. `GOO_PYTHON` overrides the executable path. It leaves the bytecode format unchanged.
 
@@ -90,6 +92,7 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 
 | Goolang | WebAssembly | CPython |
 | --- | --- | --- |
+| `PyObject` | Requires a Python host | Original Python object reference |
 | `i32` | Signed word | `int` |
 | `int` | Pointer to byte count then signed, little-endian two's complement bytes | `int` |
 | `float` | Public `f64`, pointer to 8 bytes within aggregates | `float` |

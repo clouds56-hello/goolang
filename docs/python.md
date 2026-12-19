@@ -1,0 +1,108 @@
+# Using Python and Goo together
+
+Goo can be the caller or the library. Keep a Python workspace, its
+environment and its packages while moving code into Goo one module at a
+time. The compiler reads Goo sources and writes bytecode directly. Package
+imports run when CPython loads the result.
+
+## Call a Python library
+
+Save this program as `counts.goo`.
+
+```rust
+use python::collections::Counter;
+use python::json;
+use python::PyObject;
+
+fn frequency(counts: PyObject, word: str) -> int {
+  int(counts[word])
+}
+
+fn main() {
+  let counts = Counter(["red", "red", "blue"]);
+  counts.update(["blue", "red"]);
+  println(frequency(counts, "red"));
+  println(str(json::dumps(counts, sort_keys: true)));
+}
+```
+
+```text
+3
+{"blue": 2, "red": 3}
+```
+
+```sh
+goo check counts.goo -t python
+goo run counts.goo -t python
+goo build counts.goo -t python -o counts.pyc
+python3 counts.pyc
+```
+
+The default bytecode version is 3.14. Match the interpreter with
+`--python-version 3.12`, `3.13` or `3.14`. Set `GOO_PYTHON` to the
+interpreter in a virtual environment. To import a project that has not
+been installed, put its source directory on `PYTHONPATH`.
+
+```sh
+GOO_PYTHON=.venv/bin/python PYTHONPATH=src goo run app.goo -t python
+```
+
+A program with Python imports runs with `-P` under `goo run` and `goo test`.
+The generated file's temporary directory stays off the default search
+path. Installed packages and the interpreter's configured paths are
+available. Only load modules you trust. Portable programs keep `-I -S`.
+
+## Imports and values
+
+| Goo expression or declaration | Meaning |
+| --- | --- |
+| `use python::math as m;` | Bind a Python module |
+| `use python::torch::nn;` | Select `nn` from `torch` |
+| `use python::math::{sin, cos};` | Import two members into lexical scope |
+| `use python::PyObject as Tensor;` | Give the opaque object type a local spelling |
+| `m::sqrt(9)` | Read a member of the imported object and call it |
+| `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
+| `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
+| `optimizer.step(closure: callback)` | Pass a Python callable with a keyword label |
+
+- The usual file and block scope rules apply. A local module tree or direct
+  dependency named `python` keeps its meaning. Expose a Goo wrapper to
+  share a Python operation with another package.
+- Each Python read or call produces a `PyObject`. It holds the original
+  Python reference. Assignments, parameters and returns preserve identity.
+  A type alias such as `Tensor` describes the intended use and performs no
+  runtime validation of a Python class.
+- Convert results explicitly with `bool`, `int`, `i32`, `float`, `complex` or
+  `str`. Use `int` for unbounded integers. The `i32` conversion wraps at
+  32 bits. Printing a Python object uses Python's string representation.
+- On a Python object, a dot call looks up a Python attribute. For example,
+  `tensor.float()` calls the tensor method and `float(tensor)` asks for a
+  Goo scalar. Put free functions in scope with explicit imports. For
+  Python's length operation use `use python::builtins as py;` and
+  `int(py::len(obj))`.
+- Calls evaluate the callable first, then positional arguments, then
+  keyword values in written order. Goo passes primitives, native
+  containers, tuples and Python objects directly. Foreign code must
+  preserve the declared types of mutable Goo collections. Keep a mutable
+  Python collection as a `PyObject` when its element types can change.
+  Goo closures and records require an explicit adapter.
+- A Python exception reaches the calling Python frame unchanged. Missing
+  packages fail at load time. A misspelled attribute or incorrect argument
+  list can fail at runtime. Give Goo callers typed wrappers for common
+  operations.
+
+The entire package graph, including tests and local dependencies, shares
+a target. `goo check` checks the Goo code without executing Python.
+`goo check -t wasm` rejects Python imports, including unused bindings.
+Keep reusable preprocessing in a separate portable package and depend on
+it from the program that imports Python.
+
+## Import Goo from Python
+
+Build the [numbers library](../examples/numbers/src/lib.goo) with
+`goo build examples/numbers -t python`. Its [Python host](../examples/numbers/host.py)
+loads the generated module and calls public functions. The same interface
+accepts a `PyObject` argument from Python and can return it unchanged.
+The [target guide](targets.md#call-a-library) covers scalar checks, public
+names and aggregate layouts. See [RFC 0141](../rfcs/0141-python-imports.md)
+for the import rules.

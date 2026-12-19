@@ -188,6 +188,11 @@ impl Builder<'_, '_> {
   }
 
   fn unary_builtin(&mut self, name: &str, op: Operation, a: Value, span: Span) -> Result<Value> {
+    if a.ty == Ty::PyObject
+      && let Some(kind) = primitives::constructor(name)
+    {
+      return Ok(self.python_convert(kind, a.reg));
+    }
     if op == Operation::IsInteger {
       return match a.ty {
         Ty::Never => Ok(a),

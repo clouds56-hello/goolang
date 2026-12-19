@@ -91,6 +91,13 @@ fn emit_module(
   let sys = module.name("sys");
   module.asm.op(ImportName, sys);
   module.store_name("$sys");
+  if let Some(imports) = &program.python_imports {
+    module.load_name("repr");
+    module.store_name("$repr");
+    for path in imports {
+      module.import_python(path);
+    }
+  }
   module.define("$write", emit::write_function(version)?);
 
   for (name, value) in &program.constants {
@@ -273,8 +280,30 @@ impl Builder {
     }
   }
 
-  fn keyword_call(&mut self, argc: u32, names: &'static [&'static str]) {
-    let keywords = self.constant(Literal::Keywords(names));
+  fn import_python(&mut self, path: &str) {
+    self.int(0);
+    let (parent, member) = match path.rsplit_once('.') {
+      Some((parent, member)) => {
+        self.literal(Literal::Keywords(vec![member.to_owned()]));
+        (parent, Some(member))
+      }
+      None => {
+        self.literal(Literal::None);
+        (path, None)
+      }
+    };
+    let id = self.name(parent);
+    self.asm.op(ImportName, id);
+    if let Some(member) = member {
+      self.attr(member);
+    }
+    self.store_name(&format!("$python.{path}"));
+  }
+
+  fn keyword_call(&mut self, argc: u32, names: &[impl AsRef<str>]) {
+    let keywords = self.constant(Literal::Keywords(
+      names.iter().map(|s| s.as_ref().to_owned()).collect(),
+    ));
     if self.asm.version == Version::Py312 {
       self.asm.op(KwNames, keywords);
       self.asm.op(Call, argc);

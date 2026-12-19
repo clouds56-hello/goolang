@@ -62,7 +62,10 @@ fn named_value_error(label: &Ident) -> Diagnostic {
 
 impl<'p> Builder<'p, '_> {
   pub(super) fn lookup_call(&self, name: &Ident) -> Lookup {
-    if self.vars.contains_key(&name.value) || self.env.constant(name).is_some() {
+    if self.vars.contains_key(&name.value)
+      || self.env.constant(name).is_some()
+      || self.env.scopes.python_name(name).is_some()
+    {
       Lookup::Local
     } else if self.env.overloads(name).is_some() {
       Lookup::Declared
@@ -89,7 +92,8 @@ impl<'p> Builder<'p, '_> {
       && call.types.is_empty()
       && call.labels.is_empty()
       && self.env.has_callable_field(name);
-    if !field && !self.env.has_method(name) {
+    let python = call.prefix.is_some() && self.env.scopes.python_imports.is_some();
+    if !field && !python && !self.env.has_method(name) {
       return Ok(Member::Absent);
     }
     if matches!(
@@ -116,6 +120,9 @@ impl<'p> Builder<'p, '_> {
     let Some(ty) = related::Preview::for_call(self).receiver(base) else {
       return Ok(Member::Check);
     };
+    if python && ty == Ty::PyObject {
+      return Ok(Member::Check);
+    }
     if let Ty::Struct(key, _) | Ty::Enum(key, _) = &ty {
       // With an empty field or payload the known owner still selects
       // its methods. Let the signature check the receiver together
@@ -174,6 +181,9 @@ impl<'p> Builder<'p, '_> {
       && let Some((first, rest)) = call.split()
     {
       let value = self.expr(first, None)?;
+      if prefix.is_some() && value.ty == Ty::PyObject {
+        return self.python_method(&value, call);
+      }
       if let Some(targets) = self.method_targets(&value.ty, name, types)? {
         let inputs = Arguments::new(Some(first), rest, labels, Some(value));
         return self.direct(name, targets, inputs, expected, span);
@@ -197,10 +207,7 @@ impl<'p> Builder<'p, '_> {
         }
         self.typed_collection(call, evaluated, expected)
       }
-      Lookup::Local => {
-        check_value_args(name.span, types, labels)?;
-        self.local_call(call, evaluated, saved)
-      }
+      Lookup::Local => self.local_call(call, evaluated, saved),
       Lookup::Missing => {
         let Some(base) = prefix else {
           return Err(self.env.unknown_function(name));
@@ -212,6 +219,9 @@ impl<'p> Builder<'p, '_> {
           None => self.expr(base, None)?,
         };
         let f = self.select_member(value, name, data::MemberSite::Call, Hint::Value(None))?;
+        if f.ty == Ty::PyObject {
+          return self.python_call(f, None, args, labels, types, name.span);
+        }
         check_value_args(name.span, types, labels)?;
         self.invoke(f, name.span, None, args, span)
       }
@@ -247,12 +257,25 @@ impl<'p> Builder<'p, '_> {
         self.expr(base, ty.as_ref())?
       };
       let f = self.read(name)?;
+      if f.ty == Ty::PyObject {
+        return self.python_call(f, Some(input), args, call.labels, call.types, name.span);
+      }
+      check_value_args(name.span, call.types, call.labels)?;
       return self.invoke(f, name.span, Some(input), args, span);
     }
     let f = match saved {
       Some(value) => value,
       None => self.read(name)?,
     };
+    if f.ty == Ty::PyObject {
+      let rest = if evaluated.is_some() {
+        &args[1..]
+      } else {
+        args
+      };
+      return self.python_call(f, evaluated, rest, call.labels, call.types, name.span);
+    }
+    check_value_args(name.span, call.types, call.labels)?;
     if let Some(value) = evaluated {
       return self.invoke(f, name.span, Some(value), &args[1..], span);
     }
@@ -376,6 +399,9 @@ impl<'p> Builder<'p, '_> {
     // redirect an already selected operation to a receiver method.
     if !call.member {
       return Ok(None);
+    }
+    if call.prefix.is_some() && base.ty == Ty::PyObject {
+      return self.python_method(base, call).map(Some);
     }
     let Call {
       prefix,

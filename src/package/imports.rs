@@ -3,6 +3,7 @@
 //! imported name to the members of a module.
 
 mod hints;
+mod python;
 mod reexports;
 mod standard;
 pub(super) use standard::STANDARD;
@@ -40,6 +41,7 @@ struct Definition {
 enum Target {
   Declaration(Definition),
   Module(usize),
+  Python(String),
 }
 
 #[derive(Clone, Debug)]
@@ -113,6 +115,7 @@ pub(crate) struct Scopes {
   modules: Vec<BTreeMap<String, usize>>,
   dependencies: Vec<BTreeMap<String, usize>>,
   standard: Option<usize>,
+  pub(crate) python_imports: Option<BTreeSet<String>>,
   builtins: BTreeSet<String>,
   pub(crate) namesakes: BTreeMap<String, Spellings>,
 }
@@ -254,6 +257,21 @@ impl Scopes {
     self.modules[unit].get(path).copied()
   }
 
+  // An existing dependency or local tree keeps its meaning when the
+  // compiler gains a new built-in namespace.
+  fn has_namespace(&self, unit: usize, name: &str) -> bool {
+    let prefix = format!("{name}::");
+    self
+      .dependencies
+      .get(unit)
+      .is_some_and(|deps| deps.contains_key(name))
+      || self.modules[unit].contains_key(name)
+      || self.modules[unit]
+        .range(prefix.clone()..)
+        .next()
+        .is_some_and(|(path, _)| path.starts_with(&prefix))
+  }
+
   // An explicit package:: path to an existing file wins over a
   // dependency literally called package. Keep suggestions in sync.
   fn dependency(&self, unit: usize, head: &str, path: Option<&str>) -> Option<usize> {
@@ -303,7 +321,7 @@ impl Scopes {
     if let Some(import) = file.imported(name, span.start) {
       return match &import.target {
         Target::Declaration(item) => Some(item),
-        Target::Module(_) => None,
+        Target::Module(_) | Target::Python(_) => None,
       };
     }
     file.declarations.get(name)
@@ -509,6 +527,9 @@ impl Scopes {
     module: &Module,
     import: &Import,
   ) -> Result<Target, Diagnostic> {
+    if self.python_path(&import.dependency) {
+      return self.python_import(import);
+    }
     self.import_source(owners, import).map_err(|error| {
       match self.alias_import_hint(owners, module, import) {
         Some(help) => error.help(help),
@@ -641,6 +662,18 @@ impl Scopes {
     block: Option<Span>,
   ) -> Result<(), Diagnostic> {
     self.check_import_name(local)?;
+    match &target {
+      Target::Python(path) => {
+        self
+          .python_imports
+          .get_or_insert_default()
+          .insert(path.clone());
+      }
+      Target::Declaration(def) if &*def.key == "$PyObject" => {
+        self.python_imports.get_or_insert_default();
+      }
+      _ => (),
+    }
     let file = &mut self.files[local.span.file];
     let import = Imported {
       target,

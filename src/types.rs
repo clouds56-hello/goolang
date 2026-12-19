@@ -34,6 +34,8 @@ pub enum Ty {
   Function(Vec<Ty>, Box<Ty>),
   /// The index of a type parameter in the enclosing declaration.
   Param(usize),
+  /// A reference to an object managed by the CPython host.
+  PyObject,
 }
 
 impl From<Kind> for Ty {
@@ -247,6 +249,7 @@ impl Display for Ty {
       Self::Range => write!(f, "range"),
       Self::ByteArray => write!(f, "bytearray"),
       Self::MemoryView => write!(f, "memoryview"),
+      Self::PyObject => write!(f, "PyObject"),
       Self::List(elem) => write!(f, "[{elem}]"),
       Self::Set(elem, frozen) => write!(f, "{}<{elem}>", if *frozen { "frozenset" } else { "set" }),
       Self::Dict(k, v) => write!(f, "dict<{k}, {v}>"),

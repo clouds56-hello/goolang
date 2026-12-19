@@ -31,7 +31,13 @@ enum Action {
     lib: bool,
   },
   /// Parse and type-check the entire package without emitting files.
-  Check(Input),
+  Check {
+    #[command(flatten)]
+    input: Input,
+    /// Also check compatibility with this target.
+    #[arg(long, short, value_enum)]
+    target: Option<BuildTarget>,
+  },
   /// Emit .wasm and .pyc files into the package's build directory by default.
   Build {
     #[command(flatten)]
@@ -225,6 +231,7 @@ fn build(
 fn launch<T>(
   path: &Path,
   target: Target,
+  program: &Program,
   version: python::Version,
   test: Option<&str>,
   execute: impl Fn(&mut Command) -> io::Result<T>,
@@ -232,7 +239,11 @@ fn launch<T>(
   match target {
     Target::Python => execute(
       Command::new(version.interpreter())
-        .args(["-I", "-S"])
+        .args(if program.python_imports.is_some() {
+          &["-P"][..]
+        } else {
+          &["-I", "-S"][..]
+        })
         .arg(path)
         .args(test),
     )
@@ -266,7 +277,7 @@ fn run(program: &Program, target: Target, version: python::Version) -> Result<()
   let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
   let path = dir.path().join(format!("program.{}", target.extension()));
   fs::write(&path, target.compile(program, version)?).map_err(|e| e.to_string())?;
-  let status = launch(&path, target, version, None, Command::status)?;
+  let status = launch(&path, target, program, version, None, Command::status)?;
   if !status.success() {
     return Err(format!("program failed ({status})"));
   }
@@ -284,6 +295,9 @@ fn test(
   let suite = package
     .test_suite(filter.as_deref().unwrap_or_default())
     .map_err(|e| package.render(&e))?;
+  if matches!(target, BuildTarget::Wasm | BuildTarget::Both) {
+    wasm::check_target(&suite.program)?;
+  }
   let count = suite.names().count();
   if count == 0
     && let Some(filter) = filter
@@ -314,7 +328,14 @@ fn test(
     let mut ok = true;
     let mut stdout: Option<Vec<u8>> = None;
     for (path, target) in &binaries {
-      let output = launch(path, *target, version, Some(name), Command::output)?;
+      let output = launch(
+        path,
+        *target,
+        &suite.program,
+        version,
+        Some(name),
+        Command::output,
+      )?;
       if !output.status.success() {
         ok = false;
         eprintln!(
@@ -352,8 +373,11 @@ fn test(
 fn execute(cli: Cli) -> Result<(), String> {
   match cli.command {
     Action::New { directory, lib } => new_package(&directory, lib),
-    Action::Check(input) => {
-      let (pkg, _) = input.check()?;
+    Action::Check { input, target } => {
+      let (pkg, program) = input.check()?;
+      if matches!(target, Some(BuildTarget::Wasm | BuildTarget::Both)) {
+        wasm::check_target(&program)?;
+      }
       let count = pkg.sources.len();
       let suffix = if count == 1 { "" } else { "s" };
       let dependencies = match pkg.dependency_count() {

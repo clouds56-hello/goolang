@@ -2,7 +2,7 @@
 //! and arguments keep their ABI positions. Never reuse a slot in the same
 //! instruction, since packing a record writes its pointer before its fields.
 
-use crate::ir::{Function, Inst, Op, Reg};
+use crate::ir::{Function, Inst, Op, PythonOp, Reg};
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
@@ -10,6 +10,18 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
     Inst::Set(dest, op) => {
       visit(dest);
       match op {
+        Op::Python(op) => match &mut **op {
+          PythonOp::Imported(_) => (),
+          PythonOp::Attribute(r, _) | PythonOp::Convert(_, r) | PythonOp::Repr(r) => visit(r),
+          PythonOp::Index(base, index) => {
+            visit(base);
+            visit(index);
+          }
+          PythonOp::Call { function, args, .. } => {
+            visit(function);
+            args.iter_mut().for_each(visit);
+          }
+        },
         Op::Unit | Op::Int(_) | Op::Bool(_) | Op::Str(_) | Op::Scalar(_) => (),
         Op::Sorted {
           items,

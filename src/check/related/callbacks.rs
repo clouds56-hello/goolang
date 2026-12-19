@@ -61,6 +61,7 @@ impl Preview<'_, '_, '_> {
           Selection::Field(_, ty) | Selection::Sequence(_, ty) | Selection::Numeric(_, ty) => {
             Some(ty)
           }
+          Selection::PythonAttribute => Some(Ty::PyObject),
           Selection::Method(targets) => {
             self.reference_value(name, targets, calls::Reference::BoundMethod, inputs)
           }

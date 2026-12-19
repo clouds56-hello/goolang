@@ -629,6 +629,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 
   fn indexed(ty: Ty) -> Option<Ty> {
     match ty {
+      Ty::PyObject => Some(Ty::PyObject),
       Ty::Dict(_, elem) => Some(*elem),
       _ => ty.sequence_element().cloned(),
     }
@@ -643,6 +644,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     }
     if let Some(field) = self.builder.spreads.get(&name.value) {
       return Some(field.value.ty.clone());
+    }
+    if self.builder.env.scopes.python_name(name).is_some() {
+      return Some(Ty::PyObject);
     }
     Some(self.builder.env.constant(name)?.kind().into())
   }
@@ -1009,6 +1013,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       .or_else(|| args.split_first());
     let env = self.builder.env;
     let local = locals.and_then(|scope| self.variable(name, scope));
+    if env.scopes.python_imports.is_some()
+      && types.is_empty()
+      && (local == Some(Ty::PyObject)
+        || prefix.is_some_and(|base| self.expr(base, locals) == Some(Ty::PyObject)))
+    {
+      return Some(Ty::PyObject);
+    }
     let declared = env.overloads(name).is_some();
     let field = prefix.is_some()
       && local.is_none()

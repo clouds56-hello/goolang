@@ -33,16 +33,7 @@ impl Scopes {
         continue;
       }
       let unit = self.files[path.span.file].unit;
-      if self
-        .dependencies
-        .get(unit)
-        .is_some_and(|deps| deps.contains_key("std"))
-        || self.modules[unit].contains_key("std")
-        || self.modules[unit]
-          .range("std::".to_owned()..)
-          .next()
-          .is_some_and(|(k, _)| k.starts_with("std::"))
-      {
+      if self.has_namespace(unit, "std") {
         continue;
       }
       self.dependencies.resize_with(index, BTreeMap::new);

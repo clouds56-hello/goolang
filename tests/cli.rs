@@ -1041,3 +1041,6 @@ fn library_host_samples_receive_only_binary_artifacts() {
     assert_eq!(output.stdout, b"gcd 6\n2 is prime\n97 is prime\n");
   }
 }
+
+#[path = "cli/python_imports.rs"]
+mod python_imports;

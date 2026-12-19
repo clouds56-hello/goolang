@@ -102,6 +102,8 @@ impl Builder<'_, '_> {
 
   pub(super) fn render_value(&mut self, v: Value, nested: bool, span: Span) -> Result<Value> {
     Ok(match &v.ty {
+      Ty::PyObject if nested => self.value(Ty::Str, Op::Python(Box::new(PythonOp::Repr(v.reg)))),
+      Ty::PyObject => self.python_convert(goo_runtime::Kind::Str, v.reg),
       Ty::Str if nested => self.primitive(Operation::Repr, v, None, span)?,
       Ty::Str => v,
       Ty::I32 => self.value(Ty::Str, Op::IntToStr(v.reg)),

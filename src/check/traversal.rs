@@ -284,6 +284,10 @@ impl Builder<'_, '_> {
       }
       Input::Value(value) => value,
     };
+    if value.ty == Ty::PyObject {
+      let index = self.python_argument(index)?;
+      return Ok(self.python_value(PythonOp::Index(value.reg, index)));
+    }
     if let Ty::Dict(key, _) = &value.ty {
       let key = self.expr(index, Some(key))?;
       return self.lookup(value, key, ReadMode::Required, span);

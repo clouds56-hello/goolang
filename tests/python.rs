@@ -3488,3 +3488,90 @@ assert [m.apply(f, 2) for f in steps] == [10, 7, 18]
 "#,
   );
 }
+
+#[test]
+fn python_objects_keep_identity_attributes_and_call_order() {
+  check_import(
+    r#"
+    use python::PyObject as Object;
+    use python::math::{sqrt as root, pi};
+    use python::builtins as py;
+    use python::collections::Counter;
+
+    pub fn identity(obj: Object) -> Object { obj }
+    pub fn last(obj: Object) -> Object { obj[-1] }
+    pub fn same(obj: Object) -> Object {
+      let alias = identity(obj);
+      alias.append(42);
+      alias
+    }
+    pub fn apply(obj: Object) -> Object {
+      obj.make(obj.mark("first"), y: obj.mark("second"), x: obj.mark("third"))
+    }
+    pub fn saved(obj: Object) -> Object {
+      let method = obj.mark;
+      method("saved")
+    }
+    pub fn factory(f: Object) -> Object { f()(order: 3) }
+    pub fn count(obj: Object) -> int {
+      let counts = Counter(obj);
+      counts.update(["red"]);
+      int(counts["red"])
+    }
+    pub fn sum_tensor(obj: Object) -> Object { obj.sum(dim: 1) }
+    pub fn update(obj: Object) -> Object { obj.get("absent", true) }
+    pub fn wrapped(obj: Object) -> i32 { i32(obj) }
+    pub fn converted(obj: Object) -> (int, str, bool, complex) {
+      (int(obj), str(obj), bool(obj), complex(obj))
+    }
+    pub fn constants() -> (float, float) { (float(root(9)), float(pi)) }
+    pub fn load() -> Object { py::dict(x: 1, y: [2, 3]) }
+    pub fn failure() -> Object { root(-1.0) }
+    pub fn capture(obj: Object) -> [Object] { [1, 2].map(n => obj(n)) }
+    pub fn repr(x: i32) -> i32 { x }
+    pub fn show(obj: Object) -> str { str([obj]) }
+    "#,
+    r#"
+import math
+events = []
+
+class Trace:
+  @property
+  def make(self):
+    events.append("lookup")
+    return lambda arg, **kwargs: (arg, list(kwargs.items()))
+
+  def mark(self, name):
+    events.append(name)
+    return name
+
+  def sum(self, dim):
+    return self, dim
+
+obj = Trace()
+data = [obj]
+assert m.identity(obj) is obj
+assert m.last(data) is obj
+assert m.same(data) is data and data[-1] == 42
+assert m.apply(obj) == ("first", [("y", "second"), ("x", "third")])
+assert events == ["lookup", "first", "second", "third"]
+assert m.saved(obj) == "saved" and events[-1] == "saved"
+assert m.factory(lambda: dict) == {"order": 3}
+assert m.count(["red", "red", "blue"]) == 3
+assert m.sum_tensor(obj) == (obj, 1)
+assert m.update({}) is True
+assert m.wrapped(4294967297) == 1
+assert m.converted(42) == (42, "42", True, 42 + 0j)
+assert m.constants() == (3.0, math.pi)
+assert m.load() == {"x": 1, "y": [2, 3]}
+assert m.capture(lambda x: obj) == [obj, obj]
+assert m.show("x") == "['x']"
+try:
+  m.failure()
+except ValueError:
+  pass
+else:
+  raise AssertionError("lost the original Python exception")
+"#,
+  );
+}

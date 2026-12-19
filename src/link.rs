@@ -88,6 +88,7 @@ pub(crate) fn link(mut program: Program, env: &Environment<'_>) -> Program {
   }
   let mut linked = Program {
     functions,
+    python_imports: program.python_imports,
     entry: program.entry.map(|id| ids[id]),
     constants: program.constants,
   };

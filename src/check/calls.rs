@@ -244,6 +244,14 @@ impl Builder<'_, '_> {
           .map(Input::Value);
       }
     };
+    // Read a qualified Python attribute before its arguments. A qualified
+    // call never selects a method on its first argument.
+    if prefix.is_none() && matches!(self.env.scopes.python_name(name), Some((_, Some(_)))) {
+      let function = self.read(name)?;
+      return self
+        .python_call(function, None, args, labels, types, name.span)
+        .map(Input::Value);
+    }
     let mut call = Call {
       name,
       prefix,
@@ -312,9 +320,13 @@ impl Builder<'_, '_> {
       if labels.is_empty() {
         return self.variant(path, member, args, expected, span);
       }
+      check_value_args(callee.span, types, labels)?;
+    }
+    let f = self.expr(callee, None)?;
+    if f.ty == Ty::PyObject {
+      return self.python_call(f, None, args, labels, types, callee.span);
     }
     check_value_args(callee.span, types, labels)?;
-    let f = self.expr(callee, None)?;
     self.invoke(f, callee.span, None, args, span)
   }
 

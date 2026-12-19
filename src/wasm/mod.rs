@@ -326,7 +326,18 @@ impl ModuleBuilder {
   }
 }
 
+pub fn check_target(program: &Program) -> Result<(), String> {
+  if let Some(imports) = &program.python_imports {
+    let reason = imports.first().map_or("PyObject", String::as_str);
+    return Err(format!(
+      "WebAssembly cannot load Python import `{reason}`. Use --target python or move the Python integration to a separate package."
+    ));
+  }
+  Ok(())
+}
+
 pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
+  check_target(program)?;
   for function in &program.functions {
     if function.public && function.params.len() > DIRECT_ARGS {
       return Err(format!(
