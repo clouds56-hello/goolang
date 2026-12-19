@@ -192,3 +192,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0171](0171-training-state.md) | Restartable training | Implemented |
 | [0172](0172-held-out-evaluation.md) | Held-out evaluation | Implemented |
 | [0173](0173-ordered-shards.md) | Ordered dataset shards | Proposed |
+| [0174](0174-packed-token-ids.md) | Packed token IDs and configurable vocabularies | Proposed |
