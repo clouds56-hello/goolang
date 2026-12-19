@@ -59,7 +59,7 @@ Use `goo build -t ptx` for a device program containing the package's public [num
 
 ## Call a library
 
-Supply every parameter in declaration order from the host. [Named arguments and default values](language.md#named-arguments) are resolved by the compiler at direct Goolang calls. To expose a shorter signature, export a wrapper that omits the desired arguments.
+Supply every parameter from the host. WebAssembly and C use declaration order. Python callers can use [positional and keyword arguments](python.md#call-a-goo-function-by-name) for ordinary functions. [Defaults](language.md#named-arguments) apply to direct Goo calls. To expose a shorter signature, export a wrapper that omits the desired arguments.
 
 A unique public name keeps its source spelling. If two [file modules](language.md#packages-and-names) both export `score`, use the qualified names. For example, access `east::score` as `exports["east::score"]` in a Wasm host or `getattr(module, "east::score")` in Python. The same rule applies to public constants.
 
@@ -109,7 +109,7 @@ The `.pyc` file contains a [PEP 552](https://peps.python.org/pep-0552/) unchecke
 
 Text casing follows [RFC 0032](../rfcs/0032-case-conversion.md). On CPython 3.12 and 3.13, lowercasing a string containing capital sigma (`Σ`) loads the standard library `re` module for the Unicode context rule. No third-party Python package is required.
 
-Executing the file with a matching interpreter calls `main` once. Importing it only initializes the module. Call public functions positionally. The generated wrappers check the exact Python types of scalar arguments, so a boolean supplied to an `i32` parameter fails. Only `i32` parameters wrap host integers to 32 bits. `int` preserves the complete value. `float` and `complex` parameters require the matching Python type. `None` parameters accept only the singleton. Both `None` and unit map to Python `None` at the boundary. Use well-formed Unicode strings and the declared layouts for aggregate arguments. Calls may raise Python exceptions for failed assertions, bounds errors and arithmetic traps. Tracebacks currently identify the function in `<goolang>`. Use `goo check` for source-level compiler diagnostics.
+Executing the file with a matching interpreter calls `main` once. Importing it only initializes the module. Call ordinary functions by position or by their declared parameter names. The generated wrappers check the exact Python types of scalar arguments, so a boolean supplied to an `i32` parameter fails. Only `i32` parameters wrap host integers to 32 bits. `int` preserves the complete value. `float` and `complex` parameters require the matching Python type. `None` parameters accept only the singleton. Both `None` and unit map to Python `None` at the boundary. Use well-formed Unicode strings and the declared layouts for aggregate arguments. Calls may raise Python exceptions for failed assertions, bounds errors and arithmetic traps. Tracebacks currently identify the function in `<goolang>`. Use `goo check` for source-level compiler diagnostics.
 
 A “bad magic number” error usually means the bytecode and interpreter versions differ. Rebuild with the matching `--python-version`. Changing a file's extension cannot change its format.
 

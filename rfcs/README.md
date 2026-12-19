@@ -201,7 +201,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0180](0180-transformer-dimensions.md) | Configurable transformer dimensions | Implemented |
 | [0181](0181-training-windows.md) | Training context and batch size | Implemented |
 | [0182](0182-gradient-accumulation.md) | Gradient accumulation within a training batch | Implemented |
-| [0183](0183-python-keyword-arguments.md) | Python keyword arguments for Goo exports | Proposed |
+| [0183](0183-python-keyword-arguments.md) | Python keyword arguments for Goo exports | Implemented |
 | [0184](0184-python-default-arguments.md) | Opt-in Goo defaults for Python calls | Proposed |
 | [0185](0185-learning-rate-schedules.md) | Learning rates for restartable training | Proposed |
 | [0186](0186-token-generation.md) | Generate tokens from a trained model | Proposed |

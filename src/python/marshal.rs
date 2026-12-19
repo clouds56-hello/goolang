@@ -28,6 +28,7 @@ pub(super) struct Code {
   pub module: bool,
   pub arguments: u32,
   pub positional_only: u32,
+  pub parameter_names: Vec<String>,
   pub locals: u32,
   pub stack: u32,
   pub bytecode: Vec<u8>,
@@ -127,7 +128,11 @@ impl Writer {
     }
     self.header(b'(', code.locals as usize)?;
     for i in 0..code.locals {
-      self.text(&format!("v{i}"))?;
+      if let Some(name) = code.parameter_names.get(i as usize) {
+        self.text(name)?;
+      } else {
+        self.text(&format!("v{i}"))?;
+      }
     }
     self.header(b's', code.locals as usize)?;
     self.0.resize(self.0.len() + code.locals as usize, 0x20); // CO_FAST_LOCAL

@@ -123,16 +123,10 @@ fn valid_distribution(name: &str) -> bool {
 }
 
 fn import_name(name: &str) -> Result<String, String> {
-  const KEYWORDS: &[&str] = &[
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
-    "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
-    "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
-    "with", "yield",
-  ];
   if !valid_distribution(name)
     || !name.as_bytes()[0].is_ascii_alphabetic()
     || name.contains('.')
-    || KEYWORDS.contains(&name)
+    || goolang::python::is_keyword(name)
   {
     return Err(format!(
       "invalid wheel name {name:?}. Use --name with an ASCII letter first, a letter or digit last, and only letters, digits, hyphens or underscores. Avoid Python keywords."

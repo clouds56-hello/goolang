@@ -159,6 +159,7 @@ fn dispatch(program: &mut Program, members: &[usize]) {
     public: false,
     kernel: false,
     kernel_options: Default::default(),
+    parameter_labels: vec![],
     params,
     result,
     locals: scratch + count,

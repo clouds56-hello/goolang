@@ -80,12 +80,14 @@ requires = ["missing-goo-wheel-fixture>=1.0"]
   client = folder / "client.py"
   client.write_text("""
 import goo_numbers as lib
+import inspect
 import numbers
 from importlib.metadata import version
 from pathlib import Path
 import sys
 
-assert lib.gcd(54, 24) == 6
+assert str(inspect.signature(lib.gcd)) == "(a, b)"
+assert lib.gcd(54, 24) == lib.gcd(b=24, a=54) == lib.gcd(54, b=24) == 6
 assert lib.describe(97) == "97 is prime"
 assert lib.SMALLEST_PRIME == 2
 assert isinstance(lib.gcd(-7, 0), numbers.Integral)
@@ -159,6 +161,13 @@ import train_ops
 for module in [byte_lm, train_ops]:
   assert requires(module.__name__) == ["torch"]
   assert Path(module.__file__).is_relative_to(sys.prefix)
+model = byte_lm.create_transformer(options={"context": 5}, device="cpu")
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
+rows = byte_lm.token_windows(b"abcdefghi", device="cpu", context=5, vocab_size=256, format="u8")
+byte_lm.set_micro_batch_size(rows=3, model=model)
+loss = byte_lm.train_step(model, targets=rows[:, 1:], inputs=rows[:, :-1], optimizer=optimizer)
+assert loss.isfinite() and not loss.requires_grad
+assert all(s["step"].item() == 1 for s in optimizer.state.values())
 print(byte_lm.__file__)
 """, cwd=folder).strip()
     assert Path(path).suffix == (".pyc" if target == "python" else ".so")

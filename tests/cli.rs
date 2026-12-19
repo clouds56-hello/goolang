@@ -26,6 +26,8 @@ mod process;
 mod protocols;
 #[path = "cli/public_overloads.rs"]
 mod public_overloads;
+#[path = "cli/python_keywords.rs"]
+mod python_keywords;
 #[path = "cli/random.rs"]
 mod random;
 #[path = "cli/shards.rs"]

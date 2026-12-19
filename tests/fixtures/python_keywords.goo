@@ -1,0 +1,36 @@
+use python::PyObject;
+
+pub fn coordinates(left: i32, right: int, name: str) -> (i32, int, str) {
+  (left, right, name)
+}
+
+pub fn identity(obj: PyObject) -> PyObject { obj }
+
+pub fn invoke(visit: PyObject, item: PyObject) -> PyObject {
+  visit(item)
+}
+
+pub fn lookup(names: [str], position: i32) -> str { names[position] }
+
+pub fn outer(pair @ (x, y): (i32, i32), shift: i32) -> i32 {
+  x - y + shift
+}
+
+pub fn partial(x: i32, _: i32, (a, b): (i32, i32), _arg1: i32, z: i32) -> i32 {
+  x + a + b + _arg1 + z
+}
+
+pub fn reserved(class: i32, module: i32) -> i32 { class - module }
+pub fn unicode(城市: str, café: str) -> str { 城市 + café }
+pub fn same(module: int, v0: int) -> int { module - v0 }
+pub fn positional(_: i32) -> i32 { 1 }
+pub fn empty() -> i32 { hidden() }
+fn hidden() -> i32 { 42 }
+pub fn output(out: PyObject) -> PyObject { out }
+
+pub fn callback() -> PyObject {
+  PyObject::callback((left: i32, right: i32) => left - right)
+}
+
+#[kernel]
+pub fn double(value: float) -> float { value * 2.0 }

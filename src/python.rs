@@ -4,6 +4,9 @@
 mod assembler;
 mod emit;
 mod marshal;
+mod parameters;
+pub(crate) use parameters::Parameters;
+pub use parameters::is_keyword;
 mod version;
 pub use version::Version;
 
@@ -210,6 +213,9 @@ fn emit_module(
 fn wrapper(function: &Function, internal: &str, version: Version) -> Result<Code> {
   let count = function.params.len() as u32;
   let mut f = Builder::new(version, &function.name, count, count, false);
+  let params = Parameters::new(function);
+  f.code.positional_only = params.positional_only as u32;
+  f.code.parameter_names = params.names;
   for (i, ty) in function.params.iter().enumerate() {
     let expected = match ty {
       Ty::I32 | Ty::Int => "$int",
@@ -274,6 +280,7 @@ impl Builder {
         module,
         arguments,
         positional_only: 0,
+        parameter_names: vec![],
         locals,
         stack: 0,
         bytecode: vec![],

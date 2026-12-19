@@ -84,6 +84,7 @@ impl Builder<'_, '_> {
       public: false,
       kernel: false,
       kernel_options: Default::default(),
+      parameter_labels: vec![],
       params: vec![Ty::PyObject; params.len()],
       result: (**result).clone(),
       locals: body.next,

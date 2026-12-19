@@ -177,17 +177,44 @@ pub(super) fn generate(
       .unwrap();
     }
     writeln!(out, "  return {result}(f{id}(0, values));\n}}").unwrap();
-    let (cast, flags) = if f.kernel {
+    let params = crate::python::Parameters::new(f);
+    let named = params.names.len() > params.positional_only;
+    if f.kernel {
       writeln!(
         out,
         "static PyObject *out_{id}(PyObject *module, PyObject *pair) {{
   return tensor_call(PyTuple_GET_ITEM(pair, 0), kernels_{id}, PyTuple_GET_ITEM(pair, 1));
-}}
-static PyObject *wrap_{id}(PyObject *module, PyObject *args, PyObject *kwargs) {{
-  if (kwargs && PyDict_GET_SIZE(kwargs)) return kernel_out(module, args, kwargs, {}, kernels_{id}, out_{id});",
-        args.len()
+}}"
       )
       .unwrap();
+    }
+    let (cast, flags) = if f.kernel || named {
+      writeln!(
+        out,
+        "static PyObject *wrap_{id}(PyObject *module, PyObject *args, PyObject *kwargs) {{"
+      )
+      .unwrap();
+      if f.kernel {
+        writeln!(out, "  if (kwargs && PyDict_GET_SIZE(kwargs)) return kernel_out(module, args, kwargs, {}, kernels_{id}, out_{id});", args.len()).unwrap();
+      } else {
+        let mut labels: Vec<_> = params
+          .names
+          .iter()
+          .enumerate()
+          .skip(params.positional_only)
+          .collect();
+        labels.sort_unstable_by_key(|&(_, label)| label);
+        writeln!(out, "  static const Keyword labels[] = {{").unwrap();
+        for (slot, label) in labels {
+          writeln!(out, "    {{ {}, {slot} }},", escape(label.as_bytes())).unwrap();
+        }
+        writeln!(
+          out,
+          "  }};
+  if (kwargs && PyDict_GET_SIZE(kwargs)) return keyword_call(module, args, kwargs, call_{id}, {}, {}, {}, labels);",
+          escape(f.name.as_bytes()), args.len(), params.positional_only,
+        ).unwrap();
+      }
       (
         "(PyCFunction)(void (*)(void))",
         "METH_VARARGS | METH_KEYWORDS",
@@ -201,9 +228,15 @@ static PyObject *wrap_{id}(PyObject *module, PyObject *args, PyObject *kwargs) {
       ("", "METH_VARARGS")
     };
     writeln!(out, "  return guard(module, args, call_{id});\n}}").unwrap();
+    let doc = if f.kernel {
+      None
+    } else {
+      params.text_signature(&f.name)
+    }
+    .map_or_else(|| "NULL".to_owned(), |s| escape(s.as_bytes()));
     writeln!(
       methods,
-      "  {{ {}, {cast}wrap_{id}, {flags}, NULL }},",
+      "  {{ {}, {cast}wrap_{id}, {flags}, {doc} }},",
       escape(f.name.as_bytes())
     )
     .unwrap();

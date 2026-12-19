@@ -362,6 +362,43 @@ fresh bytecode. Check `module.__file__` to see which artifact Python
 loaded. The [validation example](../workloads/byte_lm/README.md#evaluate-held-out-text)
 shows how to select a bytecode build explicitly.
 
+## Call a Goo function by name
+
+Python callers can keep using the parameter names of an existing
+function when moving its implementation into Goo. Build the
+[numbers library](../examples/numbers/src/lib.goo) as
+`goo_numbers.pyc` or `goo_numbers.so` and import it from the build
+directory. Both targets accept the same calls.
+
+```python
+from inspect import signature
+import goo_numbers
+
+assert str(signature(goo_numbers.gcd)) == "(a, b)"
+assert goo_numbers.gcd(b=24, a=54) == 6
+assert goo_numbers.gcd(54, b=24) == 6
+assert goo_numbers.gcd(54, 24) == 6
+```
+
+Python uses `=` for keywords. Use the labels declared in Goo.
+`goo_numbers.gcd(54, a=24)` repeats `a` and raises `TypeError`.
+Supply each argument once, including parameters with a Goo default.
+When changing a public parameter name, check Python clients as well
+as [named calls in Goo](language.md#named-arguments).
+
+The outer name in `pair @ (x, y)` accepts `pair=`. Pass a value
+positionally for `_` and for an unnamed pattern, along with every
+parameter before it. For example, call
+`fn shift(x: i32, _: i32, amount: i32)` as `shift(1, 0, amount=4)`.
+`inspect.signature` shows a `/` after this positional prefix.
+
+Use `**{"class": 3}` for a parameter that is a reserved Python word.
+Use exact spelling for Unicode labels. For consistent introspection
+on both targets, choose ASCII names that are valid Python identifiers.
+[Callbacks](#pass-a-goo-callback-to-python) and
+[kernel inputs](kernels.md#call-a-kernel-from-python) stay positional.
+See [RFC 0183](../rfcs/0183-python-keyword-arguments.md).
+
 ## Install a compiled module
 
 Use `goo wheel` to move a module into an existing Python environment.
@@ -486,7 +523,7 @@ The loading interpreter must match the build's CPython ABI. The
 extension uses [multi-phase initialization](https://docs.python.org/3/c-api/extension-modules.html)
 and keeps separate imports for each module instance. Loading executes
 imports and initializes public constants. It leaves `main` untouched.
-Public functions accept positional arguments in declaration order.
+Ordinary exports accept [positional and keyword arguments](#call-a-goo-function-by-name).
 Functions marked `#[kernel]` can additionally accept [contiguous
 PyTorch tensors](kernels.md#call-a-kernel-from-python). Pass `out=`
 to reuse a [writable tensor](kernels.md#reuse-a-pytorch-tensor) or

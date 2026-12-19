@@ -121,11 +121,11 @@ suffers. The default still runs one forward per batch.
 
 ### 8. Preserve Python call sites
 
-Next, use the declared argument names when a Python caller imports
-a compiled function. Verify mixed positional and keyword calls,
-introspection and error behavior on both Python targets. Keep one
-client for local builds and installed wheels. Then address optional
-arguments that need a fresh Goo default value on each call.
+A Python client can [use Goo parameter names](python.md#call-a-goo-function-by-name)
+with local builds and installed wheels. The [same tests](../tests/fixtures/python_keywords.py)
+check mixed positional and keyword calls, introspection and errors on
+both Python targets. Next, let a package opt into evaluating fresh
+Goo defaults when a Python caller omits arguments.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

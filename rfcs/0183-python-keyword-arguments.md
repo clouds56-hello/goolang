@@ -1,6 +1,6 @@
 # RFC 0183 · Python keyword arguments for Goo exports
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Named arguments](0043-named-arguments.md), [default parameters](0044-default-parameters.md), [parameter patterns](0132-parameter-patterns.md), [Python callbacks](0167-python-callbacks.md), [wheels](0176-python-wheels.md)
 
@@ -108,4 +108,17 @@ be designed separately.
 
 ## Decision and evidence
 
-Proposed to preserve Python call sites when replacing one function.
+Implemented shared [parameter labels](../src/python/parameters.rs)
+for CPython bytecode and [native extension calls](../src/native/extension.c).
+Plain positional calls avoid the native keyword lookup. Binding
+checks happen before host conversions. Releasing a partially bound
+tuple before reporting a bad keyword lets a string subclass call
+back into the same module safely.
+
+[Python clients](../tests/fixtures/python_keywords.py) and
+[order checks](../tests/cli/python_keywords.rs) exercise all three
+CPython versions, both build targets, signatures, patterns, Unicode,
+reserved words, 300 inputs, reentry, error cleanup, kernel calls and
+retained callbacks. [Installed clients](../tests/wheel_install.py)
+use the same names through both trainer wheels. See the
+[migration guide](../docs/python.md#call-a-goo-function-by-name).

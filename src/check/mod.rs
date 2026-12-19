@@ -102,6 +102,13 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       kernel: sig.kernel.is_some(),
       kernel_options: sig.kernel.unwrap_or_default(),
       params: sig.params.clone(),
+      parameter_labels: if sig.public && sig.kernel.is_none() {
+        (0..sig.params.len())
+          .map(|i| sig.label(i).map(|name| name.value.clone()))
+          .collect()
+      } else {
+        vec![]
+      },
       result: sig.result.clone(),
       locals: b.next,
       body: b.code,

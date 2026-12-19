@@ -127,7 +127,7 @@ On a Ryzen 9 5900X with PyTorch 2.15.0, the native and Python bytecode
 trainers produced identical values for all 861,184 parameters. The
 fixed probe loss went from 5.7395 to 3.0063. Validation loss over 4,868
 held-out byte predictions was 3.5160 at step 16 and 3.3365 at step 32.
-Those values depend on the specific revisions of the two documents.
+To reproduce these values, use both documents from commit `f97736c`.
 Use a representative corpus and tokenizer for your own measurements.
 
 The [model](src/model.goo) applies the same causal mask in every
@@ -265,8 +265,8 @@ import byte_lm
 model = byte_lm.create_model("cpu")
 optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
 rows = byte_lm.byte_sequences(bytes(range(26)), "cpu")
-byte_lm.set_micro_batch_size(model, 4)
-loss = byte_lm.train_step(model, optimizer, rows[:, :-1], rows[:, 1:])
+byte_lm.set_micro_batch_size(model, rows=4)
+loss = byte_lm.train_step(model, optimizer, inputs=rows[:, :-1], targets=rows[:, 1:])
 assert loss.ndim == 0 and not loss.requires_grad
 assert all(state["step"].item() == 1 for state in optimizer.state.values())
 byte_lm.set_micro_batch_size(model, 0)

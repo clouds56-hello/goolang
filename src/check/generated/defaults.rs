@@ -29,6 +29,7 @@ impl Generated {
             public: false,
             kernel: false,
             kernel_options: Default::default(),
+            parameter_labels: vec![],
             params: inputs.iter().map(|&i| sig.params[i].clone()).collect(),
             result: sig.params[slot].clone(),
             locals: 0,

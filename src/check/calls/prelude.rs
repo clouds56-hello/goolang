@@ -168,6 +168,7 @@ impl Builder<'_, '_> {
       public: false,
       kernel: false,
       kernel_options: Default::default(),
+      parameter_labels: vec![],
       params: inputs.iter().copied().cloned().collect(),
       result: value.ty,
       locals: body.next,
