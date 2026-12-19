@@ -20,6 +20,10 @@ panic = "abort"
 codegen-units = 1
 strip = "symbols"
 
+[profile.native-runtime]
+inherits = "runtime"
+opt-level = 3
+
 [profile.dev]
 debug = 1
 

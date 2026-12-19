@@ -52,10 +52,8 @@ impl Input {
   // interval, even when the first or last word contains extra data.
   pub(super) fn read<'a>(&self, range: Range<usize>, buf: &'a mut Vec<u8>) -> &'a [u8] {
     let skip = range.start % 4;
-    buf.clear();
-    for pos in (range.start - skip..range.end).step_by(4) {
-      buf.extend(load(self.data + pos as u32).to_le_bytes());
-    }
+    let address = self.data + (range.start - skip) as u32;
+    super::super::copy_words(address, skip + range.len(), buf);
     &buf[skip..skip + range.len()]
   }
 

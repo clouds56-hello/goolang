@@ -86,9 +86,16 @@ impl Input {
     }
     // Leave masking out of the inner loop for complete words.
     let mut n = partial(range.start..start) + partial(end..range.end);
+    #[cfg(target_arch = "wasm32")]
     for pos in (start..end).step_by(4) {
       n += mark(load(self.data + pos as u32)).count_ones();
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::heap::native::with_words(self.data + start as u32, (end - start) / 4, |words| {
+      for &word in words {
+        n += mark(word).count_ones();
+      }
+    });
     n
   }
 

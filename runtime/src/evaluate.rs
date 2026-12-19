@@ -33,12 +33,29 @@ fn byte_len(ptr: u32) -> Option<usize> {
   (n <= MAX_BYTES + 1).then_some(n)
 }
 
+// Read aligned words, including the last one when only part is needed.
+fn copy_words(address: u32, len: usize, data: &mut Vec<u8>) {
+  data.clear();
+  if len == 0 {
+    return;
+  }
+  #[cfg(target_arch = "wasm32")]
+  for i in (0..len).step_by(4) {
+    data.extend(goo_read_word(address + i as u32).to_le_bytes());
+  }
+  #[cfg(not(target_arch = "wasm32"))]
+  heap::native::with_words(address, len.div_ceil(4), |words| {
+    data.resize(words.len() * 4, 0);
+    for (chunk, word) in data.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+      *chunk = word.to_le_bytes();
+    }
+  });
+}
+
 fn bytes(ptr: u32) -> Option<Vec<u8>> {
   let n = byte_len(ptr)?;
   let mut data = Vec::with_capacity(n.next_multiple_of(4));
-  for i in (0..n).step_by(4) {
-    data.extend(goo_read_word(ptr + 4 + i as u32).to_le_bytes());
-  }
+  copy_words(ptr + 4, n, &mut data);
   data.truncate(n);
   Some(data)
 }

@@ -28,7 +28,15 @@ GOO_TEST_NATIVE=1 cargo test --locked --test conformance
 bun run scripts/reproduce.ts --native
 ```
 
-Building the compiler also builds the [managed runtime](../runtime/src/heap.rs) for `wasm32-unknown-unknown`. The [build script](../build.rs) embeds three variants into `goo`. Packages that only use the collector get the smallest variant. The next adds scalar and collection operations. Reachable dynamic Unicode conversions and character tests that need property data select the version with Unicode tables. The [Wasm linker](../src/wasm/managed.rs) merges runtime and application sections, adjusts call indices for the optional WASI import and shares the indirect call table. Users building the two portable formats need only the compiler.
+Building the compiler also builds the [managed runtime](../runtime/src/heap.rs) for `wasm32-unknown-unknown`. The [build script](../build.rs) embeds three variants into `goo`. Packages that only use the collector get the smallest variant. The next adds scalar and collection operations. Reachable dynamic Unicode conversions and character tests that need property data select the version with Unicode tables. The [Wasm linker](../src/wasm/managed.rs) merges runtime and application sections, adjusts call indices for optional WASI and Goo host imports and shares the indirect call table. Users building the two portable formats need only the compiler.
+
+The three Wasm variants use the size-optimized `runtime` profile.
+The native static archive uses the `native-runtime` profile at optimization
+level 3. Its [logical address map](../runtime/src/heap/native.rs) resolves
+an aligned word range within one managed allocation for each block of a
+scan. The evaluator masks unaligned ends and counts the full words inside
+the selected range. No pointer is retained after the callback finishes.
+See the [corpus benchmark](native.md#measure-a-corpus-scan).
 
 The [Wasm collector](../runtime/src/heap.rs) scans root frames and host buffers in place. It marks an object the first time a word points to its base address. Only marked objects with fields need a place on the work list. Repeated references and cycles add no more entries for an object. The allocation map stays intact until tracing finishes, so the collector can follow references without copying the objects' contents.
 

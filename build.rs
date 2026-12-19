@@ -65,13 +65,20 @@ fn main() {
     ));
   }
   for (file, features, target, kind, artifact) in builds {
+    // Keep the portable modules small. Optimize the native static archive
+    // for throughput so LLVM can vectorize bounded scans of input data.
+    let profile = if target == wasm {
+      "runtime"
+    } else {
+      "native-runtime"
+    };
     let status = Command::new(&cargo)
       .args([
         "rustc",
         "--locked",
         "--offline",
         "--profile",
-        "runtime",
+        profile,
         "--package",
         "goo-runtime",
         "--lib",
@@ -93,7 +100,7 @@ fn main() {
       If the target is missing, run `rustup target add {target}`."
     );
     std::fs::copy(
-      output.join(target).join("runtime").join(artifact),
+      output.join(target).join(profile).join(artifact),
       output.join(file),
     )
     .expect("failed to embed the Goolang runtime");

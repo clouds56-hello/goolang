@@ -157,24 +157,29 @@ impl Heap {
   }
 }
 
-pub(crate) fn goo_read_word(address: u32) -> u32 {
+// An aligned span in a single allocation. Resolve its logical address
+// once. The slice cannot escape this borrow or survive a collection.
+pub(crate) fn with_words<R>(address: u32, count: usize, visit: impl FnOnce(&[u32]) -> R) -> R {
+  debug_assert_eq!(address % 4, 0);
   HEAP.with_borrow(|heap| {
     let (&base, block) = heap
       .objects
       .range(..=address)
       .next_back()
       .expect("invalid address");
-    let offset = (address - base) as usize;
-    let index = offset / 4;
-    let shift = (offset % 4) * 8;
-    let low = block.words[index];
-    // A text pattern may start between word boundaries. Load exactly
-    // its four bytes, including any that belong to the following word.
-    if shift == 0 {
-      low
-    } else {
-      (low >> shift) | (block.words[index + 1] << (32 - shift))
-    }
+    let start = (address - base) as usize / 4;
+    visit(&block.words[start..start + count])
+  })
+}
+
+pub(crate) fn goo_read_word(address: u32) -> u32 {
+  let shift = (address % 4) * 8;
+  if shift == 0 {
+    return with_words(address, 1, |words| words[0]);
+  }
+  // An unaligned text pattern may span exactly two adjacent words.
+  with_words(address & !3, 2, |words| {
+    (words[0] >> shift) | (words[1] << (32 - shift))
   })
 }
 
@@ -287,6 +292,74 @@ mod tests {
     let ptr = crate::heap::buffer(data);
     for (i, expected) in data.windows(4).enumerate() {
       assert_eq!(goo_read_word(ptr + 4 + i as u32).to_le_bytes(), expected);
+    }
+    goo_reset();
+  }
+
+  #[test]
+  fn native_scans_exclude_view_padding_and_span_block_edges() {
+    use crate::{Text, TextMethod, TextPattern, TextSource, evaluate::gc_eval};
+
+    goo_reset();
+    let existing = gc_pin(crate::heap::buffer(b"\r\n"));
+    let success = 1u64 << 32;
+    let mut scan = Text {
+      method: TextMethod::Count,
+      source: TextSource::View,
+      pattern: TextPattern::Sequence,
+    };
+    for start in 0..4 {
+      let size = 131079;
+      let mut bytes = vec![b'\n'; start + size + 3];
+      bytes[start..start + size].fill(0);
+      let at = start + 65535;
+      bytes[at..at + 4].copy_from_slice(b"\r\n\r\n");
+      let owner = gc_pin(crate::heap::buffer(&bytes));
+      let view = gc_pin(crate::heap::atomic(vec![size as u32, owner, start as u32]));
+      goo_collect();
+      scan.pattern = TextPattern::Sequence;
+      for (method, result) in [
+        (TextMethod::Count, 2),
+        (TextMethod::Find, 65535),
+        (TextMethod::RFind, 65537),
+      ] {
+        scan.method = method;
+        assert_eq!(
+          gc_eval(scan.encode(), view, existing, 0, i32::MAX),
+          success + result
+        );
+      }
+      scan.pattern = TextPattern::I32;
+      scan.method = TextMethod::Count;
+      for tail in 0..4 {
+        let end = (size - tail) as i32;
+        let count = |byte| gc_eval(scan.encode(), view, byte, 0, end);
+        assert_eq!(count(10), success + 2);
+        assert_eq!(count(0), success + end as u64 - 4);
+      }
+      goo_release(view);
+      goo_release(owner);
+    }
+    goo_release(existing);
+    goo_collect();
+    assert_eq!(goo_live(), 0);
+  }
+
+  #[test]
+  fn native_width_counts_scalars_after_partial_words() {
+    use crate::{Text, TextMethod, evaluate::gc_eval};
+
+    goo_reset();
+    let empty = gc_pin(crate::heap::buffer(b""));
+    let text = "a水🌕ß".repeat(14000);
+    let data = gc_pin(crate::heap::buffer(text.as_bytes()));
+    let code = Text::new(TextMethod::Count, true).encode();
+    for first in 0..8 {
+      for last in 0..8 {
+        let end = 56000 - last;
+        let count = gc_eval(code, data, empty, first, end);
+        assert_eq!(count, (1u64 << 32) + (end as u32 - first + 1) as u64);
+      }
     }
     goo_reset();
   }

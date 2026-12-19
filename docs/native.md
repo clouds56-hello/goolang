@@ -135,6 +135,27 @@ machine pointer is invalid.
 The [C fixture](../tests/fixtures/native_host.c) exercises the calling
 convention, host input buffers and result lifetimes.
 
+## Measure a corpus scan
+
+The [corpus scanner](../examples/corpus_stats.goo) counts normalized
+bytes, lines and training windows with a 64 KiB read buffer. Use the
+[benchmark](../scripts/benchmark_corpus.ts) to time the compiled scanner
+on a sparse file and on multilingual text with mixed line endings.
+
+```sh
+cargo build --locked --release
+bun run scripts/benchmark_corpus.ts
+GOO_COMPARE=/path/to/older/goo GOO_MIB=128 GOO_ROUNDS=5 bun run scripts/benchmark_corpus.ts
+```
+
+The default is three runs per input of about 64 MiB. `GOO_BIN` selects
+the compiler. `GOO_COMPARE` adds a second compiler with support for
+[file I/O](standard_library.md#files). The script alternates execution
+order and verifies the expected counts on every run. Timings include
+launch and output, with compilation and input preparation outside the
+timed interval. Throughput uses raw input bytes. Peak RSS comes from
+Bun's process resource usage and can include launcher overhead.
+
 ## Measure a numerical workload
 
 [Linear fitting](../workloads/linear_fit.goo) performs one million updates
