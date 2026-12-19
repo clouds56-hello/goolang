@@ -8,3 +8,4 @@
 - Keep the package as the compilation unit. Resolve top-level names independently of file and declaration order.
 - Follow [the RFC process](rfcs/README.md) for language and package design changes.
 - Track progress with Gantodo and use Conventional Commits.
+- Review your own work against the Gantodo acceptance criteria, run the relevant checks, and record the results. Mark the task done when the review passes. Keep unresolved work visible and identify self-reviews accurately.
