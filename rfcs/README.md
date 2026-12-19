@@ -165,3 +165,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0144](0144-python-extensions.md) | Importable native Python extensions | Implemented, extended by [0145](0145-numerical-kernels.md) |
 | [0145](0145-numerical-kernels.md) | Elementwise CPU and CUDA kernels | Implemented, extended by [0146](0146-kernel-gradients.md) |
 | [0146](0146-kernel-gradients.md) | Differentiable elementwise kernels | Implemented |
+| [0147](0147-kernel-sums.md) | Last-axis kernel sums | Proposed |
