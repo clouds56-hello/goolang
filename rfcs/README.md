@@ -193,3 +193,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0172](0172-held-out-evaluation.md) | Held-out evaluation | Implemented |
 | [0173](0173-ordered-shards.md) | Ordered dataset shards | Implemented |
 | [0174](0174-packed-token-ids.md) | Packed token IDs and configurable vocabularies | Proposed |
+| [0175](0175-token-loss-layout.md) | Contiguous rows for token loss | Proposed |
