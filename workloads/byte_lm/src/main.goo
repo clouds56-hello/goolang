@@ -8,8 +8,9 @@ use python::torch::optim;
 use python::PyObject;
 use model::{
   context_length, build_model, build_kernel_model,
-  set_loss_layout, probe_loss, train_adamw,
+  set_loss_layout, train_adamw,
 };
+use accumulation::{set_micro_batch_size, probe_loss};
 use dimensions::Dimensions;
 use corpus::{read_tokens, open_corpus, batch};
 use tokens::{token_width, rows_from_buffer, require_rows};
@@ -101,6 +102,7 @@ fn train(device: str, replay: bool, seed: int) {
   let dims = Dimensions::environment();
   let context = dims.context;
   let batch_size = i32(setting("GOO_BATCH_SIZE", int(BATCH_SIZE), 1, int(MAX_BATCH_SIZE)));
+  let rows = i32(setting("GOO_MICRO_BATCH_SIZE", int(batch_size), 1, int(batch_size)));
   let (group_size, rng) = if sampler == "shuffle" {
     let batches = setting("GOO_SHUFFLE_BATCHES", 16, 1, 256);
     (i32(batches) * batch_size, Option::Some(Random::new(seed)))
@@ -111,13 +113,14 @@ fn train(device: str, replay: bool, seed: int) {
   let source = training.documents();
   let width = token_width(training.format);
   let vocab_size = dims.vocab_size;
-  let held_out = validation(training, batch_size);
+  let held_out = validation(training, rows);
   let model = if variant == "kernel" {
     build_kernel_model(device, importlib::import_module("train_ops"), dims)
   } else {
     build_model(device, dims)
   };
   set_loss_layout(model, layout);
+  if rows < batch_size { set_micro_batch_size(model, int(rows)); }
   let optimizer = if method == "clipped_sgd" {
     importlib::import_module("train_ops")
   } else {

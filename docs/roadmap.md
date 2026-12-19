@@ -113,9 +113,19 @@ now vary independently. [Sampling tests](../tests/windows.py) check
 short final batches, overlapping rows, mixed shards, validation and
 restarts. A shuffled checkpoint keeps each token in its group once.
 
-Next, add gradient accumulation so a larger effective batch can fit a
-smaller device. Check updates against a full batch and measure the
-effect on peak memory and throughput.
+[Gradient accumulation](../workloads/byte_lm/README.md#accumulate-gradients-in-smaller-passes)
+can split one sampled batch into several forward and backward passes.
+[CPU measurements](../workloads/byte_lm/README.md#measure-microbatch-memory)
+show when a smaller limit reduces peak memory and when throughput
+suffers. The default still runs one forward per batch.
+
+### 8. Preserve Python call sites
+
+Next, use the declared argument names when a Python caller imports
+a compiled function. Verify mixed positional and keyword calls,
+introspection and error behavior on both Python targets. Keep one
+client for local builds and installed wheels. Then address optional
+arguments that need a fresh Goo default value on each call.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

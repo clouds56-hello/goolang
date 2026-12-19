@@ -1,0 +1,62 @@
+// One sampled batch, one optimizer update. Only row-wise work is split.
+use python::{PyObject, operator, torch};
+use python::builtins as py;
+use batches::{MAX_BATCH_SIZE, TokenBatch};
+use model::token_loss;
+
+pub fn set_micro_batch_size(model: PyObject, rows: int) {
+  assert(rows >= 0 && rows <= MAX_BATCH_SIZE);
+  py::setattr(model, "goo_micro_batch_size", rows);
+}
+
+fn micro_batch_size(model: PyObject) -> i32 {
+  i32(py::getattr(model, "goo_micro_batch_size", 0))
+}
+
+fn forward(
+  model: PyObject, inputs: PyObject, targets: PyObject, bf16: bool, total: bool,
+) -> PyObject {
+  if bf16 {
+    // Backward and optimizer updates run after leaving autocast.
+    with torch::autocast(inputs.device.type, dtype: torch::bfloat16) {
+      return token_loss(model, inputs, targets, total);
+    }
+  }
+  token_loss(model, inputs, targets, total)
+}
+
+fn batch_loss(
+  model: PyObject, inputs: PyObject, targets: PyObject, bf16: bool, backward: bool,
+) -> PyObject {
+  let limit = micro_batch_size(model);
+  if limit == 0 || int(inputs.size(0)) <= limit {
+    let loss = forward(model, inputs, targets, bf16, false);
+    if backward { loss.backward(); }
+    return loss.detach();
+  }
+
+  assert(bool(operator::eq(inputs.shape, targets.shape)));
+  let rows = i32(inputs.size(0));
+  // Cross entropy excludes ignored labels. Keep the denominator on
+  // device so even a piece with no valid targets contributes correctly.
+  let count = targets.ne(-100).sum();
+  let piece = (start: i32) => {
+    let size = min(limit, rows - start);
+    let x = inputs.narrow(0, start, size);
+    let y = targets.narrow(0, start, size);
+    let loss = forward(model, x, y, bf16, true).div(count);
+    if backward { loss.backward(); }
+    loss.detach()
+  };
+  let loss = piece(0);
+  for start in range(limit, rows, limit) { loss.add_(piece(start)); }
+  loss
+}
+
+fn probe_loss(model: PyObject, batch: TokenBatch) -> float {
+  let mut value = 0.0;
+  with torch::no_grad() {
+    value = float(batch_loss(model, batch.inputs.raw, batch.targets.raw, false, false).item());
+  }
+  value
+}

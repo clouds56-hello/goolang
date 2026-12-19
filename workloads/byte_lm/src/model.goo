@@ -3,7 +3,7 @@ use python::torch;
 use python::torch::nn;
 use python::torch::nn::functional;
 use python::{PyObject, operator};
-use batches::TokenBatch;
+use accumulation::batch_loss;
 use dimensions::Dimensions;
 
 const VOCAB: i32 = 256;
@@ -109,14 +109,24 @@ fn loss_layout(model: PyObject) -> str {
 }
 
 pub fn loss_for(model: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {
+  token_loss(model, inputs, targets, false)
+}
+
+fn token_loss(model: PyObject, inputs: PyObject, targets: PyObject, total: bool) -> PyObject {
   let scores = logits(model, inputs);
-  if loss_layout(model) == "flat" {
+  let (values, labels) = if loss_layout(model) == "flat" {
     // Preserve token order and keep each token's scores consecutive.
     // Check both axes first so equally long transposed labels cannot pass.
     assert(bool(operator::eq(inputs.shape, targets.shape)));
-    return functional::cross_entropy(scores.flatten(0, 1), targets.flatten());
+    (scores.flatten(0, 1), targets.flatten())
+  } else {
+    (scores.transpose(1, 2), targets)
+  };
+  if total {
+    functional::cross_entropy(values, labels, reduction: "sum")
+  } else {
+    functional::cross_entropy(values, labels)
   }
-  functional::cross_entropy(scores.transpose(1, 2), targets)
 }
 
 // PyTorch retains the Goo closure through backward passes. The caller
@@ -126,32 +136,13 @@ pub fn scale_gradient(parameter: PyObject, factor: float) -> PyObject {
   parameter.register_hook(scale)
 }
 
-fn probe_loss(model: PyObject, batch: TokenBatch) -> float {
-  let mut value = 0.0;
-  with torch::no_grad() {
-    value = float(loss_for(model, batch.inputs.raw, batch.targets.raw).item());
-  }
-  value
-}
-
-fn training_loss(model: PyObject, inputs: PyObject, targets: PyObject, bf16: bool) -> PyObject {
-  if bf16 {
-    // Exit autocast before running backward or updating the FP32 weights.
-    with torch::autocast(inputs.device.type, dtype: torch::bfloat16) {
-      return loss_for(model, inputs, targets);
-    }
-  }
-  loss_for(model, inputs, targets)
-}
-
 pub fn train_adamw(
   model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject, bf16: bool,
 ) -> PyObject {
   optimizer.zero_grad(set_to_none: true);
-  let loss = training_loss(model, inputs, targets, bf16);
-  loss.backward();
+  let loss = batch_loss(model, inputs, targets, bf16, true);
   optimizer.step();
-  loss.detach()
+  loss
 }
 
 pub fn train_step(model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {

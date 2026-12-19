@@ -8,6 +8,7 @@ use inputs::Dataset;
 use batches::{BATCH_SIZE, Batches, token_batch};
 use cursor::{number, require, save_cursor, valid_ids};
 use model::loss_layout;
+use accumulation::micro_batch_size;
 use dimensions::Dimensions;
 
 const VERSION: i32 = 1;
@@ -72,6 +73,8 @@ fn prepare(
   };
   dims.record(settings);
   if batch_size != BATCH_SIZE { operator::setitem(settings, "batch_size", batch_size); }
+  let rows = micro_batch_size(model);
+  if rows > 0 { operator::setitem(settings, "micro_batch_size", rows); }
   let layout = loss_layout(model);
   if layout != "sequence" { operator::setitem(settings, "loss_layout", layout); }
   let plan = Checkpoint {

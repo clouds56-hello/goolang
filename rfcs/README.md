@@ -200,6 +200,6 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0179](0179-python-package-metadata.md) | Python wheel metadata in Goo packages | Implemented |
 | [0180](0180-transformer-dimensions.md) | Configurable transformer dimensions | Implemented |
 | [0181](0181-training-windows.md) | Training context and batch size | Implemented |
-| [0182](0182-gradient-accumulation.md) | Gradient accumulation within a training batch | Proposed |
+| [0182](0182-gradient-accumulation.md) | Gradient accumulation within a training batch | Implemented |
 | [0183](0183-python-keyword-arguments.md) | Python keyword arguments for Goo exports | Proposed |
 | [0184](0184-python-default-arguments.md) | Opt-in Goo defaults for Python calls | Proposed |

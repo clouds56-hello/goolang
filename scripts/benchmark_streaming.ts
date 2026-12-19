@@ -53,6 +53,7 @@ function measure(
     GOO_VOCAB_SIZE: "256",
     GOO_CONTEXT: "16",
     GOO_BATCH_SIZE: "16",
+    GOO_MICRO_BATCH_SIZE: "16",
     GOO_WIDTH: "32",
     GOO_HEADS: "4",
     GOO_LAYERS: "1",

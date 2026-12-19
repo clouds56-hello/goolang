@@ -81,6 +81,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_FF_WIDTH` | Twice `GOO_WIDTH` | Feed-forward projection size, from 1 to 131,072 |
 | `GOO_CONTEXT` | `16` | Maximum number of input tokens per row, from 1 to 8,192 |
 | `GOO_BATCH_SIZE` | `16` | Rows in a full training batch, from 1 to 4,096 |
+| `GOO_MICRO_BATCH_SIZE` | `GOO_BATCH_SIZE` | Rows per forward pass for an update, probe or validation, from 1 to the full batch size |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
 | `GOO_PRECISION` | `fp32` | Full precision or `bf16` for mixed-precision training |
 | `GOO_LOSS_LAYOUT` | `sequence` | Use `flat` for one contiguous score row per token during training |
@@ -220,6 +221,109 @@ See [RFC 0181](../../rfcs/0181-training-windows.md).
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_windows -- --ignored --nocapture
 ```
 
+## Accumulate gradients in smaller passes
+
+Keep the number of examples per optimizer update and set
+`GOO_MICRO_BATCH_SIZE` to the maximum rows to process at once.
+For example, each update below selects ten rows of 32 tokens,
+then runs forward and backward on four rows, four rows and two
+rows. It updates weights once, after all three backward passes.
+
+```sh
+export GOO_BATCH_SIZE=10 GOO_CONTEXT=32 GOO_MICRO_BATCH_SIZE=4
+export GOO_CORPUS=docs/targets.md GOO_EVAL_CORPUS=docs/macros.md
+GOO_STEPS=3 GOO_SAVE_STATE=small.pt goo run workloads/byte_lm -t python
+GOO_STEPS=2 GOO_RESUME=small.pt goo run workloads/byte_lm -t native
+```
+
+The second run starts from step 3. On CPU, the step 5 model and
+optimizer state matched an uninterrupted run with the same limit.
+The validation loss at step 5 was 5.418118 over 4,868 labels.
+Keep the same limit on restart. An omitted limit and one equal to the
+batch size are equivalent. Splitting changes floating-point reduction
+order and can affect later weights.
+
+[The training pass](src/accumulation.goo) divides each piece's summed
+loss by the number of valid labels in the entire sampled batch.
+The last two rows in this example get 20% of the weight. A short batch
+at the end of a file uses its actual size. AdamW steps once. For
+clipped SGD, clipping happens once on the accumulated gradient.
+The fixed probe and the trainer's validation passes use the same
+row limit. Sampling, reporting and periodic saves keep counting full
+optimizer steps. The full input batch and the parameters, gradients
+and optimizer still have to fit in memory.
+
+From a Python client, the limit applies to the training functions for
+this model. Set it to zero to remove it. `loss_for` and `logits` still
+process their entire input. Use `evaluate_batched` to choose a separate
+limit for a direct evaluation call.
+
+```python
+import torch
+import byte_lm
+
+model = byte_lm.create_model("cpu")
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
+rows = byte_lm.byte_sequences(bytes(range(26)), "cpu")
+byte_lm.set_micro_batch_size(model, 4)
+loss = byte_lm.train_step(model, optimizer, rows[:, :-1], rows[:, 1:])
+assert loss.ndim == 0 and not loss.requires_grad
+assert all(state["step"].item() == 1 for state in optimizer.state.values())
+byte_lm.set_micro_batch_size(model, 0)
+```
+
+For Python batches with masked labels, use the PyTorch ignored index
+`-100`. Masked labels contribute neither loss nor weight. A batch
+with no valid labels has a NaN mean. The trainer itself samples valid
+token IDs. [Reference tests](../../tests/accumulation.py) cover
+unequal pieces, clearing gradients on the next call after a failure,
+both layouts, model variants, optimizers and precisions.
+See [RFC 0182](../../rfcs/0182-gradient-accumulation.md).
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_accumulation -- --ignored --nocapture
+```
+
+### Measure microbatch memory
+
+Use [the same benchmark](../../scripts/benchmark_loss.ts) with
+`--micro-batches`. It compares the full batch with a smaller row
+limit, alternating the order in fresh processes. Each update includes
+sampling, a forward and backward pass per piece, and the optimizer.
+The measured interval starts after three warmup updates. Peak resident
+memory covers the entire process, including warmup and PyTorch.
+
+```sh
+export GOO_DEVICE=cpu GOO_PRECISION=fp32 GOO_LOSS_LAYOUT=flat GOO_ROUNDS=5
+export GOO_BATCH_SIZE=16 GOO_CONTEXT=64 GOO_MICRO_BATCH_SIZE=4
+GOO_VOCAB_SIZE=32768 GOO_STEPS=8 bun scripts/benchmark_loss.ts --micro-batches
+GOO_VOCAB_SIZE=256 GOO_STEPS=128 bun scripts/benchmark_loss.ts --micro-batches
+```
+
+On a Ryzen 9 5900X with one PyTorch thread, CPython 3.14 and
+PyTorch 2.15.0, each update processed 1,024 input tokens. The table
+reports median throughput, its range and the highest RSS over five
+processes for each combination.
+
+| Vocabulary | Host | Rows per forward | Median tokens/s | Range | Peak RSS |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 32,768 | Bytecode | 16 | 1,390 | 1,356–1,430 | 1,039.2 MiB |
+| 32,768 | Bytecode | 4 | 1,411 | 1,269–1,434 | 756.9 MiB |
+| 32,768 | Native | 16 | 1,428 | 1,378–1,452 | 1,169.5 MiB |
+| 32,768 | Native | 4 | 1,378 | 1,347–1,427 | 791.9 MiB |
+| 256 | Bytecode | 16 | 103,478 | 92,982–103,888 | 690.8 MiB |
+| 256 | Bytecode | 4 | 73,381 | 66,809–84,254 | 688.2 MiB |
+| 256 | Native | 16 | 82,229 | 76,014–87,600 | 692.7 MiB |
+| 256 | Native | 4 | 72,673 | 62,585–77,233 | 698.6 MiB |
+
+At 32,768 classes, four rows reduced a single FP32 score tensor from
+128 MiB to 32 MiB. Peak RSS fell by 282.3 MiB on bytecode and
+377.6 MiB on native. The throughput ranges overlap. With 256 classes
+the full score tensor takes 1 MiB. The smaller passes had lower median
+throughput and little effect on memory. Start with the full batch when
+it fits. Measure on the intended device before choosing a smaller
+limit. These measurements used CPU only.
+
 ## Resume training
 
 Use `GOO_SAVE_STATE` to continue a run later. These commands use the
@@ -252,7 +356,8 @@ contain private training examples. Keep it with the data and
 Goo requests `weights_only=True` for the full training dictionary.
 
 Keep the model variant, [dimensions](#choose-transformer-dimensions),
-context length, batch size, vocabulary, loss layout, optimizer, precision, device,
+context length, batch size, [microbatch size](#accumulate-gradients-in-smaller-passes),
+vocabulary, loss layout, optimizer, precision, device,
 CUDA graph setting, seed, sampler, shuffle group size and data unchanged.
 Changing just the number of attention heads can change predictions
 even when all weight shapes still match. The restart check compares
@@ -1039,8 +1144,8 @@ With the default model and batch settings, data flows through these steps.
   [cross-entropy loss](https://docs.pytorch.org/docs/2.15/generated/torch.nn.CrossEntropyLoss.html)
   receives scores with the class dimension second.
 - [main.goo](src/main.goo) samples batches of up to 16 rows. Each update clears
-  gradients, runs the forward pass, backpropagates and calls the selected
-  optimizer. The training step returns a detached loss to the reporting loop.
+  gradients, runs [one or more forward and backward passes](src/accumulation.goo)
+  and calls the optimizer once. The training step returns a detached loss.
 
 ## Scale a parameter gradient
 

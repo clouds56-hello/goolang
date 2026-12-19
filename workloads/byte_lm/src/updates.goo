@@ -1,6 +1,6 @@
 use python::builtins as py;
 use python::PyObject;
-use model::training_loss;
+use accumulation::batch_loss;
 
 // Finish backpropagation before changing the weights. The detached
 // tensor shares both the storage and the parameter's version counter.
@@ -9,8 +9,7 @@ fn step(
   reuse: bool,
 ) -> PyObject {
   model.zero_grad(set_to_none: true);
-  let loss = training_loss(model, inputs, targets, bf16);
-  loss.backward();
+  let loss = batch_loss(model, inputs, targets, bf16, true);
   let parameters = py::list(model.parameters());
   for i in range(i32(py::len(parameters))) {
     let p = parameters[i];
@@ -21,7 +20,7 @@ fn step(
       weight.copy_(kernels.clipped_step(weight, p.grad, rate));
     }
   }
-  loss.detach()
+  loss
 }
 
 pub fn train_clipped_fused(

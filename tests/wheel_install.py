@@ -117,7 +117,9 @@ def check_installed_entry(python, folder):
   (folder / "held_out.txt").write_text("An independent test sentence.\n", encoding="utf-8")
   base = {k: v for k, v in os.environ.items() if not k.startswith("GOO_")}
   base.update(GOO_CORPUS="train.txt", GOO_EVAL_CORPUS="held_out.txt", GOO_SAMPLER="shuffle",
-    GOO_MODEL="kernel", GOO_OPTIMIZER="clipped_sgd", GOO_LOSS_LAYOUT="flat")
+    GOO_MODEL="kernel", GOO_OPTIMIZER="clipped_sgd", GOO_LOSS_LAYOUT="flat",
+    GOO_BATCH_SIZE="7", GOO_CONTEXT="13", GOO_MICRO_BATCH_SIZE="3",
+    GOO_LAYERS="2", GOO_WIDTH="48", GOO_HEADS="6", GOO_FF_WIDTH="81")
 
   def train(steps, **settings):
     env = {**base, "GOO_STEPS": str(steps), **settings}

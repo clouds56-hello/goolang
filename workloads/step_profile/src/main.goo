@@ -1,12 +1,12 @@
-// Compare two layouts on the same complete transformer updates.
+// Compare loss layouts or microbatch sizes on the same optimizer updates.
 // Profiling and wall time run in separate processes.
-use byte_lm::model::{CONTEXT, create_token_model, set_loss_layout, train_adamw};
+use byte_lm::model::{create_transformer, set_loss_layout, train_adamw};
+use byte_lm::accumulation::set_micro_batch_size;
 use python::{PyObject, time, torch};
 use python::builtins as py;
 use python::torch::{cuda, optim, profiler};
 use std::env::var;
 
-const BATCH: i32 = 16;
 const WARMUP: i32 = 3;
 
 fn clock() -> float = time::perf_counter;
@@ -51,15 +51,21 @@ fn main() {
   let count = int(var("GOO_STEPS").unwrap_or("8"));
   assert(count >= 1 && count <= 2147483647);
   let steps = i32(count);
-  let model = create_token_model(device, vocab);
+  let rows = int(var("GOO_BATCH_SIZE").unwrap_or("16"));
+  let length = int(var("GOO_CONTEXT").unwrap_or("16"));
+  let limit = int(var("GOO_MICRO_BATCH_SIZE").unwrap_or(str(rows)));
+  assert(rows >= 1 && rows <= 4096 && limit >= 1 && limit <= rows);
+  let model = create_transformer(device, py::dict(vocab_size: vocab, context: length));
+  let context = i32(length);
+  if limit < rows { set_micro_batch_size(model, limit); }
   set_loss_layout(model, layout);
   let params = parameter_count(model);
   let optimizer = optim::AdamW(model.parameters(), lr: 0.003);
   let bf16 = precision == "bf16";
   let update = () => {
-    let ids = torch::randint(vocab, [BATCH, CONTEXT + 1], device: device);
-    let x = ids.narrow(1, 0, CONTEXT);
-    let y = ids.narrow(1, 1, CONTEXT);
+    let ids = torch::randint(vocab, [i32(rows), context + 1], device: device);
+    let x = ids.narrow(1, 0, context);
+    let y = ids.narrow(1, 1, context);
     train_adamw(model, optimizer, x, y, bf16)
   };
   let mut loss = update();
@@ -70,7 +76,8 @@ fn main() {
   }
   let name = if gpu { str(cuda::get_device_name(device)) } else { "CPU" };
   println("device", name, "torch", str(torch::__version__));
-  println("model", params, "parameters", BATCH, "rows", CONTEXT, "context", WARMUP, "warmup");
+  println("model", params, "parameters", rows, "rows", length, "context", WARMUP, "warmup");
+  if limit < rows { println("microbatch", limit); }
   if var("GOO_PROFILE").unwrap_or("0") == "1" {
     profile_step(update, steps, gpu);
     return;
@@ -80,7 +87,7 @@ fn main() {
   if gpu { cuda::synchronize(device); }
   let elapsed = clock() - start;
   let peak = if gpu { int(cuda::max_memory_allocated(device)) } else { 0n };
-  let rate = float(count * BATCH * CONTEXT) / elapsed;
+  let rate = float(count * rows * length) / elapsed;
   let last = float(loss.item());
   println("result", layout, precision, vocab, count, elapsed, rate, peak, last);
 }

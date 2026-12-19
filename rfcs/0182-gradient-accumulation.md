@@ -1,6 +1,6 @@
 # RFC 0182 · Gradient accumulation within a training batch
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Training state](0171-training-state.md), [token loss](0175-token-loss-layout.md), [training windows](0181-training-windows.md)
 
@@ -119,5 +119,19 @@ optimizer state, sampled IDs and at least one row of activations.
 
 ## Decision and evidence
 
-Proposed to lower peak memory while preserving the sampled examples
-and optimizer cadence.
+Implemented [batch loss and gradient accumulation](../workloads/byte_lm/src/accumulation.goo)
+with a single optimizer update for each sampled batch.
+[PyTorch comparisons](../tests/accumulation.py) cover unequal pieces,
+ignored labels, short final batches, interrupted backward work, CPU
+FP32 and BF16, both model variants and optimizers, and exact restarts.
+The [installed trainer](../tests/wheel_install.py) resumed with all 29
+tensors identical to a continuous run. A checkpoint from before this
+change produced the previous state after two additional updates.
+
+At 32,768 classes, four rows per pass reduced the
+[measured peak CPU memory](../workloads/byte_lm/README.md#measure-microbatch-memory)
+by 282.3 MiB on bytecode and 377.6 MiB on native. Throughput ranges
+overlapped. At 256 classes the extra passes lowered median throughput
+and saved little memory. The full batch remains the default. The
+[optional replay tests](../tests/replay.py) need a CUDA device and
+could not run on this host.

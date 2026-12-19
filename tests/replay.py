@@ -73,7 +73,7 @@ def check_failed_warmup():
   assert waits.count((parent, side, parent)) == 1, waits
 
 
-def eager(variant, method, steps, bf16, layout):
+def eager(variant, method, steps, bf16, layout, limit):
   torch.manual_seed(42)
   rows = torch.tensor(list(corpus.encode()), device="cuda").unfold(0, 17, 1)
   if variant == "kernel":
@@ -81,6 +81,7 @@ def eager(variant, method, steps, bf16, layout):
   else:
     model = api.create_model("cuda")
   api.set_loss_layout(model, layout)
+  api.set_micro_batch_size(model, limit)
   if method == "adamw":
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003, capturable=True)
 
@@ -89,8 +90,13 @@ def eager(variant, method, steps, bf16, layout):
     return selected[:, :-1], selected[:, 1:]
 
   probe, labels = batch()
-  with torch.no_grad():
-    before = api.loss_for(model, probe, labels).item()
+
+  def score():
+    with torch.no_grad():
+      pieces = zip(probe.split(limit), labels.split(limit), strict=True)
+      return sum(api.loss_for(model, a, b).item() * len(a) for a, b in pieces) / len(probe)
+
+  before = score()
   reports = {}
   for step in range(1, steps + 1):
     x, y = batch()
@@ -100,14 +106,13 @@ def eager(variant, method, steps, bf16, layout):
       loss = api.train_clipped_fused(model, train_ops, x, y, 0.1, bf16)
     if step % 16 == 0:
       reports[step] = loss.item()
-  with torch.no_grad():
-    after = api.loss_for(model, probe, labels).item()
+  after = score()
   return model.state_dict(), torch.cuda.get_rng_state(), reports, before, after
 
 
-def compare(variant, method, steps, layout="sequence"):
+def compare(variant, method, steps, layout="sequence", limit=16):
   precision = os.getenv("GOO_PRECISION", "fp32")
-  weights, rng, reports, before, after = eager(variant, method, steps, precision == "bf16", layout)
+  weights, rng, reports, before, after = eager(variant, method, steps, precision == "bf16", layout, limit)
   checkpoint = root / "bytecode.pt"
   env = {
     "GOO_DEVICE": "cuda:0" if steps == 17 else "cuda",
@@ -127,6 +132,7 @@ def compare(variant, method, steps, layout="sequence"):
     "GOO_SAVE_EVERY": "0",
     "GOO_VOCAB_SIZE": "256",
     "GOO_LOSS_LAYOUT": layout,
+    "GOO_MICRO_BATCH_SIZE": str(limit),
     "GOO_EVAL_CORPUS": "",
     "GOO_EVAL_EVERY": "0",
     "PYTHONPATH": str(root),
@@ -198,7 +204,8 @@ def compare(variant, method, steps, layout="sequence"):
     assert restored["step"] == steps
     assert torch.equal(restored["cuda_rng"], rng)
     torch.testing.assert_close(restored["model"], {k: v.cpu() for k, v in weights.items()}, atol=0, rtol=0)
-  print(variant, method, precision, layout, steps, "steps,", calls, "replays, eager weights, losses and sampler matched")
+  print(variant, method, precision, layout, limit, "rows per forward,", steps, "steps,", calls,
+    "replays, eager weights, losses and sampler matched")
 
 
 check_failed_warmup()
@@ -211,5 +218,7 @@ for case in [
   ("kernel", "adamw", 33),
   ("default", "adamw", 17, "flat"),
   ("kernel", "clipped_sgd", 17, "flat"),
+  ("default", "adamw", 17, "flat", 5),
+  ("kernel", "clipped_sgd", 17, "sequence", 5),
 ]:
   compare(*case)
