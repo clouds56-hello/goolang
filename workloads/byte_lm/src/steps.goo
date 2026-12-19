@@ -20,16 +20,16 @@ impl Warmup {
   }
 }
 
-fn report(step: i32, loss: PyObject) {
+fn report(step: int, loss: PyObject) {
   if step % 16 == 0 {
     println(f"step {step}  training loss {float(loss.item()):.4f}");
   }
 }
 
-fn run_steps(count: i32, replay: bool, update: Step) {
+fn run_steps(count: i32, replay: bool, update: Step, completed: (i32, PyObject) => ()) {
   if !replay || count <= WARMUP {
     for step in range(count) {
-      report(step + 1, update());
+      completed(step + 1, update());
     }
     return;
   }
@@ -40,7 +40,7 @@ fn run_steps(count: i32, replay: bool, update: Step) {
   with warmup as side {
     with cuda::stream(side) {
       for step in range(WARMUP) {
-        report(step + 1, update());
+        completed(step + 1, update());
       }
     }
   }
@@ -55,7 +55,7 @@ fn run_steps(count: i32, replay: bool, update: Step) {
   let Option::Some(loss) = captured else { return; };
   for step in range(WARMUP, count) {
     graph.replay();
-    report(step + 1, loss);
+    completed(step + 1, loss);
   }
   warmup.original.synchronize();
 }

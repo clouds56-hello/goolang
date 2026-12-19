@@ -1,0 +1,151 @@
+use std::env::var;
+use python::{PyObject, operator, torch};
+use python::builtins as py;
+use python::pathlib::Path;
+use python::tempfile::TemporaryDirectory;
+use python::torch::cuda;
+use batches::{BATCH_SIZE, Batches, token_batch};
+use cursor::{number, require, save_cursor};
+
+const VERSION: i32 = 1;
+
+struct Checkpoint {
+  model: PyObject,
+  optimizer: PyObject,
+  settings: PyObject,
+  device: str,
+  adamw: bool,
+  start: int,
+  interval: int,
+  weights: str,
+  output: str,
+}
+
+struct Resume {
+  probe: PyObject,
+  labels: PyObject,
+  cursor: PyObject,
+}
+
+fn conflicts(a: str, b: str) -> bool {
+  if a == "" || b == "" { return false; }
+  let x = Path(a);
+  let y = Path(b);
+  str(x.resolve()) == str(y.resolve()) ||
+    (bool(x.exists()) && bool(y.exists()) && bool(x.samefile(y)))
+}
+
+fn check_paths(corpus: str, weights: str, output: str, source: str) {
+  if conflicts(weights, corpus) || conflicts(output, corpus) || conflicts(source, corpus) ||
+    conflicts(weights, output) || conflicts(weights, source) {
+    println("GOO_CHECKPOINT, training state and GOO_CORPUS need distinct files.");
+    assert(false);
+  }
+}
+
+fn corpus_id(path: str) -> PyObject {
+  if path == "" { return py::dict(embedded: 1); }
+  let file = Path(path).resolve();
+  let info = file.stat();
+  py::dict(path: str(file), size: info.st_size, modified_ns: info.st_mtime_ns)
+}
+
+fn prepare(
+  model: PyObject, optimizer: PyObject, variant: str, method: str, bf16: bool,
+  replay: bool, seed: int, sampler: str, group_size: i32, interval: int,
+) -> (Checkpoint, Option<Resume>) {
+  let corpus = var("GOO_CORPUS").unwrap_or("");
+  let weights = var("GOO_CHECKPOINT").unwrap_or("");
+  let output = var("GOO_SAVE_STATE").unwrap_or("");
+  let source = var("GOO_RESUME").unwrap_or("");
+  if interval > 0n && output == "" {
+    println("GOO_SAVE_EVERY requires GOO_SAVE_STATE.");
+    assert(false);
+  }
+  check_paths(corpus, weights, output, source);
+  let device = str(model["tokens"].weight.device);
+  let format = var("GOO_CORPUS_FORMAT").unwrap_or("text");
+  let field = if format == "jsonl" { var("GOO_TEXT_FIELD").unwrap_or("text") } else { "" };
+  let settings = if output == "" && source == "" {
+    py::dict()
+  } else {
+    py::dict(
+      model: variant, optimizer: method, bf16: bf16, device: device, graph: replay,
+      seed: seed, sampler: sampler, group_size: group_size, corpus: corpus_id(corpus),
+      format: format, field: field,
+    )
+  };
+  let plan = Checkpoint {
+    model, optimizer, settings, device, adamw: method == "adamw", start: 0n,
+    interval, weights, output,
+  };
+  if source == "" { return (plan, Option::None); }
+
+  let saved = torch::load(source, map_location: "cpu", weights_only: true);
+  require(bool(py::isinstance(saved, py::dict)) && bool(operator::contains(saved, "version")) &&
+    number(saved, "version") == VERSION,
+    "version (GOO_RESUME needs a full training state)");
+  require(bool(operator::eq(saved["settings"], settings)), "settings or corpus");
+  let start = number(saved, "step");
+  require(start > 0n, "step");
+  let probe = saved["probe"];
+  let labels = saved["labels"];
+  require(token_batch(probe, labels, "cpu").is_ok() &&
+    i32(probe.size(0)) > 0 && i32(probe.size(0)) <= BATCH_SIZE, "probe");
+  let cursor = saved["cursor"];
+  require(bool(cursor) == (sampler != "random"), "sampler");
+  model.load_state_dict(saved["model"]);
+  if plan.adamw {
+    optimizer.load_state_dict(saved["optimizer"]);
+  } else {
+    require(!bool(saved["optimizer"]), "optimizer");
+  }
+  torch::set_rng_state(saved["cpu_rng"]);
+  if device.startswith("cuda") { cuda::set_rng_state(saved["cuda_rng"], device); }
+  println(f"resuming training from step {start}");
+  let rest = Resume { probe: probe.to(device), labels: labels.to(device), cursor };
+  (Checkpoint { start, ..plan }, Option::Some(rest))
+}
+
+// A failed write can only affect the temporary file. Keep it on
+// the destination filesystem so replacement is a single rename.
+fn save_file(data: PyObject, name: str) {
+  let target = Path(name);
+  with TemporaryDirectory(dir: target.parent) as directory {
+    let file = Path(directory).joinpath("save.pt");
+    torch::save(data, file);
+    file.chmod(0o600);
+    file.replace(target);
+  }
+}
+
+impl Checkpoint {
+  fn save(self, step: int, probe: PyObject, labels: PyObject, next: Option<Batches>) {
+    let optimizer = if self.adamw { self.optimizer.state_dict() } else { py::dict() };
+    let cursor = match next {
+      Option::Some(batches) => save_cursor(batches),
+      Option::None => py::dict(),
+    };
+    let state = py::dict(
+      version: VERSION, step: step, settings: self.settings,
+      model: self.model.state_dict(), optimizer: optimizer, cpu_rng: torch::get_rng_state(),
+      probe: probe.detach().cpu().clone(), labels: labels.detach().cpu().clone(), cursor: cursor,
+    );
+    if self.device.startswith("cuda") {
+      operator::setitem(state, "cuda_rng", cuda::get_rng_state(self.device));
+    }
+    save_file(state, self.output);
+    println(f"saved training state at step {step}");
+  }
+
+  fn periodic(self, step: int, last: int, probe: PyObject, labels: PyObject, next: Option<Batches>) {
+    if self.interval > 0n && step < last && step % self.interval == 0n {
+      self.save(step, probe, labels, next);
+    }
+  }
+
+  fn finish(self, step: int, probe: PyObject, labels: PyObject, next: Option<Batches>) {
+    if self.output != "" { self.save(step, probe, labels, next); }
+    if self.weights != "" { save_file(self.model.state_dict(), self.weights); }
+  }
+}

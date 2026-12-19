@@ -1,0 +1,130 @@
+// Only plain values and CPU tensors cross a restart. Recreate the
+// input reader and its lexical callbacks in the new process.
+use python::{PyObject, operator, torch};
+use python::builtins as py;
+use std::fs::{LineState, MAX_READ};
+use std::iter::{Iter, window_blocks};
+use std::random::Random;
+use tensors::torch::int64;
+use batches::{BATCH_SIZE, Batches, Selection};
+use documents::Documents;
+use model::CONTEXT;
+use stream::{Reader, Stream};
+
+fn frozen(buffer: PyObject) -> bytes = py::bytes;
+fn number(data: PyObject, key: str) -> int = operator::getitem;
+fn count(data: PyObject, key: str) -> i32 = operator::getitem;
+fn flag(data: PyObject, key: str) -> bool = operator::getitem;
+
+fn require(ok: bool, field: str) {
+  if !ok {
+    println(f"Invalid training state {field}");
+    assert(false);
+  }
+}
+
+// Use byte tensors even for empty fields. The restricted PyTorch
+// loader can reject pickled Python bytes. No NumPy dependency.
+fn packed(data: bytes) -> PyObject {
+  if data.len() == 0 { return torch::empty([0], dtype: torch::uint8); }
+  torch::frombuffer(py::bytearray(data), dtype: torch::uint8)
+}
+
+fn binary(data: PyObject, limit: i32) -> bytes {
+  use tensors::torch::uint8;
+  require(uint8(data).and_then(x => x.require_shape([-1n])).is_ok() &&
+    int(data.numel()) <= limit, "byte buffer");
+  let size = i32(data.numel());
+  if size == 0 { return b""; }
+  let buffer = py::bytearray(size);
+  torch::frombuffer(buffer, dtype: torch::uint8).copy_(data);
+  frozen(buffer)
+}
+
+fn save_reader(reader: Reader) -> PyObject {
+  match reader {
+    Reader::Text(file) => py::dict(position: file.tell()),
+    Reader::Records(source, data, index) => {
+      let state = source.rows.state;
+      py::dict(
+        offset: state.offset, block: packed(state.data), start: state.start, after_cr: state.after_cr,
+        line: source.line, remaining: packed(data[index..]),
+      )
+    },
+  }
+}
+
+fn restore_reader(reader: Reader, saved: PyObject) -> Reader {
+  match reader {
+    Reader::Text(file) => {
+      file.seek(saved["position"]);
+      reader
+    },
+    Reader::Records(source, _, _) => {
+      let state = LineState {
+        offset: number(saved, "offset"), data: binary(saved["block"], 65536),
+        start: count(saved, "start"), after_cr: flag(saved, "after_cr"),
+      };
+      let line = number(saved, "line");
+      require(state.offset >= -1n && line > 0n, "JSON Lines position");
+      require(state.start >= 0 && state.start <= state.data.len(), "JSON Lines read buffer");
+      let rows = Iter { state, ..source.rows };
+      Reader::Records(Documents { rows, line, ..source }, binary(saved["remaining"], MAX_READ), 0)
+    },
+  }
+}
+
+fn save_cursor(cursor: Batches) -> PyObject {
+  let stream = cursor.stream;
+  // Adjacent blocks share CONTEXT bytes. Keep each shared byte once.
+  let parts = [stream.blocks[i][..stream.size] for i in range(stream.index, stream.blocks.len())];
+  let queued = b"".join(parts + [stream.tail]);
+  let shuffle = match cursor.rng {
+    Option::Some(rng) => rng.state,
+    Option::None => -1n,
+  };
+  let pending = match cursor.pending {
+    Option::Some(group) => py::dict(
+      rows: group.rows.cpu(), indices: group.indices.cpu(), offset: group.offset, count: group.count,
+    ),
+    Option::None => py::dict(),
+  };
+  py::dict(
+    reader: save_reader(stream.reader), queued: packed(queued), started: stream.started,
+    shuffle: shuffle, pending: pending,
+  )
+}
+
+fn restore_group(saved: PyObject, size: i32, device: str) -> Option<Selection> {
+  if !bool(saved) { return Option::None; }
+  let n = count(saved, "count");
+  let offset = count(saved, "offset");
+  require(n <= size && offset > 0 && offset < n && offset % BATCH_SIZE == 0, "shuffle offset");
+  let rows = saved["rows"];
+  let indices = saved["indices"];
+  require(int64(rows).and_then(x => x.require_shape([int(n), int(CONTEXT + 1)])).is_ok(),
+    "shuffle rows");
+  require(int64(indices).and_then(x => x.require_shape([int(n)])).is_ok() &&
+    bool(torch::equal(indices.sort().values, torch::arange(n))), "shuffle permutation");
+  Option::Some(Selection {
+    rows: rows.to(device), indices: indices.to(device), offset, count: n,
+  })
+}
+
+fn restore_cursor(cursor: Batches, saved: PyObject) -> Batches {
+  let initial = cursor.stream;
+  let reader = restore_reader(initial.reader, saved["reader"]);
+  let queued = binary(saved["queued"], 4 * 65536 + initial.size + CONTEXT);
+  let (blocks, tail) = queued.window_blocks(CONTEXT + 1, initial.size);
+  let started = flag(saved, "started");
+  require(started, "stream progress");
+  let stream = Stream { reader, blocks, tail, started, ..initial };
+  let shuffle = number(saved, "shuffle");
+  if cursor.rng.is_none() {
+    require(shuffle == -1n && !bool(saved["pending"]), "sequential sampler");
+    return Batches { stream, ..cursor };
+  }
+  require(shuffle >= 0n && shuffle <= 0xffffffffffffffffn, "shuffle generator");
+  let pending = restore_group(saved["pending"], stream.size, cursor.device);
+  Batches { stream, pending, rng: Option::Some(Random::new(shuffle)), ..cursor }
+}

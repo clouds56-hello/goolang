@@ -10,9 +10,10 @@ use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_adamw}
 use corpus::{read_tokens, open_corpus, buffer_rows, batch};
 use documents::Documents;
 use stream::{Reader, Stream};
-use batches::{BATCH_SIZE, Batches, token_batch};
+use batches::{BATCH_SIZE, Batch, Batches, token_batch};
+use checkpoint::prepare;
+use cursor::restore_cursor;
 use std::random::Random;
-use std::iter::unfold;
 use steps::{run_steps, report};
 use updates::train_clipped_sgd;
 
@@ -102,6 +103,11 @@ fn train(device: str, replay: bool, seed: int) {
   } else {
     optim::AdamW(model.parameters(), lr: 0.003, capturable: replay)
   };
+  let interval = setting("GOO_SAVE_EVERY", 0, 0, 2147483647);
+  let (plan, resume) = prepare(
+    model, optimizer, variant, method, bf16, replay, seed, sampler, group_size, interval,
+  );
+  let last = plan.start + requested;
   let update = (inputs: PyObject, targets: PyObject) => {
     if method == "clipped_sgd" {
       train_clipped_sgd(model, optimizer, inputs, targets, 0.1, bf16)
@@ -117,19 +123,38 @@ fn train(device: str, replay: bool, seed: int) {
     }
     let run = (reader: Reader) => {
       let stream = Stream::new(reader, i32(chars), group_size);
-      let (probe, rest) = Batches::new(stream, device, rng).next_batch();
-      measure(model, device, probe.inputs, probe.targets, timed, () => {
-        report(1, update(probe.inputs, probe.targets));
-        let mut tokens = float(probe.size * CONTEXT);
-        let batches = unfold(rest, cursor => Option::Some(cursor.next_batch()));
-        let mut step = 1;
-        for sample in batches.take(steps - 1) {
-          step += 1;
+      let initial = Batches::new(stream, device, rng);
+      let (probe, rest) = match resume {
+        Option::None => initial.next_batch(),
+        Option::Some(saved) => {
+          let first = Batch {
+            inputs: saved.probe, targets: saved.labels, size: i32(saved.probe.size(0)),
+          };
+          (first, restore_cursor(initial, saved.cursor))
+        },
+      };
+      let next = measure(model, device, probe.inputs, probe.targets, timed, () => {
+        let mut tokens = 0.0;
+        let mut cursor = rest;
+        for i in range(steps) {
+          // A fresh stream trains on its first probe. After restart
+          // the saved cursor already points beyond all earlier steps.
+          let (sample, after) = if i == 0 && plan.start == 0n {
+            (probe, cursor)
+          } else {
+            cursor.next_batch()
+          };
+          cursor = after;
+          let step = plan.start + i + 1;
           report(step, update(sample.inputs, sample.targets));
+          if interval > 0n {
+            plan.periodic(step, last, probe.inputs, probe.targets, Option::Some(cursor));
+          }
           tokens += float(sample.size * CONTEXT);
         }
-        tokens
+        (tokens, Option::Some(cursor))
       });
+      plan.finish(last, probe.inputs, probe.targets, next);
     };
     match source {
       Option::Some(records) => run(Reader::records(records)),
@@ -142,36 +167,40 @@ fn train(device: str, replay: bool, seed: int) {
       assert(false);
     }
     let rows = buffer_rows(tokens, device);
-    let (probe, labels) = batch(rows, BATCH_SIZE);
+    let (probe, labels) = match resume {
+      Option::None => batch(rows, BATCH_SIZE),
+      Option::Some(saved) => (saved.probe, saved.labels),
+    };
     measure(model, device, probe, labels, timed, () => {
       run_steps(steps, replay, () => {
         let (inputs, targets) = batch(rows, BATCH_SIZE);
         update(inputs, targets)
+      }, (i, loss) => {
+        let step = plan.start + i;
+        report(step, loss);
+        if interval > 0n { plan.periodic(step, last, probe, labels, Option::None); }
       });
-      float(steps) * float(BATCH_SIZE * CONTEXT)
+      (float(steps) * float(BATCH_SIZE * CONTEXT), Option::None)
     });
-  }
-
-  let output = var("GOO_CHECKPOINT").unwrap_or("");
-  if output != "" {
-    torch::save(model.state_dict(), output);
+    plan.finish(last, probe, labels, Option::None);
   }
 }
 
 fn measure(
-  model: PyObject, device: str, probe: PyObject, labels: PyObject, timed: bool, run: () => float,
-) {
+  model: PyObject, device: str, probe: PyObject, labels: PyObject, timed: bool,
+  run: () => (float, Option<Batches>),
+) -> Option<Batches> {
   let sample = match token_batch(probe, labels, str(model["tokens"].weight.device)) {
     Result::Ok(sample) => sample,
     Result::Err(error) => {
       println(f"Invalid training batch {error}");
       assert(false);
-      return;
+      return Option::None;
     },
   };
   let before = probe_loss(model, sample);
   let start = if timed { perf_counter() } else { 0.0 };
-  let tokens = run();
+  let (tokens, next) = run();
   if timed {
     if bool(probe.is_cuda) { cuda::synchronize(probe.device); }
     let elapsed = perf_counter() - start;
@@ -179,4 +208,5 @@ fn measure(
   }
   let after = probe_loss(model, sample);
   println(f"{device}  fixed batch loss {before:.4f} -> {after:.4f}");
+  next
 }

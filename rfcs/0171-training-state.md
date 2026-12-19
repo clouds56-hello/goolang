@@ -1,6 +1,6 @@
 # RFC 0171 · Restartable training
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Streaming](0155-streaming-training.md), [JSON Lines](0162-jsonl-training.md), [shuffling](0164-shuffled-training.md), [tensor checks](0170-checked-tensors.md)
 
@@ -50,7 +50,8 @@ the source data.
   outputs and corpus files, or between weights and restart files,
   including aliases of existing files. Write each output through a
   temporary file on the same filesystem and replace it only after a
-  successful save. Replacement is per file. There is no cross-file
+  successful save. New output files use owner-only permissions on
+  Linux. Replacement is per file. There is no cross-file
   transaction or power-loss guarantee.
 - Store a versioned dictionary of tensors and ordinary Python values
   using PyTorch's [state dictionaries](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html).
@@ -108,4 +109,21 @@ and asynchronous writes each need their own compatibility rules.
 
 ## Decision and evidence
 
-Proposed for the [byte language model](../workloads/byte_lm/README.md).
+Implemented for the [byte language model](../workloads/byte_lm/README.md#resume-training).
+The [checkpoint code](../workloads/byte_lm/src/checkpoint.goo) stores
+the model and optimizer alongside an explicit
+[sampler cursor](../workloads/byte_lm/src/cursor.goo). The first
+prototype used Python byte strings for unread input. Restricted
+loading rejected a serialized byte string on PyTorch 2.15. Representing
+the data as CPU `uint8` tensors retained restricted loading without
+adding a NumPy dependency.
+
+The [CPU tests](../tests/resume.py) matched twelve continuous and
+split runs, including both host orders, FP32 and BF16, AdamW and
+clipped SGD, text and JSON Lines, read-size changes and pass boundaries.
+They compared actual batches, probe, state dictionaries, generators
+and the next update. A simulated write failure preserved the old file.
+An interrupted fifth update resumed from step 4 at the saved reader
+position and matched all nine uninterrupted updates. A
+[CUDA replay check](../tests/replay.py) is available separately.
+Physical CUDA execution was unavailable during this review.

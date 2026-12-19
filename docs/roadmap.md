@@ -37,11 +37,12 @@ The trainer checks its fixed probe before the first update. See
 
 ### 2. Restartable training
 
-Save model and optimizer state, generators
-and the exact next minibatch. Interrupt a run inside a shuffled
-group and across a file boundary, resume on the other host and
-compare every weight with an uninterrupted run. Keep the existing
-weights-only output useful to Python inference code.
+The [trainer](../workloads/byte_lm/README.md#resume-training) saves
+model and optimizer state, generators and the next minibatch.
+[Restart tests](../tests/resume.py) interrupt shuffled groups, switch
+hosts and compare every weight with an uninterrupted CPU run. The
+weights-only output is still available to Python inference code.
+See [RFC 0171](../rfcs/0171-training-state.md).
 
 ### 3. Held-out evaluation
 

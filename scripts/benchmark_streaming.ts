@@ -46,6 +46,9 @@ function measure(
     GOO_CORPUS_FORMAT: format,
     GOO_TEXT_FIELD: "text",
     GOO_CHECKPOINT: "",
+    GOO_RESUME: "",
+    GOO_SAVE_STATE: "",
+    GOO_SAVE_EVERY: "0",
   });
   const output = sample.stdout.toString().trim();
   const timing = /^training ([\d.]+) s  (\d+) tokens\/s$/m.exec(output);

@@ -36,6 +36,9 @@ def check_failed_warmup():
     "GOO_OPTIMIZER": "adamw",
     "GOO_CORPUS": str(root / "corpus.txt"),
     "GOO_CHECKPOINT": "",
+    "GOO_RESUME": "",
+    "GOO_SAVE_STATE": "",
+    "GOO_SAVE_EVERY": "0",
   }
   parent = torch.cuda.current_stream()
   waits = []
@@ -114,6 +117,9 @@ def compare(variant, method, steps):
     "GOO_TIMING": "1",
     "GOO_CORPUS": str(root / "corpus.txt"),
     "GOO_CHECKPOINT": str(checkpoint),
+    "GOO_RESUME": "",
+    "GOO_SAVE_STATE": "",
+    "GOO_SAVE_EVERY": "0",
     "PYTHONPATH": str(root),
     "PYTHONWARNINGS": "error::UserWarning",
   }
@@ -162,6 +168,27 @@ def compare(variant, method, steps):
   env["GOO_CHECKPOINT"] = str(checkpoint)
   result = subprocess.run([native], env={**os.environ, **env}, check=True, text=True, stdout=subprocess.PIPE)
   verify(checkpoint, result.stdout)
+  if steps >= 16:
+    # Each side warms up, captures and replays a new graph. Carry the
+    # device generator across the restart along with optimizer state.
+    saved = root / "restart.pt"
+    half = steps // 2
+    start = {
+      **env, "GOO_STEPS": str(half), "GOO_CHECKPOINT": "",
+      "GOO_SAVE_STATE": str(saved), "GOO_SAVE_EVERY": "2",
+    }
+    with patch.dict(os.environ, start), redirect_stdout(StringIO()):
+      api.main()
+    assert torch.load(saved, weights_only=True, map_location="cpu")["step"] == half
+    finish = {
+      **os.environ, **env, "GOO_STEPS": str(steps - half),
+      "GOO_RESUME": str(saved), "GOO_SAVE_STATE": str(saved),
+    }
+    subprocess.run([native], env=finish, check=True, text=True, stdout=subprocess.PIPE)
+    restored = torch.load(saved, weights_only=True, map_location="cpu")
+    assert restored["step"] == steps
+    assert torch.equal(restored["cuda_rng"], rng)
+    torch.testing.assert_close(restored["model"], {k: v.cpu() for k, v in weights.items()}, atol=0, rtol=0)
   print(variant, method, precision, steps, "steps,", calls, "replays, eager weights, losses and sampler matched")
 
 

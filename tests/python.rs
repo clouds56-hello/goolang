@@ -3806,6 +3806,16 @@ fn byte_lm_training() {
 #[test]
 #[ignore = "requires PyTorch in the selected CPython environment"]
 fn byte_lm_streaming() {
+  run_data_pipeline("tests/streaming.py", false);
+}
+
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_resume() {
+  run_data_pipeline("tests/resume.py", true);
+}
+
+fn run_data_pipeline(script: &str, with_kernels: bool) {
   let pkg = Package::load("workloads/byte_lm").unwrap();
   let program = pkg
     .check()
@@ -3818,9 +3828,17 @@ fn byte_lm_streaming() {
   )
   .unwrap();
   let mut reference = Command::new(python::interpreter());
-  reference.args(["-I", "tests/streaming.py"]).arg(&path);
+  reference.args(["-I", script]).arg(&path);
   #[cfg(all(target_os = "linux", target_endian = "little"))]
   let executable = if std::env::var_os("GOO_TEST_NATIVE").is_some() {
+    if with_kernels {
+      let ops = Package::load("workloads/train_ops")
+        .unwrap()
+        .check()
+        .unwrap();
+      let extension = goolang::native::emit_extension(&ops, "train_ops").unwrap();
+      fs::write(temp.path().join("train_ops.so"), extension).unwrap();
+    }
     Some(goolang::native::compile(&program).unwrap())
   } else {
     None
@@ -3829,6 +3847,8 @@ fn byte_lm_streaming() {
   if let Some(path) = &executable {
     reference.arg(path);
   }
+  #[cfg(not(all(target_os = "linux", target_endian = "little")))]
+  let _ = with_kernels;
   assert!(reference.status().unwrap().success());
 }
 
@@ -3892,6 +3912,9 @@ fn run_byte_lm(kernels: bool) {
       .env_remove("GOO_SAMPLER")
       .env_remove("GOO_SEED")
       .env_remove("GOO_CORPUS_FORMAT")
+      .env_remove("GOO_RESUME")
+      .env_remove("GOO_SAVE_STATE")
+      .env_remove("GOO_SAVE_EVERY")
       .env("GOO_CORPUS", &input)
       .env("GOO_CHECKPOINT", output)
       .env("GOO_STEPS", "16")

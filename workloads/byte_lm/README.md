@@ -42,7 +42,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_MODEL` | `default` | GELU and LayerNorm, or `kernel` for squared ReLU and RMSNorm using Goo kernels |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
 | `GOO_PRECISION` | `fp32` | Full precision or `bf16` for mixed-precision training |
-| `GOO_STEPS` | `64` | Number of optimizer updates, from 1 to 2,147,483,647 |
+| `GOO_STEPS` | `64` | Number of additional optimizer updates, from 1 to 2,147,483,647 |
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA with the random sampler |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
 | `GOO_CORPUS` | Embedded lines | Path to a UTF-8 file yielding at least 17 training bytes |
@@ -53,11 +53,72 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_SHUFFLE_BATCHES` | `16` | Batches per group for `shuffle` only, from 1 to 256 |
 | `GOO_CHUNK_CHARS` | `4096` | Stream chunks of 1 to 65,536 text characters or extracted JSON Lines bytes |
 | `GOO_CHECKPOINT` | Empty | When supplied, write the final model weights to this file, replacing existing contents |
+| `GOO_SAVE_STATE` | Empty | Write restartable training state at the end |
+| `GOO_SAVE_EVERY` | `0` | Also save every N completed updates, up to 2,147,483,647. Zero disables periodic saves |
+| `GOO_RESUME` | Empty | Load trusted training state before the next update |
 
-The checkpoint contains a model
-state dictionary. It omits the optimizer and random number generator state.
+`GOO_CHECKPOINT` writes the model's state dictionary for Python inference.
+It omits the optimizer and random number generator state.
 Recreate the same model variant when loading the weights. The default
 final LayerNorm has a bias, while RMSNorm has only a weight.
+
+## Resume training
+
+Use `GOO_SAVE_STATE` to continue a run later. These commands use the
+embedded corpus, CPU and the default seed. They switch hosts in the
+middle of a shuffled group. Use the same Python environment for both.
+
+```sh
+GOO_SAMPLER=shuffle GOO_STEPS=5 GOO_SAVE_EVERY=2 GOO_SAVE_STATE=run.pt goo run workloads/byte_lm -t python
+GOO_SAMPLER=shuffle GOO_STEPS=11 GOO_RESUME=run.pt GOO_SAVE_STATE=run.pt GOO_CHECKPOINT=weights.pt goo run workloads/byte_lm -t native
+```
+
+The first run saves steps 2, 4 and 5. The second starts at step 6 and
+ends at 16. It keeps the original loss probe. A CPU run printed the
+following second report.
+
+```text
+resuming training from step 5
+step 16  training loss 3.4551
+cpu  fixed batch loss 5.0162 -> 3.2718
+saved training state at step 16
+```
+
+The restart file includes the model, AdamW state if applicable, global
+step, generators, probe and sampler progress. Streaming restores the
+[reader position and buffered data](src/cursor.goo) without replaying
+earlier minibatches. Shuffling keeps any unfinished group. Random
+sampling loads the corpus into memory again. A restart file can
+contain private training examples. Keep it with the data and
+[load only trusted files](https://docs.pytorch.org/docs/2.15/generated/torch.load.html).
+Goo requests `weights_only=True` for the full training dictionary.
+
+Keep the model, optimizer, precision, device, CUDA graph setting, seed,
+sampler, shuffle group size and data unchanged. For a file, Goo checks
+its resolved path, size and modification time along with the selected
+format and JSON field. This check cannot detect all content changes.
+You can change `GOO_CHUNK_CHARS`, timing, save interval and destinations.
+Use compatible PyTorch and Python versions. CUDA graph replay starts
+with a fresh warmup on each invocation.
+
+Use a positive `GOO_SAVE_EVERY` with `GOO_SAVE_STATE` to keep progress
+during a long run. The interval follows the global step number. If a
+run stops during update 5 with an interval of 2, resume from step 4.
+Intermediate saves count toward training time. The final save happens
+after timing. Use `GOO_RESUME` alone to leave the source file in place.
+To advance that file, give `GOO_SAVE_STATE` the same path. Keep the
+weights file and the corpus separate from the training state.
+
+Each [save](src/checkpoint.goo) writes a temporary file under the
+destination directory and replaces the target after serialization.
+The directory must already exist. On Linux the new files are readable
+and writable by the owner only. Each file is replaced independently.
+See [RFC 0171](../../rfcs/0171-training-state.md) for the format and
+[the restart tests](../../tests/resume.py) for failure scenarios.
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_resume -- --ignored --nocapture
+```
 
 ## Stream a text file
 
