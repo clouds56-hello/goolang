@@ -177,3 +177,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0156](0156-lazy-iteration.md) | Lazy iteration | Implemented |
 | [0157](0157-lexical-paths.md) | Lexical paths | Implemented |
 | [0158](0158-process-inputs.md) | Process arguments and environment | Implemented |
+| [0159](0159-file-io.md) | Bounded file I/O | Proposed |
