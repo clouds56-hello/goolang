@@ -4,7 +4,8 @@ This workload runs a small causal transformer on CPU or CUDA. The training
 program is written in Goo. It imports PyTorch for tensors, automatic
 differentiation and optimization. The default corpus is embedded, so a run
 needs no dataset or pretrained weights. The model is deliberately small
-enough for a short correctness test.
+enough for a short correctness test. To reuse an existing tokenizer,
+[train on packed token IDs](#train-on-packed-token-ids).
 
 From the checkout, select a matching CPython environment with PyTorch.
 `goo` defaults to bytecode for Python 3.14. Pass `--python-version 3.12` or
@@ -45,25 +46,27 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_STEPS` | `64` | Number of additional optimizer updates, from 1 to 2,147,483,647 |
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA with the random sampler |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
-| `GOO_CORPUS` | Embedded lines | Path to a UTF-8 file yielding at least 17 training bytes |
-| `GOO_CORPUS_FORMAT` | `text` | Use `jsonl` for one object per line or `shards` for a manifest |
+| `GOO_CORPUS` | Embedded lines | Path to a file or manifest with at least 17 tokens per file |
+| `GOO_VOCAB_SIZE` | `256` | Number of model token IDs, from 2 to 262,144 |
+| `GOO_CORPUS_FORMAT` | `text` | Use `jsonl` for records, `u16le` or `u32le` for ID files or `shards` for a manifest |
 | `GOO_TEXT_FIELD` | `text` | Required string member of each JSON object |
 | `GOO_SAMPLER` | `random` | Draw with replacement, use `stream` for consecutive windows or `shuffle` to reorder groups of windows |
 | `GOO_SEED` | `42` | Seed PyTorch and the separate Goo shuffle generator, from 0 to 9,223,372,036,854,775,807 |
 | `GOO_SHUFFLE_BATCHES` | `16` | Batches per group for `shuffle` only, from 1 to 256 |
-| `GOO_CHUNK_CHARS` | `4096` | Stream chunks of 1 to 65,536 text characters or extracted JSON Lines bytes |
+| `GOO_CHUNK_CHARS` | `4096` | Stream 1 to 65,536 text characters, extracted JSON Lines bytes or packed IDs per read |
 | `GOO_CHECKPOINT` | Empty | When supplied, write the final model weights to this file, replacing existing contents |
 | `GOO_SAVE_STATE` | Empty | Write restartable training state at the end |
 | `GOO_SAVE_EVERY` | `0` | Also save every N completed updates, up to 2,147,483,647. Zero disables periodic saves |
 | `GOO_RESUME` | Empty | Load trusted training state before the next update |
 | `GOO_EVAL_CORPUS` | Empty | Also evaluate the model on this separate file |
-| `GOO_EVAL_FORMAT` | `text` | Use `jsonl` for validation records or `shards` for a separate manifest |
+| `GOO_EVAL_FORMAT` | `text` | Same choices as `GOO_CORPUS_FORMAT`, independent of the training format |
 | `GOO_EVAL_TEXT_FIELD` | `text` | String field to read from validation records |
 | `GOO_EVAL_EVERY` | `0` | Also validate every N updates. Zero selects final evaluation only |
 
 `GOO_CHECKPOINT` writes the model's state dictionary for Python inference.
 It omits the optimizer and random number generator state.
-Recreate the same model variant when loading the weights. The default
+Recreate the same model variant and vocabulary size when loading weights.
+The default
 final LayerNorm has a bias, while RMSNorm has only a weight.
 
 ## Resume training
@@ -97,7 +100,7 @@ contain private training examples. Keep it with the data and
 [load only trusted files](https://docs.pytorch.org/docs/2.15/generated/torch.load.html).
 Goo requests `weights_only=True` for the full training dictionary.
 
-Keep the model, optimizer, precision, device, CUDA graph setting, seed,
+Keep the model, vocabulary, optimizer, precision, device, CUDA graph setting, seed,
 sampler, shuffle group size and data unchanged. For a file, Goo checks
 its resolved path, size and modification time along with the selected
 format and JSON field. This check cannot detect all content changes.
@@ -284,12 +287,96 @@ resident memory went from 687.0 to 687.3 MiB on CPython and stayed at
 687.7 MiB on native as the file grew from 9,344 to 16,786,560 bytes.
 These measurements include PyTorch and depend on the record size.
 
+## Train on packed token IDs
+
+Keep your existing tokenizer and pass its numeric IDs to Goo.
+This example uses a vocabulary of 512 entries. ID 511 occupies one
+position in the model.
+
+```python
+from pathlib import Path
+import struct
+
+ids = [1, 257, 7, 511, 42, 256, 3, 300] * 8
+Path("tokens.bin").write_bytes(struct.pack("<64H", *ids))
+```
+
+You can also [write the same file in Goo](../../packages/datasets/README.md#write-packed-tokens)
+on Wasm, CPython or native Linux. Either producer replaces `tokens.bin`.
+
+```sh
+goo run workloads/token_ids -t wasm -- tokens.bin
+GOO_CORPUS=tokens.bin GOO_CORPUS_FORMAT=u16le GOO_VOCAB_SIZE=512 GOO_SAMPLER=stream GOO_STEPS=3 goo run workloads/byte_lm -t python
+```
+
+Here 128 bytes encode 64 tokens. One pass yields 48 windows of 17
+tokens, or three full batches. On CPU the fixed probe loss fell from
+6.3022 to 5.5781. Substitute `-t native` to train with the compiled
+executable on Linux.
+
+| Format | Bytes per ID | Python `struct` code | Largest representable ID |
+| --- | ---: | --- | ---: |
+| `u16le` | 2 | `<H` | 65,535 |
+| `u32le` | 4 | `<I` | 4,294,967,295 |
+
+- Write unsigned little-endian integers consecutively, without a header,
+  delimiters or padding. Include special tokens yourself. Keep the
+  tokenizer version and vocabulary mapping with the dataset and weights.
+- Choose `GOO_VOCAB_SIZE` to cover every ID, from 0 through
+  `GOO_VOCAB_SIZE - 1`. The workload accepts up to 262,144 entries.
+  With a size of 511 the example fails on ID 511. The embedding,
+  output projection and logits all grow with vocabulary size. At
+  65,536 entries, one full batch has 64 MiB of FP32 logits alone.
+- Each file needs at least 17 complete IDs. [The reader](src/tokens.goo)
+  checks the length up front. It converts unsigned words to `torch.int64`
+  and checks the maximum on CPU before indexing on the selected device.
+  `random` loads the entire file. With `stream` or `shuffle` a read takes
+  up to `GOO_CHUNK_CHARS` whole IDs. The trainer checks each block when
+  it needs it, so a later invalid ID can fail after earlier updates.
+- Use `GOO_EVAL_FORMAT=u16le` or `u32le` for a separate validation file.
+  `N` tokens give `N - 1` held-out predictions. Compare perplexity only
+  with the same tokenizer, examples and context rules.
+- A [manifest](#train-on-shards) can mix files of different widths
+  using the same vocabulary. A [restart](#resume-training) checks
+  every encoding and the vocabulary size. Existing 256-token restart
+  files keep working.
+
+From Python, [import the compiled module](#evaluate-held-out-text) to
+create a model and inspect a block without running the trainer.
+
+```python
+from pathlib import Path
+import byte_lm
+
+model = byte_lm.create_token_model("cpu", 512)
+rows = byte_lm.packed_sequences(Path("tokens.bin").read_bytes(), "u16le", 512, "cpu")
+assert tuple(rows.shape) == (48, 17)
+assert rows[0, 3].item() == 511
+report = byte_lm.evaluate(model, "tokens.bin", "u16le", "", 4096)
+assert report["tokens"] == 63
+```
+
+The returned rows share overlapping views of a new long tensor.
+The original bytes can be released. Use
+`create_token_kernel_model(device, train_ops, vocab_size)` with the
+[Goo kernels](#train-with-differentiable-goo-kernels). The existing
+`create_model` and `create_kernel_model` functions use 256 entries.
+
+See [RFC 0174](../../rfcs/0174-packed-token-ids.md) and the
+[PyTorch comparison](../../tests/token_ids.py). It checks the logits,
+gradients, labels, optimizer updates and held-out loss on both hosts,
+including mixed-width restarts and an update with ID 65,539.
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_token_ids -- --ignored --nocapture
+```
+
 ## Train on shards
 
 Use a [JSON manifest](train_shards.json) to train on an ordered group
 of files. Each relative path starts in the manifest's directory.
-You can mix text and JSON Lines. Each JSON entry selects its own
-field, which defaults to `text`.
+You can mix text, JSON Lines and [packed ID files](#train-on-packed-token-ids).
+Each JSON Lines entry selects its own field, which defaults to `text`.
 
 ```json
 [
@@ -309,8 +396,8 @@ GOO_CORPUS=workloads/byte_lm/train_shards.json GOO_CORPUS_FORMAT=shards GOO_SAMP
 The sample reads [train.txt](train.txt) and then
 [train.jsonl](train.jsonl). A short final batch trains at its actual
 size before switching files. Every shard must contain at least 17
-normalized bytes. The first example in a new file starts with its
-first byte. Windows and shuffle groups never cross file boundaries.
+tokens after decoding. The first example in a new file starts with its
+first token. Windows and shuffle groups never cross file boundaries.
 Inside a JSON Lines shard, documents are still joined with newlines.
 The shuffle generator continues across files and passes.
 
@@ -330,7 +417,7 @@ Use `GOO_EVAL_FORMAT=shards` and `GOO_EVAL_CORPUS` for a separate
 validation manifest. The trainer rejects files shared between splits,
 including hard links. Evaluation starts a fresh prediction context for
 each file, adds all token losses and divides by the combined prediction
-count. A file of `N` bytes contributes `N - 1` predictions. Python
+count. A file of `N` tokens contributes `N - 1` predictions. Python
 callers can pass `"shards"` to `byte_lm.evaluate` as well.
 
 See [RFC 0173](../../rfcs/0173-ordered-shards.md) for the rules and the
@@ -359,7 +446,7 @@ reader can stop early. It does not measure a full pass over 128 MiB.
 
 ## Shuffle windows while streaming
 
-Use `GOO_SAMPLER=shuffle` to mix nearby examples in either file format.
+Use `GOO_SAMPLER=shuffle` to mix nearby examples in any supported file format.
 The trainer reads up to `16 * GOO_SHUFFLE_BATCHES` windows at a time,
 then trains on them in a reproducible order. Keep `GOO_CUDA_GRAPH=0`.
 
@@ -625,7 +712,7 @@ the forward pass, backward pass and optimizer.
   original views and runs outside the training timer.
 - [model.goo](src/model.goo) adds token and position embeddings, applies
   one four-head transformer layer with a width of 32 and projects to
-  256 byte scores. A triangular [attention mask](https://docs.pytorch.org/docs/stable/generated/torch.nn.modules.transformer.Transformer.html)
+  one score per token in the vocabulary. A triangular [attention mask](https://docs.pytorch.org/docs/stable/generated/torch.nn.modules.transformer.Transformer.html)
   prevents a position from seeing a future token. The
   [cross-entropy loss](https://docs.pytorch.org/docs/2.15/generated/torch.nn.CrossEntropyLoss.html)
   receives scores with the class dimension second.

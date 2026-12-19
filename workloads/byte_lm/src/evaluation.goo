@@ -5,7 +5,8 @@ use checkpoint::conflicts;
 use main::{choice, setting};
 use python::torch::nn::functional;
 use batches::BATCH_SIZE;
-use corpus::{byte_sequences, split_labels};
+use corpus::split_labels;
+use tokens::{token_width, rows_from_buffer};
 use inputs::{Dataset, check_files};
 use python::contextlib::ExitStack;
 use model::{CONTEXT, logits};
@@ -40,12 +41,15 @@ fn sum_loss(scores: PyObject, labels: PyObject) -> PyObject {
 
 fn score(model: PyObject, device: str, stream: Stream) -> Result<PyObject, str> {
   let total = torch::zeros([1], device: device, dtype: torch::float64);
+  let vocab_size = i32(model["tokens"].num_embeddings);
   let mut cursor = stream;
   let mut tokens = 0n;
   let mut batches = 0n;
   loop {
     let Option::Some((data, next)) = cursor.next_in_pass()? else { break; };
-    let (inputs, labels) = split_labels(byte_sequences(data, device));
+    let width = next.reader.width();
+    let rows = rows_from_buffer(py::bytearray(data), width, vocab_size, device)?;
+    let (inputs, labels) = split_labels(rows);
     let scores = logits(model, inputs);
     // The first row also predicts the short prefixes. Every row
     // contributes its last prediction exactly once.
@@ -55,7 +59,7 @@ fn score(model: PyObject, device: str, stream: Stream) -> Result<PyObject, str> 
       tokens += last;
     }
     total.add_(sum_loss(scores.select(1, last), labels.select(1, last)));
-    tokens += data.len() - CONTEXT;
+    tokens += data.len() / width - CONTEXT;
     batches += 1;
     cursor = next;
   }
@@ -85,8 +89,9 @@ pub fn evaluate(
   model: PyObject, path: str, format: str, field: str, chunk_size: i32,
 ) -> PyObject {
   if path == "" || chunk_size < 1 || chunk_size > 65536 ||
-    !["text", "jsonl", "shards"].contains(format) || (format == "jsonl" && field == "") {
-    println("Expected a validation path, text, jsonl or shards and a read size from 1 to 65536.");
+    !["text", "jsonl", "shards", "u16le", "u32le"].contains(format) ||
+    (format == "jsonl" && field == "") {
+    println("Expected a validation path, supported file format and a read size from 1 to 65536.");
     assert(false);
   }
   let dataset = Dataset::new(path, format, field, "GOO_EVAL_CORPUS");
@@ -96,6 +101,7 @@ pub fn evaluate(
 
 fn evaluate_dataset(model: PyObject, dataset: Dataset, chunk_size: i32) -> PyObject {
   let mut result: Result<PyObject, str> = Result::Err("validation file read failed");
+  let width = token_width(dataset.format);
   if dataset.parts.len() > 0 {
     with ExitStack() as stack {
       let series = Series { files: dataset.parts, stack };
@@ -103,6 +109,10 @@ fn evaluate_dataset(model: PyObject, dataset: Dataset, chunk_size: i32) -> PyObj
     }
   } else if let Option::Some(records) = dataset.documents() {
     result = evaluate_stream(model, Stream::new(Reader::records(records), chunk_size, BATCH_SIZE));
+  } else if width > 1 {
+    with py::open(dataset.path, "rb") as file {
+      result = evaluate_stream(model, Stream::new(Reader::Packed(file, width), chunk_size, BATCH_SIZE));
+    }
   } else {
     with py::open(dataset.path, "r", encoding: "utf-8") as file {
       result = evaluate_stream(model, Stream::new(Reader::Text(file), chunk_size, BATCH_SIZE));
@@ -141,7 +151,7 @@ fn validation(training: Dataset) -> Option<Validation> {
       assert(false);
     }
   }
-  let format = choice("GOO_EVAL_FORMAT", ["text", "jsonl", "shards"]);
+  let format = choice("GOO_EVAL_FORMAT", ["text", "jsonl", "shards", "u16le", "u32le"]);
   let field = var("GOO_EVAL_TEXT_FIELD").unwrap_or("text");
   if format == "jsonl" && field == "" {
     println("GOO_EVAL_FORMAT=jsonl requires a nonempty GOO_EVAL_TEXT_FIELD.");

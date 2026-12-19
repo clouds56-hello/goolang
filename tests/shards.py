@@ -11,8 +11,9 @@ import sys
 from unittest.mock import patch
 
 import torch
-from torch import nn
-import torch.nn.functional as functional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from training_batches import observe, shard_batches, verify
 
 
 root = Path(sys.argv[1]).resolve().parent
@@ -58,35 +59,11 @@ options = {
   "GOO_CHECKPOINT": "",
   "GOO_SAVE_STATE": str(state),
   "GOO_SAVE_EVERY": "0",
+  "GOO_VOCAB_SIZE": "256",
   "GOO_RESUME": "",
   "GOO_EVAL_CORPUS": "",
   "GOO_EVAL_EVERY": "0",
 }
-
-
-def batches(texts, shuffle):
-  # Independent key stream. Neither group offsets nor keys reset on a
-  # file change. The byte windows themselves never span files.
-  mask = (1 << 64) - 1
-
-  def key(i):
-    x = (42 + (i + 1) * 0x9e3779b97f4a7c15) & mask
-    x = ((x ^ (x >> 30)) * 0xbf58476d1ce4e5b9) & mask
-    x = ((x ^ (x >> 27)) * 0x94d049bb133111eb) & mask
-    return x ^ (x >> 31)
-
-  start = 0
-  while True:
-    for shard, text in enumerate(texts):
-      values = list(text.encode())
-      rows = torch.tensor([values[i:i + 17] for i in range(len(values) - 16)])
-      for group in rows.split(48):
-        if shuffle:
-          order = sorted(range(len(group)), key=lambda i: key(start + i))
-          group = group[order]
-        for batch in group.split(16):
-          yield shard, batch
-        start += len(group)
 
 
 def run(settings, use_native=False):
@@ -95,38 +72,15 @@ def run(settings, use_native=False):
     result = subprocess.run([native], env={**os.environ, **env}, text=True, capture_output=True)
     assert result.returncode == 0, result.stdout + result.stderr
     return None
-  xs, ys = [], []
-  embed = nn.Embedding.forward
-  loss = functional.cross_entropy
-
-  def capture_x(layer, x):
-    if layer.num_embeddings == 256 and torch.is_grad_enabled():
-      xs.append(x.clone())
-    return embed(layer, x)
-
-  def capture_y(scores, labels, **kwargs):
-    if torch.is_grad_enabled():
-      ys.append(labels.clone())
-    return loss(scores, labels, **kwargs)
-
-  with patch.dict(os.environ, env), redirect_stdout(StringIO()):
-    with patch.object(nn.Embedding, "forward", capture_x), patch.object(functional, "cross_entropy", capture_y):
-      byte_lm.main()
-  return list(zip(xs, ys, strict=True))
+  return observe(byte_lm.main, env, 256)
 
 
 def load():
   return torch.load(state, map_location="cpu", weights_only=True)
 
 
-def verify(seen, expected):
-  assert len(seen) == len(expected)
-  for (x, y), (_, rows) in zip(seen, expected):
-    assert torch.equal(x, rows[:, :-1]) and torch.equal(y, rows[:, 1:])
-
-
 def train(sampler):
-  stream = batches(inputs, sampler == "shuffle")
+  stream = shard_batches([list(text.encode()) for text in inputs], sampler == "shuffle")
   expected = [next(stream) for _ in range(24)]
   torch.manual_seed(42)
   model = byte_lm.create_model("cpu")

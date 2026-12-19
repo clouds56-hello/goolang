@@ -1,0 +1,6 @@
+[package]
+name = "token_ids"
+version = "0.1.0"
+
+[dependencies]
+datasets = { path = "../../packages/datasets" }

@@ -169,6 +169,7 @@ options = {
   "GOO_SAVE_STATE": str(checkpoint),
   "GOO_RESUME": "",
   "GOO_SAVE_EVERY": "3",
+  "GOO_VOCAB_SIZE": "256",
   "GOO_EVAL_CORPUS": str(valid),
   "GOO_EVAL_FORMAT": "jsonl",
   "GOO_EVAL_TEXT_FIELD": "body",

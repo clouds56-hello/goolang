@@ -6,8 +6,9 @@ use python::torch;
 use python::torch::cuda;
 use python::torch::optim;
 use python::PyObject;
-use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_adamw};
-use corpus::{read_tokens, open_corpus, buffer_rows, batch};
+use model::{CONTEXT, VOCAB, MAX_VOCAB, create_token_model, create_token_kernel_model, probe_loss, train_adamw};
+use corpus::{read_tokens, open_corpus, batch};
+use tokens::{token_width, rows_from_buffer, require_rows};
 use inputs::Dataset;
 use python::contextlib::ExitStack;
 use stream::{Reader, Stream, Series};
@@ -45,7 +46,7 @@ fn setting(name: str, fallback: int, low: int, high: int) -> int {
 }
 
 fn dataset(sampler: str) -> Dataset {
-  let format = choice("GOO_CORPUS_FORMAT", ["text", "jsonl", "shards"]);
+  let format = choice("GOO_CORPUS_FORMAT", ["text", "jsonl", "shards", "u16le", "u32le"]);
   let path = var("GOO_CORPUS").unwrap_or("");
   let field = var("GOO_TEXT_FIELD").unwrap_or("text");
   if format == "jsonl" && (path == "" || field == "") {
@@ -100,11 +101,13 @@ fn train(device: str, replay: bool, seed: int) {
   };
   let training = dataset(sampler);
   let source = training.documents();
+  let width = token_width(training.format);
+  let vocab_size = i32(setting("GOO_VOCAB_SIZE", int(VOCAB), 2, int(MAX_VOCAB)));
   let held_out = validation(training);
   let model = if variant == "kernel" {
-    create_kernel_model(device, importlib::import_module("train_ops"))
+    create_token_kernel_model(device, importlib::import_module("train_ops"), vocab_size)
   } else {
-    create_model(device)
+    create_token_model(device, vocab_size)
   };
   let optimizer = if method == "clipped_sgd" {
     importlib::import_module("train_ops")
@@ -130,7 +133,7 @@ fn train(device: str, replay: bool, seed: int) {
       assert(false);
     }
     let run = (stream: Stream) => {
-      let initial = Batches::new(stream, device, rng);
+      let initial = Batches::new(stream, device, rng, vocab_size);
       let (probe, rest) = match resume {
         Option::None => initial.next_batch(),
         Option::Some(saved) => {
@@ -176,18 +179,22 @@ fn train(device: str, replay: bool, seed: int) {
       }
     } else if let Option::Some(records) = source {
       run(Stream::new(Reader::records(records), i32(chars), group_size));
+    } else if width > 1 {
+      with py::open(training.path, "rb") as reader {
+        run(Stream::new(Reader::Packed(reader, width), i32(chars), group_size));
+      }
     } else {
       with open_corpus() as reader {
         run(Stream::new(Reader::Text(reader), i32(chars), group_size));
       }
     }
   } else {
-    let tokens = read_tokens(source);
+    let tokens = read_tokens(source, width);
     if int(py::len(tokens)) <= CONTEXT {
       println(f"GOO_CORPUS needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
       assert(false);
     }
-    let rows = buffer_rows(tokens, device);
+    let rows = require_rows(rows_from_buffer(tokens, width, vocab_size, device));
     let (probe, labels) = match resume {
       Option::None => batch(rows, BATCH_SIZE),
       Option::Some(saved) => (saved.probe, saved.labels),

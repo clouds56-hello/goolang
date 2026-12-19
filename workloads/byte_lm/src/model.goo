@@ -7,31 +7,41 @@ use batches::TokenBatch;
 
 const WIDTH: i32 = 32;
 const VOCAB: i32 = 256;
+const MAX_VOCAB: i32 = 262144;
 pub const CONTEXT: i32 = 16;
 
 // Register every trainable component together so parameters(), to()
 // and state_dict() all see the same model.
-fn transformer(device: str, activation: PyObject, norm: PyObject) -> PyObject {
+fn transformer(device: str, activation: PyObject, norm: PyObject, vocab_size: i32) -> PyObject {
+  assert(vocab_size >= 2 && vocab_size <= MAX_VOCAB);
   nn::ModuleDict({
-    "tokens": nn::Embedding(VOCAB, WIDTH),
+    "tokens": nn::Embedding(vocab_size, WIDTH),
     "positions": nn::Embedding(CONTEXT, WIDTH),
     "layer": nn::TransformerEncoderLayer(
       WIDTH, 4, dim_feedforward: 64, dropout: 0.0,
       activation: activation, batch_first: true,
     ),
     "norm": norm,
-    "head": nn::Linear(WIDTH, VOCAB),
+    "head": nn::Linear(WIDTH, vocab_size),
   }).to(device)
 }
 
 pub fn create_model(device: str) -> PyObject {
-  transformer(device, functional::gelu, nn::LayerNorm(WIDTH))
+  create_token_model(device, VOCAB)
+}
+
+pub fn create_token_model(device: str, vocab_size: i32) -> PyObject {
+  transformer(device, functional::gelu, nn::LayerNorm(WIDTH), vocab_size)
 }
 
 pub fn create_kernel_model(device: str, kernels: PyObject) -> PyObject {
+  create_token_kernel_model(device, kernels, VOCAB)
+}
+
+pub fn create_token_kernel_model(device: str, kernels: PyObject, vocab_size: i32) -> PyObject {
   let norm = nn::RMSNorm(WIDTH, eps: 0.00001);
   py::setattr(norm, "goo_sum_squares", kernels.sum_squares);
-  transformer(device, kernels.squared_relu, norm)
+  transformer(device, kernels.squared_relu, norm, vocab_size)
 }
 
 fn normalize(norm: PyObject, state: PyObject) -> PyObject {

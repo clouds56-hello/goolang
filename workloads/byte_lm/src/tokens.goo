@@ -1,0 +1,72 @@
+use python::{PyObject, torch, sys};
+use python::array::array;
+use python::builtins as py;
+use python::pathlib::Path;
+use corpus::buffer_rows;
+use model::{CONTEXT, MAX_VOCAB};
+
+fn token_width(format: str) -> i32 {
+  match format {
+    "u16le" => 2,
+    "u32le" => 4,
+    _ => 1,
+  }
+}
+
+fn check_length(path: str, width: i32) {
+  let size = int(Path(path).stat().st_size);
+  if size % width != 0n {
+    println(f"{path} ends with an incomplete {width}-byte token ID.");
+    assert(false);
+  }
+  if size <= CONTEXT * width {
+    println(f"{path} needs at least {CONTEXT + 1} token IDs.");
+    assert(false);
+  }
+}
+
+fn storage(buffer: PyObject, width: i32) -> PyObject {
+  if width == 1 { return torch::frombuffer(buffer, dtype: torch::uint8); }
+  let dtype = if width == 2 { torch::uint16 } else { torch::uint32 };
+  if str(sys::byteorder) == "little" { return torch::frombuffer(buffer, dtype: dtype); }
+  let kind = if width == 2 { "H" } else { "I" };
+  let words = array(kind);
+  assert(i32(words.itemsize) == width);
+  words.frombytes(buffer);
+  words.byteswap();
+  torch::frombuffer(words, dtype: dtype)
+}
+
+// Validate unsigned IDs on CPU, before an invalid index can reach
+// a device kernel. Only long storage survives the conversion.
+fn rows_from_buffer(
+  buffer: PyObject, width: i32, vocab_size: i32, device: str,
+) -> Result<PyObject, str> {
+  let size = int(py::len(buffer));
+  if size % width != 0n { return Result::Err(f"incomplete {width}-byte token ID"); }
+  if size <= CONTEXT * width { return Result::Err(f"needs at least {CONTEXT + 1} token IDs"); }
+  if width == 1 && vocab_size >= 256 { return Result::Ok(buffer_rows(buffer, device)); }
+  let ids = storage(buffer, width).long();
+  let largest = int(ids.max().item());
+  if largest >= vocab_size {
+    return Result::Err(f"token ID {largest} is outside 0..={vocab_size - 1}");
+  }
+  Result::Ok(ids.to(device).unfold(0, CONTEXT + 1, 1))
+}
+
+fn require_rows(result: Result<PyObject, str>) -> PyObject {
+  match result {
+    Result::Ok(rows) => rows,
+    Result::Err(reason) => {
+      println(f"GOO_CORPUS {reason}");
+      assert(false);
+      py::list()
+    },
+  }
+}
+
+pub fn packed_sequences(data: bytes, format: str, vocab_size: i32, device: str) -> PyObject {
+  let width = token_width(format);
+  assert(width > 1 && vocab_size >= 2 && vocab_size <= MAX_VOCAB);
+  require_rows(rows_from_buffer(py::bytearray(data), width, vocab_size, device))
+}

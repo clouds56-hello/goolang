@@ -4,6 +4,7 @@ use python::{PyObject, operator};
 use python::builtins as py;
 use python::pathlib::Path;
 use std::env::var;
+use tokens::{check_length, token_width};
 
 struct Dataset {
   path: str,
@@ -27,6 +28,14 @@ fn identity(path: str) -> str {
 impl Dataset {
   fn new(path: str, format: str, field: str, label: str) -> Self {
     let mut parts: [Shard] = [];
+    let width = token_width(format);
+    if width > 1 {
+      if path == "" {
+        println(f"{label} requires a packed token file.");
+        assert(false);
+      }
+      check_length(path, width);
+    }
     if format == "shards" {
       match read_manifest(path) {
         Result::Ok(files) => { parts = files; },
@@ -52,11 +61,14 @@ impl Dataset {
     if self.parts.len() == 0 { return input; }
     let parts = py::list();
     for part in self.parts {
-      let field = match part.encoding {
-        Encoding::Text => "",
-        Encoding::JsonLines(name) => name,
+      let file = file_id(part.path);
+      let info = match part.encoding {
+        Encoding::Text => py::dict(file: file, field: ""),
+        Encoding::JsonLines(name) => py::dict(file: file, field: name),
+        Encoding::UInt16Le => py::dict(file: file, format: "u16le"),
+        Encoding::UInt32Le => py::dict(file: file, format: "u32le"),
       };
-      parts.append(py::dict(file: file_id(part.path), field: field));
+      parts.append(info);
     }
     py::dict(manifest: input, shards: parts)
   }
@@ -74,6 +86,8 @@ impl Dataset {
         assert(false);
       }
       let key = identity(part.path);
+      let width = part.encoding.width();
+      if width > 1 { check_length(part.path, width); }
       if source == key {
         println(f"{self.path} shard {i + 1} refers to its own manifest");
         assert(false);

@@ -1,6 +1,6 @@
 # RFC 0174 · Packed token IDs and configurable vocabularies
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Packed windows](0168-byte-windows.md), [restart](0171-training-state.md), [evaluation](0172-held-out-evaluation.md), [shards](0173-ordered-shards.md)
 
@@ -124,4 +124,19 @@ choices.
 
 ## Decision and evidence
 
-Proposed for projects that already produce tokenized datasets.
+Implemented in [datasets](../packages/datasets/README.md#write-packed-tokens)
+and the [training workload](../workloads/byte_lm/README.md#train-on-packed-token-ids).
+The headerless layout lets existing tokenizers write directly into
+the input format. ID checks run before device transfer. The model
+stores the configured vocabulary in the embedding and projection.
+
+[The portable writer test](../tests/cli/shards.rs) compares the sample
+with the Python code above on CPython, Bun, Node and native Linux.
+[Training tests](../tests/token_ids.py) checked both model variants
+in FP32 and BF16 on CPU, a real optimizer update through ID 65,539,
+161 predictions over unequal shards, all samplers, nine restarts,
+range failures and short or truncated input. Packed views preserved
+IDs through 262,143 with independent storage. The previous trainer
+and this version exchanged sharded 256-token checkpoints in both
+directions with equal tensors, random state and cursor at step seven.
+The host used for these checks is little-endian.

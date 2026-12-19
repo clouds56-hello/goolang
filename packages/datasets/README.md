@@ -1,4 +1,4 @@
-# Dataset manifests
+# Dataset manifests and token files
 
 Use `datasets::shards` to inspect or validate the layout of a dataset
 with ordinary Goo code. The parser uses the portable standard library
@@ -23,7 +23,8 @@ lists files in processing order.
 
 Each entry needs a nonempty `path`. Relative paths start in the
 manifest's directory. Absolute paths stay absolute. The format
-defaults to `text`. The optional `field` applies to `jsonl` alone
+defaults to `text`. Use `u16le` or `u32le` for [packed tokens](#write-packed-tokens).
+The optional `field` applies to `jsonl` alone
 and defaults to `text`. Unknown keys, nested manifests, an empty
 array and malformed entries return errors. Repeating a path includes
 it again. The JSON document follows the [standard library's size and
@@ -33,7 +34,9 @@ depth limits](../../docs/standard_library.md#json).
 - `parse_manifest(value, origin)` takes a parsed `std::json::Value` and
   the path of the manifest for resolving relative file names.
 - Both return `Result<[Shard], str>`. A `Shard` contains a path and an
-  `Encoding`. Match `Encoding::Text` or `Encoding::JsonLines(field)`.
+  `Encoding`. Match `Encoding::Text`, `Encoding::JsonLines(field)`,
+  `Encoding::UInt16Le` or `Encoding::UInt32Le`. The `width()` method
+  returns 1 for byte tokens and 2 or 4 for packed tokens.
 
 These functions inspect the manifest without opening the data files.
 The [inspection command](../../workloads/shard_plan/src/main.goo) prints
@@ -50,3 +53,41 @@ directory. Consumers decide which locations are appropriate. The
 [trainer](../../workloads/byte_lm/README.md#train-on-shards) additionally
 checks the files and keeps validation and output paths separate.
 See [RFC 0173](../../rfcs/0173-ordered-shards.md).
+
+## Write packed tokens
+
+[`datasets::tokens`](src/tokens.goo) serializes lists of `int` on all
+three targets. Choose a width that fits every ID. Both functions
+return `Result<bytes, str>` and use unsigned little-endian order.
+The output has no header or separator.
+
+| Function | ID range | Matching Python `struct` format for one ID |
+| --- | --- | --- |
+| `pack_u16(ids)` | 0 through 65,535 | `"<H"` |
+| `pack_u32(ids)` | 0 through 4,294,967,295 | `"<I"` |
+
+```goo
+use datasets::tokens::pack_u16;
+
+fn main() {
+  assert(pack_u16([1n, 257n, 511n]) == Result::Ok(b"\x01\x00\x01\x01\xff\x01"));
+  assert(pack_u16([65536n]).is_err());
+}
+```
+
+A block can produce at most 16 MiB. The input list and temporary
+encodings need additional memory. For a large dataset, process
+smaller blocks with [`write_bytes` and `append_bytes`](../../docs/standard_library.md#files)
+or keep your current Python tokenizer. Vocabulary limits are specific
+to the model that consumes the file.
+
+The [sample producer](../../workloads/token_ids/src/main.goo) writes 64
+IDs to a path of your choice. It replaces the file if it exists.
+
+```sh
+goo run workloads/token_ids -t wasm -- tokens.bin
+```
+
+See [the training guide](../../workloads/byte_lm/README.md#train-on-packed-token-ids)
+for a compatible Python example and [RFC 0174](../../rfcs/0174-packed-token-ids.md)
+for the interchange rules.

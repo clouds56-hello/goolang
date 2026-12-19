@@ -190,6 +190,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Prepare token IDs from bytes](workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and compare the CPU cost of constructing overlapping windows from buffers and lists.
 - [Resume a training run](workloads/byte_lm/README.md#resume-training) with the model, optimizer and exact next batch, even partway through a shuffled group.
 - [Measure loss and perplexity](workloads/byte_lm/README.md#evaluate-held-out-text) on a separate validation file from Goo or Python.
+- [Reuse a Python tokenizer](workloads/byte_lm/README.md#train-on-packed-token-ids) by training on 16-bit or 32-bit token files and choosing a vocabulary size.
 - [Inspect dataset manifests](packages/datasets/README.md) on any target and [train on ordered shards](workloads/byte_lm/README.md#train-on-shards) with bounded reads.
 - [Check PyTorch tensors](packages/tensors/README.md) for dtype, shape, device and contiguity, then use types such as `Tensor<Int64>` in Goo.
 - [Numerical kernels](docs/kernels.md) compile Goo functions to CPU loops and NVIDIA PTX. [Reuse Python arrays or NumPy buffers](docs/kernels.md#reuse-a-cpu-output-buffer) on CPU, or use PyTorch tensors for first-order gradients and last-axis sums.

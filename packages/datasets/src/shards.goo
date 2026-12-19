@@ -1,7 +1,18 @@
 use std::json::{Value, load};
 use std::path::Path;
 
-pub enum Encoding { Text, JsonLines(str) }
+pub enum Encoding { Text, JsonLines(str), UInt16Le, UInt32Le }
+
+impl Encoding {
+  pub fn width(self) -> i32 {
+    match self {
+      Self::UInt16Le => 2,
+      Self::UInt32Le => 4,
+      _ => 1,
+    }
+  }
+}
+
 pub struct Shard { path: str, encoding: Encoding }
 
 fn optional_string(row: Value, key: str, fallback: str) -> Result<str, str> {
@@ -22,13 +33,13 @@ fn entry(row: Value, parent: Path) -> Result<Shard, str> {
   let path = optional_string(row, "path", "")?;
   if path == "" || path.contains("\0") { return Result::Err("invalid path"); }
   let format = optional_string(row, "format", "text")?;
+  if format != "jsonl" && row.get("field").is_some() { return Result::Err("field requires jsonl"); }
   let encoding = match format {
-    "text" => {
-      if row.get("field").is_some() { return Result::Err("field requires jsonl"); }
-      Encoding::Text
-    },
+    "text" => Encoding::Text,
+    "u16le" => Encoding::UInt16Le,
+    "u32le" => Encoding::UInt32Le,
     "jsonl" => Encoding::JsonLines(optional_string(row, "field", "text")?),
-    _ => { return Result::Err("format must be text or jsonl"); },
+    _ => { return Result::Err("format must be text, jsonl, u16le or u32le"); },
   };
   Result::Ok(Shard { path: str(parent.join(path)), encoding })
 }

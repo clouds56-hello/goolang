@@ -1,0 +1,17 @@
+use datasets::tokens::pack_u16;
+use std::env::args;
+use std::fs::write_bytes;
+
+fn main() {
+  let [path] = args() else {
+    println("Supply a destination path for 64 token IDs.");
+    assert(false);
+    return;
+  };
+  let ids = [1n, 257n, 7n, 511n, 42n, 256n, 3n, 300n] * 8;
+  let Result::Ok(data) = pack_u16(ids) else { assert(false); return; };
+  if let Result::Err(error) = write_bytes(path, data) {
+    println(path, error);
+    assert(false);
+  }
+}

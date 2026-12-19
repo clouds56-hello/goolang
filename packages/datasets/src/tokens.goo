@@ -1,0 +1,19 @@
+use std::fs::MAX_READ;
+
+// Export bounded blocks for use with write_bytes or append_bytes.
+fn pack(ids: [int], width: i32, limit: int) -> Result<bytes, str> {
+  if ids.len() > MAX_READ / width {
+    return Result::Err("packed IDs exceed 16 MiB");
+  }
+  let pieces = ids.enumerate().try_map(((i, id)) -> Result<bytes, str> {
+    if id < 0n || id > limit {
+      return Result::Err(f"token {i} has ID {id} outside 0..={limit}");
+    }
+    Result::Ok(id.to_bytes(width, "little"))
+  })?;
+  Result::Ok(b"".join(pieces))
+}
+
+pub fn pack_u16(ids: [int]) -> Result<bytes, str> { pack(ids, 2, 65535) }
+
+pub fn pack_u32(ids: [int]) -> Result<bytes, str> { pack(ids, 4, 4294967295n) }

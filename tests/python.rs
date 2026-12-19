@@ -3827,6 +3827,12 @@ fn byte_lm_shards() {
   run_data_pipeline("shards");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_token_ids() {
+  run_data_pipeline("token_ids");
+}
+
 fn run_data_pipeline(suite: &str) {
   let pkg = Package::load("workloads/byte_lm").unwrap();
   let program = pkg
@@ -3846,7 +3852,7 @@ fn run_data_pipeline(suite: &str) {
     .arg(&path);
   #[cfg(all(target_os = "linux", target_endian = "little"))]
   let executable = if std::env::var_os("GOO_TEST_NATIVE").is_some() {
-    if matches!(suite, "resume" | "evaluation") {
+    if matches!(suite, "resume" | "evaluation" | "token_ids") {
       let ops = Package::load("workloads/train_ops")
         .unwrap()
         .check()
@@ -3854,7 +3860,7 @@ fn run_data_pipeline(suite: &str) {
       let extension = goolang::native::emit_extension(&ops, "train_ops").unwrap();
       fs::write(temp.path().join("train_ops.so"), extension).unwrap();
     }
-    if suite == "evaluation" {
+    if matches!(suite, "evaluation" | "token_ids") {
       let extension = goolang::native::emit_extension(&program, "byte_lm").unwrap();
       fs::create_dir(temp.path().join("ext")).unwrap();
       fs::write(temp.path().join("ext/byte_lm.so"), extension).unwrap();
@@ -3933,6 +3939,7 @@ fn run_byte_lm(kernels: bool) {
       .env_remove("GOO_RESUME")
       .env_remove("GOO_SAVE_STATE")
       .env_remove("GOO_SAVE_EVERY")
+      .env_remove("GOO_VOCAB_SIZE")
       .env_remove("GOO_EVAL_CORPUS")
       .env_remove("GOO_EVAL_EVERY")
       .env("GOO_CORPUS", &input)

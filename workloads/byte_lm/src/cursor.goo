@@ -43,7 +43,7 @@ fn binary(data: PyObject, limit: i32) -> bytes {
 
 fn save_reader(reader: Reader) -> PyObject {
   match reader {
-    Reader::Text(file) => py::dict(position: file.tell()),
+    Reader::Text(file) | Reader::Packed(file, _) => py::dict(position: file.tell()),
     Reader::Records(source, data, index) => {
       let state = source.rows.state;
       py::dict(
@@ -58,6 +58,13 @@ fn restore_reader(reader: Reader, saved: PyObject) -> Reader {
   match reader {
     Reader::Text(file) => {
       file.seek(saved["position"]);
+      reader
+    },
+    Reader::Packed(file, width) => {
+      let position = number(saved, "position");
+      require(position >= 0n && position % width == 0n && position <= int(file.seek(0, 2)),
+        "packed position");
+      file.seek(position);
       reader
     },
     Reader::Records(source, _, _) => {
@@ -76,8 +83,9 @@ fn restore_reader(reader: Reader, saved: PyObject) -> Reader {
 
 fn save_cursor(cursor: Batches) -> PyObject {
   let stream = cursor.stream;
-  // Adjacent blocks share CONTEXT bytes. Keep each shared byte once.
-  let parts = [stream.blocks[i][..stream.size] for i in range(stream.index, stream.blocks.len())];
+  // Adjacent blocks share CONTEXT tokens. Keep each shared ID once.
+  let bytes_per_group = stream.size * stream.reader.width();
+  let parts = [stream.blocks[i][..bytes_per_group] for i in range(stream.index, stream.blocks.len())];
   let queued = b"".join(parts + [stream.tail]);
   let shuffle = match cursor.rng {
     Option::Some(rng) => rng.state,
@@ -97,7 +105,11 @@ fn save_cursor(cursor: Batches) -> PyObject {
   saved
 }
 
-fn restore_group(saved: PyObject, size: i32, device: str) -> Option<Selection> {
+fn valid_ids(data: PyObject, vocab_size: i32) -> bool {
+  int(data.min().item()) >= 0n && int(data.max().item()) < vocab_size
+}
+
+fn restore_group(saved: PyObject, size: i32, device: str, vocab_size: i32) -> Option<Selection> {
   if !bool(saved) { return Option::None; }
   let n = count(saved, "count");
   let offset = count(saved, "offset");
@@ -106,6 +118,7 @@ fn restore_group(saved: PyObject, size: i32, device: str) -> Option<Selection> {
   let indices = saved["indices"];
   require(int64(rows).and_then(x => x.require_shape([int(n), int(CONTEXT + 1)])).is_ok(),
     "shuffle rows");
+  require(valid_ids(rows, vocab_size), "shuffle token IDs");
   require(int64(indices).and_then(x => x.require_shape([int(n)])).is_ok() &&
     bool(torch::equal(indices.sort().values, torch::arange(n))), "shuffle permutation");
   Option::Some(Selection {
@@ -116,8 +129,10 @@ fn restore_group(saved: PyObject, size: i32, device: str) -> Option<Selection> {
 fn restore_cursor(cursor: Batches, saved: PyObject) -> Batches {
   let initial = cursor.stream;
   let reader = restore_reader(initial.reader, saved["reader"]);
-  let queued = binary(saved["queued"], 4 * 65536 + initial.size + CONTEXT);
-  let (blocks, tail) = queued.window_blocks(CONTEXT + 1, initial.size);
+  let width = reader.width();
+  let queued = binary(saved["queued"], 4 * 65536 + (initial.size + CONTEXT) * width);
+  require(queued.len() % width == 0, "packed stream buffer");
+  let (blocks, tail) = queued.window_blocks(CONTEXT * width + 1, initial.size * width);
   let started = flag(saved, "started");
   require(started, "stream progress");
   let stream = Stream { reader, blocks, tail, started, ..initial };
@@ -127,6 +142,6 @@ fn restore_cursor(cursor: Batches, saved: PyObject) -> Batches {
     return Batches { stream, ..cursor };
   }
   require(shuffle >= 0n && shuffle <= 0xffffffffffffffffn, "shuffle generator");
-  let pending = restore_group(saved["pending"], stream.size, cursor.device);
+  let pending = restore_group(saved["pending"], stream.size, cursor.device, cursor.vocab_size);
   Batches { stream, pending, rng: Option::Some(Random::new(shuffle)), ..cursor }
 }

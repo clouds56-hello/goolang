@@ -6,7 +6,8 @@ use python::tempfile::TemporaryDirectory;
 use python::torch::cuda;
 use inputs::Dataset;
 use batches::{BATCH_SIZE, Batches, token_batch};
-use cursor::{number, require, save_cursor};
+use cursor::{number, require, save_cursor, valid_ids};
+use model::VOCAB;
 
 const VERSION: i32 = 1;
 
@@ -57,6 +58,7 @@ fn prepare(
   }
   check_paths(dataset.path, weights, output, source);
   let device = str(model["tokens"].weight.device);
+  let vocab_size = i32(model["tokens"].num_embeddings);
   let settings = if output == "" && source == "" {
     py::dict()
   } else {
@@ -66,6 +68,7 @@ fn prepare(
       format: dataset.format, field: dataset.field,
     )
   };
+  if vocab_size != VOCAB { operator::setitem(settings, "vocab_size", vocab_size); }
   let plan = Checkpoint {
     model, optimizer, settings, device, adamw: method == "adamw", start: 0n,
     interval, weights, output,
@@ -83,6 +86,7 @@ fn prepare(
   let labels = saved["labels"];
   require(token_batch(probe, labels, "cpu").is_ok() &&
     i32(probe.size(0)) > 0 && i32(probe.size(0)) <= BATCH_SIZE, "probe");
+  require(valid_ids(probe, vocab_size) && valid_ids(labels, vocab_size), "probe token IDs");
   let cursor = saved["cursor"];
   require(bool(cursor) == (sampler != "random"), "sampler");
   model.load_state_dict(saved["model"]);

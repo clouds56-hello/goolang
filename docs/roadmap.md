@@ -57,8 +57,10 @@ and subsequent training unchanged. See [RFC 0172](../rfcs/0172-held-out-evaluati
 The trainer accepts [ordered shards](../workloads/byte_lm/README.md#train-on-shards)
 and keeps windows and shuffle groups within one file.
 [Inspect a manifest](../packages/datasets/README.md) before training.
-Next, support vocabularies larger than 256 tokens. Check that packed
-IDs stay intact across read sizes, file boundaries and restarts.
+[Packed ID files](../workloads/byte_lm/README.md#train-on-packed-token-ids)
+let a Python project reuse its tokenizer and choose up to 262,144
+vocabulary entries. [Tests](../tests/token_ids.py) check labels, loss
+and optimizer state across read sizes, file boundaries and restarts.
 
 ### 5. Performance on real training hardware
 

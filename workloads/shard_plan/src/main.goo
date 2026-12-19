@@ -18,6 +18,8 @@ fn main() {
   for (index, part) in parts.enumerate() {
     let encoding = match part.encoding {
       Encoding::Text => "text",
+      Encoding::UInt16Le => "u16le",
+      Encoding::UInt32Le => "u32le",
       Encoding::JsonLines(field) => f"jsonl({field})",
     };
     println(index + 1, encoding, part.path);

@@ -5,19 +5,29 @@ use model::CONTEXT;
 use documents::Documents;
 use std::iter::window_blocks;
 
+fn frozen(data: PyObject) -> bytes = py::bytes;
+
 // Text uses a Python context manager. A JSON cursor closes each read
 // and retains at most one decoded record plus the offset of its next byte.
 enum Reader {
   Text(PyObject),
+  Packed(PyObject, i32),
   Records(Documents, bytes, i32),
 }
 
 impl Reader {
+  fn width(self) -> i32 {
+    match self {
+      Self::Packed(_, width) => width,
+      _ => 1,
+    }
+  }
+
   fn records(source: Documents) -> Self { Self::Records(source, b"", 0) }
 
   fn rewind(self) -> Self {
     match self {
-      Self::Text(reader) => { reader.seek(0); self },
+      Self::Text(reader) | Self::Packed(reader, _) => { reader.seek(0); self },
       Self::Records(source, _, _) => Self::records(source.rewind()),
     }
   }
@@ -25,6 +35,11 @@ impl Reader {
   fn read(self, size: i32) -> Result<(bytes, Self), str> {
     match self {
       Self::Text(reader) => Result::Ok((str(reader.read(size)).encode(), self)),
+      Self::Packed(file, width) => {
+        let data = frozen(file.read(size * width));
+        if data.len() % width != 0 { return Result::Err(f"incomplete {width}-byte token ID"); }
+        Result::Ok((data, self))
+      },
       Self::Records(source, data, index) => {
         let (row, start, rest) = if index < data.len() {
           (data, index, source)
@@ -63,6 +78,10 @@ impl Series {
         Reader::Text(self.stack.enter_context(file))
       },
       Encoding::JsonLines(field) => Reader::records(Documents::new(part.path, field)),
+      Encoding::UInt16Le | Encoding::UInt32Le => {
+        let file = self.stack.enter_context(py::open(part.path, "rb"));
+        Reader::Packed(file, part.encoding.width())
+      },
     }
   }
 }
@@ -119,19 +138,22 @@ impl Stream {
     }
     let mut reader = self.reader;
     let mut tail = self.tail;
+    let width = reader.width();
+    let overlap = CONTEXT * width;
     loop {
       let (chunk, after) = reader.read(self.chunk_size)?;
       reader = after;
       if chunk.len() == 0 {
-        if tail.len() > CONTEXT {
+        if tail.len() > overlap {
           let next = Self { reader, blocks: [], index: 0, tail: b"", started: true, ..self };
           return Result::Ok(Option::Some((tail, next)));
         }
         if self.started { return Result::Ok(Option::None); }
+        if width > 1 { return Result::Err(f"needs at least {CONTEXT + 1} token IDs."); }
         return Result::Err(f"needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
       }
       let data = tail + chunk;
-      let (blocks, rest) = data.window_blocks(CONTEXT + 1, self.size);
+      let (blocks, rest) = data.window_blocks(overlap + 1, self.size * width);
       if blocks.len() > 0 {
         let next = Self { reader, blocks, index: 1, tail: rest, started: true, ..self };
         return Result::Ok(Option::Some((blocks[0], next)));

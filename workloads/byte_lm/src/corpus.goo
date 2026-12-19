@@ -18,13 +18,14 @@ fn embedded_lines() -> [str] {
 
 // A single writable byte buffer keeps Python's per-token objects out
 // of the input pipeline. JSON Lines can grow beyond a single record.
-fn read_tokens(source: Option<Documents>) -> PyObject {
+fn read_tokens(source: Option<Documents>, width: i32) -> PyObject {
   if let Option::Some(records) = source {
     let tokens = py::bytearray();
     for data in records { tokens.extend(data); }
     return tokens;
   }
   let path = var("GOO_CORPUS").unwrap_or("");
+  if width > 1 { return py::bytearray(Path(path).read_bytes()); }
   if path != "" {
     return py::bytearray(Path(path).read_text(encoding: "utf-8"), encoding: "utf-8");
   }

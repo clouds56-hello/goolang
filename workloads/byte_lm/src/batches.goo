@@ -1,9 +1,11 @@
 use python::torch;
+use python::builtins as py;
 use python::PyObject;
 use std::random::Random;
 use tensors::torch::{Tensor, Int64, TensorError, int64};
-use model::CONTEXT;
-use corpus::{byte_sequences, split_labels};
+use model::{CONTEXT, VOCAB};
+use corpus::split_labels;
+use tokens::{rows_from_buffer, require_rows};
 use stream::Stream;
 
 const BATCH_SIZE: i32 = 16;
@@ -58,13 +60,14 @@ impl Selection {
 struct Batches {
   stream: Stream,
   device: str,
+  vocab_size: i32,
   rng: Option<Random>,
   pending: Option<Selection>,
 }
 
 impl Batches {
-  fn new(stream: Stream, device: str, rng: Option<Random>) -> Self {
-    Self { stream, device, rng, pending: Option::None }
+  fn new(stream: Stream, device: str, rng: Option<Random>, vocab_size: i32 = VOCAB) -> Self {
+    Self { stream, device, rng, vocab_size, pending: Option::None }
   }
 
   fn next_batch(self) -> (Batch, Self) {
@@ -73,8 +76,10 @@ impl Batches {
       return (chosen, Self { pending, ..self });
     }
     let (data, stream) = self.stream.next_block();
-    let rows = byte_sequences(data, self.device);
-    let count = data.len() - CONTEXT;
+    let width = stream.reader.width();
+    let buffer = py::bytearray(data);
+    let rows = require_rows(rows_from_buffer(buffer, width, self.vocab_size, self.device));
+    let count = data.len() / width - CONTEXT;
     let Option::Some(rng) = self.rng else {
       return (batch(rows, count), Self { stream, ..self });
     };

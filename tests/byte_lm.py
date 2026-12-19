@@ -17,15 +17,16 @@ import torch.nn.functional as functional
 
 def kernel_control(model, device):
   # Recreate the architecture independently and use only PyTorch operators.
+  vocab_size = model["tokens"].num_embeddings
   baseline = nn.ModuleDict({
-    "tokens": nn.Embedding(256, 32),
+    "tokens": nn.Embedding(vocab_size, 32),
     "positions": nn.Embedding(16, 32),
     "layer": nn.TransformerEncoderLayer(
       32, 4, dim_feedforward=64, dropout=0.0,
       activation=lambda t: t.relu().square(), batch_first=True,
     ),
     "norm": nn.RMSNorm(32, eps=1e-5),
-    "head": nn.Linear(32, 256),
+    "head": nn.Linear(32, vocab_size),
   }).to(device)
   baseline.load_state_dict(model.state_dict(), strict=True)
   return baseline
@@ -204,6 +205,7 @@ def check_settings(api):
     "GOO_RESUME": "",
     "GOO_SAVE_STATE": "",
     "GOO_SAVE_EVERY": "0",
+    "GOO_VOCAB_SIZE": "256",
     "GOO_EVAL_CORPUS": "",
     "GOO_EVAL_EVERY": "0",
   }
