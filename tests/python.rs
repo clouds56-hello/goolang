@@ -3575,3 +3575,56 @@ else:
 "#,
   );
 }
+
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_training() {
+  let pkg = Package::load("workloads/byte_lm").unwrap();
+  let program = pkg
+    .check()
+    .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));
+  let temp = tempdir().unwrap();
+  let path = temp.path().join("byte_lm.pyc");
+  let input = temp.path().join("corpus.txt");
+  let checkpoint = temp.path().join("weights.pt");
+  fs::write(
+    &input,
+    "Bright stars shine across the sky. 星星\n".repeat(4),
+  )
+  .unwrap();
+  fs::write(
+    &path,
+    python::emit_for(&program, support::python_version().parse().unwrap()).unwrap(),
+  )
+  .unwrap();
+  let device = std::env::var("GOO_DEVICE").unwrap_or_else(|_| "cpu".to_owned());
+  let run = Command::new(python::interpreter())
+    .arg("-P")
+    .arg(&path)
+    .env("GOO_CORPUS", &input)
+    .env("GOO_CHECKPOINT", &checkpoint)
+    .env("GOO_STEPS", "16")
+    .env("GOO_DEVICE", &device)
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
+  let report = String::from_utf8_lossy(&run.stdout);
+  let (_, probe) = report.split_once("fixed batch loss ").expect("loss report");
+  let (first, last) = probe.trim().split_once(" -> ").unwrap();
+  assert!(
+    last.parse::<f64>().unwrap() < first.parse::<f64>().unwrap(),
+    "{report}"
+  );
+  let status = Command::new(python::interpreter())
+    .args(["-P", "tests/byte_lm.py"])
+    .arg(path)
+    .arg(device)
+    .arg(checkpoint)
+    .status()
+    .unwrap();
+  assert!(status.success());
+}

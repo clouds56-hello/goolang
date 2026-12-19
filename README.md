@@ -172,6 +172,7 @@ This is a working prototype. The compiler checks every module of a package toget
 
 - The [standard library](docs/standard_library.md) supplies Goo modules for preparing sequences and computing statistics.
 - [Python interoperability](docs/python.md) covers importing installed modules from Goo and calling Goo from Python.
+- [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA.
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.
 - The [target guide](docs/targets.md) describes the two artifact formats, host interfaces and runtime limits.

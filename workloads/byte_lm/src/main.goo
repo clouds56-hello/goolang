@@ -1,0 +1,33 @@
+use python::os;
+use python::torch;
+use python::torch::optim;
+use model::{create_model, loss_for, train_step};
+use corpus::{read_tokens, sequences, batch};
+
+fn main() {
+  torch::set_num_threads(1);
+  torch::manual_seed(42);
+  let device = str(os::getenv("GOO_DEVICE", "cpu"));
+  let rows = sequences(read_tokens(), device);
+  let model = create_model(device);
+  let optimizer = optim::AdamW(model.parameters(), lr: 0.003);
+  let (probe, labels) = batch(rows, 16);
+  let before = float(loss_for(model, probe, labels).item());
+
+  let steps = i32(os::getenv("GOO_STEPS", "64"));
+  assert(steps > 0);
+  for step in range(steps) {
+    let (inputs, targets) = batch(rows, 16);
+    let loss = train_step(model, optimizer, inputs, targets);
+    if (step + 1) % 16 == 0 {
+      println(f"step {step + 1}  training loss {float(loss.item()):.4f}");
+    }
+  }
+  let after = float(loss_for(model, probe, labels).item());
+  println(f"{device}  fixed batch loss {before:.4f} -> {after:.4f}");
+
+  let output = str(os::getenv("GOO_CHECKPOINT", ""));
+  if output != "" {
+    torch::save(model.state_dict(), output);
+  }
+}

@@ -1,0 +1,34 @@
+use python::os;
+use python::pathlib::Path;
+use python::torch;
+use python::PyObject;
+use model::CONTEXT;
+use std::iter::flat_map;
+
+fn read_tokens() -> [i32] {
+  let path = str(os::getenv("GOO_CORPUS", ""));
+  if path != "" {
+    return [b for b in str(Path(path).read_text(encoding: "utf-8")).encode()];
+  }
+  let lines = [
+    "the sun rises over the hills.\n",
+    "the moon rises over the sea.\n",
+    "the sun sets over the sea.\n",
+    "the moon sets over the hills.\n",
+  ];
+  lines.flat_map(line => [b for b in line.encode()])
+}
+
+// The complete set of overlapping rows is a tensor view. Only the
+// selected minibatch needs its own storage.
+pub fn sequences(tokens: [i32], device: str) -> PyObject {
+  assert(tokens.len() > CONTEXT);
+  torch::tensor(tokens, dtype: torch::long, device: device).unfold(0, CONTEXT + 1, 1)
+}
+
+fn batch(rows: PyObject, size: i32) -> (PyObject, PyObject) {
+  let count = i32(rows.size(0));
+  let indices = torch::randint(count, [size], device: rows.device);
+  let sample = rows.index_select(0, indices);
+  (sample.narrow(1, 0, CONTEXT), sample.narrow(1, 1, CONTEXT))
+}

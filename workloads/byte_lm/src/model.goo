@@ -1,0 +1,46 @@
+use python::torch;
+use python::torch::nn;
+use python::torch::nn::functional;
+use python::PyObject;
+
+const WIDTH: i32 = 32;
+const VOCAB: i32 = 256;
+pub const CONTEXT: i32 = 16;
+
+// Register every trainable component together so parameters(), to()
+// and state_dict() all see the same model.
+pub fn create_model(device: str) -> PyObject {
+  nn::ModuleDict({
+    "tokens": nn::Embedding(VOCAB, WIDTH),
+    "positions": nn::Embedding(CONTEXT, WIDTH),
+    "layer": nn::TransformerEncoderLayer(
+      WIDTH, 4, dim_feedforward: 64, dropout: 0.0,
+      activation: "gelu", batch_first: true,
+    ),
+    "norm": nn::LayerNorm(WIDTH),
+    "head": nn::Linear(WIDTH, VOCAB),
+  }).to(device)
+}
+
+pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
+  let length = i32(inputs.size(1));
+  assert(length > 0 && length <= CONTEXT);
+  let positions = torch::arange(length, device: inputs.device);
+  let hidden = torch::add(model["tokens"](inputs), model["positions"](positions));
+  // Hide keys strictly to the right of each query position.
+  let mask = torch::ones(length, length, dtype: torch::bool, device: inputs.device).triu(1);
+  let state = model["layer"](hidden, src_mask: mask);
+  model["head"](model["norm"](state))
+}
+
+pub fn loss_for(model: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {
+  functional::cross_entropy(logits(model, inputs).transpose(1, 2), targets)
+}
+
+pub fn train_step(model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {
+  optimizer.zero_grad(set_to_none: true);
+  let loss = loss_for(model, inputs, targets);
+  loss.backward();
+  optimizer.step();
+  loss.detach()
+}
