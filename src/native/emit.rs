@@ -382,10 +382,23 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   if contexts {
     out.push_str("#define GOO_CONTEXTS 1\n");
   }
+  let files = program.uses_host(Host::ReadFile) || program.uses_host(Host::WriteFile);
+  if files {
+    out.push_str("#define _POSIX_C_SOURCE 200809L\n#define _FILE_OFFSET_BITS 64\n");
+  }
   out.push_str(include_str!("runtime.c"));
   let arguments = program.uses_host(Host::Argument);
   if arguments || program.uses_host(Host::Environment) {
     out.push_str(include_str!("process.c"));
+  }
+  if files {
+    writeln!(
+      out,
+      "#define GOO_FILE_LIMIT {}",
+      goo_runtime::MAX_SCALAR_BYTES
+    )
+    .unwrap();
+    out.push_str(include_str!("files.c"));
   }
   let mut conversions = python::Conversions::default();
   let (start, finish) = if hosted {

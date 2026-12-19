@@ -1,0 +1,133 @@
+use iter::{Iter, unfold};
+
+pub enum IoError {
+  InvalidPath,
+  InvalidRange,
+  NotFound,
+  PermissionDenied,
+  IsDirectory,
+  NotDirectory,
+  TooLarge,
+  InvalidUtf8,
+  Unsupported,
+  Other(i32),
+}
+
+pub const MAX_READ: i32 = 16 * 1024 * 1024;
+const MAX_OFFSET: int = 9007199254740991n;
+
+fn read_file(path: str, offset: int, limit: i32) -> Result<bytes, i32> = host::read_file;
+fn write_file(path: str, data: bytes, append: bool) -> i32 = host::write_file;
+
+fn io_error(code: i32) -> IoError {
+  match code {
+    1 | 13 | 30 => IoError::PermissionDenied,
+    2 => IoError::NotFound,
+    20 => IoError::NotDirectory,
+    21 => IoError::IsDirectory,
+    27 => IoError::TooLarge,
+    36 => IoError::InvalidPath,
+    95 => IoError::Unsupported,
+    _ => IoError::Other(code),
+  }
+}
+
+fn check_path(path: str) -> Result<(), IoError> {
+  if path == "" || path.contains("\x00") {
+    return Result::Err(IoError::InvalidPath);
+  }
+  Result::Ok(())
+}
+
+pub fn read_bytes(path: str) -> Result<bytes, IoError> {
+  check_path(path)?;
+  read_file(path, 0n, -1).map_err(io_error)
+}
+
+pub fn read_text(path: str) -> Result<str, IoError> {
+  let data = read_bytes(path)?;
+  if !data.is_utf8() { return Result::Err(IoError::InvalidUtf8); }
+  Result::Ok(data.decode())
+}
+
+pub fn read_at(path: str, offset: int, size: i32) -> Result<bytes, IoError> {
+  if offset < 0n || offset > MAX_OFFSET || size < 0 || size > MAX_READ {
+    return Result::Err(IoError::InvalidRange);
+  }
+  check_path(path)?;
+  read_file(path, offset, size).map_err(io_error)
+}
+
+// Each step owns one bounded read. A negative successor marks exhaustion
+// after a short final chunk or an error, without probing the path again.
+pub fn read_chunks(path: str, size: i32) -> Iter<int, Result<bytes, IoError>> {
+  unfold(0n, (offset) -> Option<(Result<bytes, IoError>, int)> {
+    if offset < 0n { return Option::None; }
+    if size == 0 {
+      return Option::Some((Result::Err(IoError::InvalidRange), -1n));
+    }
+    let chunk = read_at(path, offset, size);
+    let next = match chunk {
+      Result::Err(_) => -1n,
+      Result::Ok(data) => {
+        if data.len() == 0 { return Option::None; }
+        if data.len() < size { -1n } else { offset + int(size) }
+      },
+    };
+    Option::Some((chunk, next))
+  })
+}
+
+fn save(path: str, data: bytes, append: bool) -> Result<(), IoError> {
+  check_path(path)?;
+  let code = write_file(path, data, append);
+  if code != 0 { return Result::Err(io_error(code)); }
+  Result::Ok(())
+}
+
+pub fn write_bytes(path: str, data: bytes) -> Result<(), IoError> {
+  save(path, data, false)
+}
+
+pub fn append_bytes(path: str, data: bytes) -> Result<(), IoError> {
+  save(path, data, true)
+}
+
+pub fn write_text(path: str, text: str) -> Result<(), IoError> {
+  write_bytes(path, text.encode())
+}
+
+pub fn append_text(path: str, text: str) -> Result<(), IoError> {
+  append_bytes(path, text.encode())
+}
+
+#[test]
+fn reject_invalid_paths_before_io() {
+  assert(read_bytes("") == Result::Err(IoError::InvalidPath));
+  assert(read_text("\x00") == Result::Err(IoError::InvalidPath));
+  assert(write_text("\x00", "a") == Result::Err(IoError::InvalidPath));
+  assert(append_bytes("", b"x") == Result::Err(IoError::InvalidPath));
+}
+
+#[test]
+fn bounded_ranges_and_exhaustion() {
+  for offset in [-1n, MAX_OFFSET + 1n, 1n << 100] {
+    assert(read_at("", offset, 1) == Result::Err(IoError::InvalidRange));
+  }
+  for size in [-1, 0, MAX_READ + 1] {
+    let errors = [part for part in read_chunks("", size)];
+    assert(errors == [Result::Err(IoError::InvalidRange)]);
+  }
+  assert([part for part in read_chunks("", 1).take(0)] == []);
+}
+
+#[test]
+fn validate_binary_text() {
+  assert(b"".is_utf8() && b"\x00".is_utf8());
+  assert("café 机器 🌍 �".encode().is_utf8());
+  for data in [b"\x80", b"\xc0\x80", b"\xed\xa0\x80", b"\xf4\x90\x80\x80", b"\xe4\xb8"] {
+    assert(!data.is_utf8());
+    assert(!bytearray(data).is_utf8());
+    assert(!memoryview(data).is_utf8());
+  }
+}

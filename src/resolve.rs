@@ -504,16 +504,20 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             body,
           };
           if let Some(host) = host {
-            let param = match host {
-              Host::Argument => Ty::I32,
-              Host::Environment => Ty::Str,
+            let (params, result) = match host {
+              Host::Argument => (vec![Ty::I32], Ty::option(Ty::Bytes)),
+              Host::Environment => (vec![Ty::Str], Ty::option(Ty::Bytes)),
+              Host::ReadFile => (
+                vec![Ty::Str, Ty::Int, Ty::I32],
+                Ty::result(Ty::Bytes, Ty::I32),
+              ),
+              Host::WriteFile => (vec![Ty::Str, Ty::Bytes, Ty::Bool], Ty::I32),
             };
-            if signature.params.as_slice() != std::slice::from_ref(&param)
-              || signature.result != Ty::option(Ty::Bytes)
-            {
+            if signature.params != params || signature.result != result {
               return Err(body.span.error(format!(
-                "host::{} requires fn({param}) -> Option<bytes>",
-                host.name()
+                "host::{} requires fn({}) -> {result}",
+                host.name(),
+                crate::types::format_types(&params, ", ")
               )));
             }
           }

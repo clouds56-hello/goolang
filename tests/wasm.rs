@@ -1,4 +1,6 @@
 use goolang::{Package, wasm};
+#[path = "wasm/files.rs"]
+mod files;
 #[path = "support/guides.rs"]
 mod guides;
 use std::{fs, process::Command};

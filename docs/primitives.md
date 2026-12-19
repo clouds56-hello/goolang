@@ -221,6 +221,11 @@ fn main() {
 
 This prints `2 7 海🦀` followed by `01e6b5b7f09fa68000ff 1 255`. `str` counts Unicode scalar values. `bytes` counts octets. Both start at index zero, reject negative indexes and support `get`, iteration, concatenation, repetition and lexicographic comparison. Byte elements are `i32` in `0..=255`. A byte literal accepts ASCII text and escapes such as `\xFF`. Use `encode()` and `decode()` for strict UTF-8. Invalid UTF-8 fails on decoding.
 
+Call `data.is_utf8()` on `bytes`, `bytearray` or `memoryview` before
+decoding untrusted input. It returns `false` for malformed or incomplete
+sequences and `true` for empty input. [`std::fs::read_text`](standard_library.md#files)
+uses this check to return a recoverable error.
+
 Use `ord` to obtain an `i32` code point from exactly one Unicode scalar. `chr` converts a valid scalar value in `i32` or `int` back to a string. For example, `ord("é")` yields `233` and `chr(233)` yields `"é"`. The values `0xd800` through `0xdfff` and integers outside `0..=0x10ffff` fail. Combining marks count separately.
 
 On `bytes`, `bytearray` or `memoryview`, `ord` reads exactly one raw byte. `ord(b"\xe9")` yields `233`. The UTF-8 encoding of `"é"` has two bytes, so use `ord(b"\xc3\xa9".decode())` to get its code point. See [RFC 0031](../rfcs/0031-scalar-conversion.md).

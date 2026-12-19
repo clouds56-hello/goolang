@@ -68,6 +68,12 @@ GOO_CORPUS=README.md GOO_SAMPLER=stream GOO_TIMING=1 ./byte_lm
 ```
 
 Both samplers convert CRLF and CR to LF before encoding the text as UTF-8.
+To estimate the work for one pass over UTF-8 shards, run
+`goo run examples/corpus_stats.goo -- train.txt eval.txt` from the
+repository root. The [tool](../../examples/corpus_stats.goo) counts
+normalized bytes, lines and 16-token context windows independently for
+each file. It uses bounded binary reads and assumes valid UTF-8.
+
 For a file of 51 bytes after conversion, a pass gives 35 rows, in batches
 of 16, 16 and 3. The first row predicts bytes 1 through 16 from bytes 0
 through 15. The last row predicts the last byte. The first batch also

@@ -2,6 +2,7 @@ mod casing;
 mod character;
 mod complex;
 mod contexts;
+mod files;
 mod hex;
 mod limits;
 mod tabs;
@@ -244,10 +245,19 @@ impl Builder {
     }
   }
 
-  fn process_input(&mut self, kind: Host, input: Reg, dest: Reg) {
+  fn host_call(&mut self, kind: Host, args: &[Reg], dest: Reg) {
+    let input = args[0];
     let missing = self.asm.label();
     let done = self.asm.label();
     match kind {
+      Host::ReadFile | Host::WriteFile => {
+        self.global(&format!("${}", kind.name()), true);
+        for &reg in args {
+          self.load(reg);
+        }
+        self.asm.op(Call, args.len() as u32);
+        return;
+      }
       Host::Argument => {
         self.load(input);
         self.int(0);
@@ -296,7 +306,7 @@ impl Builder {
 
   fn expression(&mut self, dest: Reg, op: &Op) {
     match op {
-      Op::Host(kind, input) => self.process_input(*kind, *input, dest),
+      Op::Host(kind, args) => self.host_call(*kind, args, dest),
       Op::Python(op) => self.python_op(op),
       Op::Unit => self.literal(Literal::None),
       Op::Bool(b) => self.literal(Literal::Bool(*b)),
@@ -932,6 +942,23 @@ impl Builder {
         self.asm.op(Call, 1);
       }
       Hex if primitive.lhs == Kind::Bytes => self.format_hex(TextSource::Bytes, &[a]),
+      IsUtf8 => {
+        // Every valid sequence round-trips, including an actual U+FFFD.
+        // Replacing malformed input always produces different bytes.
+        self.callable(|f| {
+          f.callable(|f| {
+            f.load(a);
+            f.attr("decode");
+          });
+          f.text("utf-8");
+          f.text("replace");
+          f.asm.op(Call, 2);
+          f.attr("encode");
+        });
+        self.asm.op(Call, 0);
+        self.load(a);
+        self.asm.op(CompareOp, EQ);
+      }
       Conjugate | Encode | Decode | Hex | BitLength | BitCount | IsInteger => {
         self.callable(|f| {
           f.load(a);

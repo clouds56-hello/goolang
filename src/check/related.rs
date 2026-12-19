@@ -952,7 +952,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     let binary_case = op.case_name().is_some() && op != Operation::CaseFold;
     let operand = match ty {
       Ty::ByteArray | Ty::MemoryView
-        if matches!(op, Operation::Ord | Operation::Decode) || op.character_test().is_some() =>
+        if matches!(op, Operation::Ord | Operation::Decode | Operation::IsUtf8)
+          || op.character_test().is_some() =>
       {
         goo_runtime::Kind::Bytes
       }

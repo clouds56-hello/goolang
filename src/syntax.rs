@@ -141,13 +141,28 @@ pub struct KernelOptions {
 pub enum Host {
   Argument,
   Environment,
+  ReadFile,
+  WriteFile,
 }
 
 impl Host {
+  pub(crate) fn parse(name: &str) -> Option<Self> {
+    [
+      Self::Argument,
+      Self::Environment,
+      Self::ReadFile,
+      Self::WriteFile,
+    ]
+    .into_iter()
+    .find(|kind| kind.name() == name)
+  }
+
   pub(crate) fn name(self) -> &'static str {
     match self {
       Self::Argument => "argument",
       Self::Environment => "environment",
+      Self::ReadFile => "read_file",
+      Self::WriteFile => "write_file",
     }
   }
 }

@@ -186,6 +186,79 @@ spec.loader.exec_module(m)
 }
 
 #[test]
+fn files_close_on_failures_and_preserve_unrelated_python_exceptions() {
+  check_import(
+    r#"
+    pub fn read(path: str, offset: int, count: i32) -> Result<bytes, i32> = host::read_file;
+    pub fn write(path: str, data: bytes, append: bool) -> i32 = host::write_file;
+    pub fn valid(data: bytes) -> bool { data.is_utf8() }
+    "#,
+    r#"
+import os
+import sys
+import random
+from unittest.mock import patch
+path = "corpus"
+assert m.write(path, b"abc", False) == 0
+assert m.read(path, 1, -1) == (0, b"bc")
+assert m.read(path, 1 << 200, 5) == (1, 22)
+assert m.read(path, 0, 1 << 28) == (1, 22)
+assert m.read(path + "\0x", 0, -1) == (1, 22)
+assert m.write(path + "\0x", b"x", True) == 22
+close = os.close
+closed = []
+def track(fd):
+  close(fd)
+  closed.append(fd)
+def denied(*args):
+  raise PermissionError(13, "denied")
+def stop(*args):
+  raise KeyboardInterrupt
+def no_code(*args):
+  raise OSError("missing code")
+with patch.object(os, "close", track):
+  try:
+    raise ValueError("outer")
+  except ValueError as outer:
+    with patch.object(os, "read", denied):
+      assert m.read(path, 0, 3) == (1, 13)
+    with patch.object(os, "write", no_code):
+      assert m.write(path, b"x", True) == 5
+    with patch.object(os, "read", lambda fd, n: b""):
+      assert m.read(path, 0, 3) == (1, 5)
+    with patch.object(os, "write", lambda fd, data: 0):
+      assert m.write(path, b"x", True) == 5
+    with patch.object(os, "fstat", stop):
+      try:
+        m.read(path, 0, -1)
+      except KeyboardInterrupt:
+        pass
+      else:
+        raise AssertionError("interrupt was suppressed")
+    assert sys.exception() is outer
+  assert len(closed) == 5, closed
+def fail_close(fd):
+  close(fd)
+  raise OSError(28, "no space")
+with patch.object(os, "close", fail_close):
+  assert m.write(path, b"", True) == 28
+  assert m.read(path, 0, 3) == (1, 28)
+assert m.read(path, 0, -1) == (0, b"abc")
+rng = random.Random(27)
+for i in range(8192):
+  data = rng.randbytes(i % 48)
+  try:
+    data.decode("utf-8")
+  except UnicodeDecodeError:
+    assert not m.valid(data)
+  else:
+    assert m.valid(data)
+  assert m.valid(data.decode("utf-8", "replace").encode())
+"#,
+  );
+}
+
+#[test]
 fn process_inputs_in_an_imported_module() {
   check_import(
     r#"

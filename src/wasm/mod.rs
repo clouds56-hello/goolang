@@ -39,7 +39,7 @@ struct Layout {
   data: Vec<u8>,
   literals: BTreeMap<Constant, i32>,
   helpers: BTreeMap<Helper, u32>,
-  inputs: BTreeMap<Host, u32>,
+  host_calls: BTreeMap<Host, u32>,
   first_user: u32,
   indirect: bool,
   unicode_tables: bool,
@@ -88,8 +88,8 @@ impl Layout {
     // Function index zero is reserved for fd_write when present.
     let mut imports = u32::from(needed.contains(&Helper::Write));
     for helper in &needed {
-      if let Helper::Input(kind) = helper {
-        layout.inputs.insert(*kind, imports);
+      if let Helper::Host(kind) = helper {
+        layout.host_calls.insert(*kind, imports);
         imports += 1;
       }
     }
@@ -148,7 +148,7 @@ impl Layout {
         Inst::PushByte(..) => Helper::PushByte,
         Inst::PushBuffer(_, _, source) => Helper::push_buffer(*source),
         Inst::Set(_, op) => match op {
-          Op::Host(kind, _) => Helper::Input(*kind),
+          Op::Host(kind, _) => Helper::Host(*kind),
           Op::Invoke(..) => {
             self.indirect = true;
             continue;
@@ -379,12 +379,13 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
     );
     b.names.append(0, "fd_write");
   }
-  for (kind, &index) in &layout.inputs {
+  for (kind, &index) in &layout.host_calls {
     debug_assert_eq!(b.imports.len(), index);
+    let params = if *kind == Host::ReadFile { 5 } else { 3 };
     b.imports.import(
       "goo",
       kind.name(),
-      EntityType::Function(b.types.id(3, true)),
+      EntityType::Function(b.types.id(params, true)),
     );
     b.names.append(index, kind.name());
   }

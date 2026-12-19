@@ -101,6 +101,7 @@ fn emit_module(
   if program.uses_host(Host::Environment) {
     module.import_python("os.environ");
   }
+  module.link_files(program)?;
   if let Some(imports) = &program.python_imports {
     module.load_name("repr");
     module.store_name("$repr");

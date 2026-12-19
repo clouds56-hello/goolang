@@ -86,7 +86,10 @@ fn values(id: Option<usize>, regs: &[Reg]) -> String {
 
 pub(super) fn expression(op: &Op) -> String {
   match op {
-    Op::Host(kind, r) => format!("host_{}(r[{r}])", kind.name()),
+    Op::Host(kind, args) => {
+      let args = args.iter().map(|r| format!("r[{r}]")).collect::<Vec<_>>();
+      format!("host_{}({})", kind.name(), args.join(", "))
+    }
     Op::Python(_) => unreachable!("a Python operation needs the CPython host"),
     Op::Unit => "0".into(),
     Op::Bool(v) => v.to_string(),

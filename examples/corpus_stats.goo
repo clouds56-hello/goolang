@@ -1,0 +1,76 @@
+use std::env::args;
+use std::fs::{IoError, read_chunks};
+
+// Count windows after newline conversion for the 16-token context in byte_lm.
+// Never join the tail of one shard to the start of the next.
+const CONTEXT: int = 16n;
+
+struct Stats {
+  size: int,
+  newlines: int,
+  partial: bool,
+  trailing_cr: bool,
+}
+
+impl Stats {
+  fn empty() -> Self {
+    Self { size: 0n, newlines: 0n, partial: false, trailing_cr: false }
+  }
+
+  fn add(self, data: bytes) -> Self {
+    if data.len() == 0 { return self; }
+    let pairs = data.count(b"\r\n") + i32(self.trailing_cr && data[0] == 10);
+    let breaks = data.count(10) + data.count(13) - pairs;
+    let last = data[data.len() - 1];
+    Self {
+      size: self.size + int(data.len() - pairs),
+      newlines: self.newlines + int(breaks),
+      partial: last != 10 && last != 13,
+      trailing_cr: last == 13,
+    }
+  }
+
+  fn summary(self) -> str {
+    let rows = self.newlines + int(self.partial);
+    let windows = max(0n, self.size - CONTEXT);
+    f"bytes={self.size} lines={rows} windows={windows}"
+  }
+}
+
+fn inspect(path: str) -> Result<Stats, IoError> {
+  let mut stats = Stats::empty();
+  for chunk in read_chunks(path, 65536) {
+    stats = stats.add(chunk?);
+  }
+  Result::Ok(stats)
+}
+
+fn main() {
+  let paths = args();
+  if paths.len() == 0 {
+    println(Stats::empty().add(b"rain on the lake\nwind").summary());
+  }
+  for path in paths {
+    match inspect(path) {
+      Result::Ok(stats) => println(path, stats.summary()),
+      Result::Err(error) => println(path, error),
+    }
+  }
+}
+
+#[test]
+fn count_unterminated_lines_and_cross_chunk_windows() {
+  let prefix = Stats::empty().add(b"first\nsecon");
+  assert(prefix.add(b"d\nthird").summary() == "bytes=18 lines=3 windows=2");
+  assert(prefix.add(b"d\n").summary() == "bytes=13 lines=2 windows=0");
+  assert(Stats::empty().add(b"").summary() == "bytes=0 lines=0 windows=0");
+}
+
+#[test]
+fn normalize_crlf_even_between_reads() {
+  let data = b"one\r\ntwo\rthree\nfour\r\n";
+  for i in 0..=data.len() {
+    let split = Stats::empty().add(data[..i]).add(data[i..]);
+    assert(split.summary() == "bytes=19 lines=4 windows=3");
+  }
+}

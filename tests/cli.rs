@@ -8,6 +8,8 @@ use tempfile::tempdir;
 mod contexts;
 #[path = "cli/dependencies.rs"]
 mod dependencies;
+#[path = "cli/files.rs"]
+mod files;
 #[path = "support/layout.rs"]
 mod layout;
 #[path = "cli/macros.rs"]

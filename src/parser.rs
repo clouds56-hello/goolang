@@ -716,17 +716,11 @@ impl<'s> Parser<'s> {
         self.expect("host")?;
         self.expect("::")?;
         let binding = self.ident()?;
-        let host = match binding.value.as_str() {
-          "argument" => Host::Argument,
-          "environment" => Host::Environment,
-          _ => {
-            return Err(
-              binding
-                .span
-                .error(format!("unknown host operation `{}`", binding.value)),
-            );
-          }
-        };
+        let host = Host::parse(&binding.value).ok_or_else(|| {
+          binding
+            .span
+            .error(format!("unknown host operation `{}`", binding.value))
+        })?;
         self.expect(";")?;
         (
           Some(host),

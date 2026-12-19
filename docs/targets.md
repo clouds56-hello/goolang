@@ -33,6 +33,22 @@ accepts one `i32` and `host::environment` accepts one `str`. Both
 return `Option<bytes>`. The compiler checks each declaration before
 linking and drops unreachable bindings. See [RFC 0158](../rfcs/0158-process-inputs.md).
 
+## File access
+
+The [file library](standard_library.md#files) uses two further typed
+bindings. `host::read_file` takes `(str, int, i32)` for the path, offset
+and byte limit, returning `Result<bytes, i32>`. A limit of −1 reads the
+remainder up to the 16 MiB scalar limit. `host::write_file` takes
+`(str, bytes, bool)` for the path, data and append flag and returns zero
+on success. Errors at this boundary use positive Linux errno numbers.
+The public module maps these to `IoError`. CPython uses the standard
+`os` and `stat` modules. Standalone native executables use Linux file
+descriptors. The Wasm CLI host uses `node:fs` on Bun or Node.
+
+These programs can read or write files with their launcher's permissions.
+An embedding host can limit file access by deciding which operations to
+provide and checking each request. See [RFC 0159](../rfcs/0159-file-io.md).
+
 ## Native code
 
 Use `goo build -t native` on little-endian Linux with Clang. The [native guide](native.md) covers standalone executables, shared libraries, the C calling convention, GC handles and benchmarking. Choose `goo build -t extension` for an [importable native CPython module](python.md#compile-a-python-extension). Native compilation uses the same package rules and checked IR.
@@ -111,6 +127,18 @@ For a positive length, the guest calls again with a destination byte
 address and capacity. Write at most that many bytes, without a terminator,
 and return the same length. The guest checks the count. The host must
 refresh its memory views because allocation can grow linear memory.
+
+Reachable file operations import `goo.read_file(path, offset, limit,
+destination, capacity)` or `goo.write_file(path, data, append)`. All
+arguments and results are `i32`. Paths, data and offsets are pointers
+to length-prefixed bytes. Decode paths as UTF-8 and offsets as signed
+little-endian integers. For a read, return the byte count on a zero
+destination and capacity. On the second call, fill exactly that capacity
+or return an error. A zero-length result needs only the first call.
+Return **negative** errno for either read failure. The guest checks the
+limit, the 16 MiB cap and the second count. A write uses one call, with
+`append` set to 0 for replacement or 1 for append. Return zero on success
+or **positive** errno on failure. See the [host tests](../tests/wasm/files.rs).
 
 Instantiating a module leaves the application idle. A program exports `_start()`, which calls `main` and discards its result. The `main` export itself returns the declared result. A library has neither entry point. Both forms expose the following facilities.
 

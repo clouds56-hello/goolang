@@ -258,7 +258,12 @@ impl Builder<'_, '_> {
     }
     let a = if matches!(
       op,
-      Operation::Ord | Operation::Decode | Operation::ToInt | Operation::ToI32 | Operation::ToFloat
+      Operation::Ord
+        | Operation::Decode
+        | Operation::IsUtf8
+        | Operation::ToInt
+        | Operation::ToI32
+        | Operation::ToFloat
     ) {
       self.freeze(a)
     } else {

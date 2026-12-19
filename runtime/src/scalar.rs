@@ -118,6 +118,7 @@ opcodes!(Operation {
   Round,
   IsIdentifier,
   EscapeAscii,
+  IsUtf8,
 });
 
 impl Operation {
@@ -282,6 +283,7 @@ impl Primitive {
         ToBytes if x.integer() || x == Bytes => Bytes,
         Encode if x == Str => Bytes,
         Decode if x == Bytes => Str,
+        IsUtf8 if x == Bytes => Bool,
         Bin | Oct | Hex if x.integer() => Str,
         Hex if matches!(x, Bytes | Float) => Str,
         FloatFromHex if x == Str => Float,

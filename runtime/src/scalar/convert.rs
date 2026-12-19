@@ -112,6 +112,7 @@ impl S {
       }
       (Encode, S::Str(s)) => S::Bytes(s.into_bytes()),
       (Decode, S::Bytes(b)) => S::Str(String::from_utf8(b).map_err(|_| "invalid UTF-8")?),
+      (IsUtf8, S::Bytes(b)) => S::Bool(std::str::from_utf8(&b).is_ok()),
       (Hex, S::Float(bits)) => S::Str(crate::hex::float::encode(bits)),
       (FloatFromHex, S::Str(s)) => S::Float(crate::hex::float::parse(s.bytes())?),
       (Bin | Oct | Hex, value @ (S::I32(_) | S::Int(_))) => {

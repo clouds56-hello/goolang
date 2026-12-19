@@ -1,0 +1,68 @@
+use mod std::fs;
+use std::fs::IoError;
+
+type Chunk = Result<bytes, IoError>;
+
+fn raw_read(path: str, start: int, size: i32) -> Result<bytes, i32> = host::read_file;
+fn raw_write(path: str, data: bytes, append: bool) -> i32 = host::write_file;
+
+fn main() {
+  let path = "书 🌊.txt";
+  let text = "\u{feff}一\r\nline\x00二\n";
+  let before = fs::read_chunks(path, 3);
+  assert(fs::write_text(path, text).is_ok());
+  assert(fs::read_text(path) == Result::Ok(text));
+  assert(fs::read_bytes(path) == Result::Ok(text.encode()));
+  assert([c for c in before.take(1)] == [Chunk::Ok(b"\xef\xbb\xbf")]);
+  assert(fs::append_text(path, "🌊").is_ok());
+  assert(fs::read_text(path) == Result::Ok(text + "🌊"));
+  assert(fs::append_bytes(path, b"\xff").is_ok());
+  assert(fs::read_text(path) == Result::Err(IoError::InvalidUtf8));
+  assert(fs::read_bytes(path) == Result::Ok((text + "🌊").encode() + b"\xff"));
+
+  assert(fs::write_bytes(path, b"abcde").is_ok());
+  assert(fs::append_bytes(path, b"").is_ok());
+  assert(fs::read_at(path, 0n, 0) == Result::Ok(b""));
+  assert(fs::read_at(path, 2n, 2) == Result::Ok(b"cd"));
+  assert(fs::read_at(path, 3n, 10) == Result::Ok(b"de"));
+  assert(fs::read_at(path, 5n, 1) == Result::Ok(b""));
+  assert(fs::read_at(path, 9007199254740991n, 1) == Result::Ok(b""));
+  assert([c for c in fs::read_chunks(path, 2)] == [
+    Chunk::Ok(b"ab"), Chunk::Ok(b"cd"), Chunk::Ok(b"e")
+  ]);
+  assert([c for c in fs::read_chunks(path, 5)] == [Chunk::Ok(b"abcde")]);
+  assert(fs::write_text(path, "").is_ok());
+  assert([c for c in fs::read_chunks(path, 1)] == []);
+  assert(fs::read_text(path) == Result::Ok(""));
+  assert(fs::append_text("new", "").is_ok());
+  assert(fs::read_bytes("new") == Result::Ok(b""));
+
+  assert(fs::read_at("missing", 0n, 0) == Result::Err(IoError::NotFound));
+  assert(fs::write_bytes("missing/subfile", b"x") == Result::Err(IoError::NotFound));
+  assert([c for c in fs::read_chunks("missing", 4)] == [Chunk::Err(IoError::NotFound)]);
+  assert(fs::read_bytes(".") == Result::Err(IoError::IsDirectory));
+  assert(fs::write_text(".", "") == Result::Err(IoError::IsDirectory));
+  assert(fs::read_text("new/item") == Result::Err(IoError::NotDirectory));
+  assert(raw_read(path, -1n, 1) == Result::Err(22));
+  assert(raw_read(path, 9007199254740992n, 1) == Result::Err(22));
+  assert(raw_read(path, 1n << 100, 1) == Result::Err(22));
+  assert(raw_read(path, 0n, -2) == Result::Err(22));
+  assert(raw_read(path, 0n, fs::MAX_READ + 1) == Result::Err(22));
+  assert(raw_read(path + "\x00x", 0n, 1) == Result::Err(22));
+  assert(raw_write(path + "\x00x", b"unsafe", false) == 22);
+  assert(fs::read_text(path) == Result::Ok(""));
+
+  let high = 4294967311n;
+  assert(fs::read_bytes("sparse") == Result::Err(IoError::TooLarge));
+  assert(fs::read_at("sparse", high, 8) == Result::Ok(b"tail"));
+  assert(fs::read_at("sparse", high - 2n, 4) == Result::Ok(b"\x00\x00ta"));
+  assert(raw_read("sparse", high, -1) == Result::Ok(b"tail"));
+  assert([c for c in fs::read_chunks("sparse", 4).take(2)] == [
+    Chunk::Ok(b"\0\0\0\0"), Chunk::Ok(b"\0\0\0\0")
+  ]);
+  assert(fs::read_bytes("exact").unwrap_or(b"").len() == fs::MAX_READ);
+  assert(fs::append_bytes("exact", b"!").is_ok());
+  assert(fs::read_bytes("exact") == Result::Err(IoError::TooLarge));
+  assert(fs::read_at("exact", 1n, fs::MAX_READ).unwrap_or(b"").len() == fs::MAX_READ);
+  println("passed");
+}

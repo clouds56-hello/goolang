@@ -1,6 +1,6 @@
 # RFC 0159 · Bounded file I/O
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Standard library](0140-standard-library.md), [lazy iteration](0156-lazy-iteration.md), [paths](0157-lexical-paths.md), [host bindings](0158-process-inputs.md)
 
@@ -40,9 +40,9 @@ fn main() {
 Result::Ok(5)
 ```
 
-`read_at(path, 4294967296, 32)` has an out-of-range `i32` literal.
-Write `read_at(path, 4294967296n, 32)` for an arbitrary-precision byte
-offset. A chunk can split a UTF-8 sequence. Use `read_text` on a small
+`let offset: i32 = 4294967296;` exceeds the range of `i32`. Write
+`let offset = 4294967296n;` and use `read_at(path, offset, 32)` for
+a wide byte offset. A chunk can split a UTF-8 sequence. Use `read_text` on a small
 text file or retain the trailing partial sequence across chunks.
 
 ## Rules
@@ -129,5 +129,17 @@ and incremental text decoding can extend this API separately.
 
 ## Decision and evidence
 
-Proposed to bound memory use while giving dataset tools a portable
-interface and recoverable errors.
+Accepted bounded reads with path-based replay. This keeps early exits
+simple and makes the memory cost of scanning explicit. The
+[Goo library](../std/src/fs.goo) wraps two host operations and implements
+the cursor through `unfold`. The [corpus tool](../examples/corpus_stats.goo)
+handles UTF-8 and CRLF split across reads when counting training windows.
+
+[CLI cases](../tests/cli/files.rs) exercise the guide, binary round trips,
+the 16 MiB boundary and a sparse file past 4 GiB. The
+[Wasm embedding tests](../tests/wasm/files.rs) force collection, test
+short reads, reject bad lengths and check that early termination performs
+no extra I/O. The [Python tests](../tests/python.rs) inject failures and
+interrupts, check descriptor cleanup and compare the UTF-8 predicate
+against CPython. Self-review covered debug, release and clean builds,
+standalone Linux native, Node, Bun and CPython 3.12 through 3.14.

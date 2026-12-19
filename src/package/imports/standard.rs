@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 pub(in crate::package) static STANDARD: LazyLock<Vec<(&str, Source)>> = LazyLock::new(|| {
   [
     ("env", include_str!("../../../std/src/env.goo")),
+    ("fs", include_str!("../../../std/src/fs.goo")),
     ("iter", include_str!("../../../std/src/iter.goo")),
     ("logging", include_str!("../../../std/src/logging.goo")),
     ("path", include_str!("../../../std/src/path.goo")),

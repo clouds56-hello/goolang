@@ -134,6 +134,62 @@ In `.train.02.txt` the suffixes are `[".02", ".txt"]`. A final dot counts
 as an extension. Supply a leading dot to `with_suffix` or use `""` to
 remove the last suffix.
 
+## Files
+
+Use [`std::fs`](../std/src/fs.goo) to read and write regular files.
+Paths are UTF-8 strings interpreted in the working directory of the
+program. Use `str(p)` to pass a `Path`. The host follows symlinks and
+uses its own permissions. See the [host interface](targets.md#file-access)
+for embedding.
+
+```rust
+use std::fs::{read_chunks, IoError};
+
+fn byte_count(path: str) -> Result<int, IoError> {
+  let mut total = 0n;
+  for chunk in read_chunks(path, 65536) {
+    total += int(chunk?.len());
+  }
+  Result::Ok(total)
+}
+
+fn main() {
+  println(byte_count("README.md"));
+}
+```
+
+Each read yields a `Result`. The `?` in this loop returns the first
+error to the caller. The [corpus tool](../examples/corpus_stats.goo)
+counts lines and training windows across chunk boundaries and reports
+errors separately for each shard.
+
+| Operation | Successful value |
+| --- | --- |
+| `read_bytes(path)`, `read_text(path)` | All bytes, or strict UTF-8 text with original line endings and any BOM |
+| `read_at(path, offset, size)` | At most `size` bytes from a zero-based `int` offset, empty at or beyond EOF |
+| `read_chunks(path, size)` | A lazy cursor yielding `Result<bytes, IoError>` for each nonempty chunk |
+| `write_bytes(path, data)`, `write_text(path, text)` | `()` after replacing the file, creating it if needed |
+| `append_bytes(path, data)`, `append_text(path, text)` | `()` after writing at the end, creating the file if needed |
+
+The whole-file limit is `MAX_READ` (16 MiB). Larger files require chunks
+or byte ranges. Use an `i32` size of 1 through `MAX_READ` for chunks.
+`read_at` also accepts size zero and checks the path even for that case.
+Offsets may range from zero through `9007199254740991n`. A byte boundary
+can split a UTF-8 character. Decode a complete sequence of bytes together.
+
+The cursor opens and closes the path on each step. A short final chunk or
+one error ends the traversal. Taking zero items performs no I/O. A retained
+cursor can be replayed and will see the current file. Keep the file stable
+while scanning it. Text writes encode exactly the supplied string as UTF-8.
+Writes do not create parent directories and can leave partial output on
+failure. They make no durability or atomic replacement guarantee.
+
+Match `IoError::InvalidPath` for empty or NUL-containing paths, `InvalidRange`
+for invalid offsets or sizes, `InvalidUtf8` for malformed text and
+`TooLarge` for an oversized whole-file read. Filesystem errors include
+`NotFound`, `PermissionDenied`, `IsDirectory`, `NotDirectory`, `Unsupported`
+and `Other(code)`. See [RFC 0159](../rfcs/0159-file-io.md) for the contract.
+
 ## Statistics
 
 [std::stats](../std/src/stats.goo) takes lists of `float` values and

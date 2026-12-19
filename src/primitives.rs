@@ -177,6 +177,7 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
     "bytes" => ToBytes,
     "encode" => Encode,
     "decode" => Decode,
+    "is_utf8" => IsUtf8,
     "hex" => Hex,
     "bin" => Bin,
     "oct" => Oct,

@@ -10,7 +10,7 @@ const LIMIT: i32 = (MAX_PAGES * 65536) as i32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Helper {
   Write,
-  Input(super::Host),
+  Host(super::Host),
   Eval,
   Eval4,
   Bytes,
@@ -57,6 +57,7 @@ impl Helper {
     match self {
       Self::Eval => 4,
       Self::Eval4 => 5,
+      Self::Host(super::Host::ReadFile | super::Host::WriteFile) => 3,
       Self::SeekCursor | Self::JoinScalars => 3,
       Self::Equal
       | Self::Concat
@@ -88,7 +89,8 @@ impl Helper {
     let ids = &layout.helpers;
     let alloc = layout.runtime["gc_atomic"];
     let locals = match self {
-      Self::Input(_) => 4,
+      Self::Host(super::Host::WriteFile) => 0,
+      Self::Host(_) => 4,
       Self::Eval | Self::Eval4 => 1,
       Self::Equal | Self::Scalar | Self::StrOffset | Self::GrowList => 2,
       Self::ListWithPrefix | Self::ArrayWithPrefix => 2,
@@ -135,7 +137,14 @@ impl Helper {
           .i32_wrap_i64();
       }
       Self::Write => write(out),
-      Self::Input(kind) => input(out, layout, kind),
+      Self::Host(super::Host::WriteFile) => {
+        out
+          .local_get(0)
+          .local_get(1)
+          .local_get(2)
+          .call(layout.host_calls[&super::Host::WriteFile]);
+      }
+      Self::Host(kind) => input(out, layout, kind),
       Self::Bytes => bytes(out, alloc),
       Self::ToStr => to_str(out, alloc),
       Self::Equal => equal(out),
@@ -168,24 +177,55 @@ impl Helper {
 
 #[rustfmt::skip]
 fn input(w: &mut InstructionSink<'_>, layout: &super::Layout, kind: super::Host) {
-  let call = layout.inputs[&kind];
+  let call = layout.host_calls[&kind];
   let runtime = &layout.runtime;
-  // Locals are key, length, root frame, bytes, option. None is tagged 1.
-  w.local_get(0).i32_const(0).i32_const(0).call(call).local_tee(1);
-  w.i32_const(-1).i32_eq().if_(Empty);
-  w.i32_const(4).call(runtime["gc_object"]).local_tee(4).i32_const(1).i32_store(WORD);
-  w.local_get(4).return_().end();
-  w.local_get(1).i32_const(LIMIT - 4).i32_gt_u().if_(Empty).unreachable().end();
-  // Root the buffer across host callbacks as well as the option allocation.
-  w.i32_const(1).call(runtime["gc_enter"]).local_tee(2);
-  w.local_get(1).i32_const(4).i32_add().call(runtime["gc_atomic"]).local_tee(3).i32_store(WORD);
-  w.local_get(3).local_get(1).i32_store(WORD);
-  w.local_get(1).if_(Empty);
-  w.local_get(0).local_get(3).i32_const(4).i32_add().local_get(1).call(call);
-  w.local_get(1).i32_ne().if_(Empty).unreachable().end().end();
-  w.i32_const(8).call(runtime["gc_object"]).local_tee(4).i32_const(0).i32_store(WORD);
-  w.local_get(4).local_get(3).i32_store(wasm_encoder::MemArg { offset: 4, ..WORD });
-  w.call(runtime["gc_leave"]).local_get(4);
+  let file = kind == super::Host::ReadFile;
+  let len = Helper::Host(kind).arity() as u32;
+  let (frame, bytes, result) = (len + 1, len + 2, len + 3);
+  let payload = wasm_encoder::MemArg { offset: 4, ..WORD };
+  let args = |w: &mut InstructionSink<'_>| {
+    for reg in 0..len { w.local_get(reg); }
+  };
+  let file_error = |w: &mut InstructionSink<'_>| {
+    // A negative read status is -errno. Reject i32::MIN before negation.
+    w.local_get(len).i32_const(i32::MIN).i32_eq().if_(Empty).unreachable().end();
+    w.i32_const(8).call(runtime["gc_object"]).local_tee(result).i32_const(1).i32_store(WORD);
+    w.local_get(result).i32_const(0).local_get(len).i32_sub().i32_store(payload);
+    w.local_get(result).return_();
+  };
+  args(w);
+  w.i32_const(0).i32_const(0).call(call).local_tee(len);
+  if file {
+    w.i32_const(0).i32_lt_s().if_(Empty);
+    file_error(w);
+    w.end();
+    // The unsigned comparison permits the read-all sentinel (-1).
+    w.local_get(len).local_get(2).i32_gt_u().if_(Empty).unreachable().end();
+  } else {
+    w.i32_const(-1).i32_eq().if_(Empty);
+    w.i32_const(4).call(runtime["gc_object"]).local_tee(result).i32_const(1).i32_store(WORD);
+    w.local_get(result).return_().end();
+  }
+  let max = if file { goo_runtime::MAX_SCALAR_BYTES as i32 } else { LIMIT - 4 };
+  w.local_get(len).i32_const(max).i32_gt_u().if_(Empty).unreachable().end();
+  // Root the buffer across host callbacks as well as the result allocation.
+  w.i32_const(1).call(runtime["gc_enter"]).local_tee(frame);
+  w.local_get(len).i32_const(4).i32_add().call(runtime["gc_atomic"]).local_tee(bytes).i32_store(WORD);
+  w.local_get(bytes).local_get(len).i32_store(WORD);
+  w.local_get(len).if_(Empty);
+    args(w);
+    w.local_get(bytes).i32_const(4).i32_add().local_get(len).call(call);
+    if file {
+      w.local_tee(result).i32_const(0).i32_lt_s().if_(Empty);
+      w.call(runtime["gc_leave"]).local_get(result).local_set(len);
+      file_error(w);
+      w.end().local_get(result);
+    }
+    w.local_get(len).i32_ne().if_(Empty).unreachable().end();
+  w.end();
+  w.i32_const(8).call(runtime["gc_object"]).local_tee(result).i32_const(0).i32_store(WORD);
+  w.local_get(result).local_get(bytes).i32_store(payload);
+  w.call(runtime["gc_leave"]).local_get(result);
 }
 
 #[rustfmt::skip]

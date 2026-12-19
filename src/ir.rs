@@ -116,7 +116,7 @@ pub(crate) enum Context<'code> {
 
 #[derive(Debug, serde::Serialize)]
 pub enum Op {
-  Host(Host, Reg),
+  Host(Host, Vec<Reg>),
   Python(Box<PythonOp>),
   Unit,
   Bool(bool),

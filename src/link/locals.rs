@@ -45,7 +45,6 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           }
         }
         Op::Copy(a)
-        | Op::Host(_, a)
         | Op::Unary(_, a)
         | Op::Field(a, _)
         | Op::TupleFields { source: a, .. }
@@ -108,7 +107,8 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           visit(f);
           args.iter_mut().for_each(visit);
         }
-        Op::Call(_, args)
+        Op::Host(_, args)
+        | Op::Call(_, args)
         | Op::Closure(_, args)
         | Op::Pack(args)
         | Op::Sequence(_, args)
