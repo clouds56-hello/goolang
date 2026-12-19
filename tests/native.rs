@@ -151,12 +151,22 @@ fn native_library_and_host_roots() {
     pub fn describe(x: i32) -> str { f"item {x}" }
     pub fn bump(xs: [i32]) -> [i32] { xs.map(n => n + 1) }
     pub fn café() -> i32 { 5 }
+    pub fn has_inputs() -> bool {
+      use std::env::{args, var};
+      args() == [] && var("GOO_LIBRARY_SETTING") == Option::Some("已设置")
+    }
     fn hidden() -> i32 { 0 }
   "#,
   )
   .unwrap();
   goo(root, &["build", "-t", "native", "api.goo"]);
   let library = root.join("build/libapi.so");
+  assert!(
+    !fs::read(&library)
+      .unwrap()
+      .windows(9)
+      .any(|s| s == b"libpython")
+  );
   fs::write(root.join("host.c"), include_str!("fixtures/native_host.c")).unwrap();
   let host = root.join("host executable");
   let build = Command::new(std::env::var_os("GOO_CLANG").unwrap_or_else(|| "clang".into()))
@@ -171,7 +181,11 @@ fn native_library_and_host_roots() {
     "{}",
     String::from_utf8_lossy(&build.stderr)
   );
-  let out = Command::new(host).output().unwrap();
+  let out = Command::new(host)
+    .arg("private host argument")
+    .env("GOO_LIBRARY_SETTING", "已设置")
+    .output()
+    .unwrap();
   assert!(
     out.status.success(),
     "{}",

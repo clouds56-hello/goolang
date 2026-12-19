@@ -81,6 +81,34 @@ and `windows`. For a source larger than memory, let the callback read a
 bounded chunk instead. See the [training workload](../workloads/byte_lm/README.md#stream-a-text-file)
 and [language rules](language.md#lazy-iteration).
 
+## Arguments and settings
+
+Import `std::env::{args, arg, var}` wherever you use them. The [dataset
+index example](../examples/shard_paths.goo) uses command-line inputs to
+select data files. Its default run uses sample paths.
+
+```sh
+GOO_DATASET=/work GOO_INDEX_DIR=/indexes goo run examples/shard_paths.goo -- train/a.txt eval/语料.txt
+```
+
+```text
+/work/train/a.txt -> /indexes/train/a.idx
+/work/eval/语料.txt -> /indexes/eval/语料.idx
+```
+
+| Call | Result |
+| --- | --- |
+| `args()` | All program arguments after `--`, in order, as a fresh `[str]` |
+| `arg(i)` | `Option<str>` with the zero-based argument, or `None` for a missing or negative index |
+| `var(name)` | `Option<str>` with the current value, or `None` for a missing or invalid name |
+
+Use `var("GOO_DEVICE").unwrap_or("cpu")` to default a missing value.
+An empty value is present. Names containing `=` or a NUL and empty
+names are invalid. Inputs must be UTF-8. The runner keeps its own
+arguments, including the executable path and test selector, out of
+`args()`. The [host contract](targets.md#process-inputs) describes
+embedding and the two optional Wasm imports.
+
 ## Lexical paths
 
 Import `std::path::Path` to build POSIX paths on any target. For example,

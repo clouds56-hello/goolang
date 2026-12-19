@@ -2,6 +2,7 @@
 //! handle branches that may cross several nested loops.
 use super::*;
 use crate::ir::Context;
+use crate::syntax::Host;
 use ops::{constant, escape, expression};
 
 #[derive(Default)]
@@ -382,6 +383,10 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
     out.push_str("#define GOO_CONTEXTS 1\n");
   }
   out.push_str(include_str!("runtime.c"));
+  let arguments = program.uses_host(Host::Argument);
+  if arguments || program.uses_host(Host::Environment) {
+    out.push_str(include_str!("process.c"));
+  }
   let mut conversions = python::Conversions::default();
   let (start, finish) = if hosted {
     python::imports(
@@ -464,9 +469,14 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
     }
     out.push_str("  trap(\"unknown test\");\n}\n");
   } else if let Some(id) = program.entry {
+    let inputs = if arguments {
+      "process_argc = argc; process_argv = argv; "
+    } else {
+      ""
+    };
     writeln!(
       out,
-      "int main(int argc, char **argv) {{ {start} f{id}(0, NULL); return {finish}; }}"
+      "int main(int argc, char **argv) {{ {inputs}{start} f{id}(0, NULL); return {finish}; }}"
     )
     .unwrap();
   } else {

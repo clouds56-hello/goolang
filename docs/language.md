@@ -57,6 +57,15 @@ const base: i32 = 41;
 
 A program starts at `fn main()`. It takes no arguments. The launcher discards its result. A library can omit it. A private declaration is accessible by path or import within its package. Use `pub fn` and `pub const` to expose functions and scalar values to a host. Types are erased at runtime. [Public overloads](#public-overloads) are available to Goolang callers. Give each host signature its own `pub fn` wrapper.
 
+Use [`std::env`](standard_library.md) to read arguments and settings.
+The library declares each host operation as a regular function with a
+fixed signature and a binding in place of its body. For example,
+`fn variable_bytes(name: str) -> Option<bytes> = host::environment;`
+requests one value as bytes. The compiler checks the name and signature
+even for an unused declaration. Only reachable operations require
+[host support](targets.md). These bindings have no attributes, generic
+parameters, default arguments, overloads or receivers.
+
 ### File aliases
 
 Use `use mod math::parity;` to write `parity::even(4)`. Give the file a different name with `use mod math::parity as p;` and call `p::even(4)`. The qualifier selects declarations in one source file. To call `even(4)` or `4.even()`, bring that function into scope separately with `use math::parity::even;`.

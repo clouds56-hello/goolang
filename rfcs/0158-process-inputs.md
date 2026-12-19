@@ -1,6 +1,6 @@
 # RFC 0158 · Process arguments and environment
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Standard library](0140-standard-library.md), [native compilation](0142-native-aot.md), [lazy iteration](0156-lazy-iteration.md), [paths](0157-lexical-paths.md)
 
@@ -99,4 +99,17 @@ their own host contracts.
 
 ## Decision and evidence
 
-Proposed to make common script inputs available on all three targets.
+Accepted the closed bindings so each host can expose only the inputs
+the program requests. [`std::env`](../std/src/env.goo) handles text and
+iteration. [Shard paths](../examples/shard_paths.goo) takes program
+arguments, and [the trainer](../workloads/byte_lm/src/main.goo) reads
+settings through the same library.
+
+The [CLI tests](../tests/cli/process.rs) run this guide, reject invalid
+bindings and check argument forwarding on each target.
+[Wasm tests](../tests/wasm.rs) check selective imports, collection and
+inconsistent lengths. [Python](../tests/python.rs) and
+[native](../tests/native.rs) tests cover embedding. The self-review ran
+CPython 3.12 through 3.14, Node, Bun and standalone Linux native, including
+the standard library and reproducible example builds. CPU training passed
+with both the ordinary and generated kernel implementations.

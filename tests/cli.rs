@@ -14,6 +14,8 @@ mod layout;
 mod macros;
 #[path = "cli/modules.rs"]
 mod modules;
+#[path = "cli/process.rs"]
+mod process;
 #[path = "cli/protocols.rs"]
 mod protocols;
 #[path = "cli/public_overloads.rs"]

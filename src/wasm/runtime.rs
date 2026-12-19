@@ -10,6 +10,7 @@ const LIMIT: i32 = (MAX_PAGES * 65536) as i32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Helper {
   Write,
+  Input(super::Host),
   Eval,
   Eval4,
   Bytes,
@@ -87,6 +88,7 @@ impl Helper {
     let ids = &layout.helpers;
     let alloc = layout.runtime["gc_atomic"];
     let locals = match self {
+      Self::Input(_) => 4,
       Self::Eval | Self::Eval4 => 1,
       Self::Equal | Self::Scalar | Self::StrOffset | Self::GrowList => 2,
       Self::ListWithPrefix | Self::ArrayWithPrefix => 2,
@@ -133,6 +135,7 @@ impl Helper {
           .i32_wrap_i64();
       }
       Self::Write => write(out),
+      Self::Input(kind) => input(out, layout, kind),
       Self::Bytes => bytes(out, alloc),
       Self::ToStr => to_str(out, alloc),
       Self::Equal => equal(out),
@@ -162,6 +165,28 @@ impl Helper {
 }
 
 // Keep instruction groups aligned with the control structure of each routine.
+
+#[rustfmt::skip]
+fn input(w: &mut InstructionSink<'_>, layout: &super::Layout, kind: super::Host) {
+  let call = layout.inputs[&kind];
+  let runtime = &layout.runtime;
+  // Locals are key, length, root frame, bytes, option. None is tagged 1.
+  w.local_get(0).i32_const(0).i32_const(0).call(call).local_tee(1);
+  w.i32_const(-1).i32_eq().if_(Empty);
+  w.i32_const(4).call(runtime["gc_object"]).local_tee(4).i32_const(1).i32_store(WORD);
+  w.local_get(4).return_().end();
+  w.local_get(1).i32_const(LIMIT - 4).i32_gt_u().if_(Empty).unreachable().end();
+  // Root the buffer across host callbacks as well as the option allocation.
+  w.i32_const(1).call(runtime["gc_enter"]).local_tee(2);
+  w.local_get(1).i32_const(4).i32_add().call(runtime["gc_atomic"]).local_tee(3).i32_store(WORD);
+  w.local_get(3).local_get(1).i32_store(WORD);
+  w.local_get(1).if_(Empty);
+  w.local_get(0).local_get(3).i32_const(4).i32_add().local_get(1).call(call);
+  w.local_get(1).i32_ne().if_(Empty).unreachable().end().end();
+  w.i32_const(8).call(runtime["gc_object"]).local_tee(4).i32_const(0).i32_store(WORD);
+  w.local_get(4).local_get(3).i32_store(wasm_encoder::MemArg { offset: 4, ..WORD });
+  w.call(runtime["gc_leave"]).local_get(4);
+}
 
 #[rustfmt::skip]
 fn write(w: &mut InstructionSink<'_>) {

@@ -11,6 +11,28 @@ goo build examples/numbers --out-dir build/libs
 
 `goo run` and `goo test` use temporary files. Neither command replaces an existing build. `goo run` defaults to WebAssembly, while `goo test` defaults to Wasm and CPython. Use `-t wasm`, `-t python` or `-t native` to select one.
 
+## Process inputs
+
+Use `goo run program.goo -t native -- --limit 12 "book one"` to pass
+three values to [`std::env::args`](standard_library.md#arguments-and-settings).
+Place all compiler options before `--`. Pass arguments directly to a
+compiled executable or after the script name when launching CPython.
+Test selectors are private. Imported Python modules, native libraries
+and native extensions have no application arguments.
+
+For CPython the compiler emits bytecode that reads `sys.argv` when
+starting the program and `os.environ` on lookup. The isolated interpreter
+works without site packages. Native executables use the arguments from
+`main` and look up process settings without a Python dependency. The
+Wasm CLI host supplies both inputs. Other embedders choose which keys
+and arguments to provide.
+
+The [standard module](../std/src/env.goo) uses a closed set of typed
+function declarations for this boundary. The binding `host::argument`
+accepts one `i32` and `host::environment` accepts one `str`. Both
+return `Option<bytes>`. The compiler checks each declaration before
+linking and drops unreachable bindings. See [RFC 0158](../rfcs/0158-process-inputs.md).
+
 ## Native code
 
 Use `goo build -t native` on little-endian Linux with Clang. The [native guide](native.md) covers standalone executables, shared libraries, the C calling convention, GC handles and benchmarking. Choose `goo build -t extension` for an [importable native CPython module](python.md#compile-a-python-extension). Native compilation uses the same package rules and checked IR.
@@ -77,7 +99,18 @@ A “bad magic number” error usually means the bytecode and interpreter versio
 
 ## WebAssembly
 
-The `.wasm` artifact is a wasm32 module. `goo run` uses Bun, falling back to Node.js when Bun is absent. Set `GOO_JS=node` to choose Node.js. A module containing reachable output imports `wasi_snapshot_preview1.fd_write`. Pure computation has no imports. The [minimal host](../src/wasm/run.js) implements the single WASI function needed by these programs.
+The `.wasm` artifact is a wasm32 module. `goo run` uses Bun, falling back to Node.js when Bun is absent. Set `GOO_JS=node` to choose Node.js. A module containing reachable output imports `wasi_snapshot_preview1.fd_write`. Pure computation has no imports.
+
+Reachable argument and environment lookups independently import
+`goo.argument` and `goo.environment`. The [CLI host](../src/wasm/run.js)
+shows how to provide both. Each function takes three `i32` values and
+returns an `i32`. The first input is an argument index or a pointer to
+a length-prefixed key. The guest sends a zero destination and capacity
+to query the UTF-8 byte length. Return `-1` for missing or `0` for empty.
+For a positive length, the guest calls again with a destination byte
+address and capacity. Write at most that many bytes, without a terminator,
+and return the same length. The guest checks the count. The host must
+refresh its memory views because allocation can grow linear memory.
 
 Instantiating a module leaves the application idle. A program exports `_start()`, which calls `main` and discards its result. The `main` export itself returns the declared result. A library has neither entry point. Both forms expose the following facilities.
 

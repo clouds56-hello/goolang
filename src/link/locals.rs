@@ -45,6 +45,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           }
         }
         Op::Copy(a)
+        | Op::Host(_, a)
         | Op::Unary(_, a)
         | Op::Field(a, _)
         | Op::TupleFields { source: a, .. }

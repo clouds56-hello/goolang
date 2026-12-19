@@ -84,7 +84,11 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
   for sig in &env.functions {
     let mut b = Builder::new(env, &mut generated, sig.generics, Some(sig.result.clone()));
     b.bind_parameters(sig.patterns.iter().copied().zip(&sig.params))?;
-    let value = b.block(sig.body, Hint::Value(Some(&sig.result)), true)?;
+    let value = if let Some(host) = sig.host {
+      b.value(sig.result.clone(), Op::Host(host, 1))
+    } else {
+      b.block(sig.body, Hint::Value(Some(&sig.result)), true)?
+    };
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
     }

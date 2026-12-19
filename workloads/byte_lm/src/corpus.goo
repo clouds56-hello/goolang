@@ -1,4 +1,4 @@
-use python::os;
+use std::env::var;
 use python::builtins as py;
 use python::io::StringIO;
 use python::pathlib::Path;
@@ -17,7 +17,7 @@ fn embedded_lines() -> [str] {
 }
 
 fn read_tokens() -> [i32] {
-  let path = str(os::getenv("GOO_CORPUS", ""));
+  let path = var("GOO_CORPUS").unwrap_or("");
   if path != "" {
     return [b for b in str(Path(path).read_text(encoding: "utf-8")).encode()];
   }
@@ -25,7 +25,7 @@ fn read_tokens() -> [i32] {
 }
 
 fn open_corpus() -> PyObject {
-  let path = str(os::getenv("GOO_CORPUS", ""));
+  let path = var("GOO_CORPUS").unwrap_or("");
   if path == "" { return StringIO("".join(embedded_lines())); }
   py::open(path, "r", encoding: "utf-8")
 }

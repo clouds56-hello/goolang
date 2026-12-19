@@ -1,4 +1,4 @@
-//! Emit a self-contained wasm32 module. Only output requires a WASI import.
+//! Emit wasm32. Link only the host operations reached by this program.
 
 mod code;
 mod managed;
@@ -7,6 +7,7 @@ mod runtime;
 use crate::{
   ir::{Inst, Op, Program},
   resolve::Constant,
+  syntax::Host,
   types::Ty,
 };
 use runtime::{Helper, MAX_PAGES};
@@ -38,6 +39,7 @@ struct Layout {
   data: Vec<u8>,
   literals: BTreeMap<Constant, i32>,
   helpers: BTreeMap<Helper, u32>,
+  inputs: BTreeMap<Host, u32>,
   first_user: u32,
   indirect: bool,
   unicode_tables: bool,
@@ -84,7 +86,13 @@ impl Layout {
       needed.insert(Helper::Width);
     }
     // Function index zero is reserved for fd_write when present.
-    let wasi = needed.contains(&Helper::Write);
+    let mut imports = u32::from(needed.contains(&Helper::Write));
+    for helper in &needed {
+      if let Helper::Input(kind) = helper {
+        layout.inputs.insert(*kind, imports);
+        imports += 1;
+      }
+    }
     let variant = if layout.unicode_tables {
       managed::Variant::Unicode
     } else if needed.contains(&Helper::Eval) || needed.contains(&Helper::Eval4) {
@@ -92,8 +100,8 @@ impl Layout {
     } else {
       managed::Variant::Core
     };
-    let mut runtime = managed::runtime(wasi, variant)?;
-    let mut index = u32::from(wasi) + runtime.functions.len();
+    let mut runtime = managed::runtime(imports, variant)?;
+    let mut index = imports + runtime.functions.len();
     // Rust's allocator owns the original memory and any pages it grows.
     // Reserve extra pages between the two for immutable package literals.
     if runtime.pages + (layout.data.len() as u64).div_ceil(65536) > MAX_PAGES {
@@ -140,6 +148,7 @@ impl Layout {
         Inst::PushByte(..) => Helper::PushByte,
         Inst::PushBuffer(_, _, source) => Helper::push_buffer(*source),
         Inst::Set(_, op) => match op {
+          Op::Host(kind, _) => Helper::Input(*kind),
           Op::Invoke(..) => {
             self.indirect = true;
             continue;
@@ -369,6 +378,15 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
       EntityType::Function(b.types.id(4, true)),
     );
     b.names.append(0, "fd_write");
+  }
+  for (kind, &index) in &layout.inputs {
+    debug_assert_eq!(b.imports.len(), index);
+    b.imports.import(
+      "goo",
+      kind.name(),
+      EntityType::Function(b.types.id(3, true)),
+    );
+    b.names.append(index, kind.name());
   }
   for (&helper, &id) in &layout.helpers {
     let index = b.add(

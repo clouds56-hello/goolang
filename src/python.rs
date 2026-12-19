@@ -9,6 +9,7 @@ pub use version::Version;
 
 use crate::{
   ir::{Function, Program},
+  syntax::Host,
   types::Ty,
 };
 use assembler::{Assembler, Byte::*, Label};
@@ -91,6 +92,15 @@ fn emit_module(
   let sys = module.name("sys");
   module.asm.op(ImportName, sys);
   module.store_name("$sys");
+  let arguments = program.uses_host(Host::Argument);
+  if arguments {
+    // Libraries and the test dispatcher have no application arguments.
+    module.asm.op(BuildTuple, 0);
+    module.store_name("$args");
+  }
+  if program.uses_host(Host::Environment) {
+    module.import_python("os.environ");
+  }
   if let Some(imports) = &program.python_imports {
     module.load_name("repr");
     module.store_name("$repr");
@@ -153,6 +163,16 @@ fn emit_module(
       }
       module.raise("$TypeError", "unknown test");
     } else {
+      if arguments {
+        module.load_name("$sys");
+        module.attr("argv");
+        module.callable(|m| m.load_name("$slice"));
+        module.int(1);
+        module.literal(Literal::None);
+        module.asm.op(Call, 2);
+        module.asm.op(BinarySubscript, 0);
+        module.store_name("$args");
+      }
       module.callable(|f| f.load_name("main"));
       module.asm.op(Call, 0);
       module.asm.op(PopTop, 0);

@@ -6,6 +6,10 @@ pub const TITLE: str = "bridge";
 pub const LIMIT: int = 12345678901234567890;
 
 pub fn token() -> PyObject { current }
+pub fn process_inputs() -> ([str], str) {
+  use std::env::{args, var};
+  (args(), var("GOO_EXTENSION_SETTING").unwrap_or("unset"))
+}
 pub fn identity(value: PyObject) -> PyObject { value }
 pub fn same(values: [(str, [PyObject])]) -> [(str, [PyObject])] { values }
 pub fn flip(bits: [bool]) -> [bool] { bits.map(x => !x) }

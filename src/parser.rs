@@ -700,12 +700,51 @@ impl<'s> Parser<'s> {
       } else {
         name.span.at(TypeKind::Tuple(vec![]))
       };
-      let body = self.block()?;
+      let (host, body) = if self.eat("=") {
+        if implementation.is_some()
+          || multi
+          || test
+          || kernel.is_some()
+          || !custom.is_empty()
+          || !generics.is_empty()
+          || !defaults.is_empty()
+        {
+          return Err(name.span.error(
+            "a host binding requires a plain function without attributes, generics or defaults",
+          ));
+        }
+        self.expect("host")?;
+        self.expect("::")?;
+        let binding = self.ident()?;
+        let host = match binding.value.as_str() {
+          "argument" => Host::Argument,
+          "environment" => Host::Environment,
+          _ => {
+            return Err(
+              binding
+                .span
+                .error(format!("unknown host operation `{}`", binding.value)),
+            );
+          }
+        };
+        self.expect(";")?;
+        (
+          Some(host),
+          Block {
+            span: binding.span,
+            stmts: vec![],
+            tail: None,
+          },
+        )
+      } else {
+        (None, self.block()?)
+      };
       self.check_block_names(first_block, &generics)?;
       (
         name,
         ItemKind::Function {
           implementation,
+          host,
           attributes: custom,
           test,
           kernel,

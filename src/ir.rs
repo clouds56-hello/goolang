@@ -6,7 +6,7 @@
 
 use crate::{
   Span,
-  syntax::{Binary, Unary},
+  syntax::{Binary, Host, Unary},
   types::Ty,
 };
 
@@ -23,6 +23,18 @@ pub struct Program {
   /// import requests the host without importing an external module.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub python_imports: Option<std::collections::BTreeSet<String>>,
+}
+
+impl Program {
+  // A host operation is the body of a binding. Linking has already
+  // discarded unreferenced functions, including unused std wrappers.
+  pub(crate) fn uses_host(&self, input: Host) -> bool {
+    self.functions.iter().any(|f| {
+      f.body
+        .iter()
+        .any(|inst| matches!(inst, Inst::Set(_, Op::Host(kind, _)) if *kind == input))
+    })
+  }
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -104,6 +116,7 @@ pub(crate) enum Context<'code> {
 
 #[derive(Debug, serde::Serialize)]
 pub enum Op {
+  Host(Host, Reg),
   Python(Box<PythonOp>),
   Unit,
   Bool(bool),

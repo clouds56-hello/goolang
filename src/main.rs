@@ -60,6 +60,9 @@ enum Action {
     input: Input,
     #[arg(long, short, value_enum, default_value_t = Target::Wasm)]
     target: Target,
+    /// Arguments for the program, following --.
+    #[arg(last = true, value_name = "ARG")]
+    args: Vec<String>,
   },
   /// Run package tests in isolation and compare both targets by default.
   Test {
@@ -312,10 +315,11 @@ fn launch<T>(
   program: &Program,
   version: python::Version,
   test: Option<&str>,
+  args: &[String],
   execute: impl Fn(&mut Command) -> io::Result<T>,
 ) -> Result<T, String> {
   match target {
-    Target::Native => execute(Command::new(path).args(test))
+    Target::Native => execute(Command::new(path).args(test).args(args))
       .map_err(|e| format!("cannot launch native program: {e}")),
     Target::Python => execute(
       Command::new(version.interpreter())
@@ -325,7 +329,8 @@ fn launch<T>(
           &["-I", "-S"][..]
         })
         .arg(path)
-        .args(test),
+        .args(test)
+        .args(args),
     )
     .map_err(|e| format!("cannot launch CPython: {e}")),
     Target::Wasm => {
@@ -334,7 +339,8 @@ fn launch<T>(
           Command::new(js)
             .args(["-e", include_str!("wasm/run.js")])
             .arg(path)
-            .args(test),
+            .arg(test.unwrap_or("_start"))
+            .args(args),
         )
       };
       if let Some(js) = env::var_os("GOO_JS") {
@@ -350,7 +356,12 @@ fn launch<T>(
   }
 }
 
-fn run(program: &Program, target: Target, version: python::Version) -> Result<(), String> {
+fn run(
+  program: &Program,
+  target: Target,
+  version: python::Version,
+  args: &[String],
+) -> Result<(), String> {
   if program.entry.is_none() {
     return Err("this package has no main function. Use `goo build` to compile a library.".into());
   }
@@ -358,7 +369,7 @@ fn run(program: &Program, target: Target, version: python::Version) -> Result<()
     Target::Native => native::compile(program)?,
     _ => temporary(target, target.compile(program, version)?)?,
   };
-  let status = launch(&path, target, program, version, None, Command::status)?;
+  let status = launch(&path, target, program, version, None, args, Command::status)?;
   if !status.success() {
     return Err(format!("program failed ({status})"));
   }
@@ -425,6 +436,7 @@ fn test(
         &suite.program,
         version,
         Some(name),
+        &[],
         Command::output,
       )?;
       if !output.status.success() {
@@ -500,7 +512,11 @@ fn execute(cli: Cli) -> Result<(), String> {
         cuda,
       )
     }
-    Action::Run { input, target } => run(&input.check()?.1, target, cli.python_version),
+    Action::Run {
+      input,
+      target,
+      args,
+    } => run(&input.check()?.1, target, cli.python_version, &args),
     Action::Test {
       input,
       target,

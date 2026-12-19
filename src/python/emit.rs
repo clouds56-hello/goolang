@@ -244,8 +244,59 @@ impl Builder {
     }
   }
 
+  fn process_input(&mut self, kind: Host, input: Reg, dest: Reg) {
+    let missing = self.asm.label();
+    let done = self.asm.label();
+    match kind {
+      Host::Argument => {
+        self.load(input);
+        self.int(0);
+        self.asm.op(CompareOp, GE);
+        self.asm.jump(PopJumpIfFalse, missing);
+        self.load(input);
+        self.global("$len", true);
+        self.global("$args", false);
+        self.asm.op(Call, 1);
+        self.asm.op(CompareOp, LT);
+        self.asm.jump(PopJumpIfFalse, missing);
+        self.global("$args", false);
+        self.load(input);
+        self.asm.op(BinarySubscript, 0);
+        self.asm.op(StoreFast, dest);
+      }
+      Host::Environment => {
+        self.callable(|b| {
+          b.global("$python.os.environ", false);
+          b.attr("get");
+        });
+        self.load(input);
+        self.asm.op(Call, 1);
+        self.asm.op(StoreFast, dest);
+        self.load(dest);
+        self.literal(Literal::None);
+        self.asm.op(IsOp, 1);
+        self.asm.jump(PopJumpIfFalse, missing);
+      }
+    }
+    self.int(0);
+    self.callable(|b| {
+      b.load(dest);
+      b.attr("encode");
+    });
+    self.text("utf-8");
+    self.text("surrogateescape");
+    self.asm.op(Call, 2);
+    self.asm.op(BuildTuple, 2);
+    self.asm.jump(JumpForward, done);
+    self.asm.mark(missing);
+    self.int(1);
+    self.asm.op(BuildTuple, 1);
+    self.asm.mark(done);
+  }
+
   fn expression(&mut self, dest: Reg, op: &Op) {
     match op {
+      Op::Host(kind, input) => self.process_input(*kind, *input, dest),
       Op::Python(op) => self.python_op(op),
       Op::Unit => self.literal(Literal::None),
       Op::Bool(b) => self.literal(Literal::Bool(*b)),

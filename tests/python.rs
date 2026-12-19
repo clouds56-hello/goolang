@@ -186,6 +186,32 @@ spec.loader.exec_module(m)
 }
 
 #[test]
+fn process_inputs_in_an_imported_module() {
+  check_import(
+    r#"
+    use std::env::{arg, args, var};
+    fn main() { assert(false); }
+    pub fn inputs() -> ([str], str) {
+      assert(arg(0) == Option::None);
+      (args(), var("GOO_TEST_INPUT").unwrap_or("absent"))
+    }
+    "#,
+    r#"
+import os
+import sys
+sys.argv = ["host", "--internal"]
+spec.loader.exec_module(m)
+os.environ["GOO_TEST_INPUT"] = "路径"
+assert m.inputs() == ([], "路径")
+os.environ["GOO_TEST_INPUT"] = ""
+assert m.inputs() == ([], "")
+del os.environ["GOO_TEST_INPUT"]
+assert m.inputs() == ([], "absent")
+"#,
+  );
+}
+
+#[test]
 fn lexical_paths_match_posix_components_and_edits() {
   check_import(
     r#"

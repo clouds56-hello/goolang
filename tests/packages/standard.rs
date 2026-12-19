@@ -122,7 +122,8 @@ fn unused_standard_imports_have_no_artifact_cost() {
   let code = "pub fn inc(n: i32) -> i32 { n + 1 }";
   let plain = Package::single(code).check().unwrap();
   let extra = Package::single(format!(
-    "use std::iter::chunks; use std::logging::{{trace, debug}}; use std::path::Path; {code}"
+    "use std::iter::chunks; use std::logging::{{trace, debug}}; use std::path::Path;
+    use std::env::{{args, var}}; {code}"
   ))
   .check()
   .unwrap();

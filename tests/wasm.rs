@@ -30,6 +30,74 @@ fn host(bytes: Vec<u8>, runtime: &str, script: &str) -> String {
 }
 
 #[test]
+fn process_imports_are_independent_and_input_buffers_survive_host_collection() {
+  let source = r#"
+    use std::env::{args, var};
+    fn unused() { args(); }
+    pub fn read(n: i32) -> str {
+      let key = "key" + str(n);
+      var(key).unwrap_or("missing")
+    }
+  "#;
+  let bytes = binary(source);
+  let script = r#"
+    const assert = require("node:assert/strict");
+    const binary = require("node:fs").readFileSync("program.wasm");
+    const mod = new WebAssembly.Module(binary);
+    assert.deepEqual(WebAssembly.Module.imports(mod), [
+      {module: "goo", name: "environment", kind: "function"},
+    ]);
+    const instance = environment => new WebAssembly.Instance(mod, {goo: {environment}}).exports;
+    const values = {key0: "", key1: "abc", key2: "生成".repeat(50000)};
+    function text(address) {
+      const buffer = api.memory.buffer;
+      const length = new DataView(buffer).getUint32(address, true);
+      return Buffer.from(buffer, address + 4, length).toString("utf8");
+    }
+    const api = instance((key, address, capacity) => {
+      api.goo_collect();
+      const value = values[text(key)];
+      if (value === undefined) return -1;
+      const data = Buffer.from(value);
+      if (address) {
+        assert.equal(capacity, data.length);
+        new Uint8Array(api.memory.buffer, address, capacity).set(data);
+      }
+      return data.length;
+    });
+    for (let i = 0; i < 40; i++) {
+      const result = api.read(i % 4);
+      api.goo_collect();
+      assert.equal(text(result), values["key" + (i % 4)] ?? "missing");
+      api.goo_release(result);
+      api.goo_collect();
+      assert.equal(api.goo_live(), 0);
+    }
+    for (const invalid of [() => -2, () => 2147483647, (_, out) => out ? 5 : 4]) {
+      assert.throws(() => instance(invalid).read(0), WebAssembly.RuntimeError);
+    }
+  "#;
+  for runtime in ["bun", "node"] {
+    assert_eq!(host(bytes.clone(), runtime, script), "");
+    let only_args = binary("use std::env::args; pub fn count() -> i32 { args().len() }");
+    assert_eq!(
+      host(
+        only_args,
+        runtime,
+        r#"
+        const assert = require("node:assert/strict");
+        const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"));
+        assert.deepEqual(WebAssembly.Module.imports(mod).map(x => x.name), ["argument"]);
+        const api = new WebAssembly.Instance(mod, {goo: {argument: i => i < 2 ? 0 : -1}}).exports;
+        assert.equal(api.count(), 2);
+        "#,
+      ),
+      ""
+    );
+  }
+}
+
+#[test]
 fn import_free_library_has_callable_exports() {
   let source = r#"
     pub fn fib(n: i32) -> i32 { if n < 2 { n } else { fib(n - 2) + fib(n - 1) } }

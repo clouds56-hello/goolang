@@ -32,6 +32,7 @@ pub struct Signature<'a> {
   pub public: bool,
   pub test: bool,
   pub kernel: Option<KernelOptions>,
+  pub(crate) host: Option<Host>,
   pub(crate) protocol: Option<&'a Ident>,
   pub generics: &'a [Ident],
   pub params: Vec<Ty>,
@@ -454,6 +455,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
         }
         ItemKind::Function {
           implementation,
+          host,
           attributes: _,
           test,
           kernel,
@@ -486,6 +488,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             public: root && exported,
             test: root && *test,
             kernel: *kernel,
+            host: *host,
             protocol: implementation
               .as_ref()
               .and_then(|imp| imp.protocol.as_ref()),
@@ -500,6 +503,20 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             result: env.ty(result, generics)?,
             body,
           };
+          if let Some(host) = host {
+            let param = match host {
+              Host::Argument => Ty::I32,
+              Host::Environment => Ty::Str,
+            };
+            if signature.params.as_slice() != std::slice::from_ref(&param)
+              || signature.result != Ty::option(Ty::Bytes)
+            {
+              return Err(body.span.error(format!(
+                "host::{} requires fn({param}) -> Option<bytes>",
+                host.name()
+              )));
+            }
+          }
           if let Some(imp) = implementation
             && let Some(role) = signature.protocol
           {

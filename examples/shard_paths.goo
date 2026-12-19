@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::env::{args, var};
 
 // Map dataset names to matching index names without reading the files.
 fn index_path(shard: Path, dataset: Path, cache: Path) -> Option<Path> {
@@ -8,9 +9,15 @@ fn index_path(shard: Path, dataset: Path, cache: Path) -> Option<Path> {
 }
 
 fn main() {
-  let dataset = Path::new("/data");
-  let cache = Path::new("cache");
-  let files = ["train/shard.01.txt", "eval/第一.txt", "README.md", "/elsewhere/test.txt"];
+  let inputs = args();
+  let (dataset, cache, files) = if inputs.len() == 0 {
+    let sample = ["train/shard.01.txt", "eval/第一.txt", "README.md", "/elsewhere/test.txt"];
+    (Path::new("/data"), Path::new("cache"), sample)
+  } else {
+    let root = var("GOO_DATASET").unwrap_or("/data");
+    let indexes = var("GOO_INDEX_DIR").unwrap_or("cache");
+    (Path::new(root), Path::new(indexes), inputs)
+  };
   for file in files {
     let shard = dataset.join(file);
     if let Option::Some(index) = index_path(shard, dataset, cache) {

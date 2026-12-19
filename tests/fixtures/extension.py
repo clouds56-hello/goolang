@@ -2,6 +2,7 @@
 
 import gc
 import importlib.util
+import os
 import sys
 import types
 import weakref
@@ -20,6 +21,10 @@ def load():
 
 
 m = load()
+os.environ["GOO_EXTENSION_SETTING"] = "设置"
+assert m.process_inputs() == ([], "设置")
+del os.environ["GOO_EXTENSION_SETTING"]
+assert m.process_inputs() == ([], "unset")
 one = fixture.current
 fixture.current = object()
 other = load()

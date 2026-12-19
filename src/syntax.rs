@@ -135,10 +135,28 @@ pub struct KernelOptions {
   pub sum: bool,
 }
 
+/// A closed set of typed host calls. The source name never becomes a
+/// dynamic linker symbol or an arbitrary operating system operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub enum Host {
+  Argument,
+  Environment,
+}
+
+impl Host {
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      Self::Argument => "argument",
+      Self::Environment => "environment",
+    }
+  }
+}
+
 #[derive(Clone, Debug)]
 pub enum ItemKind {
   Function {
     implementation: Option<Implementation>,
+    host: Option<Host>,
     attributes: Vec<MacroCall>,
     test: bool,
     kernel: Option<KernelOptions>,

@@ -7,6 +7,7 @@ extern int32_t goo_const_LIMIT(void);
 extern int32_t goo_fn_add(int32_t, int32_t);
 extern double goo_fn_twice(double);
 extern bool goo_fn_negate(bool);
+extern bool goo_fn_has_inputs(void);
 extern uint32_t goo_fn_describe(int32_t);
 extern uint32_t goo_fn_bump(uint32_t);
 extern int32_t goo_fn___goo_636166c3a9(void);
@@ -23,6 +24,7 @@ int main(void) {
   assert(goo_fn_add(INT32_MAX, 1) == INT32_MIN);
   assert(goo_fn_twice(3.25) == 6.5);
   assert(goo_fn_negate(false));
+  assert(goo_fn_has_inputs());
   assert(goo_fn___goo_636166c3a9() == 5);
 
   uint32_t name = goo_fn_describe(42);

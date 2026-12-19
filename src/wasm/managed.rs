@@ -1,6 +1,6 @@
 //! Link the embedded runtime ahead of the compiler's generated functions.
-//! The only external function is optional WASI output. Its presence shifts
-//! function indices in both the runtime code and the indirect call table.
+//! Each host import shifts function indices in the runtime code and
+//! indirect call table by one.
 
 use std::{collections::BTreeMap, convert::Infallible, error::Error, sync::OnceLock};
 use wasm_encoder::{
@@ -44,18 +44,21 @@ impl Reencode for Relocate {
   }
 }
 
-pub(super) fn runtime(wasi: bool, variant: Variant) -> Result<Runtime, String> {
-  static CACHE: [OnceLock<Result<Runtime, String>>; 6] = [const { OnceLock::new() }; 6];
-  CACHE[usize::from(wasi) + 2 * variant as usize]
-    .get_or_init(|| {
-      link(wasi, variant).map_err(|e| format!("cannot link the Goolang runtime: {e}"))
-    })
-    .clone()
+pub(super) fn runtime(imports: u32, variant: Variant) -> Result<Runtime, String> {
+  // Cache the three variants at common relocation offsets. Only the
+  // number of imports matters here, independent of their signatures.
+  static CACHE: [OnceLock<Result<Runtime, String>>; 12] = [const { OnceLock::new() }; 12];
+  let build =
+    || link(imports, variant).map_err(|e| format!("cannot link the Goolang runtime: {e}"));
+  match CACHE.get(imports as usize * 3 + variant as usize) {
+    Some(slot) => slot.get_or_init(build).clone(),
+    None => build(),
+  }
 }
 
-fn link(wasi: bool, variant: Variant) -> Result<Runtime, Box<dyn Error>> {
+fn link(imports: u32, variant: Variant) -> Result<Runtime, Box<dyn Error>> {
   let mut result = Runtime::default();
-  let mut relocate = Relocate(u32::from(wasi));
+  let mut relocate = Relocate(imports);
   let module = match variant {
     Variant::Core => CORE,
     Variant::Values => VALUES,
@@ -137,11 +140,11 @@ fn link(wasi: bool, variant: Variant) -> Result<Runtime, Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
   #[test]
-  fn runtime_variants_support_both_import_layouts() {
+  fn runtime_variants_support_all_import_layouts() {
     use super::Variant::*;
     for variant in [Core, Values, Unicode] {
-      for wasi in [false, true] {
-        let module = super::runtime(wasi, variant).unwrap();
+      for imports in 0..=4 {
+        let module = super::runtime(imports, variant).unwrap();
         assert_eq!(module.functions.len(), module.code.len());
         assert_eq!(module.symbols.contains_key("gc_eval"), variant != Core);
       }

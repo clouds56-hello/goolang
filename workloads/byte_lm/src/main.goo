@@ -1,4 +1,4 @@
-use python::os;
+use std::env::var;
 use python::importlib;
 use python::time;
 use python::torch;
@@ -15,7 +15,7 @@ use updates::train_clipped_sgd;
 const BATCH_SIZE: i32 = 16;
 
 fn choice(name: str, choices: [str]) -> str {
-  let value = str(os::getenv(name, choices[0]));
+  let value = var(name).unwrap_or(choices[0]);
   if !choices.contains(value) {
     println(f"{name} must be one of {choices}");
     assert(false);
@@ -26,7 +26,7 @@ fn choice(name: str, choices: [str]) -> str {
 fn main() {
   torch::set_num_threads(1);
   torch::manual_seed(42);
-  let device = str(os::getenv("GOO_DEVICE", "cpu"));
+  let device = var("GOO_DEVICE").unwrap_or("cpu");
   let replay = choice("GOO_CUDA_GRAPH", ["0", "1"]) == "1";
   if device.startswith("cuda:") {
     with cuda::device(device) { train(device, replay); }
@@ -44,7 +44,7 @@ fn train(device: str, replay: bool) {
   let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
   let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
   let timed = choice("GOO_TIMING", ["0", "1"]) == "1";
-  let requested = int(os::getenv("GOO_STEPS", "64"));
+  let requested = int(var("GOO_STEPS").unwrap_or("64"));
   if requested < 1 || requested > 2147483647 {
     println("GOO_STEPS must be between 1 and 2147483647.");
     assert(false);
@@ -73,7 +73,7 @@ fn train(device: str, replay: bool) {
     }
   };
   if streaming {
-    let chars = int(os::getenv("GOO_CHUNK_CHARS", "4096"));
+    let chars = int(var("GOO_CHUNK_CHARS").unwrap_or("4096"));
     if chars < 1 || chars > 65536 {
       println("GOO_CHUNK_CHARS must be between 1 and 65536.");
       assert(false);
@@ -107,7 +107,7 @@ fn train(device: str, replay: bool) {
     });
   }
 
-  let output = str(os::getenv("GOO_CHECKPOINT", ""));
+  let output = var("GOO_CHECKPOINT").unwrap_or("");
   if output != "" {
     torch::save(model.state_dict(), output);
   }

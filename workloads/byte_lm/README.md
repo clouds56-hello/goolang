@@ -34,6 +34,8 @@ batch before and after training. This is a check that learning takes
 place. The probe comes from the training distribution and gives no
 estimate of generalization.
 
+The workload reads settings through [`std::env`](../../docs/standard_library.md#arguments-and-settings).
+
 | Environment variable | Default | Effect |
 | --- | --- | --- |
 | `GOO_DEVICE` | `cpu` | PyTorch device, for example `cuda` or `cuda:0` |
