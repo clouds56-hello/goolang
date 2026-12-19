@@ -201,6 +201,16 @@ impl<'a> Engine<'a> {
     })?;
     Ok(())
   }
+
+  // Bound the traversal before descending. Checking the final expression
+  // height on return is too late if several templates nest loop bodies.
+  fn descend(&mut self, span: Span) -> Result<()> {
+    if self.depth >= MAX_NESTING * 2 {
+      return Err(span.error("macro expansion nesting limit exceeded"));
+    }
+    self.depth += 1;
+    Ok(())
+  }
 }
 
 // One frame for source code, or for a single instantiation of a template.
@@ -339,12 +349,7 @@ impl<'e, 'a> Expansion<'e, 'a> {
   }
 
   fn expr(&mut self, expr: &mut Expr, depth: usize) -> Result<()> {
-    // Bound the compiler's own stack even for nested calls whose result
-    // is a single literal. The final expression also has a height limit.
-    if self.engine.depth >= MAX_NESTING * 2 {
-      return Err(expr.span.error("macro expansion nesting limit exceeded"));
-    }
-    self.engine.depth += 1;
+    self.engine.descend(expr.span)?;
     let output = match &mut expr.value {
       ExprKind::Capture(capture) => Some(self.capture(*capture, expr.span)?),
       ExprKind::Macro(call) => Some(self.apply(call, None)?),

@@ -123,6 +123,7 @@ impl Expansion<'_, '_> {
   pub(super) fn block(&mut self, block: &mut Block, depth: usize) -> Result<()> {
     use StmtKind as S;
     block.span.expansion = self.context;
+    self.engine.descend(block.span)?;
     for stmt in &mut block.stmts {
       stmt.span.expansion = self.context;
       match &mut stmt.value {
@@ -183,6 +184,7 @@ impl Expansion<'_, '_> {
     if let Some(tail) = &mut block.tail {
       self.expr(tail, depth)?;
     }
+    self.engine.depth -= 1;
     Ok(())
   }
 

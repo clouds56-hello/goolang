@@ -146,6 +146,21 @@ fn limits_apply_to_expanded_syntax_and_repeated_arguments() {
 }
 
 #[test]
+fn nested_statement_blocks_share_the_expansion_depth_limit() {
+  let mut source = "fn main() { @step_0(); }".to_owned();
+  let open = "while false { ".repeat(55);
+  let close = "} ".repeat(55);
+  for n in 0..31 {
+    source.push_str(&format!(
+      "macro step_{n}() {{ {open}@step_{}(); {close}}}",
+      n + 1
+    ));
+  }
+  source.push_str("macro step_31() { 0 }");
+  reject(&source, "nesting limit");
+}
+
+#[test]
 fn standalone_parse_expands_the_same_templates() {
   let module =
     goolang::parse("fn main() { println(@square(3)); } macro square($x) { $x * $x }").unwrap();
