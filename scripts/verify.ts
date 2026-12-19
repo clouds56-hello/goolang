@@ -40,7 +40,7 @@ function verifySources() {
     if (/\.py[wix]?$/.test(path) && !/^(tests|examples)\//.test(path)) {
       errors.push(`${path}: Python source belongs in tests or samples`);
     }
-    if (!/\.(rs|goo|js|mjs|ts|py|md|toml)$/.test(path)) continue;
+    if (!/\.(rs|goo|c|h|js|mjs|ts|py|md|toml)$/.test(path)) continue;
     const source = readFileSync(file, "utf8");
     for (const [i, line] of source.split("\n").entries()) {
       const indent = line.match(/^[ \t]*/)?.[0] ?? "";
@@ -82,6 +82,8 @@ const interpreters = positionals.length
 for (const [i, input] of interpreters.entries()) {
   const executable = Bun.which(input) ?? resolve(input);
   console.log("Execution tests using", executable);
-  const tests = i === 0 ? [] : ["--test", "cli", "--test", "conformance", "--test", "python"];
+  const tests = i === 0 ? [] : [
+    "cli", "conformance", "python", "native_python", "extensions", "kernels",
+  ].flatMap(name => ["--test", name]);
   run(["cargo", "test", ...flags, ...tests], { GOO_PYTHON: executable });
 }

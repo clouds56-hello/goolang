@@ -22,10 +22,12 @@ fn lexical_scope_and_module_paths() {
     assert!(text.contains(message), "{src}: {text}");
   }
   let pkg = Package::single(
-    "use std::iter::chunks;
-     struct Data { x: i32 }
-     impl Data { fn chunks(self, n: i32) -> i32 { self.x + n } }
-     fn main() { let d = Data { x: 2 }; assert(d.chunks(3) == chunks(d, 3)); }",
+    "
+    use std::iter::chunks;
+    struct Data { x: i32 }
+    impl Data { fn chunks(self, n: i32) -> i32 { self.x + n } }
+    fn main() { let d = Data { x: 2 }; assert(d.chunks(3) == chunks(d, 3)); }
+    ",
   );
   let p = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
   assert!(p.functions.iter().all(|f| !f.name.contains("@std")));
