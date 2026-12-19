@@ -200,3 +200,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0179](0179-python-package-metadata.md) | Python wheel metadata in Goo packages | Proposed |
 | [0180](0180-transformer-dimensions.md) | Configurable transformer dimensions | Proposed |
 | [0181](0181-training-windows.md) | Training context and batch size | Proposed |
+| [0182](0182-gradient-accumulation.md) | Gradient accumulation within a training batch | Proposed |
