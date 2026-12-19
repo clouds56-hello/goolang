@@ -45,6 +45,7 @@ settings = {
   "GOO_RESUME": "",
   "GOO_SAVE_EVERY": "0",
   "GOO_VOCAB_SIZE": "256",
+  "GOO_LOSS_LAYOUT": "sequence",
   "GOO_EVAL_CORPUS": "",
   "GOO_EVAL_EVERY": "0",
 }
@@ -72,7 +73,7 @@ def run(options, use_native=False):
     return embed(layer, x)
 
   def record_labels(scores, y):
-    labels.append(y.tolist())
+    labels.append(y.reshape(-1, 16).tolist())
     return loss(scores, y)
 
   output = StringIO()
@@ -110,6 +111,7 @@ def compare(text, steps, split, *, first=1, second=11, hosts=None, **options):
   assert [int(x) for x in re.findall("saved training state at step (\\d+)", report)] == saves
   checkpoint = load()
   assert checkpoint["step"] == split
+  assert checkpoint["settings"].get("loss_layout", "sequence") == options.get("GOO_LOSS_LAYOUT", "sequence")
   if options.get("GOO_SAMPLER") == "random":
     assert checkpoint["cursor"] == {}
   assert (checkpoint["probe"].tolist(), checkpoint["labels"].tolist()) == expected[0]
@@ -149,6 +151,7 @@ compare(text, 17, 5, first=2, second=65536, hosts="last", GOO_SAMPLER="random")
 compare(text, 13, 4, first=65536, second=1, hosts="first", GOO_SAMPLER="stream")
 compare(text, 7, 1, first=65536, second=2, hosts="last")
 compare("x" * 64, 6, 3, GOO_SHUFFLE_BATCHES="3")
+compare(text, 9, 2, hosts="first", GOO_LOSS_LAYOUT="flat")
 compare("y" * 17, 5, 2, GOO_SAMPLER="stream")
 compare(text, 9, 4, first=1, second=7, GOO_SEED="9223372036854775807", GOO_PRECISION="bf16")
 doc = json.dumps({"body": "训练 alpha\r\n" * 11}, ensure_ascii=False)
@@ -161,6 +164,8 @@ wide = doc + " " * (65535 - len(doc.encode())) + "\r\n" + records
 compare(wide, 19, 3, first=13, second=2, GOO_SAMPLER="stream", **jsonl)
 if (root / "train_ops.so").exists():
   compare(text, 7, 2, hosts="last", GOO_MODEL="kernel", GOO_PRECISION="bf16")
+  compare(text, 8, 2, hosts="last", GOO_MODEL="kernel", GOO_PRECISION="bf16",
+    GOO_OPTIMIZER="clipped_sgd", GOO_LOSS_LAYOUT="flat")
   compare(text, 8, 3, hosts="first", GOO_OPTIMIZER="clipped_sgd", GOO_SAMPLER="random")
   compare(records, 9, 2, first=3, second=9, hosts="last", GOO_OPTIMIZER="clipped_sgd",
     GOO_MODEL="kernel", GOO_PRECISION="bf16", **jsonl)
@@ -189,7 +194,7 @@ def failure_checks():
   assert saved["cursor"]["pending"]["offset"] == 16
   for key, value in [
     ("GOO_SEED", "9"), ("GOO_SAMPLER", "stream"), ("GOO_PRECISION", "bf16"),
-    ("GOO_SHUFFLE_BATCHES", "1"), ("GOO_CORPUS_FORMAT", "jsonl"),
+    ("GOO_SHUFFLE_BATCHES", "1"), ("GOO_CORPUS_FORMAT", "jsonl"), ("GOO_LOSS_LAYOUT", "flat"),
   ]:
     rejects({**resume, key: value}, "settings or corpus")
   rejects({"GOO_RESUME": str(weights)}, "version")

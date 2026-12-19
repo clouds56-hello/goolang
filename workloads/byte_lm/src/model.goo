@@ -2,7 +2,7 @@ use python::builtins as py;
 use python::torch;
 use python::torch::nn;
 use python::torch::nn::functional;
-use python::PyObject;
+use python::{PyObject, operator};
 use batches::TokenBatch;
 
 const WIDTH: i32 = 32;
@@ -64,8 +64,24 @@ pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
   model["head"](normalize(model["norm"], state))
 }
 
+pub fn set_loss_layout(model: PyObject, layout: str) {
+  assert(layout == "sequence" || layout == "flat");
+  py::setattr(model, "goo_loss_layout", layout);
+}
+
+fn loss_layout(model: PyObject) -> str {
+  str(py::getattr(model, "goo_loss_layout", "sequence"))
+}
+
 pub fn loss_for(model: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {
-  functional::cross_entropy(logits(model, inputs).transpose(1, 2), targets)
+  let scores = logits(model, inputs);
+  if loss_layout(model) == "flat" {
+    // Preserve token order and keep each token's scores consecutive.
+    // Check both axes first so equally long transposed labels cannot pass.
+    assert(bool(operator::eq(inputs.shape, targets.shape)));
+    return functional::cross_entropy(scores.flatten(0, 1), targets.flatten());
+  }
+  functional::cross_entropy(scores.transpose(1, 2), targets)
 }
 
 // PyTorch retains the Goo closure through backward passes. The caller

@@ -1,6 +1,6 @@
 # RFC 0175 · Contiguous rows for token loss
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Training state](0171-training-state.md), [held-out loss](0172-held-out-evaluation.md), [token IDs](0174-packed-token-ids.md)
 
@@ -109,4 +109,18 @@ migration policy. Fusing loss with projection is separate work.
 
 ## Decision and evidence
 
-Proposed to avoid layout copies in training at larger vocabularies.
+Implemented as an opt-in layout. [The reference tests](../tests/loss_layout.py)
+verified shared logit storage, shifted targets, model isolation and
+16 comparisons of losses, gradients, optimizer state and updated
+parameters on full and partial CPU batches. The [restart suite](../tests/resume.py)
+passed 14 scenarios. A default-layout packed checkpoint also crossed
+the old and new builds in both directions with identical saved values.
+
+The [Goo profiler](../workloads/step_profile/src/main.goo) found both
+large three-dimensional copies among the top CPU operators in
+`sequence`. With `flat` neither was in the top 20. In [40 timed runs](../workloads/byte_lm/README.md#measure-throughput-and-peak-memory)
+the 32,768-entry model improved from 825 to 1,278 tokens/s on bytecode
+and 881 to 1,283 on native Linux. Peak RSS changed by less than 1 MiB.
+The 256-entry ranges overlapped. Retaining the original default also
+preserves the previous rounding behavior. A [CUDA replay check](../tests/replay.py)
+covers both layouts. This machine had no available CUDA device.

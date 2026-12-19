@@ -1,0 +1,86 @@
+// Compare two layouts on the same complete transformer updates.
+// Profiling and wall time run in separate processes.
+use byte_lm::model::{CONTEXT, create_token_model, set_loss_layout, train_adamw};
+use python::{PyObject, time, torch};
+use python::builtins as py;
+use python::torch::{cuda, optim, profiler};
+use std::env::var;
+
+const BATCH: i32 = 16;
+const WARMUP: i32 = 3;
+
+fn clock() -> float = time::perf_counter;
+
+fn parameter_count(model: PyObject) -> int {
+  let parameters = py::list(model.parameters());
+  let mut total = 0n;
+  for i in range(i32(py::len(parameters))) {
+    total += int(parameters[i].numel());
+  }
+  total
+}
+
+fn profile_step(update: () => PyObject, steps: i32, gpu: bool) {
+  let activities = py::list();
+  activities.append(profiler::ProfilerActivity.CPU);
+  if gpu { activities.append(profiler::ProfilerActivity.CUDA); }
+  let session = profiler::profile(activities: activities, record_shapes: true);
+  with session {
+    for i in range(steps) { update(); }
+  }
+  let order = if gpu { "self_device_time_total" } else { "self_cpu_time_total" };
+  let stats = session.key_averages(group_by_input_shape: true);
+  println(str(stats.table(sort_by: order, row_limit: 20)));
+}
+
+fn main() {
+  torch::set_num_threads(1);
+  torch::manual_seed(42);
+  let device = var("GOO_DEVICE").unwrap_or("cpu");
+  let gpu = device.startswith("cuda");
+  if gpu && !bool(cuda::is_available()) {
+    println("CUDA is unavailable. Check the driver or set GOO_DEVICE=cpu.");
+    assert(false);
+  }
+  let layout = var("GOO_LOSS_LAYOUT").unwrap_or("sequence");
+  let precision = var("GOO_PRECISION").unwrap_or("fp32");
+  assert(precision == "fp32" || precision == "bf16");
+  let size = int(var("GOO_VOCAB_SIZE").unwrap_or("32768"));
+  assert(size >= 2 && size <= 262144);
+  let vocab = i32(size);
+  let count = int(var("GOO_STEPS").unwrap_or("8"));
+  assert(count >= 1 && count <= 2147483647);
+  let steps = i32(count);
+  let model = create_token_model(device, vocab);
+  set_loss_layout(model, layout);
+  let params = parameter_count(model);
+  let optimizer = optim::AdamW(model.parameters(), lr: 0.003);
+  let bf16 = precision == "bf16";
+  let update = () => {
+    let ids = torch::randint(vocab, [BATCH, CONTEXT + 1], device: device);
+    let x = ids.narrow(1, 0, CONTEXT);
+    let y = ids.narrow(1, 1, CONTEXT);
+    train_adamw(model, optimizer, x, y, bf16)
+  };
+  let mut loss = update();
+  for i in range(WARMUP - 1) { loss = update(); }
+  if gpu {
+    cuda::synchronize(device);
+    cuda::reset_peak_memory_stats(device);
+  }
+  let name = if gpu { str(cuda::get_device_name(device)) } else { "CPU" };
+  println("device", name, "torch", str(torch::__version__));
+  println("model", params, "parameters", BATCH, "rows", CONTEXT, "context", WARMUP, "warmup");
+  if var("GOO_PROFILE").unwrap_or("0") == "1" {
+    profile_step(update, steps, gpu);
+    return;
+  }
+  let start = clock();
+  for i in range(steps) { loss = update(); }
+  if gpu { cuda::synchronize(device); }
+  let elapsed = clock() - start;
+  let peak = if gpu { int(cuda::max_memory_allocated(device)) } else { 0n };
+  let rate = float(count * BATCH * CONTEXT) / elapsed;
+  let last = float(loss.item());
+  println("result", layout, precision, vocab, count, elapsed, rate, peak, last);
+}

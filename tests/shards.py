@@ -60,6 +60,7 @@ options = {
   "GOO_SAVE_STATE": str(state),
   "GOO_SAVE_EVERY": "0",
   "GOO_VOCAB_SIZE": "256",
+  "GOO_LOSS_LAYOUT": "sequence",
   "GOO_RESUME": "",
   "GOO_EVAL_CORPUS": "",
   "GOO_EVAL_EVERY": "0",

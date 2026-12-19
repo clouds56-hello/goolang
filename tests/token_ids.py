@@ -160,6 +160,7 @@ settings = {
   "GOO_OPTIMIZER": "adamw",
   "GOO_SEED": "42",
   "GOO_VOCAB_SIZE": "512",
+  "GOO_LOSS_LAYOUT": "sequence",
   "GOO_SAMPLER": "shuffle",
   "GOO_SHUFFLE_BATCHES": "3",
   "GOO_CHUNK_CHARS": "65536",

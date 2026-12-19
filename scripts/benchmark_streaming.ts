@@ -51,6 +51,7 @@ function measure(
     GOO_SAVE_STATE: "",
     GOO_SAVE_EVERY: "0",
     GOO_VOCAB_SIZE: "256",
+    GOO_LOSS_LAYOUT: "sequence",
     GOO_EVAL_CORPUS: "",
     GOO_EVAL_EVERY: "0",
   });

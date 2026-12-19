@@ -64,12 +64,15 @@ and optimizer state across read sizes, file boundaries and restarts.
 
 ### 5. Performance on real training hardware
 
-Profile a whole step,
-identify a costly operation and compare a fused Goo implementation
-against the existing PyTorch path. Report dtype, model size, device,
-peak memory and tokens per second. Verify CPU behavior, PTX emission
-and actual GPU execution separately. A successful PTX build alone
-leaves GPU behavior unverified.
+[Whole-step profiles](../workloads/byte_lm/README.md#profile-a-complete-update)
+identified avoidable copies in the loss for larger vocabularies.
+[CPU measurements](../workloads/byte_lm/README.md#measure-throughput-and-peak-memory)
+compare the two layouts, including peak memory and variability.
+
+Next, compare a fused Goo implementation with the PyTorch path at
+the same model size, precision and input shape. Verify CPU behavior,
+PTX emission and actual GPU execution separately. The layout
+measurements still need a CUDA run.
 
 ### 6. Deployment in another project
 

@@ -7,7 +7,7 @@ use python::torch::cuda;
 use inputs::Dataset;
 use batches::{BATCH_SIZE, Batches, token_batch};
 use cursor::{number, require, save_cursor, valid_ids};
-use model::VOCAB;
+use model::{VOCAB, loss_layout};
 
 const VERSION: i32 = 1;
 
@@ -69,6 +69,8 @@ fn prepare(
     )
   };
   if vocab_size != VOCAB { operator::setitem(settings, "vocab_size", vocab_size); }
+  let layout = loss_layout(model);
+  if layout != "sequence" { operator::setitem(settings, "loss_layout", layout); }
   let plan = Checkpoint {
     model, optimizer, settings, device, adamw: method == "adamw", start: 0n,
     interval, weights, output,

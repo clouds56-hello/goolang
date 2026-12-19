@@ -43,6 +43,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_MODEL` | `default` | GELU and LayerNorm, or `kernel` for squared ReLU and RMSNorm using Goo kernels |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
 | `GOO_PRECISION` | `fp32` | Full precision or `bf16` for mixed-precision training |
+| `GOO_LOSS_LAYOUT` | `sequence` | Use `flat` for one contiguous score row per token during training |
 | `GOO_STEPS` | `64` | Number of additional optimizer updates, from 1 to 2,147,483,647 |
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA with the random sampler |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
@@ -100,8 +101,9 @@ contain private training examples. Keep it with the data and
 [load only trusted files](https://docs.pytorch.org/docs/2.15/generated/torch.load.html).
 Goo requests `weights_only=True` for the full training dictionary.
 
-Keep the model, vocabulary, optimizer, precision, device, CUDA graph setting, seed,
-sampler, shuffle group size and data unchanged. For a file, Goo checks
+Keep the model, vocabulary, loss layout, optimizer, precision, device,
+CUDA graph setting, seed, sampler, shuffle group size and data unchanged.
+For a file, Goo checks
 its resolved path, size and modification time along with the selected
 format and JSON field. This check cannot detect all content changes.
 You can change `GOO_CHUNK_CHARS`, timing, save interval and destinations.
@@ -490,6 +492,98 @@ for the complete 4,112-byte prefix.
 
 These process peaks include PyTorch. The shuffle spends extra time
 generating and sorting keys and selecting rows.
+
+## Keep token scores contiguous
+
+For a large vocabulary, try `GOO_LOSS_LAYOUT=flat`. Both layouts
+compute mean next-token cross entropy. With `sequence` the model
+presents scores as `[batch, vocabulary, time]`. With `flat` every
+token has one row of consecutive scores. The [loss](src/model.goo)
+checks that the label shape matches the input before flattening
+both batch and time. A shifted label tensor may need a small copy.
+
+```sh
+goo run workloads/token_ids -t wasm -- tokens.bin
+GOO_CORPUS=tokens.bin GOO_CORPUS_FORMAT=u16le GOO_VOCAB_SIZE=512 GOO_SAMPLER=stream GOO_LOSS_LAYOUT=flat GOO_STEPS=3 goo run workloads/byte_lm -t python
+```
+
+In Python, call `byte_lm.set_loss_layout(model, "flat")` before
+training. This selects the layout for that model's probe and updates.
+Both variants return the original `[batch, time, vocabulary]` logits.
+Validation still scores each held-out prediction separately.
+
+Different reduction orders can produce slightly different gradients
+and eventually different weights. A [restart](#resume-training) requires
+the same layout. Older training states use `sequence`. The setting
+does not appear in weights-only exports.
+
+### Profile a complete update
+
+[The profiler](../step_profile/src/main.goo) generates fresh random
+ID batches with a fixed seed, runs the default model, computes the
+loss, backpropagates and takes an AdamW step. Give it three warmup
+steps, then profile three complete updates with each layout.
+
+```sh
+GOO_PROFILE=1 GOO_STEPS=3 GOO_LOSS_LAYOUT=sequence goo run workloads/step_profile -t native
+GOO_PROFILE=1 GOO_STEPS=3 GOO_LOSS_LAYOUT=flat goo run workloads/step_profile -t native
+```
+
+Each table groups operations by input shape. With 32,768 classes on
+CPU, copies of `[16, 32768, 16]` and `[16, 16, 32768]` accounted for
+about 22% of self CPU time on both hosts with `sequence`. Neither
+appeared among the 20 most expensive operations with `flat`. A
+separate two-dimensional copy in the output projection remained.
+On this CPU-only host the CUDA-enabled PyTorch profiler also printed
+`gpuGetDeviceCount failed with code 100` during startup. It still
+produced the CPU table. The unprofiled timing runs use no profiler.
+
+### Measure throughput and peak memory
+
+Run [the comparison](../../scripts/benchmark_loss.ts) outside the
+profiler. It uses a fresh process per sample, reverses the run order
+on alternate rounds, and times only the updates after warmup. CPU
+figures below used an AMD Ryzen 9 5900X with one PyTorch thread,
+CPython 3.14, PyTorch 2.15.0 and FP32. Each step processes 16 rows
+of 16 tokens. The models have 25,760 and 2,139,040 parameters.
+
+```sh
+cargo build --locked --release
+GOO_DEVICE=cpu GOO_ROUNDS=5 GOO_VOCAB_SIZE=32768 GOO_STEPS=12 bun scripts/benchmark_loss.ts
+GOO_DEVICE=cpu GOO_ROUNDS=5 GOO_VOCAB_SIZE=256 GOO_STEPS=256 bun scripts/benchmark_loss.ts
+```
+
+The table gives median throughput, the full range of throughput across
+five processes and the highest resident memory including PyTorch.
+
+| Vocabulary | Host | Layout | Median tokens/s | Range | Peak RSS |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 32,768 | Bytecode | sequence | 825 | 549–878 | 750.5 MiB |
+| 32,768 | Bytecode | flat | 1,278 | 1,227–1,391 | 750.8 MiB |
+| 32,768 | Native | sequence | 881 | 848–922 | 784.3 MiB |
+| 32,768 | Native | flat | 1,283 | 1,277–1,386 | 784.8 MiB |
+| 256 | Bytecode | sequence | 62,918 | 55,644–80,689 | 688.6 MiB |
+| 256 | Bytecode | flat | 66,842 | 56,167–82,113 | 689.0 MiB |
+| 256 | Native | sequence | 56,285 | 54,203–80,066 | 688.7 MiB |
+| 256 | Native | flat | 71,907 | 62,389–80,684 | 689.2 MiB |
+
+The larger model improved across all paired samples. For the smaller
+one the ranges overlap. The machine shared CPU time with other work.
+These measurements cover synthetic inputs and exclude file reads,
+validation, model initialization and compilation.
+
+Use `GOO_PRECISION=bf16` to test mixed precision. On a CUDA machine
+set `GOO_DEVICE=cuda` for the same timing commands. The benchmark
+synchronizes before and after timing and also reports peak allocated
+CUDA tensor memory. GPU execution was unavailable for these measurements.
+
+[The reference test](../../tests/loss_layout.py) checks storage
+sharing, shape errors, gradients and complete optimizer updates for
+both variants in FP32 and BF16. See [RFC 0175](../../rfcs/0175-token-loss-layout.md).
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_loss_layout -- --ignored --nocapture
+```
 
 ## Train with differentiable Goo kernels
 

@@ -40,6 +40,7 @@ def check_failed_warmup():
     "GOO_SAVE_STATE": "",
     "GOO_SAVE_EVERY": "0",
     "GOO_VOCAB_SIZE": "256",
+    "GOO_LOSS_LAYOUT": "sequence",
     "GOO_EVAL_CORPUS": "",
     "GOO_EVAL_EVERY": "0",
   }
@@ -72,13 +73,14 @@ def check_failed_warmup():
   assert waits.count((parent, side, parent)) == 1, waits
 
 
-def eager(variant, method, steps, bf16):
+def eager(variant, method, steps, bf16, layout):
   torch.manual_seed(42)
   rows = torch.tensor(list(corpus.encode()), device="cuda").unfold(0, 17, 1)
   if variant == "kernel":
     model = api.create_kernel_model("cuda", train_ops)
   else:
     model = api.create_model("cuda")
+  api.set_loss_layout(model, layout)
   if method == "adamw":
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003, capturable=True)
 
@@ -103,9 +105,9 @@ def eager(variant, method, steps, bf16):
   return model.state_dict(), torch.cuda.get_rng_state(), reports, before, after
 
 
-def compare(variant, method, steps):
+def compare(variant, method, steps, layout="sequence"):
   precision = os.getenv("GOO_PRECISION", "fp32")
-  weights, rng, reports, before, after = eager(variant, method, steps, precision == "bf16")
+  weights, rng, reports, before, after = eager(variant, method, steps, precision == "bf16", layout)
   checkpoint = root / "bytecode.pt"
   env = {
     "GOO_DEVICE": "cuda:0" if steps == 17 else "cuda",
@@ -124,6 +126,7 @@ def compare(variant, method, steps):
     "GOO_SAVE_STATE": "",
     "GOO_SAVE_EVERY": "0",
     "GOO_VOCAB_SIZE": "256",
+    "GOO_LOSS_LAYOUT": layout,
     "GOO_EVAL_CORPUS": "",
     "GOO_EVAL_EVERY": "0",
     "PYTHONPATH": str(root),
@@ -195,7 +198,7 @@ def compare(variant, method, steps):
     assert restored["step"] == steps
     assert torch.equal(restored["cuda_rng"], rng)
     torch.testing.assert_close(restored["model"], {k: v.cpu() for k, v in weights.items()}, atol=0, rtol=0)
-  print(variant, method, precision, steps, "steps,", calls, "replays, eager weights, losses and sampler matched")
+  print(variant, method, precision, layout, steps, "steps,", calls, "replays, eager weights, losses and sampler matched")
 
 
 check_failed_warmup()
@@ -206,5 +209,7 @@ for case in [
   ("default", "adamw", 16),
   ("kernel", "clipped_sgd", 17),
   ("kernel", "adamw", 33),
+  ("default", "adamw", 17, "flat"),
+  ("kernel", "clipped_sgd", 17, "flat"),
 ]:
   compare(*case)

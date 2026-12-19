@@ -206,6 +206,7 @@ def check_settings(api):
     "GOO_SAVE_STATE": "",
     "GOO_SAVE_EVERY": "0",
     "GOO_VOCAB_SIZE": "256",
+    "GOO_LOSS_LAYOUT": "sequence",
     "GOO_EVAL_CORPUS": "",
     "GOO_EVAL_EVERY": "0",
   }
@@ -214,6 +215,7 @@ def check_settings(api):
     ("GOO_CUDA_GRAPH", "on"),
     ("GOO_MODEL", "unknown"),
     ("GOO_OPTIMIZER", "unknown"),
+    ("GOO_LOSS_LAYOUT", "fast"),
     ("GOO_PRECISION", "unknown"),
     ("GOO_SAMPLER", "unknown"),
     ("GOO_CORPUS_FORMAT", "unknown"),

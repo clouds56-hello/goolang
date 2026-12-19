@@ -6,7 +6,10 @@ use python::torch;
 use python::torch::cuda;
 use python::torch::optim;
 use python::PyObject;
-use model::{CONTEXT, VOCAB, MAX_VOCAB, create_token_model, create_token_kernel_model, probe_loss, train_adamw};
+use model::{
+  CONTEXT, VOCAB, MAX_VOCAB, create_token_model, create_token_kernel_model,
+  set_loss_layout, probe_loss, train_adamw,
+};
 use corpus::{read_tokens, open_corpus, batch};
 use tokens::{token_width, rows_from_buffer, require_rows};
 use inputs::Dataset;
@@ -79,6 +82,7 @@ fn main() {
 
 fn train(device: str, replay: bool, seed: int) {
   let variant = choice("GOO_MODEL", ["default", "kernel"]);
+  let layout = choice("GOO_LOSS_LAYOUT", ["sequence", "flat"]);
   let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
   let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
   let timed = choice("GOO_TIMING", ["0", "1"]) == "1";
@@ -109,6 +113,7 @@ fn train(device: str, replay: bool, seed: int) {
   } else {
     create_token_model(device, vocab_size)
   };
+  set_loss_layout(model, layout);
   let optimizer = if method == "clipped_sgd" {
     importlib::import_module("train_ops")
   } else {
