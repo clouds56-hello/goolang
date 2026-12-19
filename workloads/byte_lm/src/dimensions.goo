@@ -1,0 +1,95 @@
+use python::{PyObject, operator};
+use python::builtins as py;
+use main::setting;
+use model::{VOCAB, MAX_VOCAB};
+
+const WIDTH: i32 = 32;
+const HEADS: i32 = 4;
+const LAYERS: i32 = 1;
+const MAX_WIDTH: i32 = 32768;
+const MAX_LAYERS: i32 = 256;
+const MAX_FF_WIDTH: i32 = 131072;
+
+struct Dimensions {
+  vocab_size: i32,
+  width: i32,
+  heads: i32,
+  layers: i32,
+  ff_width: i32,
+}
+
+// The typed Python result rejects bools, floats and overflowing integers.
+fn read(options: PyObject, key: str) -> i32 = operator::getitem;
+
+fn option(options: PyObject, key: str, fallback: i32) -> i32 {
+  if bool(operator::contains(options, key)) { read(options, key) } else { fallback }
+}
+
+impl Dimensions {
+  fn defaults(vocab_size: i32) -> Self {
+    Self { vocab_size, width: WIDTH, heads: HEADS, layers: LAYERS, ff_width: WIDTH * 2 }.checked()
+  }
+
+  fn environment() -> Self {
+    let width = i32(setting("GOO_WIDTH", int(WIDTH), 1, int(MAX_WIDTH)));
+    Self {
+      width,
+      vocab_size: i32(setting("GOO_VOCAB_SIZE", int(VOCAB), 2, int(MAX_VOCAB))),
+      heads: i32(setting("GOO_HEADS", int(HEADS), 1, int(MAX_WIDTH))),
+      layers: i32(setting("GOO_LAYERS", int(LAYERS), 1, int(MAX_LAYERS))),
+      ff_width: i32(setting("GOO_FF_WIDTH", int(width * 2), 1, int(MAX_FF_WIDTH))),
+    }.checked()
+  }
+
+  fn from_options(options: PyObject) -> Self {
+    assert(bool(operator::is_(py::type(options), py::dict)));
+    let fields = py::list(options);
+    let known = ["vocab_size", "width", "heads", "layers", "ff_width"];
+    for i in range(i32(py::len(fields))) {
+      let key = fields[i];
+      assert(bool(operator::is_(py::type(key), py::str)) && known.contains(str(key)));
+    }
+    let width = option(options, "width", WIDTH);
+    assert(width >= 1 && width <= MAX_WIDTH);
+    Self {
+      width,
+      vocab_size: option(options, "vocab_size", VOCAB),
+      heads: option(options, "heads", HEADS),
+      layers: option(options, "layers", LAYERS),
+      ff_width: option(options, "ff_width", width * 2),
+    }.checked()
+  }
+
+  fn checked(self) -> Self {
+    assert(self.vocab_size >= 2 && self.vocab_size <= MAX_VOCAB);
+    assert(self.width >= 1 && self.width <= MAX_WIDTH);
+    assert(self.layers >= 1 && self.layers <= MAX_LAYERS);
+    assert(self.ff_width >= 1 && self.ff_width <= MAX_FF_WIDTH);
+    if self.heads <= 0 || self.width % self.heads != 0 {
+      println("GOO_HEADS must be positive and divide GOO_WIDTH evenly.");
+      assert(false);
+    }
+    self
+  }
+
+  // Older checkpoints omit fields whose values are implied by the defaults.
+  fn record(self, settings: PyObject) {
+    if self.vocab_size != VOCAB { operator::setitem(settings, "vocab_size", self.vocab_size); }
+    if self.width != WIDTH { operator::setitem(settings, "width", self.width); }
+    if self.heads != HEADS { operator::setitem(settings, "heads", self.heads); }
+    if self.layers != LAYERS { operator::setitem(settings, "layers", self.layers); }
+    if self.ff_width != self.width * 2 { operator::setitem(settings, "ff_width", self.ff_width); }
+  }
+}
+
+pub fn model_config(model: PyObject) -> PyObject {
+  let (first, layers) = if bool(operator::contains(model, "layer")) {
+    (model["layer"], 1)
+  } else {
+    (model["layers"][0], i32(py::len(model["layers"])))
+  };
+  py::dict(
+    vocab_size: model["tokens"].num_embeddings, width: model["tokens"].embedding_dim,
+    heads: first.self_attn.num_heads, layers: layers, ff_width: first.linear1.out_features,
+  )
+}

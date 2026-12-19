@@ -101,12 +101,14 @@ runs the client after removing the original sources.
 
 ### 7. Scale the training workload
 
-Next, make the transformer's depth, hidden width, attention heads
-and feed-forward size configurable. Check causal predictions, parameter
-registration, optimizer state and checkpoint compatibility against
-PyTorch. Keep the current small model as a reproducible default.
+The [configurable transformer](../workloads/byte_lm/README.md#choose-transformer-dimensions)
+supports independent layers, hidden width, attention heads and
+feed-forward size. [PyTorch comparisons](../tests/transformer.py)
+check causal predictions, parameter registration, optimizer state
+and checkpoint compatibility. The small default model still loads
+its previous training state.
 
-Then vary context length and batch size across random and streamed
+Next, vary context length and batch size across random and streamed
 data, including held-out evaluation, partial batches and restarts.
 Add gradient accumulation so a larger effective batch can fit a
 smaller device. Check updates against a full batch and measure the

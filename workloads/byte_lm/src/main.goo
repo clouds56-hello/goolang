@@ -7,9 +7,10 @@ use python::torch::cuda;
 use python::torch::optim;
 use python::PyObject;
 use model::{
-  CONTEXT, VOCAB, MAX_VOCAB, create_token_model, create_token_kernel_model,
+  CONTEXT, build_model, build_kernel_model,
   set_loss_layout, probe_loss, train_adamw,
 };
+use dimensions::Dimensions;
 use corpus::{read_tokens, open_corpus, batch};
 use tokens::{token_width, rows_from_buffer, require_rows};
 use inputs::Dataset;
@@ -106,12 +107,13 @@ fn train(device: str, replay: bool, seed: int) {
   let training = dataset(sampler);
   let source = training.documents();
   let width = token_width(training.format);
-  let vocab_size = i32(setting("GOO_VOCAB_SIZE", int(VOCAB), 2, int(MAX_VOCAB)));
+  let dims = Dimensions::environment();
+  let vocab_size = dims.vocab_size;
   let held_out = validation(training);
   let model = if variant == "kernel" {
-    create_token_kernel_model(device, importlib::import_module("train_ops"), vocab_size)
+    build_kernel_model(device, importlib::import_module("train_ops"), dims)
   } else {
-    create_token_model(device, vocab_size)
+    build_model(device, dims)
   };
   set_loss_layout(model, layout);
   let optimizer = if method == "clipped_sgd" {
@@ -121,7 +123,7 @@ fn train(device: str, replay: bool, seed: int) {
   };
   let interval = setting("GOO_SAVE_EVERY", 0, 0, 2147483647);
   let (plan, resume) = prepare(
-    model, optimizer, variant, method, bf16, replay, seed, sampler, group_size, interval, training,
+    model, optimizer, variant, method, bf16, replay, seed, sampler, group_size, interval, training, dims,
   );
   let last = plan.start + requested;
   let update = (inputs: PyObject, targets: PyObject) => {

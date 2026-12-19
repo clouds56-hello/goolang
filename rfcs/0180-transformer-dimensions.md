@@ -1,6 +1,6 @@
 # RFC 0180 · Transformer dimensions
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Training state](0171-training-state.md), [packed token IDs](0174-packed-token-ids.md), [tensor kernel outputs](0178-tensor-kernel-outputs.md)
 
@@ -116,4 +116,15 @@ training need their own sampling and memory checks.
 
 ## Decision and evidence
 
-Proposed to measure useful model sizes with a stable small default.
+Implemented with independent [dimension validation](../workloads/byte_lm/src/dimensions.goo)
+and registered [transformer layers](../workloads/byte_lm/src/model.goo).
+A single layer retains its previous name for weight and training state
+compatibility. A checkpoint saved before this change at step 3 resumed
+on the native host and matched all 18 tensors, optimizer state and
+generators of the old five-step run.
+
+[PyTorch tests](../tests/transformer.py) cover both model variants,
+optimizers and precisions on bytecode and a Linux x86-64 extension,
+including independent layer initialization and incompatible restarts.
+A [four-layer CPU training run](../workloads/byte_lm/README.md#choose-transformer-dimensions)
+gave the same validation loss on both hosts after 32 updates.

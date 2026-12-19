@@ -75,6 +75,10 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | --- | --- | --- |
 | `GOO_DEVICE` | `cpu` | PyTorch device, for example `cuda` or `cuda:0` |
 | `GOO_MODEL` | `default` | GELU and LayerNorm, or `kernel` for squared ReLU and RMSNorm using Goo kernels |
+| `GOO_LAYERS` | `1` | Number of independently initialized transformer layers, from 1 to 256 |
+| `GOO_WIDTH` | `32` | Hidden components per token, from 1 to 32,768 |
+| `GOO_HEADS` | `4` | Attention heads in each layer, a positive divisor of `GOO_WIDTH` |
+| `GOO_FF_WIDTH` | Twice `GOO_WIDTH` | Feed-forward projection size, from 1 to 131,072 |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
 | `GOO_PRECISION` | `fp32` | Full precision or `bf16` for mixed-precision training |
 | `GOO_LOSS_LAYOUT` | `sequence` | Use `flat` for one contiguous score row per token during training |
@@ -100,9 +104,67 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 
 `GOO_CHECKPOINT` writes the model's state dictionary for Python inference.
 It omits the optimizer and random number generator state.
-Recreate the same model variant and vocabulary size when loading weights.
-The default
-final LayerNorm has a bias, while RMSNorm has only a weight.
+Recreate the same model variant and dimensions when loading weights.
+The default final LayerNorm has a bias, while RMSNorm has only a weight.
+
+## Choose transformer dimensions
+
+This CPU run trains a four-layer model on [the target guide](../../docs/targets.md)
+and checks predictions on [a different document](../../docs/macros.md).
+Both files ship with the project. Run from the repository root.
+
+```sh
+GOO_LAYERS=4 GOO_WIDTH=128 GOO_HEADS=8 GOO_FF_WIDTH=512 \
+  GOO_CORPUS=docs/targets.md GOO_EVAL_CORPUS=docs/macros.md \
+  GOO_STEPS=32 GOO_LOSS_LAYOUT=flat GOO_EVAL_EVERY=16 \
+  goo run workloads/byte_lm -t native
+```
+
+On a Ryzen 9 5900X with PyTorch 2.15.0, the native and Python bytecode
+trainers produced identical values for all 861,184 parameters. The
+fixed probe loss went from 5.7395 to 3.0063. Validation loss over 4,868
+held-out byte predictions was 3.5160 at step 16 and 3.3365 at step 32.
+Those values depend on the specific revisions of the two documents.
+Use a representative corpus and tokenizer for your own measurements.
+
+The [model](src/model.goo) applies the same causal mask in every
+layer. Each layer owns separate weights. The attention heads divide
+the hidden width equally. A width of 64 works with eight heads and
+fails with six. The limits in the table apply to individual settings.
+The full model, gradients, optimizer state and activations must fit
+in memory together.
+
+The installed Python API takes a dictionary with the same dimensions
+and no environment overrides. Use plain integers. Omit a key to use
+its default. This example uses 64 hidden components, two layers and
+the default 256-entry byte vocabulary.
+
+```python
+import torch
+import byte_lm
+
+options = dict(width=64, heads=8, layers=2, ff_width=192)
+model = byte_lm.create_transformer("cpu", options)
+assert byte_lm.model_config(model) == dict(options, vocab_size=256)
+tokens = torch.arange(16).reshape(2, 8)
+assert byte_lm.logits(model, tokens).shape == (2, 8, 256)
+```
+
+Pass `vocab_size` for another tokenizer. With the [kernel variant](#train-with-differentiable-goo-kernels),
+call `create_kernel_transformer(device, train_ops, options)`.
+`model_config(model)` returns a fresh dictionary you can keep with
+weights. Save the model variant separately. A one-layer checkpoint
+uses the original `layer` key. Deeper models register their blocks
+under `layers.0`, `layers.1` and so on.
+
+The [independent PyTorch checks](../../tests/transformer.py) compare
+initialization, causal prefixes, gradients and updated parameters.
+They include a four-layer model with a vocabulary of 4,096 and
+1,848,064 parameters. See [RFC 0180](../../rfcs/0180-transformer-dimensions.md).
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_dimensions -- --ignored --nocapture
+```
 
 ## Resume training
 
@@ -135,8 +197,12 @@ contain private training examples. Keep it with the data and
 [load only trusted files](https://docs.pytorch.org/docs/2.15/generated/torch.load.html).
 Goo requests `weights_only=True` for the full training dictionary.
 
-Keep the model, vocabulary, loss layout, optimizer, precision, device,
+Keep the model variant, [dimensions](#choose-transformer-dimensions),
+vocabulary, loss layout, optimizer, precision, device,
 CUDA graph setting, seed, sampler, shuffle group size and data unchanged.
+Changing just the number of attention heads can change predictions
+even when all weight shapes still match. The restart check compares
+the resolved settings before loading weights.
 For a file, Goo checks
 its resolved path, size and modification time along with the selected
 format and JSON field. This check cannot detect all content changes.
@@ -625,7 +691,7 @@ The `kernel` model uses [two Goo functions](../train_ops/src/activations.goo)
 inside the training graph. The [transformer layer](https://docs.pytorch.org/docs/stable/generated/torch.nn.TransformerEncoderLayer.html)
 calls `squared_relu` after the first feed-forward projection. The final
 [RMS normalization](https://docs.pytorch.org/docs/main/generated/torch.nn.RMSNorm.html)
-uses `sum_squares` to reduce each token's 32 hidden components. Goo
+uses `sum_squares` to reduce each token's hidden components. Goo
 computes the inverse root mean square with PyTorch operations and applies
 the trainable weight. Both Goo functions have compiler-generated first-order
 derivatives. PyTorch still handles attention, matrix products and the

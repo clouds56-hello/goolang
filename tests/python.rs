@@ -3839,6 +3839,20 @@ fn byte_lm_loss_layout() {
   run_data_pipeline("loss_layout");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_dimensions() {
+  run_data_pipeline("transformer");
+}
+
+fn default_dimensions(cmd: &mut Command) -> &mut Command {
+  cmd
+    .env_remove("GOO_WIDTH")
+    .env_remove("GOO_HEADS")
+    .env_remove("GOO_LAYERS")
+    .env_remove("GOO_FF_WIDTH")
+}
+
 fn run_data_pipeline(suite: &str) {
   let pkg = Package::load("workloads/byte_lm").unwrap();
   let program = pkg
@@ -3852,13 +3866,17 @@ fn run_data_pipeline(suite: &str) {
   )
   .unwrap();
   let mut reference = Command::new(python::interpreter());
-  reference
+  default_dimensions(&mut reference)
     .arg("-I")
     .arg(format!("tests/{suite}.py"))
     .arg(&path);
   #[cfg(all(target_os = "linux", target_endian = "little"))]
   let executable = if std::env::var_os("GOO_TEST_NATIVE").is_some() {
-    if matches!(suite, "resume" | "evaluation" | "token_ids" | "loss_layout") {
+    let extension_client = matches!(
+      suite,
+      "evaluation" | "token_ids" | "loss_layout" | "transformer"
+    );
+    if suite == "resume" || extension_client {
       let ops = Package::load("workloads/train_ops")
         .unwrap()
         .check()
@@ -3866,7 +3884,7 @@ fn run_data_pipeline(suite: &str) {
       let extension = goolang::native::emit_extension(&ops, "train_ops").unwrap();
       fs::write(temp.path().join("train_ops.so"), extension).unwrap();
     }
-    if matches!(suite, "evaluation" | "token_ids" | "loss_layout") {
+    if extension_client {
       let extension = goolang::native::emit_extension(&program, "byte_lm").unwrap();
       fs::create_dir(temp.path().join("ext")).unwrap();
       fs::write(temp.path().join("ext/byte_lm.so"), extension).unwrap();
@@ -3934,7 +3952,7 @@ fn run_byte_lm(kernels: bool) {
     if kernels {
       cmd.env("PYTHONPATH", temp.path());
     }
-    cmd
+    default_dimensions(cmd)
       .env("GOO_MODEL", if kernels { "kernel" } else { "default" })
       .env("GOO_CUDA_GRAPH", "0")
       .env("GOO_TIMING", "0")
@@ -4011,7 +4029,7 @@ fn cuda_graph_training() {
     goolang::native::emit_cuda_extension(&ops, "train_ops").unwrap(),
   )
   .unwrap();
-  let status = Command::new(python::interpreter())
+  let status = default_dimensions(&mut Command::new(python::interpreter()))
     .args(["-I", "-Werror::UserWarning", "tests/replay.py"])
     .arg(dir)
     .arg(&native)

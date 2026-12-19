@@ -7,7 +7,8 @@ use python::torch::cuda;
 use inputs::Dataset;
 use batches::{BATCH_SIZE, Batches, token_batch};
 use cursor::{number, require, save_cursor, valid_ids};
-use model::{VOCAB, loss_layout};
+use model::loss_layout;
+use dimensions::Dimensions;
 
 const VERSION: i32 = 1;
 
@@ -48,6 +49,7 @@ fn check_paths(corpus: str, weights: str, output: str, source: str) {
 fn prepare(
   model: PyObject, optimizer: PyObject, variant: str, method: str, bf16: bool,
   replay: bool, seed: int, sampler: str, group_size: i32, interval: int, dataset: Dataset,
+  dims: Dimensions,
 ) -> (Checkpoint, Option<Resume>) {
   let weights = var("GOO_CHECKPOINT").unwrap_or("");
   let output = var("GOO_SAVE_STATE").unwrap_or("");
@@ -58,7 +60,7 @@ fn prepare(
   }
   check_paths(dataset.path, weights, output, source);
   let device = str(model["tokens"].weight.device);
-  let vocab_size = i32(model["tokens"].num_embeddings);
+  let vocab_size = dims.vocab_size;
   let settings = if output == "" && source == "" {
     py::dict()
   } else {
@@ -68,7 +70,7 @@ fn prepare(
       format: dataset.format, field: dataset.field,
     )
   };
-  if vocab_size != VOCAB { operator::setitem(settings, "vocab_size", vocab_size); }
+  dims.record(settings);
   let layout = loss_layout(model);
   if layout != "sequence" { operator::setitem(settings, "loss_layout", layout); }
   let plan = Checkpoint {

@@ -4,26 +4,50 @@ use python::torch::nn;
 use python::torch::nn::functional;
 use python::{PyObject, operator};
 use batches::TokenBatch;
+use dimensions::Dimensions;
 
-const WIDTH: i32 = 32;
 const VOCAB: i32 = 256;
 const MAX_VOCAB: i32 = 262144;
 pub const CONTEXT: i32 = 16;
 
-// Register every trainable component together so parameters(), to()
-// and state_dict() all see the same model.
-fn transformer(device: str, activation: PyObject, norm: PyObject, vocab_size: i32) -> PyObject {
-  assert(vocab_size >= 2 && vocab_size <= MAX_VOCAB);
-  nn::ModuleDict({
-    "tokens": nn::Embedding(vocab_size, WIDTH),
-    "positions": nn::Embedding(CONTEXT, WIDTH),
-    "layer": nn::TransformerEncoderLayer(
-      WIDTH, 4, dim_feedforward: 64, dropout: 0.0,
-      activation: activation, batch_first: true,
-    ),
-    "norm": norm,
-    "head": nn::Linear(WIDTH, vocab_size),
-  }).to(device)
+// Every layer gets its own initialization. Keep the original parameter
+// names and creation order for a single layer.
+fn transformer(device: str, activation: PyObject, norm: PyObject, dims: Dimensions) -> PyObject {
+  let tokens = nn::Embedding(dims.vocab_size, dims.width);
+  let positions = nn::Embedding(CONTEXT, dims.width);
+  let layer = () => nn::TransformerEncoderLayer(
+    dims.width, dims.heads, dim_feedforward: dims.ff_width, dropout: 0.0,
+    activation: activation, batch_first: true,
+  );
+  let model = nn::ModuleDict({ "tokens": tokens, "positions": positions });
+  if dims.layers == 1 {
+    operator::setitem(model, "layer", layer());
+  } else {
+    let layers = nn::ModuleList();
+    for i in range(dims.layers) { layers.append(layer()); }
+    operator::setitem(model, "layers", layers);
+  }
+  operator::setitem(model, "norm", norm);
+  operator::setitem(model, "head", nn::Linear(dims.width, dims.vocab_size));
+  model.to(device)
+}
+
+fn build_model(device: str, dims: Dimensions) -> PyObject {
+  transformer(device, functional::gelu, nn::LayerNorm(dims.width), dims)
+}
+
+fn build_kernel_model(device: str, kernels: PyObject, dims: Dimensions) -> PyObject {
+  let norm = nn::RMSNorm(dims.width, eps: 0.00001);
+  py::setattr(norm, "goo_sum_squares", kernels.sum_squares);
+  transformer(device, kernels.squared_relu, norm, dims)
+}
+
+pub fn create_transformer(device: str, options: PyObject) -> PyObject {
+  build_model(device, Dimensions::from_options(options))
+}
+
+pub fn create_kernel_transformer(device: str, kernels: PyObject, options: PyObject) -> PyObject {
+  build_kernel_model(device, kernels, Dimensions::from_options(options))
 }
 
 pub fn create_model(device: str) -> PyObject {
@@ -31,7 +55,7 @@ pub fn create_model(device: str) -> PyObject {
 }
 
 pub fn create_token_model(device: str, vocab_size: i32) -> PyObject {
-  transformer(device, functional::gelu, nn::LayerNorm(WIDTH), vocab_size)
+  build_model(device, Dimensions::defaults(vocab_size))
 }
 
 pub fn create_kernel_model(device: str, kernels: PyObject) -> PyObject {
@@ -39,15 +63,13 @@ pub fn create_kernel_model(device: str, kernels: PyObject) -> PyObject {
 }
 
 pub fn create_token_kernel_model(device: str, kernels: PyObject, vocab_size: i32) -> PyObject {
-  let norm = nn::RMSNorm(WIDTH, eps: 0.00001);
-  py::setattr(norm, "goo_sum_squares", kernels.sum_squares);
-  transformer(device, kernels.squared_relu, norm, vocab_size)
+  build_kernel_model(device, kernels, Dimensions::defaults(vocab_size))
 }
 
 fn normalize(norm: PyObject, state: PyObject) -> PyObject {
   if bool(py::hasattr(norm, "goo_sum_squares")) {
     let squares = norm.goo_sum_squares(state.contiguous());
-    let inverse_rms = squares.div(WIDTH).add(norm.eps).rsqrt().unsqueeze(-1);
+    let inverse_rms = squares.div(state.size(-1)).add(norm.eps).rsqrt().unsqueeze(-1);
     return state.mul(inverse_rms).mul(norm.weight);
   }
   norm(state)
@@ -60,7 +82,15 @@ pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
   let hidden = torch::add(model["tokens"](inputs), model["positions"](positions));
   // Hide keys strictly to the right of each query position.
   let mask = torch::ones(length, length, dtype: torch::bool, device: inputs.device).triu(1);
-  let state = model["layer"](hidden, src_mask: mask);
+  let mut state = hidden;
+  if bool(operator::contains(model, "layer")) {
+    state = model["layer"](hidden, src_mask: mask);
+  } else {
+    let layers = model["layers"];
+    for i in range(i32(py::len(layers))) {
+      state = layers[i](state, src_mask: mask);
+    }
+  }
   model["head"](normalize(model["norm"], state))
 }
 
