@@ -205,3 +205,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0184](0184-python-default-arguments.md) | Opt-in Goo defaults for Python calls | Proposed |
 | [0185](0185-learning-rate-schedules.md) | Learning rates for restartable training | Proposed |
 | [0186](0186-token-generation.md) | Generate tokens from a trained model | Proposed |
+| [0187](0187-python-result-errors.md) | Expose Goo Result errors to Python | Proposed |
