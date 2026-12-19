@@ -55,6 +55,8 @@ pub struct Function {
   /// Emit additional contiguous-buffer entry points on supported targets.
   #[serde(skip_serializing_if = "std::ops::Not::not")]
   pub kernel: bool,
+  #[serde(flatten)]
+  pub kernel_options: crate::syntax::KernelOptions,
   pub params: Vec<Ty>,
   pub result: Ty,
   /// Includes the implicit environment and parameters.

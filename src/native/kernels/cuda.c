@@ -12,9 +12,13 @@ typedef struct {
   void *library;
   Context context;
   DeviceModule module;
+  bool retained;
+  int ordinal;
   int (*init)(unsigned);
   int (*current)(Context *);
   int (*device)(int *);
+  int (*retain_primary)(Context *, int);
+  int (*release_primary)(int);
   int (*push_context)(Context);
   int (*pop_context)(Context *);
   int (*load)(DeviceModule *, const void *);
@@ -42,6 +46,7 @@ static void release_driver(PyObject *capsule) {
     driver->unload(driver->module);
     driver->pop_context(&previous);
   }
+  if (driver->retained) driver->release_primary(driver->ordinal);
   if (driver->library) dlclose(driver->library);
   PyMem_Free(driver);
 }
@@ -81,6 +86,8 @@ static Driver *cuda_driver(int device) {
     driver->init = driver_symbol(driver, "cuInit");
     driver->current = driver_symbol(driver, "cuCtxGetCurrent");
     driver->device = driver_symbol(driver, "cuCtxGetDevice");
+    driver->retain_primary = driver_symbol(driver, "cuDevicePrimaryCtxRetain");
+    driver->release_primary = driver_symbol(driver, "cuDevicePrimaryCtxRelease_v2");
     driver->push_context = driver_symbol(driver, "cuCtxPushCurrent_v2");
     driver->pop_context = driver_symbol(driver, "cuCtxPopCurrent_v2");
     driver->load = driver_symbol(driver, "cuModuleLoadData");
@@ -89,35 +96,54 @@ static Driver *cuda_driver(int device) {
     driver->launch = driver_symbol(driver, "cuLaunchKernel");
     cuda_check(driver, driver->init(0), "initialization");
     cuda_check(driver, driver->current(&driver->context), "context query");
-    require(driver->context != NULL, "no current CUDA context");
-    int current;
-    cuda_check(driver, driver->device(&current), "device query");
-    require(device == current, "select the tensor's CUDA device before calling a kernel");
-    cuda_check(driver, driver->load(&driver->module, device_ptx), "PTX loading");
+    if (driver->context) {
+      int current;
+      cuda_check(driver, driver->device(&current), "device query");
+      require(device == current, "select the tensor's CUDA device before calling a kernel");
+    } else {
+      cuda_check(driver, driver->retain_primary(&driver->context, device), "primary context");
+      driver->ordinal = device;
+      driver->retained = true;
+    }
     if (PyDict_SetItemString(imports, key, capsule) < 0) py_error();
   } else {
     driver = PyCapsule_GetPointer(capsule, "goo.cuda");
     if (!driver) py_error();
-    Context context;
-    cuda_check(driver, driver->current(&context), "context query");
-    require(context == driver->context, "select the tensor's CUDA context before calling a kernel");
   }
   return driver;
 }
 
-static void launch_cuda(const char *name, int device, void *stream, uint64_t n,
-    void *dst, unsigned argc, const void **inputs, double *scalars) {
+static void launch_cuda(const char *name, int device, void *stream, uint64_t n, void **params) {
   const unsigned threads = 256;
   require(n <= (uint64_t)INT_MAX * threads, "tensor exceeds CUDA grid limit");
   Driver *driver = cuda_driver(device);
-  DeviceFunction function;
-  cuda_check(driver, driver->function(&function, driver->module, name), "entry lookup");
-  void *params[2 + 16 * 2] = { &n, &dst };
-  for (unsigned i = 0; i < argc; i++) {
-    params[2 + i * 2] = &inputs[i];
-    params[3 + i * 2] = &scalars[i];
+  // A PyTorch autograd worker can have a current stream but no context
+  // bound to its CPU thread. Restore the thread's previous state before
+  // translating any driver failure into a Python exception.
+  Context context;
+  cuda_check(driver, driver->current(&context), "context query");
+  require(!context || context == driver->context, "select the tensor's CUDA context before calling a kernel");
+  if (!context) cuda_check(driver, driver->push_context(driver->context), "context push");
+  int status = 0;
+  const char *operation = "PTX loading";
+  if (!driver->module) {
+    DeviceModule module;
+    status = driver->load(&module, device_ptx);
+    if (!status) driver->module = module;
   }
-  unsigned blocks = (unsigned)((n + threads - 1) / threads);
-  cuda_check(driver, driver->launch(function, blocks, 1, 1, threads, 1, 1,
-    0, stream, params, NULL), "kernel launch");
+  DeviceFunction function;
+  if (!status) {
+    operation = "entry lookup";
+    status = driver->function(&function, driver->module, name);
+  }
+  if (!status) {
+    operation = "kernel launch";
+    unsigned blocks = (unsigned)((n + threads - 1) / threads);
+    status = driver->launch(function, blocks, 1, 1, threads, 1, 1, 0, stream, params, NULL);
+  }
+  if (!context) {
+    Context popped;
+    cuda_check(driver, driver->pop_context(&popped), "context pop");
+  }
+  cuda_check(driver, status, operation);
 }

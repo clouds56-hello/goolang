@@ -307,6 +307,13 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
     if program.functions.iter().any(|f| f.public && f.kernel) {
       out.push_str(include_str!("kernels/tensors.c"));
     }
+    if program
+      .functions
+      .iter()
+      .any(|f| f.public && f.kernel_options.grad)
+    {
+      out.push_str(include_str!("kernels/autograd.c"));
+    }
     kernels::generate(&mut out, program, false);
   } else if program.entry.is_none() && matches!(mode, Mode::Normal) {
     kernels::generate(&mut out, program, false);

@@ -158,6 +158,7 @@ fn dispatch(program: &mut Program, members: &[usize]) {
     span,
     public: false,
     kernel: false,
+    kernel_options: Default::default(),
     params,
     result,
     locals: scratch + count,

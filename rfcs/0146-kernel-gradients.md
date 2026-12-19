@@ -1,6 +1,6 @@
 # RFC 0146 · Differentiable elementwise kernels
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Elementwise kernels](0145-numerical-kernels.md), [Python extensions](0144-python-extensions.md)
 
@@ -130,3 +130,13 @@ and additional arithmetic operations each need their own semantics.
 The next training milestone is to run Goo kernels inside a model while
 retaining the existing PyTorch training stack. The opt-in annotation
 keeps existing optimizer calls and simple scalar tests useful.
+
+The [reverse pass](../src/native/kernels/grad.rs) generates the CPU and
+CUDA products. [Integration tests](../tests/kernels/gradients.rs) cover
+the guide, diagnostics, portable artifacts, C and PTX exports. The
+[PyTorch checks](../tests/gradients.py) passed on CPU and an RTX 3080 Ti
+in all four formats. The non-default stream trace showed one forward
+launch and one backward launch for two requested gradients, with no
+tensor copies. A worker without a current CUDA context exposed a launch
+failure during testing. The driver adapter now restores the worker's
+context after each such launch.

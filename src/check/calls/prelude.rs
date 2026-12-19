@@ -162,6 +162,7 @@ impl Builder<'_, '_> {
       span,
       public: false,
       kernel: false,
+      kernel_options: Default::default(),
       params: inputs.iter().copied().cloned().collect(),
       result: value.ty,
       locals: body.next,

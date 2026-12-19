@@ -148,7 +148,9 @@ and keeps separate imports for each module instance. Loading executes
 imports and initializes public constants. It leaves `main` untouched.
 Public functions accept positional arguments in declaration order.
 Functions marked `#[kernel]` can additionally accept [contiguous
-PyTorch tensors](kernels.md#call-a-kernel-from-python). Add `--cuda`
+PyTorch tensors](kernels.md#call-a-kernel-from-python).
+Use [`#[kernel(grad)]`](kernels.md#differentiate-a-kernel) to generate
+the backward pass for a differentiable tensor operation. Add `--cuda`
 when building the extension to support NVIDIA GPUs.
 
 | Goo argument | Python input |

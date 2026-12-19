@@ -1,13 +1,19 @@
 use goolang::{Package, native};
-use std::{fs, process::Command};
+use std::{
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
+};
 use tempfile::tempdir;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");
 const GUIDE: &str = include_str!("../rfcs/0145-numerical-kernels.md");
+#[path = "kernels/gradients.rs"]
+mod gradients;
 mod support;
 
-fn section(fence: &str) -> &'static str {
-  GUIDE
+fn section(guide: &'static str, fence: &str) -> &'static str {
+  guide
     .split_once(fence)
     .unwrap()
     .1
@@ -85,11 +91,10 @@ fn kernels_are_checked_before_linking() {
   );
 }
 
-#[test]
-fn kernels_follow_package_scope_and_ordinary_scalar_rules() {
+fn scalar_guide(guide: &'static str) {
   let temp = tempdir().unwrap();
   let path = temp.path().join("updates.goo");
-  fs::write(&path, section("```rust\n")).unwrap();
+  fs::write(&path, section(guide, "```rust\n")).unwrap();
   for name in ["wasm", "python", "native"] {
     if name == "native" && native::check_host().is_err() {
       continue;
@@ -112,6 +117,14 @@ fn kernels_follow_package_scope_and_ordinary_scalar_rules() {
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
   }
+}
+
+#[test]
+fn kernels_follow_package_scope_and_ordinary_scalar_rules() {
+  scalar_guide(GUIDE);
+  let temp = tempdir().unwrap();
+  let path = temp.path().join("updates.goo");
+  fs::write(&path, section(GUIDE, "```rust\n")).unwrap();
   let program = Package::load("workloads/train_ops")
     .unwrap()
     .check()
@@ -158,13 +171,18 @@ fn kernels_follow_package_scope_and_ordinary_scalar_rules() {
 #[test]
 #[cfg(all(target_os = "linux", target_endian = "little"))]
 fn contiguous_buffers_and_scalar_broadcasts_through_c() {
-  let temp = tempdir().unwrap();
   let pkg = Package::load("workloads/train_ops").unwrap();
+  c_host(&pkg, "tests/fixtures/kernel_host.c");
+}
+
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+fn c_host(pkg: &Package, source: &str) {
+  let temp = tempdir().unwrap();
   let path = temp.path().join("libtrain.so");
   fs::write(&path, native::emit(&pkg.check().unwrap()).unwrap()).unwrap();
   let exe = temp.path().join("host");
   let build = Command::new(std::env::var_os("GOO_CLANG").unwrap_or_else(|| "clang".into()))
-    .arg("tests/fixtures/kernel_host.c")
+    .arg(source)
     .arg(path)
     .arg("-o")
     .arg(&exe)
@@ -181,7 +199,7 @@ fn contiguous_buffers_and_scalar_broadcasts_through_c() {
 #[test]
 #[ignore = "requires Clang with LLVM NVPTX support"]
 fn ptx_entries_follow_kernel_declaration_order_independently() {
-  let guide = section("```rust\n");
+  let guide = section(GUIDE, "```rust\n");
   let second =
     "#[kernel] pub fn score(a: float, b: float) -> float { abs(clipped_step(a, b, 0.25)) }";
   let ptx = |source| {
@@ -201,51 +219,47 @@ fn ptx_entries_follow_kernel_declaration_order_independently() {
   }
 }
 
-#[test]
-#[ignore = "requires PyTorch and CPython development files, optionally CUDA"]
-fn tensor_kernels_and_training() {
-  let temp = tempdir().unwrap();
-  let device = std::env::var("GOO_DEVICE").unwrap_or_else(|_| "cpu".into());
-  let compile = |selector: &str, name: &str, cuda: bool| {
-    let path = temp.path().join(format!("{name}.so"));
-    let mut cmd = Command::new(GOO);
-    cmd
-      .args(["build", selector, "-t", "extension", "-o"])
-      .arg(&path);
-    if cuda {
-      cmd.arg("--cuda");
-    }
-    let result = cmd.output().unwrap();
-    assert!(
-      result.status.success(),
-      "{}",
-      String::from_utf8_lossy(&result.stderr)
-    );
-    path
-  };
-  let src = temp.path().join("updates.goo");
-  fs::write(&src, section("```rust\n")).unwrap();
-  compile(src.to_str().unwrap(), "updates", false);
+fn extension(dir: &Path, selector: impl AsRef<Path>, name: &str, cuda: bool) -> PathBuf {
+  let path = dir.join(format!("{name}.so"));
+  let mut cmd = Command::new(GOO);
+  cmd
+    .arg("build")
+    .arg(selector.as_ref())
+    .args(["-t", "extension", "-o"])
+    .arg(&path);
+  if cuda {
+    cmd.arg("--cuda");
+  }
+  let result = cmd.output().unwrap();
+  assert!(
+    result.status.success(),
+    "{}",
+    String::from_utf8_lossy(&result.stderr)
+  );
+  path
+}
+
+fn extension_guide(dir: &Path, guide: &'static str, name: &str) {
+  let src = dir.join(format!("{name}.goo"));
+  fs::write(&src, section(guide, "```rust\n")).unwrap();
+  extension(dir, src, name, false);
   let script = format!(
     "import sys\nsys.path.insert(0, '.')\n{}",
-    section("```python\n")
+    section(guide, "```python\n")
   );
   assert!(
     Command::new(goolang::python::interpreter())
-      .current_dir(temp.path())
+      .current_dir(dir)
       .args(["-I", "-c", &script])
       .status()
       .unwrap()
       .success()
   );
-  let ops = compile("workloads/train_ops", "train_ops", device == "cuda");
-  let model = compile("workloads/byte_lm", "byte_lm", false);
+}
+
+fn pytorch(script: &str, modules: &[PathBuf], device: &str) {
   let mut reference = Command::new(goolang::python::interpreter());
-  reference
-    .args(["-I", "tests/kernels.py"])
-    .arg(ops)
-    .arg(model)
-    .arg(device);
+  reference.args(["-I", script]).args(modules).arg(device);
   if std::env::var_os("GOO_BENCHMARK").is_some() {
     reference.arg("--benchmark");
   }
@@ -253,4 +267,20 @@ fn tensor_kernels_and_training() {
     reference.arg("--profile");
   }
   assert!(reference.status().unwrap().success());
+}
+
+#[test]
+#[ignore = "requires PyTorch and CPython development files, optionally CUDA"]
+fn tensor_kernels_and_training() {
+  let temp = tempdir().unwrap();
+  let device = std::env::var("GOO_DEVICE").unwrap_or_else(|_| "cpu".into());
+  extension_guide(temp.path(), GUIDE, "updates");
+  let ops = extension(
+    temp.path(),
+    "workloads/train_ops",
+    "train_ops",
+    device == "cuda",
+  );
+  let model = extension(temp.path(), "workloads/byte_lm", "byte_lm", false);
+  pytorch("tests/kernels.py", &[ops, model], &device);
 }

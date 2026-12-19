@@ -524,22 +524,47 @@ impl<'s> Parser<'s> {
     Ok(TypePath { name, args })
   }
 
+  fn kernel_options(&mut self) -> Result<KernelOptions> {
+    let mut options = KernelOptions::default();
+    if self.eat("(") {
+      if self.text() == ")" {
+        return Err(self.span().error("expected a kernel option"));
+      }
+      for name in self.comma_list(")", Self::ident)? {
+        match name.value.as_str() {
+          "grad" if !options.grad => options.grad = true,
+          "grad" => return Err(name.span.error("duplicate kernel option `grad`")),
+          _ => {
+            return Err(
+              name
+                .span
+                .error(format!("unknown kernel option `{}`", name.value)),
+            );
+          }
+        }
+      }
+    }
+    Ok(options)
+  }
+
   fn item(&mut self) -> Result<Item> {
     let (test, kernel) = if self.eat("#") {
       self.expect("[")?;
-      let kernel = self.eat("kernel");
-      if !kernel {
+      let kernel = if self.eat("kernel") {
+        Some(self.kernel_options()?)
+      } else {
         self.expect("test")?;
-      }
+        None
+      };
       self.expect("]")?;
-      (!kernel, kernel)
+      (kernel.is_none(), kernel)
     } else {
-      (false, false)
+      (false, None)
     };
     let public = self.eat("pub");
     let multi = self.eat("multi");
     if self.implementation.is_some() {
-      if kernel {
+      if kernel.is_some() {
         return Err(
           self
             .span()
@@ -635,7 +660,7 @@ impl<'s> Parser<'s> {
           body,
         },
       )
-    } else if kernel {
+    } else if kernel.is_some() {
       return Err(self.span().error("`#[kernel]` requires a function"));
     } else if test {
       return Err(self.span().error("`#[test]` requires a function"));

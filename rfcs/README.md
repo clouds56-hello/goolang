@@ -163,5 +163,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0142](0142-native-aot.md) | Native ahead-of-time compilation | Implemented |
 | [0143](0143-native-python.md) | Opting in to Python from a native application | Implemented, extended by [0144](0144-python-extensions.md) |
 | [0144](0144-python-extensions.md) | Importable native Python extensions | Implemented, extended by [0145](0145-numerical-kernels.md) |
-| [0145](0145-numerical-kernels.md) | Elementwise CPU and CUDA kernels | Implemented |
-| [0146](0146-kernel-gradients.md) | Differentiable elementwise kernels | Proposed |
+| [0145](0145-numerical-kernels.md) | Elementwise CPU and CUDA kernels | Implemented, extended by [0146](0146-kernel-gradients.md) |
+| [0146](0146-kernel-gradients.md) | Differentiable elementwise kernels | Implemented |

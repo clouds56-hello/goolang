@@ -84,12 +84,20 @@ pub struct TypeParameters {
   pub defaults: Vec<Type>,
 }
 
+/// Tensor operations requested at a host boundary. Scalar Goo calls
+/// always evaluate the original function body.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub struct KernelOptions {
+  #[serde(rename = "kernel_grad", skip_serializing_if = "std::ops::Not::not")]
+  pub grad: bool,
+}
+
 #[derive(Clone, Debug)]
 pub enum ItemKind {
   Function {
     implementation: Option<Implementation>,
     test: bool,
-    kernel: bool,
+    kernel: Option<KernelOptions>,
     multi: bool,
     generics: Vec<Ident>,
     params: Vec<(Pattern, Type)>,

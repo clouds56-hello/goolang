@@ -78,11 +78,58 @@ torch.testing.assert_close(out, torch.tensor([0.75, 1.875, 3.25]))
   references for the duration of the call. For CUDA, select the tensor's
   device before a call. The kernel launches asynchronously on PyTorch's
   current stream. Synchronize producers on other streams before use.
-- The interface rejects tensors requiring gradients. There is no
-  automatic derivative. For optimizer updates, finish backpropagation
-  first and use detached parameters. The [Goo training code](../workloads/byte_lm/src/updates.goo)
+- Plain `#[kernel]` calls require detached inputs. For optimizer updates,
+  finish backpropagation first and use detached parameters. The
+  [Goo training code](../workloads/byte_lm/src/updates.goo)
   uses `weight.copy_(...)` to copy the result into the parameter's
   existing storage. This final copy is separate from the calculation.
+
+## Differentiate a kernel
+
+Use `#[kernel(grad)]` for an operation inside a model. For example, save
+the following as `gates.goo` and run
+`goo build gates.goo -t extension -o gates.so`.
+
+```rust
+#[kernel(grad)]
+pub fn gated_square(x: float, gain: float) -> float {
+  if x > 0.0 { x * x * gain } else { 0.0 }
+}
+```
+
+Call the extension from the same directory.
+
+```python
+import torch
+import gates
+
+x = torch.tensor([-1.0, 0.0, 2.0], requires_grad=True)
+y = gates.gated_square(x, 0.5)
+y.sum().backward()
+torch.testing.assert_close(x.grad, torch.tensor([0.0, 0.0, 2.0]))
+```
+
+PyTorch supplies the incoming gradient. Goo computes all requested input
+gradients in one CPU pass or one CUDA launch. A tensor can occur several
+times in a call. PyTorch adds the contributions for each occurrence.
+Built-in numeric scalars broadcast without requesting a gradient.
+The differentiable interface also accepts contiguous `torch.nn.Parameter`
+inputs. Use `torch.no_grad()` or inference mode to skip recording.
+
+The compiler follows the branch taken by each element. At exactly zero
+the example chooses the constant branch. The derivative of `abs` at
+zero is zero. Calls to other kernels participate even when the helper
+has no `grad` annotation. Storage conversion uses the identity derivative.
+The arithmetic precision follows the table below.
+
+The [PyTorch adapter](../src/native/kernels/autograd.c) uses
+[`save_for_backward`](https://docs.pytorch.org/docs/2.15/notes/extending.html)
+for the original inputs. PyTorch checks for in-place changes and can
+apply saved-tensor hooks. Backward recomputes scalar intermediates. A
+zero-stride incoming gradient from a sum uses one broadcast value.
+Other non-contiguous gradients may need a contiguous copy. Only first-order
+reverse differentiation is supported. Asking for `create_graph=True`
+raises an error.
 
 ## Types and operations
 
@@ -148,11 +195,32 @@ grid covering at least the element count. A thread past the end returns
 without touching memory. The [extension host](../src/native/kernels/cuda.c)
 uses blocks of 256 threads.
 
+For `#[kernel(grad)]`, an additional entry computes a vector-Jacobian
+product. For example, `goo build gates.goo -t native` exports this function.
+
+```c
+extern void goo_vjp_gated_square_f32(
+  uint64_t count, const void *upstream, uint64_t group,
+  void *const *gradients, const void *const *inputs, const double *scalars
+);
+```
+
+Use a matching storage format for each buffer. Set `group` to one for
+one upstream value per element, zero for a single broadcast value or a
+positive group size for a shared value per consecutive group. Supply
+one output pointer per parameter. Use null to skip a gradient. The output
+buffers must be disjoint from one another and from all inputs. A device
+entry takes the same first three arguments, then an output pointer, an
+input pointer and a binary64 scalar per parameter. See the [C host
+test](../tests/fixtures/grad_host.c).
+
 ## Verification and measurements
 
 ```sh
 cargo test --locked --test kernels
 cargo test --locked --test kernels ptx_entries -- --ignored
+cargo test --locked --test kernels gradients_match_pytorch -- --ignored --nocapture
+GOO_DEVICE=cuda GOO_PROFILE=1 cargo test --locked --test kernels gradients_match_pytorch -- --ignored --nocapture
 GOO_BENCHMARK=1 cargo test --locked --test kernels tensor_kernels -- --ignored --nocapture
 GOO_DEVICE=cuda GOO_PROFILE=1 GOO_BENCHMARK=1 cargo test --locked --test kernels tensor_kernels -- --ignored --nocapture
 ```
@@ -162,6 +230,10 @@ and uneven sizes, rounding ties, exceptional values, error paths, a
 non-default CUDA stream and five model updates against a separate
 implementation. The optional CUDA profiler checks for one kernel and
 no memory copies in a warmed call. Profiling needs a working CUPTI setup.
+
+The [derivative checks](../tests/gradients.py) compare with PyTorch and
+finite differences, exercise saved tensors, mutations and multiple
+backward calls, and profile a forward and backward pair with two inputs.
 
 The optional benchmark updates 4,194,304 binary32 weights. It times the
 compiled kernel against the eager expression `w - 0.125 * g.clamp(-1, 1)`.

@@ -18,7 +18,18 @@ typedef struct DLManagedTensor {
 typedef struct {
   void (*cpu)(uint64_t, void *, const void *const *, const double *);
   const char *device_name;
+  void (*backward)(uint64_t, const void *, uint64_t, void *const *, const void *const *, const double *);
+  const char *backward_name;
 } Kernel;
+
+typedef struct {
+  unsigned argc;
+  PyObject *first, *stream, *type;
+  const TensorView *layout;
+  uint64_t count;
+  const void *inputs[16];
+  double scalars[16];
+} TensorArgs;
 
 static void tensor_error(PyObject *type, const char *message) {
   PyErr_SetString(type, message);
@@ -125,35 +136,45 @@ static void *address(const TensorView *v, const TensorView *first, uint64_t coun
   return (void *)start;
 }
 
-static PyObject *tensor_call(PyObject *args, const Kernel *kernels) {
-  PyObject *first = NULL, *stream = NULL, *torch = NULL, *type = NULL;
-  TensorView *layout = NULL;
-  const void *inputs[16] = {0};
-  double scalars[16] = {0};
-  Py_ssize_t argc = PyTuple_GET_SIZE(args);
-  uint64_t count = 0;
-  for (Py_ssize_t i = 0; i < argc; i++) {
+// Validate the Python type before calling any tensor protocol methods.
+static PyObject *torch_for(PyObject *args) {
+  for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(args); i++) {
+    PyObject *value = PyTuple_GET_ITEM(args, i);
+    if (numeric_argument(value)) continue;
+    if (!PyObject_HasAttrString(value, "__dlpack__")) {
+      tensor_error(PyExc_TypeError, "expected a torch.Tensor or numeric scalar");
+    }
+    return checked(PyImport_ImportModule("torch"));
+  }
+  trap("missing kernel tensor");
+}
+
+static void expect_tensor(PyObject *torch, PyObject *type, PyObject *value, bool grad) {
+  if ((PyObject *)Py_TYPE(value) == type) return;
+  if (grad && (PyObject *)Py_TYPE(value) == attribute(attribute(torch, "nn"), "Parameter")) return;
+  expect_type(false, "torch.Tensor or numeric scalar", value);
+}
+
+static void tensor_inputs(TensorArgs *call, PyObject *torch, PyObject *args, bool grad) {
+  require(PyTuple_GET_SIZE(args) <= 16, "too many kernel arguments");
+  call->argc = (unsigned)PyTuple_GET_SIZE(args);
+  call->type = attribute(torch, "Tensor");
+  for (unsigned i = 0; i < call->argc; i++) {
     PyObject *value = PyTuple_GET_ITEM(args, i);
     if (numeric_argument(value)) {
-      scalars[i] = PyFloat_AsDouble(value);
+      call->scalars[i] = PyFloat_AsDouble(value);
       if (PyErr_Occurred()) py_error();
       continue;
     }
-    if (!type) {
-      if (!PyObject_HasAttrString(value, "__dlpack__")) {
-        tensor_error(PyExc_TypeError, "expected a torch.Tensor or numeric scalar");
-      }
-      torch = checked(PyImport_ImportModule("torch"));
-      type = attribute(torch, "Tensor");
-    }
-    expect_type((PyObject *)Py_TYPE(value) == type, "torch.Tensor or numeric scalar", value);
+    expect_tensor(torch, call->type, value, grad);
+    if (grad) value = checked(PyObject_CallMethod(value, "detach", NULL));
     bool cuda = from_py_bool(attribute(value, "is_cuda"));
-    if (first && cuda != (stream != NULL)) {
+    if (call->first && cuda != (call->stream != NULL)) {
       tensor_error(PyExc_ValueError, "kernel tensors must be on the same device");
     }
-    if (cuda && !first) {
+    if (cuda && !call->first) {
 #ifdef GOO_CUDA
-      stream = checked(PyObject_CallMethod(attribute(torch, "cuda"), "current_stream", NULL));
+      call->stream = checked(PyObject_CallMethod(attribute(torch, "cuda"), "current_stream", NULL));
 #else
       tensor_error(PyExc_RuntimeError, "rebuild this extension with --cuda for CUDA tensors");
 #endif
@@ -161,32 +182,57 @@ static PyObject *tensor_call(PyObject *args, const Kernel *kernels) {
     if (!cuda && !from_py_bool(attribute(value, "is_cpu"))) {
       tensor_error(PyExc_ValueError, "kernel inputs must be CPU or CUDA tensors");
     }
-    TensorView *v = tensor_view(value, stream);
+    const TensorView *v = tensor_view(value, call->stream);
     if (v->device.type != (cuda ? 2 : 1)) {
       tensor_error(PyExc_ValueError, "unsupported DLPack device");
     }
-    if (!first) {
-      first = value;
-      layout = v;
-      count = element_count(v);
+    if (!call->first) {
+      call->first = value;
+      call->layout = v;
+      call->count = element_count(v);
     }
-    inputs[i] = address(v, layout, count);
+    call->inputs[i] = address(v, call->layout, call->count);
   }
-  require(first && layout, "missing kernel tensor");
-  PyObject *output = checked(PyObject_CallMethod(first, "new_empty", "(O)", attribute(first, "shape")));
-  void *dst = address(tensor_view(output, stream), layout, count);
-  const Kernel *kernel = &kernels[storage(layout)];
-  if (!count) return output;
+  require(call->first && call->layout, "missing kernel tensor");
+}
+
+static PyObject *tensor_output(TensorArgs *call, void **dst) {
+  PyObject *shape = attribute(call->first, "shape");
+  PyObject *output = checked(PyObject_CallMethod(call->first, "new_empty", "(O)", shape));
+  expect_type((PyObject *)Py_TYPE(output) == call->type, "torch.Tensor", output);
+  *dst = address(tensor_view(output, call->stream), call->layout, call->count);
+  return output;
+}
+
 #ifdef GOO_CUDA
-  if (stream) {
-    void *handle = PyLong_AsVoidPtr(attribute(stream, "cuda_stream"));
-    if (PyErr_Occurred()) py_error();
-    launch_cuda(kernel->device_name, layout->device.index, handle, count, dst, argc, inputs, scalars);
+static void *cuda_stream(PyObject *stream) {
+  void *handle = PyLong_AsVoidPtr(attribute(stream, "cuda_stream"));
+  if (PyErr_Occurred()) py_error();
+  return handle;
+}
+#endif
+
+static PyObject *tensor_call(PyObject *args, const Kernel *kernels) {
+  TensorArgs call = {0};
+  tensor_inputs(&call, torch_for(args), args, kernels[0].backward != NULL);
+  void *dst = NULL;
+  PyObject *output = tensor_output(&call, &dst);
+  const Kernel *kernel = &kernels[storage(call.layout)];
+  if (!call.count) return output;
+#ifdef GOO_CUDA
+  if (call.stream) {
+    void *params[2 + 16 * 2] = { &call.count, &dst };
+    for (unsigned i = 0; i < call.argc; i++) {
+      params[2 + i * 2] = &call.inputs[i];
+      params[3 + i * 2] = &call.scalars[i];
+    }
+    launch_cuda(kernel->device_name, call.layout->device.index,
+      cuda_stream(call.stream), call.count, params);
     return output;
   }
 #endif
   Py_BEGIN_ALLOW_THREADS
-  kernel->cpu(count, dst, inputs, scalars);
+  kernel->cpu(call.count, dst, call.inputs, call.scalars);
   Py_END_ALLOW_THREADS
   return output;
 }

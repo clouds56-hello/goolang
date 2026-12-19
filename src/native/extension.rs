@@ -155,6 +155,9 @@ pub(super) fn generate(
       .map(|ty| inputs.converter(out, ty))
       .collect::<Vec<_>>();
     let result = conversions.converter(&f.result);
+    if f.kernel {
+      kernels::bindings(out, id, f);
+    }
     writeln!(
       out,
       "static PyObject *call_{id}(PyObject *module, PyObject *args) {{
@@ -163,7 +166,7 @@ pub(super) fn generate(
     )
     .unwrap();
     if f.kernel {
-      kernels::dispatch(out, f);
+      kernels::dispatch(out, id, f);
     }
     writeln!(out, "  W *values = gc_enter({});", args.len()).unwrap();
     for (i, converter) in args.iter().enumerate() {

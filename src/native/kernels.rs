@@ -1,6 +1,8 @@
 //! Emit a scalar operation once per arithmetic precision, then specialize
 //! the surrounding contiguous load/store loop for each storage format.
 //! Both CPU and device entry points use the same checked IR.
+mod grad;
+
 use super::*;
 use goo_runtime::{Operation, Scalar};
 
@@ -120,13 +122,53 @@ pub(super) fn name(f: &Function, format: &str) -> String {
   format!("goo_kernel_{}_{format}", emit::symbol(&f.name))
 }
 
-pub(super) fn dispatch(out: &mut String, f: &Function) {
-  out.push_str("  if (tensor_arguments(args)) {\n    static const Kernel kernels[] = {\n");
+pub(super) fn bindings(out: &mut String, id: usize, f: &Function) {
+  writeln!(out, "static const Kernel kernels_{id}[] = {{").unwrap();
   for (format, _) in FORMATS {
     let symbol = name(f, format);
-    writeln!(out, "      {{ {symbol}, \"{symbol}\" }},").unwrap();
+    let derivative = if f.kernel_options.grad {
+      let vjp = vjp_name(f, format);
+      format!("{vjp}, \"{vjp}\"")
+    } else {
+      "NULL, NULL".into()
+    };
+    writeln!(out, "  {{ {symbol}, \"{symbol}\", {derivative} }},").unwrap();
   }
-  out.push_str("    };\n    return tensor_call(args, kernels);\n  }\n");
+  out.push_str("};\n");
+  if f.kernel_options.grad {
+    for phase in ["forward", "backward"] {
+      writeln!(
+        out,
+        "static PyObject *{phase}_{id}(PyObject *module, PyObject *args) {{
+  return tensor_{phase}(args, {}, kernels_{id});
+}}
+static PyObject *wrap_{phase}_{id}(PyObject *module, PyObject *args) {{
+  return guard(module, args, {phase}_{id});
+}}
+static PyMethodDef method_{phase}_{id} = {{ \"{phase}\", wrap_{phase}_{id}, METH_VARARGS, NULL }};",
+        f.params.len()
+      )
+      .unwrap();
+    }
+  }
+}
+
+pub(super) fn dispatch(out: &mut String, id: usize, f: &Function) {
+  if f.kernel_options.grad {
+    let symbol = emit::symbol(&f.name);
+    writeln!(
+      out,
+      "  if (tensor_arguments(args)) return tensor_apply(module, args, kernels_{id},
+    \"{symbol}\", &method_forward_{id}, &method_backward_{id});"
+    )
+    .unwrap();
+  } else {
+    writeln!(
+      out,
+      "  if (tensor_arguments(args)) return tensor_call(args, kernels_{id});"
+    )
+    .unwrap();
+  }
 }
 
 pub(super) fn generate(out: &mut String, program: &Program, device: bool) {
@@ -155,29 +197,103 @@ pub(super) fn generate(out: &mut String, program: &Program, device: bool) {
       bodies.push_str("  __builtin_unreachable();\n}\n");
     }
     out.push_str(&bodies);
+    grad::emit(out, program, real);
   }
   for (id, f) in kernels.filter(|(_, f)| f.public) {
     for (format, ty) in FORMATS {
-      entry(out, id, f, format, ty, device);
+      let format = Storage { format, ty };
+      entry(out, id, f, format, device, false);
+      if f.kernel_options.grad {
+        entry(out, id, f, format, device, true);
+      }
     }
   }
 }
 
-fn entry(out: &mut String, id: usize, f: &Function, format: &str, ty: &str, device: bool) {
-  let name = name(f, format);
-  let real = if format == "f64" { "double" } else { "float" };
+fn vjp_name(f: &Function, format: &str) -> String {
+  format!("goo_vjp_{}_{format}", emit::symbol(&f.name))
+}
+
+#[derive(Clone, Copy)]
+struct Storage {
+  format: &'static str,
+  ty: &'static str,
+}
+
+impl Storage {
+  fn real(self) -> &'static str {
+    if self.format == "f64" {
+      "double"
+    } else {
+      "float"
+    }
+  }
+
+  fn load(self, expr: &str) -> String {
+    match self.format {
+      "bf16" => format!("load_bf16({expr})"),
+      _ => format!("({}){expr}", self.real()),
+    }
+  }
+
+  fn store(self, expr: &str) -> String {
+    match self.format {
+      "bf16" => format!("store_bf16({expr})"),
+      _ => format!("({}){expr}", self.ty),
+    }
+  }
+}
+
+fn entry(
+  out: &mut String,
+  id: usize,
+  f: &Function,
+  storage: Storage,
+  device: bool,
+  backward: bool,
+) {
+  let Storage { format, ty } = storage;
+  let name = if backward {
+    vjp_name(f, format)
+  } else {
+    name(f, format)
+  };
+  let real = storage.real();
   let count = f.params.len();
   if device {
-    write!(out, "extern \"C\" __attribute__((global)) void {name}(unsigned long long n, {ty} *__restrict__ dst").unwrap();
+    write!(
+      out,
+      "extern \"C\" __attribute__((global)) void {name}(unsigned long long n"
+    )
+    .unwrap();
+    if backward {
+      write!(out, ", const {ty} *upstream, unsigned long long group").unwrap();
+    } else {
+      write!(out, ", {ty} *__restrict__ dst").unwrap();
+    }
     for i in 0..count {
+      if backward {
+        write!(out, ", {ty} *__restrict__ g{i}").unwrap();
+      }
       write!(out, ", const {ty} *a{i}, double s{i}").unwrap();
     }
     out.push_str(") {\n  unsigned long long i = (unsigned long long)__nvvm_read_ptx_sreg_ctaid_x() * __nvvm_read_ptx_sreg_ntid_x() + __nvvm_read_ptx_sreg_tid_x();\n  if (i < n) {\n");
   } else {
-    writeln!(out, "void {name}(uint64_t n, void *restrict output, const void *const *inputs, const double *scalars) {{
-  if (!n) return;
-  {ty} *dst = output;").unwrap();
+    let result = if backward {
+      "const void *seed, uint64_t group, void *const *gradients"
+    } else {
+      "void *restrict output"
+    };
+    writeln!(out, "void {name}(uint64_t n, {result}, const void *const *inputs, const double *scalars) {{\n  if (!n) return;").unwrap();
+    if backward {
+      writeln!(out, "  const {ty} *upstream = seed;").unwrap();
+    } else {
+      writeln!(out, "  {ty} *dst = output;").unwrap();
+    }
     for i in 0..count {
+      if backward {
+        writeln!(out, "  {ty} *restrict g{i} = gradients[{i}];").unwrap();
+      }
       writeln!(
         out,
         "  const {ty} *a{i} = inputs[{i}];\n  {real} s{i} = a{i} ? 0 : ({real})scalars[{i}];"
@@ -188,19 +304,30 @@ fn entry(out: &mut String, id: usize, f: &Function, format: &str, ty: &str, devi
   }
   let mut args = Vec::new();
   for i in 0..count {
-    let read = if format == "bf16" {
-      format!("load_bf16(a{i}[i])")
-    } else {
-      format!("({real})a{i}[i]")
-    };
+    let read = storage.load(&format!("a{i}[i]"));
     writeln!(out, "    {real} x{i} = a{i} ? {read} : ({real})s{i};").unwrap();
     args.push(format!("x{i}"));
   }
-  let value = format!("lane_{id}_{real}({})", args.join(", "));
-  let store = if format == "bf16" {
-    format!("store_bf16({value})")
+  let args = args.join(", ");
+  if backward {
+    let upstream = storage.load("upstream[group == 1 ? i : (group ? i / group : 0)]");
+    writeln!(
+      out,
+      "    {real} args[] = {{{args}}}, gradients_out[{count}];"
+    )
+    .unwrap();
+    writeln!(
+      out,
+      "    reverse_{id}_{real}(args, {upstream}, gradients_out);"
+    )
+    .unwrap();
+    for i in 0..count {
+      let write = storage.store(&format!("gradients_out[{i}]"));
+      writeln!(out, "    if (g{i}) g{i}[i] = {write};").unwrap();
+    }
   } else {
-    format!("({ty}){value}")
-  };
-  writeln!(out, "    dst[i] = {store};\n  }}\n}}").unwrap();
+    let value = storage.store(&format!("lane_{id}_{real}({args})"));
+    writeln!(out, "    dst[i] = {value};").unwrap();
+  }
+  out.push_str("  }\n}\n");
 }

@@ -1,0 +1,34 @@
+// A plain helper is differentiated inside a marked caller.
+#[kernel]
+pub fn scale_by_square(x: float, gain: float) -> float {
+  x * x * gain
+}
+
+#[kernel(grad)]
+pub fn gated_square(x: float, gain: float) -> float {
+  if x > 0.0 { scale_by_square(x, gain) } else { 0.0 }
+}
+
+#[kernel(grad)]
+pub fn combine(x: float, y: float, scale: float) -> float {
+  if x < -1.0 {
+    if y >= 0.0 { return -y * x; }
+    return x + x * scale;
+  }
+  let mut t = x * y;
+  t = if t > 0.0 { t * x } else { -t };
+  t * scale + abs(y)
+}
+
+#[kernel(grad)]
+pub fn nested(x: float, y: float) -> float {
+  let positive = x > 0.0;
+  let z = gated_square(y, x);
+  if !positive { return scale_by_square(z, z); }
+  if y == 0.0 { x } else { z - gated_square(x, y) }
+}
+
+#[kernel(grad)]
+pub fn constant(x: float) -> float {
+  4.0
+}

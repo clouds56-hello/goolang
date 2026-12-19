@@ -459,6 +459,7 @@ impl Builder<'_, '_> {
       span,
       public: false,
       kernel: false,
+      kernel_options: Default::default(),
       params: types,
       result,
       locals: b.next,

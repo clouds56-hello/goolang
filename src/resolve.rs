@@ -30,7 +30,7 @@ pub struct Signature<'a> {
   /// A named host export in this build. Source access is checked at lookup.
   pub public: bool,
   pub test: bool,
-  pub kernel: bool,
+  pub kernel: Option<KernelOptions>,
   pub generics: &'a [Ident],
   pub params: Vec<Ty>,
   /// One pattern per positional input, in declaration order.
@@ -480,7 +480,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
             result: env.ty(result, generics)?,
             body,
           };
-          if *kernel
+          if kernel.is_some()
             && (!exported
               || !generics.is_empty()
               || !defaults.is_empty()

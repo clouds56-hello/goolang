@@ -28,6 +28,7 @@ impl Generated {
             span: expr.span,
             public: false,
             kernel: false,
+            kernel_options: Default::default(),
             params: inputs.iter().map(|&i| sig.params[i].clone()).collect(),
             result: sig.params[slot].clone(),
             locals: 0,
