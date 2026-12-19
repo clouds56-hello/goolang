@@ -58,12 +58,29 @@ The script compares Wasm and all three CPython formats byte for byte in a tempor
 
 ## Compilation path
 
-1. [Package discovery](../src/package.rs) finds the enclosing manifest and sorts member paths for reproducible diagnostics. The [lexer](../src/lexer.rs) and [parser](../src/parser.rs) process each file independently. A span contains the file index and two UTF-8 byte offsets.
+1. [Package discovery](../src/package.rs) finds the enclosing manifest and sorts member paths for reproducible diagnostics. The [lexer](../src/lexer.rs) and [parser](../src/parser.rs) process each file independently. The [binder](../src/package/imports.rs) resolves the package's imports before [macro expansion](../src/macros.rs) replaces applications with ordinary syntax.
 2. [Resolution](../src/resolve.rs) groups all declarations before looking up a single body. A dependency graph orders aliases, default types and constants, detecting cycles with an explicit stack. Each caller sees its own declarations and the names it explicitly imports. Function IDs follow names and signatures, so source reordering preserves generated code.
 3. The [checker](../src/check/mod.rs) checks every body, resolves overloads, infers generic arguments, checks match coverage and lowers expressions to [structured intermediate code](../src/ir.rs). Closures become functions with explicit environments. All program targets share the same branches, loops and early returns. The [loop checker](../src/check/loops.rs) tracks exit targets in lexical order. Each `break` value goes through the ordinary expression checker and into a common result register before the branch. A loop with no value-producing exit has the internal bottom type.
 4. The checker reserves [comparison and display helpers](../src/check/generated.rs) before expanding their fields. Recursive types can refer to their own helper and repeated comparisons share a single definition.
 5. The [linker](../src/link.rs) retains functions reachable from exports and the entry point. Test mode selects only the matching tests as roots. The [tail-call pass](../src/link/tail.rs) rewrites eligible recursive calls into loops and preserves argument values through parallel assignment. The [local allocation pass](../src/link/locals.rs) reuses slots for temporaries with disjoint lifetimes, keeping loop inputs live across each iteration.
 6. The [WebAssembly emitter](../src/wasm/mod.rs) selects runtime helpers, lays out static data, and encodes functions and exports. The [CPython emitter](../src/python.rs) assembles versioned instructions and serializes the module as a standalone `.pyc`. The [native emitter](../src/native/mod.rs) builds executables, C libraries or CPython extensions. See the [target guide](targets.md) for host interfaces and limits.
+
+Each [span](../src/diagnostic.rs) carries a file index, two UTF-8 byte
+offsets and a macro expansion context. Source text uses context zero.
+The [template walk](../src/macros/walk.rs) gives each invocation a fresh
+context for its local bindings. A substituted argument or function body
+retains its original context. This lets a template define `value` even
+when the caller passes a variable named `value`. Diagnostics follow the
+invocation locations back to the caller. The expansion numbers stay out
+of serialized artifacts.
+
+The [protocol resolver](../src/resolve/protocols.rs) checks each annotated
+method and records its written name under the declared role. Receiver
+lookup follows this mapping before checking visibility. The
+[operator checker](../src/check/operators.rs) specializes the selected
+signature with the receiver's type arguments and emits a direct call.
+When a type defines private equality, the checker also considers the
+calling package when sharing generated comparisons of containers.
 
 The [kernel checker](../src/check/kernels.rs) validates every marked function before linking, including unused definitions. It checks for unsupported operations and cycles in the call graph. The [kernel emitter](../src/native/kernels.rs) specializes a scalar body for binary32 and binary64 arithmetic. It generates CPU loops for the native library and extension, and device entry points for the LLVM NVPTX backend. The [kernel guide](kernels.md) covers buffer formats, CUDA profiling and PyTorch comparisons.
 
