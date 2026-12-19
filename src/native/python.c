@@ -14,10 +14,73 @@ static void py_release(void) {
   while ((value = gc_take_released())) Py_DECREF((PyObject *)value);
 }
 
-#ifdef GOO_EXTENSION
-static PyObject *checked(PyObject *);
-static PyObject *transfer(PyObject *);
+#if defined(GOO_EXTENSION) || defined(GOO_CONTEXTS)
+typedef struct Temporaries {
+  struct Temporaries *outer;
+  PyObject **temporary;
+  size_t length, capacity;
+} Temporaries;
+
+static _Thread_local Temporaries *pending;
+
+static void push_temporaries(Temporaries *items) {
+  items->outer = pending;
+  pending = items;
+}
+
+static void free_temporaries(void) {
+  Temporaries *items = pending;
+  pending = items->outer;
+  while (items->length) Py_DECREF(items->temporary[--items->length]);
+  PyMem_Free(items->temporary);
+  items->temporary = NULL;
+  items->capacity = 0;
+}
+
+// Keep track of new references while constructing arguments and results.
+// A Python exception may interrupt any nested conversion. References
+// transferred to a container, the Goo GC or the caller leave this set.
+static PyObject *checked(PyObject *value) {
+  if (!value) py_error();
+  if (!pending) return value;
+  if (pending->length == pending->capacity) {
+    size_t capacity = pending->capacity ? pending->capacity * 2 : 16;
+    PyObject **items = PyMem_Realloc(pending->temporary, capacity * sizeof(PyObject *));
+    if (!items) {
+      Py_DECREF(value);
+      PyErr_NoMemory();
+      py_error();
+    }
+    pending->temporary = items;
+    pending->capacity = capacity;
+  }
+  pending->temporary[pending->length++] = value;
+  return value;
+}
+
+static PyObject *transfer(PyObject *value) {
+  if (!pending) return value;
+  for (size_t i = pending->length; i; i--) {
+    if (pending->temporary[i - 1] == value) {
+      pending->temporary[i - 1] = pending->temporary[--pending->length];
+      return value;
+    }
+  }
+  trap("invalid Python reference transfer");
+}
+
 #else
+static PyObject *checked(PyObject *value) {
+  if (!value) py_error();
+  return value;
+}
+
+static PyObject *transfer(PyObject *value) {
+  return value;
+}
+#endif
+
+#ifndef GOO_EXTENSION
 static int py_done(void) {
   if (!Py_IsInitialized()) return 0;
   goo_reset();
@@ -27,18 +90,12 @@ static int py_done(void) {
 }
 
 _Noreturn static void py_error(void) {
+#ifdef GOO_CONTEXTS
+  if (active_context) py_raise_context();
+#endif
   if (PyErr_Occurred()) PyErr_Print();
   py_done();
   exit(1);
-}
-
-static PyObject *checked(PyObject *value) {
-  if (!value) py_error();
-  return value;
-}
-
-static PyObject *transfer(PyObject *value) {
-  return value;
 }
 
 static void py_start(int argc, char **argv) {

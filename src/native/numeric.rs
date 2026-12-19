@@ -14,7 +14,11 @@ pub(super) fn eligible(f: &Function) -> bool {
       Inst::Set(_, op) => expression(op).is_some(),
       Inst::If(_, yes, no) => supported(yes) && supported(no),
       Inst::Loop(body) => supported(body),
-      Inst::Push(..) | Inst::PushByte(..) | Inst::PushBuffer(..) | Inst::Write(_) => false,
+      Inst::With(..)
+      | Inst::Push(..)
+      | Inst::PushByte(..)
+      | Inst::PushBuffer(..)
+      | Inst::Write(_) => false,
       _ => true,
     })
   }

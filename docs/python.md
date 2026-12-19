@@ -103,6 +103,36 @@ a target. `goo check` checks the Goo code without executing Python.
 Keep reusable preprocessing in a separate portable package and depend on
 it from the program that imports Python.
 
+## Use a Python context manager
+
+Use `with` to close a file, temporarily disable gradient recording or
+select a CUDA stream. The manager expression starts with a name and
+produces a `PyObject`. Bind its entry result with `as` when needed.
+
+```rust
+use python::io::StringIO;
+
+fn main() {
+  let source = StringIO("first\nsecond\n");
+  with source as reader {
+    println(str(reader.readline().strip()));
+  }
+  assert(bool(source.closed));
+}
+```
+
+This prints `first`. The immutable `reader` binding exists only in the
+block. Omit `as reader` for a manager such as `with torch::no_grad() { ... }`.
+Like a loop body, the block ends in unit or transfers control. A return
+or loop transfer closes every scope it leaves, innermost first.
+
+On a Python exception, the manager can suppress that exception and
+continue after the block. For this reason a function returning a value
+still needs a result after a `with` block, even when the body contains
+an unconditional return. [RFC 0148](../rfcs/0148-python-contexts.md)
+shows a working example with `contextlib.suppress`. Asynchronous
+managers are outside this interface.
+
 ## Import Goo from Python
 
 Build the [numbers library](../examples/numbers/src/lib.goo) with

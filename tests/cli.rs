@@ -4,6 +4,8 @@ use std::{
   process::{Command, Output},
 };
 use tempfile::tempdir;
+#[path = "cli/contexts.rs"]
+mod contexts;
 #[path = "cli/dependencies.rs"]
 mod dependencies;
 #[path = "support/layout.rs"]

@@ -17,7 +17,8 @@ enum Frame {
 struct Body {
   lines: String,
   depth: usize,
-  loops: Vec<usize>,
+  loops: Vec<(usize, usize)>,
+  managers: usize,
   next: usize,
   frame: Frame,
 }
@@ -25,6 +26,12 @@ struct Body {
 impl Body {
   fn line(&mut self, line: impl std::fmt::Display) {
     writeln!(self.lines, "{:indent$}{line}", "", indent = self.depth * 2).unwrap();
+  }
+
+  fn leave_contexts(&mut self, depth: usize) {
+    for _ in depth..self.managers {
+      self.line("py_leave_context();");
+    }
   }
 
   // Keep long integer literals in read-only data. Thousands of individual
@@ -90,10 +97,29 @@ impl Body {
           }
           self.line("}");
         }
+        Inst::With(manager, binding, body) => {
+          let id = self.next;
+          self.next += 1;
+          let dst = binding.map_or_else(|| "NULL".to_owned(), |r| format!("&r[{r}]"));
+          self.line(format_args!(
+            "{{ GooContext *ctx{id} = py_enter_context(r[{manager}], {dst});"
+          ));
+          self.line(format_args!("  if (setjmp(ctx{id}->failure) == 0) {{"));
+          self.depth += 1;
+          self.managers += 1;
+          self.block(body, python);
+          self.managers -= 1;
+          self.line("  py_leave_context();");
+          self.line("} else {");
+          self.line("  py_context_error();");
+          self.line("}");
+          self.depth -= 1;
+          self.line("}");
+        }
         Inst::Loop(body) => {
           let id = self.next;
           self.next += 1;
-          self.loops.push(id);
+          self.loops.push((id, self.managers));
           self.line(format_args!("again{id}: {{"));
           self.block(body, python);
           self.line(format_args!("}} goto again{id};"));
@@ -105,7 +131,8 @@ impl Body {
             Inst::BreakTo(n) | Inst::ContinueTo(n) => *n,
             _ => 0,
           };
-          let id = self.loops[self.loops.len() - 1 - skip];
+          let (id, depth) = self.loops[self.loops.len() - 1 - skip];
+          self.leave_contexts(depth);
           let label = if matches!(inst, Inst::Break | Inst::BreakTo(_)) {
             "end"
           } else {
@@ -113,15 +140,18 @@ impl Body {
           };
           self.line(format_args!("goto {label}{id};"));
         }
-        Inst::Return(r) => match self.frame {
-          Frame::Managed => self.line(format_args!(
-            "{{ W result = r[{r}]; gc_leave(); return result; }}"
-          )),
-          Frame::Numeric { float_result: true } => {
-            self.line(format_args!("return box_float(real(r[{r}]));"))
+        Inst::Return(r) => {
+          self.leave_contexts(0);
+          match self.frame {
+            Frame::Managed => self.line(format_args!(
+              "{{ W result = r[{r}]; gc_leave(); return result; }}"
+            )),
+            Frame::Numeric { float_result: true } => {
+              self.line(format_args!("return box_float(real(r[{r}]));"))
+            }
+            _ => self.line(format_args!("return r[{r}];")),
           }
-          _ => self.line(format_args!("return r[{r}];")),
-        },
+        }
         Inst::Push(dst, value) => self.line(format_args!("push(r[{dst}], r[{value}]);")),
         Inst::PushByte(dst, value) => self.line(format_args!("push_byte(r[{dst}], r[{value}]);")),
         Inst::PushBuffer(dst, src, source) => {
@@ -167,6 +197,7 @@ fn needs_roots(code: &[Inst]) -> bool {
     ),
     Inst::If(_, yes, no) => needs_roots(yes) || needs_roots(no),
     Inst::Loop(body) => needs_roots(body),
+    Inst::With(..) => true,
     _ => false,
   })
 }
@@ -284,7 +315,21 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
 }
 
 pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
-  let mut out = String::from(include_str!("runtime.c"));
+  fn has_contexts(code: &[Inst]) -> bool {
+    code.iter().any(|inst| match inst {
+      Inst::With(..) => true,
+      Inst::Loop(body) => has_contexts(body),
+      Inst::If(_, yes, no) => has_contexts(yes) || has_contexts(no),
+      _ => false,
+    })
+  }
+  let contexts =
+    program.python_imports.is_some() && program.functions.iter().any(|f| has_contexts(&f.body));
+  let mut out = String::new();
+  if contexts {
+    out.push_str("#define GOO_CONTEXTS 1\n");
+  }
+  out.push_str(include_str!("runtime.c"));
   let mut conversions = python::Conversions::default();
   let (start, finish) = if program.python_imports.is_some() || matches!(mode, Mode::Extension(..)) {
     python::imports(
@@ -298,6 +343,9 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   } else {
     ("", "0")
   };
+  if contexts {
+    out.push_str(include_str!("contexts.c"));
+  }
   if let Mode::Extension(_, ptx) = mode {
     out.push_str(include_str!("extension.c"));
     if let Some(ptx) = ptx {

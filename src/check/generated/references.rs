@@ -137,6 +137,10 @@ fn block(body: &Block, found: Use<'_>) {
         iteration(iter, found);
         block(body, found);
       }
+      S::With(manager, _, body) => {
+        visit(manager, found);
+        block(body, found);
+      }
       S::Return(None) | S::Break(_, None) | S::Continue(_) => (),
     }
   }

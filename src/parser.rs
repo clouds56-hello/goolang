@@ -1049,6 +1049,12 @@ impl<'s> Parser<'s> {
       let stmt_start = self.span();
       let stmt = if self.eat("let") {
         self.let_binding()?
+      } else if self.text() == "with" && valid_identifier(self.tokens[self.pos + 1].value.text()) {
+        // Leave calls like with(x) and paths like with::f() unambiguous.
+        self.pos += 1;
+        let manager = self.expr_bp(0, ExprMode::bound(false))?;
+        let name = self.eat("as").then(|| self.ident()).transpose()?;
+        StmtKind::With(manager, name, self.block()?)
       } else if self.iteration_statement_ahead() {
         self.iteration_statement()?
       } else if matches!(self.text(), "return" | "break") {

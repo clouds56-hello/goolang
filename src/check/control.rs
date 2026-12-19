@@ -113,6 +113,31 @@ impl Builder<'_, '_> {
         self.continue_loop(label.as_ref(), stmt.span)?;
         return Ok(true);
       }
+      StmtKind::With(manager, name, body) => {
+        let value = self.expr(manager, Some(&Ty::PyObject))?;
+        if value.ty == Ty::Never {
+          return Ok(true);
+        }
+        let name = name.as_ref().filter(|id| id.value != "_");
+        let (code, binding) = self.region(|b| {
+          let binding = name.map(|id| {
+            let reg = b.new_reg();
+            b.bind(
+              id,
+              Value {
+                reg,
+                ty: Ty::PyObject,
+              },
+              false,
+            );
+            reg
+          });
+          b.block(body, Hint::Value(Some(&Ty::Unit)), false)?;
+          Ok(binding)
+        })?;
+        // Even a block ending in return may fall through on suppression.
+        self.emit(Inst::With(value.reg, binding, code));
+      }
       StmtKind::While(label, test, body) => {
         self.loop_region(|b| {
           b.name_loop(label.as_ref());

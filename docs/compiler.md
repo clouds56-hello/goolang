@@ -69,6 +69,16 @@ The [kernel checker](../src/check/kernels.rs) validates every marked function be
 
 The [row sum emitter](../src/native/kernels/sum.rs) evaluates a scalar contribution directly in the accumulation loop. A GPU warp covers one row and combines the partial sums using [warp shuffle instructions](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/cpp-language-extensions.html). A CPU loop uses the same tree. Both versions write only the final sum. The derivative reads an upstream value for the row containing each element.
 
+The [Python context emitter](../src/python/emit/contexts.rs) tracks the
+active managers at each loop header. It emits normal exits for the
+scopes a transfer leaves and records the innermost exception handler
+for each range of instructions. The assembler writes the exception
+table after resolving jump widths. [Native contexts](../src/native/contexts.c)
+save the root frame depth, restore it on a handled failure and use
+the [CPython exception API](https://docs.python.org/3.14/c-api/exceptions.html)
+to preserve the active exception. Nested extension calls have their own
+error boundaries.
+
 The [reverse-mode pass](../src/native/kernels/grad.rs) follows calls from the differentiable exports. It records branch choices and required operands in per-element temporaries while replaying the forward computation. Each return transfers control to the corresponding point in the reverse pass. An assignment consumes the destination's adjoint before adding contributions to the inputs. This keeps mutable bindings and reused local slots independent. The [PyTorch interface](../src/native/kernels/autograd.c) saves tensors on the host graph and dispatches the compiled product. A [CUDA context](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__CTX.html) can be absent on a backward worker. In that case the launcher pushes the context for the call and pops it before reporting any driver error.
 
 The linker visits the entry point and exports in signature order, then follows calls and closures breadth first. It keeps reachable declarations in signature order and places generated functions after them in order of discovery. An unused function can request a shared comparison, display or method helper during checking. That request has no effect on the order of linked helpers. Their names use the linked function index, as in `$lambda2`. The `$` prefix keeps compiler-generated labels distinct from source names in the IR, Wasm name section and Python tracebacks. The [order tests](../tests/order.rs) compare application and test binaries before and after adding an unused module.

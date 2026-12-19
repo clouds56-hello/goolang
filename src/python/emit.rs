@@ -1,6 +1,7 @@
 mod casing;
 mod character;
 mod complex;
+mod contexts;
 mod hex;
 mod limits;
 mod tabs;
@@ -75,8 +76,14 @@ pub(super) fn write_function(version: Version) -> Result<Code> {
   f.finish()
 }
 
+#[derive(Default)]
+pub(super) struct Flow {
+  loops: Vec<(Label, Label, usize)>,
+  managers: Vec<Label>,
+}
+
 impl Builder {
-  pub(super) fn block(&mut self, code: &[Inst], loops: &mut Vec<(Label, Label)>) {
+  pub(super) fn block(&mut self, code: &[Inst], flow: &mut Flow) {
     for inst in code {
       match inst {
         Inst::Set(dest, op) => {
@@ -98,34 +105,47 @@ impl Builder {
           self.asm.op(ToBool, 0);
           let otherwise = self.asm.label();
           self.asm.jump(PopJumpIfFalse, otherwise);
-          self.block(yes, loops);
+          self.block(yes, flow);
           if no.is_empty() {
             self.asm.mark(otherwise);
           } else {
             let end = self.asm.label();
             self.asm.jump(JumpForward, end);
             self.asm.mark(otherwise);
-            self.block(no, loops);
+            self.block(no, flow);
             self.asm.mark(end);
           }
         }
+        Inst::With(manager, binding, body) => self.context(*manager, *binding, body, flow),
         Inst::Loop(body) => {
           let head = self.asm.label();
           let end = self.asm.label();
           self.asm.mark(head);
-          loops.push((head, end));
-          self.block(body, loops);
-          loops.pop();
+          flow.loops.push((head, end, flow.managers.len()));
+          self.block(body, flow);
+          flow.loops.pop();
           self.asm.jump(JumpBackward, head);
           self.asm.mark(end);
         }
-        Inst::Break => self.asm.jump(JumpForward, loops.last().unwrap().1),
-        Inst::Continue => self.asm.jump(JumpBackward, loops.last().unwrap().0),
-        Inst::BreakTo(skip) => self.asm.jump(JumpForward, loops[loops.len() - 1 - skip].1),
-        Inst::ContinueTo(skip) => self.asm.jump(JumpBackward, loops[loops.len() - 1 - skip].0),
+        Inst::Break | Inst::Continue | Inst::BreakTo(_) | Inst::ContinueTo(_) => {
+          let skip = match inst {
+            Inst::BreakTo(n) | Inst::ContinueTo(n) => *n,
+            _ => 0,
+          };
+          let (head, end, depth) = flow.loops[flow.loops.len() - 1 - skip];
+          self.leave_contexts(flow, depth);
+          if matches!(inst, Inst::Break | Inst::BreakTo(_)) {
+            self.asm.jump(JumpForward, end);
+          } else {
+            self.asm.jump(JumpBackward, head);
+          }
+          self.protect_contexts(&flow.managers);
+        }
         Inst::Return(r) => {
+          self.leave_contexts(flow, 0);
           self.load(*r);
           self.asm.op(ReturnValue, 0);
+          self.protect_contexts(&flow.managers);
         }
         Inst::Push(seq, value) => {
           self.load(*seq);

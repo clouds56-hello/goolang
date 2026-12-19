@@ -113,7 +113,7 @@ fn emit_module(
       function.locals,
       false,
     );
-    f.block(&function.body, &mut Vec::new());
+    f.block(&function.body, &mut Default::default());
     module.link_complex_helpers(&f)?;
     module.link_decimal_digits(&f);
     module.link_text_escapes(&f);
@@ -231,6 +231,7 @@ impl Builder {
         locals,
         stack: 0,
         bytecode: vec![],
+        exceptions: vec![],
         constants: vec![],
         names: vec![],
       },
@@ -399,7 +400,7 @@ impl Builder {
     // valid destination after the last return in a structured branch.
     self.literal(Literal::None);
     self.asm.op(ReturnValue, 0);
-    (self.code.bytecode, self.code.stack) = self.asm.finish()?;
+    (self.code.bytecode, self.code.stack, self.code.exceptions) = self.asm.finish()?;
     Ok(self.code)
   }
 }

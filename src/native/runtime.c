@@ -28,6 +28,10 @@ extern void goo_reset(void);
 
 #ifdef GOO_WITH_PYTHON
 _Noreturn static void py_error(void);
+#ifdef GOO_CONTEXTS
+static _Thread_local struct GooContext *active_context;
+_Noreturn static void py_raise_context(void);
+#endif
 #ifndef GOO_EXTENSION
 static int py_done(void);
 #endif
@@ -38,6 +42,12 @@ _Noreturn static void trap(const char *reason) {
   PyErr_SetString(PyExc_RuntimeError, reason);
   py_error();
 #else
+#ifdef GOO_CONTEXTS
+  if (active_context) {
+    PyErr_SetString(PyExc_RuntimeError, reason);
+    py_error();
+  }
+#endif
   fprintf(stderr, "Goo runtime error: %s\n", reason);
 #ifdef GOO_WITH_PYTHON
   py_done();

@@ -68,6 +68,9 @@ pub struct Function {
 pub enum Inst {
   Set(Reg, Op),
   If(Reg, Code, Code),
+  /// Enter a Python context manager. Only a successful entry assigns
+  /// the optional binding and executes the protected body.
+  With(Reg, Option<Reg>, Code),
   Loop(Code),
   Break,
   Continue,

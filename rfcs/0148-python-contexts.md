@@ -1,6 +1,6 @@
 # RFC 0148 · Python context managers
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Python imports](0141-python-imports.md), [Native Python](0143-native-python.md), [Extensions](0144-python-extensions.md)
 
@@ -112,3 +112,12 @@ exception-handling syntax would need separate designs.
 The byte transformer exposed a need to restore PyTorch's thread-local
 state reliably. Reuse Python's established synchronous protocol and
 Goo's lexical block rules.
+
+The [bytecode emitter](../src/python/emit/contexts.rs) and
+[native runtime](../src/native/contexts.c) implement the protocol.
+The [CLI tests](../tests/cli/contexts.rs) run this guide, check lexical
+diagnostics and exercise wide and deeply nested exception ranges.
+The [shared host suite](../tests/contexts.py) passed on CPython 3.12,
+3.13 and 3.14 for bytecode modules and native extensions, including
+exception chaining, re-entry and reference release. The transformer
+uses the same blocks for its loss probe and CUDA graph capture.

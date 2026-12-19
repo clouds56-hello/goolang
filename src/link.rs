@@ -18,7 +18,7 @@ fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
         walk(yes, visit);
         walk(no, visit);
       }
-      Inst::Loop(body) => walk(body, visit),
+      Inst::Loop(body) | Inst::With(_, _, body) => walk(body, visit),
       _ => (),
     }
   }

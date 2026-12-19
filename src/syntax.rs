@@ -197,6 +197,7 @@ pub enum StmtKind {
   AssignSlice(Ident, SliceBounds, Expr),
   While(Option<Ident>, Box<[Condition]>, Block),
   For(Option<Ident>, Iteration, Block),
+  With(Expr, Option<Ident>, Block),
   Return(Option<Expr>),
   Break(Option<Ident>, Option<Expr>),
   Continue(Option<Ident>),

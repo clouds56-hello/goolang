@@ -30,6 +30,7 @@ pub(super) struct Code {
   pub locals: u32,
   pub stack: u32,
   pub bytecode: Vec<u8>,
+  pub exceptions: Vec<u8>,
   pub constants: Vec<Constant>,
   pub names: Vec<String>,
 }
@@ -140,7 +141,7 @@ impl Writer {
       locations.extend([0x80 | (13 << 3) | (group.len() as u8 / 2 - 1), 0]);
     }
     self.bytes(&locations)?;
-    self.bytes(&[])?; // No exception handlers.
+    self.bytes(&code.exceptions)?;
     Ok(())
   }
 }

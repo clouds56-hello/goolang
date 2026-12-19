@@ -66,6 +66,7 @@ impl Codegen<'_> {
   fn block(&mut self, w: &mut InstructionSink<'_>, code: &[Inst], depth: u32) {
     for inst in code {
       match inst {
+        Inst::With(..) => unreachable!("Python imports require a Python host"),
         Inst::Set(dest, op) => {
           w.local_get(self.frame);
           self.expression(w, *dest, op);

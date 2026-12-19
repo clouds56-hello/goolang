@@ -6,6 +6,10 @@ A public function marked `#[kernel]` can also run elementwise on native buffers 
 
 ## Packages and names
 
+Packages that [import Python](python.md) can use
+[`with manager as value { ... }`](python.md#use-a-python-context-manager)
+to scope a Python context manager. The `as value` binding is optional.
+
 `goo new demo` creates the following structure.
 
 ```text

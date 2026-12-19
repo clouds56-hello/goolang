@@ -64,7 +64,7 @@ impl Sites {
           self.rewrite(yes, functions);
           self.rewrite(no, functions);
         }
-        Inst::Loop(inner) => self.rewrite(inner, functions),
+        Inst::Loop(inner) | Inst::With(_, _, inner) => self.rewrite(inner, functions),
         // len(d.keys()) needs the original dictionary's length. Only
         // replace an adjacent snapshot whose sole read is this length.
         Inst::Set(_, Op::Length(input))
@@ -170,7 +170,7 @@ fn remove_fields(code: &mut Code, input: Reg) {
         remove_fields(yes, input);
         remove_fields(no, input);
       }
-      Inst::Loop(inner) => remove_fields(inner, input),
+      Inst::Loop(inner) | Inst::With(_, _, inner) => remove_fields(inner, input),
       _ => (),
     }
     true

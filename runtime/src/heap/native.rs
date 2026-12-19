@@ -34,6 +34,24 @@ pub extern "C" fn gc_resume() {
   HEAP.set(outer);
 }
 
+// A handled Python error may skip generated C frames. Keep the frame
+// containing the handler and all of its callers rooted, including any
+// writes made before the exception.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_depth() -> usize {
+  HEAP.with_borrow(|heap| heap.depth)
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_unwind(depth: usize) {
+  HEAP.with_borrow_mut(|heap| {
+    assert!(depth <= heap.depth);
+    heap.depth = depth;
+  });
+}
+
 // An opaque pointer is owned by the embedding code. Scan just the Goo
 // handle. Finalizers can reenter a language runtime, so return dead
 // references to C only after the collector has released its borrow.
@@ -189,6 +207,28 @@ pub extern "C" fn goo_size(handle: u32) -> u32 {
 mod tests {
   use super::*;
   use crate::heap::exports::*;
+
+  #[test]
+  fn handling_an_exception_releases_only_skipped_root_frames() {
+    goo_reset();
+    gc_enter(1);
+    let depth = gc_depth();
+    let outer = gc_foreign(1);
+    HEAP.with_borrow_mut(|heap| heap.frames[0][0] = outer);
+    gc_enter(1);
+    let inner = gc_foreign(2);
+    HEAP.with_borrow_mut(|heap| heap.frames[1][0] = inner);
+    gc_enter(3);
+    assert_eq!(goo_collect(), 0);
+    gc_unwind(depth);
+    assert_eq!(goo_collect(), 1);
+    assert_eq!(gc_take_released(), 2);
+    assert_eq!(gc_foreign_value(outer), 1);
+    gc_leave();
+    assert_eq!(goo_collect(), 1);
+    assert_eq!(gc_take_released(), 1);
+    goo_reset();
+  }
 
   #[test]
   fn nested_heap_scopes_do_not_share_roots_or_pending_releases() {

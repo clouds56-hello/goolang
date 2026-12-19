@@ -121,6 +121,12 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
     Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) | Inst::RequirePosition(test) => {
       visit(test)
     }
+    Inst::With(manager, binding, _) => {
+      visit(manager);
+      if let Some(reg) = binding {
+        visit(reg);
+      }
+    }
     Inst::Push(a, b)
     | Inst::PushByte(a, b)
     | Inst::PushBuffer(a, b, _)
@@ -168,6 +174,7 @@ impl Scan {
         interval.last = self.clock;
       });
       match inst {
+        Inst::With(_, _, body) => self.block(body, entered, inputs),
         Inst::If(_, yes, no) => {
           self.block(yes, entered, inputs);
           self.block(no, entered, inputs);

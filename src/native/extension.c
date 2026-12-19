@@ -10,8 +10,10 @@ typedef struct CallScope {
   struct CallScope *outer;
   PyObject *bindings;
   jmp_buf failure;
-  PyObject **temporary;
-  size_t length, capacity;
+  Temporaries temporaries;
+#ifdef GOO_CONTEXTS
+  struct GooContext *saved_context;
+#endif
 } CallScope;
 
 extern void gc_suspend(void);
@@ -23,46 +25,19 @@ _Noreturn static void py_error(void) {
   if (!PyErr_Occurred()) PyErr_SetString(PyExc_RuntimeError, "Goo extension call failed");
   // Only generated C code jumps to this boundary. Rust and Python calls
   // have returned before we inspect their status or raise a Goo trap.
+#ifdef GOO_CONTEXTS
+  if (active_context) py_raise_context();
+#endif
   longjmp(scope->failure, 1);
-}
-
-// Keep track of new references while constructing arguments and results.
-// A Python exception may interrupt any nested conversion. References
-// transferred to a container, the Goo GC or the caller leave this set.
-static PyObject *checked(PyObject *value) {
-  if (!value) py_error();
-  if (scope->length == scope->capacity) {
-    size_t capacity = scope->capacity ? scope->capacity * 2 : 16;
-    PyObject **items = PyMem_Realloc(scope->temporary, capacity * sizeof(PyObject *));
-    if (!items) {
-      Py_DECREF(value);
-      PyErr_NoMemory();
-      py_error();
-    }
-    scope->temporary = items;
-    scope->capacity = capacity;
-  }
-  scope->temporary[scope->length++] = value;
-  return value;
-}
-
-static PyObject *transfer(PyObject *value) {
-  for (size_t i = scope->length; i; i--) {
-    if (scope->temporary[i - 1] == value) {
-      scope->temporary[i - 1] = scope->temporary[--scope->length];
-      return value;
-    }
-  }
-  trap("invalid extension reference transfer");
 }
 
 static void leave_scope(void) {
   goo_reset();
   py_release();
-  while (scope->length) Py_DECREF(scope->temporary[--scope->length]);
-  PyMem_Free(scope->temporary);
-  scope->temporary = NULL;
-  scope->capacity = 0;
+  free_temporaries();
+#ifdef GOO_CONTEXTS
+  active_context = scope->saved_context;
+#endif
   CallScope *outer = scope->outer;
   if (outer) {
     PyMem_Free(scope);
@@ -89,7 +64,12 @@ static PyObject *guard(PyObject *module, PyObject *args, PyCFunction body) {
     }
     gc_suspend();
   }
+#ifdef GOO_CONTEXTS
+  call->saved_context = active_context;
+  active_context = NULL;
+#endif
   call->outer = scope;
+  push_temporaries(&call->temporaries);
   scope = call;
   scope->bindings = state->bindings;
   imports = state->bindings;

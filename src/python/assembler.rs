@@ -6,6 +6,15 @@ use super::{Result, Version};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Byte {
+  BeforeWith,
+  Copy,
+  LoadSpecial,
+  PopExcept,
+  PopJumpIfTrue,
+  PushExcInfo,
+  Reraise,
+  Swap,
+  WithExceptStart,
   MakeFunction,
   NotTaken,
   PopTop,
@@ -46,6 +55,15 @@ impl Byte {
     use Byte::*;
     // Each row lists CPython 3.12, 3.13, and 3.14 in order.
     let ids = match self {
+      BeforeWith => [53, 2, 0],
+      Copy => [120, 61, 59],
+      LoadSpecial => [0, 0, 95],
+      PopExcept => [89, 31, 29],
+      PopJumpIfTrue => [115, 100, 103],
+      PushExcInfo => [35, 33, 32],
+      Reraise => [119, 102, 105],
+      Swap => [99, 115, 117],
+      WithExceptStart => [49, 44, 43],
       MakeFunction => [132, 26, 23],
       NotTaken => [0, 0, 28],
       PopTop => [1, 32, 31],
@@ -92,8 +110,8 @@ impl Byte {
       CallKw if version == Version::Py314 => 3,
       LoadGlobal => 4,
       LoadAttr => 9,
-      JumpBackward | PopJumpIfFalse if version == Version::Py312 => 0,
-      CompareOp | JumpBackward | PopJumpIfFalse | BinarySubscript => 1,
+      JumpBackward | PopJumpIfFalse | PopJumpIfTrue if version == Version::Py312 => 0,
+      CompareOp | JumpBackward | PopJumpIfFalse | PopJumpIfTrue | BinarySubscript => 1,
       BinaryOp if version == Version::Py314 => 5,
       BinaryOp => 1,
       _ => 0,
@@ -102,14 +120,22 @@ impl Byte {
 
   /// Minimum inputs, then number left in their place. Each instruction in
   /// the emitted subset has identical effects on both outgoing edges.
-  fn stack(self, arg: u32) -> (u32, u32) {
+  fn stack(self, arg: u32, version: Version) -> (u32, u32) {
     use Byte::*;
     match self {
       ExtendedArg | KwNames | NotTaken | Resume | JumpBackward | JumpForward => (0, 0),
       PushNull | LoadConst | LoadFastCheck | LoadName => (0, 1),
       LoadGlobal => (0, 1 + (arg & 1)),
       LoadAttr => (1, 1 + (arg & 1)),
-      PopTop | ReturnValue | StoreFast | StoreName | PopJumpIfFalse => (1, 0),
+      PopTop | ReturnValue | StoreFast | StoreName | PopJumpIfFalse | PopJumpIfTrue | PopExcept => {
+        (1, 0)
+      }
+      BeforeWith | LoadSpecial | PushExcInfo => (1, 2),
+      Copy => (arg, arg + 1),
+      Swap => (arg, arg),
+      Reraise => (arg + 1, arg),
+      WithExceptStart if version == Version::Py314 => (5, 6),
+      WithExceptStart => (4, 5),
       UnaryInvert | UnaryNegative | UnaryNot | ToBool | MakeFunction => (1, 1),
       BinaryOp | BinarySubscript | CompareOp | IsOp | ImportName => (2, 1),
       BuildList | BuildTuple => (arg, 1),
@@ -123,6 +149,13 @@ impl Byte {
 
 #[derive(Clone, Copy)]
 pub(super) struct Label(usize);
+
+struct Protected {
+  start: usize,
+  end: usize,
+  handler: Label,
+  depth: u32,
+}
 
 struct Instruction {
   op: Byte,
@@ -145,6 +178,8 @@ pub(super) struct Assembler {
   pub version: Version,
   instructions: Vec<Instruction>,
   labels: Vec<Option<usize>>,
+  handler: Option<(usize, Label, u32)>,
+  protected: Vec<Protected>,
 }
 
 impl Assembler {
@@ -185,14 +220,31 @@ impl Assembler {
       arg: 0,
       target: Some(label),
     });
-    if op == Byte::PopJumpIfFalse && self.version == Version::Py314 {
+    if matches!(op, Byte::PopJumpIfFalse | Byte::PopJumpIfTrue) && self.version == Version::Py314 {
       self.op(Byte::NotTaken, 0);
     }
   }
 
+  // CPython stores disjoint ranges. An inner manager temporarily replaces
+  // the outer handler, including when exiting early or handling an error.
+  pub fn protect(&mut self, target: Option<Label>, depth: u32) {
+    let end = self.instructions.len();
+    if let Some((start, handler, depth)) = self.handler
+      && start < end
+    {
+      self.protected.push(Protected {
+        start,
+        end,
+        handler,
+        depth,
+      });
+    }
+    self.handler = target.map(|label| (end, label, depth));
+  }
+
   // Each new EXTENDED_ARG can stretch other jumps. Starting at the
   // smallest width makes all updates monotonic until the layout is stable.
-  fn resolve(&mut self) -> Result<()> {
+  fn resolve(&mut self) -> Result<Vec<u32>> {
     loop {
       let mut offsets = Vec::with_capacity(self.instructions.len() + 1);
       offsets.push(0u32);
@@ -222,13 +274,18 @@ impl Assembler {
         changed |= inst.width(self.version) != old;
       }
       if !changed {
-        return Ok(());
+        return Ok(offsets);
       }
     }
   }
 
   fn stack_size(&self) -> Result<u32> {
     let mut work = vec![(0, 0u32)];
+    for range in &self.protected {
+      // Every handler receives the previous instruction offset and exception.
+      let pc = self.labels[range.handler.0].ok_or("unresolved exception handler")?;
+      work.push((pc, range.depth + 2));
+    }
     let mut heights = vec![None; self.instructions.len()];
     let mut max = 0;
     while let Some((pc, height)) = work.pop() {
@@ -243,18 +300,29 @@ impl Assembler {
         continue;
       }
       heights[pc] = Some(height);
-      let (take, give) = inst.op.stack(inst.arg);
+      let (take, give) = inst.op.stack(inst.arg, self.version);
       let after = height
         .checked_sub(take)
         .ok_or_else(|| format!("stack underflow at instruction {pc} ({:?})", inst.op))?
         + give;
-      max = max.max(after);
+      max = max.max(height).max(after);
       if let Some(label) = inst.target {
         work.push((self.labels[label.0].unwrap(), after));
       }
       match inst.op {
-        Byte::JumpForward | Byte::JumpBackward => (),
-        Byte::ReturnValue | Byte::RaiseVarargs => {
+        Byte::JumpForward | Byte::JumpBackward | Byte::Reraise => (),
+        Byte::RaiseVarargs => {
+          let first = self.protected.partition_point(|range| range.end <= pc);
+          let depth = self
+            .protected
+            .get(first)
+            .filter(|range| range.start <= pc)
+            .map_or(0, |range| range.depth);
+          if after != depth {
+            return Err(format!("unbalanced stack at instruction {pc}"));
+          }
+        }
+        Byte::ReturnValue => {
           if after != 0 {
             return Err(format!("unbalanced stack at instruction {pc}"));
           }
@@ -262,12 +330,48 @@ impl Assembler {
         _ => work.push((pc + 1, after)),
       }
     }
+    for range in &self.protected {
+      if heights[range.start..range.end]
+        .iter()
+        .flatten()
+        .any(|&h| h < range.depth)
+      {
+        return Err(format!(
+          "invalid exception stack depth at instruction {}",
+          range.start
+        ));
+      }
+    }
     Ok(max)
   }
 
-  pub fn finish(mut self) -> Result<(Vec<u8>, u32)> {
-    self.resolve()?;
+  fn exception_table(&self, offsets: &[u32]) -> Vec<u8> {
+    // Six-bit groups, most significant first. Bit 6 continues a
+    // number and bit 7 marks the start of a new table entry.
+    fn number(out: &mut Vec<u8>, value: u32, mut marker: u8) {
+      let high = (value.max(1).ilog2() / 6) * 6;
+      for shift in (0..=high).rev().step_by(6) {
+        let part = ((value >> shift) & 63) as u8;
+        out.push(marker | part | if shift > 0 { 64 } else { 0 });
+        marker = 0;
+      }
+    }
+    let mut out = vec![];
+    for range in &self.protected {
+      let start = offsets[range.start];
+      number(&mut out, start, 128);
+      number(&mut out, offsets[range.end] - start, 0);
+      number(&mut out, offsets[self.labels[range.handler.0].unwrap()], 0);
+      number(&mut out, (range.depth << 1) | 1, 0);
+    }
+    out
+  }
+
+  pub fn finish(mut self) -> Result<(Vec<u8>, u32, Vec<u8>)> {
+    self.protect(None, 0);
+    let offsets = self.resolve()?;
     let stack_size = self.stack_size()?;
+    let table = self.exception_table(&offsets);
     let mut bytes = Vec::new();
     for inst in self.instructions {
       for prefix in (1..=inst.prefixes()).rev() {
@@ -279,7 +383,7 @@ impl Assembler {
       bytes.extend([inst.op.id(self.version), inst.arg as u8]);
       bytes.resize(bytes.len() + 2 * inst.op.caches(self.version) as usize, 0);
     }
-    Ok((bytes, stack_size))
+    Ok((bytes, stack_size, table))
   }
 }
 
@@ -303,7 +407,8 @@ mod tests {
     a.mark(end);
     a.op(LoadConst, 0);
     a.op(ReturnValue, 0);
-    let (bytes, peak) = a.finish().unwrap();
+    let (bytes, peak, table) = a.finish().unwrap();
+    assert!(table.is_empty());
     assert_eq!(peak, 1);
     assert_eq!(&bytes[..6], &[69, 1, 69, 0, 82, 1]);
     assert_eq!(&bytes[6..12], &[69, 1, 100, 8, 0, 0]);
@@ -318,5 +423,22 @@ mod tests {
     let mut a = Assembler::default();
     a.op(ReturnValue, 0);
     assert!(a.finish().unwrap_err().contains("underflow"));
+  }
+
+  #[test]
+  fn exception_handlers_cannot_restore_more_slots_than_the_body_has() {
+    let mut a = Assembler::default();
+    let handler = a.label();
+    a.protect(Some(handler), 1);
+    a.op(LoadConst, 0);
+    a.protect(None, 0);
+    a.op(ReturnValue, 0);
+    a.mark(handler);
+    a.op(Reraise, 1);
+    assert!(
+      a.finish()
+        .unwrap_err()
+        .contains("invalid exception stack depth")
+    );
   }
 }

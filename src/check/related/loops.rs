@@ -188,6 +188,18 @@ impl Preview<'_, '_, '_> {
         self.add_iteration(iteration, &mut names);
         self.exit_block(body, names.as_ref(), outer, visit)
       }
+      S::With(manager, binding, body) => {
+        if !self.exit_expr(manager, scope, target, visit)? {
+          return Some(false);
+        }
+        let mut names = scope.and_then(|locals| self.nested_scope(locals));
+        if let (Some(name), Some(names)) = (binding, &mut names)
+          && name.value != "_"
+        {
+          names.insert(&name.value, LocalType::owned(Ty::PyObject, false));
+        }
+        self.exit_block(body, names.as_ref(), target, visit)
+      }
       S::Return(None) | S::Continue(_) => Some(true),
     }
   }

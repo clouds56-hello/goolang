@@ -1,0 +1,68 @@
+use python::PyObject;
+use python::builtins as py;
+
+pub fn nested(outer: PyObject, inner: PyObject, call: PyObject) -> PyObject {
+  with outer as left {
+    with inner as right {
+      return call(left, right);
+    }
+    return left;
+  }
+  outer
+}
+
+pub fn control(factory: PyObject) -> i32 {
+  let mut total = 0;
+  'row: for i in range(6) {
+    with factory(i) as value {
+      for j in range(4) {
+        if j == 0 { continue; }
+        with factory(i + 10) {
+          if i == 1 { continue 'row; }
+          if i == 3 { break 'row; }
+          total += i32(value);
+          break;
+        }
+      }
+      total += 100;
+    }
+  }
+  total
+}
+
+pub fn kept(manager: PyObject) -> PyObject {
+  let mut saved = () => manager;
+  with manager as value {
+    saved = () => value;
+  }
+  for i in range(300) { py::list([i]); }
+  saved()
+}
+
+pub fn from_loop(manager: PyObject) -> PyObject {
+  loop {
+    with manager as value { break value; }
+  }
+}
+
+fn inner_call(call: PyObject, depth: i32) -> i32 {
+  let base = [depth, 1];
+  if depth == 0 { return i32(call()); }
+  inner_call(call, depth - 1) + base[0]
+}
+
+pub fn handle(manager: PyObject, call: PyObject, count: i32) -> i32 {
+  let mut result = 0;
+  for i in range(count) {
+    with manager {
+      result += 1;
+      result += inner_call(call, 8);
+    }
+  }
+  result
+}
+
+pub fn checked(manager: PyObject) -> i32 {
+  with manager { assert(false); }
+  42
+}
