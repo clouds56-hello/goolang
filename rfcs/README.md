@@ -174,3 +174,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Implemented |
 | [0154](0154-operator-protocols.md) | Addition, indexing and equality protocols | Implemented |
 | [0155](0155-streaming-training.md) | Streaming training batches | Implemented |
+| [0156](0156-lazy-iteration.md) | Lazy iteration | Proposed |
