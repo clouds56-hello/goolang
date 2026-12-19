@@ -1,0 +1,45 @@
+// Limit the number of tokens in each padded batch. Adding a sequence can
+// increase the padded width of every earlier sequence in that batch.
+struct Batches {
+  lengths: [i32],
+  budget: i32,
+  start: i32,
+}
+
+impl Batches {
+  #[protocol(next)]
+  fn pack(self) -> Option<([i32], Self)> {
+    if self.start == self.lengths.len() { return Option::None; }
+    let mut end = self.start;
+    let mut width = 0;
+    while end < self.lengths.len() {
+      let length = self.lengths[end];
+      assert(length > 0 && length <= self.budget);
+      width = max(width, length);
+      if int(width) * int(end - self.start + 1) > int(self.budget) { break; }
+      end += 1;
+    }
+    Option::Some((self.lengths[self.start..end], Self { start: end, ..self }))
+  }
+}
+
+fn main() {
+  let source = Batches { lengths: [3, 4, 4, 6, 3, 8, 2], budget: 12, start: 0 };
+  for lengths in source {
+    let width = lengths.max().unwrap_or(0);
+    println(lengths, "padded tokens", width * lengths.len());
+  }
+}
+
+#[test]
+fn preserve_order_and_short_last_batch() {
+  let source = Batches { lengths: [3, 4, 4, 6, 3, 8, 2], budget: 12, start: 0 };
+  assert([batch for batch in source] == [[3, 4, 4], [6, 3], [8], [2]]);
+}
+
+#[test]
+fn check_padding_without_i32_overflow() {
+  let limit = 2147483647;
+  let source = Batches { lengths: [limit, 1], budget: limit, start: 0 };
+  assert([batch for batch in source] == [[limit], [1]]);
+}

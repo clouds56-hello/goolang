@@ -29,9 +29,8 @@ called `std` takes precedence in that package.
 
 ## Preparing sequences
 
-[std::iter](../std/src/iter.goo) collects lists eagerly. Use a loop to
-consume one group at a time when storing all the resulting lists would
-cost too much memory.
+These [std::iter](../std/src/iter.goo) functions collect lists eagerly.
+Use [lazy cursors](#lazy-cursors) to consume groups one at a time.
 
 | Operation | Result |
 | --- | --- |
@@ -49,6 +48,38 @@ calling `window_blocks`. Each returned block stores `size` consecutive
 windows in `size + width - 1` items. At end of input, `suffix.windows(width)`
 gives the final partial batch. See the [worked example](../rfcs/0155-streaming-training.md#guide)
 and [streaming training loop](../workloads/byte_lm/src/stream.goo).
+
+## Lazy cursors
+
+`std::iter::unfold(seed, step)` makes an `Iter<S, T>`. The callback reads
+state `S` and returns `Option<(T, S)>`. It runs only when an item is
+requested. Use `filter` to keep matching items, `map` to transform them
+and `take(n)` to stop after at most `n` items. The count must be a
+nonnegative `i32`. A comprehension collects the requested results.
+
+```rust
+use std::iter::{unfold, chunk_iter, window_iter};
+
+fn main() {
+  let numbers = unfold(0, n => Option::Some((n, n + 1)));
+  let squares = numbers.filter(n => n % 2 == 1).map(n => n * n);
+  println([x for x in squares.take(4)]);
+  println([xs for xs in [1, 2, 3].chunk_iter(2)]);
+  println([xs for xs in [1, 2, 3].window_iter(2)]);
+}
+```
+
+```text
+[1, 9, 25, 49]
+[[1, 2], [3]]
+[[1, 2], [2, 3]]
+```
+
+`chunk_iter` and `window_iter` keep the source list and create each group
+on demand. They use the same sizes, order and final-group rules as `chunks`
+and `windows`. For a source larger than memory, let the callback read a
+bounded chunk instead. See the [training workload](../workloads/byte_lm/README.md#stream-a-text-file)
+and [language rules](language.md#lazy-iteration).
 
 ## Statistics
 

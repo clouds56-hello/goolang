@@ -47,20 +47,17 @@ pub(super) fn check(
   let expected = match name {
     "enter" => None,
     "exit" => Some(Ty::Unit),
-    "iter" => {
-      if !matches!(sig.result, Ty::Dict(..) | Ty::Set(..))
-        && sig.result.sequence_element().is_none()
-      {
+    // A cursor's next role can be declared later in the package.
+    "iter" => None,
+    "next" => {
+      if sig.params.len() != 1 || sig.result.step_item(&sig.params[0]).is_none() {
         return Err(
           span
-            .error(format!(
-              "`iter` must return an iterable, found {}",
-              sig.result
-            ))
-            .help("Return a list, range or another built-in iterable."),
+            .error("protocol `next` requires only `self` and a result of `Option<(Item, Self)>`")
+            .help("Return `Option::Some((item, successor))` for each item and `Option::None` at the end."),
         );
       }
-      None
+      return Ok(());
     }
     "len" => Some(Ty::I32),
     "str" => Some(Ty::Str),
@@ -68,7 +65,7 @@ pub(super) fn check(
       return Err(
         span
           .error(format!("unknown protocol `{name}`"))
-          .help("Choose `enter`, `exit`, `iter`, `len`, `str`, `add`, `getitem` or `eq`."),
+          .help("Choose `enter`, `exit`, `iter`, `next`, `len`, `str`, `add`, `getitem` or `eq`."),
       );
     }
   };
@@ -131,7 +128,42 @@ impl<'a> Environment<'a> {
       self.has_addition |= name == "add";
       self.private_equality |= name == "eq" && !methods[member].public;
     }
+    for sig in &self.functions {
+      if let Some(role) = sig.protocol
+        && role.value == "iter"
+        && !matches!(sig.result, Ty::Dict(..) | Ty::Set(..))
+        && sig.result.sequence_element().is_none()
+        && !self.is_cursor(&sig.result)
+      {
+        return Err(
+          role
+            .span
+            .error(format!(
+              "`iter` must return an iterable, found {}",
+              sig.result
+            ))
+            .help("Return a built-in iterable or a type with `#[protocol(next)]`."),
+        );
+      }
+    }
     Ok(())
+  }
+
+  pub(crate) fn is_cursor(&self, ty: &Ty) -> bool {
+    matches!(ty, Ty::Struct(owner, _) | Ty::Enum(owner, _) if self.protocol_method(owner, "next").is_some())
+  }
+
+  // A receiver iter method takes precedence over directly pulling values.
+  // A lexical adapter cannot override an explicit next role.
+  pub(crate) fn direct_cursor(&self, ty: &Ty) -> bool {
+    let (Ty::Struct(owner, _) | Ty::Enum(owner, _)) = ty else {
+      return false;
+    };
+    self.is_cursor(ty)
+      && self.protocol_method(owner, "iter").is_none()
+      && !self.associated[owner.as_str()]
+        .get("iter")
+        .is_some_and(|group| group.receiver)
   }
 
   pub(crate) fn protocol_method(&self, owner: &str, role: &str) -> Option<&'a str> {

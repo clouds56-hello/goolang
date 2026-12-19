@@ -1,3 +1,92 @@
+// One callback computes an item and a successor from the current state.
+// Creating or composing a cursor does not call the callback.
+pub struct Iter<S, T> {
+  state: S,
+  step: (S) => Option<(T, S)>,
+}
+
+pub fn unfold<S, T>(seed: S, step: (S) => Option<(T, S)>) -> Iter<S, T> {
+  Iter { state: seed, step }
+}
+
+impl<S, T> Iter<S, T> {
+  #[protocol(next)]
+  pub fn next(self) -> Option<(T, Self)> {
+    let (item, state) = self.step(self.state)?;
+    Option::Some((item, Self { state, ..self }))
+  }
+
+  pub fn map<U>(self, transform: (T) => U) -> Iter<S, U> {
+    let step = self.step;
+    unfold(self.state, (state) -> Option<(U, S)> {
+      let (item, next) = step(state)?;
+      Option::Some((transform(item), next))
+    })
+  }
+
+  pub fn filter(self, keep: (T) => bool) -> Self {
+    let step = self.step;
+    unfold(self.state, (state) -> Option<(T, S)> {
+      let mut cursor = state;
+      loop {
+        let (item, next) = step(cursor)?;
+        if keep(item) { return Option::Some((item, next)); }
+        cursor = next;
+      }
+    })
+  }
+
+  pub fn take(self, count: i32) -> Iter<(S, i32), T> {
+    assert(count >= 0);
+    let step = self.step;
+    unfold((self.state, count), ((state, left)) -> Option<(T, (S, i32))> {
+      if left == 0 { return Option::None; }
+      let (item, next) = step(state)?;
+      Option::Some((item, (next, left - 1)))
+    })
+  }
+}
+
+pub fn chunk_iter<T>(items: [T], size: i32) -> Iter<i32, [T]> {
+  assert(size > 0);
+  unfold(0, (i) -> Option<([T], i32)> {
+    if i == items.len() { return Option::None; }
+    let end = i + min(size, items.len() - i);
+    Option::Some((items[i..end], end))
+  })
+}
+
+pub fn window_iter<T>(items: [T], size: i32) -> Iter<i32, [T]> {
+  assert(size > 0);
+  unfold(0, (i) -> Option<([T], i32)> {
+    if size > items.len() - i { return Option::None; }
+    Option::Some((items[i..i + size], i + 1))
+  })
+}
+
+#[test]
+fn lazy_groups_match_collected_groups() {
+  let words = ["one", "two", "three", "four", "five"];
+  for size in [1, 2, 3, 5, 6, 2147483647] {
+    assert([g for g in words.chunk_iter(size)] == words.chunks(size));
+    assert([g for g in words.window_iter(size)] == words.windows(size));
+  }
+  let empty: [str] = [];
+  assert([g for g in empty.chunk_iter(1)] == []);
+  assert([g for g in empty.window_iter(1)] == []);
+}
+
+#[test]
+fn stopping_requires_no_extra_step() {
+  let source = unfold(0, (i) -> Option<(i32, i32)> {
+    assert(i < 4);
+    Option::Some((i, i + 1))
+  });
+  assert([n for n in source.take(0)] == []);
+  let odd = source.filter(n => n % 2 == 1).map(n => str(n)).take(2);
+  assert([n for n in odd] == ["1", "3"]);
+}
+
 // Transform each item once and collect its output before advancing.
 pub fn flat_map<T, U>(items: [T], transform: (T) => [U]) -> [U] {
   [value for item in items for value in transform(item)]

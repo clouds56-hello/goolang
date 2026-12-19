@@ -1,6 +1,6 @@
 # RFC 0156 · Lazy iteration
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Loop sources](0131-loop-sources.md), [protocol methods](0151-protocol-methods.md), [streaming training](0155-streaming-training.md)
 
@@ -73,8 +73,11 @@ block also closes the file.
   cannot replace the loop's current cursor. The source binding itself remains
   unchanged. Shared effects such as a file position remain visible on reuse.
   No cloning or rewinding of external state is implied.
-- `std::iter` provides `unfold` to build a cursor from a seed and a Goo
-  callback. Lazy groups and windows can build on the same operation. The
+- `std::iter` provides `unfold` to build an `Iter<S, T>` cursor from a seed
+  and a Goo callback. Its `filter`, `map` and `take` methods defer work to
+  each request. `take(0)` ends without calling the source, and a negative
+  count fails an assertion. `chunk_iter` and `window_iter` yield groups
+  lazily with the size and tail rules of `chunks` and `windows`. The
   existing `chunks`, `windows` and `window_blocks` keep returning eager lists
   or pairs. A comprehension still collects its result.
 
@@ -108,5 +111,14 @@ how to handle the error.
 
 ## Decision and evidence
 
-Proposed to express the streaming workload's explicit state transition as a
-regular Goo loop while preserving the existing single call to `iter`.
+Adopt explicit cursor steps. An ordinary method named `next` can retain
+its own contract. The [loop checks](../tests/conformance/lazy_iteration.rs)
+and [package tests](../tests/cli/protocols.rs) exercise the shared lowering,
+lookup, visibility, order and diagnostic rules. A comparison of 412 existing
+Wasm and CPython example artifacts found no byte changes.
+
+The [token budget example](../examples/token_budget.goo) limits a batch by
+its padded size. The [training loop](../workloads/byte_lm/src/main.goo)
+uses `unfold` and `take` to consume the remaining updates. The
+[streaming test](../tests/streaming.py) matched CPU checkpoint tensors
+on both hosts and verified the read count on an early stop.

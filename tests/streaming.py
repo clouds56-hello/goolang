@@ -92,12 +92,21 @@ def train(text, steps, widths, native=False):
 def check_reader(data, error=None, interrupt=False):
   corpus.write_bytes(data)
   handles = []
+  reads = []
   original = open
 
   def tracked(path, *args, **kwargs):
     file = original(path, *args, **kwargs)
     if path == str(corpus):
       handles.append(file)
+      read = file.read
+
+      def bounded(size):
+        assert size == 1
+        reads.append(size)
+        return read(size)
+
+      file.read = bounded
     return file
 
   output = StringIO()
@@ -117,6 +126,8 @@ def check_reader(data, error=None, interrupt=False):
     else:
       assert error is None
   assert len(handles) == 1 and handles[0].closed
+  if error is None or interrupt:
+    assert len(reads) == 32, "read past the first complete block"
 
 
 def bad_settings(name, value, **settings):

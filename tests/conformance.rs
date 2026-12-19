@@ -914,6 +914,8 @@ mod unzip;
 
 #[path = "conformance/iterable.rs"]
 mod iterable;
+#[path = "conformance/lazy_iteration.rs"]
+mod lazy_iteration;
 
 #[path = "conformance/fn_patterns.rs"]
 mod fn_patterns;
@@ -978,6 +980,8 @@ fn standard_library_rejects_non_positive_widths() {
     ("windows", "-1"),
     ("window_blocks", "0, 1"),
     ("window_blocks", "1, -1"),
+    ("chunk_iter", "-1"),
+    ("window_iter", "0"),
   ] {
     for output in run(&format!(
       "use std::iter::{function}; fn main() {{ let xs: [i32] = []; xs.{function}({size}); }}"

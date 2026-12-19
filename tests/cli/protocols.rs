@@ -55,6 +55,72 @@ fn protocol_visibility_follows_the_written_method_across_packages() {
 }
 
 #[test]
+fn cursor_roles_resolve_across_files_and_respect_method_visibility() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let adapter = r#"
+    pub struct Data { item: i32 }
+    impl Data {
+      #[protocol(iter)]
+      pub fn rows(self) -> state::Cursor<i32> {
+        state::Cursor { item: Option::Some(self.item) }
+      }
+    }
+  "#;
+  let step = r#"
+    impl<T> state::Cursor<T> {
+      #[protocol(next)]
+      pub fn pull(self) -> Option<(T, Self)> {
+        Option::Some((self.item?, Self { item: Option::None }))
+      }
+    }
+  "#;
+  write(root, "model/src/api.goo", adapter);
+  write(
+    root,
+    "model/src/state.goo",
+    "pub struct Cursor<T> { item: Option<T> }",
+  );
+  write(root, "model/src/z.goo", step);
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn main() { println([x for x in Data { item: 9 }]); }
+    use model::api::Data;
+  "#,
+  );
+  both(root, ".", "[9]\n");
+  write(root, "model/src/z.goo", "");
+  write(root, "model/src/a.goo", step);
+  both(root, ".", "[9]\n");
+  for (file, src, method) in [("a", step, "pull"), ("api", adapter, "rows")] {
+    let path = format!("model/src/{file}.goo");
+    write(root, &path, &src.replace("pub fn", "fn"));
+    fails(
+      root,
+      &["check", "."],
+      &format!("method `{method}` is private"),
+    );
+    write(root, &path, src);
+  }
+  write(
+    root,
+    "model/src/a.goo",
+    &step
+      .replace("#[protocol(next)]", "")
+      .replace("pull", "next"),
+  );
+  fails(root, &["check", "."], "`iter` must return an iterable");
+}
+
+#[test]
 fn invalid_protocols_are_diagnosed_on_unused_declarations() {
   let dir = tempdir().unwrap();
   let root = dir.path();
@@ -79,6 +145,26 @@ fn invalid_protocols_are_diagnosed_on_unused_declarations() {
     (
       "#[protocol(iter)] fn each(self) -> Self { self }",
       "must return an iterable",
+    ),
+    (
+      "#[protocol(next)] fn advance(self) -> Option<i32> { Option::None }",
+      "Option<(Item, Self)>",
+    ),
+    (
+      "#[protocol(next)] fn step(self) -> Result<(i32, Self), ()> { Result::Err(()) }",
+      "Option<(Item, Self)>",
+    ),
+    (
+      "#[protocol(next)] fn step(self) -> Option<(Self, i32)> { Option::None }",
+      "Option<(Item, Self)>",
+    ),
+    (
+      "#[protocol(next)] fn step(self, n: i32 = 1) -> Option<(i32, Self)> { Option::None }",
+      "requires only `self`",
+    ),
+    (
+      "#[protocol(next)] fn step(self) -> Option<((), Self)> { Option::None } fn next(self) {}",
+      "conflicts with an existing method",
     ),
     (
       "#[protocol(str)] fn chars(self) -> [str] { [] }",
@@ -114,6 +200,18 @@ fn invalid_protocols_are_diagnosed_on_unused_declarations() {
     );
     fails(root, &["check", "test.goo"], error);
   }
+  write(
+    root,
+    "test.goo",
+    r#"
+      struct Job<T> { item: T }
+      impl<T> Job<T> {
+        #[protocol(next)]
+        fn step(self) -> Option<(T, Job<i32>)> { Option::None }
+      }
+    "#,
+  );
+  fails(root, &["check", "test.goo"], "Option<(Item, Self)>");
   for declaration in ["fn open() {}", "struct Settings {}"] {
     write(
       root,

@@ -321,13 +321,17 @@ impl Preview<'_, '_, '_> {
     if !source.can_supply_iteration() {
       return Self::row_type(source);
     }
-    Self::row_type(self.protocol_result(
-      &iteration.iter,
-      source,
-      iteration.protocol_span(),
-      "iter",
-      scope,
-    )?)
+    let span = iteration.protocol_span();
+    let rows = if self.builder.env.direct_cursor(&source) {
+      source
+    } else {
+      self.protocol_result(&iteration.iter, source, span, "iter", scope)?
+    };
+    if self.builder.env.is_cursor(&rows) {
+      let step = self.protocol_result(&iteration.iter, rows.clone(), span, "next", scope)?;
+      return step.step_item(&rows).cloned();
+    }
+    Self::row_type(rows)
   }
 
   pub(super) fn protocol_result(

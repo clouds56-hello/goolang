@@ -75,6 +75,21 @@ impl Ty {
     Self::Enum("Option".into(), vec![success])
   }
 
+  // A lazy step fixes the state type, including every generic argument.
+  pub(crate) fn step_item(&self, state: &Ty) -> Option<&Ty> {
+    let Outcome {
+      success: Ty::Tuple(pair),
+      error: None,
+    } = self.outcome()?
+    else {
+      return None;
+    };
+    let [item, next] = pair.as_slice() else {
+      return None;
+    };
+    (next == state).then_some(item)
+  }
+
   pub(crate) fn result(success: Ty, error: Ty) -> Self {
     Self::Enum("Result".into(), vec![success, error])
   }

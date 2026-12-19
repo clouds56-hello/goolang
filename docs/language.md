@@ -972,6 +972,28 @@ For a struct, enum or type parameter, the compiler uses the source's static type
 
 Built-in iterables keep their ordinary behavior. The implicit call applies only to `for` statements and comprehensions, and its result must be directly iterable. To use a collection operation on the result, write the call explicitly, as in `day.iter().sum()`. See [RFC 0131](../rfcs/0131-loop-sources.md).
 
+### Lazy iteration
+
+A cursor can supply one item at a time, even when the number of items is
+unknown. Mark a method `#[protocol(next)]` and give it only `self`. Return
+`Option::Some((item, successor))` to yield an item, or `Option::None` to
+finish. The successor must have exactly the same type as the cursor.
+The [token budget example](../examples/token_budget.goo) yields as many
+sequences as will fit in the next padded batch.
+
+Each `for` loop or comprehension evaluates the source once. A receiver
+`iter` method runs first when present. Otherwise a cursor can supply
+items directly, ahead of a lexical `iter` function. If `iter` returns a
+cursor the loop uses its `next` role directly. The loop updates its
+private cursor before running the body. A `continue` asks for another
+item. A `break` or early return makes no further request.
+
+Reusing a value starts from its original state. Shared resources such
+as a file may already have advanced. Use [`with`](#context-managers)
+around the loop to close a reader even on early exit. See
+[RFC 0156](../rfcs/0156-lazy-iteration.md) for a countdown and
+[`std::iter`](standard_library.md#lazy-cursors) for cursors built from callbacks.
+
 ### Tuple rest patterns
 
 Use `..` to skip adjacent fields. Write `..name` to bind those fields as a tuple.
@@ -1504,16 +1526,18 @@ qualified call such as `Reading::label(adjusted)`.
 | --- | --- | --- |
 | `#[protocol(enter)]` | Enter a [`with` block](#context-managers) | The value bound by `as` |
 | `#[protocol(exit)]` | Leave the block | `()` |
-| `#[protocol(iter)]` | Supply a loop or comprehension | A built-in iterable |
+| `#[protocol(iter)]` | Supply a loop or comprehension | A built-in iterable or a cursor |
 | `#[protocol(len)]` | `len(x)` or `x.len()` | `i32` |
 | `#[protocol(str)]` | `str(x)` or `x.str()` | `str` |
+| `#[protocol(next)]` | Advance a [lazy cursor](#lazy-iteration) | `Option<(Item, Self)>` |
 | `#[protocol(add)]` | `x + y` and `x += y` | The sum, assignable to `x` for `+=` |
 | `#[protocol(getitem)]` | `x[key]` | The selected value |
 | `#[protocol(eq)]` | `x == y` and `x != y` | `bool` |
 
 Choose one receiver method per role. The method may use the type
 parameters of the `impl`. For the first five roles, any parameters after
-`self` need defaults or `using`. The compiler checks the signature even when a program never
+`self` need defaults or `using`. The `next` role takes only `self`.
+The compiler checks the signature even when a program never
 calls the method. Regular method visibility and [call priority](#uniform-calls)
 apply. A method named `enter`, `exit` or `iter` already works without an
 attribute. A lexical function with that name can still adapt a type that

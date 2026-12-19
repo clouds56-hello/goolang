@@ -1,19 +1,57 @@
-//! A loop can ask its source for a sequence once. The receiver has
-//! already run, so use its value for both lookup and the first argument.
+//! Evaluate a loop source once. Its iter adapter can supply a sequence or
+//! a cursor. Only an explicit next role allows a user-defined step.
 
 use super::*;
 
 impl Builder<'_, '_> {
-  pub(in crate::check) fn loop_source(&mut self, iteration: &Iteration) -> Result<traversal::Rows> {
+  pub(in crate::check) fn for_source<T>(
+    &mut self,
+    iteration: &Iteration,
+    body: impl FnOnce(&mut Self, traversal::Row) -> Result<T>,
+  ) -> Result<T> {
     let expr = &iteration.iter;
-    let input = self.input(expr, None)?;
-    let input = match input {
+    let input = match self.input(expr, None)? {
       Input::Value(value) if value.ty.can_supply_iteration() => {
-        Input::Value(self.call_iter(iteration, value)?)
+        let source = if self.env.direct_cursor(&value.ty) {
+          value
+        } else {
+          self.call_iter(iteration, value)?
+        };
+        if self.env.is_cursor(&source.ty) {
+          return self.for_cursor(iteration, source, body);
+        }
+        Input::Value(source)
       }
       other => other,
     };
-    self.prepare_rows(input, expr.span)
+    let rows = self.prepare_rows(input, expr.span)?;
+    self.for_rows(rows, body)
+  }
+
+  fn for_cursor<T>(
+    &mut self,
+    iteration: &Iteration,
+    source: Value,
+    body: impl FnOnce(&mut Self, traversal::Row) -> Result<T>,
+  ) -> Result<T> {
+    let name = iteration.protocol_span().at("next".to_owned());
+    let cursor = self.value(source.ty, Op::Copy(source.reg));
+    self.loop_region(|b| {
+      let step = b
+        .protocol_call(&iteration.iter, &cursor, &name, None)?
+        .expect("a cursor declares its next method");
+      let item = step
+        .ty
+        .step_item(&cursor.ty)
+        .expect("validated next result");
+      let done = b.op(Op::Field(step.reg, 0));
+      b.emit(Inst::If(done, vec![Inst::Break], vec![]));
+      let pair = b.op(Op::Field(step.reg, 1));
+      // Install the successor before a guard or continue can skip the body.
+      b.emit(Inst::Set(cursor.reg, Op::Field(pair, 1)));
+      let value = b.value(item.clone(), Op::Field(pair, 0));
+      body(b, traversal::Row::Item(value))
+    })
   }
 
   fn missing_iter(&self, source: &Ty, name: &Ident) -> Diagnostic {
@@ -34,7 +72,7 @@ impl Builder<'_, '_> {
         .help("Define an `iter(self)` method or bring a function named `iter` into scope.")
     };
     self.suggest_protocol_import(error, name, source, |ty| {
-      ty.key_hint().or_else(|| ty.sequence_element()).is_some()
+      self.env.is_cursor(ty) || ty.key_hint().or_else(|| ty.sequence_element()).is_some()
     })
   }
 
@@ -44,11 +82,12 @@ impl Builder<'_, '_> {
     let Some(source) = self.protocol_call(&iteration.iter, &value, &name, None)? else {
       return Err(self.missing_iter(&value.ty, &name));
     };
-    if source
-      .ty
-      .key_hint()
-      .or(source.ty.checked_element(span)?)
-      .is_none()
+    if !self.env.is_cursor(&source.ty)
+      && source
+        .ty
+        .key_hint()
+        .or(source.ty.checked_element(span)?)
+        .is_none()
     {
       return Err(
         span
@@ -57,7 +96,7 @@ impl Builder<'_, '_> {
             source.ty
           ))
           .help(
-            "Return a list, range or another built-in iterable. The loop calls `iter` only once.",
+            "Return a built-in iterable or a type with `#[protocol(next)]`. The loop calls `iter` only once.",
           ),
       );
     }

@@ -107,6 +107,7 @@ such as `#[protocol(enter)]`.
 | [Greenhouse readings](examples/greenhouse.goo) | `goo run examples/greenhouse.goo` | [Declare a lambda result](docs/language.md#declaring-a-lambda-result) to handle a missing reading without stopping the remaining checks |
 | [Label sheets](examples/sheets.goo) | `goo run examples/sheets.goo` | [Unpack function parameters](docs/language.md#parameter-patterns) and calculate a default from the two dimensions of a sheet |
 | [Delivery schedule](examples/shifts.goo) | `goo run examples/shifts.goo` | [Iterate a custom type](docs/language.md#user-defined-loop-sources) to list the hours when each desk accepts deliveries |
+| [Token budget](examples/token_budget.goo) | `goo run examples/token_budget.goo` | [Yield one batch at a time](docs/language.md#lazy-iteration) while limiting the number of padded tokens |
 | [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use nested [context managers](docs/language.md#context-managers) to close every tag even when a loss is missing |
 | [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
