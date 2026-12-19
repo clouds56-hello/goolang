@@ -41,6 +41,8 @@ struct Heap {
   objects: BTreeMap<u32, Block>,
   #[cfg(not(target_arch = "wasm32"))]
   addresses: native::Addresses,
+  #[cfg(not(target_arch = "wasm32"))]
+  foreign: native::Foreign,
   frames: Vec<Vec<u32>>,
   depth: usize,
   bytes: usize,
@@ -93,7 +95,10 @@ impl Heap {
       live
     });
     #[cfg(not(target_arch = "wasm32"))]
-    self.addresses.sweep(&self.objects);
+    {
+      self.addresses.sweep(&self.objects);
+      self.foreign.sweep(&self.objects);
+    }
     self.threshold = MIN_THRESHOLD.max(self.bytes.saturating_mul(2));
     (initial - self.objects.len()) as u32
   }
@@ -230,6 +235,7 @@ mod exports {
       #[cfg(not(target_arch = "wasm32"))]
       {
         h.addresses = native::Addresses::default();
+        h.foreign.sweep(&h.objects);
       }
       h.depth = 0;
       h.host_buffer.fill(0);

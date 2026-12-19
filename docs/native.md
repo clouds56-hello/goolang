@@ -22,7 +22,51 @@ compiler executable path if Clang is outside the search path. Checking
 a package does not invoke the linker.
 
 The default `goo build` and `goo test` targets remain Wasm and CPython.
-Choose `-t python` for [Python imports](python.md).
+
+## Host Python in a native executable
+
+An application or test suite with [Python imports](python.md) opts in to
+CPython. Goo functions, loops and scalar kernels still compile to machine
+code. The program uses the [CPython C API](https://docs.python.org/3/extending/embedding.html)
+to call Python libraries. Python development files for CPython 3.12,
+3.13 or 3.14 must match the runtime installation. Build the
+[training workload](../workloads/byte_lm/README.md) on a host with
+PyTorch installed.
+
+```sh
+goo check workloads/byte_lm -t native
+goo build workloads/byte_lm -t native -o byte_lm
+./byte_lm
+GOO_DEVICE=cuda ./byte_lm
+goo test workloads/byte_lm -t native
+```
+
+At build time `GOO_PYTHON_CONFIG` selects the configuration executable
+that supplies `--includes --embed --ldflags`. The default is
+`python3-config`. Flags must be separable by whitespace. The linker uses
+the reported absolute library directories as runtime search paths.
+Use a trusted installation. At run time `GOO_PYTHON` selects the
+interpreter path used for package discovery. It must match the linked
+CPython version. The `--python-version` option only selects bytecode.
+
+```sh
+GOO_PYTHON_CONFIG=/usr/bin/python3.14-config goo build workloads/byte_lm -t native -o byte_lm
+GOO_PYTHON="$PWD/.venv/bin/python" ./byte_lm
+```
+
+Checking does not load Python or require headers. A native application
+loads imports at startup and keeps the generated artifact directory
+off the default search path. Missing packages and uncaught exceptions
+print Python diagnostics and fail the process. Libraries using the C
+interface below cannot import Python. Choose `-t python` to make a
+Python library with Python imports.
+
+Native Goo collections and buffers are copied into Python values.
+Keep a Python list, NumPy array or PyTorch tensor as a `PyObject` to
+preserve identity and mutations across calls. The collector keeps
+those Python references alive and releases them on the interpreter
+thread. Passing a `PyObject` inside a Goo list copies the list while
+preserving the referenced object.
 
 ## Call a shared library
 
@@ -62,7 +106,7 @@ The ABI is experimental.
 | `i32` | `int32_t` |
 | `bool` | `bool` from `<stdbool.h>` |
 | `float` | `double` |
-| `NoneType` | `uint32_t` with value zero |
+| `None` | `uint32_t` with value zero |
 | `()` | `void` result or a zero word in a parameter slot |
 | Other managed values | `uint32_t` handle |
 

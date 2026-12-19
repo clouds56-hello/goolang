@@ -3619,12 +3619,31 @@ fn byte_lm_training() {
     last.parse::<f64>().unwrap() < first.parse::<f64>().unwrap(),
     "{report}"
   );
-  let status = Command::new(python::interpreter())
+  let mut reference = Command::new(python::interpreter());
+  reference
     .args(["-P", "tests/byte_lm.py"])
     .arg(path)
-    .arg(device)
-    .arg(checkpoint)
-    .status()
-    .unwrap();
+    .arg(&device)
+    .arg(checkpoint);
+  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  if std::env::var_os("GOO_TEST_NATIVE").is_some() {
+    let executable = goolang::native::compile(&program).unwrap();
+    let native_checkpoint = temp.path().join("native.pt");
+    let native = Command::new(&executable)
+      .env("GOO_CORPUS", &input)
+      .env("GOO_CHECKPOINT", &native_checkpoint)
+      .env("GOO_STEPS", "16")
+      .env("GOO_DEVICE", &device)
+      .output()
+      .unwrap();
+    assert!(
+      native.status.success(),
+      "{}",
+      String::from_utf8_lossy(&native.stderr)
+    );
+    assert_eq!(native.stdout, run.stdout);
+    reference.arg(native_checkpoint);
+  }
+  let status = reference.status().unwrap();
   assert!(status.success());
 }

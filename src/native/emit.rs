@@ -59,7 +59,7 @@ impl Body {
     count * 2
   }
 
-  fn block(&mut self, mut code: &[Inst]) {
+  fn block(&mut self, mut code: &[Inst], python: &mut python::Conversions) {
     self.depth += 1;
     while let Some((inst, rest)) = code.split_first() {
       if code.len() >= 16 {
@@ -71,6 +71,9 @@ impl Body {
       }
       code = rest;
       match inst {
+        Inst::Set(dest, Op::Python(op)) => {
+          self.line(format_args!("r[{dest}] = {};", python.expression(op)));
+        }
         Inst::Set(dest, op) => {
           let value = match self.frame {
             Frame::Numeric { .. } => numeric::expression(op).expect("validated scalar operation"),
@@ -80,10 +83,10 @@ impl Body {
         }
         Inst::If(test, yes, no) => {
           self.line(format_args!("if (r[{test}]) {{"));
-          self.block(yes);
+          self.block(yes, python);
           if !no.is_empty() {
             self.line("} else {");
-            self.block(no);
+            self.block(no, python);
           }
           self.line("}");
         }
@@ -92,7 +95,7 @@ impl Body {
           self.next += 1;
           self.loops.push(id);
           self.line(format_args!("again{id}: {{"));
-          self.block(body);
+          self.block(body, python);
           self.line(format_args!("}} goto again{id};"));
           self.line(format_args!("end{id}: ;"));
           self.loops.pop();
@@ -168,7 +171,7 @@ fn needs_roots(code: &[Inst]) -> bool {
   })
 }
 
-fn function(out: &mut String, id: usize, f: &Function) {
+fn function(out: &mut String, id: usize, f: &Function, python: &mut python::Conversions) {
   let mut body = Body {
     frame: if numeric::eligible(f) {
       Frame::Numeric {
@@ -211,7 +214,7 @@ fn function(out: &mut String, id: usize, f: &Function) {
       }
     }
   }
-  body.block(&f.body);
+  body.block(&f.body, python);
   out.push_str(&body.lines);
   out.push_str("  trap(\"missing return\");\n}\n");
 }
@@ -282,6 +285,14 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
 
 pub(super) fn source(program: &Program, tests: bool) -> String {
   let mut out = String::from(include_str!("runtime.c"));
+  let mut conversions = python::Conversions::default();
+  let (start, finish) = if let Some(modules) = &program.python_imports {
+    python::imports(&mut out, modules);
+    ("py_start(argc, argv); py_imports();", "py_done()")
+  } else {
+    ("", "0")
+  };
+  let definition_start = out.len();
   for id in 0..program.functions.len() {
     writeln!(out, "static W f{id}(W, const W *);").unwrap();
   }
@@ -293,7 +304,7 @@ pub(super) fn source(program: &Program, tests: bool) -> String {
   }
   out.push_str("    default: trap(\"invalid closure\");\n  }\n}\n");
   for (id, f) in program.functions.iter().enumerate() {
-    function(&mut out, id, f);
+    function(&mut out, id, f, &mut conversions);
     if program.entry.is_none() && f.public && !tests {
       let args = if f.params.is_empty() { "NULL" } else { "args" };
       export(
@@ -309,6 +320,7 @@ pub(super) fn source(program: &Program, tests: bool) -> String {
     out.push_str(
       "int main(int argc, char **argv) {\n  require(argc == 2, \"missing test name\");\n",
     );
+    writeln!(out, "  {start}").unwrap();
     for (id, f) in program
       .functions
       .iter()
@@ -317,14 +329,18 @@ pub(super) fn source(program: &Program, tests: bool) -> String {
     {
       writeln!(
         out,
-        "  if (!strcmp(argv[1], {})) {{ f{id}(0, NULL); return 0; }}",
+        "  if (!strcmp(argv[1], {})) {{ f{id}(0, NULL); return {finish}; }}",
         escape(f.name.as_bytes())
       )
       .unwrap();
     }
     out.push_str("  trap(\"unknown test\");\n}\n");
   } else if let Some(id) = program.entry {
-    writeln!(out, "int main(void) {{ f{id}(0, NULL); return 0; }}").unwrap();
+    writeln!(
+      out,
+      "int main(int argc, char **argv) {{ {start} f{id}(0, NULL); return {finish}; }}"
+    )
+    .unwrap();
   } else {
     for (name, value) in &program.constants {
       export(
@@ -336,5 +352,6 @@ pub(super) fn source(program: &Program, tests: bool) -> String {
       );
     }
   }
+  out.insert_str(definition_start, &conversions.definitions);
   out
 }

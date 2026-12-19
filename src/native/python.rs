@@ -1,0 +1,174 @@
+//! Generate CPython C API calls only for programs with explicit imports.
+//! Each checked argument type has one converter, shared across call sites.
+use super::*;
+use crate::ir::PythonOp;
+use goo_runtime::Kind;
+use ops::escape;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) fn configure(command: &mut Command) -> Result<(), String> {
+  let config = env::var_os("GOO_PYTHON_CONFIG").unwrap_or_else(|| "python3-config".into());
+  let result = Command::new(&config)
+    .args(["--includes", "--embed", "--ldflags"])
+    .output()
+    .map_err(|e| format!("cannot launch {config:?} for native Python hosting: {e}. Install CPython development files or set GOO_PYTHON_CONFIG."))?;
+  if !result.status.success() {
+    return Err(format!(
+      "{config:?} failed to configure CPython embedding ({}): {}",
+      result.status,
+      String::from_utf8_lossy(&result.stderr)
+    ));
+  }
+  command.arg("-DGOO_WITH_PYTHON");
+  let flags = std::str::from_utf8(&result.stdout)
+    .map_err(|_| format!("{config:?} produced a non-UTF-8 flag"))?;
+  for flag in flags.split_ascii_whitespace() {
+    command.arg(flag);
+    if let Some(dir) = flag.strip_prefix("-L")
+      && std::path::Path::new(dir).is_absolute()
+    {
+      command.args(["-Xlinker", "-rpath", "-Xlinker", dir]);
+    }
+  }
+  Ok(())
+}
+
+pub(super) fn imports(out: &mut String, paths: &BTreeSet<String>) {
+  out.push_str(include_str!("python.c"));
+  out.push_str("static void py_imports(void) {\n");
+  for path in paths {
+    let full = escape(path.as_bytes());
+    if let Some((module, member)) = path.rsplit_once('.') {
+      writeln!(
+        out,
+        "  py_bind({full}, {}, {});",
+        escape(module.as_bytes()),
+        escape(member.as_bytes())
+      )
+      .unwrap();
+    } else {
+      writeln!(out, "  py_bind({full}, {full}, NULL);").unwrap();
+    }
+  }
+  out.push_str("}\n");
+}
+
+#[derive(Default)]
+pub(super) struct Conversions {
+  ids: BTreeMap<Ty, usize>,
+  pub definitions: String,
+}
+
+impl Conversions {
+  /// Children precede their parent. Goo nominal types cannot appear in
+  /// arguments, so these fully specialized definitions are acyclic.
+  fn converter(&mut self, ty: &Ty) -> String {
+    if let Some(id) = self.ids.get(ty) {
+      return format!("to_py_{id}");
+    }
+    let children = ty.parts().map(|t| self.converter(t)).collect::<Vec<_>>();
+    let body = match ty {
+      Ty::PyObject => "return Py_NewRef(py_get(value));".into(),
+      Ty::NoneType | Ty::Unit => "return Py_NewRef(Py_None);".into(),
+      Ty::I32 => "return checked(PyLong_FromLong((int32_t)value));".into(),
+      Ty::Bool => "return checked(PyBool_FromLong(value));".into(),
+      Ty::Float => "return checked(PyFloat_FromDouble(unbox_float(value)));".into(),
+      Ty::Complex => "return py_complex(value);".into(),
+      Ty::Int => "return py_integer(value);".into(),
+      Ty::Range => "return py_range(value);".into(),
+      Ty::Str => "return py_text(value);".into(),
+      Ty::Bytes => "return py_buffer(value, true);".into(),
+      Ty::ByteArray => "return py_buffer(value, false);".into(),
+      Ty::MemoryView => "return py_view(value);".into(),
+      Ty::List(_) => format!("return py_list(value, {});", children[0]),
+      Ty::Dict(..) => format!("return py_dict(value, {}, {});", children[0], children[1]),
+      Ty::Set(_, frozen) => format!("return py_set(value, {}, {frozen});", children[0]),
+      Ty::Tuple(_) => {
+        let mut body = format!(
+          "PyObject *tuple = checked(PyTuple_New({}));\n",
+          children.len()
+        );
+        for (i, convert) in children.iter().enumerate() {
+          writeln!(
+            body,
+            "  PyTuple_SET_ITEM(tuple, {i}, {convert}(data(value)[{i}]));"
+          )
+          .unwrap();
+        }
+        body.push_str("  return tuple;");
+        body
+      }
+      // A diverging argument never reaches this expression.
+      Ty::Never => "trap(\"unreachable Python argument\");".into(),
+      _ => unreachable!("the checker rejects this Python argument type"),
+    };
+    let id = self.ids.len();
+    self.ids.insert(ty.clone(), id);
+    let name = format!("to_py_{id}");
+    writeln!(
+      self.definitions,
+      "static PyObject *{name}(W value) {{\n  {body}\n}}"
+    )
+    .unwrap();
+    name
+  }
+
+  pub fn expression(&mut self, op: &PythonOp) -> String {
+    match op {
+      PythonOp::Imported(path) => format!("py_imported({})", escape(path.as_bytes())),
+      PythonOp::Attribute(base, name) => format!(
+        "py_hold(PyObject_GetAttrString(py_get(r[{base}]), {}))",
+        escape(name.as_bytes())
+      ),
+      PythonOp::Index(base, key) => format!(
+        "py_item(r[{base}], {}(r[{}]))",
+        self.converter(&key.ty),
+        key.reg
+      ),
+      PythonOp::Repr(r) => format!("from_py_text(PyObject_Repr(py_get(r[{r}])))"),
+      PythonOp::Convert(kind, reg) => {
+        let f = match kind {
+          Kind::I32 => "from_py_i32",
+          Kind::Int => "from_py_int",
+          Kind::Float => "from_py_float",
+          Kind::Complex => "from_py_complex",
+          Kind::Bool => "from_py_bool",
+          Kind::Bytes => "from_py_bytes",
+          Kind::Str => return format!("from_py_text(PyObject_Str(py_get(r[{reg}])))"),
+          _ => unreachable!("the checker restricts explicit Python conversions"),
+        };
+        format!("{f}(py_get(r[{reg}]))")
+      }
+      PythonOp::Call {
+        function,
+        args,
+        keywords,
+      } => {
+        if args.is_empty() {
+          return format!("py_hold(PyObject_CallNoArgs(py_get(r[{function}])))");
+        }
+        let positional = args.len() - keywords.len();
+        let mut call = format!(
+          "py_call(r[{function}], {positional}, {}, (const GooArg[]){{",
+          args.len()
+        );
+        for (i, arg) in args.iter().enumerate() {
+          let name = if i < positional {
+            "NULL".into()
+          } else {
+            escape(keywords[i - positional].as_bytes())
+          };
+          write!(
+            call,
+            "{{r[{}], {}, {name}}},",
+            arg.reg,
+            self.converter(&arg.ty)
+          )
+          .unwrap();
+        }
+        call.push_str("})");
+        call
+      }
+    }
+  }
+}

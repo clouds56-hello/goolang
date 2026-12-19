@@ -4,7 +4,7 @@ The Cargo package `goolang` supplies the `goo` binary and a Rust library. The co
 
 ## Build and verify
 
-Build from the repository root with a current stable Rust toolchain, Cargo, rustfmt and Clippy. To run the complete tests install Bun, Node.js with WASI Preview 1 support, and one of CPython 3.12, 3.13 or 3.14. On little-endian Linux the native integration tests also require Clang, a linker and `nm`. The test harness detects the selected test runtime's version. Production builds select an explicit bytecode format.
+Build from the repository root with a current stable Rust toolchain, Cargo, rustfmt and Clippy. To run the complete tests install Bun, Node.js with WASI Preview 1 support, and one of CPython 3.12, 3.13 or 3.14. On little-endian Linux the native integration tests also require Clang, a linker, `nm` and matching CPython development files. The test harness detects the selected test runtime's version. Production builds select an explicit bytecode format.
 
 ```sh
 rustup target add wasm32-unknown-unknown

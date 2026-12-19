@@ -2,6 +2,7 @@
 mod emit;
 mod numeric;
 mod ops;
+mod python;
 
 use crate::{
   ir::{Function, Inst, Op, Program, Reg},
@@ -14,13 +15,18 @@ static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime/native
 #[cfg(not(all(target_os = "linux", target_endian = "little")))]
 static RUNTIME: &[u8] = &[];
 
-pub fn check_target(program: &Program) -> Result<(), String> {
+pub fn check_host() -> Result<(), String> {
   if !cfg!(all(target_os = "linux", target_endian = "little")) {
     return Err("the native target currently requires a little-endian Linux host".into());
   }
-  if program.python_imports.is_some() {
+  Ok(())
+}
+
+pub fn check_target(program: &Program) -> Result<(), String> {
+  check_host()?;
+  if program.python_imports.is_some() && program.entry.is_none() {
     return Err(
-      "native Python hosting is unavailable. Use --target python for this package.".into(),
+      "a native C library cannot import Python. Use --target python for a Python library or supply a main function.".into(),
     );
   }
   Ok(())
@@ -42,7 +48,11 @@ pub fn compile_tests(suite: &crate::TestSuite) -> Result<tempfile::TempPath, Str
 }
 
 fn link(program: &Program, tests: bool) -> Result<tempfile::TempPath, String> {
-  check_target(program)?;
+  if tests {
+    check_host()?;
+  } else {
+    check_target(program)?;
+  }
   let work = tempfile::tempdir().map_err(|e| e.to_string())?;
   let dir = work.path();
   let unit = emit::source(program, tests);
@@ -75,8 +85,11 @@ fn link(program: &Program, tests: bool) -> Result<tempfile::TempPath, String> {
   let artifact = tempfile::NamedTempFile::new()
     .map_err(|e| e.to_string())?
     .into_temp_path();
-  let output = command.arg(dir.join("module.c"))
-    .arg(dir.join("runtime.a"))
+  command.arg(dir.join("module.c")).arg(dir.join("runtime.a"));
+  if program.python_imports.is_some() {
+    python::configure(&mut command)?;
+  }
+  let output = command
     .args(["-Wl,--gc-sections", "-Wl,-s", "-lm", "-lpthread", "-ldl", "-o"])
     .arg(&artifact)
     .output()

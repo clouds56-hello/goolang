@@ -182,7 +182,7 @@ impl Builder {
         self.attr(name);
       }
       PythonOp::Index(base, key) => {
-        self.pair(*base, *key);
+        self.pair(*base, key.reg);
         self.asm.op(BinarySubscript, 0);
       }
       PythonOp::Call {
@@ -191,8 +191,8 @@ impl Builder {
         keywords,
       } => {
         self.callable(|b| b.load(*function));
-        for &arg in args {
-          self.load(arg);
+        for arg in args {
+          self.load(arg.reg);
         }
         if keywords.is_empty() {
           self.asm.op(Call, args.len() as u32);

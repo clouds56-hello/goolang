@@ -1,0 +1,40 @@
+use python::native_python as host;
+use python::builtins as py;
+use python::PyObject;
+
+fn identity(x: PyObject) -> PyObject { x }
+
+fn main() {
+  let keep = host::Token();
+  let result = keep.apply(
+    keep.record("first"),
+    y: keep.record("second"),
+    x: keep.record("third"),
+  );
+  let saved = result.record;
+  saved("saved");
+  let nested = {"left": [keep, identity(result)]};
+  for i in range(2000) {
+    host::Token();
+  }
+  let raw: bytes = b"abc";
+  let arr: bytearray = b"abc";
+  let buffers = (raw, arr, raw.memoryview()[1..], arr.memoryview()[1..]);
+  let sets = (set([1, 2]), frozenset([3, 4]));
+  let scalar = (None, true, -2, 1.25, complex(3, 2), "茶\x00🫖");
+  let same = host::verify(keep, nested, buffers, sets, range(7, -1, -2), scalar);
+  assert(int(py::id(same)) == int(py::id(keep)));
+  let big = int("-9876543210987654321098765432109876543210");
+  for n in [big, int(-128), int(0), int(255), -big] {
+    assert(int(host::echo(n)) == n);
+  }
+  assert(i32(host::echo(int("4294967297"))) == 1);
+  assert(float(host::echo("3.5")) == 3.5);
+  assert(complex(host::echo("2-4j")) == complex(2, -4));
+  assert(bool(host::echo("yes")));
+  assert(!bool(host::echo(None)));
+  let original = [4, 5];
+  let changed = host::change(original);
+  assert(i32(changed[-1]) == 7 && original.len() == 2);
+  println([host::echo("ok")], host::echo("茶"));
+}

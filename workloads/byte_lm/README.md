@@ -17,6 +17,18 @@ goo test workloads/byte_lm -t python
 GOO_DEVICE=cuda goo run workloads/byte_lm -t python
 ```
 
+On Linux with Clang and matching CPython development files, use
+[native Python hosting](../../docs/native.md#host-python-in-a-native-executable)
+to compile the Goo training loop ahead of time. PyTorch still performs
+the tensor operations and owns the model parameters.
+
+```sh
+goo build workloads/byte_lm -t native -o byte_lm
+./byte_lm
+GOO_DEVICE=cuda ./byte_lm
+goo test workloads/byte_lm -t native
+```
+
 The program reports training loss every 16 steps. It compares the same
 batch before and after training. This is a check that learning takes
 place. The probe comes from the training distribution and gives no
@@ -59,6 +71,10 @@ steps. It checks logits, losses, gradients and parameters.
 cargo test --locked --test python byte_lm_training -- --ignored --nocapture
 GOO_DEVICE=cuda cargo test --locked --test python byte_lm_training -- --ignored --nocapture
 ```
+
+Set `GOO_TEST_NATIVE=1` on Linux to repeat the same training run as a
+native executable. The test compares its loss report and every saved
+checkpoint tensor to the bytecode run on the selected device.
 
 To run just the reference comparison on a compatible host, use the
 matching interpreter for the bytecode version.

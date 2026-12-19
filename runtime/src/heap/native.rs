@@ -10,6 +10,56 @@ use std::ops::Range;
 const START: u32 = 1 << 24;
 const END: u32 = !3;
 
+// An opaque pointer is owned by the embedding code. Scan just the Goo
+// handle. Finalizers can reenter a language runtime, so return dead
+// references to C only after the collector has released its borrow.
+#[derive(Default)]
+pub(super) struct Foreign {
+  live: BTreeMap<u32, usize>,
+  released: Vec<usize>,
+  threshold: usize,
+}
+
+impl Foreign {
+  pub(super) fn sweep(&mut self, objects: &BTreeMap<u32, Block>) {
+    self.live.retain(|handle, value| {
+      let keep = objects.contains_key(handle);
+      if !keep {
+        self.released.push(*value);
+      }
+      keep
+    });
+    // A four-byte Goo handle can refer to a large tensor or autograd
+    // graph. Collect on foreign reference pressure as well as Goo bytes.
+    self.threshold = self.live.len().saturating_mul(2).max(64);
+  }
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_foreign(value: usize) -> u32 {
+  HEAP.with_borrow_mut(|heap| {
+    if heap.foreign.live.len() >= heap.foreign.threshold.max(64) {
+      heap.collect();
+    }
+    let handle = heap.insert(vec![0], false, 0);
+    heap.foreign.live.insert(handle, value);
+    handle
+  })
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_foreign_value(handle: u32) -> usize {
+  HEAP.with_borrow(|heap| heap.foreign.live.get(&handle).copied().unwrap_or(0))
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_take_released() -> usize {
+  HEAP.with_borrow_mut(|heap| heap.foreign.released.pop().unwrap_or(0))
+}
+
 pub(super) struct Addresses {
   free: Vec<Range<u32>>,
 }
@@ -115,6 +165,34 @@ pub extern "C" fn goo_size(handle: u32) -> u32 {
 mod tests {
   use super::*;
   use crate::heap::exports::*;
+
+  #[test]
+  fn foreign_references_follow_roots_and_release_exactly_once() {
+    goo_reset();
+    let keep = gc_pin(gc_foreign(123));
+    let dead = gc_foreign(456);
+    assert_eq!(goo_collect(), 1);
+    assert_eq!(gc_foreign_value(keep), 123);
+    assert_eq!(gc_foreign_value(dead), 0);
+    assert_eq!(gc_take_released(), 456);
+    assert_eq!(gc_take_released(), 0);
+    let reused = gc_pin(gc_foreign(789));
+    assert_eq!(dead, reused);
+    for i in 0..128 {
+      gc_foreign(i + 1000);
+    }
+    assert!(goo_live() < 128);
+    assert_eq!(gc_foreign_value(reused), 789);
+    goo_reset();
+    let mut freed = std::iter::from_fn(|| std::num::NonZeroUsize::new(gc_take_released()))
+      .map(|v| v.get())
+      .collect::<Vec<_>>();
+    freed.sort_unstable();
+    assert_eq!(
+      freed,
+      [123, 789].into_iter().chain(1000..1128).collect::<Vec<_>>()
+    );
+  }
 
   #[test]
   fn reads_a_four_byte_window_at_every_alignment() {

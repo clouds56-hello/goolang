@@ -19,7 +19,7 @@ def reference(model, x):
   return model["head"](model["norm"](state))
 
 
-def check(path, device="cpu", checkpoint=None):
+def check(path, device="cpu", checkpoint=None, native_checkpoint=None):
   spec = importlib.util.spec_from_file_location("byte_lm", path)
   api = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(api)
@@ -66,6 +66,11 @@ def check(path, device="cpu", checkpoint=None):
     state = torch.load(checkpoint, map_location=device, weights_only=True)
     model.load_state_dict(state, strict=True)
     assert torch.isfinite(api.logits(model, x)).all()
+    if native_checkpoint is not None:
+      native = torch.load(native_checkpoint, map_location=device, weights_only=True)
+      torch.testing.assert_close(native, state)
+      difference = max((native[name] - value).abs().max().item() for name, value in state.items())
+      print(device, "matched", len(state), "checkpoint tensors, max difference", difference)
   print(device, "matched logits, loss, gradients and weights for three steps", losses)
 
 

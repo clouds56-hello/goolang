@@ -1,6 +1,6 @@
 # RFC 0143 · Opting in to Python from a native application
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Calling Python](0141-python-imports.md), [Native compilation](0142-native-aot.md)
 
@@ -102,3 +102,11 @@ explicit shape, dtype, stream and lifetime rules.
 
 The design discussion identified migration and model training as the
 first clients of native Python hosting. Keep a single shared typed IR.
+
+The [native emitter](../src/native/python.rs) uses checked argument
+types and [CPython calls](../src/native/python.c). The
+[embedding tests](../tests/native_python.rs) cover the guide, object
+identity, GC, snapshots, failures, Python-free programs and test binaries.
+The [training comparison](../tests/byte_lm.py) verified all 18 checkpoint
+tensors for native and bytecode runs on CPU and CUDA. See the
+[native guide](../docs/native.md) for setup and deployment constraints.

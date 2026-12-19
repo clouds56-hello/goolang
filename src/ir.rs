@@ -26,14 +26,21 @@ pub struct Program {
 }
 
 #[derive(Debug, serde::Serialize)]
+pub struct PythonArg {
+  pub reg: Reg,
+  /// The native host needs the source type to construct a Python value.
+  pub ty: Ty,
+}
+
+#[derive(Debug, serde::Serialize)]
 pub enum PythonOp {
   Imported(String),
   Attribute(Reg, String),
-  Index(Reg, Reg),
+  Index(Reg, PythonArg),
   /// Keyword names correspond to the final arguments, in written order.
   Call {
     function: Reg,
-    args: Vec<Reg>,
+    args: Vec<PythonArg>,
     keywords: Vec<String>,
   },
   Convert(goo_runtime::Kind, Reg),

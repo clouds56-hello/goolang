@@ -343,7 +343,10 @@ fn test(
   let suite = package
     .test_suite(filter.as_deref().unwrap_or_default())
     .map_err(|e| package.render(&e))?;
-  target.check(&suite.program)?;
+  match target {
+    BuildTarget::Native => native::check_host()?,
+    _ => target.check(&suite.program)?,
+  }
   let count = suite.names().count();
   if count == 0
     && let Some(filter) = filter

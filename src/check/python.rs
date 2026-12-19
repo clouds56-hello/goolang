@@ -2,6 +2,7 @@
 //! still go through ordinary Goo checking, including the keyword values.
 
 use super::*;
+use crate::ir::PythonArg;
 use goo_runtime::Kind;
 
 fn argument(ty: &Ty, span: Span) -> Result<()> {
@@ -31,10 +32,13 @@ impl Builder<'_, '_> {
     )
   }
 
-  pub(super) fn python_argument(&mut self, expr: &Expr) -> Result<Reg> {
+  pub(super) fn python_argument(&mut self, expr: &Expr) -> Result<PythonArg> {
     let value = self.expr(expr, None)?;
     argument(&value.ty, expr.span)?;
-    Ok(value.reg)
+    Ok(PythonArg {
+      reg: value.reg,
+      ty: value.ty,
+    })
   }
 
   pub(super) fn python_method(&mut self, base: &Value, call: &calls::Call<'_>) -> Result<Value> {
@@ -66,7 +70,10 @@ impl Builder<'_, '_> {
     let mut args = Vec::new();
     if let Some(value) = first {
       argument(&value.ty, span)?;
-      args.push(value.reg);
+      args.push(PythonArg {
+        reg: value.reg,
+        ty: value.ty,
+      });
     }
     for expr in positional {
       args.push(self.python_argument(expr)?);

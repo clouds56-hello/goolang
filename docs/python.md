@@ -2,8 +2,9 @@
 
 Goo can be the caller or the library. Keep a Python workspace, its
 environment and its packages while moving code into Goo one module at a
-time. The compiler reads Goo sources and writes bytecode directly. Package
-imports run when CPython loads the result.
+time. The compiler can write bytecode directly or compile a
+[native executable that hosts CPython](native.md#host-python-in-a-native-executable).
+Package imports run when the result loads.
 
 ## Call a Python library
 
@@ -36,6 +37,7 @@ goo check counts.goo -t python
 goo run counts.goo -t python
 goo build counts.goo -t python -o counts.pyc
 python3 counts.pyc
+goo run counts.goo -t native
 ```
 
 The default bytecode version is 3.14. Match the interpreter with
@@ -47,7 +49,8 @@ been installed, put its source directory on `PYTHONPATH`.
 GOO_PYTHON=.venv/bin/python PYTHONPATH=src goo run app.goo -t python
 ```
 
-A program with Python imports runs with `-P` under `goo run` and `goo test`.
+On the bytecode target a program with Python imports runs with `-P`
+under `goo run` and `goo test`.
 The generated file's temporary directory stays off the default search
 path. Installed packages and the interpreter's configured paths are
 available. Only load modules you trust. Portable programs keep `-I -S`.
@@ -81,10 +84,13 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
   Python's length operation use `use python::builtins as py;` and
   `int(py::len(obj))`.
 - Calls evaluate the callable first, then positional arguments, then
-  keyword values in written order. Goo passes primitives, native
+  keyword values in written order. The bytecode target passes primitives,
   containers, tuples and Python objects directly. Foreign code must
   preserve the declared types of mutable Goo collections. Keep a mutable
   Python collection as a `PyObject` when its element types can change.
+  The native executable passes Goo containers as snapshots. On both
+  targets, a `PyObject` retains identity. Use `py::list([1, 2])` with
+  `use python::builtins as py;` to share a mutable Python list.
   Goo closures and records require an explicit adapter.
 - A Python exception reaches the calling Python frame unchanged. Missing
   packages fail at load time. A misspelled attribute or incorrect argument

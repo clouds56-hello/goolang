@@ -1,6 +1,10 @@
 // Helpers for the Clang backend. Managed references are logical byte
 // addresses. Never cast them to machine pointers. The Rust collector owns
 // each block, and each caller keeps its operands rooted across allocation.
+#ifdef GOO_WITH_PYTHON
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#endif
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,9 +24,18 @@ extern W *goo_data(W);
 extern W goo_size(W);
 extern void goo_release(W);
 extern W goo_collect(void);
+extern void goo_reset(void);
+
+#ifdef GOO_WITH_PYTHON
+static int py_done(void);
+_Noreturn static void py_error(void);
+#endif
 
 _Noreturn static void trap(const char *reason) {
   fprintf(stderr, "Goo runtime error: %s\n", reason);
+#ifdef GOO_WITH_PYTHON
+  py_done();
+#endif
   exit(1);
 }
 
@@ -300,5 +313,13 @@ static W decimal(W value) {
 
 static void write_text(W ref) {
   W *text = data(ref);
+#ifdef GOO_WITH_PYTHON
+  PyObject *value = PyUnicode_DecodeUTF8((char *)(text + 1), text[0], "strict");
+  if (!value) py_error();
+  int status = PyFile_WriteObject(value, PySys_GetObject("stdout"), Py_PRINT_RAW);
+  Py_DECREF(value);
+  if (status < 0) py_error();
+#else
   require(fwrite(text + 1, 1, text[0], stdout) == text[0], "output failed");
+#endif
 }

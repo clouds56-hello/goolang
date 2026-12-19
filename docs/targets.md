@@ -45,7 +45,7 @@ The [JavaScript sample](../examples/numbers/host.mjs) also runs in Node.js. It r
 
 ## CPython bytecode
 
-Packages with [explicit Python imports](python.md) require `-t python`. Checking a package never loads imported modules. Use `goo check -t wasm` to check portability.
+Use `-t python` for packages with [explicit Python imports](python.md) or select [native Python hosting](native.md#host-python-in-a-native-executable) for applications and tests. Checking a package never loads imported modules. Use `goo check -t wasm` to check portability.
 
 Choose the format explicitly at build time. The same flag selects the default interpreter command for `run` and `test`. `GOO_PYTHON` overrides the executable path. It leaves the bytecode format unchanged.
 
