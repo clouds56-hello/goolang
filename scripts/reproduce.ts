@@ -150,6 +150,9 @@ export function reproduce(debug: Checkout, release: Checkout, inputs: string[], 
       const machineCode = native ? buildPair(debug, release, selector, folder, "native") : undefined;
       binaries += 1 + bytecode.size + Number(native);
       const app = execute(selector, wasm, bytecode, python, machineCode);
+      // Each suite builds its own programs. Release this example's
+      // artifacts before starting the suite or compiling the next one.
+      rmSync(folder, { recursive: true, force: true });
       if (app) apps++;
       const count = testPair(debug, release, selector, python, native);
       if (count) suites++;
