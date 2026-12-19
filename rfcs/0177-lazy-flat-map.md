@@ -1,6 +1,6 @@
 # RFC 0177 · Lazy flat_map
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Flattening](0129-flatten.md), [standard library](0140-standard-library.md), [lazy iteration](0156-lazy-iteration.md), [contextual callbacks](0134-contextual-callbacks.md)
 
@@ -120,5 +120,24 @@ through one ordinary group at a time.
 
 ## Decision and evidence
 
-Proposed after revisiting the optional compiler operation with the
-generic cursor protocol available. Keep the implementation in Goo.
+Keep the [implementation in Goo](../std/src/iter.goo). The generic
+cursor protocol and a contextual group adapter supply the needed
+types and early termination. The existing list function still
+handles eager list inputs. No compiler intrinsic or prelude entry
+is needed. See the [guide](../docs/standard_library.md#expand-a-stream-of-groups)
+and [token preview](../examples/token_prefix.goo).
+
+[Execution tests](../tests/conformance/lazy_flat_map.rs) cover
+evaluation order, retained closures, large compact ranges, user
+adapters and stopping inside an infinite group. [File tests](../tests/cli/lines.rs)
+exercise early termination and UTF-8 errors. [Package checks](../tests/packages/standard.rs)
+cover lexical resolution, privacy and ambiguous types.
+[IR checks](../tests/check.rs) confirm that the range example uses
+no intermediate lists. [Order tests](../tests/order.rs) compare
+direct and dot calls with reversed files and declarations.
+
+Each of six hosts matched 32,768 generated comparisons against eager
+and nested traversals. A cursor passed the 4,194,304-item boundary,
+while fixed and variable groups collected with `map` followed by
+`flatten` finished their callbacks and then failed when oversized.
+All 545 pre-existing example binaries were unchanged.

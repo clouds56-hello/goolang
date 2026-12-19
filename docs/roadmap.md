@@ -62,6 +62,9 @@ and keeps windows and shuffle groups within one file.
 let a Python project reuse its tokenizer and choose up to 262,144
 vocabulary entries. [Tests](../tests/token_ids.py) check labels, loss
 and optimizer state across read sizes, file boundaries and restarts.
+The [token preview](../examples/token_prefix.goo) shows how to
+[expand variable-length records](standard_library.md#expand-a-stream-of-groups)
+and stop after a fixed number of IDs.
 
 ### 5. Performance on real training hardware
 

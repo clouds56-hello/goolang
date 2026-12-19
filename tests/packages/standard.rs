@@ -38,6 +38,82 @@ fn lexical_scope_and_module_paths() {
 }
 
 #[test]
+fn lazy_groups_require_an_unambiguous_visible_cursor() {
+  for (src, message) in [
+    (
+      "use mod std::iter; fn f() { iter::cursor([1]).flat_map(n => [n]); }",
+      "use std::iter::cursor;",
+    ),
+    (
+      "use std::iter::cursor; fn f() { [1].cursor().flat_map(n => n + 1); }",
+      "no matching reference to `cursor` for (i32)",
+    ),
+    (
+      "use std::iter::cursor; fn f() { [].cursor().flat_map(n => [n]); }",
+      "cannot infer the element type",
+    ),
+    (
+      "use std::iter::cursor; fn f() { [1].cursor().flat_map(n => []); }",
+      "cannot infer the element type",
+    ),
+    (
+      "use std::iter::cursor; fn f() { [1].cursor().flat_map((n: str) => [n]); }",
+      "expected i32, found str",
+    ),
+    (
+      "use std::iter::cursor; fn f() { [1].cursor().flat_map(n => [n], cursor: g => g); }",
+      "no matching overload of `flat_map`",
+    ),
+  ] {
+    let pkg = Package::single(src);
+    let text = pkg.render(&pkg.check().unwrap_err());
+    assert!(text.contains(message), "{src}: {text}");
+  }
+}
+
+#[test]
+fn a_private_group_method_still_needs_an_explicit_public_adapter() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  package(
+    root,
+    "lib",
+    "",
+    "
+    use std::iter::{cursor, Iter};
+    pub struct Group { value: i32 }
+    impl Group {
+      fn cursor(self) -> Iter<i32, i32> { [self.value].cursor() }
+    }
+    pub fn group(value: i32) -> Group { Group { value } }
+    pub fn visible(g: Group) -> Iter<i32, i32> { g.cursor() }
+    ",
+  );
+  let source = "
+    use lib::{group, visible as cursor};
+    use std::iter::cursor as start;
+    fn main() {
+      let source = start([1, 2]);
+      let values = source.flat_map(group);
+      assert([n for n in values] == [1, 2]);
+    }
+  ";
+  package(root, "app", LIB, source);
+  let message = error(root);
+  assert!(
+    message.contains("private") && message.contains("cursor"),
+    "{message}"
+  );
+  write(
+    root,
+    "app/src/module.goo",
+    &source.replace("flat_map(group)", "flat_map(group, cursor: cursor)"),
+  );
+  let pkg = Package::load(root.join("app")).unwrap();
+  pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
+}
+
+#[test]
 fn paths_require_a_local_import_in_each_source_file() {
   let dir = tempdir().unwrap();
   let root = dir.path();

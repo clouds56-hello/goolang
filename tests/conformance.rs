@@ -914,6 +914,8 @@ mod unzip;
 
 #[path = "conformance/iterable.rs"]
 mod iterable;
+#[path = "conformance/lazy_flat_map.rs"]
+mod lazy_flat_map;
 #[path = "conformance/lazy_iteration.rs"]
 mod lazy_iteration;
 

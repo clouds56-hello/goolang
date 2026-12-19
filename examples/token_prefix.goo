@@ -1,0 +1,39 @@
+// Take a prefix of a training stream. Each document ends with one LF,
+// including an empty line or an unterminated final line.
+use std::env::args;
+use std::fs::{read_lines, IoError};
+use std::iter::{cursor, Iter};
+
+type Document = Result<str, IoError>;
+type Token = Result<i32, IoError>;
+
+fn tokenize(row: Document) -> Iter<i32, Token> {
+  match row {
+    Result::Ok(text) => (text + "\n").encode().cursor().map(id => Result::Ok(id)),
+    Result::Err(error) => [Token::Err(error)].cursor(),
+  }
+}
+
+fn prefix<S>(lines: Iter<S, Document>, count: i32) -> Result<[i32], IoError> {
+  let tokens = lines.flat_map(tokenize).take(count);
+  Result::Ok([id? for id in tokens])
+}
+
+fn main() {
+  let paths = args();
+  if paths.len() == 0 {
+    let lines = [Document::Ok("go"), Document::Ok("海"), Document::Ok("more")];
+    println(prefix(lines.cursor(), 7));
+  }
+  for path in paths {
+    println(path, prefix(read_lines(path), 16));
+  }
+}
+
+#[test]
+fn stop_at_the_budget_or_first_error() {
+  let lines = [Document::Ok(""), Document::Ok("é"), Document::Err(IoError::InvalidUtf8)];
+  assert(prefix(lines.cursor(), 0) == Result::Ok([]));
+  assert(prefix(lines.cursor(), 4) == Result::Ok([10, 195, 169, 10]));
+  assert(prefix(lines.cursor(), 5) == Result::Err(IoError::InvalidUtf8));
+}

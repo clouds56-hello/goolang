@@ -8492,6 +8492,48 @@ fn pairwise_requires_one_visible_iterable_with_a_common_element_type() {
 }
 
 #[test]
+fn lazy_flat_map_keeps_range_sources_compact_and_checks_expanded_types() {
+  use goolang::ir::{Inst, Op};
+
+  fn check_body(code: &[Inst]) {
+    for inst in code {
+      match inst {
+        Inst::Set(_, Op::ListWithCapacity(_) | Op::ListWithPrefix(..) | Op::GrowList(..)) => {
+          panic!("a lazy range group created a list");
+        }
+        Inst::If(_, yes, no) => {
+          check_body(yes);
+          check_body(no);
+        }
+        Inst::Loop(body) => check_body(body),
+        _ => (),
+      }
+    }
+  }
+  let program = check(
+    "
+    use std::iter::cursor;
+    pub fn prefix(n: i32) -> i32 {
+      let stream = range(2147483647).cursor().flat_map(k => range(k));
+      let mut total = 0;
+      for x in stream.take(n) { total += x; }
+      total
+    }
+    ",
+  );
+  for function in &program.functions {
+    check_body(&function.body);
+  }
+  assert_body_error(
+    &format!(
+      "use std::iter::cursor; range(2){}.cursor().flat_map(n => [n]);",
+      ".pairwise()".repeat(14)
+    ),
+    "expanded type is too large",
+  );
+}
+
+#[test]
 fn direct_pairwise_counts_and_loops_do_not_materialize_pairs_or_a_second_range() {
   use goo_runtime::Sequence;
   use goolang::ir::{Inst, Op};

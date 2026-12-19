@@ -28,6 +28,52 @@ fn artifacts(package: &Package, tests: &[&str]) -> Vec<Vec<u8>> {
 }
 
 #[test]
+fn cursor_calls_agree_across_import_and_declaration_orders() {
+  fn build(reversed: bool) -> Vec<Vec<u8>> {
+    let mut package = Package::single("");
+    package.sources.clear();
+    let call = if reversed {
+      "flat_map(source(), repeat)"
+    } else {
+      "source().flat_map(repeat)"
+    };
+    for (name, mut items) in [
+      (
+        "main",
+        vec![
+          "use rows::{source, repeat};",
+          "use std::iter::{cursor, flat_map};",
+          "fn main() { println(ids()); }",
+          &format!("fn ids() -> [i32] {{ [v for v in {call}] }}"),
+          "#[test] fn check() { assert(ids() == [1, 1, 2, 2]); }",
+        ],
+      ),
+      (
+        "rows",
+        vec![
+          "use std::iter::{cursor, Iter};",
+          "fn source() -> Iter<i32, i32> { [1,2].cursor() }",
+          "fn repeat<T>(value: T) -> [T] { [value, value] }",
+        ],
+      ),
+    ] {
+      if reversed {
+        items.reverse();
+      }
+      package.sources.push(Source {
+        path: format!("src/{name}.goo").into(),
+        text: items.join("\n"),
+      });
+    }
+    if reversed {
+      package.sources.reverse();
+    }
+    artifacts(&package, &["check"])
+  }
+  assert!(build(false) == build(true));
+}
+
+#[test]
 fn byte_window_overloads_follow_the_import_in_any_order() {
   fn build(reversed: bool) -> Vec<Vec<u8>> {
     let mut package = Package::single("");

@@ -1007,6 +1007,8 @@ as a file may already have advanced. Use [`with`](#context-managers)
 around the loop to close a reader even on early exit. See
 [RFC 0156](../rfcs/0156-lazy-iteration.md) for a countdown and
 [`std::iter`](standard_library.md#lazy-cursors) for cursors built from callbacks.
+To turn each item into zero or more outputs on demand, use the
+[`flat_map` method](standard_library.md#expand-a-stream-of-groups) of `Iter`.
 
 ### Tuple rest patterns
 

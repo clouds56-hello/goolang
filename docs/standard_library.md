@@ -88,6 +88,63 @@ and `windows`. For a source larger than memory, let the callback read a
 bounded chunk instead. See the [training workload](../workloads/byte_lm/README.md#stream-a-text-file)
 and [language rules](language.md#lazy-iteration).
 
+## Expand a stream of groups
+
+Use `cursor` to visit a list, range, string, `bytes`, `bytearray` or
+`memoryview` on demand. A string yields Unicode scalars as strings.
+Binary values yield octets as `i32`. The cursor keeps the original
+value even if you update the binding later.
+
+```rust
+use std::iter::cursor;
+
+fn main() {
+  let lines = ["go", "", "海", "next"];
+  let stream = lines.cursor().flat_map(line => line.encode());
+  println([id for id in stream.take(5)]);
+}
+```
+
+```text
+[103, 111, 230, 181, 183]
+```
+
+The first request encodes `"go"`. After the two bytes, `flat_map`
+skips the empty string and visits all three bytes of `"海"`. It never
+encodes `"next"`. Taking zero items skips all callbacks.
+
+| Expression | When the callback runs |
+| --- | --- |
+| `xs.flat_map(f)` for a list, with `std::iter::flat_map` in scope | Collect each returned list before calling `f` on the next item |
+| `xs.map(f).flatten()` for a list | Build all groups, then [flatten them](language.md#flattening-one-level) |
+| `xs.cursor().flat_map(f)` | Request another group only after the previous one ends and the consumer asks for more |
+
+An `Iter` can return groups of different lengths, including further
+cursors. The method uses a [contextual callback](language.md#contextual-callbacks)
+called `cursor`. Keep `use std::iter::cursor;` in scope for ordinary
+sequences. A custom group can implement `cursor(self)` returning an
+`Iter` or the caller can supply `cursor: pair => list(pair).cursor()`
+for a pair with like fields. Use a type annotation on an empty list if
+its element type is ambiguous.
+
+Only the current group is needed. Each group still has its own allocation
+cost, and collecting the stream in a comprehension needs room for the
+result. A compact range works directly. For a traversal such as
+`zip(a, b)`, limit it with `take` before passing it to `cursor` or use
+a nested `for` to avoid building the full list.
+
+The [token preview](../examples/token_prefix.goo) reads one document
+per line, gives each document a final newline, and returns the first
+16 UTF-8 byte IDs of each file. It stops on the first error within the
+requested prefix. The reader can buffer later bytes in the same chunk.
+
+```sh
+goo run examples/token_prefix.goo -- README.md
+```
+
+See [RFC 0177](../rfcs/0177-lazy-flat-map.md) for the callback and
+size rules.
+
 ## Arguments and settings
 
 Import `std::env::{args, arg, var}` wherever you use them. The [dataset

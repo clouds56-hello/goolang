@@ -109,6 +109,7 @@ such as `#[protocol(enter)]`.
 | [Label sheets](examples/sheets.goo) | `goo run examples/sheets.goo` | [Unpack function parameters](docs/language.md#parameter-patterns) and calculate a default from the two dimensions of a sheet |
 | [Delivery schedule](examples/shifts.goo) | `goo run examples/shifts.goo` | [Iterate a custom type](docs/language.md#user-defined-loop-sources) to list the hours when each desk accepts deliveries |
 | [Token budget](examples/token_budget.goo) | `goo run examples/token_budget.goo` | [Yield one batch at a time](docs/language.md#lazy-iteration) while limiting the number of padded tokens |
+| [Token preview](examples/token_prefix.goo) | `goo run examples/token_prefix.goo -- README.md` | [Expand each line on demand](docs/standard_library.md#expand-a-stream-of-groups) and stop at 16 byte IDs |
 | [Dataset indexes](examples/shard_paths.goo) | `goo run examples/shard_paths.goo` | Map a training shard to its cache file using [lexical paths](docs/standard_library.md#lexical-paths) |
 | [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use nested [context managers](docs/language.md#context-managers) to close every tag even when a loss is missing |
 | [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |

@@ -2,6 +2,27 @@ use super::{files::file_hosts, *};
 use std::io::{Seek, SeekFrom, Write};
 
 #[test]
+fn token_preview_stops_before_later_errors() {
+  file_hosts(
+    include_str!("../../examples/token_prefix.goo"),
+    &["mixed", "bad", "short", "missing"],
+    |root| {
+      let mut bytes = "abcd\r\n\r\néabcd\n海xyz\n".as_bytes().to_vec();
+      bytes.push(0xff);
+      fs::write(root.join("mixed"), bytes).unwrap();
+      fs::write(root.join("bad"), b"part\r\n\xff").unwrap();
+      fs::write(root.join("short"), b"A\rB\r\nC").unwrap();
+    },
+    concat!(
+      "mixed Result::Ok([97, 98, 99, 100, 10, 10, 195, 169, 97, 98, 99, 100, 10, 230, 181, 183])\n",
+      "bad Result::Err(IoError::InvalidUtf8)\n",
+      "short Result::Ok([65, 10, 66, 10, 67, 10])\n",
+      "missing Result::Err(IoError::NotFound)\n",
+    ),
+  );
+}
+
+#[test]
 fn streaming_text_and_json_preserve_record_boundaries() {
   file_hosts(
     include_str!("../fixtures/lines.goo"),
