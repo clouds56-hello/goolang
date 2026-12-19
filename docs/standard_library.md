@@ -38,10 +38,17 @@ cost too much memory.
 | `flat_map(items, f)` | Call `f` once per item, joining its returned lists in input order |
 | `chunks(items, size)` | Consecutive groups, including a possibly shorter final group |
 | `windows(items, size)` | All overlapping groups of exactly `size` items, advancing by one |
+| `window_blocks(items, width, size)` | A pair of packed blocks and the suffix for the next read |
 
-Both group operations require a positive `i32` size. Empty inputs yield no
+Group sizes and widths must be positive `i32` values. Empty inputs yield no
 groups. The [token batches example](../examples/token_batches.goo) turns
 UTF-8 bytes into pairs of input and target sequences.
+
+When reading in chunks, prepend the previous suffix to each chunk before
+calling `window_blocks`. Each returned block stores `size` consecutive
+windows in `size + width - 1` items. At end of input, `suffix.windows(width)`
+gives the final partial batch. See the [worked example](../rfcs/0155-streaming-training.md#guide)
+and [streaming training loop](../workloads/byte_lm/src/stream.goo).
 
 ## Statistics
 

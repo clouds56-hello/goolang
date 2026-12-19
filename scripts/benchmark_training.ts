@@ -31,6 +31,7 @@ function measure(steps: number, replay: boolean) {
     GOO_STEPS: String(steps),
     GOO_TIMING: "1",
     GOO_CORPUS: "",
+    GOO_SAMPLER: "random",
     GOO_CHECKPOINT: "",
   });
   const time = /^training ([\d.]+) s  (\d+) tokens\/s$/m.exec(output);

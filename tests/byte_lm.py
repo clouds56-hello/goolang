@@ -140,6 +140,7 @@ def check_settings(api):
     "GOO_STEPS": "1",
     "GOO_TIMING": "0",
     "GOO_CORPUS": "",
+    "GOO_SAMPLER": "random",
     "GOO_CHECKPOINT": "",
   }
   for name, value in [
@@ -148,6 +149,7 @@ def check_settings(api):
     ("GOO_MODEL", "unknown"),
     ("GOO_OPTIMIZER", "unknown"),
     ("GOO_PRECISION", "unknown"),
+    ("GOO_SAMPLER", "unknown"),
     ("GOO_TIMING", "yes"),
     ("GOO_STEPS", "0"),
     ("GOO_STEPS", "4294967297"),

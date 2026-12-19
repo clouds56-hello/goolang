@@ -966,8 +966,19 @@ fn standard_library_callbacks_run_once_and_windows_keep_order() {
 }
 
 #[test]
+fn standard_library_streaming_windows() {
+  expect_guide(include_str!("../rfcs/0155-streaming-training.md"));
+  expect(include_str!("fixtures/window_blocks.goo"), "7350\n");
+}
+
+#[test]
 fn standard_library_rejects_non_positive_widths() {
-  for (function, size) in [("chunks", 0), ("windows", -1)] {
+  for (function, size) in [
+    ("chunks", "0"),
+    ("windows", "-1"),
+    ("window_blocks", "0, 1"),
+    ("window_blocks", "1, -1"),
+  ] {
     for output in run(&format!(
       "use std::iter::{function}; fn main() {{ let xs: [i32] = []; xs.{function}({size}); }}"
     )) {

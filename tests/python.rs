@@ -3583,6 +3583,35 @@ fn byte_lm_training() {
 }
 
 #[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_streaming() {
+  let pkg = Package::load("workloads/byte_lm").unwrap();
+  let program = pkg
+    .check()
+    .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));
+  let temp = tempdir().unwrap();
+  let path = temp.path().join("byte_lm.pyc");
+  fs::write(
+    &path,
+    python::emit_for(&program, support::python_version().parse().unwrap()).unwrap(),
+  )
+  .unwrap();
+  let mut reference = Command::new(python::interpreter());
+  reference.args(["-I", "tests/streaming.py"]).arg(&path);
+  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  let executable = if std::env::var_os("GOO_TEST_NATIVE").is_some() {
+    Some(goolang::native::compile(&program).unwrap())
+  } else {
+    None
+  };
+  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  if let Some(path) = &executable {
+    reference.arg(path);
+  }
+  assert!(reference.status().unwrap().success());
+}
+
+#[test]
 #[cfg(all(target_os = "linux", target_endian = "little"))]
 #[ignore = "requires PyTorch, CPython development files and Clang"]
 fn byte_lm_training_with_kernels() {
@@ -3639,6 +3668,7 @@ fn run_byte_lm(kernels: bool) {
       .env("GOO_CUDA_GRAPH", "0")
       .env("GOO_TIMING", "0")
       .env("GOO_OPTIMIZER", "adamw")
+      .env_remove("GOO_SAMPLER")
       .env("GOO_CORPUS", &input)
       .env("GOO_CHECKPOINT", output)
       .env("GOO_STEPS", "16")

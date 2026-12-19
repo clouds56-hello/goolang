@@ -17,6 +17,27 @@ pub fn windows<T>(items: [T], size: i32) -> [[T]] {
   [items[i..i + size] for i in range(items.len() - size + 1)]
 }
 
+// Each packed block holds size overlapping windows. Prepend the remaining
+// suffix to the next chunk, or take its windows at end of input.
+pub fn window_blocks<T>(items: [T], width: i32, size: i32) -> ([[T]], [T]) {
+  assert(width > 0 && size > 0);
+  let overlap = width - 1;
+  let count = max(0, items.len() - overlap);
+  let used = count - count % size;
+  ([items[i..i + size + overlap] for i in range(0, used, size)], items[used..])
+}
+
+#[test]
+fn pack_complete_groups() {
+  let words = ["a", "b", "c", "d", "e"];
+  let (blocks, tail) = words.window_blocks(2, 2);
+  assert(blocks == [["a", "b", "c"], ["c", "d", "e"]]);
+  assert(tail == ["e"]);
+  assert(words.window_blocks(1, 5) == ([words], []));
+  assert(words.window_blocks(2147483647, 2147483647) == ([], words));
+  assert(words.window_blocks(2, 2147483647) == ([], words));
+}
+
 #[test]
 fn retain_input_order() {
   let words = ["a", "", "b"];

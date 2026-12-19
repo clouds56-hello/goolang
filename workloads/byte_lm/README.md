@@ -44,12 +44,58 @@ estimate of generalization.
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
 | `GOO_CORPUS` | Embedded lines | Path to a UTF-8 text file with at least 17 encoded bytes |
+| `GOO_SAMPLER` | `random` | Draw rows with replacement or use `stream` for consecutive rows |
+| `GOO_CHUNK_CHARS` | `4096` | Characters per read when streaming, from 1 to 65,536 |
 | `GOO_CHECKPOINT` | Empty | When supplied, write the final model weights to this file, replacing existing contents |
 
-The complete corpus must fit in memory. The checkpoint contains a model
+The checkpoint contains a model
 state dictionary. It omits the optimizer and random number generator state.
 Recreate the same model variant when loading the weights. The default
 final LayerNorm has a bias, while RMSNorm has only a weight.
+
+## Stream a text file
+
+By default the whole corpus must fit in memory and its tokens must fit on
+the training device. The sequential sampler reads bounded chunks and sends
+one batch at a time to the device. Choose a seekable UTF-8 file and keep
+`GOO_CUDA_GRAPH=0`. Graph replay would skip the host reads.
+
+```sh
+GOO_CORPUS=README.md GOO_SAMPLER=stream GOO_TIMING=1 goo run workloads/byte_lm -t python
+GOO_CORPUS=README.md GOO_SAMPLER=stream GOO_TIMING=1 ./byte_lm
+```
+
+Both samplers convert CRLF and CR to LF before encoding the text as UTF-8.
+For a file of 51 bytes after conversion, a pass gives 35 rows, in batches
+of 16, 16 and 3. The first row predicts bytes 1 through 16 from bytes 0
+through 15. The last row predicts the last byte. The first batch also
+serves as the fixed probe. A fourth update starts a new pass at byte zero.
+Changing the read size leaves all these batches unchanged. The
+[reader](src/stream.goo) keeps at most 31 unbatched bytes between reads
+alongside packed groups for a bounded chunk. A partial batch counts as
+one update and contributes its actual number of tokens to throughput.
+
+To check the inputs, labels, cleanup and weights against a whole-file
+[reference](../../tests/streaming.py), or measure throughput and peak
+resident memory for both CPU hosts on Linux, run
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_streaming -- --ignored --nocapture
+cargo build --release --locked
+bun run scripts/benchmark_streaming.ts
+```
+
+The benchmark uses one PyTorch thread, 1,024 characters per read and a
+fresh process per sample. One local run on a Ryzen 9 5900X with PyTorch
+2.15.0 and CPython 3.14 gave these results. Peak RSS includes PyTorch,
+model initialization and the optimizer. Training time starts after the
+first read and initial probe and includes the remaining reads.
+
+| Input and work | CPython tokens/s | Peak MiB | Native tokens/s | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 4,112 bytes, full pass | 65,729 | 686.4 | 66,916 | 687.7 |
+| 65,551 bytes, full pass | 72,359 | 686.8 | 76,974 | 686.3 |
+| 128 MiB sparse file, first 256 updates | 70,859 | 687.1 | 71,494 | 688.0 |
 
 ## Train with differentiable Goo kernels
 
@@ -226,7 +272,7 @@ Set `GOO_PRECISION=bf16` to exercise replay with autocast enabled.
   prevents a position from seeing a future token. The
   [cross-entropy loss](https://docs.pytorch.org/docs/2.15/generated/torch.nn.CrossEntropyLoss.html)
   receives scores with the class dimension second.
-- [main.goo](src/main.goo) samples batches of 16 rows. Each update clears
+- [main.goo](src/main.goo) samples batches of up to 16 rows. Each update clears
   gradients, runs the forward pass, backpropagates and calls the selected
   optimizer. The training step returns a detached loss to the reporting loop.
 

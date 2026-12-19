@@ -1,6 +1,6 @@
 # RFC 0155 · Streaming training batches
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Loop sources](0131-loop-sources.md), [standard library](0140-standard-library.md), [Python contexts](0148-python-contexts.md)
 
@@ -27,15 +27,19 @@ least 17 bytes after newline conversion.
 
 The underlying operation is also useful without PyTorch.
 
-```goo
+```rust
 use std::iter::{window_blocks, windows};
 
 fn main() {
   let (blocks, tail) = [1, 2, 3, 4, 5, 6, 7].window_blocks(3, 2);
   assert(blocks == [[1, 2, 3, 4], [3, 4, 5, 6]]);
   assert(tail == [5, 6, 7]);
-  assert(tail.windows(3) == [[5, 6, 7]]);
+  println(tail.windows(3));
 }
+```
+
+```text
+[[5, 6, 7]]
 ```
 
 ## Rules
@@ -100,4 +104,13 @@ separate contracts. They do not affect the order of a sequential pass.
 
 ## Decision and evidence
 
-Proposed following the discussion of training on corpora larger than memory.
+Use sequential packed blocks because a complete pass visits each window once
+and changing the read size preserves the optimizer inputs. The
+[portable fixture](../tests/fixtures/window_blocks.goo) matched 7,350 cases
+per host on Wasm under Bun and Node, CPython 3.12 through 3.14 and native.
+The [CPU comparison](../tests/streaming.py) verified the rows, labels, token
+count and exact saved weights against a whole-file run. It also checked
+short data, decode errors, early stopping and interrupted updates. The
+[measurements](../workloads/byte_lm/README.md#stream-a-text-file) include
+two complete passes and an early stop on a 128 MiB file. CUDA execution
+was unavailable for this review.

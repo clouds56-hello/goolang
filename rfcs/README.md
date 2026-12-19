@@ -173,4 +173,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Implemented |
 | [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Implemented |
 | [0154](0154-operator-protocols.md) | Addition, indexing and equality protocols | Implemented |
-| [0155](0155-streaming-training.md) | Streaming training batches | Proposed |
+| [0155](0155-streaming-training.md) | Streaming training batches | Implemented |
