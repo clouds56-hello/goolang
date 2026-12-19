@@ -75,6 +75,9 @@ fn block(
       Inst::Set(_, Op::Call(..) | Op::Invoke(..)) => {
         return Err("a kernel can call only other kernels");
       }
+      Inst::With(..) | Inst::Finally(..) => {
+        return Err("context managers are not supported in an elementwise kernel");
+      }
       Inst::Loop(_) => return Err("loops are not supported in an elementwise kernel"),
       _ => return Err("unsupported operation in an elementwise kernel"),
     }

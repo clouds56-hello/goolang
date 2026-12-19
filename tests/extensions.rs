@@ -85,6 +85,58 @@ fn native_extension_conversions_and_exception_cleanup() {
 }
 
 #[test]
+fn goo_contexts_in_an_extension_without_python_imports() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  fs::write(
+    root.join("stages.goo"),
+    r#"
+    struct Stage { ready: bool }
+    impl Stage {
+      fn enter(self) -> i32 { 7 }
+      fn exit(self) { assert(self.ready); }
+    }
+    pub fn read(ready: bool, index: i32) -> i32 {
+      with (Stage { ready }) as number { return [number][index]; }
+    }
+    "#,
+  )
+  .unwrap();
+  build(root, &["stages.goo", "-o", "stages.so"]);
+  host(
+    root,
+    r#"
+import sys
+sys.path.insert(0, ".")
+import stages
+
+def check(ready, index, *messages):
+  original = sys.exception()
+  try:
+    stages.read(ready, index)
+  except RuntimeError as error:
+    for message in messages:
+      assert isinstance(error, RuntimeError) and str(error) == message, error
+      error = error.__context__
+    assert error is original
+  else:
+    raise AssertionError("missing error")
+
+try:
+  raise ValueError("caller")
+except ValueError as prior:
+  check(True, 1, "list index out of bounds")
+  check(False, 0, "assertion failed")
+  check(False, 1, "assertion failed", "list index out of bounds")
+  assert sys.exception() is prior
+assert stages.read(True, 0) == 7
+assert sys.exception() is None
+    "#,
+    &[],
+  );
+}
+
+#[test]
 fn extension_diagnostics_and_lazy_imports() {
   let temp = tempdir().unwrap();
   let root = temp.path();

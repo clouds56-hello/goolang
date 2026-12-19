@@ -1028,6 +1028,15 @@ impl<'s> Parser<'s> {
     matches!(self.tokens[self.pos + offset].value.text(), "for" | "while")
   }
 
+  fn context_ahead(&self) -> bool {
+    if self.text() != "with" {
+      return false;
+    }
+    let next = self.tokens[self.pos + 1].value.text();
+    valid_identifier(next)
+      || next == "(" && matches!(self.after_parentheses(self.pos + 1), Some("as" | "{"))
+  }
+
   fn iteration_statement(&mut self) -> Result<StmtKind> {
     let label = self.loop_label()?;
     if label.is_some() {
@@ -1074,8 +1083,7 @@ impl<'s> Parser<'s> {
       let stmt_start = self.span();
       let stmt = if self.eat("let") {
         self.let_binding()?
-      } else if self.text() == "with" && valid_identifier(self.tokens[self.pos + 1].value.text()) {
-        // Leave calls like with(x) and paths like with::f() unambiguous.
+      } else if self.context_ahead() {
         self.pos += 1;
         let manager = self.expr_bp(0, ExprMode::bound(false))?;
         let name = self.eat("as").then(|| self.ident()).transpose()?;
@@ -1802,21 +1810,27 @@ impl<'s> Parser<'s> {
   // An arrow can introduce a match arm after a guard expression.
   // A result marker always introduces a lambda with its own block.
   fn lambda_ahead(&self, free: bool) -> bool {
+    let next = self.after_parentheses(self.pos);
+    next == Some("->") || free && next == Some("=>")
+  }
+
+  // Both a lambda and a parenthesized manager are distinguished by
+  // the token after the matching ')'. Preserve ordinary with(x) calls.
+  fn after_parentheses(&self, open: usize) -> Option<&str> {
     let mut depth = 0;
-    for (i, token) in self.tokens.iter().enumerate().skip(self.pos) {
+    for (i, token) in self.tokens.iter().enumerate().skip(open) {
       match token.value.text() {
         "(" => depth += 1,
         ")" => {
           depth -= 1;
           if depth == 0 {
-            let next = self.tokens[i + 1].value.text();
-            return next == "->" || free && next == "=>";
+            return Some(self.tokens[i + 1].value.text());
           }
         }
         _ => (),
       }
     }
-    false
+    None
   }
 
   fn pattern(&mut self) -> Result<Pattern> {

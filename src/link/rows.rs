@@ -60,9 +60,9 @@ impl Sites {
     let mut out = Vec::with_capacity(code.len());
     for mut inst in std::mem::take(code) {
       match &mut inst {
-        Inst::If(_, yes, no) => {
-          self.rewrite(yes, functions);
-          self.rewrite(no, functions);
+        Inst::If(_, a, b) | Inst::Finally(a, b) => {
+          self.rewrite(a, functions);
+          self.rewrite(b, functions);
         }
         Inst::Loop(inner) | Inst::With(_, _, inner) => self.rewrite(inner, functions),
         // len(d.keys()) needs the original dictionary's length. Only
@@ -166,9 +166,9 @@ fn remove_fields(code: &mut Code, input: Reg) {
   code.retain_mut(|inst| {
     match inst {
       Inst::Set(_, Op::Field(reg, _)) if *reg == input => return false,
-      Inst::If(_, yes, no) => {
-        remove_fields(yes, input);
-        remove_fields(no, input);
+      Inst::If(_, a, b) | Inst::Finally(a, b) => {
+        remove_fields(a, input);
+        remove_fields(b, input);
       }
       Inst::Loop(inner) | Inst::With(_, _, inner) => remove_fields(inner, input),
       _ => (),

@@ -1,6 +1,7 @@
 //! Structured IR already has explicit evaluation order. C labels only
 //! handle branches that may cross several nested loops.
 use super::*;
+use crate::ir::Context;
 use ops::{constant, escape, expression};
 
 #[derive(Default)]
@@ -14,23 +15,76 @@ enum Frame {
 }
 
 #[derive(Default)]
-struct Body {
+struct Body<'code> {
   lines: String,
   depth: usize,
   loops: Vec<(usize, usize)>,
-  managers: usize,
+  managers: Vec<Context<'code>>,
+  hosted: bool,
   next: usize,
   frame: Frame,
 }
 
-impl Body {
+impl<'code> Body<'code> {
   fn line(&mut self, line: impl std::fmt::Display) {
     writeln!(self.lines, "{:indent$}{line}", "", indent = self.depth * 2).unwrap();
   }
 
-  fn leave_contexts(&mut self, depth: usize) {
-    for _ in depth..self.managers {
-      self.line("py_leave_context();");
+  fn leave_contexts(&mut self, keep: usize, python: &mut python::Conversions) {
+    for i in (keep..self.managers.len()).rev() {
+      match self.managers[i] {
+        Context::Python(..) => self.line("py_leave_context();"),
+        Context::Goo(cleanup) => {
+          // An exception from a normal exit belongs to the outer scope.
+          if self.hosted {
+            self.line("py_pop_context();");
+          }
+          self.instructions(cleanup, python);
+        }
+      }
+    }
+  }
+
+  fn context(
+    &mut self,
+    body: &'code [Inst],
+    context: Context<'code>,
+    python: &mut python::Conversions,
+  ) {
+    // Only hosted code can receive a Python exception. A standalone
+    // program needs just the ordinary calls along each outgoing path.
+    if self.hosted {
+      let id = self.next;
+      self.next += 1;
+      let enter = match context {
+        Context::Python(manager, binding) => {
+          let dst = binding.map_or_else(|| "NULL".to_owned(), |r| format!("&r[{r}]"));
+          format!("py_enter_context(r[{manager}], {dst})")
+        }
+        Context::Goo(_) => "py_enter_cleanup()".to_owned(),
+      };
+      self.line(format_args!("{{ GooContext *ctx{id} = {enter};"));
+      self.line(format_args!("  if (setjmp(ctx{id}->failure) == 0) {{"));
+      self.depth += 2;
+    }
+    self.managers.push(context);
+    self.instructions(body, python);
+    self.leave_contexts(self.managers.len() - 1, python);
+    self.managers.pop();
+    if self.hosted {
+      self.depth -= 1;
+      self.line("} else {");
+      match context {
+        Context::Python(..) => self.line("  py_context_error();"),
+        Context::Goo(cleanup) => {
+          self.line("  py_cleanup_error();");
+          self.block(cleanup, python);
+          self.line("  py_rethrow_cleanup();");
+        }
+      }
+      self.line("}");
+      self.depth -= 1;
+      self.line("}");
     }
   }
 
@@ -66,8 +120,13 @@ impl Body {
     count * 2
   }
 
-  fn block(&mut self, mut code: &[Inst], python: &mut python::Conversions) {
+  fn block(&mut self, code: &'code [Inst], python: &mut python::Conversions) {
     self.depth += 1;
+    self.instructions(code, python);
+    self.depth -= 1;
+  }
+
+  fn instructions(&mut self, mut code: &'code [Inst], python: &mut python::Conversions) {
     while let Some((inst, rest)) = code.split_first() {
       if code.len() >= 16 {
         let n = self.literal_run(code);
@@ -98,28 +157,13 @@ impl Body {
           self.line("}");
         }
         Inst::With(manager, binding, body) => {
-          let id = self.next;
-          self.next += 1;
-          let dst = binding.map_or_else(|| "NULL".to_owned(), |r| format!("&r[{r}]"));
-          self.line(format_args!(
-            "{{ GooContext *ctx{id} = py_enter_context(r[{manager}], {dst});"
-          ));
-          self.line(format_args!("  if (setjmp(ctx{id}->failure) == 0) {{"));
-          self.depth += 1;
-          self.managers += 1;
-          self.block(body, python);
-          self.managers -= 1;
-          self.line("  py_leave_context();");
-          self.line("} else {");
-          self.line("  py_context_error();");
-          self.line("}");
-          self.depth -= 1;
-          self.line("}");
+          self.context(body, Context::Python(*manager, *binding), python);
         }
+        Inst::Finally(body, cleanup) => self.context(body, Context::Goo(cleanup), python),
         Inst::Loop(body) => {
           let id = self.next;
           self.next += 1;
-          self.loops.push((id, self.managers));
+          self.loops.push((id, self.managers.len()));
           self.line(format_args!("again{id}: {{"));
           self.block(body, python);
           self.line(format_args!("}} goto again{id};"));
@@ -132,7 +176,7 @@ impl Body {
             _ => 0,
           };
           let (id, depth) = self.loops[self.loops.len() - 1 - skip];
-          self.leave_contexts(depth);
+          self.leave_contexts(depth, python);
           let label = if matches!(inst, Inst::Break | Inst::BreakTo(_)) {
             "end"
           } else {
@@ -141,7 +185,7 @@ impl Body {
           self.line(format_args!("goto {label}{id};"));
         }
         Inst::Return(r) => {
-          self.leave_contexts(0);
+          self.leave_contexts(0, python);
           match self.frame {
             Frame::Managed => self.line(format_args!(
               "{{ W result = r[{r}]; gc_leave(); return result; }}"
@@ -168,7 +212,6 @@ impl Body {
         Inst::Trap(reason) => self.line(format_args!("trap({});", escape(reason.as_bytes()))),
       }
     }
-    self.depth -= 1;
   }
 }
 
@@ -197,13 +240,20 @@ fn needs_roots(code: &[Inst]) -> bool {
     ),
     Inst::If(_, yes, no) => needs_roots(yes) || needs_roots(no),
     Inst::Loop(body) => needs_roots(body),
-    Inst::With(..) => true,
+    Inst::With(..) | Inst::Finally(..) => true,
     _ => false,
   })
 }
 
-fn function(out: &mut String, id: usize, f: &Function, python: &mut python::Conversions) {
+fn function(
+  out: &mut String,
+  id: usize,
+  f: &Function,
+  python: &mut python::Conversions,
+  hosted: bool,
+) {
   let mut body = Body {
+    hosted,
     frame: if numeric::eligible(f) {
       Frame::Numeric {
         float_result: f.result == Ty::Float,
@@ -317,14 +367,14 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
 pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   fn has_contexts(code: &[Inst]) -> bool {
     code.iter().any(|inst| match inst {
-      Inst::With(..) => true,
+      Inst::With(..) | Inst::Finally(..) => true,
       Inst::Loop(body) => has_contexts(body),
       Inst::If(_, yes, no) => has_contexts(yes) || has_contexts(no),
       _ => false,
     })
   }
-  let contexts =
-    program.python_imports.is_some() && program.functions.iter().any(|f| has_contexts(&f.body));
+  let hosted = program.python_imports.is_some() || matches!(mode, Mode::Extension(..));
+  let contexts = hosted && program.functions.iter().any(|f| has_contexts(&f.body));
   // CPython's assertion macros embed __FILE__. Give the generated
   // translation unit a stable name independent of its temporary path.
   let mut out = String::from("#line 1 \"module.c\"\n");
@@ -333,7 +383,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   }
   out.push_str(include_str!("runtime.c"));
   let mut conversions = python::Conversions::default();
-  let (start, finish) = if program.python_imports.is_some() || matches!(mode, Mode::Extension(..)) {
+  let (start, finish) = if hosted {
     python::imports(
       &mut out,
       program
@@ -380,7 +430,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   }
   out.push_str("    default: trap(\"invalid closure\");\n  }\n}\n");
   for (id, f) in program.functions.iter().enumerate() {
-    function(&mut out, id, f, &mut conversions);
+    function(&mut out, id, f, &mut conversions, hosted);
     if program.entry.is_none() && f.public && matches!(mode, Mode::Normal) {
       let args = if f.params.is_empty() { "NULL" } else { "args" };
       export(

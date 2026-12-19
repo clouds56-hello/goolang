@@ -1,0 +1,47 @@
+// Stream one element at a time. Each manager supplies the indentation
+// for its children and closes its own tag on the way out.
+struct Element { tag: str, indent: str }
+
+fn element(tag: str, indent: str = "") -> Element {
+  Element { tag, indent }
+}
+
+impl Element {
+  fn enter(self) -> str {
+    println(f"{self.indent}<{self.tag}>");
+    self.indent + "  "
+  }
+
+  fn exit(self) {
+    println(f"{self.indent}</{self.tag}>");
+  }
+}
+
+fn write_step(indent: str, loss: Option<float>) -> Option<float> {
+  with element("step", indent) as child {
+    with element("loss", child) as line {
+      let value = loss?;
+      println(f"{line}{value:.3f}");
+      return Option::Some(value);
+    }
+  }
+}
+
+#[test]
+fn missing_loss_propagates() {
+  assert(write_step("", Option::None) == Option::None);
+}
+
+#[test]
+fn reporting_preserves_precision() {
+  let loss = Option::Some(0.123456);
+  assert(write_step("", loss) == loss);
+}
+
+fn main() {
+  with element("training") as indent {
+    write_step(indent, Option::Some(1.25));
+    write_step(indent, Option::None);
+    write_step(indent, Option::Some(0.75));
+  }
+}

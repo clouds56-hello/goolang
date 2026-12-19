@@ -4,23 +4,69 @@
 
 use super::*;
 
-// A literal with a missing type also previews as Never. Check for an
-// actual control transfer before projecting a union past a guard.
-fn exits(block: &Block) -> bool {
-  block.tail.is_none()
-    && block.stmts.last().is_some_and(|last| {
-      matches!(
-        last.value,
-        StmtKind::Return(_) | StmtKind::Break(..) | StmtKind::Continue(_)
-      )
-    })
-}
-
 // A result path can describe a value or the return type of a callback.
 // Both projections must observe exactly the same local bindings.
 type Project<'a, P> = &'a dyn Fn(&mut P, &Expr, Option<&Scope<'_>>) -> Option<Ty>;
 
 impl Preview<'_, '_, '_> {
+  // Install the entry value and report whether a Python manager can
+  // suppress a failure. An open result gets the same hint as in with_block.
+  pub(super) fn add_context<'a>(
+    &mut self,
+    manager: &Expr,
+    binding: Option<&'a Ident>,
+    visible: &mut Scope<'a>,
+  ) -> Option<bool> {
+    let ty = self.receiver_in(manager, Some(visible))?;
+    let python =
+      ty == Ty::PyObject || ty == Ty::Never && self.builder.env.scopes.python_imports.is_some();
+    if let Some(name) = binding.filter(|id| id.value != "_") {
+      let entered = if python {
+        Ty::PyObject
+      } else {
+        self.protocol_result(manager, ty, "enter", visible)?
+      };
+      visible.insert(&name.value, LocalType::owned(entered, false));
+    }
+    Some(python)
+  }
+
+  // A missing type also previews as Never. Look for an actual transfer
+  // before narrowing a union. Only a Goo manager preserves that transfer.
+  fn exits(
+    &mut self,
+    block: &Block,
+    locals: Option<&Scope<'_>>,
+    bindings: &[(&str, LocalType<'_>)],
+  ) -> Option<bool> {
+    use StmtKind as S;
+    let Some((last, prior)) = block.stmts.split_last() else {
+      return Some(false);
+    };
+    if block.tail.is_some() {
+      return Some(false);
+    }
+    match &last.value {
+      S::Return(_) | S::Break(..) | S::Continue(_) => Some(true),
+      S::With(manager, binding, body) => {
+        self.remaining = self.remaining.checked_sub(1)?;
+        if self.builder.env.scopes.python_imports.is_none() {
+          return self.exits(body, None, &[]);
+        }
+        let mut visible = self.extend_scope(locals?, bindings)?;
+        for statement in prior {
+          self.remaining = self.remaining.checked_sub(1)?;
+          self.add_binding(statement, &mut visible)?;
+        }
+        if self.add_context(manager, binding.as_ref(), &mut visible)? {
+          return Some(false);
+        }
+        self.exits(body, Some(&visible), &[])
+      }
+      _ => Some(false),
+    }
+  }
+
   pub(super) fn extend_scope<'a>(
     &mut self,
     outer: &'a Scope<'_>,
@@ -163,12 +209,13 @@ impl Preview<'_, '_, '_> {
       && let [test @ Condition::Bool(cond)] = tests.as_ref()
       && matches!(cond.value, ExprKind::Is(..))
     {
-      let left = exits(yes);
-      let right = no
-        .as_ref()
-        .is_some_and(|e| matches!(&e.value, ExprKind::Block(b) if exits(b)));
+      let (when_true, when_false) = self.branch_bindings(test, Some(visible))?;
+      let left = self.exits(yes, Some(visible), &when_true)?;
+      let right = match no.as_deref().map(|e| &e.value) {
+        Some(ExprKind::Block(b)) => self.exits(b, Some(visible), &when_false)?,
+        _ => false,
+      };
       if left != right {
-        let (when_true, when_false) = self.branch_bindings(test, Some(visible))?;
         visible.extend(if left { when_false } else { when_true });
       }
     }
@@ -263,7 +310,7 @@ impl Preview<'_, '_, '_> {
     if block.stmts.is_empty() && block.tail.is_none() {
       return Some(Ty::dict(Ty::Never, Ty::Never));
     }
-    if exits(block) {
+    if self.exits(block, locals, &[])? {
       return Some(Ty::Never);
     }
     let tail = block.tail.as_deref()?;

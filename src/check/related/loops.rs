@@ -193,10 +193,13 @@ impl Preview<'_, '_, '_> {
           return Some(false);
         }
         let mut names = scope.and_then(|locals| self.nested_scope(locals));
-        if let (Some(name), Some(names)) = (binding, &mut names)
-          && name.value != "_"
+        if let Some(visible) = &mut names
+          && binding.as_ref().is_some_and(|name| name.value != "_")
+          && self
+            .add_context(manager, binding.as_ref(), visible)
+            .is_none()
         {
-          names.insert(&name.value, LocalType::owned(Ty::PyObject, false));
+          names = None;
         }
         self.exit_block(body, names.as_ref(), target, visit)
       }
@@ -307,7 +310,6 @@ impl Preview<'_, '_, '_> {
   }
 
   fn loop_item(&mut self, expr: &Expr, source: Ty, scope: &Scope<'_>) -> Option<Ty> {
-    use calls::IterationTarget;
     // Opaque preview markers can represent several possible owners.
     // A lexical function cannot rule out a method on one of them.
     if opaque(&source) {
@@ -316,25 +318,40 @@ impl Preview<'_, '_, '_> {
     if !source.can_supply_iteration() {
       return Self::row_type(source);
     }
-    let name = expr.span.at("iter".to_owned());
+    Self::row_type(self.protocol_result(expr, source, "iter", scope)?)
+  }
+
+  pub(super) fn protocol_result(
+    &mut self,
+    expr: &Expr,
+    source: Ty,
+    method: &str,
+    scope: &Scope<'_>,
+  ) -> Option<Ty> {
+    use calls::ProtocolTarget;
+    if opaque(&source) {
+      return None;
+    }
+    let name = expr.span.at(method.to_owned());
     let local = self.variable(&name, scope);
     let target = self
       .builder
-      .iteration_target(&source, &name, local.is_some())
+      .protocol_target(&source, &name, local.is_some())
       .ok()??;
-    let seq = match target {
-      IterationTarget::Function(targets) => {
+    match target {
+      ProtocolTarget::Function(targets) => {
         let inputs = calls::Arguments::new(Some(expr), &[], &[], Some(source));
-        self.target_result(&name, targets, inputs, scope)?
+        self.target_result(&name, targets, inputs, scope)
       }
-      IterationTarget::Local => match local? {
-        Ty::Function(params, ret) if params.len() == 1 => *ret,
-        _ => return None,
+      ProtocolTarget::Local => match local? {
+        Ty::Function(params, ret) if params.len() == 1 => Some(*ret),
+        Ty::PyObject => Some(Ty::PyObject),
+        _ => None,
       },
-      IterationTarget::Field(_, Ty::Function(params, ret)) if params.is_empty() => *ret,
-      _ => return None,
-    };
-    Self::row_type(seq)
+      ProtocolTarget::Field(_, Ty::Function(params, ret)) if params.is_empty() => Some(*ret),
+      ProtocolTarget::Field(_, Ty::PyObject) => Some(Ty::PyObject),
+      _ => None,
+    }
   }
 
   fn add_iteration<'a>(&mut self, iteration: &'a Iteration, locals: &mut Option<Scope<'a>>) {

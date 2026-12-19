@@ -1,5 +1,250 @@
 use super::*;
 
+fn hosted(root: &Path, file: &str, expected: &str) {
+  for target in ["python", "native"] {
+    if target == "native" && goolang::native::check_host().is_err() {
+      continue;
+    }
+    assert_eq!(
+      success(root, &["run", "-t", target, file]),
+      expected,
+      "{target} {file}"
+    );
+  }
+}
+
+#[test]
+fn goo_hooks_are_resolved_at_the_header_in_file_and_block_scope() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "Goo.toml", "[package]\nname='stages'");
+  write(
+    root,
+    "src/tasks.goo",
+    r#"
+    struct Job { id: i32 }
+    fn enter(j: Job) -> i32 { j.id }
+    fn exit(j: Job) { println("end", j.id); }
+    fn label(j: Job) -> str { f"job-{j.id}" }
+    fn finish(j: Job) { println("finish", j.id); }
+    "#,
+  );
+  write(
+    root,
+    "src/other.goo",
+    "fn enter(s: str) {} fn exit(j: tasks::Job) -> bool { true }",
+  );
+  let source = r#"
+    use tasks::Job;
+    use mod tasks as t;
+    fn main() {
+      let j = Job { id: 8 };
+      with j as id {
+        println(id + 1);
+        use tasks::finish as exit;
+      }
+      {
+        with j as name { println(name.upper()); }
+        use tasks::{label as enter, finish as exit};
+      }
+      with j {}
+    }
+    "#;
+  write(root, "src/main.goo", source);
+  fails(root, &["check", "."], "Add `use tasks::enter;`");
+  write(root, "src/main.goo", &format!("{source}use tasks::enter;"));
+  fails(root, &["check", "."], "Add `use tasks::exit;`");
+  write(
+    root,
+    "src/main.goo",
+    &format!("{source}use tasks::{{enter, exit}};"),
+  );
+  both(root, ".", "9\nend 8\nJOB-8\nfinish 8\nend 8\n");
+}
+
+#[test]
+fn a_dependency_controls_the_visibility_of_each_hook() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let api = r#"
+    pub struct Step { id: i32 }
+    impl Step {
+      pub fn enter(self) -> i32 { self.id }
+      pub fn exit(self) { print("done"); }
+    }
+    "#;
+  write(root, "model/src/stages.goo", api);
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use model::stages::Step as Job;
+    fn enter(j: Job) -> i32 { -1 }
+    fn exit(j: Job) { print("wrong"); }
+    fn main() {
+      let j = Job { id: 7 };
+      with j as value { print(value); }
+    }
+    "#,
+  );
+  both(root, ".", "7done");
+  for name in ["enter", "exit"] {
+    let hidden = api.replace(&format!("pub fn {name}"), &format!("fn {name}"));
+    write(root, "model/src/stages.goo", &hidden);
+    fails(
+      root,
+      &["check", "."],
+      &format!("method `{name}` is private"),
+    );
+  }
+}
+
+#[test]
+fn reject_invalid_goo_manager_signatures_and_bindings() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  let source = r#"
+    struct Token { n: i32 }
+    impl Token {
+      fn enter(self) -> i32 { self.n }
+      fn exit(self) {}
+    }
+    fn run(t: Token) { with t as x { print(x); } }
+    "#;
+  for (before, after, message) in [
+    (
+      "fn enter",
+      "fn start",
+      "no `enter` for context manager of type Token",
+    ),
+    (
+      "fn exit",
+      "fn stop",
+      "no `exit` for context manager of type Token",
+    ),
+    (
+      "enter(self)",
+      "enter(self, n: i32)",
+      "context manager `enter`",
+    ),
+    ("exit(self)", "exit(self, n: i32)", "context manager `exit`"),
+    (
+      "exit(self) {}",
+      "exit(self) -> bool { true }",
+      "`exit` must return (), found bool",
+    ),
+    ("print(x);", "x = 3;", "cannot assign to immutable `x`"),
+    ("print(x);", "x", "expected (), found i32"),
+    ("print(x); }", "} print(x);", "unknown name `x`"),
+    (
+      "print(x); }",
+      "return; } print(1);",
+      "unreachable statement",
+    ),
+  ] {
+    write(root, "bad.goo", &source.replace(before, after));
+    fails(root, &["check", "bad.goo"], message);
+  }
+  write(
+    root,
+    "bad.goo",
+    r#"
+    #[kernel] pub fn enter(x: float) -> float { x }
+    fn exit(x: float) {}
+    #[kernel] pub fn invalid(x: float) -> float { with x as v { return v; } }
+  "#,
+  );
+  fails(root, &["check", "bad.goo"], "context managers");
+}
+
+#[test]
+fn generic_managers_keep_python_inference_and_goo_receiver_types() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "mixed.goo",
+    r#"
+    use python::contextlib::{nullcontext, suppress};
+    use python::builtins as py;
+    fn first<T>(items: [T]) -> T { items[0] }
+    fn enter(n: i32) -> i32 { n + 1 }
+    fn exit(n: i32) { println("end", n); }
+    fn main() {
+      with suppress(py::Exception) {
+        let values = loop {
+          if false { break []; }
+          with first([]) as value { break [value]; }
+        };
+        println(len(values));
+      }
+      with first([nullcontext(17)]) as n { println(i32(n)); }
+      with first([5]) as n { println(n * 2); }
+      let enter = py::str;
+      with first([6]) as text { println(str(text) + "!"); }
+    }
+    "#,
+  );
+  hosted(root, "mixed.goo", "17\n12\nend 5\n6!\nend 6\n");
+}
+
+#[test]
+fn narrowing_through_nested_contexts_depends_on_exception_suppression() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "guards.goo",
+    r#"
+    use python::contextlib::suppress;
+    use python::builtins as py;
+    fn enter(n: i32) -> i32 { n + 1 }
+    fn exit(n: i32) { println("end", n); }
+    fn narrow(value: str | i32) {
+      let words = loop {
+        if false { break []; }
+        if value is i32 {
+          let manager = value;
+          with manager as next { with next { return; } }
+        }
+        break [value];
+      };
+      println(words[0].upper());
+    }
+    fn resume(value: str | i32) {
+      let items = loop {
+        if false { break []; }
+        if value is i32 {
+          with value {
+            let manager = suppress(py::Exception);
+            with manager { assert(false); return; }
+          }
+        }
+        break [value];
+      };
+      println(items);
+    }
+    fn main() {
+      narrow(2);
+      narrow("typed");
+      resume(5);
+      resume("ok");
+    }
+    "#,
+  );
+  hosted(
+    root,
+    "guards.goo",
+    "end 3\nend 2\nTYPED\nend 5\n[5]\n[\"ok\"]\n",
+  );
+}
+
 #[test]
 fn contexts_guide_and_lexical_errors() {
   let temp = tempdir().unwrap();
@@ -15,20 +260,12 @@ fn contexts_guide_and_lexical_errors() {
       .0
   };
   write(root, "lines.goo", section("```rust\n"));
-  for target in ["python", "native"] {
-    if target == "native" && goolang::native::check_host().is_err() {
-      continue;
-    }
-    assert_eq!(
-      success(root, &["run", "-t", target, "lines.goo"]),
-      section("```text\n")
-    );
-  }
+  hosted(root, "lines.goo", section("```text\n"));
   fails(root, &["check", "-t", "wasm", "lines.goo"], "Python import");
   for (body, expected) in [
     (
       r#"let path = "abc"; with path {}"#,
-      "expected PyObject, found str",
+      "no `enter` for context manager of type str",
     ),
     ("with ctx as v {} println(v);", "unknown name `v`"),
     (
@@ -99,15 +336,7 @@ fn contexts_preserve_outer_bindings_across_large_exception_ranges() {
   "#
   );
   write(root, "large.goo", &src);
-  for target in ["python", "native"] {
-    if target == "native" && goolang::native::check_host().is_err() {
-      continue;
-    }
-    assert_eq!(
-      success(root, &["run", "-t", target, "large.goo"]),
-      "47905\n"
-    );
-  }
+  hosted(root, "large.goo", "47905\n");
 }
 
 #[test]
@@ -127,10 +356,5 @@ fn contexts_unwind_through_many_nested_managers() {
   src.push_str(&"}\n".repeat(36));
   src.push_str("} println(7); }");
   write(root, "deep.goo", &src);
-  for target in ["python", "native"] {
-    if target == "native" && goolang::native::check_host().is_err() {
-      continue;
-    }
-    assert_eq!(success(root, &["run", "-t", target, "deep.goo"]), "7\n");
-  }
+  hosted(root, "deep.goo", "7\n");
 }

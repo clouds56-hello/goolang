@@ -6,9 +6,9 @@ A public function marked `#[kernel]` can also run elementwise on native buffers 
 
 ## Packages and names
 
-Packages that [import Python](python.md) can use
-[`with manager as value { ... }`](python.md#use-a-python-context-manager)
-to scope a Python context manager. The `as value` binding is optional.
+Use [`with manager as value { ... }`](#context-managers) with a Goo
+context manager on every target. Packages that [import Python](python.md)
+can also use [Python managers](python.md#use-a-python-context-manager).
 Names such as `tensor.device.type` and `pattern.match(text)` can use a
 [Python member spelling](python.md#python-names-that-are-goo-keywords)
 that Goo reserves in declarations.
@@ -855,6 +855,59 @@ Struct patterns name fields in any order. In `let Row { key: label, data: (first
 Conditions take `bool`. `if` expressions need compatible branch types. Without an `else` the body must yield unit or leave control flow. Use `while condition { ... }` or `for item in sequence { ... }` with a list, string, byte sequence, view, dictionary, set or `range`. A `range` value follows its step in either direction. The inline forms `for i in a..b` and `for i in a..=b` ascend by one without constructing a [range value](#bounded-ranges). `a..b` excludes the end and `a..=b` includes it. Bounds are evaluated once. `break` and `continue` affect the innermost loop. `return` exits the enclosing function or lambda.
 
 Constants require a type and a scalar initializer. They can use literals, other constants and scalar operators. Pure scalar conversions, numeric built-ins and methods such as `encode()` are available. User-defined calls, records and lists are outside the constant expression grammar.
+
+### Context managers
+
+Use `with` when two calls must surround a block, even if the block
+returns early. A Goo manager provides `enter(self)` and `exit(self)`.
+The optional `as` binding receives the result of `enter`.
+
+```rust
+struct Stage { name: str }
+
+impl Stage {
+  fn enter(self) -> str {
+    println("begin", self.name);
+    self.name
+  }
+
+  fn exit(self) { println("end", self.name); }
+}
+
+fn run(stage: Stage) -> i32 {
+  with stage as name {
+    return name.len();
+  }
+}
+
+fn main() {
+  println(run(Stage { name: "train" }));
+}
+```
+
+This prints `begin train`, `end train` and `5` on separate lines.
+`name` is an immutable `str` local to the block. Both calls use the
+same `Stage`, even if the variable that supplied it changes. Omit
+`as name` to discard the entry value. Parenthesize a record literal,
+as in `with (Stage { name: "train" }) { ... }`.
+
+The compiler checks `stage.enter()` and `stage.exit()` at the `with`
+header using [uniform calls](#uniform-calls). Methods have priority.
+An in-scope function or callback can supply either operation. Import
+free functions from a sibling module with `use stages::{enter, exit};`.
+The entry result can be any type. The exit result must be `()`.
+
+After successful entry, cleanup runs once when the block ends or when
+`return`, `?`, `break` or `continue` leaves it. The return or break
+value is evaluated first. Nested scopes close from the inside out.
+The [training report](../examples/training_report.goo) uses `loss?`
+inside two blocks. A missing loss closes both tags and returns
+`Option::None`. The enclosing report stays open for the next step.
+
+A Goo exit always lets a pending transfer continue. A [Python
+manager](python.md#use-a-python-context-manager) can suppress a Python
+exception. Hard traps and process termination have no portable cleanup
+guarantee. See [RFC 0150](../rfcs/0150-core-context-managers.md).
 
 ### Exhaustive bindings
 

@@ -4,6 +4,10 @@
 **Opened** 2026-12-19
 **Related work** [Python imports](0141-python-imports.md), [Native Python](0143-native-python.md), [Extensions](0144-python-extensions.md)
 
+[RFC 0150](0150-core-context-managers.md) extends `with` to Goo values
+and parenthesized expressions. The rules below describe the original
+`PyObject` protocol.
+
 ## Problem
 
 Training with PyTorch temporarily disables gradient recording for a
@@ -45,9 +49,8 @@ second
 
 `with source as reader { println(reader); }` binds `reader` inside
 the block. Using `reader` after the block is a scope error. Keep the
-original `source` binding if you need to inspect it later. A Goo `str`
-cannot serve as a manager. Use an explicit Python import to construct
-one, for example `StringIO(text)`.
+original `source` binding if you need to inspect it later. To use a
+Python manager for a Goo string, wrap the string in `StringIO(text)`.
 
 ## Rules
 

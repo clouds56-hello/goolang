@@ -7,10 +7,87 @@ import sys
 import weakref
 
 
+def check_mixed(api):
+  # Compare the Goo protocol inside real Python managers with the
+  # equivalent Python statement, including the handled exception.
+  def reference(outer, inner, record):
+    class Stage:
+      def __init__(self, number):
+        self.number = number
+
+      def __enter__(self):
+        return record("enter", self.number)
+
+      def __exit__(self, *args):
+        record("exit", self.number)
+
+    with outer:
+      with Stage(1) as a:
+        with inner:
+          with Stage(2) as b:
+            return record("body", a + b)
+        return record("resumed", a)
+    return -1
+
+  def run(action, failures, suppress):
+    events = []
+
+    def chain(error):
+      result = []
+      while error is not None:
+        result.append(error.args)
+        error = error.__context__
+      return result
+
+    def record(event, number):
+      events.append((event, number, chain(sys.exception())))
+      if (event, number) in failures:
+        raise LookupError(event, number)
+      return number
+
+    class Manager:
+      def __init__(self, name):
+        self.name = name
+
+      def __enter__(self):
+        record("enter", self.name)
+
+      def __exit__(self, kind, error, trace):
+        if error is not None:
+          assert error is sys.exception()
+          assert error.__traceback__ is trace
+        record("exit", self.name)
+        return self.name == suppress
+
+    try:
+      result = action(Manager("outer"), Manager("inner"), record)
+    except LookupError as exc:
+      result = chain(exc)
+    return events, result
+
+  for failures in [
+    (), (("enter", 1),), (("enter", 2),), (("body", 3),),
+    (("exit", 2),), (("exit", 1),), (("exit", "inner"),),
+    (("body", 3), ("exit", 2)), (("body", 3), ("exit", 1)),
+    (("body", 3), ("exit", 2), ("exit", "inner"), ("exit", 1)),
+  ]:
+    for suppress in (None, "outer", "inner"):
+      prior = sys.exception()
+      expected = run(reference, failures, suppress)
+      actual = run(api.mixed, failures, suppress)
+      assert actual == expected, (failures, suppress, actual, expected)
+      assert sys.exception() is prior
+
+
 def check(path):
   spec = importlib.util.spec_from_file_location("contexts", path)
   api = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(api)
+  check_mixed(api)
+  try:
+    raise ValueError("prior")
+  except ValueError:
+    check_mixed(api)
   events = []
 
   class Manager:
@@ -147,6 +224,22 @@ def check(path):
     raise LookupError(token)
 
   assert api.handle(contextlib.suppress(LookupError), fleeting, 512) == 512
+
+  # Re-enter the module while a Goo exit is handling the body error,
+  # then replace that error. Both exceptions must release their tokens.
+  def record(event, number):
+    if event == "body":
+      fleeting()
+    if event == "exit" and number == 2:
+      prior = sys.exception()
+      assert isinstance(prior, LookupError)
+      assert api.from_loop(contextlib.nullcontext(3)) == 3
+      assert sys.exception() is prior
+      fleeting()
+    return number
+
+  for _ in range(128):
+    assert api.mixed(contextlib.suppress(LookupError), contextlib.nullcontext(), record) == -1
   gc.collect()
   assert not refs, len(refs)
 

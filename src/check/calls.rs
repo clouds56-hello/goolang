@@ -18,6 +18,7 @@ mod ordering;
 mod outcomes;
 mod prelude;
 mod projections;
+mod protocol;
 mod queries;
 mod ranges;
 mod references;
@@ -36,9 +37,9 @@ pub(super) use spread::{SpreadField, field_name};
 pub(super) use uniform::Call;
 use uniform::{Lookup, Member, check_value_args};
 
-pub(super) use iteration::IterationTarget;
 pub(super) use keyed_updates::empty_braces;
 pub(super) use prelude::{PreludeArguments, PreludeTarget};
+pub(super) use protocol::ProtocolTarget;
 pub(super) use references::Reference;
 pub(super) use set_relations::SetRelation;
 pub(super) use targets::Targets;

@@ -15,6 +15,7 @@ pub(super) fn eligible(f: &Function) -> bool {
       Inst::If(_, yes, no) => supported(yes) && supported(no),
       Inst::Loop(body) => supported(body),
       Inst::With(..)
+      | Inst::Finally(..)
       | Inst::Push(..)
       | Inst::PushByte(..)
       | Inst::PushBuffer(..)

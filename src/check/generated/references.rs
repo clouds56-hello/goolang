@@ -139,6 +139,11 @@ fn block(body: &Block, found: Use<'_>) {
       }
       S::With(manager, _, body) => {
         visit(manager, found);
+        for method in ["enter", "exit"] {
+          let name = manager.span.at(method.to_owned());
+          found(Reference::Read(&name));
+          found(Reference::Call(&name));
+        }
         block(body, found);
       }
       S::Return(None) | S::Break(_, None) | S::Continue(_) => (),

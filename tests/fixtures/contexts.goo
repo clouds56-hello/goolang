@@ -66,3 +66,24 @@ pub fn checked(manager: PyObject) -> i32 {
   with manager { assert(false); }
   42
 }
+
+struct Stage { record: PyObject, id: i32 }
+
+impl Stage {
+  fn enter(self) -> i32 { i32(self.record("enter", self.id)) }
+  fn exit(self) { self.record("exit", self.id); }
+}
+
+pub fn mixed(outer: PyObject, inner: PyObject, record: PyObject) -> i32 {
+  with outer {
+    with (Stage { record, id: 1 }) as a {
+      with inner {
+        with (Stage { record, id: 2 }) as b {
+          return i32(record("body", a + b));
+        }
+      }
+      return i32(record("resumed", a));
+    }
+  }
+  -1
+}

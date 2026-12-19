@@ -8,7 +8,7 @@ mod tabs;
 mod translation;
 use super::*;
 use crate::{
-  ir::{Inst, Op, PythonOp, Reg},
+  ir::{Context, Inst, Op, PythonOp, Reg},
   syntax::{Binary, Unary},
 };
 use goo_runtime::{Access, Collection, Kind, Primitive, Sequence, TextPattern, TextSource};
@@ -77,13 +77,13 @@ pub(super) fn write_function(version: Version) -> Result<Code> {
 }
 
 #[derive(Default)]
-pub(super) struct Flow {
+pub(super) struct Flow<'code> {
   loops: Vec<(Label, Label, usize)>,
-  managers: Vec<Label>,
+  managers: Vec<contexts::Manager<'code>>,
 }
 
 impl Builder {
-  pub(super) fn block(&mut self, code: &[Inst], flow: &mut Flow) {
+  pub(super) fn block<'code>(&mut self, code: &'code [Inst], flow: &mut Flow<'code>) {
     for inst in code {
       match inst {
         Inst::Set(dest, op) => {
@@ -116,7 +116,10 @@ impl Builder {
             self.asm.mark(end);
           }
         }
-        Inst::With(manager, binding, body) => self.context(*manager, *binding, body, flow),
+        Inst::With(manager, binding, body) => {
+          self.context(body, Context::Python(*manager, *binding), flow);
+        }
+        Inst::Finally(body, cleanup) => self.context(body, Context::Goo(cleanup), flow),
         Inst::Loop(body) => {
           let head = self.asm.label();
           let end = self.asm.label();

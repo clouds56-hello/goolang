@@ -1,7 +1,13 @@
-//! Synchronous Python context managers. While the body runs, CPython
-//! retains a bound exit callable (3.12 and 3.13) or a callable pair
-//! (3.14) on the evaluation stack. All other operands live in locals.
+//! Only Python managers retain exit operands on the CPython stack.
+//! Goo scopes instead run a checked call on all exits, like a finally
+//! block. Both use the same exception stack and transfer order.
 use super::*;
+
+pub(super) struct Manager<'code> {
+  handler: Label,
+  depth: u32,
+  context: Context<'code>,
+}
 
 impl Builder {
   fn exit_slots(&self) -> u32 {
@@ -12,36 +18,31 @@ impl Builder {
     }
   }
 
-  pub(super) fn protect_contexts(&mut self, managers: &[Label]) {
-    self.asm.protect(
-      managers.last().copied(),
-      managers.len() as u32 * self.exit_slots(),
-    );
+  pub(super) fn protect_contexts(&mut self, managers: &[Manager<'_>]) {
+    let active = managers.last();
+    self
+      .asm
+      .protect(active.map(|m| m.handler), active.map_or(0, |m| m.depth));
   }
 
-  pub(super) fn leave_contexts(&mut self, flow: &Flow, depth: usize) {
-    for i in (depth..flow.managers.len()).rev() {
-      // An error in __exit__ belongs to the next outer manager.
+  pub(super) fn leave_contexts(&mut self, flow: &Flow<'_>, keep: usize) {
+    for i in (keep..flow.managers.len()).rev() {
+      // An error in an exit belongs to the next outer manager.
       self.protect_contexts(&flow.managers[..i]);
-      for _ in 0..3 {
-        self.literal(Literal::None);
+      match flow.managers[i].context {
+        Context::Goo(cleanup) => self.block(cleanup, &mut Flow::default()),
+        Context::Python(..) => {
+          for _ in 0..3 {
+            self.literal(Literal::None);
+          }
+          self.asm.op(Call, 1 + self.exit_slots());
+          self.asm.op(PopTop, 0);
+        }
       }
-      self.asm.op(Call, 1 + self.exit_slots());
-      self.asm.op(PopTop, 0);
     }
   }
 
-  pub(super) fn context(
-    &mut self,
-    manager: Reg,
-    binding: Option<Reg>,
-    body: &[Inst],
-    flow: &mut Flow,
-  ) {
-    let handler = self.asm.label();
-    let suppressed = self.asm.label();
-    let cleanup = self.asm.label();
-    let end = self.asm.label();
+  fn enter_python(&mut self, manager: Reg) {
     self.load(manager);
     if self.asm.version == Version::Py314 {
       self.asm.op(Copy, 1);
@@ -53,41 +54,69 @@ impl Builder {
     } else {
       self.asm.op(BeforeWith, 0);
     }
+  }
 
-    flow.managers.push(handler);
+  pub(super) fn context<'code>(
+    &mut self,
+    body: &'code [Inst],
+    context: Context<'code>,
+    flow: &mut Flow<'code>,
+  ) {
+    let handler = self.asm.label();
+    let restore = self.asm.label();
+    let end = self.asm.label();
+    let mut depth = flow.managers.last().map_or(0, |m| m.depth);
+    if let Context::Python(manager, _) = context {
+      self.enter_python(manager);
+      depth += self.exit_slots();
+    }
+    flow.managers.push(Manager {
+      handler,
+      depth,
+      context,
+    });
     self.protect_contexts(&flow.managers);
-    if let Some(reg) = binding {
-      self.asm.op(StoreFast, reg);
-    } else {
-      self.asm.op(PopTop, 0);
+    if let Context::Python(_, binding) = context {
+      if let Some(reg) = binding {
+        self.asm.op(StoreFast, reg);
+      } else {
+        self.asm.op(PopTop, 0);
+      }
     }
     self.block(body, flow);
     self.leave_contexts(flow, flow.managers.len() - 1);
     flow.managers.pop();
     self.asm.jump(JumpForward, end);
 
-    // The exception table supplies lasti and the exception. The second
-    // handler restores the previous exception if exit itself raises.
+    // The exception table supplies lasti and the exception. PushExcInfo
+    // puts the previous handled exception between them. Restore it on
+    // both a rethrow and a new exception raised during cleanup.
     self.asm.mark(handler);
-    let slots = self.exit_slots();
-    self
-      .asm
-      .protect(Some(cleanup), (flow.managers.len() as u32 + 1) * slots + 2);
+    self.asm.protect(Some(restore), depth + 2);
     self.asm.op(PushExcInfo, 0);
-    self.asm.op(WithExceptStart, 0);
-    self.asm.op(ToBool, 0);
-    self.asm.jump(PopJumpIfTrue, suppressed);
-    self.asm.op(Reraise, 2);
-    self.asm.mark(suppressed);
-    self.asm.op(PopTop, 0);
-    self.protect_contexts(&flow.managers);
-    self.asm.op(PopExcept, 0);
-    for _ in 0..=slots {
-      self.asm.op(PopTop, 0);
+    match context {
+      Context::Goo(cleanup) => {
+        self.block(cleanup, &mut Flow::default());
+        self.asm.op(Reraise, 2);
+        self.protect_contexts(&flow.managers);
+      }
+      Context::Python(..) => {
+        let suppressed = self.asm.label();
+        self.asm.op(WithExceptStart, 0);
+        self.asm.op(ToBool, 0);
+        self.asm.jump(PopJumpIfTrue, suppressed);
+        self.asm.op(Reraise, 2);
+        self.asm.mark(suppressed);
+        self.asm.op(PopTop, 0);
+        self.protect_contexts(&flow.managers);
+        self.asm.op(PopExcept, 0);
+        for _ in 0..=self.exit_slots() {
+          self.asm.op(PopTop, 0);
+        }
+        self.asm.jump(JumpForward, end);
+      }
     }
-    self.asm.jump(JumpForward, end);
-
-    self.asm.mark(cleanup);
+    self.asm.mark(restore);
     self.asm.op(Copy, 3);
     self.asm.op(PopExcept, 0);
     self.asm.op(Reraise, 1);

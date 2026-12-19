@@ -34,6 +34,7 @@ pub(super) fn function(func: &ir::Function, layout: &Layout, types: &mut Types) 
     types,
     frame,
     loops: vec![],
+    cleanups: vec![],
   };
   emitter.block(w, &func.body, 0);
   // All well-typed paths return explicitly, including both arms of a
@@ -49,24 +50,31 @@ fn slot(reg: Reg) -> MemArg {
   }
 }
 
-struct Codegen<'a> {
+struct Codegen<'a, 'code> {
   layout: &'a Layout,
   types: &'a mut Types,
   frame: Reg,
-  loops: Vec<u32>,
+  loops: Vec<(u32, usize)>,
+  cleanups: Vec<&'code [Inst]>,
 }
 
-impl Codegen<'_> {
-  // Wasm counts conditional blocks as well as loops. Record the
-  // absolute nesting at each loop header and branch relative to it.
-  fn target(&self, depth: u32, skip: usize) -> u32 {
-    depth - self.loops[self.loops.len() - 1 - skip]
+impl<'code> Codegen<'_, 'code> {
+  fn leave(&mut self, w: &mut InstructionSink<'_>, depth: u32, keep: usize) {
+    for i in (keep..self.cleanups.len()).rev() {
+      self.block(w, self.cleanups[i], depth);
+    }
   }
 
-  fn block(&mut self, w: &mut InstructionSink<'_>, code: &[Inst], depth: u32) {
+  fn block(&mut self, w: &mut InstructionSink<'_>, code: &'code [Inst], depth: u32) {
     for inst in code {
       match inst {
         Inst::With(..) => unreachable!("Python imports require a Python host"),
+        Inst::Finally(body, cleanup) => {
+          self.cleanups.push(cleanup);
+          self.block(w, body, depth);
+          self.cleanups.pop();
+          self.block(w, cleanup, depth);
+        }
         Inst::Set(dest, op) => {
           w.local_get(self.frame);
           self.expression(w, *dest, op);
@@ -84,24 +92,24 @@ impl Codegen<'_> {
         Inst::Loop(body) => {
           // break targets the outer block, continue the inner loop.
           w.block(Empty).loop_(Empty);
-          self.loops.push(depth + 2);
+          self.loops.push((depth + 2, self.cleanups.len()));
           self.block(w, body, depth + 2);
           self.loops.pop();
           w.br(0).end().end();
         }
-        Inst::Break => {
-          w.br(self.target(depth, 0) + 1);
-        }
-        Inst::Continue => {
-          w.br(self.target(depth, 0));
-        }
-        Inst::BreakTo(skip) => {
-          w.br(self.target(depth, *skip) + 1);
-        }
-        Inst::ContinueTo(skip) => {
-          w.br(self.target(depth, *skip));
+        Inst::Break | Inst::Continue | Inst::BreakTo(_) | Inst::ContinueTo(_) => {
+          let skip = match inst {
+            Inst::BreakTo(n) | Inst::ContinueTo(n) => *n,
+            _ => 0,
+          };
+          let (header, keep) = self.loops[self.loops.len() - 1 - skip];
+          self.leave(w, depth, keep);
+          // Wasm counts conditional blocks as well as loops.
+          let done = matches!(inst, Inst::Break | Inst::BreakTo(_));
+          w.br(depth - header + u32::from(done));
         }
         Inst::Return(r) => {
+          self.leave(w, depth, 0);
           w.call(self.layout.runtime["gc_leave"]);
           w.local_get(*r).return_();
         }

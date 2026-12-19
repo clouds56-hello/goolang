@@ -69,10 +69,23 @@ The [kernel checker](../src/check/kernels.rs) validates every marked function be
 
 The [row sum emitter](../src/native/kernels/sum.rs) evaluates a scalar contribution directly in the accumulation loop. A GPU warp covers one row and combines the partial sums using [warp shuffle instructions](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/cpp-language-extensions.html). A CPU loop uses the same tree. Both versions write only the final sum. The derivative reads an upstream value for the row containing each element.
 
-The [Python context emitter](../src/python/emit/contexts.rs) tracks the
+The [context checker](../src/check/contexts.rs) evaluates a manager
+once. For a Goo value it uses the same [call lookup](../src/check/calls/protocol.rs)
+as a custom loop source. It emits `enter` followed by a `Finally`
+instruction containing the body and the checked `exit` call. The
+[local allocator](../src/link/locals.rs) keeps cleanup operands and
+temporaries live across the body to protect pending results. The
+[Wasm emitter](../src/wasm/code.rs) and [native emitter](../src/native/emit.rs)
+call each exit as control leaves its scope. Pure Goo code needs no
+Python runtime.
+
+For a `PyObject` manager the checker retains the `With` instruction
+and allows fallthrough after suppression. The
+[Python context emitter](../src/python/emit/contexts.rs) tracks the
 active managers at each loop header. It emits normal exits for the
 scopes a transfer leaves and records the innermost exception handler
-for each range of instructions. The assembler writes the exception
+for each range of instructions. Only Python managers keep their exit
+callables on the evaluation stack. The assembler writes the exception
 table after resolving jump widths. [Native contexts](../src/native/contexts.c)
 save the root frame depth, restore it on a handled failure and use
 the [CPython exception API](https://docs.python.org/3.14/c-api/exceptions.html)

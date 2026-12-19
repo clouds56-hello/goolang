@@ -166,6 +166,6 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0145](0145-numerical-kernels.md) | Elementwise CPU and CUDA kernels | Implemented, extended by [0146](0146-kernel-gradients.md) |
 | [0146](0146-kernel-gradients.md) | Differentiable elementwise kernels | Implemented, extended by [0147](0147-kernel-sums.md) |
 | [0147](0147-kernel-sums.md) | Last-axis kernel sums | Implemented |
-| [0148](0148-python-contexts.md) | Python context managers | Implemented |
+| [0148](0148-python-contexts.md) | Python context managers | Implemented, extended by [0150](0150-core-context-managers.md) |
 | [0149](0149-python-member-names.md) | Python names that coincide with Goo keywords | Implemented |
-| [0150](0150-core-context-managers.md) | Context managers written in Goo | Proposed |
+| [0150](0150-core-context-managers.md) | Context managers written in Goo | Implemented |

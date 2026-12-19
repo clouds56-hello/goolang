@@ -8,6 +8,7 @@ extern void gc_unwind(size_t);
 typedef struct GooContext {
   struct GooContext *outer;
   PyObject *exit;
+  PyObject *error, *previous;
   size_t depth;
   Temporaries temporaries;
   jmp_buf failure;
@@ -38,6 +39,23 @@ static PyObject *py_special(PyObject *owner, const char *name) {
   PyErr_Format(PyExc_TypeError, "'%.200s' object does not support the context manager protocol (missing %s)",
     type->tp_name, name);
   return NULL;
+}
+
+static GooContext *py_push_context(GooContext *ctx) {
+  ctx->outer = active_context;
+  ctx->depth = gc_depth();
+  push_temporaries(&ctx->temporaries);
+  active_context = ctx;
+  return ctx;
+}
+
+static GooContext *py_enter_cleanup(void) {
+  GooContext *ctx = PyMem_Calloc(1, sizeof(GooContext));
+  if (!ctx) {
+    PyErr_NoMemory();
+    py_error();
+  }
+  return py_push_context(ctx);
 }
 
 static GooContext *py_enter_context(W ref, W *binding) {
@@ -76,12 +94,8 @@ static GooContext *py_enter_context(W ref, W *binding) {
   } else {
     Py_DECREF(value);
   }
-  ctx->outer = active_context;
   ctx->exit = exit;
-  ctx->depth = gc_depth();
-  push_temporaries(&ctx->temporaries);
-  active_context = ctx;
-  return ctx;
+  return py_push_context(ctx);
 }
 
 static PyObject *py_pop_context(void) {
@@ -91,6 +105,31 @@ static PyObject *py_pop_context(void) {
   free_temporaries();
   PyMem_Free(ctx);
   return exit;
+}
+
+// Keep the original Python exception active during a Goo exit. A failure
+// in that exit jumps back to the same boundary once, with the new error.
+_Noreturn static void py_rethrow_cleanup(void) {
+  PyObject *error = active_context->error;
+  PyObject *previous = active_context->previous;
+  py_pop_context();
+  PyErr_SetHandledException(previous);
+  Py_XDECREF(previous);
+  PyErr_SetRaisedException(error);
+  py_error();
+}
+
+static void py_cleanup_error(void) {
+  GooContext *ctx = active_context;
+  PyObject *error = PyErr_GetRaisedException();
+  gc_unwind(ctx->depth);
+  if (ctx->error) {
+    Py_SETREF(ctx->error, error);
+    py_rethrow_cleanup();
+  }
+  ctx->error = error;
+  ctx->previous = PyErr_GetHandledException();
+  PyErr_SetHandledException(error);
 }
 
 static void py_leave_context(void) {

@@ -71,6 +71,9 @@ pub enum Inst {
   /// Enter a Python context manager. Only a successful entry assigns
   /// the optional binding and executes the protected body.
   With(Reg, Option<Reg>, Code),
+  /// A Goo manager has already entered. Whenever control leaves the
+  /// first block, run the checked exit call in the second block.
+  Finally(Code, Code),
   Loop(Code),
   Break,
   Continue,
@@ -89,6 +92,14 @@ pub enum Inst {
   RequirePosition(Reg),
   Write(Reg),
   Trap(&'static str),
+}
+
+/// The two forms of a `with` scope seen by emitters with Python support.
+/// A Goo manager is already entered when its cleanup becomes active.
+#[derive(Clone, Copy)]
+pub(crate) enum Context<'code> {
+  Python(Reg, Option<Reg>),
+  Goo(&'code [Inst]),
 }
 
 #[derive(Debug, serde::Serialize)]

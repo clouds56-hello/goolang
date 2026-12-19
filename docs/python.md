@@ -134,8 +134,9 @@ passes `inputs.device.type` to PyTorch. Use `getattr` from
 ## Use a Python context manager
 
 Use `with` to close a file, temporarily disable gradient recording or
-select a CUDA stream. The manager expression starts with a name and
-produces a `PyObject`. Bind its entry result with `as` when needed.
+select a CUDA stream. When the manager expression produces a `PyObject`,
+Goo follows Python's `__enter__` and `__exit__` protocol. Bind its
+entry result with `as` when needed.
 
 ```rust
 use python::io::StringIO;
@@ -156,10 +157,19 @@ or loop transfer closes every scope it leaves, innermost first.
 
 On a Python exception, the manager can suppress that exception and
 continue after the block. For this reason a function returning a value
-still needs a result after a `with` block, even when the body contains
+still needs a result after a Python `with` block, even when the body contains
 an unconditional return. [RFC 0148](../rfcs/0148-python-contexts.md)
 shows a working example with `contextlib.suppress`. Asynchronous
 managers are outside this interface.
+
+You can nest Python managers and [Goo managers](language.md#context-managers).
+An exception escaping a Goo block runs its `exit` before reaching an
+outer Python manager. If a Python manager suppresses the error inside
+a Goo block, execution resumes there with the Goo manager still active.
+When a generic manager leaves its result type completely open, a
+package that imports Python still supplies the `PyObject` hint. To
+choose a Goo manager explicitly, give the result a type or supply the
+function's type arguments.
 
 ## Import Goo from Python
 

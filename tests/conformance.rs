@@ -761,6 +761,9 @@ mod methods;
 #[path = "conformance/bound_methods.rs"]
 mod bound_methods;
 
+#[path = "conformance/contexts.rs"]
+mod contexts;
+
 #[path = "conformance/loop_expressions.rs"]
 mod loop_expressions;
 

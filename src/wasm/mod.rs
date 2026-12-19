@@ -126,9 +126,9 @@ impl Layout {
   fn scan(&mut self, code: &[Inst], needed: &mut BTreeSet<Helper>) {
     for inst in code {
       let helper = match inst {
-        Inst::If(_, yes, no) => {
-          self.scan(yes, needed);
-          self.scan(no, needed);
+        Inst::If(_, a, b) | Inst::Finally(a, b) => {
+          self.scan(a, needed);
+          self.scan(b, needed);
           continue;
         }
         Inst::Loop(body) => {

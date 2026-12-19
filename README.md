@@ -102,6 +102,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | [Greenhouse readings](examples/greenhouse.goo) | `goo run examples/greenhouse.goo` | [Declare a lambda result](docs/language.md#declaring-a-lambda-result) to handle a missing reading without stopping the remaining checks |
 | [Label sheets](examples/sheets.goo) | `goo run examples/sheets.goo` | [Unpack function parameters](docs/language.md#parameter-patterns) and calculate a default from the two dimensions of a sheet |
 | [Delivery schedule](examples/shifts.goo) | `goo run examples/shifts.goo` | [Iterate a custom type](docs/language.md#user-defined-loop-sources) to list the hours when each desk accepts deliveries |
+| [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use nested [context managers](docs/language.md#context-managers) to close every tag even when a loss is missing |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
 | [Settings](examples/settings.goo) | `goo run examples/settings.goo` | Search settings in priority order, skipping blank values |
 | [Turnstile](examples/turnstile.goo) | `goo run examples/turnstile.goo` | Trace each passenger count with [expression labels](docs/language.md#expression-labels) |

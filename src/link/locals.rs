@@ -134,7 +134,8 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
       visit(a);
       visit(b);
     }
-    Inst::Loop(_)
+    Inst::Finally(..)
+    | Inst::Loop(_)
     | Inst::Continue
     | Inst::Break
     | Inst::ContinueTo(_)
@@ -175,6 +176,15 @@ impl Scan {
       });
       match inst {
         Inst::With(_, _, body) => self.block(body, entered, inputs),
+        Inst::Finally(body, cleanup) => {
+          // An exit can run at any transfer in the body. Keep the receiver
+          // and cleanup temporaries separate from every pending result.
+          self.block(cleanup, entered, inputs);
+          self.block(body, entered, inputs);
+          super::walk(cleanup, &mut |inst| {
+            registers(inst, |reg| self.intervals[*reg as usize].last = self.clock);
+          });
+        }
         Inst::If(_, yes, no) => {
           self.block(yes, entered, inputs);
           self.block(no, entered, inputs);

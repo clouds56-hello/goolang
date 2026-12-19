@@ -1,6 +1,6 @@
 # RFC 0150 · Context managers written in Goo
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Receiver methods](0057-receiver-methods.md), [Uniform calls](0083-uniform-calls.md), [Python contexts](0148-python-contexts.md)
 
@@ -91,6 +91,10 @@ Give it the result type `()` by omitting the return annotation. Use
   Goo exits before reaching an outer handler. A new exception from
   cleanup propagates in turn. Process termination and hard traps such
   as WebAssembly `unreachable` carry no portable unwinding guarantee.
+- In a package that imports Python, keep the previous `PyObject` hint
+  when a generic manager has an unconstrained result. An independently
+  typed receiver determines its own protocol. The hint cannot choose
+  between overloads.
 - Support ordinary Goo code on WebAssembly, CPython and native targets.
   No host import, destructor, ownership rule or change to garbage
   collection is needed. Numerical kernels still exclude context blocks.
@@ -125,6 +129,21 @@ entry and exit would each need additional rules.
 
 ## Decision and evidence
 
-Proposed in response to the request to make `with` a core language
-feature. The guide makes the manager's result type and cleanup order
-observable without depending on an installed library.
+Keep one statement and select the protocol from the manager's type.
+This lets a library supply a typed resource or a pair of lexical
+adapters without requiring a Python host. Keeping `exit` unit-valued
+lets the checker recognize a body that always returns.
+
+The [checker](../src/check/contexts.rs) reuses the [call resolver](../src/check/calls/protocol.rs).
+The [conformance tests](../tests/conformance/contexts.rs) run the
+guide and verify cleanup across loop transfers, propagation, recursion,
+closures and collection. The [CLI tests](../tests/cli/contexts.rs)
+cover lexical imports, visibility, inference and rejected programs.
+The [host tests](../tests/contexts.py) compare nested managers with
+Python on CPython 3.12 through 3.14. The [extension tests](../tests/extensions.rs)
+also exercise chained failures in a library with no Python imports.
+
+Run `goo run examples/training_report.goo` to see two scopes close
+on a missing value while the outer report continues. The same
+[example](../examples/training_report.goo) runs on Wasm, CPython
+and native targets.
