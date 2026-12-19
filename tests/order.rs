@@ -28,6 +28,41 @@ fn artifacts(package: &Package, tests: &[&str]) -> Vec<Vec<u8>> {
 }
 
 #[test]
+fn byte_window_overloads_follow_the_import_in_any_order() {
+  fn build(reversed: bool) -> Vec<Vec<u8>> {
+    let mut package = Package::single("");
+    package.sources.clear();
+    for (name, mut items) in [
+      (
+        "main",
+        vec![
+          "use rows::{pack, select};",
+          "fn main() { println(pack(b\"abc\", 2, 1), [1, 2].select(1)); }",
+          "#[test] fn check() { assert(b\"abc\".select(2).len() == 2 && [1].pack(1, 1).1 == []); }",
+        ],
+      ),
+      (
+        "rows",
+        vec!["pub use std::iter::{window_blocks as pack, windows as select};"],
+      ),
+    ] {
+      if reversed {
+        items.reverse();
+      }
+      package.sources.push(Source {
+        path: format!("src/{name}.goo").into(),
+        text: items.join("\n"),
+      });
+    }
+    if reversed {
+      package.sources.reverse();
+    }
+    artifacts(&package, &["check"])
+  }
+  assert!(build(false) == build(true));
+}
+
+#[test]
 fn typed_python_bindings_keep_their_lexical_target_in_any_order() {
   fn build(reverse: bool) -> Vec<Vec<u8>> {
     let mut package = Package::single("");

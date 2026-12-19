@@ -43,6 +43,13 @@ Group sizes and widths must be positive `i32` values. Empty inputs yield no
 groups. The [token batches example](../examples/token_batches.goo) turns
 UTF-8 bytes into pairs of input and target sequences.
 
+The `windows` and `window_blocks` functions also accept `bytes`. They
+measure lengths in octets and return `bytes` slices. For a `bytearray`
+or `memoryview`, pass `bytes(data)` to snapshot the input. The width can
+split a UTF-8 character. For example, `b"abcd".windows(3)` returns
+`[b"abc", b"bcd"]`. See the [byte window guide](../rfcs/0168-byte-windows.md#guide)
+for a complete example with two reads.
+
 When reading in chunks, prepend the previous suffix to each chunk before
 calling `window_blocks`. Each returned block stores `size` consecutive
 windows in `size + width - 1` items. At end of input, `suffix.windows(width)`

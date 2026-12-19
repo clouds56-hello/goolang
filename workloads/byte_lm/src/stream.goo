@@ -48,18 +48,18 @@ struct Stream {
   reader: Reader,
   chunk_size: i32,
   size: i32,
-  blocks: [[i32]],
+  blocks: [bytes],
   index: i32,
-  tail: [i32],
+  tail: bytes,
   started: bool,
 }
 
 impl Stream {
   fn new(reader: Reader, chunk_size: i32, size: i32) -> Self {
-    Self { reader, chunk_size, size, blocks: [], index: 0, tail: [], started: false }
+    Self { reader, chunk_size, size, blocks: [], index: 0, tail: b"", started: false }
   }
 
-  fn next_block(self) -> ([i32], Self) {
+  fn next_block(self) -> (bytes, Self) {
     if self.index < self.blocks.len() {
       return (self.blocks[self.index], Self { index: self.index + 1, ..self });
     }
@@ -71,18 +71,18 @@ impl Stream {
       reader = after;
       if chunk.len() == 0 {
         if tail.len() > CONTEXT {
-          return (tail, Self { reader, blocks: [], index: 0, tail: [], started: true, ..self });
+          return (tail, Self { reader, blocks: [], index: 0, tail: b"", started: true, ..self });
         }
         if !started {
           println(f"GOO_CORPUS needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
           assert(false);
         }
         reader = reader.rewind();
-        tail = [];
+        tail = b"";
         started = false;
         continue;
       }
-      let data = tail + [b for b in chunk];
+      let data = tail + chunk;
       let (blocks, rest) = data.window_blocks(CONTEXT + 1, self.size);
       if blocks.len() > 0 {
         return (blocks[0], Self { reader, blocks, index: 1, tail: rest, started: true, ..self });

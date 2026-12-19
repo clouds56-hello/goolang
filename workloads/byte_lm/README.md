@@ -359,6 +359,49 @@ cargo test --locked --test python cuda_graph_training -- --ignored --nocapture
 
 Set `GOO_PRECISION=bf16` to exercise replay with autocast enabled.
 
+## Prepare token IDs from bytes
+
+Use `byte_sequences(data, device)` from [corpus.goo](src/corpus.goo)
+to prepare a corpus of at least 17 bytes. It accepts all octets from
+0 through 255. The original `sequences(ids, device)` function accepts
+a list of `i32` IDs and still supports values outside that range.
+
+The trainer keeps text and extracted JSON Lines records in packed
+buffers. The [stream](src/stream.goo) calls
+[`window_blocks`](../../docs/standard_library.md#preparing-sequences)
+on bytes. The random sampler builds a single writable Python byte
+array. PyTorch views a writable buffer as `uint8`, converts it once to
+`torch.long` on the selected device and forms overlapping windows with
+`unfold`. A corpus of `N` bytes gives a tensor of shape `(N - 16, 17)`
+with strides `(1, 1)`. All of its windows share `8 * N` bytes of ID
+storage. The ID tensor is independent of the staging buffer. Moving
+Goo bytes to a native Python object and converting the dtype both
+involve copies.
+
+The [token benchmark](../token_windows/src/main.goo) compares the two
+public functions on the same encoded data. Its timer includes expansion
+into a list for the list path and conversion to a writable buffer for
+the bytes path. After timing it verifies every token, the shape and the
+storage size. To repeat the CPU measurement, run from the repository root.
+
+```sh
+cargo build --locked --release
+GOO_MIB=4 GOO_ROUNDS=5 bun run scripts/benchmark_tokens.ts
+```
+
+One run with CPython 3.14 and PyTorch 2.15.0 used five fresh processes
+per configuration, one PyTorch thread and a 4 MiB input. Peak RSS is
+the highest process measurement, including imports and verification.
+
+| Host | List median | Bytes median | List peak RSS | Bytes peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| CPython | 1,268.590 ms | 27.708 ms | 577.8 MiB | 576.5 MiB |
+| Native | 648.174 ms | 30.450 ms | 593.1 MiB | 578.8 MiB |
+
+These times cover token preparation only. The
+[streaming benchmark](../../scripts/benchmark_streaming.ts) includes
+the forward pass, backward pass and optimizer.
+
 ## Follow a batch
 
 - [corpus.goo](src/corpus.goo) turns bytes into token IDs. Overlapping

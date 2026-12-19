@@ -101,19 +101,48 @@ pub fn chunks<T>(items: [T], size: i32) -> [[T]] {
 }
 
 // Each window contains exactly size adjacent items.
-pub fn windows<T>(items: [T], size: i32) -> [[T]] {
+pub multi fn windows<T>(items: [T], size: i32) -> [[T]] {
   assert(size > 0);
   [items[i..i + size] for i in range(items.len() - size + 1)]
 }
 
+pub multi fn windows(items: bytes, size: i32) -> [bytes] {
+  assert(size > 0);
+  [items[i..i + size] for i in range(items.len() - size + 1)]
+}
+
+// Count the window starts in complete groups. A large width or group
+// size can produce zero groups without adding the two sizes together.
+fn block_end(length: i32, width: i32, size: i32) -> i32 {
+  assert(width > 0 && size > 0);
+  let count = max(0, length - (width - 1));
+  count - count % size
+}
+
 // Each packed block holds size overlapping windows. Prepend the remaining
 // suffix to the next chunk, or take its windows at end of input.
-pub fn window_blocks<T>(items: [T], width: i32, size: i32) -> ([[T]], [T]) {
-  assert(width > 0 && size > 0);
-  let overlap = width - 1;
-  let count = max(0, items.len() - overlap);
-  let used = count - count % size;
-  ([items[i..i + size + overlap] for i in range(0, used, size)], items[used..])
+pub multi fn window_blocks<T>(items: [T], width: i32, size: i32) -> ([[T]], [T]) {
+  let used = block_end(items.len(), width, size);
+  ([items[i..i + size + (width - 1)] for i in range(0, used, size)], items[used..])
+}
+
+pub multi fn window_blocks(items: bytes, width: i32, size: i32) -> ([bytes], bytes) {
+  let used = block_end(items.len(), width, size);
+  ([items[i..i + size + (width - 1)] for i in range(0, used, size)], items[used..])
+}
+
+#[test]
+fn pack_bytes_without_expanding_tokens() {
+  let data = b"\x00\xffabcd";
+  let (blocks, tail) = data.window_blocks(3, 2);
+  assert(blocks == [b"\x00\xffab", b"abcd"]);
+  assert(tail == b"cd");
+  assert(data.windows(3) == [b"\x00\xffa", b"\xffab", b"abc", b"bcd"]);
+  assert(data.window_blocks(1, 6) == ([data], b""));
+  assert(b"".window_blocks(1, 3) == ([], b""));
+  assert(data.windows(2147483647) == []);
+  assert(data.window_blocks(2147483647, 2147483647) == ([], data));
+  assert(data.window_blocks(2, 2147483647) == ([], data));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # RFC 0168 · Packed byte windows for training
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Streaming batches](0155-streaming-training.md), [JSON Lines training](0162-jsonl-training.md), [shuffling](0164-shuffled-training.md)
 
@@ -107,4 +107,21 @@ numerical kernel boundary are separate design decisions.
 
 ## Decision and evidence
 
-Proposed to keep byte corpora compact across reading and batching.
+Adopted the two overloads and a shared boundary calculation in
+[`std::iter`](../std/src/iter.goo). The [portable comparison](../tests/fixtures/window_blocks.goo)
+checks each block, suffix and row against the list implementation in
+7,350 read and batching cases. [Conformance checks](../tests/conformance.rs)
+cover the guide, explicit generic calls and invalid inputs. The
+[order test](../tests/order.rs) reexports the overloads under aliases
+and reverses the modules and their declarations.
+
+The [training workload](../workloads/byte_lm/src/corpus.goo) now feeds
+a writable Python byte array to PyTorch. The
+[integration test](../tests/byte_lm.py) overwrites the staging bytes,
+forces collection and verifies every octet and the final storage size.
+CPU FP32 and BF16 runs matched the [independent reference](../tests/streaming.py)
+on text and JSON Lines, including labels, partial groups and checkpoint
+tensors. On 4 MiB of encoded input, the [five-process measurements](../workloads/byte_lm/README.md#prepare-token-ids-from-bytes)
+showed a median preparation time of 27.708 ms on CPython and 30.450 ms
+on native Linux. Earlier examples kept identical bytes in all 545
+artifacts. Both build profiles reproduced them.

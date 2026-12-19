@@ -2,7 +2,7 @@ use python::torch;
 use python::torch::optim;
 use python::io::StringIO;
 use model::{CONTEXT, create_model, logits, train_step};
-use corpus::{sequences, batch};
+use corpus::{sequences, byte_sequences, batch};
 use stream::{Reader, Stream};
 use batches::Batches;
 use std::random::Random;
@@ -36,7 +36,7 @@ fn shuffle_preserves_labels_and_continues_after_a_short_group() {
 #[test]
 fn stream_rewinds_after_a_partial_batch() {
   let text = "Goo训练 across reads!\n";
-  let data = [b for b in text.encode()];
+  let data = text.encode();
   let input = StringIO(text);
   with input as reader {
     let mut cursor = Stream::new(Reader::Text(reader), 1, 3);
@@ -49,6 +49,17 @@ fn stream_rewinds_after_a_partial_batch() {
     }
   }
   assert(bool(input.closed));
+}
+
+#[test]
+fn byte_windows_keep_unsigned_values_and_overlap() {
+  let data = bytes(range(256));
+  let packed = byte_sequences(data, "cpu");
+  let expected = sequences([b for b in data], "cpu");
+  assert(bool(torch::equal(packed, expected)));
+  assert(str(packed.dtype) == "torch.int64");
+  assert(i32(packed.stride(0)) == 1 && i32(packed.stride(1)) == 1);
+  assert(i32(packed.untyped_storage().nbytes()) == 256 * 8);
 }
 
 #[test]

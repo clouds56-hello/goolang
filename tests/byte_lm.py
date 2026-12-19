@@ -98,6 +98,36 @@ def check_gradient_hook(api, model, x, y, bf16):
   print(x.device, "retained Goo gradient hook scaled one parameter and removal restored it")
 
 
+def check_byte_sequences(api, device):
+  raw = bytes(range(256))
+  width = api.CONTEXT + 1
+  expected = torch.tensor(list(raw), dtype=torch.long, device=device).unfold(0, width, 1)
+  build = torch.frombuffer
+  buffers = []
+
+  def observe(data, *args, **kwargs):
+    assert isinstance(data, bytearray) and bytes(data) == raw
+    result = build(data, *args, **kwargs)
+    assert result.dtype == torch.uint8 and result.numel() == len(raw)
+    buffers.append(data)
+    return result
+
+  with patch.object(torch, "frombuffer", observe):
+    rows = api.byte_sequences(raw, device)
+  assert len(buffers) == 1
+  buffers.pop()[:] = bytes(len(raw))
+  gc.collect()
+  assert rows.stride() == (1, 1)
+  assert rows.untyped_storage().nbytes() == rows.element_size() * len(raw)
+  torch.testing.assert_close(rows, expected, check_stride=True)
+  torch.testing.assert_close(rows, api.sequences(list(raw), device))
+  torch.testing.assert_close(api.byte_sequences(raw[:width], device), expected[:1])
+  # Existing list callers can supply token IDs outside the byte range.
+  values = [-1, *range(1, width - 1), 257]
+  torch.testing.assert_close(api.sequences(values, device), torch.tensor([values], device=device))
+  print(device, "packed byte windows matched all octets and retained independent ID storage")
+
+
 def check_steps(api, device, kernels=None, *, bf16=False):
   torch.manual_seed(23)
   data = list("Three little birds sang together. 三只鸟".encode())
@@ -199,6 +229,7 @@ def check(path, device="cpu", checkpoint=None, native_checkpoint=None, *, kernel
   api = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(api)
   torch.set_num_threads(1)
+  check_byte_sequences(api, device)
   if path.suffix == ".pyc" and kernels is None:
     check_settings(api)
   model, x = check_steps(api, device, kernels, bf16=os.getenv("GOO_PRECISION") == "bf16")

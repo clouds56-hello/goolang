@@ -1,12 +1,13 @@
 use std::env::var;
 use python::importlib;
+use python::builtins as py;
 use python::time;
 use python::torch;
 use python::torch::cuda;
 use python::torch::optim;
 use python::PyObject;
 use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_adamw};
-use corpus::{read_tokens, open_corpus, sequences, batch};
+use corpus::{read_tokens, open_corpus, buffer_rows, batch};
 use documents::Documents;
 use stream::{Reader, Stream};
 use batches::{BATCH_SIZE, Batches};
@@ -135,15 +136,12 @@ fn train(device: str, replay: bool, seed: int) {
       Option::None => { with open_corpus() as reader { run(Reader::Text(reader)); } },
     }
   } else {
-    let tokens = match source {
-      Option::Some(records) => [b for data in records for b in data],
-      Option::None => read_tokens(),
-    };
-    if tokens.len() <= CONTEXT {
+    let tokens = read_tokens(source);
+    if int(py::len(tokens)) <= CONTEXT {
       println(f"GOO_CORPUS needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
       assert(false);
     }
-    let rows = sequences(tokens, device);
+    let rows = buffer_rows(tokens, device);
     let (probe, labels) = batch(rows, BATCH_SIZE);
     measure(model, device, probe, labels, timed, () => {
       run_steps(steps, replay, () => {

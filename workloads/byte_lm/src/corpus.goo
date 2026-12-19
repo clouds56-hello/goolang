@@ -5,7 +5,7 @@ use python::pathlib::Path;
 use python::torch;
 use python::PyObject;
 use model::CONTEXT;
-use std::iter::flat_map;
+use documents::Documents;
 
 fn embedded_lines() -> [str] {
   [
@@ -16,12 +16,19 @@ fn embedded_lines() -> [str] {
   ]
 }
 
-fn read_tokens() -> [i32] {
+// A single writable byte buffer keeps Python's per-token objects out
+// of the input pipeline. JSON Lines can grow beyond a single record.
+fn read_tokens(source: Option<Documents>) -> PyObject {
+  if let Option::Some(records) = source {
+    let tokens = py::bytearray();
+    for data in records { tokens.extend(data); }
+    return tokens;
+  }
   let path = var("GOO_CORPUS").unwrap_or("");
   if path != "" {
-    return [b for b in str(Path(path).read_text(encoding: "utf-8")).encode()];
+    return py::bytearray(Path(path).read_text(encoding: "utf-8"), encoding: "utf-8");
   }
-  embedded_lines().flat_map(line => [b for b in line.encode()])
+  py::bytearray("".join(embedded_lines()), encoding: "utf-8")
 }
 
 fn open_corpus() -> PyObject {
@@ -37,9 +44,20 @@ pub fn sequences(tokens: [i32], device: str) -> PyObject {
   torch::tensor(tokens, dtype: torch::long, device: device).unfold(0, CONTEXT + 1, 1)
 }
 
+pub fn byte_sequences(tokens: bytes, device: str) -> PyObject {
+  assert(tokens.len() > CONTEXT);
+  buffer_rows(py::bytearray(tokens), device)
+}
+
+// Only the uint8 tensor shares the writable staging buffer. Convert
+// once before unfolding so the long tensor holds one ID per byte.
+fn buffer_rows(buffer: PyObject, device: str) -> PyObject {
+  let ids = torch::frombuffer(buffer, dtype: torch::uint8);
+  ids.to(device: device, dtype: torch::long).unfold(0, CONTEXT + 1, 1)
+}
+
 fn batch(rows: PyObject, size: i32) -> (PyObject, PyObject) {
-  let count = i32(rows.size(0));
-  let indices = torch::randint(count, [size], device: rows.device);
+  let indices = torch::randint(rows.size(0), [size], device: rows.device);
   split_labels(rows.index_select(0, indices))
 }
 

@@ -2,7 +2,7 @@ use python::torch;
 use python::PyObject;
 use std::random::Random;
 use model::CONTEXT;
-use corpus::{sequences, split_labels};
+use corpus::{byte_sequences, split_labels};
 use stream::Stream;
 
 const BATCH_SIZE: i32 = 16;
@@ -59,7 +59,7 @@ impl Batches {
       return (chosen, Self { pending, ..self });
     }
     let (data, stream) = self.stream.next_block();
-    let rows = sequences(data, self.device);
+    let rows = byte_sequences(data, self.device);
     let count = data.len() - CONTEXT;
     let Option::Some(rng) = self.rng else {
       return (batch(rows, count), Self { stream, ..self });

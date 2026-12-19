@@ -1,0 +1,39 @@
+// Compare the two public entry points on the same already-encoded data.
+// Each timed region includes any conversion of the input to list elements.
+use byte_lm::corpus::{byte_sequences, sequences};
+use byte_lm::model::CONTEXT;
+use std::env::var;
+use python::{PyObject, time, torch};
+
+fn clock() -> float = time::perf_counter;
+
+fn rows(data: bytes, packed: bool) -> PyObject {
+  if packed { byte_sequences(data, "cpu") }
+  else { sequences([b for b in data], "cpu") }
+}
+
+fn main() {
+  torch::set_num_threads(1);
+  let mode = var("GOO_TOKENS").unwrap_or("bytes");
+  assert(mode == "bytes" || mode == "list");
+  let packed = mode == "bytes";
+  let mib = int(var("GOO_MIB").unwrap_or("1"));
+  assert(mib >= 1 && mib <= 4);
+  let unit = bytes(range(256));
+  let data = unit * (i32(mib) * 4096);
+  let warm = rows(unit, packed);
+  assert(i32(warm[0][CONTEXT]) == CONTEXT);
+  let start = clock();
+  let tokens = rows(data, packed);
+  let seconds = clock() - start;
+
+  // Check the shape, overlapping storage and all input IDs after timing.
+  assert(i32(tokens.size(0)) == data.len() - CONTEXT);
+  assert(i32(tokens.size(1)) == CONTEXT + 1);
+  assert(i32(tokens.stride(0)) == 1 && i32(tokens.stride(1)) == 1);
+  assert(i32(tokens.untyped_storage().nbytes()) == 8 * data.len());
+  assert(str(tokens.dtype) == "torch.int64");
+  let ids = tokens.as_strided([data.len()], [1]);
+  assert(bool(torch::equal(ids.view(-1, 256), torch::arange(256).expand(data.len() / 256, 256))));
+  println(mode, data.len(), seconds);
+}

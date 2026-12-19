@@ -975,7 +975,39 @@ fn standard_library_callbacks_run_once_and_windows_keep_order() {
 #[test]
 fn standard_library_streaming_windows() {
   expect_guide(include_str!("../rfcs/0155-streaming-training.md"));
+  expect_guide(include_str!("../rfcs/0168-byte-windows.md"));
   expect(include_str!("fixtures/window_blocks.goo"), "7350\n");
+}
+
+#[test]
+fn byte_windows_preserve_list_calls_and_require_a_snapshot() {
+  expect(
+    r#"
+      use std::iter::{windows as rows, window_blocks as pack};
+      fn main() {
+        let source: bytearray = b"abcd";
+        let select: (bytes, i32) => [bytes] = rows;
+        assert(select(bytes(source), 2) == [b"ab", b"bc", b"cd"]);
+        assert(bytes(memoryview(source)).pack(2, 2) == ([b"abc"], b"cd"));
+        assert(rows::<i32>([1, 2], 2) == [[1, 2]]);
+        assert(pack::<i32>([1, 2], 2, 3) == ([], [1, 2]));
+      }
+    "#,
+    "",
+  );
+  for source in ["bytearray(b\"x\")", "memoryview(b\"x\")", "\"x\""] {
+    let package = Package::single(format!(
+      "use std::iter::window_blocks; fn main() {{ {source}.window_blocks(2, 1); }}"
+    ));
+    assert!(package.check().is_err(), "{source}");
+  }
+  for call in ["windows(0)", "window_blocks(-1, 1)", "window_blocks(1, 0)"] {
+    for output in run(&format!(
+      "use std::iter::{{windows, window_blocks}}; fn main() {{ b\"\".{call}; }}"
+    )) {
+      assert!(!output.status.success());
+    }
+  }
 }
 
 #[test]

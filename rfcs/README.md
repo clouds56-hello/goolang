@@ -173,7 +173,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Implemented |
 | [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Implemented |
 | [0154](0154-operator-protocols.md) | Addition, indexing and equality protocols | Implemented |
-| [0155](0155-streaming-training.md) | Streaming training batches | Implemented |
+| [0155](0155-streaming-training.md) | Streaming training batches | Implemented, byte overloads added by [0168](0168-byte-windows.md) |
 | [0156](0156-lazy-iteration.md) | Lazy iteration | Implemented |
 | [0157](0157-lexical-paths.md) | Lexical paths | Implemented |
 | [0158](0158-process-inputs.md) | Process arguments and environment | Implemented |
@@ -186,5 +186,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0165](0165-typed-python-bindings.md) | Typed Python function bindings | Implemented, extended by [0166](0166-python-results.md) |
 | [0166](0166-python-results.md) | Recoverable Python calls | Implemented |
 | [0167](0167-python-callbacks.md) | Goo callbacks for Python | Implemented |
-| [0168](0168-byte-windows.md) | Packed byte windows for training | Proposed |
+| [0168](0168-byte-windows.md) | Packed byte windows for training | Implemented |
 | [0169](0169-python-kernel-buffers.md) | Writable output buffers for Python kernels | Proposed |
