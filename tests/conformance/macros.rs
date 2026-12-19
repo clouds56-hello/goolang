@@ -171,3 +171,37 @@ fn macro_documentation_examples() {
   }
   assert_eq!(count, 2);
 }
+
+#[test]
+fn standard_logging_guide_and_gradient_example() {
+  super::expect_guide(include_str!("../../rfcs/0153-logging-macros.md"));
+  expect(
+    include_str!("../../examples/trace_training.goo"),
+    concat!(
+      "call update\ncall open\ndebug 2.0\ncall close\nOption::Some(1.5)\n",
+      "call update\ncall open\ncall close\nOption::None\n"
+    ),
+  );
+}
+
+#[test]
+fn standard_logging_is_lexical_and_observes_an_expression_once() {
+  expect(
+    r#"
+    use mod std::logging as log;
+    #[log::trace]
+    fn countdown(value: i32, println: bool) -> i32 {
+      if value == 0 { return 0; }
+      1 + countdown(value - 1, println)
+    }
+    fn main() {
+      let mut n = 0;
+      let value = 4;
+      let saved = @observe({ n += 1; countdown(value - 2, false) });
+      println(saved, n, value);
+      use std::logging::debug as observe;
+    }
+    "#,
+    "call countdown\ncall countdown\ncall countdown\ndebug 2\n2 1 4\n",
+  );
+}

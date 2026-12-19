@@ -158,7 +158,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented, extended by [0139](0139-type-parameter-defaults.md) |
 | [0138](0138-exhaustive-bindings.md) | Exhaustive binding patterns | Implemented |
 | [0139](0139-type-parameter-defaults.md) | Default type parameters | Implemented |
-| [0140](0140-standard-library.md) | A portable standard library written in Goo | Implemented |
+| [0140](0140-standard-library.md) | A portable standard library written in Goo | Implemented, extended by [0153](0153-logging-macros.md) |
 | [0141](0141-python-imports.md) | Calling Python from Goo | Implemented, extended by [0143](0143-native-python.md) |
 | [0142](0142-native-aot.md) | Native ahead-of-time compilation | Implemented |
 | [0143](0143-native-python.md) | Opting in to Python from a native application | Implemented, extended by [0144](0144-python-extensions.md) |
@@ -171,4 +171,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0150](0150-core-context-managers.md) | Context managers written in Goo | Implemented, extended by [0151](0151-protocol-methods.md) |
 | [0151](0151-protocol-methods.md) | Protocol methods | Implemented |
 | [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Implemented |
-| [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Proposed |
+| [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Implemented |

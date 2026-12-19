@@ -1,7 +1,7 @@
 # The Goo standard library
 
 The compiler bundles the [Goo sources](../std/src) for `std`. Programs can
-import a function into one file or block, or give a module a short name.
+import a function or macro into one file or block, or give a module a short name.
 No manifest entry or library installation is needed.
 
 ```rust
@@ -53,6 +53,23 @@ returns `Option<float>`. The mean and variance of an empty list are both
 | --- | --- |
 | `mean(values)` | Arithmetic mean, using the sum divided by the count |
 | `variance(values)` | Population variance using a running mean, dividing by the total count |
+
+## Logging
+
+Write `use std::logging::{trace, debug};` to import the
+[two logging macros](../std/src/logging.goo).
+
+- Apply `#[trace]` to a function or method. Each entry prints `call` and
+  its written name, including on recursive calls.
+- Use `@debug(expr)` inside a calculation. It evaluates the expression
+  once, prints `debug` and the value, then returns that value. The
+  expression must work as a `let` initializer without a type annotation
+  and support `println`. For an empty list, give a local its type first.
+
+In the [gradient update](../examples/trace_training.goo), a nonempty
+batch prints `debug 2.0`. An empty batch exits through `?` before the
+print. Both paths log `call close` as the context ends. See the
+[macro guide](macros.md) to write your own instrumentation.
 
 ## Testing the library
 

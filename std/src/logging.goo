@@ -1,0 +1,20 @@
+// Log entry after the caller has supplied the function's arguments.
+pub macro trace($fn: FunctionDecl) {
+  println("call", $fn.name);
+  $fn.body
+}
+
+// Keep one value so printing and returning it share the same evaluation.
+pub macro debug($expr) {
+  let value = $expr;
+  println("debug", value);
+  value
+}
+
+#[test]
+#[trace]
+fn debug_evaluates_once() {
+  let mut count = 0;
+  let value = @debug({ count += 1; count });
+  assert(count == 1 && value == 1);
+}

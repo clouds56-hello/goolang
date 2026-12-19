@@ -5,6 +5,11 @@ Write `@name(...)` where you want an expression. Put `#[name]` or
 compiler expands a Goo template before checking the resulting program.
 The generated code runs on Wasm, CPython and native targets.
 
+To get started with existing macros, import
+`use std::logging::{trace, debug};`. Try `#[trace]` on a function
+and `@debug(value)` inside it. See [logging](standard_library.md#logging)
+for the output and the [training example](../examples/trace_training.goo).
+
 ## A first example
 
 Save this program as `steps.goo` and run `goo run steps.goo`.

@@ -780,6 +780,7 @@ fn library_and_rfc_tests() {
     ("tickets.goo", 2),
     ("tides.goo", 2),
     ("timetable.goo", 1),
+    ("trace_training.goo", 2),
     ("traffic.goo", 2),
     ("trail", 1),
     ("trail/packages/hikes", 1),

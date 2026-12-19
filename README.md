@@ -108,6 +108,7 @@ such as `#[protocol(enter)]`.
 | [Label sheets](examples/sheets.goo) | `goo run examples/sheets.goo` | [Unpack function parameters](docs/language.md#parameter-patterns) and calculate a default from the two dimensions of a sheet |
 | [Delivery schedule](examples/shifts.goo) | `goo run examples/shifts.goo` | [Iterate a custom type](docs/language.md#user-defined-loop-sources) to list the hours when each desk accepts deliveries |
 | [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use nested [context managers](docs/language.md#context-managers) to close every tag even when a loss is missing |
+| [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
 | [Settings](examples/settings.goo) | `goo run examples/settings.goo` | Search settings in priority order, skipping blank values |
 | [Turnstile](examples/turnstile.goo) | `goo run examples/turnstile.goo` | Trace each passenger count with [expression labels](docs/language.md#expression-labels) |
@@ -178,7 +179,7 @@ such as `#[protocol(enter)]`.
 
 This is a working prototype. The compiler checks every module of a package together. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on all targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
-- The [standard library](docs/standard_library.md) supplies Goo modules for preparing sequences and computing statistics.
+- The [standard library](docs/standard_library.md) supplies Goo modules for preparing sequences, computing statistics and tracing calls.
 - [Python interoperability](docs/python.md) covers imports, bytecode libraries and [compiled extension modules](docs/python.md#compile-a-python-extension).
 - [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA. Try [CUDA graph replay](workloads/byte_lm/README.md#replay-training-on-cuda) to measure training throughput.
 - [Numerical kernels](docs/kernels.md) compile Goo functions to CPU loops and NVIDIA PTX, with first-order gradients and last-axis sums for PyTorch.

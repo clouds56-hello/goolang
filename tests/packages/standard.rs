@@ -92,9 +92,11 @@ fn explicit_std_names_keep_their_meaning() {
 fn unused_standard_imports_have_no_artifact_cost() {
   let code = "pub fn inc(n: i32) -> i32 { n + 1 }";
   let plain = Package::single(code).check().unwrap();
-  let extra = Package::single(format!("use std::iter::chunks; {code}"))
-    .check()
-    .unwrap();
+  let extra = Package::single(format!(
+    "use std::iter::chunks; use std::logging::{{trace, debug}}; {code}"
+  ))
+  .check()
+  .unwrap();
   assert_eq!(wasm::emit(&plain).unwrap(), wasm::emit(&extra).unwrap());
   assert_eq!(python::emit(&plain).unwrap(), python::emit(&extra).unwrap());
 }

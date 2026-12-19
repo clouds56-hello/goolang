@@ -1,6 +1,6 @@
 # RFC 0153 · Tracing calls and inspecting values
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Standard library](0140-standard-library.md), [Macros](0152-compile-time-macros.md)
 
@@ -80,3 +80,9 @@ if a concrete logging application needs them.
 The design discussion used `#[trace]` and `@debug(expr)` to distinguish
 a declaration macro from an explicit call. Implement both examples with
 the same template syntax available to every Goo package.
+
+Both macros live in [logging.goo](../std/src/logging.goo). The
+[conformance tests](../tests/conformance/macros.rs) run the guide,
+recursive calls and a [gradient update](../examples/trace_training.goo)
+with a missing value. [Import tests](../tests/packages/standard.rs)
+compare emitted artifacts with and without unused imports.

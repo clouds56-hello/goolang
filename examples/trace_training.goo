@@ -1,0 +1,40 @@
+// Inspect a gradient update. An empty batch skips the update and
+// still leaves the scope through close().
+use std::logging::{debug, trace};
+use std::stats::mean;
+
+struct Batch { gradients: [float] }
+
+impl Batch {
+  #[trace]
+  #[protocol(enter)]
+  fn open(self) -> [float] { self.gradients }
+
+  #[trace]
+  #[protocol(exit)]
+  fn close(self) {}
+}
+
+#[trace]
+fn update(weight: float, batch: Batch, rate: float = 0.25) -> Option<float> {
+  with batch as gradients {
+    let gradient = @debug(mean(gradients)?);
+    return Option::Some(weight - rate * gradient);
+  }
+}
+
+fn main() {
+  println(update(2.0, Batch { gradients: [1.0, 3.0] }));
+  println(update(2.0, Batch { gradients: [] }));
+}
+
+#[test]
+fn one_step_uses_the_mean_gradient() {
+  let batch = Batch { gradients: [1.0, 3.0] };
+  assert(update(2.0, batch) == Option::Some(1.5));
+}
+
+#[test]
+fn empty_batch_skips_the_update() {
+  assert(update(2.0, Batch { gradients: [] }) == Option::None);
+}
