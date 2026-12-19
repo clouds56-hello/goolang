@@ -9,7 +9,11 @@ goo build examples/checkout -t python --python-version 3.13 -o receipt.pyc
 goo build examples/numbers --out-dir build/libs
 ```
 
-`goo run` and `goo test` compile into a temporary directory. Neither command replaces an existing build. `goo run` defaults to WebAssembly, while `goo test` defaults to both targets. Use `-t wasm` or `-t python` to select one.
+`goo run` and `goo test` use temporary files. Neither command replaces an existing build. `goo run` defaults to WebAssembly, while `goo test` defaults to Wasm and CPython. Use `-t wasm`, `-t python` or `-t native` to select one.
+
+## Native code
+
+Use `goo build -t native` on little-endian Linux with Clang. The [native guide](native.md) covers standalone executables, shared libraries, the C calling convention, GC handles and benchmarking. Native compilation uses the same package rules and checked IR.
 
 ## Call a library
 

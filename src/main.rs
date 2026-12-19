@@ -1,5 +1,5 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use goolang::{Package, ir::Program, package::valid_package_name, python, wasm};
+use goolang::{Package, ir::Program, native, package::valid_package_name, python, wasm};
 use std::{
   env, fs,
   io::{self, Write},
@@ -10,7 +10,7 @@ use std::{
 #[derive(Parser)]
 #[command(
   name = "goo",
-  about = "Compile Goolang packages to WebAssembly and CPython bytecode",
+  about = "Compile Goo packages to WebAssembly, CPython bytecode or native code",
   version
 )]
 struct Cli {
@@ -85,6 +85,7 @@ struct Input {
 #[derive(Clone, Copy, ValueEnum)]
 enum BuildTarget {
   Both,
+  Native,
   Wasm,
   #[value(alias = "pyc")]
   Python,
@@ -93,6 +94,7 @@ enum BuildTarget {
 #[derive(Clone, Copy, ValueEnum)]
 enum Target {
   Wasm,
+  Native,
   #[value(alias = "pyc")]
   Python,
 }
@@ -101,8 +103,17 @@ impl BuildTarget {
   fn targets(self) -> &'static [Target] {
     match self {
       Self::Both => &[Target::Wasm, Target::Python],
+      Self::Native => &[Target::Native],
       Self::Wasm => &[Target::Wasm],
       Self::Python => &[Target::Python],
+    }
+  }
+
+  fn check(self, program: &Program) -> Result<(), String> {
+    match self {
+      Self::Native => native::check_target(program),
+      Self::Both | Self::Wasm => wasm::check_target(program),
+      Self::Python => Ok(()),
     }
   }
 }
@@ -112,6 +123,7 @@ impl Target {
     match self {
       Self::Wasm => "wasm",
       Self::Python => "python",
+      Self::Native => "native",
     }
   }
 
@@ -119,6 +131,7 @@ impl Target {
     match self {
       Self::Wasm => "wasm",
       Self::Python => "pyc",
+      Self::Native => "native",
     }
   }
 
@@ -126,6 +139,7 @@ impl Target {
     match self {
       Self::Wasm => wasm::emit(program),
       Self::Python => python::emit_for(program, version),
+      Self::Native => native::emit(program),
     }
   }
 }
@@ -180,14 +194,19 @@ fn build(
 ) -> Result<(), String> {
   let targets = target.targets();
   if targets.len() > 1 && output.is_some() {
-    return Err("use -o with --target wasm or --target python, or use --out-dir for both".into());
+    return Err(
+      "use -o with --target wasm, --target python or --target native, or use --out-dir for both"
+        .into(),
+    );
   }
   let dir = dir.unwrap_or_else(|| pkg.root.join("build"));
   let mut pending = Vec::new();
   for target in targets {
-    let path = output
-      .clone()
-      .unwrap_or_else(|| dir.join(format!("{}.{}", pkg.name, target.extension())));
+    let path = output.clone().unwrap_or_else(|| match target {
+      Target::Native if program.entry.is_none() => dir.join(format!("lib{}.so", pkg.name)),
+      Target::Native => dir.join(&pkg.name),
+      _ => dir.join(format!("{}.{}", pkg.name, target.extension())),
+    });
     if path.extension().is_some_and(|s| s == "goo")
       || path.file_name().is_some_and(|s| s == "Goo.toml")
     {
@@ -197,11 +216,15 @@ fn build(
       ));
     }
     let bytes = target.compile(program, version)?;
-    pending.push((path, bytes));
+    pending.push((
+      path,
+      bytes,
+      matches!(target, Target::Native) && program.entry.is_some(),
+    ));
   }
   // Generate every artifact before replacing any previous successful build.
   let mut staged = Vec::new();
-  for (path, bytes) in pending {
+  for (path, bytes, executable) in pending {
     let write = || -> io::Result<_> {
       let parent = path
         .parent()
@@ -214,6 +237,9 @@ fn build(
       let mut temp = tempfile::NamedTempFile::new_in(parent)?;
       temp.write_all(&bytes)?;
       temp.flush()?;
+      if executable {
+        make_executable(temp.path())?;
+      }
       Ok(temp)
     };
     let file = write().map_err(|e| format!("cannot write {}: {e}", path.display()))?;
@@ -228,6 +254,15 @@ fn build(
   Ok(())
 }
 
+fn make_executable(path: &Path) -> io::Result<()> {
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+  }
+  Ok(())
+}
+
 fn launch<T>(
   path: &Path,
   target: Target,
@@ -237,6 +272,8 @@ fn launch<T>(
   execute: impl Fn(&mut Command) -> io::Result<T>,
 ) -> Result<T, String> {
   match target {
+    Target::Native => execute(Command::new(path).args(test))
+      .map_err(|e| format!("cannot launch native program: {e}")),
     Target::Python => execute(
       Command::new(version.interpreter())
         .args(if program.python_imports.is_some() {
@@ -274,14 +311,25 @@ fn run(program: &Program, target: Target, version: python::Version) -> Result<()
   if program.entry.is_none() {
     return Err("this package has no main function. Use `goo build` to compile a library.".into());
   }
-  let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-  let path = dir.path().join(format!("program.{}", target.extension()));
-  fs::write(&path, target.compile(program, version)?).map_err(|e| e.to_string())?;
+  let path = match target {
+    Target::Native => native::compile(program)?,
+    _ => temporary(target, target.compile(program, version)?)?,
+  };
   let status = launch(&path, target, program, version, None, Command::status)?;
   if !status.success() {
     return Err(format!("program failed ({status})"));
   }
   Ok(())
+}
+
+fn temporary(target: Target, bytes: Vec<u8>) -> Result<tempfile::TempPath, String> {
+  let file = tempfile::Builder::new()
+    .suffix(&format!(".{}", target.extension()))
+    .tempfile()
+    .map_err(|e| e.to_string())?
+    .into_temp_path();
+  fs::write(&file, bytes).map_err(|e| e.to_string())?;
+  Ok(file)
 }
 
 fn test(
@@ -295,9 +343,7 @@ fn test(
   let suite = package
     .test_suite(filter.as_deref().unwrap_or_default())
     .map_err(|e| package.render(&e))?;
-  if matches!(target, BuildTarget::Wasm | BuildTarget::Both) {
-    wasm::check_target(&suite.program)?;
-  }
+  target.check(&suite.program)?;
   let count = suite.names().count();
   if count == 0
     && let Some(filter) = filter
@@ -310,16 +356,14 @@ fn test(
     }
     return Ok(());
   }
-  let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
   let mut binaries = Vec::new();
   if count != 0 {
     for &target in target.targets() {
-      let path = dir.path().join(format!("tests.{}", target.extension()));
-      let bytes = match target {
-        Target::Wasm => wasm::emit(&suite.program)?,
-        Target::Python => python::emit_tests(&suite, version)?,
+      let path = match target {
+        Target::Wasm => temporary(target, wasm::emit(&suite.program)?)?,
+        Target::Python => temporary(target, python::emit_tests(&suite, version)?)?,
+        Target::Native => native::compile_tests(&suite)?,
       };
-      fs::write(&path, bytes).map_err(|e| e.to_string())?;
       binaries.push((path, target));
     }
   }
@@ -375,8 +419,8 @@ fn execute(cli: Cli) -> Result<(), String> {
     Action::New { directory, lib } => new_package(&directory, lib),
     Action::Check { input, target } => {
       let (pkg, program) = input.check()?;
-      if matches!(target, Some(BuildTarget::Wasm | BuildTarget::Both)) {
-        wasm::check_target(&program)?;
+      if let Some(target) = target {
+        target.check(&program)?;
       }
       let count = pkg.sources.len();
       let suffix = if count == 1 { "" } else { "s" };

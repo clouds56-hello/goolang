@@ -1,4 +1,4 @@
-//! Compile a complete Goolang package once and emit either binary format.
+//! Compile a complete Goolang package once and emit target artifacts.
 //!
 //! Use [`Package::load`] for a manifest, directory or member path. A small
 //! program can also be compiled directly from memory.
@@ -34,6 +34,7 @@ pub mod types;
 
 mod check;
 pub mod ir;
+pub mod native;
 pub use check::{TestSuite, check};
 pub mod python;
 pub mod wasm;

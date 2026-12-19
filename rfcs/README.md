@@ -160,4 +160,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0139](0139-type-parameter-defaults.md) | Default type parameters | Implemented |
 | [0140](0140-standard-library.md) | A portable standard library written in Goo | Implemented |
 | [0141](0141-python-imports.md) | Calling Python from Goo | Implemented |
-| [0142](0142-native-aot.md) | Native ahead-of-time compilation | Proposed |
+| [0142](0142-native-aot.md) | Native ahead-of-time compilation | Implemented |

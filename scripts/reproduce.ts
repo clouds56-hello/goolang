@@ -71,9 +71,10 @@ function command(checkout: Checkout, selector: string, action: string) {
 
 // Give each output an independent name. Different directories can use
 // the same package name, and a manifest can rename its directory.
-function buildPair(debug: Checkout, release: Checkout, selector: string, out: string, version?: string) {
-  const format = version ? `py${version}.pyc` : "wasm";
-  const flags = version ? ["-t", "python", "--python-version", version] : ["-t", "wasm"];
+function buildPair(debug: Checkout, release: Checkout, selector: string, out: string, target = "wasm") {
+  const python = formats.includes(target);
+  const format = python ? `py${target}.pyc` : target;
+  const flags = python ? ["-t", "python", "--python-version", target] : ["-t", target];
   function build(checkout: Checkout, mode: string) {
     const path = join(out, `${mode}.${format}`);
     run([...command(checkout, selector, "build"), ...flags, "-o", path]);
@@ -85,7 +86,7 @@ function buildPair(debug: Checkout, release: Checkout, selector: string, out: st
   return b;
 }
 
-function execute(selector: string, wasm: string, bytecode: Map<string, string>, hosts: Python[]) {
+function execute(selector: string, wasm: string, bytecode: Map<string, string>, hosts: Python[], native?: string) {
   const module = new WebAssembly.Module(readFileSync(wasm));
   const app = WebAssembly.Module.exports(module).some(e => e.kind === "function" && e.name === "_start");
   let stdout = Buffer.alloc(0);
@@ -93,6 +94,7 @@ function execute(selector: string, wasm: string, bytecode: Map<string, string>, 
     const host = readFileSync(join(root, "src/wasm/run.js"), "utf8");
     stdout = run([runners[0], "-e", host, wasm]);
     compareBytes(`${selector} stdout on Node`, stdout, run([runners[1], "-e", host, wasm]));
+    if (native) compareBytes(`${selector} native stdout`, stdout, run([native]));
   }
   // Loading a Python library must also succeed and produce no output.
   for (const { path, version } of hosts) {
@@ -102,23 +104,25 @@ function execute(selector: string, wasm: string, bytecode: Map<string, string>, 
   return app;
 }
 
-function testPair(debug: Checkout, release: Checkout, selector: string, hosts: Python[]) {
+function testPair(debug: Checkout, release: Checkout, selector: string, hosts: Python[], native: boolean) {
   const left = command(debug, selector, "test");
   const right = command(release, selector, "test");
   const names = run([...left, "--list"]);
   compareBytes(`${selector} test list`, names, run([...right, "--list"]));
   if (!names.length) return 0;
+  const nativeReport = native ? run([...right, "-t", "native"]) : undefined;
   for (const { path, version } of hosts) {
     // Each goo test invocation also checks Wasm against Python.
     const flags = ["--python-version", version];
     const a = run([...left, ...flags], { GOO_JS: runners[0], GOO_PYTHON: path });
     const b = run([...right, ...flags], { GOO_JS: runners[1], GOO_PYTHON: path });
     compareBytes(`${selector} test report on ${path}`, a, b);
+    if (nativeReport) compareBytes(`${selector} native test report`, b, nativeReport);
   }
   return names.toString().trimEnd().split("\n").length;
 }
 
-export function reproduce(debug: Checkout, release: Checkout, inputs: string[]) {
+export function reproduce(debug: Checkout, release: Checkout, inputs: string[], native = false) {
   const examples = discoverExamples(release.examples);
   // Both checkouts must cover exactly the same selectors.
   const other = discoverExamples(debug.examples);
@@ -143,10 +147,11 @@ export function reproduce(debug: Checkout, release: Checkout, inputs: string[]) 
       for (const version of formats) {
         bytecode.set(version, buildPair(debug, release, selector, folder, version));
       }
-      binaries += 1 + bytecode.size;
-      const app = execute(selector, wasm, bytecode, python);
+      const machineCode = native ? buildPair(debug, release, selector, folder, "native") : undefined;
+      binaries += 1 + bytecode.size + Number(native);
+      const app = execute(selector, wasm, bytecode, python, machineCode);
       if (app) apps++;
-      const count = testPair(debug, release, selector, python);
+      const count = testPair(debug, release, selector, python, native);
       if (count) suites++;
       tests += count;
       console.log(`Verified ${selector} (${app ? "application" : "library"})`);
@@ -155,18 +160,18 @@ export function reproduce(debug: Checkout, release: Checkout, inputs: string[]) 
     rmSync(out, { recursive: true, force: true });
   }
   const libraries = examples.length - apps;
-  const hosts = runners.length + python.length;
+  const hosts = runners.length + python.length + Number(native);
   return { binaries, apps, libraries, suites, tests, hosts };
 }
 
 if (import.meta.main) {
   const { positionals, values } = parseArgs({
     args: Bun.argv.slice(2),
-    options: { "debug-root": { type: "string" }, help: { type: "boolean" } },
+    options: { "debug-root": { type: "string" }, native: { type: "boolean" }, help: { type: "boolean" } },
     allowPositionals: true,
   });
   if (values.help) {
-    console.log("bun run scripts/reproduce.ts [--debug-root CHECKOUT] [python3.12 python3.13 python3.14]");
+    console.log("bun run scripts/reproduce.ts [--native] [--debug-root CHECKOUT] [python3.12 python3.13 python3.14]");
     console.log("Compare prebuilt debug and release compilers. The debug checkout defaults to this one.");
     process.exit(0);
   }
@@ -177,7 +182,7 @@ if (import.meta.main) {
   const debug = checkout(resolve(values["debug-root"] ?? root), "debug");
   const release = checkout(root, "release");
   const inputs = positionals.length ? positionals : [process.env.GOO_PYTHON || "python3"];
-  const { binaries, apps, libraries, suites, tests, hosts } = reproduce(debug, release, inputs);
+  const { binaries, apps, libraries, suites, tests, hosts } = reproduce(debug, release, inputs, values.native);
   console.log(`Compared ${binaries} binaries for ${apps} applications and ${libraries} libraries.`);
   console.log(`Ran applications on ${hosts} hosts and ${tests} tests in ${suites} suites.`);
 }

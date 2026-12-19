@@ -1,4 +1,4 @@
-//! Structured intermediate code shared by both emitters.
+//! Structured intermediate code shared by the target emitters.
 //!
 //! An operand always names an already evaluated local. Register 0 is the
 //! closure environment, followed by the declared arguments and temporaries.

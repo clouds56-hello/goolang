@@ -1,6 +1,6 @@
 # RFC 0142 · Native ahead-of-time compilation
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Target semantics](0003-targets.md), [Managed values](0008-managed-values.md), [Standard library](0140-standard-library.md), [Python imports](0141-python-imports.md)
 
@@ -102,3 +102,12 @@ extensions.
 The design discussion called for AOT compilation for performance while
 keeping portable programs independent of Python. LLVM is an implementation
 choice behind the native target.
+
+[Native compilation](../src/native/mod.rs) uses the shared linked IR,
+Clang and a [native address space](../runtime/src/heap/native.rs).
+[CLI and C tests](../tests/native.rs) check the example, host roots,
+traps and failed builds. The [target guide](../docs/native.md) records
+the scalar [benchmark](../scripts/benchmark_native.ts) and ABI limits.
+Enable native comparison in the [conformance suite](../tests/conformance.rs)
+with `GOO_TEST_NATIVE=1`. Use `bun run scripts/reproduce.ts --native`
+to include machine code, example output and package tests in verification.

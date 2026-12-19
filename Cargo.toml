@@ -2,7 +2,7 @@
 name = "goolang"
 version = "0.1.0"
 edition = "2024"
-description = "Goolang compiler for WebAssembly and CPython bytecode"
+description = "Goolang compiler for WebAssembly, CPython bytecode and native code"
 
 [lints.rust]
 unsafe_code = "forbid"

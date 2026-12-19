@@ -1,0 +1,17 @@
+// Fit the slope of y = 1.5x + 2 with a fixed zero intercept.
+// Cycle through seventeen samples with a constant per-sample learning rate.
+fn fit(steps: i32, start: float) -> float {
+  let mut weight = start;
+  let mut i = 0;
+  while i < steps {
+    let x = float(i % 17) - 8.0;
+    let error = weight * x - (x * 1.5 + 2.0);
+    weight = weight - 0.001 * x * error;
+    i += 1;
+  }
+  weight
+}
+
+fn main() {
+  println(fit(1000000, 0.0));
+}

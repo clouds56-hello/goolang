@@ -1,10 +1,10 @@
 # Working on the compiler
 
-The Cargo package `goolang` supplies the `goo` binary and a Rust library. The compiler uses safe Rust. It emits both binary formats in process, with the small [WebAssembly host](../src/wasm/run.js) embedded for local execution.
+The Cargo package `goolang` supplies the `goo` binary and a Rust library. The compiler uses safe Rust. It emits both portable binary formats in process, with the small [WebAssembly host](../src/wasm/run.js) embedded for local execution. The [native target](native.md) delegates machine code generation and linking to Clang.
 
 ## Build and verify
 
-Build from the repository root with a current stable Rust toolchain, Cargo, rustfmt and Clippy. To run the complete tests install Bun, Node.js with WASI Preview 1 support, and one of CPython 3.12, 3.13 or 3.14. The test harness detects the selected test runtime's version. Production builds select an explicit bytecode format.
+Build from the repository root with a current stable Rust toolchain, Cargo, rustfmt and Clippy. To run the complete tests install Bun, Node.js with WASI Preview 1 support, and one of CPython 3.12, 3.13 or 3.14. On little-endian Linux the native integration tests also require Clang, a linker and `nm`. The test harness detects the selected test runtime's version. Production builds select an explicit bytecode format.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -15,7 +15,20 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo test --locked
 ```
 
-Building the compiler also builds the [managed runtime](../runtime/src/heap.rs) for `wasm32-unknown-unknown`. The [build script](../build.rs) embeds three variants into `goo`. Packages that only use the collector get the smallest variant. The next adds scalar and collection operations. Reachable dynamic Unicode conversions and character tests that need property data select the version with Unicode tables. The [Wasm linker](../src/wasm/managed.rs) merges runtime and application sections, adjusts call indices for the optional WASI import and shares the indirect call table. Users running `goo build` need only the compiler.
+On supported Linux hosts the compiler also embeds a native static archive.
+The [native emitter](../src/native/emit.rs) lowers the linked IR to C11 and
+passes it to Clang with floating-point contraction disabled. The
+[collector](../runtime/src/heap/native.rs) uses logical addresses so managed
+words have the same width on both Wasm and native hosts. Run the additional
+native comparisons after building the debug and release compilers.
+
+```sh
+cargo test --locked -p goo-runtime --features native
+GOO_TEST_NATIVE=1 cargo test --locked --test conformance
+bun run scripts/reproduce.ts --native
+```
+
+Building the compiler also builds the [managed runtime](../runtime/src/heap.rs) for `wasm32-unknown-unknown`. The [build script](../build.rs) embeds three variants into `goo`. Packages that only use the collector get the smallest variant. The next adds scalar and collection operations. Reachable dynamic Unicode conversions and character tests that need property data select the version with Unicode tables. The [Wasm linker](../src/wasm/managed.rs) merges runtime and application sections, adjusts call indices for the optional WASI import and shares the indirect call table. Users building the two portable formats need only the compiler.
 
 The [Wasm collector](../runtime/src/heap.rs) scans root frames and host buffers in place. It marks an object the first time a word points to its base address. Only marked objects with fields need a place on the work list. Repeated references and cycles add no more entries for an object. The allocation map stays intact until tracing finishes, so the collector can follow references without copying the objects' contents.
 

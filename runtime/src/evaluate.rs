@@ -9,12 +9,16 @@ mod text;
 use crate::{Kind, Primitive, Scalar as S, Sequence, Table, heap, scalar::MAX_BYTES};
 use num_bigint::BigInt;
 
+#[cfg(target_arch = "wasm32")]
 #[allow(unsafe_code)]
 #[link(wasm_import_module = "goo")]
 unsafe extern "C" {
   // The Wasm linker implements this with a bounds-checked i32.load.
   safe fn goo_read_word(address: u32) -> u32;
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+use heap::native::goo_read_word;
 
 fn words(ptr: u32) -> u64 {
   u64::from(goo_read_word(ptr)) | (u64::from(goo_read_word(ptr + 4)) << 32)

@@ -1,9 +1,9 @@
-//! Values are shared by the compiler and the runtime. Only the wasm32
-//! build supplies a collector and the low-level entry points for generated code.
+//! Values shared by the compiler and the runtime. Wasm and native
+//! artifacts also include a collector and the low-level entry points.
 
 #![deny(unsafe_code)]
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod heap;
 
 /// Public host functions provided by every WebAssembly module.
@@ -18,7 +18,10 @@ pub const HOST_FUNCTIONS: &[&str] = &[
 #[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
 pub mod casing;
 pub mod character;
-#[cfg(all(target_arch = "wasm32", feature = "primitives"))]
+#[cfg(any(
+  all(target_arch = "wasm32", feature = "primitives"),
+  feature = "native"
+))]
 mod evaluate;
 pub mod hex;
 mod scalar;

@@ -11,6 +11,14 @@ use std::{
 const MIN_THRESHOLD: usize = 64 * 1024;
 const HOST: u32 = u32::MAX;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod native;
+
+#[cfg(target_arch = "wasm32")]
+type Frame = u32;
+#[cfg(not(target_arch = "wasm32"))]
+type Frame = *mut u32;
+
 struct Block {
   words: Vec<u32>,
   trace: bool,
@@ -31,6 +39,8 @@ impl Block {
 #[derive(Default)]
 struct Heap {
   objects: BTreeMap<u32, Block>,
+  #[cfg(not(target_arch = "wasm32"))]
+  addresses: native::Addresses,
   frames: Vec<Vec<u32>>,
   depth: usize,
   bytes: usize,
@@ -82,6 +92,8 @@ impl Heap {
       }
       live
     });
+    #[cfg(not(target_arch = "wasm32"))]
+    self.addresses.sweep(&self.objects);
     self.threshold = MIN_THRESHOLD.max(self.bytes.saturating_mul(2));
     (initial - self.objects.len()) as u32
   }
@@ -94,8 +106,13 @@ impl Heap {
     self.register(words, trace, pins)
   }
 
-  fn register(&mut self, mut words: Vec<u32>, trace: bool, pins: u32) -> u32 {
+  fn register(&mut self, words: Vec<u32>, trace: bool, pins: u32) -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    let mut words = words;
+    #[cfg(target_arch = "wasm32")]
     let addr = words.as_mut_ptr() as u32;
+    #[cfg(not(target_arch = "wasm32"))]
+    let addr = self.addresses.reserve(words.len());
     self.bytes += words.len() * 4;
     self.objects.insert(
       addr,
@@ -109,6 +126,7 @@ impl Heap {
     addr
   }
 
+  #[cfg(target_arch = "wasm32")]
   fn host(&mut self, words: usize) -> u32 {
     // A reusable initial page fragment keeps small host inputs contiguous
     // and preserves the original goo_reset / goo_alloc address contract.
@@ -124,7 +142,7 @@ impl Heap {
     }
   }
 
-  fn enter(&mut self, count: usize) -> u32 {
+  fn enter(&mut self, count: usize) -> Frame {
     if self.depth == self.frames.len() {
       self.frames.push(Vec::new());
     }
@@ -132,7 +150,7 @@ impl Heap {
     self.depth += 1;
     frame.clear();
     frame.resize(count, 0);
-    frame.as_mut_ptr() as u32
+    frame.as_mut_ptr() as Frame
   }
 }
 
@@ -142,7 +160,10 @@ pub(crate) fn atomic(words: Vec<u32>) -> u32 {
 
 fn word_count(bytes: u32) -> usize {
   if bytes > 0x7fff_fffc {
+    #[cfg(target_arch = "wasm32")]
     core::arch::wasm32::unreachable();
+    #[cfg(not(target_arch = "wasm32"))]
+    panic!("allocation exceeds the runtime limit");
   }
   (bytes as usize).div_ceil(4).max(1)
 }
@@ -166,7 +187,7 @@ mod exports {
   }
 
   #[unsafe(no_mangle)]
-  pub extern "C" fn gc_enter(count: u32) -> u32 {
+  pub extern "C" fn gc_enter(count: u32) -> Frame {
     HEAP.with_borrow_mut(|h| h.enter(count as usize))
   }
 
@@ -206,6 +227,10 @@ mod exports {
   pub extern "C" fn goo_reset() {
     HEAP.with_borrow_mut(|h| {
       h.objects.clear();
+      #[cfg(not(target_arch = "wasm32"))]
+      {
+        h.addresses = native::Addresses::default();
+      }
       h.depth = 0;
       h.host_buffer.fill(0);
       h.host_used = 0;

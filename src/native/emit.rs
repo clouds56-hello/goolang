@@ -1,0 +1,340 @@
+//! Structured IR already has explicit evaluation order. C labels only
+//! handle branches that may cross several nested loops.
+use super::*;
+use ops::{constant, escape, expression};
+
+#[derive(Default)]
+enum Frame {
+  #[default]
+  Stack,
+  Managed,
+  Numeric {
+    float_result: bool,
+  },
+}
+
+#[derive(Default)]
+struct Body {
+  lines: String,
+  depth: usize,
+  loops: Vec<usize>,
+  next: usize,
+  frame: Frame,
+}
+
+impl Body {
+  fn line(&mut self, line: impl std::fmt::Display) {
+    writeln!(self.lines, "{:indent$}{line}", "", indent = self.depth * 2).unwrap();
+  }
+
+  // Keep long integer literals in read-only data. Thousands of individual
+  // bounds checks in one block make LLVM's optimizer needlessly expensive.
+  fn literal_run(&mut self, code: &[Inst]) -> usize {
+    let [Inst::Set(slot, Op::Int(_)), Inst::Push(list, value), ..] = code else {
+      return 0;
+    };
+    if slot != value || list == slot {
+      return 0;
+    }
+    let mut values = String::new();
+    let mut count = 0;
+    for pair in code.as_chunks::<2>().0 {
+      let [Inst::Set(r, Op::Int(n)), Inst::Push(dst, src)] = pair else {
+        break;
+      };
+      if r != slot || src != slot || dst != list {
+        break;
+      }
+      write!(values, "{}u,", *n as u32).unwrap();
+      count += 1;
+    }
+    if count < 8 {
+      return 0;
+    }
+    self.line(format_args!("{{ static const W items[] = {{{values}}};"));
+    self.line(format_args!(
+      "  for (W i = 0; i < {count}; i++) push(r[{list}], items[i]);"
+    ));
+    self.line(format_args!("  r[{slot}] = items[{count} - 1]; }}"));
+    count * 2
+  }
+
+  fn block(&mut self, mut code: &[Inst]) {
+    self.depth += 1;
+    while let Some((inst, rest)) = code.split_first() {
+      if code.len() >= 16 {
+        let n = self.literal_run(code);
+        if n != 0 {
+          code = &code[n..];
+          continue;
+        }
+      }
+      code = rest;
+      match inst {
+        Inst::Set(dest, op) => {
+          let value = match self.frame {
+            Frame::Numeric { .. } => numeric::expression(op).expect("validated scalar operation"),
+            _ => expression(op),
+          };
+          self.line(format_args!("r[{dest}] = {value};"))
+        }
+        Inst::If(test, yes, no) => {
+          self.line(format_args!("if (r[{test}]) {{"));
+          self.block(yes);
+          if !no.is_empty() {
+            self.line("} else {");
+            self.block(no);
+          }
+          self.line("}");
+        }
+        Inst::Loop(body) => {
+          let id = self.next;
+          self.next += 1;
+          self.loops.push(id);
+          self.line(format_args!("again{id}: {{"));
+          self.block(body);
+          self.line(format_args!("}} goto again{id};"));
+          self.line(format_args!("end{id}: ;"));
+          self.loops.pop();
+        }
+        Inst::Break | Inst::BreakTo(_) | Inst::Continue | Inst::ContinueTo(_) => {
+          let skip = match inst {
+            Inst::BreakTo(n) | Inst::ContinueTo(n) => *n,
+            _ => 0,
+          };
+          let id = self.loops[self.loops.len() - 1 - skip];
+          let label = if matches!(inst, Inst::Break | Inst::BreakTo(_)) {
+            "end"
+          } else {
+            "again"
+          };
+          self.line(format_args!("goto {label}{id};"));
+        }
+        Inst::Return(r) => match self.frame {
+          Frame::Managed => self.line(format_args!(
+            "{{ W result = r[{r}]; gc_leave(); return result; }}"
+          )),
+          Frame::Numeric { float_result: true } => {
+            self.line(format_args!("return box_float(real(r[{r}]));"))
+          }
+          _ => self.line(format_args!("return r[{r}];")),
+        },
+        Inst::Push(dst, value) => self.line(format_args!("push(r[{dst}], r[{value}]);")),
+        Inst::PushByte(dst, value) => self.line(format_args!("push_byte(r[{dst}], r[{value}]);")),
+        Inst::PushBuffer(dst, src, source) => {
+          let view = *source == goo_runtime::TextSource::View;
+          self.line(format_args!("push_buffer(r[{dst}], r[{src}], {view});"));
+        }
+        Inst::CheckIndex(i, n) => self.line(format_args!(
+          "require(r[{i}] < r[{n}], \"index out of bounds\");"
+        )),
+        Inst::RequirePosition(i) => self.line(format_args!(
+          "require((int32_t)r[{i}] >= 0, \"value not found\");"
+        )),
+        Inst::Write(r) => self.line(format_args!("write_text(r[{r}]);")),
+        Inst::Trap(reason) => self.line(format_args!("trap({});", escape(reason.as_bytes()))),
+      }
+    }
+    self.depth -= 1;
+  }
+}
+
+// Without a possible collection there is no need for a heap root frame.
+// A local array also lets LLVM promote individual variables to registers.
+fn needs_roots(code: &[Inst]) -> bool {
+  code.iter().any(|inst| match inst {
+    Inst::Set(_, op) => !matches!(
+      op,
+      Op::Int(_)
+        | Op::Bool(_)
+        | Op::Unit
+        | Op::Copy(_)
+        | Op::Unary(..)
+        | Op::Binary(..)
+        | Op::Length(_)
+        | Op::Field(..)
+        | Op::Index(..)
+        | Op::TupleIndex(..)
+        | Op::ByteIndex(..)
+        | Op::StrLength(_)
+        | Op::StrEqual(..)
+        | Op::PrevCursor(..)
+        | Op::StrOffset(..)
+        | Op::SeekCursor { .. }
+    ),
+    Inst::If(_, yes, no) => needs_roots(yes) || needs_roots(no),
+    Inst::Loop(body) => needs_roots(body),
+    _ => false,
+  })
+}
+
+fn function(out: &mut String, id: usize, f: &Function) {
+  let mut body = Body {
+    frame: if numeric::eligible(f) {
+      Frame::Numeric {
+        float_result: f.result == Ty::Float,
+      }
+    } else if f.locals > 4096 || needs_roots(&f.body) {
+      Frame::Managed
+    } else {
+      Frame::Stack
+    },
+    ..Body::default()
+  };
+  writeln!(out, "static W f{id}(W env, const W *args) {{").unwrap();
+  match body.frame {
+    Frame::Numeric { .. } => {
+      writeln!(out, "  uint64_t r[{}] = {{0}};", f.locals).unwrap();
+      for (i, ty) in f.params.iter().enumerate() {
+        let value = if *ty == Ty::Float {
+          format!("bits(unbox_float(args[{i}]))")
+        } else {
+          format!("args[{i}]")
+        };
+        writeln!(out, "  r[{}] = {value};", i + 1).unwrap();
+      }
+    }
+    _ => {
+      if matches!(body.frame, Frame::Managed) {
+        writeln!(out, "  W *r = gc_enter({});", f.locals).unwrap();
+      } else {
+        writeln!(out, "  W r[{}] = {{0}};", f.locals).unwrap();
+      }
+      out.push_str("  r[0] = env;\n");
+      if !f.params.is_empty() {
+        writeln!(
+          out,
+          "  memcpy(r + 1, args, {} * sizeof(W));",
+          f.params.len()
+        )
+        .unwrap();
+      }
+    }
+  }
+  body.block(&f.body);
+  out.push_str(&body.lines);
+  out.push_str("  trap(\"missing return\");\n}\n");
+}
+
+fn c_type(ty: &Ty) -> &'static str {
+  match ty {
+    Ty::I32 => "int32_t",
+    Ty::Bool => "bool",
+    Ty::Float => "double",
+    _ => "W",
+  }
+}
+
+// Reserve one escape prefix so qualified or Unicode names cannot collide
+// with the spelling of any ordinary public declaration.
+fn symbol(name: &str) -> String {
+  if !name.starts_with("__goo_") && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+    return name.to_owned();
+  }
+  let mut escaped = String::from("__goo_");
+  for byte in name.as_bytes() {
+    write!(escaped, "{byte:02x}").unwrap();
+  }
+  escaped
+}
+
+fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str) {
+  let ret = if *result == Ty::Unit {
+    "void"
+  } else {
+    c_type(result)
+  };
+  write!(out, "{ret} {name}(").unwrap();
+  if params.is_empty() {
+    out.push_str("void");
+  }
+  for (i, ty) in params.iter().enumerate() {
+    if i > 0 {
+      out.push_str(", ");
+    }
+    write!(out, "{} p{i}", c_type(ty)).unwrap();
+  }
+  out.push_str(") {\n");
+  if !params.is_empty() {
+    writeln!(out, "  W *args = gc_enter({});", params.len()).unwrap();
+    // Root all managed host arguments before the first boxing allocation.
+    for floats in [false, true] {
+      for (i, ty) in params.iter().enumerate() {
+        if (*ty == Ty::Float) == floats {
+          let cast = if floats { "box_float" } else { "(W)" };
+          writeln!(out, "  args[{i}] = {cast}(p{i});").unwrap();
+        }
+      }
+    }
+  }
+  writeln!(out, "  W result = {value};").unwrap();
+  if !params.is_empty() {
+    out.push_str("  gc_leave();\n");
+  }
+  match result {
+    Ty::Unit => (),
+    Ty::I32 | Ty::Bool | Ty::NoneType => out.push_str("  return result;\n"),
+    Ty::Float => out.push_str("  return unbox_float(result);\n"),
+    _ => out.push_str("  return gc_pin(result);\n"),
+  }
+  out.push_str("}\n");
+}
+
+pub(super) fn source(program: &Program, tests: bool) -> String {
+  let mut out = String::from(include_str!("runtime.c"));
+  for id in 0..program.functions.len() {
+    writeln!(out, "static W f{id}(W, const W *);").unwrap();
+  }
+  out.push_str(
+    "static W invoke(W closure, W count, const W *args) {\n  switch (data(closure)[0]) {\n",
+  );
+  for (id, f) in program.functions.iter().enumerate() {
+    writeln!(out, "    case {id}: require(count == {}, \"invalid closure arity\"); return f{id}(closure, args);", f.params.len()).unwrap();
+  }
+  out.push_str("    default: trap(\"invalid closure\");\n  }\n}\n");
+  for (id, f) in program.functions.iter().enumerate() {
+    function(&mut out, id, f);
+    if program.entry.is_none() && f.public && !tests {
+      let args = if f.params.is_empty() { "NULL" } else { "args" };
+      export(
+        &mut out,
+        &format!("goo_fn_{}", symbol(&f.name)),
+        &f.params,
+        &f.result,
+        &format!("f{id}(0, {args})"),
+      );
+    }
+  }
+  if tests {
+    out.push_str(
+      "int main(int argc, char **argv) {\n  require(argc == 2, \"missing test name\");\n",
+    );
+    for (id, f) in program
+      .functions
+      .iter()
+      .enumerate()
+      .filter(|(_, f)| f.public)
+    {
+      writeln!(
+        out,
+        "  if (!strcmp(argv[1], {})) {{ f{id}(0, NULL); return 0; }}",
+        escape(f.name.as_bytes())
+      )
+      .unwrap();
+    }
+    out.push_str("  trap(\"unknown test\");\n}\n");
+  } else if let Some(id) = program.entry {
+    writeln!(out, "int main(void) {{ f{id}(0, NULL); return 0; }}").unwrap();
+  } else {
+    for (name, value) in &program.constants {
+      export(
+        &mut out,
+        &format!("goo_const_{}", symbol(name)),
+        &[],
+        &value.kind().into(),
+        &constant(value),
+      );
+    }
+  }
+  out
+}

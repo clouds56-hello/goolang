@@ -1,0 +1,115 @@
+# Compile to native machine code
+
+Use `-t native` on little-endian Linux with Clang and a system linker.
+The compiler ships the Goo runtime. A portable Goo executable can run on a
+compatible host with its usual system libraries and no Goo installation,
+Python interpreter or WebAssembly engine.
+
+```sh
+goo check examples/checkout -t native
+goo run examples/checkout -t native
+goo build examples/checkout -t native
+./examples/checkout/build/checkout
+goo test std -t native
+```
+
+`goo run` and `goo test` use temporary executables. Each selected test
+runs in its own process. `goo build` stores an application at
+`build/<name>` with user execute permission. Use `-o path` for an exact
+destination or `--out-dir dir` for a different build directory. A failed
+compile or link leaves previous artifacts intact. Set `GOO_CLANG` to a
+compiler executable path if Clang is outside the search path. Checking
+a package does not invoke the linker.
+
+The default `goo build` and `goo test` targets remain Wasm and CPython.
+Choose `-t python` for [Python imports](python.md).
+
+## Call a shared library
+
+Build a package without `main` to produce `build/lib<name>.so`.
+For example, compile [numbers](../examples/numbers/src/lib.goo) and a
+C program in the same directory.
+
+```sh
+goo build examples/numbers -t native --out-dir .
+clang host.c ./libnumbers.so -o host
+./host
+```
+
+Save the following as `host.c` before compiling the host.
+
+```c
+#include <stdint.h>
+#include <stdio.h>
+
+extern int32_t goo_fn_gcd(int32_t, int32_t);
+
+int main(void) {
+  printf("%d\n", goo_fn_gcd(54, 24));
+  return 0;
+}
+```
+
+This prints `6`. A public function gets a `goo_fn_` prefix. A public
+constant becomes a zero-argument getter with a `goo_const_` prefix.
+Use the [host export name](targets.md#call-a-library). Names with a
+module separator, a non-ASCII character or a leading `__goo_` are escaped
+as `__goo_` followed by two lowercase hexadecimal digits per UTF-8 byte.
+The ABI is experimental.
+
+| Goo type | C parameter or result |
+| --- | --- |
+| `i32` | `int32_t` |
+| `bool` | `bool` from `<stdbool.h>` |
+| `float` | `double` |
+| `NoneType` | `uint32_t` with value zero |
+| `()` | `void` result or a zero word in a parameter slot |
+| Other managed values | `uint32_t` handle |
+
+The managed [value layouts](targets.md#value-representation) follow
+the Wasm column. Inside a record, floats use handles to binary64 values.
+References in fields and local variables are logical 32-bit addresses.
+A host uses `goo_data` to access a live block. Casting a handle to a
+machine pointer is invalid.
+
+- `uint32_t goo_alloc(uint32_t bytes)` creates zeroed storage that
+  stays live until `goo_reset`. Fill all required fields before calling Goo.
+- `uint32_t *goo_data(uint32_t ref)` returns the block's base address and
+  `uint32_t goo_size(uint32_t ref)` reports its size rounded up to a word.
+  Unknown handles give a null pointer and zero size.
+- Each managed return keeps a root alive. Call `void goo_release(uint32_t ref)`
+  once per result when finished. The collector reclaims unreachable blocks
+  automatically. `uint32_t goo_collect(void)` requests a collection and
+  returns the number of blocks freed. `uint32_t goo_live(void)` counts blocks.
+- `void goo_reset(void)` invalidates all existing handles. Use each handle
+  on its original thread and in its defining library. A stale handle may
+  be reassigned. Supply trusted, well-formed arguments. A Goo trap
+  terminates the process, including a C host.
+
+The [C fixture](../tests/fixtures/native_host.c) exercises the calling
+convention, host input buffers and result lifetimes.
+
+## Measure a numerical workload
+
+[Linear fitting](../workloads/linear_fit.goo) performs one million updates
+to a single weight. The native compiler keeps binary64 temporaries in
+registers in supported scalar functions. It preserves arithmetic order
+and checks division by zero. More general code uses the shared managed
+evaluator, including operations on arbitrary-precision integers.
+
+```sh
+cargo build --locked --release
+bun run scripts/benchmark_native.ts
+```
+
+The script compiles once per target, warms up once, checks the final
+weight on every invocation and reports the median of five runs. Times
+include process startup and printing, and exclude building. Set
+`GOO_BIN` or `GOO_PYTHON` to choose the compiler or interpreter.
+
+A local run on an AMD Ryzen 9 5900X with Clang 23.1.5, CPython 3.14.10
+and Bun 1.4.4 produced `1.4563697376527929` on all three targets.
+The medians were 4.49 ms native, 487.87 ms on CPython and 3196.22 ms
+on Wasm. This small loop highlights the cost of boxed arithmetic on the
+other backends. It gives no estimate of speedups for PyTorch training,
+which spends much of its time in external tensor operations.

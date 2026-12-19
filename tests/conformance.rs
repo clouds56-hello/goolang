@@ -22,7 +22,7 @@ fn run(source: &str) -> [Output; 2] {
     python::emit_for(&program, support::python_version().parse().unwrap()).unwrap(),
   )
   .unwrap();
-  [
+  let results = [
     Command::new(python::interpreter())
       .args(["-I", "-S"])
       .arg(pyc)
@@ -33,7 +33,21 @@ fn run(source: &str) -> [Output; 2] {
       .arg(binary)
       .output()
       .unwrap(),
-  ]
+  ];
+  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  if std::env::var_os("GOO_TEST_NATIVE").is_some() {
+    let native = goolang::native::compile(&program).unwrap();
+    let output = Command::new(&native).output().unwrap();
+    assert_eq!(
+      output.status.success(),
+      results[1].status.success(),
+      "native status {}: {}\n{source}",
+      output.status,
+      String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, results[1].stdout, "native output\n{source}");
+  }
+  results
 }
 
 fn expect_guide(guide: &str) {

@@ -32,12 +32,39 @@ fn main() {
   }
   flags.push(format!("--remap-path-prefix={root}=."));
   let flags = flags.join("\x1f");
-  // The linker selects the smallest runtime that supports the package.
-  for (file, features) in [
-    ("core.wasm", ""),
-    ("values.wasm", "primitives"),
-    ("unicode.wasm", "unicode"),
-  ] {
+  // Select the smallest Wasm runtime needed by each package. The native
+  // linker can discard unused sections of the embedded static archive.
+  let native = env::var("TARGET").unwrap();
+  let wasm = "wasm32-unknown-unknown";
+  let mut builds = vec![
+    ("core.wasm", "", wasm, "cdylib", "goo_runtime.wasm"),
+    (
+      "values.wasm",
+      "primitives",
+      wasm,
+      "cdylib",
+      "goo_runtime.wasm",
+    ),
+    (
+      "unicode.wasm",
+      "unicode",
+      wasm,
+      "cdylib",
+      "goo_runtime.wasm",
+    ),
+  ];
+  if env::var("CARGO_CFG_TARGET_OS").unwrap() == "linux"
+    && env::var("CARGO_CFG_TARGET_ENDIAN").unwrap() == "little"
+  {
+    builds.push((
+      "native.a",
+      "native",
+      &native,
+      "staticlib",
+      "libgoo_runtime.a",
+    ));
+  }
+  for (file, features, target, kind, artifact) in builds {
     let status = Command::new(&cargo)
       .args([
         "rustc",
@@ -49,9 +76,9 @@ fn main() {
         "goo-runtime",
         "--lib",
         "--target",
-        "wasm32-unknown-unknown",
+        target,
         "--crate-type",
-        "cdylib",
+        kind,
         "--features",
         features,
         "--target-dir",
@@ -62,11 +89,11 @@ fn main() {
       .expect("failed to start the runtime build");
     assert!(
       status.success(),
-      "could not build {file} for wasm32-unknown-unknown ({status}). See the compiler errors above. \
-      If the target is missing, run `rustup target add wasm32-unknown-unknown`."
+      "could not build {file} for {target} ({status}). See the compiler errors above. \
+      If the target is missing, run `rustup target add {target}`."
     );
     std::fs::copy(
-      output.join("wasm32-unknown-unknown/runtime/goo_runtime.wasm"),
+      output.join(target).join("runtime").join(artifact),
       output.join(file),
     )
     .expect("failed to embed the Goolang runtime");

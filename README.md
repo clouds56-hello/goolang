@@ -1,6 +1,6 @@
 # Goolang
 
-Goolang is a statically typed language that compiles a **whole package** to **WebAssembly** and **CPython bytecode**. The compiler, `goo`, is written in Rust. Both backends emit binary files directly. You can build a package on a machine with neither runtime installed.
+Goolang is a statically typed language that compiles a **whole package** to **WebAssembly**, **CPython bytecode** or **native machine code**. The Rust compiler, `goo`, emits both portable formats directly. The optional native target uses Clang and LLVM on Linux.
 
 ```rust
 fn main() {
@@ -47,6 +47,8 @@ with credit 325
 
 WebAssembly execution uses Bun or Node.js. The default Python format is **CPython 3.14**. For 3.12 or 3.13, select the matching format when building or running, for example `goo run examples/checkout -t python --python-version 3.13`. The [target guide](docs/targets.md) covers interpreter paths and calling exports.
 
+On little-endian Linux with Clang, `goo build examples/checkout -t native` produces a standalone executable at `examples/checkout/build/checkout`. See [native compilation](docs/native.md) for shared libraries, the C interface and a numerical benchmark.
+
 ## Create a package
 
 ```sh
@@ -62,9 +64,9 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | Command | What it does |
 | --- | --- |
 | `goo check [path]` | Check every member and local dependency, including private functions and tests |
-| `goo build [path]` | Emit both binaries to `build/`. Select one with `-t wasm` or `-t python` |
+| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python` or `-t native` |
 | `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
-| `goo test [path]` | Run each `#[test]` in isolation on both targets and compare output |
+| `goo test [path]` | Run each `#[test]` in isolation. Compare Wasm and CPython output by default, or select a single target |
 | `goo ir [path]` | Print the checked, linked intermediate representation as JSON |
 | `goo help build` | Show options including `--out-dir` and `-o` |
 
@@ -168,14 +170,14 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 
 ## Project status
 
-This is a working prototype. The compiler checks every module of a package together. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
+This is a working prototype. The compiler checks every module of a package together. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on all targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
 - The [standard library](docs/standard_library.md) supplies Goo modules for preparing sequences and computing statistics.
 - [Python interoperability](docs/python.md) covers importing installed modules from Goo and calling Goo from Python.
 - [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA.
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.
-- The [target guide](docs/targets.md) describes the two artifact formats, host interfaces and runtime limits.
+- The [target guide](docs/targets.md) describes artifact formats, host interfaces and runtime limits.
 - The [compiler guide](docs/compiler.md) explains the implementation and verification commands.
 - The [RFC index](rfcs/README.md) tracks design decisions and includes a proposal template.
 
