@@ -325,7 +325,9 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   }
   let contexts =
     program.python_imports.is_some() && program.functions.iter().any(|f| has_contexts(&f.body));
-  let mut out = String::new();
+  // CPython's assertion macros embed __FILE__. Give the generated
+  // translation unit a stable name independent of its temporary path.
+  let mut out = String::from("#line 1 \"module.c\"\n");
   if contexts {
     out.push_str("#define GOO_CONTEXTS 1\n");
   }

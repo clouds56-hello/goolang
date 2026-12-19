@@ -60,6 +60,11 @@ fn extension_guide_and_output_name() {
   let data = fs::read(root.join("model.so")).unwrap();
   assert!(!data.windows(9).any(|s| s == b"libpython"));
   assert!(data.windows(12).any(|s| s == b"PyInit_model"));
+  build(root, &["sample.goo", "-o", "other/model.so"]);
+  assert!(
+    data == fs::read(root.join("other/model.so")).unwrap(),
+    "temporary paths changed the extension binary"
+  );
 }
 
 #[test]
