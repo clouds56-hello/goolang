@@ -185,3 +185,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0164](0164-shuffled-training.md) | Shuffled training with bounded memory | Implemented |
 | [0165](0165-typed-python-bindings.md) | Typed Python function bindings | Implemented |
 | [0166](0166-python-results.md) | Recoverable Python calls | Proposed |
+| [0167](0167-python-callbacks.md) | Goo callbacks for Python | Proposed |
