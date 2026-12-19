@@ -29,6 +29,8 @@ mod public_overloads;
 #[path = "cli/random.rs"]
 mod random;
 mod support;
+#[path = "cli/tensors.rs"]
+mod tensors;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");
 

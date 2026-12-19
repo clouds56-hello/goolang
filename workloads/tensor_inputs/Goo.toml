@@ -1,0 +1,6 @@
+[package]
+name = "tensor_inputs"
+version = "0.1.0"
+
+[dependencies]
+tensors = { path = "../../packages/tensors" }

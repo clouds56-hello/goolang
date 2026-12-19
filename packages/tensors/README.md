@@ -1,0 +1,92 @@
+# Checked PyTorch tensors
+
+The `tensors` package lets Goo check Python data once and use a
+specific element type in subsequent function signatures. The checked
+value holds the original PyTorch object. Views keep their strides and
+gradient history.
+
+Use a CPython environment with PyTorch. The same package works in
+Goo bytecode, a native executable hosting Python and an extension
+imported by Python. Add a path relative to your `Goo.toml`. From a
+package under `workloads` in this repository the entry is as follows.
+
+```toml
+[dependencies]
+tensors = { path = "../../packages/tensors" }
+```
+
+For example, require a matrix of 64-bit token IDs with four columns.
+
+```rust
+use python::PyObject;
+use tensors::torch::{Tensor, Int64, TensorError, int64};
+
+fn tokens(data: PyObject) -> Result<Tensor<Int64>, TensorError> {
+  int64(data)?.require_shape([-1n, 4n])
+}
+
+fn first(ids: Tensor<Int64>) -> int {
+  int(ids.raw[0][0].item())
+}
+```
+
+Pass a `PyObject` at the Python boundary. Match the result of `tokens`
+before calling `first` on a **nonempty** batch. Goo rejects a
+`Tensor<Float32>` argument to `first` at compile time. Passing a
+floating-point tensor to `tokens` instead returns a `DType` error at run
+time. The [runnable example](../../workloads/tensor_inputs/src/main.goo)
+checks both successful and failed conversions.
+
+```sh
+goo run workloads/tensor_inputs -t python
+goo run workloads/tensor_inputs -t native
+goo test packages/tensors -t python
+goo test packages/tensors -t native
+```
+
+## Choose an element type
+
+Import the constructor and marker names you need from `tensors::torch`.
+Each constructor returns `Result<Tensor<D>, TensorError>`.
+
+| Constructor | Marker `D` | PyTorch dtype |
+| --- | --- | --- |
+| `uint8` | `UInt8` | `torch.uint8` |
+| `int32` | `Int32` | `torch.int32` |
+| `int64` | `Int64` | `torch.int64` |
+| `float16` | `Float16` | `torch.float16` |
+| `bfloat16` | `BFloat16` | `torch.bfloat16` |
+| `float32` | `Float32` | `torch.float32` |
+| `float64` | `Float64` | `torch.float64` |
+| `boolean` | `Bool` | `torch.bool` |
+
+The constructor accepts strided tensors including parameters, views
+and noncontiguous storage. It rejects other objects with `NotTensor`,
+nested or non-strided tensors with `Layout` and other element types
+with `DType(expected, actual)`. Convert explicitly in PyTorch when a
+copy, cast or device transfer is intended.
+
+## Check a batch
+
+- `shape()` and `device()` read live metadata. A scalar has shape `[]`.
+  Dimensions use Goo `int`.
+- `require_shape([2n, -1n])` requires two rows. Each `-1n` accepts
+  any extent, including zero. Smaller values return `Dimension(index,
+  value)`. A rank or extent mismatch returns `Shape(expected, actual)`.
+- `require_device("cuda:0")` checks the complete PyTorch device name
+  and reports `Device(expected, actual)` on a mismatch.
+- `require_contiguous()` checks default contiguity and reports
+  `NotContiguous` on failure.
+
+The three requirements return the original checked value on success.
+Chain them with `?`. Each check crosses the Python boundary and the
+shape check reads one value per dimension. The
+[trainer](../../workloads/byte_lm/src/batches.goo) checks its fixed
+input and label pair before the first update. Overlapping windows
+are valid there.
+
+Use the constructors to establish the element type. Goo records have
+public fields, so direct construction can bypass validation. Repeat
+checks after Python code mutates the tensor. These checks validate
+metadata only. Check token ranges or numerical values separately.
+See [RFC 0170](../../rfcs/0170-checked-tensors.md) for the rules.

@@ -10,7 +10,7 @@ use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_adamw}
 use corpus::{read_tokens, open_corpus, buffer_rows, batch};
 use documents::Documents;
 use stream::{Reader, Stream};
-use batches::{BATCH_SIZE, Batches};
+use batches::{BATCH_SIZE, Batches, token_batch};
 use std::random::Random;
 use std::iter::unfold;
 use steps::{run_steps, report};
@@ -161,7 +161,15 @@ fn train(device: str, replay: bool, seed: int) {
 fn measure(
   model: PyObject, device: str, probe: PyObject, labels: PyObject, timed: bool, run: () => float,
 ) {
-  let before = probe_loss(model, probe, labels);
+  let sample = match token_batch(probe, labels, str(model["tokens"].weight.device)) {
+    Result::Ok(sample) => sample,
+    Result::Err(error) => {
+      println(f"Invalid training batch {error}");
+      assert(false);
+      return;
+    },
+  };
+  let before = probe_loss(model, sample);
   let start = if timed { perf_counter() } else { 0.0 };
   let tokens = run();
   if timed {
@@ -169,6 +177,6 @@ fn measure(
     let elapsed = perf_counter() - start;
     println(f"training {elapsed:.6f} s  {tokens / elapsed:.0f} tokens/s");
   }
-  let after = probe_loss(model, probe, labels);
+  let after = probe_loss(model, sample);
   println(f"{device}  fixed batch loss {before:.4f} -> {after:.4f}");
 }

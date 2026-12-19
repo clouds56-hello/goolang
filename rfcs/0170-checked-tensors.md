@@ -1,6 +1,6 @@
 # RFC 0170 · Checked PyTorch tensors in Goo
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Local dependencies](0020-local-dependencies.md), [Python objects](0141-python-imports.md), [typed bindings](0165-typed-python-bindings.md), [byte windows](0168-byte-windows.md)
 
@@ -140,4 +140,17 @@ libraries can be evaluated independently.
 
 ## Decision and evidence
 
-Proposed for typed Goo code at the boundary of existing PyTorch projects.
+Implemented as an ordinary [local dependency](../packages/tensors/README.md).
+Generic markers distinguish dtypes in signatures without adding a
+Python dependency to the standard library. The
+[trainer](../workloads/byte_lm/src/batches.goo) checks the fixed
+probe and labels before updating model weights.
+
+[CLI tests](../tests/cli/tensors.rs) check lexical scope, rejected
+arguments, target diagnostics, declaration order and calls from Python.
+The [package tests](../packages/tensors/src/checks.goo) cover the
+eight dtypes, dimensions beyond `i32`, metadata changes, parameters,
+views, gradients and invalid values. They passed on bytecode and native
+Linux with PyTorch on CPU. Python callers also kept the same view and
+gradient history through both a bytecode library and an extension.
+FP32 and BF16 training matched the existing PyTorch reference.

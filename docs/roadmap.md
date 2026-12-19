@@ -28,11 +28,11 @@ matching CPython environment.
 
 ### 1. Typed data at the Python boundary
 
-Reuse caller-supplied CPU
-buffers for a batch of numerical work and validate tensor dtype,
-shape and device once at a boundary. Preserve live views and gradient
-history. Reject a mismatch before the optimizer can change weights.
-See [RFC 0169](../rfcs/0169-python-kernel-buffers.md) and
+Goo kernels now [reuse caller-supplied CPU buffers](kernels.md#reuse-a-cpu-output-buffer).
+The [tensors package](../packages/tensors/README.md) checks dtype,
+shape and device while preserving live views and gradient history.
+The trainer checks its fixed probe before the first update. See
+[RFC 0169](../rfcs/0169-python-kernel-buffers.md) and
 [RFC 0170](../rfcs/0170-checked-tensors.md).
 
 ### 2. Restartable training

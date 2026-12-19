@@ -163,6 +163,19 @@ The [trainer](../workloads/byte_lm/src/main.goo) checks the clock's
 It discards the generator returned by `torch.manual_seed`. See
 [RFC 0165](../rfcs/0165-typed-python-bindings.md) for the full rules.
 
+## Check a PyTorch tensor
+
+The optional [tensors package](../packages/tensors/README.md) checks
+the dtype of a `PyObject` and keeps the same object in a Goo
+`Tensor<D>`. For example, `int64(data)?.require_shape([-1n, 4n])`
+requires a matrix of 64-bit integers with four columns. Handle a
+`TensorError` at the boundary and use `Tensor<Int64>` in the rest of
+the package. The `raw` field passes the original object back to Python.
+
+Run `goo run workloads/tensor_inputs -t python` to try
+[the example](../workloads/tensor_inputs/src/main.goo). The selected
+Python environment needs PyTorch.
+
 ## Recover from Python exceptions
 
 Return `Result<T, PyObject>` from a binding to handle a failure at the

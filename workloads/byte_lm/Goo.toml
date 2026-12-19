@@ -1,3 +1,6 @@
 [package]
 name = "byte_lm"
 version = "0.1.0"
+
+[dependencies]
+tensors = { path = "../../packages/tensors" }

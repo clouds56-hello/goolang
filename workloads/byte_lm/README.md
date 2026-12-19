@@ -409,6 +409,11 @@ the forward pass, backward pass and optimizer.
   labels shifted by one position.
 - [batches.goo](src/batches.goo) keeps a shuffled group as a tensor
   view plus an index list. Each update gathers at most 16 rows.
+  Before the first update it checks the fixed probe with the optional
+  [tensors package](../../packages/tensors/README.md). Both inputs and
+  labels must use `torch.int64`, have the same number of rows and 16
+  columns and live on the model's device. This check preserves the
+  original views and runs outside the training timer.
 - [model.goo](src/model.goo) adds token and position embeddings, applies
   one four-head transformer layer with a width of 32 and projects to
   256 byte scores. A triangular [attention mask](https://docs.pytorch.org/docs/stable/generated/torch.nn.modules.transformer.Transformer.html)

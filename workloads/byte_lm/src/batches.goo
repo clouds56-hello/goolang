@@ -1,11 +1,25 @@
 use python::torch;
 use python::PyObject;
 use std::random::Random;
+use tensors::torch::{Tensor, Int64, TensorError, int64};
 use model::CONTEXT;
 use corpus::{byte_sequences, split_labels};
 use stream::Stream;
 
 const BATCH_SIZE: i32 = 16;
+
+// Validate a whole input/label pair before the optimizer starts. Unfolded
+// windows can be noncontiguous and keep sharing their original storage.
+struct TokenBatch {
+  inputs: Tensor<Int64>,
+  targets: Tensor<Int64>,
+}
+
+fn token_batch(inputs: PyObject, targets: PyObject, device: str) -> Result<TokenBatch, TensorError> {
+  let x = int64(inputs)?.require_shape([-1n, int(CONTEXT)])?.require_device(device)?;
+  let y = int64(targets)?.require_shape(x.shape())?.require_device(device)?;
+  Result::Ok(TokenBatch { inputs: x, targets: y })
+}
 
 struct Batch {
   inputs: PyObject,

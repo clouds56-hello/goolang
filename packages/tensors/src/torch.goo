@@ -1,0 +1,107 @@
+// A checked tensor stores the original Python object. The element marker
+// is erased by the Goo compiler. Query shape and device from live metadata.
+use python::{PyObject, operator, torch};
+
+pub struct Tensor<D> { raw: PyObject }
+
+pub struct UInt8 {}
+pub struct Int32 {}
+pub struct Int64 {}
+pub struct Float16 {}
+pub struct BFloat16 {}
+pub struct Float32 {}
+pub struct Float64 {}
+pub struct Bool {}
+
+pub enum TensorError {
+  NotTensor,
+  Layout(str),
+  DType(str, str),
+  Dimension(i32, int),
+  Shape([int], [int]),
+  Device(str, str),
+  NotContiguous,
+}
+
+fn checked<D>(value: PyObject, dtype: PyObject) -> Result<Tensor<D>, TensorError> {
+  if !bool(torch::is_tensor(value)) { return Result::Err(TensorError::NotTensor); }
+  if bool(value.is_nested) { return Result::Err(TensorError::Layout("nested")); }
+  if !bool(operator::is_(value.layout, torch::strided)) {
+    return Result::Err(TensorError::Layout(str(value.layout)));
+  }
+  let actual = value.dtype;
+  if !bool(operator::is_(actual, dtype)) {
+    return Result::Err(TensorError::DType(str(dtype), str(actual)));
+  }
+  Result::Ok(Tensor::<D> { raw: value })
+}
+
+pub fn uint8(value: PyObject) -> Result<Tensor<UInt8>, TensorError> {
+  checked(value, torch::uint8)
+}
+
+pub fn int32(value: PyObject) -> Result<Tensor<Int32>, TensorError> {
+  checked(value, torch::int32)
+}
+
+pub fn int64(value: PyObject) -> Result<Tensor<Int64>, TensorError> {
+  checked(value, torch::int64)
+}
+
+pub fn float16(value: PyObject) -> Result<Tensor<Float16>, TensorError> {
+  checked(value, torch::float16)
+}
+
+pub fn bfloat16(value: PyObject) -> Result<Tensor<BFloat16>, TensorError> {
+  checked(value, torch::bfloat16)
+}
+
+pub fn float32(value: PyObject) -> Result<Tensor<Float32>, TensorError> {
+  checked(value, torch::float32)
+}
+
+pub fn float64(value: PyObject) -> Result<Tensor<Float64>, TensorError> {
+  checked(value, torch::float64)
+}
+
+pub fn boolean(value: PyObject) -> Result<Tensor<Bool>, TensorError> {
+  checked(value, torch::bool)
+}
+
+impl<D> Tensor<D> {
+  pub fn shape(self) -> [int] {
+    let shape = self.raw.shape;
+    [int(shape[i]) for i in range(i32(self.raw.dim()))]
+  }
+
+  pub fn device(self) -> str { str(self.raw.device) }
+
+  pub fn require_shape(self, expected: [int]) -> Result<Self, TensorError> {
+    for (i, n) in expected.enumerate() {
+      if n < -1n { return Result::Err(TensorError::Dimension(i, n)); }
+    }
+    let actual = self.shape();
+    if actual.len() != expected.len() {
+      return Result::Err(TensorError::Shape(expected, actual));
+    }
+    for (want, got) in zip(expected, actual) {
+      if want != -1n && want != got {
+        return Result::Err(TensorError::Shape(expected, actual));
+      }
+    }
+    Result::Ok(self)
+  }
+
+  pub fn require_device(self, expected: str) -> Result<Self, TensorError> {
+    let actual = self.device();
+    if expected != actual {
+      return Result::Err(TensorError::Device(expected, actual));
+    }
+    Result::Ok(self)
+  }
+
+  pub fn require_contiguous(self) -> Result<Self, TensorError> {
+    if !bool(self.raw.is_contiguous()) { return Result::Err(TensorError::NotContiguous); }
+    Result::Ok(self)
+  }
+}

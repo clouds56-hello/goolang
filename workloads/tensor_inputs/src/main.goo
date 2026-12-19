@@ -1,0 +1,19 @@
+use python::{PyObject, torch};
+use tensors::torch::{Tensor, Int64, TensorError, int64};
+
+fn tokens(data: PyObject) -> Result<Tensor<Int64>, TensorError> {
+  int64(data)?.require_shape([-1n, 4n])
+}
+
+fn first(ids: Tensor<Int64>) -> int {
+  int(ids.raw[0][0].item())
+}
+
+fn main() {
+  let data = torch::arange(12).view(3, 4);
+  match tokens(data) {
+    Result::Ok(ids) => println(ids.shape(), ids.device(), first(ids)),
+    Result::Err(error) => println(error),
+  };
+  println(tokens(data.float()).is_err(), tokens(data.t()).is_err());
+}

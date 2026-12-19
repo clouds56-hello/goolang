@@ -4,7 +4,7 @@ use python::io::StringIO;
 use model::{CONTEXT, create_model, logits, train_step};
 use corpus::{sequences, byte_sequences, batch};
 use stream::{Reader, Stream};
-use batches::Batches;
+use batches::{Batches, token_batch};
 use std::random::Random;
 
 #[test]
@@ -60,6 +60,21 @@ fn byte_windows_keep_unsigned_values_and_overlap() {
   assert(str(packed.dtype) == "torch.int64");
   assert(i32(packed.stride(0)) == 1 && i32(packed.stride(1)) == 1);
   assert(i32(packed.untyped_storage().nbytes()) == 256 * 8);
+}
+
+#[test]
+fn check_input_and_label_types_shapes_and_devices() {
+  let data = byte_sequences(bytes(range(64)), "cpu");
+  let x = data.narrow(1, 0, CONTEXT);
+  let y = data.narrow(1, 1, CONTEXT);
+  assert(!bool(x.is_contiguous()));
+  assert(token_batch(x, y, "cpu").is_ok());
+  assert(token_batch(x.float(), y, "cpu").is_err());
+  assert(token_batch(x, y.int(), "cpu").is_err());
+  assert(token_batch(data, data, "cpu").is_err());
+  assert(token_batch(x, y.narrow(0, 1, 2), "cpu").is_err());
+  assert(token_batch(x, y, "meta").is_err());
+  assert(token_batch(x, y.to("meta"), "cpu").is_err());
 }
 
 #[test]

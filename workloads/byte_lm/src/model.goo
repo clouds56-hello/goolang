@@ -3,6 +3,7 @@ use python::torch;
 use python::torch::nn;
 use python::torch::nn::functional;
 use python::PyObject;
+use batches::TokenBatch;
 
 const WIDTH: i32 = 32;
 const VOCAB: i32 = 256;
@@ -64,10 +65,10 @@ pub fn scale_gradient(parameter: PyObject, factor: float) -> PyObject {
   parameter.register_hook(scale)
 }
 
-fn probe_loss(model: PyObject, inputs: PyObject, targets: PyObject) -> float {
+fn probe_loss(model: PyObject, batch: TokenBatch) -> float {
   let mut value = 0.0;
   with torch::no_grad() {
-    value = float(loss_for(model, inputs, targets).item());
+    value = float(loss_for(model, batch.inputs.raw, batch.targets.raw).item());
   }
   value
 }

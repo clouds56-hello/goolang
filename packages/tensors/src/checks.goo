@@ -1,0 +1,77 @@
+use python::{operator, torch as pt};
+use torch::{Tensor, TensorError, boolean, uint8, int32, int64, float16, bfloat16, float32, float64};
+
+fn failure<D>(result: Result<Tensor<D>, TensorError>) -> TensorError {
+  match result {
+    Result::Err(error) => error,
+    Result::Ok(_) => { assert(false); TensorError::NotTensor },
+  }
+}
+
+fn check(result: Result<(), TensorError>) {
+  if let Result::Err(error) = result {
+    println(error);
+    assert(false);
+  }
+}
+
+#[test]
+fn check_all_supported_dtypes() {
+  let data = pt::arange(4);
+  assert(boolean(data.bool()).is_ok());
+  assert(uint8(data.byte()).is_ok());
+  assert(int32(data.int()).is_ok());
+  assert(int64(data).is_ok());
+  assert(float16(data.half()).is_ok());
+  assert(bfloat16(data.bfloat16()).is_ok());
+  assert(float32(data.float()).is_ok());
+  assert(float64(data.double()).is_ok());
+  assert(failure(int64(data.float())) == TensorError::DType("torch.int64", "torch.float32"));
+  assert(failure(float32(data)) == TensorError::DType("torch.float32", "torch.int64"));
+  assert(failure(int64(data.tolist())) == TensorError::NotTensor);
+  assert(failure(int64(data.to_sparse())) == TensorError::Layout("torch.sparse_coo"));
+}
+
+#[test]
+fn metadata_is_live_and_large_dimensions_keep_their_width() { check(metadata()); }
+
+fn metadata() -> Result<(), TensorError> {
+  let raw = pt::arange(12);
+  let ids = int64(raw)?;
+  assert(ids.shape() == [12n]);
+  raw.resize_(2, 6);
+  assert(ids.shape() == [2n, 6n]);
+  assert(ids.device() == "cpu" && ids.require_device("cpu").is_ok());
+  assert(failure(ids.require_device("meta")) == TensorError::Device("meta", "cpu"));
+  assert(ids.require_shape([-1n, 6n]).is_ok());
+  assert(ids.require_shape([-1n, -1n]).is_ok());
+  assert(failure(ids.require_shape([6n, 2n])) == TensorError::Shape([6n, 2n], [2n, 6n]));
+  assert(failure(ids.require_shape([12n])) == TensorError::Shape([12n], [2n, 6n]));
+  assert(failure(ids.require_shape([2n, -2n])) == TensorError::Dimension(1, -2n));
+  let scalar = int64(raw[0][0])?;
+  assert(scalar.require_shape([]).is_ok() && scalar.require_shape([-1n]).is_err());
+  let empty = float32(pt::empty([0, 3], dtype: pt::float32))?;
+  assert(empty.require_shape([0n, -1n]).is_ok() && empty.require_shape([1n, -1n]).is_err());
+  let large = uint8(pt::empty([4294967303n], device: "meta", dtype: pt::uint8))?;
+  assert(large.require_shape([4294967303n]).is_ok() && large.require_shape([7n]).is_err());
+  large.require_device("meta")?;
+  Result::Ok(())
+}
+
+#[test]
+fn checked_views_keep_gradients_and_object_identity() { check(gradients()); }
+
+fn gradients() -> Result<(), TensorError> {
+  let base = pt::arange(6, dtype: pt::float32, requires_grad: true);
+  let transposed = base.view(2, 3).transpose(0, 1);
+  let matrix = float32(transposed)?;
+  assert(bool(operator::is_(matrix.raw, transposed)));
+  assert(matrix.require_shape([3n, 2n]).is_ok());
+  assert(failure(matrix.require_contiguous()) == TensorError::NotContiguous);
+  float32(base)?.require_contiguous()?;
+  matrix.raw.square().sum().backward();
+  assert(bool(pt::equal(base.grad, base.mul(2.0))));
+  let parameter = pt::nn.Parameter(base);
+  assert(bool(operator::is_(float32(parameter)?.raw, parameter)));
+  Result::Ok(())
+}
