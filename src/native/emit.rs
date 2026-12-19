@@ -391,7 +391,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
       _ => false,
     })
   }
-  let hosted = program.python_imports.is_some() || matches!(mode, Mode::Extension(..));
+  let hosted = program.python_imports.is_some() || matches!(mode, Mode::Extension { .. });
   let callbacks = program.python_callbacks();
   let contexts = hosted && program.functions.iter().any(|f| has_contexts(&f.body));
   // CPython's assertion macros embed __FILE__. Give the generated
@@ -408,6 +408,24 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
     out.push_str("#define _POSIX_C_SOURCE 200809L\n#define _FILE_OFFSET_BITS 64\n");
   }
   out.push_str(include_str!("runtime.c"));
+  if let Mode::Extension {
+    version: Some(version),
+    ..
+  } = mode
+  {
+    // Use the same Python.h that will actually compile the module.
+    let minor = version.minor();
+    writeln!(
+      out,
+      "#if PY_MAJOR_VERSION != 3 || PY_MINOR_VERSION != {minor}
+#error This wheel requires CPython 3.{minor} headers. Match --python-version to GOO_PYTHON_CONFIG.
+#endif
+#if defined(Py_DEBUG) || defined(Py_GIL_DISABLED)
+#error This wheel requires a release CPython build with the GIL enabled.
+#endif"
+    )
+    .unwrap();
+  }
   let arguments = program.uses_host(Host::Argument);
   if arguments || program.uses_host(Host::Environment) {
     out.push_str(include_str!("process.c"));
@@ -437,13 +455,13 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   if contexts {
     out.push_str(include_str!("contexts.c"));
   }
-  if !callbacks.is_empty() || matches!(mode, Mode::Extension(..)) {
+  if !callbacks.is_empty() || matches!(mode, Mode::Extension { .. }) {
     out.push_str(include_str!("guard.c"));
   }
   if !callbacks.is_empty() {
     out.push_str(include_str!("callbacks.c"));
   }
-  if let Mode::Extension(_, ptx) = mode {
+  if let Mode::Extension { ptx, .. } = mode {
     out.push_str(include_str!("extension.c"));
     if let Some(ptx) = ptx {
       writeln!(out, "static const char device_ptx[] = {};", escape(ptx)).unwrap();
@@ -491,7 +509,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
       );
     }
   }
-  if let Mode::Extension(module, _) = mode {
+  if let Mode::Extension { module, .. } = mode {
     extension::generate(&mut out, &mut conversions, program, module);
   } else if matches!(mode, Mode::Tests) {
     out.push_str(

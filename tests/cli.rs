@@ -33,6 +33,8 @@ mod shards;
 mod support;
 #[path = "cli/tensors.rs"]
 mod tensors;
+#[path = "cli/wheels.rs"]
+mod wheels;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");
 

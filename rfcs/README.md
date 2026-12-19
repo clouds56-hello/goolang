@@ -194,4 +194,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0173](0173-ordered-shards.md) | Ordered dataset shards | Implemented |
 | [0174](0174-packed-token-ids.md) | Packed token IDs and configurable vocabularies | Implemented |
 | [0175](0175-token-loss-layout.md) | Contiguous rows for token loss | Implemented |
-| [0176](0176-python-wheels.md) | Installable Python modules | Proposed |
+| [0176](0176-python-wheels.md) | Installable Python modules | Implemented |

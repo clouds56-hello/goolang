@@ -1,6 +1,6 @@
 # RFC 0176 · Installable Python modules
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Package compilation](0001-package-compilation.md), [Python imports](0141-python-imports.md), [native extensions](0144-python-extensions.md)
 
@@ -127,4 +127,25 @@ index is separate from building a local wheel.
 
 ## Decision and evidence
 
-Proposed for incremental migration of existing Python projects.
+Adopt a local, single-module wheel. Existing Python clients can install
+a Goo component without carrying a build backend or compiler into the
+client environment. The [writer](../src/wheel.rs) reuses the ordinary
+emitters and verifies the native release against the selected headers.
+See the [installation guide](../docs/python.md#install-a-compiled-module).
+
+[CLI tests](../tests/cli/wheels.rs) and an [independent archive
+reader](../tests/wheel_contents.py) check metadata, RECORD digests,
+timestamps, imports, error handling and reproducibility. Debug and
+release builds agreed on all 21 wheels for three packages and CPython
+3.12 through 3.14, including CUDA kernel extensions. The CUDA check
+verified embedded PTX and CPU imports on Linux x86-64. GPU execution
+and AArch64 builds still need their respective hosts.
+
+The [offline installer tests](../tests/wheel_install.py) ran the same
+Python client against both targets on each minor release after deleting
+the source package. Pip rejected incompatible wheels and missing
+dependencies. The training environments inherited an existing CPU
+PyTorch installation. Both installed targets matched the reference
+client with and without Goo kernels. The [installed
+trainer](../workloads/byte_lm/README.md#run-from-a-python-environment)
+also reproduced all 17 checkpoint tensors after a restart.

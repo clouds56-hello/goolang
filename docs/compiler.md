@@ -49,6 +49,29 @@ bun run scripts/verify.ts --release python3.12 python3.13 python3.14
 
 Use `--offline` with a populated Cargo cache. Set `GOO_PYTHON` for a custom test runtime or give its path as a positional argument to the script. To run a single example during development, try `cargo run --locked -- run examples/parity`. Inspect generated code with `cargo run --locked -- ir examples/checkout`.
 
+### Check Python wheels
+
+The [wheel writer](../src/wheel.rs) packages the same bytecode or
+extension as `goo build`. For a native wheel the compiler checks the
+selected release against the `Python.h` used by Clang. The
+[CLI tests](../tests/cli/wheels.rs) rebuild from different directories
+and [inspect the archive](../tests/wheel_contents.py), including every
+file size and SHA-256 digest in `RECORD`.
+
+Run the [installer checks](../tests/wheel_install.py) on Linux with a
+CPython that can create virtual environments with pip. Set `GOO_PYTHON`
+to its absolute path. The first test removes the source package before
+running the same client with each target. The second inherits PyTorch
+from the host and compares CPU training with and without Goo kernels.
+The third test needs Clang with NVPTX support and checks the CUDA
+wheel tag, embedded PTX and scalar calls on the CPU.
+
+```sh
+cargo test --locked --test cli -- wheels::install_in_fresh_environments --ignored
+cargo test --locked --test cli -- wheels::install_training_modules --ignored
+cargo test --locked --test cli -- wheels::cuda_build_tag_and_cpu_import --ignored
+```
+
 ### Compare example binaries
 
 Build both profiles before running [the example comparison](../scripts/reproduce.ts). The script uses the binaries under `target/debug` and `target/release`. It takes the same interpreter paths as `verify.ts`. Without arguments it uses `GOO_PYTHON` or `python3`.

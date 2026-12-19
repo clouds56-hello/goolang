@@ -1,3 +1,5 @@
+mod wheel;
+
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use goolang::{Package, ir::Program, native, package::valid_package_name, python, wasm};
 use std::{
@@ -14,7 +16,7 @@ use std::{
   version
 )]
 struct Cli {
-  /// CPython bytecode format to emit (3.12, 3.13, 3.14).
+  /// CPython version for bytecode and wheels (3.12, 3.13, 3.14).
   #[arg(long, global = true, default_value = "3.14", value_name = "VERSION")]
   python_version: python::Version,
   #[command(subcommand)]
@@ -54,6 +56,8 @@ enum Action {
     #[arg(long)]
     cuda: bool,
   },
+  /// Package a compiled module as an installable Python wheel.
+  Wheel(wheel::Options),
   /// Compile and execute the package's main function.
   Run {
     #[command(flatten)]
@@ -512,6 +516,7 @@ fn execute(cli: Cli) -> Result<(), String> {
         cuda,
       )
     }
+    Action::Wheel(options) => options.build(cli.python_version),
     Action::Run {
       input,
       target,

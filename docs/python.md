@@ -362,6 +362,65 @@ fresh bytecode. Check `module.__file__` to see which artifact Python
 loaded. The [validation example](../workloads/byte_lm/README.md#evaluate-held-out-text)
 shows how to select a bytecode build explicitly.
 
+## Install a compiled module
+
+Use `goo wheel` to move a module into an existing Python environment.
+The installer only needs the wheel and any declared dependencies.
+This example targets CPython 3.14 and names the module `goo_numbers`
+to keep Python's standard `numbers` module available.
+
+```sh
+goo wheel examples/numbers --name goo_numbers --out-dir target/wheels
+python3 -m venv target/wheel_env
+target/wheel_env/bin/python -m pip install --no-index target/wheels/goo_numbers-0.1.0-cp314-none-any.whl
+target/wheel_env/bin/python -I -c 'import goo_numbers, numbers; print(goo_numbers.describe(97))'
+```
+
+The last command prints `97 is prime`. The default wheel contains one
+sourceless `.pyc`. The compiler can produce it without an interpreter.
+If pip reports an unsupported wheel, match `--python-version` to the
+installing interpreter. For example, `--python-version 3.13` produces
+`cp313-none-any` bytecode for CPython 3.13.
+
+Use `-t extension` for a [compiled extension](#compile-a-python-extension)
+on little-endian Linux x86-64 or AArch64. Build with Clang and headers
+for the selected CPython release, with the GIL enabled. If the compiler
+reports a header mismatch, set `GOO_PYTHON_CONFIG` to that release's
+configuration tool. A native wheel needs a compatible system and
+libraries. Its `linux` tag makes no manylinux compatibility guarantee.
+Switching between two builds of one version requires a new environment
+or `pip install --force-reinstall`.
+
+```sh
+goo wheel workloads/byte_lm --requires torch --out-dir target/wheels
+goo wheel workloads/train_ops -t extension --requires torch --out-dir target/wheels
+```
+
+Both commands record the PyTorch dependency for pip. In an offline
+environment install PyTorch first or supply local wheels for it and
+its dependencies with `--find-links`. To embed GPU code in the kernel
+extension, add `--cuda` and install the wheel with `1cuda` in its name.
+This build tag distinguishes files. An installer cannot select a GPU
+build by inspecting the machine's driver.
+
+- Set `[package]` `version` in `Goo.toml` to a numeric release such as
+  `0.1.0`. Avoid leading zeros in each component.
+- By default the package name determines the import. The name must
+  start with an ASCII letter, end with a letter or digit and contain
+  only ASCII letters, digits, hyphens and underscores. Hyphens become
+  underscores for `import`. Case is preserved. Use `--name` for an
+  invalid name, a Python keyword or a conflict with another module.
+- Local Goo dependencies are compiled into the module. Repeat
+  `--requires` for each external Python distribution. Use a name,
+  a quoted minimum like `'torch>=2.6'` or a pin like `'numpy==2.2'`.
+  The compiler does not resolve packages or infer distributions from
+  imports. A missing dependency reported by pip needs to be available
+  to the installer before the application can run.
+
+See [RFC 0176](../rfcs/0176-python-wheels.md) for naming and metadata
+rules and the [installation tests](../tests/wheel_install.py) for
+the Python migration and training examples.
+
 ## Compile a Python extension
 
 To migrate an existing Python project one function at a time, compile

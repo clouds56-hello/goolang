@@ -70,6 +70,7 @@ such as `#[protocol(enter)]`.
 | --- | --- |
 | `goo check [path]` | Check every member and local dependency, including private functions and tests |
 | `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python`, `-t native`, `-t extension` or `-t ptx` |
+| `goo wheel [path]` | Build a [Python wheel](docs/python.md#install-a-compiled-module) containing bytecode or a local native extension |
 | `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
 | `goo test [path]` | Run each `#[test]` in isolation. Compare Wasm and CPython output by default, or select a single target |
 | `goo ir [path]` | Print the checked, linked intermediate representation as JSON |

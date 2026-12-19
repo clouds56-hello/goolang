@@ -35,6 +35,35 @@ batch before and after training. This is a check that learning takes
 place. To measure loss on unseen examples, use a separate
 [validation corpus](#evaluate-held-out-text).
 
+## Run from a Python environment
+
+Build the [Python wheels](../../docs/python.md#install-a-compiled-module)
+once, then copy them to a project with the same CPython minor version.
+These commands target CPython 3.14 on Linux x86-64. The kernel
+extension needs matching headers and Clang at build time.
+
+```sh
+goo wheel workloads/byte_lm --requires torch --out-dir target/wheels
+goo wheel workloads/train_ops -t extension --requires torch --out-dir target/wheels
+```
+
+In a clean environment with PyTorch already installed, run these
+commands from the directory containing the wheels.
+
+```sh
+python3 -m pip install --no-index byte_lm-0.1.0-cp314-none-any.whl train_ops-0.1.0-cp314-cp314-linux_x86_64.whl
+GOO_MODEL=kernel GOO_STEPS=3 GOO_SAVE_STATE=run.pt python3 -I -m byte_lm
+GOO_MODEL=kernel GOO_STEPS=2 GOO_RESUME=run.pt python3 -I -m byte_lm
+```
+
+The second run resumes at step 3 and finishes at step 5. Use the
+bytecode wheel for `python3 -m byte_lm`. For imports from an existing
+client, either the bytecode wheel or a native `byte_lm` extension
+works. The default model with AdamW uses only the `byte_lm` wheel
+and PyTorch.
+
+## Configure training
+
 The workload reads settings through [`std::env`](../../docs/standard_library.md#arguments-and-settings).
 
 | Environment variable | Default | Effect |

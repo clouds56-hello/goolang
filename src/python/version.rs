@@ -12,6 +12,15 @@ pub enum Version {
 }
 
 impl Version {
+  /// CPython minor version for binary tags and header checks.
+  pub fn minor(self) -> u8 {
+    match self {
+      Self::Py312 => 12,
+      Self::Py313 => 13,
+      Self::Py314 => 14,
+    }
+  }
+
   pub fn interpreter(self) -> OsString {
     std::env::var_os("GOO_PYTHON").unwrap_or_else(|| match self {
       Self::Py312 => "python3.12".into(),

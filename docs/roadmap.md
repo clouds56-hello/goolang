@@ -12,6 +12,7 @@ uses PyTorch for tensor storage, autograd and the default optimizer.
 | --- | --- | --- |
 | Process a corpus without installing Python packages | [Corpus statistics](../examples/corpus_stats.goo) and [JSON Lines](../examples/jsonl_stats.goo) | The same counts on Wasm, bytecode and native Linux |
 | Move a function into Goo | [Typed Python calls](python.md#declare-a-typed-python-function) and [compiled extensions](python.md#compile-a-python-extension) | Existing Python callers keep working with the same values and exceptions |
+| Install a Goo component | [Build a wheel](python.md#install-a-compiled-module) | A fresh Python environment runs the original client without the source package |
 | Work with a library that keeps a callable | [Callbacks](python.md#pass-a-goo-callback-to-python) and a [gradient hook](../workloads/byte_lm/README.md#scale-a-parameter-gradient) | The hook remains usable after its creator returns and can be removed |
 | Prepare batches | [Packed byte windows](../workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and [seeded shuffling](../workloads/byte_lm/README.md#shuffle-windows-while-streaming) | Repeated runs preserve row order, shifted labels and partial batches |
 | Optimize a numerical operation | [CPU and CUDA kernels](kernels.md) | Compare outputs and gradients with an independent implementation before timing |
@@ -76,10 +77,16 @@ measurements still need a CUDA run.
 
 ### 6. Deployment in another project
 
-Build a reusable Python artifact,
-install it in a fresh environment and run the original project's
-tests without the source tree. Include useful diagnostics for
-incompatible Python versions and missing optional dependencies.
+[Local wheels](python.md#install-a-compiled-module) package a whole
+Goo module as CPython bytecode or a native extension. The
+[installation tests](../tests/wheel_install.py) check imports after
+removing the source package, incompatible CPython tags and missing
+dependencies. The PyTorch check installs the trainer and kernel wheels
+and runs the same independent reference client against both targets.
+The [installed bytecode trainer](../workloads/byte_lm/README.md#run-from-a-python-environment)
+can run, save state and resume with `python3 -m byte_lm`.
+
+Next, make a project's Python requirements reusable across builds.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

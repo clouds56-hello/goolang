@@ -19,7 +19,11 @@ pub use kernels::{check_ptx, emit_ptx};
 enum Mode<'a> {
   Normal,
   Tests,
-  Extension(&'a str, Option<&'a [u8]>),
+  Extension {
+    module: &'a str,
+    ptx: Option<&'a [u8]>,
+    version: Option<crate::python::Version>,
+  },
 }
 
 #[cfg(all(target_os = "linux", target_endian = "little"))]
@@ -49,14 +53,30 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
 }
 
 pub fn emit_extension(program: &Program, module: &str) -> Result<Vec<u8>, String> {
-  extension_binary(program, module, false)
+  extension_binary(program, module, false, None)
 }
 
 pub fn emit_cuda_extension(program: &Program, module: &str) -> Result<Vec<u8>, String> {
-  extension_binary(program, module, true)
+  extension_binary(program, module, true, None)
 }
 
-fn extension_binary(program: &Program, module: &str, cuda: bool) -> Result<Vec<u8>, String> {
+/// Build an extension for a specific release ABI. Reject incompatible
+/// development headers before producing a versioned distribution.
+pub fn emit_extension_for(
+  program: &Program,
+  module: &str,
+  version: crate::python::Version,
+  cuda: bool,
+) -> Result<Vec<u8>, String> {
+  extension_binary(program, module, cuda, Some(version))
+}
+
+fn extension_binary(
+  program: &Program,
+  module: &str,
+  cuda: bool,
+  version: Option<crate::python::Version>,
+) -> Result<Vec<u8>, String> {
   if !crate::package::valid_package_name(module) || module.contains('-') {
     return Err(format!(
       "invalid Python extension name {module:?}. Use an ASCII identifier before the first dot."
@@ -64,7 +84,14 @@ fn extension_binary(program: &Program, module: &str, cuda: bool) -> Result<Vec<u
   }
   check_extension(program)?;
   let ptx = cuda.then(|| emit_ptx(program)).transpose()?;
-  let path = link(program, Mode::Extension(module, ptx.as_deref()))?;
+  let path = link(
+    program,
+    Mode::Extension {
+      module,
+      ptx: ptx.as_deref(),
+      version,
+    },
+  )?;
   fs::read(path).map_err(|e| format!("cannot read Python extension: {e}"))
 }
 
@@ -83,7 +110,7 @@ fn link(program: &Program, mode: Mode<'_>) -> Result<tempfile::TempPath, String>
   match mode {
     Mode::Tests => check_host()?,
     Mode::Normal => check_target(program)?,
-    Mode::Extension(..) => (),
+    Mode::Extension { .. } => (),
   }
   let work = tempfile::tempdir().map_err(|e| e.to_string())?;
   let dir = work.path();
@@ -99,7 +126,7 @@ fn link(program: &Program, mode: Mode<'_>) -> Result<tempfile::TempPath, String>
     "-ffunction-sections",
     "-fdata-sections",
   ]);
-  let extension = matches!(mode, Mode::Extension(..));
+  let extension = matches!(mode, Mode::Extension { .. });
   if extension || matches!(mode, Mode::Normal) && program.entry.is_none() {
     // Bind a shared library to its own collector even when the host has
     // already loaded another Goo library with global symbol visibility.
