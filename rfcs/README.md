@@ -171,3 +171,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0150](0150-core-context-managers.md) | Context managers written in Goo | Implemented, extended by [0151](0151-protocol-methods.md) |
 | [0151](0151-protocol-methods.md) | Protocol methods | Implemented |
 | [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Implemented |
+| [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Proposed |
