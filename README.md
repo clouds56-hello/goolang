@@ -189,6 +189,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA. Stream [text](workloads/byte_lm/README.md#stream-a-text-file) or [JSON Lines](workloads/byte_lm/README.md#train-from-json-lines) with optional [seeded shuffling](workloads/byte_lm/README.md#shuffle-windows-while-streaming), or try [CUDA graph replay](workloads/byte_lm/README.md#replay-training-on-cuda) with the random sampler.
 - [Prepare token IDs from bytes](workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and compare the CPU cost of constructing overlapping windows from buffers and lists.
 - [Resume a training run](workloads/byte_lm/README.md#resume-training) with the model, optimizer and exact next batch, even partway through a shuffled group.
+- [Measure loss and perplexity](workloads/byte_lm/README.md#evaluate-held-out-text) on a separate validation file from Goo or Python.
 - [Check PyTorch tensors](packages/tensors/README.md) for dtype, shape, device and contiguity, then use types such as `Tensor<Int64>` in Goo.
 - [Numerical kernels](docs/kernels.md) compile Goo functions to CPU loops and NVIDIA PTX. [Reuse Python arrays or NumPy buffers](docs/kernels.md#reuse-a-cpu-output-buffer) on CPU, or use PyTorch tensors for first-order gradients and last-axis sums.
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.

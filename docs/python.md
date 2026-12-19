@@ -355,6 +355,13 @@ The [target guide](targets.md#call-a-library) covers scalar checks, public
 names and aggregate layouts. See [RFC 0141](../rfcs/0141-python-imports.md)
 for the import rules.
 
+If you build a `.pyc` and a `.so` with the same module name, use
+different `--out-dir` directories and put only the desired directory
+on `PYTHONPATH`. An older extension in the same directory can shadow
+fresh bytecode. Check `module.__file__` to see which artifact Python
+loaded. The [validation example](../workloads/byte_lm/README.md#evaluate-held-out-text)
+shows how to select a bytecode build explicitly.
+
 ## Compile a Python extension
 
 To migrate an existing Python project one function at a time, compile

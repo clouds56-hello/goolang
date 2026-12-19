@@ -204,6 +204,8 @@ def check_settings(api):
     "GOO_RESUME": "",
     "GOO_SAVE_STATE": "",
     "GOO_SAVE_EVERY": "0",
+    "GOO_EVAL_CORPUS": "",
+    "GOO_EVAL_EVERY": "0",
   }
   for name, value in [
     ("GOO_CUDA_GRAPH", "1"),

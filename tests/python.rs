@@ -3806,16 +3806,22 @@ fn byte_lm_training() {
 #[test]
 #[ignore = "requires PyTorch in the selected CPython environment"]
 fn byte_lm_streaming() {
-  run_data_pipeline("tests/streaming.py", false);
+  run_data_pipeline("streaming");
 }
 
 #[test]
 #[ignore = "requires PyTorch in the selected CPython environment"]
 fn byte_lm_resume() {
-  run_data_pipeline("tests/resume.py", true);
+  run_data_pipeline("resume");
 }
 
-fn run_data_pipeline(script: &str, with_kernels: bool) {
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_evaluation() {
+  run_data_pipeline("evaluation");
+}
+
+fn run_data_pipeline(suite: &str) {
   let pkg = Package::load("workloads/byte_lm").unwrap();
   let program = pkg
     .check()
@@ -3828,16 +3834,24 @@ fn run_data_pipeline(script: &str, with_kernels: bool) {
   )
   .unwrap();
   let mut reference = Command::new(python::interpreter());
-  reference.args(["-I", script]).arg(&path);
+  reference
+    .arg("-I")
+    .arg(format!("tests/{suite}.py"))
+    .arg(&path);
   #[cfg(all(target_os = "linux", target_endian = "little"))]
   let executable = if std::env::var_os("GOO_TEST_NATIVE").is_some() {
-    if with_kernels {
+    if matches!(suite, "resume" | "evaluation") {
       let ops = Package::load("workloads/train_ops")
         .unwrap()
         .check()
         .unwrap();
       let extension = goolang::native::emit_extension(&ops, "train_ops").unwrap();
       fs::write(temp.path().join("train_ops.so"), extension).unwrap();
+    }
+    if suite == "evaluation" {
+      let extension = goolang::native::emit_extension(&program, "byte_lm").unwrap();
+      fs::create_dir(temp.path().join("ext")).unwrap();
+      fs::write(temp.path().join("ext/byte_lm.so"), extension).unwrap();
     }
     Some(goolang::native::compile(&program).unwrap())
   } else {
@@ -3847,8 +3861,6 @@ fn run_data_pipeline(script: &str, with_kernels: bool) {
   if let Some(path) = &executable {
     reference.arg(path);
   }
-  #[cfg(not(all(target_os = "linux", target_endian = "little")))]
-  let _ = with_kernels;
   assert!(reference.status().unwrap().success());
 }
 
@@ -3915,6 +3927,8 @@ fn run_byte_lm(kernels: bool) {
       .env_remove("GOO_RESUME")
       .env_remove("GOO_SAVE_STATE")
       .env_remove("GOO_SAVE_EVERY")
+      .env_remove("GOO_EVAL_CORPUS")
+      .env_remove("GOO_EVAL_EVERY")
       .env("GOO_CORPUS", &input)
       .env("GOO_CHECKPOINT", output)
       .env("GOO_STEPS", "16")

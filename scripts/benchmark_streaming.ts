@@ -49,6 +49,8 @@ function measure(
     GOO_RESUME: "",
     GOO_SAVE_STATE: "",
     GOO_SAVE_EVERY: "0",
+    GOO_EVAL_CORPUS: "",
+    GOO_EVAL_EVERY: "0",
   });
   const output = sample.stdout.toString().trim();
   const timing = /^training ([\d.]+) s  (\d+) tokens\/s$/m.exec(output);

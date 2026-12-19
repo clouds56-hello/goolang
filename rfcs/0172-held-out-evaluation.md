@@ -1,6 +1,6 @@
 # RFC 0172 · Held-out evaluation
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Streaming batches](0155-streaming-training.md), [JSON Lines](0162-jsonl-training.md), [restartable training](0171-training-state.md)
 
@@ -118,4 +118,17 @@ decoding can follow separately.
 
 ## Decision and evidence
 
-Proposed for the [byte language model](../workloads/byte_lm/README.md).
+Implemented in the [Goo evaluator](../workloads/byte_lm/src/evaluation.goo).
+A [single-pass reader](../workloads/byte_lm/src/stream.goo) distinguishes
+the end of input from errors without advancing the training stream.
+Scoring each predicted byte once gives independent counts across
+different read sizes. See the [trainer guide](../workloads/byte_lm/README.md#evaluate-held-out-text)
+for a runnable example.
+
+The [CPU comparisons](../tests/evaluation.py) checked per-byte losses
+against independent PyTorch predictions for both model variants in
+bytecode and extension builds. They exercised 17-byte and partial
+batches, Unicode, JSON Lines, three read sizes and exception cleanup.
+Periodic checks and restarts left subsequent training unchanged with
+random, sequential and shuffled batches. The bytecode and native
+trainers produced the same scores. CUDA hardware was unavailable.

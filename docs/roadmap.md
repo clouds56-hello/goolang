@@ -46,11 +46,11 @@ See [RFC 0171](../rfcs/0171-training-state.md).
 
 ### 3. Held-out evaluation
 
-Measure loss on a separate corpus, weight
-results by the actual token count and check that evaluation leaves
-gradients, model mode and the training sequence intact. The current
-fixed training probe is a learning check. It cannot establish
-generalization.
+[Evaluate a separate corpus](../workloads/byte_lm/README.md#evaluate-held-out-text)
+from Goo or Python. The evaluator scores each predicted byte once.
+[Tests](../tests/evaluation.py) check that the score matches independent
+predictions and that periodic evaluation leaves gradients, model modes
+and subsequent training unchanged. See [RFC 0172](../rfcs/0172-held-out-evaluation.md).
 
 ### 4. Larger datasets
 

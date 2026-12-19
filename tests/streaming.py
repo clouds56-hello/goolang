@@ -39,6 +39,8 @@ env = {
   "GOO_RESUME": "",
   "GOO_SAVE_STATE": "",
   "GOO_SAVE_EVERY": "0",
+  "GOO_EVAL_CORPUS": "",
+  "GOO_EVAL_EVERY": "0",
   "GOO_TIMING": "1",
   "GOO_STEPS": "1",
   "GOO_CHUNK_CHARS": "1",

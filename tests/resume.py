@@ -44,6 +44,8 @@ settings = {
   "GOO_SAVE_STATE": str(state),
   "GOO_RESUME": "",
   "GOO_SAVE_EVERY": "0",
+  "GOO_EVAL_CORPUS": "",
+  "GOO_EVAL_EVERY": "0",
 }
 resume = {"GOO_RESUME": str(state)}
 

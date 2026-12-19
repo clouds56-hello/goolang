@@ -31,8 +31,8 @@ goo test workloads/byte_lm -t native
 
 The program reports training loss every 16 steps. It compares the same
 batch before and after training. This is a check that learning takes
-place. The probe comes from the training distribution and gives no
-estimate of generalization.
+place. To measure loss on unseen examples, use a separate
+[validation corpus](#evaluate-held-out-text).
 
 The workload reads settings through [`std::env`](../../docs/standard_library.md#arguments-and-settings).
 
@@ -56,6 +56,10 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_SAVE_STATE` | Empty | Write restartable training state at the end |
 | `GOO_SAVE_EVERY` | `0` | Also save every N completed updates, up to 2,147,483,647. Zero disables periodic saves |
 | `GOO_RESUME` | Empty | Load trusted training state before the next update |
+| `GOO_EVAL_CORPUS` | Empty | Also evaluate the model on this separate file |
+| `GOO_EVAL_FORMAT` | `text` | Set to `jsonl` for validation records |
+| `GOO_EVAL_TEXT_FIELD` | `text` | String field to read from validation records |
+| `GOO_EVAL_EVERY` | `0` | Also validate every N updates. Zero selects final evaluation only |
 
 `GOO_CHECKPOINT` writes the model's state dictionary for Python inference.
 It omits the optimizer and random number generator state.
@@ -118,6 +122,77 @@ See [RFC 0171](../../rfcs/0171-training-state.md) for the format and
 
 ```sh
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_resume -- --ignored --nocapture
+```
+
+## Evaluate held-out text
+
+Save some examples for validation. Keep them out of the training
+corpus, including duplicate copies. This example trains on the embedded
+text and checks [two separate lines](validation.txt) at steps 3 and 5.
+
+```sh
+GOO_EVAL_CORPUS=workloads/byte_lm/validation.txt GOO_EVAL_EVERY=3 GOO_STEPS=5 goo run workloads/byte_lm -t python
+GOO_EVAL_CORPUS=workloads/byte_lm/validation.txt GOO_EVAL_EVERY=3 GOO_STEPS=5 goo run workloads/byte_lm -t native
+```
+
+Both CPU hosts printed this report.
+
+```text
+step 3  validation loss 5.513847  perplexity 248.103798  65 tokens
+cpu  fixed batch loss 5.8075 -> 5.0637
+step 5  validation loss 5.313811  perplexity 203.122842  65 tokens
+```
+
+Each evaluation reads the file once, with the same normalization as
+training. The two formats are independent. For example, use
+`GOO_EVAL_FORMAT=jsonl GOO_EVAL_TEXT_FIELD=body` to validate on
+JSON Lines while training on text. The file must yield at least 17
+UTF-8 bytes. The trainer checks for shared files across training,
+validation, restart and weights paths. Check for duplicate examples
+in different files when preparing your dataset.
+
+The sample has 66 bytes. The first byte gives context. Each remaining
+byte contributes one prediction, using up to 16 preceding bytes.
+Although windows overlap, the first window scores all 16 positions
+and later windows score only the final position. Loss is the sum of
+negative log probabilities divided by the number of predictions.
+Perplexity is the exponential of this loss. These are byte-level
+scores. Compare runs on the same held-out text and tokenization.
+
+Periodic evaluation follows the global step after a restart. It runs
+outside CUDA graph capture and counts toward training time. Final
+evaluation runs once outside the timer, even on an interval boundary.
+Validation uses its own reader, disables gradient recording and
+autocast and restores each module's training mode. It leaves training
+batches, gradients and random state in place.
+
+From Python, import a compiled `byte_lm` module and call
+[`evaluate`](src/evaluation.goo) directly. The function takes a model,
+file path, format, JSON field and chunk size. Use a separate output
+directory for bytecode so Python cannot pick up an old extension with
+the same name. From the repository root, start a matching interpreter.
+
+```sh
+goo build workloads/byte_lm -t python --out-dir target/byte_lm_python
+PYTHONPATH=target/byte_lm_python python3 -P
+```
+
+```python
+import byte_lm
+
+model = byte_lm.create_model("cpu")
+report = byte_lm.evaluate(model, "workloads/byte_lm/validation.txt", "text", "text", 4096)
+print(report["tokens"], report["batches"])
+```
+
+This prints `65 4`. Use `report["loss"]` and `report["perplexity"]`
+for the numeric scores. The [verification suite](../../tests/evaluation.py)
+compares them with independent next-byte predictions, checks cleanup
+after errors and compares the complete training state after a restart.
+See [RFC 0172](../../rfcs/0172-held-out-evaluation.md) for details.
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_evaluation -- --ignored --nocapture
 ```
 
 ## Stream a text file

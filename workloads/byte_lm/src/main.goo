@@ -13,6 +13,7 @@ use stream::{Reader, Stream};
 use batches::{BATCH_SIZE, Batch, Batches, token_batch};
 use checkpoint::prepare;
 use cursor::restore_cursor;
+use evaluation::{validation, validate};
 use std::random::Random;
 use steps::{run_steps, report};
 use updates::train_clipped_sgd;
@@ -93,6 +94,7 @@ fn train(device: str, replay: bool, seed: int) {
     (BATCH_SIZE, Option::None)
   };
   let source = documents();
+  let held_out = validation();
   let model = if variant == "kernel" {
     create_kernel_model(device, importlib::import_module("train_ops"))
   } else {
@@ -150,11 +152,13 @@ fn train(device: str, replay: bool, seed: int) {
           if interval > 0n {
             plan.periodic(step, last, probe.inputs, probe.targets, Option::Some(cursor));
           }
+          validate(held_out, model, step, last, false);
           tokens += float(sample.size * CONTEXT);
         }
         (tokens, Option::Some(cursor))
       });
       plan.finish(last, probe.inputs, probe.targets, next);
+      validate(held_out, model, last, last, true);
     };
     match source {
       Option::Some(records) => run(Reader::records(records)),
@@ -179,10 +183,12 @@ fn train(device: str, replay: bool, seed: int) {
         let step = plan.start + i;
         report(step, loss);
         if interval > 0n { plan.periodic(step, last, probe, labels, Option::None); }
+        validate(held_out, model, step, last, false);
       });
       (float(steps) * float(BATCH_SIZE * CONTEXT), Option::None)
     });
     plan.finish(last, probe, labels, Option::None);
+    validate(held_out, model, last, last, true);
   }
 }
 

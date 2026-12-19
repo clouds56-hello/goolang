@@ -25,18 +25,22 @@ impl Documents {
 
   fn rewind(self) -> Self { Self::new(self.path, self.field) }
 
+  fn read(self) -> Result<Option<(bytes, Self)>, str> {
+    let Option::Some((row, rows)) = self.rows.next() else { return Result::Ok(Option::None); };
+    let data = document(row, self.field).map_err(reason => f"{self.path} line {self.line} {reason}")?;
+    Result::Ok(Option::Some((data, Self { rows, line: self.line + 1n, ..self })))
+  }
+
   #[protocol(next)]
   fn next(self) -> Option<(bytes, Self)> {
-    let (row, rows) = self.rows.next()?;
-    let data = match document(row, self.field) {
-      Result::Ok(data) => data,
+    match self.read() {
+      Result::Ok(next) => next,
       Result::Err(reason) => {
-        println(f"GOO_CORPUS {self.path} line {self.line} {reason}");
+        println(f"GOO_CORPUS {reason}");
         assert(false);
-        return Option::None;
+        Option::None
       },
-    };
-    Option::Some((data, Self { rows, line: self.line + 1n, ..self }))
+    }
   }
 }
 

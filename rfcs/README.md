@@ -190,5 +190,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0169](0169-python-kernel-buffers.md) | Writable output buffers for Python kernels | Implemented |
 | [0170](0170-checked-tensors.md) | Checked PyTorch tensors in Goo | Implemented |
 | [0171](0171-training-state.md) | Restartable training | Implemented |
-| [0172](0172-held-out-evaluation.md) | Held-out evaluation | Proposed |
+| [0172](0172-held-out-evaluation.md) | Held-out evaluation | Implemented |
 | [0173](0173-ordered-shards.md) | Ordered dataset shards | Proposed |

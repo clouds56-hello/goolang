@@ -39,6 +39,8 @@ def check_failed_warmup():
     "GOO_RESUME": "",
     "GOO_SAVE_STATE": "",
     "GOO_SAVE_EVERY": "0",
+    "GOO_EVAL_CORPUS": "",
+    "GOO_EVAL_EVERY": "0",
   }
   parent = torch.cuda.current_stream()
   waits = []
@@ -120,6 +122,8 @@ def compare(variant, method, steps):
     "GOO_RESUME": "",
     "GOO_SAVE_STATE": "",
     "GOO_SAVE_EVERY": "0",
+    "GOO_EVAL_CORPUS": "",
+    "GOO_EVAL_EVERY": "0",
     "PYTHONPATH": str(root),
     "PYTHONWARNINGS": "error::UserWarning",
   }

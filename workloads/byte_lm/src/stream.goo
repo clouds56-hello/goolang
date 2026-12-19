@@ -20,14 +20,14 @@ impl Reader {
     }
   }
 
-  fn read(self, size: i32) -> (bytes, Self) {
+  fn read(self, size: i32) -> Result<(bytes, Self), str> {
     match self {
-      Self::Text(reader) => (str(reader.read(size)).encode(), self),
+      Self::Text(reader) => Result::Ok((str(reader.read(size)).encode(), self)),
       Self::Records(source, data, index) => {
         let (row, start, rest) = if index < data.len() {
           (data, index, source)
         } else {
-          let Option::Some((next, tail)) = source.next() else { return (b"", self); };
+          let Option::Some((next, tail)) = source.read()? else { return Result::Ok((b"", self)); };
           (next, 0, tail)
         };
         let end = min(row.len(), start + size);
@@ -37,7 +37,7 @@ impl Reader {
         } else {
           Self::Records(rest, row, end)
         };
-        (part, after)
+        Result::Ok((part, after))
       },
     }
   }
@@ -59,35 +59,49 @@ impl Stream {
     Self { reader, chunk_size, size, blocks: [], index: 0, tail: b"", started: false }
   }
 
-  fn next_block(self) -> (bytes, Self) {
+  // Evaluation takes a single pass. Keep EOF distinct from an invalid
+  // document or a file too short to produce any training examples.
+  fn next_in_pass(self) -> Result<Option<(bytes, Self)>, str> {
     if self.index < self.blocks.len() {
-      return (self.blocks[self.index], Self { index: self.index + 1, ..self });
+      return Result::Ok(Option::Some((self.blocks[self.index], Self { index: self.index + 1, ..self })));
     }
     let mut reader = self.reader;
     let mut tail = self.tail;
-    let mut started = self.started;
     loop {
-      let (chunk, after) = reader.read(self.chunk_size);
+      let (chunk, after) = reader.read(self.chunk_size)?;
       reader = after;
       if chunk.len() == 0 {
         if tail.len() > CONTEXT {
-          return (tail, Self { reader, blocks: [], index: 0, tail: b"", started: true, ..self });
+          let next = Self { reader, blocks: [], index: 0, tail: b"", started: true, ..self };
+          return Result::Ok(Option::Some((tail, next)));
         }
-        if !started {
-          println(f"GOO_CORPUS needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
-          assert(false);
-        }
-        reader = reader.rewind();
-        tail = b"";
-        started = false;
-        continue;
+        if self.started { return Result::Ok(Option::None); }
+        return Result::Err(f"needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
       }
       let data = tail + chunk;
       let (blocks, rest) = data.window_blocks(CONTEXT + 1, self.size);
       if blocks.len() > 0 {
-        return (blocks[0], Self { reader, blocks, index: 1, tail: rest, started: true, ..self });
+        let next = Self { reader, blocks, index: 1, tail: rest, started: true, ..self };
+        return Result::Ok(Option::Some((blocks[0], next)));
       }
       tail = rest;
+    }
+  }
+
+  fn next_block(self) -> (bytes, Self) {
+    let mut cursor = self;
+    loop {
+      match cursor.next_in_pass() {
+        Result::Ok(Option::Some(pair)) => { return pair; },
+        Result::Ok(Option::None) => {
+          cursor = Self::new(cursor.reader.rewind(), self.chunk_size, self.size);
+        },
+        Result::Err(reason) => {
+          println(f"GOO_CORPUS {reason}");
+          assert(false);
+          return (b"", self);
+        },
+      }
     }
   }
 }

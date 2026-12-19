@@ -38,6 +38,8 @@ function measure(steps: number, replay: boolean) {
     GOO_RESUME: "",
     GOO_SAVE_STATE: "",
     GOO_SAVE_EVERY: "0",
+    GOO_EVAL_CORPUS: "",
+    GOO_EVAL_EVERY: "0",
   });
   const time = /^training ([\d.]+) s  (\d+) tokens\/s$/m.exec(output);
   const loss = /^cuda  fixed batch loss ([\d.]+) -> ([\d.]+)$/m.exec(output);
