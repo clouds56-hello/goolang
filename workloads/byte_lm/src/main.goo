@@ -1,8 +1,10 @@
 use python::os;
+use python::importlib;
 use python::torch;
 use python::torch::optim;
 use model::{create_model, loss_for, train_step};
 use corpus::{read_tokens, sequences, batch};
+use updates::train_clipped;
 
 fn main() {
   torch::set_num_threads(1);
@@ -10,7 +12,13 @@ fn main() {
   let device = str(os::getenv("GOO_DEVICE", "cpu"));
   let rows = sequences(read_tokens(), device);
   let model = create_model(device);
-  let optimizer = optim::AdamW(model.parameters(), lr: 0.003);
+  let method = str(os::getenv("GOO_OPTIMIZER", "adamw"));
+  assert(method == "adamw" || method == "clipped_sgd");
+  let optimizer = if method == "clipped_sgd" {
+    importlib::import_module("train_ops")
+  } else {
+    optim::AdamW(model.parameters(), lr: 0.003)
+  };
   let (probe, labels) = batch(rows, 16);
   let before = float(loss_for(model, probe, labels).item());
 
@@ -18,7 +26,11 @@ fn main() {
   assert(steps > 0);
   for step in range(steps) {
     let (inputs, targets) = batch(rows, 16);
-    let loss = train_step(model, optimizer, inputs, targets);
+    let loss = if method == "clipped_sgd" {
+      train_clipped(model, optimizer, inputs, targets, 0.1)
+    } else {
+      train_step(model, optimizer, inputs, targets)
+    };
     if (step + 1) % 16 == 0 {
       println(f"step {step + 1}  training loss {float(loss.item()):.4f}");
     }

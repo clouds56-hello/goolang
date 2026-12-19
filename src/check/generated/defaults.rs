@@ -27,6 +27,7 @@ impl Generated {
             name: "$default".into(),
             span: expr.span,
             public: false,
+            kernel: false,
             params: inputs.iter().map(|&i| sig.params[i].clone()).collect(),
             result: sig.params[slot].clone(),
             locals: 0,

@@ -15,6 +15,10 @@ goo build examples/numbers --out-dir build/libs
 
 Use `goo build -t native` on little-endian Linux with Clang. The [native guide](native.md) covers standalone executables, shared libraries, the C calling convention, GC handles and benchmarking. Choose `goo build -t extension` for an [importable native CPython module](python.md#compile-a-python-extension). Native compilation uses the same package rules and checked IR.
 
+## NVIDIA PTX
+
+Use `goo build -t ptx` for a device program containing the package's public [elementwise kernels](kernels.md). To call the kernels on PyTorch tensors, build a CPU extension with `-t extension` or a CPU and CUDA extension with `-t extension --cuda`. A PTX file needs a device host. The scalar functions themselves run on Wasm, CPython and native.
+
 ## Call a library
 
 Supply every parameter in declaration order from the host. [Named arguments and default values](language.md#named-arguments) are resolved by the compiler at direct Goolang calls. To expose a shorter signature, export a wrapper that omits the desired arguments.

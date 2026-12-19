@@ -37,6 +37,7 @@ estimate of generalization.
 | Environment variable | Default | Effect |
 | --- | --- | --- |
 | `GOO_DEVICE` | `cpu` | PyTorch device, for example `cuda` |
+| `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
 | `GOO_STEPS` | `64` | Positive number of optimizer updates |
 | `GOO_CORPUS` | Embedded lines | Path to a UTF-8 text file with at least 17 encoded bytes |
 | `GOO_CHECKPOINT` | Empty | When supplied, write the final model weights to this file, replacing existing contents |
@@ -44,20 +45,38 @@ estimate of generalization.
 The complete corpus must fit in memory. The checkpoint contains a model
 state dictionary. It omits the optimizer and random number generator state.
 
+## Use a Goo optimizer kernel
+
+The optional [clipped SGD step](src/updates.goo) runs one
+[Goo kernel](../train_ops/src/updates.goo) per parameter after PyTorch
+finishes backpropagation. It clamps each gradient component to the
+interval from −1 to 1 and uses a fixed learning rate of 0.1. The
+default AdamW path works without the extension.
+
+```sh
+goo build workloads/train_ops -t extension
+export PYTHONPATH="$PWD/workloads/train_ops/build"
+GOO_OPTIMIZER=clipped_sgd goo run workloads/byte_lm -t native
+```
+
+For CUDA, build the extension with `--cuda` and set `GOO_DEVICE=cuda`
+when running. The [kernel guide](../../docs/kernels.md) covers hardware
+requirements, precision, profiling and an independent update comparison.
+
 ## Follow a batch
 
-1. [corpus.goo](src/corpus.goo) turns bytes into token IDs. Overlapping
-   rows contain 17 tokens. Each sampled row provides 16 inputs and 16
-   labels shifted by one position.
-2. [model.goo](src/model.goo) adds token and position embeddings, applies
-   one four-head transformer layer with a width of 32 and projects to
-   256 byte scores. A triangular [attention mask](https://docs.pytorch.org/docs/stable/generated/torch.nn.modules.transformer.Transformer.html)
-   prevents a position from seeing a future token. The
-   [cross-entropy loss](https://docs.pytorch.org/docs/2.15/generated/torch.nn.CrossEntropyLoss.html)
-   receives scores with the class dimension second.
-3. [main.goo](src/main.goo) samples batches of 16 rows. Each update clears
-   gradients, runs the forward pass, backpropagates and calls AdamW.
-   The training step returns a detached loss to the reporting loop.
+- [corpus.goo](src/corpus.goo) turns bytes into token IDs. Overlapping
+  rows contain 17 tokens. Each sampled row provides 16 inputs and 16
+  labels shifted by one position.
+- [model.goo](src/model.goo) adds token and position embeddings, applies
+  one four-head transformer layer with a width of 32 and projects to
+  256 byte scores. A triangular [attention mask](https://docs.pytorch.org/docs/stable/generated/torch.nn.modules.transformer.Transformer.html)
+  prevents a position from seeing a future token. The
+  [cross-entropy loss](https://docs.pytorch.org/docs/2.15/generated/torch.nn.CrossEntropyLoss.html)
+  receives scores with the class dimension second.
+- [main.goo](src/main.goo) samples batches of 16 rows. Each update clears
+  gradients, runs the forward pass, backpropagates and calls the selected
+  optimizer. The training step returns a detached loss to the reporting loop.
 
 ## Verify against PyTorch
 

@@ -9,6 +9,7 @@ mod data;
 mod display;
 mod equality;
 mod generated;
+mod kernels;
 mod list_ops;
 mod loops;
 mod operands;
@@ -89,6 +90,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       name: sig.name.value.clone(),
       span: sig.name.span,
       public: sig.public,
+      kernel: sig.kernel,
       params: sig.params.clone(),
       result: sig.result.clone(),
       locals: b.next,
@@ -96,6 +98,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
     });
   }
   functions.extend(generated.finish(env)?);
+  kernels::validate(&functions)?;
   let program = Program {
     functions,
     entry: env.entry,

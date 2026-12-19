@@ -50,6 +50,9 @@ enum Action {
     /// Set the output path for a single target.
     #[arg(short, long)]
     output: Option<PathBuf>,
+    /// Embed NVIDIA kernels in a Python extension.
+    #[arg(long)]
+    cuda: bool,
   },
   /// Compile and execute the package's main function.
   Run {
@@ -86,6 +89,7 @@ struct Input {
 enum BuildTarget {
   Both,
   Extension,
+  Ptx,
   Native,
   Wasm,
   #[value(alias = "pyc")]
@@ -103,6 +107,7 @@ enum Target {
 impl BuildTarget {
   fn targets(self) -> Result<&'static [Target], String> {
     Ok(match self {
+      Self::Ptx => return Err("PTX is device code. Use `goo build -t ptx` and run tests with a program target.".into()),
       Self::Extension => return Err("a Python extension is loaded with `import`. Use `goo build -t extension` and run tests with a program target.".into()),
       Self::Both => &[Target::Wasm, Target::Python],
       Self::Native => &[Target::Native],
@@ -113,6 +118,7 @@ impl BuildTarget {
 
   fn check(self, program: &Program) -> Result<(), String> {
     match self {
+      Self::Ptx => native::check_ptx(program),
       Self::Extension => native::check_extension(program),
       Self::Native => native::check_target(program),
       Self::Both | Self::Wasm => wasm::check_target(program),
@@ -194,8 +200,17 @@ fn build(
   version: python::Version,
   dir: Option<PathBuf>,
   output: Option<PathBuf>,
+  cuda: bool,
 ) -> Result<(), String> {
   let dir = dir.unwrap_or_else(|| pkg.root.join("build"));
+  if cuda && !matches!(target, BuildTarget::Extension) {
+    return Err("use --cuda with --target extension to embed GPU kernels".into());
+  }
+  if matches!(target, BuildTarget::Ptx) {
+    let path = output.unwrap_or_else(|| dir.join(format!("{}.ptx", pkg.name)));
+    validate_output(&path)?;
+    return install(vec![(path, native::emit_ptx(program)?, false)]);
+  }
   if matches!(target, BuildTarget::Extension) {
     let name = pkg.name.replace('-', "_");
     let path = output.unwrap_or_else(|| dir.join(format!("{name}.so")));
@@ -205,13 +220,17 @@ fn build(
       .and_then(|s| s.to_str())
       .and_then(|s| s.split('.').next())
       .unwrap_or_default();
-    let bytes = native::emit_extension(program, module)?;
+    let bytes = if cuda {
+      native::emit_cuda_extension(program, module)?
+    } else {
+      native::emit_extension(program, module)?
+    };
     return install(vec![(path, bytes, false)]);
   }
   let targets = target.targets()?;
   if targets.len() > 1 && output.is_some() {
     return Err(
-      "use -o with --target wasm, --target python, --target native or --target extension, or use --out-dir for both"
+      "use -o with --target wasm, --target python, --target native, --target extension or --target ptx, or use --out-dir for both"
         .into(),
     );
   }
@@ -468,9 +487,18 @@ fn execute(cli: Cli) -> Result<(), String> {
       target,
       out_dir,
       output,
+      cuda,
     } => {
       let (pkg, program) = input.check()?;
-      build(&pkg, &program, target, cli.python_version, out_dir, output)
+      build(
+        &pkg,
+        &program,
+        target,
+        cli.python_version,
+        out_dir,
+        output,
+        cuda,
+      )
     }
     Action::Run { input, target } => run(&input.check()?.1, target, cli.python_version),
     Action::Test {

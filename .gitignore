@@ -1,5 +1,7 @@
 /target/
 /build/
+/examples/**/build/
+/std/build/
 __pycache__/
 *.pyc
 *.wasm

@@ -1,0 +1,14 @@
+use pointwise::clip_gradient;
+
+// One independent update per weight. Tensor inputs share a layout.
+// A scalar learning rate is broadcast without a temporary tensor.
+#[kernel]
+pub fn clipped_step(weight: float, gradient: float, rate: float) -> float {
+  weight - rate * clip_gradient(gradient)
+}
+
+#[test]
+fn step_limits_a_single_gradient() {
+  assert(clipped_step(1.0, 2.0, 0.25) == 0.75);
+  assert(clipped_step(1.0, -0.5, 0.25) == 1.125);
+}

@@ -1,6 +1,7 @@
 //! Native compilation through the Clang/LLVM toolchain.
 mod emit;
 mod extension;
+mod kernels;
 mod numeric;
 mod ops;
 mod python;
@@ -12,12 +13,13 @@ use crate::{
 use std::{env, fmt::Write, fs, process::Command};
 
 pub use extension::check_extension;
+pub use kernels::{check_ptx, emit_ptx};
 
 #[derive(Clone, Copy)]
 enum Mode<'a> {
   Normal,
   Tests,
-  Extension(&'a str),
+  Extension(&'a str, Option<&'a [u8]>),
 }
 
 #[cfg(all(target_os = "linux", target_endian = "little"))]
@@ -47,12 +49,22 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
 }
 
 pub fn emit_extension(program: &Program, module: &str) -> Result<Vec<u8>, String> {
+  extension_binary(program, module, false)
+}
+
+pub fn emit_cuda_extension(program: &Program, module: &str) -> Result<Vec<u8>, String> {
+  extension_binary(program, module, true)
+}
+
+fn extension_binary(program: &Program, module: &str, cuda: bool) -> Result<Vec<u8>, String> {
   if !crate::package::valid_package_name(module) || module.contains('-') {
     return Err(format!(
       "invalid Python extension name {module:?}. Use an ASCII identifier before the first dot."
     ));
   }
-  let path = link(program, Mode::Extension(module))?;
+  check_extension(program)?;
+  let ptx = cuda.then(|| emit_ptx(program)).transpose()?;
+  let path = link(program, Mode::Extension(module, ptx.as_deref()))?;
   fs::read(path).map_err(|e| format!("cannot read Python extension: {e}"))
 }
 
@@ -71,7 +83,7 @@ fn link(program: &Program, mode: Mode<'_>) -> Result<tempfile::TempPath, String>
   match mode {
     Mode::Tests => check_host()?,
     Mode::Normal => check_target(program)?,
-    Mode::Extension(_) => check_extension(program)?,
+    Mode::Extension(..) => (),
   }
   let work = tempfile::tempdir().map_err(|e| e.to_string())?;
   let dir = work.path();
@@ -87,7 +99,7 @@ fn link(program: &Program, mode: Mode<'_>) -> Result<tempfile::TempPath, String>
     "-ffunction-sections",
     "-fdata-sections",
   ]);
-  let extension = matches!(mode, Mode::Extension(_));
+  let extension = matches!(mode, Mode::Extension(..));
   if extension || matches!(mode, Mode::Normal) && program.entry.is_none() {
     // Bind a shared library to its own collector even when the host has
     // already loaded another Goo library with global symbol visibility.

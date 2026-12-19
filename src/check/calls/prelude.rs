@@ -161,6 +161,7 @@ impl Builder<'_, '_> {
       name: target.symbol(name),
       span,
       public: false,
+      kernel: false,
       params: inputs.iter().copied().cloned().collect(),
       result: value.ty,
       locals: body.next,

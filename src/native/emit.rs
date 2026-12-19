@@ -230,7 +230,7 @@ fn c_type(ty: &Ty) -> &'static str {
 
 // Reserve one escape prefix so qualified or Unicode names cannot collide
 // with the spelling of any ordinary public declaration.
-fn symbol(name: &str) -> String {
+pub(super) fn symbol(name: &str) -> String {
   if !name.starts_with("__goo_") && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
     return name.to_owned();
   }
@@ -286,7 +286,7 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
 pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   let mut out = String::from(include_str!("runtime.c"));
   let mut conversions = python::Conversions::default();
-  let (start, finish) = if program.python_imports.is_some() || matches!(mode, Mode::Extension(_)) {
+  let (start, finish) = if program.python_imports.is_some() || matches!(mode, Mode::Extension(..)) {
     python::imports(
       &mut out,
       program
@@ -298,8 +298,18 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   } else {
     ("", "0")
   };
-  if matches!(mode, Mode::Extension(_)) {
+  if let Mode::Extension(_, ptx) = mode {
     out.push_str(include_str!("extension.c"));
+    if let Some(ptx) = ptx {
+      writeln!(out, "static const char device_ptx[] = {};", escape(ptx)).unwrap();
+      out.push_str(include_str!("kernels/cuda.c"));
+    }
+    if program.functions.iter().any(|f| f.public && f.kernel) {
+      out.push_str(include_str!("kernels/tensors.c"));
+    }
+    kernels::generate(&mut out, program, false);
+  } else if program.entry.is_none() && matches!(mode, Mode::Normal) {
+    kernels::generate(&mut out, program, false);
   }
   let definition_start = out.len();
   for id in 0..program.functions.len() {
@@ -325,7 +335,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
       );
     }
   }
-  if let Mode::Extension(module) = mode {
+  if let Mode::Extension(module, _) = mode {
     extension::generate(&mut out, &mut conversions, program, module);
   } else if matches!(mode, Mode::Tests) {
     out.push_str(

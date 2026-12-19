@@ -158,12 +158,14 @@ pub(super) fn generate(
     writeln!(
       out,
       "static PyObject *call_{id}(PyObject *module, PyObject *args) {{
-  arity(args, {});
-  W *values = gc_enter({});",
-      args.len(),
+  arity(args, {});",
       args.len()
     )
     .unwrap();
+    if f.kernel {
+      kernels::dispatch(out, f);
+    }
+    writeln!(out, "  W *values = gc_enter({});", args.len()).unwrap();
     for (i, converter) in args.iter().enumerate() {
       writeln!(
         out,

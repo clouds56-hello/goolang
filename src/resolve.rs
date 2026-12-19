@@ -30,6 +30,7 @@ pub struct Signature<'a> {
   /// A named host export in this build. Source access is checked at lookup.
   pub public: bool,
   pub test: bool,
+  pub kernel: bool,
   pub generics: &'a [Ident],
   pub params: Vec<Ty>,
   /// One pattern per positional input, in declaration order.
@@ -438,6 +439,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
         ItemKind::Function {
           implementation,
           test,
+          kernel,
           multi,
           generics,
           params,
@@ -466,6 +468,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
             name: &item.name,
             public: root && exported,
             test: root && *test,
+            kernel: *kernel,
             generics,
             params: params
               .iter()
@@ -477,6 +480,17 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
             result: env.ty(result, generics)?,
             body,
           };
+          if *kernel
+            && (!exported
+              || !generics.is_empty()
+              || !defaults.is_empty()
+              || !(1..=16).contains(&params.len())
+              || signature.params.iter().any(|t| *t != Ty::Float)
+              || signature.result != Ty::Float)
+          {
+            return Err(item.name.span.error("invalid kernel signature")
+              .help("Use `#[kernel] pub fn name(x: float) -> float { ... }` with one to sixteen float inputs, no overloads, type parameters or defaults."));
+          }
           for (slot, (_, syntax)) in params.iter().enumerate().skip(signature.required()) {
             if let Some(ParameterDefault::Using(name)) = signature.default_at(slot)
               && !matches!(signature.params[slot], Ty::Function(..))

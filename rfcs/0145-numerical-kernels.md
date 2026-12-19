@@ -1,6 +1,6 @@
 # RFC 0145 · Elementwise CPU and CUDA kernels
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Native code](0142-native-aot.md), [Python extensions](0144-python-extensions.md)
 
@@ -117,3 +117,11 @@ further design and performance data.
 The design discussion prioritized replacing real Python training code
 incrementally. Keep scalar behavior available for testing and support
 custom optimizer calculations on the original device.
+
+The [checker](../src/check/kernels.rs) and [native emitter](../src/native/kernels.rs)
+share the linked scalar operations. [Integration tests](../tests/kernels.rs)
+exercise the C interface, PTX output, ordering, diagnostics and training.
+The [PyTorch checks](../tests/kernels.py) match all four storage formats
+on CPU and CUDA, compare five complete parameter updates and check one
+launch on a non-default CUDA stream. The [kernel guide](../docs/kernels.md)
+records measurements and limitations.

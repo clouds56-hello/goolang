@@ -2,6 +2,8 @@
 
 Each program in this guide runs independently. Save one as `scratch.goo` and run `goo run scratch.goo` or `goo run scratch.goo -t python`. The [CLI tests](../tests/cli.rs) execute the same snippets on both targets.
 
+A public function marked `#[kernel]` can also run elementwise on native buffers and GPU tensors. The [kernel guide](kernels.md) explains the checked arithmetic subset, storage formats and tensor interface.
+
 ## Packages and names
 
 `goo new demo` creates the following structure.

@@ -157,6 +157,7 @@ fn dispatch(program: &mut Program, members: &[usize]) {
     name: format!("$tail_group{worker_id}"),
     span,
     public: false,
+    kernel: false,
     params,
     result,
     locals: scratch + count,

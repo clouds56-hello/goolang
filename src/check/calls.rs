@@ -458,6 +458,7 @@ impl Builder<'_, '_> {
       name: "$lambda".into(),
       span,
       public: false,
+      kernel: false,
       params: types,
       result,
       locals: b.next,

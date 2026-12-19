@@ -64,7 +64,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 | Command | What it does |
 | --- | --- |
 | `goo check [path]` | Check every member and local dependency, including private functions and tests |
-| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python`, `-t native` or `-t extension` |
+| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python`, `-t native`, `-t extension` or `-t ptx` |
 | `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
 | `goo test [path]` | Run each `#[test]` in isolation. Compare Wasm and CPython output by default, or select a single target |
 | `goo ir [path]` | Print the checked, linked intermediate representation as JSON |
@@ -175,10 +175,11 @@ This is a working prototype. The compiler checks every module of a package toget
 - The [standard library](docs/standard_library.md) supplies Goo modules for preparing sequences and computing statistics.
 - [Python interoperability](docs/python.md) covers imports, bytecode libraries and [compiled extension modules](docs/python.md#compile-a-python-extension).
 - [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA.
+- [Elementwise kernels](docs/kernels.md) compile Goo functions to CPU loops and NVIDIA PTX, including a clipped SGD update.
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.
 - The [target guide](docs/targets.md) describes artifact formats, host interfaces and runtime limits.
 - The [compiler guide](docs/compiler.md) explains the implementation and verification commands.
 - The [RFC index](rfcs/README.md) tracks design decisions and includes a proposal template.
 
-Use two spaces per indentation level in every language. In Goo, prefer `snake_case` for functions, variables, fields and source filenames, and `PascalCase` for types and enum variants. TypeScript may use `camelCase`. Reserve Python source for tests and samples. Run `cargo test --locked` with Bun, Node.js and a supported CPython interpreter installed to check both targets.
+Use two spaces per indentation level in every language. In Goo, prefer `snake_case` for functions, variables, fields and source filenames, and `PascalCase` for types and enum variants. TypeScript may use `camelCase`. Reserve Python source for tests and samples. See [build and verify](docs/compiler.md#build-and-verify) for test dependencies, native toolchain requirements and checks across interpreter versions.

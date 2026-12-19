@@ -525,15 +525,27 @@ impl<'s> Parser<'s> {
   }
 
   fn item(&mut self) -> Result<Item> {
-    let test = self.eat("#");
-    if test {
+    let (test, kernel) = if self.eat("#") {
       self.expect("[")?;
-      self.expect("test")?;
+      let kernel = self.eat("kernel");
+      if !kernel {
+        self.expect("test")?;
+      }
       self.expect("]")?;
-    }
+      (!kernel, kernel)
+    } else {
+      (false, false)
+    };
     let public = self.eat("pub");
     let multi = self.eat("multi");
     if self.implementation.is_some() {
+      if kernel {
+        return Err(
+          self
+            .span()
+            .error("a kernel must be declared at package scope"),
+        );
+      }
       if test {
         return Err(
           self
@@ -614,6 +626,7 @@ impl<'s> Parser<'s> {
         ItemKind::Function {
           implementation,
           test,
+          kernel,
           multi,
           generics,
           params,
@@ -622,6 +635,8 @@ impl<'s> Parser<'s> {
           body,
         },
       )
+    } else if kernel {
+      return Err(self.span().error("`#[kernel]` requires a function"));
     } else if test {
       return Err(self.span().error("`#[test]` requires a function"));
     } else if multi {

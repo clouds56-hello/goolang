@@ -89,6 +89,7 @@ pub enum ItemKind {
   Function {
     implementation: Option<Implementation>,
     test: bool,
+    kernel: bool,
     multi: bool,
     generics: Vec<Ident>,
     params: Vec<(Pattern, Type)>,

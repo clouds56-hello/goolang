@@ -52,6 +52,9 @@ pub struct Function {
   pub name: String,
   pub span: Span,
   pub public: bool,
+  /// Emit additional contiguous-buffer entry points on supported targets.
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
+  pub kernel: bool,
   pub params: Vec<Ty>,
   pub result: Ty,
   /// Includes the implicit environment and parameters.

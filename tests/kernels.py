@@ -1,0 +1,176 @@
+"""Cross-check compiled Goo kernels and a full training update against PyTorch."""
+
+from contextlib import nullcontext
+import copy
+import importlib.util
+from pathlib import Path
+import statistics
+import sys
+import time
+
+import torch
+import torch.nn.functional as functional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from byte_lm import reference
+
+
+def load(name, path):
+  spec = importlib.util.spec_from_file_location(name, path)
+  module = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(module)
+  return module
+
+
+def equal(actual, expected):
+  torch.testing.assert_close(actual, expected, rtol=0, atol=0, equal_nan=True)
+
+
+def rejects(error, fn, *args):
+  try:
+    fn(*args)
+  except error:
+    return
+  raise AssertionError((error, fn))
+
+
+def check(ops, device):
+  torch.manual_seed(135)
+  assert ops.clipped_step(1.0, -2.0, 0.25) == 1.25
+  for dtype in [torch.float16, torch.bfloat16, torch.float32, torch.float64]:
+    compute = torch.float64 if dtype == torch.float64 else torch.float32
+    for shape in [(), (0,), (3, 0), (1,), (3, 5), (257,), (2049, 129)]:
+      x = torch.randn(shape, device=device, dtype=dtype)
+      g = torch.randn(x.numel() + 1, device=device, dtype=dtype)[1:].view(shape)
+      original = x.clone()
+      a, b = x.to(compute), g.to(compute)
+      out = ops.clipped_step(x, g, 0.125)
+      equal(out, (a - b.clamp(-1, 1) * 0.125).to(dtype))
+      equal(ops.scaled_add(x, g, 0.125), (a + b * 0.125).to(dtype))
+      equal(ops.residual_relu(x, g, -0.5), (a + b - 0.5).relu().to(dtype))
+      equal(ops.scaled_add(0.25, x, g), (0.25 + a * b).to(dtype))
+      equal(ops.clipped_step(x, -2.0, x), (a + a).to(dtype))
+      equal(x, original)
+      if x.numel():
+        assert out.data_ptr() not in {x.data_ptr(), g.data_ptr()}
+    nonfinite = torch.tensor(
+      [float("nan"), -float("inf"), float("inf"), -0.0],
+      device=device, dtype=dtype,
+    )
+    equal(ops.clip_gradient(nonfinite), nonfinite.clamp(-1, 1))
+    assert torch.signbit(ops.clip_gradient(nonfinite)[-1]).item()
+    if dtype in [torch.float16, torch.bfloat16]:
+      # Midpoints round to the even neighbor, in both directions.
+      step = torch.finfo(dtype).eps
+      x = torch.tensor([1.0, 1 + step, -1.0, -1 - step], device=device, dtype=dtype)
+      equal(ops.scaled_add(x, x.sign(), step / 2),
+            (x.float() + x.float().sign() * (step / 2)).to(dtype))
+    print(device, dtype, "matched all shapes and numerical edge cases")
+
+  x = torch.ones((2, 3), device=device)
+  rejects(ValueError, ops.clip_gradient, x.T)
+  rejects(ValueError, ops.clip_gradient, x.clone().requires_grad_())
+  rejects(ValueError, ops.clipped_step, x, x.reshape(3, 2), 0.1)
+  rejects(TypeError, ops.clipped_step, x, x.double(), 0.1)
+  rejects(TypeError, ops.clip_gradient, x.long())
+  rejects(TypeError, ops.clipped_step, x, x, True)
+  rejects(TypeError, ops.clip_gradient, object())
+  if device == "cuda":
+    rejects(ValueError, ops.clipped_step, x, x.cpu(), 0.1)
+    rejects(ValueError, ops.clipped_step, x.cpu(), x, 0.1)
+  # A failed conversion may already have consumed an earlier argument.
+  # Its DLPack owner must be released along with the failed call.
+  before = sys.getrefcount(x)
+  for _ in range(100):
+    rejects(TypeError, ops.clipped_step, x, x.double(), 0.1)
+  equal(ops.clip_gradient(x), x)
+  assert sys.getrefcount(x) == before
+
+
+def train(ops, api, device):
+  torch.manual_seed(74)
+  model = api.create_model(device)
+  control = copy.deepcopy(model)
+  x = torch.randint(256, (4, 16), device=device)
+  y = torch.randint(256, (4, 16), device=device)
+  losses = []
+  for _ in range(5):
+    control.zero_grad(set_to_none=True)
+    expected = functional.cross_entropy(reference(control, x).transpose(1, 2), y)
+    expected.backward()
+    with torch.no_grad():
+      for p in control.parameters():
+        p.copy_(p - 0.1 * p.grad.clamp(-1, 1))
+    actual = api.train_clipped(model, ops, x, y, 0.1)
+    assert not actual.requires_grad
+    torch.testing.assert_close(actual, expected)
+    for name, p in model.named_parameters():
+      other = control.get_parameter(name)
+      torch.testing.assert_close(p.grad, other.grad)
+      torch.testing.assert_close(p, other)
+    losses.append(actual.item())
+  assert losses[-1] < losses[0]
+  print(device, "matched five clipped SGD updates including gradients and parameters", losses)
+
+
+def benchmark(ops, device):
+  # Time identical eager expressions after setup. Include Python dispatch,
+  # output allocation and synchronization at each sample boundary.
+  n = 2**22
+  w = torch.randn(n, device=device)
+  g = torch.randn(n, device=device)
+  runs = {
+    "goo": lambda: ops.clipped_step(w, g, 0.125),
+    "torch_eager": lambda: w - 0.125 * g.clamp(-1, 1),
+  }
+  equal(runs["goo"](), runs["torch_eager"]())
+  times = {name: [] for name in runs}
+
+  def synchronize():
+    if device == "cuda":
+      torch.cuda.synchronize()
+
+  for i in range(13):
+    for name in list(runs)[::1 if i % 2 else -1]:
+      fn = runs[name]
+      synchronize()
+      start = time.perf_counter()
+      for _ in range(8):
+        fn()
+      synchronize()
+      if i >= 2:
+        times[name].append((time.perf_counter() - start) * 1000 / 8)
+  for name, samples in times.items():
+    print(device, name, n, "float32 values, median ms", round(statistics.median(samples), 4))
+
+
+def profile_launch(ops):
+  from torch.profiler import profile, ProfilerActivity
+
+  w = torch.randn(200003, device="cuda")
+  g = torch.randn_like(w)
+  ops.clipped_step(w, g, 0.1)
+  torch.cuda.synchronize()
+  with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as trace:
+    out = ops.clipped_step(w, g, 0.1)
+    torch.cuda.synchronize()
+  names = [event.name for event in trace.events()]
+  assert names.count("goo_kernel_clipped_step_f32") == 1, names
+  assert not any("memcpy" in name.lower() for name in names), names
+  equal(out, w - 0.1 * g.clamp(-1, 1))
+  print("one clipped_step launch, no tensor copies in the CUDA trace")
+
+
+if __name__ == "__main__":
+  torch.set_num_threads(1)
+  ops = load("train_ops", sys.argv[1])
+  model = load("byte_lm", sys.argv[2])
+  device = sys.argv[3]
+  stream = torch.cuda.stream(torch.cuda.Stream()) if device == "cuda" else nullcontext()
+  with stream:
+    check(ops, device)
+    train(ops, model, device)
+    if "--benchmark" in sys.argv:
+      benchmark(ops, device)
+    if device == "cuda" and "--profile" in sys.argv:
+      profile_launch(ops)
