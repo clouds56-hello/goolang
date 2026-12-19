@@ -12,6 +12,7 @@ pub(in crate::package) static STANDARD: LazyLock<Vec<(&str, Source)>> = LazyLock
     ("json", include_str!("../../../std/src/json.goo")),
     ("logging", include_str!("../../../std/src/logging.goo")),
     ("path", include_str!("../../../std/src/path.goo")),
+    ("random", include_str!("../../../std/src/random.goo")),
     ("stats", include_str!("../../../std/src/stats.goo")),
   ]
   .into_iter()

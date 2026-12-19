@@ -26,6 +26,8 @@ mod process;
 mod protocols;
 #[path = "cli/public_overloads.rs"]
 mod public_overloads;
+#[path = "cli/random.rs"]
+mod random;
 mod support;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");

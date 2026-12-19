@@ -1,0 +1,39 @@
+// Fix the input order before shuffling so shell glob order cannot change a split.
+use std::env::args;
+use std::json::{Value, dumps};
+use std::random::Random;
+
+fn split(paths: [str], seed: int) -> Result<Value, str> {
+  if paths.len() < 2 { return Result::Err("Need at least two shards"); }
+  if set(paths).len() != paths.len() { return Result::Err("Duplicate shard name"); }
+  let (order, _) = Random::new(seed).shuffled(paths.sorted());
+  let cut = paths.len() - max(1, paths.len() / 5);
+  Result::Ok(Value::Object({
+    "seed": Value::Integer(seed),
+    "train": Value::Array([Value::String(path) for path in order[..cut]]),
+    "validation": Value::Array([Value::String(path) for path in order[cut..]]),
+  }))
+}
+
+fn main() {
+  let input = args();
+  let paths = if input.len() == 0 {
+    ["a.jsonl", "b.jsonl", "c.jsonl", "d.jsonl", "e.jsonl"]
+  } else {
+    input
+  };
+  match split(paths, 42) {
+    Result::Ok(plan) => match dumps(plan) {
+      Result::Ok(text) => println(text),
+      Result::Err(error) => println(error),
+    },
+    Result::Err(error) => println(error),
+  }
+}
+
+#[test]
+fn split_is_independent_of_input_order() {
+  assert(split(["b", "a"], 42) == split(["a", "b"], 42));
+  assert(split(["a"], 1).is_err());
+  assert(split(["a", "a"], 1).is_err());
+}

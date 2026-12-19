@@ -278,6 +278,54 @@ that each training record has a string `text` field. The
 rejected records and the UTF-8 size of the decoded fields. See
 [RFC 0161](../rfcs/0161-streaming-lines.md) for a worked example.
 
+## Seeded sampling
+
+Use [`std::random::Random`](../std/src/random.goo) for reproducible
+experiments and data selection. Each draw returns a pair containing
+the value and the next generator. Save `next.state` and restore it with
+`Random::new` to continue. Reusing the same generator repeats a draw.
+
+```rust
+use std::random::Random;
+use std::iter::unfold;
+
+fn main() {
+  let rng = Random::new(42);
+  let picks = unfold(rng, state => state.randbelow(100));
+  println([i for i in picks.take(5)]);
+  let (order, next) = rng.shuffled(["a", "b", "c", "d", "e"]);
+  println(order);
+  println(next == rng.advance(5));
+}
+```
+
+```text
+[51, 53, 71, 35, 65]
+["e", "b", "c", "d", "a"]
+true
+```
+
+| Operation | Result |
+| --- | --- |
+| `Random::new(seed)` | Start with the low 64 bits of the `int` seed |
+| `rng.advance(n)` | Jump by `n` raw words, backward for a negative `int` |
+| `rng.next_u64()` | A nonnegative 64-bit `int` and the next generator |
+| `rng.random()` | A `float` in `[0, 1)` and the next generator |
+| `rng.randbelow(upper)` | `Some((i, next))` for an `i32` index below `upper` or `None` for a nonpositive bound |
+| `rng.choice(items)` | `Some((item, next))` or `None` for an empty list |
+| `rng.shuffled(items)` | A new list in shuffled order and the next generator |
+
+Bounded draws may retry, so keep their returned state when resuming.
+Shuffling takes one raw word per item and sorts positions by those
+words. This uses O(n) extra space and O(n log n) comparisons. The
+[sequence](../rfcs/0163-seeded-random.md) is the same on all targets.
+
+Run `goo run examples/split_shards.goo -- a.jsonl b.jsonl c.jsonl` to
+generate a JSON split from distinct filenames. The [example](../examples/split_shards.goo)
+sorts the names first, then uses seed 42 and reserves one fifth of the
+shards for validation, rounded down with a minimum of one. It compares
+names literally and never opens the files.
+
 ## Statistics
 
 [std::stats](../std/src/stats.goo) takes lists of `float` values and

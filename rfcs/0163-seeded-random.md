@@ -1,6 +1,6 @@
 # RFC 0163 · Reproducible random sampling
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Stable sorting](0034-stable-sorting.md), [lazy iteration](0156-lazy-iteration.md), [training from JSON Lines](0162-jsonl-training.md)
 
@@ -121,9 +121,29 @@ Verify existing examples retain their behavior.
 
 ## Open questions
 
-Bounded shuffles of incoming batches, weighted draws, sampling a small
-subset and other distributions can be specified separately.
+[RFC 0164](0164-shuffled-training.md) applies this generator to incoming
+batches. Weighted draws, sampling a small subset and other distributions
+can be specified separately.
 
 ## Decision and evidence
 
-Proposed to make seeded sampling reproducible across all Goo hosts.
+Implemented in [Goo](../std/src/random.goo). Sorting distinct keys keeps
+the input unchanged and allows a consumer to derive the word at a
+particular position. The [shard example](../examples/split_shards.goo)
+sorts filenames before shuffling to make the split independent of shell
+argument order.
+
+The [host checks](../tests/cli/random.rs) compare 512 generated cases
+against a Rust reference using wrapping `u64` operations. They cover
+raw words, exact 53-bit fractions, accepted indices, state transitions
+and complete permutations on CPython 3.12 through 3.14, native Linux
+and Wasm under Node and Bun. A maximum-width offset originally overflowed
+during multiplication. The final implementation masks the offset and
+incoming state first. The regression exercises both signs and a state
+at the integer limit.
+
+A local run shuffled 262,144 positions in 1.04 s on CPython 3.14 and
+5.42 s on native Linux, with 57.0 and 81.7 MiB peak resident memory
+respectively. These figures include process startup, list construction
+and a checksum. The cost of wide integer arithmetic is relevant for
+large shuffles. Use bounded groups when working with large inputs.

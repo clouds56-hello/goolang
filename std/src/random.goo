@@ -1,0 +1,101 @@
+// SplitMix64. Keep only the low 64 bits after each multiplication.
+const MASK: int = 0xffffffffffffffffn;
+const INCREMENT: int = 0x9e3779b97f4a7c15n;
+
+fn mix(state: int) -> int {
+  let x = ((state ^ (state >> 30)) * 0xbf58476d1ce4e5b9n) & MASK;
+  let y = ((x ^ (x >> 27)) * 0x94d049bb133111ebn) & MASK;
+  y ^ (y >> 31)
+}
+
+pub struct Random {
+  state: int,
+}
+
+impl Random {
+  pub fn new(seed: int) -> Self { Self { state: seed & MASK } }
+
+  // Count raw words. A bounded draw may consume more than one.
+  pub fn advance(self, offset: int) -> Self {
+    // Reduce before multiplying so even a maximum-width jump fits.
+    Self::new((self.state & MASK) + (offset & MASK) * INCREMENT)
+  }
+
+  pub fn next_u64(self) -> (int, Self) {
+    let after = self.advance(1);
+    (mix(after.state), after)
+  }
+
+  pub fn random(self) -> (float, Self) {
+    let (word, after) = self.next_u64();
+    (float(word >> 11) / 9007199254740992.0, after)
+  }
+
+  pub fn randbelow(self, upper: i32) -> Option<(i32, Self)> {
+    if upper <= 0 { return Option::None; }
+    // Discard the incomplete group at the end of the 31-bit range.
+    let limit = 2147483648n - 2147483648n % upper;
+    let mut cursor = self;
+    loop {
+      let (word, after) = cursor.next_u64();
+      let value = word >> 33;
+      if value < limit { return Option::Some((i32(value) % upper, after)); }
+      cursor = after;
+    }
+  }
+
+  pub fn choice<T>(self, items: [T]) -> Option<(T, Self)> {
+    let (i, after) = self.randbelow(items.len())?;
+    Option::Some((items[i], after))
+  }
+
+  // Successive words are distinct. Sort positions once and gather the
+  // values in order, avoiding a full list copy on every swap.
+  pub fn shuffled<T>(self, items: [T]) -> ([T], Self) {
+    let first = self.advance(1).state;
+    let positions = range(items.len()).sorted_by(i => mix((first + i * INCREMENT) & MASK));
+    ([items[i] for i in positions], self.advance(int(items.len())))
+  }
+}
+
+#[test]
+fn raw_words_and_jumps_are_replayable() {
+  let seed = Random::new(42);
+  let (word, after) = seed.next_u64();
+  assert(word == 13679457532755275413n);
+  assert(after.next_u64().0 == 2949826092126892291n);
+  assert(after.advance(-1) == seed);
+  assert(Random::new(after.state) == after);
+  assert(Random::new(-1) == Random::new(MASK));
+  assert(Random::new((1n << 127) + 42) == seed);
+  assert(seed.advance(1n << 64) == seed);
+  assert(seed.advance(-((1n << 200) + 1)) == seed.advance(-1));
+  assert(Random::new(-INCREMENT).random() == (0.0, Random::new(0)));
+  assert(seed.random() == (float(word >> 11) / 9007199254740992.0, after));
+}
+
+#[test]
+fn bounded_draws_reject_the_incomplete_group() {
+  let rng = Random::new(1);
+  assert(rng.randbelow(0) == Option::None);
+  assert(rng.randbelow(-1) == Option::None);
+  assert(rng.randbelow(1) == Option::Some((0, rng.advance(1))));
+  // The first three candidates exceed this limit.
+  assert(rng.randbelow(1073741825) == Option::Some((954254152, rng.advance(4))));
+  assert(rng.choice(["only"]) == Option::Some(("only", rng.advance(1))));
+  let empty: [str] = [];
+  assert(rng.choice(empty) == Option::None);
+  assert(rng.shuffled(empty) == (empty, rng));
+  assert(rng.shuffled(["only"]) == (["only"], rng.advance(1)));
+}
+
+#[test]
+fn shuffled_positions_retain_managed_values_and_duplicates() {
+  let items = [["a"], ["b"], ["a"], ["c"], ["海"]];
+  let seed = Random::new(42);
+  let (order, after) = seed.shuffled(items);
+  assert(order == [["海"], ["b"], ["a"], ["c"], ["a"]]);
+  assert(items == [["a"], ["b"], ["a"], ["c"], ["海"]]);
+  assert(after == seed.advance(5));
+  assert(order == seed.shuffled(items).0);
+}

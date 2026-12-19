@@ -1001,6 +1001,12 @@ fn standard_library_documentation() {
   expect_guide(include_str!("../docs/standard_library.md"));
   expect_guide(
     include_str!("../docs/standard_library.md")
+      .split_once("## Seeded sampling")
+      .unwrap()
+      .1,
+  );
+  expect_guide(
+    include_str!("../docs/standard_library.md")
       .split_once("## JSON")
       .unwrap()
       .1,
