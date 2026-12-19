@@ -3,4 +3,5 @@ name = "byte_lm"
 version = "0.1.0"
 
 [dependencies]
+datasets = { path = "../../packages/datasets" }
 tensors = { path = "../../packages/tensors" }

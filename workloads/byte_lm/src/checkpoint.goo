@@ -4,6 +4,7 @@ use python::builtins as py;
 use python::pathlib::Path;
 use python::tempfile::TemporaryDirectory;
 use python::torch::cuda;
+use inputs::Dataset;
 use batches::{BATCH_SIZE, Batches, token_batch};
 use cursor::{number, require, save_cursor};
 
@@ -43,18 +44,10 @@ fn check_paths(corpus: str, weights: str, output: str, source: str) {
   }
 }
 
-fn corpus_id(path: str) -> PyObject {
-  if path == "" { return py::dict(embedded: 1); }
-  let file = Path(path).resolve();
-  let info = file.stat();
-  py::dict(path: str(file), size: info.st_size, modified_ns: info.st_mtime_ns)
-}
-
 fn prepare(
   model: PyObject, optimizer: PyObject, variant: str, method: str, bf16: bool,
-  replay: bool, seed: int, sampler: str, group_size: i32, interval: int,
+  replay: bool, seed: int, sampler: str, group_size: i32, interval: int, dataset: Dataset,
 ) -> (Checkpoint, Option<Resume>) {
-  let corpus = var("GOO_CORPUS").unwrap_or("");
   let weights = var("GOO_CHECKPOINT").unwrap_or("");
   let output = var("GOO_SAVE_STATE").unwrap_or("");
   let source = var("GOO_RESUME").unwrap_or("");
@@ -62,17 +55,15 @@ fn prepare(
     println("GOO_SAVE_EVERY requires GOO_SAVE_STATE.");
     assert(false);
   }
-  check_paths(corpus, weights, output, source);
+  check_paths(dataset.path, weights, output, source);
   let device = str(model["tokens"].weight.device);
-  let format = var("GOO_CORPUS_FORMAT").unwrap_or("text");
-  let field = if format == "jsonl" { var("GOO_TEXT_FIELD").unwrap_or("text") } else { "" };
   let settings = if output == "" && source == "" {
     py::dict()
   } else {
     py::dict(
       model: variant, optimizer: method, bf16: bf16, device: device, graph: replay,
-      seed: seed, sampler: sampler, group_size: group_size, corpus: corpus_id(corpus),
-      format: format, field: field,
+      seed: seed, sampler: sampler, group_size: group_size, corpus: dataset.metadata(),
+      format: dataset.format, field: dataset.field,
     )
   };
   let plan = Checkpoint {

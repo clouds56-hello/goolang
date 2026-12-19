@@ -28,6 +28,8 @@ mod protocols;
 mod public_overloads;
 #[path = "cli/random.rs"]
 mod random;
+#[path = "cli/shards.rs"]
+mod shards;
 mod support;
 #[path = "cli/tensors.rs"]
 mod tensors;

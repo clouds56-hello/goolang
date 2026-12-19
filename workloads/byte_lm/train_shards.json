@@ -1,0 +1,4 @@
+[
+  { "path": "train.txt" },
+  { "path": "train.jsonl", "format": "jsonl", "field": "text" }
+]

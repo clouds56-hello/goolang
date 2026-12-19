@@ -1,0 +1,6 @@
+[package]
+name = "shard_plan"
+version = "0.1.0"
+
+[dependencies]
+datasets = { path = "../../packages/datasets" }

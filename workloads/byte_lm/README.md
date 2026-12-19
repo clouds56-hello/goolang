@@ -46,7 +46,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA with the random sampler |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
 | `GOO_CORPUS` | Embedded lines | Path to a UTF-8 file yielding at least 17 training bytes |
-| `GOO_CORPUS_FORMAT` | `text` | Use `jsonl` for one JSON object per line in `GOO_CORPUS` |
+| `GOO_CORPUS_FORMAT` | `text` | Use `jsonl` for one object per line or `shards` for a manifest |
 | `GOO_TEXT_FIELD` | `text` | Required string member of each JSON object |
 | `GOO_SAMPLER` | `random` | Draw with replacement, use `stream` for consecutive windows or `shuffle` to reorder groups of windows |
 | `GOO_SEED` | `42` | Seed PyTorch and the separate Goo shuffle generator, from 0 to 9,223,372,036,854,775,807 |
@@ -57,7 +57,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_SAVE_EVERY` | `0` | Also save every N completed updates, up to 2,147,483,647. Zero disables periodic saves |
 | `GOO_RESUME` | Empty | Load trusted training state before the next update |
 | `GOO_EVAL_CORPUS` | Empty | Also evaluate the model on this separate file |
-| `GOO_EVAL_FORMAT` | `text` | Set to `jsonl` for validation records |
+| `GOO_EVAL_FORMAT` | `text` | Use `jsonl` for validation records or `shards` for a separate manifest |
 | `GOO_EVAL_TEXT_FIELD` | `text` | String field to read from validation records |
 | `GOO_EVAL_EVERY` | `0` | Also validate every N updates. Zero selects final evaluation only |
 
@@ -283,6 +283,79 @@ updates. In one local run with CPython 3.14 and PyTorch 2.15.0, peak
 resident memory went from 687.0 to 687.3 MiB on CPython and stayed at
 687.7 MiB on native as the file grew from 9,344 to 16,786,560 bytes.
 These measurements include PyTorch and depend on the record size.
+
+## Train on shards
+
+Use a [JSON manifest](train_shards.json) to train on an ordered group
+of files. Each relative path starts in the manifest's directory.
+You can mix text and JSON Lines. Each JSON entry selects its own
+field, which defaults to `text`.
+
+```json
+[
+  { "path": "train.txt" },
+  { "path": "train.jsonl", "format": "jsonl", "field": "text" }
+]
+```
+
+First [inspect the order](../../packages/datasets/README.md) without
+PyTorch. Then train with either `stream` or `shuffle`.
+
+```sh
+goo run workloads/shard_plan -t wasm -- workloads/byte_lm/train_shards.json
+GOO_CORPUS=workloads/byte_lm/train_shards.json GOO_CORPUS_FORMAT=shards GOO_SAMPLER=shuffle GOO_SHUFFLE_BATCHES=2 GOO_STEPS=6 goo run workloads/byte_lm -t python
+```
+
+The sample reads [train.txt](train.txt) and then
+[train.jsonl](train.jsonl). A short final batch trains at its actual
+size before switching files. Every shard must contain at least 17
+normalized bytes. The first example in a new file starts with its
+first byte. Windows and shuffle groups never cross file boundaries.
+Inside a JSON Lines shard, documents are still joined with newlines.
+The shuffle generator continues across files and passes.
+
+Each stream keeps one active reader. Memory includes the manifest,
+file metadata, active read buffers and one group. The entire dataset
+can be larger than memory. The manifest must fit in the standard
+library's JSON limits. Keep it and the files immutable. Only use
+trusted manifests, since paths can refer to other directories.
+
+For [restarts](#resume-training) the checkpoint records the current
+file and its reader position. Goo checks the ordered list of file
+paths, formats, fields, sizes and modification times. A change in
+another shard can invalidate a restart even if that shard has already
+been read. A repeated entry intentionally repeats that shard.
+
+Use `GOO_EVAL_FORMAT=shards` and `GOO_EVAL_CORPUS` for a separate
+validation manifest. The trainer rejects files shared between splits,
+including hard links. Evaluation starts a fresh prediction context for
+each file, adds all token losses and divides by the combined prediction
+count. A file of `N` bytes contributes `N - 1` predictions. Python
+callers can pass `"shards"` to `byte_lm.evaluate` as well.
+
+See [RFC 0173](../../rfcs/0173-ordered-shards.md) for the rules and the
+[independent comparison](../../tests/shards.py) for exact inputs,
+labels, file transitions, restarts and reader cleanup.
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_shards -- --ignored --nocapture
+```
+
+The [streaming benchmark](../../scripts/benchmark_streaming.ts) also
+checks that extending a second shard leaves the first 256 updates
+unchanged. These CPU measurements used CPython 3.14 and a fresh
+process for each run. The file sizes exclude the manifest.
+
+| Sampler and host | Peak RSS with 4,128 bytes | Peak RSS after adding 128 MiB |
+| --- | ---: | ---: |
+| Sequential, bytecode | 685.2 MiB | 685.1 MiB |
+| Sequential, native | 686.7 MiB | 686.9 MiB |
+| Shuffled, bytecode | 687.4 MiB | 684.2 MiB |
+| Shuffled, native | 686.3 MiB | 686.2 MiB |
+
+The figures include PyTorch, model and optimizer memory. The extra
+data lies after the measured training prefix. This checks that the
+reader can stop early. It does not measure a full pass over 128 MiB.
 
 ## Shuffle windows while streaming
 

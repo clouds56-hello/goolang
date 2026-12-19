@@ -8,11 +8,12 @@ use python::torch::optim;
 use python::PyObject;
 use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_adamw};
 use corpus::{read_tokens, open_corpus, buffer_rows, batch};
-use documents::Documents;
-use stream::{Reader, Stream};
+use inputs::Dataset;
+use python::contextlib::ExitStack;
+use stream::{Reader, Stream, Series};
 use batches::{BATCH_SIZE, Batch, Batches, token_batch};
 use checkpoint::prepare;
-use cursor::restore_cursor;
+use cursor::{count, restore_cursor};
 use evaluation::{validation, validate};
 use std::random::Random;
 use steps::{run_steps, report};
@@ -43,15 +44,19 @@ fn setting(name: str, fallback: int, low: int, high: int) -> int {
   fallback
 }
 
-fn documents() -> Option<Documents> {
-  if choice("GOO_CORPUS_FORMAT", ["text", "jsonl"]) == "text" { return Option::None; }
+fn dataset(sampler: str) -> Dataset {
+  let format = choice("GOO_CORPUS_FORMAT", ["text", "jsonl", "shards"]);
   let path = var("GOO_CORPUS").unwrap_or("");
   let field = var("GOO_TEXT_FIELD").unwrap_or("text");
-  if path == "" || field == "" {
+  if format == "jsonl" && (path == "" || field == "") {
     println("GOO_CORPUS_FORMAT=jsonl requires nonempty GOO_CORPUS and GOO_TEXT_FIELD.");
     assert(false);
   }
-  Option::Some(Documents::new(path, field))
+  if format == "shards" && (sampler == "random" || path == "") {
+    println("GOO_CORPUS_FORMAT=shards requires GOO_CORPUS and GOO_SAMPLER=stream or shuffle.");
+    assert(false);
+  }
+  Dataset::new(path, format, field, "GOO_CORPUS")
 }
 
 fn main() {
@@ -93,8 +98,9 @@ fn train(device: str, replay: bool, seed: int) {
   } else {
     (BATCH_SIZE, Option::None)
   };
-  let source = documents();
-  let held_out = validation();
+  let training = dataset(sampler);
+  let source = training.documents();
+  let held_out = validation(training);
   let model = if variant == "kernel" {
     create_kernel_model(device, importlib::import_module("train_ops"))
   } else {
@@ -107,7 +113,7 @@ fn train(device: str, replay: bool, seed: int) {
   };
   let interval = setting("GOO_SAVE_EVERY", 0, 0, 2147483647);
   let (plan, resume) = prepare(
-    model, optimizer, variant, method, bf16, replay, seed, sampler, group_size, interval,
+    model, optimizer, variant, method, bf16, replay, seed, sampler, group_size, interval, training,
   );
   let last = plan.start + requested;
   let update = (inputs: PyObject, targets: PyObject) => {
@@ -123,8 +129,7 @@ fn train(device: str, replay: bool, seed: int) {
       println("GOO_CHUNK_CHARS must be between 1 and 65536.");
       assert(false);
     }
-    let run = (reader: Reader) => {
-      let stream = Stream::new(reader, i32(chars), group_size);
+    let run = (stream: Stream) => {
       let initial = Batches::new(stream, device, rng);
       let (probe, rest) = match resume {
         Option::None => initial.next_batch(),
@@ -160,9 +165,21 @@ fn train(device: str, replay: bool, seed: int) {
       plan.finish(last, probe.inputs, probe.targets, next);
       validate(held_out, model, last, last, true);
     };
-    match source {
-      Option::Some(records) => run(Reader::records(records)),
-      Option::None => { with open_corpus() as reader { run(Reader::Text(reader)); } },
+    if training.parts.len() > 0 {
+      let part = match resume {
+        Option::None => 0,
+        Option::Some(saved) => count(saved.cursor, "shard"),
+      };
+      with ExitStack() as stack {
+        let series = Series { files: training.parts, stack };
+        run(Stream::part(series, part, i32(chars), group_size));
+      }
+    } else if let Option::Some(records) = source {
+      run(Stream::new(Reader::records(records), i32(chars), group_size));
+    } else {
+      with open_corpus() as reader {
+        run(Stream::new(Reader::Text(reader), i32(chars), group_size));
+      }
     }
   } else {
     let tokens = read_tokens(source);

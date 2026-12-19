@@ -1,4 +1,6 @@
 use python::PyObject;
+use python::builtins as py;
+use datasets::shards::{Encoding, Shard};
 use model::CONTEXT;
 use documents::Documents;
 use std::iter::window_blocks;
@@ -43,6 +45,28 @@ impl Reader {
   }
 }
 
+// ExitStack is owned by the surrounding with block. Closing it here
+// releases the previous text file before opening another shard.
+struct Series { files: [Shard], stack: PyObject }
+
+impl Series {
+  fn open(self, index: i32) -> Reader {
+    if index < 0 || index >= self.files.len() {
+      println("Invalid training state shard index");
+      assert(false);
+    }
+    self.stack.close();
+    let part = self.files[index];
+    match part.encoding {
+      Encoding::Text => {
+        let file = py::open(part.path, "r", encoding: "utf-8");
+        Reader::Text(self.stack.enter_context(file))
+      },
+      Encoding::JsonLines(field) => Reader::records(Documents::new(part.path, field)),
+    }
+  }
+}
+
 // Keep enough overlap to form the next block across chunk boundaries.
 struct Stream {
   reader: Reader,
@@ -52,16 +76,44 @@ struct Stream {
   index: i32,
   tail: bytes,
   started: bool,
+  series: Option<Series>,
+  shard: i32,
 }
 
 impl Stream {
   fn new(reader: Reader, chunk_size: i32, size: i32) -> Self {
-    Self { reader, chunk_size, size, blocks: [], index: 0, tail: b"", started: false }
+    Self {
+      reader, chunk_size, size, blocks: [], index: 0, tail: b"", started: false,
+      series: Option::None, shard: 0,
+    }
+  }
+
+  fn part(series: Series, shard: i32, chunk_size: i32, size: i32) -> Self {
+    let stream = Self::new(series.open(shard), chunk_size, size);
+    Self { series: Option::Some(series), shard, ..stream }
+  }
+
+  fn rewind(self) -> Self {
+    if let Option::Some(series) = self.series {
+      return Self::part(series, 0, self.chunk_size, self.size);
+    }
+    Self::new(self.reader.rewind(), self.chunk_size, self.size)
+  }
+
+  fn next_in_pass(self) -> Result<Option<(bytes, Self)>, str> {
+    let Option::Some(series) = self.series else { return self.next_in_file(); };
+    let mut cursor = self;
+    loop {
+      let index = cursor.shard;
+      let step = cursor.next_in_file().map_err(error => f"shard {index + 1} {error}")?;
+      if step.is_some() || index + 1 == series.files.len() { return Result::Ok(step); }
+      cursor = Self::part(series, index + 1, self.chunk_size, self.size);
+    }
   }
 
   // Evaluation takes a single pass. Keep EOF distinct from an invalid
   // document or a file too short to produce any training examples.
-  fn next_in_pass(self) -> Result<Option<(bytes, Self)>, str> {
+  fn next_in_file(self) -> Result<Option<(bytes, Self)>, str> {
     if self.index < self.blocks.len() {
       return Result::Ok(Option::Some((self.blocks[self.index], Self { index: self.index + 1, ..self })));
     }
@@ -94,7 +146,7 @@ impl Stream {
       match cursor.next_in_pass() {
         Result::Ok(Option::Some(pair)) => { return pair; },
         Result::Ok(Option::None) => {
-          cursor = Self::new(cursor.reader.rewind(), self.chunk_size, self.size);
+          cursor = cursor.rewind();
         },
         Result::Err(reason) => {
           println(f"GOO_CORPUS {reason}");

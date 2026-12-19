@@ -54,10 +54,11 @@ and subsequent training unchanged. See [RFC 0172](../rfcs/0172-held-out-evaluati
 
 ### 4. Larger datasets
 
-Train from an ordered set of shards, account for
-document boundaries and support vocabularies larger than 256 tokens.
-Reproduce the same batch sequence with different read sizes and
-measure memory as the corpus grows.
+The trainer accepts [ordered shards](../workloads/byte_lm/README.md#train-on-shards)
+and keeps windows and shuffle groups within one file.
+[Inspect a manifest](../packages/datasets/README.md) before training.
+Next, support vocabularies larger than 256 tokens. Check that packed
+IDs stay intact across read sizes, file boundaries and restarts.
 
 ### 5. Performance on real training hardware
 

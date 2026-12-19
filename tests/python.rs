@@ -3821,6 +3821,12 @@ fn byte_lm_evaluation() {
   run_data_pipeline("evaluation");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_shards() {
+  run_data_pipeline("shards");
+}
+
 fn run_data_pipeline(suite: &str) {
   let pkg = Package::load("workloads/byte_lm").unwrap();
   let program = pkg

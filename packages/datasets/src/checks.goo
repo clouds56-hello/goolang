@@ -1,0 +1,36 @@
+use shards::{Encoding, Shard, parse_manifest};
+use std::json::loads;
+
+fn read(text: str) -> Result<[Shard], str> {
+  let Result::Ok(data) = loads(text) else { return Result::Err("invalid fixture"); };
+  parse_manifest(data, "data/train/index.json")
+}
+
+#[test]
+fn preserve_order_and_resolve_relative_names() {
+  let rows = read("[{\"path\":\"../春.txt\"},{\"path\":\"/a\",\"format\":\"jsonl\"},{\"path\":\"../春.txt\"}]");
+  let first = Shard { path: "data/train/../春.txt", encoding: Encoding::Text };
+  let second = Shard { path: "/a", encoding: Encoding::JsonLines("text") };
+  assert(rows == Result::Ok([first, second, first]));
+  let body = read("[{\"field\":\"body\",\"format\":\"jsonl\",\"path\":\"a.jsonl\"}]");
+  let part = Shard { path: "data/train/a.jsonl", encoding: Encoding::JsonLines("body") };
+  assert(body == Result::Ok([part]));
+}
+
+#[test]
+fn identify_the_first_invalid_entry() {
+  assert(read("{}").is_err());
+  assert(read("[]").is_err());
+  for item in [
+    "null", "true", "[]", "{}", "{\"path\":null}", "{\"path\":\"\"}",
+    "{\"path\":\"x\\u0000y\"}", "{\"path\":\"x\",\"format\":\"shards\"}",
+    "{\"path\":\"x\",\"format\":null}", "{\"path\":\"x\",\"format\":42}",
+    "{\"path\":\"x\",\"field\":\"text\"}", "{\"path\":\"x\",\"other\":3}",
+    "{\"path\":\"x\",\"format\":\"jsonl\",\"field\":\"\"}",
+    "{\"path\":\"x\",\"format\":\"jsonl\",\"field\":null}",
+  ] {
+    let rows = read("[{\"path\":\"ok\"}," + item + ",{}]");
+    let Result::Err(error) = rows else { assert(false); continue; };
+    assert(error.startswith("shard 2 "));
+  }
+}

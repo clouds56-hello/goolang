@@ -1,6 +1,6 @@
 # RFC 0173 · Ordered dataset shards
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Lexical paths](0140-standard-library.md), [JSON Lines](0162-jsonl-training.md), [shuffling](0164-shuffled-training.md), [restart](0171-training-state.md), [evaluation](0172-held-out-evaluation.md)
 
@@ -121,4 +121,21 @@ a shard and distributed work assignment can be specified separately.
 
 ## Decision and evidence
 
-Proposed for reproducible multi-file training and validation.
+Implemented in [datasets](../packages/datasets/README.md) and the
+[training workload](../workloads/byte_lm/README.md#train-on-shards).
+The ordered array keeps the manifest portable and makes the order
+explicit. An active file index plus the existing reader state was
+enough to resume without reopening completed shards.
+
+[Portable CLI checks](../tests/cli/shards.rs) cover the guide on
+CPython, Wasm and native Linux. [Training checks](../tests/shards.py)
+matched all inputs, labels, model and optimizer tensors over 24 CPU
+updates, including twelve restarts between hosts. The independent
+validation calculation covered 181 predictions. The tests exercise
+reader cleanup, input changes and aliases. Single-file checkpoints
+also crossed the old and new builds in both directions.
+
+The [streaming benchmark](../scripts/benchmark_streaming.ts) compared
+256 updates before and after extending the second shard by 128 MiB.
+The sequential and shuffled runs retained the same outputs and stayed
+within 4 MiB of their original peak resident sizes on both hosts.

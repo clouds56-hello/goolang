@@ -191,5 +191,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0170](0170-checked-tensors.md) | Checked PyTorch tensors in Goo | Implemented |
 | [0171](0171-training-state.md) | Restartable training | Implemented |
 | [0172](0172-held-out-evaluation.md) | Held-out evaluation | Implemented |
-| [0173](0173-ordered-shards.md) | Ordered dataset shards | Proposed |
+| [0173](0173-ordered-shards.md) | Ordered dataset shards | Implemented |
 | [0174](0174-packed-token-ids.md) | Packed token IDs and configurable vocabularies | Proposed |

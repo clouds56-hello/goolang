@@ -1,0 +1,48 @@
+use std::json::{Value, load};
+use std::path::Path;
+
+pub enum Encoding { Text, JsonLines(str) }
+pub struct Shard { path: str, encoding: Encoding }
+
+fn optional_string(row: Value, key: str, fallback: str) -> Result<str, str> {
+  let Option::Some(value) = row.get(key) else { return Result::Ok(fallback); };
+  if let Value::String(text) = value && text != "" {
+    return Result::Ok(text);
+  }
+  Result::Err(f"expected a nonempty string for {key}")
+}
+
+fn entry(row: Value, parent: Path) -> Result<Shard, str> {
+  let Value::Object(fields) = row else { return Result::Err("expected an object"); };
+  for key in fields {
+    if key != "path" && key != "format" && key != "field" {
+      return Result::Err(f"unknown key {key}");
+    }
+  }
+  let path = optional_string(row, "path", "")?;
+  if path == "" || path.contains("\0") { return Result::Err("invalid path"); }
+  let format = optional_string(row, "format", "text")?;
+  let encoding = match format {
+    "text" => {
+      if row.get("field").is_some() { return Result::Err("field requires jsonl"); }
+      Encoding::Text
+    },
+    "jsonl" => Encoding::JsonLines(optional_string(row, "field", "text")?),
+    _ => { return Result::Err("format must be text or jsonl"); },
+  };
+  Result::Ok(Shard { path: str(parent.join(path)), encoding })
+}
+
+pub fn parse_manifest(value: Value, origin: str) -> Result<[Shard], str> {
+  let Value::Array(rows) = value else { return Result::Err("expected an array of shards"); };
+  if rows.len() == 0 { return Result::Err("expected at least one shard"); }
+  let parent = Path::new(origin).parent();
+  rows.enumerate().try_map(((i, row)) => {
+    entry(row, parent).map_err(reason => f"shard {i + 1} {reason}")
+  })
+}
+
+pub fn read_manifest(path: str) -> Result<[Shard], str> {
+  let value = load(path).map_err(error => f"{path} {error}")?;
+  parse_manifest(value, path).map_err(reason => f"{path} {reason}")
+}

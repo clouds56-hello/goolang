@@ -29,6 +29,7 @@ function run(args: string[], env: Record<string, string> = {}) {
 
 function measure(
   host: string, command: string[], bytes: number, steps: number, sampler: string, format = "text",
+  files = 1, fileBytes = statSync(file).size,
 ) {
   const sample = run(command, {
     GOO_DEVICE: "cpu",
@@ -54,13 +55,13 @@ function measure(
   });
   const output = sample.stdout.toString().trim();
   const timing = /^training ([\d.]+) s  (\d+) tokens\/s$/m.exec(output);
-  const examples = Math.min(steps * batch, bytes - context);
+  const examples = Math.min(steps * batch, bytes - files * context);
   if (!timing || !sample.resourceUsage ||
     Math.abs(+timing[1] * +timing[2] - examples * context) > +timing[1] + 1) {
     throw new Error("Expected a timing and peak RSS for the requested tokens\n" + output);
   }
   const mib = (sample.resourceUsage.maxRSS / 2 ** 20).toFixed(1);
-  console.log(host, sampler, format, statSync(file).size, "file bytes,", bytes, "token bytes,",
+  console.log(host, sampler, format, fileBytes, "file bytes,", bytes, "token bytes,",
     steps, "steps,", timing[2], "tokens/s,", mib, "MiB peak RSS");
   return output.replace(timing[0], "");
 }
@@ -101,6 +102,23 @@ try {
       const py = measure("CPython", [python, "-P", pyc], bytes, steps, sampler, "jsonl");
       const exe = measure("native ", [native], bytes, steps, sampler, "jsonl");
       if (py !== reference || exe !== reference) throw new Error("JSON Lines changed training");
+    }
+
+    // Stop at a complete shuffle group in the second file. Both inputs
+    // must produce the same rows even when that file grows by 128 MiB.
+    const first = join(dir, "first.txt");
+    const second = join(dir, "second.txt");
+    writeFileSync(file, JSON.stringify([{ path: "first.txt" }, { path: "second.txt" }]));
+    writeFileSync(first, text.slice(0, 16 * batch + context));
+    writeFileSync(second, text.slice(0, (prefix - 16) * batch + context));
+    let previous = "";
+    for (const extra of [0, 128 * 2 ** 20]) {
+      truncateSync(second, (prefix - 16) * batch + context + extra);
+      const total = statSync(first).size + statSync(second).size;
+      const py = measure("CPython", [python, "-P", pyc], total, prefix, sampler, "shards", 2, total);
+      const exe = measure("native ", [native], total, prefix, sampler, "shards", 2, total);
+      if (py !== exe || (previous && previous !== py)) throw new Error("Shard prefix changed");
+      previous = py;
     }
   }
 } finally {

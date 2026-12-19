@@ -1,0 +1,25 @@
+use datasets::shards::{Encoding, read_manifest};
+use std::env::args;
+
+fn main() {
+  let [path] = args() else {
+    println("Supply the path to a shard manifest.");
+    assert(false);
+    return;
+  };
+  let parts = match read_manifest(path) {
+    Result::Ok(parts) => parts,
+    Result::Err(error) => {
+      println(error);
+      assert(false);
+      return;
+    },
+  };
+  for (index, part) in parts.enumerate() {
+    let encoding = match part.encoding {
+      Encoding::Text => "text",
+      Encoding::JsonLines(field) => f"jsonl({field})",
+    };
+    println(index + 1, encoding, part.path);
+  }
+}

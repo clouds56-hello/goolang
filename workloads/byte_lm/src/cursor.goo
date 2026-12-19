@@ -89,10 +89,12 @@ fn save_cursor(cursor: Batches) -> PyObject {
     ),
     Option::None => py::dict(),
   };
-  py::dict(
+  let saved = py::dict(
     reader: save_reader(stream.reader), queued: packed(queued), started: stream.started,
     shuffle: shuffle, pending: pending,
-  )
+  );
+  if stream.series.is_some() { operator::setitem(saved, "shard", stream.shard); }
+  saved
 }
 
 fn restore_group(saved: PyObject, size: i32, device: str) -> Option<Selection> {
