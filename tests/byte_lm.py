@@ -141,6 +141,7 @@ def check_settings(api):
     "GOO_TIMING": "0",
     "GOO_CORPUS": "",
     "GOO_CORPUS_FORMAT": "text",
+    "GOO_SEED": "42",
     "GOO_SAMPLER": "random",
     "GOO_CHECKPOINT": "",
   }

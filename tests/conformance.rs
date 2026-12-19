@@ -1012,3 +1012,8 @@ fn standard_library_documentation() {
       .1,
   );
 }
+
+#[test]
+fn shuffle_training_offsets_follow_the_generator_across_passes() {
+  expect_guide(include_str!("../rfcs/0164-shuffled-training.md"));
+}

@@ -6,14 +6,14 @@ use python::torch::cuda;
 use python::torch::optim;
 use python::PyObject;
 use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_adamw};
-use corpus::{read_tokens, open_corpus, sequences, batch, split_labels};
+use corpus::{read_tokens, open_corpus, sequences, batch};
 use documents::Documents;
 use stream::{Reader, Stream};
+use batches::{BATCH_SIZE, Batches};
+use std::random::Random;
 use std::iter::unfold;
 use steps::{run_steps, report};
 use updates::train_clipped_sgd;
-
-const BATCH_SIZE: i32 = 16;
 
 fn choice(name: str, choices: [str]) -> str {
   let value = var(name).unwrap_or(choices[0]);
@@ -22,6 +22,18 @@ fn choice(name: str, choices: [str]) -> str {
     assert(false);
   }
   value
+}
+
+fn setting(name: str, fallback: int, low: int, high: int) -> int {
+  let raw = var(name).unwrap_or(str(fallback));
+  let digits = raw.lstrip("0");
+  if raw.encode().isdigit() && digits.len() <= str(high).len() {
+    let value = if digits == "" { 0n } else { int(digits) };
+    if value >= low && value <= high { return value; }
+  }
+  println(f"{name} must be between {low} and {high}.");
+  assert(false);
+  fallback
 }
 
 fn documents() -> Option<Documents> {
@@ -37,21 +49,22 @@ fn documents() -> Option<Documents> {
 
 fn main() {
   torch::set_num_threads(1);
-  torch::manual_seed(42);
+  let seed = setting("GOO_SEED", 42, 0, 9223372036854775807n);
+  torch::manual_seed(seed);
   let device = var("GOO_DEVICE").unwrap_or("cpu");
   let replay = choice("GOO_CUDA_GRAPH", ["0", "1"]) == "1";
   if device.startswith("cuda:") {
-    with cuda::device(device) { train(device, replay); }
+    with cuda::device(device) { train(device, replay, seed); }
   } else {
     if replay && device != "cuda" {
       println("GOO_CUDA_GRAPH=1 requires a CUDA device. Set GOO_DEVICE=cuda.");
       assert(false);
     }
-    train(device, replay);
+    train(device, replay, seed);
   }
 }
 
-fn train(device: str, replay: bool) {
+fn train(device: str, replay: bool, seed: int) {
   let variant = choice("GOO_MODEL", ["default", "kernel"]);
   let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
   let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
@@ -62,11 +75,17 @@ fn train(device: str, replay: bool) {
     assert(false);
   }
   let steps = i32(requested);
-  let streaming = choice("GOO_SAMPLER", ["random", "stream"]) == "stream";
-  if streaming && replay {
-    println("GOO_SAMPLER=stream requires GOO_CUDA_GRAPH=0.");
+  let sampler = choice("GOO_SAMPLER", ["random", "stream", "shuffle"]);
+  if sampler != "random" && replay {
+    println(f"GOO_SAMPLER={sampler} requires GOO_CUDA_GRAPH=0.");
     assert(false);
   }
+  let (group_size, rng) = if sampler == "shuffle" {
+    let batches = setting("GOO_SHUFFLE_BATCHES", 16, 1, 256);
+    (i32(batches) * BATCH_SIZE, Option::Some(Random::new(seed)))
+  } else {
+    (BATCH_SIZE, Option::None)
+  };
   let source = documents();
   let model = if variant == "kernel" {
     create_kernel_model(device, importlib::import_module("train_ops"))
@@ -85,25 +104,24 @@ fn train(device: str, replay: bool) {
       train_adamw(model, optimizer, inputs, targets, bf16)
     }
   };
-  if streaming {
+  if sampler != "random" {
     let chars = int(var("GOO_CHUNK_CHARS").unwrap_or("4096"));
     if chars < 1 || chars > 65536 {
       println("GOO_CHUNK_CHARS must be between 1 and 65536.");
       assert(false);
     }
     let run = (reader: Reader) => {
-      let (first, rest) = Stream::new(reader, i32(chars), BATCH_SIZE).next_block();
-      let (probe, labels) = split_labels(sequences(first, device));
-      measure(model, device, probe, labels, timed, () => {
-        report(1, update(probe, labels));
-        let mut tokens = float(first.len() - CONTEXT) * float(CONTEXT);
-        let blocks = unfold(rest, cursor => Option::Some(cursor.next_block()));
+      let stream = Stream::new(reader, i32(chars), group_size);
+      let (probe, rest) = Batches::new(stream, device, rng).next_batch();
+      measure(model, device, probe.inputs, probe.targets, timed, () => {
+        report(1, update(probe.inputs, probe.targets));
+        let mut tokens = float(probe.size * CONTEXT);
+        let batches = unfold(rest, cursor => Option::Some(cursor.next_batch()));
         let mut step = 1;
-        for block in blocks.take(steps - 1) {
+        for sample in batches.take(steps - 1) {
           step += 1;
-          let (inputs, targets) = split_labels(sequences(block, device));
-          report(step, update(inputs, targets));
-          tokens += float(block.len() - CONTEXT) * float(CONTEXT);
+          report(step, update(sample.inputs, sample.targets));
+          tokens += float(sample.size * CONTEXT);
         }
         tokens
       });

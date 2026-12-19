@@ -1,0 +1,73 @@
+use python::torch;
+use python::PyObject;
+use std::random::Random;
+use model::CONTEXT;
+use corpus::{sequences, split_labels};
+use stream::Stream;
+
+const BATCH_SIZE: i32 = 16;
+
+struct Batch {
+  inputs: PyObject,
+  targets: PyObject,
+  size: i32,
+}
+
+fn batch(rows: PyObject, size: i32) -> Batch {
+  let (inputs, targets) = split_labels(rows);
+  Batch { inputs, targets, size }
+}
+
+// Keep one group as overlapping views. Gather only the selected minibatch.
+struct Selection {
+  rows: PyObject,
+  indices: PyObject,
+  offset: i32,
+  count: i32,
+}
+
+impl Selection {
+  fn take(self) -> (Batch, Option<Self>) {
+    let size = min(BATCH_SIZE, self.count - self.offset);
+    let indices = self.indices.narrow(0, self.offset, size);
+    let chosen = batch(self.rows.index_select(0, indices), size);
+    let offset = self.offset + size;
+    let remaining = if offset == self.count {
+      Option::None
+    } else {
+      Option::Some(Self { offset, ..self })
+    };
+    (chosen, remaining)
+  }
+}
+
+struct Batches {
+  stream: Stream,
+  device: str,
+  rng: Option<Random>,
+  pending: Option<Selection>,
+}
+
+impl Batches {
+  fn new(stream: Stream, device: str, rng: Option<Random>) -> Self {
+    Self { stream, device, rng, pending: Option::None }
+  }
+
+  fn next_batch(self) -> (Batch, Self) {
+    if let Option::Some(previous) = self.pending {
+      let (chosen, pending) = previous.take();
+      return (chosen, Self { pending, ..self });
+    }
+    let (data, stream) = self.stream.next_block();
+    let rows = sequences(data, self.device);
+    let count = data.len() - CONTEXT;
+    let Option::Some(rng) = self.rng else {
+      return (batch(rows, count), Self { stream, ..self });
+    };
+    let (order, after) = rng.shuffled([i for i in range(count)]);
+    let indices = torch::tensor(order, dtype: torch::long, device: self.device);
+    let group = Selection { rows, indices, offset: 0, count };
+    let (chosen, pending) = group.take();
+    (chosen, Self { stream, pending, rng: Option::Some(after), ..self })
+  }
+}

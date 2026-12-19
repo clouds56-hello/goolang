@@ -43,12 +43,14 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
 | `GOO_PRECISION` | `fp32` | Full precision or `bf16` for mixed-precision training |
 | `GOO_STEPS` | `64` | Number of optimizer updates, from 1 to 2,147,483,647 |
-| `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA |
+| `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA with the random sampler |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
 | `GOO_CORPUS` | Embedded lines | Path to a UTF-8 file yielding at least 17 training bytes |
 | `GOO_CORPUS_FORMAT` | `text` | Use `jsonl` for one JSON object per line in `GOO_CORPUS` |
 | `GOO_TEXT_FIELD` | `text` | Required string member of each JSON object |
-| `GOO_SAMPLER` | `random` | Draw rows with replacement or use `stream` for consecutive rows |
+| `GOO_SAMPLER` | `random` | Draw with replacement, use `stream` for consecutive windows or `shuffle` to reorder groups of windows |
+| `GOO_SEED` | `42` | Seed PyTorch and the separate Goo shuffle generator, from 0 to 9,223,372,036,854,775,807 |
+| `GOO_SHUFFLE_BATCHES` | `16` | Batches per group for `shuffle` only, from 1 to 256 |
 | `GOO_CHUNK_CHARS` | `4096` | Stream chunks of 1 to 65,536 text characters or extracted JSON Lines bytes |
 | `GOO_CHECKPOINT` | Empty | When supplied, write the final model weights to this file, replacing existing contents |
 
@@ -69,7 +71,7 @@ GOO_CORPUS=README.md GOO_SAMPLER=stream GOO_TIMING=1 goo run workloads/byte_lm -
 GOO_CORPUS=README.md GOO_SAMPLER=stream GOO_TIMING=1 ./byte_lm
 ```
 
-Both samplers convert CRLF and CR to LF before encoding the text as UTF-8.
+All samplers convert CRLF and CR to LF before encoding the text as UTF-8.
 To estimate the work for one pass over UTF-8 shards, run
 `goo run examples/corpus_stats.goo -- train.txt eval.txt` from the
 repository root. The [tool](../../examples/corpus_stats.goo) counts
@@ -146,6 +148,53 @@ resident memory went from 687.0 to 687.3 MiB on CPython and stayed at
 687.7 MiB on native as the file grew from 9,344 to 16,786,560 bytes.
 These measurements include PyTorch and depend on the record size.
 
+## Shuffle windows while streaming
+
+Use `GOO_SAMPLER=shuffle` to mix nearby examples in either file format.
+The trainer reads up to `16 * GOO_SHUFFLE_BATCHES` windows at a time,
+then trains on them in a reproducible order. Keep `GOO_CUDA_GRAPH=0`.
+
+```sh
+GOO_CORPUS=workloads/byte_lm/train.jsonl GOO_CORPUS_FORMAT=jsonl GOO_SAMPLER=shuffle GOO_SHUFFLE_BATCHES=2 GOO_SEED=42 GOO_STEPS=3 goo run workloads/byte_lm -t python
+GOO_CORPUS=workloads/byte_lm/train.jsonl GOO_CORPUS_FORMAT=jsonl GOO_SAMPLER=shuffle GOO_SHUFFLE_BATCHES=2 GOO_SEED=42 GOO_STEPS=3 goo run workloads/byte_lm -t native
+```
+
+For the 25 windows in this example, the first four rows start at byte
+offsets 4, 21, 24 and 18. All 25 participate exactly once in the first
+two updates. The third starts a fresh pass with offsets 11, 21, 14 and
+22. Each row keeps its original 16 inputs and the corresponding labels.
+On both local CPU hosts the fixed probe loss fell from 5.7543 to 5.2585.
+
+This is a local shuffle. Windows stay inside their group. A larger
+group mixes more windows across batches and requires more memory and
+read-ahead. An invalid document needed to fill the current group fails
+the run before its first update. A group size of one batch changes only
+the order within each batch.
+
+Use unsigned decimal digits for the seed and group size. `GOO_SEED`
+sets the initial PyTorch state for all samplers. A separate
+[Goo generator](../../docs/standard_library.md#seeded-sampling) uses
+the same seed for the shuffle and continues across passes. The order
+is independent of `GOO_CHUNK_CHARS` and model operations. Numerical
+results can still differ between devices and library versions.
+
+The [benchmark](../../scripts/benchmark_streaming.ts) runs each sampler
+in a fresh process for each file and host. In one local CPU run with
+seed 42 and groups of 16 batches, a full pass over 65,551 text bytes
+took 4,096 updates. The same run measured the first 256 updates of a
+128 MiB sparse file. In both modes they matched the training reports
+for the complete 4,112-byte prefix.
+
+| Sampler and host | Full pass tokens/s | Full pass peak MiB | 128 MiB prefix peak MiB |
+| --- | ---: | ---: | ---: |
+| Sequential CPython | 75,776 | 688.1 | 688.6 |
+| Sequential native | 70,178 | 689.2 | 689.1 |
+| Shuffled CPython | 58,169 | 687.0 | 686.7 |
+| Shuffled native | 59,824 | 688.6 | 688.3 |
+
+These process peaks include PyTorch. The shuffle spends extra time
+generating and sorting keys and selecting rows.
+
 ## Train with differentiable Goo kernels
 
 The `kernel` model uses [two Goo functions](../train_ops/src/activations.goo)
@@ -177,7 +226,7 @@ GOO_DEVICE=cuda GOO_MODEL=kernel GOO_OPTIMIZER=clipped_sgd goo run workloads/byt
 
 With the embedded corpus and 64 AdamW steps, a local run reduced fixed-batch
 loss from 5.8012 to 1.0227 on CPU and from 5.8315 to 0.9756 on CUDA.
-The CPU and CUDA samplers draw different batches. On each device the
+The default random sampler draws different batches on CPU and CUDA. On each device the
 native executable and CPython bytecode produced identical values for all
 17 checkpoint tensors.
 
@@ -315,6 +364,8 @@ Set `GOO_PRECISION=bf16` to exercise replay with autocast enabled.
 - [corpus.goo](src/corpus.goo) turns bytes into token IDs. Overlapping
   rows contain 17 tokens. Each sampled row provides 16 inputs and 16
   labels shifted by one position.
+- [batches.goo](src/batches.goo) keeps a shuffled group as a tensor
+  view plus an index list. Each update gathers at most 16 rows.
 - [model.goo](src/model.goo) adds token and position embeddings, applies
   one four-head transformer layer with a width of 32 and projects to
   256 byte scores. A triangular [attention mask](https://docs.pytorch.org/docs/stable/generated/torch.nn.modules.transformer.Transformer.html)

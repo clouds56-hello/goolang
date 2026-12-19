@@ -3890,6 +3890,7 @@ fn run_byte_lm(kernels: bool) {
       .env("GOO_TIMING", "0")
       .env("GOO_OPTIMIZER", "adamw")
       .env_remove("GOO_SAMPLER")
+      .env_remove("GOO_SEED")
       .env_remove("GOO_CORPUS_FORMAT")
       .env("GOO_CORPUS", &input)
       .env("GOO_CHECKPOINT", output)

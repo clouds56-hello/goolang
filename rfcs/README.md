@@ -182,5 +182,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0161](0161-streaming-lines.md) | Streaming text and JSON Lines | Implemented |
 | [0162](0162-jsonl-training.md) | Training from JSON Lines | Implemented |
 | [0163](0163-seeded-random.md) | Reproducible random sampling | Implemented |
-| [0164](0164-shuffled-training.md) | Shuffled training with bounded memory | Proposed |
+| [0164](0164-shuffled-training.md) | Shuffled training with bounded memory | Implemented |
 | [0165](0165-typed-python-bindings.md) | Typed Python function bindings | Proposed |

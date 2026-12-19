@@ -4,6 +4,34 @@ use python::io::StringIO;
 use model::{CONTEXT, create_model, logits, train_step};
 use corpus::{sequences, batch};
 use stream::{Reader, Stream};
+use batches::Batches;
+use std::random::Random;
+
+#[test]
+fn shuffle_preserves_labels_and_continues_after_a_short_group() {
+  let orders = [
+    [4, 21, 24, 18, 16, 1, 15, 10, 6, 25, 2, 8, 3, 11, 17, 12],
+    [13, 22, 9, 23, 14, 19, 29, 0, 26, 27, 30, 7, 31, 5, 28, 20],
+    [32],
+    [21, 26, 30, 3, 13, 6, 14, 19, 8, 18, 27, 4, 9, 20, 12, 31],
+  ];
+  let text = "".join([chr(33 + i) for i in range(49)]);
+  for width in [1, 7, 64] {
+    with StringIO(text) as reader {
+      let stream = Stream::new(Reader::Text(reader), width, 32);
+      let mut cursor = Batches::new(stream, "cpu", Option::Some(Random::new(42)));
+      for order in orders {
+        let (sample, rest) = cursor.next_batch();
+        let x = [[33 + i + j for j in range(CONTEXT)] for i in order];
+        let y = [[34 + i + j for j in range(CONTEXT)] for i in order];
+        assert(sample.size == order.len());
+        assert(bool(torch::equal(sample.inputs, torch::tensor(x))));
+        assert(bool(torch::equal(sample.targets, torch::tensor(y))));
+        cursor = rest;
+      }
+    }
+  }
+}
 
 #[test]
 fn stream_rewinds_after_a_partial_batch() {

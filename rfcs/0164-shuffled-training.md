@@ -1,6 +1,6 @@
 # RFC 0164 · Shuffled training with bounded memory
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Streaming batches](0155-streaming-training.md), [JSON Lines training](0162-jsonl-training.md), [seeded sampling](0163-seeded-random.md)
 
@@ -119,5 +119,23 @@ optimizer checkpoints are separate design choices.
 
 ## Decision and evidence
 
-Proposed to shuffle groups of overlapping windows without loading the
-entire training corpus.
+Implemented in the [trainer](../workloads/byte_lm/src/main.goo).
+The [batch cursor](../workloads/byte_lm/src/batches.goo) draws from
+one group of windows at a time. It gathers only the rows required for
+the next update. The guide gave fixed probe loss 5.7543 to 5.2585 on
+both CPython and native with CPU PyTorch 2.15.0.
+
+The [workload tests](../workloads/byte_lm/src/checks.goo) verify each
+input and label through a short group and a rewind. An
+[independent sampler](../tests/streaming.py) ranks positions by their
+ordinal across complete passes. It checks batches, probes, throughput
+counts and saved weights for text and JSON Lines, including 258 updates
+through the maximum group and a one-row tail in FP32 and BF16. Earlier
+failures within a group and a bad record in a later group are tested
+separately.
+
+The [benchmark](../scripts/benchmark_streaming.ts) compares each input
+against its plain text equivalent and a 128 MiB prefix run against a
+complete smaller file. See the [guide](../workloads/byte_lm/README.md#shuffle-windows-while-streaming)
+for throughput, measured process memory and the trade-off between
+group size and mixing.

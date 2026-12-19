@@ -27,14 +27,18 @@ function run(args: string[], env: Record<string, string> = {}) {
   return sample;
 }
 
-function measure(host: string, command: string[], bytes: number, steps: number, format = "text") {
+function measure(
+  host: string, command: string[], bytes: number, steps: number, sampler: string, format = "text",
+) {
   const sample = run(command, {
     GOO_DEVICE: "cpu",
     GOO_CUDA_GRAPH: "0",
     GOO_MODEL: "default",
     GOO_OPTIMIZER: "adamw",
     GOO_PRECISION: "fp32",
-    GOO_SAMPLER: "stream",
+    GOO_SAMPLER: sampler,
+    GOO_SEED: "42",
+    GOO_SHUFFLE_BATCHES: "16",
     GOO_CHUNK_CHARS: "1024",
     GOO_STEPS: String(steps),
     GOO_TIMING: "1",
@@ -51,7 +55,7 @@ function measure(host: string, command: string[], bytes: number, steps: number, 
     throw new Error("Expected a timing and peak RSS for the requested tokens\n" + output);
   }
   const mib = (sample.resourceUsage.maxRSS / 2 ** 20).toFixed(1);
-  console.log(host, format, statSync(file).size, "file bytes,", bytes, "token bytes,",
+  console.log(host, sampler, format, statSync(file).size, "file bytes,", bytes, "token bytes,",
     steps, "steps,", timing[2], "tokens/s,", mib, "MiB peak RSS");
   return output.replace(timing[0], "");
 }
@@ -62,35 +66,37 @@ try {
   for (const [target, out] of [["python", pyc], ["native", native]]) {
     run([goo, "build", "workloads/byte_lm", "-t", target, "--python-version", version, "-o", out]);
   }
-  let baseline = "";
-  for (const bytes of [prefix * batch + context, 65551, 128 * 2 ** 20]) {
-    // Two complete passes including a short final batch in the second.
-    // A sparse file then checks stopping early with the same first 256 batches.
-    const early = bytes > text.length;
-    writeFileSync(file, text.slice(0, bytes));
-    if (early) truncateSync(file, bytes);
-    const steps = early ? prefix : Math.ceil((bytes - context) / batch);
-    const expected = measure("CPython", [python, "-P", pyc], bytes, steps);
-    const actual = measure("native ", [native], bytes, steps);
-    if (expected !== actual) throw new Error("Host training reports differ");
-    if (early && expected !== baseline) throw new Error("Training prefix changed");
-    if (!baseline) baseline = expected;
-  }
+  for (const sampler of ["stream", "shuffle"]) {
+    let baseline = "";
+    for (const bytes of [prefix * batch + context, 65551, 128 * 2 ** 20]) {
+      // Two complete passes including a short final batch in the second.
+      // A sparse file then checks stopping early with the same first 256 batches.
+      const early = bytes > text.length;
+      writeFileSync(file, text.slice(0, bytes));
+      if (early) truncateSync(file, bytes);
+      const steps = early ? prefix : Math.ceil((bytes - context) / batch);
+      const expected = measure("CPython", [python, "-P", pyc], bytes, steps, sampler);
+      const actual = measure("native ", [native], bytes, steps, sampler);
+      if (expected !== actual) throw new Error("Host training reports differ");
+      if (early && expected !== baseline) throw new Error("Training prefix changed");
+      if (!baseline) baseline = expected;
+    }
 
-  // Both JSON Lines runs visit every row. Grow metadata beyond the
-  // whole-file limit while holding the model's input bytes fixed.
-  const records = 128;
-  const bytes = records * (sentence.length + 1);
-  const steps = Math.ceil((bytes - context) / batch);
-  writeFileSync(file, text.slice(0, bytes));
-  const reference = measure("CPython", [python, "-P", pyc], bytes, steps);
-  for (const padding of [0, 131072]) {
-    const row = JSON.stringify({ text: sentence, metadata: "x".repeat(padding) }) + "\n";
-    writeFileSync(file, "");
-    for (let i = 0; i < records; i++) appendFileSync(file, row);
-    const py = measure("CPython", [python, "-P", pyc], bytes, steps, "jsonl");
-    const exe = measure("native ", [native], bytes, steps, "jsonl");
-    if (py !== reference || exe !== reference) throw new Error("JSON Lines changed training");
+    // Both JSON Lines runs visit every row. Grow metadata beyond the
+    // whole-file limit while holding the model's input bytes fixed.
+    const records = 128;
+    const bytes = records * (sentence.length + 1);
+    const steps = Math.ceil((bytes - context) / batch);
+    writeFileSync(file, text.slice(0, bytes));
+    const reference = measure("CPython", [python, "-P", pyc], bytes, steps, sampler);
+    for (const padding of [0, 131072]) {
+      const row = JSON.stringify({ text: sentence, metadata: "x".repeat(padding) }) + "\n";
+      writeFileSync(file, "");
+      for (let i = 0; i < records; i++) appendFileSync(file, row);
+      const py = measure("CPython", [python, "-P", pyc], bytes, steps, sampler, "jsonl");
+      const exe = measure("native ", [native], bytes, steps, sampler, "jsonl");
+      if (py !== reference || exe !== reference) throw new Error("JSON Lines changed training");
+    }
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });
