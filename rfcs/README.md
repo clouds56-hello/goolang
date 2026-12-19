@@ -176,3 +176,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0155](0155-streaming-training.md) | Streaming training batches | Implemented |
 | [0156](0156-lazy-iteration.md) | Lazy iteration | Implemented |
 | [0157](0157-lexical-paths.md) | Lexical paths | Implemented |
+| [0158](0158-process-inputs.md) | Process arguments and environment | Proposed |
