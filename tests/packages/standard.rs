@@ -8,6 +8,10 @@ fn lexical_scope_and_module_paths() {
     ("use std::chunks;", "needs a module"),
     ("use std::iter::missing;", "has no declaration"),
     (
+      "fn f() { use std::path::Path; } fn g() { Path::new(\"data\"); }",
+      "Path",
+    ),
+    (
       "use mod std::iter; fn main() { chunks([1], 1); }",
       "unknown function",
     ),
@@ -31,6 +35,31 @@ fn lexical_scope_and_module_paths() {
   );
   let p = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
   assert!(p.functions.iter().all(|f| !f.name.contains("@std")));
+}
+
+#[test]
+fn paths_require_a_local_import_in_each_source_file() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  package(
+    root,
+    "app",
+    "",
+    r#"
+    use std::path::Path;
+    fn main() { println(str(cache::index(Path::new("a")))); }
+  "#,
+  );
+  let helper = "fn index(base: Path) -> Path { base.join(\"index\") }";
+  write(root, "app/src/cache.goo", helper);
+  assert!(error(root).contains("Path"));
+  write(
+    root,
+    "app/src/cache.goo",
+    &format!("{helper} use std::path::Path;"),
+  );
+  let pkg = Package::load(root.join("app")).unwrap();
+  pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
 }
 
 #[test]
@@ -93,7 +122,7 @@ fn unused_standard_imports_have_no_artifact_cost() {
   let code = "pub fn inc(n: i32) -> i32 { n + 1 }";
   let plain = Package::single(code).check().unwrap();
   let extra = Package::single(format!(
-    "use std::iter::chunks; use std::logging::{{trace, debug}}; {code}"
+    "use std::iter::chunks; use std::logging::{{trace, debug}}; use std::path::Path; {code}"
   ))
   .check()
   .unwrap();

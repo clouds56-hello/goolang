@@ -940,6 +940,11 @@ mod using_result;
 #[test]
 fn standard_library_guide() {
   expect_guide(include_str!("../rfcs/0140-standard-library.md"));
+  expect_guide(include_str!("../rfcs/0157-lexical-paths.md"));
+  expect(
+    include_str!("../examples/shard_paths.goo"),
+    "/data/train/shard.01.txt -> cache/train/shard.01.idx\n/data/eval/第一.txt -> cache/eval/第一.idx\n",
+  );
 }
 
 #[test]

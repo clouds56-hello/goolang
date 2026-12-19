@@ -1,6 +1,6 @@
 # RFC 0157 · Lexical paths
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Portable standard library](0140-standard-library.md), [protocol methods](0151-protocol-methods.md), [streaming training](0155-streaming-training.md)
 
@@ -92,4 +92,12 @@ Host I/O and explicit filesystem resolution need a separate interface.
 
 ## Decision and evidence
 
-Proposed as the portable path layer for the data and checkpoint workflow.
+Adopt a single POSIX spelling across targets. The
+[Goo module and tests](../std/src/path.goo) ran on both Wasm hosts, three
+CPython versions and native. The [reference test](../tests/python.rs)
+compares 672 paths and 6,720 combinations per interpreter using
+`PurePosixPath`. The suffix convention follows Python 3.14 where earlier
+versions differ. [Package checks](../tests/packages/standard.rs) verify
+file-local imports and unchanged artifacts for unused imports. The
+[shard example](../examples/shard_paths.goo) derives index paths for
+training and evaluation data.

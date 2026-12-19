@@ -186,6 +186,60 @@ spec.loader.exec_module(m)
 }
 
 #[test]
+fn lexical_paths_match_posix_components_and_edits() {
+  check_import(
+    r#"
+    use std::path::Path;
+
+    pub fn parse(s: str) -> (str, bool, [str], str, str, str, str, [str]) {
+      let p = Path::new(s);
+      (str(p), p.is_absolute(), p.parts(), str(p.parent()), p.name(),
+        p.stem(), p.suffix(), p.suffixes())
+    }
+    fn edit(result: Option<Path>) -> str {
+      if let Option::Some(path) = result { return str(path); }
+      ""
+    }
+    pub fn combine(s: str, part: str) -> (str, str, str, str) {
+      let p = Path::new(s);
+      (str(p.join(part)), edit(p.relative_to(Path::new(part))),
+        edit(p.with_name(part)), edit(p.with_suffix(part)))
+    }
+    "#,
+    r#"
+import sys
+from itertools import product
+from pathlib import PurePosixPath as Path
+
+def edit(operation, part):
+  try:
+    return str(operation(part))
+  except ValueError:
+    return ""
+
+anchors = ["", "/", "//", "////", "./", "../", "/data/", "//data//"]
+parents = ["", "./", "a/", "a/../", "a/./b//", "语料/", r"c:\train/"]
+names = ["", ".", "..", "...", "x", ".env", ".a.b", "x.jsonl.gz", "🐈", "a.", "a..", "..a"]
+for anchor, parent, name in product(anchors, parents, names):
+  text = anchor + parent + name
+  p = Path(text)
+  actual = m.parse(text)
+  assert actual[:5] == (str(p), p.is_absolute(), list(p.parts), str(p.parent), p.name), text
+  # The Goo rule for final dots and multiple leading dots follows 3.14.
+  same_suffix = sys.version_info >= (3, 14) or not (p.name.endswith(".") or p.name.startswith(".."))
+  if same_suffix:
+    assert actual[5:] == (p.stem, p.suffix, p.suffixes), (text, actual)
+  for part in ["", "data", "a", "..", ".pt", ".tar.gz", "a/b", "/data", "//data", "🚆"]:
+    join, rel, new_name, suffix = m.combine(text, part)
+    assert join == str(p / part) and rel == edit(p.relative_to, part), (text, part)
+    assert new_name == edit(p.with_name, part), (text, part)
+    if same_suffix:
+      assert suffix == edit(p.with_suffix, part), (text, part)
+"#,
+  );
+}
+
+#[test]
 fn primitive_exports_are_exact_native_python_values() {
   check_import(
     include_str!("fixtures/primitives.goo"),

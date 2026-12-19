@@ -1,0 +1,31 @@
+use std::path::Path;
+
+// Map dataset names to matching index names without reading the files.
+fn index_path(shard: Path, dataset: Path, cache: Path) -> Option<Path> {
+  let key = shard.relative_to(dataset)?;
+  if key.suffix() != ".txt" || key.parts().contains("..") { return Option::None; }
+  Option::Some(cache.join(str(key.with_suffix(".idx")?)))
+}
+
+fn main() {
+  let dataset = Path::new("/data");
+  let cache = Path::new("cache");
+  let files = ["train/shard.01.txt", "eval/第一.txt", "README.md", "/elsewhere/test.txt"];
+  for file in files {
+    let shard = dataset.join(file);
+    if let Option::Some(index) = index_path(shard, dataset, cache) {
+      println(str(shard), "->", str(index));
+    }
+  }
+}
+
+#[test]
+fn require_a_complete_dataset_prefix() {
+  let base = Path::new("/data");
+  let cache = Path::new("cache");
+  for item in ["/database/a.txt", "/data/../a.txt", "/data/.txt", "a.txt"] {
+    assert(index_path(Path::new(item), base, cache) == Option::None);
+  }
+  let source = base.join("./train//a.b.txt");
+  assert(index_path(source, base, cache) == Option::Some(cache.join("train/a.b.idx")));
+}

@@ -81,6 +81,31 @@ and `windows`. For a source larger than memory, let the callback read a
 bounded chunk instead. See the [training workload](../workloads/byte_lm/README.md#stream-a-text-file)
 and [language rules](language.md#lazy-iteration).
 
+## Lexical paths
+
+Import `std::path::Path` to build POSIX paths on any target. For example,
+`Path::new("corpus").join("train/./a.txt")` prints as `corpus/train/a.txt`
+when passed to `str`. See [dataset indexes](../examples/shard_paths.goo)
+and the [path rules](../rfcs/0157-lexical-paths.md).
+
+| Operation on `p` | Result |
+| --- | --- |
+| `str(p)`, `p.text()` | Normalized path spelling, or `.` for the empty relative path |
+| `p.is_absolute()`, `p.parts()` | Whether it has a root, or its components including any root |
+| `p.join(text)` | A path with the new components appended, or just the new path if absolute |
+| `p.parent()`, `p.name()` | Parent path, or final component as a string |
+| `p.stem()`, `p.suffix()`, `p.suffixes()` | Name without the last extension, last extension, or all extensions |
+| `p.with_name(name)`, `p.with_suffix(ext)` | An optional path with a new name or last extension |
+| `p.is_relative_to(base)`, `p.relative_to(base)` | Whether `base` is a component prefix, or the optional path remaining after that prefix |
+
+`Path::new` normalizes extra separators and single dots. It preserves
+`..` and exactly two initial slashes. No operation follows symlinks or
+consults the filesystem. A lexical prefix alone cannot guarantee that a
+file stays inside a directory. A leading dot alone gives no extension.
+In `.train.02.txt` the suffixes are `[".02", ".txt"]`. A final dot counts
+as an extension. Supply a leading dot to `with_suffix` or use `""` to
+remove the last suffix.
+
 ## Statistics
 
 [std::stats](../std/src/stats.goo) takes lists of `float` values and
