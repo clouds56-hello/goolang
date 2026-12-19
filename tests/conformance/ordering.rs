@@ -412,3 +412,35 @@ fn reversed_composition_evaluates_once_and_respects_user_names() {
     "5 6\n",
   );
 }
+
+#[test]
+fn byte_extrema_respect_views_snapshots_and_selector_calls() {
+  expect(
+    r#"
+    fn input() -> bytes { print("i"); b"zay" }
+    fn score(n: i32) -> i32 { print(n); n }
+    fn main() {
+      assert(input().min() == Option::Some(97));
+      assert(max(input()) == Option::Some(122));
+      let mut data: bytearray = b"\x00\x80\xff\x02\x01\x7f";
+      let view = data.memoryview()[1..6][1..4];
+      data[2] = 3;
+      assert(view.max() == Option::Some(255));
+      assert(view.min() == Option::Some(1));
+      assert(max(data) == Option::Some(128));
+      assert(data.min() == Option::Some(0));
+      assert(view[1..1].min() == Option::None);
+      assert(bytes(0).max() == Option::None);
+      assert(bytearray(b"").min() == Option::None);
+      assert(b"\x03\x02\x01".max_by(score) == Option::Some(3));
+      assert(b"\x00\x01\x02".min_by(score) == Option::Some(0));
+      assert(data[2..5].max() == Option::Some(3));
+      assert(data.reversed().min() == Option::Some(0));
+      let copy = b"abc".min(b"a");
+      assert(copy == b"a");
+      println("ok");
+    }
+    "#,
+    "ii321012ok\n",
+  );
+}

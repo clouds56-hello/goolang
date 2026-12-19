@@ -172,6 +172,37 @@ pub(crate) fn with_words<R>(address: u32, count: usize, visit: impl FnOnce(&[u32
   })
 }
 
+// Return a length-prefixed copy of the visible bytes. A view can begin
+// or end in the middle of a word. Never read beyond its owner's padding.
+pub(crate) fn copy_buffer(start: u32, len: u32) -> Vec<u32> {
+  if len == 0 {
+    return vec![0];
+  }
+  let skip = start % 4;
+  let count = (len as usize).div_ceil(4);
+  let span = (skip as usize + len as usize).div_ceil(4);
+  let mut result = Vec::with_capacity(1 + count);
+  result.push(len);
+  with_words(start - skip, span, |words| {
+    if skip == 0 {
+      result.extend_from_slice(words);
+    } else {
+      let shift = skip * 8;
+      for pair in words.windows(2) {
+        result.push((pair[0] >> shift) | (pair[1] << (32 - shift)));
+      }
+      if span == count {
+        result.push(words[span - 1] >> shift);
+      }
+    }
+  });
+  // Mask out any bytes from the owner beyond the end of the slice.
+  if !len.is_multiple_of(4) {
+    result[count] &= (1 << (8 * (len % 4))) - 1;
+  }
+  result
+}
+
 pub(crate) fn goo_read_word(address: u32) -> u32 {
   let shift = (address % 4) * 8;
   if shift == 0 {
@@ -294,6 +325,71 @@ mod tests {
       assert_eq!(goo_read_word(ptr + 4 + i as u32).to_le_bytes(), expected);
     }
     goo_reset();
+  }
+
+  #[test]
+  fn native_buffer_copies_match_fresh_buffers_at_every_alignment() {
+    goo_reset();
+    for n in 0..=77 {
+      let data: Vec<u8> = (0..n).map(|i| (i * 113 + 17) as u8).collect();
+      let owner = gc_pin(crate::heap::buffer(&data));
+      for start in 0..=n {
+        for end in start..=n {
+          assert_eq!(
+            copy_buffer(owner + 4 + start as u32, (end - start) as u32),
+            crate::heap::buffer_words(&data[start..end]),
+            "{start}..{end} of {n}"
+          );
+        }
+      }
+      goo_release(owner);
+      goo_collect();
+      assert_eq!(goo_live(), 0);
+    }
+  }
+
+  #[test]
+  fn native_octet_searches_mask_both_ends_of_short_view_windows() {
+    use crate::{Text, TextMethod, TextPattern, TextSource, evaluate::gc_eval};
+
+    goo_reset();
+    let data = b"xx\xffx\xff\xff12345678\xff9xx\xffx";
+    let owner = gc_pin(crate::heap::buffer(data));
+    for shift in 0..4 {
+      let bytes = &data[shift..];
+      let view = gc_pin(crate::heap::atomic(vec![
+        bytes.len() as u32,
+        owner,
+        shift as u32,
+      ]));
+      for start in 0..=bytes.len() {
+        for end in start..=bytes.len() {
+          for ch in [0, b'x', 255] {
+            let slice = &bytes[start..end];
+            for (method, result) in [
+              (TextMethod::Find, slice.iter().position(|&b| b == ch)),
+              (TextMethod::RFind, slice.iter().rposition(|&b| b == ch)),
+            ] {
+              let code = Text {
+                method,
+                source: TextSource::View,
+                pattern: TextPattern::I32,
+              }
+              .encode();
+              let index = result.map_or(u32::MAX, |i| (i + start) as u32);
+              assert_eq!(
+                gc_eval(code, view, u32::from(ch), start as u32, end as i32),
+                (1u64 << 32) | u64::from(index)
+              );
+            }
+          }
+        }
+      }
+      goo_release(view);
+    }
+    goo_release(owner);
+    goo_collect();
+    assert_eq!(goo_live(), 0);
   }
 
   #[test]

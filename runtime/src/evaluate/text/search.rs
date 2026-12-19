@@ -52,9 +52,16 @@ impl Input {
     range: Range<usize>,
     mark: impl Fn(u32) -> u32,
   ) -> impl DoubleEndedIterator<Item = (usize, u32)> {
+    Self::marked_words(range, |pos| load(self.data + pos as u32), mark)
+  }
+
+  fn marked_words(
+    range: Range<usize>,
+    word: impl Fn(usize) -> u32,
+    mark: impl Fn(u32) -> u32,
+  ) -> impl DoubleEndedIterator<Item = (usize, u32)> {
     (range.start & !3..range.end).step_by(4).map(move |pos| {
-      let word = load(self.data + pos as u32);
-      let mut marks = mark(word);
+      let mut marks = mark(word(pos));
       if pos < range.start {
         marks &= u32::MAX << (8 * (range.start - pos));
       }
@@ -164,14 +171,19 @@ impl Input {
     if method == Count {
       return Some(self.count(range, mark) as usize);
     }
-    let mut words = self.marked(range, mark);
-    let matched = |&(_, marks): &(usize, u32)| marks != 0;
-    if matches!(method, RIndex | RFind) {
-      let (pos, marks) = words.rfind(matched)?;
-      Some(pos + 3 - marks.leading_zeros() as usize / 8)
-    } else {
-      let (pos, marks) = words.find(matched)?;
-      Some(pos + marks.trailing_zeros() as usize / 8)
+    let reverse = matches!(method, RIndex | RFind);
+    #[cfg(target_arch = "wasm32")]
+    return locate(self.marked(range, mark), reverse);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+      // Resolve the whole interval once, even for an unaligned view.
+      // marked_words masks the first and last words before testing them.
+      let base = range.start & !3;
+      let count = (range.end - base).div_ceil(4);
+      crate::heap::native::with_words(self.data + base as u32, count, |words| {
+        let word = |pos: usize| words[(pos - base) / 4];
+        locate(Self::marked_words(range, word, mark), reverse)
+      })
     }
   }
 
@@ -230,6 +242,20 @@ impl Input {
       }
     }
     (method == Count).then_some(count)
+  }
+}
+
+fn locate(
+  mut words: impl DoubleEndedIterator<Item = (usize, u32)>,
+  reverse: bool,
+) -> Option<usize> {
+  let matched = |&(_, marks): &(usize, u32)| marks != 0;
+  if reverse {
+    let (pos, marks) = words.rfind(matched)?;
+    Some(pos + 3 - marks.leading_zeros() as usize / 8)
+  } else {
+    let (pos, marks) = words.find(matched)?;
+    Some(pos + marks.trailing_zeros() as usize / 8)
   }
 }
 

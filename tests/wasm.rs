@@ -840,6 +840,70 @@ fn unicode_tables_are_linked_only_for_reachable_dynamic_text_conversions() {
 }
 
 #[test]
+fn byte_extrema_and_copies_stay_inside_unaligned_host_slices() {
+  let source = concat!(
+    include_str!("fixtures/ordering.goo"),
+    "\npub fn part(data: bytes, start: i32, end: i32) -> bytes { data[start..end] }\n"
+  );
+  let code = binary(source);
+  let script = r#"
+    const assert = require("node:assert/strict");
+    const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"));
+    const api = new WebAssembly.Instance(mod).exports;
+    const word = p => new DataView(api.memory.buffer).getUint32(p, true);
+    const put = (p, n) => new DataView(api.memory.buffer).setUint32(p, n, true);
+    const pair = result => {
+      api.goo_collect();
+      const value = p => word(p) === 1 ? null : word(p + 4);
+      const bounds = [value(word(result)), value(word(result + 4))];
+      api.goo_release(result);
+      return bounds;
+    };
+    const n = 4 * 1024 * 1024;
+    const view = api.goo_alloc(16);
+    const owner = api.goo_alloc(4 + n);
+    put(owner, n);
+    const raw = new Uint8Array(api.memory.buffer, owner + 4, n);
+    raw.fill(30);
+    raw[0] = 0;
+    raw[n - 1] = 255;
+    raw[8192] = 7;
+    raw[n - 2] = 223;
+    put(view, n - 2);
+    put(view + 4, owner);
+    put(view + 8, 1);
+    put(view + 12, 1);
+    const before = api.memory.buffer.byteLength;
+    assert.deepEqual(pair(api.view_bounds(view)), [7, 223]);
+    assert.deepEqual(pair(api.byte_bounds(owner)), [0, 255]);
+    put(view, 0);
+    assert.deepEqual(pair(api.view_bounds(view)), [null, null]);
+    assert.ok(api.memory.buffer.byteLength - before <= 4 * 65536);
+
+    // Exercise every starting and ending alignment, including zero length.
+    const tail = new Uint8Array(api.memory.buffer, owner + 4 + n - 32, 32);
+    for (let i = 0; i < 32; i++) tail[i] = i + 1;
+    for (let i = 0; i <= 32; i++) {
+      for (let j = i; j <= 32; j++) {
+        const saved = api.part(owner, n - 32 + i, n - 32 + j);
+        api.goo_collect();
+        assert.equal(word(saved), j - i);
+        const data = new Uint8Array(api.memory.buffer, saved + 4, (j - i + 3) & ~3);
+        for (let k = 0; k < data.length; k++) {
+          assert.equal(data[k], k < j - i ? i + k + 1 : 0);
+        }
+        api.goo_release(saved);
+      }
+    }
+    put(view, n);
+    assert.throws(() => api.view_bounds(view), WebAssembly.RuntimeError);
+  "#;
+  for runtime in ["bun", "node"] {
+    assert_eq!(host(code.clone(), runtime, script), "");
+  }
+}
+
+#[test]
 fn extrema_keep_only_the_winner_reachable_after_a_large_traversal() {
   let binary = binary(include_str!("fixtures/ordering.goo"));
   for engine in ["bun", "node"] {

@@ -125,6 +125,13 @@ fn emit_module(
       false,
     );
     f.block(&function.body, &mut Default::default());
+    // A public Goo declaration can shadow min or max in the module.
+    for path in ["builtins.min", "builtins.max"] {
+      let binding = format!("$python.{path}");
+      if f.names.contains_key(&binding) && !module.names.contains_key(&binding) {
+        module.import_python(path);
+      }
+    }
     module.link_complex_helpers(&f)?;
     module.link_decimal_digits(&f);
     module.link_text_escapes(&f);

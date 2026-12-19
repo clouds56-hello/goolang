@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn byte_extrema_use_builtins_only_in_their_lexical_file() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(root, "Goo.toml", "[package]\nname = 'measure'");
+  write(
+    root,
+    "src/limits.goo",
+    r#"
+    pub fn min(data: bytes) -> i32 { data.len() }
+    pub fn max(data: bytes) -> i32 { data.len() + 10 }
+    fn local(data: bytes) -> (i32, i32) { (data.min(), max(data)) }
+    "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    fn main() {
+      let data: bytes = b"az";
+      println(min(data), data.max(), limits::local(data));
+      {
+        use limits::min;
+        println(data.min(), max(data));
+      }
+    }
+    "#,
+  );
+  both(
+    root,
+    "src/main.goo",
+    "Option::Some(97) Option::Some(122) (2, 12)\n2 Option::Some(122)\n",
+  );
+}
+
+#[test]
 fn qualified_members_and_imports_work_in_their_lexical_file() {
   let temp = tempdir().unwrap();
   let root = temp.path();

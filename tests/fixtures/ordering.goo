@@ -43,3 +43,15 @@ pub fn suffix(text: str, count: i32) -> [str] {
 pub fn backwards(n: i32) -> [str] {
   ("Aé海🌙" * n).reversed()
 }
+
+pub fn byte_bounds(data: bytes) -> (Option<i32>, Option<i32>) {
+  (min(data), data.max())
+}
+
+pub fn array_bounds(data: bytearray) -> (Option<i32>, Option<i32>) {
+  (data.min(), max(data))
+}
+
+pub fn view_bounds(data: memoryview) -> (Option<i32>, Option<i32>) {
+  (min(data), max(data))
+}

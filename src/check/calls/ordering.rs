@@ -51,6 +51,25 @@ impl Builder<'_, '_> {
     if by_key {
       arity(span, rest.len() + 1, 2)?;
     }
+    // Only an unprojected binary sequence has this exact contiguous
+    // layout. Key functions and traversal windows keep normal row order.
+    if !by_key
+      && let Input::Value(data) = &input
+      && matches!(data.ty, Ty::Bytes | Ty::ByteArray | Ty::MemoryView)
+    {
+      let operation = match (data.ty == Ty::MemoryView, compare == Binary::Lt) {
+        (false, true) => Sequence::ByteMin,
+        (false, false) => Sequence::ByteMax,
+        (true, true) => Sequence::ViewMin,
+        (true, false) => Sequence::ViewMax,
+      };
+      let len = self.op(Op::Length(data.reg));
+      let zero = self.op(Op::Int(0));
+      let seen = self.op(Op::Binary(Binary::Gt, len, zero));
+      return self.optional(seen, Ty::I32, |b| {
+        Ok(b.op(Op::Sequence(operation, vec![data.reg])))
+      });
+    }
     let rows = self.prepare_rows(input, first.span)?;
     if !by_key && let Some(seq) = rows.range() {
       return self.range_extreme(seq, &rows, compare);

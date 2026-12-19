@@ -604,6 +604,10 @@ opcodes!(Sequence {
   RangePosition,
   TextMap,
   ByteMap,
+  ByteMin,
+  ByteMax,
+  ViewMin,
+  ViewMax,
 });
 
 impl Sequence {

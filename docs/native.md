@@ -156,6 +156,30 @@ launch and output, with compilation and input preparation outside the
 timed interval. Throughput uses raw input bytes. Peak RSS comes from
 Bun's process resource usage and can include launcher overhead.
 
+## Measure per-record processing
+
+The [record benchmark](../scripts/benchmark_records.ts) times
+[streaming lines](standard_library.md#streaming-lines) and the
+[JSON Lines inspector](../examples/jsonl_stats.goo). It checks the
+record and character counts for text and the decoded byte totals for
+JSON. Short records emphasize per-item work. Long strings, Unicode and
+escapes exercise different paths through the parser.
+
+```sh
+cargo build --locked --release
+bun run scripts/benchmark_records.ts
+GOO_HOSTS=native,python,bun,node GOO_SELECT=LF,CRLF,long,unicode GOO_MIB=8 bun run scripts/benchmark_records.ts
+```
+
+The defaults are `GOO_HOSTS=native,python`, `GOO_MIB=1` and
+`GOO_ROUNDS=3`. `GOO_SELECT` accepts a comma-separated subset of `LF`,
+`CRLF`, `short`, `long`, `unicode` and `escaped`. Each input rounds up
+to a whole record. Choose the CPython interpreter with `GOO_PYTHON`.
+Use `GOO_BIN` and `GOO_COMPARE` to compare two compilers supporting
+both line readers. Results show artifact size and median elapsed time,
+including process launch and excluding builds and input preparation.
+On small inputs the cost of starting the host can dominate.
+
 ## Measure a numerical workload
 
 [Linear fitting](../workloads/linear_fit.goo) performs one million updates

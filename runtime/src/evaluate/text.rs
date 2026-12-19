@@ -5,7 +5,7 @@ mod input;
 mod search;
 mod translation;
 
-pub(super) use input::{classify, field_prefix, hex, parse_digits, parse_integer};
+pub(super) use input::{byte_extreme, classify, field_prefix, hex, parse_digits, parse_integer};
 pub(super) use translation::{byte_map, text_map};
 
 use super::{MAX_BYTES, bytes, goo_read_word as load, heap};

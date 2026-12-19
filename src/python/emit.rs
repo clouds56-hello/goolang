@@ -629,6 +629,16 @@ impl Builder {
         });
         self.asm.op(Call, 0);
       }
+      ByteMin | ByteMax | ViewMin | ViewMax => {
+        let select = if matches!(op, ByteMin | ViewMin) {
+          "$python.builtins.min"
+        } else {
+          "$python.builtins.max"
+        };
+        self.global(select, true);
+        self.load(source);
+        self.asm.op(Call, 1);
+      }
       Utf8Size => self.utf8_size(source),
       Range => {
         self.global("$range", true);

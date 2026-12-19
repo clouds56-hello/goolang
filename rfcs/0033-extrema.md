@@ -64,3 +64,10 @@ Run the guide and check empty inputs, first-winner ties, both signs of zero, inf
 ## Decision and evidence
 
 Use strict comparisons to keep the first winner. The [selector](../src/check/calls/ordering.rs) keeps the item and key live across loop iterations and builds a single optional result. A plain range compares its first and last elements, even with a negative step or a direct [reversal](0035-reversed.md). [Execution tests](../tests/conformance/ordering.rs) run the guide and compare selected positions against a Rust calculation over 150 input lists. [Checker tests](../tests/check.rs) cover invalid constant operations, arguments and callbacks. The [Wasm](../tests/wasm.rs) and [CPython](../tests/python.rs) host tests exercise empty and large inputs, collection of temporary rows and preservation of the selected payload.
+
+Plain byte buffers and memory views can select an octet in bulk.
+The compiler checks for empty input before reducing the visible bytes.
+A keyed selection keeps the normal callback loop. Tests in
+[ordering](../tests/conformance/ordering.rs) cover mutable snapshots,
+empty views and selector order. [The runtime](../runtime/src/evaluate/text/input.rs)
+scans bounded blocks even for a large host view.

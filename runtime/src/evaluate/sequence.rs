@@ -17,8 +17,31 @@ fn packed(len: u32, read: impl Fn(u32) -> u8) -> Vec<u32> {
   words
 }
 
+// Wasm permits unaligned word loads. Read complete words from the
+// selected interval and assemble the last bytes without overreading.
+#[cfg(target_arch = "wasm32")]
+fn copy_buffer(start: u32, len: u32) -> Vec<u32> {
+  let mut words = Vec::with_capacity(1 + (len as usize).div_ceil(4));
+  words.push(len);
+  let complete = len & !3;
+  for i in (0..complete).step_by(4) {
+    words.push(load(start + i));
+  }
+  if complete != len {
+    let mut tail = 0;
+    for i in complete..len {
+      tail |= u32::from(byte(start + i)) << (8 * (i - complete));
+    }
+    words.push(tail);
+  }
+  words
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+use heap::native::copy_buffer;
+
 fn buffer(start: u32, len: u32, update: Option<(u32, u8)>) -> u32 {
-  let mut words = packed(len, |i| byte(start + i));
+  let mut words = copy_buffer(start, len);
   if let Some((i, value)) = update {
     let shift = (i % 4) * 8;
     let element = &mut words[1 + (i / 4) as usize];
@@ -145,6 +168,14 @@ pub(super) fn evaluate(op: Sequence, a: u32, b: u32, c: u32, d: u32) -> Option<u
       // A boxed int uses the same layout as a byte string. Register
       // the pair and both fields together before collection can run.
       heap::buffer_tuple([&n.to_signed_bytes_le(), &d.to_signed_bytes_le()])
+    }
+    ByteMin | ByteMax | ViewMin | ViewMax => {
+      let source = if matches!(op, ViewMin | ViewMax) {
+        crate::TextSource::View
+      } else {
+        crate::TextSource::Bytes
+      };
+      return super::text::byte_extreme(a, source, matches!(op, ByteMin | ViewMin));
     }
     Utf8Size => len,
     Start => load(a + 4),

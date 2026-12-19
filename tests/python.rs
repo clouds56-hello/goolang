@@ -186,6 +186,35 @@ spec.loader.exec_module(m)
 }
 
 #[test]
+fn byte_extrema_match_python_across_buffer_boundaries() {
+  check_import(
+    include_str!("fixtures/ordering.goo"),
+    r#"
+import random
+rng = random.Random(161)
+m.min = m.max = lambda value: 9000
+for n in [*range(64), 255, 8191, 8192, 8193, 16384, 65537, 131077]:
+  data = rng.randbytes(n)
+  for start in range(4):
+    window = data[start:len(data) - start]
+    expected = ((0, min(window)), (0, max(window))) if window else ((1,), (1,))
+    assert m.byte_bounds(window) == expected
+    assert m.array_bounds(bytearray(window)) == expected
+    view = memoryview(data)[start:len(data) - start]
+    assert m.view_bounds(view) == expected
+    assert m.view_bounds(view[::-1]) == expected
+    view.release()
+    try:
+      m.view_bounds(view)
+    except ValueError:
+      pass
+    else:
+      raise AssertionError("released view was read")
+"#,
+  );
+}
+
+#[test]
 fn json_documents_match_python_after_syntax_mutations() {
   check_import(
     r#"

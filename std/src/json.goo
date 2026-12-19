@@ -69,6 +69,7 @@ pub enum JsonError {
 const MAX_DEPTH: i32 = 64;
 const MAX_BYTES: i32 = 16 * 1024 * 1024;
 const MAX_DIGITS: i32 = 4300;
+const BULK_STRING: i32 = 96;
 const QUOTE: i32 = 34;
 const BACKSLASH: i32 = 92;
 type Parsed<T> = Result<(T, i32), JsonError>;
@@ -299,6 +300,19 @@ fn plain_end(data: bytes, start: i32) -> i32 {
 
 fn parse_string(data: bytes, start: i32) -> Parsed<str> {
   if peek(data, start) != QUOTE { return Result::Err(JsonError::InvalidSyntax(start)); }
+  // Search once for the first possible closing quote. For a long run
+  // without escapes, reject control bytes in bulk before decoding it.
+  // After an escape we resume the single-pass parser so that searches
+  // never keep revisiting the same suffix.
+  if data.len() - start > BULK_STRING && peek(data, start + 1) != BACKSLASH {
+    let end = data.find(QUOTE, start + 1);
+    if end - start > BULK_STRING && data.find(BACKSLASH, start + 1, end) < 0 {
+      let raw = data[start + 1..end];
+      if raw.min().unwrap_or(0) >= 32 {
+        return Result::Ok((raw.decode(), end + 1));
+      }
+    }
+  }
   let first = plain_end(data, start + 1);
   if peek(data, first) == QUOTE {
     return Result::Ok((data[start + 1..first].decode(), first + 1));
@@ -466,6 +480,24 @@ fn escape_boundaries_keep_pairs_and_byte_offsets() {
   let partial = "\"海" + "\\n\\t" * 1024 + "\\ud800";
   assert(loads(partial) == Result::Err(JsonError::InvalidEscape(4100)));
   assert(loads("\"" + mixed) == Result::Err(JsonError::InvalidSyntax(8189)));
+}
+
+#[test]
+fn long_string_checks_preserve_offsets_and_escapes() {
+  for n in [95, 96, 97, 8191, 8192, 8193, 65535] {
+    let prefix = "海" + "a" * (n - 3);
+    let body = prefix + "🌊\x7f";
+    assert(loads("\"" + body + "\"") == Result::Ok(Value::String(body)));
+    let quoted = "\"" + prefix + "\\\"end\"";
+    assert(loads(quoted) == Result::Ok(Value::String(prefix + "\"end")));
+    let broken = "\"" + prefix + "\x1fmore\"";
+    assert(loads(broken) == Result::Err(JsonError::InvalidSyntax(n + 1)));
+    assert(loads("\"" + body) == Result::Err(JsonError::InvalidSyntax(n + 6)));
+  }
+  for ch in range(32) {
+    let bad_key = "{\"" + "b" * 160 + chr(ch) + "\": 1}";
+    assert(loads(bad_key) == Result::Err(JsonError::InvalidSyntax(162)));
+  }
 }
 
 #[test]

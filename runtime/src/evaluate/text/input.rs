@@ -101,6 +101,26 @@ impl Input {
   }
 }
 
+// The caller has already checked for an empty source. Stop at the
+// first block containing the most extreme possible octet.
+pub(in crate::evaluate) fn byte_extreme(ptr: u32, kind: TextSource, minimum: bool) -> Option<u32> {
+  let input = Input::host(ptr, kind)?;
+  if input.len == 0 {
+    return None;
+  }
+  let mut best = if minimum { u8::MAX } else { 0 };
+  input.blocks_while(|block| {
+    if minimum {
+      best = best.min(*block.iter().min()?);
+      Some(best != 0)
+    } else {
+      best = best.max(*block.iter().max()?);
+      Some(best != u8::MAX)
+    }
+  })?;
+  Some(u32::from(best))
+}
+
 // Precision counts scalars in the output. A host can supply a much
 // longer string, so stop at the selected boundary in the final block.
 pub(in crate::evaluate) fn field_prefix(ptr: u32, mut remaining: usize) -> Option<crate::Scalar> {
