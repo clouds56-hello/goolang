@@ -5,7 +5,7 @@ use super::*;
 use std::ops::Bound;
 
 impl Expansion<'_, '_> {
-  fn ident(&self, name: &mut Ident) {
+  pub(super) fn ident(&self, name: &mut Ident) {
     name.span.expansion = self.context;
   }
 
@@ -64,27 +64,37 @@ impl Expansion<'_, '_> {
           self.pattern(p);
         }
       }
-      P::Variant(path, _, fields) => {
+      P::Variant(path, variant, fields) => {
         self.path(path);
+        self.ident(variant);
         for p in fields {
           self.pattern(p);
         }
       }
       P::Struct { path, fields, .. } => {
         self.path(path);
-        for (_, p) in fields {
+        for (field, p) in fields {
+          self.ident(field);
           self.pattern(p);
         }
       }
       P::List(parts) | P::TupleRest(parts) => {
-        if let Some((name, _)) = parts.rest.as_mut().and_then(|rest| rest.binding.as_mut()) {
-          self.ident(name);
+        if let Some(rest) = &mut parts.rest {
+          rest.span.expansion = self.context;
+          if let Some((name, _)) = &mut rest.binding {
+            self.ident(name);
+          }
         }
         for p in parts.prefix.iter_mut().chain(&mut parts.suffix) {
           self.pattern(p);
         }
       }
-      P::Range(_) | P::Int(_) | P::Literal(_) | P::Bool(_) | P::Str(_) => (),
+      P::Range(range) => {
+        for bound in range.start.iter_mut().chain(&mut range.end) {
+          self.pattern(bound);
+        }
+      }
+      P::Int(_) | P::Literal(_) | P::Bool(_) | P::Str(_) => (),
     }
   }
 
@@ -192,10 +202,14 @@ impl Expansion<'_, '_> {
     use ExprKind as E;
     match expr {
       E::Var(name) => self.ident(name),
-      E::Variant(path, _) => self.path(path),
+      E::Variant(path, variant) => {
+        self.path(path);
+        self.ident(variant);
+      }
       E::Record(path, fields, base) => {
         self.path(path);
-        for (_, expr) in fields {
+        for (field, expr) in fields {
+          self.ident(field);
           self.expr(expr, depth)?;
         }
         if let Some(expr) = base {
@@ -204,6 +218,9 @@ impl Expansion<'_, '_> {
       }
       E::Interpolate(parts) => {
         for part in parts {
+          if let Some(spec) = &mut part.spec {
+            spec.span.expansion = self.context;
+          }
           self.expr(&mut part.value, depth)?;
         }
       }
@@ -237,9 +254,8 @@ impl Expansion<'_, '_> {
       }
       E::Block(body) => self.block(body, depth)?,
       E::Loop(head, body) => {
-        if let LoopHead::Label(label) = head {
-          self.ident(label);
-        }
+        let (LoopHead::Word(name) | LoopHead::Label(name)) = head;
+        self.ident(name);
         self.block(body, depth)?;
       }
       E::If(test, yes, no) => {
@@ -283,7 +299,8 @@ impl Expansion<'_, '_> {
         for arg in &mut call.positional {
           self.expr(arg, depth)?;
         }
-        for (_, arg) in &mut call.named {
+        for (label, arg) in &mut call.named {
+          self.ident(label);
           self.expr(arg, depth)?;
         }
       }
@@ -301,6 +318,7 @@ impl Expansion<'_, '_> {
         self.bounds(bounds, depth)?;
       }
       E::Range(bounds) => {
+        bounds.separator.expansion = self.context;
         self.expr(&mut bounds.start, depth)?;
         self.expr(&mut bounds.end, depth)?;
       }

@@ -52,6 +52,8 @@ pub struct Module {
   /// Local declarations grouped by their enclosing source block.
   pub block_imports: Vec<BlockImports>,
   pub(crate) scopes: crate::package::Scopes,
+  /// One call per expansion, indexed by the one-based context in a Span.
+  pub(crate) macro_sites: Vec<Ident>,
 }
 
 /// The bindings apply throughout `span`, including nested expressions.

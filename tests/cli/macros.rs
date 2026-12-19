@@ -168,6 +168,51 @@ fn diagnostics_keep_the_original_file_and_location() {
     "fn main() { let unavailable = 10; @macros::bad(); }",
   );
   fails(root, &["check", "."], "macros.goo:2:15");
+  fails(root, &["check", "."], "in expansion of `macros::bad`");
+}
+
+#[test]
+fn diagnostics_trace_nested_templates_back_to_the_written_attribute() {
+  let dir = package();
+  let root = dir.path();
+  write(
+    root,
+    "src/main.goo",
+    "use tools::wrap as log;\n#[log]\nfn main() {}",
+  );
+  for (body, message) in [
+    ("@missing()", "unknown macro `missing`"),
+    ("missing", "unknown name `missing`"),
+  ] {
+    write(
+      root,
+      "src/tools.goo",
+      &format!(
+        "macro read() {{ {body} }}\nmacro wrap($f: FunctionDecl) {{\n  @read();\n  $f.body\n}}"
+      ),
+    );
+    for action in ["check", "test"] {
+      let output = command(root, &[action, "."]);
+      let error = String::from_utf8_lossy(&output.stderr);
+      assert!(
+        !output.status.success() && error.contains(message),
+        "{error}"
+      );
+      let notes = error
+        .lines()
+        .filter(|line| line.contains("= note:"))
+        .collect::<Vec<_>>();
+      assert_eq!(notes.len(), 2, "{error}");
+      assert!(
+        notes[0].contains("in expansion of `read`") && notes[0].ends_with("tools.goo:3:4"),
+        "{error}"
+      );
+      assert!(
+        notes[1].contains("in expansion of `log`") && notes[1].ends_with("main.goo:2:3"),
+        "{error}"
+      );
+    }
+  }
 }
 
 #[test]

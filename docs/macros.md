@@ -135,7 +135,11 @@ A macro can use a private helper in its own module. The helper keeps
 its original meaning when the caller defines a local of the same name.
 Arguments retain the caller's imports and source positions. An unknown
 `$` variable is diagnosed in the template even when the macro is unused.
-Type errors are checked after expansion.
+Type errors are checked after expansion. If the error comes from a
+template, the compiler shows the offending line and lists the macro
+calls that led to it, from the innermost invocation back to your code.
+An error in an argument or the annotated body points to where you
+wrote it.
 
 The compiler limits a package to 4,096 macro applications, 32 active
 templates at once and 64 levels of expanded expressions. It also bounds

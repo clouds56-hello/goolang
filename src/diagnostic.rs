@@ -40,6 +40,7 @@ impl Span {
       message: message.into(),
       help: None,
       previous: None,
+      expansions: Vec::new(),
     }
   }
 }
@@ -55,12 +56,14 @@ pub struct Diagnostic {
   pub span: Span,
   pub message: String,
   pub help: Option<String>,
-  pub previous: Option<Span>,
+  pub previous: Option<Box<Span>>,
+  /// Macro names as written, from the innermost invocation to its caller.
+  pub expansions: Vec<Spanned<String>>,
 }
 
 impl Diagnostic {
   pub(crate) fn previous(mut self, span: Span) -> Self {
-    self.previous = Some(span);
+    self.previous = Some(Box::new(span));
     self
   }
 

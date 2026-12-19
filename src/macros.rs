@@ -9,11 +9,31 @@ mod walk;
 type Result<T> = std::result::Result<T, Diagnostic>;
 type Definitions = BTreeMap<String, (Span, MacroDefinition)>;
 const MAX_ACTIVE: usize = 32;
-const MAX_EXPANSIONS: u32 = 4096;
+const MAX_EXPANSIONS: usize = 4096;
 const MAX_COST: usize = 4 * 1024 * 1024;
 const EXPR_COST: usize = 16;
 
+impl Module {
+  // Template occurrences point at earlier contexts. A splice keeps
+  // the context of the original argument or annotated function body.
+  pub(crate) fn trace_macro(&self, mut error: Diagnostic) -> Diagnostic {
+    let mut context = error.span.expansion;
+    while context != 0 {
+      let Some(site) = self.macro_sites.get(context as usize - 1) else {
+        break;
+      };
+      error.expansions.push(site.clone());
+      context = site.span.expansion;
+    }
+    error
+  }
+}
+
 pub(crate) fn expand(module: &mut Module) -> Result<()> {
+  expand_items(module).map_err(|error| module.trace_macro(error))
+}
+
+fn expand_items(module: &mut Module) -> Result<()> {
   let mut definitions = Definitions::new();
   for item in module
     .items
@@ -41,7 +61,7 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
     scopes: &module.scopes,
     definitions: &definitions,
     active: vec![],
-    calls: 0,
+    sites: &mut module.macro_sites,
     depth: 0,
     remaining: MAX_COST,
   };
@@ -148,7 +168,7 @@ struct Engine<'a> {
   scopes: &'a Scopes,
   definitions: &'a Definitions,
   active: Vec<&'a str>,
-  calls: u32,
+  sites: &'a mut Vec<Ident>,
   depth: usize,
   remaining: usize,
 }
@@ -260,7 +280,8 @@ impl<'e, 'a> Expansion<'e, 'a> {
       args.push(Some(self.argument(expr)?));
     }
     args.resize_with(def.params.len(), || None);
-    for (label, expr) in call.named.drain(..) {
+    for (mut label, expr) in call.named.drain(..) {
+      self.ident(&mut label);
       let Some(slot) = def.params.iter().position(|p| p.value == label.value) else {
         return Err(
           label
@@ -296,17 +317,21 @@ impl<'e, 'a> Expansion<'e, 'a> {
     call: &mut MacroCall,
     declaration: Option<Declaration<'_>>,
   ) -> Result<Box<Expanded>> {
+    self.ident(&mut call.name);
     let span = call.name.span;
     let (key, def) = self.engine.lookup(&call.name, declaration.is_some())?;
     let args = self.arguments(call, def)?;
-    if self.engine.active.len() >= MAX_ACTIVE || self.engine.calls >= MAX_EXPANSIONS {
+    if self.engine.active.len() >= MAX_ACTIVE || self.engine.sites.len() >= MAX_EXPANSIONS {
       return Err(span.error("macro expansion limit exceeded"));
     }
     let size = Size::new(def.body.span);
     self.engine.charge(size.cost, span)?;
-    self.engine.calls += 1;
+    self
+      .engine
+      .sites
+      .push(span.at(std::mem::take(&mut call.name.value)));
     self.engine.active.push(key);
-    let context = self.engine.calls;
+    let context = self.engine.sites.len() as u32;
     let mut nested = Expansion::new(self.engine, context, args, declaration);
     nested.size = size;
     let mut body = def.body.clone();
@@ -349,6 +374,7 @@ impl<'e, 'a> Expansion<'e, 'a> {
   }
 
   fn expr(&mut self, expr: &mut Expr, depth: usize) -> Result<()> {
+    expr.span.expansion = self.context;
     self.engine.descend(expr.span)?;
     let output = match &mut expr.value {
       ExprKind::Capture(capture) => Some(self.capture(*capture, expr.span)?),
@@ -369,7 +395,6 @@ impl<'e, 'a> Expansion<'e, 'a> {
       )?;
       if self.context != 0 {
         self.engine.charge(EXPR_COST, expr.span)?;
-        expr.span.expansion = self.context;
       }
       self.children(&mut expr.value, depth + 1)?;
     }

@@ -269,6 +269,10 @@ pub(crate) fn overload_visibility(item: &Item, first: Span, public: bool) -> Res
 }
 
 pub fn resolve(module: &Module) -> Result<Environment<'_>> {
+  resolve_items(module).map_err(|e| module.trace_macro(e))
+}
+
+fn resolve_items(module: &Module) -> Result<Environment<'_>> {
   module.scopes.check_imports(module)?;
   let mut types = builtin_types();
   if module.scopes.python_imports.is_some() {

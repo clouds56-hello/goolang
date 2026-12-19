@@ -146,6 +146,39 @@ fn limits_apply_to_expanded_syntax_and_repeated_arguments() {
 }
 
 #[test]
+fn diagnostics_follow_the_origin_of_spliced_expressions() {
+  for (source, sites) in [
+    ("macro id($x) { $x } fn f() { @id(missing); }", vec![]),
+    (
+      "macro wrap($f: FunctionDecl) { $f.body } #[wrap] fn f() { missing; }",
+      vec![],
+    ),
+    (
+      "macro id($x) { $x } macro bad() { missing } fn f() { @id(@bad()); }",
+      vec!["bad"],
+    ),
+    (
+      "macro fail() { missing } const N: i32 = @fail();",
+      vec!["fail"],
+    ),
+    ("macro bad() { @bad() } fn f() { @bad(); }", vec!["bad"]),
+    (
+      "macro bad() { @id(typo: 1) } macro id($x) { $x } fn f() { @bad(); }",
+      vec!["bad"],
+    ),
+  ] {
+    let package = Package::single(source);
+    let error = package.check().unwrap_err();
+    let names = error
+      .expansions
+      .iter()
+      .map(|site| site.value.as_str())
+      .collect::<Vec<_>>();
+    assert_eq!(names, sites, "{}", package.render(&error));
+  }
+}
+
+#[test]
 fn nested_statement_blocks_share_the_expansion_depth_limit() {
   let mut source = "fn main() { @step_0(); }".to_owned();
   let open = "while false { ".repeat(55);

@@ -69,13 +69,13 @@ impl Package {
       sig.public = sig.test && sig.name.value.contains(filter);
     }
     Ok(TestSuite {
-      program: lower(&env)?,
+      program: lower(&env).map_err(|e| module.trace_macro(e))?,
     })
   }
 }
 
 pub fn check(module: &Module) -> Result<Program> {
-  lower(&resolve(module)?)
+  lower(&resolve(module)?).map_err(|e| module.trace_macro(e))
 }
 
 fn lower(env: &Environment<'_>) -> Result<Program> {

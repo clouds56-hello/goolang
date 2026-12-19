@@ -248,11 +248,20 @@ impl Package {
   pub fn render(&self, diagnostic: &Diagnostic) -> String {
     let source = self.source(diagnostic.span.file);
     let mut result = diagnostic.render(&source.path.to_string_lossy(), &source.text);
-    if let Some(span) = diagnostic.previous {
+    if let Some(span) = &diagnostic.previous {
       let source = self.source(span.file);
       let (line, column) = span.location(&source.text);
       result.push_str(&format!(
         "\n  = note: first declared at {}:{line}:{column}",
+        source.path.display()
+      ));
+    }
+    for site in &diagnostic.expansions {
+      let source = self.source(site.span.file);
+      let (line, column) = site.span.location(&source.text);
+      result.push_str(&format!(
+        "\n  = note: in expansion of `{}` at {}:{line}:{column}",
+        site.value,
         source.path.display()
       ));
     }
