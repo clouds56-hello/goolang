@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 const goo = process.env.GOO_BIN || join(root, "target/release/goo");
+const precision = process.env.GOO_PRECISION ?? "fp32";
 const dir = mkdtempSync(join(tmpdir(), "goo-training-"));
 const native = join(dir, "byte_lm");
 
@@ -26,6 +27,7 @@ function measure(steps: number, replay: boolean) {
     GOO_CUDA_GRAPH: replay ? "1" : "0",
     GOO_MODEL: "kernel",
     GOO_OPTIMIZER: "adamw",
+    GOO_PRECISION: precision,
     GOO_STEPS: String(steps),
     GOO_TIMING: "1",
     GOO_CORPUS: "",
@@ -54,7 +56,7 @@ try {
     for (const [mode, samples] of [["eager", eager], ["replay", replay]] as const) {
       samples.sort((a, b) => a.seconds - b.seconds);
       const { seconds, rate, before, after } = samples[2];
-      console.log(steps, mode, "median", seconds, "s,", rate, "tokens/s, loss", before, "->", after);
+      console.log(precision, steps, mode, "median", seconds, "s,", rate, "tokens/s, loss", before, "->", after);
       console.log("  samples (s)", samples.map(s => s.seconds).join(", "));
     }
   }

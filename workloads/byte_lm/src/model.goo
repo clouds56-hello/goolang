@@ -65,10 +65,27 @@ fn probe_loss(model: PyObject, inputs: PyObject, targets: PyObject) -> float {
   value
 }
 
-pub fn train_step(model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {
+fn training_loss(model: PyObject, inputs: PyObject, targets: PyObject, bf16: bool) -> PyObject {
+  if bf16 {
+    // Exit autocast before running backward or updating the FP32 weights.
+    let device = str(py::getattr(inputs.device, "type"));
+    with torch::autocast(device, dtype: torch::bfloat16) {
+      return loss_for(model, inputs, targets);
+    }
+  }
+  loss_for(model, inputs, targets)
+}
+
+pub fn train_adamw(
+  model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject, bf16: bool,
+) -> PyObject {
   optimizer.zero_grad(set_to_none: true);
-  let loss = loss_for(model, inputs, targets);
+  let loss = training_loss(model, inputs, targets, bf16);
   loss.backward();
   optimizer.step();
   loss.detach()
+}
+
+pub fn train_step(model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {
+  train_adamw(model, optimizer, inputs, targets, false)
 }

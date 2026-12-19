@@ -4,10 +4,10 @@ use python::time;
 use python::torch;
 use python::torch::cuda;
 use python::torch::optim;
-use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_step};
+use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_adamw};
 use corpus::{read_tokens, sequences, batch};
 use steps::run_steps;
-use updates::train_clipped;
+use updates::train_clipped_sgd;
 
 const BATCH_SIZE: i32 = 16;
 
@@ -39,6 +39,7 @@ fn main() {
 fn train(device: str, replay: bool) {
   let variant = choice("GOO_MODEL", ["default", "kernel"]);
   let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
+  let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
   let timed = choice("GOO_TIMING", ["0", "1"]) == "1";
   let requested = int(os::getenv("GOO_STEPS", "64"));
   if requested < 1 || requested > 2147483647 {
@@ -64,9 +65,9 @@ fn train(device: str, replay: bool) {
   run_steps(steps, replay, () => {
     let (inputs, targets) = batch(rows, BATCH_SIZE);
     if method == "clipped_sgd" {
-      train_clipped(model, optimizer, inputs, targets, 0.1)
+      train_clipped_sgd(model, optimizer, inputs, targets, 0.1, bf16)
     } else {
-      train_step(model, optimizer, inputs, targets)
+      train_adamw(model, optimizer, inputs, targets, bf16)
     }
   });
   if timed {

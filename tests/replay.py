@@ -24,7 +24,7 @@ corpus = "Three little birds sang together. 三只鸟\n" * 4
 torch.set_num_threads(1)
 
 
-def eager(variant, method, steps):
+def eager(variant, method, steps, bf16):
   torch.manual_seed(42)
   rows = torch.tensor(list(corpus.encode()), device="cuda").unfold(0, 17, 1)
   if variant == "kernel":
@@ -45,9 +45,9 @@ def eager(variant, method, steps):
   for step in range(1, steps + 1):
     x, y = batch()
     if method == "adamw":
-      loss = api.train_step(model, optimizer, x, y)
+      loss = api.train_adamw(model, optimizer, x, y, bf16)
     else:
-      loss = api.train_clipped(model, train_ops, x, y, 0.1)
+      loss = api.train_clipped_sgd(model, train_ops, x, y, 0.1, bf16)
     if step % 16 == 0:
       reports[step] = loss.item()
   with torch.no_grad():
@@ -56,13 +56,15 @@ def eager(variant, method, steps):
 
 
 def compare(variant, method, steps):
-  weights, rng, reports, before, after = eager(variant, method, steps)
+  precision = os.getenv("GOO_PRECISION", "fp32")
+  weights, rng, reports, before, after = eager(variant, method, steps, precision == "bf16")
   checkpoint = root / "bytecode.pt"
   env = {
     "GOO_DEVICE": "cuda:0" if steps == 17 else "cuda",
     "GOO_CUDA_GRAPH": "1",
     "GOO_MODEL": variant,
     "GOO_OPTIMIZER": method,
+    "GOO_PRECISION": precision,
     "GOO_STEPS": str(steps),
     "GOO_TIMING": "1",
     "GOO_CORPUS": str(root / "corpus.txt"),
@@ -102,6 +104,7 @@ def compare(variant, method, steps):
       api.main()
   assert calls == max(0, steps - 3), calls
   assert torch.cuda.current_stream() == stream and torch.is_grad_enabled()
+  assert not torch.is_autocast_enabled("cuda")
   assert torch.equal(torch.cuda.get_rng_state(), rng)
   verify(checkpoint, output.getvalue())
 
@@ -109,7 +112,7 @@ def compare(variant, method, steps):
   env["GOO_CHECKPOINT"] = str(checkpoint)
   result = subprocess.run([native], env={**os.environ, **env}, check=True, text=True, stdout=subprocess.PIPE)
   verify(checkpoint, result.stdout)
-  print(variant, method, steps, "steps,", calls, "replays, eager weights, losses and sampler matched")
+  print(variant, method, precision, steps, "steps,", calls, "replays, eager weights, losses and sampler matched")
 
 
 for case in [

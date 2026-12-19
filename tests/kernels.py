@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 import copy
 import importlib.util
+import os
 from pathlib import Path
 import statistics
 import sys
@@ -87,7 +88,7 @@ def check(ops, device):
   assert sys.getrefcount(x) == before
 
 
-def train(ops, api, device, *, kernels=False):
+def train(ops, api, device, *, kernels=False, bf16=False):
   torch.manual_seed(74)
   if kernels:
     model = api.create_kernel_model(device, ops)
@@ -100,14 +101,19 @@ def train(ops, api, device, *, kernels=False):
   losses = []
   for _ in range(5):
     control.zero_grad(set_to_none=True)
-    scores = reference(control, x)
-    torch.testing.assert_close(api.logits(model, x), scores)
-    expected = functional.cross_entropy(scores.transpose(1, 2), y)
+    with torch.autocast(x.device.type, dtype=torch.bfloat16, enabled=bf16):
+      scores = reference(control, x)
+      torch.testing.assert_close(api.logits(model, x), scores)
+      expected = functional.cross_entropy(scores.transpose(1, 2), y)
     expected.backward()
     with torch.no_grad():
       for p in control.parameters():
         p.copy_(p - 0.1 * p.grad.clamp(-1, 1))
-    actual = api.train_clipped(model, ops, x, y, 0.1)
+    if bf16:
+      actual = api.train_clipped_sgd(model, ops, x, y, 0.1, True)
+      assert not torch.is_autocast_enabled(x.device.type)
+    else:
+      actual = api.train_clipped(model, ops, x, y, 0.1)
     assert not actual.requires_grad
     torch.testing.assert_close(actual, expected)
     for name, p in model.named_parameters():
@@ -155,7 +161,7 @@ def benchmark_training(ops, api, device):
     "goo": lambda: api.train_step(model, optimizer, x, y),
     "torch_eager": step,
   }
-  measure(runs, device, "256 tokens, forward, backward and AdamW")
+  measure(runs, device, "256 tokens, FP32 forward, backward and AdamW")
   for fn in runs.values():
     assert torch.isfinite(fn())
 
@@ -198,23 +204,24 @@ def profile_launch(ops):
   print("one clipped_step launch, no tensor copies in the CUDA trace")
 
 
-def profile_training(ops, api):
+def profile_training(ops, api, bf16):
   from torch.profiler import profile, ProfilerActivity
 
   model = api.create_kernel_model("cuda", ops)
+  optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
   x = torch.randint(256, (16, 16), device="cuda")
   y = torch.randint(256, (16, 16), device="cuda")
-  api.loss_for(model, x, y).backward()
-  model.zero_grad(set_to_none=True)
+  api.train_adamw(model, optimizer, x, y, bf16)
   torch.cuda.synchronize()
   with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as trace:
-    api.loss_for(model, x, y).backward()
+    api.train_adamw(model, optimizer, x, y, bf16)
     torch.cuda.synchronize()
   launches = sorted(event.name for event in trace.events() if event.name.startswith("goo_"))
+  storage = "bf16" if bf16 else "f32"
   assert launches == [
-    "goo_kernel_squared_relu_f32",
+    f"goo_kernel_squared_relu_{storage}",
     "goo_sum_sum_squares_f32",
-    "goo_vjp_squared_relu_f32",
+    f"goo_vjp_squared_relu_{storage}",
     "goo_vjp_sum_squares_f32",
   ], launches
   print("transformer forward and backward used", launches)
@@ -225,15 +232,16 @@ if __name__ == "__main__":
   ops = load("train_ops", sys.argv[1])
   model = load("byte_lm", sys.argv[2])
   device = sys.argv[3]
+  bf16 = os.getenv("GOO_PRECISION") == "bf16"
   stream = torch.cuda.stream(torch.cuda.Stream()) if device == "cuda" else nullcontext()
   with stream:
     check(ops, device)
-    train(ops, model, device)
-    train(ops, model, device, kernels=True)
-    check_steps(model, device, ops)
+    train(ops, model, device, bf16=bf16)
+    train(ops, model, device, kernels=True, bf16=bf16)
+    check_steps(model, device, ops, bf16=bf16)
     if "--benchmark" in sys.argv:
       benchmark(ops, device)
       benchmark_training(ops, model, device)
     if device == "cuda" and "--profile" in sys.argv:
       profile_launch(ops)
-      profile_training(ops, model)
+      profile_training(ops, model, bf16)

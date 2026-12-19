@@ -52,7 +52,27 @@ def reference(model, x, *, ordered=False):
   return model["head"](state)
 
 
-def check_steps(api, device, kernels=None):
+def check_autocast_exit(api, model, optimizer, x, y):
+  device = x.device.type
+
+  def interrupt(layer, inputs):
+    assert torch.is_autocast_enabled(device)
+    raise LookupError("interrupted forward pass")
+
+  hook = model["head"].register_forward_pre_hook(interrupt)
+  try:
+    api.train_adamw(model, optimizer, x, y, True)
+  except LookupError as error:
+    assert str(error) == "interrupted forward pass"
+  else:
+    raise AssertionError("lost the Python exception")
+  finally:
+    hook.remove()
+  assert not torch.is_autocast_enabled(device)
+  assert all(parameter.grad is None for parameter in model.parameters())
+
+
+def check_steps(api, device, kernels=None, *, bf16=False):
   torch.manual_seed(23)
   data = list("Three little birds sang together. 三只鸟".encode())
   rows = api.sequences(data, device)
@@ -68,6 +88,8 @@ def check_steps(api, device, kernels=None):
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
   control = torch.optim.AdamW(baseline.parameters(), lr=0.003)
   assert all(param.device == rows.device for param in model.parameters())
+  if bf16:
+    check_autocast_exit(api, model, optimizer, x, y)
 
   changed = x.clone()
   changed[:, -1] = (changed[:, -1] + 1) % 256
@@ -80,22 +102,31 @@ def check_steps(api, device, kernels=None):
   losses = []
   for _ in range(3 if kernels is None else 5):
     control.zero_grad(set_to_none=True)
-    scores = reference(baseline, x, ordered=kernels is not None)
-    torch.testing.assert_close(api.logits(model, x), scores)
-    expected_loss = functional.cross_entropy(scores.transpose(1, 2), y)
+    with torch.autocast(rows.device.type, dtype=torch.bfloat16, enabled=bf16):
+      scores = reference(baseline, x, ordered=kernels is not None)
+      if bf16:
+        assert scores.dtype == torch.bfloat16
+      torch.testing.assert_close(api.logits(model, x), scores)
+      expected_loss = functional.cross_entropy(scores.transpose(1, 2), y)
     expected_loss.backward()
     control.step()
-    actual = api.train_step(model, optimizer, x, y)
-    assert actual.grad_fn is None
+    if bf16:
+      actual = api.train_adamw(model, optimizer, x, y, True)
+      assert not torch.is_autocast_enabled(rows.device.type)
+    else:
+      actual = api.train_step(model, optimizer, x, y)
+    assert actual.grad_fn is None and actual.dtype == torch.float32
     torch.testing.assert_close(actual, expected_loss)
     losses.append(actual.item())
     for name, parameter in model.named_parameters():
       other = baseline.get_parameter(name)
       assert parameter.grad is not None and torch.isfinite(parameter.grad).all()
+      assert parameter.dtype == parameter.grad.dtype == torch.float32
       torch.testing.assert_close(parameter.grad, other.grad)
       torch.testing.assert_close(parameter, other)
   assert losses[-1] < losses[0]
-  print(device, "matched logits, loss, gradients and weights for", len(losses), "AdamW steps", losses)
+  precision = "bf16" if bf16 else "fp32"
+  print(device, precision, "matched logits, loss, gradients and weights for", len(losses), "AdamW steps", losses)
   return model, x
 
 
@@ -105,6 +136,7 @@ def check_settings(api):
     "GOO_CUDA_GRAPH": "0",
     "GOO_MODEL": "default",
     "GOO_OPTIMIZER": "adamw",
+    "GOO_PRECISION": "fp32",
     "GOO_STEPS": "1",
     "GOO_TIMING": "0",
     "GOO_CORPUS": "",
@@ -115,6 +147,7 @@ def check_settings(api):
     ("GOO_CUDA_GRAPH", "on"),
     ("GOO_MODEL", "unknown"),
     ("GOO_OPTIMIZER", "unknown"),
+    ("GOO_PRECISION", "unknown"),
     ("GOO_TIMING", "yes"),
     ("GOO_STEPS", "0"),
     ("GOO_STEPS", "4294967297"),
@@ -136,7 +169,7 @@ def check(path, device="cpu", checkpoint=None, native_checkpoint=None, *, kernel
   torch.set_num_threads(1)
   if path.suffix == ".pyc" and kernels is None:
     check_settings(api)
-  model, x = check_steps(api, device, kernels)
+  model, x = check_steps(api, device, kernels, bf16=os.getenv("GOO_PRECISION") == "bf16")
   if checkpoint is not None:
     state = torch.load(checkpoint, map_location=device, weights_only=True)
     model.load_state_dict(state, strict=True)

@@ -39,6 +39,7 @@ estimate of generalization.
 | `GOO_DEVICE` | `cpu` | PyTorch device, for example `cuda` or `cuda:0` |
 | `GOO_MODEL` | `default` | GELU and LayerNorm, or `kernel` for squared ReLU and RMSNorm using Goo kernels |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
+| `GOO_PRECISION` | `fp32` | Full precision or `bf16` for mixed-precision training |
 | `GOO_STEPS` | `64` | Number of optimizer updates, from 1 to 2,147,483,647 |
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
@@ -84,6 +85,38 @@ loss from 5.8012 to 1.0227 on CPU and from 5.8315 to 0.9756 on CUDA.
 The CPU and CUDA samplers draw different batches. On each device the
 native executable and CPython bytecode produced identical values for all
 17 checkpoint tensors.
+
+## Train in mixed precision
+
+Set `GOO_PRECISION=bf16` on a host with PyTorch bfloat16 support.
+This works with either model, either optimizer and optional CUDA
+replay. Start with the default model on CPU or reuse the GPU extension
+from the preceding section.
+
+```sh
+OMP_NUM_THREADS=1 GOO_PRECISION=bf16 goo run workloads/byte_lm -t python
+GOO_DEVICE=cuda GOO_MODEL=kernel GOO_PRECISION=bf16 GOO_CUDA_GRAPH=1 goo run workloads/byte_lm -t native
+```
+
+The [forward pass and loss](src/model.goo) use a Goo
+[context block](../../docs/python.md#use-a-python-context-manager)
+around [PyTorch autocast](https://docs.pytorch.org/docs/2.15/amp.html).
+Backward and the optimizer run after the block exits. Parameters,
+their gradients, checkpoints and fixed-batch probes stay in FP32.
+In a local CUDA trace the two squared ReLU kernels used bfloat16
+storage. Both kernels for the sum of squares used FP32 storage.
+
+With 64 AdamW updates the `kernel` model reached 1.0220 fixed-batch
+loss on CPU and 0.9755 on CUDA. Native and bytecode runs produced
+identical FP32 weights on each device. On the test CPU, setting
+`OMP_NUM_THREADS=1` before startup avoided substantial overhead even
+with `torch::set_num_threads(1)` in the program. Choose the precision
+by measuring the workload on your hardware.
+
+The compiled module keeps `train_step` and `train_clipped` as FP32
+entry points. Call `train_adamw(model, optimizer, inputs, targets, True)`
+or `train_clipped_sgd(model, kernels, inputs, targets, rate, True)`
+from Python for a mixed-precision step.
 
 ## Use a Goo optimizer kernel
 
@@ -139,18 +172,27 @@ CUDA extension once in a temporary directory, then launches five fresh
 processes per mode and step count, alternating which mode runs first.
 
 ```sh
-bun run scripts/benchmark_training.ts
+OMP_NUM_THREADS=1 bun run scripts/benchmark_training.ts
+OMP_NUM_THREADS=1 GOO_PRECISION=bf16 bun run scripts/benchmark_training.ts
 ```
 
 Local medians on an NVIDIA RTX 3080 Ti with the embedded corpus, the
 `kernel` model and AdamW compare two modes of the same Goo program.
-Both started at 5.8315 fixed-batch loss and reached the same reported
-loss at each step count.
+The starting fixed-batch loss was 5.8315. Timings vary with host load.
+BF16 was slower for this small model in these runs.
 
-| Updates | Direct execution | CUDA replay | Direct tokens/s | Replay tokens/s | Final loss |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 64 | 0.380 s | 0.200 s | 43,081 | 81,990 | 0.9756 |
-| 512 | 1.793 s | 0.416 s | 73,088 | 315,069 | 0.1656 |
+| Precision | Updates | Direct time (tokens/s) | Replay time (tokens/s) | Final loss, direct / replay |
+| --- | ---: | ---: | ---: | ---: |
+| FP32 | 64 | 0.516 s (31,727) | 0.235 s (69,676) | 0.9756 / 0.9756 |
+| FP32 | 512 | 2.597 s (50,472) | 0.450 s (291,438) | 0.1656 / 0.1656 |
+| BF16 | 64 | 0.855 s (19,159) | 0.483 s (33,894) | 0.9756 / 0.9755 |
+| BF16 | 512 | 3.510 s (37,348) | 0.671 s (195,426) | 0.1656 / 0.1653 |
+
+Changing `GOO_CUDA_GRAPH` also changes AdamW's `capturable` setting.
+The two settings can produce different updates. In a separate 64-step
+BF16 control, switching only `capturable` from false to true in direct
+execution reproduced the change in loss. The maximum absolute parameter
+difference from the replay checkpoint went from 0.0992 to zero.
 
 The [CUDA integration test](../../tests/replay.py) compares both hosts
 to direct execution with identical optimizer settings. It checks
@@ -161,6 +203,8 @@ current stream and gradient recording.
 ```sh
 cargo test --locked --test python cuda_graph_training -- --ignored --nocapture
 ```
+
+Set `GOO_PRECISION=bf16` to exercise replay with autocast enabled.
 
 ## Follow a batch
 
@@ -195,6 +239,16 @@ GOO_DEVICE=cuda cargo test --locked --test python byte_lm_training -- --ignored 
 Set `GOO_TEST_NATIVE=1` on Linux to repeat the same training run as a
 native executable. The test compares its loss report and every saved
 checkpoint tensor to the bytecode run on the selected device.
+
+For the mixed-precision comparison, set `GOO_PRECISION=bf16`. The tests
+also interrupt a forward pass and check that autocast exits and the
+original exception reaches Python. The CUDA profiler checks the
+actual storage formats used by all four differentiable launches.
+
+```sh
+OMP_NUM_THREADS=1 GOO_PRECISION=bf16 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_training -- --ignored --test-threads=1
+GOO_DEVICE=cuda GOO_PRECISION=bf16 GOO_PROFILE=1 cargo test --locked --test kernels tensor_kernels -- --ignored --nocapture
+```
 
 The reference uses ordinary PyTorch operations and matches the Goo
 [addition order](../../docs/kernels.md#sum-over-the-last-dimension)

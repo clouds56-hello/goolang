@@ -1,14 +1,14 @@
 use python::builtins as py;
 use python::PyObject;
-use model::loss_for;
+use model::training_loss;
 
 // Backpropagation finishes before the update. Only the new weights
 // are computed by our elementwise kernel, outside the gradient graph.
-pub fn train_clipped(
-  model: PyObject, kernels: PyObject, inputs: PyObject, targets: PyObject, rate: float,
+pub fn train_clipped_sgd(
+  model: PyObject, kernels: PyObject, inputs: PyObject, targets: PyObject, rate: float, bf16: bool,
 ) -> PyObject {
   model.zero_grad(set_to_none: true);
-  let loss = loss_for(model, inputs, targets);
+  let loss = training_loss(model, inputs, targets, bf16);
   loss.backward();
   let parameters = py::list(model.parameters());
   for i in range(i32(py::len(parameters))) {
@@ -17,4 +17,10 @@ pub fn train_clipped(
     weight.copy_(kernels.clipped_step(weight, p.grad, rate));
   }
   loss.detach()
+}
+
+pub fn train_clipped(
+  model: PyObject, kernels: PyObject, inputs: PyObject, targets: PyObject, rate: float,
+) -> PyObject {
+  train_clipped_sgd(model, kernels, inputs, targets, rate, false)
 }
