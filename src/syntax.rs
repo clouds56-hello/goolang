@@ -65,6 +65,8 @@ pub struct Implementation {
   pub target: Ident,
   pub slots: usize,
   pub receiver: bool,
+  /// Optional compiler-defined role of this receiver method.
+  pub protocol: Option<Ident>,
 }
 
 /// How a direct call supplies an omitted trailing parameter.

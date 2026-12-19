@@ -12,6 +12,8 @@ mod dependencies;
 mod layout;
 #[path = "cli/modules.rs"]
 mod modules;
+#[path = "cli/protocols.rs"]
+mod protocols;
 #[path = "cli/public_overloads.rs"]
 mod public_overloads;
 mod support;

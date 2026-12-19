@@ -149,7 +149,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0128](0128-unzip.md) | Collecting tuple columns | Implemented |
 | [0129](0129-flatten.md) | Flattening one level of iterables | Implemented |
 | [0130](0130-literal-exits.md) | Type evidence across exits in literals | Implemented |
-| [0131](0131-loop-sources.md) | User-defined loop sources | Implemented |
+| [0131](0131-loop-sources.md) | User-defined loop sources | Implemented, extended by [0151](0151-protocol-methods.md) |
 | [0132](0132-parameter-patterns.md) | Patterns in function parameters | Implemented, extended by [0138](0138-exhaustive-bindings.md) |
 | [0133](0133-lambda-results.md) | Declared lambda results | Implemented |
 | [0134](0134-contextual-callbacks.md) | Contextual callback parameters | Implemented, result inference extended by [0135](0135-callback-result-inference.md) |
@@ -168,5 +168,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0147](0147-kernel-sums.md) | Last-axis kernel sums | Implemented |
 | [0148](0148-python-contexts.md) | Python context managers | Implemented, extended by [0150](0150-core-context-managers.md) |
 | [0149](0149-python-member-names.md) | Python names that coincide with Goo keywords | Implemented |
-| [0150](0150-core-context-managers.md) | Context managers written in Goo | Implemented |
-| [0151](0151-protocol-methods.md) | Protocol methods | Proposed |
+| [0150](0150-core-context-managers.md) | Context managers written in Goo | Implemented, extended by [0151](0151-protocol-methods.md) |
+| [0151](0151-protocol-methods.md) | Protocol methods | Implemented |

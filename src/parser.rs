@@ -5,6 +5,7 @@ use crate::{Diagnostic, Span, Spanned};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 
+mod attributes;
 mod imports;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -580,21 +581,23 @@ impl<'s> Parser<'s> {
   }
 
   fn item(&mut self) -> Result<Item> {
-    let (test, kernel) = if self.eat("#") {
-      self.expect("[")?;
-      let kernel = if self.eat("kernel") {
-        Some(self.kernel_options()?)
-      } else {
-        self.expect("test")?;
-        None
-      };
-      self.expect("]")?;
-      (kernel.is_none(), kernel)
-    } else {
-      (false, None)
-    };
+    let attributes::Attributes {
+      test,
+      kernel,
+      protocol,
+    } = self.attributes()?;
     let public = self.eat("pub");
     let multi = self.eat("multi");
+    if let Some(role) = &protocol
+      && (self.implementation.is_none() || self.text() != "fn")
+    {
+      return Err(
+        role
+          .span
+          .error("`#[protocol]` requires a receiver method")
+          .help("Put the attribute on a method taking `self` in an `impl` block."),
+      );
+    }
     if self.implementation.is_some() {
       if kernel.is_some() {
         return Err(
@@ -637,6 +640,7 @@ impl<'s> Parser<'s> {
           target: owner.clone(),
           slots: params.len(),
           receiver: false,
+          protocol,
         })
       } else {
         None

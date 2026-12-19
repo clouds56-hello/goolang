@@ -29,6 +29,13 @@ impl<'a> Callbacks<'a> {
           continue;
         };
         let key = sig.name.value.as_str();
+        if let Some(role) = sig.protocol {
+          names
+            .members
+            .entry(&role.value)
+            .or_default()
+            .insert(&callback.value);
+        }
         let set = if env.by_name.contains_key(key) {
           names.functions.entry(key).or_default()
         } else {

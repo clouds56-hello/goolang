@@ -860,6 +860,8 @@ Constants require a type and a scalar initializer. They can use literals, other 
 
 Use `with` when two calls must surround a block, even if the block
 returns early. A Goo manager provides `enter(self)` and `exit(self)`.
+Use [protocol attributes](#protocol-methods) to give the methods
+domain names such as `open` and `close`.
 The optional `as` binding receives the result of `enter`.
 
 ```rust
@@ -1464,13 +1466,14 @@ impl Reading {
     Self { value: self.value + by, ..self }
   }
 
+  #[protocol(str)]
   fn label(self) -> str { f"{self.sensor} {self.value}" }
 }
 
 fn main() {
   let first = Reading { sensor: "room", value: 18 };
   let adjusted = first.offset(by: 2);
-  println(first.label(), adjusted.label());
+  println(first.label(), str(adjusted));
   println(first.offset().label());
 }
 ```
@@ -1478,6 +1481,28 @@ fn main() {
 Both readings remain available. A method receives a value just like any other function. The receiver expression runs once, then the written arguments run from left to right, then any defaults run in parameter order. A default can refer to `self`.
 
 `first.offset(by: 2)`, `offset(first, by: 2)` and `Reading::offset(first, by: 2)` all pass the same arguments. To pass a method to `map`, write `readings.map(Reading::label)`. Use `value.map::<str>(f)` to supply a generic method’s own type arguments. The receiver supplies the type parameters of the `impl`. See the [invoice line](../examples/invoice/packages/model/src/line.goo) for a public method and [RFC 0057](../rfcs/0057-receiver-methods.md) for a method on an enum.
+
+### Protocol methods
+
+The `#[protocol(str)]` attribute above makes `str(adjusted)` and
+`adjusted.str()` call `adjusted.label()`. Use the written name for a
+qualified call such as `Reading::label(adjusted)`.
+
+| Attribute | Use | Required result |
+| --- | --- | --- |
+| `#[protocol(enter)]` | Enter a [`with` block](#context-managers) | The value bound by `as` |
+| `#[protocol(exit)]` | Leave the block | `()` |
+| `#[protocol(iter)]` | Supply a loop or comprehension | A built-in iterable |
+| `#[protocol(len)]` | `len(x)` or `x.len()` | `i32` |
+| `#[protocol(str)]` | `str(x)` or `x.str()` | `str` |
+
+Choose one receiver method per role. The method may use the type
+parameters of the `impl`. Any parameters after `self` need defaults or
+`using`. The compiler checks the signature even when a program never
+calls the method. Regular method visibility and [call priority](#uniform-calls)
+apply. A method named `enter`, `exit` or `iter` already works without an
+attribute. A lexical function with that name can still adapt a type that
+has no such method. See the [batch example in RFC 0151](../rfcs/0151-protocol-methods.md).
 
 ### Saving a method
 

@@ -1,6 +1,6 @@
 # RFC 0151 · Protocol methods
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Receiver methods](0057-receiver-methods.md), [Uniform calls](0083-uniform-calls.md), [Loop sources](0131-loop-sources.md), [Context managers](0150-core-context-managers.md)
 
@@ -115,3 +115,9 @@ and scope rules.
 The design discussion selected `#[protocol(enter)]` with an ordinary
 method name, reserving `@` and `$` for macros. Keeping the existing call
 resolver lets library authors opt in without changing callers.
+
+The [resolver](../src/resolve/protocols.rs) checks declarations and
+records the receiver aliases. The [conformance suite](../tests/conformance/protocols.rs)
+runs this guide and exercises generic receivers, bound methods, lexical
+precedence and callbacks in defaults. The [CLI suite](../tests/cli/protocols.rs)
+checks diagnostics, dependencies and private methods.

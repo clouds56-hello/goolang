@@ -4,6 +4,7 @@
 mod constants;
 mod order;
 mod parameters;
+mod protocols;
 mod templates;
 
 pub(crate) use parameters::{Parameters, refutable};
@@ -31,6 +32,7 @@ pub struct Signature<'a> {
   pub public: bool,
   pub test: bool,
   pub kernel: Option<KernelOptions>,
+  pub(crate) protocol: Option<&'a Ident>,
   pub generics: &'a [Ident],
   pub params: Vec<Ty>,
   /// One pattern per positional input, in declaration order.
@@ -119,6 +121,7 @@ pub struct Environment<'a> {
   pub functions: Vec<Signature<'a>>,
   pub by_name: BTreeMap<String, Vec<usize>>,
   associated: BTreeMap<String, BTreeMap<String, Associated>>,
+  protocols: BTreeMap<&'a str, BTreeMap<&'a str, &'a str>>,
   method_names: BTreeSet<&'a str>,
   callable_fields: BTreeSet<&'a str>,
   pub entry: Option<usize>,
@@ -359,6 +362,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
     functions: vec![],
     by_name: BTreeMap::new(),
     associated: BTreeMap::new(),
+    protocols: BTreeMap::new(),
     method_names: BTreeSet::new(),
     callable_fields: BTreeSet::new(),
     entry: None,
@@ -469,6 +473,9 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
             public: root && exported,
             test: root && *test,
             kernel: *kernel,
+            protocol: implementation
+              .as_ref()
+              .and_then(|imp| imp.protocol.as_ref()),
             generics,
             params: params
               .iter()
@@ -480,6 +487,11 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
             result: env.ty(result, generics)?,
             body,
           };
+          if let Some(imp) = implementation
+            && let Some(role) = signature.protocol
+          {
+            protocols::check(role, imp, *multi, &signature)?;
+          }
           if kernel.is_some()
             && (!exported
               || !generics.is_empty()
@@ -590,6 +602,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
       env.functions.extend(signatures);
     }
   }
+  env.collect_protocols()?;
   env.constants = constants::evaluate(constants, &env)?;
   Ok(env)
 }
@@ -651,10 +664,16 @@ impl Environment<'_> {
     name: &Ident,
     access: MemberAccess,
   ) -> Result<Option<&[usize]>> {
+    let member = match access {
+      MemberAccess::Method => self
+        .protocol_method(owner, &name.value)
+        .unwrap_or(&name.value),
+      MemberAccess::Qualified => &name.value,
+    };
     let Some(group) = self
       .associated
       .get(owner)
-      .and_then(|methods| methods.get(&name.value))
+      .and_then(|methods| methods.get(member))
     else {
       return Ok(None);
     };
@@ -670,7 +689,7 @@ impl Environment<'_> {
       return Err(
         name
           .span
-          .error(format!("{role} `{}` is private", name.value))
+          .error(format!("{role} `{member}` is private"))
           .previous(group.declaration),
       );
     }
