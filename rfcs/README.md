@@ -179,3 +179,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0158](0158-process-inputs.md) | Process arguments and environment | Implemented |
 | [0159](0159-file-io.md) | Bounded file I/O | Implemented |
 | [0160](0160-json.md) | JSON values and documents | Proposed |
+| [0161](0161-streaming-lines.md) | Streaming text and JSON Lines | Proposed |
