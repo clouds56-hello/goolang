@@ -10,6 +10,8 @@ mod contexts;
 mod dependencies;
 #[path = "cli/files.rs"]
 mod files;
+#[path = "cli/json.rs"]
+mod json;
 #[path = "support/layout.rs"]
 mod layout;
 #[path = "cli/macros.rs"]

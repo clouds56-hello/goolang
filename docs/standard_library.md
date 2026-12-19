@@ -190,6 +190,52 @@ for invalid offsets or sizes, `InvalidUtf8` for malformed text and
 `NotFound`, `PermissionDenied`, `IsDirectory`, `NotDirectory`, `Unsupported`
 and `Other(code)`. See [RFC 0159](../rfcs/0159-file-io.md) for the contract.
 
+## JSON
+
+Import [`std::json`](../std/src/json.goo) to exchange configuration and
+dataset records with other tools. `loads(text)` parses one document and
+`dumps(value)` returns compact UTF-8 text. Both return `Result` values.
+`load(path)` reads a file and `dump(value, path)` writes one. Encoding
+finishes before the file is opened. The [file limits](#files) apply.
+
+```rust
+use std::json::{Value, loads, dumps};
+
+fn main() {
+  let source = "{\"steps\": 16, \"corpus\": null}";
+  let config = loads(source).unwrap_or(Value::Null);
+  let steps = config.get("steps").and_then(v => v.as_int());
+  println(steps, config.get("corpus"), config.get("missing"));
+  println(dumps(config).unwrap_or("invalid"));
+}
+```
+
+```text
+Option::Some(16) Option::Some(Value::Null) Option::None
+{"steps":16,"corpus":null}
+```
+
+The `Value` variants are `Null`, `Bool(bool)`, `Integer(int)`,
+`Float(float)`, `String(str)`, `Array([Value])` and
+`Object(dict<str, Value>)`. Use `get(key)` on objects and `at(index)` on
+arrays. The accessors `as_bool()`, `as_int()`, `as_float()` and `as_str()`
+return an option for the matching variant. Objects keep insertion order.
+Duplicate keys keep their last value at the original position.
+
+Match `JsonError::InvalidSyntax(i)`, `InvalidEscape(i)`, `InvalidNumber(i)`
+or `TrailingData(i)` for zero-based UTF-8 byte offsets. File errors are
+wrapped as `JsonError::Io(error)`. Up to 64 nested containers and 4,300
+integer digits are supported. `TooDeep` and `TooLarge` report limits.
+Decimals and exponents use binary64. `NonFinite` rejects overflow, NaN
+and infinity. Unpaired surrogate escapes and trailing commas are errors.
+See [RFC 0160](../rfcs/0160-json.md).
+
+To calculate a training budget, save a document such as
+`{"steps":1000,"batch_size":32,"context":2048,"replicas":8}` in
+`run.json` and run `goo run examples/training_plan.goo -- run.json`.
+The [example](../examples/training_plan.goo) checks field types and
+counts tokens across full batches, accumulation and replicas.
+
 ## Statistics
 
 [std::stats](../std/src/stats.goo) takes lists of `float` values and

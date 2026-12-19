@@ -32,6 +32,21 @@ fn host(bytes: Vec<u8>, runtime: &str, script: &str) -> String {
 }
 
 #[test]
+fn json_string_processing_is_import_free() {
+  let code = binary(
+    r#"
+    use std::json::{loads, dumps, JsonError};
+    pub fn compact(text: str) -> Result<str, JsonError> { dumps(loads(text)?) }
+  "#,
+  );
+  assert!(
+    !wasmparser::Parser::new(0)
+      .parse_all(&code)
+      .any(|part| { matches!(part.unwrap(), wasmparser::Payload::ImportSection(_)) })
+  );
+}
+
+#[test]
 fn process_imports_are_independent_and_input_buffers_survive_host_collection() {
   let source = r#"
     use std::env::{args, var};

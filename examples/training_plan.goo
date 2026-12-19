@@ -1,0 +1,62 @@
+use std::env::arg;
+use std::json::{Value, load, loads, dumps};
+
+// Full batches only. Accumulation and replicas default to one when omitted.
+fn positive(config: Value, key: str, fallback: Option<int>) -> Result<int, str> {
+  let number = match config.get(key) {
+    Option::Some(field) => field.as_int(),
+    Option::None => fallback,
+  };
+  let n = number.ok_or(key)?;
+  if n < 1n { return Result::Err(key); }
+  Result::Ok(n)
+}
+
+fn budget(config: Value) -> Result<Value, str> {
+  let steps = positive(config, "steps", Option::None)?;
+  let batch = positive(config, "batch_size", Option::None)?;
+  let context = positive(config, "context", Option::None)?;
+  let replicas = positive(config, "replicas", Option::Some(1n))?;
+  let accumulate = positive(config, "accumulate", Option::Some(1n))?;
+  let tokens = batch * context * replicas * accumulate;
+  Result::Ok(Value::Object({
+    "steps": Value::Integer(steps),
+    "tokens_per_step": Value::Integer(tokens),
+    "total_tokens": Value::Integer(steps * tokens),
+  }))
+}
+
+fn main() {
+  let source = match arg(0) {
+    Option::Some(path) => load(path),
+    Option::None => loads("{\"steps\":64,\"batch_size\":16,\"context\":16}"),
+  };
+  let config = match source {
+    Result::Ok(value) => value,
+    Result::Err(error) => { println(error); return; },
+  };
+  let plan = match budget(config) {
+    Result::Ok(value) => value,
+    Result::Err(key) => { println(f"Expected a positive integer for {key}"); return; },
+  };
+  match dumps(plan) {
+    Result::Ok(output) => println(output),
+    Result::Err(error) => println(error),
+  }
+}
+
+#[test]
+fn count_all_replicas_and_updates() {
+  let config = loads("{\"steps\":1000000,\"batch_size\":64,\"context\":2048,\"replicas\":8,\"accumulate\":4}");
+  let value = budget(config.unwrap_or(Value::Null)).unwrap_or(Value::Null);
+  assert(value.get("total_tokens") == Option::Some(Value::Integer(4194304000000n)));
+}
+
+#[test]
+fn reject_missing_fractional_and_nonpositive_inputs() {
+  assert(budget(Value::Null) == Result::Err("steps"));
+  let config = loads("{\"steps\":2,\"batch_size\":3.5,\"context\":32}");
+  assert(budget(config.unwrap_or(Value::Null)) == Result::Err("batch_size"));
+  let bad = loads("{\"steps\":2,\"batch_size\":16,\"context\":32,\"replicas\":0}");
+  assert(budget(bad.unwrap_or(Value::Null)) == Result::Err("replicas"));
+}

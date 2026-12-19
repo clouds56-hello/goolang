@@ -186,6 +186,45 @@ spec.loader.exec_module(m)
 }
 
 #[test]
+fn json_documents_match_python_after_syntax_mutations() {
+  check_import(
+    r#"
+    use std::json::{loads, dumps, JsonError};
+    pub fn normalize(text: str) -> Result<str, JsonError> {
+      dumps(loads(text)?)
+    }
+    "#,
+    r#"
+import json
+import random
+import sys
+sys.set_int_max_str_digits(640)
+large = "-" + "30219" * 860
+assert m.normalize(large) == (0, large)
+assert m.normalize(large + "0")[0] == 1
+rng = random.Random(160)
+alphabet = ' \r\t\n{}[]:,"/\\+-.e01atnullf春🌍'
+seeds = ['{"a":[-1.0e+2, null, true, "é"]}', r'"\ud83d\ude00\\end"', '0',
+  '[12, 1.2, {"x": 0}, false]', 'null', '{"": {}, "b": []}']
+for i in range(3000):
+  original = rng.choice(seeds)
+  begin = rng.randrange(len(original) + 1)
+  end = rng.randrange(begin, len(original) + 1)
+  extra = ''.join(rng.choice(alphabet) for _ in range(rng.randrange(4)))
+  doc = original[:begin] + extra + original[end:]
+  try:
+    value = json.loads(doc)
+    ref = json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    ref.encode('utf-8')
+  except ValueError:
+    assert m.normalize(doc)[0] == 1, doc
+  else:
+    assert m.normalize(doc) == (0, ref), (doc, m.normalize(doc), ref)
+"#,
+  );
+}
+
+#[test]
 fn files_close_on_failures_and_preserve_unrelated_python_exceptions() {
   check_import(
     r#"

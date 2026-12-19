@@ -1,7 +1,7 @@
 use super::*;
 use std::io::{Seek, SeekFrom, Write};
 
-fn file_hosts(source: &str, args: &[&str], setup: impl Fn(&Path), expected: &str) {
+pub(super) fn file_hosts(source: &str, args: &[&str], setup: impl Fn(&Path), expected: &str) {
   for (target, engine) in [
     ("wasm", "node"),
     ("wasm", "bun"),
