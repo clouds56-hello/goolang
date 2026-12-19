@@ -1,6 +1,6 @@
 // Measure the training loop and peak process memory on Linux. Each sample
 // starts a fresh process so allocator high-water marks are independent.
-import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -14,7 +14,8 @@ const file = join(dir, "corpus.txt");
 const context = 16;
 const batch = 16;
 const prefix = 256;
-const text = "Fine rain falls on the fields. The mist clears.\n".repeat(1500);
+const sentence = "Fine rain falls on the fields. The mist clears.";
+const text = (sentence + "\n").repeat(1500);
 
 function run(args: string[], env: Record<string, string> = {}) {
   const sample = Bun.spawnSync(args, {
@@ -26,7 +27,7 @@ function run(args: string[], env: Record<string, string> = {}) {
   return sample;
 }
 
-function measure(host: string, command: string[], bytes: number, steps: number) {
+function measure(host: string, command: string[], bytes: number, steps: number, format = "text") {
   const sample = run(command, {
     GOO_DEVICE: "cpu",
     GOO_CUDA_GRAPH: "0",
@@ -38,6 +39,8 @@ function measure(host: string, command: string[], bytes: number, steps: number) 
     GOO_STEPS: String(steps),
     GOO_TIMING: "1",
     GOO_CORPUS: file,
+    GOO_CORPUS_FORMAT: format,
+    GOO_TEXT_FIELD: "text",
     GOO_CHECKPOINT: "",
   });
   const output = sample.stdout.toString().trim();
@@ -48,7 +51,8 @@ function measure(host: string, command: string[], bytes: number, steps: number) 
     throw new Error("Expected a timing and peak RSS for the requested tokens\n" + output);
   }
   const mib = (sample.resourceUsage.maxRSS / 2 ** 20).toFixed(1);
-  console.log(host, bytes, "bytes,", steps, "steps,", timing[2], "tokens/s,", mib, "MiB peak RSS");
+  console.log(host, format, statSync(file).size, "file bytes,", bytes, "token bytes,",
+    steps, "steps,", timing[2], "tokens/s,", mib, "MiB peak RSS");
   return output.replace(timing[0], "");
 }
 
@@ -71,6 +75,22 @@ try {
     if (expected !== actual) throw new Error("Host training reports differ");
     if (early && expected !== baseline) throw new Error("Training prefix changed");
     if (!baseline) baseline = expected;
+  }
+
+  // Both JSON Lines runs visit every row. Grow metadata beyond the
+  // whole-file limit while holding the model's input bytes fixed.
+  const records = 128;
+  const bytes = records * (sentence.length + 1);
+  const steps = Math.ceil((bytes - context) / batch);
+  writeFileSync(file, text.slice(0, bytes));
+  const reference = measure("CPython", [python, "-P", pyc], bytes, steps);
+  for (const padding of [0, 131072]) {
+    const row = JSON.stringify({ text: sentence, metadata: "x".repeat(padding) }) + "\n";
+    writeFileSync(file, "");
+    for (let i = 0; i < records; i++) appendFileSync(file, row);
+    const py = measure("CPython", [python, "-P", pyc], bytes, steps, "jsonl");
+    const exe = measure("native ", [native], bytes, steps, "jsonl");
+    if (py !== reference || exe !== reference) throw new Error("JSON Lines changed training");
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });

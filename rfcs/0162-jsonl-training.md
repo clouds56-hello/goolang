@@ -1,6 +1,6 @@
 # RFC 0162 · Training from JSON Lines
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Streaming training](0155-streaming-training.md), [process inputs](0158-process-inputs.md), [JSON](0160-json.md), [streaming records](0161-streaming-lines.md)
 
@@ -116,4 +116,17 @@ resuming partway through a record are separate design choices.
 
 ## Decision and evidence
 
-Proposed to train from JSON Lines using the existing byte vocabulary.
+Implemented with one [document cursor](../workloads/byte_lm/src/documents.goo)
+for both samplers. A newline preserves the model vocabulary and makes
+the training bytes easy to reproduce independently. Both CPU hosts
+reported fixed probe loss going from 5.7504 to 5.2572 for the
+[guide shard](../workloads/byte_lm/train.jsonl) with PyTorch 2.15.0.
+
+The [whole-file reference](../tests/streaming.py) checks inputs, labels,
+token counts and checkpoint tensors, including a pass and a restart
+over more than 16 MiB of records. It also checks early termination,
+late errors and preservation of the previous checkpoint. The
+[streaming benchmark](../scripts/benchmark_streaming.ts) compares 383
+updates on equivalent text, compact records and padded records. See
+the [training guide](../workloads/byte_lm/README.md#train-from-json-lines)
+for observed process memory on both hosts.

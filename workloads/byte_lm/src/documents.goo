@@ -1,0 +1,53 @@
+use std::fs::LineState;
+use std::iter::Iter;
+use std::json::{JsonError, Value, read_lines};
+
+// Keep the next line number with the cursor so a second pass restarts at 1.
+struct Documents {
+  path: str,
+  field: str,
+  rows: Iter<LineState, Result<Value, JsonError>>,
+  line: int,
+}
+
+fn document(row: Result<Value, JsonError>, field: str) -> Result<bytes, str> {
+  let doc = row.map_err(error => str(error))?;
+  let text = doc.get(field).and_then(v => v.as_str())
+    .ok_or(f"expected a string field named {field}")?;
+  let normalized = text.replace("\r\n", "\n").replace("\r", "\n");
+  Result::Ok((normalized + "\n").encode())
+}
+
+impl Documents {
+  fn new(path: str, field: str) -> Self {
+    Self { path, field, rows: read_lines(path), line: 1n }
+  }
+
+  fn rewind(self) -> Self { Self::new(self.path, self.field) }
+
+  #[protocol(next)]
+  fn next(self) -> Option<(bytes, Self)> {
+    let (row, rows) = self.rows.next()?;
+    let data = match document(row, self.field) {
+      Result::Ok(data) => data,
+      Result::Err(reason) => {
+        println(f"GOO_CORPUS {self.path} line {self.line} {reason}");
+        assert(false);
+        return Option::None;
+      },
+    };
+    Option::Some((data, Self { rows, line: self.line + 1n, ..self }))
+  }
+}
+
+#[test]
+fn training_text_uses_only_the_selected_field() {
+  use std::json::loads;
+  let row = loads("{\"text\":\"foo\",\"body\":\"海\\r\\nx\\ry\\n\"}");
+  assert(document(row, "body") == Result::Ok("海\nx\ny\n\n".encode()));
+  assert(document(row, "text") == Result::Ok(b"foo\n"));
+  assert(document(loads("{\"text\":\"\"}"), "text") == Result::Ok(b"\n"));
+  assert(document(row, "absent").is_err());
+  assert(document(loads("{\"text\":null}"), "text").is_err());
+  assert(document(loads("[]"), "text").is_err());
+}

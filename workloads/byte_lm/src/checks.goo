@@ -3,7 +3,7 @@ use python::torch::optim;
 use python::io::StringIO;
 use model::{CONTEXT, create_model, logits, train_step};
 use corpus::{sequences, batch};
-use stream::Stream;
+use stream::{Reader, Stream};
 
 #[test]
 fn stream_rewinds_after_a_partial_batch() {
@@ -11,7 +11,7 @@ fn stream_rewinds_after_a_partial_batch() {
   let data = [b for b in text.encode()];
   let input = StringIO(text);
   with input as reader {
-    let mut cursor = Stream::new(reader, 1, 3);
+    let mut cursor = Stream::new(Reader::Text(reader), 1, 3);
     for _ in range(2) {
       for i in range(0, data.len() - CONTEXT, 3) {
         let (block, rest) = cursor.next_block();

@@ -1,12 +1,52 @@
 use python::PyObject;
 use model::CONTEXT;
+use documents::Documents;
 use std::iter::window_blocks;
 
-// Only the reader advances in place. Keep the unconsumed part of one read
-// and enough bytes to assemble the next full block across read boundaries.
+// Text uses a Python context manager. A JSON cursor closes each read
+// and retains at most one decoded record plus the offset of its next byte.
+enum Reader {
+  Text(PyObject),
+  Records(Documents, bytes, i32),
+}
+
+impl Reader {
+  fn records(source: Documents) -> Self { Self::Records(source, b"", 0) }
+
+  fn rewind(self) -> Self {
+    match self {
+      Self::Text(reader) => { reader.seek(0); self },
+      Self::Records(source, _, _) => Self::records(source.rewind()),
+    }
+  }
+
+  fn read(self, size: i32) -> (bytes, Self) {
+    match self {
+      Self::Text(reader) => (str(reader.read(size)).encode(), self),
+      Self::Records(source, data, index) => {
+        let (row, start, rest) = if index < data.len() {
+          (data, index, source)
+        } else {
+          let Option::Some((next, tail)) = source.next() else { return (b"", self); };
+          (next, 0, tail)
+        };
+        let end = min(row.len(), start + size);
+        let part = if start == 0 && end == row.len() { row } else { row[start..end] };
+        let after = if end == row.len() {
+          Self::records(rest)
+        } else {
+          Self::Records(rest, row, end)
+        };
+        (part, after)
+      },
+    }
+  }
+}
+
+// Keep enough overlap to form the next block across chunk boundaries.
 struct Stream {
-  reader: PyObject,
-  chars: i32,
+  reader: Reader,
+  chunk_size: i32,
   size: i32,
   blocks: [[i32]],
   index: i32,
@@ -15,35 +55,37 @@ struct Stream {
 }
 
 impl Stream {
-  fn new(reader: PyObject, chars: i32, size: i32) -> Self {
-    Self { reader, chars, size, blocks: [], index: 0, tail: [], started: false }
+  fn new(reader: Reader, chunk_size: i32, size: i32) -> Self {
+    Self { reader, chunk_size, size, blocks: [], index: 0, tail: [], started: false }
   }
 
   fn next_block(self) -> ([i32], Self) {
     if self.index < self.blocks.len() {
       return (self.blocks[self.index], Self { index: self.index + 1, ..self });
     }
+    let mut reader = self.reader;
     let mut tail = self.tail;
     let mut started = self.started;
     loop {
-      let chunk = str(self.reader.read(self.chars));
-      if chunk == "" {
+      let (chunk, after) = reader.read(self.chunk_size);
+      reader = after;
+      if chunk.len() == 0 {
         if tail.len() > CONTEXT {
-          return (tail, Self { blocks: [], index: 0, tail: [], started: true, ..self });
+          return (tail, Self { reader, blocks: [], index: 0, tail: [], started: true, ..self });
         }
         if !started {
           println(f"GOO_CORPUS needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
           assert(false);
         }
-        self.reader.seek(0);
+        reader = reader.rewind();
         tail = [];
         started = false;
         continue;
       }
-      let data = tail + [b for b in chunk.encode()];
+      let data = tail + [b for b in chunk];
       let (blocks, rest) = data.window_blocks(CONTEXT + 1, self.size);
       if blocks.len() > 0 {
-        return (blocks[0], Self { blocks, index: 1, tail: rest, started: true, ..self });
+        return (blocks[0], Self { reader, blocks, index: 1, tail: rest, started: true, ..self });
       }
       tail = rest;
     }

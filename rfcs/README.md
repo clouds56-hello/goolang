@@ -180,4 +180,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0159](0159-file-io.md) | Bounded file I/O | Implemented |
 | [0160](0160-json.md) | JSON values and documents | Implemented |
 | [0161](0161-streaming-lines.md) | Streaming text and JSON Lines | Implemented |
-| [0162](0162-jsonl-training.md) | Training from JSON Lines | Proposed |
+| [0162](0162-jsonl-training.md) | Training from JSON Lines | Implemented |

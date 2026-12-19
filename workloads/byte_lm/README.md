@@ -45,9 +45,11 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_STEPS` | `64` | Number of optimizer updates, from 1 to 2,147,483,647 |
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
-| `GOO_CORPUS` | Embedded lines | Path to a UTF-8 text file with at least 17 encoded bytes |
+| `GOO_CORPUS` | Embedded lines | Path to a UTF-8 file yielding at least 17 training bytes |
+| `GOO_CORPUS_FORMAT` | `text` | Use `jsonl` for one JSON object per line in `GOO_CORPUS` |
+| `GOO_TEXT_FIELD` | `text` | Required string member of each JSON object |
 | `GOO_SAMPLER` | `random` | Draw rows with replacement or use `stream` for consecutive rows |
-| `GOO_CHUNK_CHARS` | `4096` | Characters per read when streaming, from 1 to 65,536 |
+| `GOO_CHUNK_CHARS` | `4096` | Stream chunks of 1 to 65,536 text characters or extracted JSON Lines bytes |
 | `GOO_CHECKPOINT` | Empty | When supplied, write the final model weights to this file, replacing existing contents |
 
 The checkpoint contains a model
@@ -104,6 +106,45 @@ first read and initial probe and includes the remaining reads.
 | 4,112 bytes, full pass | 65,729 | 686.4 | 66,916 | 687.7 |
 | 65,551 bytes, full pass | 72,359 | 686.8 | 76,974 | 686.3 |
 | 128 MiB sparse file, first 256 updates | 70,859 | 687.1 | 71,494 | 688.0 |
+
+## Train from JSON Lines
+
+Try the [three-document shard](train.jsonl) from the repository root.
+Inspect the records first, then run the same three updates on either host.
+
+```sh
+goo run examples/jsonl_stats.goo -- workloads/byte_lm/train.jsonl
+GOO_CORPUS=workloads/byte_lm/train.jsonl GOO_CORPUS_FORMAT=jsonl GOO_SAMPLER=stream GOO_STEPS=3 goo run workloads/byte_lm -t python
+GOO_CORPUS=workloads/byte_lm/train.jsonl GOO_CORPUS_FORMAT=jsonl GOO_SAMPLER=stream GOO_STEPS=3 goo run workloads/byte_lm -t native
+```
+
+The inspector reports `valid=3 rejected=0 text_bytes=38`. The trainer
+uses only the `text` string from each object. For another key, such as
+`body`, set `GOO_TEXT_FIELD=body` when training. The inspector checks
+the default key. The [reader](src/documents.goo) converts CRLF and CR
+inside each string to LF and adds one LF per document, including empty
+strings and strings that already end with a newline.
+
+This gives the model 41 bytes and 25 overlapping windows per pass.
+Windows can span documents within a pass. The three updates use 16, 9
+and 16 windows. The last update starts a new pass.
+
+The random sampler loads every document into memory. Streaming uses
+[bounded file reads](../../docs/standard_library.md#streaming-lines)
+and packs one document at a time. A line may contain up to 16 MiB
+including metadata. `GOO_CHUNK_CHARS` limits how many encoded bytes
+enter the window builder at once. It leaves the line limit unchanged.
+On a malformed record the trainer reports the path, one-based line
+number and reason, then stops without replacing the checkpoint.
+Streaming validates only the records it consumes.
+
+The [streaming benchmark](../../scripts/benchmark_streaming.ts) also
+holds 6,144 training bytes constant while padding the metadata in 128
+records. Both CPU hosts matched the plain text loss reports for all 383
+updates. In one local run with CPython 3.14 and PyTorch 2.15.0, peak
+resident memory went from 687.0 to 687.3 MiB on CPython and stayed at
+687.7 MiB on native as the file grew from 9,344 to 16,786,560 bytes.
+These measurements include PyTorch and depend on the record size.
 
 ## Train with differentiable Goo kernels
 

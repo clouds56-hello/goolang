@@ -7,7 +7,8 @@ use python::torch::optim;
 use python::PyObject;
 use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_adamw};
 use corpus::{read_tokens, open_corpus, sequences, batch, split_labels};
-use stream::Stream;
+use documents::Documents;
+use stream::{Reader, Stream};
 use std::iter::unfold;
 use steps::{run_steps, report};
 use updates::train_clipped_sgd;
@@ -21,6 +22,17 @@ fn choice(name: str, choices: [str]) -> str {
     assert(false);
   }
   value
+}
+
+fn documents() -> Option<Documents> {
+  if choice("GOO_CORPUS_FORMAT", ["text", "jsonl"]) == "text" { return Option::None; }
+  let path = var("GOO_CORPUS").unwrap_or("");
+  let field = var("GOO_TEXT_FIELD").unwrap_or("text");
+  if path == "" || field == "" {
+    println("GOO_CORPUS_FORMAT=jsonl requires nonempty GOO_CORPUS and GOO_TEXT_FIELD.");
+    assert(false);
+  }
+  Option::Some(Documents::new(path, field))
 }
 
 fn main() {
@@ -55,6 +67,7 @@ fn train(device: str, replay: bool) {
     println("GOO_SAMPLER=stream requires GOO_CUDA_GRAPH=0.");
     assert(false);
   }
+  let source = documents();
   let model = if variant == "kernel" {
     create_kernel_model(device, importlib::import_module("train_ops"))
   } else {
@@ -78,7 +91,7 @@ fn train(device: str, replay: bool) {
       println("GOO_CHUNK_CHARS must be between 1 and 65536.");
       assert(false);
     }
-    with open_corpus() as reader {
+    let run = (reader: Reader) => {
       let (first, rest) = Stream::new(reader, i32(chars), BATCH_SIZE).next_block();
       let (probe, labels) = split_labels(sequences(first, device));
       measure(model, device, probe, labels, timed, () => {
@@ -94,9 +107,21 @@ fn train(device: str, replay: bool) {
         }
         tokens
       });
+    };
+    match source {
+      Option::Some(records) => run(Reader::records(records)),
+      Option::None => { with open_corpus() as reader { run(Reader::Text(reader)); } },
     }
   } else {
-    let rows = sequences(read_tokens(), device);
+    let tokens = match source {
+      Option::Some(records) => [b for data in records for b in data],
+      Option::None => read_tokens(),
+    };
+    if tokens.len() <= CONTEXT {
+      println(f"GOO_CORPUS needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
+      assert(false);
+    }
+    let rows = sequences(tokens, device);
     let (probe, labels) = batch(rows, BATCH_SIZE);
     measure(model, device, probe, labels, timed, () => {
       run_steps(steps, replay, () => {
