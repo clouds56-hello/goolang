@@ -161,13 +161,19 @@ import train_ops
 for module in [byte_lm, train_ops]:
   assert requires(module.__name__) == ["torch"]
   assert Path(module.__file__).is_relative_to(sys.prefix)
-model = byte_lm.create_transformer(options={"context": 5}, device="cpu")
+model = byte_lm.create_transformer(options={"context": 5})
 optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
-rows = byte_lm.token_windows(b"abcdefghi", device="cpu", context=5, vocab_size=256, format="u8")
+rows = byte_lm.token_windows(b"abcdefghi", context=5)
+assert torch.equal(rows, byte_lm.token_windows(b"abcdefghi", "u8", 256, 5, "cpu"))
 byte_lm.set_micro_batch_size(rows=3, model=model)
-loss = byte_lm.train_step(model, targets=rows[:, 1:], inputs=rows[:, :-1], optimizer=optimizer)
+loss = byte_lm.train_adamw(model, targets=rows[:, 1:], inputs=rows[:, :-1], optimizer=optimizer)
 assert loss.isfinite() and not loss.requires_grad
 assert all(s["step"].item() == 1 for s in optimizer.state.values())
+with open("valid.txt", "w", encoding="utf-8") as output:
+  output.write("hello from Goo")
+report = byte_lm.evaluate(model, "valid.txt")
+assert report["tokens"] == 13
+assert report == byte_lm.evaluate_batched(model, "valid.txt", batch_size=16)
 print(byte_lm.__file__)
 """, cwd=folder).strip()
     assert Path(path).suffix == (".pyc" if target == "python" else ".so")

@@ -1,6 +1,6 @@
 # RFC 0184 · Opt-in Goo defaults for Python calls
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Default values](0044-default-parameters.md), [declaration macros](0152-compile-time-macros.md), [Python keyword arguments](0183-python-keyword-arguments.md)
 
@@ -116,5 +116,18 @@ be proposed separately. Keep the initial feature explicit per function.
 
 ## Decision and evidence
 
-Proposed to let existing Python clients use optional arguments with
-the same evaluation rules as direct Goo calls.
+Implemented per-call defaults through the existing checked
+[initializer functions](../src/check/generated/defaults.rs).
+The [linker](../src/link.rs) keeps their dependencies reachable
+through the Python interface. Standalone code excludes initializers
+needed only by the Python wrapper. The bytecode and extension
+targets both use `Ellipsis` for omission and preserve `None` as data.
+
+The [guide and host checks](../tests/cli/python_defaults.rs)
+ran on CPython 3.12, 3.13 and 3.14, including mutable defaults,
+ordered effects, 300 chained parameters and nested failures.
+[Compiler tests](../tests/defaults.rs) cover invalid declarations,
+macro compatibility, scope, file order and Wasm import pruning.
+[Installed training clients](../tests/wheel_install.py) used the
+shorter model, token, optimizer and evaluation calls and resumed
+with matching weights on CPU.

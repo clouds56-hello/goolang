@@ -99,7 +99,7 @@ fn extension_binary(
 /// Copying the file through a writable descriptor in the driver can cause
 /// ETXTBSY if another thread forks before that descriptor closes.
 pub fn compile(program: &Program) -> Result<tempfile::TempPath, String> {
-  link(program, Mode::Normal)
+  link(&crate::link::full_arity(program), Mode::Normal)
 }
 
 pub fn compile_tests(suite: &crate::TestSuite) -> Result<tempfile::TempPath, String> {

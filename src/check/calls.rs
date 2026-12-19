@@ -462,6 +462,7 @@ impl Builder<'_, '_> {
       kernel: false,
       kernel_options: Default::default(),
       parameter_labels: vec![],
+      python_defaults: vec![],
       params: types,
       result,
       locals: b.next,

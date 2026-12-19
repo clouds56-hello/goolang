@@ -81,7 +81,7 @@ pub fn check(module: &Module) -> Result<Program> {
 fn lower(env: &Environment<'_>) -> Result<Program> {
   let mut functions = Vec::new();
   let mut generated = Generated::with_defaults(env)?;
-  for sig in &env.functions {
+  for (id, sig) in env.functions.iter().enumerate() {
     let mut b = Builder::new(env, &mut generated, sig.generics, Some(sig.result.clone()));
     b.bind_parameters(sig.patterns.iter().copied().zip(&sig.params))?;
     let value = match sig.binding {
@@ -102,6 +102,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       kernel: sig.kernel.is_some(),
       kernel_options: sig.kernel.unwrap_or_default(),
       params: sig.params.clone(),
+      python_defaults: b.generated.python_defaults(env, id),
       parameter_labels: if sig.public && sig.kernel.is_none() {
         (0..sig.params.len())
           .map(|i| sig.label(i).map(|name| name.value.clone()))

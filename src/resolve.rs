@@ -30,6 +30,7 @@ pub struct Signature<'a> {
   pub name: &'a Ident,
   /// A named host export in this build. Source access is checked at lookup.
   pub public: bool,
+  pub(crate) python_defaults: bool,
   pub test: bool,
   pub kernel: Option<KernelOptions>,
   pub(crate) binding: Option<&'a FunctionBinding>,
@@ -461,6 +462,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           implementation,
           binding,
           attributes: _,
+          python_defaults,
           test,
           kernel,
           multi,
@@ -490,6 +492,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           let signature = Signature {
             name: &item.name,
             public: root && exported,
+            python_defaults: *python_defaults,
             test: root && *test,
             kernel: *kernel,
             binding: binding.as_ref(),
@@ -507,6 +510,9 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             result: env.ty(result, generics)?,
             body,
           };
+          if *python_defaults {
+            signature.check_python_defaults()?;
+          }
           if let Some(FunctionBinding::Host(host)) = binding {
             let (params, result) = match host {
               Host::Argument => (vec![Ty::I32], Ty::option(Ty::Bytes)),

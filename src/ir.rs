@@ -13,7 +13,7 @@ use crate::{
 pub type Reg = u32;
 pub type Code = Vec<Inst>;
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Program {
   pub functions: Vec<Function>,
   pub entry: Option<usize>,
@@ -73,14 +73,14 @@ impl Program {
   }
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct PythonArg {
   pub reg: Reg,
   /// The native host needs the source type to construct a Python value.
   pub ty: Ty,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub enum PythonOp {
   Imported(String),
   Attribute(Reg, String),
@@ -106,7 +106,14 @@ pub enum PythonOp {
   Repr(Reg),
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PythonDefault {
+  /// Linked initializer and the earlier argument positions it takes.
+  pub function: usize,
+  pub inputs: Vec<usize>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Function {
   pub name: String,
   pub span: Span,
@@ -120,13 +127,16 @@ pub struct Function {
   /// Source labels on ordinary host exports. An unnamed pattern has no label.
   #[serde(skip_serializing_if = "Vec::is_empty")]
   pub parameter_labels: Vec<Option<String>>,
+  /// Per-call initializers for the final optional arguments of an export.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub python_defaults: Vec<PythonDefault>,
   pub result: Ty,
   /// Includes the implicit environment and parameters.
   pub locals: u32,
   pub body: Code,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub enum Inst {
   Set(Reg, Op),
   If(Reg, Code, Code),
@@ -171,7 +181,7 @@ pub(crate) enum Context<'code> {
   Goo(&'code [Inst]),
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub enum Op {
   Host(Host, Vec<Reg>),
   Python(Box<PythonOp>),

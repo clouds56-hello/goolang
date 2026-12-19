@@ -168,16 +168,41 @@ pub(super) fn generate(
     if f.kernel {
       kernels::dispatch(out, id, f);
     }
+    let params = crate::python::Parameters::new(f);
     writeln!(out, "  W *values = gc_enter({});", args.len()).unwrap();
     for (i, converter) in args.iter().enumerate() {
+      if i >= params.required {
+        writeln!(out, "  if (PyTuple_GET_ITEM(args, {i}) != Py_Ellipsis)").unwrap();
+        out.push_str("  ");
+      }
       writeln!(
         out,
         "  values[{i}] = {converter}(PyTuple_GET_ITEM(args, {i}));"
       )
       .unwrap();
     }
+    // Supplied arguments and earlier defaults stay in the same root
+    // frame during allocation, exception handling and Python reentry.
+    for (offset, default) in f.python_defaults.iter().enumerate() {
+      let i = params.required + offset;
+      let mut inputs = String::from("NULL");
+      if !default.inputs.is_empty() {
+        inputs = String::from("(const W[]){");
+        for slot in &default.inputs {
+          write!(inputs, "values[{slot}],").unwrap();
+        }
+        inputs.push('}');
+      }
+      writeln!(
+        out,
+        "  if (PyTuple_GET_ITEM(args, {i}) == Py_Ellipsis) {{
+    values[{i}] = f{}(0, {inputs});
+  }}",
+        default.function
+      )
+      .unwrap();
+    }
     writeln!(out, "  return {result}(f{id}(0, values));\n}}").unwrap();
-    let params = crate::python::Parameters::new(f);
     let named = params.names.len() > params.positional_only;
     if f.kernel {
       writeln!(
@@ -208,11 +233,16 @@ pub(super) fn generate(
         for (slot, label) in labels {
           writeln!(out, "    {{ {}, {slot} }},", escape(label.as_bytes())).unwrap();
         }
+        let omitted = if f.python_defaults.is_empty() {
+          String::new()
+        } else {
+          format!("PyTuple_GET_SIZE(args) < {} || ", args.len())
+        };
         writeln!(
           out,
           "  }};
-  if (kwargs && PyDict_GET_SIZE(kwargs)) return keyword_call(module, args, kwargs, call_{id}, {}, {}, {}, labels);",
-          escape(f.name.as_bytes()), args.len(), params.positional_only,
+  if ({omitted}(kwargs && PyDict_GET_SIZE(kwargs))) return keyword_call(module, args, kwargs, call_{id}, {}, {}, {}, {}, labels);",
+          escape(f.name.as_bytes()), args.len(), params.positional_only, params.required,
         ).unwrap();
       }
       (

@@ -124,8 +124,19 @@ suffers. The default still runs one forward per batch.
 A Python client can [use Goo parameter names](python.md#call-a-goo-function-by-name)
 with local builds and installed wheels. The [same tests](../tests/fixtures/python_keywords.py)
 check mixed positional and keyword calls, introspection and errors on
-both Python targets. Next, let a package opt into evaluating fresh
-Goo defaults when a Python caller omits arguments.
+both Python targets. A package can [offer per-call defaults](python.md#offer-defaults-to-python-callers)
+on selected exports. [Installed clients](../tests/wheel_install.py)
+build a model, prepare tokens, train and score a file with those
+defaults on both hosts.
+
+### 9. Control longer training runs
+
+Next, schedule the learning rate by optimizer update. Verify that a
+checkpoint resumed during warmup or decay uses the same next rate,
+weights and optimizer state as an uninterrupted run. Then compare
+generation from saved weights with independent PyTorch predictions.
+A Python project should be able to train, resume and sample from one
+model without copying the architecture into its own code.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

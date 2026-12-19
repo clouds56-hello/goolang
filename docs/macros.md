@@ -123,6 +123,11 @@ Declaration macros can wrap functions, including tests and kernels.
 The expanded code must follow the [kernel rules](kernels.md) if the
 function has `#[kernel]`. A trace that prints cannot run inside a kernel.
 
+The built-in [`#[python(defaults)]`](python.md#offer-defaults-to-python-callers)
+controls a function's Python entry point. A declaration macro on the
+same function wraps its body. If an existing macro call uses this
+exact spelling, qualify the macro or import it under an alias.
+
 ## Imports and diagnostics
 
 Write `use logging::trace;` for a declaration in `logging.goo`, or

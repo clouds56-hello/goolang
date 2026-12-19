@@ -593,11 +593,26 @@ impl<'s> Parser<'s> {
       test,
       kernel,
       protocol,
+      python_defaults,
       custom,
     } = self.attributes()?;
     self.macro_calls |= !custom.is_empty();
     let public = self.eat("pub");
     let multi = self.eat("multi");
+    if let Some(span) = python_defaults
+      && (!public
+        || self.text() != "fn"
+        || self.implementation.is_some()
+        || test
+        || kernel.is_some()
+        || multi)
+    {
+      return Err(
+        span
+          .error("`#[python(defaults)]` requires an ordinary public function")
+          .help("Use a package-level `pub fn` with expression defaults."),
+      );
+    }
     if let Some(attr) = custom.first()
       && self.text() != "fn"
     {
@@ -703,6 +718,7 @@ impl<'s> Parser<'s> {
       let (binding, body) = if self.eat("=") {
         let attributed = test
           || kernel.is_some()
+          || python_defaults.is_some()
           || !custom.is_empty()
           || implementation
             .as_ref()
@@ -762,6 +778,7 @@ impl<'s> Parser<'s> {
           implementation,
           binding,
           attributes: custom,
+          python_defaults: python_defaults.is_some(),
           test,
           kernel,
           multi,

@@ -5,6 +5,7 @@ pub(super) struct Attributes {
   pub(super) test: bool,
   pub(super) kernel: Option<KernelOptions>,
   pub(super) protocol: Option<Ident>,
+  pub(super) python_defaults: Option<Span>,
   pub(super) custom: Vec<MacroCall>,
 }
 
@@ -28,6 +29,25 @@ impl Parser<'_> {
               .span
               .error(format!("duplicate `#[{}]` attribute", name.value)),
           );
+        }
+        // Leave other uses of a declaration macro named python alone.
+        "python"
+          if self.tokens[self.pos..]
+            .iter()
+            .take(3)
+            .map(|t| t.value.text())
+            .eq(["(", "defaults", ")"]) =>
+        {
+          if let Some(first) = attrs.python_defaults {
+            return Err(
+              name
+                .span
+                .error("duplicate `#[python(defaults)]` attribute")
+                .previous(first),
+            );
+          }
+          self.pos += 3;
+          attrs.python_defaults = Some(name.span);
         }
         _ => {
           let call = if self.eat("(") {

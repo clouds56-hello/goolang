@@ -85,14 +85,17 @@ fn evaluate_stream(model: PyObject, stream: Stream) -> Result<PyObject, str> {
   Result::Err("evaluation did not complete")
 }
 
+#[python(defaults)]
 pub fn evaluate(
-  model: PyObject, path: str, format: str, field: str, chunk_size: i32,
+  model: PyObject, path: str, format: str = "text", field: str = "text", chunk_size: i32 = 4096,
 ) -> PyObject {
-  evaluate_batched(model, path, format, field, int(chunk_size), int(BATCH_SIZE))
+  evaluate_batched(model, path, format, field, int(chunk_size))
 }
 
+#[python(defaults)]
 pub fn evaluate_batched(
-  model: PyObject, path: str, format: str, field: str, chunk_size: int, batch_size: int,
+  model: PyObject, path: str, format: str = "text", field: str = "text",
+  chunk_size: int = 4096n, batch_size: int = int(BATCH_SIZE),
 ) -> PyObject {
   assert(batch_size >= 1 && batch_size <= MAX_BATCH_SIZE);
   if path == "" || chunk_size < 1 || chunk_size > 65536 ||

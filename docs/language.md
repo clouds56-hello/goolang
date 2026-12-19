@@ -1213,7 +1213,7 @@ Write `= expression` after a parameter's type to make it optional. Place all req
 
 The caller evaluates the arguments it supplies, then fills any gaps from left to right. Each missing value is computed anew. A default can read earlier parameters and names in the file that declared the function. The caller's local names are outside that scope. A `return` or `?` in a default finishes just that initializer, using the parameter type as its result type.
 
-Only direct calls can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Calls from a host also supply every parameter. Generic arguments can come from supplied values, the expected result or explicit type arguments. An omitted default supplies no type information. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044-default-parameters.md).
+A direct Goo call can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Host calls supply every parameter unless a Python export selects [per-call defaults](python.md#offer-defaults-to-python-callers). Generic arguments can come from supplied values, the expected result or explicit type arguments. An omitted default supplies no type information. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044-default-parameters.md).
 
 ### Contextual callbacks
 

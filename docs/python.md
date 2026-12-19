@@ -382,7 +382,7 @@ assert goo_numbers.gcd(54, 24) == 6
 
 Python uses `=` for keywords. Use the labels declared in Goo.
 `goo_numbers.gcd(54, a=24)` repeats `a` and raises `TypeError`.
-Supply each argument once, including parameters with a Goo default.
+Supply every argument once. An export can opt into [per-call defaults](#offer-defaults-to-python-callers).
 When changing a public parameter name, check Python clients as well
 as [named calls in Goo](language.md#named-arguments).
 
@@ -398,6 +398,52 @@ on both targets, choose ASCII names that are valid Python identifiers.
 [Callbacks](#pass-a-goo-callback-to-python) and
 [kernel inputs](kernels.md#call-a-kernel-from-python) stay positional.
 See [RFC 0183](../rfcs/0183-python-keyword-arguments.md).
+
+## Offer defaults to Python callers
+
+Use `#[python(defaults)]` on a public function when Python clients
+should be able to omit optional arguments. The compiler checks the
+default expressions in the declaration's scope. Bytecode modules and
+native extensions evaluate missing values on each call.
+
+```rust
+#[python(defaults)]
+pub fn limit(start: i32 = 0, end: i32 = start + 16) -> i32 {
+  end
+}
+```
+
+With this function in a module named `schedule`, both builds support
+the following calls.
+
+```python
+from inspect import signature
+import schedule
+
+assert schedule.limit() == 16
+assert schedule.limit(5) == 21
+assert schedule.limit(end=4) == 4
+assert str(signature(schedule.limit)) == "(start=Ellipsis, end=Ellipsis)"
+```
+
+`Ellipsis` marks a computed default. An explicit `...` in an optional
+slot also requests the default. `None` is a supplied value and fails
+the integer check in this example. For an API that must receive `...`
+as an ordinary optional `PyObject`, leave off the attribute and
+require that argument.
+
+Binding and the usual input conversions happen before any defaults.
+Initializers run in order, skip supplied slots and can read earlier
+values. An exception stops the call. A mutable initializer such as
+`data: bytearray = b"goo"` gives each omitted call its own array.
+Importing the module and inspecting its signature run no initializers.
+
+Choose a non-generic `pub fn` with a Goo body. Give every optional
+slot a name and an expression default. A pattern can take a whole
+argument name such as `pair @ (x, y)`. Methods, overloads, kernels,
+tests and `using` parameters cannot opt in. Callbacks still take every
+argument by position. See [RFC 0184](../rfcs/0184-python-default-arguments.md)
+and [the installed trainer](../workloads/byte_lm/README.md#run-from-a-python-environment).
 
 ## Install a compiled module
 

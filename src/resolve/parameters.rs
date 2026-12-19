@@ -126,6 +126,35 @@ impl<'a> ParameterNames<'a, '_> {
 }
 
 impl Signature<'_> {
+  pub(super) fn check_python_defaults(&self) -> Result<()> {
+    if !self.generics.is_empty() || self.defaults.is_empty() {
+      return Err(
+        self
+          .name
+          .span
+          .error("`#[python(defaults)]` needs a non-generic function with at least one default"),
+      );
+    }
+    for slot in self.required()..self.params.len() {
+      if let Some(ParameterDefault::Using(name)) = self.default_at(slot) {
+        return Err(
+          name
+            .span
+            .error("`#[python(defaults)]` cannot supply a `using` parameter"),
+        );
+      }
+      if self.label(slot).is_none() {
+        return Err(
+          self.patterns[slot]
+            .span
+            .error("a Python default needs a parameter name")
+            .help("Name the whole argument, for example `pair @ (x, y)`."),
+        );
+      }
+    }
+    Ok(())
+  }
+
   // Only a whole input has a label. Names projected from it are locals.
   pub(crate) fn label(&self, slot: usize) -> Option<&Ident> {
     match &self.patterns[slot].value {

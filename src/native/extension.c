@@ -34,7 +34,7 @@ static int compare_keyword(const void *key, const void *entry) {
 
 static PyObject *keyword_call(PyObject *module, PyObject *args, PyObject *kwargs,
     PyCFunction body, const char *name, Py_ssize_t count, Py_ssize_t prefix,
-    const Keyword *labels) {
+    Py_ssize_t required, const Keyword *labels) {
   Py_ssize_t given = PyTuple_GET_SIZE(args);
   if (given < prefix || given > count) {
     return PyErr_Format(PyExc_TypeError, "%s() needs between %zd and %zd positional arguments",
@@ -48,7 +48,7 @@ static PyObject *keyword_call(PyObject *module, PyObject *args, PyObject *kwargs
 
   PyObject *key, *value;
   Py_ssize_t pos = 0;
-  while (PyDict_Next(kwargs, &pos, &key, &value)) {
+  while (kwargs && PyDict_Next(kwargs, &pos, &key, &value)) {
     if (!PyUnicode_Check(key)) {
       Py_DECREF(ordered);
       PyErr_SetString(PyExc_TypeError, "keywords must be strings");
@@ -75,6 +75,10 @@ static PyObject *keyword_call(PyObject *module, PyObject *args, PyObject *kwargs
   }
   for (Py_ssize_t i = 0; i < count - prefix; i++) {
     if (!PyTuple_GET_ITEM(ordered, labels[i].slot)) {
+      if (labels[i].slot >= required) {
+        PyTuple_SET_ITEM(ordered, labels[i].slot, Py_NewRef(Py_Ellipsis));
+        continue;
+      }
       Py_DECREF(ordered);
       return PyErr_Format(PyExc_TypeError, "%s() missing required argument '%s'", name, labels[i].name);
     }

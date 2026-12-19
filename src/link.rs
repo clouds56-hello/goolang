@@ -2,7 +2,7 @@
 //! public interface. Semantic checking has already visited every item.
 
 use crate::{
-  ir::{Inst, Op, Program},
+  ir::{Function, Inst, Op, Program},
   resolve::Environment,
 };
 mod locals;
@@ -30,8 +30,11 @@ fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
   }
 }
 
-fn targets(code: &mut [Inst], visit: &mut impl FnMut(&mut usize)) {
-  walk(code, &mut |inst| match inst {
+fn targets(function: &mut Function, visit: &mut impl FnMut(&mut usize)) {
+  for default in &mut function.python_defaults {
+    visit(&mut default.function);
+  }
+  walk(&mut function.body, &mut |inst| match inst {
     Inst::Set(_, Op::Call(id, _) | Op::Closure(id, _)) => visit(id),
     Inst::Set(_, Op::Python(op)) => {
       if let crate::ir::PythonOp::Callback { adapter, .. } = &mut **op {
@@ -42,8 +45,7 @@ fn targets(code: &mut [Inst], visit: &mut impl FnMut(&mut usize)) {
   });
 }
 
-pub(crate) fn link(mut program: Program, env: &Environment<'_>) -> Program {
-  let declared = env.functions.len();
+fn reachable(program: &mut Program) -> (Vec<bool>, Vec<usize>) {
   // Traverse from the roots in signature order. A shared helper might
   // first have been requested while checking a dead declaration.
   let mut live = vec![false; program.functions.len()];
@@ -66,22 +68,21 @@ pub(crate) fn link(mut program: Program, env: &Environment<'_>) -> Program {
   let mut next = 0;
   while let Some(&id) = order.get(next) {
     next += 1;
-    targets(&mut program.functions[id].body, &mut |&mut callee| {
+    targets(&mut program.functions[id], &mut |&mut callee| {
       if !live[callee] {
         live[callee] = true;
         order.push(callee);
       }
     });
   }
+  (live, order)
+}
 
-  // Keep source declarations in signature order, followed by helpers
-  // in order of discovery. Only linked IDs belong in their debug names.
-  let mut ids = vec![0; live.len()];
+fn select(program: Program, order: Vec<usize>, declared: usize) -> (Program, Vec<usize>) {
+  let mut ids = vec![0; program.functions.len()];
   let mut functions = Vec::with_capacity(order.len());
-  let source = names::declarations(&mut program, env, &live);
   let mut slots: Vec<_> = program.functions.into_iter().map(Some).collect();
-  let generated = order.into_iter().filter(|&id| id >= declared);
-  for id in source.into_iter().chain(generated) {
+  for id in order {
     let mut function = slots[id].take().unwrap();
     ids[id] = functions.len();
     if id >= declared {
@@ -91,17 +92,48 @@ pub(crate) fn link(mut program: Program, env: &Environment<'_>) -> Program {
   }
   let mut references = vec![0usize; functions.len()];
   for function in &mut functions {
-    targets(&mut function.body, &mut |id| {
+    targets(function, &mut |id| {
       *id = ids[*id];
       references[*id] += 1;
     });
   }
-  let mut linked = Program {
+  let linked = Program {
     functions,
     python_imports: program.python_imports,
     entry: program.entry.map(|id| ids[id]),
     constants: program.constants,
   };
+  (linked, references)
+}
+
+/// A default used only by Python may require an otherwise unused host
+/// import. Keep it out of Wasm modules and standalone native programs.
+pub(crate) fn full_arity(program: &Program) -> std::borrow::Cow<'_, Program> {
+  use std::borrow::Cow;
+  if program
+    .functions
+    .iter()
+    .all(|f| f.python_defaults.is_empty())
+  {
+    return Cow::Borrowed(program);
+  }
+  let mut program = program.clone();
+  for f in &mut program.functions {
+    f.python_defaults.clear();
+  }
+  let (live, _) = reachable(&mut program);
+  let order = (0..live.len()).filter(|&i| live[i]).collect();
+  Cow::Owned(select(program, order, live.len()).0)
+}
+
+pub(crate) fn link(mut program: Program, env: &Environment<'_>) -> Program {
+  let declared = env.functions.len();
+  let (live, order) = reachable(&mut program);
+  // Keep source declarations in signature order, followed by helpers
+  // in order of discovery. Only linked IDs belong in their debug names.
+  let mut selected = names::declarations(&mut program, env, &live);
+  selected.extend(order.into_iter().filter(|&id| id >= declared));
+  let (mut linked, references) = select(program, selected, declared);
   rows::lower(&mut linked, &references);
   tail::lower(&mut linked);
   for func in &mut linked.functions {

@@ -1,0 +1,64 @@
+use python::PyObject;
+
+#[python(defaults)]
+pub fn collect(
+  visit: PyObject,
+  first: i32 = i32(visit("first", 3)),
+  middle: i32 = i32(visit("middle", first + 1)),
+  last: i32 = i32(visit("last", first + middle)),
+) -> PyObject {
+  visit("body", first * 100 + middle * 10 + last)
+}
+
+#[python(defaults)]
+pub fn preserve(original: PyObject, replacement: PyObject = original) -> PyObject {
+  replacement
+}
+
+#[python(defaults)]
+pub fn temporary(
+  create: PyObject,
+  first: PyObject = create(1),
+  second: PyObject = create(2, first),
+) -> PyObject {
+  create(3, first, second)
+}
+
+#[python(defaults)]
+pub fn buffer(data: bytearray = b"goo") -> bytearray { data }
+
+#[python(defaults)]
+pub fn point(
+  _: i32, pair @ (x, y): (i32, i32) = (3, 4), offset: i32 = x - y,
+) -> i32 {
+  x + y + offset
+}
+
+#[python(defaults)]
+pub fn span((lo, hi): (int, int), length: int = hi - lo) -> int { length }
+
+#[python(defaults)]
+pub fn middle(
+  text: str, start: i32 = 0, count: i32 = size(text) - start,
+) -> str {
+  text[start..start + count]
+}
+
+fn size(text: str) -> i32 { text.len() }
+
+#[python(defaults)]
+pub fn escaped(class: str = "ok", 城市: str = class) -> str { 城市 }
+
+#[python(defaults)]
+pub fn wrapped(x: i32 = 2, y: i32 = x + 1) -> i32 { y }
+
+pub fn unchanged(input: i32 = 2) -> i32 { input }
+pub fn saved() -> PyObject { PyObject::callback(wrapped) }
+
+macro decorate($item: FunctionDecl) { $item.body + 1 }
+
+#[python(defaults)]
+#[decorate]
+pub fn annotated(value: i32 = 41) -> i32 { value }
+
+pub fn Ellipsis() -> i32 { 7 }

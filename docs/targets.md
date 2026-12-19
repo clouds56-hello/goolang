@@ -59,7 +59,7 @@ Use `goo build -t ptx` for a device program containing the package's public [num
 
 ## Call a library
 
-Supply every parameter from the host. WebAssembly and C use declaration order. Python callers can use [positional and keyword arguments](python.md#call-a-goo-function-by-name) for ordinary functions. [Defaults](language.md#named-arguments) apply to direct Goo calls. To expose a shorter signature, export a wrapper that omits the desired arguments.
+WebAssembly and C supply every parameter in declaration order. Python callers can use [positional and keyword arguments](python.md#call-a-goo-function-by-name) for ordinary functions. Supply every argument unless the declaration uses [`#[python(defaults)]`](python.md#offer-defaults-to-python-callers). Direct Goo calls have their own [default argument rules](language.md#named-arguments).
 
 A unique public name keeps its source spelling. If two [file modules](language.md#packages-and-names) both export `score`, use the qualified names. For example, access `east::score` as `exports["east::score"]` in a Wasm host or `getattr(module, "east::score")` in Python. The same rule applies to public constants.
 

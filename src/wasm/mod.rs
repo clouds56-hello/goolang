@@ -347,6 +347,7 @@ pub fn check_target(program: &Program) -> Result<(), String> {
 
 pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
   check_target(program)?;
+  let program = &*crate::link::full_arity(program);
   for function in &program.functions {
     if function.public && function.params.len() > DIRECT_ARGS {
       return Err(format!(

@@ -6,6 +6,7 @@ use super::{Result, Version};
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Literal {
   None,
+  Ellipsis,
   Bool(bool),
   Int(i64),
   Long(bool, Vec<u16>),
@@ -92,6 +93,7 @@ impl Writer {
     for item in &code.constants {
       match item {
         Constant::Data(Literal::None) => self.0.push(b'N'),
+        Constant::Data(Literal::Ellipsis) => self.0.push(b'.'),
         Constant::Data(Literal::Bool(b)) => self.0.push(if *b { b'T' } else { b'F' }),
         Constant::Data(Literal::Int(n)) => self.integer(*n),
         Constant::Data(Literal::Long(negative, digits)) => {

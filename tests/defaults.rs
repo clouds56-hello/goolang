@@ -189,3 +189,95 @@ fn independent_word_defaults_need_no_linked_helpers() {
   ));
   assert_eq!(pkg.check().unwrap().functions.len(), 2);
 }
+
+#[test]
+fn python_defaults_require_an_ordinary_public_function_and_named_optional_inputs() {
+  let plain = "requires an ordinary public function";
+  for (source, message) in [
+    ("fn f(x: i32 = 0) {}", plain),
+    ("pub const X: i32 = 1;", plain),
+    ("pub multi fn f(x: i32 = 0) {}", plain),
+    ("#[test] fn f() {}", plain),
+    ("#[kernel] pub fn f(x: float) -> float { x }", plain),
+    ("pub fn f(x: i32) {}", "at least one default"),
+    ("pub fn f<T>(x: T, y: T = x) {}", "non-generic"),
+    ("pub fn f(_: i32 = 2) {}", "needs a parameter name"),
+    (
+      "pub fn f((x, y): (i32, i32) = (1, 2)) {}",
+      "needs a parameter name",
+    ),
+    (
+      "pub fn f(using cb: (i32) => i32) {}",
+      "cannot supply a `using`",
+    ),
+    ("#[python(defaults)] pub fn f(x: i32 = 0) {}", "duplicate"),
+    (
+      "pub fn f(x: i32 = 0) -> i32 = pkg::func;",
+      "without attributes",
+    ),
+    ("pub fn f(x: i32 = true) {}", "expected i32"),
+  ] {
+    reject(&format!("#[python(defaults)] {source}"), message);
+  }
+  reject(
+    "struct A {} impl A { #[python(defaults)] pub fn f(self, x: i32 = 0) {} }",
+    plain,
+  );
+  // This declaration macro has a different spelling from the built-in.
+  Package::single("macro python($f: FunctionDecl) { $f.body } #[python] fn ok() {}")
+    .check()
+    .unwrap();
+}
+
+#[test]
+fn only_python_exports_link_omitted_initializers() {
+  let source = |enabled: bool, reverse: bool| {
+    let mut pkg = Package::single("");
+    pkg.sources.clear();
+    let attr = if enabled { "#[python(defaults)]" } else { "" };
+    let public = format!("{attr} pub fn choose(x: i32 = effect()) -> i32 {{ x }}");
+    let hidden = "fn unused(y: i32 = dead()) -> i32 { y } fn dead() -> i32 { 43 }";
+    let main = "fn main() { assert(choose(12) == 12); }";
+    let items = if reverse {
+      format!("{main} {hidden} {public}")
+    } else {
+      format!("{public} {hidden} {main}")
+    };
+    for (name, text) in [
+      ("a.goo", format!("use z::effect; {items}")),
+      ("z.goo", "fn effect() -> i32 { println(42); 42 }".to_owned()),
+    ] {
+      pkg.sources.push(goolang::Source {
+        path: name.into(),
+        text,
+      });
+    }
+    if reverse {
+      pkg.sources.reverse();
+    }
+    pkg.check().unwrap()
+  };
+  let plain = source(false, false);
+  let opt = source(true, false);
+  let reordered = source(true, true);
+  assert_eq!(plain.functions.len(), 2);
+  assert_eq!(opt.functions.len(), 4);
+  assert!(!opt.functions.iter().any(|f| f.name == "dead"));
+  let choose = opt.functions.iter().find(|f| f.name == "choose").unwrap();
+  assert_eq!(choose.python_defaults.len(), 1);
+  let init = &opt.functions[choose.python_defaults[0].function];
+  assert!(!init.public && init.name.starts_with("$default"));
+  for version in ["3.12", "3.13", "3.14"] {
+    let emit = |p| goolang::python::emit_for(p, version.parse().unwrap()).unwrap();
+    assert!(emit(&opt) == emit(&reordered));
+    assert!(emit(&plain) != emit(&opt));
+  }
+  // Even the fd_write import needed by effect() disappears on Wasm.
+  assert!(goolang::wasm::emit(&opt).unwrap() == goolang::wasm::emit(&plain).unwrap());
+  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  {
+    let emit = |p| goolang::native::emit_extension(p, "schedule").unwrap();
+    assert!(emit(&opt) == emit(&reordered));
+    assert!(goolang::native::emit(&opt).unwrap() == goolang::native::emit(&plain).unwrap());
+  }
+}

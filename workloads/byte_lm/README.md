@@ -67,6 +67,27 @@ client, either the bytecode wheel or a native `byte_lm` extension
 works. The default model with AdamW uses only the `byte_lm` wheel
 and PyTorch.
 
+The trainer opts into [per-call defaults](../../docs/python.md#offer-defaults-to-python-callers)
+on its main Python entry points. Try one CPU update with the installed
+module. Only the context length differs from the default settings.
+
+```python
+import torch
+import byte_lm
+
+model = byte_lm.create_transformer(options={"context": 5})
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
+rows = byte_lm.token_windows(b"abcdefghi", context=5)
+loss = byte_lm.train_adamw(model, optimizer, inputs=rows[:, :-1], targets=rows[:, 1:])
+assert loss.isfinite() and not loss.requires_grad
+```
+
+`create_model()` and `create_transformer()` use CPU. The latter
+creates a fresh options dictionary on each call. A kernel model
+takes `create_kernel_transformer(device, kernels)` plus optional
+`options`. `token_windows` defaults to `u8`, 256 classes, 16 tokens
+and CPU. Set `bf16=True` on `train_adamw` to enable autocast.
+
 ## Configure training
 
 The workload reads settings through [`std::env`](../../docs/standard_library.md#arguments-and-settings).
@@ -444,15 +465,16 @@ PYTHONPATH=target/byte_lm_python python3 -P
 ```python
 import byte_lm
 
-model = byte_lm.create_model("cpu")
-report = byte_lm.evaluate(model, "workloads/byte_lm/validation.txt", "text", "text", 4096)
+model = byte_lm.create_model()
+report = byte_lm.evaluate(model, "workloads/byte_lm/validation.txt")
 print(report["tokens"], report["batches"])
 ```
 
 This prints `65 4`. Use `report["loss"]` and `report["perplexity"]`
 for the numeric scores. `evaluate` takes up to 16 rows at a time.
-To change this limit use `evaluate_batched(model, path, format, field,
-chunk_size, batch_size)`. Both use the model's context length.
+To change this limit, use `evaluate_batched(model, path, batch_size=8)`.
+Both functions take the model's context length and default to
+`format="text"`, `field="text"` and `chunk_size=4096`.
 The [verification suite](../../tests/evaluation.py)
 compares them with independent next-byte predictions, checks cleanup
 after errors and compares the complete training state after a restart.

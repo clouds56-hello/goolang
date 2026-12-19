@@ -17,6 +17,7 @@ pub fn is_keyword(name: &str) -> bool {
 pub(crate) struct Parameters {
   pub names: Vec<String>,
   pub positional_only: usize,
+  pub required: usize,
 }
 
 impl Parameters {
@@ -26,6 +27,7 @@ impl Parameters {
       return Self {
         names: vec![],
         positional_only: function.params.len(),
+        required: function.params.len(),
       };
     }
     debug_assert_eq!(labels.len(), function.params.len());
@@ -51,6 +53,7 @@ impl Parameters {
     Self {
       names,
       positional_only,
+      required: function.params.len() - function.python_defaults.len(),
     }
   }
 
@@ -63,9 +66,21 @@ impl Parameters {
     {
       return None;
     }
-    let mut fields = vec!["$module"];
-    fields.extend(self.names.iter().map(String::as_str));
-    fields.insert(self.positional_only + 1, "/");
-    Some(format!("{name}({})\n--\n\n", fields.join(", ")))
+    let mut text = format!("{name}($module");
+    for (slot, label) in self.names.iter().enumerate() {
+      if slot == self.positional_only {
+        text.push_str(", /");
+      }
+      text.push_str(", ");
+      text.push_str(label);
+      if slot >= self.required {
+        text.push_str("=...");
+      }
+    }
+    if self.positional_only == self.names.len() {
+      text.push_str(", /");
+    }
+    text.push_str(")\n--\n\n");
+    Some(text)
   }
 }

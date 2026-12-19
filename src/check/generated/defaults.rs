@@ -10,6 +10,26 @@ pub(super) struct Initializer {
 }
 
 impl Generated {
+  pub(in crate::check) fn python_defaults(
+    &self,
+    env: &Environment<'_>,
+    id: usize,
+  ) -> Vec<crate::ir::PythonDefault> {
+    let sig = &env.functions[id];
+    if !sig.public || !sig.python_defaults {
+      return vec![];
+    }
+    (sig.required()..sig.params.len())
+      .map(|slot| {
+        let init = &self.defaults[&(id, slot)];
+        crate::ir::PythonDefault {
+          function: env.functions.len() + init.index,
+          inputs: init.inputs.clone(),
+        }
+      })
+      .collect()
+  }
+
   pub(in crate::check) fn with_defaults(env: &Environment<'_>) -> Result<Self> {
     let mut generated = Self::default();
     let callbacks = references::Callbacks::new(env);
@@ -30,6 +50,7 @@ impl Generated {
             kernel: false,
             kernel_options: Default::default(),
             parameter_labels: vec![],
+            python_defaults: vec![],
             params: inputs.iter().map(|&i| sig.params[i].clone()).collect(),
             result: sig.params[slot].clone(),
             locals: 0,

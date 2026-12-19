@@ -43,15 +43,20 @@ fn build_kernel_model(device: str, kernels: PyObject, dims: Dimensions) -> PyObj
   transformer(device, kernels.squared_relu, norm, dims)
 }
 
-pub fn create_transformer(device: str, options: PyObject) -> PyObject {
+#[python(defaults)]
+pub fn create_transformer(device: str = "cpu", options: PyObject = py::dict()) -> PyObject {
   build_model(device, Dimensions::from_options(options))
 }
 
-pub fn create_kernel_transformer(device: str, kernels: PyObject, options: PyObject) -> PyObject {
+#[python(defaults)]
+pub fn create_kernel_transformer(
+  device: str, kernels: PyObject, options: PyObject = py::dict(),
+) -> PyObject {
   build_kernel_model(device, kernels, Dimensions::from_options(options))
 }
 
-pub fn create_model(device: str) -> PyObject {
+#[python(defaults)]
+pub fn create_model(device: str = "cpu") -> PyObject {
   create_token_model(device, VOCAB)
 }
 
@@ -136,8 +141,9 @@ pub fn scale_gradient(parameter: PyObject, factor: float) -> PyObject {
   parameter.register_hook(scale)
 }
 
+#[python(defaults)]
 pub fn train_adamw(
-  model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject, bf16: bool,
+  model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject, bf16: bool = false,
 ) -> PyObject {
   optimizer.zero_grad(set_to_none: true);
   let loss = batch_loss(model, inputs, targets, bf16, true);
@@ -146,5 +152,5 @@ pub fn train_adamw(
 }
 
 pub fn train_step(model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {
-  train_adamw(model, optimizer, inputs, targets, false)
+  train_adamw(model, optimizer, inputs, targets)
 }

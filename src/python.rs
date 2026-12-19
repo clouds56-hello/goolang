@@ -163,7 +163,11 @@ fn emit_module(
     module.link_hex_checks(&f)?;
     module.define(&internal, f.finish()?);
     if function.public || program.entry == Some(id) {
-      module.define(&function.name, wrapper(function, &internal, version)?);
+      module.define_with_defaults(
+        &function.name,
+        wrapper(function, &internal, version)?,
+        function.python_defaults.len() as u32,
+      );
     }
   }
   if program.entry.is_some() || tests.is_some() {
@@ -216,6 +220,7 @@ fn wrapper(function: &Function, internal: &str, version: Version) -> Result<Code
   let params = Parameters::new(function);
   f.code.positional_only = params.positional_only as u32;
   f.code.parameter_names = params.names;
+  let required = params.required;
   for (i, ty) in function.params.iter().enumerate() {
     let expected = match ty {
       Ty::I32 | Ty::Int => "$int",
@@ -235,6 +240,13 @@ fn wrapper(function: &Function, internal: &str, version: Version) -> Result<Code
       _ => continue,
     };
     let arg = i as u32;
+    let checked = f.asm.label();
+    if i >= required {
+      f.load(arg);
+      f.literal(Literal::Ellipsis);
+      f.asm.op(IsOp, 0);
+      f.asm.jump(PopJumpIfTrue, checked);
+    }
     f.global("$type", true);
     f.load(arg);
     f.asm.op(Call, 1);
@@ -249,6 +261,24 @@ fn wrapper(function: &Function, internal: &str, version: Version) -> Result<Code
       f.wrap();
       f.asm.op(StoreFast, arg);
     }
+    f.asm.mark(checked);
+  }
+  // Convert every supplied value before allowing any default effects.
+  for (i, default) in function.python_defaults.iter().enumerate() {
+    let arg = (required + i) as u32;
+    let provided = f.asm.label();
+    f.load(arg);
+    f.literal(Literal::Ellipsis);
+    f.asm.op(IsOp, 0);
+    f.asm.jump(PopJumpIfFalse, provided);
+    f.global(&format!("$f{}", default.function), true);
+    f.literal(Literal::None);
+    for &slot in &default.inputs {
+      f.load(slot as u32);
+    }
+    f.asm.op(Call, default.inputs.len() as u32 + 1);
+    f.asm.op(StoreFast, arg);
+    f.asm.mark(provided);
   }
   f.global(internal, true);
   f.literal(Literal::None);
@@ -431,13 +461,31 @@ impl Builder {
   }
 
   fn define(&mut self, name: &str, function: Code) {
+    self.define_with_defaults(name, function, 0);
+  }
+
+  fn define_with_defaults(&mut self, name: &str, function: Code, defaults: u32) {
+    if defaults > 0 {
+      for _ in 0..defaults {
+        self.literal(Literal::Ellipsis);
+      }
+      self.asm.op(BuildTuple, defaults);
+    }
     let id = self.code.constants.len() as u32;
     self
       .code
       .constants
       .push(Constant::Function(Box::new(function)));
     self.asm.op(LoadConst, id);
-    self.asm.op(MakeFunction, 0);
+    // From 3.13 onward the defaults tuple is attached after creation.
+    if defaults > 0 && self.asm.version == Version::Py312 {
+      self.asm.op(MakeFunction, 1);
+    } else {
+      self.asm.op(MakeFunction, 0);
+      if defaults > 0 {
+        self.asm.op(SetFunctionAttribute, 1);
+      }
+    }
     self.store_name(name);
   }
 

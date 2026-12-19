@@ -50,12 +50,16 @@ def options(api):
     new = api.create_transformer("cpu", {})
     assert api.model_config(old) == api.model_config(new) == defaults
     exact(old.state_dict(), new.state_dict())
+    for make in [api.create_model, api.create_transformer]:
+      torch.manual_seed(74)
+      exact(old.state_dict(), make().state_dict())
   if ops:
     torch.manual_seed(123)
     old = api.create_token_kernel_model("cpu", ops, 512)
     torch.manual_seed(123)
     new = api.create_kernel_transformer("cpu", ops, {"vocab_size": 512})
     exact(old.state_dict(), new.state_dict())
+    assert api.model_config(api.create_kernel_transformer("cpu", ops)) == defaults
   for bad in [None, [], {1: 1}, {"typo": 1}, {"width": 42}, {"width": 48, "heads": 5},
     {"width": 32769}, {"layers": 257}, {"ff_width": 131073}, {"vocab_size": 262145},
     {"vocab_size": 1}, {"heads": 64}, {"heads": 3}]:
