@@ -232,14 +232,16 @@ fn right_hand_lists_cannot_preempt_receiver_methods_after_an_overload() {
     }
     multi fn make(n: i32) -> Page { Page { n } }
     multi fn make(n: bool) -> Page { Page { n: 0 } }
-    multi fn tail(n:i32) -> [i32] { [n] }
-    multi fn tail(n:bool) -> [i32] { [1] }
+    multi fn tail(n: i32) -> [i32] { print("t"); [n] }
+    multi fn tail(n: bool) -> [i32] { [1] }
     fn main() {
       println((make(3) + [1]).len());
       println((make(3) + [1] + tail(3)).len());
       println((make(3) + tail(3))["right"]);
+      println((Page { n: 2 } + [1] + tail(3)).len());
+      println(({ Page { n: 5 } + [] } + tail(4)).len());
     }
     "#,
-    "4\n5\nright\n",
+    "4\nt5\ntright\nt4\nt6\n",
   );
 }

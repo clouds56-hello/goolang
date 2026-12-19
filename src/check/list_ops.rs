@@ -16,7 +16,11 @@ pub(super) fn list_form(expr: &Expr) -> bool {
     E::Block(block) => block.tail.as_deref().is_some_and(list_form),
     E::If(_, yes, Some(no)) => yes.tail.as_deref().is_some_and(list_form) || list_form(no),
     E::Match(_, arms) => arms.iter().any(|arm| list_form(&arm.body)),
-    E::Binary(Binary::Add | Binary::Mul, a, b) => list_form(a) || list_form(b),
+    // Only the receiver fixes the shape of a sum. A right-hand list
+    // may be an argument to a method returning a completely different
+    // type. Let the preview below resolve sums with a computed prefix.
+    E::Binary(Binary::Add, a, _) => list_form(a),
+    E::Binary(Binary::Mul, a, b) => list_form(a) || list_form(b),
     _ => false,
   }
 }
