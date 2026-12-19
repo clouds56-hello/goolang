@@ -186,3 +186,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0165](0165-typed-python-bindings.md) | Typed Python function bindings | Implemented, extended by [0166](0166-python-results.md) |
 | [0166](0166-python-results.md) | Recoverable Python calls | Implemented |
 | [0167](0167-python-callbacks.md) | Goo callbacks for Python | Proposed |
+| [0168](0168-byte-windows.md) | Packed byte windows for training | Proposed |
