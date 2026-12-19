@@ -195,3 +195,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0174](0174-packed-token-ids.md) | Packed token IDs and configurable vocabularies | Implemented |
 | [0175](0175-token-loss-layout.md) | Contiguous rows for token loss | Implemented |
 | [0176](0176-python-wheels.md) | Installable Python modules | Implemented |
+| [0177](0177-lazy-flat-map.md) | Lazy `flat_map` | Proposed |
