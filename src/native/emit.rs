@@ -451,6 +451,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
     }
     if program.functions.iter().any(|f| f.public && f.kernel) {
       out.push_str(include_str!("kernels/tensors.c"));
+      out.push_str(include_str!("kernels/buffers.c"));
     }
     if program
       .functions

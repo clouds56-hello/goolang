@@ -187,5 +187,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0166](0166-python-results.md) | Recoverable Python calls | Implemented |
 | [0167](0167-python-callbacks.md) | Goo callbacks for Python | Implemented |
 | [0168](0168-byte-windows.md) | Packed byte windows for training | Implemented |
-| [0169](0169-python-kernel-buffers.md) | Writable output buffers for Python kernels | Proposed |
+| [0169](0169-python-kernel-buffers.md) | Writable output buffers for Python kernels | Implemented |
 | [0170](0170-checked-tensors.md) | Checked PyTorch tensors in Goo | Proposed |

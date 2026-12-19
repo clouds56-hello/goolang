@@ -1,0 +1,38 @@
+// Train with a clipped gradient and reusable CPU storage. The only
+// imports are the compiled Goo extension and Python's standard library.
+use python::array::array;
+use python::{operator, time};
+use python::train_ops;
+use std::env::var;
+
+fn clock() -> float = time::perf_counter;
+
+fn main() {
+  let timed = var("GOO_TIMING").unwrap_or("0") == "1";
+  let repeats = if timed { 262144 } else { 1 };
+  let steps = if timed { 64 } else { 2 };
+  let gradient = operator::mul(array("f", [2.0, 0.5, -4.0, -0.125]), repeats);
+  let mut weights = operator::mul(array("f", [1.0, 2.0, 3.0, 4.0]), repeats);
+  let mut scratch = operator::mul(array("f", [0.0]), repeats * 4);
+  train_ops::clipped_step(weights, gradient, 0.25, out: scratch);
+
+  let start = clock();
+  for _ in range(steps) {
+    train_ops::clipped_step(weights, gradient, 0.25, out: scratch);
+    let previous = weights;
+    weights = scratch;
+    scratch = previous;
+  }
+  let seconds = clock() - start;
+
+  let total = 0.25 * float(steps);
+  let expected = array("f", [
+    1.0 - total, 2.0 - 0.5 * total, 3.0 + total, 4.0 + 0.125 * total,
+  ]);
+  assert(bool(operator::eq(weights, operator::mul(expected, repeats))));
+  if timed {
+    println(f"{steps} updates of {repeats * 4} weights in {seconds:.6f} s");
+  } else {
+    println(str(weights.tolist()));
+  }
+}

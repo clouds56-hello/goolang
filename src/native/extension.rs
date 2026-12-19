@@ -176,18 +176,31 @@ pub(super) fn generate(
       )
       .unwrap();
     }
-    writeln!(
-      out,
-      "  return {result}(f{id}(0, values));
-}}
-static PyObject *wrap_{id}(PyObject *module, PyObject *args) {{
-  return guard(module, args, call_{id});
-}}"
-    )
-    .unwrap();
+    writeln!(out, "  return {result}(f{id}(0, values));\n}}").unwrap();
+    let (cast, flags) = if f.kernel {
+      writeln!(
+        out,
+        "static PyObject *wrap_{id}(PyObject *module, PyObject *args, PyObject *kwargs) {{
+  if (kwargs && PyDict_GET_SIZE(kwargs)) return buffer_call(args, kwargs, {}, kernels_{id});",
+        args.len()
+      )
+      .unwrap();
+      (
+        "(PyCFunction)(void (*)(void))",
+        "METH_VARARGS | METH_KEYWORDS",
+      )
+    } else {
+      writeln!(
+        out,
+        "static PyObject *wrap_{id}(PyObject *module, PyObject *args) {{"
+      )
+      .unwrap();
+      ("", "METH_VARARGS")
+    };
+    writeln!(out, "  return guard(module, args, call_{id});\n}}").unwrap();
     writeln!(
       methods,
-      "  {{ {}, wrap_{id}, METH_VARARGS, NULL }},",
+      "  {{ {}, {cast}wrap_{id}, {flags}, NULL }},",
       escape(f.name.as_bytes())
     )
     .unwrap();

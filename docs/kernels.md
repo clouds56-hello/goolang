@@ -84,6 +84,79 @@ torch.testing.assert_close(out, torch.tensor([0.75, 1.875, 3.25]))
   uses `weight.copy_(...)` to copy the result into the parameter's
   existing storage. This final copy is separate from the calculation.
 
+## Reuse a CPU output buffer
+
+Use `out=` on an extension kernel to operate directly on contiguous
+floating-point storage. This works with Python arrays, memoryviews and
+NumPy arrays. For instance, after building `train_ops` as above, this
+program needs only the compiled extension and Python's standard library.
+
+```python
+from array import array
+import train_ops
+
+weights = array("f", [1, 2, 3])
+grad = memoryview(array("f", [2, 0.5, -4])).toreadonly()
+next_weights = array("f", [0]) * 3
+result = train_ops.clipped_step(weights, grad, 0.25, out=next_weights)
+assert result is next_weights
+print(result.tolist())
+```
+
+```text
+[0.75, 1.875, 3.25]
+```
+
+Supply at least one input buffer. All buffer inputs must have the same
+shape and element type. Exact Python `int` and `float` arguments broadcast
+over that shape. Pass all inputs positionally and supply a writable
+output by keyword. The call returns the same output object.
+
+| Kernel | Input | Output |
+| --- | --- | --- |
+| Elementwise | Native-endian float16, float32 or float64 | Same shape and element type |
+| Last-axis sum | Float16 | One float32 per row |
+| Last-axis sum | Float32 or float64 | Same element type, one value per row |
+
+For a sum, remove the final dimension from the output shape. Summing
+a vector writes a scalar. With Python arrays, create a rank-zero view
+using `memoryview(array("f", [0])).cast("B").cast("f", [])`. An empty
+row still writes zero.
+
+The extension requests aligned C-contiguous storage through the
+[Python buffer protocol](https://docs.python.org/3.14/c-api/buffer.html).
+It runs the compiled loop on those buffers without copying through Goo.
+Inputs can be read-only or share storage with each other. Keep the
+output disjoint from every input. A failed size, format or overlap
+check leaves the destination unchanged. Keep other writers away from
+all participating arrays during the call. All views are released
+before returning to the caller.
+
+The buffer call uses the CPU forward operation, including for a
+`grad` kernel. For autograd or CUDA execution pass PyTorch tensors
+without `out`. See [RFC 0169](../rfcs/0169-python-kernel-buffers.md)
+for validation and [the tests](../tests/fixtures/kernel_buffers.py)
+for view lifetimes and failure cases.
+
+The [Goo training step](../workloads/buffer_step.goo) calls
+`train_ops::clipped_step(weights, gradient, 0.25, out: scratch)` and
+swaps the arrays after each step. Run it with the same `PYTHONPATH`
+used for `train_ops`.
+
+```sh
+goo run workloads/buffer_step.goo -t python
+goo run workloads/buffer_step.goo -t native
+GOO_TIMING=1 goo run workloads/buffer_step.goo -t native
+```
+
+The short run prints `[0.5, 1.75, 3.5, 4.0625]`. Timing mode applies
+64 updates to 1,048,576 weights and checks every result after the loop.
+On a Ryzen 9 5900X with CPython 3.14, the median loop took 31.0 ms
+with Goo bytecode and 38.0 ms with a native Goo executable. Each
+median covers five fresh processes using the same extension. This
+measures the update loop, including dispatch and swapping arrays.
+Allocation, a warmup call and the final check are outside the timer.
+
 ## Differentiate a kernel
 
 Use `#[kernel(grad)]` for an operation inside a model. For example, save

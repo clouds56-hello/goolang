@@ -1,6 +1,6 @@
 # RFC 0169 · Writable output buffers for Python kernels
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python extensions](0144-python-extensions.md), [numerical kernels](0145-numerical-kernels.md), [gradients](0146-kernel-gradients.md), [row sums](0147-kernel-sums.md)
 
@@ -118,4 +118,18 @@ and direct buffer inputs to Goo functions can follow separately.
 
 ## Decision and evidence
 
-Proposed for CPU preprocessing and inference from existing Python arrays.
+Implemented with an explicit `out` keyword so existing programs keep
+their tensor and scalar dispatch. The [extension entry point](../src/native/extension.rs)
+selects the [buffer adapter](../src/native/kernels/buffers.c). A
+per-call array of export records remains live through validation,
+execution and cleanup, including reentrant exporter callbacks.
+
+The [extension checks](../tests/kernels/buffers.rs) ran the guide,
+the [Goo update loop](../workloads/buffer_step.goo) and
+[exporter tests](../tests/fixtures/kernel_buffers.py) with CPython
+3.12 through 3.14. The [NumPy comparisons](../tests/fixtures/numpy_buffers.py)
+passed on CPython 3.14. Both fixtures also passed with address and
+undefined behavior sanitizers and with the CPU portion of a CUDA-enabled
+build. Scalar, PyTorch CPU, training and PTX checks passed. The buffer
+path is CPU-only. See the [measurement](../docs/kernels.md#reuse-a-cpu-output-buffer)
+for its cost in an update loop.

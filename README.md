@@ -188,7 +188,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Python interoperability](docs/python.md) covers [typed Python functions](docs/python.md#declare-a-typed-python-function), [recoverable calls](docs/python.md#recover-from-python-exceptions), [Goo callbacks](docs/python.md#pass-a-goo-callback-to-python), bytecode libraries and [compiled extension modules](docs/python.md#compile-a-python-extension).
 - [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA. Stream [text](workloads/byte_lm/README.md#stream-a-text-file) or [JSON Lines](workloads/byte_lm/README.md#train-from-json-lines) with optional [seeded shuffling](workloads/byte_lm/README.md#shuffle-windows-while-streaming), or try [CUDA graph replay](workloads/byte_lm/README.md#replay-training-on-cuda) with the random sampler.
 - [Prepare token IDs from bytes](workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and compare the CPU cost of constructing overlapping windows from buffers and lists.
-- [Numerical kernels](docs/kernels.md) compile Goo functions to CPU loops and NVIDIA PTX, with first-order gradients and last-axis sums for PyTorch.
+- [Numerical kernels](docs/kernels.md) compile Goo functions to CPU loops and NVIDIA PTX. [Reuse Python arrays or NumPy buffers](docs/kernels.md#reuse-a-cpu-output-buffer) on CPU, or use PyTorch tensors for first-order gradients and last-axis sums.
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.
 - The [target guide](docs/targets.md) describes artifact formats, host interfaces and runtime limits.

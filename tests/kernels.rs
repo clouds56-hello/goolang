@@ -8,6 +8,9 @@ use tempfile::tempdir;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");
 const GUIDE: &str = include_str!("../rfcs/0145-numerical-kernels.md");
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[path = "kernels/buffers.rs"]
+mod buffers;
 #[path = "kernels/gradients.rs"]
 mod gradients;
 #[path = "kernels/sums.rs"]
