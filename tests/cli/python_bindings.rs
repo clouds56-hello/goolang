@@ -1,0 +1,222 @@
+use super::*;
+
+fn run_hosts(root: &Path, file: &str, expected: &str) {
+  for target in ["python", "native"] {
+    if target == "native" && goolang::native::check_host().is_err() {
+      continue;
+    }
+    assert_eq!(success(root, &["run", "-t", target, file]), expected);
+  }
+}
+
+#[test]
+fn typed_python_guide_and_target_selection() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let guide = include_str!("../../rfcs/0165-typed-python-bindings.md");
+  let section = |fence| {
+    guide
+      .split_once(fence)
+      .unwrap()
+      .1
+      .split_once("```")
+      .unwrap()
+      .0
+  };
+  let program = section("```rust\n");
+  goolang::parse(program).unwrap();
+  write(root, "guide.goo", program);
+  run_hosts(root, "guide.goo", section("```text\n"));
+  fails(root, &["check", "guide.goo", "-t", "wasm"], "Python import");
+
+  write(
+    root,
+    "late.goo",
+    "fn load() -> int = lib::missing; use python::goo_unavailable_165 as lib; fn main() {}",
+  );
+  success(root, &["check", "late.goo"]);
+  success(root, &["build", "late.goo", "-t", "python"]);
+  fails(
+    root,
+    &["run", "late.goo", "-t", "python"],
+    "ModuleNotFoundError",
+  );
+}
+
+#[test]
+fn lexical_bindings_support_overloads_defaults_and_receiver_priority() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname = 'app'\n[dependencies]\nutils = {path = 'utils'}",
+  );
+  write(root, "utils/Goo.toml", "[package]\nname = 'utils'");
+  let declarations = [
+    "pub multi fn count(x: str) -> i32 = measure;",
+    "pub multi fn count(x: [float]) -> i32 = measure;",
+    "pub fn root(x: float) -> Real = m::sqrt;",
+    "pub fn power(x: Real, exponent: Real = 2.0) -> Real = m::pow;",
+    "type Real = float;",
+    "use python::builtins::len as measure;",
+    "use python::math as m;",
+  ];
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use utils::api::{count, root, power};
+    struct Score { n: i32 }
+    impl Score { fn count(self) -> i32 { self.n } }
+    fn main() {
+      let values = [1.0, 9.0].map(root);
+      let s = Score { n: 7 };
+      println(values, count(values), "水🌊".count(), count(s), s.count());
+      println(power(5.0), power(exponent: 3.0, x: 2.0));
+    }
+    "#,
+  );
+  for lines in [
+    declarations.join("\n"),
+    declarations
+      .into_iter()
+      .rev()
+      .collect::<Vec<_>>()
+      .join("\n"),
+  ] {
+    write(root, "utils/src/api.goo", &lines);
+    run_hosts(root, ".", "[1.0, 3.0] 2 2 7 7\n25.0 8.0\n");
+  }
+  write(
+    root,
+    "utils/src/api.goo",
+    "pub fn n() -> float = alias::pi;",
+  );
+  write(root, "utils/src/other.goo", "use python::math as alias;");
+  write(root, "src/main.goo", "fn main() {}");
+  fails(root, &["check"], "requires an imported Python name");
+
+  // A local module named python retains priority over the special namespace.
+  write(root, "utils/src/other.goo", "");
+  write(
+    root,
+    "utils/src/python.goo",
+    "fn inc(x: int) -> int { x + 1 }",
+  );
+  write(
+    root,
+    "utils/src/api.goo",
+    "use python::inc; pub fn f(x: int) -> int = inc;",
+  );
+  fails(root, &["check"], "requires an imported Python name");
+}
+
+#[test]
+fn invalid_signatures_are_checked_before_python_loads() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  for (program, message) in [
+    (
+      "fn f() -> int = bad::member;",
+      "requires an imported Python name",
+    ),
+    (
+      "fn f() -> int = PyObject;",
+      "requires an imported Python name",
+    ),
+    ("fn f<T>(x: T) -> int = m::sqrt;", "non-generic function"),
+    ("#[test] fn f() = m::sqrt;", "without attributes"),
+    (
+      "#[kernel] pub fn f(x: float) -> float = m::sqrt;",
+      "without attributes",
+    ),
+    (
+      "fn f() -> [float] = m::sqrt;",
+      "unsupported Python binding result",
+    ),
+    (
+      "fn f() -> Option<int> = m::sqrt;",
+      "unsupported Python binding result",
+    ),
+    (
+      "fn f() -> memoryview = m::sqrt;",
+      "unsupported Python binding result",
+    ),
+    ("fn f(cb: (int) => int) = m::sqrt;", "cannot pass"),
+    ("struct S {} fn f(items: [S]) = m::sqrt;", "cannot pass"),
+    (
+      "fn f(x: float) -> float = m::sqrt; fn main() { f(\"4\"); }",
+      "expected float",
+    ),
+    (
+      "fn f(x: float) -> float = m::sqrt; fn main() { f(); }",
+      "expected 1 argument",
+    ),
+    (
+      "fn local() { use python::math::sqrt; } fn f(x: float) = sqrt;",
+      "requires an imported Python name",
+    ),
+    ("fn f(x: int) = m::sqrt(x);", "expected `;`"),
+  ] {
+    write(
+      root,
+      "bad.goo",
+      &format!("use python::math as m; use python::PyObject; {program}"),
+    );
+    fails(root, &["check", "bad.goo"], message);
+  }
+}
+
+#[test]
+fn result_checks_participate_in_python_context_unwinding() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "caught.goo",
+    r#"
+    use python::builtins::{TypeError, ValueError};
+    use python::contextlib::suppress;
+    use python::math;
+    fn mismatch(x: float) -> i32 = math::sqrt;
+    fn correct(x: float) -> float = math::sqrt;
+    fn main() {
+      with suppress(TypeError) { println(mismatch(4.0)); }
+      with suppress(ValueError) { println(correct(-1.0)); }
+      println(correct(25.0));
+    }
+    "#,
+  );
+  run_hosts(root, "caught.goo", "5.0\n");
+}
+
+#[test]
+fn checked_returns_on_bytecode_and_native_extensions() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "bindings.goo",
+    include_str!("../fixtures/python_bindings.goo"),
+  );
+  write(
+    root,
+    "verify.py",
+    include_str!("../fixtures/python_bindings.py"),
+  );
+  for (target, name) in [("python", "bindings.pyc"), ("extension", "bindings.so")] {
+    if target == "extension" && goolang::native::check_host().is_err() {
+      continue;
+    }
+    success(root, &["build", "bindings.goo", "-t", target, "-o", name]);
+    assert!(
+      Command::new(goolang::python::interpreter())
+        .current_dir(root)
+        .args(["-I", "-S", "verify.py", name])
+        .status()
+        .unwrap()
+        .success()
+    );
+  }
+}

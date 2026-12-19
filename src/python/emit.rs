@@ -237,11 +237,45 @@ impl Builder {
           self.wrap();
         }
       }
+      PythonOp::Checked { value, ty, message } => self.python_result(*value, ty, message),
       PythonOp::Repr(value) => {
         self.global("$repr", true);
         self.load(*value);
         self.asm.op(Call, 1);
       }
+    }
+  }
+
+  fn python_result(&mut self, value: Reg, ty: &Ty, message: &str) {
+    let class = match ty {
+      Ty::I32 => "$int".to_owned(),
+      Ty::NoneType => "$NoneType".to_owned(),
+      _ => format!("${ty}"),
+    };
+    // Exact types exclude bool from int results and keep a subclass's
+    // conversion hooks out of all bounds checks.
+    self.global("$type", true);
+    self.load(value);
+    self.asm.op(Call, 1);
+    self.global(&class, false);
+    self.asm.op(IsOp, 0);
+    let valid = self.asm.label();
+    self.asm.jump(PopJumpIfTrue, valid);
+    self.raise("$TypeError", message);
+    self.asm.mark(valid);
+    match ty {
+      Ty::I32 => self.check_i32(value),
+      Ty::Int => self.check_magnitude(value),
+      Ty::Str => self.check_text_length(value),
+      Ty::Bytes | Ty::ByteArray => self.check_byte_length(value),
+      _ => {}
+    }
+    if *ty == Ty::ByteArray {
+      self.global("$bytearray", true);
+      self.load(value);
+      self.asm.op(Call, 1);
+    } else {
+      self.load(value);
     }
   }
 

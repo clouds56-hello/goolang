@@ -84,11 +84,13 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
   for sig in &env.functions {
     let mut b = Builder::new(env, &mut generated, sig.generics, Some(sig.result.clone()));
     b.bind_parameters(sig.patterns.iter().copied().zip(&sig.params))?;
-    let value = if let Some(host) = sig.host {
-      let args = (1..=sig.params.len() as Reg).collect();
-      b.value(sig.result.clone(), Op::Host(host, args))
-    } else {
-      b.block(sig.body, Hint::Value(Some(&sig.result)), true)?
+    let value = match sig.binding {
+      Some(FunctionBinding::Host(host)) => {
+        let args = (1..=sig.params.len() as Reg).collect();
+        b.value(sig.result.clone(), Op::Host(*host, args))
+      }
+      Some(FunctionBinding::Python(target)) => b.python_binding(target, sig)?,
+      None => b.block(sig.body, Hint::Value(Some(&sig.result)), true)?,
     };
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
@@ -354,12 +356,8 @@ impl<'p, 'a> Builder<'p, 'a> {
     if let Some(value) = self.env.constant(ident) {
       return Ok(self.literal(value.clone()));
     }
-    if let Some((path, member)) = self.env.scopes.python_name(ident) {
-      let value = self.python_value(PythonOp::Imported(path.to_owned()));
-      return Ok(match member {
-        Some(name) => self.python_value(PythonOp::Attribute(value.reg, name.to_owned())),
-        None => value,
-      });
+    if let Some(value) = self.python_import(ident) {
+      return Ok(value);
     }
     if self.env.overloads(ident).is_some() {
       return self.function_value(ident, &[], hint);

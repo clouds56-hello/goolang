@@ -18,19 +18,21 @@ impl Builder {
         self.check_byte_length(dest);
       }
       op if op == Repr || op.case_name().is_some() => self.check_text_length(dest),
-      ToI32 => {
-        for (limit, compare) in [(i32::MIN, LT), (i32::MAX, GT)] {
-          self.load(dest);
-          self.int(i64::from(limit));
-          self.asm.op(CompareOp, compare);
-          let valid = self.asm.label();
-          self.asm.jump(PopJumpIfFalse, valid);
-          self.raise("$OverflowError", "integer outside the i32 range");
-          self.asm.mark(valid);
-        }
-      }
+      ToI32 => self.check_i32(dest),
       _ if primitive.result() == Some(Kind::Int) => self.check_magnitude(dest),
       _ => {}
+    }
+  }
+
+  pub(super) fn check_i32(&mut self, value: Reg) {
+    for (limit, compare) in [(i32::MIN, LT), (i32::MAX, GT)] {
+      self.load(value);
+      self.int(i64::from(limit));
+      self.asm.op(CompareOp, compare);
+      let valid = self.asm.label();
+      self.asm.jump(PopJumpIfFalse, valid);
+      self.raise("$OverflowError", "integer outside the i32 range");
+      self.asm.mark(valid);
     }
   }
 

@@ -67,6 +67,7 @@ pub(super) fn imports(out: &mut String, paths: &BTreeSet<String>) {
 #[derive(Default)]
 pub(super) struct Conversions {
   ids: BTreeMap<Ty, usize>,
+  checked_results: bool,
   pub definitions: String,
 }
 
@@ -124,6 +125,38 @@ impl Conversions {
     name
   }
 
+  fn checked_result(&mut self, value: u32, ty: &Ty, message: &str) -> String {
+    if !self.checked_results {
+      writeln!(
+        self.definitions,
+        "#define GOO_RESULT_LIMIT {}",
+        goo_runtime::MAX_SCALAR_BYTES
+      )
+      .unwrap();
+      self.definitions.push_str(include_str!("results.c"));
+      self.checked_results = true;
+    }
+    let (class, convert) = match ty {
+      Ty::NoneType => ("Py_TYPE(Py_None)", ""),
+      Ty::I32 => ("&PyLong_Type", "result_i32"),
+      Ty::Int => ("&PyLong_Type", "result_integer"),
+      Ty::Bool => ("&PyBool_Type", "from_py_bool"),
+      Ty::Float => ("&PyFloat_Type", "from_py_float"),
+      Ty::Complex => ("&PyComplex_Type", "from_py_complex"),
+      Ty::Str => ("&PyUnicode_Type", "result_text"),
+      Ty::Bytes => ("&PyBytes_Type", "result_bytes"),
+      Ty::ByteArray => ("&PyByteArray_Type", "result_bytes"),
+      _ => unreachable!("checked Python binding result"),
+    };
+    let message = escape(message.as_bytes());
+    let exact = format!("exact_result(r[{value}], {class}, {message})");
+    if *ty == Ty::NoneType {
+      format!("((void){exact}, 0u)")
+    } else {
+      format!("{convert}({exact})")
+    }
+  }
+
   pub fn expression(&mut self, op: &PythonOp) -> String {
     match op {
       PythonOp::Imported(path) => format!("py_imported({})", escape(path.as_bytes())),
@@ -137,6 +170,7 @@ impl Conversions {
         key.reg
       ),
       PythonOp::Repr(r) => format!("from_py_text(PyObject_Repr(py_get(r[{r}])))"),
+      PythonOp::Checked { value, ty, message } => self.checked_result(*value, ty, message),
       PythonOp::Convert(kind, reg) => {
         let f = match kind {
           Kind::I32 => "from_py_i32",

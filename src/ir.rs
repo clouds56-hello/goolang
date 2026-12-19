@@ -56,6 +56,12 @@ pub enum PythonOp {
     keywords: Vec<String>,
   },
   Convert(goo_runtime::Kind, Reg),
+  /// Require an exact built-in result before importing a typed value.
+  Checked {
+    value: Reg,
+    ty: Ty,
+    message: String,
+  },
   Repr(Reg),
 }
 

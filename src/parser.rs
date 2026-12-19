@@ -700,32 +700,54 @@ impl<'s> Parser<'s> {
       } else {
         name.span.at(TypeKind::Tuple(vec![]))
       };
-      let (host, body) = if self.eat("=") {
-        if implementation.is_some()
-          || multi
-          || test
+      let (binding, body) = if self.eat("=") {
+        let attributed = test
           || kernel.is_some()
           || !custom.is_empty()
-          || !generics.is_empty()
-          || !defaults.is_empty()
-        {
-          return Err(name.span.error(
-            "a host binding requires a plain function without attributes, generics or defaults",
-          ));
-        }
-        self.expect("host")?;
-        self.expect("::")?;
-        let binding = self.ident()?;
-        let host = Host::parse(&binding.value).ok_or_else(|| {
-          binding
-            .span
-            .error(format!("unknown host operation `{}`", binding.value))
-        })?;
+          || implementation
+            .as_ref()
+            .is_some_and(|imp| imp.protocol.is_some());
+        let mut target = self.ident()?;
+        let (binding, span) = if target.value == "host" && self.eat("::") {
+          if implementation.is_some()
+            || multi
+            || attributed
+            || !generics.is_empty()
+            || !defaults.is_empty()
+          {
+            return Err(name.span.error(
+              "a host binding requires a plain function without attributes, generics or defaults",
+            ));
+          }
+          let operation = self.ident()?;
+          let host = Host::parse(&operation.value).ok_or_else(|| {
+            operation
+              .span
+              .error(format!("unknown host operation `{}`", operation.value))
+          })?;
+          (FunctionBinding::Host(host), operation.span)
+        } else {
+          if attributed || !generics.is_empty() {
+            return Err(
+              name
+                .span
+                .error("a Python binding requires a non-generic function without attributes"),
+            );
+          }
+          if self.eat("::") {
+            let member = self.word()?;
+            target.value.push_str("::");
+            target.value.push_str(&member.value);
+            target.span = target.span.through(member.span);
+          }
+          let span = target.span;
+          (FunctionBinding::Python(target), span)
+        };
         self.expect(";")?;
         (
-          Some(host),
+          Some(binding),
           Block {
-            span: binding.span,
+            span,
             stmts: vec![],
             tail: None,
           },
@@ -738,7 +760,7 @@ impl<'s> Parser<'s> {
         name,
         ItemKind::Function {
           implementation,
-          host,
+          binding,
           attributes: custom,
           test,
           kernel,

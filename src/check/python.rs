@@ -21,6 +21,70 @@ fn argument(ty: &Ty, span: Span) -> Result<()> {
 }
 
 impl Builder<'_, '_> {
+  pub(super) fn python_import(&mut self, name: &Ident) -> Option<Value> {
+    let (path, member) = self.env.scopes.python_name(name)?;
+    let value = self.python_value(PythonOp::Imported(path.to_owned()));
+    Some(match member {
+      Some(name) => self.python_value(PythonOp::Attribute(value.reg, name.to_owned())),
+      None => value,
+    })
+  }
+
+  pub(super) fn python_binding(
+    &mut self,
+    target: &Ident,
+    sig: &crate::resolve::Signature<'_>,
+  ) -> Result<Value> {
+    // Resolve outside the parameter bindings. A pattern still forwards
+    // its original positional slot, even when it discards every field.
+    let function = self.python_import(target).ok_or_else(|| {
+      target
+        .span
+        .error("a Python binding requires an imported Python name")
+        .help("Import the callable in this file or select a member of an imported Python module.")
+    })?;
+    let mut args = Vec::with_capacity(sig.params.len());
+    for (index, ty) in sig.params.iter().enumerate() {
+      argument(ty, sig.patterns[index].span)?;
+      args.push(PythonArg {
+        reg: 1 + index as Reg,
+        ty: ty.clone(),
+      });
+    }
+    let value = self.python_value(PythonOp::Call {
+      function: function.reg,
+      args,
+      keywords: vec![],
+    });
+    match &sig.result {
+      Ty::Unit => Ok(self.unit()),
+      Ty::PyObject => Ok(value),
+      ty if ty.scalar().is_some() || *ty == Ty::ByteArray => Ok(self.value(
+        ty.clone(),
+        Op::Python(Box::new(PythonOp::Checked {
+          value: value.reg,
+          ty: ty.clone(),
+          message: match ty {
+            Ty::I32 => format!(
+              "{} must return an exact Python int for Goo i32",
+              target.value
+            ),
+            Ty::NoneType => format!("{} must return None", target.value),
+            _ => format!("{} must return an exact Python {ty}", target.value),
+          },
+        })),
+      )),
+      ty => Err(
+        target
+          .span
+          .error(format!("unsupported Python binding result `{ty}`"))
+          .help(
+            "Return a scalar, bytearray, PyObject or unit. Use a Goo body for custom conversion.",
+          ),
+      ),
+    }
+  }
+
   pub(super) fn python_value(&mut self, op: PythonOp) -> Value {
     self.value(Ty::PyObject, Op::Python(Box::new(op)))
   }

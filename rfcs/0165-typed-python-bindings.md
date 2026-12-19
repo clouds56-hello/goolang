@@ -1,6 +1,6 @@
 # RFC 0165 · Typed Python function bindings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python imports](0141-python-imports.md), [native hosting](0143-native-python.md), [extensions](0144-python-extensions.md), [Python member names](0149-python-member-names.md)
 
@@ -104,8 +104,13 @@ scalar from silently crossing into typed Goo code.
 
 Existing Python calls still return `PyObject`. Existing explicit scalar
 conversions and portable host bindings retain their rules. No change to
-the portable file or process interface is needed. The compiler gains a
-checked result operation for Python hosts.
+the portable file or process interface is needed.
+
+Rust callers that destructure `syntax::ItemKind::Function` should
+match `binding: Some(FunctionBinding::Host(operation))` in place of
+`host: Some(operation)`. A Python target uses `FunctionBinding::Python`.
+An ordinary Goo body has `binding: None`. Visitors over the public
+intermediate representation need to handle `PythonOp::Checked`.
 
 ## Verification
 
@@ -123,4 +128,24 @@ typed collections and tensor descriptors are separate decisions.
 
 ## Decision and evidence
 
-Proposed to make imported Python call contracts explicit and reusable.
+Adopted the signature form to share contracts across Goo callers.
+The [checker](../src/check/python.rs) resolves the lexical Python import
+and checks the parameter slots and return type. Both the
+[bytecode emitter](../src/python/emit.rs) and [native host](../src/native/results.c)
+require an exact built-in before inspecting size or content. Keeping
+the original conversion operators separate preserves intentional
+coercion in existing programs.
+
+The [execution tests](../tests/cli/python_bindings.rs) cover the guide,
+late loading, a local dependency, overloads, default arguments and
+context managers. The [Python fixture](../tests/fixtures/python_bindings.py)
+checks exception identity, reference release, snapshots, subclasses,
+surrogates and both sides of the scalar limits. The
+[order tests](../tests/order.rs) compare application and test binaries
+for CPython 3.12 through 3.14 and native Linux.
+
+The [trainer](../workloads/byte_lm/src/main.goo) now checks its clock
+and thread configuration and discards the generator returned by the seed
+call. Existing FP32 and BF16 runs on CPU matched the reference weights
+on both hosts. Debug and release compilers emitted identical bytes for
+545 portable example artifacts across the full set of targets.

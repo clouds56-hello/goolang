@@ -15,6 +15,10 @@ use std::iter::unfold;
 use steps::{run_steps, report};
 use updates::train_clipped_sgd;
 
+fn perf_counter() -> float = time::perf_counter;
+fn set_num_threads(count: i32) -> None = torch::set_num_threads;
+fn manual_seed(seed: int) = torch::manual_seed;
+
 fn choice(name: str, choices: [str]) -> str {
   let value = var(name).unwrap_or(choices[0]);
   if !choices.contains(value) {
@@ -48,9 +52,9 @@ fn documents() -> Option<Documents> {
 }
 
 fn main() {
-  torch::set_num_threads(1);
+  set_num_threads(1);
   let seed = setting("GOO_SEED", 42, 0, 9223372036854775807n);
-  torch::manual_seed(seed);
+  manual_seed(seed);
   let device = var("GOO_DEVICE").unwrap_or("cpu");
   let replay = choice("GOO_CUDA_GRAPH", ["0", "1"]) == "1";
   if device.startswith("cuda:") {
@@ -160,11 +164,11 @@ fn measure(
   model: PyObject, device: str, probe: PyObject, labels: PyObject, timed: bool, run: () => float,
 ) {
   let before = probe_loss(model, probe, labels);
-  let start = if timed { float(time::perf_counter()) } else { 0.0 };
+  let start = if timed { perf_counter() } else { 0.0 };
   let tokens = run();
   if timed {
     if bool(probe.is_cuda) { cuda::synchronize(probe.device); }
-    let elapsed = float(time::perf_counter()) - start;
+    let elapsed = perf_counter() - start;
     println(f"training {elapsed:.6f} s  {tokens / elapsed:.0f} tokens/s");
   }
   let after = probe_loss(model, probe, labels);

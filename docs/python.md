@@ -71,7 +71,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 - The usual file and block scope rules apply. A local module tree or direct
   dependency named `python` keeps its meaning. Expose a Goo wrapper to
   share a Python operation with another package.
-- Each Python read or call produces a `PyObject`. It holds the original
+- Each direct Python read or call produces a `PyObject`. It holds the original
   Python reference. Assignments, parameters and returns preserve identity.
   A type alias such as `Tensor` describes the intended use and performs no
   runtime validation of a Python class.
@@ -94,14 +94,72 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
   Goo closures and records require an explicit adapter.
 - A Python exception reaches the calling Python frame unchanged. Missing
   packages fail at load time. A misspelled attribute or incorrect argument
-  list can fail at runtime. Give Goo callers typed wrappers for common
-  operations.
+  list can fail at runtime. Give Goo callers [typed bindings](#declare-a-typed-python-function)
+  for common operations.
 
 The entire package graph, including tests and local dependencies, shares
 a target. `goo check` checks the Goo code without executing Python.
 `goo check -t wasm` rejects Python imports, including unused bindings.
 Keep reusable preprocessing in a separate portable package and depend on
 it from the program that imports Python.
+
+## Declare a typed Python function
+
+Use a Goo signature when several callers depend on the same Python
+interface. For example, this program maps a Python function over a
+Goo list and passes the result to another Python function.
+
+```rust
+use python::math;
+use python::builtins::len as py_len;
+
+fn main() {
+  let scores = [9.0, 16.0, 25.0].map(root);
+  println(count(scores), scores);
+}
+
+fn root(x: float) -> float = math::sqrt;
+fn count(values: [float]) -> i32 = py_len;
+```
+
+Run with `goo run file.goo -t python` or `goo run file.goo -t native`.
+Both print `3 [3.0, 4.0, 5.0]`. Calling `root("9")` fails at compile
+time. If you change the result of `root` to `i32`, the first call
+raises `TypeError` because `math.sqrt` returns a Python float.
+
+Import the target in the declaring file. A selected member like
+`math::sqrt` is looked up on each call. A directly imported name
+like `py_len` keeps the object bound at module load. The compiler
+checks the Goo signature without importing Python, so the installed
+library must still accept the call at runtime.
+
+Use ordinary Goo visibility, aliases, overloads and default arguments.
+Each parameter supplies one positional Python argument, even a pattern
+that unpacks a tuple. A call such as `root(x: 4.0)` uses the Goo
+parameter name. For Python keyword arguments, write a Goo body and
+call the Python function directly. Bindings must be non-generic and
+carry no attributes.
+
+| Declared result | Python return |
+| --- | --- |
+| `PyObject` | Any object, preserving identity and tensor gradient history |
+| Omitted or `()` | Discard the value after a successful call |
+| `None` | Only `None` |
+| `i32` | Exact `int` from −2,147,483,648 through 2,147,483,647 |
+| `int`, `bool`, `float`, `complex`, `str`, `bytes` | Exact corresponding built-in |
+| `bytearray` | Exact built-in, copied into a snapshot |
+
+These checks reject subclasses and never invoke a conversion method on
+a mismatched value. Python `True` is a valid `bool` and fails both
+integer signatures. Excessive integer magnitudes, UTF-8 lengths or
+binary lengths raise `OverflowError` at the [scalar limits](../rfcs/0012-scalar-expansion.md).
+Text must be encodable as UTF-8. Python exceptions propagate through
+`with` blocks as usual.
+
+The [trainer](../workloads/byte_lm/src/main.goo) checks the clock's
+`float` return and requires `torch.set_num_threads` to return `None`.
+It discards the generator returned by `torch.manual_seed`. See
+[RFC 0165](../rfcs/0165-typed-python-bindings.md) for the full rules.
 
 ## Python names that are Goo keywords
 

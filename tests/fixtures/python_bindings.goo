@@ -1,0 +1,22 @@
+use python::PyObject;
+use python::goo_typed_test as provider;
+use python::goo_typed_test::identity as saved;
+
+pub fn as_small(x: PyObject) -> i32 = provider::identity;
+pub fn as_integer(x: PyObject) -> int = provider::identity;
+pub fn as_flag(x: PyObject) -> bool = provider::identity;
+pub fn as_float(x: PyObject) -> float = provider::identity;
+pub fn as_complex(x: PyObject) -> complex = provider::identity;
+pub fn as_text(x: PyObject) -> str = provider::identity;
+pub fn as_bytes(x: PyObject) -> bytes = provider::identity;
+pub fn as_array(x: PyObject) -> bytearray = provider::identity;
+pub fn as_none(x: PyObject) -> None = provider::identity;
+pub fn as_object(provider: PyObject) -> PyObject = provider::identity;
+pub fn ignore(x: PyObject) = provider::identity;
+pub fn keyword(x: str) -> str = provider::match;
+pub fn original(saved: PyObject) -> PyObject = saved;
+pub fn missing() -> PyObject = provider::missing;
+pub fn coercion(x: PyObject) -> i32 { i32(provider::identity(x)) }
+
+fn pair((_, _): (int, str), _: bool) -> PyObject = provider::arguments;
+pub fn forward() -> PyObject { pair((2n, "二"), true) }

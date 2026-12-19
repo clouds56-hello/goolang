@@ -12,7 +12,10 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
       match op {
         Op::Python(op) => match &mut **op {
           PythonOp::Imported(_) => (),
-          PythonOp::Attribute(r, _) | PythonOp::Convert(_, r) | PythonOp::Repr(r) => visit(r),
+          PythonOp::Attribute(r, _)
+          | PythonOp::Convert(_, r)
+          | PythonOp::Checked { value: r, .. }
+          | PythonOp::Repr(r) => visit(r),
           PythonOp::Index(base, index) => {
             visit(base);
             visit(&mut index.reg);

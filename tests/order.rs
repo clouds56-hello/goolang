@@ -28,6 +28,71 @@ fn artifacts(package: &Package, tests: &[&str]) -> Vec<Vec<u8>> {
 }
 
 #[test]
+fn typed_python_bindings_keep_their_lexical_target_in_any_order() {
+  fn build(reverse: bool) -> Vec<Vec<u8>> {
+    let mut package = Package::single("");
+    package.sources.clear();
+    for (name, mut items) in [
+      (
+        "main",
+        vec![
+          "use ops::{power, root};",
+          "use python::builtins as lib;",
+          "fn count(xs: [float]) -> i32 = lib::len;",
+          "fn main() { println(count([power(4.0)].map(root))); }",
+          "#[test] fn test_root() { assert(root(power(7.0)) == 7.0); }",
+        ],
+      ),
+      (
+        "ops",
+        vec![
+          "fn root(lib: float) -> Number = lib::sqrt;",
+          "fn power(n: Number, exp: Number = 2.0) -> Number = lib::pow;",
+          "type Number = float;",
+          "use python::math as lib;",
+        ],
+      ),
+    ] {
+      if reverse {
+        items.reverse();
+      }
+      package.sources.push(Source {
+        path: format!("src/{name}.goo").into(),
+        text: items.join("\n"),
+      });
+    }
+    if reverse {
+      package.sources.reverse();
+    }
+    let app = package
+      .check()
+      .unwrap_or_else(|e| panic!("{}", package.render(&e)));
+    let suite = package.test_suite("").unwrap();
+    assert_eq!(suite.names().collect::<Vec<_>>(), ["test_root"]);
+    let mut files = vec![];
+    for version in [
+      python::Version::Py312,
+      python::Version::Py313,
+      python::Version::Py314,
+    ] {
+      files.push(python::emit_for(&app, version).unwrap());
+      files.push(python::emit_tests(&suite, version).unwrap());
+    }
+    if std::env::var_os("GOO_TEST_NATIVE").is_some() && goolang::native::check_host().is_ok() {
+      files.push(goolang::native::emit(&app).unwrap());
+      files.push(std::fs::read(goolang::native::compile_tests(&suite).unwrap()).unwrap());
+    }
+    files
+  }
+  for (index, (first, reversed)) in build(false).iter().zip(build(true)).enumerate() {
+    assert!(
+      *first == reversed,
+      "order changed typed Python artifact {index}"
+    );
+  }
+}
+
+#[test]
 fn macro_expansion_order_preserves_capture_slots_and_every_artifact() {
   let mut package = Package::single("");
   // Move the closure's two expansion IDs across the boundary from

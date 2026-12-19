@@ -32,7 +32,7 @@ pub struct Signature<'a> {
   pub public: bool,
   pub test: bool,
   pub kernel: Option<KernelOptions>,
-  pub(crate) host: Option<Host>,
+  pub(crate) binding: Option<&'a FunctionBinding>,
   pub(crate) protocol: Option<&'a Ident>,
   pub generics: &'a [Ident],
   pub params: Vec<Ty>,
@@ -455,7 +455,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
         }
         ItemKind::Function {
           implementation,
-          host,
+          binding,
           attributes: _,
           test,
           kernel,
@@ -488,7 +488,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             public: root && exported,
             test: root && *test,
             kernel: *kernel,
-            host: *host,
+            binding: binding.as_ref(),
             protocol: implementation
               .as_ref()
               .and_then(|imp| imp.protocol.as_ref()),
@@ -503,7 +503,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             result: env.ty(result, generics)?,
             body,
           };
-          if let Some(host) = host {
+          if let Some(FunctionBinding::Host(host)) = binding {
             let (params, result) = match host {
               Host::Argument => (vec![Ty::I32], Ty::option(Ty::Bytes)),
               Host::Environment => (vec![Ty::Str], Ty::option(Ty::Bytes)),

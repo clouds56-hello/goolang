@@ -168,10 +168,16 @@ impl Host {
 }
 
 #[derive(Clone, Debug)]
+pub enum FunctionBinding {
+  Host(Host),
+  Python(Ident),
+}
+
+#[derive(Clone, Debug)]
 pub enum ItemKind {
   Function {
     implementation: Option<Implementation>,
-    host: Option<Host>,
+    binding: Option<FunctionBinding>,
     attributes: Vec<MacroCall>,
     test: bool,
     kernel: Option<KernelOptions>,
