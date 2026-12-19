@@ -22,6 +22,24 @@ struct Manifest {
   package: Metadata,
   #[serde(default)]
   dependencies: BTreeMap<String, Dependency>,
+  #[serde(default, deserialize_with = "python_table")]
+  python: PythonMetadata,
+}
+
+// Serde also accepts a struct's fields in a positional array. Require
+// named fields even when the table uses TOML's inline form.
+fn python_table<'de, D: serde::Deserializer<'de>>(input: D) -> Result<PythonMetadata, D::Error> {
+  toml::Table::deserialize(input)?
+    .try_into()
+    .map_err(serde::de::Error::custom)
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PythonMetadata {
+  name: Option<String>,
+  #[serde(default)]
+  requires: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +68,7 @@ pub struct Package {
   pub version: Option<String>,
   pub root: PathBuf,
   pub sources: Vec<Source>,
+  python: PythonMetadata,
   graph: Graph,
 }
 
@@ -111,6 +130,7 @@ impl Package {
         name,
         root: dir.to_owned(),
         version: None,
+        python: PythonMetadata::default(),
         graph: Graph::default(),
         sources: vec![Source {
           text: read(&path)?,
@@ -128,10 +148,12 @@ impl Package {
     let Manifest {
       package: Metadata { name, version },
       dependencies,
+      python,
     } = Self::manifest(root)?;
     Ok(Self {
       name,
       version,
+      python,
       root: root.to_owned(),
       sources: Self::read_sources(root)?,
       graph: Graph::load(root, dependencies)?,
@@ -176,6 +198,7 @@ impl Package {
     Self {
       name: "main".to_owned(),
       version: None,
+      python: PythonMetadata::default(),
       root: PathBuf::from("."),
       graph: Graph::default(),
       sources: vec![Source {
@@ -188,6 +211,26 @@ impl Package {
   /// Number of distinct local dependencies, including transitive ones.
   pub fn dependency_count(&self) -> usize {
     self.graph.units.len().saturating_sub(1)
+  }
+
+  /// Explicit Python wheel name of this package, before any CLI override.
+  pub fn python_name(&self) -> Option<&str> {
+    self.python.name.as_deref()
+  }
+
+  /// Python requirements and their source manifest, once per declaring package.
+  pub fn python_requirements(&self) -> impl Iterator<Item = (PathBuf, &[String])> {
+    std::iter::once((&self.root, &self.python.requires))
+      .chain(
+        self
+          .graph
+          .units
+          .iter()
+          .skip(1)
+          .map(|u| (&u.root, &u.python_requires)),
+      )
+      .filter(|(_, requires)| !requires.is_empty())
+      .map(|(root, requires)| (root.join(MANIFEST), requires.as_slice()))
   }
 
   fn inputs(&self) -> impl Iterator<Item = (usize, &Source)> {

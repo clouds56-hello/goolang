@@ -40,16 +40,41 @@ def install(python, *files, fail=False):
 
 
 def check_basic(folder):
-  name = ["--name", "goo_numbers"]
   with tempfile.TemporaryDirectory() as source:
     package = Path(source) / "numbers"
     shutil.copytree(project / "examples/numbers", package, ignore=shutil.ignore_patterns("build"))
-    wheels = {target: build(folder / target, package, target, *name)
+    wheels = {target: build(folder / target, package, target)
       for target in ["python", "extension"]}
-    wrong = build(folder / "wrong", package, "python", *name,
+    wrong = build(folder / "wrong", package, "python",
       minor="3.12" if version != "3.12" else "3.13")
-    missing = build(folder / "missing", package, "python", "--name", "missing_test",
-      "--requires", "missing-goo-wheel-fixture>=1.0")
+    # Only the local helper mentions the external distribution.
+    with (package / "Goo.toml").open("a", encoding="utf-8") as manifest:
+      manifest.write('\n[dependencies]\nhelper = { path = "helper" }\n')
+    (package / "src/client.goo").write_text("""
+use helper::lib::answer;
+pub fn dependency_answer() -> i32 { answer() }
+""", encoding="utf-8")
+    helper = package / "helper"
+    (helper / "src").mkdir(parents=True)
+    (helper / "src/lib.goo").write_text("""
+use python::missing_goo_wheel_fixture as fixture;
+pub fn answer() -> i32 { i32(fixture::answer()) }
+""", encoding="utf-8")
+    (helper / "Goo.toml").write_text("""
+[package]
+name = "helper"
+version = "1.0"
+[python]
+name = "bundled_helper"
+requires = ["missing-goo-wheel-fixture>=1.0"]
+""", encoding="utf-8")
+    missing = build(folder / "missing", package, "python", "--name", "missing_test")
+    provider = Path(source) / "external"
+    (provider / "src").mkdir(parents=True)
+    (provider / "Goo.toml").write_text(
+      '[package]\nname = "missing_goo_wheel_fixture"\nversion = "1.0"\n', encoding="utf-8")
+    (provider / "src/lib.goo").write_text("pub fn answer() -> i32 { 42 }\n", encoding="utf-8")
+    dependency = build(folder / "provider", provider, "python")
 
   # The same client runs in each fresh environment after deleting the sources.
   client = folder / "client.py"
@@ -75,8 +100,15 @@ print(Path(lib.__file__).name)
     assert file == ("goo_numbers.pyc" if target == "python" else "goo_numbers.so")
     assert "supported wheel" in install(python, wrong, fail=True)
     assert "missing-goo-wheel-fixture" in install(python, missing, fail=True)
+    install(python, missing, "--find-links", dependency.parent)
+    command(python, "-I", "-c", """
+import missing_test
+from importlib.metadata import requires
+assert requires("missing-test") == ["missing-goo-wheel-fixture>=1.0"]
+assert missing_test.dependency_answer() == 42
+""", cwd=folder)
     assert command(python, "-I", client, cwd=folder).strip() == file
-    print(version, target, "isolated client passed, incompatible wheel and absent dependency rejected")
+    print(version, target, "client passed, incompatible wheel rejected, missing dependency recovered locally")
 
 
 def check_installed_entry(python, folder):
@@ -111,10 +143,11 @@ def check_training(folder):
   base = project / "workloads"
   ops = build(folder / "ops", base / "train_ops", "extension", "--requires", "torch")
   for target in ["python", "extension"]:
-    model = build(folder / target, base / "byte_lm", target, "--requires", "torch")
+    model = build(folder / target, base / "byte_lm", target)
     python = environment(folder / (target + "_env"), system=True)
     install(python, ops, model)
     path = command(python, "-I", "-c", """
+from importlib.metadata import requires
 from pathlib import Path
 import sys
 import torch
@@ -122,6 +155,7 @@ import byte_lm
 import train_ops
 
 for module in [byte_lm, train_ops]:
+  assert requires(module.__name__) == ["torch"]
   assert Path(module.__file__).is_relative_to(sys.prefix)
 print(byte_lm.__file__)
 """, cwd=folder).strip()

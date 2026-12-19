@@ -43,9 +43,14 @@ These commands target CPython 3.14 on Linux x86-64. The kernel
 extension needs matching headers and Clang at build time.
 
 ```sh
-goo wheel workloads/byte_lm --requires torch --out-dir target/wheels
+goo wheel workloads/byte_lm --out-dir target/wheels
 goo wheel workloads/train_ops -t extension --requires torch --out-dir target/wheels
 ```
+
+The [trainer manifest](Goo.toml) and [tensors package](../../packages/tensors/Goo.toml)
+both declare `torch`. The wheel records [one combined requirement](../../docs/python.md#keep-wheel-settings-in-gootoml).
+The kernel package can also run on CPU buffers alone, so its training
+build adds the requirement on the command line.
 
 In a clean environment with PyTorch already installed, run these
 commands from the directory containing the wheels.

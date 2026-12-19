@@ -197,7 +197,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0176](0176-python-wheels.md) | Installable Python modules | Implemented |
 | [0177](0177-lazy-flat-map.md) | Lazy `flat_map` | Implemented |
 | [0178](0178-tensor-kernel-outputs.md) | Reusable PyTorch kernel outputs | Implemented |
-| [0179](0179-python-package-metadata.md) | Python wheel metadata in Goo packages | Proposed |
+| [0179](0179-python-package-metadata.md) | Python wheel metadata in Goo packages | Implemented |
 | [0180](0180-transformer-dimensions.md) | Configurable transformer dimensions | Proposed |
 | [0181](0181-training-windows.md) | Training context and batch size | Proposed |
 | [0182](0182-gradient-accumulation.md) | Gradient accumulation within a training batch | Proposed |

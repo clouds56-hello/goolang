@@ -93,7 +93,24 @@ and runs the same independent reference client against both targets.
 The [installed bytecode trainer](../workloads/byte_lm/README.md#run-from-a-python-environment)
 can run, save state and resume with `python3 -m byte_lm`.
 
-Next, make a project's Python requirements reusable across builds.
+[Python requirements in Goo.toml](python.md#keep-wheel-settings-in-gootoml)
+travel with a library. A wheel built from the whole package graph
+contains one compatible requirement per distribution. The installer
+test supplies a missing transitive dependency from a local wheel and
+runs the client after removing the original sources.
+
+### 7. Scale the training workload
+
+Next, make the transformer's depth, hidden width, attention heads
+and feed-forward size configurable. Check causal predictions, parameter
+registration, optimizer state and checkpoint compatibility against
+PyTorch. Keep the current small model as a reproducible default.
+
+Then vary context length and batch size across random and streamed
+data, including held-out evaluation, partial batches and restarts.
+Add gradient accumulation so a larger effective batch can fit a
+smaller device. Check updates against a full batch and measure the
+effect on peak memory and throughput.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

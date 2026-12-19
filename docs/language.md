@@ -120,6 +120,7 @@ Write `use orders::sample_order as sample;` and `use billing::{Amount, Line, PAC
 - `pub` exposes functions, constants, structs, enums and aliases for import. A function keeps access to the private declarations of its own package. Ordinary local bindings may shadow imported names.
 - Paths that reach the same directory share a single package and the same nominal types. Separate directories have separate types even if their display names agree. Cyclic dependencies are errors.
 - The compiler checks the complete graph and links the code that the root needs. Only the root provides the entry point, host exports and selected tests. Each built artifact runs independently of the source tree.
+- When building a Python wheel, declare external distributions in [the `[python]` table](python.md#keep-wheel-settings-in-gootoml). Wheel requirements from local packages do not affect which names are in scope.
 
 The [invoice example](../examples/invoice/packages/billing/src/totals.goo) defines `subtotal` in the billing package. The dependency key `billing` belongs in the import. Choose a spelling at the call site.
 

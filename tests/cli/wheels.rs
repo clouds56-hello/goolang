@@ -1,4 +1,6 @@
 use super::*;
+#[path = "wheel_requirements.rs"]
+mod requirements;
 
 fn package(root: &Path) {
   write(
@@ -123,6 +125,12 @@ fn cross_build_bytecode_wheels_without_any_interpreter() {
   let dir = tempdir().unwrap();
   let root = dir.path();
   package(root);
+  let manifest = fs::read_to_string(root.join("Goo.toml")).unwrap();
+  write(
+    root,
+    "Goo.toml",
+    &format!("{manifest}\n[python]\nname = 'project_name'\nrequires = ['tensor-lib>=1.4']\n"),
+  );
   for version in ["3.12", "3.13", "3.14"] {
     let result = Command::new(GOO)
       .env_clear()

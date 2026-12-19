@@ -1,11 +1,12 @@
-//! Single-module Python distributions (RFC 0176).
+//! Single-module Python distributions (RFCs 0176 and 0179).
+mod requirements;
+
 use super::{Input, install};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::{Args, ValueEnum};
 use goolang::{native, python::Version};
 use sha2::{Digest, Sha256};
 use std::{
-  collections::BTreeMap,
   env::consts::ARCH,
   io::{Cursor, Write},
   path::PathBuf,
@@ -22,7 +23,7 @@ pub(super) struct Options {
   /// Override the distribution and import name from Goo.toml.
   #[arg(long)]
   name: Option<String>,
-  /// Declare a Python dependency such as torch or torch>=2.6. Repeat for more.
+  /// Add a Python requirement to those in Goo.toml, e.g. torch>=2.6. Repeat for more.
   #[arg(long, value_name = "REQUIREMENT")]
   requires: Vec<String>,
   /// Write the wheel here instead of the package's build directory.
@@ -46,7 +47,11 @@ impl Options {
       return Err("use --cuda with --target extension to embed GPU kernels".into());
     }
     let (pkg, program) = self.input.check()?;
-    let name = self.name.as_deref().unwrap_or(&pkg.name);
+    let name = self
+      .name
+      .as_deref()
+      .or_else(|| pkg.python_name())
+      .unwrap_or(&pkg.name);
     let module = import_name(name)?;
     let release = pkg
       .version
@@ -54,7 +59,8 @@ impl Options {
       .filter(|v| valid_release(v))
       .ok_or("a wheel needs a numeric [package] version in Goo.toml such as 0.1.0")?;
     let dist = format!("{}-{release}", normalized(name));
-    let metadata = metadata(name, release, version, &self.requires)?;
+    let dependencies = requirements::collect(&pkg, &self.requires)?;
+    let metadata = metadata(name, release, version, dependencies);
     let py = format!("cp3{}", version.minor());
     let (file, tag, bytes) = match self.target {
       Target::Python => (
@@ -143,40 +149,20 @@ fn valid_release(value: &str) -> bool {
   })
 }
 
-fn metadata(
+fn metadata<'a>(
   name: &str,
   release: &str,
   version: Version,
-  requirements: &[String],
-) -> Result<String, String> {
-  let mut dependencies = BTreeMap::new();
-  for requirement in requirements {
-    let (package, release) = requirement
-      .split_once(">=")
-      .or_else(|| requirement.split_once("=="))
-      .map_or((requirement.as_str(), None), |(name, version)| {
-        (name, Some(version))
-      });
-    if !valid_distribution(package) || release.is_some_and(|v| !valid_release(v)) {
-      return Err(format!(
-        "invalid --requires {requirement:?}. Use a distribution name, optionally followed by >= or == and a numeric release."
-      ));
-    }
-    if dependencies
-      .insert(normalized(package), requirement)
-      .is_some()
-    {
-      return Err(format!("duplicate Python dependency {package:?}"));
-    }
-  }
+  dependencies: impl Iterator<Item = &'a str>,
+) -> String {
   let mut result = format!(
     "Metadata-Version: 2.1\nName: {name}\nVersion: {release}\nRequires-Python: ==3.{}.*\n",
     version.minor(),
   );
-  for requirement in dependencies.values() {
+  for requirement in dependencies {
     result.push_str(&format!("Requires-Dist: {requirement}\n"));
   }
-  Ok(result)
+  result
 }
 
 fn archive(

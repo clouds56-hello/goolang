@@ -366,11 +366,12 @@ shows how to select a bytecode build explicitly.
 
 Use `goo wheel` to move a module into an existing Python environment.
 The installer only needs the wheel and any declared dependencies.
-This example targets CPython 3.14 and names the module `goo_numbers`
-to keep Python's standard `numbers` module available.
+This example targets CPython 3.14. Its [manifest](../examples/numbers/Goo.toml)
+names the wheel module `goo_numbers` to keep Python's standard
+`numbers` module available.
 
 ```sh
-goo wheel examples/numbers --name goo_numbers --out-dir target/wheels
+goo wheel examples/numbers --out-dir target/wheels
 python3 -m venv target/wheel_env
 target/wheel_env/bin/python -m pip install --no-index target/wheels/goo_numbers-0.1.0-cp314-none-any.whl
 target/wheel_env/bin/python -I -c 'import goo_numbers, numbers; print(goo_numbers.describe(97))'
@@ -392,34 +393,65 @@ Switching between two builds of one version requires a new environment
 or `pip install --force-reinstall`.
 
 ```sh
-goo wheel workloads/byte_lm --requires torch --out-dir target/wheels
+goo wheel workloads/byte_lm --out-dir target/wheels
 goo wheel workloads/train_ops -t extension --requires torch --out-dir target/wheels
 ```
 
-Both commands record the PyTorch dependency for pip. In an offline
+Both commands record the PyTorch dependency for pip. The trainer
+declares it in [Goo.toml](../workloads/byte_lm/Goo.toml). The
+kernel library can work with ordinary CPU buffers without PyTorch,
+so the training build adds `--requires torch`. In an offline
 environment install PyTorch first or supply local wheels for it and
 its dependencies with `--find-links`. To embed GPU code in the kernel
 extension, add `--cuda` and install the wheel with `1cuda` in its name.
 This build tag distinguishes files. An installer cannot select a GPU
 build by inspecting the machine's driver.
 
+### Keep wheel settings in Goo.toml
+
+Put the Python-facing name and required distributions in the package
+that uses them. Both fields in `[python]` are optional.
+
+```toml
+[package]
+name = "scores"
+version = "0.1.0"
+
+[python]
+name = "goo_scores"
+requires = ["torch>=2.6"]
+```
+
+With this manifest `goo wheel` creates the module `goo_scores`.
+Use `import goo_scores` in Python. Ordinary `goo build` outputs still
+use the Goo package name.
+
 - Set `[package]` `version` in `Goo.toml` to a numeric release such as
   `0.1.0`. Avoid leading zeros in each component.
-- By default the package name determines the import. The name must
+- Choose the name with `--name`, then `[python] name`, falling back
+  to the Goo package name. The selected name must
   start with an ASCII letter, end with a letter or digit and contain
   only ASCII letters, digits, hyphens and underscores. Hyphens become
-  underscores for `import`. Case is preserved. Use `--name` for an
-  invalid name, a Python keyword or a conflict with another module.
-- Local Goo dependencies are compiled into the module. Repeat
-  `--requires` for each external Python distribution. Use a name,
+  underscores for `import`. Case is preserved. Avoid Python keywords.
+- Local Goo dependencies are compiled into the module. Each package's
+  `requires` contributes to the final wheel, including transitive
+  dependencies. A shared package contributes once. Repeat `--requires`
+  to add or tighten requirements for one build. Use a name,
   a quoted minimum like `'torch>=2.6'` or a pin like `'numpy==2.2'`.
   The compiler does not resolve packages or infer distributions from
-  imports. A missing dependency reported by pip needs to be available
-  to the installer before the application can run.
+  imports. Specify required distributions explicitly, including ones
+  whose names differ from their imports.
+- Declare each distribution once per manifest and once at most on
+  the command line. Case and runs of `-`, `_` and `.` do not distinguish
+  distributions. Across sources the largest minimum wins. A pin must
+  agree with all pins and satisfy every minimum. For example, the
+  manifest above accepts `--requires 'torch==2.10'`. A pin of `2.5`
+  reports both conflicting sources and leaves the old wheel intact.
 
-See [RFC 0176](../rfcs/0176-python-wheels.md) for naming and metadata
-rules and the [installation tests](../tests/wheel_install.py) for
-the Python migration and training examples.
+See [RFC 0176](../rfcs/0176-python-wheels.md) for archive rules,
+[RFC 0179](../rfcs/0179-python-package-metadata.md) for a complete
+package and the [installation tests](../tests/wheel_install.py) for
+an offline installation with a local dependency.
 
 ## Compile a Python extension
 

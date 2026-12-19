@@ -1,6 +1,6 @@
 # RFC 0179 · Python wheel metadata in Goo packages
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Local dependencies](0020-local-dependencies.md), [installable Python modules](0176-python-wheels.md)
 
@@ -122,4 +122,17 @@ and import names and other version operators can be designed later.
 
 ## Decision and evidence
 
-Proposed to keep deployment metadata next to the package that owns it.
+Implemented after checking offline installation of both module targets.
+A project can now [keep wheel settings in its manifest](../docs/python.md#keep-wheel-settings-in-gootoml)
+and get the same archive as an equivalent command-line build.
+The [merger](../src/wheel/requirements.rs) compares version components
+as decimal strings, with no fixed integer bound. Review also found that
+Serde could interpret an array as positional fields. The [loader](../src/package.rs)
+now requires a table.
+
+[Package tests](../tests/cli/wheel_requirements.rs) cover shared
+dependencies, version conflicts, order-independent bytes, invalid
+tables and unchanged ordinary outputs. [Installer tests](../tests/wheel_install.py)
+used local wheels on Linux x86-64 with CPython 3.12, 3.13 and 3.14.
+The installed trainer resumed against CPU PyTorch on 3.14 and
+produced the same 17 weight tensors as a continuous run.

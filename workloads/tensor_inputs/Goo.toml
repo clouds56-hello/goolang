@@ -4,3 +4,6 @@ version = "0.1.0"
 
 [dependencies]
 tensors = { path = "../../packages/tensors" }
+
+[python]
+requires = ["torch"]
