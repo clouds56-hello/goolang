@@ -2,6 +2,7 @@
 //! the surrounding contiguous load/store loop for each storage format.
 //! Both CPU and device entry points use the same checked IR.
 mod grad;
+mod sum;
 
 use super::*;
 use goo_runtime::{Operation, Scalar};
@@ -118,8 +119,13 @@ fn block(out: &mut String, insts: &[Inst], real: &str, depth: usize) {
   }
 }
 
-pub(super) fn name(f: &Function, format: &str) -> String {
-  format!("goo_kernel_{}_{format}", emit::symbol(&f.name))
+fn name(f: &Function, format: &str) -> String {
+  let op = if f.kernel_options.sum {
+    "sum"
+  } else {
+    "kernel"
+  };
+  format!("goo_{op}_{}_{format}", emit::symbol(&f.name))
 }
 
 pub(super) fn bindings(out: &mut String, id: usize, f: &Function) {
@@ -128,11 +134,16 @@ pub(super) fn bindings(out: &mut String, id: usize, f: &Function) {
     let symbol = name(f, format);
     let derivative = if f.kernel_options.grad {
       let vjp = vjp_name(f, format);
-      format!("{vjp}, \"{vjp}\"")
+      format!(", .backward = {vjp}, .backward_name = \"{vjp}\"")
     } else {
-      "NULL, NULL".into()
+      String::new()
     };
-    writeln!(out, "  {{ {symbol}, \"{symbol}\", {derivative} }},").unwrap();
+    let host = if f.kernel_options.sum { "sum" } else { "cpu" };
+    writeln!(
+      out,
+      "  {{ .{host} = {symbol}, .device_name = \"{symbol}\"{derivative} }},"
+    )
+    .unwrap();
   }
   out.push_str("};\n");
   if f.kernel_options.grad {
@@ -181,6 +192,13 @@ pub(super) fn generate(out: &mut String, program: &Program, device: bool) {
     return;
   }
   out.push_str(include_str!("kernels/values.h"));
+  if device
+    && kernels
+      .clone()
+      .any(|(_, f)| f.public && f.kernel_options.sum)
+  {
+    out.push_str(include_str!("kernels/shuffle.h"));
+  }
   for real in ["float", "double"] {
     let mut bodies = String::new();
     for (id, f) in kernels.clone() {
@@ -202,7 +220,11 @@ pub(super) fn generate(out: &mut String, program: &Program, device: bool) {
   for (id, f) in kernels.filter(|(_, f)| f.public) {
     for (format, ty) in FORMATS {
       let format = Storage { format, ty };
-      entry(out, id, f, format, device, false);
+      if f.kernel_options.sum {
+        sum::entry(out, id, f, format, device);
+      } else {
+        entry(out, id, f, format, device, false);
+      }
       if f.kernel_options.grad {
         entry(out, id, f, format, device, true);
       }
@@ -242,6 +264,42 @@ impl Storage {
       _ => format!("({}){expr}", self.ty),
     }
   }
+
+  fn device_inputs(self, out: &mut String, count: usize, backward: bool) {
+    let ty = self.ty;
+    for i in 0..count {
+      if backward {
+        write!(out, ", {ty} *__restrict__ g{i}").unwrap();
+      }
+      write!(out, ", const {ty} *a{i}, double s{i}").unwrap();
+    }
+  }
+
+  fn host_inputs(self, out: &mut String, count: usize, backward: bool) {
+    let ty = self.ty;
+    let real = self.real();
+    for i in 0..count {
+      if backward {
+        writeln!(out, "  {ty} *restrict g{i} = gradients[{i}];").unwrap();
+      }
+      writeln!(
+        out,
+        "  const {ty} *a{i} = inputs[{i}];\n  {real} s{i} = a{i} ? 0 : ({real})scalars[{i}];"
+      )
+      .unwrap();
+    }
+  }
+
+  fn arguments(self, out: &mut String, count: usize, pad: &str) -> String {
+    let real = self.real();
+    let mut args = Vec::new();
+    for i in 0..count {
+      let read = self.load(&format!("a{i}[i]"));
+      writeln!(out, "{pad}{real} x{i} = a{i} ? {read} : ({real})s{i};").unwrap();
+      args.push(format!("x{i}"));
+    }
+    args.join(", ")
+  }
 }
 
 fn entry(
@@ -259,6 +317,7 @@ fn entry(
     name(f, format)
   };
   let real = storage.real();
+  let seed_ty = if f.kernel_options.sum { real } else { ty };
   let count = f.params.len();
   if device {
     write!(
@@ -267,16 +326,11 @@ fn entry(
     )
     .unwrap();
     if backward {
-      write!(out, ", const {ty} *upstream, unsigned long long group").unwrap();
+      write!(out, ", const {seed_ty} *upstream, unsigned long long group").unwrap();
     } else {
       write!(out, ", {ty} *__restrict__ dst").unwrap();
     }
-    for i in 0..count {
-      if backward {
-        write!(out, ", {ty} *__restrict__ g{i}").unwrap();
-      }
-      write!(out, ", const {ty} *a{i}, double s{i}").unwrap();
-    }
+    storage.device_inputs(out, count, backward);
     out.push_str(") {\n  unsigned long long i = (unsigned long long)__nvvm_read_ptx_sreg_ctaid_x() * __nvvm_read_ptx_sreg_ntid_x() + __nvvm_read_ptx_sreg_tid_x();\n  if (i < n) {\n");
   } else {
     let result = if backward {
@@ -286,31 +340,21 @@ fn entry(
     };
     writeln!(out, "void {name}(uint64_t n, {result}, const void *const *inputs, const double *scalars) {{\n  if (!n) return;").unwrap();
     if backward {
-      writeln!(out, "  const {ty} *upstream = seed;").unwrap();
+      writeln!(out, "  const {seed_ty} *upstream = seed;").unwrap();
     } else {
       writeln!(out, "  {ty} *dst = output;").unwrap();
     }
-    for i in 0..count {
-      if backward {
-        writeln!(out, "  {ty} *restrict g{i} = gradients[{i}];").unwrap();
-      }
-      writeln!(
-        out,
-        "  const {ty} *a{i} = inputs[{i}];\n  {real} s{i} = a{i} ? 0 : ({real})scalars[{i}];"
-      )
-      .unwrap();
-    }
+    storage.host_inputs(out, count, backward);
     out.push_str("  for (uint64_t i = 0; i < n; i++) {\n");
   }
-  let mut args = Vec::new();
-  for i in 0..count {
-    let read = storage.load(&format!("a{i}[i]"));
-    writeln!(out, "    {real} x{i} = a{i} ? {read} : ({real})s{i};").unwrap();
-    args.push(format!("x{i}"));
-  }
-  let args = args.join(", ");
+  let args = storage.arguments(out, count, "    ");
   if backward {
-    let upstream = storage.load("upstream[group == 1 ? i : (group ? i / group : 0)]");
+    let index = "upstream[group == 1 ? i : (group ? i / group : 0)]";
+    let upstream = if f.kernel_options.sum {
+      index.into()
+    } else {
+      storage.load(index)
+    };
     writeln!(
       out,
       "    {real} args[] = {{{args}}}, gradients_out[{count}];"

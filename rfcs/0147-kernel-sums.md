@@ -1,6 +1,6 @@
 # RFC 0147 · Last-axis kernel sums
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Elementwise kernels](0145-numerical-kernels.md), [Kernel gradients](0146-kernel-gradients.md)
 
@@ -128,3 +128,12 @@ parallel reductions remain candidates for subsequent work.
 The training design calls for a first reduction inside a differentiable
 model. Use a scalar contribution so the same Goo code remains executable
 on every existing program target.
+
+The [row emitter](../src/native/kernels/sum.rs) and [tensor interface](../src/native/kernels/tensors.c)
+implement the ordered sum and widened result. The [compiler and host
+tests](../tests/kernels/sums.rs) run this guide, exercise [native
+buffers](../tests/fixtures/sum_host.c) and inspect the PTX exports.
+The [tensor tests](../tests/sums.py) matched an independent ordered
+reference and checked gradients on CPU and CUDA in all four storage
+formats. The [kernel guide](../docs/kernels.md#verification-and-measurements)
+records measurements and commands.

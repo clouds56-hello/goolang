@@ -17,16 +17,23 @@ typedef struct DLManagedTensor {
 
 typedef struct {
   void (*cpu)(uint64_t, void *, const void *const *, const double *);
+  void (*sum)(uint64_t, uint64_t, void *, const void *const *, const double *);
   const char *device_name;
   void (*backward)(uint64_t, const void *, uint64_t, void *const *, const void *const *, const double *);
   const char *backward_name;
 } Kernel;
 
 typedef struct {
+  TensorView view;
+  uint64_t count;
+  PyObject *shape, *dtype;
+} TensorShape;
+
+typedef struct {
   unsigned argc;
   PyObject *first, *stream, *type;
-  const TensorView *layout;
-  uint64_t count;
+  TensorShape input, output;
+  uint64_t width;
   const void *inputs[16];
   double scalars[16];
 } TensorArgs;
@@ -155,8 +162,9 @@ static void expect_tensor(PyObject *torch, PyObject *type, PyObject *value, bool
   expect_type(false, "torch.Tensor or numeric scalar", value);
 }
 
-static void tensor_inputs(TensorArgs *call, PyObject *torch, PyObject *args, bool grad) {
+static void tensor_inputs(TensorArgs *call, PyObject *torch, PyObject *args, const Kernel *kernels) {
   require(PyTuple_GET_SIZE(args) <= 16, "too many kernel arguments");
+  bool grad = kernels[0].backward != NULL;
   call->argc = (unsigned)PyTuple_GET_SIZE(args);
   call->type = attribute(torch, "Tensor");
   for (unsigned i = 0; i < call->argc; i++) {
@@ -175,6 +183,9 @@ static void tensor_inputs(TensorArgs *call, PyObject *torch, PyObject *args, boo
     if (cuda && !call->first) {
 #ifdef GOO_CUDA
       call->stream = checked(PyObject_CallMethod(attribute(torch, "cuda"), "current_stream", NULL));
+      int same = PyObject_RichCompareBool(attribute(call->stream, "device"), attribute(value, "device"), Py_EQ);
+      if (same < 0) py_error();
+      require(same, "select the tensor's CUDA device before calling a kernel");
 #else
       tensor_error(PyExc_RuntimeError, "rebuild this extension with --cuda for CUDA tensors");
 #endif
@@ -188,19 +199,45 @@ static void tensor_inputs(TensorArgs *call, PyObject *torch, PyObject *args, boo
     }
     if (!call->first) {
       call->first = value;
-      call->layout = v;
-      call->count = element_count(v);
+      call->input.view = *v;
+      call->input.count = element_count(v);
+      call->input.shape = attribute(value, "shape");
     }
-    call->inputs[i] = address(v, call->layout, call->count);
+    call->inputs[i] = address(v, &call->input.view, call->input.count);
   }
-  require(call->first && call->layout, "missing kernel tensor");
+  require(call->first, "missing kernel tensor");
+  call->output = call->input;
+  call->width = 1;
+  if (kernels[0].sum) {
+    TensorView *result = &call->output.view;
+    if (!result->ndim) {
+      tensor_error(PyExc_ValueError, "kernel sum requires a tensor with at least one dimension");
+    }
+    result->ndim--;
+    result->strides = NULL;
+    call->width = result->shape[result->ndim];
+    // A zero-width input still has one output per row.
+    call->output.count = element_count(result);
+    call->output.shape = checked(PyTuple_GetSlice(call->input.shape, 0, result->ndim));
+    if (result->dtype.bits == 16) {
+      result->dtype.code = 2;
+      result->dtype.bits = 32;
+      call->output.dtype = attribute(torch, "float32");
+    }
+  }
 }
 
-static PyObject *tensor_output(TensorArgs *call, void **dst) {
-  PyObject *shape = attribute(call->first, "shape");
-  PyObject *output = checked(PyObject_CallMethod(call->first, "new_empty", "(O)", shape));
+static PyObject *tensor_output(TensorArgs *call, const TensorShape *desired, void **dst) {
+  PyObject *output;
+  if (desired->dtype) {
+    PyObject *args = checked(PyTuple_Pack(1, desired->shape));
+    PyObject *kwargs = checked(Py_BuildValue("{s:O}", "dtype", desired->dtype));
+    output = checked(PyObject_Call(attribute(call->first, "new_empty"), args, kwargs));
+  } else {
+    output = checked(PyObject_CallMethod(call->first, "new_empty", "(O)", desired->shape));
+  }
   expect_type((PyObject *)Py_TYPE(output) == call->type, "torch.Tensor", output);
-  *dst = address(tensor_view(output, call->stream), call->layout, call->count);
+  *dst = address(tensor_view(output, call->stream), &desired->view, desired->count);
   return output;
 }
 
@@ -214,25 +251,37 @@ static void *cuda_stream(PyObject *stream) {
 
 static PyObject *tensor_call(PyObject *args, const Kernel *kernels) {
   TensorArgs call = {0};
-  tensor_inputs(&call, torch_for(args), args, kernels[0].backward != NULL);
+  tensor_inputs(&call, torch_for(args), args, kernels);
   void *dst = NULL;
-  PyObject *output = tensor_output(&call, &dst);
-  const Kernel *kernel = &kernels[storage(call.layout)];
-  if (!call.count) return output;
+  PyObject *output = tensor_output(&call, &call.output, &dst);
+  const Kernel *kernel = &kernels[storage(&call.input.view)];
+  if (!call.output.count) return output;
 #ifdef GOO_CUDA
   if (call.stream) {
-    void *params[2 + 16 * 2] = { &call.count, &dst };
-    for (unsigned i = 0; i < call.argc; i++) {
-      params[2 + i * 2] = &call.inputs[i];
-      params[3 + i * 2] = &call.scalars[i];
+    void *params[3 + 16 * 2] = { &call.output.count };
+    unsigned pos = 1;
+    uint64_t threads = call.output.count;
+    if (kernel->sum) {
+      require(threads <= UINT64_MAX / 32, "tensor exceeds CUDA grid limit");
+      threads *= 32;
+      params[pos++] = &call.width;
     }
-    launch_cuda(kernel->device_name, call.layout->device.index,
-      cuda_stream(call.stream), call.count, params);
+    params[pos++] = &dst;
+    for (unsigned i = 0; i < call.argc; i++) {
+      params[pos++] = &call.inputs[i];
+      params[pos++] = &call.scalars[i];
+    }
+    launch_cuda(kernel->device_name, call.input.view.device.index,
+      cuda_stream(call.stream), threads, params);
     return output;
   }
 #endif
   Py_BEGIN_ALLOW_THREADS
-  kernel->cpu(call.count, dst, call.inputs, call.scalars);
+  if (kernel->sum) {
+    kernel->sum(call.output.count, call.width, dst, call.inputs, call.scalars);
+  } else {
+    kernel->cpu(call.input.count, dst, call.inputs, call.scalars);
+  }
   Py_END_ALLOW_THREADS
   return output;
 }

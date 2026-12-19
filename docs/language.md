@@ -2,7 +2,7 @@
 
 Each program in this guide runs independently. Save one as `scratch.goo` and run `goo run scratch.goo` or `goo run scratch.goo -t python`. The [CLI tests](../tests/cli.rs) execute the same snippets on both targets.
 
-A public function marked `#[kernel]` can also run elementwise on native buffers and GPU tensors. Add `#[kernel(grad)]` in place of the plain annotation for [first-order differentiation](kernels.md#differentiate-a-kernel). The [kernel guide](kernels.md) explains the checked arithmetic subset, storage formats and tensor interface.
+A public function marked `#[kernel]` can also run elementwise on native buffers and GPU tensors. Use `#[kernel(grad)]` for [first-order differentiation](kernels.md#differentiate-a-kernel) or `#[kernel(sum)]` to [sum contributions over the last dimension](kernels.md#sum-over-the-last-dimension). Combine both options with `#[kernel(sum, grad)]`. The [kernel guide](kernels.md) explains the checked arithmetic subset, storage formats and tensor interface.
 
 ## Packages and names
 

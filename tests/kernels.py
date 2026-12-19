@@ -124,6 +124,10 @@ def benchmark(ops, device):
     "torch_eager": lambda: w - 0.125 * g.clamp(-1, 1),
   }
   equal(runs["goo"](), runs["torch_eager"]())
+  measure(runs, device, f"{n} float32 values")
+
+
+def measure(runs, device, description):
   times = {name: [] for name in runs}
 
   def synchronize():
@@ -141,7 +145,7 @@ def benchmark(ops, device):
       if i >= 2:
         times[name].append((time.perf_counter() - start) * 1000 / 8)
   for name, samples in times.items():
-    print(device, name, n, "float32 values, median ms", round(statistics.median(samples), 4))
+    print(device, name, description, "median ms", round(statistics.median(samples), 4))
 
 
 def profile_launch(ops):

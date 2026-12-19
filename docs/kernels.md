@@ -1,6 +1,6 @@
-# Elementwise CPU and CUDA kernels
+# CPU and CUDA kernels
 
-A `#[kernel]` function describes one output value. Call it like any Goo
+A `#[kernel]` function describes one scalar calculation. Call it like any Goo
 function on scalar inputs. A native library also exposes a loop over
 contiguous buffers. A Python extension can run the same calculation on
 PyTorch tensors, including a single GPU launch when built with `--cuda`.
@@ -72,13 +72,13 @@ torch.testing.assert_close(out, torch.tensor([0.75, 1.875, 3.25]))
 - All tensor inputs must be ordinary dense contiguous `torch.Tensor`
   values of the same dtype, shape and device. Pass a built-in float or
   integer to broadcast a scalar. Tensor shapes do not broadcast.
-- The result has fresh storage and the same shape, dtype and device as
-  the inputs. A zero-length dimension produces an empty result.
+- The result has fresh storage on the same device. Elementwise kernels
+  preserve shape and dtype, including zero-length dimensions.
 - The extension takes [DLPack](https://dmlc.github.io/dlpack/latest/python_spec.html)
   references for the duration of the call. For CUDA, select the tensor's
   device before a call. The kernel launches asynchronously on PyTorch's
   current stream. Synchronize producers on other streams before use.
-- Plain `#[kernel]` calls require detached inputs. For optimizer updates,
+- Kernels without `grad` require detached inputs. For optimizer updates,
   finish backpropagation first and use detached parameters. The
   [Goo training code](../workloads/byte_lm/src/updates.goo)
   uses `weight.copy_(...)` to copy the result into the parameter's
@@ -131,6 +131,36 @@ Other non-contiguous gradients may need a contiguous copy. Only first-order
 reverse differentiation is supported. Asking for `create_graph=True`
 raises an error.
 
+## Sum over the last dimension
+
+Use `#[kernel(sum)]` for a row sum or `#[kernel(sum, grad)]` to also
+generate a backward pass. The function returns the contribution of one
+element. A scalar Goo call, even inside another kernel, evaluates just
+that contribution.
+
+```rust
+#[kernel(sum, grad)]
+pub fn sum_squares(x: float) -> float {
+  x * x
+}
+```
+
+For `[[3, 4], [-2, 0]]` the tensor call returns `[25, 4]`. Passing
+upstream gradients `[1, 3]` yields `[[6, 8], [-12, 0]]` for the input.
+See the [runnable example](../rfcs/0147-kernel-sums.md#guide).
+
+- An input of shape `[..., width]` gives shape `[...]`. A vector gives
+  a scalar tensor. An empty row sums to positive zero. A zero outer
+  dimension gives an empty result. Rank-zero inputs raise `ValueError`.
+- Contributions, accumulators, results and upstream gradients use
+  binary32 for `f16`, `bf16` and `f32` inputs, and binary64 for `f64`.
+  Input gradients keep the original storage type.
+- CPU and CUDA use the same reduction order. Each row has 32 partial
+  sums. Column `i` contributes to slot `i % 32` in ascending order.
+  The upper half is added to the lower half at distances 16, 8, 4, 2
+  and 1. Rounding can differ from `values.map(sum_squares).sum()`
+  or `x.square().sum(-1)`.
+
 ## Types and operations
 
 Use a public, non-generic function with one to sixteen required `float`
@@ -146,8 +176,8 @@ implementation at runtime.
 | `f64` | `torch.float64` | binary64 |
 
 These names describe buffer formats. Goo signatures still use `float`.
-Each floating operation uses the arithmetic precision shown. Narrowing
-to the storage type happens at the final write, with ties rounded to
+Each floating operation uses the arithmetic precision shown. When needed,
+narrowing happens at the final write, with ties rounded to
 even. Calls to other kernels use the same arithmetic precision and
 do not write intermediate tensors. The compiler disables floating-point
 contraction.
@@ -156,8 +186,8 @@ Allowed expressions include float literals, local bindings, comparisons,
 conditional branches, addition, subtraction, multiplication, unary minus,
 `abs` and direct calls to other kernels. The checker rejects cycles, loops,
 allocation, side effects, Python calls and operations such as division
-that could trap. Reductions, matrix products and custom autograd formulas
-are outside this initial interface.
+that could trap. The only reduction is a sum over the last dimension.
+Use the host library for matrix products.
 
 ## Call a kernel from C
 
@@ -214,15 +244,31 @@ entry takes the same first three arguments, then an output pointer, an
 input pointer and a binary64 scalar per parameter. See the [C host
 test](../tests/fixtures/grad_host.c).
 
+For a sum the suffix specifies the input format. The entry takes two
+counts, `rows` and `width`. For example, an `f16` call to the example
+above uses binary16 inputs and writes one binary32 value per row.
+
+```c
+extern void goo_sum_sum_squares_f16(
+  uint64_t rows, uint64_t width, void *output,
+  const void *const *inputs, const double *scalars
+);
+```
+
+Zero rows need no buffers. For zero columns only `output` is required.
+Launch the PTX sum with 32 threads per row in blocks divisible by 32.
+For the backward call use `rows * width` as the count, `width` as the
+group size and the result format for the upstream buffer. For a shared
+seed use group size zero. The backward grid uses one thread per input
+element. See the [C sum test](../tests/fixtures/sum_host.c).
+
 ## Verification and measurements
 
 ```sh
 cargo test --locked --test kernels
-cargo test --locked --test kernels ptx_entries -- --ignored
-cargo test --locked --test kernels gradients_match_pytorch -- --ignored --nocapture
-GOO_DEVICE=cuda GOO_PROFILE=1 cargo test --locked --test kernels gradients_match_pytorch -- --ignored --nocapture
-GOO_BENCHMARK=1 cargo test --locked --test kernels tensor_kernels -- --ignored --nocapture
-GOO_DEVICE=cuda GOO_PROFILE=1 GOO_BENCHMARK=1 cargo test --locked --test kernels tensor_kernels -- --ignored --nocapture
+cargo test --locked --test kernels ptx_ -- --ignored
+GOO_BENCHMARK=1 cargo test --locked --test kernels -- --ignored --test-threads=1 --nocapture
+GOO_DEVICE=cuda GOO_PROFILE=1 GOO_BENCHMARK=1 cargo test --locked --test kernels -- --ignored --test-threads=1 --nocapture
 ```
 
 The [PyTorch test](../tests/kernels.py) checks all storage formats, empty
@@ -235,19 +281,26 @@ The [derivative checks](../tests/gradients.py) compare with PyTorch and
 finite differences, exercise saved tensors, mutations and multiple
 backward calls, and profile a forward and backward pair with two inputs.
 
-The optional benchmark updates 4,194,304 binary32 weights. It times the
-compiled kernel against the eager expression `w - 0.125 * g.clamp(-1, 1)`.
-It includes Python dispatch, allocation and synchronization at sample
-boundaries. It excludes build time, imports and first-use initialization.
+The [row checks](../tests/sums.py) compare each result with a separate
+ordered reference, then check against PyTorch's own reduction. They
+cover empty rows, cancellation, widened storage and nonuniform seeds.
+
+The optional benchmarks time a clipped update of 4,194,304 binary32
+weights against `w - 0.125 * g.clamp(-1, 1)`, and a sum of squares for
+a 4,096 by 1,024 binary32 matrix against `x.square().sum(-1)`. They
+include Python dispatch, allocation and synchronization at sample
+boundaries. They exclude build time, imports and first-use initialization.
 Each reported value is the median of eleven samples of eight calls after
 two warmup samples.
 
-| Local measurement | Goo | PyTorch eager |
-| --- | ---: | ---: |
-| Ryzen 9 5900X, one CPU thread | 3.7953 ms | 29.3884 ms |
-| NVIDIA RTX 3080 Ti | 0.1059 ms | 0.1736 ms |
+| Local measurement | Operation | Goo | PyTorch eager |
+| --- | --- | ---: | ---: |
+| Ryzen 9 5900X, one CPU thread | Clipped update | 3.7953 ms | 29.3884 ms |
+| NVIDIA RTX 3080 Ti | Clipped update | 0.1059 ms | 0.1736 ms |
+| Ryzen 9 5900X, one CPU thread | Row sums of squares | 1.0291 ms | 2.2601 ms |
+| NVIDIA RTX 3080 Ti | Row sums of squares | 0.0363 ms | 0.0680 ms |
 
 These measurements use Clang 23.1.5 and CPython 3.14.10. The eager
-expression materializes intermediate tensors. The comparison covers a
-single clipped update. It does not measure complete model throughput,
-compiled PyTorch or multi-threaded CPU execution.
+expressions materialize intermediate tensors. These are single-operation
+measurements. Full training, compiled PyTorch and multi-threaded CPU
+execution require separate measurements.

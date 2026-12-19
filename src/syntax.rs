@@ -90,6 +90,8 @@ pub struct TypeParameters {
 pub struct KernelOptions {
   #[serde(rename = "kernel_grad", skip_serializing_if = "std::ops::Not::not")]
   pub grad: bool,
+  #[serde(rename = "kernel_sum", skip_serializing_if = "std::ops::Not::not")]
+  pub sum: bool,
 }
 
 #[derive(Clone, Debug)]

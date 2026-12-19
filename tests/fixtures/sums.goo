@@ -1,0 +1,20 @@
+// Both directions of a nested call keep their scalar meaning.
+#[kernel(grad)]
+pub fn square(x: float) -> float {
+  sum_squares(x)
+}
+
+#[kernel(grad, sum)]
+pub fn squared_distance(a: float, b: float, scale: float) -> float {
+  square(a - b) * scale
+}
+
+#[kernel(sum, grad)]
+pub fn sum_squares(x: float) -> float {
+  dot(x, x)
+}
+
+#[kernel(sum)]
+pub fn dot(x: float, y: float) -> float {
+  x * y
+}

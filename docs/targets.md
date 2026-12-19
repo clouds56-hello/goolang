@@ -17,7 +17,7 @@ Use `goo build -t native` on little-endian Linux with Clang. The [native guide](
 
 ## NVIDIA PTX
 
-Use `goo build -t ptx` for a device program containing the package's public [elementwise kernels](kernels.md). To call the kernels on PyTorch tensors, build a CPU extension with `-t extension` or a CPU and CUDA extension with `-t extension --cuda`. A PTX file needs a device host. The scalar functions themselves run on Wasm, CPython and native.
+Use `goo build -t ptx` for a device program containing the package's public [numerical kernels](kernels.md). To call the kernels on PyTorch tensors, build a CPU extension with `-t extension` or a CPU and CUDA extension with `-t extension --cuda`. A PTX file needs a device host. The scalar functions themselves run on Wasm, CPython and native.
 
 ## Call a library
 

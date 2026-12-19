@@ -533,7 +533,14 @@ impl<'s> Parser<'s> {
       for name in self.comma_list(")", Self::ident)? {
         match name.value.as_str() {
           "grad" if !options.grad => options.grad = true,
-          "grad" => return Err(name.span.error("duplicate kernel option `grad`")),
+          "sum" if !options.sum => options.sum = true,
+          "grad" | "sum" => {
+            return Err(
+              name
+                .span
+                .error(format!("duplicate kernel option `{}`", name.value)),
+            );
+          }
           _ => {
             return Err(
               name

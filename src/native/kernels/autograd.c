@@ -98,8 +98,8 @@ static const void *tensor_seed(TensorArgs *call, PyObject *grad, uint64_t *group
   if (from_py_bool(checked(PyObject_CallMethod(value, "is_neg", NULL)))) {
     value = checked(PyObject_CallMethod(value, "resolve_neg", NULL));
   }
-  TensorView expected = *call->layout;
-  uint64_t count = call->count;
+  TensorView expected = call->output.view;
+  uint64_t count = call->output.count;
   if (!from_py_bool(checked(PyObject_CallMethod(value, "is_contiguous", NULL)))) {
     PyObject *strides = checked(PyObject_CallMethod(value, "stride", NULL));
     require(PyTuple_Check(strides), "invalid upstream gradient strides");
@@ -108,7 +108,7 @@ static const void *tensor_seed(TensorArgs *call, PyObject *grad, uint64_t *group
       if (from_py_bool(PyTuple_GET_ITEM(strides, i))) single = false;
     }
     if (single && count) {
-      int same = PyObject_RichCompareBool(attribute(value, "shape"), attribute(call->first, "shape"), Py_EQ);
+      int same = PyObject_RichCompareBool(attribute(value, "shape"), call->output.shape, Py_EQ);
       if (same < 0) py_error();
       require(same, "invalid upstream gradient shape");
       PyObject *empty = checked(PyTuple_New(0));
@@ -126,22 +126,22 @@ static const void *tensor_seed(TensorArgs *call, PyObject *grad, uint64_t *group
 
 static void run_backward(TensorArgs *call, const Kernel *kernel, const void *seed,
     uint64_t group, void **gradients) {
-  if (!call->count) return;
+  if (!call->input.count) return;
 #ifdef GOO_CUDA
   if (call->stream) {
-    void *params[3 + 16 * 3] = { &call->count, &seed, &group };
+    void *params[3 + 16 * 3] = { &call->input.count, &seed, &group };
     for (unsigned i = 0; i < call->argc; i++) {
       params[3 + i * 3] = &gradients[i];
       params[4 + i * 3] = &call->inputs[i];
       params[5 + i * 3] = &call->scalars[i];
     }
-    launch_cuda(kernel->backward_name, call->layout->device.index,
-      cuda_stream(call->stream), call->count, params);
+    launch_cuda(kernel->backward_name, call->input.view.device.index,
+      cuda_stream(call->stream), call->input.count, params);
     return;
   }
 #endif
   Py_BEGIN_ALLOW_THREADS
-  kernel->backward(call->count, seed, group, gradients, call->inputs, call->scalars);
+  kernel->backward(call->input.count, seed, group, gradients, call->inputs, call->scalars);
   Py_END_ALLOW_THREADS
 }
 
@@ -156,20 +156,20 @@ static PyObject *tensor_backward(PyObject *args, unsigned count, const Kernel *k
   require(PyTuple_Check(needs) && PyTuple_GET_SIZE(needs) == count, "invalid kernel gradient mask");
   PyObject *values = tensor_restore(ctx, count);
   TensorArgs call = {0};
-  tensor_inputs(&call, torch, values, true);
-  uint64_t group = 1;
-  const void *seed = tensor_seed(&call, PyTuple_GET_ITEM(args, 1), &group);
+  tensor_inputs(&call, torch, values, kernels);
+  uint64_t group = call.width;
+  const void *seed = call.input.count ? tensor_seed(&call, PyTuple_GET_ITEM(args, 1), &group) : NULL;
   PyObject *result = checked(PyTuple_New(count));
   void *gradients[16] = {0};
   for (unsigned i = 0; i < count; i++) {
     if (PyTuple_GET_ITEM(needs, i) == Py_True) {
       require(!numeric_argument(PyTuple_GET_ITEM(values, i)), "a scalar cannot request a gradient");
-      PyObject *output = tensor_output(&call, &gradients[i]);
+      PyObject *output = tensor_output(&call, &call.input, &gradients[i]);
       PyTuple_SET_ITEM(result, i, transfer(output));
     } else {
       PyTuple_SET_ITEM(result, i, Py_NewRef(Py_None));
     }
   }
-  run_backward(&call, &kernels[storage(call.layout)], seed, group, gradients);
+  run_backward(&call, &kernels[storage(&call.input.view)], seed, group, gradients);
   return result;
 }
