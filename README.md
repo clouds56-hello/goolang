@@ -179,6 +179,9 @@ such as `#[protocol(enter)]`.
 
 ## Project status
 
+The [Python migration and training roadmap](docs/roadmap.md) links
+working examples to the next milestones and their verification criteria.
+
 This is a working prototype. The compiler checks every module of a package together. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on all targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
 - The [standard library](docs/standard_library.md) covers arguments, settings, paths, [file I/O](docs/standard_library.md#files), [JSON](docs/standard_library.md#json), [streaming lines](docs/standard_library.md#streaming-lines), [seeded sampling](docs/standard_library.md#seeded-sampling), lazy iteration, statistics and logging. Try the [corpus inspection tool](examples/corpus_stats.goo) with `goo run examples/corpus_stats.goo -- README.md`.

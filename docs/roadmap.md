@@ -1,0 +1,79 @@
+# Python migration and training roadmap
+
+A useful test for Goo is whether a team can move one real Python
+component at a time, keep its existing tests and train the same model
+on the same data. The [byte language model](../workloads/byte_lm/README.md)
+is a small, repeatable test of that path. It runs on a single device and
+uses PyTorch for tensor storage, autograd and the default optimizer.
+
+## Where to start
+
+| Goal | Entry point | What to check |
+| --- | --- | --- |
+| Process a corpus without installing Python packages | [Corpus statistics](../examples/corpus_stats.goo) and [JSON Lines](../examples/jsonl_stats.goo) | The same counts on Wasm, bytecode and native Linux |
+| Move a function into Goo | [Typed Python calls](python.md#declare-a-typed-python-function) and [compiled extensions](python.md#compile-a-python-extension) | Existing Python callers keep working with the same values and exceptions |
+| Work with a library that keeps a callable | [Callbacks](python.md#pass-a-goo-callback-to-python) and a [gradient hook](../workloads/byte_lm/README.md#scale-a-parameter-gradient) | The hook remains usable after its creator returns and can be removed |
+| Prepare batches | [Packed byte windows](../workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and [seeded shuffling](../workloads/byte_lm/README.md#shuffle-windows-while-streaming) | Repeated runs preserve row order, shifted labels and partial batches |
+| Optimize a numerical operation | [CPU and CUDA kernels](kernels.md) | Compare outputs and gradients with an independent implementation before timing |
+| Verify a complete step | [Training checks](../workloads/byte_lm/README.md#verify-against-pytorch) | Compare logits, loss, gradients, updated parameters and saved weights |
+
+Keep portable preprocessing in a package that uses the
+[standard library](standard_library.md). Give a Python-facing package an
+explicit dependency on it. The [target guide](targets.md) describes
+which host capabilities each build needs. Python imports require a
+Python host. A native executable that calls PyTorch still needs a
+matching CPython environment.
+
+## Priorities and completion checks
+
+### 1. Typed data at the Python boundary
+
+Reuse caller-supplied CPU
+buffers for a batch of numerical work and validate tensor dtype,
+shape and device once at a boundary. Preserve live views and gradient
+history. Reject a mismatch before the optimizer can change weights.
+See [RFC 0169](../rfcs/0169-python-kernel-buffers.md) and
+[RFC 0170](../rfcs/0170-checked-tensors.md).
+
+### 2. Restartable training
+
+Save model and optimizer state, generators
+and the exact next minibatch. Interrupt a run inside a shuffled
+group and across a file boundary, resume on the other host and
+compare every weight with an uninterrupted run. Keep the existing
+weights-only output useful to Python inference code.
+
+### 3. Held-out evaluation
+
+Measure loss on a separate corpus, weight
+results by the actual token count and check that evaluation leaves
+gradients, model mode and the training sequence intact. The current
+fixed training probe is a learning check. It cannot establish
+generalization.
+
+### 4. Larger datasets
+
+Train from an ordered set of shards, account for
+document boundaries and support vocabularies larger than 256 tokens.
+Reproduce the same batch sequence with different read sizes and
+measure memory as the corpus grows.
+
+### 5. Performance on real training hardware
+
+Profile a whole step,
+identify a costly operation and compare a fused Goo implementation
+against the existing PyTorch path. Report dtype, model size, device,
+peak memory and tokens per second. Verify CPU behavior, PTX emission
+and actual GPU execution separately. A successful PTX build alone
+leaves GPU behavior unverified.
+
+### 6. Deployment in another project
+
+Build a reusable Python artifact,
+install it in a fresh environment and run the original project's
+tests without the source tree. Include useful diagnostics for
+incompatible Python versions and missing optional dependencies.
+
+This order is a working plan. The [RFC index](../rfcs/README.md)
+records individual design decisions. A proposal becomes implemented
+after the behavior and its tests are available.
