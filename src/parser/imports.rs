@@ -25,10 +25,12 @@ impl Parser<'_> {
         let mut imports = Vec::new();
         if self.imports(&mut imports, false).is_ok() {
           for import in imports {
-            let head = if import.name.is_some() && !self.scopes.python_path(&import.dependency) {
-              PathHead::Item
-            } else {
+            let head = if import.name.is_none() {
               PathHead::Module
+            } else if self.scopes.python_path(&import.dependency) {
+              PathHead::Python
+            } else {
+              PathHead::Item
             };
             let names = match braces.last() {
               Some(&open) => self.block_heads.entry(open).or_default(),
@@ -94,7 +96,7 @@ impl Parser<'_> {
           || owner.value.split_once("::").is_some_and(|(head, _)| {
             head == name
               && (import.name.is_none()
-                || matches!(self.path_heads.get(head), Some(PathHead::Module)))
+                || self.path_heads.get(head).is_some_and(PathHead::is_module))
           })
       }) {
         "the implementation type"
@@ -150,18 +152,26 @@ impl Parser<'_> {
       return Ok(());
     }
     let mut dependency = self.ident()?;
+    let python = self.scopes.python_path(&dependency);
     self.expect("::")?;
     while !self.eof() && self.tokens[self.pos + 1].value.text() == "::" {
-      let segment = self.ident()?;
+      let segment = if python { self.word()? } else { self.ident()? };
       dependency.value.push_str("::");
       dependency.value.push_str(&segment.value);
       dependency.span = dependency.span.through(segment.span);
       self.expect("::")?;
     }
     let one = |p: &mut Self| -> Result<Import> {
-      let name = p.ident()?;
+      let name = if python { p.word()? } else { p.ident()? };
       let local = if p.eat("as") {
         p.ident()?
+      } else if KEYWORDS.contains(&name.value.as_str()) {
+        return Err(
+          name
+            .span
+            .error(format!("Python name `{}` needs a local alias", name.value))
+            .help("Use `as` to give the import a local name that is not a Goo keyword."),
+        );
       } else {
         name.clone()
       };

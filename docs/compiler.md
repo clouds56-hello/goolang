@@ -460,7 +460,9 @@ The first field of `Ty::Struct` and `Ty::Enum` is a `types::TypeName`. Clone the
 | [CPython](../tests/python.rs) | Header, disassembly, standalone startup, import without source, public names and scalar checking |
 | [Native](../tests/native.rs) | Executables, shared libraries, call boundaries and GC handles |
 | [Python hosting](../tests/native_python.rs) and [extension modules](../tests/extensions.rs) | Live Python objects, conversions, exceptions, recursive calls and cleanup |
+| [Python names](../tests/cli/python_names.rs) and [contexts](../tests/cli/contexts.rs) | Lexical imports, keyword member names, descriptor order, block exits and suppression |
 | [Numerical kernels](../tests/kernels.rs) | Scalar semantics, C buffers, optional PTX, PyTorch comparisons and model updates |
+| [Byte transformer](../tests/byte_lm.py) and [CUDA replay](../tests/replay.py) | Independent reference, mixed precision, saved weights, sampler state and [training throughput](../scripts/benchmark_training.ts) |
 
 ## Proposing changes
 

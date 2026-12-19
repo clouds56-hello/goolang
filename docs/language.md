@@ -9,6 +9,9 @@ A public function marked `#[kernel]` can also run elementwise on native buffers 
 Packages that [import Python](python.md) can use
 [`with manager as value { ... }`](python.md#use-a-python-context-manager)
 to scope a Python context manager. The `as value` binding is optional.
+Names such as `tensor.device.type` and `pattern.match(text)` can use a
+[Python member spelling](python.md#python-names-that-are-goo-keywords)
+that Goo reserves in declarations.
 
 `goo new demo` creates the following structure.
 

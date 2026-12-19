@@ -103,6 +103,13 @@ struct Parser<'s> {
 enum PathHead {
   Item,
   Module,
+  Python,
+}
+
+impl PathHead {
+  fn is_module(&self) -> bool {
+    matches!(self, Self::Module | Self::Python)
+  }
 }
 
 enum PathUse {
@@ -184,8 +191,17 @@ impl<'s> Parser<'s> {
   }
 
   fn ident(&mut self) -> Result<Ident> {
+    if KEYWORDS.contains(&self.text()) {
+      return Err(self.span().error("expected an identifier"));
+    }
+    self.word()
+  }
+
+  // A selector or named argument describes an existing API. It never
+  // declares a name in Goo, so the Python spelling may be a keyword.
+  fn word(&mut self) -> Result<Ident> {
     let name = self.text();
-    if !name.chars().next().is_some_and(is_ident_start) || KEYWORDS.contains(&name) {
+    if !name.starts_with(is_ident_start) {
       return Err(self.span().error("expected an identifier"));
     }
     let ident = self.span().at(name.to_owned());
@@ -206,11 +222,11 @@ impl<'s> Parser<'s> {
   // next segment selects a member even if alias/Type.goo also exists.
   fn module_prefix(&self, name: &Ident) -> bool {
     if let Some((head, _)) = name.value.split_once("::") {
-      if head != "package" && matches!(self.path_heads.get(head), Some(PathHead::Module)) {
+      if head != "package" && self.path_heads.get(head).is_some_and(PathHead::is_module) {
         return false;
       }
     } else if let Some(head) = self.path_heads.get(&name.value) {
-      return matches!(head, PathHead::Module);
+      return head.is_module();
     }
     self.scopes.has_module(&name.value, name.span)
   }
@@ -241,7 +257,16 @@ impl<'s> Parser<'s> {
   // no package loaded. Never consume the :: before type arguments.
   fn path_name(&mut self, kind: PathUse) -> Result<Ident> {
     let mut name = self.ident()?;
-    while self.text() == "::" && valid_identifier(self.tokens[self.pos + 1].value.text()) {
+    while self.text() == "::" {
+      let next = self.tokens[self.pos + 1].value.text();
+      if !valid_identifier(next) {
+        // Only a selected Python value can have a keyword member.
+        // In particular, leave Option::None to the variant parser.
+        let python = matches!(self.path_heads.get(&name.value), Some(PathHead::Python));
+        if !python || matches!(kind, PathUse::Type) || !KEYWORDS.contains(&next) {
+          break;
+        }
+      }
       let after = self.tokens[self.pos + 2].value.text();
       let another = after == "::" && self.tokens[self.pos + 3].value.text() != "<";
       if !another
@@ -253,7 +278,7 @@ impl<'s> Parser<'s> {
         break;
       }
       self.pos += 1;
-      let part = self.ident()?;
+      let part = self.word()?;
       name.value.push_str("::");
       name.value.push_str(&part.value);
       name.span = name.span.through(part.span);
@@ -1220,7 +1245,7 @@ impl<'s> Parser<'s> {
         );
       }
       if label && self.tokens[self.pos + 1].value.text() == ":" {
-        let name = self.ident()?;
+        let name = self.word()?;
         self.expect(":")?;
         named.push((name, self.expr()?));
       } else {
@@ -1309,7 +1334,7 @@ impl<'s> Parser<'s> {
         self.pos += 1;
         field
       }
-      _ => self.ident()?,
+      _ => self.word()?,
     };
     let access = ExprKind::Field(Box::new(lhs), field);
     let span = self.since(start);
@@ -1661,6 +1686,10 @@ impl<'s> Parser<'s> {
       )
     } else if self.eat("::") {
       let path = self.type_path(name, args)?;
+      if self.text() != "None" && KEYWORDS.contains(&self.text()) {
+        return Err(self.span().error(format!("`{}` is a Goo keyword", self.text()))
+          .help("To select a Python member here, import its owner from `python` in this file or block."));
+      }
       let member = self.type_or_variant()?;
       let expr = ExprKind::Variant(path, member);
       let span = self.since(start);

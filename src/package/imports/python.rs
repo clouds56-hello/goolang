@@ -9,7 +9,8 @@ impl Scopes {
       && self
         .files
         .get(path.span.file)
-        .is_some_and(|file| !self.has_namespace(file.unit, "python"))
+        // Standalone syntax parsing has no file or competing namespace.
+        .is_none_or(|file| !self.has_namespace(file.unit, "python"))
   }
 
   pub(super) fn python_import(&self, import: &Import) -> Result<Target, Diagnostic> {

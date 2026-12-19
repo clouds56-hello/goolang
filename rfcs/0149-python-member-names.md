@@ -1,6 +1,6 @@
 # RFC 0149 · Python names that coincide with Goo keywords
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Named arguments](0043-named-arguments.md), [File modules](0082-file-modules.md), [Python imports](0141-python-imports.md)
 
@@ -98,6 +98,14 @@ Escaping identifiers in Goo declarations would be a separate decision.
 
 ## Decision and evidence
 
-Proposed to support installed Python APIs in the transformer workload
-and Python standard library. The guide and rejection cases define the
-intended boundary for review.
+The [parser](../src/parser.rs) distinguishes names used in a lookup
+from local identifiers. [Import collection](../src/parser/imports.rs)
+tracks Python bindings in each file and block. This needs no changes to
+the bytecode or native calling conventions.
+
+The [host checks](../tests/cli/python_names.rs) passed on CPython 3.12,
+3.13 and 3.14, including native executables and extensions. The
+[training workload](../workloads/byte_lm/src/model.goo) now passes
+`inputs.device.type` directly to autocast. After 64 mixed-precision
+updates on CPU and CUDA, both hosts matched all 17 checkpoint tensors
+from the prior `getattr` implementation on each device.

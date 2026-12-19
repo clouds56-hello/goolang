@@ -68,8 +68,7 @@ fn probe_loss(model: PyObject, inputs: PyObject, targets: PyObject) -> float {
 fn training_loss(model: PyObject, inputs: PyObject, targets: PyObject, bf16: bool) -> PyObject {
   if bf16 {
     // Exit autocast before running backward or updating the FP32 weights.
-    let device = str(py::getattr(inputs.device, "type"));
-    with torch::autocast(device, dtype: torch::bfloat16) {
+    with torch::autocast(inputs.device.type, dtype: torch::bfloat16) {
       return loss_for(model, inputs, targets);
     }
   }

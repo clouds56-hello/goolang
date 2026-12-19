@@ -1046,3 +1046,5 @@ fn library_host_samples_receive_only_binary_artifacts() {
 
 #[path = "cli/python_imports.rs"]
 mod python_imports;
+#[path = "cli/python_names.rs"]
+mod python_names;

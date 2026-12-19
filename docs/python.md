@@ -103,6 +103,34 @@ a target. `goo check` checks the Goo code without executing Python.
 Keep reusable preprocessing in a separate portable package and depend on
 it from the program that imports Python.
 
+## Python names that are Goo keywords
+
+Write a Python attribute or a named argument with its original spelling,
+even if the same word is reserved in a Goo declaration. This applies to
+members selected through an imported Python value as well.
+
+```rust
+use python::re;
+use python::types::SimpleNamespace;
+
+fn main() {
+  let token = SimpleNamespace(type: "word", match: "goo");
+  let pattern = re::compile("[a-z]+");
+  println(str(token.type));
+  println(str(pattern.match(token.match).group()));
+}
+```
+
+This prints `word` and `goo`. You can also call
+`re::match("[a-z]+", token.match)`. To import a keyword directly,
+give it a local name with `use python::re::match as match_start;`.
+The same applies to module names, for example `use python::enum as kinds;`.
+Ordinary Goo bindings still reject `let type = ...;`.
+
+The [mixed-precision workload](../workloads/byte_lm/src/model.goo)
+passes `inputs.device.type` to PyTorch. Use `getattr` from
+`python::builtins` when the spelling comes from runtime data.
+
 ## Use a Python context manager
 
 Use `with` to close a file, temporarily disable gradient recording or
