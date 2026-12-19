@@ -378,7 +378,11 @@ impl Scopes {
   }
 
   pub fn same_package(&self, a: Span, b: Span) -> bool {
-    self.files.is_empty() || self.files[a.file].unit == self.files[b.file].unit
+    self.package_id(a) == self.package_id(b)
+  }
+
+  pub(crate) fn package_id(&self, span: Span) -> usize {
+    self.files.get(span.file).map_or(0, |file| file.unit)
   }
 
   pub fn is_root(&self, span: Span) -> bool {

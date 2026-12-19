@@ -123,3 +123,139 @@ fn invalid_protocols_are_diagnosed_on_unused_declarations() {
     fails(root, &["check", "test.goo"], "requires a receiver method");
   }
 }
+
+#[test]
+fn direct_and_nested_operators_enforce_visibility_in_each_package() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nmodel={path='model'}",
+  );
+  write(root, "model/Goo.toml", "[package]\nname='model'");
+  let library = r#"
+    pub struct Point { x: i32, label: str }
+    impl Point {
+      #[protocol(add)]
+      pub fn translate(self, n: i32) -> Self { Self { x: self.x + n, ..self } }
+      #[protocol(getitem)]
+      pub fn lookup(self, key: str) -> i32 { self.x }
+      #[protocol(eq)]
+      pub fn compare(self, other: Self) -> bool { self.x == other.x }
+    }
+    pub fn first(a: Point, b: Point) -> bool { [a] == [b] }
+  "#;
+  let header = r#"
+    use model::api::{Point as P, first};
+    fn main() {
+      let a = P { x: 2, label: "a" };
+      let b = P { x: 2, label: "b" };
+      println(first(a, b));
+  "#;
+  write(root, "model/src/api.goo", library);
+  write(
+    root,
+    "src/main.goo",
+    &format!("{header} println((a + 1)[\"x\"], a == b, [a] == [b]); }}"),
+  );
+  both(root, ".", "true\n3 true true\n");
+  for (name, use_site) in [
+    ("translate", "a + 1"),
+    ("lookup", "b[\"x\"]"),
+    ("compare", "a != b"),
+    ("compare", "[a] == [b]"),
+    ("compare", "Option::Some([a]) == Option::Some([b])"),
+  ] {
+    let api = library.replace(&format!("pub fn {name}"), &format!("fn {name}"));
+    write(root, "model/src/api.goo", &api);
+    write(root, "src/main.goo", &format!("{header} {use_site}; }}"));
+    fails(
+      root,
+      &["check", "."],
+      &format!("method `{name}` is private"),
+    );
+  }
+}
+
+#[test]
+fn operator_roles_are_explicit_and_their_inputs_are_checked() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  for (method, use_site, message) in [
+    (
+      "#[protocol(add)] fn add(self) {}",
+      "",
+      "one required argument",
+    ),
+    (
+      "#[protocol(getitem)] fn fetch(self, i: i32 = 0) {}",
+      "",
+      "one required argument",
+    ),
+    (
+      "#[protocol(eq)] fn same(self, a: Self, b: i32) -> bool { true }",
+      "",
+      "one required argument",
+    ),
+    (
+      "#[protocol(eq)] fn same(self, a: i32) -> bool { true }",
+      "",
+      "a second `Self`",
+    ),
+    (
+      "#[protocol(eq)] fn same(self, a: Self) -> i32 { 1 }",
+      "",
+      "`bool` result",
+    ),
+    (
+      "fn add(self, n: i32) -> Self { self }",
+      "p + 1;",
+      "invalid operands for Add",
+    ),
+    (
+      "fn getitem(self, i: i32) -> i32 { i }",
+      "p[0];",
+      "cannot index",
+    ),
+    (
+      "#[protocol(getitem)] fn fetch(self, i: str) -> str { i }",
+      "p[2];",
+      "expected str",
+    ),
+    (
+      "#[protocol(getitem)] fn fetch(self, i: i32) -> i32 { i }",
+      "p[2] = 3;",
+      "indexed assignment requires",
+    ),
+    (
+      "#[protocol(getitem)] fn fetch(self, i: i32) -> i32 { i }",
+      "for v in p {}",
+      "expected a sequence",
+    ),
+    (
+      "#[protocol(add)] fn add(self, n: i32) -> i32 { n }",
+      "p += 1;",
+      "expected Point",
+    ),
+    (
+      "#[protocol(add)] fn add(self, n: bool) -> Self { self }",
+      "p + 1;",
+      "expected bool",
+    ),
+    (
+      "#[protocol(add)] fn add(self, n: i32) -> Self { self }",
+      "1 + p;",
+      "invalid operands",
+    ),
+  ] {
+    write(
+      root,
+      "test.goo",
+      &format!(
+        "struct Point {{}} impl Point {{ {method} }} fn main() {{ let mut p = Point {{}}; {use_site} }}"
+      ),
+    );
+    fails(root, &["check", "test.goo"], message);
+  }
+}

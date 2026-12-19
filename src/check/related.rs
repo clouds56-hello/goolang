@@ -479,6 +479,18 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             .or_else(|| p.unknown_part())
         };
         let mut a = operand(self, left)?;
+        if *op == Add && self.builder.env.has_addition {
+          // A right-hand list can also be an argument to a user-defined
+          // addition. Wait for an overloaded left operand before inferring
+          // the result shape or excluding a method on that result.
+          if opaque(&a) {
+            return None;
+          }
+          if let Some(method) = self.builder.env.operator(&a, "add", expr.span).ok()? {
+            self.charge(&method.result)?;
+            return Some(method.result);
+          }
+        }
         let b = operand(self, right)?;
         match (op, &mut a, b) {
           // Even if a call on one side is overloaded, the operator
@@ -536,7 +548,14 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             .into(),
         }
       }
-      E::Index(base, _) => Self::indexed(self.expr(base, locals)?)?,
+      E::Index(base, _) => {
+        let ty = self.expr(base, locals)?;
+        if let Some(method) = self.builder.env.operator(&ty, "getitem", expr.span).ok()? {
+          method.result
+        } else {
+          Self::indexed(ty)?
+        }
+      }
       E::Slice(base, ..) => match self.expr(base, locals)? {
         ty @ Ty::Tuple(_) => Ty::list(Self::row_type(ty)?),
         ty => ty,
@@ -616,7 +635,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 
   fn repeated_tuple(&self, ty: &Ty, times: &Expr, locals: Option<&Scope<'_>>) -> Option<Ty> {
     if let ExprKind::Var(name) = &times.value
-      && locals?.contains_key(name.value.as_str())
+      && locals?.contains_key(name.local_key().as_ref())
     {
       return None;
     }

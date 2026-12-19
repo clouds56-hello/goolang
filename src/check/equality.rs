@@ -24,7 +24,12 @@ impl Builder<'_, '_> {
     if a.ty == Ty::Unit {
       return Ok(self.value(Ty::Bool, Op::Bool(op == Binary::Eq)));
     }
-    let equal = self.derived_call(generated::Derived::Equal, a.ty, vec![a.reg, b.reg], span);
+    let equal = if let Some(method) = self.env.operator(&a.ty, "eq", span)? {
+      method.invoke(self, &a, &b)
+    } else {
+      let kind = generated::Derived::Equal(self.env.equality_scope(span));
+      self.derived_call(kind, a.ty, vec![a.reg, b.reg], span)
+    };
     Ok(if op == Binary::Ne {
       self.value(Ty::Bool, Op::Unary(Unary::Not, equal.reg))
     } else {

@@ -110,11 +110,11 @@ impl<'p> Builder<'p, '_> {
         | E::Bool(..)
         | E::Interpolate(..)
         | E::Unary(..)
-        | E::Binary(..)
         | E::Range(_)
         | E::Is(..)
         | E::Slice(..)
-    ) {
+    ) || matches!(base.value, E::Binary(op, ..) if op != Binary::Add || !self.env.has_addition)
+    {
       return Ok(Member::Absent);
     }
     let Some(ty) = related::Preview::for_call(self).receiver(base) else {

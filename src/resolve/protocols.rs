@@ -25,6 +25,25 @@ pub(super) fn check(
     );
   }
   let name = role.value.as_str();
+  if matches!(name, "eq" | "add" | "getitem") {
+    if sig.params.len() != 2 || !sig.defaults.is_empty() {
+      return Err(
+        span
+          .error(format!(
+            "protocol `{name}` requires `self` and one required argument"
+          ))
+          .help("Use two parameters without defaults or `using` callbacks."),
+      );
+    }
+    if name == "eq" && (sig.params[1] != sig.params[0] || sig.result != Ty::Bool) {
+      return Err(
+        span
+          .error("protocol `eq` requires a second `Self` and a `bool` result")
+          .help("Use `fn same(self, other: Self) -> bool { ... }`."),
+      );
+    }
+    return Ok(());
+  }
   let expected = match name {
     "enter" => None,
     "exit" => Some(Ty::Unit),
@@ -49,7 +68,7 @@ pub(super) fn check(
       return Err(
         span
           .error(format!("unknown protocol `{name}`"))
-          .help("Choose `enter`, `exit`, `iter`, `len` or `str`."),
+          .help("Choose `enter`, `exit`, `iter`, `len`, `str`, `add`, `getitem` or `eq`."),
       );
     }
   };
@@ -109,11 +128,23 @@ impl<'a> Environment<'a> {
         );
       }
       self.method_names.insert(name);
+      self.has_addition |= name == "add";
+      self.private_equality |= name == "eq" && !methods[member].public;
     }
     Ok(())
   }
 
   pub(crate) fn protocol_method(&self, owner: &str, role: &str) -> Option<&'a str> {
     self.protocols.get(owner)?.get(role).copied()
+  }
+
+  // A generated comparison can descend into a component with a private
+  // method, even when the outer type is a list or a tuple.
+  pub(crate) fn equality_scope(&self, span: Span) -> usize {
+    if self.private_equality {
+      self.scopes.package_id(span)
+    } else {
+      0
+    }
   }
 }

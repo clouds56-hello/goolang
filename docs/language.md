@@ -1305,7 +1305,7 @@ This prints `true true` and `false true`. Compare lists, tuples, records, enums 
 
 Use the same aggregate type on both sides. A typed operand can supply context for a literal, constructor or generic call on either side, including `[]`, `{}` and `Option::None`. A union can also be compared with a member or a narrower union. Different tags compare unequal, so the `i32` and `int` alternatives of the same union stay distinct.
 
-Every component must support equality. Numbers retain their usual rules, including NaN comparing unequal to itself even inside a list. Function values and fields of an unknown generic type need an explicit comparison function. [RFC 0024](../rfcs/0024-value-equality.md) covers type inference, aliases and recursion.
+By default every component must support equality. Numbers retain their usual rules, including NaN comparing unequal to itself even inside a list. Function values and fields of an unknown generic type need an explicit comparison function. A struct or enum can provide [`#[protocol(eq)]`](#protocol-methods) to compare selected fields, including when the value appears inside a collection. [RFC 0024](../rfcs/0024-value-equality.md) covers type inference, aliases and recursion.
 
 ## Named data and matching
 
@@ -1507,14 +1507,29 @@ qualified call such as `Reading::label(adjusted)`.
 | `#[protocol(iter)]` | Supply a loop or comprehension | A built-in iterable |
 | `#[protocol(len)]` | `len(x)` or `x.len()` | `i32` |
 | `#[protocol(str)]` | `str(x)` or `x.str()` | `str` |
+| `#[protocol(add)]` | `x + y` and `x += y` | The sum, assignable to `x` for `+=` |
+| `#[protocol(getitem)]` | `x[key]` | The selected value |
+| `#[protocol(eq)]` | `x == y` and `x != y` | `bool` |
 
 Choose one receiver method per role. The method may use the type
-parameters of the `impl`. Any parameters after `self` need defaults or
-`using`. The compiler checks the signature even when a program never
+parameters of the `impl`. For the first five roles, any parameters after
+`self` need defaults or `using`. The compiler checks the signature even when a program never
 calls the method. Regular method visibility and [call priority](#uniform-calls)
 apply. A method named `enter`, `exit` or `iter` already works without an
 attribute. A lexical function with that name can still adapt a type that
 has no such method. See the [batch example in RFC 0151](../rfcs/0151-protocol-methods.md).
+
+For `add`, `getitem` and `eq`, take exactly one required parameter after
+`self`. The compiler evaluates the receiver first and checks the second
+expression against the parameter type. For example, `#[protocol(getitem)]`
+on `fn coordinate(self, axis: str) -> i32` enables `point["x"]`.
+Slices and indexed writes retain their own collection rules.
+
+Equality takes a second `Self`. It also runs in [structured comparisons](#comparing-structured-values)
+and searches. Compare the relevant fields inside the method, since
+`self == other` would call it recursively. Operator syntax always needs
+an explicit attribute to select a method. The [point example in RFC 0154](../rfcs/0154-operator-protocols.md)
+combines all three roles.
 
 ### Saving a method
 

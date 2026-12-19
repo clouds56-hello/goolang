@@ -1,6 +1,6 @@
 # RFC 0154 · Addition, indexing and equality protocols
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [Value equality](0024-value-equality.md), [Protocol methods](0151-protocol-methods.md)
 
@@ -120,3 +120,13 @@ require their own type and collection rules.
 Use the role names from the protocol discussion. Keep one checked
 implementation per type and role, with ordinary typed function calls
 in the shared intermediate representation.
+
+The [operator checker](../src/check/operators.rs) specializes the
+receiver signature for inference and lowering. Generated equality
+helpers respect the original caller's package when a private hook is
+present. The [conformance tests](../tests/conformance/protocols.rs)
+exercise the guide, nested comparisons, receiver snapshots and
+overloaded calls where a list or tuple is an operator argument.
+[CLI tests](../tests/cli/protocols.rs) cover diagnostics and visibility.
+[Order tests](../tests/order.rs) compare application and test artifacts
+for operators and ordinary calls to the same methods.

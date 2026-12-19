@@ -214,7 +214,22 @@ impl Builder<'_, '_> {
         (Hint::Value(Some(&prefix)), Hint::Value(Some(&suffix)))
       }
     };
-    Some(self.expr_at(left, first, false).and_then(|a| {
+    // A call of unknown width can return a receiver whose `add` method
+    // produces this tuple. Keep the hint for literal fields, but check
+    // the actual receiver before requiring a tuple prefix.
+    let prefix_hint = matches!(first, Hint::Value(Some(Ty::Tuple(_))));
+    let lhs = if prefix_hint {
+      self.lower_expr(left, first, false)
+    } else {
+      self.expr_at(left, first, false)
+    };
+    Some(lhs.and_then(|mut a| {
+      if prefix_hint {
+        if let Some(add) = self.env.operator(&a.ty, "add", span)? {
+          return add.call(self, &a, right);
+        }
+        a = self.coerce(a, first.known(), left.span)?;
+      }
       let b = self.expr_at(right, second, false)?;
       self.binary(Binary::Add, a, b, span)
     }))

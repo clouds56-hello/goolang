@@ -42,7 +42,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0021](0021-text-methods.md) | Text and binary sequence methods | Implemented |
 | [0022](0022-interpolation.md) | String interpolation | Implemented |
 | [0023](0023-comprehensions.md) | Collection comprehensions | Implemented |
-| [0024](0024-value-equality.md) | Structural equality | Implemented |
+| [0024](0024-value-equality.md) | Structural equality | Implemented, extended by [0154](0154-operator-protocols.md) |
 | [0025](0025-data-display.md) | Displaying records and enum values | Implemented |
 | [0026](0026-let-else.md) | Early exits from pattern bindings | Implemented |
 | [0027](0027-pattern-alternatives.md) | Pattern alternatives | Implemented, extended by [0138](0138-exhaustive-bindings.md) |
@@ -169,7 +169,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0148](0148-python-contexts.md) | Python context managers | Implemented, extended by [0150](0150-core-context-managers.md) |
 | [0149](0149-python-member-names.md) | Python names that coincide with Goo keywords | Implemented |
 | [0150](0150-core-context-managers.md) | Context managers written in Goo | Implemented, extended by [0151](0151-protocol-methods.md) |
-| [0151](0151-protocol-methods.md) | Protocol methods | Implemented |
+| [0151](0151-protocol-methods.md) | Protocol methods | Implemented, extended by [0154](0154-operator-protocols.md) |
 | [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Implemented |
 | [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Implemented |
-| [0154](0154-operator-protocols.md) | Addition, indexing and equality protocols | Proposed |
+| [0154](0154-operator-protocols.md) | Addition, indexing and equality protocols | Implemented |

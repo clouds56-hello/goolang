@@ -9,7 +9,7 @@ mod references;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Derived {
-  Equal,
+  Equal(usize),
   Display,
   RangeSum,
 }
@@ -77,7 +77,7 @@ impl Generated {
     }
     let index = self.functions.len();
     let (name, params, result) = match kind {
-      Derived::Equal => ("$equal", vec![key.1.clone(); 2], Ty::Bool),
+      Derived::Equal(_) => ("$equal", vec![key.1.clone(); 2], Ty::Bool),
       Derived::Display => ("$display", vec![key.1.clone()], Ty::Str),
       Derived::RangeSum => (
         "$range_sum",
@@ -113,7 +113,7 @@ impl Generated {
         size.include(&ty, span)?;
         let mut b = Builder::new(env, &mut self, &[], None);
         match kind {
-          Derived::Equal => b.equality_body(&ty, span)?,
+          Derived::Equal(_) => b.equality_body(&ty, span)?,
           Derived::Display => b.display_body(&ty, span)?,
           Derived::RangeSum => b.wide_range_sum_body(span)?,
         }

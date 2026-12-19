@@ -65,3 +65,181 @@ fn using_callbacks_in_default_expressions_follow_both_method_names() {
     "end\nstart 13 13 2\n",
   );
 }
+
+#[test]
+fn operator_protocol_guide() {
+  super::expect_guide(include_str!("../../rfcs/0154-operator-protocols.md"));
+}
+
+#[test]
+fn operators_specialize_generic_receivers_and_type_the_second_operand() {
+  expect(
+    r#"
+    struct Page<T> { items: [T] }
+    impl<T> Page<T> {
+      #[protocol(add)]
+      fn append(self, extra: [T]) -> Self { Self { items: self.items + extra } }
+      #[protocol(getitem)]
+      fn read(self, i: i32) -> T { self.items[i] }
+      #[protocol(len)]
+      fn size(self) -> i32 { self.items.len() }
+    }
+    type Numbers = Page<int>;
+    enum Cell<T> { Full(T) }
+    impl<T> Cell<T> {
+      #[protocol(getitem)]
+      fn map(self, f: (T) => T) -> T {
+        match self { Self::Full(value) => f(value) }
+      }
+      #[protocol(add)]
+      fn replace(self, other: T) -> T { other }
+    }
+    fn last<T>(p: Page<T>, extra: [T]) -> T {
+      let extended = p + extra;
+      extended[extended.len() - 1]
+    }
+    fn main() {
+      let p: Numbers = Page { items: [1, 2] };
+      let extra = p + [3] + [];
+      println(len(p + [4]), (p + [4, 5]).len(), extra[2]);
+      println(extra.getitem(0), extra.read(1), add(p, [8])[2]);
+      println(last(p, [9]), [p + [], p + [7]].map(row => row[0]));
+      let cell = Cell::Full(4);
+      println(cell[x => x + 3], cell + 9, (Cell::Full(p) + extra)[2]);
+    }
+    "#,
+    "3 4 3\n1 2 8\n9 [1, 1]\n7 9 3\n",
+  );
+}
+
+#[test]
+fn operator_receivers_are_saved_once_before_arguments_and_updates() {
+  expect(
+    r#"
+    struct Score { value: i32 }
+    fn first() -> Score { print("a"); Score { value: 4 } }
+    fn second() -> i32 { print("b"); 9 }
+    impl Score {
+      #[protocol(add)]
+      fn offset(self, n: i32) -> Self { print("+"); Self { value: self.value + n } }
+      #[protocol(getitem)]
+      fn at(self, n: i32) -> i32 { print("i"); self.value * n }
+      #[protocol(eq)]
+      fn same(self, other: Self) -> bool { print("="); self.value == other.value }
+    }
+    fn main() {
+      println((first() + second())[second()]);
+      println(first() != first());
+      let mut score = first();
+      score += { score = Score { value: -1 }; second() };
+      println(score.value);
+      let mut xs = [score];
+      xs[0] += 1;
+      println(xs[0].value);
+    }
+    "#,
+    "ab+bi117\naa=false\nab+13\n+14\n",
+  );
+}
+
+#[test]
+fn equality_reaches_nested_data_and_stops_before_later_elements() {
+  expect(
+    r#"
+    struct Job { id: i32, run: () => i32 }
+    impl Job {
+      #[protocol(eq)]
+      fn same_id(self, other: Self) -> bool { print(self.id); self.id == other.id }
+    }
+    struct Queue { next: Job }
+    type Maybe = Job | bool;
+    fn main() {
+      let a = Job { id: 1, run: () => 2 };
+      let b = Job { id: 1, run: () => 3 };
+      let c = Job { id: 2, run: () => 3 };
+      println(a == b, a != b);
+      println([c, a] == [b, b], [a] != []);
+      println(b in [c, a], [a, c, b].count(a));
+      println(Queue { next: a } == Queue { next: b });
+      println(Option::Some(a) == Option::Some(b), (a, 3) == (b, 3));
+      println({"q": a} == {"q": b});
+      let value: Maybe = a;
+      println(value == b, value == false);
+      println(a.eq(b), eq(a, c), a.same_id(b));
+    }
+    "#,
+    concat!(
+      "11true false\n2false true\n21121true 2\n",
+      "1true\n11true true\n1true\n1true false\n111true false true\n"
+    ),
+  );
+}
+
+#[test]
+fn unannotated_method_names_leave_the_operators_alone() {
+  expect(
+    r#"
+    struct Entry { n: i32 }
+    impl Entry { fn eq(self, other: Self) -> bool { false } }
+    fn main() {
+      let a = Entry { n: 3 };
+      println(a == a, a.eq(a), a != a);
+    }
+    "#,
+    "true false false\n",
+  );
+}
+
+#[test]
+fn overloaded_calls_can_supply_operators_with_collection_results() {
+  expect(
+    r#"
+    struct Head { value: i32 }
+    impl Head {
+      #[protocol(add)]
+      fn pair(self, tail: (i32, i32)) -> (i32, i32, i32) {
+        (self.value, tail.0, tail.1)
+      }
+      #[protocol(getitem)]
+      fn seq(self, n: int) -> [int] { [n, int(self.value)] }
+    }
+    multi fn make(n: i32) -> Head { Head { value: n } }
+    multi fn make(n: bool) -> Head { Head { value: 0 } }
+    fn pick(head: Head) -> (i32, i32, i32) { head + (7, 1) }
+    fn read() -> (i32, i32, i32) { make(2) + (7, 1) }
+    fn main() {
+      println(pick(make(true)));
+      println(read());
+      println(make(2)[3].len());
+    }
+    "#,
+    "(0, 7, 1)\n(2, 7, 1)\n2\n",
+  );
+}
+
+#[test]
+fn right_hand_lists_cannot_preempt_receiver_methods_after_an_overload() {
+  expect(
+    r#"
+    struct Page { n: i32 }
+    impl Page {
+      #[protocol(len)]
+      fn width(self) -> i32 { self.n }
+      #[protocol(add)]
+      fn push(self, tail: [i32]) -> Self { Self { n: self.n + tail.len() } }
+      #[protocol(getitem)]
+      fn lookup(self, pos: str) -> str { pos }
+    }
+    multi fn make(n: i32) -> Page { Page { n } }
+    multi fn make(n: bool) -> Page { Page { n: 0 } }
+    multi fn tail(n:i32) -> [i32] { [n] }
+    multi fn tail(n:bool) -> [i32] { [1] }
+    fn main() {
+      println((make(3) + [1]).len());
+      println((make(3) + [1] + tail(3)).len());
+      println((make(3) + tail(3))["right"]);
+    }
+    "#,
+    "4\n5\nright\n",
+  );
+}

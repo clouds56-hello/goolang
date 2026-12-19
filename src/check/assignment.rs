@@ -67,6 +67,12 @@ impl Builder<'_, '_> {
   }
 
   fn compound(&mut self, old: Value, op: Binary, rhs: &Expr, span: Span) -> Result<Value> {
+    if op == Binary::Add
+      && let Some(add) = self.env.operator(&old.ty, "add", span)?
+    {
+      let result = add.call(self, &old, rhs)?;
+      return self.coerce(result, Some(&old.ty), span);
+    }
     let operand_start = self.code.len();
     let operand = match (op, &old.ty) {
       (Binary::Add, Ty::List(_)) | (Binary::BitOr, Ty::Dict(..)) => {

@@ -73,6 +73,43 @@ fn macro_expansion_order_preserves_capture_slots_and_every_artifact() {
 }
 
 #[test]
+fn protocols_compile_like_their_ordinary_methods_in_either_order() {
+  let definitions = [
+    "struct Item { n: i32 }",
+    "impl Item { #[protocol(eq)] fn same(self, other: Self) -> bool { self.n == other.n } }",
+    "impl Item { #[protocol(getitem)] fn at(self, i: i32) -> i32 { self.n * i } }",
+    "impl Item { #[protocol(add)] fn plus(self, by: i32) -> Self { Self { n: self.n + by } } }",
+  ];
+  let callers = r#"
+    fn result(n: i32) -> (i32, bool) {
+      let value = Item { n };
+      let other = value + 3;
+      (other[2], value == other)
+    }
+    fn main() { println(result(4)); }
+    #[test] fn two_calls() { assert(result(2) == (10, false)); }
+  "#;
+  let expected = artifacts(
+    &Package::single(format!("{} {callers}", definitions.join(" "))),
+    &["two_calls"],
+  );
+  let calls = callers
+    .replace("value + 3", "value.plus(3)")
+    .replace("other[2]", "other.at(2)")
+    .replace("value == other", "value.same(other)");
+  let reversed = definitions.into_iter().rev().collect::<Vec<_>>().join(" ");
+  for body in [callers, &calls] {
+    let actual = artifacts(
+      &Package::single(format!("{body} {reversed}")),
+      &["two_calls"],
+    );
+    for (i, (a, b)) in expected.iter().zip(&actual).enumerate() {
+      assert!(a == b, "operator or order changed artifact {i}");
+    }
+  }
+}
+
+#[test]
 fn permuting_declarations_preserves_every_artifact() {
   let mut items = [
     "fn main() { println(LABEL, total(), even(BASE)); }",

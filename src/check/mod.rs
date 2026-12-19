@@ -14,6 +14,7 @@ mod kernels;
 mod list_ops;
 mod loops;
 mod operands;
+mod operators;
 mod patterns;
 mod python;
 mod related;

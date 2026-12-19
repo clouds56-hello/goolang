@@ -95,6 +95,11 @@ impl Builder<'_, '_> {
     let repeat_array = op == Binary::Mul && array && preview.returns_bytes(right);
     let first_start = self.code.len();
     let a = self.lower_expr(left, Hint::Value(first), false)?;
+    if op == Binary::Add
+      && let Some(add) = self.env.operator(&a.ty, "add", span)?
+    {
+      return add.call(self, &a, right);
+    }
     let second = match (op, &a.ty) {
       (Binary::Add, Ty::List(_)) => Some(&a.ty),
       (Binary::Mul, Ty::I32 | Ty::Int) if list_result.is_some() => list_result,
