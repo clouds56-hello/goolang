@@ -161,3 +161,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0140](0140-standard-library.md) | A portable standard library written in Goo | Implemented |
 | [0141](0141-python-imports.md) | Calling Python from Goo | Implemented |
 | [0142](0142-native-aot.md) | Native ahead-of-time compilation | Implemented |
+| [0143](0143-native-python.md) | Opting in to Python from a native application | Proposed |
