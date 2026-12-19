@@ -158,3 +158,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented, extended by [0139](0139-type-parameter-defaults.md) |
 | [0138](0138-exhaustive-bindings.md) | Exhaustive binding patterns | Implemented |
 | [0139](0139-type-parameter-defaults.md) | Default type parameters | Implemented |
+| [0140](0140-standard-library.md) | A portable standard library written in Goo | Proposed |
