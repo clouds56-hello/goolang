@@ -172,3 +172,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0151](0151-protocol-methods.md) | Protocol methods | Implemented |
 | [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Implemented |
 | [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Implemented |
+| [0154](0154-operator-protocols.md) | Addition, indexing and equality protocols | Proposed |
