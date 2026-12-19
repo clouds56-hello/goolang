@@ -72,17 +72,63 @@ torch.testing.assert_close(out, torch.tensor([0.75, 1.875, 3.25]))
 - All tensor inputs must be ordinary dense contiguous `torch.Tensor`
   values of the same dtype, shape and device. Pass a built-in float or
   integer to broadcast a scalar. Tensor shapes do not broadcast.
-- The result has fresh storage on the same device. Elementwise kernels
+- By default the result has fresh storage on the same device. Elementwise kernels
   preserve shape and dtype, including zero-length dimensions.
 - The extension takes [DLPack](https://dmlc.github.io/dlpack/latest/python_spec.html)
   references for the duration of the call. For CUDA, select the tensor's
   device before a call. The kernel launches asynchronously on PyTorch's
   current stream. Synchronize producers on other streams before use.
-- Kernels without `grad` require detached inputs. For optimizer updates,
-  finish backpropagation first and use detached parameters. The
-  [Goo training code](../workloads/byte_lm/src/updates.goo)
-  uses `weight.copy_(...)` to copy the result into the parameter's
-  existing storage. This final copy is separate from the calculation.
+- Kernels without `grad` require detached inputs. Finish backpropagation
+  before applying an optimizer update.
+
+## Reuse a PyTorch tensor
+
+Pass a writable tensor with `out=` to put a forward result directly
+into existing storage on CPU or CUDA. The [clipped SGD optimizer](../workloads/byte_lm/src/updates.goo)
+uses the same detached weight as both input and output. This avoids a
+temporary tensor and a copy for each parameter.
+
+```python
+import torch
+import train_ops
+
+p = torch.nn.Parameter(torch.tensor([1.0, 2.0, 3.0]))
+p.grad = torch.tensor([2.0, 0.5, -4.0])
+weight = p.detach()
+result = train_ops.clipped_step(weight, p.grad, 0.25, out=weight)
+assert result is weight
+torch.testing.assert_close(p, torch.tensor([0.75, 1.875, 3.25]))
+```
+
+In Goo the call is `kernels.clipped_step(weight, p.grad, rate, out: weight)`.
+Keep the [detached view](https://docs.pytorch.org/docs/stable/generated/torch.Tensor.detach.html)
+in a variable. Calling `detach()` twice gives two different tensor
+objects covering the same memory. Such overlaps are rejected.
+
+- Supply at least one tensor input, all inputs positionally and only
+  `out` by keyword. Use ordinary contiguous tensors on the same device.
+  Match the result's shape and dtype exactly, including the
+  [widened output of a sum](#sum-over-the-last-dimension). The extension
+  returns the destination unchanged in size and identity.
+- For an elementwise kernel the destination can be the exact same
+  object as one or more inputs. All other inputs must be disjoint from
+  it. A sum always needs a disjoint destination. Empty spans are safe.
+  Keep other operations away from the destination until the update
+  finishes. On CUDA, order accesses across streams.
+- Omit `out` to differentiate through a kernel. With `out`, tensors
+  requiring gradients or carrying forward-mode tangents are rejected
+  even on `grad` kernels. The output must have a version counter.
+  Inference tensors lack one. Choose writable storage whose aliases
+  share PyTorch's version tracking.
+- A failed validation leaves the tensor and its version unchanged.
+  Before the write, the extension [increments the version](https://docs.pytorch.org/docs/stable/generated/torch.autograd.graph.increment_version.html)
+  once, even for an empty result. That lets backward detect a stale
+  saved parameter. Execution errors after dispatch can leave an
+  advanced counter or a partially written destination.
+
+Rebuild older kernel extensions before using this API. See
+[RFC 0178](../rfcs/0178-tensor-kernel-outputs.md) and the
+[storage and gradient tests](../tests/kernel_outputs.py).
 
 ## Reuse a CPU output buffer
 
@@ -133,8 +179,8 @@ all participating arrays during the call. All views are released
 before returning to the caller.
 
 The buffer call uses the CPU forward operation, including for a
-`grad` kernel. For autograd or CUDA execution pass PyTorch tensors
-without `out`. See [RFC 0169](../rfcs/0169-python-kernel-buffers.md)
+`grad` kernel. Keep buffers and PyTorch tensors in separate calls.
+NumPy arrays follow the buffer rules. See [RFC 0169](../rfcs/0169-python-kernel-buffers.md)
 for validation and [the tests](../tests/fixtures/kernel_buffers.py)
 for view lifetimes and failure cases.
 
@@ -350,7 +396,9 @@ The [PyTorch test](../tests/kernels.py) checks all storage formats, empty
 and uneven sizes, rounding ties, exceptional values, error paths, a
 non-default CUDA stream and five model updates against a separate
 implementation. The optional CUDA profiler checks for one kernel and
-no memory copies in a warmed call. Profiling needs a working CUPTI setup.
+no memory copies in warmed calls with and without `out`. Profiling on
+CUDA needs a working CUPTI setup. The [optimizer comparison](../workloads/byte_lm/README.md#compare-clipped-sgd-updates)
+includes a CPU allocation profile and timings for a complete step.
 
 The [derivative checks](../tests/gradients.py) compare with PyTorch and
 finite differences, exercise saved tensors, mutations and multiple

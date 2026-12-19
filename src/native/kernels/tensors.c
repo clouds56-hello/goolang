@@ -162,9 +162,10 @@ static void expect_tensor(PyObject *torch, PyObject *type, PyObject *value, bool
   expect_type(false, "torch.Tensor or numeric scalar", value);
 }
 
-static void tensor_inputs(TensorArgs *call, PyObject *torch, PyObject *args, const Kernel *kernels) {
+static void tensor_inputs(TensorArgs *call, PyObject *torch, PyObject *args,
+    const Kernel *kernels, bool supplied_output) {
   require(PyTuple_GET_SIZE(args) <= 16, "too many kernel arguments");
-  bool grad = kernels[0].backward != NULL;
+  bool grad = kernels[0].backward != NULL && !supplied_output;
   call->argc = (unsigned)PyTuple_GET_SIZE(args);
   call->type = attribute(torch, "Tensor");
   for (unsigned i = 0; i < call->argc; i++) {
@@ -249,12 +250,73 @@ static void *cuda_stream(PyObject *stream) {
 }
 #endif
 
-static PyObject *tensor_call(PyObject *args, const Kernel *kernels) {
-  TensorArgs call = {0};
-  tensor_inputs(&call, torch_for(args), args, kernels);
+static void check_tangent(PyObject *unpack, PyObject *tensor) {
+  PyObject *pair = checked(PyObject_CallOneArg(unpack, tensor));
+  if (attribute(pair, "tangent") != Py_None) {
+    tensor_error(PyExc_ValueError, "out does not support forward-mode gradients");
+  }
+}
+
+static void *tensor_destination(TensorArgs *call, PyObject *torch,
+    PyObject *args, PyObject *output, bool sum) {
+  expect_type((PyObject *)Py_TYPE(output) == call->type, "torch.Tensor", output);
+  if (from_py_bool(checked(PyObject_CallMethod(output, "is_inference", NULL)))) {
+    tensor_error(PyExc_ValueError, "out needs a tensor with a version counter");
+  }
+  PyObject *autograd = attribute(torch, "autograd");
+  PyObject *unpack = attribute(attribute(autograd, "forward_ad"), "unpack_dual");
+  check_tangent(unpack, output);
   void *dst = NULL;
-  PyObject *output = tensor_output(&call, &call.output, &dst);
+  bool reuse = false;
+  for (unsigned i = 0; i < call->argc; i++) {
+    PyObject *item = PyTuple_GET_ITEM(args, i);
+    if (item == output) {
+      if (sum) tensor_error(PyExc_ValueError, "a kernel sum needs a disjoint output");
+      // This input has already passed layout, shape, device and dtype checks.
+      dst = (void *)call->inputs[i];
+      reuse = true;
+    } else if (!numeric_argument(item)) {
+      check_tangent(unpack, item);
+    }
+  }
+  if (!reuse) {
+    int same = PyObject_RichCompareBool(attribute(output, "device"), attribute(call->first, "device"), Py_EQ);
+    if (same < 0) py_error();
+    if (!same) tensor_error(PyExc_ValueError, "kernel tensors must be on the same device");
+    dst = address(tensor_view(output, call->stream), &call->output.view, call->output.count);
+  }
+
+  // address() has checked each nonempty range for overflow. Distinct tensor
+  // objects can cover identical memory without sharing version counters.
+  uintptr_t start = (uintptr_t)dst;
+  uintptr_t size = call->output.count * (call->output.view.dtype.bits / 8);
+  uintptr_t bytes = call->input.count * (call->input.view.dtype.bits / 8);
+  for (unsigned i = 0; i < call->argc && size && bytes; i++) {
+    if (!call->inputs[i] || PyTuple_GET_ITEM(args, i) == output) continue;
+    uintptr_t input = (uintptr_t)call->inputs[i];
+    if (input < start + size && start < input + bytes) {
+      tensor_error(PyExc_ValueError, "out overlaps a different input tensor");
+    }
+  }
+  checked(PyObject_CallMethod(attribute(autograd, "graph"), "increment_version", "O", output));
+  return dst;
+}
+
+static PyObject *tensor_call(PyObject *args, const Kernel *kernels, PyObject *output) {
+  TensorArgs call = {0};
+  if (output && (!tensor_arguments(args) || !PyObject_HasAttrString(output, "__dlpack__"))) {
+    tensor_error(PyExc_TypeError, "out requires a tensor destination and at least one input tensor");
+  }
+  PyObject *torch = torch_for(args);
+  tensor_inputs(&call, torch, args, kernels, output != NULL);
+  void *dst = NULL;
   const Kernel *kernel = &kernels[storage(&call.input.view)];
+  if (output) {
+    output = checked(Py_NewRef(output));
+    dst = tensor_destination(&call, torch, args, output, kernel->sum != NULL);
+  } else {
+    output = tensor_output(&call, &call.output, &dst);
+  }
   if (!call.output.count) return output;
 #ifdef GOO_CUDA
   if (call.stream) {

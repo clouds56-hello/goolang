@@ -97,7 +97,7 @@ def eager(variant, method, steps, bf16, layout):
     if method == "adamw":
       loss = api.train_adamw(model, optimizer, x, y, bf16)
     else:
-      loss = api.train_clipped_sgd(model, train_ops, x, y, 0.1, bf16)
+      loss = api.train_clipped_fused(model, train_ops, x, y, 0.1, bf16)
     if step % 16 == 0:
       reports[step] = loss.item()
   with torch.no_grad():

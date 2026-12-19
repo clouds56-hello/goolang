@@ -1,4 +1,4 @@
-// An explicit out= call uses the compiled CPU entry point without
+// A buffer out= call uses the compiled CPU entry point without
 // importing torch or allocating a Goo value. Keep all Py_buffer records
 // at stable addresses through the last load and store, including on errors.
 typedef struct {
@@ -124,10 +124,20 @@ static PyObject *run_buffers(BufferExports *exports, PyObject *args, PyObject *o
   return Py_NewRef(output);
 }
 
-static PyObject *buffer_call(PyObject *args, PyObject *kwargs, unsigned argc, const Kernel *kernels) {
+static PyObject *kernel_out(PyObject *module, PyObject *args, PyObject *kwargs,
+    unsigned argc, const Kernel *kernels, PyCFunction tensor_body) {
   PyObject *output = PyDict_GetItemString(kwargs, "out");
   if (!output || PyDict_GET_SIZE(kwargs) != 1 || PyTuple_GET_SIZE(args) != argc) {
     return PyErr_Format(PyExc_TypeError, "expected %u positional inputs and only the out keyword", argc);
+  }
+  // NumPy supports both protocols. Give buffers priority and keep the
+  // destination alive before running any user-defined Python code.
+  if (!PyObject_CheckBuffer(output)) {
+    PyObject *pair = PyTuple_Pack(2, args, output);
+    if (!pair) return NULL;
+    PyObject *result = guard(module, pair, tensor_body);
+    Py_DECREF(pair);
+    return result;
   }
   BufferExports exports = {0};
   Py_INCREF(output);

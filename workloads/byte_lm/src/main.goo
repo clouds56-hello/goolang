@@ -21,7 +21,7 @@ use cursor::{count, restore_cursor};
 use evaluation::{validation, validate};
 use std::random::Random;
 use steps::{run_steps, report};
-use updates::train_clipped_sgd;
+use updates::train_clipped_fused;
 
 fn perf_counter() -> float = time::perf_counter;
 fn set_num_threads(count: i32) -> None = torch::set_num_threads;
@@ -126,7 +126,7 @@ fn train(device: str, replay: bool, seed: int) {
   let last = plan.start + requested;
   let update = (inputs: PyObject, targets: PyObject) => {
     if method == "clipped_sgd" {
-      train_clipped_sgd(model, optimizer, inputs, targets, 0.1, bf16)
+      train_clipped_fused(model, optimizer, inputs, targets, 0.1, bf16)
     } else {
       train_adamw(model, optimizer, inputs, targets, bf16)
     }

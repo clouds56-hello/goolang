@@ -180,8 +180,11 @@ pub(super) fn generate(
     let (cast, flags) = if f.kernel {
       writeln!(
         out,
-        "static PyObject *wrap_{id}(PyObject *module, PyObject *args, PyObject *kwargs) {{
-  if (kwargs && PyDict_GET_SIZE(kwargs)) return buffer_call(args, kwargs, {}, kernels_{id});",
+        "static PyObject *out_{id}(PyObject *module, PyObject *pair) {{
+  return tensor_call(PyTuple_GET_ITEM(pair, 0), kernels_{id}, PyTuple_GET_ITEM(pair, 1));
+}}
+static PyObject *wrap_{id}(PyObject *module, PyObject *args, PyObject *kwargs) {{
+  if (kwargs && PyDict_GET_SIZE(kwargs)) return kernel_out(module, args, kwargs, {}, kernels_{id}, out_{id});",
         args.len()
       )
       .unwrap();

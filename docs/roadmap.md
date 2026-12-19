@@ -29,7 +29,8 @@ matching CPython environment.
 
 ### 1. Typed data at the Python boundary
 
-Goo kernels now [reuse caller-supplied CPU buffers](kernels.md#reuse-a-cpu-output-buffer).
+Goo kernels now reuse [CPU buffers](kernels.md#reuse-a-cpu-output-buffer)
+and [PyTorch tensors](kernels.md#reuse-a-pytorch-tensor).
 The [tensors package](../packages/tensors/README.md) checks dtype,
 shape and device while preserving live views and gradient history.
 The trainer checks its fixed probe before the first update. See
@@ -73,10 +74,13 @@ identified avoidable copies in the loss for larger vocabularies.
 [CPU measurements](../workloads/byte_lm/README.md#measure-throughput-and-peak-memory)
 compare the two layouts, including peak memory and variability.
 
-Next, compare a fused Goo implementation with the PyTorch path at
-the same model size, precision and input shape. Verify CPU behavior,
-PTX emission and actual GPU execution separately. The layout
-measurements still need a CUDA run.
+The [clipped SGD comparison](../workloads/byte_lm/README.md#compare-clipped-sgd-updates)
+checks four optimizer implementations on identical inputs. The
+[training kernel](../workloads/train_ops/src/updates.goo) writes back
+into each parameter after backward, removing a temporary result and
+a copy per parameter. Next, run both comparisons on a CUDA host.
+Verify the current stream, replay, allocation profile and whole-step
+timings on real hardware in addition to inspecting generated PTX.
 
 ### 6. Deployment in another project
 

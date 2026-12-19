@@ -1,6 +1,6 @@
 # RFC 0178 · Reuse PyTorch tensors for kernel outputs
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Numerical kernels](0145-numerical-kernels.md), [Python buffers](0169-python-kernel-buffers.md), [checked tensors](0170-checked-tensors.md)
 
@@ -133,4 +133,28 @@ differentiation through an in-place call each need separate designs.
 
 ## Decision and evidence
 
-Proposed following CPU profiling of the training loop.
+Adopt the explicit destination for forward calls. The
+[extension](../src/native/kernels/tensors.c) checks tensor storage,
+aliasing and autograd metadata before dispatch. The [trainer](../workloads/byte_lm/src/updates.goo)
+uses the new path for clipped SGD and keeps the older Python entry
+points for clients that only accept positional arguments.
+
+[Destination tests](../tests/kernel_outputs.py) checked all four
+storage types, reductions, overlap in both directions, DLPack lifetime,
+errors, version updates and stale saved gradients. Both the bytecode and
+native clients passed [five-step comparisons](../tests/kernels.py) for
+both model variants in FP32 and BF16. The installed trainer reproduced
+all 17 weights of the kernel model after a restart.
+
+The [CPU comparison](../workloads/byte_lm/README.md#compare-clipped-sgd-updates)
+verified exact final values in 80 fresh processes. Reuse eliminated
+18 temporary tensors and copies per default-model update. It helped
+the large weight update. PyTorch's in-place addition won on the small
+tensor and byte model. Whole-step timing ranges overlapped at a
+vocabulary of 32,768. This supports explicit reuse where allocation
+matters. It gives no general training speed guarantee.
+
+PTX generation and CPU execution through CUDA-enabled builds passed.
+CUDA device execution, profiling and [graph replay](../tests/replay.py)
+still need a compatible GPU. Host mutation bookkeeping runs at graph
+capture time and does not run again on each device replay.

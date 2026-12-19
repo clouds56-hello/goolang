@@ -176,7 +176,7 @@ pub(super) fn dispatch(out: &mut String, id: usize, f: &Function) {
   } else {
     writeln!(
       out,
-      "  if (tensor_arguments(args)) return tensor_call(args, kernels_{id});"
+      "  if (tensor_arguments(args)) return tensor_call(args, kernels_{id}, NULL);"
     )
     .unwrap();
   }
@@ -328,7 +328,9 @@ fn entry(
     if backward {
       write!(out, ", const {seed_ty} *upstream, unsigned long long group").unwrap();
     } else {
-      write!(out, ", {ty} *__restrict__ dst").unwrap();
+      // Elementwise calls can replace one of their inputs. Each lane reads
+      // all of its operands before writing the same index.
+      write!(out, ", {ty} *dst").unwrap();
     }
     storage.device_inputs(out, count, backward);
     out.push_str(") {\n  unsigned long long i = (unsigned long long)__nvvm_read_ptx_sreg_ctaid_x() * __nvvm_read_ptx_sreg_ntid_x() + __nvvm_read_ptx_sreg_tid_x();\n  if (i < n) {\n");
@@ -336,7 +338,7 @@ fn entry(
     let result = if backward {
       "const void *seed, uint64_t group, void *const *gradients"
     } else {
-      "void *restrict output"
+      "void *output"
     };
     writeln!(out, "void {name}(uint64_t n, {result}, const void *const *inputs, const double *scalars) {{\n  if (!n) return;").unwrap();
     if backward {

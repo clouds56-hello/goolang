@@ -678,7 +678,7 @@ by measuring the workload on your hardware.
 
 The compiled module keeps `train_step` and `train_clipped` as FP32
 entry points. Call `train_adamw(model, optimizer, inputs, targets, True)`
-or `train_clipped_sgd(model, kernels, inputs, targets, rate, True)`
+or `train_clipped_fused(model, kernels, inputs, targets, rate, True)`
 from Python for a mixed-precision step.
 
 ## Use a Goo optimizer kernel
@@ -698,6 +698,69 @@ GOO_OPTIMIZER=clipped_sgd goo run workloads/byte_lm -t native
 For CUDA, build the extension with `--cuda` and set `GOO_DEVICE=cuda`
 when running. The [kernel guide](../../docs/kernels.md) covers hardware
 requirements, precision, profiling and an independent update comparison.
+
+Rebuild `train_ops` along with the trainer. The trainer calls
+`train_clipped_fused(model, kernels, inputs, targets, rate, bf16)`.
+It passes [a detached weight as the output](../../docs/kernels.md#reuse-a-pytorch-tensor)
+of `clipped_step`. The optimizer preserves each parameter's identity
+and advances its version once. The checkpoint format stays the same.
+Python clients with a positional implementation of `clipped_step` can
+keep using `train_clipped` or `train_clipped_sgd`. These functions
+still copy a fresh result into each weight.
+
+### Compare clipped SGD updates
+
+Build the compiler in release mode. The [benchmark driver](../../scripts/benchmark_updates.ts)
+builds a fresh `train_ops` extension and `byte_lm` bytecode module.
+Set `GOO_PYTHON` to an interpreter with PyTorch and matching headers.
+
+```sh
+cargo build --locked --release
+export GOO_DEVICE=cpu GOO_PRECISION=fp32 GOO_ROUNDS=5
+GOO_STEPS=2048 bun scripts/benchmark_updates.ts weights 1024
+GOO_STEPS=32 bun scripts/benchmark_updates.ts weights 4194304
+GOO_STEPS=128 bun scripts/benchmark_updates.ts step 256
+GOO_STEPS=8 bun scripts/benchmark_updates.ts step 32768
+GOO_PROFILE=1 cargo test --locked --test kernels tensor_kernels -- --ignored --nocapture
+```
+
+Each [fresh process](../../tests/update_comparison.py) times one method
+after three warmups. The order rotates between rounds. The `weights`
+case updates one FP32 tensor. The `step` case trains the default
+transformer on a fixed 16 by 16 batch using the flat loss and the
+specified vocabulary. All methods use the same seed and a learning
+rate of 0.125 so the multiplication is exact for ordinary FP32 gradients.
+On CPU every final parameter and the last loss must match the PyTorch
+copy implementation exactly. The measurements include dispatch and
+exclude compilation, setup and verification.
+
+On a Ryzen 9 5900X with one host thread, CPython 3.14.10, PyTorch
+2.15.0 and Clang 23.1.5, five rounds gave these median times per update
+in milliseconds. Parentheses show the minimum and maximum.
+
+| Method | 1,024 weights | 4,194,304 weights | Step, 256 entries | Step, 32,768 entries |
+| --- | ---: | ---: | ---: | ---: |
+| PyTorch expression and copy | 0.0113 (0.0098–0.0133) | 43.02 (39.87–51.15) | 3.14 (2.92–3.38) | 197.76 (186.18–224.29) |
+| Goo kernel and copy | 0.0238 (0.0217–0.0298) | 7.43 (6.39–8.31) | 3.56 (3.11–3.89) | 185.78 (172.87–200.12) |
+| PyTorch `add_` after clipping | 0.0048 (0.0040–0.0059) | 6.06 (4.73–6.77) | 2.89 (2.29–2.96) | 183.12 (181.81–186.83) |
+| Goo kernel with `out` | 0.0163 (0.0154–0.0186) | 3.28 (2.92–3.74) | 3.37 (3.06–3.54) | 179.19 (167.55–186.77) |
+
+PyTorch `add_` was fastest for the small tensor and byte model.
+Reusing a large weight improved both kernel time and maximum process
+RSS across rounds. The Goo copy path peaked at 557.7 MiB, compared
+with 541.9 MiB for `out`. For a full step with 32,768 entries, all
+four ranges overlapped and peak RSS stayed between 645.0 and 645.6 MiB.
+These results give no clear whole-step speed or memory advantage at
+that size. The [CPU profiler](../../tests/kernels.py) counted 18 fewer
+`aten::new_empty` allocations and 18 fewer `aten::copy_` calls per
+step with `out`. The removed allocations totaled 103,040 bytes for
+256 entries and 8,556,160 bytes for 32,768 entries. Those are cumulative
+bytes during an update. Peak RSS includes startup and other model work.
+
+For CUDA set `GOO_DEVICE=cuda`. The driver synchronizes before and
+after timing, reports peak allocated CUDA tensor memory and compares
+with PyTorch tolerances. Use `GOO_PRECISION=bf16` with `step` to
+measure mixed precision. GPU execution was unavailable for this run.
 
 ## Replay training on CUDA
 
@@ -724,6 +787,10 @@ After warmup, the loop captures one fixed-shape step and replays it
 for each remaining update. For runs of three steps or fewer, every
 update runs directly. [AdamW](https://docs.pytorch.org/docs/stable/generated/torch.optim.AdamW.html)
 uses `capturable=True` when replay is enabled.
+
+Host code that records mutations runs during capture. Replaying the
+device work skips that host code, so keep external autograd graphs
+that depend on an older parameter value out of the replay loop.
 
 Sampling runs **inside** the graph so each replay draws a new batch.
 Only the batch shape stays constant at 16 rows of 16 input tokens.

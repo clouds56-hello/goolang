@@ -456,7 +456,9 @@ and keeps separate imports for each module instance. Loading executes
 imports and initializes public constants. It leaves `main` untouched.
 Public functions accept positional arguments in declaration order.
 Functions marked `#[kernel]` can additionally accept [contiguous
-PyTorch tensors](kernels.md#call-a-kernel-from-python).
+PyTorch tensors](kernels.md#call-a-kernel-from-python). Pass `out=`
+to reuse a [writable tensor](kernels.md#reuse-a-pytorch-tensor) or
+[CPU buffer](kernels.md#reuse-a-cpu-output-buffer) on a forward call.
 Use [`#[kernel(grad)]`](kernels.md#differentiate-a-kernel) to generate
 the backward pass for a differentiable tensor operation. Include the
 [`sum` option](kernels.md#sum-over-the-last-dimension) to return a

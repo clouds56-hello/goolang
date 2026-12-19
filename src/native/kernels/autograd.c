@@ -14,7 +14,7 @@ static PyObject *tensor_apply(PyObject *module, PyObject *args, const Kernel *ke
     if (from_py_bool(attribute(value, "requires_grad"))) needs_grad = true;
   }
   if (!needs_grad || !from_py_bool(checked(PyObject_CallMethod(torch, "is_grad_enabled", NULL)))) {
-    return tensor_call(args, kernels);
+    return tensor_call(args, kernels, NULL);
   }
 
   PyObject *key = checked(PyUnicode_FromFormat("$goo.grad.%s", symbol));
@@ -45,7 +45,7 @@ static PyObject *tensor_forward(PyObject *args, unsigned count, const Kernel *ke
   arity(args, 1 + count);
   PyObject *ctx = PyTuple_GET_ITEM(args, 0);
   PyObject *values = checked(PyTuple_GetSlice(args, 1, 1 + count));
-  PyObject *result = tensor_call(values, kernels);
+  PyObject *result = tensor_call(values, kernels, NULL);
   PyObject *scalars = checked(PyTuple_New(count));
   unsigned size = 0;
   for (unsigned i = 0; i < count; i++) {
@@ -156,7 +156,7 @@ static PyObject *tensor_backward(PyObject *args, unsigned count, const Kernel *k
   require(PyTuple_Check(needs) && PyTuple_GET_SIZE(needs) == count, "invalid kernel gradient mask");
   PyObject *values = tensor_restore(ctx, count);
   TensorArgs call = {0};
-  tensor_inputs(&call, torch, values, kernels);
+  tensor_inputs(&call, torch, values, kernels, false);
   uint64_t group = call.width;
   const void *seed = call.input.count
     ? tensor_seed(&call, torch, PyTuple_GET_ITEM(args, 1), &group)

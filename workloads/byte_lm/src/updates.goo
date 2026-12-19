@@ -2,10 +2,11 @@ use python::builtins as py;
 use python::PyObject;
 use model::training_loss;
 
-// Backpropagation finishes before the update. Only the new weights
-// are computed by our elementwise kernel, outside the gradient graph.
-pub fn train_clipped_sgd(
+// Finish backpropagation before changing the weights. The detached
+// tensor shares both the storage and the parameter's version counter.
+fn step(
   model: PyObject, kernels: PyObject, inputs: PyObject, targets: PyObject, rate: float, bf16: bool,
+  reuse: bool,
 ) -> PyObject {
   model.zero_grad(set_to_none: true);
   let loss = training_loss(model, inputs, targets, bf16);
@@ -14,9 +15,26 @@ pub fn train_clipped_sgd(
   for i in range(i32(py::len(parameters))) {
     let p = parameters[i];
     let weight = p.detach();
-    weight.copy_(kernels.clipped_step(weight, p.grad, rate));
+    if reuse {
+      kernels.clipped_step(weight, p.grad, rate, out: weight);
+    } else {
+      weight.copy_(kernels.clipped_step(weight, p.grad, rate));
+    }
   }
   loss.detach()
+}
+
+pub fn train_clipped_fused(
+  model: PyObject, kernels: PyObject, inputs: PyObject, targets: PyObject, rate: float, bf16: bool,
+) -> PyObject {
+  step(model, kernels, inputs, targets, rate, bf16, true)
+}
+
+// Retain the positional kernel interface for existing Python clients.
+pub fn train_clipped_sgd(
+  model: PyObject, kernels: PyObject, inputs: PyObject, targets: PyObject, rate: float, bf16: bool,
+) -> PyObject {
+  step(model, kernels, inputs, targets, rate, bf16, false)
 }
 
 pub fn train_clipped(

@@ -14,6 +14,7 @@ import torch.nn.functional as functional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from byte_lm import check_steps, kernel_control, reference
+from kernel_outputs import check_outputs
 
 
 def load(name, path):
@@ -89,13 +90,21 @@ def check(ops, device):
 
 
 def train(ops, api, device, *, kernels=False, bf16=False):
+  class Positional:
+    @staticmethod
+    def clipped_step(weight, gradient, rate, /):
+      return ops.clipped_step(weight, gradient, rate)
+
   torch.manual_seed(74)
   if kernels:
     model = api.create_kernel_model(device, ops)
     control = kernel_control(model, device)
+    fused = api.create_kernel_model(device, ops)
+    fused.load_state_dict(model.state_dict())
   else:
     model = api.create_model(device)
     control = copy.deepcopy(model)
+    fused = copy.deepcopy(model)
   x = torch.randint(256, (4, 16), device=device)
   y = torch.randint(256, (4, 16), device=device)
   losses = []
@@ -104,26 +113,39 @@ def train(ops, api, device, *, kernels=False, bf16=False):
     with torch.autocast(x.device.type, dtype=torch.bfloat16, enabled=bf16):
       scores = reference(control, x)
       torch.testing.assert_close(api.logits(model, x), scores)
+      torch.testing.assert_close(api.logits(fused, x), scores)
       expected = functional.cross_entropy(scores.transpose(1, 2), y)
     expected.backward()
     with torch.no_grad():
       for p in control.parameters():
         p.copy_(p - 0.1 * p.grad.clamp(-1, 1))
     if bf16:
-      actual = api.train_clipped_sgd(model, ops, x, y, 0.1, True)
+      actual = api.train_clipped_sgd(model, Positional, x, y, 0.1, True)
       assert not torch.is_autocast_enabled(x.device.type)
     else:
-      actual = api.train_clipped(model, ops, x, y, 0.1)
-    assert not actual.requires_grad
+      actual = api.train_clipped(model, Positional, x, y, 0.1)
+    versions = {name: (p, p._version) for name, p in fused.named_parameters()}
+    reused = api.train_clipped_fused(fused, ops, x, y, 0.1, bf16)
+    assert not torch.is_autocast_enabled(x.device.type)
+    assert not actual.requires_grad and not reused.requires_grad
+    torch.testing.assert_close(reused, expected)
     torch.testing.assert_close(actual, expected)
     for name, p in model.named_parameters():
       other = control.get_parameter(name)
+      updated = fused.get_parameter(name)
+      original, version = versions[name]
+      assert updated is original and updated._version == version + 1
+      torch.testing.assert_close(updated.grad, other.grad)
+      torch.testing.assert_close(updated, other)
+      if device == "cpu":
+        equal(updated, p)
+        equal(updated.grad, p.grad)
       torch.testing.assert_close(p.grad, other.grad)
       torch.testing.assert_close(p, other)
     losses.append(actual.item())
   assert losses[-1] < losses[0]
   name = "kernel" if kernels else "default"
-  print(device, name, "matched five clipped SGD updates including gradients and parameters", losses)
+  print(device, name, "matched five positional and fused clipped SGD updates", losses)
 
 
 def benchmark(ops, device):
@@ -194,14 +216,45 @@ def profile_launch(ops):
   g = torch.randn_like(w)
   ops.clipped_step(w, g, 0.1)
   torch.cuda.synchronize()
-  with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as trace:
-    out = ops.clipped_step(w, g, 0.1)
-    torch.cuda.synchronize()
-  names = [event.name for event in trace.events()]
-  assert names.count("goo_kernel_clipped_step_f32") == 1, names
-  assert not any("memcpy" in name.lower() for name in names), names
-  equal(out, w - 0.1 * g.clamp(-1, 1))
-  print("one clipped_step launch, no tensor copies in the CUDA trace")
+  expected = w - 0.1 * g.clamp(-1, 1)
+  for kwargs in [{}, {"out": w}]:
+    with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as trace:
+      out = ops.clipped_step(w, g, 0.1, **kwargs)
+      torch.cuda.synchronize()
+    names = [event.name for event in trace.events()]
+    assert names.count("goo_kernel_clipped_step_f32") == 1, names
+    assert not any("memcpy" in name.lower() for name in names), names
+    assert (out is w) == bool(kwargs)
+    equal(out, expected)
+  print("one clipped_step launch with or without out, no copies in either CUDA trace")
+
+
+def profile_updates(ops, api):
+  from torch.profiler import profile, ProfilerActivity
+
+  torch.manual_seed(1)
+  for vocab in [256, 32768]:
+    model = api.create_token_model("cpu", vocab)
+    api.set_loss_layout(model, "flat")
+    x = torch.randint(vocab, (16, 16))
+    y = torch.randint(vocab, (16, 16))
+    parameters = list(model.parameters())
+    size = sum(p.numel() * p.element_size() for p in parameters)
+
+    def count(update):
+      update(model, ops, x, y, 0.125, False)
+      with profile(activities=[ProfilerActivity.CPU], profile_memory=True) as trace:
+        update(model, ops, x, y, 0.125, False)
+      events = {event.key: event for event in trace.key_averages()}
+      copies = events.get("aten::copy_")
+      outputs = events.get("aten::new_empty")
+      return (copies.count if copies else 0, outputs.count if outputs else 0,
+        outputs.cpu_memory_usage if outputs else 0)
+
+    old = count(api.train_clipped_sgd)
+    new = count(api.train_clipped_fused)
+    print(vocab, "copy_, new_empty, cumulative new_empty bytes", old, "to", new)
+    assert tuple(a - b for a, b in zip(old, new)) == (len(parameters), len(parameters), size)
 
 
 def profile_training(ops, api, bf16):
@@ -236,6 +289,7 @@ if __name__ == "__main__":
   stream = torch.cuda.stream(torch.cuda.Stream()) if device == "cuda" else nullcontext()
   with stream:
     check(ops, device)
+    check_outputs(ops, device)
     train(ops, model, device, bf16=bf16)
     train(ops, model, device, kernels=True, bf16=bf16)
     check_steps(model, device, ops, bf16=bf16)
@@ -245,3 +299,5 @@ if __name__ == "__main__":
     if device == "cuda" and "--profile" in sys.argv:
       profile_launch(ops)
       profile_training(ops, model, bf16)
+    if device == "cpu" and "--profile" in sys.argv:
+      profile_updates(ops, model)
