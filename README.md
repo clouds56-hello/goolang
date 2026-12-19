@@ -174,7 +174,7 @@ This is a working prototype. The compiler checks every module of a package toget
 
 - The [standard library](docs/standard_library.md) supplies Goo modules for preparing sequences and computing statistics.
 - [Python interoperability](docs/python.md) covers imports, bytecode libraries and [compiled extension modules](docs/python.md#compile-a-python-extension).
-- [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA.
+- [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA. Try [CUDA graph replay](workloads/byte_lm/README.md#replay-training-on-cuda) to measure training throughput.
 - [Numerical kernels](docs/kernels.md) compile Goo functions to CPU loops and NVIDIA PTX, with first-order gradients and last-axis sums for PyTorch.
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.

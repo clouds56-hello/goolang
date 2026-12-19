@@ -36,10 +36,12 @@ estimate of generalization.
 
 | Environment variable | Default | Effect |
 | --- | --- | --- |
-| `GOO_DEVICE` | `cpu` | PyTorch device, for example `cuda` |
+| `GOO_DEVICE` | `cpu` | PyTorch device, for example `cuda` or `cuda:0` |
 | `GOO_MODEL` | `default` | GELU and LayerNorm, or `kernel` for squared ReLU and RMSNorm using Goo kernels |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
-| `GOO_STEPS` | `64` | Positive number of optimizer updates |
+| `GOO_STEPS` | `64` | Number of optimizer updates, from 1 to 2,147,483,647 |
+| `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA |
+| `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
 | `GOO_CORPUS` | Embedded lines | Path to a UTF-8 text file with at least 17 encoded bytes |
 | `GOO_CHECKPOINT` | Empty | When supplied, write the final model weights to this file, replacing existing contents |
 
@@ -100,6 +102,65 @@ GOO_OPTIMIZER=clipped_sgd goo run workloads/byte_lm -t native
 For CUDA, build the extension with `--cuda` and set `GOO_DEVICE=cuda`
 when running. The [kernel guide](../../docs/kernels.md) covers hardware
 requirements, precision, profiling and an independent update comparison.
+
+## Replay training on CUDA
+
+Use [CUDA graphs](https://docs.pytorch.org/docs/stable/notes/cuda.html#cuda-graphs)
+to reduce the cost of submitting many small operations. This works with
+both models and both optimizers, on the native and CPython targets.
+The default model with AdamW can skip the extension build and `PYTHONPATH`.
+
+```sh
+goo build workloads/train_ops -t extension --cuda
+export PYTHONPATH="$PWD/workloads/train_ops/build"
+GOO_DEVICE=cuda GOO_MODEL=kernel GOO_CUDA_GRAPH=1 GOO_TIMING=1 GOO_STEPS=512 goo run workloads/byte_lm -t native
+```
+
+The [loop](src/steps.goo) runs three real updates on a side stream
+to initialize the optimizer and kernels. It captures one fixed-shape
+step and replays it for each remaining update. For runs of three steps
+or fewer, every update runs directly. [AdamW](https://docs.pytorch.org/docs/stable/generated/torch.optim.AdamW.html)
+uses `capturable=True` when replay is enabled.
+
+Sampling runs **inside** the graph so each replay draws a new batch.
+Only the batch shape stays constant at 16 rows of 16 input tokens.
+Loss reporting runs outside the graph every 16 steps. Changes to the
+workload that vary the shape or read device values on the host during
+an update require revisiting capture. Keep `GOO_CUDA_GRAPH=0` for CPU.
+
+Timing includes sampling, optimizer initialization on the first step,
+warmup, capture, reporting and a final device synchronization. It
+excludes process startup, data loading, model construction, fixed-batch
+probes and checkpoint writing. Throughput counts 256 tokens per update.
+
+Run [the benchmark](../../scripts/benchmark_training.ts) after
+`cargo build --release --locked`. It compiles the native program and
+CUDA extension once in a temporary directory, then launches five fresh
+processes per mode and step count, alternating which mode runs first.
+
+```sh
+bun run scripts/benchmark_training.ts
+```
+
+Local medians on an NVIDIA RTX 3080 Ti with the embedded corpus, the
+`kernel` model and AdamW compare two modes of the same Goo program.
+Both started at 5.8315 fixed-batch loss and reached the same reported
+loss at each step count.
+
+| Updates | Direct execution | CUDA replay | Direct tokens/s | Replay tokens/s | Final loss |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 0.380 s | 0.200 s | 43,081 | 81,990 | 0.9756 |
+| 512 | 1.793 s | 0.416 s | 73,088 | 315,069 | 0.1656 |
+
+The [CUDA integration test](../../tests/replay.py) compares both hosts
+to direct execution with identical optimizer settings. It checks
+checkpoint tensors and loss reports for 1 to 33 steps. In the bytecode
+process it also checks the replay count, CUDA random generator state,
+current stream and gradient recording.
+
+```sh
+cargo test --locked --test python cuda_graph_training -- --ignored --nocapture
+```
 
 ## Follow a batch
 

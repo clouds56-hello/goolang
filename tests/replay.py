@@ -1,0 +1,123 @@
+"""Verify a captured training loop against fresh eager samples and updates."""
+
+from contextlib import redirect_stdout
+from io import StringIO
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from unittest.mock import patch
+
+import torch
+
+
+root = Path(sys.argv[1]).resolve()
+native = Path(sys.argv[2]).resolve()
+sys.path.insert(0, str(root))
+import byte_lm as api
+import train_ops
+
+corpus = "Three little birds sang together. 三只鸟\n" * 4
+(root / "corpus.txt").write_text(corpus, encoding="utf-8")
+torch.set_num_threads(1)
+
+
+def eager(variant, method, steps):
+  torch.manual_seed(42)
+  rows = torch.tensor(list(corpus.encode()), device="cuda").unfold(0, 17, 1)
+  if variant == "kernel":
+    model = api.create_kernel_model("cuda", train_ops)
+  else:
+    model = api.create_model("cuda")
+  if method == "adamw":
+    optimizer = torch.optim.AdamW(model.parameters(), lr=0.003, capturable=True)
+
+  def batch():
+    selected = rows.index_select(0, torch.randint(len(rows), (16,), device="cuda"))
+    return selected[:, :-1], selected[:, 1:]
+
+  probe, labels = batch()
+  with torch.no_grad():
+    before = api.loss_for(model, probe, labels).item()
+  reports = {}
+  for step in range(1, steps + 1):
+    x, y = batch()
+    if method == "adamw":
+      loss = api.train_step(model, optimizer, x, y)
+    else:
+      loss = api.train_clipped(model, train_ops, x, y, 0.1)
+    if step % 16 == 0:
+      reports[step] = loss.item()
+  with torch.no_grad():
+    after = api.loss_for(model, probe, labels).item()
+  return model.state_dict(), torch.cuda.get_rng_state(), reports, before, after
+
+
+def compare(variant, method, steps):
+  weights, rng, reports, before, after = eager(variant, method, steps)
+  checkpoint = root / "bytecode.pt"
+  env = {
+    "GOO_DEVICE": "cuda:0" if steps == 17 else "cuda",
+    "GOO_CUDA_GRAPH": "1",
+    "GOO_MODEL": variant,
+    "GOO_OPTIMIZER": method,
+    "GOO_STEPS": str(steps),
+    "GOO_TIMING": "1",
+    "GOO_CORPUS": str(root / "corpus.txt"),
+    "GOO_CHECKPOINT": str(checkpoint),
+    "PYTHONPATH": str(root),
+    "PYTHONWARNINGS": "error::UserWarning",
+  }
+
+  def verify(path, report):
+    saved = torch.load(path, map_location="cuda", weights_only=True)
+    torch.testing.assert_close(saved, weights, atol=0, rtol=0)
+    # The report rounds losses to four decimal places.
+    updates = re.findall(r"step (\d+)  training loss ([\d.]+)", report)
+    assert [int(n) for n, _ in updates] == list(reports), report
+    for step, loss in updates:
+      assert math.isclose(float(loss), reports[int(step)], abs_tol=0.0001), report
+    timing = re.search(r"training ([\d.]+) s  (\d+) tokens/s", report)
+    assert timing and float(timing[1]) > 0 and int(timing[2]) > 0, report
+    assert math.isclose(float(timing[1]) * int(timing[2]), steps * 256, rel_tol=0.001)
+    assert env["GOO_DEVICE"] + "  fixed batch loss" in report, report
+    probe = re.search(r"fixed batch loss ([\d.]+) -> ([\d.]+)", report)
+    assert probe and math.isclose(float(probe[1]), before, abs_tol=0.0001), report
+    assert math.isclose(float(probe[2]), after, abs_tol=0.0001), report
+
+  stream = torch.cuda.current_stream()
+  output = StringIO()
+  calls = 0
+  original = torch.cuda.CUDAGraph.replay
+
+  def replay(graph):
+    nonlocal calls
+    calls += 1
+    return original(graph)
+
+  with patch.dict(os.environ, env), patch.object(torch.cuda.CUDAGraph, "replay", replay):
+    with redirect_stdout(output):
+      api.main()
+  assert calls == max(0, steps - 3), calls
+  assert torch.cuda.current_stream() == stream and torch.is_grad_enabled()
+  assert torch.equal(torch.cuda.get_rng_state(), rng)
+  verify(checkpoint, output.getvalue())
+
+  checkpoint = root / "native.pt"
+  env["GOO_CHECKPOINT"] = str(checkpoint)
+  result = subprocess.run([native], env={**os.environ, **env}, check=True, text=True, stdout=subprocess.PIPE)
+  verify(checkpoint, result.stdout)
+  print(variant, method, steps, "steps,", calls, "replays, eager weights, losses and sampler matched")
+
+
+for case in [
+  ("kernel", "adamw", 1),
+  ("default", "adamw", 3),
+  ("default", "clipped_sgd", 4),
+  ("default", "adamw", 16),
+  ("kernel", "clipped_sgd", 17),
+  ("kernel", "adamw", 33),
+]:
+  compare(*case)

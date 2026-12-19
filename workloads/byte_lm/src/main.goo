@@ -1,47 +1,81 @@
 use python::os;
 use python::importlib;
+use python::time;
 use python::torch;
+use python::torch::cuda;
 use python::torch::optim;
-use model::{create_model, create_kernel_model, loss_for, train_step};
+use model::{CONTEXT, create_model, create_kernel_model, probe_loss, train_step};
 use corpus::{read_tokens, sequences, batch};
+use steps::run_steps;
 use updates::train_clipped;
+
+const BATCH_SIZE: i32 = 16;
+
+fn choice(name: str, choices: [str]) -> str {
+  let value = str(os::getenv(name, choices[0]));
+  if !choices.contains(value) {
+    println(f"{name} must be one of {choices}");
+    assert(false);
+  }
+  value
+}
 
 fn main() {
   torch::set_num_threads(1);
   torch::manual_seed(42);
   let device = str(os::getenv("GOO_DEVICE", "cpu"));
+  let replay = choice("GOO_CUDA_GRAPH", ["0", "1"]) == "1";
+  if device.startswith("cuda:") {
+    with cuda::device(device) { train(device, replay); }
+  } else {
+    if replay && device != "cuda" {
+      println("GOO_CUDA_GRAPH=1 requires a CUDA device. Set GOO_DEVICE=cuda.");
+      assert(false);
+    }
+    train(device, replay);
+  }
+}
+
+fn train(device: str, replay: bool) {
+  let variant = choice("GOO_MODEL", ["default", "kernel"]);
+  let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
+  let timed = choice("GOO_TIMING", ["0", "1"]) == "1";
+  let requested = int(os::getenv("GOO_STEPS", "64"));
+  if requested < 1 || requested > 2147483647 {
+    println("GOO_STEPS must be between 1 and 2147483647.");
+    assert(false);
+  }
+  let steps = i32(requested);
   let rows = sequences(read_tokens(), device);
-  let variant = str(os::getenv("GOO_MODEL", "default"));
-  assert(variant == "default" || variant == "kernel");
   let model = if variant == "kernel" {
     create_kernel_model(device, importlib::import_module("train_ops"))
   } else {
     create_model(device)
   };
-  let method = str(os::getenv("GOO_OPTIMIZER", "adamw"));
-  assert(method == "adamw" || method == "clipped_sgd");
   let optimizer = if method == "clipped_sgd" {
     importlib::import_module("train_ops")
   } else {
-    optim::AdamW(model.parameters(), lr: 0.003)
+    optim::AdamW(model.parameters(), lr: 0.003, capturable: replay)
   };
-  let (probe, labels) = batch(rows, 16);
-  let before = float(loss_for(model, probe, labels).item());
+  let (probe, labels) = batch(rows, BATCH_SIZE);
+  let before = probe_loss(model, probe, labels);
 
-  let steps = i32(os::getenv("GOO_STEPS", "64"));
-  assert(steps > 0);
-  for step in range(steps) {
-    let (inputs, targets) = batch(rows, 16);
-    let loss = if method == "clipped_sgd" {
+  let start = if timed { float(time::perf_counter()) } else { 0.0 };
+  run_steps(steps, replay, () => {
+    let (inputs, targets) = batch(rows, BATCH_SIZE);
+    if method == "clipped_sgd" {
       train_clipped(model, optimizer, inputs, targets, 0.1)
     } else {
       train_step(model, optimizer, inputs, targets)
-    };
-    if (step + 1) % 16 == 0 {
-      println(f"step {step + 1}  training loss {float(loss.item()):.4f}");
     }
+  });
+  if timed {
+    if bool(rows.is_cuda) { cuda::synchronize(rows.device); }
+    let elapsed = float(time::perf_counter()) - start;
+    let tokens = float(steps) * float(BATCH_SIZE * CONTEXT);
+    println(f"training {elapsed:.6f} s  {tokens / elapsed:.0f} tokens/s");
   }
-  let after = float(loss_for(model, probe, labels).item());
+  let after = probe_loss(model, probe, labels);
   println(f"{device}  fixed batch loss {before:.4f} -> {after:.4f}");
 
   let output = str(os::getenv("GOO_CHECKPOINT", ""));

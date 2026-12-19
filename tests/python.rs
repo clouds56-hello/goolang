@@ -3622,7 +3622,7 @@ fn run_byte_lm(kernels: bool) {
       .unwrap()
       .check()
       .unwrap();
-    let extension = if device == "cuda" {
+    let extension = if device == "cuda" || device.starts_with("cuda:") {
       goolang::native::emit_cuda_extension(&ops, "train_ops")
     } else {
       goolang::native::emit_extension(&ops, "train_ops")
@@ -3636,6 +3636,8 @@ fn run_byte_lm(kernels: bool) {
     }
     cmd
       .env("GOO_MODEL", if kernels { "kernel" } else { "default" })
+      .env("GOO_CUDA_GRAPH", "0")
+      .env("GOO_TIMING", "0")
       .env("GOO_OPTIMIZER", "adamw")
       .env("GOO_CORPUS", &input)
       .env("GOO_CHECKPOINT", output)
@@ -3674,5 +3676,36 @@ fn run_byte_lm(kernels: bool) {
     reference.arg("--kernels");
   }
   let status = reference.status().unwrap();
+  assert!(status.success());
+}
+
+#[test]
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[ignore = "requires Clang with NVPTX, CPython development files and PyTorch with CUDA"]
+fn cuda_graph_training() {
+  let temp = tempdir().unwrap();
+  let dir = temp.path();
+  let model = Package::load("workloads/byte_lm").unwrap().check().unwrap();
+  let ops = Package::load("workloads/train_ops")
+    .unwrap()
+    .check()
+    .unwrap();
+  let native = goolang::native::compile(&model).unwrap();
+  fs::write(
+    dir.join("byte_lm.pyc"),
+    python::emit_for(&model, support::python_version().parse().unwrap()).unwrap(),
+  )
+  .unwrap();
+  fs::write(
+    dir.join("train_ops.so"),
+    goolang::native::emit_cuda_extension(&ops, "train_ops").unwrap(),
+  )
+  .unwrap();
+  let status = Command::new(python::interpreter())
+    .args(["-I", "-Werror::UserWarning", "tests/replay.py"])
+    .arg(dir)
+    .arg(&native)
+    .status()
+    .unwrap();
   assert!(status.success());
 }

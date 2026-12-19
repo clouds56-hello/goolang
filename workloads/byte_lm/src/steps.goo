@@ -1,0 +1,46 @@
+use python::PyObject;
+use python::torch::cuda;
+
+type Step = () => PyObject;
+const WARMUP: i32 = 3;
+
+fn report(step: i32, loss: PyObject) {
+  if step % 16 == 0 {
+    println(f"step {step}  training loss {float(loss.item()):.4f}");
+  }
+}
+
+fn run_steps(count: i32, replay: bool, update: Step) {
+  if !replay || count <= WARMUP {
+    for step in range(count) {
+      report(step + 1, update());
+    }
+    return;
+  }
+
+  // Warm up the complete step on a side stream, including the optimizer
+  // state and the CUDA module. These updates count toward the requested run.
+  let original = cuda::current_stream();
+  let side = cuda::Stream();
+  side.wait_stream(original);
+  with cuda::stream(side) {
+    for step in range(WARMUP) {
+      report(step + 1, update());
+    }
+  }
+  original.wait_stream(side);
+
+  // Capture also records the CUDA sampler. Each replay draws a fresh
+  // batch and writes the same loss buffer. Read it only after replay.
+  let graph = cuda::CUDAGraph();
+  let mut captured: Option<PyObject> = Option::None;
+  with cuda::graph(graph, stream: side) {
+    captured = Option::Some(update());
+  }
+  let Option::Some(loss) = captured else { return; };
+  for step in range(WARMUP, count) {
+    graph.replay();
+    report(step + 1, loss);
+  }
+  original.synchronize();
+}

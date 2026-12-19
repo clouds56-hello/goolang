@@ -57,6 +57,14 @@ pub fn loss_for(model: PyObject, inputs: PyObject, targets: PyObject) -> PyObjec
   functional::cross_entropy(logits(model, inputs).transpose(1, 2), targets)
 }
 
+fn probe_loss(model: PyObject, inputs: PyObject, targets: PyObject) -> float {
+  let mut value = 0.0;
+  with torch::no_grad() {
+    value = float(loss_for(model, inputs, targets).item());
+  }
+  value
+}
+
 pub fn train_step(model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {
   optimizer.zero_grad(set_to_none: true);
   let loss = loss_for(model, inputs, targets);

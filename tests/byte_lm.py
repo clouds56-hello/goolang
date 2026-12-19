@@ -1,9 +1,13 @@
 """Compare the Goo training package to an independent PyTorch training step."""
 
+from contextlib import redirect_stdout
 import copy
 import importlib.util
+from io import StringIO
+import os
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 import torch
 from torch import nn
@@ -63,7 +67,7 @@ def check_steps(api, device, kernels=None):
     baseline = kernel_control(model, device)
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
   control = torch.optim.AdamW(baseline.parameters(), lr=0.003)
-  assert all(param.device.type == device for param in model.parameters())
+  assert all(param.device == rows.device for param in model.parameters())
 
   changed = x.clone()
   changed[:, -1] = (changed[:, -1] + 1) % 256
@@ -95,11 +99,43 @@ def check_steps(api, device, kernels=None):
   return model, x
 
 
+def check_settings(api):
+  defaults = {
+    "GOO_DEVICE": "cpu",
+    "GOO_CUDA_GRAPH": "0",
+    "GOO_MODEL": "default",
+    "GOO_OPTIMIZER": "adamw",
+    "GOO_STEPS": "1",
+    "GOO_TIMING": "0",
+    "GOO_CORPUS": "",
+    "GOO_CHECKPOINT": "",
+  }
+  for name, value in [
+    ("GOO_CUDA_GRAPH", "1"),
+    ("GOO_CUDA_GRAPH", "on"),
+    ("GOO_MODEL", "unknown"),
+    ("GOO_OPTIMIZER", "unknown"),
+    ("GOO_TIMING", "yes"),
+    ("GOO_STEPS", "0"),
+    ("GOO_STEPS", "4294967297"),
+  ]:
+    output = StringIO()
+    with patch.dict(os.environ, {**defaults, name: value}), redirect_stdout(output):
+      try:
+        api.main()
+      except AssertionError:
+        assert name in output.getvalue()
+      else:
+        raise AssertionError((name, value))
+
+
 def check(path, device="cpu", checkpoint=None, native_checkpoint=None, *, kernels=None):
   spec = importlib.util.spec_from_file_location("byte_lm", path)
   api = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(api)
   torch.set_num_threads(1)
+  if path.suffix == ".pyc" and kernels is None:
+    check_settings(api)
   model, x = check_steps(api, device, kernels)
   if checkpoint is not None:
     state = torch.load(checkpoint, map_location=device, weights_only=True)
