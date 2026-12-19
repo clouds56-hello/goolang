@@ -10,7 +10,7 @@ from torch import nn
 import torch.nn.functional as functional
 
 
-def shard_batches(inputs, shuffle):
+def shard_batches(inputs, shuffle, *, context=16, batch_size=16, depth=3):
   # Independent key stream. Neither group offsets nor keys reset on a
   # file change. The token windows themselves never span files.
   mask = (1 << 64) - 1
@@ -24,17 +24,17 @@ def shard_batches(inputs, shuffle):
   start = 0
   while True:
     for shard, values in enumerate(inputs):
-      rows = torch.tensor([values[i:i + 17] for i in range(len(values) - 16)])
-      for group in rows.split(48):
+      rows = torch.tensor([values[i:i + context + 1] for i in range(len(values) - context)])
+      for group in rows.split(batch_size * depth):
         if shuffle:
           order = sorted(range(len(group)), key=lambda i: key(start + i))
           group = group[order]
-        for batch in group.split(16):
+        for batch in group.split(batch_size):
           yield shard, batch
         start += len(group)
 
 
-def observe(main, env, vocab_size):
+def observe(main, env, vocab_size, output=None):
   xs, ys = [], []
   embed = nn.Embedding.forward
   loss = functional.cross_entropy
@@ -46,10 +46,10 @@ def observe(main, env, vocab_size):
 
   def capture_y(scores, labels, **kwargs):
     if torch.is_grad_enabled():
-      ys.append(labels.clone())
+      ys.append(labels.reshape_as(xs[-1]).clone())
     return loss(scores, labels, **kwargs)
 
-  with patch.dict(os.environ, env), redirect_stdout(StringIO()):
+  with patch.dict(os.environ, env), redirect_stdout(output or StringIO()):
     with patch.object(nn.Embedding, "forward", capture_x), patch.object(functional, "cross_entropy", capture_y):
       main()
   return list(zip(xs, ys, strict=True))

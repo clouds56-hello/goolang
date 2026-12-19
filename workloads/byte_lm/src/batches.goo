@@ -9,6 +9,7 @@ use tokens::{rows_from_buffer, require_rows};
 use stream::Stream;
 
 const BATCH_SIZE: i32 = 16;
+const MAX_BATCH_SIZE: i32 = 4096;
 
 // Validate a whole input/label pair before the optimizer starts. Unfolded
 // windows can be noncontiguous and keep sharing their original storage.
@@ -17,8 +18,10 @@ struct TokenBatch {
   targets: Tensor<Int64>,
 }
 
-fn token_batch(inputs: PyObject, targets: PyObject, device: str) -> Result<TokenBatch, TensorError> {
-  let x = int64(inputs)?.require_shape([-1n, int(CONTEXT)])?.require_device(device)?;
+fn token_batch(
+  inputs: PyObject, targets: PyObject, device: str, context: i32 = CONTEXT,
+) -> Result<TokenBatch, TensorError> {
+  let x = int64(inputs)?.require_shape([-1n, int(context)])?.require_device(device)?;
   let y = int64(targets)?.require_shape(x.shape())?.require_device(device)?;
   Result::Ok(TokenBatch { inputs: x, targets: y })
 }
@@ -43,8 +46,8 @@ struct Selection {
 }
 
 impl Selection {
-  fn take(self) -> (Batch, Option<Self>) {
-    let size = min(BATCH_SIZE, self.count - self.offset);
+  fn take(self, batch_size: i32) -> (Batch, Option<Self>) {
+    let size = min(batch_size, self.count - self.offset);
     let indices = self.indices.narrow(0, self.offset, size);
     let chosen = batch(self.rows.index_select(0, indices), size);
     let offset = self.offset + size;
@@ -61,32 +64,36 @@ struct Batches {
   stream: Stream,
   device: str,
   vocab_size: i32,
+  batch_size: i32,
   rng: Option<Random>,
   pending: Option<Selection>,
 }
 
 impl Batches {
-  fn new(stream: Stream, device: str, rng: Option<Random>, vocab_size: i32 = VOCAB) -> Self {
-    Self { stream, device, rng, vocab_size, pending: Option::None }
+  fn new(
+    stream: Stream, device: str, rng: Option<Random>, vocab_size: i32 = VOCAB,
+    batch_size: i32 = BATCH_SIZE,
+  ) -> Self {
+    Self { stream, device, rng, vocab_size, batch_size, pending: Option::None }
   }
 
   fn next_batch(self) -> (Batch, Self) {
     if let Option::Some(previous) = self.pending {
-      let (chosen, pending) = previous.take();
+      let (chosen, pending) = previous.take(self.batch_size);
       return (chosen, Self { pending, ..self });
     }
     let (data, stream) = self.stream.next_block();
     let width = stream.reader.width();
     let buffer = py::bytearray(data);
-    let rows = require_rows(rows_from_buffer(buffer, width, self.vocab_size, self.device));
-    let count = data.len() / width - CONTEXT;
+    let rows = require_rows(rows_from_buffer(buffer, width, self.vocab_size, self.device, stream.context));
+    let count = data.len() / width - stream.context;
     let Option::Some(rng) = self.rng else {
       return (batch(rows, count), Self { stream, ..self });
     };
     let (order, after) = rng.shuffled([i for i in range(count)]);
     let indices = torch::tensor(order, dtype: torch::long, device: self.device);
     let group = Selection { rows, indices, offset: 0, count };
-    let (chosen, pending) = group.take();
+    let (chosen, pending) = group.take(self.batch_size);
     (chosen, Self { stream, pending, rng: Option::Some(after), ..self })
   }
 }

@@ -1,6 +1,6 @@
 # RFC 0181 · Training context and batch size
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Byte windows](0168-byte-windows.md), [training state](0171-training-state.md), [packed token IDs](0174-packed-token-ids.md), [transformer dimensions](0180-transformer-dimensions.md)
 
@@ -119,4 +119,15 @@ and positional encoding alternatives remain separate decisions.
 
 ## Decision and evidence
 
-Proposed to scale model inputs and keep each source bounded.
+Implemented with [compact stream buffers](../workloads/byte_lm/src/stream.goo)
+and [restart checks](../workloads/byte_lm/src/cursor.goo) for shared
+tokens and shuffle position. The saved representation remains readable
+when older devices materialized dense rows. A previous 16-by-16
+checkpoint resumed at step 1 and matched the old step 9 state exactly.
+
+[Model and sampler tests](../tests/windows.py) compare both hosts with
+independent PyTorch predictions and updates across file boundaries,
+including a one-token context. [Reader tests](../workloads/byte_lm/src/checks.goo)
+exercise one-ID reads and an 8,192-token overlap. The
+[64-token example](../workloads/byte_lm/README.md#choose-context-length-and-batch-size)
+produced identical continuous and resumed checkpoints on CPU.

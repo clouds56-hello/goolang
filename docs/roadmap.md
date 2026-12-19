@@ -108,9 +108,12 @@ check causal predictions, parameter registration, optimizer state
 and checkpoint compatibility. The small default model still loads
 its previous training state.
 
-Next, vary context length and batch size across random and streamed
-data, including held-out evaluation, partial batches and restarts.
-Add gradient accumulation so a larger effective batch can fit a
+[Context length and batch size](../workloads/byte_lm/README.md#choose-context-length-and-batch-size)
+now vary independently. [Sampling tests](../tests/windows.py) check
+short final batches, overlapping rows, mixed shards, validation and
+restarts. A shuffled checkpoint keeps each token in its group once.
+
+Next, add gradient accumulation so a larger effective batch can fit a
 smaller device. Check updates against a full batch and measure the
 effect on peak memory and throughput.
 

@@ -79,13 +79,15 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_WIDTH` | `32` | Hidden components per token, from 1 to 32,768 |
 | `GOO_HEADS` | `4` | Attention heads in each layer, a positive divisor of `GOO_WIDTH` |
 | `GOO_FF_WIDTH` | Twice `GOO_WIDTH` | Feed-forward projection size, from 1 to 131,072 |
+| `GOO_CONTEXT` | `16` | Maximum number of input tokens per row, from 1 to 8,192 |
+| `GOO_BATCH_SIZE` | `16` | Rows in a full training batch, from 1 to 4,096 |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
 | `GOO_PRECISION` | `fp32` | Full precision or `bf16` for mixed-precision training |
 | `GOO_LOSS_LAYOUT` | `sequence` | Use `flat` for one contiguous score row per token during training |
 | `GOO_STEPS` | `64` | Number of additional optimizer updates, from 1 to 2,147,483,647 |
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA with the random sampler |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
-| `GOO_CORPUS` | Embedded lines | Path to a file or manifest with at least 17 tokens per file |
+| `GOO_CORPUS` | Embedded lines | Path to a file or manifest with at least `GOO_CONTEXT + 1` IDs per file |
 | `GOO_VOCAB_SIZE` | `256` | Number of model token IDs, from 2 to 262,144 |
 | `GOO_CORPUS_FORMAT` | `text` | Use `jsonl` for records, `u16le` or `u32le` for ID files or `shards` for a manifest |
 | `GOO_TEXT_FIELD` | `text` | Required string member of each JSON object |
@@ -166,6 +168,58 @@ They include a four-layer model with a vocabulary of 4,096 and
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_dimensions -- --ignored --nocapture
 ```
 
+## Choose context length and batch size
+
+A window with `GOO_CONTEXT` inputs needs one more token for the final
+label. Each source with `N` IDs provides `N - GOO_CONTEXT` starts.
+A full update processes `GOO_BATCH_SIZE * GOO_CONTEXT` input tokens.
+The last update of a streamed file can be shorter. Timing uses the
+actual number of tokens. Increasing the context adds learned positions
+and makes the dense attention mask grow quadratically. More rows also
+increase the memory needed for activations and logits.
+
+This example takes eight rows of 64 tokens per update and keeps a
+partially consumed shuffle group in the checkpoint.
+
+```sh
+export GOO_CONTEXT=64 GOO_BATCH_SIZE=8 GOO_SAMPLER=shuffle
+export GOO_CORPUS=docs/targets.md GOO_EVAL_CORPUS=docs/macros.md
+GOO_STEPS=4 GOO_SAVE_STATE=windows.pt goo run workloads/byte_lm -t python
+GOO_STEPS=4 GOO_RESUME=windows.pt goo run workloads/byte_lm -t native
+```
+
+On CPU with PyTorch 2.15.0 these commands gave a validation loss
+of 5.517384 at step 4 and 5.147474 at step 8 over 4,868 labels.
+The final state matched eight uninterrupted updates exactly.
+The saved `128 × 65` shuffle view used 192 token IDs, or 1,536 bytes
+of storage. The permutation and other checkpoint fields are separate.
+
+Python callers can prepare the same overlapping rows with
+[`token_windows`](src/tokens.goo). Use `u8` for raw bytes or
+`u16le` or `u32le` for [packed IDs](#train-on-packed-token-ids).
+
+```python
+import byte_lm
+
+model = byte_lm.create_transformer("cpu", {"context": 3})
+rows = byte_lm.token_windows(b"abcde", "u8", 256, 3, "cpu")
+assert rows.tolist() == [[97, 98, 99, 100], [98, 99, 100, 101]]
+inputs, labels = rows[:, :-1], rows[:, 1:]
+assert byte_lm.logits(model, inputs).shape == (2, 3, 256)
+assert labels[1].tolist() == [99, 100, 101]
+```
+
+A model accepts sequences from one token up to its context length.
+`model_config` includes `context` when it differs from 16. The older
+`sequences`, `byte_sequences` and `packed_sequences` functions retain
+their 16-token inputs. [Window tests](../../tests/windows.py) compare
+the trainer with independent sampling, training and validation code.
+See [RFC 0181](../../rfcs/0181-training-windows.md).
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_windows -- --ignored --nocapture
+```
+
 ## Resume training
 
 Use `GOO_SAVE_STATE` to continue a run later. These commands use the
@@ -198,7 +252,7 @@ contain private training examples. Keep it with the data and
 Goo requests `weights_only=True` for the full training dictionary.
 
 Keep the model variant, [dimensions](#choose-transformer-dimensions),
-vocabulary, loss layout, optimizer, precision, device,
+context length, batch size, vocabulary, loss layout, optimizer, precision, device,
 CUDA graph setting, seed, sampler, shuffle group size and data unchanged.
 Changing just the number of attention heads can change predictions
 even when all weight shapes still match. The restart check compares
@@ -251,12 +305,12 @@ step 5  validation loss 5.313811  perplexity 203.122842  65 tokens
 Each evaluation reads the file once, with the same normalization as
 training. The two formats are independent. For example, use
 `GOO_EVAL_FORMAT=jsonl GOO_EVAL_TEXT_FIELD=body` to validate on
-JSON Lines while training on text. The file must yield at least 17
-UTF-8 bytes. The trainer checks for shared files across training,
+JSON Lines while training on text. The file must yield at least
+`GOO_CONTEXT + 1` UTF-8 bytes. The trainer checks for shared files across training,
 validation, restart and weights paths. Check for duplicate examples
 in different files when preparing your dataset.
 
-The sample has 66 bytes. The first byte gives context. Each remaining
+The sample uses the default context and has 66 bytes. The first byte gives context. Each remaining
 byte contributes one prediction, using up to 16 preceding bytes.
 Although windows overlap, the first window scores all 16 positions
 and later windows score only the final position. Loss is the sum of
@@ -291,7 +345,10 @@ print(report["tokens"], report["batches"])
 ```
 
 This prints `65 4`. Use `report["loss"]` and `report["perplexity"]`
-for the numeric scores. The [verification suite](../../tests/evaluation.py)
+for the numeric scores. `evaluate` takes up to 16 rows at a time.
+To change this limit use `evaluate_batched(model, path, format, field,
+chunk_size, batch_size)`. Both use the model's context length.
+The [verification suite](../../tests/evaluation.py)
 compares them with independent next-byte predictions, checks cleanup
 after errors and compares the complete training state after a restart.
 See [RFC 0172](../../rfcs/0172-held-out-evaluation.md) for details.
@@ -428,8 +485,8 @@ executable on Linux.
   `GOO_VOCAB_SIZE - 1`. The workload accepts up to 262,144 entries.
   With a size of 511 the example fails on ID 511. The embedding,
   output projection and logits all grow with vocabulary size. At
-  65,536 entries, one full batch has 64 MiB of FP32 logits alone.
-- Each file needs at least 17 complete IDs. [The reader](src/tokens.goo)
+  65,536 entries, the default full batch has 64 MiB of FP32 logits alone.
+- Each file needs at least `GOO_CONTEXT + 1` complete IDs. [The reader](src/tokens.goo)
   checks the length up front. It converts unsigned words to `torch.int64`
   and checks the maximum on CPU before indexing on the selected device.
   `random` loads the entire file. With `stream` or `shuffle` a read takes
@@ -497,8 +554,8 @@ GOO_CORPUS=workloads/byte_lm/train_shards.json GOO_CORPUS_FORMAT=shards GOO_SAMP
 
 The sample reads [train.txt](train.txt) and then
 [train.jsonl](train.jsonl). A short final batch trains at its actual
-size before switching files. Every shard must contain at least 17
-tokens after decoding. The first example in a new file starts with its
+size before switching files. Every shard must contain at least
+`GOO_CONTEXT + 1` tokens after decoding. The first example in a new file starts with its
 first token. Windows and shuffle groups never cross file boundaries.
 Inside a JSON Lines shard, documents are still joined with newlines.
 The shuffle generator continues across files and passes.
@@ -549,7 +606,7 @@ reader can stop early. It does not measure a full pass over 128 MiB.
 ## Shuffle windows while streaming
 
 Use `GOO_SAMPLER=shuffle` to mix nearby examples in any supported file format.
-The trainer reads up to `16 * GOO_SHUFFLE_BATCHES` windows at a time,
+The trainer reads up to `GOO_BATCH_SIZE * GOO_SHUFFLE_BATCHES` windows at a time,
 then trains on them in a reproducible order. Keep `GOO_CUDA_GRAPH=0`.
 
 ```sh
@@ -864,7 +921,7 @@ device work skips that host code, so keep external autograd graphs
 that depend on an older parameter value out of the replay loop.
 
 Sampling runs **inside** the graph so each replay draws a new batch.
-Only the batch shape stays constant at 16 rows of 16 input tokens.
+The selected batch shape stays constant, by default 16 rows of 16 input tokens.
 Loss reporting runs outside the graph every 16 steps. Changes to the
 workload that vary the shape or read device values on the host during
 an update require revisiting capture. Keep `GOO_CUDA_GRAPH=0` for CPU.
@@ -924,12 +981,14 @@ to prepare a corpus of at least 17 bytes. It accepts all octets from
 a list of `i32` IDs and still supports values outside that range.
 
 The trainer keeps text and extracted JSON Lines records in packed
-buffers. The [stream](src/stream.goo) calls
-[`window_blocks`](../../docs/standard_library.md#preparing-sequences)
-on bytes. The random sampler builds a single writable Python byte
+buffers. The [stream](src/stream.goo) retains one read plus the
+unfinished group and its context. It slices each group on demand,
+even when thousands of starts fit in one read. JSON Lines also
+keeps the current decoded record.
+The random sampler builds a single writable Python byte
 array. PyTorch views a writable buffer as `uint8`, converts it once to
 `torch.long` on the selected device and forms overlapping windows with
-`unfold`. A corpus of `N` bytes gives a tensor of shape `(N - 16, 17)`
+`unfold`. With the defaults, `N` bytes give a tensor of shape `(N - 16, 17)`
 with strides `(1, 1)`. All of its windows share `8 * N` bytes of ID
 storage. The ID tensor is independent of the staging buffer. Moving
 Goo bytes to a native Python object and converting the dtype both
@@ -960,6 +1019,8 @@ These times cover token preparation only. The
 the forward pass, backward pass and optimizer.
 
 ## Follow a batch
+
+With the default model and batch settings, data flows through these steps.
 
 - [corpus.goo](src/corpus.goo) turns bytes into token IDs. Overlapping
   rows contain 17 tokens. Each sampled row provides 16 inputs and 16

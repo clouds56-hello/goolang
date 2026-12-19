@@ -7,7 +7,7 @@ use python::torch::cuda;
 use python::torch::optim;
 use python::PyObject;
 use model::{
-  CONTEXT, build_model, build_kernel_model,
+  context_length, build_model, build_kernel_model,
   set_loss_layout, probe_loss, train_adamw,
 };
 use dimensions::Dimensions;
@@ -16,7 +16,7 @@ use tokens::{token_width, rows_from_buffer, require_rows};
 use inputs::Dataset;
 use python::contextlib::ExitStack;
 use stream::{Reader, Stream, Series};
-use batches::{BATCH_SIZE, Batch, Batches, token_batch};
+use batches::{BATCH_SIZE, MAX_BATCH_SIZE, Batch, Batches, token_batch};
 use checkpoint::prepare;
 use cursor::{count, restore_cursor};
 use evaluation::{validation, validate};
@@ -49,7 +49,7 @@ fn setting(name: str, fallback: int, low: int, high: int) -> int {
   fallback
 }
 
-fn dataset(sampler: str) -> Dataset {
+fn dataset(sampler: str, context: i32) -> Dataset {
   let format = choice("GOO_CORPUS_FORMAT", ["text", "jsonl", "shards", "u16le", "u32le"]);
   let path = var("GOO_CORPUS").unwrap_or("");
   let field = var("GOO_TEXT_FIELD").unwrap_or("text");
@@ -61,7 +61,7 @@ fn dataset(sampler: str) -> Dataset {
     println("GOO_CORPUS_FORMAT=shards requires GOO_CORPUS and GOO_SAMPLER=stream or shuffle.");
     assert(false);
   }
-  Dataset::new(path, format, field, "GOO_CORPUS")
+  Dataset::new(path, format, field, "GOO_CORPUS", context)
 }
 
 fn main() {
@@ -98,18 +98,20 @@ fn train(device: str, replay: bool, seed: int) {
     println(f"GOO_SAMPLER={sampler} requires GOO_CUDA_GRAPH=0.");
     assert(false);
   }
+  let dims = Dimensions::environment();
+  let context = dims.context;
+  let batch_size = i32(setting("GOO_BATCH_SIZE", int(BATCH_SIZE), 1, int(MAX_BATCH_SIZE)));
   let (group_size, rng) = if sampler == "shuffle" {
     let batches = setting("GOO_SHUFFLE_BATCHES", 16, 1, 256);
-    (i32(batches) * BATCH_SIZE, Option::Some(Random::new(seed)))
+    (i32(batches) * batch_size, Option::Some(Random::new(seed)))
   } else {
-    (BATCH_SIZE, Option::None)
+    (batch_size, Option::None)
   };
-  let training = dataset(sampler);
+  let training = dataset(sampler, context);
   let source = training.documents();
   let width = token_width(training.format);
-  let dims = Dimensions::environment();
   let vocab_size = dims.vocab_size;
-  let held_out = validation(training);
+  let held_out = validation(training, batch_size);
   let model = if variant == "kernel" {
     build_kernel_model(device, importlib::import_module("train_ops"), dims)
   } else {
@@ -123,7 +125,7 @@ fn train(device: str, replay: bool, seed: int) {
   };
   let interval = setting("GOO_SAVE_EVERY", 0, 0, 2147483647);
   let (plan, resume) = prepare(
-    model, optimizer, variant, method, bf16, replay, seed, sampler, group_size, interval, training, dims,
+    model, optimizer, variant, method, bf16, replay, seed, sampler, group_size, interval, training, dims, batch_size,
   );
   let last = plan.start + requested;
   let update = (inputs: PyObject, targets: PyObject) => {
@@ -140,7 +142,7 @@ fn train(device: str, replay: bool, seed: int) {
       assert(false);
     }
     let run = (stream: Stream) => {
-      let initial = Batches::new(stream, device, rng, vocab_size);
+      let initial = Batches::new(stream, device, rng, vocab_size, batch_size);
       let (probe, rest) = match resume {
         Option::None => initial.next_batch(),
         Option::Some(saved) => {
@@ -168,7 +170,7 @@ fn train(device: str, replay: bool, seed: int) {
             plan.periodic(step, last, probe.inputs, probe.targets, Option::Some(cursor));
           }
           validate(held_out, model, step, last, false);
-          tokens += float(sample.size * CONTEXT);
+          tokens += float(sample.size * context);
         }
         (tokens, Option::Some(cursor))
       });
@@ -182,33 +184,33 @@ fn train(device: str, replay: bool, seed: int) {
       };
       with ExitStack() as stack {
         let series = Series { files: training.parts, stack };
-        run(Stream::part(series, part, i32(chars), group_size));
+        run(Stream::part(series, part, i32(chars), group_size, context));
       }
     } else if let Option::Some(records) = source {
-      run(Stream::new(Reader::records(records), i32(chars), group_size));
+      run(Stream::new(Reader::records(records), i32(chars), group_size, context));
     } else if width > 1 {
       with py::open(training.path, "rb") as reader {
-        run(Stream::new(Reader::Packed(reader, width), i32(chars), group_size));
+        run(Stream::new(Reader::Packed(reader, width), i32(chars), group_size, context));
       }
     } else {
       with open_corpus() as reader {
-        run(Stream::new(Reader::Text(reader), i32(chars), group_size));
+        run(Stream::new(Reader::Text(reader), i32(chars), group_size, context));
       }
     }
   } else {
     let tokens = read_tokens(source, width);
-    if int(py::len(tokens)) <= CONTEXT {
-      println(f"GOO_CORPUS needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
+    if width == 1 && int(py::len(tokens)) <= context {
+      println(f"GOO_CORPUS needs at least {context + 1} UTF-8 bytes after newline conversion.");
       assert(false);
     }
-    let rows = require_rows(rows_from_buffer(tokens, width, vocab_size, device));
+    let rows = require_rows(rows_from_buffer(tokens, width, vocab_size, device, context));
     let (probe, labels) = match resume {
-      Option::None => batch(rows, BATCH_SIZE),
+      Option::None => batch(rows, batch_size),
       Option::Some(saved) => (saved.probe, saved.labels),
     };
     measure(model, device, probe, labels, timed, () => {
       run_steps(steps, replay, () => {
-        let (inputs, targets) = batch(rows, BATCH_SIZE);
+        let (inputs, targets) = batch(rows, batch_size);
         update(inputs, targets)
       }, (i, loss) => {
         let step = plan.start + i;
@@ -216,7 +218,7 @@ fn train(device: str, replay: bool, seed: int) {
         if interval > 0n { plan.periodic(step, last, probe, labels, Option::None); }
         validate(held_out, model, step, last, false);
       });
-      (float(steps) * float(BATCH_SIZE * CONTEXT), Option::None)
+      (float(steps) * float(batch_size * context), Option::None)
     });
     plan.finish(last, probe, labels, Option::None);
     validate(held_out, model, last, last, true);
@@ -227,7 +229,8 @@ fn measure(
   model: PyObject, device: str, probe: PyObject, labels: PyObject, timed: bool,
   run: () => (float, Option<Batches>),
 ) -> Option<Batches> {
-  let sample = match token_batch(probe, labels, str(model["tokens"].weight.device)) {
+  let key = str(model["tokens"].weight.device);
+  let sample = match token_batch(probe, labels, key, context_length(model)) {
     Result::Ok(sample) => sample,
     Result::Err(error) => {
       println(f"Invalid training batch {error}");

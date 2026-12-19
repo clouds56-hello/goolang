@@ -10,6 +10,7 @@ struct Dataset {
   path: str,
   format: str,
   field: str,
+  context: i32,
   parts: [Shard],
 }
 
@@ -26,7 +27,7 @@ fn identity(path: str) -> str {
 }
 
 impl Dataset {
-  fn new(path: str, format: str, field: str, label: str) -> Self {
+  fn new(path: str, format: str, field: str, label: str, context: i32) -> Self {
     let mut parts: [Shard] = [];
     let width = token_width(format);
     if width > 1 {
@@ -34,7 +35,7 @@ impl Dataset {
         println(f"{label} requires a packed token file.");
         assert(false);
       }
-      check_length(path, width);
+      check_length(path, width, context);
     }
     if format == "shards" {
       match read_manifest(path) {
@@ -46,7 +47,7 @@ impl Dataset {
       }
     }
     let selected = if format == "jsonl" { field } else { "" };
-    Self { path, format, field: selected, parts }
+    Self { path, format, field: selected, context, parts }
   }
 
   fn documents(self) -> Option<Documents> {
@@ -87,7 +88,7 @@ impl Dataset {
       }
       let key = identity(part.path);
       let width = part.encoding.width();
-      if width > 1 { check_length(part.path, width); }
+      if width > 1 { check_length(part.path, width, self.context); }
       if source == key {
         println(f"{self.path} shard {i + 1} refers to its own manifest");
         assert(false);

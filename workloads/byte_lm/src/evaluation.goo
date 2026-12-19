@@ -4,12 +4,12 @@ use std::env::var;
 use checkpoint::conflicts;
 use main::{choice, setting};
 use python::torch::nn::functional;
-use batches::BATCH_SIZE;
+use batches::{BATCH_SIZE, MAX_BATCH_SIZE};
 use corpus::split_labels;
 use tokens::{token_width, rows_from_buffer};
 use inputs::{Dataset, check_files};
 use python::contextlib::ExitStack;
-use model::{CONTEXT, logits};
+use model::{context_length, logits};
 use stream::{Reader, Stream, Series};
 
 // Calling train() on the root would overwrite intentionally mixed modes.
@@ -48,18 +48,18 @@ fn score(model: PyObject, device: str, stream: Stream) -> Result<PyObject, str> 
   loop {
     let Option::Some((data, next)) = cursor.next_in_pass()? else { break; };
     let width = next.reader.width();
-    let rows = rows_from_buffer(py::bytearray(data), width, vocab_size, device)?;
+    let rows = rows_from_buffer(py::bytearray(data), width, vocab_size, device, stream.context)?;
     let (inputs, labels) = split_labels(rows);
     let scores = logits(model, inputs);
     // The first row also predicts the short prefixes. Every row
     // contributes its last prediction exactly once.
-    let last = CONTEXT - 1;
-    if !cursor.started || cursor.shard != next.shard {
+    let last = stream.context - 1;
+    if last > 0 && (!cursor.started || cursor.shard != next.shard) {
       total.add_(sum_loss(scores[0].narrow(0, 0, last), labels[0].narrow(0, 0, last)));
       tokens += last;
     }
     total.add_(sum_loss(scores.select(1, last), labels.select(1, last)));
-    tokens += data.len() / width - CONTEXT;
+    tokens += data.len() / width - stream.context;
     batches += 1;
     cursor = next;
   }
@@ -88,34 +88,43 @@ fn evaluate_stream(model: PyObject, stream: Stream) -> Result<PyObject, str> {
 pub fn evaluate(
   model: PyObject, path: str, format: str, field: str, chunk_size: i32,
 ) -> PyObject {
+  evaluate_batched(model, path, format, field, int(chunk_size), int(BATCH_SIZE))
+}
+
+pub fn evaluate_batched(
+  model: PyObject, path: str, format: str, field: str, chunk_size: int, batch_size: int,
+) -> PyObject {
+  assert(batch_size >= 1 && batch_size <= MAX_BATCH_SIZE);
   if path == "" || chunk_size < 1 || chunk_size > 65536 ||
     !["text", "jsonl", "shards", "u16le", "u32le"].contains(format) ||
     (format == "jsonl" && field == "") {
     println("Expected a validation path, supported file format and a read size from 1 to 65536.");
     assert(false);
   }
-  let dataset = Dataset::new(path, format, field, "GOO_EVAL_CORPUS");
+  let dataset = Dataset::new(path, format, field, "GOO_EVAL_CORPUS", context_length(model));
   if dataset.parts.len() > 0 { dataset.files(); }
-  evaluate_dataset(model, dataset, chunk_size)
+  evaluate_dataset(model, dataset, i32(chunk_size), i32(batch_size))
 }
 
-fn evaluate_dataset(model: PyObject, dataset: Dataset, chunk_size: i32) -> PyObject {
+fn evaluate_dataset(
+  model: PyObject, dataset: Dataset, chunk_size: i32, batch_size: i32,
+) -> PyObject {
   let mut result: Result<PyObject, str> = Result::Err("validation file read failed");
   let width = token_width(dataset.format);
   if dataset.parts.len() > 0 {
     with ExitStack() as stack {
       let series = Series { files: dataset.parts, stack };
-      result = evaluate_stream(model, Stream::part(series, 0, chunk_size, BATCH_SIZE));
+      result = evaluate_stream(model, Stream::part(series, 0, chunk_size, batch_size, dataset.context));
     }
   } else if let Option::Some(records) = dataset.documents() {
-    result = evaluate_stream(model, Stream::new(Reader::records(records), chunk_size, BATCH_SIZE));
+    result = evaluate_stream(model, Stream::new(Reader::records(records), chunk_size, batch_size, dataset.context));
   } else if width > 1 {
     with py::open(dataset.path, "rb") as file {
-      result = evaluate_stream(model, Stream::new(Reader::Packed(file, width), chunk_size, BATCH_SIZE));
+      result = evaluate_stream(model, Stream::new(Reader::Packed(file, width), chunk_size, batch_size, dataset.context));
     }
   } else {
     with py::open(dataset.path, "r", encoding: "utf-8") as file {
-      result = evaluate_stream(model, Stream::new(Reader::Text(file), chunk_size, BATCH_SIZE));
+      result = evaluate_stream(model, Stream::new(Reader::Text(file), chunk_size, batch_size, dataset.context));
     }
   }
   match result {
@@ -131,10 +140,11 @@ fn evaluate_dataset(model: PyObject, dataset: Dataset, chunk_size: i32) -> PyObj
 struct Validation {
   dataset: Dataset,
   chunk_size: i32,
+  batch_size: i32,
   interval: int,
 }
 
-fn validation(training: Dataset) -> Option<Validation> {
+fn validation(training: Dataset, batch_size: i32) -> Option<Validation> {
   let path = var("GOO_EVAL_CORPUS").unwrap_or("");
   let interval = setting("GOO_EVAL_EVERY", 0, 0, 2147483647);
   if path == "" {
@@ -158,11 +168,11 @@ fn validation(training: Dataset) -> Option<Validation> {
     assert(false);
   }
   let chunk_size = i32(setting("GOO_CHUNK_CHARS", 4096, 1, 65536));
-  let dataset = Dataset::new(path, format, field, "GOO_EVAL_CORPUS");
+  let dataset = Dataset::new(path, format, field, "GOO_EVAL_CORPUS", training.context);
   if dataset.parts.len() > 0 || training.parts.len() > 0 {
     check_files(training, Option::Some(dataset));
   }
-  Option::Some(Validation { dataset, chunk_size, interval })
+  Option::Some(Validation { dataset, chunk_size, batch_size, interval })
 }
 
 fn validate(config: Option<Validation>, model: PyObject, step: int, last: int, final: bool) {
@@ -170,7 +180,7 @@ fn validate(config: Option<Validation>, model: PyObject, step: int, last: int, f
   if !final && (step == last || check.interval == 0n || step % check.interval != 0n) {
     return;
   }
-  let stats = evaluate_dataset(model, check.dataset, check.chunk_size);
+  let stats = evaluate_dataset(model, check.dataset, check.chunk_size, check.batch_size);
   let loss = float(stats["loss"]);
   let perplexity = float(stats["perplexity"]);
   let tokens = int(stats["tokens"]);

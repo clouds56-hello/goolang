@@ -14,7 +14,7 @@ import torch.nn.functional as functional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kernels import load
-from sums import ordered
+from transformer_reference import exact, predict, reference
 
 
 root = Path(sys.argv[1]).resolve().parent
@@ -28,58 +28,6 @@ if native:
   sys.modules["train_ops"] = ops
   apis.append(load("byte_lm", root / "ext/byte_lm.so"))
 torch.set_num_threads(1)
-
-
-def exact(a, b):
-  assert type(a) is type(b)
-  if torch.is_tensor(a):
-    torch.testing.assert_close(a, b, atol=0, rtol=0)
-  elif isinstance(a, dict):
-    assert a.keys() == b.keys()
-    for key in a:
-      exact(a[key], b[key])
-  elif isinstance(a, (list, tuple)):
-    for x, y in zip(a, b, strict=True):
-      exact(x, y)
-  else:
-    assert a == b, (a, b)
-
-
-def reference(vocab_size, width, heads, layers, ff_width, kernel):
-  def layer():
-    return nn.TransformerEncoderLayer(
-      width, heads, ff_width, dropout=0.0, batch_first=True,
-      activation=(lambda x: x.relu().square()) if kernel else functional.gelu,
-    )
-
-  model = nn.ModuleDict({
-    "tokens": nn.Embedding(vocab_size, width),
-    "positions": nn.Embedding(16, width),
-  })
-  if layers == 1:
-    model["layer"] = layer()
-  else:
-    model["layers"] = nn.ModuleList(layer() for _ in range(layers))
-  model["norm"] = nn.RMSNorm(width, eps=1e-5) if kernel else nn.LayerNorm(width)
-  model["head"] = nn.Linear(width, vocab_size)
-  return model
-
-
-def predict(model, x, ordered_rms):
-  length = x.size(1)
-  output = model["tokens"](x) + model["positions"](torch.arange(length))
-  mask = nn.Transformer.generate_square_subsequent_mask(length)
-  for block in (model["layers"] if "layers" in model else [model["layer"]]):
-    output = block(output, src_mask=mask)
-  norm = model["norm"]
-  if ordered_rms:
-    # AdamW amplifies tiny differences near zero. Use the same fixed
-    # reduction order as the kernel for this optimizer comparison.
-    squares = ordered(output.square()).unsqueeze(-1)
-    output = output * (squares / output.size(-1) + norm.eps).rsqrt() * norm.weight
-  else:
-    output = norm(output)
-  return model["head"](output)
 
 
 def rejected(fn, *args):

@@ -3,7 +3,7 @@ use python::array::array;
 use python::builtins as py;
 use python::pathlib::Path;
 use corpus::buffer_rows;
-use model::{CONTEXT, MAX_VOCAB};
+use model::{CONTEXT, MAX_CONTEXT, MAX_VOCAB};
 
 fn token_width(format: str) -> i32 {
   match format {
@@ -13,14 +13,14 @@ fn token_width(format: str) -> i32 {
   }
 }
 
-fn check_length(path: str, width: i32) {
+fn check_length(path: str, width: i32, context: i32) {
   let size = int(Path(path).stat().st_size);
   if size % width != 0n {
     println(f"{path} ends with an incomplete {width}-byte token ID.");
     assert(false);
   }
-  if size <= CONTEXT * width {
-    println(f"{path} needs at least {CONTEXT + 1} token IDs.");
+  if size <= context * width {
+    println(f"{path} needs at least {context + 1} token IDs.");
     assert(false);
   }
 }
@@ -40,18 +40,18 @@ fn storage(buffer: PyObject, width: i32) -> PyObject {
 // Validate unsigned IDs on CPU, before an invalid index can reach
 // a device kernel. Only long storage survives the conversion.
 fn rows_from_buffer(
-  buffer: PyObject, width: i32, vocab_size: i32, device: str,
+  buffer: PyObject, width: i32, vocab_size: i32, device: str, context: i32,
 ) -> Result<PyObject, str> {
   let size = int(py::len(buffer));
   if size % width != 0n { return Result::Err(f"incomplete {width}-byte token ID"); }
-  if size <= CONTEXT * width { return Result::Err(f"needs at least {CONTEXT + 1} token IDs"); }
-  if width == 1 && vocab_size >= 256 { return Result::Ok(buffer_rows(buffer, device)); }
+  if size <= context * width { return Result::Err(f"needs at least {context + 1} token IDs"); }
+  if width == 1 && vocab_size >= 256 { return Result::Ok(buffer_rows(buffer, device, context)); }
   let ids = storage(buffer, width).long();
   let largest = int(ids.max().item());
   if largest >= vocab_size {
     return Result::Err(f"token ID {largest} is outside 0..={vocab_size - 1}");
   }
-  Result::Ok(ids.to(device).unfold(0, CONTEXT + 1, 1))
+  Result::Ok(ids.to(device).unfold(0, context + 1, 1))
 }
 
 fn require_rows(result: Result<PyObject, str>) -> PyObject {
@@ -66,7 +66,16 @@ fn require_rows(result: Result<PyObject, str>) -> PyObject {
 }
 
 pub fn packed_sequences(data: bytes, format: str, vocab_size: i32, device: str) -> PyObject {
+  assert(token_width(format) > 1);
+  token_windows(data, format, int(vocab_size), int(CONTEXT), device)
+}
+
+pub fn token_windows(
+  data: bytes, format: str, vocab_size: int, context: int, device: str,
+) -> PyObject {
   let width = token_width(format);
-  assert(width > 1 && vocab_size >= 2 && vocab_size <= MAX_VOCAB);
-  require_rows(rows_from_buffer(py::bytearray(data), width, vocab_size, device))
+  assert(format == "u8" || width > 1);
+  assert(context >= 1 && context <= MAX_CONTEXT);
+  assert(vocab_size >= 2 && vocab_size <= MAX_VOCAB);
+  require_rows(rows_from_buffer(py::bytearray(data), width, i32(vocab_size), device, i32(context)))
 }

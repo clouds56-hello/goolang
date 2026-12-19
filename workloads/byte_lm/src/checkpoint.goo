@@ -49,7 +49,7 @@ fn check_paths(corpus: str, weights: str, output: str, source: str) {
 fn prepare(
   model: PyObject, optimizer: PyObject, variant: str, method: str, bf16: bool,
   replay: bool, seed: int, sampler: str, group_size: i32, interval: int, dataset: Dataset,
-  dims: Dimensions,
+  dims: Dimensions, batch_size: i32,
 ) -> (Checkpoint, Option<Resume>) {
   let weights = var("GOO_CHECKPOINT").unwrap_or("");
   let output = var("GOO_SAVE_STATE").unwrap_or("");
@@ -71,6 +71,7 @@ fn prepare(
     )
   };
   dims.record(settings);
+  if batch_size != BATCH_SIZE { operator::setitem(settings, "batch_size", batch_size); }
   let layout = loss_layout(model);
   if layout != "sequence" { operator::setitem(settings, "loss_layout", layout); }
   let plan = Checkpoint {
@@ -88,9 +89,14 @@ fn prepare(
   require(start > 0n, "step");
   let probe = saved["probe"];
   let labels = saved["labels"];
-  require(token_batch(probe, labels, "cpu").is_ok() &&
-    i32(probe.size(0)) > 0 && i32(probe.size(0)) <= BATCH_SIZE, "probe");
+  require(token_batch(probe, labels, "cpu", dims.context).is_ok() &&
+    i32(probe.size(0)) > 0 && i32(probe.size(0)) <= batch_size &&
+    (sampler != "random" || i32(probe.size(0)) == batch_size), "probe");
   require(valid_ids(probe, vocab_size) && valid_ids(labels, vocab_size), "probe token IDs");
+  let shared = dims.context - 1;
+  require(shared == 0 || bool(torch::equal(
+    probe.narrow(1, 1, shared), labels.narrow(1, 0, shared),
+  )), "probe shift");
   let cursor = saved["cursor"];
   require(bool(cursor) == (sampler != "random"), "sampler");
   model.load_state_dict(saved["model"]);

@@ -52,9 +52,9 @@ pub fn byte_sequences(tokens: bytes, device: str) -> PyObject {
 
 // Only the uint8 tensor shares the writable staging buffer. Convert
 // once before unfolding so the long tensor holds one ID per byte.
-fn buffer_rows(buffer: PyObject, device: str) -> PyObject {
+fn buffer_rows(buffer: PyObject, device: str, context: i32 = CONTEXT) -> PyObject {
   let ids = torch::frombuffer(buffer, dtype: torch::uint8);
-  ids.to(device: device, dtype: torch::long).unfold(0, CONTEXT + 1, 1)
+  ids.to(device: device, dtype: torch::long).unfold(0, context + 1, 1)
 }
 
 fn batch(rows: PyObject, size: i32) -> (PyObject, PyObject) {
@@ -63,5 +63,6 @@ fn batch(rows: PyObject, size: i32) -> (PyObject, PyObject) {
 }
 
 fn split_labels(sample: PyObject) -> (PyObject, PyObject) {
-  (sample.narrow(1, 0, CONTEXT), sample.narrow(1, 1, CONTEXT))
+  let context = i32(sample.size(1)) - 1;
+  (sample.narrow(1, 0, context), sample.narrow(1, 1, context))
 }

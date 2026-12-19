@@ -3845,8 +3845,16 @@ fn byte_lm_dimensions() {
   run_data_pipeline("transformer");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_windows() {
+  run_data_pipeline("windows");
+}
+
 fn default_dimensions(cmd: &mut Command) -> &mut Command {
   cmd
+    .env_remove("GOO_CONTEXT")
+    .env_remove("GOO_BATCH_SIZE")
     .env_remove("GOO_WIDTH")
     .env_remove("GOO_HEADS")
     .env_remove("GOO_LAYERS")
@@ -3874,7 +3882,7 @@ fn run_data_pipeline(suite: &str) {
   let executable = if std::env::var_os("GOO_TEST_NATIVE").is_some() {
     let extension_client = matches!(
       suite,
-      "evaluation" | "token_ids" | "loss_layout" | "transformer"
+      "evaluation" | "token_ids" | "loss_layout" | "transformer" | "windows"
     );
     if suite == "resume" || extension_client {
       let ops = Package::load("workloads/train_ops")

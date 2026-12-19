@@ -3,7 +3,6 @@ use python::builtins as py;
 use datasets::shards::{Encoding, Shard};
 use model::CONTEXT;
 use documents::Documents;
-use std::iter::window_blocks;
 
 fn frozen(data: PyObject) -> bytes = py::bytes;
 
@@ -91,32 +90,32 @@ struct Stream {
   reader: Reader,
   chunk_size: i32,
   size: i32,
-  blocks: [bytes],
+  context: i32,
+  data: bytes,
   index: i32,
-  tail: bytes,
   started: bool,
   series: Option<Series>,
   shard: i32,
 }
 
 impl Stream {
-  fn new(reader: Reader, chunk_size: i32, size: i32) -> Self {
+  fn new(reader: Reader, chunk_size: i32, size: i32, context: i32 = CONTEXT) -> Self {
     Self {
-      reader, chunk_size, size, blocks: [], index: 0, tail: b"", started: false,
+      reader, chunk_size, size, context, data: b"", index: 0, started: false,
       series: Option::None, shard: 0,
     }
   }
 
-  fn part(series: Series, shard: i32, chunk_size: i32, size: i32) -> Self {
-    let stream = Self::new(series.open(shard), chunk_size, size);
+  fn part(series: Series, shard: i32, chunk_size: i32, size: i32, context: i32) -> Self {
+    let stream = Self::new(series.open(shard), chunk_size, size, context);
     Self { series: Option::Some(series), shard, ..stream }
   }
 
   fn rewind(self) -> Self {
     if let Option::Some(series) = self.series {
-      return Self::part(series, 0, self.chunk_size, self.size);
+      return Self::part(series, 0, self.chunk_size, self.size, self.context);
     }
-    Self::new(self.reader.rewind(), self.chunk_size, self.size)
+    Self::new(self.reader.rewind(), self.chunk_size, self.size, self.context)
   }
 
   fn next_in_pass(self) -> Result<Option<(bytes, Self)>, str> {
@@ -126,40 +125,45 @@ impl Stream {
       let index = cursor.shard;
       let step = cursor.next_in_file().map_err(error => f"shard {index + 1} {error}")?;
       if step.is_some() || index + 1 == series.files.len() { return Result::Ok(step); }
-      cursor = Self::part(series, index + 1, self.chunk_size, self.size);
+      cursor = Self::part(series, index + 1, self.chunk_size, self.size, self.context);
     }
   }
 
-  // Evaluation takes a single pass. Keep EOF distinct from an invalid
-  // document or a file too short to produce any training examples.
+  // Keep each unread token once. A block is materialized only when it
+  // is requested, even when a read contains thousands of possible starts.
   fn next_in_file(self) -> Result<Option<(bytes, Self)>, str> {
-    if self.index < self.blocks.len() {
-      return Result::Ok(Option::Some((self.blocks[self.index], Self { index: self.index + 1, ..self })));
-    }
     let mut reader = self.reader;
-    let mut tail = self.tail;
     let width = reader.width();
-    let overlap = CONTEXT * width;
-    loop {
-      let (chunk, after) = reader.read(self.chunk_size)?;
-      reader = after;
-      if chunk.len() == 0 {
-        if tail.len() > overlap {
-          let next = Self { reader, blocks: [], index: 0, tail: b"", started: true, ..self };
-          return Result::Ok(Option::Some((tail, next)));
+    let overlap = self.context * width;
+    let length = overlap + self.size * width;
+    let mut data = self.data;
+    let mut index = self.index;
+    if data.len() - index < length {
+      // Accumulate tiny reads without copying the entire prefix each time.
+      let pending = py::bytearray(data[index..]);
+      let mut available = data.len() - index;
+      while available < length {
+        let (chunk, after) = reader.read(self.chunk_size)?;
+        reader = after;
+        if chunk.len() == 0 {
+          if available > overlap {
+            let next = Self { reader, data: b"", index: 0, started: true, ..self };
+            return Result::Ok(Option::Some((frozen(pending), next)));
+          }
+          if self.started { return Result::Ok(Option::None); }
+          let minimum = self.context + 1;
+          if width > 1 { return Result::Err(f"needs at least {minimum} token IDs."); }
+          return Result::Err(f"needs at least {minimum} UTF-8 bytes after newline conversion.");
         }
-        if self.started { return Result::Ok(Option::None); }
-        if width > 1 { return Result::Err(f"needs at least {CONTEXT + 1} token IDs."); }
-        return Result::Err(f"needs at least {CONTEXT + 1} UTF-8 bytes after newline conversion.");
+        pending.extend(chunk);
+        available += chunk.len();
       }
-      let data = tail + chunk;
-      let (blocks, rest) = data.window_blocks(overlap + 1, self.size * width);
-      if blocks.len() > 0 {
-        let next = Self { reader, blocks, index: 1, tail: rest, started: true, ..self };
-        return Result::Ok(Option::Some((blocks[0], next)));
-      }
-      tail = rest;
+      data = frozen(pending);
+      index = 0;
     }
+    let block = data[index..index + length];
+    let next = Self { reader, data, index: index + self.size * width, started: true, ..self };
+    Result::Ok(Option::Some((block, next)))
   }
 
   fn next_block(self) -> (bytes, Self) {

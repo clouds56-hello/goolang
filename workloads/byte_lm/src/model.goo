@@ -9,12 +9,13 @@ use dimensions::Dimensions;
 const VOCAB: i32 = 256;
 const MAX_VOCAB: i32 = 262144;
 pub const CONTEXT: i32 = 16;
+const MAX_CONTEXT: i32 = 8192;
 
 // Every layer gets its own initialization. Keep the original parameter
 // names and creation order for a single layer.
 fn transformer(device: str, activation: PyObject, norm: PyObject, dims: Dimensions) -> PyObject {
   let tokens = nn::Embedding(dims.vocab_size, dims.width);
-  let positions = nn::Embedding(CONTEXT, dims.width);
+  let positions = nn::Embedding(dims.context, dims.width);
   let layer = () => nn::TransformerEncoderLayer(
     dims.width, dims.heads, dim_feedforward: dims.ff_width, dropout: 0.0,
     activation: activation, batch_first: true,
@@ -75,9 +76,13 @@ fn normalize(norm: PyObject, state: PyObject) -> PyObject {
   norm(state)
 }
 
+fn context_length(model: PyObject) -> i32 {
+  i32(model["positions"].num_embeddings)
+}
+
 pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
   let length = i32(inputs.size(1));
-  assert(length > 0 && length <= CONTEXT);
+  assert(length > 0 && length <= context_length(model));
   let positions = torch::arange(length, device: inputs.device);
   let hidden = torch::add(model["tokens"](inputs), model["positions"](positions));
   // Hide keys strictly to the right of each query position.

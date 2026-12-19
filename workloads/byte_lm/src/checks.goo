@@ -52,6 +52,37 @@ fn stream_rewinds_after_a_partial_batch() {
 }
 
 #[test]
+fn a_large_read_keeps_one_buffer_for_long_overlaps() {
+  let text = "a" * 65535 + "b";
+  with StringIO(text) as reader {
+    let mut cursor = Stream::new(Reader::Text(reader), 65536, 1, 8192);
+    for i in range(8) {
+      let (block, rest) = cursor.next_block();
+      assert(block.len() == 8193);
+      assert(rest.data.len() == 65536 && rest.index == i + 1);
+      assert(int(reader.tell()) == 65536n);
+      cursor = rest;
+    }
+  }
+}
+
+#[test]
+fn collect_tiny_reads_into_one_group() {
+  let text = "a" * 8192 + "12345";
+  with StringIO(text) as reader {
+    let stream = Stream::new(Reader::Text(reader), 1, 4, 8192);
+    let (first, next) = stream.next_block();
+    assert(first == text.encode()[..8196]);
+    assert(next.index == 4 && int(reader.tell()) == 8196n);
+    let (last, end) = next.next_block();
+    assert(last == text.encode()[4..]);
+    assert(end.data.len() == 0);
+    let Result::Ok(remaining) = end.next_in_pass() else { assert(false); return; };
+    assert(remaining.is_none());
+  }
+}
+
+#[test]
 fn byte_windows_keep_unsigned_values_and_overlap() {
   let data = bytes(range(256));
   let packed = byte_sequences(data, "cpu");

@@ -3,13 +3,13 @@
 use python::{PyObject, operator, torch};
 use python::builtins as py;
 use std::fs::{LineState, MAX_READ};
-use std::iter::{Iter, window_blocks};
+use std::iter::Iter;
 use std::random::Random;
 use tensors::torch::int64;
-use batches::{BATCH_SIZE, Batches, Selection};
+use batches::{Batches, Selection};
 use documents::Documents;
-use model::CONTEXT;
 use stream::{Reader, Stream};
+use tokens::storage;
 
 fn frozen(buffer: PyObject) -> bytes = py::bytes;
 fn number(data: PyObject, key: str) -> int = operator::getitem;
@@ -81,19 +81,23 @@ fn restore_reader(reader: Reader, saved: PyObject) -> Reader {
   }
 }
 
+// Copy the unique IDs to another device before unfolding again. Copying
+// the whole noncontiguous matrix would allocate one context per row.
+fn group_ids(rows: PyObject, context: i32) -> PyObject {
+  torch::cat([rows.select(1, 0), rows[-1].narrow(0, 1, context)])
+}
+
 fn save_cursor(cursor: Batches) -> PyObject {
   let stream = cursor.stream;
-  // Adjacent blocks share CONTEXT tokens. Keep each shared ID once.
-  let bytes_per_group = stream.size * stream.reader.width();
-  let parts = [stream.blocks[i][..bytes_per_group] for i in range(stream.index, stream.blocks.len())];
-  let queued = b"".join(parts + [stream.tail]);
+  let queued = stream.data[stream.index..];
   let shuffle = match cursor.rng {
     Option::Some(rng) => rng.state,
     Option::None => -1n,
   };
   let pending = match cursor.pending {
     Option::Some(group) => py::dict(
-      rows: group.rows.cpu(), indices: group.indices.cpu(), offset: group.offset, count: group.count,
+      rows: group_ids(group.rows, stream.context).cpu().unfold(0, stream.context + 1, 1),
+      indices: group.indices.cpu(), offset: group.offset, count: group.count,
     ),
     Option::None => py::dict(),
   };
@@ -109,20 +113,37 @@ fn valid_ids(data: PyObject, vocab_size: i32) -> bool {
   int(data.min().item()) >= 0n && int(data.max().item()) < vocab_size
 }
 
-fn restore_group(saved: PyObject, size: i32, device: str, vocab_size: i32) -> Option<Selection> {
+fn restore_group(saved: PyObject, cursor: Batches) -> Option<Selection> {
   if !bool(saved) { return Option::None; }
+  let context = cursor.stream.context;
   let n = count(saved, "count");
   let offset = count(saved, "offset");
-  require(n <= size && offset > 0 && offset < n && offset % BATCH_SIZE == 0, "shuffle offset");
+  require(n <= cursor.stream.size && offset > 0 && offset < n && offset % cursor.batch_size == 0,
+    "shuffle offset");
   let rows = saved["rows"];
   let indices = saved["indices"];
-  require(int64(rows).and_then(x => x.require_shape([int(n), int(CONTEXT + 1)])).is_ok(),
+  require(int64(rows).and_then(x => x.require_shape([int(n), int(context + 1)])).is_ok(),
     "shuffle rows");
-  require(valid_ids(rows, vocab_size), "shuffle token IDs");
+  let ids = group_ids(rows, context);
+  require(valid_ids(ids, cursor.vocab_size), "shuffle token IDs");
+  // Only a short final group lacks lookahead. For a full group the
+  // queued input starts with the final context, even at a shard boundary.
+  let queued = cursor.stream.data;
+  require((n == cursor.stream.size) == (queued.len() > 0), "shuffle lookahead");
+  if queued.len() > 0 {
+    let width = cursor.stream.reader.width();
+    let prefix = storage(py::bytearray(queued[..context * width]), width).long();
+    require(bool(torch::equal(prefix, ids.narrow(0, n, context))), "shuffle overlap");
+  }
+  // Earlier device checkpoints can contain a dense copy of these rows.
+  if int(rows.stride(0)) != 1n || int(rows.stride(1)) != 1n {
+    require(bool(torch::equal(ids.unfold(0, context + 1, 1), rows)), "shuffle rows");
+  }
   require(int64(indices).and_then(x => x.require_shape([int(n)])).is_ok() &&
     bool(torch::equal(indices.sort().values, torch::arange(n))), "shuffle permutation");
   Option::Some(Selection {
-    rows: rows.to(device), indices: indices.to(device), offset, count: n,
+    rows: ids.to(cursor.device).unfold(0, context + 1, 1),
+    indices: indices.to(cursor.device), offset, count: n,
   })
 }
 
@@ -130,18 +151,20 @@ fn restore_cursor(cursor: Batches, saved: PyObject) -> Batches {
   let initial = cursor.stream;
   let reader = restore_reader(initial.reader, saved["reader"]);
   let width = reader.width();
-  let queued = binary(saved["queued"], 4 * 65536 + (initial.size + CONTEXT) * width);
+  let overlap = initial.context * width;
+  let queued = binary(saved["queued"], 4 * 65536 + overlap - 1);
   require(queued.len() % width == 0, "packed stream buffer");
-  let (blocks, tail) = queued.window_blocks(CONTEXT * width + 1, initial.size * width);
+  require(queued.len() == 0 || queued.len() >= overlap, "stream overlap");
   let started = flag(saved, "started");
   require(started, "stream progress");
-  let stream = Stream { reader, blocks, tail, started, ..initial };
+  let stream = Stream { reader, data: queued, index: 0, started, ..initial };
   let shuffle = number(saved, "shuffle");
   if cursor.rng.is_none() {
     require(shuffle == -1n && !bool(saved["pending"]), "sequential sampler");
     return Batches { stream, ..cursor };
   }
   require(shuffle >= 0n && shuffle <= 0xffffffffffffffffn, "shuffle generator");
-  let pending = restore_group(saved["pending"], stream.size, cursor.device, cursor.vocab_size);
-  Batches { stream, pending, rng: Option::Some(Random::new(shuffle)), ..cursor }
+  let next = Batches { stream, rng: Option::Some(Random::new(shuffle)), ..cursor };
+  let pending = restore_group(saved["pending"], next);
+  Batches { pending, ..next }
 }

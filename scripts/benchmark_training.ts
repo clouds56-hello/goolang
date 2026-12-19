@@ -39,6 +39,8 @@ function measure(steps: number, replay: boolean) {
     GOO_SAVE_STATE: "",
     GOO_SAVE_EVERY: "0",
     GOO_VOCAB_SIZE: "256",
+    GOO_CONTEXT: "16",
+    GOO_BATCH_SIZE: "16",
     GOO_WIDTH: "32",
     GOO_HEADS: "4",
     GOO_LAYERS: "1",
