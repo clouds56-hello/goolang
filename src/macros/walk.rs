@@ -98,7 +98,7 @@ impl Expansion<'_, '_> {
     }
   }
 
-  fn conditions(&mut self, tests: &mut [Condition], depth: usize) -> Result<()> {
+  fn conditions(&mut self, tests: &mut [Condition], depth: usize) -> Walk {
     for test in tests {
       match test {
         Condition::Bool(expr) => self.expr(expr, depth)?,
@@ -111,7 +111,7 @@ impl Expansion<'_, '_> {
     Ok(())
   }
 
-  fn iteration(&mut self, iter: &mut Iteration, depth: usize) -> Result<()> {
+  fn iteration(&mut self, iter: &mut Iteration, depth: usize) -> Walk {
     self.pattern(&mut iter.pattern);
     self.expr(&mut iter.iter, depth)?;
     if let Some((_, end)) = &mut iter.end {
@@ -120,7 +120,7 @@ impl Expansion<'_, '_> {
     Ok(())
   }
 
-  fn bounds(&mut self, bounds: &mut SliceBounds, depth: usize) -> Result<()> {
+  fn bounds(&mut self, bounds: &mut SliceBounds, depth: usize) -> Walk {
     if let Some(start) = &mut bounds.start {
       self.expr(start, depth)?;
     }
@@ -130,7 +130,7 @@ impl Expansion<'_, '_> {
     Ok(())
   }
 
-  pub(super) fn block(&mut self, block: &mut Block, depth: usize) -> Result<()> {
+  pub(super) fn block(&mut self, block: &mut Block, depth: usize) -> Walk {
     use StmtKind as S;
     block.span.expansion = self.context;
     self.engine.descend(block.span)?;
@@ -198,7 +198,7 @@ impl Expansion<'_, '_> {
     Ok(())
   }
 
-  pub(super) fn children(&mut self, expr: &mut ExprKind, depth: usize) -> Result<()> {
+  pub(super) fn children(&mut self, expr: &mut ExprKind, depth: usize) -> Walk {
     use ExprKind as E;
     match expr {
       E::Var(name) => self.ident(name),

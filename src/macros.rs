@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 mod walk;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
+// Each arm of the recursive syntax walk can propagate several errors.
+// Keep those temporaries pointer-sized even in unoptimized builds.
+type Walk = std::result::Result<(), Box<Diagnostic>>;
 type Definitions = BTreeMap<String, (Span, MacroDefinition)>;
 const MAX_ACTIVE: usize = 32;
 const MAX_EXPANSIONS: usize = 4096;
@@ -30,10 +33,10 @@ impl Module {
 }
 
 pub(crate) fn expand(module: &mut Module) -> Result<()> {
-  expand_items(module).map_err(|error| module.trace_macro(error))
+  expand_items(module).map_err(|error| module.trace_macro(*error))
 }
 
-fn expand_items(module: &mut Module) -> Result<()> {
+fn expand_items(module: &mut Module) -> Walk {
   let mut definitions = Definitions::new();
   for item in module
     .items
@@ -44,7 +47,7 @@ fn expand_items(module: &mut Module) -> Result<()> {
     };
     let name = item.name;
     if let Some((first, _)) = definitions.get(&name.value) {
-      return Err(duplicate(&name, *first));
+      return Err(duplicate(&name, *first).into());
     }
     definitions.insert(name.value, (name.span, def));
   }
@@ -53,7 +56,7 @@ fn expand_items(module: &mut Module) -> Result<()> {
       if item.implementation().is_none()
         && let Some((first, _)) = definitions.get(&item.name.value)
       {
-        return Err(duplicate(&item.name, *first));
+        return Err(duplicate(&item.name, *first).into());
       }
     }
   }
@@ -261,7 +264,7 @@ impl<'e, 'a> Expansion<'e, 'a> {
 
   fn argument(&mut self, mut node: Expr) -> Result<Expanded> {
     let outer = std::mem::replace(&mut self.size, Size::new(node.span));
-    self.expr(&mut node, 0)?;
+    self.expr(&mut node, 0).map_err(|error| *error)?;
     let size = std::mem::replace(&mut self.size, outer);
     Ok(Expanded { node, size })
   }
@@ -342,7 +345,7 @@ impl<'e, 'a> Expansion<'e, 'a> {
     } else {
       Box::new(body.span.at(ExprKind::Block(body)))
     };
-    nested.expr(&mut node, 0)?;
+    nested.expr(&mut node, 0).map_err(|error| *error)?;
     let size = nested.size;
     self.engine.active.pop();
     Ok(Box::new(Expanded { node: *node, size }))
@@ -373,7 +376,7 @@ impl<'e, 'a> Expansion<'e, 'a> {
     }
   }
 
-  fn expr(&mut self, expr: &mut Expr, depth: usize) -> Result<()> {
+  fn expr(&mut self, expr: &mut Expr, depth: usize) -> Walk {
     expr.span.expansion = self.context;
     self.engine.descend(expr.span)?;
     let output = match &mut expr.value {

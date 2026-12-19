@@ -179,18 +179,24 @@ fn diagnostics_follow_the_origin_of_spliced_expressions() {
 }
 
 #[test]
-fn nested_statement_blocks_share_the_expansion_depth_limit() {
-  let mut source = "fn main() { @step_0(); }".to_owned();
-  let open = "while false { ".repeat(55);
-  let close = "} ".repeat(55);
-  for n in 0..31 {
-    source.push_str(&format!(
-      "macro step_{n}() {{ {open}@step_{}(); {close}}}",
-      n + 1
-    ));
+fn nested_expressions_and_statement_blocks_share_the_expansion_depth_limit() {
+  for (prefix, suffix) in [
+    ("while false { ", " }"),
+    ("int(", ")"),
+    ("match 1 { _ => ", " }"),
+  ] {
+    let mut source = "fn main() { @step_0(); }".to_owned();
+    let open = prefix.repeat(55);
+    let close = suffix.repeat(55);
+    for n in 0..31 {
+      source.push_str(&format!(
+        "macro step_{n}() {{ {open}@step_{}(){close} }}",
+        n + 1
+      ));
+    }
+    source.push_str("macro step_31() { 0 }");
+    reject(&source, "nesting limit");
   }
-  source.push_str("macro step_31() { 0 }");
-  reject(&source, "nesting limit");
 }
 
 #[test]
