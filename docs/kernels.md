@@ -114,7 +114,9 @@ gradients in one CPU pass or one CUDA launch. A tensor can occur several
 times in a call. PyTorch adds the contributions for each occurrence.
 Built-in numeric scalars broadcast without requesting a gradient.
 The differentiable interface also accepts contiguous `torch.nn.Parameter`
-inputs. Use `torch.no_grad()` or inference mode to skip recording.
+inputs. An incoming gradient may itself be a parameter. Goo uses its
+value without recording a second derivative. Use `torch.no_grad()` or
+inference mode to skip recording.
 
 The compiler follows the branch taken by each element. At exactly zero
 the example chooses the constant branch. The derivative of `abs` at

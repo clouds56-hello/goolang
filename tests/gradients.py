@@ -144,6 +144,12 @@ def check_graph(ops, device):
   equal(torch.autograd.grad(y, x, seed, retain_graph=True)[0], 2 * (gain * seed))
   equal(torch.autograd.grad(y.sum(), x)[0], 2 * gain)
 
+  # A caller can also supply a Parameter as the incoming gradient.
+  weight = torch.nn.Parameter(seed)
+  dx, = torch.autograd.grad(ops.gated_square(x, gain), x, weight)
+  equal(dx, 2 * (gain * seed))
+  assert not dx.requires_grad and weight.grad is None
+
   if device == "cpu":
     def worker(loss):
       return torch.autograd.grad(loss, x)[0]

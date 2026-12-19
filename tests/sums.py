@@ -73,6 +73,10 @@ def check_edges(ops, device):
   x = torch.full((2, 5), 0.125, device=device, dtype=torch.float16, requires_grad=True)
   seed = torch.tensor([65536., -65536.], device=device)
   equal(torch.autograd.grad(ops.sum_squares(x), x, seed)[0], (seed[:, None] / 4).expand_as(x).half())
+  weight = torch.nn.Parameter(seed)
+  dx, = torch.autograd.grad(ops.sum_squares(x), x, weight)
+  equal(dx, (seed[:, None] / 4).expand_as(x).half())
+  assert not dx.requires_grad and weight.grad is None
 
   # Column 16 cancels column 0 before column 1 is added.
   x = torch.zeros((2, 33), dtype=torch.float32, device=device)

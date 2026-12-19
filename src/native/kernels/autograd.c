@@ -89,8 +89,8 @@ static PyObject *tensor_restore(PyObject *ctx, unsigned count) {
 
 // A sum often supplies a zero-stride expansion of one value. Keep that
 // gradient on its device and read it with index zero in every lane.
-static const void *tensor_seed(TensorArgs *call, PyObject *grad, uint64_t *group) {
-  expect_type((PyObject *)Py_TYPE(grad) == call->type, "torch.Tensor", grad);
+static const void *tensor_seed(TensorArgs *call, PyObject *torch, PyObject *grad, uint64_t *group) {
+  expect_tensor(torch, call->type, grad, true);
   PyObject *value = checked(PyObject_CallMethod(grad, "detach", NULL));
   if (from_py_bool(attribute(value, "is_cuda")) != (call->stream != NULL)) {
     tensor_error(PyExc_ValueError, "upstream gradient must be on the same device");
@@ -158,7 +158,9 @@ static PyObject *tensor_backward(PyObject *args, unsigned count, const Kernel *k
   TensorArgs call = {0};
   tensor_inputs(&call, torch, values, kernels);
   uint64_t group = call.width;
-  const void *seed = call.input.count ? tensor_seed(&call, PyTuple_GET_ITEM(args, 1), &group) : NULL;
+  const void *seed = call.input.count
+    ? tensor_seed(&call, torch, PyTuple_GET_ITEM(args, 1), &group)
+    : NULL;
   PyObject *result = checked(PyTuple_New(count));
   void *gradients[16] = {0};
   for (unsigned i = 0; i < count; i++) {
