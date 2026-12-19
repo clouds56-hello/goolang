@@ -80,16 +80,17 @@ impl Builder<'_, '_> {
 
   pub(super) fn name_loop(&mut self, label: Option<&Ident>) {
     if let Some(label) = label {
-      self.loops.last_mut().unwrap().label = Some(label.value.clone());
+      self.loops.last_mut().unwrap().label = Some(label.local_key().into_owned());
     }
   }
 
   fn target_loop(&self, label: Option<&Ident>, span: Span) -> Result<usize> {
     if let Some(label) = label {
+      let key = label.local_key();
       return self
         .loops
         .iter()
-        .rposition(|frame| frame.label.as_ref() == Some(&label.value))
+        .rposition(|frame| frame.label.as_deref() == Some(key.as_ref()))
         .ok_or_else(|| {
           label
             .span

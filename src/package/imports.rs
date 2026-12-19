@@ -22,6 +22,7 @@ use std::{
 enum DefinitionKind {
   Type,
   Overloads,
+  Macro { declaration: bool },
   Value,
 }
 
@@ -338,6 +339,28 @@ impl Scopes {
     self.key(&name.value, name.span)
   }
 
+  pub(crate) fn macro_as_value(&self, name: &Ident) -> Option<Diagnostic> {
+    if self.files.is_empty() {
+      return None;
+    }
+    let DefinitionKind::Macro { declaration } = self.declaration(&name.value, name.span)?.kind
+    else {
+      return None;
+    };
+    let n = &name.value;
+    let help = if declaration {
+      format!("Write `#[{n}]` above a function.")
+    } else {
+      format!("Invoke it with `@{n}(...)`.")
+    };
+    Some(
+      name
+        .span
+        .error(format!("`{n}` is a compile-time macro"))
+        .help(help),
+    )
+  }
+
   // Use the declaration's file even when public visibility lets it
   // keep the short key alongside a private namesake. An explicit
   // package:: escape is a lookup detail, outside the module path.
@@ -469,11 +492,14 @@ impl Scopes {
             span,
             public: item.public,
             origin: file.unit,
-            kind: match item.kind {
+            kind: match &item.kind {
               ItemKind::Struct(..) | ItemKind::Enum(..) | ItemKind::Alias(..) => {
                 DefinitionKind::Type
               }
               ItemKind::Function { multi: true, .. } => DefinitionKind::Overloads,
+              ItemKind::Macro(def) => DefinitionKind::Macro {
+                declaration: def.declaration,
+              },
               _ => DefinitionKind::Value,
             },
           },

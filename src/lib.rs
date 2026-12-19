@@ -20,6 +20,7 @@
 mod diagnostic;
 mod lexer;
 mod link;
+mod macros;
 pub mod package;
 mod parser;
 mod primitives;

@@ -69,8 +69,8 @@ impl<'s> LocalType<'s> {
   }
 }
 
-pub(super) type Scope<'s> = BTreeMap<&'s str, LocalType<'s>>;
-pub(super) type Bindings<'s> = Vec<(&'s str, LocalType<'s>)>;
+pub(super) type Scope<'s> = BTreeMap<Cow<'s, str>, LocalType<'s>>;
+pub(super) type Bindings<'s> = Vec<(Cow<'s, str>, LocalType<'s>)>;
 
 pub(super) struct Preview<'b, 'p, 'a> {
   pub(super) builder: &'b Builder<'p, 'a>,
@@ -321,7 +321,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     Some(
       outer
         .iter()
-        .map(|(&name, local)| (name, local.view()))
+        .map(|(name, local)| (Cow::Borrowed(name.as_ref()), local.view()))
         .collect(),
     )
   }
@@ -636,10 +636,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
   }
 
   fn variable(&self, name: &Ident, locals: &Scope<'_>) -> Option<Ty> {
-    if let Some(local) = locals.get(name.value.as_str()) {
+    if let Some(local) = locals.get(name.local_key().as_ref()) {
       return Some(local.ty.as_ref().clone());
     }
-    if let Some(binding) = self.builder.vars.get(&name.value) {
+    if let Some(binding) = self.builder.vars.get(name.local_key().as_ref()) {
       return Some(binding.value.ty.clone());
     }
     if let Some(field) = self.builder.spreads.get(&name.value) {
@@ -970,7 +970,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     scope.extend(
       fields
         .iter()
-        .map(|(name, ty)| (name.value.as_str(), LocalType::borrowed(ty, false))),
+        .map(|(name, ty)| (name.local_key(), LocalType::borrowed(ty, false))),
     );
     self.call(
       CallSite {

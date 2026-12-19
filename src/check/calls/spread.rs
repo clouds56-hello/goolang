@@ -58,8 +58,13 @@ impl Builder<'_, '_> {
           reg: self.new_reg(),
           ty: ty.into_type(),
         };
-        self.bind(&arg.span.at(name.to_owned()), input.clone(), false);
-        pending.inputs.push((name.to_owned(), input));
+        let name = name.into_owned();
+        self.bind(
+          &Ident::from_local_key(name.clone(), arg.span),
+          input.clone(),
+          false,
+        );
+        pending.inputs.push((name, input));
       }
       let (reg, types) = self.spread_source(source, arg.span, &mut pending)?;
       let first = fields.len();

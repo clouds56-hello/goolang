@@ -170,4 +170,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0149](0149-python-member-names.md) | Python names that coincide with Goo keywords | Implemented |
 | [0150](0150-core-context-managers.md) | Context managers written in Goo | Implemented, extended by [0151](0151-protocol-methods.md) |
 | [0151](0151-protocol-methods.md) | Protocol methods | Implemented |
-| [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Proposed |
+| [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Implemented |

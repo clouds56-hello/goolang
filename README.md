@@ -61,6 +61,11 @@ goo build arithmetic
 
 Each package has a `Goo.toml` and a `src/` directory. Each source file defines a [module](docs/language.md#packages-and-names). Use `module_a::func()` or add `use module_a::func;` to the file or [block](docs/language.md#imports-inside-a-block) that needs `func()` or `value.func()`. Select a package by its root, manifest, source subdirectory, or any member file. A loose `.goo` file also works on its own. Commands default to the current directory.
 
+[Macros](docs/macros.md) follow the same import rules. Write `@name(expr)`
+for an expression or `#[name]` above a function. A method can combine a
+declaration macro with a [protocol attribute](docs/language.md#protocol-methods)
+such as `#[protocol(enter)]`.
+
 | Command | What it does |
 | --- | --- |
 | `goo check [path]` | Check every member and local dependency, including private functions and tests |

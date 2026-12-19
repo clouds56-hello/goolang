@@ -17,7 +17,7 @@ impl Builder<'_, '_> {
     rhs: &Expr,
     span: Span,
   ) -> Result<bool> {
-    let Some(var) = self.vars.get(&name.value).cloned() else {
+    let Some(var) = self.vars.get(name.local_key().as_ref()).cloned() else {
       return Err(name.span.error(format!("unknown local `{}`", name.value)));
     };
     if !matches!(target, Target::Local(_)) && var.value.ty == Ty::Bytes {

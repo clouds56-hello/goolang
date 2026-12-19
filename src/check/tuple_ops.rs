@@ -123,7 +123,9 @@ impl Builder<'_, '_> {
     let value = match &count.value {
       E::Int(n) => return Some(usize::try_from((*n).max(0)).unwrap_or(usize::MAX)),
       E::Literal(value) => value,
-      E::Var(name) if !self.vars.contains_key(&name.value) => self.env.constant(name)?,
+      E::Var(name) if !self.vars.contains_key(name.local_key().as_ref()) => {
+        self.env.constant(name)?
+      }
       E::Unary(Unary::Neg, e) if matches!(e.value, E::Int(_) | E::Literal(Constant::Int(_))) => {
         return Some(0);
       }

@@ -148,7 +148,7 @@ pub(crate) fn lex(source: &str, file: usize) -> Result<Vec<Spanned<Token<'_>>>, 
         ];
         if !LONG.iter().any(|s| lexer.consume(s)) {
           lexer.bump();
-          if !"(){}[];:,.=<>+-*/%!&|^~?#@".contains(ch) {
+          if !"(){}[];:,.=<>+-*/%!&|^~?#@$".contains(ch) {
             return Err(
               lexer
                 .from(start)
@@ -255,6 +255,7 @@ impl<'s> Lexer<'s> {
       file: self.file,
       start,
       end: self.offset,
+      expansion: 0,
     }
   }
 
@@ -578,7 +579,7 @@ mod tests {
       "12k",
       "3__0",
       "4_",
-      "$",
+      "\\",
     ] {
       assert!(lex(bad, 0).is_err(), "{bad}");
     }

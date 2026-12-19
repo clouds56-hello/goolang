@@ -202,7 +202,7 @@ impl<'p, 'a> Builder<'p, 'a> {
   fn bind(&mut self, name: &Ident, value: Value, mutable: bool) {
     if name.value != "_" {
       self.vars.insert(
-        name.value.clone(),
+        name.local_key().into_owned(),
         Binding {
           value,
           mutable,
@@ -317,13 +317,14 @@ impl<'p, 'a> Builder<'p, 'a> {
 
   fn read_with_hint(&mut self, ident: &Ident, hint: Hint<'_>) -> Result<Value> {
     let name = &ident.value;
-    if let Some(binding) = self.vars.get(name).cloned() {
+    let key = ident.local_key();
+    if let Some(binding) = self.vars.get(key.as_ref()).cloned() {
       if binding.outer {
-        let reg = if let Some(&reg) = self.captures.get(name) {
+        let reg = if let Some(&reg) = self.captures.get(key.as_ref()) {
           reg
         } else {
           let reg = self.new_reg();
-          self.captures.insert(name.clone(), reg);
+          self.captures.insert(key.into_owned(), reg);
           reg
         };
         return Ok(Value {
@@ -359,6 +360,8 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
     let result = if Self::builtin(name) {
       self.prelude_reference(ident, calls::PreludeTarget::Function(&[]), hint)
+    } else if let Some(error) = self.env.scopes.macro_as_value(ident) {
+      return Err(error);
     } else {
       Err(ident.span.error(format!("unknown name `{name}`")))
     };
@@ -462,6 +465,7 @@ impl<'p, 'a> Builder<'p, 'a> {
     let expected = hint.known();
     let span = expr.span;
     match &expr.value {
+      E::Macro(_) | E::Capture(_) => Err(span.error("unexpanded macro expression")),
       E::Int(n) => Ok(self.literal(integer(*n, expected, span)?)),
       E::Literal(v @ Constant::Bytes(_)) if primitives::byte_array_hint(expected) => {
         let bytes = self.literal(v.clone());

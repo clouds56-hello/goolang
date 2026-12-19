@@ -159,7 +159,11 @@ impl TypeResolver<'_> {
   fn part(&mut self, ty: &Type) -> Result<Ty> {
     Ok(match &ty.value {
       TypeKind::Named(name, params) => {
-        let generic = (self.parameter)(name);
+        let generic = if ty.span.expansion == 0 {
+          (self.parameter)(name)
+        } else {
+          None
+        };
         let (template, slots, defaults) = if let Some(i) = generic {
           (&Ty::Param(i), 0, None)
         } else {
@@ -442,6 +446,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
         }
         ItemKind::Function {
           implementation,
+          attributes: _,
           test,
           kernel,
           multi,
@@ -546,6 +551,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
           }
           signatures.push(signature);
         }
+        ItemKind::Macro(..) => return Err(item.name.span.error("unexpanded macro definition")),
         ItemKind::Alias(..) | ItemKind::Enum(..) => (),
       }
     }
@@ -785,6 +791,9 @@ impl Environment<'_> {
   }
 
   pub(crate) fn unknown_function(&self, name: &Ident) -> Diagnostic {
+    if let Some(error) = self.scopes.macro_as_value(name) {
+      return error;
+    }
     let error = name
       .span
       .error(format!("unknown function `{}`", name.value));

@@ -225,6 +225,7 @@ impl Package {
     }
     scopes.qualify(&mut module)?;
     module.scopes = scopes;
+    crate::macros::expand(&mut module)?;
     Ok(module)
   }
 

@@ -103,7 +103,7 @@ fn iteration(iter: &Iteration, found: Use<'_>) {
     visit(end, found);
   } else {
     // A source can select an earlier callback parameter as its iterator.
-    let name = iter.iter.span.at("iter".to_owned());
+    let name = iter.protocol_span().at("iter".to_owned());
     found(Reference::Read(&name));
     found(Reference::Call(&name));
   }
@@ -147,7 +147,7 @@ fn block(body: &Block, found: Use<'_>) {
       S::With(manager, _, body) => {
         visit(manager, found);
         for method in ["enter", "exit"] {
-          let name = manager.span.at(method.to_owned());
+          let name = manager.protocol_span(stmt.span).at(method.to_owned());
           found(Reference::Read(&name));
           found(Reference::Call(&name));
         }

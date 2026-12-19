@@ -7,6 +7,10 @@ pub struct Span {
   pub file: usize,
   pub start: usize,
   pub end: usize,
+  /// The lexical context of a template occurrence. Zero denotes source.
+  /// Location and artifact identity are independent of expansion order.
+  #[serde(skip)]
+  pub expansion: u32,
 }
 
 impl Span {
@@ -15,6 +19,7 @@ impl Span {
       file: self.file,
       start: self.start,
       end: last.end,
+      expansion: self.expansion,
     }
   }
 

@@ -114,7 +114,7 @@ impl Builder<'_, '_> {
         return Ok(true);
       }
       StmtKind::With(manager, name, body) => {
-        return self.with_block(manager, name.as_ref(), body);
+        return self.with_block(manager, name.as_ref(), body, stmt.span);
       }
       StmtKind::While(label, test, body) => {
         self.loop_region(|b| {
@@ -164,7 +164,7 @@ impl Builder<'_, '_> {
         bind(b, traversal::Row::Item(value))
       })
     } else {
-      let rows = self.loop_source(&iteration.iter)?;
+      let rows = self.loop_source(iteration)?;
       self.for_rows(rows, bind)
     }
   }
@@ -243,7 +243,10 @@ impl Builder<'_, '_> {
       Condition::Bool(cond) if let ExprKind::Is(expr, ty) = &cond.value => {
         let (test, val, index) = self.is_type(expr, ty)?;
         if let ExprKind::Var(name) = &expr.value
-          && self.vars.get(&name.value).is_some_and(|v| !v.mutable)
+          && self
+            .vars
+            .get(name.local_key().as_ref())
+            .is_some_and(|v| !v.mutable)
           && let Ty::Union(members) = val.ty
         {
           narrow = Some((name, val.reg, members, index));
@@ -352,7 +355,7 @@ impl Builder<'_, '_> {
             outer.value.reg != binding.value.reg || outer.outer != binding.outer
           }) {
             yes_names.insert(
-              name,
+              name.as_str().into(),
               LocalType::borrowed(&binding.value.ty, binding.mutable),
             );
           }
@@ -363,11 +366,14 @@ impl Builder<'_, '_> {
       }
       let mut no_names = related::Scope::new();
       if let Some((name, _, members, index)) = &condition.narrow {
-        yes_names.insert(&name.value, LocalType::borrowed(&members[*index], false));
+        yes_names.insert(
+          name.local_key(),
+          LocalType::borrowed(&members[*index], false),
+        );
         if single {
           let mut types = members.clone();
           types.remove(*index);
-          no_names.insert(&name.value, LocalType::owned(Ty::union(types), false));
+          no_names.insert(name.local_key(), LocalType::owned(Ty::union(types), false));
         }
       }
       related::Preview::new(self).related([true, false], |preview, then| {

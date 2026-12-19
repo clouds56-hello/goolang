@@ -4,11 +4,12 @@
 use super::*;
 
 impl Builder<'_, '_> {
-  pub(in crate::check) fn loop_source(&mut self, expr: &Expr) -> Result<traversal::Rows> {
+  pub(in crate::check) fn loop_source(&mut self, iteration: &Iteration) -> Result<traversal::Rows> {
+    let expr = &iteration.iter;
     let input = self.input(expr, None)?;
     let input = match input {
       Input::Value(value) if value.ty.can_supply_iteration() => {
-        Input::Value(self.call_iter(expr, value)?)
+        Input::Value(self.call_iter(iteration, value)?)
       }
       other => other,
     };
@@ -37,10 +38,10 @@ impl Builder<'_, '_> {
     })
   }
 
-  fn call_iter(&mut self, expr: &Expr, value: Value) -> Result<Value> {
-    let span = expr.span;
+  fn call_iter(&mut self, iteration: &Iteration, value: Value) -> Result<Value> {
+    let span = iteration.protocol_span();
     let name = span.at("iter".to_owned());
-    let Some(source) = self.protocol_call(expr, &value, &name, None)? else {
+    let Some(source) = self.protocol_call(&iteration.iter, &value, &name, None)? else {
       return Err(self.missing_iter(&value.ty, &name));
     };
     if source

@@ -10,7 +10,10 @@ type Visit<'v, P> = &'v mut dyn FnMut(&mut P, Option<&Expr>, Option<&Scope<'_>>)
 
 #[derive(Clone, Copy)]
 enum Exits<'a> {
-  Break { label: Option<&'a str>, local: bool },
+  Break {
+    label: Option<&'a Ident>,
+    local: bool,
+  },
   Return,
 }
 
@@ -20,7 +23,7 @@ impl Exits<'_> {
       return false;
     };
     match name {
-      Some(name) => label == Some(name.value.as_str()),
+      Some(name) => label.is_some_and(|id| id.local_key() == name.local_key()),
       None => local,
     }
   }
@@ -30,7 +33,7 @@ impl Exits<'_> {
       return Some(self);
     };
     let label = label?;
-    if name.is_some_and(|inner| inner.value == label) {
+    if name.is_some_and(|inner| inner.local_key() == label.local_key()) {
       return None;
     }
     Some(Self::Break {
@@ -78,7 +81,7 @@ impl Preview<'_, '_, '_> {
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
     let target = Exits::Break {
-      label: head.label().map(|name| name.value.as_str()),
+      label: head.label(),
       local: true,
     };
     self.exit_block(block, locals, target, visit)
@@ -309,7 +312,7 @@ impl Preview<'_, '_, '_> {
     }
   }
 
-  fn loop_item(&mut self, expr: &Expr, source: Ty, scope: &Scope<'_>) -> Option<Ty> {
+  fn loop_item(&mut self, iteration: &Iteration, source: Ty, scope: &Scope<'_>) -> Option<Ty> {
     // Opaque preview markers can represent several possible owners.
     // A lexical function cannot rule out a method on one of them.
     if opaque(&source) {
@@ -318,13 +321,20 @@ impl Preview<'_, '_, '_> {
     if !source.can_supply_iteration() {
       return Self::row_type(source);
     }
-    Self::row_type(self.protocol_result(expr, source, "iter", scope)?)
+    Self::row_type(self.protocol_result(
+      &iteration.iter,
+      source,
+      iteration.protocol_span(),
+      "iter",
+      scope,
+    )?)
   }
 
   pub(super) fn protocol_result(
     &mut self,
     expr: &Expr,
     source: Ty,
+    span: Span,
     method: &str,
     scope: &Scope<'_>,
   ) -> Option<Ty> {
@@ -332,7 +342,7 @@ impl Preview<'_, '_, '_> {
     if opaque(&source) {
       return None;
     }
-    let name = expr.span.at(method.to_owned());
+    let name = span.at(method.to_owned());
     let local = self.variable(&name, scope);
     let target = self
       .builder
@@ -361,7 +371,7 @@ impl Preview<'_, '_, '_> {
     } else {
       self
         .expr(&iteration.iter, Some(names))
-        .and_then(|source| self.loop_item(&iteration.iter, source, names))
+        .and_then(|source| self.loop_item(iteration, source, names))
     };
     let bindings = self.visible_bindings(ty, &iteration.pattern, false);
     if let Some(bindings) = bindings {

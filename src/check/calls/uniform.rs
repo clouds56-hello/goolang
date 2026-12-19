@@ -62,7 +62,7 @@ fn named_value_error(label: &Ident) -> Diagnostic {
 
 impl<'p> Builder<'p, '_> {
   pub(super) fn lookup_call(&self, name: &Ident) -> Lookup {
-    if self.vars.contains_key(&name.value)
+    if self.vars.contains_key(name.local_key().as_ref())
       || self.env.constant(name).is_some()
       || self.env.scopes.python_name(name).is_some()
     {
@@ -170,7 +170,7 @@ impl<'p> Builder<'p, '_> {
       && prefix.is_none()
       && self
         .vars
-        .get(&name.value)
+        .get(name.local_key().as_ref())
         .is_some_and(|b| b.mutable && !b.outer)
     {
       Some(self.read(name)?)
@@ -247,13 +247,16 @@ impl<'p> Builder<'p, '_> {
       let input = if let Some(value) = evaluated {
         value
       } else {
-        let ty = self.vars.get(&name.value).and_then(|binding| {
-          if let Ty::Function(params, _) = &binding.value.ty {
-            params.first().cloned()
-          } else {
-            None
-          }
-        });
+        let ty = self
+          .vars
+          .get(name.local_key().as_ref())
+          .and_then(|binding| {
+            if let Ty::Function(params, _) = &binding.value.ty {
+              params.first().cloned()
+            } else {
+              None
+            }
+          });
         self.expr(base, ty.as_ref())?
       };
       let f = self.read(name)?;

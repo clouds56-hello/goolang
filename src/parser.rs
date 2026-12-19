@@ -7,12 +7,16 @@ use std::ops::Bound;
 
 mod attributes;
 mod imports;
+mod macros;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
+type Arguments = (Vec<Expr>, Vec<(Ident, Expr)>);
 
 /// Parse a single source. Package compilation parses each file independently.
 pub fn parse(source: &str) -> Result<Module> {
-  parse_file(SourceTokens::new(source, 0)?, &Scopes::default())
+  let mut module = parse_file(SourceTokens::new(source, 0)?, &Scopes::default())?;
+  crate::macros::expand(&mut module)?;
+  Ok(module)
 }
 
 // Only type declarations can own members through a qualified type path.
@@ -63,6 +67,8 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
     depth: 0,
     height: 0,
     implementation: None,
+    template: None,
+    macro_calls: false,
   };
   parser.collect_imports();
   let mut module = Module::default();
@@ -99,6 +105,8 @@ struct Parser<'s> {
   // iteratively can be much taller than the parser's own call stack.
   height: usize,
   implementation: Option<(Ident, Vec<Ident>)>,
+  template: Option<Box<macros::Template>>,
+  macro_calls: bool,
 }
 
 enum PathHead {
@@ -119,7 +127,7 @@ enum PathUse {
   Value,
 }
 
-const MAX_NESTING: usize = 64;
+pub(crate) const MAX_NESTING: usize = 64;
 const AND_BP: u8 = 3;
 const RANGE_BP: u8 = 9;
 const POWER_BP: u8 = 13;
@@ -585,9 +593,21 @@ impl<'s> Parser<'s> {
       test,
       kernel,
       protocol,
+      custom,
     } = self.attributes()?;
+    self.macro_calls |= !custom.is_empty();
     let public = self.eat("pub");
     let multi = self.eat("multi");
+    if let Some(attr) = custom.first()
+      && self.text() != "fn"
+    {
+      return Err(
+        attr
+          .name
+          .span
+          .error("a declaration macro requires a function"),
+      );
+    }
     if let Some(role) = &protocol
       && (self.implementation.is_none() || self.text() != "fn")
     {
@@ -686,6 +706,7 @@ impl<'s> Parser<'s> {
         name,
         ItemKind::Function {
           implementation,
+          attributes: custom,
           test,
           kernel,
           multi,
@@ -702,6 +723,15 @@ impl<'s> Parser<'s> {
       return Err(self.span().error("`#[test]` requires a function"));
     } else if multi {
       return Err(self.span().error("expected `fn` after `multi`"));
+    } else if self.eat("macro") {
+      self.macro_definition()?
+    } else if self.text() == "@" {
+      return Err(
+        self
+          .span()
+          .error("`@` invokes an expression macro")
+          .help("Apply a declaration macro with `#[name]` above a function."),
+      );
     } else if self.eat("type") {
       let name = self.ident()?;
       let generics = self.type_parameters()?;
@@ -741,10 +771,15 @@ impl<'s> Parser<'s> {
       (name, ItemKind::Const(ty, expr))
     } else {
       return Err(self.span().error("expected a package declaration").help(
-        "Use `fn`, `const`, `type`, `struct`, `enum`, `impl` or `use`. Put executable statements in a function.",
+        "Use `fn`, `macro`, `const`, `type`, `struct`, `enum`, `impl` or `use`. Put executable statements in a function.",
       ));
     };
-    Ok(Item { public, name, kind })
+    Ok(Item {
+      public,
+      name,
+      kind,
+      macro_calls: std::mem::take(&mut self.macro_calls),
+    })
   }
 
   fn ty(&mut self) -> Result<Type> {
@@ -998,7 +1033,7 @@ impl<'s> Parser<'s> {
       stmts.push(
         self
           .since(loop_start)
-          .at(StmtKind::For(None, iteration, body)),
+          .at(StmtKind::For(None, Box::new(iteration), body)),
       );
       return Ok(None);
     }
@@ -1038,6 +1073,7 @@ impl<'s> Parser<'s> {
     }
     let next = self.tokens[self.pos + 1].value.text();
     valid_identifier(next)
+      || matches!(next, "@" | "$")
       || next == "(" && matches!(self.after_parentheses(self.pos + 1), Some("as" | "{"))
   }
 
@@ -1054,7 +1090,11 @@ impl<'s> Parser<'s> {
       ))
     } else {
       self.expect("for")?;
-      Ok(StmtKind::For(label, self.iteration(false)?, self.block()?))
+      Ok(StmtKind::For(
+        label,
+        Box::new(self.iteration(false)?),
+        self.block()?,
+      ))
     }
   }
 
@@ -1243,6 +1283,19 @@ impl<'s> Parser<'s> {
   }
 
   fn call(&mut self, callee: Expr) -> Result<ExprKind> {
+    let (positional, named) = self.arguments(true)?;
+    if named.is_empty() {
+      Ok(ExprKind::Call(Box::new(callee), positional))
+    } else {
+      Ok(ExprKind::NamedCall(Box::new(NamedCall {
+        callee,
+        positional,
+        named,
+      })))
+    }
+  }
+
+  fn arguments(&mut self, allow_spread: bool) -> Result<Arguments> {
     let mut positional = Vec::new();
     let mut named = Vec::new();
     while !self.eat(")") {
@@ -1270,6 +1323,9 @@ impl<'s> Parser<'s> {
           );
         }
         if self.text() == "..." {
+          if !allow_spread {
+            return Err(self.span().error("macro arguments cannot use tuple spread"));
+          }
           self.spread_arguments(&mut positional)?;
         } else {
           positional.push(self.expr()?);
@@ -1280,15 +1336,7 @@ impl<'s> Parser<'s> {
       }
       self.expect(",")?;
     }
-    if named.is_empty() {
-      Ok(ExprKind::Call(Box::new(callee), positional))
-    } else {
-      Ok(ExprKind::NamedCall(Box::new(NamedCall {
-        callee,
-        positional,
-        named,
-      })))
-    }
+    Ok((positional, named))
   }
 
   fn spread_arguments(&mut self, args: &mut Vec<Expr>) -> Result<()> {
@@ -1487,7 +1535,7 @@ impl<'s> Parser<'s> {
       }
       self.expect(",")?;
     }
-    Ok(ExprKind::Record(path, fields, base))
+    Ok(ExprKind::Record(Box::new(path), fields, base))
   }
 
   // After the word loop, explicit fields and updates still introduce a
@@ -1502,6 +1550,14 @@ impl<'s> Parser<'s> {
   fn atom(&mut self, free: bool) -> Result<Expr> {
     let start = self.span();
     let kind = match self.token().clone() {
+      Token::Text("@") => {
+        self.macro_calls = true;
+        self.pos += 1;
+        let name = self.path_name(PathUse::Type)?;
+        self.expect("(")?;
+        ExprKind::Macro(Box::new(self.macro_arguments(name)?))
+      }
+      Token::Text("$") => self.macro_capture()?,
       Token::Int(n) => {
         self.pos += 1;
         ExprKind::Int(n)
@@ -1703,7 +1759,7 @@ impl<'s> Parser<'s> {
           .help("To select a Python member here, import its owner from `python` in this file or block."));
       }
       let member = self.type_or_variant()?;
-      let expr = ExprKind::Variant(path, member);
+      let expr = ExprKind::Variant(Box::new(path), member);
       let span = self.since(start);
       let types = self.type_arguments()?;
       if types.is_empty() {

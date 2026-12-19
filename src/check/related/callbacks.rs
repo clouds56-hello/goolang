@@ -95,7 +95,7 @@ impl Preview<'_, '_, '_> {
       .names
       .iter()
       .zip(inputs)
-      .map(|(arg, ty)| (arg.value.as_str(), LocalType::borrowed(ty, false)))
+      .map(|(arg, ty)| (arg.local_key(), LocalType::borrowed(ty, false)))
       .collect();
     let result = match target {
       calls::PreludeTarget::Function([]) => {
@@ -204,7 +204,7 @@ impl Preview<'_, '_, '_> {
         for ((pattern, _), &ty) in params.iter().zip(inputs) {
           if let PatternKind::Bind(name, _) = &pattern.value {
             if name.value != "_" {
-              locals.insert(&name.value, LocalType::borrowed(ty, false));
+              locals.insert(name.local_key(), LocalType::borrowed(ty, false));
             }
           } else {
             locals.extend(self.visible_bindings(Some(ty.clone()), pattern, false)?);

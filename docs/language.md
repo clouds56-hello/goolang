@@ -826,6 +826,18 @@ Read the `for` and `if` clauses from left to right as nested loops and guards. T
 
 An expected type applies to the output expression. For example, `let blocks: [bytearray] = [b"ok" for _ in 0..3];` produces three arrays. A set comprehension with an expected `frozenset<T>` type creates a frozen set. Results are eager. See the [roster example](../examples/roster.goo) and [RFC 0023](../rfcs/0023-comprehensions.md).
 
+## Macros and attributes
+
+Write `macro square($x) { $x * $x }` to define an expression macro.
+`@square(2 + 3)` evaluates to `25`. Each `$x` inserts the entire
+argument. Bind a local in the template to evaluate it once.
+
+Use `#[name]` or `#[name(args)]` above a function to apply a declaration
+macro. Its first parameter receives the function. A
+[protocol attribute](#protocol-methods) can appear on the same method.
+The [macro guide](macros.md) covers names, evaluation, imports and
+stacking attributes.
+
 ## Functions, blocks and local mutation
 
 Declare parameter types and write `-> T` for a result. A block yields its final expression. A trailing semicolon discards that expression. An empty block yields `()`. A local comes into scope after its initializer. Later bindings may shadow it. `let mut` allows reassignment of the local itself. A field or function parameter cannot be reassigned. A [single indexed update](#indexed-updates) rebinds its local.

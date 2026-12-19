@@ -9,6 +9,7 @@ impl Builder<'_, '_> {
     manager: &Expr,
     name: Option<&Ident>,
     body: &Block,
+    header: Span,
   ) -> Result<bool> {
     // Python contexts used to supply a result hint unconditionally. Keep
     // it for an unconstrained result such as first([]), never for an
@@ -41,11 +42,12 @@ impl Builder<'_, '_> {
       return Ok(false);
     }
 
-    let entered = self.context_call(manager, &value, "enter", None)?;
+    let span = manager.protocol_span(header);
+    let entered = self.context_call(manager, &value, span, "enter", None)?;
     // Resolve exit here, before the binding and any body-local imports.
     // Its arguments and defaults execute only when the scope is left.
     let (cleanup, exit) =
-      self.region(|b| b.context_call(manager, &value, "exit", Some(&Ty::Unit)))?;
+      self.region(|b| b.context_call(manager, &value, span, "exit", Some(&Ty::Unit)))?;
     if exit.ty != Ty::Unit {
       return Err(
         manager
@@ -71,10 +73,11 @@ impl Builder<'_, '_> {
     &mut self,
     expr: &Expr,
     value: &Value,
+    span: Span,
     method: &str,
     expected: Option<&Ty>,
   ) -> Result<Value> {
-    let name = expr.span.at(method.to_owned());
+    let name = span.at(method.to_owned());
     let call = self
       .protocol_call(expr, value, &name, expected)
       .map_err(|mut error| {
@@ -82,8 +85,7 @@ impl Builder<'_, '_> {
         error
       })?;
     call.ok_or_else(|| {
-      let error = expr
-        .span
+      let error = span
         .error(format!(
           "no `{method}` for context manager of type {}",
           value.ty

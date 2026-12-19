@@ -28,6 +28,51 @@ fn artifacts(package: &Package, tests: &[&str]) -> Vec<Vec<u8>> {
 }
 
 #[test]
+fn macro_expansion_order_preserves_capture_slots_and_every_artifact() {
+  let mut package = Package::single("");
+  // Move the closure's two expansion IDs across the boundary from
+  // one decimal digit to two. Capture order must stay the same.
+  package.sources = [
+    (
+      "model",
+      r#"
+      use tools::outer;
+      pub fn make(n: i32) -> () => i32 { @outer(n) }
+    "#,
+    ),
+    (
+      "tools",
+      r#"
+      macro inner($e) { let n = 5; () => $e + n }
+      macro outer($v) { let n = 3; @inner(n * $v) }
+      macro one() { 1 }
+    "#,
+    ),
+    (
+      "main",
+      r#"
+      use tools::one;
+      fn main() { println(model::make(2)()); }
+      const A: i32 = @one() + @one() + @one() + @one() + @one() + @one() + @one() + @one();
+      #[test] fn total() { assert(model::make(1)() == A); }
+    "#,
+    ),
+  ]
+  .into_iter()
+  .map(|(name, source)| Source {
+    path: format!("src/{name}.goo").into(),
+    text: source.into(),
+  })
+  .collect();
+  let before = artifacts(&package, &["total"]);
+  package.sources.reverse();
+  let after = artifacts(&package, &["total"]);
+  for (i, (a, b)) in before.iter().zip(&after).enumerate() {
+    assert!(a == b, "artifact {i} changed with source order");
+  }
+}
+
+#[test]
 fn permuting_declarations_preserves_every_artifact() {
   let mut items = [
     "fn main() { println(LABEL, total(), even(BASE)); }",

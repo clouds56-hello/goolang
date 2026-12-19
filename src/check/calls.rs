@@ -176,7 +176,7 @@ impl Builder<'_, '_> {
     args: &[Type],
     hint: Hint<'_>,
   ) -> Result<Value> {
-    if self.vars.contains_key(&name.value) || self.env.constant(name).is_some() {
+    if self.vars.contains_key(name.local_key().as_ref()) || self.env.constant(name).is_some() {
       return Err(
         name
           .span
@@ -469,7 +469,7 @@ impl Builder<'_, '_> {
     let captures = b
       .captures
       .into_keys()
-      .map(|name| Ok(self.read(&span.at(name))?.reg))
+      .map(|name| Ok(self.read(&Ident::from_local_key(name, span))?.reg))
       .collect::<Result<_>>()?;
     Ok(self.value(ty, Op::Closure(id, captures)))
   }

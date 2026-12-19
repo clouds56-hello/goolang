@@ -9,6 +9,41 @@ pub type Expr = Spanned<ExprKind>;
 pub type Stmt = Spanned<StmtKind>;
 pub type Pattern = Spanned<PatternKind>;
 
+impl Ident {
+  /// A saved capture or a narrowed spread input already uses its local key.
+  pub(crate) fn from_local_key(key: String, span: Span) -> Self {
+    Span {
+      expansion: 0,
+      ..span
+    }
+    .at(key)
+  }
+
+  /// File names, method names and diagnostics use the source spelling.
+  /// Only local bindings are private to an individual expansion.
+  pub(crate) fn local_key(&self) -> std::borrow::Cow<'_, str> {
+    if self.span.expansion == 0 || self.value.starts_with('$') {
+      self.value.as_str().into()
+    } else {
+      // Capture slots follow key order. Fixed-width numbers preserve
+      // relative order when another source shifts every expansion ID.
+      format!("$macro{:08x}:{}", self.span.expansion, self.value).into()
+    }
+  }
+}
+
+impl Expr {
+  /// An implicit receiver call belongs to the enclosing `with` or `for`.
+  /// A spliced receiver may have come from a different lexical scope.
+  pub(crate) fn protocol_span(&self, header: Span) -> Span {
+    if self.span.expansion == header.expansion {
+      self.span
+    } else {
+      header
+    }
+  }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Module {
   pub items: Vec<Item>,
@@ -43,6 +78,8 @@ pub struct Item {
   pub public: bool,
   pub name: Ident,
   pub kind: ItemKind,
+  /// Skip the expansion walk for items containing no applications.
+  pub(crate) macro_calls: bool,
 }
 
 impl Item {
@@ -100,6 +137,7 @@ pub struct KernelOptions {
 pub enum ItemKind {
   Function {
     implementation: Option<Implementation>,
+    attributes: Vec<MacroCall>,
     test: bool,
     kernel: Option<KernelOptions>,
     multi: bool,
@@ -114,6 +152,29 @@ pub enum ItemKind {
   Struct(TypeParameters, Vec<(Ident, Type)>),
   Enum(TypeParameters, Vec<(Ident, Vec<Type>)>),
   Const(Type, Expr),
+  Macro(MacroDefinition),
+}
+
+#[derive(Clone, Debug)]
+pub struct MacroDefinition {
+  pub declaration: bool,
+  /// Expression parameters in order, excluding the implicit declaration.
+  pub params: Vec<Ident>,
+  pub body: Block,
+}
+
+#[derive(Clone, Debug)]
+pub struct MacroCall {
+  pub name: Ident,
+  pub positional: Vec<Expr>,
+  pub named: Vec<(Ident, Expr)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Capture {
+  Argument(usize),
+  FunctionName,
+  FunctionBody,
 }
 
 #[derive(Clone, Debug)]
@@ -151,6 +212,12 @@ pub struct Iteration {
   pub pattern: Pattern,
   pub iter: Expr,
   pub end: Option<(bool, Expr)>,
+}
+
+impl Iteration {
+  pub(crate) fn protocol_span(&self) -> Span {
+    self.iter.protocol_span(self.pattern.span)
+  }
 }
 
 #[derive(Clone, Debug)]
@@ -198,7 +265,7 @@ pub enum StmtKind {
   AssignIndex(Ident, Box<Expr>, Option<Binary>, Expr),
   AssignSlice(Ident, SliceBounds, Expr),
   While(Option<Ident>, Box<[Condition]>, Block),
-  For(Option<Ident>, Iteration, Block),
+  For(Option<Ident>, Box<Iteration>, Block),
   With(Expr, Option<Ident>, Block),
   Return(Option<Expr>),
   Break(Option<Ident>, Option<Expr>),
@@ -270,14 +337,16 @@ pub enum LambdaBody {
 
 #[derive(Clone, Debug)]
 pub enum ExprKind {
+  Macro(Box<MacroCall>),
+  Capture(Capture),
   Int(i64),
   Literal(goo_runtime::Scalar),
   Bool(bool),
   Str(String),
   Interpolate(Vec<FormatPart>),
   Var(Ident),
-  Variant(TypePath, Ident),
-  Record(TypePath, Vec<(Ident, Expr)>, Option<Box<Expr>>),
+  Variant(Box<TypePath>, Ident),
+  Record(Box<TypePath>, Vec<(Ident, Expr)>, Option<Box<Expr>>),
   Specialize(Box<Expr>, Vec<Type>),
   Tuple(Vec<Expr>),
   List(Vec<Expr>),
@@ -361,6 +430,10 @@ impl ExprKind {
   pub(crate) fn visit_operands<'e>(&'e self, mut visit: impl FnMut(&'e Expr) -> bool) -> bool {
     use ExprKind as E;
     match self {
+      E::Macro(call) => {
+        call.positional.iter().all(&mut visit) && call.named.iter().all(|(_, value)| visit(value))
+      }
+      E::Capture(_) => true,
       E::Specialize(e, _)
       | E::Spread(e)
       | E::Field(e, _)

@@ -5,6 +5,7 @@ pub(super) struct Attributes {
   pub(super) test: bool,
   pub(super) kernel: Option<KernelOptions>,
   pub(super) protocol: Option<Ident>,
+  pub(super) custom: Vec<MacroCall>,
 }
 
 impl Parser<'_> {
@@ -12,7 +13,7 @@ impl Parser<'_> {
     let mut attrs = Attributes::default();
     while self.eat("#") {
       self.expect("[")?;
-      let name = self.ident()?;
+      let name = self.path_name(PathUse::Type)?;
       match name.value.as_str() {
         "test" if !attrs.test => attrs.test = true,
         "kernel" if attrs.kernel.is_none() => attrs.kernel = Some(self.kernel_options()?),
@@ -29,11 +30,16 @@ impl Parser<'_> {
           );
         }
         _ => {
-          return Err(
-            name
-              .span
-              .error(format!("unknown attribute `{}`", name.value)),
-          );
+          let call = if self.eat("(") {
+            self.macro_arguments(name.clone())?
+          } else {
+            MacroCall {
+              name: name.clone(),
+              positional: vec![],
+              named: vec![],
+            }
+          };
+          attrs.custom.push(call);
         }
       }
       if attrs.test && attrs.kernel.is_some() {

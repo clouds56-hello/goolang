@@ -10,6 +10,8 @@ mod contexts;
 mod dependencies;
 #[path = "support/layout.rs"]
 mod layout;
+#[path = "cli/macros.rs"]
+mod macros;
 #[path = "cli/modules.rs"]
 mod modules;
 #[path = "cli/protocols.rs"]

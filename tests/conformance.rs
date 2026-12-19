@@ -763,6 +763,8 @@ mod bound_methods;
 
 #[path = "conformance/contexts.rs"]
 mod contexts;
+#[path = "conformance/macros.rs"]
+mod macros;
 #[path = "conformance/protocols.rs"]
 mod protocols;
 

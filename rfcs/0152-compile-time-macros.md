@@ -1,6 +1,6 @@
 # RFC 0152 · Compile-time expression and declaration macros
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [File modules](0082-file-modules.md), [Block imports](0086-block-imports.md), [Protocol methods](0151-protocol-methods.md)
 
@@ -108,6 +108,11 @@ Expose it to a dependent package with `pub macro`.
   Diagnose missing or private macros, mismatched applications, invalid
   arguments, recursive expansion and excessive nesting or growth.
   Macros cannot execute host code during compilation.
+- Limit expansion to 32 active templates, 4,096 applications per package
+  and 64 levels in the resulting expression. Charge a package budget
+  of 4,194,304 units for template and argument copies, counting source
+  bytes and 16 units per expression. A bound value can be reused without
+  copying its initializer at each use.
 - Erase definitions and applications before lowering. The same expanded
   program runs on WebAssembly, CPython and native targets. No exported
   macro symbol or runtime registration is needed.
@@ -148,3 +153,18 @@ The design discussion selected `@name(...)` for explicit invocations,
 `$name` for macro variables and `#[name]` for declarations. A single
 template system makes the implicit declaration argument the visible
 distinction between the two forms.
+
+The [parser](../src/parser/macros.rs) validates captures. The
+[expander](../src/macros.rs) runs after package binding and marks local
+names with their expansion context. Keeping the expression and loop
+nodes compact lets deep inputs retain the ordinary source nesting
+limit. Fixed-width keys preserve the order of closure captures when
+source files move.
+
+The [conformance suite](../tests/conformance/macros.rs) runs this
+guide and [the macro examples](../docs/macros.md) on the portable
+targets. [Package tests](../tests/cli/macros.rs) cover lexical scope,
+re-exports, private helpers, tests and implicit receiver calls across
+expansions. [Compiler tests](../tests/macros.rs) check invalid templates
+and expansion limits. The [order test](../tests/order.rs) compares the
+application and test artifacts after reversing the source files.

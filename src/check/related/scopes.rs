@@ -24,9 +24,15 @@ impl Preview<'_, '_, '_> {
       let entered = if python {
         Ty::PyObject
       } else {
-        self.protocol_result(manager, ty, "enter", visible)?
+        self.protocol_result(
+          manager,
+          ty,
+          manager.protocol_span(name.span),
+          "enter",
+          visible,
+        )?
       };
-      visible.insert(&name.value, LocalType::owned(entered, false));
+      visible.insert(name.local_key(), LocalType::owned(entered, false));
     }
     Some(python)
   }
@@ -37,7 +43,7 @@ impl Preview<'_, '_, '_> {
     &mut self,
     block: &Block,
     locals: Option<&Scope<'_>>,
-    bindings: &[(&str, LocalType<'_>)],
+    bindings: &[(Cow<'_, str>, LocalType<'_>)],
   ) -> Option<bool> {
     use StmtKind as S;
     let Some((last, prior)) = block.stmts.split_last() else {
@@ -70,11 +76,15 @@ impl Preview<'_, '_, '_> {
   pub(super) fn extend_scope<'a>(
     &mut self,
     outer: &'a Scope<'_>,
-    bindings: &'a [(&'a str, LocalType<'_>)],
+    bindings: &'a [(Cow<'a, str>, LocalType<'_>)],
   ) -> Option<Scope<'a>> {
     self.remaining = self.remaining.checked_sub(bindings.len())?;
     let mut visible = self.nested_scope(outer)?;
-    visible.extend(bindings.iter().map(|(name, ty)| (*name, ty.view())));
+    visible.extend(
+      bindings
+        .iter()
+        .map(|(name, ty)| (Cow::Borrowed(name.as_ref()), ty.view())),
+    );
     Some(visible)
   }
 
@@ -127,7 +137,7 @@ impl Preview<'_, '_, '_> {
     self.remaining = self.remaining.checked_sub(1)?;
     let mut bind = |name: &'a Ident, mutable| {
       if name.value != "_" {
-        names.push((name.value.as_str(), LocalType::owned(UNRESOLVED, mutable)));
+        names.push((name.local_key(), LocalType::owned(UNRESOLVED, mutable)));
       }
     };
     match &pattern.value {
@@ -223,10 +233,10 @@ impl Preview<'_, '_, '_> {
   }
 
   fn immutable_local<'a>(&'a self, name: &Ident, locals: &'a Scope<'_>) -> Option<&'a Ty> {
-    if let Some(local) = locals.get(name.value.as_str()) {
+    if let Some(local) = locals.get(name.local_key().as_ref()) {
       return (!local.mutable).then_some(&local.ty);
     }
-    let outer = self.builder.vars.get(&name.value)?;
+    let outer = self.builder.vars.get(name.local_key().as_ref())?;
     (!outer.mutable).then_some(&outer.value.ty)
   }
 
@@ -250,11 +260,8 @@ impl Preview<'_, '_, '_> {
           let member = self.builder.ty(ty).ok()?;
           let mut others = types.clone();
           others.remove(types.iter().position(|t| *t == member)?);
-          yes_names.push((name.value.as_str(), LocalType::owned(member, false)));
-          no_names.push((
-            name.value.as_str(),
-            LocalType::owned(Ty::union(others), false),
-          ));
+          yes_names.push((name.local_key(), LocalType::owned(member, false)));
+          no_names.push((name.local_key(), LocalType::owned(Ty::union(others), false)));
         }
       }
       _ => (),

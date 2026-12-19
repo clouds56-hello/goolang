@@ -1,0 +1,139 @@
+# Writing macros
+
+Write `@name(...)` where you want an expression. Put `#[name]` or
+`#[name(...)]` above a function to wrap its body. In both cases the
+compiler expands a Goo template before checking the resulting program.
+The generated code runs on Wasm, CPython and native targets.
+
+## A first example
+
+Save this program as `steps.goo` and run `goo run steps.goo`.
+
+```rust
+macro trace($f: FunctionDecl, $label) {
+  println($label, $f.name);
+  $f.body
+}
+
+macro observe($input) {
+  let value = $input;
+  println("observed", value);
+  value
+}
+
+macro choose($ready, $yes, $no) {
+  if $ready { $yes } else { $no }
+}
+
+#[trace(label: "step")]
+fn score(x: i32) -> i32 {
+  @choose(x > 0, @observe(x + 1) * 2, 0)
+}
+
+fn main() {
+  println(score(4));
+  println(score(0));
+}
+```
+
+```text
+step score
+observed 5
+10
+step score
+0
+```
+
+`score(0)` still logs its entry. The false branch of `choose` skips
+`@observe(x + 1)` entirely. Ordinary functions evaluate their arguments
+before the call. A template gives you control over where evaluation
+happens.
+
+## Expression arguments
+
+`$input` stands for one parsed expression. Writing `$input: Expr` in
+the parameter list makes that explicit. An expression keeps its
+grouping, so `macro square($x) { $x * $x }` expands `@square(2 + 3)`
+to the equivalent of `(2 + 3) * (2 + 3)`.
+
+That version of `square` would call `next()` twice in `@square(next())`.
+To evaluate once, bind `let n = $x;` and use `n * n`. The binding is
+private to this expansion. If you pass `n + 1`, the `n` in your argument
+still refers to your own variable.
+
+You can write `@choose(ready, no: 0, yes: next())`. Give each parameter
+one argument. Positional arguments come first. Macro arguments have
+no defaults and cannot use `...`. A template with just a tail expression
+keeps that expression's literal context, including in constant initializers.
+
+## Declaration macros
+
+A leading `$f: FunctionDecl` parameter receives the annotated function.
+Use `$f.name` for its written name as a string, and `$f.body` once for
+its current body as a block. The remaining parameters are expressions.
+The same syntax works on a receiver method.
+
+```rust
+macro trace($item: FunctionDecl) {
+  println("call", $item.name);
+  $item.body
+}
+
+struct Batch { items: [i32] }
+
+impl Batch {
+  #[trace]
+  #[protocol(enter)]
+  fn open(self) -> [i32] { self.items }
+
+  #[trace]
+  #[protocol(exit)]
+  fn close(self) {}
+}
+
+fn main() {
+  let batch = Batch { items: [2, 3] };
+  with batch as items { println(items.sum()); }
+}
+```
+
+```text
+call open
+5
+call close
+```
+
+The method retains its receiver, type parameters, defaults, result
+type and visibility. A [protocol attribute](language.md#protocol-methods)
+assigns the method a compiler-defined role. The `trace` macro adds code
+to the method. These attributes work in either order.
+
+For two user-defined attributes, the top one wraps the lower one.
+Two traces that print before `$f.body` log their messages top to bottom.
+An explicit `return` or a failing `?` in `$f.body` exits the function.
+For cleanup on early exits, put `$f.body` inside a [`with` block](language.md#context-managers)
+and handle cleanup in `exit`.
+
+Declaration macros can wrap functions, including tests and kernels.
+The expanded code must follow the [kernel rules](kernels.md) if the
+function has `#[kernel]`. A trace that prints cannot run inside a kernel.
+
+## Imports and diagnostics
+
+Write `use logging::trace;` for a declaration in `logging.goo`, or
+use `#[logging::trace]` directly. Explicit calls also accept paths
+such as `@logging::observe(x)`. [Block imports](language.md#imports-inside-a-block),
+aliases and re-exports follow the usual scope rules. Write `pub macro`
+to make a macro available to other packages.
+
+A macro can use a private helper in its own module. The helper keeps
+its original meaning when the caller defines a local of the same name.
+Arguments retain the caller's imports and source positions. An unknown
+`$` variable is diagnosed in the template even when the macro is unused.
+Type errors are checked after expansion.
+
+The compiler limits a package to 4,096 macro applications, 32 active
+templates at once and 64 levels of expanded expressions. It also bounds
+the total syntax copied during expansion. Bind large repeated arguments
+once. See [RFC 0152](../rfcs/0152-compile-time-macros.md) for the complete
+rules and another executable example.

@@ -72,7 +72,7 @@ impl<'p> Builder<'p, '_> {
     let Some(target) = self.protocol_target(&value.ty, name, local)? else {
       return Ok(None);
     };
-    let span = expr.span;
+    let span = name.span;
     let (function, receiver) = match target {
       ProtocolTarget::Function(targets) => {
         let args = Arguments::new(Some(expr), &[], &[], Some(value.clone()));

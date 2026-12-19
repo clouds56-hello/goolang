@@ -1,0 +1,314 @@
+//! Walk templates and source in place. Substituted syntax has already
+//! been visited, so it keeps the lexical context of its own occurrence.
+
+use super::*;
+use std::ops::Bound;
+
+impl Expansion<'_, '_> {
+  fn ident(&self, name: &mut Ident) {
+    name.span.expansion = self.context;
+  }
+
+  fn label(&self, label: &mut Option<Ident>) {
+    if let Some(name) = label {
+      self.ident(name);
+    }
+  }
+
+  fn ty(&self, ty: &mut Type) {
+    if self.context == 0 {
+      return;
+    }
+    ty.span.expansion = self.context;
+    match &mut ty.value {
+      TypeKind::List(inner) => self.ty(inner),
+      TypeKind::Named(_, fields) | TypeKind::Tuple(fields) | TypeKind::Union(fields) => {
+        self.types(fields)
+      }
+      TypeKind::Function(inputs, output) => {
+        self.types(inputs);
+        self.ty(output);
+      }
+    }
+  }
+
+  fn types(&self, types: &mut [Type]) {
+    for ty in types {
+      self.ty(ty);
+    }
+  }
+
+  fn path(&self, path: &mut TypePath) {
+    self.ident(&mut path.name);
+    self.types(&mut path.args);
+  }
+
+  fn pattern(&self, pattern: &mut Pattern) {
+    use PatternKind as P;
+    if self.context == 0 {
+      return;
+    }
+    pattern.span.expansion = self.context;
+    match &mut pattern.value {
+      P::Bind(name, _) => self.ident(name),
+      P::At(name, _, inner) => {
+        self.ident(name);
+        self.pattern(inner);
+      }
+      P::Typed(inner, ty) => {
+        self.pattern(inner);
+        self.ty(ty);
+      }
+      P::Tuple(parts) | P::Or(parts) => {
+        for p in parts {
+          self.pattern(p);
+        }
+      }
+      P::Variant(path, _, fields) => {
+        self.path(path);
+        for p in fields {
+          self.pattern(p);
+        }
+      }
+      P::Struct { path, fields, .. } => {
+        self.path(path);
+        for (_, p) in fields {
+          self.pattern(p);
+        }
+      }
+      P::List(parts) | P::TupleRest(parts) => {
+        if let Some((name, _)) = parts.rest.as_mut().and_then(|rest| rest.binding.as_mut()) {
+          self.ident(name);
+        }
+        for p in parts.prefix.iter_mut().chain(&mut parts.suffix) {
+          self.pattern(p);
+        }
+      }
+      P::Range(_) | P::Int(_) | P::Literal(_) | P::Bool(_) | P::Str(_) => (),
+    }
+  }
+
+  fn conditions(&mut self, tests: &mut [Condition], depth: usize) -> Result<()> {
+    for test in tests {
+      match test {
+        Condition::Bool(expr) => self.expr(expr, depth)?,
+        Condition::Let(pattern, expr) => {
+          self.pattern(pattern);
+          self.expr(expr, depth)?;
+        }
+      }
+    }
+    Ok(())
+  }
+
+  fn iteration(&mut self, iter: &mut Iteration, depth: usize) -> Result<()> {
+    self.pattern(&mut iter.pattern);
+    self.expr(&mut iter.iter, depth)?;
+    if let Some((_, end)) = &mut iter.end {
+      self.expr(end, depth)?;
+    }
+    Ok(())
+  }
+
+  fn bounds(&mut self, bounds: &mut SliceBounds, depth: usize) -> Result<()> {
+    if let Some(start) = &mut bounds.start {
+      self.expr(start, depth)?;
+    }
+    if let Bound::Included(end) | Bound::Excluded(end) = &mut bounds.end {
+      self.expr(end, depth)?;
+    }
+    Ok(())
+  }
+
+  pub(super) fn block(&mut self, block: &mut Block, depth: usize) -> Result<()> {
+    use StmtKind as S;
+    block.span.expansion = self.context;
+    for stmt in &mut block.stmts {
+      stmt.span.expansion = self.context;
+      match &mut stmt.value {
+        S::Let { pattern, ty, init } => {
+          self.pattern(pattern);
+          if let Some(ty) = ty {
+            self.ty(ty);
+          }
+          self.expr(init, depth)?;
+        }
+        S::LetElse(pattern, init, otherwise) => {
+          self.pattern(pattern);
+          self.expr(init, depth)?;
+          self.block(otherwise, depth + 1)?;
+        }
+        S::Assign(name, _, rhs) => {
+          self.ident(name);
+          self.expr(rhs, depth)?;
+        }
+        S::AssignIndex(name, key, _, rhs) => {
+          self.ident(name);
+          self.expr(key, depth)?;
+          self.expr(rhs, depth)?;
+        }
+        S::AssignSlice(name, bounds, rhs) => {
+          self.ident(name);
+          self.bounds(bounds, depth)?;
+          self.expr(rhs, depth)?;
+        }
+        S::While(label, cond, body) => {
+          self.label(label);
+          self.conditions(cond, depth)?;
+          self.block(body, depth + 1)?;
+        }
+        S::For(label, iter, body) => {
+          self.label(label);
+          self.iteration(iter, depth)?;
+          self.block(body, depth + 1)?;
+        }
+        S::With(manager, name, body) => {
+          self.expr(manager, depth)?;
+          if let Some(name) = name {
+            self.ident(name);
+          }
+          self.block(body, depth + 1)?;
+        }
+        S::Continue(label) => self.label(label),
+        S::Break(label, value) => {
+          self.label(label);
+          if let Some(expr) = value {
+            self.expr(expr, depth)?;
+          }
+        }
+        S::Return(Some(expr)) | S::Eval(expr) => self.expr(expr, depth)?,
+        S::Return(None) => (),
+      }
+    }
+    if let Some(tail) = &mut block.tail {
+      self.expr(tail, depth)?;
+    }
+    Ok(())
+  }
+
+  pub(super) fn children(&mut self, expr: &mut ExprKind, depth: usize) -> Result<()> {
+    use ExprKind as E;
+    match expr {
+      E::Var(name) => self.ident(name),
+      E::Variant(path, _) => self.path(path),
+      E::Record(path, fields, base) => {
+        self.path(path);
+        for (_, expr) in fields {
+          self.expr(expr, depth)?;
+        }
+        if let Some(expr) = base {
+          self.expr(expr, depth)?;
+        }
+      }
+      E::Interpolate(parts) => {
+        for part in parts {
+          self.expr(&mut part.value, depth)?;
+        }
+      }
+      E::Specialize(base, types) => {
+        self.expr(base, depth)?;
+        self.types(types);
+      }
+      E::Tuple(items) | E::List(items) | E::Set(items) => {
+        for expr in items {
+          self.expr(expr, depth)?;
+        }
+      }
+      E::Comprehension(output, generators) => {
+        for generator in generators {
+          self.iteration(&mut generator.iteration, depth)?;
+          self.conditions(&mut generator.guards, depth)?;
+        }
+        match output.as_mut() {
+          Projection::List(value) | Projection::Set(value) => self.expr(value, depth)?,
+          Projection::Dict(key, value) => {
+            self.expr(key, depth)?;
+            self.expr(value, depth)?;
+          }
+        }
+      }
+      E::Dict(items) => {
+        for (key, value) in items {
+          self.expr(key, depth)?;
+          self.expr(value, depth)?;
+        }
+      }
+      E::Block(body) => self.block(body, depth)?,
+      E::Loop(head, body) => {
+        if let LoopHead::Label(label) = head {
+          self.ident(label);
+        }
+        self.block(body, depth)?;
+      }
+      E::If(test, yes, no) => {
+        self.conditions(test, depth)?;
+        self.block(yes, depth)?;
+        if let Some(other) = no {
+          self.expr(other, depth)?;
+        }
+      }
+      E::Match(subject, arms) => {
+        self.expr(subject, depth)?;
+        for arm in arms {
+          self.pattern(&mut arm.pattern);
+          self.conditions(&mut arm.guard, depth)?;
+          self.expr(&mut arm.body, depth)?;
+        }
+      }
+      E::Lambda(params, body) => {
+        for (pattern, ty) in params {
+          self.pattern(pattern);
+          if let Some(ty) = ty {
+            self.ty(ty);
+          }
+        }
+        match body.as_mut() {
+          LambdaBody::Expression(expr) => self.expr(expr, depth)?,
+          LambdaBody::Block { result, body } => {
+            self.ty(result);
+            self.block(body, depth)?;
+          }
+        }
+      }
+      E::Call(callee, args) => {
+        self.expr(callee, depth)?;
+        for arg in args {
+          self.expr(arg, depth)?;
+        }
+      }
+      E::NamedCall(call) => {
+        self.expr(&mut call.callee, depth)?;
+        for arg in &mut call.positional {
+          self.expr(arg, depth)?;
+        }
+        for (_, arg) in &mut call.named {
+          self.expr(arg, depth)?;
+        }
+      }
+      E::Spread(e) | E::Try(e) | E::Unary(_, e) => self.expr(e, depth)?,
+      E::Field(base, name) => {
+        self.expr(base, depth)?;
+        self.ident(name);
+      }
+      E::Index(a, b) | E::Binary(_, a, b) => {
+        self.expr(a, depth)?;
+        self.expr(b, depth)?;
+      }
+      E::Slice(base, bounds) => {
+        self.expr(base, depth)?;
+        self.bounds(bounds, depth)?;
+      }
+      E::Range(bounds) => {
+        self.expr(&mut bounds.start, depth)?;
+        self.expr(&mut bounds.end, depth)?;
+      }
+      E::Is(base, ty) => {
+        self.expr(base, depth)?;
+        self.ty(ty);
+      }
+      E::Literal(_) | E::Int(_) | E::Bool(_) | E::Str(_) => (),
+      E::Macro(_) | E::Capture(_) => unreachable!("expanded before visiting children"),
+    }
+    Ok(())
+  }
+}

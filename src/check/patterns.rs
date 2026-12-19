@@ -90,13 +90,13 @@ impl<'a> PendingBindings<'a> {
       .iter()
       .map(|local| {
         (
-          local.name.value.as_str(),
+          local.name.local_key(),
           LocalType::borrowed(&local.ty, local.mutable),
         )
       })
       .chain(self.selected.iter().map(|local| {
         (
-          local.name.value.as_str(),
+          local.name.local_key(),
           LocalType::borrowed(&local.value.ty, local.mutable),
         )
       }))
@@ -177,7 +177,7 @@ impl Builder<'_, '_> {
         .into_iter()
         .map(|local| {
           (
-            local.name.value.as_str(),
+            local.name.local_key(),
             LocalType::owned(local.ty.clone(), local.mutable),
           )
         })
@@ -578,7 +578,7 @@ impl Builder<'_, '_> {
           .into_iter()
           .map(|local| {
             (
-              local.name.value.as_str(),
+              local.name.local_key(),
               LocalType::borrowed(&local.ty, local.mutable),
             )
           })
