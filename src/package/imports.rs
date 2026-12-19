@@ -4,6 +4,8 @@
 
 mod hints;
 mod reexports;
+mod standard;
+pub(super) use standard::STANDARD;
 
 use super::*;
 use crate::{
@@ -76,6 +78,17 @@ struct File {
 }
 
 impl File {
+  fn new(unit: usize, path: String) -> Self {
+    Self {
+      unit,
+      path,
+      has_type_owner: false,
+      declarations: BTreeMap::new(),
+      imports: BTreeMap::new(),
+      blocks: BTreeMap::new(),
+    }
+  }
+
   fn imported(&self, name: &str, at: usize) -> Option<&Imported> {
     self
       .blocks
@@ -99,6 +112,7 @@ pub(crate) struct Scopes {
   files: Vec<File>,
   modules: Vec<BTreeMap<String, usize>>,
   dependencies: Vec<BTreeMap<String, usize>>,
+  standard: Option<usize>,
   builtins: BTreeSet<String>,
   pub(crate) namesakes: BTreeMap<String, Spellings>,
 }
@@ -171,18 +185,12 @@ impl Scopes {
           .units
           .get(unit)
           .is_some_and(|p| p.edges.contains_key(head));
-      scopes.files.push(File {
-        unit,
-        has_type_owner: false,
-        path: if collision {
-          format!("package::{path}")
-        } else {
-          path
-        },
-        declarations: BTreeMap::new(),
-        imports: BTreeMap::new(),
-        blocks: BTreeMap::new(),
-      });
+      let path = if collision {
+        format!("package::{path}")
+      } else {
+        path
+      };
+      scopes.files.push(File::new(unit, path));
     }
     Ok(scopes)
   }
@@ -459,8 +467,11 @@ impl Scopes {
 
   fn assign_keys(&mut self, graph: &Graph, owners: &[Owners]) {
     for (unit, names) in owners.iter().enumerate() {
-      let package = graph.units.get(unit);
-      let prefix = package.map_or("", |p| p.prefix.as_str());
+      let prefix = if self.standard == Some(unit) {
+        "@std::"
+      } else {
+        graph.units.get(unit).map_or("", |p| p.prefix.as_str())
+      };
       for (name, locations) in names {
         // Neither a private helper nor a public overload group changes
         // the host spelling of an ordinary public function or constant.
@@ -556,6 +567,13 @@ impl Scopes {
         // After a dependency key, every segment belongs to the path in
         // that package, including an actual directory named package.
         self.modules[target].get(path).copied()
+      } else if self.standard == Some(target) {
+        return Err(
+          path
+            .span
+            .error("a standard library import needs a module name")
+            .help("Include the file in the import, for example `use std::iter::chunks;`."),
+        );
       } else if let Some(locations) = owners[target].get(name) {
         let mut public = locations
           .iter()

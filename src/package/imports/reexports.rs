@@ -27,7 +27,12 @@ impl Scopes {
       }
     }
 
-    for unit in graph.dependency_order.iter().copied().chain([0]) {
+    for unit in self
+      .standard
+      .into_iter()
+      .chain(graph.dependency_order.iter().copied())
+      .chain([0])
+    {
       let pending = &mut by_unit[unit];
       if pending.is_empty() {
         continue;

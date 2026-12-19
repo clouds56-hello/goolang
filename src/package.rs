@@ -199,22 +199,29 @@ impl Package {
   }
 
   fn source(&self, file: usize) -> &Source {
-    self
-      .sources
-      .get(file)
-      .unwrap_or_else(|| &self.graph.sources[file - self.sources.len()].1)
+    if let Some(source) = self.sources.get(file) {
+      return source;
+    }
+    let index = file - self.sources.len();
+    if let Some((_, source)) = self.graph.sources.get(index) {
+      return source;
+    }
+    &imports::STANDARD[index - self.graph.sources.len()].1
   }
 
   pub fn parse(&self) -> Result<Module, Diagnostic> {
     let mut scopes = Scopes::discover(self)?;
     let scanned = scopes.type_owners(self)?;
     let mut module = self.parse_files(&scopes, scanned)?;
+    scopes.include_standard(&module);
+    scopes.parse_standard(&mut module)?;
     scopes.bind(&self.graph, &module)?;
     if module.imports.iter().any(|i| i.public) && scopes.confirm_type_owners() {
       // The imports and item headers are unchanged. Only the resolved
       // type versus file choice in expression and pattern paths can differ.
       drop(module);
       module = self.parse_files(&scopes, BTreeMap::new())?;
+      scopes.parse_standard(&mut module)?;
     }
     scopes.qualify(&mut module)?;
     module.scopes = scopes;
@@ -232,10 +239,7 @@ impl Package {
         Some(input) => input,
         None => parser::SourceTokens::new(&source.text, file)?,
       };
-      let parsed = parser::parse_file(input, scopes)?;
-      module.items.extend(parsed.items);
-      module.imports.extend(parsed.imports);
-      module.block_imports.extend(parsed.block_imports);
+      append_file(&mut module, input, scopes)?;
     }
     Ok(module)
   }
@@ -253,6 +257,18 @@ impl Package {
     }
     result
   }
+}
+
+fn append_file(
+  module: &mut Module,
+  input: parser::SourceTokens<'_>,
+  scopes: &Scopes,
+) -> Result<(), Diagnostic> {
+  let parsed = parser::parse_file(input, scopes)?;
+  module.items.extend(parsed.items);
+  module.imports.extend(parsed.imports);
+  module.block_imports.extend(parsed.block_imports);
+  Ok(())
 }
 
 #[cfg(test)]

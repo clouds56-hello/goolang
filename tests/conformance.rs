@@ -913,3 +913,49 @@ mod type_defaults;
 mod type_holes;
 #[path = "conformance/using_result.rs"]
 mod using_result;
+
+#[test]
+fn standard_library_guide() {
+  expect_guide(include_str!("../rfcs/0140-standard-library.md"));
+}
+
+#[test]
+fn standard_library_callbacks_run_once_and_windows_keep_order() {
+  expect(
+    r#"
+    use std::iter::{flat_map, chunks};
+    use mod std::iter as seq;
+    use std::stats::{mean, variance};
+
+    fn trace(n: i32) -> [i32] {
+      print(n);
+      if n == 2 { [] } else { [n, n + 10] }
+    }
+    fn main() {
+      let items = [1, 2, 3].flat_map(trace);
+      println(items);
+      println(items.chunks(3), seq::windows(items, 2));
+      println(items.chunks(2147483647), items.windows(2147483647));
+      println(mean([]), variance([3.0, 5.0]));
+      use std::iter::windows;
+    }
+    "#,
+    "123[1, 11, 3, 13]\n[[1, 11, 3], [13]] [[1, 11], [11, 3], [3, 13]]\n[[1, 11, 3, 13]] []\nOption::None Option::Some(1.0)\n",
+  );
+}
+
+#[test]
+fn standard_library_rejects_non_positive_widths() {
+  for (function, size) in [("chunks", 0), ("windows", -1)] {
+    for output in run(&format!(
+      "use std::iter::{function}; fn main() {{ let xs: [i32] = []; xs.{function}({size}); }}"
+    )) {
+      assert!(!output.status.success());
+    }
+  }
+}
+
+#[test]
+fn standard_library_documentation() {
+  expect_guide(include_str!("../docs/standard_library.md"));
+}

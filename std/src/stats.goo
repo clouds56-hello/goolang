@@ -1,0 +1,34 @@
+// Arithmetic mean. There is no average for an empty sample.
+pub fn mean(values: [float]) -> Option<float> {
+  if values.len() == 0 { return Option::None; }
+  Option::Some(values.sum() / values.len())
+}
+
+// Population variance. Accumulate deviations from the running mean
+// to avoid subtracting two large, nearly equal sums of squares.
+pub fn variance(values: [float]) -> Option<float> {
+  if values.len() == 0 { return Option::None; }
+  let mut center = 0.0;
+  let mut total = 0.0;
+  for (i, value) in values.enumerate() {
+    let delta = value - center;
+    center += delta / (i + 1);
+    total += delta * (value - center);
+  }
+  Option::Some(total / values.len())
+}
+
+#[test]
+fn empty_and_singleton() {
+  assert(mean([]) == Option::None);
+  assert(variance([]) == Option::None);
+  assert(mean([7.5]) == Option::Some(7.5));
+  assert(variance([7.5]) == Option::Some(0.0));
+}
+
+#[test]
+fn population_variance_survives_a_large_offset() {
+  let values = [1000000001.0, 1000000003.0];
+  assert(mean(values) == Option::Some(1000000002.0));
+  assert(variance(values) == Option::Some(1.0));
+}

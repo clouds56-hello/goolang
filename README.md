@@ -170,6 +170,7 @@ Each package has a `Goo.toml` and a `src/` directory. Each source file defines a
 
 This is a working prototype. The compiler checks every module of a package together. Declare a local directory under `[dependencies]` in `Goo.toml`, then import public names with `use billing::{Amount, subtotal};`. The compiler links reachable code into each artifact. See [local dependencies](docs/language.md#local-dependencies) for the manifest and visibility rules. Registry downloads and version resolution remain future work. Values are garbage collected on both targets. You can keep using a value after passing it to a function or capturing it in a closure. See [RFC 0008](rfcs/0008-managed-values.md) for the sharing rules.
 
+- The [standard library](docs/standard_library.md) supplies Goo modules for preparing sequences and computing statistics.
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.
 - The [target guide](docs/targets.md) describes the two artifact formats, host interfaces and runtime limits.

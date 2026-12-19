@@ -1,0 +1,36 @@
+// Transform each item once and collect its output before advancing.
+pub fn flat_map<T, U>(items: [T], transform: (T) => [U]) -> [U] {
+  [value for item in items for value in transform(item)]
+}
+
+// Keep the final partial group. Bound the width before adding it to
+// the offset, since a valid size can be as large as the largest i32.
+pub fn chunks<T>(items: [T], size: i32) -> [[T]] {
+  assert(size > 0);
+  let n = items.len();
+  [items[i..i + min(size, n - i)] for i in range(0, n, size)]
+}
+
+// Each window contains exactly size adjacent items.
+pub fn windows<T>(items: [T], size: i32) -> [[T]] {
+  assert(size > 0);
+  [items[i..i + size] for i in range(items.len() - size + 1)]
+}
+
+#[test]
+fn retain_input_order() {
+  let words = ["a", "", "b"];
+  assert(words.flat_map(s => [s for _ in range(s.len())]) == ["a", "b"]);
+  assert(words.chunks(2) == [["a", ""], ["b"]]);
+  assert(words.chunks(2147483647) == [words]);
+  assert(words.windows(2) == [["a", ""], ["", "b"]]);
+  assert(words.windows(4) == []);
+}
+
+#[test]
+fn empty_input_has_no_groups() {
+  let empty: [i32] = [];
+  assert(empty.chunks(2) == []);
+  assert(empty.windows(1) == []);
+  assert(empty.flat_map(n => [n]) == []);
+}

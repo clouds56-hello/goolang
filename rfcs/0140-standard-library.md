@@ -1,6 +1,6 @@
 # RFC 0140 · A portable standard library written in Goo
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-19
 **Related work** [File modules](0082-file-modules.md), [Uniform calls](0083-uniform-calls.md), [Two targets](0003-targets.md)
 
@@ -56,3 +56,5 @@ An iterator that evaluates lazily and a contiguous numeric array each need their
 ## Decision and evidence
 
 The local design discussion favored idiomatic Goo APIs with explicit access to Python packages. This proposal tests that boundary on data preparation and statistics.
+
+The [library](../std/src), [import tests](../tests/packages/standard.rs) and [cross-target tests](../tests/conformance.rs) exercise these rules. The [training pairs example](../examples/token_batches.goo) uses all three sequence operations without adding any compiler intrinsics.

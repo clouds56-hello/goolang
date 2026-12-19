@@ -1324,3 +1324,6 @@ fn import_hints_follow_the_nearest_alias_and_keep_import_paths_rooted() {
     assert!(diagnostic.contains(hint), "{code}\n{diagnostic}");
   }
 }
+
+#[path = "packages/standard.rs"]
+mod standard;

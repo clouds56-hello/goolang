@@ -1,0 +1,22 @@
+// Each training example pairs two adjacent sequences of bytes. The
+// final group can be shorter than the requested batch size.
+use std::iter::{chunks, flat_map, windows};
+
+fn training_pairs(lines: [str], context: i32) -> [([i32], [i32])] {
+  assert(context > 0 && context < 2147483647);
+  let tokens = lines.flat_map(line => [b for b in line.encode()]);
+  [(row[..context], row[1..]) for row in tokens.windows(context + 1)]
+}
+
+fn main() {
+  for batch in training_pairs(["goo", "lang"], 3).chunks(3) {
+    println(batch);
+  }
+}
+
+#[test]
+fn next_byte_can_cross_a_line_boundary() {
+  let pairs = training_pairs(["a", "", "bc"], 2);
+  assert(pairs == [([97, 98], [98, 99])]);
+  assert(training_pairs(["ab"], 2) == []);
+}
