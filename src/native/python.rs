@@ -72,6 +72,23 @@ pub(super) struct Conversions {
 }
 
 impl Conversions {
+  pub fn callback(&mut self, out: &mut String, id: usize, f: &Function) {
+    let result = self.converter(&f.result);
+    writeln!(
+      out,
+      "static PyObject *adapter_body_{id}(PyObject *state, PyObject *args) {{
+  W *slots = callback_inputs(state, args, {});
+  return {result}(f{id}(slots[0], slots + 1));
+}}
+static PyObject *adapter_call_{id}(PyObject *state, PyObject *args) {{
+  return guard_call(PyTuple_GET_ITEM(state, 0), state, args, adapter_body_{id});
+}}
+static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARARGS, NULL }};",
+      f.params.len()
+    )
+    .unwrap();
+  }
+
   /// Children precede their parent. Goo nominal types cannot appear in
   /// arguments, so these fully specialized definitions are acyclic.
   pub(super) fn converter(&mut self, ty: &Ty) -> String {
@@ -160,6 +177,9 @@ impl Conversions {
   pub fn expression(&mut self, op: &PythonOp) -> String {
     match op {
       PythonOp::Imported(path) => format!("py_imported({})", escape(path.as_bytes())),
+      PythonOp::Callback { adapter, closure } => {
+        format!("py_callback(&adapter_{adapter}, r[{closure}])")
+      }
       PythonOp::Attribute(base, name) => format!(
         "py_hold(PyObject_GetAttrString(py_get(r[{base}]), {}))",
         escape(name.as_bytes())

@@ -1,0 +1,84 @@
+use python::{PyObject as Object, builtins as py};
+use python::sys;
+use python::operator;
+
+type Callable = Object;
+
+fn add(x: i32, y: i32 = 1) -> i32 { x + y }
+pub fn addition() -> Object { Object::callback(add) }
+
+struct Weight {
+  values: [int],
+  bias: int,
+}
+
+impl Weight {
+  fn score(self, index: i32) -> int { self.values[index] + self.bias }
+}
+
+pub fn score(bias: int) -> Object {
+  let weights = Weight { values: [7n, 12n, 18n], bias };
+  Callable::callback(weights.score)
+}
+
+pub fn hold(x: Object) -> Object {
+  let row = [x, x];
+  let get = (i: i32) => row[i];
+  let build: (() => Object) => Object = Object::callback;
+  build(() => get(1))
+}
+
+pub fn stream(start: i32) -> Object {
+  let mut offset = start;
+  let later = Object::callback((x: i32) => x + offset);
+  offset += 20;
+  py::map(later, [1, 2, 3])
+}
+
+pub fn apply(f: Object) -> Object {
+  Object::callback((value: Object) => f(value))
+}
+
+fn invoke(f: Object, x: Object) -> Result<Object, Object> = operator::call;
+
+pub fn capture_failure(f: Object) -> Object {
+  Object::callback((value: Object) => match invoke(f, value) {
+    Result::Ok(result) => result,
+    Result::Err(error) => error,
+  })
+}
+
+pub fn repeated(x: Object) -> Object {
+  let items = [x] * 65536;
+  Object::callback((index: i32) => items[index])
+}
+
+pub fn surround(manager: Object, f: Object) -> Object {
+  Object::callback((value: Object) -> Object {
+    with manager { return f(value); }
+    value
+  })
+}
+
+pub fn make_pair(a: i32) -> Object {
+  Object::callback((b: i32) => Object::callback((c: i32) => a + b + c))
+}
+
+pub fn observed(f: Object) -> Object {
+  Object::callback((x: Object) => { f(x); })
+}
+
+pub fn active() -> Object { Object::callback(() => sys::exception()) }
+pub fn strict_bool() -> Object { Object::callback((x: bool) => x) }
+pub fn strict_none() -> Object { Object::callback((x: None) => x) }
+pub fn strict_integer() -> Object { Object::callback((x: int) => x) }
+pub fn strict_float() -> Object { Object::callback((x: float) => x) }
+pub fn strict_complex() -> Object { Object::callback((x: complex) => x) }
+pub fn strict_text() -> Object { Object::callback((x: str) => x) }
+pub fn strict_bytes() -> Object { Object::callback((x: bytes) => x) }
+pub fn strict_array() -> Object { Object::callback((x: bytearray) => x) }
+pub fn snapshot(x: bytearray) -> Object { Object::callback(() => x) }
+
+pub fn many(x: Object) -> [Object] {
+  [Object::callback(() => py::tuple([x, py::int(i)])) for i in range(300)]
+}

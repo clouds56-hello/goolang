@@ -27,6 +27,7 @@ pub(super) struct Code {
   pub line: u32,
   pub module: bool,
   pub arguments: u32,
+  pub positional_only: u32,
   pub locals: u32,
   pub stack: u32,
   pub bytecode: Vec<u8>,
@@ -81,7 +82,7 @@ impl Writer {
   fn code(&mut self, code: &Code) -> Result<()> {
     self.0.push(b'c');
     self.number(code.arguments);
-    self.number(0); // Positional-only arguments.
+    self.number(code.positional_only);
     self.number(0); // Keyword-only arguments.
     self.number(code.stack);
     self.number(if code.module { 0 } else { 3 }); // CO_OPTIMIZED | CO_NEWLOCALS

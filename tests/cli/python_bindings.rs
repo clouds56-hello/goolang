@@ -341,3 +341,118 @@ fn inspect_json_lines_continues_after_bad_records() {
     );
   }
 }
+
+#[test]
+fn callbacks_outlive_the_creating_call_and_are_collected() {
+  check_library(
+    "callbacks",
+    include_str!("../fixtures/python_callbacks.goo"),
+    include_str!("../fixtures/python_callbacks.py"),
+  );
+}
+
+#[test]
+fn python_callback_guide_imports_and_lazy_calls() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let guide = include_str!("../../rfcs/0167-python-callbacks.md");
+  let section = |fence| {
+    guide
+      .split_once(fence)
+      .unwrap()
+      .1
+      .split_once("```")
+      .unwrap()
+      .0
+  };
+  write(root, "key.goo", section("```rust\n"));
+  run_hosts(root, "key.goo", section("```text\n"));
+  fails(root, &["check", "key.goo", "-t", "wasm"], "Python import");
+  write(
+    root,
+    "lazy.goo",
+    r#"
+    use python::builtins as py;
+    use python::PyObject as Object;
+    use python::contextlib::suppress;
+    struct PyObject {}
+    impl PyObject { fn callback(n: i32) -> i32 { n + 50 } }
+    multi fn repeat(x: str) -> str { x + x }
+    multi fn repeat(x: i32) -> i32 { x + x }
+    fn stream(bias: i32) -> Object {
+      let convert: (i32) => i32 = repeat;
+      let key = Local::callback((n: i32) => convert(n) + bias);
+      use python::{PyObject as Local, math};
+      py::map(key, [1, 2, 3])
+    }
+    fn main() {
+      println(PyObject::callback(2));
+      let values = stream(10);
+      println(str(py::list(values)));
+      let f = Object::callback((x: i32) => x + 2);
+      with suppress(py::TypeError) { f(true); }
+      println(int(f(5)));
+      let g = Object::callback((x: Object) => x());
+      with suppress(py::ValueError) {
+        let fail = Object::callback(() => py::int("bad"));
+        g(fail);
+      }
+      println(int(f(6)));
+    }
+  "#,
+  );
+  run_hosts(root, "lazy.goo", "52\n[12, 14, 16]\n7\n8\n");
+}
+
+#[test]
+fn python_callbacks_require_concrete_supported_functions() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  for (expression, message) in [
+    ("PyObject::callback(3)", "requires a Goo function"),
+    ("PyObject::callback()", "expected 1 argument"),
+    ("PyObject::callback(3, 4)", "expected 1 argument"),
+    (
+      "PyObject::callback((xs: [i32]) => xs.len())",
+      "unsupported Python callback parameter 1",
+    ),
+    (
+      "PyObject::callback((_: PyObject, _: memoryview) => 1)",
+      "unsupported Python callback parameter 2",
+    ),
+    (
+      "PyObject::callback(() => [7])",
+      "unsupported Python callback result",
+    ),
+    (
+      "PyObject::callback((x: i32) => () => x)",
+      "unsupported Python callback result",
+    ),
+    (
+      "PyObject::callback::<int>((n: int) => n)",
+      "does not take type arguments",
+    ),
+    (
+      "PyObject::callback(key: 3)",
+      "named arguments require a declared function",
+    ),
+    ("py::sorted([2, 1], key: (x: i32) => x)", "cannot pass"),
+  ] {
+    write(
+      root,
+      "reject.goo",
+      &format!("use python::{{PyObject, builtins as py}}; fn main() {{ {expression}; }}"),
+    );
+    fails(root, &["check", "reject.goo"], message);
+  }
+  write(
+    root,
+    "reject.goo",
+    "fn f<T>(x: T) { PyObject::callback((_: T) => 1); } use python::PyObject;",
+  );
+  fails(
+    root,
+    &["check", "reject.goo"],
+    "unsupported Python callback parameter 1",
+  );
+}

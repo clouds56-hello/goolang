@@ -35,6 +35,42 @@ impl Program {
         .any(|inst| matches!(inst, Inst::Set(_, Op::Host(kind, _)) if *kind == input))
     })
   }
+
+  /// Collect linked adapter IDs, including those created inside nested
+  /// branches. A dead callback requests no Python helpers.
+  pub(crate) fn python_callbacks(&self) -> std::collections::BTreeSet<usize> {
+    use std::collections::BTreeSet;
+    fn collect(code: &[Inst], ids: &mut BTreeSet<usize>) {
+      for inst in code {
+        match inst {
+          Inst::Set(_, Op::Python(op)) => {
+            if let PythonOp::Callback { adapter, .. } = **op {
+              ids.insert(adapter);
+            }
+          }
+          Inst::If(_, a, b)
+          | Inst::Finally(a, b)
+          | Inst::TryPython {
+            body: a,
+            handler: b,
+            ..
+          } => {
+            collect(a, ids);
+            collect(b, ids);
+          }
+          Inst::Loop(body) | Inst::With(_, _, body) => collect(body, ids),
+          _ => {}
+        }
+      }
+    }
+    let mut ids = BTreeSet::new();
+    if self.python_imports.is_some() {
+      for f in &self.functions {
+        collect(&f.body, &mut ids);
+      }
+    }
+    ids
+  }
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -56,6 +92,11 @@ pub enum PythonOp {
     keywords: Vec<String>,
   },
   Convert(goo_runtime::Kind, Reg),
+  /// Bind an existing Goo closure to a checked Python entry point.
+  Callback {
+    adapter: usize,
+    closure: Reg,
+  },
   /// Require an exact built-in result before importing a typed value.
   Checked {
     value: Reg,

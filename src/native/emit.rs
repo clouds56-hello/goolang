@@ -392,12 +392,16 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
     })
   }
   let hosted = program.python_imports.is_some() || matches!(mode, Mode::Extension(..));
+  let callbacks = program.python_callbacks();
   let contexts = hosted && program.functions.iter().any(|f| has_contexts(&f.body));
   // CPython's assertion macros embed __FILE__. Give the generated
   // translation unit a stable name independent of its temporary path.
   let mut out = String::from("#line 1 \"module.c\"\n");
   if contexts {
     out.push_str("#define GOO_CONTEXTS 1\n");
+  }
+  if !callbacks.is_empty() {
+    out.push_str("#define GOO_CALLBACKS 1\n");
   }
   let files = program.uses_host(Host::ReadFile) || program.uses_host(Host::WriteFile);
   if files {
@@ -433,6 +437,12 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   if contexts {
     out.push_str(include_str!("contexts.c"));
   }
+  if !callbacks.is_empty() || matches!(mode, Mode::Extension(..)) {
+    out.push_str(include_str!("guard.c"));
+  }
+  if !callbacks.is_empty() {
+    out.push_str(include_str!("callbacks.c"));
+  }
   if let Mode::Extension(_, ptx) = mode {
     out.push_str(include_str!("extension.c"));
     if let Some(ptx) = ptx {
@@ -464,6 +474,9 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
     writeln!(out, "    case {id}: require(count == {}, \"invalid closure arity\"); return f{id}(closure, args);", f.params.len()).unwrap();
   }
   out.push_str("    default: trap(\"invalid closure\");\n  }\n}\n");
+  for id in callbacks {
+    conversions.callback(&mut out, id, &program.functions[id]);
+  }
   for (id, f) in program.functions.iter().enumerate() {
     function(&mut out, id, f, &mut conversions, hosted);
     if program.entry.is_none() && f.public && matches!(mode, Mode::Normal) {

@@ -13,6 +13,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         Op::Python(op) => match &mut **op {
           PythonOp::Imported(_) => (),
           PythonOp::Attribute(r, _)
+          | PythonOp::Callback { closure: r, .. }
           | PythonOp::Convert(_, r)
           | PythonOp::Checked { value: r, .. }
           | PythonOp::Repr(r) => visit(r),

@@ -14,7 +14,7 @@ static void py_release(void) {
   while ((value = gc_take_released())) Py_DECREF((PyObject *)value);
 }
 
-#if defined(GOO_EXTENSION) || defined(GOO_CONTEXTS)
+#if defined(GOO_EXTENSION) || defined(GOO_CONTEXTS) || defined(GOO_CALLBACKS)
 typedef struct Temporaries {
   struct Temporaries *outer;
   PyObject **temporary;
@@ -92,6 +92,9 @@ static int py_done(void) {
 _Noreturn static void py_error(void) {
 #ifdef GOO_CONTEXTS
   if (active_context) py_raise_context();
+#endif
+#ifdef GOO_CALLBACKS
+  if (scope) py_escape();
 #endif
   if (PyErr_Occurred()) PyErr_Print();
   py_done();

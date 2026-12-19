@@ -102,6 +102,7 @@ fn emit_module(
     module.import_python("os.environ");
   }
   module.link_files(program)?;
+  let callbacks = program.python_callbacks();
   if let Some(imports) = &program.python_imports {
     module.load_name("repr");
     module.store_name("$repr");
@@ -117,6 +118,9 @@ fn emit_module(
     }
     for path in imports {
       module.import_python(path);
+    }
+    if !callbacks.is_empty() && !imports.contains("functools.partial") {
+      module.import_python("functools.partial");
     }
   }
   module.define("$write", emit::write_function(version)?);
@@ -134,6 +138,9 @@ fn emit_module(
       function.locals,
       false,
     );
+    if callbacks.contains(&id) {
+      f.code.positional_only = f.code.arguments;
+    }
     f.block(&function.body, &mut Default::default());
     // A public Goo declaration can shadow min or max in the module.
     for path in ["builtins.min", "builtins.max"] {
@@ -266,6 +273,7 @@ impl Builder {
         line: 1,
         module,
         arguments,
+        positional_only: 0,
         locals,
         stack: 0,
         bytecode: vec![],

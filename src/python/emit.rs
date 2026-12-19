@@ -208,6 +208,13 @@ impl Builder {
   fn python_op(&mut self, op: &PythonOp) {
     match op {
       PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
+      PythonOp::Callback { adapter, closure } => {
+        // Keep the closure tuple alive after its creator has returned.
+        self.global("$python.functools.partial", true);
+        self.global(&format!("$f{adapter}"), false);
+        self.load(*closure);
+        self.asm.op(Call, 2);
+      }
       PythonOp::Attribute(base, name) => {
         self.load(*base);
         self.attr(name);

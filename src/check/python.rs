@@ -21,6 +21,81 @@ fn argument(ty: &Ty, span: Span) -> Result<()> {
 }
 
 impl Builder<'_, '_> {
+  pub(super) fn python_callback(&mut self, expr: &Expr) -> Result<Value> {
+    let value = self.expr(expr, None)?;
+    if value.ty == Ty::Never {
+      return Ok(value);
+    }
+    let Ty::Function(params, result) = &value.ty else {
+      return Err(expr.span.error(format!(
+        "Python callback requires a Goo function, found {}",
+        value.ty
+      )));
+    };
+    let supported = |ty: &Ty| ty.scalar().is_some() || matches!(ty, Ty::PyObject | Ty::ByteArray);
+    if **result != Ty::Unit && !supported(result) {
+      return Err(
+        expr
+          .span
+          .error(format!("unsupported Python callback result `{result}`")),
+      );
+    }
+    // The adapter receives Python objects in the positional slots. Slot
+    // zero is the original closure, including its bound receiver if any.
+    let mut body = Builder::new(self.env, self.generated, &[], None);
+    body.next += params.len() as Reg;
+    let mut args = Vec::with_capacity(params.len());
+    for (i, ty) in params.iter().enumerate() {
+      let position = i + 1;
+      if !supported(ty) {
+        return Err(expr.span.error(format!(
+          "unsupported Python callback parameter {position} of type `{ty}`"
+        )));
+      }
+      let input = position as Reg;
+      args.push(if *ty == Ty::PyObject {
+        input
+      } else {
+        body.op(Op::Python(Box::new(PythonOp::Checked {
+          value: input,
+          ty: ty.clone(),
+          message: format!(
+            "Python callback argument {position} must be {}",
+            match ty {
+              Ty::I32 => "an exact Python int for Goo i32".to_owned(),
+              Ty::NoneType => "None".to_owned(),
+              _ => format!("an exact Python {ty}"),
+            }
+          ),
+        })))
+      });
+    }
+    let output = body.op(Op::Invoke(0, args));
+    let output = if **result == Ty::ByteArray {
+      let extra = body.op(Op::Int(0));
+      body.op(Op::ArrayWithPrefix(output, extra))
+    } else {
+      output
+    };
+    body.emit(Inst::Return(output));
+    let adapter = Function {
+      name: "$python_callback".into(),
+      span: expr.span,
+      public: false,
+      kernel: false,
+      kernel_options: Default::default(),
+      params: vec![Ty::PyObject; params.len()],
+      result: (**result).clone(),
+      locals: body.next,
+      body: body.code,
+    };
+    let id = self.generated.prelude_adapter(value.ty, adapter);
+    Ok(self.python_value(PythonOp::Callback {
+      adapter: self.env.functions.len() + id,
+      closure: value.reg,
+    }))
+  }
+
   pub(super) fn python_import(&mut self, name: &Ident) -> Option<Value> {
     let (path, member) = self.env.scopes.python_name(name)?;
     let value = self.python_value(PythonOp::Imported(path.to_owned()));

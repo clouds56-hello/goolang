@@ -57,6 +57,13 @@ pub fn loss_for(model: PyObject, inputs: PyObject, targets: PyObject) -> PyObjec
   functional::cross_entropy(logits(model, inputs).transpose(1, 2), targets)
 }
 
+// PyTorch retains the Goo closure through backward passes. The caller
+// can remove the hook with the handle returned by register_hook.
+pub fn scale_gradient(parameter: PyObject, factor: float) -> PyObject {
+  let scale = PyObject::callback((gradient: PyObject) => gradient.mul(factor));
+  parameter.register_hook(scale)
+}
+
 fn probe_loss(model: PyObject, inputs: PyObject, targets: PyObject) -> float {
   let mut value = 0.0;
   with torch::no_grad() {

@@ -1,6 +1,6 @@
 # RFC 0167 · Goo callbacks for Python
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python imports](0141-python-imports.md), [extensions](0144-python-extensions.md), [typed bindings](0165-typed-python-bindings.md), [recoverable calls](0166-python-results.md)
 
@@ -105,7 +105,8 @@ Existing calls and import resolution are unchanged. An adapter is an
 ordinary Python object. Its concrete Python class, introspection data
 and support for pickling are unspecified. Sharing between independent
 interpreters and passing Goo records as callback parameters are outside
-this design.
+this design. Rust users matching the compiler IR must handle the new
+`PythonOp::Callback { adapter, closure }` variant.
 
 ## Verification
 
@@ -125,4 +126,26 @@ multiprocessing are potential extensions.
 
 ## Decision and evidence
 
-Proposed to support Python APIs that accept or retain Goo behavior.
+Adopted the explicit adapter so that Python APIs can retain a closure
+without changing the types of existing arguments. The
+[checker](../src/check/python.rs) produces a checked entry point once
+per signature. Bytecode binds it with `functools.partial`. A
+[native callback](../src/native/callbacks.c) keeps the captured Python
+objects visible to the collector. The [runtime](../runtime/src/heap/native/callbacks.rs)
+checks the snapshot size before copying, preserves sharing and cycles
+and skips the contents of atomic blocks.
+
+The [guide and rejection tests](../tests/cli/python_bindings.rs) and
+[extension fixture](../tests/fixtures/python_callbacks.py) passed
+on CPython 3.12 through 3.14. They exercise captured methods, a lazy
+iterator, recursive entry, 500 calls on worker threads, 250 collected
+cycles, finalizers and calls after exceptions. Native extension and
+executable runs passed address and undefined behavior sanitizers.
+The [PyTorch test](../tests/byte_lm.py) checked a retained gradient
+hook after collection, its effect on one parameter and its removal
+on CPU in FP32 and BF16.
+
+Debug and release builds each passed 4,507 checks. The 436 earlier
+Wasm and Python example artifacts retained identical bytes. Relinking
+the runtime changed native files. All 101 application outputs, eight
+library export lists and 200 tests in 103 native suites matched.

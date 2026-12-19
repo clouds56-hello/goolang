@@ -67,6 +67,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
 | `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
 | `optimizer.step(closure: callback)` | Pass a Python callable with a keyword label |
+| `PyObject::callback(score)` | Let Python call the typed Goo function `score` |
 
 - The usual file and block scope rules apply. A local module tree or direct
   dependency named `python` keeps its meaning. Expose a Goo wrapper to
@@ -91,7 +92,8 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
   The native executable passes Goo containers as snapshots. On both
   targets, a `PyObject` retains identity. Use `py::list([1, 2])` with
   `use python::builtins as py;` to share a mutable Python list.
-  Goo closures and records require an explicit adapter.
+  Wrap a Goo function with [`PyObject::callback`](#pass-a-goo-callback-to-python).
+  Convert record fields explicitly to a tuple or a dictionary.
 - A Python exception reaches the calling Python frame unchanged. Missing
   packages fail at load time. A misspelled attribute or incorrect argument
   list can fail at runtime. Give Goo callers [typed bindings](#declare-a-typed-python-function)
@@ -206,6 +208,55 @@ The boundary catches what Python's `except Exception` catches.
 still propagate. An outer `with` sees an ordinary return for `Err`. To let
 the manager handle an exception instead, use a direct binding. See
 [RFC 0166](../rfcs/0166-python-results.md) for a runnable `?` example.
+
+## Pass a Goo callback to Python
+
+Use `PyObject::callback` when a Python library takes a function. In
+this program `nearest` returns a sorting key that remembers `goal`.
+Python can keep the key and call it again after the sort.
+
+```rust
+use python::PyObject;
+use python::builtins as py;
+
+fn nearest(goal: i32) -> PyObject {
+  PyObject::callback((n: i32) => abs(n - goal))
+}
+
+fn main() {
+  let key = nearest(4);
+  let order = py::sorted([5, 3, 9, 2], key: key);
+  println(str(order));
+  println(int(key(11)));
+}
+```
+
+```text
+[5, 3, 2, 9]
+7
+```
+
+The adapter accepts a typed lambda, a named function or a bound method.
+Choose an overload first with a type such as `let f: (i32) => i32 = score;`.
+Passing a Goo function directly as `key: f` is an error. Write
+`key: PyObject::callback(f)` instead.
+
+Python must supply every argument positionally, including parameters
+with defaults. Use `PyObject` to accept any Python value and keep its
+identity. For `None`, `bool`, `i32`, `int`, `float`, `complex`, `str`,
+`bytes` and `bytearray` the [typed result checks](#declare-a-typed-python-function)
+apply to each argument. The result can use the same types or `()`, which
+returns Python `None`. A `bytearray` crosses each way as a snapshot.
+An escaping Python exception reaches the caller. The callback remains
+usable after a failed call.
+
+Both Python hosts support calls from other threads in the same
+interpreter. A callback keeps its imports and captured values alive.
+Native code restores a copy of the captured Goo data for each call.
+Keep large tensors as `PyObject` references. The
+[training example](../workloads/byte_lm/README.md#scale-a-parameter-gradient)
+uses one call per parameter gradient. For work per tensor element see
+[numerical kernels](kernels.md).
 
 ## Python names that are Goo keywords
 

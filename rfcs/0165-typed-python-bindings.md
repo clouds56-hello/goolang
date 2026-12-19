@@ -124,8 +124,8 @@ programs and compare generated artifacts on all targets.
 ## Open questions
 
 [RFC 0166](0166-python-results.md) addresses catching Python exceptions
-as Goo results. Adapters for callbacks, typed collections and tensor
-descriptors are separate decisions.
+as Goo results. [RFC 0167](0167-python-callbacks.md) covers callbacks.
+Typed collections and tensor descriptors are separate decisions.
 
 ## Decision and evidence
 

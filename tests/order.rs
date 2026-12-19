@@ -39,8 +39,9 @@ fn typed_python_bindings_keep_their_lexical_target_in_any_order() {
           "use ops::{power, root, try_root};",
           "use python::builtins as lib;",
           "fn count(xs: [float]) -> i32 = lib::len;",
-          "fn main() { println(count([power(4.0)].map(root)), try_root(-1.0).is_err()); }",
-          "#[test] fn test_root() { assert(root(power(7.0)) == 7.0 && try_root(0.0).is_ok()); }",
+          "use python::PyObject as Obj;",
+          "fn main() { println(count([power(4.0)].map(root)), try_root(-1.0).is_err(), Obj::callback(root)(9.0)); }",
+          "#[test] fn test_root() { assert(float(Obj::callback(root)(power(7.0))) == 7.0 && try_root(0.0).is_ok()); }",
         ],
       ),
       (

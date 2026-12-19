@@ -25,6 +25,7 @@ impl PreludeTarget<'_> {
     let owner = match self {
       Self::Function(_) => return format!("$prelude_{}_", name.value),
       Self::Member(_, builtin) => match builtin {
+        PythonCallback => "PyObject",
         FloatFromHex => "float",
         BytesFromHex | ByteMap => "bytes",
         ArrayFromHex => "bytearray",
@@ -68,6 +69,10 @@ impl<'p> Builder<'p, '_> {
   ) -> Result<Value> {
     use BuiltinMember::*;
     match builtin {
+      PythonCallback => {
+        arity(span, args.len(), 1)?;
+        self.python_callback(&args[0])
+      }
       DictFromKeys(template) => self.dict_from_keys(path, template, args, hint, span),
       IntFromBytes => self.read_integer(args, span),
       TextMap | ByteMap => self.make_translation(builtin, args, span),

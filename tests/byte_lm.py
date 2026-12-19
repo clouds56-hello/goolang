@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stdout
 import copy
+import gc
 import importlib.util
 from io import StringIO
 import os
@@ -72,6 +73,31 @@ def check_autocast_exit(api, model, optimizer, x, y):
   assert all(parameter.grad is None for parameter in model.parameters())
 
 
+def check_gradient_hook(api, model, x, y, bf16):
+  # Register the hook in Goo, then run autograd after the factory returns.
+  # The second parameter is a control for accidental global scaling.
+  head = model["head"]
+
+  def gradients():
+    with torch.autocast(x.device.type, dtype=torch.bfloat16, enabled=bf16):
+      loss = api.loss_for(model, x, y)
+    return torch.autograd.grad(loss, (head.weight, head.bias))
+
+  expected, bias = gradients()
+  assert torch.count_nonzero(expected) > 0
+  handle = api.scale_gradient(head.weight, 0.25)
+  try:
+    gc.collect()
+    for _ in range(2):
+      scaled, unchanged = gradients()
+      torch.testing.assert_close(scaled, expected * 0.25)
+      torch.testing.assert_close(unchanged, bias)
+  finally:
+    handle.remove()
+  torch.testing.assert_close(gradients(), (expected, bias))
+  print(x.device, "retained Goo gradient hook scaled one parameter and removal restored it")
+
+
 def check_steps(api, device, kernels=None, *, bf16=False):
   torch.manual_seed(23)
   data = list("Three little birds sang together. 三只鸟".encode())
@@ -90,6 +116,7 @@ def check_steps(api, device, kernels=None, *, bf16=False):
   assert all(param.device == rows.device for param in model.parameters())
   if bf16:
     check_autocast_exit(api, model, optimizer, x, y)
+  check_gradient_hook(api, model, x, y, bf16)
 
   changed = x.clone()
   changed[:, -1] = (changed[:, -1] + 1) % 256

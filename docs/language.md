@@ -66,6 +66,11 @@ even for an unused declaration. Only reachable operations require
 [host support](targets.md). These bindings have no attributes, generic
 parameters, default arguments, overloads or receivers.
 
+For an [imported Python callable](python.md#declare-a-typed-python-function),
+write `use python::math;` and `fn root(x: float) -> float = math::sqrt;`.
+These declarations can have defaults and overloads. To pass a Goo function
+back to Python, use [`PyObject::callback`](python.md#pass-a-goo-callback-to-python).
+
 ### File aliases
 
 Use `use mod math::parity;` to write `parity::even(4)`. Give the file a different name with `use mod math::parity as p;` and call `p::even(4)`. The qualifier selects declarations in one source file. To call `even(4)` or `4.even()`, bring that function into scope separately with `use math::parity::even;`.

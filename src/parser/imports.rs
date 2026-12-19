@@ -27,7 +27,7 @@ impl Parser<'_> {
           for import in imports {
             let head = if import.name.is_none() {
               PathHead::Module
-            } else if self.scopes.python_path(&import.dependency) {
+            } else if self.scopes.python_path(&import.dependency) && !import.python_object_type() {
               PathHead::Python
             } else {
               PathHead::Item

@@ -3,6 +3,18 @@
 
 use super::*;
 
+impl Import {
+  // When the python namespace is active, this one binding denotes a
+  // Goo type. Its member paths must use ordinary associated lookup.
+  pub(crate) fn python_object_type(&self) -> bool {
+    self.dependency.value == "python"
+      && self
+        .name
+        .as_ref()
+        .is_some_and(|name| name.value == "PyObject")
+  }
+}
+
 impl Scopes {
   pub(crate) fn python_path(&self, path: &Ident) -> bool {
     path.value.split("::").next() == Some("python")
@@ -32,7 +44,7 @@ impl Scopes {
       );
     };
     let local = &import.local;
-    if path.value == "python" && member.value == "PyObject" {
+    if import.python_object_type() {
       return Ok(Target::Declaration(Definition {
         key: "$PyObject".into(),
         span: member.span,

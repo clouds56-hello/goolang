@@ -28,6 +28,10 @@ extern void goo_reset(void);
 
 #ifdef GOO_WITH_PYTHON
 _Noreturn static void py_error(void);
+#if defined(GOO_EXTENSION) || defined(GOO_CALLBACKS)
+static _Thread_local struct CallScope *scope;
+_Noreturn static void py_escape(void);
+#endif
 #ifdef GOO_CONTEXTS
 static _Thread_local struct GooContext *active_context;
 _Noreturn static void py_raise_context(void);
@@ -42,6 +46,12 @@ _Noreturn static void trap(const char *reason) {
   PyErr_SetString(PyExc_RuntimeError, reason);
   py_error();
 #else
+#ifdef GOO_CALLBACKS
+  if (scope) {
+    PyErr_SetString(PyExc_RuntimeError, reason);
+    py_error();
+  }
+#endif
 #ifdef GOO_CONTEXTS
   if (active_context) {
     PyErr_SetString(PyExc_RuntimeError, reason);
@@ -66,8 +76,10 @@ static W *data(W ref) {
   return words;
 }
 
+#define GOO_ALLOC_LIMIT (32767u * 65536u)
+
 static W checked_size(uint64_t n) {
-  require(n <= 32767ull * 65536, "allocation exceeds runtime limit");
+  require(n <= GOO_ALLOC_LIMIT, "allocation exceeds runtime limit");
   return (W)n;
 }
 

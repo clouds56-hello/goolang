@@ -376,6 +376,35 @@ Set `GOO_PRECISION=bf16` to exercise replay with autocast enabled.
   gradients, runs the forward pass, backpropagates and calls the selected
   optimizer. The training step returns a detached loss to the reporting loop.
 
+## Scale a parameter gradient
+
+The [model](src/model.goo) exposes a
+[Goo callback](../../docs/python.md#pass-a-goo-callback-to-python) as a
+PyTorch gradient hook. Pass the parameter whose gradient should change
+and keep the handle until the last backward pass that needs the hook.
+
+```rust
+pub fn scale_gradient(parameter: PyObject, factor: float) -> PyObject {
+  let scale = PyObject::callback((gradient: PyObject) => gradient.mul(factor));
+  parameter.register_hook(scale)
+}
+```
+
+For example, after loading the compiled `byte_lm` module into Python,
+scale the output weight's gradient for a single backward pass.
+
+```python
+handle = byte_lm.scale_gradient(model["head"].weight, 0.25)
+try:
+  byte_lm.loss_for(model, inputs, targets).backward()
+finally:
+  handle.remove()
+```
+
+PyTorch keeps the factor alive and calls Goo with the gradient tensor.
+The hook returns a new tensor. Removing it affects subsequent backward
+passes. The command-line trainer leaves gradients unchanged by default.
+
 ## Verify against PyTorch
 
 The [Goo tests](src/checks.goo) check the target shift, causality and
@@ -383,7 +412,9 @@ parameter updates. The optional integration tests train on a temporary
 UTF-8 corpus, reload checkpoints and compare the compiled module with a
 [PyTorch reference](../../tests/byte_lm.py) for three AdamW steps on
 the default model and five on the kernel model. They check logits,
-losses, gradients and parameters. The kernel model test builds the
+losses, gradients and parameters. They also check the hook after garbage
+collection on two backward passes, compare the unchanged bias gradient
+and confirm that removal restores both gradients. The kernel model test builds the
 extension in a temporary directory on little-endian Linux.
 
 ```sh

@@ -31,10 +31,14 @@ fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
 }
 
 fn targets(code: &mut [Inst], visit: &mut impl FnMut(&mut usize)) {
-  walk(code, &mut |inst| {
-    if let Inst::Set(_, Op::Call(id, _) | Op::Closure(id, _)) = inst {
-      visit(id);
+  walk(code, &mut |inst| match inst {
+    Inst::Set(_, Op::Call(id, _) | Op::Closure(id, _)) => visit(id),
+    Inst::Set(_, Op::Python(op)) => {
+      if let crate::ir::PythonOp::Callback { adapter, .. } = &mut **op {
+        visit(adapter);
+      }
     }
+    _ => {}
   });
 }
 

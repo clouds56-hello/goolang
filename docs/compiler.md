@@ -117,6 +117,17 @@ the [CPython exception API](https://docs.python.org/3.14/c-api/exceptions.html)
 to preserve the active exception. Nested extension calls have their own
 error boundaries.
 
+The [callback checker](../src/check/python.rs) emits one adapter per
+Goo function type and passes the original closure in slot zero. The
+linker follows `PythonOp::Callback` references before choosing helpers.
+Bytecode binds the closure to a positional-only function with
+`functools.partial`. A [native callback](../src/native/callbacks.c)
+keeps the module imports, an immutable [heap snapshot](../runtime/src/heap/native/callbacks.rs)
+and the captured Python objects together in a tuple that Python can
+trace. Logical addresses preserve shared blocks during restoration.
+Each [entry](../src/native/guard.c) isolates the calling thread's
+heap and exception handlers and restores them on success or failure.
+
 The [reverse-mode pass](../src/native/kernels/grad.rs) follows calls from the differentiable exports. It records branch choices and required operands in per-element temporaries while replaying the forward computation. Each return transfers control to the corresponding point in the reverse pass. An assignment consumes the destination's adjoint before adding contributions to the inputs. This keeps mutable bindings and reused local slots independent. The [PyTorch interface](../src/native/kernels/autograd.c) saves tensors on the host graph and dispatches the compiled product. A [CUDA context](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__CTX.html) can be absent on a backward worker. In that case the launcher pushes the context for the call and pops it before reporting any driver error.
 
 The linker visits the entry point and exports in signature order, then follows calls and closures breadth first. It keeps reachable declarations in signature order and places generated functions after them in order of discovery. An unused function can request a shared comparison, display or method helper during checking. That request has no effect on the order of linked helpers. Their names use the linked function index, as in `$lambda2`. The `$` prefix keeps compiler-generated labels distinct from source names in the IR, Wasm name section and Python tracebacks. The [order tests](../tests/order.rs) compare application and test binaries before and after adding an unused module.
