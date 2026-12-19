@@ -206,3 +206,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0185](0185-learning-rate-schedules.md) | Learning rates for restartable training | Proposed |
 | [0186](0186-token-generation.md) | Generate tokens from a trained model | Proposed |
 | [0187](0187-python-result-errors.md) | Expose Goo Result errors to Python | Proposed |
+| [0188](0188-byte-pair-encoding.md) | Portable byte-pair encoding | Proposed |
