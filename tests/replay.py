@@ -83,7 +83,12 @@ def compare(variant, method, steps):
       assert math.isclose(float(loss), reports[int(step)], abs_tol=0.0001), report
     timing = re.search(r"training ([\d.]+) s  (\d+) tokens/s", report)
     assert timing and float(timing[1]) > 0 and int(timing[2]) > 0, report
-    assert math.isclose(float(timing[1]) * int(timing[2]), steps * 256, rel_tol=0.001)
+    # The display rounds time to microseconds and throughput to whole
+    # tokens per second. Both rounding intervals constrain the product.
+    seconds, rate = float(timing[1]), int(timing[2])
+    low = (seconds - 0.0000005) * (rate - 0.5)
+    high = (seconds + 0.0000005) * (rate + 0.5)
+    assert low <= steps * 256 <= high, report
     assert env["GOO_DEVICE"] + "  fixed batch loss" in report, report
     probe = re.search(r"fixed batch loss ([\d.]+) -> ([\d.]+)", report)
     assert probe and math.isclose(float(probe[1]), before, abs_tol=0.0001), report
