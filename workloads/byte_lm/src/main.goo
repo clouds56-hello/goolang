@@ -2,7 +2,7 @@ use python::os;
 use python::importlib;
 use python::torch;
 use python::torch::optim;
-use model::{create_model, loss_for, train_step};
+use model::{create_model, create_kernel_model, loss_for, train_step};
 use corpus::{read_tokens, sequences, batch};
 use updates::train_clipped;
 
@@ -11,7 +11,13 @@ fn main() {
   torch::manual_seed(42);
   let device = str(os::getenv("GOO_DEVICE", "cpu"));
   let rows = sequences(read_tokens(), device);
-  let model = create_model(device);
+  let variant = str(os::getenv("GOO_MODEL", "default"));
+  assert(variant == "default" || variant == "kernel");
+  let model = if variant == "kernel" {
+    create_kernel_model(device, importlib::import_module("train_ops"))
+  } else {
+    create_model(device)
+  };
   let method = str(os::getenv("GOO_OPTIMIZER", "adamw"));
   assert(method == "adamw" || method == "clipped_sgd");
   let optimizer = if method == "clipped_sgd" {

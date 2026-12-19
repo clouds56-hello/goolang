@@ -10,28 +10,57 @@ from torch import nn
 import torch.nn.functional as functional
 
 
-def reference(model, x):
+def kernel_control(model, device):
+  # Recreate the architecture independently and use only PyTorch operators.
+  baseline = nn.ModuleDict({
+    "tokens": nn.Embedding(256, 32),
+    "positions": nn.Embedding(16, 32),
+    "layer": nn.TransformerEncoderLayer(
+      32, 4, dim_feedforward=64, dropout=0.0,
+      activation=lambda t: t.relu().square(), batch_first=True,
+    ),
+    "norm": nn.RMSNorm(32, eps=1e-5),
+    "head": nn.Linear(32, 256),
+  }).to(device)
+  baseline.load_state_dict(model.state_dict(), strict=True)
+  return baseline
+
+
+def reference(model, x, *, ordered=False):
   length = x.shape[1]
   positions = torch.arange(length, device=x.device)
   hidden = model["tokens"](x) + model["positions"](positions)
   mask = nn.Transformer.generate_square_subsequent_mask(length, device=x.device)
   state = model["layer"](hidden, src_mask=mask)
-  return model["head"](model["norm"](state))
+  norm = model["norm"]
+  if ordered:
+    # AdamW amplifies tiny differences in near-zero attention bias gradients.
+    # Match the 32-wide tree for this comparison. The independent SGD test
+    # exercises PyTorch's built-in RMSNorm, including its own summation order.
+    assert state.size(-1) == 32
+    parts = state.square()
+    while parts.size(-1) > 1:
+      left, right = parts.chunk(2, dim=-1)
+      parts = left + right
+    state = state * (parts / 32 + 1e-5).rsqrt() * norm.weight
+  else:
+    state = norm(state)
+  return model["head"](state)
 
 
-def check(path, device="cpu", checkpoint=None, native_checkpoint=None):
-  spec = importlib.util.spec_from_file_location("byte_lm", path)
-  api = importlib.util.module_from_spec(spec)
-  spec.loader.exec_module(api)
-  torch.set_num_threads(1)
+def check_steps(api, device, kernels=None):
   torch.manual_seed(23)
   data = list("Three little birds sang together. 三只鸟".encode())
   rows = api.sequences(data, device)
   expected = [data[i:i + api.CONTEXT + 1] for i in range(len(data) - api.CONTEXT)]
   torch.testing.assert_close(rows, torch.tensor(expected, device=device))
   x, y = rows[:4, :-1], rows[:4, 1:]
-  model = api.create_model(device)
-  baseline = copy.deepcopy(model)
+  if kernels is None:
+    model = api.create_model(device)
+    baseline = copy.deepcopy(model)
+  else:
+    model = api.create_kernel_model(device, kernels)
+    baseline = kernel_control(model, device)
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
   control = torch.optim.AdamW(baseline.parameters(), lr=0.003)
   assert all(param.device.type == device for param in model.parameters())
@@ -45,9 +74,9 @@ def check(path, device="cpu", checkpoint=None, native_checkpoint=None):
     assert not torch.allclose(original[:, -1], modified[:, -1])
 
   losses = []
-  for _ in range(3):
+  for _ in range(3 if kernels is None else 5):
     control.zero_grad(set_to_none=True)
-    scores = reference(baseline, x)
+    scores = reference(baseline, x, ordered=kernels is not None)
     torch.testing.assert_close(api.logits(model, x), scores)
     expected_loss = functional.cross_entropy(scores.transpose(1, 2), y)
     expected_loss.backward()
@@ -62,6 +91,16 @@ def check(path, device="cpu", checkpoint=None, native_checkpoint=None):
       torch.testing.assert_close(parameter.grad, other.grad)
       torch.testing.assert_close(parameter, other)
   assert losses[-1] < losses[0]
+  print(device, "matched logits, loss, gradients and weights for", len(losses), "AdamW steps", losses)
+  return model, x
+
+
+def check(path, device="cpu", checkpoint=None, native_checkpoint=None, *, kernels=None):
+  spec = importlib.util.spec_from_file_location("byte_lm", path)
+  api = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(api)
+  torch.set_num_threads(1)
+  model, x = check_steps(api, device, kernels)
   if checkpoint is not None:
     state = torch.load(checkpoint, map_location=device, weights_only=True)
     model.load_state_dict(state, strict=True)
@@ -71,8 +110,11 @@ def check(path, device="cpu", checkpoint=None, native_checkpoint=None):
       torch.testing.assert_close(native, state)
       difference = max((native[name] - value).abs().max().item() for name, value in state.items())
       print(device, "matched", len(state), "checkpoint tensors, max difference", difference)
-  print(device, "matched logits, loss, gradients and weights for three steps", losses)
 
 
 if __name__ == "__main__":
-  check(Path(sys.argv[1]), *sys.argv[2:])
+  kernels = None
+  if sys.argv[-1] == "--kernels":
+    import train_ops as kernels
+    sys.argv.pop()
+  check(Path(sys.argv[1]), *sys.argv[2:], kernels=kernels)

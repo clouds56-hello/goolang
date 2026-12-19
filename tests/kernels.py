@@ -12,7 +12,7 @@ import torch
 import torch.nn.functional as functional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from byte_lm import reference
+from byte_lm import check_steps, kernel_control, reference
 
 
 def load(name, path):
@@ -87,16 +87,22 @@ def check(ops, device):
   assert sys.getrefcount(x) == before
 
 
-def train(ops, api, device):
+def train(ops, api, device, *, kernels=False):
   torch.manual_seed(74)
-  model = api.create_model(device)
-  control = copy.deepcopy(model)
+  if kernels:
+    model = api.create_kernel_model(device, ops)
+    control = kernel_control(model, device)
+  else:
+    model = api.create_model(device)
+    control = copy.deepcopy(model)
   x = torch.randint(256, (4, 16), device=device)
   y = torch.randint(256, (4, 16), device=device)
   losses = []
   for _ in range(5):
     control.zero_grad(set_to_none=True)
-    expected = functional.cross_entropy(reference(control, x).transpose(1, 2), y)
+    scores = reference(control, x)
+    torch.testing.assert_close(api.logits(model, x), scores)
+    expected = functional.cross_entropy(scores.transpose(1, 2), y)
     expected.backward()
     with torch.no_grad():
       for p in control.parameters():
@@ -110,7 +116,8 @@ def train(ops, api, device):
       torch.testing.assert_close(p, other)
     losses.append(actual.item())
   assert losses[-1] < losses[0]
-  print(device, "matched five clipped SGD updates including gradients and parameters", losses)
+  name = "kernel" if kernels else "default"
+  print(device, name, "matched five clipped SGD updates including gradients and parameters", losses)
 
 
 def benchmark(ops, device):
@@ -125,6 +132,32 @@ def benchmark(ops, device):
   }
   equal(runs["goo"](), runs["torch_eager"]())
   measure(runs, device, f"{n} float32 values")
+
+
+def benchmark_training(ops, api, device):
+  torch.manual_seed(42)
+  model = api.create_kernel_model(device, ops)
+  control = kernel_control(model, device)
+  optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
+  baseline = torch.optim.AdamW(control.parameters(), lr=0.003)
+  x = torch.randint(256, (16, 16), device=device)
+  y = torch.randint(256, (16, 16), device=device)
+  torch.testing.assert_close(api.logits(model, x), reference(control, x))
+
+  def step():
+    baseline.zero_grad(set_to_none=True)
+    loss = functional.cross_entropy(reference(control, x).transpose(1, 2), y)
+    loss.backward()
+    baseline.step()
+    return loss.detach()
+
+  runs = {
+    "goo": lambda: api.train_step(model, optimizer, x, y),
+    "torch_eager": step,
+  }
+  measure(runs, device, "256 tokens, forward, backward and AdamW")
+  for fn in runs.values():
+    assert torch.isfinite(fn())
 
 
 def measure(runs, device, description):
@@ -165,6 +198,28 @@ def profile_launch(ops):
   print("one clipped_step launch, no tensor copies in the CUDA trace")
 
 
+def profile_training(ops, api):
+  from torch.profiler import profile, ProfilerActivity
+
+  model = api.create_kernel_model("cuda", ops)
+  x = torch.randint(256, (16, 16), device="cuda")
+  y = torch.randint(256, (16, 16), device="cuda")
+  api.loss_for(model, x, y).backward()
+  model.zero_grad(set_to_none=True)
+  torch.cuda.synchronize()
+  with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as trace:
+    api.loss_for(model, x, y).backward()
+    torch.cuda.synchronize()
+  launches = sorted(event.name for event in trace.events() if event.name.startswith("goo_"))
+  assert launches == [
+    "goo_kernel_squared_relu_f32",
+    "goo_sum_sum_squares_f32",
+    "goo_vjp_squared_relu_f32",
+    "goo_vjp_sum_squares_f32",
+  ], launches
+  print("transformer forward and backward used", launches)
+
+
 if __name__ == "__main__":
   torch.set_num_threads(1)
   ops = load("train_ops", sys.argv[1])
@@ -174,7 +229,11 @@ if __name__ == "__main__":
   with stream:
     check(ops, device)
     train(ops, model, device)
+    train(ops, model, device, kernels=True)
+    check_steps(model, device, ops)
     if "--benchmark" in sys.argv:
       benchmark(ops, device)
+      benchmark_training(ops, model, device)
     if device == "cuda" and "--profile" in sys.argv:
       profile_launch(ops)
+      profile_training(ops, model)

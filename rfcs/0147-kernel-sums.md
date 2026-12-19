@@ -137,3 +137,7 @@ The [tensor tests](../tests/sums.py) matched an independent ordered
 reference and checked gradients on CPU and CUDA in all four storage
 formats. The [kernel guide](../docs/kernels.md#verification-and-measurements)
 records measurements and commands.
+
+The [byte transformer](../workloads/byte_lm/README.md#train-with-differentiable-goo-kernels)
+uses a sum of squares in RMS normalization. Its tests compare model
+outputs, gradients and parameter updates against PyTorch on CPU and CUDA.

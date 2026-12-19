@@ -37,6 +37,7 @@ estimate of generalization.
 | Environment variable | Default | Effect |
 | --- | --- | --- |
 | `GOO_DEVICE` | `cpu` | PyTorch device, for example `cuda` |
+| `GOO_MODEL` | `default` | GELU and LayerNorm, or `kernel` for squared ReLU and RMSNorm using Goo kernels |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
 | `GOO_STEPS` | `64` | Positive number of optimizer updates |
 | `GOO_CORPUS` | Embedded lines | Path to a UTF-8 text file with at least 17 encoded bytes |
@@ -44,6 +45,43 @@ estimate of generalization.
 
 The complete corpus must fit in memory. The checkpoint contains a model
 state dictionary. It omits the optimizer and random number generator state.
+Recreate the same model variant when loading the weights. The default
+final LayerNorm has a bias, while RMSNorm has only a weight.
+
+## Train with differentiable Goo kernels
+
+The `kernel` model uses [two Goo functions](../train_ops/src/activations.goo)
+inside the training graph. The [transformer layer](https://docs.pytorch.org/docs/stable/generated/torch.nn.TransformerEncoderLayer.html)
+calls `squared_relu` after the first feed-forward projection. The final
+[RMS normalization](https://docs.pytorch.org/docs/main/generated/torch.nn.RMSNorm.html)
+uses `sum_squares` to reduce each token's 32 hidden components. Goo
+computes the inverse root mean square with PyTorch operations and applies
+the trainable weight. Both Goo functions have compiler-generated first-order
+derivatives. PyTorch still handles attention, matrix products and the
+surrounding gradient graph.
+
+```sh
+goo build workloads/train_ops -t extension
+export PYTHONPATH="$PWD/workloads/train_ops/build"
+GOO_MODEL=kernel goo run workloads/byte_lm -t python
+GOO_MODEL=kernel goo run workloads/byte_lm -t native
+```
+
+To run on a compatible NVIDIA GPU, rebuild the extension with `--cuda`.
+The model and optimizer options are independent.
+
+```sh
+goo build workloads/train_ops -t extension --cuda
+export PYTHONPATH="$PWD/workloads/train_ops/build"
+GOO_DEVICE=cuda GOO_MODEL=kernel goo run workloads/byte_lm -t native
+GOO_DEVICE=cuda GOO_MODEL=kernel GOO_OPTIMIZER=clipped_sgd goo run workloads/byte_lm -t native
+```
+
+With the embedded corpus and 64 AdamW steps, a local run reduced fixed-batch
+loss from 5.8012 to 1.0227 on CPU and from 5.8315 to 0.9756 on CUDA.
+The CPU and CUDA samplers draw different batches. On each device the
+native executable and CPython bytecode produced identical values for all
+17 checkpoint tensors.
 
 ## Use a Goo optimizer kernel
 
@@ -51,7 +89,7 @@ The optional [clipped SGD step](src/updates.goo) runs one
 [Goo kernel](../train_ops/src/updates.goo) per parameter after PyTorch
 finishes backpropagation. It clamps each gradient component to the
 interval from −1 to 1 and uses a fixed learning rate of 0.1. The
-default AdamW path works without the extension.
+default model with AdamW works without the extension.
 
 ```sh
 goo build workloads/train_ops -t extension
@@ -81,10 +119,12 @@ requirements, precision, profiling and an independent update comparison.
 ## Verify against PyTorch
 
 The [Goo tests](src/checks.goo) check the target shift, causality and
-parameter updates. The optional integration test trains on a temporary
-UTF-8 corpus, reloads a checkpoint, then compares the compiled module
-with a [Python reference](../../tests/byte_lm.py) for three optimizer
-steps. It checks logits, losses, gradients and parameters.
+parameter updates. The optional integration tests train on a temporary
+UTF-8 corpus, reload checkpoints and compare the compiled module with a
+[PyTorch reference](../../tests/byte_lm.py) for three AdamW steps on
+the default model and five on the kernel model. They check logits,
+losses, gradients and parameters. The kernel model test builds the
+extension in a temporary directory on little-endian Linux.
 
 ```sh
 cargo test --locked --test python byte_lm_training -- --ignored --nocapture
@@ -94,6 +134,31 @@ GOO_DEVICE=cuda cargo test --locked --test python byte_lm_training -- --ignored 
 Set `GOO_TEST_NATIVE=1` on Linux to repeat the same training run as a
 native executable. The test compares its loss report and every saved
 checkpoint tensor to the bytecode run on the selected device.
+
+The reference uses ordinary PyTorch operations and matches the Goo
+[addition order](../../docs/kernels.md#sum-over-the-last-dimension)
+for AdamW. Small differences in near-zero gradients can cause larger
+differences in adaptive updates. The [clipped SGD comparison](../../tests/kernels.py)
+uses PyTorch's built-in RMSNorm with its own reduction order. It also
+checks every parameter after each of five steps. The optional CUDA
+profile checks that each Goo forward and backward kernel ran once.
+
+```sh
+GOO_BENCHMARK=1 cargo test --locked --test kernels tensor_kernels -- --ignored --nocapture
+GOO_DEVICE=cuda GOO_PROFILE=1 GOO_BENCHMARK=1 cargo test --locked --test kernels tensor_kernels -- --ignored --nocapture
+```
+
+The benchmark reuses a 16 by 16 token batch and times clearing gradients,
+the forward pass, backpropagation and AdamW using the [kernel measurement
+procedure](../../docs/kernels.md#verification-and-measurements). It excludes
+sampling and reporting. The eager reference uses the same architecture
+with `relu().square()` and PyTorch RMSNorm. In these local measurements
+the extra dispatch cost outweighed the benefit of fusing small operations.
+
+| Device | Compiled Goo extension | Eager PyTorch |
+| --- | ---: | ---: |
+| Ryzen 9 5900X, one CPU thread | 2.9834 ms | 2.7885 ms |
+| NVIDIA RTX 3080 Ti | 3.3295 ms | 2.6105 ms |
 
 You can also load the training code into an existing Python process as
 a [compiled extension](../../docs/python.md#compile-a-python-extension).

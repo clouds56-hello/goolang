@@ -1,3 +1,4 @@
+use python::builtins as py;
 use python::torch;
 use python::torch::nn;
 use python::torch::nn::functional;
@@ -9,17 +10,36 @@ pub const CONTEXT: i32 = 16;
 
 // Register every trainable component together so parameters(), to()
 // and state_dict() all see the same model.
-pub fn create_model(device: str) -> PyObject {
+fn transformer(device: str, activation: PyObject, norm: PyObject) -> PyObject {
   nn::ModuleDict({
     "tokens": nn::Embedding(VOCAB, WIDTH),
     "positions": nn::Embedding(CONTEXT, WIDTH),
     "layer": nn::TransformerEncoderLayer(
       WIDTH, 4, dim_feedforward: 64, dropout: 0.0,
-      activation: "gelu", batch_first: true,
+      activation: activation, batch_first: true,
     ),
-    "norm": nn::LayerNorm(WIDTH),
+    "norm": norm,
     "head": nn::Linear(WIDTH, VOCAB),
   }).to(device)
+}
+
+pub fn create_model(device: str) -> PyObject {
+  transformer(device, functional::gelu, nn::LayerNorm(WIDTH))
+}
+
+pub fn create_kernel_model(device: str, kernels: PyObject) -> PyObject {
+  let norm = nn::RMSNorm(WIDTH, eps: 0.00001);
+  py::setattr(norm, "goo_sum_squares", kernels.sum_squares);
+  transformer(device, kernels.squared_relu, norm)
+}
+
+fn normalize(norm: PyObject, state: PyObject) -> PyObject {
+  if bool(py::hasattr(norm, "goo_sum_squares")) {
+    let squares = norm.goo_sum_squares(state.contiguous());
+    let inverse_rms = squares.div(WIDTH).add(norm.eps).rsqrt().unsqueeze(-1);
+    return state.mul(inverse_rms).mul(norm.weight);
+  }
+  norm(state)
 }
 
 pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
@@ -30,7 +50,7 @@ pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
   // Hide keys strictly to the right of each query position.
   let mask = torch::ones(length, length, dtype: torch::bool, device: inputs.device).triu(1);
   let state = model["layer"](hidden, src_mask: mask);
-  model["head"](model["norm"](state))
+  model["head"](normalize(model["norm"], state))
 }
 
 pub fn loss_for(model: PyObject, inputs: PyObject, targets: PyObject) -> PyObject {

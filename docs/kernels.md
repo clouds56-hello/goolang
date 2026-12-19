@@ -302,5 +302,6 @@ two warmup samples.
 
 These measurements use Clang 23.1.5 and CPython 3.14.10. The eager
 expressions materialize intermediate tensors. These are single-operation
-measurements. Full training, compiled PyTorch and multi-threaded CPU
-execution require separate measurements.
+measurements. The [transformer benchmark](../workloads/byte_lm/README.md#verify-against-pytorch)
+measures a full step including AdamW. Neither comparison uses compiled
+PyTorch or multi-threaded CPU execution.

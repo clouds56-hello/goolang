@@ -3579,6 +3579,17 @@ else:
 #[test]
 #[ignore = "requires PyTorch in the selected CPython environment"]
 fn byte_lm_training() {
+  run_byte_lm(false);
+}
+
+#[test]
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[ignore = "requires PyTorch, CPython development files and Clang"]
+fn byte_lm_training_with_kernels() {
+  run_byte_lm(true);
+}
+
+fn run_byte_lm(kernels: bool) {
   let pkg = Package::load("workloads/byte_lm").unwrap();
   let program = pkg
     .check()
@@ -3598,15 +3609,42 @@ fn byte_lm_training() {
   )
   .unwrap();
   let device = std::env::var("GOO_DEVICE").unwrap_or_else(|_| "cpu".to_owned());
-  let run = Command::new(python::interpreter())
-    .arg("-P")
+  let mut bytecode = Command::new(python::interpreter());
+  bytecode.arg("-P").arg(&path);
+  let mut reference = Command::new(python::interpreter());
+  reference
+    .args(["-P", "tests/byte_lm.py"])
     .arg(&path)
-    .env("GOO_CORPUS", &input)
-    .env("GOO_CHECKPOINT", &checkpoint)
-    .env("GOO_STEPS", "16")
-    .env("GOO_DEVICE", &device)
-    .output()
-    .unwrap();
+    .arg(&device)
+    .arg(&checkpoint);
+  if kernels {
+    let ops = Package::load("workloads/train_ops")
+      .unwrap()
+      .check()
+      .unwrap();
+    let extension = if device == "cuda" {
+      goolang::native::emit_cuda_extension(&ops, "train_ops")
+    } else {
+      goolang::native::emit_extension(&ops, "train_ops")
+    };
+    fs::write(temp.path().join("train_ops.so"), extension.unwrap()).unwrap();
+    reference.env("PYTHONPATH", temp.path());
+  }
+  let train = |cmd: &mut Command, output: &std::path::Path| {
+    if kernels {
+      cmd.env("PYTHONPATH", temp.path());
+    }
+    cmd
+      .env("GOO_MODEL", if kernels { "kernel" } else { "default" })
+      .env("GOO_OPTIMIZER", "adamw")
+      .env("GOO_CORPUS", &input)
+      .env("GOO_CHECKPOINT", output)
+      .env("GOO_STEPS", "16")
+      .env("GOO_DEVICE", &device)
+      .output()
+      .unwrap()
+  };
+  let run = train(&mut bytecode, &checkpoint);
   assert!(
     run.status.success(),
     "{}",
@@ -3619,23 +3657,11 @@ fn byte_lm_training() {
     last.parse::<f64>().unwrap() < first.parse::<f64>().unwrap(),
     "{report}"
   );
-  let mut reference = Command::new(python::interpreter());
-  reference
-    .args(["-P", "tests/byte_lm.py"])
-    .arg(path)
-    .arg(&device)
-    .arg(checkpoint);
   #[cfg(all(target_os = "linux", target_endian = "little"))]
   if std::env::var_os("GOO_TEST_NATIVE").is_some() {
     let executable = goolang::native::compile(&program).unwrap();
     let native_checkpoint = temp.path().join("native.pt");
-    let native = Command::new(&executable)
-      .env("GOO_CORPUS", &input)
-      .env("GOO_CHECKPOINT", &native_checkpoint)
-      .env("GOO_STEPS", "16")
-      .env("GOO_DEVICE", &device)
-      .output()
-      .unwrap();
+    let native = train(&mut Command::new(&executable), &native_checkpoint);
     assert!(
       native.status.success(),
       "{}",
@@ -3643,6 +3669,9 @@ fn byte_lm_training() {
     );
     assert_eq!(native.stdout, run.stdout);
     reference.arg(native_checkpoint);
+  }
+  if kernels {
+    reference.arg("--kernels");
   }
   let status = reference.status().unwrap();
   assert!(status.success());

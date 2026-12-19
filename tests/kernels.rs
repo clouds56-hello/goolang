@@ -137,7 +137,7 @@ fn kernels_follow_package_scope_and_ordinary_scalar_rules() {
       .iter()
       .filter(|f| f.public && f.kernel)
       .count(),
-    4
+    6
   );
   assert!(native::check_ptx(&program).is_ok());
 

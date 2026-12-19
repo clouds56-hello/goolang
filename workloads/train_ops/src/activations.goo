@@ -1,0 +1,17 @@
+#[kernel(grad)]
+pub fn squared_relu(x: float) -> float {
+  if x > 0.0 { x * x } else { 0.0 }
+}
+
+// Accumulate over the hidden dimension in a single tensor call.
+#[kernel(sum, grad)]
+pub fn sum_squares(x: float) -> float {
+  x * x
+}
+
+#[test]
+fn contributions() {
+  let row = [-3.0, 0.0, 4.0];
+  assert(row.map(squared_relu) == [0.0, 0.0, 16.0]);
+  assert(row.map(sum_squares).sum() == 25.0);
+}
