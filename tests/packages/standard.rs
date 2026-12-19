@@ -124,7 +124,8 @@ fn unused_standard_imports_have_no_artifact_cost() {
   let extra = Package::single(format!(
     "use std::iter::chunks; use std::logging::{{trace, debug}}; use std::path::Path;
     use std::env::{{args, var}}; use std::fs::{{read_chunks, write_text}};
-    use std::json::{{loads, dumps, load, dump, Value}}; {code}"
+    use std::json::{{loads, dumps, load, dump, Value, read_lines}};
+    use std::fs::read_lines as text_lines; {code}"
   ))
   .check()
   .unwrap();

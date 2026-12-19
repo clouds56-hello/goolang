@@ -1,0 +1,69 @@
+use std::env::args;
+use std::fs::IoError;
+use std::json::{read_lines, loads, JsonError, Value};
+
+struct Stats {
+  rows: int,
+  valid: int,
+  bytes: int,
+}
+
+impl Stats {
+  fn empty() -> Self { Self { rows: 0n, valid: 0n, bytes: 0n } }
+
+  fn add(self, row: Result<Value, JsonError>) -> Self {
+    let rows = self.rows + 1n;
+    let size = match row {
+      Result::Err(error) => {
+        println(f"line {rows}", error);
+        return Self { rows, ..self };
+      },
+      Result::Ok(doc) => match doc.get("text").and_then(v => v.as_str()) {
+        Option::Some(text) => text.encode().len(),
+        Option::None => {
+          println(f"line {rows} expected a string field named text");
+          return Self { rows, ..self };
+        },
+      },
+    };
+    Self { rows, valid: self.valid + 1n, bytes: self.bytes + int(size) }
+  }
+
+  fn summary(self) -> str {
+    let rejected = self.rows - self.valid;
+    f"valid={self.valid} rejected={rejected} text_bytes={self.bytes}"
+  }
+}
+
+fn inspect(path: str) -> Result<Stats, IoError> {
+  let mut stats = Stats::empty();
+  for row in read_lines(path) {
+    match row {
+      Result::Err(JsonError::Io(IoError::InvalidUtf8)) => {},
+      Result::Err(JsonError::Io(error)) => { return Result::Err(error); },
+      _ => {},
+    }
+    stats = stats.add(row);
+  }
+  Result::Ok(stats)
+}
+
+fn main() {
+  let paths = args();
+  if paths.len() == 0 {
+    println(Stats::empty().add(loads("{\"text\":\"A rainy day\"}")).summary());
+  }
+  for path in paths {
+    println(path);
+    match inspect(path) {
+      Result::Ok(stats) => println(stats.summary()),
+      Result::Err(error) => println(error),
+    }
+  }
+}
+
+#[test]
+fn measure_encoded_text_without_json_syntax() {
+  let stats = Stats::empty().add(loads("{\"text\":\"🌊\\n\"}"));
+  assert(stats.add(loads("{\"text\":\"\"}")).summary() == "valid=2 rejected=0 text_bytes=5");
+}

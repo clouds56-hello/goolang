@@ -168,6 +168,7 @@ errors separately for each shard.
 | `read_bytes(path)`, `read_text(path)` | All bytes, or strict UTF-8 text with original line endings and any BOM |
 | `read_at(path, offset, size)` | At most `size` bytes from a zero-based `int` offset, empty at or beyond EOF |
 | `read_chunks(path, size)` | A lazy cursor yielding `Result<bytes, IoError>` for each nonempty chunk |
+| `read_lines(path)` | A lazy cursor yielding `Result<str, IoError>` for each [line](#streaming-lines) |
 | `write_bytes(path, data)`, `write_text(path, text)` | `()` after replacing the file, creating it if needed |
 | `append_bytes(path, data)`, `append_text(path, text)` | `()` after writing at the end, creating the file if needed |
 
@@ -177,7 +178,7 @@ or byte ranges. Use an `i32` size of 1 through `MAX_READ` for chunks.
 Offsets may range from zero through `9007199254740991n`. A byte boundary
 can split a UTF-8 character. Decode a complete sequence of bytes together.
 
-The cursor opens and closes the path on each step. A short final chunk or
+The chunk cursor opens and closes the path on each step. A short final chunk or
 one error ends the traversal. Taking zero items performs no I/O. A retained
 cursor can be replayed and will see the current file. Keep the file stable
 while scanning it. Text writes encode exactly the supplied string as UTF-8.
@@ -186,7 +187,7 @@ failure. They make no durability or atomic replacement guarantee.
 
 Match `IoError::InvalidPath` for empty or NUL-containing paths, `InvalidRange`
 for invalid offsets or sizes, `InvalidUtf8` for malformed text and
-`TooLarge` for an oversized whole-file read. Filesystem errors include
+`TooLarge` for an oversized whole file or line. Filesystem errors include
 `NotFound`, `PermissionDenied`, `IsDirectory`, `NotDirectory`, `Unsupported`
 and `Other(code)`. See [RFC 0159](../rfcs/0159-file-io.md) for the contract.
 
@@ -235,6 +236,47 @@ To calculate a training budget, save a document such as
 `run.json` and run `goo run examples/training_plan.goo -- run.json`.
 The [example](../examples/training_plan.goo) checks field types and
 counts tokens across full batches, accumulation and replicas.
+
+## Streaming lines
+
+Use `std::fs::read_lines(path)` for strict UTF-8 lines and
+`std::json::read_lines(path)` for one JSON document per line.
+Both return a [lazy cursor](#lazy-cursors). A module import lets one
+file use both names. Each item is a `Result`. Use `?` to stop on the
+first error or handle bad records individually.
+
+```rust
+use mod std::fs;
+use mod std::json;
+
+fn main() {
+  for line in fs::read_lines("train.txt").take(2) {
+    println(line);
+  }
+  for row in json::read_lines("train.jsonl").take(2) {
+    println(row);
+  }
+}
+```
+
+Both readers strip LF, CR or CRLF. An empty file has no lines. Blank
+lines produce empty strings and fail JSON parsing. A final newline adds
+no extra record. All other characters, including a BOM and U+2028, are
+preserved. Invalid UTF-8 yields `IoError::InvalidUtf8`. The JSON reader
+wraps file errors in `JsonError::Io` and reports syntax offsets in UTF-8
+bytes from the start of the current line. The next line is still available
+after malformed UTF-8 or JSON.
+
+One line can span several 64 KiB reads. A read closes its file before
+yielding any lines. Traversal stops after a file error or a line longer
+than 16 MiB before its terminator. Keeping an initial cursor allows a
+fresh read of the path. Keep the input stable during traversal.
+
+Run `goo run examples/jsonl_stats.goo -- train.jsonl eval.jsonl` to check
+that each training record has a string `text` field. The
+[example](../examples/jsonl_stats.goo) reports one-based line numbers,
+rejected records and the UTF-8 size of the decoded fields. See
+[RFC 0161](../rfcs/0161-streaming-lines.md) for a worked example.
 
 ## Statistics
 

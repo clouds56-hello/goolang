@@ -1,5 +1,5 @@
-use fs::{IoError, read_text, write_text};
-use iter::unfold;
+use fs::{IoError, LineState, read_lines as text_lines, read_text, write_text};
+use iter::{Iter, unfold};
 
 pub enum Value {
   Null,
@@ -75,6 +75,10 @@ type Parsed<T> = Result<(T, i32), JsonError>;
 
 pub fn load(path: str) -> Result<Value, JsonError> {
   loads(read_text(path).map_err(e => JsonError::Io(e))?)
+}
+
+pub fn read_lines(path: str) -> Iter<LineState, Result<Value, JsonError>> {
+  text_lines(path).map(line => line.map_err(e => JsonError::Io(e)).and_then(loads))
 }
 
 pub fn dump(value: Value, path: str) -> Result<(), JsonError> {

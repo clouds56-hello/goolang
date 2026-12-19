@@ -78,6 +78,78 @@ pub fn read_chunks(path: str, size: i32) -> Iter<int, Result<bytes, IoError>> {
   })
 }
 
+const LINE_BLOCK: i32 = 65536;
+
+// Offset refers to the next raw read. Start indexes the normalized block.
+// A negative offset leaves the rest of this block available, then stops.
+pub struct LineState {
+  offset: int,
+  data: bytes,
+  start: i32,
+  after_cr: bool,
+}
+
+fn empty_block(offset: int) -> LineState {
+  LineState { offset, data: b"", start: 0, after_cr: false }
+}
+
+fn read_block(path: str, state: LineState) -> Result<LineState, IoError> {
+  let raw = read_at(path, state.offset, LINE_BLOCK)?;
+  let n = raw.len();
+  if n == 0 { return Result::Ok(empty_block(-1n)); }
+  let offset = if n < LINE_BLOCK { -1n } else { state.offset + int(n) };
+  // A CR at the end of the last block already terminated its line.
+  let start = i32(state.after_cr && raw[0] == 10);
+  let data = if raw.contains(13) {
+    raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+  } else {
+    raw
+  };
+  Result::Ok(LineState { offset, data, start, after_cr: raw[n - 1] == 13 })
+}
+
+type Line = Result<str, IoError>;
+
+fn next_line(path: str, initial: LineState) -> Option<(Line, LineState)> {
+  let mut state = initial;
+  let mut parts: [bytes] = [];
+  let mut used = 0;
+  loop {
+    if state.start == state.data.len() {
+      if state.offset >= 0n {
+        state = match read_block(path, state) {
+          Result::Ok(block) => block,
+          Result::Err(e) => { return Option::Some((Result::Err(e), empty_block(-1n))); },
+        };
+      }
+      if state.start == state.data.len() && used == 0 { return Option::None; }
+    }
+    let mark = state.data.find(10, state.start);
+    let end = if mark < 0 { state.data.len() } else { mark };
+    used += end - state.start;
+    if used > MAX_READ {
+      return Option::Some((Result::Err(IoError::TooLarge), empty_block(-1n)));
+    }
+    let piece = state.data[state.start..end];
+    if mark >= 0 || state.offset < 0n {
+      let data = if parts.len() == 0 { piece } else { bytes(0).join(parts + [piece]) };
+      let line = if data.is_utf8() {
+        Result::Ok(data.decode())
+      } else {
+        Result::Err(IoError::InvalidUtf8)
+      };
+      let start = end + i32(mark >= 0);
+      return Option::Some((line, LineState { start, ..state }));
+    }
+    parts += [piece];
+    state = LineState { start: end, ..state };
+  }
+}
+
+pub fn read_lines(path: str) -> Iter<LineState, Result<str, IoError>> {
+  unfold(empty_block(0n), state => next_line(path, state))
+}
+
 fn save(path: str, data: bytes, append: bool) -> Result<(), IoError> {
   check_path(path)?;
   let code = write_file(path, data, append);
@@ -119,6 +191,8 @@ fn bounded_ranges_and_exhaustion() {
     assert(errors == [Result::Err(IoError::InvalidRange)]);
   }
   assert([part for part in read_chunks("", 1).take(0)] == []);
+  assert([line for line in read_lines("").take(0)] == []);
+  assert([line for line in read_lines("")] == [Line::Err(IoError::InvalidPath)]);
 }
 
 #[test]

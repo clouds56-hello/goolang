@@ -1,6 +1,6 @@
 # RFC 0161 · Streaming text and JSON Lines
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Lazy iteration](0156-lazy-iteration.md), [files](0159-file-io.md), [JSON](0160-json.md)
 
@@ -113,4 +113,20 @@ a dedicated JSON Lines writer can be separate proposals.
 
 ## Decision and evidence
 
-Proposed for bounded training data ingestion and everyday text tools.
+Implemented in [fs](../std/src/fs.goo) and [json](../std/src/json.goo).
+A single cursor keeps a normalized block and the next raw byte offset.
+Only a line spanning blocks needs to join its fragments. Both functions
+work with the existing iterator adapters and file host operations.
+
+The [CLI tests](../tests/cli/lines.rs) run the guide and the
+[training data inspector](../examples/jsonl_stats.goo) on native Linux,
+CPython 3.12 through 3.14 and both Wasm hosts. They compare generated
+input with a whole-file reference, exercise the 16 MiB boundary and
+check replay, invalid data and split scalars. The
+[Wasm host test](../tests/wasm/files.rs) counts calls and injects a
+read error after a partial line while forcing garbage collection.
+
+In a local scan of 512-byte CRLF records, observed peak resident memory
+was 3.7 MiB on native Linux and 10.0 MiB on CPython 3.14 for both a
+1 MiB file and a 128 MiB file. These observations depend on the host,
+line size and consumer.

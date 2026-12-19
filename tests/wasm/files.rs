@@ -108,3 +108,58 @@ fn file_imports_root_buffers_and_check_untrusted_lengths() {
     assert_eq!(host(output.clone(), runtime, writer), "");
   }
 }
+
+#[test]
+fn line_iteration_advances_on_demand_and_discards_partial_lines_on_error() {
+  let code = binary(
+    r#"
+    use std::fs::{IoError, read_lines};
+
+    pub fn prefix(n: i32) -> i32 {
+      let mut result = 0;
+      for row in read_lines("input").take(n) {
+        result = result * 10 + match row {
+          Result::Ok(line) => line.len(),
+          Result::Err(IoError::PermissionDenied) => 9,
+          Result::Err(_) => 8,
+        };
+      }
+      result
+    }
+  "#,
+  );
+  let script = r#"
+    const assert = require("node:assert/strict");
+    const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"));
+    assert.deepEqual(WebAssembly.Module.imports(mod).map(x => x.name), ["read_file"]);
+    let reads = [];
+    function read_file(path, offset, limit, dest) {
+      api.goo_collect();
+      const memory = api.memory.buffer;
+      const n = new DataView(memory).getUint32(offset, true);
+      const at = n ? Buffer.from(memory, offset + 4, n).readUIntLE(0, n) : 0;
+      reads.push(at);
+      assert.equal(limit, 65536);
+      if (at !== 0) return -13;
+      if (dest) {
+        const data = Buffer.from(memory, dest, limit);
+        data.fill(97);
+        data.write("one\r\nto\n");
+      }
+      return limit;
+    }
+    const api = new WebAssembly.Instance(mod, {goo: {read_file}}).exports;
+    for (const [count, value, calls] of [
+      [0, 0, []], [1, 3, [0, 0]], [2, 32, [0, 0]], [8, 329, [0, 0, 65536]],
+    ]) {
+      reads = [];
+      assert.equal(api.prefix(count), value);
+      assert.deepEqual(reads, calls);
+      api.goo_collect();
+      assert.equal(api.goo_live(), 0);
+    }
+  "#;
+  for runtime in ["node", "bun"] {
+    assert_eq!(host(code.clone(), runtime, script), "");
+  }
+}

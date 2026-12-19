@@ -1,0 +1,58 @@
+use mod std::fs;
+use std::fs::IoError;
+use mod std::json;
+use std::json::{Value, JsonError};
+
+type Line = Result<str, IoError>;
+
+fn collect(path: str) -> [Line] {
+  [row for row in fs::read_lines(path)]
+}
+
+fn main() {
+  let pending = fs::read_lines("fresh");
+  assert([row for row in pending.take(0)] == []);
+  assert(collect("fresh") == [Line::Err(IoError::NotFound)]);
+  assert(fs::write_text("fresh", "").is_ok());
+  assert([row for row in pending] == []);
+  assert(fs::write_text("fresh", "\r\n\nx\ry\r").is_ok());
+  assert([row for row in pending] == [
+    Line::Ok(""), Line::Ok(""), Line::Ok("x"), Line::Ok("y"),
+  ]);
+  assert(fs::write_text("fresh", "first\r\nsecond\r\nthird").is_ok());
+  assert([r for r in pending.filter(r => r == Line::Ok("second")).take(1)] == [Line::Ok("second")]);
+  assert(collect("") == [Line::Err(IoError::InvalidPath)]);
+  assert(collect("bytes") == [
+    Line::Ok("\u{feff}波\x00"), Line::Err(IoError::InvalidUtf8),
+    Line::Ok("a\u{2028}b"), Line::Err(IoError::InvalidUtf8),
+  ]);
+  // A CR finishes the first block. The next one starts with LF and
+  // ends inside a four-byte scalar. The last line spans several reads.
+  assert(collect("edge") == [
+    Line::Ok("x" * 65535), Line::Ok("y" * 65534 + "🌊"),
+    Line::Ok(""), Line::Ok("z" * 131072),
+  ]);
+  for n in 1..=3 {
+    let content = "w" * (65536 - n) + "🌊";
+    assert(fs::write_text("fresh", content + "\n").is_ok());
+    assert([row for row in pending] == [Line::Ok(content)]);
+  }
+  for last in ["", "\r", "\r\n", "\n"] {
+    let full = "x" * 65535 + last;
+    assert(fs::write_text("fresh", full).is_ok());
+    assert(collect("fresh") == [Line::Ok("x" * 65535)]);
+  }
+  assert(fs::write_text("fresh", "x" * 65536).is_ok());
+  assert(collect("fresh") == [Line::Ok("x" * 65536)]);
+  let docs = [row for row in json::read_lines("docs")];
+  assert(docs == [
+    Result::Ok(Value::Null),
+    Result::Err(JsonError::InvalidSyntax(0)),
+    Result::Err(JsonError::InvalidSyntax(4)),
+    Result::Err(JsonError::Io(IoError::InvalidUtf8)),
+    Result::Ok(Value::String("line\ninside\u{2028}text")),
+    Result::Ok(Value::Integer(100n)),
+  ]);
+  let missing: Result<Value, JsonError> = Result::Err(JsonError::Io(IoError::NotFound));
+  assert([v for v in json::read_lines("missing")] == [missing]);
+}

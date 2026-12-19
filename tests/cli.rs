@@ -14,6 +14,8 @@ mod files;
 mod json;
 #[path = "support/layout.rs"]
 mod layout;
+#[path = "cli/lines.rs"]
+mod lines;
 #[path = "cli/macros.rs"]
 mod macros;
 #[path = "cli/modules.rs"]
