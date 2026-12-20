@@ -1,0 +1,138 @@
+use super::*;
+
+const GUIDE: &str = include_str!("../../rfcs/0188-byte-pair-encoding.md");
+
+fn verify_module(target: &str, suffix: &str) {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let file = root.join(format!("goo_bpe.{suffix}"));
+  success(
+    project,
+    &[
+      "build",
+      "packages/bpe",
+      "-t",
+      target,
+      "-o",
+      file.to_str().unwrap(),
+    ],
+  );
+  let python = goolang::python::interpreter();
+  let result = Command::new(&python)
+    .current_dir(root)
+    .args(["-I", "-S", "-X", "dev"])
+    .arg(project.join("tests/bpe.py"))
+    .arg(root)
+    .output()
+    .unwrap();
+  assert!(
+    result.status.success(),
+    "{}",
+    String::from_utf8_lossy(&result.stderr)
+  );
+  let script = format!(
+    "import sys\nsys.path.insert(0, '.')\n{}",
+    rfc_sample(GUIDE, "python")
+  );
+  assert!(
+    Command::new(python)
+      .current_dir(root)
+      .args(["-I", "-S", "-c", &script])
+      .status()
+      .unwrap()
+      .success()
+  );
+}
+
+#[test]
+fn bytecode_matches_reference() {
+  verify_module("python", "pyc");
+}
+
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[test]
+fn extension_matches_reference() {
+  verify_module("extension", "so");
+}
+
+#[test]
+fn portable_binary_data_and_failures() {
+  let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  let path = project.join("packages/bpe");
+  write(
+    root,
+    "Goo.toml",
+    &format!(
+      "[package]\nname = 'sample'\n[dependencies]\nbpe = {{path = '{}'}}",
+      path.display()
+    ),
+  );
+  write(root, "src/main.goo", rfc_sample(GUIDE, "rust"));
+  both(root, ".", "");
+  let source = project.join("workloads/prepare_tokens");
+  fs::write(root.join("train"), b"ababab").unwrap();
+  fs::write(root.join("held_out"), b"\xffaba\x00").unwrap();
+  let mut targets = vec![("wasm", "node"), ("wasm", "bun"), ("python", "")];
+  if cfg!(all(target_os = "linux", target_endian = "little")) {
+    targets.push(("native", ""));
+  }
+  for (target, engine) in targets {
+    let run = |arguments: &[&str], ok: bool, message: &str| {
+      let out = Command::new(GOO)
+        .current_dir(root)
+        .env("GOO_JS", engine)
+        .args([
+          "run",
+          "-t",
+          target,
+          "--python-version",
+          support::python_version(),
+        ])
+        .arg(&source)
+        .arg("--")
+        .args(arguments)
+        .output()
+        .unwrap();
+      let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+      );
+      assert!(
+        out.status.success() == ok && text.contains(message),
+        "{target} {engine} {arguments:?} {text}"
+      );
+    };
+    let model = format!("{target}{engine}.bpe");
+    let ids = format!("{target}{engine}.bin");
+    run(
+      &["fit", "train", "258", &model],
+      true,
+      "vocabulary size 258",
+    );
+    assert_eq!(
+      fs::read(root.join(&model)).unwrap(),
+      b"GBPE\x01a\x00b\x00\x00\x01\x00\x01"
+    );
+    run(
+      &["encode", &model, "held_out", &ids],
+      true,
+      "5 bytes, 4 tokens",
+    );
+    assert_eq!(
+      fs::read(root.join(&ids)).unwrap(),
+      [255, 0, 0, 1, 97, 0, 0, 0]
+    );
+    run(&["fit", "train", "256", &ids], false, "already exists");
+    run(&["encode", "train", "held_out", "unused"], false, "GBPE");
+    assert_eq!(
+      fs::read(root.join(&ids)).unwrap(),
+      [255, 0, 0, 1, 97, 0, 0, 0]
+    );
+    assert!(!root.join("unused").exists());
+    success(project, &["test", "packages/bpe", "-t", target]);
+  }
+}

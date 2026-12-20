@@ -56,6 +56,9 @@ See [RFC 0173](../../rfcs/0173-ordered-shards.md).
 
 ## Write packed tokens
 
+To fit a vocabulary on training bytes and produce `u16le` files from
+both splits, use the [byte-pair tokenizer](../bpe/README.md#fit-train-and-generate).
+
 [`datasets::tokens`](src/tokens.goo) serializes lists of `int` on all
 three targets. Choose a width that fits every ID. Both functions
 return `Result<bytes, str>` and use unsigned little-endian order.

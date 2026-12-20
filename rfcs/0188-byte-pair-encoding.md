@@ -1,6 +1,6 @@
 # RFC 0188 · Portable byte-pair encoding
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Packed tokens](0174-packed-token-ids.md), [generation](0186-token-generation.md), [Python errors](0187-python-result-errors.md)
 
@@ -136,5 +136,18 @@ models and tokenizer metadata inside checkpoints are future work.
 
 ## Decision and evidence
 
-Proposed to let a project prepare training and validation data and
-decode predictions with a single checked vocabulary.
+Implemented the [portable library](../packages/bpe/src/lib.goo),
+[preparation command](../workloads/prepare_tokens/src/main.goo) and
+[Python wheels](../tests/wheel_install.py). The [independent tests](../tests/bpe.py)
+exercise ties, unseen input, all bytes, malformed rules, negative
+and large IDs, a 65,280-rule chain and bounded expansion. The
+[command checks](../tests/cli/bpe.rs) use CPython, Wasm on Node and
+Bun and native Linux. CPython 3.12 through 3.14 passed both Python
+targets, including the nested integer checks from [RFC 0189](0189-python-sequence-inputs.md).
+
+The [guide](../packages/bpe/README.md#fit-train-and-generate) trains
+on one split, validates on another and generates using an installed
+tokenizer and trainer. Larger vocabularies reduced held-out token
+count on the small example. Packed 16-bit output still occupied
+more bytes than the original file. The [measurements](../packages/bpe/README.md#compare-vocabularies)
+include the fitting cost, model changes and limits of this comparison.

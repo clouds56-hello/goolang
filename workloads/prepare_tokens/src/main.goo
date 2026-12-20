@@ -1,0 +1,47 @@
+use std::env::args;
+use std::fs::{read_at, read_bytes, write_bytes, IoError};
+use bpe::lib::{train, vocab_size, encode as encode_ids};
+use datasets::tokens::pack_u16;
+
+fn read(path: str) -> Result<bytes, str> {
+  read_bytes(path).map_err(error => f"{path} {error}")
+}
+
+// Use a fresh file for every output. This sample assumes a single writer.
+fn write(path: str, data: bytes) -> Result<(), str> {
+  match read_at(path, 0, 1) {
+    Result::Ok(_) => Result::Err(f"{path} already exists"),
+    Result::Err(IoError::NotFound) => write_bytes(path, data).map_err(error => f"{path} {error}"),
+    Result::Err(error) => Result::Err(f"{path} {error}"),
+  }
+}
+
+fn run(args: [str]) -> Result<(), str> {
+  match args {
+    ["fit", source, limit, output] => {
+      if !limit.encode().isdigit() || limit.len() > 5 {
+        return Result::Err("expected a vocabulary limit from 256 to 65536");
+      }
+      let vocab = train(read(source)?, int(limit))?;
+      let size = vocab_size(vocab)?;
+      write(output, vocab)?;
+      println(f"vocabulary size {size}");
+    },
+    ["encode", model, source, output] => {
+      let vocab = read(model)?;
+      let data = read(source)?;
+      let ids = encode_ids(data, vocab)?;
+      write(output, pack_u16(ids)?)?;
+      println(f"{data.len()} bytes, {ids.len()} tokens");
+    },
+    _ => { return Result::Err("expected fit INPUT LIMIT OUTPUT or encode VOCAB INPUT OUTPUT"); },
+  };
+  Result::Ok(())
+}
+
+fn main() {
+  if let Result::Err(error) = run(args()) {
+    println(error);
+    assert(false);
+  }
+}

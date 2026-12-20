@@ -193,6 +193,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Resume a training run](workloads/byte_lm/README.md#resume-training) with the model, optimizer and exact next batch, even partway through a shuffled group.
 - [Generate text or token IDs](workloads/byte_lm/README.md#generate-from-a-checkpoint) from a saved model using greedy or seeded sampling.
 - [Measure loss and perplexity](workloads/byte_lm/README.md#evaluate-held-out-text) on a separate validation file from Goo or Python.
+- [Fit a byte-pair tokenizer](packages/bpe/README.md) in Goo, reuse its vocabulary on held-out bytes and decode predictions from Python.
 - [Reuse a Python tokenizer](workloads/byte_lm/README.md#train-on-packed-token-ids) by training on 16-bit or 32-bit token files and choosing a vocabulary size.
 - [Inspect dataset manifests](packages/datasets/README.md) on any target and [train on ordered shards](workloads/byte_lm/README.md#train-on-shards) with bounded reads.
 - [Check PyTorch tensors](packages/tensors/README.md) for dtype, shape, device and contiguity, then use types such as `Tensor<Int64>` in Goo.

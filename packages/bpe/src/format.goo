@@ -1,0 +1,39 @@
+use pairs::key;
+
+const MAGIC: bytes = b"GBPE\x01";
+const BASE: i32 = 256;
+const MAX_SIZE: i32 = 65536;
+
+fn record(left: i32, right: i32) -> bytes {
+  bytes([left & 255, left >> 8, right & 255, right >> 8])
+}
+
+fn token(data: bytes, start: i32) -> i32 {
+  data[start] | (data[start + 1] << 8)
+}
+
+fn read(vocab: bytes) -> Result<[(i32, i32)], str> {
+  if !vocab.startswith(MAGIC) {
+    return Result::Err("expected a GBPE version 1 vocabulary");
+  }
+  let length = vocab.len() - MAGIC.len();
+  if length % 4 != 0 {
+    return Result::Err("incomplete byte-pair record");
+  }
+  let count = length / 4;
+  if count > MAX_SIZE - BASE {
+    return Result::Err("more than 65536 token IDs");
+  }
+  let pairs = range(count).try_map((i) -> Result<(i32, i32), str> {
+    let index = MAGIC.len() + 4 * i;
+    let left = token(vocab, index);
+    let right = token(vocab, index + 2);
+    if left >= BASE + i || right >= BASE + i {
+      return Result::Err(f"token {BASE + i} must use two earlier IDs");
+    }
+    Result::Ok((left, right))
+  })?;
+  let unique = set([key(a, b) for (a, b) in pairs]);
+  if unique.len() != count { return Result::Err("duplicate byte pair"); }
+  Result::Ok(pairs)
+}

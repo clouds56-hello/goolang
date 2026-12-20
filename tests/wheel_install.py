@@ -53,6 +53,9 @@ pub fn positive(n: int = 1n) -> Result<int, str> {
 """, encoding="utf-8")
     wheels = {target: build(folder / target, package, target)
       for target in ["python", "extension"]}
+    tokenizer = Path(source) / "bpe"
+    shutil.copytree(project / "packages/bpe", tokenizer, ignore=shutil.ignore_patterns("build"))
+    bpe = {target: build(folder / ("bpe_" + target), tokenizer, target) for target in wheels}
     wrong = build(folder / "wrong", package, "python",
       minor="3.12" if version != "3.12" else "3.13")
     # Only the local helper mentions the external distribution.
@@ -112,7 +115,9 @@ print(Path(lib.__file__).name)
 """, encoding="utf-8")
   for target, wheel in wheels.items():
     python = environment(folder / (target + "_env"))
-    install(python, wheel)
+    install(python, wheel, bpe[target])
+    check = command(python, "-I", project / "tests/bpe.py", "--installed", cwd=folder)
+    assert "round trips passed" in check
     file = command(python, "-I", client, cwd=folder).strip()
     assert file == ("goo_numbers.pyc" if target == "python" else "goo_numbers.so")
     assert "supported wheel" in install(python, wrong, fail=True)
@@ -172,7 +177,8 @@ def check_training(folder):
   for target in ["python", "extension"]:
     model = build(folder / target, base / "byte_lm", target)
     python = environment(folder / (target + "_env"), system=True)
-    install(python, ops, model)
+    bpe = build(folder / ("bpe_" + target), project / "packages/bpe", target)
+    install(python, ops, model, bpe)
     path = command(python, "-I", "-c", """
 from importlib.metadata import requires
 from pathlib import Path
@@ -180,6 +186,8 @@ import sys
 import torch
 import byte_lm
 import train_ops
+import goo_bpe
+import struct
 
 for module in [byte_lm, train_ops]:
   assert requires(module.__name__) == ["torch"]
@@ -204,6 +212,33 @@ loaded = byte_lm.load_weights("weights.pt", options=byte_lm.model_config(model))
 ids = byte_lm.generate(loaded, rows, max_new_tokens=4)
 assert torch.equal(ids, byte_lm.generate(model, rows, 4))
 assert ids.shape == (4, 10)
+# Fit once. Training, held-out data and prompt use the same ID mapping.
+assert Path(goo_bpe.__file__).is_relative_to(sys.prefix)
+training = b"abcde " * 80
+held_out = b"abcd f " * 8
+vocab = goo_bpe.train(training, limit=260)
+size = goo_bpe.vocab_size(vocab)
+assert size == 260
+Path("merges.bpe").write_bytes(vocab)
+def pack(data):
+  ids = goo_bpe.encode(data, vocab)
+  return struct.pack(f"<{len(ids)}H", *ids)
+model = byte_lm.create_transformer(options={"context": 4, "vocab_size": size})
+rows = byte_lm.token_windows(pack(training), format="u16le", vocab_size=size, context=4)
+assert rows.max() == size - 1
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
+loss = byte_lm.train_adamw(model, optimizer, rows[:, :-1], rows[:, 1:])
+assert loss.isfinite()
+Path("held_out.bin").write_bytes(pack(held_out))
+report = byte_lm.evaluate(model, "held_out.bin", format="u16le")
+assert report["tokens"] == len(goo_bpe.encode(held_out, vocab)) - 1
+torch.save(model.state_dict(), "packed.pt")
+loaded = byte_lm.load_weights("packed.pt", options=byte_lm.model_config(model))
+vocab = Path("merges.bpe").read_bytes()
+prompt = torch.tensor([goo_bpe.encode(b"abcde ", vocab)])
+ids = byte_lm.generate(loaded, prompt, max_new_tokens=8)
+assert torch.equal(ids, byte_lm.generate(model, prompt, 8))
+assert goo_bpe.decode(ids[0].tolist(), vocab).startswith(b"abcde ")
 print(byte_lm.__file__)
 """, cwd=folder).strip()
     assert Path(path).suffix == (".pyc" if target == "python" else ".so")

@@ -1,0 +1,60 @@
+use format::{BASE, MAX_SIZE, MAGIC, read, record};
+use pairs::best;
+use expansion::{LIMIT, expand};
+
+// Assign one Unicode scalar to every token. Reserve one consecutive
+// range above the surrogate area. This keeps replace() on exact token
+// boundaries and gives every token the same four-byte storage cost.
+const OFFSET: i32 = 0x10000;
+
+fn symbol(id: i32) -> str { chr(OFFSET + id) }
+
+fn symbols(data: bytes) -> Result<str, str> {
+  if data.len() > LIMIT { return Result::Err("input exceeds 2 MiB"); }
+  Result::Ok("".join([symbol(b) for b in data]))
+}
+
+#[python(raises)]
+#[python(defaults)]
+pub fn train(data: bytes, limit: int = 512n) -> Result<bytes, str> {
+  if limit < BASE || limit > MAX_SIZE {
+    return Result::Err("choose a vocabulary limit from 256 to 65536");
+  }
+  let mut text = symbols(data)?;
+  let mut vocab = MAGIC;
+  for id in range(BASE, i32(limit)) {
+    let ids = [ord(s) - OFFSET for s in text];
+    let Option::Some((left, right)) = best(ids) else { break; };
+    text = text.replace(symbol(left) + symbol(right), symbol(id));
+    vocab += record(left, right);
+  }
+  Result::Ok(vocab)
+}
+
+#[python(raises)]
+pub fn vocab_size(vocab: bytes) -> Result<i32, str> {
+  Result::Ok(BASE + read(vocab)?.len())
+}
+
+#[python(raises)]
+pub fn encode(data: bytes, vocab: bytes) -> Result<[int], str> {
+  let pairs = read(vocab)?;
+  let mut text = symbols(data)?;
+  for (id, (left, right)) in pairs.enumerate(BASE) {
+    text = text.replace(symbol(left) + symbol(right), symbol(id));
+  }
+  Result::Ok([int(ord(s) - OFFSET) for s in text])
+}
+
+#[python(raises)]
+pub fn decode(ids: [int], vocab: bytes) -> Result<bytes, str> {
+  let pairs = read(vocab)?;
+  if ids.len() > LIMIT { return Result::Err("more than 2097152 IDs"); }
+  let size = BASE + pairs.len();
+  for (i, id) in ids.enumerate() {
+    if id < 0 || id >= size {
+      return Result::Err(f"token {i} has ID {id} outside vocabulary of size {size}");
+    }
+  }
+  expand(ids, pairs)
+}

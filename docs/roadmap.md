@@ -158,10 +158,24 @@ random streams when a client requests a sample.
 
 ### 11. Prepare a tokenizer in Goo
 
-Next, make a small byte-level tokenizer reusable from Goo and Python.
-Train it on the training split, save its vocabulary, encode held-out
-text with that vocabulary and round-trip the original bytes. Compare
-the packed output and training cost with the raw byte path.
+[Fit, save and reuse a vocabulary](../packages/bpe/README.md#fit-train-and-generate)
+from Goo or Python. A [three-seed comparison](../packages/bpe/README.md#compare-vocabularies)
+measures held-out bits per byte, token counts and CPU training cost.
+The smaller token count still took more storage than the source text
+when packed into 16-bit IDs.
+
+### 12. Tokenize large training files
+
+Next, stream chunks through the same rules while keeping merges
+across read boundaries. Verify exact packed output and restarts
+for different read sizes, and measure throughput and peak memory.
+
+### 13. Share model weights
+
+Try sharing the input embedding and output projection for larger
+vocabularies. Compare model and optimizer memory, check that both
+uses contribute gradients and preserve the shared parameter on
+checkpoint reload.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

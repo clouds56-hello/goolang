@@ -1,0 +1,141 @@
+"""Compare portable pair merges to an independent byte-level encoder."""
+
+from collections import Counter
+from itertools import pairwise
+from pathlib import Path
+import random
+import struct
+import sys
+
+if len(sys.argv) > 1 and not sys.argv[1].startswith("--"):
+  sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+import goo_bpe as bpe
+
+
+def merge(ids, pair, value):
+  result = []
+  offset = 0
+  while offset < len(ids):
+    if tuple(ids[offset:offset + 2]) == pair:
+      result.append(value)
+      offset += 2
+    else:
+      result.append(ids[offset])
+      offset += 1
+  return result
+
+
+def fit(data, limit):
+  rules = []
+  ids = list(data)
+  while len(rules) + 256 < limit:
+    counts = Counter(pairwise(ids))
+    if not counts or max(counts.values()) < 2:
+      break
+    pair = min(counts, key=lambda key: (-counts[key], key))
+    ids = merge(ids, pair, 256 + len(rules))
+    rules.append(pair)
+  return rules, ids
+
+
+def apply(data, rules):
+  ids = list(data)
+  for value, pair in enumerate(rules, 256):
+    ids = merge(ids, pair, value)
+  return ids
+
+
+def serialize(rules):
+  return b"GBPE\x01" + b"".join(struct.pack("<HH", *pair) for pair in rules)
+
+
+def reject(call, kind=ValueError, fragment=None):
+  try:
+    call()
+  except kind as error:
+    if fragment:
+      assert fragment in str(error), str(error)
+    return
+  raise AssertionError(f"expected {kind}")
+
+
+def compare(data, limit, held_out):
+  rules, encoded = fit(data, limit)
+  vocab = bpe.train(data, limit=limit)
+  assert vocab == serialize(rules)
+  assert bpe.vocab_size(vocab) == 256 + len(rules)
+  assert bpe.encode(data, vocab) == encoded
+  assert bpe.decode(encoded, vocab) == data
+  unseen = bpe.encode(data=held_out, vocab=vocab)
+  assert unseen == apply(held_out, rules)
+  assert bpe.decode(ids=unseen, vocab=vocab) == held_out
+  pieces = [bytes([x]) for x in range(256)]
+  for a, b in rules:
+    pieces.append(pieces[a] + pieces[b])
+  assert bpe.decode(list(range(len(pieces))), vocab) == b"".join(pieces)
+
+
+def cases():
+  octets = bytes(range(256))
+  values = [
+    b"", b"\xff", b"aba", b"a" * 67, b"ab" * 64, b"abababa", b"zyzyabab",
+    b"\r\n\x00\x81\xff" * 8, "🦀 goo 海 goo e\u0301 é \x00".encode() * 6, octets * 3,
+  ]
+  for index, data in enumerate(values):
+    for n in [256, 257, 280]:
+      compare(data, n, values[index - 1])
+    assert bpe.train(data) == bpe.train(data, 512)
+  rng = random.Random(3021)
+  for _ in range(48):
+    alpha = rng.randbytes(rng.randint(1, 16))
+    data = bytes(rng.choices(alpha, k=rng.randint(0, 180)))
+    held_out = bytes(rng.choices(alpha + b"\xff\x00", k=64))
+    compare(data, rng.randint(256, 296), held_out)
+
+
+def invalid():
+  base = serialize([])
+  for vocab in [
+    b"", b"GBPE", b"GBPE\x00", b"OTHER", base + b"x", base + b"xx", base + b"xxx",
+    serialize([(0, 256)]), serialize([(65535, 1)]), serialize([(97, 98), (257, 0)]),
+    serialize([(1, 2), (3, 4), (1, 2)]), base + bytes(4 * 65281),
+  ]:
+    reject(lambda: bpe.encode(b"", vocab))
+    reject(lambda: bpe.decode([], vocab))
+    reject(lambda: bpe.vocab_size(vocab))
+  for limit in [-1, 255, 65537, 2**128 + 260]:
+    reject(lambda: bpe.train(b"abc", limit))
+  for value in [-1, 256, 2**32 + 1, 2**128 + 7]:
+    reject(lambda: bpe.decode([1, value], base), fragment=str(value))
+  for bad in [None, 1.0, True, False, "1", b"1"]:
+    reject(lambda: bpe.decode([1, bad], base), TypeError)
+  reject(lambda: bpe.decode((97,), base), TypeError)
+  reject(lambda: bpe.train(b"foo", True), TypeError)
+  assert bpe.decode([255], base) == b"\xff"
+
+
+def limits():
+  maximum = serialize([(i, j) for i in range(255) for j in range(256)])
+  assert bpe.vocab_size(maximum) == 65536
+  assert bpe.encode(b"\xfe\xff", maximum) == [65535]
+  assert bpe.decode([65535], maximum) == b"\xfe\xff"
+  # This left-leaning chain is as deep as the file format permits.
+  chain = serialize([(97, 97)] + [(i, 97) for i in range(256, 65535)])
+  assert bpe.decode([65535], chain) == b"a" * 65281
+  long = bytes(2097153)
+  reject(lambda: bpe.train(long), fragment="2 MiB")
+  reject(lambda: bpe.encode(long, serialize([])), fragment="2 MiB")
+  reject(lambda: bpe.decode([0] * len(long), serialize([])), fragment="2097152")
+  # Expanding the last rule in full would produce 2**65 bytes.
+  doubling = serialize([(0, 0)] + [(n, n) for n in range(256, 320)])
+  reject(lambda: bpe.decode([320], doubling), fragment="2 MiB")
+
+
+if __name__ == "__main__":
+  if "--installed" in sys.argv:
+    assert Path(bpe.__file__).is_relative_to(sys.prefix)
+  cases()
+  invalid()
+  if "--limits" in sys.argv:
+    limits()
+  print(sys.version.split()[0], bpe.__file__, "reference, unseen bytes, validation and round trips passed")

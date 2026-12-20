@@ -1,0 +1,48 @@
+use lib::{train, encode, decode, vocab_size};
+use format::{record, MAGIC};
+
+#[test]
+fn simple_merges_replay_in_order() {
+  let Result::Ok(vocab) = train(b"ababab", 258) else { assert(false); return; };
+  assert(vocab == b"GBPE\x01a\x00b\x00\x00\x01\x00\x01");
+  assert(vocab_size(vocab) == Result::Ok(258));
+  assert(encode(b"ababab", vocab) == Result::Ok([257n, 256n]));
+  assert(encode(b"aba", vocab) == Result::Ok([256n, 97n]));
+  assert(decode([256n, 97n], vocab) == Result::Ok(b"aba"));
+  assert(decode([258n], vocab).is_err());
+  assert(train(b"aaa", 65536) == Result::Ok(MAGIC + record(97, 97)));
+  // "zy" occurred first. "ab" has the smaller pair IDs.
+  assert(train(b"zyzyabab", 257) == Result::Ok(MAGIC + record(97, 98)));
+}
+
+#[test]
+fn every_octet_survives_unseen_data() {
+  let Result::Ok(vocab) = train(b"\xff\x00\xff\x00\xff\x00") else { assert(false); return; };
+  let all = bytes(range(256));
+  for data in [b"", b"a", b"\xff\x00\x00\xff\x00", all, all * 2] {
+    let Result::Ok(ids) = encode(data, vocab) else { assert(false); return; };
+    assert(decode(ids, vocab) == Result::Ok(data));
+  }
+  for data in [b"", b"z", b"abc", all] {
+    assert(train(data) == Result::Ok(MAGIC));
+  }
+  assert(train(b"abcabc", 256) == Result::Ok(MAGIC));
+  assert(train(b"abc", -1).is_err());
+  assert(train(b"abc", 65537).is_err());
+}
+
+#[test]
+fn malformed_vocabularies_fail_even_on_empty_input() {
+  let rule = record(1, 2);
+  let invalid = [
+    b"", b"GBPE", b"GBPE\x02", MAGIC + b"\x00", MAGIC + rule + rule,
+    MAGIC + record(256, 1), MAGIC + record(0, 257), MAGIC + rule + record(257, 2),
+  ];
+  for vocab in invalid {
+    assert(vocab_size(vocab).is_err());
+    assert(encode(b"", vocab).is_err());
+    assert(decode([], vocab).is_err());
+  }
+  assert(decode([0n, -1n], MAGIC).is_err());
+  assert(decode([4294967296n], MAGIC).is_err());
+}

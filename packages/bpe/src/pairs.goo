@@ -1,0 +1,37 @@
+// Keep the lexicographic order of two unsigned 16-bit IDs in an i32.
+// The smallest pair sorts first, even when an ID exceeds 32767.
+fn key(left: i32, right: i32) -> i32 { ((left - 32768) << 16) | right }
+fn pair(code: i32) -> (i32, i32) { ((code >> 16) + 32768, code & 65535) }
+
+// Sort once, count equal runs and retain the first pair in a tie.
+// Count adjacent positions before any non-overlapping replacements.
+fn best(ids: [i32]) -> Option<(i32, i32)> {
+  if ids.len() < 3 { return Option::None; }
+  let keys = [key(ids[i], ids[i + 1]) for i in range(ids.len() - 1)].sorted();
+  let mut start = 0;
+  let mut count = 1;
+  let mut selected = 0;
+  for (i, code) in keys.enumerate() {
+    if code != keys[start] { start = i; }
+    let length = i - start + 1;
+    if length > count {
+      selected = code;
+      count = length;
+    }
+  }
+  if count > 1 { Option::Some(pair(selected)) } else { Option::None }
+}
+
+#[test]
+fn unsigned_order_and_overlap() {
+  for left in [0, 255, 256, 32767, 32768, 65535] {
+    for right in [0, 255, 256, 32767, 32768, 65535] {
+      assert(pair(key(left, right)) == (left, right));
+    }
+  }
+  assert(best([1, 2]) == Option::None);
+  assert(best([1, 2, 3]) == Option::None);
+  assert(best([2, 2, 2]) == Option::Some((2, 2)));
+  assert(best([65535, 1, 65535, 1, 65535]) == Option::Some((1, 65535)));
+  assert(best([9, 2, 9, 1, 9, 1, 9, 2, 9]) == Option::Some((1, 9)));
+}

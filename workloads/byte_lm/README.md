@@ -4,8 +4,9 @@ This workload runs a small causal transformer on CPU or CUDA. The training
 program is written in Goo. It imports PyTorch for tensors, automatic
 differentiation and optimization. The default corpus is embedded, so a run
 needs no dataset or pretrained weights. The model is deliberately small
-enough for a short correctness test. To reuse an existing tokenizer,
-[train on packed token IDs](#train-on-packed-token-ids).
+enough for a short correctness test. [Learn a tokenizer in Goo](../../packages/bpe/README.md#fit-train-and-generate)
+or [train on packed token IDs](#train-on-packed-token-ids) prepared with
+an existing tokenizer.
 
 From the checkout, select a matching CPython environment with PyTorch.
 `goo` defaults to bytecode for Python 3.14. Pass `--python-version 3.12` or

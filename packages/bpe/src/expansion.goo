@@ -1,0 +1,46 @@
+use format::BASE;
+
+const LIMIT: i32 = 2 * 1024 * 1024;
+
+// Follow each left branch to a byte, then visit the deferred right
+// branches in reverse order. Even a 65,280-rule chain needs no host
+// recursion and each branch is visited once per occurrence.
+enum Pending {
+  Empty,
+  Right(i32, Pending),
+}
+
+struct Expansion {
+  ids: [int],
+  pairs: [(i32, i32)],
+  cursor: i32,
+  pending: Pending,
+  emitted: i32,
+}
+
+impl Expansion {
+  #[protocol(next)]
+  fn next_byte(self) -> Option<(i32, Self)> {
+    if self.emitted > LIMIT { return Option::None; }
+    let (mut id, mut pending, cursor) = match self.pending {
+      Pending::Empty => {
+        if self.cursor == self.ids.len() { return Option::None; };
+        (i32(self.ids[self.cursor]), self.pending, self.cursor + 1)
+      },
+      Pending::Right(value, rest) => (value, rest, self.cursor),
+    };
+    while id >= BASE {
+      let (left, right) = self.pairs[id - BASE];
+      pending = Pending::Right(right, pending);
+      id = left;
+    }
+    Option::Some((id, Self { pending, cursor, emitted: self.emitted + 1, ..self }))
+  }
+}
+
+fn expand(ids: [int], pairs: [(i32, i32)]) -> Result<bytes, str> {
+  let stream = Expansion { ids, pairs, cursor: 0, pending: Pending::Empty, emitted: 0 };
+  let raw = [b for b in stream];
+  if raw.len() > LIMIT { return Result::Err("decoded data exceeds 2 MiB"); }
+  Result::Ok(bytes(raw))
+}

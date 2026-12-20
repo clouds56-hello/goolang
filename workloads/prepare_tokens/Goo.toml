@@ -1,0 +1,7 @@
+[package]
+name = "prepare_tokens"
+version = "0.1.0"
+
+[dependencies]
+bpe = { path = "../../packages/bpe" }
+datasets = { path = "../../packages/datasets" }
