@@ -251,3 +251,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0230](0230-python-membership.md) | Membership with Python objects | Implemented |
 | [0231](0231-python-identity.md) | Python identity and negated type tests | Implemented |
 | [0232](0232-short-circuit-narrowing.md) | Union narrowing in short-circuit expressions | Proposed |
+| [0233](0233-chunked-projection-loss.md) | Chunked output projection and loss | Proposed |
