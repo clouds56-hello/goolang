@@ -8,6 +8,8 @@ mod fields;
 mod inheritance;
 #[path = "python_overloads.rs"]
 mod overloads;
+#[path = "python_predictor.rs"]
+mod predictor;
 #[path = "python_unions.rs"]
 mod unions;
 #[path = "python_views.rs"]

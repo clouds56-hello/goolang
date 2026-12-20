@@ -1,6 +1,6 @@
 # RFC 0267 · Expose the byte predictor to Goo callers
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Predictor migration](0264-byte-predictor-migration.md), [Named views](0266-named-python-views.md), [Call expansion](0213-python-call-expansion.md)
 
@@ -106,4 +106,16 @@ types to consumers of a standalone wheel is a separate decision.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review. The
+[predictor](../workloads/byte_predictor/src/model.goo) uses views
+over `Module` so a compatible child can replace the original layer.
+[Package tests](../tests/cli/python_predictor.rs) check the guide,
+argument errors and inferred weights and logits. The [Python caller](../tests/fixtures/predictor_client.py)
+checks direct calls, hook order, a missing weight, bad results and
+exact gradients after replacing two layers.
+
+Both [installed builds](../workloads/byte_predictor/README.md#verify-the-result)
+matched all five validation reports with discovery enabled and
+disabled. The [training comparison](../tests/byte_predictor.py)
+also matched FP32 and FP64 gradients, parameters and AdamW state
+over three updates on each host.

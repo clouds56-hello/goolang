@@ -41,16 +41,12 @@ Omit `--goo` to run the original Python model. The separate
   Each forward pass reads the current children and invokes them as
   modules. A hook that changes the embedding output affects the GRU.
   A copied model uses its own projection.
-- PyTorch registers the children at runtime. A file-local
-  [`#[pyi] impl Module`](../../docs/python.md#describe-python-calls-with-pyi)
-  describes the three calls. Goo infers `Tensor` for
-  `model.embedding(input_ids)` and `model.output(hidden)`, and
-  `(Tensor, Tensor)` for `model.recurrent(features)`. A hook that
-  returns an invalid result fails at that call.
-- All `Module` values in this file share those signatures. Keep
-  other architectures in their own files. Reading `model.embedding`
-  as a value is still dynamic. The declarations describe calls
-  and do not add any children to a Python object.
+- Goo callers see a [named view](../../docs/python.md#give-a-python-object-a-named-view)
+  called `BytePredictor`. It describes just this model. Goo infers
+  `Tensor` for `model.embedding.weight`, `model.embedding(input_ids)`
+  and `model.output(hidden)`, and `(Tensor, Tensor)` for
+  `model.recurrent(features)`. A hook that returns an invalid result
+  fails at that call.
 - [`collate`](src/batches.goo) accepts a list of one-dimensional
   CPU tensors. PyTorch pads the rows on the right. A local `#[pyi]`
   signature types the size queries. The mask comes from row lengths
@@ -59,6 +55,32 @@ Omit `--goo` to run the original Python model. The separate
 The sample resets the recurrent state for each window. It uses the
 DataLoader in the calling process. The comparison covers CPU
 training and transfer of parameters via state dictionaries.
+
+## Call the model from another Goo package
+
+Add a local dependency named `predictor` pointing to this directory.
+The [runnable example](../../rfcs/0267-byte-predictor-view.md#guide)
+shows the manifest and a complete program.
+
+```rust
+use predictor::batches::collate;
+use predictor::model::make_model;
+use python::torch::Tensor;
+
+fn predict(rows: [Tensor]) -> (Tensor, Tensor) {
+  let model = make_model();
+  let batch = collate(rows);
+  let logits = model(**batch)["logits"];
+  (model.embedding.weight, logits)
+}
+```
+
+Use `model(**batch)` to run PyTorch's module hooks. Calling
+`model.forward(**batch)` directly skips the outer hooks. Both paths
+invoke the current child modules. Replacing the projection with an
+`nn.Sequential` containing that projection still works. Reading
+`model.output.weight` afterward raises `AttributeError` because the
+container has no weight of its own.
 
 ## Verify the result
 
@@ -78,8 +100,10 @@ and prints the same five reports on a small test corpus.
 ```sh
 GOO_TEST_NATIVE=1 cargo test --locked --release --test python causal_epoch_client -- --ignored --nocapture
 cargo test --locked --release --test cli wheels::install_training_modules -- --ignored --nocapture
+cargo test --locked --release --test cli python_types::predictor -- --include-ignored --nocapture
 ```
 
 The first command tests the compiled modules. The second installs the
-wheels in fresh environments. See [RFC 0264](../../rfcs/0264-byte-predictor-migration.md)
+wheels in fresh environments. The third tests the [Goo caller](../../tests/cli/python_predictor.rs)
+with and without PyTorch type information. See [RFC 0264](../../rfcs/0264-byte-predictor-migration.md)
 for a minimal DataLoader call.

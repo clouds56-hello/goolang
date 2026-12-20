@@ -840,14 +840,12 @@ runs hooks on the module call.
   result. A method without a signature stays dynamic. Check a single
   result [with a suffix](#check-a-single-result).
 
-A callable can be a child module registered at runtime. The
-[byte predictor](../workloads/byte_predictor/src/model.goo) declares
-`fn recurrent(self, _: Tensor) -> (Tensor, Tensor);` in its
-`#[pyi] impl Module`. The expression `model.recurrent(features)`
-calls the current child with its hooks and checks the pair it
-returns. Reading `model.recurrent` alone still gives a `PyObject`.
-Keep the file focused on that architecture, since every `Module`
-in the file shares the signature.
+A signature such as `fn recurrent(self, _: Tensor) -> (Tensor, Tensor);`
+in a `#[pyi] impl Module` also works for a callable child. The
+expression `model.recurrent(features)` calls the current child with
+its hooks and checks the pair it returns. This declaration applies to
+every `Module` in the file. Reading `model.recurrent` alone still
+gives a `PyObject`.
 
 The [standard-library example](../rfcs/0257-python-call-signatures.md#guide)
 works without PyTorch. For a reusable Goo function that takes
@@ -901,6 +899,13 @@ usual attribute error. A replacement of the wrong class raises
   to select this view from a `Module` or a different view. It creates
   no Python subclass. Two views of `Module` can coexist in Goo, but
   a checked Python union cannot tell them apart by class.
+
+The [byte predictor](../workloads/byte_predictor/src/model.goo)
+returns a `BytePredictor` with a view for each kind of child.
+[Another Goo package](../workloads/byte_predictor/README.md#call-the-model-from-another-goo-package)
+can read `model.embedding.weight` and call `model(**batch)` without
+repeating any declarations. The caller gets the original parameter
+and can still backpropagate through the logits.
 
 ## Save a checked Python callable
 

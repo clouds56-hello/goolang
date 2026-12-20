@@ -8,12 +8,12 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Use a [named view](python.md#give-a-python-object-a-named-view) for
-the [byte predictor](../workloads/byte_predictor/README.md). Check
-that a caller in another Goo package can read `model.embedding.weight`
-and call the model with the collated batch. Keep the same Python
-client and [compare training results](../tests/byte_predictor.py)
-including hook effects and optimizer state.
+The [original Python predictor](../examples/causal_epoch/host.py)
+assigns `self.embedding = nn.Embedding(256, 32)` in its constructor.
+A Goo caller currently needs an annotation or a named view to get
+the type of that child. Check how much the compiler can infer from
+direct constructor calls without executing Python. Keep ambiguous
+assignments dynamic and verify parameter identity with the same model.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -809,6 +809,15 @@ signatures across Goo files and packages. In the [PyTorch comparison](../tests/f
 one model's `embedding` is an embedding table and the other's is a
 linear projection. Both hosts preserve the original parameters,
 run hooks and match gradients after a child is replaced.
+
+### 88. Use the registered predictor from another Goo package
+
+The [predictor view](../rfcs/0267-byte-predictor-view.md) types
+`model.embedding.weight` and `model(**batch)["logits"]` as tensors
+in a [second package](../tests/cli/python_predictor.rs). The
+[caller comparison](../tests/fixtures/predictor_client.py) verifies
+live child lookup, hooks, direct `forward` calls and gradients.
+The original Python training command still accepts the same wheels.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

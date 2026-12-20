@@ -101,8 +101,10 @@ parameters, replacement, copying, hook results, batches, logits,
 gradients and three AdamW updates in FP32 and FP64. Both builds also
 passed with installed PyTorch type information enabled.
 
-The model file uses [local signatures](0257-python-call-signatures.md)
-for the three child calls. The comparison also replaces each
+The model first used [local signatures](0257-python-call-signatures.md)
+for the three child calls. [RFC 0267](0267-byte-predictor-view.md)
+shares those types with other Goo packages through a named view.
+The comparison also replaces each
 output with an invalid value through a PyTorch hook. Both hosts
 raise `TypeError` before entering the next layer and accept a
 valid batch after the hook is removed.

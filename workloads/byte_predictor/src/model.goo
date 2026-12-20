@@ -3,25 +3,44 @@ use python::torch::Tensor;
 use python::torch::nn::{Module, Embedding, GRU, Linear};
 use python::types::MethodType;
 
-// This file uses Module only for BytePredictor. These signatures
-// describe calls to its children, including their PyTorch hooks.
 #[pyi]
-impl Module {
-  fn embedding(self, _: Tensor) -> Tensor;
-  fn recurrent(self, _: Tensor) -> (Tensor, Tensor);
-  fn output(self, _: Tensor) -> Tensor;
+pub type BytePredictor: Module {
+  embedding: WeightedLayer;
+  recurrent: Recurrent;
+  output: WeightedLayer;
+
+  fn forward(self, input_ids: Tensor, attention_mask: Tensor) -> dict<str, Tensor>;
+
+  #[protocol(call)]
+  fn predict(self, input_ids: Tensor, attention_mask: Tensor) -> dict<str, Tensor>;
+}
+
+// Keep the child types broad enough for PyTorch to replace a layer.
+// A weight is checked only when the caller reads it.
+#[pyi]
+type WeightedLayer: Module {
+  weight: Tensor;
+
+  #[protocol(call)]
+  fn apply(self, _: Tensor) -> Tensor;
+}
+
+#[pyi]
+type Recurrent: Module {
+  #[protocol(call)]
+  fn apply(self, _: Tensor) -> (Tensor, Tensor);
 }
 
 // Right padding cannot affect earlier recurrent states. The epoch
 // loop uses the attention mask when selecting targets for the loss.
-fn forward(model: Module, input_ids: Tensor, attention_mask: Tensor) -> dict<str, Tensor> {
+fn forward(model: BytePredictor, input_ids: Tensor, attention_mask: Tensor) -> dict<str, Tensor> {
   let features = model.embedding(input_ids);
   let (hidden, _) = model.recurrent(features);
   {"logits": model.output(hidden)}
 }
 
-pub fn make_model() -> Module {
-  let model = Module();
+pub fn make_model() -> BytePredictor {
+  let model = Module()$BytePredictor;
   model.embedding = Embedding(256, 32);
   model.recurrent = GRU(32, 64, batch_first: true);
   model.output = Linear(64, 256);

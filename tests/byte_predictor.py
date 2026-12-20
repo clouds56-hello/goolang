@@ -100,6 +100,11 @@ def check_binding():
     exact(model(batch["input_ids"], batch["attention_mask"]), ref(**batch))
   copy.load_state_dict(model.state_dict())
   exact(copy(**batch), ref(**batch))
+  # A compatible replacement can lack a top-level weight. Forward
+  # uses only the call, so it must never read that attribute.
+  copy.output = nn.Sequential(copy.output)
+  assert not hasattr(copy.output, "weight")
+  exact(copy(**batch), ref(**batch))
   reference = weakref.ref(copy)
   del copy
   gc.collect()
