@@ -1,0 +1,122 @@
+// Only AdamW's trainable factors need gradients and optimizer state.
+use std::env::var;
+use python::{PyObject, torch, operator, math};
+use python::builtins as py;
+use python::contextlib::ExitStack;
+use python::torch::nn;
+use python::torch::nn::functional;
+use main::setting;
+use rates::value;
+
+struct Projection {
+  linear: PyObject,
+  original: PyObject,
+  down: PyObject,
+  up: PyObject,
+  scale: float,
+}
+
+impl Projection {
+  fn new(linear: PyObject, rank: int, scale: float) -> Self {
+    let weight = linear.weight;
+    let inputs = int(weight.size(1));
+    let outputs = int(weight.size(0));
+    let bound = 1.0 / float(math::sqrt(inputs));
+    let down = nn::Parameter(weight.new_empty([rank, inputs]).uniform_(-bound, bound));
+    let up = nn::Parameter(weight.new_zeros([outputs, rank]));
+    Self { linear, original: weight, down, up, scale }
+  }
+
+  fn hook(self) -> PyObject {
+    // Capture only the factors and scale. A reference to the linear
+    // module here would create a cycle through its hook list.
+    let down = self.down;
+    let up = self.up;
+    let scale = self.scale;
+    let add = PyObject::callback((_: PyObject, args: PyObject, output: PyObject) => {
+      let hidden = functional::linear(args[0], down);
+      output + functional::linear(hidden, up) * scale
+    });
+    self.linear.register_forward_hook(add)
+  }
+
+  fn merge(self) {
+    let updated = self.original + self.up.matmul(self.down) * self.scale;
+    self.linear.weight = nn::Parameter(updated, requires_grad: false);
+  }
+}
+
+struct Adapters {
+  projections: [Projection],
+}
+
+fn count(parameters: PyObject) -> int {
+  let mut total = 0n;
+  for parameter in parameters { total += int(parameter.numel()); }
+  total
+}
+
+impl Adapters {
+  fn new(model: PyObject) -> Result<Self, str> {
+    let rank = setting("GOO_LORA_RANK", 0n, 0n, 2147483647n);
+    if rank == 0 {
+      if var("GOO_LORA_ALPHA").is_some() {
+        return Result::Err("GOO_LORA_ALPHA requires a positive GOO_LORA_RANK");
+      }
+      return Result::Ok(Self { projections: [] });
+    }
+    let scale = value("GOO_LORA_ALPHA", float(rank)) / float(rank);
+    if !(scale > 0.0 && scale < float("inf")) {
+      return Result::Err("GOO_LORA_ALPHA must give a positive finite scale");
+    }
+    let layers = if bool(operator::contains(model, "layer")) {
+      [model["layer"]]
+    } else {
+      [layer for layer in model["layers"]]
+    };
+    let limit = min(int(layers[0].linear1.in_features), int(layers[0].linear1.out_features));
+    if rank > limit { return Result::Err(f"GOO_LORA_RANK cannot exceed {limit}"); }
+    model.requires_grad_(false);
+    let projections = [Projection::new(linear, rank, scale)
+      for layer in layers for linear in [layer.linear1, layer.linear2]];
+    let adapters = Self { projections };
+    let trainable = count(adapters.parameters(model));
+    let base = count(model.parameters());
+    println(f"adapter rank {rank} trainable parameters {trainable} frozen parameters {base}");
+    Result::Ok(adapters)
+  }
+
+  fn parameters(self, model: PyObject) -> PyObject {
+    if self.projections.len() == 0 { return model.parameters(); }
+    py::list([factor for p in self.projections for factor in [p.down, p.up]])
+  }
+
+  // Keep hooks through any backward recomputation. Each registration
+  // is a Python context manager that removes itself on exit.
+  fn training<T>(self, run: () => Result<T, str>) -> Result<T, str> {
+    if self.projections.len() == 0 { return run(); }
+    with ExitStack() as stack {
+      for p in self.projections { stack.enter_context(p.hook()); }
+      return run();
+    }
+    Result::Err("adapter training did not finish")
+  }
+
+  // Install temporary parameters inside an active scope so a partial
+  // merge, a failed validation and a failed save all restore the base.
+  fn enter(self) {}
+
+  fn merge(self) {
+    if self.projections.len() == 0 { return; }
+    let device = self.projections[0].original.device;
+    with torch::no_grad() {
+      with torch::autocast(device.type, enabled: false) {
+        for p in self.projections { p.merge(); }
+      }
+    }
+  }
+
+  fn exit(self) {
+    for p in self.projections { p.linear.weight = p.original; }
+  }
+}

@@ -1,6 +1,6 @@
 # RFC 0208 · Low-rank fine-tuning of frozen transformers
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Layer recomputation](0198-activation-checkpointing.md), [standalone models](0201-standalone-models.md), [supervised fine-tuning](0202-supervised-fine-tuning.md), [epoch selection](0206-fine-tuning-epoch-selection.md), [Python arithmetic](0207-python-arithmetic.md)
 
@@ -104,5 +104,16 @@ optimizer restarts are independent extensions.
 
 ## Decision and evidence
 
-Proposed to reduce trainable state while preserving ordinary
-standalone inference.
+The [trainer](../workloads/byte_lm/src/adapters.goo) now trains the
+two feed-forward projections per layer and publishes merged weights.
+An [independent implementation](../tests/low_rank.py) matched
+initial factors, gradients, AdamW state, merged weights and logits.
+Checks covered both hosts, FP32 and BF16, kernels, tied embeddings,
+saved tokenizers, recomputation, selection and failure cleanup.
+
+[Measurements](../workloads/byte_lm/README.md#measure-optimizer-state-and-accuracy)
+on two small CPU tasks found rank 4 used 12,320 bytes of AdamW
+tensors against 274,552 for full tuning. It predicted zero or one
+of 16 unseen pairs exactly in copying and 13 to 16 in letter
+shifting after copying. Full tuning had lower loss for every seed
+and remains the default.

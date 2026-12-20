@@ -3923,6 +3923,12 @@ fn byte_lm_epoch_selection() {
   run_data_pipeline("epoch_selection");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_low_rank() {
+  run_data_pipeline("low_rank");
+}
+
 fn default_dimensions(cmd: &mut Command) -> &mut Command {
   cmd
     .env_remove("GOO_LEARNING_RATE")
@@ -3981,7 +3987,7 @@ fn run_data_pipeline(suite: &str) {
         | "fine_tune"
         | "record_score"
     );
-    if matches!(suite, "resume" | "epoch_selection") || extension_client {
+    if matches!(suite, "resume" | "epoch_selection" | "low_rank") || extension_client {
       let ops = Package::load("workloads/train_ops")
         .unwrap()
         .check()

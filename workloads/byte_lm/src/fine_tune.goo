@@ -16,11 +16,13 @@ use accumulation::set_micro_batch_size;
 use clipping::{environment as norm_limit, set_max_grad_norm};
 use recompute::set_activation_checkpointing;
 use rates::Schedule;
+use adapters::Adapters;
 
 struct Training {
   device: str,
   model: PyObject,
   optimizer: PyObject,
+  adapters: Adapters,
   records: Records,
   rates: Schedule,
   bf16: bool,
@@ -73,8 +75,9 @@ impl Training {
     if recompute { set_activation_checkpointing(model, true); }
     if limit > 0.0 { set_max_grad_norm(model, limit)?; }
     if rows < size { set_micro_batch_size(model, rows); }
-    let optimizer = optim::AdamW(model.parameters(), lr: rates.peak);
-    Result::Ok(Self { device, model, optimizer, records, rates, bf16 })
+    let adapters = Adapters::new(model)?;
+    let optimizer = optim::AdamW(adapters.parameters(model), lr: rates.peak);
+    Result::Ok(Self { device, model, optimizer, adapters, records, rates, bf16 })
   }
 
   fn update(self, before: Epoch, batch: Examples) -> Result<Epoch, str> {
@@ -93,7 +96,8 @@ impl Training {
 
   fn epoch(self, path: str, start: int) -> Result<Epoch, str> {
     let initial = Epoch { rows: 0n, tokens: 0n, steps: start, total: 0.0 };
-    self.records.fold(path, initial, self.update).map_err(reason => f"{path} {reason}")
+    self.adapters.training(() => self.records.fold(path, initial, self.update))
+      .map_err(reason => f"{path} {reason}")
   }
 }
 
@@ -127,26 +131,33 @@ fn fit(
     steps = stats.steps;
     let mean = stats.total / float(stats.tokens);
     println(f"epoch {i + 1} updates {steps} rows {stats.rows} tokens {stats.tokens} completion loss {mean:.8f}");
-    if valid != "" {
-      let scores = evaluate(job.model, valid, job.records)?;
-      if !bool(operator::eq(validation, file_id(valid))) {
-        return Result::Err(f"{valid} changed during validation");
+    let last = i + 1 == epochs;
+    if valid == "" && !last { continue; }
+    with job.adapters {
+      job.adapters.merge();
+      if valid != "" {
+        let scores = evaluate(job.model, valid, job.records)?;
+        if !bool(operator::eq(validation, file_id(valid))) {
+          return Result::Err(f"{valid} changed during validation");
+        }
+        let data = report(scores);
+        println(f"epoch {i + 1} validation {data}");
+        let loss = float(scores["loss"]);
+        if candidate != "" && loss < lowest {
+          check_weights(job.model)?;
+          // Release the previous private copy before writing another.
+          if selected != 0 { Path(candidate).unlink(); }
+          save_model(job.model, candidate)?;
+          selected = i + 1;
+          lowest = loss;
+        }
       }
-      let data = report(scores);
-      println(f"epoch {i + 1} validation {data}");
-      let loss = float(scores["loss"]);
-      if candidate != "" && loss < lowest {
+      if last && selected != epochs {
         check_weights(job.model)?;
-        // Release the previous private copy before writing another.
-        if selected != 0 { Path(candidate).unlink(); }
-        save_model(job.model, candidate)?;
-        selected = i + 1;
-        lowest = loss;
+        if candidate == "" { save_model(job.model, args[3])?; }
       }
     }
   }
-  if selected != epochs { check_weights(job.model)?; }
-  if candidate == "" { save_model(job.model, args[3])?; }
   Result::Ok(selected)
 }
 

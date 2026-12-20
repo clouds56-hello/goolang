@@ -551,6 +551,9 @@ batches of three and two, with and without a saved tokenizer.
   is 16. The last batch can be shorter. Keep the file unchanged
   between passes. The command preserves file order. Shuffle your
   training split beforehand if needed.
+- [Low-rank training](#fine-tune-a-frozen-model) freezes the base
+  and tunes the feed-forward projections. Leave `GOO_LORA_RANK`
+  unset to update the full model.
 - The [trainer settings](#configure-training) for device, seed, FP32
   or BF16, loss layout, [micro batches](#accumulate-gradients-in-smaller-passes),
   [recomputation](#recompute-transformer-layers-during-backward),
@@ -712,6 +715,91 @@ The model learned this small copying task with one fixed prompt
 format. All seeds predicted every validation token, yet one missed
 a test token. This experiment gives no estimate of performance on
 longer sequences or natural-language instructions.
+
+## Fine-tune a frozen model
+
+Start with [a checkpoint and two record files](#evaluate-completion-predictions).
+Set `GOO_LORA_RANK` to a positive integer to train two small matrices
+for each feed-forward projection in each layer. Full training remains
+the default. Use a separate test file to decide whether the accuracy
+is sufficient for your project.
+
+```sh
+GOO_LORA_RANK=4 GOO_LORA_ALPHA=8 GOO_EPOCHS=3 \
+  GOO_EVAL_RECORDS=target/records/held.jsonl GOO_SELECT_EPOCH=best \
+  goo run workloads/byte_lm -t native -- \
+  fine_tune target/records/base.pt target/records/train.jsonl target/records/merged.pt
+goo run workloads/byte_lm -t python -- score_records target/records/merged.pt target/records/held.jsonl
+```
+
+The [adapter](src/adapters.goo) freezes every original parameter,
+including embeddings and attention. For each `linear1` and `linear2`,
+it learns a down projection `A` and an up projection `B`. Training adds
+`B(A(x)) * scale` to the output. The down projection starts random.
+The up projection starts at zero, so the model begins with the base
+predictions. AdamW and gradient clipping see only these new tensors.
+
+- Choose a rank up to the smaller of `width` and `ff_width`. The rank
+  defaults to zero for full tuning. For a positive rank, the scale
+  is `GOO_LORA_ALPHA / GOO_LORA_RANK`. Alpha defaults to the rank.
+  The scale must be positive and finite.
+- [Validation](#select-the-best-fine-tuning-epoch) and publication use
+  merged FP32 weights `W + (B @ A) * scale`. Separate products during
+  training may round differently. The trainer restores the frozen
+  weights between epochs. The input file stays unchanged.
+- Open the output with `load_model`, `score_records` or `generate`.
+  The file is a complete [standalone model](#export-a-standalone-model).
+  Further fine-tuning starts with a fresh optimizer and, when enabled,
+  new factors.
+
+### Measure optimizer state and accuracy
+
+The trainable count is `2 * layers * rank * (width + ff_width)`.
+With two layers, width 32 and feed-forward width 64, the
+[CPU test](../../tests/low_rank.py) measured the following after
+one AdamW update. The byte model has 34,304 original parameters.
+
+| Mode | Trainable values | AdamW tensor bytes |
+| --- | ---: | ---: |
+| Full | 34,304 | 274,552 |
+| Rank 4 | 1,536 | 12,320 |
+
+The byte counts include both FP32 moments and the step counters.
+The base model, activations, gradients and temporary merged weights
+take additional memory. High ranks can increase the total cost.
+
+Run these checks on a Linux CPU with PyTorch. Set `GOO_HOST=native`
+to repeat either experiment on the native host.
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_low_rank -- --ignored --nocapture
+cargo build --release --locked
+GOO_HOST=python bun scripts/compare_completions.ts --rank=4
+GOO_HOST=python bun scripts/compare_completions.ts --rank=4 --shift
+```
+
+The first run repeats the [copying task](#compare-predictions-on-unseen-letter-pairs)
+after eight pretraining updates. The second trains the full model to
+copy the 32 training pairs for 128 updates first. It then asks for
+the next letter in each position, wrapping `h` to `a`. For example,
+`next ah: ` should give `ba\n`. Both tasks keep the same disjoint
+prompt pairs. Each comparison starts both methods from the same
+weights and uses 128 updates with the default learning rate and
+scale one. Both hosts agreed with CPython 3.14 and PyTorch 2.15.0.
+
+| Task | Seed | Full test loss | Rank 4 test loss | Full exact rows | Rank 4 exact rows |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Copy | 7 | 0.04305 | 3.85568 | 15/16 | 0/16 |
+| Copy | 42 | 0.01875 | 3.91924 | 16/16 | 1/16 |
+| Copy | 123 | 0.01629 | 3.91674 | 16/16 | 0/16 |
+| Shift after copying | 7 | 0.00718 | 0.31006 | 16/16 | 13/16 |
+| Shift after copying | 42 | 0.00636 | 0.22182 | 16/16 | 14/16 |
+| Shift after copying | 123 | 0.00587 | 0.12583 | 16/16 | 16/16 |
+
+Full training gave lower loss in all six runs. Rank 4 did better
+on the second experiment, which changed both the base and the task.
+These small examples give no guarantee for a particular pretrained
+model. See [RFC 0208](../../rfcs/0208-low-rank-fine-tuning.md).
 
 ## Accumulate gradients in smaller passes
 

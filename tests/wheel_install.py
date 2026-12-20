@@ -229,6 +229,13 @@ def check_saved_tokenizer(python, folder, train):
       examples.name, "answers.pt", cwd=folder, env={**env, "GOO_BATCH_SIZE": "2",
         "GOO_SELECT_EPOCH": "best", "GOO_EPOCHS": "2"})
     assert "epoch 1 updates 2 rows 3 tokens 6" in report
+    adapter = command(python, "-I", "-m", "byte_lm", "fine_tune", "model.pt",
+      examples.name, "merged.pt", cwd=folder, env={**env, "GOO_LORA_RANK": "2",
+        "GOO_SELECT_EPOCH": "best", "GOO_EPOCHS": "2"})
+    assert adapter.startswith("adapter rank 2 trainable parameters 384 ")
+    winner = int(adapter.splitlines()[-1].removeprefix("selected epoch "))
+    candidate = adapter.splitlines()[2 * winner].split(" validation ")[1]
+    (folder / "merged.json").write_text(candidate, encoding="utf-8")
     examples.unlink()
     score = command(python, "-I", "-m", "byte_lm", "score_records", "answers.pt", validation.name,
       cwd=folder, env=env)
@@ -250,6 +257,11 @@ model = byte_lm.load_checkpoint("codes.pt")
 assert len(byte_lm.bpe_vocabulary(model)) == 9
 standalone = byte_lm.load_model("model.pt")
 trained = byte_lm.load_model("answers.pt")
+merged = byte_lm.load_model("merged.pt")
+assert byte_lm.bpe_vocabulary(merged) == byte_lm.bpe_vocabulary(model)
+assert merged["head"].weight.equal(standalone["head"].weight)
+assert not merged["layer"].linear1.weight.equal(standalone["layer"].linear1.weight)
+assert byte_lm.evaluate_records(merged, "held.jsonl") == json.loads(Path("merged.json").read_text())
 assert byte_lm.bpe_vocabulary(trained) == byte_lm.bpe_vocabulary(model)
 assert byte_lm.generate_bytes(trained, b"ab", max_new_tokens=1)[1][0] == 256
 assert not trained["head"].weight.equal(standalone["head"].weight)

@@ -304,9 +304,15 @@ embeddings, normalize activations and scale gradients.
 
 ### 31. Reduce the cost of fine-tuning
 
-Train low-rank updates to frozen transformer layers. Measure trainable
-parameters and optimizer memory, compare held-out loss, and verify
-that the merged model runs with the existing loader.
+[Low-rank tuning](../workloads/byte_lm/README.md#fine-tune-a-frozen-model)
+froze 34,304 original parameters and trained 1,536 values. The
+[CPU comparison](../workloads/byte_lm/README.md#measure-optimizer-state-and-accuracy)
+used less AdamW storage and gave higher test loss on both tasks.
+
+### 32. Slice arrays and tensors from Goo
+
+Use half-open slices and multiple axes on Python objects. Check
+aliasing, in-place updates and tensor gradients against Python writes.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

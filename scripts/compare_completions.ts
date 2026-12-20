@@ -9,6 +9,12 @@ const goo = process.env.GOO_BIN || join(root, "target/release/goo");
 const python = process.env.GOO_PYTHON || "python3";
 const target = process.env.GOO_HOST || "python";
 const select = process.argv.includes("--select");
+const transfer = process.argv.includes("--shift");
+const rank = process.argv.find(arg => arg.startsWith("--rank="))?.slice(7);
+if (rank !== undefined && (select || !/^[1-9][0-9]*$/.test(rank) || Number(rank) > 32)) {
+  throw new Error("Choose --rank=1 through --rank=32 or --select");
+}
+if (transfer && !rank) throw new Error("Use --shift with --rank=N");
 if (!["python", "native"].includes(target)) throw new Error("Use GOO_HOST=python or native");
 const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GOO_")));
 const env = {
@@ -22,13 +28,14 @@ function run(command: string[], settings: Record<string, string> = {}) {
   return result.stdout.toString().trim();
 }
 
-function examples(path: string, offsets: number[]) {
+function examples(path: string, offsets: number[], shift = false) {
   const alphabet = "abcdefgh";
   const rows: string[] = [];
   for (let i = 0; i < alphabet.length; i++) {
     for (const offset of offsets) {
-      const pair = alphabet[i] + alphabet[(i + offset) % alphabet.length];
-      rows.push(JSON.stringify({ prompt: "copy " + pair + ": ", completion: pair + "\n" }));
+      const pair = (start: number) => alphabet[start % alphabet.length] + alphabet[(start + offset) % alphabet.length];
+      const prompt = (shift ? "next " : "copy ") + pair(i) + ": ";
+      rows.push(JSON.stringify({ prompt, completion: pair(shift ? i + 1 : i) + "\n" }));
     }
   }
   writeFileSync(path, rows.join("\n") + "\n");
@@ -52,20 +59,48 @@ try {
   const [train, valid, test, base, tuned] = ["train.jsonl", "valid.jsonl", "test.jsonl", "base.pt", "tuned.pt"]
     .map(name => join(dir, name));
   // Each letter appears equally often in each position of every split.
-  examples(train, [0, 2, 5, 7]);
-  examples(valid, [1, 4]);
-  examples(test, [3, 6]);
+  const prior = join(dir, "prior.jsonl");
+  if (transfer) examples(prior, [0, 2, 5, 7]);
+  examples(train, [0, 2, 5, 7], transfer);
+  examples(valid, [1, 4], transfer);
+  examples(test, [3, 6], transfer);
   const score = (path: string) => summary(run([...command, "score_records", path, test]));
-  console.log(target, select
-    ? "seed | selected epoch | final validation | selected validation | final test | selected test"
-    : "seed | initial test | final validation | final test (loss, correct tokens, correct rows)");
+  const heading = rank
+    ? "seed | full validation | rank " + rank + " validation | full test | rank " + rank + " test"
+    : select
+      ? "seed | selected epoch | final validation | selected validation | final test | selected test"
+      : "seed | initial test | final validation | final test (loss, correct tokens, correct rows)";
+  console.log(target, transfer ? "shift " + heading : heading);
   for (const seed of ["7", "42", "123"]) {
-    run(command, { GOO_STEPS: "8", GOO_SAVE_STATE: base, GOO_SEED: seed, GOO_LAYERS: "2" });
+    const start = transfer ? join(dir, "start.pt") : base;
+    run(command, { GOO_STEPS: "8", GOO_SAVE_STATE: start, GOO_SEED: seed, GOO_LAYERS: "2" });
+    if (transfer) {
+      run([...command, "fine_tune", start, prior, base], {
+        GOO_EPOCHS: "128", GOO_BATCH_SIZE: "32", GOO_SEED: seed,
+      });
+    }
     const settings = { GOO_EVAL_RECORDS: valid, GOO_EPOCHS: "128", GOO_BATCH_SIZE: "32", GOO_SEED: seed };
     const log = run([...command, "fine_tune", base, train, tuned], settings).split("\n");
     const prefix = "epoch 128 validation ";
     if (log.length !== 256 || !log[255].startsWith(prefix)) throw new Error("Incomplete training run");
     const final = summary(log[255].slice(prefix.length));
+    if (rank) {
+      const merged = join(dir, "merged.pt");
+      const adapted = run([...command, "fine_tune", base, train, merged], {
+        ...settings, GOO_LORA_RANK: rank,
+      }).split("\n");
+      const trainable = 2 * 2 * Number(rank) * (32 + 64);
+      const expected = "adapter rank " + rank + " trainable parameters " + trainable + " frozen parameters 34304";
+      if (adapted.length !== 257 || adapted[0] !== expected || !adapted[256].startsWith(prefix)) {
+        throw new Error("Unexpected adapter training report");
+      }
+      const validation = adapted[256].slice(prefix.length);
+      if (run([...command, "score_records", merged, valid]) !== validation) {
+        throw new Error("Reopened model has a different validation score");
+      }
+      console.log(seed, "|", final, "|", summary(validation), "|", score(tuned), "|", score(merged));
+      continue;
+    }
     if (!select) {
       console.log(seed, "|", score(base), "|", final, "|", score(tuned));
       continue;
