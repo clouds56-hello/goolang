@@ -55,6 +55,18 @@ const NE: u32 = (3 << 5) | 16 | 7;
 const GT: u32 = (4 << 5) | 16 | 4;
 const GE: u32 = (5 << 5) | 16 | 12;
 
+fn comparison_code(op: Binary) -> u32 {
+  match op {
+    Binary::Eq => EQ,
+    Binary::Ne => NE,
+    Binary::Lt => LT,
+    Binary::Le => LE,
+    Binary::Gt => GT,
+    Binary::Ge => GE,
+    _ => unreachable!("expected a comparison"),
+  }
+}
+
 pub(super) fn write_function(version: Version) -> Result<Code> {
   // Prefer a byte stream for deterministic UTF-8. A host can also replace
   // stdout with a text stream such as io.StringIO.
@@ -311,7 +323,13 @@ impl Builder {
       }
       PythonOp::Binary(op, left, right) => {
         self.pair(left.reg, right.reg);
-        self.asm.op(BinaryOp, arithmetic_code(*op));
+        if op.is_comparison() {
+          // Clear the boolean-result flag. Preserve rich results without
+          // invoking __bool__ on a tensor or a user-defined object.
+          self.asm.op(CompareOp, comparison_code(*op) & !16);
+        } else {
+          self.asm.op(BinaryOp, arithmetic_code(*op));
+        }
       }
       PythonOp::Positional => self.asm.op(BuildList, 0),
       PythonOp::Keywords => self.asm.op(BuildMap, 0),
@@ -1264,12 +1282,7 @@ impl Builder {
     }
     let (byte, arg) = match op {
       Add | Sub | Mul | Shl | Shr | BitAnd | BitOr | BitXor => (BinaryOp, arithmetic_code(op)),
-      Eq => (CompareOp, EQ),
-      Ne => (CompareOp, NE),
-      Lt => (CompareOp, LT),
-      Le => (CompareOp, LE),
-      Gt => (CompareOp, GT),
-      Ge => (CompareOp, GE),
+      Eq | Ne | Lt | Le | Gt | Ge => (CompareOp, comparison_code(op)),
       _ => unreachable!("operator already lowered"),
     };
     self.asm.op(byte, arg);

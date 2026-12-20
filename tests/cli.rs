@@ -28,6 +28,8 @@ mod process;
 mod protocols;
 #[path = "cli/public_overloads.rs"]
 mod public_overloads;
+#[path = "cli/python_comparisons.rs"]
+mod python_comparisons;
 #[path = "cli/python_defaults.rs"]
 mod python_defaults;
 #[path = "cli/python_expansion.rs"]

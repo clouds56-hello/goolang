@@ -23,9 +23,9 @@ fn measure(model: PyObject, path: str, records: Records) -> Result<PyObject, str
     let scores = logits(model, batch.inputs.to(device));
     let labels = batch.labels.to(device);
     total.add_(sum_loss(scores.flatten(0, 1), labels.flatten()));
-    let matches = scores.argmax(2).eq(labels);
+    let matches = scores.argmax(2) == labels;
     correct.add_(matches.sum());
-    whole.add_(matches.logical_or(labels.eq(-100)).all(1).sum());
+    whole.add_(matches.logical_or(labels == -100).all(1).sum());
     Result::Ok(Counts {
       rows: counts.rows + batch.rows, batches: counts.batches + 1,
       tokens: counts.tokens + batch.tokens,

@@ -49,8 +49,6 @@ fn arithmetic_preserves_static_boundaries() {
     ("let m = x + bytearray(2);", "requires a scalar or PyObject"),
     ("let ok = !x;", "expected bool, found PyObject"),
     ("if x + 2 {}", "expected bool, found PyObject"),
-    ("let ok = x == x;", "invalid operands for Eq"),
-    ("let ok = x < x;", "invalid operands for Lt"),
     ("let total = [x, x].sum();", "sum requires numeric elements"),
   ] {
     write(

@@ -64,7 +64,7 @@ impl Sampling {
         out[.., end] = token;
       } else {
         out[.., end] = torch::where(finished, self.stop_id, token);
-        finished.logical_or_(token.eq(self.stop_id));
+        finished.logical_or_(token == self.stop_id);
         if bool(finished.all().item()) {
           return out[.., ..end + 1].clone();
         }

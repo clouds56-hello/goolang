@@ -460,19 +460,23 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             .into()
         }
       }
-      E::Binary(
-        Binary::And
-        | Binary::Or
-        | Binary::Eq
-        | Binary::Ne
-        | Binary::In
-        | Binary::Lt
-        | Binary::Le
-        | Binary::Gt
-        | Binary::Ge,
-        _,
-        _,
-      ) => Ty::Bool,
+      E::Binary(Binary::And | Binary::Or | Binary::In, _, _) => Ty::Bool,
+      E::Binary(op, left, right) if op.is_comparison() => {
+        if self.builder.env.scopes.python_imports.is_none() {
+          return Some(Ty::Bool);
+        }
+        // A Python comparison can supply the receiver of the next call.
+        // Do not select a boolean method while an operand is unresolved.
+        let a = self.expr(left, locals);
+        let b = self.expr(right, locals);
+        if a == Some(Ty::PyObject) || b == Some(Ty::PyObject) {
+          Ty::PyObject
+        } else if a.as_ref().is_none_or(opaque) || b.as_ref().is_none_or(opaque) {
+          return self.unknown_part();
+        } else {
+          Ty::Bool
+        }
+      }
       E::Binary(op, left, right) => {
         use Binary::*;
         let operand = |p: &mut Self, expr: &Expr| {

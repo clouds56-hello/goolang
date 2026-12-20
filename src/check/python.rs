@@ -54,8 +54,13 @@ impl Builder<'_, '_> {
     }
     let operand = |value: Value| {
       if value.ty != Ty::PyObject && value.ty.scalar().is_none() {
+        let operation = if op.is_comparison() {
+          "comparison"
+        } else {
+          "arithmetic"
+        };
         return Err(span.error(format!(
-          "Python arithmetic requires a scalar or PyObject, found {}",
+          "Python {operation} requires a scalar or PyObject, found {}",
           value.ty
         )));
       }

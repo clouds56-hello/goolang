@@ -15,8 +15,9 @@ milestones address common costs in a real project.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Move a Python training component into Goo | Run an existing Python client with its own loader, settings and validation hooks through a fresh wheel and compare predictions |
-| 2 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
+| 1 | [Move a Python training component into Goo](../rfcs/0218-python-training-epoch.md) | Run an existing Python client with its own loader, settings and validation hooks through a fresh wheel and compare predictions |
+| 2 | Train a decoder with rotary positions, RMS normalization and a gated feed-forward layer | Compare scores, gradients and optimizer updates with independent PyTorch and evaluate on held-out data |
+| 3 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
 
 CPU results establish correctness on the tested hosts. CUDA code
 generation can be tested without a GPU, but training and timing on
@@ -382,6 +383,13 @@ from 31 to 448 tokens/s on bytecode and 28 to 378 on native. The
 saves each worker’s byte offset with a shared model and optimizer.
 Switching hosts mid-epoch in either direction matched uninterrupted
 training, including when one shard ended early.
+
+### 40. Use Python comparisons to build masks
+
+[Rich comparisons](python.md#compare-python-values) keep Python
+objects intact, so `labels != -100` selects the scored tokens.
+[NumPy and PyTorch tests](../tests/fixtures/python_masks.py) check
+indexing, gradients and explicit conversion to a truth value.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -71,10 +71,10 @@ fn label_count(model: PyObject, inputs: PyObject, targets: PyObject) -> int {
   let vocab = int(model["tokens"].num_embeddings);
   if int(inputs.min().item()) < 0 || int(inputs.max().item()) >= vocab ||
     int(targets.max().item()) >= vocab ||
-    bool(targets.lt(0).logical_and(targets.ne(-100)).any().item()) {
+    bool(((targets < 0) & (targets != -100)).any().item()) {
     return -1n;
   }
-  int(targets.ne(-100).sum().item())
+  int((targets != -100).sum().item())
 }
 
 fn global_count(

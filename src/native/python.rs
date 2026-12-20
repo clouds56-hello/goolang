@@ -330,6 +330,12 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
       PythonOp::Binary(op, left, right) => {
         use Binary::*;
         let function = match op {
+          Eq => "Py_EQ",
+          Ne => "Py_NE",
+          Lt => "Py_LT",
+          Le => "Py_LE",
+          Gt => "Py_GT",
+          Ge => "Py_GE",
           Add => "PyNumber_Add",
           Sub => "PyNumber_Subtract",
           Mul => "PyNumber_Multiply",
@@ -341,10 +347,15 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
           BitAnd => "PyNumber_And",
           BitOr => "PyNumber_Or",
           BitXor => "PyNumber_Xor",
-          _ => unreachable!("expected an arithmetic operator"),
+          _ => unreachable!("expected a Python binary operator"),
+        };
+        let helper = if op.is_comparison() {
+          "py_compare"
+        } else {
+          "py_binary"
         };
         format!(
-          "py_binary({function}, {}, {})",
+          "{helper}({function}, {}, {})",
           self.positional(left),
           self.positional(right)
         )

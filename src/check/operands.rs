@@ -231,7 +231,7 @@ impl Builder<'_, '_> {
       let (code, b) = self.region(|builder| builder.expr_at(right, column, false))?;
       let a = self.peer_operand(op, left, &b.ty)?;
       self.code.extend(code);
-      return self.binary(op, a, b, span);
+      return self.paired_values(op, a, b, span);
     }
     let first = match source {
       Source::Result(ty) => Some(ty),
@@ -250,6 +250,15 @@ impl Builder<'_, '_> {
     } else {
       self.lower_expr(right, Hint::Value(operand_hint(right, expected)), false)?
     };
+    self.paired_values(op, a, b, span)
+  }
+
+  // Dispatch explicit comparisons here. Compiler-generated comparisons
+  // (e.g. structured equality) still need a static boolean operation.
+  fn paired_values(&mut self, op: Binary, a: Value, b: Value, span: Span) -> Result<Value> {
+    if op.is_comparison() && (a.ty == Ty::PyObject || b.ty == Ty::PyObject) {
+      return self.python_binary(op, a, b, span);
+    }
     self.binary(op, a, b, span)
   }
 

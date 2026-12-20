@@ -214,6 +214,17 @@ static PyObject *py_power(PyObject *base, PyObject *exponent) {
   return PyNumber_Power(base, exponent, Py_None);
 }
 
+// RichCompareBool can short-circuit identical operands and coerces
+// custom results. Retain the object returned by RichCompare instead.
+static W py_compare(int relation, GooArg lhs, GooArg rhs) {
+  PyObject *left = lhs.convert(lhs.value);
+  PyObject *right = rhs.convert(rhs.value);
+  PyObject *result = PyObject_RichCompare(left, right, relation);
+  drop(right);
+  drop(left);
+  return py_hold(result);
+}
+
 static W py_binary(binaryfunc operation, GooArg lhs, GooArg rhs) {
   PyObject *left = lhs.convert(lhs.value);
   PyObject *right = rhs.convert(rhs.value);

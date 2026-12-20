@@ -48,6 +48,13 @@ pub(crate) fn format_arity(count: usize, span: Span) -> Result<usize, Diagnostic
 }
 
 impl Binary {
+  pub(crate) fn is_comparison(self) -> bool {
+    matches!(
+      self,
+      Self::Eq | Self::Ne | Self::Lt | Self::Le | Self::Gt | Self::Ge
+    )
+  }
+
   pub(crate) fn primitive(self) -> Option<Operation> {
     use Operation as Op;
     Some(match self {

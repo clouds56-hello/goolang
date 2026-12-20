@@ -43,7 +43,7 @@ impl Records {
 
   fn batch(self, parts: [bytes]) -> Result<Examples, str> {
     let (inputs, labels) = self.text.from_parts(parts)?;
-    let tokens = int(labels.ne(-100).sum().item());
+    let tokens = int((labels != -100).sum().item());
     Result::Ok(Examples { inputs, labels, tokens, rows: int(parts.len() / 2) })
   }
 

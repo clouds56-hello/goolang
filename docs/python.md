@@ -69,6 +69,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `obj.field = value;`, `obj[key] = value;` | Write to a Python attribute or item |
 | `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
 | `x * scale + bias` | [Compute with a Python value](#arithmetic-with-python-values) and retain the result |
+| `x[labels != -100]` | [Use a comparison result](#compare-python-values) as an index |
 | `optimizer.step(closure: callback)` | Pass a Python callable with a keyword label |
 | `call(*values, **options)` | [Forward a Python call](#forward-a-python-call) |
 | `for batch in loader { ... }` | [Read one Python item at a time](#iterate-over-python-objects) |
@@ -197,9 +198,52 @@ hook.
   call the appropriate Python method, such as `x.add_(delta)`.
   A [Python attribute or item](#assign-python-attributes-and-items)
   still requires plain `=`.
-- For a tensor comparison, use a method such as `x.eq(y)`. Convert
-  truth values explicitly, for example `bool(x.eq(y).all().item())`.
-  See [RFC 0207](../rfcs/0207-python-arithmetic.md).
+
+See [RFC 0207](../rfcs/0207-python-arithmetic.md).
+
+## Compare Python values
+
+A comparison involving a `PyObject` returns a `PyObject`. For
+example, a PyTorch tensor comparison gives a mask that can select
+the non-padding labels. Both the mask and the indexed tensor stay
+on their original device.
+
+```rust
+use python::{PyObject, torch};
+
+fn score_rows(scores: PyObject, labels: PyObject) -> PyObject {
+  scores[labels != -100]
+}
+
+fn main() {
+  let labels = torch::tensor([3, -100, 1]);
+  let scores = torch::tensor([2.0, 4.0, 5.0], requires_grad: true);
+  score_rows(scores, labels).sum().backward();
+  println(float(scores.grad[0]), float(scores.grad[1]), float(scores.grad[2]));
+}
+```
+
+With PyTorch this prints `1.0 0.0 1.0`. See the
+[completion scorer](../workloads/byte_lm/src/record_score.goo) and
+[array and tensor checks](../tests/fixtures/python_masks.py).
+
+- Use `==`, `!=`, `<`, `<=`, `>` or `>=` with a Python object on at
+  least one side. The other operand can be a Goo scalar or a Python
+  object. Python handles subclass priority, reversed comparisons
+  and errors. Each operand runs once.
+- Convert the result explicitly for a condition. For a scalar,
+  `if bool(count > 0) { ... }` asks Python for a truth value.
+  With a tensor, choose a reduction such as
+  `bool((labels != -100).any().item())`. An unreduced mask with
+  multiple elements may reject a truth test.
+- For identity use `bool(operator::is_(value, None))` after
+  `use python::operator;`. Even `value == value` can run custom
+  Python code. Goo's `is` continues to test a type.
+- Two static Goo operands keep their usual rules. Structural
+  equality needs boolean equality for every component. To compare
+  several tensors, choose how to reduce their masks explicitly.
+
+See [RFC 0217](../rfcs/0217-python-comparisons.md).
 
 ## Assign Python attributes and items
 

@@ -1,5 +1,5 @@
 // One sampled batch, one optimizer update. Only row-wise work is split.
-use python::{PyObject, operator, torch};
+use python::{PyObject, torch};
 use python::builtins as py;
 use batches::{MAX_BATCH_SIZE, TokenBatch};
 use model::token_loss;
@@ -35,11 +35,11 @@ fn batch_loss(
     return loss.detach();
   }
 
-  assert(bool(operator::eq(inputs.shape, targets.shape)));
+  assert(bool(inputs.shape == targets.shape));
   let rows = i32(inputs.size(0));
   // Cross entropy excludes ignored labels. Keep the denominator on
   // device so even a piece with no valid targets contributes correctly.
-  let count = targets.ne(-100).sum();
+  let count = (targets != -100).sum();
   let piece = (start: i32) => {
     let size = min(limit, rows - start);
     let x = inputs[start..start + size];

@@ -1,6 +1,6 @@
 # RFC 0217 · Rich comparisons with Python objects
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Structured equality](../docs/language.md#comparing-structured-values), [Python arithmetic](0207-python-arithmetic.md), [Python indexing](0209-python-slices.md)
 
@@ -105,4 +105,16 @@ for the result type and number of truth tests.
 
 ## Decision and evidence
 
-Proposed to retain Python comparison results for tensor operations.
+Implemented the six comparisons on explicit Python operands. The
+bytecode emitter requests the rich result, and the native host uses
+`PyObject_RichCompare`. Static equality and conditions keep their
+existing requirements.
+
+[Python clients](../tests/fixtures/python_comparisons.py) on CPython
+3.12, 3.13 and 3.14 preserved result identity, dispatch order,
+exception identity and lifetimes on both hosts. [Compiler checks](../tests/cli/python_comparisons.rs)
+cover explicit truth conversion and rejection of unsupported
+structural equality. [NumPy and PyTorch](../tests/fixtures/python_masks.py)
+produced matching masks, selected values and gradients. The training
+workload now uses direct comparisons for token counts, prediction
+scores, stopping and distributed label checks.
