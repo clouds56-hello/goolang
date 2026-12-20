@@ -195,3 +195,147 @@ fn known(m: api::Model, input: int | str) -> (str | None, int | str | None, None
     fails(root, &["check", "main.goo"], "expected str | int");
   }
 }
+
+#[test]
+fn optional_classes_recheck_dynamic_inputs_and_stale_subclasses() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "api.pyi",
+    r#"
+class Base: ...
+class Child(Base): ...
+def accept(x: Base | None) -> bool: ...
+def update(x: Base | list[int], y) -> bool: ...
+"#,
+  );
+  write(
+    root,
+    "api.py",
+    r#"
+class Base: ...
+class Child: ...
+
+seen = []
+def accept(x):
+  seen.append(x)
+  return True
+
+def update(x, y):
+  x.append(3)
+  return x is y
+"#,
+  );
+  write(root, "barrel.pyi", "from api import Base as Item");
+  write(root, "barrel.py", "class Item: ...");
+  write(
+    root,
+    "client.goo",
+    r#"
+use python::{api, PyObject};
+use python::api::Child;
+use python::barrel::Item;
+pub fn alias(x: Item) -> bool { PyObject::attempt(() => api::accept(x)).is_ok() }
+pub fn aliases(x: Item | Child | None) -> bool { PyObject::attempt(() => api::accept(x)).is_ok() }
+pub fn direct(x: Child) -> bool { PyObject::attempt(() => api::accept(x)).is_ok() }
+pub fn optional(x: Child | None) -> bool { PyObject::attempt(() => api::accept(x)).is_ok() }
+pub fn dynamic(x: PyObject) -> bool { PyObject::attempt(() => api::accept(x)).is_ok() }
+pub fn mutate(x: PyObject) -> bool { api::update(x, x) }
+"#,
+  );
+  for host in hosts() {
+    run_python_client(
+      root,
+      host,
+      "client",
+      "client.goo",
+      r#"
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd()))
+import api
+import barrel
+import client
+x = api.Child()
+alias = barrel.Item()
+assert not client.alias(alias)
+assert not client.aliases(alias)
+assert not client.aliases(x)
+assert not client.direct(x)
+assert not client.optional(x)
+assert not client.dynamic(x)
+assert not client.dynamic(1)
+assert api.seen == []
+item = api.Base()
+assert client.optional(None) and client.dynamic(item) and client.dynamic(None)
+assert api.seen == [None, item, None]
+values = [1]
+assert client.mutate(values)
+assert values == [1, 3]
+"#,
+    );
+  }
+}
+
+#[test]
+fn overload_results_need_coverage_of_the_argument_unions() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "api.pyi",
+    r#"
+from typing import overload
+@overload
+def single(x: int) -> str: ...
+@overload
+def single(x: str) -> str: ...
+@overload
+def pair(x: int, y: int) -> int: ...
+@overload
+def pair(x: str, y: str) -> int: ...
+@overload
+def full(x: int, y: str | int) -> int: ...
+@overload
+def full(x: str, y: int | str) -> int: ...
+@overload
+def by_second(x, y: int) -> int: ...
+@overload
+def by_second(x: int, y: str) -> int: ...
+@overload
+def homogeneous(xs: list[int]) -> str: ...
+@overload
+def homogeneous(xs: list[str]) -> str: ...
+@overload
+def overlap(xs: list[int]) -> int: ...
+@overload
+def overlap(xs: list[int | str]) -> str: ...
+@overload
+def wide(
+  a: int | str, b: int | str, c: int | str, d: int | str,
+  e: int | str, f: int | str, g: int | str = ...
+) -> str: ...
+@overload
+def wide(a: bool) -> bool: ...
+"#,
+  );
+  write(
+    root,
+    "main.goo",
+    r#"
+use python::{api, PyObject};
+fn report(x: int | str, y: int | str, z: bool | int) -> (str, int, PyObject, PyObject) {
+  (api::single(x), api::full(x, y: y), api::pair(x, y: y), api::single(z))
+}
+fn untyped(x: int | str, y: int | str) -> PyObject { api::by_second(x, y) }
+fn mixed(xs: [int | str]) -> (PyObject, PyObject) {
+  (api::homogeneous(xs), api::overlap(xs))
+}
+fn bounded(x: int | str) -> (str, PyObject) {
+  (api::wide(x, x, x, x, x, x), api::wide(x, x, x, x, x, x, x))
+}
+"#,
+  );
+  success(root, &["check", "main.goo"]);
+}

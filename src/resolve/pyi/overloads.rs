@@ -9,6 +9,8 @@ pub(crate) struct Selection<'a> {
   pub result: &'a Ty,
 }
 
+const MAX_COMBINATIONS: usize = 64;
+
 impl Callable {
   pub fn overloaded(&self) -> bool {
     !self.alternatives.is_empty()
@@ -49,19 +51,24 @@ impl Callable {
         ..self.fallback()
       });
     }
+    // Check all combinations of union arguments, including mixed pairs.
+    let mut covered = [false; MAX_COMBINATIONS];
+    let mut count = 1;
+    for ty in evidence.iter().flatten() {
+      if let Ty::Union(items) = ty {
+        count *= items.len();
+        if count > covered.len() {
+          return Ok(self.fallback());
+        }
+      }
+    }
+    let covered = &mut covered[..count];
     let mut choice: Option<Selection<'_>> = None;
     for case in &self.alternatives {
       let Ok(inputs) = self.arguments(case.params.as_deref(), positional, named, span) else {
         continue;
       };
-      if !inputs
-        .iter()
-        .zip(evidence)
-        .all(|(input, known)| match (input, known) {
-          (Input::Python(expected), Some(actual)) => possible(actual, expected, &accepts),
-          _ => true,
-        })
-      {
+      if !cover_cases(&inputs, evidence, covered, &accepts) {
         continue;
       }
       if let Some(current) = &mut choice {
@@ -77,24 +84,96 @@ impl Callable {
         });
       }
     }
+    if covered.contains(&false) {
+      return Ok(self.fallback());
+    }
     Ok(choice.unwrap_or_else(|| self.fallback()))
   }
 }
 
-fn possible(actual: &Ty, expected: &Ty, accepts: &impl Fn(&str, &str) -> bool) -> bool {
+// A case can contribute a conflicting result without covering the
+// entire argument. For example, list[int] is possible for a list of
+// int | str, but the list could also contain a mixture of both.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fit {
+  No,
+  Partial,
+  Full,
+}
+
+fn cover_cases(
+  inputs: &[&Input],
+  evidence: &[Option<Ty>],
+  covered: &mut [bool],
+  accepts: &impl Fn(&str, &str) -> bool,
+) -> bool {
+  let mut fits = [Fit::Full; MAX_COMBINATIONS];
+  let fits = &mut fits[..covered.len()];
+  // The first union varies fastest. Each arm of the next union
+  // spans a block of all combinations of the preceding arguments.
+  let mut width = 1;
+  for (input, known) in inputs.iter().zip(evidence) {
+    let Some(actual) = known else { continue };
+    let arms = match actual {
+      Ty::Union(items) => items.as_slice(),
+      ty => std::slice::from_ref(ty),
+    };
+    if let Input::Python(expected) = input {
+      for (index, arm) in arms.iter().enumerate() {
+        let fit = compatible(arm, expected, accepts);
+        if fit == Fit::Full {
+          continue;
+        }
+        if arms.len() == 1 && fit == Fit::No {
+          return false;
+        }
+        for block in fits.chunks_mut(width).skip(index).step_by(arms.len()) {
+          for slot in block {
+            *slot = (*slot).min(fit);
+          }
+        }
+      }
+    }
+    width *= arms.len();
+  }
+  for (&fit, hit) in fits.iter().zip(covered) {
+    *hit |= fit == Fit::Full;
+  }
+  fits.iter().any(|fit| *fit != Fit::No)
+}
+
+fn compatible(actual: &Ty, expected: &Ty, accepts: &impl Fn(&str, &str) -> bool) -> Fit {
+  use Fit::*;
   if actual == expected {
-    return true;
+    return Full;
   }
   match (actual, expected) {
-    (Ty::PyObject | Ty::Never, _) | (Ty::I32, Ty::Int) => true,
-    (Ty::Union(items), _) => items.iter().any(|ty| possible(ty, expected, accepts)),
-    (_, Ty::Union(items)) => items.iter().any(|ty| possible(actual, ty, accepts)),
-    (Ty::PythonClass(a), Ty::PythonClass(b)) => accepts(a, b),
-    (Ty::List(a), Ty::List(b)) => possible(a, b, accepts),
-    (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => possible(ak, bk, accepts) && possible(av, bv, accepts),
-    (Ty::Tuple(a), Ty::Tuple(b)) => {
-      a.len() == b.len() && a.iter().zip(b).all(|(a, b)| possible(a, b, accepts))
+    (Ty::PyObject | Ty::Never, _) | (Ty::I32, Ty::Int) => Full,
+    (Ty::Union(items), _) => {
+      let mut fits = items.iter().map(|ty| compatible(ty, expected, accepts));
+      let first = fits.next().unwrap();
+      if fits.all(|fit| fit == first) {
+        first
+      } else {
+        Partial
+      }
     }
-    _ => false,
+    (_, Ty::Union(items)) => items
+      .iter()
+      .map(|ty| compatible(actual, ty, accepts))
+      .max()
+      .unwrap(),
+    (Ty::PythonClass(a), Ty::PythonClass(b)) if accepts(a, b) => Full,
+    (Ty::List(a), Ty::List(b)) => compatible(a, b, accepts),
+    (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
+      compatible(ak, bk, accepts).min(compatible(av, bv, accepts))
+    }
+    (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => a
+      .iter()
+      .zip(b)
+      .map(|(a, b)| compatible(a, b, accepts))
+      .min()
+      .unwrap_or(Full),
+    _ => No,
   }
 }

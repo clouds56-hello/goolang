@@ -786,31 +786,68 @@ impl Builder<'_, '_> {
     Ok(self.signature_result(value, selection))
   }
 
-  fn python_input(&mut self, value: Value, input: Option<&Input>, span: Span) -> Result<Value> {
-    if let Some(Input::Python(Ty::Union(members))) = input {
-      // Python receives only the payload. A narrower union does not
-      // need retagging, even when a Goo i32 fills Python's int arm.
-      let fits = |ty: &Ty| {
-        members.iter().any(|member| {
-          ty == member
-            || match (ty, member) {
-              (Ty::I32, Ty::Int) => true,
-              (Ty::PythonClass(actual), Ty::PythonClass(expected)) => {
-                self
-                  .env
-                  .python
-                  .accepts(self.env.scopes, span, actual, expected)
-              }
-              _ => false,
-            }
-        })
+  // A union parameter needs the same instance check as a single
+  // class parameter. Only inspect the active payload, and pass the
+  // original value on so a dynamic mutable argument retains identity.
+  fn python_union_input(
+    &mut self,
+    value: Value,
+    target: &Ty,
+    members: &[Ty],
+    span: Span,
+  ) -> Result<Value> {
+    if value.ty == Ty::PyObject {
+      if members.iter().any(Ty::is_python) {
+        self.check_python_result(value.reg, target, format!("expected {target}"));
+      }
+      return Ok(value);
+    }
+    let actual = match &value.ty {
+      Ty::Union(items) => items.as_slice(),
+      ty => std::slice::from_ref(ty),
+    };
+    let mut checked = Vec::new();
+    for (index, ty) in actual.iter().enumerate() {
+      // Python sees the payload's type. No retagging is necessary.
+      if members.binary_search(ty).is_ok() || (*ty == Ty::I32 && members.contains(&Ty::Int)) {
+        continue;
+      }
+      let Ty::PythonClass(class) = ty else {
+        return self.coerce(value, Some(target), span);
       };
-      if match &value.ty {
-        Ty::Union(actual) => actual.iter().all(fits),
-        concrete => fits(concrete),
-      } {
+      if !members.iter().any(|member| {
+        matches!(member, Ty::PythonClass(base) if self.env.python.accepts(self.env.scopes, span, class, base))
+      }) {
+        return self.coerce(value, Some(target), span);
+      }
+      if actual.len() == 1 {
+        self.check_python_result(value.reg, target, format!("expected {target}"));
         return Ok(value);
       }
+      checked.push(index);
+    }
+    // Share one instance check across all subclass and alias arms.
+    if let Some((&first, rest)) = checked.split_first() {
+      let tag = self.op(Op::Field(value.reg, 0));
+      let arm = self.op(Op::Int(first as i32));
+      let mut active = self.op(Op::Binary(Binary::Eq, tag, arm));
+      for &index in rest {
+        let arm = self.op(Op::Int(index as i32));
+        let matches = self.op(Op::Binary(Binary::Eq, tag, arm));
+        active = self.op(Op::Binary(Binary::BitOr, active, matches));
+      }
+      let (body, ()) = self.scoped(|b| {
+        let payload = b.op(Op::Field(value.reg, 1));
+        b.check_python_result(payload, target, format!("expected {target}"));
+      });
+      self.emit(Inst::If(active, body, Vec::new()));
+    }
+    Ok(value)
+  }
+
+  fn python_input(&mut self, value: Value, input: Option<&Input>, span: Span) -> Result<Value> {
+    if let Some(Input::Python(target @ Ty::Union(members))) = input {
+      return self.python_union_input(value, target, members, span);
     }
     if let (Ty::PythonClass(actual), Some(Input::Python(ty @ Ty::PythonClass(expected)))) =
       (&value.ty, input)

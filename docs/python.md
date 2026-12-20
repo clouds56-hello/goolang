@@ -681,6 +681,12 @@ A conflict or no match leaves the call dynamic. An expanded call
 such as `f(*args)` needs agreement across the whole group.
 Python still chooses what to do at runtime.
 
+For union arguments Goo checks up to 64 combinations. Two parameters
+of type `int | str` allow four pairs. Overloads for two integers and
+two strings leave the mixed pairs uncovered, so the call stays
+dynamic. The same applies when the count exceeds 64 or when a list
+with mixed elements could fall between two signatures.
+
 ### Handle optional and union values
 
 Python's `Optional[Tensor]`, `Union[Tensor, None]` and `Tensor | None`
@@ -749,7 +755,9 @@ takes priority for that operation in its file.
   defaults and known parameter types. Python binds variadic or
   expanded arguments. Python `int` inputs accept both `int` and `i32`.
   A dynamic argument keeps its Python identity. A class parameter
-  checks the instance, including a known subclass.
+  checks the instance, including a known subclass or a re-export.
+  An optional class parameter applies that check to the object
+  and accepts `None` directly.
 - Results can be scalars, `None`, `bytearray`, class references,
   lists, fixed tuples, dictionaries with `str` keys and supported
   unions. Goo validates

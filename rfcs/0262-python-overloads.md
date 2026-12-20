@@ -73,6 +73,13 @@ when several applicable signatures agree on `Self`.
   their shared result only if they agree. Do not use a parameter
   hint from just one of them. A conflicting or empty match stays
   dynamic. A constructor retains its class in every case.
+- For arguments with union types, require coverage of every
+  combination of their members. A signature may cover several
+  combinations. Check at most 64 combinations per call and fall
+  back to a dynamic result above that limit. A partial match
+  inside a container can conflict with another result but cannot
+  establish coverage. In particular, separate `list[int]` and
+  `list[str]` cases cannot cover a list of mixed values.
 - An expanded call with `*` or `**` keeps Python's binding behavior.
   Without a reliable argument shape, infer only a result shared
   across the whole group. Do not infer from the expected result,
@@ -117,4 +124,7 @@ entire group if that limit is exceeded. [Overload tests](../tests/cli/python_ove
 check the guide, partial and malformed groups, aliases, keyword
 binding, argument effects and result checks on both hosts. The
 [PyTorch test](../tests/cli/python_types.rs) keeps `Linear` across
-both positional and keyword forms of `Module.to`.
+both positional and keyword forms of `Module.to`. During review,
+[union tests](../tests/cli/python_unions.rs) exposed false matches
+on partially covered pairs and mixed lists. They check both fixes
+and the limit on combinations.

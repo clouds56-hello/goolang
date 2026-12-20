@@ -64,6 +64,10 @@ is an error. A dynamic call can request the same check inline with
   A union input can accept a known member, a compatible narrower
   union or a dynamic Python argument. Apply the usual Python
   argument rules, including both Goo integer widths for `int`.
+  When the target includes a class, validate dynamic arguments,
+  subclasses and re-exports at runtime. Inspect only the active
+  member of a narrower union. Pass the original Python object,
+  so a mutable argument retains its identity.
 - A checked union needs distinguishable members. Exclude direct
   `PyObject` alternatives, `i32 | int`, and multiple members with
   the same outer container kind. An unresolved or unsupported arm
@@ -128,3 +132,6 @@ dynamic fallback. A [Python client](../tests/fixtures/python_unions.py)
 checks public arguments and results, callbacks, expansion, container
 snapshots and object identity. The [PyTorch comparison](../tests/cli/python_types.rs)
 checks an optional weight against the original tensor, loss and gradients.
+Review also found that optional parameters could bypass the
+instance check. Regression tests use deliberately stale class
+definitions and confirm the function sees only valid inputs.
