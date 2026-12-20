@@ -1,0 +1,152 @@
+# RFC 0259 · Infer Python calls from stubs and annotated modules
+
+**Status** Proposed
+**Opened** 2026-12-20
+**Related work** [class types](0256-python-class-types.md), [Python call signatures](0257-python-call-signatures.md), [saved callables](0258-python-callable-ascription.md)
+
+## Problem
+
+A Python package can already say that `Linear.forward` takes a
+`Tensor` and returns a `Tensor`. Repeating that signature in every
+Goo file costs time and makes upgrades harder. Checking a project
+must also work without importing the library, running its build
+scripts or even selecting a Python interpreter.
+
+## Guide
+
+Put this small `math.pyi` beside `main.goo`. The standard library
+provides the implementation at runtime.
+
+```python
+def isqrt(n: int, /) -> int: ...
+```
+
+```rust
+use python::math;
+
+fn main() {
+  let root = math::isqrt(81);
+  println(root + 1n);
+}
+```
+
+```text
+10
+```
+
+`math::isqrt(n: 81)` fails during checking because `/` makes `n`
+positional only. Pass `81` positionally as above.
+
+For an existing project, list the directories that contain the
+Python modules in `Goo.toml`. This example also reads annotations
+from an installed library in a local virtual environment.
+
+```toml
+[python]
+type_paths = ["stubs", ".venv/lib/python3.14/site-packages"]
+```
+
+With a PyTorch installation that exports the annotated `Linear`
+class, Goo can now check `layer.forward(x)` directly.
+
+```rust
+use python::torch;
+use python::torch::Tensor;
+use python::torch::nn::Linear;
+
+fn main() {
+  let layer = Linear(3, 2, bias: false);
+  let x = torch::ones([1, 3])$Tensor;
+  let y = layer.forward(x);
+  y.sum().backward();
+  println(int(layer.weight.grad.numel()));
+}
+```
+
+This prints `6`. `layer(x)` still invokes the Python module, with
+its normal hooks. A `forward` annotation alone gives no signature
+for calling the instance.
+
+## Rules
+
+- Resolve a Python name through ordinary Goo imports first. Names
+  stay lexical. Use the package of the call site for discovery,
+  including in a local dependency. The defaults are `stubs/`,
+  the package directory and `src/`, in order. For a standalone
+  source use its directory as the package directory. In-memory
+  packages have no implicit filesystem search.
+- `[python].type_paths` replaces the defaults. Resolve relative
+  paths beside that package's `Goo.toml`. Accept absolute paths,
+  reject empty path strings and allow `[]` to disable discovery.
+  These are compiler inputs only. The compiler never queries an
+  interpreter, imports a module or changes the runtime search path.
+- For each requested module use the first matching root. In that
+  root prefer a package `__init__.pyi` or module `.pyi` to inline
+  annotations in `__init__.py` or `.py`. A stub describes the whole
+  module. Look up dotted names, direct imports, aliases, relative
+  re-exports and unambiguous star re-exports. Respect literal
+  `__all__` lists for star exports. Bound the work on cycles and
+  large inputs. Missing, unreadable and unparseable sources supply
+  no signature.
+- A Goo `#[pyi]` signature takes precedence for the operation it
+  describes in that file. A class declaration with no `new` can
+  still use the source constructor signature. A missing method
+  can still use its Python annotation.
+- Infer a constructor's class from a class definition. Use
+  `__init__` for its parameters where available. Read directly
+  declared instance methods, including `__call__`, with the
+  receiver bound. Keep the public import path for the class and
+  its `Self` results. Read ordinary annotated functions. Skip
+  ambiguous overloads and unsupported decorators. Never assume
+  an identifier names a class from its capitalization.
+- Recognize quoted annotations, Python built-in scalars, `None`,
+  `bytearray`, lists, fixed tuples, dictionaries with string keys
+  and resolvable classes. Leave unknown annotations, `Any` and
+  unsupported unions dynamic. An unknown argument accepts any
+  value that can cross the Python boundary. An unknown result
+  stays a `PyObject`. Unsupported container shapes stay dynamic
+  as a whole.
+- For fixed argument lists enforce positional-only and keyword-only
+  parameters, names and omitted defaults. For variadic signatures
+  or expanded calls let Python bind arguments. Preserve source
+  evaluation order and validate known results on both Python
+  hosts as in RFC 0257. An incorrect result can be caught with
+  `PyObject::attempt`. Reading a function as a value keeps the
+  Python object.
+
+## Alternatives and costs
+
+Inspecting live Python objects during a build would run dependency
+code, require Python even for checking and make interpreter selection
+part of name resolution. Reading source with a Rust parser adds
+compile time and dependencies. Looking up only requested modules
+and caching results for a single compilation limits that cost.
+Explicit declarations and postfix checks remain useful for dynamic
+APIs and signatures beyond the supported subset.
+
+## Compatibility
+
+Existing dynamic calls may acquire argument diagnostics and result
+checks when metadata is present. Keep type inputs aligned with the
+runtime library, supply a local `#[pyi]` signature or set
+`type_paths = []` to keep the earlier behavior. Type inputs do not
+declare wheel dependencies or ship Python source. Bytecode and native
+Python hosts share the same checks. Wasm still rejects Python imports.
+
+## Verification
+
+Run both examples. Verify discovery precedence, isolated package
+roots, scope, argument order, re-exports, forward references,
+untyped arguments, unsupported and malformed metadata, invalid
+calls, runtime errors and compilation without executing Python.
+Use a real PyTorch installation to check inferred types, forward
+hooks and exact gradients on both Python hosts.
+
+## Open questions
+
+Overload selection, general inheritance, code generated by decorators
+and environment discovery are possible extensions.
+
+## Decision and evidence
+
+Proposed for local review following the Python interop discussion.
