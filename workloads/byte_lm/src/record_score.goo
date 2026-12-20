@@ -1,0 +1,77 @@
+use python::{PyObject, torch, json};
+use python::builtins as py;
+use evaluation::{evaluating, sum_loss};
+use model::logits;
+use standalone::load_model;
+use records::{Records, Examples};
+
+struct Counts {
+  rows: int,
+  batches: int,
+  tokens: int,
+}
+
+// Sum log losses in float64. Keep the reduction and match counts
+// on the device until all batches have been scored.
+fn measure(model: PyObject, path: str, records: Records) -> Result<PyObject, str> {
+  let device = model["tokens"].weight.device;
+  let total = torch::zeros([1], device: device, dtype: torch::float64);
+  let correct = torch::zeros([1], device: device, dtype: torch::long);
+  let whole = torch::zeros_like(correct);
+  let start = Counts { rows: 0n, batches: 0n, tokens: 0n };
+  let result = records.fold(path, start, (counts: Counts, batch: Examples) => {
+    let scores = logits(model, batch.inputs.to(device));
+    let labels = batch.labels.to(device);
+    total.add_(sum_loss(scores.flatten(0, 1), labels.flatten()));
+    let matches = scores.argmax(2).eq(labels);
+    correct.add_(matches.sum());
+    whole.add_(matches.logical_or(labels.eq(-100)).all(1).sum());
+    Result::Ok(Counts {
+      rows: counts.rows + batch.rows, batches: counts.batches + 1,
+      tokens: counts.tokens + batch.tokens,
+    })
+  })?;
+  let loss = total.cpu().div(result.tokens);
+  if !bool(loss.isfinite().item()) { return Result::Err("nonfinite completion loss"); }
+  Result::Ok(py::dict(
+    tokens: result.tokens, batches: result.batches, rows: result.rows, loss: loss.item(),
+    correct_tokens: correct.item(), correct_rows: whole.item(),
+  ))
+}
+
+fn evaluate(model: PyObject, path: str, records: Records) -> Result<PyObject, str> {
+  evaluating(model, () => measure(model, path, records)).map_err(reason => f"{path} {reason}")
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn evaluate_records(
+  model: PyObject, path: str, batch_size: int = 16n, prompt_field: str = "prompt",
+  completion_field: str = "completion", vocab: bytes = b"",
+) -> Result<PyObject, str> {
+  let records = Records::new(model, batch_size, prompt_field, completion_field, vocab)?;
+  evaluate(model, path, records)
+}
+
+fn report(model: PyObject, path: str, records: Records) -> Result<str, str> {
+  let scores = evaluate(model, path, records)?;
+  Result::Ok(str(json::dumps(scores, allow_nan: false)))
+}
+
+fn score(args: [str], device: str) -> Result<str, str> {
+  if args.len() != 3 || args[1] == "" || args[2] == "" {
+    return Result::Err("expected score_records MODEL RECORDS");
+  }
+  let model = load_model(args[1], device);
+  report(model, args[2], Records::environment(model)?)
+}
+
+fn score_records(args: [str], device: str) {
+  match score(args, device) {
+    Result::Ok(data) => { println(data); },
+    Result::Err(reason) => {
+      println(f"score_records {reason}");
+      assert(false);
+    },
+  }
+}

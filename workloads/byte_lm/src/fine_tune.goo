@@ -1,6 +1,5 @@
 // Start a fresh optimizer on a bounded stream of independent examples.
 use std::env::var;
-use std::json::{Value, read_lines};
 use python::{PyObject, torch, operator};
 use python::torch::optim;
 use main::{choice, setting};
@@ -8,21 +7,19 @@ use checkpoint::conflicts;
 use inference::parameter_names;
 use inputs::file_id;
 use standalone::{load_model, save_model};
-use loader::{TextCollator, MAX_TEXT_BYTES};
+use records::{Records, Examples};
+use record_score::report;
 use model::{train_adamw, set_loss_layout};
-use batches::{BATCH_SIZE, MAX_BATCH_SIZE};
 use accumulation::set_micro_batch_size;
 use clipping::{environment as norm_limit, set_max_grad_norm};
 use recompute::set_activation_checkpointing;
 use rates::Schedule;
 
 struct Training {
-  path: str,
   device: str,
   model: PyObject,
   optimizer: PyObject,
-  batch: TextCollator,
-  size: i32,
+  records: Records,
   rates: Schedule,
   bf16: bool,
 }
@@ -59,9 +56,7 @@ fn check_options(args: [str]) -> Result<(), str> {
 }
 
 impl Training {
-  fn new(base: str, path: str, device: str) -> Result<Self, str> {
-    let size = i32(setting("GOO_BATCH_SIZE", int(BATCH_SIZE), 1, int(MAX_BATCH_SIZE)));
-    let rows = setting("GOO_MICRO_BATCH_SIZE", int(size), 1, int(size));
+  fn new(base: str, device: str) -> Result<Self, str> {
     let rates = Schedule::environment("adamw", false);
     let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
     let layout = choice("GOO_LOSS_LAYOUT", ["sequence", "flat"]);
@@ -69,66 +64,34 @@ impl Training {
     let limit = norm_limit(false);
     torch::manual_seed(setting("GOO_SEED", 42, 0, 9223372036854775807n));
     let model = load_model(base, device).train();
-    let batch = TextCollator::new(model, 0, var("GOO_PROMPT_FIELD").unwrap_or("prompt"),
-      var("GOO_COMPLETION_FIELD").unwrap_or("completion"), b"")?;
+    let records = Records::environment(model)?;
+    let size = int(records.size);
+    let rows = setting("GOO_MICRO_BATCH_SIZE", size, 1, size);
     set_loss_layout(model, layout);
     if recompute { set_activation_checkpointing(model, true); }
     if limit > 0.0 { set_max_grad_norm(model, limit)?; }
     if rows < size { set_micro_batch_size(model, rows); }
     let optimizer = optim::AdamW(model.parameters(), lr: rates.peak);
-    Result::Ok(Self { path, device, model, optimizer, batch, size, rates, bf16 })
+    Result::Ok(Self { device, model, optimizer, records, rates, bf16 })
   }
 
-  fn select(self, row: Value) -> Result<[bytes], str> {
-    let field = (key: str) => row.get(key).and_then(v => v.as_str())
-      .ok_or(f"expected a string field named {key}");
-    self.batch.fields(field(self.batch.prompt)?, field(self.batch.completion)?)
-  }
-
-  fn update(self, parts: [bytes], before: Epoch) -> Result<Epoch, str> {
-    let rows = int(parts.len() / 2);
+  fn update(self, before: Epoch, batch: Examples) -> Result<Epoch, str> {
     let step = before.steps + 1;
-    let (inputs, labels) = self.batch.from_parts(parts)?;
-    let count = int(labels.ne(-100).sum().item());
     if self.rates.scheduled() {
       operator::setitem(self.optimizer.param_groups[0], "lr", self.rates.at(step));
     }
     let loss = train_adamw(self.model, self.optimizer,
-      inputs.to(self.device), labels.to(self.device), self.bf16);
+      batch.inputs.to(self.device), batch.labels.to(self.device), self.bf16);
     if !bool(loss.isfinite().item()) { return Result::Err("nonfinite completion loss"); }
     Result::Ok(Epoch {
-      steps: step, rows: before.rows + rows, tokens: before.tokens + count,
-      total: before.total + float(loss.item()) * float(count),
+      steps: step, rows: before.rows + batch.rows, tokens: before.tokens + batch.tokens,
+      total: before.total + float(loss.item()) * float(batch.tokens),
     })
   }
 
-  fn epoch(self, start: int) -> Result<Epoch, str> {
-    let mut stats = Epoch { rows: 0n, tokens: 0n, steps: start, total: 0.0 };
-    let mut parts: [bytes] = [];
-    let mut remaining = MAX_TEXT_BYTES;
-    let mut line = 0n;
-    for item in read_lines(self.path) {
-      line += 1;
-      let row = item.map_err(error => f"line {line} {error}")?;
-      let pair = self.select(row).map_err(error => f"line {line} {error}")?;
-      for part in pair {
-        if part.len() > remaining { return Result::Err(f"line {line} batch exceeds 2 MiB"); }
-        remaining -= part.len();
-      }
-      parts += pair;
-      if parts.len() == self.size * 2 {
-        let first = stats.rows + 1;
-        stats = self.update(parts, stats).map_err(reason => f"lines {first}-{line} {reason}")?;
-        parts = [];
-        remaining = MAX_TEXT_BYTES;
-      }
-    }
-    if line == 0 { return Result::Err("expected at least one record"); }
-    if parts.len() > 0 {
-      let first = stats.rows + 1;
-      stats = self.update(parts, stats).map_err(reason => f"lines {first}-{line} {reason}")?;
-    }
-    Result::Ok(stats)
+  fn epoch(self, path: str, start: int) -> Result<Epoch, str> {
+    let initial = Epoch { rows: 0n, tokens: 0n, steps: start, total: 0.0 };
+    self.records.fold(path, initial, self.update).map_err(reason => f"{path} {reason}")
   }
 }
 
@@ -136,17 +99,29 @@ fn train(args: [str], device: str) -> Result<(), str> {
   check_options(args)?;
   let epochs = i32(setting("GOO_EPOCHS", 1, 1, 2147483647));
   let path = args[2];
+  let valid = var("GOO_EVAL_RECORDS").unwrap_or("");
+  if conflicts(valid, args[1]) || conflicts(valid, path) || conflicts(valid, args[3]) {
+    return Result::Err("GOO_EVAL_RECORDS needs a distinct file");
+  }
   let identity = file_id(path);
-  let job = Training::new(args[1], path, device)?;
+  let validation = file_id(valid);
+  let job = Training::new(args[1], device)?;
   let mut steps = 0n;
   for i in range(epochs) {
-    let stats = job.epoch(steps).map_err(reason => f"{path} {reason}")?;
+    let stats = job.epoch(path, steps)?;
     if !bool(operator::eq(identity, file_id(path))) {
       return Result::Err(f"{path} changed during fine-tuning");
     }
     steps = stats.steps;
     let mean = stats.total / float(stats.tokens);
     println(f"epoch {i + 1} updates {steps} rows {stats.rows} tokens {stats.tokens} completion loss {mean:.8f}");
+    if valid != "" {
+      let data = report(job.model, valid, job.records)?;
+      if !bool(operator::eq(validation, file_id(valid))) {
+        return Result::Err(f"{valid} changed during validation");
+      }
+      println(f"epoch {i + 1} validation {data}");
+    }
   }
   let weights = job.model.state_dict();
   for key in parameter_names(weights) {

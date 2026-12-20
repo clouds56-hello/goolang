@@ -269,9 +269,16 @@ that a bad record late in the file preserved the existing output.
 
 ### 26. Check predictions on unseen prompts
 
-Score only completion tokens on a held-out file. Compare against
-unpadded predictions and verify that periodic validation leaves
-training unchanged. Report variation across seeds on disjoint examples.
+[Completion evaluation](../workloads/byte_lm/README.md#evaluate-completion-predictions)
+measures token loss and whole-answer matches separately. A
+[three-seed comparison](../workloads/byte_lm/README.md#compare-predictions-on-unseen-letter-pairs)
+got 15, 16 and 16 of 16 unseen pairs correct on a small copying task.
+
+### 27. Simplify updates to Python objects
+
+Allow direct writes to Python attributes and items, including the
+learning rate in an optimizer's parameter group. Preserve Goo
+collection snapshots and test exceptions and evaluation order.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

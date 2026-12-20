@@ -556,7 +556,8 @@ batches of three and two, with and without a saved tokenizer.
 - Reports give cumulative updates, rows and scored tokens in that
   epoch, and the mean training loss per scored token. Longer answers
   contribute more. These predictions come from different updates.
-  Check a separate validation file before choosing a model.
+  [Check a separate validation file](#evaluate-completion-predictions)
+  before choosing a model.
 - Use three distinct paths. Only a successful final epoch with
   finite loss and parameters replaces the output. This file supports
   generation and further fine-tuning. The command rejects restart
@@ -571,6 +572,97 @@ See [RFC 0202](../../rfcs/0202-supervised-fine-tuning.md) and
 ```sh
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_fine_tune -- --ignored --nocapture
 ```
+
+## Evaluate completion predictions
+
+Choose separate training, validation and test files with the same
+field names. Score a fixed model with `score_records MODEL RECORDS`.
+For a [fine-tuning run](#fine-tune-on-json-lines), use
+`GOO_EVAL_RECORDS` for validation once per epoch. The output file
+contains the **last** update. Keep the test file aside until you
+have chosen the settings.
+
+```sh
+mkdir -p target/records
+printf '%s\n' '{"prompt":"x=","completion":"x"}' '{"prompt":"y=","completion":"y"}' >target/records/train.jsonl
+printf '%s\n' '{"prompt":"z=","completion":"z"}' >target/records/held.jsonl
+GOO_STEPS=4 GOO_SAVE_STATE=target/records/base.pt goo run workloads/byte_lm -t python
+GOO_EVAL_RECORDS=target/records/held.jsonl GOO_EPOCHS=2 goo run workloads/byte_lm -t native -- \
+  fine_tune target/records/base.pt target/records/train.jsonl target/records/tuned.pt
+goo run workloads/byte_lm -t python -- score_records target/records/tuned.pt target/records/held.jsonl
+```
+
+This deliberately tiny check gives the model two training examples
+and one new prompt. On CPU the second training loss was lower, yet
+validation loss rose from 5.29 to 5.32. Reopening the saved model
+gave the same final validation report.
+
+The [installed module](#run-from-a-python-environment) also accepts
+an existing model. An optional `vocab=rules` follows the same checks
+as the [text collator](#train-on-prompt-and-completion-records).
+
+```python
+import byte_lm as lm
+
+model = lm.load_model("target/records/tuned.pt")
+stats = lm.evaluate_records(model, "target/records/held.jsonl", batch_size=2)
+assert stats["rows"] == stats["tokens"] == stats["batches"] == 1
+print(stats["correct_rows"], stats["correct_tokens"], stats["loss"])
+```
+
+- `rows` counts examples. `batches` includes any final short batch.
+  `tokens` counts completion labels. `loss` is the mean cross entropy
+  in natural logarithms per scored label, accumulated in double
+  precision. Prompt labels and right padding are ignored.
+- `correct_tokens` counts correct top predictions given the prompt
+  and true preceding tokens. A tie goes to the lowest ID.
+  `correct_rows` counts examples for which every supplied answer
+  token was correct. Include the desired stop token in the answer.
+  To check what happens after a wrong prediction, [generate](#generate-from-a-checkpoint)
+  from the prompt.
+- The shared [reader](src/records.goo) uses `GOO_BATCH_SIZE`,
+  `GOO_PROMPT_FIELD` and `GOO_COMPLETION_FIELD` on the command line.
+  In Python use `batch_size`, `prompt_field` and `completion_field`.
+  Empty files and invalid records raise `ValueError`. Use a separate
+  path for validation, including links.
+- The [scorer](src/record_score.goo) restores each module's training
+  flag and PyTorch random generators and leaves gradients intact.
+  [Tests](../../tests/record_score.py) compare independent unpadded
+  predictions and every parameter after training with and without
+  validation. See [RFC 0203](../../rfcs/0203-completion-evaluation.md).
+
+### Compare predictions on unseen letter pairs
+
+The [comparison](../../scripts/compare_completions.ts) asks the model
+to copy a pair of letters, for example `copy ac: ` → `ac\n`.
+Among all 64 ordered pairs from `a` through `h`, 32 appear only in
+training, 16 only in validation and 16 only in testing. Each split
+uses each letter equally often in each position. Each test has 48
+labels including newlines.
+
+```sh
+cargo build --release --locked
+GOO_HOST=python bun scripts/compare_completions.ts
+GOO_HOST=native bun scripts/compare_completions.ts
+```
+
+The model uses two layers with the default width and context. Run
+eight updates on the embedded corpus, then 128 AdamW updates on the
+32 training pairs, one batch per epoch. Keep that update count fixed
+for each seed. These FP32 results matched on both Linux CPU hosts
+with PyTorch 2.15.0 and CPython 3.14. The initial model scored zero
+correct test tokens for each seed.
+
+| Seed | Initial test loss | Final validation loss | Final test loss | Correct test tokens | Correct test rows |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 7 | 5.10486 | 0.02798 | 0.04305 | 47/48 | 15/16 |
+| 42 | 5.18619 | 0.01829 | 0.01875 | 48/48 | 16/16 |
+| 123 | 5.61051 | 0.01642 | 0.01629 | 48/48 | 16/16 |
+
+The model learned this small copying task with one fixed prompt
+format. All seeds predicted every validation token, yet one missed
+a test token. This experiment gives no estimate of performance on
+longer sequences or natural-language instructions.
 
 ## Accumulate gradients in smaller passes
 

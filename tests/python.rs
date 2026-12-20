@@ -3911,6 +3911,12 @@ fn byte_lm_fine_tune() {
   run_data_pipeline("fine_tune");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_record_score() {
+  run_data_pipeline("record_score");
+}
+
 fn default_dimensions(cmd: &mut Command) -> &mut Command {
   cmd
     .env_remove("GOO_LEARNING_RATE")
@@ -3967,6 +3973,7 @@ fn run_data_pipeline(suite: &str) {
         | "recompute"
         | "standalone_model"
         | "fine_tune"
+        | "record_score"
     );
     if suite == "resume" || extension_client {
       let ops = Package::load("workloads/train_ops")

@@ -1,6 +1,6 @@
 # RFC 0203 · Evaluate completion predictions on held-out records
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Held-out evaluation](0172-held-out-evaluation.md), [prompt and completion records](0200-prompt-completion-records.md), [fine-tuning](0202-supervised-fine-tuning.md)
 
@@ -107,5 +107,16 @@ metrics need separate criteria.
 
 ## Decision and evidence
 
-Proposed to separate completion loss on a fixed evaluation split
-from the training report.
+Implemented [the shared input pass](../workloads/byte_lm/src/records.goo)
+and [completion scoring](../workloads/byte_lm/src/record_score.goo).
+[Independent tests](../tests/record_score.py) match unpadded PyTorch
+predictions, including forced ties, real zero tokens, uneven rows,
+byte-pair boundaries, tied and kernel models. Exceptions restored
+the model's mixed training modes, random state and existing gradients.
+Validation between epochs left every learned parameter unchanged on
+both hosts. Installed clients matched the command output.
+
+The [disjoint copying experiment](../workloads/byte_lm/README.md#compare-predictions-on-unseen-letter-pairs)
+gave 15, 16 and 16 correct test rows out of 16 with three seeds.
+One test token was wrong despite perfect validation accuracy. This
+controlled experiment uses short prompts with the same template.

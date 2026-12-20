@@ -2,6 +2,7 @@ use std::env::{args, var};
 use completion::complete;
 use standalone::export_model;
 use fine_tune::tune;
+use record_score::score_records;
 use python::importlib;
 use python::operator;
 use python::builtins as py;
@@ -83,6 +84,8 @@ fn main() {
       export_model(command);
     } else if command[0] == "fine_tune" {
       tune(command, device);
+    } else if command[0] == "score_records" {
+      score_records(command, device);
     } else {
       complete(command, device);
     }

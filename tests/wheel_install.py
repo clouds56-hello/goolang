@@ -221,11 +221,18 @@ def check_saved_tokenizer(python, folder, train):
     (folder / "codes.json").write_text(output, encoding="utf-8")
     examples = folder / "records.jsonl"
     examples.write_text('{"prompt":"ab","completion":"ab!"}\n' * 3, encoding="utf-8")
+    validation = folder / "held.jsonl"
+    validation.write_text('{"prompt":"abab","completion":"c!"}\n', encoding="utf-8")
     env.pop("GOO_SAVE_STATE")
+    env["GOO_EVAL_RECORDS"] = validation.name
     report = command(python, "-I", "-m", "byte_lm", "fine_tune", "model.pt",
       examples.name, "answers.pt", cwd=folder, env={**env, "GOO_BATCH_SIZE": "2"})
     assert "epoch 1 updates 2 rows 3 tokens 6" in report
     examples.unlink()
+    score = command(python, "-I", "-m", "byte_lm", "score_records", "answers.pt", validation.name,
+      cwd=folder, env=env)
+    assert json.loads(score) == json.loads(report.split("epoch 1 validation ")[1])
+    (folder / "score.json").write_text(score, encoding="utf-8")
   command(python, "-I", "-c", """
 import json
 from pathlib import Path
@@ -240,6 +247,9 @@ trained = byte_lm.load_model("answers.pt")
 assert byte_lm.bpe_vocabulary(trained) == byte_lm.bpe_vocabulary(model)
 assert byte_lm.generate_bytes(trained, b"ab", max_new_tokens=1)[1][0] == 256
 assert not trained["head"].weight.equal(standalone["head"].weight)
+scores = byte_lm.evaluate_records(trained, "held.jsonl")
+assert scores["rows"] == 1 and scores["tokens"] == 2
+assert scores == json.loads(Path("score.json").read_text())
 assert byte_lm.bpe_vocabulary(standalone) == byte_lm.bpe_vocabulary(model)
 assert byte_lm.generate_bytes(standalone, b"abab", 2) == byte_lm.generate_bytes(model, b"abab", 2)
 data, ids = byte_lm.generate_bytes(model, b"abab", max_new_tokens=2)

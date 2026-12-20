@@ -1,0 +1,80 @@
+// Both passes read only the next batch and use identical labels.
+use std::env::var;
+use std::json::{Value, read_lines};
+use python::PyObject;
+use batches::{BATCH_SIZE, MAX_BATCH_SIZE};
+use main::setting;
+use loader::{TextCollator, MAX_TEXT_BYTES};
+
+struct Records {
+  text: TextCollator,
+  size: i32,
+}
+
+struct Examples {
+  inputs: PyObject,
+  labels: PyObject,
+  rows: int,
+  tokens: int,
+}
+
+impl Records {
+  fn new(
+    model: PyObject, size: int, prompt: str, completion: str, vocab: bytes,
+  ) -> Result<Self, str> {
+    if size < 1 || size > MAX_BATCH_SIZE {
+      return Result::Err(f"expected batch_size between 1 and {MAX_BATCH_SIZE}");
+    }
+    let text = TextCollator::new(model, 0, prompt, completion, vocab)?;
+    Result::Ok(Self { text, size: i32(size) })
+  }
+
+  fn environment(model: PyObject) -> Result<Self, str> {
+    Self::new(model, setting("GOO_BATCH_SIZE", int(BATCH_SIZE), 1, int(MAX_BATCH_SIZE)),
+      var("GOO_PROMPT_FIELD").unwrap_or("prompt"),
+      var("GOO_COMPLETION_FIELD").unwrap_or("completion"), b"")
+  }
+
+  fn select(self, row: Value) -> Result<[bytes], str> {
+    let field = (key: str) => row.get(key).and_then(v => v.as_str())
+      .ok_or(f"expected a string field named {key}");
+    self.text.fields(field(self.text.prompt)?, field(self.text.completion)?)
+  }
+
+  fn batch(self, parts: [bytes]) -> Result<Examples, str> {
+    let (inputs, labels) = self.text.from_parts(parts)?;
+    let tokens = int(labels.ne(-100).sum().item());
+    Result::Ok(Examples { inputs, labels, tokens, rows: int(parts.len() / 2) })
+  }
+
+  fn fold<T>(
+    self, path: str, initial: T, visit: (T, Examples) => Result<T, str>,
+  ) -> Result<T, str> {
+    let mut stats = initial;
+    let mut lines = read_lines(path);
+    let mut line = 0n;
+    loop {
+      let first = line + 1;
+      let mut parts: [bytes] = [];
+      let mut remaining = MAX_TEXT_BYTES;
+      for i in range(self.size) {
+        let Option::Some((item, next)) = lines.next() else { break; };
+        lines = next;
+        line += 1;
+        let row = item.map_err(error => f"line {line} {error}")?;
+        let pair = self.select(row).map_err(error => f"line {line} {error}")?;
+        for part in pair {
+          if part.len() > remaining { return Result::Err(f"line {line} batch exceeds 2 MiB"); }
+          remaining -= part.len();
+        }
+        parts += pair;
+      }
+      if parts.len() == 0 { break; }
+      stats = self.batch(parts).and_then(batch => visit(stats, batch))
+        .map_err(reason => f"lines {first}-{line} {reason}")?;
+      if parts.len() < 2 * self.size { break; }
+    }
+    if line == 0 { return Result::Err("expected at least one record"); }
+    Result::Ok(stats)
+  }
+}
