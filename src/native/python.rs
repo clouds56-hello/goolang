@@ -64,10 +64,46 @@ pub(super) fn imports(out: &mut String, paths: &BTreeSet<String>) {
   out.push_str("}\n");
 }
 
+// Both extension arguments and typed results take independent snapshots.
+// Freeze the list before a conversion can trigger a Python finalizer.
+// Each nested object stays rooted through subsequent Goo allocations.
+pub(super) fn snapshot(ty: &Ty, mut convert: impl FnMut(&Ty, &str) -> String) -> String {
+  match ty {
+    Ty::List(item) => format!(
+      "  PyObject *items = checked(PyList_AsTuple(arg));
+  W n = checked_size(PyTuple_GET_SIZE(items));
+  W *root = gc_enter(1);
+  root[0] = new_list(n);
+  for (W i = 0; i < n; i++) push(root[0], {});
+  drop(items);
+  W result = root[0];
+  gc_leave();
+  return result;\n",
+      convert(item, "PyTuple_GET_ITEM(items, i)")
+    ),
+    Ty::Tuple(fields) => {
+      let n = fields.len();
+      let mut body = format!("  W *items = gc_enter({n});\n");
+      for (i, field) in fields.iter().enumerate() {
+        let value = convert(field, &format!("PyTuple_GET_ITEM(arg, {i})"));
+        writeln!(body, "  items[{i}] = {value};").unwrap();
+      }
+      writeln!(
+        body,
+        "  W result = pack(items, {n});\n  gc_leave();\n  return result;"
+      )
+      .unwrap();
+      body
+    }
+    _ => unreachable!("sequence snapshot"),
+  }
+}
+
 #[derive(Default)]
 pub(super) struct Conversions {
   ids: BTreeMap<Ty, usize>,
   checked_results: bool,
+  result_sequences: BTreeMap<Ty, usize>,
   pub definitions: String,
 }
 
@@ -153,7 +189,55 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
       self.definitions.push_str(include_str!("results.c"));
       self.checked_results = true;
     }
+    self.result_value(&format!("py_get(r[{value}])"), ty, message)
+  }
+
+  fn result_sequence(&mut self, ty: &Ty) -> String {
+    if let Some(id) = self.result_sequences.get(ty) {
+      return format!("result_sequence_{id}");
+    }
+    let body = snapshot(ty, |item, value| {
+      self.result_value(
+        value,
+        item,
+        &format!("expected {item} in Python binding result"),
+      )
+    });
+    let id = self.result_sequences.len();
+    self.result_sequences.insert(ty.clone(), id);
+    let name = format!("result_sequence_{id}");
+    let size = match ty {
+      Ty::List(_) => "  result_limit(PyList_GET_SIZE(arg), GOO_RESULT_LIMIT / sizeof(W));".into(),
+      Ty::Tuple(fields) => format!(
+        "  if (PyTuple_GET_SIZE(arg) != {0}) {{
+    PyErr_SetString(PyExc_TypeError, \"expected tuple of length {0}\");
+    py_error();
+  }}",
+        fields.len()
+      ),
+      _ => unreachable!(),
+    };
+    writeln!(
+      self.definitions,
+      "static W {name}(PyObject *arg) {{\n{size}\n{body}}}"
+    )
+    .unwrap();
+    name
+  }
+
+  fn result_value(&mut self, value: &str, ty: &Ty, message: &str) -> String {
+    let sequence;
     let (class, convert) = match ty {
+      Ty::PyObject => return format!("py_hold(Py_NewRef({value}))"),
+      Ty::List(_) | Ty::Tuple(_) => {
+        sequence = self.result_sequence(ty);
+        let class = if matches!(ty, Ty::List(_)) {
+          "&PyList_Type"
+        } else {
+          "&PyTuple_Type"
+        };
+        (class, sequence.as_str())
+      }
       Ty::NoneType => ("Py_TYPE(Py_None)", ""),
       Ty::I32 => ("&PyLong_Type", "result_i32"),
       Ty::Int => ("&PyLong_Type", "result_integer"),
@@ -166,7 +250,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
       _ => unreachable!("checked Python binding result"),
     };
     let message = escape(message.as_bytes());
-    let exact = format!("exact_result(r[{value}], {class}, {message})");
+    let exact = format!("exact_result({value}, {class}, {message})");
     if *ty == Ty::NoneType {
       format!("((void){exact}, 0u)")
     } else {

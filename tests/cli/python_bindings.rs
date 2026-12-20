@@ -132,7 +132,7 @@ fn invalid_signatures_are_checked_before_python_loads() {
       "without attributes",
     ),
     (
-      "fn f() -> [float] = m::sqrt;",
+      "fn f() -> [Option<float>] = m::sqrt;",
       "unsupported Python binding result",
     ),
     (
@@ -189,6 +189,45 @@ fn result_checks_participate_in_python_context_unwinding() {
     "#,
   );
   run_hosts(root, "caught.goo", "5.0\n");
+}
+
+#[test]
+fn sequence_result_guide_and_rejections() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let rfc = include_str!("../../rfcs/0194-python-sequence-results.md");
+  write(root, "rows.goo", rfc_sample(rfc, "rust"));
+  run_hosts(root, "rows.goo", rfc_sample(rfc, "text"));
+  fails(root, &["check", "rows.goo", "-t", "wasm"], "Python import");
+  for ty in [
+    "[()]",
+    "[(int, Option<str>)]",
+    "[(bool, [memoryview])]",
+    "[Result<i32, PyObject>]",
+  ] {
+    write(
+      root,
+      "bad.goo",
+      &format!("use python::{{json, PyObject}}; fn rows(x: str) -> {ty} = json::loads;"),
+    );
+    fails(
+      root,
+      &["check", "bad.goo"],
+      "unsupported Python binding result",
+    );
+  }
+}
+
+#[test]
+fn sequence_results_are_checked_and_snapshotted() {
+  let fields = vec!["i32"; 300].join(", ");
+  let source = include_str!("../fixtures/python_sequence_results.goo");
+  let wide = format!("pub fn wide(value: PyObject) -> ({fields}) = lib::read;");
+  check_library(
+    "row_values",
+    &format!("{source}\n{wide}"),
+    include_str!("../fixtures/python_sequence_results.py"),
+  );
 }
 
 #[test]
@@ -263,7 +302,7 @@ fn recoverable_binding_guide_and_unsupported_results() {
       "unsupported Python binding result",
     ),
     (
-      "Result<[str], PyObject>",
+      "Result<[(str, memoryview)], PyObject>",
       "unsupported Python binding result",
     ),
   ] {

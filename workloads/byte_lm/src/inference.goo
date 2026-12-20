@@ -17,6 +17,8 @@ fn read(path: str) -> PyObject {
   saved
 }
 
+fn parameter_names(weights: PyObject) -> [str] = py::list;
+
 fn restore(weights: PyObject, dims: Dimensions, variant: str, device: str) -> PyObject {
   require(variant == "default" || variant == "kernel", "model variant");
   require(bool(py::isinstance(weights, py::dict)), "weights");
@@ -35,14 +37,13 @@ fn restore(weights: PyObject, dims: Dimensions, variant: str, device: str) -> Py
     };
   }
   let expected = model.state_dict();
-  let keys = py::list(expected);
-  require(int(py::len(weights)) == int(py::len(keys)), "parameter count");
-  for i in range(i32(py::len(keys))) {
-    let key = keys[i];
-    require(bool(operator::contains(weights, key)), f"missing parameter {str(key)}");
+  let keys = parameter_names(expected);
+  require(int(py::len(weights)) == int(keys.len()), "parameter count");
+  for key in keys {
+    require(bool(operator::contains(weights, key)), f"missing parameter {key}");
     let weight = weights[key];
     require(float32(weight).and_then(t => t.require_device("cpu")).is_ok() &&
-      bool(operator::eq(weight.shape, expected[key].shape)), f"parameter {str(key)}");
+      bool(operator::eq(weight.shape, expected[key].shape)), f"parameter {key}");
   }
   check_embedding(weights, dims.tie_embeddings);
   model.load_state_dict(weights, strict: true, assign: true);

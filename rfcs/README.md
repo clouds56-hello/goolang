@@ -212,6 +212,6 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0191](0191-tied-embeddings.md) | Shared token embeddings | Implemented |
 | [0192](0192-checkpoint-vocabulary.md) | Checkpoint vocabulary for text generation | Implemented |
 | [0193](0193-gradient-norm-clipping.md) | Clip the global gradient norm | Implemented |
-| [0194](0194-python-sequence-results.md) | Checked Python list and tuple results | Proposed |
+| [0194](0194-python-sequence-results.md) | Checked Python list and tuple results | Implemented |
 | [0195](0195-best-validation-state.md) | Select a checkpoint by validation loss | Proposed |
 | [0196](0196-python-batch-callbacks.md) | Typed batches and errors in Python callbacks | Proposed |

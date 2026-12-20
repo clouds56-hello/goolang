@@ -164,6 +164,7 @@ fn emit_module(
         module.require_import(path);
       }
     }
+    module.link_python_results(&f)?;
     module.link_complex_helpers(&f)?;
     module.link_decimal_digits(&f);
     module.link_text_escapes(&f);
@@ -277,6 +278,7 @@ struct Builder {
   code: Code,
   literals: BTreeMap<Literal, u32>,
   names: BTreeMap<String, u32>,
+  result_types: std::collections::BTreeSet<Ty>,
 }
 
 impl Builder {
@@ -302,6 +304,7 @@ impl Builder {
       },
       literals: BTreeMap::new(),
       names: BTreeMap::new(),
+      result_types: Default::default(),
     };
     // Reserve co_consts[0] for the optional docstring.
     builder.constant(Literal::None);

@@ -4,6 +4,7 @@ use std::env::var;
 use std::json::{Value, dumps};
 use python::{PyObject, torch};
 use python::builtins as py;
+use python::torch::Tensor;
 use generation::{generate, check_sampling};
 use bpe::lib::{encode as encode_ids, decode as decode_ids, vocab_size};
 use vocabulary::bpe_vocabulary;
@@ -12,6 +13,9 @@ use main::setting;
 use rates::value;
 use model::VOCAB;
 use tokens::storage;
+
+fn token_ids(row: PyObject) -> [int] = Tensor::tolist;
+fn raw_bytes(values: PyObject) -> bytes = py::bytes;
 
 // Use the fitted tokenizer from a full training state. External
 // tokenizers can supply their own batched IDs to generate().
@@ -40,10 +44,13 @@ pub fn generate_bytes(
     torch::tensor(ids, dtype: torch::long, device: device).unsqueeze(0)
   };
   let output = generate(model, input, max_new_tokens, temperature, top_k, seed, stop_id);
-  let row = output[0].tolist();
-  let ids = [int(row[i]) for i in range(i32(py::len(row)))];
-  let data = if vocab.len() == 0 { bytes(ids) } else { decode_ids(ids, vocab)? };
-  Result::Ok((data, ids))
+  if vocab.len() == 0 {
+    // A raw byte prompt can be larger than a checked list result.
+    let data = raw_bytes(output[0].tolist());
+    return Result::Ok((data, [int(b) for b in data]));
+  }
+  let ids = token_ids(output[0]);
+  Result::Ok((decode_ids(ids, vocab)?, ids))
 }
 
 fn complete(args: [str], device: str) {

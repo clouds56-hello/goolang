@@ -5,6 +5,7 @@ mod contexts;
 mod files;
 mod hex;
 mod limits;
+mod results;
 mod tabs;
 mod translation;
 use super::*;
@@ -261,23 +262,27 @@ impl Builder {
   }
 
   fn python_result(&mut self, value: Reg, ty: &Ty, message: &str) {
-    let class = match ty {
-      Ty::I32 => "$int".to_owned(),
-      Ty::NoneType => "$NoneType".to_owned(),
-      _ => format!("${ty}"),
-    };
+    if *ty == Ty::PyObject {
+      self.load(value);
+      return;
+    }
+    let class = inputs::expected(ty).expect("checked Python result");
     // Exact types exclude bool from int results and keep a subclass's
     // conversion hooks out of all bounds checks.
     self.global("$type", true);
     self.load(value);
     self.asm.op(Call, 1);
-    self.global(&class, false);
+    self.global(class, false);
     self.asm.op(IsOp, 0);
     let valid = self.asm.label();
     self.asm.jump(PopJumpIfTrue, valid);
     self.raise("$TypeError", message);
     self.asm.mark(valid);
     match ty {
+      Ty::List(_) | Ty::Tuple(_) => {
+        self.convert_sequence(value, ty);
+        return;
+      }
       Ty::I32 => self.check_i32(value),
       Ty::Int => self.check_magnitude(value),
       Ty::Str => self.check_text_length(value),

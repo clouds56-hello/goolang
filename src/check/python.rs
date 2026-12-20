@@ -20,6 +20,16 @@ fn argument(ty: &Ty, span: Span) -> Result<()> {
   }
 }
 
+// Typed results can take snapshots of built-in sequences. Only
+// an outer () discards a value. A field expecting None must say so.
+fn binding_result(ty: &Ty) -> bool {
+  match ty {
+    Ty::List(_) | Ty::Tuple(_) => ty.parts().all(binding_result),
+    Ty::PyObject | Ty::ByteArray => true,
+    _ => ty.scalar().is_some(),
+  }
+}
+
 impl Builder<'_, '_> {
   pub(super) fn python_callback(&mut self, expr: &Expr) -> Result<Value> {
     let value = self.expr(expr, None)?;
@@ -185,7 +195,7 @@ impl Builder<'_, '_> {
     match result {
       Ty::Unit => Ok(self.unit()),
       Ty::PyObject => Ok(value),
-      ty if ty.scalar().is_some() || *ty == Ty::ByteArray => Ok(self.value(
+      ty if binding_result(ty) => Ok(self.value(
         ty.clone(),
         Op::Python(Box::new(PythonOp::Checked {
           value: value.reg,
@@ -196,6 +206,7 @@ impl Builder<'_, '_> {
               target.value
             ),
             Ty::NoneType => format!("{} must return None", target.value),
+            Ty::List(_) | Ty::Tuple(_) => format!("{} must return {ty}", target.value),
             _ => format!("{} must return an exact Python {ty}", target.value),
           },
         })),
@@ -204,9 +215,7 @@ impl Builder<'_, '_> {
         target
           .span
           .error(format!("unsupported Python binding result `{ty}`"))
-          .help(
-            "Return a scalar, bytearray, PyObject or unit. Use a Goo body for custom conversion.",
-          ),
+          .help("Return a scalar, bytearray, PyObject, a list or tuple of these values, or unit."),
       ),
     }
   }

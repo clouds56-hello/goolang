@@ -1,6 +1,6 @@
 # RFC 0194 · Checked Python list and tuple results
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Typed bindings](0165-typed-python-bindings.md), [recoverable results](0166-python-results.md), [sequence parameters](0189-python-sequence-inputs.md)
 
@@ -107,5 +107,20 @@ of arbitrary iterables can be considered separately.
 
 ## Decision and evidence
 
-Proposed to check existing Python APIs at their declared boundary
-and reduce handwritten conversions in Goo callers.
+Implemented recursive [checking](../src/check/python.rs) and
+[bytecode snapshots](../src/python/emit/results.rs). Native
+[conversion](../src/native/python.rs) uses the same rooted sequence
+construction as extension arguments while keeping strict result
+checks. The [tests](../tests/cli/python_bindings.rs) and
+[caller](../tests/fixtures/python_sequence_results.py) exercised
+nested aliases, snapshots, reference identity, hidden conversion
+hooks, 300-field tuples, scalar limits, failure cleanup and recovery
+on CPython 3.12, 3.13 and 3.14. A separate boundary run accepted
+4,194,304 integer IDs and rejected the next entry on both targets.
+
+The [trainer](../workloads/byte_lm/src/completion.goo) now requests
+a row of BPE IDs directly from PyTorch. Its
+[checkpoint reader](../workloads/byte_lm/src/inference.goo)
+uses a typed list of parameter names. Both paths passed generation
+and fresh installation checks with PyTorch on CPU. Raw byte
+generation retains its larger prompt limit.

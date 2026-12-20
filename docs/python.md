@@ -150,6 +150,7 @@ carry no attributes.
 | `i32` | Exact `int` from −2,147,483,648 through 2,147,483,647 |
 | `int`, `bool`, `float`, `complex`, `str`, `bytes` | Exact corresponding built-in |
 | `bytearray` | Exact built-in, copied into a snapshot |
+| `[T]`, tuple | [Built-in list or fixed-length tuple with checked elements](#check-list-and-tuple-results) |
 
 These checks reject subclasses and never invoke a conversion method on
 a mismatched value. Python `True` is a valid `bool` and fails both
@@ -161,7 +162,53 @@ Text must be encodable as UTF-8. Python exceptions propagate through
 The [trainer](../workloads/byte_lm/src/main.goo) checks the clock's
 `float` return and requires `torch.set_num_threads` to return `None`.
 It discards the generator returned by `torch.manual_seed`. See
-[RFC 0165](../rfcs/0165-typed-python-bindings.md) for the full rules.
+[RFC 0165](../rfcs/0165-typed-python-bindings.md) for scalar results.
+
+## Check list and tuple results
+
+Use the Python function's actual return shape in a binding. In this
+example, `rows` accepts integer tokens in nested lists. `locate`
+requires a tuple with two integers. Both functions can appear
+after their first call.
+
+```rust
+use python::{json, PyObject};
+use python::builtins as py;
+
+fn main() {
+  let Result::Ok(batch) = rows("[[10, 13], [99]]") else { return; };
+  let (page, offset) = locate(batch[0][1], 4);
+  println(page, offset, batch[1][0]);
+  println(rows("[[true]]").is_err());
+}
+
+fn rows(text: str) -> Result<[[i32]], PyObject> = json::loads;
+fn locate(id: i32, width: i32) -> (i32, i32) = py::divmod;
+```
+
+This prints `3 1 99` and then `true`. A Boolean in the second batch
+produces a `TypeError` in `Result::Err`. A function returning `[[i32]]`
+directly propagates the error to the caller.
+
+- Use the exact built-in list or tuple at each level. Each list
+  holds up to 4,194,304 elements. Check fields in order. A wrong
+  type or tuple length raises `TypeError`. A list above the limit
+  or an integer outside the declared range raises `OverflowError`.
+- Typed list and `bytearray` fields become independent snapshots,
+  including when they came from the same Python object twice.
+  Keep a `PyObject` field to retain a reference, for instance to
+  a live tensor. A `None` field requires Python `None`. Use `()`
+  only for discarding the entire return value.
+- Results require an in-range `i32` on both hosts. The
+  [bytecode parameter rules](#check-list-and-tuple-inputs) still
+  wrap incoming `i32` arguments to 32 bits.
+
+The trainer checks [checkpoint parameter names](../workloads/byte_lm/src/inference.goo)
+as `[str]`. For a generated row of token IDs the binding
+`fn token_ids(row: PyObject) -> [int] = Tensor::tolist;` uses
+`use python::torch::Tensor;`. That call materializes each ID on
+the host. Keep batches on the original device when a tensor operation
+can use them directly. See [RFC 0194](../rfcs/0194-python-sequence-results.md).
 
 ## Check a PyTorch tensor
 

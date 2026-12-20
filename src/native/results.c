@@ -1,7 +1,5 @@
-// A checked return is a live PyObject in the caller's frame. Inspect
-// exact built-in types before invoking any scalar conversion.
-static PyObject *exact_result(W ref, PyTypeObject *expected, const char *message) {
-  PyObject *value = py_get(ref);
+// The caller roots the Python result or its containing sequence.
+static PyObject *exact_result(PyObject *value, PyTypeObject *expected, const char *message) {
   if (!Py_IS_TYPE(value, expected)) {
     PyErr_SetString(PyExc_TypeError, message);
     py_error();

@@ -7,7 +7,7 @@ pub(super) struct Inputs {
   sequences: BTreeMap<Ty, String>,
 }
 
-fn expected(ty: &Ty) -> Option<&'static str> {
+pub(super) fn expected(ty: &Ty) -> Option<&'static str> {
   Some(match ty {
     Ty::I32 | Ty::Int => "$int",
     Ty::Float => "$float",

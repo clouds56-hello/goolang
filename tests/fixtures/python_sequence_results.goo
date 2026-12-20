@@ -1,0 +1,30 @@
+use python::goo_result_rows as lib;
+use python::PyObject;
+type Record = (str, [i32], bytearray, PyObject);
+type Rows = [Record];
+type Attempt<T> = Result<T, PyObject>;
+
+pub fn rows(value: PyObject) -> Rows = lib::read;
+pub fn batches(value: PyObject) -> [[i32]] = lib::read;
+pub fn objects(value: PyObject) -> [PyObject] = lib::read;
+pub fn mixed(value: PyObject) -> (int, bool, float, complex, bytes, None) = lib::read;
+pub fn names(value: PyObject) -> [(str, [int])] = lib::read;
+
+fn checked(value: PyObject) -> Attempt<Rows> = lib::read;
+
+pub fn recover(value: PyObject) -> PyObject {
+  match checked(value) {
+    Result::Err(error) => error,
+    Result::Ok(items) => lib::identity(items),
+  }
+}
+
+pub fn through(value: PyObject, manager: PyObject) -> i32 {
+  with manager { return rows(value).len(); }
+  -1
+}
+
+pub fn inspect(value: PyObject) -> (i32, i32) {
+  let groups = batches(value);
+  (groups.len(), groups[0].len())
+}

@@ -196,9 +196,11 @@ found no consistent loss improvement from a limit of 0.5.
 
 ### 16. Read structured data from Python
 
-Next, let a typed Python function return lists and tuples of
-checked values. A Goo caller should be able to ask for token IDs
-directly, with invalid elements rejected at the call boundary.
+[Typed sequence results](python.md#check-list-and-tuple-results)
+reject mismatched fields while snapshotting lists and byte arrays.
+The trainer reads checkpoint names and generated IDs directly.
+[Cross-host checks](../tests/fixtures/python_sequence_results.py)
+exercise type errors, numeric bounds, object identity and cleanup.
 
 ### 17. Select a checkpoint using validation loss
 

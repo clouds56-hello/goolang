@@ -48,10 +48,12 @@ impl Inputs {
     if let Some(id) = self.converters.get(ty) {
       return format!("input_{id}");
     }
-    let children = ty
-      .parts()
-      .map(|t| self.converter(out, t))
-      .collect::<Vec<_>>();
+    let snapshot = match ty {
+      Ty::List(_) | Ty::Tuple(_) => python::snapshot(ty, |item, value| {
+        format!("{}({value})", self.converter(out, item))
+      }),
+      _ => String::new(),
+    };
     let id = self.converters.len();
     self.converters.insert(ty.clone(), id);
     let name = format!("input_{id}");
@@ -79,41 +81,10 @@ impl Inputs {
       .unwrap();
     }
     match ty {
-      Ty::List(_) => {
-        // Freeze the Python sequence before allocating any Goo objects.
-        // Even a Python finalizer must not invalidate an element index.
-        writeln!(
-          out,
-          "  PyObject *items = checked(PyList_AsTuple(arg));
-  W n = checked_size(PyTuple_GET_SIZE(items));
-  W *root = gc_enter(1);
-  root[0] = new_list(n);
-  for (W i = 0; i < n; i++) push(root[0], {}(PyTuple_GET_ITEM(items, i)));
-  drop(items);
-  W result = root[0];
-  gc_leave();
-  return result;",
-          children[0]
-        )
-        .unwrap();
-      }
-      Ty::Tuple(_) => {
-        writeln!(
-          out,
-          "  arity(arg, {});\n  W *items = gc_enter({});",
-          children.len(),
-          children.len()
-        )
-        .unwrap();
-        for (i, child) in children.iter().enumerate() {
-          writeln!(out, "  items[{i}] = {child}(PyTuple_GET_ITEM(arg, {i}));").unwrap();
-        }
-        writeln!(
-          out,
-          "  W result = pack(items, {});\n  gc_leave();\n  return result;",
-          children.len()
-        )
-        .unwrap();
+      Ty::List(_) => out.push_str(&snapshot),
+      Ty::Tuple(fields) => {
+        writeln!(out, "  arity(arg, {});", fields.len()).unwrap();
+        out.push_str(&snapshot);
       }
       _ => {
         let result = match ty {
