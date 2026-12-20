@@ -1,6 +1,6 @@
 # RFC 0268 · Infer Python fields initialized with a class call
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Source discovery](0259-python-type-sources.md), [Attribute reads](0261-python-attribute-reads.md), [Field signatures](0265-python-attribute-signatures.md), [Named views](0266-named-python-views.md)
 
@@ -32,8 +32,8 @@ class Scale:
     return self.factor * value
 ```
 
-Put `main.goo` in the same directory. Run `goo run main.goo`
-where Python can import `layers`.
+Put `main.goo` in the same directory. Run
+`PYTHONPATH=. goo run main.goo` so Python can import `layers`.
 
 ```rust
 use python::layers::Model;
@@ -69,7 +69,9 @@ interface or a dynamic receiver.
   re-exports and classes defined later. Require an actual class
   definition. Calling a function, indexing a registry and calling
   a value returned by another expression do not establish a class.
-  Keep the public Python path using the same rules as annotations.
+  For a child defined in a submodule of the receiver's public
+  module, prefer the public name when both paths resolve to the
+  same class. Preserve existing explicit annotation paths.
 - Rule out shadowing by parameters and local bindings. Discard
   inference on receiver reassignment, competing writes or deletion.
   Remain conservative for complex control flow, nested definitions,
@@ -78,6 +80,9 @@ interface or a dynamic receiver.
   per-package type paths. Never import modules during checking.
 - Use the result like a class-typed attribute for inherited lookup,
   method calls, callable fields, chained reads and overloads.
+  Inherit an inferred field only when Python's method resolution
+  order selects the initializer that assigned it. An overriding
+  initializer can skip the base, even when that base appears next.
   Named views and file-local signatures keep priority. Access the
   live Python object once on every read. Check the instance against
   the discovered class when read. A saved reference remains the
@@ -120,4 +125,18 @@ remain separate design questions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review. The
+[Rust reader](../src/resolve/pyi/reader/constructed.rs) collects
+potential writes across the initializer. The [resolver](../src/resolve/pyi/sources.rs)
+confirms the class and the active initializer before exposing a
+type. Review added two cases. An overriding initializer can skip
+the base assignment. A transformer can import a layer from an
+internal module while exposing the same class in `torch.nn`.
+
+[Tests](../tests/cli/python_constructors.rs) cover the guide,
+ambiguous writes, inheritance, source priority and checking without
+an interpreter. The [PyTorch comparison](../tests/fixtures/constructed_layers.py)
+checks the unmodified Python predictor, original parameters, hook
+effects, exact gradients and replacement on bytecode and native
+extensions. It also reads `TransformerEncoderLayer.self_attn.out_proj.weight`
+and `linear1.weight` and confirms that both receive gradients.

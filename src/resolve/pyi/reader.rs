@@ -1,5 +1,7 @@
 //! Read Python syntax without interpreting expressions or importing modules.
-//! Keep declaration metadata, including the annotations on instance fields.
+//! Keep declaration metadata and direct class calls on instance fields.
+
+mod constructed;
 
 use super::*;
 use rustpython_parser::{
@@ -19,6 +21,7 @@ pub(super) struct Function {
 pub(super) enum Member {
   Method(Vec<Function>),
   Attribute(Box<Expr>),
+  Constructed(Box<Expr>),
   Property(Box<Expr>),
   Unknown,
 }
@@ -213,9 +216,6 @@ fn method(
     }
     _ => false,
   };
-  if name == "__init__" && def.decorator_list.is_empty() && !property {
-    instance_fields(members, &def);
-  }
   let member = match function(def, yields, stub) {
     Some(f) if !property => Member::Method(vec![f]),
     Some(f)
@@ -236,6 +236,8 @@ fn class(module: &Module, def: ast::StmtClassDef, yields: &[TextSize], stub: boo
     return Definition::Unknown;
   }
   let mut members = Members::new();
+  let mut inferred = Members::new();
+  let infer = !stub && def.type_params.is_empty() && constructed::single_initializer(&def.body);
   let mut body = def.body.into_iter().peekable();
   while let Some(stmt) = body.next() {
     // Keep a shadow even if this declaration has no usable type.
@@ -249,7 +251,15 @@ fn class(module: &Module, def: ast::StmtClassDef, yields: &[TextSize], stub: boo
           group.map_or(Member::Unknown, Member::Method),
         );
       }
-      Stmt::FunctionDef(f) => method(module, &mut members, f, yields, stub),
+      Stmt::FunctionDef(mut f) => {
+        if f.name.as_str() == "__init__" && f.decorator_list.is_empty() {
+          instance_fields(&mut members, &f);
+          if infer && f.type_params.is_empty() {
+            inferred = constructed::infer(&mut f);
+          }
+        }
+        method(module, &mut members, f, yields, stub);
+      }
       Stmt::AsyncFunctionDef(f) => define_member(&mut members, f.name.to_string(), Member::Unknown),
       Stmt::ClassDef(c) => define_member(&mut members, c.name.to_string(), Member::Unknown),
       Stmt::Assign(a) => {
@@ -270,6 +280,11 @@ fn class(module: &Module, def: ast::StmtClassDef, yields: &[TextSize], stub: boo
       }
       _ => {}
     }
+  }
+  // A declaration anywhere in the class takes priority. In particular,
+  // Linear.weight is annotated as Tensor but initialized with Parameter.
+  for (name, member) in inferred {
+    members.entry(name).or_insert(member);
   }
   Definition::Class {
     bases: def.bases,

@@ -19,6 +19,12 @@ use std::{
 pub(super) struct Sources(Mutex<Index>);
 
 type Signature = Option<Arc<Callable>>;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ClassSource {
+  Annotation,
+  Constructor,
+}
 // A declaration containing typing.Self can give two different results
 // for the same Python path. Keep the static receiver in the cache key.
 type Receiver = (String, Option<TypeName>);
@@ -152,9 +158,15 @@ impl Index {
     let (module, name) = self.definition(path)?;
     let receiver = ClassId::new(&module, &name);
     let (owner, class) = self.member_owner(&receiver, member)?;
-    let (Member::Attribute(expr) | Member::Property(expr)) = owner.member(&class, member)? else {
-      return None;
-    };
+    let field = owner.member(&class, member)?;
+    if matches!(field, Member::Constructed(_)) {
+      // An override may skip the base initializer altogether. Only
+      // inherit a constructed field with the initializer that made it.
+      let (initializer, name) = self.member_owner(&receiver, "__init__")?;
+      if initializer.name != owner.name || name != class {
+        return None;
+      }
+    }
     let mut annotations = Annotations {
       index: self,
       module: &owner,
@@ -162,9 +174,18 @@ impl Index {
       view,
       receiver: Some(&receiver),
     };
-    annotations
-      .annotation(Some(expr))
-      .filter(Ty::live_python_attribute)
+    match field {
+      Member::Attribute(expr) | Member::Property(expr) => annotations
+        .annotation(Some(expr))
+        .filter(Ty::live_python_attribute),
+      // A call needs a bound name and a class definition. An unknown
+      // factory or an unbound dotted path supplies no instance type.
+      Member::Constructed(callee) => {
+        let source = ClassSource::Constructor;
+        annotations.class(owner.resolve_path(callee, source)?, source)
+      }
+      Member::Method(_) | Member::Unknown => None,
+    }
   }
 
   fn signature(
@@ -247,6 +268,10 @@ impl Module {
   }
 
   pub(super) fn path(&self, expr: &Expr) -> Option<String> {
+    self.resolve_path(expr, ClassSource::Annotation)
+  }
+
+  fn resolve_path(&self, expr: &Expr, source: ClassSource) -> Option<String> {
     let mut expr = expr;
     let mut members = Vec::new();
     while let Expr::Attribute(attr) = expr {
@@ -258,7 +283,7 @@ impl Module {
     let mut path = match self.definitions.get(name) {
       Some(Definition::Import(target)) => target.clone(),
       Some(Definition::Class { .. }) => format!("{}.{name}", self.name),
-      None => name.to_owned(),
+      None if source == ClassSource::Annotation => name.to_owned(),
       _ => return None,
     };
     for member in members.into_iter().rev() {
@@ -326,7 +351,7 @@ impl Annotations<'_> {
     Some(ty)
   }
 
-  fn class(&mut self, path: String) -> Option<Ty> {
+  fn class(&mut self, path: String, source: ClassSource) -> Option<Ty> {
     let path = if path.contains('.') {
       path
     } else {
@@ -342,18 +367,21 @@ impl Annotations<'_> {
     {
       return Some(Ty::PythonClass(self.imported.into()));
     }
-    if module.name == self.module.name {
-      // A public API can re-export a function and the class it uses
-      // together. Require both spellings to resolve to the same class.
-      let parent = self.imported.rsplit_once('.')?.0;
-      if parent != module.name {
-        let public = format!("{parent}.{class}");
-        if let Some((source, name)) = self.index.definition(&public)
-          && source.name == module.name
-          && name == class
-        {
-          return Some(Ty::PythonClass(public.into()));
-        }
+    // A public API can expose a model and its layers from different
+    // submodules. Keep explicitly imported annotation paths intact.
+    let parent = self.imported.rsplit_once('.')?.0;
+    let child = source == ClassSource::Constructor
+      && module
+        .name
+        .strip_prefix(parent)
+        .is_some_and(|rest| rest.starts_with('.'));
+    if parent != module.name && (module.name == self.module.name || child) {
+      let public = format!("{parent}.{class}");
+      if let Some((export, name)) = self.index.definition(&public)
+        && export.name == module.name
+        && name == class
+      {
+        return Some(Ty::PythonClass(public.into()));
       }
     }
     Some(Ty::PythonClass(path.into()))
@@ -430,7 +458,7 @@ impl Annotations<'_> {
           _ if name.starts_with("typing.") || name.starts_with("typing_extensions.") => {
             return None;
           }
-          _ => self.class(path)?,
+          _ => self.class(path, ClassSource::Annotation)?,
         })
       }
       _ => None,

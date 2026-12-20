@@ -407,12 +407,7 @@ pub fn pair(words: Tokens, values: Features, ids: Tensor, x: Tensor) -> (Tensor,
       ),
     );
     // Discovery reads Python sources without launching an interpreter.
-    let check = Command::new(GOO)
-      .current_dir(root)
-      .env("GOO_PYTHON", root.join("missing-python"))
-      .args(["check", "--python-version", "3.14"])
-      .output()
-      .unwrap();
+    let check = check_without_python(root);
     assert!(
       check.status.success(),
       "{}",

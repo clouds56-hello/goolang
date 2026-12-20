@@ -8,12 +8,11 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The [original Python predictor](../examples/causal_epoch/host.py)
-assigns `self.embedding = nn.Embedding(256, 32)` in its constructor.
-A Goo caller currently needs an annotation or a named view to get
-the type of that child. Check how much the compiler can infer from
-direct constructor calls without executing Python. Keep ambiguous
-assignments dynamic and verify parameter identity with the same model.
+A single registered layer can carry its type into a chain of
+attribute reads. A stack of layers introduces another step. Check
+how a Goo caller can read `model.layers[0].self_attn.out_proj.weight`
+through PyTorch's `ModuleList` while keeping live replacement, hooks
+and autograd. Use an existing PyTorch transformer as the reference.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -818,6 +817,15 @@ in a [second package](../tests/cli/python_predictor.rs). The
 [caller comparison](../tests/fixtures/predictor_client.py) verifies
 live child lookup, hooks, direct `forward` calls and gradients.
 The original Python training command still accepts the same wheels.
+
+### 89. Infer layers in the original Python model
+
+[Direct constructor assignments](python.md#infer-layers-from-python-constructors)
+let Goo recognize the embedding, GRU and output projection in
+the [original Python predictor](../examples/causal_epoch/host.py).
+The [PyTorch test](../tests/fixtures/constructed_layers.py) checks
+the actual parameters, hooks, gradients and replacement, then
+reads the attention and feedforward weights in a transformer layer.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

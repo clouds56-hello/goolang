@@ -292,6 +292,7 @@ dependencies = [
  "base64",
  "clap",
  "goo-runtime",
+ "rustpython-ast",
  "rustpython-parser",
  "serde",
  "serde_json",

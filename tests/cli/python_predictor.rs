@@ -58,15 +58,6 @@ fn project(root: &Path, paths: &[String]) -> PathBuf {
   client
 }
 
-fn check_without_python(root: &Path) -> Output {
-  Command::new(GOO)
-    .current_dir(root)
-    .env("GOO_PYTHON", root.join("unavailable"))
-    .args(["check", "--python-version", "3.14"])
-    .output()
-    .unwrap()
-}
-
 #[test]
 fn predictor_exports_checked_calls_to_a_goo_dependency() {
   let temp = tempdir().unwrap();

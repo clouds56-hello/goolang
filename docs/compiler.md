@@ -117,6 +117,11 @@ The
 [Python reader](../src/resolve/pyi/reader.rs) uses RustPython's
 parser to collect module bindings and annotations. It reads only
 requested modules and limits source size, token counts and nesting.
+A [constructor scan](../src/resolve/pyi/reader/constructed.rs)
+collects direct field assignments and rules out shadowed names
+and competing writes. Lookup verifies the callee is a class and
+that the receiver uses the corresponding initializer.
+
 The [lookup code](../src/resolve/pyi/sources.rs) follows re-exports
 with a finite search budget and caches modules and signatures per
 package for the current compilation. A missed lookup leaves the call

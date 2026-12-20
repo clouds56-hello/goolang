@@ -286,4 +286,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0265](0265-python-attribute-signatures.md) | Declare Python attribute reads in `#[pyi]` | Implemented |
 | [0266](0266-named-python-views.md) | Describe distinct Python objects with named views | Implemented |
 | [0267](0267-byte-predictor-view.md) | Expose the byte predictor to Goo callers | Implemented |
-| [0268](0268-python-constructed-fields.md) | Infer Python fields initialized with a class call | Proposed |
+| [0268](0268-python-constructed-fields.md) | Infer Python fields initialized with a class call | Implemented |

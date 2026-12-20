@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "python_attributes.rs"]
 mod attributes;
+#[path = "python_constructors.rs"]
+mod constructors;
 #[path = "python_fields.rs"]
 mod fields;
 #[path = "python_inheritance.rs"]
@@ -17,6 +19,15 @@ mod views;
 
 const GUIDE: &str = include_str!("../../rfcs/0259-python-type-sources.md");
 const SUPPORT: &str = include_str!("../fixtures/pyi_support.pyi");
+
+fn check_without_python(root: &Path) -> Output {
+  Command::new(GOO)
+    .current_dir(root)
+    .env("GOO_PYTHON", root.join("unavailable"))
+    .args(["check", "--python-version", "3.14"])
+    .output()
+    .unwrap()
+}
 
 fn hosts() -> impl Iterator<Item = &'static str> {
   ["python", "extension"]

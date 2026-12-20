@@ -665,6 +665,45 @@ values on read. Mutable Python containers stay dynamic so
 a custom descriptor without a usable annotation or a read from
 a `PyObject` also remains dynamic.
 
+### Infer layers from Python constructors
+
+Goo also recognizes a direct assignment such as
+`self.embedding = nn.Embedding(256, 32)` in a Python `__init__`.
+The [original Python predictor](../examples/causal_epoch/host.py)
+uses this form. Include the folder containing `host.py` and the
+folder containing `torch/` in `type_paths`. At runtime Python must
+also be able to import `host`, `torch` and [`causal_epoch`](../workloads/causal_epoch/README.md).
+
+```rust
+use python::host::BytePredictor;
+use python::torch;
+use python::torch::Tensor;
+
+fn main() {
+  let model = BytePredictor();
+  let ids: Tensor = torch::tensor([[0, 3, 4]]);
+  let weight = model.embedding.weight;
+  let features = model.embedding.forward(ids);
+  println(int(weight.numel()), int(features.numel()));
+}
+```
+
+This prints `8192 96`. Goo infers `Embedding` for `model.embedding`
+and `Tensor` for both the weight and the result of `forward`. The
+same rule can follow several children, as in
+`block.self_attn.out_proj.weight` on a PyTorch `TransformerEncoderLayer`.
+
+Goo needs a single direct assignment to a known class. Factory
+calls, shadowed names and competing writes stay dynamic. A subclass
+inherits the inferred field with its initializer. Explicit annotations
+take priority. The compiler reads the source without running the
+constructor. Python still supplies the live child on every read.
+
+If a replacement may belong to a different class, use a
+[named view](#give-a-python-object-a-named-view) to describe the
+shared behavior. [RFC 0268](../rfcs/0268-python-constructed-fields.md)
+includes an example using only a local Python module.
+
 ### Use overloaded functions
 
 Goo reads [`@overload` groups](../rfcs/0262-python-overloads.md)
