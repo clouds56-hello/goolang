@@ -1,17 +1,25 @@
-// Keep CPU windows as views over a single converted tensor. Only a
-// padded batch and its mask need a transfer to the training device.
+// The default loader owns its in-memory windows. Streaming loaders
+// build one bounded cache for the current epoch.
 use python::{PyObject, torch, hashlib};
 use python::builtins as py;
 use python::pathlib::Path;
 use python::torch::nn::utils::rnn::pad_sequence;
 use python::torch::utils::data::DataLoader;
 use options::Options;
+use files::Files;
+use windows::Windows;
+
+enum Source {
+  Memory(PyObject),
+  Stream(Windows),
+}
 
 struct Corpus {
   digest: str,
   targets: int,
+  rows: int,
   batches: int,
-  loader: PyObject,
+  source: Source,
 }
 
 fn collate(rows: PyObject, device: str) -> PyObject {
@@ -22,7 +30,36 @@ fn collate(rows: PyObject, device: str) -> PyObject {
 }
 
 impl Corpus {
-  fn load(path: str, options: Options, shuffle: bool) -> Result<Self, str> {
+  fn pair(options: Options) -> Result<(Self, Self), str> {
+    if options.sampler == "random" {
+      let train = Self::memory(options.train, options, true)?;
+      let held_out = Self::memory(options.held_out, options, false)?;
+      return Result::Ok((train, held_out));
+    }
+    let train = Files::open(options.train, options.train_format, options)?;
+    let held_out = Files::open(options.held_out, options.eval_format, options)?;
+    if !bool(train.identities.isdisjoint(held_out.identities)) {
+      return Result::Err("choose separate training and validation shards");
+    }
+    Result::Ok((Self::stream(train, options, true), Self::stream(held_out, options, false)))
+  }
+
+  fn stream(files: Files, options: Options, training: bool) -> Self {
+    let batches = floor_div(files.rows + options.batch_size - 1, options.batch_size);
+    Self {
+      digest: files.digest, targets: files.targets, rows: files.rows, batches,
+      source: Source::Stream(Windows::new(files, options, training)),
+    }
+  }
+
+  fn loader(self, epoch: int) -> PyObject {
+    match self.source {
+      Source::Memory(loader) => loader,
+      Source::Stream(windows) => windows.loader(epoch),
+    }
+  }
+
+  fn memory(path: str, options: Options, shuffle: bool) -> Result<Self, str> {
     let data = Path(path).read_bytes();
     let targets = int(py::len(data)) - 1;
     if targets < 1 { return Result::Err(f"expected at least two bytes in {path}"); }
@@ -38,6 +75,9 @@ impl Corpus {
     let loader = DataLoader(
       rows, batch_size: options.batch_size, shuffle: shuffle, num_workers: 0, collate_fn: pack,
     );
-    Result::Ok(Self { digest, targets, batches: int(py::len(loader)), loader })
+    Result::Ok(Self {
+      digest, targets, rows: int(py::len(rows)),
+      batches: int(py::len(loader)), source: Source::Memory(loader),
+    })
   }
 }

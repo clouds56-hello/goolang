@@ -5,6 +5,10 @@ use python::pathlib::Path;
 
 struct Options {
   train: str,
+  train_format: str,
+  eval_format: str,
+  sampler: str,
+  shuffle_batches: int,
   held_out: str,
   save: str,
   resume: str,
@@ -90,6 +94,12 @@ fn distinct(train: str, held_out: str, save: str, resume: str) -> Result<(), str
   Result::Ok(())
 }
 
+fn data_format(key: str) -> Result<str, str> {
+  let format = var(key).unwrap_or("text");
+  if format == "text" || format == "shards" { return Result::Ok(format); }
+  Result::Err(f"{key} must be text or shards")
+}
+
 impl Options {
   fn read(paths: [str]) -> Result<Self, str> {
     if paths.len() != 2 { return Result::Err("expected TRAIN HELD_OUT"); }
@@ -97,6 +107,18 @@ impl Options {
     let save = var("GOO_SAVE_STATE").unwrap_or("");
     let resume = var("GOO_RESUME").unwrap_or("");
     distinct(train, held_out, save, resume)?;
+    let sampler = var("GOO_SAMPLER").unwrap_or("random");
+    if sampler != "random" && sampler != "stream" && sampler != "shuffle" {
+      return Result::Err("GOO_SAMPLER must be random, stream or shuffle");
+    }
+    let train_format = data_format("GOO_CORPUS_FORMAT")?;
+    let eval_format = data_format("GOO_EVAL_FORMAT")?;
+    if sampler == "random" && (train_format == "shards" || eval_format == "shards") {
+      return Result::Err("shards require GOO_SAMPLER=stream or shuffle");
+    }
+    let shuffle_batches = if sampler == "shuffle" {
+      integer("GOO_SHUFFLE_BATCHES", 8n, 1n, 4096n)?
+    } else { 1n };
     let device = selected_device()?;
     let precision = var("GOO_PRECISION").unwrap_or("fp32");
     if precision != "fp32" && precision != "bf16" {
@@ -104,7 +126,8 @@ impl Options {
     }
     let strict = flag("GOO_DETERMINISTIC", false)?;
     Result::Ok(Self {
-      train, held_out, save, resume, device, bf16: precision == "bf16", strict,
+      train, train_format, held_out, eval_format, sampler, shuffle_batches,
+      save, resume, device, bf16: precision == "bf16", strict,
       seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,
       epochs: integer("GOO_EPOCHS", 4n, 1n, 2147483647n)?,
       context: integer("GOO_CONTEXT", 64n, 1n, 8192n)?,

@@ -29,6 +29,7 @@ import rotary_lm
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from transformer_reference import exact
 from rotary_completion import check_command
+from rotary_streaming import check_streams
 sys.path.pop(0)
 
 program = root / "rotary_train.pyc"
@@ -93,20 +94,24 @@ def loader(file, shuffle):
   return DataLoader(windows, batch_size=3, shuffle=shuffle, collate_fn=collate)
 
 
-def reference(train, valid, bf16):
+def reference(train, valid, bf16, stream=None):
   # Use the separately tested decoder, bypassing Goo's collator, epoch
   # loop, validation, checkpoint writer and CLI.
   torch.manual_seed(901)
   model = rotary_lm.make_decoder(256, 16, 2, 2, 25, 10).to(device)
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
-  training = loader(train, True)
-  held_out = loader(valid, False)
+  if stream is None:
+    training = loader(train, True)
+    held_out = loader(valid, False)
   lines, inputs, updates, epochs = [], [], [], []
   optimizer.zero_grad(set_to_none=True)
   for epoch in range(3):
     for fitting in ([True, False] if epoch else [False]):
       model.train(fitting)
-      batches = training if fitting else held_out
+      if stream is None:
+        batches = training if fitting else held_out
+      else:
+        batches = stream.batches(epoch, fitting, collate)
       total, correct, tokens, group = 0.0, 0, 0, 0
       for step, (ids, mask) in enumerate(batches, start=1):
         inputs.append((fitting, ids.cpu(), mask.cpu()))
@@ -154,11 +159,10 @@ def snapshot(optimizer):
     deepcopy(optimizer.state_dict()))
 
 
-
-def compare(folder, train, valid, bf16):
+def compare(folder, train, valid, bf16, stream=None, cross=True):
   precision = "bf16" if bf16 else "fp32"
   torch.use_deterministic_algorithms(True)
-  lines, inputs, updates, epochs = reference(train, valid, bf16)
+  lines, inputs, updates, epochs = reference(train, valid, bf16, stream)
   assert len(updates) == 6 and len(lines) == 3
   torch.use_deterministic_algorithms(True, warn_only=True)
   actual_inputs, actual_updates, published = [], [], []
@@ -169,9 +173,11 @@ def compare(folder, train, valid, bf16):
   save = torch.save
 
   def capture(loader):
-    fitting = isinstance(loader.sampler, torch.utils.data.RandomSampler)
+    if stream is not None:
+      assert type(loader.dataset) is range and loader.num_workers == 0
+      assert isinstance(loader.sampler, torch.utils.data.SequentialSampler)
     for batch in iterate(loader):
-      actual_inputs.append((fitting, batch["input_ids"].cpu(), batch["attention_mask"].cpu()))
+      actual_inputs.append((batch["input_ids"].cpu(), batch["attention_mask"].cpu()))
       yield batch
 
   def record(layer, ids):
@@ -190,26 +196,33 @@ def compare(folder, train, valid, bf16):
 
   target = folder / "trained.pt"
   options = dict(GOO_SAVE_STATE=str(target), GOO_PRECISION=precision)
+  if stream is not None:
+    options.update(stream.options)
   with patch.object(nn.Embedding, "forward", record), patch.object(torch.optim.AdamW, "step", after):
     with patch.object(torch, "save", publish), patch.object(DataLoader, "__iter__", capture):
       report = run(options, train, valid)
   assert report == lines, (report, lines)
   exact(modes, [mode for mode, _, _ in inputs])
-  exact(actual_inputs, inputs)
+  exact(actual_inputs, [(ids, mask) for _, ids, mask in inputs])
   exact(actual_updates, updates)
   for produced, expected in zip(published, epochs, strict=True):
     exact({key: produced[key] for key in expected}, expected)
   baseline = load(target)
   exact(baseline, published[-1])
   assert target.stat().st_mode & 0o777 == 0o600
-
-
+  if stream is not None:
+    stream.verify(baseline)
+  else:
+    assert "stream" not in baseline["settings"]
 
   path = folder / "restart.pt"
   settings = dict(options, GOO_SAVE_STATE=str(path))
   moved = folder / "copy.raw"
-  moved.write_bytes(train.read_bytes())
-  for first, last in [(False, True), (True, False)] if executable.is_file() else [(False, False)]:
+  if stream is None:
+    moved.write_bytes(train.read_bytes())
+  else:
+    stream.relocate(moved)
+  for first, last in [(False, True), (True, False)] if cross and executable.is_file() else [(False, False)]:
     report = run(dict(settings, GOO_EPOCHS="1"), train, valid, first)
     assert report == lines[:2]
     exact(load(path), published[0])
@@ -219,7 +232,9 @@ def compare(folder, train, valid, bf16):
     original = path.read_bytes()
     assert run(resumed, train, valid) == ["resuming after epoch 2"]
     assert original == path.read_bytes()
-  print(device, precision, len(inputs), "batches, 6 updates and all restart fields matched")
+  mode = "random" if stream is None else stream.description
+  print(device, precision, mode, len(inputs), "batches, 6 updates and all restart fields matched")
+  return baseline
 
 
 def failures(folder, train, valid):
@@ -340,6 +355,7 @@ def main(folder):
     compare(folder, train, valid, True)
   if not args.cuda:
     failures(folder, train, valid)
+  check_streams(folder, run, compare, device, executable.is_file())
 
 
 with TemporaryDirectory(dir=root) as folder:

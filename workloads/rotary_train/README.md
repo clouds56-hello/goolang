@@ -44,6 +44,96 @@ are short. This exercise checks a training pipeline and restart
 behavior. It gives little information about language quality on a
 larger corpus.
 
+## Stream a collection of files
+
+For two long byte files, set `GOO_SAMPLER=stream`. The loader
+reads one batch at a time in file order. For a local shuffle, set
+`GOO_SAMPLER=shuffle` and optionally `GOO_SHUFFLE_BATCHES`. Each
+group contains up to that many batches. Validation stays in order.
+
+You can also use [ordered shard manifests](../../packages/datasets/README.md)
+for either input. Here a Wasm program checks the training manifest.
+The native host continues from a checkpoint produced by bytecode.
+Run in a fresh shell after building Goo as above.
+
+```sh
+mkdir -p target/stream
+git show f97736c:docs/targets.md > target/stream/targets.md
+git show f97736c:docs/primitives.md > target/stream/primitives.md
+git show f97736c:docs/macros.md > target/stream/held_out.md
+printf '[{"path":"targets.md"},{"path":"primitives.md"}]\n' > target/stream/train.json
+target/release/goo run workloads/shard_plan -t wasm -- target/stream/train.json
+export CUDA_VISIBLE_DEVICES=""
+export GOO_CORPUS_FORMAT=shards GOO_SAMPLER=shuffle GOO_SHUFFLE_BATCHES=4
+export GOO_SAVE_STATE=target/stream/model.pt
+GOO_EPOCHS=1 target/release/goo run workloads/rotary_train -t python -- target/stream/train.json target/stream/held_out.md
+GOO_EPOCHS=2 GOO_RESUME="$GOO_SAVE_STATE" target/release/goo run workloads/rotary_train -t native -- target/stream/train.json target/stream/held_out.md
+```
+
+`GOO_CORPUS_FORMAT=shards` and `GOO_EVAL_FORMAT=shards` select
+manifests independently. Both default to `text`, one raw file.
+A manifest requires a streaming sampler. Each entry must use
+`text`, the default. Relative paths start beside the manifest.
+Keep these files immutable during training and separate the two
+splits, manifests and checkpoint paths. Repeating a training entry
+weights that file more heavily. Files can move before a restart
+if the order, repetitions, file boundaries and contents stay the same.
+
+Each file starts a new sequence. A batch can contain rows from
+both sides of a file boundary. The model never uses the last byte
+of one file to predict the first byte of the next. The example
+has 1,104 rows in 138 batches with 70,579 targets and 46 updates
+per epoch. On the CPU setup above, the restart matched every
+field of both uninterrupted hosts after 92 updates.
+
+| Seed | Initial validation loss | Two epochs in order | Two epochs with four-batch shuffle |
+| ---: | ---: | ---: | ---: |
+| 42 | 5.758929 | 2.801387 | 2.795025 |
+| 73 | 5.733119 | 2.818767 | 2.814639 |
+| 107 | 5.775988 | 2.814362 | 2.808778 |
+
+These small differences depend on the input order. On seed 42,
+the shuffled model had a lower loss but got five fewer targets
+right, 1,246 versus 1,251. Shuffle groups preserve topic order
+on scales larger than a group. Mix the source documents with
+that in mind.
+
+### Check the memory bound
+
+The [window loader](src/windows.goo) uses one lazy range and
+stores a cumulative row count per file. The [startup scan](src/files.goo)
+reads each file in chunks of up to 1 MiB to verify its digest,
+including when resuming. For `B` rows per batch and `G` batches
+per group, the largest byte matrix has `B × G × (GOO_CONTEXT + 1)`
+bytes. Allow room for a contiguous read of up to
+`B × G × GOO_CONTEXT + 1` bytes, lengths and the local permutation,
+and for the current batch as int64 IDs and a Boolean mask. Only
+the current batch moves to the training device. Choose the batch
+size, context and group size together to fit available memory.
+
+The [Linux measurement](../../tests/rotary_memory.py) creates a
+temporary sparse file, scans it and stops after two real optimizer
+steps. Set the size in MiB. Use a filesystem supporting sparse
+files. Each invocation measures peak process memory including
+CPython, PyTorch, the model and optimizer.
+
+```sh
+target/release/goo build workloads/rotary_train -t python -o target/rotary_train.pyc
+CUDA_VISIBLE_DEVICES="" python3 -I tests/rotary_memory.py target/rotary_train.pyc 256
+```
+
+| Logical input | Digest reads | Peak RSS in KiB |
+| ---: | ---: | ---: |
+| 4 MiB | 4 | 650,168 |
+| 256 MiB | 256 | 649,924 |
+| 34 GiB | 34,816 | 648,492 |
+
+The host had 31 GiB of RAM. For each input, the first six training
+batches needed two 2,049-byte window reads and two permutations
+of 32 rows. The digest pass still grows with total input size.
+The sparse-file check covers startup and the first two updates.
+Use the smaller documents above for full training and validation.
+
 ## Data and settings
 
 The [loader](src/data.goo) reads raw bytes, including newlines and
@@ -52,10 +142,11 @@ advances by `GOO_CONTEXT` bytes and includes one extra byte for the
 last label. Adjacent windows share one byte. Each byte after the
 first is scored exactly once. The loader keeps short rows and partial
 batches, pads on the right, and marks real bytes with a Boolean mask.
-Only training windows are shuffled. Both converted files and their
-row views stay in CPU memory, with zero worker processes.
+The default `random` sampler shuffles training windows globally.
+It keeps both converted files and their row views in CPU memory.
+All three modes run with zero worker processes.
 
-With these files and defaults the model has 115,008 parameters.
+With the [first two files](#try-a-restart) and defaults the model has 115,008 parameters.
 Each training epoch has 449 rows, 57 batches, 28,712 targets and
 19 updates. The validation set has 77 rows and 4,868 targets.
 Gradients accumulate as sums. Before each update the loop divides
@@ -66,6 +157,9 @@ by the actual target count in that group, then clips the norm.
 | `GOO_EPOCHS` | 4 | Total epochs including any already completed |
 | `GOO_SEED` | 42 | Nonnegative seed set before model construction |
 | `GOO_CONTEXT` | 64 | Targets per window, from 1 to 8,192 |
+| `GOO_SAMPLER` | `random` | Global random order, sequential `stream` or grouped `shuffle` |
+| `GOO_CORPUS_FORMAT`, `GOO_EVAL_FORMAT` | `text` | Single files or ordered `shards` for streaming |
+| `GOO_SHUFFLE_BATCHES` | 8 | Batches per shuffle group, from 1 to 4,096. Used only in `shuffle` |
 | `GOO_BATCH_SIZE` | 8 | Rows per batch |
 | `GOO_ACCUMULATE` | 3 | Batches per AdamW step, including a final partial group |
 | `GOO_WIDTH`, `GOO_HEADS` | 64, 4 | Width must provide an even number of coordinates per head |
@@ -89,8 +183,8 @@ same device and software stack.
 
 The [checkpoint](src/checkpoint.goo) includes weights, AdamW
 moments and step counts, training and validation reports, model
-configuration, settings, SHA-256 digests of both files and PyTorch
-generator states. CUDA runs include the CUDA generator state, and
+configuration, settings, SHA-256 fingerprints of both inputs and
+PyTorch generator states. CUDA runs include the CUDA generator state, and
 strict CUDA runs record the cuBLAS workspace setting. The format
 is `goo.rotary_train` version 1. Use trusted files only.
 
@@ -191,7 +285,10 @@ The [reference loop](../../tests/rotary_training.py) compares all
 padding, gradients, model and optimizer tensors, reports and random
 states, then resumes in both directions. The CPU checks also inject
 failed updates and partial writes. FP32 and BF16 passed on one CPU
-and an RTX 3080 Ti with strict algorithms.
+and an RTX 3080 Ti with strict algorithms. The
+[streaming checks](../../tests/rotary_streaming.py) compare unequal
+files, repeated entries and partial groups to independently
+constructed PyTorch batches. See [RFC 0226](../../rfcs/0226-rotary-streaming.md).
 
 For seeds 42, 73 and 107 the [Python sample](../../examples/causal_epoch/host.py)
 and Goo command printed the same five loss and correct-count pairs

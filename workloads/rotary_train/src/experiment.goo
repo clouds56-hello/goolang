@@ -34,14 +34,13 @@ impl Experiment {
     )?.to(options.device);
     if options.bf16 { model.forward = mixed(model.forward, options.device); }
     let optimizer = AdamW(model.parameters(), lr: options.rate);
-    let training = Corpus::load(options.train, options, true)?;
-    let validation = Corpus::load(options.held_out, options, false)?;
+    let (training, validation) = Corpus::pair(options)?;
     let steps = floor_div(training.batches + options.accumulate - 1, options.accumulate);
     Result::Ok(Self { options, model, optimizer, training, validation, steps })
   }
 
-  fn update(self) -> Result<PyObject, str> {
-    let report = train_epoch(self.model, self.optimizer, self.training.loader,
+  fn update(self, epoch: int) -> Result<PyObject, str> {
+    let report = train_epoch(self.model, self.optimizer, self.training.loader(epoch),
       accumulate: self.options.accumulate, max_grad_norm: self.options.limit)?;
     if int(report["tokens"]) != self.training.targets || int(report["updates"]) != self.steps {
       return Result::Err("incomplete training epoch");
@@ -50,7 +49,7 @@ impl Experiment {
   }
 
   fn assess(self, epoch: int) -> Result<PyObject, str> {
-    let report = evaluate(self.model, self.validation.loader)?;
+    let report = evaluate(self.model, self.validation.loader(epoch))?;
     let targets = int(report["tokens"]);
     if targets != self.validation.targets { return Result::Err("incomplete evaluation"); }
     let loss = float(report["loss"]);

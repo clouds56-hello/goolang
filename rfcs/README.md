@@ -244,4 +244,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0223](0223-rotary-generation.md) | Batched rotary generation with cached attention | Implemented |
 | [0224](0224-multiple-context-managers.md) | Several managers in one with header | Implemented |
 | [0225](0225-rotary-sampling.md) | Sample continuations from saved rotary checkpoints | Implemented |
-| [0226](0226-rotary-streaming.md) | Stream rotary training windows across files | Proposed |
+| [0226](0226-rotary-streaming.md) | Stream rotary training windows across files | Implemented |

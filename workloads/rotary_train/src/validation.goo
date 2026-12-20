@@ -24,7 +24,7 @@ fn count(data: PyObject, key: str) -> int {
 fn report(data: PyObject, corpus: Corpus, steps: int) -> bool {
   if !exact(data, py::dict) || count(data, "tokens") != corpus.targets ||
     count(data, "updates") != steps || count(data, "batches") != corpus.batches ||
-    count(data, "rows") != int(py::len(corpus.loader.dataset)) ||
+    count(data, "rows") != corpus.rows ||
     !exact(data.get("loss"), py::float) || !exact(data.get("accuracy"), py::float) {
     return false;
   }

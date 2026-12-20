@@ -8,15 +8,15 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-A Goo program can now train a rotary model, save a restart and
-generate bytes from the saved weights. Its in-memory loader still
-converts both documents to full int64 tensors. The next step is to
-stream a collection of files with a bounded shuffle.
+The rotary trainer can stream data larger than RAM. A failure in
+a long epoch still loses the updates since the last validation.
+Next, save at optimizer boundaries and reproduce the remaining
+updates from the next shuffled batch.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Train on a corpus larger than RAM | Stream token windows from shards and verify the exact next batch after a restart |
-| 2 | Resume inside a long epoch | Interrupt on an update boundary, switch hosts and reproduce remaining data order, validation and optimizer state |
+| 1 | Resume inside a long epoch | Interrupt on an update boundary, switch hosts and reproduce remaining data order, validation and optimizer state |
+| 2 | Reuse a Python project's tokenized data | Train, resume and generate IDs from packed files and check the tokenizer's vocabulary limits |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -472,6 +472,15 @@ uses the checkpoint and a prompt file directly. Both hosts reproduced
 the [independent sampling loop](../tests/rotary_sampling.py) on CPU
 and CUDA, including top-k selection and different stop times. The
 same seed produced different continuations across devices.
+
+### 50. Stream a collection of training files
+
+The [streaming loader](../workloads/rotary_train/README.md#stream-a-collection-of-files)
+preserves document boundaries and can shuffle groups of consecutive
+windows. Two CPU updates on a 34 GiB sparse file used 648,492 KiB
+of peak process memory. On two actual documents, a restart between
+hosts matched 92 uninterrupted updates. Each launch still scans the
+complete input once.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

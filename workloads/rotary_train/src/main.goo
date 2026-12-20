@@ -11,7 +11,7 @@ fn run(options: Options) -> Result<(), str> {
   let mut epoch = resume(job)?;
   if epoch == 0 { job.assess(epoch)?; }
   while epoch < options.epochs {
-    let training = job.update()?;
+    let training = job.update(epoch + 1)?;
     epoch += 1;
     let validation = job.assess(epoch)?;
     publish(job, epoch, training, validation);

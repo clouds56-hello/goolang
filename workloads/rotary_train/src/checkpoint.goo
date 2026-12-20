@@ -18,6 +18,12 @@ fn settings(job: Experiment) -> PyObject {
     train_sha256: job.training.digest, held_out_sha256: job.validation.digest,
     device: opts.device, bf16: opts.bf16, deterministic: opts.strict,
   );
+  if opts.sampler != "random" {
+    record["stream"] = py::dict(
+      version: 1, sampler: opts.sampler, shuffle_batches: opts.shuffle_batches,
+      train_format: opts.train_format, eval_format: opts.eval_format,
+    );
+  }
   if opts.strict && opts.device == "cuda" {
     record["cublas_workspace"] = var("CUBLAS_WORKSPACE_CONFIG").unwrap_or("");
   }

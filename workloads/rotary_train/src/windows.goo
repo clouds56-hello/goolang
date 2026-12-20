@@ -1,0 +1,104 @@
+// DataLoader sees only range(rows). A collator holds one group of byte
+// windows and expands just the selected batch to an int64 matrix.
+use python::{PyObject, torch};
+use python::builtins as py;
+use python::bisect::bisect_right;
+use python::torch::utils::data::DataLoader;
+use files::Files;
+use options::Options;
+
+struct Windows {
+  files: Files,
+  context: int,
+  batch: int,
+  group: int,
+  seed: int,
+  shuffle: bool,
+  device: str,
+}
+
+impl Windows {
+  fn new(files: Files, options: Options, training: bool) -> Self {
+    let shuffle = training && options.sampler == "shuffle";
+    let batch = options.batch_size;
+    let group = if shuffle { batch * options.shuffle_batches } else { batch };
+    Self {
+      files, batch, group, shuffle, device: options.device,
+      context: options.context, seed: options.seed,
+    }
+  }
+
+  // Each shard starts a new sequence. Adjacent windows in that shard
+  // share exactly one byte. Short final windows keep their true length.
+  fn fill(self, data: PyObject, lengths: PyObject, start: int, rows: int) -> Result<(), str> {
+    let mut index = i32(bisect_right(self.files.ends, start));
+    let mut filled = 0n;
+    while filled < rows {
+      let part = self.files.parts[index];
+      let first = if index == 0 { 0n } else { int(self.files.ends[index - 1]) };
+      let position = start + filled;
+      let offset = (position - first) * self.context;
+      let available = int(self.files.ends[index]) - position;
+      let take = min(available, rows - filled);
+      let count = min(part.size - offset, take * self.context + 1);
+      let buffer = part.read(offset, count)?;
+      let values = torch::frombuffer(buffer, dtype: torch::uint8);
+      let full = floor_div(count - 1, self.context);
+      if full > 0 {
+        data[filled..filled + full, ..] = values.unfold(0, self.context + 1, self.context);
+      }
+      if full < take {
+        let tail = count - full * self.context;
+        lengths[filled + full] = tail;
+        data[filled + full, ..tail] = values[full * self.context..];
+      }
+      filled += take;
+      index += 1;
+    }
+    Result::Ok(())
+  }
+
+  fn load(self, cache: PyObject, epoch: int, number: int) -> Result<(), str> {
+    // Release the old buffers before allocating replacements.
+    cache.clear();
+    let start = number * self.group;
+    let rows = min(self.group, self.files.rows - start);
+    let data = torch::zeros([rows, self.context + 1], dtype: torch::uint8);
+    let lengths = torch::full([rows], self.context + 1, dtype: torch::long);
+    self.fill(data, lengths, start, rows)?;
+    if self.shuffle {
+      let groups = floor_div(self.files.rows + self.group - 1, self.group);
+      let seed = (self.seed + (epoch - 1) * groups + number) % 9223372036854775808n;
+      let generator = torch::Generator().manual_seed(seed);
+      cache["order"] = torch::randperm(rows, generator: generator);
+    }
+    cache["data"] = data;
+    cache["lengths"] = lengths;
+    cache["number"] = number;
+    Result::Ok(())
+  }
+
+  fn collate(self, cache: PyObject, epoch: int, indices: PyObject) -> Result<PyObject, str> {
+    let first = int(indices[0]);
+    let number = floor_div(first, self.group);
+    if int(cache.get("number", -1)) != number { self.load(cache, epoch, number)?; }
+    let offset = first % self.group;
+    let end = offset + int(py::len(indices));
+    let (rows, lengths) = if self.shuffle {
+      let order = cache["order"][offset..end];
+      (cache["data"].index_select(0, order), cache["lengths"].index_select(0, order))
+    } else {
+      (cache["data"][offset..end], cache["lengths"][offset..end])
+    };
+    let width = int(lengths.max().item());
+    let ids = rows[.., ..width].long();
+    let mask = torch::arange(width) < lengths.unsqueeze(1);
+    Result::Ok(py::dict(input_ids: ids.to(self.device), attention_mask: mask.to(self.device)))
+  }
+
+  fn loader(self, epoch: int) -> PyObject {
+    let cache = py::dict();
+    let pack = PyObject::callback((indices: PyObject) => self.collate(cache, epoch, indices));
+    DataLoader(py::range(self.files.rows), batch_size: self.batch, num_workers: 0, collate_fn: pack)
+  }
+}

@@ -1,6 +1,6 @@
 # RFC 0226 · Stream rotary training windows across files
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [dataset manifests](0173-ordered-shards.md), [epoch loop](0218-python-training-epoch.md), [training command](0222-rotary-training-command.md)
 
@@ -131,5 +131,35 @@ resuming midway through a group?
 
 ## Decision and evidence
 
-Proposed to scale the existing training command to bounded reads
-while keeping deterministic epoch boundaries.
+Implemented. [The streaming source](../workloads/rotary_train/src/files.goo)
+records one entry per file, verifies its contents on each launch
+and checks its open file metadata during training. The
+[collator](../workloads/rotary_train/src/windows.goo) locates a
+group by cumulative row counts. One bounded permutation is enough
+to reproduce a shuffled group. The global sampler retains its
+original state format.
+
+In the [two-file example](../workloads/rotary_train/README.md#stream-a-collection-of-files),
+Wasm inspected the manifest. Bytecode trained the first epoch and
+native finished the second. The result matched all saved fields
+from uninterrupted runs in each host, including all AdamW moments
+after 92 updates. Seed 42 reduced held-out loss from 5.758929 to
+2.795025. It predicted 1,246 of 4,868 targets correctly, five
+fewer than the sequential model. Both hosts also reopened an
+existing in-memory checkpoint. Generation worked directly from
+the streamed run.
+
+The [independent loader](../tests/rotary_streaming.py) and
+[training loop](../tests/rotary_training.py) matched all 16 batches,
+six updates and both saved epochs on the uneven shuffled example
+in FP32 and BF16 on CPU and CUDA. Tests included a repeated two-byte
+file, seed wraparound, changed file boundaries, a move to distinct
+copies, restored timestamps, link aliases and interrupted reads.
+
+The [memory check](../tests/rotary_memory.py) scanned 4 MiB, 256 MiB
+and 34 GiB sparse files and took two updates in each process. The
+largest input exceeded physical RAM. Peak process memory stayed in
+the range 648,492 to 650,168 KiB. Each run made two window reads
+of 2,049 bytes. The larger input still required 34,816 reads of
+1 MiB at startup. The sparse experiment measured early training
+and excluded filesystem cache.

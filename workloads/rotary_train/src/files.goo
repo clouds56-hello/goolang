@@ -1,0 +1,99 @@
+// Keep a digest and stat snapshot per file. File identity protects active
+// readers. Only the ordered content participates in a restart.
+use python::{PyObject, os, hashlib};
+use python::builtins as py;
+use python::pathlib::Path;
+use datasets::shards::{Encoding, Shard, read_manifest};
+use options::{Options, aliases};
+
+const HASH_CHUNK: int = 1048576n;
+
+struct Part {
+  path: str,
+  size: int,
+  stamp: PyObject,
+  digest: str,
+}
+
+struct Files {
+  parts: [Part],
+  ends: PyObject,
+  identities: PyObject,
+  digest: str,
+  targets: int,
+  rows: int,
+}
+
+fn snapshot(file: PyObject) -> PyObject {
+  let stat = os::fstat(file.fileno());
+  py::tuple([stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns])
+}
+
+fn inspect(shard: Shard, options: Options) -> Result<Part, str> {
+  let path = shard.path;
+  if shard.encoding != Encoding::Text {
+    return Result::Err(f"expected text for byte shard {path}");
+  }
+  if !bool(Path(path).is_file()) { return Result::Err(f"expected a shard file at {path}"); }
+  if (options.train_format == "shards" && aliases(options.train, path)) ||
+    (options.eval_format == "shards" && aliases(options.held_out, path)) {
+    return Result::Err("keep manifests separate from data files");
+  }
+  if aliases(options.save, path) || aliases(options.resume, path) {
+    return Result::Err("keep checkpoints separate from shards");
+  }
+  with py::open(path, "rb") as file {
+    let stamp = snapshot(file);
+    let size = int(stamp[2]);
+    if size < 2 { return Result::Err(f"expected at least two bytes in {path}"); }
+    let hash = hashlib::sha256();
+    let mut remaining = size;
+    while remaining > 0 {
+      let chunk = file.read(min(HASH_CHUNK, remaining));
+      let used = int(py::len(chunk));
+      if used == 0 { return Result::Err(f"short read while checking {path}"); }
+      hash.update(chunk);
+      remaining -= used;
+    }
+    if bool(stamp != snapshot(file)) { return Result::Err(f"input changed while checking {path}"); }
+    return Result::Ok(Part { path, size, stamp, digest: str(hash.hexdigest()) });
+  }
+  Result::Err(f"could not inspect {path}")
+}
+
+impl Part {
+  fn read(self, offset: int, count: int) -> Result<PyObject, str> {
+    with py::open(self.path, "rb") as file {
+      if bool(snapshot(file) != self.stamp) { return Result::Err(f"input changed {self.path}"); }
+      file.seek(offset);
+      let buffer = py::bytearray(count);
+      if int(file.readinto(buffer)) != count { return Result::Err(f"short read from {self.path}"); }
+      if bool(snapshot(file) != self.stamp) { return Result::Err(f"input changed {self.path}"); }
+      return Result::Ok(buffer);
+    }
+    Result::Err(f"could not read {self.path}")
+  }
+}
+
+impl Files {
+  fn open(path: str, format: str, options: Options) -> Result<Self, str> {
+    let entries = if format == "shards" { read_manifest(path)? } else {
+      [Shard { path, encoding: Encoding::Text }]
+    };
+    let parts = entries.try_map(shard => inspect(shard, options))?;
+    let ends = py::list();
+    let identities = py::set();
+    let hash = hashlib::sha256();
+    let mut targets = 0n;
+    let mut rows = 0n;
+    for part in parts {
+      let count = part.size - 1;
+      targets += count;
+      rows += floor_div(count + options.context - 1, options.context);
+      ends.append(rows);
+      identities.add(part.stamp[..2]);
+      hash.update(py::str(f"{part.size} {part.digest}\n").encode("ascii"));
+    }
+    Result::Ok(Self { parts, ends, identities, targets, rows, digest: str(hash.hexdigest()) })
+  }
+}

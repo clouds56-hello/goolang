@@ -191,6 +191,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Move a training loop into Goo](workloads/causal_epoch/README.md) while keeping your Python model, data loader, optimizer and validation hooks.
 - [Move a rotary decoder into Goo](workloads/rotary_lm/README.md) and train it with the same Python loader, optimizer and held-out text.
 - [Run the experiment from Goo](workloads/rotary_train/README.md) and resume on either host with the same optimizer and next data shuffle.
+- [Stream a collection of files](workloads/rotary_train/README.md#stream-a-collection-of-files) with a bounded shuffle and separate validation data.
 - [Generate from padded prompts](workloads/rotary_lm/README.md#generate-from-padded-prompts) and measure when caching improves throughput.
 - [Continue a prompt from a checkpoint](workloads/rotary_train/README.md#generate-from-saved-weights) with greedy decoding or seeded top-k sampling.
 - [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA. Stream [text](workloads/byte_lm/README.md#stream-a-text-file) or [JSON Lines](workloads/byte_lm/README.md#train-from-json-lines) with optional [seeded shuffling](workloads/byte_lm/README.md#shuffle-windows-while-streaming), or try [CUDA graph replay](workloads/byte_lm/README.md#replay-training-on-cuda) with the random sampler.
