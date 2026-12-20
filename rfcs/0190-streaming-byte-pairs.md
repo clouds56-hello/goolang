@@ -41,6 +41,8 @@ vocab = goo_bpe.train(b"aaaaaaaa", limit=258)
 ids, state = goo_bpe.encode_chunk(b"aaa", vocab)
 more, state = goo_bpe.encode_chunk(b"a", vocab, state, final=True)
 assert ids + more == [257] and state == b""
+packed, state = goo_bpe.encode_packed_chunk(b"aaaa", vocab, final=True)
+assert packed == b"\x01\x01" and state == b""
 ```
 
 Use `goo run workloads/prepare_tokens -t wasm -- encode merges.bpe train.txt train.bin 32768`
@@ -54,6 +56,11 @@ must give the same bytes. Passing zero is an error.
   as `train`. Preserve all existing APIs. Validate the vocabulary even
   on an empty read. Limit each chunk to 256 KiB. The caller may have
   many independent encodings in flight.
+- Add `encode_packed_chunk` with the same arguments and
+  `Result<(bytes, bytes), str>`. The first value is exactly the result
+  of packing that call's IDs as unsigned little-endian 16-bit values.
+  Use the same state across both functions. A client writing model
+  files can avoid constructing a list and converting each integer.
 - The state belongs to one exact vocabulary. An empty state starts
   an encoding. Other states contain the vocabulary followed by one
   bit per rule, least significant bit first, with zero padding in
@@ -76,7 +83,8 @@ must give the same bytes. Passing zero is an error.
   next chunk. A block of 262,144 bytes and 65,280 rules yields at
   most 327,424 IDs, safely within the portable packer's limit.
 - `prepare_tokens encode VOCAB INPUT OUTPUT [CHUNK_BYTES]` defaults
-  to 65,536 bytes. Accept decimal sizes from 1 to 262,144. Read only
+  to 65,536 bytes. Accept one to six ASCII decimal digits for a
+  size from 1 to 262,144. Read only
   bounded ranges of the source. Accumulate counts and offsets as `int`
   using the actual bytes read, and reject offsets beyond the file API
   range. Write packed little-endian 16-bit IDs in order. Empty input
@@ -96,6 +104,13 @@ symbols. Holding back an unbounded suffix defeats streaming. This
 design requires one pass per rule per block and a state linear in
 vocabulary size. Small reads cost more setup and file operations.
 The single-call functions remain useful for short inputs.
+
+The original prototype passed each emitted list to `pack_u16`.
+Under concurrent tests, packing during encoding reduced one 3 MiB
+CPU run at 64 KiB reads from 20.7 to 2.2 seconds and peak memory
+from 20.1 to 5.9 MiB. This motivates a second return format.
+Compare both against independent integer packing, including invalid
+states and mixed calls.
 
 ## Compatibility
 
