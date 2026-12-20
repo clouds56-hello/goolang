@@ -83,7 +83,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
   let mut generated = Generated::with_defaults(env)?;
   for (id, sig) in env.functions.iter().enumerate() {
     let mut b = Builder::new(env, &mut generated, sig.generics, Some(sig.result.clone()));
-    b.bind_parameters(sig.patterns.iter().copied().zip(&sig.params))?;
+    b.bind_inputs(id, sig)?;
     let value = match sig.binding {
       Some(FunctionBinding::Host(host)) => {
         let args = (1..=sig.params.len() as Reg).collect();
@@ -95,7 +95,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
     }
-    functions.push(Function {
+    let mut function = Function {
       name: sig.name.value.clone(),
       span: sig.name.span,
       public: sig.public,
@@ -114,7 +114,10 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       result: sig.result.clone(),
       locals: b.next,
       body: b.code,
-    });
+    };
+    b.generated
+      .finish_bindings(env.functions.len(), id, &mut function);
+    functions.push(function);
   }
   functions.extend(generated.finish(env)?);
   kernels::validate(&functions)?;

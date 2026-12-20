@@ -116,6 +116,9 @@ impl Builder<'_, '_> {
       fields: Projections::default(),
       selected: Vec::new(),
     };
+    for path in &checked.unpacks {
+      self.project_subject(subject, path, &mut pending.fields);
+    }
     let mut success = self.test_pattern(subject, &checked.tests, &mut pending.fields);
     for group in checked.groups {
       let start = self.code.len();

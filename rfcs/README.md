@@ -229,7 +229,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0208](0208-low-rank-fine-tuning.md) | Low-rank fine-tuning of frozen transformers | Implemented |
 | [0209](0209-python-slices.md) | Python slices and multiple axes | Implemented |
 | [0210](0210-adapter-files.md) | Compact adapter files | Implemented |
-| [0211](0211-python-unpacking.md) | Unpack Python iterables in bindings | Proposed |
+| [0211](0211-python-unpacking.md) | Unpack Python iterables in bindings | Implemented |
 | [0212](0212-causal-attention.md) | Causal scaled dot product attention | Proposed |
 | [0213](0213-python-call-expansion.md) | Expand arguments in Python calls | Proposed |
 | [0214](0214-data-parallel-training.md) | Token-weighted data parallel training | Proposed |

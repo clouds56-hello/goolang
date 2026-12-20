@@ -380,6 +380,7 @@ impl Builder<'_, '_> {
         self.default_value(id, slot, &regs)
       };
     }
+    let id = self.bound_call(id, &mut regs);
     Ok(self.value(selected.result.clone(), Op::Call(id, regs)))
   }
 

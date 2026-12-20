@@ -325,8 +325,16 @@ and 144,861 bytes for a standalone model.
 
 ### 34. Unpack Python batches in bindings
 
-Use named inputs and labels directly in a loader loop. Check that
-one-shot iterators and failed batches preserve the training contract.
+[Tuple bindings](python.md#unpack-python-iterables) accept one-shot
+Python iterables. The [loader test](../tests/loader_iteration.py)
+compares every parameter, gradient and AdamW update, including
+short final batches. A missing or extra field stops that update.
+
+### 35. Reduce attention memory for longer contexts
+
+Measure memory and speed at multiple sequence lengths. Preserve the
+causal boundary and compare logits, gradients and optimizer updates
+against an independent implementation before recommending a path.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

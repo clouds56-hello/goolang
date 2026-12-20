@@ -45,6 +45,9 @@ fn literal_case(value: &Constant) -> Case {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
   Field(u32),
+  // Width and binding site. A repeated input must be unpacked again
+  // at a separate site even when both positions use the same register.
+  Unpack(u32, usize),
   Item(u32),
   FromEnd(u32),
   Rest(u32, u32),
@@ -139,6 +142,7 @@ struct Checked<'a> {
   tests: Tests,
   locals: Vec<Local<'a>>,
   groups: Vec<Vec<Checked<'a>>>,
+  unpacks: Vec<Vec<Step>>,
 }
 
 fn child(path: &[Step], index: usize) -> Vec<Step> {
@@ -160,6 +164,32 @@ fn tuple_fields(subject: &Ty, span: Span) -> Result<&[Ty]> {
 }
 
 impl Builder<'_, '_> {
+  pub(super) fn consumes_python(&self, ty: &Ty, pattern: &Pattern) -> Result<bool> {
+    Ok(
+      !self
+        .check_pattern(&[], ty, pattern, false)?
+        .unpacks
+        .is_empty(),
+    )
+  }
+
+  // An initializer called inside a binding prologue receives the
+  // already projected fields. It must never iterate a parameter again.
+  pub(super) fn initializer_bindings<'a>(
+    &self,
+    ty: &Ty,
+    pattern: &'a Pattern,
+  ) -> Result<Vec<(&'a Ident, Ty)>> {
+    let plan = self.check_pattern(&[], ty, pattern, false)?;
+    Ok(
+      plan
+        .bindings()
+        .iter()
+        .map(|local| (local.name, local.ty.clone()))
+        .collect(),
+    )
+  }
+
   // Reuse ordinary pattern validation when a type preview needs the
   // local names of an earlier binding, without emitting tests or projections.
   pub(super) fn pattern_types<'a>(
@@ -198,6 +228,7 @@ impl Builder<'_, '_> {
       tests: Vec::new(),
       locals: Vec::new(),
       groups: Vec::new(),
+      unpacks: Vec::new(),
     };
     self.collect_pattern(&mut plan, path, subject, pattern)?;
     unique(
@@ -247,6 +278,16 @@ impl Builder<'_, '_> {
         // the inner pattern adds restrictions to the coverage plan.
         if let P::At(_, _, inner) = &pattern.value {
           return self.collect_pattern(plan, path, subject, inner);
+        }
+        return Ok(());
+      }
+      P::Tuple(parts) if *subject == Ty::PyObject && !parts.is_empty() && !plan.conditional => {
+        TypeSize::tuple_copies(&Ty::Tuple(vec![Ty::PyObject]), parts.len(), pattern.span)?;
+        let step = Step::Unpack(parts.len() as u32, plan.unpacks.len());
+        let unpacked = extend(path, step);
+        plan.unpacks.push(unpacked.clone());
+        for (i, part) in parts.iter().enumerate() {
+          self.collect_pattern(plan, &child(&unpacked, i), subject, part)?;
         }
         return Ok(());
       }
@@ -473,6 +514,11 @@ impl Builder<'_, '_> {
       return Ok(());
     }
     let mut fields = BTreeMap::new();
+    // Unpacking consumes input even when every field is discarded.
+    // Cache the result before selecting individual bindings.
+    for path in &checked.unpacks {
+      self.project_row(&row, path, &mut fields);
+    }
     for Local {
       path,
       name,

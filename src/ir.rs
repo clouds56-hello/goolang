@@ -89,6 +89,8 @@ pub enum PythonOp {
   SetAttribute(Reg, String, PythonArg),
   SetItem(Reg, PythonArg, PythonArg),
   Iter(Reg),
+  /// Produce an ordinary packed tuple of Python handles with exact arity.
+  Unpack(Reg, u32),
   /// Private per-loop marker. Only Next and IsEnd can observe it.
   IterEnd,
   Next(Reg, Reg),
@@ -123,6 +125,35 @@ pub struct PythonDefault {
   pub inputs: Vec<usize>,
 }
 
+/// Most exports call a separate initializer for each missing input.
+/// An initializer that needs a one-shot binding runs inside an entry
+/// that projects the argument once and shares the resulting fields.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+#[serde(untagged)]
+pub enum PythonDefaults {
+  #[default]
+  None,
+  Initializers(Vec<PythonDefault>),
+  Bound {
+    entry: usize,
+    count: usize,
+  },
+}
+
+impl PythonDefaults {
+  pub fn len(&self) -> usize {
+    match self {
+      Self::None => 0,
+      Self::Initializers(items) => items.len(),
+      Self::Bound { count, .. } => *count,
+    }
+  }
+
+  pub fn is_empty(&self) -> bool {
+    self.len() == 0
+  }
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Function {
   pub name: String,
@@ -138,8 +169,8 @@ pub struct Function {
   #[serde(skip_serializing_if = "Vec::is_empty")]
   pub parameter_labels: Vec<Option<String>>,
   /// Per-call initializers for the final optional arguments of an export.
-  #[serde(skip_serializing_if = "Vec::is_empty")]
-  pub python_defaults: Vec<PythonDefault>,
+  #[serde(skip_serializing_if = "PythonDefaults::is_empty")]
+  pub python_defaults: PythonDefaults,
   /// Unwrap the outer Result only when called from a Python host.
   #[serde(skip_serializing_if = "std::ops::Not::not")]
   pub python_raises: bool,

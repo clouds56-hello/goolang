@@ -12,7 +12,7 @@ mod version;
 pub use version::Version;
 
 use crate::{
-  ir::{Function, Program},
+  ir::{Function, Program, PythonDefaults},
   syntax::Host,
   types::Ty,
 };
@@ -252,28 +252,41 @@ fn wrapper(
     inputs.parameter(&mut f, ty, i as u32, i >= required);
   }
   // Convert every supplied value before allowing any default effects.
-  for (i, default) in function.python_defaults.iter().enumerate() {
-    let arg = (required + i) as u32;
-    let provided = f.asm.label();
-    f.load(arg);
-    f.literal(Literal::Ellipsis);
-    f.asm.op(IsOp, 0);
-    f.asm.jump(PopJumpIfFalse, provided);
-    f.global(&format!("$f{}", default.function), true);
-    f.literal(Literal::None);
-    for &slot in &default.inputs {
-      f.load(slot as u32);
+  if let PythonDefaults::Initializers(defaults) = &function.python_defaults {
+    for (i, default) in defaults.iter().enumerate() {
+      let arg = (required + i) as u32;
+      let provided = f.asm.label();
+      f.load(arg);
+      f.literal(Literal::Ellipsis);
+      f.asm.op(IsOp, 0);
+      f.asm.jump(PopJumpIfFalse, provided);
+      f.global(&format!("$f{}", default.function), true);
+      f.literal(Literal::None);
+      for &slot in &default.inputs {
+        f.load(slot as u32);
+      }
+      f.asm.op(Call, default.inputs.len() as u32 + 1);
+      f.asm.op(StoreFast, arg);
+      f.asm.mark(provided);
     }
-    f.asm.op(Call, default.inputs.len() as u32 + 1);
-    f.asm.op(StoreFast, arg);
-    f.asm.mark(provided);
   }
-  f.global(internal, true);
+  let flags = if let PythonDefaults::Bound { entry, count } = &function.python_defaults {
+    f.global(&format!("$f{entry}"), true);
+    *count as u32
+  } else {
+    f.global(internal, true);
+    0
+  };
   f.literal(Literal::None);
   for i in 0..count {
     f.load(i);
   }
-  f.asm.op(Call, count + 1);
+  for i in count - flags..count {
+    f.load(i);
+    f.literal(Literal::Ellipsis);
+    f.asm.op(IsOp, 1);
+  }
+  f.asm.op(Call, count + flags + 1);
   if let Some(error) = function.python_result().1 {
     f.unwrap_export(error);
   }

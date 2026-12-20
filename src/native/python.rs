@@ -315,6 +315,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
     match op {
       PythonOp::Imported(path) => format!("py_imported({})", escape(path.as_bytes())),
       PythonOp::Iter(source) => format!("py_hold(PyObject_GetIter(py_get(r[{source}])))"),
+      PythonOp::Unpack(source, width) => format!("py_unpack(r[{source}], {width})"),
       PythonOp::IterEnd => "0u".into(),
       PythonOp::Next(cursor, _) => format!("py_next(r[{cursor}])"),
       PythonOp::IsEnd(item, end) => format!("(r[{item}] == r[{end}])"),

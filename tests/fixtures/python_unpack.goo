@@ -1,0 +1,138 @@
+use python::{PyObject, builtins as py};
+
+type Object = PyObject;
+
+pub fn pair(row @ (first, last): Object) -> (Object, Object, Object) {
+  (row, first, last)
+}
+
+pub fn singleton(row: Object) -> Object {
+  let (item,) = row;
+  item
+}
+
+pub fn ignore(row: Object) {
+  let (_, _) = row;
+}
+
+pub fn swap(row: Object, replacement: Object) -> (Object, Object) {
+  let (mut first, second) = row;
+  first = replacement;
+  (first, second)
+}
+
+pub fn nested(make: Object) -> (Object, Object, Object, Object) {
+  let ((a, b), part @ (c, _)) = make();
+  (a, b, part, c)
+}
+
+pub fn unpack_field((n, (x, y)): (int, Object)) -> int {
+  n + int(x) + int(y)
+}
+
+pub fn collect(rows: Object) -> [(str, int)] {
+  [(str(name), int(count)) for (name, count) in rows if int(count) > 0]
+}
+
+pub fn visit(rows: Object, action: Object) -> int {
+  let mut total = 0n;
+  for row @ (name, count) in rows {
+    if int(count) < 0 { continue; }
+    if int(count) == 0 { break; }
+    total += int(action(row, name, count));
+  }
+  total
+}
+
+pub fn context(manager: Object, row: Object) -> i32 {
+  with manager {
+    let (_, _) = row;
+    return 1;
+  }
+  2
+}
+
+pub fn each(rows: Object) -> [Object] {
+  [PyObject::callback(() => (a, b)) for (a, b) in rows]
+}
+
+pub fn callback() -> Object {
+  PyObject::callback(((key, value): Object) => (value, key))
+}
+
+pub fn inferred(row: Object) -> Object {
+  select(row, ((a, _)) => a)
+}
+
+fn select(row: Object, f: (Object) => Object) -> Object { f(row) }
+
+pub fn direct(rows: [Object]) -> [int] {
+  [int(i) + int(a) + int(b) for (i, (a, b)) in enumerate(rows)]
+}
+
+pub fn unpack_twice(row: Object) -> (Object, Object) {
+  let ((a,), (b,)) = (row, row);
+  (a, b)
+}
+
+#[python(defaults)]
+pub fn shared(
+  row @ (x, y): Object,
+  first: Object = x,
+  last: Object = y,
+  original: Object = row,
+) -> (Object, Object, Object, Object, Object) {
+  (x, y, first, last, original)
+}
+
+#[python(defaults)]
+pub fn created(
+  record: Object,
+  row @ (x, y): Object = record("row"),
+  first: Object = record("first", x),
+  score: int = int(record("score", first, y)),
+) -> (Object, Object, Object, int) {
+  record("body");
+  (x, y, first, score)
+}
+
+pub fn via_goo(record: Object) -> (Object, Object, Object, int) {
+  created(record, first: record("explicit"))
+}
+
+pub fn saved() -> Object {
+  PyObject::callback(shared)
+}
+
+pub fn builtin() -> int {
+  add(py::iter([2, 3]))
+}
+
+fn add((a, b): Object, other: Object = a) -> int {
+  int(a) + int(b) + int(other)
+}
+
+pub fn via_forward(row: Object) -> int {
+  forward(row)
+}
+
+fn forward(row: Object, n: int = convert(row, 2n)) -> int { n }
+
+fn convert<T>(
+  (x, y): Object, scale: T, a: Object = x, b: Object = y,
+  using apply: (T, Object, Object) => int,
+) -> int {
+  apply(scale, a, b)
+}
+
+fn apply(n: int, x: Object, y: Object) -> int {
+  n * int(x) + int(y)
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn from_static(
+  ((a, b), i): (Object, int), capture: Object = PyObject::callback(() => (a, b, i)),
+) -> Result<Object, str> {
+  if i < 0 { Result::Err("negative") } else { Result::Ok(capture) }
+}

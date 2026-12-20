@@ -42,6 +42,8 @@ mod python_raises;
 mod python_sequences;
 #[path = "cli/python_slices.rs"]
 mod python_slices;
+#[path = "cli/python_unpack.rs"]
+mod python_unpack;
 #[path = "cli/python_writes.rs"]
 mod python_writes;
 #[path = "cli/random.rs"]

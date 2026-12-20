@@ -471,8 +471,11 @@ Run a [complete training example](../learn_records/src/main.goo)
 with Goo and PyTorch. A [Goo loop](../../docs/python.md#iterate-over-python-objects)
 reads a batch of three records and a final batch of one directly
 from a Python data loader. Each of the 64 epochs gets a fresh
-iterator. After 128 AdamW updates the example checks every generated
-answer including its newline.
+iterator. The loop [unpacks](../../docs/python.md#unpack-python-iterables)
+each batch with `for (inputs, labels) in loader`. It accepts a one-shot
+pair and raises `ValueError` for a missing or extra field before
+updating the model for that batch. After 128 AdamW updates the
+example checks every generated answer including its newline.
 
 ```sh
 goo run workloads/learn_records -t python

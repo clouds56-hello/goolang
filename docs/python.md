@@ -71,6 +71,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `x * scale + bias` | [Compute with a Python value](#arithmetic-with-python-values) and retain the result |
 | `optimizer.step(closure: callback)` | Pass a Python callable with a keyword label |
 | `for batch in loader { ... }` | [Read one Python item at a time](#iterate-over-python-objects) |
+| `for (inputs, labels) in loader { ... }` | [Unpack each Python batch](#unpack-python-iterables) |
 | `PyObject::callback(score)` | Let Python call the typed Goo function `score` |
 
 - The usual file and block scope rules apply. A local module tree or direct
@@ -273,8 +274,8 @@ a resource when leaving its scope.
 
 - Each item is a `PyObject`. Python `None` is an ordinary item.
   Iteration keeps identity, including a tensor's gradient history.
-  Convert individual values explicitly. For a Python pair use
-  `batch[0]` and `batch[1]` as in the [training loop](../workloads/learn_records/src/main.goo).
+  Convert individual values explicitly. For a Python pair use a
+  [tuple binding](#unpack-python-iterables).
 - A noniterable fails at runtime. Errors from the producer or the
   body reach the caller. Only exhaustion during the request for the
   next item ends the loop normally.
@@ -282,6 +283,46 @@ a resource when leaving its scope.
   use a loop with an explicit stopping condition. Keep the ordinary
   rules for [Goo iteration methods](language.md#lazy-iteration) when
   returning a Python object from `iter(self)`. See [RFC 0205](../rfcs/0205-python-iteration.md).
+
+## Unpack Python iterables
+
+Name each field when you know how many items to expect. This also
+works for generators without a length or integer indexing.
+
+```rust
+use python::builtins as py;
+
+fn main() {
+  let data = py::dict(red: 2, blue: 5);
+  let mut total = 0n;
+  for (name, count) in data.items() {
+    println(str(name), int(count));
+    total += int(count);
+  }
+  let (left, right) = py::iter([4, 6]);
+  println(total, int(left) + int(right));
+}
+```
+
+This prints `red 2`, `blue 5` and `7 10`. Each field is a live
+`PyObject`. In the [training loop](../workloads/learn_records/src/main.goo),
+`for (inputs, labels) in loader` keeps both tensors intact.
+
+- Use a fixed tuple in an ordinary binding, loop, comprehension,
+  function parameter or lambda. Write `(item,)` for one field.
+  In `row @ (x, y)`, `row` keeps the original object, even if the
+  binding has exhausted it. Later parameter defaults and the function
+  body share those same fields.
+- A binding of width `n` asks for up to `n + 1` items. It consumes
+  ignored fields and checks the outer width before unpacking any
+  nested fields, left to right. Too few or too many items raise
+  `ValueError`. A noniterable usually raises `TypeError`. Other
+  Python errors propagate. A failed binding can consume part of an
+  iterator, including the first excess item.
+- For variable-width data, bind one object and iterate explicitly.
+  Rest patterns, conditional bindings and `match` cannot unpack a
+  Python iterable. A [typed tuple result](#check-list-and-tuple-results)
+  follows the usual Goo tuple rules. See [RFC 0211](../rfcs/0211-python-unpacking.md).
 
 ## Declare a typed Python function
 

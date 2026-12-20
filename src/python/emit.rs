@@ -264,6 +264,22 @@ impl Builder {
         self.pair(*base, key.reg);
         self.asm.op(BinarySubscript, 0);
       }
+      PythonOp::Unpack(source, width) => {
+        self.load(*source);
+        self.asm.op(UnpackSequence, *width);
+        // UNPACK_SEQUENCE puts the first field on top of the stack.
+        // Reverse it once to use ordinary zero-based tuple projections.
+        for offset in 0..*width / 2 {
+          if offset > 0 {
+            self.asm.op(Swap, offset + 1);
+          }
+          self.asm.op(Swap, width - offset);
+          if offset > 0 {
+            self.asm.op(Swap, offset + 1);
+          }
+        }
+        self.asm.op(BuildTuple, *width);
+      }
       PythonOp::Iter(source) => {
         self.global("$python.builtins.iter", true);
         self.load(*source);

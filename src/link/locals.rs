@@ -14,6 +14,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           PythonOp::Imported(_) | PythonOp::IterEnd => (),
           PythonOp::Attribute(r, _)
           | PythonOp::Iter(r)
+          | PythonOp::Unpack(r, _)
           | PythonOp::Unary(_, r)
           | PythonOp::Callback { closure: r, .. }
           | PythonOp::Convert(_, r)

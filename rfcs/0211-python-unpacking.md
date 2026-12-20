@@ -1,6 +1,6 @@
 # RFC 0211 · Unpack Python iterables in bindings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Destructuring](0015-destructuring.md), [parameter patterns](0132-parameter-patterns.md), [exhaustive bindings](0138-exhaustive-bindings.md), [Python iteration](0205-python-iteration.md)
 
@@ -118,5 +118,18 @@ values need separate designs.
 
 ## Decision and evidence
 
-Proposed to let Python callers and Goo training loops share the same
-fixed-width batch contract.
+Implemented [fixed Python bindings](../src/check/patterns.rs) with
+one unpack operation per subject. The bytecode target uses
+`UNPACK_SEQUENCE`. The native host buffers each requested field in
+the GC root frame, then checks for exhaustion. A private entry for
+[dependent defaults](../src/check/generated/defaults.rs) shares
+the first binding across initializers and the body. Replaying the
+original parameter in each initializer could consume it twice.
+
+The [host checks](../tests/cli/python_unpack.rs) pass through CPython
+3.12 to 3.14, including 257 fields, nested errors, unbounded sources,
+callbacks, reentry and collection. In both kinds of installed wheel
+the [DataLoader example](../workloads/learn_records/src/main.goo)
+matched all twelve [independent PyTorch updates](../tests/loader_iteration.py).
+Wrong batch widths failed before an update. Both compiler profiles,
+native conformance and the example comparison passed.

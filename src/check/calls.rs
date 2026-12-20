@@ -462,7 +462,7 @@ impl Builder<'_, '_> {
       kernel: false,
       kernel_options: Default::default(),
       parameter_labels: vec![],
-      python_defaults: vec![],
+      python_defaults: Default::default(),
       python_raises: false,
       params: types,
       result,

@@ -265,7 +265,10 @@ fn only_python_exports_link_omitted_initializers() {
   assert!(!opt.functions.iter().any(|f| f.name == "dead"));
   let choose = opt.functions.iter().find(|f| f.name == "choose").unwrap();
   assert_eq!(choose.python_defaults.len(), 1);
-  let init = &opt.functions[choose.python_defaults[0].function];
+  let goolang::ir::PythonDefaults::Initializers(defaults) = &choose.python_defaults else {
+    panic!("expected a default initializer")
+  };
+  let init = &opt.functions[defaults[0].function];
   assert!(!init.public && init.name.starts_with("$default"));
   for version in ["3.12", "3.13", "3.14"] {
     let emit = |p| goolang::python::emit_for(p, version.parse().unwrap()).unwrap();

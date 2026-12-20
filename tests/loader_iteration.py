@@ -39,7 +39,8 @@ def compare(vocab, records, examples):
     # Loading the next batch must wait for the previous optimizer step.
     assert len(steps) == len(requests)
     requests.append(len(rows))
-    return collate(rows)
+    # The caller cannot index or replay this batch.
+    return iter(collate(rows))
 
   def verify_step(*_):
     assert len(requests) == len(steps) + 1
@@ -87,7 +88,16 @@ def compare(vocab, records, examples):
     assert exc is error
   else:
     raise AssertionError("expected the producer's exception")
+  for size in (0, 1, 3):
+    try:
+      train([iter([None] * size)])
+    except ValueError:
+      pass
+    else:
+      raise AssertionError(f"accepted a batch with {size} fields")
   assert train(()) == 0
+  assert requests == steps == [2, 2, 1] * 2
+  exact(model.state_dict(), control.state_dict())
   exact(optimizer.state_dict(), expected.state_dict())
 
 

@@ -1,6 +1,7 @@
 //! CPython modules share the native implementation of every Goo function.
 //! Only the public call boundary converts values and translates failures.
 use super::*;
+use crate::ir::PythonDefaults;
 use ops::{constant, escape};
 use std::collections::BTreeMap;
 
@@ -144,7 +145,11 @@ pub(super) fn generate(
       kernels::dispatch(out, id, f);
     }
     let params = crate::python::Parameters::new(f);
-    writeln!(out, "  W *values = gc_enter({});", args.len()).unwrap();
+    let extra = match &f.python_defaults {
+      PythonDefaults::Bound { count, .. } => *count,
+      _ => 0,
+    };
+    writeln!(out, "  W *values = gc_enter({});", args.len() + extra).unwrap();
     for (i, converter) in args.iter().enumerate() {
       if i >= params.required {
         writeln!(out, "  if (PyTuple_GET_ITEM(args, {i}) != Py_Ellipsis)").unwrap();
@@ -158,26 +163,42 @@ pub(super) fn generate(
     }
     // Supplied arguments and earlier defaults stay in the same root
     // frame during allocation, exception handling and Python reentry.
-    for (offset, default) in f.python_defaults.iter().enumerate() {
-      let i = params.required + offset;
-      let mut inputs = String::from("NULL");
-      if !default.inputs.is_empty() {
-        inputs = String::from("(const W[]){");
-        for slot in &default.inputs {
-          write!(inputs, "values[{slot}],").unwrap();
+    if let PythonDefaults::Initializers(defaults) = &f.python_defaults {
+      for (offset, default) in defaults.iter().enumerate() {
+        let i = params.required + offset;
+        let mut inputs = String::from("NULL");
+        if !default.inputs.is_empty() {
+          inputs = String::from("(const W[]){");
+          for slot in &default.inputs {
+            write!(inputs, "values[{slot}],").unwrap();
+          }
+          inputs.push('}');
         }
-        inputs.push('}');
-      }
-      writeln!(
-        out,
-        "  if (PyTuple_GET_ITEM(args, {i}) == Py_Ellipsis) {{
+        writeln!(
+          out,
+          "  if (PyTuple_GET_ITEM(args, {i}) == Py_Ellipsis) {{
     values[{i}] = f{}(0, {inputs});
   }}",
-        default.function
-      )
-      .unwrap();
+          default.function
+        )
+        .unwrap();
+      }
     }
-    python::return_value(out, &result, &format!("f{id}(0, values)"), error);
+    let target = if let PythonDefaults::Bound { entry, .. } = &f.python_defaults {
+      for offset in 0..extra {
+        writeln!(
+          out,
+          "  values[{}] = PyTuple_GET_ITEM(args, {}) != Py_Ellipsis;",
+          args.len() + offset,
+          params.required + offset
+        )
+        .unwrap();
+      }
+      *entry
+    } else {
+      id
+    };
+    python::return_value(out, &result, &format!("f{target}(0, values)"), error);
     out.push_str("}\n");
     let named = params.names.len() > params.positional_only;
     if f.kernel {

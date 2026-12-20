@@ -12,8 +12,8 @@ use python::torch::optim::AdamW;
 pub fn train_epoch(model: PyObject, optimizer: PyObject, loader: PyObject) -> int {
   let mut updates = 0n;
   let device = model["tokens"].weight.device;
-  for batch in loader {
-    train_adamw(model, optimizer, batch[0].to(device), batch[1].to(device));
+  for (inputs, labels) in loader {
+    train_adamw(model, optimizer, inputs.to(device), labels.to(device));
     updates += 1;
   }
   updates
@@ -31,9 +31,9 @@ fn main() {
   let model = create_model();
   let Result::Ok(collate) = make_text_collator(model) else { assert(false); return; };
   let loader = DataLoader(rows, batch_size: 3, num_workers: 0, collate_fn: collate);
-  let probe = collate(rows);
+  let (inputs, labels) = collate(rows);
   let optimizer = AdamW(model.parameters(), lr: 0.003);
-  let measure = () => float(loss_for(model, probe[0], probe[1]).item());
+  let measure = () => float(loss_for(model, inputs, labels).item());
   let initial = measure();
   for epoch in range(64) {
     let updates = train_epoch(model, optimizer, loader);

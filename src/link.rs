@@ -2,7 +2,7 @@
 //! public interface. Semantic checking has already visited every item.
 
 use crate::{
-  ir::{Function, Inst, Op, Program},
+  ir::{Function, Inst, Op, Program, PythonDefaults},
   resolve::Environment,
 };
 mod locals;
@@ -31,8 +31,14 @@ fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
 }
 
 fn targets(function: &mut Function, visit: &mut impl FnMut(&mut usize)) {
-  for default in &mut function.python_defaults {
-    visit(&mut default.function);
+  match &mut function.python_defaults {
+    PythonDefaults::None => {}
+    PythonDefaults::Initializers(items) => {
+      for default in items {
+        visit(&mut default.function);
+      }
+    }
+    PythonDefaults::Bound { entry, .. } => visit(entry),
   }
   walk(&mut function.body, &mut |inst| match inst {
     Inst::Set(_, Op::Call(id, _) | Op::Closure(id, _)) => visit(id),
@@ -119,7 +125,7 @@ pub(crate) fn full_arity(program: &Program) -> std::borrow::Cow<'_, Program> {
   }
   let mut program = program.clone();
   for f in &mut program.functions {
-    f.python_defaults.clear();
+    f.python_defaults = PythonDefaults::None;
   }
   let (live, _) = reachable(&mut program);
   let order = (0..live.len()).filter(|&i| live[i]).collect();

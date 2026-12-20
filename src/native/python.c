@@ -166,6 +166,35 @@ static W py_item(W ref, PyObject *key) {
   return py_hold(item);
 }
 
+// Keep earlier fields rooted across iterator callbacks. Only one
+// additional request is needed to reject a source with too many items.
+static W py_unpack(W ref, W width) {
+  PyObject *iterator = checked(PyObject_GetIter(py_get(ref)));
+  W *items = gc_enter(width);
+  for (W i = 0; i < width; i++) {
+    PyObject *item = PyIter_Next(iterator);
+    if (!item) {
+      if (!PyErr_Occurred()) {
+        PyErr_Format(PyExc_ValueError,
+          "not enough values to unpack (expected %u, got %u)", width, i);
+      }
+      py_error();
+    }
+    items[i] = py_hold(item);
+  }
+  PyObject *extra = PyIter_Next(iterator);
+  if (extra) {
+    Py_DECREF(extra);
+    PyErr_Format(PyExc_ValueError, "too many values to unpack (expected %u)", width);
+    py_error();
+  }
+  if (PyErr_Occurred()) py_error();
+  drop(iterator);
+  W tuple = pack(items, width);
+  gc_leave();
+  return tuple;
+}
+
 static W py_next(W cursor) {
   PyObject *item = PyIter_Next(py_get(cursor));
   if (item) return py_hold(item);
