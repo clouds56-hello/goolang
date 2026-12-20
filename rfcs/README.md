@@ -230,3 +230,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0209](0209-python-slices.md) | Python slices and multiple axes | Proposed |
 | [0210](0210-adapter-files.md) | Compact adapter files | Proposed |
 | [0211](0211-python-unpacking.md) | Unpack Python iterables in bindings | Proposed |
+| [0212](0212-causal-attention.md) | Causal scaled dot product attention | Proposed |
