@@ -1,6 +1,6 @@
 # RFC 0223 · Batched rotary generation with cached attention
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [attention cache](0215-generation-cache.md), [rotary decoder](0220-rotary-decoder.md), [training command](0222-rotary-training-command.md)
 
@@ -125,5 +125,24 @@ serving model with a persistent sliding history?
 
 ## Decision and evidence
 
-Proposed to give the trained decoder a reusable generation path
-while keeping a full-prefix baseline for correctness and timing.
+Implemented after self-review. The [two paths](../workloads/rotary_lm/src/generation.goo)
+share input validation and rotary projections with the training
+forward. Stable compaction gives each row the history used by
+the independent unpadded reference. Resetting at eviction preserves
+that history in every block. Each call keeps its own cache.
+
+[The generation tests](../tests/rotary_generation.py) matched all
+greedy IDs. Per-step scores differed from the separate implementation
+by at most 7.16 × 10⁻⁷ on CPU and 4.77 × 10⁻⁷ on CUDA in FP32,
+and below 10⁻¹⁵ in FP64. Tests checked the actual attention shapes
+and storage, pre-existing gradients, interrupted mode changes and
+hooks, and the next training update. The existing epoch, model,
+generation, validation, recovery and installed-wheel clients passed
+again on both hosts. The mixed-mode guard also passed nested use.
+
+At two rows of 1,024 columns, the [benchmark](../workloads/rotary_lm/README.md#compare-full-and-cached-decoding)
+measured 19.5 to 381 new tokens/s on one CPU thread for bytecode
+and 18.8 to 291.5 for native, using 4,220 KiB for keys and values.
+The sliding case and all sizes on a shared RTX 3080 Ti had
+overlapping ranges. The full-prefix option remains useful for
+comparisons on the actual serving device.

@@ -19,33 +19,47 @@ fn valid_mask(mask: PyObject, shape: [int], device: str) -> bool {
   bool(((mask == 0) | (mask == 1)).all().item())
 }
 
-impl Positions {
-  fn new(
-    ids: PyObject, mask: PyObject, embedding: PyObject, head_width: int, max_length: int,
-  ) -> Result<Self, str> {
-    let Result::Ok(tokens) = int64(ids).and_then(t => t.require_shape([-1n, -1n])) else {
-      return Result::Err("expected input_ids as a dense int64 matrix");
-    };
-    let shape = tokens.shape();
-    let device = tokens.device();
-    let length = shape[1];
-    if device == "meta" || device != str(embedding.weight.device) {
-      return Result::Err("input_ids must be on the model device");
-    }
-    if shape[0] == 0 || length == 0 || length > max_length {
-      return Result::Err("expected nonempty input_ids within max_length");
-    }
-    if bool(((ids < 0) | (ids >= embedding.num_embeddings)).any().item()) {
-      return Result::Err("input_ids outside the vocabulary");
-    }
+fn validate(
+  ids: PyObject, mask: PyObject, embedding: PyObject, max_length: int,
+) -> Result<Option<PyObject>, str> {
+  let Result::Ok(tokens) = int64(ids).and_then(t => t.require_shape([-1n, -1n])) else {
+    return Result::Err("expected input_ids as a dense int64 matrix");
+  };
+  let shape = tokens.shape();
+  let device = tokens.device();
+  let length = shape[1];
+  if device == "meta" || device != str(embedding.weight.device) {
+    return Result::Err("input_ids must be on the model device");
+  }
+  if shape[0] == 0 || length == 0 || length > max_length {
+    return Result::Err("expected nonempty input_ids within max_length");
+  }
+  if bool(((ids < 0) | (ids >= embedding.num_embeddings)).any().item()) {
+    return Result::Err("input_ids outside the vocabulary");
+  }
+  if bool(operator::is_(mask, None)) { return Result::Ok(Option::None); }
+  if !valid_mask(mask, shape, device) {
+    return Result::Err("expected a binary attention_mask matching input_ids");
+  }
+  Result::Ok(Option::Some(mask != 0))
+}
 
-    let (positions, allowed, padding) = if bool(operator::is_(mask, None)) {
-      (torch::arange(length, device: device).unsqueeze(0), Option::None, Option::None)
-    } else {
-      if !valid_mask(mask, shape, device) {
-        return Result::Err("expected a binary attention_mask matching input_ids");
-      }
-      let present = mask != 0;
+fn frequencies(embedding: PyObject, head_width: int) -> PyObject {
+  let device = embedding.weight.device;
+  // One angle per adjacent coordinate pair. Share the trigonometric
+  // tables across heads and blocks. Positions never require gradients.
+  let dtype = if bool(operator::is_(embedding.weight.dtype, torch::float64)) {
+    torch::float64
+  } else { torch::float32 };
+  let pairs = torch::arange(0, head_width, 2, device: device, dtype: dtype);
+  torch::pow(10000.0, -pairs / head_width)
+}
+
+impl Positions {
+  fn prefix(ids: PyObject, mask: Option<PyObject>, rates: PyObject) -> Self {
+    let length = int(ids.size(1));
+    let device = ids.device;
+    let (positions, allowed, padding) = if let Option::Some(present) = mask {
       let positions = (present.cumsum(-1) - 1).clamp_min(0);
       let causal = torch::ones(length, length, device: device, dtype: torch::bool).tril();
       let diagonal = torch::eye(length, device: device, dtype: torch::bool);
@@ -53,19 +67,32 @@ impl Positions {
       let queries = present.unsqueeze(1).unsqueeze(-1);
       let allowed = torch::where(queries, causal & keys, diagonal);
       (positions, Option::Some(allowed), Option::Some((~present).unsqueeze(-1)))
+    } else {
+      (torch::arange(length, device: device).unsqueeze(0), Option::None, Option::None)
     };
-    // One angle per adjacent coordinate pair. Share the trigonometric
-    // tables across heads and blocks. Positions never require gradients.
-    let dtype = if bool(operator::is_(embedding.weight.dtype, torch::float64)) {
-      torch::float64
-    } else { torch::float32 };
-    let pairs = torch::arange(0, head_width, 2, device: device, dtype: dtype);
-    let rates = torch::pow(10000.0, -pairs / head_width);
+    Self::build(positions, rates, allowed, padding)
+  }
+
+  fn build(
+    positions: PyObject, rates: PyObject, allowed: Option<PyObject>, padding: Option<PyObject>,
+  ) -> Self {
     let angles = positions.unsqueeze(-1) * rates;
-    Result::Ok(Self {
+    Self {
       cosine: angles.cos().unsqueeze(1), sine: angles.sin().unsqueeze(1),
       allowed, padding,
-    })
+    }
+  }
+
+  // The only new query is present. It may see all preceding real keys
+  // and its own. A rectangular causal mask would hide most of them.
+  fn single(mask: Option<PyObject>, rates: PyObject, start: int, end: int) -> Self {
+    let (positions, allowed) = if let Option::Some(present) = mask {
+      let visible = present[.., ..end];
+      (visible.sum(1, keepdim: true) - 1, Option::Some(visible.unsqueeze(1).unsqueeze(1)))
+    } else {
+      (torch::arange(start, end, device: rates.device).unsqueeze(0), Option::None)
+    };
+    Self::build(positions, rates, allowed, Option::None)
   }
 
   fn rotate(self, x: PyObject) -> PyObject {

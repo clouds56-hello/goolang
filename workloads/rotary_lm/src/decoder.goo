@@ -2,7 +2,7 @@ use python::PyObject;
 use python::torch::nn;
 use python::builtins as py;
 use block::{make_block, apply_block, normalization, projection};
-use positions::Positions;
+use positions::{Positions, validate, frequencies};
 
 // Capture registered children, never the module that owns the callback.
 struct Decoder {
@@ -17,7 +17,8 @@ struct Decoder {
 
 impl Decoder {
   fn forward(self, ids: PyObject, mask: PyObject) -> Result<PyObject, str> {
-    let positions = Positions::new(ids, mask, self.tokens, self.head_width, self.max_length)?;
+    let present = validate(ids, mask, self.tokens, self.max_length)?;
+    let positions = Positions::prefix(ids, present, frequencies(self.tokens, self.head_width));
     let mut hidden = self.tokens(ids);
     for block in self.blocks {
       hidden = apply_block(block, hidden, self.heads, positions);

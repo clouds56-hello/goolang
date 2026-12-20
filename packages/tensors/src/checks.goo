@@ -1,4 +1,5 @@
 use algorithms::Deterministic;
+use modes::ModuleModes;
 use python::{operator, torch as pt};
 use torch::{Tensor, TensorError, boolean, uint8, int32, int64, float16, bfloat16, float32, float64};
 
@@ -98,4 +99,19 @@ fn algorithm_scopes_restore_the_flags_from_each_entry() {
   }
   assert(flags() == (true, true));
   pt::use_deterministic_algorithms(active, warn_only: warnings);
+}
+
+#[test]
+fn restore_mixed_modes_even_after_a_second_guard() {
+  let model = pt::nn.Sequential(pt::nn.Linear(2, 3), pt::nn.Linear(3, 2));
+  model[0].eval();
+  with ModuleModes::capture(model) {
+    model.eval();
+    with ModuleModes::capture(model) {
+      model.train();
+      assert(bool(model[0].training) && bool(model[1].training));
+    }
+    assert(!bool(model.training) && !bool(model[0].training) && !bool(model[1].training));
+  }
+  assert(bool(model.training) && !bool(model[0].training) && bool(model[1].training));
 }

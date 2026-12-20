@@ -1,9 +1,13 @@
-// Time full requests on one CPU thread, including cache allocation and
-// the first prompt pass. Compare all generated IDs outside the timed region.
+// Time whole requests, including cache allocation and the prompt pass.
+// Check all generated IDs outside the timed region.
+use std::env::{args, var};
 use byte_lm::model::create_transformer;
 use byte_lm::attention::set_attention;
 use byte_lm::generation::generate;
+use rotary_lm::decoder::make_decoder;
+use rotary_lm::generation::generate as rotary_generate;
 use python::{PyObject, time, torch};
+use python::torch::cuda;
 use python::builtins as py;
 
 const ROUNDS: i32 = 5;
@@ -16,16 +20,45 @@ fn clock() -> float = time::perf_counter;
 struct Request {
   model: PyObject,
   prompt: PyObject,
-  expected: PyObject,
+  padding_mask: Option<PyObject>,
+  gpu: bool,
 }
 
 impl Request {
-  fn measure(self, cached: bool) -> float {
+  fn new(context: int, length: int, rotary: bool, device: str) -> Result<Self, str> {
+    torch::manual_seed(42);
+    if rotary {
+      let model = make_decoder(256n, WIDTH, 4n, LAYERS, 128n, context)?.to(device);
+      let prompt = torch::randint(256, [2n, length], device: device);
+      let starts = torch::tensor([0n, floor_div(length, 2)], device: device);
+      let mask = torch::arange(length, device: device) >= starts.unsqueeze(1);
+      return Result::Ok(Self {
+        model, prompt, padding_mask: Option::Some(mask), gpu: device == "cuda",
+      });
+    }
+    let model = create_transformer(options: py::dict(
+      context: context, width: WIDTH, layers: LAYERS, heads: 4,
+    ));
+    set_attention(model, "sdpa")?;
+    let prompt = torch::randint(256, [1n, length]);
+    Result::Ok(Self { model, prompt, padding_mask: Option::None, gpu: false })
+  }
+
+  fn run(self, cached: bool) -> Result<PyObject, str> {
+    match self.padding_mask {
+      Option::Some(mask) => rotary_generate(self.model, self.prompt, mask, NEW_TOKENS, cached),
+      Option::None => Result::Ok(generate(self.model, self.prompt, NEW_TOKENS, use_cache: cached)),
+    }
+  }
+
+  fn measure(self, cached: bool, expected: PyObject) -> Result<float, str> {
+    if self.gpu { cuda::synchronize(); }
     let start = clock();
-    let ids = generate(self.model, self.prompt, NEW_TOKENS, use_cache: cached);
+    let ids = self.run(cached)?;
+    if self.gpu { cuda::synchronize(); }
     let elapsed = clock() - start;
-    assert(bool(torch::equal(ids, self.expected)));
-    float(NEW_TOKENS) / elapsed
+    assert(bool(torch::equal(ids, expected)));
+    Result::Ok(float(NEW_TOKENS * int(ids.size(0))) / elapsed)
   }
 }
 
@@ -35,40 +68,53 @@ fn report(name: str, values: [float]) {
   println(f"{name} {median:.1f} tokens/s ({lo:.1f} to {hi:.1f})");
 }
 
-fn compare(context: int, length: int) {
-  torch::manual_seed(42);
-  let model = create_transformer(options: py::dict(
-    context: context, width: WIDTH, layers: LAYERS, heads: 4,
-  ));
-  assert(set_attention(model, "sdpa").is_ok());
-  let prompt = torch::randint(256, [1n, length]);
-  let expected = generate(model, prompt, NEW_TOKENS);
-  let request = Request { model, prompt, expected };
-  request.measure(true);
+fn compare(context: int, length: int, rotary: bool, device: str) -> Result<(), str> {
+  let request = Request::new(context, length, rotary, device)?;
+  let expected = request.run(false)?;
+  request.measure(true, expected)?;
   let mut full: [float] = [];
   let mut cached: [float] = [];
   for i in range(ROUNDS) {
     if i % 2 == 0 {
-      full = full.append(request.measure(false));
-      cached = cached.append(request.measure(true));
+      full = full.append(request.measure(false, expected)?);
+      cached = cached.append(request.measure(true, expected)?);
     } else {
-      cached = cached.append(request.measure(true));
-      full = full.append(request.measure(false));
+      cached = cached.append(request.measure(true, expected)?);
+      full = full.append(request.measure(false, expected)?);
     }
   }
   let capacity = min(context, length + NEW_TOKENS - 1);
-  let bytes_used = 2 * LAYERS * WIDTH * capacity * int(model["tokens"].weight.element_size());
+  let rows = int(request.prompt.size(0));
+  let tokens = if rotary { request.model.tokens } else { request.model["tokens"] };
+  let bytes_used = 2 * LAYERS * WIDTH * rows * capacity * int(tokens.weight.element_size());
   println("prompt", length, "context", context, "key and value bytes", bytes_used);
   report("full", full);
   report("cached", cached);
+  Result::Ok(())
+}
+
+fn profile() -> Result<(), str> {
+  let params = args();
+  let rotary = params == ["rotary"];
+  if params.len() > 0 && !rotary { return Result::Err("expected no arguments or rotary"); }
+  let device = if rotary { var("GOO_DEVICE").unwrap_or("cpu") } else { "cpu" };
+  if device != "cpu" && device != "cuda" { return Result::Err("expected cpu or cuda"); }
+  torch::set_num_threads(1);
+  if rotary {
+    println("PyTorch", str(torch::__version__), device, "FP32 two rows", NEW_TOKENS, "tokens each");
+  } else {
+    println("PyTorch", str(torch::__version__), "CPU FP32 one thread", NEW_TOKENS, "new tokens");
+  }
+  for length in [8n, 128n, 512n, 1024n] {
+    compare(1056n, length, rotary, device)?;
+  }
+  // All but the first few steps must recompute a sliding window.
+  compare(64n, 60n, rotary, device)
 }
 
 fn main() {
-  torch::set_num_threads(1);
-  println("PyTorch", str(torch::__version__), "CPU FP32 one thread", NEW_TOKENS, "new tokens");
-  for length in [8n, 128n, 512n, 1024n] {
-    compare(1056n, length);
+  if let Result::Err(reason) = profile() {
+    println(reason);
+    assert(false);
   }
-  // All but the first few steps must recompute a sliding window.
-  compare(64n, 60n);
 }

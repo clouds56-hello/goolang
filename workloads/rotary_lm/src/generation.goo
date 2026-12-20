@@ -1,0 +1,101 @@
+use python::{PyObject, torch, types};
+use tensors::modes::ModuleModes;
+use positions::{Positions, frequencies, validate};
+use block::apply_block;
+use cache::Cache;
+
+struct Prompt {
+  output: PyObject,
+  present: Option<PyObject>,
+  rows: int,
+  width: int,
+}
+
+impl Prompt {
+  fn new(ids: PyObject, mask: Option<PyObject>, count: int) -> Self {
+    let rows = int(ids.size(0));
+    let width = int(ids.size(1));
+    let output = ids.new_empty([rows, width + count]);
+    let present = if let Option::Some(real) = mask {
+      // Put padding first without changing the order of real tokens.
+      // Sliding the left edge then evicts padding before any real keys.
+      let order = real.long().argsort(dim: -1, stable: true);
+      output[.., ..width] = ids.gather(1, order);
+      let active = real.new_ones([rows, width + count]);
+      active[.., ..width] = real.gather(1, order);
+      Option::Some(active)
+    } else {
+      output[.., ..width] = ids;
+      Option::None
+    };
+    Self { output, present, rows, width }
+  }
+
+  fn full(self, model: PyObject, heads: int, rates: PyObject, start: int, end: int) -> PyObject {
+    let ids = self.output[.., start..end];
+    let mask = self.present.map(m => m[.., start..end]);
+    let positions = Positions::prefix(ids, mask, rates);
+    let mut x = model.tokens(ids);
+    for block in model.blocks { x = apply_block(block, x, heads, positions); }
+    x
+  }
+
+  fn extend(self, model: PyObject, count: int, limit: int, use_cache: bool) {
+    let heads = int(model.config["heads"]);
+    let head_width = floor_div(int(model.config["width"]), heads);
+    let rates = frequencies(model.tokens, head_width);
+    let capacity = min(limit, self.width + count - 1);
+    let cache = if use_cache && capacity > self.width {
+      Option::Some(Cache::new(model.blocks, heads, head_width, self.rows, capacity, rates))
+    } else { Option::None };
+    for i in range(i32(count)) {
+      let end = self.width + i;
+      let hidden = match cache {
+        Option::Some(saved) if end <= limit => {
+          let start = if i == 0 { 0n } else { end - 1 };
+          saved.hidden(model, self.output[.., start..end], self.present, start, end)
+        },
+        // Deeper keys can depend on an evicted token. Recompute the
+        // visible window instead of rotating stale projections.
+        _ => self.full(model, heads, rates, max(0n, end - limit), end),
+      };
+      let scores = model.head(model.norm(hidden[.., -1, ..]));
+      self.output[.., end] = scores.argmax(1);
+    }
+  }
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn generate(
+  model: PyObject, input_ids: PyObject, attention_mask: PyObject = types::NoneType(),
+  max_new_tokens: int = 32n, use_cache: bool = true,
+) -> Result<PyObject, str> {
+  if max_new_tokens < 0 || max_new_tokens > 2147483647 {
+    return Result::Err("max_new_tokens must be from 0 to 2147483647");
+  }
+  let limit = int(model.config["max_length"]);
+  let present = validate(input_ids, attention_mask, model.tokens, limit)?;
+  if let Option::Some(real) = present {
+    if !bool(real.any(1).all().item()) {
+      return Result::Err("each prompt needs at least one present token");
+    }
+  }
+  if max_new_tokens == 0 { return Result::Ok(input_ids.clone()); }
+  let prompt = Prompt::new(input_ids, present, max_new_tokens);
+  let device = input_ids.device;
+  let devices: [i32] = if str(device.type) == "cuda" { [i32(device.index)] } else { [] };
+  with torch::random.fork_rng(devices: devices) {
+    with torch::no_grad() {
+      with torch::autocast(device.type, enabled: false) {
+        with ModuleModes::capture(model) {
+          model.eval();
+          prompt.extend(model, max_new_tokens, limit, use_cache);
+        }
+      }
+    }
+  }
+  // Return the original columns, including any right padding or gaps.
+  if present.is_some() { prompt.output[.., ..prompt.width] = input_ids; }
+  Result::Ok(prompt.output)
+}

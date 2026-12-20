@@ -122,6 +122,103 @@ also save optimizer, data and random generator state for your
 pipeline. The existing [byte trainer](../byte_lm/README.md) has a
 separate model architecture and its own file formats.
 
+## Generate from padded prompts
+
+```python
+import torch
+import rotary_lm
+
+torch.manual_seed(42)
+model = rotary_lm.make_decoder(32, width=16, heads=2, max_length=12)
+ids = torch.tensor([[0, 0, 5, 6], [4, 3, 2, 1]])
+mask = torch.tensor([[0, 0, 1, 1], [1, 1, 1, 1]])
+batch = rotary_lm.generate(model, ids, mask, max_new_tokens=5)
+alone = rotary_lm.generate(model, ids[:1, 2:], max_new_tokens=5, use_cache=False)
+assert batch.shape == (2, 9)
+assert torch.equal(batch[:, :4], ids)
+assert torch.equal(batch[:1, 4:], alone[:, 2:])
+```
+
+Use `rotary_lm.generate(model, input_ids, attention_mask=None,
+max_new_tokens=32, use_cache=True)`. It returns an independent
+int64 matrix on the model device, with the exact input columns
+followed by that many greedy predictions. Zero requests a copy.
+All prompt IDs, including padding, must be in range. Each row needs
+at least one present token. Use a dense Boolean, int32 or int64
+binary mask or omit it for an unpadded batch.
+
+The [Goo implementation](src/generation.goo) moves padding to the
+left internally, keeping real tokens in order. You can also supply
+right-padded rows and interior gaps. Rotary positions count real
+tokens starting at zero. The prompt width must fit `max_length`.
+Generation can continue past that limit. As the window slides it
+uses the latest `max_length` real tokens in each row.
+
+Use `rotary_lm::generation::generate` from Goo. It returns
+`Result<PyObject, str>`. The [profiling command](../generation_profile/src/main.goo)
+is a complete Goo caller. Use the original modules and configuration
+from `make_decoder`. Generation calls their registered layers directly
+and bypasses the root forward callback. The call uses evaluation mode
+with gradients and autocast off and leaves the original per-module
+training flags, gradients and generators intact.
+
+### Compare full and cached decoding
+
+The [cache](src/cache.goo) stores rotated keys and values for this
+request. After the first pass, each new query sees the previous
+real keys and itself. The first eviction ends reuse because deeper
+layers may still depend on the evicted token. `use_cache=False`
+recomputes every prefix. Different projection and attention shapes
+can round logits differently and change a prediction near a tie.
+
+Run these commands from the repository root. CPU is the default.
+For GPU timings set `GOO_DEVICE=cuda` with one visible CUDA device.
+
+```sh
+target/release/goo run workloads/generation_profile -t python -- rotary
+target/release/goo run workloads/generation_profile -t native -- rotary
+```
+
+Each FP32 request generates 32 tokens per row for two prompts,
+one at the listed width and the other half as long. The decoder
+has four layers, four heads, width 64 and a 256-token vocabulary.
+The benchmark warms up each path, checks every ID, alternates
+timing order and reports the median and range of five complete
+requests. It includes allocation and the prompt pass. GPU timings
+synchronize before and after the request.
+
+On one Ryzen 9 5900X thread with CPython 3.14 and PyTorch 2.15.0,
+the following medians count new tokens per second across both rows.
+
+| Prompt width | Context | Cache KiB | Bytecode full | Bytecode cached | Native full | Native cached |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 1,056 | 156 | 824.7 | 1,258.5 | 796.3 | 979.4 |
+| 128 | 1,056 | 636 | 338.4 | 1,197.1 | 327.8 | 955.4 |
+| 512 | 1,056 | 2,172 | 63.1 | 686.1 | 53.1 | 534.4 |
+| 1,024 | 1,056 | 4,220 | 19.5 | 381.0 | 18.8 | 291.5 |
+| 60 | 64 | 256 | 631.0 | 655.9 | 523.7 | 525.2 |
+
+Cache storage counts only the key and value buffers. Multiply
+`2 × layers × rows × width × slots × bytes per element`, where
+`slots = min(max_length, prompt_width + max_new_tokens - 1)`.
+A request that cannot reuse any projections skips those buffers.
+With a context of 64 and a prompt of 60, the two timing ranges
+overlapped on each host.
+
+The same small model on a shared RTX 3080 Ti showed no consistent
+cache advantage. At width 1,024, bytecode measured 457.0 full and
+530.4 cached tokens/s. Native measured 438.2 and 407.5. All five
+prompt sizes had overlapping timing ranges on each host. Measure
+again for the actual model, batch size and device.
+
+The [generation checks](../../tests/rotary_generation.py) compare
+every step to a separate row-wise decoder, including after eviction.
+On the tested CPU and GPU the largest absolute FP32 score errors
+were 7.16 × 10⁻⁷ and 4.77 × 10⁻⁷, respectively. IDs matched. Both
+hosts also recovered from interrupted evaluation and projection,
+then took the same AdamW step as a control model. See
+[RFC 0223](../../rfcs/0223-rotary-generation.md).
+
 ## Verify on CPU or CUDA
 
 Run the optional checks from the repository root. Use a fresh

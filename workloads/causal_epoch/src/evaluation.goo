@@ -3,20 +3,7 @@ use python::builtins as py;
 use python::types;
 use batch::Batch;
 use metrics::Metrics;
-
-// A parent in training mode can still have a frozen child in eval mode.
-// Install the cleanup before eval() in case a custom train() raises.
-struct Modes { previous: [(PyObject, bool)] }
-
-impl Modes {
-  #[protocol(enter)]
-  fn begin(self) {}
-
-  #[protocol(exit)]
-  fn restore(self) {
-    for (module, training) in self.previous { module.training = training; }
-  }
-}
+use tensors::modes::ModuleModes;
 
 #[python(defaults)]
 #[python(raises)]
@@ -27,11 +14,10 @@ pub fn evaluate(
   if observe && !bool(py::callable(on_batch)) {
     return Result::Err("on_batch must be callable");
   }
-  let previous = [(part, bool(part.training)) for part in model.modules()];
-  let modes = Modes { previous };
   let mut total = Metrics::zero();
   with torch::no_grad() {
-    with modes {
+    // Install cleanup before eval() in case a custom train() raises.
+    with ModuleModes::capture(model) {
       model.eval();
       for row in batches {
         let batch = Batch::new(row)?;

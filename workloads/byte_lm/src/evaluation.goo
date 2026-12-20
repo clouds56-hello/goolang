@@ -11,27 +11,7 @@ use inputs::{Dataset, check_files};
 use python::contextlib::ExitStack;
 use model::{context_length, logits};
 use stream::{Reader, Stream, Series};
-
-// Calling train() on the root would overwrite intentionally mixed modes.
-// Save each module's flag and start cleanup before calling eval().
-struct Modes {
-  saved: [(PyObject, bool)],
-}
-
-impl Modes {
-  fn capture(model: PyObject) -> Self {
-    let saved = [(module, bool(module.training)) for module in model.modules()];
-    Self { saved }
-  }
-
-  fn enter(self) {}
-
-  fn exit(self) {
-    for (module, flag) in self.saved {
-      module.training = flag;
-    }
-  }
-}
+use tensors::modes::ModuleModes;
 
 fn sum_loss(scores: PyObject, labels: PyObject) -> PyObject {
   functional::cross_entropy(scores, labels, reduction: "none").double().sum()
@@ -73,7 +53,7 @@ fn evaluating(model: PyObject, forward: () => Result<PyObject, str>) -> Result<P
   with torch::random.fork_rng(devices: devices) {
     with torch::no_grad() {
       with torch::autocast(device.type, enabled: false) {
-        with Modes::capture(model) {
+        with ModuleModes::capture(model) {
           model.eval();
           return forward();
         }

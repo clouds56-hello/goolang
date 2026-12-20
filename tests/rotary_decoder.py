@@ -15,6 +15,7 @@ from torch.nn import functional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rotary_reference import Reference
+from rotary_generation import verify as verify_generation
 sys.path.pop(0)
 
 parser = argparse.ArgumentParser()
@@ -296,4 +297,5 @@ captures()
 mixed_precision()
 training(torch.float64)
 transfer(*training(torch.float32))
+verify_generation(rotary_lm, device)
 print(device, rotary_lm.__file__, "rotary decoder checks passed")

@@ -116,3 +116,29 @@ scope leaves both flags alone. The setting is process-wide. Avoid
 overlapping changes from other threads. Set the seed and any required
 CUDA environment variables separately. Matching random draws also
 depends on the order in which operations consume the generators.
+
+## Restore mixed training modes
+
+A model in training mode may have a frozen submodule in evaluation
+mode. Returning the whole model to training would change that child.
+[ModuleModes](src/modes.goo) snapshots the flags at `capture` and
+restores each one on exit, including after an exception.
+
+```rust
+use python::{PyObject, torch};
+use tensors::modes::ModuleModes;
+
+fn evaluate(model: PyObject, inputs: PyObject) {
+  with torch::no_grad() {
+    with ModuleModes::capture(model) {
+      model.eval();
+      println(model(inputs).shape);
+    }
+  }
+}
+```
+
+Install the guard before calling `eval` in case a custom `train`
+method raises during the transition. The guard restores the saved
+`training` flags directly. Side effects of custom methods and other
+settings such as precision or gradient mode require separate scopes.

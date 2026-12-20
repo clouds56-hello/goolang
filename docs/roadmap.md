@@ -8,14 +8,14 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-A [Goo training command](../workloads/rotary_train/README.md)
-now owns the full experiment from two input files through a
-restartable model. The next step is to use those weights to
-generate text and measure the cost of longer prompts.
+The [training command](../workloads/rotary_train/README.md)
+owns the experiment through a restartable model. A Goo or Python
+caller can now decode a batch with that model. The command-line
+path from saved weights to generated text is the next missing step.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Decode from left-padded prompts with rotary positions | Compare cached and full-prefix predictions, generated IDs and memory on short and long prompts |
+| 1 | Group training and inference scopes in one `with` header | Match nested managers across early returns, errors, loops and mixed Python and Goo cleanup |
 | 2 | Generate from a saved training run in Goo | Match a Python client on a fixed prompt and seed, including top-k sampling and binary output |
 | 3 | Train on a corpus larger than RAM | Stream token windows from shards and verify the exact next batch after a restart |
 
@@ -33,6 +33,7 @@ same seed gave different results. Hardware tests stay optional.
 | Work with a library that keeps a callable | [Callbacks](python.md#pass-a-goo-callback-to-python) and a [gradient hook](../workloads/byte_lm/README.md#scale-a-parameter-gradient) | The hook remains usable after its creator returns and can be removed |
 | Prepare batches | [Packed byte windows](../workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and [seeded shuffling](../workloads/byte_lm/README.md#shuffle-windows-while-streaming) | Repeated runs preserve row order, shifted labels and partial batches |
 | Train a decoder end to end | [Rotary training command](../workloads/rotary_train/README.md) | Run from Goo and resume the next epoch on another host |
+| Continue a batch of prompts | [Rotary generation](../workloads/rotary_lm/README.md#generate-from-padded-prompts) | Compare generated IDs, cache memory and latency on the target device |
 | Optimize a numerical operation | [CPU and CUDA kernels](kernels.md) | Compare outputs and gradients with an independent implementation before timing |
 | Verify a complete step | [Training checks](../workloads/byte_lm/README.md#verify-against-pytorch) | Compare logits, loss, gradients, updated parameters and saved weights |
 
@@ -446,6 +447,15 @@ One native epoch followed by three bytecode epochs reproduced every
 saved field after 76 uninterrupted updates. On CPU and CUDA, a
 separate Python loop matched each gradient, AdamW moment and
 updated parameter for a smaller padded corpus in FP32 and BF16.
+
+### 47. Decode padded batches with rotary attention
+
+[Greedy generation](../workloads/rotary_lm/README.md#generate-from-padded-prompts)
+preserves the prompt and counts only present tokens. At 1,024
+columns and two rows, caching improved median CPU throughput
+from 19.5 to 381 tokens/s on bytecode and 18.8 to 291.5 on native
+using 4,220 KiB for keys and values. The same small model showed
+no consistent gain on a shared RTX 3080 Ti.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

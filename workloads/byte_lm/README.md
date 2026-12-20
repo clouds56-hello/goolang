@@ -1959,7 +1959,8 @@ across hosts. Cached requests ranged from 316.7 to 515.3. The
 ranges overlapped on the eight-token prompt and the sliding window.
 [Per-step checks](../../tests/generation_cache.py) compare cached
 scores with full-context PyTorch, count live buffers and test cleanup
-after interrupted decoding. See [RFC 0215](../../rfcs/0215-generation-cache.md).
+after interrupted decoding. See [RFC 0215](../../rfcs/0215-generation-cache.md). The same benchmark can also
+[compare two unequal rotary prompts](../rotary_lm/README.md#compare-full-and-cached-decoding).
 
 ### Save the tokenizer with the checkpoint
 

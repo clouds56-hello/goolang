@@ -1,0 +1,20 @@
+// Save per-module flags. Calling train() on the root during cleanup
+// would change frozen children that were intentionally in eval mode.
+use python::PyObject;
+
+pub struct ModuleModes { previous: [(PyObject, bool)] }
+
+impl ModuleModes {
+  pub fn capture(model: PyObject) -> Self {
+    let previous = [(part, bool(part.training)) for part in model.modules()];
+    Self { previous }
+  }
+
+  #[protocol(enter)]
+  pub fn begin(self) {}
+
+  #[protocol(exit)]
+  pub fn restore(self) {
+    for (module, training) in self.previous { module.training = training; }
+  }
+}

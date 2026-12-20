@@ -117,6 +117,10 @@ model.eval()
 print(state["epoch"], state["updates"], state["validation"]["tokens"])
 ```
 
+To predict more bytes, pass the restored model and a batch of
+token IDs to [`rotary_lm.generate`](../rotary_lm/README.md#generate-from-padded-prompts).
+Use the model's `max_length` as the limit on prompt width.
+
 ## Verify the experiment
 
 ```sh
