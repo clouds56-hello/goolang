@@ -1,6 +1,6 @@
 # RFC 0212 · Causal scaled dot product attention
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Activation checkpointing](0198-activation-checkpointing.md), [standalone models](0201-standalone-models.md), [low-rank tuning](0208-low-rank-fine-tuning.md)
 
@@ -115,4 +115,16 @@ documents need separate lifetime and masking rules.
 
 ## Decision and evidence
 
-Proposed to avoid building a square mask on long training sequences.
+Implemented [opt-in causal attention](../workloads/byte_lm/src/attention.goo).
+The [reference tests](../tests/causal_attention.py) checked suffix
+isolation, losses, all gradients, updated parameters and AdamW state
+through both Python hosts. The checks include FP32 and BF16, tied
+parameters, Goo kernels, activation checkpointing, interruption
+during recomputation, generation, adapters, exact CPU restarts
+and fresh installations.
+
+At 2,048 tokens per row, the [CPU comparison](../workloads/byte_lm/README.md#measure-attention-memory-and-time)
+measured 118.6 MiB of storage retained for backward with masks and
+54.6 MiB with SDPA. Throughput improved on this long case. The
+shorter runs overlapped, so the masked path remains the default.
+Results depend on the host and the attention backend.

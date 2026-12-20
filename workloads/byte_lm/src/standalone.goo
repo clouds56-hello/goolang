@@ -4,6 +4,7 @@ use python::{PyObject, operator, torch};
 use python::builtins as py;
 use checkpoint::{conflicts, save_file};
 use cursor::{number, require};
+use attention::{record as record_attention, restore as restore_attention};
 use dimensions::{Dimensions, model_config};
 use inference::{read, parameter_names, template, check_parameters, restore, from_checkpoint};
 use vocabulary::{resolve_vocabulary, saved_vocabulary};
@@ -54,6 +55,7 @@ pub fn save_model(model: PyObject, path: str, vocab: bytes = b"") -> Result<(), 
     format: FORMAT, version: VERSION, dimensions: dimensions(dims),
     variant: variant, weights: copy_weights(model, dims, variant),
   );
+  record_attention(model, saved);
   if rules.len() != 0 { saved["bpe_vocab"] = rules; }
   save_file(saved, path);
   Result::Ok(())
@@ -87,7 +89,8 @@ pub fn load_model(path: str, device: str = "cpu") -> PyObject {
     require(bool(operator::contains(saved, key)), f"missing model field {key}");
   }
   let count = if bool(operator::contains(saved, "bpe_vocab")) { 6 } else { 5 };
-  require(int(py::len(saved)) == count, "unknown model field");
+  let extra = if bool(operator::contains(saved, "attention")) { 1 } else { 0 };
+  require(int(py::len(saved)) == count + extra, "unknown model field");
   require(number(saved, "version") == VERSION, "model version");
   let options = saved["dimensions"];
   require(bool(operator::is_(py::type(options), py::dict)) && int(py::len(options)) == 7,
@@ -97,6 +100,7 @@ pub fn load_model(path: str, device: str = "cpu") -> PyObject {
   let weights = saved["weights"];
   check_storage(weights, dims.tie_embeddings);
   let model = restore(weights, dims, text(saved, "variant"), device);
+  restore_attention(model, saved);
   if rules.len() != 0 { model.goo_bpe_vocab = rules; }
   model
 }

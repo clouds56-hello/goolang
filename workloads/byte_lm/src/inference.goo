@@ -5,6 +5,7 @@ use tensors::torch::float32;
 use model::{build_model, build_kernel_model};
 use checkpoint::VERSION;
 use cursor::{number, require};
+use attention::restore as restore_attention;
 use dimensions::Dimensions;
 use embedding::{place, check_embedding};
 use vocabulary::saved_vocabulary;
@@ -84,6 +85,7 @@ fn from_checkpoint(saved: PyObject, device: str) -> PyObject {
   require(bool(operator::contains(settings, "model")), "missing model variant");
   let vocab = saved_vocabulary(settings, dims.vocab_size);
   let model = restore(saved["model"], dims, str(settings["model"]), device);
+  restore_attention(model, settings);
   if vocab.len() != 0 { model.goo_bpe_vocab = vocab; }
   model
 }

@@ -3,6 +3,7 @@
 use byte_lm::model::{create_transformer, set_loss_layout, train_adamw};
 use byte_lm::accumulation::set_micro_batch_size;
 use byte_lm::recompute::set_activation_checkpointing;
+use byte_lm::attention::set_attention;
 use python::{PyObject, time, torch};
 use python::builtins as py;
 use python::torch::{cuda, optim, profiler};
@@ -91,6 +92,8 @@ fn main() {
   if recompute == "1" { set_activation_checkpointing(model, true); }
   if limit < rows { set_micro_batch_size(model, limit); }
   set_loss_layout(model, layout);
+  let attention = var("GOO_ATTENTION").unwrap_or("masked");
+  assert(set_attention(model, attention).is_ok());
   let params = parameter_count(model);
   let optimizer = optim::AdamW(model.parameters(), lr: 0.003);
   let bf16 = precision == "bf16";
@@ -111,6 +114,7 @@ fn main() {
   let name = if gpu { str(cuda::get_device_name(device)) } else { "CPU" };
   println("device", name, "torch", str(torch::__version__));
   println("model", params, "parameters", rows, "rows", length, "context", WARMUP, "warmup");
+  if attention == "sdpa" { println("attention", attention); }
   if recompute == "1" { println("recompute", layers); }
   if limit < rows { println("microbatch", limit); }
   if var("GOO_PROFILE").unwrap_or("0") == "1" {

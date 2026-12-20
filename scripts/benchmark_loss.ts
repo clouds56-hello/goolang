@@ -8,27 +8,29 @@ const { values } = parseArgs({ args: Bun.argv.slice(2), options: {
   "micro-batches": { type: "boolean", default: false },
   embeddings: { type: "boolean", default: false },
   recompute: { type: "boolean", default: false },
+  attention: { type: "boolean", default: false },
 } });
 const split = values["micro-batches"];
 const embeddings = values.embeddings;
 const recompute = values.recompute;
-if ([split, embeddings, recompute].filter(Boolean).length > 1) {
-  throw new Error("Choose one of --micro-batches, --embeddings or --recompute");
+const attention = values.attention;
+if ([split, embeddings, recompute, attention].filter(Boolean).length > 1) {
+  throw new Error("Choose one of --micro-batches, --embeddings, --recompute or --attention");
 }
 const root = resolve(import.meta.dir, "..");
 const goo = process.env.GOO_BIN || join(root, "target/release/goo");
 const python = process.env.GOO_PYTHON || "python3";
 const device = process.env.GOO_DEVICE ?? "cpu";
 const precision = process.env.GOO_PRECISION ?? "fp32";
-const vocab = Number(process.env.GOO_VOCAB_SIZE ?? (recompute ? "256" : "32768"));
+const vocab = Number(process.env.GOO_VOCAB_SIZE ?? (recompute || attention ? "256" : "32768"));
 const rounds = Number(process.env.GOO_ROUNDS ?? "3");
-const context = Number(process.env.GOO_CONTEXT ?? (recompute ? "128" : split ? "64" : "16"));
-const batch = Number(process.env.GOO_BATCH_SIZE ?? (recompute ? "8" : embeddings ? "4" : "16"));
-const width = Number(process.env.GOO_WIDTH ?? (recompute ? "128" : embeddings ? "256" : "32"));
-const layers = Number(process.env.GOO_LAYERS ?? (recompute ? "6" : "1"));
+const context = Number(process.env.GOO_CONTEXT ?? (attention ? "512" : recompute ? "128" : split ? "64" : "16"));
+const batch = Number(process.env.GOO_BATCH_SIZE ?? (attention ? "2" : recompute ? "8" : embeddings ? "4" : "16"));
+const width = Number(process.env.GOO_WIDTH ?? (attention ? "64" : recompute ? "128" : embeddings ? "256" : "32"));
+const layers = Number(process.env.GOO_LAYERS ?? (attention ? "4" : recompute ? "6" : "1"));
 const limit = split ? Number(process.env.GOO_MICRO_BATCH_SIZE ?? "4") : batch;
 const selected = process.env.GOO_LOSS_LAYOUT ?? "flat";
-const steps = Number(process.env.GOO_STEPS ?? (recompute ? "8" : vocab <= 1024 ? "256" : "12"));
+const steps = Number(process.env.GOO_STEPS ?? (attention ? "4" : recompute ? "8" : vocab <= 1024 ? "256" : "12"));
 
 function check(value: number, key: string, min = 1, max = 2147483647) {
   if (!Number.isInteger(value) || value < min || value > max) {
@@ -46,18 +48,20 @@ check(context, "GOO_CONTEXT", 1, 8192);
 if (split) {
   check(limit, "GOO_MICRO_BATCH_SIZE", 1, batch - 1);
 }
-if (split || embeddings || recompute) {
+if (split || embeddings || recompute || attention) {
   if (!["sequence", "flat"].includes(selected)) throw new Error("Set GOO_LOSS_LAYOUT to sequence or flat");
 }
 if (!["fp32", "bf16"].includes(precision)) throw new Error("Set GOO_PRECISION to fp32 or bf16");
 if (!/^(cpu|cuda(:\d+)?)$/.test(device)) throw new Error("Expected a CPU or CUDA device");
 
-function run(command: string[], layout = "sequence", rows = batch, tied = false, checkpointed = false) {
+const base = { layout: selected, rows: batch, tied: false, checkpointed: false, mode: "masked" };
+
+function run(command: string[], { layout, rows, tied, checkpointed, mode } = base) {
   const result = Bun.spawnSync(command, {
     cwd: root,
     env: {
       ...process.env, GOO_DEVICE: device, GOO_PRECISION: precision,
-      GOO_LOSS_LAYOUT: layout, GOO_PROFILE: "0", GOO_STEPS: String(steps),
+      GOO_ATTENTION: mode, GOO_LOSS_LAYOUT: layout, GOO_PROFILE: "0", GOO_STEPS: String(steps),
       GOO_VOCAB_SIZE: String(vocab), GOO_BATCH_SIZE: String(batch),
       GOO_CONTEXT: String(context), GOO_MICRO_BATCH_SIZE: String(rows), GOO_WIDTH: String(width),
       GOO_LAYERS: String(layers), GOO_ACTIVATION_CHECKPOINTING: checkpointed ? "1" : "0",
@@ -69,10 +73,12 @@ function run(command: string[], layout = "sequence", rows = batch, tied = false,
   return result;
 }
 
-function measure(command: string[], layout: string, rows: number, tied: boolean, checkpointed: boolean) {
-  const result = run(command, layout, rows, tied, checkpointed);
+function measure(command: string[], variant: typeof base) {
+  const { layout, rows, checkpointed, mode } = variant;
+  const result = run(command, variant);
   const output = result.stdout.toString().trim();
   const [hardware, model, ...lines] = output.split("\n");
+  if (mode === "sdpa" && lines.shift() !== "attention sdpa") throw new Error(output);
   if (checkpointed && lines.shift() !== "recompute " + layers) throw new Error(output);
   if (rows < batch && lines.shift() !== "microbatch " + rows) throw new Error(output);
   const parameters = Number(model?.split(" ")[1]);
@@ -81,9 +87,9 @@ function measure(command: string[], layout: string, rows: number, tied: boolean,
     if (lines.shift() !== "storage " + expected.join(" ")) throw new Error(output);
   }
   const [data, extra] = lines;
-  const [label, mode, dtype, size, count, time, rate, peak, loss, leftover] = (data ?? "").split(" ");
+  const [label, resultLayout, dtype, size, count, time, rate, peak, loss, leftover] = (data ?? "").split(" ");
   if (!hardware.startsWith("device ") || !model?.includes(" " + batch + " rows " + context + " context ") || extra !== undefined ||
-    label !== "result" || mode !== layout || dtype !== precision || +size !== vocab || +count !== steps ||
+    label !== "result" || resultLayout !== layout || dtype !== precision || +size !== vocab || +count !== steps ||
     leftover !== undefined || !result.resourceUsage || !Number.isFinite(+loss) ||
     !(+time > 0 && +rate > 0 && +peak >= 0) || (device !== "cpu" && +peak === 0) ||
     Math.abs(+time * +rate - steps * batch * context) > 1e-4) {
@@ -102,7 +108,9 @@ function median(values: number[]) {
 }
 
 function variants() {
-  const base = { layout: selected, rows: batch, tied: false, checkpointed: false };
+  if (attention) {
+    return ["masked", "sdpa"].map(mode => ({ ...base, mode, name: mode }));
+  }
   if (recompute) {
     return [false, true].map(checkpointed => ({ ...base, checkpointed, name: checkpointed ? "recompute" : "retain" }));
   }
@@ -130,16 +138,19 @@ try {
   }
   console.log(device, precision, "vocabulary", vocab, "steps", steps, "processes per case", rounds);
   if (device === "cpu") console.log(cpus()[0]?.model, "1 PyTorch thread");
-  if (recompute) console.log("comparing", layers, "layers, width", width, selected, "layout");
-  let referenceLoss: number | undefined;
+  if (recompute || attention) console.log("comparing", layers, "layers, width", width, selected, "layout");
+  const finalLoss = new Map<string, number>();
   let configuration = "";
   let parameters = 0;
   for (let i = 0; i < rounds; i++) {
     for (const entry of i % 2 ? [...cases].reverse() : cases) {
-      const sample = measure(entry.command, entry.layout, entry.rows, entry.tied, entry.checkpointed);
-      if (recompute && device === "cpu") {
-        referenceLoss ??= sample.loss;
-        if (sample.loss !== referenceLoss) throw new Error("Final CPU loss changed across policies");
+      const sample = measure(entry.command, entry);
+      if ((recompute || attention) && device === "cpu") {
+        // Different attention backends can round differently. Both
+        // Goo hosts should reproduce each policy's own CPU result.
+        const reference = finalLoss.get(entry.mode);
+        if (reference !== undefined && sample.loss !== reference) throw new Error("Final CPU loss changed");
+        finalLoss.set(entry.mode, sample.loss);
       }
       const full = sample.parameters + (entry.tied ? vocab * width : 0);
       if (!parameters) parameters = full;

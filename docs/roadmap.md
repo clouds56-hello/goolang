@@ -332,9 +332,16 @@ short final batches. A missing or extra field stops that update.
 
 ### 35. Reduce attention memory for longer contexts
 
-Measure memory and speed at multiple sequence lengths. Preserve the
-causal boundary and compare logits, gradients and optimizer updates
-against an independent implementation before recommending a path.
+[Causal scaled dot product attention](../workloads/byte_lm/README.md#choose-causal-attention)
+cut storage retained for backward from 118.6 to 54.6 MiB at a context
+length of 2,048 tokens in the CPU comparison. Both paths remain
+available because the speed difference varies with workload.
+
+### 36. Forward a Python call
+
+Reuse a project's existing positional arguments and keyword settings
+in a Goo component. Verify calls to Python, including one-shot input,
+duplicate keys and failed conversions.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

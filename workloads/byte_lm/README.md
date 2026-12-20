@@ -104,6 +104,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_FF_WIDTH` | Twice `GOO_WIDTH` | Feed-forward projection size, from 1 to 131,072 |
 | `GOO_CONTEXT` | `16` | Maximum number of input tokens per row, from 1 to 8,192 |
 | `GOO_BATCH_SIZE` | `16` | Rows in a full training batch, from 1 to 4,096 |
+| `GOO_ATTENTION` | `masked` | Use [`sdpa`](#choose-causal-attention) to pass a causal flag directly to scaled dot product attention |
 | `GOO_ACTIVATION_CHECKPOINTING` | `0` | [Recompute transformer layers](#recompute-transformer-layers-during-backward) to save memory when set to `1` |
 | `GOO_MICRO_BATCH_SIZE` | `GOO_BATCH_SIZE` | Rows per forward pass for an update, probe or validation, from 1 to the full batch size |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
@@ -161,7 +162,7 @@ held-out byte predictions was 3.5160 at step 16 and 3.3365 at step 32.
 To reproduce these values, use both documents from commit `f97736c`.
 Use a representative corpus and tokenizer for your own measurements.
 
-The [model](src/model.goo) applies the same causal mask in every
+The [model](src/model.goo) uses [causal attention](#choose-causal-attention) in every
 layer. Each layer owns separate weights. The attention heads divide
 the hidden width equally. A width of 64 works with eight heads and
 fails with six. The limits in the table apply to individual settings.
@@ -299,7 +300,7 @@ label. Each source with `N` IDs provides `N - GOO_CONTEXT` starts.
 A full update processes `GOO_BATCH_SIZE * GOO_CONTEXT` input tokens.
 The last update of a streamed file can be shorter. Timing uses the
 actual number of tokens. Increasing the context adds learned positions
-and makes the dense attention mask grow quadratically. More rows also
+and makes the default attention mask grow quadratically. More rows also
 increase the memory needed for activations and logits.
 
 This example takes eight rows of 64 tokens per update and keeps a
@@ -347,6 +348,99 @@ See [RFC 0181](../../rfcs/0181-training-windows.md).
 ```sh
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_windows -- --ignored --nocapture
 ```
+
+## Choose causal attention
+
+Try `GOO_ATTENTION=sdpa` for longer contexts. It passes a causal
+flag to PyTorch's scaled dot product attention operation. Each query
+can see only its own position and earlier tokens. The default
+`masked` path passes an explicit upper-triangular mask to each
+transformer layer. Both policies use the same initial weights,
+learned positions, head count and feed-forward layers.
+
+```sh
+mkdir -p target/causal
+GOO_ATTENTION=sdpa GOO_STEPS=3 GOO_CONTEXT=64 GOO_BATCH_SIZE=2 \
+  GOO_SAVE_STATE=target/causal/base.pt goo run workloads/byte_lm -t python
+goo run workloads/byte_lm -t native -- export_model target/causal/base.pt target/causal/model.pt
+goo run workloads/byte_lm -t python -- generate target/causal/model.pt Goo
+```
+
+A Python caller with a compiled training module can select the path
+on a new or loaded model.
+
+```python
+import torch
+import byte_lm as lm
+
+model = lm.create_transformer(options={"context": 256, "layers": 2})
+lm.set_attention(model, "sdpa")
+ids = torch.arange(256).unsqueeze(0)
+assert lm.logits(model, ids).shape == (1, 256, 256)
+```
+
+Call `lm.set_attention(model, "masked")` to switch back. Set the
+policy before the forward pass and leave it unchanged until backward
+finishes. The [implementation](src/attention.goo) uses Goo's post-norm
+layers with zero dropout. It calls each feed-forward projection,
+including [low-rank adapters](#fine-tune-a-frozen-model). It bypasses
+the whole encoder layer and attention module calls. Use the default
+path when a project relies on custom versions or hooks on those calls.
+
+- For an [exact restart](#resume-training), repeat the same attention
+  setting. Changing backends can change floating-point rounding.
+- Loading, scoring, generation and fine-tuning use the saved policy.
+  The pretraining variable has no effect on those commands.
+  [Standalone exports](#export-a-standalone-model) and merged adapters
+  retain the policy. Use an updated reader for SDPA files. Older
+  files and raw weights use `masked`.
+- The alternative path avoids a Goo-created square mask. PyTorch
+  chooses the attention backend, which can still use quadratic
+  storage. Dense attention still requires quadratic work.
+
+### Measure attention memory and time
+
+Run these checks in a fresh shell with a release compiler and PyTorch.
+
+```sh
+export GOO_DEVICE=cpu GOO_PRECISION=fp32 GOO_LOSS_LAYOUT=flat GOO_ROUNDS=3
+export GOO_WIDTH=64 GOO_LAYERS=4 GOO_BATCH_SIZE=2 GOO_VOCAB_SIZE=256 GOO_STEPS=4
+for length in 128 512 2048; do
+  GOO_CONTEXT=$length bun scripts/benchmark_loss.ts --attention
+done
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_causal_attention -- --ignored --nocapture
+```
+
+The [benchmark](../../scripts/benchmark_loss.ts) alternated both
+policies on both hosts with the same seed. It used one PyTorch thread
+on a shared Ryzen 9 5900X running Linux, CPython 3.14 and PyTorch
+2.15.0. Each fresh process ran three warmup and four timed AdamW
+updates. The table shows median throughput over three runs and
+maximum resident memory for the whole process, including warmup.
+
+| Tokens per row | Host | Masked tokens/s | SDPA tokens/s | Masked MiB RSS | SDPA MiB RSS |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 128 | Bytecode | 19,478 | 18,552 | 693.4 | 692.4 |
+| 128 | Native | 18,124 | 20,103 | 694.7 | 692.9 |
+| 512 | Bytecode | 12,433 | 12,168 | 709.9 | 704.0 |
+| 512 | Native | 11,491 | 12,545 | 708.0 | 705.2 |
+| 2,048 | Bytecode | 3,683 | 6,888 | 774.4 | 717.8 |
+| 2,048 | Native | 3,938 | 7,009 | 783.1 | 749.8 |
+
+At 2,048 tokens per row, masked runs ranged from 3,267 to 4,065
+tokens/s across hosts. SDPA ranged from 6,715 to 7,505. The shorter
+runs had overlapping ranges. Final loss for the longest case was
+5.618579 with the mask and 5.618578 with SDPA. These random inputs
+measure training cost. Use a [held-out corpus](#evaluate-held-out-text)
+to assess predictions.
+
+The [autograd test](../../tests/causal_attention.py) counted unique
+storage saved for backward, excluding inputs and parameters. At
+2,048 tokens per row both hosts went from 118.6 to 54.6 MiB. The
+64 MiB difference equals four FP32 masks of 2,048 by 2,048 entries.
+The test also checked suffix isolation, masked reference gradients
+and exact optimizer state against a separate implementation of the
+same attention operation. See [RFC 0212](../../rfcs/0212-causal-attention.md).
 
 ## Train on independent examples
 
@@ -1007,8 +1101,9 @@ only to that model in training mode with gradients enabled. Inference
 loads start with it off. Keep the model, input tensors and training
 mode unchanged until backward finishes. Layer hooks can run twice.
 
-The [implementation](src/recompute.goo) passes each layer directly to
-PyTorch's non-reentrant checkpoint function. It leaves the embedding,
+The [implementation](src/recompute.goo) passes each layer or its
+SDPA callback to PyTorch's non-reentrant checkpoint function.
+It leaves the embedding,
 normalization after the last layer, output projection and optimizer
 outside that function. Weights, parameter gradients, optimizer state
 and the full vocabulary logits still need room. See
@@ -1250,7 +1345,8 @@ Goo requests `weights_only=True` for the full training dictionary.
 
 Keep the model variant, [dimensions](#choose-transformer-dimensions),
 context length, batch size, [microbatch size](#accumulate-gradients-in-smaller-passes),
-vocabulary, loss layout, optimizer, gradient norm limit, precision, device,
+vocabulary, [attention mode](#choose-causal-attention), loss layout,
+optimizer, gradient norm limit, precision, device,
 activation checkpointing, CUDA graph setting, seed, sampler, shuffle group size and data unchanged.
 Changing just the number of attention heads can change predictions
 even when all weight shapes still match. The restart check compares
@@ -1391,7 +1487,7 @@ assert loss.isfinite()
   while it is mapped. A kernel model also requires `train_ops`.
 - `save_model(model, path, vocab=b"")` accepts Goo's standard and
   kernel architectures with FP32 parameters. It takes a compact CPU
-  copy and preserves shared embeddings. Plan for that extra memory
+  copy and preserves shared embeddings and attention mode. Plan for that extra memory
   during export. The file omits optimizer state, file paths, random
   generators, training policies, custom hooks and gradients. Changes
   to the architecture made by a Python client cannot be described by

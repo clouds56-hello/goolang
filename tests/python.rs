@@ -3901,6 +3901,12 @@ fn byte_lm_recomputation() {
 
 #[test]
 #[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_causal_attention() {
+  run_data_pipeline("causal_attention");
+}
+
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
 fn byte_lm_standalone_model() {
   run_data_pipeline("standalone_model");
 }
@@ -3948,6 +3954,7 @@ fn default_dimensions(cmd: &mut Command) -> &mut Command {
     .env_remove("GOO_MAX_GRAD_NORM")
     .env_remove("GOO_BEST_STATE")
     .env_remove("GOO_ACTIVATION_CHECKPOINTING")
+    .env_remove("GOO_ATTENTION")
     .env_remove("GOO_TIE_EMBEDDINGS")
     .env_remove("GOO_WIDTH")
     .env_remove("GOO_HEADS")
@@ -3989,6 +3996,7 @@ fn run_data_pipeline(suite: &str) {
         | "best_validation"
         | "collation"
         | "recompute"
+        | "causal_attention"
         | "standalone_model"
         | "fine_tune"
         | "record_score"

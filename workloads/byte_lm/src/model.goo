@@ -8,6 +8,7 @@ use clipping::{start, clip_optimizer};
 use dimensions::Dimensions;
 use embedding::place;
 use recompute::{policy, apply_layer};
+use attention::enabled as uses_sdpa;
 
 const VOCAB: i32 = 256;
 const MAX_VOCAB: i32 = 262144;
@@ -100,7 +101,11 @@ fn hidden_states(model: PyObject, inputs: PyObject) -> PyObject {
   let positions = torch::arange(length, device: inputs.device);
   let hidden = model["tokens"](inputs) + model["positions"](positions);
   // Hide keys strictly to the right of each query position.
-  let mask = torch::ones(length, length, dtype: torch::bool, device: inputs.device).triu(1);
+  let mask = if uses_sdpa(model) {
+    Option::None
+  } else {
+    Option::Some(torch::ones(length, length, dtype: torch::bool, device: inputs.device).triu(1))
+  };
   let recompute = policy(model);
   let mut state = hidden;
   if bool(operator::contains(model, "layer")) {

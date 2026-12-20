@@ -332,6 +332,7 @@ assert norm.isfinite() and not norm.requires_grad and norm > 0.02
 assert torch.cat([p.grad.flatten() for p in model.parameters()]).norm() <= 0.020001
 byte_lm.set_max_grad_norm(model, 0.0)
 assert byte_lm.last_grad_norm(model) is None
+byte_lm.set_attention(model, "sdpa")
 byte_lm.set_activation_checkpointing(model, enabled=True)
 examples = [([7, 1, 0, 5], 2), ([1, 7], 1), ([3, 4, 2], 2)]
 loader = torch.utils.data.DataLoader(examples, batch_size=2, num_workers=0,
@@ -345,6 +346,11 @@ for i, (inputs, targets) in enumerate(loader):
   assert byte_lm.train_adamw(model, optimizer, inputs, targets).isfinite()
 assert all(s["step"].item() == 3 for s in optimizer.state.values())
 byte_lm.set_activation_checkpointing(model, False)
+byte_lm.save_model(model, "causal.pt")
+causal = byte_lm.load_model("causal.pt")
+assert causal.goo_attention == "sdpa"
+assert torch.equal(byte_lm.logits(causal, rows[:, :-1]), byte_lm.logits(model, rows[:, :-1]))
+byte_lm.set_attention(model, "masked")
 assert byte_lm.make_collator(model)([[0, 1]])[1].item() == 1
 with open("valid.txt", "w", encoding="utf-8") as output:
   output.write("hello from Goo")

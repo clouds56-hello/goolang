@@ -2,6 +2,7 @@ use std::env::{args, var};
 use completion::complete;
 use standalone::export_model;
 use adapter_files::merge_adapter;
+use attention::set_attention;
 use fine_tune::tune;
 use record_score::score_records;
 use python::importlib;
@@ -119,6 +120,7 @@ fn train(
   device: str, replay: bool, seed: int, method: str, rates: Schedule, limit: float, recompute: bool,
 ) {
   let variant = choice("GOO_MODEL", ["default", "kernel"]);
+  let attention = choice("GOO_ATTENTION", ["masked", "sdpa"]);
   let layout = choice("GOO_LOSS_LAYOUT", ["sequence", "flat"]);
   let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
   let timed = choice("GOO_TIMING", ["0", "1"]) == "1";
@@ -162,6 +164,7 @@ fn train(
     build_model(device, dims)
   };
   set_loss_layout(model, layout);
+  assert(set_attention(model, attention).is_ok());
   if recompute { set_activation_checkpointing(model, true); }
   if limit > 0.0 { assert(set_max_grad_norm(model, limit).is_ok()); }
   if rows < batch_size { set_micro_batch_size(model, int(rows)); }

@@ -2,6 +2,7 @@
 // each transformer layer for fewer retained intermediate tensors.
 use python::{PyObject, importlib, torch};
 use python::builtins as py;
+use attention::causal_layer;
 
 pub fn set_activation_checkpointing(model: PyObject, enabled: bool) {
   if enabled {
@@ -25,12 +26,18 @@ fn policy(model: PyObject) -> Option<PyObject> {
 }
 
 fn apply_layer(
-  layer: PyObject, state: PyObject, mask: PyObject, policy: Option<PyObject>,
+  layer: PyObject, state: PyObject, mask: Option<PyObject>, policy: Option<PyObject>,
 ) -> PyObject {
-  // Pass the layer object itself. A later backward pass must call
-  // that same layer even after the forward loop has finished.
-  if let Option::Some(checkpoint) = policy {
-    return checkpoint(layer, state, src_mask: mask, use_reentrant: false);
+  // A delayed backward pass must call the same layer after the loop ends.
+  if let Option::Some(blocked) = mask {
+    if let Option::Some(checkpoint) = policy {
+      return checkpoint(layer, state, src_mask: blocked, use_reentrant: false);
+    }
+    return layer(state, src_mask: blocked);
   }
-  layer(state, src_mask: mask)
+  if let Option::Some(checkpoint) = policy {
+    let apply = PyObject::callback((x: PyObject) => causal_layer(layer, x));
+    return checkpoint(apply, state, use_reentrant: false);
+  }
+  causal_layer(layer, state)
 }

@@ -8,6 +8,7 @@ use inputs::Dataset;
 use batches::{BATCH_SIZE, Batches, token_batch};
 use cursor::{number, require, save_cursor, valid_ids};
 use model::loss_layout;
+use attention::record as record_attention;
 use accumulation::micro_batch_size;
 use dimensions::Dimensions;
 use clipping::max_grad_norm;
@@ -83,6 +84,7 @@ fn prepare(
   };
   if vocabulary.len() > 0 { settings["bpe_vocab"] = vocabulary; }
   dims.record(settings);
+  record_attention(model, settings);
   rates.record(settings, method);
   if batch_size != BATCH_SIZE { settings["batch_size"] = batch_size; }
   let limit = max_grad_norm(model);

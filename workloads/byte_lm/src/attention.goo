@@ -1,0 +1,44 @@
+// Both policies share the same post-norm, zero-dropout transformer.
+use python::{PyObject, operator};
+use python::builtins as py;
+use python::torch::nn::functional;
+use cursor::require;
+
+#[python(raises)]
+pub fn set_attention(model: PyObject, mode: str) -> Result<(), str> {
+  if mode != "masked" && mode != "sdpa" {
+    return Result::Err("attention must be masked or sdpa");
+  }
+  model.goo_attention = mode;
+  Result::Ok(())
+}
+
+fn enabled(model: PyObject) -> bool {
+  str(py::getattr(model, "goo_attention", "masked")) == "sdpa"
+}
+
+fn record(model: PyObject, data: PyObject) {
+  if enabled(model) { data["attention"] = "sdpa"; }
+}
+
+fn restore(model: PyObject, data: PyObject) {
+  if bool(operator::contains(data, "attention")) {
+    let value = data["attention"];
+    require(bool(operator::is_(py::type(value), py::str)) && str(value) == "sdpa", "attention");
+    model.goo_attention = "sdpa";
+  }
+}
+
+fn causal_layer(layer: PyObject, state: PyObject) -> PyObject {
+  let attn = layer.self_attn;
+  let packed = functional::linear(state, attn.in_proj_weight, attn.in_proj_bias);
+  // [batch, time, 3 * width] -> three [batch, heads, time, head_dim] views.
+  let heads = packed.unflatten(-1, [3n, int(attn.num_heads), int(attn.head_dim)]);
+  let (query, key, value) = heads.permute(2, 0, 3, 1, 4).unbind(0);
+  let values = functional::scaled_dot_product_attention(query, key, value, is_causal: true);
+  let output = attn.out_proj(values.transpose(1, 2).flatten(2));
+  let hidden = layer.norm1(state + output);
+  // Call each projection so a low-rank adapter participates in training.
+  let update = layer.linear2(layer.activation(layer.linear1(hidden)));
+  layer.norm2(hidden + update)
+}
