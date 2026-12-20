@@ -342,6 +342,9 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       ItemKind::Alias(params, _) => {
         type_arity.insert(name.clone(), params.names.len());
       }
+      ItemKind::PythonView(_) => {
+        type_arity.insert(name.clone(), 0);
+      }
       ItemKind::Enum(params, _) => {
         type_arity.insert(name.clone(), params.names.len());
         types.insert(
@@ -609,7 +612,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           signatures.push(signature);
         }
         ItemKind::Macro(..) => return Err(item.name.span.error("unexpanded macro definition")),
-        ItemKind::Alias(..) | ItemKind::Enum(..) => (),
+        ItemKind::Alias(..) | ItemKind::Enum(..) | ItemKind::PythonView(_) => (),
       }
     }
     signatures.sort_by(|a, b| a.params.cmp(&b.params));
@@ -665,7 +668,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       env.functions.extend(signatures);
     }
   }
-  env.python = pyi::Interfaces::resolve(&env, &module.python_stubs)?;
+  env.python = pyi::Interfaces::resolve(&env, module)?;
   env.collect_protocols()?;
   env.constants = constants::evaluate(constants, &env)?;
   Ok(env)

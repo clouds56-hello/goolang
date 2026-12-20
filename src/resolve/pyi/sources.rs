@@ -4,7 +4,7 @@
 mod hierarchy;
 
 use super::{
-  Alternative, Callable, Input, Parameter, Passing, Span, Ty, TypeSize,
+  Alternative, Callable, Input, Parameter, Passing, Span, Ty, TypeName, TypeSize,
   reader::{self, Definition, Function, Member, Module},
 };
 use hierarchy::{ClassId, Order};
@@ -19,14 +19,17 @@ use std::{
 pub(super) struct Sources(Mutex<Index>);
 
 type Signature = Option<Arc<Callable>>;
+// A declaration containing typing.Self can give two different results
+// for the same Python path. Keep the static receiver in the cache key.
+type Receiver = (String, Option<TypeName>);
 
 #[derive(Default, Debug)]
 struct Index {
   roots: Vec<PathBuf>,
   modules: BTreeMap<String, Option<Arc<Module>>>,
   orders: BTreeMap<ClassId, Option<Order>>,
-  attributes: BTreeMap<(String, String), Option<Ty>>,
-  calls: BTreeMap<(String, Option<String>), Signature>,
+  attributes: BTreeMap<(Receiver, String), Option<Ty>>,
+  calls: BTreeMap<(Receiver, Option<String>), Signature>,
 }
 
 impl Sources {
@@ -44,30 +47,30 @@ impl Sources {
       .is_ok_and(|mut index| index.accepts(actual, expected))
   }
 
-  pub fn attribute(&self, path: &str, name: &str) -> Option<Ty> {
+  pub fn attribute(&self, path: &str, name: &str, view: Option<&TypeName>) -> Option<Ty> {
     let mut index = self.0.lock().ok()?;
     if index.roots.is_empty() {
       return None;
     }
-    let key = (path.to_owned(), name.to_owned());
+    let key = ((path.to_owned(), view.cloned()), name.to_owned());
     if let Some(ty) = index.attributes.get(&key) {
       return ty.clone();
     }
-    let ty = index.attribute(path, name);
+    let ty = index.attribute(path, name, view);
     index.attributes.insert(key, ty.clone());
     ty
   }
 
-  pub fn lookup(&self, path: &str, method: Option<&str>) -> Signature {
+  pub fn lookup(&self, path: &str, method: Option<&str>, view: Option<&TypeName>) -> Signature {
     let mut index = self.0.lock().ok()?;
     if index.roots.is_empty() {
       return None;
     }
-    let key = (path.to_owned(), method.map(str::to_owned));
+    let key = ((path.to_owned(), view.cloned()), method.map(str::to_owned));
     if let Some(sig) = index.calls.get(&key) {
       return sig.clone();
     }
-    let sig = index.signature(path, method).map(Arc::new);
+    let sig = index.signature(path, method, view).map(Arc::new);
     index.calls.insert(key, sig.clone());
     sig
   }
@@ -145,7 +148,7 @@ impl Index {
     false
   }
 
-  fn attribute(&mut self, path: &str, member: &str) -> Option<Ty> {
+  fn attribute(&mut self, path: &str, member: &str, view: Option<&TypeName>) -> Option<Ty> {
     let (module, name) = self.definition(path)?;
     let receiver = ClassId::new(&module, &name);
     let (owner, class) = self.member_owner(&receiver, member)?;
@@ -156,6 +159,7 @@ impl Index {
       index: self,
       module: &owner,
       imported: path,
+      view,
       receiver: Some(&receiver),
     };
     annotations
@@ -163,7 +167,12 @@ impl Index {
       .filter(Ty::live_python_attribute)
   }
 
-  fn signature(&mut self, path: &str, method: Option<&str>) -> Option<Callable> {
+  fn signature(
+    &mut self,
+    path: &str,
+    method: Option<&str>,
+    view: Option<&TypeName>,
+  ) -> Option<Callable> {
     let (module, name) = self.definition(path)?;
     let receiver = match module.definitions.get(&name)? {
       Definition::Class { .. } => Some(ClassId::new(&module, &name)),
@@ -178,6 +187,7 @@ impl Index {
       index: self,
       module: declaration.as_ref().map_or(&module, |(parent, _)| parent),
       imported: path,
+      view,
       receiver: receiver.as_ref(),
     };
     let functions = if receiver.is_some() {
@@ -263,6 +273,7 @@ struct Annotations<'a> {
   index: &'a mut Index,
   module: &'a Module,
   imported: &'a str,
+  view: Option<&'a TypeName>,
   receiver: Option<&'a ClassId>,
 }
 
@@ -408,7 +419,13 @@ impl Annotations<'_> {
           "bytearray" => Ty::ByteArray,
           "typing.Self" | "typing_extensions.Self" | "Self" => {
             self.receiver?;
-            Ty::PythonClass(self.imported.into())
+            match self.view {
+              Some(name) => Ty::PythonView {
+                name: name.clone(),
+                class: self.imported.into(),
+              },
+              None => Ty::PythonClass(self.imported.into()),
+            }
           }
           _ if name.starts_with("typing.") || name.starts_with("typing_extensions.") => {
             return None;

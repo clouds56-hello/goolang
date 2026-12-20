@@ -82,7 +82,7 @@ pub(super) fn union_input(
   let mut body = String::new();
   let mut classes = String::new();
   for (tag, ty) in members.iter().enumerate() {
-    if let Ty::PythonClass(path) = ty {
+    if let Some(path) = ty.python_class() {
       writeln!(
         classes,
         "  if (py_is_instance(arg, {})) {{
@@ -320,7 +320,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     }
     let children = ty.parts().map(|t| self.converter(t)).collect::<Vec<_>>();
     let body = match ty {
-      Ty::PyObject | Ty::PythonClass(_) => "return checked(Py_NewRef(py_get(value)));".into(),
+      ty if ty.is_python() => "return checked(Py_NewRef(py_get(value)));".into(),
       Ty::NoneType | Ty::Unit => "return checked(Py_NewRef(Py_None));".into(),
       Ty::I32 => "return checked(PyLong_FromLong((int32_t)value));".into(),
       Ty::Bool => "return checked(PyBool_FromLong(value));".into(),
@@ -439,7 +439,9 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     let sequence;
     let (class, convert) = match ty {
       Ty::PyObject => return format!("py_hold(Py_NewRef({value}))"),
-      Ty::PythonClass(path) => return instance(value, path, message),
+      Ty::PythonClass(path) | Ty::PythonView { class: path, .. } => {
+        return instance(value, path, message);
+      }
       Ty::Union(members) => {
         let function = self.result_union(ty, members);
         return format!("{function}({value}, {})", escape(message.as_bytes()));
@@ -575,8 +577,8 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
       PythonOp::Identical(base, value) => {
         // Distinct Goo handles may keep the same Python object alive.
         let reg = value.reg;
-        let right = match value.ty {
-          Ty::PyObject | Ty::PythonClass(_) => format!("py_get(r[{reg}])"),
+        let right = match &value.ty {
+          ty if ty.is_python() => format!("py_get(r[{reg}])"),
           Ty::Bool => format!("(r[{reg}] ? Py_True : Py_False)"),
           Ty::NoneType => "Py_None".to_owned(),
           _ => unreachable!("invalid identity operand"),

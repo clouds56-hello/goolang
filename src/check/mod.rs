@@ -283,17 +283,14 @@ impl<'p, 'a> Builder<'p, 'a> {
     if value.ty == *target || value.ty == Ty::Never {
       return Ok(value);
     }
-    match (&value.ty, target) {
-      (Ty::PythonClass(_), Ty::PyObject) => {
-        return Ok(Value {
-          ty: Ty::PyObject,
-          ..value
-        });
-      }
-      (Ty::PyObject, Ty::PythonClass(_)) => {
-        return Ok(self.check_python_result(value.reg, target, format!("expected {target}")));
-      }
-      _ => {}
+    if value.ty.widens_python_to(target) {
+      return Ok(Value {
+        ty: target.clone(),
+        ..value
+      });
+    }
+    if value.ty == Ty::PyObject && target.python_class().is_some() {
+      return Ok(self.check_python_result(value.reg, target, format!("expected {target}")));
     }
     if let Ty::Union(members) = target
       && crate::types::fits_union(&value.ty, members)

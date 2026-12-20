@@ -29,7 +29,7 @@ fn expected(ty: &Ty) -> Option<&'static str> {
 }
 
 fn checked(ty: &Ty) -> bool {
-  matches!(ty, Ty::PythonClass(_))
+  ty.python_class().is_some()
     || expected(ty).is_some()
     || matches!(ty, Ty::Union(_) if ty.checked_python_value())
 }
@@ -52,7 +52,7 @@ pub(super) fn require(f: &mut Builder, ty: &Ty, slot: u32, message: &str) {
 }
 
 pub(super) fn test(f: &mut Builder, ty: &Ty, slot: u32) {
-  if let Ty::PythonClass(path) = ty {
+  if let Some(path) = ty.python_class() {
     let class = format!("$python.{path}");
     // Test the actual metaclass, even when a non-class object
     // exposes a custom __class__ attribute.

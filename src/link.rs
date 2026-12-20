@@ -92,7 +92,7 @@ fn reachable(program: &mut Program) -> (Vec<bool>, Vec<usize>) {
 // binding as a direct import. Keep classes used only by dead code out.
 fn class_imports(function: &mut Function, imports: &mut BTreeSet<String>) {
   fn include(ty: &Ty, imports: &mut BTreeSet<String>) {
-    if let Ty::PythonClass(path) = ty {
+    if let Some(path) = ty.python_class() {
       imports.insert(path.to_string());
     }
     for part in ty.parts() {

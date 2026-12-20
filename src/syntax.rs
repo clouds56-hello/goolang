@@ -78,6 +78,13 @@ pub struct Import {
   pub local: Ident,
 }
 
+/// A named set of live members on an existing Python class.
+#[derive(Clone, Debug)]
+pub struct PythonView {
+  pub base: Type,
+  pub(crate) members: Vec<PythonStub>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct PythonStub {
   pub name: Ident,
@@ -220,6 +227,7 @@ pub enum ItemKind {
     body: Block,
   },
   Alias(TypeParameters, Type),
+  PythonView(PythonView),
   Struct(TypeParameters, Vec<(Ident, Type)>),
   Enum(TypeParameters, Vec<(Ident, Vec<Type>)>),
   Const(Type, Expr),

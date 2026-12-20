@@ -105,9 +105,15 @@ when the caller passes a variable named `value`. Diagnostics follow the
 invocation locations back to the caller. The expansion numbers stay out
 of serialized artifacts.
 
-For a [Python call](python.md#read-python-type-information) the
-[signature resolver](../src/resolve/pyi.rs) consults the declaring
-file's `#[pyi]` signatures first. The
+For a [Python call or attribute read](python.md#read-python-type-information),
+the [signature resolver](../src/resolve/pyi.rs) looks for a member
+on the receiver's [named view](python.md#give-a-python-object-a-named-view),
+then a `#[pyi]` signature in the file where the operation occurs.
+A view records its nominal Goo name and the Python class path.
+The name distinguishes overloads and cached `Self` results. Both
+hosts use the class path for runtime instance checks.
+
+The
 [Python reader](../src/resolve/pyi/reader.rs) uses RustPython's
 parser to collect module bindings and annotations. It reads only
 requested modules and limits source size, token counts and nesting.

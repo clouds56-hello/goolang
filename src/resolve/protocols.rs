@@ -131,10 +131,8 @@ impl<'a> Environment<'a> {
     for sig in &self.functions {
       if let Some(role) = sig.protocol
         && role.value == "iter"
-        && !matches!(
-          sig.result,
-          Ty::Dict(..) | Ty::Set(..) | Ty::PyObject | Ty::PythonClass(_)
-        )
+        && !sig.result.is_python()
+        && !matches!(sig.result, Ty::Dict(..) | Ty::Set(..))
         && sig.result.sequence_element().is_none()
         && !self.is_cursor(&sig.result)
       {

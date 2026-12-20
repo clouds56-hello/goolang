@@ -163,7 +163,7 @@ fn compatible(actual: &Ty, expected: &Ty, accepts: &impl Fn(&str, &str) -> bool)
       .map(|ty| compatible(actual, ty, accepts))
       .max()
       .unwrap(),
-    (Ty::PythonClass(a), Ty::PythonClass(b)) if accepts(a, b) => Full,
+    (ty, Ty::PythonClass(b)) if ty.python_class().is_some_and(|a| a == b || accepts(a, b)) => Full,
     (Ty::List(a), Ty::List(b)) => compatible(a, b, accepts),
     (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
       compatible(ak, bk, accepts).min(compatible(av, bv, accepts))

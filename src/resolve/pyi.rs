@@ -6,14 +6,14 @@ mod reader;
 mod sources;
 
 use super::*;
+use crate::types::TypeName;
 pub(crate) use overloads::Selection;
 use std::{path::PathBuf, sync::Arc};
 
 pub(crate) fn argument(ty: &Ty, span: Span) -> Result<()> {
   match ty {
-    Ty::Never | Ty::PyObject | Ty::PythonClass(_) | Ty::ByteArray | Ty::MemoryView | Ty::Range => {
-      Ok(())
-    }
+    ty if ty.is_python() => Ok(()),
+    Ty::Never | Ty::ByteArray | Ty::MemoryView | Ty::Range => Ok(()),
     ty if ty.scalar().is_some() => Ok(()),
     Ty::Union(_) if checked_value(ty) => Ok(()),
     Ty::List(_) | Ty::Dict(..) | Ty::Set(..) | Ty::Tuple(_) => {
@@ -83,8 +83,13 @@ enum Member {
 #[derive(Debug)]
 struct Class {
   constructor: Declaration,
+  members: Members,
+}
+
+#[derive(Debug, Default)]
+struct Members {
   invoke: Option<Declaration>,
-  members: BTreeMap<String, crate::Spanned<Member>>,
+  named: BTreeMap<String, crate::Spanned<Member>>,
 }
 
 #[derive(Debug, Default)]
@@ -95,12 +100,13 @@ struct File {
 
 #[derive(Debug, Default)]
 pub(crate) struct Interfaces {
+  views: BTreeMap<TypeName, Members>,
   files: BTreeMap<usize, File>,
   sources: Vec<sources::Sources>,
 }
 
 impl Interfaces {
-  pub(super) fn resolve(env: &Environment<'_>, stubs: &[PythonStub]) -> Result<Self> {
+  pub(super) fn resolve(env: &Environment<'_>, module: &Module) -> Result<Self> {
     let mut result = Self {
       sources: env
         .scopes
@@ -110,7 +116,18 @@ impl Interfaces {
         .collect(),
       ..Self::default()
     };
-    for stub in stubs {
+    for item in &module.items {
+      if let ItemKind::PythonView(view) = &item.kind {
+        let mut members = Members::default();
+        for stub in &view.members {
+          members.define(env, stub)?;
+        }
+        result
+          .views
+          .insert(env.scopes.type_name(&item.name), members);
+      }
+    }
+    for stub in &module.python_stubs {
       result
         .files
         .entry(stub.name.span.file)
@@ -146,7 +163,7 @@ impl Interfaces {
     }
     let inferred = self
       .sources(scopes, name.span)
-      .and_then(|s| s.lookup(&path, None));
+      .and_then(|s| s.lookup(&path, None, None));
     // A #[pyi] impl always promises the constructor's class even
     // without a `new` declaration.
     match (declared, inferred) {
@@ -156,80 +173,74 @@ impl Interfaces {
     }
   }
 
-  pub fn attribute(&self, scopes: &Scopes, ty: &Ty, member: &Ident) -> Option<Ty> {
-    let Ty::PythonClass(path) = ty else {
-      return None;
-    };
-    if let Some(declared) = self
-      .files
-      .get(&member.span.file)
-      .and_then(|f| f.classes.get(path.as_str()))
-      .and_then(|class| class.members.get(&member.value))
-    {
-      return match &declared.value {
-        Member::Attribute(ty) => Some(ty.clone()),
-        Member::Method(_) => None,
-      };
-    }
+  // A view travels with the receiver. Declarations on its Python
+  // class belong only to the file containing the read or call.
+  fn members(&self, ty: &Ty, span: Span) -> impl Iterator<Item = &Members> {
+    let view = ty.python_view().and_then(|name| self.views.get(name));
+    let local = ty.python_class().and_then(|path| {
+      self
+        .files
+        .get(&span.file)?
+        .classes
+        .get(path.as_str())
+        .map(|class| &class.members)
+    });
+    view.into_iter().chain(local)
+  }
+
+  fn declared(&self, ty: &Ty, member: &Ident) -> Option<&Member> {
     self
-      .sources(scopes, member.span)?
-      .attribute(path, &member.value)
+      .members(ty, member.span)
+      .find_map(|members| members.named.get(&member.value))
+      .map(|decl| &decl.value)
+  }
+
+  pub fn attribute(&self, scopes: &Scopes, ty: &Ty, member: &Ident) -> Option<Ty> {
+    let path = ty.python_class()?;
+    match self.declared(ty, member) {
+      Some(Member::Attribute(ty)) => Some(ty.clone()),
+      Some(Member::Method(_)) => None,
+      None => self
+        .sources(scopes, member.span)?
+        .attribute(path, &member.value, ty.python_view()),
+    }
   }
 
   pub fn method(&self, scopes: &Scopes, ty: &Ty, member: &Ident) -> Option<Arc<Callable>> {
-    self.member(scopes, ty, member.span, Some(&member.value))
+    let path = ty.python_class()?;
+    match self.declared(ty, member) {
+      Some(Member::Method(signature)) => Some(signature.clone()),
+      Some(Member::Attribute(_)) => None,
+      None => {
+        self
+          .sources(scopes, member.span)?
+          .lookup(path, Some(&member.value), ty.python_view())
+      }
+    }
   }
 
   pub fn invoke(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Option<Arc<Callable>> {
-    self.member(scopes, ty, span, None)
-  }
-
-  fn member(
-    &self,
-    scopes: &Scopes,
-    ty: &Ty,
-    span: Span,
-    method: Option<&str>,
-  ) -> Option<Arc<Callable>> {
-    let Ty::PythonClass(path) = ty else {
-      return None;
-    };
-    if let Some(class) = self
-      .files
-      .get(&span.file)
-      .and_then(|f| f.classes.get(path.as_str()))
-    {
-      match method {
-        Some(name) => {
-          if let Some(declared) = class.members.get(name) {
-            return match &declared.value {
-              Member::Method(signature) => Some(signature.clone()),
-              Member::Attribute(_) => None,
-            };
-          }
-        }
-        None => {
-          if let Some(invoke) = &class.invoke {
-            return Some(invoke.value.clone());
-          }
-        }
-      }
+    let path = ty.python_class()?;
+    if let Some(invoke) = self.members(ty, span).find_map(|m| m.invoke.as_ref()) {
+      return Some(invoke.value.clone());
     }
     self
       .sources(scopes, span)?
-      .lookup(path, Some(method.unwrap_or("__call__")))
+      .lookup(path, Some("__call__"), ty.python_view())
   }
+}
+
+fn duplicate_signature(name: &Ident, previous: Span) -> Diagnostic {
+  name
+    .span
+    .error(format!("duplicate Python signature for `{}`", name.value))
+    .previous(previous)
 }
 
 impl File {
   fn define(&mut self, env: &Environment<'_>, stub: &PythonStub) -> Result<()> {
     let name = &stub.name;
     let span = name.span;
-    let duplicate = |previous| {
-      span
-        .error(format!("duplicate Python signature for `{}`", name.value))
-        .previous(previous)
-    };
     let owner = match &stub.target {
       StubTarget::Function(_) => {
         let path = env
@@ -237,11 +248,11 @@ impl File {
           .python_member_path(&name.value, span)
           .ok_or_else(|| span.error("`#[pyi]` requires an imported Python function"))?;
         if let Some(class) = self.classes.get(&path) {
-          return Err(duplicate(class.constructor.span));
+          return Err(duplicate_signature(name, class.constructor.span));
         }
         let signature = Callable::declared(env, stub)?;
         if let Some(prior) = self.functions.insert(path, span.at(Arc::new(signature))) {
-          return Err(duplicate(prior.span));
+          return Err(duplicate_signature(name, prior.span));
         }
         return Ok(());
       }
@@ -264,7 +275,7 @@ impl File {
       );
     };
     if let Some(function) = self.functions.get(path.as_str()) {
-      return Err(duplicate(function.span));
+      return Err(duplicate_signature(name, function.span));
     }
     let class = self
       .classes
@@ -277,29 +288,36 @@ impl File {
           alternatives: Vec::new(),
           source: None,
         })),
-        invoke: None,
-        members: BTreeMap::new(),
+        members: Members::default(),
       });
+    if !matches!(stub.target, StubTarget::Constructor(_)) {
+      return class.members.define(env, stub);
+    }
+    let signature = Callable::declared(env, stub)?;
+    if signature.result != ty {
+      return Err(
+        stub
+          .result
+          .span
+          .error("a Python constructor must return `Self`"),
+      );
+    }
+    if class.constructor.value.params.is_some() {
+      return Err(duplicate_signature(name, class.constructor.span));
+    }
+    class.constructor = span.at(Arc::new(Callable {
+      name: path.to_string(),
+      ..signature
+    }));
+    Ok(())
+  }
+}
+
+impl Members {
+  fn define(&mut self, env: &Environment<'_>, stub: &PythonStub) -> Result<()> {
+    let name = &stub.name;
+    let span = name.span;
     let previous = match stub.target {
-      StubTarget::Constructor(_) => {
-        let signature = Callable::declared(env, stub)?;
-        if signature.result != ty {
-          return Err(
-            stub
-              .result
-              .span
-              .error("a Python constructor must return `Self`"),
-          );
-        }
-        if class.constructor.value.params.is_some() {
-          return Err(duplicate(class.constructor.span));
-        }
-        class.constructor = span.at(Arc::new(Callable {
-          name: path.to_string(),
-          ..signature
-        }));
-        None
-      }
       StubTarget::Method(_) | StubTarget::Attribute(_) => {
         let member = if matches!(stub.target, StubTarget::Method(_)) {
           Member::Method(Arc::new(Callable::declared(env, stub)?))
@@ -316,19 +334,19 @@ impl File {
           }
           Member::Attribute(ty)
         };
-        class
-          .members
+        self
+          .named
           .insert(name.value.clone(), span.at(member))
           .map(|prior| prior.span)
       }
-      StubTarget::Call(_) => class
+      StubTarget::Call(_) => self
         .invoke
         .replace(span.at(Arc::new(Callable::declared(env, stub)?)))
         .map(|prior| prior.span),
-      StubTarget::Function(_) => unreachable!(),
+      StubTarget::Function(_) | StubTarget::Constructor(_) => unreachable!(),
     };
     if let Some(prior) = previous {
-      return Err(duplicate(prior));
+      return Err(duplicate_signature(name, prior));
     }
     Ok(())
   }

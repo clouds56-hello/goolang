@@ -503,9 +503,10 @@ impl Scopes {
             public: item.public,
             origin: file.unit,
             kind: match &item.kind {
-              ItemKind::Struct(..) | ItemKind::Enum(..) | ItemKind::Alias(..) => {
-                DefinitionKind::Type
-              }
+              ItemKind::Struct(..)
+              | ItemKind::Enum(..)
+              | ItemKind::Alias(..)
+              | ItemKind::PythonView(_) => DefinitionKind::Type,
               ItemKind::Function { multi: true, .. } => DefinitionKind::Overloads,
               ItemKind::Macro(def) => DefinitionKind::Macro {
                 declaration: def.declaration,

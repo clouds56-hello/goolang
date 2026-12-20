@@ -1,6 +1,6 @@
 # RFC 0266 · Describe distinct Python objects with named views
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Imported classes](0256-python-class-types.md), [Python signatures](0257-python-call-signatures.md), [Self](0260-python-inherited-methods.md), [Field reads](0265-python-attribute-signatures.md), [Byte predictor](0264-byte-predictor-migration.md)
 
@@ -129,4 +129,16 @@ subclass from Goo are separate decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review. Using
+the base class for instance checks keeps initialization and hooks
+under Python's control. Choosing a view explicitly avoids guessing
+from assignments or evaluating getters during a check.
+
+[Compiler and client tests](../tests/cli/python_views.rs) exercise
+the guide, package exports, aliases, signatures, rejected programs,
+optional fields, callbacks, overload ranking and inherited `Self`.
+The [two-model comparison](../tests/fixtures/torch_views.py)
+verified parameter identity, live replacement, hook order, outputs
+and gradients on bytecode and native extensions with discovery on
+and off. The [usage example](../docs/python.md#give-a-python-object-a-named-view)
+runs on both hosts.

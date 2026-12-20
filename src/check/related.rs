@@ -659,7 +659,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 
   fn indexed(ty: Ty) -> Option<Ty> {
     match ty {
-      Ty::PyObject | Ty::PythonClass(_) => Some(Ty::PyObject),
+      ty if ty.is_python() => Some(Ty::PyObject),
       Ty::Dict(_, elem) => Some(*elem),
       _ => ty.sequence_element().cloned(),
     }

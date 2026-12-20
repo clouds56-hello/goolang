@@ -55,11 +55,19 @@ impl Environment<'_> {
     items: impl Iterator<Item = &'a Item>,
   ) -> Result<()> {
     let mut definitions = BTreeMap::new();
+    // Resolve a view's base in the same dependency order as aliases.
+    // Its member types can refer back to the view and are resolved later.
+    let no_params = TypeParameters::default();
+    let mut views = BTreeMap::new();
     let mut dependencies = order::Dependencies::default();
     for item in items {
       let name = item.name.value.as_str();
       let (params, alias) = match &item.kind {
         ItemKind::Alias(params, ty) => (params, Some(ty)),
+        ItemKind::PythonView(view) => {
+          views.insert(name, self.scopes.type_name(&item.name));
+          (&no_params, Some(&view.base))
+        }
         ItemKind::Struct(params, _) | ItemKind::Enum(params, _) => (params, None),
         _ => continue,
       };
@@ -105,11 +113,9 @@ impl Environment<'_> {
         TypePart::Alias(name) => {
           let (params, alias, positions) = &definitions[name];
           let names = &params.names;
-          let ty = self.resolve_type(
-            alias.unwrap(),
-            |s| positions.get(s).map(|p| p.0),
-            !names.is_empty(),
-          )?;
+          let alias = alias.expect("alias dependencies have a target type");
+          let ty =
+            self.resolve_type(alias, |s| positions.get(s).map(|p| p.0), !names.is_empty())?;
           let mut used = vec![false; names.len()];
           ty.mark_params(&mut used);
           if let Some(i) = used.iter().position(|b| !b) {
@@ -119,6 +125,18 @@ impl Environment<'_> {
                 .error(format!("unused alias parameter `{}`", p.value)),
             );
           }
+          let ty = if let Some(view) = views.remove(name) {
+            let Ty::PythonClass(class) = ty else {
+              return Err(
+                alias
+                  .span
+                  .error("a Python view requires an imported Python class"),
+              );
+            };
+            Ty::PythonView { name: view, class }
+          } else {
+            ty
+          };
           self.types.insert(name.to_owned(), ty);
         }
         TypePart::Default(name, index) => {

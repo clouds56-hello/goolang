@@ -731,6 +731,7 @@ contains an unsupported member, that position stays dynamic.
 | --- | --- |
 | The library has a usable annotation | `let y = layer.forward(x);` |
 | The library has incomplete types for a repeated call | [A file-local `#[pyi]` signature](#describe-python-calls-with-pyi) |
+| Two objects of the same class have different members | [A named Python view](#give-a-python-object-a-named-view) |
 | One result needs a check | `let y = layer.forward(x)$Tensor;` |
 | The Python object is a callable selected at runtime | [`let f = layer.forward$((Tensor) => Tensor);`](#save-a-checked-python-callable) |
 | A value needs conversion | `let n = value.as::<int>();` |
@@ -851,6 +852,55 @@ in the file shares the signature.
 The [standard-library example](../rfcs/0257-python-call-signatures.md#guide)
 works without PyTorch. For a reusable Goo function that takes
 positional arguments to Python, use a binding.
+
+## Give a Python object a named view
+
+Two models built from `nn.Module` can have different children.
+Use a [named view](../rfcs/0266-named-python-views.md) to describe
+the members of one model. This example prints `8192`, the number
+of elements in the embedding's weight tensor.
+
+```rust
+use python::torch::nn::{Module, Embedding};
+use python::torch::Tensor;
+
+#[pyi]
+pub type Predictor: Module {
+  embedding: Embedding;
+}
+
+#[pyi]
+impl Embedding {
+  weight: Tensor;
+}
+
+fn main() {
+  let model = Module()$Predictor;
+  model.embedding = Embedding(256, 32);
+  let weight = model.embedding.weight;
+  println(int(weight.numel()));
+}
+```
+
+`Module()$Predictor` checks the Python class. You can register the
+embedding afterward. Each `model.embedding` reads the current layer
+and checks it against `Embedding`. A missing child raises Python's
+usual attribute error. A replacement of the wrong class raises
+`TypeError` when read. Neither check copies the object.
+
+- A function returning `Predictor` gives its Goo callers the same
+  member signatures. Import a public view like any other type.
+  The `impl Embedding` in this example only applies in this file.
+  To share the weight signature too, give the child its own view.
+- Declare methods and `#[protocol(call)]` as in a `#[pyi] impl`.
+  A view's signatures take priority over file-local class signatures,
+  then library annotations. `Self` in the view and Python's
+  `typing.Self` keep the view. A signature that names `Module`
+  explicitly returns the underlying class.
+- You can pass `model` as a `Module` or `PyObject`. Use `$Predictor`
+  to select this view from a `Module` or a different view. It creates
+  no Python subclass. Two views of `Module` can coexist in Goo, but
+  a checked Python union cannot tell them apart by class.
 
 ## Save a checked Python callable
 

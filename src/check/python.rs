@@ -348,8 +348,12 @@ impl Builder<'_, '_> {
             match ty {
               Ty::I32 => "an exact Python int for Goo i32".to_owned(),
               Ty::NoneType => "None".to_owned(),
-              Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) =>
-                ty.to_string(),
+              Ty::PythonClass(_)
+              | Ty::PythonView { .. }
+              | Ty::List(_)
+              | Ty::Tuple(_)
+              | Ty::Dict(..)
+              | Ty::Union(_) => ty.to_string(),
               _ => format!("an exact Python {ty}"),
             }
           ),
@@ -490,7 +494,12 @@ impl Builder<'_, '_> {
       Ty::PyObject => return value,
       Ty::I32 => format!("{name} must return an exact Python int for Goo i32"),
       Ty::NoneType => format!("{name} must return None"),
-      Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) => {
+      Ty::PythonClass(_)
+      | Ty::PythonView { .. }
+      | Ty::List(_)
+      | Ty::Tuple(_)
+      | Ty::Dict(..)
+      | Ty::Union(_) => {
         format!("{name} must return {ty}")
       }
       _ => format!("{name} must return an exact Python {ty}"),
@@ -812,9 +821,12 @@ impl Builder<'_, '_> {
       if members.binary_search(ty).is_ok() || (*ty == Ty::I32 && members.contains(&Ty::Int)) {
         continue;
       }
-      let Ty::PythonClass(class) = ty else {
+      let Some(class) = ty.python_class() else {
         return self.coerce(value, Some(target), span);
       };
+      if members.iter().any(|member| ty.widens_python_to(member)) {
+        continue;
+      }
       if !members.iter().any(|member| {
         matches!(member, Ty::PythonClass(base) if self.env.python.accepts(self.env.scopes, span, class, base))
       }) {
@@ -849,8 +861,8 @@ impl Builder<'_, '_> {
     if let Some(Input::Python(target @ Ty::Union(members))) = input {
       return self.python_union_input(value, target, members, span);
     }
-    if let (Ty::PythonClass(actual), Some(Input::Python(ty @ Ty::PythonClass(expected)))) =
-      (&value.ty, input)
+    if let (Some(actual), Some(Input::Python(ty @ Ty::PythonClass(expected)))) =
+      (value.ty.python_class(), input)
       && actual != expected
       && self
         .env
@@ -915,6 +927,7 @@ impl Builder<'_, '_> {
           value.ty,
           Ty::PyObject
             | Ty::PythonClass(_)
+            | Ty::PythonView { .. }
             | Ty::Bytes
             | Ty::Str
             | Ty::ByteArray

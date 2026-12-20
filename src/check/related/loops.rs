@@ -361,11 +361,11 @@ impl Preview<'_, '_, '_> {
       }
       ProtocolTarget::Local => match local? {
         Ty::Function(params, ret) if params.len() == 1 => Some(*ret),
-        Ty::PyObject | Ty::PythonClass(_) => Some(Ty::PyObject),
+        ty if ty.is_python() => Some(Ty::PyObject),
         _ => None,
       },
       ProtocolTarget::Field(_, Ty::Function(params, ret)) if params.is_empty() => Some(*ret),
-      ProtocolTarget::Field(_, Ty::PyObject | Ty::PythonClass(_)) => Some(Ty::PyObject),
+      ProtocolTarget::Field(_, ty) if ty.is_python() => Some(Ty::PyObject),
       _ => None,
     }
   }

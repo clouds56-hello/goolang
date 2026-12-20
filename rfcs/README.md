@@ -284,4 +284,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0263](0263-python-union-types.md) | Check Python optionals and unions | Implemented |
 | [0264](0264-byte-predictor-migration.md) | Move the existing byte predictor into Goo | Implemented |
 | [0265](0265-python-attribute-signatures.md) | Declare Python attribute reads in `#[pyi]` | Implemented |
-| [0266](0266-named-python-views.md) | Describe distinct Python objects with named views | Proposed |
+| [0266](0266-named-python-views.md) | Describe distinct Python objects with named views | Implemented |

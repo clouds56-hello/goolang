@@ -13,7 +13,8 @@ fn supported(ty: &Ty, output: bool) -> bool {
     Ty::Dict(..) | Ty::Set(..) | Ty::Range | Ty::MemoryView => {
       output && ty.parts().all(|t| supported(t, true))
     }
-    Ty::PyObject | Ty::PythonClass(_) | Ty::ByteArray | Ty::Unit => true,
+    Ty::ByteArray | Ty::Unit => true,
+    ty if ty.is_python() => true,
     _ => ty.scalar().is_some(),
   }
 }
@@ -67,7 +68,8 @@ impl Inputs {
     let name = format!("input_{id}");
     writeln!(out, "static W {name}(PyObject *arg) {{").unwrap();
     let check = match ty {
-      Ty::PyObject | Ty::PythonClass(_) | Ty::Union(_) => None,
+      Ty::Union(_) => None,
+      ty if ty.is_python() => None,
       Ty::Float => Some("PyFloat_CheckExact(arg) || PyLong_CheckExact(arg)"),
       _ => Some(python::exact_input(ty)),
     };
@@ -85,8 +87,8 @@ impl Inputs {
         writeln!(out, "  arity(arg, {});", fields.len()).unwrap();
         out.push_str(&snapshot);
       }
-      Ty::PythonClass(path) => {
-        let check = python::instance("arg", path, &format!("expected {path}"));
+      Ty::PythonClass(path) | Ty::PythonView { class: path, .. } => {
+        let check = python::instance("arg", path, &format!("expected {ty}"));
         writeln!(out, "  return {check};").unwrap();
       }
       _ => {

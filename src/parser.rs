@@ -81,7 +81,7 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
     } else if parser.eat("use") {
       parser.imports(&mut module.imports, false)?;
     } else if parser.starts_pyi() {
-      parser.pyi(&mut module.python_stubs)?;
+      parser.pyi(&mut module)?;
     } else if parser.eat("impl") {
       parser.implementation(&mut module.items)?;
     } else {

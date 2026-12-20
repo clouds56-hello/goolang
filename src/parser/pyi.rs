@@ -13,33 +13,76 @@ impl Parser<'_> {
         .eq(["#", "[", "pyi", "]"])
   }
 
-  pub(super) fn pyi(&mut self, stubs: &mut Vec<PythonStub>) -> Result<()> {
+  pub(super) fn pyi(&mut self, module: &mut Module) -> Result<()> {
     self.pos += 4;
     if self.eat("impl") {
       let owner = self.path_name(PathUse::Type)?;
-      self.expect("{")?;
-      if self.text() == "}" {
+      module
+        .python_stubs
+        .extend(self.python_members(&owner, false)?);
+    } else if self.text() == "fn" {
+      module.python_stubs.push(self.python_signature(None)?);
+    } else if matches!(self.text(), "pub" | "type") {
+      let public = self.eat("pub");
+      self.expect("type")?;
+      let name = self.ident()?;
+      if self.text() == "<" {
         return Err(
           self
             .span()
-            .error("a `#[pyi] impl` needs at least one signature"),
+            .error("Python views cannot declare type parameters"),
         );
       }
-      self.implementation = Some((owner.clone(), Vec::new()));
-      while !self.eat("}") {
-        stubs.push(self.python_member(&owner)?);
-      }
-      self.implementation = None;
-    } else if self.text() == "fn" {
-      stubs.push(self.python_signature(None)?);
+      self.expect(":")?;
+      let base = self.ty()?;
+      let members = self.python_members(&name, true)?;
+      module.items.push(Item {
+        name,
+        public,
+        kind: ItemKind::PythonView(PythonView { base, members }),
+        macro_calls: false,
+      });
     } else {
       return Err(
         self
           .span()
-          .error("`#[pyi]` requires a Python function signature or impl block"),
+          .error("`#[pyi]` requires a Python function signature, impl block or type"),
       );
     }
     Ok(())
+  }
+
+  fn python_members(&mut self, owner: &Ident, view: bool) -> Result<Vec<PythonStub>> {
+    self.expect("{")?;
+    if self.text() == "}" {
+      let kind = if view {
+        "a Python view"
+      } else {
+        "a `#[pyi] impl`"
+      };
+      return Err(
+        self
+          .span()
+          .error(format!("{kind} needs at least one signature")),
+      );
+    }
+    self.implementation = Some((owner.clone(), Vec::new()));
+    let mut members = Vec::new();
+    while !self.eat("}") {
+      let member = self.python_member(owner)?;
+      if view && matches!(member.target, StubTarget::Constructor(_)) {
+        return Err(
+          member
+            .name
+            .span
+            .error("a Python view cannot declare a constructor")
+            .help("Construct the underlying class and check it with `$ViewName`."),
+        );
+      }
+      members.push(member);
+    }
+    self.implementation = None;
+    Ok(members)
   }
 
   fn python_member(&mut self, owner: &Ident) -> Result<PythonStub> {

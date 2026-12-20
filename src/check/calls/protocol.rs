@@ -56,7 +56,7 @@ impl<'p> Builder<'p, '_> {
       )));
     }
     Ok(match self.lookup_field(ty, name)? {
-      Some((index, f @ (Ty::Function(..) | Ty::PyObject | Ty::PythonClass(_)))) => {
+      Some((index, f)) if f.is_python() || matches!(f, Ty::Function(..)) => {
         Some(ProtocolTarget::Field(index, f))
       }
       _ => None,

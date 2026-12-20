@@ -10,6 +10,8 @@ mod inheritance;
 mod overloads;
 #[path = "python_unions.rs"]
 mod unions;
+#[path = "python_views.rs"]
+mod views;
 
 const GUIDE: &str = include_str!("../../rfcs/0259-python-type-sources.md");
 const SUPPORT: &str = include_str!("../fixtures/pyi_support.pyi");
@@ -443,11 +445,7 @@ fn known() -> int {
   success(root, &["check", "main.goo"]);
 }
 
-#[test]
-#[ignore = "requires an installed PyTorch with annotated Linear.forward"]
-fn torch_annotations_preserve_hooks_and_gradients() {
-  let temp = tempdir().unwrap();
-  let root = temp.path();
+fn torch_type_path() -> String {
   // Only the test runner chooses an interpreter and locates its installation.
   let result = Command::new(goolang::python::interpreter())
     .args(["-I", "-c", "import importlib.util, pathlib\nprint(pathlib.Path(importlib.util.find_spec('torch').origin).parents[1])"])
@@ -457,13 +455,20 @@ fn torch_annotations_preserve_hooks_and_gradients() {
     "{}",
     String::from_utf8_lossy(&result.stderr)
   );
-  let path = String::from_utf8(result.stdout).unwrap();
+  String::from_utf8(result.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+#[ignore = "requires an installed PyTorch with annotated Linear.forward"]
+fn torch_annotations_preserve_hooks_and_gradients() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
   write(
     root,
     "Goo.toml",
     &format!(
       "[package]\nname = 'linear'\n[python]\ntype_paths = [{:?}]",
-      path.trim()
+      torch_type_path()
     ),
   );
   let guide = GUIDE

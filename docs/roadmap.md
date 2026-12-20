@@ -8,13 +8,12 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The [byte predictor migration](../workloads/byte_predictor/README.md)
-uses file-local signatures for calls to registered PyTorch children.
-The next question is how to type an attribute read such as
-`model.embedding.weight` when two models in the same file have
-different children. Keep Python's live lookup and use the
-[existing comparison](../tests/byte_predictor.py) to check hooks,
-object identity, training results and optimizer state.
+Use a [named view](python.md#give-a-python-object-a-named-view) for
+the [byte predictor](../workloads/byte_predictor/README.md). Check
+that a caller in another Goo package can read `model.embedding.weight`
+and call the model with the collated batch. Keep the same Python
+client and [compare training results](../tests/byte_predictor.py)
+including hook effects and optimizer state.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -802,6 +801,14 @@ gives `layer.weight` a checked `Tensor` type even without installed
 annotations. [Tests](../tests/cli/python_fields.rs) check that a
 getter runs once per read, the setter keeps its own argument rules
 and a registered callable is checked before its arguments run.
+
+### 87. Describe two models of the same Python class
+
+[Named views](../rfcs/0266-named-python-views.md) carry field and call
+signatures across Goo files and packages. In the [PyTorch comparison](../tests/fixtures/torch_views.py),
+one model's `embedding` is an embedding table and the other's is a
+linear projection. Both hosts preserve the original parameters,
+run hooks and match gradients after a child is replaced.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
