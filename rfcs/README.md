@@ -280,3 +280,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0259](0259-python-type-sources.md) | Infer Python calls from stubs and annotated modules | Implemented |
 | [0260](0260-python-inherited-methods.md) | Infer inherited Python methods and bind `Self` to the receiver | Implemented |
 | [0261](0261-python-attribute-reads.md) | Infer Python attribute and property reads | Implemented |
+| [0262](0262-python-overloads.md) | Infer calls from Python overloads | Proposed |
