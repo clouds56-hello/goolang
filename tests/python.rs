@@ -3906,6 +3906,12 @@ fn byte_lm_causal_attention() {
 }
 
 #[test]
+#[ignore = "requires CPU PyTorch with Gloo and permission to use local loopback"]
+fn byte_lm_data_parallel() {
+  run_data_pipeline("data_parallel");
+}
+
+#[test]
 #[ignore = "requires PyTorch in the selected CPython environment"]
 fn byte_lm_standalone_model() {
   run_data_pipeline("standalone_model");
@@ -3997,6 +4003,7 @@ fn run_data_pipeline(suite: &str) {
         | "collation"
         | "recompute"
         | "causal_attention"
+        | "data_parallel"
         | "standalone_model"
         | "fine_tune"
         | "record_score"

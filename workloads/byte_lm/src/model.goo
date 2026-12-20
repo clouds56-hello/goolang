@@ -142,7 +142,13 @@ pub fn loss_for(model: PyObject, inputs: PyObject, targets: PyObject) -> PyObjec
 }
 
 fn token_loss(model: PyObject, inputs: PyObject, targets: PyObject, total: bool) -> PyObject {
-  let scores = logits(model, inputs);
+  score_loss(model, logits(model, inputs), inputs, targets, total)
+}
+
+// The distributed path obtains the same scores through a DDP forward call.
+fn score_loss(
+  model: PyObject, scores: PyObject, inputs: PyObject, targets: PyObject, total: bool,
+) -> PyObject {
   let (values, labels) = if loss_layout(model) == "flat" {
     // Preserve token order and keep each token's scores consecutive.
     // Check both axes first so equally long transposed labels cannot pass.

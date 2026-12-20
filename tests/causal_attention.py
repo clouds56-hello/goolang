@@ -14,7 +14,7 @@ from torch.nn import functional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kernels import load
-from transformer_reference import exact, predict, reference
+from transformer_reference import causal_scores, exact, predict, reference
 
 torch.set_num_threads(1)
 root = Path(sys.argv[1]).resolve().parent
@@ -26,27 +26,6 @@ if native:
   ops = load("train_ops", root / "train_ops.so")
   sys.modules["train_ops"] = ops
   apis.append(load("byte_lm", root / "ext/byte_lm.so"))
-
-
-def scores(model, ids, kernel):
-  batch, length = ids.shape
-  state = model["tokens"](ids) + model["positions"](torch.arange(length))
-  for layer in model["layers"] if "layers" in model else [model["layer"]]:
-    module = layer.self_attn
-    qkv = functional.linear(state, module.in_proj_weight, module.in_proj_bias)
-    q, k, v = (t.reshape(batch, length, module.num_heads, -1).transpose(1, 2)
-      for t in qkv.chunk(3, dim=-1))
-    y = functional.scaled_dot_product_attention(q, k, v, is_causal=True)
-    output = module.out_proj(y.transpose(1, 2).reshape(batch, length, -1))
-    x = layer.norm1(state + output)
-    state = layer.norm2(x + layer.linear2(layer.activation(layer.linear1(x))))
-  if kernel:
-    from sums import ordered
-    squares = ordered(state.square()).unsqueeze(-1)
-    state = state * (squares / state.size(-1) + model["norm"].eps).rsqrt() * model["norm"].weight
-  else:
-    state = model["norm"](state)
-  return model["head"](state)
 
 
 def compare(api, kernel, bf16, stacked):
@@ -82,7 +61,7 @@ def compare(api, kernel, bf16, stacked):
     second = api.logits(model, changed)
     exact(first[:, :4], second[:, :4])
     assert not torch.equal(first[:, 4:], second[:, 4:])
-    exact(api.logits(model, inputs[:, :1]), scores(control, inputs[:, :1], kernel))
+    exact(api.logits(model, inputs[:, :1]), causal_scores(control, inputs[:, :1], kernel))
   model.train()
   if stacked:
     api.set_activation_checkpointing(model, True)
@@ -100,7 +79,7 @@ def compare(api, kernel, bf16, stacked):
     for start in range(0, 5, step):
       chunk = slice(start, start + step)
       with torch.autocast("cpu", dtype=torch.bfloat16, enabled=bf16):
-        logits = scores(control, inputs[chunk], kernel)
+        logits = causal_scores(control, inputs[chunk], kernel)
         loss = functional.cross_entropy(logits.transpose(1, 2), labels[chunk],
           reduction="sum" if stacked else "mean")
         if stacked:

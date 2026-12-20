@@ -600,6 +600,98 @@ The [loader comparison](../../tests/loader_iteration.py) checks
 gradients, weights and AdamW state against independent PyTorch updates
 after every full and partial batch, including with byte-pair tokens.
 
+## Train on two CPU workers
+
+The [two-worker example](../parallel_records/src/main.goo) splits
+five prompt and completion records across two processes. Each
+worker keeps a full model and optimizer. Use Linux with Bun and a
+PyTorch build that includes the Gloo backend. The
+[launcher](../../scripts/train_parallel.ts) uses a private temporary
+file for rendezvous and the loopback network interface. It needs
+permission to open local sockets. No external service is required.
+
+```sh
+cargo build --release --locked
+bun scripts/train_parallel.ts
+bun scripts/train_parallel.ts --native
+```
+
+With CPython 3.14 and PyTorch 2.15 on CPU, both commands printed
+the same report.
+
+```text
+rank 0 rows 3 labels 15 updates 128 loss 5.729567 -> 0.006941
+rank 1 rows 2 labels 12 updates 128 loss 5.729567 -> 0.006941
+```
+
+The workers start with different seeds. PyTorch's
+`DistributedDataParallel` copies rank zero's parameters to every
+worker. Both processes check every final weight for equality and
+generate all five training answers. This small run checks that
+learning and synchronization work. It does not measure scaling or
+accuracy on unseen records.
+
+### Use an existing process group
+
+A Python application can supply its own batches. Run the following
+inside each worker after initializing the default CPU Gloo process
+group. The caller owns the group, timeout and cleanup.
+
+```python
+import torch
+from torch import distributed as dist
+import byte_lm as lm
+
+model = lm.create_model()
+lm.set_attention(model, "sdpa")
+lm.set_max_grad_norm(model, 0.5)
+replica = lm.data_parallel(model)
+optimizer = torch.optim.AdamW(replica.parameters(), lr=0.003)
+rows = [{"prompt": "sky: ", "completion": "blue\n"}]
+if dist.get_rank() == 0:
+  rows.append({"prompt": "snow: ", "completion": "white\n"})
+else:
+  rows = [{"prompt": "fire: ", "completion": "red\n"}]
+inputs, targets = lm.make_text_collator(model)(rows)
+loss = lm.train_parallel_adamw(replica, optimizer, inputs, targets)
+assert loss.isfinite() and replica.module.model is model
+```
+
+- Use the same Goo model configuration on each worker with all
+  parameters trainable in FP32 on CPU. Set `bf16=True` on the update
+  for BF16 autocast. Both the standard and Goo kernel architectures
+  support tied embeddings, [causal attention](#choose-causal-attention)
+  and [activation checkpointing](#recompute-transformer-layers-during-backward).
+- Call the same number of updates in the same order on every worker.
+  Use identical optimizer settings and initial states. Wrapping a
+  model synchronizes weights. It leaves any preexisting optimizer
+  states to the caller. Keep the architecture and group fixed.
+- Assign distinct examples to workers. Local batch sizes, sequence
+  lengths and [microbatch limits](#accumulate-gradients-in-smaller-passes)
+  may differ. Supply nonempty CPU `int64` matrices with matching
+  local input and target shapes. Use `-100` to ignore a label.
+  One worker can have zero scored labels if others have some.
+- Each worker multiplies its summed loss by the worker count divided
+  by the global number of scored labels. The reducer averages
+  gradients once, after each worker's last microbatch. This gives
+  each token equal weight. [Clipping](#clip-the-global-gradient-norm)
+  and the AdamW step happen after synchronization. The return value
+  is the detached global mean loss on every worker.
+- If a worker has invalid data or all labels are ignored globally,
+  every worker gets a `ValueError` before updating. For a process
+  failure or an unexpected Python exception, end the group and
+  restart from a consistent state. Use finite timeouts. An interrupted
+  optimizer step cannot be rolled back automatically.
+- Evaluate or export the original `model` after training. Use one
+  writer for a shared output file. This API leaves dataset sharding
+  and checkpoint coordination to the application.
+
+[Two-process tests](../../tests/data_parallel.py) compare unequal
+batches with an independent full batch and a separate PyTorch
+reduction. They check losses, all gradients, clipped norms, parameters,
+optimizer state, errors and teardown. See
+[RFC 0214](../../rfcs/0214-data-parallel-training.md).
+
 ## Fine-tune on JSON Lines
 
 Use `fine_tune BASE RECORDS OUTPUT` to train on independent prompts

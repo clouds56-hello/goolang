@@ -3,8 +3,26 @@
 A useful test for Goo is whether a team can move one real Python
 component at a time, keep its existing tests and train the same model
 on the same data. The [byte language model](../workloads/byte_lm/README.md)
-is a small, repeatable test of that path. It runs on a single device and
-uses PyTorch for tensor storage, autograd and the default optimizer.
+is a small, repeatable test of that path. It uses PyTorch for
+tensor storage, autograd and the default optimizer.
+
+## What comes next
+
+The current workload can train a small causal transformer, share
+an optimizer update across CPU workers and export a model. It still
+depends on a matching Python installation for PyTorch. The next
+milestones address common costs in a real project.
+
+| Priority | Next experiment | Completion check |
+| --- | --- | --- |
+| 1 | [Reuse attention keys and values](../rfcs/0215-generation-cache.md) across generated tokens | Match full-window PyTorch scores, including when learned positions reset, and measure time and memory on long prompts |
+| 2 | [Restart training on distributed JSON Lines batches](../rfcs/0216-parallel-record-restart.md) | Stop in the middle of an epoch, switch hosts and match every subsequent example, weight and optimizer moment |
+| 3 | Move a Python training component into Goo | Run an existing Python client with its own loader, settings and validation hooks through a fresh wheel and compare predictions |
+| 4 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
+
+CPU results establish correctness on the tested hosts. CUDA code
+generation can be tested without a GPU, but training and timing on
+a real accelerator require hardware.
 
 ## Where to start
 
@@ -25,7 +43,7 @@ which host capabilities each build needs. Python imports require a
 Python host. A native executable that calls PyTorch still needs a
 matching CPython environment.
 
-## Priorities and completion checks
+## Completed milestones
 
 ### 1. Typed data at the Python boundary
 
@@ -67,7 +85,7 @@ The [token preview](../examples/token_prefix.goo) shows how to
 [expand variable-length records](standard_library.md#expand-a-stream-of-groups)
 and stop after a fixed number of IDs.
 
-### 5. Performance on real training hardware
+### 5. Profile CPU training
 
 [Whole-step profiles](../workloads/byte_lm/README.md#profile-a-complete-update)
 identified avoidable copies in the loss for larger vocabularies.
@@ -78,9 +96,9 @@ The [clipped SGD comparison](../workloads/byte_lm/README.md#compare-clipped-sgd-
 checks four optimizer implementations on identical inputs. The
 [training kernel](../workloads/train_ops/src/updates.goo) writes back
 into each parameter after backward, removing a temporary result and
-a copy per parameter. Next, run both comparisons on a CUDA host.
-Verify the current stream, replay, allocation profile and whole-step
-timings on real hardware in addition to inspecting generated PTX.
+a copy per parameter. The CPU comparison covers full updates.
+Verifying stream selection, replay and timing on a CUDA host
+remains on the [hardware roadmap](#what-comes-next).
 
 ### 6. Deployment in another project
 
@@ -346,10 +364,11 @@ from Python and checks that the Goo collator stays in place.
 
 ### 37. Train a shared model on two CPU workers
 
-Distribute examples between two local processes. Check that a
-synchronized update gives each valid token the same weight, even
-when workers receive different numbers of examples and labels.
+[Data parallel training](../workloads/byte_lm/README.md#train-on-two-cpu-workers)
+synchronizes gradients after the last local microbatch. The
+[two-worker comparison](../tests/data_parallel.py) matched every
+parameter, gradient and AdamW moment for uneven batches and
+workers with no scored labels.
 
-This order is a working plan. The [RFC index](../rfcs/README.md)
-records individual design decisions. A proposal becomes implemented
-after the behavior and its tests are available.
+The [RFC index](../rfcs/README.md) records the design decisions
+and the checks supporting each implementation.

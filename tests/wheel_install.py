@@ -316,6 +316,13 @@ for module in [byte_lm, train_ops]:
   assert requires(module.__name__) == ["torch"]
   assert Path(module.__file__).is_relative_to(sys.prefix)
 assert byte_lm.learning_rate(1, peak=0.004, warmup_steps=2) == 0.002
+assert not torch.distributed.is_initialized()
+try:
+  byte_lm.data_parallel(byte_lm.create_model())
+except ValueError as error:
+  assert "initialized" in str(error)
+else:
+  raise AssertionError("created a replica without a process group")
 torch.set_num_threads(1)
 model = byte_lm.create_transformer(options={"context": 5})
 optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
@@ -410,6 +417,10 @@ print(byte_lm.__file__)
     assert Path(path).suffix == (".pyc" if target == "python" else ".so")
     if target == "python":
       check_installed_entry(python, folder)
+    if os.environ.get("GOO_TEST_GLOO") == "1":
+      result = command(python, "-I", project / "tests/data_parallel.py", "--installed", cwd=folder)
+      assert result.count("optimizer and all parameters matched") == 4, result
+      print(version, target, "two installed Gloo workers matched PyTorch")
     for extra in [[], ["--kernels"]]:
       result = command(python, "-I", project / "tests/byte_lm.py", path, "cpu", *extra, cwd=folder)
       assert "matched logits, loss, gradients and weights" in result

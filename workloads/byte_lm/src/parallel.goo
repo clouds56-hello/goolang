@@ -1,0 +1,168 @@
+// Synchronous data parallelism over an existing CPU Gloo group.
+// Each worker owns a model, optimizer and distinct rows.
+use python::{PyObject, torch};
+use python::builtins as py;
+use python::torch::nn;
+use python::torch::distributed as dist;
+use tensors::torch::{int64, float32};
+use model::{logits, score_loss, context_length, loss_layout};
+use dimensions::{Dimensions, model_config};
+use attention::enabled as uses_sdpa;
+use accumulation::micro_batch_size;
+use clipping::{max_grad_norm, start, clip_optimizer};
+
+fn check_group() -> Result<(), str> {
+  if !bool(dist::is_available()) || !bool(dist::is_initialized()) ||
+    str(dist::get_backend()) != "gloo" {
+    return Result::Err("data parallel training needs an initialized CPU Gloo process group");
+  }
+  Result::Ok(())
+}
+
+// Compare small, fixed-size vectors before the workers enter DDP.
+// A shape discrepancy must fail on every rank before broadcasting weights.
+fn agree(settings: PyObject) -> bool {
+  let low = settings.clone();
+  dist::all_reduce(low, op: dist::ReduceOp.MIN);
+  dist::all_reduce(settings, op: dist::ReduceOp.MAX);
+  bool(torch::equal(low, settings))
+}
+
+fn flag(value: bool) -> i32 {
+  if value { 1 } else { 0 }
+}
+
+#[python(raises)]
+pub fn data_parallel(model: PyObject) -> Result<PyObject, str> {
+  check_group()?;
+  let dims = Dimensions::from_options(model_config(model));
+  let mut valid = true;
+  for p in model.parameters() {
+    if !bool(p.requires_grad) || float32(p).and_then(t => t.require_device("cpu")).is_err() {
+      valid = false;
+    }
+  }
+  let kernel = bool(py::hasattr(model["norm"], "goo_sum_squares"));
+  let options = torch::tensor([
+    dims.vocab_size, dims.context, dims.width, dims.heads, dims.layers, dims.ff_width,
+    flag(dims.tie_embeddings), flag(kernel), flag(uses_sdpa(model)), flag(valid),
+  ], dtype: torch::int64, device: "cpu");
+  if !agree(options) || !valid {
+    return Result::Err("workers need matching trainable FP32 CPU models");
+  }
+  // Preserve the original ModuleDict and state_dict names for export.
+  // The callback captures only the inner model, never its parent.
+  let wrapper = nn::Module();
+  wrapper.model = model;
+  wrapper.forward = PyObject::callback((inputs: PyObject) => logits(model, inputs));
+  Result::Ok(nn::parallel.DistributedDataParallel(wrapper))
+}
+
+fn label_count(model: PyObject, inputs: PyObject, targets: PyObject) -> int {
+  let Result::Ok(x) = int64(inputs).and_then(t => t.require_device("cpu"))
+    .and_then(t => t.require_shape([-1n, -1n])) else { return -1n; };
+  let shape = x.shape();
+  if shape[0] < 1 || shape[0] > 2147483647n || shape[1] < 1 ||
+    shape[1] > context_length(model) ||
+    int64(targets).and_then(t => t.require_device("cpu"))
+      .and_then(t => t.require_shape(shape)).is_err() {
+    return -1n;
+  }
+  let vocab = int(model["tokens"].num_embeddings);
+  if int(inputs.min().item()) < 0 || int(inputs.max().item()) >= vocab ||
+    int(targets.max().item()) >= vocab ||
+    bool(targets.lt(0).logical_and(targets.ne(-100)).any().item()) {
+    return -1n;
+  }
+  int(targets.ne(-100).sum().item())
+}
+
+fn global_count(
+  model: PyObject, inputs: PyObject, targets: PyObject, bf16: bool,
+) -> Result<int, str> {
+  let local = label_count(model, inputs, targets);
+  let batch = torch::tensor([int(flag(local < 0)), max(0n, local)], dtype: torch::int64, device: "cpu");
+  dist::all_reduce(batch);
+  if int(batch[0].item()) > 0 {
+    return Result::Err("every worker needs a valid nonempty CPU input and target batch");
+  }
+  let count = int(batch[1].item());
+  if count == 0 { return Result::Err("the global batch needs at least one scored label"); }
+  let training = bool(model.training) && bool(torch::is_grad_enabled());
+  let options = torch::tensor([
+    max_grad_norm(model), float(flag(training)), float(flag(bf16)), float(flag(uses_sdpa(model))),
+    float(flag(loss_layout(model) == "flat")),
+  ], dtype: torch::float64, device: "cpu");
+  if !agree(options) || !training {
+    return Result::Err("workers need matching training settings with gradients enabled");
+  }
+  Result::Ok(count)
+}
+
+struct Update {
+  replica: PyObject,
+  model: PyObject,
+  bf16: bool,
+  workers: int,
+  tokens: int,
+}
+
+impl Update {
+  fn forward(self, x: PyObject, y: PyObject) -> PyObject {
+    score_loss(self.model, self.replica(x), x, y, true)
+  }
+
+  fn loss(self, x: PyObject, y: PyObject) -> PyObject {
+    if self.bf16 {
+      with torch::autocast("cpu", dtype: torch::bfloat16) {
+        return self.forward(x, y);
+      }
+    }
+    self.forward(x, y)
+  }
+
+  fn backward(self, x: PyObject, y: PyObject) -> PyObject {
+    let total = self.loss(x, y);
+    // DDP averages gradients. Cancel that divisor so each valid
+    // token contributes 1 / global_count, even on a short shard.
+    (total * self.workers / self.tokens).backward();
+    total.detach()
+  }
+
+  fn accumulate(self, inputs: PyObject, targets: PyObject) -> PyObject {
+    let rows = i32(inputs.size(0));
+    let limit = micro_batch_size(self.model);
+    if limit == 0 || rows <= limit { return self.backward(inputs, targets); }
+    let sum = torch::tensor(0.0, dtype: torch::float32, device: "cpu");
+    let mut offset = 0;
+    while rows - offset > limit {
+      let end = offset + limit;
+      // no_sync must cover both the forward and backward passes.
+      with self.replica.no_sync() {
+        sum.add_(self.backward(inputs[offset..end], targets[offset..end]));
+      }
+      offset = end;
+    }
+    sum + self.backward(inputs[offset..], targets[offset..])
+  }
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn train_parallel_adamw(
+  replica: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject, bf16: bool = false,
+) -> Result<PyObject, str> {
+  check_group()?;
+  let model = replica.module.model;
+  let tokens = global_count(model, inputs, targets, bf16)?;
+  let workers = int(dist::get_world_size());
+  let limit = start(model);
+  let update = Update { replica, model, bf16, workers, tokens };
+  optimizer.zero_grad(set_to_none: true);
+  let total = update.accumulate(inputs, targets);
+  dist::all_reduce(total);
+  if !bool(total.isfinite().item()) { return Result::Err("nonfinite global loss"); }
+  if limit > 0.0 { clip_optimizer(model, optimizer, limit); }
+  optimizer.step();
+  Result::Ok(total / tokens)
+}

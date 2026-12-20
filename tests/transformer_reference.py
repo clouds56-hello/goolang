@@ -58,3 +58,24 @@ def predict(model, x, ordered_rms):
   else:
     output = norm(output)
   return model["head"](output)
+
+
+def causal_scores(model, ids, kernel):
+  batch, length = ids.shape
+  state = model["tokens"](ids) + model["positions"](torch.arange(length))
+  for layer in model["layers"] if "layers" in model else [model["layer"]]:
+    module = layer.self_attn
+    qkv = functional.linear(state, module.in_proj_weight, module.in_proj_bias)
+    q, k, v = (t.reshape(batch, length, module.num_heads, -1).transpose(1, 2)
+      for t in qkv.chunk(3, dim=-1))
+    y = functional.scaled_dot_product_attention(q, k, v, is_causal=True)
+    output = module.out_proj(y.transpose(1, 2).reshape(batch, length, -1))
+    x = layer.norm1(state + output)
+    state = layer.norm2(x + layer.linear2(layer.activation(layer.linear1(x))))
+  if kernel:
+    from sums import ordered
+    squares = ordered(state.square()).unsqueeze(-1)
+    state = state * (squares / state.size(-1) + model["norm"].eps).rsqrt() * model["norm"].weight
+  else:
+    state = model["norm"](state)
+  return model["head"](state)

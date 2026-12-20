@@ -1,6 +1,6 @@
 # RFC 0214 · Token-weighted data parallel training
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Gradient accumulation](0182-gradient-accumulation.md), [activation checkpointing](0198-activation-checkpointing.md), [prompt and completion records](0200-prompt-completion-records.md), [causal attention](0212-causal-attention.md)
 
@@ -65,7 +65,7 @@ the final synchronized update.
   the original model at `replica.module.model`. Use its original
   parameters. Synchronize starting weights from rank zero even
   with different seeds. Support the Goo standard and kernel
-  architectures with all weights trainable, including tied embeddings,
+  architectures with all weights trainable in FP32, including tied embeddings,
   both attention modes and activation checkpointing.
 - All workers must have compatible models. Check dimensions,
   sharing, variant and attention before wrapping. Use identical
@@ -137,4 +137,17 @@ while allowing exact restarts at a different worker count?
 
 ## Decision and evidence
 
-Proposed to train a shared model from independent local batches.
+Implemented [data parallel training](../workloads/byte_lm/src/parallel.goo)
+with PyTorch DistributedDataParallel over an existing CPU Gloo group.
+Workers check the model type and dimensions before synchronization
+and reject invalid batches together. Both Python hosts matched
+[separate PyTorch reductions](../tests/data_parallel.py) for loss,
+gradients, clipping, every parameter and all AdamW moments, including
+unequal shards and a worker with no scored labels.
+
+The [two-worker example](../workloads/parallel_records/src/main.goo)
+ran through both executable targets. Each worker finished 128 updates
+with the same weights and loss, from 5.729567 to 0.006941, and generated
+all five training answers. Both kinds of installed wheel also passed.
+These CPU checks measure correctness. They do not establish a speedup
+or verify a GPU backend.
