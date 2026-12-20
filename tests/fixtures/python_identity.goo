@@ -80,3 +80,19 @@ multi fn choose(flag: bool) -> i32 { if flag { 11 } else { 12 } }
 multi fn choose(flag: Object) -> i32 { 13 }
 
 pub fn inferred(x: Object, other: Object) -> i32 { choose(identity(x) is other) }
+
+fn check_member(x: Object | None, marker: Object) -> (bool, bool, bool) {
+  let tag = x is Object && x is not None;
+  let same = x is not None && x is marker;
+  if x is None || marker is false { return (tag, same, false); };
+  (tag, same, x is None)
+}
+
+pub fn members(x: Object, marker: Object) -> (bool, bool, bool) {
+  check_member(x, marker)
+}
+
+pub fn filter(x: Object, pred: Object) -> Object {
+  let item: Object | None = x;
+  PyObject::callback((expected: Object) => item is not None && pred(item) is expected)
+}

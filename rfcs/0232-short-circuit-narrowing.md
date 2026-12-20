@@ -1,6 +1,6 @@
 # RFC 0232 · Union narrowing in short-circuit expressions
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [condition chains](0070-condition-chains.md), [match guards](0071-match-guard-bindings.md), [negated type tests](0231-python-identity.md)
 
@@ -111,4 +111,25 @@ complex inference rule?
 
 ## Decision and evidence
 
-Proposed after reproducing the gap in a two-operand optional guard.
+Implemented. The [condition checker](../src/check/conditions.rs)
+tracks the guaranteed projections for each outcome. Only a path
+known to have run a projection may reuse it. The
+[type preview](../src/check/related/scopes.rs) applies the same
+rules while inferring element and callback types. Preserve the
+existing plain guard and `while` body scope and support repeated
+member tests to avoid breaking two-member disjunctions.
+
+[Portable checks](../tests/conformance/short_circuit.rs) cover the
+guide, tag remapping, closures, shadowing, overload selection, loop
+transfers, multiple surviving bindings and 19 rejected cases.
+[Python clients](../tests/fixtures/python_identity.py) distinguish
+an extracted Python `None` from the Goo union tag. An additional
+local comparison evaluated 120 generated expressions on 32 inputs
+each. All 3,840 results matched the independent Boolean evaluator
+on bytecode, Wasm and native Linux.
+
+Debug and release verification each passed 4,830 checks across
+CPython 3.12 through 3.14. The additional release native run
+passed 1,070 checks. The 550 reproduced binaries matched and
+the tensor tests, all three rotary suites and both training
+wheel formats passed.

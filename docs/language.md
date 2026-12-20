@@ -1743,6 +1743,43 @@ holds the named member. Tests of mutable locals produce booleans
 without changing their types. With a `PyObject` on the left the
 same operators check [Python identity](python.md#check-python-identity).
 
+A Boolean expression can use a narrower type immediately. In
+`a && b`, the right side can assume `a` passed. In `a || b`,
+it can assume `a` failed. Negating a group swaps its two outcomes.
+
+```rust
+fn label(name: str | None) -> str {
+  if name is None || name.len() == 0 { return "anonymous"; }
+  name.upper()
+}
+
+fn present(name: str | None) -> bool {
+  name is not None && name.len() > 0
+}
+
+fn main() {
+  println(label(None), label(""), label("Ada"));
+  println(present(None), present(""), present("Ada"));
+}
+```
+
+Both parts of the first guard must fail before `name.upper()` runs.
+With `if a && b`, success keeps both refinements and failure keeps
+the original types. With `if a || b`, failure keeps both refinements
+and success keeps the original types. A saved Boolean cannot narrow
+another value. A variable declared with `let mut` also keeps its
+type, even after a successful test. Write a separate immutable
+binding to guard a snapshot.
+
+A narrower argument can select a more specific overload. Annotate
+a fresh local with the original union to keep that choice. Repeated
+member tests such as `x is str || x is i32` still check member tags
+within the expression. In a plain `while` or match guard the right
+operand can use these refinements, while the loop or arm body
+keeps its original types. A chain with a [conditional binding](../rfcs/0070-condition-chains.md)
+makes the successful refinements available in the body too. See
+[RFC 0232](../rfcs/0232-short-circuit-narrowing.md).
+
 If two files each declare a struct named `Seat`, the union `bank::Seat | zoo::Seat` has two members even if the fields match. Importing one declaration under a second name still refers to the same type. An unused name in a sibling file leaves the [host tags](targets.md#union-tags) of an existing union intact.
 
 ```rust

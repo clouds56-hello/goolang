@@ -218,6 +218,16 @@ impl Preview<'_, '_, '_> {
         None => Some(true),
       },
       E::If(test, yes, no) => self.exit_branches(test, yes, no.as_deref(), locals, target, visit),
+      E::Binary(op @ (Binary::And | Binary::Or), left, right) => {
+        if !self.exit_expr(left, locals, target, visit)? {
+          return Some(false);
+        }
+        let facts = self.boolean_bindings(left, locals);
+        let visible = facts.as_ref().and_then(|(yes, no)| {
+          self.extend_scope(locals?, if *op == Binary::And { yes } else { no })
+        });
+        self.exit_expr(right, visible.as_ref(), target, visit)
+      }
       E::Match(subject, arms) => {
         if !self.exit_expr(subject, locals, target, visit)? {
           return Some(false);

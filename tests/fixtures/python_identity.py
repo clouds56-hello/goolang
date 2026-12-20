@@ -31,6 +31,7 @@ def compare(x, y):
   assert api.shadow(x, y) == (x is y, x is not y)
   assert api.change(x, y) == (x is y, True)
   assert api.inferred(x, y) == (11 if x is y else 12)
+  assert api.members(x, y) == (True, x is y, x is None and y is not False)
 
 
 first = Sentinel()
@@ -50,6 +51,10 @@ for i in range(32):
     assert api.wrapped(x) == (1, 2 if x is None else 3)
     for flag in (True, False):
       assert api.singleton(x, flag) == (x is flag, x is None)
+for obj in values:
+  check = api.filter(obj, lambda arg: arg)
+  assert check(obj) is True
+  assert check(object()) is False
 compare([], [])
 compare(int("123456"), int("123456"))
 assert api.repeated(dict(token=first))

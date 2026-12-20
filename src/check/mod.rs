@@ -3,6 +3,7 @@
 mod assignment;
 mod calls;
 mod collections;
+mod conditions;
 mod context;
 mod contexts;
 mod control;
@@ -545,12 +546,14 @@ impl<'p, 'a> Builder<'p, 'a> {
         lhs,
         rhs,
       ) => self.paired_expr(*op, lhs, rhs, hint, span),
-      E::Binary(op @ (Binary::And | Binary::Or), lhs, rhs) => self.short_circuit(*op, lhs, rhs),
+      E::Binary(Binary::And | Binary::Or, ..) | E::Is(..) => {
+        let (reg, _) = self.boolean(expr)?;
+        Ok(Value { reg, ty: Ty::Bool })
+      }
       E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, hint, span),
       E::Lambda(params, body) => self.lambda(params, body, hint, span),
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),
       E::Match(..) => unreachable!(),
-      E::Is(e, target, negated) => self.is_test(e, target, *negated).map(|(test, _)| test),
       E::Try(inner) => self.propagate(inner, span),
       E::Variant(path, name) => self.qualified_value(path, name, &[], hint, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),

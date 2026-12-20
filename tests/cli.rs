@@ -1045,6 +1045,7 @@ fn readme_and_language_guide_examples() {
     "[\"A-1\", \"A-2\"]\nB-3\n",
     "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",
     "tea 15\ncup unavailable\ncake unavailable\npear unavailable\n",
+    "anonymous anonymous ADA\nfalse false true\n",
     "7 10\n",
     "12 15\n",
     "10 10\n11 11\n",

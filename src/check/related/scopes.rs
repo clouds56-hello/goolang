@@ -217,7 +217,12 @@ impl Preview<'_, '_, '_> {
   fn after_guard<'a>(&mut self, expr: &'a Expr, visible: &mut Scope<'a>) -> Option<()> {
     if let ExprKind::If(tests, yes, no) = &expr.value
       && let [test @ Condition::Bool(cond)] = tests.as_ref()
-      && matches!(cond.value, ExprKind::Is(..))
+      && matches!(
+        cond.value,
+        ExprKind::Is(..)
+          | ExprKind::Unary(Unary::Not, _)
+          | ExprKind::Binary(Binary::And | Binary::Or, ..)
+      )
     {
       let (when_true, when_false) = self.branch_bindings(test, Some(visible))?;
       let left = self.exits(yes, Some(visible), &when_true)?;
@@ -245,31 +250,66 @@ impl Preview<'_, '_, '_> {
     cond: &'a Condition,
     locals: Option<&Scope<'_>>,
   ) -> Option<(Bindings<'a>, Bindings<'a>)> {
-    use ExprKind as E;
-    let mut yes_names = Bindings::new();
-    let mut no_names = Bindings::new();
     match cond {
       Condition::Let(pattern, init) => {
         let ty = self.expr(init, locals);
-        yes_names = self.visible_bindings(ty, pattern, true)?;
+        Some((self.visible_bindings(ty, pattern, true)?, vec![]))
       }
-      Condition::Bool(test) if let E::Is(base, IsTarget::TypeOrName(ty), negated) = &test.value => {
-        if let E::Var(name) = &base.value
-          && let Some(Ty::Union(types)) = self.immutable_local(name, locals?)
-        {
-          let member = self.builder.ty(ty).ok()?;
-          let mut others = types.clone();
-          others.remove(types.iter().position(|t| *t == member)?);
-          yes_names.push((name.local_key(), LocalType::owned(member, false)));
-          no_names.push((name.local_key(), LocalType::owned(Ty::union(others), false)));
-          if *negated {
-            std::mem::swap(&mut yes_names, &mut no_names);
-          }
+      Condition::Bool(test) => self.boolean_bindings(test, locals),
+    }
+  }
+
+  // Follow the same paths as Builder::boolean. A repeated test on
+  // an already excluded or known member adds no further evidence.
+  pub(super) fn boolean_bindings<'a>(
+    &mut self,
+    test: &'a Expr,
+    locals: Option<&Scope<'_>>,
+  ) -> Option<(Bindings<'a>, Bindings<'a>)> {
+    use ExprKind as E;
+    self.remaining = self.remaining.checked_sub(1)?;
+    match &test.value {
+      E::Unary(Unary::Not, inner) => {
+        let (yes, no) = self.boolean_bindings(inner, locals)?;
+        Some((no, yes))
+      }
+      E::Binary(op @ (Binary::And | Binary::Or), left, right) => {
+        let (yes, no) = self.boolean_bindings(left, locals)?;
+        let and = *op == Binary::And;
+        let mut known = if and { yes } else { no };
+        let scope = self.extend_scope(locals?, &known)?;
+        let (yes, no) = self.boolean_bindings(right, Some(&scope))?;
+        if and {
+          known.extend(yes);
+          Some((known, vec![]))
+        } else {
+          known.extend(no);
+          Some((vec![], known))
         }
       }
-      _ => (),
+      E::Is(base, IsTarget::TypeOrName(ty), negated)
+        if let E::Var(name) = &base.value
+          && let Some(Ty::Union(types)) = self.immutable_local(name, locals?) =>
+      {
+        let member = self.builder.ty(ty).ok()?;
+        let Some(index) = types.iter().position(|t| *t == member) else {
+          return Some((vec![], vec![]));
+        };
+        let mut others = types.clone();
+        others.remove(index);
+        self.charge(&member)?;
+        let others = Ty::union(others);
+        self.charge(&others)?;
+        let selected = vec![(name.local_key(), LocalType::owned(member, false))];
+        let rest = vec![(name.local_key(), LocalType::owned(others, false))];
+        Some(if *negated {
+          (rest, selected)
+        } else {
+          (selected, rest)
+        })
+      }
+      _ => Some((vec![], vec![])),
     }
-    Some((yes_names, no_names))
   }
 
   // Later tests see earlier successful bindings. A failed chain can

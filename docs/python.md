@@ -296,7 +296,13 @@ false true true
   Two tensors sharing storage can still be different objects.
 - When the left operand has a [Goo union type](language.md#unions-and-overloads),
   both operators test its member tag. In the example, `count`
-  sees an `i32` in the successful branch.
+  sees an `i32` in the successful branch. A `PyObject | None`
+  can hold either Goo's `None` or a Python reference to `None`.
+  Direct tests of original members in the same Boolean expression
+  keep testing tags. To check the actual Python reference, use
+  `if value is None { return false; }` followed by `value is None`.
+  The [guard rules](../rfcs/0232-short-circuit-narrowing.md)
+  explain when a type is narrowed.
 
 See the [tensor checks](../packages/tensors/src/torch.goo) and
 [RFC 0231](../rfcs/0231-python-identity.md).

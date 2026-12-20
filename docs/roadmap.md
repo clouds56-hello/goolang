@@ -8,14 +8,16 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-First, let code that guards an optional value use it in the next
-part of a Boolean expression. Then bound the peak memory used to
-score a large vocabulary during training.
+First, bound the memory used to score a large vocabulary during
+training. Then reduce the key and value storage needed for longer
+prompts and make variable-width Python batches easier to unpack.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Narrow optional values through conditions | Allow `x is not None && x.len() > 0` while preserving short-circuiting and lexical scope |
-| 2 | Train with a larger vocabulary | Bound temporary logits storage, verify gradients and measure the cost of splitting the output projection |
+| 1 | Train with a larger vocabulary | Bound temporary logits storage, verify gradients and measure the cost of splitting the output projection |
+| 2 | Share keys and values across query heads | Compare grouped-query attention against repeated key/value heads and measure the smaller generation cache |
+| 3 | Unpack variable-width Python iterables | Keep leading and trailing fields, collect the middle as a Python list and preserve iterator exceptions |
+| 4 | Save fewer forward activations | Compare recomputation cost, gradients, RNG state and peak device memory across multiple layers |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -525,6 +527,14 @@ The training and tensor modules now use them directly in 32 places.
 On Goo unions, `is not` narrows immutable locals in the opposite
 branch from `is`. The [tests](../tests/conformance/condition_chains.rs)
 exercise multi-member unions, guards and early returns.
+
+### 56. Guard optional values in Boolean expressions
+
+Use `name is not None && name.len() > 0` in a predicate or
+`if name is None || name.len() == 0 { return; }` before using
+the string. The [guard tests](../tests/conformance/short_circuit.rs)
+check skipped calls, multiple names, closures, shadowing and
+overload selection on bytecode, Wasm and native Linux.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
