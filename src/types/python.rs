@@ -54,12 +54,12 @@ impl Ty {
     }
   }
 
-  // An attribute read must keep mutable objects live. A converted
+  // Attribute and item reads keep mutable objects live. A converted
   // list, dictionary or byte array would silently lose later writes.
-  pub(crate) fn live_python_attribute(&self) -> bool {
+  pub(crate) fn live_python_read(&self) -> bool {
     match self {
       ty if ty.is_python() => true,
-      Self::Tuple(items) | Self::Union(items) => items.iter().all(Self::live_python_attribute),
+      Self::Tuple(items) | Self::Union(items) => items.iter().all(Self::live_python_read),
       _ => self.scalar().is_some(),
     }
   }

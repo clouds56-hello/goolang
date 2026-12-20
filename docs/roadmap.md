@@ -8,11 +8,12 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-A single registered layer can carry its type into a chain of
-attribute reads. A stack of layers introduces another step. Check
-how a Goo caller can read `model.layers[0].self_attn.out_proj.weight`
-through PyTorch's `ModuleList` while keeping live replacement, hooks
-and autograd. Use an existing PyTorch transformer as the reference.
+A [checked item read](python.md#read-python-items-by-key) can
+identify the layer at a particular index. A Python iterable can
+yield a different type. Consider how `for block in model.layers`
+could use an iterator's own element type. Keep iteration lazy, check
+each item only when requested and leave the rest of the stream
+untouched after a `break`.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -826,6 +827,14 @@ the [original Python predictor](../examples/causal_epoch/host.py).
 The [PyTorch test](../tests/fixtures/constructed_layers.py) checks
 the actual parameters, hooks, gradients and replacement, then
 reads the attention and feedforward weights in a transformer layer.
+
+### 90. Read an indexed transformer layer
+
+The [item protocol](../rfcs/0269-python-item-reads.md) lets a view
+describe the layers of one PyTorch `ModuleList`. The [comparison](../tests/fixtures/torch_items.py)
+reads `model.layers[index].self_attn.out_proj.weight`, replaces a
+registered block and checks the original parameters, hook effects,
+outputs and gradients on bytecode and native hosts.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -101,6 +101,7 @@ pub(crate) enum StubTarget {
   Attribute(Ident),
   Method(Ident),
   Call(Ident),
+  GetItem(Ident),
 }
 
 #[derive(Clone, Debug)]

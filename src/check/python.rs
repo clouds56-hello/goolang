@@ -54,6 +54,29 @@ fn expanded(positional: &[Expr], named: &[(Ident, Expr)]) -> bool {
 }
 
 impl related::Preview<'_, '_, '_> {
+  pub(super) fn python_item_selection<'s>(
+    &mut self,
+    signature: &'s Callable,
+    span: Span,
+    index: &Expr,
+    locals: Option<&related::Scope<'_>>,
+  ) -> Result<Selection<'s>> {
+    let mut selection = self.python_selection(
+      signature,
+      span,
+      None,
+      std::slice::from_ref(index),
+      &[],
+      locals,
+    )?;
+    // A call can snapshot a list. Doing so on a subscript would lose
+    // updates made through a nested read such as rows[i][j] = x.
+    if !selection.result.live_python_read() {
+      selection.result = &Ty::PyObject;
+    }
+    Ok(selection)
+  }
+
   pub(super) fn python_selection<'s>(
     &mut self,
     signature: &'s Callable,
@@ -606,7 +629,25 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn python_argument(&mut self, expr: &Expr) -> Result<PythonArg> {
-    let value = self.expr(expr, None)?;
+    self.python_actual(expr, None, |error| error)
+  }
+
+  fn python_actual(
+    &mut self,
+    expr: &Expr,
+    input: Option<&Input>,
+    explain: impl FnOnce(Diagnostic) -> Diagnostic,
+  ) -> Result<PythonArg> {
+    let value = match input {
+      Some(Input::Goo(ty)) => self.expr(expr, Some(ty))?,
+      Some(Input::Python(ty)) => {
+        let value = self.lower_expr(expr, Hint::Value(Some(ty)), false)?;
+        self
+          .python_input(value, input, expr.span)
+          .map_err(explain)?
+      }
+      _ => self.expr(expr, None)?,
+    };
     argument(&value.ty, expr.span)?;
     Ok(PythonArg {
       reg: value.reg,
@@ -672,6 +713,20 @@ impl Builder<'_, '_> {
       reg: self.op(Op::Pack(fields)),
       ty: Ty::Tuple(types),
     })
+  }
+
+  pub(super) fn python_getitem(&mut self, base: &Value, index: &Expr, span: Span) -> Result<Value> {
+    let Some(sig) = self.env.python.getitem(self.env.scopes, &base.ty, span) else {
+      let key = self.python_argument(index)?;
+      return Ok(self.python_index(base.reg, key));
+    };
+    let explain = |error| sig.explain(error);
+    let selected = related::Preview::for_call(self)
+      .python_item_selection(&sig, span, index, Some(&related::Scope::new()))
+      .map_err(explain)?;
+    let key = self.python_actual(index, selected.inputs.first().copied(), explain)?;
+    let value = self.python_index(base.reg, key);
+    Ok(self.signature_result(value, Some(selected)))
   }
 
   pub(super) fn python_index(&mut self, base: Reg, key: PythonArg) -> Value {
@@ -767,24 +822,11 @@ impl Builder<'_, '_> {
       });
     }
     for expr in positional.iter().chain(named.iter().map(|(_, expr)| expr)) {
-      let value = match params.next() {
-        Some(Input::Goo(ty)) => self.expr(expr, Some(ty))?,
-        input @ Some(Input::Python(ty)) => {
-          let value = self.lower_expr(expr, Hint::Value(Some(ty)), false)?;
-          self
-            .python_input(value, input, expr.span)
-            .map_err(explain)?
-        }
-        _ => self.expr(expr, None)?,
-      };
-      if value.ty == Ty::Never {
-        return Ok(value);
+      let arg = self.python_actual(expr, params.next(), explain)?;
+      if arg.ty == Ty::Never {
+        return Ok(Value::never());
       }
-      argument(&value.ty, expr.span)?;
-      args.push(PythonArg {
-        reg: value.reg,
-        ty: value.ty,
-      });
+      args.push(arg);
     }
     let keywords = named.iter().map(|(name, _)| name.value.clone()).collect();
     let value = self.python_value(PythonOp::Call {

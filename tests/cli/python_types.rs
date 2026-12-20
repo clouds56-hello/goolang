@@ -8,6 +8,8 @@ mod constructors;
 mod fields;
 #[path = "python_inheritance.rs"]
 mod inheritance;
+#[path = "python_items.rs"]
+mod items;
 #[path = "python_overloads.rs"]
 mod overloads;
 #[path = "python_predictor.rs"]

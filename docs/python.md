@@ -407,6 +407,56 @@ and [optimizer validation](../workloads/causal_epoch/src/optimizer.goo).
 
 See [RFC 0230](../rfcs/0230-python-membership.md).
 
+## Read Python items by key
+
+A [named view](#give-a-python-object-a-named-view) can describe the
+elements of a specific PyTorch `ModuleList`. With [PyTorch sources](#use-an-installed-library)
+on the type path, this program prints `64` for the 8 × 8 output
+projection in the first attention layer.
+
+```rust
+use python::torch::nn::{ModuleList, TransformerEncoder, TransformerEncoderLayer};
+
+#[pyi]
+type Encoder: TransformerEncoder {
+  layers: Blocks;
+}
+
+#[pyi]
+type Blocks: ModuleList {
+  #[protocol(getitem)]
+  fn at(self, _: int) -> TransformerEncoderLayer;
+}
+
+fn main() {
+  let layer = TransformerEncoderLayer(8, 2, batch_first: true);
+  let model = TransformerEncoder(layer, 2)$Encoder;
+  let weight = model.layers[0].self_attn.out_proj.weight;
+  println(int(weight.numel()));
+}
+```
+
+`model.layers[0]` has type `TransformerEncoderLayer`. Goo follows
+the [constructor assignments](#infer-layers-from-python-constructors)
+to infer `Tensor` for `weight`. Python still selects the item.
+If you replace a layer, the next read sees its replacement. A saved
+value keeps the original object.
+
+- Give `#[protocol(getitem)]` exactly one required key after `self`.
+  Use the role on a view or in a file-local `#[pyi] impl`. The name
+  `at` labels the signature. Python receives the usual `layers[i]`
+  operation, and negative keys and exceptions keep Python behavior.
+- Without a declaration, Goo can use annotations on `__getitem__`,
+  including [overloads](#use-overloaded-functions). Unknown results
+  and mutable containers stay dynamic so `rows[i][j] = x` can update
+  the original row. Declare a mutable item as `PyObject`.
+- A tuple in `table[(row, name)]` is one key. Slices, comma-separated
+  axes and writes use their usual Python rules. An item signature
+  does not constrain the setter or the element type of a `for` loop.
+
+The [standard-library example](../rfcs/0269-python-item-reads.md#guide)
+uses a `UserList` and shows the result of a replacement.
+
 ## Assign Python attributes and items
 
 Use the same selectors as for reading a Python object. Here both
@@ -929,7 +979,8 @@ usual attribute error. A replacement of the wrong class raises
   member signatures. Import a public view like any other type.
   The `impl Embedding` in this example only applies in this file.
   To share the weight signature too, give the child its own view.
-- Declare methods and `#[protocol(call)]` as in a `#[pyi] impl`.
+- Declare methods, `#[protocol(call)]` and [`#[protocol(getitem)]`](#read-python-items-by-key)
+  as in a `#[pyi] impl`.
   A view's signatures take priority over file-local class signatures,
   then library annotations. `Self` in the view and Python's
   `typing.Self` keep the view. A signature that names `Module`

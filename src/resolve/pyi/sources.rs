@@ -177,7 +177,7 @@ impl Index {
     match field {
       Member::Attribute(expr) | Member::Property(expr) => annotations
         .annotation(Some(expr))
-        .filter(Ty::live_python_attribute),
+        .filter(Ty::live_python_read),
       // A call needs a bound name and a class definition. An unknown
       // factory or an unbound dotted path supplies no instance type.
       Member::Constructed(callee) => {

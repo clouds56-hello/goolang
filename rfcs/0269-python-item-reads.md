@@ -1,6 +1,6 @@
 # RFC 0269 · Check Python item reads
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Indexing protocol](0154-operator-protocols.md), [Python signatures](0257-python-call-signatures.md), [Live attributes](0265-python-attribute-signatures.md), [Named views](0266-named-python-views.md)
 
@@ -111,4 +111,17 @@ signatures are separate decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review. Keeping
+Python's item operation preserves special method lookup and the
+original exception. A read of a mutable row must keep the original
+object so a later nested assignment reaches the container. The
+signature applies only to the single-key read.
+
+[Compiler and client tests](../tests/cli/python_items.rs) cover
+the guide, imported views, aliases, overloads, live rows, evaluation
+order, errors and checking without an interpreter. The [transformer
+comparison](../tests/fixtures/torch_items.py) checks the original
+weights, replacement, hooks, outputs and gradients on both Python
+hosts with source discovery enabled and disabled. The [runnable
+example](../docs/python.md#read-python-items-by-key) reads the
+first layer's attention weight.

@@ -285,8 +285,7 @@ impl Builder<'_, '_> {
       Input::Value(value) => value,
     };
     if value.ty.is_python() {
-      let index = self.python_argument(index)?;
-      return Ok(self.python_index(value.reg, index));
+      return self.python_getitem(&value, index, span);
     }
     if let Ty::Dict(key, _) = &value.ty {
       let key = self.expr(index, Some(key))?;

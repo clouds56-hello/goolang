@@ -89,6 +89,7 @@ struct Class {
 #[derive(Debug, Default)]
 struct Members {
   invoke: Option<Declaration>,
+  getitem: Option<Declaration>,
   named: BTreeMap<String, crate::Spanned<Member>>,
 }
 
@@ -220,13 +221,28 @@ impl Interfaces {
   }
 
   pub fn invoke(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Option<Arc<Callable>> {
+    self.protocol(scopes, ty, span, "__call__", |m| m.invoke.as_ref())
+  }
+
+  pub fn getitem(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Option<Arc<Callable>> {
+    self.protocol(scopes, ty, span, "__getitem__", |m| m.getitem.as_ref())
+  }
+
+  fn protocol(
+    &self,
+    scopes: &Scopes,
+    ty: &Ty,
+    span: Span,
+    method: &str,
+    declared: impl Fn(&Members) -> Option<&Declaration>,
+  ) -> Option<Arc<Callable>> {
     let path = ty.python_class()?;
-    if let Some(invoke) = self.members(ty, span).find_map(|m| m.invoke.as_ref()) {
-      return Some(invoke.value.clone());
+    if let Some(signature) = self.members(ty, span).find_map(declared) {
+      return Some(signature.value.clone());
     }
     self
       .sources(scopes, span)?
-      .lookup(path, Some("__call__"), ty.python_view())
+      .lookup(path, Some(method), ty.python_view())
   }
 }
 
@@ -259,7 +275,8 @@ impl File {
       StubTarget::Constructor(owner)
       | StubTarget::Attribute(owner)
       | StubTarget::Method(owner)
-      | StubTarget::Call(owner) => owner,
+      | StubTarget::Call(owner)
+      | StubTarget::GetItem(owner) => owner,
     };
     let ty = env.ty(
       &owner
@@ -323,7 +340,7 @@ impl Members {
           Member::Method(Arc::new(Callable::declared(env, stub)?))
         } else {
           let ty = env.ty(&stub.result, &[])?;
-          if !checked_value(&ty) || !ty.live_python_attribute() {
+          if !checked_value(&ty) || !ty.live_python_read() {
             return Err(
               stub
                 .result
@@ -343,6 +360,28 @@ impl Members {
         .invoke
         .replace(span.at(Arc::new(Callable::declared(env, stub)?)))
         .map(|prior| prior.span),
+      StubTarget::GetItem(_) => {
+        if !matches!(stub.params.as_slice(), [key] if !key.optional) {
+          return Err(span.error("a Python `getitem` signature needs exactly one required key"));
+        }
+        let signature = Callable::declared(env, stub)?;
+        if !signature.result.live_python_read() {
+          return Err(
+            stub
+              .result
+              .span
+              .error(format!(
+                "unsupported Python item type `{}`",
+                signature.result
+              ))
+              .help("Use `PyObject` to keep a mutable Python object live."),
+          );
+        }
+        self
+          .getitem
+          .replace(span.at(Arc::new(signature)))
+          .map(|prior| prior.span)
+      }
       StubTarget::Function(_) | StubTarget::Constructor(_) => unreachable!(),
     };
     if let Some(prior) = previous {

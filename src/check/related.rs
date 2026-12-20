@@ -558,9 +558,16 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             .into(),
         }
       }
-      E::Index(base, _) => {
+      E::Index(base, index) => {
         let ty = self.expr(base, locals)?;
-        if let Some(method) = self.builder.env.operator(&ty, "getitem", expr.span).ok()? {
+        let env = self.builder.env;
+        if let Some(signature) = env.python.getitem(env.scopes, &ty, expr.span) {
+          self
+            .python_item_selection(&signature, expr.span, index, locals)
+            .ok()?
+            .result
+            .clone()
+        } else if let Some(method) = env.operator(&ty, "getitem", expr.span).ok()? {
           method.result
         } else {
           Self::indexed(ty)?
@@ -568,6 +575,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       }
       E::Axes(..) => Ty::PyObject,
       E::Slice(base, ..) => match self.expr(base, locals)? {
+        ty if ty.is_python() => Ty::PyObject,
         ty @ Ty::Tuple(_) => Ty::list(Self::row_type(ty)?),
         ty => ty,
       },

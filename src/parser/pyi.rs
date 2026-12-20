@@ -116,15 +116,30 @@ impl Parser<'_> {
   }
 
   fn python_signature(&mut self, owner: Option<&Ident>) -> Result<PythonStub> {
-    let call = owner.is_some() && self.eat("#");
-    if call {
+    let protocol = if let Some(owner) = owner
+      && self.eat("#")
+    {
       self.expect("[")?;
       self.expect("protocol")?;
       self.expect("(")?;
-      self.expect("call")?;
+      let role = self.word()?;
+      let target = match role.value.as_str() {
+        "call" => StubTarget::Call(owner.clone()),
+        "getitem" => StubTarget::GetItem(owner.clone()),
+        _ => {
+          return Err(
+            role
+              .span
+              .error("a Python signature supports `call` or `getitem`"),
+          );
+        }
+      };
       self.expect(")")?;
       self.expect("]")?;
-    }
+      Some(target)
+    } else {
+      None
+    };
     self.expect("fn")?;
     let name = if owner.is_some() {
       self.word()?
@@ -142,7 +157,8 @@ impl Parser<'_> {
       );
     }
     self.expect("(")?;
-    let constructor = owner.is_some() && !call && name.value == "new" && self.text() != "self";
+    let constructor =
+      owner.is_some() && protocol.is_none() && name.value == "new" && self.text() != "self";
     if owner.is_some() && !constructor {
       if !self.eat("self") {
         return Err(self.span().error("a Python method needs `self` first"));
@@ -178,11 +194,11 @@ impl Parser<'_> {
     } else {
       name.span.at(TypeKind::Tuple(Vec::new()))
     };
-    let target = match owner {
-      Some(owner) if constructor => StubTarget::Constructor(owner.clone()),
-      Some(owner) if call => StubTarget::Call(owner.clone()),
-      Some(owner) => StubTarget::Method(owner.clone()),
-      None if self.eat("=") => {
+    let target = match (owner, protocol) {
+      (_, Some(target)) => target,
+      (Some(owner), _) if constructor => StubTarget::Constructor(owner.clone()),
+      (Some(owner), _) => StubTarget::Method(owner.clone()),
+      (None, _) if self.eat("=") => {
         if name.value.contains("::") {
           return Err(
             name
@@ -192,7 +208,7 @@ impl Parser<'_> {
         }
         StubTarget::Function(Some(self.path_name(PathUse::Type)?))
       }
-      None => StubTarget::Function(None),
+      (None, _) => StubTarget::Function(None),
     };
     if !self.eat(";") {
       return Err(
