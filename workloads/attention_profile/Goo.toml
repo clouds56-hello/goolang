@@ -1,0 +1,9 @@
+[package]
+name = "attention_profile"
+version = "0.1.0"
+
+[dependencies]
+rotary_lm = { path = "../rotary_lm" }
+
+[python]
+requires = ["torch"]

@@ -33,10 +33,13 @@ def check_packed(folder, run, command, compare, device, native):
   compare(folder, *data.paths(folder), False, data)
   if device == "cpu" or torch.cuda.is_bf16_supported():
     compare(folder, *data.paths(folder), True, data, cross=False)
+    compare(folder, *data.paths(folder), True, data, cross=False, compact=True)
   single = Stream([part(folder, "train.u16le", 125, 6)], [part(folder, "valid.u32le", 38, 7)],
     vocab=517)
   compare(folder, *single.paths(folder), False, single, cross=False)
   generation(folder, command, device, native)
+  compare(folder, *single.paths(folder), False, single, cross=False, compact=True)
+  generation(folder, command, device, False)
   if device == "cpu":
     failures(folder, run, command)
   high_ids(folder, run, command, device, native)

@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rotary_reference import Reference
 from rotary_generation import verify as verify_generation
 from rotary_sampling import verify as verify_sampling
+from rotary_compact import check_layouts
 sys.path.pop(0)
 
 parser = argparse.ArgumentParser()
@@ -60,7 +61,7 @@ def run_guide():
   exec(compile(example, str(rfc), "exec"), {})
 
 
-def validation():
+def validation(compact):
   for kwargs in [
     dict(vocab_size=1), dict(width=-1), dict(heads=0), dict(layers=0),
     dict(max_length=0), dict(ff_width=-4), dict(width=15, heads=3),
@@ -68,8 +69,12 @@ def validation():
   ]:
     invalid(ValueError, lambda: rotary_lm.make_decoder(**{"vocab_size": 11, **kwargs}))
   invalid(TypeError, lambda: rotary_lm.make_decoder(12, layers=True))
-  model = rotary_lm.make_decoder(11, max_length=6).to(device)
-  assert model.config == dict(vocab_size=11, width=64, layers=2, heads=4, ff_width=128, max_length=6)
+  invalid(TypeError, lambda: rotary_lm.make_decoder(12, compact_attention=1))
+  model = rotary_lm.make_decoder(11, max_length=6, compact_attention=compact).to(device)
+  expected = dict(vocab_size=11, width=64, layers=2, heads=4, ff_width=128, max_length=6)
+  if compact:
+    expected["compact_attention"] = True
+  assert model.config == expected
   assert str(inspect.signature(model.forward)) == "(input_ids, attention_mask)"
   ids = torch.arange(6, device=device).view(2, 3)
   mask = torch.ones_like(ids)
@@ -98,9 +103,9 @@ def validation():
   assert model(ids, None).isfinite().all()
 
 
-def isolation():
+def isolation(compact):
   for heads, width, length in [(1, 2, 1), (3, 18, 9), (4, 32, 19)]:
-    model = rotary_lm.make_decoder(19, width, heads, 2, 31, length).double().to(device).eval()
+    model = rotary_lm.make_decoder(19, width, heads, 2, 31, length, compact).double().to(device).eval()
     other = Reference(**model.config).double().to(device).eval()
     other.load_state_dict(model.state_dict())
     ids = torch.randint(19, (3, length * 2), device=device)[:, ::2]
@@ -162,9 +167,9 @@ def objective(row, model):
   return loss, int(targets.ne(-100).sum())
 
 
-def training(dtype):
+def training(dtype, compact):
   torch.manual_seed(821)
-  model = rotary_lm.make_decoder(31, width=24, heads=3, layers=2, ff_width=47).to(device, dtype)
+  model = rotary_lm.make_decoder(31, 24, 3, 2, 47, compact_attention=compact).to(device, dtype)
   control = Reference(**model.config).to(device, dtype)
   control.load_state_dict(model.state_dict())
   assert len(list(model.parameters())) == 21
@@ -218,6 +223,9 @@ def training(dtype):
 
 
 def transfer(model, optimizer, data):
+  def filename(path):
+    return path.with_suffix(".compact.pt") if model.config.get("compact_attention") else path
+
   if not args.save and not args.load:
     return
   # Hold a copy of step three. Compare the next step to the uninterrupted
@@ -225,7 +233,7 @@ def transfer(model, optimizer, data):
   start = dict(config=model.config, weights=deepcopy(model.state_dict()),
     optimizer=deepcopy(optimizer.state_dict()))
   if args.load:
-    record = torch.load(args.load, weights_only=True)
+    record = torch.load(filename(args.load), weights_only=True)
     exact(start, record["start"])
     model = rotary_lm.make_decoder(**record["start"]["config"]).to(device)
     model.load_state_dict(record["start"]["weights"])
@@ -239,14 +247,14 @@ def transfer(model, optimizer, data):
     exact(final, record["final"])
     print("cross-host weights, optimizer, fourth update and predictions matched")
   if args.save:
-    torch.save(dict(start=start, final=final), args.save)
+    torch.save(dict(start=start, final=final), filename(args.save))
 
 
-def mixed_precision():
+def mixed_precision(compact):
   if args.cuda and not torch.cuda.is_bf16_supported():
     return
   torch.manual_seed(70)
-  model = rotary_lm.make_decoder(31, width=64, heads=4, layers=2, ff_width=128).to(device)
+  model = rotary_lm.make_decoder(31, 64, 4, 2, 128, compact_attention=compact).to(device)
   control = Reference(**model.config).to(device)
   control.load_state_dict(model.state_dict())
   row = batches()[0]
@@ -292,12 +300,14 @@ def captures():
 
 
 run_guide()
-validation()
-isolation()
 captures()
-mixed_precision()
-training(torch.float64)
-transfer(*training(torch.float32))
+check_layouts(rotary_lm, device)
+for compact in (False, True):
+  validation(compact)
+  isolation(compact)
+  mixed_precision(compact)
+  training(torch.float64, compact)
+  transfer(*training(torch.float32, compact))
 verify_generation(rotary_lm, device)
 verify_sampling(rotary_lm, device)
 print(device, rotary_lm.__file__, "rotary decoder checks passed")

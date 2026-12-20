@@ -74,8 +74,8 @@ assert model.tokens.weight.grad is not None
 ```
 
 `make_decoder` requires `vocab_size` of at least two. The defaults
-are `width=64`, `heads=4`, `layers=2`, `ff_width=128` and
-`max_length=512`. Give each head the same even number of coordinates.
+are `width=64`, `heads=4`, `layers=2`, `ff_width=128`,
+`max_length=512` and `compact_attention=False`. Give each head the same even number of coordinates.
 All sizes must be positive. Move the whole module to the chosen
 device and dtype before constructing an optimizer. Use the module's
 call interface for hooks. The blocks group registered children and
@@ -94,10 +94,45 @@ the [Goo code](src/block.goo) calls their projections directly.
   [epoch loop](../causal_epoch/README.md#replace-an-epoch) shifts
   labels once and skips a prediction when either endpoint is padded.
   It requires at least one scored target per optimizer update.
-- The masked path allocates a dense attention mask of shape
+- By default the masked path allocates a dense attention mask of shape
   `[batch, 1, time, time]`. Token and mask checks can synchronize
   the device. Pass `None` when all tokens are valid to use PyTorch's
   causal SDPA path without building that mask.
+
+## Train with compact attention
+
+For long padded batches try `compact_attention=True`. The
+[layout code](src/layout.goo) leaves right-padded rows in place.
+For left padding or gaps it moves real tokens to the start of
+each row in their original order, runs causal attention, then
+restores the original columns. Every real query can see itself
+and the real keys before it. Padding never contributes to a
+returned score or gradient. Adjacency for label shifting still
+refers to the original columns.
+
+```python
+import torch
+import rotary_lm
+
+model = rotary_lm.make_decoder(256, max_length=4096, compact_attention=True)
+ids = torch.tensor([[5, 2, 7, 0], [0, 4, 0, 9], [0, 0, 0, 0]])
+scores = model(ids, ids != 0)
+assert scores.shape == (3, 4, 256)
+assert not scores[ids == 0].any()
+```
+
+This avoids an explicit square mask in the forward pass. It
+still computes padded positions. The [profile](../attention_profile/README.md)
+measures forward and backward time and peak memory for both
+layouts. Device synchronization and reordering can cost more
+than the savings at short lengths. PyTorch chooses the kernels
+and may still use quadratic memory.
+
+The model accepts the same weights in either mode. Save
+`model.config` with the weights to reproduce the choice. Different
+kernels can round differently. Hooks on the embedding and blocks
+can see reordered columns. Prompt handling and caching in
+[generate](#generate-from-padded-prompts) are unchanged.
 
 ## Move weights between the two hosts
 

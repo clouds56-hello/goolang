@@ -14,6 +14,7 @@ struct Options {
   resume: str,
   device: str,
   bf16: bool,
+  compact_attention: bool,
   strict: bool,
   seed: int,
   vocab: int,
@@ -148,6 +149,7 @@ impl Options {
     Result::Ok(Self {
       train, train_format, held_out, eval_format, sampler, shuffle_batches,
       vocab, save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
+      compact_attention: flag("GOO_COMPACT_ATTENTION", false)?,
       seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,
       epochs: integer("GOO_EPOCHS", 4n, 1n, 2147483647n)?,
       context: integer("GOO_CONTEXT", 64n, 1n, 8192n)?,

@@ -127,6 +127,7 @@ def check_streams(folder, run, compare, device, native):
   shuffled = Stream(train, valid, True, group=3)
   paths = shuffled.paths(folder)
   compare(folder, *paths, False, shuffled)
+  compare(folder, *paths, False, shuffled, compact=True)
   if device == "cpu" or torch.cuda.is_bf16_supported():
     compare(folder, *paths, True, shuffled)
   ordered = Stream(train, valid)

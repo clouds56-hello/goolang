@@ -1,0 +1,51 @@
+// Real tokens keep their relative order. Once all padding follows
+// the real prefix, a causal query cannot see any padded key.
+use python::{PyObject, torch};
+
+struct Layout {
+  ids: PyObject,
+  mask: Option<PyObject>,
+  padding: Option<PyObject>,
+  columns: Option<PyObject>,
+}
+
+impl Layout {
+  fn plain(ids: PyObject) -> Self {
+    Self { ids, mask: Option::None, padding: Option::None, columns: Option::None }
+  }
+
+  fn new(ids: PyObject, mask: Option<PyObject>, compact: bool) -> Self {
+    let Option::Some(keep) = mask else { return Self::plain(ids); };
+    if compact && bool(keep.all().item()) { return Self::plain(ids); }
+    let padding = Option::Some((~keep).unsqueeze(-1));
+    if !compact { return Self { ids, mask, padding, columns: Option::None }; }
+    if !bool(((~keep[.., ..-1]) & keep[.., 1..]).any().item()) {
+      return Self { ids, mask: Option::None, padding, columns: Option::None };
+    }
+
+    // The inclusive count gives real tokens their one-based rank.
+    // For a pad, subtract this count from the original column to
+    // count preceding pads, then skip the row's entire real prefix.
+    let rank = keep.cumsum(-1);
+    let index = torch::arange(ids.size(1), device: ids.device);
+    let columns = torch::where(keep, rank - 1, rank[.., -1..] + index - rank);
+    let packed = torch::empty_like(ids);
+    packed.scatter_(1, columns, ids);
+    Self { ids: packed, mask: Option::None, padding, columns: Option::Some(columns) }
+  }
+
+  // Restore hidden states before projecting to a much larger vocabulary.
+  fn restore(self, hidden: PyObject) -> PyObject {
+    match self.columns {
+      Option::Some(index) => hidden.gather(1, index.unsqueeze(-1).expand_as(hidden)),
+      Option::None => hidden,
+    }
+  }
+
+  fn mask_logits(self, scores: PyObject) -> PyObject {
+    match self.padding {
+      Option::Some(padding) => scores.masked_fill(padding, 0.0),
+      Option::None => scores,
+    }
+  }
+}

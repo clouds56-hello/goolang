@@ -109,6 +109,8 @@ def failures(folder, target, base, resume, checkpoints, run):
   for key in "GOO_SAVE_EVERY", "GOO_MAX_UPDATES":
     run({key: "1"}, error="require GOO_SAMPLER")
   run(dict(resume, GOO_SHUFFLE_BATCHES="4"), error="settings")
+  other = "0" if "GOO_COMPACT_ATTENTION" in base else "1"
+  run(dict(resume, GOO_COMPACT_ATTENTION=other), error="settings")
   assert previous == target.read_bytes()
 
   bad = folder / "damaged.pt"

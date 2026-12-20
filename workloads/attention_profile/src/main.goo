@@ -1,0 +1,113 @@
+// Run each configuration in a fresh process so CPU peak RSS is comparable.
+use std::env::{args, var};
+use python::{PyObject, resource, time, torch};
+use python::torch::cuda;
+use python::torch::nn::functional;
+use rotary_lm::decoder::make_decoder;
+
+const ROUNDS: i32 = 7;
+
+fn clock() -> float = time::perf_counter;
+
+struct Batch {
+  model: PyObject,
+  ids: PyObject,
+  mask: PyObject,
+  targets: PyObject,
+  device: str,
+  bf16: bool,
+}
+
+impl Batch {
+  fn new(
+    compact: bool, gaps: bool, length: int, device: str, bf16: bool,
+  ) -> Result<Self, str> {
+    torch::manual_seed(42);
+    let model = make_decoder(256n, 64n, 4n, 2n, 128n, length, compact)?.to(device);
+    let ids = torch::randint(256, [4n, length], device: device);
+    let columns = torch::arange(length, device: device);
+    let rows = torch::arange(4, device: device).unsqueeze(1);
+    let mask = if gaps {
+      columns.remainder(8) >= rows
+    } else {
+      columns < length - rows * floor_div(length, 8)
+    };
+    let keep = mask[.., ..-1] & mask[.., 1..];
+    let targets = ids[.., 1..].masked_fill(~keep, -100).flatten();
+    Result::Ok(Self { model, ids, mask, targets, device, bf16 })
+  }
+
+  fn forward(self) -> Result<PyObject, str> {
+    with torch::autocast(self.device, dtype: torch::bfloat16, enabled: self.bf16) {
+      return Result::Ok(self.model(self.ids, self.mask));
+    }
+    Result::Err("forward pass did not return")
+  }
+
+  fn step(self) -> Result<PyObject, str> {
+    let scores = self.forward()?[.., ..-1].float().flatten(0, 1);
+    let loss = functional::cross_entropy(scores, self.targets);
+    loss.backward();
+    Result::Ok(loss.detach())
+  }
+
+  fn measure(self) -> Result<(), str> {
+    let gpu = self.device == "cuda";
+    let mut reference = 0.0;
+    for i in range(2) {
+      self.model.zero_grad(set_to_none: true);
+      reference = float(self.step()?.item());
+    }
+    for parameter in self.model.parameters() {
+      assert(bool(parameter.grad.isfinite().all().item()));
+    }
+    self.model.zero_grad(set_to_none: true);
+    if gpu { cuda::reset_peak_memory_stats(); }
+    let mut results: [float] = [];
+    for i in range(ROUNDS) {
+      if gpu { cuda::synchronize(); }
+      let start = clock();
+      let loss = self.step()?;
+      if gpu { cuda::synchronize(); }
+      results = results.append((clock() - start) * 1000.0);
+      assert(abs(float(loss.item()) - reference) < 0.00001);
+      self.model.zero_grad(set_to_none: true);
+    }
+    let peak = if gpu {
+      int(cuda::max_memory_allocated())
+    } else {
+      int(resource::getrusage(resource::RUSAGE_SELF).ru_maxrss) * 1024
+    };
+    let sorted = results.sorted();
+    let count = int((self.targets != -100).sum().item());
+    println("targets", count, "loss", reference, "peak_bytes", peak,
+      "median_ms", sorted[ROUNDS / 2], "min_ms", sorted[0], "max_ms", sorted[ROUNDS - 1]);
+    Result::Ok(())
+  }
+}
+
+fn profile() -> Result<(), str> {
+  let [mode, layout, raw] = args() else {
+    return Result::Err("expected dense|compact right|gaps LENGTH");
+  };
+  if mode != "dense" && mode != "compact" { return Result::Err("expected dense or compact"); }
+  if layout != "right" && layout != "gaps" { return Result::Err("expected right or gaps"); }
+  let length = if raw.encode().isdigit() && raw.len() <= 4 { int(raw) } else { 0n };
+  if length < 8 || length > 8192 || length % 8 != 0 {
+    return Result::Err("expected a multiple of eight from 8 to 8192");
+  }
+  let device = var("GOO_DEVICE").unwrap_or("cpu");
+  let precision = var("GOO_PRECISION").unwrap_or("fp32");
+  if device != "cpu" && device != "cuda" { return Result::Err("expected cpu or cuda"); }
+  if precision != "fp32" && precision != "bf16" { return Result::Err("expected fp32 or bf16"); }
+  torch::set_num_threads(1);
+  println(str(torch::__version__), device, precision, mode, layout, length);
+  Batch::new(mode == "compact", layout == "gaps", length, device, precision == "bf16")?.measure()
+}
+
+fn main() {
+  if let Result::Err(reason) = profile() {
+    println(reason);
+    assert(false);
+  }
+}

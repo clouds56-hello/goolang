@@ -65,7 +65,8 @@ class Block(nn.Module):
 
 
 class Reference(nn.Module):
-  def __init__(self, *, vocab_size, width, heads, layers, ff_width, max_length):
+  def __init__(self, *, vocab_size, width, heads, layers, ff_width, max_length,
+      compact_attention=False):
     super().__init__()
     self.tokens = nn.Embedding(vocab_size, width)
     self.blocks = nn.Sequential(*(Block(width, heads, ff_width) for _ in range(layers)))

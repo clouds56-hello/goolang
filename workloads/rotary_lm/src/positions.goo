@@ -7,7 +7,6 @@ struct Positions {
   cosine: PyObject,
   sine: PyObject,
   allowed: Option<PyObject>,
-  padding: Option<PyObject>,
 }
 
 fn valid_mask(mask: PyObject, shape: [int], device: str) -> bool {
@@ -59,27 +58,25 @@ impl Positions {
   fn prefix(ids: PyObject, mask: Option<PyObject>, rates: PyObject) -> Self {
     let length = int(ids.size(1));
     let device = ids.device;
-    let (positions, allowed, padding) = if let Option::Some(present) = mask {
+    let (positions, allowed) = if let Option::Some(present) = mask {
       let positions = (present.cumsum(-1) - 1).clamp_min(0);
       let causal = torch::ones(length, length, device: device, dtype: torch::bool).tril();
       let diagonal = torch::eye(length, device: device, dtype: torch::bool);
       let keys = present.unsqueeze(1).unsqueeze(1);
       let queries = present.unsqueeze(1).unsqueeze(-1);
       let allowed = torch::where(queries, causal & keys, diagonal);
-      (positions, Option::Some(allowed), Option::Some((~present).unsqueeze(-1)))
+      (positions, Option::Some(allowed))
     } else {
-      (torch::arange(length, device: device).unsqueeze(0), Option::None, Option::None)
+      (torch::arange(length, device: device).unsqueeze(0), Option::None)
     };
-    Self::build(positions, rates, allowed, padding)
+    Self::build(positions, rates, allowed)
   }
 
-  fn build(
-    positions: PyObject, rates: PyObject, allowed: Option<PyObject>, padding: Option<PyObject>,
-  ) -> Self {
+  fn build(positions: PyObject, rates: PyObject, allowed: Option<PyObject>) -> Self {
     let angles = positions.unsqueeze(-1) * rates;
     Self {
       cosine: angles.cos().unsqueeze(1), sine: angles.sin().unsqueeze(1),
-      allowed, padding,
+      allowed,
     }
   }
 
@@ -92,7 +89,7 @@ impl Positions {
     } else {
       (torch::arange(start, end, device: rates.device).unsqueeze(0), Option::None)
     };
-    Self::build(positions, rates, allowed, Option::None)
+    Self::build(positions, rates, allowed)
   }
 
   fn rotate(self, x: PyObject) -> PyObject {
@@ -100,12 +97,5 @@ impl Positions {
     let c = self.cosine.to(x.dtype);
     let s = self.sine.to(x.dtype);
     torch::stack([real * c - imag * s, real * s + imag * c], dim: -1).flatten(-2)
-  }
-
-  fn mask_logits(self, scores: PyObject) -> PyObject {
-    match self.padding {
-      Option::Some(padding) => scores.masked_fill(padding, 0.0),
-      Option::None => scores,
-    }
   }
 }

@@ -98,12 +98,12 @@ def loader(file, shuffle):
   return DataLoader(windows, batch_size=3, shuffle=shuffle, collate_fn=collate)
 
 
-def reference(train, valid, bf16, stream=None):
+def reference(train, valid, bf16, stream, compact):
   # Use the separately tested decoder, bypassing Goo's collator, epoch
   # loop, validation, checkpoint writer and CLI.
   torch.manual_seed(901)
   vocab = 256 if stream is None else stream.vocab
-  model = rotary_lm.make_decoder(vocab, 16, 2, 2, 25, 10).to(device)
+  model = rotary_lm.make_decoder(vocab, 16, 2, 2, 25, 10, compact).to(device)
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
   if stream is None:
     training = loader(train, True)
@@ -212,14 +212,16 @@ def trace(options, train, valid, stream):
   return report, actual, actual_updates, published, starts
 
 
-def compare(folder, train, valid, bf16, stream=None, cross=True):
+def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False):
   precision = "bf16" if bf16 else "fp32"
   torch.use_deterministic_algorithms(True)
-  lines, inputs, updates, checkpoints, offsets = reference(train, valid, bf16, stream)
+  lines, inputs, updates, checkpoints, offsets = reference(train, valid, bf16, stream, compact)
   assert len(updates) == 6 and len(lines) == 3
   torch.use_deterministic_algorithms(True, warn_only=True)
   target = folder / "trained.pt"
   options = dict(GOO_SAVE_STATE=str(target), GOO_PRECISION=precision)
+  if compact:
+    options["GOO_COMPACT_ATTENTION"] = "1"
   if stream is not None:
     options.update(stream.options)
   report, actual, actual_updates, published, starts = trace(options, train, valid, stream)
@@ -232,6 +234,7 @@ def compare(folder, train, valid, bf16, stream=None, cross=True):
     exact({key: produced[key] for key in expected}, expected)
   baseline = load(target)
   exact(baseline, published[-1])
+  assert baseline["settings"]["config"].get("compact_attention") is (True if compact else None)
   assert target.stat().st_mode & 0o777 == 0o600
   if stream is not None:
     stream.verify(baseline)
@@ -256,6 +259,8 @@ def compare(folder, train, valid, bf16, stream=None, cross=True):
     assert run(resumed, train, valid) == ["resuming after epoch 2"]
     assert original == path.read_bytes()
   mode = "random" if stream is None else stream.description
+  if compact:
+    mode += " compact"
   print(device, precision, mode, len(inputs), "batches, 6 updates and all restart fields matched")
   if stream is not None and len(stream.train) > 1:
     for state in checkpoints:
@@ -274,6 +279,7 @@ def failures(folder, train, valid):
   resume = dict(GOO_RESUME=str(target), GOO_SAVE_STATE=str(target))
   changed = "checkpoint settings or input contents changed"
   for option, value in [
+    ("GOO_COMPACT_ATTENTION", "1"),
     ("GOO_HEADS", "4"), ("GOO_BATCH_SIZE", "4"), ("GOO_ACCUMULATE", "4"),
     ("GOO_LEARNING_RATE", "0.002"), ("GOO_MAX_GRAD_NORM", "0"), ("GOO_SEED", "2"),
     ("GOO_PRECISION", "bf16"), ("GOO_DETERMINISTIC", "0"), ("GOO_CONTEXT", "10"),
@@ -286,6 +292,7 @@ def failures(folder, train, valid):
     run(resume, train, valid, error=changed)
     file.write_bytes(contents)
   for option, value in [
+    ("GOO_COMPACT_ATTENTION", "true"),
     ("GOO_DEVICE", "cuda:0"), ("GOO_PRECISION", "fp16"), ("GOO_DETERMINISTIC", "yes"),
     ("GOO_CONTEXT", "0"), ("GOO_BATCH_SIZE", "-2"), ("GOO_SEED", "9" * 5000),
     ("GOO_EPOCHS", "0"), ("GOO_ACCUMULATE", "1.2"), ("GOO_LAYERS", "257"),

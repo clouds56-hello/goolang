@@ -193,6 +193,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Run the experiment from Goo](workloads/rotary_train/README.md) and resume on either host with the same optimizer and next data shuffle.
 - [Stream a collection of files](workloads/rotary_train/README.md#stream-a-collection-of-files) with a bounded shuffle and separate validation data.
 - [Keep your tokenizer](workloads/rotary_train/README.md#train-on-packed-token-ids) and train or continue a rotary model with unsigned 16-bit or 32-bit IDs.
+- [Train with compact attention](workloads/rotary_lm/README.md#train-with-compact-attention) and [measure memory](workloads/attention_profile/README.md) on longer padded sequences.
 - [Stop inside a long epoch](workloads/rotary_train/README.md#stop-at-an-optimizer-update) and continue at the next shuffled batch on either host.
 - [Generate from padded prompts](workloads/rotary_lm/README.md#generate-from-padded-prompts) and measure when caching improves throughput.
 - [Continue a prompt from a checkpoint](workloads/rotary_train/README.md#generate-from-saved-weights) with greedy decoding or seeded top-k sampling.

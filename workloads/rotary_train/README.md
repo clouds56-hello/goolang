@@ -330,11 +330,20 @@ by the actual target count in that group, then clips the norm.
 | `GOO_MAX_GRAD_NORM` | 1.0 | Set to zero to disable clipping |
 | `GOO_DEVICE` | `cpu` | `cpu` or `cuda` for the first visible GPU |
 | `GOO_PRECISION` | `fp32` | `bf16` enables autocast during each forward with FP32 weights |
+| `GOO_COMPACT_ATTENTION` | 0 | Set to 1 for [causal attention without a square mask](../rotary_lm/README.md#train-with-compact-attention) |
 | `GOO_DETERMINISTIC` | 0 | Set to 1 to require [strict algorithms](../../packages/tensors/README.md#scope-deterministic-algorithms) |
 | `GOO_SAVE_STATE` | empty | Write a checkpoint after each trained and validated epoch |
 | `GOO_SAVE_EVERY` | 0 | Also save after every N global updates with a streaming sampler |
 | `GOO_MAX_UPDATES` | 0 | Stop at this global update or the requested epoch, whichever comes first. Zero disables the cap |
 | `GOO_RESUME` | empty | Start from a trusted checkpoint |
+
+For long windows, set `GOO_COMPACT_ATTENTION=1` before the first
+update. The trainer pads on the right, so this skips constructing
+a square mask without moving any tokens. It works with any sampler
+or input format. Keep the setting for all restarts. The generation
+commands read it from the saved configuration. See the
+[example restart](../../rfcs/0229-compact-rotary-attention.md#guide)
+and [memory measurements](../attention_profile/README.md).
 
 For a GPU run, allow the desired device in `CUDA_VISIBLE_DEVICES`
 before starting the process. Use a fresh checkpoint for the new

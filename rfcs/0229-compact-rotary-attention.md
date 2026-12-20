@@ -1,6 +1,6 @@
 # RFC 0229 · Compact padded sequences for rotary attention
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [rotary decoder](0220-rotary-decoder.md), [generation](0223-rotary-generation.md), [update restarts](0227-rotary-update-restarts.md), [packed inputs](0228-rotary-token-ids.md)
 
@@ -128,5 +128,29 @@ version, and how should generation handle a compact prompt cache?
 
 ## Decision and evidence
 
-Proposed for longer padded training runs while preserving the
-existing PyTorch interface and the default numerical path.
+Implemented the opt-in mode in the [layout](../workloads/rotary_lm/src/layout.goo),
+[decoder](../workloads/rotary_lm/src/decoder.goo) and
+[trainer](../workloads/rotary_train/README.md). The default stays
+dense for masked batches. Existing byte, shuffled and packed
+checkpoints loaded and reproduced saved prompts on the new hosts.
+
+The [layout checks](../tests/rotary_compact.py) inspect SDPA, token
+order and all 128 seven-column masks. Both module formats matched
+the dense logits and gradients in FP64 on CPU and CUDA. Against
+the [row-wise reference](../tests/rotary_reference.py), compact
+FP32 maximum gradient error was below 1e-8 and BF16 maximum
+relative gradient error was below 0.009 on both devices. Both
+installed wheels passed the decoder checks. The [trainer tests](../tests/rotary_training.py)
+verified restarts, inputs, optimizer, random state and generations
+from either checkpoint version. The CPU guide run matched a
+continuous 92-update checkpoint.
+
+The [profile](../workloads/attention_profile/README.md) recorded
+a peak allocation of 192.2 MiB with compact BF16 attention and
+496.7 MiB with explicit masks for four right-padded 4,096-column
+rows on a shared RTX 3080 Ti. Short runs could cost more time.
+A strict BF16 restart on the same device switched hosts after
+update one and matched the uninterrupted compact run at update
+six. Final validation loss was 3.964813, compared with 3.964976
+for a separate dense run. Different kernels and the cost of
+packing support leaving the choice explicit.

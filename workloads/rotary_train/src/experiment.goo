@@ -32,7 +32,8 @@ impl Experiment {
     let (training, validation) = Corpus::pair(options)?;
     torch::manual_seed(options.seed);
     let model = make_decoder(
-      options.vocab, options.width, options.heads, options.layers, options.ff_width, options.context + 1,
+      options.vocab, options.width, options.heads, options.layers, options.ff_width,
+      options.context + 1, options.compact_attention,
     )?.to(options.device);
     if options.bf16 { model.forward = mixed(model.forward, options.device); }
     let optimizer = AdamW(model.parameters(), lr: options.rate);

@@ -8,15 +8,14 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The rotary trainer now accepts byte and packed token data. Each
-masked batch still builds a square attention mask per row. Next,
-keep padding and causal behavior while reducing the memory needed
-by long sequences.
+Next, simplify Python dictionary and identity checks in the
+trainer. Then address the memory cost of projecting every
+position onto a large tokenizer vocabulary at once.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Train on longer sequences | Avoid full attention masks for ordinary padded batches, verify gradients and measure memory at longer contexts |
-| 2 | Simplify Python integration | Make identity and membership checks on Python objects as direct as comparisons in Goo |
+| 1 | Simplify Python integration | Make identity and membership checks on Python objects as direct as comparisons in Goo |
+| 2 | Train with a larger vocabulary | Bound temporary logits storage, verify gradients and measure the cost of splitting the output projection |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -500,6 +499,15 @@ the same units. A 320-entry tokenizer and both new wheel installs
 agreed with the reference on 40 IDs after a 52-update run.
 [The comparison](../workloads/rotary_train/README.md#compare-vocabulary-sizes)
 reports held-out bits per source byte.
+
+### 53. Reduce mask storage for long sequences
+
+[Compact attention](../workloads/rotary_lm/README.md#train-with-compact-attention)
+uses PyTorch's causal flag for padded training and validation.
+[All 128 masks](../tests/rotary_compact.py) on seven columns
+matched the dense model's scores and gradients on CPU and CUDA.
+[Measurements](../workloads/attention_profile/README.md) cover
+both right padding and gaps through 4,096 columns.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
