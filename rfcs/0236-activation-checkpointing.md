@@ -1,6 +1,6 @@
 # RFC 0236 · Activation checkpointing for the rotary decoder
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [rotary decoder](0220-rotary-decoder.md), [chunked loss](0233-chunked-projection-loss.md), [grouped queries](0234-grouped-query-attention.md)
 
@@ -82,5 +82,21 @@ selective recomputation justify exposing a finer control?
 
 ## Decision and evidence
 
-Proposed to let a training run exchange computation for memory
-without changing the saved model.
+Implemented the opt-in non-reentrant path in the [decoder](../workloads/rotary_lm/src/decoder.goo).
+The block callback captures one layer, its head geometry and shared
+position data. The [replay tests](../tests/rotary_replay.py) check
+gradients, including with frozen embeddings, stochastic hooks on
+CPU and CUDA, graph lifetime and Python exceptions.
+An early version only checked the gradient flag. A test with
+`enable_grad` nested in `inference_mode` exposed an attempt to
+save inference tensors, so the decoder checks both flags. The
+[training command tests](../tests/rotary_training.py) compare
+every gradient and AdamW update with ordinary training, and
+[packed restarts](../tests/rotary_tokens.py) combine grouped
+attention, chunking and BF16 replay across hosts.
+
+The [eight-layer profile](../workloads/loss_profile/README.md#measure-activation-checkpointing)
+measured a drop from 417.7 to 159.8 MiB on bytecode and from 430.6
+to 163.9 MiB on native Linux in peak PyTorch allocation on CUDA.
+Steps took longer on both devices. This trade-off supports leaving
+the switch off by default.

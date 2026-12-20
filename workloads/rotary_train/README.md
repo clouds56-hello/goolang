@@ -262,6 +262,20 @@ independently of compact attention and gradient accumulation.
 See the [loss rules](../causal_epoch/README.md#score-token-positions-in-chunks)
 and [local timings](../loss_profile/README.md).
 
+## Recompute block activations
+
+Set `GOO_CHECKPOINT_BLOCKS=1` before the first step to retain
+fewer activations. The decoder replays parts of the attention and
+feed-forward layers during backward. Validation and generation
+run normally. Combine this with `GOO_LOSS_CHUNK_SIZE` if the
+output projection also uses too much memory. See the
+[model rules](../rotary_lm/README.md#recompute-block-activations)
+and [local measurements](../loss_profile/README.md#measure-activation-checkpointing).
+
+Use the same value when resuming a run. The option defaults to
+zero for older snapshots. Set `GOO_SAVE_STATE` separately to
+write training progress to disk.
+
 ## Stop at an optimizer update
 
 After preparing the [streaming inputs](#stream-a-collection-of-files),
@@ -347,6 +361,7 @@ by the actual target count in that group, then clips the norm.
 | `GOO_MAX_GRAD_NORM` | 1.0 | Set to zero to disable clipping |
 | `GOO_DEVICE` | `cpu` | `cpu` or `cuda` for the first visible GPU |
 | `GOO_PRECISION` | `fp32` | `bf16` enables autocast during each forward with FP32 weights |
+| `GOO_CHECKPOINT_BLOCKS` | 0 | Set to 1 to [recompute block activations](#recompute-block-activations) during backward |
 | `GOO_COMPACT_ATTENTION` | 0 | Set to 1 for [causal attention without a square mask](../rotary_lm/README.md#train-with-compact-attention) |
 | `GOO_DETERMINISTIC` | 0 | Set to 1 to require [strict algorithms](../../packages/tensors/README.md#scope-deterministic-algorithms) |
 | `GOO_SAVE_STATE` | empty | Write a checkpoint after each trained and validated epoch |

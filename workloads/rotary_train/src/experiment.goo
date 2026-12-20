@@ -42,7 +42,7 @@ impl Experiment {
     torch::manual_seed(options.seed);
     let model = make_decoder(
       options.vocab, options.width, options.heads, options.layers, options.ff_width,
-      options.context + 1, options.compact_attention, options.kv_heads,
+      options.context + 1, options.compact_attention, options.kv_heads, options.checkpoint_blocks,
     )?.to(options.device);
     if options.bf16 {
       if options.loss_chunk_size > 0 {

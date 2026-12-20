@@ -212,7 +212,7 @@ def trace(options, train, valid, stream):
   return report, actual, actual_updates, published, starts
 
 
-def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False):
+def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False, replay=False):
   precision = "bf16" if bf16 else "fp32"
   torch.use_deterministic_algorithms(True)
   lines, inputs, updates, checkpoints, offsets = reference(train, valid, bf16, stream, compact)
@@ -222,6 +222,9 @@ def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False):
   options = dict(GOO_SAVE_STATE=str(target), GOO_PRECISION=precision)
   if compact:
     options["GOO_COMPACT_ATTENTION"] = "1"
+  if replay:
+    # Keep the oracle on the ordinary path and compare every gradient.
+    options["GOO_CHECKPOINT_BLOCKS"] = "1"
   if stream is not None:
     options.update(stream.options)
   report, actual, actual_updates, published, starts = trace(options, train, valid, stream)
@@ -235,6 +238,7 @@ def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False):
   baseline = load(target)
   exact(baseline, published[-1])
   assert baseline["settings"]["config"].get("compact_attention") is (True if compact else None)
+  assert baseline["settings"].get("checkpoint_blocks") is (True if replay else None)
   assert target.stat().st_mode & 0o777 == 0o600
   if stream is not None:
     stream.verify(baseline)
@@ -261,6 +265,8 @@ def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False):
   mode = "random" if stream is None else stream.description
   if compact:
     mode += " compact"
+  if replay:
+    mode += " replay"
   print(device, precision, mode, len(inputs), "batches, 6 updates and all restart fields matched")
   if stream is not None and len(stream.train) > 1:
     for state in checkpoints:
@@ -390,9 +396,11 @@ def main(folder):
   train.write_bytes(bytes((i * 73 + 11) % 256 for i in range(125)))
   valid.write_bytes(bytes((i * 19 + 23) % 256 for i in range(38)))
   compare(folder, train, valid, False)
+  compare(folder, train, valid, False, replay=True)
   check_command(command, folder, device, executable.is_file())
   if not args.cuda or torch.cuda.is_bf16_supported():
     compare(folder, train, valid, True)
+    compare(folder, train, valid, True, cross=False, replay=True)
   if not args.cuda:
     failures(folder, train, valid)
   check_streams(folder, run, compare, device, executable.is_file())

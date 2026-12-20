@@ -8,14 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, measure the cost of recomputing activations during training.
-Then reduce the memory used by large vocabulary embeddings.
+Next, share the input and output vocabulary weights.
+Then make Goo callbacks easier to use from existing Python clients.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Save fewer forward activations | Compare recomputation cost, gradients, RNG state and peak device memory across multiple layers |
-| 2 | Share rotary input and output weights | Check parameter identity, optimizer size and exact checkpoint restarts across hosts |
-| 3 | Support optional Python callback arguments | Call a Goo model with just the input IDs or with an explicit attention mask and check Python argument errors |
+| 1 | Share rotary input and output weights | Check parameter identity, optimizer size and exact checkpoint restarts across hosts |
+| 2 | Support optional Python callback arguments | Call a Goo model with just the input IDs or with an explicit attention mask and check Python argument errors |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -561,6 +560,15 @@ also shows how to collect leading dimensions from a tensor shape.
 The [loader test](../tests/fixtures/python_rest_tensors.py)
 checks that the original tensors carry gradients through each
 binding, including rows without extra features.
+
+### 60. Trade extra computation for activation memory
+
+Set [`GOO_CHECKPOINT_BLOCKS=1`](../workloads/rotary_train/README.md#recompute-block-activations)
+to recompute block internals during backward. The
+[eight-layer profile](../workloads/loss_profile/README.md#measure-activation-checkpointing)
+used about 62% less peak CUDA allocation on both hosts. Median
+step time rose from 30–36 ms to 53–54 ms. The ordinary path stays
+enabled by default.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

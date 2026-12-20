@@ -75,7 +75,8 @@ assert model.tokens.weight.grad is not None
 
 `make_decoder` requires `vocab_size` of at least two. The defaults
 are `width=64`, `heads=4`, `layers=2`, `ff_width=128`,
-`max_length=512`, `compact_attention=False` and `kv_heads=0`.
+`max_length=512`, `compact_attention=False`, `kv_heads=0` and
+`checkpoint_blocks=False`.
 Give each query head the same even number of coordinates.
 All sizes must be positive. Move the whole module to the chosen
 device and dtype before constructing an optimizer. Use the module's
@@ -164,6 +165,28 @@ The model accepts the same weights in either mode. Save
 kernels can round differently. Hooks on the embedding and blocks
 can see reordered columns. Prompt handling and caching in
 [generate](#generate-from-padded-prompts) are unchanged.
+
+## Recompute block activations
+
+Pass `checkpoint_blocks=True` when the saved tensors from the
+decoder blocks are filling device memory. Both the normal forward
+call and `forward_hidden` use PyTorch's non-reentrant activation
+checkpointing, once per block. Backward runs parts of each block
+again. The [profile](../loss_profile/README.md#measure-activation-checkpointing)
+compares peak memory and time per optimizer step.
+
+This works with frozen input embeddings, `torch.autograd.grad`,
+autocast, grouped heads, compact attention and chunked loss. The
+block list must be in training mode with gradients enabled.
+`model.eval()`, `torch.no_grad()` and cached generation bypass
+checkpointing. Saved weights and `model.config` are unchanged.
+Pass the flag again when rebuilding a model for further training.
+
+PyTorch preserves the torch RNG streams on CPU and the input
+device during replay. Keep the weights, precision settings and
+inputs stable between forward and backward. Projection hooks
+can run twice, or just once if replay stops early. Avoid stateful
+changes in those hooks and random draws from other generators.
 
 ## Project hidden states
 

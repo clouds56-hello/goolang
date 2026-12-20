@@ -31,6 +31,7 @@ fn settings(job: Experiment) -> PyObject {
     train_sha256: job.training.digest, held_out_sha256: job.validation.digest,
     device: opts.device, bf16: opts.bf16, deterministic: opts.strict,
   );
+  if opts.checkpoint_blocks { record["checkpoint_blocks"] = true; }
   if opts.loss_chunk_size > 0 { record["loss_chunk_size"] = opts.loss_chunk_size; }
   if job.training.packed() { record["token_format"] = "packed"; }
   if opts.sampler != "random" {

@@ -1,5 +1,6 @@
-use python::PyObject;
+use python::{PyObject, torch};
 use python::torch::nn;
+use python::torch::utils::checkpoint::checkpoint;
 use python::builtins as py;
 use block::{Heads, make_block, apply_block, normalization, projection};
 use positions::{Positions, validate, frequencies};
@@ -14,6 +15,14 @@ struct Decoder {
   heads: Heads,
   max_length: int,
   compact_attention: bool,
+  checkpoint_blocks: bool,
+}
+
+// Capture only the block and its shared position data. Autograd can
+// replay this callback long after the forward loop has returned.
+fn recompute(block: PyObject, input: PyObject, heads: Heads, positions: Positions) -> PyObject {
+  let run = PyObject::callback((x: PyObject) => apply_block(block, x, heads, positions));
+  checkpoint(run, input, use_reentrant: false)
 }
 
 impl Decoder {
@@ -22,9 +31,15 @@ impl Decoder {
     let layout = Layout::new(ids, present, self.compact_attention);
     let rates = frequencies(self.tokens, self.heads.width);
     let positions = Positions::prefix(layout.ids, layout.mask, rates);
+    let replay = self.checkpoint_blocks && bool(self.blocks.training) &&
+      bool(torch::is_grad_enabled()) && !bool(torch::is_inference_mode_enabled());
     let mut hidden = self.tokens(layout.ids);
     for block in self.blocks {
-      hidden = apply_block(block, hidden, self.heads, positions);
+      hidden = if replay {
+        recompute(block, hidden, self.heads, positions)
+      } else {
+        apply_block(block, hidden, self.heads, positions)
+      };
     }
     Result::Ok((layout, self.norm(layout.restore(hidden))))
   }
@@ -46,7 +61,7 @@ impl Decoder {
 pub fn make_decoder(
   vocab_size: int, width: int = 64n, heads: int = 4n, layers: int = 2n,
   ff_width: int = 128n, max_length: int = 512n, compact_attention: bool = false,
-  kv_heads: int = 0n,
+  kv_heads: int = 0n, checkpoint_blocks: bool = false,
 ) -> Result<PyObject, str> {
   if vocab_size < 2 { return Result::Err("vocab_size must be at least two"); }
   if width < 1 || heads < 1 || layers < 1 || ff_width < 1 || max_length < 1 {
@@ -63,7 +78,7 @@ pub fn make_decoder(
   let norm = normalization(width);
   let head = projection(width, vocab_size);
   let decoder = Decoder {
-    tokens, blocks, norm, head, heads: layout, max_length, compact_attention,
+    tokens, blocks, norm, head, heads: layout, max_length, compact_attention, checkpoint_blocks,
   };
   let model = nn::Module();
   model.config = py::dict(

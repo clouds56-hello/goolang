@@ -195,6 +195,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Keep your tokenizer](workloads/rotary_train/README.md#train-on-packed-token-ids) and train or continue a rotary model with unsigned 16-bit or 32-bit IDs.
 - [Train with compact attention](workloads/rotary_lm/README.md#train-with-compact-attention) and [measure memory](workloads/attention_profile/README.md) on longer padded sequences.
 - [Bound large-vocabulary loss memory](workloads/rotary_train/README.md#bound-output-memory) and [compare projection sizes](workloads/loss_profile/README.md) on CPU or CUDA.
+- [Recompute decoder activations](workloads/rotary_train/README.md#recompute-block-activations) and [measure the time and memory trade-off](workloads/loss_profile/README.md#measure-activation-checkpointing) on a deeper model.
 - [Stop inside a long epoch](workloads/rotary_train/README.md#stop-at-an-optimizer-update) and continue at the next shuffled batch on either host.
 - [Share keys and values across query heads](workloads/rotary_lm/README.md#share-keys-and-values-across-query-heads) to train a decoder with a smaller generation cache.
 - [Generate from padded prompts](workloads/rotary_lm/README.md#generate-from-padded-prompts) and measure when caching improves throughput.

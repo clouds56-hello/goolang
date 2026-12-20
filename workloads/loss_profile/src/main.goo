@@ -28,9 +28,16 @@ struct Step {
 }
 
 impl Step {
-  fn new(vocab: int, length: int, chunk: int, device: str) -> Result<Self, str> {
+  fn new(vocab: int, length: int, chunk: int, device: str, preset: str) -> Result<Self, str> {
     torch::manual_seed(42);
-    let model = make_decoder(vocab, 64n, 4n, 2n, 128n, length + 1, true)?.to(device);
+    let (width, layers, inner) = if preset == "small" {
+      (64n, 2n, 128n)
+    } else {
+      (256n, 8n, 768n)
+    };
+    let model = make_decoder(
+      vocab, width, 4n, layers, inner, length + 1, true, checkpoint_blocks: preset == "recompute",
+    )?.to(device);
     // Exercise AdamW, including moments, while keeping each objective identical.
     let optimizer = AdamW(model.parameters(), lr: 0.0);
     let ids = torch::randint(vocab, [2n, length + 1], device: device);
@@ -74,8 +81,10 @@ impl Step {
 }
 
 fn profile() -> Result<(), str> {
-  let [width, length, limit] = args() else {
-    return Result::Err("expected VOCAB CONTEXT CHUNK");
+  let (width, length, limit, preset) = match args() {
+    [v, c, n] => (v, c, n, "small"),
+    [v, c, n, mode] if mode == "deep" || mode == "recompute" => (v, c, n, mode),
+    _ => { return Result::Err("expected VOCAB CONTEXT CHUNK [deep|recompute]"); },
   };
   let vocab = number(width, 2n, 262144n)?;
   let context = number(length, 1n, 8192n)?;
@@ -84,7 +93,8 @@ fn profile() -> Result<(), str> {
   if device != "cpu" && device != "cuda" { return Result::Err("expected cpu or cuda"); }
   torch::set_num_threads(1);
   println(str(torch::__version__), device, "fp32", "vocab", vocab, "context", context, "chunk", chunk);
-  Step::new(vocab, context, chunk, device)?.measure(device == "cuda")
+  if preset != "small" { println("preset", preset); }
+  Step::new(vocab, context, chunk, device, preset)?.measure(device == "cuda")
 }
 
 fn main() {

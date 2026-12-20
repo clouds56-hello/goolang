@@ -254,5 +254,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0233](0233-chunked-projection-loss.md) | Chunked output projection and loss | Implemented |
 | [0234](0234-grouped-query-attention.md) | Grouped-query attention for the rotary decoder | Implemented |
 | [0235](0235-python-rest-bindings.md) | Tuple rest bindings for Python iterables | Implemented |
-| [0236](0236-activation-checkpointing.md) | Activation checkpointing for the rotary decoder | Proposed |
+| [0236](0236-activation-checkpointing.md) | Activation checkpointing for the rotary decoder | Implemented |
 | [0237](0237-rotary-weight-tying.md) | Tied vocabulary weights for the rotary decoder | Proposed |

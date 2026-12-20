@@ -78,3 +78,44 @@ it on the actual training data.
 See [RFC 0233](../../rfcs/0233-chunked-projection-loss.md) for
 the gradient calculation and [the tests](../../tests/rotary_loss.py)
 for comparisons with dense PyTorch.
+
+## Measure activation checkpointing
+
+Use a small vocabulary to isolate the cost of storing intermediate
+activations in a deeper decoder. The optional fourth argument
+selects eight layers of width 256 with four heads and feed-forward
+width 768. `deep` keeps the ordinary autograd graph and `recompute`
+enables [activation checkpointing](../rotary_lm/README.md#recompute-block-activations).
+Both use the same data, initialization and training loop.
+
+After the [build above](#run-locally), run each variant in its
+own process. Set `GOO_DEVICE=cuda` to repeat the loop on CUDA.
+
+```sh
+export GOO_DEVICE=cpu OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for mode in deep recompute; do
+  python3 -I target/profiles/loss.pyc 256 1024 0 "$mode"
+  target/profiles/loss 256 1024 0 "$mode"
+done
+```
+
+On the same machine and software stack as above, both variants
+scored 2,048 targets with loss 5.6898069 on CPU and 5.7102804 on
+CUDA. Each timing includes forward, backward and AdamW. CPU
+memory is process peak RSS. CUDA memory counts peak allocations
+reported by PyTorch after warmup.
+
+| Host | Recompute | CPU peak MiB | CPU median ms | CUDA peak MiB | CUDA median ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Bytecode | Off | 1188.4 | 1903.20 | 417.7 | 29.76 |
+| Bytecode | On | 906.8 | 2810.52 | 159.8 | 54.47 |
+| Native | Off | 1190.3 | 1927.01 | 430.6 | 36.20 |
+| Native | On | 926.0 | 2600.99 | 163.9 | 53.12 |
+
+Here the extra work reduced peak CUDA allocation by about 62%.
+Across the five measured steps, GPU times ranged from 26 to 37 ms
+with the ordinary graph and 41 to 60 ms with replay. Timing on a
+shared device varies. Use the option when saved activations are
+a limiting factor and check again at the intended batch size.
+For gradient and random-state checks see the [replay tests](../../tests/rotary_replay.py)
+and [RFC 0236](../../rfcs/0236-activation-checkpointing.md).
