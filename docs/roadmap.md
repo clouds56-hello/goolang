@@ -8,19 +8,19 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-A project can now train its own Python model with a
-[Goo epoch loop](../workloads/causal_epoch/README.md) or use
-the standalone transformer. Both paths depend on CPython for
-PyTorch. The next checks focus on model architecture and devices.
+A [Goo epoch loop](../workloads/causal_epoch/README.md) can train an
+existing Python model. The next step is to move the model itself into
+Goo while keeping the Python caller, optimizer and loader.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Train a decoder with rotary positions, RMS normalization and a gated feed-forward layer | Compare scores, gradients and optimizer updates with independent PyTorch and evaluate on held-out data |
-| 2 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
+| 1 | [Give Goo callbacks stable Python names](../rfcs/0219-python-keyword-callbacks.md) | Call a captured Goo forward pass with a keyword batch and check results and gradients on both hosts |
+| 2 | Train a decoder with rotary positions, RMS normalization and a gated feed-forward layer | Compare scores, gradients and optimizer updates with independent PyTorch and evaluate on held-out data |
+| 3 | Make deterministic training an explicit choice | Repeat longer BF16 attention runs after changing hosts and reject incompatible restart settings |
 
-CPU results establish correctness on the tested hosts. CUDA code
-generation can be tested without a GPU, but training and timing on
-a real accelerator require hardware.
+The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
+record both the short exact restarts and longer runs where the
+same seed gave different results. Hardware tests stay optional.
 
 ## Where to start
 
@@ -399,6 +399,15 @@ wheels matched an independent loop at all nine updates, including
 [sample client](../examples/causal_epoch/host.py) used 28,712 training
 targets per epoch and lowered loss from 5.56 to 3.11 on a separate
 document.
+
+### 42. Check CUDA training and recovery
+
+On a shared RTX 3080 Ti the [GPU checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
+matched every gradient and optimizer update and recovered a short
+training run in either host. For four 512-token rows, bytecode FP32
+training measured 251k tokens/s with a square mask and 342k with
+SDPA. Longer BF16 SDPA runs needed deterministic algorithms to
+repeat exactly.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

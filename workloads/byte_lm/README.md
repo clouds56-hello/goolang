@@ -442,6 +442,68 @@ The test also checked suffix isolation, masked reference gradients
 and exact optimizer state against a separate implementation of the
 same attention operation. See [RFC 0212](../../rfcs/0212-causal-attention.md).
 
+### Check attention on CUDA
+
+Run these checks in a fresh shell on Linux with a CUDA build of
+PyTorch, a compatible device, CPython headers and Clang with NVPTX.
+The second pass requires BF16 support. The
+[training test](../../tests/cuda_training.py) uses the first visible GPU.
+
+```sh
+cargo build --release --locked
+export GOO_DEVICE=cuda GOO_TEST_NATIVE=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for precision in fp32 bf16; do
+  export GOO_PRECISION=$precision
+  cargo test --locked --release --test kernels --test extensions -- --ignored --nocapture --test-threads=1
+  cargo test --locked --release --test python -- byte_lm_training cuda_graph_training --ignored --nocapture --test-threads=1
+  cargo test --locked --release --test cuda_training -- --ignored --nocapture
+  GOO_CONTEXT=512 GOO_BATCH_SIZE=4 GOO_WIDTH=128 GOO_LAYERS=4 GOO_STEPS=64 GOO_ROUNDS=3 bun scripts/benchmark_loss.ts --attention
+done
+```
+
+On a shared GeForce RTX 3080 Ti with driver 620.70.06, CPython
+3.14.10 and PyTorch 2.15.0, both hosts matched the independent
+SDPA model on every gradient, weight and AdamW moment for three
+updates with activation checkpointing, ignored labels and clipping.
+Both generation paths matched 12 greedy tokens. A separate
+[Python model](../causal_epoch/README.md) matched two updates
+including a partial accumulation group. The kernel tests covered
+four floating-point formats. The [graph tests](../../tests/replay.py)
+matched eager training in ten cases per precision.
+
+The following results use random IDs, 661,504 parameters, four heads,
+a 256-token vocabulary and flat loss. Each fresh process warmed up
+for three steps, then timed 64 steps including random input generation,
+forward, backward and AdamW. CUDA synchronized before and after timing.
+The table shows median tokens/s and the range over three processes.
+Peak MiB counts memory allocated by PyTorch on the device after the
+warmup reset, including the live model and optimizer. Loading a corpus,
+compiling, saving and evaluating are outside the timed interval.
+
+| Precision | Host | Masked tokens/s (range) | SDPA tokens/s (range) | Masked peak MiB | SDPA peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| FP32 | Bytecode | 250,890 (246,834–284,192) | 342,084 (333,045–344,488) | 80.1 | 70.1 |
+| FP32 | Native | 252,276 (250,502–277,665) | 293,452 (292,472–338,319) | 88.9 | 76.6 |
+| BF16 | Bytecode | 215,412 (215,370–243,910) | 275,151 (261,998–300,530) | 52.1 | 48.1 |
+| BF16 | Native | 223,225 (186,420–232,672) | 292,742 (268,287–295,567) | 58.9 | 53.8 |
+
+Treat these timings as one device and shape. On this machine SDPA
+used less memory in all four comparisons. BF16 saved memory but
+did not consistently increase throughput.
+
+For short 32-token runs, changing hosts after three or five steps
+matched the uninterrupted seven-step checkpoint, including optimizer
+state and CUDA random state. A seed alone did **not** reproduce the
+longer BF16 SDPA runs. Their final losses ranged from 5.549973 to
+5.550812. In a separate controlled comparison, setting
+`CUBLAS_WORKSPACE_CONFIG=:4096:8` before startup and calling
+`torch.use_deterministic_algorithms(True)` reproduced all 67 losses
+and all 54 parameter tensors in three repeats. The training test
+also compares the long deterministic runs across hosts. It uses
+`flat` loss because PyTorch rejected `sequence` loss in strict
+deterministic mode on this device. Check again after changing the
+device, driver or PyTorch version.
+
 ## Train on independent examples
 
 Use a Goo [collator](src/loader.goo) to train a batch of independent

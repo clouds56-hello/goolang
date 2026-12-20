@@ -62,7 +62,7 @@ def predict(model, x, ordered_rms):
 
 def causal_scores(model, ids, kernel):
   batch, length = ids.shape
-  state = model["tokens"](ids) + model["positions"](torch.arange(length))
+  state = model["tokens"](ids) + model["positions"](torch.arange(length, device=ids.device))
   for layer in model["layers"] if "layers" in model else [model["layer"]]:
     module = layer.self_attn
     qkv = functional.linear(state, module.in_proj_weight, module.in_proj_bias)
