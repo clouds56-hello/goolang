@@ -236,3 +236,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0215](0215-generation-cache.md) | Reuse attention keys and values during generation | Implemented |
 | [0216](0216-parallel-record-restart.md) | Restart data parallel training on JSON Lines shards | Proposed |
 | [0217](0217-python-comparisons.md) | Rich comparisons with Python objects | Proposed |
+| [0218](0218-python-training-epoch.md) | Train a Python model for one epoch in Goo | Proposed |
