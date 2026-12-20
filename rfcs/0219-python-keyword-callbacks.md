@@ -1,6 +1,6 @@
 # RFC 0219 · Python keyword arguments for Goo callbacks
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Goo callbacks](0167-python-callbacks.md), [Python keyword arguments](0183-python-keyword-arguments.md), [typed callback results](0196-python-batch-callbacks.md), [training epochs](0218-python-training-epoch.md)
 
@@ -113,5 +113,15 @@ a caller distinguish omission from a supplied Python value?
 
 ## Decision and evidence
 
-Proposed to make captured Goo callables usable with keyword-based
-Python interfaces.
+Implemented `PyObject::named_callback` for both Python hosts.
+The [client tests](../tests/fixtures/python_keyword_callbacks.py)
+passed on CPython 3.12, 3.13 and 3.14, including signatures,
+checked conversions, reentry and cyclic collection. The compiler
+[checks](../tests/cli/python_keyword_callbacks.rs) cover direct
+references in reordered modules and reject lost labels.
+
+The [Goo forward method](../tests/fixtures/keyword_model/src/model.goo)
+and [epoch loop](../workloads/causal_epoch/README.md) worked together
+as two installed wheels on each host. The [training client](../tests/fixtures/keyword_forward.py)
+matched PyTorch on logits, gradients, weights and AdamW state for
+three updates. The existing positional callback remains unchanged.

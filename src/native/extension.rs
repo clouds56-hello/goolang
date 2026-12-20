@@ -219,28 +219,14 @@ pub(super) fn generate(
       if f.kernel {
         writeln!(out, "  if (kwargs && PyDict_GET_SIZE(kwargs)) return kernel_out(module, args, kwargs, {}, kernels_{id}, out_{id});", args.len()).unwrap();
       } else {
-        let mut labels: Vec<_> = params
-          .names
-          .iter()
-          .enumerate()
-          .skip(params.positional_only)
-          .collect();
-        labels.sort_unstable_by_key(|&(_, label)| label);
-        writeln!(out, "  static const Keyword labels[] = {{").unwrap();
-        for (slot, label) in labels {
-          writeln!(out, "    {{ {}, {slot} }},", escape(label.as_bytes())).unwrap();
-        }
-        let omitted = if f.python_defaults.is_empty() {
-          String::new()
-        } else {
-          format!("PyTuple_GET_SIZE(args) < {} || ", args.len())
-        };
-        writeln!(
+        python::keyword_dispatch(
           out,
-          "  }};
-  if ({omitted}(kwargs && PyDict_GET_SIZE(kwargs))) return keyword_call(module, args, kwargs, call_{id}, {}, {}, {}, {}, labels);",
-          escape(f.name.as_bytes()), args.len(), params.positional_only, params.required,
-        ).unwrap();
+          &params,
+          &f.name,
+          "guard",
+          "module",
+          &format!("call_{id}"),
+        );
       }
       (
         "(PyCFunction)(void (*)(void))",

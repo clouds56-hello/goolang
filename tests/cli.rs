@@ -36,6 +36,8 @@ mod python_defaults;
 mod python_expansion;
 #[path = "cli/python_iteration.rs"]
 mod python_iteration;
+#[path = "cli/python_keyword_callbacks.rs"]
+mod python_keyword_callbacks;
 #[path = "cli/python_keywords.rs"]
 mod python_keywords;
 #[path = "cli/python_operators.rs"]

@@ -74,7 +74,8 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `call(*values, **options)` | [Forward a Python call](#forward-a-python-call) |
 | `for batch in loader { ... }` | [Read one Python item at a time](#iterate-over-python-objects) |
 | `for (inputs, labels) in loader { ... }` | [Unpack each Python batch](#unpack-python-iterables) |
-| `PyObject::callback(score)` | Let Python call the typed Goo function `score` |
+| `PyObject::callback(score)` | Let Python call `score` positionally |
+| `PyObject::named_callback(score)` | [Accept Python keywords](#call-a-goo-function-by-keyword) as well |
 
 - The usual file and block scope rules apply. A local module tree or direct
   dependency named `python` keeps its meaning. Expose a Goo wrapper to
@@ -677,6 +678,75 @@ Keep large tensors as `PyObject` references. The
 [training example](../workloads/byte_lm/README.md#scale-a-parameter-gradient)
 uses one call per parameter gradient. For work per tensor element see
 [numerical kernels](kernels.md).
+
+### Call a Goo function by keyword
+
+Use `PyObject::named_callback` when Python passes arguments by
+name. Here the callback remembers two PyTorch modules. Registering
+both as children makes their parameters visible to `model.parameters()`
+and `model.state_dict()`.
+
+```rust
+use python::PyObject;
+use python::torch::nn;
+
+// Keep the embedding and projection registered with PyTorch. Capture
+// the child modules so forward doesn't need to retain its own parent.
+pub fn make_model(vocabulary: i32, width: i32) -> PyObject {
+  let model = nn::Module();
+  let tokens = nn::Embedding(vocabulary, width);
+  let output = nn::Linear(width, vocabulary);
+  model.tokens = tokens;
+  model.output = output;
+  model.forward = PyObject::named_callback((input_ids: PyObject, attention_mask: PyObject) => {
+    let features = tokens(input_ids) * attention_mask.unsqueeze(-1);
+    output(features)
+  });
+  model
+}
+```
+
+Build the [example package](../tests/fixtures/keyword_model/src/model.goo)
+in a Python environment with PyTorch using
+`goo wheel tests/fixtures/keyword_model --out-dir target/wheels`.
+[Install the wheel](#install-a-compiled-module), then run this client.
+
+```python
+import torch
+import keyword_model
+
+model = keyword_model.make_model(17, width=8)
+batch = {
+  "attention_mask": torch.tensor([[True, True, False]]),
+  "input_ids": torch.tensor([[2, 6, 0]]),
+}
+scores = model(**batch)
+assert scores.shape == (1, 3, 17)
+scores[:, :2].sum().backward()
+assert model.tokens.weight.grad is not None
+```
+
+The [training client](../tests/fixtures/keyword_forward.py) passes
+this model to the [Goo epoch loop](../workloads/causal_epoch/README.md).
+Keep the same child modules after creating a callback. It captures
+their identities. To copy the model, create another one and load
+its state dictionary.
+
+- Pass an inline typed lambda, a direct function such as
+  `PyObject::named_callback(score)` or a bound method such as
+  `PyObject::named_callback(window.split)`. A bound receiver
+  is already supplied. Every other argument is required, including
+  parameters with a Goo default.
+- A stored function value has no labels in its type. Wrap it with
+  `PyObject::named_callback((value: i32) => f(value))` to choose
+  a stable Python name.
+- An unnamed pattern and everything before it remain positional-only.
+  Use `pair @ (x, y)` to name the whole pair. The fields `x` and
+  `y` are locals. Missing, duplicate and unknown arguments raise
+  `TypeError` before the body runs.
+- `PyObject::callback` keeps its positional-only interface. Both
+  forms use the same conversions, error handling and capture rules.
+  See [RFC 0219](../rfcs/0219-python-keyword-callbacks.md).
 
 ### Receive a batch and report a bad row
 

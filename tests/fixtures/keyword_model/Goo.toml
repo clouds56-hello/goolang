@@ -1,0 +1,6 @@
+[package]
+name = "keyword_model"
+version = "0.1.0"
+
+[python]
+requires = ["torch"]

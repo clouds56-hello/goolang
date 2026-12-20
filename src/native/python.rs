@@ -142,6 +142,41 @@ pub(super) fn return_value(out: &mut String, converter: &str, call: &str, error:
   .unwrap();
 }
 
+/// Sort the keyword lookup table once, while preserving the argument
+/// slots used by the positional implementation.
+pub(super) fn keyword_dispatch(
+  out: &mut String,
+  params: &crate::python::Parameters,
+  name: &str,
+  guard: &str,
+  target: &str,
+  body: &str,
+) {
+  let count = params.names.len();
+  let mut labels: Vec<_> = params
+    .names
+    .iter()
+    .enumerate()
+    .skip(params.positional_only)
+    .collect();
+  labels.sort_unstable_by_key(|&(_, label)| label);
+  writeln!(out, "  static const Keyword labels[] = {{").unwrap();
+  for (slot, label) in labels {
+    writeln!(out, "    {{ {}, {slot} }},", escape(label.as_bytes())).unwrap();
+  }
+  let omitted = if params.required < count {
+    format!("PyTuple_GET_SIZE(args) < {count} || ")
+  } else {
+    String::new()
+  };
+  writeln!(
+    out,
+    "  }};
+  if ({omitted}(kwargs && PyDict_GET_SIZE(kwargs))) return keyword_call({guard}, {target}, args, kwargs, {body}, {}, {count}, {}, {}, labels);",
+    escape(name.as_bytes()), params.positional_only, params.required,
+  ).unwrap();
+}
+
 #[derive(Default)]
 pub(super) struct Conversions {
   ids: BTreeMap<Ty, usize>,
@@ -162,13 +197,44 @@ impl Conversions {
     )
     .unwrap();
     return_value(out, &result, &format!("f{id}(slots[0], slots + 1)"), error);
+    let params = crate::python::Parameters::new(f);
+    let named = params.names.len() > params.positional_only;
+    let (extra, cast, flags) = if named {
+      (
+        ", PyObject *kwargs",
+        "(PyCFunction)(void (*)(void))",
+        "METH_VARARGS | METH_KEYWORDS",
+      )
+    } else {
+      ("", "", "METH_VARARGS")
+    };
     writeln!(
       out,
       "}}
-static PyObject *adapter_call_{id}(PyObject *state, PyObject *args) {{
-  return guard_call(PyTuple_GET_ITEM(state, 0), state, args, adapter_body_{id});
+static PyObject *adapter_call_{id}(PyObject *state, PyObject *args{extra}) {{"
+    )
+    .unwrap();
+    if named {
+      keyword_dispatch(
+        out,
+        &params,
+        "callback",
+        "callback_guard",
+        "state",
+        &format!("adapter_body_{id}"),
+      );
+    }
+    let doc = if params.names.is_empty() {
+      None
+    } else {
+      params.text_signature("callback")
+    }
+    .map_or_else(|| "NULL".to_owned(), |s| escape(s.as_bytes()));
+    writeln!(
+      out,
+      "  return callback_guard(state, args, adapter_body_{id});
 }}
-static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARARGS, NULL }};"
+static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {flags}, {doc} }};"
     )
     .unwrap();
   }

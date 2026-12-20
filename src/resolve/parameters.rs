@@ -16,6 +16,13 @@ pub(crate) fn refutable(pattern: &Pattern) -> Diagnostic {
 }
 
 impl Parameters {
+  pub(crate) fn label(pattern: &Pattern) -> Option<&Ident> {
+    match &pattern.value {
+      PatternKind::Bind(name, _) | PatternKind::At(name, ..) if name.value != "_" => Some(name),
+      _ => None,
+    }
+  }
+
   pub(crate) fn bindings<'a, T>(
     self,
     env: &Environment<'_>,
@@ -178,10 +185,13 @@ impl Signature<'_> {
 
   // Only a whole input has a label. Names projected from it are locals.
   pub(crate) fn label(&self, slot: usize) -> Option<&Ident> {
-    match &self.patterns[slot].value {
-      PatternKind::Bind(name, _) | PatternKind::At(name, ..) if name.value != "_" => Some(name),
-      _ => None,
-    }
+    Parameters::label(self.patterns[slot])
+  }
+
+  pub(crate) fn labels(&self, implicit: usize) -> Vec<Option<String>> {
+    (implicit..self.params.len())
+      .map(|i| self.label(i).map(|name| name.value.clone()))
+      .collect()
   }
 
   pub(crate) fn argument_name(&self, slot: usize, implicit: usize) -> String {

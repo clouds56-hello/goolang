@@ -457,6 +457,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   }
   if !callbacks.is_empty() || matches!(mode, Mode::Extension { .. }) {
     out.push_str(include_str!("guard.c"));
+    out.push_str(include_str!("keywords.c"));
   }
   if !callbacks.is_empty() {
     out.push_str(include_str!("callbacks.c"));

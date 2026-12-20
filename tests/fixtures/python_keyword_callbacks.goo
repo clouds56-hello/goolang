@@ -1,0 +1,76 @@
+use python::PyObject;
+
+type Object = PyObject;
+type TestResult<T> = Result<T, str>;
+
+pub fn score(offset: i32) -> Object {
+  PyObject::named_callback((value: i32, scale: i32) => value * scale + offset)
+}
+
+pub fn subtract() -> Object { PyObject::named_callback(difference) }
+
+fn difference(left: i32, right: i32 = 2) -> i32 { left - right }
+
+pub fn legacy() -> Object { PyObject::callback(difference) }
+
+struct Counter { origin: i32 }
+impl Counter {
+  fn advance(self, amount: i32, count: i32) -> i32 {
+    self.origin + amount * count
+  }
+}
+
+fn counter(event: Object) -> Counter { Counter { origin: i32(event()) } }
+
+pub fn bound(event: Object) -> Object {
+  PyObject::named_callback(counter(event).advance)
+}
+
+pub fn specialized() -> Object { PyObject::named_callback(same::<int>) }
+fn same<T>(item: T) -> T { item }
+
+pub fn alias() -> Object {
+  let op = difference;
+  PyObject::named_callback((start: i32, delta: i32) => op(start, delta))
+}
+
+pub fn mixed() -> Object { PyObject::named_callback(partial) }
+
+fn partial(a: i32, _: i32, (x, y): (i32, i32), _arg1: i32, z: i32) -> i32 {
+  a + x + y + _arg1 + z
+}
+
+pub fn named_pair() -> Object {
+  PyObject::named_callback((pair @ (x, y): (i32, i32), weight: i32) => (x - y) * weight)
+}
+
+pub fn hidden() -> Object {
+  PyObject::named_callback((_closure: i32, _closure_: i32) => _closure - _closure_)
+}
+
+pub fn unicode() -> Object { PyObject::named_callback((城市: str, café: str) => 城市 + café) }
+pub fn reserved() -> Object { PyObject::named_callback((class: i32, module: i32) => class + module) }
+pub fn empty() -> Object { PyObject::named_callback(() => 42) }
+
+pub fn track(event: Object) -> Object {
+  PyObject::named_callback((tag: str, values: [int]) -> TestResult<[int]> {
+    event(tag);
+    if values.len() == 0 { return Result::Err("missing values"); }
+    Result::Ok(values)
+  })
+}
+
+pub fn try_item(error: Object) -> Object {
+  PyObject::named_callback((items: [Object]) -> Result<Object, Object> {
+    if items.len() == 0 { return Result::Err(error); }
+    Result::Ok(items[0])
+  })
+}
+
+pub fn invoke(visit: Object) -> Object {
+  PyObject::named_callback((item: Object) => visit(item: item))
+}
+
+pub fn retain(owner: Object) -> Object {
+  PyObject::named_callback((value: Object) => (owner, value))
+}

@@ -381,6 +381,7 @@ impl Evaluator<'_> {
               BuiltinMember::ArrayFromHex
               | BuiltinMember::TextMap
               | BuiltinMember::PythonCallback
+              | BuiltinMember::PythonNamedCallback
               | BuiltinMember::DictFromKeys(_) => Err(invalid()),
             };
           }

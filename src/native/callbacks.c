@@ -6,6 +6,10 @@ extern W gc_restore_callback(W);
 extern void gc_attach_callback(W, uintptr_t);
 extern W goo_alloc(W);
 
+static PyObject *callback_guard(PyObject *state, PyObject *args, PyCFunction body) {
+  return guard_call(PyTuple_GET_ITEM(state, 0), state, args, body);
+}
+
 static W py_callback(PyMethodDef *method, W closure) {
   W image = gc_capture_callback(closure, GOO_ALLOC_LIMIT);
   if (!image) {

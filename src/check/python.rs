@@ -72,7 +72,50 @@ impl Builder<'_, '_> {
     Ok(self.python_value(PythonOp::Binary(op, operand(left)?, operand(right)?)))
   }
 
-  pub(super) fn python_callback(&mut self, expr: &Expr) -> Result<Value> {
+  // A function type has no labels. Only a closure constructed by this
+  // expression can supply them. Never recover a name from a prior binding.
+  fn callback_labels(
+    &self,
+    expr: &Expr,
+    start: usize,
+    value: &Value,
+  ) -> Result<Vec<Option<String>>> {
+    use ExprKind::*;
+    if let Lambda(params, _) = &expr.value {
+      return Ok(
+        params
+          .iter()
+          .map(|(pattern, _)| {
+            crate::resolve::Parameters::label(pattern).map(|name| name.value.clone())
+          })
+          .collect(),
+      );
+    }
+    if matches!(
+      expr.value,
+      Var(_) | Variant(..) | Specialize(..) | Field(..)
+    ) && let Some(Inst::Set(dest, Op::Closure(id, _))) =
+      self.code.get(start..).and_then(|code| code.last())
+      && *dest == value.reg
+    {
+      if let Some(sig) = self.env.functions.get(*id) {
+        return Ok(sig.labels(0));
+      }
+      let index = *id - self.env.functions.len();
+      if let Some(&method) = self.generated.method_sources.get(&index) {
+        return Ok(self.env.functions[method].labels(1));
+      }
+    }
+    Err(
+      expr
+        .span
+        .error("named_callback needs an inline lambda, function or bound method")
+        .help("Wrap a stored function in a typed lambda to name its arguments."),
+    )
+  }
+
+  pub(super) fn python_callback(&mut self, expr: &Expr, named: bool) -> Result<Value> {
+    let start = self.code.len();
     let value = self.expr(expr, None)?;
     if value.ty == Ty::Never {
       return Ok(value);
@@ -82,6 +125,11 @@ impl Builder<'_, '_> {
         "Python callback requires a Goo function, found {}",
         value.ty
       )));
+    };
+    let parameter_labels = if named {
+      self.callback_labels(expr, start, &value)?
+    } else {
+      vec![]
     };
     let (success, raises) = match result.outcome() {
       Some(crate::types::Outcome {
@@ -136,7 +184,7 @@ impl Builder<'_, '_> {
       public: false,
       kernel: false,
       kernel_options: Default::default(),
-      parameter_labels: vec![],
+      parameter_labels,
       python_defaults: Default::default(),
       python_raises: raises,
       params: vec![Ty::PyObject; params.len()],

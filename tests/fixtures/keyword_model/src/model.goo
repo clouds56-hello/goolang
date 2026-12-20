@@ -1,0 +1,17 @@
+use python::PyObject;
+use python::torch::nn;
+
+// Keep the embedding and projection registered with PyTorch. Capture
+// the child modules so forward doesn't need to retain its own parent.
+pub fn make_model(vocabulary: i32, width: i32) -> PyObject {
+  let model = nn::Module();
+  let tokens = nn::Embedding(vocabulary, width);
+  let output = nn::Linear(width, vocabulary);
+  model.tokens = tokens;
+  model.output = output;
+  model.forward = PyObject::named_callback((input_ids: PyObject, attention_mask: PyObject) => {
+    let features = tokens(input_ids) * attention_mask.unsqueeze(-1);
+    output(features)
+  });
+  model
+}

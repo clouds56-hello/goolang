@@ -156,7 +156,17 @@ fn emit_module(
     );
     let mut flow = emit::Flow::default();
     if callbacks.contains(&id) {
-      f.code.positional_only = f.code.arguments;
+      let params = Parameters::new(function);
+      f.code.positional_only = params.positional_only as u32 + 1;
+      if !params.names.is_empty() {
+        // functools.partial binds the hidden closure positionally.
+        let mut hidden = "_closure".to_owned();
+        while params.names.contains(&hidden) {
+          hidden.push('_');
+        }
+        f.code.parameter_names.push(hidden);
+        f.code.parameter_names.extend(params.names);
+      }
       flow.callback = Some(function.python_result());
     }
     f.block(&function.body, &mut flow);

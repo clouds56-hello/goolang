@@ -185,7 +185,7 @@ pub struct Function {
   #[serde(flatten)]
   pub kernel_options: crate::syntax::KernelOptions,
   pub params: Vec<Ty>,
-  /// Source labels on ordinary host exports. An unnamed pattern has no label.
+  /// Source labels on host exports and named callbacks. Unnamed patterns have no label.
   #[serde(skip_serializing_if = "Vec::is_empty")]
   pub parameter_labels: Vec<Option<String>>,
   /// Per-call initializers for the final optional arguments of an export.

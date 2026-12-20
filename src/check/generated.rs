@@ -14,13 +14,22 @@ pub(super) enum Derived {
   RangeSum,
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Adapter {
+  name: String,
+  ty: Ty,
+  labels: Vec<Option<String>>,
+}
+
 #[derive(Default)]
 pub(super) struct Generated {
   pub(super) functions: Vec<Function>,
   defaults: BTreeMap<(usize, usize), defaults::Initializer>,
   bound_entries: BTreeMap<usize, usize>,
   methods: BTreeMap<usize, usize>,
-  prelude: BTreeMap<(String, Ty), usize>,
+  // Recover a method signature when exposing its bound value to Python.
+  pub(super) method_sources: BTreeMap<usize, usize>,
+  prelude: BTreeMap<Adapter, usize>,
   helpers: BTreeMap<(Derived, Ty), usize>,
   pending: Vec<(Derived, usize)>,
 }
@@ -31,7 +40,11 @@ impl Generated {
   pub(super) fn prelude_adapter(&mut self, ty: Ty, body: Function) -> usize {
     *self
       .prelude
-      .entry((body.name.clone(), ty))
+      .entry(Adapter {
+        name: body.name.clone(),
+        ty,
+        labels: body.parameter_labels.clone(),
+      })
       .or_insert_with(|| {
         let index = self.functions.len();
         self.functions.push(body);
@@ -49,6 +62,7 @@ impl Generated {
   ) -> usize {
     *self.methods.entry(method).or_insert_with(|| {
       let index = self.functions.len();
+      self.method_sources.insert(index, method);
       let receiver = sig.params.len() as Reg;
       let result = receiver + 1;
       let args = std::iter::once(receiver).chain(1..receiver).collect();

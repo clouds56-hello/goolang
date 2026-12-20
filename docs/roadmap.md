@@ -8,15 +8,15 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-A [Goo epoch loop](../workloads/causal_epoch/README.md) can train an
-existing Python model. The next step is to move the model itself into
-Goo while keeping the Python caller, optimizer and loader.
+A [Goo epoch loop](../workloads/causal_epoch/README.md) can train a
+Python model or a [Goo forward method](python.md#call-a-goo-function-by-keyword).
+The next experiment is to train a full decoder that uses this boundary
+and measure held-out predictions on the same data.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | [Give Goo callbacks stable Python names](../rfcs/0219-python-keyword-callbacks.md) | Call a captured Goo forward pass with a keyword batch and check results and gradients on both hosts |
-| 2 | Train a decoder with rotary positions, RMS normalization and a gated feed-forward layer | Compare scores, gradients and optimizer updates with independent PyTorch and evaluate on held-out data |
-| 3 | Make deterministic training an explicit choice | Repeat longer BF16 attention runs after changing hosts and reject incompatible restart settings |
+| 1 | Train a decoder with rotary positions, RMS normalization and a gated feed-forward layer | Compare scores, gradients and optimizer updates with independent PyTorch and evaluate on held-out data |
+| 2 | Make deterministic training an explicit choice | Repeat longer BF16 attention runs after changing hosts and reject incompatible restart settings |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -408,6 +408,14 @@ training run in either host. For four 512-token rows, bytecode FP32
 training measured 251k tokens/s with a square mask and 342k with
 SDPA. Longer BF16 SDPA runs needed deterministic algorithms to
 repeat exactly.
+
+### 43. Let Python call a Goo forward method by keyword
+
+[A named callback](python.md#call-a-goo-function-by-keyword) accepts
+`model(**batch)`. In both installed wheel types the
+[example model](../tests/fixtures/keyword_model/src/model.goo)
+matched an independent model on predictions, gradients and three
+AdamW updates through the Goo epoch loop.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

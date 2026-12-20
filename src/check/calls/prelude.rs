@@ -25,7 +25,7 @@ impl PreludeTarget<'_> {
     let owner = match self {
       Self::Function(_) => return format!("$prelude_{}_", name.value),
       Self::Member(_, builtin) => match builtin {
-        PythonCallback => "PyObject",
+        PythonCallback | PythonNamedCallback => "PyObject",
         FloatFromHex => "float",
         BytesFromHex | ByteMap => "bytes",
         ArrayFromHex => "bytearray",
@@ -69,9 +69,9 @@ impl<'p> Builder<'p, '_> {
   ) -> Result<Value> {
     use BuiltinMember::*;
     match builtin {
-      PythonCallback => {
+      PythonCallback | PythonNamedCallback => {
         arity(span, args.len(), 1)?;
-        self.python_callback(&args[0])
+        self.python_callback(&args[0], matches!(builtin, PythonNamedCallback))
       }
       DictFromKeys(template) => self.dict_from_keys(path, template, args, hint, span),
       IntFromBytes => self.read_integer(args, span),

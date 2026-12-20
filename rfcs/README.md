@@ -237,6 +237,6 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0216](0216-parallel-record-restart.md) | Restart data parallel training on JSON Lines shards | Implemented |
 | [0217](0217-python-comparisons.md) | Rich comparisons with Python objects | Implemented |
 | [0218](0218-python-training-epoch.md) | Train a Python model for one epoch in Goo | Implemented |
-| [0219](0219-python-keyword-callbacks.md) | Python keyword arguments for Goo callbacks | Proposed |
+| [0219](0219-python-keyword-callbacks.md) | Python keyword arguments for Goo callbacks | Implemented |
 | [0220](0220-rotary-decoder.md) | A rotary decoder written in Goo | Proposed |
 | [0221](0221-deterministic-training.md) | Opt into deterministic training | Proposed |

@@ -59,6 +59,10 @@ pub fn counter() -> PyObject {
   PyObject::callback((rows: [Record]) => [lengths(row) for row in rows])
 }
 
+pub fn keyword_counter() -> PyObject {
+  PyObject::named_callback((rows: [Record]) => [lengths(row) for row in rows])
+}
+
 #[python(raises)]
 #[python(defaults)]
 pub fn positive(n: int = 1n) -> Result<int, str> {
@@ -118,6 +122,7 @@ assert lib.SMALLEST_PRIME == 2
 rows = lib.records('[{"prompt":"sky","completion":"blue"},{"text":"海"}]')
 assert lib.lengths(rows[0]) == {"prompt": 3, "completion": 4}
 count = lib.counter()
+assert lib.keyword_counter()(rows=rows) == count(rows)
 assert count(rows) == [{"prompt": 3, "completion": 4}, {"text": 1}]
 try:
   count([{"text": 7}])
@@ -299,7 +304,9 @@ def check_training(folder):
     epoch = build(folder / ("epoch_" + target), base / "causal_epoch", target)
     python = environment(folder / (target + "_env"), system=True)
     bpe = build(folder / ("bpe_" + target), project / "packages/bpe", target)
-    install(python, epoch)
+    keyword = build(folder / ("keyword_" + target), project / "tests/fixtures/keyword_model", target)
+    install(python, epoch, keyword)
+    print(command(python, "-I", project / "tests/fixtures/keyword_forward.py", cwd=folder).strip())
     print(command(python, "-I", project / "tests/causal_epoch.py", "--installed", cwd=folder).strip())
     install(python, ops, model, example)
     print(command(python, "-I", project / "tests/loader_iteration.py", "--installed", cwd=folder).strip())

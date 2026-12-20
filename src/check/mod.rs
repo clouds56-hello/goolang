@@ -105,9 +105,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       python_defaults: b.generated.python_defaults(env, id),
       python_raises: sig.public && sig.python_raises,
       parameter_labels: if sig.public && sig.kernel.is_none() {
-        (0..sig.params.len())
-          .map(|i| sig.label(i).map(|name| name.value.clone()))
-          .collect()
+        sig.labels(0)
       } else {
         vec![]
       },
