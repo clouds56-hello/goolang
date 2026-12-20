@@ -268,5 +268,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0247](0247-llama-directory-export.md) | Export a local Llama decoder directory | Implemented |
 | [0248](0248-python-attempt.md) | Handle Python exceptions in a Goo operation | Implemented |
 | [0249](0249-local-tokenizer-inputs.md) | Prepare training IDs with a local tokenizer | Implemented |
-| [0250](0250-rotary-text-generation.md) | Continue a text prompt with a local tokenizer | Proposed |
+| [0250](0250-rotary-text-generation.md) | Continue a text prompt with a local tokenizer | Implemented |
 | [0251](0251-rotary-completion-training.md) | Train a rotary decoder on prompt and completion pairs | Proposed |

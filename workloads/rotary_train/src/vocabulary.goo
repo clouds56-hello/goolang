@@ -1,0 +1,50 @@
+// Keep the file identity in training settings. The path is local to a
+// particular machine. A padded model can have more rows than assigned IDs.
+use python::{PyObject, torch};
+use python::builtins as py;
+use tokenizer::{Tokenizer, configured_path};
+use validation::exact;
+
+struct Vocabulary {
+  size: int,
+  digest: str,
+  assigned: Option<PyObject>,
+}
+
+impl Vocabulary {
+  fn read(paths: [str]) -> Result<Option<Self>, str> {
+    if configured_path() == "" { return Result::Ok(Option::None); }
+    let tokenizer = Tokenizer::selected(paths, false)?;
+    let size = tokenizer.size;
+    let mut assigned: Option<PyObject> = Option::None;
+    // Dense vocabularies only need a maximum check. Keep a byte per
+    // possible index when there are holes in the set of assignments.
+    if int(py::len(tokenizer.known)) < size {
+      let mask = torch::zeros([size], dtype: torch::bool, device: "cpu");
+      mask[py::list(tokenizer.known)] = true;
+      assigned = Option::Some(mask);
+    }
+    Result::Ok(Option::Some(Self { size, digest: tokenizer.digest, assigned }))
+  }
+
+  fn accepts(self, ids: PyObject, high: int) -> bool {
+    if high >= self.size { return false; }
+    if let Option::Some(mask) = self.assigned { return bool(mask[ids].all().item()); }
+    true
+  }
+}
+
+fn check_digest(settings: PyObject, digest: str, generation: bool) -> Result<(), str> {
+  if !exact(settings, py::dict) { return Result::Err("expected checkpoint settings"); }
+  if "tokenizer_sha256" in settings {
+    let recorded = settings["tokenizer_sha256"];
+    if digest == "" || !exact(recorded, py::str) || str(recorded) != digest {
+      return Result::Err("GOO_TOKENIZER does not match the checkpoint tokenizer");
+    }
+  } else if generation {
+    println("no tokenizer digest in checkpoint, checking vocabulary and IDs only");
+  } else if digest != "" {
+    return Result::Err("checkpoint was trained without GOO_TOKENIZER");
+  }
+  Result::Ok(())
+}

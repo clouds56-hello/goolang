@@ -8,13 +8,12 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, check the tokenizer against a saved run and continue a text
-prompt from Goo. Then use the same path for supervised fine-tuning.
+Next, train the rotary decoder on prompt and answer pairs. The model
+should read the prompt as context and score only the answer.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Generate text from a packed checkpoint | Check the tokenizer and compare prompt IDs, continuations and decoded text against Python |
-| 2 | Train on prompt and answer pairs | Score only the target tokens and match a reference update for unequal answer lengths |
+| 1 | Train on prompt and answer pairs | Score only the target tokens and match a reference update for unequal answer lengths |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -682,6 +681,14 @@ to convert documents or lines into packed inputs. An
 [offline comparison](../tests/rotary_tokenizer.py) matched Python's
 IDs byte for byte, reproduced six training updates, resumed between
 hosts and generated the same 12 sampled IDs on CPU and CUDA.
+
+### 74. Continue a text prompt from a checked training run
+
+[Text generation](../workloads/rotary_train/README.md#continue-a-text-prompt)
+checks the tokenizer digest when present. The
+[sampling comparison](../tests/rotary_text.py) matched Python prompt
+IDs and decoded text on CPU and CUDA with dense and low-rank weights,
+including partial checkpoints and cross-host restarts.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -6,6 +6,17 @@ use python::pathlib::Path;
 use tensors::packed::encode_values;
 use options::{aliases, check_output, flag};
 use checkpoint::replace_checked;
+use std::env::var;
+
+fn configured_path() -> str { var("GOO_TOKENIZER").unwrap_or("") }
+
+fn protect_tokenizer(output: str) -> Result<(), str> {
+  let path = configured_path();
+  if path != "" && bool(Path(path).is_file()) && aliases(output, path) {
+    return Result::Err("keep GOO_TOKENIZER separate from outputs");
+  }
+  Result::Ok(())
+}
 
 struct Tokenizer {
   codec: PyObject,
@@ -16,8 +27,19 @@ struct Tokenizer {
 }
 
 impl Tokenizer {
-  fn open(path: str) -> Result<Self, str> {
-    let special = flag("GOO_ADD_SPECIAL_TOKENS", true)?;
+  fn selected(paths: [str], special: bool) -> Result<Self, str> {
+    let path = configured_path();
+    if path == "" || !bool(Path(path).is_file()) {
+      return Result::Err("GOO_TOKENIZER must name a local tokenizer file");
+    }
+    for other in paths {
+      if aliases(other, path) { return Result::Err("keep GOO_TOKENIZER separate from other files"); }
+    }
+    PyObject::attempt(() => Tokenizer::open(path, special))
+      .map_err(err => f"could not open GOO_TOKENIZER ({str(err)})")?
+  }
+
+  fn open(path: str, special: bool) -> Result<Self, str> {
     let lib = PyObject::attempt(() => importlib::import_module("tokenizers"))
       .map_err(e => f"install tokenizers to read tokenizer.json ({str(e)})")?;
     let data = Path(path).read_bytes();
@@ -32,6 +54,17 @@ impl Tokenizer {
     if size < 2 || size > 262144 { return Result::Err("tokenizer vocabulary outside 2..262144"); }
     let digest = str(hashlib::sha256(data).hexdigest());
     Result::Ok(Self { codec, known, size, digest, special })
+  }
+
+  fn encode(self, raw: PyObject) -> PyObject {
+    self.codec.encode(raw.decode("utf-8"), add_special_tokens: self.special)
+  }
+
+  fn decode(self, ids: PyObject, skip: bool) -> Result<PyObject, str> {
+    if !bool(self.known.issuperset(ids)) {
+      return Result::Err("unassigned tokenizer ID in generated sequence");
+    }
+    Result::Ok(self.codec.decode(ids, skip_special_tokens: skip).encode("utf-8"))
   }
 
   fn write(self, records: PyObject, file: PyObject, width: i32) -> Result<int, str> {
@@ -69,7 +102,7 @@ impl Tokenizer {
           tokens += int(ids);
         }
       } else {
-        let record = self.codec.encode(input.read().decode("utf-8"), add_special_tokens: self.special);
+        let record = self.encode(input.read());
         count = 1n;
         tokens = self.write(py::tuple([record]), output, width)?;
       }
@@ -97,10 +130,11 @@ fn prepare(paths: [str]) -> Result<(), str> {
     return Result::Err("expected a local tokenizer and input file");
   }
   check_output(output, "OUTPUT")?;
+  protect_tokenizer(output)?;
   if aliases(path, input) || aliases(output, path) || aliases(output, input) {
     return Result::Err("keep tokenizer, input and output separate");
   }
-  let tokenizer = Tokenizer::open(path)?;
+  let tokenizer = Tokenizer::open(path, flag("GOO_ADD_SPECIAL_TOKENS", true)?)?;
   if width == 2 && tokenizer.size > 65536 { return Result::Err("use u32le for this tokenizer"); }
   let (records, tokens) = replace_checked(output, (file: PyObject) =>
     tokenizer.convert(input, file, command == "encode_lines", width))?;

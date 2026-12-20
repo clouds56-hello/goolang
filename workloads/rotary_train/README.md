@@ -216,6 +216,53 @@ target/release/goo build workloads/rotary_train -t native -o "$root/trainer"
 "$GOO_PYTHON" -I tests/rotary_training.py "$root" --tokenizer
 ```
 
+### Continue a text prompt
+
+Set `GOO_TOKENIZER` when starting a **new** packed run to check
+that every training and validation ID is assigned by that local
+tokenizer. The scan also checks each shard. A fresh model can
+infer the vocabulary size from this file. For a padded table use
+a larger `GOO_VOCAB_SIZE` or keep the imported decoder's dimensions.
+
+Continue the [small local example](#use-a-local-tokenizerjson)
+with the same interpreter and data files. Start a new checkpoint
+so its settings include the tokenizer.
+
+```sh
+root=target/local_tokens
+export GOO_TOKENIZER="$root/tokenizer.json" GOO_SAVE_STATE="$root/text.pt"
+export GOO_SAMPLER=stream GOO_CORPUS_FORMAT=u16le GOO_EVAL_FORMAT=u16le
+GOO_EPOCHS=1 "$GOO_PYTHON" -I "$root/rotary_train.pyc" "$root/train.ids" "$root/valid.ids"
+printf 'red blue' > "$root/prompt.txt"
+GOO_NEW_TOKENS=8 "$GOO_PYTHON" -I "$root/rotary_train.pyc" generate_text "$root/text.pt" "$root/prompt.txt" "$root/reply.txt"
+cat "$root/reply.txt"
+```
+
+Complete and partial checkpoints store `settings.tokenizer_sha256`,
+the digest of the exact file bytes. An identical copy works after
+moving the project. A different file, even with the same vocabulary
+size, fails on resume or text generation. Keep the original file.
+This check records the tokenizer you specified. Raw ID files cannot
+prove which tokenizer made them. An older packed checkpoint without
+a digest accepts an explicit tokenizer for generation and prints a
+notice about the missing identity. Resume such runs with
+`GOO_TOKENIZER` unset.
+
+`generate_text MODEL PROMPT OUTPUT` reads the full UTF-8 prompt as
+one document. It needs between one and `max_length` IDs after
+encoding. `GOO_ADD_SPECIAL_TOKENS=0` disables special tokens added
+to the prompt. The [sampling options](#generate-from-saved-weights)
+count IDs. For an adapter checkpoint supply the original
+`GOO_INIT_LLAMA` too.
+
+The command decodes the prompt and continuation together, skipping
+special tokens by default. Set `GOO_SKIP_SPECIAL_TOKENS=0` to show
+them. The file contains UTF-8 with no extra newline. Even with
+`GOO_NEW_TOKENS=0` the tokenizer can normalize spaces or spelling.
+A generated ID without a vocabulary entry fails before replacement.
+Use `generate_ids` to keep the exact sequence. The raw ID commands
+work without Tokenizers installed. For byte checkpoints use `generate`.
+
 ### Run a tokenizer end to end
 
 Run the [full example in RFC 0228](../../rfcs/0228-rotary-token-ids.md#guide)
@@ -613,7 +660,8 @@ by the actual target count in that group, then clips the norm.
 | `GOO_CONTEXT` | 64 | Targets per window, from 1 to 8,192 |
 | `GOO_SAMPLER` | `random` | Global random order, sequential `stream` or grouped `shuffle` |
 | `GOO_CORPUS_FORMAT`, `GOO_EVAL_FORMAT` | `text` | `text` for bytes, `u16le` or `u32le` for packed IDs, `shards` for manifests |
-| `GOO_VOCAB_SIZE` | 256 | From 2 to 262,144 entries for packed IDs. Byte files use 256 |
+| `GOO_VOCAB_SIZE` | 256 or inferred | From 2 to 262,144 entries for packed IDs. Byte files use 256 |
+| `GOO_TOKENIZER` | empty | Optional local tokenizer.json to check packed input IDs and identify the tokenizer on restart. Required for [text generation](#continue-a-text-prompt) |
 | `GOO_SHUFFLE_BATCHES` | 8 | Batches per shuffle group, from 1 to 4,096. Used only in `shuffle` |
 | `GOO_BATCH_SIZE` | 8 | Rows per batch |
 | `GOO_LOSS_CHUNK_SIZE` | 0 | Shifted positions per output projection, from 1 to 2,147,483,647. Zero uses dense logits |
@@ -768,6 +816,12 @@ A seed can give different results on CPU and CUDA. The
 and check early stopping, partial writes and invalid checkpoints.
 
 ## Verify the experiment
+
+The [text tests](../../tests/rotary_text.py) run with
+[`--tokenizer`](#use-a-local-tokenizerjson) and compare independent
+Python decoding, sampled IDs and cross-host dense and adapter
+restarts. They cover different assignments at the same vocabulary
+size, unassigned IDs and protected outputs.
 
 The [ID tests](../../tests/rotary_tokens.py) compare packed and
 raw representations, reproduce a mixed-width shuffled run on

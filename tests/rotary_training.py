@@ -44,6 +44,7 @@ if args.directories:
   from rotary_directory_training import check_directories
 if args.tokenizer:
   from rotary_tokenizer import check_tokenizer
+  from rotary_text import check_text
 sys.path.pop(0)
 
 program = root / "rotary_train.pyc"
@@ -439,6 +440,7 @@ def main(folder):
 with TemporaryDirectory(dir=root) as folder:
   if args.tokenizer:
     check_tokenizer(Path(folder), command, compare, device, executable.is_file())
+    check_text(Path(folder), command, rotary_lm, device, executable.is_file())
   elif args.directories:
     check_directories(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())
   elif args.adapters:

@@ -39,6 +39,9 @@ fn inspect(shard: Shard, options: Options) -> Result<Part, str> {
     return Result::Err(f"expected text, u16le or u32le for shard {path}");
   }
   let width = shard.encoding.width();
+  if width == 1 && options.tokenizer.is_some() {
+    return Result::Err("GOO_TOKENIZER requires packed training and validation IDs");
+  }
   if !bool(Path(path).is_file()) { return Result::Err(f"expected a shard file at {path}"); }
   if (options.train_format == "shards" && aliases(options.train, path)) ||
     (options.eval_format == "shards" && aliases(options.held_out, path)) {
@@ -65,8 +68,12 @@ fn inspect(shard: Shard, options: Options) -> Result<Part, str> {
       if width > 1 {
         // Widen unsigned IDs before checking the largest value. A high
         // u32 ID must never wrap into a negative int32 group entry.
-        let high = int(storage(py::bytearray(chunk), width).long().max().item());
+        let ids = storage(py::bytearray(chunk), width).long();
+        let high = int(ids.max().item());
         if high >= options.vocab { return Result::Err(f"token ID {high} outside vocabulary in {path}"); }
+        if let Option::Some(tokenizer) = options.tokenizer {
+          if !tokenizer.accepts(ids, high) { return Result::Err(f"unassigned tokenizer ID in {path}"); }
+        }
       }
       hash.update(chunk);
       remaining -= count;

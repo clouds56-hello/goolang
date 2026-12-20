@@ -1,6 +1,6 @@
 # RFC 0250 · Continue a text prompt with a local tokenizer
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [packed training](0228-rotary-token-ids.md), [tokenizing text](0249-local-tokenizer-inputs.md), [adapter runs](0245-rotary-adapter-training.md), [Tokenizers Python API](https://huggingface.co/docs/tokenizers/python/latest/api/reference.html#tokenizers.Tokenizer.decode)
 
@@ -108,4 +108,21 @@ This proposal supplies encoding and decoding only.
 
 ## Decision and evidence
 
-Proposed to connect local Python tokenizers with the saved decoder.
+Implemented [tokenizer selection](../workloads/rotary_train/src/tokenizer.goo),
+[assignment checks](../workloads/rotary_train/src/vocabulary.goo)
+and [text generation](../workloads/rotary_train/src/completion.goo).
+An optional digest binds the tokenizer without storing its data
+in an adapter. Dense vocabularies use a range check during the
+existing scan. Sparse ones also check actual assignments. Text
+and ID generation share the sampling code.
+
+The [offline comparison](../tests/rotary_text.py) reproduced
+independent Python prompt IDs, sampled IDs and decoded bytes with
+Tokenizers 0.23.3 on CPU and CUDA. It covered both CPython hosts,
+partial and complete dense and LoRA checkpoints, a relocated
+tokenizer, assignments swapped without changing vocabulary size,
+unknown IDs, lost identity, normalization, stopping, special tokens,
+short writes and interrupted replacement. The guide, prior local
+directory workflow and all five rotary release suites passed.
+Unbound packed checkpoints still depend on the caller to select
+the right tokenizer.

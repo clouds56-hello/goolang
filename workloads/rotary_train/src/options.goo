@@ -6,6 +6,8 @@ use initial::Start;
 use base::Base;
 use datasets::shards::Shard;
 use files::inputs;
+use vocabulary::{Vocabulary, check_digest};
+use tokenizer::configured_path;
 
 struct Options {
   train: str,
@@ -29,6 +31,7 @@ struct Options {
   strict: bool,
   seed: int,
   vocab: int,
+  tokenizer: Option<Vocabulary>,
   save_every: int,
   max_updates: int,
   epochs: int,
@@ -180,11 +183,22 @@ impl Options {
     let train_parts = inputs(train, train_format, sources)?;
     let eval_parts = inputs(held_out, eval_format, sources)?;
     let paths_in_use = [train, held_out, save, resume] + [part.path for part in train_parts + eval_parts];
-    let base = Base::open(initial, paths_in_use)?;
+    let tokenizer = Vocabulary::read(paths_in_use + [initial])?;
+    if tokenizer.is_some() && (train_format == "text" || eval_format == "text") {
+      return Result::Err("GOO_TOKENIZER requires packed training and validation IDs");
+    }
+    let base = Base::open(initial, paths_in_use + [configured_path()])?;
     let start = Start::read(base, resume, compact_attention, checkpoint_blocks)?;
     let imported = start.decoder.is_some();
     let config = start.config();
-    let vocab = dimension(config, "vocab_size", "GOO_VOCAB_SIZE", 256n, 262144n, 2n)?;
+    if let Option::Some(saved) = start.saved {
+      check_digest(saved.get("settings"), tokenizer.map(t => t.digest).unwrap_or(""), false)?;
+    }
+    let minimum = tokenizer.map(t => t.size).unwrap_or(256n);
+    let vocab = dimension(config, "vocab_size", "GOO_VOCAB_SIZE", minimum, 262144n, 2n)?;
+    if tokenizer.is_some() && vocab < minimum {
+      return Result::Err("GOO_TOKENIZER exceeds the model vocabulary");
+    }
     if vocab != 256 && (train_format == "text" || eval_format == "text") {
       return Result::Err("byte files require GOO_VOCAB_SIZE=256");
     }
@@ -206,7 +220,7 @@ impl Options {
     }
     Result::Ok((Self {
       train, train_parts, train_format, held_out, eval_parts, eval_format, sampler, shuffle_batches,
-      vocab, save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
+      vocab, tokenizer, save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
       initial, imported, compact_attention, checkpoint_blocks, tie_embeddings,
       loss_chunk_size: integer("GOO_LOSS_CHUNK_SIZE", 0n, 0n, 2147483647n)?,
       seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,

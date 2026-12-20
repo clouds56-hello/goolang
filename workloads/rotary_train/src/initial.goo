@@ -10,6 +10,7 @@ use completion::restore;
 use adapters::adapted;
 use rotary_lm::merge::merge_lora;
 use validation::exact;
+use tokenizer::protect_tokenizer;
 use options::{aliases, check_output, integer};
 use rotary_lm::llama_export::save_llama_dir;
 
@@ -64,6 +65,7 @@ fn export_weights(paths: [str]) -> Result<(), str> {
     0n
   };
   if aliases(output, path) { return Result::Err("keep checkpoint and output separate"); }
+  protect_tokenizer(output)?;
   let base = Base::current([path, output])?;
   let saved = load_state(path)?;
   if action == "export_lora" && !adapted(saved) {
