@@ -90,3 +90,29 @@ public fields, so direct construction can bypass validation. Repeat
 checks after Python code mutates the tensor. These checks validate
 metadata only. Check token ranges or numerical values separately.
 See [RFC 0170](../../rfcs/0170-checked-tensors.md) for the rules.
+
+## Scope deterministic algorithms
+
+Use the [algorithm scope](src/algorithms.goo) around training when
+a PyTorch operation with no deterministic implementation should
+raise an error. Both the [byte trainer](../../workloads/byte_lm/README.md#repeat-a-training-run-on-one-device)
+and [rotary trainer](../../workloads/rotary_train/README.md) use it.
+
+```rust
+use tensors::algorithms::Deterministic;
+use python::torch;
+
+fn main() {
+  with Deterministic::new(true) {
+    assert(bool(torch::are_deterministic_algorithms_enabled()));
+    assert(!bool(torch::is_deterministic_algorithms_warn_only_enabled()));
+  }
+}
+```
+
+Each entry saves the current enabled and warning flags. Each exit
+restores that pair, even on early return or an exception. A disabled
+scope leaves both flags alone. The setting is process-wide. Avoid
+overlapping changes from other threads. Set the seed and any required
+CUDA environment variables separately. Matching random draws also
+depends on the order in which operations consume the generators.

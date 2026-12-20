@@ -1,6 +1,6 @@
 # RFC 0222 · Train a rotary decoder from a Goo command
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [epoch loop](0218-python-training-epoch.md), [decoder](0220-rotary-decoder.md), [deterministic training](0221-deterministic-training.md)
 
@@ -128,5 +128,25 @@ the identity of shards without reading the full corpus at startup?
 
 ## Decision and evidence
 
-Proposed to replace the remaining Python training driver with Goo
-and verify a cross-host resume at an epoch boundary.
+Implemented after self-review. [The Goo command](../workloads/rotary_train/README.md)
+matched all five evaluations of the Python sample at seeds 42,
+73 and 107. One native epoch followed by three bytecode epochs
+matched the entire uninterrupted checkpoint at update 76 for each
+seed. The guide's two plus two restart also matched with seed 42.
+Both installed decoder wheels loaded those weights.
+
+The [separate loop](../tests/rotary_training.py) checked all 16
+batches including masks, six updates, gradients, weights, AdamW
+tensors, metrics and random states in FP32 and BF16 on CPU and one
+RTX 3080 Ti. Both restart directions passed. The CPU tests changed
+bytes while preserving file lengths and timestamps, tried aliases
+and malformed checkpoints and injected failed optimizer steps and
+partial writes. Each left the last completed epoch intact.
+
+[The shared scope](../packages/tensors/src/algorithms.goo) takes a
+fresh snapshot on each entry. Nested uses, repeated uses and failure
+cleanup passed. The tensor package, the original trainer's restart
+and strict mode checks and the installed training modules passed
+again. Epoch checkpoints leave the in-progress shuffle and partial
+gradients out of the format. This version keeps both files and row
+views in memory.

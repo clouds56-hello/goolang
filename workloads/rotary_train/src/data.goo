@@ -1,0 +1,43 @@
+// Keep CPU windows as views over a single converted tensor. Only a
+// padded batch and its mask need a transfer to the training device.
+use python::{PyObject, torch, hashlib};
+use python::builtins as py;
+use python::pathlib::Path;
+use python::torch::nn::utils::rnn::pad_sequence;
+use python::torch::utils::data::DataLoader;
+use options::Options;
+
+struct Corpus {
+  digest: str,
+  targets: int,
+  batches: int,
+  loader: PyObject,
+}
+
+fn collate(rows: PyObject, device: str) -> PyObject {
+  let ids = pad_sequence(rows, batch_first: true);
+  let lengths = torch::tensor([int(row.numel()) for row in rows]);
+  let mask = torch::arange(ids.size(1)) < lengths.unsqueeze(1);
+  py::dict(input_ids: ids.to(device), attention_mask: mask.to(device))
+}
+
+impl Corpus {
+  fn load(path: str, options: Options, shuffle: bool) -> Result<Self, str> {
+    let data = Path(path).read_bytes();
+    let targets = int(py::len(data)) - 1;
+    if targets < 1 { return Result::Err(f"expected at least two bytes in {path}"); }
+    let digest = str(hashlib::sha256(data).hexdigest());
+    let ids = torch::frombuffer(py::bytearray(data), dtype: torch::uint8).long();
+    let rows = py::list();
+    let context = options.context;
+    for start in py::range(0, targets, context) {
+      rows.append(ids[start..start + context + 1]);
+    }
+    let device = options.device;
+    let pack = PyObject::callback((batch: PyObject) => collate(batch, device));
+    let loader = DataLoader(
+      rows, batch_size: options.batch_size, shuffle: shuffle, num_workers: 0, collate_fn: pack,
+    );
+    Result::Ok(Self { digest, targets, batches: int(py::len(loader)), loader })
+  }
+}

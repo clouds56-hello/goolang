@@ -4,7 +4,9 @@ Use this [Goo model](src/decoder.goo) with a Python data pipeline,
 PyTorch autograd and a standard optimizer. The model accepts
 `model(input_ids, attention_mask)` or `model(**batch)`. Replace the
 model first or pair it with the [Goo training loop](../causal_epoch/README.md).
-Both packages need a CPython host with PyTorch.
+Both packages need a CPython host with PyTorch. To prepare the data,
+train, validate and save a restart from Goo, run the
+[training command](../rotary_train/README.md).
 
 ## Run a small training job
 
@@ -127,8 +129,8 @@ shell with a visible GPU for the second command. `GOO_TEST_NATIVE=1`
 enables both hosts on supported Linux systems.
 
 ```sh
-GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary -- --ignored --nocapture
-GOO_DEVICE=cuda GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary -- --ignored --nocapture
+GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary -- --ignored --nocapture --test-threads=1
+GOO_DEVICE=cuda GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary -- --ignored --nocapture --test-threads=1
 ```
 
 The [independent reference](../../tests/rotary_reference.py) removes

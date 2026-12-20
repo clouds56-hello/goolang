@@ -8,16 +8,16 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-An existing Python data loader can now train a
-[Goo decoder](../workloads/rotary_lm/README.md) through a
-[Goo epoch loop](../workloads/causal_epoch/README.md).
-The remaining Python code in the sample prepares the data, sets up
-the optimizer and drives the run.
+A [Goo training command](../workloads/rotary_train/README.md)
+now owns the full experiment from two input files through a
+restartable model. The next step is to use those weights to
+generate text and measure the cost of longer prompts.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Run the rotary experiment from a Goo command | Match the Python sample's data order, updates and validation, with a checkpoint that works on either host |
-| 2 | Decode from left-padded prompts with rotary positions | Compare cached and full-prefix predictions, generated IDs and memory on short and long prompts |
+| 1 | Decode from left-padded prompts with rotary positions | Compare cached and full-prefix predictions, generated IDs and memory on short and long prompts |
+| 2 | Generate from a saved training run in Goo | Match a Python client on a fixed prompt and seed, including top-k sampling and binary output |
+| 3 | Train on a corpus larger than RAM | Stream token windows from shards and verify the exact next batch after a restart |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -32,6 +32,7 @@ same seed gave different results. Hardware tests stay optional.
 | Install a Goo component | [Build a wheel](python.md#install-a-compiled-module) | A fresh Python environment runs the original client without the source package |
 | Work with a library that keeps a callable | [Callbacks](python.md#pass-a-goo-callback-to-python) and a [gradient hook](../workloads/byte_lm/README.md#scale-a-parameter-gradient) | The hook remains usable after its creator returns and can be removed |
 | Prepare batches | [Packed byte windows](../workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and [seeded shuffling](../workloads/byte_lm/README.md#shuffle-windows-while-streaming) | Repeated runs preserve row order, shifted labels and partial batches |
+| Train a decoder end to end | [Rotary training command](../workloads/rotary_train/README.md) | Run from Goo and resume the next epoch on another host |
 | Optimize a numerical operation | [CPU and CUDA kernels](kernels.md) | Compare outputs and gradients with an independent implementation before timing |
 | Verify a complete step | [Training checks](../workloads/byte_lm/README.md#verify-against-pytorch) | Compare logits, loss, gradients, updated parameters and saved weights |
 
@@ -435,6 +436,16 @@ uses strict PyTorch algorithms on request. At 512 tokens per row,
 both 23 + 44 and 35 + 32 steps matched the uninterrupted state on
 one RTX 3080 Ti. The strict mode cost about 16% of median throughput
 on bytecode and 11% on native in the separate 128-step timing run.
+
+### 46. Run the whole rotary experiment in Goo
+
+The [training command](../workloads/rotary_train/README.md) takes
+two files and can restart after any completed epoch. All five
+evaluations matched the Python sample at each of three seeds.
+One native epoch followed by three bytecode epochs reproduced every
+saved field after 76 uninterrupted updates. On CPU and CUDA, a
+separate Python loop matched each gradient, AdamW moment and
+updated parameter for a smaller padded corpus in FP32 and BF16.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

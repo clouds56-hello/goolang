@@ -1607,7 +1607,7 @@ GOO_RESUME=target/repeat/run.pt GOO_STEPS=44 target/repeat/trainer
   after switching hosts. Ordinary checkpoints keep their existing
   format. Inference and standalone weights are independent of this
   setting.
-- The [training scope](src/algorithms.goo) restores the previous
+- The [training scope](../../packages/tensors/src/algorithms.goo) restores the previous
   enabled and warning flags on exit. PyTorch's flags are process-wide.
   Use a dedicated training process. Imported Goo library functions
   leave the policy to the Python caller. Custom kernels have to be

@@ -1,0 +1,102 @@
+use std::env::{args, var};
+use python::PyObject;
+use python::builtins as py;
+use python::pathlib::Path;
+
+struct Options {
+  train: str,
+  held_out: str,
+  save: str,
+  resume: str,
+  device: str,
+  bf16: bool,
+  strict: bool,
+  seed: int,
+  epochs: int,
+  context: int,
+  batch_size: int,
+  accumulate: int,
+  width: int,
+  heads: int,
+  layers: int,
+  ff_width: int,
+  rate: float,
+  limit: float,
+}
+
+fn integer(key: str, fallback: int, low: int, high: int) -> Result<int, str> {
+  let raw = var(key).unwrap_or(str(fallback));
+  let digits = raw.lstrip("0");
+  if raw.encode().isdigit() && digits.len() <= str(high).len() {
+    let value = if digits == "" { 0n } else { int(digits) };
+    if low <= value && value <= high { return Result::Ok(value); }
+  }
+  Result::Err(f"{key} must be between {low} and {high}")
+}
+
+fn number(text: str) -> Result<float, PyObject> = py::float;
+
+fn rate(key: str, fallback: float, allow_zero: bool) -> Result<float, str> {
+  let Option::Some(raw) = var(key) else { return Result::Ok(fallback); };
+  if let Result::Ok(value) = number(raw) {
+    if value < float("inf") && (value > 0.0 || (allow_zero && value == 0.0)) {
+      return Result::Ok(value);
+    }
+  }
+  let sign = if allow_zero { "nonnegative" } else { "positive" };
+  Result::Err(f"{key} must be finite and {sign}")
+}
+
+fn distinct(train: str, held_out: str, save: str, resume: str) -> Result<(), str> {
+  for file in [train, held_out] {
+    if !bool(Path(file).is_file()) { return Result::Err(f"expected an input file at {file}"); }
+    for state in [save, resume] {
+      if state != "" && bool(Path(state).exists()) && bool(Path(state).samefile(file)) {
+        return Result::Err("keep checkpoints separate from both inputs");
+      }
+    }
+  }
+  if bool(Path(train).samefile(held_out)) {
+    return Result::Err("choose separate training and validation files");
+  }
+  if resume != "" && !bool(Path(resume).is_file()) {
+    return Result::Err("GOO_RESUME must name an existing file");
+  }
+  if save != "" && (!bool(Path(save).parent.is_dir()) || bool(Path(save).is_dir())) {
+    return Result::Err("GOO_SAVE_STATE must name a file in an existing directory");
+  }
+  Result::Ok(())
+}
+
+impl Options {
+  fn read() -> Result<Self, str> {
+    let paths = args();
+    if paths.len() != 2 { return Result::Err("expected TRAIN HELD_OUT"); }
+    let (train, held_out) = (paths[0], paths[1]);
+    let save = var("GOO_SAVE_STATE").unwrap_or("");
+    let resume = var("GOO_RESUME").unwrap_or("");
+    distinct(train, held_out, save, resume)?;
+    let device = var("GOO_DEVICE").unwrap_or("cpu");
+    if device != "cpu" && device != "cuda" { return Result::Err("GOO_DEVICE must be cpu or cuda"); }
+    let precision = var("GOO_PRECISION").unwrap_or("fp32");
+    if precision != "fp32" && precision != "bf16" {
+      return Result::Err("GOO_PRECISION must be fp32 or bf16");
+    }
+    let strict = var("GOO_DETERMINISTIC").unwrap_or("0");
+    if strict != "0" && strict != "1" { return Result::Err("GOO_DETERMINISTIC must be 0 or 1"); }
+    Result::Ok(Self {
+      train, held_out, save, resume, device, bf16: precision == "bf16", strict: strict == "1",
+      seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,
+      epochs: integer("GOO_EPOCHS", 4n, 1n, 2147483647n)?,
+      context: integer("GOO_CONTEXT", 64n, 1n, 8192n)?,
+      batch_size: integer("GOO_BATCH_SIZE", 8n, 1n, 4096n)?,
+      accumulate: integer("GOO_ACCUMULATE", 3n, 1n, 2147483647n)?,
+      width: integer("GOO_WIDTH", 64n, 1n, 32768n)?,
+      heads: integer("GOO_HEADS", 4n, 1n, 32768n)?,
+      layers: integer("GOO_LAYERS", 2n, 1n, 256n)?,
+      ff_width: integer("GOO_FF_WIDTH", 128n, 1n, 131072n)?,
+      rate: rate("GOO_LEARNING_RATE", 0.004, false)?,
+      limit: rate("GOO_MAX_GRAD_NORM", 1.0, true)?,
+    })
+  }
+}

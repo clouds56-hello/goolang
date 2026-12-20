@@ -1,0 +1,102 @@
+// Check tensor metadata and progress before installing a saved model.
+// Checkpoints still need a trusted source.
+use python::{PyObject, torch, operator, json};
+use python::builtins as py;
+use python::torch::cuda;
+use tensors::torch::{float32, uint8};
+use experiment::Experiment;
+use data::Corpus;
+
+// Canonical JSON distinguishes true from 1 and ignores dictionary order.
+fn canonical(value: PyObject) -> str {
+  str(json::dumps(value, sort_keys: true, allow_nan: false))
+}
+
+fn exact(value: PyObject, expected: PyObject) -> bool {
+  bool(operator::is_(py::type(value), expected))
+}
+
+fn count(data: PyObject, key: str) -> int {
+  let value = data.get(key);
+  if exact(value, py::int) { int(value) } else { -1n }
+}
+
+fn report(data: PyObject, corpus: Corpus, steps: int) -> bool {
+  if !exact(data, py::dict) || count(data, "tokens") != corpus.targets ||
+    count(data, "updates") != steps || count(data, "batches") != corpus.batches ||
+    count(data, "rows") != int(py::len(corpus.loader.dataset)) ||
+    !exact(data.get("loss"), py::float) || !exact(data.get("accuracy"), py::float) {
+    return false;
+  }
+  let correct = count(data, "correct");
+  let loss = float(data["loss"]);
+  correct >= 0 && correct <= corpus.targets && loss >= 0.0 && loss < float("inf") &&
+    float(data["accuracy"]) == correct / corpus.targets
+}
+
+fn tensor(value: PyObject, reference: PyObject) -> bool {
+  float32(value).is_ok() && !bool(value.requires_grad) &&
+    bool(value.shape == reference.shape) && bool(torch::isfinite(value).all().item())
+}
+
+fn random_state(value: PyObject, reference: PyObject) -> bool {
+  uint8(value).is_ok() && bool(value.is_contiguous()) && bool(value.shape == reference.shape)
+}
+
+fn weights(job: Experiment, saved: PyObject) -> bool {
+  let expected = job.model.state_dict();
+  if !bool(py::isinstance(saved, py::dict)) || int(py::len(saved)) != int(py::len(expected)) {
+    return false;
+  }
+  for (name, parameter) in expected.items() {
+    if !tensor(saved.get(name), parameter) { return false; }
+  }
+  true
+}
+
+fn optimizer(job: Experiment, saved: PyObject, updates: int) -> bool {
+  let expected = job.optimizer.state_dict();
+  if !exact(saved, py::dict) || !exact(saved.get("state"), py::dict) ||
+    canonical(saved.get("param_groups")) != canonical(expected["param_groups"]) {
+    return false;
+  }
+  let state = saved["state"];
+  if int(py::len(state)) != int(py::len(expected["param_groups"][0]["params"])) { return false; }
+  for key in state {
+    if !exact(key, py::int) { return false; }
+  }
+  for (index, parameter) in py::enumerate(job.model.parameters()) {
+    let moments = state.get(index);
+    if !exact(moments, py::dict) || int(py::len(moments)) != 3 ||
+      !tensor(moments.get("exp_avg"), parameter) ||
+      !tensor(moments.get("exp_avg_sq"), parameter) ||
+      bool((moments["exp_avg_sq"] < 0).any().item()) {
+      return false;
+    }
+    let step = moments.get("step");
+    if float32(step).is_err() || i32(step.dim()) != 0 || bool(step.requires_grad) ||
+      float(step.item()) != float(updates) {
+      return false;
+    }
+  }
+  true
+}
+
+fn check_state(job: Experiment, saved: PyObject) -> Result<int, str> {
+  let epoch = count(saved, "epoch");
+  let updates = epoch * job.steps;
+  if epoch < 1 || count(saved, "updates") != updates ||
+    !report(saved.get("training"), job.training, job.steps) ||
+    !report(saved.get("validation"), job.validation, 0n) {
+    return Result::Err("invalid checkpoint progress");
+  }
+  if !weights(job, saved.get("model")) { return Result::Err("invalid checkpoint weights"); }
+  if !optimizer(job, saved.get("optimizer"), updates) {
+    return Result::Err("invalid checkpoint optimizer state");
+  }
+  if !random_state(saved.get("cpu_rng"), torch::get_rng_state()) ||
+    (job.options.device == "cuda" && !random_state(saved.get("cuda_rng"), cuda::get_rng_state())) {
+    return Result::Err("invalid checkpoint random state");
+  }
+  Result::Ok(epoch)
+}

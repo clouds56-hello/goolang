@@ -1,5 +1,6 @@
 use std::env::{args, var};
 use algorithms::Algorithms;
+use tensors::algorithms::Deterministic;
 use completion::complete;
 use standalone::export_model;
 use adapter_files::merge_adapter;
@@ -88,7 +89,7 @@ fn main() {
       merge_adapter(command, device);
     } else if command[0] == "fine_tune" {
       let algorithms = Algorithms::environment(device);
-      with algorithms { tune(command, algorithms); }
+      with Deterministic::new(algorithms.strict) { tune(command, algorithms); }
     } else if command[0] == "score_records" {
       score_records(command, device);
     } else {
@@ -97,7 +98,7 @@ fn main() {
     return;
   }
   let algorithms = Algorithms::environment(device);
-  with algorithms { pretrain(algorithms); }
+  with Deterministic::new(algorithms.strict) { pretrain(algorithms); }
 }
 
 fn pretrain(algorithms: Algorithms) {

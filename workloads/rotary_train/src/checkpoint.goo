@@ -1,0 +1,68 @@
+use std::env::var;
+use python::{PyObject, operator, torch};
+use python::builtins as py;
+use python::pathlib::Path;
+use python::tempfile::TemporaryDirectory;
+use python::torch::cuda;
+use experiment::Experiment;
+use validation::{canonical, check_state};
+
+const FORMAT: str = "goo.rotary_train";
+const VERSION: int = 1n;
+
+fn settings(job: Experiment) -> PyObject {
+  let opts = job.options;
+  let record = py::dict(
+    config: job.model.config, rate: opts.rate, max_grad_norm: opts.limit,
+    batch_size: opts.batch_size, accumulate: opts.accumulate, seed: opts.seed,
+    train_sha256: job.training.digest, held_out_sha256: job.validation.digest,
+    device: opts.device, bf16: opts.bf16, deterministic: opts.strict,
+  );
+  if opts.strict && opts.device == "cuda" {
+    record["cublas_workspace"] = var("CUBLAS_WORKSPACE_CONFIG").unwrap_or("");
+  }
+  record
+}
+
+fn resume(job: Experiment) -> Result<int, str> {
+  let path = job.options.resume;
+  if path == "" { return Result::Ok(0n); }
+  let saved = torch::load(path, map_location: "cpu", weights_only: true);
+  if !bool(py::isinstance(saved, py::dict)) || str(saved.get("format")) != FORMAT ||
+    !bool(operator::is_(py::type(saved.get("version")), py::int)) || int(saved["version"]) != VERSION {
+    return Result::Err("expected a rotary_train checkpoint at version 1");
+  }
+  if canonical(saved.get("settings")) != canonical(settings(job)) {
+    return Result::Err("checkpoint settings or input contents changed");
+  }
+  let epoch = check_state(job, saved)?;
+  if epoch > job.options.epochs {
+    return Result::Err("GOO_EPOCHS precedes the saved epoch");
+  }
+  job.model.load_state_dict(saved["model"]);
+  job.optimizer.load_state_dict(saved["optimizer"]);
+  // The validation iterator already consumed its generator draw. Restore
+  // after initialization, immediately before the next training iterator.
+  torch::set_rng_state(saved["cpu_rng"]);
+  if job.options.device == "cuda" { cuda::set_rng_state(saved["cuda_rng"]); }
+  println(f"resuming after epoch {epoch}");
+  Result::Ok(epoch)
+}
+
+fn publish(job: Experiment, epoch: int, training: PyObject, validation: PyObject) {
+  if job.options.save == "" { return; }
+  let saved = py::dict(
+    format: FORMAT, version: VERSION, settings: settings(job), epoch: epoch,
+    updates: epoch * job.steps, training: training, validation: validation,
+    model: job.model.state_dict(), optimizer: job.optimizer.state_dict(),
+    cpu_rng: torch::get_rng_state(),
+  );
+  if job.options.device == "cuda" { saved["cuda_rng"] = cuda::get_rng_state(); }
+  let target = Path(job.options.save);
+  with TemporaryDirectory(dir: target.parent) as folder {
+    let file = Path(folder).joinpath("epoch.pt");
+    torch::save(saved, file);
+    file.chmod(0o600);
+    file.replace(target);
+  }
+}

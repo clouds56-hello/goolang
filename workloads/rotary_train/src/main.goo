@@ -1,0 +1,32 @@
+use python::torch;
+use tensors::algorithms::Deterministic;
+use experiment::Experiment;
+use checkpoint::{resume, publish};
+use options::Options;
+
+fn run(options: Options) -> Result<(), str> {
+  let job = Experiment::start(options)?;
+  let mut epoch = resume(job)?;
+  if epoch == 0 { job.assess(epoch)?; }
+  while epoch < options.epochs {
+    let training = job.update()?;
+    epoch += 1;
+    let validation = job.assess(epoch)?;
+    publish(job, epoch, training, validation);
+  }
+  Result::Ok(())
+}
+
+fn train() -> Result<(), str> {
+  let options = Options::read()?;
+  torch::set_num_threads(1);
+  with Deterministic::new(options.strict) { run(options)?; }
+  Result::Ok(())
+}
+
+fn main() {
+  if let Result::Err(reason) = train() {
+    println(f"rotary_train {reason}");
+    assert(false);
+  }
+}

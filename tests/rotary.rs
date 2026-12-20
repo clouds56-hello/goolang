@@ -7,31 +7,38 @@ mod support;
 #[path = "support/training.rs"]
 mod training;
 
-#[test]
-#[ignore = "requires PyTorch on CPU or an optional CUDA device"]
-fn rotary_decoder() {
+fn native_enabled() -> bool {
+  cfg!(all(target_os = "linux", target_endian = "little"))
+    && env::var_os("GOO_TEST_NATIVE").is_some()
+}
+
+fn client(script: &str, modules: &Path) -> Command {
   let cuda = match env::var("GOO_DEVICE").as_deref() {
     Ok("cuda") => true,
     Ok("cpu") | Err(_) => false,
     _ => panic!("set GOO_DEVICE=cpu or cuda"),
   };
+  let mut cmd = Command::new(python::interpreter());
+  cmd.args(["-I", "-u", script]).arg(modules);
+  if cuda {
+    cmd.arg("--cuda").env("CUBLAS_WORKSPACE_CONFIG", ":4096:8");
+  } else {
+    cmd.env("CUDA_VISIBLE_DEVICES", "");
+  }
+  cmd
+}
+
+#[test]
+#[ignore = "requires PyTorch on CPU or an optional CUDA device"]
+fn rotary_decoder() {
   let dir = tempdir().unwrap();
   let root = dir.path();
   let ext = root.join("ext");
-  let native = cfg!(all(target_os = "linux", target_endian = "little"))
-    && env::var_os("GOO_TEST_NATIVE").is_some();
+  let native = native_enabled();
   training::module(root, "rotary_lm", native);
   training::module(root, "causal_epoch", native);
   let run = |modules: &Path, save: Option<&str>, load: Option<&str>| {
-    let mut cmd = Command::new(python::interpreter());
-    cmd
-      .args(["-I", "-u", "tests/rotary_decoder.py"])
-      .arg(modules);
-    if cuda {
-      cmd.arg("--cuda").env("CUBLAS_WORKSPACE_CONFIG", ":4096:8");
-    } else {
-      cmd.env("CUDA_VISIBLE_DEVICES", "");
-    }
+    let mut cmd = client("tests/rotary_decoder.py", modules);
     if let Some(file) = save {
       cmd.arg("--save").arg(root.join(file));
     }
@@ -47,4 +54,23 @@ fn rotary_decoder() {
   } else {
     run(root, None, None);
   }
+}
+
+#[test]
+#[ignore = "requires PyTorch on CPU or an optional CUDA device"]
+fn rotary_training_command() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  training::module(root, "rotary_lm", false);
+  let program = training::module(root, "rotary_train", false);
+  if native_enabled() {
+    let executable = goolang::native::compile(&program).unwrap();
+    std::fs::copy(executable, root.join("trainer")).unwrap();
+  }
+  assert!(
+    client("tests/rotary_training.py", root)
+      .status()
+      .unwrap()
+      .success()
+  );
 }

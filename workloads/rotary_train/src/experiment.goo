@@ -1,0 +1,61 @@
+use python::{PyObject, torch};
+use python::torch::optim::AdamW;
+use causal_epoch::training::train_epoch;
+use causal_epoch::evaluation::evaluate;
+use rotary_lm::decoder::make_decoder;
+use options::Options;
+use data::Corpus;
+
+struct Experiment {
+  options: Options,
+  model: PyObject,
+  optimizer: PyObject,
+  training: Corpus,
+  validation: Corpus,
+  steps: int,
+}
+
+// Bound the autocast parameter cache to one forward. A later batch
+// must see the weights written by the latest optimizer step.
+fn mixed(forward: PyObject, device: str) -> PyObject {
+  PyObject::named_callback((input_ids: PyObject, attention_mask: PyObject) -> Result<PyObject, str> {
+    with torch::autocast(device, dtype: torch::bfloat16) {
+      return Result::Ok(forward(input_ids, attention_mask));
+    }
+    Result::Err("autocast did not return scores")
+  })
+}
+
+impl Experiment {
+  fn start(options: Options) -> Result<Self, str> {
+    torch::manual_seed(options.seed);
+    let model = make_decoder(
+      256n, options.width, options.heads, options.layers, options.ff_width, options.context + 1,
+    )?.to(options.device);
+    if options.bf16 { model.forward = mixed(model.forward, options.device); }
+    let optimizer = AdamW(model.parameters(), lr: options.rate);
+    let training = Corpus::load(options.train, options, true)?;
+    let validation = Corpus::load(options.held_out, options, false)?;
+    let steps = floor_div(training.batches + options.accumulate - 1, options.accumulate);
+    Result::Ok(Self { options, model, optimizer, training, validation, steps })
+  }
+
+  fn update(self) -> Result<PyObject, str> {
+    let report = train_epoch(self.model, self.optimizer, self.training.loader,
+      accumulate: self.options.accumulate, max_grad_norm: self.options.limit)?;
+    if int(report["tokens"]) != self.training.targets || int(report["updates"]) != self.steps {
+      return Result::Err("incomplete training epoch");
+    }
+    Result::Ok(report)
+  }
+
+  fn assess(self, epoch: int) -> Result<PyObject, str> {
+    let report = evaluate(self.model, self.validation.loader)?;
+    let targets = int(report["tokens"]);
+    if targets != self.validation.targets { return Result::Err("incomplete evaluation"); }
+    let loss = float(report["loss"]);
+    let correct = int(report["correct"]);
+    println(f"epoch {epoch}  loss {loss:.6f}  correct {correct}/{targets}");
+    Result::Ok(report)
+  }
+}

@@ -1,15 +1,12 @@
-// Scope PyTorch's process-wide setting to a single CLI training run.
-// Reading a module or calling a library update leaves the caller in control.
+// Select the training policy and record it in full checkpoints.
 use std::env::var;
-use python::{PyObject, torch};
+use python::PyObject;
 use main::choice;
 
 struct Algorithms {
   device: str,
   layout: str,
   strict: bool,
-  previous: bool,
-  warnings: bool,
   workspace: Option<str>,
 }
 
@@ -29,21 +26,7 @@ impl Algorithms {
     let workspace = if cuda {
       Option::Some(var("CUBLAS_WORKSPACE_CONFIG").unwrap_or(""))
     } else { Option::None };
-    Self {
-      device, layout, strict, workspace,
-      previous: strict && bool(torch::are_deterministic_algorithms_enabled()),
-      warnings: strict && bool(torch::is_deterministic_algorithms_warn_only_enabled()),
-    }
-  }
-
-  #[protocol(enter)]
-  fn enable(self) {
-    if self.strict { torch::use_deterministic_algorithms(true, warn_only: false); }
-  }
-
-  #[protocol(exit)]
-  fn restore(self) {
-    if self.strict { torch::use_deterministic_algorithms(self.previous, warn_only: self.warnings); }
+    Self { device, layout, strict, workspace }
   }
 
   fn record(self, settings: PyObject) {

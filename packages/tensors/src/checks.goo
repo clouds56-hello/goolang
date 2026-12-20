@@ -1,3 +1,4 @@
+use algorithms::Deterministic;
 use python::{operator, torch as pt};
 use torch::{Tensor, TensorError, boolean, uint8, int32, int64, float16, bfloat16, float32, float64};
 
@@ -74,4 +75,27 @@ fn gradients() -> Result<(), TensorError> {
   let parameter = pt::nn.Parameter(base);
   assert(bool(operator::is_(float32(parameter)?.raw, parameter)));
   Result::Ok(())
+}
+
+fn flags() -> (bool, bool) {
+  let active = bool(pt::are_deterministic_algorithms_enabled());
+  let warnings = bool(pt::is_deterministic_algorithms_warn_only_enabled());
+  (active, warnings)
+}
+
+#[test]
+fn algorithm_scopes_restore_the_flags_from_each_entry() {
+  let (active, warnings) = flags();
+  pt::use_deterministic_algorithms(false);
+  let scope = Deterministic::new(true);
+  pt::use_deterministic_algorithms(true, warn_only: true);
+  with Deterministic::new(false) { assert(flags() == (true, true)); }
+  with scope {
+    assert(flags() == (true, false));
+    pt::use_deterministic_algorithms(false);
+    with scope { assert(flags() == (true, false)); }
+    assert(flags() == (false, false));
+  }
+  assert(flags() == (true, true));
+  pt::use_deterministic_algorithms(active, warn_only: warnings);
 }

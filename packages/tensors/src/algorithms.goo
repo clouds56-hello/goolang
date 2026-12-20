@@ -1,0 +1,31 @@
+// PyTorch's flags belong to the process. Each entry saves the current
+// pair, including nested uses of the same scope.
+use python::{PyObject, torch};
+use python::builtins as py;
+
+pub struct Deterministic {
+  enabled: bool,
+  previous: PyObject,
+}
+
+impl Deterministic {
+  pub fn new(enabled: bool) -> Self {
+    Self { enabled, previous: py::list() }
+  }
+
+  #[protocol(enter)]
+  pub fn enable(self) {
+    if !self.enabled { return; }
+    let active = torch::are_deterministic_algorithms_enabled();
+    let warnings = torch::is_deterministic_algorithms_warn_only_enabled();
+    self.previous.append((active, warnings));
+    torch::use_deterministic_algorithms(true, warn_only: false);
+  }
+
+  #[protocol(exit)]
+  pub fn restore(self) {
+    if !self.enabled { return; }
+    let (active, warnings) = self.previous.pop();
+    torch::use_deterministic_algorithms(active, warn_only: warnings);
+  }
+}
