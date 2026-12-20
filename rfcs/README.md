@@ -242,3 +242,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0221](0221-deterministic-training.md) | Opt into deterministic training | Implemented |
 | [0222](0222-rotary-training-command.md) | Train a rotary decoder from a Goo command | Implemented |
 | [0223](0223-rotary-generation.md) | Batched rotary generation with cached attention | Proposed |
+| [0224](0224-multiple-context-managers.md) | Several managers in one with header | Proposed |

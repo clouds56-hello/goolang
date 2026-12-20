@@ -1,0 +1,123 @@
+# RFC 0224 · Several managers in one with header
+
+**Status** Proposed
+**Opened** 2026-12-20
+**Related work** [Python managers](0148-python-contexts.md), [Goo managers](0150-core-context-managers.md), [protocol attributes](0151-protocol-methods.md)
+
+## Problem
+
+The [rotary decoder](../workloads/rotary_lm/src/generation.goo)
+saves random state, disables gradients, controls precision and
+restores individual training flags. Four managers cover the same
+operation. A single header can express the order without forcing
+the model call four indentation levels deeper.
+
+## Guide
+
+Use commas between the managers that share a body. Each entry
+can use earlier bindings. Run this example on Wasm or either
+Python-capable host.
+
+```rust
+struct Stage { number: i32 }
+
+fn stage(number: i32) -> Stage { Stage { number } }
+
+impl Stage {
+  #[protocol(enter)]
+  fn start(self) -> i32 {
+    println("start", self.number);
+    self.number
+  }
+
+  #[protocol(exit)]
+  fn finish(self) { println("finish", self.number); }
+}
+
+fn main() {
+  with stage(1) as a, stage(a + 1) as b, stage(b + 1) {
+    println("body", a, b);
+  }
+}
+```
+
+```text
+start 1
+start 2
+start 3
+body 1 2
+finish 3
+finish 2
+finish 1
+```
+
+`with stage(b) as a, stage(2) as b { ... }` fails if no outer `b`
+exists. The second binding starts only after its own successful
+entry. `with stage(1), { ... }` is also an error.
+
+## Rules
+
+- A `with` statement has one or more comma-separated items and a
+  block. Each item is a manager expression with an optional
+  `as name` or `as _`. Require another item after every comma.
+  A newline has no effect. Commas within expressions keep their
+  usual roles, including in calls and generic arguments.
+- Use the existing context statement lookahead. In particular,
+  `with(x)` remains a valid call and `{with(x), y}` remains a set
+  expression. A grouped first manager before a comma therefore
+  needs an explicit binding, such as `with (Stage { number: 1 })
+  as _, stage(2) { ... }`. Subsequent items may start with an
+  identifier, macro invocation, macro variable or parentheses.
+  Parenthesize a record literal as usual. Do not reinterpret a
+  tuple expression as a list of managers.
+- Give `with a as x, b as y { body }` exactly the meaning of
+  `with a as x { with b as y { body } }`. Apply the same rule to
+  the rest of a longer list. Enter each manager once from left to
+  right. The immutable result binding is visible in later items
+  and in the body. The usual rules for shadowing, lexical protocol
+  lookup, macros and body-local imports apply. A binding in the
+  body cannot supply a protocol in the header.
+- Leave only successfully entered managers, once each, in reverse
+  order. If evaluating or entering a later manager fails, earlier
+  managers still run their exits. Preserve `return`, `?`, loop
+  transfers, Python exception suppression and chaining as in the
+  explicit nesting. Keep the existing limits on hard traps.
+- Count each additional item against the ordinary parser nesting
+  limit. Preserve the source position of each expression and
+  binding for diagnostics. Reuse the existing syntax tree for
+  nested statements. This needs no new instructions or ABI.
+
+## Alternatives and costs
+
+A separate group protocol would have to represent unrelated entry
+types and partial failure. Parsing the list into nested statements
+keeps a single implementation of those behaviors. A whole-list
+parenthesis convention could consume existing calls or tuples.
+Requiring `as _` on a grouped first expression before a comma
+keeps those spellings available.
+
+## Compatibility
+
+Existing single-manager statements and ordinary function calls
+keep their meaning. Goo-only contexts work on all targets. Mixed
+headers that use CPython still require a Python-capable host.
+
+## Verification
+
+Run the guide, compare grouped and nested artifacts, check nesting
+bounds and invalid bindings and preserve calls named `with`. Test
+later managers that read a previous binding, protocol visibility,
+early exits, failed entry, cleanup errors, suppression and chaining.
+Exercise mixed Python and Goo managers in bytecode and compiled
+extensions. Convert the training and generation scopes, rerun their
+checks and verify both wheel types.
+
+## Open questions
+
+Patterns after `as` and asynchronous managers remain separate
+design questions.
+
+## Decision and evidence
+
+Proposed to express several context managers with the same scope
+using ordinary nested cleanup semantics.
