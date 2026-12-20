@@ -212,3 +212,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0191](0191-tied-embeddings.md) | Shared token embeddings | Proposed |
 | [0192](0192-checkpoint-vocabulary.md) | Checkpoint vocabulary for text generation | Proposed |
 | [0193](0193-gradient-norm-clipping.md) | Clip the global gradient norm | Proposed |
+| [0194](0194-python-sequence-results.md) | Checked Python list and tuple results | Proposed |
