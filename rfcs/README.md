@@ -265,3 +265,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0244](0244-rotary-adapter-state.md) | Save rotary adapters separately from their base | Implemented |
 | [0245](0245-rotary-adapter-training.md) | Resume adapter training from the rotary command | Implemented |
 | [0246](0246-local-llama-directories.md) | Load a local Llama safetensors directory | Proposed |
+| [0247](0247-llama-directory-export.md) | Export a local Llama decoder directory | Proposed |
