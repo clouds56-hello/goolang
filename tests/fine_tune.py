@@ -17,6 +17,7 @@ from torch.nn import functional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kernels import load
+from record_reference import batch, vocab
 from transformer_reference import exact, predict, reference
 
 torch.set_num_threads(1)
@@ -30,7 +31,6 @@ if native:
   sys.modules["train_ops"] = ops
 clean = {k: v for k, v in os.environ.items() if not k.startswith("GOO_")}
 clean.update(PYTHONPATH=str(root), GOO_DEVICE="cpu")
-vocab = b"GBPE\x01a\0b\0\0\x01\0\x01"
 pairs = [
   ("ab", "abab"), ("a", "bab"), ("\0🦀", "问\n"), (" ", "日"), ("e\u0301", "!\n"),
 ]
@@ -65,36 +65,6 @@ def run(args, options, program=None, error=None):
       else:
         assert not error, (error, out.getvalue())
   return out.getvalue()
-
-
-def encode(text, bpe):
-  data = text.encode()
-  if not bpe:
-    return list(data)
-  # The two rules learn ab and abab. Match a field at a time.
-  ids = []
-  while data:
-    if data.startswith(b"abab"):
-      ids.append(257)
-      data = data[4:]
-    elif data.startswith(b"ab"):
-      ids.append(256)
-      data = data[2:]
-    else:
-      ids.append(data[0])
-      data = data[1:]
-  return ids
-
-
-def batch(rows, bpe):
-  parts = [(encode(p, bpe), encode(c, bpe)) for p, c in rows]
-  width = max(len(p) + len(c) - 1 for p, c in parts)
-  x = torch.zeros(len(rows), width, dtype=torch.long)
-  y = torch.full_like(x, -100)
-  for i, (p, c) in enumerate(parts):
-    x[i, :len(p) + len(c) - 1] = torch.tensor(p + c[:-1])
-    y[i, len(p) - 1:len(p) + len(c) - 1] = torch.tensor(c)
-  return x, y
 
 
 def compare(folder, kernel, bpe, bf16):

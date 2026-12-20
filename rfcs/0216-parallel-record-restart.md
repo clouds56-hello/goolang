@@ -1,6 +1,6 @@
 # RFC 0216 · Restart data parallel training on JSON Lines shards
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Training state](0171-training-state.md), [fine-tuning](0202-supervised-fine-tuning.md), [data parallel training](0214-data-parallel-training.md)
 
@@ -129,4 +129,17 @@ when the worker count changes?
 
 ## Decision and evidence
 
-Proposed for restartable local multi-process fine-tuning.
+Implemented [worker-local reads](../workloads/byte_lm/src/shard_batches.goo)
+and [coordinated recovery](../workloads/byte_lm/src/parallel_state.goo).
+Each worker resumes at its next record and participates until the
+longest shard ends. Only rank zero publishes files. A writer failure
+is reported to all workers before the next update.
+
+Both directions of the [launcher example](../workloads/byte_lm/README.md#restart-on-separate-json-lines-files)
+matched uninterrupted training on all 18 parameters and all AdamW
+states after four updates, eight rows and 42 scored tokens.
+[Independent checks](../tests/parallel_restart.py) matched each
+of six updates on three model configurations, with restarts in
+both epochs. They included an empty shard, BF16, saved tokenizers,
+corrupt state, aliases, late record errors and interrupted writes.
+Both installed wheel types passed on CPU with Gloo.

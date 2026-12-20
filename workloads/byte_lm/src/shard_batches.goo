@@ -1,0 +1,70 @@
+// A binary cursor lets each rank resume at the next physical JSON line.
+use std::fs::MAX_READ;
+use std::json::loads;
+use python::{PyObject, torch};
+use python::torch::distributed as dist;
+use cursor::frozen;
+use records::{Examples, Records};
+use loader::MAX_TEXT_BYTES;
+
+struct ShardBatch {
+  inputs: PyObject,
+  targets: PyObject,
+  local_rows: int,
+  rows: int,
+  tokens: int,
+}
+
+fn local_batch(file: PyObject, records: Records, line: int) -> Result<Option<Examples>, str> {
+  let mut parts: [bytes] = [];
+  let mut remaining = MAX_TEXT_BYTES;
+  for i in range(records.size) {
+    let raw = frozen(file.readline(MAX_READ + 2));
+    if raw.len() == 0 { break; }
+    let data = raw.removesuffix(b"\n").removesuffix(b"\r");
+    let number = line + i + 1;
+    if data.len() > MAX_READ { return Result::Err(f"line {number} exceeds 16 MiB"); }
+    if !data.is_utf8() { return Result::Err(f"line {number} invalid UTF-8"); }
+    let row = loads(data.decode()).map_err(error => f"line {number} {error}")?;
+    let pair = records.select(row).map_err(reason => f"line {number} {reason}")?;
+    for value in pair {
+      if value.len() > remaining { return Result::Err(f"line {number} batch exceeds 2 MiB"); }
+      remaining -= value.len();
+    }
+    parts += pair;
+  }
+  if parts.len() == 0 { return Result::Ok(Option::None); }
+  let first = line + 1;
+  records.batch(parts).map(batch => Option::Some(batch)).map_err(reason => f"batch at line {first} {reason}")
+}
+
+fn next_batch(file: PyObject, records: Records, line: int) -> Result<Option<ShardBatch>, str> {
+  let local = local_batch(file, records, line);
+  // Every worker enters exactly one control collective, including at EOF
+  // and when only one shard has a malformed record.
+  let counts = match local {
+    Result::Err(_) => [1n, 0n, 0n],
+    Result::Ok(Option::None) => [0n, 0n, 0n],
+    Result::Ok(Option::Some(batch)) => [0n, batch.rows, batch.tokens],
+  };
+  let totals = torch::tensor(counts, dtype: torch::int64, device: "cpu");
+  dist::all_reduce(totals);
+  if int(totals[0].item()) > 0 {
+    if let Result::Err(reason) = local {
+      let rank = int(dist::get_rank());
+      return Result::Err(f"worker {rank} {reason}");
+    }
+    return Result::Err("another worker rejected its shard batch");
+  }
+  let rows = int(totals[1].item());
+  if rows == 0 { return Result::Ok(Option::None); }
+  let tokens = int(totals[2].item());
+  let (inputs, targets, local_rows) = if let Option::Some(batch) = local? {
+    (batch.inputs, batch.labels, batch.rows)
+  } else {
+    // A short shard still needs DDP's gradient hooks, even after EOF.
+    let dummy = torch::zeros([1, 1], dtype: torch::int64, device: "cpu");
+    (dummy, torch::full_like(dummy, -100), 0n)
+  };
+  Result::Ok(Option::Some(ShardBatch { inputs, targets, local_rows, rows, tokens }))
+}

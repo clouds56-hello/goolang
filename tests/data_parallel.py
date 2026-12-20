@@ -14,6 +14,7 @@ def launch():
     "MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"}
   with TemporaryDirectory(prefix="goo-parallel-") as work:
     store = (Path(work) / "group").as_uri()
+    env["GOO_TEST_PARALLEL_DIR"] = work
     workers = []
     try:
       for rank in range(2):
@@ -204,6 +205,9 @@ try:
   compare(False, True, True)
   if extensions:
     compare(True, True, False)
+  from parallel_restart import restart
+  other = load("byte_lm", module if rank else root / "ext/byte_lm.so") if extensions else api
+  restart(api, other, Path(os.environ["GOO_TEST_PARALLEL_DIR"]), ops if extensions else None)
 finally:
   dist.destroy_process_group()
 assert not dist.is_initialized()

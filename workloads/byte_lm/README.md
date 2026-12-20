@@ -692,6 +692,105 @@ reduction. They check losses, all gradients, clipped norms, parameters,
 optimizer state, errors and teardown. See
 [RFC 0214](../../rfcs/0214-data-parallel-training.md).
 
+### Restart on separate JSON Lines files
+
+For local training with one file per worker, the same launcher
+can coordinate input positions, reporting and checkpoint writes.
+Every row contributes once per epoch. A short shard keeps its last
+partial batch. After it ends, its worker participates in gradient
+reduction with one ignored label until the other files also end.
+
+This example starts from a two-step checkpoint and fine-tunes for
+two epochs. It pauses after the first update and resumes on native.
+Run from the repository root in a fresh shell.
+
+```sh
+cargo build --release --locked
+mkdir -p target/parallel
+cat >target/parallel/first.jsonl <<'JSONL'
+{"prompt":"sky: ","completion":"blue\n"}
+{"prompt":"grass: ","completion":"green\n"}
+{"prompt":"snow: ","completion":"white\n"}
+JSONL
+cat >target/parallel/second.jsonl <<'JSONL'
+{"prompt":"fire: ","completion":"red\n"}
+JSONL
+GOO_DEVICE=cpu GOO_STEPS=2 GOO_SAVE_STATE=target/parallel/base.pt \
+  target/release/goo run workloads/byte_lm -t python
+export GOO_EPOCHS=2 GOO_BATCH_SIZE=2 GOO_SAVE_STATE=target/parallel/state.pt
+GOO_STEPS=1 bun scripts/train_parallel.ts fine_tune target/parallel/base.pt \
+  target/parallel/first.jsonl target/parallel/second.jsonl target/parallel/prefix.pt
+GOO_RESUME=target/parallel/state.pt bun scripts/train_parallel.ts --native \
+  fine_tune target/parallel/base.pt target/parallel/first.jsonl \
+  target/parallel/second.jsonl target/parallel/model.pt
+```
+
+The four records contain 21 completion labels. Worker one finishes
+its only row in the first update. The next update uses the third
+row from worker zero. The second epoch starts at the beginning of
+each file. On the same CPU setup the two commands reported
+
+```text
+epoch 1 update 1 rows 3 tokens 15 loss 5.44486094
+completed 1 updates on 3 rows and 15 labels
+resuming parallel training after update 1
+epoch 1 update 2 rows 1 tokens 6 loss 5.87580872
+epoch 2 update 3 rows 3 tokens 15 loss 5.01119471
+epoch 2 update 4 rows 1 tokens 6 loss 5.40476418
+completed 4 updates on 8 rows and 42 labels
+```
+
+Both restart directions matched uninterrupted training on every
+weight and AdamW moment. To use a Python application’s existing CPU
+Gloo group, call the following on every rank with the same arguments
+and environment. Supply one file for each rank in order.
+
+```python
+import byte_lm as lm
+
+lm.fine_tune_parallel("target/parallel/base.pt", [
+  "target/parallel/first.jsonl",
+  "target/parallel/second.jsonl",
+], "target/parallel/model.pt")
+```
+
+- Start with a trusted [standalone model](#export-a-standalone-model)
+  or full training checkpoint. The model supplies the architecture,
+  weights, attention setting and optional tokenizer. A fresh run uses
+  a new AdamW optimizer and trains every parameter.
+- Use distinct, seekable regular files on a shared filesystem. Follow
+  the [record rules](#prepare-records-and-choose-settings) for prompt
+  and completion fields. The reader accepts LF, CRLF and an unterminated
+  last line. Each line can use up to 16 MiB. The selected fields can
+  use up to 2 MiB per local batch. At least one file must have a row.
+- `GOO_BATCH_SIZE` sets the row limit **per worker**. Use the same
+  [microbatch](#accumulate-gradients-in-smaller-passes), precision,
+  activation checkpointing, loss layout, gradient limit and
+  [learning rate](#schedule-the-learning-rate) settings on every rank.
+  `GOO_EPOCHS` is the total target, defaulting to one. `GOO_STEPS`
+  optionally caps the **total** updates across epochs and restarts.
+  Zero leaves that cap off.
+- `GOO_SAVE_STATE` writes a distributed restart file at the end
+  and optionally after every `GOO_SAVE_EVERY` updates. Keep the base,
+  shards, output and state paths distinct. Rank zero replaces the
+  restart file and the final standalone model separately. A later
+  failure preserves the last successful write to each path.
+- Point `GOO_RESUME` at the trusted distributed state. Reuse the
+  same worker count, input paths, file order, data and training
+  options. You can raise the limits or change the output paths and
+  save interval. The reader compares resolved paths, device, inode,
+  size and change and modification timestamps. It seeks to each
+  worker’s next byte without replaying the prefix. Keep files stable
+  during training. File metadata cannot verify content integrity.
+- Use `model.pt` for generation and evaluation. Keep `state.pt`
+  for parallel recovery. This workflow uses fixed record order, CPU
+  FP32 or BF16 and Gloo. It has no shuffle, adapter or GPU mode.
+
+[Restart checks](../../tests/parallel_restart.py) compare every
+update with independent PyTorch and exercise empty shards, damaged
+state and failed writes. See
+[RFC 0216](../../rfcs/0216-parallel-record-restart.md).
+
 ## Fine-tune on JSON Lines
 
 Use `fine_tune BASE RECORDS OUTPUT` to train on independent prompts

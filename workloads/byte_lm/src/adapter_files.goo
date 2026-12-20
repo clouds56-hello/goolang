@@ -1,7 +1,7 @@
 // A compact update for a trusted, byte-identical base model.
 use python::{PyObject, torch, operator, hashlib};
 use python::builtins as py;
-use python::pathlib::Path;
+use inputs::metadata;
 use tensors::torch::float32;
 use adapters::{Adapters, Projection, targets, max_rank};
 use checkpoint::{conflicts, save_file};
@@ -15,11 +15,6 @@ struct BaseFile {
   path: str,
   stamp: PyObject,
   digest: str,
-}
-
-fn metadata(path: str) -> PyObject {
-  let info = Path(path).stat();
-  py::list([info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
 }
 
 impl BaseFile {

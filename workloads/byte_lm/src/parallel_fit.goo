@@ -1,0 +1,123 @@
+// Synchronous CPU training on independent, ordered JSON Lines files.
+use python::{PyObject, torch};
+use python::builtins as py;
+use python::torch::{distributed as dist, optim};
+use main::{setting, choice};
+use standalone::{load_model, save_model};
+use parallel::{check_group, data_parallel, train_parallel_adamw};
+use parallel_files::Files;
+use parallel_state::{Progress, restore, save, publish, together};
+use shard_batches::next_batch;
+use records::Records;
+use rates::Schedule;
+use model::set_loss_layout;
+use accumulation::set_micro_batch_size;
+use clipping::{environment as norm_limit, set_max_grad_norm};
+use recompute::set_activation_checkpointing;
+use inference::check_weights;
+
+struct Training {
+  model: PyObject,
+  optimizer: PyObject,
+  records: Records,
+  settings: PyObject,
+  rates: Schedule,
+  bf16: bool,
+  files: Files,
+  rank: i32,
+}
+
+impl Training {
+  fn new(files: Files, rank: i32) -> Result<Self, str> {
+    let model = load_model(files.inputs[0], "cpu").train();
+    let records = Records::environment(model)?;
+    let rates = Schedule::environment("adamw", false);
+    let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
+    let layout = choice("GOO_LOSS_LAYOUT", ["sequence", "flat"]);
+    let recompute = choice("GOO_ACTIVATION_CHECKPOINTING", ["0", "1"]) == "1";
+    let limit = norm_limit(false);
+    let rows = setting("GOO_MICRO_BATCH_SIZE", int(records.size), 1, int(records.size));
+    set_micro_batch_size(model, rows);
+    set_loss_layout(model, layout);
+    set_max_grad_norm(model, limit)?;
+    if recompute { set_activation_checkpointing(model, true); }
+    let optimizer = optim::AdamW(model.parameters(), lr: rates.peak);
+    let settings = py::dict(
+      files: files.stamps, workers: dist::get_world_size(), batch_size: records.size,
+      micro_batch_size: rows, prompt: records.text.prompt, completion: records.text.completion,
+      bf16: bf16, loss_layout: layout, activation_checkpointing: recompute, max_grad_norm: limit,
+    );
+    rates.record(settings, "adamw");
+    Result::Ok(Self { model, optimizer, records, settings, rates, bf16, files, rank })
+  }
+
+  fn checkpoint(self, state: Progress) -> Result<(), str> {
+    together(self.files.verify())?;
+    save(self.files.state, self.settings, self.model, self.optimizer, state, self.rates)
+  }
+
+  fn run(self, file: PyObject) -> Result<(), str> {
+    let files = self.files;
+    if !files.agree(self.settings) { return Result::Err("workers need identical training options"); }
+    let mut state = together(restore(files.source, self.settings, self.model, self.optimizer,
+      self.rates, file, self.rank, files.epochs, files.limit))?;
+    let replica = data_parallel(self.model)?;
+    if files.source != "" && self.rank == 0 {
+      println(f"resuming parallel training after update {state.step}");
+    }
+    let mut saved = 0n;
+    while files.limit == 0 || state.step < files.limit {
+      let Option::Some(batch) = next_batch(file, self.records, state.line)? else {
+        if state.step == 0 { return Result::Err("expected at least one record across the shards"); }
+        if state.epoch == files.epochs { break; }
+        file.seek(0);
+        state = Progress { epoch: state.epoch + 1, line: 0n, offset: 0n, ..state };
+        continue;
+      };
+      let step = state.step + 1;
+      let rate = self.rates.at(step);
+      self.optimizer.param_groups[0]["lr"] = rate;
+      let loss = train_parallel_adamw(replica, self.optimizer, batch.inputs, batch.targets, self.bf16)?;
+      state = Progress {
+        epoch: state.epoch, step, rows: state.rows + batch.rows, tokens: state.tokens + batch.tokens,
+        line: state.line + batch.local_rows, offset: int(file.tell()),
+      };
+      if self.rank == 0 {
+        let mean = float(loss.item());
+        println(f"epoch {state.epoch} update {step} rows {batch.rows} tokens {batch.tokens} loss {mean:.8f}");
+      }
+      if files.interval > 0 && step % files.interval == 0 {
+        self.checkpoint(state)?;
+        saved = step;
+      }
+    }
+    if files.state == "" { together(check_weights(self.model))?; }
+    if saved != state.step {
+      self.checkpoint(state)?;
+    } else {
+      together(files.verify())?;
+    }
+    publish(() => save_model(self.model, files.output))?;
+    if self.rank == 0 {
+      println(f"completed {state.step} updates on {state.rows} rows and {state.tokens} labels");
+    }
+    Result::Ok(())
+  }
+}
+
+#[python(raises)]
+pub fn fine_tune_parallel(base: str, shards: [str], output: str) -> Result<(), str> {
+  check_group()?;
+  together(if shards.len() == i32(dist::get_world_size()) {
+    Result::Ok(())
+  } else {
+    Result::Err("expected one shard per worker")
+  })?;
+  let rank = i32(dist::get_rank());
+  let files = together(Files::new(base, shards, output))?;
+  let job = together(Training::new(files, rank))?;
+  with py::open(shards[rank], "rb") as file {
+    return job.run(file);
+  }
+  Result::Err("parallel training did not finish")
+}

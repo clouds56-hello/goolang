@@ -1,0 +1,77 @@
+use std::env::var;
+use python::{PyObject, operator, torch, hashlib};
+use python::builtins as py;
+use python::pathlib::Path;
+use checkpoint::conflicts;
+use inputs::metadata;
+use main::setting;
+use parallel::agree;
+
+struct Files {
+  inputs: [str],
+  stamps: PyObject,
+  output: str,
+  source: str,
+  state: str,
+  interval: int,
+  epochs: int,
+  limit: int,
+}
+
+fn stamps(inputs: [str]) -> PyObject {
+  py::list([py::dict(path: str(Path(path).resolve()), stamp: metadata(path)) for path in inputs])
+}
+
+fn same_plan(value: PyObject) -> bool {
+  // Agree on paths and scalar options without sending variable length objects.
+  let digest = hashlib::sha256(py::repr(value).encode()).digest();
+  agree(torch::tensor(py::list(digest), dtype: torch::int64, device: "cpu"))
+}
+
+impl Files {
+  fn new(base: str, shards: [str], output: str) -> Result<Self, str> {
+    if var("GOO_DEVICE").unwrap_or("cpu") != "cpu" ||
+      var("GOO_OPTIMIZER").unwrap_or("adamw") != "adamw" {
+      return Result::Err("parallel fine-tuning requires CPU AdamW");
+    }
+    for key in ["GOO_CHECKPOINT", "GOO_BEST_STATE", "GOO_EVAL_RECORDS"] {
+      if var(key).unwrap_or("") != "" { return Result::Err(f"parallel fine-tuning cannot use {key}"); }
+    }
+    if var("GOO_LORA_RANK").unwrap_or("0") != "0" || var("GOO_CUDA_GRAPH").unwrap_or("0") != "0" {
+      return Result::Err("parallel fine-tuning requires a fully trainable CPU model");
+    }
+    let inputs = [base] + shards;
+    let source = var("GOO_RESUME").unwrap_or("");
+    let state = var("GOO_SAVE_STATE").unwrap_or("");
+    let interval = setting("GOO_SAVE_EVERY", 0, 0, 2147483647);
+    let epochs = setting("GOO_EPOCHS", 1, 1, 2147483647);
+    let limit = setting("GOO_STEPS", 0, 0, 2147483647);
+    if interval != 0 && state == "" { return Result::Err("GOO_SAVE_EVERY needs GOO_SAVE_STATE"); }
+    if output == "" || conflicts(output, source) || conflicts(output, state) {
+      return Result::Err("expected distinct model output and state paths");
+    }
+    for (i, path) in inputs.enumerate() {
+      if !bool(Path(path).is_file()) { return Result::Err(f"expected a regular input file {path}"); }
+      if conflicts(output, path) || conflicts(state, path) || conflicts(source, path) ||
+        inputs[..i].any(other => conflicts(other, path)) {
+        return Result::Err("expected distinct base, shards, output and training state");
+      }
+    }
+    let stamps = stamps(inputs);
+    Result::Ok(Self { inputs, stamps, output, source, state, interval, epochs, limit })
+  }
+
+  fn verify(self) -> Result<(), str> {
+    if !bool(operator::eq(stamps(self.inputs), self.stamps)) {
+      return Result::Err("parallel input changed during training");
+    }
+    Result::Ok(())
+  }
+
+  fn agree(self, settings: PyObject) -> bool {
+    same_plan(py::dict(
+      settings: settings, source: self.source, state: self.state, output: self.output,
+      epochs: self.epochs, limit: self.limit, interval: self.interval,
+    ))
+  }
+}

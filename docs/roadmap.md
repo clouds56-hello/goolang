@@ -15,9 +15,8 @@ milestones address common costs in a real project.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | [Restart training on distributed JSON Lines batches](../rfcs/0216-parallel-record-restart.md) | Stop in the middle of an epoch, switch hosts and match every subsequent example, weight and optimizer moment |
-| 2 | Move a Python training component into Goo | Run an existing Python client with its own loader, settings and validation hooks through a fresh wheel and compare predictions |
-| 3 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
+| 1 | Move a Python training component into Goo | Run an existing Python client with its own loader, settings and validation hooks through a fresh wheel and compare predictions |
+| 2 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
 
 CPU results establish correctness on the tested hosts. CUDA code
 generation can be tested without a GPU, but training and timing on
@@ -376,6 +375,13 @@ reuses each layer’s keys and values until the context window slides.
 On one CPU thread with a 1,024-token prompt, 32 greedy tokens went
 from 31 to 448 tokens/s on bytecode and 28 to 378 on native. The
 2,110 KiB of buffers helped less on short prompts.
+
+### 39. Resume distributed training from each worker’s next row
+
+[Distributed fine-tuning](../workloads/byte_lm/README.md#restart-on-separate-json-lines-files)
+saves each worker’s byte offset with a shared model and optimizer.
+Switching hosts mid-epoch in either direction matched uninterrupted
+training, including when one shard ended early.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

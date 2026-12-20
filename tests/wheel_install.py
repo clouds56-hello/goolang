@@ -424,6 +424,8 @@ print(byte_lm.__file__)
     if os.environ.get("GOO_TEST_GLOO") == "1":
       result = command(python, "-I", project / "tests/data_parallel.py", "--installed", cwd=folder)
       assert result.count("optimizer and all parameters matched") == 4, result
+      assert result.count("6 independent updates matched") == 4, result
+      assert result.count("interrupted publication passed") == 2, result
       print(version, target, "two installed Gloo workers matched PyTorch")
     for extra in [[], ["--kernels"]]:
       result = command(python, "-I", project / "tests/byte_lm.py", path, "cpu", *extra, cwd=folder)

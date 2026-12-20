@@ -14,6 +14,11 @@ struct Dataset {
   parts: [Shard],
 }
 
+fn metadata(path: str) -> PyObject {
+  let info = Path(path).stat();
+  py::list([info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+}
+
 fn file_id(path: str) -> PyObject {
   if path == "" { return py::dict(embedded: 1); }
   let file = Path(path).resolve();

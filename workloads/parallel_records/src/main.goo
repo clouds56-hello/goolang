@@ -5,6 +5,7 @@ use python::torch::{distributed as dist, nn, optim};
 use byte_lm::attention::set_attention;
 use byte_lm::model::create_model;
 use byte_lm::parallel::{data_parallel, train_parallel_adamw};
+use byte_lm::parallel_fit::fine_tune_parallel;
 use byte_lm::clipping::set_max_grad_norm;
 use byte_lm::accumulation::set_micro_batch_size;
 use byte_lm::loader::make_text_collator;
@@ -67,8 +68,17 @@ fn train(rank: i32) -> Result<(), str> {
   Result::Ok(())
 }
 
+fn worker(rank: i32, command: [str]) -> Result<(), str> {
+  if command.len() == 0 { return train(rank); }
+  let ["fine_tune", base, first, second, output] = command else {
+    return Result::Err("expected fine_tune BASE FIRST SECOND OUTPUT");
+  };
+  fine_tune_parallel(base, [first, second], output)
+}
+
 fn main() {
-  let [index, store] = args() else {
+  let command = args();
+  let [index, store] = command[..2] else {
     println("expected worker rank and a local file URI");
     assert(false);
     return;
@@ -78,7 +88,7 @@ fn main() {
   torch::set_num_threads(1);
   let group = Group { rank, store };
   with group {
-    if let Result::Err(reason) = train(rank) {
+    if let Result::Err(reason) = worker(rank, command[2..]) {
       println(reason);
       assert(false);
     }

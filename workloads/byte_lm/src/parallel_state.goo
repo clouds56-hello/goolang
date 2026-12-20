@@ -1,0 +1,202 @@
+// One writer stores the common state and one seek position per worker.
+use python::{PyObject, torch, operator};
+use python::builtins as py;
+use python::torch::distributed as dist;
+use tensors::torch::{float32, int64};
+use checkpoint::save_file;
+use cursor::{number, require, frozen};
+use embedding::check_embedding;
+use inference::{check_parameters, check_weights};
+use rates::Schedule;
+use model::context_length;
+
+const FORMAT: str = "goo.byte_lm.parallel";
+const VERSION: int = 1n;
+
+fn together<T>(result: Result<T, str>, action: str = "validate training state") -> Result<T, str> {
+  let failed = torch::tensor(i32(result.is_err()), dtype: torch::int64, device: "cpu");
+  dist::all_reduce(failed);
+  if int(failed.item()) > 0 && result.is_ok() {
+    return Result::Err(f"another worker could not {action}");
+  }
+  result
+}
+
+fn invoke(callback: PyObject) -> Result<PyObject, PyObject> = operator::call;
+
+// Handle a Python serialization or rename failure on the writer before
+// any peer starts its next collective. This reduction also synchronizes
+// visibility of a successful replacement.
+fn publish(write: () => Result<(), str>) -> Result<(), str> {
+  let result = if int(dist::get_rank()) == 0 {
+    invoke(PyObject::callback(write)).map(value => ())
+      .map_err(error => f"worker 0 could not publish output {str(error)}")
+  } else {
+    Result::Ok(())
+  };
+  together(result, "publish output")
+}
+
+struct Progress {
+  epoch: int,
+  step: int,
+  rows: int,
+  tokens: int,
+  line: int,
+  offset: int,
+}
+
+impl Progress {
+  fn initial() -> Self {
+    Self { epoch: 1n, step: 0n, rows: 0n, tokens: 0n, line: 0n, offset: 0n }
+  }
+}
+
+fn check_optimizer(optimizer: PyObject, saved: PyObject, step: int, rates: Schedule) {
+  let expected = optimizer.state_dict()["param_groups"];
+  expected[0]["lr"] = rates.at(step);
+  require(str(py::repr(expected)) == str(py::repr(saved["param_groups"])), "parallel optimizer settings");
+  let states = saved["state"];
+  let params = optimizer.param_groups[0]["params"];
+  let count = i32(py::len(params));
+  require(i32(py::len(states)) == count, "parallel optimizer parameter count");
+  for index in range(count) {
+    let state = states[index];
+    let counter = state["step"];
+    // PyTorch's default AdamW step counter is a scalar FP32 tensor.
+    require(i32(py::len(state)) == 3 && float32(counter).and_then(t => t.require_shape([])).is_ok() &&
+      float(counter.item()) == float(min(step, 16777216n)), "parallel optimizer step");
+    for key in ["exp_avg", "exp_avg_sq"] {
+      let moment = state[key];
+      require(float32(moment).is_ok() && bool(operator::eq(moment.shape, params[index].shape)) &&
+        bool(moment.isfinite().all().item()), f"parallel optimizer {key}");
+      if key == "exp_avg_sq" {
+        require(!bool(moment.lt(0).any().item()), "negative second moment");
+      }
+    }
+  }
+}
+
+// The number of lines on the longest active shard determines the
+// number of updates in this epoch. Other shards may already be at EOF.
+// Check all cursors using their saved file sizes, without reading peers.
+fn check_progress(
+  settings: PyObject, positions: PyObject, workers: int, step: int, epoch: int, rows: int,
+) -> Result<(), str> {
+  let batch = number(settings, "batch_size");
+  let longest = int(positions[.., 1].max().item());
+  if longest < 1 { return Result::Err("expected a nonempty parallel update"); }
+  let rounds = floor_div(longest + batch - 1, batch);
+  let mut current = 0n;
+  let mut active = 0n;
+  for i in range(i32(workers)) {
+    let offset = int(positions[i, 0].item());
+    let line = int(positions[i, 1].item());
+    let size = int(settings["files"][i + 1]["stamp"][2]);
+    if offset < 0 || offset > size || line < 0 || line > offset ||
+      (line == 0) != (offset == 0) {
+      return Result::Err("invalid shard cursor");
+    }
+    if offset < size {
+      if line != rounds * batch { return Result::Err("incomplete shard batch before EOF"); }
+      active += 1;
+    }
+    current += line;
+  }
+  let previous = epoch - 1;
+  if previous == 0 || active == 0 {
+    if rows != current * epoch || step != rounds * epoch {
+      return Result::Err("parallel counters disagree with shard cursors");
+    }
+  } else {
+    // Each completed epoch saw exactly the same files. At least one
+    // active shard needs enough rows to reach the last partial batch.
+    let (updates, left) = divmod(step - rounds, previous);
+    let (examples, extra) = divmod(rows - current, previous);
+    let more = updates - rounds;
+    if left != 0 || extra != 0 || more < 1 ||
+      examples < current + active + (more - 1) * batch ||
+      examples > current + active * more * batch {
+      return Result::Err("invalid previous epoch counters");
+    }
+  }
+  Result::Ok(())
+}
+
+fn load_parameters(
+  saved: PyObject, model: PyObject, optimizer: PyObject, step: int, rates: Schedule,
+) -> Result<(), str> {
+  let weights = saved["model"];
+  check_parameters(weights, model.state_dict(), "cpu");
+  check_embedding(weights, bool(operator::is_(model["tokens"].weight, model["head"].weight)));
+  check_optimizer(optimizer, saved["optimizer"], step, rates);
+  model.load_state_dict(weights, strict: true);
+  check_weights(model)?;
+  optimizer.load_state_dict(saved["optimizer"]);
+  Result::Ok(())
+}
+
+fn restore(
+  path: str, settings: PyObject, model: PyObject, optimizer: PyObject, rates: Schedule,
+  file: PyObject, rank: i32, epochs: int, limit: int,
+) -> Result<Progress, str> {
+  if path == "" { return Result::Ok(Progress::initial()); }
+  let read = () => torch::load(path, weights_only: true, map_location: "cpu");
+  let saved = invoke(PyObject::callback(read))
+    .map_err(error => f"could not read parallel state {str(error)}")?;
+  if !bool(py::isinstance(saved, py::dict)) || str(saved.get("format")) != FORMAT ||
+    number(saved, "version") != VERSION {
+    return Result::Err("expected a parallel training state");
+  }
+  // Preserve the types of scalar settings. Python equality alone
+  // considers an integer 1 interchangeable with a boolean True.
+  if str(py::repr(settings)) != str(py::repr(saved.get("settings"))) {
+    return Result::Err("parallel training settings or input files changed");
+  }
+  let step = number(saved, "step");
+  let epoch = number(saved, "epoch");
+  let rows = number(saved, "rows");
+  let tokens = number(saved, "tokens");
+  let positions = saved["positions"];
+  let workers = int(dist::get_world_size());
+  if step < 1 || (limit != 0 && step > limit) || epoch < 1 || epoch > epochs ||
+    step < epoch || rows < step || tokens < rows || tokens > rows * context_length(model) ||
+    int64(positions).and_then(t => t.require_device("cpu"))
+      .and_then(t => t.require_shape([workers, 2n])).is_err() {
+    return Result::Err("invalid parallel progress or run limit");
+  }
+  check_progress(settings, positions, workers, step, epoch, rows)?;
+  let offset = int(positions[rank, 0].item());
+  let line = int(positions[rank, 1].item());
+  let size = int(file.seek(0, 2));
+  if offset > 0 && offset < size {
+    file.seek(offset - 1);
+    if frozen(file.read(1)) != b"\n" { return Result::Err("expected a record boundary"); }
+  }
+  file.seek(offset);
+  // Normalize exceptions from PyTorch and the shared model validators
+  // before the caller asks every worker whether the load succeeded.
+  invoke(PyObject::callback(() => load_parameters(saved, model, optimizer, step, rates)))
+    .map_err(error => f"invalid parallel model or optimizer state {str(error)}")?;
+  Result::Ok(Progress { epoch, step, rows, tokens, line, offset })
+}
+
+fn save(
+  path: str, settings: PyObject, model: PyObject, optimizer: PyObject, progress: Progress, rates: Schedule,
+) -> Result<(), str> {
+  if path == "" { return Result::Ok(()); }
+  together(check_weights(model))?;
+  let local = torch::tensor([progress.offset, progress.line], dtype: torch::int64, device: "cpu");
+  let positions = local.new_empty([int(dist::get_world_size()) * 2]);
+  dist::all_gather_into_tensor(positions, local);
+  publish(() => {
+    let state = optimizer.state_dict();
+    check_optimizer(optimizer, state, progress.step, rates);
+    save_file(py::dict(
+      format: FORMAT, version: VERSION, settings: settings, epoch: progress.epoch,
+      step: progress.step, rows: progress.rows, tokens: progress.tokens,
+      positions: positions.view(-1, 2), model: model.state_dict(), optimizer: state,
+    ), path);
+    Result::Ok(())
+  })
+}

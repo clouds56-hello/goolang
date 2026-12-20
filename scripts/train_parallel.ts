@@ -5,9 +5,13 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const { values } = parseArgs({ args: Bun.argv.slice(2), options: {
+const { values, positionals } = parseArgs({ args: Bun.argv.slice(2), allowPositionals: true, options: {
   native: { type: "boolean", default: false },
 } });
+const training = positionals.length > 0;
+if (training && (positionals.length !== 5 || positionals[0] !== "fine_tune")) {
+  throw new Error("Expected [--native] fine_tune BASE FIRST SECOND OUTPUT");
+}
 const root = resolve(import.meta.dir, "..");
 const goo = process.env.GOO_BIN || join(root, "target/release/goo");
 const python = process.env.GOO_PYTHON || "python3";
@@ -25,8 +29,9 @@ function launch(rank: number) {
   const app = join(work, values.native ? "worker" : "worker.pyc");
   const command = values.native ? [app] : [python, "-I", app];
   const store = pathToFileURL(join(work, "group")).href;
-  return Bun.spawn([...command, String(rank), store], {
-    cwd: work, env, stdout: "pipe", stderr: "inherit", timeout: 150_000,
+  return Bun.spawn([...command, String(rank), store, ...positionals], {
+    cwd: training ? process.cwd() : work, env, stdout: "pipe", stderr: "inherit",
+    timeout: training ? undefined : 150_000,
   });
 }
 
@@ -41,13 +46,18 @@ try {
   if (!build.success) throw new Error("Cannot compile the Goo worker");
   for (let rank = 0; rank < 2; rank++) workers.push(launch(rank));
   const reports = await Promise.all(workers.map(async (worker, rank) => {
+    if (training) {
+      for await (const chunk of worker.stdout) process.stdout.write(chunk);
+      if (await worker.exited !== 0) throw new Error(`Worker ${rank} failed`);
+      return "";
+    }
     const output = await new Response(worker.stdout).text();
     if (await worker.exited !== 0) throw new Error(`Worker ${rank} failed\n${output}`);
     const lines = output.split("\n").filter(line => line.startsWith(`rank ${rank} `));
     if (lines.length !== 1) throw new Error("Missing worker report\n" + output);
     return lines[0];
   }));
-  console.log(reports.join("\n"));
+  if (!training) console.log(reports.join("\n"));
 } finally {
   for (const worker of workers) {
     if (worker.exitCode === null) worker.kill();
