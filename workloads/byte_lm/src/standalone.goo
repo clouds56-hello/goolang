@@ -62,11 +62,11 @@ pub fn save_model(model: PyObject, path: str, vocab: bytes = b"") -> Result<(), 
 }
 
 fn check_storage(weights: PyObject, tied: bool) {
-  require(bool(operator::is_(py::type(weights), py::dict)), "model weights");
+  require(py::type(weights) is py::dict, "model weights");
   let seen = py::set();
   for key in parameter_names(weights) {
     let value = weights[key];
-    require(bool(operator::is_(py::type(value), torch::Tensor)) && !bool(value.requires_grad) &&
+    require(py::type(value) is torch::Tensor && !bool(value.requires_grad) &&
       bool(value.is_contiguous()) &&
       int(value.untyped_storage().nbytes()) == int(value.numel()) * int(value.element_size()),
       f"stored tensor {key}");
@@ -82,7 +82,7 @@ fn check_storage(weights: PyObject, tied: bool) {
 pub fn load_model(path: str, device: str = "cpu") -> PyObject {
   let saved = read(path);
   if "format" not in saved { return from_checkpoint(saved, device); }
-  require(bool(operator::is_(py::type(saved), py::dict)) && text(saved, "format") == FORMAT,
+  require(py::type(saved) is py::dict && text(saved, "format") == FORMAT,
     "model format");
   let fields = ["version", "dimensions", "variant", "weights"];
   for key in fields {
@@ -93,7 +93,7 @@ pub fn load_model(path: str, device: str = "cpu") -> PyObject {
   require(int(py::len(saved)) == count + extra, "unknown model field");
   require(number(saved, "version") == VERSION, "model version");
   let options = saved["dimensions"];
-  require(bool(operator::is_(py::type(options), py::dict)) && int(py::len(options)) == 7,
+  require(py::type(options) is py::dict && int(py::len(options)) == 7,
     "model dimensions");
   let dims = Dimensions::from_options(options);
   let rules = saved_vocabulary(saved, dims.vocab_size);

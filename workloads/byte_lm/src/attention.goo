@@ -1,5 +1,5 @@
 // Both policies share the same post-norm, zero-dropout transformer.
-use python::{PyObject, operator};
+use python::PyObject;
 use python::builtins as py;
 use python::torch::nn::functional;
 use cursor::require;
@@ -24,7 +24,7 @@ fn record(model: PyObject, data: PyObject) {
 fn restore(model: PyObject, data: PyObject) {
   if "attention" in data {
     let value = data["attention"];
-    require(bool(operator::is_(py::type(value), py::str)) && str(value) == "sdpa", "attention");
+    require(py::type(value) is py::str && str(value) == "sdpa", "attention");
     model.goo_attention = "sdpa";
   }
 }

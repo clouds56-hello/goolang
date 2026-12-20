@@ -1,0 +1,82 @@
+use python::{PyObject, builtins as py};
+
+type Object = PyObject;
+
+pub fn same(x: Object, y: Object) -> bool { x is y }
+pub fn different(x: Object, y: Object) -> bool { x is not y }
+
+pub fn flags(x: Object) -> [bool] {
+  [x is None, x is not None, x is true, x is False, x is not True, x is not false]
+}
+
+pub fn singleton(x: Object, flag: bool) -> (bool, bool) {
+  let nothing: NoneType = None;
+  (x is flag, x is nothing)
+}
+
+pub fn types(x: Object) -> [bool] {
+  let kind = py::type(x);
+  [kind is py::int, kind is py::bool, kind is py::list, kind is not py::dict, kind is py::type]
+}
+
+pub fn selected(x: Object) -> bool {
+  let yes = x is target;
+  use python::builtins::int as target;
+  yes
+}
+
+pub fn scoped(x: Object, marker: Object) -> (bool, bool, bool) {
+  let outer = x is marker;
+  let inner = {
+    use python::builtins::list as marker;
+    x is marker
+  };
+  (outer, inner, x is marker)
+}
+
+pub fn repeated(box: Object) -> bool {
+  let first = box["token"];
+  box["token"] is first
+}
+
+pub fn method(x: Object, expected: Object) -> bool { x.check() is expected }
+
+pub fn captured(x: Object) -> Object {
+  PyObject::callback((item: Object) => item is x)
+}
+
+pub fn change(x: Object, other: Object) -> (bool, bool) {
+  let mut saved = x;
+  let result = { saved = other; x } is saved;
+  (result, saved is other)
+}
+
+pub fn short(x: Object, other: Object) -> bool {
+  x is not None && x() is other
+}
+
+pub fn guarded(manager: Object, x: Object) -> bool {
+  with manager { return x() is None; }
+  false
+}
+
+pub fn shadow(x: Object, not: Object) -> (bool, bool) {
+  (x is not, x is not not)
+}
+
+fn union_test(x: Object | None) -> i32 {
+  if x is None { return 1; }
+  if x is None { return 2; }
+  3
+}
+
+pub fn wrapped(x: Object) -> (i32, i32) { (union_test(None), union_test(x)) }
+
+#[python(defaults)]
+pub fn optional(x: Object, present: bool = x is not None) -> bool { present }
+
+fn identity<T>(x: T) -> T { x }
+multi fn choose(flag: bool) -> i32 { if flag { 11 } else { 12 } }
+multi fn choose(flag: Object) -> i32 { 13 }
+
+pub fn inferred(x: Object, other: Object) -> i32 { choose(identity(x) is other) }

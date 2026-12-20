@@ -1,5 +1,5 @@
 use python::builtins as py;
-use python::{PyObject, operator};
+use python::PyObject;
 use clipping::{start, clip};
 use accumulation::batch_loss;
 
@@ -16,7 +16,7 @@ fn step(
   if limit > 0.0 { clip(model, parameters, limit); }
   for p in parameters {
     let grad = p.grad;
-    if bool(operator::is_(grad, None)) { continue; }
+    if grad is None { continue; }
     let weight = p.detach();
     if reuse {
       kernels.clipped_step(weight, grad, rate, out: weight);

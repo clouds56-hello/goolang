@@ -249,5 +249,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0228](0228-rotary-token-ids.md) | Train a rotary decoder on packed token IDs | Implemented |
 | [0229](0229-compact-rotary-attention.md) | Compact padded sequences for rotary attention | Implemented |
 | [0230](0230-python-membership.md) | Membership with Python objects | Implemented |
-| [0231](0231-python-identity.md) | Python identity and negated type tests | Proposed |
+| [0231](0231-python-identity.md) | Python identity and negated type tests | Implemented |
 | [0232](0232-short-circuit-narrowing.md) | Union narrowing in short-circuit expressions | Proposed |

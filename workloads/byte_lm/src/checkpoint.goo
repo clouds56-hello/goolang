@@ -114,14 +114,14 @@ fn prepare(
   require(bool(operator::eq(saved["settings"], settings)) &&
     tied(saved["settings"]) == dims.tie_embeddings, "settings or corpus");
   if limit > 0.0 {
-    require(bool(operator::is_(py::type(saved["settings"]["max_grad_norm"]), py::float)),
+    require(py::type(saved["settings"]["max_grad_norm"]) is py::float,
       "gradient norm limit");
   }
   if algorithms.strict {
-    require(bool(operator::is_(saved["settings"]["deterministic"], true)), "determinism");
+    require(saved["settings"]["deterministic"] is true, "determinism");
   }
   if recompute {
-    require(bool(operator::is_(saved["settings"]["activation_checkpointing"], true)),
+    require(saved["settings"]["activation_checkpointing"] is true,
       "activation checkpointing");
   }
   let start = number(saved, "step");

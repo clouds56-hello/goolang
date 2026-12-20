@@ -237,14 +237,69 @@ With PyTorch this prints `1.0 0.0 1.0`. See the
   With a tensor, choose a reduction such as
   `bool((labels != -100).any().item())`. An unreduced mask with
   multiple elements may reject a truth test.
-- For identity use `bool(operator::is_(value, None))` after
-  `use python::operator;`. Even `value == value` can run custom
-  Python code. Goo's `is` continues to test a type.
+- For [identity](#check-python-identity) use `value is other`.
+  Even `value == value` can run custom Python code.
 - Two static Goo operands keep their usual rules. Structural
   equality needs boolean equality for every component. To compare
   several tensors, choose how to reduce their masks explicitly.
 
 See [RFC 0217](../rfcs/0217-python-comparisons.md).
+
+## Check Python identity
+
+Use `value is other` to check whether two Python references
+designate the same object. The result is a Goo `bool`, even
+for tensors. The test skips equality and truth conversion.
+
+```rust
+use python::{PyObject, builtins as py};
+
+fn inspect(value: PyObject, other: PyObject) {
+  println(value is other, value is not None, py::type(value) is py::list);
+}
+
+fn count(value: i32 | None) -> i32 {
+  if value is not None { value + 1 } else { 0 }
+}
+
+fn main() {
+  let first = py::list([1, 2]);
+  let copy = py::list(first);
+  inspect(first, first);
+  inspect(first, copy);
+  println(count(7), count(None));
+}
+```
+
+Both lists contain the same numbers. Only the first call passes
+the same list twice. This prints
+
+```text
+true true true
+false true true
+8 0
+```
+
+- Put a `PyObject` on the left. The right side accepts a
+  reference name, an imported name like `torch::float64`, a
+  Boolean or `None`. Use `is not` to invert the test.
+  `value is true` excludes the Python integer `1`.
+- Bind a computed right operand first. For example, after
+  `let embedding = model["tokens"].weight;` the condition
+  `model["head"].weight is embedding` tests weight sharing.
+  Postfix operations already apply to the result of `is`.
+  An explicit `operator::is_(first(), second())` can still
+  compare two computed values and returns a `PyObject`.
+- To check for the exact Python class use `py::type(value) is py::list`.
+  For a list or subclass use `bool(py::isinstance(value, py::list))`.
+  To check a tensor's missing gradient use `parameter.grad is None`.
+  Two tensors sharing storage can still be different objects.
+- When the left operand has a [Goo union type](language.md#unions-and-overloads),
+  both operators test its member tag. In the example, `count`
+  sees an `i32` in the successful branch.
+
+See the [tensor checks](../packages/tensors/src/torch.goo) and
+[RFC 0231](../rfcs/0231-python-identity.md).
 
 ## Test membership in a Python object
 

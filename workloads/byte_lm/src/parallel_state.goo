@@ -128,7 +128,8 @@ fn load_parameters(
 ) -> Result<(), str> {
   let weights = saved["model"];
   check_parameters(weights, model.state_dict(), "cpu");
-  check_embedding(weights, bool(operator::is_(model["tokens"].weight, model["head"].weight)));
+  let embedding = model["tokens"].weight;
+  check_embedding(weights, model["head"].weight is embedding);
   check_optimizer(optimizer, saved["optimizer"], step, rates);
   model.load_state_dict(weights, strict: true);
   check_weights(model)?;

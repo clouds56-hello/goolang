@@ -8,13 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, make identity checks on live Python values as direct as
-membership. Keep Goo's union type tests and narrowing intact.
-Then reduce the peak memory used to score large vocabularies.
+First, let code that guards an optional value use it in the next
+part of a Boolean expression. Then bound the peak memory used to
+score a large vocabulary during training.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Test Python identity | Recognize absent values and shared Python objects without calling equality hooks |
+| 1 | Narrow optional values through conditions | Allow `x is not None && x.len() > 0` while preserving short-circuiting and lexical scope |
 | 2 | Train with a larger vocabulary | Bound temporary logits storage, verify gradients and measure the cost of splitting the output projection |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -516,6 +516,15 @@ now work directly on Python objects. A mapping tests keys and
 an iterator advances through the first match. The data, training
 and checkpoint code now uses `in` and `not in` for 33 such checks.
 Static collections also accept `not in` on every target.
+
+### 55. Compare Python references and exclude a union member
+
+[Identity checks](python.md#check-python-identity) distinguish
+shared parameters from equal values and recognize missing gradients.
+The training and tensor modules now use them directly in 32 places.
+On Goo unions, `is not` narrows immutable locals in the opposite
+branch from `is`. The [tests](../tests/conformance/condition_chains.rs)
+exercise multi-member unions, guards and early returns.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

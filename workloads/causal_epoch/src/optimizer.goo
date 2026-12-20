@@ -1,4 +1,4 @@
-use python::{PyObject, torch, operator};
+use python::{PyObject, torch};
 use python::builtins as py;
 use python::torch::nn;
 use metrics::Metrics;
@@ -44,10 +44,10 @@ impl Updates {
     if !(limit >= 0.0 && limit < float("inf")) {
       return Result::Err("max_grad_norm must be finite and nonnegative");
     }
-    if !bool(operator::is_(on_update, None)) && !bool(py::callable(on_update)) {
+    if on_update is not None && !bool(py::callable(on_update)) {
       return Result::Err("on_update must be callable");
     }
-    if !bool(operator::is_(scheduler, None)) && !bool(py::callable(py::getattr(scheduler, "step", None))) {
+    if scheduler is not None && !bool(py::callable(py::getattr(scheduler, "step", None))) {
       return Result::Err("scheduler must provide step()");
     }
     let parameters = parameters(model, optimizer)?;
@@ -60,7 +60,7 @@ impl Updates {
   #[protocol(exit)]
   fn clear_pending(self) {
     for p in self.parameters {
-      if !bool(operator::is_(p.grad, None)) {
+      if p.grad is not None {
         self.optimizer.zero_grad(set_to_none: true);
         return;
       }
@@ -71,8 +71,8 @@ impl Updates {
     let mut active = false;
     for p in self.parameters {
       let grad = p.grad;
-      if !bool(operator::is_(grad, None)) {
-        if !bool(operator::is_(grad.layout, torch::strided)) {
+      if grad is not None {
+        if grad.layout is not torch::strided {
           return Result::Err("training requires dense gradients");
         }
         grad.div_(tokens);
@@ -90,8 +90,8 @@ impl Updates {
     if group.tokens == 0 { return Result::Err("an update needs at least one scored target"); }
     with torch::no_grad() { self.normalize(group.tokens)?; }
     self.optimizer.step();
-    if !bool(operator::is_(self.scheduler, None)) { self.scheduler.step(); }
-    if !bool(operator::is_(self.on_update, None)) {
+    if self.scheduler is not None { self.scheduler.step(); }
+    if self.on_update is not None {
       let report = group.report(number)?;
       self.on_update(report);
     }

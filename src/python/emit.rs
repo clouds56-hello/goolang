@@ -310,6 +310,10 @@ impl Builder {
         self.pair(key.reg, *source);
         self.asm.op(ContainsOp, 0);
       }
+      PythonOp::Identical(base, value) => {
+        self.pair(*base, value.reg);
+        self.asm.op(IsOp, 0);
+      }
       PythonOp::IsEnd(item, end) => {
         self.pair(*item, *end);
         self.asm.op(IsOp, 0);

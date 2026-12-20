@@ -50,17 +50,17 @@ impl Dimensions {
   }
 
   fn from_options(options: PyObject) -> Self {
-    assert(bool(operator::is_(py::type(options), py::dict)));
+    assert(py::type(options) is py::dict);
     let known = ["vocab_size", "context", "width", "heads", "layers", "ff_width", "tie_embeddings"];
     for key in options {
-      assert(bool(operator::is_(py::type(key), py::str)) && known.contains(str(key)));
+      assert(py::type(key) is py::str && known.contains(str(key)));
     }
     Self::from_settings(options)
   }
 
   // A checkpoint can carry optimizer and data settings alongside dimensions.
   fn from_settings(options: PyObject) -> Self {
-    assert(bool(operator::is_(py::type(options), py::dict)));
+    assert(py::type(options) is py::dict);
     let width = option(options, "width", WIDTH);
     assert(width >= 1 && width <= MAX_WIDTH);
     Self {
@@ -109,7 +109,8 @@ pub fn model_config(model: PyObject) -> PyObject {
     vocab_size: model["tokens"].num_embeddings, width: model["tokens"].embedding_dim,
     heads: first.self_attn.num_heads, layers: layers, ff_width: first.linear1.out_features,
   );
-  if bool(operator::is_(model["tokens"].weight, model["head"].weight)) {
+  let embedding = model["tokens"].weight;
+  if model["head"].weight is embedding {
     config["tie_embeddings"] = true;
   }
   let context = context_length(model);

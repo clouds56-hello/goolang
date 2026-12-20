@@ -3,7 +3,7 @@ use modes::ModuleModes;
 use sampling::Sampling;
 use packed::{storage, encode};
 use python::builtins as py;
-use python::{operator, torch as pt};
+use python::torch as pt;
 use torch::{Tensor, TensorError, boolean, uint8, int32, int64, float16, bfloat16, float32, float64};
 
 fn failure<D>(result: Result<Tensor<D>, TensorError>) -> TensorError {
@@ -70,14 +70,14 @@ fn gradients() -> Result<(), TensorError> {
   let base = pt::arange(6, dtype: pt::float32, requires_grad: true);
   let transposed = base.view(2, 3).transpose(0, 1);
   let matrix = float32(transposed)?;
-  assert(bool(operator::is_(matrix.raw, transposed)));
+  assert(matrix.raw is transposed);
   assert(matrix.require_shape([3n, 2n]).is_ok());
   assert(failure(matrix.require_contiguous()) == TensorError::NotContiguous);
   float32(base)?.require_contiguous()?;
   matrix.raw.square().sum().backward();
   assert(bool(pt::equal(base.grad, base.mul(2.0))));
   let parameter = pt::nn.Parameter(base);
-  assert(bool(operator::is_(float32(parameter)?.raw, parameter)));
+  assert(float32(parameter)?.raw is parameter);
   Result::Ok(())
 }
 

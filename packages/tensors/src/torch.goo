@@ -1,6 +1,6 @@
 // A checked tensor stores the original Python object. The element marker
 // is erased by the Goo compiler. Query shape and device from live metadata.
-use python::{PyObject, operator, torch};
+use python::{PyObject, torch};
 
 pub struct Tensor<D> { raw: PyObject }
 
@@ -26,11 +26,11 @@ pub enum TensorError {
 fn checked<D>(value: PyObject, dtype: PyObject) -> Result<Tensor<D>, TensorError> {
   if !bool(torch::is_tensor(value)) { return Result::Err(TensorError::NotTensor); }
   if bool(value.is_nested) { return Result::Err(TensorError::Layout("nested")); }
-  if !bool(operator::is_(value.layout, torch::strided)) {
+  if value.layout is not torch::strided {
     return Result::Err(TensorError::Layout(str(value.layout)));
   }
   let actual = value.dtype;
-  if !bool(operator::is_(actual, dtype)) {
+  if actual is not dtype {
     return Result::Err(TensorError::DType(str(dtype), str(actual)));
   }
   Result::Ok(Tensor::<D> { raw: value })

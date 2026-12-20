@@ -54,6 +54,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           }
           PythonOp::Index(base, value)
           | PythonOp::Contains(base, value)
+          | PythonOp::Identical(base, value)
           | PythonOp::SetAttribute(base, _, value) => {
             visit(base);
             visit(&mut value.reg);

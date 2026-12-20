@@ -1565,7 +1565,7 @@ impl<'s> Parser<'s> {
       } else if mode.ranges && min_bp <= RANGE_BP && matches!(self.text(), ".." | "..=") {
         self.range_expr(lhs, mode)?
       } else if min_bp <= 7 && self.eat("is") {
-        ExprKind::Is(Box::new(lhs), self.ty()?)
+        self.is_test(lhs)?
       } else {
         // Preserve a separate statement starting with a variable named
         // 'not' after a bare compound expression. Parentheses disambiguate.
@@ -1592,6 +1592,50 @@ impl<'s> Parser<'s> {
       lhs = self.since(start).at(kind);
     }
     Ok(lhs)
+  }
+
+  fn is_test(&mut self, lhs: Expr) -> Result<ExprKind> {
+    let literal = |token: &Token<'_>| {
+      matches!(
+        token,
+        Token::Int(_) | Token::Literal(_) | Token::Str(_) | Token::FormatStart
+      )
+    };
+    // A type or value called 'not' can still stand alone or start a
+    // qualified path. Only consume it as negation before another target.
+    let negated = self.text() == "not" && {
+      let next = self.tokens[self.pos + 1].value.text();
+      valid_identifier(next)
+        || literal(&self.tokens[self.pos + 1].value)
+        || matches!(
+          next,
+          "None" | "true" | "false" | "True" | "False" | "(" | "["
+        )
+    };
+    self.pos += usize::from(negated);
+    if literal(self.token()) {
+      return Err(
+        self
+          .span()
+          .error("expected a type, reference name or singleton after `is`")
+          .help("Compare numbers, strings and bytes with `==` or `!=`."),
+      );
+    }
+    let target = if matches!(self.text(), "true" | "false" | "True" | "False") {
+      let value = self.span().at(matches!(self.text(), "true" | "True"));
+      self.pos += 1;
+      IsTarget::Bool(value)
+    } else if matches!(self.path_heads.get(self.text()), Some(PathHead::Python))
+      && self.tokens[self.pos + 1].value.text() == "::"
+      && KEYWORDS.contains(&self.tokens[self.pos + 2].value.text())
+    {
+      // Python members such as builtins::type can be Goo keywords.
+      let name = self.path_name(PathUse::Value)?;
+      IsTarget::TypeOrName(name.span.at(TypeKind::Named(name.value, vec![])))
+    } else {
+      IsTarget::TypeOrName(self.ty()?)
+    };
+    Ok(ExprKind::Is(Box::new(lhs), target, negated))
   }
 
   fn range_expr(&mut self, start: Expr, mode: ExprMode) -> Result<ExprKind> {

@@ -422,8 +422,16 @@ pub enum ExprKind {
   Range(Box<RangeExpr>),
   Unary(Unary, Box<Expr>),
   Binary(Binary, Box<Expr>, Box<Expr>),
-  Is(Box<Expr>, Type),
+  Is(Box<Expr>, IsTarget, bool),
   Try(Box<Expr>),
+}
+
+/// A bare name can denote a union member type or a Python reference.
+/// Boolean singletons are only valid for Python object identity.
+#[derive(Clone, Debug)]
+pub enum IsTarget {
+  TypeOrName(Type),
+  Bool(Spanned<bool>),
 }
 
 /// A compact progression with two explicit integer bounds.
@@ -492,7 +500,7 @@ impl ExprKind {
       | E::Starred(e)
       | E::Field(e, _)
       | E::Try(e)
-      | E::Is(e, _)
+      | E::Is(e, ..)
       | E::Unary(_, e) => visit(e),
       E::Binary(_, a, b) | E::Index(a, b) => visit(a) && visit(b),
       E::Range(bounds) => visit(&bounds.start) && visit(&bounds.end),

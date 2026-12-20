@@ -1353,7 +1353,7 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 | Shifts | `<<`, `>>` |
 | [Bounded ranges](#bounded-ranges) | `..`, `..=` |
 | Ordering and membership | `<`, `<=`, `>`, `>=`, `in`, `not in` |
-| Equality and type test | `==`, `!=`, `is` |
+| Equality, type and identity tests | `==`, `!=`, `is`, `is not` |
 | Bitwise operations, in descending order | `&`, `^`, <code>&#124;</code> |
 | Short-circuit logic, in descending order | `&&`, <code>&#124;&#124;</code> |
 
@@ -1735,6 +1735,13 @@ Use parentheses around a disjunction within a chain. Write `if let [x] = row && 
 A union stores a tag and one value. If exactly one member fits a literal or constructor, that member supplies its context. For example, `let pending: Option<int> | None = Option::None;` selects `Option<int>`, and `let pages: [bytearray] | None = [b"goo"];` gives each byte literal an editable buffer type. When more than one member fits, use a value with a clear type or explicit arguments such as `Option::<int>::None`. The [union context guide](../rfcs/0028-union-context.md) covers nested literals, aliases, callbacks and empty braces.
 
 Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. If one branch always exits, the other branch's type holds for the rest of that block. A typed match arm such as `amount: i32 => amount` also extracts the payload.
+
+Use `if x is not T` to exclude `T` from the successful branch.
+For example, `if count is not None { count + 1 } else { 0 }`
+works when `count` has type `i32 | None`. The opposite branch
+holds the named member. Tests of mutable locals produce booleans
+without changing their types. With a `PyObject` on the left the
+same operators check [Python identity](python.md#check-python-identity).
 
 If two files each declare a struct named `Seat`, the union `bank::Seat | zoo::Seat` has two members even if the fields match. Importing one declaration under a second name still refers to the same type. An unused name in a sibling file leaves the [host tags](targets.md#union-tags) of an existing union intact.
 

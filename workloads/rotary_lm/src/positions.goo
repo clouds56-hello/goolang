@@ -1,6 +1,6 @@
 // A present query may attend to every earlier present key and itself.
 // A padded query uses only its own diagonal to keep the softmax finite.
-use python::{PyObject, operator, torch};
+use python::{PyObject, torch};
 use tensors::torch::{boolean, int32, int64};
 
 struct Positions {
@@ -36,7 +36,7 @@ fn validate(
   if bool(((ids < 0) | (ids >= embedding.num_embeddings)).any().item()) {
     return Result::Err("input_ids outside the vocabulary");
   }
-  if bool(operator::is_(mask, None)) { return Result::Ok(Option::None); }
+  if mask is None { return Result::Ok(Option::None); }
   if !valid_mask(mask, shape, device) {
     return Result::Err("expected a binary attention_mask matching input_ids");
   }
@@ -47,7 +47,7 @@ fn frequencies(embedding: PyObject, head_width: int) -> PyObject {
   let device = embedding.weight.device;
   // One angle per adjacent coordinate pair. Share the trigonometric
   // tables across heads and blocks. Positions never require gradients.
-  let dtype = if bool(operator::is_(embedding.weight.dtype, torch::float64)) {
+  let dtype = if embedding.weight.dtype is torch::float64 {
     torch::float64
   } else { torch::float32 };
   let pairs = torch::arange(0, head_width, 2, device: device, dtype: dtype);

@@ -59,7 +59,7 @@ fn save_adapter(path: str, digest: str, adapters: Adapters) -> Result<(), str> {
 }
 
 fn exact_type(value: PyObject, expected: PyObject) -> bool {
-  bool(operator::is_(py::type(value), expected))
+  py::type(value) is expected
 }
 
 fn factor(
@@ -67,7 +67,7 @@ fn factor(
 ) -> Result<PyObject, str> {
   let value = data.get(name);
   if !exact_type(value, torch::Tensor) || bool(value.requires_grad) ||
-    !bool(operator::is_(value.layout, torch::strided)) ||
+    value.layout is not torch::strided ||
     !float32(value).and_then(t => t.require_device("cpu"))
       .and_then(t => t.require_shape([rows, cols])).is_ok() ||
     !bool(value.is_contiguous()) || int(value.storage_offset()) != 0 ||

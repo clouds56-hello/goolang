@@ -330,3 +330,77 @@ fn parameters_referenced_in_later_tests_are_available_to_defaults() {
     "id ? ?\n5 0\n[4, 2]\n",
   );
 }
+
+#[test]
+fn negated_union_tests_refine_both_arms_and_the_surviving_value() {
+  expect(
+    r#"
+    type Input = i32 | str | bool | None;
+    fn number(x: i32) -> i32 { x + 1 }
+    fn describe(x: Input) -> str {
+      if x is not str {
+        if x is not bool {
+          if x is not None { str(number(x)) } else { str(x) }
+        } else if x { "yes" } else { "no" }
+      } else { x.upper() }
+    }
+    fn after(x: Input) -> str {
+      if x is not str { return describe(x); }
+      x.lower()
+    }
+    fn before(x: Input) -> str {
+      if x is not i32 { print("r"); } else { return str(number(x)); }
+      if x is not None { return describe(x); }
+      str(x)
+    }
+    fn maybe(x: str | None) -> i32 {
+      if x is not None { x.len() } else { let n: NoneType = x; 0 }
+    }
+    fn main() {
+      let data: [Input] = ["Hi", 6, true, None, false];
+      for x in data { println(describe(x), after(x), before(x)); }
+      let rows: [str | None] = [None, "four", "one"];
+      println([s.upper() for s in rows if s is not None], rows.map(maybe));
+    }
+    "#,
+    "rHI hi HI\n7 7 7\nryes yes yes\nrNone None None\nrno no no\n[\"FOUR\", \"ONE\"] [0, 4, 3]\n",
+  );
+}
+
+#[test]
+fn negated_chain_refines_only_success_and_not_is_still_a_type_name() {
+  expect(
+    r#"
+    type not = str;
+    fn show(x: i32 | not) -> str {
+      if x is not { return x.upper(); }
+      str(x + 1)
+    }
+    fn choose(x: str | i32 | None) -> str {
+      if x is not None && let true = true && x is not i32 && x.len() > 1 {
+        x.upper()
+      } else if x is None { "none" }
+      else if x is i32 { str(x + 1) }
+      else { x }
+    }
+    fn read(x: i32 | not) -> str {
+      if x is not not { str(x + 1) } else { x.lower() }
+    }
+    fn kind(value: bool) -> i32 { if value { 1 } else { 0 } }
+    fn selected(x: (i32, str) | [i32] | None) -> i32 {
+      if x is not (i32, str) {
+        if x is not [i32] { return 0; }
+        x.len()
+      } else { x.0 }
+    }
+    fn main() {
+      println(show("ok"), show(3), read("OK"), read(2));
+      println(choose(None), choose(4), choose("a"), choose("ab"));
+      let x: str | i32 = 2;
+      println(x is not str.kind(), x is i32.kind(), x is not not);
+      println(selected(None), selected([3, 4]), selected((5, "x")));
+    }
+    "#,
+    "OK 4 ok 3\nnone 5 a AB\n1 1 true\n0 2 5\n",
+  );
+}

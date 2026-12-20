@@ -1,4 +1,4 @@
-use python::{PyObject, torch, operator};
+use python::{PyObject, torch};
 use python::builtins as py;
 use python::types;
 use batch::Batch;
@@ -10,7 +10,7 @@ use tensors::modes::ModuleModes;
 pub fn evaluate(
   model: PyObject, batches: PyObject, on_batch: PyObject = types::NoneType(),
 ) -> Result<PyObject, str> {
-  let observe = !bool(operator::is_(on_batch, None));
+  let observe = on_batch is not None;
   if observe && !bool(py::callable(on_batch)) {
     return Result::Err("on_batch must be callable");
   }

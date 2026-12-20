@@ -1,6 +1,6 @@
 // Check tensor metadata and progress before installing a saved model.
 // Checkpoints still need a trusted source.
-use python::{PyObject, torch, operator, json};
+use python::{PyObject, torch, json};
 use python::builtins as py;
 use python::torch::cuda;
 use tensors::torch::{float32, uint8};
@@ -16,7 +16,7 @@ fn canonical(value: PyObject) -> str {
 }
 
 fn exact(value: PyObject, expected: PyObject) -> bool {
-  bool(operator::is_(py::type(value), expected))
+  py::type(value) is expected
 }
 
 fn count(data: PyObject, key: str) -> int {

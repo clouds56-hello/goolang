@@ -55,6 +55,40 @@ fn operand(value: Value, operation: &str, span: Span) -> Result<PythonArg> {
 }
 
 impl Builder<'_, '_> {
+  pub(super) fn python_identity(&mut self, left: Reg, target: &IsTarget) -> Result<Reg> {
+    let right = match target {
+      IsTarget::Bool(value) => self.value(Ty::Bool, Op::Bool(value.value)),
+      IsTarget::TypeOrName(ty) => {
+        let TypeKind::Named(name, args) = &ty.value else {
+          return Err(ty.span.error("Python identity expects a name or singleton"));
+        };
+        if !args.is_empty() {
+          return Err(
+            ty.span
+              .error("Python identity expects a name without type arguments"),
+          );
+        }
+        if name == "None" {
+          self.literal(Constant::None)
+        } else {
+          let value = self.read(&ty.span.at(name.clone()))?;
+          if !matches!(value.ty, Ty::PyObject | Ty::Bool | Ty::NoneType) {
+            return Err(ty.span.error(format!(
+              "Python identity requires a PyObject, bool or None, found {}",
+              value.ty
+            )));
+          }
+          value
+        }
+      }
+    };
+    let right = PythonArg {
+      reg: right.reg,
+      ty: right.ty,
+    };
+    Ok(self.op(Op::Python(Box::new(PythonOp::Identical(left, right)))))
+  }
+
   pub(super) fn python_contains(&mut self, source: Value, key: Value, span: Span) -> Result<Value> {
     if key.ty == Ty::Never {
       return Ok(key);

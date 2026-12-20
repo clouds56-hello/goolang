@@ -1,6 +1,6 @@
 # RFC 0231 · Python identity and negated type tests
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [union dispatch](0007-union-dispatch.md), [rich comparisons](0217-python-comparisons.md), [membership](0230-python-membership.md)
 
@@ -115,5 +115,23 @@ a type test without ambiguity?
 
 ## Decision and evidence
 
-Proposed to simplify common Python checks and preserve existing
-Goo type syntax.
+Implemented. Keep postfix binding and resolve a named reference
+with the normal lexical rules. The bytecode emitter uses CPython's
+`IS_OP` and the native host compares the Python objects held by
+the handles. The [Python clients](../tests/cli/python_identity.rs)
+check identity without calling equality or truth tests, including
+Python callbacks, failures, captures and repeated retrievals.
+The [tensor client](../tests/fixtures/python_identity_tensors.py)
+distinguishes shared weights from a view that shares storage.
+The [union tests](../tests/conformance/condition_chains.rs)
+cover negation, tag remapping, aliases, continuations and shadowing.
+
+Debug and release verification passed on CPython 3.12, 3.13 and
+3.14 with 4,812 checks in each configuration. The additional
+release native run passed 1,064 checks. All 550 rebuilt binaries
+matched across profiles. The tensor package, 25 byte model suites,
+three rotary suites and both training wheel formats passed.
+On a local CUDA device, strict FP32 runs matched through 67 updates
+on both hosts, including restarts after 23 and 35 updates.
+[The next RFC](0232-short-circuit-narrowing.md) addresses
+compound Boolean guards on Goo unions.

@@ -253,7 +253,7 @@ impl Preview<'_, '_, '_> {
         let ty = self.expr(init, locals);
         yes_names = self.visible_bindings(ty, pattern, true)?;
       }
-      Condition::Bool(test) if let E::Is(base, ty) = &test.value => {
+      Condition::Bool(test) if let E::Is(base, IsTarget::TypeOrName(ty), negated) = &test.value => {
         if let E::Var(name) = &base.value
           && let Some(Ty::Union(types)) = self.immutable_local(name, locals?)
         {
@@ -262,6 +262,9 @@ impl Preview<'_, '_, '_> {
           others.remove(types.iter().position(|t| *t == member)?);
           yes_names.push((name.local_key(), LocalType::owned(member, false)));
           no_names.push((name.local_key(), LocalType::owned(Ty::union(others), false)));
+          if *negated {
+            std::mem::swap(&mut yes_names, &mut no_names);
+          }
         }
       }
       _ => (),

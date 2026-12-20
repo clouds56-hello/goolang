@@ -299,7 +299,7 @@ impl<'p, 'a> Builder<'p, 'a> {
     Err(error)
   }
 
-  /// Widening and the false arm of a type test can both move a member to
+  /// Widening and excluding a tested type can both move a member to
   /// another tag. Compare against the original tag to avoid double mapping.
   fn retag(&mut self, reg: Reg, source: &[Ty], target: &[Ty]) -> Value {
     let ty = Ty::Union(target.to_owned());
@@ -550,7 +550,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Lambda(params, body) => self.lambda(params, body, hint, span),
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),
       E::Match(..) => unreachable!(),
-      E::Is(e, ty) => self.is_type(e, ty).map(|(test, _, _)| test),
+      E::Is(e, target, negated) => self.is_test(e, target, *negated).map(|(test, _)| test),
       E::Try(inner) => self.propagate(inner, span),
       E::Variant(path, name) => self.qualified_value(path, name, &[], hint, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),

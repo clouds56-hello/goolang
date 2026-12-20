@@ -1148,6 +1148,8 @@ fn library_host_samples_receive_only_binary_artifacts() {
 
 #[path = "cli/python_bindings.rs"]
 mod python_bindings;
+#[path = "cli/python_identity.rs"]
+mod python_identity;
 #[path = "cli/python_imports.rs"]
 mod python_imports;
 #[path = "cli/python_names.rs"]

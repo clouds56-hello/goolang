@@ -40,7 +40,7 @@ impl Best {
   fn restore(self, saved: PyObject, start: int) {
     if "best_validation" not in saved { return; }
     let record = saved["best_validation"];
-    require(bool(operator::is_(py::type(record), py::dict)) && int(py::len(record)) == 4,
+    require(py::type(record) is py::dict && int(py::len(record)) == 4,
       "best validation record");
     for key in ["dataset", "step", "loss", "tokens"] {
       require(key in record, "best validation record");

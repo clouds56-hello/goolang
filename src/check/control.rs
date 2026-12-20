@@ -12,7 +12,46 @@ struct BranchTests<'a> {
 struct TestedCondition<'a> {
   test: Reg,
   pending: Option<patterns::PendingBindings<'a>>,
-  narrow: Option<(&'a Ident, Reg, Vec<Ty>, usize)>,
+  narrow: Option<Narrowing<'a>>,
+}
+
+pub(super) struct Narrowing<'a> {
+  name: &'a Ident,
+  reg: Reg,
+  members: Vec<Ty>,
+  index: usize,
+  negated: bool,
+}
+
+impl Narrowing<'_> {
+  fn remaining(&self) -> Vec<Ty> {
+    let mut types = self.members.clone();
+    types.remove(self.index);
+    types
+  }
+
+  fn projected_type(&self, success: bool) -> LocalType<'_> {
+    if success != self.negated {
+      LocalType::borrowed(&self.members[self.index], false)
+    } else {
+      LocalType::owned(Ty::union(self.remaining()), false)
+    }
+  }
+
+  fn bind(&self, builder: &mut Builder<'_, '_>, success: bool) -> Value {
+    let value = if success != self.negated {
+      builder.value(self.members[self.index].clone(), Op::Field(self.reg, 1))
+    } else {
+      let mut remaining = self.remaining();
+      if remaining.len() == 1 {
+        builder.value(remaining.pop().unwrap(), Op::Field(self.reg, 1))
+      } else {
+        builder.retag(self.reg, &self.members, &remaining)
+      }
+    };
+    builder.bind(self.name, value.clone(), false);
+    value
+  }
 }
 
 impl TestedCondition<'_> {
@@ -20,10 +59,7 @@ impl TestedCondition<'_> {
     if let Some(bindings) = self.pending.take() {
       bindings.bind(builder);
     }
-    let (name, reg, members, index) = self.narrow.as_ref()?;
-    let value = builder.value(members[*index].clone(), Op::Field(*reg, 1));
-    builder.bind(name, value.clone(), false);
-    Some(value)
+    Some(self.narrow.as_ref()?.bind(builder, true))
   }
 }
 
@@ -211,20 +247,64 @@ impl Builder<'_, '_> {
     Ok(result)
   }
 
-  pub(super) fn is_type(&mut self, expr: &Expr, ty: &Type) -> Result<(Value, Value, usize)> {
+  pub(super) fn is_test<'a>(
+    &mut self,
+    expr: &'a Expr,
+    target: &IsTarget,
+    negated: bool,
+  ) -> Result<(Value, Option<Narrowing<'a>>)> {
     let value = self.expr(expr, None)?;
-    let member = self.ty(ty)?;
-    let Ty::Union(types) = &value.ty else {
-      return Err(expr.span.error("the left operand of `is` must be a union"));
+    if value.ty == Ty::PyObject {
+      let same = self.python_identity(value.reg, target)?;
+      let reg = if negated {
+        self.op(Op::Unary(Unary::Not, same))
+      } else {
+        same
+      };
+      return Ok((Value { ty: Ty::Bool, reg }, None));
+    }
+
+    let IsTarget::TypeOrName(ty) = target else {
+      return Err(
+        expr
+          .span
+          .error("a Boolean singleton test requires a PyObject"),
+      );
     };
+    let Ty::Union(types) = &value.ty else {
+      return Err(
+        expr
+          .span
+          .error("the left operand of `is` must be a union or PyObject"),
+      );
+    };
+    let member = self.ty(ty)?;
     let index = types.iter().position(|t| t == &member).ok_or_else(|| {
       ty.span
         .error(format!("{member} is not a member of {}", value.ty))
     })?;
     let tag = self.op(Op::Field(value.reg, 0));
-    let target = self.op(Op::Int(index as i32));
-    let test = self.value(Ty::Bool, Op::Binary(Binary::Eq, tag, target));
-    Ok((test, value, index))
+    let expected = self.op(Op::Int(index as i32));
+    let op = if negated { Binary::Ne } else { Binary::Eq };
+    let test = self.value(Ty::Bool, Op::Binary(op, tag, expected));
+    let narrow = if let ExprKind::Var(name) = &expr.value
+      && self
+        .vars
+        .get(name.local_key().as_ref())
+        .is_some_and(|v| !v.mutable)
+      && let Ty::Union(members) = value.ty
+    {
+      Some(Narrowing {
+        name,
+        reg: value.reg,
+        members,
+        index,
+        negated,
+      })
+    } else {
+      None
+    };
+    Ok((test, narrow))
   }
 
   fn test_condition<'a>(&mut self, cond: &'a Condition) -> Result<TestedCondition<'a>> {
@@ -236,17 +316,9 @@ impl Builder<'_, '_> {
         pending = Some(bindings);
         success
       }
-      Condition::Bool(cond) if let ExprKind::Is(expr, ty) = &cond.value => {
-        let (test, val, index) = self.is_type(expr, ty)?;
-        if let ExprKind::Var(name) = &expr.value
-          && self
-            .vars
-            .get(name.local_key().as_ref())
-            .is_some_and(|v| !v.mutable)
-          && let Ty::Union(members) = val.ty
-        {
-          narrow = Some((name, val.reg, members, index));
-        }
+      Condition::Bool(cond) if let ExprKind::Is(expr, target, negated) = &cond.value => {
+        let (test, refined) = self.is_test(expr, target, *negated)?;
+        narrow = refined;
         test.reg
       }
       Condition::Bool(cond) => self.expr(cond, Some(&Ty::Bool))?.reg,
@@ -361,15 +433,10 @@ impl Builder<'_, '_> {
         yes_names.extend(pending.types());
       }
       let mut no_names = related::Scope::new();
-      if let Some((name, _, members, index)) = &condition.narrow {
-        yes_names.insert(
-          name.local_key(),
-          LocalType::borrowed(&members[*index], false),
-        );
+      if let Some(refined) = &condition.narrow {
+        yes_names.insert(refined.name.local_key(), refined.projected_type(true));
         if single {
-          let mut types = members.clone();
-          types.remove(*index);
-          no_names.insert(name.local_key(), LocalType::owned(Ty::union(types), false));
+          no_names.insert(refined.name.local_key(), refined.projected_type(false));
         }
       }
       related::Preview::new(self).related([true, false], |preview, then| {
@@ -410,18 +477,10 @@ impl Builder<'_, '_> {
       condition.narrow = None;
     }
     let (no_body, no_ty) = self.region(|b| {
-      if let Some((name, reg, members, index)) = &condition.narrow
+      if let Some(refined) = &condition.narrow
         && (no.is_some() || yes_ty == Ty::Never)
       {
-        let mut remaining = members.clone();
-        remaining.remove(*index);
-        let v = if remaining.len() == 1 {
-          b.value(remaining.pop().unwrap(), Op::Field(*reg, 1))
-        } else {
-          b.retag(*reg, members, &remaining)
-        };
-        when_false = Some(v.clone());
-        b.bind(name, v, false);
+        when_false = Some(refined.bind(b, false));
       }
       let value = if let Some(e) = no {
         b.expr_at(
@@ -441,7 +500,7 @@ impl Builder<'_, '_> {
     // If only one branch reaches the continuation, its original immutable
     // binding is still valid there. Retain that projection, never a name
     // shadowed inside the branch or a mutable variable.
-    if let Some((name, ..)) = condition.narrow {
+    if let Some(Narrowing { name, .. }) = condition.narrow {
       let surviving = match (&yes_ty, &no_ty) {
         (Ty::Never, Ty::Never) => None,
         (Ty::Never, _) => when_false,

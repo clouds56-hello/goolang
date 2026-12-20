@@ -449,6 +449,17 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
         self.positional(start),
         self.positional(stop)
       ),
+      PythonOp::Identical(base, value) => {
+        // Distinct Goo handles may keep the same Python object alive.
+        let reg = value.reg;
+        let right = match value.ty {
+          Ty::PyObject => format!("py_get(r[{reg}])"),
+          Ty::Bool => format!("(r[{reg}] ? Py_True : Py_False)"),
+          Ty::NoneType => "Py_None".to_owned(),
+          _ => unreachable!("invalid identity operand"),
+        };
+        format!("Py_Is(py_get(r[{base}]), {right})")
+      }
       PythonOp::Contains(base, key) => format!(
         "py_contains(r[{base}], {}(r[{}]))",
         self.converter(&key.ty),

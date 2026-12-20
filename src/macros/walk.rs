@@ -325,9 +325,11 @@ impl Expansion<'_, '_> {
         self.expr(&mut bounds.start, depth)?;
         self.expr(&mut bounds.end, depth)?;
       }
-      E::Is(base, ty) => {
+      E::Is(base, target, _) => {
         self.expr(base, depth)?;
-        self.ty(ty);
+        if let IsTarget::TypeOrName(ty) = target {
+          self.ty(ty);
+        }
       }
       E::Literal(_) | E::Int(_) | E::Bool(_) | E::Str(_) => (),
       E::Macro(_) | E::Capture(_) => unreachable!("expanded before visiting children"),
