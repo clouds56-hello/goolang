@@ -2,6 +2,7 @@
 // collectives whose sizes depend on local setup or previous computation.
 use python::{PyObject, operator, torch};
 use python::builtins as py;
+use python::torch::Tensor;
 use python::torch::distributed as dist;
 use metrics::Metrics;
 
@@ -17,7 +18,7 @@ fn together(action: str, run: () => Result<PyObject, str>) -> Result<PyObject, P
   outcome
 }
 
-fn agree(signature: PyObject) -> bool {
+fn agree(signature: Tensor) -> bool {
   let low = signature.clone();
   dist::all_reduce(low, op: dist::ReduceOp.MIN);
   dist::all_reduce(signature, op: dist::ReduceOp.MAX);
@@ -30,7 +31,7 @@ fn broadcast(parameters: PyObject) {
   }
 }
 
-fn totals(counts: PyObject, loss: PyObject) -> Metrics {
+fn totals(counts: Tensor, loss: Tensor) -> Metrics {
   dist::all_reduce(counts);
   dist::all_reduce(loss);
   Metrics {
@@ -42,7 +43,7 @@ fn totals(counts: PyObject, loss: PyObject) -> Metrics {
 // Counts after the four metrics indicate the parameters used by at
 // least one worker. Preserve None for a globally unused parameter so
 // decoupled weight decay and momentum leave it alone too.
-fn sum_gradients(parameters: PyObject, counts: PyObject) {
+fn sum_gradients(parameters: PyObject, counts: Tensor) {
   with torch::no_grad() {
     for (index, p) in py::enumerate(parameters, 4) {
       if int(counts[index].item()) == 0 { continue; }

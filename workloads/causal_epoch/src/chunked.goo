@@ -2,6 +2,7 @@
 // Each chunk still scores the entire vocabulary.
 use python::{PyObject, torch};
 use python::builtins as py;
+use python::torch::Tensor;
 use python::torch::nn::functional;
 use batch::{Batch, floating, loss_scores};
 use metrics::Metrics;
@@ -21,11 +22,11 @@ fn check_chunks(model: PyObject, size: int, project_targets_only: bool) -> Resul
 struct Chunks {
   batch: Batch,
   model: PyObject,
-  features: PyObject,
-  targets: PyObject,
-  gradients: Option<PyObject>,
-  total: PyObject,
-  correct: PyObject,
+  features: Tensor,
+  targets: Tensor,
+  gradients: Option<Tensor>,
+  total: Tensor,
+  correct: Tensor,
   backward: bool,
 }
 
@@ -48,7 +49,7 @@ impl Chunks {
       (hidden[.., ..-1, ..].flatten(0, 1), batch.targets.flatten())
     };
     let gradients = if backward && bool(features.requires_grad) {
-      Option::Some(torch::empty_like(features))
+      Option::Some(torch::empty_like(features)$Tensor)
     } else { Option::None };
     Result::Ok(Self {
       batch, model, features, targets, gradients, backward,
@@ -61,7 +62,7 @@ impl Chunks {
   // reduced objective and per-answer evaluation.
   fn project(
     self, start: int, count: int, vocab: int,
-  ) -> Result<(PyObject, PyObject, PyObject, int), str> {
+  ) -> Result<(Tensor, Tensor, Tensor, int), str> {
     let leaf = self.features.narrow(0, start, count).detach();
     if self.gradients.is_some() { leaf.requires_grad_(true); }
     let labels = self.targets.narrow(0, start, count);
@@ -80,7 +81,7 @@ impl Chunks {
   // its derivative without walking the decoder graph for every chunk.
   fn part(self, start: int, count: int, vocab: int) -> Result<int, str> {
     let (leaf, scores, labels, width) = self.project(start, count, vocab)?;
-    let loss = functional::cross_entropy(scores, labels, reduction: "sum");
+    let loss = functional::cross_entropy(scores, labels, reduction: "sum")$Tensor;
     self.total.add_(loss.detach());
     self.correct.add_((scores.detach().argmax(-1) == labels).sum());
     if self.backward {

@@ -245,6 +245,29 @@ before cleanup. Resume at a complete optimizer step and give
 `advance` the remaining batches. The [rotary command](../rotary_train/README.md#stop-at-an-optimizer-update)
 also saves the model, optimizer, sampler position and random states.
 
+## Keep tensors typed inside the loop
+
+Keep the model, optimizer, data loader and callbacks in Python.
+The Goo loop accepts those objects through the same Python API.
+It validates the returned batch and model values before using
+them as tensors. A [`torch.Tensor` reference](../../docs/python.md#use-an-imported-class)
+retains the original device storage and autograd history.
+
+- [Batch validation](src/batch.goo) checks input shapes, label
+  types, devices and valid token IDs. The shifted targets and the
+  tensor returned by cross-entropy then have type `Tensor`.
+- [Chunked projection](src/chunked.goo) keeps its features,
+  targets, optional gradient buffer and accumulators typed. The
+  [completion scorer](src/scoring.goo) uses the same projected
+  tensors. The [distributed reductions](src/collectives.goo)
+  accept tensor arguments for counts, losses and worker signatures.
+
+The package builds without a local PyTorch installation when emitting
+bytecode. The result needs PyTorch when imported. To use installed
+annotations while checking, add [`type_paths`](../../docs/python.md#use-an-installed-library)
+to the existing `[python]` table. Keep the `requires` entry for the
+wheel. The same reference clients run with either configuration.
+
 ## Updates and validation
 
 - The [training loop](src/training.goo) accepts one-shot iterators.

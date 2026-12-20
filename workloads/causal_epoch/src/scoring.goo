@@ -2,21 +2,21 @@
 // three scalars per answer to the host, even for large vocabularies.
 use python::{PyObject, torch, types};
 use python::builtins as py;
-use python::torch::cuda;
+use python::torch::{Tensor, cuda};
 use python::torch::nn::functional;
 use batch::Batch;
 use chunked::{Chunks, check_chunks};
 use tensors::modes::ModuleModes;
 
 struct Predictions {
-  losses: PyObject,
-  hits: PyObject,
+  losses: Tensor,
+  hits: Tensor,
 }
 
 impl Predictions {
   fn part(self, chunks: Chunks, start: int, count: int, vocab: int) -> Result<int, str> {
     let (_, scores, labels, width) = chunks.project(start, count, vocab)?;
-    let loss = functional::cross_entropy(scores, labels, reduction: "none");
+    let loss = functional::cross_entropy(scores, labels, reduction: "none")$Tensor;
     self.losses.narrow(0, start, count).copy_(loss);
     self.hits.narrow(0, start, count).copy_(scores.argmax(-1) == labels);
     Result::Ok(width)

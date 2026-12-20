@@ -3,13 +3,14 @@
 use python::{PyObject, torch};
 use python::builtins as py;
 use python::collections::abc::Mapping;
+use python::torch::Tensor;
 use python::torch::nn::functional;
 use tensors::torch::{boolean, int32, int64, float16, bfloat16, float32, float64};
 use metrics::Metrics;
 
 struct Batch {
   inputs: PyObject,
-  targets: PyObject,
+  targets: Tensor,
   rows: int,
   time: int,
   device: str,
@@ -29,8 +30,8 @@ fn floating(tensor: PyObject) -> bool {
     float16(tensor).is_ok() || bfloat16(tensor).is_ok()
 }
 
-fn loss_scores(scores: PyObject) -> PyObject {
-  if float64(scores).is_ok() { scores } else { scores.float() }
+fn loss_scores(scores: Tensor) -> Tensor {
+  if float64(scores).is_ok() { scores } else { scores.float()$Tensor }
 }
 
 impl Batch {
@@ -67,7 +68,7 @@ impl Batch {
     Result::Ok(Self { inputs, targets, rows, time, device })
   }
 
-  fn scores(self, model: PyObject) -> Result<PyObject, str> {
+  fn scores(self, model: PyObject) -> Result<Tensor, str> {
     let output = model(**self.inputs);
     let logits = if bool(torch::is_tensor(output)) {
       output
@@ -107,9 +108,11 @@ impl Batch {
     })
   }
 
-  fn measure(self, scores: PyObject) -> Result<(Metrics, PyObject), str> {
+  fn measure(self, scores: Tensor) -> Result<(Metrics, Tensor), str> {
     self.check_targets(int(scores.size(2)))?;
-    let loss = functional::cross_entropy(scores.flatten(0, 1), self.targets.flatten(), reduction: "sum");
+    let loss = functional::cross_entropy(
+      scores.flatten(0, 1), self.targets.flatten(), reduction: "sum",
+    )$Tensor;
     // An argmax is always nonnegative, so ignored labels cannot count.
     let correct = (scores.detach().argmax(-1) == self.targets).sum();
     let metrics = self.metrics(float(loss.detach().item()), int(correct.item()))?;

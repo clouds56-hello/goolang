@@ -8,16 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Use the existing Python libraries and tests as the measure of
-progress. The next migration is the [causal epoch loop](../workloads/causal_epoch/README.md).
-Give its validated tensor inputs and results class types while
-keeping models, loaders and optimizers supplied by Python. Compare
-the same losses, hooks, gradients and optimizer state on both hosts.
-
-For inference, the next gaps are inherited methods, annotated
-attributes and common overloads. Keep dynamic fallback when a
-signature is ambiguous. The new trainer checkpoint and file-split
-experiment remain on hold.
+The next interoperability gaps are inherited Python methods,
+annotated attributes and common overloads. Use the
+[existing Python clients](../workloads/causal_epoch/README.md#verify-a-migration)
+to check that better inference preserves object identity, hooks,
+gradients and optimizer state. Keep calls dynamic when an interface
+is ambiguous. The new trainer checkpoint and file-split experiment
+remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -745,6 +742,15 @@ without executing Python. The [integration test](../tests/cli/python_types.rs)
 checks `torch.nn.Linear` through the installed package's re-exports.
 Goo infers `Tensor` for `layer.forward(x)`. The ordinary module call
 still runs its hook once. Both paths give the expected gradients.
+
+### 80. Use PyTorch tensor types inside a migrated training loop
+
+The [epoch loop](../workloads/causal_epoch/README.md#keep-tensors-typed-inside-the-loop)
+keeps tensor references through ordinary and chunked loss computation,
+completion scoring and worker reductions. The
+[Python client](../tests/causal_epoch.py) still supplies the model,
+loader and optimizer. A [mixed-worker test](../tests/parallel_epoch.py)
+compares bytecode and native workers against the same PyTorch reference.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
