@@ -1,0 +1,16 @@
+use python::torch;
+use python::torch::Tensor;
+use python::torch::nn::utils::rnn::pad_sequence;
+
+#[pyi]
+impl Tensor {
+  fn size(self, dim: int) -> int;
+}
+
+pub fn collate(rows: [Tensor]) -> dict<str, Tensor> {
+  let ids = pad_sequence(rows, batch_first: true)$Tensor;
+  // Zero is a valid byte. Only the original lengths identify padding.
+  let lengths = torch::tensor([row.size(0) for row in rows])$Tensor;
+  let mask = torch::arange(ids.size(1)) < lengths[.., None];
+  {"input_ids": ids, "attention_mask": mask$Tensor}
+}

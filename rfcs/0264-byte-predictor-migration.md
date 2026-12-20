@@ -1,6 +1,6 @@
 # RFC 0264 · Move the existing byte predictor into Goo
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Goo epoch loop](0218-python-training-epoch.md), [Named callbacks](0219-python-keyword-callbacks.md), [Python type checks](0255-postfix-type-ascription.md), [Imported classes](0256-python-class-types.md)
 
@@ -91,4 +91,12 @@ outside this client. Use a state dictionary for parameters.
 
 ## Decision and evidence
 
-Proposed after the Python interop roadmap discussion.
+Implemented after local discussion and Codex self-review.
+The [model](../workloads/byte_predictor/src/model.goo) binds its
+receiver with `MethodType`. The [collator](../workloads/byte_predictor/src/batches.goo)
+uses the original row lengths. Both installed wheels ran the guide
+and reproduced [all five validation lines](../workloads/causal_epoch/README.md#run-the-client).
+The [comparison](../tests/byte_predictor.py) checked registered
+parameters, replacement, copying, hook results, batches, logits,
+gradients and three AdamW updates in FP32 and FP64. Both builds also
+passed with installed PyTorch type information enabled.

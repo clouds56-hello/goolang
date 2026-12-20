@@ -282,4 +282,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0261](0261-python-attribute-reads.md) | Infer Python attribute and property reads | Implemented |
 | [0262](0262-python-overloads.md) | Infer calls from Python overloads | Implemented |
 | [0263](0263-python-union-types.md) | Check Python optionals and unions | Implemented |
-| [0264](0264-byte-predictor-migration.md) | Move the existing byte predictor into Goo | Proposed |
+| [0264](0264-byte-predictor-migration.md) | Move the existing byte predictor into Goo | Implemented |

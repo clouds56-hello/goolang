@@ -3806,14 +3806,17 @@ fn causal_epoch_client() {
   let native = cfg!(all(target_os = "linux", target_endian = "little"))
     && std::env::var_os("GOO_TEST_NATIVE").is_some();
   training::module(temp.path(), "causal_epoch", native);
+  training::module(temp.path(), "byte_predictor", native);
   let check = |root: &std::path::Path| {
-    let status = Command::new(python::interpreter())
-      .env("CUDA_VISIBLE_DEVICES", "")
-      .args(["-I", "tests/causal_epoch.py"])
-      .arg(root)
-      .status()
-      .unwrap();
-    assert!(status.success());
+    for client in ["tests/causal_epoch.py", "tests/byte_predictor.py"] {
+      let status = Command::new(python::interpreter())
+        .env("CUDA_VISIBLE_DEVICES", "")
+        .args(["-I", client])
+        .arg(root)
+        .status()
+        .unwrap();
+      assert!(status.success(), "{client}");
+    }
   };
   check(temp.path());
   if native {

@@ -8,13 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Move one component from an existing Python training project to Goo.
-Use the
-[existing Python clients](../workloads/causal_epoch/README.md#verify-a-migration)
-to check that better inference preserves object identity, hooks,
-gradients and optimizer state. Keep calls dynamic when an interface
-is ambiguous. The new trainer checkpoint and file-split experiment
-remain on hold.
+The [byte predictor migration](../workloads/byte_predictor/README.md)
+uses inline checks for children registered dynamically on a PyTorch
+module. The next question is how to describe those attributes once
+and keep calling the actual modules, including their hooks. Use the
+[existing comparison](../tests/byte_predictor.py) to check identity,
+training results and optimizer state as inference improves.
+The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -783,6 +783,14 @@ pass plain Python values through callbacks, containers and public
 exports. The [PyTorch test](../tests/cli/python_types.rs) reads
 `CrossEntropyLoss.weight` and compares loss and gradients with and
 without class weights on both hosts.
+
+### 85. Migrate the existing byte predictor and collator
+
+The [same Python client](../examples/causal_epoch/host.py) accepts
+`--goo` to use a [Goo model and collator](../workloads/byte_predictor/README.md).
+Bytecode and native wheels reproduced all five validation lines.
+[Update comparisons](../tests/byte_predictor.py) also matched every
+gradient, parameter and AdamW moment in FP32 and FP64.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

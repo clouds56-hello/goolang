@@ -1,0 +1,134 @@
+"""Compare the migrated model and collator with the original training client."""
+
+from copy import deepcopy
+import gc
+from importlib.metadata import requires
+import inspect
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import weakref
+
+import torch
+from torch import nn
+
+installed = sys.argv[1] == "--installed"
+if not installed:
+  sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+import byte_predictor as goo
+import causal_epoch
+
+project = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(project / "examples/causal_epoch"))
+sys.path.insert(0, str(project / "tests"))
+from host import BytePredictor, collate, loader
+from transformer_reference import exact
+
+if installed:
+  for module in (goo, causal_epoch):
+    assert Path(module.__file__).is_relative_to(sys.prefix)
+  assert requires("byte_predictor") == ["torch"]
+
+torch.set_num_threads(1)
+
+
+def check_binding():
+  model = goo.make_model()
+  assert isinstance(model, nn.Module)
+  assert str(inspect.signature(model.forward)) == "(input_ids, attention_mask)"
+  assert [name for name, _ in model.named_children()] == ["embedding", "recurrent", "output"]
+  ref = BytePredictor()
+  ref.load_state_dict(model.state_dict())
+  rows = [torch.tensor([0, 1, 255]), torch.tensor([2, 0])]
+  batch = goo.collate(rows)
+  exact(batch, collate(rows))
+  assert batch["attention_mask"].tolist() == [[True] * 3, [True, True, False]]
+  events = []
+
+  def observe(layer, args, output):
+    events.append(layer)
+    if layer is model.embedding:
+      return output * 0.5
+
+  handles = [layer.register_forward_hook(observe) for layer in (*model.children(), model)]
+  scale = ref.embedding.register_forward_hook(lambda layer, args, output: output * 0.5)
+  try:
+    exact(model(**batch), ref(**batch))
+    assert events == [*model.children(), model]
+  finally:
+    scale.remove()
+    for handle in handles:
+      handle.remove()
+
+  copy = deepcopy(model)
+  copy.output = nn.Linear(64, 256)
+  with torch.no_grad():
+    copy.output.weight.zero_()
+    copy.output.bias.fill_(3.0)
+    assert (copy(**batch)["logits"] == 3.0).all()
+    exact(model(batch["input_ids"], batch["attention_mask"]), ref(**batch))
+  copy.load_state_dict(model.state_dict())
+  exact(copy(**batch), ref(**batch))
+  reference = weakref.ref(copy)
+  del copy
+  gc.collect()
+  assert reference() is None
+
+  for invalid in [
+    lambda: goo.collate([[1], [2]]),
+    lambda: model(batch["input_ids"]),
+    lambda: model(input_ids=batch["input_ids"], attention_mask=False),
+  ]:
+    try:
+      invalid()
+    except TypeError:
+      pass
+    else:
+      raise AssertionError("expected a Python boundary check")
+
+
+def check_training(path, dtype):
+  torch.manual_seed(42)
+  ref = BytePredictor().to(dtype)
+  torch.manual_seed(42)
+  model = goo.make_model().to(dtype)
+  exact(model.state_dict(), ref.state_dict())
+  original = list(loader(path, False))
+  migrated = list(loader(path, False, goo.collate))
+  exact(migrated, original)
+  assert len(migrated) == 5 and migrated[-1]["input_ids"].shape == (1, 13)
+  exact(model(**migrated[-1]), ref(**original[-1]))
+  expected = []
+
+  def train(net, batches, reference):
+    optimizer = torch.optim.AdamW(net.parameters(), lr=0.004)
+
+    def observe(report):
+      gradients = {name: p.grad for name, p in net.named_parameters()}
+      assert all(grad is not None for grad in gradients.values())
+      state = (report, gradients, net.state_dict(), optimizer.state_dict())
+      if reference:
+        expected.append(deepcopy(state))
+      else:
+        exact(state, expected.pop(0))
+
+    report = causal_epoch.train_epoch(net, optimizer, batches, accumulate=2,
+      max_grad_norm=1.0, on_update=observe)
+    assert report["tokens"] == path.stat().st_size - 1 and report["updates"] == 3
+    assert all(p.grad is None for p in net.parameters())
+    return report
+
+  baseline = train(ref, original, True)
+  exact(train(model, migrated, False), baseline)
+  assert not expected
+  exact(causal_epoch.evaluate(model, migrated), causal_epoch.evaluate(ref, original))
+  assert model.training and all(layer.training for layer in model.children())
+
+
+check_binding()
+with TemporaryDirectory() as tmp:
+  path = Path(tmp) / "input.bin"
+  path.write_bytes(bytes(range(256)) * 8 + bytes(range(13)))
+  for dtype in (torch.float32, torch.float64):
+    check_training(path, dtype)
+print(goo.__file__, "BytePredictor, hooks, uneven batches and 3 updates matched in FP32 and FP64")

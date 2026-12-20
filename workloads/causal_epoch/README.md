@@ -58,7 +58,13 @@ corpora pass a streaming iterable, or use the
 
 ## Move the model too
 
-Install the [Goo decoder](../rotary_lm/README.md) alongside the epoch
+To keep the exact same architecture, install the
+[Goo byte predictor](../byte_predictor/README.md) alongside this
+package and pass `--goo` to the sample. This moves `BytePredictor`
+and `collate` into Goo. The original Python code remains the default.
+
+To try a different architecture, install the
+[Goo decoder](../rotary_lm/README.md) alongside the epoch
 loop and pass `--rotary` to the same sample. The data loader, AdamW
 setup and training loop stay the same. A
 [named callback](../../docs/python.md#call-a-goo-function-by-keyword)

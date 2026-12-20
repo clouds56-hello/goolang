@@ -31,27 +31,33 @@ def collate(rows):
   return {"input_ids": ids, "attention_mask": mask}
 
 
-def loader(path, shuffle):
+def loader(path, shuffle, collate_fn=collate):
   data = torch.tensor(list(path.read_bytes()), dtype=torch.long)
   # The final byte of one block predicts the first new byte of the next.
   rows = [data[i:i + 65] for i in range(0, len(data) - 1, 64)]
-  return DataLoader(rows, batch_size=8, shuffle=shuffle, collate_fn=collate)
+  return DataLoader(rows, batch_size=8, shuffle=shuffle, collate_fn=collate_fn)
 
 
-def main(train, held_out, rotary, seed):
+def main(train, held_out, rotary, seed, goo=False):
   if train.samefile(held_out):
     raise ValueError("choose separate training and validation files")
   torch.set_num_threads(1)
   torch.manual_seed(seed)
-  if rotary:
+  collate_fn = collate
+  if goo:
+    import byte_predictor
+
+    model = byte_predictor.make_model()
+    collate_fn = byte_predictor.collate
+  elif rotary:
     import rotary_lm
 
     model = rotary_lm.make_decoder(256, max_length=65)
   else:
     model = BytePredictor()
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.004)
-  training = loader(train, True)
-  validation = loader(held_out, False)
+  training = loader(train, True, collate_fn)
+  validation = loader(held_out, False, collate_fn)
   for epoch in range(5):
     if epoch:
       report = causal_epoch.train_epoch(model, optimizer, training,
@@ -67,7 +73,9 @@ if __name__ == "__main__":
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("train", type=Path)
   parser.add_argument("held_out", type=Path)
-  parser.add_argument("--rotary", action="store_true", help="use the Goo rotary decoder")
+  model = parser.add_mutually_exclusive_group()
+  model.add_argument("--goo", action="store_true", help="use the Goo byte predictor and collator")
+  model.add_argument("--rotary", action="store_true", help="use the Goo rotary decoder")
   parser.add_argument("--seed", type=int, default=42)
   args = parser.parse_args()
-  main(args.train, args.held_out, args.rotary, args.seed)
+  main(args.train, args.held_out, args.rotary, args.seed, args.goo)
