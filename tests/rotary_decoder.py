@@ -20,6 +20,7 @@ from rotary_sampling import verify as verify_sampling
 from rotary_compact import check_layouts
 from rotary_loss import check_chunks
 from rotary_replay import check_replay
+from rotary_tying import check_tying
 sys.path.pop(0)
 
 parser = argparse.ArgumentParser()
@@ -59,7 +60,7 @@ def invalid(exception, call):
 
 def run_guide():
   for name in ["0220-rotary-decoder.md", "0233-chunked-projection-loss.md",
-      "0234-grouped-query-attention.md"]:
+      "0234-grouped-query-attention.md", "0237-rotary-weight-tying.md"]:
     rfc = Path(__file__).resolve().parent.parent / "rfcs" / name
     example = rfc.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
     exec(compile(example, str(rfc), "exec"), {})
@@ -77,6 +78,7 @@ def validation(compact):
   invalid(TypeError, lambda: rotary_lm.make_decoder(12, kv_heads=True))
   invalid(TypeError, lambda: rotary_lm.make_decoder(12, compact_attention=1))
   invalid(TypeError, lambda: rotary_lm.make_decoder(12, checkpoint_blocks=1))
+  invalid(TypeError, lambda: rotary_lm.make_decoder(12, tie_embeddings=1))
   torch.manual_seed(552)
   model = rotary_lm.make_decoder(11, max_length=6, compact_attention=compact).to(device)
   after = torch.get_rng_state()
@@ -181,19 +183,23 @@ def objective(row, model):
   return loss, int(targets.ne(-100).sum())
 
 
-def training(dtype, compact, chunk=0, kv_heads=0, replay=False):
+def training(dtype, compact, chunk=0, kv_heads=0, replay=False, tied=False):
   torch.manual_seed(821)
   heads = 4 if kv_heads else 3
   model = rotary_lm.make_decoder(31, 24, heads, 2, 47,
-    compact_attention=compact, kv_heads=kv_heads, checkpoint_blocks=replay).to(device, dtype)
+    compact_attention=compact, kv_heads=kv_heads, checkpoint_blocks=replay, tie_embeddings=tied)
+  rotary_lm.move_decoder(model.to(dtype), device)
+  assert (model.head.weight is model.tokens.weight) == tied
   assert model.config.get("kv_heads", 0) == kv_heads
   for block in model.blocks:
     assert block.q_proj.weight.shape == block.out_proj.weight.shape == (24, 24)
     dim = 24 // heads * (kv_heads or heads)
     assert block.k_proj.weight.shape == block.v_proj.weight.shape == (dim, 24)
   control = Reference(**model.config).to(device, dtype)
+  if tied:
+    control.tokens.weight = control.head.weight
   control.load_state_dict(model.state_dict())
-  assert len(list(model.parameters())) == 21
+  assert len(list(model.parameters())) == 21 - int(tied)
   data = batches()
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.001, eps=1e-6)
   other = torch.optim.AdamW(control.parameters(), lr=0.001, eps=1e-6)
@@ -241,7 +247,7 @@ def training(dtype, compact, chunk=0, kv_heads=0, replay=False):
   dense = causal_epoch.evaluate(model, data)
   for key in validation:
     torch.testing.assert_close(validation[key], dense[key], **close)
-  print(dtype, "chunk", chunk, "kv_heads", kv_heads or heads, "replay", replay, len(deltas),
+  print(dtype, "chunk", chunk, "kv_heads", kv_heads or heads, "replay", replay, "tied", tied, len(deltas),
     "gradients, weights, AdamW and validation matched, max gradient error", max(deltas))
   return model, optimizer, data
 
@@ -353,6 +359,7 @@ check_layouts(rotary_lm, device)
 check_layouts(rotary_lm, device, kv_heads=1)
 check_chunks(causal_epoch, device)
 check_replay(rotary_lm, device)
+check_tying(rotary_lm, device)
 for compact in (False, True):
   validation(compact)
   isolation(compact)
@@ -367,6 +374,8 @@ for compact in (False, True):
   mixed_precision(compact, kv_heads=2, replay=True)
   training(torch.float64, compact, replay=True)
   training(torch.float32, compact, chunk=7, kv_heads=2, replay=True)
+  training(torch.float64, compact, tied=True)
+  training(torch.float32, compact, chunk=7, kv_heads=2, replay=True, tied=True)
 verify_generation(rotary_lm, device)
 verify_sampling(rotary_lm, device)
 print(device, rotary_lm.__file__, "rotary decoder checks passed")

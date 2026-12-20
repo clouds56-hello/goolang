@@ -75,8 +75,8 @@ assert model.tokens.weight.grad is not None
 
 `make_decoder` requires `vocab_size` of at least two. The defaults
 are `width=64`, `heads=4`, `layers=2`, `ff_width=128`,
-`max_length=512`, `compact_attention=False`, `kv_heads=0` and
-`checkpoint_blocks=False`.
+`max_length=512`, `compact_attention=False`, `kv_heads=0`,
+`checkpoint_blocks=False` and `tie_embeddings=False`.
 Give each query head the same even number of coordinates.
 All sizes must be positive. Move the whole module to the chosen
 device and dtype before constructing an optimizer. Use the module's
@@ -100,6 +100,51 @@ the [Goo code](src/block.goo) calls their projections directly.
   `[batch, 1, time, time]`. Token and mask checks can synchronize
   the device. Pass `None` when all tokens are valid to use PyTorch's
   causal SDPA path without building that mask.
+
+## Share vocabulary weights
+
+Pass `tie_embeddings=True` to use the same matrix for token
+lookup and output prediction. The matrix starts with the output
+layer's initialization. Both paths contribute to a single gradient
+and AdamW updates it once. This changes model capacity and can
+change the loss, even with the same seed.
+
+```python
+import torch
+import rotary_lm
+
+model = rotary_lm.make_decoder(16384, tie_embeddings=True)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+rotary_lm.move_decoder(model, device)
+assert model.tokens.weight is model.head.weight
+optimizer = torch.optim.AdamW(model.parameters())
+```
+
+Use `move_decoder` after dtype conversions or assigning a state
+dictionary and before constructing an optimizer. It moves the
+model in place, restores sharing from the output weight and
+returns the model. Direct PyTorch conversions can replace a
+parameter. Even two objects over the same storage accumulate
+gradients separately. Forward and generation reject a broken tie.
+
+Both `tokens.weight` and `head.weight` appear in the saved
+state. Keep the shared storage intact and rebuild from `model.config`.
+The [trainer](../rotary_train/README.md#share-vocabulary-weights)
+checks the two views before installing saved weights.
+
+With 16,384 tokens, width 64 and two layers, the [storage test](../../tests/rotary_tying.py)
+measured the following after one CPU AdamW step on each host.
+File size includes the configuration, FP32 weights and optimizer
+state written by `torch.save` with PyTorch 2.15.0.
+
+| Weights | Parameters | Moment bytes | File bytes |
+| --- | ---: | ---: | ---: |
+| Separate | 2,179,392 | 17,435,136 | 26,177,127 |
+| Tied | 1,130,816 | 9,046,528 | 13,593,267 |
+
+Sharing saved 4 MiB of weights and 8 MiB of AdamW moments. It also
+saves one 4 MiB gradient while gradients are live. Serialization
+overhead can vary. See [RFC 0237](../../rfcs/0237-rotary-weight-tying.md).
 
 ## Share keys and values across query heads
 

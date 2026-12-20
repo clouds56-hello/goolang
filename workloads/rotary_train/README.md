@@ -247,6 +247,20 @@ The 512-entry model had the lowest value for all three seeds.
 It had more parameters, longer spans of text per window and fewer
 optimizer steps. The result is specific to this small split.
 
+## Share vocabulary weights
+
+Set `GOO_TIE_EMBEDDINGS=1` before the first step to train one
+vocabulary matrix for input and output. For a vocabulary of
+65,536 and width 256, this removes 64 MiB of FP32 parameters and
+128 MiB of AdamW moments. See the [model guide and measurements](../rotary_lm/README.md#share-vocabulary-weights).
+This option works with chunked loss and activation checkpointing.
+
+Keep the choice unchanged on resume. Generation reads it from
+the configuration. The loader checks that the two vocabulary
+keys in a tied snapshot have the same storage, offset and strides.
+Cloning each tensor separately breaks the shared storage. Older
+snapshots with separate matrices keep their existing behavior.
+
 ## Bound output memory
 
 For a large vocabulary, set `GOO_LOSS_CHUNK_SIZE=128` before the
@@ -355,6 +369,7 @@ by the actual target count in that group, then clips the norm.
 | `GOO_LOSS_CHUNK_SIZE` | 0 | Shifted positions per output projection, from 1 to 2,147,483,647. Zero uses dense logits |
 | `GOO_ACCUMULATE` | 3 | Batches per AdamW step, including a final partial group |
 | `GOO_WIDTH`, `GOO_HEADS` | 64, 4 | Width must provide an even number of coordinates per query head |
+| `GOO_TIE_EMBEDDINGS` | 0 | Set to 1 to [share input and output weights](#share-vocabulary-weights) |
 | `GOO_KV_HEADS` | 0 | Positive divisor of `GOO_HEADS` for shared key/value heads. Zero uses one per query |
 | `GOO_LAYERS`, `GOO_FF_WIDTH` | 2, 128 | Number of blocks and width of each gated feed-forward layer |
 | `GOO_LEARNING_RATE` | 0.004 | Positive constant AdamW rate |

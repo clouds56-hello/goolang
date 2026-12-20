@@ -30,7 +30,7 @@ import rotary_lm
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from transformer_reference import exact
-from rotary_completion import check_command
+from rotary_completion import broken_sharing, check_command
 from rotary_streaming import check_streams
 from rotary_tokens import check_packed
 from rotary_updates import check_updates
@@ -98,12 +98,15 @@ def loader(file, shuffle):
   return DataLoader(windows, batch_size=3, shuffle=shuffle, collate_fn=collate)
 
 
-def reference(train, valid, bf16, stream, compact):
+def reference(train, valid, bf16, stream, compact, tied):
   # Use the separately tested decoder, bypassing Goo's collator, epoch
   # loop, validation, checkpoint writer and CLI.
   torch.manual_seed(901)
   vocab = 256 if stream is None else stream.vocab
-  model = rotary_lm.make_decoder(vocab, 16, 2, 2, 25, 10, compact).to(device)
+  model = rotary_lm.make_decoder(vocab, 16, 2, 2, 25, 10, compact, tie_embeddings=tied)
+  model.to(device)
+  if tied:
+    model.tokens.weight = model.head.weight
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
   if stream is None:
     training = loader(train, True)
@@ -212,16 +215,18 @@ def trace(options, train, valid, stream):
   return report, actual, actual_updates, published, starts
 
 
-def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False, replay=False):
+def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False, replay=False, tied=False):
   precision = "bf16" if bf16 else "fp32"
   torch.use_deterministic_algorithms(True)
-  lines, inputs, updates, checkpoints, offsets = reference(train, valid, bf16, stream, compact)
+  lines, inputs, updates, checkpoints, offsets = reference(train, valid, bf16, stream, compact, tied)
   assert len(updates) == 6 and len(lines) == 3
   torch.use_deterministic_algorithms(True, warn_only=True)
   target = folder / "trained.pt"
   options = dict(GOO_SAVE_STATE=str(target), GOO_PRECISION=precision)
   if compact:
     options["GOO_COMPACT_ATTENTION"] = "1"
+  if tied:
+    options["GOO_TIE_EMBEDDINGS"] = "1"
   if replay:
     # Keep the oracle on the ordinary path and compare every gradient.
     options["GOO_CHECKPOINT_BLOCKS"] = "1"
@@ -239,6 +244,10 @@ def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False, 
   exact(baseline, published[-1])
   assert baseline["settings"]["config"].get("compact_attention") is (True if compact else None)
   assert baseline["settings"].get("checkpoint_blocks") is (True if replay else None)
+  assert baseline["settings"]["config"].get("tie_embeddings") is (True if tied else None)
+  weights = baseline["model"]
+  assert (weights["head.weight"].data_ptr() == weights["tokens.weight"].data_ptr()) == tied
+  assert len(baseline["optimizer"]["state"]) == len(weights) - int(tied)
   assert target.stat().st_mode & 0o777 == 0o600
   if stream is not None:
     stream.verify(baseline)
@@ -267,6 +276,8 @@ def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False, 
     mode += " compact"
   if replay:
     mode += " replay"
+  if tied:
+    mode += " tied"
   print(device, precision, mode, len(inputs), "batches, 6 updates and all restart fields matched")
   if stream is not None and len(stream.train) > 1:
     for state in checkpoints:
@@ -285,7 +296,7 @@ def failures(folder, train, valid):
   resume = dict(GOO_RESUME=str(target), GOO_SAVE_STATE=str(target))
   changed = "checkpoint settings or input contents changed"
   for option, value in [
-    ("GOO_COMPACT_ATTENTION", "1"), ("GOO_LOSS_CHUNK_SIZE", "4"),
+    ("GOO_COMPACT_ATTENTION", "1"), ("GOO_LOSS_CHUNK_SIZE", "4"), ("GOO_TIE_EMBEDDINGS", "1"),
     ("GOO_HEADS", "4"), ("GOO_KV_HEADS", "1"), ("GOO_BATCH_SIZE", "4"), ("GOO_ACCUMULATE", "4"),
     ("GOO_LEARNING_RATE", "0.002"), ("GOO_MAX_GRAD_NORM", "0"), ("GOO_SEED", "2"),
     ("GOO_PRECISION", "bf16"), ("GOO_DETERMINISTIC", "0"), ("GOO_CONTEXT", "10"),
@@ -298,7 +309,7 @@ def failures(folder, train, valid):
     run(resume, train, valid, error=changed)
     file.write_bytes(contents)
   for option, value in [
-    ("GOO_COMPACT_ATTENTION", "true"), ("GOO_KV_HEADS", "-1"), ("GOO_KV_HEADS", "32769"),
+    ("GOO_TIE_EMBEDDINGS", "true"), ("GOO_COMPACT_ATTENTION", "true"), ("GOO_KV_HEADS", "-1"), ("GOO_KV_HEADS", "32769"),
     ("GOO_DEVICE", "cuda:0"), ("GOO_PRECISION", "fp16"), ("GOO_DETERMINISTIC", "yes"),
     ("GOO_CONTEXT", "0"), ("GOO_BATCH_SIZE", "-2"), ("GOO_SEED", "9" * 5000),
     ("GOO_EPOCHS", "0"), ("GOO_ACCUMULATE", "1.2"), ("GOO_LAYERS", "257"),
@@ -398,9 +409,15 @@ def main(folder):
   compare(folder, train, valid, False)
   compare(folder, train, valid, False, replay=True)
   check_command(command, folder, device, executable.is_file())
+  if not args.cuda:
+    broken_sharing(command, folder, train, valid, False)
+  compare(folder, train, valid, False, tied=True)
+  if not args.cuda:
+    broken_sharing(command, folder, train, valid, True)
   if not args.cuda or torch.cuda.is_bf16_supported():
     compare(folder, train, valid, True)
     compare(folder, train, valid, True, cross=False, replay=True)
+    compare(folder, train, valid, True, compact=True, replay=True, tied=True)
   if not args.cuda:
     failures(folder, train, valid)
   check_streams(folder, run, compare, device, executable.is_file())

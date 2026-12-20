@@ -8,13 +8,14 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, share the input and output vocabulary weights.
-Then make Goo callbacks easier to use from existing Python clients.
+Next, make attention masks optional in Python calls to Goo models.
+Then test moving an existing Python decoder into Goo with its learned weights intact.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Share rotary input and output weights | Check parameter identity, optimizer size and exact checkpoint restarts across hosts |
-| 2 | Support optional Python callback arguments | Call a Goo model with just the input IDs or with an explicit attention mask and check Python argument errors |
+| 1 | Support optional Python callback arguments | Call a Goo model with just the input IDs or with an explicit attention mask and check Python argument errors |
+| 2 | Load weights from an existing Python decoder | Check that a compatible rotary architecture keeps its logits, gradients and continuations across the move |
+| 3 | Train a rotary decoder across multiple processes | Match single-process updates and token counts when workers see different amounts of padding |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -569,6 +570,15 @@ to recompute block internals during backward. The
 used about 62% less peak CUDA allocation on both hosts. Median
 step time rose from 30–36 ms to 53–54 ms. The ordinary path stays
 enabled by default.
+
+### 61. Use one matrix for token lookup and prediction
+
+[Shared vocabulary weights](../workloads/rotary_lm/README.md#share-vocabulary-weights)
+saved 1,048,576 parameters and 8 MiB of AdamW moments in a
+16,384-token decoder of width 64. Checkpoints keep both weight
+names over one storage buffer. The [tests](../tests/rotary_tying.py)
+check that both gradient paths reach the same parameter after
+device changes and reloads.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

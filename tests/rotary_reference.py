@@ -71,12 +71,14 @@ class Block(nn.Module):
 
 class Reference(nn.Module):
   def __init__(self, *, vocab_size, width, heads, layers, ff_width, max_length,
-      compact_attention=False, kv_heads=0):
+      compact_attention=False, kv_heads=0, tie_embeddings=False):
     super().__init__()
     self.tokens = nn.Embedding(vocab_size, width)
     self.blocks = nn.Sequential(*(Block(width, heads, ff_width, kv_heads) for _ in range(layers)))
     self.norm = Scale(width)
     self.head = nn.Linear(width, vocab_size, bias=False)
+    if tie_embeddings:
+      self.tokens.weight = self.head.weight
 
   def forward(self, input_ids, attention_mask):
     if attention_mask is None:

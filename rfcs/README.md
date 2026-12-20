@@ -255,5 +255,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0234](0234-grouped-query-attention.md) | Grouped-query attention for the rotary decoder | Implemented |
 | [0235](0235-python-rest-bindings.md) | Tuple rest bindings for Python iterables | Implemented |
 | [0236](0236-activation-checkpointing.md) | Activation checkpointing for the rotary decoder | Implemented |
-| [0237](0237-rotary-weight-tying.md) | Tied vocabulary weights for the rotary decoder | Proposed |
+| [0237](0237-rotary-weight-tying.md) | Tied vocabulary weights for the rotary decoder | Implemented |
 | [0238](0238-python-callback-defaults.md) | Explicit defaults for Python keyword callbacks | Proposed |

@@ -78,6 +78,9 @@ def failures(command, folder, checkpoint, prompt, target):
     (("settings", "config", "kv_heads"), 2, "kv_heads"),
     (("settings", "config", "kv_heads"), 1, "weights"),
     (("settings", "config", "compact_attention"), 1, "Boolean"),
+    (("settings", "config", "tie_embeddings"), 1, "tie_embeddings"),
+    (("settings", "config", "tie_embeddings"), False, "tie_embeddings"),
+    (("settings", "config", "tie_embeddings"), True, "weights"),
     (("settings", "config", "compact_attention"), False, "configuration"),
     (("settings", "config", "unexpected"), True, "configuration"),
     (("settings", "config", "vocab_size"), 255, "configuration"),
@@ -115,3 +118,32 @@ def failures(command, folder, checkpoint, prompt, target):
   assert set(folder.iterdir()) == files
   assert target.read_bytes() == original
   print("invalid generation settings, checkpoint and failed publication checks passed")
+
+
+def broken_sharing(command, folder, train, valid, tied):
+  source = folder / "trained.pt"
+  broken = folder / "broken_weights.pt"
+  target = folder / "untouched.bin"
+  target.write_bytes(b"previous result")
+  resume = dict(GOO_RESUME=str(broken), GOO_SAVE_STATE=str(broken),
+    GOO_TIE_EMBEDDINGS=str(int(tied)))
+  for defect in (["clone", "stride", "offset"] if tied else ["shared"]):
+    state = torch.load(source, weights_only=True)
+    resume["GOO_CHECKPOINT_BLOCKS"] = str(int(state["settings"].get("checkpoint_blocks", False)))
+    weights = state["model"]
+    matrix = weights["head.weight"]
+    if defect == "clone":
+      weights["tokens.weight"] = matrix.clone()
+    elif defect == "stride":
+      weights["tokens.weight"] = matrix.view(matrix.size(1), -1).T
+    elif defect == "offset":
+      flat = torch.cat([matrix.flatten(), matrix.new_zeros(1)])
+      weights["tokens.weight"] = flat[:-1].view_as(matrix)
+      weights["head.weight"] = flat[1:].view_as(matrix)
+    else:
+      weights["tokens.weight"] = matrix
+    torch.save(state, broken)
+    original = broken.read_bytes()
+    command(resume, [train, valid], error="invalid checkpoint weights")
+    command({}, ["generate", broken, folder / "prompt.bin", target], error="invalid checkpoint weights")
+    assert broken.read_bytes() == original and target.read_bytes() == b"previous result"

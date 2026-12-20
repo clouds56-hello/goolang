@@ -4,6 +4,7 @@ use tensors::sampling::Sampling;
 use positions::{Positions, frequencies, validate};
 use block::{Heads, apply_block};
 use cache::Cache;
+use decoder::check_sharing;
 
 struct Prompt {
   output: PyObject,
@@ -76,6 +77,7 @@ pub fn generate(
   max_new_tokens: int = 32n, use_cache: bool = true,
   temperature: float = 0.0, top_k: int = 0n, seed: int = 42n, stop_id: int = -1n,
 ) -> Result<PyObject, str> {
+  check_sharing(model.tokens, model.head, bool(model.config.get("tie_embeddings", false)))?;
   let options = Sampling::new(
     int(model.tokens.num_embeddings), max_new_tokens, temperature, top_k, seed, stop_id,
   )?;

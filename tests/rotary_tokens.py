@@ -37,6 +37,7 @@ def check_packed(folder, run, command, compare, device, native):
   chunked_restart(folder, data, run, command, device, native)
   chunked_restart(folder, data, run, command, device, native, kv_heads=1)
   chunked_restart(folder, data, run, command, device, native, kv_heads=1, replay=True)
+  chunked_restart(folder, data, run, command, device, native, kv_heads=1, replay=True, tied=True)
   single = Stream([part(folder, "train.u16le", 125, 6)], [part(folder, "valid.u32le", 38, 7)],
     vocab=517)
   compare(folder, *single.paths(folder), False, single, cross=False)
@@ -48,7 +49,7 @@ def check_packed(folder, run, command, compare, device, native):
   high_ids(folder, run, command, device, native)
 
 
-def chunked_restart(folder, data, run, command, device, native, kv_heads=0, replay=False):
+def chunked_restart(folder, data, run, command, device, native, kv_heads=0, replay=False, tied=False):
   train, valid = data.paths(folder)
   target = folder / "trained.pt"
   load = lambda: torch.load(target, weights_only=True)
@@ -58,7 +59,7 @@ def chunked_restart(folder, data, run, command, device, native, kv_heads=0, repl
   for precision in modes:
     settings = dict(data.options, GOO_SAVE_STATE=str(target), GOO_PRECISION=precision,
       GOO_COMPACT_ATTENTION="1", GOO_LOSS_CHUNK_SIZE="5", GOO_KV_HEADS=str(kv_heads),
-      GOO_CHECKPOINT_BLOCKS=str(int(replay)))
+      GOO_CHECKPOINT_BLOCKS=str(int(replay)), GOO_TIE_EMBEDDINGS=str(int(tied)))
     lines = run(settings, train, valid)
     baseline = load()
     assert baseline["updates"] == 6 and baseline["settings"]["loss_chunk_size"] == 5
@@ -66,6 +67,10 @@ def chunked_restart(folder, data, run, command, device, native, kv_heads=0, repl
     assert "loss_chunk_size" not in config and "checkpoint_blocks" not in config
     assert baseline["settings"].get("checkpoint_blocks") is (True if replay else None)
     assert config.get("kv_heads") == (kv_heads or None)
+    assert config.get("tie_embeddings") is (True if tied else None)
+    weights = baseline["model"]
+    assert (weights["head.weight"].data_ptr() == weights["tokens.weight"].data_ptr()) == tied
+    assert len(baseline["optimizer"]["state"]) == len(weights) - int(tied)
     for name in ["k_proj", "v_proj"]:
       assert baseline["model"][f"blocks.0.{name}.weight"].shape == (8 * (kv_heads or 2), 16)
     report = run(dict(settings, GOO_MAX_UPDATES="1"), train, valid)
@@ -74,6 +79,8 @@ def chunked_restart(folder, data, run, command, device, native, kv_heads=0, repl
     assert state["version"] == 2 and state["partial"]["batches"] == 2
     resume = dict(settings, GOO_RESUME=str(target))
     original = target.read_bytes()
+    run(dict(resume, GOO_TIE_EMBEDDINGS="0" if tied else "1"), train, valid,
+      error="settings or input contents changed")
     run(dict(resume, GOO_CHECKPOINT_BLOCKS="0" if replay else "1"), train, valid,
       error="settings or input contents changed")
     run(dict(resume, GOO_CHECKPOINT_BLOCKS="2"), train, valid, error="GOO_CHECKPOINT_BLOCKS")
@@ -88,7 +95,7 @@ def chunked_restart(folder, data, run, command, device, native, kv_heads=0, repl
     assert report == ["resuming after update 1 in epoch 1", lines[1], "stopped after update 5 in epoch 2"]
     assert run(resume, train, valid) == ["resuming after update 5 in epoch 2", lines[2]]
     exact(load(), baseline)
-    print(device, precision, kv_heads or 2, "KV heads, replay", replay,
+    print(device, precision, kv_heads or 2, "KV heads, replay", replay, "tied", tied,
       "chunk size 5, compact and exact restarts at 1 and 5 passed")
   generation(folder, command, device, native and bool(kv_heads))
 

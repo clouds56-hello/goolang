@@ -55,7 +55,15 @@ fn weights(model: PyObject, saved: PyObject) -> bool {
   for (name, parameter) in expected.items() {
     if !tensor(saved.get(name), parameter) { return false; }
   }
-  true
+  // State dictionaries store two detached views even when one
+  // Parameter supplies both roles. Validate the actual storage before
+  // load_state_dict can overwrite one view with the other.
+  let input = saved["tokens.weight"];
+  let output = saved["head.weight"];
+  let shared = int(input.untyped_storage().data_ptr()) == int(output.untyped_storage().data_ptr());
+  if !bool(model.config.get("tie_embeddings", false)) { return !shared; }
+  shared && int(input.storage_offset()) == int(output.storage_offset()) &&
+    bool(input.stride() == output.stride()) && bool(input.is_neg()) == bool(output.is_neg())
 }
 
 fn optimizer(job: Experiment, saved: PyObject, updates: int) -> bool {

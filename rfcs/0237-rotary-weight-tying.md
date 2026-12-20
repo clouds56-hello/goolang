@@ -1,6 +1,6 @@
 # RFC 0237 · Tied vocabulary weights for the rotary decoder
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [shared embeddings](0191-tied-embeddings.md), [rotary decoder](0220-rotary-decoder.md), [projection chunks](0233-chunked-projection-loss.md)
 
@@ -90,5 +90,19 @@ importer for a single vocabulary key?
 
 ## Decision and evidence
 
-Proposed to share a vocabulary matrix without changing the
-default rotary model.
+Implemented [weight tying](../workloads/rotary_lm/src/decoder.goo)
+with a metadata-only input layer until the output parameter is
+installed. The explicit placement helper restores identity after
+a move or an assigning load. The [loader](../workloads/rotary_train/src/validation.goo)
+checks actual storage and layout before installing a snapshot.
+A direct `assign=True` load can create two parameter objects
+sharing storage, so the forward path also checks object identity.
+
+The [sharing tests](../tests/rotary_tying.py) compare separate
+input and output gradients with their combined contribution.
+The [trainer](../tests/rotary_training.py) and [packed runs](../tests/rotary_tokens.py)
+exercise full and partial cross-host restarts, BF16, chunked
+projection, grouped heads and activation replay. With 16,384
+tokens and width 64, unique parameter count fell from 2,179,392
+to 1,130,816. See the [model guide](../workloads/rotary_lm/README.md#share-vocabulary-weights)
+for measured moment and file sizes.

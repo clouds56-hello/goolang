@@ -3,7 +3,7 @@ use python::torch::optim::AdamW;
 use causal_epoch::training::Progress;
 use checkpoint::{Cursor, periodic};
 use causal_epoch::evaluation::evaluate;
-use rotary_lm::decoder::make_decoder;
+use rotary_lm::decoder::{make_decoder, move_decoder};
 use options::Options;
 use data::Corpus;
 
@@ -40,10 +40,12 @@ impl Experiment {
   fn start(options: Options) -> Result<Self, str> {
     let (training, validation) = Corpus::pair(options)?;
     torch::manual_seed(options.seed);
-    let model = make_decoder(
+    let decoder = make_decoder(
       options.vocab, options.width, options.heads, options.layers, options.ff_width,
       options.context + 1, options.compact_attention, options.kv_heads, options.checkpoint_blocks,
-    )?.to(options.device);
+      options.tie_embeddings,
+    )?;
+    let model = move_decoder(decoder, options.device);
     if options.bf16 {
       if options.loss_chunk_size > 0 {
         model.forward_hidden = mixed(model.forward_hidden, options.device);

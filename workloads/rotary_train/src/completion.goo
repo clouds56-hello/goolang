@@ -4,7 +4,7 @@ use std::env::var;
 use python::{PyObject, torch};
 use python::builtins as py;
 use python::pathlib::Path;
-use rotary_lm::decoder::make_decoder;
+use rotary_lm::decoder::{make_decoder, move_decoder};
 use rotary_lm::generation::generate;
 use tensors::algorithms::Deterministic;
 use tensors::packed::{storage, encode};
@@ -32,7 +32,11 @@ fn restore(path: str, device: str, id_width: i32) -> Result<PyObject, str> {
   if grouped && (kv_heads < 1 || kv_heads >= heads || heads % kv_heads != 0) {
     return Result::Err("expected kv_heads to be a smaller divisor of heads");
   }
-  let base = if bool(compact) { 7n } else { 6n };
+  let tied = "tie_embeddings" in config;
+  if tied && config["tie_embeddings"] is not true {
+    return Result::Err("expected tie_embeddings to be true or absent");
+  }
+  let base = 6n + int(bool(compact)) + int(tied);
   let keys = if grouped { base + 1 } else { base };
   let format = str(settings.get("token_format", "bytes"));
   if (format != "packed" && format != "bytes") || (format == "bytes" && vocab != 256) ||
@@ -53,13 +57,13 @@ fn restore(path: str, device: str, id_width: i32) -> Result<PyObject, str> {
   // assigning the saved CPU storage and moving to the requested device.
   with torch::device("meta") {
     let model = make_decoder(
-      vocab, width, heads, layers, ff_width, length, bool(compact), kv_heads,
+      vocab, width, heads, layers, ff_width, length, bool(compact), kv_heads, tie_embeddings: tied,
     )?;
     if !weights(model, saved.get("model")) {
       return Result::Err("invalid checkpoint weights");
     }
     model.load_state_dict(saved["model"], assign: true);
-    return Result::Ok(model.to(device));
+    return Result::Ok(move_decoder(model, device));
   }
   Result::Err("model construction did not complete")
 }
