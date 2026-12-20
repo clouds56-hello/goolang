@@ -1,0 +1,116 @@
+// Portable adapter values only. Optimizer and data progress belong
+// to the training command's checkpoint.
+use python::{PyObject, torch};
+use python::builtins as py;
+use lora::{Adapter, strings};
+use base_digest::base_digest;
+
+const FORMAT: str = "goo.rotary_lm.lora";
+const VERSION: int = 1n;
+
+fn read_spec(data: PyObject) -> Result<Adapter, str> {
+  let fields = ["format", "version", "base_sha256", "rank", "alpha", "targets", "factors"];
+  if py::type(data) is not py::dict || int(py::len(data)) != int(fields.len()) {
+    return Result::Err("invalid LoRA adapter fields");
+  }
+  for name in data {
+    if py::type(name) is not py::str || str(name) not in fields {
+      return Result::Err("unknown LoRA adapter field");
+    }
+  }
+  if py::type(data["format"]) is not py::str || str(data["format"]) != FORMAT ||
+    py::type(data["version"]) is not py::int || int(data["version"]) != VERSION {
+    return Result::Err("invalid LoRA adapter format or version");
+  }
+  if py::type(data["base_sha256"]) is not py::str || py::type(data["rank"]) is not py::int ||
+    py::type(data["alpha"]) is not py::float || py::type(data["targets"]) is not py::list ||
+    py::type(data["factors"]) is not py::dict {
+    return Result::Err("invalid LoRA adapter metadata");
+  }
+  let targets = strings(data["targets"]).map_err(_ => "invalid LoRA adapter targets")?;
+  Adapter::new(int(data["rank"]), float(data["alpha"]), targets)
+}
+
+fn checked(
+  key: str, value: PyObject, rows: int, columns: int, dtype: PyObject, device: str, seen: PyObject,
+) -> Result<(), str> {
+  if py::type(value) is not torch::Tensor || bool(value.requires_grad) || bool(value.is_nested) ||
+    value.dtype is not dtype || str(value.device) != device || value.layout is not torch::strided ||
+    int(value.dim()) != 2 || int(value.size(0)) != rows || int(value.size(1)) != columns ||
+    !bool(value.is_contiguous()) || int(value.storage_offset()) != 0 || bool(value.is_neg()) ||
+    int(value.untyped_storage().nbytes()) != rows * columns * int(value.element_size()) ||
+    value.data_ptr() in seen || !bool(value.isfinite().all().item()) {
+    return Result::Err(f"invalid LoRA adapter factor {key}");
+  }
+  seen.add(value.data_ptr());
+  Result::Ok(())
+}
+
+impl Adapter {
+  fn factors(self, model: PyObject, state: PyObject, saving: bool) -> Result<PyObject, str> {
+    let selected = self.projections(model);
+    let weight = model.tokens.weight;
+    let device = if saving { str(weight.device) } else { "cpu" };
+    if device == "meta" { return Result::Err("load the base decoder weights first"); }
+    let seen = py::set();
+    for (name, value) in model.named_parameters() {
+      if !str(name).endswith(".lora_a") && !str(name).endswith(".lora_b") &&
+        str(value.device) == device {
+        seen.add(value.untyped_storage().data_ptr());
+      }
+    }
+    if !saving {
+      if int(py::len(state)) != 2 * int(selected.len()) {
+        return Result::Err("invalid LoRA adapter factor count");
+      }
+      for key in state {
+        if py::type(key) is not py::str { return Result::Err("invalid LoRA factor name"); }
+      }
+    }
+    let result = py::dict();
+    for (name, layer) in selected {
+      if saving && float(py::getattr(layer, "lora_scale", 0.0)) != self.alpha / self.rank {
+        return Result::Err(f"inconsistent LoRA scale or selection at {name}");
+      }
+      for (key, rows, cols) in [
+        (name + ".lora_a", self.rank, int(layer.in_features)),
+        (name + ".lora_b", int(layer.out_features), self.rank),
+      ] {
+        let value = state.get(key);
+        checked(key, value, rows, cols, weight.dtype, device, seen)?;
+        result[key] = if saving { value.to("cpu", copy: true) } else { value };
+      }
+    }
+    Result::Ok(result)
+  }
+}
+
+#[python(raises)]
+pub fn lora_state_dict(model: PyObject) -> Result<PyObject, str> {
+  let spec = Adapter::read(model)?;
+  with torch::inference_mode(false), torch::no_grad() {
+    let state = model.state_dict();
+    let factors = spec.factors(model, state, true)?;
+    let digest = base_digest(model, state, int(py::len(factors)))?;
+    return Result::Ok(py::dict(
+      format: FORMAT, version: VERSION, base_sha256: digest, rank: spec.rank,
+      alpha: spec.alpha, targets: spec.targets, factors: factors,
+    ));
+  }
+  Result::Err("adapter export did not complete")
+}
+
+#[python(raises)]
+pub fn load_lora(model: PyObject, state: PyObject) -> Result<PyObject, str> {
+  let spec = read_spec(state)?;
+  spec.validate(model)?;
+  with torch::inference_mode(false), torch::no_grad() {
+    let factors = spec.factors(model, state["factors"], false)?;
+    let digest = base_digest(model, model.state_dict(), 0n)?;
+    if str(state["base_sha256"]) != digest {
+      return Result::Err("LoRA adapter needs the original base decoder");
+    }
+    return spec.attach(model, Option::Some(factors));
+  }
+  Result::Err("adapter installation did not complete")
+}

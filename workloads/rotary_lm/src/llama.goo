@@ -118,20 +118,27 @@ pub fn from_llama(
   Result::Err("decoder construction did not complete")
 }
 
+impl Dimensions {
+  fn local(model: PyObject) -> Result<Self, str> {
+    let config = model.config;
+    let width = int(config["width"]);
+    let heads = Heads::new(width, int(config["heads"]), int(config.get("kv_heads", 0)))?;
+    let tied = bool(config.get("tie_embeddings", false));
+    check_sharing(model.tokens, model.head, tied)?;
+    Result::Ok(Dimensions {
+      vocab: int(config["vocab_size"]), width, heads, layers: int(config["layers"]),
+      inner: int(config["ff_width"]), tied,
+    })
+  }
+}
+
 #[python(raises)]
 pub fn llama_state_dict(model: PyObject) -> Result<PyObject, str> {
   let config = model.config;
   if "lora_rank" in config {
     return Result::Err("use merge_lora before exporting dense Llama weights");
   }
-  let width = int(config["width"]);
-  let heads = Heads::new(width, int(config["heads"]), int(config.get("kv_heads", 0)))?;
-  let tied = bool(config.get("tie_embeddings", false));
-  check_sharing(model.tokens, model.head, tied)?;
-  let dims = Dimensions {
-    vocab: int(config["vocab_size"]), width, heads, layers: int(config["layers"]),
-    inner: int(config["ff_width"]), tied,
-  };
+  let dims = Dimensions::local(model)?;
   with torch::inference_mode(false), torch::no_grad() {
     return dims.translate(model.state_dict(), false);
   }

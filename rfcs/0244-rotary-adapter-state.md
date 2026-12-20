@@ -1,6 +1,6 @@
 # RFC 0244 · Save rotary adapters separately from their base
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [low-rank projections](0243-rotary-low-rank-adapters.md), [Llama weight transfer](0239-llama-weight-transfer.md)
 
@@ -109,5 +109,24 @@ for every intermediate save?
 
 ## Decision and evidence
 
-Proposed to make individual adaptations portable across Python and
-Goo training and inference clients.
+Implemented in [the adapter reader and writer](../workloads/rotary_lm/src/lora_state.goo).
+The [digest](../workloads/rotary_lm/src/base_digest.goo) starts
+with sorted compact JSON for the normalized architecture, dtype
+and byte order. Each distinct frozen matrix or vector follows in
+lexical state-key order, prefixed by its ASCII name and encoded
+in contiguous row order. Omit `head.weight` when tied. The
+[independent reader](../tests/rotary_adapter_state.py) computes
+the same value, including when NumPy is unavailable.
+
+Both CPython hosts passed on CPU and CUDA with cross-host state
+transfer. Both installed CPU wheels passed. The same adapter
+reproduced the next AdamW step, merged export and generation.
+Mismatched base contents, invalid settings, unexpected aliases
+and malformed factors failed before installation. The four
+release rotary suites passed.
+
+On a four-block model with a shared vocabulary of 16,384 tokens,
+[the adapter file](../workloads/rotary_lm/README.md#save-adapters-separately)
+took 19,699 bytes including 14,336 bytes of factors. The full
+state and configuration used 4,819,009 bytes. [RFC 0245](0245-rotary-adapter-training.md)
+addresses saving training progress alongside these factors.

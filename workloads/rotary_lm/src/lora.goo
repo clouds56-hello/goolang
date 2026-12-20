@@ -65,8 +65,7 @@ impl Adapter {
     Result::Ok(())
   }
 
-  fn attach(self, model: PyObject) -> Result<PyObject, str> {
-    self.validate(model)?;
+  fn attach(self, model: PyObject, state: Option<PyObject> = Option::None) -> Result<PyObject, str> {
     let scale = self.alpha / self.rank;
     let effect = PyObject::callback((layer: PyObject, args: PyObject, kwargs: PyObject, output: PyObject) => {
       let x = if bool(args) { args[0] } else { kwargs["input"] };
@@ -77,14 +76,20 @@ impl Adapter {
     // this installs just the shapes until load_state_dict assigns them.
     let pending = py::list();
     with torch::inference_mode(false), torch::no_grad() {
-      for (_, layer) in self.projections(model) {
+      for (name, layer) in self.projections(model) {
         let inputs = int(layer.in_features);
         let outputs = int(layer.out_features);
         let weight = layer.weight;
-        let bound = 1.0 / float(math::sqrt(inputs));
-        let a = nn::Parameter(weight.new_empty([self.rank, inputs]).uniform_(-bound, bound));
-        let b = nn::Parameter(weight.new_zeros([outputs, self.rank]));
-        pending.append((layer, a, b));
+        let (a, b) = if let Option::Some(saved) = state {
+          let a = saved[name + ".lora_a"].to(weight.device, copy: true);
+          let b = saved[name + ".lora_b"].to(weight.device, copy: true);
+          (a, b)
+        } else {
+          let bound = 1.0 / float(math::sqrt(inputs));
+          let a = weight.new_empty([self.rank, inputs]).uniform_(-bound, bound);
+          (a, weight.new_zeros([outputs, self.rank]))
+        };
+        pending.append((layer, nn::Parameter(a), nn::Parameter(b)));
       }
       model.requires_grad_(false);
       for (layer, a, b) in pending {
@@ -107,5 +112,7 @@ impl Adapter {
 pub fn add_lora(
   model: PyObject, rank: int, alpha: float = float(rank), targets: [str] = ["q_proj", "v_proj"],
 ) -> Result<PyObject, str> {
-  Adapter::new(rank, alpha, targets)?.attach(model)
+  let spec = Adapter::new(rank, alpha, targets)?;
+  spec.validate(model)?;
+  spec.attach(model)
 }

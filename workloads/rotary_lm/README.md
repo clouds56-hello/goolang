@@ -255,6 +255,43 @@ query, key and value adapters using an independent matrix
 parameterization, compares gradients and loads the merged weights
 into a fresh Python model for generation.
 
+## Save adapters separately
+
+Keep a copy of the original base. After training, save the factors
+with `lora_state_dict`. To load them, construct the same dense
+decoder, with the same weights and dtype. For example, keep the
+bundle used to [transfer a Llama model](#transfer-a-local-llama-model).
+
+```python
+torch.save(rotary_lm.lora_state_dict(net), "adapter.pt")
+state = torch.load("adapter.pt", map_location="cpu", weights_only=True)
+base = rotary_lm.from_llama(source.config.to_dict(), source.state_dict())
+restored = rotary_lm.load_lora(base, state)
+plain = rotary_lm.merge_lora(restored)
+```
+
+Here `source` still has the original weights. If the training run
+converted the base to FP32 first, make that conversion again before
+calling `load_lora`. A different context limit, device, compact
+attention setting or choice of block recomputation is fine.
+See the [standalone example](../../rfcs/0244-rotary-adapter-state.md#guide)
+for a decoder created directly in Goo.
+
+`load_lora` checks the base by content, checks each factor and then
+attaches copies to the given decoder in place. It returns the same
+module. Create the optimizer afterwards. The file contains the
+projection names, rank, scale numerator, base digest and detached
+CPU factors. Save optimizer state and data progress separately if
+you need to continue the exact run.
+
+The [file check](../../tests/rotary_adapter_state.py) on the
+four-block model above wrote 19,699 bytes for the adapter,
+including 14,336 bytes of factors. The full state and configuration
+occupied 4,819,009 bytes. Archive overhead can vary with PyTorch.
+The digest requires a scan of the frozen weights. It detects a
+wrong base but cannot establish who created the file. Load only
+trusted files.
+
 ## Share vocabulary weights
 
 Pass `tie_embeddings=True` to use the same matrix for token

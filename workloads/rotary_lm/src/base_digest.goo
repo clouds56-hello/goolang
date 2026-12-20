@@ -1,0 +1,70 @@
+// Identify a frozen decoder by its values, independent of Python
+// serialization, device, execution options and adapter configuration.
+use python::{PyObject, torch, hashlib, json, sys, operator};
+use python::builtins as py;
+use llama_weights::Dimensions;
+
+fn call(method: PyObject) -> Result<PyObject, PyObject> = operator::call;
+
+fn update(hash: PyObject, weight: PyObject) -> bool {
+  // No array package is required. Give hashlib a byte buffer when
+  // available and cap the temporary Python list on the fallback path.
+  let values = weight.resolve_neg().contiguous().view(-1);
+  for part in values.split(1048576) {
+    let host = part.cpu();
+    if !bool(host.isfinite().all().item()) { return false; }
+    let raw = host.view(torch::uint8);
+    if let Result::Ok(buffer) = call(raw.numpy) {
+      hash.update(buffer);
+    } else {
+      for chunk in raw.split(65536) {
+        hash.update(py::bytes(chunk.tolist()));
+      }
+    }
+  }
+  true
+}
+
+fn base_digest(
+  model: PyObject, state: PyObject, extras: int,
+) -> Result<str, str> {
+  let dims = Dimensions::local(model)?;
+  let c = model.config;
+  let first = model.tokens.weight;
+  let dtype = first.dtype;
+  let device = str(first.device.type);
+  if (dtype is not torch::float32 && dtype is not torch::float64 &&
+    dtype is not torch::float16 && dtype is not torch::bfloat16) ||
+    (device != "cpu" && device != "cuda") {
+    return Result::Err("expected floating point base weights on CPU or CUDA");
+  }
+  let options = py::dict(
+    vocab_size: dims.vocab, width: dims.width, heads: dims.heads.queries, kv_heads: dims.heads.kv,
+    layers: dims.layers, ff_width: dims.inner, tie_embeddings: dims.tied,
+    rms_norm_eps: float(c.get("rms_norm_eps", 0.00001)), rope_theta: float(c.get("rope_theta", 10000.0)),
+    padding_idx: int(c.get("padding_idx", -1)), dtype: str(dtype), byteorder: sys::byteorder,
+  );
+  let hash = hashlib::sha256();
+  hash.update(json::dumps(options, sort_keys: true, separators: (",", ":")).encode("ascii"));
+  let entries = dims.entries();
+  if int(py::len(state)) != int(entries.len()) + extras { return Result::Err("unexpected decoder state"); }
+  let seen = py::set();
+  let names = py::list();
+  for item in entries {
+    let key = item.local;
+    let weight = state.get(key);
+    if !item.matches(weight) || weight.dtype is not dtype || str(weight.device) != str(first.device) {
+      return Result::Err(f"invalid base weight {key}");
+    }
+    if dims.tied && key == "head.weight" { continue; }
+    let address = weight.untyped_storage().data_ptr();
+    if address in seen { return Result::Err(f"unexpected base storage alias at {key}"); }
+    seen.add(address);
+    names.append(key);
+  }
+  for name in py::sorted(names) {
+    hash.update(name.encode("ascii"));
+    if !update(hash, state[name]) { return Result::Err(f"nonfinite base weight {name}"); }
+  }
+  Result::Ok(str(hash.hexdigest()))
+}
