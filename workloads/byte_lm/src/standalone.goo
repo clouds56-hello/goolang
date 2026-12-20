@@ -32,10 +32,10 @@ fn copy_weights(model: PyObject, dims: Dimensions, variant: str) -> PyObject {
   for key in parameter_names(source) {
     if key != "head.weight" || !dims.tie_embeddings {
       let weight = source[key].detach().to("cpu", copy: true, memory_format: torch::contiguous_format);
-      operator::setitem(weights, key, weight);
+      weights[key] = weight;
     }
   }
-  if dims.tie_embeddings { operator::setitem(weights, "head.weight", weights["tokens.weight"]); }
+  if dims.tie_embeddings { weights["head.weight"] = weights["tokens.weight"]; }
   weights
 }
 
@@ -54,7 +54,7 @@ pub fn save_model(model: PyObject, path: str, vocab: bytes = b"") -> Result<(), 
     format: FORMAT, version: VERSION, dimensions: dimensions(dims),
     variant: variant, weights: copy_weights(model, dims, variant),
   );
-  if rules.len() != 0 { operator::setitem(saved, "bpe_vocab", rules); }
+  if rules.len() != 0 { saved["bpe_vocab"] = rules; }
   save_file(saved, path);
   Result::Ok(())
 }
@@ -97,7 +97,7 @@ pub fn load_model(path: str, device: str = "cpu") -> PyObject {
   let weights = saved["weights"];
   check_storage(weights, dims.tie_embeddings);
   let model = restore(weights, dims, text(saved, "variant"), device);
-  if rules.len() != 0 { py::setattr(model, "goo_bpe_vocab", rules); }
+  if rules.len() != 0 { model.goo_bpe_vocab = rules; }
   model
 }
 

@@ -1078,12 +1078,7 @@ impl<'s> Parser<'s> {
     self.expect(";")?;
     Ok(match expr.value {
       ExprKind::Var(name) => StmtKind::Assign(name, op, rhs),
-      ExprKind::Index(base, index) => {
-        let ExprKind::Var(name) = base.value else {
-          return Err(base.span.error("indexed assignment requires a variable"));
-        };
-        StmtKind::AssignIndex(name, index, op, rhs)
-      }
+      ExprKind::Index(..) | ExprKind::Field(..) => StmtKind::AssignAccess(Box::new(expr), op, rhs),
       ExprKind::Slice(base, bounds) => {
         let ExprKind::Var(name) = base.value else {
           return Err(base.span.error("slice assignment requires a variable"));

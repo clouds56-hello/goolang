@@ -1,5 +1,5 @@
-//! Reassignment replaces one local. Snapshot the original value before
-//! evaluating the index or right operand, either of which can rebind it.
+//! Goo updates rebind a local. Python writes affect the referenced object.
+//! Save the receiver before evaluating the key and the right operand.
 
 use super::*;
 
@@ -10,6 +10,79 @@ pub(super) enum Target<'a> {
 }
 
 impl Builder<'_, '_> {
+  pub(super) fn assign_access(
+    &mut self,
+    access: &Expr,
+    op: Option<Binary>,
+    rhs: &Expr,
+    span: Span,
+  ) -> Result<bool> {
+    let base = match &access.value {
+      ExprKind::Index(base, _) | ExprKind::Field(base, _) => base,
+      _ => unreachable!("the parser checks assignment targets"),
+    };
+    // Preserve contextual typing and mutability diagnostics for a Goo
+    // collection. A local shadows an imported Python name.
+    if let ExprKind::Index(_, index) = &access.value
+      && let ExprKind::Var(name) = &base.value
+    {
+      let python = match self.vars.get(name.local_key().as_ref()) {
+        Some(var) => var.value.ty == Ty::PyObject,
+        None => {
+          self.env.scopes.python_name(name).is_some() || self.spreads.contains_key(&name.value)
+        }
+      };
+      if !python {
+        return self.assign(name, Target::Index(index, op), rhs, span);
+      }
+    }
+
+    let receiver = self.expr(base, None)?;
+    if receiver.ty == Ty::Never {
+      return Ok(true);
+    }
+    if receiver.ty != Ty::PyObject {
+      let message = match access.value {
+        ExprKind::Index(..) => "indexed assignment requires a variable or a Python object",
+        _ => "field assignment requires a Python object",
+      };
+      return Err(base.span.error(format!("{message}, found {}", receiver.ty)));
+    }
+    if op.is_some() {
+      return Err(
+        access
+          .span
+          .error("Python object assignment only supports `=`"),
+      );
+    }
+    let write = match &access.value {
+      ExprKind::Field(_, name) => {
+        if name.value.starts_with(|c: char| c.is_ascii_digit()) {
+          return Err(name.span.error("a Python attribute needs a name"));
+        }
+        let value = self.python_argument(rhs)?;
+        if value.ty == Ty::Never {
+          return Ok(true);
+        }
+        PythonOp::SetAttribute(receiver.reg, name.value.clone(), value)
+      }
+      ExprKind::Index(_, index) => {
+        let key = self.python_argument(index)?;
+        if key.ty == Ty::Never {
+          return Ok(true);
+        }
+        let value = self.python_argument(rhs)?;
+        if value.ty == Ty::Never {
+          return Ok(true);
+        }
+        PythonOp::SetItem(receiver.reg, key, value)
+      }
+      _ => unreachable!(),
+    };
+    self.value(Ty::Unit, Op::Python(Box::new(write)));
+    Ok(false)
+  }
+
   pub(super) fn assign(
     &mut self,
     name: &Ident,

@@ -1,0 +1,97 @@
+use python::{PyObject, builtins as py, goo_store};
+
+type Handle = PyObject;
+
+pub fn attribute(target: Handle, value: Handle) {
+  target.type = value;
+}
+
+pub fn write(target: Handle, key: Handle, value: Handle) {
+  target[key] = value;
+}
+
+pub fn nested(model: Handle, rate: float) {
+  model.param_groups[0]["lr"] = rate;
+  model.layers[1].weight = model.layers[0].weight;
+  model.layers[0].training = false;
+}
+
+pub fn ordered(get: Handle, key: Handle, value: Handle) {
+  get()[key()] = value();
+}
+
+pub fn property(get: Handle, value: Handle) {
+  get().type = value();
+}
+
+pub fn swap(old: Handle, other: Handle, value: Handle) -> Handle {
+  let mut target = old;
+  let mut key = "original";
+  target[{ target = other; key }] = { key = "later"; value };
+  target[key] = None;
+  target
+}
+
+pub fn rebind(old: Handle, other: Handle) -> Handle {
+  let mut local = old;
+  local.name = { local = other; "original" };
+  local
+}
+
+pub fn varied(target: Handle, item: Handle) {
+  target[(1, "pair")] = {"x": [1, 2, 3]};
+  target[b"hello"] = (None, item, 12345678901234567890n);
+  target[true] = bytearray(b"goo");
+  target["cb"] = PyObject::callback((n: int) => n + 1);
+}
+
+pub fn replace(row: Handle) {
+  row[py::slice(1, 3)] = [3, 5, 7];
+}
+
+pub fn write_imported(item: Handle) {
+  goo_store::fields["value"] = item;
+  goo_store.ready = true;
+}
+
+pub fn capture(target: Handle) -> Handle {
+  PyObject::callback((value: Handle) => {
+    target.last = value;
+    target["seen"] = value;
+  })
+}
+
+pub fn in_context(manager: Handle, target: Handle, value: Handle) -> i32 {
+  with manager {
+    target.type = value;
+    return 1;
+  }
+  2
+}
+
+pub fn in_list(rows: [Handle], value: Handle) {
+  rows[0].type = value;
+  rows[1]["field"] = value;
+}
+
+pub fn exit_before_write(target: Handle, later: Handle) -> i32 {
+  target[{ return 7; }] = later();
+}
+
+pub fn stop(target: Handle, flag: bool) -> i32 {
+  loop {
+    target.type = { if flag { break 9; } "ok" };
+    break 1;
+  }
+}
+
+pub fn expand(target: Handle, other: Handle) {
+  let local = other;
+  @assign(target, local);
+}
+
+macro assign($target, $value) {
+  let local = $target;
+  local.type = $value;
+  $target["macro"] = $value;
+}

@@ -1,6 +1,6 @@
 // Count complete optimizer updates, including those before a restart.
 use std::env::var;
-use python::{PyObject, operator, math};
+use python::{PyObject, math};
 use python::builtins as py;
 use main::setting;
 
@@ -83,10 +83,10 @@ impl Schedule {
 
   fn record(self, settings: PyObject, method: str) {
     if self.custom(method) {
-      operator::setitem(settings, "learning_rate", py::dict(
+      settings["learning_rate"] = py::dict(
         peak: self.peak, warmup_steps: self.warmup_steps,
         decay_end: self.decay_end, minimum: self.minimum,
-      ));
+      );
     }
   }
 }

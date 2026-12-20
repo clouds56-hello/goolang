@@ -276,9 +276,17 @@ got 15, 16 and 16 of 16 unseen pairs correct on a small copying task.
 
 ### 27. Simplify updates to Python objects
 
-Allow direct writes to Python attributes and items, including the
-learning rate in an optimizer's parameter group. Preserve Goo
-collection snapshots and test exceptions and evaluation order.
+[Attribute and item assignment](python.md#assign-python-attributes-and-items)
+updates the optimizer's learning rate, stored model configuration and
+training flags. [Both Python hosts](../tests/fixtures/python_writes.py)
+check aliases, setter exceptions, evaluation order and captures.
+
+### 28. Iterate over Python data
+
+Read batches directly from a Python generator or data loader. Stop
+without consuming another batch and preserve any exception raised
+inside the producer. Check every optimizer update on a short final
+batch as well as the complete batches.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

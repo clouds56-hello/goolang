@@ -80,8 +80,8 @@ impl Builder<'_, '_> {
       StmtKind::Assign(name, op, rhs) => {
         return self.assign(name, Target::Local(*op), rhs, stmt.span);
       }
-      StmtKind::AssignIndex(name, index, op, rhs) => {
-        return self.assign(name, Target::Index(index, *op), rhs, stmt.span);
+      StmtKind::AssignAccess(access, op, rhs) => {
+        return self.assign_access(access, *op, rhs, stmt.span);
       }
       StmtKind::AssignSlice(name, bounds, rhs) => {
         return self.assign(name, Target::Slice(bounds), rhs, stmt.span);

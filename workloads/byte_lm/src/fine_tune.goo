@@ -78,7 +78,7 @@ impl Training {
   fn update(self, before: Epoch, batch: Examples) -> Result<Epoch, str> {
     let step = before.steps + 1;
     if self.rates.scheduled() {
-      operator::setitem(self.optimizer.param_groups[0], "lr", self.rates.at(step));
+      self.optimizer.param_groups[0]["lr"] = self.rates.at(step);
     }
     let loss = train_adamw(self.model, self.optimizer,
       batch.inputs.to(self.device), batch.labels.to(self.device), self.bf16);

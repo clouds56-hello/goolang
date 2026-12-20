@@ -47,6 +47,7 @@ pub(super) enum Byte {
   LoadName,
   PopJumpIfFalse,
   RaiseVarargs,
+  StoreAttr,
   StoreFast,
   StoreName,
   StoreSubscript,
@@ -99,6 +100,7 @@ impl Byte {
       LoadName => [101, 92, 93],
       PopJumpIfFalse => [114, 97, 100],
       RaiseVarargs => [130, 101, 104],
+      StoreAttr => [95, 108, 110],
       StoreFast => [125, 110, 112],
       StoreName => [90, 114, 116],
       StoreSubscript => [60, 39, 38],
@@ -114,7 +116,7 @@ impl Byte {
     match self {
       ToBool | Call => 3,
       CallKw if version == Version::Py314 => 3,
-      LoadGlobal => 4,
+      LoadGlobal | StoreAttr => 4,
       LoadAttr => 9,
       JumpBackward | PopJumpIfFalse | PopJumpIfTrue if version == Version::Py312 => 0,
       CompareOp | JumpBackward | PopJumpIfFalse | PopJumpIfTrue | BinarySubscript
@@ -152,6 +154,7 @@ impl Byte {
       Call => (arg + 2, 1),
       CallKw => (arg + 3, 1),
       ListAppend => (arg + 1, arg),
+      StoreAttr => (2, 0),
       StoreSubscript => (3, 0),
       RaiseVarargs => (arg, 0),
     }

@@ -17,9 +17,14 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           | PythonOp::Convert(_, r)
           | PythonOp::Checked { value: r, .. }
           | PythonOp::Repr(r) => visit(r),
-          PythonOp::Index(base, index) => {
+          PythonOp::Index(base, value) | PythonOp::SetAttribute(base, _, value) => {
             visit(base);
-            visit(&mut index.reg);
+            visit(&mut value.reg);
+          }
+          PythonOp::SetItem(base, key, value) => {
+            visit(base);
+            visit(&mut key.reg);
+            visit(&mut value.reg);
           }
           PythonOp::Call { function, args, .. } => {
             visit(function);

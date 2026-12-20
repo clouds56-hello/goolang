@@ -6,9 +6,9 @@ use python::builtins as py;
 pub fn set_activation_checkpointing(model: PyObject, enabled: bool) {
   if enabled {
     let checkpoint = importlib::import_module("torch.utils.checkpoint").checkpoint;
-    py::setattr(model, "goo_checkpoint_layer", checkpoint);
+    model.goo_checkpoint_layer = checkpoint;
   } else {
-    py::setattr(model, "goo_checkpoint_layer", None);
+    model.goo_checkpoint_layer = None;
   }
 }
 

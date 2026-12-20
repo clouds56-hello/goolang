@@ -30,7 +30,7 @@ impl Modes {
 
   fn exit(self) {
     for (i, flag) in self.training.enumerate() {
-      py::setattr(self.modules[i], "training", flag);
+      self.modules[i].training = flag;
     }
   }
 }

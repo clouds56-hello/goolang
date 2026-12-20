@@ -31,14 +31,14 @@ fn transformer(device: str, activation: PyObject, norm: PyObject, dims: Dimensio
   );
   let model = nn::ModuleDict({ "tokens": tokens, "positions": positions });
   if dims.layers == 1 {
-    operator::setitem(model, "layer", layer());
+    model["layer"] = layer();
   } else {
     let layers = nn::ModuleList();
     for i in range(dims.layers) { layers.append(layer()); }
-    operator::setitem(model, "layers", layers);
+    model["layers"] = layers;
   }
-  operator::setitem(model, "norm", norm);
-  operator::setitem(model, "head", nn::Linear(dims.width, dims.vocab_size));
+  model["norm"] = norm;
+  model["head"] = nn::Linear(dims.width, dims.vocab_size);
   place(model, device, dims.tie_embeddings)
 }
 
@@ -48,7 +48,7 @@ fn build_model(device: str, dims: Dimensions) -> PyObject {
 
 fn build_kernel_model(device: str, kernels: PyObject, dims: Dimensions) -> PyObject {
   let norm = nn::RMSNorm(dims.width, eps: 0.00001);
-  py::setattr(norm, "goo_sum_squares", kernels.sum_squares);
+  norm.goo_sum_squares = kernels.sum_squares;
   transformer(device, kernels.squared_relu, norm, dims)
 }
 
@@ -126,7 +126,7 @@ fn next_scores(model: PyObject, inputs: PyObject) -> PyObject {
 
 pub fn set_loss_layout(model: PyObject, layout: str) {
   assert(layout == "sequence" || layout == "flat");
-  py::setattr(model, "goo_loss_layout", layout);
+  model.goo_loss_layout = layout;
 }
 
 fn loss_layout(model: PyObject) -> str {

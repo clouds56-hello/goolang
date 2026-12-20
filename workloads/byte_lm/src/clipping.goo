@@ -1,5 +1,5 @@
 // Clip once after the complete backward pass, never per microbatch.
-use python::{PyObject, operator};
+use python::{PyObject};
 use python::builtins as py;
 use python::torch::nn::utils;
 use rates::value;
@@ -22,8 +22,8 @@ fn environment(replay: bool) -> float {
 #[python(raises)]
 pub fn set_max_grad_norm(model: PyObject, limit: float) -> Result<(), str> {
   if !valid(limit) { return Result::Err("expected a finite nonnegative gradient norm limit"); }
-  py::setattr(model, "goo_max_grad_norm", limit);
-  py::setattr(model, "goo_last_grad_norm", None);
+  model.goo_max_grad_norm = limit;
+  model.goo_last_grad_norm = None;
   Result::Ok(())
 }
 
@@ -37,13 +37,13 @@ fn max_grad_norm(model: PyObject) -> float {
 
 fn start(model: PyObject) -> float {
   let limit = max_grad_norm(model);
-  if limit > 0.0 { py::setattr(model, "goo_last_grad_norm", None); }
+  if limit > 0.0 { model.goo_last_grad_norm = None; }
   limit
 }
 
 fn clip(model: PyObject, parameters: PyObject, limit: float) {
   let norm = utils::clip_grad_norm_(parameters, limit, error_if_nonfinite: true);
-  py::setattr(model, "goo_last_grad_norm", norm.detach());
+  model.goo_last_grad_norm = norm.detach();
 }
 
 // A client optimizer can intentionally leave out some model parameters.
@@ -55,7 +55,7 @@ fn clip_optimizer(model: PyObject, optimizer: PyObject, limit: float) {
     let group = groups[i]["params"];
     for j in range(i32(py::len(group))) {
       let p = group[j];
-      operator::setitem(unique, py::id(p), p);
+      unique[py::id(p)] = p;
     }
   }
   clip(model, py::list(unique.values()), limit);

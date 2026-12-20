@@ -6,7 +6,7 @@ use model::token_loss;
 
 pub fn set_micro_batch_size(model: PyObject, rows: int) {
   assert(rows >= 0 && rows <= MAX_BATCH_SIZE);
-  py::setattr(model, "goo_micro_batch_size", rows);
+  model.goo_micro_batch_size = rows;
 }
 
 fn micro_batch_size(model: PyObject) -> i32 {

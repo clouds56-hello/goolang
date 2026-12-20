@@ -151,8 +151,8 @@ impl Preview<'_, '_, '_> {
       S::Eval(e) | S::Return(Some(e)) | S::Assign(_, _, e) | S::Let { init: e, .. } => {
         self.exit_expr(e, scope, target, visit)
       }
-      S::AssignIndex(_, index, _, value) => Some(
-        self.exit_expr(index, scope, target, visit)?
+      S::AssignAccess(access, _, value) => Some(
+        self.exit_expr(access, scope, target, visit)?
           && self.exit_expr(value, scope, target, visit)?,
       ),
       S::AssignSlice(_, bounds, value) => {

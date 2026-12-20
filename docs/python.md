@@ -65,6 +65,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `use python::PyObject as Tensor;` | Give the opaque object type a local spelling |
 | `m::sqrt(9)` | Read a member of the imported object and call it |
 | `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
+| `obj.field = value;`, `obj[key] = value;` | Write to a Python attribute or item |
 | `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
 | `optimizer.step(closure: callback)` | Pass a Python callable with a keyword label |
 | `PyObject::callback(score)` | Let Python call the typed Goo function `score` |
@@ -104,6 +105,53 @@ a target. `goo check` checks the Goo code without executing Python.
 `goo check -t wasm` rejects Python imports, including unused bindings.
 Keep reusable preprocessing in a separate portable package and depend on
 it from the program that imports Python.
+
+## Assign Python attributes and items
+
+Use the same selectors as for reading a Python object. Here both
+bindings refer to the same optimizer. A write through either binding
+is visible through the other.
+
+```rust
+use python::builtins as py;
+use python::types::SimpleNamespace;
+
+fn main() {
+  let group = py::dict(lr: 0.003);
+  let optimizer = SimpleNamespace(param_groups: py::list([group]));
+  let alias = optimizer;
+  optimizer.active = true;
+  optimizer.param_groups[0]["lr"] = 0.001;
+  alias.type = "adamw";
+  println(bool(alias.active), str(optimizer.type), float(group["lr"]));
+}
+```
+
+This prints `true adamw 0.001`. The [trainer](../workloads/byte_lm/src/fine_tune.goo)
+uses the same syntax to update an AdamW optimizer's learning rate.
+The [model](../workloads/byte_lm/src/model.goo) assigns registered
+layers to a PyTorch `ModuleDict`.
+
+- Writes work through a `PyObject` parameter, capture or expression.
+  `let` keeps a reference fixed. Use `let mut` when you also need
+  to rebind that local. [Goo collection updates](language.md#indexed-updates)
+  still replace a mutable local with an updated value.
+- Goo evaluates the receiver, key and right side in that order, once
+  each. Python evaluates the right side first. When porting a write
+  whose right side affects the receiver or key, compute the value in
+  a separate `let` first to preserve Python's order.
+- A plain write calls the setter without reading the final attribute
+  or item. Intermediate lookups use Python normally. Keys and values
+  follow the rules for Python call arguments. An early return skips
+  the write. Exceptions retain their original type and identity.
+- Use plain `=`. To set a dynamic name call `py::setattr(obj, name, value)`.
+  A Python slice can serve as a key, for example
+  `row[py::slice(1, 3)] = [3, 5, 7];`. Use `use python::builtins as py;`
+  for these built-ins. Direct compound and Goo slice writes require
+  a supported Goo value.
+
+See [RFC 0204](../rfcs/0204-python-object-assignment.md) and the
+[shared Python client](../tests/fixtures/python_writes.py).
 
 ## Declare a typed Python function
 

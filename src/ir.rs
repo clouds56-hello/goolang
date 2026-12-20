@@ -85,6 +85,8 @@ pub enum PythonOp {
   Imported(String),
   Attribute(Reg, String),
   Index(Reg, PythonArg),
+  SetAttribute(Reg, String, PythonArg),
+  SetItem(Reg, PythonArg, PythonArg),
   /// Keyword names correspond to the final arguments, in written order.
   Call {
     function: Reg,

@@ -224,6 +224,20 @@ impl Builder {
         self.load(*base);
         self.attr(name);
       }
+      // Goo has already evaluated the operands in source order. The
+      // CPython store instructions take the assigned value first.
+      PythonOp::SetAttribute(base, name, value) => {
+        self.pair(value.reg, *base);
+        let id = self.name(name);
+        self.asm.op(StoreAttr, id);
+        self.literal(Literal::None);
+      }
+      PythonOp::SetItem(base, key, value) => {
+        self.load(value.reg);
+        self.pair(*base, key.reg);
+        self.asm.op(StoreSubscript, 0);
+        self.literal(Literal::None);
+      }
       PythonOp::Index(base, key) => {
         self.pair(*base, key.reg);
         self.asm.op(BinarySubscript, 0);

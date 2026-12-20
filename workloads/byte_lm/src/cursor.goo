@@ -105,7 +105,7 @@ fn save_cursor(cursor: Batches) -> PyObject {
     reader: save_reader(stream.reader), queued: packed(queued), started: stream.started,
     shuffle: shuffle, pending: pending,
   );
-  if stream.series.is_some() { operator::setitem(saved, "shard", stream.shard); }
+  if stream.series.is_some() { saved["shard"] = stream.shard; }
   saved
 }
 

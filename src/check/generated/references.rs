@@ -124,9 +124,8 @@ fn block(body: &Block, found: Use<'_>) {
         found(Reference::Read(name));
         visit(rhs, found);
       }
-      S::AssignIndex(name, index, _, rhs) => {
-        found(Reference::Read(name));
-        visit(index, found);
+      S::AssignAccess(target, _, rhs) => {
+        visit(target, found);
         visit(rhs, found);
       }
       S::AssignSlice(name, bounds, rhs) => {

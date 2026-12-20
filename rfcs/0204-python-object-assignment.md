@@ -1,6 +1,6 @@
 # RFC 0204 · Assign Python attributes and items
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Indexed updates](0080-indexed-updates.md), [Python objects](0141-python-imports.md), [native Python](0143-native-python.md), [Python member names](0149-python-member-names.md)
 
@@ -110,5 +110,16 @@ each need their own semantics.
 
 ## Decision and evidence
 
-Proposed to make state changes in Python libraries as direct as the
-existing attribute and item reads.
+Implemented direct Python writes with the existing assignment order.
+The [source checker](../src/check/assignment.rs) preserves the original
+receiver and key even when later operands rebind their names.
+[Host tests](../tests/fixtures/python_writes.py) passed on CPython
+3.12, 3.13 and 3.14 as bytecode and Linux extensions. They exercise
+write-only descriptors, error identity, context cleanup, retained
+callbacks and reentry. [Compiler tests](../tests/cli/python_writes.rs)
+also cover large attribute tables and rejection of invalid targets.
+
+The [trainer](../workloads/byte_lm/src/main.goo) now updates the learning
+rate through an optimizer parameter group. Training, validation,
+checkpoint and installed-client comparisons passed with CPU PyTorch.
+No Python runtime is added to portable packages.

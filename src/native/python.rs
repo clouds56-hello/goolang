@@ -310,6 +310,19 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
         "py_hold(PyObject_GetAttrString(py_get(r[{base}]), {}))",
         escape(name.as_bytes())
       ),
+      PythonOp::SetAttribute(base, name, value) => format!(
+        "py_set_attr(r[{base}], {}, {}(r[{}]))",
+        escape(name.as_bytes()),
+        self.converter(&value.ty),
+        value.reg
+      ),
+      PythonOp::SetItem(base, key, value) => format!(
+        "py_set_item(r[{base}], (GooArg){{r[{}], {}, NULL}}, (GooArg){{r[{}], {}, NULL}})",
+        key.reg,
+        self.converter(&key.ty),
+        value.reg,
+        self.converter(&value.ty)
+      ),
       PythonOp::Index(base, key) => format!(
         "py_item(r[{base}], {}(r[{}]))",
         self.converter(&key.ty),

@@ -173,6 +173,25 @@ typedef struct {
   const char *keyword;
 } GooArg;
 
+static W py_set_attr(W ref, const char *name, PyObject *value) {
+  int status = PyObject_SetAttrString(py_get(ref), name, value);
+  drop(value);
+  if (status < 0) py_error();
+  return 0;
+}
+
+static W py_set_item(W ref, GooArg index, GooArg assigned) {
+  // Sequence conversions explicitly. A failing value conversion can
+  // unwind after the key has acquired a temporary Python reference.
+  PyObject *key = index.convert(index.value);
+  PyObject *value = assigned.convert(assigned.value);
+  int status = PyObject_SetItem(py_get(ref), key, value);
+  drop(value);
+  drop(key);
+  if (status < 0) py_error();
+  return 0;
+}
+
 static W py_call(W ref, W positional, W count, const GooArg *args) {
   PyObject *values = checked(PyTuple_New(positional));
   PyObject *keywords = count > positional ? checked(PyDict_New()) : NULL;

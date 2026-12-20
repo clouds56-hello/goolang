@@ -91,13 +91,13 @@ impl Dimensions {
 
   // Older checkpoints omit fields whose values are implied by the defaults.
   fn record(self, settings: PyObject) {
-    if self.tie_embeddings { operator::setitem(settings, "tie_embeddings", true); }
-    if self.context != CONTEXT { operator::setitem(settings, "context", self.context); }
-    if self.vocab_size != VOCAB { operator::setitem(settings, "vocab_size", self.vocab_size); }
-    if self.width != WIDTH { operator::setitem(settings, "width", self.width); }
-    if self.heads != HEADS { operator::setitem(settings, "heads", self.heads); }
-    if self.layers != LAYERS { operator::setitem(settings, "layers", self.layers); }
-    if self.ff_width != self.width * 2 { operator::setitem(settings, "ff_width", self.ff_width); }
+    if self.tie_embeddings { settings["tie_embeddings"] = true; }
+    if self.context != CONTEXT { settings["context"] = self.context; }
+    if self.vocab_size != VOCAB { settings["vocab_size"] = self.vocab_size; }
+    if self.width != WIDTH { settings["width"] = self.width; }
+    if self.heads != HEADS { settings["heads"] = self.heads; }
+    if self.layers != LAYERS { settings["layers"] = self.layers; }
+    if self.ff_width != self.width * 2 { settings["ff_width"] = self.ff_width; }
   }
 }
 
@@ -112,9 +112,9 @@ pub fn model_config(model: PyObject) -> PyObject {
     heads: first.self_attn.num_heads, layers: layers, ff_width: first.linear1.out_features,
   );
   if bool(operator::is_(model["tokens"].weight, model["head"].weight)) {
-    operator::setitem(config, "tie_embeddings", true);
+    config["tie_embeddings"] = true;
   }
   let context = context_length(model);
-  if context != CONTEXT { operator::setitem(config, "context", context); }
+  if context != CONTEXT { config["context"] = context; }
   config
 }

@@ -4,7 +4,6 @@ use standalone::export_model;
 use fine_tune::tune;
 use record_score::score_records;
 use python::importlib;
-use python::operator;
 use python::builtins as py;
 use python::time;
 use python::torch;
@@ -181,7 +180,7 @@ fn train(
     if method == "clipped_sgd" {
       train_clipped_fused(model, optimizer, inputs, targets, rate, bf16)
     } else {
-      if scheduled { operator::setitem(optimizer.param_groups[0], "lr", rate); }
+      if scheduled { optimizer.param_groups[0]["lr"] = rate; }
       train_adamw(model, optimizer, inputs, targets, bf16)
     }
   };

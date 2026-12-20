@@ -153,9 +153,8 @@ impl Expansion<'_, '_> {
           self.ident(name);
           self.expr(rhs, depth)?;
         }
-        S::AssignIndex(name, key, _, rhs) => {
-          self.ident(name);
-          self.expr(key, depth)?;
+        S::AssignAccess(target, _, rhs) => {
+          self.expr(target, depth)?;
           self.expr(rhs, depth)?;
         }
         S::AssignSlice(name, bounds, rhs) => {

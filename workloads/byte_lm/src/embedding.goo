@@ -1,5 +1,4 @@
 use python::{PyObject, operator};
-use python::builtins as py;
 use tensors::torch::float32;
 use cursor::require;
 
@@ -16,10 +15,10 @@ fn tied(options: PyObject) -> bool {
 fn place(model: PyObject, device: str, share: bool) -> PyObject {
   if share {
     let head = model["head"].to(device);
-    py::setattr(model["tokens"], "weight", head.weight);
+    model["tokens"].weight = head.weight;
   }
   model.to(device);
-  if share { py::setattr(model["tokens"], "weight", model["head"].weight); }
+  if share { model["tokens"].weight = model["head"].weight; }
   model
 }
 

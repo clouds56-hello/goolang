@@ -1060,7 +1060,12 @@ fn main() {
 - A dictionary write with `=` replaces an existing value or appends a new key. A compound update such as `counts[key] += 1;` requires an existing key. Use `counts[key] = counts.get(key, 0) + 1;` to count a first occurrence. See the [vote tally](../examples/tally.goo).
 - The original collection and index run once, before the right side. A compound update reads the current element before evaluating the operand. A plain assignment checks the write after evaluating the replacement. An early exit skips the pending write.
 
-The target must be a mutable local with one index or slice. To change an element of a nested list, bind the inner list with `let mut`, update it and assign it back to the outer list. Each write copies the outer collection. When replacing many elements independently, a [comprehension](#comprehensions) can build the result in a single pass. [RFC 0080](../rfcs/0080-indexed-updates.md) gives the detailed rules.
+For Goo collections the target must be a mutable local with one index or slice. To change an element of a nested list, bind the inner list with `let mut`, update it and assign it back to the outer list. Each write copies the outer collection. When replacing many elements independently, a [comprehension](#comprehensions) can build the result in a single pass. [RFC 0080](../rfcs/0080-indexed-updates.md) gives the detailed rules.
+
+A [Python object](python.md#assign-python-attributes-and-items) is
+a handle to a live object. `obj[key] = value;` and `obj.name = value;`
+invoke its Python setters. These writes are visible through aliases
+and do not rebind `obj`.
 
 ### Slice assignment
 
