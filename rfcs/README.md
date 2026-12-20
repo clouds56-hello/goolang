@@ -241,3 +241,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0220](0220-rotary-decoder.md) | A rotary decoder written in Goo | Implemented |
 | [0221](0221-deterministic-training.md) | Opt into deterministic training | Implemented |
 | [0222](0222-rotary-training-command.md) | Train a rotary decoder from a Goo command | Proposed |
+| [0223](0223-rotary-generation.md) | Batched rotary generation with cached attention | Proposed |
