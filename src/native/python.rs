@@ -436,12 +436,12 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
   }
 
   fn result_value(&mut self, value: &str, ty: &Ty, message: &str) -> String {
+    if let Some(path) = ty.python_class() {
+      return instance(value, path, message);
+    }
     let sequence;
     let (class, convert) = match ty {
       Ty::PyObject => return format!("py_hold(Py_NewRef({value}))"),
-      Ty::PythonClass(path) | Ty::PythonView { class: path, .. } => {
-        return instance(value, path, message);
-      }
       Ty::Union(members) => {
         let function = self.result_union(ty, members);
         return format!("{function}({value}, {})", escape(message.as_bytes()));

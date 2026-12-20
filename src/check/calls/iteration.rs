@@ -27,7 +27,11 @@ impl Builder<'_, '_> {
     if let Input::Value(source) = &input
       && source.ty.is_python()
     {
-      return self.for_python(source.reg, body);
+      let item = self
+        .env
+        .python
+        .loop_item(self.env.scopes, &source.ty, iteration.protocol_span());
+      return self.for_python(source.reg, item, body);
     }
     let rows = self.prepare_rows(input, expr.span)?;
     self.for_rows(rows, body)
@@ -36,6 +40,7 @@ impl Builder<'_, '_> {
   fn for_python<T>(
     &mut self,
     source: Reg,
+    ty: Ty,
     body: impl FnOnce(&mut Self, traversal::Row) -> Result<T>,
   ) -> Result<T> {
     let cursor = self.python_value(PythonOp::Iter(source));
@@ -45,6 +50,15 @@ impl Builder<'_, '_> {
       let item = b.python_value(PythonOp::Next(cursor.reg, end));
       let done = b.op(Op::Python(Box::new(PythonOp::IsEnd(item.reg, end))));
       b.emit(Inst::If(done, vec![Inst::Break], vec![]));
+      let item = if ty == Ty::PyObject {
+        item
+      } else {
+        b.check_python_result(
+          item.reg,
+          &ty,
+          format!("expected Python iterator item of type {ty}"),
+        )
+      };
       body(b, traversal::Row::Item(item))
     })
   }

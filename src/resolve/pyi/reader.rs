@@ -15,6 +15,7 @@ use std::{fs, path::PathBuf};
 pub(super) struct Function {
   pub args: Box<ast::Arguments>,
   pub returns: Option<Box<Expr>>,
+  pub generator: bool,
 }
 
 #[derive(Debug)]
@@ -79,9 +80,10 @@ pub(super) fn quoted(source: &str) -> Option<Expr> {
 
 fn function(def: ast::StmtFunctionDef, yields: &[TextSize], stub: bool) -> Option<Function> {
   // A generator returns an iterator even when a yield is nested in a
-  // loop. Conservatively skip a nested generator in a local function too.
+  // loop. Only a resolved iterator annotation can type that result.
   let first = yields.partition_point(|at| *at < def.start());
-  if yields.get(first).is_some_and(|at| *at < def.end())
+  let generator = yields.get(first).is_some_and(|at| *at < def.end());
+  if generator && (stub || def.returns.is_none())
     || !def.decorator_list.is_empty()
     || !def.type_params.is_empty()
   {
@@ -102,6 +104,7 @@ fn function(def: ast::StmtFunctionDef, yields: &[TextSize], stub: bool) -> Optio
   Some(Function {
     args,
     returns: def.returns,
+    generator,
   })
 }
 
@@ -219,7 +222,8 @@ fn method(
   let member = match function(def, yields, stub) {
     Some(f) if !property => Member::Method(vec![f]),
     Some(f)
-      if f.args.posonlyargs.len() + f.args.args.len() == 1
+      if !f.generator
+        && f.args.posonlyargs.len() + f.args.args.len() == 1
         && f.args.kwonlyargs.is_empty()
         && f.args.vararg.is_none()
         && f.args.kwarg.is_none() =>

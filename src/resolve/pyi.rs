@@ -90,6 +90,7 @@ struct Class {
 struct Members {
   invoke: Option<Declaration>,
   getitem: Option<Declaration>,
+  iter: Option<Declaration>,
   named: BTreeMap<String, crate::Spanned<Member>>,
 }
 
@@ -228,6 +229,23 @@ impl Interfaces {
     self.protocol(scopes, ty, span, "__getitem__", |m| m.getitem.as_ref())
   }
 
+  // The iterator and subscript protocols are independent. In particular,
+  // Python mappings normally yield keys while indexing returns values.
+  pub fn loop_item(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Ty {
+    if let Ty::PythonIterator(item) = ty {
+      return item.as_ref().clone();
+    }
+    let Some(signature) = self.protocol(scopes, ty, span, "__iter__", |m| m.iter.as_ref()) else {
+      return Ty::PyObject;
+    };
+    if let Ok(selected) = signature.select(0, &[], span, &[], |_, _| false)
+      && let Ty::PythonIterator(item) = selected.result
+    {
+      return item.as_ref().clone();
+    }
+    Ty::PyObject
+  }
+
   fn protocol(
     &self,
     scopes: &Scopes,
@@ -276,7 +294,8 @@ impl File {
       | StubTarget::Attribute(owner)
       | StubTarget::Method(owner)
       | StubTarget::Call(owner)
-      | StubTarget::GetItem(owner) => owner,
+      | StubTarget::GetItem(owner)
+      | StubTarget::Iter(owner) => owner,
     };
     let ty = env.ty(
       &owner
@@ -340,7 +359,7 @@ impl Members {
           Member::Method(Arc::new(Callable::declared(env, stub)?))
         } else {
           let ty = env.ty(&stub.result, &[])?;
-          if !checked_value(&ty) || !ty.live_python_read() {
+          if !ty.valid_python_item() {
             return Err(
               stub
                 .result
@@ -379,6 +398,25 @@ impl Members {
         }
         self
           .getitem
+          .replace(span.at(Arc::new(signature)))
+          .map(|prior| prior.span)
+      }
+      StubTarget::Iter(_) => {
+        if !stub.params.is_empty() {
+          return Err(span.error("a Python `iter` signature takes only `self`"));
+        }
+        let signature = Callable::declared(env, stub)?;
+        if !matches!(signature.result, Ty::PythonIterator(_)) {
+          return Err(
+            stub
+              .result
+              .span
+              .error("a Python `iter` signature must return `Iterator<T>`")
+              .help("Import `python::collections::abc::Iterator` and specify the item type."),
+          );
+        }
+        self
+          .iter
           .replace(span.at(Arc::new(signature)))
           .map(|prior| prior.span)
       }

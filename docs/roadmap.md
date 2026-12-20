@@ -8,12 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-A [checked item read](python.md#read-python-items-by-key) can
-identify the layer at a particular index. A Python iterable can
-yield a different type. Consider how `for block in model.layers`
-could use an iterator's own element type. Keep iteration lazy, check
-each item only when requested and leave the rest of the stream
-untouched after a `break`.
+A [typed Python iterator](python.md#keep-python-iterator-items-typed)
+can now carry a layer or a named parameter through a loop. The
+[existing collator](../workloads/byte_predictor/src/batches.goo)
+returns a mutable dictionary to Python. Investigate how a Goo consumer
+could read its tensor fields without copying the dictionary or
+assuming every PyTorch loader has the same batch format.
+Keep the loader, sampler and worker processes under Python's control.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -835,6 +836,16 @@ describe the layers of one PyTorch `ModuleList`. The [comparison](../tests/fixtu
 reads `model.layers[index].self_attn.out_proj.weight`, replaces a
 registered block and checks the original parameters, hook effects,
 outputs and gradients on bytecode and native hosts.
+
+### 91. Iterate over live layers and parameters
+
+A [loop over an encoder](python.md#keep-python-iterator-items-typed)
+checks each transformer block when Python yields it. The
+[PyTorch comparison](../tests/fixtures/torch_iterators.py) covers
+the whole stack, including each parameter from `named_parameters()`,
+forward hooks, replacements and exact CPU gradients in FP32 and
+FP64. The [standard-library example](../rfcs/0270-python-iterator-items.md#guide)
+shows how an early exit leaves the cursor ready to resume.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

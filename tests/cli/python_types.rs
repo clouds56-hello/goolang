@@ -10,6 +10,8 @@ mod fields;
 mod inheritance;
 #[path = "python_items.rs"]
 mod items;
+#[path = "python_iterators.rs"]
+mod iterators;
 #[path = "python_overloads.rs"]
 mod overloads;
 #[path = "python_predictor.rs"]

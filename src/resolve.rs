@@ -185,7 +185,11 @@ impl TypeResolver<'_> {
         let (template, slots, defaults) = if let Some(i) = generic {
           (&Ty::Param(i), 0, None)
         } else if let Some(path) = self.env.scopes.python_member_path(name, ty.span) {
-          (&Ty::PythonClass(path.into()), 0, None)
+          if !params.is_empty() && Ty::is_iterator_path(&path) {
+            (&Ty::PythonIterator(Box::new(Ty::Param(0))), 1, None)
+          } else {
+            (&Ty::PythonClass(path.into()), 0, None)
+          }
         } else {
           let unknown = || {
             if name == "_" {

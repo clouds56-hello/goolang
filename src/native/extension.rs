@@ -67,9 +67,13 @@ impl Inputs {
     self.converters.insert(ty.clone(), id);
     let name = format!("input_{id}");
     writeln!(out, "static W {name}(PyObject *arg) {{").unwrap();
+    if let Some(path) = ty.python_class() {
+      let check = python::instance("arg", path, &format!("expected {ty}"));
+      writeln!(out, "  return {check};\n}}").unwrap();
+      return name;
+    }
     let check = match ty {
-      Ty::Union(_) => None,
-      ty if ty.is_python() => None,
+      Ty::Union(_) | Ty::PyObject => None,
       Ty::Float => Some("PyFloat_CheckExact(arg) || PyLong_CheckExact(arg)"),
       _ => Some(python::exact_input(ty)),
     };
@@ -86,10 +90,6 @@ impl Inputs {
       Ty::Tuple(fields) => {
         writeln!(out, "  arity(arg, {});", fields.len()).unwrap();
         out.push_str(&snapshot);
-      }
-      Ty::PythonClass(path) | Ty::PythonView { class: path, .. } => {
-        let check = python::instance("arg", path, &format!("expected {ty}"));
-        writeln!(out, "  return {check};").unwrap();
       }
       _ => {
         let result = match ty {

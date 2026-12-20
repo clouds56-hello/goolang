@@ -327,7 +327,8 @@ impl Preview<'_, '_, '_> {
       self.protocol_result(&iteration.iter, source, span, "iter", scope)?
     };
     if rows.is_python() {
-      return Some(Ty::PyObject);
+      let env = self.builder.env;
+      return Some(env.python.loop_item(env.scopes, &rows, span));
     }
     if self.builder.env.is_cursor(&rows) {
       let step = self.protocol_result(&iteration.iter, rows.clone(), span, "next", scope)?;

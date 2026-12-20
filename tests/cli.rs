@@ -122,22 +122,24 @@ fn python_client(target: &str, module: &str, source: &str, script: &str) {
 
 fn run_python_client(root: &Path, target: &str, module: &str, input: &str, script: &str) {
   let suffix = if target == "python" { "pyc" } else { "so" };
-  success(
-    root,
-    &[
-      "build",
-      input,
-      "-t",
-      target,
-      "-o",
-      &format!("{module}.{suffix}"),
-    ],
+  let output = format!("{module}.{suffix}");
+  success(root, &["build", input, "-t", target, "-o", &output]);
+  let checked = format!(
+    r#"{script}
+import pathlib
+import sys
+loaded = pathlib.Path(sys.modules[{module:?}].__file__)
+assert loaded.samefile({output:?}), loaded
+"#
   );
   let result = Command::new(goolang::python::interpreter())
     .current_dir(root)
-    .args(["-I", "-X", "dev", "-c", script])
+    .args(["-I", "-X", "dev", "-c", &checked])
     .output()
     .unwrap();
+  // Some tests reuse a project with different type paths. An older
+  // extension would win over the next build of the bytecode module.
+  fs::remove_file(root.join(output)).unwrap();
   assert!(
     result.status.success(),
     "{}\n{}",

@@ -575,7 +575,8 @@ previous one stopped. A `break` or early return leaves the next
 item available. Use [`with`](#use-a-python-context-manager) to close
 a resource when leaving its scope.
 
-- Each item is a `PyObject`. Python `None` is an ordinary item.
+- A dynamic source yields `PyObject`. A [typed Python iterator](#keep-python-iterator-items-typed)
+  supplies its item type. Python `None` is an ordinary item.
   Iteration keeps identity, including a tensor's gradient history.
   Convert individual values explicitly. For a Python pair use a
   [tuple binding](#unpack-python-iterables).
@@ -586,6 +587,87 @@ a resource when leaving its scope.
   use a loop with an explicit stopping condition. Keep the ordinary
   rules for [Goo iteration methods](language.md#lazy-iteration) when
   returning a Python object from `iter(self)`. See [RFC 0205](../rfcs/0205-python-iteration.md).
+
+### Keep Python iterator items typed
+
+A Python generator can already describe its items. With [PyTorch
+sources](#use-an-installed-library) on the type path, the return
+annotation of `model.named_parameters()` gives each iteration a
+`(str, Parameter)` pair. Goo checks each pair when it arrives.
+The parameter stays attached to the model.
+
+For a particular `ModuleList`, use an [explicit view](#give-a-python-object-a-named-view)
+to describe the iterator that Python returns. This loop runs the
+blocks of a PyTorch encoder without masks or a final normalization
+layer. Calling each block through Python keeps its forward hooks.
+
+```rust
+use python::collections::abc::Iterator;
+use python::torch::nn::{ModuleList, TransformerEncoder, TransformerEncoderLayer};
+use python::torch::Tensor;
+
+#[pyi]
+type Encoder: TransformerEncoder {
+  layers: Blocks;
+}
+
+#[pyi]
+type Blocks: ModuleList {
+  #[protocol(iter)]
+  fn blocks(self) -> Iterator<TransformerEncoderLayer>;
+}
+
+#[pyi]
+impl TransformerEncoderLayer {
+  #[protocol(call)]
+  fn run(self, _: Tensor) -> Tensor;
+}
+
+pub fn encode(model: Encoder, x: Tensor) -> Tensor {
+  let mut state = x;
+  for block in model.layers {
+    state = block(state);
+  }
+  state
+}
+```
+
+Save this as `blocks.goo` and run `goo build blocks.goo -t python -o blocks.pyc`.
+Try it in the same directory with a matching Python interpreter and
+PyTorch installed.
+
+```python
+import torch
+from torch import nn
+import blocks
+
+layer = nn.TransformerEncoderLayer(8, 2, dropout=0.0, batch_first=True)
+model = nn.TransformerEncoder(layer, 3, enable_nested_tensor=False)
+x = torch.randn(2, 4, 8)
+output = blocks.encode(model, x)
+assert torch.equal(output, model(x))
+output.square().sum().backward()
+assert model.layers[0].linear1.weight.grad is not None
+```
+
+- `Iterator<T>` describes one live Python iterator. Import `Iterator`
+  from `python::collections::abc` or `python::typing`. A check such as
+  `cursor$Iterator<int>` tests the class without advancing the stream.
+  A `for` loop checks each item before the pattern and guards.
+  Breaking leaves the remaining items available to the next consumer.
+- Use `#[protocol(iter)]` with only `self` and an iterator result.
+  A view takes priority over a file-local `#[pyi] impl`, then an
+  annotated `__iter__`. A mapping can yield keys while its
+  [subscript](#read-python-items-by-key) returns values.
+- Use a scalar, a class, a view, a fixed tuple or a supported union
+  for the item type. Choose `PyObject` for a mutable list, dictionary
+  or byte array to keep it live. Unknown item types, `Iterable[T]`
+  and asynchronous producers do not provide a typed loop. Python
+  consumers that advance the iterator themselves control those reads.
+
+The [standard-library example](../rfcs/0270-python-iterator-items.md#guide)
+shows how to break and resume. The [encoder test](../tests/fixtures/torch_iterators.py)
+checks named parameters, gradients, hooks and live block replacement.
 
 ## Unpack Python iterables
 
@@ -607,8 +689,8 @@ fn main() {
 }
 ```
 
-This prints `red 2`, `blue 5` and `7 10`. Each field is a live
-`PyObject`. In the [training loop](../workloads/learn_records/src/main.goo),
+This prints `red 2`, `blue 5` and `7 10`. Each field from this
+dynamic iterator is a live `PyObject`. In the [training loop](../workloads/learn_records/src/main.goo),
 `for (inputs, labels) in loader` keeps both tensors intact.
 
 - Use a tuple pattern in an ordinary binding, loop, comprehension,
@@ -849,9 +931,9 @@ takes priority for that operation in its file.
   An optional class parameter applies that check to the object
   and accepts `None` directly.
 - Results can be scalars, `None`, `bytearray`, class references,
-  lists, fixed tuples, dictionaries with `str` keys and supported
-  unions. Goo validates
-  a known result at runtime. An outdated annotation can fail there.
+  lists, fixed tuples, dictionaries with `str` keys, [iterators](#keep-python-iterator-items-typed)
+  and supported unions. Goo validates a known result at runtime.
+  An outdated annotation can fail there.
   Use [`PyObject::attempt`](#recover-from-python-exceptions) to
   handle that error.
 - Goo looks up inherited methods in [Python's method resolution
@@ -979,8 +1061,8 @@ usual attribute error. A replacement of the wrong class raises
   member signatures. Import a public view like any other type.
   The `impl Embedding` in this example only applies in this file.
   To share the weight signature too, give the child its own view.
-- Declare methods, `#[protocol(call)]` and [`#[protocol(getitem)]`](#read-python-items-by-key)
-  as in a `#[pyi] impl`.
+- Declare methods, `#[protocol(call)]`, [`#[protocol(getitem)]`](#read-python-items-by-key)
+  and [`#[protocol(iter)]`](#keep-python-iterator-items-typed) as in a `#[pyi] impl`.
   A view's signatures take priority over file-local class signatures,
   then library annotations. `Self` in the view and Python's
   `typing.Self` keep the view. A signature that names `Module`

@@ -126,11 +126,12 @@ impl Parser<'_> {
       let target = match role.value.as_str() {
         "call" => StubTarget::Call(owner.clone()),
         "getitem" => StubTarget::GetItem(owner.clone()),
+        "iter" => StubTarget::Iter(owner.clone()),
         _ => {
           return Err(
             role
               .span
-              .error("a Python signature supports `call` or `getitem`"),
+              .error("a Python signature supports `call`, `getitem` or `iter`"),
           );
         }
       };

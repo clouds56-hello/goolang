@@ -1,6 +1,6 @@
 # RFC 0270 · Keep Python iterator items typed and lazy
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Python iteration](0205-python-iteration.md), [Source discovery](0259-python-type-sources.md), [Named views](0266-named-python-views.md), [Item reads](0269-python-item-reads.md)
 
@@ -128,4 +128,19 @@ method are separate decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review. The
+[loop checker](../src/check/calls/iteration.rs) obtains one iterator
+and tests for exhaustion before checking any item. The resolver
+keeps the iterator protocol independent of indexing. A mapping test
+uses string keys and class-valued subscripts to verify the difference.
+
+[Client tests](../tests/cli/python_iterators.rs) cover aliases, views,
+stubs, inherited generators, captures, guards, callbacks, resumption,
+invalid items, producer errors and forwarding an untouched cursor.
+The [PyTorch comparison](../tests/fixtures/torch_iterators.py) ran the
+[documented loop](../docs/python.md#keep-python-iterator-items-typed)
+over a three-block encoder with and without installed source metadata.
+It checked named parameter identity, hook order, live replacement
+and exact outputs and gradients in FP32 and FP64 on both hosts.
+Review also isolated compiled test modules and checked each import
+path so a previous extension cannot shadow a bytecode build.

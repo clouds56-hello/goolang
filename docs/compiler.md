@@ -113,8 +113,7 @@ A view records its nominal Goo name and the Python class path.
 The name distinguishes overloads and cached `Self` results. Both
 hosts use the class path for runtime instance checks.
 
-The
-[Python reader](../src/resolve/pyi/reader.rs) uses RustPython's
+The [Python reader](../src/resolve/pyi/reader.rs) uses RustPython's
 parser to collect module bindings and annotations. It reads only
 requested modules and limits source size, token counts and nesting.
 A [constructor scan](../src/resolve/pyi/reader/constructed.rs)
@@ -126,6 +125,15 @@ The [lookup code](../src/resolve/pyi/sources.rs) follows re-exports
 with a finite search budget and caches modules and signatures per
 package for the current compilation. A missed lookup leaves the call
 dynamic. The type search uses no interpreter or environment variables.
+
+For a [Python loop](python.md#keep-python-iterator-items-typed),
+the checker and the comprehension preview share the same item
+lookup. A typed iterator records its item type alongside its Python
+class. The [loop builder](../src/check/calls/iteration.rs) emits the
+item check after the private exhaustion test and before pattern
+binding. The [linker](../src/link.rs) includes any Python classes
+needed for the item check at the loop site. Passing an iterator
+through a boundary requires only the iterator class.
 
 The [protocol resolver](../src/resolve/protocols.rs) checks each annotated
 method and records its written name under the declared role. Receiver

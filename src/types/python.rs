@@ -1,12 +1,23 @@
 //! Values with a checked, reversible Python representation.
 
 use super::{Ty, TypeName};
-use std::{collections::HashSet, mem::discriminant};
+use std::{collections::HashSet, mem::discriminant, sync::LazyLock};
+
+static ITERATOR: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Iterator".into());
 
 impl Ty {
+  pub(crate) fn is_iterator_path(path: &str) -> bool {
+    matches!(path, "collections.abc.Iterator" | "typing.Iterator")
+  }
+
+  pub(crate) fn valid_python_item(&self) -> bool {
+    self.live_python_read() && self.checked_python_value()
+  }
+
   pub(crate) fn python_class(&self) -> Option<&TypeName> {
     match self {
       Self::PythonClass(class) | Self::PythonView { class, .. } => Some(class),
+      Self::PythonIterator(_) => Some(&ITERATOR),
       _ => None,
     }
   }
@@ -27,7 +38,7 @@ impl Ty {
   pub(crate) fn widens_python_to(&self, target: &Self) -> bool {
     match target {
       Self::PyObject => self.python_class().is_some(),
-      Self::PythonClass(base) => matches!(self, Self::PythonView { class, .. } if class == base),
+      Self::PythonClass(base) => self.python_class() == Some(base) && self != target,
       _ => false,
     }
   }
@@ -37,17 +48,22 @@ impl Ty {
       Self::List(_) | Self::Tuple(_) => self.parts().all(Self::checked_python_value),
       Self::Dict(key, value) => **key == Self::Str && value.checked_python_value(),
       Self::ByteArray => true,
+      Self::PythonIterator(item) => item.valid_python_item(),
       ty if ty.is_python() => true,
       Self::Union(members) => {
         // Two list types cannot be told apart on an empty list. Only
         // class arms have a separate discriminator for each path.
         let mut kinds = HashSet::new();
         let mut classes = HashSet::new();
-        members.iter().all(|ty| match ty {
-          Self::PythonClass(class) | Self::PythonView { class, .. } => classes.insert(class),
-          Self::PyObject => false,
-          Self::I32 => kinds.insert(discriminant(&Self::Int)),
-          _ => ty.checked_python_value() && kinds.insert(discriminant(ty)),
+        members.iter().all(|ty| {
+          if let Some(class) = ty.python_class() {
+            return ty.checked_python_value() && classes.insert(class);
+          }
+          match ty {
+            Self::PyObject => false,
+            Self::I32 => kinds.insert(discriminant(&Self::Int)),
+            _ => ty.checked_python_value() && kinds.insert(discriminant(ty)),
+          }
         })
       }
       _ => self.scalar().is_some(),

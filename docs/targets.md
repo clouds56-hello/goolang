@@ -167,6 +167,7 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | Goolang | WebAssembly | CPython |
 | --- | --- | --- |
 | `PyObject` | Requires a Python host | Original Python object reference |
+| [Python `Iterator<T>`](python.md#keep-python-iterator-items-typed) | Requires a Python host | Original iterator with each item checked when Goo consumes it in a loop |
 | `i32` | Signed word | `int` |
 | `int` | Pointer to byte count then signed, little-endian two's complement bytes | `int` |
 | `float` | Public `f64`, pointer to 8 bytes within aggregates | `float` |

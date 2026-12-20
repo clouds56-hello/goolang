@@ -1066,8 +1066,9 @@ To turn each item into zero or more outputs on demand, use the
 
 On Python hosts, a [`PyObject` source](python.md#iterate-over-python-objects)
 or the result of a Goo `iter` adapter can supply a Python iterator.
-The loop binds each item as a `PyObject`. Iterating a generator again
-continues from its current position.
+The loop binds a dynamic item as a `PyObject`. A [typed iterator](python.md#keep-python-iterator-items-typed)
+supplies the item type to the loop and to comprehension clauses.
+Iterating a generator again continues from its current position.
 
 ### Tuple rest patterns
 

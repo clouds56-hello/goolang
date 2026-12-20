@@ -371,12 +371,8 @@ impl Builder<'_, '_> {
             match ty {
               Ty::I32 => "an exact Python int for Goo i32".to_owned(),
               Ty::NoneType => "None".to_owned(),
-              Ty::PythonClass(_)
-              | Ty::PythonView { .. }
-              | Ty::List(_)
-              | Ty::Tuple(_)
-              | Ty::Dict(..)
-              | Ty::Union(_) => ty.to_string(),
+              ty if ty.is_python() => ty.to_string(),
+              Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) => ty.to_string(),
               _ => format!("an exact Python {ty}"),
             }
           ),
@@ -517,12 +513,8 @@ impl Builder<'_, '_> {
       Ty::PyObject => return value,
       Ty::I32 => format!("{name} must return an exact Python int for Goo i32"),
       Ty::NoneType => format!("{name} must return None"),
-      Ty::PythonClass(_)
-      | Ty::PythonView { .. }
-      | Ty::List(_)
-      | Ty::Tuple(_)
-      | Ty::Dict(..)
-      | Ty::Union(_) => {
+      ty if ty.is_python() => format!("{name} must return {ty}"),
+      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) => {
         format!("{name} must return {ty}")
       }
       _ => format!("{name} must return an exact Python {ty}"),
@@ -965,12 +957,10 @@ impl Builder<'_, '_> {
         return Ok(Value::never());
       }
       if expand
+        && !value.ty.is_python()
         && !matches!(
           value.ty,
-          Ty::PyObject
-            | Ty::PythonClass(_)
-            | Ty::PythonView { .. }
-            | Ty::Bytes
+          Ty::Bytes
             | Ty::Str
             | Ty::ByteArray
             | Ty::MemoryView
