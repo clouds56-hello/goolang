@@ -22,6 +22,7 @@ struct Body<'code> {
   loops: Vec<(usize, usize)>,
   managers: Vec<Context<'code>>,
   hosted: bool,
+  protected: usize,
   next: usize,
   frame: Frame,
 }
@@ -128,6 +129,15 @@ impl<'code> Body<'code> {
   }
 
   fn instructions(&mut self, mut code: &'code [Inst], python: &mut python::Conversions) {
+    let length = code.len();
+    // An exceptional exit can observe a slot before its next write.
+    // Keep all handles under a local handler or cleanup rooted.
+    let release = if self.hosted && self.managers.is_empty() && self.protected == 0 {
+      temporaries::releases(code)
+    } else {
+      Default::default()
+    };
+    let mut called_python = false;
     while let Some((inst, rest)) = code.split_first() {
       if code.len() >= 16 {
         let n = self.literal_run(code);
@@ -139,6 +149,7 @@ impl<'code> Body<'code> {
       code = rest;
       match inst {
         Inst::Set(dest, Op::Python(op)) => {
+          called_python = true;
           self.line(format_args!("r[{dest}] = {};", python.expression(op)));
         }
         Inst::Set(dest, op) => {
@@ -149,6 +160,12 @@ impl<'code> Body<'code> {
           self.line(format_args!("r[{dest}] = {value};"))
         }
         Inst::If(test, yes, no) => {
+          // After a chain of Python calls the next arm may launch
+          // more work while earlier results are already unreachable.
+          if called_python {
+            self.line("if (gc_poll_foreign()) py_release();");
+            called_python = false;
+          }
           self.line(format_args!("if (r[{test}]) {{"));
           self.block(yes, python);
           if !no.is_empty() {
@@ -168,7 +185,9 @@ impl<'code> Body<'code> {
           self.line("{ GooContext *call = py_enter_cleanup();");
           self.line("  if (setjmp(call->failure) == 0) {");
           self.depth += 1;
+          self.protected += 1;
           self.block(body, python);
+          self.protected -= 1;
           self.line("  py_pop_context();");
           self.line("} else {");
           self.line(format_args!("  r[{error}] = py_caught_error();"));
@@ -183,6 +202,9 @@ impl<'code> Body<'code> {
           self.next += 1;
           self.loops.push((id, self.managers.len()));
           self.line(format_args!("again{id}: {{"));
+          if self.hosted && matches!(self.frame, Frame::Managed) && temporaries::may_call(body) {
+            self.line("  if (gc_poll_foreign()) py_release();");
+          }
           self.block(body, python);
           self.line(format_args!("}} goto again{id};"));
           self.line(format_args!("end{id}: ;"));
@@ -228,6 +250,11 @@ impl<'code> Body<'code> {
         )),
         Inst::Write(r) => self.line(format_args!("write_text(r[{r}]);")),
         Inst::Trap(reason) => self.line(format_args!("trap({});", escape(reason.as_bytes()))),
+      }
+      if let Some(slots) = release.get(&(length - rest.len() - 1)) {
+        for slot in slots {
+          self.line(format_args!("py_clear(&r[{slot}]);"));
+        }
       }
     }
   }

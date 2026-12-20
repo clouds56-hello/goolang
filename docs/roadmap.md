@@ -8,13 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, reduce the memory cost of native calls to Python. Then use
-a code completion experiment to test the full training workflow.
+Next, measure code completion on held-out Goo files. Compare a
+trained model with its starting weights and check whether lower
+loss translates into more correct completions.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Reduce temporary tensor overlap in native loops | Count live projections and compare peak memory and CPU overhead with bytecode |
-| 2 | Measure code completion on a file split | Compare trained and untrained scores, exact answers, time and memory on held-out Goo source files |
+| 1 | Measure code completion on a file split | Compare trained and untrained scores, exact answers, time and memory on held-out Goo source files |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -716,6 +716,16 @@ An existing Python loader can use
 [the same loop](../workloads/causal_epoch/README.md#score-held-out-completions).
 [Checks](../tests/rotary_scoring.py) compare unpadded Python scores,
 mixed precision, pending gradients, module modes and random states.
+
+### 78. Release temporary Python references in native loops
+
+[Native calls](native.md#lifetime-of-python-temporaries) can release a
+temporary after its last use. The collector also checks for work between
+iterations and after chains of Python operations. In a
+[chunked training run](../workloads/loss_profile/README.md#native-python-temporaries)
+the native CUDA peak fell from 203.7 to 171.7 MiB. The
+[projection test](../tests/rotary_loss.py) checks for overlapping
+logits during training, evaluation and scoring.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

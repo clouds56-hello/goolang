@@ -236,6 +236,7 @@ mod exports {
       {
         h.addresses = native::Addresses::default();
         h.foreign.sweep(&h.objects);
+        h.foreign.reset_activity();
       }
       h.depth = 0;
       h.host_buffer.fill(0);

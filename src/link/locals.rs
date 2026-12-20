@@ -5,6 +5,19 @@
 use crate::ir::{Function, Inst, Op, PythonOp, Reg};
 use std::{cmp::Reverse, collections::BinaryHeap};
 
+/// Visit only the source slots. Reuse the same exhaustive traversal as
+/// compaction. No valid input slot can equal the maximum local count.
+pub(crate) fn inputs(op: &Op, mut visit: impl FnMut(Reg)) {
+  if matches!(op, Op::Str(_) | Op::Scalar(_)) {
+    return;
+  }
+  registers(&mut Inst::Set(Reg::MAX, op.clone()), |&mut reg| {
+    if reg != Reg::MAX {
+      visit(reg);
+    }
+  });
+}
+
 pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
   match inst {
     Inst::Set(dest, op) => {

@@ -120,6 +120,40 @@ to the same 171.7 MiB on bytecode and 203.7 MiB on native. Timing
 varied in both directions. Leave selection disabled when there are
 few ignored positions unless your own profile shows a benefit.
 
+## Native Python temporaries
+
+The tables above predate [earlier release of native Python handles](../../docs/native.md#lifetime-of-python-temporaries).
+Run the same two-row profile with `GOO_ANSWER_TOKENS=1024` and
+`GOO_PROJECT_TARGETS_ONLY=0`. At vocabulary 32,768 and 256
+positions per chunk, one FP32 projection occupies 32 MiB.
+Releasing the logits once the loss and accuracy computations have
+finished makes that memory available for backward.
+
+```sh
+export GOO_DEVICE=cuda GOO_PROJECT_TARGETS_ONLY=0 GOO_ANSWER_TOKENS=1024
+python3 -I target/profiles/loss.pyc 32768 1024 256
+target/profiles/loss 32768 1024 256
+```
+
+In a fresh run on the same shared GPU, the loss was 10.581753
+on all three builds. The second row below repeats the short-answer
+test with `GOO_ANSWER_TOKENS=16` and `GOO_PROJECT_TARGETS_ONLY=1`.
+Those three losses were 10.465019.
+
+| Projected states | Earlier native peak MiB | Native peak MiB | Bytecode peak MiB |
+| --- | ---: | ---: | ---: |
+| 2,048 | 203.7 | 171.7 | 171.7 |
+| 32 | 91.8 | 87.8 | 87.8 |
+
+For 2,048 states the five-step medians were 20.42, 16.04 and
+18.08 ms respectively. The timings varied between runs. Use the
+peak allocation figures to compare retention on this workload.
+
+The [regression test](../../tests/rotary_loss.py) uses weak
+references to count projection tensors at the next projection and
+at the start of backward. Each projection can finish before the
+next one even when the computation graph still has work to do.
+
 ## Measure activation checkpointing
 
 Use a small vocabulary to isolate the cost of storing intermediate

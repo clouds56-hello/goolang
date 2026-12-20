@@ -70,6 +70,53 @@ those Python references alive and releases them on the interpreter
 thread. Passing a `PyObject` inside a Goo list copies the list while
 preserving the referenced object.
 
+### Lifetime of Python temporaries
+
+A small Goo handle may refer to a large tensor. Native code can
+release a fresh handle after its final Python operation if there is
+no other way to use the handle. Copies, stores in Goo collections,
+calls into Goo and control flow can prevent that proof. The collector
+also checks for Python allocation pressure at branches after Python
+operations and in loops that can call Python. It traces live roots
+before releasing anything from those checks. A finalizer can call
+back into the same module.
+
+Treat the exact time of finalization as an implementation detail.
+Use `with` for resources that must close on a particular path.
+See the [projection profile](../workloads/loss_profile/README.md#native-python-temporaries)
+for a CUDA example.
+
+To measure short calls without a tensor library, run this from the
+repository root. The [test](../tests/fixtures/python_temporaries.py)
+counts live inputs with weak references, then times seven calls
+without the weak references and reports the median in milliseconds.
+
+```sh
+cargo build --locked --release
+mkdir -p target/handles/bytecode target/handles/native
+source_file=tests/fixtures/python_temporaries.goo
+target/release/goo build "$source_file" -t python -o target/handles/bytecode/pressure.pyc
+target/release/goo build "$source_file" -t extension -o target/handles/native/pressure.so
+python3 -I tests/fixtures/python_temporaries.py target/handles/bytecode
+python3 -I tests/fixtures/python_temporaries.py target/handles/native
+```
+
+The following run used CPython 3.14 on a Ryzen 9 5900X. Each call
+processes 300 objects. Times include creating the retained objects
+or tuples. The earlier native compiler is from commit `9d55f8b`.
+
+| Loop | Earlier native peak | Current peak on either host | Earlier native ms | Native ms | Bytecode ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read an attribute | 32 | 1 | 0.191 | 0.118 | 0.134 |
+| Call methods | 10 | 1 | 0.579 | 0.340 | 0.226 |
+| Keep 200 other Python objects | 31 | 1 | 0.859 | 0.672 | 0.393 |
+| Keep 20,000 Goo tuples | 10 | 1 | 38.887 | 9.163 | 6.317 |
+
+The peak counts only the transient inputs. The method returns its
+receiver, so the test also exercises two handles for one Python object.
+Bytecode was faster on three of these four cases. Measure your own
+mix of calls and retained data.
+
 ## Call a shared library
 
 Build a package without `main` to produce `build/lib<name>.so`.

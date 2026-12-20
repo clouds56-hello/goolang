@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import gc
+from unittest.mock import patch
 import weakref
 
 import torch
@@ -198,7 +199,35 @@ def failures(api, device, selected):
   torch.testing.assert_close(model.state_dict(), saved, rtol=0, atol=0)
 
 
+def projection_lifetime(api, device):
+  # Count weak references at the points where another vocabulary-sized
+  # tensor is about to be allocated. A tiny head exercises the same path.
+  class Probe(Table):
+    def project(self, hidden):
+      assert all(ref() is None for ref in self.returned), "overlapping projections"
+      return super().project(hidden)
+
+  model = Probe().to(device)
+  optimizer = torch.optim.SGD(model.parameters(), lr=0.)
+  rows = [dict(input_ids=torch.ones((2, 33), dtype=torch.long, device=device), offset=0.)]
+  original = torch.Tensor.backward
+  observed = []
+
+  def backward(value, *args, **kwargs):
+    if value.ndim == 0:
+      observed.append(sum(ref() is not None for ref in model.returned))
+    return original(value, *args, **kwargs)
+
+  with patch.object(torch.Tensor, "backward", backward):
+    api.train_epoch(model, optimizer, rows, loss_chunk_size=8)
+  assert observed == [0] * 8, observed
+  api.evaluate(model, rows, loss_chunk_size=8)
+  api.score_completions(model, rows, loss_chunk_size=8)
+  assert len(model.returned) == 24 and all(ref() is None for ref in model.returned)
+
+
 def check_chunks(api, device):
+  projection_lifetime(api, device)
   for selected in (False, True):
     for mode, size in [("all", 1), ("head", 8), ("decoder", 100), ("tied", 7)]:
       compare(api, device, mode, size, selected)

@@ -1,0 +1,39 @@
+use python::PyObject;
+
+fn read_value(make: PyObject, index: i32) -> i32 {
+  let item = make(index);
+  let next = item.next();
+  i32(next.read()) + i32(item.read())
+}
+
+pub fn consume(make: PyObject, count: i32, direct: bool) -> i32 {
+  let mut total = 0;
+  for i in range(count) {
+    if direct {
+      let item = make(i);
+      total += i32(item.tag);
+      continue;
+    }
+    total += read_value(make, i);
+  }
+  total
+}
+
+pub fn retaining(
+  make: PyObject, keep: PyObject, fail: PyObject,
+) -> (i32, [PyObject], PyObject, PyObject) {
+  let saved = [keep(i) for i in range(200)];
+  let value = keep(200);
+  let capture = PyObject::callback(() => value);
+  let total = consume(make, 300, false);
+  let recovered = PyObject::attempt(() => fail()).unwrap_or(value);
+  (total, saved, recovered, capture)
+}
+
+pub fn wide(make: PyObject, count: i32) -> i32 {
+  let saved = [(i, i + 1) for i in range(20000)];
+  let total = consume(make, count, false);
+  total + saved[19999].1
+}
+
+pub fn call(f: PyObject) -> PyObject { f() }

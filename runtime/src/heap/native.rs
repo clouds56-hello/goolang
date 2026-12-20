@@ -61,10 +61,17 @@ pub extern "C" fn gc_unwind(depth: usize) {
 pub(super) struct Foreign {
   live: BTreeMap<u32, usize>,
   released: Vec<usize>,
-  threshold: usize,
+  survivors: usize,
+  activity: usize,
+  retired: usize,
 }
 
 impl Foreign {
+  pub(super) fn reset_activity(&mut self) {
+    self.activity = 0;
+    self.retired = 0;
+  }
+
   pub(super) fn sweep(&mut self, objects: &BTreeMap<u32, Block>) {
     self.live.retain(|handle, value| {
       let keep = objects.contains_key(handle);
@@ -75,7 +82,7 @@ impl Foreign {
     });
     // A four-byte Goo handle can refer to a large tensor or autograd
     // graph. Collect on foreign reference pressure as well as Goo bytes.
-    self.threshold = self.live.len().saturating_mul(2).max(64);
+    self.survivors = self.live.len();
   }
 }
 
@@ -83,12 +90,40 @@ impl Foreign {
 #[unsafe(no_mangle)]
 pub extern "C" fn gc_foreign(value: usize) -> u32 {
   HEAP.with_borrow_mut(|heap| {
-    if heap.foreign.live.len() >= heap.foreign.threshold.max(64) {
+    if heap.foreign.live.len() >= heap.foreign.survivors.saturating_mul(2).max(64) {
       heap.collect();
     }
     let handle = heap.insert(vec![0], false, 0);
+    heap.foreign.activity = heap.foreign.activity.saturating_add(1);
     heap.foreign.live.insert(handle, value);
     handle
+  })
+}
+
+// A sweep inside a call may still see its large temporaries. Check
+// again at a branch or loop boundary after the call. Count all Python
+// activity since the previous poll that collected, even across regular
+// sweeps. Skip the scan if direct releases already covered that work.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_poll_foreign() -> u32 {
+  HEAP.with_borrow_mut(|heap| {
+    if heap.foreign.retired >= heap.foreign.activity {
+      heap.foreign.reset_activity();
+      return 0;
+    }
+    // Amortize tracing over both foreign survivors and the rest of
+    // the heap. Short calls still get a small fixed grace period.
+    let interval = (heap.foreign.survivors / 2)
+      .max(heap.objects.len() / 32)
+      .max(16);
+    if heap.foreign.activity >= interval {
+      heap.foreign.reset_activity();
+      heap.collect();
+      1
+    } else {
+      0
+    }
   })
 }
 
@@ -96,6 +131,31 @@ pub extern "C" fn gc_foreign(value: usize) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn gc_foreign_value(handle: u32) -> usize {
   HEAP.with_borrow(|heap| heap.foreign.live.get(&handle).copied().unwrap_or(0))
+}
+
+// The native emitter only consumes a fresh, unaliased Python temporary
+// after its final use. Return its reference to C for destruction outside
+// the heap borrow. All other handles still go through tracing.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn gc_take_foreign(handle: u32) -> usize {
+  HEAP.with_borrow_mut(|heap| {
+    let std::collections::btree_map::Entry::Occupied(block) = heap.objects.entry(handle) else {
+      return 0;
+    };
+    if block.get().pins != 0 {
+      return 0;
+    }
+    let Some(value) = heap.foreign.live.remove(&handle) else {
+      return 0;
+    };
+    debug_assert_eq!(block.get().words.len(), 1);
+    block.remove();
+    heap.foreign.retired = heap.foreign.retired.saturating_add(1);
+    heap.bytes -= 4;
+    heap.addresses.free.push(handle..handle + 4);
+    value
+  })
 }
 
 #[allow(unsafe_code)]
@@ -145,6 +205,11 @@ impl Addresses {
       if slot.end - slot.start >= size {
         let address = slot.start;
         slot.start += size;
+        // An immediately released handle can push another range before
+        // the next allocation. Do not bury an empty range underneath it.
+        if slot.start == slot.end {
+          self.free.pop();
+        }
         return address;
       }
       self.free.pop();
@@ -317,6 +382,58 @@ mod tests {
       freed,
       [123, 789].into_iter().chain(1000..1128).collect::<Vec<_>>()
     );
+  }
+
+  #[test]
+  fn temporary_handles_reuse_storage_without_another_finalizer() {
+    goo_reset();
+    let pinned = gc_pin(gc_foreign(99));
+    let first = gc_foreign(1);
+    for i in 1..=1000 {
+      let handle = if i == 1 { first } else { gc_foreign(i) };
+      assert_eq!(handle, first);
+      assert_eq!(gc_take_foreign(handle), i);
+      assert_eq!(gc_take_foreign(handle), 0);
+    }
+    assert_eq!(gc_take_foreign(pinned), 0);
+    assert_eq!(gc_foreign_value(pinned), 99);
+    HEAP.with_borrow(|heap| {
+      assert_eq!(heap.bytes, 4);
+      assert_eq!(heap.addresses.free.len(), 2);
+    });
+    assert_eq!(gc_take_released(), 0);
+    goo_reset();
+    assert_eq!(gc_take_released(), 99);
+    assert_eq!(gc_take_released(), 0);
+    assert_eq!(gc_poll_foreign(), 0);
+  }
+
+  #[test]
+  fn foreign_polls_revisit_returned_frames_and_protect_callers() {
+    goo_reset();
+    gc_enter(1);
+    let keep = gc_foreign(100);
+    HEAP.with_borrow_mut(|heap| heap.frames[0][0] = keep);
+    gc_enter(24);
+    for i in 0..24 {
+      let temp = gc_foreign(i + 1);
+      HEAP.with_borrow_mut(|heap| heap.frames[1][i] = temp);
+    }
+    assert_eq!(goo_collect(), 0);
+    gc_leave();
+    assert_eq!(gc_poll_foreign(), 1);
+    assert_eq!(gc_poll_foreign(), 0);
+    assert_eq!(gc_foreign_value(keep), 100);
+    assert_eq!(goo_live(), 1);
+    assert_eq!((0..24).map(|_| gc_take_released()).sum::<usize>(), 300);
+    assert_eq!(gc_take_released(), 0);
+    gc_leave();
+    for i in 1..=1000 {
+      assert_eq!(gc_take_foreign(gc_foreign(i)), i);
+    }
+    assert_eq!(gc_poll_foreign(), 0);
+    goo_reset();
+    assert_eq!(gc_take_released(), 100);
   }
 
   #[test]

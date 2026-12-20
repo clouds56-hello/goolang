@@ -10,6 +10,8 @@ mod names;
 mod rows;
 mod tail;
 
+pub(crate) use locals::inputs;
+
 fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
   for inst in code {
     visit(inst);

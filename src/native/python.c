@@ -7,7 +7,18 @@
 extern W gc_foreign(uintptr_t);
 extern uintptr_t gc_foreign_value(W);
 extern uintptr_t gc_take_released(void);
+extern uintptr_t gc_take_foreign(W);
+extern W gc_poll_foreign(void);
 static _Thread_local PyObject *imports;
+
+// Clear the slot before a finalizer can call back into the module.
+static void py_clear(W *slot) {
+  W handle = *slot;
+  *slot = 0;
+  PyObject *value = (PyObject *)gc_take_foreign(handle);
+  require(value != NULL, "invalid temporary Python handle");
+  Py_DECREF(value);
+}
 
 static void py_release(void) {
   uintptr_t value;
