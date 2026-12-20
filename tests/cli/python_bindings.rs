@@ -391,6 +391,28 @@ fn callbacks_outlive_the_creating_call_and_are_collected() {
 }
 
 #[test]
+fn retained_batch_callback_guide() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let rfc = include_str!("../../rfcs/0196-python-batch-callbacks.md");
+  write(root, "batch.goo", rfc_sample(rfc, "rust"));
+  run_hosts(root, "batch.goo", rfc_sample(rfc, "text"));
+  fails(root, &["check", "batch.goo", "-t", "wasm"], "Python import");
+}
+
+#[test]
+fn checked_batch_callbacks_and_exceptions() {
+  let fields = vec!["i32"; 300].join(", ");
+  let source = include_str!("../fixtures/python_batch_callbacks.goo");
+  let wide = format!("pub fn wide() -> PyObject {{ PyObject::callback((x: ({fields})) => x) }}");
+  check_library(
+    "batch_api",
+    &format!("{source}\n{wide}"),
+    include_str!("../fixtures/python_batch_callbacks.py"),
+  );
+}
+
+#[test]
 fn python_callback_guide_imports_and_lazy_calls() {
   let temp = tempdir().unwrap();
   let root = temp.path();
@@ -452,7 +474,15 @@ fn python_callbacks_require_concrete_supported_functions() {
     ("PyObject::callback()", "expected 1 argument"),
     ("PyObject::callback(3, 4)", "expected 1 argument"),
     (
-      "PyObject::callback((xs: [i32]) => xs.len())",
+      "PyObject::callback((xs: [Option<i32>]) => xs.len())",
+      "unsupported Python callback parameter 1",
+    ),
+    (
+      "PyObject::callback((_: [(str, dict<i32, i32>)]) => 1)",
+      "unsupported Python callback parameter 1",
+    ),
+    (
+      "PyObject::callback((_: [()]) => 1)",
       "unsupported Python callback parameter 1",
     ),
     (
@@ -460,7 +490,15 @@ fn python_callbacks_require_concrete_supported_functions() {
       "unsupported Python callback parameter 2",
     ),
     (
-      "PyObject::callback(() => [7])",
+      "PyObject::callback(() -> Result<int, int> { Result::Err(2n) })",
+      "unsupported Python callback result",
+    ),
+    (
+      "PyObject::callback(() -> Result<[Result<i32, str>], str> { Result::Ok([]) })",
+      "unsupported Python callback result",
+    ),
+    (
+      "PyObject::callback(() => [Option::Some(7)])",
       "unsupported Python callback result",
     ),
     (

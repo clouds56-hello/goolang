@@ -99,6 +99,33 @@ pub(super) fn snapshot(ty: &Ty, mut convert: impl FnMut(&Ty, &str) -> String) ->
   }
 }
 
+// Keep the Python exception boundary identical for an exported function
+// and a callback invoked later through a retained closure.
+pub(super) fn return_value(out: &mut String, converter: &str, call: &str, error: Option<&Ty>) {
+  let Some(error) = error else {
+    writeln!(out, "  return {converter}({call});").unwrap();
+    return;
+  };
+  writeln!(out, "  W *outcome = data({call});\n  if (outcome[0]) {{").unwrap();
+  if *error == Ty::Str {
+    out.push_str("    PyErr_SetObject(PyExc_ValueError, py_text(outcome[1]));\n");
+  } else {
+    out.push_str(
+      "    PyObject *exception = py_get(outcome[1]);
+    if (PyExceptionInstance_Check(exception))
+      PyErr_SetRaisedException(Py_NewRef(exception));
+    else
+      PyErr_SetString(PyExc_TypeError, \"expected an exception instance in Result::Err\");
+",
+    );
+  }
+  writeln!(
+    out,
+    "    py_error();\n  }}\n  return {converter}(outcome[1]);"
+  )
+  .unwrap();
+}
+
 #[derive(Default)]
 pub(super) struct Conversions {
   ids: BTreeMap<Ty, usize>,
@@ -109,18 +136,23 @@ pub(super) struct Conversions {
 
 impl Conversions {
   pub fn callback(&mut self, out: &mut String, id: usize, f: &Function) {
-    let result = self.converter(&f.result);
+    let (output, error) = f.python_result();
+    let result = self.converter(output);
     writeln!(
       out,
       "static PyObject *adapter_body_{id}(PyObject *state, PyObject *args) {{
-  W *slots = callback_inputs(state, args, {});
-  return {result}(f{id}(slots[0], slots + 1));
-}}
+  W *slots = callback_inputs(state, args, {});",
+      f.params.len()
+    )
+    .unwrap();
+    return_value(out, &result, &format!("f{id}(slots[0], slots + 1)"), error);
+    writeln!(
+      out,
+      "}}
 static PyObject *adapter_call_{id}(PyObject *state, PyObject *args) {{
   return guard_call(PyTuple_GET_ITEM(state, 0), state, args, adapter_body_{id});
 }}
-static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARARGS, NULL }};",
-      f.params.len()
+static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARARGS, NULL }};"
     )
     .unwrap();
   }
@@ -197,11 +229,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
       return format!("result_sequence_{id}");
     }
     let body = snapshot(ty, |item, value| {
-      self.result_value(
-        value,
-        item,
-        &format!("expected {item} in Python binding result"),
-      )
+      self.result_value(value, item, &format!("expected {item} in Python sequence"))
     });
     let id = self.result_sequences.len();
     self.result_sequences.insert(ty.clone(), id);

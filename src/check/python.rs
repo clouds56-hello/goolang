@@ -20,11 +20,11 @@ fn argument(ty: &Ty, span: Span) -> Result<()> {
   }
 }
 
-// Typed results can take snapshots of built-in sequences. Only
-// an outer () discards a value. A field expecting None must say so.
-fn binding_result(ty: &Ty) -> bool {
+// A checked binding result or callback argument can contain nested
+// sequences. A field expecting None must say so.
+fn checked_value(ty: &Ty) -> bool {
   match ty {
-    Ty::List(_) | Ty::Tuple(_) => ty.parts().all(binding_result),
+    Ty::List(_) | Ty::Tuple(_) => ty.parts().all(checked_value),
     Ty::PyObject | Ty::ByteArray => true,
     _ => ty.scalar().is_some(),
   }
@@ -42,8 +42,14 @@ impl Builder<'_, '_> {
         value.ty
       )));
     };
-    let supported = |ty: &Ty| ty.scalar().is_some() || matches!(ty, Ty::PyObject | Ty::ByteArray);
-    if **result != Ty::Unit && !supported(result) {
+    let (success, raises) = match result.outcome() {
+      Some(crate::types::Outcome {
+        success,
+        error: Some(Ty::Str | Ty::PyObject),
+      }) => (success, true),
+      _ => (result.as_ref(), false),
+    };
+    if *success != Ty::Unit && !checked_value(success) {
       return Err(
         expr
           .span
@@ -57,7 +63,7 @@ impl Builder<'_, '_> {
     let mut args = Vec::with_capacity(params.len());
     for (i, ty) in params.iter().enumerate() {
       let position = i + 1;
-      if !supported(ty) {
+      if !checked_value(ty) {
         return Err(expr.span.error(format!(
           "unsupported Python callback parameter {position} of type `{ty}`"
         )));
@@ -74,6 +80,7 @@ impl Builder<'_, '_> {
             match ty {
               Ty::I32 => "an exact Python int for Goo i32".to_owned(),
               Ty::NoneType => "None".to_owned(),
+              Ty::List(_) | Ty::Tuple(_) => ty.to_string(),
               _ => format!("an exact Python {ty}"),
             }
           ),
@@ -81,12 +88,6 @@ impl Builder<'_, '_> {
       });
     }
     let output = body.op(Op::Invoke(0, args));
-    let output = if **result == Ty::ByteArray {
-      let extra = body.op(Op::Int(0));
-      body.op(Op::ArrayWithPrefix(output, extra))
-    } else {
-      output
-    };
     body.emit(Inst::Return(output));
     let adapter = Function {
       name: "$python_callback".into(),
@@ -96,7 +97,7 @@ impl Builder<'_, '_> {
       kernel_options: Default::default(),
       parameter_labels: vec![],
       python_defaults: vec![],
-      python_raises: false,
+      python_raises: raises,
       params: vec![Ty::PyObject; params.len()],
       result: (**result).clone(),
       locals: body.next,
@@ -195,7 +196,7 @@ impl Builder<'_, '_> {
     match result {
       Ty::Unit => Ok(self.unit()),
       Ty::PyObject => Ok(value),
-      ty if binding_result(ty) => Ok(self.value(
+      ty if checked_value(ty) => Ok(self.value(
         ty.clone(),
         Op::Python(Box::new(PythonOp::Checked {
           value: value.reg,

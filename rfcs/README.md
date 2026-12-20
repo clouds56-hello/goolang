@@ -214,7 +214,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0193](0193-gradient-norm-clipping.md) | Clip the global gradient norm | Implemented |
 | [0194](0194-python-sequence-results.md) | Checked Python list and tuple results | Implemented |
 | [0195](0195-best-validation-state.md) | Select a checkpoint by validation loss | Implemented |
-| [0196](0196-python-batch-callbacks.md) | Typed batches and errors in Python callbacks | Proposed |
+| [0196](0196-python-batch-callbacks.md) | Typed batches and errors in Python callbacks | Implemented |
 | [0197](0197-causal-batches.md) | Variable-length batches for a causal language model | Proposed |
 | [0198](0198-activation-checkpointing.md) | Recompute transformer layers during backward | Proposed |
 | [0199](0199-python-dictionaries.md) | Typed string dictionaries at the Python boundary | Proposed |

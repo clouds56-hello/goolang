@@ -1,6 +1,6 @@
 # RFC 0196 · Typed batches and errors in Python callbacks
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python callbacks](0167-python-callbacks.md), [Python errors](0187-python-result-errors.md), [sequence results](0194-python-sequence-results.md)
 
@@ -117,5 +117,17 @@ separate designs.
 
 ## Decision and evidence
 
-Proposed to let existing Python libraries call typed Goo data
-preparation functions and handle errors through Python exceptions.
+Implemented the [callback adapter](../src/check/python.rs) with
+[bytecode converters](../src/python/emit/results.rs) and shared
+[native boundary code](../src/native/python.rs). Only the Python
+adapter unwraps errors. Ordinary Goo calls preserve their result.
+
+The [guide and rejection tests](../tests/cli/python_bindings.rs)
+and [Python clients](../tests/fixtures/python_batch_callbacks.py)
+passed on CPython 3.12 through 3.14. They cover 300-field tuples,
+checked inputs before effects, per-occurrence snapshots, opaque object
+identity, a surviving bound method, nested exceptions, threads and
+collection after failure. A PyTorch data loader on CPython 3.14 kept
+a bound Goo method after the module reference was dropped. The loader
+recovered from short rows and wrong token types on both hosts.
+Process serialization remains outside this interface.

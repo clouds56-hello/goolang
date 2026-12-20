@@ -220,9 +220,10 @@ cover both directions and stable ties on all targets.
 
 ### 19. Pass batches through a Python callback
 
-Let a Python library keep a Goo function that validates nested lists
-and tuples. Return structured values and raise a Python exception on a
-bad row. Exercise lifetime, error recovery and both Python hosts.
+[Typed batch callbacks](python.md#receive-a-batch-and-report-a-bad-row)
+validate nested lists and tuples, snapshot mutable fields and report
+bad rows through Python exceptions. [Retained callback tests](../tests/fixtures/python_batch_callbacks.py)
+check error recovery, threads and both garbage collectors.
 
 ### 20. Train on independent examples
 

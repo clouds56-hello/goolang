@@ -305,10 +305,9 @@ Python must supply every argument positionally, including parameters
 with defaults. Use `PyObject` to accept any Python value and keep its
 identity. For `None`, `bool`, `i32`, `int`, `float`, `complex`, `str`,
 `bytes` and `bytearray` the [typed result checks](#declare-a-typed-python-function)
-apply to each argument. The result can use the same types or `()`, which
-returns Python `None`. A `bytearray` crosses each way as a snapshot.
-An escaping Python exception reaches the caller. The callback remains
-usable after a failed call.
+apply to each argument. The result can use the same types or `()`,
+which returns Python `None`. An escaping Python exception reaches the
+caller. The callback remains usable after a failed call.
 
 Both Python hosts support calls from other threads in the same
 interpreter. A callback keeps its imports and captured values alive.
@@ -317,6 +316,38 @@ Keep large tensors as `PyObject` references. The
 [training example](../workloads/byte_lm/README.md#scale-a-parameter-gradient)
 uses one call per parameter gradient. For work per tensor element see
 [numerical kernels](kernels.md).
+
+### Receive a batch and report a bad row
+
+Use nested lists or fixed tuples to accept structured input.
+The [callback example](../rfcs/0196-python-batch-callbacks.md)
+uses Python's `map` to keep a Goo function that splits token rows.
+
+```rust
+use python::PyObject;
+
+fn split(row: [i32]) -> Result<([i32], [i32]), str> {
+  if row.len() < 2 { return Result::Err("expected two tokens"); }
+  Result::Ok((row[..row.len() - 1], row[1..]))
+}
+
+pub fn make_splitter() -> PyObject { PyObject::callback(split) }
+```
+
+In Python, `make_splitter()([2, 7, 4])` returns `([2, 7], [7, 4])`.
+Passing `[True, 2]` raises `TypeError` before the body runs. An integer
+outside the `i32` range raises `OverflowError`. Each input follows the
+[checked sequence rules](#check-list-and-tuple-results), including the
+4,194,304 element limit per list. Results can use these same shapes.
+Lists and byte arrays are copied on the way in and out, even when a
+field appears twice. `PyObject` fields preserve identity.
+
+Passing `[2]` reaches the body and raises `ValueError("expected two tokens")`.
+An outer `Result<T, str>` returns the success value or raises `ValueError`.
+With `Result<T, PyObject>` an error carries the original exception
+instance. A different object raises `TypeError`. A direct Goo call
+keeps its `Result`. For an ordinary exported function, use
+[`#[python(raises)]`](#return-a-checked-error-to-python).
 
 ## Python names that are Goo keywords
 

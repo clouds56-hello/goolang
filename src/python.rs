@@ -154,10 +154,12 @@ fn emit_module(
       function.locals,
       false,
     );
+    let mut flow = emit::Flow::default();
     if callbacks.contains(&id) {
       f.code.positional_only = f.code.arguments;
+      flow.callback = Some(function.python_result());
     }
-    f.block(&function.body, &mut Default::default());
+    f.block(&function.body, &mut flow);
     // A public Goo declaration can shadow min or max in the module.
     for path in ["builtins.min", "builtins.max"] {
       if f.names.contains_key(&format!("$python.{path}")) {
@@ -273,12 +275,18 @@ fn wrapper(
   f.finish()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Transfer {
+  FromPython,
+  ToPython,
+}
+
 struct Builder {
   asm: Assembler,
   code: Code,
   literals: BTreeMap<Literal, u32>,
   names: BTreeMap<String, u32>,
-  result_types: std::collections::BTreeSet<Ty>,
+  result_types: std::collections::BTreeSet<(Transfer, Ty)>,
 }
 
 impl Builder {

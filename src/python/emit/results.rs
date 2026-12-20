@@ -1,20 +1,41 @@
-//! Snapshot list and tuple results from a typed Python binding.
-//! Only the field types that occur in a linked result need converters.
+//! Snapshot sequences at typed binding and callback boundaries.
+//! Only the field types that occur in linked code need converters.
 use super::*;
 
-fn converter(ty: &Ty) -> String {
-  format!("$result.{ty}")
+impl Transfer {
+  fn converter(self, ty: &Ty) -> String {
+    match self {
+      Self::FromPython => format!("$result.{ty}"),
+      Self::ToPython => format!("$snapshot.{ty}"),
+    }
+  }
+
+  fn needs_conversion(self, ty: &Ty) -> bool {
+    match self {
+      Self::FromPython => *ty != Ty::PyObject,
+      Self::ToPython => match ty {
+        Ty::List(_) | Ty::ByteArray => true,
+        Ty::Tuple(fields) => fields.iter().any(|field| self.needs_conversion(field)),
+        _ => false,
+      },
+    }
+  }
 }
 
 impl Builder {
   pub(in crate::python) fn link_python_results(&mut self, caller: &Self) -> Result<()> {
-    for ty in &caller.result_types {
-      let name = converter(ty);
+    for &(way, ref ty) in &caller.result_types {
+      let name = way.converter(ty);
       if self.names.contains_key(&name) {
         continue;
       }
       let mut f = Builder::new(self.asm.version, &name, 1, 1, false);
-      f.python_result(0, ty, &format!("expected {ty} in Python binding result"));
+      match way {
+        Transfer::FromPython => {
+          f.python_result(0, ty, &format!("expected {ty} in Python sequence"));
+        }
+        Transfer::ToPython => f.snapshot(0, ty),
+      }
       f.asm.op(ReturnValue, 0);
       self.link_python_results(&f)?;
       self.define(&name, f.finish()?);
@@ -22,44 +43,81 @@ impl Builder {
     Ok(())
   }
 
-  // The caller checked the exact built-in type. Freeze a list before
-  // converting any children so a finalizer cannot move the next item.
-  pub(super) fn convert_sequence(&mut self, value: Reg, ty: &Ty) {
-    self.global("$len", true);
-    self.load(value);
-    self.asm.op(Call, 1);
+  // Only the adapter unwraps errors. Ordinary calls retain their
+  // tagged result. Copy mutable fields even when the value was captured.
+  pub(super) fn callback_result(&mut self, ty: &Ty, error: Option<&Ty>) {
+    if let Some(error) = error {
+      self.unwrap_export(error);
+    }
+    if Transfer::ToPython.needs_conversion(ty) {
+      let slot = self.code.locals;
+      self.code.locals += 1;
+      self.asm.op(StoreFast, slot);
+      self.snapshot(slot, ty);
+    }
+  }
+
+  fn snapshot(&mut self, value: Reg, ty: &Ty) {
+    if *ty == Ty::ByteArray {
+      self.global("$bytearray", true);
+      self.load(value);
+      self.asm.op(Call, 1);
+    } else {
+      self.convert_sequence(value, ty, Transfer::ToPython);
+    }
+  }
+
+  // The caller checked the exact built-in type on input. A Goo
+  // result already has the declared shape and needs only a copy.
+  pub(super) fn convert_sequence(&mut self, value: Reg, ty: &Ty, way: Transfer) {
+    if way == Transfer::FromPython {
+      self.global("$len", true);
+      self.load(value);
+      self.asm.op(Call, 1);
+      match ty {
+        Ty::List(_) => self.at_most((goo_runtime::MAX_SCALAR_BYTES / size_of::<u32>()) as i64),
+        Ty::Tuple(fields) => {
+          self.int(fields.len() as i64);
+          self.asm.op(CompareOp, EQ);
+          let valid = self.asm.label();
+          self.asm.jump(PopJumpIfTrue, valid);
+          self.raise(
+            "$TypeError",
+            &format!("expected tuple of length {}", fields.len()),
+          );
+          self.asm.mark(valid);
+        }
+        _ => unreachable!(),
+      }
+    }
     match ty {
       Ty::List(item) => {
-        self.at_most((goo_runtime::MAX_SCALAR_BYTES / size_of::<u32>()) as i64);
         self.global("$list", true);
-        if **item == Ty::PyObject {
-          self.load(value);
-        } else {
-          self.result_types.insert(*item.clone());
+        if way.needs_conversion(item) {
+          // Freeze the list before converting any children so a
+          // finalizer cannot move the next item.
+          self.result_types.insert((way, (**item).clone()));
           self.global("$map", true);
-          self.global(&converter(item), false);
+          self.global(&way.converter(item), false);
           self.global("$tuple", true);
           self.load(value);
           self.asm.op(Call, 1);
           self.asm.op(Call, 2);
+        } else {
+          self.load(value);
         }
         self.asm.op(Call, 1);
       }
       Ty::Tuple(fields) => {
-        self.int(fields.len() as i64);
-        self.asm.op(CompareOp, EQ);
-        let valid = self.asm.label();
-        self.asm.jump(PopJumpIfTrue, valid);
-        self.raise(
-          "$TypeError",
-          &format!("expected tuple of length {}", fields.len()),
-        );
-        self.asm.mark(valid);
         for (i, field) in fields.iter().enumerate() {
-          self.result_types.insert(field.clone());
-          self.global(&converter(field), true);
-          self.field(value, i as u32);
-          self.asm.op(Call, 1);
+          if way.needs_conversion(field) {
+            self.result_types.insert((way, field.clone()));
+            self.global(&way.converter(field), true);
+            self.field(value, i as u32);
+            self.asm.op(Call, 1);
+          } else {
+            self.field(value, i as u32);
+          }
         }
         self.asm.op(BuildTuple, fields.len() as u32);
       }

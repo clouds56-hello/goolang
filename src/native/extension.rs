@@ -175,32 +175,8 @@ pub(super) fn generate(
       )
       .unwrap();
     }
-    if let Some(error) = error {
-      writeln!(
-        out,
-        "  W *outcome = data(f{id}(0, values));\n  if (outcome[0]) {{"
-      )
-      .unwrap();
-      if *error == Ty::Str {
-        out.push_str("    PyErr_SetObject(PyExc_ValueError, py_text(outcome[1]));\n");
-      } else {
-        out.push_str(
-          "    PyObject *exception = py_get(outcome[1]);
-    if (PyExceptionInstance_Check(exception))
-      PyErr_SetRaisedException(Py_NewRef(exception));
-    else
-      PyErr_SetString(PyExc_TypeError, \"expected an exception instance in Result::Err\");
-",
-        );
-      }
-      writeln!(
-        out,
-        "    py_error();\n  }}\n  return {result}(outcome[1]);\n}}"
-      )
-      .unwrap();
-    } else {
-      writeln!(out, "  return {result}(f{id}(0, values));\n}}").unwrap();
-    }
+    python::return_value(out, &result, &format!("f{id}(0, values)"), error);
+    out.push_str("}\n");
     let named = params.names.len() > params.positional_only;
     if f.kernel {
       writeln!(

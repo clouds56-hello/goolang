@@ -1,0 +1,46 @@
+use python::PyObject;
+
+type Record = ([i32], bytearray, PyObject);
+type Rows = [Record];
+type Checked<T> = Result<T, str>;
+
+struct Window { minimum: i32 }
+
+impl Window {
+  fn split(self, row: [i32]) -> Checked<([i32], [i32])> {
+    if row.len() < self.minimum { return Result::Err("row too short"); }
+    Result::Ok((row[..row.len() - 1], row[1..]))
+  }
+}
+
+pub fn window(minimum: i32) -> PyObject {
+  let window = Window { minimum };
+  PyObject::callback(window.split)
+}
+
+pub fn observe(event: PyObject) -> PyObject {
+  PyObject::callback((tag: [int], rows: Rows) -> Checked<Rows> {
+    event(tag);
+    if rows.len() == 0 { return Result::Err("empty\x00海"); }
+    Result::Ok(rows)
+  })
+}
+
+pub fn snapshot(marker: PyObject) -> PyObject {
+  let row: Record = ([4, 2], b"abc", marker);
+  let rows = [row, row];
+  PyObject::callback(() => (rows, rows))
+}
+
+fn finish(valid: bool) -> Checked<()> {
+  if valid { Result::Ok(()) } else { Result::Err("invalid") }
+}
+
+pub fn check() -> PyObject { PyObject::callback(finish) }
+
+pub fn attempt(error: PyObject) -> PyObject {
+  PyObject::callback((items: [PyObject]) -> Result<[PyObject], PyObject> {
+    if items.len() == 0 { return Result::Err(error); }
+    Result::Ok(items)
+  })
+}

@@ -82,6 +82,7 @@ pub(super) fn write_function(version: Version) -> Result<Code> {
 pub(super) struct Flow<'code> {
   loops: Vec<(Label, Label, usize)>,
   managers: Vec<contexts::Manager<'code>>,
+  pub(super) callback: Option<(&'code Ty, Option<&'code Ty>)>,
 }
 
 impl Builder {
@@ -156,6 +157,9 @@ impl Builder {
         Inst::Return(r) => {
           self.leave_contexts(flow, 0);
           self.load(*r);
+          if let Some((ty, error)) = flow.callback {
+            self.callback_result(ty, error);
+          }
           self.asm.op(ReturnValue, 0);
           self.protect_contexts(&flow.managers);
         }
@@ -280,7 +284,7 @@ impl Builder {
     self.asm.mark(valid);
     match ty {
       Ty::List(_) | Ty::Tuple(_) => {
-        self.convert_sequence(value, ty);
+        self.convert_sequence(value, ty, Transfer::FromPython);
         return;
       }
       Ty::I32 => self.check_i32(value),
