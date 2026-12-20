@@ -15,7 +15,7 @@ use crate::{
 use goo_runtime::{Access, Collection, Kind, Primitive, Sequence, TextPattern, TextSource};
 
 // CPython's BINARY_OP arguments from opcode.h.
-const ADD: u32 = 0;
+pub(super) const ADD: u32 = 0;
 const AND: u32 = 1;
 const FLOOR_DIV: u32 = 2;
 const SHL: u32 = 3;
@@ -29,8 +29,8 @@ const SUB: u32 = 10;
 const XOR: u32 = 12;
 
 // COMPARE_OP includes a relation, a boolean-result flag and an outcome mask.
-const LT: u32 = 16 | 2;
-const LE: u32 = (1 << 5) | 16 | 10;
+pub(super) const LT: u32 = 16 | 2;
+pub(super) const LE: u32 = (1 << 5) | 16 | 10;
 pub(super) const EQ: u32 = (2 << 5) | 16 | 8;
 const NE: u32 = (3 << 5) | 16 | 7;
 const GT: u32 = (4 << 5) | 16 | 4;

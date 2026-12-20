@@ -32,6 +32,8 @@ mod python_defaults;
 mod python_keywords;
 #[path = "cli/python_raises.rs"]
 mod python_raises;
+#[path = "cli/python_sequences.rs"]
+mod python_sequences;
 #[path = "cli/random.rs"]
 mod random;
 #[path = "cli/shards.rs"]

@@ -1,0 +1,25 @@
+use python::PyObject;
+
+type Entry = (i32, [i32], PyObject);
+
+pub fn entries(xs: [Entry]) -> [Entry] { xs }
+pub fn records(xs: [(i32, [i32], PyObject)]) -> [Entry] { xs }
+
+pub fn pairs((x, y): (int, [int])) -> int { x + y.len() }
+
+pub fn empties(x: [()], y: ()) -> [()] { x }
+pub fn flags(xs: [(bool, None, bytes, str, bytearray, float)]) -> i32 { xs.len() }
+pub fn numbers(xs: [complex]) -> i32 { xs.len() }
+
+#[python(defaults)]
+pub fn total(
+  callback: PyObject, bonus: i32 = i32(callback()), labels: [int] = [1n],
+) -> int {
+  bonus + labels.sum()
+}
+
+#[python(defaults)]
+pub fn chosen(ids: [i32], value: i32 = ids[0]) -> i32 { value }
+
+pub fn matrix(groups: [[(i32, [int])]]) -> [[(i32, [int])]] { groups }
+pub fn tuple() -> i32 { 1 }

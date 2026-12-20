@@ -3,6 +3,7 @@
 
 mod assembler;
 mod emit;
+mod inputs;
 mod marshal;
 mod parameters;
 pub(crate) use parameters::Parameters;
@@ -67,6 +68,7 @@ fn emit_module(
     "float",
     "dict",
     "list",
+    "tuple",
     "set",
     "frozenset",
     "sorted",
@@ -142,6 +144,7 @@ fn emit_module(
     module.scalar(value);
     module.store_name(name);
   }
+  let mut inputs = inputs::Inputs::default();
   for (id, function) in program.functions.iter().enumerate() {
     let internal = format!("$f{id}");
     let mut f = Builder::new(
@@ -157,9 +160,8 @@ fn emit_module(
     f.block(&function.body, &mut Default::default());
     // A public Goo declaration can shadow min or max in the module.
     for path in ["builtins.min", "builtins.max"] {
-      let binding = format!("$python.{path}");
-      if f.names.contains_key(&binding) && !module.names.contains_key(&binding) {
-        module.import_python(path);
+      if f.names.contains_key(&format!("$python.{path}")) {
+        module.require_import(path);
       }
     }
     module.link_complex_helpers(&f)?;
@@ -173,9 +175,10 @@ fn emit_module(
     module.link_hex_checks(&f)?;
     module.define(&internal, f.finish()?);
     if function.public || program.entry == Some(id) {
+      inputs.prepare(&mut module, &function.params)?;
       module.define_with_defaults(
         &function.name,
-        wrapper(function, &internal, version)?,
+        wrapper(function, &internal, version, &inputs)?,
         function.python_defaults.len() as u32,
       );
     }
@@ -224,7 +227,12 @@ fn emit_module(
   marshal::pyc(&module.finish()?, version)
 }
 
-fn wrapper(function: &Function, internal: &str, version: Version) -> Result<Code> {
+fn wrapper(
+  function: &Function,
+  internal: &str,
+  version: Version,
+  inputs: &inputs::Inputs,
+) -> Result<Code> {
   let count = function.params.len() as u32;
   let mut f = Builder::new(version, &function.name, count, count, false);
   let params = Parameters::new(function);
@@ -232,46 +240,7 @@ fn wrapper(function: &Function, internal: &str, version: Version) -> Result<Code
   f.code.parameter_names = params.names;
   let required = params.required;
   for (i, ty) in function.params.iter().enumerate() {
-    let expected = match ty {
-      Ty::I32 | Ty::Int => "$int",
-      Ty::Float => "$float",
-      Ty::Complex => "$complex",
-      Ty::Bytes => "$bytes",
-      Ty::ByteArray => "$bytearray",
-      Ty::MemoryView => "$memoryview",
-      Ty::Range => "$range",
-      Ty::NoneType => "$NoneType",
-      Ty::Dict(..) => "$dict",
-      Ty::Set(_, false) => "$set",
-      Ty::Set(_, true) => "$frozenset",
-      Ty::List(_) => "$list",
-      Ty::Bool => "$bool",
-      Ty::Str => "$str",
-      _ => continue,
-    };
-    let arg = i as u32;
-    let checked = f.asm.label();
-    if i >= required {
-      f.load(arg);
-      f.literal(Literal::Ellipsis);
-      f.asm.op(IsOp, 0);
-      f.asm.jump(PopJumpIfTrue, checked);
-    }
-    f.global("$type", true);
-    f.load(arg);
-    f.asm.op(Call, 1);
-    f.global(expected, false);
-    f.asm.op(IsOp, 1); // is not
-    let valid = f.asm.label();
-    f.asm.jump(PopJumpIfFalse, valid);
-    f.raise("$TypeError", &format!("expected {ty}"));
-    f.asm.mark(valid);
-    if *ty == Ty::I32 {
-      f.load(arg);
-      f.wrap();
-      f.asm.op(StoreFast, arg);
-    }
-    f.asm.mark(checked);
+    inputs.parameter(&mut f, ty, i as u32, i >= required);
   }
   // Convert every supplied value before allowing any default effects.
   for (i, default) in function.python_defaults.iter().enumerate() {
@@ -374,6 +343,12 @@ impl Builder {
     load(self);
     if !first {
       self.asm.op(PushNull, 0);
+    }
+  }
+
+  fn require_import(&mut self, path: &str) {
+    if !self.names.contains_key(&format!("$python.{path}")) {
+      self.import_python(path);
     }
   }
 

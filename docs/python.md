@@ -399,6 +399,53 @@ on both targets, choose ASCII names that are valid Python identifiers.
 [kernel inputs](kernels.md#call-a-kernel-from-python) stay positional.
 See [RFC 0183](../rfcs/0183-python-keyword-arguments.md).
 
+## Check list and tuple inputs
+
+Both Python targets check a list element or tuple field against its
+declared Goo type before running the body or an omitted default. A
+list parameter requires a built-in list. For a tuple, use a built-in
+tuple with exactly the declared number of fields.
+
+```rust
+pub fn sizes(batches: [(str, [int])]) -> [i32] {
+  [ids.len() for (_, ids) in batches]
+}
+
+pub fn coordinates(row: (i32, int)) -> (i32, int) { row }
+```
+
+Build this as a module named `rows`. A boolean is a distinct Goo
+type, so even a function that only reads lengths rejects `[True]`
+in a field declared as `[int]`.
+
+```python
+import rows
+
+assert rows.sizes([("train", [3, 4]), ("test", [])]) == [2, 0]
+assert rows.coordinates((2**32 + 1, 2**80)) == (1, 2**80)
+try:
+  rows.sizes([("test", [True])])
+except TypeError:
+  pass
+else:
+  raise AssertionError("expected an invalid token")
+```
+
+`int` keeps all bits. `i32` wraps at 32 bits even in a nested field.
+The bytecode wrapper keeps existing list and tuple objects when
+nothing changes. It copies only the containers along a path where an
+integer needs wrapping. An extension takes snapshots of typed
+containers. Use `PyObject` when a caller needs to keep object identity
+in both modules.
+
+Each call can scan the full sequence. Send a whole batch once when
+possible. For large numeric arrays that should stay in existing
+storage, [check a tensor](#check-a-pytorch-tensor) or use a
+[kernel](kernels.md). For bytecode-only layouts such as records or
+dictionaries, the caller still supplies the correct internal fields
+or entries. See [RFC 0189](../rfcs/0189-python-sequence-inputs.md)
+and the [shared tests](../tests/fixtures/python_sequences.py).
+
 ## Offer defaults to Python callers
 
 Use `#[python(defaults)]` on a public function when Python clients

@@ -134,6 +134,11 @@ with `Result` and let a Python caller handle a `ValueError`. The
 [host tests](../tests/cli/python_raises.rs) also check that a Python
 exception keeps its identity when returned across a Goo call.
 
+[Typed sequence inputs](python.md#check-list-and-tuple-inputs)
+reject invalid IDs before any default expressions run. The
+[bytecode tests](../tests/fixtures/python_sequences.py) check that
+an in-range argument keeps its original lists and tuples.
+
 ### 9. Control longer training runs
 
 The [learning-rate schedule](../workloads/byte_lm/README.md#schedule-the-learning-rate)

@@ -49,6 +49,7 @@ pub(super) enum Byte {
   RaiseVarargs,
   StoreFast,
   StoreName,
+  StoreSubscript,
   Resume,
 }
 
@@ -100,6 +101,7 @@ impl Byte {
       RaiseVarargs => [130, 101, 104],
       StoreFast => [125, 110, 112],
       StoreName => [90, 114, 116],
+      StoreSubscript => [60, 39, 38],
       Resume => [151, 149, 128],
     };
     let id = ids[version as usize];
@@ -115,7 +117,8 @@ impl Byte {
       LoadGlobal => 4,
       LoadAttr => 9,
       JumpBackward | PopJumpIfFalse | PopJumpIfTrue if version == Version::Py312 => 0,
-      CompareOp | JumpBackward | PopJumpIfFalse | PopJumpIfTrue | BinarySubscript => 1,
+      CompareOp | JumpBackward | PopJumpIfFalse | PopJumpIfTrue | BinarySubscript
+      | StoreSubscript => 1,
       BinaryOp if version == Version::Py314 => 5,
       BinaryOp => 1,
       _ => 0,
@@ -149,6 +152,7 @@ impl Byte {
       Call => (arg + 2, 1),
       CallKw => (arg + 3, 1),
       ListAppend => (arg + 1, arg),
+      StoreSubscript => (3, 0),
       RaiseVarargs => (arg, 0),
     }
   }

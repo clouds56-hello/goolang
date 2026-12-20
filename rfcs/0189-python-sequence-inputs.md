@@ -1,6 +1,6 @@
 # RFC 0189 · Check typed Python sequence inputs
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Extensions](0144-python-extensions.md), [Python defaults](0184-python-default-arguments.md), [tokenizer](0188-byte-pair-encoding.md)
 
@@ -107,5 +107,14 @@ both Python hosts are separate decisions.
 
 ## Decision and evidence
 
-Proposed to reject ill-typed input where a Python caller passes a
-sequence to Goo, even when the body would never inspect its elements.
+Implemented shared [sequence checkers](../src/python/inputs.rs)
+in the bytecode generator. Leaf lists use a lazy identity check
+over built-in types. In-range integers keep their original objects.
+A wrapped `i32` changes only the containers along the affected path.
+
+The [client](../tests/fixtures/python_sequences.py) and
+[host checks](../tests/cli/python_sequences.rs) cover nested values,
+300-field tuples, aliases, subclasses, defaults, identity and very
+large integers on CPython 3.12 through 3.14. The existing snapshot
+and sequence tests still pass. Both Python targets now reject
+`[True]` and `[123.0]` as token IDs.
