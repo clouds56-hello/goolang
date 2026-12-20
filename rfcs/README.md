@@ -210,3 +210,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0189](0189-python-sequence-inputs.md) | Check typed Python sequence inputs | Proposed |
 | [0190](0190-streaming-byte-pairs.md) | Streaming byte-pair encoding | Proposed |
 | [0191](0191-tied-embeddings.md) | Shared token embeddings | Proposed |
+| [0192](0192-checkpoint-vocabulary.md) | Checkpoint vocabulary for text generation | Proposed |
