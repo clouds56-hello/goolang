@@ -105,6 +105,17 @@ when the caller passes a variable named `value`. Diagnostics follow the
 invocation locations back to the caller. The expansion numbers stay out
 of serialized artifacts.
 
+For a [Python call](python.md#read-python-type-information) the
+[signature resolver](../src/resolve/pyi.rs) consults the declaring
+file's `#[pyi]` signatures first. The
+[Python reader](../src/resolve/pyi/reader.rs) uses RustPython's
+parser to collect module bindings and annotations. It reads only
+requested modules and limits source size, token counts and nesting.
+The [lookup code](../src/resolve/pyi/sources.rs) follows re-exports
+with a finite search budget and caches modules and signatures per
+package for the current compilation. A missed lookup leaves the call
+dynamic. The type search uses no interpreter or environment variables.
+
 The [protocol resolver](../src/resolve/protocols.rs) checks each annotated
 method and records its written name under the declared role. Receiver
 lookup follows this mapping before checking visibility. The

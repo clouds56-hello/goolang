@@ -4,7 +4,9 @@ Goo can be the caller or the library. Keep a Python workspace, its
 environment and its packages while moving code into Goo one module at a
 time. The compiler can write bytecode directly or compile a
 [native executable that hosts CPython](native.md#host-python-in-a-native-executable).
-Package imports run when the result loads.
+Package imports run when the result loads. Goo can
+[read Python type information](#read-python-type-information)
+while checking your project.
 
 ## Call a Python library
 
@@ -80,7 +82,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 - The usual file and block scope rules apply. A local module tree or direct
   dependency named `python` keeps its meaning. Expose a Goo wrapper to
   share a Python operation with another package.
-- A Python operation without a declared result produces a `PyObject`.
+- A Python operation with an unknown result produces a `PyObject`.
   It holds the original Python reference. Give a value a class type to
   check it. An alias for `PyObject` alone performs no class validation.
 - Convert results explicitly with `bool`, `int`, `i32`, `float`, `complex` or
@@ -584,6 +586,104 @@ This prints `red 2`, `blue 5` and `7 10`. Each field is a live
   the usual Goo tuple rules. See [RFC 0211](../rfcs/0211-python-unpacking.md)
   and [RFC 0235](../rfcs/0235-python-rest-bindings.md).
 
+## Read Python type information
+
+Goo can infer direct calls from an existing `.pyi` file or from
+annotations in a Python module. A small example uses the existing
+`math` module. Save this as `math.pyi` beside `main.goo`.
+
+```python
+def isqrt(n: int, /) -> int: ...
+```
+
+```rust
+use python::math;
+
+fn main() {
+  let root = math::isqrt(81);
+  println(root + 1n);
+}
+```
+
+`goo run main.goo -t python` and `goo run main.goo -t native`
+both print `10`. Try `math::isqrt(n: 81)` to see a diagnostic for
+a positional-only argument.
+
+### Use an installed library
+
+Set `type_paths` in the package's `Goo.toml`. List directories
+containing importable modules. For an installed PyTorch, give the
+directory that contains `torch/`. Use the path for your environment.
+
+```toml
+[python]
+type_paths = ["stubs", ".venv/lib/python3.14/site-packages"]
+```
+
+With PyTorch's annotated `Linear.forward` the following program
+infers `Linear` for `layer` and `Tensor` for `y`. It prints `6`.
+
+```rust
+use python::torch;
+use python::torch::Tensor;
+use python::torch::nn::Linear;
+
+fn main() {
+  let layer = Linear(3, 2, bias: false);
+  let x = torch::ones([1, 3])$Tensor;
+  let y = layer.forward(x);
+  y.sum().backward();
+  println(int(layer.weight.grad.numel()));
+}
+```
+
+A module call such as `layer(x)` runs through PyTorch's hook machinery.
+Its signature comes from `__call__` or a local `#[protocol(call)]`
+declaration. A `forward` method only describes `layer.forward(x)`.
+Use `layer(x)$Tensor` when only this call needs the check.
+
+### Choose a source of types
+
+| Situation | Write |
+| --- | --- |
+| The library has a usable annotation | `let y = layer.forward(x);` |
+| The library has incomplete types for a repeated call | [A file-local `#[pyi]` signature](#describe-python-calls-with-pyi) |
+| One result needs a check | `let y = layer.forward(x)$Tensor;` |
+| The Python object is a callable selected at runtime | [`let f = layer.forward$((Tensor) => Tensor);`](#save-a-checked-python-callable) |
+| A value needs conversion | `let n = value.as::<int>();` |
+
+The compiler searches `stubs/`, the package directory and `src/`
+in order. For a standalone file, its directory takes the place of
+the package directory. Each local dependency has its own search
+paths. `type_paths` replaces the list and accepts paths relative
+to that package's manifest or absolute paths. Set `type_paths = []`
+to disable discovery. Goo reads these files without executing Python.
+Choose the runtime interpreter and its import path separately. The
+paths and type files stay out of wheels.
+
+In the first matching directory a `.pyi` file takes priority over
+`.py` for the whole module. Goo also looks for separately installed
+stubs such as `jsonpointer-stubs/__init__.pyi` before reading the
+implementation. Argument diagnostics can point to the defining file,
+including through an alias or a re-export. A local `#[pyi]` signature
+takes priority for that operation in its file.
+
+- Goo checks names, positional-only and keyword-only arguments,
+  defaults and known parameter types. Python binds variadic or
+  expanded arguments. Python `int` inputs accept both `int` and `i32`.
+  A dynamic argument keeps its Python identity. A class parameter
+  checks the instance, including a known subclass.
+- Results can be scalars, `None`, `bytearray`, class references,
+  lists, fixed tuples or dictionaries with `str` keys. Goo validates
+  a known result at runtime. An outdated annotation can fail there.
+  Use [`PyObject::attempt`](#recover-from-python-exceptions) to
+  handle that error.
+- Unsupported annotations such as `Any` or a union leave that position
+  dynamic. An unknown result is a `PyObject`. Missing files, syntax
+  the reader cannot parse, ambiguous overloads, inherited methods and
+  decorated functions can also leave a call dynamic. See
+  [RFC 0259](../rfcs/0259-python-type-sources.md) for the supported subset.
+
 ## Describe Python calls with `#[pyi]`
 
 Use a signature to tell Goo what an imported Python library accepts
@@ -620,7 +720,8 @@ runs hooks on the module call.
 
 - Add `fn new(in_features: int, out_features: int, bias: bool = ...) -> Self;`
   to check the constructor arguments. Without `new` the constructor
-  still has its class result and Python checks its arguments.
+  still has its class result. Goo can read the parameters from
+  `__init__` if available. Otherwise Python checks them.
 - Use `= ...` on a trailing parameter to leave its default to Python.
   Pass `bias: false` to set it by keyword. A parameter named `_`
   accepts a positional argument only. With dynamic `*` or `**`
@@ -635,7 +736,7 @@ runs hooks on the module call.
   shadowing still applies. A signature introduces no executable body.
 - The runtime checks the return value of every declared call. Omit
   the return type to discard it. Use `PyObject` to keep an unknown
-  result. An undeclared method stays dynamic. You can check a single
+  result. A method without a signature stays dynamic. Check a single
   result [with a suffix](#check-a-single-result).
 
 The [standard-library example](../rfcs/0257-python-call-signatures.md#guide)
@@ -1442,7 +1543,9 @@ build by inspecting the machine's driver.
 ### Keep wheel settings in Goo.toml
 
 Put the Python-facing name and required distributions in the package
-that uses them. Both fields in `[python]` are optional.
+that uses them. These fields are optional. The
+[`type_paths` setting](#use-an-installed-library) controls checking
+independently of wheel metadata.
 
 ```toml
 [package]

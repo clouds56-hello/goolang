@@ -117,6 +117,7 @@ pub(crate) struct Scopes {
   dependencies: Vec<BTreeMap<String, usize>>,
   standard: Option<usize>,
   pub(crate) python_imports: Option<BTreeSet<String>>,
+  pub(crate) python_type_paths: Vec<Vec<PathBuf>>,
   builtins: BTreeSet<String>,
   pub(crate) namesakes: BTreeMap<String, Spellings>,
 }
@@ -130,6 +131,10 @@ impl Scopes {
         .units
         .iter()
         .map(|u| u.edges.clone())
+        .collect(),
+      python_type_paths: package
+        .python_settings()
+        .map(|(root, python)| python.roots(root))
         .collect(),
       builtins: crate::resolve::builtin_types().into_keys().collect(),
       ..Self::default()

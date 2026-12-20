@@ -1,7 +1,11 @@
 //! Resolve Python declarations after Goo aliases and ordinary imports.
 //! Two files can describe different subsets of a library's interface.
 
+mod reader;
+mod sources;
+
 use super::*;
+use std::{path::PathBuf, sync::Arc};
 
 pub(crate) fn argument(ty: &Ty, span: Span) -> Result<()> {
   match ty {
@@ -31,42 +35,70 @@ pub(crate) fn checked_value(ty: &Ty) -> bool {
   }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Passing {
+  Positional,
+  Either,
+  Keyword,
+}
+
+// A Goo declaration prescribes the caller's type. An annotation
+// describes the object Python expects after crossing the boundary.
 #[derive(Debug)]
-pub(crate) struct Parameter {
-  pub name: String,
-  pub ty: Ty,
-  pub optional: bool,
+pub(crate) enum Input {
+  Goo(Ty),
+  Python(Ty),
+  Dynamic,
+}
+
+#[derive(Debug)]
+struct Parameter {
+  name: String,
+  ty: Input,
+  passing: Passing,
+  optional: bool,
 }
 
 #[derive(Debug)]
 pub(crate) struct Callable {
   pub name: String,
-  pub params: Option<Vec<Parameter>>,
+  params: Option<Vec<Parameter>>,
   pub result: Ty,
-  span: Span,
+  source: Option<PathBuf>,
 }
+
+type Declaration = crate::Spanned<Arc<Callable>>;
 
 #[derive(Debug)]
 struct Class {
-  constructor: Callable,
-  invoke: Option<Callable>,
-  methods: BTreeMap<String, Callable>,
+  constructor: Declaration,
+  invoke: Option<Declaration>,
+  methods: BTreeMap<String, Declaration>,
 }
 
 #[derive(Debug, Default)]
 struct File {
-  functions: BTreeMap<String, Callable>,
+  functions: BTreeMap<String, Declaration>,
   classes: BTreeMap<String, Class>,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Interfaces {
   files: BTreeMap<usize, File>,
+  sources: Vec<sources::Sources>,
 }
 
 impl Interfaces {
   pub(super) fn resolve(env: &Environment<'_>, stubs: &[PythonStub]) -> Result<Self> {
-    let mut result = Self::default();
+    let mut result = Self {
+      sources: env
+        .scopes
+        .python_type_paths
+        .iter()
+        .map(|roots| sources::Sources::new(roots))
+        .collect(),
+      ..Self::default()
+    };
     for stub in stubs {
       result
         .files
@@ -77,31 +109,76 @@ impl Interfaces {
     Ok(result)
   }
 
-  pub fn function(&self, scopes: &Scopes, name: &Ident) -> Option<&Callable> {
-    let file = self.files.get(&name.span.file)?;
-    let path = scopes.python_member_path(&name.value, name.span)?;
-    file
-      .functions
-      .get(&path)
-      .or_else(|| file.classes.get(&path).map(|class| &class.constructor))
+  fn sources(&self, scopes: &Scopes, span: Span) -> Option<&sources::Sources> {
+    self.sources.get(scopes.package_id(span))
   }
 
-  fn class(&self, ty: &Ty, span: Span) -> Option<&Class> {
+  pub fn accepts(&self, scopes: &Scopes, span: Span, actual: &str, expected: &str) -> bool {
+    self
+      .sources(scopes, span)
+      .is_some_and(|s| s.accepts(actual, expected))
+  }
+
+  pub fn function(&self, scopes: &Scopes, name: &Ident) -> Option<Arc<Callable>> {
+    let path = scopes.python_member_path(&name.value, name.span)?;
+    let file = self.files.get(&name.span.file);
+    if let Some(signature) = file.and_then(|file| file.functions.get(&path)) {
+      return Some(signature.value.clone());
+    }
+    let declared = file
+      .and_then(|file| file.classes.get(&path))
+      .map(|class| &class.constructor.value);
+    if let Some(constructor) = declared
+      && constructor.params.is_some()
+    {
+      return Some(constructor.clone());
+    }
+    let inferred = self
+      .sources(scopes, name.span)
+      .and_then(|s| s.lookup(&path, None));
+    // A #[pyi] impl always promises the constructor's class even
+    // without a `new` declaration.
+    match (declared, inferred) {
+      (Some(constructor), Some(sig)) if constructor.result == sig.result => Some(sig),
+      (Some(constructor), _) => Some(constructor.clone()),
+      (None, sig) => sig,
+    }
+  }
+
+  pub fn method(&self, scopes: &Scopes, ty: &Ty, member: &Ident) -> Option<Arc<Callable>> {
+    self.member(scopes, ty, member.span, Some(&member.value))
+  }
+
+  pub fn invoke(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Option<Arc<Callable>> {
+    self.member(scopes, ty, span, None)
+  }
+
+  fn member(
+    &self,
+    scopes: &Scopes,
+    ty: &Ty,
+    span: Span,
+    method: Option<&str>,
+  ) -> Option<Arc<Callable>> {
     let Ty::PythonClass(path) = ty else {
       return None;
     };
-    self.files.get(&span.file)?.classes.get(path.as_str())
-  }
-
-  pub fn method(&self, receiver: &Ty, member: &Ident) -> Option<&Callable> {
+    if let Some(class) = self
+      .files
+      .get(&span.file)
+      .and_then(|f| f.classes.get(path.as_str()))
+    {
+      let declared = match method {
+        Some(name) => class.methods.get(name),
+        None => class.invoke.as_ref(),
+      };
+      if let Some(signature) = declared {
+        return Some(signature.value.clone());
+      }
+    }
     self
-      .class(receiver, member.span)?
-      .methods
-      .get(&member.value)
-  }
-
-  pub fn invoke(&self, ty: &Ty, span: Span) -> Option<&Callable> {
-    self.class(ty, span)?.invoke.as_ref()
+      .sources(scopes, span)?
+      .lookup(path, Some(method.unwrap_or("__call__")))
   }
 }
 
@@ -128,7 +205,12 @@ impl File {
       argument(&ty, p.ty.span)?;
       params.push(Parameter {
         name: p.name.value.clone(),
-        ty,
+        ty: Input::Goo(ty),
+        passing: if p.name.value == "_" {
+          Passing::Positional
+        } else {
+          Passing::Either
+        },
         optional: p.optional,
       });
     }
@@ -145,7 +227,7 @@ impl File {
       name: name.value.clone(),
       params: Some(params),
       result,
-      span,
+      source: None,
     };
     let owner = match &stub.target {
       StubTarget::Function(_) => {
@@ -156,7 +238,7 @@ impl File {
         if let Some(class) = self.classes.get(&path) {
           return Err(duplicate(class.constructor.span));
         }
-        if let Some(prior) = self.functions.insert(path, signature) {
+        if let Some(prior) = self.functions.insert(path, span.at(Arc::new(signature))) {
           return Err(duplicate(prior.span));
         }
         return Ok(());
@@ -183,12 +265,12 @@ impl File {
       .classes
       .entry(path.to_string())
       .or_insert_with(|| Class {
-        constructor: Callable {
+        constructor: owner.span.at(Arc::new(Callable {
           name: path.to_string(),
           result: ty.clone(),
           params: None,
-          span: owner.span,
-        },
+          source: None,
+        })),
         invoke: None,
         methods: BTreeMap::new(),
       });
@@ -202,17 +284,19 @@ impl File {
               .error("a Python constructor must return `Self`"),
           );
         }
-        if class.constructor.params.is_some() {
+        if class.constructor.value.params.is_some() {
           return Err(duplicate(class.constructor.span));
         }
-        class.constructor = Callable {
+        class.constructor = span.at(Arc::new(Callable {
           name: path.to_string(),
           ..signature
-        };
+        }));
         None
       }
-      StubTarget::Method(_) => class.methods.insert(name.value.clone(), signature),
-      StubTarget::Call(_) => class.invoke.replace(signature),
+      StubTarget::Method(_) => class
+        .methods
+        .insert(name.value.clone(), span.at(Arc::new(signature))),
+      StubTarget::Call(_) => class.invoke.replace(span.at(Arc::new(signature))),
       StubTarget::Function(_) => unreachable!(),
     };
     if let Some(prior) = previous {
@@ -223,6 +307,19 @@ impl File {
 }
 
 impl Callable {
+  pub fn explain(&self, error: Diagnostic) -> Diagnostic {
+    if let Some(path) = &self.source
+      && error.help.is_none()
+    {
+      return error.help(format!(
+        "Check the Python signature for `{}` in `{}`.",
+        self.name,
+        path.display()
+      ));
+    }
+    error
+  }
+
   // Return the parameter types in evaluation order. Only Python decides
   // how to supply an omitted default or reorder the actual keywords.
   pub fn arguments(
@@ -230,15 +327,15 @@ impl Callable {
     positional: usize,
     named: &[(Ident, Expr)],
     span: Span,
-  ) -> Result<Vec<&Ty>> {
+  ) -> Result<Vec<&Input>> {
     let Some(params) = &self.params else {
       return Ok(Vec::new());
     };
-    if positional > params.len() {
+    let max = params.partition_point(|p| p.passing != Passing::Keyword);
+    if positional > max {
       return Err(span.error(format!(
         "too many positional arguments for `{}`, expected at most {}, found {positional}",
-        self.name,
-        params.len()
+        self.name, max
       )));
     }
     let mut types = params[..positional]
@@ -250,7 +347,7 @@ impl Callable {
     for (name, _) in named {
       let Some(index) = params
         .iter()
-        .position(|p| p.name != "_" && p.name == name.value)
+        .position(|p| p.passing != Passing::Positional && p.name == name.value)
       else {
         return Err(name.span.error(format!(
           "unknown keyword `{}` for `{}`",
@@ -268,7 +365,7 @@ impl Callable {
     }
     for (index, p) in params.iter().enumerate() {
       if !supplied[index] && !p.optional {
-        let label = if p.name == "_" {
+        let label = if p.passing == Passing::Positional {
           (index + 1).to_string()
         } else {
           format!("`{}`", p.name)

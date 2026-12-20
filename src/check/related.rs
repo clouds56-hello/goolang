@@ -1048,7 +1048,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       if let Some(receiver) = prefix.and_then(|base| self.expr(base, locals))
         && receiver.is_python()
       {
-        let signature = env.python.method(&receiver, name);
+        let signature = env.python.method(env.scopes, &receiver, name);
         return Some(signature.map_or(Ty::PyObject, |sig| sig.result.clone()));
       }
       if let Some(function) = local.as_ref().filter(|ty| ty.is_python()) {

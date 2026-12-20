@@ -40,7 +40,7 @@ function verifySources() {
     if (/\.py[wix]?$/.test(path) && !/^(tests|examples)\//.test(path)) {
       errors.push(`${path}: Python source belongs in tests or samples`);
     }
-    if (!/\.(rs|goo|c|h|js|mjs|ts|py|md|toml)$/.test(path)) continue;
+    if (!/\.(rs|goo|c|h|js|mjs|ts|pyi?|md|toml)$/.test(path)) continue;
     const source = readFileSync(file, "utf8");
     for (const [i, line] of source.split("\n").entries()) {
       const indent = line.match(/^[ \t]*/)?.[0] ?? "";

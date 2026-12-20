@@ -1,0 +1,330 @@
+//! Demand-driven lookup of Python interfaces. The cache belongs to one
+//! package in one compilation. A missed lookup leaves the call dynamic.
+
+use super::{
+  Callable, Input, Parameter, Passing, Span, Ty, TypeSize,
+  reader::{self, Definition, Function, Module},
+};
+use rustpython_parser::ast::{Constant, Expr};
+use std::{
+  collections::BTreeMap,
+  path::PathBuf,
+  sync::{Arc, Mutex},
+};
+
+#[derive(Debug)]
+pub(super) struct Sources(Mutex<Index>);
+
+type Signature = Option<Arc<Callable>>;
+
+#[derive(Default, Debug)]
+struct Index {
+  roots: Vec<PathBuf>,
+  modules: BTreeMap<String, Option<Arc<Module>>>,
+  calls: BTreeMap<(String, Option<String>), Signature>,
+}
+
+impl Sources {
+  pub fn new(roots: &[PathBuf]) -> Self {
+    Self(Mutex::new(Index {
+      roots: roots.to_vec(),
+      ..Index::default()
+    }))
+  }
+
+  pub fn accepts(&self, actual: &str, expected: &str) -> bool {
+    self
+      .0
+      .lock()
+      .is_ok_and(|mut index| index.accepts(actual, expected))
+  }
+
+  pub fn lookup(&self, path: &str, method: Option<&str>) -> Signature {
+    let mut index = self.0.lock().ok()?;
+    if index.roots.is_empty() {
+      return None;
+    }
+    let key = (path.to_owned(), method.map(str::to_owned));
+    if let Some(sig) = index.calls.get(&key) {
+      return sig.clone();
+    }
+    let sig = index.signature(path, method).map(Arc::new);
+    index.calls.insert(key, sig.clone());
+    sig
+  }
+}
+
+impl Index {
+  fn module(&mut self, name: &str) -> Option<Arc<Module>> {
+    self
+      .modules
+      .entry(name.to_owned())
+      .or_insert_with(|| Module::load(&self.roots, name).map(Arc::new))
+      .clone()
+  }
+
+  // Share a budget across star imports. A cycle, an unreadable
+  // re-export or two sources for one name gives no reliable signature.
+  // Some(None) is a definite miss, safe to skip in a star import.
+  fn find(&mut self, path: &str, budget: &mut usize) -> Option<Option<(Arc<Module>, String)>> {
+    *budget = budget.checked_sub(1)?;
+    let (parent, name) = path.rsplit_once('.')?;
+    let module = self.module(parent)?;
+    match module.definitions.get(name) {
+      Some(Definition::Import(target)) => return self.find(target, budget),
+      Some(_) => return Some(Some((module, name.to_owned()))),
+      None => {}
+    }
+    let mut found = None;
+    for source in &module.stars {
+      *budget = budget.checked_sub(1)?;
+      if self.module(source)?.exports(name)
+        && let Some(value) = self.find(&format!("{source}.{name}"), budget)?
+        && found.replace(value).is_some()
+      {
+        return None;
+      }
+    }
+    Some(found)
+  }
+
+  fn definition(&mut self, path: &str) -> Option<(Arc<Module>, String)> {
+    self.find(path, &mut 32)?
+  }
+
+  // This is only for arguments of Python operations. A Goo binding
+  // retains its nominal type, even if two paths are re-exports.
+  fn accepts(&mut self, actual: &str, expected: &str) -> bool {
+    let Some((parent, target)) = self.definition(expected) else {
+      return false;
+    };
+    let mut pending = vec![actual.to_owned()];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut budget = 32;
+    while let Some(path) = pending.pop() {
+      if budget == 0 {
+        break;
+      }
+      if !seen.insert(path.clone()) {
+        continue;
+      }
+      let Some(Some((module, name))) = self.find(&path, &mut budget) else {
+        continue;
+      };
+      if module.name == parent.name && name == target {
+        return true;
+      }
+      if let Some(Definition::Class { bases, .. }) = module.definitions.get(&name) {
+        pending.extend(
+          bases
+            .iter()
+            .filter_map(|base| module.path(base))
+            .take(budget),
+        );
+      }
+    }
+    false
+  }
+
+  fn signature(&mut self, path: &str, method: Option<&str>) -> Option<Callable> {
+    let (module, name) = self.definition(path)?;
+    let mut annotations = Annotations {
+      index: self,
+      module: &module,
+      imported: path,
+      owner: None,
+    };
+    let (function, result) = match module.definitions.get(&name)? {
+      Definition::Function(f) if method.is_none() => (Some(f), annotations.result(f)),
+      Definition::Class { methods, .. } => {
+        annotations.owner = Some(&name);
+        match method {
+          Some(member) => {
+            let f = methods.get(member)?.as_ref()?;
+            (Some(f), annotations.result(f))
+          }
+          None => (
+            methods.get("__init__").and_then(Option::as_ref),
+            Ty::PythonClass(path.into()),
+          ),
+        }
+      }
+      _ => return None,
+    };
+    Some(Callable {
+      name: match method {
+        Some(member) => format!("{path}.{member}"),
+        None => path.to_owned(),
+      },
+      params: function.and_then(|f| annotations.params(f)),
+      result,
+      source: Some(module.source.clone()),
+    })
+  }
+}
+
+impl Module {
+  fn path(&self, expr: &Expr) -> Option<String> {
+    let mut expr = expr;
+    let mut members = Vec::new();
+    while let Expr::Attribute(attr) = expr {
+      members.push(attr.attr.as_str());
+      expr = &attr.value;
+    }
+    let Expr::Name(name) = expr else { return None };
+    let name = name.id.as_str();
+    let mut path = match self.definitions.get(name) {
+      Some(Definition::Import(target)) => target.clone(),
+      Some(Definition::Class { .. }) => format!("{}.{name}", self.name),
+      None => name.to_owned(),
+      _ => return None,
+    };
+    for member in members.into_iter().rev() {
+      path.push('.');
+      path.push_str(member);
+    }
+    Some(path)
+  }
+}
+
+struct Annotations<'a> {
+  index: &'a mut Index,
+  module: &'a Module,
+  imported: &'a str,
+  owner: Option<&'a str>,
+}
+
+impl Annotations<'_> {
+  fn result(&mut self, function: &Function) -> Ty {
+    self
+      .annotation(function.returns.as_deref())
+      .unwrap_or(Ty::PyObject)
+  }
+
+  fn params(&mut self, function: &Function) -> Option<Vec<Parameter>> {
+    let args = &function.args;
+    if args.vararg.is_some() || args.kwarg.is_some() {
+      return None;
+    }
+    let mut bound = self.owner.is_some();
+    let mut params = Vec::new();
+    for (group, passing) in [
+      (&args.posonlyargs, Passing::Positional),
+      (&args.args, Passing::Either),
+      (&args.kwonlyargs, Passing::Keyword),
+    ] {
+      for arg in group {
+        if bound {
+          if passing == Passing::Keyword {
+            return None;
+          }
+          bound = false;
+          continue;
+        }
+        params.push(Parameter {
+          name: arg.def.arg.to_string(),
+          ty: self
+            .annotation(arg.def.annotation.as_deref())
+            .map_or(Input::Dynamic, Input::Python),
+          optional: arg.default.is_some(),
+          passing,
+        });
+      }
+    }
+    (!bound).then_some(params)
+  }
+
+  fn annotation(&mut self, expr: Option<&Expr>) -> Option<Ty> {
+    let ty = self.ty(expr?, 32)?;
+    TypeSize::default().include(&ty, Span::default()).ok()?;
+    Some(ty)
+  }
+
+  fn class(&mut self, path: String) -> Option<Ty> {
+    let path = if path.contains('.') {
+      path
+    } else {
+      format!("{}.{}", self.module.name, path)
+    };
+    let (module, class) = self.index.definition(&path)?;
+    if !matches!(module.definitions.get(&class)?, Definition::Class { .. }) {
+      return None;
+    }
+    if module.name == self.module.name {
+      if self.owner == Some(class.as_str()) {
+        return Some(Ty::PythonClass(self.imported.into()));
+      }
+      // A public API can re-export a function and the class it uses
+      // together. Require both spellings to resolve to the same class.
+      let parent = self.imported.rsplit_once('.')?.0;
+      if parent != module.name {
+        let public = format!("{parent}.{class}");
+        if let Some((source, name)) = self.index.definition(&public)
+          && source.name == module.name
+          && name == class
+        {
+          return Some(Ty::PythonClass(public.into()));
+        }
+      }
+    }
+    Some(Ty::PythonClass(path.into()))
+  }
+
+  fn ty(&mut self, expr: &Expr, depth: usize) -> Option<Ty> {
+    let depth = depth.checked_sub(1)?;
+    match expr {
+      Expr::Constant(value) => match &value.value {
+        Constant::None => Some(Ty::NoneType),
+        Constant::Str(text) => self.ty(&reader::quoted(text)?, depth),
+        _ => None,
+      },
+      Expr::Subscript(sub) => {
+        let path = self.module.path(&sub.value)?;
+        let fields = match sub.slice.as_ref() {
+          Expr::Tuple(tuple) => &tuple.elts[..],
+          item => std::slice::from_ref(item),
+        };
+        match (path.as_str(), fields) {
+          ("list" | "builtins.list" | "typing.List", [element]) => {
+            Some(Ty::list(self.ty(element, depth)?))
+          }
+          ("dict" | "builtins.dict" | "typing.Dict", [key, value])
+            if self.ty(key, depth)? == Ty::Str =>
+          {
+            Some(Ty::dict(Ty::Str, self.ty(value, depth)?))
+          }
+          ("tuple" | "builtins.tuple" | "typing.Tuple", [_, ..]) => {
+            let fields = fields
+              .iter()
+              .map(|field| self.ty(field, depth))
+              .collect::<Option<_>>()?;
+            Some(Ty::Tuple(fields))
+          }
+          _ => None,
+        }
+      }
+      Expr::Name(_) | Expr::Attribute(_) => {
+        let path = self.module.path(expr)?;
+        let name = path.strip_prefix("builtins.").unwrap_or(&path);
+        Some(match name {
+          "bool" => Ty::Bool,
+          "int" => Ty::Int,
+          "float" => Ty::Float,
+          "complex" => Ty::Complex,
+          "str" => Ty::Str,
+          "bytes" => Ty::Bytes,
+          "bytearray" => Ty::ByteArray,
+          "typing.Self" | "typing_extensions.Self" | "Self" => {
+            self.owner?;
+            Ty::PythonClass(self.imported.into())
+          }
+          _ if name.starts_with("typing.") || name.starts_with("typing_extensions.") => {
+            return None;
+          }
+          _ => self.class(path)?,
+        })
+      }
+      _ => None,
+    }
+  }
+}

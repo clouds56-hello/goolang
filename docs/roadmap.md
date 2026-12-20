@@ -8,18 +8,16 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Use existing Python libraries directly from Goo. Start with Python
-classes, method signatures and useful type inference. Keep the
-training workloads as integration tests. The new trainer checkpoint
-and the file-split experiment are on hold.
+Use the existing Python libraries and tests as the measure of
+progress. The next migration is the [causal epoch loop](../workloads/causal_epoch/README.md).
+Give its validated tensor inputs and results class types while
+keeping models, loaders and optimizers supplied by Python. Compare
+the same losses, hooks, gradients and optimizer state on both hosts.
 
-| Priority | Next step | Completion check |
-| --- | --- | --- |
-| 1 | [Postfix type checks and conversions](../rfcs/0255-postfix-type-ascription.md) | Check a dynamic result once and distinguish it from an explicit conversion |
-| 2 | [Use Python classes as Goo types](../rfcs/0256-python-class-types.md) | Keep Python identity, subclass behavior and gradients through both hosts |
-| 3 | [Describe Python interfaces with `#[pyi]`](../rfcs/0257-python-call-signatures.md) | Check calls and infer method results while permitting dynamic libraries |
-| 4 | [Check saved Python callables](../rfcs/0258-python-callable-ascription.md) | Pass a Python bound method to a Goo higher-order function and check every result |
-| 5 | Reuse existing Python type information | Check an existing package without running it during compilation |
+For inference, the next gaps are inherited methods, annotated
+attributes and common overloads. Keep dynamic fallback when a
+signature is ambiguous. The new trainer checkpoint and file-split
+experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -731,6 +729,22 @@ iterations and after chains of Python operations. In a
 the native CUDA peak fell from 203.7 to 171.7 MiB. The
 [projection test](../tests/rotary_loss.py) checks for overlapping
 logits during training, evaluation and scoring.
+
+### 79. Infer calls to existing Python libraries
+
+A [postfix check](../rfcs/0255-postfix-type-ascription.md) such as
+`layer(x)$Tensor` validates one result. An [imported class](../rfcs/0256-python-class-types.md)
+keeps the original Python reference and autograd history. A
+[file-local signature](../rfcs/0257-python-call-signatures.md) or
+[a checked saved callable](../rfcs/0258-python-callable-ascription.md)
+describes the cases that need more type information.
+
+The [static reader](../rfcs/0259-python-type-sources.md) uses
+[existing stubs and annotations](python.md#read-python-type-information)
+without executing Python. The [integration test](../tests/cli/python_types.rs)
+checks `torch.nn.Linear` through the installed package's re-exports.
+Goo infers `Tensor` for `layer.forward(x)`. The ordinary module call
+still runs its hook once. Both paths give the expected gradients.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

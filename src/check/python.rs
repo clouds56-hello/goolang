@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::ir::PythonArg;
-use crate::resolve::pyi::{Callable, argument, checked_value};
+use crate::resolve::pyi::{Callable, Input, argument, checked_value};
 use goo_runtime::Kind;
+use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 pub(super) enum Site<'a> {
@@ -21,16 +22,16 @@ impl Site<'_> {
   }
 }
 
-impl<'p> Builder<'p, '_> {
+impl Builder<'_, '_> {
   pub(super) fn python_signature(
     &self,
     function: &Ty,
     site: Site<'_>,
     locals: Option<&related::Scope<'_>>,
-  ) -> Option<&'p Callable> {
+  ) -> Option<Arc<Callable>> {
     let interfaces = &self.env.python;
     if let Site::Method(receiver, name) = site {
-      return interfaces.method(receiver, name);
+      return interfaces.method(self.env.scopes, receiver, name);
     }
     if let Site::Name(name) = site {
       let key = name.local_key();
@@ -41,7 +42,7 @@ impl<'p> Builder<'p, '_> {
         return interfaces.function(self.env.scopes, name);
       }
     }
-    interfaces.invoke(function, site.span())
+    interfaces.invoke(self.env.scopes, function, site.span())
   }
 }
 
@@ -661,6 +662,7 @@ impl Builder<'_, '_> {
       .map(|(name, _)| name);
     crate::resolve::unique(explicit, "named argument")?;
     let signature = self.python_signature(&function.ty, site, None);
+    let signature = signature.as_deref();
     if positional
       .iter()
       .chain(named.iter().map(|(_, expr)| expr))
@@ -670,14 +672,20 @@ impl Builder<'_, '_> {
       return Ok(self.signature_result(value, signature));
     }
     let count = positional.len() + usize::from(first.is_some());
+    let explain = |error| match signature {
+      Some(sig) => sig.explain(error),
+      None => error,
+    };
     let mut params = match signature {
-      Some(sig) => sig.arguments(count, named, span)?,
+      Some(sig) => sig.arguments(count, named, span).map_err(explain)?,
       None => Vec::new(),
     }
     .into_iter();
     let mut args = Vec::with_capacity(count + named.len());
     if let Some(value) = first {
-      let value = self.coerce(value, params.next(), span)?;
+      let value = self
+        .python_input(value, params.next(), span)
+        .map_err(explain)?;
       if value.ty == Ty::Never {
         return Ok(value);
       }
@@ -688,7 +696,16 @@ impl Builder<'_, '_> {
       });
     }
     for expr in positional.iter().chain(named.iter().map(|(_, expr)| expr)) {
-      let value = self.expr(expr, params.next())?;
+      let value = match params.next() {
+        Some(Input::Goo(ty)) => self.expr(expr, Some(ty))?,
+        input @ Some(Input::Python(ty)) => {
+          let value = self.lower_expr(expr, Hint::Value(Some(ty)), false)?;
+          self
+            .python_input(value, input, expr.span)
+            .map_err(explain)?
+        }
+        _ => self.expr(expr, None)?,
+      };
       if value.ty == Ty::Never {
         return Ok(value);
       }
@@ -705,6 +722,27 @@ impl Builder<'_, '_> {
       keywords,
     });
     Ok(self.signature_result(value, signature))
+  }
+
+  fn python_input(&mut self, value: Value, input: Option<&Input>, span: Span) -> Result<Value> {
+    if let (Ty::PythonClass(actual), Some(Input::Python(ty @ Ty::PythonClass(expected)))) =
+      (&value.ty, input)
+      && actual != expected
+      && self
+        .env
+        .python
+        .accepts(self.env.scopes, span, actual, expected)
+    {
+      return Ok(self.check_python_result(value.reg, ty, format!("expected {ty}")));
+    }
+    match input {
+      // Both integer widths reach CPython as int. A dynamic argument
+      // must retain its identity, including when Python mutates it.
+      Some(Input::Python(Ty::Int)) if value.ty == Ty::I32 => Ok(value),
+      Some(Input::Python(ty)) if value.ty == Ty::PyObject && !ty.is_python() => Ok(value),
+      Some(Input::Python(ty) | Input::Goo(ty)) => self.coerce(value, Some(ty), span),
+      _ => Ok(value),
+    }
   }
 
   fn signature_result(&mut self, value: Value, signature: Option<&Callable>) -> Value {

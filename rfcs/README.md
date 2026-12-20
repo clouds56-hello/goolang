@@ -277,4 +277,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0256](0256-python-class-types.md) | Use imported Python classes as checked Goo types | Implemented |
 | [0257](0257-python-call-signatures.md) | Infer Python calls from `#[pyi]` declarations | Implemented |
 | [0258](0258-python-callable-ascription.md) | Check a saved Python callable with a Goo function type | Implemented |
-| [0259](0259-python-type-sources.md) | Infer Python calls from stubs and annotated modules | Proposed |
+| [0259](0259-python-type-sources.md) | Infer Python calls from stubs and annotated modules | Implemented |

@@ -40,6 +40,20 @@ struct PythonMetadata {
   name: Option<String>,
   #[serde(default)]
   requires: Vec<String>,
+  type_paths: Option<Vec<PathBuf>>,
+}
+
+impl PythonMetadata {
+  fn roots(&self, root: &Path) -> Vec<PathBuf> {
+    if let Some(paths) = &self.type_paths {
+      paths.iter().map(|p| root.join(p)).collect()
+    } else if root.is_absolute() {
+      vec![root.join("stubs"), root.to_owned(), root.join("src")]
+    } else {
+      // Package::single has no directory on disk.
+      Vec::new()
+    }
+  }
 }
 
 #[derive(Deserialize)]
@@ -168,6 +182,14 @@ impl Package {
     if !valid_package_name(name) {
       return Err(format!("{}: invalid package name {name:?}", path.display()));
     }
+    if let Some(roots) = &manifest.python.type_paths
+      && roots.iter().any(|p| p.as_os_str().is_empty())
+    {
+      return Err(format!(
+        "{}: empty path in python.type_paths",
+        path.display()
+      ));
+    }
     Ok(manifest)
   }
 
@@ -218,19 +240,23 @@ impl Package {
     self.python.name.as_deref()
   }
 
+  fn python_settings(&self) -> impl Iterator<Item = (&Path, &PythonMetadata)> {
+    std::iter::once((self.root.as_path(), &self.python)).chain(
+      self
+        .graph
+        .units
+        .iter()
+        .skip(1)
+        .map(|u| (u.root.as_path(), &u.python)),
+    )
+  }
+
   /// Python requirements and their source manifest, once per declaring package.
   pub fn python_requirements(&self) -> impl Iterator<Item = (PathBuf, &[String])> {
-    std::iter::once((&self.root, &self.python.requires))
-      .chain(
-        self
-          .graph
-          .units
-          .iter()
-          .skip(1)
-          .map(|u| (&u.root, &u.python_requires)),
-      )
-      .filter(|(_, requires)| !requires.is_empty())
-      .map(|(root, requires)| (root.join(MANIFEST), requires.as_slice()))
+    self
+      .python_settings()
+      .filter(|(_, python)| !python.requires.is_empty())
+      .map(|(root, python)| (root.join(MANIFEST), python.requires.as_slice()))
   }
 
   fn inputs(&self) -> impl Iterator<Item = (usize, &Source)> {

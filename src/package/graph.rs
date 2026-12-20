@@ -18,7 +18,7 @@ pub(super) struct Unit {
   pub root: PathBuf,
   pub prefix: String,
   pub edges: BTreeMap<String, usize>,
-  pub python_requires: Vec<String>,
+  pub python: PythonMetadata,
 }
 
 impl Graph {
@@ -32,7 +32,7 @@ impl Graph {
       root: root.to_owned(),
       prefix: String::new(),
       edges: BTreeMap::new(),
-      python_requires: Vec::new(),
+      python: PythonMetadata::default(),
     });
     let mut pending = VecDeque::from([(0, dependencies)]);
     while let Some((id, dependencies)) = pending.pop_front() {
@@ -70,7 +70,7 @@ impl Graph {
             root,
             prefix: format!("{}{key}::", parent.prefix),
             edges: BTreeMap::new(),
-            python_requires: child.python.requires,
+            python: child.python,
           });
           pending.push_back((next, child.dependencies));
           next

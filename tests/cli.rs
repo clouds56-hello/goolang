@@ -60,6 +60,8 @@ mod python_sequences;
 mod python_slices;
 #[path = "cli/python_temporaries.rs"]
 mod python_temporaries;
+#[path = "cli/python_types.rs"]
+mod python_types;
 #[path = "cli/python_unpack.rs"]
 mod python_unpack;
 #[path = "cli/python_writes.rs"]
@@ -115,12 +117,16 @@ fn python_client(target: &str, module: &str, source: &str, script: &str) {
   let root = dir.path();
   let file = format!("{module}.goo");
   write(root, &file, source);
+  run_python_client(root, target, module, &file, script);
+}
+
+fn run_python_client(root: &Path, target: &str, module: &str, input: &str, script: &str) {
   let suffix = if target == "python" { "pyc" } else { "so" };
   success(
     root,
     &[
       "build",
-      &file,
+      input,
       "-t",
       target,
       "-o",
