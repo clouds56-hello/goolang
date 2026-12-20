@@ -1,5 +1,7 @@
 use std::env::{args, var};
 use completion::complete;
+use standalone::export_model;
+use fine_tune::tune;
 use python::importlib;
 use python::operator;
 use python::builtins as py;
@@ -77,7 +79,13 @@ fn main() {
   let device = var("GOO_DEVICE").unwrap_or("cpu");
   let command = args();
   if command.len() > 0 {
-    complete(command, device);
+    if command[0] == "export_model" {
+      export_model(command);
+    } else if command[0] == "fine_tune" {
+      tune(command, device);
+    } else {
+      complete(command, device);
+    }
     return;
   }
   let seed = setting("GOO_SEED", 42, 0, 9223372036854775807n);

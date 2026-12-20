@@ -219,6 +219,13 @@ def check_saved_tokenizer(python, folder, train):
     output = command(python, "-I", "-m", "byte_lm", "generate", "model.pt", "abab",
       cwd=folder, env={**env, "GOO_NEW_TOKENS": "2"})
     (folder / "codes.json").write_text(output, encoding="utf-8")
+    examples = folder / "records.jsonl"
+    examples.write_text('{"prompt":"ab","completion":"ab!"}\n' * 3, encoding="utf-8")
+    env.pop("GOO_SAVE_STATE")
+    report = command(python, "-I", "-m", "byte_lm", "fine_tune", "model.pt",
+      examples.name, "answers.pt", cwd=folder, env={**env, "GOO_BATCH_SIZE": "2"})
+    assert "epoch 1 updates 2 rows 3 tokens 6" in report
+    examples.unlink()
   command(python, "-I", "-c", """
 import json
 from pathlib import Path
@@ -229,6 +236,10 @@ import byte_lm
 model = byte_lm.load_checkpoint("codes.pt")
 assert len(byte_lm.bpe_vocabulary(model)) == 9
 standalone = byte_lm.load_model("model.pt")
+trained = byte_lm.load_model("answers.pt")
+assert byte_lm.bpe_vocabulary(trained) == byte_lm.bpe_vocabulary(model)
+assert byte_lm.generate_bytes(trained, b"ab", max_new_tokens=1)[1][0] == 256
+assert not trained["head"].weight.equal(standalone["head"].weight)
 assert byte_lm.bpe_vocabulary(standalone) == byte_lm.bpe_vocabulary(model)
 assert byte_lm.generate_bytes(standalone, b"abab", 2) == byte_lm.generate_bytes(model, b"abab", 2)
 data, ids = byte_lm.generate_bytes(model, b"abab", max_new_tokens=2)

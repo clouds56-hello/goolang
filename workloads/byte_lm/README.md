@@ -488,6 +488,90 @@ validation set to assess predictions on unseen records. The
 [tests](../../tests/collation.py) cover Unicode, masking, field
 errors and [RFC 0200](../../rfcs/0200-prompt-completion-records.md).
 
+## Fine-tune on JSON Lines
+
+Use `fine_tune BASE RECORDS OUTPUT` to train on independent prompts
+and answers. Start with a trusted [standalone model](#export-a-standalone-model)
+or a full training checkpoint. Both start a fresh AdamW optimizer.
+Keep the original state for an [exact restart](#resume-training)
+of the pretraining run.
+
+Run this small memorization check in a fresh shell with PyTorch.
+The spaces after the prompts and newlines after the answers are
+part of the training examples.
+
+```sh
+mkdir -p target/answers
+cat >target/answers/train.jsonl <<'JSONL'
+{"prompt":"sky: ","completion":"blue\n"}
+{"prompt":"grass: ","completion":"green\n"}
+{"prompt":"fire: ","completion":"red\n"}
+{"prompt":"snow: ","completion":"white\n"}
+JSONL
+export GOO_DEVICE=cpu
+GOO_STEPS=8 GOO_SAVE_STATE=target/answers/base.pt goo run workloads/byte_lm -t python
+GOO_EPOCHS=128 GOO_BATCH_SIZE=4 goo run workloads/byte_lm -t native -- \
+  fine_tune target/answers/base.pt target/answers/train.jsonl target/answers/answers.pt
+GOO_STOP_ID=10 goo run workloads/byte_lm -t python -- generate target/answers/answers.pt "sky: "
+```
+
+Both CPU hosts with PyTorch 2.15.0 scored 21 answer tokens per epoch.
+These are the first and last training reports and the generated line.
+
+```text
+epoch 1 updates 1 rows 4 tokens 21 completion loss 5.12694025
+epoch 128 updates 128 rows 4 tokens 21 completion loss 0.01512390
+{"text":"sky: blue\n","ids":[115,107,121,58,32,98,108,117,101,10]}
+```
+
+The [test](../../tests/fine_tune.py) checks the other three answers,
+including the final newline. A separate PyTorch implementation also
+compares every parameter after training on five uneven examples in
+batches of three and two, with and without a saved tokenizer.
+
+### Prepare records and choose settings
+
+- Put one JSON object on each line. Both `prompt` and `completion`
+  must be nonempty strings. To use other fields, set for example
+  `GOO_PROMPT_FIELD=question GOO_COMPLETION_FIELD=answer`. Unselected
+  metadata can have any [supported JSON value](../../docs/standard_library.md#json).
+  Empty files, blank lines, malformed data and overlong rows fail.
+- Use the model's saved byte-pair vocabulary or raw bytes. Fields
+  are [tokenized independently](#train-on-prompt-and-completion-records).
+  The CLI reads a batch at a time and reports a line or batch range
+  on data errors. Each batch can contain at most 2 MiB of selected
+  text and each row at most `context + 1` IDs after encoding.
+- Set `GOO_EPOCHS` for complete passes over the file, starting at one
+  by default. Use `GOO_BATCH_SIZE` for rows per update. The default
+  is 16. The last batch can be shorter. Keep the file unchanged
+  between passes. The command preserves file order. Shuffle your
+  training split beforehand if needed.
+- The [trainer settings](#configure-training) for device, seed, FP32
+  or BF16, loss layout, [micro batches](#accumulate-gradients-in-smaller-passes),
+  [recomputation](#recompute-transformer-layers-during-backward),
+  [gradient clipping](#clip-the-global-gradient-norm) and
+  [learning rate](#schedule-the-learning-rate) apply. Updates count
+  from one across all epochs. Model dimensions come from the file.
+  `GOO_STEPS` and the pretraining sampler have no effect here.
+- Reports give cumulative updates, rows and scored tokens in that
+  epoch, and the mean training loss per scored token. Longer answers
+  contribute more. These predictions come from different updates.
+  Check a separate validation file before choosing a model.
+- Use three distinct paths. Only a successful final epoch with
+  finite loss and parameters replaces the output. This file supports
+  generation and further fine-tuning. The command rejects restart
+  and checkpoint requests, clipped SGD and CUDA graph replay.
+
+With the bytecode wheel installed, run
+`python3 -I -m byte_lm fine_tune BASE RECORDS OUTPUT`. For custom
+sampling or external tokenizers, use the [Python API](#train-on-independent-examples).
+See [RFC 0202](../../rfcs/0202-supervised-fine-tuning.md) and
+[the implementation](src/fine_tune.goo).
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_fine_tune -- --ignored --nocapture
+```
+
 ## Accumulate gradients in smaller passes
 
 Keep the number of examples per optimizer update and set

@@ -1,6 +1,6 @@
 # RFC 0202 · Supervised fine-tuning from JSON Lines
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Prompt and completion records](0200-prompt-completion-records.md), [standalone models](0201-standalone-models.md), [learning rates](0185-learning-rate-schedules.md)
 
@@ -111,5 +111,18 @@ parameter-efficient training can follow independent proposals.
 
 ## Decision and evidence
 
-Proposed to make a complete supervised training run possible from a
-trusted model and a bounded stream of records.
+Implemented the [command](../workloads/byte_lm/src/fine_tune.goo)
+using a shared text collator. The [independent reference](../tests/fine_tune.py)
+matched every FP32 parameter and token-weighted training report after
+three epochs of full and partial batches. The checks exercised both
+hosts, raw and byte-pair tokenizers, shared weights, the kernel model,
+BF16, micro batches, recomputation, a schedule and clipping.
+Late invalid rows, aliases, nonfinite values and a failed write all
+preserved prior output. The installed bytecode command trained a BPE
+model which both installed targets reloaded successfully.
+
+In the [four-answer check](../workloads/byte_lm/README.md#fine-tune-on-json-lines)
+loss fell from 5.12694025 to 0.01512390 over 128 updates. Both starting
+formats gave identical weights with a fresh optimizer. All four
+answers matched after the source files were removed. These are
+training examples, so held-out predictions remain a separate check.

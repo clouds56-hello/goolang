@@ -262,9 +262,16 @@ data and checkpoint, compare generated IDs and start a new optimizer.
 
 ### 25. Fine-tune on a file of records
 
-Stream prompts and completions from JSON Lines, start a fresh
-optimizer and publish a new model. Compare every parameter with a
-PyTorch run and preserve prior files if a later record fails.
+[Supervised fine-tuning](../workloads/byte_lm/README.md#fine-tune-on-json-lines)
+streams JSON Lines and publishes a new model. The [comparison](../tests/fine_tune.py)
+matched every PyTorch parameter across uneven updates and checked
+that a bad record late in the file preserved the existing output.
+
+### 26. Check predictions on unseen prompts
+
+Score only completion tokens on a held-out file. Compare against
+unpadded predictions and verify that periodic validation leaves
+training unchanged. Report variation across seeds on disjoint examples.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented
