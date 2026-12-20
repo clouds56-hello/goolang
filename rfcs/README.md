@@ -267,3 +267,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0246](0246-local-llama-directories.md) | Load a local Llama safetensors directory | Implemented |
 | [0247](0247-llama-directory-export.md) | Export a local Llama decoder directory | Implemented |
 | [0248](0248-python-attempt.md) | Handle Python exceptions in a Goo operation | Proposed |
+| [0249](0249-local-tokenizer-inputs.md) | Prepare training IDs with a local tokenizer | Proposed |
