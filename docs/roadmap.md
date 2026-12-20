@@ -18,7 +18,8 @@ and the file-split experiment are on hold.
 | 1 | [Postfix type checks and conversions](../rfcs/0255-postfix-type-ascription.md) | Check a dynamic result once and distinguish it from an explicit conversion |
 | 2 | [Use Python classes as Goo types](../rfcs/0256-python-class-types.md) | Keep Python identity, subclass behavior and gradients through both hosts |
 | 3 | [Describe Python interfaces with `#[pyi]`](../rfcs/0257-python-call-signatures.md) | Check calls and infer method results while permitting dynamic libraries |
-| 4 | Reuse existing Python type information | Check an existing package without running it during compilation |
+| 4 | [Check saved Python callables](../rfcs/0258-python-callable-ascription.md) | Pass a Python bound method to a Goo higher-order function and check every result |
+| 5 | Reuse existing Python type information | Check an existing package without running it during compilation |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
