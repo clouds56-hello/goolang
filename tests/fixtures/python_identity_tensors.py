@@ -14,6 +14,9 @@ head.weight = embedding.weight
 data = embedding.weight
 distinct = data.detach()
 assert api.same(data, head.weight)
+assert api.fields(embedding, head) == (True, False)
+assert api.lookup(head.state_dict(keep_vars=True), "weight", data)
+assert not api.lookup(head.state_dict(), "weight", data)
 assert api.repeated(dict(token=head.weight))
 assert api.different(data, distinct) and distinct.data_ptr() == data.data_ptr()
 assert api.different(data, data.clone())

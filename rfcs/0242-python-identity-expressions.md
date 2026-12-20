@@ -1,6 +1,6 @@
 # RFC 0242 · Compute the right side of Python identity checks
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python identity](0231-python-identity.md), [compound guards](0232-short-circuit-narrowing.md), [shared vocabulary weights](0237-rotary-weight-tying.md)
 
@@ -89,5 +89,22 @@ migration examples require them?
 
 ## Decision and evidence
 
-Proposed to remove temporary references from parameter identity
-checks without changing existing type guards.
+Implemented. Parentheses let callers make the evaluation order
+explicit and keep earlier type guards and postfix calls intact.
+The [parser](../src/parser.rs) first tries a type, restoring any
+split angle operators before retrying as an expression. The
+[type checker](../src/check/python.rs) evaluates the right
+operand once and uses the same identity operation as a named
+reference. The [rotary decoder](../workloads/rotary_lm/src/decoder.goo)
+now checks tied weights directly.
+
+[Compiler checks](../tests/cli/python_identity.rs), a
+[Python caller](../tests/fixtures/python_identity.py) and a
+[tensor client](../tests/fixtures/python_identity_tensors.py)
+cover evaluation order, mutation, errors, short-circuiting,
+macros, closures and shared parameters. Across CPython 3.12–3.14,
+4,845 checks passed in each of debug and release. Another 1,103
+native conformance and runtime checks passed. All 550 binaries
+matched across builds. Decoder checks passed on CPU and CUDA on
+both CPython hosts, as did the CPU fine-tuning and installed
+training wheel checks.

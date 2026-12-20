@@ -123,3 +123,65 @@ def capture():
 refs = [capture() for _ in range(8)]
 gc.collect()
 assert all(ref() is None for ref in refs)
+
+
+# Properties, item access and calls evaluate their operands in order.
+events = []
+
+
+class Owner:
+  def __init__(self, name, value):
+    self.name = name
+    self.value = value
+
+  @property
+  def weight(self):
+    events.append(self.name)
+    return self.value
+
+
+assert api.fields(Owner("a", first), Owner("b", other)) == (False, True)
+assert events == ["a", "b", "a", "b"]
+events.clear()
+assert api.calls(lambda: events.append("left"), lambda: events.append("right"))
+assert events == ["left", "right"]
+events.clear()
+for x, y in [(first, first), (first, other), (None, first), (True, False)]:
+  box = {"token": y}
+  assert api.retained(x, y) is (x is y)
+  assert api.narrowed(x, box) == (x is y, False)
+  assert api.lookup(box, "token", x) is (x is y)
+  assert api.default_lookup(x, box) is (x is y)
+  assert api.default_lookup(x, {}, True)
+  assert api.choices(x, lambda: y, fail, True) is (x is y)
+  assert api.choices(x, fail, lambda: x, False)
+  assert not api.exit_right(x, True)
+  assert api.exit_right(x, False)
+  assert api.exits(x)
+  assert api.right_singletons(x, 3, 8, 1) == (x is True, x is not False, x is None)
+  assert api.right_singletons(x, 8, 8, 2) == (x is False, x is not True, x is None)
+  inside = api.use_slot(box)
+  assert inside(x) is (x is y)
+  box["token"] = x
+  assert inside(x)
+assert not api.short_right(None, fail)
+assert api.short_right(first, lambda: first)
+assert not api.guarded_right(suppress(Failure), first, fail)
+for calls, order in [
+  ((fail, lambda: events.append("right")), []),
+  ((lambda: events.append("left"), fail), ["left"]),
+]:
+  events.clear()
+  try:
+    api.calls(*calls)
+  except Failure as caught:
+    assert caught is exception and events == order
+  else:
+    raise AssertionError("missing identity operand failure")
+  exception.__traceback__ = None
+try:
+  api.lookup([], 7, None)
+except IndexError:
+  pass
+else:
+  raise AssertionError("missing index failure")

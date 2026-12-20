@@ -284,12 +284,17 @@ false true true
   reference name, an imported name like `torch::float64`, a
   Boolean or `None`. Use `is not` to invert the test.
   `value is true` excludes the Python integer `1`.
-- Bind a computed right operand first. For example, after
-  `let embedding = model["tokens"].weight;` the condition
-  `model["head"].weight is embedding` tests weight sharing.
-  Postfix operations already apply to the result of `is`.
-  An explicit `operator::is_(first(), second())` can still
-  compare two computed values and returns a `PyObject`.
+- Parenthesize a [computed right reference](../rfcs/0242-python-identity-expressions.md).
+  Use `tokens.weight is (head.weight)` to check weight sharing
+  or `value is not (table[key])` to test a stored Python object.
+  Each side runs once, left first. In `ready && first() is (second())`
+  neither call runs when `ready` is false.
+- An ungrouped dot, call or index still applies to the test
+  result. For example, `value is target.item` tries to read
+  `item` from a Boolean. Write `value is (target.item)`.
+  Existing type syntax wins where both readings are possible.
+  Use a block like `value is ({ a | b })` for a bitwise expression.
+  Computed values must be `PyObject`, `bool` or `NoneType`.
 - To check for the exact Python class use `py::type(value) is py::list`.
   For a list or subclass use `bool(py::isinstance(value, py::list))`.
   To check a tensor's missing gradient use `parameter.grad is None`.

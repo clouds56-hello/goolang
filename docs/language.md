@@ -1742,6 +1742,9 @@ works when `count` has type `i32 | None`. The opposite branch
 holds the named member. Tests of mutable locals produce booleans
 without changing their types. With a `PyObject` on the left the
 same operators check [Python identity](python.md#check-python-identity).
+Wrap a computed Python reference in parentheses, as in
+`tensor is (model.weight)`. A parenthesized type keeps its
+meaning in a union test.
 
 A Boolean expression can use a narrower type immediately. In
 `a && b`, the right side can assume `a` passed. In `a || b`,

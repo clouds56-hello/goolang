@@ -63,6 +63,7 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
       .collect(),
     block_heads: BTreeMap::new(),
     block_imports: Vec::new(),
+    angle_splits: None,
     pos: 0,
     depth: 0,
     height: 0,
@@ -99,6 +100,8 @@ struct Parser<'s> {
   path_heads: BTreeMap<String, PathHead>,
   block_heads: BTreeMap<usize, BTreeMap<String, PathHead>>,
   block_imports: Vec<BlockImports>,
+  // Only a parenthesized identity target can retry a type as a value.
+  angle_splits: Option<Vec<(usize, Spanned<Token<'s>>)>>,
   pos: usize,
   depth: usize,
   // Deepest expression parsed in the current subtree. A chain parsed
@@ -433,6 +436,9 @@ impl<'s> Parser<'s> {
     // In a type argument list a closing angle can be immediately
     // followed by another angle or by a binding's equals sign.
     if matches!(self.text(), ">>" | ">=") {
+      if let Some(splits) = &mut self.angle_splits {
+        splits.push((self.pos, self.tokens[self.pos].clone()));
+      }
       let span = self.span();
       let rest = Span {
         start: span.start + 1,
@@ -1625,6 +1631,8 @@ impl<'s> Parser<'s> {
       let value = self.span().at(matches!(self.text(), "true" | "True"));
       self.pos += 1;
       IsTarget::Bool(value)
+    } else if self.text() == "(" {
+      self.parenthesized_target()?
     } else if matches!(self.path_heads.get(self.text()), Some(PathHead::Python))
       && self.tokens[self.pos + 1].value.text() == "::"
       && KEYWORDS.contains(&self.tokens[self.pos + 2].value.text())
@@ -1636,6 +1644,26 @@ impl<'s> Parser<'s> {
       IsTarget::TypeOrName(self.ty()?)
     };
     Ok(ExprKind::Is(Box::new(lhs), target, negated))
+  }
+
+  fn parenthesized_target(&mut self) -> Result<IsTarget> {
+    // Prefer existing type syntax, including tuple and function types.
+    // A type parse can split >> or >= in place. Undo just those edits
+    // on a retry so the expression sees the original operators.
+    let start = self.pos;
+    self.angle_splits = Some(Vec::new());
+    let ty = self.ty();
+    let splits = self.angle_splits.take().unwrap();
+    if let Ok(ty) = ty {
+      return Ok(IsTarget::TypeOrName(ty));
+    }
+    for (pos, token) in splits.into_iter().rev() {
+      self.tokens.remove(pos + 1);
+      self.tokens[pos] = token;
+    }
+    self.pos = start;
+    let expr = self.parenthesized(self.span())?;
+    Ok(IsTarget::Computed(Box::new(expr)))
   }
 
   fn range_expr(&mut self, start: Expr, mode: ExprMode) -> Result<ExprKind> {

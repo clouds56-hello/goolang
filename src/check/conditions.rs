@@ -136,11 +136,12 @@ impl Builder<'_, '_> {
     }
 
     let IsTarget::TypeOrName(ty) = target else {
-      return Err(
-        expr
-          .span
-          .error("a Boolean singleton test requires a PyObject"),
-      );
+      let message = if matches!(target, IsTarget::Computed(_)) {
+        "a computed identity reference requires a PyObject on the left"
+      } else {
+        "a Boolean singleton test requires a PyObject"
+      };
+      return Err(expr.span.error(message));
     };
     let Ty::Union(types) = &value.ty else {
       return Err(

@@ -8,13 +8,12 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, simplify Python identity checks on model attributes. Then reduce the cost of adapting a trained decoder by optimizing low-rank projections.
+Next, reduce optimizer memory for fine-tuning by training low-rank projections on a frozen rotary decoder. Then save the adapters separately and export a merged model.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Compare a Python object directly with an expression | Preserve type narrowing and evaluate each side once when checking shared weights or collection members |
-| 2 | Train low-rank adapters on a rotary model | Match a Python reference while keeping the base weights frozen and reducing optimizer state |
-| 3 | Save and reuse rotary adapters | Stop and resume adapter training, reload a small adapter on the correct base and export merged weights |
+| 1 | Train low-rank adapters on a rotary model | Match a Python reference while keeping the base weights frozen and reducing optimizer state |
+| 2 | Save and reuse rotary adapters | Stop and resume adapter training, reload a small adapter on the correct base and export merged weights |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -614,6 +613,14 @@ on another host without the initial bundle. In the
 [Transformers example](../tests/llama_fine_tuning.py), all 21
 exported tensors matched the four-update Python reference to
 within 6.29 × 10⁻⁸ on CPU.
+
+### 66. Compare Python attributes and stored objects directly
+
+Write `tokens.weight is (head.weight)` to compare the parameters
+themselves. The [identity check](python.md#check-python-identity)
+evaluates both properties once in source order. In the
+[rotary decoder](../workloads/rotary_lm/src/decoder.goo)
+it only runs when the model uses shared weights.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -96,3 +96,60 @@ pub fn filter(x: Object, pred: Object) -> Object {
   let item: Object | None = x;
   PyObject::callback((expected: Object) => item is not None && pred(item) is expected)
 }
+
+pub fn fields(first: Object, second: Object) -> (bool, bool) {
+  (first.weight is (second.weight), first.weight is not (second.weight))
+}
+
+pub fn lookup(source: Object, key: Object, expected: Object) -> bool {
+  expected is (source[key])
+}
+
+pub fn calls(left: Object, right: Object) -> bool {
+  left() is (right())
+}
+
+pub fn guarded_right(manager: Object, x: Object, read: Object) -> bool {
+  with manager { return x is (read()); }
+  false
+}
+
+pub fn short_right(x: Object, read: Object) -> bool {
+  x is not None && x is (read())
+}
+
+pub fn use_slot(box: Object) -> Object {
+  PyObject::callback((item: Object) => item is (box["token"]))
+}
+
+pub fn retained(x: Object, other: Object) -> bool {
+  let mut previous = x;
+  previous is ({ previous = other; previous })
+}
+
+pub fn choices(x: Object, left: Object, right: Object, which: bool) -> bool {
+  x is (if which { left() } else { right() })
+}
+
+pub fn right_singletons(x: Object, a: i32, b: i32, c: i32) -> (bool, bool, bool) {
+  (x is (a < b >> c), x is not (a == b), x is ({ None }))
+}
+
+pub fn exit_right(x: Object, stop: bool) -> bool {
+  x is ({ if stop { return false; } x })
+}
+
+pub fn exits(x: Object) -> bool { x is not ({ return true; }) }
+
+fn checked_reference(x: Object | i32, other: Object) -> bool {
+  x is (Object) && x is (other["token"])
+}
+
+pub fn narrowed(x: Object, other: Object) -> (bool, bool) {
+  (checked_reference(x, other), checked_reference(0, other))
+}
+
+#[python(defaults)]
+pub fn default_lookup(x: Object, box: Object, ok: bool = x is (box["token"])) -> bool {
+  ok
+}

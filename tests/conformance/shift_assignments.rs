@@ -18,6 +18,9 @@ fn compact_nested_types_keep_their_initializers_comparisons_and_arrows() {
       let sample: Nested<i32> | str = maybe;
       println(xs, m, maybe);
       println(sample is Option<Option<i32>>==true);
+      assert(sample is (Option<Option<i32>>));
+      let pair: (i32, bool) | str = (1, true);
+      assert(pair is (i32, bool));
       match sample {
         item: Option<Option<i32>>=> println(item),
         _: str => println("str"),

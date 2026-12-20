@@ -427,11 +427,12 @@ pub enum ExprKind {
 }
 
 /// A bare name can denote a union member type or a Python reference.
-/// Boolean singletons are only valid for Python object identity.
+/// Boolean singletons and computed references require Python object identity.
 #[derive(Clone, Debug)]
 pub enum IsTarget {
   TypeOrName(Type),
   Bool(Spanned<bool>),
+  Computed(Box<Expr>),
 }
 
 /// A compact progression with two explicit integer bounds.
@@ -495,6 +496,7 @@ impl ExprKind {
         call.positional.iter().all(&mut visit) && call.named.iter().all(|(_, value)| visit(value))
       }
       E::Capture(_) => true,
+      E::Is(base, IsTarget::Computed(right), _) => visit(base) && visit(right),
       E::Specialize(e, _)
       | E::Spread(e)
       | E::Starred(e)

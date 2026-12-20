@@ -21,11 +21,8 @@ struct Decoder {
 }
 
 fn check_sharing(tokens: PyObject, head: PyObject, tied: bool) -> Result<(), str> {
-  if tied {
-    let output = head.weight;
-    if tokens.weight is not output {
-      return Result::Err("use move_decoder before building the optimizer to restore tied embeddings");
-    }
+  if tied && tokens.weight is not (head.weight) {
+    return Result::Err("use move_decoder before building the optimizer to restore tied embeddings");
   }
   Result::Ok(())
 }

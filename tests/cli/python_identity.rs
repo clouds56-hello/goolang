@@ -75,6 +75,14 @@ fn union_members_and_python_identity_have_separate_requirements() {
       "expected PyObject, found bool",
     ),
     ("x is x.field;", "no field `field` on bool"),
+    ("x is (1 + 2);", "requires a PyObject, bool or None"),
+    ("x is not (missing());", "unknown"),
+    ("x is (x())[0];", "bool"),
+    (
+      "let value: PyObject | i32 = x; value is (x.tag);",
+      "computed identity reference requires a PyObject",
+    ),
+    ("1 is not (x.tag);", "requires a PyObject on the left"),
     ("x is x();", "cannot call a value of type bool"),
     ("let y: i32 | None = 1; y is true;", "requires a PyObject"),
     ("let y: i32 | str = 1; y is not None;", "is not a member of"),
@@ -109,10 +117,12 @@ fn lexical_identity_operands_keep_macro_and_file_scope() {
     macro saved($input) {
       let local = $input;
       let other = local;
-      other is local && py::type(other) is expected
+      other is local && py::type(other) is expected &&
+        $input is (container(item: local).item) && local is ($input)
     }
     use python::builtins as py;
     use python::builtins::list as expected;
+    use python::types::SimpleNamespace as container;
     "#,
   );
   let source = r#"
@@ -140,4 +150,28 @@ fn lexical_identity_operands_keep_macro_and_file_scope() {
       "true false true\n"
     );
   }
+}
+
+#[test]
+fn computed_guide_and_operator_recovery() {
+  let rfc = include_str!("../../rfcs/0242-python-identity-expressions.md");
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "guide.goo", rfc_sample(rfc, "rust"));
+  for target in ["python", "native"] {
+    if target == "native" && goolang::native::check_host().is_err() {
+      continue;
+    }
+    let output = success(root, &["run", "-t", target, "guide.goo"]);
+    assert_eq!(output, rfc_sample(rfc, "text"));
+  }
+  fails(root, &["check", "guide.goo", "-t", "wasm"], "Python import");
+  // Both tokens may initially look like the end of a generic type.
+  // A failed type parse must leave the expression's tokens intact.
+  for op in [">>", ">="] {
+    goolang::parse(&format!("fn test() {{ x is (a < b {op} c); }}")).unwrap();
+  }
+  let nested = format!("{}item(){}", "x is (".repeat(90), ")".repeat(90));
+  let err = goolang::parse(&format!("fn test() {{ {nested}; }}")).unwrap_err();
+  assert!(err.to_string().contains("nesting limit"));
 }

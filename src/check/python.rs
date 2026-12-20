@@ -56,8 +56,9 @@ fn operand(value: Value, operation: &str, span: Span) -> Result<PythonArg> {
 
 impl Builder<'_, '_> {
   pub(super) fn python_identity(&mut self, left: Reg, target: &IsTarget) -> Result<Reg> {
-    let right = match target {
-      IsTarget::Bool(value) => self.value(Ty::Bool, Op::Bool(value.value)),
+    let (right, span) = match target {
+      IsTarget::Bool(value) => (self.value(Ty::Bool, Op::Bool(value.value)), value.span),
+      IsTarget::Computed(expr) => (self.expr(expr, None)?, expr.span),
       IsTarget::TypeOrName(ty) => {
         let TypeKind::Named(name, args) = &ty.value else {
           return Err(ty.span.error("Python identity expects a name or singleton"));
@@ -68,20 +69,23 @@ impl Builder<'_, '_> {
               .error("Python identity expects a name without type arguments"),
           );
         }
-        if name == "None" {
+        let value = if name == "None" {
           self.literal(Constant::None)
         } else {
-          let value = self.read(&ty.span.at(name.clone()))?;
-          if !matches!(value.ty, Ty::PyObject | Ty::Bool | Ty::NoneType) {
-            return Err(ty.span.error(format!(
-              "Python identity requires a PyObject, bool or None, found {}",
-              value.ty
-            )));
-          }
-          value
-        }
+          self.read(&ty.span.at(name.clone()))?
+        };
+        (value, ty.span)
       }
     };
+    if right.ty == Ty::Never {
+      return Ok(right.reg);
+    }
+    if !matches!(right.ty, Ty::PyObject | Ty::Bool | Ty::NoneType) {
+      return Err(span.error(format!(
+        "Python identity requires a PyObject, bool or None, found {}",
+        right.ty
+      )));
+    }
     let right = PythonArg {
       reg: right.reg,
       ty: right.ty,

@@ -135,3 +135,6 @@ On a local CUDA device, strict FP32 runs matched through 67 updates
 on both hosts, including restarts after 23 and 35 updates.
 [The next RFC](0232-short-circuit-narrowing.md) addresses
 compound Boolean guards on Goo unions.
+
+[RFC 0242](0242-python-identity-expressions.md) adds computed
+right operands in parentheses.

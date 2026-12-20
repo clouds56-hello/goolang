@@ -327,8 +327,10 @@ impl Expansion<'_, '_> {
       }
       E::Is(base, target, _) => {
         self.expr(base, depth)?;
-        if let IsTarget::TypeOrName(ty) = target {
-          self.ty(ty);
+        match target {
+          IsTarget::TypeOrName(ty) => self.ty(ty),
+          IsTarget::Computed(right) => self.expr(right, depth)?,
+          IsTarget::Bool(_) => (),
         }
       }
       E::Literal(_) | E::Int(_) | E::Bool(_) | E::Str(_) => (),
