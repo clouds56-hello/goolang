@@ -231,7 +231,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0210](0210-adapter-files.md) | Compact adapter files | Implemented |
 | [0211](0211-python-unpacking.md) | Unpack Python iterables in bindings | Implemented |
 | [0212](0212-causal-attention.md) | Causal scaled dot product attention | Implemented |
-| [0213](0213-python-call-expansion.md) | Expand arguments in Python calls | Proposed |
+| [0213](0213-python-call-expansion.md) | Expand arguments in Python calls | Implemented |
 | [0214](0214-data-parallel-training.md) | Token-weighted data parallel training | Proposed |
 | [0215](0215-generation-cache.md) | Reuse attention keys and values during generation | Proposed |
 | [0216](0216-parallel-record-restart.md) | Restart data parallel training on JSON Lines shards | Proposed |

@@ -313,6 +313,59 @@ impl Builder {
         self.pair(left.reg, right.reg);
         self.asm.op(BinaryOp, arithmetic_code(*op));
       }
+      PythonOp::Positional => self.asm.op(BuildList, 0),
+      PythonOp::Keywords => self.asm.op(BuildMap, 0),
+      PythonOp::PushArgument {
+        list,
+        value,
+        expand,
+      } => {
+        self.pair(*list, value.reg);
+        self
+          .asm
+          .op(if *expand { ListExtend } else { ListAppend }, 1);
+        self.asm.op(PopTop, 0);
+        self.literal(Literal::None);
+      }
+      PythonOp::MergeKeywords {
+        function,
+        dict,
+        label,
+        value,
+      } => {
+        // DICT_MERGE uses the callable below the argument slots for
+        // diagnostics. Use a real reference for the unused self slot
+        // so these temporary entries can all be popped as objects.
+        self.pair(*function, *function);
+        self.literal(Literal::None);
+        self.load(*dict);
+        if let Some(name) = label {
+          self.literal(Literal::Text(name.clone()));
+          self.load(value.reg);
+          self.asm.op(BuildMap, 1);
+        } else {
+          self.load(value.reg);
+        }
+        self.asm.op(DictMerge, 1);
+        for _ in 0..4 {
+          self.asm.op(PopTop, 0);
+        }
+        self.literal(Literal::None);
+      }
+      PythonOp::CallExpanded {
+        function,
+        list,
+        dict,
+      } => {
+        self.callable(|b| b.load(*function));
+        self.load(*list);
+        self.asm.op(CallIntrinsic1, 6); // INTRINSIC_LIST_TO_TUPLE
+        self.load(*dict);
+        self.asm.op(
+          CallFunctionEx,
+          u32::from(self.asm.version != Version::Py314),
+        );
+      }
       PythonOp::Call {
         function,
         args,

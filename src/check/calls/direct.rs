@@ -175,6 +175,18 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
     span: Span,
   ) -> Result<Value> {
+    if let Some(arg) = args
+      .positional
+      .iter()
+      .chain(args.named.iter().map(|(_, expr)| expr))
+      .find(|expr| matches!(expr.value, ExprKind::Starred(_)))
+    {
+      return Err(
+        arg
+          .span
+          .error("dynamic argument expansion requires a Python call"),
+      );
+    }
     let mut inputs = args.positional_inputs();
     let named = args.named;
     let choices = &targets.choices;

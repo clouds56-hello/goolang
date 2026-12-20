@@ -590,6 +590,12 @@ This checks memorization of the training examples. Use a separate
 validation set to assess predictions on unseen records. The
 [tests](../../tests/collation.py) cover Unicode, masking, field
 errors and [RFC 0200](../../rfcs/0200-prompt-completion-records.md).
+The example's `make_loader(rows, collate, options)` passes
+[`**options`](../../docs/python.md#forward-a-python-call) to PyTorch.
+For example, `{"batch_size": 2, "drop_last": False}` selects batches
+of two and keeps a short final batch. The helper fixes `num_workers`
+and `collate_fn`. Passing either again raises `TypeError`.
+
 The [loader comparison](../../tests/loader_iteration.py) checks
 gradients, weights and AdamW state against independent PyTorch updates
 after every full and partial batch, including with byte-pair tokens.

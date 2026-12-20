@@ -103,6 +103,26 @@ pub enum PythonOp {
     args: Vec<PythonArg>,
     keywords: Vec<String>,
   },
+  // Expanded calls accumulate Python arguments in source order.
+  // Each extend or merge runs before evaluating the next operand.
+  Positional,
+  Keywords,
+  PushArgument {
+    list: Reg,
+    value: PythonArg,
+    expand: bool,
+  },
+  MergeKeywords {
+    function: Reg,
+    dict: Reg,
+    label: Option<String>,
+    value: PythonArg,
+  },
+  CallExpanded {
+    function: Reg,
+    list: Reg,
+    dict: Reg,
+  },
   Convert(goo_runtime::Kind, Reg),
   /// Bind an existing Goo closure to a checked Python entry point.
   Callback {

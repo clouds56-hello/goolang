@@ -1382,7 +1382,28 @@ impl<'s> Parser<'s> {
             .help("Use `=` to give a parameter a default in its declaration."),
         );
       }
-      if label && self.tokens[self.pos + 1].value.text() == ":" {
+      if matches!(self.text(), "*" | "**") {
+        let start = self.span();
+        let mapping = self.text() == "**";
+        if !allow_spread {
+          return Err(start.error("macro arguments cannot use Python expansion"));
+        }
+        if !mapping && !named.is_empty() {
+          return Err(start.error("positional arguments must precede named arguments"));
+        }
+        self.pos += 1;
+        if matches!(self.text(), ")" | ",") {
+          return Err(start.error("expected an expression to expand"));
+        }
+        let value = self.expr()?;
+        let arg = self.since(start).at(ExprKind::Starred(Box::new(value)));
+        if mapping {
+          // Keep the marker's exact span in place of a keyword label.
+          named.push((start.at("**".to_owned()), arg));
+        } else {
+          positional.push(arg);
+        }
+      } else if label && self.tokens[self.pos + 1].value.text() == ":" {
         let name = self.word()?;
         self.expect(":")?;
         named.push((name, self.expr()?));

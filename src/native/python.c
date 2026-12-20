@@ -251,6 +251,95 @@ static W py_set_item(W ref, GooArg index, GooArg assigned) {
   return 0;
 }
 
+// Dynamic arguments are accumulated as each expression is evaluated.
+// Only these private containers are mutated.
+static W py_push_arg(W list, GooArg arg, W expand) {
+  PyObject *value = arg.convert(arg.value);
+  if (expand) {
+    drop(checked(PyObject_CallMethod(py_get(list), "extend", "(O)", value)));
+  } else if (PyList_Append(py_get(list), value) < 0) {
+    py_error();
+  }
+  drop(value);
+  return 0;
+}
+
+// CPython's DICT_MERGE interprets these exceptions as keyword errors
+// even when a custom mapping raised them from keys() or __getitem__.
+_Noreturn static void py_keyword_error(void) {
+  if (PyErr_ExceptionMatches(PyExc_AttributeError)) {
+    PyErr_SetString(PyExc_TypeError, "argument after ** must be a mapping");
+  } else if (PyErr_ExceptionMatches(PyExc_KeyError)) {
+    PyObject *error = PyErr_GetRaisedException();
+    PyObject *args = PyException_GetArgs(error);
+    if (PyTuple_GET_SIZE(args) == 1) {
+      PyErr_Format(PyExc_TypeError, "multiple values for keyword argument '%S'",
+        PyTuple_GET_ITEM(args, 0));
+      Py_DECREF(error);
+    } else {
+      PyErr_SetRaisedException(error);
+    }
+    Py_DECREF(args);
+  }
+  py_error();
+}
+
+static void py_require_new_key(PyObject *dict, PyObject *key) {
+  int present = PyDict_Contains(dict, key);
+  if (present < 0) py_keyword_error();
+  if (present) {
+    PyErr_Format(PyExc_TypeError, "multiple values for keyword argument '%S'", key);
+    py_error();
+  }
+}
+
+static W py_merge_keywords(W dict, const char *label, GooArg arg) {
+  PyObject *dest = py_get(dict);
+  PyObject *value = arg.convert(arg.value);
+  if (label) {
+    PyObject *key = checked(PyUnicode_FromString(label));
+    py_require_new_key(dest, key);
+    if (PyDict_SetItem(dest, key, value) < 0) py_keyword_error();
+    drop(key);
+  } else if (PyDict_Check(value) && Py_TYPE(value)->tp_iter == PyDict_Type.tp_iter) {
+    // CPython expands a dict using its stored entries unless the
+    // subclass replaces iteration. Merge without overwriting earlier
+    // labels. Every input must have added exactly one new entry.
+    Py_ssize_t before = PyDict_Size(dest);
+    Py_ssize_t count = PyDict_Size(value);
+    if (PyDict_Merge(dest, value, 0) < 0) py_keyword_error();
+    if (PyDict_Size(dest) - before != count) {
+      PyErr_SetString(PyExc_TypeError, "multiple values for a keyword argument");
+      py_error();
+    }
+  } else {
+    PyObject *keys = PyMapping_Keys(value);
+    if (!keys) py_keyword_error();
+    checked(keys);
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(keys); i++) {
+      // A mapping may return its own list and mutate it during lookup.
+      PyObject *key = checked(Py_NewRef(PyList_GET_ITEM(keys, i)));
+      py_require_new_key(dest, key);
+      PyObject *item = PyObject_GetItem(value, key);
+      if (!item) py_keyword_error();
+      checked(item);
+      if (PyDict_SetItem(dest, key, item) < 0) py_keyword_error();
+      drop(item);
+      drop(key);
+    }
+    drop(keys);
+  }
+  drop(value);
+  return 0;
+}
+
+static W py_expanded_call(W ref, W list, W dict) {
+  PyObject *values = checked(PyList_AsTuple(py_get(list)));
+  PyObject *result = PyObject_Call(py_get(ref), values, py_get(dict));
+  drop(values);
+  return py_hold(result);
+}
+
 static W py_call(W ref, W positional, W count, const GooArg *args) {
   PyObject *values = checked(PyTuple_New(positional));
   PyObject *keywords = count > positional ? checked(PyDict_New()) : NULL;

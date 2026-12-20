@@ -11,7 +11,31 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
       visit(dest);
       match op {
         Op::Python(op) => match &mut **op {
-          PythonOp::Imported(_) | PythonOp::IterEnd => (),
+          PythonOp::Imported(_) | PythonOp::IterEnd | PythonOp::Positional | PythonOp::Keywords => {
+          }
+          PythonOp::PushArgument { list, value, .. } => {
+            visit(list);
+            visit(&mut value.reg);
+          }
+          PythonOp::MergeKeywords {
+            function,
+            dict,
+            value,
+            ..
+          } => {
+            visit(function);
+            visit(dict);
+            visit(&mut value.reg);
+          }
+          PythonOp::CallExpanded {
+            function,
+            list,
+            dict,
+          } => {
+            visit(function);
+            visit(list);
+            visit(dict);
+          }
           PythonOp::Attribute(r, _)
           | PythonOp::Iter(r)
           | PythonOp::Unpack(r, _)

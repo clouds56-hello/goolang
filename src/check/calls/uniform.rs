@@ -54,6 +54,11 @@ pub(super) fn check_value_args(span: Span, types: &[Type], labels: &[(Ident, Exp
 }
 
 fn named_value_error(label: &Ident) -> Diagnostic {
+  if label.value == "**" {
+    return label
+      .span
+      .error("dynamic argument expansion requires a Python call");
+  }
   label
     .span
     .error("named arguments require a declared function")
@@ -98,7 +103,8 @@ impl<'p> Builder<'p, '_> {
     }
     if matches!(
       base.value,
-      E::List(..)
+      E::Starred(..)
+        | E::List(..)
         | E::Dict(..)
         | E::Set(..)
         | E::Comprehension(..)

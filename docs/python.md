@@ -70,6 +70,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
 | `x * scale + bias` | [Compute with a Python value](#arithmetic-with-python-values) and retain the result |
 | `optimizer.step(closure: callback)` | Pass a Python callable with a keyword label |
+| `call(*values, **options)` | [Forward a Python call](#forward-a-python-call) |
 | `for batch in loader { ... }` | [Read one Python item at a time](#iterate-over-python-objects) |
 | `for (inputs, labels) in loader { ... }` | [Unpack each Python batch](#unpack-python-iterables) |
 | `PyObject::callback(score)` | Let Python call the typed Goo function `score` |
@@ -109,6 +110,52 @@ a target. `goo check` checks the Goo code without executing Python.
 `goo check -t wasm` rejects Python imports, including unused bindings.
 Keep reusable preprocessing in a separate portable package and depend on
 it from the program that imports Python.
+
+## Forward a Python call
+
+Use `*` to expand an iterable into positional arguments and `**`
+to expand a mapping into keyword arguments. For example, you can
+send a generator and an existing set of options to Python's `print`.
+
+```rust
+use python::builtins as py;
+
+fn main() {
+  let values = py::iter([3, 5]);
+  let options = py::dict(sep: "/", end: "!\n");
+  py::print(2, *values, 7, **options);
+  let row = py::dict(**{"source": "train"}, count: 4);
+  py::print(row["source"], row["count"]);
+}
+```
+
+```text
+2/3/5/7!
+train 4
+```
+
+The [DataLoader example](../workloads/learn_records/src/main.goo)
+sets `num_workers: 0` and `collate_fn: collate` in Goo and accepts
+the project's batching options with `**options`.
+
+- Put positional arguments and `*` sources before labels and `**`
+  sources. Use several expansions if needed. Each source runs once
+  and expands before the next argument runs. Use a finite iterable.
+- A `*` source can be a Python object or a convertible Goo sequence,
+  dictionary or set. A `**` source can be a Python mapping or a
+  Goo dictionary with `str` keys. Python requires string keywords.
+  Passing an iterable of pairs after `**` fails. A mapping can supply
+  names that would be awkward to spell as Goo labels.
+- Explicit labels must be unique. If a mapping supplies a duplicate
+  keyword, Python raises `TypeError` before the callable runs.
+  During `**` expansion, CPython also reports an `AttributeError`
+  or a single-argument `KeyError` from a mapping as `TypeError`.
+  Expanding a generator can consume it even if the call fails.
+- These forms require a dynamic Python call. Use [`...pair`](language.md#tuple-arguments)
+  to expand a tuple of known shape in Goo or Python calls. Passing
+  `pair` without a prefix still supplies one argument.
+
+See [RFC 0213](../rfcs/0213-python-call-expansion.md).
 
 ## Arithmetic with Python values
 

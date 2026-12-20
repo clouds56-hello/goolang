@@ -1,6 +1,6 @@
 # RFC 0213 · Expand arguments in Python calls
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Tuple arguments](0125-tuple-arguments.md), [Python keyword arguments](0183-python-keyword-arguments.md), [Python iteration](0205-python-iteration.md), [Python bindings](0211-python-unpacking.md)
 
@@ -26,7 +26,7 @@ fn main() {
   let options = py::dict(sep: "/", end: "!\n");
   py::print(2, *values, 7, **options);
   let row = py::dict(**{"source": "train"}, count: 4);
-  println(str(row["source"]), int(row["count"]));
+  py::print(row["source"], row["count"]);
 }
 ```
 
@@ -68,8 +68,11 @@ caller's choices for batch size and shuffling. An option named
   iterable. Python decides the order supplied by an opaque object.
   A repeated keyword across sources, a non-string keyword or an
   incompatible dynamic source raises Python `TypeError`. Do not
-  silently replace an earlier value. Preserve user exceptions and
-  the usual behavior of `with` on both hosts.
+  silently replace an earlier value. Follow CPython's exception
+  rules for expansion. While merging a mapping, an `AttributeError`
+  or single-argument `KeyError` becomes a `TypeError`, including when
+  raised by `keys` or item lookup. Propagate other user exceptions
+  and preserve the usual behavior of `with` on both hosts.
 - Keep Python objects alive during subsequent expansion and Python
   reentry. Pass through live Python objects, including tensors with
   gradients, without copying their data. Do not modify the argument
@@ -111,4 +114,17 @@ signature on export would require separate designs.
 
 ## Decision and evidence
 
-Proposed to forward Python configuration and argument collections.
+Implemented ordered expansion for dynamic Python calls in
+[the checker](../src/check/python.rs), [CPython bytecode](../src/python/emit.rs)
+and [native hosting](../src/native/python.c). Ordinary calls retain
+their existing path. A [cross-host client](../tests/fixtures/python_expansion.py)
+checks source order, identity, errors during lookup, CPython's
+keyword error translation and cleanup on Python 3.12 through 3.14.
+[Compiler tests](../tests/cli/python_expansion.rs) cover static
+restrictions and wide argument lists.
+
+Both kinds of installed wheel ran the [Goo loader](../workloads/learn_records/src/main.goo)
+with Python-supplied batching options. Its [training comparison](../tests/loader_iteration.py)
+matched gradients, parameters and optimizer state after each step.
+Both compiler profiles, native conformance and the example
+comparison passed.

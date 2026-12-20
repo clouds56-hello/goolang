@@ -1176,6 +1176,8 @@ A spread evaluates its source once at its written position. If the first field i
 
 An inline tuple passes its fields directly. For a parameter of type `bytearray`, `edit(...(b"go",))` receives the same hint as `edit(b"go")`. With `let args = (b"go",);` the stored field is already `bytes`. Use `let args: (bytearray,) = (b"go",);` to choose the editable type when creating the tuple.
 
+For a dynamic Python call, [`*values` and `**options`](python.md#forward-a-python-call) can supply arguments from a runtime iterable or mapping. A statically resolved Goo call still needs a tuple of known width for `...`.
+
 The [walking route](../examples/coordinates.goo) uses a pair of points for each leg. See [RFC 0125](../rfcs/0125-tuple-arguments.md) for evaluation order and the combined type limit for computed spreads.
 
 ### Parameter patterns

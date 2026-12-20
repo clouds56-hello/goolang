@@ -65,7 +65,17 @@ def compare(vocab, records, examples):
     steps.append(len(pairs))
 
   optimizer.register_step_post_hook(verify_step)
-  loader = DataLoader(records, batch_size=2, num_workers=0, collate_fn=prepare)
+  options = {"batch_size": 2, "drop_last": False}
+  loader = learn_records.make_loader(records, prepare, options)
+  assert isinstance(loader, DataLoader) and loader.collate_fn is prepare
+  assert options == {"batch_size": 2, "drop_last": False}
+  for reserved in ("num_workers", "collate_fn"):
+    try:
+      learn_records.make_loader(records, prepare, {reserved: None})
+    except TypeError:
+      pass
+    else:
+      raise AssertionError(f"replaced {reserved}")
 
   def train(rows):
     return learn_records.train_epoch(model, optimizer, rows)

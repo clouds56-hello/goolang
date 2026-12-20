@@ -392,6 +392,33 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
         };
         format!("{f}(py_get(r[{reg}]))")
       }
+      PythonOp::Positional => "py_hold(PyList_New(0))".into(),
+      PythonOp::Keywords => "py_hold(PyDict_New())".into(),
+      PythonOp::PushArgument {
+        list,
+        value,
+        expand,
+      } => format!(
+        "py_push_arg(r[{list}], {}, {})",
+        self.positional(value),
+        u32::from(*expand)
+      ),
+      PythonOp::MergeKeywords {
+        dict, label, value, ..
+      } => {
+        let key = label
+          .as_ref()
+          .map_or_else(|| "NULL".into(), |name| escape(name.as_bytes()));
+        format!(
+          "py_merge_keywords(r[{dict}], {key}, {})",
+          self.positional(value)
+        )
+      }
+      PythonOp::CallExpanded {
+        function,
+        list,
+        dict,
+      } => format!("py_expanded_call(r[{function}], r[{list}], r[{dict}])"),
       PythonOp::Call {
         function,
         args,

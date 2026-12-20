@@ -373,7 +373,18 @@ impl Builder<'_, '_> {
     if !types.is_empty() {
       return Err(span.error("a Python call cannot take Goo type arguments"));
     }
-    crate::resolve::unique(named.iter().map(|(name, _)| name), "named argument")?;
+    let explicit = named
+      .iter()
+      .filter(|(_, expr)| !matches!(expr.value, ExprKind::Starred(_)))
+      .map(|(name, _)| name);
+    crate::resolve::unique(explicit, "named argument")?;
+    if positional
+      .iter()
+      .chain(named.iter().map(|(_, expr)| expr))
+      .any(|expr| matches!(expr.value, ExprKind::Starred(_)))
+    {
+      return self.expanded_call(function.reg, first, positional, named, span);
+    }
     let mut args = Vec::new();
     if let Some(value) = first {
       argument(&value.ty, span)?;
@@ -383,17 +394,119 @@ impl Builder<'_, '_> {
       });
     }
     for expr in positional {
-      args.push(self.python_argument(expr)?);
+      let arg = self.python_argument(expr)?;
+      if arg.ty == Ty::Never {
+        return Ok(Value::never());
+      }
+      args.push(arg);
     }
     let mut keywords = Vec::new();
     for (name, expr) in named {
+      let arg = self.python_argument(expr)?;
+      if arg.ty == Ty::Never {
+        return Ok(Value::never());
+      }
       keywords.push(name.value.clone());
-      args.push(self.python_argument(expr)?);
+      args.push(arg);
     }
     Ok(self.python_value(PythonOp::Call {
       function: function.reg,
       args,
       keywords,
+    }))
+  }
+
+  fn expanded_call(
+    &mut self,
+    function: Reg,
+    first: Option<Value>,
+    positional: &[Expr],
+    named: &[(Ident, Expr)],
+    span: Span,
+  ) -> Result<Value> {
+    let list = self.python_value(PythonOp::Positional).reg;
+    if let Some(first) = first {
+      if first.ty == Ty::Never {
+        return Ok(Value::never());
+      }
+      argument(&first.ty, span)?;
+      let value = PythonArg {
+        reg: first.reg,
+        ty: first.ty,
+      };
+      self.op(Op::Python(Box::new(PythonOp::PushArgument {
+        list,
+        value,
+        expand: false,
+      })));
+    }
+    for expr in positional {
+      let (source, expand) = match &expr.value {
+        ExprKind::Starred(source) => (source.as_ref(), true),
+        _ => (expr, false),
+      };
+      let value = self.python_argument(source)?;
+      if value.ty == Ty::Never {
+        return Ok(Value::never());
+      }
+      if expand
+        && !matches!(
+          value.ty,
+          Ty::PyObject
+            | Ty::Bytes
+            | Ty::Str
+            | Ty::ByteArray
+            | Ty::MemoryView
+            | Ty::Range
+            | Ty::List(_)
+            | Ty::Tuple(_)
+            | Ty::Set(..)
+            | Ty::Dict(..)
+        )
+      {
+        return Err(
+          expr
+            .span
+            .error(format!("`*` requires an iterable, found {}", value.ty)),
+        );
+      }
+      self.op(Op::Python(Box::new(PythonOp::PushArgument {
+        list,
+        value,
+        expand,
+      })));
+    }
+    let dict = self.python_value(PythonOp::Keywords).reg;
+    for (name, expr) in named {
+      let (source, label) = match &expr.value {
+        ExprKind::Starred(source) => (source.as_ref(), None),
+        _ => (expr, Some(name.value.clone())),
+      };
+      let value = self.python_argument(source)?;
+      if value.ty == Ty::Never {
+        return Ok(Value::never());
+      }
+      if label.is_none()
+        && value.ty != Ty::PyObject
+        && !matches!(&value.ty, Ty::Dict(k, _) if **k == Ty::Str)
+      {
+        return Err(
+          expr
+            .span
+            .error("`**` requires a Python object or a dictionary with string keys"),
+        );
+      }
+      self.op(Op::Python(Box::new(PythonOp::MergeKeywords {
+        function,
+        dict,
+        label,
+        value,
+      })));
+    }
+    Ok(self.python_value(PythonOp::CallExpanded {
+      function,
+      list,
+      dict,
     }))
   }
 }

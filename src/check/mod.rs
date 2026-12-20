@@ -558,6 +558,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),
       E::Tuple(_) => self.tuple(expr, hint),
       E::Spread(_) => Err(span.error("`...` requires a positional argument")),
+      E::Starred(_) => Err(span.error("dynamic argument expansion requires a Python call")),
       E::List(items) => self.list(items, hint, span),
       E::Comprehension(output, generators) => self.comprehension(output, generators, hint, span),
       E::Dict(items) => self.dict_literal(items, hint, span),

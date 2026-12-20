@@ -1,0 +1,86 @@
+use python::{PyObject, builtins as py};
+
+type Object = PyObject;
+
+pub fn forward(call: Object, args: Object, kwargs: Object) -> Object {
+  call(*args, **kwargs)
+}
+
+pub fn positional(call: Object, args: Object) -> Object {
+  call(*args)
+}
+
+pub fn keywords(call: Object, options: Object) -> Object {
+  call(**options)
+}
+
+pub fn mixed(call: Object, a: Object, b: Object, c: Object, d: Object) -> Object {
+  let position = (2, 3);
+  call(0, *a, ...position, *b, 6, x: 7, **c, y: 9, **d,)
+}
+
+pub fn member(receiver: Object, take: Object) -> Object {
+  receiver().invoke(take("a"), *take("args"), take("b"), c: take("c"),
+    **take("extra"), d: take("d"), **take("last"))
+}
+
+pub fn stored(read: Object, next: Object) -> Object {
+  let mut f = read;
+  f(*{ f = next; py::iter([1, 2]) }, **py::dict(n: 3))
+}
+
+pub fn take(call: Object, first: Object, last: Object) -> Object {
+  call(**first, **last)
+}
+
+pub fn static_inputs(call: Object) -> Object {
+  call(*[1, 2], *(3, 4), *"ab", *b"cd", *range(5, 7), **{"z": 8, "a": 9})
+}
+
+pub fn aliases(call: Object, source: Object, mutate: Object) -> Object {
+  call(*source, mutate(), *source, **{"p": 3})
+}
+
+pub fn via_dot(call: Object, items: Object, options: Object) -> Object {
+  17.call(*items, **options)
+}
+
+pub fn via_callback(call: Object, options: Object) -> Object {
+  PyObject::callback((args: Object) => call(*args, **options))
+}
+
+pub fn through_macro(call: Object, args: Object, settings: Object) -> Object {
+  @invoke(call, args, settings)
+}
+
+macro invoke($f, $args, $settings) {
+  $f(*$args, **$settings)
+}
+
+#[python(defaults)]
+pub fn using_default(call: Object, args: Object, options: Object,
+  value: Object = call(*args, **options)) -> Object {
+  value
+}
+
+pub fn context(manager: Object, call: Object, args: Object, kwargs: Object) -> i32 {
+  with manager {
+    call(*args, **kwargs);
+    return 1;
+  }
+  2
+}
+
+pub fn leave(call: Object, args: Object) -> i32 {
+  call(*args, **{ return 3; })
+}
+
+pub fn construct(args: Object, options: Object) -> Object {
+  py::dict(*args, **options)
+}
+
+pub fn precedence(options: Object) -> Object {
+  let copied = py::dict(**options);
+  copied.update(**{"size": 2 ** 3 * 4});
+  copied
+}

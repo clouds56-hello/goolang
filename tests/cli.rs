@@ -30,6 +30,8 @@ mod protocols;
 mod public_overloads;
 #[path = "cli/python_defaults.rs"]
 mod python_defaults;
+#[path = "cli/python_expansion.rs"]
+mod python_expansion;
 #[path = "cli/python_iteration.rs"]
 mod python_iteration;
 #[path = "cli/python_keywords.rs"]

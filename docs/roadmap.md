@@ -339,9 +339,16 @@ available because the speed difference varies with workload.
 
 ### 36. Forward a Python call
 
-Reuse a project's existing positional arguments and keyword settings
-in a Goo component. Verify calls to Python, including one-shot input,
-duplicate keys and failed conversions.
+[Argument expansion](python.md#forward-a-python-call) forwards a
+Python iterable and a mapping to the original callable. The installed
+[DataLoader test](../tests/loader_iteration.py) passes batching options
+from Python and checks that the Goo collator stays in place.
+
+### 37. Train a shared model on two CPU workers
+
+Distribute examples between two local processes. Check that a
+synchronized update gives each valid token the same weight, even
+when workers receive different numbers of examples and labels.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

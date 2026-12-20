@@ -8,6 +8,12 @@ use python::builtins as py;
 use python::torch::utils::data::DataLoader;
 use python::torch::optim::AdamW;
 
+// Keep the Goo callback in this process. The caller can choose
+// batching and sampling without replacing the collator.
+pub fn make_loader(rows: PyObject, collate: PyObject, options: PyObject) -> PyObject {
+  DataLoader(rows, num_workers: 0, collate_fn: collate, **options)
+}
+
 // A loader may supply a shorter final batch or no batches at all.
 pub fn train_epoch(model: PyObject, optimizer: PyObject, loader: PyObject) -> int {
   let mut updates = 0n;
@@ -30,7 +36,7 @@ fn main() {
   ];
   let model = create_model();
   let Result::Ok(collate) = make_text_collator(model) else { assert(false); return; };
-  let loader = DataLoader(rows, batch_size: 3, num_workers: 0, collate_fn: collate);
+  let loader = make_loader(py::list(rows), collate, py::dict(batch_size: 3));
   let (inputs, labels) = collate(rows);
   let optimizer = AdamW(model.parameters(), lr: 0.003);
   let measure = () => float(loss_for(model, inputs, labels).item());

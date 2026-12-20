@@ -412,6 +412,9 @@ pub enum ExprKind {
   /// Expand a tuple in a positional argument. Inline tuple literals
   /// supply their fields directly during parsing.
   Spread(Box<Expr>),
+  /// Runtime expansion. The positional or named list determines
+  /// whether this expands an iterable (`*`) or a mapping (`**`).
+  Starred(Box<Expr>),
   Field(Box<Expr>, Ident),
   Index(Box<Expr>, Box<Expr>),
   Slice(Box<Expr>, SliceBounds),
@@ -486,6 +489,7 @@ impl ExprKind {
       E::Capture(_) => true,
       E::Specialize(e, _)
       | E::Spread(e)
+      | E::Starred(e)
       | E::Field(e, _)
       | E::Try(e)
       | E::Is(e, _)
