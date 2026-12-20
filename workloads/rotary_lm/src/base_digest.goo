@@ -1,10 +1,8 @@
 // Identify a frozen decoder by its values, independent of Python
 // serialization, device, execution options and adapter configuration.
-use python::{PyObject, torch, hashlib, json, sys, operator};
+use python::{PyObject, torch, hashlib, json, sys};
 use python::builtins as py;
 use llama_weights::Dimensions;
-
-fn call(method: PyObject) -> Result<PyObject, PyObject> = operator::call;
 
 fn update(hash: PyObject, weight: PyObject) -> bool {
   // No array package is required. Give hashlib a byte buffer when
@@ -14,7 +12,7 @@ fn update(hash: PyObject, weight: PyObject) -> bool {
     let host = part.cpu();
     if !bool(host.isfinite().all().item()) { return false; }
     let raw = host.view(torch::uint8);
-    if let Result::Ok(buffer) = call(raw.numpy) {
+    if let Result::Ok(buffer) = PyObject::attempt(() => raw.numpy()) {
       hash.update(buffer);
     } else {
       for chunk in raw.split(65536) {

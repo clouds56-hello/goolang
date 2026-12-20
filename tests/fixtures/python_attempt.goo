@@ -1,0 +1,117 @@
+use python::{PyObject, operator};
+use python::builtins as py;
+
+type Object = PyObject;
+type Attempt<T> = Result<T, Object>;
+
+struct Packet { id: int, items: [int], }
+
+impl Packet {
+  fn total(self) -> int { self.id + self.items[0] }
+}
+
+fn integer() -> int { 42n }
+
+fn nothing() {}
+
+fn empty() -> Attempt<[int]> { Object::attempt(() => []) }
+
+fn narrow(value: Object) -> i32 = operator::call;
+fn checked(value: Object) -> Attempt<i32> = operator::call;
+
+fn inner() -> Result<int, str> { Result::Err("validation") }
+
+fn reject() -> Attempt<Result<int, str>> {
+  Object::attempt(() => Result::Err("nested"))
+}
+
+pub fn values(n: int) -> bool {
+  let run = () => Packet { id: n, items: [1n] };
+  let packet = Object::attempt(run).unwrap_or(Packet { id: 0n, items: [0n] });
+  let total = Object::attempt(packet.total);
+  let saved = Object::attempt(() => () => packet.id);
+  let call: (() => int) => Attempt<int> = Object::attempt;
+  let nested = Object::attempt(inner);
+  let from_hint: Attempt<Option<int>> = Object::attempt(() => Option::None);
+  let row = [Object::attempt(() => []), Object::attempt(() => [n])];
+  call(integer).unwrap_or(0n) == 42n && total.unwrap_or(0n) == n + 1n &&
+    saved.unwrap_or(integer)() == n && Object::attempt(nothing).is_ok() &&
+    empty().unwrap_or([1n]).len() == 0 && from_hint.is_ok() &&
+    nested.is_ok() && nested.unwrap_or(Result::Ok(0n)).err().unwrap_or("") == "validation" &&
+    reject().unwrap_or(Result::Ok(0n)).err().unwrap_or("") == "nested" &&
+    row[0].is_ok() && row[1].unwrap_or([])[0] == n
+}
+
+fn observed(value: Attempt<Object>) -> Object {
+  match value {
+    Result::Ok(result) => result,
+    Result::Err(error) => error,
+  }
+}
+
+fn prepare(factory: Object) -> () => Object {
+  let run = factory();
+  () => run(4, delta: 2)
+}
+
+pub fn factory(make: Object) -> Object {
+  observed(Object::attempt(prepare(make)))
+}
+
+fn lookup(value: Object, fallback: Object = value.default) -> Object { fallback }
+
+pub fn field(value: Object) -> Object {
+  observed(Object::attempt(() => lookup(value)))
+}
+
+pub fn call(run: Object) -> Object { observed(Object::attempt(() => run())) }
+
+pub fn narrowed(run: Object) -> Object {
+  match Object::attempt(() => narrow(run)) {
+    Result::Ok(n) => py::int(n),
+    Result::Err(e) => e,
+  }
+}
+
+pub fn checked_inner(run: Object) -> bool {
+  match Object::attempt(() => checked(run)) {
+    Result::Ok(inner) => inner.is_err(),
+    Result::Err(_) => false,
+  }
+}
+
+fn count(run: Object) -> Attempt<int> {
+  let packet = Object::attempt(() => Packet { id: int(run()), items: [8n] })?;
+  Result::Ok(packet.total())
+}
+
+pub fn message(run: Object) -> str {
+  count(run).map(n => str(n)).map_err(e => str(e)).unwrap_or_else(s => s)
+}
+
+fn use_manager(manager: Object, run: Object) -> Object {
+  with manager { return run(); }
+  py::str("suppressed")
+}
+
+pub fn inside(manager: Object, run: Object) -> Object {
+  observed(Object::attempt(() => use_manager(manager, run)))
+}
+
+pub fn outside(manager: Object, run: Object) -> Object {
+  with manager { return call(run); }
+  py::str("suppressed")
+}
+
+pub fn reenter(run: Object) -> Object {
+  let wrapper = PyObject::callback(() => run());
+  observed(Object::attempt(() => wrapper()))
+}
+
+pub fn several(run: Object, count: i32) -> i32 {
+  let mut failed = 0;
+  for i in range(count) {
+    if Object::attempt(() => run(i)).is_err() { failed += 1; }
+  }
+  failed
+}

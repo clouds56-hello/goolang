@@ -750,6 +750,44 @@ still propagate. An outer `with` sees an ordinary return for `Err`. To let
 the manager handle an exception instead, use a direct binding. See
 [RFC 0166](../rfcs/0166-python-results.md) for a runnable `?` example.
 
+### Check a whole operation
+
+Use `PyObject::attempt` to protect a sequence of Python operations,
+including calls with keywords, field access and conversions. The
+function takes no inputs. Capture the arguments you need inside it.
+
+```rust
+use python::{PyObject, json};
+
+struct Batch { rows: int, }
+
+fn parse(text: str) -> Result<Batch, PyObject> {
+  PyObject::attempt(() => Batch { rows: int(json::loads(text)["rows"]) })
+}
+```
+
+Here `Ok` holds a Goo structure. `Err` holds the original exception
+if decoding, looking up `"rows"` or converting its value fails.
+[Run the complete example](../rfcs/0248-python-attempt.md#guide) or
+see the [model reader](../workloads/rotary_lm/src/llama_directory.goo)
+for a file read with keyword arguments and a custom error message.
+
+The function expression itself is evaluated first. For example,
+`PyObject::attempt(open_file().read)` evaluates `open_file()`
+before the handler starts when `read` is a bound Goo method. Use
+`PyObject::attempt(() => open_file().read())` to include both
+operations. For a Python callable `f`, write `() => f()`. Only a
+Goo function can be passed directly.
+
+A `with` inside the function handles failures before `attempt` sees
+them. A `with` around `attempt` sees an ordinary return for a caught
+error. The same exceptions propagate as for checked bindings.
+If the function returns a Goo `Result`, both layers remain visible.
+A validation error becomes `Ok(Err(message))`. See
+[parallel checkpoint handling](../workloads/byte_lm/src/parallel_state.goo)
+for a wrapper that converts Python errors to strings and uses `?`
+to return the inner result.
+
 ## Pass a Goo callback to Python
 
 Use `PyObject::callback` when a Python library takes a function. In

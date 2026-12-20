@@ -133,8 +133,9 @@ pub fn save_llama_dir(
     let state = model.state_dict();
     let entries = dims.checked(state, false)?;
     let plan = Plan::new(entries, state, dims.tied, max_shard_bytes);
-    let write = PyObject::callback(() => publish(writer, dest, config, state, plan));
-    invoke(write).map_err(err => f"could not export model directory ({str(err)})")?;
+    PyObject::attempt(() => publish(writer, dest, config, state, plan))
+      .map_err(err => str(err)).and_then(result => result)
+      .map_err(message => f"could not export model directory ({message})")?;
     return Result::Ok(());
   }
   Result::Err("directory export did not complete")

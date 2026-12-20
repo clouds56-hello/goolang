@@ -240,7 +240,7 @@ pub enum Inst {
   /// Enter a Python context manager. Only a successful entry assigns
   /// the optional binding and executes the protected body.
   With(Reg, Option<Reg>, Code),
-  /// Check a single Python binding. A matching Python Exception
+  /// Protect a binding or Goo invocation. A matching Python Exception
   /// is assigned to error before executing the recovery path.
   TryPython {
     body: Code,

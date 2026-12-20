@@ -177,7 +177,7 @@ impl Preview<'_, '_, '_> {
     self.callback_value(callback, inputs, Some(scope))
   }
 
-  fn callback_value(
+  pub(super) fn callback_value(
     &mut self,
     callback: &Expr,
     inputs: &[&Ty],

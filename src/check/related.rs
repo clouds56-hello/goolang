@@ -1304,10 +1304,15 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if !builtin.accepts(args.len()) {
       return None;
     }
-    if let crate::resolve::BuiltinMember::DictFromKeys(template) = builtin {
-      self.key_dictionary(path, template, args, locals)
-    } else {
-      Some(builtin.result_template())
+    match builtin {
+      crate::resolve::BuiltinMember::DictFromKeys(template) => {
+        self.key_dictionary(path, template, args, locals)
+      }
+      crate::resolve::BuiltinMember::PythonAttempt => {
+        let success = self.callback_value(&args[0], &[], locals)?;
+        Some(Ty::result(success, Ty::PyObject))
+      }
+      _ => Some(builtin.result_template()),
     }
   }
 

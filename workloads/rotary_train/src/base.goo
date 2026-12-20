@@ -2,7 +2,7 @@
 // checkpoint. The same directory description is used for validation
 // and loading, even when a saved run supplies the context length.
 use std::env::var;
-use python::{PyObject, torch, operator};
+use python::{PyObject, torch};
 use python::builtins as py;
 use python::pathlib::Path;
 use rotary_lm::llama::from_llama;
@@ -14,8 +14,6 @@ struct Base {
   path: str,
   directory: Option<LlamaDirectory>,
 }
-
-fn invoke(callback: PyObject) -> Result<PyObject, PyObject> = operator::call;
 
 fn window(length: int, saved: int) -> Result<int, str> {
   if length < 2 { return Result::Err("expected at least two input positions"); }
@@ -52,7 +50,7 @@ impl Base {
       return source.read(length, compact, replay);
     }
     let read = () => torch::load(self.path, map_location: "cpu", weights_only: true);
-    let data = invoke(PyObject::callback(read))
+    let data = PyObject::attempt(read)
       .map_err(err => f"could not read GOO_INIT_LLAMA weights ({str(py::type(err).__name__)})")?;
     if !exact(data, py::dict) || int(py::len(data)) != 2 ||
       !exact(data.get("config"), py::dict) || "model" not in data {

@@ -63,6 +63,7 @@ impl Signature<'_> {
 
 #[derive(Clone, Copy)]
 pub(crate) enum BuiltinMember<'a> {
+  PythonAttempt,
   PythonCallback,
   PythonNamedCallback,
   FloatFromHex,
@@ -77,6 +78,7 @@ pub(crate) enum BuiltinMember<'a> {
 impl BuiltinMember<'_> {
   pub(crate) fn result_template(self) -> Ty {
     match self {
+      Self::PythonAttempt => Ty::result(Ty::Never, Ty::PyObject),
       Self::PythonCallback | Self::PythonNamedCallback => Ty::PyObject,
       Self::FloatFromHex => Ty::Float,
       Self::BytesFromHex => Ty::Bytes,
@@ -90,7 +92,8 @@ impl BuiltinMember<'_> {
 
   pub(crate) fn accepts(self, count: usize) -> bool {
     match self {
-      Self::PythonCallback
+      Self::PythonAttempt
+      | Self::PythonCallback
       | Self::PythonNamedCallback
       | Self::FloatFromHex
       | Self::BytesFromHex
@@ -764,6 +767,7 @@ impl Environment<'_> {
 
   fn builtin_on<'t>(ty: &'t Ty, member: &Ident) -> Option<BuiltinMember<'t>> {
     match (member.value.as_str(), ty) {
+      ("attempt", Ty::PyObject) => Some(BuiltinMember::PythonAttempt),
       ("callback", Ty::PyObject) => Some(BuiltinMember::PythonCallback),
       ("named_callback", Ty::PyObject) => Some(BuiltinMember::PythonNamedCallback),
       ("fromkeys", ty @ Ty::Dict(..)) => Some(BuiltinMember::DictFromKeys(ty)),

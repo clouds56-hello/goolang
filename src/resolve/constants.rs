@@ -380,6 +380,7 @@ impl Evaluator<'_> {
               BuiltinMember::ByteMap => self.byte_map(args, live, span),
               BuiltinMember::ArrayFromHex
               | BuiltinMember::TextMap
+              | BuiltinMember::PythonAttempt
               | BuiltinMember::PythonCallback
               | BuiltinMember::PythonNamedCallback
               | BuiltinMember::DictFromKeys(_) => Err(invalid()),

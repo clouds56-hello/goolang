@@ -22,15 +22,17 @@ fn together<T>(result: Result<T, str>, action: str = "validate training state") 
   result
 }
 
-fn invoke(callback: PyObject) -> Result<PyObject, PyObject> = operator::call;
+// Preserve validation messages and convert Python errors at the same boundary.
+fn checked(run: () => Result<(), str>) -> Result<(), str> {
+  PyObject::attempt(run).map_err(error => str(error))?
+}
 
 // Handle a Python serialization or rename failure on the writer before
 // any peer starts its next collective. This reduction also synchronizes
 // visibility of a successful replacement.
 fn publish(write: () => Result<(), str>) -> Result<(), str> {
   let result = if int(dist::get_rank()) == 0 {
-    invoke(PyObject::callback(write)).map(value => ())
-      .map_err(error => f"worker 0 could not publish output {str(error)}")
+    checked(write).map_err(error => f"worker 0 could not publish output {error}")
   } else {
     Result::Ok(())
   };
@@ -143,7 +145,7 @@ fn restore(
 ) -> Result<Progress, str> {
   if path == "" { return Result::Ok(Progress::initial()); }
   let read = () => torch::load(path, weights_only: true, map_location: "cpu");
-  let saved = invoke(PyObject::callback(read))
+  let saved = PyObject::attempt(read)
     .map_err(error => f"could not read parallel state {str(error)}")?;
   if !bool(py::isinstance(saved, py::dict)) || str(saved.get("format")) != FORMAT ||
     number(saved, "version") != VERSION {
@@ -177,8 +179,8 @@ fn restore(
   file.seek(offset);
   // Normalize exceptions from PyTorch and the shared model validators
   // before the caller asks every worker whether the load succeeded.
-  invoke(PyObject::callback(() => load_parameters(saved, model, optimizer, step, rates)))
-    .map_err(error => f"invalid parallel model or optimizer state {str(error)}")?;
+  checked(() => load_parameters(saved, model, optimizer, step, rates))
+    .map_err(error => f"invalid parallel model or optimizer state {error}")?;
   Result::Ok(Progress { epoch, step, rows, tokens, line, offset })
 }
 

@@ -1,6 +1,6 @@
 # RFC 0248 · Handle Python exceptions in a Goo operation
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [typed bindings](0166-python-results.md), [callbacks](0167-python-callbacks.md), [Python context managers](0148-python-contexts.md), [directory export](0247-llama-directory-export.md)
 
@@ -48,7 +48,7 @@ work in `() => json::loads(text)` to run it inside the boundary.
 
 - Resolve the associated operation through the ordinary imported
   `python::PyObject` type or its alias. Require exactly one positional
-  Goo function of type `fn() -> T`. Named functions, stored closures,
+  Goo function of type `() => T`. Named functions, stored closures,
   bound methods and lambdas use the usual function value rules. Use a
   known success type to check a context-dependent lambda. Reject
   explicit type arguments, named arguments and nonzero arity.
@@ -107,4 +107,20 @@ No new exception syntax is needed for this operation.
 
 ## Decision and evidence
 
-Proposed for review against the loader use cases.
+Implemented in the [call checker](../src/check/calls/prelude.rs)
+and the [shared Python handler](../src/check/python.rs). Reusing a
+Goo function keeps captures and control flow ordinary. It also
+lets the compiler pack the actual return type directly into `Ok`.
+[File loading](../workloads/rotary_train/src/base.goo) and
+[parallel state handling](../workloads/byte_lm/src/parallel_state.goo)
+use the new operation. The shard loops retain their explicit Python
+callbacks to release temporary tensors at predictable points.
+
+The [CLI suite](../tests/cli/python_attempt.rs) and its
+[Goo](../tests/fixtures/python_attempt.goo) and
+[Python](../tests/fixtures/python_attempt.py) fixtures exercised
+both hosts on CPython 3.12 through 3.14. These covered the guide,
+diagnostics, nested results, computed callees, cleanup, interrupts,
+traceback identity and 3,000 mixed successes and failures. Full
+debug and release checks, native conformance, artifact reproduction,
+local two-worker Gloo, and CPU and CUDA loader checks passed.

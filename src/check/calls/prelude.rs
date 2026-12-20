@@ -25,7 +25,7 @@ impl PreludeTarget<'_> {
     let owner = match self {
       Self::Function(_) => return format!("$prelude_{}_", name.value),
       Self::Member(_, builtin) => match builtin {
-        PythonCallback | PythonNamedCallback => "PyObject",
+        PythonAttempt | PythonCallback | PythonNamedCallback => "PyObject",
         FloatFromHex => "float",
         BytesFromHex | ByteMap => "bytes",
         ArrayFromHex => "bytearray",
@@ -69,6 +69,17 @@ impl<'p> Builder<'p, '_> {
   ) -> Result<Value> {
     use BuiltinMember::*;
     match builtin {
+      PythonAttempt => {
+        arity(span, args.len(), 1)?;
+        let expected = hint
+          .known()
+          .and_then(Ty::outcome)
+          .filter(|out| out.error == Some(&Ty::PyObject))
+          .map(|out| out.success.clone());
+        // Evaluate the function expression before protecting its invocation.
+        let (function, result) = self.callback(&args[0], &[], expected)?;
+        self.try_python_operation(|b| Ok(b.value(result, Op::Invoke(function, vec![]))))
+      }
       PythonCallback | PythonNamedCallback => {
         arity(span, args.len(), 1)?;
         self.python_callback(&args[0], matches!(builtin, PythonNamedCallback), &[])

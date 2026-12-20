@@ -59,7 +59,7 @@ impl LocalFile {
       self.file.read_text(encoding: "utf-8"),
       object_pairs_hook: PyObject::callback(unique), parse_constant: PyObject::callback(constant),
     );
-    let obj = invoke(PyObject::callback(read)).map_err(err => f"invalid {self.name} ({str(err)})")?;
+    let obj = PyObject::attempt(read).map_err(err => f"invalid {self.name} ({str(err)})")?;
     if py::type(obj) is not py::dict { return Result::Err(f"expected a JSON object in {self.name}"); }
     self.check()?;
     Result::Ok(obj)

@@ -359,13 +359,20 @@ impl Builder<'_, '_> {
     }
     // The caller has already evaluated all arguments, including defaults.
     // Protect just the Python lookup, the call and its return checks.
+    self.try_python_operation(|b| b.call_binding(target, sig, success))
+  }
+
+  pub(super) fn try_python_operation(
+    &mut self,
+    run: impl FnOnce(&mut Self) -> Result<Value>,
+  ) -> Result<Value> {
     let dest = self.new_reg();
     let error = self.new_reg();
-    let (body, ()) = self.region(|b| {
-      let value = b.call_binding(target, sig, success)?;
+    let (body, success) = self.region(|b| {
+      let value = run(b)?;
       let tag = b.op(Op::Int(0));
       b.emit(Inst::Set(dest, Op::Pack(vec![tag, value.reg])));
-      Ok(())
+      Ok(value.ty)
     })?;
     let (handler, ()) = self.scoped(|b| {
       let tag = b.op(Op::Int(1));
@@ -378,7 +385,7 @@ impl Builder<'_, '_> {
     });
     Ok(Value {
       reg: dest,
-      ty: sig.result.clone(),
+      ty: Ty::result(success, Ty::PyObject),
     })
   }
 
