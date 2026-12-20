@@ -226,7 +226,8 @@ def pack(data):
   rest, state = goo_bpe.encode_packed_chunk(data[7:], vocab, state, final=True)
   assert first + rest == struct.pack(f"<{len(ids)}H", *ids) and state == b""
   return first + rest
-model = byte_lm.create_transformer(options={"context": 4, "vocab_size": size})
+model = byte_lm.create_transformer(options={"context": 4, "vocab_size": size, "tie_embeddings": True})
+assert model["tokens"].weight is model["head"].weight
 rows = byte_lm.token_windows(pack(training), format="u16le", vocab_size=size, context=4)
 assert rows.max() == size - 1
 optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
@@ -237,6 +238,7 @@ report = byte_lm.evaluate(model, "held_out.bin", format="u16le")
 assert report["tokens"] == len(goo_bpe.encode(held_out, vocab)) - 1
 torch.save(model.state_dict(), "packed.pt")
 loaded = byte_lm.load_weights("packed.pt", options=byte_lm.model_config(model))
+assert loaded["tokens"].weight is loaded["head"].weight
 vocab = Path("merges.bpe").read_bytes()
 prompt = torch.tensor([goo_bpe.encode(b"abcde ", vocab)])
 ids = byte_lm.generate(loaded, prompt, max_new_tokens=8)

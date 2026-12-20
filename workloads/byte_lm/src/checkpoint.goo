@@ -10,6 +10,7 @@ use cursor::{number, require, save_cursor, valid_ids};
 use model::loss_layout;
 use accumulation::micro_batch_size;
 use dimensions::Dimensions;
+use embedding::{tied, check_embedding};
 use rates::Schedule;
 
 const VERSION: i32 = 1;
@@ -89,7 +90,8 @@ fn prepare(
   require(bool(py::isinstance(saved, py::dict)) && bool(operator::contains(saved, "version")) &&
     number(saved, "version") == VERSION,
     "version (GOO_RESUME needs a full training state)");
-  require(bool(operator::eq(saved["settings"], settings)), "settings or corpus");
+  require(bool(operator::eq(saved["settings"], settings)) &&
+    tied(saved["settings"]) == dims.tie_embeddings, "settings or corpus");
   let start = number(saved, "step");
   require(start > 0n, "step");
   let probe = saved["probe"];
@@ -104,6 +106,7 @@ fn prepare(
   )), "probe shift");
   let cursor = saved["cursor"];
   require(bool(cursor) == (sampler != "random"), "sampler");
+  check_embedding(saved["model"], dims.tie_embeddings);
   model.load_state_dict(saved["model"]);
   if plan.adamw {
     optimizer.load_state_dict(saved["optimizer"]);

@@ -174,10 +174,16 @@ show how read size affects throughput and peak memory.
 
 ### 13. Share model weights
 
-Next, try sharing the input embedding and output projection for larger
-vocabularies. Compare model and optimizer memory, check that both
-uses contribute gradients and preserve the shared parameter on
-checkpoint reload.
+[Share the input and output weights](../workloads/byte_lm/README.md#share-token-embeddings)
+on either model. [CPU measurements](../workloads/byte_lm/README.md#measure-sharing-costs)
+show the effect on live tensors and peak memory. Checkpoint tests
+verify that both uses still share one trainable parameter after loading.
+
+### 14. Keep the tokenizer with the model
+
+Next, save an explicitly chosen byte-pair vocabulary with the full
+training checkpoint. Reject incompatible restarts, then encode a
+prompt and decode predictions from a standalone copy of the state.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

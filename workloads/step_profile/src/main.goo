@@ -1,4 +1,4 @@
-// Compare loss layouts or microbatch sizes on the same optimizer updates.
+// Compare loss layouts, microbatch sizes or embedding sharing on the same optimizer updates.
 // Profiling and wall time run in separate processes.
 use byte_lm::model::{create_transformer, set_loss_layout, train_adamw};
 use byte_lm::accumulation::set_micro_batch_size;
@@ -18,6 +18,27 @@ fn parameter_count(model: PyObject) -> int {
     total += int(parameters[i].numel());
   }
   total
+}
+
+fn tensor_bytes(value: PyObject) -> int {
+  int(value.numel()) * int(value.element_size())
+}
+
+// Count the live tensors after the last update, outside the timed region.
+// The scalar counters in AdamW are separate from the two moment tensors.
+fn report_storage(model: PyObject, optimizer: PyObject) {
+  let parameters = py::list(model.parameters());
+  let mut weights = 0n;
+  let mut gradients = 0n;
+  let mut moments = 0n;
+  for i in range(i32(py::len(parameters))) {
+    let p = parameters[i];
+    let state = optimizer.state[p];
+    weights += tensor_bytes(p);
+    gradients += tensor_bytes(p.grad);
+    moments += tensor_bytes(state["exp_avg"]) + tensor_bytes(state["exp_avg_sq"]);
+  }
+  println("storage", weights, gradients, moments);
 }
 
 fn profile_step(update: () => PyObject, steps: i32, gpu: bool) {
@@ -55,7 +76,13 @@ fn main() {
   let length = int(var("GOO_CONTEXT").unwrap_or("16"));
   let limit = int(var("GOO_MICRO_BATCH_SIZE").unwrap_or(str(rows)));
   assert(rows >= 1 && rows <= 4096 && limit >= 1 && limit <= rows);
-  let model = create_transformer(device, py::dict(vocab_size: vocab, context: length));
+  let share = var("GOO_TIE_EMBEDDINGS").unwrap_or("0");
+  assert(share == "0" || share == "1");
+  let width = int(var("GOO_WIDTH").unwrap_or("32"));
+  let storage = var("GOO_PROFILE_STORAGE").unwrap_or("0") == "1";
+  let model = create_transformer(device, py::dict(
+    vocab_size: vocab, context: length, width: width, tie_embeddings: share == "1",
+  ));
   let context = i32(length);
   if limit < rows { set_micro_batch_size(model, limit); }
   set_loss_layout(model, layout);
@@ -68,6 +95,8 @@ fn main() {
     let y = ids.narrow(1, 1, context);
     train_adamw(model, optimizer, x, y, bf16)
   };
+  // Sharing changes the number of random draws at initialization.
+  if storage { torch::manual_seed(43); }
   let mut loss = update();
   for i in range(WARMUP - 1) { loss = update(); }
   if gpu {
@@ -89,5 +118,6 @@ fn main() {
   let peak = if gpu { int(cuda::max_memory_allocated(device)) } else { 0n };
   let rate = float(count * rows * length) / elapsed;
   let last = float(loss.item());
+  if storage { report_storage(model, optimizer); }
   println("result", layout, precision, vocab, count, elapsed, rate, peak, last);
 }

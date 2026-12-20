@@ -22,7 +22,7 @@ def exact(a, b):
     assert a == b, (a, b)
 
 
-def reference(vocab_size, width, heads, layers, ff_width, kernel, context=16):
+def reference(vocab_size, width, heads, layers, ff_width, kernel, context=16, tie_embeddings=False):
   def layer():
     return nn.TransformerEncoderLayer(
       width, heads, ff_width, dropout=0.0, batch_first=True,
@@ -30,7 +30,7 @@ def reference(vocab_size, width, heads, layers, ff_width, kernel, context=16):
     )
 
   model = nn.ModuleDict({
-    "tokens": nn.Embedding(vocab_size, width),
+    "tokens": nn.Embedding(vocab_size, width, device="meta" if tie_embeddings else None),
     "positions": nn.Embedding(context, width),
   })
   if layers == 1:
@@ -39,6 +39,8 @@ def reference(vocab_size, width, heads, layers, ff_width, kernel, context=16):
     model["layers"] = nn.ModuleList(layer() for _ in range(layers))
   model["norm"] = nn.RMSNorm(width, eps=1e-5) if kernel else nn.LayerNorm(width)
   model["head"] = nn.Linear(width, vocab_size)
+  if tie_embeddings:
+    model["tokens"].weight = model["head"].weight
   return model
 
 

@@ -5,6 +5,7 @@ use python::torch::nn::functional;
 use python::{PyObject, operator};
 use accumulation::batch_loss;
 use dimensions::Dimensions;
+use embedding::place;
 
 const VOCAB: i32 = 256;
 const MAX_VOCAB: i32 = 262144;
@@ -14,7 +15,13 @@ const MAX_CONTEXT: i32 = 8192;
 // Every layer gets its own initialization. Keep the original parameter
 // names and creation order for a single layer.
 fn transformer(device: str, activation: PyObject, norm: PyObject, dims: Dimensions) -> PyObject {
-  let tokens = nn::Embedding(dims.vocab_size, dims.width);
+  // Keep the linear initialization for a shared weight. A meta
+  // placeholder avoids allocating another vocabulary-sized tensor.
+  let tokens = if dims.tie_embeddings {
+    nn::Embedding(dims.vocab_size, dims.width, device: "meta")
+  } else {
+    nn::Embedding(dims.vocab_size, dims.width)
+  };
   let positions = nn::Embedding(dims.context, dims.width);
   let layer = () => nn::TransformerEncoderLayer(
     dims.width, dims.heads, dim_feedforward: dims.ff_width, dropout: 0.0,
@@ -30,7 +37,7 @@ fn transformer(device: str, activation: PyObject, norm: PyObject, dims: Dimensio
   }
   operator::setitem(model, "norm", norm);
   operator::setitem(model, "head", nn::Linear(dims.width, dims.vocab_size));
-  model.to(device)
+  place(model, device, dims.tie_embeddings)
 }
 
 fn build_model(device: str, dims: Dimensions) -> PyObject {

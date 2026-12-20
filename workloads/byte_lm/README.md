@@ -97,6 +97,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | --- | --- | --- |
 | `GOO_DEVICE` | `cpu` | PyTorch device, for example `cuda` or `cuda:0` |
 | `GOO_MODEL` | `default` | GELU and LayerNorm, or `kernel` for squared ReLU and RMSNorm using Goo kernels |
+| `GOO_TIE_EMBEDDINGS` | `0` | [Share the token and prediction weights](#share-token-embeddings) when set to `1` |
 | `GOO_LAYERS` | `1` | Number of independently initialized transformer layers, from 1 to 256 |
 | `GOO_WIDTH` | `32` | Hidden components per token, from 1 to 32,768 |
 | `GOO_HEADS` | `4` | Attention heads in each layer, a positive divisor of `GOO_WIDTH` |
@@ -164,7 +165,8 @@ The full model, gradients, optimizer state and activations must fit
 in memory together.
 
 The installed Python API takes a dictionary with the same dimensions
-and no environment overrides. Use plain integers. Omit a key to use
+and no environment overrides. Use plain integers for the dimensions.
+Omit a key to use
 its default. This example uses 64 hidden components, two layers and
 the default 256-entry byte vocabulary.
 
@@ -194,6 +196,97 @@ They include a four-layer model with a vocabulary of 4,096 and
 ```sh
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_dimensions -- --ignored --nocapture
 ```
+
+## Share token embeddings
+
+For a large vocabulary, use the same parameter for token lookup
+and output prediction. Both [transformer variants](src/model.goo)
+support this option. The output bias and position embeddings remain
+separate. Keep the same sharing choice across a restart.
+
+```sh
+GOO_TIE_EMBEDDINGS=1 GOO_STEPS=3 GOO_SAVE_STATE=tied.pt goo run workloads/byte_lm -t python
+GOO_TIE_EMBEDDINGS=1 GOO_STEPS=2 GOO_RESUME=tied.pt GOO_SAVE_STATE=tied.pt goo run workloads/byte_lm -t native
+goo run workloads/byte_lm -t python -- generate tied.pt "the sun"
+```
+
+These five steps exercise the checkpoint path. Expect noisy output.
+For a Python project, use a Boolean in the options dictionary.
+
+```python
+import torch
+import byte_lm
+
+model = byte_lm.create_transformer(options={"vocab_size": 512, "tie_embeddings": True})
+weight = model["tokens"].weight
+assert weight is model["head"].weight
+assert sum(p is weight for p in model.parameters()) == 1
+options = byte_lm.model_config(model)
+assert options["tie_embeddings"] is True
+torch.save(model.state_dict(), "shared.pt")
+loaded = byte_lm.load_weights("shared.pt", options=options)
+assert loaded["tokens"].weight is loaded["head"].weight
+```
+
+Use `model.parameters()` to construct the optimizer. PyTorch adds
+both gradient contributions and visits this shared parameter once.
+The [reference tests](../../tests/transformer.py) split the two
+paths, measure them separately and compare their sum with the
+shared gradient, including uneven microbatches.
+
+The model uses the output layer's initial values. It can learn
+different predictions from a model with independent weights,
+including with the same seed. Sharing is off by default. The
+[loader](src/inference.goo) restores the parameter identity on the
+requested device. Save the state dictionary intact. Copying tensors
+one key at a time can break the shared storage, and the loader
+rejects independent `tokens.weight` and `head.weight` tensors for
+a shared model. A full checkpoint remembers this choice. Older
+models with separate weights need no changes.
+
+### Measure sharing costs
+
+Run the [benchmark](../../scripts/benchmark_loss.ts) from the
+repository root with a release compiler and PyTorch installed.
+It alternates fresh processes, resets the input generator after
+initialization, and checks tensor sizes after the timed steps.
+The default experiment uses width 256, four heads, one layer, four
+rows, context 16, the flat loss and AdamW. Run from a clean shell.
+
+```sh
+cargo build --release --locked
+GOO_VOCAB_SIZE=512 GOO_STEPS=6 bun scripts/benchmark_loss.ts --embeddings
+GOO_VOCAB_SIZE=32768 GOO_STEPS=6 bun scripts/benchmark_loss.ts --embeddings
+```
+
+On a Linux x86-64 Ryzen 9 5900X with PyTorch 2.15.0, CPython 3.14
+and one PyTorch thread, both hosts measured the following live FP32
+tensors. The two moments exclude AdamW's scalar step counters.
+
+| Entries | Weights | Parameters | Weights (MiB) | Gradients (MiB) | Moments (MiB) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 512 | Separate | 794,368 | 3.03 | 3.03 | 6.06 |
+| 512 | Shared | 663,296 | 2.53 | 2.53 | 5.06 |
+| 32,768 | Separate | 17,341,696 | 66.15 | 66.15 | 132.31 |
+| 32,768 | Shared | 8,953,088 | 34.15 | 34.15 | 68.31 |
+
+The table below uses the largest process peak and median rate from
+three runs after three warmup updates per process. The peak includes
+the host and PyTorch. Compilation and other tests ran concurrently.
+
+| Entries | Host | Separate peak (MiB) | Shared peak (MiB) | Separate tokens/s | Shared tokens/s |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 512 | Bytecode | 696.0 | 693.6 | 4,794 | 5,084 |
+| 512 | Native | 696.3 | 697.1 | 3,886 | 3,992 |
+| 32,768 | Bytecode | 960.4 | 832.6 | 151 | 198 |
+| 32,768 | Native | 967.7 | 840.8 | 158 | 200 |
+
+At 32,768 entries this removes 32 MiB each for the weight, its
+gradient and each of the two moments. At 512 entries the 2 MiB
+difference fits within the variation in process memory. Sharing
+leaves score and activation sizes unchanged. These short CPU runs
+measure resource use on random inputs. They do not establish a
+quality improvement or predict CUDA performance.
 
 ## Choose context length and batch size
 

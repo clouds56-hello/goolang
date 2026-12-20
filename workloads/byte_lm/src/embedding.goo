@@ -1,0 +1,37 @@
+use python::{PyObject, operator};
+use python::builtins as py;
+use tensors::torch::float32;
+use cursor::require;
+
+// A checked Python bool excludes integers such as 1, which compare
+// equal to True in a Python dictionary.
+fn read_flag(options: PyObject, key: str) -> bool = operator::getitem;
+
+fn tied(options: PyObject) -> bool {
+  bool(operator::contains(options, "tie_embeddings")) && read_flag(options, "tie_embeddings")
+}
+
+// Moving a module or assigning saved tensors can give the two keys
+// distinct Parameter wrappers even if they began with shared storage.
+fn place(model: PyObject, device: str, share: bool) -> PyObject {
+  if share {
+    let head = model["head"].to(device);
+    py::setattr(model["tokens"], "weight", head.weight);
+  }
+  model.to(device);
+  if share { py::setattr(model["tokens"], "weight", model["head"].weight); }
+  model
+}
+
+fn check_embedding(weights: PyObject, share: bool) {
+  let input = weights["tokens.weight"];
+  let output = weights["head.weight"];
+  require(float32(input).and_then(t => t.require_device("cpu")).is_ok() &&
+    float32(output).and_then(t => t.require_device("cpu")).is_ok(), "embedding weights");
+  let same = int(input.data_ptr()) == int(output.data_ptr());
+  require(same == share, "embedding weight sharing");
+  if share {
+    require(bool(operator::eq(input.shape, output.shape)) &&
+      bool(operator::eq(input.stride(), output.stride())), "embedding weight layout");
+  }
+}

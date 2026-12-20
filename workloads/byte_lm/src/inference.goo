@@ -6,6 +6,7 @@ use model::{build_model, build_kernel_model};
 use checkpoint::VERSION;
 use cursor::{number, require};
 use dimensions::Dimensions;
+use embedding::{place, check_embedding};
 
 fn read(path: str) -> PyObject {
   // Only use trusted files. Map storages lazily so unused optimizer
@@ -42,8 +43,9 @@ fn restore(weights: PyObject, dims: Dimensions, variant: str, device: str) -> Py
     require(float32(weight).and_then(t => t.require_device("cpu")).is_ok() &&
       bool(operator::eq(weight.shape, expected[key].shape)), f"parameter {str(key)}");
   }
+  check_embedding(weights, dims.tie_embeddings);
   model.load_state_dict(weights, strict: true, assign: true);
-  model.to(device).eval()
+  place(model, device, dims.tie_embeddings).eval()
 }
 
 #[python(defaults)]

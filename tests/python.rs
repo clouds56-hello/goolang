@@ -3878,6 +3878,7 @@ fn default_dimensions(cmd: &mut Command) -> &mut Command {
     .env_remove("GOO_CONTEXT")
     .env_remove("GOO_BATCH_SIZE")
     .env_remove("GOO_MICRO_BATCH_SIZE")
+    .env_remove("GOO_TIE_EMBEDDINGS")
     .env_remove("GOO_WIDTH")
     .env_remove("GOO_HEADS")
     .env_remove("GOO_LAYERS")

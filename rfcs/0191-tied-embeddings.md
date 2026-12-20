@@ -1,6 +1,6 @@
 # RFC 0191 · Shared token embeddings
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Dimensions](0180-transformer-dimensions.md), [training state](0171-training-state.md), [generation](0186-token-generation.md)
 
@@ -112,5 +112,20 @@ models requires a separate evaluation on representative data.
 
 ## Decision and evidence
 
-Proposed to reduce vocabulary-dependent memory without changing
-the default model.
+Implemented opt-in sharing. The [placement and reload checks](../workloads/byte_lm/src/embedding.goo)
+preserve a single trainable parameter after loading and device
+placement. The [training tests](../tests/transformer.py) compared
+both models and optimizers with independent PyTorch computations,
+including BF16, microbatches and the sum of the two gradient paths.
+They also checked exact cross-host restarts, old states and rejection
+of incorrect flags, independent copies and mismatched strides.
+[Installed clients](../tests/wheel_install.py) checked object identity
+before and after reloading weights.
+
+At width 256 with 32,768 entries, the
+[CPU runs](../workloads/byte_lm/README.md#measure-sharing-costs)
+saved 128 MiB in live weights, gradients and AdamW moments. The
+measured peak changes were within 2 MiB of that saving. With
+512 entries the savings were too small to distinguish reliably
+in process peaks. Keep separate initialization as the default.
+No GPU timing or quality conclusion follows from this measurement.

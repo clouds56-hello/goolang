@@ -1,4 +1,4 @@
-// Alternate layouts or microbatch sizes in fresh processes. Time only updates.
+// Alternate layouts, microbatch sizes or weight sharing in fresh processes. Time only updates.
 import { mkdtempSync, rmSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -6,8 +6,11 @@ import { parseArgs } from "node:util";
 
 const { values } = parseArgs({ args: Bun.argv.slice(2), options: {
   "micro-batches": { type: "boolean", default: false },
+  embeddings: { type: "boolean", default: false },
 } });
 const split = values["micro-batches"];
+const embeddings = values.embeddings;
+if (split && embeddings) throw new Error("Choose either --micro-batches or --embeddings");
 const root = resolve(import.meta.dir, "..");
 const goo = process.env.GOO_BIN || join(root, "target/release/goo");
 const python = process.env.GOO_PYTHON || "python3";
@@ -15,8 +18,9 @@ const device = process.env.GOO_DEVICE ?? "cpu";
 const precision = process.env.GOO_PRECISION ?? "fp32";
 const vocab = Number(process.env.GOO_VOCAB_SIZE ?? "32768");
 const rounds = Number(process.env.GOO_ROUNDS ?? "3");
-const context = split ? Number(process.env.GOO_CONTEXT ?? "64") : 16;
-const batch = split ? Number(process.env.GOO_BATCH_SIZE ?? "16") : 16;
+const context = Number(process.env.GOO_CONTEXT ?? (split ? "64" : "16"));
+const batch = Number(process.env.GOO_BATCH_SIZE ?? (embeddings ? "4" : "16"));
+const width = Number(process.env.GOO_WIDTH ?? (embeddings ? "256" : "32"));
 const limit = split ? Number(process.env.GOO_MICRO_BATCH_SIZE ?? "4") : batch;
 const selected = process.env.GOO_LOSS_LAYOUT ?? "flat";
 const steps = Number(process.env.GOO_STEPS ?? (vocab <= 1024 ? "256" : "12"));
@@ -29,23 +33,28 @@ function check(value: number, key: string, min = 1, max = 2147483647) {
 check(steps, "GOO_STEPS");
 check(rounds, "GOO_ROUNDS");
 check(vocab, "GOO_VOCAB_SIZE", 2, 262144);
+check(batch, "GOO_BATCH_SIZE", split ? 2 : 1, 4096);
+check(width, "GOO_WIDTH", 4, 32768);
+if (width % 4 !== 0) throw new Error("GOO_WIDTH must be divisible by four");
+check(context, "GOO_CONTEXT", 1, 8192);
 if (split) {
-  check(batch, "GOO_BATCH_SIZE", 2, 4096);
   check(limit, "GOO_MICRO_BATCH_SIZE", 1, batch - 1);
-  check(context, "GOO_CONTEXT", 1, 8192);
+}
+if (split || embeddings) {
   if (!["sequence", "flat"].includes(selected)) throw new Error("Set GOO_LOSS_LAYOUT to sequence or flat");
 }
 if (!["fp32", "bf16"].includes(precision)) throw new Error("Set GOO_PRECISION to fp32 or bf16");
 if (!/^(cpu|cuda(:\d+)?)$/.test(device)) throw new Error("Expected a CPU or CUDA device");
 
-function run(command: string[], layout = "sequence", rows = batch) {
+function run(command: string[], layout = "sequence", rows = batch, tied = false) {
   const result = Bun.spawnSync(command, {
     cwd: root,
     env: {
       ...process.env, GOO_DEVICE: device, GOO_PRECISION: precision,
       GOO_LOSS_LAYOUT: layout, GOO_PROFILE: "0", GOO_STEPS: String(steps),
       GOO_VOCAB_SIZE: String(vocab), GOO_BATCH_SIZE: String(batch),
-      GOO_CONTEXT: String(context), GOO_MICRO_BATCH_SIZE: String(rows),
+      GOO_CONTEXT: String(context), GOO_MICRO_BATCH_SIZE: String(rows), GOO_WIDTH: String(width),
+      GOO_TIE_EMBEDDINGS: tied ? "1" : "0", GOO_PROFILE_STORAGE: embeddings ? "1" : "0",
     },
     stderr: "inherit",
   });
@@ -53,11 +62,16 @@ function run(command: string[], layout = "sequence", rows = batch) {
   return result;
 }
 
-function measure(command: string[], layout: string, rows: number) {
-  const result = run(command, layout, rows);
+function measure(command: string[], layout: string, rows: number, tied: boolean) {
+  const result = run(command, layout, rows, tied);
   const output = result.stdout.toString().trim();
   const [hardware, model, ...lines] = output.split("\n");
   if (rows < batch && lines.shift() !== "microbatch " + rows) throw new Error(output);
+  const parameters = Number(model?.split(" ")[1]);
+  if (embeddings) {
+    const expected = [parameters * 4, parameters * 4, parameters * 8];
+    if (lines.shift() !== "storage " + expected.join(" ")) throw new Error(output);
+  }
   const [data, extra] = lines;
   const [label, mode, dtype, size, count, time, rate, peak, loss, leftover] = (data ?? "").split(" ");
   if (!hardware.startsWith("device ") || !model?.includes(" " + batch + " rows " + context + " context ") || extra !== undefined ||
@@ -68,7 +82,7 @@ function measure(command: string[], layout: string, rows: number) {
     throw new Error("Unexpected measurement\n" + output);
   }
   return {
-    hardware, model, seconds: +time, rate: +rate, loss: +loss,
+    hardware, model, parameters, seconds: +time, rate: +rate, loss: +loss,
     rss: result.resourceUsage.maxRSS / 2 ** 20, allocated: +peak / 2 ** 20,
   };
 }
@@ -88,21 +102,28 @@ try {
     const path = join(dir, target === "python" ? "step_profile.pyc" : "step_profile");
     run([goo, "build", "workloads/step_profile", "-t", target, "--python-version", version, "-o", path]);
     const command = target === "python" ? [python, "-I", path] : [path];
-    const layouts = split ? [selected] : ["sequence", "flat"];
-    for (const layout of layouts) {
-      for (const rows of split ? [batch, limit] : [batch]) {
-        const name = split ? layout + " rows per forward " + rows : layout;
-        cases.push({ target, name, layout, rows, command, samples: [] as ReturnType<typeof measure>[] });
-      }
+    const variants = embeddings
+      ? [false, true].map(tied => ({ layout: selected, rows: batch, tied, name: tied ? "tied" : "separate" }))
+      : split
+        ? [batch, limit].map(rows => ({ layout: selected, rows, tied: false, name: selected + " rows per forward " + rows }))
+        : ["sequence", "flat"].map(layout => ({ layout, rows: batch, tied: false, name: layout }));
+    for (const variant of variants) {
+      cases.push({ target, ...variant, command, samples: [] as ReturnType<typeof measure>[] });
     }
   }
   console.log(device, precision, "vocabulary", vocab, "steps", steps, "processes per case", rounds);
   if (device === "cpu") console.log(cpus()[0]?.model, "1 PyTorch thread");
   let configuration = "";
+  let parameters = 0;
   for (let i = 0; i < rounds; i++) {
     for (const entry of i % 2 ? [...cases].reverse() : cases) {
-      const sample = measure(entry.command, entry.layout, entry.rows);
-      const description = sample.hardware + "\n" + sample.model;
+      const sample = measure(entry.command, entry.layout, entry.rows, entry.tied);
+      const full = sample.parameters + (entry.tied ? vocab * width : 0);
+      if (!parameters) parameters = full;
+      if (full !== parameters) throw new Error("Unexpected parameter count: " + sample.model);
+      const description = sample.hardware + "\n" + (embeddings
+        ? selected + " width " + width + " rows " + batch + " context " + context
+        : sample.model);
       if (!configuration) {
         configuration = description;
         console.log(configuration);
@@ -119,6 +140,12 @@ try {
     const rss = Math.max(...samples.map(s => s.rss));
     const allocated = Math.max(...samples.map(s => s.allocated));
     const rates = samples.map(s => s.rate);
+    if (embeddings) {
+      const count = samples[0].parameters;
+      const mib = count * 4 / 2 ** 20;
+      console.log(target, name, count, "parameters,", mib.toFixed(2), "MiB weights,",
+        mib.toFixed(2), "MiB gradients,", (2 * mib).toFixed(2), "MiB AdamW moments");
+    }
     console.log(target, name, "median", seconds.toFixed(6), "s,", rate.toFixed(0), "tokens/s,",
       "range", Math.min(...rates).toFixed(0) + "–" + Math.max(...rates).toFixed(0) + ",",
       rss.toFixed(1), "MiB peak RSS" + (device === "cpu" ? "" :
