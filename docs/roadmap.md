@@ -181,9 +181,16 @@ verify that both uses still share one trainable parameter after loading.
 
 ### 14. Keep the tokenizer with the model
 
-Next, save an explicitly chosen byte-pair vocabulary with the full
-training checkpoint. Reject incompatible restarts, then encode a
-prompt and decode predictions from a standalone copy of the state.
+[Store the fitted tokenizer](../workloads/byte_lm/README.md#save-the-tokenizer-with-the-checkpoint)
+in a full training checkpoint. [Cross-host checks](../tests/saved_vocabulary.py)
+verify the saved rules, reject changed vocabularies and generate
+from an isolated checkpoint with the original inputs removed.
+
+### 15. Control large gradients
+
+Next, clip the global gradient norm after accumulating a full batch
+and before updating the optimizer. Include shared weights just once,
+reject nonfinite gradients and preserve the limit on restart.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

@@ -169,6 +169,36 @@ print("installed trainer resumed with", len(a), "matching tensors")
 """, cwd=folder).strip())
 
 
+def check_saved_tokenizer(python, folder, train):
+  # Build once with the installed entry point. Neither environment
+  # has installed the optional standalone tokenizer wheel yet.
+  if train:
+    (folder / "codes.bpe").write_bytes(b"GBPE\x01a\x00b\x00")
+    (folder / "codes.bin").write_bytes(b"\x00\x01 \x00c\x00" * 23)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GOO_")}
+    env.update(GOO_CORPUS="codes.bin", GOO_CORPUS_FORMAT="u16le", GOO_BPE_VOCAB="codes.bpe",
+      GOO_DEVICE="cpu", GOO_STEPS="3", GOO_CONTEXT="5", GOO_SAVE_STATE="codes.pt")
+    command(python, "-I", "-m", "byte_lm", cwd=folder, env=env)
+    (folder / "codes.bpe").unlink()
+    (folder / "codes.bin").unlink()
+    output = command(python, "-I", "-m", "byte_lm", "generate", "codes.pt", "abab",
+      cwd=folder, env={**env, "GOO_NEW_TOKENS": "2"})
+    (folder / "codes.json").write_text(output, encoding="utf-8")
+  command(python, "-I", "-c", """
+import json
+from pathlib import Path
+import sys
+sys.modules["goo_bpe"] = None
+import byte_lm
+
+model = byte_lm.load_checkpoint("codes.pt")
+assert len(byte_lm.bpe_vocabulary(model)) == 9
+data, ids = byte_lm.generate_bytes(model, b"abab", max_new_tokens=2)
+assert ids[:2] == [256, 256] and len(ids) == 4 and data.startswith(b"abab")
+assert json.loads(Path("codes.json").read_text()) == {"text": data.decode("utf-8", "replace"), "ids": ids}
+""", cwd=folder)
+
+
 def check_training(folder):
   # Reuse the host's PyTorch installation. All Goo modules must come from
   # the new environment. Neither source directories nor PYTHONPATH participate.
@@ -178,7 +208,9 @@ def check_training(folder):
     model = build(folder / target, base / "byte_lm", target)
     python = environment(folder / (target + "_env"), system=True)
     bpe = build(folder / ("bpe_" + target), project / "packages/bpe", target)
-    install(python, ops, model, bpe)
+    install(python, ops, model)
+    check_saved_tokenizer(python, folder, target == "python")
+    install(python, bpe)
     path = command(python, "-I", "-c", """
 from importlib.metadata import requires
 from pathlib import Path

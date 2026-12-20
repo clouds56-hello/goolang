@@ -7,6 +7,7 @@ use checkpoint::VERSION;
 use cursor::{number, require};
 use dimensions::Dimensions;
 use embedding::{place, check_embedding};
+use vocabulary::saved_vocabulary;
 
 fn read(path: str) -> PyObject {
   // Only use trusted files. Map storages lazily so unused optimizer
@@ -58,7 +59,10 @@ pub fn load_checkpoint(path: str, device: str = "cpu") -> PyObject {
   let settings = saved["settings"];
   let dims = Dimensions::from_settings(settings);
   require(bool(operator::contains(settings, "model")), "missing model variant");
-  restore(saved["model"], dims, str(settings["model"]), device)
+  let vocab = saved_vocabulary(settings, dims.vocab_size);
+  let model = restore(saved["model"], dims, str(settings["model"]), device);
+  if vocab.len() != 0 { py::setattr(model, "goo_bpe_vocab", vocab); }
+  model
 }
 
 #[python(defaults)]

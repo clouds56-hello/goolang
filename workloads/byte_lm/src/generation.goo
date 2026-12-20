@@ -62,17 +62,28 @@ impl Sampling {
   }
 }
 
+fn check_sampling(
+  size: i32, max_new_tokens: int, temperature: float, top_k: int, seed: int, stop_id: int,
+) -> Result<(), str> {
+  if max_new_tokens < 0 || max_new_tokens > 2147483647 {
+    return Result::Err("max_new_tokens must be from 0 to 2147483647");
+  }
+  if !(temperature >= 0.0 && temperature < float("inf")) {
+    return Result::Err("expected a finite nonnegative temperature");
+  }
+  if top_k < 0 || top_k > size { return Result::Err("top_k outside vocabulary"); }
+  if stop_id < -1 || stop_id >= size { return Result::Err("stop_id outside vocabulary"); }
+  if seed < 0 || seed > 9223372036854775807n { return Result::Err("seed outside range"); }
+  Result::Ok(())
+}
+
 #[python(defaults)]
 pub fn generate(
   model: PyObject, prompt: PyObject, max_new_tokens: int = 32n,
   temperature: float = 0.0, top_k: int = 0n, seed: int = 42n, stop_id: int = -1n,
 ) -> PyObject {
   let vocab = i32(model["tokens"].num_embeddings);
-  assert(max_new_tokens >= 0 && max_new_tokens <= 2147483647);
-  assert(temperature >= 0.0 && temperature < float("inf"));
-  assert(top_k >= 0 && top_k <= vocab);
-  assert(seed >= 0 && seed <= 9223372036854775807n);
-  assert(stop_id >= -1 && stop_id < vocab);
+  assert(check_sampling(vocab, max_new_tokens, temperature, top_k, seed, stop_id).is_ok());
   let device = str(model["tokens"].weight.device);
   let input = int64(prompt).and_then(t => t.require_shape([-1n, -1n]))
     .and_then(t => t.require_device(device));

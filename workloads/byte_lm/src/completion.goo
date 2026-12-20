@@ -4,14 +4,47 @@ use std::env::var;
 use std::json::{Value, dumps};
 use python::{PyObject, torch};
 use python::builtins as py;
-use generation::generate;
+use generation::{generate, check_sampling};
+use bpe::lib::{encode as encode_ids, decode as decode_ids, vocab_size};
+use vocabulary::bpe_vocabulary;
 use inference::load_checkpoint;
 use main::setting;
 use rates::value;
 use model::VOCAB;
 use tokens::storage;
 
-fn bytes_of(values: PyObject) -> bytes = py::bytes;
+// Use the fitted tokenizer from a full training state. External
+// tokenizers can supply their own batched IDs to generate().
+#[python(raises)]
+#[python(defaults)]
+pub fn generate_bytes(
+  model: PyObject, prompt: bytes, max_new_tokens: int = 32n,
+  temperature: float = 0.0, top_k: int = 0n, seed: int = 42n, stop_id: int = -1n,
+) -> Result<(bytes, [int]), str> {
+  if prompt.len() == 0 { return Result::Err("expected a nonempty prompt"); }
+  let size = i32(model["tokens"].num_embeddings);
+  check_sampling(size, max_new_tokens, temperature, top_k, seed, stop_id)?;
+  let vocab = bpe_vocabulary(model);
+  let device = model["tokens"].weight.device;
+  let input = if vocab.len() == 0 {
+    if size != VOCAB {
+      return Result::Err("Text generation needs a byte vocabulary or saved BPE. Use generate with the original tokenizer's IDs.");
+    }
+    storage(py::bytearray(prompt), 1).long().unsqueeze(0).to(device)
+  } else {
+    if vocab_size(vocab)? != size { return Result::Err("byte-pair vocabulary size mismatch"); }
+    let ids = encode_ids(prompt, vocab)?;
+    if int(ids.len()) + max_new_tokens > 2097152 {
+      return Result::Err("prompt and generation budget exceed 2097152 IDs");
+    }
+    torch::tensor(ids, dtype: torch::long, device: device).unsqueeze(0)
+  };
+  let output = generate(model, input, max_new_tokens, temperature, top_k, seed, stop_id);
+  let row = output[0].tolist();
+  let ids = [int(row[i]) for i in range(i32(py::len(row)))];
+  let data = if vocab.len() == 0 { bytes(ids) } else { decode_ids(ids, vocab)? };
+  Result::Ok((data, ids))
+}
 
 fn complete(args: [str], device: str) {
   if args.len() != 3 || args[0] != "generate" || args[1] == "" || args[2] == "" {
@@ -25,25 +58,26 @@ fn complete(args: [str], device: str) {
     println("GOO_TEMPERATURE must be finite and nonnegative.");
     assert(false);
   }
-  let top_k = setting("GOO_TOP_K", 0, 0, int(VOCAB));
+  let model = load_checkpoint(args[1], device);
+  let size = int(model["tokens"].num_embeddings);
+  let top_k = setting("GOO_TOP_K", 0, 0, size);
   let stop = if var("GOO_STOP_ID").unwrap_or("-1") == "-1" {
     -1n
   } else {
-    setting("GOO_STOP_ID", 0, 0, int(VOCAB - 1))
+    setting("GOO_STOP_ID", 0, 0, size - 1)
   };
-  let model = load_checkpoint(args[1], device);
-  if i32(model["tokens"].num_embeddings) != VOCAB {
-    println("Text generation needs a byte vocabulary. Use generate with the original tokenizer's IDs.");
-    assert(false);
-  }
-  let buffer = py::bytearray(args[2].encode());
-  let prompt = storage(buffer, 1).long().unsqueeze(0).to(device);
-  let result = generate(model, prompt, count, temperature, top_k, seed, stop);
-  let ids = bytes_of(result[0].tolist());
-  let text = str(py::bytes(ids).decode("utf-8", "replace"));
+  let (data, ids) = match generate_bytes(model, args[2].encode(), count, temperature, top_k, seed, stop) {
+    Result::Ok(completion) => completion,
+    Result::Err(reason) => {
+      println(reason);
+      assert(false);
+      return;
+    },
+  };
+  let text = str(py::bytes(data).decode("utf-8", "replace"));
   let document = Value::Object({
     "text": Value::String(text),
-    "ids": Value::Array([Value::Integer(int(id)) for id in ids]),
+    "ids": Value::Array([Value::Integer(id) for id in ids]),
   });
   let Result::Ok(line) = dumps(document) else {
     println("Generated JSON exceeds the size limit.");

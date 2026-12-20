@@ -4,7 +4,9 @@ Learn merge rules from **training bytes only**. Save the resulting
 vocabulary next to the checkpoint and use it for every other split
 and prompt. Two vocabularies with the same size can give a token
 entirely different meanings. A vocabulary can reveal fragments of
-its training data.
+its training data. You can also
+[store the rules in a training checkpoint](../../workloads/byte_lm/README.md#save-the-tokenizer-with-the-checkpoint)
+for generation without a separate tokenizer installation.
 
 The [library](src/lib.goo) and [preparation command](../../workloads/prepare_tokens/src/main.goo)
 run on Wasm, native Linux or CPython. They need no tokenizer or

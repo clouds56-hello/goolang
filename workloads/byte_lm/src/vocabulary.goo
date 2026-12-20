@@ -1,0 +1,70 @@
+use bpe::lib::vocab_size;
+use python::{PyObject, operator};
+use python::builtins as py;
+use std::env::var;
+use std::fs::read_at;
+use model::VOCAB;
+use checkpoint::conflicts;
+use cursor::require;
+use inputs::Dataset;
+use tokens::token_width;
+
+struct Vocabulary { path: str, data: bytes, size: i32 }
+
+impl Vocabulary {
+  fn environment() -> Self {
+    let path = var("GOO_BPE_VOCAB").unwrap_or("");
+    if path == "" { return Self { path, data: b"", size: VOCAB }; }
+    for key in ["GOO_SAVE_STATE", "GOO_CHECKPOINT", "GOO_RESUME", "GOO_CORPUS", "GOO_EVAL_CORPUS"] {
+      if conflicts(path, var(key).unwrap_or("")) {
+        println(f"GOO_BPE_VOCAB and {key} need distinct files.");
+        assert(false);
+      }
+    }
+    // One extra byte distinguishes the largest valid file from a
+    // truncated read of an oversized vocabulary.
+    let data = match read_at(path, 0, 5 + 4 * (65536 - 256) + 1) {
+      Result::Ok(raw) => raw,
+      Result::Err(error) => {
+        println(f"GOO_BPE_VOCAB {path} {error}");
+        assert(false);
+        b""
+      },
+    };
+    let size = match vocab_size(data) {
+      Result::Ok(n) => n,
+      Result::Err(error) => {
+        println(f"GOO_BPE_VOCAB {error}");
+        assert(false);
+        0
+      },
+    };
+    Self { path, data, size }
+  }
+
+  fn check(self, dataset: Dataset, label: str) {
+    if self.path == "" { return; }
+    let mut packed = token_width(dataset.format) > 1;
+    if dataset.parts.len() > 0 {
+      packed = dataset.parts.all(part => part.encoding.width() > 1);
+    }
+    if !packed {
+      println(f"GOO_BPE_VOCAB requires packed u16le or u32le data in {label}.");
+      assert(false);
+    }
+  }
+}
+
+fn stored(options: PyObject, key: str) -> bytes = operator::getitem;
+fn attached(model: PyObject, key: str, fallback: bytes) -> bytes = py::getattr;
+
+fn saved_vocabulary(settings: PyObject, count: i32) -> bytes {
+  if !bool(operator::contains(settings, "bpe_vocab")) { return b""; }
+  let data = stored(settings, "bpe_vocab");
+  require(vocab_size(data) == Result::Ok(count), "byte-pair vocabulary");
+  data
+}
+
+pub fn bpe_vocabulary(model: PyObject) -> bytes {
+  attached(model, "goo_bpe_vocab", b"")
+}

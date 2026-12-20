@@ -3,6 +3,7 @@ name = "byte_lm"
 version = "0.1.0"
 
 [dependencies]
+bpe = { path = "../../packages/bpe" }
 datasets = { path = "../../packages/datasets" }
 tensors = { path = "../../packages/tensors" }
 

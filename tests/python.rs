@@ -3869,6 +3869,12 @@ fn byte_lm_generation() {
   run_data_pipeline("generation");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_saved_vocabulary() {
+  run_data_pipeline("saved_vocabulary");
+}
+
 fn default_dimensions(cmd: &mut Command) -> &mut Command {
   cmd
     .env_remove("GOO_LEARNING_RATE")
@@ -3878,6 +3884,7 @@ fn default_dimensions(cmd: &mut Command) -> &mut Command {
     .env_remove("GOO_CONTEXT")
     .env_remove("GOO_BATCH_SIZE")
     .env_remove("GOO_MICRO_BATCH_SIZE")
+    .env_remove("GOO_BPE_VOCAB")
     .env_remove("GOO_TIE_EMBEDDINGS")
     .env_remove("GOO_WIDTH")
     .env_remove("GOO_HEADS")
@@ -3914,6 +3921,7 @@ fn run_data_pipeline(suite: &str) {
         | "accumulation"
         | "learning_rate"
         | "generation"
+        | "saved_vocabulary"
     );
     if suite == "resume" || extension_client {
       let ops = Package::load("workloads/train_ops")

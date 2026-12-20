@@ -36,11 +36,11 @@ impl Dimensions {
     }.checked()
   }
 
-  fn environment() -> Self {
+  fn environment(default_vocab: i32) -> Self {
     let width = i32(setting("GOO_WIDTH", int(WIDTH), 1, int(MAX_WIDTH)));
     Self {
       width,
-      vocab_size: i32(setting("GOO_VOCAB_SIZE", int(VOCAB), 2, int(MAX_VOCAB))),
+      vocab_size: i32(setting("GOO_VOCAB_SIZE", int(default_vocab), 2, int(MAX_VOCAB))),
       context: i32(setting("GOO_CONTEXT", int(CONTEXT), 1, int(MAX_CONTEXT))),
       heads: i32(setting("GOO_HEADS", int(HEADS), 1, int(MAX_WIDTH))),
       layers: i32(setting("GOO_LAYERS", int(LAYERS), 1, int(MAX_LAYERS))),

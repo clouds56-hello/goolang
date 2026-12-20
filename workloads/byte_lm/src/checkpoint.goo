@@ -11,6 +11,7 @@ use model::loss_layout;
 use accumulation::micro_batch_size;
 use dimensions::Dimensions;
 use embedding::{tied, check_embedding};
+use vocabulary::saved_vocabulary;
 use rates::Schedule;
 
 const VERSION: i32 = 1;
@@ -52,7 +53,7 @@ fn check_paths(corpus: str, weights: str, output: str, source: str) {
 fn prepare(
   model: PyObject, optimizer: PyObject, variant: str, method: str, bf16: bool,
   replay: bool, seed: int, sampler: str, group_size: i32, interval: int, dataset: Dataset,
-  dims: Dimensions, batch_size: i32, rates: Schedule,
+  dims: Dimensions, batch_size: i32, rates: Schedule, vocabulary: bytes,
 ) -> (Checkpoint, Option<Resume>) {
   let weights = var("GOO_CHECKPOINT").unwrap_or("");
   let output = var("GOO_SAVE_STATE").unwrap_or("");
@@ -73,6 +74,7 @@ fn prepare(
       format: dataset.format, field: dataset.field,
     )
   };
+  if vocabulary.len() > 0 { operator::setitem(settings, "bpe_vocab", vocabulary); }
   dims.record(settings);
   rates.record(settings, method);
   if batch_size != BATCH_SIZE { operator::setitem(settings, "batch_size", batch_size); }
@@ -90,6 +92,7 @@ fn prepare(
   require(bool(py::isinstance(saved, py::dict)) && bool(operator::contains(saved, "version")) &&
     number(saved, "version") == VERSION,
     "version (GOO_RESUME needs a full training state)");
+  require(saved_vocabulary(saved["settings"], vocab_size) == vocabulary, "byte-pair vocabulary");
   require(bool(operator::eq(saved["settings"], settings)) &&
     tied(saved["settings"]) == dims.tie_embeddings, "settings or corpus");
   let start = number(saved, "step");

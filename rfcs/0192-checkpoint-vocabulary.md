@@ -1,6 +1,6 @@
 # RFC 0192 · Checkpoint vocabulary for text generation
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Packed IDs](0174-packed-token-ids.md), [generation](0186-token-generation.md), [byte pairs](0188-byte-pair-encoding.md), [streaming](0190-streaming-byte-pairs.md)
 
@@ -123,5 +123,18 @@ metadata and decoding rules.
 
 ## Decision and evidence
 
-Proposed to preserve token meanings across resumable training and
-inference without relying on a machine-specific vocabulary path.
+Implemented the optional [training metadata](../workloads/byte_lm/src/vocabulary.goo)
+and [byte generation](../workloads/byte_lm/src/completion.goo).
+The [cross-host tests](../tests/saved_vocabulary.py) checked exact
+resumption with a relocated vocabulary, rejected incompatible rules
+of the same size and protected input files against output aliases.
+After deleting the datasets and rules, CPython bytecode and native
+clients reproduced decoded bytes and IDs, including UTF-8, arbitrary
+bytes, seeded sampling and stopping on a merged token.
+
+The [installed-wheel client](../tests/wheel_install.py) exercised a
+standalone trainer without importing a separate tokenizer package.
+The [guide](../workloads/byte_lm/README.md#save-the-tokenizer-with-the-checkpoint)
+used 267 entries from a cap of 280. Existing external tokenizers
+keep the ID-based API. Only trusted states are supported. Packed
+integers alone cannot establish how a source file was tokenized.

@@ -116,7 +116,8 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA with the random sampler |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
 | `GOO_CORPUS` | Embedded lines | Path to a file or manifest with at least `GOO_CONTEXT + 1` IDs per file |
-| `GOO_VOCAB_SIZE` | `256` | Number of model token IDs, from 2 to 262,144 |
+| `GOO_VOCAB_SIZE` | `256` or the supplied vocabulary size | Number of model token IDs, from 2 to 262,144 |
+| `GOO_BPE_VOCAB` | Empty | [Save the fitted merge rules](#save-the-tokenizer-with-the-checkpoint) with a packed model |
 | `GOO_CORPUS_FORMAT` | `text` | Use `jsonl` for records, `u16le` or `u32le` for ID files or `shards` for a manifest |
 | `GOO_TEXT_FIELD` | `text` | Required string member of each JSON object |
 | `GOO_SAMPLER` | `random` | Draw with replacement, use `stream` for consecutive windows or `shuffle` to reorder groups of windows |
@@ -609,9 +610,11 @@ the same JSON. This tiny model memorized a training line. Use
 ```
 
 The command takes a full [training state](#resume-training) and a
-nonempty UTF-8 prompt for a 256-entry byte model. It ignores corpus
-and training output settings. `ids` includes the prompt and exact
-output bytes. `text` uses the replacement character for malformed
+nonempty UTF-8 prompt for a 256-entry byte model or a model with a
+[saved tokenizer](#save-the-tokenizer-with-the-checkpoint). It ignores
+corpus, vocabulary path and training output settings. `ids` includes
+the prompt and exact output IDs. For the byte model each ID is one
+byte. `text` uses the replacement character for malformed
 UTF-8. With the [bytecode wheel installed](#run-from-a-python-environment),
 try a seeded sample from the 16 highest scores at each step.
 
@@ -627,6 +630,72 @@ GOO_NEW_TOKENS=16 GOO_TEMPERATURE=0.8 GOO_TOP_K=16 python3 -I -m byte_lm generat
 | `GOO_TOP_K` | `top_k` | `0` | Use all scores or restrict sampling to the highest `k` |
 | `GOO_SEED` | `seed` | `42` | Private generator for sampling, from 0 through 2⁶³ − 1 |
 | `GOO_STOP_ID` | `stop_id` | `-1` | Stop on this newly produced ID. `-1` disables stopping |
+
+### Save the tokenizer with the checkpoint
+
+Set `GOO_BPE_VOCAB` to the [GBPE vocabulary](../../packages/bpe/README.md)
+used to prepare the training and validation IDs. Supply only `u16le`
+or `u32le` files, including every entry of a shard manifest. The
+trainer uses the actual number of entries. An explicit
+`GOO_VOCAB_SIZE` must agree. The trainer can check the rules and ID
+bounds. A packed file alone cannot prove which tokenizer produced it.
+
+Use fresh paths in this short example. The training sample is small
+and the generated text will be rough. The first two commands use
+the portable Wasm tool. The last two require PyTorch.
+
+```sh
+mkdir -p target/saved
+goo run workloads/prepare_tokens -t wasm -- fit workloads/byte_lm/train.txt 280 target/saved/model.bpe
+goo run workloads/prepare_tokens -t wasm -- encode target/saved/model.bpe workloads/byte_lm/train.txt target/saved/train.bin
+GOO_BPE_VOCAB=target/saved/model.bpe GOO_CORPUS_FORMAT=u16le GOO_CORPUS=target/saved/train.bin \
+  GOO_CONTEXT=4 GOO_STEPS=8 GOO_SAVE_STATE=target/saved/run.pt goo run workloads/byte_lm -t python
+goo run workloads/byte_lm -t python -- generate target/saved/run.pt "the sun"
+```
+
+The 86 input bytes produced 56 tokens with 267 entries, below the
+requested limit of 280. The prompt `the sun` begins with the IDs
+`[262, 115, 117, 110]` because the first token covers `the `.
+The CLI returns the actual token sequence, including the prompt.
+Stop IDs can refer to learned tokens.
+
+A full checkpoint stores the exact rules in `settings["bpe_vocab"]`.
+Treat them like training data. They can contain pieces of the
+original text. For a restart, keep the corpus files unchanged and
+provide the same vocabulary bytes. The vocabulary file can move.
+Substituting a different vocabulary of the same size fails. Use
+distinct paths for data, vocabulary, weights and training state.
+
+To generate on another machine, the trusted checkpoint and the
+[installed trainer](#run-from-a-python-environment) are sufficient
+for the default model. The kernel model also needs `train_ops`.
+No separate `goo_bpe` module or original data files are needed.
+
+```python
+import byte_lm
+
+model = byte_lm.load_checkpoint("target/saved/run.pt")
+assert byte_lm.bpe_vocabulary(model).startswith(b"GBPE\x01")
+prompt = b"the sun"
+raw, ids = byte_lm.generate_bytes(model, prompt, max_new_tokens=4)
+assert raw.startswith(prompt) and ids
+print(raw.decode("utf-8", errors="replace"))
+```
+
+`generate_bytes` accepts arbitrary nonempty bytes and the same
+sampling arguments as `generate`. It returns complete bytes and
+IDs. Keep both when the output contains incomplete UTF-8 or a
+sequence that would merge differently if encoded again. The BPE
+prompt and decoded result each have a 2 MiB limit. The prompt
+token count plus generation budget cannot exceed 2,097,152.
+The CLI also has the [JSON size limit](../../docs/standard_library.md#json).
+
+`bpe_vocabulary(model)` returns `b""` for an unannotated or
+weights-only model. `generate_bytes` treats such a 256-entry model
+as a raw byte model. For other tokenizers use [integer prompts](#use-a-tokenizer-from-python).
+[Checkpoint tests](../../tests/saved_vocabulary.py) compare
+cross-host restarts, corrupted settings, process-independent
+sampling and generation after removing the source files.
 
 ### Use a tokenizer from Python
 
