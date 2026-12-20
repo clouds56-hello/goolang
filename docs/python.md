@@ -67,6 +67,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
 | `obj.field = value;`, `obj[key] = value;` | Write to a Python attribute or item |
 | `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
+| `x * scale + bias` | [Compute with a Python value](#arithmetic-with-python-values) and retain the result |
 | `optimizer.step(closure: callback)` | Pass a Python callable with a keyword label |
 | `for batch in loader { ... }` | [Read one Python item at a time](#iterate-over-python-objects) |
 | `PyObject::callback(score)` | Let Python call the typed Goo function `score` |
@@ -106,6 +107,50 @@ a target. `goo check` checks the Goo code without executing Python.
 `goo check -t wasm` rejects Python imports, including unused bindings.
 Keep reusable preprocessing in a separate portable package and depend on
 it from the program that imports Python.
+
+## Arithmetic with Python values
+
+For a tensor expression, keep intermediate values as `PyObject`. The
+Python library handles device placement, numerical types and gradient
+tracking. Request a scalar only when you need one.
+
+```rust
+use python::{PyObject, torch};
+
+fn squared_error(predicted: PyObject, expected: PyObject) -> PyObject {
+  ((predicted - expected) ** 2).mean()
+}
+
+fn main() {
+  let x = torch::tensor([1.0, 3.0], requires_grad: true);
+  let loss = squared_error(2.0 * x, torch::tensor([1.0, 4.0]));
+  loss.backward();
+  println(float(loss.item()), float(x.grad[1].item()));
+}
+```
+
+With PyTorch this prints `2.5 4.0`. The [trainer](../workloads/byte_lm/src/model.goo)
+uses the same operators for embeddings, normalization and a gradient
+hook.
+
+- Unary `-` and `~` accept a `PyObject`. For `+`, `-`, `*`, `/`, `%`,
+  `**`, `<<`, `>>`, `&`, `|` and `^`, use a `PyObject` on at least
+  one side. The other operand can be another object or a Goo scalar.
+  Use an explicit Python conversion for Goo collections.
+- Expressions follow [Goo precedence](language.md#operators) and
+  evaluate from left to right. A Goo operand keeps its own type
+  rules. A Goo [addition method](language.md#protocol-methods) on
+  the left still takes priority. Python dispatch includes reflected
+  operators and returns the original object. Use `tensor.matmul(x)`
+  for a matrix product.
+- `let mut x = tensor; x += delta;` rebinds `x` to `x + delta`.
+  This uses ordinary addition. For an in-place tensor operation,
+  call the appropriate Python method, such as `x.add_(delta)`.
+  A [Python attribute or item](#assign-python-attributes-and-items)
+  still requires plain `=`.
+- For a tensor comparison, use a method such as `x.eq(y)`. Convert
+  truth values explicitly, for example `bool(x.eq(y).all().item())`.
+  See [RFC 0207](../rfcs/0207-python-arithmetic.md).
 
 ## Assign Python attributes and items
 

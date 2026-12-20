@@ -109,11 +109,17 @@ impl<'p> Builder<'p, '_> {
         | E::Int(..)
         | E::Bool(..)
         | E::Interpolate(..)
-        | E::Unary(..)
         | E::Range(_)
         | E::Is(..)
         | E::Slice(..)
-    ) || matches!(base.value, E::Binary(op, ..) if op != Binary::Add || !self.env.has_addition)
+    ) {
+      return Ok(Member::Absent);
+    }
+    // An operator can produce a live Python receiver. Its
+    // member still takes precedence over a lexical function.
+    if !python
+      && (matches!(base.value, E::Unary(..))
+        || matches!(base.value, E::Binary(op, ..) if op != Binary::Add || !self.env.has_addition))
     {
       return Ok(Member::Absent);
     }

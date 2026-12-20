@@ -1,6 +1,6 @@
 # RFC 0207 · Arithmetic with Python objects
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python imports](0141-python-imports.md), [native Python](0143-native-python.md), [operator protocols](0154-operator-protocols.md), [Python writes](0204-python-object-assignment.md)
 
@@ -110,5 +110,17 @@ designs.
 
 ## Decision and evidence
 
-Proposed to make ordinary numerical expressions usable in Goo while
-preserving the original Python values.
+The [checker](../src/check/python.rs) keeps Python arithmetic opaque,
+including the result of mixed scalar expressions. Operator results
+participate in receiver lookup, even when a lexical function or a
+built-in has the same name. CPython bytecode uses arithmetic
+instructions. The [native bridge](../src/native/python.c) uses the
+Python number API and releases converted inputs on errors.
+
+[Both clients](../tests/fixtures/python_operators.py) verified
+ordinary and reflected operations, identity, lexical collisions,
+control flow, exceptions and callbacks under CPython 3.12 to 3.14.
+The [trainer](../workloads/byte_lm/src/model.goo) uses these operators
+for embeddings and normalization. Freshly installed clients matched
+PyTorch logits, losses, gradients, weights and optimizer state.
+Portable examples reproduced across debug and release builds.

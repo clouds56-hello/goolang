@@ -1,0 +1,93 @@
+use python::{PyObject, builtins as py};
+
+type Number = PyObject;
+
+pub fn add(x: Number, y: Number) -> Number { x + y }
+pub fn sub(x: Number, y: Number) -> Number { x - y }
+pub fn mul(x: Number, y: Number) -> Number { x * y }
+pub fn divide(x: Number, y: Number) -> Number { x / y }
+pub fn rem(x: Number, y: Number) -> Number { x % y }
+pub fn power(x: Number, y: Number) -> Number { x ** y }
+pub fn shl(x: Number, y: Number) -> Number { x << y }
+pub fn shr(x: Number, y: Number) -> Number { x >> y }
+pub fn bit_and(x: Number, y: Number) -> Number { x & y }
+pub fn bit_or(x: Number, y: Number) -> Number { x | y }
+pub fn bit_xor(x: Number, y: Number) -> Number { x ^ y }
+pub fn negate(x: Number) -> Number { -x }
+pub fn invert(x: Number) -> Number { ~x }
+
+pub fn reflected(x: Number) -> [Number] {
+  [2 + x, 2 - x, 2 * x, 2 / x, 2 % x, 2 ** x, 2 << x, 2 >> x, 2 & x, 2 | x, 2 ^ x]
+}
+
+pub fn mixed(x: Number) -> [Number] {
+  [x + true, x + (-2), x + 123456789012345678901234567890n, x + 1.25, x + 1j,
+    x + "海\0", x + b"\xff\0", x + None]
+}
+
+pub fn arithmetic(x: Number) -> Number {
+  let a = 2147483647 + 1;
+  ((x + a) * 2 - 1) / (1.5 + x)
+}
+
+pub fn ordered(left: Number, right: Number) -> Number { left() + right() }
+
+pub fn rebind(left: Number, right: Number) -> (Number, Number) {
+  let mut current = left;
+  let sum = current + { current = right; 1 };
+  (sum, current)
+}
+
+pub fn compound(x: Number, y: Number) -> (Number, Number) {
+  let mut value = x;
+  value += y;
+  (x, value)
+}
+
+pub fn in_list(xs: [Number], delta: Number) -> [Number] {
+  let mut values = xs;
+  values[0] += delta;
+  values
+}
+
+pub fn skip(x: Number, y: Number) -> Number {
+  x + { return y; }
+}
+
+pub fn inside(manager: Number, left: Number, right: Number) -> Number {
+  with manager {
+    return left * right;
+  }
+  py::int(0)
+}
+
+pub fn capture(values: Number) -> [Number] {
+  [PyObject::callback((other: Number) => (x + other) * 2) for x in values]
+}
+
+pub fn stack(values: Number, start: Number) -> Number {
+  let mut sum = start;
+  for x in values { sum += -x ** 2; }
+  sum
+}
+
+pub fn protocol(x: Number) -> int {
+  let total = Scale { offset: 10n };
+  total + x
+}
+
+struct Scale { offset: int }
+
+impl Scale {
+  #[protocol(add)]
+  fn mix(self, other: Number) -> int { self.offset + int(other) }
+}
+
+pub fn in_macro(x: Number, y: Number) -> Number { @scale(x, y) }
+macro scale($arg, $factor) { ($arg + 1.0) * $factor }
+
+fn run(x: Number, y: Number) -> Number { py::int(-1) }
+pub fn apply(x: Number, f: Number) -> Number { (x * 2).run(f() + x) }
+pub fn method(x: Number) -> Number { (-x).run(x) }
+pub fn summed(x: Number) -> Number { (x * 2).sum() }
+pub fn inverted(x: Number) -> Number { (~x).sum() }

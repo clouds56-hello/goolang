@@ -297,9 +297,16 @@ separate training prefixes and check recovery after late failures.
 
 ### 30. Write numerical expressions with Python values
 
-Support ordinary arithmetic on live Python objects. Keep tensor
-results attached to their gradient history and compare outputs,
-gradients and optimizer state with independent PyTorch calculations.
+[Python arithmetic](python.md#arithmetic-with-python-values) keeps
+tensor results attached to their gradient history. The
+[model](../workloads/byte_lm/src/model.goo) uses operators to combine
+embeddings, normalize activations and scale gradients.
+
+### 31. Reduce the cost of fine-tuning
+
+Train low-rank updates to frozen transformer layers. Measure trainable
+parameters and optimizer memory, compare held-out loss, and verify
+that the merged model runs with the existing loader.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

@@ -512,7 +512,9 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Unary(op, e) => {
         if let Some(operation) = op.primitive() {
           let inner = self.lower_expr(e, Hint::Value(operand_hint(e, expected)), false)?;
-          if inner.ty == Ty::I32 {
+          if inner.ty == Ty::PyObject {
+            Ok(self.python_value(PythonOp::Unary(*op, inner.reg)))
+          } else if inner.ty == Ty::I32 {
             Ok(self.value(Ty::I32, Op::Unary(*op, inner.reg)))
           } else {
             self.primitive(operation, inner, None, span)
@@ -568,6 +570,9 @@ impl<'p, 'a> Builder<'p, 'a> {
 
   fn binary(&mut self, op: Binary, a: Value, b: Value, span: Span) -> Result<Value> {
     use Binary::*;
+    if python::arithmetic(op, &a.ty, &b.ty) {
+      return self.python_binary(op, a, b, span);
+    }
     let invalid = || {
       span.error(format!(
         "invalid operands for {op:?}: {} and {}",

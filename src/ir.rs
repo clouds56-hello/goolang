@@ -92,6 +92,8 @@ pub enum PythonOp {
   IterEnd,
   Next(Reg, Reg),
   IsEnd(Reg, Reg),
+  Unary(Unary, Reg),
+  Binary(Binary, PythonArg, PythonArg),
   /// Keyword names correspond to the final arguments, in written order.
   Call {
     function: Reg,

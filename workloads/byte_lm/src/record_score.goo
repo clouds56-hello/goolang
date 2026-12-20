@@ -31,7 +31,7 @@ fn measure(model: PyObject, path: str, records: Records) -> Result<PyObject, str
       tokens: counts.tokens + batch.tokens,
     })
   })?;
-  let loss = total.cpu().div(result.tokens);
+  let loss = total.cpu() / result.tokens;
   if !bool(loss.isfinite().item()) { return Result::Err("nonfinite completion loss"); }
   Result::Ok(py::dict(
     tokens: result.tokens, batches: result.batches, rows: result.rows, loss: loss.item(),

@@ -225,7 +225,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0204](0204-python-object-assignment.md) | Assign Python attributes and items | Implemented |
 | [0205](0205-python-iteration.md) | Iterate over Python objects | Implemented |
 | [0206](0206-fine-tuning-epoch-selection.md) | Select a fine-tuning epoch by validation loss | Implemented |
-| [0207](0207-python-arithmetic.md) | Arithmetic with Python objects | Proposed |
+| [0207](0207-python-arithmetic.md) | Arithmetic with Python objects | Implemented |
 | [0208](0208-low-rank-fine-tuning.md) | Low-rank fine-tuning of frozen transformers | Proposed |
 | [0209](0209-python-slices.md) | Python slices and multiple axes | Proposed |
 | [0210](0210-adapter-files.md) | Compact adapter files | Proposed |

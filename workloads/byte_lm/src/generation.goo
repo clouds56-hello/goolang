@@ -15,8 +15,8 @@ fn draw(scores: PyObject, temperature: float, rng: PyObject) -> PyObject {
   // Center before dividing so a small temperature keeps at least the
   // most likely token finite. Compute probabilities in double precision.
   let logits = scores.double();
-  let shifted = logits.sub(logits.amax(1, keepdim: true));
-  let probs = shifted.div(temperature).softmax(1);
+  let shifted = logits - logits.amax(1, keepdim: true);
+  let probs = (shifted / temperature).softmax(1);
   torch::multinomial(probs, 1, generator: rng)
 }
 

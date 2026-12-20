@@ -1,7 +1,10 @@
 //! Generate CPython C API calls only for programs with explicit imports.
 //! Each checked argument type has one converter, shared across call sites.
 use super::*;
-use crate::ir::PythonOp;
+use crate::{
+  ir::{PythonArg, PythonOp},
+  syntax::{Binary, Unary},
+};
 use goo_runtime::Kind;
 use ops::escape;
 use std::collections::{BTreeMap, BTreeSet};
@@ -300,6 +303,14 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
     }
   }
 
+  fn positional(&mut self, arg: &PythonArg) -> String {
+    format!(
+      "(GooArg){{r[{}], {}, NULL}}",
+      arg.reg,
+      self.converter(&arg.ty)
+    )
+  }
+
   pub fn expression(&mut self, op: &PythonOp) -> String {
     match op {
       PythonOp::Imported(path) => format!("py_imported({})", escape(path.as_bytes())),
@@ -307,6 +318,36 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
       PythonOp::IterEnd => "0u".into(),
       PythonOp::Next(cursor, _) => format!("py_next(r[{cursor}])"),
       PythonOp::IsEnd(item, end) => format!("(r[{item}] == r[{end}])"),
+      PythonOp::Unary(op, value) => {
+        let function = match op {
+          Unary::Neg => "PyNumber_Negative",
+          Unary::BitNot => "PyNumber_Invert",
+          Unary::Not => unreachable!("truth tests require bool"),
+        };
+        format!("py_hold({function}(py_get(r[{value}])))")
+      }
+      PythonOp::Binary(op, left, right) => {
+        use Binary::*;
+        let function = match op {
+          Add => "PyNumber_Add",
+          Sub => "PyNumber_Subtract",
+          Mul => "PyNumber_Multiply",
+          Div => "PyNumber_TrueDivide",
+          Rem => "PyNumber_Remainder",
+          Pow => "py_power",
+          Shl => "PyNumber_Lshift",
+          Shr => "PyNumber_Rshift",
+          BitAnd => "PyNumber_And",
+          BitOr => "PyNumber_Or",
+          BitXor => "PyNumber_Xor",
+          _ => unreachable!("expected an arithmetic operator"),
+        };
+        format!(
+          "py_binary({function}, {}, {})",
+          self.positional(left),
+          self.positional(right)
+        )
+      }
       PythonOp::Callback { adapter, closure } => {
         format!("py_callback(&adapter_{adapter}, r[{closure}])")
       }
@@ -321,11 +362,9 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
         value.reg
       ),
       PythonOp::SetItem(base, key, value) => format!(
-        "py_set_item(r[{base}], (GooArg){{r[{}], {}, NULL}}, (GooArg){{r[{}], {}, NULL}})",
-        key.reg,
-        self.converter(&key.ty),
-        value.reg,
-        self.converter(&value.ty)
+        "py_set_item(r[{base}], {}, {})",
+        self.positional(key),
+        self.positional(value)
       ),
       PythonOp::Index(base, key) => format!(
         "py_item(r[{base}], {}(r[{}]))",

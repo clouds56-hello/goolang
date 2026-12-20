@@ -29,6 +29,24 @@ const SHR: u32 = 9;
 const SUB: u32 = 10;
 const XOR: u32 = 12;
 
+fn arithmetic_code(op: Binary) -> u32 {
+  use Binary::*;
+  match op {
+    Add => ADD,
+    Sub => SUB,
+    Mul => MUL,
+    Div => TRUE_DIV,
+    Rem => REM,
+    Pow => POW,
+    Shl => SHL,
+    Shr => SHR,
+    BitAnd => AND,
+    BitOr => OR,
+    BitXor => XOR,
+    _ => unreachable!("expected an arithmetic operator"),
+  }
+}
+
 // COMPARE_OP includes a relation, a boolean-result flag and an outcome mask.
 pub(super) const LT: u32 = 16 | 2;
 pub(super) const LE: u32 = (1 << 5) | 16 | 10;
@@ -259,6 +277,21 @@ impl Builder {
       PythonOp::IsEnd(item, end) => {
         self.pair(*item, *end);
         self.asm.op(IsOp, 0);
+      }
+      PythonOp::Unary(op, reg) => {
+        self.load(*reg);
+        self.asm.op(
+          match op {
+            Unary::Neg => UnaryNegative,
+            Unary::BitNot => UnaryInvert,
+            Unary::Not => unreachable!("truth tests require bool"),
+          },
+          0,
+        );
+      }
+      PythonOp::Binary(op, left, right) => {
+        self.pair(left.reg, right.reg);
+        self.asm.op(BinaryOp, arithmetic_code(*op));
       }
       PythonOp::Call {
         function,
@@ -1157,14 +1190,7 @@ impl Builder {
       self.asm.op(BinaryOp, AND);
     }
     let (byte, arg) = match op {
-      Add => (BinaryOp, ADD),
-      Sub => (BinaryOp, SUB),
-      Mul => (BinaryOp, MUL),
-      Shl => (BinaryOp, SHL),
-      Shr => (BinaryOp, SHR),
-      BitAnd => (BinaryOp, AND),
-      BitOr => (BinaryOp, OR),
-      BitXor => (BinaryOp, XOR),
+      Add | Sub | Mul | Shl | Shr | BitAnd | BitOr | BitXor => (BinaryOp, arithmetic_code(op)),
       Eq => (CompareOp, EQ),
       Ne => (CompareOp, NE),
       Lt => (CompareOp, LT),

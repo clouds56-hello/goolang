@@ -61,7 +61,7 @@ fn score(model: PyObject, device: str, stream: Stream) -> Result<PyObject, str> 
     batches += 1;
     cursor = next;
   }
-  let loss = total.cpu().div(tokens);
+  let loss = total.cpu() / tokens;
   Result::Ok(py::dict(
     tokens: tokens, batches: batches, loss: loss.item(), perplexity: loss.exp().item(),
   ))

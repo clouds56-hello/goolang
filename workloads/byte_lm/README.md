@@ -2169,7 +2169,7 @@ and keep the handle until the last backward pass that needs the hook.
 
 ```rust
 pub fn scale_gradient(parameter: PyObject, factor: float) -> PyObject {
-  let scale = PyObject::callback((gradient: PyObject) => gradient.mul(factor));
+  let scale = PyObject::callback((gradient: PyObject) => gradient * factor);
   parameter.register_hook(scale)
 }
 ```

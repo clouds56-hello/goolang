@@ -34,6 +34,8 @@ mod python_defaults;
 mod python_iteration;
 #[path = "cli/python_keywords.rs"]
 mod python_keywords;
+#[path = "cli/python_operators.rs"]
+mod python_operators;
 #[path = "cli/python_raises.rs"]
 mod python_raises;
 #[path = "cli/python_sequences.rs"]

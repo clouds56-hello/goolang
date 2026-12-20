@@ -84,8 +84,8 @@ pub fn create_token_kernel_model(device: str, kernels: PyObject, vocab_size: i32
 fn normalize(norm: PyObject, state: PyObject) -> PyObject {
   if bool(py::hasattr(norm, "goo_sum_squares")) {
     let squares = norm.goo_sum_squares(state.contiguous());
-    let inverse_rms = squares.div(state.size(-1)).add(norm.eps).rsqrt().unsqueeze(-1);
-    return state.mul(inverse_rms).mul(norm.weight);
+    let inverse_rms = (squares / state.size(-1) + norm.eps).rsqrt().unsqueeze(-1);
+    return state * inverse_rms * norm.weight;
   }
   norm(state)
 }
@@ -98,7 +98,7 @@ fn hidden_states(model: PyObject, inputs: PyObject) -> PyObject {
   let length = i32(inputs.size(1));
   assert(length > 0 && length <= context_length(model));
   let positions = torch::arange(length, device: inputs.device);
-  let hidden = torch::add(model["tokens"](inputs), model["positions"](positions));
+  let hidden = model["tokens"](inputs) + model["positions"](positions);
   // Hide keys strictly to the right of each query position.
   let mask = torch::ones(length, length, dtype: torch::bool, device: inputs.device).triu(1);
   let recompute = policy(model);
@@ -156,7 +156,7 @@ fn token_loss(model: PyObject, inputs: PyObject, targets: PyObject, total: bool)
 // PyTorch retains the Goo closure through backward passes. The caller
 // can remove the hook with the handle returned by register_hook.
 pub fn scale_gradient(parameter: PyObject, factor: float) -> PyObject {
-  let scale = PyObject::callback((gradient: PyObject) => gradient.mul(factor));
+  let scale = PyObject::callback((gradient: PyObject) => gradient * factor);
   parameter.register_hook(scale)
 }
 

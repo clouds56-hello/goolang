@@ -44,7 +44,7 @@ fn batch_loss(
     let size = min(limit, rows - start);
     let x = inputs.narrow(0, start, size);
     let y = targets.narrow(0, start, size);
-    let loss = forward(model, x, y, bf16, true).div(count);
+    let loss = forward(model, x, y, bf16, true) / count;
     if backward { loss.backward(); }
     loss.detach()
   };

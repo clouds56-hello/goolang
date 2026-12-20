@@ -450,7 +450,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Unary(Unary::Not, _) | E::Is(..) => Ty::Bool,
       E::Unary(op, arg) => {
         let ty = self.expr(arg, locals)?;
-        if self.tracking_owners() && opaque(&ty) {
+        if ty == Ty::PyObject {
+          Ty::PyObject
+        } else if self.tracking_owners() && opaque(&ty) {
           NO_OWNER
         } else {
           Primitive::new(op.primitive()?, ty.scalar()?, None)
@@ -492,6 +494,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           }
         }
         let b = operand(self, right)?;
+        if python::arithmetic(*op, &a, &b) {
+          return Some(Ty::PyObject);
+        }
         match (op, &mut a, b) {
           // Even if a call on one side is overloaded, the operator
           // still determines the outer shape. Do not guess a projected

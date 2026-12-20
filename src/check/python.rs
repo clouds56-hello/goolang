@@ -5,6 +5,16 @@ use super::*;
 use crate::ir::PythonArg;
 use goo_runtime::Kind;
 
+// Python arithmetic requires an opaque operand. The other value needs
+// an unambiguous Python representation even on a native host.
+pub(super) fn arithmetic(op: Binary, left: &Ty, right: &Ty) -> bool {
+  use Binary::*;
+  matches!(
+    op,
+    Add | Sub | Mul | Div | Rem | Pow | Shl | Shr | BitAnd | BitOr | BitXor
+  ) && (*left == Ty::PyObject || *right == Ty::PyObject)
+}
+
 fn argument(ty: &Ty, span: Span) -> Result<()> {
   match ty {
     Ty::Never | Ty::PyObject | Ty::ByteArray | Ty::MemoryView | Ty::Range => Ok(()),
@@ -32,6 +42,31 @@ fn checked_value(ty: &Ty) -> bool {
 }
 
 impl Builder<'_, '_> {
+  pub(super) fn python_binary(
+    &mut self,
+    op: Binary,
+    left: Value,
+    right: Value,
+    span: Span,
+  ) -> Result<Value> {
+    if left.ty == Ty::Never || right.ty == Ty::Never {
+      return Ok(Value::never());
+    }
+    let operand = |value: Value| {
+      if value.ty != Ty::PyObject && value.ty.scalar().is_none() {
+        return Err(span.error(format!(
+          "Python arithmetic requires a scalar or PyObject, found {}",
+          value.ty
+        )));
+      }
+      Ok(PythonArg {
+        reg: value.reg,
+        ty: value.ty,
+      })
+    };
+    Ok(self.python_value(PythonOp::Binary(op, operand(left)?, operand(right)?)))
+  }
+
   pub(super) fn python_callback(&mut self, expr: &Expr) -> Result<Value> {
     let value = self.expr(expr, None)?;
     if value.ty == Ty::Never {
