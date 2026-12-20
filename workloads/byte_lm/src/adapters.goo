@@ -9,6 +9,7 @@ use main::setting;
 use rates::value;
 
 struct Projection {
+  name: str,
   linear: PyObject,
   original: PyObject,
   down: PyObject,
@@ -17,14 +18,14 @@ struct Projection {
 }
 
 impl Projection {
-  fn new(linear: PyObject, rank: int, scale: float) -> Self {
+  fn new(name: str, linear: PyObject, rank: int, scale: float) -> Self {
     let weight = linear.weight;
     let inputs = int(weight.size(1));
     let outputs = int(weight.size(0));
     let bound = 1.0 / float(math::sqrt(inputs));
     let down = nn::Parameter(weight.new_empty([rank, inputs]).uniform_(-bound, bound));
     let up = nn::Parameter(weight.new_zeros([outputs, rank]));
-    Self { linear, original: weight, down, up, scale }
+    Self { name, linear, original: weight, down, up, scale }
   }
 
   fn hook(self) -> PyObject {
@@ -42,7 +43,7 @@ impl Projection {
 
   fn merge(self) {
     let updated = self.original + self.up.matmul(self.down) * self.scale;
-    self.linear.weight = nn::Parameter(updated, requires_grad: false);
+    self.linear.weight = nn::Parameter(updated, requires_grad: self.original.requires_grad);
   }
 }
 
@@ -54,6 +55,22 @@ fn count(parameters: PyObject) -> int {
   let mut total = 0n;
   for parameter in parameters { total += int(parameter.numel()); }
   total
+}
+
+// File keys use layer numbers for both single-layer and stacked models.
+fn targets(model: PyObject) -> [(str, PyObject)] {
+  let layers = if bool(operator::contains(model, "layer")) {
+    [model["layer"]]
+  } else {
+    [layer for layer in model["layers"]]
+  };
+  [(f"{i}.linear{j + 1}", linear)
+    for (i, layer) in enumerate(layers)
+    for (j, linear) in enumerate([layer.linear1, layer.linear2])]
+}
+
+fn max_rank(linear: PyObject) -> int {
+  min(int(linear.in_features), int(linear.out_features))
 }
 
 impl Adapters {
@@ -69,16 +86,11 @@ impl Adapters {
     if !(scale > 0.0 && scale < float("inf")) {
       return Result::Err("GOO_LORA_ALPHA must give a positive finite scale");
     }
-    let layers = if bool(operator::contains(model, "layer")) {
-      [model["layer"]]
-    } else {
-      [layer for layer in model["layers"]]
-    };
-    let limit = min(int(layers[0].linear1.in_features), int(layers[0].linear1.out_features));
+    let layers = targets(model);
+    let limit = max_rank(layers[0].1);
     if rank > limit { return Result::Err(f"GOO_LORA_RANK cannot exceed {limit}"); }
     model.requires_grad_(false);
-    let projections = [Projection::new(linear, rank, scale)
-      for layer in layers for linear in [layer.linear1, layer.linear2]];
+    let projections = [Projection::new(name, linear, rank, scale) for (name, linear) in layers];
     let adapters = Self { projections };
     let trainable = count(adapters.parameters(model));
     let base = count(model.parameters());

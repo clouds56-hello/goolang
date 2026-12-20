@@ -3929,6 +3929,12 @@ fn byte_lm_low_rank() {
   run_data_pipeline("low_rank");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_adapter_files() {
+  run_data_pipeline("adapter_files");
+}
+
 fn default_dimensions(cmd: &mut Command) -> &mut Command {
   cmd
     .env_remove("GOO_LEARNING_RATE")
@@ -3986,6 +3992,7 @@ fn run_data_pipeline(suite: &str) {
         | "standalone_model"
         | "fine_tune"
         | "record_score"
+        | "adapter_files"
     );
     if matches!(suite, "resume" | "epoch_selection" | "low_rank") || extension_client {
       let ops = Package::load("workloads/train_ops")

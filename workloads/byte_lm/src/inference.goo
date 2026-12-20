@@ -19,6 +19,16 @@ fn read(path: str) -> PyObject {
 
 fn parameter_names(weights: PyObject) -> [str] = py::list;
 
+fn check_weights(model: PyObject) -> Result<(), str> {
+  let weights = model.state_dict();
+  for key in parameter_names(weights) {
+    if !bool(weights[key].isfinite().all().item()) {
+      return Result::Err(f"nonfinite parameter {key}");
+    }
+  }
+  Result::Ok(())
+}
+
 fn template(dims: Dimensions, variant: str) -> PyObject {
   require(variant == "default" || variant == "kernel", "model variant");
   let mut model = py::dict();

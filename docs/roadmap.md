@@ -318,8 +318,15 @@ for shifted labels, microbatches and generation.
 
 ### 33. Share a fine-tuned variant
 
-Save only the learned factors for a recipient with the same base
-model. Verify base identity, file size and predictions after merging.
+[Adapter files](../workloads/byte_lm/README.md#share-a-compact-adapter)
+preserve the predictions of merged output when applied to the exact
+base. A two-layer rank 4 example used 9,251 bytes for the adapter
+and 144,861 bytes for a standalone model.
+
+### 34. Unpack Python batches in bindings
+
+Use named inputs and labels directly in a loader loop. Check that
+one-shot iterators and failed batches preserve the training contract.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

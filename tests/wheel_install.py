@@ -236,6 +236,12 @@ def check_saved_tokenizer(python, folder, train):
     winner = int(adapter.splitlines()[-1].removeprefix("selected epoch "))
     candidate = adapter.splitlines()[2 * winner].split(" validation ")[1]
     (folder / "merged.json").write_text(candidate, encoding="utf-8")
+    compact = command(python, "-I", "-m", "byte_lm", "fine_tune", "model.pt",
+      examples.name, "adapter.pt", cwd=folder, env={**env, "GOO_LORA_RANK": "2",
+        "GOO_SELECT_EPOCH": "best", "GOO_EPOCHS": "2", "GOO_LORA_OUTPUT": "adapter"})
+    assert compact == adapter
+    command(python, "-I", "-m", "byte_lm", "merge_adapter", "model.pt",
+      "adapter.pt", "rebuilt.pt", cwd=folder, env=env)
     examples.unlink()
     score = command(python, "-I", "-m", "byte_lm", "score_records", "answers.pt", validation.name,
       cwd=folder, env=env)
@@ -258,6 +264,12 @@ assert len(byte_lm.bpe_vocabulary(model)) == 9
 standalone = byte_lm.load_model("model.pt")
 trained = byte_lm.load_model("answers.pt")
 merged = byte_lm.load_model("merged.pt")
+adapted = byte_lm.load_adapted_model("model.pt", "adapter.pt")
+rebuilt = byte_lm.load_model("rebuilt.pt")
+for other in (adapted, rebuilt):
+  assert byte_lm.bpe_vocabulary(other) == byte_lm.bpe_vocabulary(model)
+  for key, weight in merged.state_dict().items():
+    assert weight.equal(other.state_dict()[key])
 assert byte_lm.bpe_vocabulary(merged) == byte_lm.bpe_vocabulary(model)
 assert merged["head"].weight.equal(standalone["head"].weight)
 assert not merged["layer"].linear1.weight.equal(standalone["layer"].linear1.weight)

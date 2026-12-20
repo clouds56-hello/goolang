@@ -6,7 +6,7 @@ use python::pathlib::Path;
 use python::tempfile::TemporaryDirectory;
 use main::{choice, setting};
 use checkpoint::conflicts;
-use inference::parameter_names;
+use inference::check_weights;
 use inputs::file_id;
 use standalone::{load_model, save_model};
 use records::{Records, Examples};
@@ -17,6 +17,7 @@ use clipping::{environment as norm_limit, set_max_grad_norm};
 use recompute::set_activation_checkpointing;
 use rates::Schedule;
 use adapters::Adapters;
+use adapter_files::{BaseFile, save_adapter};
 
 struct Training {
   device: str,
@@ -101,20 +102,23 @@ impl Training {
   }
 }
 
-fn check_weights(model: PyObject) -> Result<(), str> {
-  let weights = model.state_dict();
-  for key in parameter_names(weights) {
-    if !bool(weights[key].isfinite().all().item()) {
-      return Result::Err(f"nonfinite parameter {key}");
-    }
-  }
-  Result::Ok(())
+struct Output {
+  path: str,
+  best: bool,
+  digest: str,
 }
 
-// A nonempty candidate is private to this run. The caller publishes
-// it only after every epoch, including the last, has passed its checks.
+impl Output {
+  fn save(self, job: Training) -> Result<(), str> {
+    if self.digest == "" { return save_model(job.model, self.path); }
+    save_adapter(self.path, self.digest, job.adapters)
+  }
+}
+
+// Validation always scores the merged model, including when only
+// the factors will be saved.
 fn fit(
-  args: [str], device: str, epochs: i32, valid: str, candidate: str,
+  args: [str], device: str, epochs: i32, valid: str, output: Output,
 ) -> Result<i32, str> {
   let path = args[2];
   let identity = file_id(path);
@@ -143,18 +147,18 @@ fn fit(
         let data = report(scores);
         println(f"epoch {i + 1} validation {data}");
         let loss = float(scores["loss"]);
-        if candidate != "" && loss < lowest {
+        if output.best && loss < lowest {
           check_weights(job.model)?;
           // Release the previous private copy before writing another.
-          if selected != 0 { Path(candidate).unlink(); }
-          save_model(job.model, candidate)?;
+          if selected != 0 { Path(output.path).unlink(); }
+          output.save(job)?;
           selected = i + 1;
           lowest = loss;
         }
       }
       if last && selected != epochs {
         check_weights(job.model)?;
-        if candidate == "" { save_model(job.model, args[3])?; }
+        if !output.best { output.save(job)?; }
       }
     }
   }
@@ -168,25 +172,39 @@ fn train(args: [str], device: str) -> Result<(), str> {
   if conflicts(valid, args[1]) || conflicts(valid, args[2]) || conflicts(valid, args[3]) {
     return Result::Err("GOO_EVAL_RECORDS needs a distinct file");
   }
-  if choice("GOO_SELECT_EPOCH", ["last", "best"]) == "last" {
-    fit(args, device, epochs, valid, "")?;
-    return Result::Ok(());
-  }
-  if valid == "" {
+  let best = choice("GOO_SELECT_EPOCH", ["last", "best"]) == "best";
+  if best && valid == "" {
     return Result::Err("GOO_SELECT_EPOCH=best requires GOO_EVAL_RECORDS");
   }
+  let compact = choice("GOO_LORA_OUTPUT", ["merged", "adapter"]) == "adapter";
+  if !best && !compact {
+    fit(args, device, epochs, valid, Output { path: args[3], best, digest: "" })?;
+    return Result::Ok(());
+  }
+  let source = if compact {
+    if setting("GOO_LORA_RANK", 0n, 0n, 2147483647n) == 0 {
+      return Result::Err("GOO_LORA_OUTPUT=adapter requires a positive GOO_LORA_RANK");
+    }
+    Option::Some(BaseFile::inspect(args[1])?)
+  } else {
+    Option::None
+  };
+  // Keep the candidate private until the input and final weights
+  // pass every check. A failed replacement still cleans the candidate.
   let target = Path(args[3]);
   with TemporaryDirectory(dir: target.parent) as folder {
     let file = Path(folder).joinpath("epoch.pt");
-    let selected = fit(args, device, epochs, valid, str(file))?;
-    if selected == 0 {
+    let digest = source.map(base => base.digest).unwrap_or("");
+    let selected = fit(args, device, epochs, valid, Output { path: str(file), best, digest })?;
+    if best && selected == 0 {
       return Result::Err("no completed epoch to select");
     }
+    if let Option::Some(base) = source { base.verify()?; }
     file.replace(target);
-    println(f"selected epoch {selected}");
+    if best { println(f"selected epoch {selected}"); }
     return Result::Ok(());
   }
-  Result::Err("epoch selection did not complete")
+  Result::Err("fine-tuning did not complete")
 }
 
 fn tune(args: [str], device: str) {

@@ -1,0 +1,159 @@
+// A compact update for a trusted, byte-identical base model.
+use python::{PyObject, torch, operator, hashlib};
+use python::builtins as py;
+use python::pathlib::Path;
+use tensors::torch::float32;
+use adapters::{Adapters, Projection, targets, max_rank};
+use checkpoint::{conflicts, save_file};
+use inference::check_weights;
+use standalone::{load_model, save_model};
+
+const FORMAT: str = "goo.byte_lm.adapter";
+const VERSION: int = 1n;
+
+struct BaseFile {
+  path: str,
+  stamp: PyObject,
+  digest: str,
+}
+
+fn metadata(path: str) -> PyObject {
+  let info = Path(path).stat();
+  py::list([info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+}
+
+impl BaseFile {
+  fn inspect(path: str) -> Result<Self, str> {
+    let stamp = metadata(path);
+    with py::open(path, "rb") as file {
+      let digest = str(hashlib::file_digest(file, "sha256").hexdigest());
+      let base = Self { path, stamp, digest };
+      base.verify()?;
+      return Result::Ok(base);
+    }
+    Result::Err("cannot read adapter base")
+  }
+
+  fn verify(self) -> Result<(), str> {
+    if !bool(operator::eq(self.stamp, metadata(self.path))) {
+      return Result::Err(f"adapter base changed during use {self.path}");
+    }
+    Result::Ok(())
+  }
+}
+
+fn save_adapter(path: str, digest: str, adapters: Adapters) -> Result<(), str> {
+  if adapters.projections.len() == 0 {
+    return Result::Err("GOO_LORA_OUTPUT=adapter requires a positive GOO_LORA_RANK");
+  }
+  let first = adapters.projections[0];
+  let factors = py::dict();
+  for p in adapters.projections {
+    for (suffix, value) in [("down", p.down), ("up", p.up)] {
+      let key = f"{p.name}.{suffix}";
+      let stored = value.detach().to("cpu", copy: true, memory_format: torch::contiguous_format);
+      if !bool(stored.isfinite().all().item()) { return Result::Err(f"nonfinite adapter factor {key}"); }
+      factors[key] = stored;
+    }
+  }
+  save_file(py::dict(
+    format: FORMAT, version: VERSION, base_sha256: digest,
+    rank: int(first.down.size(0)), scale: first.scale, factors: factors,
+  ), path);
+  Result::Ok(())
+}
+
+fn exact_type(value: PyObject, expected: PyObject) -> bool {
+  bool(operator::is_(py::type(value), expected))
+}
+
+fn factor(
+  data: PyObject, seen: PyObject, name: str, rows: int, cols: int, device: PyObject,
+) -> Result<PyObject, str> {
+  let value = data.get(name);
+  if !exact_type(value, torch::Tensor) || bool(value.requires_grad) ||
+    !bool(operator::is_(value.layout, torch::strided)) ||
+    !float32(value).and_then(t => t.require_device("cpu"))
+      .and_then(t => t.require_shape([rows, cols])).is_ok() ||
+    !bool(value.is_contiguous()) || int(value.storage_offset()) != 0 ||
+    int(value.untyped_storage().nbytes()) != rows * cols * 4 ||
+    bool(operator::contains(seen, value.data_ptr())) || !bool(value.isfinite().all().item()) {
+    return Result::Err(f"invalid adapter factor {name}");
+  }
+  seen.add(value.data_ptr());
+  Result::Ok(value.to(device))
+}
+
+fn read_adapter(model: PyObject, data: PyObject) -> Result<Adapters, str> {
+  let layers = targets(model);
+  let raw = data["rank"];
+  if !exact_type(raw, py::int) || int(raw) < 1 || int(raw) > max_rank(layers[0].1) {
+    return Result::Err("invalid adapter rank");
+  }
+  let rank = int(raw);
+  if !exact_type(data["scale"], py::float) { return Result::Err("invalid adapter scale"); }
+  let scale = float(data["scale"]);
+  if !(scale > 0.0 && scale < float("inf")) { return Result::Err("invalid adapter scale"); }
+  let factors = data["factors"];
+  if !exact_type(factors, py::dict) || int(py::len(factors)) != 2 * layers.len() {
+    return Result::Err("invalid adapter factor count");
+  }
+  let seen = py::set();
+  let mut projections: [Projection] = [];
+  for (name, linear) in layers {
+    let weight = linear.weight;
+    let down = factor(factors, seen, f"{name}.down", rank, int(weight.size(1)), weight.device)?;
+    let up = factor(factors, seen, f"{name}.up", int(weight.size(0)), rank, weight.device)?;
+    projections = projections.append(Projection { name, linear, original: weight, down, up, scale });
+  }
+  Result::Ok(Adapters { projections })
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn load_adapted_model(
+  base: str, adapter: str, device: str = "cpu",
+) -> Result<PyObject, str> {
+  if base == "" || adapter == "" || conflicts(base, adapter) {
+    return Result::Err("expected distinct base and adapter files");
+  }
+  let data = torch::load(adapter, weights_only: true, map_location: "cpu", mmap: true);
+  let fields = ["format", "version", "base_sha256", "rank", "scale", "factors"];
+  if !exact_type(data, py::dict) || int(py::len(data)) != fields.len() {
+    return Result::Err("invalid adapter fields");
+  }
+  for key in fields {
+    if !bool(operator::contains(data, key)) { return Result::Err(f"missing adapter field {key}"); }
+  }
+  if !exact_type(data["format"], py::str) || str(data["format"]) != FORMAT ||
+    !exact_type(data["version"], py::int) || int(data["version"]) != VERSION {
+    return Result::Err("invalid adapter format or version");
+  }
+  let source = BaseFile::inspect(base)?;
+  if !exact_type(data["base_sha256"], py::str) || str(data["base_sha256"]) != source.digest {
+    return Result::Err("adapter needs the original base file");
+  }
+  let model = load_model(base, device);
+  read_adapter(model, data)?.merge();
+  check_weights(model)?;
+  source.verify()?;
+  Result::Ok(model)
+}
+
+fn write_merged(args: [str], device: str) -> Result<(), str> {
+  if args.len() != 4 || args[3] == "" {
+    return Result::Err("expected merge_adapter BASE ADAPTER OUTPUT");
+  }
+  if conflicts(args[1], args[3]) || conflicts(args[2], args[3]) {
+    return Result::Err("merge_adapter needs distinct files");
+  }
+  let model = load_adapted_model(args[1], args[2], device)?;
+  save_model(model, args[3])
+}
+
+fn merge_adapter(args: [str], device: str) {
+  if let Result::Err(reason) = write_merged(args, device) {
+    println(f"merge_adapter {reason}");
+    assert(false);
+  }
+}
