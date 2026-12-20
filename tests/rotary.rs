@@ -80,6 +80,12 @@ fn rotary_adapter_training() {
   run_trainer(Some("--adapters"));
 }
 
+#[test]
+#[ignore = "requires PyTorch on CPU or an optional CUDA device"]
+fn rotary_completion_pairs() {
+  run_trainer(Some("--pairs"));
+}
+
 fn run_trainer(mode: Option<&str>) {
   let dir = tempdir().unwrap();
   let root = dir.path();

@@ -9,22 +9,24 @@ struct Vocabulary {
   size: int,
   digest: str,
   assigned: Option<PyObject>,
+  codec: Option<Tokenizer>,
 }
 
 impl Vocabulary {
-  fn read(paths: [str]) -> Result<Option<Self>, str> {
+  fn read(paths: [str], pairs: bool) -> Result<Option<Self>, str> {
     if configured_path() == "" { return Result::Ok(Option::None); }
     let tokenizer = Tokenizer::selected(paths, false)?;
     let size = tokenizer.size;
     let mut assigned: Option<PyObject> = Option::None;
     // Dense vocabularies only need a maximum check. Keep a byte per
     // possible index when there are holes in the set of assignments.
-    if int(py::len(tokenizer.known)) < size {
+    if !pairs && int(py::len(tokenizer.known)) < size {
       let mask = torch::zeros([size], dtype: torch::bool, device: "cpu");
       mask[py::list(tokenizer.known)] = true;
       assigned = Option::Some(mask);
     }
-    Result::Ok(Option::Some(Self { size, digest: tokenizer.digest, assigned }))
+    let codec = if pairs { Option::Some(tokenizer) } else { Option::None };
+    Result::Ok(Option::Some(Self { size, digest: tokenizer.digest, assigned, codec }))
   }
 
   fn accepts(self, ids: PyObject, high: int) -> bool {

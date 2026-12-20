@@ -8,12 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, train the rotary decoder on prompt and answer pairs. The model
-should read the prompt as context and score only the answer.
+Next, reduce the cost of training on short answers after long prompts.
+Then evaluate whole answers on held-out examples.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Train on prompt and answer pairs | Score only the target tokens and match a reference update for unequal answer lengths |
+| 1 | Project just the supervised targets | Compare loss, gradients, projected rows and peak memory for long prompts and short answers |
+| 2 | Score held-out completions | Compare per-answer likelihood and exact matches with Python without updating weights |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -689,6 +690,15 @@ checks the tokenizer digest when present. The
 [sampling comparison](../tests/rotary_text.py) matched Python prompt
 IDs and decoded text on CPU and CUDA with dense and low-rank weights,
 including partial checkpoints and cross-host restarts.
+
+### 75. Train on prompt and completion pairs
+
+[Supervised fine-tuning](../workloads/rotary_train/README.md#train-on-prompt-and-completion-pairs)
+reads text or pretokenized JSON Lines. The
+[reference tests](../tests/rotary_pairs.py) compare masks, gradients,
+updates and shuffled restarts on unequal answers. A small copy task
+checks whether the trained model can generate the complete answer
+from a held-out prompt.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

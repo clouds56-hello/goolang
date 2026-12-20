@@ -269,5 +269,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0248](0248-python-attempt.md) | Handle Python exceptions in a Goo operation | Implemented |
 | [0249](0249-local-tokenizer-inputs.md) | Prepare training IDs with a local tokenizer | Implemented |
 | [0250](0250-rotary-text-generation.md) | Continue a text prompt with a local tokenizer | Implemented |
-| [0251](0251-rotary-completion-training.md) | Train a rotary decoder on prompt and completion pairs | Proposed |
+| [0251](0251-rotary-completion-training.md) | Train a rotary decoder on prompt and completion pairs | Implemented |
 | [0252](0252-project-scored-positions.md) | Project only scored token positions | Proposed |

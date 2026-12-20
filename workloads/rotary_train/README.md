@@ -218,7 +218,7 @@ target/release/goo build workloads/rotary_train -t native -o "$root/trainer"
 
 ### Continue a text prompt
 
-Set `GOO_TOKENIZER` when starting a **new** packed run to check
+Set `GOO_TOKENIZER` when starting a **new** packed or paired run to check
 that every training and validation ID is assigned by that local
 tokenizer. The scan also checks each shard. A fresh model can
 infer the vocabulary size from this file. For a padded table use
@@ -346,6 +346,62 @@ uses a fixed update count instead.
 The 512-entry model had the lowest value for all three seeds.
 It had more parameters, longer spans of text per window and fewer
 optimizer steps. The result is specific to this small split.
+
+## Train on prompt and completion pairs
+
+Use a UTF-8 JSON Lines file per split for supervised fine-tuning.
+Each record supplies one prompt and its expected completion. The
+model sees the entire prompt as context. Its last prompt position
+predicts the first answer token. The loss, accuracy and gradient
+normalization count only completion tokens, including any explicit
+stop ID. Each record gets its own attention row. Shorter rows are
+right padded and their padding is ignored.
+
+With the [small local tokenizer](#use-a-local-tokenizerjson) and
+bytecode from above, train on three answer tokens and validate on
+one. Use a fresh shell with the same `GOO_PYTHON` interpreter.
+
+```sh
+root=target/local_tokens
+printf '%s\n' '{"prompt":"red","completion":" blue"}' \
+  '{"prompt":"blue red","completion":" red blue"}' > "$root/train.jsonl"
+printf '%s\n' '{"prompt":"red red","completion":" blue"}' > "$root/valid.jsonl"
+export GOO_TOKENIZER="$root/tokenizer.json" GOO_SAVE_STATE="$root/pairs.pt"
+export GOO_SAMPLER=stream GOO_CORPUS_FORMAT=pairs GOO_EVAL_FORMAT=pairs
+GOO_EPOCHS=1 "$GOO_PYTHON" -I "$root/rotary_train.pyc" "$root/train.jsonl" "$root/valid.jsonl"
+printf 'red red' > "$root/prompt.txt"
+GOO_ADD_SPECIAL_TOKENS=0 GOO_NEW_TOKENS=1 "$GOO_PYTHON" -I "$root/rotary_train.pyc" generate_text "$root/pairs.pt" "$root/prompt.txt" "$root/answer.txt"
+cat "$root/answer.txt"
+```
+
+For [integer IDs alone](../../rfcs/0251-rotary-completion-training.md#guide)
+omit `GOO_TOKENIZER` and set `GOO_VOCAB_SIZE`. For example, a
+project can apply its own chat template and include an end marker.
+
+```json
+{"prompt":[1,5,2],"completion":[6,7,4]}
+```
+
+Both fields must be strings or both must be arrays of integers.
+With a tokenizer you can mix the two kinds of records. Each field
+must produce at least one assigned ID. The whole pair can have at
+most `GOO_CONTEXT + 1` IDs. The loader preserves whitespace and
+encodes the fields separately, so a merge cannot cross the answer
+boundary. Include any separators, role markers and stop tokens
+yourself. Training adds none and never truncates the record.
+Use `GOO_ADD_SPECIAL_TOKENS=0` to match this prompt policy when
+[generating text](#continue-a-text-prompt).
+
+Choose `stream` or grouped `shuffle`. To adapt existing weights add
+[`GOO_INIT_LLAMA`](#start-from-a-local-directory) and optionally
+[`GOO_LORA_RANK`](#resume-low-rank-adapter-training). Before the
+first update the loader validates both files and stores their IDs
+in temporary files. Allow four bytes of temporary disk per token
+and about sixteen bytes of in-memory counts per record, plus the
+current input and batch buffers. The files close on exit. Each
+[restart](#stop-at-an-optimizer-update) rebuilds them and checks
+the original bytes, encoded IDs and prompt boundaries. Keep both
+inputs, the field names and the tokenizer unchanged.
 
 ## Fine-tune local Llama weights
 
@@ -659,9 +715,10 @@ by the actual target count in that group, then clips the norm.
 | `GOO_SEED` | 42 | Nonnegative seed set before model construction |
 | `GOO_CONTEXT` | 64 | Targets per window, from 1 to 8,192 |
 | `GOO_SAMPLER` | `random` | Global random order, sequential `stream` or grouped `shuffle` |
-| `GOO_CORPUS_FORMAT`, `GOO_EVAL_FORMAT` | `text` | `text` for bytes, `u16le` or `u32le` for packed IDs, `shards` for manifests |
+| `GOO_CORPUS_FORMAT`, `GOO_EVAL_FORMAT` | `text` | `text` for bytes, `u16le` or `u32le` for packed IDs, `shards` for manifests, `pairs` for [supervised examples](#train-on-prompt-and-completion-pairs) in both files |
+| `GOO_PROMPT_FIELD`, `GOO_COMPLETION_FIELD` | `prompt`, `completion` | Distinct JSON field names for `pairs` |
 | `GOO_VOCAB_SIZE` | 256 or inferred | From 2 to 262,144 entries for packed IDs. Byte files use 256 |
-| `GOO_TOKENIZER` | empty | Optional local tokenizer.json to check packed input IDs and identify the tokenizer on restart. Required for [text generation](#continue-a-text-prompt) |
+| `GOO_TOKENIZER` | empty | Local tokenizer.json to check IDs and identify the tokenizer on restart. Required for text pairs and [text generation](#continue-a-text-prompt) |
 | `GOO_SHUFFLE_BATCHES` | 8 | Batches per shuffle group, from 1 to 4,096. Used only in `shuffle` |
 | `GOO_BATCH_SIZE` | 8 | Rows per batch |
 | `GOO_LOSS_CHUNK_SIZE` | 0 | Shifted positions per output projection, from 1 to 2,147,483,647. Zero uses dense logits |
@@ -816,6 +873,13 @@ A seed can give different results on CPU and CUDA. The
 and check early stopping, partial writes and invalid checkpoints.
 
 ## Verify the experiment
+
+The [pair tests](../../tests/rotary_pairs.py) compare masked
+batches, scored logits, gradients, updates and restarts with Python.
+After training a small copy task they also generate two tokens from
+each of 32 held-out prompts. The optional `--tokenizer` tests
+include text pairs whose tokens would merge across the boundary
+if the fields were encoded together.
 
 The [text tests](../../tests/rotary_text.py) run with
 [`--tokenizer`](#use-a-local-tokenizerjson) and compare independent

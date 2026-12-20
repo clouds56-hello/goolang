@@ -8,6 +8,7 @@ use datasets::shards::Shard;
 use files::inputs;
 use vocabulary::{Vocabulary, check_digest};
 use tokenizer::configured_path;
+use pairs::Fields;
 
 struct Options {
   train: str,
@@ -32,6 +33,7 @@ struct Options {
   seed: int,
   vocab: int,
   tokenizer: Option<Vocabulary>,
+  pairs: Option<Fields>,
   save_every: int,
   max_updates: int,
   epochs: int,
@@ -125,8 +127,8 @@ fn distinct(train: str, held_out: str, save: str, resume: str, initial: str) -> 
 fn data_format(key: str) -> Result<str, str> {
   let format = var(key).unwrap_or("text");
   match format {
-    "text" | "u16le" | "u32le" | "shards" => Result::Ok(format),
-    _ => Result::Err(f"{key} must be text, u16le, u32le or shards"),
+    "text" | "u16le" | "u32le" | "shards" | "pairs" => Result::Ok(format),
+    _ => Result::Err(f"{key} must be text, u16le, u32le, shards or pairs"),
   }
 }
 
@@ -155,6 +157,13 @@ impl Options {
     }
     let train_format = data_format("GOO_CORPUS_FORMAT")?;
     let eval_format = data_format("GOO_EVAL_FORMAT")?;
+    let pairs = if train_format == "pairs" || eval_format == "pairs" {
+      if train_format != "pairs" || eval_format != "pairs" {
+        return Result::Err("select pairs for both training and validation");
+      }
+      if sampler == "random" { return Result::Err("pairs require GOO_SAMPLER=stream or shuffle"); }
+      Option::Some(Fields::read()?)
+    } else { Option::None };
     if sampler == "random" && (train_format == "shards" || eval_format == "shards") {
       return Result::Err("shards require GOO_SAMPLER=stream or shuffle");
     }
@@ -183,7 +192,7 @@ impl Options {
     let train_parts = inputs(train, train_format, sources)?;
     let eval_parts = inputs(held_out, eval_format, sources)?;
     let paths_in_use = [train, held_out, save, resume] + [part.path for part in train_parts + eval_parts];
-    let tokenizer = Vocabulary::read(paths_in_use + [initial])?;
+    let tokenizer = Vocabulary::read(paths_in_use + [initial], pairs.is_some())?;
     if tokenizer.is_some() && (train_format == "text" || eval_format == "text") {
       return Result::Err("GOO_TOKENIZER requires packed training and validation IDs");
     }
@@ -220,7 +229,7 @@ impl Options {
     }
     Result::Ok((Self {
       train, train_parts, train_format, held_out, eval_parts, eval_format, sampler, shuffle_batches,
-      vocab, tokenizer, save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
+      vocab, tokenizer, pairs, save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
       initial, imported, compact_attention, checkpoint_blocks, tie_embeddings,
       loss_chunk_size: integer("GOO_LOSS_CHUNK_SIZE", 0n, 0n, 2147483647n)?,
       seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,

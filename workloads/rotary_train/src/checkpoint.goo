@@ -37,6 +37,9 @@ fn settings(job: Experiment) -> PyObject {
   if opts.loss_chunk_size > 0 { record["loss_chunk_size"] = opts.loss_chunk_size; }
   if job.training.packed() { record["token_format"] = "packed"; }
   if let Option::Some(codec) = opts.tokenizer { record["tokenizer_sha256"] = codec.digest; }
+  if let Option::Some(fields) = opts.pairs {
+    record["pairs"] = py::dict(version: 1, prompt: fields.prompt, completion: fields.completion);
+  }
   if opts.sampler != "random" {
     record["stream"] = py::dict(
       version: 1, sampler: opts.sampler, shuffle_batches: opts.shuffle_batches,

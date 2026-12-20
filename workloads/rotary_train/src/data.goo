@@ -7,7 +7,8 @@ use python::torch::nn::utils::rnn::pad_sequence;
 use python::torch::utils::data::DataLoader;
 use options::Options;
 use files::Files;
-use windows::Windows;
+use pairs::Pairs;
+use windows::{Layout, Windows};
 
 enum Source {
   Memory(PyObject),
@@ -30,7 +31,15 @@ fn collate(rows: PyObject, device: str) -> PyObject {
 }
 
 impl Corpus {
-  fn pair(options: Options) -> Result<(Self, Self), str> {
+  fn pair(options: Options, stack: PyObject) -> Result<(Self, Self), str> {
+    if let Option::Some(fields) = options.pairs {
+      let train = Pairs::read(options.train, stack, fields, options)?;
+      let valid = Pairs::read(options.held_out, stack, fields, options)?;
+      return Result::Ok((
+        Self::stream(Layout::Pairs(train), options, true),
+        Self::stream(Layout::Pairs(valid), options, false),
+      ));
+    }
     if options.sampler == "random" {
       let train = Self::memory(options.train, options, true)?;
       let held_out = Self::memory(options.held_out, options, false)?;
@@ -47,21 +56,31 @@ impl Corpus {
     if !bool(train.identities.isdisjoint(held_out.identities)) {
       return Result::Err("choose separate training and validation shards");
     }
-    Result::Ok((Self::stream(train, options, true), Self::stream(held_out, options, false)))
+    Result::Ok((
+      Self::stream(Layout::Shards(train), options, true),
+      Self::stream(Layout::Shards(held_out), options, false),
+    ))
   }
 
-  fn stream(files: Files, options: Options, training: bool) -> Self {
-    let batches = floor_div(files.rows + options.batch_size - 1, options.batch_size);
+  fn stream(layout: Layout, options: Options, training: bool) -> Self {
+    let (rows, targets, digest) = match layout {
+      Layout::Shards(files) => (files.rows, files.targets, files.digest),
+      Layout::Pairs(data) => (data.rows, data.targets, data.digest),
+    };
+    let batches = floor_div(rows + options.batch_size - 1, options.batch_size);
     Self {
-      digest: files.digest, targets: files.targets, rows: files.rows, batches,
-      source: Source::Stream(Windows::new(files, options, training)),
+      digest, targets, rows, batches,
+      source: Source::Stream(Windows::new(layout, rows, options, training)),
     }
   }
 
   fn packed(self) -> bool {
     match self.source {
       Source::Memory(_) => false,
-      Source::Stream(windows) => windows.files.packed,
+      Source::Stream(windows) => match windows.layout {
+        Layout::Shards(files) => files.packed,
+        Layout::Pairs(_) => true,
+      },
     }
   }
 

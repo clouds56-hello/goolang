@@ -102,6 +102,7 @@ impl Part {
 // Resolve the two manifests before loading any initial or restart
 // weights. A link to a data shard must never be read as a checkpoint.
 fn inputs(path: str, format: str, sources: [str]) -> Result<[Shard], str> {
+  if format == "pairs" { return Result::Ok([]); }
   if format == "shards" {
     let entries = read_manifest(path)?;
     for source in sources {

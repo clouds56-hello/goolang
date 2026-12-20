@@ -196,6 +196,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Read a local Llama directory](workloads/rotary_lm/README.md#load-a-local-llama-directory) directly from single or sharded safetensors files.
 - [Continue a UTF-8 prompt](workloads/rotary_train/README.md#continue-a-text-prompt) with a checked local tokenizer and a dense or adapter checkpoint.
 - [Export a trained model](workloads/rotary_train/README.md#export-a-local-model) as a new directory for Goo or Transformers.
+- [Train on prompt and completion pairs](workloads/rotary_train/README.md#train-on-prompt-and-completion-pairs) from JSON Lines with loss on the answer tokens.
 - [Fine-tune transferred weights](workloads/rotary_train/README.md#fine-tune-local-llama-weights) on packed IDs, restart from a checkpoint and export for Python inference.
 - [Resume adapter training](workloads/rotary_train/README.md#resume-low-rank-adapter-training) with the original base, then export just the adapter or a merged Llama model.
 - [Run the experiment from Goo](workloads/rotary_train/README.md) and resume on either host with the same optimizer and next data shuffle.

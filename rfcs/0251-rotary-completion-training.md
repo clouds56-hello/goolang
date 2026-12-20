@@ -1,6 +1,6 @@
 # RFC 0251 · Train on independent prompt and completion records
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [byte model fine-tuning](0202-supervised-fine-tuning.md), [packed training](0228-rotary-token-ids.md), [tokenizer support](0250-rotary-text-generation.md), [causal batches](../workloads/causal_epoch/README.md)
 
@@ -123,4 +123,23 @@ separate decisions.
 
 ## Decision and evidence
 
-Proposed for supervised fine-tuning with the existing rotary decoder.
+Implemented [pair preparation](../workloads/rotary_train/src/pairs.goo)
+and [sampling](../workloads/rotary_train/src/windows.goo). Explicit
+record boundaries preserve the prompt as context and let each
+completion token contribute once, even after a shuffled restart.
+
+On CPU and an RTX 3080 Ti the [reference tests](../tests/rotary_pairs.py)
+matched 19 batches and six updates, including masks, shifted
+targets, gradients, AdamW, metrics and every update restart.
+They covered FP32 shuffle and BF16 sequential training with shared
+weights and block recomputation. Rank-three adapters agreed with
+an independent dense loss reference and generated the same eleven
+IDs. Both hosts resumed partial checkpoints. A local BPE tokenizer
+kept the answer separate where a joint encoding would merge it
+with the prompt. Validation and temporary file failures preserved
+the existing checkpoint.
+
+The [guide](../workloads/rotary_train/README.md#train-on-prompt-and-completion-pairs)
+ran with a three-token vocabulary. On a separate synthetic copy
+task the trained model generated both answer tokens for all 32
+held-out prompts on each device after 60 updates.

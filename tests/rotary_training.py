@@ -23,6 +23,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("root", type=Path)
 parser.add_argument("--cuda", action="store_true")
 parser.add_argument("--packed", action="store_true")
+parser.add_argument("--pairs", action="store_true")
 parser.add_argument("--initial", action="store_true")
 parser.add_argument("--adapters", action="store_true")
 parser.add_argument("--directories", action="store_true")
@@ -37,6 +38,7 @@ from transformer_reference import exact
 from rotary_completion import broken_sharing, check_command
 from rotary_streaming import check_streams
 from rotary_tokens import check_packed
+from rotary_pairs import check_pairs, check_text_pairs
 from rotary_updates import check_updates
 from rotary_initial import check_initial
 from rotary_adapter_training import check_adapters
@@ -144,18 +146,22 @@ def reference(train, valid, bf16, stream, compact, tied):
       else:
         batches = stream.batches(epoch, fitting, collate)
       total, correct, tokens, group, rows = 0.0, 0, 0, 0, 0
-      for step, (ids, mask) in enumerate(batches, start=1):
+      for step, batch in enumerate(batches, start=1):
+        ids, mask, *labels = batch
         rows += len(ids)
-        inputs.append((fitting, ids.cpu(), mask.cpu()))
+        inputs.append((fitting, *(v.cpu() for v in batch)))
         with torch.set_grad_enabled(fitting):
           with torch.autocast(device, dtype=torch.bfloat16, enabled=bf16):
             logits = model(input_ids=ids, attention_mask=mask)
-          targets = ids[:, 1:].masked_fill(~mask[:, 1:], -100)
+          unshifted = labels[0] if labels else ids
+          targets = unshifted[:, 1:].masked_fill(~mask[:, 1:], -100)
           scores = logits[:, :-1].float().flatten(0, 1)
+          if labels:
+            inputs[-1] += (scores.detach().cpu(), targets.flatten().cpu())
           loss = functional.cross_entropy(scores, targets.flatten(), reduction="sum")
           total += loss.item()
           correct += int((scores.argmax(-1) == targets.flatten()).sum())
-          count = int(mask[:, 1:].sum())
+          count = int((targets != -100).sum())
           tokens += count
           if fitting:
             loss.backward()
@@ -193,6 +199,7 @@ def trace(options, train, valid, stream):
   actual_inputs, actual_updates, published = [], [], []
   iterate = DataLoader.__iter__
   embed = nn.Embedding.forward
+  cross_entropy = functional.cross_entropy
   modes, starts, parameters = [], [], []
   step = torch.optim.AdamW.step
   save = torch.save
@@ -203,8 +210,13 @@ def trace(options, train, valid, stream):
       assert type(loader.dataset) is range and loader.num_workers == 0
       assert isinstance(loader.sampler, torch.utils.data.SequentialSampler)
     for batch in iterate(loader):
-      actual_inputs.append((batch["input_ids"].cpu(), batch["attention_mask"].cpu()))
+      actual_inputs.append(tuple(batch[k].cpu() for k in ("input_ids", "attention_mask", "labels") if k in batch))
       yield batch
+
+  def loss(scores, targets, *args, **kwargs):
+    if actual_inputs and len(actual_inputs[-1]) == 3:
+      actual_inputs[-1] += (scores.detach().cpu(), targets.cpu())
+    return cross_entropy(scores, targets, *args, **kwargs)
 
   def record(layer, ids):
     modes.append(layer.training)
@@ -224,8 +236,9 @@ def trace(options, train, valid, stream):
 
   with patch.object(nn.Embedding, "forward", record), patch.object(torch.optim.AdamW, "step", after):
     with patch.object(torch, "save", publish), patch.object(DataLoader, "__iter__", capture):
-      report = run(options, train, valid)
-  actual = [(mode, ids, mask) for mode, (ids, mask) in zip(modes, actual_inputs, strict=True)]
+      with patch.object(functional, "cross_entropy", loss):
+        report = run(options, train, valid)
+  actual = [(mode, *batch) for mode, batch in zip(modes, actual_inputs, strict=True)]
   return report, actual, actual_updates, published, starts
 
 
@@ -293,7 +306,7 @@ def compare(folder, train, valid, bf16, stream=None, cross=True, compact=False, 
   if tied:
     mode += " tied"
   print(device, precision, mode, len(inputs), "batches, 6 updates and all restart fields matched")
-  if stream is not None and len(stream.train) > 1:
+  if stream is not None and (len(stream.train) > 1 or "pairs" in baseline["settings"]):
     for state in checkpoints:
       state.update(format=baseline["format"], settings=baseline["settings"])
     expected = lines, inputs, updates, checkpoints, offsets
@@ -438,9 +451,12 @@ def main(folder):
 
 
 with TemporaryDirectory(dir=root) as folder:
-  if args.tokenizer:
+  if args.pairs:
+    check_pairs(Path(folder), command, compare, device, executable.is_file(), rotary_lm)
+  elif args.tokenizer:
     check_tokenizer(Path(folder), command, compare, device, executable.is_file())
     check_text(Path(folder), command, rotary_lm, device, executable.is_file())
+    check_text_pairs(Path(folder) / "pairs", command, compare, device, executable.is_file())
   elif args.directories:
     check_directories(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())
   elif args.adapters:

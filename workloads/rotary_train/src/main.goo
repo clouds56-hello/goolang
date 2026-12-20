@@ -1,5 +1,6 @@
 use std::env::args;
-use python::torch;
+use python::{PyObject, torch};
+use python::contextlib::ExitStack;
 use completion::complete;
 use tokenizer::prepare_ids;
 use tensors::algorithms::Deterministic;
@@ -8,9 +9,9 @@ use checkpoint::{Cursor, resume, publish};
 use options::{Options, flag};
 use initial::export_weights;
 
-fn setup(paths: [str], strict: bool) -> Result<(Experiment, Cursor), str> {
+fn setup(paths: [str], strict: bool, stack: PyObject) -> Result<(Experiment, Cursor), str> {
   let (options, start) = Options::read(paths, strict)?;
-  let job = Experiment::start(options, start)?;
+  let job = Experiment::start(options, start, stack)?;
   let cursor = resume(job, start.saved)?;
   Result::Ok((job, cursor))
 }
@@ -47,8 +48,8 @@ fn execute(paths: [str]) -> Result<(), str> {
     return export_weights(paths);
   }
   let strict = flag("GOO_DETERMINISTIC", false)?;
-  with Deterministic::new(strict) {
-    let (job, cursor) = setup(paths, strict)?;
+  with Deterministic::new(strict), ExitStack() as stack {
+    let (job, cursor) = setup(paths, strict, stack)?;
     run(job, cursor)?;
   }
   Result::Ok(())

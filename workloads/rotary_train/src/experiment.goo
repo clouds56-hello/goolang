@@ -8,6 +8,7 @@ use checkpoint::{Cursor, periodic};
 use causal_epoch::evaluation::evaluate;
 use rotary_lm::decoder::{make_decoder, move_decoder};
 use options::Options;
+use vocabulary::Vocabulary;
 use data::Corpus;
 
 struct Experiment {
@@ -41,8 +42,14 @@ fn mixed_head(project: PyObject, device: str) -> PyObject {
 }
 
 impl Experiment {
-  fn start(options: Options, start: Start) -> Result<Self, str> {
-    let (training, validation) = Corpus::pair(options)?;
+  fn start(options: Options, start: Start, stack: PyObject) -> Result<Self, str> {
+    let (training, validation) = Corpus::pair(options, stack)?;
+    // Once the corpora are checked, only the tokenizer identity is
+    // needed by checkpoints. Let setup release the codec and ID mask.
+    let tokenizer = options.tokenizer.map(v => Vocabulary {
+      assigned: Option::None, codec: Option::None, ..v
+    });
+    let options = Options { tokenizer, ..options };
     torch::manual_seed(options.seed);
     let decoder = if let Option::Some(model) = start.decoder {
       model

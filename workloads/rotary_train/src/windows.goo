@@ -5,10 +5,17 @@ use python::builtins as py;
 use python::bisect::bisect_right;
 use python::torch::utils::data::DataLoader;
 use files::Files;
+use pairs::Pairs;
 use options::Options;
 
+enum Layout {
+  Shards(Files),
+  Pairs(Pairs),
+}
+
 struct Windows {
-  files: Files,
+  layout: Layout,
+  rows: int,
   context: int,
   batch: int,
   group: int,
@@ -18,27 +25,29 @@ struct Windows {
 }
 
 impl Windows {
-  fn new(files: Files, options: Options, training: bool) -> Self {
+  fn new(layout: Layout, rows: int, options: Options, training: bool) -> Self {
     let shuffle = training && options.sampler == "shuffle";
     let batch = options.batch_size;
     let group = if shuffle { batch * options.shuffle_batches } else { batch };
     Self {
-      files, batch, group, shuffle, device: options.device,
+      layout, rows, batch, group, shuffle, device: options.device,
       context: options.context, seed: options.seed,
     }
   }
 
   // Each shard starts a new sequence. Adjacent windows in that shard
   // share exactly one token. Short final windows keep their true length.
-  fn fill(self, data: PyObject, lengths: PyObject, start: int, rows: int) -> Result<(), str> {
-    let mut index = i32(bisect_right(self.files.ends, start));
+  fn fill(
+    self, files: Files, data: PyObject, lengths: PyObject, start: int, rows: int,
+  ) -> Result<(), str> {
+    let mut index = i32(bisect_right(files.ends, start));
     let mut filled = 0n;
     while filled < rows {
-      let part = self.files.parts[index];
-      let first = if index == 0 { 0n } else { int(self.files.ends[index - 1]) };
+      let part = files.parts[index];
+      let first = if index == 0 { 0n } else { int(files.ends[index - 1]) };
       let position = start + filled;
       let offset = (position - first) * self.context;
-      let available = int(self.files.ends[index]) - position;
+      let available = int(files.ends[index]) - position;
       let take = min(available, rows - filled);
       let count = min(part.tokens - offset, take * self.context + 1);
       let values = part.read(offset, count)?;
@@ -58,18 +67,28 @@ impl Windows {
   }
 
   fn order(self, epoch: int, number: int, rows: int) -> PyObject {
-    let groups = floor_div(self.files.rows + self.group - 1, self.group);
+    let groups = floor_div(self.rows + self.group - 1, self.group);
     let seed = (self.seed + (epoch - 1) * groups + number) % 9223372036854775808n;
     let generator = torch::Generator().manual_seed(seed);
     torch::randperm(rows, generator: generator)
   }
 
-  // Only the last row of each file can be short. For a partial
-  // shuffle group, count it only if its permutation slot was consumed.
+  // Whole groups always have the same total. In a partial group,
+  // count the scored targets of just the consumed permutation slots.
   fn targets_before(self, epoch: int, rows: int) -> int {
     let used = if self.shuffle { rows % self.group } else { 0n };
     let start = rows - used;
-    let width = if used == 0 { 0n } else { min(self.group, self.files.rows - start) };
+    let width = if used == 0 { 0n } else { min(self.group, self.rows - start) };
+    let files = match self.layout {
+      Layout::Shards(files) => files,
+      Layout::Pairs(data) => {
+        let count = int(data.scores[start].item());
+        if used == 0 { return count; }
+        let order = self.order(epoch, floor_div(start, self.group), width)[..used] + start;
+        let lengths = data.scores[order + 1] - data.scores[order];
+        return count + int(lengths.sum().item());
+      },
+    };
     let taken = torch::zeros([width], dtype: torch::bool);
     if used != 0 {
       let order = self.order(epoch, floor_div(start, self.group), width);
@@ -77,8 +96,8 @@ impl Windows {
     }
     let mut total = rows * self.context;
     let mut index = 0;
-    for part in self.files.parts {
-      let last = int(self.files.ends[index]) - 1;
+    for part in files.parts {
+      let last = int(files.ends[index]) - 1;
       if last >= start + width { break; }
       let tail = (part.tokens - 1) % self.context;
       if tail != 0 && (last < start || bool(taken[last - start].item())) {
@@ -93,16 +112,21 @@ impl Windows {
     // Release the old buffers before allocating replacements.
     cache.clear();
     let start = number * self.group;
-    let rows = min(self.group, self.files.rows - start);
-    let dtype = if self.files.packed { torch::int32 } else { torch::uint8 };
-    let data = torch::zeros([rows, self.context + 1], dtype: dtype);
-    let lengths = torch::full([rows], self.context + 1, dtype: torch::long);
-    self.fill(data, lengths, start, rows)?;
+    let rows = min(self.group, self.rows - start);
+    match self.layout {
+      Layout::Shards(files) => {
+        let dtype = if files.packed { torch::int32 } else { torch::uint8 };
+        let data = torch::zeros([rows, self.context + 1], dtype: dtype);
+        let lengths = torch::full([rows], self.context + 1, dtype: torch::long);
+        self.fill(files, data, lengths, start, rows)?;
+        cache["data"] = data;
+        cache["lengths"] = lengths;
+      },
+      Layout::Pairs(data) => { data.load(cache, start, rows)?; },
+    }
     if self.shuffle {
       cache["order"] = self.order(epoch, number, rows);
     }
-    cache["data"] = data;
-    cache["lengths"] = lengths;
     cache["number"] = number;
     Result::Ok(())
   }
@@ -113,16 +137,24 @@ impl Windows {
     if int(cache.get("number", -1)) != number { self.load(cache, epoch, number)?; }
     let offset = first % self.group;
     let end = offset + int(py::len(indices));
-    let (rows, lengths) = if self.shuffle {
-      let order = cache["order"][offset..end];
-      (cache["data"].index_select(0, order), cache["lengths"].index_select(0, order))
-    } else {
-      (cache["data"][offset..end], cache["lengths"][offset..end])
+    let select = (values: PyObject) => {
+      if self.shuffle { values.index_select(0, cache["order"][offset..end]) }
+      else { values[offset..end] }
     };
+    let lengths = select(cache["lengths"]);
     let width = int(lengths.max().item());
-    let ids = rows[.., ..width].long();
-    let mask = torch::arange(width) < lengths.unsqueeze(1);
-    Result::Ok(py::dict(input_ids: ids.to(self.device), attention_mask: mask.to(self.device)))
+    let ids = select(cache["data"])[.., ..width].long();
+    let positions = torch::arange(width);
+    let mask = positions < lengths.unsqueeze(1);
+    let batch = py::dict(input_ids: ids.to(self.device), attention_mask: mask.to(self.device));
+    if "prompts" in cache {
+      // Leave attention on through the prompt. The epoch shifts once,
+      // so the first completion ID must remain at its original position.
+      let starts = select(cache["prompts"]);
+      let ignored = (positions < starts.unsqueeze(1)) | ~mask;
+      batch["labels"] = ids.masked_fill(ignored, -100).to(self.device);
+    }
+    Result::Ok(batch)
   }
 
   fn loader(self, epoch: int, start: int) -> PyObject {
@@ -132,7 +164,7 @@ impl Windows {
     // generator when resuming the same zero-worker traversal.
     let generator = if start > 0 { torch::Generator() } else { types::NoneType() };
     DataLoader(
-      py::range(start, self.files.rows), batch_size: self.batch,
+      py::range(start, self.rows), batch_size: self.batch,
       num_workers: 0, collate_fn: pack, generator: generator,
     )
   }

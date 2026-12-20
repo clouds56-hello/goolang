@@ -1,0 +1,159 @@
+// Each record is an independent attention row. Raw lines are discarded
+// after encoding. Only two cumulative counts per row stay in memory.
+use std::env::var;
+use std::json::{Value, loads};
+use python::{PyObject, torch, hashlib};
+use python::builtins as py;
+use python::array::array;
+use python::tempfile::TemporaryFile;
+use python::torch::nn::utils::rnn::pad_sequence;
+use tensors::packed::{encode_values, storage};
+use files::snapshot;
+use options::Options;
+use tokenizer::Tokenizer;
+
+struct Fields {
+  prompt: str,
+  completion: str,
+}
+
+impl Fields {
+  fn read() -> Result<Self, str> {
+    let prompt = var("GOO_PROMPT_FIELD").unwrap_or("prompt");
+    let completion = var("GOO_COMPLETION_FIELD").unwrap_or("completion");
+    if prompt == "" || completion == "" || prompt == completion {
+      return Result::Err("expected distinct nonempty GOO_PROMPT_FIELD and GOO_COMPLETION_FIELD");
+    }
+    Result::Ok(Self { prompt, completion })
+  }
+}
+
+struct Writer {
+  fields: Fields,
+  tokenizer: Option<Tokenizer>,
+  vocab: int,
+  limit: int,
+  file: PyObject,
+  ends: PyObject,
+  scores: PyObject,
+  source_hash: PyObject,
+  token_hash: PyObject,
+}
+
+fn integers(values: [Value]) -> Result<PyObject, str> {
+  let ids = values.try_map(v => v.as_int().ok_or("expected integer token IDs"))?;
+  Result::Ok(py::list(ids))
+}
+
+impl Writer {
+  fn record(self, raw: PyObject) -> Result<(), str> {
+    let text = str(raw.decode("utf-8"));
+    let row = loads(text).map_err(err => f"invalid JSON ({err})")?;
+    let prompt = row.get(self.fields.prompt).ok_or(f"missing field {self.fields.prompt}")?;
+    let answer = row.get(self.fields.completion).ok_or(f"missing field {self.fields.completion}")?;
+    let (left, right) = match (prompt, answer) {
+      (Value::String(p), Value::String(a)) => {
+        let Option::Some(tokenizer) = self.tokenizer else {
+          return Result::Err("text pairs require GOO_TOKENIZER");
+        };
+        // Tokenize separately so no merge can cross the label boundary.
+        let codec = tokenizer.codec;
+        (codec.encode(p, add_special_tokens: false).ids, codec.encode(a, add_special_tokens: false).ids)
+      },
+      (Value::Array(p), Value::Array(a)) => (integers(p)?, integers(a)?),
+      _ => { return Result::Err("expected two strings or two arrays of token IDs"); },
+    };
+    let prefix = int(py::len(left));
+    let count = int(py::len(right));
+    if prefix == 0 || count == 0 { return Result::Err("empty prompt or completion"); }
+    if prefix + count > self.limit { return Result::Err("pair exceeds GOO_CONTEXT + 1"); }
+    let ids = left + right;
+    if int(py::min(ids)) < 0 || int(py::max(ids)) >= self.vocab {
+      return Result::Err("token ID outside model vocabulary");
+    }
+    if let Option::Some(tokenizer) = self.tokenizer {
+      if !bool(tokenizer.known.issuperset(ids)) { return Result::Err("unassigned tokenizer ID"); }
+    }
+    let bytes = encode_values(ids, 4);
+    if int(self.file.write(bytes)) != int(py::len(bytes)) {
+      return Result::Err("short write in temporary token file");
+    }
+    self.source_hash.update(raw);
+    self.token_hash.update(py::str(f"{prefix} {count}\n").encode("ascii"));
+    self.token_hash.update(bytes);
+    self.ends.append(self.ends[-1] + prefix + count);
+    self.scores.append(self.scores[-1] + count);
+    Result::Ok(())
+  }
+
+  fn chunk(self, input: PyObject) -> Result<bool, str> {
+    let lines = input.readlines(65536);
+    for raw in lines {
+      PyObject::attempt(() => self.record(raw)).map_err(err => str(err))
+        .and_then(result => result).map_err(err => f"line {int(py::len(self.ends))} {err}")?;
+    }
+    Result::Ok(bool(lines))
+  }
+
+  fn scan(self, path: str) -> Result<Pairs, str> {
+    with py::open(path, "rb") as input {
+      let stamp = snapshot(input);
+      // Isolate temporary JSON values and Python handles per chunk.
+      let next = PyObject::callback(() => self.chunk(input));
+      while bool(next()) {}
+      if bool(stamp != snapshot(input)) { return Result::Err("input changed during encoding"); }
+    }
+    let rows = int(py::len(self.ends)) - 1;
+    if rows == 0 { return Result::Err("expected a nonempty JSON Lines file"); }
+    self.file.flush();
+    let digest = hashlib::sha256(self.source_hash.digest() + self.token_hash.digest());
+    Result::Ok(Pairs {
+      file: self.file, rows, digest: str(digest.hexdigest()), targets: int(self.scores[-1]),
+      ends: torch::frombuffer(self.ends, dtype: torch::int64),
+      scores: torch::frombuffer(self.scores, dtype: torch::int64),
+    })
+  }
+}
+
+struct Pairs {
+  file: PyObject,
+  rows: int,
+  targets: int,
+  digest: str,
+  ends: PyObject,
+  scores: PyObject,
+}
+
+impl Pairs {
+  fn read(path: str, stack: PyObject, fields: Fields, options: Options) -> Result<Self, str> {
+    // The outer stack closes each file after training or on any earlier
+    // error. Setup can discard its saved checkpoint before the first step.
+    let file = PyObject::attempt(() => stack.enter_context(TemporaryFile()))
+      .map_err(err => f"could not open temporary token file ({str(err)})")?;
+    let writer = Writer {
+      fields, file, vocab: options.vocab, limit: options.context + 1,
+      tokenizer: options.tokenizer.and_then(value => value.codec),
+      ends: array("q", [0]), scores: array("q", [0]),
+      source_hash: hashlib::sha256(), token_hash: hashlib::sha256(),
+    };
+    PyObject::attempt(() => writer.scan(path)).map_err(err => str(err))
+      .and_then(result => result).map_err(err => f"{path} {err}")
+  }
+
+  fn load(self, cache: PyObject, start: int, rows: int) -> Result<(), str> {
+    let ends = self.ends[start..start + rows + 1];
+    let scores = self.scores[start..start + rows + 1];
+    let lengths = ends[1..] - ends[..-1];
+    let prompts = lengths - (scores[1..] - scores[..-1]);
+    let first = int(ends[0].item());
+    let size = (int(ends[-1].item()) - first) * 4;
+    self.file.seek(first * 4);
+    let buffer = py::bytearray(size);
+    if int(self.file.readinto(buffer)) != size { return Result::Err("short read in temporary token file"); }
+    let values = storage(buffer, 4).int();
+    cache["data"] = pad_sequence(values.split(lengths.tolist()), batch_first: true);
+    cache["lengths"] = lengths;
+    cache["prompts"] = prompts;
+    Result::Ok(())
+  }
+}
