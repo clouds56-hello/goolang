@@ -69,7 +69,7 @@ fn score(model: PyObject, device: str, stream: Stream) -> Result<PyObject, str> 
   ))
 }
 
-fn evaluate_stream(model: PyObject, stream: Stream) -> Result<PyObject, str> {
+fn evaluating(model: PyObject, forward: () => Result<PyObject, str>) -> Result<PyObject, str> {
   let device = model["tokens"].weight.device;
   let devices: [i32] = if str(device.type) == "cuda" { [i32(device.index)] } else { [] };
   with torch::random.fork_rng(devices: devices) {
@@ -77,12 +77,16 @@ fn evaluate_stream(model: PyObject, stream: Stream) -> Result<PyObject, str> {
       with torch::autocast(device.type, enabled: false) {
         with Modes::capture(model) {
           model.eval();
-          return score(model, str(device), stream);
+          return forward();
         }
       }
     }
   }
   Result::Err("evaluation did not complete")
+}
+
+fn evaluate_stream(model: PyObject, stream: Stream) -> Result<PyObject, str> {
+  evaluating(model, () => score(model, str(model["tokens"].weight.device), stream))
 }
 
 #[python(defaults)]

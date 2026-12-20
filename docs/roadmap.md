@@ -140,9 +140,18 @@ keeps a fixed-rate baseline alongside cosine decay.
 
 ### 10. Use the trained model
 
-Next, compare generation from saved weights with independent PyTorch predictions.
-A Python project should be able to train, resume and sample from one
-model without copying the architecture into its own code.
+[Generate text or token IDs](../workloads/byte_lm/README.md#generate-from-a-checkpoint)
+from saved models. [Independent predictions](../tests/generation.py)
+check greedy and seeded sampling, stopping, sliding windows and custom
+vocabularies. A live model keeps its gradients, training flags and
+random streams when a client requests a sample.
+
+### 11. Prepare a tokenizer in Goo
+
+Next, make a small byte-level tokenizer reusable from Goo and Python.
+Train it on the training split, save its vocabulary, encode held-out
+text with that vocabulary and round-trip the original bytes. Compare
+the packed output and training cost with the raw byte path.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

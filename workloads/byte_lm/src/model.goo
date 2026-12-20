@@ -85,7 +85,7 @@ fn context_length(model: PyObject) -> i32 {
   i32(model["positions"].num_embeddings)
 }
 
-pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
+fn hidden_states(model: PyObject, inputs: PyObject) -> PyObject {
   let length = i32(inputs.size(1));
   assert(length > 0 && length <= context_length(model));
   let positions = torch::arange(length, device: inputs.device);
@@ -101,7 +101,17 @@ pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
       state = layers[i](state, src_mask: mask);
     }
   }
-  model["head"](normalize(model["norm"], state))
+  state
+}
+
+pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
+  model["head"](normalize(model["norm"], hidden_states(model, inputs)))
+}
+
+// Generation only needs one position per row, including for a long prompt.
+fn next_scores(model: PyObject, inputs: PyObject) -> PyObject {
+  let last = hidden_states(model, inputs).select(1, -1);
+  model["head"](normalize(model["norm"], last))
 }
 
 pub fn set_loss_layout(model: PyObject, layout: str) {

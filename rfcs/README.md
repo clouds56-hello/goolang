@@ -204,7 +204,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0183](0183-python-keyword-arguments.md) | Python keyword arguments for Goo exports | Implemented |
 | [0184](0184-python-default-arguments.md) | Opt-in Goo defaults for Python calls | Implemented |
 | [0185](0185-learning-rate-schedules.md) | Learning rates for restartable training | Implemented |
-| [0186](0186-token-generation.md) | Generate tokens from a trained model | Proposed |
+| [0186](0186-token-generation.md) | Generate tokens from a trained model | Implemented |
 | [0187](0187-python-result-errors.md) | Expose Goo Result errors to Python | Proposed |
 | [0188](0188-byte-pair-encoding.md) | Portable byte-pair encoding | Proposed |
 | [0189](0189-python-sequence-inputs.md) | Check typed Python sequence inputs | Proposed |

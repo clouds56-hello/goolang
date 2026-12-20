@@ -53,6 +53,12 @@ impl Dimensions {
       let key = fields[i];
       assert(bool(operator::is_(py::type(key), py::str)) && known.contains(str(key)));
     }
+    Self::from_settings(options)
+  }
+
+  // A checkpoint can carry optimizer and data settings alongside dimensions.
+  fn from_settings(options: PyObject) -> Self {
+    assert(bool(operator::is_(py::type(options), py::dict)));
     let width = option(options, "width", WIDTH);
     assert(width >= 1 && width <= MAX_WIDTH);
     Self {

@@ -1,0 +1,85 @@
+use python::{PyObject, torch};
+use tensors::torch::int64;
+use model::{context_length, next_scores};
+use evaluation::evaluating;
+use cursor::valid_ids;
+
+struct Sampling {
+  temperature: float,
+  top_k: int,
+  seed: int,
+  stop_id: int,
+}
+
+fn draw(scores: PyObject, temperature: float, rng: PyObject) -> PyObject {
+  // Center before dividing so a small temperature keeps at least the
+  // most likely token finite. Compute probabilities in double precision.
+  let logits = scores.double();
+  let shifted = logits.sub(logits.amax(1, keepdim: true));
+  let probs = shifted.div(temperature).softmax(1);
+  torch::multinomial(probs, 1, generator: rng)
+}
+
+impl Sampling {
+  fn select(self, scores: PyObject, rng: PyObject) -> PyObject {
+    if self.temperature == 0.0 || self.top_k == 1 {
+      return scores.argmax(1);
+    }
+    if self.top_k == 0 {
+      return draw(scores, self.temperature, rng).squeeze(1);
+    }
+    let best = scores.topk(self.top_k, 1);
+    let indices = draw(best.values, self.temperature, rng);
+    best.indices.gather(1, indices).squeeze(1)
+  }
+
+  fn extend(self, model: PyObject, prompt: PyObject, count: int) -> PyObject {
+    let device = prompt.device;
+    let rows = int(prompt.size(0));
+    let width = int(prompt.size(1));
+    let context = int(context_length(model));
+    let out = torch::empty([rows, width + count], dtype: torch::long, device: device);
+    out.narrow(1, 0, width).copy_(prompt);
+    let rng = torch::Generator(device: device).manual_seed(self.seed);
+    let finished = torch::zeros([rows], dtype: torch::bool, device: device);
+    for i in range(i32(count)) {
+      let end = width + i;
+      let length = min(context, end);
+      let window = out.narrow(1, end - length, length);
+      let token = self.select(next_scores(model, window), rng);
+      let column = out.select(1, end);
+      if self.stop_id < 0 {
+        column.copy_(token);
+      } else {
+        column.copy_(torch::where(finished, self.stop_id, token));
+        finished.logical_or_(token.eq(self.stop_id));
+        if bool(finished.all().item()) {
+          return out.narrow(1, 0, end + 1).clone();
+        }
+      }
+    }
+    out
+  }
+}
+
+#[python(defaults)]
+pub fn generate(
+  model: PyObject, prompt: PyObject, max_new_tokens: int = 32n,
+  temperature: float = 0.0, top_k: int = 0n, seed: int = 42n, stop_id: int = -1n,
+) -> PyObject {
+  let vocab = i32(model["tokens"].num_embeddings);
+  assert(max_new_tokens >= 0 && max_new_tokens <= 2147483647);
+  assert(temperature >= 0.0 && temperature < float("inf"));
+  assert(top_k >= 0 && top_k <= vocab);
+  assert(seed >= 0 && seed <= 9223372036854775807n);
+  assert(stop_id >= -1 && stop_id < vocab);
+  let device = str(model["tokens"].weight.device);
+  let input = int64(prompt).and_then(t => t.require_shape([-1n, -1n]))
+    .and_then(t => t.require_device(device));
+  assert(input.is_ok() && int(prompt.numel()) > 0 && valid_ids(prompt, vocab));
+  if max_new_tokens == 0 { return prompt.clone(); }
+  let sampling = Sampling { temperature, top_k, seed, stop_id };
+  let result = evaluating(model, () => Result::Ok(sampling.extend(model, prompt, max_new_tokens)));
+  let Result::Ok(ids) = result else { assert(false); return prompt; };
+  ids
+}

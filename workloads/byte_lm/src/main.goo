@@ -1,4 +1,5 @@
-use std::env::var;
+use std::env::{args, var};
+use completion::complete;
 use python::importlib;
 use python::operator;
 use python::builtins as py;
@@ -69,9 +70,14 @@ fn dataset(sampler: str, context: i32) -> Dataset {
 
 fn main() {
   set_num_threads(1);
+  let device = var("GOO_DEVICE").unwrap_or("cpu");
+  let command = args();
+  if command.len() > 0 {
+    complete(command, device);
+    return;
+  }
   let seed = setting("GOO_SEED", 42, 0, 9223372036854775807n);
   manual_seed(seed);
-  let device = var("GOO_DEVICE").unwrap_or("cpu");
   let replay = choice("GOO_CUDA_GRAPH", ["0", "1"]) == "1";
   let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
   let rates = Schedule::environment(method, replay);

@@ -495,6 +495,91 @@ See [RFC 0171](../../rfcs/0171-training-state.md) for the format and
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_resume -- --ignored --nocapture
 ```
 
+## Generate from a checkpoint
+
+Train on the four embedded lines and ask the model to finish a line.
+Stop at the first new newline byte. The second command uses Linux
+native hosting. Use `-t python` for both commands on other systems.
+
+```sh
+GOO_CONTEXT=32 GOO_LOSS_LAYOUT=flat GOO_STEPS=256 GOO_SAVE_STATE=run.pt goo run workloads/byte_lm -t python
+GOO_STOP_ID=10 goo run workloads/byte_lm -t native -- generate run.pt "the sun"
+```
+
+On CPU with PyTorch 2.15.0 and the default seed, both hosts returned
+the same JSON. This tiny model memorized a training line. Use
+[held-out loss](#evaluate-held-out-text) to measure generalization.
+
+```json
+{"text":"the sun sets over the sea.\n","ids":[116,104,101,32,115,117,110,32,115,101,116,115,32,111,118,101,114,32,116,104,101,32,115,101,97,46,10]}
+```
+
+The command takes a full [training state](#resume-training) and a
+nonempty UTF-8 prompt for a 256-entry byte model. It ignores corpus
+and training output settings. `ids` includes the prompt and exact
+output bytes. `text` uses the replacement character for malformed
+UTF-8. With the [bytecode wheel installed](#run-from-a-python-environment),
+try a seeded sample from the 16 highest scores at each step.
+
+```sh
+GOO_NEW_TOKENS=16 GOO_TEMPERATURE=0.8 GOO_TOP_K=16 python3 -I -m byte_lm generate run.pt "the sun"
+```
+
+| Setting | Python argument | Default | Effect |
+| --- | --- | --- | --- |
+| `GOO_DEVICE` | `device` when loading | `cpu` | Load the model on this device |
+| `GOO_NEW_TOKENS` | `max_new_tokens` | `32` | Maximum additional tokens. Zero copies the prompt |
+| `GOO_TEMPERATURE` | `temperature` | `0.0` | Zero picks the largest score. A positive finite value enables sampling |
+| `GOO_TOP_K` | `top_k` | `0` | Use all scores or restrict sampling to the highest `k` |
+| `GOO_SEED` | `seed` | `42` | Private generator for sampling, from 0 through 2⁶³ − 1 |
+| `GOO_STOP_ID` | `stop_id` | `-1` | Stop on this newly produced ID. `-1` disables stopping |
+
+### Use a tokenizer from Python
+
+When your project uses [packed IDs](#train-on-packed-token-ids), use
+its original tokenizer to supply a batch and decode the results.
+Here the tokenizer is UTF-8, so each token is one byte.
+
+```python
+import byte_lm
+import torch
+
+model = byte_lm.load_checkpoint("run.pt")
+prompt = torch.tensor([list(b"the sun")], dtype=torch.long)
+ids = byte_lm.generate(model, prompt, max_new_tokens=12)
+assert ids.shape == (1, 19)
+assert torch.equal(ids[:, :7], prompt)
+print(bytes(ids[0].tolist()).decode("utf-8", errors="replace"))
+```
+
+Use a dense `torch.long` tensor of shape `[batch, length]` on the
+model device. Both dimensions must be positive. Every ID must be in
+the model vocabulary. For each new token the [sampler](src/generation.goo)
+looks at the most recent context window, numbers its positions from
+zero and computes vocabulary scores for the last position. It
+recomputes attention each time. A finished row repeats the stop ID
+until the last row finishes or the budget runs out. The sampler
+restores the model's training flags and random streams, and leaves
+existing gradients alone. Repeat sampling on the same device and
+software. Ties at the top-`k` boundary can affect which IDs qualify.
+
+Only open trusted files. The [loader](src/inference.goo) uses
+`weights_only=True`, maps storages on CPU and assigns the saved FP32
+parameters into an empty model. It returns the model in evaluation
+mode. A kernel model needs the installed `train_ops` extension. For
+a plain `GOO_CHECKPOINT` file use
+`byte_lm.load_weights("weights.pt", options, variant="default")`.
+Pass the original [dimensions](#choose-transformer-dimensions),
+including the head count, and the right variant. Weight shapes alone
+cannot recover them. A full state records both.
+
+See [RFC 0186](../../rfcs/0186-token-generation.md) and the
+[independent generation checks](../../tests/generation.py).
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_generation -- --ignored --nocapture
+```
+
 ## Evaluate held-out text
 
 Save some examples for validation. Keep them out of the training

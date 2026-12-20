@@ -1,0 +1,54 @@
+// The command accepts a UTF-8 prompt. Python clients with a tokenizer
+// can pass an arbitrary batch of long IDs straight to generate().
+use std::env::var;
+use std::json::{Value, dumps};
+use python::{PyObject, torch};
+use python::builtins as py;
+use generation::generate;
+use inference::load_checkpoint;
+use main::setting;
+use rates::value;
+use model::VOCAB;
+use tokens::storage;
+
+fn bytes_of(values: PyObject) -> bytes = py::bytes;
+
+fn complete(args: [str], device: str) {
+  if args.len() != 3 || args[0] != "generate" || args[1] == "" || args[2] == "" {
+    println("Expected generate STATE PROMPT with a full checkpoint and a nonempty prompt.");
+    assert(false);
+  }
+  let count = setting("GOO_NEW_TOKENS", 32, 0, 2147483647);
+  let seed = setting("GOO_SEED", 42, 0, 9223372036854775807n);
+  let temperature = value("GOO_TEMPERATURE", 0.0);
+  if !(temperature >= 0.0 && temperature < float("inf")) {
+    println("GOO_TEMPERATURE must be finite and nonnegative.");
+    assert(false);
+  }
+  let top_k = setting("GOO_TOP_K", 0, 0, int(VOCAB));
+  let stop = if var("GOO_STOP_ID").unwrap_or("-1") == "-1" {
+    -1n
+  } else {
+    setting("GOO_STOP_ID", 0, 0, int(VOCAB - 1))
+  };
+  let model = load_checkpoint(args[1], device);
+  if i32(model["tokens"].num_embeddings) != VOCAB {
+    println("Text generation needs a byte vocabulary. Use generate with the original tokenizer's IDs.");
+    assert(false);
+  }
+  let buffer = py::bytearray(args[2].encode());
+  let prompt = storage(buffer, 1).long().unsqueeze(0).to(device);
+  let result = generate(model, prompt, count, temperature, top_k, seed, stop);
+  let ids = bytes_of(result[0].tolist());
+  let text = str(py::bytes(ids).decode("utf-8", "replace"));
+  let document = Value::Object({
+    "text": Value::String(text),
+    "ids": Value::Array([Value::Integer(int(id)) for id in ids]),
+  });
+  let Result::Ok(line) = dumps(document) else {
+    println("Generated JSON exceeds the size limit.");
+    assert(false);
+    return;
+  };
+  println(line);
+}

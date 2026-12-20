@@ -1,0 +1,67 @@
+// Load the model without constructing an optimizer or reading the corpus.
+use python::{PyObject, operator, torch, importlib};
+use python::builtins as py;
+use tensors::torch::float32;
+use model::{build_model, build_kernel_model};
+use checkpoint::VERSION;
+use cursor::{number, require};
+use dimensions::Dimensions;
+
+fn read(path: str) -> PyObject {
+  // Only use trusted files. Map storages lazily so unused optimizer
+  // tensors in a complete training checkpoint stay off the device.
+  let saved = torch::load(path, map_location: "cpu", weights_only: true, mmap: true);
+  require(bool(py::isinstance(saved, py::dict)), "model dictionary");
+  saved
+}
+
+fn restore(weights: PyObject, dims: Dimensions, variant: str, device: str) -> PyObject {
+  require(variant == "default" || variant == "kernel", "model variant");
+  require(bool(py::isinstance(weights, py::dict)), "weights");
+  if str(torch::device(device).type) == "meta" {
+    println("Choose a device with storage for the saved model.");
+    assert(false);
+  }
+  let mut model = py::dict();
+  // Allocate only shape metadata. Assigning saved tensors replaces the
+  // placeholders and leaves the caller's random generators untouched.
+  with torch::device("meta") {
+    model = if variant == "kernel" {
+      build_kernel_model("meta", importlib::import_module("train_ops"), dims)
+    } else {
+      build_model("meta", dims)
+    };
+  }
+  let expected = model.state_dict();
+  let keys = py::list(expected);
+  require(int(py::len(weights)) == int(py::len(keys)), "parameter count");
+  for i in range(i32(py::len(keys))) {
+    let key = keys[i];
+    require(bool(operator::contains(weights, key)), f"missing parameter {str(key)}");
+    let weight = weights[key];
+    require(float32(weight).and_then(t => t.require_device("cpu")).is_ok() &&
+      bool(operator::eq(weight.shape, expected[key].shape)), f"parameter {str(key)}");
+  }
+  model.load_state_dict(weights, strict: true, assign: true);
+  model.to(device).eval()
+}
+
+#[python(defaults)]
+pub fn load_checkpoint(path: str, device: str = "cpu") -> PyObject {
+  let saved = read(path);
+  require(bool(operator::contains(saved, "version")) && number(saved, "version") == VERSION,
+    "version (expected a full training checkpoint)");
+  require(bool(operator::contains(saved, "settings")) && bool(operator::contains(saved, "model")),
+    "missing model or settings");
+  let settings = saved["settings"];
+  let dims = Dimensions::from_settings(settings);
+  require(bool(operator::contains(settings, "model")), "missing model variant");
+  restore(saved["model"], dims, str(settings["model"]), device)
+}
+
+#[python(defaults)]
+pub fn load_weights(
+  path: str, options: PyObject, variant: str = "default", device: str = "cpu",
+) -> PyObject {
+  restore(read(path), Dimensions::from_options(options), variant, device)
+}

@@ -191,6 +191,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA. Stream [text](workloads/byte_lm/README.md#stream-a-text-file) or [JSON Lines](workloads/byte_lm/README.md#train-from-json-lines) with optional [seeded shuffling](workloads/byte_lm/README.md#shuffle-windows-while-streaming), or try [CUDA graph replay](workloads/byte_lm/README.md#replay-training-on-cuda) with the random sampler.
 - [Prepare token IDs from bytes](workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and compare the CPU cost of constructing overlapping windows from buffers and lists.
 - [Resume a training run](workloads/byte_lm/README.md#resume-training) with the model, optimizer and exact next batch, even partway through a shuffled group.
+- [Generate text or token IDs](workloads/byte_lm/README.md#generate-from-a-checkpoint) from a saved model using greedy or seeded sampling.
 - [Measure loss and perplexity](workloads/byte_lm/README.md#evaluate-held-out-text) on a separate validation file from Goo or Python.
 - [Reuse a Python tokenizer](workloads/byte_lm/README.md#train-on-packed-token-ids) by training on 16-bit or 32-bit token files and choosing a vocabulary size.
 - [Inspect dataset manifests](packages/datasets/README.md) on any target and [train on ordered shards](workloads/byte_lm/README.md#train-on-shards) with bounded reads.

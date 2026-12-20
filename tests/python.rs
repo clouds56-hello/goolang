@@ -3863,6 +3863,12 @@ fn byte_lm_learning_rate() {
   run_data_pipeline("learning_rate");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_generation() {
+  run_data_pipeline("generation");
+}
+
 fn default_dimensions(cmd: &mut Command) -> &mut Command {
   cmd
     .env_remove("GOO_LEARNING_RATE")
@@ -3906,6 +3912,7 @@ fn run_data_pipeline(suite: &str) {
         | "windows"
         | "accumulation"
         | "learning_rate"
+        | "generation"
     );
     if suite == "resume" || extension_client {
       let ops = Package::load("workloads/train_ops")

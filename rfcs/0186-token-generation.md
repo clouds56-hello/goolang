@@ -1,6 +1,6 @@
 # RFC 0186 · Generate tokens from a trained model
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Training state](0171-training-state.md), [held-out evaluation](0172-held-out-evaluation.md), [token IDs](0174-packed-token-ids.md), [model dimensions](0180-transformer-dimensions.md), [Python defaults](0184-python-default-arguments.md)
 
@@ -14,18 +14,19 @@ modes or consumes the training generator also changes the next update.
 
 ## Guide
 
-From a checkout with PyTorch, train for 64 steps and generate a
+From a checkout with PyTorch, train for 256 steps and generate a
 continuation on a different host. The example uses the embedded
 training text. No access to that text is required during generation.
 
 ```sh
-GOO_STEPS=64 GOO_SAVE_STATE=run.pt goo run workloads/byte_lm -t python
-goo run workloads/byte_lm -t native -- generate run.pt "Three"
+GOO_CONTEXT=32 GOO_LOSS_LAYOUT=flat GOO_STEPS=256 GOO_SAVE_STATE=run.pt goo run workloads/byte_lm -t python
+GOO_STOP_ID=10 goo run workloads/byte_lm -t native -- generate run.pt "the sun"
 ```
 
 The second command prints one JSON object containing the complete
-text and its exact byte IDs. It begins with `Three` and includes 32
-new byte IDs. Control the length with `GOO_NEW_TOKENS`. Sample from
+text and its exact byte IDs. On CPU it continued `the sun` with
+` sets over the sea.` and stopped at the first new newline byte (10).
+Set `GOO_NEW_TOKENS` to change the 32-token budget. Sample from
 a restricted distribution with `GOO_TEMPERATURE=0.8 GOO_TOP_K=16`.
 Use `GOO_SEED` to repeat that draw on the same software and device.
 
@@ -38,10 +39,10 @@ import byte_lm
 import torch
 
 model = byte_lm.load_checkpoint("run.pt")
-prompt = torch.tensor([list(b"Three")], dtype=torch.long)
+prompt = torch.tensor([list(b"the sun")], dtype=torch.long)
 ids = byte_lm.generate(model, prompt, max_new_tokens=12)
-assert ids.shape == (1, 17)
-assert torch.equal(ids[:, :5], prompt)
+assert ids.shape == (1, 19)
+assert torch.equal(ids[:, :7], prompt)
 print(bytes(ids[0].tolist()).decode("utf-8", errors="replace"))
 ```
 
@@ -135,5 +136,16 @@ detokenization are separate follow-ups.
 
 ## Decision and evidence
 
-Proposed to let a project inspect its own trained model without
-reimplementing the architecture or sampling loop in Python.
+Implemented [loading](../workloads/byte_lm/src/inference.goo)
+and [generation](../workloads/byte_lm/src/generation.goo) for both
+models. [The reference client](../tests/generation.py) compares
+independent predictions, seeded sampling, batched stopping and
+context rollover. It checks failure cleanup, old checkpoint defaults,
+unknown IDs and memory-free devices. [Installed clients](../tests/wheel_install.py)
+ran generation after removing the training input.
+
+The [guide](../workloads/byte_lm/README.md#generate-from-a-checkpoint)
+uses 256 updates and stops at a newline. The earlier 64-update
+example produced a repetitive continuation. Both CPU hosts reproduced
+one of the four training lines with the revised example. This checks
+memorization only. CUDA execution remains unverified here.

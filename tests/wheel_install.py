@@ -1,5 +1,6 @@
 """Install wheels in local environments and run existing Python clients."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -135,6 +136,12 @@ def check_installed_entry(python, folder):
   assert "step 5  learning rate 0.004" in resumed
   assert "step 5  validation loss" in resumed
   assert resumed.splitlines()[-1] == direct.splitlines()[-1]
+  (folder / "train.txt").unlink()
+  response = command(python, "-I", "-m", "byte_lm", "generate", "state.pt", "Goo",
+    cwd=folder, env={**base, "GOO_NEW_TOKENS": "3"})
+  prediction = json.loads(response)
+  assert prediction["ids"][:3] == list(b"Goo") and len(prediction["ids"]) == 6
+  assert prediction["text"] == bytes(prediction["ids"]).decode("utf-8", "replace")
   print(command(python, "-I", "-c", """
 import torch
 a, b = [torch.load(p, weights_only=True) for p in ("direct.pt", "resumed.pt")]
@@ -164,6 +171,7 @@ for module in [byte_lm, train_ops]:
   assert requires(module.__name__) == ["torch"]
   assert Path(module.__file__).is_relative_to(sys.prefix)
 assert byte_lm.learning_rate(1, peak=0.004, warmup_steps=2) == 0.002
+torch.set_num_threads(1)
 model = byte_lm.create_transformer(options={"context": 5})
 optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
 rows = byte_lm.token_windows(b"abcdefghi", context=5)
@@ -177,6 +185,11 @@ with open("valid.txt", "w", encoding="utf-8") as output:
 report = byte_lm.evaluate(model, "valid.txt")
 assert report["tokens"] == 13
 assert report == byte_lm.evaluate_batched(model, "valid.txt", batch_size=16)
+torch.save(model.state_dict(), "weights.pt")
+loaded = byte_lm.load_weights("weights.pt", options=byte_lm.model_config(model))
+ids = byte_lm.generate(loaded, rows, max_new_tokens=4)
+assert torch.equal(ids, byte_lm.generate(model, rows, 4))
+assert ids.shape == (4, 10)
 print(byte_lm.__file__)
 """, cwd=folder).strip()
     assert Path(path).suffix == (".pyc" if target == "python" else ".so")
