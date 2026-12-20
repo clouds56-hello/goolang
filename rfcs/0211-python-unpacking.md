@@ -133,3 +133,6 @@ the [DataLoader example](../workloads/learn_records/src/main.goo)
 matched all twelve [independent PyTorch updates](../tests/loader_iteration.py).
 Wrong batch widths failed before an update. Both compiler profiles,
 native conformance and the example comparison passed.
+
+[RFC 0235](0235-python-rest-bindings.md) later added rest bindings
+for finite Python iterables while retaining these exact-width rules.

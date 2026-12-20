@@ -53,7 +53,7 @@ impl Builder<'_, '_> {
           let end = self.position_from_end(rows.length, after);
           return Row::Item(self.collect_window(rows.clone(), start, end));
         }
-        Step::Field(_) | Step::Unpack(..) | Step::TupleRest(..) => {
+        Step::Field(_) | Step::Unpack(..) | Step::UnpackRest(..) | Step::TupleRest(..) => {
           unreachable!("a traversal produces a list")
         }
       };
@@ -95,6 +95,9 @@ impl Builder<'_, '_> {
       *fields.entry((base, i)).or_insert_with(|| match i {
         Step::Field(index) => self.op(Op::Field(base, index)),
         Step::Unpack(width, _) => self.op(Op::Python(Box::new(PythonOp::Unpack(base, width)))),
+        Step::UnpackRest(before, after, _) => self.op(Op::Python(Box::new(PythonOp::UnpackRest(
+          base, before, after,
+        )))),
         Step::TupleRest(_, 0) => self.op(Op::Unit),
         Step::TupleRest(start, width) => self.op(Op::TupleFields {
           source: base,

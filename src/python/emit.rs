@@ -240,6 +240,21 @@ impl Builder {
     }
   }
 
+  // Both Python unpack instructions put the first field on top.
+  // Reverse once to use ordinary zero-based tuple projections.
+  fn pack_unpacked(&mut self, width: u32) {
+    for offset in 0..width / 2 {
+      if offset > 0 {
+        self.asm.op(Swap, offset + 1);
+      }
+      self.asm.op(Swap, width - offset);
+      if offset > 0 {
+        self.asm.op(Swap, offset + 1);
+      }
+    }
+    self.asm.op(BuildTuple, width);
+  }
+
   fn python_op(&mut self, op: &PythonOp) {
     match op {
       PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
@@ -279,18 +294,13 @@ impl Builder {
       PythonOp::Unpack(source, width) => {
         self.load(*source);
         self.asm.op(UnpackSequence, *width);
-        // UNPACK_SEQUENCE puts the first field on top of the stack.
-        // Reverse it once to use ordinary zero-based tuple projections.
-        for offset in 0..*width / 2 {
-          if offset > 0 {
-            self.asm.op(Swap, offset + 1);
-          }
-          self.asm.op(Swap, width - offset);
-          if offset > 0 {
-            self.asm.op(Swap, offset + 1);
-          }
-        }
-        self.asm.op(BuildTuple, *width);
+        self.pack_unpacked(*width);
+      }
+      PythonOp::UnpackRest(source, before, after) => {
+        self.load(*source);
+        let prefix = u32::from(*before);
+        self.asm.op(UnpackEx, prefix | (after << 8));
+        self.pack_unpacked(prefix + 1 + after);
       }
       PythonOp::Iter(source) => {
         self.global("$python.builtins.iter", true);

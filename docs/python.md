@@ -504,21 +504,31 @@ This prints `red 2`, `blue 5` and `7 10`. Each field is a live
 `PyObject`. In the [training loop](../workloads/learn_records/src/main.goo),
 `for (inputs, labels) in loader` keeps both tensors intact.
 
-- Use a fixed tuple in an ordinary binding, loop, comprehension,
+- Use a tuple pattern in an ordinary binding, loop, comprehension,
   function parameter or lambda. Write `(item,)` for one field.
   In `row @ (x, y)`, `row` keeps the original object, even if the
   binding has exhausted it. Later parameter defaults and the function
   body share those same fields.
-- A binding of width `n` asks for up to `n + 1` items. It consumes
+- A fixed binding of width `n` asks for up to `n + 1` items. It consumes
   ignored fields and checks the outer width before unpacking any
   nested fields, left to right. Too few or too many items raise
   `ValueError`. A noniterable usually raises `TypeError`. Other
   Python errors propagate. A failed binding can consume part of an
   iterator, including the first excess item.
-- For variable-width data, bind one object and iterate explicitly.
-  Rest patterns, conditional bindings and `match` cannot unpack a
-  Python iterable. A [typed tuple result](#check-list-and-tuple-results)
-  follows the usual Goo tuple rules. See [RFC 0211](../rfcs/0211-python-unpacking.md).
+- For variable-width data, use `for (inputs, ..features, labels) in loader`.
+  Each row must have at least two items. `features` is a `PyObject`
+  holding a fresh Python list of the intervening items. A row with
+  just inputs and labels gives an empty list. The tensors keep their
+  identity and gradients. For a tensor shape, `let (..batch, time, width) = tensor.shape;`
+  collects the leading dimensions.
+- Use a rest only on a finite iterable. Even `..` and `.._` exhaust
+  the source. The list can grow as large as the remaining input.
+  Python may ask the iterator for a length hint. Errors propagate.
+  A rest accepts at most 255 fields to its left.
+- Conditional bindings and `match` cannot unpack a Python iterable.
+  A [typed tuple result](#check-list-and-tuple-results) follows
+  the usual Goo tuple rules. See [RFC 0211](../rfcs/0211-python-unpacking.md)
+  and [RFC 0235](../rfcs/0235-python-rest-bindings.md).
 
 ## Declare a typed Python function
 

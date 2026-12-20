@@ -877,7 +877,7 @@ fn sign(n: i32) -> str {
 
 Use `let (name, mut count) = pair;` to unpack a tuple. Only `count` can be reassigned. The right side runs once before any of the new names enter scope. Write `(x,)` for a one-element tuple, `()` for unit and `_` to ignore a value. In a loop, `for (key, value) in counts.items() { println(key, value); }` introduces fresh bindings on each iteration.
 
-On a Python host, a fixed tuple binding can [unpack a Python iterable](python.md#unpack-python-iterables). For example, `for (inputs, labels) in loader` requires exactly two items in each batch and binds both as `PyObject`. A width error raises a Python exception.
+On a Python host, a tuple binding can [unpack a Python iterable](python.md#unpack-python-iterables). For example, `for (inputs, labels) in loader` requires exactly two items in each batch and binds both as `PyObject`. Use `for (inputs, ..features, labels) in loader` to collect any extra fields between them as a Python list held by a `PyObject`. A width error raises a Python exception.
 
 Struct patterns name fields in any order. In `let Row { key: label, data: (first, _), .. } = row;`, `key` becomes `label` and the tuple in `data` supplies `first`. Use `Row { key, .. }` to keep the original name. List every field or end with `..`. An annotation such as `let (a, b): (int, int) = (1, 2);` applies to the whole value. Bindings in an ordinary `let` or a `for` loop must always succeed. Add [`else`](#conditional-bindings) to a `let` binding when the pattern can fail. See the [destructuring guide](../rfcs/0015-destructuring.md) for a complete program.
 
@@ -1073,7 +1073,7 @@ This prints `Ada (3, 5, 2) 10 true` and `3 2`. The fields before and after `..co
 - Keep the comma for a one-field result. In `let (x, ..tail) = (1, "tea");`, `tail` is `("tea",)`. Read the string with `tail.0`. With no remaining fields the rest is unit. The pattern `(..all)` binds the whole tuple.
 - Use `..mut tail` when a local binding needs reassignment. Its type and width stay fixed. Function and lambda parameters are immutable. Put a type annotation after the complete tuple pattern.
 - In a conditional pattern the prefix and suffix can test values. For example, `(..0, ..tail)` matches a tuple whose first field is a negative integer. The first `..` starts an [integer range](#integer-range-patterns).
-- A [list rest](#list-patterns) yields a list and can depend on runtime length. A tuple rest has a fixed type, so a pattern such as `(first, .., last)` works in an ordinary `let` or loop when there are at least two fields.
+- A [list rest](#list-patterns) yields a list and can depend on runtime length. A rest on a Goo tuple has a fixed type, so a pattern such as `(first, .., last)` works in an ordinary `let` or loop when there are at least two fields.
 
 See the [stopover example](../examples/stopovers.goo) and [RFC 0121](../rfcs/0121-tuple-rest-patterns.md).
 

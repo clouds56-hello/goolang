@@ -173,29 +173,56 @@ static W py_item(W ref, PyObject *key) {
   return py_hold(item);
 }
 
-// Keep earlier fields rooted across iterator callbacks. Only one
-// additional request is needed to reject a source with too many items.
-static W py_unpack(W ref, W width) {
+// Root a new reference before releasing any collected objects. A
+// destructor may reenter Goo, including another call to this binding.
+static void unpack_item(W *slot, PyObject *item) {
+  *slot = gc_foreign((uintptr_t)item);
+  py_release();
+}
+
+static W py_unpack(W ref, W before, W rest, W after) {
   PyObject *iterator = checked(PyObject_GetIter(py_get(ref)));
+  W width = before + rest + after;
   W *items = gc_enter(width);
-  for (W i = 0; i < width; i++) {
+  for (W i = 0; i < before; i++) {
     PyObject *item = PyIter_Next(iterator);
     if (!item) {
       if (!PyErr_Occurred()) {
         PyErr_Format(PyExc_ValueError,
-          "not enough values to unpack (expected %u, got %u)", width, i);
+          "not enough values to unpack (expected %s%u, got %u)",
+          rest ? "at least " : "", before + after, i);
       }
       py_error();
     }
-    items[i] = py_hold(item);
+    unpack_item(&items[i], item);
   }
-  PyObject *extra = PyIter_Next(iterator);
-  if (extra) {
-    Py_DECREF(extra);
-    PyErr_Format(PyExc_ValueError, "too many values to unpack (expected %u)", width);
-    py_error();
+  if (rest) {
+    // Like UNPACK_EX, collect from the current iterator. This preserves
+    // Python's iteration and length-hint hooks, including their errors.
+    PyObject *middle = checked(PySequence_List(iterator));
+    Py_ssize_t count = PyList_GET_SIZE(middle);
+    if (count < after) {
+      PyErr_Format(PyExc_ValueError,
+        "not enough values to unpack (expected at least %u, got %u)",
+        before + after, before + (W)count);
+      py_error();
+    }
+    for (W i = 0; i < after; i++) {
+      PyObject *item = PyList_GET_ITEM(middle, count - after + i);
+      unpack_item(&items[before + 1 + i], Py_NewRef(item));
+    }
+    if (after && PyList_SetSlice(middle, count - after, count, NULL) < 0) py_error();
+    unpack_item(&items[before], transfer(middle));
+  } else {
+    // Probe only once for excess items in a fixed-width binding.
+    PyObject *extra = PyIter_Next(iterator);
+    if (extra) {
+      Py_DECREF(extra);
+      PyErr_Format(PyExc_ValueError, "too many values to unpack (expected %u)", width);
+      py_error();
+    }
+    if (PyErr_Occurred()) py_error();
   }
-  if (PyErr_Occurred()) py_error();
   drop(iterator);
   W tuple = pack(items, width);
   gc_leave();

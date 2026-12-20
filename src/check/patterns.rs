@@ -48,6 +48,7 @@ enum Step {
   // Width and binding site. A repeated input must be unpacked again
   // at a separate site even when both positions use the same register.
   Unpack(u32, usize),
+  UnpackRest(u8, u32, usize),
   Item(u32),
   FromEnd(u32),
   Rest(u32, u32),
@@ -256,6 +257,51 @@ impl Builder<'_, '_> {
     Ok(substitute(&template, &bound, path.name.span)?.as_ref() == Some(subject))
   }
 
+  fn python_tuple<'a>(
+    &self,
+    plan: &mut Checked<'a>,
+    path: &[Step],
+    span: Span,
+    prefix: &'a [Pattern],
+    rest: Option<&'a PatternRest>,
+    suffix: &'a [Pattern],
+  ) -> Result<()> {
+    // The rest occupies one slot regardless of how many items it collects.
+    let width = prefix.len() + usize::from(rest.is_some()) + suffix.len();
+    TypeSize::tuple_copies(&Ty::Tuple(vec![Ty::PyObject]), width, span)?;
+    let site = plan.unpacks.len();
+    let step = if let Some(rest) = rest {
+      let before = u8::try_from(prefix.len()).map_err(|_| {
+        rest
+          .span
+          .error("at most 255 fields may precede a Python tuple rest")
+      })?;
+      Step::UnpackRest(before, suffix.len() as u32, site)
+    } else {
+      Step::Unpack(width as u32, site)
+    };
+    let unpacked = extend(path, step);
+    plan.unpacks.push(unpacked.clone());
+    for (i, part) in prefix.iter().enumerate() {
+      self.collect_pattern(plan, &child(&unpacked, i), &Ty::PyObject, part)?;
+    }
+    if let Some((name, mutable)) = rest.and_then(|r| r.binding.as_ref())
+      && name.value != "_"
+    {
+      plan.locals.push(Local {
+        path: child(&unpacked, prefix.len()),
+        name,
+        mutable: *mutable,
+        ty: Ty::PyObject,
+      });
+    }
+    for (i, part) in suffix.iter().enumerate() {
+      let field = child(&unpacked, width - suffix.len() + i);
+      self.collect_pattern(plan, &field, &Ty::PyObject, part)?;
+    }
+    Ok(())
+  }
+
   fn collect_pattern<'a>(
     &self,
     plan: &mut Checked<'a>,
@@ -282,14 +328,17 @@ impl Builder<'_, '_> {
         return Ok(());
       }
       P::Tuple(parts) if *subject == Ty::PyObject && !parts.is_empty() && !plan.conditional => {
-        TypeSize::tuple_copies(&Ty::Tuple(vec![Ty::PyObject]), parts.len(), pattern.span)?;
-        let step = Step::Unpack(parts.len() as u32, plan.unpacks.len());
-        let unpacked = extend(path, step);
-        plan.unpacks.push(unpacked.clone());
-        for (i, part) in parts.iter().enumerate() {
-          self.collect_pattern(plan, &child(&unpacked, i), subject, part)?;
-        }
-        return Ok(());
+        return self.python_tuple(plan, path, pattern.span, parts, None, &[]);
+      }
+      P::TupleRest(parts) if *subject == Ty::PyObject && !plan.conditional => {
+        return self.python_tuple(
+          plan,
+          path,
+          pattern.span,
+          &parts.prefix,
+          parts.rest.as_ref(),
+          &parts.suffix,
+        );
       }
       P::Tuple(patterns) => {
         let fields = tuple_fields(subject, pattern.span)?;

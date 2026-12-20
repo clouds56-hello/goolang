@@ -8,13 +8,14 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, support variable-width Python batches in Goo bindings.
-Then measure the cost of recomputing activations during training.
+Next, measure the cost of recomputing activations during training.
+Then reduce the memory used by large vocabulary embeddings.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Unpack variable-width Python iterables | Keep leading and trailing fields, collect the middle as a Python list and preserve iterator exceptions |
-| 2 | Save fewer forward activations | Compare recomputation cost, gradients, RNG state and peak device memory across multiple layers |
+| 1 | Save fewer forward activations | Compare recomputation cost, gradients, RNG state and peak device memory across multiple layers |
+| 2 | Share rotary input and output weights | Check parameter identity, optimizer size and exact checkpoint restarts across hosts |
+| 3 | Support optional Python callback arguments | Call a Goo model with just the input IDs or with an explicit attention mask and check Python argument errors |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -551,6 +552,15 @@ four query heads and one key/value head, two prompts of width
 1,024 used 1,055 KiB of cache in place of 4,220 KiB. The
 [profile](../workloads/rotary_lm/README.md#measure-grouped-caches)
 shows why storage and throughput need separate measurements.
+
+### 59. Unpack variable-width Python batches
+
+Use `for (inputs, ..features, labels) in loader` on finite Python
+rows. The [unpacking guide](python.md#unpack-python-iterables)
+also shows how to collect leading dimensions from a tensor shape.
+The [loader test](../tests/fixtures/python_rest_tensors.py)
+checks that the original tensors carry gradients through each
+binding, including rows without extra features.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

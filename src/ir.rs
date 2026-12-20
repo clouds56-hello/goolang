@@ -93,6 +93,8 @@ pub enum PythonOp {
   Iter(Reg),
   /// Produce an ordinary packed tuple of Python handles with exact arity.
   Unpack(Reg, u32),
+  /// Prefix handles, one Python list, then suffix handles.
+  UnpackRest(Reg, u8, u32),
   /// Private per-loop marker. Only Next and IsEnd can observe it.
   IterEnd,
   Next(Reg, Reg),

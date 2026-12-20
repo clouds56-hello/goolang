@@ -44,8 +44,8 @@ fn opaque_items_remain_local_and_require_conversion() {
   let dir = tempdir().unwrap();
   for (body, diagnostic) in [
     (
-      "for (x, ..rest) in rows {}",
-      "expected a tuple, found PyObject",
+      "for (x, ..rest) in rows { let tail: [PyObject] = rest; }",
+      "found PyObject",
     ),
     ("for item in rows {} println(item);", "unknown name `item`"),
     (

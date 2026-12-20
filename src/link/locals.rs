@@ -39,6 +39,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           PythonOp::Attribute(r, _)
           | PythonOp::Iter(r)
           | PythonOp::Unpack(r, _)
+          | PythonOp::UnpackRest(r, ..)
           | PythonOp::Unary(_, r)
           | PythonOp::Callback { closure: r, .. }
           | PythonOp::Convert(_, r)

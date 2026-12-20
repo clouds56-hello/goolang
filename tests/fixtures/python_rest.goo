@@ -1,0 +1,92 @@
+use python::{PyObject, builtins as py};
+
+type Object = PyObject;
+
+pub fn split(row @ (first, ..middle, last): Object) -> (Object, Object, Object, Object) {
+  (row, first, middle, last)
+}
+
+pub fn batch(row: Object) -> (Object, Object, Object) {
+  let (..dims, time, width) = row;
+  (dims, time, width)
+}
+
+pub fn prefix(row: Object) -> (Object, Object, Object) {
+  let (a, b, ..tail) = row;
+  (a, b, tail)
+}
+
+pub fn all(row: Object) -> Object {
+  let (..items) = row;
+  items
+}
+
+pub fn discard(row: Object) {
+  let (..) = row;
+}
+
+pub fn edges(row: Object) -> (Object, Object) {
+  let (a, .._, b) = row;
+  (a, b)
+}
+
+pub fn assign(row: Object, next: Object) -> (Object, Object) {
+  let (_, ..mut rest) = row;
+  let old = rest;
+  rest = next;
+  (old, rest)
+}
+
+pub fn nested(make: Object) -> (Object, Object, Object, Object, Object) {
+  let ((a, ..b), ..c, (..d, e)) = make();
+  (a, b, c, d, e)
+}
+
+pub fn twice(row: Object) -> (Object, Object) {
+  let ((..left), (..right)) = (row, row);
+  (left, right)
+}
+
+pub fn apply(rows: Object, observe: Object) {
+  for row @ (a, ..extras, b) in rows {
+    observe(row, a, extras, b);
+  }
+}
+
+pub fn capture(rows: Object) -> [Object] {
+  [PyObject::callback(() => (first, middle, last))
+    for (first, ..middle, last) in rows if int(py::len(middle)) > 0]
+}
+
+pub fn callback() -> Object {
+  PyObject::callback(((start, ..tail): Object) => (start, tail))
+}
+
+fn map(row: Object, f: (Object) => Object) -> Object { f(row) }
+
+pub fn inferred(row: Object) -> Object {
+  map(row, ((_, ..rest, _)) => rest)
+}
+
+pub fn indexed(rows: [Object]) -> [(i32, Object)] {
+  [(i, body) for (i, (_, ..body)) in enumerate(rows)]
+}
+
+pub fn context(manager: Object, row: Object) -> int {
+  with manager {
+    let (_, ..rest, _) = row;
+    return int(py::len(rest));
+  }
+  -1n
+}
+
+#[python(defaults)]
+pub fn shared(
+  row @ (x, ..data, y): Object,
+  earlier: Object = data,
+  keep: Object = PyObject::callback(() => (x, data, y)),
+) -> (Object, Object, Object, Object) {
+  (row, data, earlier, keep)
+}
+
+pub fn via_goo(row: Object) -> (Object, Object, Object, Object) { shared(row) }

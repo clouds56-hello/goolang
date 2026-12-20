@@ -1,6 +1,6 @@
 # RFC 0235 · Tuple rest bindings for Python iterables
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [tuple rests](0121-tuple-rest-patterns.md), [Python unpacking](0211-python-unpacking.md)
 
@@ -105,5 +105,20 @@ Would a future lazy tail operation be useful for unbounded sources?
 
 ## Decision and evidence
 
-Proposed to accept Python batches of variable width without
-changing fixed tuple unpacking.
+Implemented for unconditional Python tuple bindings. Reusing the
+[pattern plan](../src/check/patterns.rs) lets defaults, captures
+and the body share a single unpack at each binding site. The
+[bytecode emitter](../src/python/emit.rs) uses `UNPACK_EX`.
+The [native bridge](../src/native/python.c) collects the iterator
+tail through CPython and roots each new handle before releasing
+other objects. A rest has a bounded prefix so the same program
+works on both hosts.
+
+The [binding tests](../tests/cli/python_unpack.rs) run this guide
+and a 255-field prefix with a 257-field suffix on CPython 3.12,
+3.13 and 3.14. The [client](../tests/fixtures/python_rest.py)
+compares iteration and length hooks with Python and checks cleanup
+after nested calls and suppressed failures. A [PyTorch loader](../tests/fixtures/python_rest_tensors.py)
+supplies two, three or four fields and checks tensor identity and
+gradients. The [static tests](../tests/conformance/tuple_rest.rs)
+still cover Goo tuples on bytecode, Wasm and native Linux.
