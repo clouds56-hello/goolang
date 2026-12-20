@@ -447,6 +447,16 @@ impl Builder {
           self.wrap();
         }
       }
+      PythonOp::RequireCallable(value) => {
+        self.global("$callable", true);
+        self.load(*value);
+        self.asm.op(Call, 1);
+        let valid = self.asm.label();
+        self.asm.jump(PopJumpIfTrue, valid);
+        self.raise("$TypeError", "expected a callable Python object");
+        self.asm.mark(valid);
+        self.load(*value);
+      }
       PythonOp::Checked { value, ty, message } => self.python_result(*value, ty, message),
       PythonOp::Repr(value) => {
         self.global("$repr", true);

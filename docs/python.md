@@ -642,6 +642,34 @@ The [standard-library example](../rfcs/0257-python-call-signatures.md#guide)
 works without PyTorch. For a reusable Goo function that takes
 positional arguments to Python, use a binding.
 
+## Save a checked Python callable
+
+Attach a Goo function type to a Python method or other callable
+when you want to keep it as a value.
+
+```rust
+use python::math;
+
+fn main() {
+  let root = math::isqrt$((int) => int);
+  println([4n, 9n, 25n].map(root));
+}
+```
+
+This prints `[2, 3, 5]`. The suffix checks callability immediately
+and keeps the selected object alive. The function takes positional
+arguments. Goo checks their types and validates the result each time
+Python returns. A wrong argument count in Python or an unexpected
+result can still raise at invocation. Use `PyObject::attempt` around
+the operation to handle a failure.
+
+For instance, `let forward = layer.forward$((Tensor) => Tensor);`
+captures the current bound method. Checking
+`layer$((Tensor) => Tensor)` instead captures the module call, including
+its hooks. Both forms preserve autograd. Use a
+[signature declaration](#describe-python-calls-with-pyi) to type
+repeated direct calls with keyword arguments.
+
 ## Declare a typed Python function
 
 Use a Goo signature when several callers depend on the same Python

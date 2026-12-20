@@ -501,6 +501,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
         key.reg
       ),
       PythonOp::Repr(r) => format!("from_py_text(PyObject_Repr(py_get(r[{r}])))"),
+      PythonOp::RequireCallable(value) => format!("py_callable(py_get(r[{value}]))"),
       PythonOp::Checked { value, ty, message } => self.checked_result(*value, ty, message),
       PythonOp::Convert(kind, reg) => {
         let f = match kind {

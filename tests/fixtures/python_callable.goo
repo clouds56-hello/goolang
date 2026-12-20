@@ -1,0 +1,58 @@
+use python::PyObject;
+use python::pathlib::Path;
+use python::collections::UserList;
+
+type Unary = (int) => int;
+type Paths = dict<str, [(int, Path)]>;
+
+macro checked<$T>($x) { $x$$$T }
+
+fn keep(value: PyObject) -> Unary { value$Unary }
+fn apply(f: Unary, n: int) -> int { f(n) }
+
+pub fn invoke(value: PyObject) -> int { value$((int) => int)(41) }
+pub fn callback(value: PyObject) -> PyObject {
+  PyObject::callback(keep(value))
+}
+
+pub fn can_call(value: PyObject) -> bool {
+  PyObject::attempt(() => value$Unary).is_ok()
+}
+
+pub fn unused(value: PyObject) { let _ = value$Unary; }
+
+pub fn recover(value: PyObject) -> int {
+  PyObject::attempt(() => keep(value)(41)).unwrap_or(-1n)
+}
+
+pub fn lookup(layer: PyObject) -> [int] {
+  let forward = layer.forward$((int) => int);
+  layer.change();
+  [1n, 2n, 3n].map(forward)
+}
+
+pub fn independent(a: PyObject, b: PyObject) -> (int, int, int) {
+  let first = @checked::<Unary>(a);
+  let second = keep(b);
+  (apply(first, 1), apply(second, 2), apply(first, 3))
+}
+
+pub fn binary(f: PyObject) -> int {
+  f$((int, int) => int)(20, 22)
+}
+
+pub fn snapshot(f: PyObject, n: int) -> Paths {
+  let batch = f$((int) => Paths);
+  batch(n)
+}
+
+pub fn identity(f: PyObject, path: Path) -> Path {
+  let check = f$((Path) => Path);
+  check(path)
+}
+
+pub fn instance(f: UserList) -> int { f$Unary(41) }
+
+pub fn discard(f: PyObject) {
+  f$(() => ())();
+}

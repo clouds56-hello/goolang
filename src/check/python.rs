@@ -472,6 +472,9 @@ impl Builder<'_, '_> {
     if !value.ty.is_python() || value.ty == *target || *target == Ty::PyObject {
       return self.coerce(value, Some(target), span);
     }
+    if let Ty::Function(params, result) = target {
+      return self.python_callable(value.reg, params, result, span);
+    }
     if !checked_value(target) {
       return Err(span.error(format!("unsupported Python type check for `{target}`")));
     }
@@ -480,6 +483,58 @@ impl Builder<'_, '_> {
       target,
       format!("expected {target} at Python type ascription"),
     ))
+  }
+
+  // Capture the already selected Python callable. A Goo closure stores
+  // its first captured value at slot one in the hidden environment.
+  fn python_callable(
+    &mut self,
+    value: Reg,
+    params: &[Ty],
+    result: &Ty,
+    span: Span,
+  ) -> Result<Value> {
+    let mut args = Vec::with_capacity(params.len());
+    for (index, ty) in params.iter().enumerate() {
+      argument(ty, span)?;
+      args.push(PythonArg {
+        reg: index as Reg + 1,
+        ty: ty.clone(),
+      });
+    }
+    if *result != Ty::Unit && !checked_value(result) {
+      return Err(span.error(format!("unsupported Python callable result `{result}`")));
+    }
+
+    let callable = self.python_value(PythonOp::RequireCallable(value));
+    let mut body = Builder::new(self.env, self.generated, &[], None);
+    body.next += params.len() as Reg;
+    let function = body.op(Op::Field(0, 1));
+    let returned = body.python_value(PythonOp::Call {
+      function,
+      args,
+      keywords: Vec::new(),
+    });
+    let checked = body.python_return(returned, result, "Python callable");
+    body.emit(Inst::Return(checked.reg));
+    let adapter = Function {
+      name: "$python_callable".into(),
+      span,
+      public: false,
+      kernel: false,
+      kernel_options: Default::default(),
+      parameter_labels: Vec::new(),
+      python_defaults: Default::default(),
+      python_raises: false,
+      params: params.to_vec(),
+      result: result.clone(),
+      locals: body.next,
+      body: body.code,
+    };
+    let ty = Ty::function(params.to_vec(), result.clone());
+    let index = self.generated.prelude_adapter(ty.clone(), adapter);
+    let closure = Op::Closure(self.env.functions.len() + index, vec![callable.reg]);
+    Ok(self.value(ty, closure))
   }
 
   pub(super) fn check_python_result(&mut self, value: Reg, ty: &Ty, message: String) -> Value {

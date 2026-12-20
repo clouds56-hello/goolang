@@ -32,6 +32,8 @@ mod protocols;
 mod public_overloads;
 #[path = "cli/pyi.rs"]
 mod pyi;
+#[path = "cli/python_callable.rs"]
+mod python_callable;
 #[path = "cli/python_classes.rs"]
 mod python_classes;
 #[path = "cli/python_comparisons.rs"]

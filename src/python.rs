@@ -117,7 +117,7 @@ fn emit_module(
   module.link_files(program)?;
   let callbacks = program.python_callbacks();
   if let Some(imports) = &program.python_imports {
-    for name in ["repr", "isinstance", "issubclass"] {
+    for name in ["repr", "isinstance", "issubclass", "callable"] {
       module.load_name(name);
       module.store_name(&format!("${name}"));
     }

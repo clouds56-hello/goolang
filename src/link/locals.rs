@@ -55,6 +55,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           | PythonOp::UnpackRest(r, ..)
           | PythonOp::Unary(_, r)
           | PythonOp::Convert(_, r)
+          | PythonOp::RequireCallable(r)
           | PythonOp::Checked { value: r, .. }
           | PythonOp::Repr(r) => visit(r),
           PythonOp::Callback {

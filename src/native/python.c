@@ -165,6 +165,14 @@ static PyObject *py_get(W ref) {
   return value;
 }
 
+static W py_callable(PyObject *value) {
+  if (!PyCallable_Check(value)) {
+    PyErr_SetString(PyExc_TypeError, "expected a callable Python object");
+    py_error();
+  }
+  return py_hold(Py_NewRef(value));
+}
+
 // Check the class before invoking its instance protocol. A tuple of
 // types is a valid isinstance argument but is not a class declaration.
 static W py_instance(PyObject *value, const char *path, const char *message) {

@@ -136,7 +136,9 @@ pub enum PythonOp {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     defaults: Vec<PythonArg>,
   },
-  /// Require an exact built-in result before importing a typed value.
+  /// Retain a Python callable for a Goo closure without invoking it.
+  RequireCallable(Reg),
+  /// Validate a built-in result or imported Python class instance.
   Checked {
     value: Reg,
     ty: Ty,

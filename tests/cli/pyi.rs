@@ -78,6 +78,12 @@ fn torch_call_protocol_preserves_hooks() {
         assert(typed(direct) && typed(called));
         (direct, called)
       }
+
+      pub fn saved(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
+        let forward = layer.forward$((Tensor) => Tensor);
+        let invoke = layer$((Tensor) => Tensor);
+        (forward(x), invoke(x))
+      }
       "#,
       r#"
 from pathlib import Path
@@ -102,13 +108,17 @@ def hook(module, args, output):
 
 handle = layer.register_forward_hook(hook)
 try:
-  direct, called = linear.compare(layer, x)
-  assert events == [layer]
-  assert torch.equal(direct, torch.tensor([[6.0, 6.0]]))
-  assert torch.equal(called, 2 * direct)
-  (direct + called).sum().backward()
-  assert torch.equal(x.grad, torch.full_like(x, 6.0))
-  assert torch.equal(layer.weight.grad, 3 * x.expand(2, 3))
+  for pair in (linear.compare, linear.saved):
+    events.clear()
+    x.grad = None
+    layer.zero_grad()
+    direct, called = pair(layer, x)
+    assert events == [layer]
+    assert torch.equal(direct, torch.tensor([[6.0, 6.0]]))
+    assert torch.equal(called, 2 * direct)
+    (direct + called).sum().backward()
+    assert torch.equal(x.grad, torch.full_like(x, 6.0))
+    assert torch.equal(layer.weight.grad, 3 * x.expand(2, 3))
 finally:
   handle.remove()
       "#,

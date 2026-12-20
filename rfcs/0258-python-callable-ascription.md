@@ -1,6 +1,6 @@
 # RFC 0258 · Check a saved Python callable with a Goo function type
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [type ascription](0255-postfix-type-ascription.md), [class types](0256-python-class-types.md), [Python call signatures](0257-python-call-signatures.md)
 
@@ -90,5 +90,14 @@ None for positional signatures.
 
 ## Decision and evidence
 
-Proposed after the request for local type annotations on dynamic
-Python expressions.
+Implemented following the local discussion and Codex self-review.
+The [compiler](../src/check/python.rs) captures the callable once and
+shares generated function bodies by signature. The
+[host suite](../tests/cli/python_callable.rs) and
+[Python client](../tests/fixtures/python_callable.py) verify immediate
+failure on non-callables, a single method lookup, argument checking,
+captured state, callback lifetimes, snapshots, recovery and aliases on
+CPython 3.12 through 3.14. The [PyTorch test](../tests/cli/pyi.rs)
+compares direct and saved calls through both Python hosts, including
+module hooks and gradients. The [Python guide](../docs/python.md#save-a-checked-python-callable)
+also runs on both hosts.
