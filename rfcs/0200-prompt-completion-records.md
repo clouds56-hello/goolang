@@ -1,6 +1,6 @@
 # RFC 0200 · Tokenize prompt and completion records for training
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Byte-pair encoding](0188-byte-pair-encoding.md), [saved vocabularies](0192-checkpoint-vocabulary.md), [causal batches](0197-causal-batches.md), [string dictionaries](0199-python-dictionaries.md)
 
@@ -112,5 +112,16 @@ the left and sampling policies need separate designs.
 
 ## Decision and evidence
 
-Proposed to reuse existing text datasets with the same tokenizer
-and causal mask used during training and inference.
+Implemented [batched byte-pair encoding](../packages/bpe/src/lib.goo)
+and the [text collator](../workloads/byte_lm/src/loader.goo). The
+[tokenizer tests](../tests/bpe.py) compare independent pieces including
+arbitrary bytes and empty fields. [Data loader checks](../tests/collation.py)
+exercise Unicode, masking, field and limit failures, recovery and
+callback lifetime on bytecode and native Python. A detached checkpoint
+kept its original tokenizer in [the reload test](../tests/saved_vocabulary.py).
+
+The [training example](../workloads/learn_records/src/main.goo) matched
+all four answers byte for byte after 128 AdamW updates on both CPU
+hosts. Completion loss fell from 5.710779 to 0.015113. This demonstrates
+memorization on a fixed batch. Installed clients also exercised both
+the tokenizer and collator.

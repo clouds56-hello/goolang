@@ -34,7 +34,7 @@ fn main() {
 }
 ```
 
-All six functions return `Result<T, str>`. From Python, the same
+All seven functions return `Result<T, str>`. From Python, the same
 names return the successful value or raise `ValueError` for a Goo
 error. Use `bytes` for both the original data and the vocabulary,
 and a list of integers for token IDs.
@@ -44,6 +44,7 @@ and a list of integers for token IDs.
 | `train(data, limit=512)` | Vocabulary bytes with up to `limit` entries, including the 256 original bytes |
 | `vocab_size(vocab)` | Actual number of entries after checking the file |
 | `encode(data, vocab)` | IDs after applying all merge rules in order |
+| `encode_batch(parts, vocab)` | One independent list of IDs for each byte string |
 | `decode(ids, vocab)` | Original bytes represented by the IDs |
 | `encode_chunk(data, vocab, state=b"", final=False)` | IDs and the next encoding state |
 | `encode_packed_chunk(data, vocab, state=b"", final=False)` | Packed `u16le` bytes and the same next state |
@@ -68,6 +69,26 @@ defines ID 256. Every rule must be unique and refer only to earlier
 IDs. See [RFC 0188](../../rfcs/0188-byte-pair-encoding.md) for the
 format and [the packer](../datasets/README.md#write-packed-tokens)
 for writing model inputs.
+
+## Encode independent pieces
+
+Use `bpe::lib::encode_batch` or the same function in `goo_bpe` for a
+list of unrelated byte strings. The vocabulary is checked once and
+every piece starts with its own token boundary. In this example the
+token for `ab` cannot span the first two pieces.
+
+```python
+import goo_bpe
+
+vocab = goo_bpe.train(b"ababab", 258)
+parts = [b"a", b"b", b"", b"ab"]
+assert goo_bpe.encode_batch(parts, vocab) == [[97], [98], [], [256]]
+```
+
+The combined size must fit in 2 MiB and the list can have at most
+8,192 pieces, including empty ones. Use [streaming](#stream-large-files)
+for adjacent chunks of the same document. See the [training example](../../workloads/byte_lm/README.md#train-on-prompt-and-completion-records)
+for a batch of prompts and answers.
 
 ## Fit, train and generate
 

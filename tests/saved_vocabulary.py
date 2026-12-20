@@ -140,6 +140,13 @@ for api in apis:
   config = api.model_config(model)
   raw = api.load_weights(str(weights), config, variant=base["GOO_MODEL"])
   assert api.bpe_vocabulary(raw) == b""
+  rejected(lambda: api.make_text_collator(raw))
+  examples = [{"prompt": "ab", "completion": "ab海"}, {"prompt": "a", "completion": "b"}]
+  batch = api.make_text_collator(model)(examples)
+  exact(batch, api.make_text_collator(raw, vocab=vocab)(examples))
+  assert batch[0].tolist() == [[256, 256], [97, 0]]
+  assert batch[1].tolist() == [[256, 259], [98, -100]]
+  rejected(lambda: api.make_text_collator(model, vocab=vocab.replace(b"a", b"c")))
   rejected(lambda: api.generate_bytes(raw, b"hello"))
   expected = api.generate(model, torch.tensor([prefix]), **settings)[0].tolist()
   result = api.generate_bytes(model, prompt.encode(), **settings)

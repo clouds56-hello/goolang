@@ -416,6 +416,78 @@ short batch. See [RFC 0197](../../rfcs/0197-causal-batches.md).
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_collation -- --ignored --nocapture
 ```
 
+## Train on prompt and completion records
+
+A dataset can supply a list of Python dictionaries. Select two
+nonempty string fields and use a [text collator](src/loader.goo)
+with `num_workers=0`. This example needs a [local installation](#run-from-a-python-environment).
+
+```python
+from torch.utils.data import DataLoader
+import byte_lm as lm
+
+model = lm.create_model()
+rows = [
+  {"prompt": "1+1=", "completion": "2"},
+  {"prompt": "Q", "completion": "Hi"},
+]
+loader = DataLoader(rows, batch_size=2, collate_fn=lm.make_text_collator(model))
+inputs, targets = next(iter(loader))
+print(inputs.tolist())
+print(targets.tolist())
+```
+
+```text
+[[49, 43, 49, 61], [81, 72, 0, 0]]
+[[-100, -100, -100, 50], [72, 105, -100, -100]]
+```
+
+The last input in the first row is `=`. It predicts `2`, the only
+scored label in that row. The second row scores both `H` and `i`.
+Use `prompt_field="question", completion_field="answer"` to select
+different keys. All keys and values must be strings, including any
+metadata. Keep extra metadata outside the batch if it has other types.
+
+- Each field keeps its whitespace, spelling and UTF-8 bytes. Include
+  any spaces, stop markers or newlines in the example. No special
+  tokens are added. The two fields count toward one context limit.
+  A row with more than `context + 1` combined IDs raises `ValueError`.
+- With a [saved vocabulary](#save-the-tokenizer-with-the-checkpoint),
+  the collator [encodes the fields independently](../../packages/bpe/README.md#encode-independent-pieces).
+  A merge cannot change the final prompt token. To supply the original
+  vocabulary for a new model, pass `vocab=vocab_bytes`. With no rules
+  the model must use 256 UTF-8 byte values. Use `make_supervised_collator`
+  for an external tokenizer.
+- At most 2 MiB of selected UTF-8 text can enter one batch. The
+  [same limits on rows and padded positions](../../packages/datasets/README.md#prepare-independent-causal-examples)
+  apply. The callback retains its settings and tokenizer independently
+  of the model. Both returned tensors start on the CPU.
+
+Run a [complete training example](../learn_records/src/main.goo)
+with Goo and PyTorch. It passes the four records through a data
+loader, makes 128 AdamW updates on that one batch, then checks each
+generated answer including its newline.
+
+```sh
+goo run workloads/learn_records -t python
+goo run workloads/learn_records -t native
+```
+
+Both hosts gave this output with PyTorch 2.15.0 on one CPU thread.
+
+```text
+completion loss 5.710779 -> 0.015113
+sky: blue
+grass: green
+fire: red
+snow: white
+```
+
+This checks memorization of the training examples. Use a separate
+validation set to assess predictions on unseen records. The
+[tests](../../tests/collation.py) cover Unicode, masking, field
+errors and [RFC 0200](../../rfcs/0200-prompt-completion-records.md).
+
 ## Accumulate gradients in smaller passes
 
 Keep the number of examples per optimizer update and set

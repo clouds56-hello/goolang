@@ -60,3 +60,20 @@ fn hold_across_stages_and_flush_once() {
   assert(encode_chunk(b"", vocab, vocab + b"\x04").is_err());
   assert(encode_chunk(b"abc", MAGIC) == Result::Ok(([97n, 98n, 99n], b"")));
 }
+
+#[test]
+fn preserve_token_boundaries_between_examples() {
+  use lib::encode_batch;
+  let vocab = MAGIC + record(97, 98) + record(256, 256);
+  assert(encode_batch([], vocab) == Result::Ok([]));
+  assert(encode_batch([b""], vocab) == Result::Ok([[]]));
+  assert(encode_batch([b"a", b"b", b"ab", b"ab", b"abab"], vocab) ==
+    Result::Ok([[97n], [98n], [256n], [256n], [257n]]));
+  let parts = [b"", b"\0a", b"", b"b\0", bytes(range(256)), b"\xe6\xb5\xb7", b""];
+  let expected = parts.try_map(part => encode(part, vocab));
+  assert(encode_batch(parts, vocab) == expected);
+  assert(encode_batch([], b"").is_err());
+  assert(encode_batch([b""] * 8192, MAGIC) == Result::Ok([[]] * 8192));
+  assert(encode_batch([b""] * 8193, MAGIC).is_err());
+  assert(encode_batch([b"a" * 1024] * 2049, MAGIC).is_err());
+}

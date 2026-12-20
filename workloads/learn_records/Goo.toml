@@ -1,0 +1,9 @@
+[package]
+name = "learn_records"
+version = "0.1.0"
+
+[dependencies]
+byte_lm = { path = "../byte_lm" }
+
+[python]
+requires = ["torch"]

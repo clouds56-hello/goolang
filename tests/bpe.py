@@ -65,6 +65,8 @@ def compare(data, limit, held_out):
   assert vocab == serialize(rules)
   assert bpe.vocab_size(vocab) == 256 + len(rules)
   assert bpe.encode(data, vocab) == encoded
+  parts = [b"", data, held_out, b"", data, b"\0", b""]
+  assert bpe.encode_batch(parts=parts, vocab=vocab) == [apply(item, rules) for item in parts]
   assert bpe.decode(encoded, vocab) == data
   unseen = bpe.encode(data=held_out, vocab=vocab)
   assert unseen == apply(held_out, rules)
@@ -161,6 +163,11 @@ def streaming():
 
 
 def invalid():
+  reject(lambda: bpe.encode_batch([], b"bad"))
+  reject(lambda: bpe.encode_batch([b""] * 8193, serialize([])))
+  reject(lambda: bpe.encode_batch([b"a" * 1024] * 2049, serialize([])), fragment="2 MiB")
+  reject(lambda: bpe.encode_batch([b"a", "b"], serialize([])), TypeError)
+  assert bpe.encode_batch([b""] * 8192, serialize([])) == [[]] * 8192
   base = serialize([])
   for vocab in [
     b"", b"GBPE", b"GBPE\x00", b"OTHER", base + b"x", base + b"xx", base + b"xxx",
@@ -184,6 +191,8 @@ def invalid():
 def limits():
   maximum = serialize([(i, j) for i in range(255) for j in range(256)])
   assert bpe.vocab_size(maximum) == 65536
+  assert bpe.encode_batch([b"\xfe", b"\xff", b"\xfe\xff"], maximum) == [[254], [255], [65535]]
+  assert bpe.encode_batch([b"a" * 1024] * 2048, serialize([(97, 97)])) == [[256] * 512] * 2048
   assert bpe.encode(b"\xfe\xff", maximum) == [65535]
   assert bpe.decode([65535], maximum) == b"\xfe\xff"
   ids, state = bpe.encode_chunk(b"\xfe", maximum)

@@ -1,0 +1,40 @@
+// A small memorization check. Each example ends with a newline
+// so greedy generation has a token on which to stop.
+use byte_lm::model::{create_model, loss_for, train_adamw};
+use byte_lm::loader::make_text_collator;
+use byte_lm::completion::generate_bytes;
+use python::{PyObject, torch};
+use python::builtins as py;
+use python::torch::utils::data::DataLoader;
+use python::torch::optim::AdamW;
+
+fn next_batch(loader: PyObject) -> (PyObject, PyObject) = py::next;
+
+fn main() {
+  torch::set_num_threads(1);
+  torch::manual_seed(42);
+  let rows = [
+    {"prompt": "sky: ", "completion": "blue\n"},
+    {"prompt": "grass: ", "completion": "green\n"},
+    {"prompt": "fire: ", "completion": "red\n"},
+    {"prompt": "snow: ", "completion": "white\n"},
+  ];
+  let model = create_model();
+  let Result::Ok(collate) = make_text_collator(model) else { assert(false); return; };
+  let loader = DataLoader(rows, batch_size: rows.len(), num_workers: 0, collate_fn: collate);
+  let (inputs, targets) = next_batch(py::iter(loader));
+  let optimizer = AdamW(model.parameters(), lr: 0.003);
+  let measure = () => float(loss_for(model, inputs, targets).item());
+  let initial = measure();
+  for step in range(128) { train_adamw(model, optimizer, inputs, targets); }
+  let final = measure();
+  println(f"completion loss {initial:.6f} -> {final:.6f}");
+
+  for row in rows {
+    let prompt = row["prompt"];
+    let result = generate_bytes(model, prompt.encode(), max_new_tokens: 8n, stop_id: 10n);
+    let Result::Ok((output, _)) = result else { assert(false); return; };
+    println(str(py::bytes(output).decode("utf-8", "replace")).removesuffix("\n"));
+    assert(output == (prompt + row["completion"]).encode());
+  }
+}

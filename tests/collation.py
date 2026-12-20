@@ -24,8 +24,8 @@ if len(sys.argv) > 2:
   apis.append(load("byte_lm", modules / "ext/byte_lm.so"))
 
 
-def guide(api):
-  rfc = (root.parent / "rfcs/0197-causal-batches.md").read_text()
+def guide(api, filename):
+  rfc = (root.parent / "rfcs" / filename).read_text()
   script = rfc.split("```python\n")[1].split("```")[0]
   expected = rfc.split("```text\n")[1].split("```")[0]
   previous = sys.modules.get("byte_lm")
@@ -158,8 +158,76 @@ def errors_and_lifetime(api):
   assert [target.item() for _, target in loader] == [1, 0, 5]
 
 
+def text_records(api):
+  model = api.create_model()
+  raw = api.make_text_collator(model, prompt_field="question", completion_field="answer", pad_id=42)
+  ref = weakref.ref(model)
+  del model
+  gc.collect()
+  assert ref() is None
+  samples = [
+    {"question": "海\x00", "answer": " e\u0301\n", "id": "1"},
+    {"question": "日", "answer": "🦀"},
+    {"question": "\t", "answer": " "},
+  ]
+  loader = DataLoader(samples, batch_size=2, num_workers=0, collate_fn=raw)
+  batches = list(loader)
+  assert len(batches) == 2 and batches[1][0].shape == (1, 1)
+  for index, row in enumerate(samples):
+    p = list(row["question"].encode())
+    c = list(row["answer"].encode())
+    x, y = (batch[index % 2].tolist() for batch in batches[index // 2])
+    padding = len(x) + 1 - len(p + c)
+    assert x == (p + c)[:-1] + [42] * padding
+    assert y == [-100] * (len(p) - 1) + c + [-100] * padding
+  for bad in [{}, {"question": "a"}, {"question": "", "answer": "b"}, {"question": "a", "answer": ""}]:
+    assert "row 2" in raises(ValueError, raw, [samples[0], bad])
+  raises(TypeError, raw, [{"question": "a", "answer": "b", "id": 1}])
+  raises(TypeError, raw, [{"question": "a", "answer": b"b"}])
+  raises(UnicodeEncodeError, raw, [{"question": "\udfff", "answer": "b"}])
+  assert "row 1" in raises(ValueError, raw, [{"question": "q" * 16, "answer": "ab"}])
+  huge = [{"question": "a" * 1024, "answer": "b"}] * 2048
+  assert "2 MiB" in raises(ValueError, raw, huge)
+  raises(ValueError, raw, [])
+  raises(ValueError, raw, [samples[0]] * 4097)
+  exact(raw(samples[:2]), batches[0])
+
+  magic = b"GBPE\x01"
+  vocab = magic + b"a\0b\0\0\x01\0\x01"  # ab, abab
+  model = api.create_token_model("cpu", 258)
+  for bad in (b"", magic, b"bad", vocab[:-1]):
+    raises(ValueError, api.make_text_collator, model, 0, "a", "b", bad)
+  for prompt, completion in [("", "b"), ("a", ""), ("same", "same")]:
+    raises(ValueError, api.make_text_collator, model, 0, prompt, completion, vocab)
+  raises(ValueError, api.make_text_collator, model, 2**32, "a", "b", vocab)
+  attached = api.make_text_collator(model, vocab=vocab)
+  rows = [{"prompt": "ab", "completion": "abab"}, {"prompt": "a", "completion": "bab"},
+    {"prompt": "abababcdef", "completion": "ab"}]
+  # Encoding "ab" and "abab" together would begin with 257, not 256.
+  expected = api.make_supervised_collator(model)([
+    ([256, 257], 1), ([97, 98, 256], 1), ([257, 256, 99, 100, 101, 102, 256], 6),
+  ])
+  exact(attached(rows), expected)
+  model.goo_bpe_vocab = vocab
+  from_model = api.make_text_collator(model)
+  exact(from_model(rows), expected)
+  exact(api.make_text_collator(model, vocab=vocab)(rows), expected)
+  raises(ValueError, api.make_text_collator, model, 0, "a", "b", vocab.replace(b"a", b"c"))
+  model.goo_bpe_vocab = b"bad"
+  raises(ValueError, api.make_text_collator, model)
+  exact(from_model(rows), expected)
+  ref = weakref.ref(model)
+  del model
+  gc.collect()
+  assert ref() is None
+  exact(from_model(rows), expected)
+
+
 for api in apis:
-  guide(api)
+  guide(api, "0197-causal-batches.md")
+  guide(api, "0200-prompt-completion-records.md")
+  text_records(api)
+  print(api.__file__, "raw and BPE text boundaries, masks and recovery passed", flush=True)
   errors_and_lifetime(api)
   for kernel in [False, True] if len(apis) > 1 else [False]:
     for supervised in [False, True]:

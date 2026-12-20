@@ -32,6 +32,23 @@ pub fn encode(data: bytes, vocab: bytes) -> Result<[int], str> {
   Result::Ok([int(ord(s) - OFFSET) for s in text])
 }
 
+// Every token occupies a scalar at or above OFFSET. A separator
+// outside that alphabet survives every rule, even for arbitrary bytes.
+#[python(raises)]
+pub fn encode_batch(parts: [bytes], vocab: bytes) -> Result<[[int]], str> {
+  let pairs = read(vocab)?;
+  if parts.len() == 0 { return Result::Ok([]); }
+  if parts.len() > 8192 { return Result::Err("more than 8192 input parts"); }
+  let mut size = 0;
+  for part in parts {
+    if part.len() > LIMIT - size { return Result::Err("batch exceeds 2 MiB"); }
+    size += part.len();
+  }
+  let input = "\0".join(parts.try_map(symbols)?);
+  let (text, _) = replay(input, pairs, vocab, b"", true)?;
+  Result::Ok([[int(ord(s) - OFFSET) for s in row] for row in text.split("\0")])
+}
+
 #[python(raises)]
 #[python(defaults)]
 pub fn encode_chunk(

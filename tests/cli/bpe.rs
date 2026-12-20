@@ -194,3 +194,24 @@ fn large_file_and_restart() {
     .unwrap();
   assert!(result.success());
 }
+
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn learn_prompt_completions() {
+  let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+  for target in ["python", "native"] {
+    if target == "native" && std::env::var_os("GOO_TEST_NATIVE").is_none() {
+      continue;
+    }
+    let output = success(project, &["run", "workloads/learn_records", "-t", target]);
+    let (loss, samples) = output.trim().split_once('\n').unwrap();
+    let (initial, last) = loss
+      .strip_prefix("completion loss ")
+      .unwrap()
+      .split_once(" -> ")
+      .unwrap();
+    assert!(initial.parse::<f64>().unwrap() > 1.0, "{output}");
+    assert!(last.parse::<f64>().unwrap() < 0.1, "{output}");
+    assert_eq!(samples, "sky: blue\ngrass: green\nfire: red\nsnow: white");
+  }
+}

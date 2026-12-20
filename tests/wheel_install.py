@@ -315,6 +315,12 @@ def pack(data):
   return first + rest
 model = byte_lm.create_transformer(options={"context": 4, "vocab_size": size, "tie_embeddings": True})
 assert model["tokens"].weight is model["head"].weight
+parts = goo_bpe.encode_batch([b"a", b"b"], vocab)
+assert parts == [[97], [98]]
+collate = byte_lm.make_text_collator(model, vocab=vocab)
+loader = torch.utils.data.DataLoader([{"prompt": "a", "completion": "b"}], collate_fn=collate)
+x, y = next(iter(loader))
+assert x.tolist() == [parts[0]] and y.tolist() == [parts[1]]
 rows = byte_lm.token_windows(pack(training), format="u16le", vocab_size=size, context=4)
 assert rows.max() == size - 1
 optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
