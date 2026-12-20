@@ -279,3 +279,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0258](0258-python-callable-ascription.md) | Check a saved Python callable with a Goo function type | Implemented |
 | [0259](0259-python-type-sources.md) | Infer Python calls from stubs and annotated modules | Implemented |
 | [0260](0260-python-inherited-methods.md) | Infer inherited Python methods and bind `Self` to the receiver | Implemented |
+| [0261](0261-python-attribute-reads.md) | Infer Python attribute and property reads | Proposed |
