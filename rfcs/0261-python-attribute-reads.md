@@ -1,6 +1,6 @@
 # RFC 0261 · Infer Python attribute and property reads
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python type sources](0259-python-type-sources.md), [Inherited methods](0260-python-inherited-methods.md), [Python writes](0204-python-object-assignment.md)
 
@@ -105,4 +105,10 @@ separate extensions.
 
 ## Decision and evidence
 
-Proposed after the Python interop roadmap discussion.
+Implemented after local discussion and Codex self-review.
+Keep mutable containers live to preserve writes through attributes.
+[Tests](../tests/cli/python_attributes.rs) cover the guide, setters,
+getter order and exception identity, shadowing, aliases, callable
+fields and stale annotations on both hosts. The [PyTorch integration
+test](../tests/cli/python_types.rs) checks the identity of
+`Linear.weight`, inherited `training`, live hooks and gradients.

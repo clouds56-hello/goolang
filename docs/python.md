@@ -643,6 +643,27 @@ Its signature comes from `__call__` or a local `#[protocol(call)]`
 declaration. A `forward` method only describes `layer.forward(x)`.
 Use `layer(x)$Tensor` when only this call needs the check.
 
+### Read attributes and properties
+
+In the example above, Goo infers `Tensor` for `layer.weight` and
+`bool` for `layer.training`. The weight keeps its Python identity,
+including its gradient history. You can read `layer.eval().weight`
+or test `if layer.training { ... }` directly.
+
+The [attribute reader](../rfcs/0261-python-attribute-reads.md)
+uses class field annotations, direct `self.field: Type` declarations
+in `__init__` and return annotations on `@property` getters.
+An inherited `Self` keeps the receiver type. Python still runs
+the getter on every read and handles writes, including setters.
+If a field contains a callable class instance, its `__call__`
+can supply the signature for `model.layer(x)`.
+
+Goo checks scalars, class references and fixed tuples of those
+values on read. Mutable Python containers stay dynamic so
+`model.history[0] = x;` updates the original list. A `ClassVar`,
+a custom descriptor without a usable annotation or a read from
+a `PyObject` also remains dynamic.
+
 ### Choose a source of types
 
 | Situation | Write |

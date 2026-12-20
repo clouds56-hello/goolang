@@ -145,6 +145,23 @@ impl Interfaces {
     }
   }
 
+  pub fn attribute(&self, scopes: &Scopes, ty: &Ty, member: &Ident) -> Option<Ty> {
+    let Ty::PythonClass(path) = ty else {
+      return None;
+    };
+    if self
+      .files
+      .get(&member.span.file)
+      .and_then(|f| f.classes.get(path.as_str()))
+      .is_some_and(|class| class.methods.contains_key(&member.value))
+    {
+      return None;
+    }
+    self
+      .sources(scopes, member.span)?
+      .attribute(path, &member.value)
+  }
+
   pub fn method(&self, scopes: &Scopes, ty: &Ty, member: &Ident) -> Option<Arc<Callable>> {
     self.member(scopes, ty, member.span, Some(&member.value))
   }

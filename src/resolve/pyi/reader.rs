@@ -1,5 +1,5 @@
 //! Read Python syntax without interpreting expressions or importing modules.
-//! Keep only module bindings and the argument and return annotations.
+//! Keep declaration metadata, including the annotations on instance fields.
 
 use super::*;
 use rustpython_parser::{
@@ -18,6 +18,8 @@ pub(super) struct Function {
 #[derive(Debug)]
 pub(super) enum Member {
   Method(Function),
+  Attribute(Box<Expr>),
+  Property(Box<Expr>),
   Unknown,
 }
 
@@ -25,7 +27,7 @@ pub(super) enum Member {
 pub(super) enum Definition {
   Class {
     bases: Vec<Expr>,
-    members: BTreeMap<String, Member>,
+    members: Members,
     custom: bool,
   },
   Function(Function),
@@ -100,38 +102,111 @@ fn function(def: ast::StmtFunctionDef, yields: &[TextSize], stub: bool) -> Optio
   })
 }
 
-fn class(def: ast::StmtClassDef, yields: &[TextSize], stub: bool) -> Definition {
+type Members = BTreeMap<String, Member>;
+
+fn define_member(members: &mut Members, name: String, member: Member) {
+  members
+    .entry(name)
+    .and_modify(|v| *v = Member::Unknown)
+    .or_insert(member);
+}
+
+fn receiver(args: &ast::Arguments) -> Option<&str> {
+  let param = args.posonlyargs.first().or_else(|| args.args.first())?;
+  Some(param.def.arg.as_str())
+}
+
+// Limit discovery to explicit, unconditional annotations on the
+// constructor's receiver. A nested scope may bind that name differently.
+fn instance_fields(members: &mut Members, def: &ast::StmtFunctionDef) {
+  let Some(this) = receiver(&def.args) else {
+    return;
+  };
+  for stmt in &def.body {
+    if let Stmt::AnnAssign(a) = stmt
+      && let Expr::Attribute(target) = a.target.as_ref()
+      && matches!(target.value.as_ref(), Expr::Name(n) if n.id.as_str() == this)
+    {
+      define_member(
+        members,
+        target.attr.to_string(),
+        Member::Attribute(a.annotation.clone()),
+      );
+    }
+  }
+}
+
+fn method(
+  module: &Module,
+  members: &mut Members,
+  mut def: ast::StmtFunctionDef,
+  yields: &[TextSize],
+  stub: bool,
+) {
+  let name = def.name.to_string();
+  let property = match def.decorator_list.as_slice() {
+    [Expr::Attribute(attr)]
+      if matches!(attr.attr.as_str(), "setter" | "deleter")
+        && matches!(attr.value.as_ref(), Expr::Name(n) if n.id.as_str() == name)
+        && matches!(members.get(&name), Some(Member::Property(_))) =>
+    {
+      return;
+    }
+    [decorator]
+      if matches!(
+        module.path(decorator).as_deref(),
+        Some("property" | "builtins.property")
+      ) =>
+    {
+      def.decorator_list.clear();
+      true
+    }
+    _ => false,
+  };
+  if name == "__init__" && def.decorator_list.is_empty() && !property {
+    instance_fields(members, &def);
+  }
+  let member = match function(def, yields, stub) {
+    Some(f) if !property => Member::Method(f),
+    Some(f)
+      if f.args.posonlyargs.len() + f.args.args.len() == 1
+        && f.args.kwonlyargs.is_empty()
+        && f.args.vararg.is_none()
+        && f.args.kwarg.is_none() =>
+    {
+      f.returns.map_or(Member::Unknown, Member::Property)
+    }
+    _ => Member::Unknown,
+  };
+  define_member(members, name, member);
+}
+
+fn class(module: &Module, def: ast::StmtClassDef, yields: &[TextSize], stub: bool) -> Definition {
   if !def.decorator_list.is_empty() {
     return Definition::Unknown;
   }
-  let mut members = BTreeMap::new();
-  let mut define = |name: String, member| {
-    members
-      .entry(name)
-      .and_modify(|v| *v = Member::Unknown)
-      .or_insert(member);
-  };
+  let mut members = Members::new();
   for stmt in def.body {
     // Keep a shadow even if this declaration has no usable type.
     match stmt {
-      Stmt::FunctionDef(f) => {
-        let name = f.name.to_string();
-        define(
-          name,
-          function(f, yields, stub).map_or(Member::Unknown, Member::Method),
-        );
-      }
-      Stmt::AsyncFunctionDef(f) => define(f.name.to_string(), Member::Unknown),
-      Stmt::ClassDef(c) => define(c.name.to_string(), Member::Unknown),
+      Stmt::FunctionDef(f) => method(module, &mut members, f, yields, stub),
+      Stmt::AsyncFunctionDef(f) => define_member(&mut members, f.name.to_string(), Member::Unknown),
+      Stmt::ClassDef(c) => define_member(&mut members, c.name.to_string(), Member::Unknown),
       Stmt::Assign(a) => {
         for target in a.targets {
           if let Expr::Name(name) = target {
-            define(name.id.to_string(), Member::Unknown);
+            define_member(&mut members, name.id.to_string(), Member::Unknown);
           }
         }
       }
-      Stmt::AnnAssign(ref a) if let Expr::Name(name) = a.target.as_ref() => {
-        define(name.id.to_string(), Member::Unknown);
+      Stmt::AnnAssign(a) => {
+        if let Expr::Name(name) = *a.target {
+          define_member(
+            &mut members,
+            name.id.to_string(),
+            Member::Attribute(a.annotation),
+          );
+        }
       }
       _ => {}
     }
@@ -267,7 +342,7 @@ impl Module {
         }
         Stmt::ClassDef(def) => {
           let name = def.name.to_string();
-          module.define(&name, class(def, &yields, stub));
+          module.define(&name, class(&module, def, &yields, stub));
         }
         Stmt::FunctionDef(def) => {
           let name = def.name.to_string();

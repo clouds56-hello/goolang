@@ -8,8 +8,8 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The next interoperability gaps are annotated attributes, common
-overloads and optional or union types. Use the
+The next interoperability gaps are common overloads and optional
+or union types. Use the
 [existing Python clients](../workloads/causal_epoch/README.md#verify-a-migration)
 to check that better inference preserves object identity, hooks,
 gradients and optimizer state. Keep calls dynamic when an interface
@@ -759,6 +759,14 @@ let `layer.eval().forward(x)` keep both `Linear` and `Tensor`.
 [Tests with a diamond hierarchy](../tests/cli/python_inheritance.rs)
 check Python's lookup order, re-exports, untyped overrides and a
 runtime `Self` mismatch. Python still executes the selected method.
+
+### 82. Read Python data through the original object
+
+[Typed attribute reads](python.md#read-attributes-and-properties)
+keep `layer.weight` as a `Tensor` and `layer.training` as a
+`bool`. [Property tests](../tests/cli/python_attributes.rs)
+trace getter, setter and call order and check that writes through
+mutable fields reach Python.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -630,17 +630,32 @@ impl Builder<'_, '_> {
     self.python_value(PythonOp::Index(base, key))
   }
 
+  pub(super) fn python_attribute(&mut self, base: &Value, name: &Ident, ty: Ty) -> Value {
+    let value = self.python_value(PythonOp::Attribute(base.reg, name.value.clone()));
+    if ty == Ty::PyObject {
+      return value;
+    }
+    let message = format!("{}.{} must be {ty}", base.ty, name.value);
+    self.check_python_result(value.reg, &ty, message)
+  }
+
   pub(super) fn python_method(&mut self, base: &Value, call: &calls::Call<'_>) -> Result<Value> {
-    let attr = PythonOp::Attribute(base.reg, call.name.value.clone());
-    let function = self.python_value(attr);
-    self.python_call(
-      function,
-      None,
-      call.args,
-      call.labels,
-      call.types,
-      Site::Method(&base.ty, call.name),
-    )
+    let field = self
+      .env
+      .python
+      .attribute(self.env.scopes, &base.ty, call.name);
+    let site = match &field {
+      None => Site::Method(&base.ty, call.name),
+      Some(ty) if ty.is_python() => Site::Value(call.name.span),
+      Some(ty) => {
+        return Err(call.name.span.error(format!(
+          "cannot call Python attribute `{}` of type `{ty}`",
+          call.name.value
+        )));
+      }
+    };
+    let function = self.python_attribute(base, call.name, field.unwrap_or(Ty::PyObject));
+    self.python_call(function, None, call.args, call.labels, call.types, site)
   }
 
   pub(super) fn python_call(

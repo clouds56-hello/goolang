@@ -58,10 +58,10 @@ impl Preview<'_, '_, '_> {
           .value_member(&ty, name, data::MemberSite::Read(types))
           .ok()?
         {
-          Selection::Field(_, ty) | Selection::Sequence(_, ty) | Selection::Numeric(_, ty) => {
-            Some(ty)
-          }
-          Selection::PythonAttribute => Some(Ty::PyObject),
+          Selection::PythonAttribute(ty)
+          | Selection::Field(_, ty)
+          | Selection::Sequence(_, ty)
+          | Selection::Numeric(_, ty) => Some(ty),
           Selection::Method(targets) => {
             self.reference_value(name, targets, calls::Reference::BoundMethod, inputs)
           }

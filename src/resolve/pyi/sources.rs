@@ -25,6 +25,7 @@ struct Index {
   roots: Vec<PathBuf>,
   modules: BTreeMap<String, Option<Arc<Module>>>,
   orders: BTreeMap<ClassId, Option<Order>>,
+  attributes: BTreeMap<(String, String), Option<Ty>>,
   calls: BTreeMap<(String, Option<String>), Signature>,
 }
 
@@ -41,6 +42,20 @@ impl Sources {
       .0
       .lock()
       .is_ok_and(|mut index| index.accepts(actual, expected))
+  }
+
+  pub fn attribute(&self, path: &str, name: &str) -> Option<Ty> {
+    let mut index = self.0.lock().ok()?;
+    if index.roots.is_empty() {
+      return None;
+    }
+    let key = (path.to_owned(), name.to_owned());
+    if let Some(ty) = index.attributes.get(&key) {
+      return ty.clone();
+    }
+    let ty = index.attribute(path, name);
+    index.attributes.insert(key, ty.clone());
+    ty
   }
 
   pub fn lookup(&self, path: &str, method: Option<&str>) -> Signature {
@@ -130,6 +145,22 @@ impl Index {
     false
   }
 
+  fn attribute(&mut self, path: &str, member: &str) -> Option<Ty> {
+    let (module, name) = self.definition(path)?;
+    let receiver = ClassId::new(&module, &name);
+    let (owner, class) = self.member_owner(&receiver, member)?;
+    let (Member::Attribute(expr) | Member::Property(expr)) = owner.member(&class, member)? else {
+      return None;
+    };
+    let mut annotations = Annotations {
+      index: self,
+      module: &owner,
+      imported: path,
+      receiver: Some(&receiver),
+    };
+    annotations.annotation(Some(expr)).filter(attribute_value)
+  }
+
   fn signature(&mut self, path: &str, method: Option<&str>) -> Option<Callable> {
     let (module, name) = self.definition(path)?;
     let receiver = match module.definitions.get(&name)? {
@@ -184,7 +215,7 @@ impl Module {
     members.get(name)
   }
 
-  fn path(&self, expr: &Expr) -> Option<String> {
+  pub(super) fn path(&self, expr: &Expr) -> Option<String> {
     let mut expr = expr;
     let mut members = Vec::new();
     while let Expr::Attribute(attr) = expr {
@@ -204,6 +235,16 @@ impl Module {
       path.push_str(member);
     }
     Some(path)
+  }
+}
+
+// A mutable container returned by a Python field must stay live.
+// Copying it to a Goo collection here would lose updates to the object.
+fn attribute_value(ty: &Ty) -> bool {
+  match ty {
+    Ty::PythonClass(_) => true,
+    Ty::Tuple(items) => items.iter().all(attribute_value),
+    _ => ty.scalar().is_some(),
   }
 }
 

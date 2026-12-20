@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "python_attributes.rs"]
+mod attributes;
 #[path = "python_inheritance.rs"]
 mod inheritance;
 
@@ -486,6 +488,11 @@ pub fn compare(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
   let active = layer.train(mode: false);
   assert(typed(active) && active is layer);
   assert(typed(layer.eval()));
+  assert(!active.training && typed(active.weight));
+  let weight = layer.eval().weight;
+  assert(weight is (layer.weight) && typed(weight));
+  assert(layer.train().training);
+  layer.eval();
   let direct = layer.eval().forward(x);
   let called = layer(x);
   assert(typed(direct) && !typed(called));
