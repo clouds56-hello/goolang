@@ -240,3 +240,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0219](0219-python-keyword-callbacks.md) | Python keyword arguments for Goo callbacks | Implemented |
 | [0220](0220-rotary-decoder.md) | A rotary decoder written in Goo | Implemented |
 | [0221](0221-deterministic-training.md) | Opt into deterministic training | Proposed |
+| [0222](0222-rotary-training-command.md) | Train a rotary decoder from a Goo command | Proposed |
