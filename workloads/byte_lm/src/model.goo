@@ -119,7 +119,7 @@ pub fn logits(model: PyObject, inputs: PyObject) -> PyObject {
 
 // Generation only needs one position per row, including for a long prompt.
 fn next_scores(model: PyObject, inputs: PyObject) -> PyObject {
-  let last = hidden_states(model, inputs).select(1, -1);
+  let last = hidden_states(model, inputs)[.., -1, ..];
   model["head"](normalize(model["norm"], last))
 }
 

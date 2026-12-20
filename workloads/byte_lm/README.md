@@ -318,6 +318,10 @@ The final state matched eight uninterrupted updates exactly.
 The saved `128 × 65` shuffle view used 192 token IDs, or 1,536 bytes
 of storage. The permutation and other checkpoint fields are separate.
 
+The [Goo trainer](src/corpus.goo) uses [Python slices](../../docs/python.md#slice-python-objects)
+`(sample[.., ..-1], sample[.., 1..])` for the inputs and labels.
+Both views share storage with the sampled rows.
+
 Python callers can prepare the same overlapping rows with
 [`token_windows`](src/tokens.goo). Use `u8` for raw bytes or
 `u16le` or `u32le` for [packed IDs](#train-on-packed-token-ids).

@@ -564,6 +564,22 @@ impl<'p, 'a> Builder<'p, 'a> {
         let input = self.slice(base, bounds, hint.shape(), span)?;
         Ok(self.materialize(input))
       }
+      E::Axes(base, axes) => {
+        let receiver = self.expr(base, None)?;
+        if receiver.ty == Ty::Never {
+          return Ok(receiver);
+        }
+        if receiver.ty != Ty::PyObject {
+          return Err(
+            base
+              .span
+              .error("a comma-separated subscript requires a Python object")
+              .help("For a tuple key use parentheses, for example `items[(i, j)]`."),
+          );
+        }
+        let key = self.python_axes(axes, span)?;
+        Ok(self.python_index(receiver.reg, key))
+      }
       E::Index(base, index) => self.subscript(base, index, hint, span),
     }
   }

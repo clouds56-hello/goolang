@@ -276,7 +276,14 @@ pub enum Projection {
   Dict(Expr, Expr),
 }
 
-/// Positions in a sequence. A missing start means zero.
+/// One component of a comma-separated subscript.
+#[derive(Clone, Debug)]
+pub enum Axis {
+  Key(Expr),
+  Slice(SliceBounds),
+}
+
+/// Positions in a Goo sequence or the raw endpoints of a Python slice.
 #[derive(Clone, Debug)]
 pub struct SliceBounds {
   pub start: Option<Box<Expr>>,
@@ -306,7 +313,6 @@ pub enum StmtKind {
   LetElse(Pattern, Expr, Block),
   Assign(Ident, Option<Binary>, Expr),
   AssignAccess(Box<Expr>, Option<Binary>, Expr),
-  AssignSlice(Ident, SliceBounds, Expr),
   While(Option<Ident>, Box<[Condition]>, Block),
   For(Option<Ident>, Box<Iteration>, Block),
   With(Expr, Option<Ident>, Block),
@@ -409,6 +415,7 @@ pub enum ExprKind {
   Field(Box<Expr>, Ident),
   Index(Box<Expr>, Box<Expr>),
   Slice(Box<Expr>, SliceBounds),
+  Axes(Box<Expr>, Vec<Axis>),
   Range(Box<RangeExpr>),
   Unary(Unary, Box<Expr>),
   Binary(Binary, Box<Expr>, Box<Expr>),
@@ -498,6 +505,13 @@ impl ExprKind {
           && call.named.iter().all(|(_, value)| visit(value))
       }
       E::Slice(base, bounds) => visit(base) && bounds.expressions().all(visit),
+      E::Axes(base, axes) => {
+        visit(base)
+          && axes.iter().all(|axis| match axis {
+            Axis::Key(expr) => visit(expr),
+            Axis::Slice(bounds) => bounds.expressions().all(&mut visit),
+          })
+      }
       E::Literal(_)
       | E::Int(_)
       | E::Bool(_)

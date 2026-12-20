@@ -63,6 +63,5 @@ fn batch(rows: PyObject, size: i32) -> (PyObject, PyObject) {
 }
 
 fn split_labels(sample: PyObject) -> (PyObject, PyObject) {
-  let context = i32(sample.size(1)) - 1;
-  (sample.narrow(1, 0, context), sample.narrow(1, 1, context))
+  (sample[.., ..-1], sample[.., 1..])
 }

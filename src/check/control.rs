@@ -83,9 +83,6 @@ impl Builder<'_, '_> {
       StmtKind::AssignAccess(access, op, rhs) => {
         return self.assign_access(access, *op, rhs, stmt.span);
       }
-      StmtKind::AssignSlice(name, bounds, rhs) => {
-        return self.assign(name, Target::Slice(bounds), rhs, stmt.span);
-      }
       StmtKind::Eval(expr) => return Ok(self.expr(expr, None)?.ty == Ty::Never),
       StmtKind::Return(expr) => {
         let ty = self.ret.clone().ok_or_else(|| {

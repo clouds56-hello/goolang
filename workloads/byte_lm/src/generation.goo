@@ -39,22 +39,21 @@ impl Sampling {
     let width = int(prompt.size(1));
     let context = int(context_length(model));
     let out = torch::empty([rows, width + count], dtype: torch::long, device: device);
-    out.narrow(1, 0, width).copy_(prompt);
+    out[.., ..width] = prompt;
     let rng = torch::Generator(device: device).manual_seed(self.seed);
     let finished = torch::zeros([rows], dtype: torch::bool, device: device);
     for i in range(i32(count)) {
       let end = width + i;
       let length = min(context, end);
-      let window = out.narrow(1, end - length, length);
+      let window = out[.., end - length..end];
       let token = self.select(next_scores(model, window), rng);
-      let column = out.select(1, end);
       if self.stop_id < 0 {
-        column.copy_(token);
+        out[.., end] = token;
       } else {
-        column.copy_(torch::where(finished, self.stop_id, token));
+        out[.., end] = torch::where(finished, self.stop_id, token);
         finished.logical_or_(token.eq(self.stop_id));
         if bool(finished.all().item()) {
-          return out.narrow(1, 0, end + 1).clone();
+          return out[.., ..end + 1].clone();
         }
       }
     }

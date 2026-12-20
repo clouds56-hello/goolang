@@ -1,6 +1,6 @@
 # RFC 0209 · Python slices and multiple axes
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Slice assignment](0084-slice-assignment.md), [inclusive slices](0110-inclusive-slices.md), [Python imports](0141-python-imports.md), [Python assignment](0204-python-object-assignment.md)
 
@@ -106,4 +106,17 @@ A compact spelling for non-unit steps can be considered separately.
 
 ## Decision and evidence
 
-Proposed to keep Python's indexing behavior in tensor and array code.
+Implemented [Python slice and axis keys](../src/check/python.rs)
+on both hosts. The parser keeps parenthesized ranges and tuple
+expressions distinct from comma-separated subscripts. The bytecode
+emitter uses `BUILD_SLICE` and the native host uses `PySlice_New`.
+The trainer now uses views for shifting labels, microbatches,
+last-token selection and [generation](../workloads/byte_lm/src/generation.goo).
+
+The [host tests](../tests/cli/python_slices.rs) passed with CPython
+3.12, 3.13 and 3.14, including order, missing bounds, tuple identity,
+scope, diagnostics, early exits, exceptions and reentry.
+[NumPy and PyTorch tests](../tests/fixtures/python_slice_views.py)
+checked noncontiguous views, writes and gradients on both hosts.
+The training, generation, installation and native suites passed.
+Debug and release builds agreed on 550 example artifacts.

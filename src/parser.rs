@@ -1078,15 +1078,11 @@ impl<'s> Parser<'s> {
     self.expect(";")?;
     Ok(match expr.value {
       ExprKind::Var(name) => StmtKind::Assign(name, op, rhs),
-      ExprKind::Index(..) | ExprKind::Field(..) => StmtKind::AssignAccess(Box::new(expr), op, rhs),
-      ExprKind::Slice(base, bounds) => {
-        let ExprKind::Var(name) = base.value else {
-          return Err(base.span.error("slice assignment requires a variable"));
-        };
-        if op.is_some() {
-          return Err(expr.span.error("slice assignment only supports `=`"));
-        }
-        StmtKind::AssignSlice(name, bounds, rhs)
+      ExprKind::Slice(..) if op.is_some() => {
+        return Err(expr.span.error("slice assignment only supports `=`"));
+      }
+      ExprKind::Index(..) | ExprKind::Field(..) | ExprKind::Slice(..) | ExprKind::Axes(..) => {
+        StmtKind::AssignAccess(Box::new(expr), op, rhs)
       }
       _ => return Err(expr.span.error("assignment requires a variable")),
     })
@@ -1433,6 +1429,27 @@ impl<'s> Parser<'s> {
   }
 
   fn subscript(&mut self, lhs: Expr) -> Result<ExprKind> {
+    let first = self.axis()?;
+    let base = Box::new(lhs);
+    if !self.eat(",") {
+      self.expect("]")?;
+      return Ok(match first {
+        Axis::Key(index) => ExprKind::Index(base, Box::new(index)),
+        Axis::Slice(bounds) => ExprKind::Slice(base, bounds),
+      });
+    }
+    let mut axes = vec![first];
+    while self.text() != "]" {
+      axes.push(self.axis()?);
+      if !self.eat(",") {
+        break;
+      }
+    }
+    self.expect("]")?;
+    Ok(ExprKind::Axes(base, axes))
+  }
+
+  fn axis(&mut self) -> Result<Axis> {
     let mode = ExprMode::bound(true);
     let start = if matches!(self.text(), ".." | "..=") {
       None
@@ -1440,28 +1457,25 @@ impl<'s> Parser<'s> {
       Some(Box::new(self.expr_bp(0, mode)?))
     };
     let inclusive = self.eat("..=");
-    let subscript = if inclusive || self.eat("..") {
-      let end = if inclusive {
-        if self.text() == "]" {
-          return Err(
-            self
-              .span()
-              .error("expected a last index after `..=`")
-              .help("Supply the last index or use `..` to continue through the end."),
-          );
-        }
-        Bound::Included(Box::new(self.expr_bp(0, mode)?))
-      } else if self.text() == "]" {
-        Bound::Unbounded
-      } else {
-        Bound::Excluded(Box::new(self.expr_bp(0, mode)?))
-      };
-      ExprKind::Slice(Box::new(lhs), SliceBounds { start, end })
+    if !inclusive && !self.eat("..") {
+      return Ok(Axis::Key(*start.unwrap()));
+    }
+    let end = if matches!(self.text(), "]" | ",") {
+      if inclusive {
+        return Err(
+          self
+            .span()
+            .error("expected a last index after `..=`")
+            .help("Supply the last index or use `..` to continue through the end."),
+        );
+      }
+      Bound::Unbounded
+    } else if inclusive {
+      Bound::Included(Box::new(self.expr_bp(0, mode)?))
     } else {
-      ExprKind::Index(Box::new(lhs), start.unwrap())
+      Bound::Excluded(Box::new(self.expr_bp(0, mode)?))
     };
-    self.expect("]")?;
-    Ok(subscript)
+    Ok(Axis::Slice(SliceBounds { start, end }))
   }
 
   fn field(&mut self, lhs: Expr, start: Span) -> Result<ExprKind> {

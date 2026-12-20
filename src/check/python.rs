@@ -281,6 +281,73 @@ impl Builder<'_, '_> {
     })
   }
 
+  fn python_bound(&mut self, expr: Option<&Expr>) -> Result<PythonArg> {
+    match expr {
+      Some(expr) => self.python_argument(expr),
+      None => Ok(PythonArg {
+        reg: self.op(Op::Unit),
+        ty: Ty::NoneType,
+      }),
+    }
+  }
+
+  pub(super) fn python_slice(&mut self, bounds: &SliceBounds) -> Result<PythonArg> {
+    if let std::ops::Bound::Included(end) = &bounds.end {
+      return Err(
+        end
+          .span
+          .error("Python slices require an exclusive stop")
+          .help(
+            "Use `..` in a Python subscript. The receiver interprets negative and missing bounds.",
+          ),
+      );
+    }
+    let start = self.python_bound(bounds.start.as_deref())?;
+    if start.ty == Ty::Never {
+      return Ok(start);
+    }
+    let stop = self.python_bound(bounds.end_expr())?;
+    if stop.ty == Ty::Never {
+      return Ok(stop);
+    }
+    let slice = self.python_value(PythonOp::Slice(start, stop));
+    Ok(PythonArg {
+      reg: slice.reg,
+      ty: slice.ty,
+    })
+  }
+
+  // A comma supplies a single tuple key. Retain ordinary tuple
+  // conversions for every component, including opaque Python handles.
+  pub(super) fn python_axes(&mut self, axes: &[Axis], span: Span) -> Result<PythonArg> {
+    let mut fields = Vec::with_capacity(axes.len());
+    let mut types = Vec::with_capacity(axes.len());
+    let mut size = TypeSize::default();
+    for axis in axes {
+      let arg = match axis {
+        Axis::Key(expr) => self.python_argument(expr)?,
+        Axis::Slice(bounds) => self.python_slice(bounds)?,
+      };
+      if arg.ty == Ty::Never {
+        return Ok(arg);
+      }
+      size.include(&arg.ty, span)?;
+      fields.push(arg.reg);
+      types.push(arg.ty);
+    }
+    Ok(PythonArg {
+      reg: self.op(Op::Pack(fields)),
+      ty: Ty::Tuple(types),
+    })
+  }
+
+  pub(super) fn python_index(&mut self, base: Reg, key: PythonArg) -> Value {
+    if key.ty == Ty::Never {
+      return Value::never();
+    }
+    self.python_value(PythonOp::Index(base, key))
+  }
+
   pub(super) fn python_method(&mut self, base: &Value, call: &calls::Call<'_>) -> Result<Value> {
     let attr = PythonOp::Attribute(base.reg, call.name.value.clone());
     let function = self.python_value(attr);

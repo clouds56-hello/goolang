@@ -17,15 +17,16 @@ impl Builder<'_, '_> {
     rhs: &Expr,
     span: Span,
   ) -> Result<bool> {
-    let base = match &access.value {
-      ExprKind::Index(base, _) | ExprKind::Field(base, _) => base,
+    use ExprKind as E;
+    let (base, local) = match &access.value {
+      E::Index(base, index) => (base, Some(Target::Index(index, op))),
+      E::Slice(base, bounds) => (base, Some(Target::Slice(bounds))),
+      E::Field(base, _) | E::Axes(base, _) => (base, None),
       _ => unreachable!("the parser checks assignment targets"),
     };
     // Preserve contextual typing and mutability diagnostics for a Goo
     // collection. A local shadows an imported Python name.
-    if let ExprKind::Index(_, index) = &access.value
-      && let ExprKind::Var(name) = &base.value
-    {
+    if let (Some(target), E::Var(name)) = (local, &base.value) {
       let python = match self.vars.get(name.local_key().as_ref()) {
         Some(var) => var.value.ty == Ty::PyObject,
         None => {
@@ -33,7 +34,7 @@ impl Builder<'_, '_> {
         }
       };
       if !python {
-        return self.assign(name, Target::Index(index, op), rhs, span);
+        return self.assign(name, target, rhs, span);
       }
     }
 
@@ -43,7 +44,9 @@ impl Builder<'_, '_> {
     }
     if receiver.ty != Ty::PyObject {
       let message = match access.value {
-        ExprKind::Index(..) => "indexed assignment requires a variable or a Python object",
+        E::Index(..) => "indexed assignment requires a variable or a Python object",
+        E::Slice(..) => "slice assignment requires a variable or a Python object",
+        E::Axes(..) => "a comma-separated subscript requires a Python object",
         _ => "field assignment requires a Python object",
       };
       return Err(base.span.error(format!("{message}, found {}", receiver.ty)));
@@ -55,28 +58,28 @@ impl Builder<'_, '_> {
           .error("Python object assignment only supports `=`"),
       );
     }
-    let write = match &access.value {
-      ExprKind::Field(_, name) => {
+    let key = match &access.value {
+      E::Field(_, name) => {
         if name.value.starts_with(|c: char| c.is_ascii_digit()) {
           return Err(name.span.error("a Python attribute needs a name"));
         }
-        let value = self.python_argument(rhs)?;
-        if value.ty == Ty::Never {
-          return Ok(true);
-        }
-        PythonOp::SetAttribute(receiver.reg, name.value.clone(), value)
+        None
       }
-      ExprKind::Index(_, index) => {
-        let key = self.python_argument(index)?;
-        if key.ty == Ty::Never {
-          return Ok(true);
-        }
-        let value = self.python_argument(rhs)?;
-        if value.ty == Ty::Never {
-          return Ok(true);
-        }
-        PythonOp::SetItem(receiver.reg, key, value)
-      }
+      E::Index(_, index) => Some(self.python_argument(index)?),
+      E::Slice(_, bounds) => Some(self.python_slice(bounds)?),
+      E::Axes(_, axes) => Some(self.python_axes(axes, access.span)?),
+      _ => unreachable!(),
+    };
+    if key.as_ref().is_some_and(|k| k.ty == Ty::Never) {
+      return Ok(true);
+    }
+    let value = self.python_argument(rhs)?;
+    if value.ty == Ty::Never {
+      return Ok(true);
+    }
+    let write = match (key, &access.value) {
+      (Some(key), _) => PythonOp::SetItem(receiver.reg, key, value),
+      (None, E::Field(_, name)) => PythonOp::SetAttribute(receiver.reg, name.value.clone(), value),
       _ => unreachable!(),
     };
     self.value(Ty::Unit, Op::Python(Box::new(write)));

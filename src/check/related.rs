@@ -561,6 +561,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           Self::indexed(ty)?
         }
       }
+      E::Axes(..) => Ty::PyObject,
       E::Slice(base, ..) => match self.expr(base, locals)? {
         ty @ Ty::Tuple(_) => Ty::list(Self::row_type(ty)?),
         ty => ty,

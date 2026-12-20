@@ -256,6 +256,10 @@ impl Builder {
         self.asm.op(StoreSubscript, 0);
         self.literal(Literal::None);
       }
+      PythonOp::Slice(start, stop) => {
+        self.pair(start.reg, stop.reg);
+        self.asm.op(BuildSlice, 2);
+      }
       PythonOp::Index(base, key) => {
         self.pair(*base, key.reg);
         self.asm.op(BinarySubscript, 0);

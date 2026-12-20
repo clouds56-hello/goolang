@@ -311,8 +311,15 @@ used less AdamW storage and gave higher test loss on both tasks.
 
 ### 32. Slice arrays and tensors from Goo
 
-Use half-open slices and multiple axes on Python objects. Check
-aliasing, in-place updates and tensor gradients against Python writes.
+[Python slices](python.md#slice-python-objects) select multiple axes
+in one lookup. [Cross-host tests](../tests/fixtures/python_slice_views.py)
+verify shared storage and gradients. The trainer uses these views
+for shifted labels, microbatches and generation.
+
+### 33. Share a fine-tuned variant
+
+Save only the learned factors for a recipient with the same base
+model. Verify base identity, file size and predictions after merging.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

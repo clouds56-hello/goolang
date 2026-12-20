@@ -44,7 +44,7 @@ fn assignment_requires_a_python_receiver_or_a_mutable_goo_collection() {
     ("obj = py::dict();", "cannot assign to immutable"),
     ("obj.key += 1;", "Python object assignment only supports"),
     ("obj[1] |= 1;", "Python object assignment only supports"),
-    ("obj[..] = [1];", "cannot assign to immutable"),
+    ("obj[..] += [1];", "slice assignment only supports"),
     ("obj.0 = 1;", "a Python attribute needs a name"),
     ("obj.key = Box { x: 1 };", "cannot pass Box directly"),
     ("obj[Box { x: 1 }] = 1;", "cannot pass Box directly"),

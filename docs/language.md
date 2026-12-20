@@ -1070,7 +1070,10 @@ For Goo collections the target must be a mutable local with one index or slice. 
 A [Python object](python.md#assign-python-attributes-and-items) is
 a handle to a live object. `obj[key] = value;` and `obj.name = value;`
 invoke its Python setters. These writes are visible through aliases
-and do not rebind `obj`.
+and do not rebind `obj`. Use [Python slices](python.md#slice-python-objects)
+such as `x[.., 0]` to read or replace a tensor column. Python handles
+missing and negative bounds. The strict positional rules below apply
+to Goo sequences.
 
 ### Slice assignment
 

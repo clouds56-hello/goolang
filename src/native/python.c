@@ -194,6 +194,15 @@ static W py_binary(binaryfunc operation, GooArg lhs, GooArg rhs) {
   return py_hold(result);
 }
 
+static W py_slice(GooArg start, GooArg stop) {
+  PyObject *first = start.convert(start.value);
+  PyObject *end = stop.convert(stop.value);
+  PyObject *slice = PySlice_New(first, end, NULL);
+  drop(end);
+  drop(first);
+  return py_hold(slice);
+}
+
 static W py_set_attr(W ref, const char *name, PyObject *value) {
   int status = PyObject_SetAttrString(py_get(ref), name, value);
   drop(value);

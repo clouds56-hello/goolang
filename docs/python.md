@@ -65,6 +65,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `use python::PyObject as Tensor;` | Give the opaque object type a local spelling |
 | `m::sqrt(9)` | Read a member of the imported object and call it |
 | `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
+| `ids[.., 1..]` | [Pass a slice or tuple of keys to Python](#slice-python-objects) |
 | `obj.field = value;`, `obj[key] = value;` | Write to a Python attribute or item |
 | `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
 | `x * scale + bias` | [Compute with a Python value](#arithmetic-with-python-values) and retain the result |
@@ -191,13 +192,55 @@ layers to a PyTorch `ModuleDict`.
   follow the rules for Python call arguments. An early return skips
   the write. Exceptions retain their original type and identity.
 - Use plain `=`. To set a dynamic name call `py::setattr(obj, name, value)`.
-  A Python slice can serve as a key, for example
-  `row[py::slice(1, 3)] = [3, 5, 7];`. Use `use python::builtins as py;`
-  for these built-ins. Direct compound and Goo slice writes require
-  a supported Goo value.
+  Import `use python::builtins as py;` for this helper. Write a
+  slice directly with `row[1..3] = [3, 5, 7];`.
 
 See [RFC 0204](../rfcs/0204-python-object-assignment.md) and the
 [shared Python client](../tests/fixtures/python_writes.py).
+
+## Slice Python objects
+
+Use `..` for a Python slice with an exclusive stop. A comma passes a
+single tuple to the receiver. For example, the [training loop](../workloads/byte_lm/src/corpus.goo)
+can split each row of token IDs into two overlapping views.
+
+```rust
+use python::{PyObject, torch};
+
+fn split_labels(row: PyObject) -> (PyObject, PyObject) {
+  (row[.., ..-1], row[.., 1..])
+}
+
+fn main() {
+  let data = torch::arange(8).reshape(2, 4);
+  let (inputs, labels) = split_labels(data);
+  inputs[.., 1] = 99;
+  println(str(labels.tolist()));
+}
+```
+
+PyTorch shares storage for these views. The write reaches the first
+column of `labels`, so this prints `[[99, 2, 3], [99, 6, 7]]`.
+
+| Goo | Key passed to Python |
+| --- | --- |
+| `x[..]` | `slice(None, None)` |
+| `x[1..-1]` | `slice(1, -1)` |
+| `x[.., -1, ..]` | `(slice(None), -1, slice(None))` |
+| `x[i,]` | `(i,)` |
+| `x[i, j]` or `x[(i, j)]` | `(i, j)` |
+| `x[(1..4)]` | `range(1, 4)` |
+
+The object decides how to handle negative positions and out-of-range
+bounds, and whether a slice creates a copy or a view. A Python list
+slice is a copy. Each expression runs once in order, starting with
+the receiver, then the keys and their bounds. For a write, the
+assigned value comes last. Use `x[i][j]` for two lookups.
+
+A Python receiver requires a half-open slice. To specify a step, use
+`x[py::slice(None, None, -1)]` with `use python::builtins as py;`.
+See [RFC 0209](../rfcs/0209-python-slices.md) and the
+[view and gradient checks](../tests/fixtures/python_slice_views.py).
 
 ## Iterate over Python objects
 

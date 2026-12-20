@@ -286,7 +286,7 @@ impl Builder<'_, '_> {
     };
     if value.ty == Ty::PyObject {
       let index = self.python_argument(index)?;
-      return Ok(self.python_value(PythonOp::Index(value.reg, index)));
+      return Ok(self.python_index(value.reg, index));
     }
     if let Ty::Dict(key, _) = &value.ty {
       let key = self.expr(index, Some(key))?;

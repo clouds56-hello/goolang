@@ -23,7 +23,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
             visit(r);
             visit(end);
           }
-          PythonOp::Binary(_, left, right) => {
+          PythonOp::Binary(_, left, right) | PythonOp::Slice(left, right) => {
             visit(&mut left.reg);
             visit(&mut right.reg);
           }

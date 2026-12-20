@@ -157,11 +157,6 @@ impl Expansion<'_, '_> {
           self.expr(target, depth)?;
           self.expr(rhs, depth)?;
         }
-        S::AssignSlice(name, bounds, rhs) => {
-          self.ident(name);
-          self.bounds(bounds, depth)?;
-          self.expr(rhs, depth)?;
-        }
         S::While(label, cond, body) => {
           self.label(label);
           self.conditions(cond, depth)?;
@@ -315,6 +310,15 @@ impl Expansion<'_, '_> {
       E::Slice(base, bounds) => {
         self.expr(base, depth)?;
         self.bounds(bounds, depth)?;
+      }
+      E::Axes(base, axes) => {
+        self.expr(base, depth)?;
+        for axis in axes {
+          match axis {
+            Axis::Key(expr) => self.expr(expr, depth)?,
+            Axis::Slice(bounds) => self.bounds(bounds, depth)?,
+          }
+        }
       }
       E::Range(bounds) => {
         bounds.separator.expansion = self.context;

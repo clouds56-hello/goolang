@@ -40,6 +40,8 @@ mod python_operators;
 mod python_raises;
 #[path = "cli/python_sequences.rs"]
 mod python_sequences;
+#[path = "cli/python_slices.rs"]
+mod python_slices;
 #[path = "cli/python_writes.rs"]
 mod python_writes;
 #[path = "cli/random.rs"]

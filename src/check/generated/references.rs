@@ -128,13 +128,6 @@ fn block(body: &Block, found: Use<'_>) {
         visit(target, found);
         visit(rhs, found);
       }
-      S::AssignSlice(name, bounds, rhs) => {
-        found(Reference::Read(name));
-        for bound in bounds.expressions() {
-          visit(bound, found);
-        }
-        visit(rhs, found);
-      }
       S::While(_, test, body) => {
         conditions(test, found);
         block(body, found);

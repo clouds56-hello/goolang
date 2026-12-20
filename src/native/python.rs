@@ -366,6 +366,11 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
         self.positional(key),
         self.positional(value)
       ),
+      PythonOp::Slice(start, stop) => format!(
+        "py_slice({}, {})",
+        self.positional(start),
+        self.positional(stop)
+      ),
       PythonOp::Index(base, key) => format!(
         "py_item(r[{base}], {}(r[{}]))",
         self.converter(&key.ty),
