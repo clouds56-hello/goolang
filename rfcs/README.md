@@ -221,3 +221,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0200](0200-prompt-completion-records.md) | Tokenize prompt and completion records for training | Proposed |
 | [0201](0201-standalone-models.md) | Standalone model export | Proposed |
 | [0202](0202-supervised-fine-tuning.md) | Supervised fine-tuning from JSON Lines | Proposed |
+| [0203](0203-completion-evaluation.md) | Evaluate completion predictions on held-out records | Proposed |
