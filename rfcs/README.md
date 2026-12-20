@@ -207,3 +207,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0186](0186-token-generation.md) | Generate tokens from a trained model | Proposed |
 | [0187](0187-python-result-errors.md) | Expose Goo Result errors to Python | Proposed |
 | [0188](0188-byte-pair-encoding.md) | Portable byte-pair encoding | Proposed |
+| [0189](0189-python-sequence-inputs.md) | Check typed Python sequence inputs | Proposed |
