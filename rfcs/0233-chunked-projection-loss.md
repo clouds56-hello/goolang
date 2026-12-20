@@ -27,7 +27,8 @@ import rotary_lm
 torch.manual_seed(42)
 model = rotary_lm.make_decoder(32768, width=32, heads=4, layers=1, ff_width=64)
 optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
-rows = [{"input_ids": torch.randint(32768, (2, 130))}]
+ids = torch.randint(32768, (2, 130))
+rows = [{"input_ids": ids, "attention_mask": torch.ones_like(ids)}]
 trained = causal_epoch.train_epoch(model, optimizer, rows, loss_chunk_size=64)
 checked = causal_epoch.evaluate(model, rows, loss_chunk_size=64)
 assert trained["tokens"] == checked["tokens"] == 258
