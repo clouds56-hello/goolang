@@ -152,7 +152,9 @@ The CPU tensor shares storage on little-endian systems. Use
 `.long()` before comparing with the model vocabulary. Validate
 the ID range before a device transfer. `encode(ids, width)`
 returns Python bytes from a one-dimensional tensor of IDs
-representable in the requested width.
+representable in the requested width. Use `encode_values(values, width)`
+with a Python iterable of integers, for example a tokenizer's list
+of IDs. Both writers use the same byte order.
 
 ## Sample token IDs
 

@@ -199,7 +199,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Resume adapter training](workloads/rotary_train/README.md#resume-low-rank-adapter-training) with the original base, then export just the adapter or a merged Llama model.
 - [Run the experiment from Goo](workloads/rotary_train/README.md) and resume on either host with the same optimizer and next data shuffle.
 - [Stream a collection of files](workloads/rotary_train/README.md#stream-a-collection-of-files) with a bounded shuffle and separate validation data.
-- [Keep your tokenizer](workloads/rotary_train/README.md#train-on-packed-token-ids) and train or continue a rotary model with unsigned 16-bit or 32-bit IDs.
+- [Use a local tokenizer.json](workloads/rotary_train/README.md#use-a-local-tokenizerjson) to prepare documents or lines for [packed training](workloads/rotary_train/README.md#train-on-packed-token-ids) with 16-bit or 32-bit IDs.
 - [Train with compact attention](workloads/rotary_lm/README.md#train-with-compact-attention) and [measure memory](workloads/attention_profile/README.md) on longer padded sequences.
 - [Share vocabulary weights](workloads/rotary_lm/README.md#share-vocabulary-weights) to train one matrix for token lookup and prediction.
 - [Bound large-vocabulary loss memory](workloads/rotary_train/README.md#bound-output-memory) and [compare projection sizes](workloads/loss_profile/README.md) on CPU or CUDA.

@@ -1,7 +1,7 @@
 use algorithms::Deterministic;
 use modes::ModuleModes;
 use sampling::Sampling;
-use packed::{storage, encode};
+use packed::{storage, encode, encode_values};
 use python::builtins as py;
 use python::torch as pt;
 use torch::{Tensor, TensorError, boolean, uint8, int32, int64, float16, bfloat16, float32, float64};
@@ -157,5 +157,8 @@ fn packed_ids_use_unsigned_little_endian_words() {
     if width == 2 { assert(int(ids[0].item()) == 256); }
     if width == 4 { assert(int(ids[0].item()) == 65536); }
     assert(bool(encode(ids, width) == py::bytes(bytes)));
+    let values = py::iter(ids.tolist());
+    assert(bool(encode_values(values, width) == py::bytes(bytes)));
+    assert(bool(encode_values(values, width) == py::bytes()));
   }
 }

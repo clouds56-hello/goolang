@@ -1,0 +1,114 @@
+// A saved tokenizer can be used without a Transformers model or a
+// Python packing script. Keep the optional dependency off other paths.
+use python::{PyObject, importlib, hashlib, itertools};
+use python::builtins as py;
+use python::pathlib::Path;
+use tensors::packed::encode_values;
+use options::{aliases, check_output, flag};
+use checkpoint::replace_checked;
+
+struct Tokenizer {
+  codec: PyObject,
+  known: PyObject,
+  size: int,
+  digest: str,
+  special: bool,
+}
+
+impl Tokenizer {
+  fn open(path: str) -> Result<Self, str> {
+    let special = flag("GOO_ADD_SPECIAL_TOKENS", true)?;
+    let lib = PyObject::attempt(() => importlib::import_module("tokenizers"))
+      .map_err(e => f"install tokenizers to read tokenizer.json ({str(e)})")?;
+    let data = Path(path).read_bytes();
+    let codec = lib.Tokenizer.from_buffer(data);
+    if bool(py::getattr(codec.model, "dropout", None)) {
+      return Result::Err("disable BPE dropout before encoding");
+    }
+    codec.no_padding();
+    codec.no_truncation();
+    let known = py::frozenset(codec.get_vocab(with_added_tokens: true).values());
+    let size = if bool(known) { int(py::max(known)) + 1 } else { 0n };
+    if size < 2 || size > 262144 { return Result::Err("tokenizer vocabulary outside 2..262144"); }
+    let digest = str(hashlib::sha256(data).hexdigest());
+    Result::Ok(Self { codec, known, size, digest, special })
+  }
+
+  fn write(self, records: PyObject, file: PyObject, width: i32) -> Result<int, str> {
+    let ids = py::list(itertools::chain.from_iterable([row.ids for row in records]));
+    if !bool(self.known.issuperset(ids)) {
+      return Result::Err("encoded ID outside tokenizer vocabulary");
+    }
+    let raw = encode_values(ids, width);
+    if int(file.write(raw)) != int(py::len(raw)) { return Result::Err("short packed ID write"); }
+    Result::Ok(int(py::len(ids)))
+  }
+
+  fn group(self, input: PyObject, output: PyObject, width: i32) -> Result<(int, int), str> {
+    let lines = input.readlines(65536);
+    let mut tokens = 0n;
+    for group in itertools::batched(lines, 256) {
+      let texts = [line(raw) for raw in group];
+      let records = self.codec.encode_batch(texts, add_special_tokens: self.special);
+      tokens += self.write(records, output, width)?;
+    }
+    Result::Ok((int(py::len(lines)), tokens))
+  }
+
+  fn convert(self, source: str, file: PyObject, lines: bool, width: i32) -> Result<(int, int), str> {
+    let mut count = 0n;
+    let mut tokens = 0n;
+    with py::open(source, "rb") as input, file.open("wb") as output {
+      if lines {
+        // Release each group's native Python handles before reading the next.
+        let read = PyObject::callback(() => self.group(input, output, width));
+        loop {
+          let (rows, ids) = read();
+          if int(rows) == 0 { break; }
+          count += int(rows);
+          tokens += int(ids);
+        }
+      } else {
+        let record = self.codec.encode(input.read().decode("utf-8"), add_special_tokens: self.special);
+        count = 1n;
+        tokens = self.write(py::tuple([record]), output, width)?;
+      }
+    }
+    if tokens == 0 { return Result::Err("expected at least one encoded token"); }
+    Result::Ok((count, tokens))
+  }
+}
+
+fn line(raw: PyObject) -> str {
+  let text = str(raw.decode("utf-8"));
+  if text.endswith("\n") { text.removesuffix("\n").removesuffix("\r") } else { text }
+}
+
+fn prepare(paths: [str]) -> Result<(), str> {
+  let [command, format, path, input, output] = paths else {
+    return Result::Err("expected encode_text|encode_lines u16le|u32le TOKENIZER INPUT OUTPUT");
+  };
+  let width = match format {
+    "u16le" => 2,
+    "u32le" => 4,
+    _ => { return Result::Err("expected u16le or u32le"); },
+  };
+  if !bool(Path(path).is_file()) || !bool(Path(input).is_file()) {
+    return Result::Err("expected a local tokenizer and input file");
+  }
+  check_output(output, "OUTPUT")?;
+  if aliases(path, input) || aliases(output, path) || aliases(output, input) {
+    return Result::Err("keep tokenizer, input and output separate");
+  }
+  let tokenizer = Tokenizer::open(path)?;
+  if width == 2 && tokenizer.size > 65536 { return Result::Err("use u32le for this tokenizer"); }
+  let (records, tokens) = replace_checked(output, (file: PyObject) =>
+    tokenizer.convert(input, file, command == "encode_lines", width))?;
+  println(f"encoded {tokens} tokens in {records} records as {format}");
+  println(f"vocab_size {tokenizer.size} tokenizer_sha256 {tokenizer.digest}");
+  Result::Ok(())
+}
+
+fn prepare_ids(paths: [str]) -> Result<(), str> {
+  PyObject::attempt(() => prepare(paths)).map_err(err => f"could not encode input ({str(err)})")?
+}

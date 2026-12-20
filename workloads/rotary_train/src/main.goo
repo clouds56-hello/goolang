@@ -1,6 +1,7 @@
 use std::env::args;
 use python::torch;
 use completion::complete;
+use tokenizer::prepare_ids;
 use tensors::algorithms::Deterministic;
 use experiment::Experiment;
 use checkpoint::{Cursor, resume, publish};
@@ -36,6 +37,9 @@ fn run(job: Experiment, start: Cursor) -> Result<(), str> {
 
 fn execute(paths: [str]) -> Result<(), str> {
   torch::set_num_threads(1);
+  if paths.len() > 2 && paths[0] in ["encode_text", "encode_lines"] {
+    return prepare_ids(paths);
+  }
   if paths.len() > 2 && (paths[0] == "generate" || paths[0] == "generate_ids") {
     return complete(paths);
   }

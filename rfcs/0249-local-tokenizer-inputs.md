@@ -1,6 +1,6 @@
 # RFC 0249 · Prepare training IDs with a local tokenizer
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [packed IDs](0228-rotary-token-ids.md), [checked operations](0248-python-attempt.md), [Tokenizers Python API](https://huggingface.co/docs/tokenizers/python/latest/api/reference.html#tokenizers.Tokenizer)
 
@@ -113,4 +113,23 @@ is a follow-up. Prompt templates and loss masking need their own rules.
 
 ## Decision and evidence
 
-Proposed for review against the existing packed training path.
+Implemented in the [tokenizer commands](../workloads/rotary_train/src/tokenizer.goo)
+and [packed writer](../packages/tensors/src/packed.goo). Keeping
+the document and line modes separate makes record boundaries and
+special-token insertion explicit. The writer uses a temporary file
+and checks the result before replacement.
+
+[Offline comparisons](../tests/rotary_tokenizer.py) with Tokenizers
+0.23.3 matched the Python IDs byte for byte on both hosts, including
+added tokens, a sparse vocabulary through ID 262143, blank records
+and an oversized line. Late invalid UTF-8 and a failed rename kept
+the original output. Six PyTorch updates, cross-host restarts and
+twelve sampled IDs agreed on CPU and CUDA. Both tensor package runs,
+five rotary release suites and three byte-model suites passed.
+
+In a synthetic line check the same three-entry tokenizer produced
+237,568 and 3,801,088 IDs from 8,192 and 131,072 equal-length rows.
+Sampled process peak resident memory on Linux was about 531 MiB
+in all four runs including PyTorch. This comparison covers one
+tokenizer and record shape. A single long document can require
+substantially more space.

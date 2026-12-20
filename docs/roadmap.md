@@ -8,14 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, take a Python project's tokenizer through training and generation
-from Goo, then reuse that path for supervised fine-tuning.
+Next, check the tokenizer against a saved run and continue a text
+prompt from Goo. Then use the same path for supervised fine-tuning.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Encode text with an existing local `tokenizer.json` | Match the Python project's token IDs and feed them to the rotary trainer |
-| 2 | Generate text from a packed checkpoint | Check the tokenizer and compare prompt IDs, continuations and decoded text against Python |
-| 3 | Train on prompt and answer pairs | Score only the target tokens and match a reference update for unequal answer lengths |
+| 1 | Generate text from a packed checkpoint | Check the tokenizer and compare prompt IDs, continuations and decoded text against Python |
+| 2 | Train on prompt and answer pairs | Score only the target tokens and match a reference update for unequal answer lengths |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -675,6 +674,14 @@ failure. The [model loader](../workloads/rotary_train/src/base.goo)
 checks a keyword call directly. The
 [parallel trainer](../workloads/byte_lm/src/parallel_state.goo)
 reports validation and Python failures to both workers.
+
+### 73. Encode an existing Python project's text
+
+[Load a local tokenizer.json](../workloads/rotary_train/README.md#use-a-local-tokenizerjson)
+to convert documents or lines into packed inputs. An
+[offline comparison](../tests/rotary_tokenizer.py) matched Python's
+IDs byte for byte, reproduced six training updates, resumed between
+hosts and generated the same 12 sampled IDs on CPU and CUDA.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

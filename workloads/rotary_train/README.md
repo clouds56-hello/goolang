@@ -163,6 +163,59 @@ entry for the contiguous input read. Each batch moves to the
 model as int64 IDs. A large vocabulary also increases the sizes
 of the embedding, output projection, optimizer and logits.
 
+### Use a local tokenizer.json
+
+With PyTorch and the optional [Tokenizers package](https://huggingface.co/docs/tokenizers/python/latest/api/reference.html#tokenizers.Tokenizer)
+in `GOO_PYTHON`, load a local file directly. The
+[small fixture](../../rfcs/0249-local-tokenizer-inputs.md#guide)
+provides a three-token vocabulary and training input for this
+example. A real project can supply its own files and use the
+vocabulary size reported by the command.
+
+```sh
+export GOO_PYTHON="$(command -v python3)"
+root=target/local_tokens
+printf 'blue blue red\n' > "$root/valid.txt"
+target/release/goo build workloads/rotary_train -t python -o "$root/rotary_train.pyc"
+"$GOO_PYTHON" -I "$root/rotary_train.pyc" encode_lines u16le "$root/tokenizer.json" "$root/train.txt" "$root/train.ids"
+"$GOO_PYTHON" -I "$root/rotary_train.pyc" encode_text u16le "$root/tokenizer.json" "$root/valid.txt" "$root/valid.ids"
+export GOO_SAMPLER=stream GOO_CORPUS_FORMAT=u16le GOO_EVAL_FORMAT=u16le
+export GOO_VOCAB_SIZE=3 GOO_SAVE_STATE="$root/model.pt"
+"$GOO_PYTHON" -I "$root/rotary_train.pyc" "$root/train.ids" "$root/valid.ids"
+```
+
+Use `encode_text` for one strict UTF-8 document, including its
+newlines. Use `encode_lines` to tokenize one record per LF or CRLF.
+It preserves blank records and a final line without a newline.
+It works in groups and needs space for the longest line. Encoded
+records form a single continuous stream. To keep two files' training
+windows separate, put their outputs in a shard manifest.
+
+Both commands use the saved tokenizer, including normalization and
+added tokens. They disable padding and truncation, and reject active
+BPE dropout. The post-processor may add special tokens once per
+record. Set `GOO_ADD_SPECIAL_TOKENS=0` to pass
+`add_special_tokens=False`. Check the resulting IDs against your
+project's prompt formatting. Only the tokenizer file is read.
+Transformers chat templates and other project settings stay external.
+
+Each command reports the number of records and IDs, the minimum
+embedding table size and the SHA-256 digest of the tokenizer bytes.
+Choose `u32le` if the minimum size exceeds 65,536. Keep the original
+tokenizer and the settings used to encode the corpus. An ID file
+can contain a single token for generation. An empty result fails.
+The output replaces an existing file only after conversion succeeds.
+
+To repeat the [offline checks](../../tests/rotary_tokenizer.py),
+build both hosts with the same interpreter selected above. Add
+`--cuda` on a CUDA device.
+
+```sh
+target/release/goo build workloads/rotary_lm -t python -o "$root/rotary_lm.pyc"
+target/release/goo build workloads/rotary_train -t native -o "$root/trainer"
+"$GOO_PYTHON" -I tests/rotary_training.py "$root" --tokenizer
+```
+
 ### Run a tokenizer end to end
 
 Run the [full example in RFC 0228](../../rfcs/0228-rotary-token-ids.md#guide)

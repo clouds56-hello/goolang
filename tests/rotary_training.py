@@ -26,6 +26,7 @@ parser.add_argument("--packed", action="store_true")
 parser.add_argument("--initial", action="store_true")
 parser.add_argument("--adapters", action="store_true")
 parser.add_argument("--directories", action="store_true")
+parser.add_argument("--tokenizer", action="store_true")
 args = parser.parse_args()
 root = args.root.resolve()
 sys.path.insert(0, str(root))
@@ -41,6 +42,8 @@ from rotary_initial import check_initial
 from rotary_adapter_training import check_adapters
 if args.directories:
   from rotary_directory_training import check_directories
+if args.tokenizer:
+  from rotary_tokenizer import check_tokenizer
 sys.path.pop(0)
 
 program = root / "rotary_train.pyc"
@@ -434,7 +437,9 @@ def main(folder):
 
 
 with TemporaryDirectory(dir=root) as folder:
-  if args.directories:
+  if args.tokenizer:
+    check_tokenizer(Path(folder), command, compare, device, executable.is_file())
+  elif args.directories:
     check_directories(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())
   elif args.adapters:
     check_adapters(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())

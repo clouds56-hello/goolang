@@ -22,8 +22,14 @@ pub fn storage(buffer: PyObject, width: i32) -> PyObject {
 }
 
 pub fn encode(ids: PyObject, width: i32) -> PyObject {
-  if width == 1 { return py::bytes(ids.tolist()); }
-  let words = array(kind(width), ids.tolist());
+  encode_values(ids.tolist(), width)
+}
+
+// Tokenizers produce Python integers directly. Keep their packed
+// representation identical to generated IDs without a tensor copy.
+pub fn encode_values(values: PyObject, width: i32) -> PyObject {
+  if width == 1 { return py::bytes(values); }
+  let words = array(kind(width), values);
   assert(i32(words.itemsize) == width);
   if str(sys::byteorder) != "little" { words.byteswap(); }
   words.tobytes()
