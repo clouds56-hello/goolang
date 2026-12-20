@@ -60,7 +60,8 @@ def invalid(exception, call):
 
 def run_guide():
   for name in ["0220-rotary-decoder.md", "0233-chunked-projection-loss.md",
-      "0234-grouped-query-attention.md", "0237-rotary-weight-tying.md"]:
+      "0234-grouped-query-attention.md", "0237-rotary-weight-tying.md",
+      "0238-python-callback-defaults.md"]:
     rfc = Path(__file__).resolve().parent.parent / "rfcs" / name
     example = rfc.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
     exec(compile(example, str(rfc), "exec"), {})
@@ -91,10 +92,20 @@ def validation(compact):
   if compact:
     expected["compact_attention"] = True
   assert model.config == expected
-  assert str(inspect.signature(model.forward)) == "(input_ids, attention_mask)"
+  for forward in (model.forward, model.forward_hidden):
+    assert str(inspect.signature(forward)) == "(input_ids, attention_mask=None)"
   ids = torch.arange(6, device=device).view(2, 3)
   mask = torch.ones_like(ids)
-  invalid(TypeError, lambda: model(input_ids=ids))
+  for forward in (model, model.forward_hidden):
+    invalid(TypeError, lambda: forward(attention_mask=mask))
+    invalid(TypeError, lambda: forward(ids, input_ids=ids))
+    invalid(TypeError, lambda: forward(ids, None, attention_mask=mask))
+    exact(forward(input_ids=ids), forward(ids, None))
+    exact(forward(ids), forward(ids, attention_mask=None))
+  ordinary = model(ids, None).square().sum()
+  implicit = model(**{"input_ids": ids}).square().sum()
+  exact(torch.autograd.grad(implicit, tuple(model.parameters())),
+    torch.autograd.grad(ordinary, tuple(model.parameters())))
   invalid(TypeError, lambda: model(ids, attention_mask=mask, unrelated=True))
   for value in [
     None, ids.tolist(), ids.float(), ids.int(), ids[0], ids.unsqueeze(0), ids[:, :0],

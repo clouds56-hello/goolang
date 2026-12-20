@@ -159,7 +159,81 @@ impl Builder<'_, '_> {
     )
   }
 
-  pub(super) fn python_callback(&mut self, expr: &Expr, named: bool) -> Result<Value> {
+  // Resolve names against the callback interface, but evaluate their
+  // expressions in the surrounding scope, in registration order.
+  fn callback_defaults(
+    &mut self,
+    params: &[Ty],
+    adapter: &Function,
+    defaults: &[(Ident, Expr)],
+  ) -> Result<Option<Vec<PythonArg>>> {
+    if defaults.is_empty() {
+      return Ok(Some(vec![]));
+    }
+    let prefix = adapter.python_positional_only();
+    let slots: BTreeMap<_, _> = adapter
+      .parameter_labels
+      .iter()
+      .enumerate()
+      .skip(prefix)
+      .filter_map(|(i, label)| Some((label.as_deref()?, i)))
+      .collect();
+    let mut arguments = BTreeMap::new();
+    for (name, source) in defaults {
+      if matches!(source.value, ExprKind::Starred(_)) {
+        return Err(
+          source
+            .span
+            .error("name each Python callback default explicitly"),
+        );
+      }
+      let Some(&slot) = slots.get(name.value.as_str()) else {
+        return Err(name.span.error(format!(
+          "no keyword parameter `{}` on this Python callback",
+          name.value
+        )));
+      };
+      if arguments.contains_key(&slot) {
+        return Err(
+          name
+            .span
+            .error(format!("duplicate callback default `{}`", name.value)),
+        );
+      }
+      let ty = &params[slot];
+      let arg = if *ty == Ty::PyObject {
+        self.python_argument(source)?
+      } else {
+        let value = self.expr(source, Some(ty))?;
+        PythonArg {
+          reg: value.reg,
+          ty: value.ty,
+        }
+      };
+      if arg.ty == Ty::Never {
+        return Ok(None);
+      }
+      arguments.insert(slot, arg);
+    }
+    if let Some((&first, _)) = arguments.first_key_value()
+      && first + arguments.len() != params.len()
+    {
+      return Err(
+        defaults[0]
+          .0
+          .span
+          .error("Python callback defaults must cover trailing parameters"),
+      );
+    }
+    Ok(Some(arguments.into_values().collect()))
+  }
+
+  pub(super) fn python_callback(
+    &mut self,
+    expr: &Expr,
+    named: bool,
+    defaults: &[(Ident, Expr)],
+  ) -> Result<Value> {
     let start = self.code.len();
     let value = self.expr(expr, None)?;
     if value.ty == Ty::Never {
@@ -237,10 +311,14 @@ impl Builder<'_, '_> {
       locals: body.next,
       body: body.code,
     };
+    let Some(defaults) = self.callback_defaults(params, &adapter, defaults)? else {
+      return Ok(Value::never());
+    };
     let id = self.generated.prelude_adapter(value.ty, adapter);
     Ok(self.python_value(PythonOp::Callback {
       adapter: self.env.functions.len() + id,
       closure: value.reg,
+      defaults,
     }))
   }
 

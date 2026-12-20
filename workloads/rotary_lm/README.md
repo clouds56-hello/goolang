@@ -2,8 +2,8 @@
 
 Use this [Goo model](src/decoder.goo) with a Python data pipeline,
 PyTorch autograd and a standard optimizer. The model accepts
-`model(input_ids, attention_mask)` or `model(**batch)`. Replace the
-model first or pair it with the [Goo training loop](../causal_epoch/README.md).
+`model(input_ids)`, `model(input_ids, attention_mask)` or `model(**batch)`.
+Replace the model first or pair it with the [Goo training loop](../causal_epoch/README.md).
 Both packages need a CPython host with PyTorch. To prepare the data,
 train, validate and save a restart from Goo, run the
 [training command](../rotary_train/README.md).
@@ -86,8 +86,9 @@ the [Goo code](src/block.goo) calls their projections directly.
 - `input_ids` is a dense int64 matrix with positive batch and time
   dimensions. Keep every ID in range, including at padded positions.
   Time includes padding and must fit `max_length`.
-- Pass `attention_mask=None` for plain causal attention. For padding
-  use a same-shape bool, int32 or int64 matrix of zeros and ones.
+- For plain causal attention, omit the mask or pass `attention_mask=None`.
+  For padding use a bool, int32 or int64 matrix of zeros and ones
+  with the same shape as the input IDs.
   Keep inputs on the model device. A one marks a real token. Rows
   have independent [positions](src/positions.goo) counted from zero.
   The attention mask hides padding and all later keys. Padded logits
@@ -98,7 +99,7 @@ the [Goo code](src/block.goo) calls their projections directly.
   It requires at least one scored target per optimizer update.
 - By default the masked path allocates a dense attention mask of shape
   `[batch, 1, time, time]`. Token and mask checks can synchronize
-  the device. Pass `None` when all tokens are valid to use PyTorch's
+  the device. Omit the mask when all tokens are valid to use PyTorch's
   causal SDPA path without building that mask.
 
 ## Share vocabulary weights
@@ -237,6 +238,7 @@ changes in those hooks and random draws from other generators.
 
 Call `model.forward_hidden(input_ids=ids, attention_mask=mask)` to
 get the final normalized hidden states at their original positions.
+As with `model(ids)`, omit `attention_mask` for an unpadded batch.
 Padded states are zero. Pass a matrix with `width` columns to
 `model.project(states)` to apply the same registered output layer.
 These calls add no parameters or checkpoint keys. The ordinary

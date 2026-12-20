@@ -71,7 +71,7 @@ impl<'p> Builder<'p, '_> {
     match builtin {
       PythonCallback | PythonNamedCallback => {
         arity(span, args.len(), 1)?;
-        self.python_callback(&args[0], matches!(builtin, PythonNamedCallback))
+        self.python_callback(&args[0], matches!(builtin, PythonNamedCallback), &[])
       }
       DictFromKeys(template) => self.dict_from_keys(path, template, args, hint, span),
       IntFromBytes => self.read_integer(args, span),

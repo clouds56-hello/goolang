@@ -16,7 +16,11 @@ typedef PyObject *(*KeywordGuard)(PyObject *, PyObject *, PyCFunction);
 static PyObject *keyword_call(KeywordGuard enter, PyObject *target,
     PyObject *args, PyObject *kwargs,
     PyCFunction body, const char *name, Py_ssize_t count, Py_ssize_t prefix,
-    Py_ssize_t required, const Keyword *labels) {
+    Py_ssize_t required, const Keyword *labels, PyObject *defaults) {
+  // Exports use Ellipsis as a request to run a Goo initializer. For
+  // callbacks, fill only genuinely missing slots from the captured tuple.
+  if (defaults == Py_None) defaults = NULL;
+  if (defaults) required = count - PyTuple_GET_SIZE(defaults);
   Py_ssize_t given = PyTuple_GET_SIZE(args);
   if (given < prefix || given > count) {
     return PyErr_Format(PyExc_TypeError, "%s() needs between %zd and %zd positional arguments",
@@ -58,7 +62,8 @@ static PyObject *keyword_call(KeywordGuard enter, PyObject *target,
   for (Py_ssize_t i = 0; i < count - prefix; i++) {
     if (!PyTuple_GET_ITEM(ordered, labels[i].slot)) {
       if (labels[i].slot >= required) {
-        PyTuple_SET_ITEM(ordered, labels[i].slot, Py_NewRef(Py_Ellipsis));
+        PyObject *fallback = defaults ? PyTuple_GET_ITEM(defaults, labels[i].slot - required) : Py_Ellipsis;
+        PyTuple_SET_ITEM(ordered, labels[i].slot, Py_NewRef(fallback));
         continue;
       }
       Py_DECREF(ordered);

@@ -24,7 +24,7 @@ fn mixed(forward: PyObject, device: str) -> PyObject {
       return Result::Ok(forward(input_ids, attention_mask));
     }
     Result::Err("autocast did not return scores")
-  })
+  }, attention_mask: None)
 }
 
 fn mixed_head(project: PyObject, device: str) -> PyObject {

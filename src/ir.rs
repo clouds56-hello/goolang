@@ -132,6 +132,9 @@ pub enum PythonOp {
   Callback {
     adapter: usize,
     closure: Reg,
+    /// Explicit defaults on this instance in trailing parameter order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    defaults: Vec<PythonArg>,
   },
   /// Require an exact built-in result before importing a typed value.
   Checked {
@@ -205,6 +208,18 @@ pub struct Function {
 }
 
 impl Function {
+  // A positional input after a named one forces both into the prefix.
+  pub(crate) fn python_positional_only(&self) -> usize {
+    if self.parameter_labels.is_empty() {
+      return self.params.len();
+    }
+    self
+      .parameter_labels
+      .iter()
+      .rposition(Option::is_none)
+      .map_or(0, |i| i + 1)
+  }
+
   pub(crate) fn python_result(&self) -> (&Ty, Option<&Ty>) {
     if self.python_raises {
       let outcome = self

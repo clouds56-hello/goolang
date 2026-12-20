@@ -258,10 +258,27 @@ impl Builder {
   fn python_op(&mut self, op: &PythonOp) {
     match op {
       PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
-      PythonOp::Callback { adapter, closure } => {
+      PythonOp::Callback {
+        adapter,
+        closure,
+        defaults,
+      } => {
         // Keep the closure tuple alive after its creator has returned.
         self.global("$python.functools.partial", true);
-        self.global(&format!("$f{adapter}"), false);
+        let name = format!("$f{adapter}");
+        if defaults.is_empty() {
+          self.global(&name, false);
+        } else {
+          // Registrations share the adapter's code but each function
+          // owns its own defaults. An explicit Ellipsis remains a value.
+          for arg in defaults {
+            self.load(arg.reg);
+          }
+          self.asm.op(BuildTuple, defaults.len() as u32);
+          self.global(&name, false);
+          self.attr("__code__");
+          self.make_function(true);
+        }
         self.load(*closure);
         self.asm.op(Call, 2);
       }

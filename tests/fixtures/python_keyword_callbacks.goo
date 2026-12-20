@@ -74,3 +74,65 @@ pub fn invoke(visit: Object) -> Object {
 pub fn retain(owner: Object) -> Object {
   PyObject::named_callback((value: Object) => (owner, value))
 }
+
+pub fn default_scale(offset: i32, factor: i32) -> Object {
+  PyObject::named_callback((value: i32, scale: i32) => value * scale + offset, scale: factor)
+}
+
+pub fn default_difference(amount: i32) -> Object {
+  PyObject::named_callback(difference, right: amount)
+}
+
+pub fn default_bound(event: Object) -> Object {
+  Object::named_callback(
+    counter(event).advance,
+    count: i32(event()),
+    amount: i32(event()),
+  )
+}
+
+pub fn default_mask() -> Object {
+  PyObject::named_callback(
+    (input_ids: Object, attention_mask: Object) => (input_ids, attention_mask),
+    attention_mask: None,
+  )
+}
+
+pub fn default_prefix() -> Object { PyObject::named_callback(partial, z: 8, _arg1: 2) }
+
+pub fn default_pair() -> Object {
+  PyObject::named_callback(
+    (pair @ (x, y): (i32, i32), weight: i32) => (x - y) * weight,
+    pair: (5, 2), weight: 3,
+  )
+}
+
+pub fn default_values() -> Object {
+  PyObject::named_callback(
+    (values: [int], flag: bool, tag: str, extra: Object) => (values, flag, tag, extra),
+    values: [1, 2], flag: false, tag: "Goo", extra: [4, 5],
+  )
+}
+
+pub fn default_conditional(enabled: bool) -> Object {
+  PyObject::named_callback(same::<int>, item: if enabled { 34n } else { 8n })
+}
+
+pub fn default_identity(owner: Object, fallback: Object) -> Object {
+  PyObject::named_callback((item: Object) => (owner, item), item: fallback)
+}
+
+pub fn default_result(visit: Object, failure: Object) -> Object {
+  PyObject::named_callback((items: [int], accept: bool) -> Result<Object, Object> {
+    if !accept { return Result::Err(failure); }
+    Result::Ok(visit(items))
+  }, items: [], accept: true)
+}
+
+pub fn default_unicode() -> Object {
+  PyObject::named_callback((城市: str, café: str) => 城市 + café, café: "茶")
+}
+
+pub fn default_hidden() -> Object {
+  PyObject::named_callback((_closure: i32, _closure_: i32) => _closure - _closure_, _closure_: 4)
+}

@@ -226,6 +226,7 @@ pub(super) fn generate(
           "guard",
           "module",
           &format!("call_{id}"),
+          None,
         );
       }
       (

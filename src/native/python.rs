@@ -151,6 +151,7 @@ pub(super) fn keyword_dispatch(
   guard: &str,
   target: &str,
   body: &str,
+  defaults: Option<&str>,
 ) {
   let count = params.names.len();
   let mut labels: Vec<_> = params
@@ -164,7 +165,7 @@ pub(super) fn keyword_dispatch(
   for (slot, label) in labels {
     writeln!(out, "    {{ {}, {slot} }},", escape(label.as_bytes())).unwrap();
   }
-  let omitted = if params.required < count {
+  let omitted = if params.required < count || defaults.is_some() {
     format!("PyTuple_GET_SIZE(args) < {count} || ")
   } else {
     String::new()
@@ -172,8 +173,8 @@ pub(super) fn keyword_dispatch(
   writeln!(
     out,
     "  }};
-  if ({omitted}(kwargs && PyDict_GET_SIZE(kwargs))) return keyword_call({guard}, {target}, args, kwargs, {body}, {}, {count}, {}, {}, labels);",
-    escape(name.as_bytes()), params.positional_only, params.required,
+  if ({omitted}(kwargs && PyDict_GET_SIZE(kwargs))) return keyword_call({guard}, {target}, args, kwargs, {body}, {}, {count}, {}, {}, labels, {});",
+    escape(name.as_bytes()), params.positional_only, params.required, defaults.unwrap_or("NULL"),
   ).unwrap();
 }
 
@@ -222,6 +223,7 @@ static PyObject *adapter_call_{id}(PyObject *state, PyObject *args{extra}) {{"
         "callback_guard",
         "state",
         &format!("adapter_body_{id}"),
+        Some("PyTuple_GET_ITEM(state, 2)"),
       );
     }
     let doc = if params.names.is_empty() {
@@ -429,8 +431,24 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
           self.positional(right)
         )
       }
-      PythonOp::Callback { adapter, closure } => {
-        format!("py_callback(&adapter_{adapter}, r[{closure}])")
+      PythonOp::Callback {
+        adapter,
+        closure,
+        defaults,
+      } => {
+        let values = if defaults.is_empty() {
+          "NULL".to_owned()
+        } else {
+          let args = defaults
+            .iter()
+            .map(|arg| self.positional(arg))
+            .collect::<Vec<_>>();
+          format!("(const GooArg[]){{{}}}", args.join(", "))
+        };
+        format!(
+          "py_callback(&adapter_{adapter}, r[{closure}], {}, {values})",
+          defaults.len()
+        )
       }
       PythonOp::Attribute(base, name) => format!(
         "py_hold(PyObject_GetAttrString(py_get(r[{base}]), {}))",

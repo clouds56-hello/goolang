@@ -41,10 +41,17 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           | PythonOp::Unpack(r, _)
           | PythonOp::UnpackRest(r, ..)
           | PythonOp::Unary(_, r)
-          | PythonOp::Callback { closure: r, .. }
           | PythonOp::Convert(_, r)
           | PythonOp::Checked { value: r, .. }
           | PythonOp::Repr(r) => visit(r),
+          PythonOp::Callback {
+            closure, defaults, ..
+          } => {
+            visit(closure);
+            for arg in defaults {
+              visit(&mut arg.reg);
+            }
+          }
           PythonOp::Next(r, end) | PythonOp::IsEnd(r, end) => {
             visit(r);
             visit(end);

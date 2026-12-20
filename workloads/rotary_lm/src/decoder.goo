@@ -127,10 +127,10 @@ pub fn make_decoder(
   model.head = head;
   model.forward = PyObject::named_callback((input_ids: PyObject, attention_mask: PyObject) => {
     decoder.forward(input_ids, attention_mask)
-  });
+  }, attention_mask: None);
   model.forward_hidden = PyObject::named_callback((input_ids: PyObject, attention_mask: PyObject) => {
     decoder.forward_hidden(input_ids, attention_mask)
-  });
+  }, attention_mask: None);
   model.project = PyObject::callback((states: PyObject) => head(states));
   Result::Ok(model)
 }

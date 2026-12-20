@@ -125,3 +125,6 @@ and [epoch loop](../workloads/causal_epoch/README.md) worked together
 as two installed wheels on each host. The [training client](../tests/fixtures/keyword_forward.py)
 matched PyTorch on logits, gradients, weights and AdamW state for
 three updates. The existing positional callback remains unchanged.
+
+[RFC 0238](0238-python-callback-defaults.md) adds explicit optional
+parameters at callback registration.

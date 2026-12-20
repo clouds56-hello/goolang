@@ -849,18 +849,50 @@ its state dictionary.
 - Pass an inline typed lambda, a direct function such as
   `PyObject::named_callback(score)` or a bound method such as
   `PyObject::named_callback(window.split)`. A bound receiver
-  is already supplied. Every other argument is required, including
-  parameters with a Goo default.
+  is already supplied. Without explicit callback defaults, every
+  other argument is required, including parameters with a Goo default.
 - A stored function value has no labels in its type. Wrap it with
   `PyObject::named_callback((value: i32) => f(value))` to choose
   a stable Python name.
 - An unnamed pattern and everything before it remain positional-only.
   Use `pair @ (x, y)` to name the whole pair. The fields `x` and
-  `y` are locals. Missing, duplicate and unknown arguments raise
-  `TypeError` before the body runs.
+  `y` are locals. Missing required arguments, duplicate arguments
+  and unknown names raise `TypeError` before the body runs.
 - `PyObject::callback` keeps its positional-only interface. Both
   forms use the same conversions, error handling and capture rules.
   See [RFC 0219](../rfcs/0219-python-keyword-callbacks.md).
+
+### Give a callback default arguments
+
+Register `PyObject::named_callback(score, scale: 2, offset: 3)`
+for a function taking `value`, `scale` and `offset`. Python sees
+`(value, scale=2, offset=3)` and can call `f(7)`, `f(7, 5)` or
+`f(value=7, offset=1)`. Defaults must cover consecutive parameters
+at the end. Each needs a public keyword name.
+
+The [rotary decoder](../workloads/rotary_lm/src/decoder.goo)
+accepts `model(input_ids=ids)` for an unpadded batch. Its Goo
+registration uses the following form.
+
+```rust
+model.forward = PyObject::named_callback((input_ids: PyObject, attention_mask: PyObject) => {
+  decoder.forward(input_ids, attention_mask)
+}, attention_mask: None);
+```
+
+Goo evaluates the target first and the default expressions once,
+in written order, when creating the callback. Each checked default
+must have the parameter's Goo type. For a `PyObject` parameter,
+use any [Python argument](#imports-and-values), including `None`.
+Python callers can override a default with an explicit value, even
+`None` or `Ellipsis`. A mutable Python object used as a default stays
+shared across omissions. Use `None` and create the object inside the
+callback when it should be fresh for each call.
+
+See [RFC 0238](../rfcs/0238-python-callback-defaults.md) for a
+runnable example. Native callbacks with defaults use Python's
+`inspect` module at registration for signatures with ASCII names
+that are valid Python parameters.
 
 ### Receive a batch and report a bad row
 

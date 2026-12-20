@@ -513,16 +513,20 @@ impl Builder {
       .constants
       .push(Constant::Function(Box::new(function)));
     self.asm.op(LoadConst, id);
+    self.make_function(defaults > 0);
+    self.store_name(name);
+  }
+
+  fn make_function(&mut self, defaults: bool) {
     // From 3.13 onward the defaults tuple is attached after creation.
-    if defaults > 0 && self.asm.version == Version::Py312 {
+    if defaults && self.asm.version == Version::Py312 {
       self.asm.op(MakeFunction, 1);
     } else {
       self.asm.op(MakeFunction, 0);
-      if defaults > 0 {
+      if defaults {
         self.asm.op(SetFunctionAttribute, 1);
       }
     }
-    self.store_name(name);
   }
 
   // The outer result stays in a private wrapper local. Goo calls use

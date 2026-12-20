@@ -23,19 +23,15 @@ pub(crate) struct Parameters {
 impl Parameters {
   pub fn new(function: &Function) -> Self {
     let labels = &function.parameter_labels;
+    let positional_only = function.python_positional_only();
     if labels.is_empty() {
       return Self {
         names: vec![],
-        positional_only: function.params.len(),
+        positional_only,
         required: function.params.len(),
       };
     }
     debug_assert_eq!(labels.len(), function.params.len());
-    // A positional input after a named one forces both into the prefix.
-    let positional_only = labels
-      .iter()
-      .rposition(Option::is_none)
-      .map_or(0, |i| i + 1);
     let used: BTreeSet<_> = labels.iter().flatten().map(String::as_str).collect();
     let names = labels
       .iter()

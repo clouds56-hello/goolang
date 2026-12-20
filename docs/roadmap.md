@@ -8,14 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, make attention masks optional in Python calls to Goo models.
-Then test moving an existing Python decoder into Goo with its learned weights intact.
+Next, test moving an existing Python decoder into Goo with its learned weights intact.
+Then compare training on multiple processes with a single-process reference.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Support optional Python callback arguments | Call a Goo model with just the input IDs or with an explicit attention mask and check Python argument errors |
-| 2 | Load weights from an existing Python decoder | Check that a compatible rotary architecture keeps its logits, gradients and continuations across the move |
-| 3 | Train a rotary decoder across multiple processes | Match single-process updates and token counts when workers see different amounts of padding |
+| 1 | Load weights from an existing Python decoder | Check that a compatible rotary architecture keeps its logits, gradients and continuations across the move |
+| 2 | Train a rotary decoder across multiple processes | Match single-process updates and token counts when workers see different amounts of padding |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -579,6 +578,14 @@ saved 1,048,576 parameters and 8 MiB of AdamW moments in a
 names over one storage buffer. The [tests](../tests/rotary_tying.py)
 check that both gradient paths reach the same parameter after
 device changes and reloads.
+
+### 62. Omit optional arguments when Python calls Goo
+
+[Callback defaults](python.md#give-a-callback-default-arguments)
+let a Python client pass `model(input_ids=ids)` to the
+[rotary decoder](../workloads/rotary_lm/README.md#use-the-model-in-an-existing-client).
+Supplying the mask by position or name still works. Both hosts
+expose the registered defaults to Python signature inspection.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

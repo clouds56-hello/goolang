@@ -1,6 +1,6 @@
 # RFC 0238 · Explicit defaults for Python keyword callbacks
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [keyword callbacks](0219-python-keyword-callbacks.md), [rotary decoder](0220-rotary-decoder.md)
 
@@ -112,5 +112,20 @@ tools that inspect a callable signature?
 
 ## Decision and evidence
 
-Proposed to let existing Python projects call a Goo model using
-their current batch keys.
+Implemented explicit registration-time defaults on
+`PyObject::named_callback`. The [checker](../src/check/python.rs)
+validates the named suffix and preserves expression order. The
+[bytecode emitter](../src/python/emit.rs) gives each registration
+its own function defaults. The [native adapter](../src/native/callbacks.c)
+retains real objects in collector-visible state and exposes defaults
+on supported signatures. Omission is distinct from an explicit
+`None` or `Ellipsis`.
+
+[Compiler cases](../tests/cli/python_keyword_callbacks.rs) and the
+[Python client](../tests/fixtures/python_keyword_callbacks.py)
+cover both hosts on CPython 3.12–3.14, including reentry, shared
+mutable objects, wide signatures, collection and failures. The
+[rotary client](../tests/rotary_decoder.py) checked equivalent
+unpadded results and gradients with the mask absent and explicitly
+`None` on CPU and CUDA. Training, isolated wheel clients and the
+reproducible artifact checks passed.

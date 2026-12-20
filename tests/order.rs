@@ -123,8 +123,9 @@ fn typed_python_bindings_keep_their_lexical_target_in_any_order() {
           "fn has(x: Obj) -> bool { lib::type(x) is lib::list && 3 in x && seen(x) }",
           "fn seen((..prefix, last): Obj, first: Obj = prefix) -> bool { first is prefix && int(last) == 3 }",
           "use python::PyObject as Obj;",
-          "fn main() { println(count([power(4.0)].map(root)), try_root(-1.0).is_err(), Obj::callback(root)(9.0), has(lib::list([3]))); }",
-          "#[test] fn test_root() { assert(float(Obj::callback(root)(power(7.0))) == 7.0 && try_root(0.0).is_ok()); }",
+          "fn exponent(x: float) -> Obj { Obj::named_callback(power, exp: x) }",
+          "fn main() { println(count([power(4.0)].map(root)), try_root(-1.0).is_err(), Obj::callback(root)(9.0), has(lib::list([3])), exponent(3.0)(n: 2.0)); }",
+          "#[test] fn test_root() { assert(float(Obj::callback(root)(power(7.0))) == 7.0 && try_root(0.0).is_ok() && float(exponent(2.0)(3.0)) == 9.0); }",
         ],
       ),
       (

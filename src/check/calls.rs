@@ -298,6 +298,12 @@ impl Builder<'_, '_> {
     let expected = hint.known();
     if let ExprKind::Variant(path, member) = &callee.value {
       if let Some(builtin) = self.builtin_member(path, member, types)? {
+        if !labels.is_empty()
+          && matches!(builtin, crate::resolve::BuiltinMember::PythonNamedCallback)
+        {
+          arity(span, args.len(), 1)?;
+          return self.python_callback(&args[0], true, labels);
+        }
         if let Some((label, _)) = labels.first() {
           return Err(
             label
