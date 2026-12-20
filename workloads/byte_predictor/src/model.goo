@@ -3,16 +3,25 @@ use python::torch::Tensor;
 use python::torch::nn::{Module, Embedding, GRU, Linear};
 use python::types::MethodType;
 
+// This file uses Module only for BytePredictor. These signatures
+// describe calls to its children, including their PyTorch hooks.
+#[pyi]
+impl Module {
+  fn embedding(self, _: Tensor) -> Tensor;
+  fn recurrent(self, _: Tensor) -> (Tensor, Tensor);
+  fn output(self, _: Tensor) -> Tensor;
+}
+
 // Right padding cannot affect earlier recurrent states. The epoch
 // loop uses the attention mask when selecting targets for the loss.
 fn forward(model: Module, input_ids: Tensor, attention_mask: Tensor) -> dict<str, Tensor> {
-  let features = model.embedding(input_ids)$Tensor;
-  let (hidden, _) = model.recurrent(features)$(Tensor, Tensor);
-  {"logits": model.output(hidden)$Tensor}
+  let features = model.embedding(input_ids);
+  let (hidden, _) = model.recurrent(features);
+  {"logits": model.output(hidden)}
 }
 
 pub fn make_model() -> Module {
-  let model = Module()$Module;
+  let model = Module();
   model.embedding = Embedding(256, 32);
   model.recurrent = GRU(32, 64, batch_first: true);
   model.output = Linear(64, 256);

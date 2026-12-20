@@ -1,12 +1,16 @@
 """Compare the migrated model and collator with the original training client."""
 
+from contextlib import redirect_stdout
 from copy import deepcopy
 import gc
 from importlib.metadata import requires
 import inspect
+from io import StringIO
 from pathlib import Path
+import runpy
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import weakref
 
 import torch
@@ -30,6 +34,31 @@ if installed:
   assert requires("byte_predictor") == ["torch"]
 
 torch.set_num_threads(1)
+
+
+def check_child_results(model, batch):
+  children = list(model.children())
+  for index, invalid in enumerate(["invalid", (batch["input_ids"], None), False]):
+    calls = []
+
+    def observe(layer, args):
+      calls.append(layer)
+
+    def replace(layer, args, output):
+      return invalid
+
+    handles = [layer.register_forward_pre_hook(observe) for layer in children]
+    handles.append(children[index].register_forward_hook(replace))
+    try:
+      model(**batch)
+    except TypeError as error:
+      assert "Tensor" in str(error), error
+      assert calls == children[:index + 1]
+    else:
+      raise AssertionError("expected a child result check")
+    finally:
+      for handle in handles:
+        handle.remove()
 
 
 def check_binding():
@@ -60,6 +89,8 @@ def check_binding():
     for handle in handles:
       handle.remove()
 
+  check_child_results(model, batch)
+  exact(model(**batch), ref(**batch))
   copy = deepcopy(model)
   copy.output = nn.Linear(64, 256)
   with torch.no_grad():
@@ -125,10 +156,34 @@ def check_training(path, dtype):
   assert model.training and all(layer.training for layer in model.children())
 
 
+def check_command(train):
+  client = str(project / "examples/causal_epoch/host.py")
+  held_out = train.with_name("held_out.bin")
+  held_out.write_bytes(bytes(reversed(range(256))))
+
+  def run(*args):
+    out = StringIO()
+    argv = [client, str(train), str(held_out), *args]
+    with redirect_stdout(out), patch.object(sys, "argv", argv):
+      runpy.run_path(client, run_name="__main__")
+    lines = out.getvalue().splitlines()
+    assert len(lines) == 5 and all(line.startswith(f"epoch {i} ") for i, line in enumerate(lines))
+    return lines
+
+  with patch.dict(sys.modules, {"byte_predictor": None}):
+    expected = run()
+  with patch.object(goo, "make_model", wraps=goo.make_model) as make:
+    with patch.object(goo, "collate", wraps=goo.collate) as pack:
+      assert run("--goo") == expected
+      make.assert_called_once_with()
+      assert pack.called
+
+
 check_binding()
 with TemporaryDirectory() as tmp:
   path = Path(tmp) / "input.bin"
   path.write_bytes(bytes(range(256)) * 8 + bytes(range(13)))
   for dtype in (torch.float32, torch.float64):
     check_training(path, dtype)
-print(goo.__file__, "BytePredictor, hooks, uneven batches and 3 updates matched in FP32 and FP64")
+  check_command(path)
+print(goo.__file__, "BytePredictor, hooks, 3 updates in FP32 and FP64 and all 5 CLI reports matched")

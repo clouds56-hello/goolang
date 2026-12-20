@@ -41,11 +41,16 @@ Omit `--goo` to run the original Python model. The separate
   Each forward pass reads the current children and invokes them as
   modules. A hook that changes the embedding output affects the GRU.
   A copied model uses its own projection.
-- The registered children are dynamic attributes on `nn.Module`.
-  [Inline checks](../../rfcs/0255-postfix-type-ascription.md) keep
-  their results typed. The GRU returns a pair of tensors. The
-  projection's result goes into the `logits` entry expected by the
-  existing client.
+- PyTorch registers the children at runtime. A file-local
+  [`#[pyi] impl Module`](../../docs/python.md#describe-python-calls-with-pyi)
+  describes the three calls. Goo infers `Tensor` for
+  `model.embedding(input_ids)` and `model.output(hidden)`, and
+  `(Tensor, Tensor)` for `model.recurrent(features)`. A hook that
+  returns an invalid result fails at that call.
+- All `Module` values in this file share those signatures. Keep
+  other architectures in their own files. Reading `model.embedding`
+  as a value is still dynamic. The declarations describe calls
+  and do not add any children to a Python object.
 - [`collate`](src/batches.goo) accepts a list of one-dimensional
   CPU tensors. PyTorch pads the rows on the right. A local `#[pyi]`
   signature types the size queries. The mask comes from row lengths
@@ -63,9 +68,12 @@ The last mean loss was `3.114082` with 1,048 of 4,868 targets correct.
 
 The [comparison test](../../tests/byte_predictor.py) uses the original
 Python class and collator as the reference. It checks right padding,
-hooks, child replacement, logits and three AdamW updates, including a
-partial accumulation group. It compares gradients, weights, optimizer
-state and validation reports with zero tolerance in FP32 and FP64.
+hook results, child replacement, logits and three AdamW updates,
+including a partial accumulation group. It compares gradients,
+weights, optimizer state and validation reports with zero tolerance
+in FP32 and FP64. It also runs the original command with the Goo
+predictor unavailable, then verifies `--goo` uses both Goo functions
+and prints the same five reports on a small test corpus.
 
 ```sh
 GOO_TEST_NATIVE=1 cargo test --locked --release --test python causal_epoch_client -- --ignored --nocapture

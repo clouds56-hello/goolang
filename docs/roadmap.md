@@ -9,11 +9,12 @@ tensor storage, autograd and the default optimizer.
 ## What comes next
 
 The [byte predictor migration](../workloads/byte_predictor/README.md)
-uses inline checks for children registered dynamically on a PyTorch
-module. The next question is how to describe those attributes once
-and keep calling the actual modules, including their hooks. Use the
-[existing comparison](../tests/byte_predictor.py) to check identity,
-training results and optimizer state as inference improves.
+uses file-local signatures for calls to registered PyTorch children.
+The next question is how to type an attribute read such as
+`model.embedding.weight` when two models in the same file have
+different children. Keep Python's live lookup and use the
+[existing comparison](../tests/byte_predictor.py) to check hooks,
+object identity, training results and optimizer state.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -790,7 +791,9 @@ The [same Python client](../examples/causal_epoch/host.py) accepts
 `--goo` to use a [Goo model and collator](../workloads/byte_predictor/README.md).
 Bytecode and native wheels reproduced all five validation lines.
 [Update comparisons](../tests/byte_predictor.py) also matched every
-gradient, parameter and AdamW moment in FP32 and FP64.
+gradient, parameter and AdamW moment in FP32 and FP64. The
+[model](../workloads/byte_predictor/src/model.goo) uses `#[pyi]`
+to check child results before the next layer runs.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

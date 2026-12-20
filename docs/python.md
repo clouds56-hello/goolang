@@ -830,6 +830,15 @@ runs hooks on the module call.
   result. A method without a signature stays dynamic. Check a single
   result [with a suffix](#check-a-single-result).
 
+A callable can be a child module registered at runtime. The
+[byte predictor](../workloads/byte_predictor/src/model.goo) declares
+`fn recurrent(self, _: Tensor) -> (Tensor, Tensor);` in its
+`#[pyi] impl Module`. The expression `model.recurrent(features)`
+calls the current child with its hooks and checks the pair it
+returns. Reading `model.recurrent` alone still gives a `PyObject`.
+Keep the file focused on that architecture, since every `Module`
+in the file shares the signature.
+
 The [standard-library example](../rfcs/0257-python-call-signatures.md#guide)
 works without PyTorch. For a reusable Goo function that takes
 positional arguments to Python, use a binding.
