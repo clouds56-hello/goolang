@@ -16,7 +16,7 @@ and the file-split experiment are on hold.
 | Priority | Next step | Completion check |
 | --- | --- | --- |
 | 1 | [Postfix type checks and conversions](../rfcs/0255-postfix-type-ascription.md) | Check a dynamic result once and distinguish it from an explicit conversion |
-| 2 | Use Python classes as Goo types | Keep Python identity, subclass behavior and gradients through both hosts |
+| 2 | [Use Python classes as Goo types](../rfcs/0256-python-class-types.md) | Keep Python identity, subclass behavior and gradients through both hosts |
 | 3 | Describe Python interfaces with `#[pyi]` | Check calls and infer method results while permitting dynamic libraries |
 | 4 | Reuse existing Python type information | Check an existing package without running it during compilation |
 
