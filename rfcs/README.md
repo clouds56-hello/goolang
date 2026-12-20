@@ -259,3 +259,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0238](0238-python-callback-defaults.md) | Explicit defaults for Python keyword callbacks | Implemented |
 | [0239](0239-llama-weight-transfer.md) | Transfer weights between Python and Goo rotary decoders | Implemented |
 | [0240](0240-parallel-causal-epoch.md) | Train a causal epoch on uneven worker inputs | Proposed |
+| [0241](0241-rotary-fine-tuning.md) | Fine-tune transferred weights with the rotary command | Proposed |
