@@ -19,13 +19,8 @@ fn read(path: str) -> PyObject {
 
 fn parameter_names(weights: PyObject) -> [str] = py::list;
 
-fn restore(weights: PyObject, dims: Dimensions, variant: str, device: str) -> PyObject {
+fn template(dims: Dimensions, variant: str) -> PyObject {
   require(variant == "default" || variant == "kernel", "model variant");
-  require(bool(py::isinstance(weights, py::dict)), "weights");
-  if str(torch::device(device).type) == "meta" {
-    println("Choose a device with storage for the saved model.");
-    assert(false);
-  }
   let mut model = py::dict();
   // Allocate only shape metadata. Assigning saved tensors replaces the
   // placeholders and leaves the caller's random generators untouched.
@@ -36,15 +31,28 @@ fn restore(weights: PyObject, dims: Dimensions, variant: str, device: str) -> Py
       build_model("meta", dims)
     };
   }
-  let expected = model.state_dict();
+  model
+}
+
+fn check_parameters(weights: PyObject, expected: PyObject, device: str) {
+  require(bool(py::isinstance(weights, py::dict)), "weights");
   let keys = parameter_names(expected);
   require(int(py::len(weights)) == int(keys.len()), "parameter count");
   for key in keys {
     require(bool(operator::contains(weights, key)), f"missing parameter {key}");
     let weight = weights[key];
-    require(float32(weight).and_then(t => t.require_device("cpu")).is_ok() &&
+    require(float32(weight).and_then(t => t.require_device(device)).is_ok() &&
       bool(operator::eq(weight.shape, expected[key].shape)), f"parameter {key}");
   }
+}
+
+fn restore(weights: PyObject, dims: Dimensions, variant: str, device: str) -> PyObject {
+  if str(torch::device(device).type) == "meta" {
+    println("Choose a device with storage for the saved model.");
+    assert(false);
+  }
+  let model = template(dims, variant);
+  check_parameters(weights, model.state_dict(), "cpu");
   check_embedding(weights, dims.tie_embeddings);
   model.load_state_dict(weights, strict: true, assign: true);
   place(model, device, dims.tie_embeddings).eval()
@@ -52,8 +60,12 @@ fn restore(weights: PyObject, dims: Dimensions, variant: str, device: str) -> Py
 
 #[python(defaults)]
 pub fn load_checkpoint(path: str, device: str = "cpu") -> PyObject {
-  let saved = read(path);
-  require(bool(operator::contains(saved, "version")) && number(saved, "version") == VERSION,
+  from_checkpoint(read(path), device)
+}
+
+fn from_checkpoint(saved: PyObject, device: str) -> PyObject {
+  require(!bool(operator::contains(saved, "format")) && bool(operator::contains(saved, "version")) &&
+    number(saved, "version") == VERSION,
     "version (expected a full training checkpoint)");
   require(bool(operator::contains(saved, "settings")) && bool(operator::contains(saved, "model")),
     "missing model or settings");

@@ -3899,6 +3899,12 @@ fn byte_lm_recomputation() {
   run_data_pipeline("recompute");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_standalone_model() {
+  run_data_pipeline("standalone_model");
+}
+
 fn default_dimensions(cmd: &mut Command) -> &mut Command {
   cmd
     .env_remove("GOO_LEARNING_RATE")
@@ -3953,6 +3959,7 @@ fn run_data_pipeline(suite: &str) {
         | "best_validation"
         | "collation"
         | "recompute"
+        | "standalone_model"
     );
     if suite == "resume" || extension_client {
       let ops = Package::load("workloads/train_ops")

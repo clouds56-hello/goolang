@@ -2,9 +2,9 @@
 use python::{PyObject, torch};
 use datasets::collation::causal_batch;
 use model::{context_length, VOCAB};
-use bpe::lib::{vocab_size, encode_batch};
+use bpe::lib::encode_batch;
 use batches::MAX_BATCH_SIZE;
-use vocabulary::bpe_vocabulary;
+use vocabulary::resolve_vocabulary;
 
 type Tensors = Result<(PyObject, PyObject), str>;
 
@@ -103,15 +103,9 @@ pub fn make_text_collator(
   if prompt_field == "" || completion_field == "" || prompt_field == completion_field {
     return Result::Err("expected two distinct nonempty field names");
   }
-  let saved = bpe_vocabulary(model);
-  if saved.len() != 0 && vocab.len() != 0 && saved != vocab {
-    return Result::Err("vocabulary differs from the saved vocabulary");
-  }
-  let rules = if vocab.len() == 0 { saved } else { vocab };
-  if rules.len() == 0 {
-    if batch.vocab_size != VOCAB { return Result::Err("expected 256 bytes or a BPE vocabulary"); }
-  } else if vocab_size(rules)? != batch.vocab_size {
-    return Result::Err("byte-pair vocabulary size mismatch");
+  let rules = resolve_vocabulary(model, vocab, batch.vocab_size)?;
+  if rules.len() == 0 && batch.vocab_size != VOCAB {
+    return Result::Err("expected 256 bytes or a BPE vocabulary");
   }
   let text = TextCollator { batch, prompt: prompt_field, completion: completion_field, vocab: rules };
   Result::Ok(PyObject::callback(text.prepare))

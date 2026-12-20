@@ -103,6 +103,8 @@ fn prepare(
   require(bool(py::isinstance(saved, py::dict)) && bool(operator::contains(saved, "version")) &&
     number(saved, "version") == VERSION,
     "version (GOO_RESUME needs a full training state)");
+  require(!bool(operator::contains(saved, "format")) && bool(operator::contains(saved, "settings")),
+    "GOO_RESUME needs a full training state");
   require(saved_vocabulary(saved["settings"], vocab_size) == vocabulary, "byte-pair vocabulary");
   require(bool(operator::eq(saved["settings"], settings)) &&
     tied(saved["settings"]) == dims.tie_embeddings, "settings or corpus");

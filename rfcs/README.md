@@ -219,7 +219,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0198](0198-activation-checkpointing.md) | Recompute transformer layers during backward | Implemented |
 | [0199](0199-python-dictionaries.md) | Typed string dictionaries at the Python boundary | Implemented |
 | [0200](0200-prompt-completion-records.md) | Tokenize prompt and completion records for training | Implemented |
-| [0201](0201-standalone-models.md) | Standalone model export | Proposed |
+| [0201](0201-standalone-models.md) | Standalone model export | Implemented |
 | [0202](0202-supervised-fine-tuning.md) | Supervised fine-tuning from JSON Lines | Proposed |
 | [0203](0203-completion-evaluation.md) | Evaluate completion predictions on held-out records | Proposed |
 | [0204](0204-python-object-assignment.md) | Assign Python attributes and items | Proposed |

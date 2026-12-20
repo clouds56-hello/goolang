@@ -1,0 +1,114 @@
+// A model for generation or a fresh optimizer. Training-state versions
+// and data sources are deliberately independent of this file format.
+use python::{PyObject, operator, torch};
+use python::builtins as py;
+use checkpoint::{conflicts, save_file};
+use cursor::{number, require};
+use dimensions::{Dimensions, model_config};
+use inference::{read, parameter_names, template, check_parameters, restore, from_checkpoint};
+use vocabulary::{resolve_vocabulary, saved_vocabulary};
+
+const FORMAT: str = "goo.byte_lm";
+const VERSION: int = 1n;
+
+fn text(data: PyObject, key: str) -> str = operator::getitem;
+
+fn dimensions(dims: Dimensions) -> PyObject {
+  py::dict(
+    vocab_size: dims.vocab_size, context: dims.context, width: dims.width,
+    heads: dims.heads, layers: dims.layers, ff_width: dims.ff_width,
+    tie_embeddings: dims.tie_embeddings,
+  )
+}
+
+// Copy each logical parameter once. A view into a large buffer should
+// never cause unrelated storage to travel with the model.
+fn copy_weights(model: PyObject, dims: Dimensions, variant: str) -> PyObject {
+  let device = str(model["tokens"].weight.device);
+  require(device != "meta", "model needs stored weights");
+  let source = model.state_dict();
+  check_parameters(source, template(dims, variant).state_dict(), device);
+  let weights = py::dict();
+  for key in parameter_names(source) {
+    if key != "head.weight" || !dims.tie_embeddings {
+      let weight = source[key].detach().to("cpu", copy: true, memory_format: torch::contiguous_format);
+      operator::setitem(weights, key, weight);
+    }
+  }
+  if dims.tie_embeddings { operator::setitem(weights, "head.weight", weights["tokens.weight"]); }
+  weights
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn save_model(model: PyObject, path: str, vocab: bytes = b"") -> Result<(), str> {
+  if path == "" { return Result::Err("expected a model path"); }
+  let dims = Dimensions::from_options(model_config(model));
+  let rules = resolve_vocabulary(model, vocab, dims.vocab_size)?;
+  let variant = if bool(py::hasattr(model["norm"], "goo_sum_squares")) {
+    "kernel"
+  } else {
+    "default"
+  };
+  let saved = py::dict(
+    format: FORMAT, version: VERSION, dimensions: dimensions(dims),
+    variant: variant, weights: copy_weights(model, dims, variant),
+  );
+  if rules.len() != 0 { operator::setitem(saved, "bpe_vocab", rules); }
+  save_file(saved, path);
+  Result::Ok(())
+}
+
+fn check_storage(weights: PyObject, tied: bool) {
+  require(bool(operator::is_(py::type(weights), py::dict)), "model weights");
+  let seen = py::set();
+  for key in parameter_names(weights) {
+    let value = weights[key];
+    require(bool(operator::is_(py::type(value), torch::Tensor)) && !bool(value.requires_grad) &&
+      bool(value.is_contiguous()) &&
+      int(value.untyped_storage().nbytes()) == int(value.numel()) * int(value.element_size()),
+      f"stored tensor {key}");
+    if key != "head.weight" || !tied {
+      let address = value.data_ptr();
+      require(!bool(operator::contains(seen, address)), f"shared tensor {key}");
+      seen.add(address);
+    }
+  }
+}
+
+#[python(defaults)]
+pub fn load_model(path: str, device: str = "cpu") -> PyObject {
+  let saved = read(path);
+  if !bool(operator::contains(saved, "format")) { return from_checkpoint(saved, device); }
+  require(bool(operator::is_(py::type(saved), py::dict)) && text(saved, "format") == FORMAT,
+    "model format");
+  let fields = ["version", "dimensions", "variant", "weights"];
+  for key in fields {
+    require(bool(operator::contains(saved, key)), f"missing model field {key}");
+  }
+  let count = if bool(operator::contains(saved, "bpe_vocab")) { 6 } else { 5 };
+  require(int(py::len(saved)) == count, "unknown model field");
+  require(number(saved, "version") == VERSION, "model version");
+  let options = saved["dimensions"];
+  require(bool(operator::is_(py::type(options), py::dict)) && int(py::len(options)) == 7,
+    "model dimensions");
+  let dims = Dimensions::from_options(options);
+  let rules = saved_vocabulary(saved, dims.vocab_size);
+  let weights = saved["weights"];
+  check_storage(weights, dims.tie_embeddings);
+  let model = restore(weights, dims, text(saved, "variant"), device);
+  if rules.len() != 0 { py::setattr(model, "goo_bpe_vocab", rules); }
+  model
+}
+
+fn export_model(args: [str]) {
+  if args.len() != 3 || args[1] == "" || args[2] == "" || conflicts(args[1], args[2]) {
+    println("Expected export_model INPUT OUTPUT with distinct input and output files.");
+    assert(false);
+  }
+  let model = load_model(args[1], "cpu");
+  if let Result::Err(reason) = save_model(model, args[2]) {
+    println(reason);
+    assert(false);
+  }
+}

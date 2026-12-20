@@ -215,7 +215,8 @@ def check_saved_tokenizer(python, folder, train):
     command(python, "-I", "-m", "byte_lm", cwd=folder, env=env)
     (folder / "codes.bpe").unlink()
     (folder / "codes.bin").unlink()
-    output = command(python, "-I", "-m", "byte_lm", "generate", "codes.pt", "abab",
+    command(python, "-I", "-m", "byte_lm", "export_model", "codes.pt", "model.pt", cwd=folder, env=env)
+    output = command(python, "-I", "-m", "byte_lm", "generate", "model.pt", "abab",
       cwd=folder, env={**env, "GOO_NEW_TOKENS": "2"})
     (folder / "codes.json").write_text(output, encoding="utf-8")
   command(python, "-I", "-c", """
@@ -227,6 +228,9 @@ import byte_lm
 
 model = byte_lm.load_checkpoint("codes.pt")
 assert len(byte_lm.bpe_vocabulary(model)) == 9
+standalone = byte_lm.load_model("model.pt")
+assert byte_lm.bpe_vocabulary(standalone) == byte_lm.bpe_vocabulary(model)
+assert byte_lm.generate_bytes(standalone, b"abab", 2) == byte_lm.generate_bytes(model, b"abab", 2)
 data, ids = byte_lm.generate_bytes(model, b"abab", max_new_tokens=2)
 assert ids[:2] == [256, 256] and len(ids) == 4 and data.startswith(b"abab")
 assert json.loads(Path("codes.json").read_text()) == {"text": data.decode("utf-8", "replace"), "ids": ids}
@@ -336,6 +340,11 @@ vocab = Path("merges.bpe").read_bytes()
 prompt = torch.tensor([goo_bpe.encode(b"abcde ", vocab)])
 ids = byte_lm.generate(loaded, prompt, max_new_tokens=8)
 assert torch.equal(ids, byte_lm.generate(model, prompt, 8))
+byte_lm.save_model(model, "trained.pt", vocab=vocab)
+restored = byte_lm.load_model("trained.pt")
+assert restored["tokens"].weight is restored["head"].weight
+assert byte_lm.bpe_vocabulary(restored) == vocab
+assert torch.equal(ids, byte_lm.generate(restored, prompt, 8))
 assert goo_bpe.decode(ids[0].tolist(), vocab).startswith(b"abcde ")
 print(byte_lm.__file__)
 """, cwd=folder).strip()

@@ -8,7 +8,7 @@ use python::torch::Tensor;
 use generation::{generate, check_sampling};
 use bpe::lib::{encode as encode_ids, decode as decode_ids, vocab_size};
 use vocabulary::bpe_vocabulary;
-use inference::load_checkpoint;
+use standalone::{load_model, export_model};
 use main::setting;
 use rates::value;
 use model::VOCAB;
@@ -17,7 +17,7 @@ use tokens::storage;
 fn token_ids(row: PyObject) -> [int] = Tensor::tolist;
 fn raw_bytes(values: PyObject) -> bytes = py::bytes;
 
-// Use the fitted tokenizer from a full training state. External
+// Use the fitted tokenizer on a restored model. External
 // tokenizers can supply their own batched IDs to generate().
 #[python(raises)]
 #[python(defaults)]
@@ -54,8 +54,12 @@ pub fn generate_bytes(
 }
 
 fn complete(args: [str], device: str) {
+  if args.len() > 0 && args[0] == "export_model" {
+    export_model(args);
+    return;
+  }
   if args.len() != 3 || args[0] != "generate" || args[1] == "" || args[2] == "" {
-    println("Expected generate STATE PROMPT with a full checkpoint and a nonempty prompt.");
+    println("Expected generate MODEL PROMPT with a standalone model or full checkpoint and a nonempty prompt.");
     assert(false);
   }
   let count = setting("GOO_NEW_TOKENS", 32, 0, 2147483647);
@@ -65,7 +69,7 @@ fn complete(args: [str], device: str) {
     println("GOO_TEMPERATURE must be finite and nonnegative.");
     assert(false);
   }
-  let model = load_checkpoint(args[1], device);
+  let model = load_model(args[1], device);
   let size = int(model["tokens"].num_embeddings);
   let top_k = setting("GOO_TOP_K", 0, 0, size);
   let stop = if var("GOO_STOP_ID").unwrap_or("-1") == "-1" {

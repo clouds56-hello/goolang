@@ -68,3 +68,16 @@ fn saved_vocabulary(settings: PyObject, count: i32) -> bytes {
 pub fn bpe_vocabulary(model: PyObject) -> bytes {
   attached(model, "goo_bpe_vocab", b"")
 }
+
+// A size match alone cannot establish the meaning of an ID.
+fn resolve_vocabulary(model: PyObject, supplied: bytes, count: i32) -> Result<bytes, str> {
+  let saved = bpe_vocabulary(model);
+  if saved.len() != 0 && supplied.len() != 0 && saved != supplied {
+    return Result::Err("vocabulary differs from the saved vocabulary");
+  }
+  let rules = if supplied.len() == 0 { saved } else { supplied };
+  if rules.len() != 0 && vocab_size(rules)? != count {
+    return Result::Err("byte-pair vocabulary size mismatch");
+  }
+  Result::Ok(rules)
+}

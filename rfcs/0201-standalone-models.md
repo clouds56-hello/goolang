@@ -1,6 +1,6 @@
 # RFC 0201 · Standalone model export
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Training state](0171-training-state.md), [generation](0186-token-generation.md), [model dimensions](0180-transformer-dimensions.md), [tokenizer storage](0192-checkpoint-vocabulary.md)
 
@@ -113,5 +113,17 @@ have separate interoperability and numerical requirements.
 
 ## Decision and evidence
 
-Proposed to separate portable inference and new training runs from
-the exact state needed to resume an interrupted optimizer.
+Implemented [standalone models](../workloads/byte_lm/src/standalone.goo)
+and shared the loader and tokenizer checks with existing checkpoints.
+[Cross-host tests](../tests/standalone_model.py) compare live training
+state, gradients, random generators, compact storage, exact outputs,
+fresh optimizer updates and failed writes. Both variants and tied
+parameters passed on CPU. After removing the original inputs and
+training state, bytecode and native generation still agreed. The
+[installation checks](../tests/wheel_install.py) cover the command
+and Python calls.
+
+In the [four-layer run](../workloads/byte_lm/README.md#export-a-standalone-model)
+the standalone model took 2,413,453 bytes and the full AdamW state
+took 7,265,894 bytes. Use a full state for exact restart. The standalone
+file still depends on PyTorch and, for the kernel variant, `train_ops`.

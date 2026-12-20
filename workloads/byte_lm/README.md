@@ -943,6 +943,85 @@ text was still noisy at this point.
 See [the three-seed comparison](selection.md), the [restart checks](../../tests/best_validation.py)
 and [RFC 0195](../../rfcs/0195-best-validation-state.md).
 
+## Export a standalone model
+
+Use one file for generation or as a starting point for a new
+optimizer. Keep the original [training state](#resume-training) if
+you need to continue at the exact next update.
+
+| File | How to write it | How to load it in Python |
+| --- | --- | --- |
+| Restart state | `GOO_SAVE_STATE=run.pt` | `lm.load_checkpoint("run.pt")` or `lm.load_model("run.pt")` for inference, `GOO_RESUME` to restart |
+| Model with architecture and optional tokenizer | `export_model run.pt model.pt` or `lm.save_model(model, "model.pt")` | `lm.load_model("model.pt")` |
+| Plain PyTorch state dictionary | `GOO_CHECKPOINT=weights.pt` | `lm.load_weights("weights.pt", options, variant="default")` with the original configuration |
+
+For example, save the weights and full training state from the same
+AdamW run. Export from the state on CPU. Use separate paths for the
+input and output, including links. A successful export replaces an
+existing output. Use a single writer per file.
+
+```sh
+mkdir -p target/models
+export GOO_DEVICE=cpu GOO_WIDTH=128 GOO_LAYERS=4 GOO_CONTEXT=32 GOO_STEPS=8
+GOO_SAVE_STATE=target/models/train.pt GOO_CHECKPOINT=target/models/weights.pt \
+  goo run workloads/byte_lm -t python
+goo run workloads/byte_lm -t native -- export_model target/models/train.pt target/models/model.pt
+wc -c target/models/*.pt
+goo run workloads/byte_lm -t python -- generate target/models/model.pt "the sun"
+```
+
+On Linux with PyTorch 2.15.0 and CPython 3.14 this produced a
+7,265,894-byte training state and a 2,413,453-byte model. The raw
+state dictionary took 2,414,989 bytes. The model and full checkpoint
+gave identical token IDs in the generation example. File sizes vary
+with tensor layout and PyTorch version.
+
+An installed Python client can export a live model directly.
+
+```python
+import torch
+import byte_lm as lm
+
+model = lm.create_transformer(options={"context": 8, "tie_embeddings": True})
+inputs = torch.tensor([[1, 2, 3]])
+model.eval()
+expected = lm.logits(model, inputs)
+lm.save_model(model, "model.pt")
+loaded = lm.load_model("model.pt")
+torch.testing.assert_close(lm.logits(loaded, inputs), expected)
+assert loaded["tokens"].weight is loaded["head"].weight
+
+loaded.train()
+optimizer = torch.optim.AdamW(loaded.parameters(), lr=0.001)
+loss = lm.train_adamw(loaded, optimizer, inputs, inputs + 1)
+assert loss.isfinite()
+```
+
+- Only open trusted files. `load_model(path, device="cpu")` maps
+  the file on the CPU with PyTorch's restricted loader and returns
+  an evaluation model on the requested device. Keep that file intact
+  while it is mapped. A kernel model also requires `train_ops`.
+- `save_model(model, path, vocab=b"")` accepts Goo's standard and
+  kernel architectures with FP32 parameters. It takes a compact CPU
+  copy and preserves shared embeddings. Plan for that extra memory
+  during export. The file omits optimizer state, file paths, random
+  generators, training policies, custom hooks and gradients. Changes
+  to the architecture made by a Python client cannot be described by
+  this format.
+- The [saved tokenizer](#save-the-tokenizer-with-the-checkpoint)
+  travels with the model. For a new model, pass the fitted vocabulary
+  as `vocab=rules`. An explicit vocabulary must match any attached
+  one. Keep external tokenizers separately and pass their IDs to
+  `generate`. The tokenizer and weights can retain training content.
+- The [exporter](src/standalone.goo) uses a temporary file in the
+  destination directory and publishes it with mode `0600`. A failed
+  write leaves the previous file intact. See [RFC 0201](../../rfcs/0201-standalone-models.md)
+  and [the cross-host checks](../../tests/standalone_model.py).
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_standalone_model -- --ignored --nocapture
+```
+
 ## Generate from a checkpoint
 
 Train on the four embedded lines and ask the model to finish a line.
@@ -962,8 +1041,8 @@ the same JSON. This tiny model memorized a training line. Use
 {"text":"the sun sets over the sea.\n","ids":[116,104,101,32,115,117,110,32,115,101,116,115,32,111,118,101,114,32,116,104,101,32,115,101,97,46,10]}
 ```
 
-The command takes a full [training state](#resume-training) and a
-nonempty UTF-8 prompt for a 256-entry byte model or a model with a
+The command takes a [standalone model](#export-a-standalone-model)
+or full [training state](#resume-training) and a nonempty UTF-8 prompt for a 256-entry byte model or a model with a
 [saved tokenizer](#save-the-tokenizer-with-the-checkpoint). It ignores
 corpus, vocabulary path and training output settings. `ids` includes
 the prompt and exact output IDs. For the byte model each ID is one
