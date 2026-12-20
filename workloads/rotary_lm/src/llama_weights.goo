@@ -1,0 +1,126 @@
+use python::{PyObject, torch};
+use python::builtins as py;
+use block::Heads;
+
+struct Dimensions {
+  vocab: int,
+  width: int,
+  layers: int,
+  inner: int,
+  heads: Heads,
+  tied: bool,
+}
+
+struct Weight {
+  local: str,
+  external: str,
+  rows: int,
+  columns: int,
+  rotary_heads: int,
+}
+
+impl Weight {
+  fn new(
+    local: str, external: str, rows: int, columns: int = 0n, rotary_heads: int = 0n,
+  ) -> Self {
+    Self { local: local + ".weight", external: external + ".weight", rows, columns, rotary_heads }
+  }
+
+  fn matches(self, value: PyObject) -> bool {
+    if py::type(value) is not torch::Tensor || bool(value.requires_grad) || bool(value.is_nested) ||
+      value.layout is not torch::strided { return false; }
+    if self.columns == 0 { return int(value.dim()) == 1 && int(value.size(0)) == self.rows; }
+    int(value.dim()) == 2 && int(value.size(0)) == self.rows && int(value.size(1)) == self.columns
+  }
+
+  fn copy(self, value: PyObject, importing: bool) -> PyObject {
+    if self.rotary_heads == 0 { return value.clone(memory_format: torch::contiguous_format); }
+    // For each head, Python stores the two halves [x0, x1, y0, y1].
+    // Goo stores the pairs [x0, y0, x1, y1]. Transpose just those axes.
+    let pairs = floor_div(self.rows, 2 * self.rotary_heads);
+    let (a, b) = if importing { (2n, pairs) } else { (pairs, 2n) };
+    let heads = value.reshape(self.rotary_heads, a, b, self.columns);
+    heads.transpose(1, 2).clone(memory_format: torch::contiguous_format).reshape_as(value)
+  }
+}
+
+impl Dimensions {
+  fn layer(self, i: i32) -> [Weight] {
+    let width = self.width;
+    let kv = self.heads.kv * self.heads.width;
+    let block = f"blocks.{i}.";
+    let layer = f"model.layers.{i}.";
+    let attn = layer + "self_attn.";
+    let mlp = layer + "mlp.";
+    [
+      Weight::new(block + "attention_norm", layer + "input_layernorm", width),
+      Weight::new(block + "q_proj", attn + "q_proj", width, width, self.heads.queries),
+      Weight::new(block + "k_proj", attn + "k_proj", kv, width, self.heads.kv),
+      Weight::new(block + "v_proj", attn + "v_proj", kv, width),
+      Weight::new(block + "out_proj", attn + "o_proj", width, width),
+      Weight::new(block + "ffn_norm", layer + "post_attention_layernorm", width),
+      Weight::new(block + "gate_proj", mlp + "gate_proj", self.inner, width),
+      Weight::new(block + "up_proj", mlp + "up_proj", self.inner, width),
+      Weight::new(block + "down_proj", mlp + "down_proj", width, self.inner),
+    ]
+  }
+
+  fn entries(self) -> [Weight] {
+    [
+      Weight::new("tokens", "model.embed_tokens", self.vocab, self.width),
+      Weight::new("norm", "model.norm", self.width),
+      Weight::new("head", "lm_head", self.vocab, self.width),
+    ] + [self.layer(i) for i in range(i32(self.layers))].flatten()
+  }
+
+  fn translate(self, weights: PyObject, importing: bool) -> Result<PyObject, str> {
+    if !bool(py::isinstance(weights, py::dict)) {
+      return Result::Err("expected a state dictionary");
+    }
+    let missing_head = importing && self.tied && "lm_head.weight" not in weights;
+    if int(py::len(weights)) + int(missing_head) != 9 * self.layers + 3 {
+      return Result::Err("unexpected number of decoder weights");
+    }
+    let entries = self.entries();
+    let embedding = weights.get(if importing { "model.embed_tokens.weight" } else { "tokens.weight" });
+    if !entries[0].matches(embedding) { return Result::Err("invalid token embedding weight"); }
+    let dtype = embedding.dtype;
+    let device = str(embedding.device);
+    if (dtype is not torch::float32 && dtype is not torch::bfloat16 && dtype is not torch::float16) ||
+      (str(embedding.device.type) != "cpu" && str(embedding.device.type) != "cuda") {
+      return Result::Err("expected FP32, BF16 or FP16 decoder weights on CPU or CUDA");
+    }
+    let seen = py::set();
+    for item in entries {
+      if missing_head && item.local == "head.weight" { continue; }
+      let key = if importing { item.external } else { item.local };
+      let tensor = weights.get(key);
+      if !item.matches(tensor) || tensor.dtype is not dtype || str(tensor.device) != device ||
+        !bool(torch::isfinite(tensor).all().item()) {
+        return Result::Err(f"invalid decoder weight {key}");
+      }
+      let address = tensor.untyped_storage().data_ptr();
+      if self.tied && item.local == "head.weight" {
+        if int(address) != int(embedding.untyped_storage().data_ptr()) ||
+          int(tensor.storage_offset()) != int(embedding.storage_offset()) ||
+          !bool(tensor.stride() == embedding.stride()) ||
+          bool(tensor.is_neg()) != bool(embedding.is_neg()) {
+          return Result::Err("expected tied vocabulary weights");
+        }
+      } else {
+        if address in seen { return Result::Err(f"unexpected shared storage for {key}"); }
+        seen.add(address);
+      }
+    }
+    let result = py::dict();
+    for item in entries {
+      let (source, target) = if importing {
+        (item.external, item.local)
+      } else { (item.local, item.external) };
+      result[target] = if self.tied && item.local == "head.weight" {
+        result[if importing { "tokens.weight" } else { "model.embed_tokens.weight" }]
+      } else { item.copy(weights[source], importing) };
+    }
+    Result::Ok(result)
+  }
+}

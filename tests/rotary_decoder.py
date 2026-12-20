@@ -21,6 +21,7 @@ from rotary_compact import check_layouts
 from rotary_loss import check_chunks
 from rotary_replay import check_replay
 from rotary_tying import check_tying
+from rotary_transfer import check_transfer
 sys.path.pop(0)
 
 parser = argparse.ArgumentParser()
@@ -73,6 +74,9 @@ def validation(compact):
     dict(max_length=0), dict(ff_width=-4), dict(width=15, heads=3),
     dict(width=32, heads=3), dict(width=4, heads=8),
     dict(kv_heads=-1), dict(kv_heads=8), dict(heads=4, kv_heads=3),
+    dict(padding_idx=-2), dict(padding_idx=11),
+    dict(rms_norm_eps=0.0), dict(rms_norm_eps=float("nan")), dict(rms_norm_eps=float("inf")),
+    dict(rope_theta=0.999), dict(rope_theta=float("nan")), dict(rope_theta=float("inf")),
   ]:
     invalid(ValueError, lambda: rotary_lm.make_decoder(**{"vocab_size": 11, **kwargs}))
   invalid(TypeError, lambda: rotary_lm.make_decoder(12, layers=True))
@@ -371,6 +375,7 @@ check_layouts(rotary_lm, device, kv_heads=1)
 check_chunks(causal_epoch, device)
 check_replay(rotary_lm, device)
 check_tying(rotary_lm, device)
+check_transfer(rotary_lm, device)
 for compact in (False, True):
   validation(compact)
   isolation(compact)

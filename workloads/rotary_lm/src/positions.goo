@@ -43,7 +43,7 @@ fn validate(
   Result::Ok(Option::Some(mask != 0))
 }
 
-fn frequencies(embedding: PyObject, head_width: int) -> PyObject {
+fn frequencies(embedding: PyObject, head_width: int, theta: float) -> PyObject {
   let device = embedding.weight.device;
   // One angle per adjacent coordinate pair. Share the trigonometric
   // tables across heads and blocks. Positions never require gradients.
@@ -51,7 +51,7 @@ fn frequencies(embedding: PyObject, head_width: int) -> PyObject {
     torch::float64
   } else { torch::float32 };
   let pairs = torch::arange(0, head_width, 2, device: device, dtype: dtype);
-  torch::pow(10000.0, -pairs / head_width)
+  torch::pow(theta, -pairs / head_width)
 }
 
 impl Positions {

@@ -3,7 +3,7 @@ use python::torch::nn;
 use python::torch::nn::functional;
 use positions::Positions;
 
-fn normalization(width: int) -> PyObject { nn::RMSNorm(width, eps: 0.00001) }
+fn normalization(width: int, epsilon: float) -> PyObject { nn::RMSNorm(width, eps: epsilon) }
 
 fn projection(inputs: int, outputs: int) -> PyObject {
   nn::Linear(inputs, outputs, bias: false)
@@ -49,15 +49,15 @@ impl Heads {
   }
 }
 
-fn make_block(width: int, ff_width: int, heads: Heads) -> PyObject {
+fn make_block(width: int, ff_width: int, heads: Heads, epsilon: float) -> PyObject {
   let block = nn::Module();
-  block.attention_norm = normalization(width);
+  block.attention_norm = normalization(width, epsilon);
   block.q_proj = projection(width, width);
   let kv_width = heads.kv * heads.width;
   block.k_proj = projection(width, kv_width);
   block.v_proj = projection(width, kv_width);
   block.out_proj = projection(width, width);
-  block.ffn_norm = normalization(width);
+  block.ffn_norm = normalization(width, epsilon);
   block.gate_proj = projection(width, ff_width);
   block.up_proj = projection(width, ff_width);
   block.down_proj = projection(ff_width, width);

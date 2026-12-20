@@ -1,6 +1,6 @@
 # RFC 0239 · Transfer weights between Python and Goo rotary decoders
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [rotary decoder](0220-rotary-decoder.md), [grouped attention](0234-grouped-query-attention.md), [shared embeddings](0237-rotary-weight-tying.md)
 
@@ -108,5 +108,20 @@ be useful to move between systems?
 
 ## Decision and evidence
 
-Proposed to transfer a verified subset of rotary model weights
-without requiring a second framework in the Goo module.
+Implemented the checked interface in the [Goo adapter](../workloads/rotary_lm/src/llama.goo)
+and [weight map](../workloads/rotary_lm/src/llama_weights.goo).
+Use exact key, shape and storage checks to preserve tied vocabulary
+weights and reject incompatible states. Disable inference mode
+during copying so a model imported for evaluation can train later.
+
+The [PyTorch-only checks](../tests/rotary_transfer.py) cover
+invalid layouts, settings, gradients, aliases and independent
+storage. The [Transformers client](../tests/llama_transfer.py)
+passed on both hosts, both installed wheel variants on CPU, and
+both builds on CUDA. All FP32, BF16 and FP16 weights round-tripped
+exactly. With one, two or four KV heads, two further FP32 AdamW
+updates differed by at most 2.83 × 10⁻⁷ per weight and both
+generation paths matched six tokens per prompt. These
+[measurements](../workloads/rotary_lm/README.md#transfer-a-local-llama-model)
+use locally trained small dense decoders. Existing training,
+checkpoint and generation checks passed.

@@ -190,6 +190,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Python interoperability](docs/python.md) covers [typed Python functions](docs/python.md#declare-a-typed-python-function), [recoverable calls](docs/python.md#recover-from-python-exceptions), [Goo callbacks](docs/python.md#pass-a-goo-callback-to-python), [membership checks](docs/python.md#test-membership-in-a-python-object), [object identity](docs/python.md#check-python-identity), bytecode libraries and [compiled extension modules](docs/python.md#compile-a-python-extension).
 - [Move a training loop into Goo](workloads/causal_epoch/README.md) while keeping your Python model, data loader, optimizer and validation hooks.
 - [Move a rotary decoder into Goo](workloads/rotary_lm/README.md) and train it with the same Python loader, optimizer and held-out text.
+- [Transfer a local Llama model](workloads/rotary_lm/README.md#transfer-a-local-llama-model) between an existing Transformers project and Goo, including tied and grouped attention models.
 - [Run the experiment from Goo](workloads/rotary_train/README.md) and resume on either host with the same optimizer and next data shuffle.
 - [Stream a collection of files](workloads/rotary_train/README.md#stream-a-collection-of-files) with a bounded shuffle and separate validation data.
 - [Keep your tokenizer](workloads/rotary_train/README.md#train-on-packed-token-ids) and train or continue a rotary model with unsigned 16-bit or 32-bit IDs.

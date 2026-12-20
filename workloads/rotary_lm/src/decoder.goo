@@ -1,4 +1,4 @@
-use python::{PyObject, torch};
+use python::{PyObject, torch, types};
 use python::torch::nn;
 use python::torch::utils::checkpoint::checkpoint;
 use python::builtins as py;
@@ -17,6 +17,7 @@ struct Decoder {
   compact_attention: bool,
   checkpoint_blocks: bool,
   tie_embeddings: bool,
+  rope_theta: float,
 }
 
 fn check_sharing(tokens: PyObject, head: PyObject, tied: bool) -> Result<(), str> {
@@ -55,7 +56,7 @@ impl Decoder {
     check_sharing(self.tokens, self.head, self.tie_embeddings)?;
     let present = validate(ids, mask, self.tokens, self.max_length)?;
     let layout = Layout::new(ids, present, self.compact_attention);
-    let rates = frequencies(self.tokens, self.heads.width);
+    let rates = frequencies(self.tokens, self.heads.width, self.rope_theta);
     let positions = Positions::prefix(layout.ids, layout.mask, rates);
     let replay = self.checkpoint_blocks && bool(self.blocks.training) &&
       bool(torch::is_grad_enabled()) && !bool(torch::is_inference_mode_enabled());
@@ -82,36 +83,54 @@ impl Decoder {
   }
 }
 
+fn check_options(
+  vocab_size: int, rms_norm_eps: float, rope_theta: float, padding_idx: int,
+) -> Result<(), str> {
+  if vocab_size < 2 { return Result::Err("vocab_size must be at least two"); }
+  if !(rms_norm_eps > 0.0 && rms_norm_eps < float("inf")) {
+    return Result::Err("expected finite positive rms_norm_eps");
+  }
+  if !(rope_theta >= 1.0 && rope_theta < float("inf")) {
+    return Result::Err("expected finite rope_theta of at least one");
+  }
+  if padding_idx < -1 || padding_idx >= vocab_size {
+    return Result::Err("expected padding_idx of -1 or a vocabulary ID");
+  }
+  Result::Ok(())
+}
+
 #[python(defaults)]
 #[python(raises)]
 pub fn make_decoder(
   vocab_size: int, width: int = 64n, heads: int = 4n, layers: int = 2n,
   ff_width: int = 128n, max_length: int = 512n, compact_attention: bool = false,
   kv_heads: int = 0n, checkpoint_blocks: bool = false, tie_embeddings: bool = false,
+  rms_norm_eps: float = 0.00001, rope_theta: float = 10000.0, padding_idx: int = -1n,
 ) -> Result<PyObject, str> {
-  if vocab_size < 2 { return Result::Err("vocab_size must be at least two"); }
+  check_options(vocab_size, rms_norm_eps, rope_theta, padding_idx)?;
   if width < 1 || heads < 1 || layers < 1 || ff_width < 1 || max_length < 1 {
     return Result::Err("decoder dimensions must be positive");
   }
+  let padding = if padding_idx == -1 { types::NoneType() } else { py::int(padding_idx) };
   let layout = Heads::new(width, heads, kv_heads)?;
   // A tied embedding only needs its metadata until we install the head.
   let tokens = if tie_embeddings {
-    nn::Embedding(vocab_size, width, device: "meta")
+    nn::Embedding(vocab_size, width, padding_idx: padding, device: "meta")
   } else {
-    nn::Embedding(vocab_size, width)
+    nn::Embedding(vocab_size, width, padding_idx: padding)
   };
   let blocks = nn::ModuleList();
   let mut remaining = layers;
   while remaining > 0 {
-    blocks.append(make_block(width, ff_width, layout));
+    blocks.append(make_block(width, ff_width, layout, rms_norm_eps));
     remaining -= 1;
   }
-  let norm = normalization(width);
+  let norm = normalization(width, rms_norm_eps);
   let head = projection(width, vocab_size);
   if tie_embeddings { tokens.weight = head.weight; }
   let decoder = Decoder {
     tokens, blocks, norm, head, heads: layout, max_length, compact_attention, checkpoint_blocks,
-    tie_embeddings,
+    tie_embeddings, rope_theta,
   };
   let model = nn::Module();
   model.config = py::dict(
@@ -121,6 +140,9 @@ pub fn make_decoder(
   if compact_attention { model.config["compact_attention"] = true; }
   if layout.grouped() { model.config["kv_heads"] = layout.kv; }
   if tie_embeddings { model.config["tie_embeddings"] = true; }
+  if rms_norm_eps != 0.00001 { model.config["rms_norm_eps"] = rms_norm_eps; }
+  if rope_theta != 10000.0 { model.config["rope_theta"] = rope_theta; }
+  if padding_idx != -1 { model.config["padding_idx"] = padding_idx; }
   model.tokens = tokens;
   model.blocks = blocks;
   model.norm = norm;

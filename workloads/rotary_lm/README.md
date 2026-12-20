@@ -76,7 +76,12 @@ assert model.tokens.weight.grad is not None
 `make_decoder` requires `vocab_size` of at least two. The defaults
 are `width=64`, `heads=4`, `layers=2`, `ff_width=128`,
 `max_length=512`, `compact_attention=False`, `kv_heads=0`,
-`checkpoint_blocks=False` and `tie_embeddings=False`.
+`checkpoint_blocks=False`, `tie_embeddings=False`, `rms_norm_eps=1e-5`,
+`rope_theta=10000.0` and `padding_idx=-1`. The normalization
+epsilon must be positive and the rotary base at least one.
+Both must be finite. An in-range `padding_idx` suppresses lookup
+gradients for that row. A shared output head may still update it.
+The default disables this special row.
 Give each query head the same even number of coordinates.
 All sizes must be positive. Move the whole module to the chosen
 device and dtype before constructing an optimizer. Use the module's
@@ -101,6 +106,78 @@ the [Goo code](src/block.goo) calls their projections directly.
   `[batch, 1, time, time]`. Token and mask checks can synchronize
   the device. Omit the mask when all tokens are valid to use PyTorch's
   causal SDPA path without building that mask.
+
+## Transfer a local Llama model
+
+When an existing Python project already uses
+[Transformers LlamaForCausalLM](https://huggingface.co/docs/transformers/model_doc/llama#transformers.LlamaForCausalLM),
+pass its configuration and full in-memory weights. Keep the
+original config and tokenizer. Both copies of the weights must fit
+on the same device during transfer.
+
+```python
+import torch
+import rotary_lm
+
+# source is the project's existing LlamaForCausalLM.
+net = rotary_lm.from_llama(source.config.to_dict(), source.state_dict(),
+  compact_attention=True, checkpoint_blocks=True)
+optimizer = torch.optim.AdamW(net.parameters(), lr=1e-4)
+# Run the existing loader and optimizer or call causal_epoch.train_epoch.
+source.load_state_dict(rotary_lm.llama_state_dict(net), strict=True)
+```
+
+The new module starts in training mode and returns logits directly.
+Call `net.eval()` for inference. The [converter](src/llama.goo)
+copies the weights, rearranges query and key coordinates per head,
+and restores shared embeddings. It preserves the weight dtype and
+device. Updates on either side are independent. Export makes
+another copy and reverses the permutation. Rebuild the optimizer
+after a transfer. To resume an interrupted Goo run with optimizer
+state and data progress, use the [training checkpoint](../rotary_train/README.md).
+
+- Use a dense, bias-free SiLU decoder with full causal attention,
+  zero attention dropout and ordinary unscaled rotary positions.
+  Each query head needs `hidden_size / num_attention_heads`
+  coordinates, an even number. Grouped and single KV heads work.
+  Scaled or partial rotary positions, sliding windows, independent
+  head widths and quantized weights are outside this interface.
+- Supply a single unsharded state dictionary of detached FP32,
+  BF16 or FP16 tensors on one CPU or CUDA device. Every expected
+  key must be present, with the correct shape and finite values.
+  A tied `lm_head.weight` may be absent or the same matrix view as
+  `model.embed_tokens.weight`. All other weights need their own
+  storage. Export always supplies both vocabulary keys.
+- Use a mask to skip padding. For a direct comparison with the
+  Python model, set `position_ids=(mask.long().cumsum(-1) - 1).clamp_min(0)`
+  and compare scores only where the mask is true. Goo zeros padded
+  scores. Its context length includes the padded columns.
+
+The [runnable example](../../rfcs/0239-llama-weight-transfer.md#guide)
+creates a small model locally. The rotary wheel still requires
+only PyTorch. In an environment with the wheel and Transformers
+installed, run this optional [comparison](../../tests/llama_transfer.py)
+from the repository root.
+
+```sh
+HF_HUB_OFFLINE=1 python3 -I tests/llama_transfer.py installed
+CUBLAS_WORKSPACE_CONFIG=:4096:8 HF_HUB_OFFLINE=1 python3 -I tests/llama_transfer.py installed --cuda
+```
+
+With Transformers 5.27.1 and PyTorch 2.15.0, both hosts reproduced
+all weights exactly in FP32, BF16 and FP16. The FP32 test took a
+local optimizer step in Python, transferred the model and compared
+two more AdamW updates with fresh optimizers. It used two layers,
+width 48, four query heads and one, two or four KV heads.
+
+| Device | Largest absolute logit error | Largest absolute gradient error | Largest absolute weight error |
+| --- | ---: | ---: | ---: |
+| CPU | 1.79 × 10⁻⁷ | 2.16 × 10⁻⁷ | 2.35 × 10⁻⁷ |
+| RTX 3080 Ti | 1.79 × 10⁻⁷ | 4.27 × 10⁻⁷ | 2.83 × 10⁻⁷ |
+
+All six greedy continuation tokens matched with and without the
+Goo KV cache. These checks use small locally trained models.
+They do not establish support for arbitrary Llama variants.
 
 ## Share vocabulary weights
 

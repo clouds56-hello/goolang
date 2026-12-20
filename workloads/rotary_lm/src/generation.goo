@@ -45,7 +45,7 @@ impl Prompt {
   fn extend(self, model: PyObject, heads: Heads, options: Sampling, limit: int, use_cache: bool) -> int {
     let count = options.max_new_tokens;
     let sampler = options.start(self.output);
-    let rates = frequencies(model.tokens, heads.width);
+    let rates = frequencies(model.tokens, heads.width, float(model.config.get("rope_theta", 10000.0)));
     let capacity = min(limit, self.width + count - 1);
     let cache = if use_cache && capacity > self.width {
       Option::Some(Cache::new(model.blocks, heads, self.rows, capacity, rates))

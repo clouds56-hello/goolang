@@ -8,13 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, test moving an existing Python decoder into Goo with its learned weights intact.
-Then compare training on multiple processes with a single-process reference.
+Next, compare multi-process rotary updates with the same batches on one worker.
+Then use a transferred decoder to start a Goo training run from local weights.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Load weights from an existing Python decoder | Check that a compatible rotary architecture keeps its logits, gradients and continuations across the move |
-| 2 | Train a rotary decoder across multiple processes | Match single-process updates and token counts when workers see different amounts of padding |
+| 1 | Train a rotary decoder across multiple processes | Match single-process updates and token counts when workers see different amounts of padding |
+| 2 | Start a Goo training job from an existing decoder | Fine-tune local weights on packed IDs, resume after a stop and return the updated model to Python |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -29,6 +29,7 @@ same seed gave different results. Hardware tests stay optional.
 | Install a Goo component | [Build a wheel](python.md#install-a-compiled-module) | A fresh Python environment runs the original client without the source package |
 | Work with a library that keeps a callable | [Callbacks](python.md#pass-a-goo-callback-to-python) and a [gradient hook](../workloads/byte_lm/README.md#scale-a-parameter-gradient) | The hook remains usable after its creator returns and can be removed |
 | Prepare batches | [Packed byte windows](../workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and [seeded shuffling](../workloads/byte_lm/README.md#shuffle-windows-while-streaming) | Repeated runs preserve row order, shifted labels and partial batches |
+| Keep learned weights | [Llama transfer](../workloads/rotary_lm/README.md#transfer-a-local-llama-model) | The original Python module can load the new weights with strict checking |
 | Train a decoder end to end | [Rotary training command](../workloads/rotary_train/README.md) | Run from Goo and resume the next epoch on another host |
 | Continue a batch of prompts | [Rotary generation](../workloads/rotary_lm/README.md#generate-from-padded-prompts) | Compare generated IDs, cache memory and latency on the target device |
 | Optimize a numerical operation | [CPU and CUDA kernels](kernels.md) | Compare outputs and gradients with an independent implementation before timing |
@@ -586,6 +587,15 @@ let a Python client pass `model(input_ids=ids)` to the
 [rotary decoder](../workloads/rotary_lm/README.md#use-the-model-in-an-existing-client).
 Supplying the mask by position or name still works. Both hosts
 expose the registered defaults to Python signature inspection.
+
+### 63. Move trained Llama weights between Python and Goo
+
+[Import or export a local model](../workloads/rotary_lm/README.md#transfer-a-local-llama-model)
+with bias-free SiLU layers and unscaled rotary positions. On
+small [Transformers examples](../tests/llama_transfer.py), two
+more FP32 AdamW updates kept the largest weight difference below
+3 × 10⁻⁷ on CPU and CUDA. Six greedy tokens matched with and
+without caching. Transfer weights separately from optimizer state.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
