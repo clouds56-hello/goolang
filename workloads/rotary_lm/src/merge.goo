@@ -1,0 +1,88 @@
+use python::{PyObject, torch};
+use python::builtins as py;
+use decoder::{make_decoder, move_decoder, check_sharing};
+use lora::Adapter;
+
+// Build shapes and new Goo callbacks without initializing another
+// random decoder or advancing the caller's RNG.
+fn skeleton(model: PyObject) -> Result<PyObject, str> {
+  let c = model.config;
+  with torch::device("meta") {
+    return make_decoder(
+      int(c["vocab_size"]), int(c["width"]), int(c["heads"]), int(c["layers"]),
+      int(c["ff_width"]), int(c["max_length"]), bool(c.get("compact_attention", false)),
+      int(c.get("kv_heads", 0)), bool(model.checkpoint_blocks), bool(c.get("tie_embeddings", false)),
+      float(c.get("rms_norm_eps", 0.00001)), float(c.get("rope_theta", 10000.0)),
+      int(c.get("padding_idx", -1)),
+    );
+  }
+  Result::Err("decoder construction did not complete")
+}
+
+fn factor(value: PyObject, rows: int, cols: int, weight: PyObject) -> bool {
+  value is not None && value.dtype is (weight.dtype) &&
+    str(value.device) == str(weight.device) && value.layout is torch::strided &&
+    int(value.dim()) == 2 && int(value.size(0)) == rows && int(value.size(1)) == cols
+}
+
+impl Adapter {
+  fn combined(self, model: PyObject, plain: PyObject, tied: bool) -> Result<PyObject, str> {
+    let scale = self.alpha / self.rank;
+    let selected = py::dict();
+    for (name, layer) in self.projections(model) {
+      if float(py::getattr(layer, "lora_scale", 0.0)) != scale {
+        return Result::Err(f"inconsistent LoRA scale or selection at {name}");
+      }
+      selected[name + ".weight"] = name;
+    }
+    let source = model.state_dict();
+    let result = plain.state_dict();
+    if int(py::len(source)) != int(py::len(result)) + 2 * int(py::len(selected)) {
+      return Result::Err("unexpected LoRA state keys");
+    }
+    let first = model.tokens.weight;
+    let dtype = if first.dtype is torch::float64 { torch::float64 } else { torch::float32 };
+    for (key, template) in result.items() {
+      let weight = source.get(key);
+      if weight is None || weight.dtype is not (first.dtype) || str(weight.device) != str(first.device) ||
+        weight.layout is not torch::strided || !bool(weight.shape == template.shape) {
+        return Result::Err(f"invalid decoder weight {key}");
+      }
+      if key in selected {
+        let name = selected[key];
+        let a = source.get(name + ".lora_a");
+        let b = source.get(name + ".lora_b");
+        if !factor(a, self.rank, int(weight.size(1)), weight) ||
+          !factor(b, int(weight.size(0)), self.rank, weight) {
+          return Result::Err(f"invalid LoRA factors at {name}");
+        }
+        let joined = torch::addmm(weight.to(dtype), b.to(dtype), a.to(dtype), alpha: scale);
+        result[key] = joined.to(first.dtype);
+      } else if tied && str(key) == "head.weight" {
+        result[key] = result["tokens.weight"];
+      } else {
+        result[key] = weight.clone();
+      }
+      if !bool(torch::isfinite(result[key]).all().item()) {
+        return Result::Err(f"nonfinite merged weight {key}");
+      }
+    }
+    Result::Ok(result)
+  }
+}
+
+#[python(raises)]
+pub fn merge_lora(model: PyObject) -> Result<PyObject, str> {
+  let spec = Adapter::read(model)?;
+  let tied = bool(model.config.get("tie_embeddings", false));
+  check_sharing(model.tokens, model.head, tied)?;
+  let device = model.tokens.weight.device;
+  if str(device) == "meta" { return Result::Err("load the decoder weights before merging"); }
+  with torch::inference_mode(false), torch::no_grad(), torch::autocast(device.type, enabled: false) {
+    let plain = skeleton(model)?;
+    let weights = spec.combined(model, plain, tied)?;
+    plain.load_state_dict(weights, assign: true);
+    return Result::Ok(move_decoder(plain, str(device)).train(model.training));
+  }
+  Result::Err("adapter merge did not complete")
+}

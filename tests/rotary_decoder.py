@@ -22,6 +22,7 @@ from rotary_loss import check_chunks
 from rotary_replay import check_replay
 from rotary_tying import check_tying
 from rotary_transfer import check_transfer
+from rotary_lora import check_lora
 sys.path.pop(0)
 
 parser = argparse.ArgumentParser()
@@ -62,7 +63,7 @@ def invalid(exception, call):
 def run_guide():
   for name in ["0220-rotary-decoder.md", "0233-chunked-projection-loss.md",
       "0234-grouped-query-attention.md", "0237-rotary-weight-tying.md",
-      "0238-python-callback-defaults.md"]:
+      "0238-python-callback-defaults.md", "0243-rotary-low-rank-adapters.md"]:
     rfc = Path(__file__).resolve().parent.parent / "rfcs" / name
     example = rfc.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
     exec(compile(example, str(rfc), "exec"), {})
@@ -376,6 +377,7 @@ check_chunks(causal_epoch, device)
 check_replay(rotary_lm, device)
 check_tying(rotary_lm, device)
 check_transfer(rotary_lm, device)
+check_lora(rotary_lm, causal_epoch, device, batches(), objective, args)
 for compact in (False, True):
   validation(compact)
   isolation(compact)

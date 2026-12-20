@@ -8,12 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, reduce optimizer memory for fine-tuning by training low-rank projections on a frozen rotary decoder. Then save the adapters separately and export a merged model.
+Next, save compact rotary adapters and check that they match the original base weights. Then support adapter training and restart in the Goo command.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Train low-rank adapters on a rotary model | Match a Python reference while keeping the base weights frozen and reducing optimizer state |
-| 2 | Save and reuse rotary adapters | Stop and resume adapter training, reload a small adapter on the correct base and export merged weights |
+| 1 | Save and reuse rotary adapters | Load a compact state against the same base and reject a different base before modifying the decoder |
+| 2 | Resume adapter training from the Goo command | Recover optimizer state and shuffled input position, then export merged weights for Python |
+| 3 | Read local model directories | Load dense Llama tensors from single or sharded safetensors files without preparing a Python bundle |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -621,6 +622,16 @@ themselves. The [identity check](python.md#check-python-identity)
 evaluates both properties once in source order. In the
 [rotary decoder](../workloads/rotary_lm/src/decoder.goo)
 it only runs when the model uses shared weights.
+
+### 67. Fine-tune a frozen rotary decoder
+
+[Low-rank adapters](../workloads/rotary_lm/README.md#train-low-rank-adapters)
+keep the original weights frozen. With rank four on query and value
+matrices, the [four-block example](../tests/rotary_lora.py)
+trained 3,584 parameters and used 28 KiB for AdamW moments. The
+[Transformers check](../tests/llama_transfer.py) compares three
+updates and verifies the merged model with strict loading and
+greedy generation.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -261,5 +261,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0240](0240-parallel-causal-epoch.md) | Train a causal epoch on uneven worker inputs | Implemented |
 | [0241](0241-rotary-fine-tuning.md) | Fine-tune transferred weights with the rotary command | Implemented |
 | [0242](0242-python-identity-expressions.md) | Computed Python identity references | Implemented |
-| [0243](0243-rotary-low-rank-adapters.md) | Train low-rank adapters on a rotary decoder | Proposed |
+| [0243](0243-rotary-low-rank-adapters.md) | Train low-rank adapters on a rotary decoder | Implemented |
 | [0244](0244-rotary-adapter-state.md) | Save rotary adapters separately from their base | Proposed |

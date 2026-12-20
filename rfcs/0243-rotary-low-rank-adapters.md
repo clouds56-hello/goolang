@@ -1,6 +1,6 @@
 # RFC 0243 · Train low-rank adapters on a rotary decoder
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [rotary decoder](0220-rotary-decoder.md), [chunked projection](0233-chunked-projection-loss.md), [weight transfer](0239-llama-weight-transfer.md), [LoRA](https://arxiv.org/abs/2106.09685)
 
@@ -104,5 +104,28 @@ Which trainable projections should the command-line workflow use?
 
 ## Decision and evidence
 
-Proposed to let the same caller choose the trainable fraction of a
-Goo decoder without changing its data pipeline.
+Implemented. [Registered factors](../workloads/rotary_lm/src/lora.goo)
+keep the base parameter objects intact. The projection hook reads
+the current factors, so replacement on device moves and strict
+assignment also works. [Merging](../workloads/rotary_lm/src/merge.goo)
+builds a fresh decoder from metadata and checks each converted
+weight before the result can be used.
+
+[Decoder tests](../tests/rotary_lora.py) exercise a separate
+dense-matrix calculation, three training updates, a fourth after
+reloading, generation and invalid states. Both CPython hosts
+passed on CPU and CUDA, including cross-host continuation and both
+installed wheel formats on CPU. With a shared 16,384-token
+vocabulary, width 64 and four blocks, rank-four query and value
+adapters reduced trainable elements from 1,196,608 to 3,584.
+The two AdamW moment tensors took 28,672 bytes, down from
+9,572,864. [The measurement](../workloads/rotary_lm/README.md#train-low-rank-adapters)
+excludes weights, activations and gradients.
+
+The local [Transformers test](../tests/llama_transfer.py)
+parameterizes query, key and value projections independently.
+After three FP32 updates on a small Llama, the largest absolute
+difference between merged weights was 1.12 × 10⁻⁸ on CPU and
+7.45 × 10⁻⁹ on CUDA. Strict reloading and six generated tokens
+matched. [RFC 0244](0244-rotary-adapter-state.md) covers saving
+the adapters alone.

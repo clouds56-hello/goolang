@@ -188,7 +188,72 @@ def reduced(dtype):
   print(f"{dtype} round trip exact, max logit error={error:.3g}")
 
 
+class Factors(torch.nn.Module):
+  # Transformers stores all real coordinates in a rotary head before
+  # the imaginary ones. Move the output coordinates of B accordingly.
+  def __init__(self, layer, heads):
+    super().__init__()
+    a, b = layer.lora_a.detach(), layer.lora_b.detach()
+    self.a = torch.nn.Parameter(a.clone())
+    self.b = torch.nn.Parameter(self.unpack(b, heads).clone())
+    self.heads = heads
+
+  @staticmethod
+  def unpack(value, heads):
+    if not heads:
+      return value
+    pairs = value.reshape(heads, -1, 2, value.shape[1])
+    return pairs.transpose(1, 2).reshape_as(value)
+
+  def forward(self, base):
+    return base + (self.b @ self.a) * 1.5
+
+
+def adapters():
+  source = source_model(2, True).requires_grad_(False)
+  model = api.from_llama(source.config.to_dict(), source.state_dict(),
+    compact_attention=True, checkpoint_blocks=True)
+  api.add_lora(model, 4, alpha=6.0, targets=["q_proj", "v_proj", "k_proj"])
+  pairs = []
+  for layer, block in zip(source.model.layers, model.blocks, strict=True):
+    for name, heads in [("q_proj", 4), ("k_proj", 2), ("v_proj", 0)]:
+      remote, local = getattr(layer.self_attn, name), getattr(block, name)
+      adapter = Factors(local, heads)
+      torch.nn.utils.parametrize.register_parametrization(remote, "weight", adapter)
+      pairs.append((remote, local, adapter))
+  optimizers = [torch.optim.AdamW([p for p in net.parameters() if p.requires_grad],
+    lr=0.002, eps=1e-5, foreach=False) for net in (model, source)]
+  max_grad, max_error = 0.0, 0.0
+  for _ in range(3):
+    ids = torch.randint(1, 83, (3, 11), device=device)
+    keep = torch.ones_like(ids, dtype=torch.bool)
+    keep[0, :4] = False
+    keep[1, 1:3] = False
+    for opt in optimizers:
+      opt.zero_grad(set_to_none=True)
+    expected, actual = scores(source, ids, keep), model(ids, keep)
+    max_error = max(max_error, close(actual[keep], expected[keep]))
+    for logits in (expected, actual):
+      objective(logits, ids, keep).backward()
+    for remote, local, adapter in pairs:
+      grad = adapter.unpack(local.lora_b.grad, adapter.heads)
+      max_grad = max(max_grad, close(adapter.a.grad, local.lora_a.grad), close(adapter.b.grad, grad))
+    for opt in optimizers:
+      opt.step()
+  for remote, _, _ in pairs:
+    torch.nn.utils.parametrize.remove_parametrizations(remote, "weight", leave_parametrized=True)
+  exported = api.llama_state_dict(api.merge_lora(model))
+  worst = max(close(tensor, exported[key]) for key, tensor in source.state_dict().items())
+  fresh = source_model(2, True)
+  fresh.load_state_dict(exported, strict=True)
+  generation(source.eval(), model.eval(), ids, keep)
+  generation(fresh.eval(), model, ids, keep)
+  print(f"LoRA 3 steps and strict export, max errors logits={max_error:.3g} "
+    f"gradients={max_grad:.3g} weights={worst:.3g}")
+
+
 guide()
+adapters()
 for options in [(4, False, False), (2, True, True), (1, False, True)]:
   compare(*options)
 for precision in [torch.bfloat16, torch.float16]:

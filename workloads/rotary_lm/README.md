@@ -77,7 +77,7 @@ assert model.tokens.weight.grad is not None
 are `width=64`, `heads=4`, `layers=2`, `ff_width=128`,
 `max_length=512`, `compact_attention=False`, `kv_heads=0`,
 `checkpoint_blocks=False`, `tie_embeddings=False`, `rms_norm_eps=1e-5`,
-`rope_theta=10000.0` and `padding_idx=-1`. The normalization
+`rope_theta=10000.0`, `padding_idx=-1` and `lora_rank=0`. The normalization
 epsilon must be positive and the rotary base at least one.
 Both must be finite. An in-range `padding_idx` suppresses lookup
 gradients for that row. A shared output head may still update it.
@@ -185,6 +185,75 @@ width 48, four query heads and one, two or four KV heads.
 All six greedy continuation tokens matched with and without the
 Goo KV cache. These checks use small locally trained models.
 They do not establish support for arbitrary Llama variants.
+
+## Train low-rank adapters
+
+Start with `make_decoder` or [a local Llama model](#transfer-a-local-llama-model).
+[LoRA](https://arxiv.org/abs/2106.09685) freezes the base and learns a
+pair of small matrices for each selected projection. Attach them
+before creating the optimizer. Start with the same vocabulary,
+tokenizer and masking convention as the base.
+
+```python
+import torch
+import causal_epoch
+import rotary_lm
+
+net = rotary_lm.make_decoder(83, width=32, heads=4, kv_heads=2)
+rotary_lm.add_lora(net, rank=4, alpha=8.0)
+params = [p for p in net.parameters() if p.requires_grad]
+optimizer = torch.optim.AdamW(params, lr=0.001)
+ids = torch.tensor([[2, 4, 3, 8, 6], [11, 17, 23, 1, 9]])
+stats = causal_epoch.train_epoch(net, optimizer, [{"input_ids": ids}])
+plain = rotary_lm.merge_lora(net)
+torch.testing.assert_close(plain(ids), net(ids), atol=1e-5, rtol=1e-4)
+```
+
+`add_lora` changes the given model in place and returns it.
+Clear outstanding gradients first. The default targets are
+`["q_proj", "v_proj"]` in every block. Also available are `k_proj`,
+`out_proj`, `gate_proj`, `up_proj` and `down_proj`. Give each name
+once. Choose a positive rank no larger than the smallest input or
+output dimension among these projections. Grouped key and value
+projections can be narrower than the hidden state.
+
+The new parameters `lora_a` and `lora_b` have shapes `[rank, in]`
+and `[out, rank]`. The residual is scaled by `alpha / rank`, which
+defaults to one. The second matrix starts at zero, so attaching
+adapters preserves the initial predictions. The same parameters
+work with compact attention, block recomputation, chunked loss and
+cached generation.
+
+For a full checkpoint, save `net.config` and `net.state_dict()`.
+`make_decoder(**config)` reconstructs the selected layers using
+`lora_rank`, `lora_alpha` and `lora_targets`. Use `move_decoder`
+after assigning weights and before rebuilding the optimizer with
+the same trainable parameters. Set `checkpoint_blocks` separately
+on restore.
+
+`merge_lora` makes a separate trainable decoder. Budget for both
+models. It computes `W + (alpha / rank) B A` in at least FP32 and
+converts the result to the base dtype. Small rounding differences
+are expected. Call `llama_state_dict(plain)` to export a merged
+model, then load it into a compatible Python decoder. The original
+adapters and optimizer remain available for further training.
+
+On a four-block FP32 model with width 64, feed-forward width 128,
+four query heads, two KV heads and a shared 16,384-token vocabulary,
+[one AdamW update](../../tests/rotary_lora.py) gave the same counts
+on CPU and CUDA.
+
+| Training mode | Trainable elements | AdamW first and second moments |
+| --- | ---: | ---: |
+| Full model | 1,196,608 | 9,572,864 bytes |
+| Rank 4 on query and value | 3,584 | 28,672 bytes |
+
+These counts exclude gradients, step counters, frozen weights and
+activations. They do not predict peak device memory. The
+[Transformers check](../../tests/llama_transfer.py) also trains
+query, key and value adapters using an independent matrix
+parameterization, compares gradients and loads the merged weights
+into a fresh Python model for generation.
 
 ## Share vocabulary weights
 

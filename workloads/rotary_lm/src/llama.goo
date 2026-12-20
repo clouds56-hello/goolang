@@ -121,6 +121,9 @@ pub fn from_llama(
 #[python(raises)]
 pub fn llama_state_dict(model: PyObject) -> Result<PyObject, str> {
   let config = model.config;
+  if "lora_rank" in config {
+    return Result::Err("use merge_lora before exporting dense Llama weights");
+  }
   let width = int(config["width"]);
   let heads = Heads::new(width, int(config["heads"]), int(config.get("kv_heads", 0)))?;
   let tied = bool(config.get("tie_embeddings", false));

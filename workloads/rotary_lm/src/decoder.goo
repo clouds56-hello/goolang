@@ -5,6 +5,7 @@ use python::builtins as py;
 use block::{Heads, make_block, apply_block, normalization, projection};
 use positions::{Positions, validate, frequencies};
 use layout::Layout;
+use lora::add_lora;
 
 // Capture registered children, never the module that owns the callback.
 struct Decoder {
@@ -103,8 +104,13 @@ pub fn make_decoder(
   ff_width: int = 128n, max_length: int = 512n, compact_attention: bool = false,
   kv_heads: int = 0n, checkpoint_blocks: bool = false, tie_embeddings: bool = false,
   rms_norm_eps: float = 0.00001, rope_theta: float = 10000.0, padding_idx: int = -1n,
+  lora_rank: int = 0n, lora_alpha: float = float(lora_rank),
+  lora_targets: [str] = ["q_proj", "v_proj"],
 ) -> Result<PyObject, str> {
   check_options(vocab_size, rms_norm_eps, rope_theta, padding_idx)?;
+  if lora_rank == 0 && (lora_alpha != 0.0 || lora_targets != ["q_proj", "v_proj"]) {
+    return Result::Err("set lora_rank to enable LoRA options");
+  }
   if width < 1 || heads < 1 || layers < 1 || ff_width < 1 || max_length < 1 {
     return Result::Err("decoder dimensions must be positive");
   }
@@ -140,6 +146,7 @@ pub fn make_decoder(
   if rms_norm_eps != 0.00001 { model.config["rms_norm_eps"] = rms_norm_eps; }
   if rope_theta != 10000.0 { model.config["rope_theta"] = rope_theta; }
   if padding_idx != -1 { model.config["padding_idx"] = padding_idx; }
+  model.checkpoint_blocks = checkpoint_blocks;
   model.tokens = tokens;
   model.blocks = blocks;
   model.norm = norm;
@@ -151,5 +158,6 @@ pub fn make_decoder(
     decoder.forward_hidden(input_ids, attention_mask)
   }, attention_mask: None);
   model.project = PyObject::callback((states: PyObject) => head(states));
+  if lora_rank != 0 { return add_lora(model, lora_rank, lora_alpha, lora_targets); }
   Result::Ok(model)
 }
