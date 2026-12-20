@@ -220,3 +220,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0199](0199-python-dictionaries.md) | Typed string dictionaries at the Python boundary | Proposed |
 | [0200](0200-prompt-completion-records.md) | Tokenize prompt and completion records for training | Proposed |
 | [0201](0201-standalone-models.md) | Standalone model export | Proposed |
+| [0202](0202-supervised-fine-tuning.md) | Supervised fine-tuning from JSON Lines | Proposed |
