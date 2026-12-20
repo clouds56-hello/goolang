@@ -1,6 +1,6 @@
 # RFC 0220 · A rotary decoder written in Goo
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [causal attention](0212-causal-attention.md), [training epochs](0218-python-training-epoch.md), [named callbacks](0219-python-keyword-callbacks.md)
 
@@ -122,5 +122,15 @@ position numbering for left-padded prompts of different lengths?
 
 ## Decision and evidence
 
-Proposed to move a complete causal decoder into Goo while preserving
-the PyTorch training boundary.
+Implemented [rotary_lm](../workloads/rotary_lm/README.md) as a
+separate Goo package. Both installed hosts worked with the same
+Python loader, optimizer and Goo epoch loop. Across seeds 42, 73
+and 107, held-out loss fell from 5.73–5.78 to 2.88–2.91 in four
+epochs on a small text experiment.
+
+The [tests](../tests/rotary_decoder.py) check an independent
+[row-wise reference](../tests/rotary_reference.py), padding,
+causality, invalid inputs and every gradient and AdamW state for
+three updates. The next update matched exactly after transferring
+state in both directions on CPU and on an RTX 3080 Ti. Both hosts
+also ran the guide and BF16 autocast checks.

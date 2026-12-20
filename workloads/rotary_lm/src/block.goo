@@ -1,0 +1,43 @@
+use python::PyObject;
+use python::torch::nn;
+use python::torch::nn::functional;
+use positions::Positions;
+
+fn normalization(width: int) -> PyObject { nn::RMSNorm(width, eps: 0.00001) }
+
+fn projection(inputs: int, outputs: int) -> PyObject {
+  nn::Linear(inputs, outputs, bias: false)
+}
+
+fn make_block(width: int, ff_width: int) -> PyObject {
+  let block = nn::Module();
+  block.attention_norm = normalization(width);
+  block.q_proj = projection(width, width);
+  block.k_proj = projection(width, width);
+  block.v_proj = projection(width, width);
+  block.out_proj = projection(width, width);
+  block.ffn_norm = normalization(width);
+  block.gate_proj = projection(width, ff_width);
+  block.up_proj = projection(width, ff_width);
+  block.down_proj = projection(ff_width, width);
+  block
+}
+
+fn split_heads(x: PyObject, heads: int) -> PyObject {
+  x.unflatten(-1, [heads, -1n]).transpose(1, 2)
+}
+
+fn apply_block(block: PyObject, x: PyObject, heads: int, positions: Positions) -> PyObject {
+  let input = block.attention_norm(x);
+  let q = positions.rotate(split_heads(block.q_proj(input), heads));
+  let k = positions.rotate(split_heads(block.k_proj(input), heads));
+  let v = split_heads(block.v_proj(input), heads);
+  let attended = match positions.allowed {
+    Option::Some(mask) => functional::scaled_dot_product_attention(q, k, v, attn_mask: mask),
+    Option::None => functional::scaled_dot_product_attention(q, k, v, is_causal: true),
+  };
+  let hidden = x + block.out_proj(attended.transpose(1, 2).flatten(2));
+  let normalized = block.ffn_norm(hidden);
+  let gated = functional::silu(block.gate_proj(normalized)) * block.up_proj(normalized);
+  hidden + block.down_proj(gated)
+}

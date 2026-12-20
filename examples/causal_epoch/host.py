@@ -1,7 +1,7 @@
-"""Keep a Python model and DataLoader. Import the training loop from Goo."""
+"""Keep the same Python DataLoader when moving a training loop and model into Goo."""
 
+import argparse
 from pathlib import Path
-import sys
 
 import torch
 from torch import nn
@@ -38,12 +38,17 @@ def loader(path, shuffle):
   return DataLoader(rows, batch_size=8, shuffle=shuffle, collate_fn=collate)
 
 
-def main(train, held_out):
+def main(train, held_out, rotary, seed):
   if train.samefile(held_out):
     raise ValueError("choose separate training and validation files")
   torch.set_num_threads(1)
-  torch.manual_seed(42)
-  model = BytePredictor()
+  torch.manual_seed(seed)
+  if rotary:
+    import rotary_lm
+
+    model = rotary_lm.make_decoder(256, max_length=65)
+  else:
+    model = BytePredictor()
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.004)
   training = loader(train, True)
   validation = loader(held_out, False)
@@ -59,6 +64,10 @@ def main(train, held_out):
 
 
 if __name__ == "__main__":
-  if len(sys.argv) != 3:
-    raise SystemExit("usage  host.py TRAIN HELD_OUT")
-  main(Path(sys.argv[1]), Path(sys.argv[2]))
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument("train", type=Path)
+  parser.add_argument("held_out", type=Path)
+  parser.add_argument("--rotary", action="store_true", help="use the Goo rotary decoder")
+  parser.add_argument("--seed", type=int, default=42)
+  args = parser.parse_args()
+  main(args.train, args.held_out, args.rotary, args.seed)

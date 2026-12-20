@@ -1,0 +1,67 @@
+use python::PyObject;
+use python::torch::nn;
+use python::builtins as py;
+use block::{make_block, apply_block, normalization, projection};
+use positions::Positions;
+
+// Capture registered children, never the module that owns the callback.
+struct Decoder {
+  tokens: PyObject,
+  blocks: PyObject,
+  norm: PyObject,
+  head: PyObject,
+  heads: int,
+  head_width: int,
+  max_length: int,
+}
+
+impl Decoder {
+  fn forward(self, ids: PyObject, mask: PyObject) -> Result<PyObject, str> {
+    let positions = Positions::new(ids, mask, self.tokens, self.head_width, self.max_length)?;
+    let mut hidden = self.tokens(ids);
+    for block in self.blocks {
+      hidden = apply_block(block, hidden, self.heads, positions);
+    }
+    Result::Ok(positions.mask_logits(self.head(self.norm(hidden))))
+  }
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn make_decoder(
+  vocab_size: int, width: int = 64n, heads: int = 4n, layers: int = 2n,
+  ff_width: int = 128n, max_length: int = 512n,
+) -> Result<PyObject, str> {
+  if vocab_size < 2 { return Result::Err("vocab_size must be at least two"); }
+  if width < 1 || heads < 1 || layers < 1 || ff_width < 1 || max_length < 1 {
+    return Result::Err("decoder dimensions must be positive");
+  }
+  if width % (2n * heads) != 0 {
+    return Result::Err("width must provide an even number of coordinates per head");
+  }
+  let tokens = nn::Embedding(vocab_size, width);
+  let blocks = nn::ModuleList();
+  let mut remaining = layers;
+  while remaining > 0 {
+    blocks.append(make_block(width, ff_width));
+    remaining -= 1;
+  }
+  let norm = normalization(width);
+  let head = projection(width, vocab_size);
+  let decoder = Decoder {
+    tokens, blocks, norm, head, heads, head_width: floor_div(width, heads), max_length,
+  };
+  let model = nn::Module();
+  model.config = py::dict(
+    vocab_size: vocab_size, width: width, heads: heads, layers: layers,
+    ff_width: ff_width, max_length: max_length,
+  );
+  model.tokens = tokens;
+  model.blocks = blocks;
+  model.norm = norm;
+  model.head = head;
+  model.forward = PyObject::named_callback((input_ids: PyObject, attention_mask: PyObject) => {
+    decoder.forward(input_ids, attention_mask)
+  });
+  Result::Ok(model)
+}

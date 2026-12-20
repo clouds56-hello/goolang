@@ -56,6 +56,14 @@ memory and resets recurrent state at row boundaries. For large
 corpora pass a streaming iterable, or use the
 [standalone transformer](../byte_lm/README.md#stream-a-text-file).
 
+## Move the model too
+
+Install the [Goo decoder](../rotary_lm/README.md) alongside the epoch
+loop and pass `--rotary` to the same sample. The data loader, AdamW
+setup and training loop stay the same. A
+[named callback](../../docs/python.md#call-a-goo-function-by-keyword)
+receives the model inputs as Python keywords.
+
 ## Replace an epoch
 
 For an existing model, keep the objects and move one epoch at a

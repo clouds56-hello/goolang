@@ -4,6 +4,8 @@ mod guides;
 use std::{fs, process::Command};
 use tempfile::tempdir;
 mod support;
+#[path = "support/training.rs"]
+mod training;
 
 fn compile(src: &str) -> Vec<u8> {
   let pkg = Package::single(src);
@@ -3800,11 +3802,10 @@ else:
 #[test]
 #[ignore = "requires CPU PyTorch in the selected CPython environment"]
 fn causal_epoch_client() {
-  let package = Package::load("workloads/causal_epoch").unwrap();
-  let program = package
-    .check()
-    .unwrap_or_else(|err| panic!("{}", package.render(&err)));
   let temp = tempdir().unwrap();
+  let native = cfg!(all(target_os = "linux", target_endian = "little"))
+    && std::env::var_os("GOO_TEST_NATIVE").is_some();
+  training::module(temp.path(), "causal_epoch", native);
   let check = |root: &std::path::Path| {
     let status = Command::new(python::interpreter())
       .env("CUDA_VISIBLE_DEVICES", "")
@@ -3814,19 +3815,9 @@ fn causal_epoch_client() {
       .unwrap();
     assert!(status.success());
   };
-  fs::write(
-    temp.path().join("causal_epoch.pyc"),
-    python::emit_for(&program, support::python_version().parse().unwrap()).unwrap(),
-  )
-  .unwrap();
   check(temp.path());
-  #[cfg(all(target_os = "linux", target_endian = "little"))]
-  if std::env::var_os("GOO_TEST_NATIVE").is_some() {
-    let root = temp.path().join("ext");
-    fs::create_dir(&root).unwrap();
-    let extension = goolang::native::emit_extension(&program, "causal_epoch").unwrap();
-    fs::write(root.join("causal_epoch.so"), extension).unwrap();
-    check(&root);
+  if native {
+    check(&temp.path().join("ext"));
   }
 }
 

@@ -305,7 +305,11 @@ def check_training(folder):
     python = environment(folder / (target + "_env"), system=True)
     bpe = build(folder / ("bpe_" + target), project / "packages/bpe", target)
     keyword = build(folder / ("keyword_" + target), project / "tests/fixtures/keyword_model", target)
-    install(python, epoch, keyword)
+    decoder = build(folder / ("decoder_" + target), base / "rotary_lm", target)
+    install(python, epoch, keyword, decoder)
+    transfer = "--save" if target == "python" else "--load"
+    print(command(python, "-I", project / "tests/rotary_decoder.py", "installed", transfer,
+      folder / "decoder.pt", cwd=folder).strip())
     print(command(python, "-I", project / "tests/fixtures/keyword_forward.py", cwd=folder).strip())
     print(command(python, "-I", project / "tests/causal_epoch.py", "--installed", cwd=folder).strip())
     install(python, ops, model, example)

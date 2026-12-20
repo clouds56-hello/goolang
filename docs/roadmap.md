@@ -8,15 +8,17 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-A [Goo epoch loop](../workloads/causal_epoch/README.md) can train a
-Python model or a [Goo forward method](python.md#call-a-goo-function-by-keyword).
-The next experiment is to train a full decoder that uses this boundary
-and measure held-out predictions on the same data.
+An existing Python data loader can now train a
+[Goo decoder](../workloads/rotary_lm/README.md) through a
+[Goo epoch loop](../workloads/causal_epoch/README.md).
+The remaining Python code in the sample prepares the data, sets up
+the optimizer and drives the run.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Train a decoder with rotary positions, RMS normalization and a gated feed-forward layer | Compare scores, gradients and optimizer updates with independent PyTorch and evaluate on held-out data |
-| 2 | Make deterministic training an explicit choice | Repeat longer BF16 attention runs after changing hosts and reject incompatible restart settings |
+| 1 | [Make deterministic training an explicit choice](../rfcs/0221-deterministic-training.md) | Repeat longer BF16 attention runs after changing hosts and reject incompatible restart settings |
+| 2 | Run the rotary experiment from a Goo command | Match the Python sample's data order, updates and validation, with a checkpoint that works on either host |
+| 3 | Decode from left-padded prompts with rotary positions | Compare cached and full-prefix predictions, generated IDs and memory on short and long prompts |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -416,6 +418,16 @@ repeat exactly.
 [example model](../tests/fixtures/keyword_model/src/model.goo)
 matched an independent model on predictions, gradients and three
 AdamW updates through the Goo epoch loop.
+
+### 44. Train a rotary decoder with an existing loader
+
+The [decoder](../workloads/rotary_lm/README.md) uses rotary positions,
+RMS normalization, gated feed-forward blocks and a named Goo forward
+method. Both wheels matched the [independent model](../tests/rotary_reference.py)
+on padded inputs and training gradients. Across three seeds, four
+epochs on one document reduced mean next-byte loss on another from
+5.73–5.78 to 2.88–2.91. On both CPU and CUDA, reloading the optimizer
+and model on the other host reproduced the fourth update exactly.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
