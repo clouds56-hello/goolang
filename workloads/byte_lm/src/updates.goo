@@ -1,5 +1,6 @@
 use python::builtins as py;
-use python::PyObject;
+use python::{PyObject, operator};
+use clipping::{start, clip};
 use accumulation::batch_loss;
 
 // Finish backpropagation before changing the weights. The detached
@@ -8,16 +9,20 @@ fn step(
   model: PyObject, kernels: PyObject, inputs: PyObject, targets: PyObject, rate: float, bf16: bool,
   reuse: bool,
 ) -> PyObject {
+  let limit = start(model);
   model.zero_grad(set_to_none: true);
   let loss = batch_loss(model, inputs, targets, bf16, true);
   let parameters = py::list(model.parameters());
+  if limit > 0.0 { clip(model, parameters, limit); }
   for i in range(i32(py::len(parameters))) {
     let p = parameters[i];
+    let grad = p.grad;
+    if bool(operator::is_(grad, None)) { continue; }
     let weight = p.detach();
     if reuse {
-      kernels.clipped_step(weight, p.grad, rate, out: weight);
+      kernels.clipped_step(weight, grad, rate, out: weight);
     } else {
-      weight.copy_(kernels.clipped_step(weight, p.grad, rate));
+      weight.copy_(kernels.clipped_step(weight, grad, rate));
     }
   }
   loss

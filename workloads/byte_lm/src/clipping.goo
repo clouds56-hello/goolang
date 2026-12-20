@@ -1,0 +1,62 @@
+// Clip once after the complete backward pass, never per microbatch.
+use python::{PyObject, operator};
+use python::builtins as py;
+use python::torch::nn::utils;
+use rates::value;
+
+fn valid(limit: float) -> bool { limit >= 0.0 && limit < float("inf") }
+
+fn environment(replay: bool) -> float {
+  let limit = value("GOO_MAX_GRAD_NORM", 0.0);
+  if !valid(limit) {
+    println("GOO_MAX_GRAD_NORM must be finite and nonnegative.");
+    assert(false);
+  }
+  if replay && limit > 0.0 {
+    println("GOO_MAX_GRAD_NORM requires GOO_CUDA_GRAPH=0 for the nonfinite check.");
+    assert(false);
+  }
+  limit
+}
+
+#[python(raises)]
+pub fn set_max_grad_norm(model: PyObject, limit: float) -> Result<(), str> {
+  if !valid(limit) { return Result::Err("expected a finite nonnegative gradient norm limit"); }
+  py::setattr(model, "goo_max_grad_norm", limit);
+  py::setattr(model, "goo_last_grad_norm", None);
+  Result::Ok(())
+}
+
+pub fn last_grad_norm(model: PyObject) -> PyObject {
+  py::getattr(model, "goo_last_grad_norm", None)
+}
+
+fn max_grad_norm(model: PyObject) -> float {
+  float(py::getattr(model, "goo_max_grad_norm", 0.0))
+}
+
+fn start(model: PyObject) -> float {
+  let limit = max_grad_norm(model);
+  if limit > 0.0 { py::setattr(model, "goo_last_grad_norm", None); }
+  limit
+}
+
+fn clip(model: PyObject, parameters: PyObject, limit: float) {
+  let norm = utils::clip_grad_norm_(parameters, limit, error_if_nonfinite: true);
+  py::setattr(model, "goo_last_grad_norm", norm.detach());
+}
+
+// A client optimizer can intentionally leave out some model parameters.
+// Only include the gradients it will use, preserving parameter order.
+fn clip_optimizer(model: PyObject, optimizer: PyObject, limit: float) {
+  let groups = optimizer.param_groups;
+  let unique = py::dict();
+  for i in range(i32(py::len(groups))) {
+    let group = groups[i]["params"];
+    for j in range(i32(py::len(group))) {
+      let p = group[j];
+      operator::setitem(unique, py::id(p), p);
+    }
+  }
+  clip(model, py::list(unique.values()), limit);
+}

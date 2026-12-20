@@ -231,9 +231,16 @@ optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
 rows = byte_lm.token_windows(b"abcdefghi", context=5)
 assert torch.equal(rows, byte_lm.token_windows(b"abcdefghi", "u8", 256, 5, "cpu"))
 byte_lm.set_micro_batch_size(rows=3, model=model)
+byte_lm.set_max_grad_norm(model, 0.02)
+assert byte_lm.last_grad_norm(model) is None
 loss = byte_lm.train_adamw(model, targets=rows[:, 1:], inputs=rows[:, :-1], optimizer=optimizer)
 assert loss.isfinite() and not loss.requires_grad
 assert all(s["step"].item() == 1 for s in optimizer.state.values())
+norm = byte_lm.last_grad_norm(model)
+assert norm.isfinite() and not norm.requires_grad and norm > 0.02
+assert torch.cat([p.grad.flatten() for p in model.parameters()]).norm() <= 0.020001
+byte_lm.set_max_grad_norm(model, 0.0)
+assert byte_lm.last_grad_norm(model) is None
 with open("valid.txt", "w", encoding="utf-8") as output:
   output.write("hello from Goo")
 report = byte_lm.evaluate(model, "valid.txt")

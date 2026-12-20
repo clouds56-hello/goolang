@@ -28,6 +28,7 @@ use std::random::Random;
 use steps::{run_steps, report};
 use updates::train_clipped_fused;
 use rates::Schedule;
+use clipping::{environment as norm_limit, set_max_grad_norm, last_grad_norm};
 
 fn perf_counter() -> float = time::perf_counter;
 fn set_num_threads(count: i32) -> None = torch::set_num_threads;
@@ -80,20 +81,21 @@ fn main() {
   let seed = setting("GOO_SEED", 42, 0, 9223372036854775807n);
   manual_seed(seed);
   let replay = choice("GOO_CUDA_GRAPH", ["0", "1"]) == "1";
+  let limit = norm_limit(replay);
   let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
   let rates = Schedule::environment(method, replay);
   if device.startswith("cuda:") {
-    with cuda::device(device) { train(device, replay, seed, method, rates); }
+    with cuda::device(device) { train(device, replay, seed, method, rates, limit); }
   } else {
     if replay && device != "cuda" {
       println("GOO_CUDA_GRAPH=1 requires a CUDA device. Set GOO_DEVICE=cuda.");
       assert(false);
     }
-    train(device, replay, seed, method, rates);
+    train(device, replay, seed, method, rates, limit);
   }
 }
 
-fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule) {
+fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule, limit: float) {
   let variant = choice("GOO_MODEL", ["default", "kernel"]);
   let layout = choice("GOO_LOSS_LAYOUT", ["sequence", "flat"]);
   let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
@@ -137,6 +139,7 @@ fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule) {
     build_model(device, dims)
   };
   set_loss_layout(model, layout);
+  if limit > 0.0 { assert(set_max_grad_norm(model, limit).is_ok()); }
   if rows < batch_size { set_micro_batch_size(model, int(rows)); }
   let optimizer = if method == "clipped_sgd" {
     importlib::import_module("train_ops")
@@ -162,6 +165,9 @@ fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule) {
   };
   let progress = (step: int, loss: PyObject) => {
     report(step, loss);
+    if limit > 0.0 && (step == last || step % 16 == 0) {
+      println(f"step {step}  gradient norm {float(last_grad_norm(model).item())}");
+    }
     if custom && (step == last || step % 16 == 0) {
       println(f"step {step}  learning rate {rates.at(step)}");
     }

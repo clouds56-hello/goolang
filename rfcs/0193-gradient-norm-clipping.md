@@ -1,6 +1,6 @@
 # RFC 0193 · Clip the global gradient norm
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [In-place kernel outputs](0178-tensor-kernel-outputs.md), [microbatches](0182-gradient-accumulation.md), [shared weights](0191-tied-embeddings.md)
 
@@ -120,5 +120,17 @@ It must specify optimizer state advancement and error reporting.
 
 ## Decision and evidence
 
-Proposed to limit the full accumulated gradient without changing
-existing model defaults.
+Implemented [clipping](../workloads/byte_lm/src/clipping.goo) at the
+boundary between accumulating gradients and applying each update.
+[Independent PyTorch checks](../tests/gradient_norm.py) compared FP32
+and BF16 training on CPU, including AdamW parameter groups, frozen
+and shared weights, both SGD paths and uneven microbatches. Injected
+NaN and infinity stopped all three update paths before weights or
+optimizer state changed. Cross-host restarts matched the uninterrupted
+updates and norm reports. The eager finite check is incompatible
+with graph capture.
+
+In the [three-seed trial](../workloads/byte_lm/README.md#compare-gradient-limits-on-held-out-text)
+60 of 384 updates exceeded 0.5. At the same update budget that limit
+slightly increased validation loss for two seeds and slightly reduced
+it for one. The default remains disabled.

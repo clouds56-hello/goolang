@@ -106,6 +106,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_BATCH_SIZE` | `16` | Rows in a full training batch, from 1 to 4,096 |
 | `GOO_MICRO_BATCH_SIZE` | `GOO_BATCH_SIZE` | Rows per forward pass for an update, probe or validation, from 1 to the full batch size |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
+| `GOO_MAX_GRAD_NORM` | `0` | [Limit the full batch gradient norm](#clip-the-global-gradient-norm) before each optimizer step |
 | `GOO_LEARNING_RATE` | `0.003` or `0.1` | Positive, finite peak for AdamW or clipped SGD respectively |
 | `GOO_WARMUP_STEPS` | `0` | Reach the peak linearly over this many optimizer updates |
 | `GOO_DECAY_END` | `0` | Global update at which cosine decay reaches its floor, or zero to disable decay |
@@ -443,6 +444,92 @@ the full score tensor takes 1 MiB. The smaller passes had lower median
 throughput and little effect on memory. Start with the full batch when
 it fits. Measure on the intended device before choosing a smaller
 limit. These measurements used CPU only.
+
+## Clip the global gradient norm
+
+Set `GOO_MAX_GRAD_NORM` to a positive, finite number to limit the L2
+norm of the full batch gradient. Use the same setting on restart.
+Zero disables the limit. Try the following on a CPU host.
+
+```sh
+GOO_MAX_GRAD_NORM=0.5 GOO_MICRO_BATCH_SIZE=3 GOO_STEPS=5 GOO_SAVE_STATE=clip.pt goo run workloads/byte_lm -t python
+GOO_MAX_GRAD_NORM=0.5 GOO_MICRO_BATCH_SIZE=3 GOO_STEPS=2 GOO_RESUME=clip.pt goo run workloads/byte_lm -t native
+```
+
+At each loss report, `gradient norm` shows the value **before**
+clipping. The trainer calls PyTorch's `clip_grad_norm_` once after
+all microbatches have contributed. A shared parameter counts once.
+The same option is available to clients of the installed module.
+
+```python
+import torch
+import byte_lm
+
+torch.manual_seed(42)
+model = byte_lm.create_transformer(options={"tie_embeddings": True})
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
+byte_lm.set_micro_batch_size(model, 3)
+byte_lm.set_max_grad_norm(model, 0.5)
+assert byte_lm.last_grad_norm(model) is None
+rows = torch.arange(40).reshape(5, 8)
+loss = byte_lm.train_step(model, optimizer, rows[:, :-1], rows[:, 1:])
+before = byte_lm.last_grad_norm(model)
+assert loss.isfinite() and before.isfinite() and not before.requires_grad
+after = torch.cat([p.grad.flatten() for p in model.parameters()]).norm()
+assert after <= 0.50001
+```
+
+Use a float for the setter. `0.0` disables clipping and clears the
+report. A negative or nonfinite limit raises `ValueError` and leaves
+the old setting intact. `last_grad_norm` returns a detached tensor or
+`None` while there is no measurement. Evaluation preserves the report.
+
+With an optimizer, the norm covers parameters with gradients in its
+parameter groups. Both Goo SGD paths use the model's parameters and
+still clamp individual components to `[-1, 1]` during the update.
+Gradient clipping alone does not bound an AdamW update. A nonfinite
+norm raises before the optimizer or kernel changes any weights.
+The finite check may synchronize a GPU, so use `GOO_CUDA_GRAPH=0`.
+See [RFC 0193](../../rfcs/0193-gradient-norm-clipping.md) and the
+[PyTorch comparisons](../../tests/gradient_norm.py).
+
+### Compare gradient limits on held-out text
+
+Run in a fresh shell with one PyTorch thread. Use the same data and
+model as the [schedule comparison](#compare-schedules-on-held-out-text).
+
+```sh
+mkdir -p target/rates
+git show f97736c:docs/targets.md > target/rates/train.md
+git show f97736c:docs/macros.md > target/rates/held_out.md
+goo build workloads/byte_lm -t native -o target/rates/trainer
+export GOO_CORPUS=target/rates/train.md GOO_EVAL_CORPUS=target/rates/held_out.md
+export GOO_DEVICE=cpu GOO_STEPS=128 GOO_EVAL_EVERY=0 GOO_LOSS_LAYOUT=flat
+export GOO_LAYERS=2 GOO_WIDTH=64 GOO_HEADS=4 GOO_FF_WIDTH=256
+export GOO_BATCH_SIZE=16 GOO_CONTEXT=64 GOO_LEARNING_RATE=0.003 GOO_TIMING=1
+for seed in 42 43 44; do
+  for limit in 0 0.5; do
+    GOO_SEED="$seed" GOO_MAX_GRAD_NORM="$limit" target/rates/trainer
+  done
+done
+```
+
+After 128 updates, each run scored 4,868 held-out predictions in
+nats per byte. A separate bytecode check recorded all 128 norms and
+reproduced the native loss to the six places shown.
+
+| Seed | No limit | Limit 0.5 | Updates above 0.5 in the limited run |
+| ---: | ---: | ---: | ---: |
+| 42 | 3.073522 | 3.081549 | 21 |
+| 43 | 3.069122 | 3.074241 | 16 |
+| 44 | 3.062272 | 3.062218 | 23 |
+
+Every limited run exceeded 0.5 for at least its first 12 updates.
+The limit gave slightly higher loss twice. On a Ryzen 9 5900X with
+PyTorch 2.15.0 and CPython 3.14, median training time was 4.058 s
+without a limit and 4.048 s with one. Concurrent test activity and
+the spread across seeds make that timing difference inconclusive.
+Keep the default disabled unless the training run calls for a limit.
 
 ## Schedule the learning rate
 

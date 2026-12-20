@@ -188,9 +188,23 @@ from an isolated checkpoint with the original inputs removed.
 
 ### 15. Control large gradients
 
-Next, clip the global gradient norm after accumulating a full batch
-and before updating the optimizer. Include shared weights just once,
-reject nonfinite gradients and preserve the limit on restart.
+[Clip the global gradient norm](../workloads/byte_lm/README.md#clip-the-global-gradient-norm)
+after accumulating a full batch. [Reference checks](../tests/gradient_norm.py)
+cover frozen parameters, shared weights, nonfinite gradients and
+cross-host restarts. A [three-seed comparison](../workloads/byte_lm/README.md#compare-gradient-limits-on-held-out-text)
+found no consistent loss improvement from a limit of 0.5.
+
+### 16. Read structured data from Python
+
+Next, let a typed Python function return lists and tuples of
+checked values. A Goo caller should be able to ask for token IDs
+directly, with invalid elements rejected at the call boundary.
+
+### 17. Select a checkpoint using validation loss
+
+Keep a model from the best validation step alongside the latest
+restart state. Verify the selected weights against a separate
+evaluation and preserve the best score when resuming.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

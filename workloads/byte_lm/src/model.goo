@@ -4,6 +4,7 @@ use python::torch::nn;
 use python::torch::nn::functional;
 use python::{PyObject, operator};
 use accumulation::batch_loss;
+use clipping::{start, clip_optimizer};
 use dimensions::Dimensions;
 use embedding::place;
 
@@ -162,8 +163,10 @@ pub fn scale_gradient(parameter: PyObject, factor: float) -> PyObject {
 pub fn train_adamw(
   model: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject, bf16: bool = false,
 ) -> PyObject {
+  let limit = start(model);
   optimizer.zero_grad(set_to_none: true);
   let loss = batch_loss(model, inputs, targets, bf16, true);
+  if limit > 0.0 { clip_optimizer(model, optimizer, limit); }
   optimizer.step();
   loss
 }
