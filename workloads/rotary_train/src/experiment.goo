@@ -92,6 +92,7 @@ impl Experiment {
       self.model, self.optimizer, self.training.loader(epoch + 1, start),
       self.options.accumulate, self.options.limit, until: stop, after_step: save,
       loss_chunk_size: self.options.loss_chunk_size,
+      project_targets_only: self.options.project_targets_only,
     )?;
     if stop > 0 {
       if progress.updates != stop { return Result::Err("incomplete training segment"); }
@@ -104,6 +105,7 @@ impl Experiment {
   fn assess(self, epoch: int) -> Result<PyObject, str> {
     let report = evaluate(
       self.model, self.validation.loader(epoch), loss_chunk_size: self.options.loss_chunk_size,
+      project_targets_only: self.options.project_targets_only,
     )?;
     let targets = int(report["tokens"]);
     if targets != self.validation.targets { return Result::Err("incomplete evaluation"); }

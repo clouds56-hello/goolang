@@ -102,7 +102,7 @@ class Pairs:
     moved.write_bytes(self.train[0].read_bytes())
 
 
-def adapters(folder, command, api, device, native):
+def adapters(folder, command, api, device, native, selected=False):
   folder.mkdir()
   data = Pairs(folder, device, True)
   paths = [data.train[0], data.valid]
@@ -112,6 +112,8 @@ def adapters(folder, command, api, device, native):
   options = dict(data.options, GOO_INIT_LLAMA=str(initial), GOO_CONTEXT="9", GOO_SEED="41",
     GOO_BATCH_SIZE="3", GOO_ACCUMULATE="2", GOO_LEARNING_RATE="0.0006", GOO_EPOCHS="2",
     GOO_LOSS_CHUNK_SIZE="3", GOO_MAX_GRAD_NORM="0.25", GOO_SAVE_STATE=str(saved))
+  if selected:
+    options["GOO_PROJECT_TARGETS_ONLY"] = "1"
   data.options["GOO_SEED"] = "41"
   model = control(source, ["q_proj", "v_proj"], 3, 3.0, device)
   optimizer = torch.optim.AdamW(learnable(model), lr=0.0006)
@@ -138,6 +140,11 @@ def adapters(folder, command, api, device, native):
   final = load(saved)
   data.verify(final)
   assert "model" not in final and final["settings"]["loss_chunk_size"] == 3
+  assert final["settings"].get("project_targets_only") is (True if selected else None)
+  if device == "cpu":
+    mismatch = dict(options, GOO_PROJECT_TARGETS_ONLY=str(int(not selected)), GOO_RESUME=str(saved))
+    command(mismatch, paths, error="settings or input contents changed")
+    exact(load(saved), final)
   factors = {k: p.detach().cpu() for k, p in model.named_parameters() if p.requires_grad}
   torch.testing.assert_close(final["adapter"]["factors"], factors, atol=2e-5, rtol=1e-5)
   for i, stage in enumerate(stages[:-1]):
@@ -151,7 +158,47 @@ def adapters(folder, command, api, device, native):
   expected = sample(model.eval(), torch.tensor([start], device=device), None, 10, 11)[0].tolist()
   command(dict(options, GOO_NEW_TOKENS="11"), ["generate_ids", "u16le", saved, prompt, output])
   assert read_ids(output) == expected
-  print(device, "completion-only adapters, length-3 loss chunks, every restart and eleven IDs matched")
+  print(device, "adapters, selected", selected, "length-3 loss chunks, every restart and eleven IDs matched")
+
+
+def selected_dense(folder, command, device, native):
+  folder.mkdir()
+  data = Pairs(folder, device, True)
+  saved = folder / "selected.pt"
+  options = dict(data.options, GOO_PROJECT_TARGETS_ONLY="1", GOO_LOSS_CHUNK_SIZE="4",
+    GOO_COMPACT_ATTENTION="1", GOO_TIE_EMBEDDINGS="1", GOO_CHECKPOINT_BLOCKS="1",
+    GOO_PRECISION="bf16" if device == "cpu" or torch.cuda.is_bf16_supported() else "fp32",
+    GOO_SAVE_STATE=str(saved))
+  paths = [data.train[0], data.valid]
+  expected = []
+  possible = 0
+  for epoch, fitting in [(0, False), (1, True), (1, False), (2, True), (2, False)]:
+    for ids, mask, labels in data.batches(epoch, fitting, None):
+      targets = labels[:, 1:]
+      possible += targets.numel()
+      expected.extend(targets[targets != -100].split(4))
+
+  projected = []
+  original = functional.cross_entropy
+
+  def record(scores, targets, **kwargs):
+    assert scores.shape == (len(targets), data.vocab) and scores.dtype == torch.float32
+    projected.append(targets.detach().clone())
+    return original(scores, targets, **kwargs)
+
+  with patch.object(functional, "cross_entropy", record):
+    _, steps, stages = trace(command, options, paths)
+  exact(projected, expected)
+  final = load(saved)
+  data.verify(final)
+  assert len(stages) == len(steps) == 6 and final["settings"]["project_targets_only"] is True
+  for step, stage in enumerate(stages[:-1]):
+    torch.save(stage, saved)
+    command(dict(options, GOO_RESUME=str(saved)), paths, native=native and step == 0)
+    exact(load(saved), final)
+  used = sum(map(len, projected))
+  assert used < possible
+  print(device, used, "of", possible, "positions projected, shared weights and every restart matched")
 
 
 def failures(folder, command, native):
@@ -221,6 +268,8 @@ def failures(folder, command, native):
   if native:
     reject("line 2101 missing field", compiled=True)
   data.valid.write_bytes(valid)
+  reject("GOO_PROJECT_TARGETS_ONLY must be 0 or 1", dict(options, GOO_PROJECT_TARGETS_ONLY="true"))
+  reject("positive GOO_LOSS_CHUNK_SIZE", dict(options, GOO_PROJECT_TARGETS_ONLY="1"))
   reject("pairs require", dict(options, GOO_SAMPLER="random"))
   reject("both training and validation", dict(options, GOO_CORPUS_FORMAT="text"))
   reject("distinct nonempty", dict(options, GOO_PROMPT_FIELD="completion"))
@@ -331,4 +380,6 @@ def check_pairs(folder, command, compare, device, native, api):
     compare(folder, sequential.train[0], sequential.valid, True, sequential,
       cross=False, compact=True, replay=True, tied=True)
   adapters(folder / "adapters", partial(command, defaults=False), api, device, native)
+  adapters(folder / "selected", partial(command, defaults=False), api, device, native, selected=True)
+  selected_dense(folder / "dense", command, device, native)
   copy_task(folder / "copy", command, api, device)

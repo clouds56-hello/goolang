@@ -1,6 +1,6 @@
 # RFC 0252 · Project only scored positions in causal training
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [chunked loss](0233-chunked-projection-loss.md), [parallel epochs](0240-parallel-causal-epoch.md), [completion training](0251-rotary-completion-training.md)
 
@@ -103,4 +103,21 @@ density. The first version keeps the choice explicit.
 
 ## Decision and evidence
 
-Proposed to reduce the cost of short-answer fine-tuning.
+Implemented [position selection](../workloads/causal_epoch/src/chunked.goo)
+as an explicit option to keep call counts and rounding unchanged
+for existing jobs. The [chunk tests](../tests/rotary_loss.py)
+checked the actual projected states, ignored batches, masks, tied
+and frozen weights, cleanup and validation. The
+[decoder comparisons](../tests/rotary_decoder.py) on CPU and CUDA
+agreed with dense FP64 gradients within 2.1 × 10⁻¹⁷ and FP32
+gradients within 1.7 × 10⁻⁸ in the selected cases. Both Python
+hosts passed. Two [Gloo workers](../tests/parallel_epoch.py) agreed
+with the single-process reference, including zero local targets.
+
+The [paired runs](../tests/rotary_pairs.py) projected 144 of 309
+positions with shared weights and BF16. Every partial restart
+matched the final state. Low-rank updates also matched the dense
+loss reference. The [short-answer profile](../workloads/loss_profile/README.md#measure-short-answers)
+projected 32 of 2,048 states. CUDA peak allocation fell from
+171.7 to 87.8 MiB for bytecode and 203.7 to 91.8 MiB for native.
+With all 2,048 labels scored, selection saved no memory.

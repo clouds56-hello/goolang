@@ -270,5 +270,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0249](0249-local-tokenizer-inputs.md) | Prepare training IDs with a local tokenizer | Implemented |
 | [0250](0250-rotary-text-generation.md) | Continue a text prompt with a local tokenizer | Implemented |
 | [0251](0251-rotary-completion-training.md) | Train a rotary decoder on prompt and completion pairs | Implemented |
-| [0252](0252-project-scored-positions.md) | Project only scored token positions | Proposed |
+| [0252](0252-project-scored-positions.md) | Project only scored token positions | Implemented |
 | [0253](0253-score-completions.md) | Score held-out completions | Proposed |

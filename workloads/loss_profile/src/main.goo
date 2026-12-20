@@ -25,10 +25,14 @@ struct Step {
   batches: PyObject,
   chunk: int,
   count: int,
+  project_targets_only: bool,
 }
 
 impl Step {
-  fn new(vocab: int, length: int, chunk: int, device: str, preset: str) -> Result<Self, str> {
+  fn new(
+    vocab: int, length: int, chunk: int, device: str, preset: str,
+    answer: int, project_targets_only: bool,
+  ) -> Result<Self, str> {
     torch::manual_seed(42);
     let (width, layers, inner) = if preset == "small" {
       (64n, 2n, 128n)
@@ -42,14 +46,20 @@ impl Step {
     let optimizer = AdamW(model.parameters(), lr: 0.0);
     let ids = torch::randint(vocab, [2n, length + 1], device: device);
     let row = py::dict(input_ids: ids, attention_mask: torch::ones_like(ids));
+    if answer < length {
+      let labels = ids.clone();
+      labels[.., ..-answer] = -100;
+      row["labels"] = labels;
+    }
     Result::Ok(Self {
-      model, optimizer, batches: py::list([row]), chunk, count: 2 * length,
+      model, optimizer, batches: py::list([row]), chunk, count: 2 * answer, project_targets_only,
     })
   }
 
   fn update(self) -> Result<float, str> {
     let result = train_epoch(
       self.model, self.optimizer, self.batches, loss_chunk_size: self.chunk,
+      project_targets_only: self.project_targets_only,
     )?;
     assert(int(result["tokens"]) == self.count && int(result["updates"]) == 1);
     Result::Ok(float(result["loss"]))
@@ -89,12 +99,20 @@ fn profile() -> Result<(), str> {
   let vocab = number(width, 2n, 262144n)?;
   let context = number(length, 1n, 8192n)?;
   let chunk = number(limit, 0n, 16384n)?;
+  let answer = number(var("GOO_ANSWER_TOKENS").unwrap_or(str(context)), 1n, context)?;
+  let selected = number(var("GOO_PROJECT_TARGETS_ONLY").unwrap_or("0"), 0n, 1n)? == 1;
+  if selected && chunk == 0 {
+    return Result::Err("GOO_PROJECT_TARGETS_ONLY requires a positive chunk size");
+  }
   let device = var("GOO_DEVICE").unwrap_or("cpu");
   if device != "cpu" && device != "cuda" { return Result::Err("expected cpu or cuda"); }
   torch::set_num_threads(1);
   println(str(torch::__version__), device, "fp32", "vocab", vocab, "context", context, "chunk", chunk);
   if preset != "small" { println("preset", preset); }
-  Step::new(vocab, context, chunk, device, preset)?.measure(device == "cuda")
+  if answer < context || selected {
+    println("answer_tokens_per_row", answer, "project_targets_only", selected);
+  }
+  Step::new(vocab, context, chunk, device, preset, answer, selected)?.measure(device == "cuda")
 }
 
 fn main() {

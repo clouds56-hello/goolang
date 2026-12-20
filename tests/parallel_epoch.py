@@ -177,7 +177,7 @@ def same_workers(tensors):
   assert torch.equal(copy, flat)
 
 
-def compare(dtype, chunk=0, tied=False, empty=False):
+def compare(dtype, chunk=0, tied=False, empty=False, selected=False):
   data = shards(empty)
   prior = deepcopy(data)
   limit = 0.09 if chunk else 0.0
@@ -206,7 +206,7 @@ def compare(dtype, chunk=0, tied=False, empty=False):
     history.append(snapshot(net, optimizer, schedule, row))
 
   result = api.train_parallel_epoch(net, optimizer, stream, accumulate=accumulate, max_grad_norm=limit,
-    scheduler=schedule, on_update=record, loss_chunk_size=chunk)
+    scheduler=schedule, on_update=record, loss_chunk_size=chunk, project_targets_only=selected)
   assert stream.done and all(p.grad is None for p in net.parameters())
   assert len(history) == len(expected) == 3
   tolerance = 1e-11 if dtype == torch.float64 else 3e-6
@@ -221,7 +221,7 @@ def compare(dtype, chunk=0, tied=False, empty=False):
     same_workers(actual[2].values())
     same_workers(value for state in actual[3]["state"].values() for value in state.values())
   if not rank:
-    print(dtype, "chunk", chunk, "tied", tied, [state[0]["tokens"] for state in history],
+    print(dtype, "chunk", chunk, "tied", tied, "selected", selected, [state[0]["tokens"] for state in history],
       "targets per group, max gradient difference", worst)
 
 
@@ -237,6 +237,8 @@ try:
   compare(torch.float64, chunk=3, tied=True)
   compare(torch.float32, chunk=7)
   compare(torch.float32, empty=True)
+  compare(torch.float64, chunk=3, tied=True, selected=True)
+  compare(torch.float32, chunk=7, empty=True, selected=True)
 finally:
   dist.destroy_process_group()
 print(rank, "parallel checks passed", api.__file__)

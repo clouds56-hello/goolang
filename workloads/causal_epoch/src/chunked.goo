@@ -6,8 +6,11 @@ use python::torch::nn::functional;
 use batch::{Batch, floating, loss_scores};
 use metrics::Metrics;
 
-fn check_chunks(model: PyObject, size: int) -> Result<(), str> {
+fn check_chunks(model: PyObject, size: int, project_targets_only: bool) -> Result<(), str> {
   if size < 0 { return Result::Err("loss_chunk_size must be nonnegative"); }
+  if project_targets_only && size == 0 {
+    return Result::Err("project_targets_only requires a positive loss_chunk_size");
+  }
   if size > 0 && (!bool(py::callable(py::getattr(model, "forward_hidden", None))) ||
     !bool(py::callable(py::getattr(model, "project", None)))) {
     return Result::Err("chunked loss requires forward_hidden and project");
@@ -27,19 +30,28 @@ struct Chunks {
 }
 
 impl Chunks {
-  fn new(batch: Batch, model: PyObject, backward: bool) -> Result<Self, str> {
+  fn new(
+    batch: Batch, model: PyObject, backward: bool, project_targets_only: bool,
+  ) -> Result<Self, str> {
     let hidden = model.forward_hidden(**batch.inputs);
     if !floating(hidden) || str(hidden.device) != batch.device || i32(hidden.dim()) != 3 ||
       int(hidden.size(0)) != batch.rows || int(hidden.size(1)) != batch.time ||
       int(hidden.size(2)) < 1 {
       return Result::Err("forward_hidden must return floating states matching batch, time and device");
     }
-    let features = hidden[.., ..-1, ..].flatten(0, 1);
+    // Targets have already shifted. A target at [r, t] is predicted
+    // by hidden[r, t]. Gather before flattening to avoid a full copy.
+    let (features, targets) = if project_targets_only {
+      let index = (batch.targets != -100).nonzero(as_tuple: true);
+      (hidden[index], batch.targets[index])
+    } else {
+      (hidden[.., ..-1, ..].flatten(0, 1), batch.targets.flatten())
+    };
     let gradients = if backward && bool(features.requires_grad) {
       Option::Some(torch::empty_like(features))
     } else { Option::None };
     Result::Ok(Self {
-      batch, model, features, targets: batch.targets.flatten(), gradients, backward,
+      batch, model, features, targets, gradients, backward,
       total: torch::zeros([1], device: batch.device, dtype: torch::float64),
       correct: torch::zeros([1], device: batch.device, dtype: torch::int64),
     })
@@ -75,6 +87,7 @@ impl Chunks {
 
   fn run(self, size: int) -> Result<Metrics, str> {
     let positions = int(self.targets.numel());
+    if positions == 0 { return self.batch.metrics(0.0, 0n); }
     let mut start = 0n;
     let mut vocab = 0n;
     while start < positions {

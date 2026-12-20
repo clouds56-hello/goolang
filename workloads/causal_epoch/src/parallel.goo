@@ -20,7 +20,8 @@ fn group(settings: Settings, plan: PyObject) -> Result<PyObject, str> {
     }
     let batch = Batch::new(row)?;
     if batch.device != "cpu" { return Result::Err("expected CPU batches"); }
-    metrics = metrics.add(backward(settings.model, batch, settings.chunk)?);
+    let item = backward(settings.model, batch, settings.chunk, settings.project_targets_only)?;
+    metrics = metrics.add(item);
   }
   let counts = py::list([metrics.batches, metrics.rows, metrics.tokens, metrics.correct]);
   for p in plan.parameters {
@@ -58,6 +59,7 @@ pub fn train_parallel_epoch(
   model: PyObject, optimizer: PyObject, batches: PyObject, accumulate: int = 1n,
   max_grad_norm: float = 0.0, scheduler: PyObject = types::NoneType(),
   on_update: PyObject = types::NoneType(), loss_chunk_size: int = 0n,
+  project_targets_only: bool = false,
 ) -> Result<PyObject, PyObject> {
   if !bool(dist::is_available()) || !bool(dist::is_initialized()) ||
     str(dist::get_backend()) != "gloo" {
@@ -65,6 +67,7 @@ pub fn train_parallel_epoch(
   }
   let settings = Settings {
     model, optimizer, accumulate, limit: max_grad_norm, scheduler, on_update, chunk: loss_chunk_size,
+    project_targets_only,
   };
   let plan = together("setup", () => settings.prepare())?;
   if !agree(plan.signature) {

@@ -204,7 +204,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Use a local tokenizer.json](workloads/rotary_train/README.md#use-a-local-tokenizerjson) to prepare documents or lines for [packed training](workloads/rotary_train/README.md#train-on-packed-token-ids) with 16-bit or 32-bit IDs.
 - [Train with compact attention](workloads/rotary_lm/README.md#train-with-compact-attention) and [measure memory](workloads/attention_profile/README.md) on longer padded sequences.
 - [Share vocabulary weights](workloads/rotary_lm/README.md#share-vocabulary-weights) to train one matrix for token lookup and prediction.
-- [Bound large-vocabulary loss memory](workloads/rotary_train/README.md#bound-output-memory) and [compare projection sizes](workloads/loss_profile/README.md) on CPU or CUDA.
+- [Bound large-vocabulary loss memory](workloads/rotary_train/README.md#bound-output-memory), [skip ignored labels](workloads/rotary_train/README.md#skip-ignored-positions) and [compare projection sizes](workloads/loss_profile/README.md) on CPU or CUDA.
 - [Recompute decoder activations](workloads/rotary_train/README.md#recompute-block-activations) and [measure the time and memory trade-off](workloads/loss_profile/README.md#measure-activation-checkpointing) on a deeper model.
 - [Stop inside a long epoch](workloads/rotary_train/README.md#stop-at-an-optimizer-update) and continue at the next shuffled batch on either host.
 - [Share keys and values across query heads](workloads/rotary_lm/README.md#share-keys-and-values-across-query-heads) to train a decoder with a smaller generation cache.

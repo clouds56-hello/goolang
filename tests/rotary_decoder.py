@@ -201,7 +201,7 @@ def objective(row, model):
   return loss, int(targets.ne(-100).sum())
 
 
-def training(dtype, compact, chunk=0, kv_heads=0, replay=False, tied=False):
+def training(dtype, compact, chunk=0, kv_heads=0, replay=False, tied=False, selected=False):
   torch.manual_seed(821)
   heads = 4 if kv_heads else 3
   model = rotary_lm.make_decoder(31, 24, heads, 2, 47,
@@ -256,16 +256,18 @@ def training(dtype, compact, chunk=0, kv_heads=0, replay=False, tied=False):
     torch.testing.assert_close(model.state_dict(), control.state_dict(), **close)
     torch.testing.assert_close(optimizer.state_dict(), other.state_dict(), **close)
 
+  options = dict(loss_chunk_size=chunk, project_targets_only=selected)
   result = causal_epoch.train_epoch(model, optimizer, iter(data), accumulate=2,
-    max_grad_norm=0.25, on_update=observe, loss_chunk_size=chunk)
+    max_grad_norm=0.25, on_update=observe, **options)
   assert seen == [1, 2, 3] and result["updates"] == 3 and result["batches"] == 5
   assert all(p.grad is None for p in model.parameters())
-  validation = causal_epoch.evaluate(model, iter(data), loss_chunk_size=chunk)
+  validation = causal_epoch.evaluate(model, iter(data), **options)
   assert validation["tokens"] == result["tokens"] and validation["loss"] < result["loss"]
   dense = causal_epoch.evaluate(model, data)
   for key in validation:
     torch.testing.assert_close(validation[key], dense[key], **close)
-  print(dtype, "chunk", chunk, "kv_heads", kv_heads or heads, "replay", replay, "tied", tied, len(deltas),
+  print(dtype, "chunk", chunk, "kv_heads", kv_heads or heads, "replay", replay, "tied", tied,
+    "selected", selected, len(deltas),
     "gradients, weights, AdamW and validation matched, max gradient error", max(deltas))
   return model, optimizer, data
 
@@ -349,7 +351,8 @@ def mixed_precision(compact, kv_heads=0, replay=False):
     for name, p in model.named_parameters():
       gradients.append(relative(p.grad, control.get_parameter(name).grad))
 
-  stats = causal_epoch.train_epoch(model, optimizer, [row], loss_chunk_size=7, on_update=check)
+  stats = causal_epoch.train_epoch(model, optimizer, [row], loss_chunk_size=7,
+    project_targets_only=replay, on_update=check)
   assert stats["tokens"] == int((targets != -100).sum())
   assert len(gradients) == 21 and max(gradients) < 0.05, gradients
   torch.testing.assert_close(stats["loss"], loss(expected).item(), rtol=0.01, atol=0.001)
@@ -397,6 +400,8 @@ for compact in (False, True):
   training(torch.float32, compact, chunk=7, kv_heads=2, replay=True)
   training(torch.float64, compact, tied=True)
   training(torch.float32, compact, chunk=7, kv_heads=2, replay=True, tied=True)
+  training(torch.float64, compact, chunk=3, selected=True)
+  training(torch.float32, compact, chunk=7, kv_heads=2, replay=True, tied=True, selected=True)
 verify_generation(rotary_lm, device)
 verify_sampling(rotary_lm, device)
 print(device, rotary_lm.__file__, "rotary decoder checks passed")

@@ -4,8 +4,8 @@ use chunked::{Chunks, check_chunks};
 use metrics::Metrics;
 use optimizer::Updates;
 
-fn backward(model: PyObject, batch: Batch, size: int) -> Result<Metrics, str> {
-  if size > 0 { return Chunks::new(batch, model, true)?.run(size); }
+fn backward(model: PyObject, batch: Batch, size: int, project_targets_only: bool) -> Result<Metrics, str> {
+  if size > 0 { return Chunks::new(batch, model, true, project_targets_only)?.run(size); }
   let scores = batch.scores(model)?;
   let (metrics, loss) = batch.measure(scores)?;
   loss.backward();
@@ -29,6 +29,7 @@ impl Progress {
     accumulate: int, max_grad_norm: float, scheduler: PyObject = types::NoneType(),
     on_update: PyObject = types::NoneType(), until: int = 0n,
     after_step: Option<(Progress) => ()> = Option::None, loss_chunk_size: int = 0n,
+    project_targets_only: bool = false,
   ) -> Result<Self, str> {
     if accumulate < 1 { return Result::Err("accumulate must be positive"); }
     if until != 0 && until <= self.updates {
@@ -37,14 +38,14 @@ impl Progress {
     if !bool(model.training) || !bool(torch::is_grad_enabled()) {
       return Result::Err("expected a training model with gradients enabled");
     }
-    check_chunks(model, loss_chunk_size)?;
+    check_chunks(model, loss_chunk_size, project_targets_only)?;
     let steps = Updates::new(model, optimizer, max_grad_norm, scheduler, on_update)?;
     let mut total = self.metrics;
     let mut group = Metrics::zero();
     let mut updates = self.updates;
     with steps {
       for row in batches {
-        let item = backward(model, Batch::new(row)?, loss_chunk_size)?;
+        let item = backward(model, Batch::new(row)?, loss_chunk_size, project_targets_only)?;
         total = total.add(item);
         group = group.add(item);
         if group.batches == accumulate {
@@ -71,9 +72,10 @@ pub fn train_epoch(
   model: PyObject, optimizer: PyObject, batches: PyObject, accumulate: int = 1n,
   max_grad_norm: float = 0.0, scheduler: PyObject = types::NoneType(),
   on_update: PyObject = types::NoneType(), loss_chunk_size: int = 0n,
+  project_targets_only: bool = false,
 ) -> Result<PyObject, str> {
   Progress::start().advance(
     model, optimizer, batches, accumulate, max_grad_norm, scheduler, on_update,
-    loss_chunk_size: loss_chunk_size,
+    loss_chunk_size: loss_chunk_size, project_targets_only: project_targets_only,
   )?.report()
 }

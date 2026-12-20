@@ -105,6 +105,12 @@ def preflight(api, rank):
     with mode if rank else nullcontext():
       reject(lambda: train(net, opt, [batch()]), ValueError if rank else RuntimeError,
         "" if rank else "setup")
+  same = rotary_lm.make_decoder(17, width=16, heads=2)
+  head_opt = torch.optim.AdamW(same.parameters())
+  reject(lambda: train(same, head_opt, [], loss_chunk_size=2, project_targets_only=bool(rank)),
+    ValueError, "matching")
+  reject(lambda: train(same, head_opt, [], project_targets_only=bool(rank)),
+    ValueError if rank else RuntimeError, "loss_chunk_size" if rank else "setup")
   # A head-count change need not change any projection shape.
   different = rotary_lm.make_decoder(17, width=16, heads=2 if rank else 4)
   adam = torch.optim.AdamW(different.parameters())

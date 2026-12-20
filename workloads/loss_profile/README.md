@@ -79,6 +79,47 @@ See [RFC 0233](../../rfcs/0233-chunked-projection-loss.md) for
 the gradient calculation and [the tests](../../tests/rotary_loss.py)
 for comparisons with dense PyTorch.
 
+## Measure short answers
+
+Set `GOO_ANSWER_TOKENS` to a number from one to the context length
+to score just the last part of each row. It defaults to the full
+context. Use the binaries and thread settings from
+[Run locally](#run-locally). Repeat with `GOO_DEVICE=cuda`.
+
+```sh
+export GOO_ANSWER_TOKENS=16
+for choice in 0 1; do
+  GOO_PROJECT_TARGETS_ONLY="$choice" python3 -I target/profiles/loss.pyc 32768 1024 256
+  GOO_PROJECT_TARGETS_ONLY="$choice" target/profiles/loss 32768 1024 256
+done
+```
+
+Each row starts with 1,009 prompt tokens followed by 16 answer
+tokens. Both runs score 32 tokens over a vocabulary of 32,768.
+With a chunk size of 256, the default path projects 2,048 states
+in eight calls. Selecting the answer predictions projects 32
+states in one call. Each call still covers the full vocabulary.
+The model, batch and AdamW settings are identical on each device.
+
+| Host | Projected states | CPU peak MiB | CPU median ms | CUDA peak MiB | CUDA median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bytecode | 2,048 | 816.7 | 1,511.64 | 171.7 | 14.86 |
+| Bytecode | 32 | 729.5 | 161.54 | 87.8 | 7.30 |
+| Native | 2,048 | 845.6 | 1,452.09 | 203.7 | 15.36 |
+| Native | 32 | 738.6 | 167.30 | 91.8 | 8.58 |
+
+The loss changed by less than `0.000001` from 10.466138 on CPU
+and 10.465019 on CUDA. On this small model the output layer is
+expensive compared with the two decoder layers. A wider or deeper
+decoder, a smaller vocabulary or longer answers can change the
+balance.
+
+As a control, set `GOO_ANSWER_TOKENS=1024`. With every label
+scored both modes projected all 2,048 states. CUDA peaks rounded
+to the same 171.7 MiB on bytecode and 203.7 MiB on native. Timing
+varied in both directions. Leave selection disabled when there are
+few ignored positions unless your own profile shows a benefit.
+
 ## Measure activation checkpointing
 
 Use a small vocabulary to isolate the cost of storing intermediate

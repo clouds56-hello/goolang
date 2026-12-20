@@ -15,6 +15,7 @@ class Table(nn.Module):
     self.table = nn.Embedding(vocab, 13)
     self.head = nn.Linear(13, vocab)
     self.parts = []
+    self.inputs = []
     self.encodes = 0
     self.returned = []
 
@@ -25,6 +26,7 @@ class Table(nn.Module):
   def project(self, hidden):
     assert hidden.ndim == 2
     self.parts.append(len(hidden))
+    self.inputs.append(hidden.detach().clone())
     out = self.head(hidden)
     self.returned.append(weakref.ref(out))
     return out
@@ -42,7 +44,7 @@ def reject(error, message, action):
     raise AssertionError(f"expected {error.__name__} with {message}")
 
 
-def compare(api, device, mode, chunk):
+def compare(api, device, mode, chunk, selected):
   torch.manual_seed(233)
   model = Table().to(device, torch.float64)
   if mode == "tied":
@@ -85,23 +87,38 @@ def compare(api, device, mode, chunk):
     for name, p in model.named_parameters():
       torch.testing.assert_close(p.grad, oracle.get_parameter(name).grad, rtol=1e-11, atol=1e-12)
 
+  options = dict(loss_chunk_size=chunk, project_targets_only=selected)
+
+  def expected_states():
+    hidden = (model.table(ids) + batch["offset"])[:, :-1]
+    return hidden[targets != -100] if selected else hidden.flatten(0, 1)
+
+  with torch.no_grad():
+    before = expected_states()
   report = api.train_epoch(model, optimizer, [empty, batch], accumulate=3,
-    loss_chunk_size=chunk, scheduler=scheduler, on_update=verify)
+    scheduler=scheduler, on_update=verify, **options)
   assert seen == [report]
   torch.testing.assert_close(model.state_dict(), oracle.state_dict(), rtol=1e-11, atol=1e-12)
   torch.testing.assert_close(optimizer.state_dict(), control.state_dict(), rtol=1e-11, atol=1e-12)
   model.head.eval()
-  evaluated = api.evaluate(model, [batch], loss_chunk_size=chunk)
+  with torch.no_grad():
+    after = expected_states()
+  evaluated = api.evaluate(model, [batch], **options)
   assert model.training and not model.head.training
   assert evaluated["tokens"] == report["tokens"]
   assert all(p.grad is None for p in model.parameters())
   assert model.encodes == 3
-  assert model.parts == [min(chunk, 30 - start) for start in range(0, 30, chunk)] * 3
+  # The ignored batch before the scored batch contributes no projections
+  # in selected mode. Every other state must arrive in row order.
+  expected = [before, after] if selected else [before, before, after]
+  count = len(before)
+  assert model.parts == [min(chunk, count - start) for start in range(0, count, chunk)] * len(expected)
+  torch.testing.assert_close(torch.cat(model.inputs), torch.cat(expected), atol=0, rtol=0)
   gc.collect()
   assert all(ref() is None for ref in model.returned)
 
 
-def failures(api, device):
+def failures(api, device, selected):
   def unread():
     raise AssertionError("consumed the loader before validating the options")
     yield
@@ -112,16 +129,21 @@ def failures(api, device):
   optimizer = torch.optim.SGD(model.parameters(), lr=1.)
   saved = deepcopy(model.state_dict())
 
+  options = dict(loss_chunk_size=2, project_targets_only=selected)
+
   def train():
-    api.train_epoch(model, optimizer, [row], loss_chunk_size=2)
+    api.train_epoch(model, optimizer, [row], **options)
 
   def evaluate():
-    api.evaluate(model, [row], loss_chunk_size=2)
+    api.evaluate(model, [row], **options)
 
   reject(ValueError, "nonnegative", lambda: api.train_epoch(model, optimizer, unread(), loss_chunk_size=-1))
   reject(ValueError, "nonnegative", lambda: api.evaluate(model, unread(), loss_chunk_size=-1))
-  reject(ValueError, "on_batch", lambda: api.evaluate(model, unread(), print, loss_chunk_size=1))
-  reject(ValueError, "forward_hidden", lambda: api.evaluate(nn.Identity(), unread(), loss_chunk_size=1))
+  reject(ValueError, "on_batch", lambda: api.evaluate(model, unread(), print, **options))
+  reject(ValueError, "loss_chunk_size", lambda: api.evaluate(model, unread(), project_targets_only=True))
+  reject(ValueError, "loss_chunk_size",
+    lambda: api.train_epoch(model, optimizer, unread(), project_targets_only=True))
+  reject(ValueError, "forward_hidden", lambda: api.evaluate(nn.Identity(), unread(), **options))
   original = model.forward_hidden
   for bad in (ids, torch.zeros(1, 5, 0, device=device), torch.zeros(5, 13, device=device),
       torch.zeros(1, 5, 1, device="meta"), None):
@@ -177,7 +199,8 @@ def failures(api, device):
 
 
 def check_chunks(api, device):
-  for mode, size in [("all", 1), ("head", 8), ("decoder", 100), ("tied", 7)]:
-    compare(api, device, mode, size)
-  failures(api, device)
-  print(device, "chunk widths, tied and frozen weights, masks, cleanup and observer checks passed")
+  for selected in (False, True):
+    for mode, size in [("all", 1), ("head", 8), ("decoder", 100), ("tied", 7)]:
+      compare(api, device, mode, size, selected)
+    failures(api, device, selected)
+  print(device, "all and selected positions, tied and frozen weights, masks, cleanup and observers passed")

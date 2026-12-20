@@ -143,7 +143,7 @@ size uses two methods, supplied by the [rotary decoder](../rotary_lm/README.md#p
 
 The [chunk loop](src/chunked.goo) shifts once, flattens the
 positions in row order and computes full-vocabulary loss for
-each slice. Ignored positions still occupy slots. Only scored
+each slice. By default ignored positions still occupy slots. Only scored
 targets contribute to the denominator. During training each slice
 gets a separate backward through the head. The collected hidden
 gradients then flow through the decoder in one backward pass.
@@ -154,6 +154,38 @@ optimizer state and hidden activations still need memory.
 Different chunk sizes can change rounding. See the
 [measurements](../loss_profile/README.md) and
 [worked example](../../rfcs/0233-chunked-projection-loss.md#guide).
+
+### Skip ignored positions
+
+For long prompts with short answers, add `project_targets_only=True`
+and use a positive chunk size. Apply the same options to validation.
+
+```python
+options = dict(loss_chunk_size=128, project_targets_only=True)
+train = loop.train_epoch(model, optimizer, train_loader, **options)
+valid = loop.evaluate(model, validation_loader, **options)
+```
+
+The decoder still processes all input positions. After masking and
+shifting, the loop gathers only states that predict a label other
+than `-100`. The last prompt state predicts the first answer ID.
+Gradients can still reach earlier prompt tokens through attention.
+With two rows of 1,009 prompt and 16 answer tokens, the output
+layer now projects 32 states in one call. Projection hooks see just
+these states, in row order. A batch with no scored positions runs
+the hidden forward and contributes its row and batch counts without
+running the projection or backward.
+
+A whole optimizer group or evaluation with zero targets still
+fails. All workers in `train_parallel_epoch` must choose the same
+setting. The target check applies to the global group, even if a
+worker contributes zero targets. In Goo, `Progress.advance` accepts
+`project_targets_only: true`.
+
+Use the [profile](../loss_profile/README.md#measure-short-answers)
+to compare the extra indexing cost with the savings for your data.
+[The example](../../rfcs/0252-project-scored-positions.md#guide)
+uses two answer lengths.
 
 ## Preserve progress in Goo
 

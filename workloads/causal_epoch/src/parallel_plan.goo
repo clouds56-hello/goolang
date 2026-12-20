@@ -32,6 +32,7 @@ struct Settings {
   scheduler: PyObject,
   on_update: PyObject,
   chunk: int,
+  project_targets_only: bool,
 }
 
 impl Settings {
@@ -49,7 +50,7 @@ impl Settings {
     if bool(py::isinstance(self.model, nn::parallel.DistributedDataParallel)) {
       return Result::Err("expected a plain model without distributed hooks");
     }
-    check_chunks(self.model, self.chunk)?;
+    check_chunks(self.model, self.chunk, self.project_targets_only)?;
     let steps = Updates::new(self.model, self.optimizer, self.limit, self.scheduler, self.on_update)?;
     let names = py::dict();
     let parameters = py::list();
@@ -67,7 +68,7 @@ impl Settings {
       layout: layout, groups: group_settings(self.optimizer, names),
       optimizer: py::type(self.optimizer), scheduler: py::type(self.scheduler),
       accumulate: self.accumulate, limit: self.limit, chunk: self.chunk,
-      reports: self.on_update is not None,
+      project_targets_only: self.project_targets_only, reports: self.on_update is not None,
     );
     // Goo decoder options include the number of heads and the rotary
     // base, neither of which necessarily changes a weight's shape.

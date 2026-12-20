@@ -629,6 +629,23 @@ independently of compact attention and gradient accumulation.
 See the [loss rules](../causal_epoch/README.md#score-token-positions-in-chunks)
 and [local timings](../loss_profile/README.md).
 
+### Skip ignored positions
+
+For [supervised fine-tuning](#train-on-prompt-and-completion-pairs)
+with long prompts, set both options before the first step.
+
+```sh
+export GOO_LOSS_CHUNK_SIZE=128 GOO_PROJECT_TARGETS_ONLY=1
+```
+
+Training and validation still process the whole prompt but project
+only the positions that predict completion tokens. This also skips
+ignored padding for other input formats. Use the same settings
+when resuming. Generation needs neither setting. Dense output
+with a zero chunk size rejects this option. See the
+[measurements](../loss_profile/README.md#measure-short-answers)
+and [selection rules](../causal_epoch/README.md#skip-ignored-positions).
+
 ## Recompute block activations
 
 Set `GOO_CHECKPOINT_BLOCKS=1` before the first step to retain
@@ -722,6 +739,7 @@ by the actual target count in that group, then clips the norm.
 | `GOO_SHUFFLE_BATCHES` | 8 | Batches per shuffle group, from 1 to 4,096. Used only in `shuffle` |
 | `GOO_BATCH_SIZE` | 8 | Rows per batch |
 | `GOO_LOSS_CHUNK_SIZE` | 0 | Shifted positions per output projection, from 1 to 2,147,483,647. Zero uses dense logits |
+| `GOO_PROJECT_TARGETS_ONLY` | 0 | Set to 1 to [skip ignored positions](#skip-ignored-positions) in a chunked projection |
 | `GOO_ACCUMULATE` | 3 | Batches per AdamW step, including a final partial group |
 | `GOO_WIDTH`, `GOO_HEADS` | 64, 4 | Width must provide an even number of coordinates per query head |
 | `GOO_TIE_EMBEDDINGS` | 0 | Set to 1 to [share input and output weights](#share-vocabulary-weights) |

@@ -29,6 +29,7 @@ struct Options {
   checkpoint_blocks: bool,
   tie_embeddings: bool,
   loss_chunk_size: int,
+  project_targets_only: bool,
   strict: bool,
   seed: int,
   vocab: int,
@@ -186,6 +187,11 @@ impl Options {
     if precision != "fp32" && precision != "bf16" {
       return Result::Err("GOO_PRECISION must be fp32 or bf16");
     }
+    let loss_chunk_size = integer("GOO_LOSS_CHUNK_SIZE", 0n, 0n, 2147483647n)?;
+    let project_targets_only = flag("GOO_PROJECT_TARGETS_ONLY", false)?;
+    if project_targets_only && loss_chunk_size == 0 {
+      return Result::Err("GOO_PROJECT_TARGETS_ONLY requires a positive GOO_LOSS_CHUNK_SIZE");
+    }
     let compact_attention = flag("GOO_COMPACT_ATTENTION", false)?;
     let checkpoint_blocks = flag("GOO_CHECKPOINT_BLOCKS", false)?;
     let sources = [initial, resume];
@@ -231,7 +237,7 @@ impl Options {
       train, train_parts, train_format, held_out, eval_parts, eval_format, sampler, shuffle_batches,
       vocab, tokenizer, pairs, save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
       initial, imported, compact_attention, checkpoint_blocks, tie_embeddings,
-      loss_chunk_size: integer("GOO_LOSS_CHUNK_SIZE", 0n, 0n, 2147483647n)?,
+      loss_chunk_size, project_targets_only,
       seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,
       epochs: integer("GOO_EPOCHS", 4n, 1n, 2147483647n)?,
       context,
