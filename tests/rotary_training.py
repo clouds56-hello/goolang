@@ -279,7 +279,7 @@ def failures(folder, train, valid):
   resume = dict(GOO_RESUME=str(target), GOO_SAVE_STATE=str(target))
   changed = "checkpoint settings or input contents changed"
   for option, value in [
-    ("GOO_COMPACT_ATTENTION", "1"),
+    ("GOO_COMPACT_ATTENTION", "1"), ("GOO_LOSS_CHUNK_SIZE", "4"),
     ("GOO_HEADS", "4"), ("GOO_BATCH_SIZE", "4"), ("GOO_ACCUMULATE", "4"),
     ("GOO_LEARNING_RATE", "0.002"), ("GOO_MAX_GRAD_NORM", "0"), ("GOO_SEED", "2"),
     ("GOO_PRECISION", "bf16"), ("GOO_DETERMINISTIC", "0"), ("GOO_CONTEXT", "10"),

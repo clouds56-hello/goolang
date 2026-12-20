@@ -1,0 +1,80 @@
+# Measure vocabulary projection memory
+
+Choose a projection size for the [rotary trainer](../rotary_train/README.md#bound-output-memory).
+The [profile](src/main.goo) times a complete training step through
+the same [Goo loop](../causal_epoch/README.md#score-token-positions-in-chunks)
+on one fixed batch. Each position sees every vocabulary entry.
+A chunk of 64 at vocabulary 65,536 creates a 16 MiB FP32 score
+matrix. Scoring all 1,024 targets at once takes 256 MiB just for
+the shifted scores.
+
+## Run locally
+
+Use CPython with PyTorch. Run each case in a fresh process from
+the repository root. The native executable requires Linux, Clang
+and matching CPython development headers.
+
+```sh
+cargo build --locked --release
+mkdir -p target/profiles
+target/release/goo build workloads/loss_profile -t python -o target/profiles/loss.pyc
+target/release/goo build workloads/loss_profile -t native -o target/profiles/loss
+export GOO_DEVICE=cpu OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for size in 0 256 64; do
+  python3 -I target/profiles/loss.pyc 65536 512 "$size"
+  target/profiles/loss 65536 512 "$size"
+done
+```
+
+Set `GOO_DEVICE=cuda` and repeat the loop to measure on the first
+visible GPU. The arguments are vocabulary size, target positions
+per row and chunk size. Zero selects the dense path. Start with a
+smaller vocabulary or shorter context when memory is limited.
+Two rows of `context + 1` IDs supply `2 × context` shifted targets.
+
+## What the numbers mean
+
+The FP32 model has two layers, width 64, four heads and feed-forward
+width 128. Both rows have a full attention mask and use compact
+attention. Seed 42 fixes the batch and initialization on a given
+device. AdamW has learning rate zero so all iterations compute
+the same objective and still update optimizer state. Each step
+includes the forward pass, loss, backward, normalization, norm
+check, AdamW and gradient cleanup. After two warmups, the command
+reports the median and range of five steps. GPU times include a
+synchronization at the end of each step.
+
+On CPU the peak is Linux process RSS, including imports, warmups
+and retained allocator pages. On CUDA it is peak memory allocated
+by PyTorch on the GPU after resetting peak statistics. This includes
+the live model and optimizer state. Driver and cached free memory
+are outside that count. The two memory columns below therefore
+measure different things. Live Python handles can keep extra
+temporaries until collection, especially in native builds.
+
+These local runs used CPython 3.14.10, PyTorch 2.15.0, one CPU
+thread on a Ryzen 9 5900X and a shared RTX 3080 Ti with CUDA 13.4.
+The two hosts used the same model on each device. Workload and
+allocator state affect timing and memory.
+
+| Host | Chunk | CPU peak MiB | CPU median ms | CUDA peak MiB | CUDA median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bytecode | Dense | 1,504.0 | 1,749.57 | 874.1 | 14.20 |
+| Bytecode | 256 | 986.0 | 1,354.36 | 313.8 | 16.44 |
+| Bytecode | 64 | 856.4 | 1,175.61 | 169.8 | 19.34 |
+| Native | Dense | 2,017.2 | 1,659.10 | 1,386.1 | 14.29 |
+| Native | 256 | 1,040.9 | 1,348.38 | 377.8 | 17.04 |
+| Native | 64 | 847.4 | 1,041.28 | 185.8 | 20.11 |
+
+The dense loss was 11.2959681 on CPU and 11.2446327 on CUDA.
+Each chunked value was within `1e-6` of its dense counterpart.
+The small chunks reduced peak memory on both devices. CPU steps
+got faster on this workload. On the shared GPU, bytecode times
+ranged from 11.06 to 18.21 ms for dense and from 15.12 to
+25.37 ms for 64 positions, with extra projection calls and
+gradient additions. Try the largest chunk that fits and measure
+it on the actual training data.
+
+See [RFC 0233](../../rfcs/0233-chunked-projection-loss.md) for
+the gradient calculation and [the tests](../../tests/rotary_loss.py)
+for comparisons with dense PyTorch.

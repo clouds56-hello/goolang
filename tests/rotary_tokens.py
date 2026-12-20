@@ -34,6 +34,7 @@ def check_packed(folder, run, command, compare, device, native):
   if device == "cpu" or torch.cuda.is_bf16_supported():
     compare(folder, *data.paths(folder), True, data, cross=False)
     compare(folder, *data.paths(folder), True, data, cross=False, compact=True)
+  chunked_restart(folder, data, run, command, device, native)
   single = Stream([part(folder, "train.u16le", 125, 6)], [part(folder, "valid.u32le", 38, 7)],
     vocab=517)
   compare(folder, *single.paths(folder), False, single, cross=False)
@@ -43,6 +44,39 @@ def check_packed(folder, run, command, compare, device, native):
   if device == "cpu":
     failures(folder, run, command)
   high_ids(folder, run, command, device, native)
+
+
+def chunked_restart(folder, data, run, command, device, native):
+  train, valid = data.paths(folder)
+  target = folder / "trained.pt"
+  load = lambda: torch.load(target, weights_only=True)
+  modes = ["fp32"]
+  if device == "cpu" or torch.cuda.is_bf16_supported():
+    modes.append("bf16")
+  for precision in modes:
+    settings = dict(data.options, GOO_SAVE_STATE=str(target), GOO_PRECISION=precision,
+      GOO_COMPACT_ATTENTION="1", GOO_LOSS_CHUNK_SIZE="5")
+    lines = run(settings, train, valid)
+    baseline = load()
+    assert baseline["updates"] == 6 and baseline["settings"]["loss_chunk_size"] == 5
+    assert "loss_chunk_size" not in baseline["settings"]["config"]
+    report = run(dict(settings, GOO_MAX_UPDATES="1"), train, valid)
+    assert report == [lines[0], "stopped after update 1 in epoch 1"]
+    state = load()
+    assert state["version"] == 2 and state["partial"]["batches"] == 2
+    resume = dict(settings, GOO_RESUME=str(target))
+    original = target.read_bytes()
+    for change in ("0", "7"):
+      run(dict(resume, GOO_LOSS_CHUNK_SIZE=change), train, valid, error="settings or input contents changed")
+    for bad in ("-1", "1.5", "2147483648"):
+      run(dict(resume, GOO_LOSS_CHUNK_SIZE=bad), train, valid, error="GOO_LOSS_CHUNK_SIZE")
+    assert original == target.read_bytes()
+    report = run(dict(resume, GOO_MAX_UPDATES="5"), train, valid, native=native)
+    assert report == ["resuming after update 1 in epoch 1", lines[1], "stopped after update 5 in epoch 2"]
+    assert run(resume, train, valid) == ["resuming after update 5 in epoch 2", lines[2]]
+    exact(load(), baseline)
+    print(device, precision, "chunk size 5, compact attention and exact restart after updates 1 and 5 passed")
+  generation(folder, command, device, False)
 
 
 def generation(folder, command, device, native):

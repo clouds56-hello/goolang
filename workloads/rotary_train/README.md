@@ -247,6 +247,21 @@ The 512-entry model had the lowest value for all three seeds.
 It had more parameters, longer spans of text per window and fewer
 optimizer steps. The result is specific to this small split.
 
+## Bound output memory
+
+For a large vocabulary, set `GOO_LOSS_CHUNK_SIZE=128` before the
+first step. Each call to the output layer then scores at most 128
+token positions across all rows. Every position still sees the
+entire vocabulary. The same limit applies to validation.
+
+Keep the size unchanged at resume, including after a partial
+epoch. It affects floating-point accumulation order. Generation
+uses the normal output layer and needs no chunk setting. Existing
+dense checkpoints keep the default of zero. The size works
+independently of compact attention and gradient accumulation.
+See the [loss rules](../causal_epoch/README.md#score-token-positions-in-chunks)
+and [local timings](../loss_profile/README.md).
+
 ## Stop at an optimizer update
 
 After preparing the [streaming inputs](#stream-a-collection-of-files),
@@ -323,6 +338,7 @@ by the actual target count in that group, then clips the norm.
 | `GOO_VOCAB_SIZE` | 256 | From 2 to 262,144 entries for packed IDs. Byte files use 256 |
 | `GOO_SHUFFLE_BATCHES` | 8 | Batches per shuffle group, from 1 to 4,096. Used only in `shuffle` |
 | `GOO_BATCH_SIZE` | 8 | Rows per batch |
+| `GOO_LOSS_CHUNK_SIZE` | 0 | Shifted positions per output projection, from 1 to 2,147,483,647. Zero uses dense logits |
 | `GOO_ACCUMULATE` | 3 | Batches per AdamW step, including a final partial group |
 | `GOO_WIDTH`, `GOO_HEADS` | 64, 4 | Width must provide an even number of coordinates per head |
 | `GOO_LAYERS`, `GOO_FF_WIDTH` | 2, 128 | Number of blocks and width of each gated feed-forward layer |

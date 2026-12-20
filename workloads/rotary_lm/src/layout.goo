@@ -42,7 +42,7 @@ impl Layout {
     }
   }
 
-  fn mask_logits(self, scores: PyObject) -> PyObject {
+  fn mask_padding(self, scores: PyObject) -> PyObject {
     match self.padding {
       Option::Some(padding) => scores.masked_fill(padding, 0.0),
       Option::None => scores,

@@ -113,6 +113,48 @@ FP16 and BF16 scores to FP32 and keeps FP64 scores in FP64. A model's
 own loss, auxiliary objectives and custom shifting rules are outside
 this interface. Do not supply pre-shifted labels.
 
+## Score token positions in chunks
+
+For a large vocabulary, pass `loss_chunk_size` to both calls.
+
+```python
+train = loop.train_epoch(model, optimizer, train_loader, loss_chunk_size=128)
+valid = loop.evaluate(model, validation_loader, loss_chunk_size=128)
+```
+
+Leave the size at zero to keep the full forward call. A positive
+size uses two methods, supplied by the [rotary decoder](../rotary_lm/README.md#project-hidden-states).
+
+- `model.forward_hidden(**inputs)` returns dense floating hidden
+  states with shape `[rows, time, width]`. It runs once per batch.
+- `model.project(states)` maps a matrix of up to `loss_chunk_size`
+  positions to a matrix of scores with one column per vocabulary
+  entry. Keep both outputs on the input device. Use an independent,
+  deterministic projection for each position. An existing model
+  can expose its linear output layer through this method.
+- Use mixed precision around each call as needed. The top-level
+  `model(...)` hooks are skipped. Hooks on the projection and its
+  gradients may run once per chunk. Distributed wrappers and heads
+  with dropout, batch statistics or auxiliary losses need their
+  own training integration.
+- Keep `on_batch` unset in this mode. The validation observer
+  requires full shifted scores. Training still calls `on_update`
+  once per completed optimizer step.
+
+The [chunk loop](src/chunked.goo) shifts once, flattens the
+positions in row order and computes full-vocabulary loss for
+each slice. Ignored positions still occupy slots. Only scored
+targets contribute to the denominator. During training each slice
+gets a separate backward through the head. The collected hidden
+gradients then flow through the decoder in one backward pass.
+This works with frozen layers and shared embedding weights.
+Peak score storage scales with the chosen size. Model weights,
+optimizer state and hidden activations still need memory.
+
+Different chunk sizes can change rounding. See the
+[measurements](../loss_profile/README.md) and
+[worked example](../../rfcs/0233-chunked-projection-loss.md#guide).
+
 ## Preserve progress in Goo
 
 A Goo caller can use `causal_epoch::training::Progress::start()`

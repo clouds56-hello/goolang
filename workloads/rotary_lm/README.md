@@ -134,6 +134,21 @@ kernels can round differently. Hooks on the embedding and blocks
 can see reordered columns. Prompt handling and caching in
 [generate](#generate-from-padded-prompts) are unchanged.
 
+## Project hidden states
+
+Call `model.forward_hidden(input_ids=ids, attention_mask=mask)` to
+get the final normalized hidden states at their original positions.
+Padded states are zero. Pass a matrix with `width` columns to
+`model.project(states)` to apply the same registered output layer.
+These calls add no parameters or checkpoint keys. The ordinary
+`model(ids, mask)` still returns all scores.
+
+The [epoch loop](../causal_epoch/README.md#score-token-positions-in-chunks)
+can split this projection across positions, run backward on each
+piece and send the combined gradient through the decoder. A
+[profile](../loss_profile/README.md) compares peak memory and
+timing for three projection sizes.
+
 ## Move weights between the two hosts
 
 Construct a fresh decoder with the saved configuration so every

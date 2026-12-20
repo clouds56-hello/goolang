@@ -1,0 +1,10 @@
+[package]
+name = "loss_profile"
+version = "0.1.0"
+
+[dependencies]
+causal_epoch = { path = "../causal_epoch" }
+rotary_lm = { path = "../rotary_lm" }
+
+[python]
+requires = ["torch"]

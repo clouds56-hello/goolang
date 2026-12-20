@@ -18,6 +18,7 @@ from rotary_reference import Reference
 from rotary_generation import verify as verify_generation
 from rotary_sampling import verify as verify_sampling
 from rotary_compact import check_layouts
+from rotary_loss import check_chunks
 sys.path.pop(0)
 
 parser = argparse.ArgumentParser()
@@ -56,9 +57,10 @@ def invalid(exception, call):
 
 
 def run_guide():
-  rfc = Path(__file__).resolve().parent.parent / "rfcs/0220-rotary-decoder.md"
-  example = rfc.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
-  exec(compile(example, str(rfc), "exec"), {})
+  for name in ["0220-rotary-decoder.md", "0233-chunked-projection-loss.md"]:
+    rfc = Path(__file__).resolve().parent.parent / "rfcs" / name
+    example = rfc.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+    exec(compile(example, str(rfc), "exec"), {})
 
 
 def validation(compact):
@@ -167,7 +169,7 @@ def objective(row, model):
   return loss, int(targets.ne(-100).sum())
 
 
-def training(dtype, compact):
+def training(dtype, compact, chunk=0):
   torch.manual_seed(821)
   model = rotary_lm.make_decoder(31, 24, 3, 2, 47, compact_attention=compact).to(device, dtype)
   control = Reference(**model.config).to(device, dtype)
@@ -212,12 +214,15 @@ def training(dtype, compact):
     torch.testing.assert_close(optimizer.state_dict(), other.state_dict(), **close)
 
   result = causal_epoch.train_epoch(model, optimizer, iter(data), accumulate=2,
-    max_grad_norm=0.25, on_update=observe)
+    max_grad_norm=0.25, on_update=observe, loss_chunk_size=chunk)
   assert seen == [1, 2, 3] and result["updates"] == 3 and result["batches"] == 5
   assert all(p.grad is None for p in model.parameters())
-  validation = causal_epoch.evaluate(model, iter(data))
+  validation = causal_epoch.evaluate(model, iter(data), loss_chunk_size=chunk)
   assert validation["tokens"] == result["tokens"] and validation["loss"] < result["loss"]
-  print(dtype, len(deltas), "gradients, weights, AdamW and validation matched, max gradient error",
+  dense = causal_epoch.evaluate(model, data)
+  for key in validation:
+    torch.testing.assert_close(validation[key], dense[key], **close)
+  print(dtype, "chunk", chunk, len(deltas), "gradients, weights, AdamW and validation matched, max gradient error",
     max(deltas))
   return model, optimizer, data
 
@@ -284,6 +289,29 @@ def mixed_precision(compact):
     print(device, "BF16 vs FP32 relative L2 error, logits", output_error, "worst gradient", max(errors))
 
 
+  def autocast(forward):
+    def mixed(*args, **kwargs):
+      with torch.autocast(device, dtype=torch.bfloat16):
+        return forward(*args, **kwargs)
+
+    return mixed
+
+  model.forward_hidden = autocast(model.forward_hidden)
+  model.project = autocast(model.project)
+  optimizer = torch.optim.SGD(model.parameters(), lr=0.0)
+  gradients = []
+
+  def check(report):
+    for name, p in model.named_parameters():
+      gradients.append(relative(p.grad, control.get_parameter(name).grad))
+
+  stats = causal_epoch.train_epoch(model, optimizer, [row], loss_chunk_size=7, on_update=check)
+  assert stats["tokens"] == int((targets != -100).sum())
+  assert len(gradients) == 21 and max(gradients) < 0.05, gradients
+  torch.testing.assert_close(stats["loss"], loss(expected).item(), rtol=0.01, atol=0.001)
+  print(device, "chunked BF16 vs FP32 worst gradient relative L2 error", max(gradients))
+
+
 def captures():
   model = rotary_lm.make_decoder(11, width=8, heads=2, layers=1, ff_width=13).to(device)
   token = weakref.ref(model.tokens)
@@ -302,11 +330,14 @@ def captures():
 run_guide()
 captures()
 check_layouts(rotary_lm, device)
+check_chunks(causal_epoch, device)
 for compact in (False, True):
   validation(compact)
   isolation(compact)
   mixed_precision(compact)
   training(torch.float64, compact)
+  training(torch.float64, compact, 3)
+  training(torch.float32, compact, 7)
   transfer(*training(torch.float32, compact))
 verify_generation(rotary_lm, device)
 verify_sampling(rotary_lm, device)

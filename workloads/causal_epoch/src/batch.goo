@@ -24,6 +24,15 @@ fn valid_mask(mask: PyObject, shape: [int], device: str) -> bool {
   bool(((mask == 0) | (mask == 1)).all().item())
 }
 
+fn floating(tensor: PyObject) -> bool {
+  float32(tensor).is_ok() || float64(tensor).is_ok() ||
+    float16(tensor).is_ok() || bfloat16(tensor).is_ok()
+}
+
+fn loss_scores(scores: PyObject) -> PyObject {
+  if float64(scores).is_ok() { scores } else { scores.float() }
+}
+
 impl Batch {
   fn new(row: PyObject) -> Result<Self, str> {
     if !bool(py::isinstance(row, Mapping)) {
@@ -67,8 +76,7 @@ impl Batch {
     } else {
       py::getattr(output, "logits", None)
     };
-    if float32(logits).is_err() && float64(logits).is_err() &&
-      float16(logits).is_err() && bfloat16(logits).is_err() {
+    if !floating(logits) {
       return Result::Err("expected a floating point logits tensor");
     }
     if str(logits.device) != self.device || i32(logits.dim()) != 3 ||
@@ -76,28 +84,35 @@ impl Batch {
       int(logits.size(2)) < 1 {
       return Result::Err("logits must match batch, time and device with a nonempty vocabulary");
     }
-    let scores = logits[.., ..-1, ..];
-    if float64(scores).is_ok() { return Result::Ok(scores); }
-    Result::Ok(scores.float())
+    Result::Ok(loss_scores(logits[.., ..-1, ..]))
   }
 
-  fn measure(self, scores: PyObject) -> Result<(Metrics, PyObject), str> {
+  fn check_targets(self, vocab: int) -> Result<(), str> {
     let targets = self.targets;
     let keep = targets != -100;
-    let invalid = (targets < 0) | (targets >= scores.size(2));
+    let invalid = (targets < 0) | (targets >= vocab);
     if bool((invalid & keep).any().item()) {
       return Result::Err("target outside the model vocabulary");
     }
-    let loss = functional::cross_entropy(scores.flatten(0, 1), targets.flatten(), reduction: "sum");
-    let total = float(loss.detach().item());
+    Result::Ok(())
+  }
+
+  fn metrics(self, total: float, correct: int) -> Result<Metrics, str> {
     if !(total >= 0.0 && total < float("inf")) {
       return Result::Err("nonfinite cross-entropy");
     }
-    let correct = (scores.detach().argmax(-1) == targets) & keep;
-    let metrics = Metrics {
-      batches: 1n, rows: self.rows, tokens: int(keep.sum().item()),
-      correct: int(correct.sum().item()), total,
-    };
+    Result::Ok(Metrics {
+      batches: 1n, rows: self.rows, tokens: int((self.targets != -100).sum().item()),
+      correct, total,
+    })
+  }
+
+  fn measure(self, scores: PyObject) -> Result<(Metrics, PyObject), str> {
+    self.check_targets(int(scores.size(2)))?;
+    let loss = functional::cross_entropy(scores.flatten(0, 1), self.targets.flatten(), reduction: "sum");
+    // An argmax is always nonnegative, so ignored labels cannot count.
+    let correct = (scores.detach().argmax(-1) == self.targets).sum();
+    let metrics = self.metrics(float(loss.detach().item()), int(correct.item()))?;
     Result::Ok((metrics, loss))
   }
 }

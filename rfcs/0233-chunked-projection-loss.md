@@ -1,6 +1,6 @@
 # RFC 0233 · Chunked output projection and loss
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [causal epochs](0218-python-training-epoch.md), [rotary decoder](0220-rotary-decoder.md), [trainer](0222-rotary-training-command.md), [compact attention](0229-compact-rotary-attention.md)
 
@@ -121,5 +121,27 @@ the dense path remain preferable?
 
 ## Decision and evidence
 
-Proposed to bound the largest vocabulary-sized activation while
-preserving the full causal objective.
+Implemented. The [chunk loop](../workloads/causal_epoch/src/chunked.goo)
+runs one decoder pass, backpropagates the full vocabulary loss per
+slice and relays only hidden gradients to the decoder. The example
+passes an explicit attention mask, as required by the decoder.
+The existing dense API and checkpoints keep their defaults.
+
+The [independent clients](../tests/rotary_loss.py) cover split
+projections, ignored transitions, tied and frozen weights, scheduler
+order and cleanup on failure. The [rotary comparisons](../tests/rotary_decoder.py)
+checked every trainable gradient, weight, AdamW state and validation
+report against a row-by-row reference over three steps. Both rotary
+layouts and both CPython hosts passed on CPU and CUDA. The worst
+relative L2 gradient error for the chunked BF16 sample versus FP32
+was below 0.009 on each device. FP32 and BF16 packed training with
+chunks of five and compact attention resumed across hosts after
+updates 1 and 5, matching every checkpoint field. All three rotary
+integration tests and fresh bytecode and native wheel clients passed.
+
+The [step profile](../workloads/loss_profile/README.md) records
+CPU and GPU results for 65,536 vocabulary entries and 1,024
+targets. With 64 positions per call, local CUDA peak allocations
+fell by about 81% on bytecode and 87% on native Linux. Median step
+times rose on the GPU. Keep the size opt-in and benchmark on the
+target hardware.

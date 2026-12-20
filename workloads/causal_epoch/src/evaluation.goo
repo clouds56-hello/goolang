@@ -2,6 +2,7 @@ use python::{PyObject, torch};
 use python::builtins as py;
 use python::types;
 use batch::Batch;
+use chunked::{Chunks, check_chunks};
 use metrics::Metrics;
 use tensors::modes::ModuleModes;
 
@@ -9,17 +10,26 @@ use tensors::modes::ModuleModes;
 #[python(raises)]
 pub fn evaluate(
   model: PyObject, batches: PyObject, on_batch: PyObject = types::NoneType(),
+  loss_chunk_size: int = 0n,
 ) -> Result<PyObject, str> {
   let observe = on_batch is not None;
   if observe && !bool(py::callable(on_batch)) {
     return Result::Err("on_batch must be callable");
   }
+  if observe && loss_chunk_size > 0 {
+    return Result::Err("on_batch requires dense logits");
+  }
+  check_chunks(model, loss_chunk_size)?;
   let mut total = Metrics::zero();
   // Install cleanup before eval() in case a custom train() raises.
   with torch::no_grad(), ModuleModes::capture(model) {
     model.eval();
     for row in batches {
       let batch = Batch::new(row)?;
+      if loss_chunk_size > 0 {
+        total = total.add(Chunks::new(batch, model, false)?.run(loss_chunk_size)?);
+        continue;
+      }
       let scores = batch.scores(model)?;
       let (metrics, _) = batch.measure(scores)?;
       total = total.add(metrics);

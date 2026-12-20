@@ -18,7 +18,7 @@ struct Decoder {
 }
 
 impl Decoder {
-  fn forward(self, ids: PyObject, mask: PyObject) -> Result<PyObject, str> {
+  fn states(self, ids: PyObject, mask: PyObject) -> Result<(Layout, PyObject), str> {
     let present = validate(ids, mask, self.tokens, self.max_length)?;
     let layout = Layout::new(ids, present, self.compact_attention);
     let rates = frequencies(self.tokens, self.head_width);
@@ -27,7 +27,18 @@ impl Decoder {
     for block in self.blocks {
       hidden = apply_block(block, hidden, self.heads, positions);
     }
-    Result::Ok(layout.mask_logits(self.head(self.norm(layout.restore(hidden)))))
+    Result::Ok((layout, self.norm(layout.restore(hidden))))
+  }
+
+  fn forward(self, ids: PyObject, mask: PyObject) -> Result<PyObject, str> {
+    let (layout, hidden) = self.states(ids, mask)?;
+    Result::Ok(layout.mask_padding(self.head(hidden)))
+  }
+
+  fn forward_hidden(self, ids: PyObject, mask: PyObject) -> Result<PyObject, str> {
+    let (layout, hidden) = self.states(ids, mask)?;
+    // The output projection has no bias, so zero padded rows stay zero.
+    Result::Ok(layout.mask_padding(hidden))
   }
 }
 
@@ -69,5 +80,9 @@ pub fn make_decoder(
   model.forward = PyObject::named_callback((input_ids: PyObject, attention_mask: PyObject) => {
     decoder.forward(input_ids, attention_mask)
   });
+  model.forward_hidden = PyObject::named_callback((input_ids: PyObject, attention_mask: PyObject) => {
+    decoder.forward_hidden(input_ids, attention_mask)
+  });
+  model.project = PyObject::callback((states: PyObject) => head(states));
   Result::Ok(model)
 }

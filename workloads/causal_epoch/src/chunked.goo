@@ -1,0 +1,89 @@
+// Limit the number of token positions sent through the head together.
+// Each chunk still scores the entire vocabulary.
+use python::{PyObject, torch};
+use python::builtins as py;
+use python::torch::nn::functional;
+use batch::{Batch, floating, loss_scores};
+use metrics::Metrics;
+
+fn check_chunks(model: PyObject, size: int) -> Result<(), str> {
+  if size < 0 { return Result::Err("loss_chunk_size must be nonnegative"); }
+  if size > 0 && (!bool(py::callable(py::getattr(model, "forward_hidden", None))) ||
+    !bool(py::callable(py::getattr(model, "project", None)))) {
+    return Result::Err("chunked loss requires forward_hidden and project");
+  }
+  Result::Ok(())
+}
+
+struct Chunks {
+  batch: Batch,
+  model: PyObject,
+  features: PyObject,
+  targets: PyObject,
+  gradients: Option<PyObject>,
+  total: PyObject,
+  correct: PyObject,
+  backward: bool,
+}
+
+impl Chunks {
+  fn new(batch: Batch, model: PyObject, backward: bool) -> Result<Self, str> {
+    let hidden = model.forward_hidden(**batch.inputs);
+    if !floating(hidden) || str(hidden.device) != batch.device || i32(hidden.dim()) != 3 ||
+      int(hidden.size(0)) != batch.rows || int(hidden.size(1)) != batch.time ||
+      int(hidden.size(2)) < 1 {
+      return Result::Err("forward_hidden must return floating states matching batch, time and device");
+    }
+    let features = hidden[.., ..-1, ..].flatten(0, 1);
+    let gradients = if backward && bool(features.requires_grad) {
+      Option::Some(torch::empty_like(features))
+    } else { Option::None };
+    Result::Ok(Self {
+      batch, model, features, targets: batch.targets.flatten(), gradients, backward,
+      total: torch::zeros([1], device: batch.device, dtype: torch::float64),
+      correct: torch::zeros([1], device: batch.device, dtype: torch::int64),
+    })
+  }
+
+  // Keep the head graph in this call. The detached slice accumulates
+  // its derivative without walking the decoder graph for every chunk.
+  fn part(self, start: int, count: int, vocab: int) -> Result<int, str> {
+    let leaf = self.features.narrow(0, start, count).detach();
+    if self.gradients.is_some() { leaf.requires_grad_(true); }
+    let labels = self.targets.narrow(0, start, count);
+    let logits = self.model.project(leaf);
+    if !floating(logits) || str(logits.device) != self.batch.device || i32(logits.dim()) != 2 ||
+      int(logits.size(0)) != count || int(logits.size(1)) < 1 {
+      return Result::Err("project must return floating logits matching positions and device");
+    }
+    let width = int(logits.size(1));
+    if start == 0 { self.batch.check_targets(width)?; }
+    else if width != vocab { return Result::Err("project changed the vocabulary between chunks"); }
+    let scores = loss_scores(logits);
+    let loss = functional::cross_entropy(scores, labels, reduction: "sum");
+    self.total.add_(loss.detach());
+    self.correct.add_((scores.detach().argmax(-1) == labels).sum());
+    if self.backward {
+      loss.backward();
+      if let Option::Some(dest) = self.gradients {
+        if leaf.grad is None { return Result::Err("project discarded the hidden states"); }
+        dest.narrow(0, start, count).copy_(leaf.grad);
+      }
+    }
+    Result::Ok(width)
+  }
+
+  fn run(self, size: int) -> Result<Metrics, str> {
+    let positions = int(self.targets.numel());
+    let mut start = 0n;
+    let mut vocab = 0n;
+    while start < positions {
+      let count = min(size, positions - start);
+      vocab = self.part(start, count, vocab)?;
+      start += count;
+    }
+    let stats = self.batch.metrics(float(self.total.item()), int(self.correct.item()))?;
+    if let Option::Some(grad) = self.gradients { self.features.backward(grad); }
+    Result::Ok(stats)
+  }
+}
