@@ -1,0 +1,36 @@
+// Activation checkpointing trades another forward pass through
+// each transformer layer for fewer retained intermediate tensors.
+use python::{PyObject, importlib, torch};
+use python::builtins as py;
+
+pub fn set_activation_checkpointing(model: PyObject, enabled: bool) {
+  if enabled {
+    let checkpoint = importlib::import_module("torch.utils.checkpoint").checkpoint;
+    py::setattr(model, "goo_checkpoint_layer", checkpoint);
+  } else {
+    py::setattr(model, "goo_checkpoint_layer", None);
+  }
+}
+
+fn enabled(model: PyObject) -> bool {
+  bool(py::getattr(model, "goo_checkpoint_layer", None))
+}
+
+fn policy(model: PyObject) -> Option<PyObject> {
+  let checkpoint = py::getattr(model, "goo_checkpoint_layer", None);
+  if bool(checkpoint) && bool(model.training) && bool(torch::is_grad_enabled()) {
+    return Option::Some(checkpoint);
+  }
+  Option::None
+}
+
+fn apply_layer(
+  layer: PyObject, state: PyObject, mask: PyObject, policy: Option<PyObject>,
+) -> PyObject {
+  // Pass the layer object itself. A later backward pass must call
+  // that same layer even after the forward loop has finished.
+  if let Option::Some(checkpoint) = policy {
+    return checkpoint(layer, state, src_mask: mask, use_reentrant: false);
+  }
+  layer(state, src_mask: mask)
+}

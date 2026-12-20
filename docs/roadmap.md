@@ -234,9 +234,16 @@ compare against single-row forward passes without padding.
 
 ### 21. Trade training time for activation memory
 
-Recompute intermediate values during backward and verify the effect
-on saved tensors, process memory and update speed. Check both model
-variants and the training state across a restart.
+[Layer recomputation](../workloads/byte_lm/README.md#recompute-transformer-layers-during-backward)
+reduced the six-layer model's storage saved for backward from 38.6
+to 5.0 MiB. The [CPU comparison](../workloads/byte_lm/README.md#measure-activation-memory-and-time)
+also measured slower updates. Keep this opt-in and measure locally.
+
+### 22. Read Python records
+
+Accept string-keyed dictionaries in typed Python calls and retained
+callbacks. Preserve key order, check nested values and keep opaque
+objects usable. Exercise a loader with prompt and completion records.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

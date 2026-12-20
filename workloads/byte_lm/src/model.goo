@@ -7,6 +7,7 @@ use accumulation::batch_loss;
 use clipping::{start, clip_optimizer};
 use dimensions::Dimensions;
 use embedding::place;
+use recompute::{policy, apply_layer};
 
 const VOCAB: i32 = 256;
 const MAX_VOCAB: i32 = 262144;
@@ -100,13 +101,14 @@ fn hidden_states(model: PyObject, inputs: PyObject) -> PyObject {
   let hidden = torch::add(model["tokens"](inputs), model["positions"](positions));
   // Hide keys strictly to the right of each query position.
   let mask = torch::ones(length, length, dtype: torch::bool, device: inputs.device).triu(1);
+  let recompute = policy(model);
   let mut state = hidden;
   if bool(operator::contains(model, "layer")) {
-    state = model["layer"](hidden, src_mask: mask);
+    state = apply_layer(model["layer"], hidden, mask, recompute);
   } else {
     let layers = model["layers"];
     for i in range(i32(py::len(layers))) {
-      state = layers[i](state, src_mask: mask);
+      state = apply_layer(layers[i], state, mask, recompute);
     }
   }
   state

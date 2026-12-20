@@ -16,6 +16,7 @@ use vocabulary::saved_vocabulary;
 use rates::Schedule;
 use evaluation::{Validation, validate};
 use selection::Best;
+use recompute::enabled as recomputing;
 
 const VERSION: i32 = 1;
 
@@ -90,6 +91,8 @@ fn prepare(
   if rows > 0 { operator::setitem(settings, "micro_batch_size", rows); }
   let layout = loss_layout(model);
   if layout != "sequence" { operator::setitem(settings, "loss_layout", layout); }
+  let recompute = recomputing(model);
+  if recompute { operator::setitem(settings, "activation_checkpointing", true); }
   let plan = Checkpoint {
     model, optimizer, settings, device, adamw: method == "adamw", start: 0n,
     interval, weights, output, held_out, best,
@@ -106,6 +109,10 @@ fn prepare(
   if limit > 0.0 {
     require(bool(operator::is_(py::type(saved["settings"]["max_grad_norm"]), py::float)),
       "gradient norm limit");
+  }
+  if recompute {
+    require(bool(operator::is_(saved["settings"]["activation_checkpointing"], true)),
+      "activation checkpointing");
   }
   let start = number(saved, "step");
   require(start > 0n, "step");

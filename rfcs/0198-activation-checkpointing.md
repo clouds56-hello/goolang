@@ -1,6 +1,6 @@
 # RFC 0198 · Recompute transformer layers during backward
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Model dimensions](0180-transformer-dimensions.md), [micro batches](0182-gradient-accumulation.md), [training state](0171-training-state.md)
 
@@ -94,5 +94,15 @@ Distributed state and cross-device RNG policies remain outside scope.
 
 ## Decision and evidence
 
-Proposed to make deeper models practical when retaining every
-activation is the limiting factor.
+Implemented the opt-in policy in [the trainer](../workloads/byte_lm/src/recompute.goo).
+The [comparison tests](../tests/recompute.py) matched CPU FP32 and
+BF16 gradients, parameters, optimizer and random state with and without
+recomputation on both Python hosts. They exercised both variants,
+shared weights, frozen inputs, dropout, uneven micro batches, errors,
+evaluation and cross-host restarts. Installed clients passed as well.
+
+For six layers the bytes saved by autograd fell from 40,453,124 to
+5,260,292. In the [12-layer comparison](../workloads/byte_lm/README.md#measure-activation-memory-and-time)
+native peak process memory fell from 1,088.6 to 839.1 MiB and
+throughput from 999 to 834 tokens/s. This tradeoff justifies an
+explicit option. CUDA performance and replay remain unverified.

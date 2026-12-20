@@ -1,7 +1,8 @@
-// Compare loss layouts, microbatch sizes or embedding sharing on the same optimizer updates.
+// Compare training policies on the same optimizer updates.
 // Profiling and wall time run in separate processes.
 use byte_lm::model::{create_transformer, set_loss_layout, train_adamw};
 use byte_lm::accumulation::set_micro_batch_size;
+use byte_lm::recompute::set_activation_checkpointing;
 use python::{PyObject, time, torch};
 use python::builtins as py;
 use python::torch::{cuda, optim, profiler};
@@ -79,11 +80,15 @@ fn main() {
   let share = var("GOO_TIE_EMBEDDINGS").unwrap_or("0");
   assert(share == "0" || share == "1");
   let width = int(var("GOO_WIDTH").unwrap_or("32"));
+  let layers = int(var("GOO_LAYERS").unwrap_or("1"));
+  let recompute = var("GOO_ACTIVATION_CHECKPOINTING").unwrap_or("0");
+  assert(recompute == "0" || recompute == "1");
   let storage = var("GOO_PROFILE_STORAGE").unwrap_or("0") == "1";
   let model = create_transformer(device, py::dict(
-    vocab_size: vocab, context: length, width: width, tie_embeddings: share == "1",
+    vocab_size: vocab, context: length, width: width, layers: layers, tie_embeddings: share == "1",
   ));
   let context = i32(length);
+  if recompute == "1" { set_activation_checkpointing(model, true); }
   if limit < rows { set_micro_batch_size(model, limit); }
   set_loss_layout(model, layout);
   let params = parameter_count(model);
@@ -106,6 +111,7 @@ fn main() {
   let name = if gpu { str(cuda::get_device_name(device)) } else { "CPU" };
   println("device", name, "torch", str(torch::__version__));
   println("model", params, "parameters", rows, "rows", length, "context", WARMUP, "warmup");
+  if recompute == "1" { println("recompute", layers); }
   if limit < rows { println("microbatch", limit); }
   if var("GOO_PROFILE").unwrap_or("0") == "1" {
     profile_step(update, steps, gpu);

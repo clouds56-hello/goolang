@@ -104,6 +104,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_FF_WIDTH` | Twice `GOO_WIDTH` | Feed-forward projection size, from 1 to 131,072 |
 | `GOO_CONTEXT` | `16` | Maximum number of input tokens per row, from 1 to 8,192 |
 | `GOO_BATCH_SIZE` | `16` | Rows in a full training batch, from 1 to 4,096 |
+| `GOO_ACTIVATION_CHECKPOINTING` | `0` | [Recompute transformer layers](#recompute-transformer-layers-during-backward) to save memory when set to `1` |
 | `GOO_MICRO_BATCH_SIZE` | `GOO_BATCH_SIZE` | Rows per forward pass for an update, probe or validation, from 1 to the full batch size |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
 | `GOO_MAX_GRAD_NORM` | `0` | [Limit the full batch gradient norm](#clip-the-global-gradient-norm) before each optimizer step |
@@ -518,6 +519,76 @@ throughput and little effect on memory. Start with the full batch when
 it fits. Measure on the intended device before choosing a smaller
 limit. These measurements used CPU only.
 
+## Recompute transformer layers during backward
+
+Enable activation checkpointing when saving every layer's intermediate
+tensors leaves too little memory for the next update. This works with
+[micro batches](#accumulate-gradients-in-smaller-passes). A micro batch
+reduces the number of rows processed at once. Activation checkpointing
+keeps fewer intermediate tensors between the forward and backward
+passes. Each layer can run again during backward.
+
+```sh
+mkdir -p target/recompute
+export GOO_DEVICE=cpu GOO_LAYERS=4 GOO_CONTEXT=32 GOO_WIDTH=64
+export GOO_ACTIVATION_CHECKPOINTING=1 GOO_STEPS=3
+GOO_SAVE_STATE=target/recompute/state.pt goo run workloads/byte_lm -t python
+GOO_RESUME=target/recompute/state.pt goo run workloads/byte_lm -t native
+```
+
+This option is independent of checkpoint files. You can enable it
+without saving a file. If you resume training, keep the same setting.
+Use `GOO_CUDA_GRAPH=0`. Graph capture with recomputation is unsupported.
+
+For an existing model in Python, call
+`byte_lm.set_activation_checkpointing(model, True)` before the next
+forward pass. Set it to `False` to disable it. The setting applies
+only to that model in training mode with gradients enabled. Inference
+loads start with it off. Keep the model, input tensors and training
+mode unchanged until backward finishes. Layer hooks can run twice.
+
+The [implementation](src/recompute.goo) passes each layer directly to
+PyTorch's non-reentrant checkpoint function. It leaves the embedding,
+normalization after the last layer, output projection and optimizer
+outside that function. Weights, parameter gradients, optimizer state
+and the full vocabulary logits still need room. See
+[RFC 0198](../../rfcs/0198-activation-checkpointing.md).
+
+### Measure activation memory and time
+
+In a fresh shell with a release compiler and PyTorch, compare the
+same seed and model with both policies. The [benchmark](../../scripts/benchmark_loss.ts)
+runs three warmup updates in each fresh process. It alternates case
+order and checks that the final CPU loss agrees.
+
+```sh
+export GOO_DEVICE=cpu GOO_PRECISION=fp32 GOO_LOSS_LAYOUT=flat GOO_ROUNDS=3
+export GOO_VOCAB_SIZE=256 GOO_BATCH_SIZE=8
+GOO_LAYERS=6 GOO_CONTEXT=128 GOO_WIDTH=128 GOO_STEPS=8 bun scripts/benchmark_loss.ts --recompute
+GOO_LAYERS=12 GOO_CONTEXT=256 GOO_WIDTH=256 GOO_STEPS=4 bun scripts/benchmark_loss.ts --recompute
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_recomputation -- --ignored --nocapture
+```
+
+These CPU results used a shared Linux Ryzen 9 5900X with one PyTorch
+thread, PyTorch 2.15.0 and CPython 3.14. RSS is the maximum resident
+memory of the entire process, including warmup. Throughput uses the
+median time after warmup. All cases for each model ended at the same
+loss. The timing varies with host load.
+
+| Layers | Host | Retain MiB RSS | Recompute MiB RSS | Retain tokens/s | Recompute tokens/s |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 6 | Bytecode | 734.0 | 705.2 | 6,097 | 4,132 |
+| 6 | Native | 735.8 | 714.5 | 5,419 | 4,449 |
+| 12 | Bytecode | 1,084.4 | 808.3 | 1,116 | 802 |
+| 12 | Native | 1,088.6 | 839.1 | 999 | 834 |
+
+The [autograd check](../../tests/recompute.py) counts unique underlying
+storage retained for backward, excluding the inputs and parameters.
+For the six-layer model it fell from 38.6 to 5.0 MiB on both hosts.
+This measures only the tensors saved by autograd. PyTorch's allocator
+and other live tensors also affect process memory. Start with the
+default when memory permits and measure on the intended device.
+
 ## Clip the global gradient norm
 
 Set `GOO_MAX_GRAD_NORM` to a positive, finite number to limit the L2
@@ -720,7 +791,7 @@ Goo requests `weights_only=True` for the full training dictionary.
 Keep the model variant, [dimensions](#choose-transformer-dimensions),
 context length, batch size, [microbatch size](#accumulate-gradients-in-smaller-passes),
 vocabulary, loss layout, optimizer, gradient norm limit, precision, device,
-CUDA graph setting, seed, sampler, shuffle group size and data unchanged.
+activation checkpointing, CUDA graph setting, seed, sampler, shuffle group size and data unchanged.
 Changing just the number of attention heads can change predictions
 even when all weight shapes still match. The restart check compares
 the resolved settings before loading weights.

@@ -25,6 +25,7 @@ use checkpoint::prepare;
 use cursor::{count, restore_cursor};
 use evaluation::validation;
 use selection::selection;
+use recompute::set_activation_checkpointing;
 use std::random::Random;
 use steps::{run_steps, report};
 use updates::train_clipped_fused;
@@ -82,21 +83,28 @@ fn main() {
   let seed = setting("GOO_SEED", 42, 0, 9223372036854775807n);
   manual_seed(seed);
   let replay = choice("GOO_CUDA_GRAPH", ["0", "1"]) == "1";
+  let recompute = choice("GOO_ACTIVATION_CHECKPOINTING", ["0", "1"]) == "1";
+  if recompute && replay {
+    println("GOO_ACTIVATION_CHECKPOINTING requires GOO_CUDA_GRAPH=0.");
+    assert(false);
+  }
   let limit = norm_limit(replay);
   let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
   let rates = Schedule::environment(method, replay);
   if device.startswith("cuda:") {
-    with cuda::device(device) { train(device, replay, seed, method, rates, limit); }
+    with cuda::device(device) { train(device, replay, seed, method, rates, limit, recompute); }
   } else {
     if replay && device != "cuda" {
       println("GOO_CUDA_GRAPH=1 requires a CUDA device. Set GOO_DEVICE=cuda.");
       assert(false);
     }
-    train(device, replay, seed, method, rates, limit);
+    train(device, replay, seed, method, rates, limit, recompute);
   }
 }
 
-fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule, limit: float) {
+fn train(
+  device: str, replay: bool, seed: int, method: str, rates: Schedule, limit: float, recompute: bool,
+) {
   let variant = choice("GOO_MODEL", ["default", "kernel"]);
   let layout = choice("GOO_LOSS_LAYOUT", ["sequence", "flat"]);
   let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
@@ -141,6 +149,7 @@ fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule, lim
     build_model(device, dims)
   };
   set_loss_layout(model, layout);
+  if recompute { set_activation_checkpointing(model, true); }
   if limit > 0.0 { assert(set_max_grad_norm(model, limit).is_ok()); }
   if rows < batch_size { set_micro_batch_size(model, int(rows)); }
   let optimizer = if method == "clipped_sgd" {
