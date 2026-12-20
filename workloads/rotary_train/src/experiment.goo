@@ -1,4 +1,7 @@
 use python::{PyObject, torch};
+use python::builtins as py;
+use adapters::prepare;
+use initial::Start;
 use python::torch::optim::AdamW;
 use causal_epoch::training::Progress;
 use checkpoint::{Cursor, periodic};
@@ -11,6 +14,7 @@ struct Experiment {
   options: Options,
   model: PyObject,
   optimizer: PyObject,
+  adapter: Option<PyObject>,
   training: Corpus,
   validation: Corpus,
   steps: int,
@@ -37,10 +41,10 @@ fn mixed_head(project: PyObject, device: str) -> PyObject {
 }
 
 impl Experiment {
-  fn start(options: Options, initial: Option<PyObject>) -> Result<Self, str> {
+  fn start(options: Options, start: Start) -> Result<Self, str> {
     let (training, validation) = Corpus::pair(options)?;
     torch::manual_seed(options.seed);
-    let decoder = if let Option::Some(model) = initial {
+    let decoder = if let Option::Some(model) = start.decoder {
       model
     } else {
       make_decoder(
@@ -49,6 +53,7 @@ impl Experiment {
         options.tie_embeddings,
       )?
     };
+    let adapter = prepare(options, start, decoder)?;
     let model = move_decoder(decoder, options.device);
     if options.bf16 {
       if options.loss_chunk_size > 0 {
@@ -58,9 +63,10 @@ impl Experiment {
         model.forward = mixed(model.forward, options.device);
       }
     }
-    let optimizer = AdamW(model.parameters(), lr: options.rate);
+    let params = py::list([p for p in model.parameters() if bool(p.requires_grad)]);
+    let optimizer = AdamW(params, lr: options.rate);
     let steps = floor_div(training.batches + options.accumulate - 1, options.accumulate);
-    Result::Ok(Self { options, model, optimizer, training, validation, steps })
+    Result::Ok(Self { options, model, optimizer, adapter, training, validation, steps })
   }
 
   fn update(self, cursor: Cursor) -> Result<Progress, str> {

@@ -11,6 +11,7 @@ use tensors::packed::{storage, encode};
 use validation::{count, exact, weights};
 use options::{aliases, check_output, selected_device, flag, integer, rate};
 use checkpoint::{load_state, replace_file};
+use adapters::{adapted, protect, restore_adapter};
 
 fn restore(
   saved: PyObject, device: str, id_width: i32, checkpoint_blocks: bool,
@@ -55,6 +56,10 @@ fn restore(
     if float(theta) != 10000.0 { keys += 1; }
     if int(padding) != -1 { keys += 1; }
   }
+  if adapted(saved) {
+    if !imported { return Result::Err("missing adapter checkpoint settings"); }
+    keys += 3;
+  }
   let format = str(settings.get("token_format", "bytes"));
   if (format != "packed" && format != "bytes") || (format == "bytes" && vocab != 256) ||
     vocab < 2 || vocab > 262144 || int(py::len(config)) != keys ||
@@ -70,6 +75,9 @@ fn restore(
     return Result::Err("use u32le for this vocabulary");
   }
 
+  if adapted(saved) {
+    return restore_adapter(saved, device, length, bool(compact), checkpoint_blocks);
+  }
   // Construct just the parameter metadata. Check every tensor before
   // assigning the saved CPU storage and moving to the requested device.
   with torch::device("meta") {
@@ -136,6 +144,7 @@ fn complete(paths: [str]) -> Result<(), str> {
   if aliases(path, prompt) || aliases(output, path) || aliases(output, prompt) {
     return Result::Err("keep checkpoint, prompt and output separate");
   }
+  protect([path, prompt, output])?;
   let device = selected_device()?;
   let strict = flag("GOO_DETERMINISTIC", false)?;
   let devices: [i32] = if device == "cuda" { [0] } else { [] };

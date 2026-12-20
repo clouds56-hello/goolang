@@ -1,0 +1,93 @@
+// Full optimizer checkpoints keep an RFC 0244 adapter under "adapter".
+// The command owns the frozen base for the duration of a run and checks
+// its contents once, before creating the optimizer.
+use std::env::var;
+use python::{PyObject, torch};
+use python::builtins as py;
+use python::pathlib::Path;
+use rotary_lm::decoder::move_decoder;
+use rotary_lm::lora::add_lora;
+use rotary_lm::lora_state::{load_lora, lora_state_dict};
+use initial::{Start, load_llama};
+use options::{Options, aliases, integer, rate};
+use validation::canonical;
+
+const ADAPTED: str = "goo.rotary_train.lora";
+
+fn adapted(saved: PyObject) -> bool { str(saved.get("format")) == ADAPTED }
+
+fn protect(paths: [str]) -> Result<(), str> {
+  let base = var("GOO_INIT_LLAMA").unwrap_or("");
+  if base == "" { return Result::Ok(()); }
+  if !bool(Path(base).is_file()) { return Result::Err("GOO_INIT_LLAMA must name a file"); }
+  for path in paths {
+    if aliases(path, base) { return Result::Err("keep initial weights separate from other files"); }
+  }
+  Result::Ok(())
+}
+
+fn restore_adapter(
+  saved: PyObject, device: str, length: int, compact: bool, replay: bool,
+) -> Result<PyObject, str> {
+  let path = var("GOO_INIT_LLAMA").unwrap_or("");
+  if path == "" { return Result::Err("adapter checkpoints require GOO_INIT_LLAMA"); }
+  let model = load_llama(path, compact, replay, length)?.float();
+  load_lora(model, saved.get("adapter"))?;
+  if canonical(model.config) != canonical(saved["settings"]["config"]) {
+    return Result::Err("adapter checkpoint configuration does not match the base and factors");
+  }
+  Result::Ok(move_decoder(model, device))
+}
+
+fn prepare(options: Options, start: Start, model: PyObject) -> Result<Option<PyObject>, str> {
+  let config = model.config;
+  let stored = int(config.get("lora_rank", 0));
+  let rank = integer("GOO_LORA_RANK", stored, 0n, 32768n)?;
+  if stored > 0 && stored != rank { return Result::Err("GOO_LORA_RANK conflicts with checkpoint"); }
+  if rank == 0 {
+    if var("GOO_LORA_ALPHA").is_some() || var("GOO_LORA_TARGETS").is_some() {
+      return Result::Err("adapter options require a positive GOO_LORA_RANK");
+    }
+    return Result::Ok(Option::None);
+  }
+  if options.initial == "" { return Result::Err("GOO_LORA_RANK requires GOO_INIT_LLAMA"); }
+  let alpha = rate("GOO_LORA_ALPHA", float(config.get("lora_alpha", rank)), false)?;
+  let names = if let Option::Some(value) = var("GOO_LORA_TARGETS") {
+    [name.strip() for name in value.split(",")]
+  } else {
+    [str(name) for name in config.get("lora_targets", ["q_proj", "v_proj"])]
+  };
+  let record = if let Option::Some(saved) = start.saved {
+    if alpha != float(config["lora_alpha"]) {
+      return Result::Err("GOO_LORA_ALPHA conflicts with checkpoint");
+    }
+    if names != [str(name) for name in config["lora_targets"]] {
+      return Result::Err("GOO_LORA_TARGETS conflicts with checkpoint");
+    }
+    saved["adapter"].copy()
+  } else {
+    add_lora(model, rank, alpha, names)?;
+    lora_state_dict(model)?
+  };
+  record.pop("factors");
+  Result::Ok(Option::Some(record))
+}
+
+fn snapshot(model: PyObject, header: PyObject) -> PyObject {
+  let factors = py::dict();
+  with torch::no_grad() {
+    for (name, parameter) in model.named_parameters() {
+      if bool(parameter.requires_grad) {
+        let value = parameter.detach().to("cpu", copy: true);
+        if !bool(value.isfinite().all().item()) {
+          println(f"cannot save nonfinite LoRA factor {name}");
+          assert(false);
+        }
+        factors[name] = value;
+      }
+    }
+  }
+  let record = header.copy();
+  record["factors"] = factors;
+  record
+}

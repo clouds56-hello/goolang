@@ -92,8 +92,10 @@ fn check_output(path: str, label: str) -> Result<(), str> {
 
 fn distinct(train: str, held_out: str, save: str, resume: str, initial: str) -> Result<(), str> {
   if initial != "" {
-    if resume != "" { return Result::Err("choose only one of GOO_INIT_LLAMA and GOO_RESUME"); }
     if !bool(Path(initial).is_file()) { return Result::Err("GOO_INIT_LLAMA must name a file"); }
+    if aliases(resume, initial) {
+      return Result::Err("use each file for only one of GOO_INIT_LLAMA and GOO_RESUME");
+    }
     if aliases(save, initial) { return Result::Err("keep initial weights separate from checkpoint output"); }
   }
   for file in [train, held_out] {
@@ -171,9 +173,9 @@ impl Options {
     }
     let compact_attention = flag("GOO_COMPACT_ATTENTION", false)?;
     let checkpoint_blocks = flag("GOO_CHECKPOINT_BLOCKS", false)?;
-    let source = if initial != "" { initial } else { resume };
-    let train_parts = inputs(train, train_format, source)?;
-    let eval_parts = inputs(held_out, eval_format, source)?;
+    let sources = [initial, resume];
+    let train_parts = inputs(train, train_format, sources)?;
+    let eval_parts = inputs(held_out, eval_format, sources)?;
     let start = Start::read(initial, resume, compact_attention, checkpoint_blocks)?;
     let imported = start.decoder.is_some();
     let config = start.config();

@@ -5,6 +5,7 @@ use python::pathlib::Path;
 use python::tempfile::TemporaryDirectory;
 use python::torch::cuda;
 use experiment::Experiment;
+use adapters::{ADAPTED, adapted, snapshot};
 use validation::{canonical, check_state, count};
 use causal_epoch::training::Progress;
 
@@ -49,9 +50,17 @@ fn settings(job: Experiment) -> PyObject {
 
 fn load_state(path: str) -> Result<PyObject, str> {
   let saved = torch::load(path, map_location: "cpu", weights_only: true);
-  if !bool(py::isinstance(saved, py::dict)) || str(saved.get("format")) != FORMAT ||
+  if !bool(py::isinstance(saved, py::dict)) ||
+    (str(saved.get("format")) != FORMAT && !adapted(saved)) ||
     (count(saved, "version") != COMPLETE && count(saved, "version") != PARTIAL) {
     return Result::Err("expected a rotary_train checkpoint at version 1 or 2");
+  }
+  if adapted(saved) {
+    if "model" in saved || "adapter" not in saved {
+      return Result::Err("expected only adapter weights in an adapter checkpoint");
+    }
+  } else if "adapter" in saved {
+    return Result::Err("unexpected adapter in a dense checkpoint");
   }
   Result::Ok(saved)
 }
@@ -84,9 +93,14 @@ fn resume(job: Experiment, source: Option<PyObject>) -> Result<Cursor, str> {
 }
 
 fn write_state(job: Experiment, state: PyObject) {
-  state["format"] = FORMAT;
   state["settings"] = settings(job);
-  state["model"] = job.model.state_dict();
+  if let Option::Some(header) = job.adapter {
+    state["format"] = ADAPTED;
+    state["adapter"] = snapshot(job.model, header);
+  } else {
+    state["format"] = FORMAT;
+    state["model"] = job.model.state_dict();
+  }
   state["optimizer"] = job.optimizer.state_dict();
   state["cpu_rng"] = torch::get_rng_state();
   if job.options.device == "cuda" { state["cuda_rng"] = cuda::get_rng_state(); }

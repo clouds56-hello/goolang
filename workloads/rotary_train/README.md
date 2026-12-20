@@ -282,7 +282,7 @@ updated = torch.load("target/tune/updated.pt", map_location="cpu", weights_only=
 source.load_state_dict(updated, strict=True)
 ```
 
-- `GOO_INIT_LLAMA` starts fresh AdamW state. The [loader](src/initial.goo)
+- For full fine-tuning, `GOO_INIT_LLAMA` starts fresh AdamW state. The [loader](src/initial.goo)
   reads a local bundle on CPU and copies the supported FP32, BF16
   or FP16 weights into FP32 training parameters. Allow memory for
   the source and destination during conversion. Use only trusted
@@ -320,6 +320,66 @@ was 6.29 × 10⁻⁸. The [restart checks](../../tests/rotary_initial.py)
 also transferred tied and untied models, switched hosts at update
 two of six and reproduced uninterrupted CPU and CUDA checkpoints
 on the same device.
+
+## Resume low-rank adapter training
+
+Use the [same base bundle and token files](#fine-tune-local-llama-weights).
+A positive rank trains [small projection factors](../rotary_lm/README.md#train-low-rank-adapters)
+while the base stays frozen. Save the file `initial.pt` somewhere
+stable. Here the input needs enough rows for multiple updates.
+
+```sh
+export GOO_INIT_LLAMA=initial.pt
+export GOO_CORPUS_FORMAT=u16le GOO_EVAL_FORMAT=u16le GOO_SAMPLER=shuffle
+export GOO_CONTEXT=64 GOO_EPOCHS=2 GOO_LEARNING_RATE=0.0001
+export GOO_LORA_RANK=4 GOO_LORA_ALPHA=8 GOO_LORA_TARGETS=q_proj,v_proj
+export GOO_SAVE_STATE=target/tune/run.pt
+GOO_MAX_UPDATES=1 target/tune/trainer train.ids valid.ids
+GOO_RESUME="$GOO_SAVE_STATE" target/tune/trainer train.ids valid.ids
+target/tune/trainer export_lora "$GOO_SAVE_STATE" target/tune/adapter.pt
+target/tune/trainer export_llama "$GOO_SAVE_STATE" target/tune/merged.pt
+```
+
+The default pair is query and value projections. Choose other
+projections with `GOO_LORA_TARGETS`. The rank must fit every
+selected input and output. The default alpha equals the rank,
+giving scale one. The optimizer sees only trainable factors.
+
+Keep `GOO_INIT_LLAMA` set for an adapter restart, generation and
+both exports. Each command checks the FP32 base by content.
+Changing one weight will fail even if all dimensions match. On
+resume you can omit the three LoRA options. If supplied, they
+must match the checkpoint. Keep the data and training settings
+as for a [dense restart](#what-a-restart-keeps).
+
+- `run.pt` contains optimizer and input progress plus an adapter
+  record. `goo.rotary_train.lora` uses the same progress versions
+  as a dense checkpoint. Its `adapter` field replaces `model`.
+  It never contains the original base file path. The command
+  reuses the base digest for periodic saves.
+- `adapter.pt` contains just the [portable adapter](../rotary_lm/README.md#save-adapters-separately).
+  Apply it to the same base in Python with `load_lora`. For a
+  BF16 or FP16 source, call `.float()` on the imported Goo model
+  before loading. Use `run.pt` for an exact restart.
+- `merged.pt` is a complete dense Llama state dictionary. Load
+  it with `source.load_state_dict(weights, strict=True)`.
+  Allow memory for an independent dense decoder and the export.
+  Keep the original base available for all other operations.
+
+The [example](../../rfcs/0245-rotary-adapter-training.md#guide)
+uses a tiny local Llama and runs entirely offline. The
+[Transformers comparison](../../tests/llama_fine_tuning.py)
+matched all 21 exported tensors after four CPU updates with a
+largest absolute difference of 7.46 × 10⁻⁹. The
+[command tests](../../tests/rotary_adapter_training.py) matched
+all five intermediate restart points in a six-update run on CPU
+and CUDA. They also checked BF16 computation with FP32 adapters.
+
+On the shared-vocabulary [four-block example](../rotary_lm/README.md#train-low-rank-adapters),
+a full CPU checkpoint after one update occupied 14,409,805 bytes.
+The corresponding rank-four query and value checkpoint used
+67,744 bytes. These are serialized file sizes on PyTorch 2.15.0.
+The base and input data still need separate storage.
 
 ## Share vocabulary weights
 
@@ -456,7 +516,10 @@ by the actual target count in that group, then clips the norm.
 | `GOO_SAVE_STATE` | empty | Write a checkpoint after each trained and validated epoch |
 | `GOO_SAVE_EVERY` | 0 | Also save after every N global updates with a streaming sampler |
 | `GOO_MAX_UPDATES` | 0 | Stop at this global update or the requested epoch, whichever comes first. Zero disables the cap |
-| `GOO_INIT_LLAMA` | empty | [Start from local Llama weights](#fine-tune-local-llama-weights) with a new optimizer |
+| `GOO_INIT_LLAMA` | empty | [Start from local Llama weights](#fine-tune-local-llama-weights) or provide the original base for an adapter checkpoint |
+| `GOO_LORA_RANK` | 0 | [Train low-rank factors](#resume-low-rank-adapter-training) on the imported base |
+| `GOO_LORA_ALPHA` | rank | Finite positive scale numerator |
+| `GOO_LORA_TARGETS` | `q_proj,v_proj` | Comma-separated projection names |
 | `GOO_RESUME` | empty | Resume from a trusted checkpoint |
 
 To reduce the generation cache, train a new model with
@@ -509,7 +572,7 @@ Save paths must have an existing parent and leave both inputs
 untouched, including aliases through links.
 
 With the [decoder wheel](../rotary_lm/README.md#run-a-small-training-job)
-installed, you can inspect the trained model in Python.
+installed, you can inspect a dense checkpoint in Python.
 
 ```python
 import torch

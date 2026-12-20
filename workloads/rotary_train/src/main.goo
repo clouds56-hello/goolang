@@ -5,11 +5,11 @@ use tensors::algorithms::Deterministic;
 use experiment::Experiment;
 use checkpoint::{Cursor, resume, publish};
 use options::{Options, flag};
-use initial::export_llama;
+use initial::export_weights;
 
 fn setup(paths: [str], strict: bool) -> Result<(Experiment, Cursor), str> {
   let (options, start) = Options::read(paths, strict)?;
-  let job = Experiment::start(options, start.decoder)?;
+  let job = Experiment::start(options, start)?;
   let cursor = resume(job, start.saved)?;
   Result::Ok((job, cursor))
 }
@@ -39,7 +39,9 @@ fn execute(paths: [str]) -> Result<(), str> {
   if paths.len() > 2 && (paths[0] == "generate" || paths[0] == "generate_ids") {
     return complete(paths);
   }
-  if paths.len() > 2 && paths[0] == "export_llama" { return export_llama(paths); }
+  if paths.len() > 2 && (paths[0] == "export_llama" || paths[0] == "export_lora") {
+    return export_weights(paths);
+  }
   let strict = flag("GOO_DETERMINISTIC", false)?;
   with Deterministic::new(strict) {
     let (job, cursor) = setup(paths, strict)?;

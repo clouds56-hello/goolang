@@ -281,8 +281,8 @@ for a decoder created directly in Goo.
 attaches copies to the given decoder in place. It returns the same
 module. Create the optimizer afterwards. The file contains the
 projection names, rank, scale numerator, base digest and detached
-CPU factors. Save optimizer state and data progress separately if
-you need to continue the exact run.
+CPU factors. For an exact restart, save optimizer state and data progress
+as well, or use the [training command](../rotary_train/README.md#resume-low-rank-adapter-training).
 
 The [file check](../../tests/rotary_adapter_state.py) on the
 four-block model above wrote 19,699 bytes for the adapter,

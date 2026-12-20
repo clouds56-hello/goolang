@@ -1,6 +1,6 @@
 # RFC 0245 · Resume adapter training from the rotary command
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [warm starts](0241-rotary-fine-tuning.md), [rotary LoRA](0243-rotary-low-rank-adapters.md), [compact adapter state](0244-rotary-adapter-state.md)
 
@@ -112,5 +112,26 @@ without requiring a Python bundling step?
 
 ## Decision and evidence
 
-Proposed to keep the full training loop in Goo while writing only
-the updated part of a transferred model.
+Implemented. The [adapter run](../workloads/rotary_train/src/adapters.goo)
+seeds the CPU factors, validates the base once per run and retains
+the header for periodic saves. [Checkpoint writes](../workloads/rotary_train/src/checkpoint.goo)
+keep only the factors, progress and optimizer state. The
+[reader](../workloads/rotary_train/src/validation.goo) checks
+moments against trainable parameters in optimizer order.
+
+The [command checks](../tests/rotary_adapter_training.py) compared
+six updates to a separate PyTorch implementation on CPU and CUDA.
+Both CPython hosts matched the uninterrupted run at every restart
+point, including an epoch boundary. Cached and uncached generation
+matched. BF16 computation reproduced a restart after four updates.
+The five release rotary suites passed.
+
+The [offline comparison](../tests/llama_fine_tuning.py) matched
+all 21 exported weights after four CPU updates against a local
+Transformers model with independently parameterized projections.
+The maximum absolute difference was 7.46 × 10⁻⁹. On the four-block
+[storage check](../workloads/rotary_train/README.md#resume-low-rank-adapter-training)
+the first CPU checkpoint took 67,744 bytes versus 14,409,805 for
+full fine-tuning. The original base is required for the adapter.
+[RFC 0246](0246-local-llama-directories.md) adds another input
+layout.

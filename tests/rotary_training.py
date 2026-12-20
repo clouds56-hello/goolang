@@ -24,6 +24,7 @@ parser.add_argument("root", type=Path)
 parser.add_argument("--cuda", action="store_true")
 parser.add_argument("--packed", action="store_true")
 parser.add_argument("--initial", action="store_true")
+parser.add_argument("--adapters", action="store_true")
 args = parser.parse_args()
 root = args.root.resolve()
 sys.path.insert(0, str(root))
@@ -36,6 +37,7 @@ from rotary_streaming import check_streams
 from rotary_tokens import check_packed
 from rotary_updates import check_updates
 from rotary_initial import check_initial
+from rotary_adapter_training import check_adapters
 sys.path.pop(0)
 
 program = root / "rotary_train.pyc"
@@ -78,8 +80,9 @@ def command(settings, paths, native=False, error=None, *, defaults=True):
     with patch.dict(os.environ, env, clear=True), redirect_stdout(out):
       with patch.object(sys, "argv", [str(program), *map(str, paths)]):
         runpy.run_path(str(program), run_name="__main__")
-  except AssertionError:
+  except AssertionError as failure:
     if not error:
+      failure.add_note(out.getvalue())
       raise
     assert error in out.getvalue(), (error, out.getvalue())
   else:
@@ -428,7 +431,9 @@ def main(folder):
 
 
 with TemporaryDirectory(dir=root) as folder:
-  if args.initial:
+  if args.adapters:
+    check_adapters(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())
+  elif args.initial:
     check_initial(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())
   elif args.packed:
     check_packed(Path(folder), run, command, compare, device, executable.is_file())

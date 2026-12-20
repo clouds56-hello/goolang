@@ -66,7 +66,21 @@ fn weights(model: PyObject, saved: PyObject) -> bool {
     bool(input.stride() == output.stride()) && bool(input.is_neg()) == bool(output.is_neg())
 }
 
-fn optimizer(job: Experiment, saved: PyObject, updates: int) -> bool {
+fn private_moment(value: PyObject, seen: PyObject) -> bool {
+  if !bool(value.is_contiguous()) || int(value.storage_offset()) != 0 || bool(value.is_neg()) ||
+    int(value.untyped_storage().nbytes()) != int(value.numel()) * 4 || value.data_ptr() in seen {
+    return false;
+  }
+  seen.add(value.data_ptr());
+  true
+}
+
+fn optimizer(job: Experiment, checkpoint: PyObject, updates: int) -> bool {
+  let saved = checkpoint.get("optimizer");
+  let seen = py::set();
+  if job.adapter.is_some() {
+    for factor in checkpoint["adapter"]["factors"].values() { seen.add(factor.data_ptr()); }
+  }
   let expected = job.optimizer.state_dict();
   if !exact(saved, py::dict) || !exact(saved.get("state"), py::dict) ||
     canonical(saved.get("param_groups")) != canonical(expected["param_groups"]) {
@@ -77,7 +91,7 @@ fn optimizer(job: Experiment, saved: PyObject, updates: int) -> bool {
   for key in state {
     if !exact(key, py::int) { return false; }
   }
-  for (index, parameter) in py::enumerate(job.model.parameters()) {
+  for (index, parameter) in py::enumerate(job.optimizer.param_groups[0]["params"]) {
     let moments = state.get(index);
     if !exact(moments, py::dict) || int(py::len(moments)) != 3 ||
       !tensor(moments.get("exp_avg"), parameter) ||
@@ -88,6 +102,10 @@ fn optimizer(job: Experiment, saved: PyObject, updates: int) -> bool {
     let step = moments.get("step");
     if float32(step).is_err() || i32(step.dim()) != 0 || bool(step.requires_grad) ||
       float(step.item()) != float(updates) {
+      return false;
+    }
+    if job.adapter.is_some() && (!private_moment(step, seen) ||
+      !private_moment(moments["exp_avg"], seen) || !private_moment(moments["exp_avg_sq"], seen)) {
       return false;
     }
   }
@@ -130,8 +148,12 @@ fn check_state(job: Experiment, saved: PyObject) -> Result<Cursor, str> {
   let cursor = read_cursor(job, saved)?;
   let updates = cursor.updates(job);
   if count(saved, "updates") != updates { return Result::Err("invalid checkpoint progress"); }
-  if !weights(job.model, saved.get("model")) { return Result::Err("invalid checkpoint weights"); }
-  if !optimizer(job, saved.get("optimizer"), updates) {
+  // Adapter states were validated against the original base before
+  // installing any parameters. Dense runs still need their full weights.
+  if job.adapter.is_none() && !weights(job.model, saved.get("model")) {
+    return Result::Err("invalid checkpoint weights");
+  }
+  if !optimizer(job, saved, updates) {
     return Result::Err("invalid checkpoint optimizer state");
   }
   if !random_state(saved.get("cpu_rng"), torch::get_rng_state()) ||

@@ -6,6 +6,8 @@ use rotary_lm::llama::{from_llama, llama_state_dict};
 use python::pathlib::Path;
 use checkpoint::{load_state, replace_file};
 use completion::restore;
+use adapters::{adapted, protect};
+use rotary_lm::merge::merge_lora;
 use validation::{exact, count};
 use options::{aliases, check_output, integer};
 
@@ -16,7 +18,7 @@ struct Start {
 
 fn invoke(callback: PyObject) -> Result<PyObject, PyObject> = operator::call;
 
-fn load_llama(path: str, compact: bool, replay: bool) -> Result<PyObject, str> {
+fn load_llama(path: str, compact: bool, replay: bool, saved_length: int = 0n) -> Result<PyObject, str> {
   let read = () => torch::load(path, map_location: "cpu", weights_only: true);
   let data = invoke(PyObject::callback(read))
     .map_err(err => f"could not read GOO_INIT_LLAMA weights ({str(py::type(err).__name__)})")?;
@@ -27,7 +29,10 @@ fn load_llama(path: str, compact: bool, replay: bool) -> Result<PyObject, str> {
   let config = data["config"].copy();
   let length = count(config, "max_position_embeddings");
   if length < 2 { return Result::Err("expected at least two input positions"); }
-  let context = integer("GOO_CONTEXT", min(64n, length - 1), 1n, min(8192n, length - 1))?;
+  if saved_length > length { return Result::Err("base is too short for the saved context"); }
+  let context = if saved_length > 0 {
+    saved_length - 1
+  } else { integer("GOO_CONTEXT", min(64n, length - 1), 1n, min(8192n, length - 1))? };
   // Packed windows keep one extra token for the final shifted target.
   config["max_position_embeddings"] = context + 1;
   from_llama(config, data["model"], compact, replay)
@@ -35,7 +40,7 @@ fn load_llama(path: str, compact: bool, replay: bool) -> Result<PyObject, str> {
 
 impl Start {
   fn read(initial: str, resume: str, compact: bool, replay: bool) -> Result<Self, str> {
-    if initial != "" {
+    if initial != "" && resume == "" {
       let decoder = load_llama(initial, compact, replay)?;
       return Result::Ok(Self { decoder: Option::Some(decoder.float()), saved: Option::None });
     }
@@ -43,7 +48,13 @@ impl Start {
       return Result::Ok(Self { decoder: Option::None, saved: Option::None });
     }
     let saved = load_state(resume)?;
+    if initial != "" && !adapted(saved) {
+      return Result::Err("choose only one of GOO_INIT_LLAMA and GOO_RESUME for a dense run");
+    }
     let settings = saved.get("settings");
+    if adapted(saved) && (!exact(settings, py::dict) || "initial_weights" not in settings) {
+      return Result::Err("missing adapter checkpoint settings");
+    }
     let decoder = if exact(settings, py::dict) && "initial_weights" in settings {
       let model = restore(saved, "cpu", 0, replay)?;
       if bool(model.config.get("compact_attention", false)) != compact {
@@ -60,16 +71,24 @@ impl Start {
   }
 }
 
-fn export_llama(paths: [str]) -> Result<(), str> {
-  let [_, path, output] = paths else {
-    return Result::Err("expected export_llama CHECKPOINT OUTPUT");
+fn export_weights(paths: [str]) -> Result<(), str> {
+  let [action, path, output] = paths else {
+    return Result::Err(f"expected {paths[0]} CHECKPOINT OUTPUT");
   };
   if !bool(Path(path).is_file()) { return Result::Err("expected a checkpoint file"); }
   check_output(output, "OUTPUT")?;
   if aliases(output, path) { return Result::Err("keep checkpoint and output separate"); }
+  protect([path, output])?;
   let saved = load_state(path)?;
+  if action == "export_lora" && !adapted(saved) {
+    return Result::Err("export_lora requires an adapter checkpoint");
+  }
   let model = restore(saved, "cpu", 0, false)?;
-  let result = llama_state_dict(model)?;
+  let result = if action == "export_lora" {
+    saved["adapter"]
+  } else if adapted(saved) {
+    llama_state_dict(merge_lora(model)?)?
+  } else { llama_state_dict(model)? };
   replace_file(output, (file: PyObject) => { torch::save(result, file); });
   Result::Ok(())
 }

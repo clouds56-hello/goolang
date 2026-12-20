@@ -133,3 +133,7 @@ The [Transformers test](../tests/llama_fine_tuning.py) ran this
 guide and independently trained on the same 100 targets. Strict
 reloading succeeded and the largest absolute difference across
 21 weight tensors after four updates was 6.29 × 10⁻⁸.
+
+[RFC 0245](0245-rotary-adapter-training.md) adds a separate
+adapter checkpoint format. Only that format uses `GOO_INIT_LLAMA`
+and `GOO_RESUME` together, since the base stays outside the file.

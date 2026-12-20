@@ -94,12 +94,12 @@ impl Part {
 
 // Resolve the two manifests before loading any initial or restart
 // weights. A link to a data shard must never be read as a checkpoint.
-fn inputs(path: str, format: str, source: str) -> Result<[Shard], str> {
+fn inputs(path: str, format: str, sources: [str]) -> Result<[Shard], str> {
   if format == "shards" {
     let entries = read_manifest(path)?;
-    if source != "" {
+    for source in sources {
       for shard in entries {
-        if aliases(shard.path, source) {
+        if source != "" && aliases(shard.path, source) {
           return Result::Err("keep checkpoints separate from shards");
         }
       }

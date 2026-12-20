@@ -263,5 +263,5 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0242](0242-python-identity-expressions.md) | Computed Python identity references | Implemented |
 | [0243](0243-rotary-low-rank-adapters.md) | Train low-rank adapters on a rotary decoder | Implemented |
 | [0244](0244-rotary-adapter-state.md) | Save rotary adapters separately from their base | Implemented |
-| [0245](0245-rotary-adapter-training.md) | Resume adapter training from the rotary command | Proposed |
+| [0245](0245-rotary-adapter-training.md) | Resume adapter training from the rotary command | Implemented |
 | [0246](0246-local-llama-directories.md) | Load a local Llama safetensors directory | Proposed |
