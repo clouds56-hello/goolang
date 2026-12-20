@@ -7,7 +7,7 @@ use python::torch::nn::utils::rnn::pad_sequence;
 use python::torch::utils::data::DataLoader;
 use options::Options;
 use files::Files;
-use pairs::Pairs;
+use pairs::PairReader;
 use windows::{Layout, Windows};
 
 enum Source {
@@ -33,8 +33,12 @@ fn collate(rows: PyObject, device: str) -> PyObject {
 impl Corpus {
   fn pair(options: Options, stack: PyObject) -> Result<(Self, Self), str> {
     if let Option::Some(fields) = options.pairs {
-      let train = Pairs::read(options.train, stack, fields, options)?;
-      let valid = Pairs::read(options.held_out, stack, fields, options)?;
+      let reader = PairReader {
+        fields, vocab: options.vocab, limit: options.context + 1,
+        tokenizer: options.tokenizer.and_then(value => value.codec),
+      };
+      let train = reader.read(options.train, stack)?;
+      let valid = reader.read(options.held_out, stack)?;
       return Result::Ok((
         Self::stream(Layout::Pairs(train), options, true),
         Self::stream(Layout::Pairs(valid), options, false),

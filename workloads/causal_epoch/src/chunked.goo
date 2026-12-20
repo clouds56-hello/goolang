@@ -57,9 +57,11 @@ impl Chunks {
     })
   }
 
-  // Keep the head graph in this call. The detached slice accumulates
-  // its derivative without walking the decoder graph for every chunk.
-  fn part(self, start: int, count: int, vocab: int) -> Result<int, str> {
+  // Share shape, vocabulary and score precision checks between the
+  // reduced objective and per-answer evaluation.
+  fn project(
+    self, start: int, count: int, vocab: int,
+  ) -> Result<(PyObject, PyObject, PyObject, int), str> {
     let leaf = self.features.narrow(0, start, count).detach();
     if self.gradients.is_some() { leaf.requires_grad_(true); }
     let labels = self.targets.narrow(0, start, count);
@@ -71,7 +73,13 @@ impl Chunks {
     let width = int(logits.size(1));
     if start == 0 { self.batch.check_targets(width)?; }
     else if width != vocab { return Result::Err("project changed the vocabulary between chunks"); }
-    let scores = loss_scores(logits);
+    Result::Ok((leaf, loss_scores(logits), labels, width))
+  }
+
+  // Keep the head graph in this call. The detached slice accumulates
+  // its derivative without walking the decoder graph for every chunk.
+  fn part(self, start: int, count: int, vocab: int) -> Result<int, str> {
+    let (leaf, scores, labels, width) = self.project(start, count, vocab)?;
     let loss = functional::cross_entropy(scores, labels, reduction: "sum");
     self.total.add_(loss.detach());
     self.correct.add_((scores.detach().argmax(-1) == labels).sum());

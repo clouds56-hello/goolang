@@ -17,6 +17,7 @@ from rotary_adapter_training import control, snapshot, trace
 from rotary_initial import load, make_bundle
 from rotary_lora import learnable
 from rotary_sampling import sample
+from rotary_scoring import check_scores, failures as scoring_failures
 from rotary_reference import Reference
 from rotary_streaming import read_ids
 from rotary_tokens import write
@@ -158,6 +159,10 @@ def adapters(folder, command, api, device, native, selected=False):
   expected = sample(model.eval(), torch.tensor([start], device=device), None, 10, 11)[0].tolist()
   command(dict(options, GOO_NEW_TOKENS="11"), ["generate_ids", "u16le", saved, prompt, output])
   assert read_ids(output) == expected
+  if selected:
+    check_scores(command, options, saved, data.valid, data.validation, model, device, native, chunk=3)
+    command({}, ["score_pairs", saved, data.valid, output], error="require GOO_INIT_LLAMA")
+    command(options, ["score_pairs", saved, data.valid, initial], error="keep initial weights separate")
   print(device, "adapters, selected", selected, "length-3 loss chunks, every restart and eleven IDs matched")
 
 
@@ -196,6 +201,14 @@ def selected_dense(folder, command, device, native):
     torch.save(stage, saved)
     command(dict(options, GOO_RESUME=str(saved)), paths, native=native and step == 0)
     exact(load(saved), final)
+  for index, stage in enumerate([stages[0], final]):
+    torch.save(stage, saved)
+    model = Reference(**stage["settings"]["config"]).to(device).eval()
+    model.load_state_dict(stage["model"])
+    check_scores(command, {}, saved, data.valid, data.validation, model, device, native and not index,
+      batch=1 if index else 4, chunk=128 if index else 1)
+  if device == "cpu":
+    scoring_failures(command, saved, data.valid)
   used = sum(map(len, projected))
   assert used < possible
   print(device, used, "of", possible, "positions projected, shared weights and every restart matched")
@@ -336,6 +349,14 @@ def check_text_pairs(folder, command, compare, device, native):
   command(settings, ["generate_text", trained, prompt, answer], native=native)
   assert answer.read_bytes() == codec.decode(result).encode()
 
+  check_scores(command, data.options, trained, data.valid, data.validation, model, device, native, verified=True)
+  args = ["score_pairs", trained, data.valid, answer]
+  command(dict(data.options, GOO_TOKENIZER=""), args, error="does not match")
+  command(data.options, [*args[:-1], path], error="keep GOO_TOKENIZER separate")
+  original = path.read_bytes()
+  path.write_bytes(original + b" ")
+  command(data.options, args, error="does not match")
+  path.write_bytes(original)
   write_pairs(data.valid, [("unknown", "a")], data.names)
   command(data.options, [data.train[0], data.valid], error="empty prompt")
   print(device, "BPE prompt boundary, mixed rows, digest, completion metrics and decoded text matched")
@@ -367,7 +388,11 @@ def copy_task(folder, command, api, device):
   generated = api.generate(model, prompts, max_new_tokens=2, stop_id=35)
   assert torch.equal(generated, expected)
   assert state["updates"] == 60 and state["validation"]["tokens"] == 64
-  print(device, report[0], report[-1], "32/32 exact generated pairs")
+  reference = Reference(**state["settings"]["config"]).to(device).eval()
+  reference.load_state_dict(state["model"])
+  summary = check_scores(command, {}, saved, valid, test, reference, device, batch=7, chunk=5)
+  assert summary["correct_rows"] == 32 and summary["correct_tokens"] == 64
+  print(device, report[0], report[-1], "32/32 exact generated pairs and per-row scores")
 
 
 def check_pairs(folder, command, compare, device, native, api):

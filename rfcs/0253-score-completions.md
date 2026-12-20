@@ -1,6 +1,6 @@
 # RFC 0253 · Score held-out completions
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [byte completion evaluation](0203-completion-evaluation.md), [Llama directories](0246-local-llama-directories.md), [supervised examples](0251-rotary-completion-training.md), [selected projection](0252-project-scored-positions.md)
 
@@ -41,6 +41,7 @@ import torch
 import causal_epoch
 import rotary_lm
 
+torch.manual_seed(42)
 model = rotary_lm.make_decoder(8, width=16, heads=2, layers=1)
 batch = {"input_ids": torch.tensor([[5, 2, 6, 4], [5, 2, 3, 4]])}
 batch["labels"] = batch["input_ids"].clone()
@@ -131,4 +132,21 @@ decisions. A user can group the ordered output by original prompt.
 
 ## Decision and evidence
 
-Proposed to compare local answers before and after fine-tuning.
+Implemented the [scoring loop](../workloads/causal_epoch/src/scoring.goo)
+and [command](../workloads/rotary_train/src/score.goo) to compare
+answers without training. The guide produced four scored labels,
+two correct tokens and a mean loss of 1.625941 on CPU. Both hosts
+wrote identical files.
+
+[Independent checks](../tests/rotary_scoring.py) on CPU and CUDA
+compared per-row log probabilities with FP64 log-softmax and
+gather. Both hosts passed masks, unequal lengths, ties, nonfinite
+scores, mixed precision, observer errors, submodule modes, pending
+gradients and random state checks. The
+[pair tests](../tests/rotary_pairs.py) covered complete and partial
+weights, compact adapters, a local BPE tokenizer and a synthetic
+copy task with all 32 answers correct. Invalid inputs, late output
+interruption and failed replacement preserved prior output.
+[Directory tests](../tests/rotary_directory_training.py) also
+matched the original Transformers model on local single and
+sharded safetensors files.

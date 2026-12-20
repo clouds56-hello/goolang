@@ -187,6 +187,50 @@ to compare the extra indexing cost with the savings for your data.
 [The example](../../rfcs/0252-project-scored-positions.md#guide)
 uses two answer lengths.
 
+## Score held-out completions
+
+Use `score_completions` when comparing candidate answers. It reads
+the same unshifted batches as training, always selects the scored
+positions and never updates the model. Your model must implement
+`forward_hidden` and `project` as described [above](#score-token-positions-in-chunks).
+
+```python
+rows = []
+summary = loop.score_completions(model, validation_loader, on_batch=rows.extend, loss_chunk_size=128)
+print(summary["correct_rows"], summary["rows"], summary["loss"])
+```
+
+The optional callback receives one list per batch. Use `rows.extend`
+for a small dataset or process the list as it arrives. The positive
+chunk size defaults to 128. Each row must have at least one scored
+token after shifting and masking. The first token of an answer
+needs a preceding prompt position.
+
+| Row field | Meaning |
+| --- | --- |
+| `row` | One-based position in the traversal, including earlier batches |
+| `tokens` | Number of scored labels |
+| `correct_tokens` | Labels equal to the highest-scoring ID, choosing the lowest ID on ties |
+| `exact` | True if all scored labels matched |
+| `log_probability` | Sum of the natural log probabilities of the supplied labels |
+| `loss` | Negative log probability divided by `tokens` |
+
+The summary returns `batches`, `rows`, `tokens`, `correct_tokens`,
+`correct_rows` and token-weighted `loss`. Each prediction uses
+the actual preceding tokens, even following a wrong prediction.
+An exact answer covers just the supplied labels. Include a stop
+token when its prediction matters.
+
+The loop uses evaluation mode, disables gradients, and restores
+submodule modes and the PyTorch CPU and initialized CUDA random
+states after execution. It leaves existing parameter gradients
+alone. A callback error stops scoring. Earlier callback effects
+are visible to the caller.
+
+See the [complete example](../../rfcs/0253-score-completions.md#guide)
+and [reference tests](../../tests/rotary_scoring.py). For JSON Lines
+files use the [rotary command](../rotary_train/README.md#score-held-out-completions).
+
 ## Preserve progress in Goo
 
 A Goo caller can use `causal_epoch::training::Progress::start()`

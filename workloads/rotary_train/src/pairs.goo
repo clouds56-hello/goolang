@@ -9,7 +9,6 @@ use python::tempfile::TemporaryFile;
 use python::torch::nn::utils::rnn::pad_sequence;
 use tensors::packed::{encode_values, storage};
 use files::snapshot;
-use options::Options;
 use tokenizer::Tokenizer;
 
 struct Fields {
@@ -28,11 +27,15 @@ impl Fields {
   }
 }
 
-struct Writer {
+struct PairReader {
   fields: Fields,
   tokenizer: Option<Tokenizer>,
   vocab: int,
   limit: int,
+}
+
+struct Writer {
+  reader: PairReader,
   file: PyObject,
   ends: PyObject,
   scores: PyObject,
@@ -49,11 +52,12 @@ impl Writer {
   fn record(self, raw: PyObject) -> Result<(), str> {
     let text = str(raw.decode("utf-8"));
     let row = loads(text).map_err(err => f"invalid JSON ({err})")?;
-    let prompt = row.get(self.fields.prompt).ok_or(f"missing field {self.fields.prompt}")?;
-    let answer = row.get(self.fields.completion).ok_or(f"missing field {self.fields.completion}")?;
+    let fields = self.reader.fields;
+    let prompt = row.get(fields.prompt).ok_or(f"missing field {fields.prompt}")?;
+    let answer = row.get(fields.completion).ok_or(f"missing field {fields.completion}")?;
     let (left, right) = match (prompt, answer) {
       (Value::String(p), Value::String(a)) => {
-        let Option::Some(tokenizer) = self.tokenizer else {
+        let Option::Some(tokenizer) = self.reader.tokenizer else {
           return Result::Err("text pairs require GOO_TOKENIZER");
         };
         // Tokenize separately so no merge can cross the label boundary.
@@ -66,12 +70,14 @@ impl Writer {
     let prefix = int(py::len(left));
     let count = int(py::len(right));
     if prefix == 0 || count == 0 { return Result::Err("empty prompt or completion"); }
-    if prefix + count > self.limit { return Result::Err("pair exceeds GOO_CONTEXT + 1"); }
+    if prefix + count > self.reader.limit {
+      return Result::Err(f"pair exceeds GOO_CONTEXT + 1 ({self.reader.limit} IDs)");
+    }
     let ids = left + right;
-    if int(py::min(ids)) < 0 || int(py::max(ids)) >= self.vocab {
+    if int(py::min(ids)) < 0 || int(py::max(ids)) >= self.reader.vocab {
       return Result::Err("token ID outside model vocabulary");
     }
-    if let Option::Some(tokenizer) = self.tokenizer {
+    if let Option::Some(tokenizer) = self.reader.tokenizer {
       if !bool(tokenizer.known.issuperset(ids)) { return Result::Err("unassigned tokenizer ID"); }
     }
     let bytes = encode_values(ids, 4);
@@ -124,22 +130,23 @@ struct Pairs {
   scores: PyObject,
 }
 
-impl Pairs {
-  fn read(path: str, stack: PyObject, fields: Fields, options: Options) -> Result<Self, str> {
+impl PairReader {
+  fn read(self, path: str, stack: PyObject) -> Result<Pairs, str> {
     // The outer stack closes each file after training or on any earlier
     // error. Setup can discard its saved checkpoint before the first step.
     let file = PyObject::attempt(() => stack.enter_context(TemporaryFile()))
       .map_err(err => f"could not open temporary token file ({str(err)})")?;
     let writer = Writer {
-      fields, file, vocab: options.vocab, limit: options.context + 1,
-      tokenizer: options.tokenizer.and_then(value => value.codec),
+      reader: self, file,
       ends: array("q", [0]), scores: array("q", [0]),
       source_hash: hashlib::sha256(), token_hash: hashlib::sha256(),
     };
     PyObject::attempt(() => writer.scan(path)).map_err(err => str(err))
       .and_then(result => result).map_err(err => f"{path} {err}")
   }
+}
 
+impl Pairs {
   fn load(self, cache: PyObject, start: int, rows: int) -> Result<(), str> {
     let ends = self.ends[start..start + rows + 1];
     let scores = self.scores[start..start + rows + 1];

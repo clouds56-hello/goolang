@@ -19,6 +19,7 @@ from rotary_generation import verify as verify_generation
 from rotary_sampling import verify as verify_sampling
 from rotary_compact import check_layouts
 from rotary_loss import check_chunks
+from rotary_scoring import check_scoring
 from rotary_replay import check_replay
 from rotary_tying import check_tying
 from rotary_transfer import check_transfer
@@ -379,6 +380,7 @@ captures()
 check_layouts(rotary_lm, device)
 check_layouts(rotary_lm, device, kv_heads=1)
 check_chunks(causal_epoch, device)
+check_scoring(causal_epoch, device)
 check_replay(rotary_lm, device)
 check_tying(rotary_lm, device)
 check_transfer(rotary_lm, device)

@@ -8,12 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, evaluate held-out answers from a checkpoint. Per-answer scores
-will let a project compare candidate completions before it trains again.
+Next, reduce the memory cost of native calls to Python. Then use
+a code completion experiment to test the full training workflow.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Score held-out completions | Compare per-answer likelihood and exact matches with Python without updating weights |
+| 1 | Reduce temporary tensor overlap in native loops | Count live projections and compare peak memory and CPU overhead with bytecode |
+| 2 | Measure code completion on a file split | Compare trained and untrained scores, exact answers, time and memory on held-out Goo source files |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -706,6 +707,15 @@ keeps all prompt context and computes the vocabulary scores for
 each supervised prediction. In the [short-answer profile](../workloads/loss_profile/README.md#measure-short-answers)
 the projection handled 32 of 2,048 positions. The two hosts used
 about 88 and 92 MiB of peak CUDA memory with selection enabled.
+
+### 77. Compare held-out candidate answers
+
+The [scoring command](../workloads/rotary_train/README.md#score-held-out-completions)
+writes per-row log probabilities and exact answers without training.
+An existing Python loader can use
+[the same loop](../workloads/causal_epoch/README.md#score-held-out-completions).
+[Checks](../tests/rotary_scoring.py) compare unpadded Python scores,
+mixed precision, pending gradients, module modes and random states.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

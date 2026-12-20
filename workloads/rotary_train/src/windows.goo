@@ -25,14 +25,14 @@ struct Windows {
 }
 
 impl Windows {
+  fn ordered(layout: Layout, rows: int, context: int, batch: int, device: str) -> Self {
+    Self { layout, rows, context, batch, group: batch, shuffle: false, seed: 0n, device }
+  }
+
   fn new(layout: Layout, rows: int, options: Options, training: bool) -> Self {
-    let shuffle = training && options.sampler == "shuffle";
-    let batch = options.batch_size;
-    let group = if shuffle { batch * options.shuffle_batches } else { batch };
-    Self {
-      layout, rows, batch, group, shuffle, device: options.device,
-      context: options.context, seed: options.seed,
-    }
+    let plain = Self::ordered(layout, rows, options.context, options.batch_size, options.device);
+    if !training || options.sampler != "shuffle" { return plain; }
+    Self { group: plain.batch * options.shuffle_batches, shuffle: true, seed: options.seed, ..plain }
   }
 
   // Each shard starts a new sequence. Adjacent windows in that shard

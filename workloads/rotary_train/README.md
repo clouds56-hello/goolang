@@ -403,6 +403,56 @@ current input and batch buffers. The files close on exit. Each
 the original bytes, encoded IDs and prompt boundaries. Keep both
 inputs, the field names and the tokenizer unchanged.
 
+## Score held-out completions
+
+Use `score_pairs MODEL INPUT OUTPUT` to compare answers without an
+optimizer or another training step. Try the
+[small training example](../../rfcs/0251-rotary-completion-training.md#guide)
+first. Then supply two candidate completions for the same prompt.
+
+```sh
+printf '%s\n' '{"prompt":[5,2],"completion":[6,4]}' \
+  '{"prompt":[5,2],"completion":[3,4]}' > target/pairs/choices.jsonl
+GOO_LOSS_CHUNK_SIZE=3 goo run workloads/rotary_train -t python -- \
+  score_pairs target/pairs/run.pt target/pairs/choices.jsonl target/pairs/scores.jsonl
+cat target/pairs/scores.jsonl
+```
+
+For the example checkpoint the answers had log probabilities
+of about −3.454 and −3.050 on CPU. The second answer was more
+probable. Each had one correct token out of two. To rank complete
+candidates by probability, take the highest `log_probability`.
+Use the lowest `loss` to compare averages per token. Length can
+change the ranking.
+
+The output has one [score object](../causal_epoch/README.md#score-held-out-completions)
+per input line in the same order. The command prints a JSON
+summary with total rows, batches, scored tokens, correct tokens,
+exact rows and mean token loss. Each token is predicted from the
+supplied prefix. For free-running answers use
+[generation](#generate-from-saved-weights). Include an explicit
+end marker to score it.
+
+- Use a complete or partial checkpoint trained with packed IDs or
+  [pairs](#train-on-prompt-and-completion-pairs). Provide the matching
+  `GOO_INIT_LLAMA` for compact adapters. The decoder's configuration
+  determines the maximum input length.
+- To compare with a base model, pass its [local Llama directory](#start-from-a-local-directory)
+  as `MODEL`. `GOO_CONTEXT` and `GOO_COMPACT_ATTENTION` apply to
+  that directory just as they do when starting a new run.
+- Set `GOO_TOKENIZER` for strings or any checkpoint that records
+  a tokenizer. The summary's `tokenizer_verified` is true when
+  the supplied tokenizer matched a saved digest. Otherwise the
+  command checks vocabulary bounds and any supplied assignments.
+- `GOO_PROMPT_FIELD` and `GOO_COMPLETION_FIELD` select the input
+  fields. Scoring runs in FP32 with `GOO_BATCH_SIZE` rows at a
+  time (default eight). `GOO_LOSS_CHUNK_SIZE` limits each projection
+  to a positive number of scored positions (default 128).
+  Use `GOO_DEVICE` and `GOO_DETERMINISTIC` as for training.
+- Choose a separate output file in an existing directory. The
+  command checks all records, writes scores to a temporary file
+  and replaces the destination only after successful scoring.
+
 ## Fine-tune local Llama weights
 
 Start with the [supported Llama configuration](../rotary_lm/README.md#transfer-a-local-llama-model)

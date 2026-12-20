@@ -1,0 +1,103 @@
+// Compare candidates with a fixed base, adapter or trained decoder.
+// Open just one checkpoint. Release its optimizer state before scoring.
+use python::{PyObject, torch, json};
+use python::builtins as py;
+use python::contextlib::ExitStack;
+use python::pathlib::Path;
+use causal_epoch::scoring::score_completions;
+use rotary_lm::decoder::move_decoder;
+use tensors::algorithms::Deterministic;
+use options::{aliases, check_output, selected_device, integer, flag};
+use base::Base;
+use checkpoint::{load_state, replace_checked};
+use completion::restore;
+use pairs::{Fields, PairReader};
+use tokenizer::{Tokenizer, configured_path};
+use vocabulary::{Vocabulary, check_digest};
+use windows::{Layout, Windows};
+
+fn decoder(
+  path: str, input: str, output: str, device: str, tokenizer: Option<Tokenizer>,
+) -> Result<(PyObject, bool), str> {
+  let files = [input, output, configured_path()];
+  if bool(Path(path).is_dir()) {
+    let base = Base::open(path, files)?;
+    let model = base.load(flag("GOO_COMPACT_ATTENTION", false)?, false)?;
+    return Result::Ok((move_decoder(model.float(), device), false));
+  }
+  let base = Base::current(files + [path])?;
+  let saved = load_state(path)?;
+  let settings = saved.get("settings");
+  if py::type(settings) is not py::dict || str(settings.get("token_format")) != "packed" {
+    return Result::Err("score_pairs requires a packed checkpoint");
+  }
+  let verified = "tokenizer_sha256" in settings;
+  if verified { check_digest(settings, tokenizer.map(t => t.digest).unwrap_or(""), false)?; }
+  let model = restore(saved, device, 0, false, base)?;
+  Result::Ok((model, verified))
+}
+
+fn write_rows(file: PyObject, records: PyObject) -> Result<(), str> {
+  for record in records {
+    let line = (json::dumps(record, allow_nan: false) + "\n").encode("utf-8");
+    if int(file.write(line)) != int(py::len(line)) {
+      return Result::Err("short write in completion scores");
+    }
+  }
+  Result::Ok(())
+}
+
+fn score(
+  path: str, input: str, output: str, pending: PyObject, device: str,
+) -> Result<str, str> {
+  let fields = Fields::read()?;
+  let batch = integer("GOO_BATCH_SIZE", 8n, 1n, 4096n)?;
+  let chunk = integer("GOO_LOSS_CHUNK_SIZE", 128n, 1n, 2147483647n)?;
+  let vocabulary = Vocabulary::read([path, input, output], true)?;
+  let tokenizer = vocabulary.and_then(v => v.codec);
+  let (model, verified) = decoder(path, input, output, device, tokenizer)?;
+  let vocab = int(model.config["vocab_size"]);
+  if let Option::Some(codec) = tokenizer {
+    if codec.size > vocab { return Result::Err("GOO_TOKENIZER exceeds the model vocabulary"); }
+  }
+  let limit = int(model.config["max_length"]);
+  let reader = PairReader { fields, tokenizer, vocab, limit };
+  with ExitStack() as stack, py::open(pending, "wb") as file {
+    let pairs = reader.read(input, stack)?;
+    let windows = Windows::ordered(Layout::Pairs(pairs), pairs.rows, limit - 1, batch, device);
+    let send = PyObject::callback((records: PyObject) => write_rows(file, records));
+    let report = score_completions(model, windows.loader(1n, 0n), send, chunk)?;
+    report["tokenizer_verified"] = verified;
+    return Result::Ok(str(json::dumps(report, allow_nan: false)));
+  }
+  Result::Err("completion scoring did not finish")
+}
+
+fn run(paths: [str]) -> Result<str, str> {
+  let [_, path, input, output] = paths else {
+    return Result::Err("expected score_pairs MODEL INPUT OUTPUT");
+  };
+  if path == "" || (!bool(Path(path).is_file()) && !bool(Path(path).is_dir())) ||
+    !bool(Path(input).is_file()) {
+    return Result::Err("expected a checkpoint or model directory and an input file");
+  }
+  check_output(output, "OUTPUT")?;
+  if aliases(path, input) || aliases(output, input) || aliases(output, path) {
+    return Result::Err("keep model, input and output separate");
+  }
+  let device = selected_device()?;
+  let strict = flag("GOO_DETERMINISTIC", false)?;
+  let devices: [i32] = if device == "cuda" { [0] } else { [] };
+  with Deterministic::new(strict), torch::random.fork_rng(devices: devices),
+    torch::autocast(device, enabled: false) {
+    return replace_checked(output, (file: PyObject) => score(path, input, output, file, device));
+  }
+  Result::Err("completion scoring did not finish")
+}
+
+fn score_pairs(paths: [str]) -> Result<(), str> {
+  let result = PyObject::attempt(() => run(paths))
+    .map_err(err => f"could not score completions ({str(err)})")?;
+  println(result?);
+  Result::Ok(())
+}

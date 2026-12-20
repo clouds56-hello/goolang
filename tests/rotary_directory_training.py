@@ -8,6 +8,8 @@ import torch
 from rotary_initial import data, load, settings
 from rotary_streaming import read_ids, write_manifest
 from rotary_tokens import write
+from rotary_pairs import examples, write_pairs
+from rotary_scoring import check_scores
 from transformer_reference import exact
 
 
@@ -68,6 +70,14 @@ def check_directory_exports(command, api, folder, env, device, native, paths, tr
 def check_run(folder, command, api, device, native, adapted):
   folder.mkdir()
   net, single, sharded, bundle = prepare(folder, adapted)
+  items = examples(7)
+  dataset = write_pairs(folder / "candidates.jsonl", items)
+  settings_for_scores = dict(GOO_PYTHON=sys.executable, GOO_CONTEXT="9")
+  check_scores(command, settings_for_scores, sharded if adapted else single, dataset, items,
+    net.float().to(device).eval(), device, native, batch=2, chunk=3)
+  net.cpu()
+  command(settings_for_scores, ["score_pairs", single, dataset, single / "model.safetensors"],
+    error="keep model files separate")
   paths = data(folder)
   shared = dict(settings(True), GOO_CONTEXT="7", GOO_PYTHON=sys.executable)
   if adapted:

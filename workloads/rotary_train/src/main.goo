@@ -2,6 +2,7 @@ use std::env::args;
 use python::{PyObject, torch};
 use python::contextlib::ExitStack;
 use completion::complete;
+use score::score_pairs;
 use tokenizer::prepare_ids;
 use tensors::algorithms::Deterministic;
 use experiment::Experiment;
@@ -37,6 +38,9 @@ fn run(job: Experiment, start: Cursor) -> Result<(), str> {
 }
 
 fn execute(paths: [str]) -> Result<(), str> {
+  if paths.len() > 2 && paths[0] == "score_pairs" {
+    return score_pairs(paths);
+  }
   torch::set_num_threads(1);
   if paths.len() > 2 && paths[0] in ["encode_text", "encode_lines"] {
     return prepare_ids(paths);

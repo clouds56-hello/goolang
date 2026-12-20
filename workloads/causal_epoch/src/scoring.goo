@@ -1,0 +1,118 @@
+// Keep per-token loss and correctness on the device. A batch moves
+// three scalars per answer to the host, even for large vocabularies.
+use python::{PyObject, torch, types};
+use python::builtins as py;
+use python::torch::cuda;
+use python::torch::nn::functional;
+use batch::Batch;
+use chunked::{Chunks, check_chunks};
+use tensors::modes::ModuleModes;
+
+struct Predictions {
+  losses: PyObject,
+  hits: PyObject,
+}
+
+impl Predictions {
+  fn part(self, chunks: Chunks, start: int, count: int, vocab: int) -> Result<int, str> {
+    let (_, scores, labels, width) = chunks.project(start, count, vocab)?;
+    let loss = functional::cross_entropy(scores, labels, reduction: "none");
+    self.losses.narrow(0, start, count).copy_(loss);
+    self.hits.narrow(0, start, count).copy_(scores.argmax(-1) == labels);
+    Result::Ok(width)
+  }
+
+  fn rows(batch: Batch, model: PyObject, size: int) -> Result<PyObject, str> {
+    let keep = batch.targets != -100;
+    let counts = keep.sum(1);
+    if int(counts.min().item()) == 0 {
+      return Result::Err("each row needs at least one scored target");
+    }
+    let chunks = Chunks::new(batch, model, false, true)?;
+    let values = Self {
+      losses: torch::empty_like(chunks.targets, dtype: torch::float64),
+      hits: torch::empty_like(chunks.targets),
+    };
+    let positions = int(chunks.targets.numel());
+    let mut start = 0n;
+    let mut vocab = 0n;
+    while start < positions {
+      let count = min(size, positions - start);
+      vocab = values.part(chunks, start, count, vocab)?;
+      start += count;
+    }
+    // Restore row boundaries after projection chunks have crossed them.
+    let loss = torch::zeros_like(keep, dtype: torch::float64).masked_scatter_(keep, values.losses);
+    let hits = torch::zeros_like(keep, dtype: torch::long).masked_scatter_(keep, values.hits);
+    Result::Ok(torch::stack([counts, hits.sum(1), loss.sum(1)], 1).tolist())
+  }
+}
+
+struct Summary {
+  batches: int,
+  rows: int,
+  tokens: int,
+  correct_tokens: int,
+  correct_rows: int,
+  total: float,
+}
+
+impl Summary {
+  fn add(self, results: PyObject, observer: PyObject) -> Result<Self, str> {
+    let mut next = Self { batches: self.batches + 1, ..self };
+    let records = py::list();
+    for (length, correct, value) in results {
+      let tokens = int(length);
+      let hits = int(correct);
+      let loss = float(value);
+      if !(loss >= 0.0 && loss < float("inf")) { return Result::Err("nonfinite completion loss"); }
+      let exact = tokens == hits;
+      next = Self {
+        rows: next.rows + 1, tokens: next.tokens + tokens, correct_tokens: next.correct_tokens + hits,
+        correct_rows: next.correct_rows + int(exact), total: next.total + loss, ..next
+      };
+      if observer is not None {
+        records.append(py::dict(
+          row: next.rows, tokens: tokens, correct_tokens: hits, exact: exact,
+          log_probability: -loss, loss: loss / tokens,
+        ));
+      }
+    }
+    if !(next.total < float("inf")) { return Result::Err("nonfinite completion loss"); }
+    if observer is not None { observer(records); }
+    Result::Ok(next)
+  }
+
+  fn report(self) -> Result<PyObject, str> {
+    if self.rows == 0 { return Result::Err("expected at least one completion"); }
+    Result::Ok(py::dict(
+      batches: self.batches, rows: self.rows, tokens: self.tokens, correct_tokens: self.correct_tokens,
+      correct_rows: self.correct_rows, loss: self.total / self.tokens,
+    ))
+  }
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn score_completions(
+  model: PyObject, batches: PyObject, on_batch: PyObject = types::NoneType(),
+  loss_chunk_size: int = 128n,
+) -> Result<PyObject, str> {
+  if on_batch is not None && !bool(py::callable(on_batch)) {
+    return Result::Err("on_batch must be callable");
+  }
+  if loss_chunk_size <= 0 { return Result::Err("loss_chunk_size must be positive"); }
+  check_chunks(model, loss_chunk_size, true)?;
+  let mut stats = Summary {
+    batches: 0n, rows: 0n, tokens: 0n, correct_tokens: 0n, correct_rows: 0n, total: 0.0,
+  };
+  let devices = if bool(cuda::is_initialized()) { py::range(cuda::device_count()) } else { py::range(0) };
+  with torch::random.fork_rng(devices: devices), torch::no_grad(), ModuleModes::capture(model) {
+    model.eval();
+    for row in batches {
+      let results = Predictions::rows(Batch::new(row)?, model, loss_chunk_size)?;
+      stats = stats.add(results, on_batch)?;
+    }
+  }
+  stats.report()
+}
