@@ -283,10 +283,16 @@ check aliases, setter exceptions, evaluation order and captures.
 
 ### 28. Iterate over Python data
 
-Read batches directly from a Python generator or data loader. Stop
-without consuming another batch and preserve any exception raised
-inside the producer. Check every optimizer update on a short final
-batch as well as the complete batches.
+[Python iteration](python.md#iterate-over-python-objects) consumes
+loaders and one-shot generators lazily. The [training example](../workloads/learn_records/src/main.goo)
+handles a short final batch. The [installed comparison](../tests/loader_iteration.py)
+checks every gradient, parameter and optimizer update against PyTorch.
+
+### 29. Select a fine-tuning epoch
+
+Allow a run with held-out records to publish the model with the
+lowest validation loss. Compare against separate runs ending at
+each epoch and keep an existing output intact on a later failure.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

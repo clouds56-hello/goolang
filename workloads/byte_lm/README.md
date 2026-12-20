@@ -464,9 +464,11 @@ metadata. Keep extra metadata outside the batch if it has other types.
   of the model. Both returned tensors start on the CPU.
 
 Run a [complete training example](../learn_records/src/main.goo)
-with Goo and PyTorch. It passes the four records through a data
-loader, makes 128 AdamW updates on that one batch, then checks each
-generated answer including its newline.
+with Goo and PyTorch. A [Goo loop](../../docs/python.md#iterate-over-python-objects)
+reads a batch of three records and a final batch of one directly
+from a Python data loader. Each of the 64 epochs gets a fresh
+iterator. After 128 AdamW updates the example checks every generated
+answer including its newline.
 
 ```sh
 goo run workloads/learn_records -t python
@@ -476,7 +478,7 @@ goo run workloads/learn_records -t native
 Both hosts gave this output with PyTorch 2.15.0 on one CPU thread.
 
 ```text
-completion loss 5.710779 -> 0.015113
+completion loss 5.710779 -> 0.027657
 sky: blue
 grass: green
 fire: red
@@ -487,6 +489,9 @@ This checks memorization of the training examples. Use a separate
 validation set to assess predictions on unseen records. The
 [tests](../../tests/collation.py) cover Unicode, masking, field
 errors and [RFC 0200](../../rfcs/0200-prompt-completion-records.md).
+The [loader comparison](../../tests/loader_iteration.py) checks
+gradients, weights and AdamW state against independent PyTorch updates
+after every full and partial batch, including with byte-pair tokens.
 
 ## Fine-tune on JSON Lines
 

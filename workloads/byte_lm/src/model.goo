@@ -106,9 +106,8 @@ fn hidden_states(model: PyObject, inputs: PyObject) -> PyObject {
   if bool(operator::contains(model, "layer")) {
     state = apply_layer(model["layer"], hidden, mask, recompute);
   } else {
-    let layers = model["layers"];
-    for i in range(i32(py::len(layers))) {
-      state = apply_layer(layers[i], state, mask, recompute);
+    for layer in model["layers"] {
+      state = apply_layer(layer, state, mask, recompute);
     }
   }
   state

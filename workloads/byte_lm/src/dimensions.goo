@@ -51,10 +51,8 @@ impl Dimensions {
 
   fn from_options(options: PyObject) -> Self {
     assert(bool(operator::is_(py::type(options), py::dict)));
-    let fields = py::list(options);
     let known = ["vocab_size", "context", "width", "heads", "layers", "ff_width", "tie_embeddings"];
-    for i in range(i32(py::len(fields))) {
-      let key = fields[i];
+    for key in options {
       assert(bool(operator::is_(py::type(key), py::str)) && known.contains(str(key)));
     }
     Self::from_settings(options)

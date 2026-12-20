@@ -1,6 +1,6 @@
 # RFC 0205 · Iterate over Python objects
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Loop sources](0131-loop-sources.md), [Python objects](0141-python-imports.md), [lazy iteration](0156-lazy-iteration.md), [typed Python bindings](0165-typed-python-bindings.md)
 
@@ -111,5 +111,16 @@ designs.
 
 ## Decision and evidence
 
-Proposed to let the same Goo loop consume Python loaders and generators
-without explicitly advancing them or materializing all their values.
+Implemented synchronous Python loop sources in the [checker](../src/check/calls/iteration.rs)
+using one iterator per loop. CPython bytecode compares the result of
+`next` against a fresh private marker by identity. Native code checks
+`PyIter_Next` for an error before treating a null result as exhaustion.
+
+[Host tests](../tests/fixtures/python_iteration.py) verified lazy requests,
+resource handling, exception identity, reentry, captures and recovery
+on both Python hosts with CPython 3.12, 3.13 and 3.14.
+The [sample](../workloads/learn_records/src/main.goo) learns all four
+training answers using batches of three and one. In fresh installations
+the [independent comparison](../tests/loader_iteration.py) matched all
+gradients, weights and optimizer state at each of twelve CPU updates
+including partial batches, raw records and byte-pair tokens.

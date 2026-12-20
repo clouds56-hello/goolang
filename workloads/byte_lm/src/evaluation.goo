@@ -15,22 +15,20 @@ use stream::{Reader, Stream, Series};
 // Calling train() on the root would overwrite intentionally mixed modes.
 // Save each module's flag and start cleanup before calling eval().
 struct Modes {
-  modules: PyObject,
-  training: [bool],
+  saved: [(PyObject, bool)],
 }
 
 impl Modes {
   fn capture(model: PyObject) -> Self {
-    let modules = py::list(model.modules());
-    let training = [bool(modules[i].training) for i in range(i32(py::len(modules)))];
-    Self { modules, training }
+    let saved = [(module, bool(module.training)) for module in model.modules()];
+    Self { saved }
   }
 
   fn enter(self) {}
 
   fn exit(self) {
-    for (i, flag) in self.training.enumerate() {
-      self.modules[i].training = flag;
+    for (module, flag) in self.saved {
+      module.training = flag;
     }
   }
 }

@@ -242,6 +242,24 @@ impl Builder {
         self.pair(*base, key.reg);
         self.asm.op(BinarySubscript, 0);
       }
+      PythonOp::Iter(source) => {
+        self.global("$python.builtins.iter", true);
+        self.load(*source);
+        self.asm.op(Call, 1);
+      }
+      PythonOp::IterEnd => {
+        self.global("$python.builtins.object", true);
+        self.asm.op(Call, 0);
+      }
+      PythonOp::Next(cursor, end) => {
+        self.global("$python.builtins.next", true);
+        self.pair(*cursor, *end);
+        self.asm.op(Call, 2);
+      }
+      PythonOp::IsEnd(item, end) => {
+        self.pair(*item, *end);
+        self.asm.op(IsOp, 0);
+      }
       PythonOp::Call {
         function,
         args,

@@ -4,8 +4,6 @@ import torch
 from torch import nn
 import torch.nn.functional as functional
 
-from sums import ordered
-
 
 def exact(a, b):
   assert type(a) is type(b)
@@ -52,6 +50,7 @@ def predict(model, x, ordered_rms):
     output = block(output, src_mask=mask)
   norm = model["norm"]
   if ordered_rms:
+    from sums import ordered
     # AdamW amplifies tiny differences near zero. Use the same fixed
     # reduction order as the kernel for this optimizer comparison.
     squares = ordered(output.square()).unsqueeze(-1)

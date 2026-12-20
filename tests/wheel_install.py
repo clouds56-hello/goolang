@@ -265,9 +265,11 @@ def check_training(folder):
   ops = build(folder / "ops", base / "train_ops", "extension", "--requires", "torch")
   for target in ["python", "extension"]:
     model = build(folder / target, base / "byte_lm", target)
+    example = build(folder / ("learn_" + target), base / "learn_records", target)
     python = environment(folder / (target + "_env"), system=True)
     bpe = build(folder / ("bpe_" + target), project / "packages/bpe", target)
-    install(python, ops, model)
+    install(python, ops, model, example)
+    print(command(python, "-I", project / "tests/loader_iteration.py", "--installed", cwd=folder).strip())
     check_saved_tokenizer(python, folder, target == "python")
     install(python, bpe)
     path = command(python, "-I", "-c", """

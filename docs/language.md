@@ -1011,6 +1011,11 @@ around the loop to close a reader even on early exit. See
 To turn each item into zero or more outputs on demand, use the
 [`flat_map` method](standard_library.md#expand-a-stream-of-groups) of `Iter`.
 
+On Python hosts, a [`PyObject` source](python.md#iterate-over-python-objects)
+or the result of a Goo `iter` adapter can supply a Python iterator.
+The loop binds each item as a `PyObject`. Iterating a generator again
+continues from its current position.
+
 ### Tuple rest patterns
 
 Use `..` to skip adjacent fields. Write `..name` to bind those fields as a tuple.
@@ -1548,7 +1553,7 @@ qualified call such as `Reading::label(adjusted)`.
 | --- | --- | --- |
 | `#[protocol(enter)]` | Enter a [`with` block](#context-managers) | The value bound by `as` |
 | `#[protocol(exit)]` | Leave the block | `()` |
-| `#[protocol(iter)]` | Supply a loop or comprehension | A built-in iterable or a cursor |
+| `#[protocol(iter)]` | Supply a loop or comprehension | A built-in iterable, a cursor or a Python object |
 | `#[protocol(len)]` | `len(x)` or `x.len()` | `i32` |
 | `#[protocol(str)]` | `str(x)` or `x.str()` | `str` |
 | `#[protocol(next)]` | Advance a [lazy cursor](#lazy-iteration) | `Option<(Item, Self)>` |

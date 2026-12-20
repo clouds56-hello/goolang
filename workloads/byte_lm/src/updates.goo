@@ -14,8 +14,7 @@ fn step(
   let loss = batch_loss(model, inputs, targets, bf16, true);
   let parameters = py::list(model.parameters());
   if limit > 0.0 { clip(model, parameters, limit); }
-  for i in range(i32(py::len(parameters))) {
-    let p = parameters[i];
+  for p in parameters {
     let grad = p.grad;
     if bool(operator::is_(grad, None)) { continue; }
     let weight = p.detach();

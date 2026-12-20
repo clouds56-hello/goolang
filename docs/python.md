@@ -68,6 +68,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `obj.field = value;`, `obj[key] = value;` | Write to a Python attribute or item |
 | `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
 | `optimizer.step(closure: callback)` | Pass a Python callable with a keyword label |
+| `for batch in loader { ... }` | [Read one Python item at a time](#iterate-over-python-objects) |
 | `PyObject::callback(score)` | Let Python call the typed Goo function `score` |
 
 - The usual file and block scope rules apply. A local module tree or direct
@@ -152,6 +153,47 @@ layers to a PyTorch `ModuleDict`.
 
 See [RFC 0204](../rfcs/0204-python-object-assignment.md) and the
 [shared Python client](../tests/fixtures/python_writes.py).
+
+## Iterate over Python objects
+
+Use `for` with a Python iterable, including generators, files and
+PyTorch data loaders. A loop asks Python for an iterator once and then
+requests one item for each pass through the body.
+
+```rust
+use python::{PyObject, builtins as py};
+
+fn visit(rows: PyObject) {
+  for row in rows {
+    if int(row) == 2 { break; }
+    println(row);
+  }
+}
+
+fn main() {
+  let rows = py::iter([1, 2, 3, 4]);
+  visit(rows);
+  println([int(row) for row in rows]);
+}
+```
+
+This prints `1` and `[3, 4]`. A loop over a list starts again at
+the beginning. A loop over the same iterator picks up where the
+previous one stopped. A `break` or early return leaves the next
+item available. Use [`with`](#use-a-python-context-manager) to close
+a resource when leaving its scope.
+
+- Each item is a `PyObject`. Python `None` is an ordinary item.
+  Iteration keeps identity, including a tensor's gradient history.
+  Convert individual values explicitly. For a Python pair use
+  `batch[0]` and `batch[1]` as in the [training loop](../workloads/learn_records/src/main.goo).
+- A noniterable fails at runtime. Errors from the producer or the
+  body reach the caller. Only exhaustion during the request for the
+  next item ends the loop normally.
+- A comprehension collects its results. For an unbounded generator,
+  use a loop with an explicit stopping condition. Keep the ordinary
+  rules for [Goo iteration methods](language.md#lazy-iteration) when
+  returning a Python object from `iter(self)`. See [RFC 0205](../rfcs/0205-python-iteration.md).
 
 ## Declare a typed Python function
 

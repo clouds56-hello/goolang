@@ -1,5 +1,5 @@
-//! Evaluate a loop source once. Its iter adapter can supply a sequence or
-//! a cursor. Only an explicit next role allows a user-defined step.
+//! Evaluate a loop source once. Its iter adapter can supply a sequence,
+//! a cursor with an explicit next role or a Python iterable.
 
 use super::*;
 
@@ -24,8 +24,29 @@ impl Builder<'_, '_> {
       }
       other => other,
     };
+    if let Input::Value(source) = &input
+      && source.ty == Ty::PyObject
+    {
+      return self.for_python(source.reg, body);
+    }
     let rows = self.prepare_rows(input, expr.span)?;
     self.for_rows(rows, body)
+  }
+
+  fn for_python<T>(
+    &mut self,
+    source: Reg,
+    body: impl FnOnce(&mut Self, traversal::Row) -> Result<T>,
+  ) -> Result<T> {
+    let cursor = self.python_value(PythonOp::Iter(source));
+    // Never compare a Python value for equality or use None as a marker.
+    let end = self.op(Op::Python(Box::new(PythonOp::IterEnd)));
+    self.loop_region(|b| {
+      let item = b.python_value(PythonOp::Next(cursor.reg, end));
+      let done = b.op(Op::Python(Box::new(PythonOp::IsEnd(item.reg, end))));
+      b.emit(Inst::If(done, vec![Inst::Break], vec![]));
+      body(b, traversal::Row::Item(item))
+    })
   }
 
   fn for_cursor<T>(
@@ -72,7 +93,9 @@ impl Builder<'_, '_> {
         .help("Define an `iter(self)` method or bring a function named `iter` into scope.")
     };
     self.suggest_protocol_import(error, name, source, |ty| {
-      self.env.is_cursor(ty) || ty.key_hint().or_else(|| ty.sequence_element()).is_some()
+      *ty == Ty::PyObject
+        || self.env.is_cursor(ty)
+        || ty.key_hint().or_else(|| ty.sequence_element()).is_some()
     })
   }
 
@@ -82,7 +105,8 @@ impl Builder<'_, '_> {
     let Some(source) = self.protocol_call(&iteration.iter, &value, &name, None)? else {
       return Err(self.missing_iter(&value.ty, &name));
     };
-    if !self.env.is_cursor(&source.ty)
+    if source.ty != Ty::PyObject
+      && !self.env.is_cursor(&source.ty)
       && source
         .ty
         .key_hint()

@@ -160,8 +160,14 @@ fn emit_module(
       flow.callback = Some(function.python_result());
     }
     f.block(&function.body, &mut flow);
-    // A public Goo declaration can shadow min or max in the module.
-    for path in ["builtins.min", "builtins.max"] {
+    // A public Goo declaration can shadow a builtin in the module.
+    for path in [
+      "builtins.min",
+      "builtins.max",
+      "builtins.iter",
+      "builtins.object",
+      "builtins.next",
+    ] {
       if f.names.contains_key(&format!("$python.{path}")) {
         module.require_import(path);
       }

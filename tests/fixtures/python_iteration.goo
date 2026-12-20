@@ -1,0 +1,122 @@
+use python::{PyObject, builtins as py};
+
+type Items = PyObject;
+
+pub fn take_first(rows: Items, fallback: PyObject) -> PyObject {
+  for item in rows { return item; }
+  fallback
+}
+
+pub fn collect(rows: Items) -> [PyObject] {
+  [item for item in rows]
+}
+
+pub fn run(make: Items, accept: Items, visit: Items, stop: Items) {
+  for value in make() {
+    if !bool(accept(value)) { continue; }
+    visit(value);
+    if bool(stop(value)) { break; }
+  }
+}
+
+pub fn context(manager: Items, rows: Items, visit: Items) -> i32 {
+  with manager {
+    for item in rows { visit(item); }
+    return 1;
+  }
+  2
+}
+
+#[python(raises)]
+pub fn checked(rows: Items) -> Result<int, str> {
+  let mut total = 0n;
+  for item in rows {
+    total += nonnegative(int(item))?;
+  }
+  Result::Ok(total)
+}
+
+fn nonnegative(n: int) -> Result<int, str> {
+  if n < 0 { Result::Err("negative input") } else { Result::Ok(n) }
+}
+
+pub fn rebind(rows: Items, other: Items) -> [int] {
+  let mut source = rows;
+  let mut values: [int] = [];
+  for item in source {
+    source = other;
+    values += [int(item)];
+  }
+  values + [int(item) for item in source]
+}
+
+pub fn nested(rows: Items) -> [(int, int)] {
+  [(int(row[0]), int(item)) for row in rows if bool(row[1]) for item in row[2] if int(item) > 0]
+}
+
+pub fn labels(rows: Items) -> [int] {
+  let mut values: [int] = [];
+  'outer: for row in rows {
+    for item in row {
+      let n = int(item);
+      if n == 0 { continue 'outer; }
+      if n < 0 { break 'outer; }
+      values += [n];
+    }
+  }
+  values
+}
+
+pub fn capture(rows: Items) -> [PyObject] {
+  [PyObject::callback(() => item) for item in rows]
+}
+
+pub fn callback() -> PyObject {
+  PyObject::callback((rows: Items) => [int(row) for row in rows])
+}
+
+pub fn count(rows: Items) -> int {
+  let mut n = 0n;
+  for _ in rows { n += 1; }
+  n
+}
+
+pub fn expand(rows: Items, item: i32) -> [int] {
+  @adjust(rows, item)
+}
+
+macro adjust($source, $amount) {
+  [int(item) + int($amount) for item in $source]
+}
+
+pub fn through_receiver(make: Items) -> [int] {
+  let iter = (source: Container) => py::list([0]);
+  [int(item) for item in Container { make }]
+}
+
+struct Container { make: PyObject }
+
+impl Container {
+  #[protocol(iter)]
+  fn load(self) -> PyObject { self.make() }
+}
+
+pub fn through_lexical(factory: Items) -> [int] {
+  let iter = (source: Data) => source.make();
+  [int(item) for item in Data { make: factory }]
+}
+
+struct Data { make: PyObject }
+
+pub fn through_generic(rows: Items) -> [int] {
+  gather(rows, (xs: Items) => xs)
+}
+
+fn gather<S>(rows: S, iter: (S) => PyObject) -> [int] {
+  [int(item) for item in rows]
+}
+
+// Goo exports may shadow builtins in the Python module.
+pub fn object() -> i32 { 1 }
+pub fn next() -> i32 { 2 }
+pub fn iter() -> i32 { 3 }

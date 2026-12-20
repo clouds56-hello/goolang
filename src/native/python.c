@@ -166,6 +166,14 @@ static W py_item(W ref, PyObject *key) {
   return py_hold(item);
 }
 
+static W py_next(W cursor) {
+  PyObject *item = PyIter_Next(py_get(cursor));
+  if (item) return py_hold(item);
+  if (PyErr_Occurred()) py_error();
+  // All live Python handles are nonzero, including a handle for Py_None.
+  return 0;
+}
+
 typedef PyObject *(*ToPython)(W);
 typedef struct {
   W value;

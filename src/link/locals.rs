@@ -11,12 +11,17 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
       visit(dest);
       match op {
         Op::Python(op) => match &mut **op {
-          PythonOp::Imported(_) => (),
+          PythonOp::Imported(_) | PythonOp::IterEnd => (),
           PythonOp::Attribute(r, _)
+          | PythonOp::Iter(r)
           | PythonOp::Callback { closure: r, .. }
           | PythonOp::Convert(_, r)
           | PythonOp::Checked { value: r, .. }
           | PythonOp::Repr(r) => visit(r),
+          PythonOp::Next(r, end) | PythonOp::IsEnd(r, end) => {
+            visit(r);
+            visit(end);
+          }
           PythonOp::Index(base, value) | PythonOp::SetAttribute(base, _, value) => {
             visit(base);
             visit(&mut value.reg);

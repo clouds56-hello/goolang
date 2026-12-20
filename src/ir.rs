@@ -87,6 +87,11 @@ pub enum PythonOp {
   Index(Reg, PythonArg),
   SetAttribute(Reg, String, PythonArg),
   SetItem(Reg, PythonArg, PythonArg),
+  Iter(Reg),
+  /// Private per-loop marker. Only Next and IsEnd can observe it.
+  IterEnd,
+  Next(Reg, Reg),
+  IsEnd(Reg, Reg),
   /// Keyword names correspond to the final arguments, in written order.
   Call {
     function: Reg,

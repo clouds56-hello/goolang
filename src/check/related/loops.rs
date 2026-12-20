@@ -318,15 +318,15 @@ impl Preview<'_, '_, '_> {
     if opaque(&source) {
       return None;
     }
-    if !source.can_supply_iteration() {
-      return Self::row_type(source);
-    }
     let span = iteration.protocol_span();
-    let rows = if self.builder.env.direct_cursor(&source) {
+    let rows = if !source.can_supply_iteration() || self.builder.env.direct_cursor(&source) {
       source
     } else {
       self.protocol_result(&iteration.iter, source, span, "iter", scope)?
     };
+    if rows == Ty::PyObject {
+      return Some(Ty::PyObject);
+    }
     if self.builder.env.is_cursor(&rows) {
       let step = self.protocol_result(&iteration.iter, rows.clone(), span, "next", scope)?;
       return step.step_item(&rows).cloned();
