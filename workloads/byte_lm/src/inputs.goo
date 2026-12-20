@@ -109,7 +109,7 @@ fn check_files(training: Dataset, validation: Option<Dataset>) {
     }
     files.update(held_out);
   }
-  for key in ["GOO_SAVE_STATE", "GOO_CHECKPOINT", "GOO_RESUME", "GOO_BPE_VOCAB"] {
+  for key in ["GOO_SAVE_STATE", "GOO_CHECKPOINT", "GOO_RESUME", "GOO_BPE_VOCAB", "GOO_BEST_STATE"] {
     let path = var(key).unwrap_or("");
     if path != "" && bool(Path(path).exists()) && bool(operator::contains(files, identity(path))) {
       println(f"{key} and corpus inputs need distinct files.");

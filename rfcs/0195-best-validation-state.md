@@ -1,6 +1,6 @@
 # RFC 0195 · Select a checkpoint by validation loss
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Training state](0171-training-state.md), [held-out evaluation](0172-held-out-evaluation.md), [generation](0186-token-generation.md)
 
@@ -110,5 +110,18 @@ publication are separate policies.
 
 ## Decision and evidence
 
-Proposed to preserve the model selected by validation while retaining
-the latest restart point.
+Implemented [score selection](../workloads/byte_lm/src/selection.goo)
+and [checkpoint publication](../workloads/byte_lm/src/checkpoint.goo).
+The [CPU tests](../tests/best_validation.py) independently ranked the
+eligible steps and checked both restarts, the matching optimizer,
+sampler and RNG state, partial intervals, coincident periodic writes,
+aliases, nonfinite scores, ties and failure recovery. The
+[installed trainer](../tests/wheel_install.py) generated from the
+selected file after the input files were removed.
+
+In a [three-seed comparison](../workloads/byte_lm/selection.md),
+validation selected steps 640, 576 and 576 out of 768. Each winner
+improved the validation score and two improved the independent test
+score. All six bytecode reloads reproduced the native validation
+losses. The setting remains opt-in because validation and checkpoint
+writes have a cost and the selected model can still overfit.

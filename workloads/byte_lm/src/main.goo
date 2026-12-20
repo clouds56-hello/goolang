@@ -23,7 +23,8 @@ use stream::{Reader, Stream, Series};
 use batches::{BATCH_SIZE, MAX_BATCH_SIZE, Batch, Batches, token_batch};
 use checkpoint::prepare;
 use cursor::{count, restore_cursor};
-use evaluation::{validation, validate};
+use evaluation::validation;
+use selection::selection;
 use std::random::Random;
 use steps::{run_steps, report};
 use updates::train_clipped_fused;
@@ -132,6 +133,7 @@ fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule, lim
   let vocab_size = dims.vocab_size;
   vocabulary.check(training, "GOO_CORPUS");
   let held_out = validation(training, rows);
+  let best = selection(held_out);
   if let Option::Some(check) = held_out { vocabulary.check(check.dataset, "GOO_EVAL_CORPUS"); }
   let model = if variant == "kernel" {
     build_kernel_model(device, importlib::import_module("train_ops"), dims)
@@ -149,7 +151,7 @@ fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule, lim
   let interval = setting("GOO_SAVE_EVERY", 0, 0, 2147483647);
   let (plan, resume) = prepare(
     model, optimizer, variant, method, bf16, replay, seed, sampler, group_size,
-    interval, training, dims, batch_size, rates, vocabulary.data,
+    interval, training, dims, batch_size, rates, vocabulary.data, held_out, best,
   );
   let last = plan.start + requested;
   let scheduled = rates.scheduled();
@@ -203,16 +205,14 @@ fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule, lim
           cursor = after;
           let step = plan.start + i + 1;
           progress(step, update(step, sample.inputs, sample.targets));
-          if interval > 0n {
-            plan.periodic(step, last, probe.inputs, probe.targets, Option::Some(cursor));
+          if step < last && (interval > 0n || held_out.is_some()) {
+            plan.publish(step, last, probe.inputs, probe.targets, Option::Some(cursor));
           }
-          validate(held_out, model, step, last, false);
           tokens += float(sample.size * context);
         }
         (tokens, Option::Some(cursor))
       });
-      plan.finish(last, probe.inputs, probe.targets, next);
-      validate(held_out, model, last, last, true);
+      plan.publish(last, last, probe.inputs, probe.targets, next);
     };
     if training.parts.len() > 0 {
       let part = match resume {
@@ -252,13 +252,13 @@ fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule, lim
       }, (i, loss) => {
         let step = plan.start + i;
         progress(step, loss);
-        if interval > 0n { plan.periodic(step, last, probe, labels, Option::None); }
-        validate(held_out, model, step, last, false);
+        if step < last && (interval > 0n || held_out.is_some()) {
+          plan.publish(step, last, probe, labels, Option::None);
+        }
       });
       (float(steps) * float(batch_size * context), Option::None)
     });
-    plan.finish(last, probe, labels, Option::None);
-    validate(held_out, model, last, last, true);
+    plan.publish(last, last, probe, labels, Option::None);
   }
 }
 

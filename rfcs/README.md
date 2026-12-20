@@ -213,6 +213,6 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0192](0192-checkpoint-vocabulary.md) | Checkpoint vocabulary for text generation | Implemented |
 | [0193](0193-gradient-norm-clipping.md) | Clip the global gradient norm | Implemented |
 | [0194](0194-python-sequence-results.md) | Checked Python list and tuple results | Implemented |
-| [0195](0195-best-validation-state.md) | Select a checkpoint by validation loss | Proposed |
+| [0195](0195-best-validation-state.md) | Select a checkpoint by validation loss | Implemented |
 | [0196](0196-python-batch-callbacks.md) | Typed batches and errors in Python callbacks | Proposed |
 | [0197](0197-causal-batches.md) | Variable-length batches for a causal language model | Proposed |

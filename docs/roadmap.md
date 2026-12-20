@@ -204,9 +204,17 @@ exercise type errors, numeric bounds, object identity and cleanup.
 
 ### 17. Select a checkpoint using validation loss
 
-Keep a model from the best validation step alongside the latest
-restart state. Verify the selected weights against a separate
-evaluation and preserve the best score when resuming.
+[Keep the best validation checkpoint](../workloads/byte_lm/README.md#save-the-best-validation-checkpoint)
+alongside the latest restart state. [Cross-host tests](../tests/best_validation.py)
+check the selected step against independent PyTorch losses and resume
+from each file. A [separate test split](../workloads/byte_lm/selection.md)
+improved for two of three seeds.
+
+### 18. Reduce tokenizer fitting time
+
+Measure how much time goes into ordering integer pairs. Speed up
+the expensive cases and check that the learned rules and token IDs
+stay identical across native, Wasm and Python hosts.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

@@ -148,21 +148,30 @@ def check_installed_entry(python, folder):
     env = {**base, "GOO_STEPS": str(steps), **settings}
     return command(python, "-I", "-m", "byte_lm", cwd=folder, env=env)
 
-  assert "saved training state at step 3" in train(3, GOO_SAVE_STATE="state.pt")
-  resumed = train(2, GOO_RESUME="state.pt", GOO_CHECKPOINT="resumed.pt")
+  first = train(3, GOO_SAVE_STATE="state.pt", GOO_BEST_STATE="selected.pt", GOO_EVAL_EVERY="2")
+  assert "saved training state at step 3" in first and "saved best validation state at step 2" in first
+  resumed = train(2, GOO_RESUME="state.pt", GOO_CHECKPOINT="resumed.pt", GOO_BEST_STATE="selected.pt")
+  assert "restored best validation loss" in resumed
   direct = train(5, GOO_CHECKPOINT="direct.pt")
   assert "resuming training from step 3" in resumed
   assert "step 5  learning rate 0.004" in resumed
   assert "step 5  validation loss" in resumed
-  assert resumed.splitlines()[-1] == direct.splitlines()[-1]
+
+  def validation_report(output):
+    return [line for line in output.splitlines() if line.startswith("step 5  validation loss ")]
+
+  assert validation_report(resumed) == validation_report(direct)
   (folder / "train.txt").unlink()
-  response = command(python, "-I", "-m", "byte_lm", "generate", "state.pt", "Goo",
+  (folder / "held_out.txt").unlink()
+  response = command(python, "-I", "-m", "byte_lm", "generate", "selected.pt", "Goo",
     cwd=folder, env={**base, "GOO_NEW_TOKENS": "3"})
   prediction = json.loads(response)
   assert prediction["ids"][:3] == list(b"Goo") and len(prediction["ids"]) == 6
   assert prediction["text"] == bytes(prediction["ids"]).decode("utf-8", "replace")
   print(command(python, "-I", "-c", """
 import torch
+selected = torch.load("selected.pt", weights_only=True)
+assert selected["step"] == selected["best_validation"]["step"] in (2, 3, 5)
 a, b = [torch.load(p, weights_only=True) for p in ("direct.pt", "resumed.pt")]
 assert a and a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a)
 print("installed trainer resumed with", len(a), "matching tensors")

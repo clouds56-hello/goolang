@@ -14,6 +14,8 @@ use clipping::max_grad_norm;
 use embedding::{tied, check_embedding};
 use vocabulary::saved_vocabulary;
 use rates::Schedule;
+use evaluation::{Validation, validate};
+use selection::Best;
 
 const VERSION: i32 = 1;
 
@@ -27,6 +29,8 @@ struct Checkpoint {
   interval: int,
   weights: str,
   output: str,
+  held_out: Option<Validation>,
+  best: Option<Best>,
 }
 
 struct Resume {
@@ -55,6 +59,7 @@ fn prepare(
   model: PyObject, optimizer: PyObject, variant: str, method: str, bf16: bool,
   replay: bool, seed: int, sampler: str, group_size: i32, interval: int, dataset: Dataset,
   dims: Dimensions, batch_size: i32, rates: Schedule, vocabulary: bytes,
+  held_out: Option<Validation>, best: Option<Best>,
 ) -> (Checkpoint, Option<Resume>) {
   let weights = var("GOO_CHECKPOINT").unwrap_or("");
   let output = var("GOO_SAVE_STATE").unwrap_or("");
@@ -66,7 +71,7 @@ fn prepare(
   check_paths(dataset.path, weights, output, source);
   let device = str(model["tokens"].weight.device);
   let vocab_size = dims.vocab_size;
-  let settings = if output == "" && source == "" {
+  let settings = if output == "" && source == "" && best.is_none() {
     py::dict()
   } else {
     py::dict(
@@ -87,7 +92,7 @@ fn prepare(
   if layout != "sequence" { operator::setitem(settings, "loss_layout", layout); }
   let plan = Checkpoint {
     model, optimizer, settings, device, adamw: method == "adamw", start: 0n,
-    interval, weights, output,
+    interval, weights, output, held_out, best,
   };
   if source == "" { return (plan, Option::None); }
 
@@ -104,6 +109,7 @@ fn prepare(
   }
   let start = number(saved, "step");
   require(start > 0n, "step");
+  if let Option::Some(tracker) = best { tracker.restore(saved, start); }
   let probe = saved["probe"];
   let labels = saved["labels"];
   require(token_batch(probe, labels, "cpu", dims.context).is_ok() &&
@@ -144,7 +150,7 @@ fn save_file(data: PyObject, name: str) {
 }
 
 impl Checkpoint {
-  fn save(self, step: int, probe: PyObject, labels: PyObject, next: Option<Batches>) {
+  fn snapshot(self, step: int, probe: PyObject, labels: PyObject, next: Option<Batches>) -> PyObject {
     let optimizer = if self.adamw { self.optimizer.state_dict() } else { py::dict() };
     let cursor = match next {
       Option::Some(batches) => save_cursor(batches),
@@ -158,18 +164,36 @@ impl Checkpoint {
     if self.device.startswith("cuda") {
       operator::setitem(state, "cuda_rng", cuda::get_rng_state(self.device));
     }
-    save_file(state, self.output);
-    println(f"saved training state at step {step}");
-  }
-
-  fn periodic(self, step: int, last: int, probe: PyObject, labels: PyObject, next: Option<Batches>) {
-    if self.interval > 0n && step < last && step % self.interval == 0n {
-      self.save(step, probe, labels, next);
+    if let Option::Some(best) = self.best {
+      if bool(best.record) { operator::setitem(state, "best_validation", best.record); }
     }
+    state
   }
 
-  fn finish(self, step: int, probe: PyObject, labels: PyObject, next: Option<Batches>) {
-    if self.output != "" { self.save(step, probe, labels, next); }
-    if self.weights != "" { save_file(self.model.state_dict(), self.weights); }
+  // An improving validation and the latest restart can be due on
+  // the same update. Snapshot the cursor and RNGs only once.
+  fn publish(self, step: int, last: int, probe: PyObject, labels: PyObject, next: Option<Batches>) {
+    let latest = self.output != "" &&
+      (step == last || (self.interval > 0n && step % self.interval == 0n));
+    let mut winner = "";
+    if let Option::Some(best) = self.best {
+      if let Option::Some(score) = validate(self.held_out, self.model, step, last) {
+        if best.improved(score, step) { winner = best.path; }
+      }
+    }
+    if winner != "" || latest {
+      let state = self.snapshot(step, probe, labels, next);
+      if winner != "" {
+        save_file(state, winner);
+        println(f"saved best validation state at step {step}");
+      }
+      if latest {
+        save_file(state, self.output);
+        println(f"saved training state at step {step}");
+      }
+    }
+    if step == last && self.weights != "" { save_file(self.model.state_dict(), self.weights); }
+    // Keep the original save-before-evaluation order without selection.
+    if self.best.is_none() { validate(self.held_out, self.model, step, last); }
   }
 }

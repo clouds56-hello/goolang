@@ -1,0 +1,67 @@
+// Keep the comparison record in full checkpoints. An output path
+// never becomes an implicit checkpoint input on restart.
+use std::env::var;
+use python::{PyObject, operator};
+use python::builtins as py;
+use checkpoint::conflicts;
+use cursor::{number, require};
+use evaluation::{Score, Validation};
+
+struct Best {
+  path: str,
+  dataset: PyObject,
+  record: PyObject,
+}
+
+fn loss_of(record: PyObject, key: str) -> float = operator::getitem;
+
+fn selection(held_out: Option<Validation>) -> Option<Best> {
+  let path = var("GOO_BEST_STATE").unwrap_or("");
+  if path == "" { return Option::None; }
+  let Option::Some(check) = held_out else {
+    println("GOO_BEST_STATE requires GOO_EVAL_CORPUS.");
+    assert(false);
+    return Option::None;
+  };
+  for key in [
+    "GOO_SAVE_STATE", "GOO_CHECKPOINT", "GOO_RESUME", "GOO_BPE_VOCAB", "GOO_CORPUS", "GOO_EVAL_CORPUS",
+  ] {
+    if conflicts(path, var(key).unwrap_or("")) {
+      println(f"GOO_BEST_STATE and {key} need distinct files.");
+      assert(false);
+    }
+  }
+  let data = check.dataset;
+  let dataset = py::dict(corpus: data.metadata(), format: data.format, field: data.field);
+  Option::Some(Best { path, dataset, record: py::dict() })
+}
+
+impl Best {
+  fn restore(self, saved: PyObject, start: int) {
+    if !bool(operator::contains(saved, "best_validation")) { return; }
+    let record = saved["best_validation"];
+    require(bool(operator::is_(py::type(record), py::dict)) && int(py::len(record)) == 4,
+      "best validation record");
+    for key in ["dataset", "step", "loss", "tokens"] {
+      require(bool(operator::contains(record, key)), "best validation record");
+    }
+    require(bool(operator::eq(record["dataset"], self.dataset)), "validation dataset");
+    let step = number(record, "step");
+    let loss = loss_of(record, "loss");
+    require(step > 0n && step <= start && number(record, "tokens") > 0n &&
+      loss >= 0.0 && loss < float("inf"), "best validation score");
+    self.record.update(record);
+    println(f"restored best validation loss {loss:.6f} from step {step}");
+  }
+
+  fn improved(self, score: Score, step: int) -> bool {
+    let loss = score.loss;
+    if !(loss >= 0.0 && loss < float("inf")) {
+      println(f"step {step}  skipping invalid validation loss for GOO_BEST_STATE");
+      return false;
+    }
+    if bool(self.record) && loss >= loss_of(self.record, "loss") { return false; }
+    self.record.update(dataset: self.dataset, step: step, loss: loss, tokens: score.tokens);
+    true
+  }
+}

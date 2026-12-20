@@ -126,6 +126,7 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_SHUFFLE_BATCHES` | `16` | Batches per group for `shuffle` only, from 1 to 256 |
 | `GOO_CHUNK_CHARS` | `4096` | Stream 1 to 65,536 text characters, extracted JSON Lines bytes or packed IDs per read |
 | `GOO_CHECKPOINT` | Empty | When supplied, write the final model weights to this file, replacing existing contents |
+| `GOO_BEST_STATE` | Empty | [Save the state with lowest validation loss](#save-the-best-validation-checkpoint) when evaluation improves |
 | `GOO_SAVE_STATE` | Empty | Write restartable training state at the end |
 | `GOO_SAVE_EVERY` | `0` | Also save every N completed updates, up to 2,147,483,647. Zero disables periodic saves |
 | `GOO_RESUME` | Empty | Load trusted training state before the next update |
@@ -646,7 +647,7 @@ Goo requests `weights_only=True` for the full training dictionary.
 
 Keep the model variant, [dimensions](#choose-transformer-dimensions),
 context length, batch size, [microbatch size](#accumulate-gradients-in-smaller-passes),
-vocabulary, loss layout, optimizer, precision, device,
+vocabulary, loss layout, optimizer, gradient norm limit, precision, device,
 CUDA graph setting, seed, sampler, shuffle group size and data unchanged.
 Changing just the number of attention heads can change predictions
 even when all weight shapes still match. The restart check compares
@@ -676,6 +677,56 @@ See [RFC 0171](../../rfcs/0171-training-state.md) for the format and
 ```sh
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_resume -- --ignored --nocapture
 ```
+
+## Save the best validation checkpoint
+
+Use `GOO_BEST_STATE` with [validation data](#evaluate-held-out-text)
+to keep the full restart state from the lowest validation loss. Use
+`GOO_SAVE_STATE` for the latest update. Both files can resume training
+or [generate predictions](#generate-from-a-checkpoint). Try the
+following in a fresh shell on a CPU host with PyTorch.
+
+```sh
+mkdir -p target/selection
+printf 'the sun sets over a quiet sea.\n' > target/selection/held_out.txt
+export GOO_DEVICE=cpu GOO_EVAL_CORPUS=target/selection/held_out.txt
+export GOO_EVAL_EVERY=4 GOO_BEST_STATE=target/selection/best.pt
+export GOO_SAVE_STATE=target/selection/latest.pt
+GOO_STEPS=8 goo run workloads/byte_lm -t python
+GOO_STEPS=4 GOO_RESUME="$GOO_SAVE_STATE" goo run workloads/byte_lm -t native
+goo run workloads/byte_lm -t python -- generate "$GOO_BEST_STATE" "the sun"
+```
+
+The best state can come from step 4, 8 or 12. This example selected
+step 12 with loss 3.986397 on 30 held-out predictions. The generated
+text was still noisy at this point.
+
+- Every validation report is eligible, including the final one.
+  Ending between multiples of `GOO_EVAL_EVERY` adds one candidate.
+  At the default interval of zero, only final reports are compared.
+  Compare runs with the same evaluation steps for reproducibility.
+- Compare the unrounded mean loss. A tie keeps the earlier state.
+  A nonfinite score produces a diagnostic and skips the best save.
+  Until a candidate wins, the best file stays untouched.
+- A full state saved while tracking a winner includes
+  `best_validation` with `step`, `loss`, `tokens` and `dataset`.
+  A restart restores that threshold and checks the validation format,
+  field, path, size and modification time, including every shard.
+  Keep the input files unchanged. File metadata can miss edits.
+  Resuming an older state without a record starts a new comparison.
+- Give the best file its own path, separate from every input, the
+  latest state and weights. Each improvement replaces that file.
+  Keep one writer per destination. If you move a run, copy both
+  files. Goo reads the threshold from `GOO_RESUME` alone. A change
+  of destination creates a new file only on improvement. Disabling
+  selection omits the record from subsequent saves.
+- With selection enabled, evaluation precedes any save at that step.
+  The winning and latest states can each take a full checkpoint's
+  worth of disk space, plus a temporary file during replacement.
+  Files are replaced independently. Only use trusted checkpoints.
+
+See [the three-seed comparison](selection.md), the [restart checks](../../tests/best_validation.py)
+and [RFC 0195](../../rfcs/0195-best-validation-state.md).
 
 ## Generate from a checkpoint
 

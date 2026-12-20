@@ -182,14 +182,17 @@ fn validation(training: Dataset, batch_size: i32) -> Option<Validation> {
   Option::Some(Validation { dataset, chunk_size, batch_size, interval })
 }
 
-fn validate(config: Option<Validation>, model: PyObject, step: int, last: int, final: bool) {
-  let Option::Some(check) = config else { return; };
-  if !final && (step == last || check.interval == 0n || step % check.interval != 0n) {
-    return;
+struct Score { loss: float, tokens: int }
+
+fn validate(config: Option<Validation>, model: PyObject, step: int, last: int) -> Option<Score> {
+  let Option::Some(check) = config else { return Option::None; };
+  if step != last && (check.interval == 0n || step % check.interval != 0n) {
+    return Option::None;
   }
   let stats = evaluate_dataset(model, check.dataset, check.chunk_size, check.batch_size);
   let loss = float(stats["loss"]);
   let perplexity = float(stats["perplexity"]);
   let tokens = int(stats["tokens"]);
   println(f"step {step}  validation loss {loss:.6f}  perplexity {perplexity:.6f}  {tokens} tokens");
+  Option::Some(Score { loss, tokens })
 }
