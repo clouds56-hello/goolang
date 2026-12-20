@@ -1,6 +1,6 @@
 # RFC 0197 · Variable-length batches for a causal language model
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Accumulation](0182-gradient-accumulation.md), [typed callbacks](0196-python-batch-callbacks.md)
 
@@ -117,5 +117,17 @@ multiprocess loading can be explored separately.
 
 ## Decision and evidence
 
-Proposed to let an existing PyTorch training loop delegate variable-length
-batch preparation and prompt masking to Goo.
+Implemented the [portable row preparation](../packages/datasets/src/collation.goo)
+and [PyTorch collators](../workloads/byte_lm/src/loader.goo). Python
+pad IDs are validated as `int` before conversion so a large value
+cannot wrap to a valid ID. Prompt positions and right padding use
+`-100` independently of the actual token values.
+
+The [portable checks](../packages/datasets/src/checks.goo) passed on
+native Linux, CPython and Wasm with Bun and Node. The [training checks](../tests/collation.py)
+ran the guide, verified model collection, recovered after malformed
+rows, and compared loss, gradients, AdamW state and parameters against
+individual unpadded PyTorch passes. Both Python hosts covered both
+model variants, loss layouts, partial batches and unequal micro batches.
+[Installed clients](../tests/wheel_install.py) also trained from the
+loader. The caller still owns the dataset and its restart position.

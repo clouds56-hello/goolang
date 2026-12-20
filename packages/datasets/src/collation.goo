@@ -1,0 +1,57 @@
+// Shift independent rows for causal prediction. An ordinary token
+// equal to pad_id still contributes whenever it is a real label.
+const IGNORE: i32 = -100;
+const MAX_POSITIONS: i32 = 4194304;
+
+pub fn causal_batch(
+  rows: [[i32]], vocab_size: i32, context: i32, pad_id: i32 = 0, prompt_lengths: [i32] = [],
+) -> Result<([[i32]], [[i32]]), str> {
+  if vocab_size < 2 || vocab_size > 262144 {
+    return Result::Err("vocab_size must be between 2 and 262144");
+  }
+  if pad_id < 0 || pad_id >= vocab_size {
+    return Result::Err("pad_id is outside the vocabulary");
+  }
+  if context < 1 || context > 8192 {
+    return Result::Err("context must be between 1 and 8192");
+  }
+  if rows.len() < 1 || rows.len() > 4096 {
+    return Result::Err("expected 1 to 4096 token rows");
+  }
+  if prompt_lengths.len() != 0 && prompt_lengths.len() != rows.len() {
+    return Result::Err("expected one prompt length per row");
+  }
+
+  let mut width = 0;
+  for (i, row) in rows.enumerate() {
+    if row.len() < 2 {
+      return Result::Err(f"row {i + 1} needs at least two tokens");
+    }
+    if row.len() > context + 1 {
+      return Result::Err(f"row {i + 1} exceeds {context + 1} tokens");
+    }
+    if prompt_lengths.len() != 0 && (prompt_lengths[i] < 1 || prompt_lengths[i] >= row.len()) {
+      return Result::Err(f"row {i + 1} needs a nonempty prompt and completion");
+    }
+    for (j, id) in row.enumerate() {
+      if id < 0 || id >= vocab_size {
+        return Result::Err(f"row {i + 1} token {j + 1} is outside the vocabulary");
+      }
+    }
+    width = max(width, row.len() - 1);
+  }
+  if width > MAX_POSITIONS / rows.len() {
+    return Result::Err("padded batch exceeds 4194304 positions");
+  }
+
+  let pairs = rows.enumerate().map(((i, row)) => {
+    let prompt = if prompt_lengths.len() == 0 { 1 } else { prompt_lengths[i] };
+    let length = row.len() - 1;
+    let extra = width - length;
+    let inputs = row[..length].extend([pad_id] * extra);
+    // The last prompt token already predicts the first completion.
+    let targets = ([IGNORE] * (prompt - 1)).extend(row[prompt..]).extend([IGNORE] * extra);
+    (inputs, targets)
+  });
+  Result::Ok(pairs.unzip())
+}

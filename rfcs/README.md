@@ -215,7 +215,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0194](0194-python-sequence-results.md) | Checked Python list and tuple results | Implemented |
 | [0195](0195-best-validation-state.md) | Select a checkpoint by validation loss | Implemented |
 | [0196](0196-python-batch-callbacks.md) | Typed batches and errors in Python callbacks | Implemented |
-| [0197](0197-causal-batches.md) | Variable-length batches for a causal language model | Proposed |
+| [0197](0197-causal-batches.md) | Variable-length batches for a causal language model | Implemented |
 | [0198](0198-activation-checkpointing.md) | Recompute transformer layers during backward | Proposed |
 | [0199](0199-python-dictionaries.md) | Typed string dictionaries at the Python boundary | Proposed |
 | [0200](0200-prompt-completion-records.md) | Tokenize prompt and completion records for training | Proposed |

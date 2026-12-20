@@ -343,6 +343,78 @@ See [RFC 0181](../../rfcs/0181-training-windows.md).
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_windows -- --ignored --nocapture
 ```
 
+## Train on independent examples
+
+Use a Goo [collator](src/loader.goo) to train a batch of independent
+token sequences with a PyTorch `DataLoader`. Right padding fills
+only the unused end of each row. Causal attention cannot read future
+positions. A short example cannot use a different example as context.
+
+With the [module installed](#run-from-a-python-environment), run
+this example in the same Python environment as PyTorch.
+
+```python
+from torch.utils.data import DataLoader
+import torch
+import byte_lm as lm
+
+torch.manual_seed(42)
+model = lm.create_model()
+collate = lm.make_collator(model, pad_id=7)
+rows = [[3, 4, 5, 6], [8, 7], [2, 1, 0]]
+loader = DataLoader(rows, batch_size=2, collate_fn=collate, num_workers=0)
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+for inputs, targets in loader:
+  print(inputs.tolist(), targets.tolist())
+  loss = lm.train_adamw(model, optimizer, inputs, targets)
+  assert torch.isfinite(loss)
+
+supervised = lm.make_supervised_collator(model)
+inputs, targets = supervised([([3, 4, 5, 6], 2)])
+print(inputs.tolist(), targets.tolist())
+```
+
+```text
+[[3, 4, 5], [8, 7, 7]] [[4, 5, 6], [7, -100, -100]]
+[[2, 1]] [[1, 0]]
+[[3, 4, 5]] [[-100, 5, 6]]
+```
+
+In the first batch a real token `7` is still a valid target. Only
+positions after the end of the row receive the ignored label `-100`.
+In the supervised batch the first two tokens form the prompt. Its
+last input predicts the first completion token, `5`. Use the number
+of tokens in the prompt, counting any start token you added. Leave
+at least one completion token in every example. If your tokenizer
+can merge across the boundary, encode the prompt and completion
+separately before combining their IDs.
+
+- `make_collator(model, pad_id=0)` takes a batch of lists of token
+  IDs. `make_supervised_collator(model, pad_id=0)` takes a list of
+  pairs of the combined token list and its prompt length.
+- Both factories capture only the model's vocabulary size and
+  context length plus the pad ID. Use [built-in Python lists,
+  tuples and integers](../../docs/python.md#receive-a-batch-and-report-a-bad-row).
+  Check the [batch limits](../../packages/datasets/README.md#prepare-independent-causal-examples)
+  and split long rows yourself. Invalid values raise `ValueError`.
+- Both return CPU `torch.int64` inputs and targets. Move both to
+  the training device together. Use `num_workers=0` because these
+  Goo callbacks have no serialization contract. Inputs are copied.
+  Pass existing tensors straight to the training API when possible.
+- For uneven rows [micro batches](#accumulate-gradients-in-smaller-passes)
+  use the number of scored tokens in the entire batch. Group rows
+  of similar length to reduce work on padded positions. The caller
+  owns the data loader and its progress. The CLI's saved stream
+  position covers only its built-in samplers.
+
+[Reference tests](../../tests/collation.py) run this example and
+compare with separate unpadded forward passes, including the last
+short batch. See [RFC 0197](../../rfcs/0197-causal-batches.md).
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_collation -- --ignored --nocapture
+```
+
 ## Accumulate gradients in smaller passes
 
 Keep the number of examples per optimizer update and set

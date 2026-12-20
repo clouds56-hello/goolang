@@ -1,0 +1,51 @@
+// PyTorch calls the collator with a complete batch of examples.
+use python::{PyObject, torch};
+use datasets::collation::causal_batch;
+use model::context_length;
+
+type Tensors = Result<(PyObject, PyObject), str>;
+
+struct Collator {
+  vocab_size: i32,
+  context: i32,
+  pad_id: i32,
+}
+
+impl Collator {
+  fn new(model: PyObject, pad_id: int) -> Result<Self, str> {
+    let vocab_size = i32(model["tokens"].num_embeddings);
+    if pad_id < 0 || pad_id >= vocab_size {
+      return Result::Err("pad_id is outside the vocabulary");
+    }
+    Result::Ok(Self { vocab_size, context: context_length(model), pad_id: i32(pad_id) })
+  }
+
+  fn prepare(self, rows: [[i32]], prompts: [i32]) -> Tensors {
+    let (x, y) = causal_batch(rows, self.vocab_size, self.context, self.pad_id, prompts)?;
+    Result::Ok((
+      torch::tensor(x, dtype: torch::long, device: "cpu"),
+      torch::tensor(y, dtype: torch::long, device: "cpu"),
+    ))
+  }
+
+  fn tokens(self, rows: [[i32]]) -> Tensors { self.prepare(rows, []) }
+
+  fn supervised(self, rows: [([i32], i32)]) -> Tensors {
+    let (tokens, prompts) = rows.unzip();
+    self.prepare(tokens, prompts)
+  }
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn make_collator(model: PyObject, pad_id: int = 0n) -> Result<PyObject, str> {
+  let collator = Collator::new(model, pad_id)?;
+  Result::Ok(PyObject::callback(collator.tokens))
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn make_supervised_collator(model: PyObject, pad_id: int = 0n) -> Result<PyObject, str> {
+  let collator = Collator::new(model, pad_id)?;
+  Result::Ok(PyObject::callback(collator.supervised))
+}

@@ -50,3 +50,40 @@ fn little_endian_tokens_are_portable() {
     else { assert(false); return; };
   assert([part.encoding.width() for part in parts] == [2, 4]);
 }
+
+#[test]
+fn shift_and_mask_each_example_independently() {
+  use collation::causal_batch;
+  let rows = [[3, 4, 5, 6], [8, 7], [2, 1, 0]];
+  let inputs = [[3, 4, 5], [8, 7, 7], [2, 1, 7]];
+  let targets = [[4, 5, 6], [7, -100, -100], [1, 0, -100]];
+  assert(causal_batch(rows, 9, 3, 7) == Result::Ok((inputs, targets)));
+  let labels = [[-100, -100, 6], [7, -100, -100], [-100, 0, -100]];
+  assert(causal_batch(rows, 9, 3, 7, [3, 1, 2]) == Result::Ok((inputs, labels)));
+  assert(causal_batch([[0, 1]], 2, 1) == Result::Ok(([[0]], [[1]])));
+  assert(causal_batch([[262143, 0]], 262144, 8192) == Result::Ok(([[262143]], [[0]])));
+  assert(rows == [[3, 4, 5, 6], [8, 7], [2, 1, 0]]);
+}
+
+#[test]
+fn reject_malformed_batches_before_padding() {
+  use collation::causal_batch;
+  let rows = [[0, 1], [1, 1, 0]];
+  for length in [0, 8193] { assert(causal_batch(rows, 2, length).is_err()); }
+  for size in [1, 262145] { assert(causal_batch(rows, size, 2).is_err()); }
+  for id in [-1, 2] {
+    assert(causal_batch(rows, 2, 2, id).is_err());
+    assert(causal_batch([[0, 1], [1, id]], 2, 2) ==
+      Result::Err("row 2 token 2 is outside the vocabulary"));
+  }
+  for prompts in [[1], [1, 1, 1], [0, 1], [2, 1], [1, -1], [1, 3]] {
+    assert(causal_batch(rows, 2, 2, 0, prompts).is_err());
+  }
+  assert(causal_batch([], 2, 2).is_err());
+  assert(causal_batch([[]], 2, 2).is_err());
+  assert(causal_batch([[0]], 2, 2) == Result::Err("row 1 needs at least two tokens"));
+  assert(causal_batch(rows, 2, 1) == Result::Err("row 2 exceeds 2 tokens"));
+  assert(causal_batch([[0, 1]] * 4097, 2, 2).is_err());
+  let sparse = [[0] * 8193].extend([[1, 0]] * 512);
+  assert(causal_batch(sparse, 2, 8192) == Result::Err("padded batch exceeds 4194304 positions"));
+}

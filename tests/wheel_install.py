@@ -250,6 +250,18 @@ assert norm.isfinite() and not norm.requires_grad and norm > 0.02
 assert torch.cat([p.grad.flatten() for p in model.parameters()]).norm() <= 0.020001
 byte_lm.set_max_grad_norm(model, 0.0)
 assert byte_lm.last_grad_norm(model) is None
+examples = [([7, 1, 0, 5], 2), ([1, 7], 1), ([3, 4, 2], 2)]
+loader = torch.utils.data.DataLoader(examples, batch_size=2, num_workers=0,
+  collate_fn=byte_lm.make_supervised_collator(model, pad_id=7))
+for i, (inputs, targets) in enumerate(loader):
+  if i == 0:
+    assert inputs.tolist() == [[7, 1, 0], [1, 7, 7]]
+    assert targets.tolist() == [[-100, 0, 5], [7, -100, -100]]
+  else:
+    assert targets.tolist() == [[-100, 2]]
+  assert byte_lm.train_adamw(model, optimizer, inputs, targets).isfinite()
+assert all(s["step"].item() == 3 for s in optimizer.state.values())
+assert byte_lm.make_collator(model)([[0, 1]])[1].item() == 1
 with open("valid.txt", "w", encoding="utf-8") as output:
   output.write("hello from Goo")
 report = byte_lm.evaluate(model, "valid.txt")

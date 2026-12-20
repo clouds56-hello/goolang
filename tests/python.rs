@@ -3887,6 +3887,12 @@ fn byte_lm_best_validation() {
   run_data_pipeline("best_validation");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_collation() {
+  run_data_pipeline("collation");
+}
+
 fn default_dimensions(cmd: &mut Command) -> &mut Command {
   cmd
     .env_remove("GOO_LEARNING_RATE")
@@ -3938,6 +3944,7 @@ fn run_data_pipeline(suite: &str) {
         | "saved_vocabulary"
         | "gradient_norm"
         | "best_validation"
+        | "collation"
     );
     if suite == "resume" || extension_client {
       let ops = Package::load("workloads/train_ops")

@@ -94,3 +94,41 @@ goo run workloads/token_ids -t wasm -- tokens.bin
 See [the training guide](../../workloads/byte_lm/README.md#train-on-packed-token-ids)
 for a compatible Python example and [RFC 0174](../../rfcs/0174-packed-token-ids.md)
 for the interchange rules.
+
+## Prepare independent causal examples
+
+[`datasets::collation::causal_batch`](src/collation.goo) prepares
+one example per row for next-token prediction. It returns
+`Result<([[i32]], [[i32]]), str>`. For each input row, the last
+token appears only in the targets. The longest row sets the width.
+Short rows receive `pad_id` on the right in the inputs and `-100`
+at the corresponding target positions.
+
+```goo
+use datasets::collation::causal_batch;
+
+fn main() {
+  let rows = [[3, 4, 5, 6], [8, 7]];
+  let pair = causal_batch(rows, 9, 3, pad_id: 7, prompt_lengths: [2, 1]);
+  let inputs = [[3, 4, 5], [8, 7, 7]];
+  let targets = [[-100, 5, 6], [7, -100, -100]];
+  assert(pair == Result::Ok((inputs, targets)));
+  assert(causal_batch([[3]], 9, 3).is_err());
+}
+```
+
+`pad_id` defaults to zero. An omitted or empty `prompt_lengths`
+scores every prediction. Otherwise supply a positive prompt length
+for each row and leave at least one completion token per row.
+The first completion token counts. In the example, predicting `4`
+from `3` is excluded because both belong to the prompt.
+
+Use vocabulary size 2 through 262,144 and context 1 through 8,192.
+All IDs including the pad ID must be nonnegative and less than the
+vocabulary size. A batch has 1 through 4,096 rows, each containing
+2 through `context + 1` IDs. Either padded matrix can contain at
+most 4,194,304 positions. These checks precede padding. Bound
+incoming data separately to fit the available memory.
+
+The [PyTorch collators](../../workloads/byte_lm/README.md#train-on-independent-examples)
+use this same portable function. See [RFC 0197](../../rfcs/0197-causal-batches.md).

@@ -227,9 +227,16 @@ check error recovery, threads and both garbage collectors.
 
 ### 20. Train on independent examples
 
-Use the callback with a PyTorch data loader. Pad to the longest row
-of each batch, preserve example boundaries and train on just the
-completion when a prompt length is supplied.
+[Variable-length batches](../workloads/byte_lm/README.md#train-on-independent-examples)
+preserve example boundaries, mask padding by position and optionally
+score only completions. [Independent PyTorch checks](../tests/collation.py)
+compare against single-row forward passes without padding.
+
+### 21. Trade training time for activation memory
+
+Recompute intermediate values during backward and verify the effect
+on saved tensors, process memory and update speed. Check both model
+variants and the training state across a restart.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented
