@@ -25,6 +25,10 @@ if args.root != "installed":
   sys.path.insert(0, str(Path(args.root).resolve()))
 import rotary_lm as api
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from llama_directory_export import check_export
+sys.path.pop(0)
+
 if args.root == "installed":
   assert Path(api.__file__).is_relative_to(sys.prefix)
   assert requires("rotary_lm") == ["torch"]
@@ -234,4 +238,5 @@ with TemporaryDirectory() as tmp:
       continue
     compare(root / f"model-{dtype}", False, dtype, True)
   failures(root)
+  check_export(api, device, root)
 print("local Llama directories passed", device, api.__file__)

@@ -29,6 +29,42 @@ def prepare(folder, tied):
   return net, single, sharded, bundle
 
 
+def check_directory_exports(command, api, folder, env, device, native, paths, trained_weights):
+  from transformers import LlamaForCausalLM
+
+  for name, checkpoint in zip(["partial", "trained"], paths, strict=True):
+    out = folder / f"published-{name}"
+    settings = dict(env, GOO_EXPORT_SHARD_BYTES="3000") if name == "partial" else env
+    command(settings, ["export_llama_dir", checkpoint, out], native=native and name == "trained")
+    assert (out / "model.safetensors.index.json").is_file() == (name == "partial")
+    original = trained_weights
+    if name == "partial":
+      destination = folder / "partial.pt"
+      command(env, ["export_llama", checkpoint, destination])
+      original = load(destination)
+    remote = LlamaForCausalLM.from_pretrained(out, local_files_only=True, attn_implementation="eager")
+    assert remote.config.max_position_embeddings == 8
+    exact(dict(remote.state_dict()), original)
+    local = api.move_decoder(api.from_llama_dir(out), device)
+    remote.to(device)
+    ids = torch.tensor([[1, 2, 4, 7]], device=device)
+    with torch.no_grad():
+      scores = remote(input_ids=ids, use_cache=False).logits
+      torch.testing.assert_close(local(ids), scores, atol=1e-5, rtol=1e-4)
+      for _ in range(4):
+        last = remote(input_ids=ids, use_cache=False).logits[:, -1].argmax(-1, keepdim=True)
+        ids = torch.cat((ids, last), dim=1)
+    assert torch.equal(api.generate(local, ids[:, :4], max_new_tokens=4), ids)
+    contents = {p: p.read_bytes() for p in out.iterdir()}
+    command(settings, ["export_llama_dir", checkpoint, out], error="new model directory")
+    assert contents == {p: p.read_bytes() for p in out.iterdir()}
+  absent = folder / "absent"
+  command(dict(env, GOO_EXPORT_SHARD_BYTES="0"), ["export_llama_dir", paths[1], absent],
+    error="GOO_EXPORT_SHARD_BYTES")
+  assert not absent.exists()
+  print(device, folder.name, "partial and complete directory exports matched both readers")
+
+
 def check_run(folder, command, api, device, native, adapted):
   folder.mkdir()
   net, single, sharded, bundle = prepare(folder, adapted)
@@ -64,6 +100,7 @@ def check_run(folder, command, api, device, native, adapted):
   command(env, ["export_llama", result, export], native=native and adapted)
   weights = load(export)
   exact(weights, expected)
+  check_directory_exports(command, api, folder, env, device, native, (part, result), weights)
   net.float().load_state_dict(weights, strict=True)
   config = net.config.to_dict() | dict(max_position_embeddings=8)
   model = api.move_decoder(api.from_llama(config, weights), device)

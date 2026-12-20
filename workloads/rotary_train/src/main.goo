@@ -39,7 +39,7 @@ fn execute(paths: [str]) -> Result<(), str> {
   if paths.len() > 2 && (paths[0] == "generate" || paths[0] == "generate_ids") {
     return complete(paths);
   }
-  if paths.len() > 2 && (paths[0] == "export_llama" || paths[0] == "export_lora") {
+  if paths.len() > 2 && paths[0] in ["export_llama", "export_lora", "export_llama_dir"] {
     return export_weights(paths);
   }
   let strict = flag("GOO_DETERMINISTIC", false)?;

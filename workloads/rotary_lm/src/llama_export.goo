@@ -1,0 +1,141 @@
+// Save only the architecture and decoder tensors. A tokenizer or
+// generation policy belongs to the project which supplied the IDs.
+use python::{PyObject, torch, types, json};
+use python::builtins as py;
+use python::pathlib::Path;
+use python::tempfile::TemporaryDirectory;
+use llama::Llama;
+use llama_directory::{path_text, invoke, CONFIG, SINGLE, INDEX};
+use llama_weights::{Dimensions, Weight};
+use safetensors::optional;
+
+const LIMIT: int = 5000000000n;
+
+fn configuration(dims: Dimensions, c: PyObject, dtype: PyObject) -> PyObject {
+  let theta = float(c.get("rope_theta", 10000.0));
+  let none = types::NoneType();
+  return py::dict(
+    architectures: ["LlamaForCausalLM"], model_type: "llama", vocab_size: dims.vocab,
+    hidden_size: dims.width, intermediate_size: dims.inner, num_hidden_layers: dims.layers,
+    num_attention_heads: dims.heads.queries, num_key_value_heads: dims.heads.kv,
+    max_position_embeddings: int(c["max_length"]), hidden_act: "silu",
+    rms_norm_eps: float(c.get("rms_norm_eps", 0.00001)), tie_word_embeddings: dims.tied,
+    attention_bias: false, attention_dropout: 0.0, mlp_bias: false,
+    rope_parameters: py::dict(rope_type: "default", rope_theta: theta), rope_theta: theta,
+    dtype: str(dtype).removeprefix("torch."), pad_token_id: c.get("padding_idx"),
+    bos_token_id: none, eos_token_id: none,
+  );
+}
+
+struct Plan {
+  groups: [[Weight]],
+  bytes: int,
+  parameters: int,
+}
+
+impl Plan {
+  fn new(entries: [Weight], state: PyObject, tied: bool, limit: int) -> Self {
+    let mut groups: [[Weight]] = [];
+    let mut current: [Weight] = [];
+    let mut used = 0n;
+    let mut size = 0n;
+    let mut parameters = 0n;
+    for item in entries {
+      if tied && item.local == "head.weight" { continue; }
+      let weight = state[item.local];
+      let count = int(weight.nbytes);
+      if used > 0 && used + count > limit {
+        groups = groups + [current];
+        current = [];
+        used = 0n;
+      }
+      current = current + [item];
+      used += count;
+      size += count;
+      parameters += int(weight.numel());
+    }
+    Self { groups: groups + [current], bytes: size, parameters }
+  }
+}
+
+fn write_json(file: PyObject, data: PyObject) {
+  let text = str(json::dumps(data, sort_keys: true, indent: 2, allow_nan: false)) + "\n";
+  file.write_text(text, encoding: "utf-8");
+  file.chmod(0o600);
+}
+
+// Drop all copies for this group when the writer returns, before
+// allocating storage for the next shard.
+fn write_group(
+  writer: PyObject, file: PyObject, group: [Weight], state: PyObject, owners: PyObject,
+) {
+  let tensors = py::dict();
+  for item in group {
+    let weight = state[item.local];
+    tensors[item.external] = if item.rotary_heads == 0 {
+      weight.to("cpu", copy: true, memory_format: torch::contiguous_format)
+    } else { item.copy(weight.cpu(), false) };
+    owners[item.external] = file.name;
+  }
+  writer.save_file(tensors, file, metadata: py::dict(format: "pt"));
+  file.chmod(0o600);
+}
+
+fn vacant(path: PyObject) -> bool {
+  !bool(path.exists()) && !bool(path.is_symlink())
+}
+
+fn publish(
+  writer: PyObject, path: PyObject, config: PyObject, state: PyObject, plan: Plan,
+) -> Result<PyObject, str> {
+  with TemporaryDirectory(dir: path.parent) as staging {
+    let folder = Path(staging).joinpath("decoder");
+    folder.mkdir(mode: 0o700);
+    write_json(folder.joinpath(CONFIG), config);
+    let owners = py::dict();
+    let count = plan.groups.len();
+    for (i, group) in plan.groups.enumerate() {
+      let name = if count == 1 { SINGLE } else { f"model-{i + 1:05d}-of-{count:05d}.safetensors" };
+      // A callback owns a separate native heap. Finish it for each
+      // group so even a single large Python tensor cannot stay live
+      // until the next collection in the publishing loop.
+      let save = PyObject::callback(() => write_group(writer, folder.joinpath(name), group, state, owners));
+      invoke(save).map_err(err => f"could not write {name} ({str(err)})")?;
+    }
+    if count > 1 {
+      let totals = py::dict(total_size: plan.bytes, total_parameters: plan.parameters);
+      write_json(folder.joinpath(INDEX), py::dict(metadata: totals, weight_map: owners));
+    }
+    if !vacant(path) { return Result::Err("expected a new model directory"); }
+    return Result::Ok(folder.rename(path));
+  }
+  Result::Err("could not publish model directory")
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn save_llama_dir(
+  model: PyObject, path: PyObject, max_shard_bytes: int = LIMIT,
+) -> Result<(), str> {
+  if max_shard_bytes < 1 { return Result::Err("expected a positive max_shard_bytes"); }
+  let text = path_text(path).map_err(_ => "expected a local directory path")?;
+  let dest = Path(text);
+  if text == "" || !bool(dest.parent.is_dir()) || !vacant(dest) {
+    return Result::Err("expected a new model directory with an existing parent");
+  }
+  if "lora_rank" in model.config { return Result::Err("use merge_lora before directory export"); }
+  let dims = Dimensions::local(model)?;
+  let config = configuration(dims, model.config, model.tokens.weight.dtype);
+  Llama::new(config)?;
+  let writer = optional("safetensors.torch")
+    .map_err(err => f"install safetensors to export a local Llama directory ({str(err)})")?;
+  with torch::inference_mode(false), torch::no_grad() {
+    let state = model.state_dict();
+    let entries = dims.checked(state, false)?;
+    let plan = Plan::new(entries, state, dims.tied, max_shard_bytes);
+    let write = PyObject::callback(() => publish(writer, dest, config, state, plan));
+    invoke(write).map_err(err => f"could not export model directory ({str(err)})")?;
+    return Result::Ok(());
+  }
+  Result::Err("directory export did not complete")
+}

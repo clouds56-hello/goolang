@@ -1,6 +1,6 @@
 # RFC 0247 · Export a local Llama decoder directory
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [directory import](0246-local-llama-directories.md), [adapter checkpoints](0245-rotary-adapter-training.md), [Transformers model files](https://huggingface.co/docs/transformers/v5.6.2/en/models), [safetensors writer](https://huggingface.co/docs/safetensors/api/torch)
 
@@ -100,5 +100,20 @@ Which tokenizer interface should a Goo client use for raw text?
 
 ## Decision and evidence
 
-Proposed to give both Python and Goo users the same local model
-artifact at the end of a run.
+Implemented in [the directory writer](../workloads/rotary_lm/src/llama_export.goo)
+and [the training command](../workloads/rotary_train/src/initial.goo).
+Publishing from a temporary directory keeps failed writes separate
+from the final path. A separate callback for each tensor group lets
+the native host release those temporary tensors before the next
+group. Clearing a dictionary alone left a tensor alive until GC.
+
+[Reader and writer checks](../tests/llama_directory_export.py) covered
+one and multiple files, oversized matrices, temporary tensor lifetimes,
+failures during writing and rename, and protection of existing paths.
+[Command checks](../tests/rotary_directory_training.py) used partial
+and complete dense and adapter runs. Offline Transformers 5.27.1 and
+Goo reloaded FP32, FP16 and BF16 tensors exactly on CPU and CUDA.
+Six greedy FP32 tokens agreed. The largest absolute FP32 logit
+differences in the fixtures were 6.26e-7 on CPU and 4.77e-7 on CUDA.
+Both Python hosts, installed wheels and all five rotary release
+suites passed. These are small local models without a tokenizer.

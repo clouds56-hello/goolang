@@ -238,6 +238,50 @@ HF_HUB_OFFLINE=1 python3 -I tests/llama_directory.py installed
 CUBLAS_WORKSPACE_CONFIG=:4096:8 HF_HUB_OFFLINE=1 python3 -I tests/llama_directory.py installed --cuda
 ```
 
+## Export a local Llama directory
+
+Save a dense decoder in a fresh directory. Install
+[safetensors](https://huggingface.co/docs/safetensors/api/torch)
+in the same Python environment. The
+[writer](src/llama_export.goo) produces the decoder configuration
+and weights. Keep using your project's own tokenizer, start and stop
+IDs, prompt template and generation settings.
+
+```python
+import rotary_lm
+from transformers import LlamaForCausalLM
+
+model = rotary_lm.make_decoder(83, width=32, heads=4, kv_heads=2, tie_embeddings=True)
+rotary_lm.save_llama_dir(model, "decoder", max_shard_bytes=16384)
+restored = rotary_lm.from_llama_dir("decoder")
+python_model = LlamaForCausalLM.from_pretrained("decoder", local_files_only=True, dtype="auto")
+```
+
+For an adapted model, pass `rotary_lm.merge_lora(model)` first.
+Use the [training command](../rotary_train/README.md#export-a-local-model)
+to merge and export a saved run. The context length in the
+directory is the decoder's current maximum. Start and stop IDs
+are null. The embedding padding index is preserved.
+
+- The parent directory must exist. The destination must be new.
+  The writer stages private files beside it and publishes the
+  whole directory after all writes succeed.
+- The default limit is 5,000,000,000 tensor bytes per file.
+  Adjust `max_shard_bytes` for different storage limits.
+  Headers and the index add overhead. A single oversized tensor
+  gets its own file. Shared embeddings are stored once.
+- Files keep the FP32, BF16 or FP16 dtype. The writer converts
+  one group to CPU storage at a time. Budget separately for
+  merging adapters and converting individual matrices.
+
+The [directory test](../../tests/llama_directory_export.py)
+reopened single-file and sharded outputs in Goo and Transformers.
+Every tensor matched exactly in the three dtypes. Six FP32 greedy
+tokens matched with the cache enabled and disabled. Maximum
+absolute FP32 logit error was 6.26 × 10⁻⁷ on CPU and 4.77 × 10⁻⁷
+on CUDA. These checks run with the optional
+[directory comparison](#load-a-local-llama-directory).
+
 ## Train low-rank adapters
 
 Start with `make_decoder` or [a local Llama model](#transfer-a-local-llama-model).

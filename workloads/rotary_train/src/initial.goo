@@ -10,7 +10,8 @@ use completion::restore;
 use adapters::adapted;
 use rotary_lm::merge::merge_lora;
 use validation::exact;
-use options::{aliases, check_output};
+use options::{aliases, check_output, integer};
+use rotary_lm::llama_export::save_llama_dir;
 
 struct Start {
   decoder: Option<PyObject>,
@@ -55,7 +56,13 @@ fn export_weights(paths: [str]) -> Result<(), str> {
     return Result::Err(f"expected {paths[0]} CHECKPOINT OUTPUT");
   };
   if !bool(Path(path).is_file()) { return Result::Err("expected a checkpoint file"); }
-  check_output(output, "OUTPUT")?;
+  let directory = action == "export_llama_dir";
+  let limit = if directory {
+    integer("GOO_EXPORT_SHARD_BYTES", 5000000000n, 1n, 9223372036854775807n)?
+  } else {
+    check_output(output, "OUTPUT")?;
+    0n
+  };
   if aliases(output, path) { return Result::Err("keep checkpoint and output separate"); }
   let base = Base::current([path, output])?;
   let saved = load_state(path)?;
@@ -65,9 +72,11 @@ fn export_weights(paths: [str]) -> Result<(), str> {
   let model = restore(saved, "cpu", 0, false, base)?;
   let result = if action == "export_lora" {
     saved["adapter"]
-  } else if adapted(saved) {
-    llama_state_dict(merge_lora(model)?)?
-  } else { llama_state_dict(model)? };
+  } else {
+    let dense = if adapted(saved) { merge_lora(model)? } else { model };
+    if directory { return save_llama_dir(dense, Path(output), limit); }
+    llama_state_dict(dense)?
+  };
   replace_file(output, (file: PyObject) => { torch::save(result, file); });
   Result::Ok(())
 }

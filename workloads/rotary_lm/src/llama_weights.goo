@@ -73,7 +73,7 @@ impl Dimensions {
     ] + [self.layer(i) for i in range(i32(self.layers))].flatten()
   }
 
-  fn translate(self, weights: PyObject, importing: bool) -> Result<PyObject, str> {
+  fn checked(self, weights: PyObject, importing: bool) -> Result<[Weight], str> {
     if !bool(py::isinstance(weights, py::dict)) {
       return Result::Err("expected a state dictionary");
     }
@@ -112,6 +112,11 @@ impl Dimensions {
         seen.add(address);
       }
     }
+    Result::Ok(entries)
+  }
+
+  fn translate(self, weights: PyObject, importing: bool) -> Result<PyObject, str> {
+    let entries = self.checked(weights, importing)?;
     let result = py::dict();
     for item in entries {
       let (source, target) = if importing {

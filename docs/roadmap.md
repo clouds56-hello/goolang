@@ -8,12 +8,11 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, publish a complete local decoder directory that can be reopened by both Goo and Python. Then simplify the handling of Python exceptions in loaders and training callbacks.
+Next, make Python exceptions easier to handle in Goo functions, starting with the file readers and training callbacks that need them.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Export a local model directory | Reopen a dense or merged model with Transformers and match its generated tokens |
-| 2 | Handle fallible Python operations inside Goo | Turn a Python exception into a checked result without wrapping the operation in a Python callback |
+| 1 | Handle fallible Python operations inside Goo | Turn a Python exception into a checked result without wrapping the operation in a Python callback |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -656,6 +655,14 @@ from Python or supply its path in `GOO_INIT_LLAMA`. The
 reproduced six updates, strict merged export and generated IDs
 across equivalent PyTorch bundles, single files and indexed shards
 on CPU and CUDA.
+
+### 71. Open a trained model directly in Python
+
+[Export a model directory](../workloads/rotary_train/README.md#export-a-local-model)
+from a dense or adapter checkpoint. The
+[reload test](../tests/llama_directory_export.py) matched every
+tensor in three dtypes. Goo and Transformers generated the same
+six tokens from FP32 weights on CPU and CUDA.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -282,7 +282,7 @@ updated = torch.load("target/tune/updated.pt", map_location="cpu", weights_only=
 source.load_state_dict(updated, strict=True)
 ```
 
-- For full fine-tuning, `GOO_INIT_LLAMA` starts fresh AdamW state. The [loader](src/initial.goo)
+- For full fine-tuning, `GOO_INIT_LLAMA` starts fresh AdamW state. The [loader](src/base.goo)
   reads a local bundle on CPU and copies the supported FP32, BF16
   or FP16 weights into FP32 training parameters. Allow memory for
   the source and destination during conversion. Use only trusted
@@ -415,6 +415,34 @@ a full CPU checkpoint after one update occupied 14,409,805 bytes.
 The corresponding rank-four query and value checkpoint used
 67,744 bytes. These are serialized file sizes on PyTorch 2.15.0.
 The base and input data still need separate storage.
+
+## Export a local model
+
+Use `export_llama_dir CHECKPOINT OUTPUT` with an existing parent
+and a fresh output name. Install `safetensors` for this command.
+For an adapter run, keep `GOO_INIT_LLAMA` set to its original
+base. The command merges the adapters before exporting. Partial
+and complete training checkpoints both work.
+
+```sh
+GOO_EXPORT_SHARD_BYTES=1000000000 target/tune/trainer export_llama_dir target/tune/run.pt target/tune/decoder
+```
+
+Load the [resulting directory](../rotary_lm/README.md#export-a-local-llama-directory)
+in the original Python project or as the start of another Goo
+training run. It holds the FP32 weights and supported decoder
+configuration, including the training window of `GOO_CONTEXT + 1`
+positions. Keep your tokenizer and generation settings separately.
+
+```python
+from transformers import LlamaForCausalLM
+
+model = LlamaForCausalLM.from_pretrained("target/tune/decoder", local_files_only=True)
+```
+
+Use `export_llama` when you already have a compatible Python
+model and only need its replacement state dictionary. Keep the
+training checkpoint for an exact restart.
 
 ## Share vocabulary weights
 
@@ -552,6 +580,7 @@ by the actual target count in that group, then clips the norm.
 | `GOO_SAVE_EVERY` | 0 | Also save after every N global updates with a streaming sampler |
 | `GOO_MAX_UPDATES` | 0 | Stop at this global update or the requested epoch, whichever comes first. Zero disables the cap |
 | `GOO_INIT_LLAMA` | empty | Start from a [bundle](#fine-tune-local-llama-weights) or [directory](#start-from-a-local-directory), or supply the base for an adapter checkpoint |
+| `GOO_EXPORT_SHARD_BYTES` | 5000000000 | Tensor payload limit per [export file](#export-a-local-model), with oversized tensors stored individually |
 | `GOO_LORA_RANK` | 0 | [Train low-rank factors](#resume-low-rank-adapter-training) on the imported base |
 | `GOO_LORA_ALPHA` | rank | Finite positive scale numerator |
 | `GOO_LORA_TARGETS` | `q_proj,v_proj` | Comma-separated projection names |

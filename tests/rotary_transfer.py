@@ -144,6 +144,10 @@ def check_transfer(api, device):
     (path / "config.json").write_text(json.dumps(config_for(False)))
     (path / "model.safetensors").touch()
     rejected(lambda: api.from_llama_dir(path), "install safetensors")
+    with patch.dict(sys.modules, {"safetensors.torch": None}):
+      net = model_for(api, device, False)
+      rejected(lambda: api.save_llama_dir(net, path / "out"), "install safetensors")
+      assert not (path / "out").exists()
   for tied in [False, True]:
     round_trip(api, device, tied)
   print(device, "Llama weights, options, isolated copies and invalid transfers passed")
