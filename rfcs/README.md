@@ -227,3 +227,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0206](0206-fine-tuning-epoch-selection.md) | Select a fine-tuning epoch by validation loss | Implemented |
 | [0207](0207-python-arithmetic.md) | Arithmetic with Python objects | Proposed |
 | [0208](0208-low-rank-fine-tuning.md) | Low-rank fine-tuning of frozen transformers | Proposed |
+| [0209](0209-python-slices.md) | Python slices and multiple axes | Proposed |
