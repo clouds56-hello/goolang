@@ -289,3 +289,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0268](0268-python-constructed-fields.md) | Infer Python fields initialized with a class call | Implemented |
 | [0269](0269-python-item-reads.md) | Check Python item reads | Implemented |
 | [0270](0270-python-iterator-items.md) | Keep Python iterator items typed and lazy | Implemented |
+| [0271](0271-python-typed-dicts.md) | Read Python TypedDict fields by name | Proposed |
