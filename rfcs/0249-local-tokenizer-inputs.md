@@ -73,6 +73,10 @@ that token happens to be absent from this document. Use `u32le`.
   Training still requires at least two tokens per file. Print counts,
   storage format, minimum vocabulary size and tokenizer digest.
   Keep the existing packed file layout without a header or sidecar.
+  Share `tensors::packed::encode_values(values, width)` with the
+  tensor writer. It accepts a Python iterable of unsigned integers
+  representable in the selected 1, 2 or 4 bytes and returns the
+  corresponding Python bytes without constructing a tensor.
 - Provide the commands on both CPython hosts. Load the optional
   library only for operations that use it. Portable packages,
   existing BPE tools and the Wasm target are unaffected.
