@@ -35,16 +35,17 @@ fn report(data: PyObject, corpus: Corpus, steps: int) -> bool {
 }
 
 fn tensor(value: PyObject, reference: PyObject) -> bool {
-  float32(value).is_ok() && !bool(value.requires_grad) &&
+  float32(value).is_ok() && str(value.device.type) == "cpu" && !bool(value.requires_grad) &&
     bool(value.shape == reference.shape) && bool(torch::isfinite(value).all().item())
 }
 
 fn random_state(value: PyObject, reference: PyObject) -> bool {
-  uint8(value).is_ok() && bool(value.is_contiguous()) && bool(value.shape == reference.shape)
+  uint8(value).is_ok() && str(value.device.type) == "cpu" && bool(value.is_contiguous()) &&
+    bool(value.shape == reference.shape)
 }
 
-fn weights(job: Experiment, saved: PyObject) -> bool {
-  let expected = job.model.state_dict();
+fn weights(model: PyObject, saved: PyObject) -> bool {
+  let expected = model.state_dict();
   if !bool(py::isinstance(saved, py::dict)) || int(py::len(saved)) != int(py::len(expected)) {
     return false;
   }
@@ -90,7 +91,7 @@ fn check_state(job: Experiment, saved: PyObject) -> Result<int, str> {
     !report(saved.get("validation"), job.validation, 0n) {
     return Result::Err("invalid checkpoint progress");
   }
-  if !weights(job, saved.get("model")) { return Result::Err("invalid checkpoint weights"); }
+  if !weights(job.model, saved.get("model")) { return Result::Err("invalid checkpoint weights"); }
   if !optimizer(job, saved.get("optimizer"), updates) {
     return Result::Err("invalid checkpoint optimizer state");
   }

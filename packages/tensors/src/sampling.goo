@@ -1,0 +1,71 @@
+// One set of checked options, one private generator per request.
+use python::{PyObject, torch};
+
+pub struct Sampling {
+  max_new_tokens: int,
+  temperature: float,
+  top_k: int,
+  seed: int,
+  stop_id: int,
+}
+
+pub struct Sampler {
+  options: Sampling,
+  rng: PyObject,
+  finished: PyObject,
+}
+
+impl Sampling {
+  pub fn new(
+    vocab_size: int, max_new_tokens: int, temperature: float, top_k: int, seed: int, stop_id: int,
+  ) -> Result<Self, str> {
+    if vocab_size < 1 { return Result::Err("expected a positive vocabulary size"); }
+    if max_new_tokens < 0 || max_new_tokens > 2147483647 {
+      return Result::Err("max_new_tokens must be from 0 to 2147483647");
+    }
+    if !(temperature >= 0.0 && temperature < float("inf")) {
+      return Result::Err("expected a finite nonnegative temperature");
+    }
+    if top_k < 0 || top_k > vocab_size { return Result::Err("top_k outside vocabulary"); }
+    if stop_id < -1 || stop_id >= vocab_size { return Result::Err("stop_id outside vocabulary"); }
+    if seed < 0 || seed > 9223372036854775807n { return Result::Err("seed outside range"); }
+    Result::Ok(Self { max_new_tokens, temperature, top_k, seed, stop_id })
+  }
+
+  pub fn start(self, prompt: PyObject) -> Sampler {
+    let device = prompt.device;
+    let rng = torch::Generator(device: device).manual_seed(self.seed);
+    let finished = torch::zeros([int(prompt.size(0))], dtype: torch::bool, device: device);
+    Sampler { options: self, rng, finished }
+  }
+}
+
+impl Sampler {
+  fn draw(self, scores: PyObject) -> PyObject {
+    // Subtract before dividing to keep a maximum finite at tiny temperatures.
+    let logits = scores.double();
+    let shifted = logits - logits.amax(1, keepdim: true);
+    let probs = (shifted / self.options.temperature).softmax(1);
+    torch::multinomial(probs, 1, generator: self.rng)
+  }
+
+  fn select(self, scores: PyObject) -> PyObject {
+    if self.options.temperature == 0.0 || self.options.top_k == 1 {
+      return scores.argmax(1);
+    }
+    if self.options.top_k == 0 { return self.draw(scores).squeeze(1); }
+    let best = scores.topk(self.options.top_k, 1);
+    best.indices.gather(1, self.draw(best.values)).squeeze(1)
+  }
+
+  // Keep drawing for every row. Rows that already stopped only emit the
+  // stop token, preserving the random draw order for unfinished rows.
+  pub fn next(self, scores: PyObject) -> (PyObject, bool) {
+    let token = self.select(scores);
+    let stop = self.options.stop_id;
+    if stop < 0 { return (token, false); }
+    let result = torch::where(self.finished, stop, token);
+    self.finished.logical_or_(token == stop);
+    (result, bool(self.finished.all().item()))
+  }
+}

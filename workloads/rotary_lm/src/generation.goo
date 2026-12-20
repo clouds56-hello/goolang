@@ -1,5 +1,6 @@
 use python::{PyObject, torch, types};
 use tensors::modes::ModuleModes;
+use tensors::sampling::Sampling;
 use positions::{Positions, frequencies, validate};
 use block::apply_block;
 use cache::Cache;
@@ -40,7 +41,9 @@ impl Prompt {
     x
   }
 
-  fn extend(self, model: PyObject, count: int, limit: int, use_cache: bool) {
+  fn extend(self, model: PyObject, options: Sampling, limit: int, use_cache: bool) -> int {
+    let count = options.max_new_tokens;
+    let sampler = options.start(self.output);
     let heads = int(model.config["heads"]);
     let head_width = floor_div(int(model.config["width"]), heads);
     let rates = frequencies(model.tokens, head_width);
@@ -60,8 +63,11 @@ impl Prompt {
         _ => self.full(model, heads, rates, max(0n, end - limit), end),
       };
       let scores = model.head(model.norm(hidden[.., -1, ..]));
-      self.output[.., end] = scores.argmax(1);
+      let (token, done) = sampler.next(scores);
+      self.output[.., end] = token;
+      if done { return end + 1; }
     }
+    self.width + count
   }
 }
 
@@ -70,10 +76,11 @@ impl Prompt {
 pub fn generate(
   model: PyObject, input_ids: PyObject, attention_mask: PyObject = types::NoneType(),
   max_new_tokens: int = 32n, use_cache: bool = true,
+  temperature: float = 0.0, top_k: int = 0n, seed: int = 42n, stop_id: int = -1n,
 ) -> Result<PyObject, str> {
-  if max_new_tokens < 0 || max_new_tokens > 2147483647 {
-    return Result::Err("max_new_tokens must be from 0 to 2147483647");
-  }
+  let options = Sampling::new(
+    int(model.tokens.num_embeddings), max_new_tokens, temperature, top_k, seed, stop_id,
+  )?;
   let limit = int(model.config["max_length"]);
   let present = validate(input_ids, attention_mask, model.tokens, limit)?;
   if let Option::Some(real) = present {
@@ -83,14 +90,18 @@ pub fn generate(
   }
   if max_new_tokens == 0 { return Result::Ok(input_ids.clone()); }
   let prompt = Prompt::new(input_ids, present, max_new_tokens);
+  let mut columns = prompt.width;
   let device = input_ids.device;
   let devices: [i32] = if str(device.type) == "cuda" { [i32(device.index)] } else { [] };
   with torch::random.fork_rng(devices: devices), torch::no_grad(),
     torch::autocast(device.type, enabled: false), ModuleModes::capture(model) {
     model.eval();
-    prompt.extend(model, max_new_tokens, limit, use_cache);
+    columns = prompt.extend(model, options, limit, use_cache);
   }
   // Return the original columns, including any right padding or gaps.
   if present.is_some() { prompt.output[.., ..prompt.width] = input_ids; }
+  if columns < prompt.width + max_new_tokens {
+    return Result::Ok(prompt.output[.., ..columns].clone());
+  }
   Result::Ok(prompt.output)
 }

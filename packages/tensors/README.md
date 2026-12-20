@@ -140,3 +140,31 @@ Install the guard before calling `eval` in case a custom `train`
 method raises during the transition. The guard restores the saved
 `training` flags directly. Side effects of custom methods and other
 settings such as precision or gradient mode require separate scopes.
+
+## Sample token IDs
+
+[Sampling](src/sampling.goo) is shared by the byte and rotary
+decoders. Construct checked options with `Sampling::new(vocab_size,
+max_new_tokens, temperature, top_k, seed, stop_id)`. Each call to
+`start(prompt)` takes the row count and device from the prompt and
+creates a private PyTorch generator. Pass a matrix of scores with
+one row per prompt and one column per vocabulary ID to `next`.
+
+```rust
+use python::PyObject;
+use tensors::sampling::Sampling;
+
+fn pick(ids: PyObject, scores: PyObject) -> Result<PyObject, str> {
+  let size = int(scores.size(1));
+  let options = Sampling::new(size, 1n, 0.8, 0n, 42n, -1n)?;
+  let sampler = options.start(ids);
+  let (tokens, _) = sampler.next(scores);
+  Result::Ok(tokens)
+}
+```
+
+Keep the same sampler for each step of a request. The caller owns
+the token budget and output buffer. The Boolean returned with the
+token vector is true once all rows have generated the stop ID.
+With stopping disabled it stays false. The [generation rules](../../rfcs/0225-rotary-sampling.md#rules)
+specify FP64 softmax, temperature scaling and the draw order.

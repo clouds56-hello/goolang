@@ -1,5 +1,6 @@
 use algorithms::Deterministic;
 use modes::ModuleModes;
+use sampling::Sampling;
 use python::{operator, torch as pt};
 use torch::{Tensor, TensorError, boolean, uint8, int32, int64, float16, bfloat16, float32, float64};
 
@@ -114,4 +115,29 @@ fn restore_mixed_modes_even_after_a_second_guard() {
     assert(!bool(model.training) && !bool(model[0].training) && !bool(model[1].training));
   }
   assert(bool(model.training) && !bool(model[0].training) && bool(model[1].training));
+}
+
+#[test]
+fn sampling_uses_private_draws_and_stops_rows_individually() {
+  let Result::Ok(options) = Sampling::new(3n, 4n, 0.0, 0n, 7n, 1n) else {
+    assert(false);
+    return;
+  };
+  let ids = pt::tensor([[1], [2]]);
+  let before = pt::get_rng_state();
+  let sampler = options.start(ids);
+  let (first, stopped) = sampler.next(pt::tensor([[0, 2, 1], [1, 2, 3]]));
+  assert(!stopped && bool(pt::equal(first, pt::tensor([1, 2]))));
+  let (second, done) = sampler.next(pt::tensor([[5, 2, 1], [0, 5, 1]]));
+  assert(done && bool(pt::equal(second, pt::tensor([1, 1]))));
+
+  let Result::Ok(random) = Sampling::new(3n, 4n, 0.8, 2n, 7n, -1n) else {
+    assert(false);
+    return;
+  };
+  let scores = pt::tensor([[1, 2, 3], [3, 1, 2]]).float();
+  let (left, _) = random.start(ids).next(scores);
+  let (right, _) = random.start(ids).next(scores);
+  assert(bool(pt::equal(left, right)));
+  assert(bool(pt::equal(before, pt::get_rng_state())));
 }

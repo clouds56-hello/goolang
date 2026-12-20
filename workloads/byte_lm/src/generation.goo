@@ -4,89 +4,37 @@ use model::{context_length, next_scores};
 use evaluation::evaluating;
 use cursor::valid_ids;
 use decoding::Cache;
+use tensors::sampling::Sampling;
 
-struct Sampling {
-  temperature: float,
-  top_k: int,
-  seed: int,
-  stop_id: int,
-  use_cache: bool,
-}
-
-fn draw(scores: PyObject, temperature: float, rng: PyObject) -> PyObject {
-  // Center before dividing so a small temperature keeps at least the
-  // most likely token finite. Compute probabilities in double precision.
-  let logits = scores.double();
-  let shifted = logits - logits.amax(1, keepdim: true);
-  let probs = (shifted / temperature).softmax(1);
-  torch::multinomial(probs, 1, generator: rng)
-}
-
-impl Sampling {
-  fn select(self, scores: PyObject, rng: PyObject) -> PyObject {
-    if self.temperature == 0.0 || self.top_k == 1 {
-      return scores.argmax(1);
-    }
-    if self.top_k == 0 {
-      return draw(scores, self.temperature, rng).squeeze(1);
-    }
-    let best = scores.topk(self.top_k, 1);
-    let indices = draw(best.values, self.temperature, rng);
-    best.indices.gather(1, indices).squeeze(1)
-  }
-
-  fn extend(self, model: PyObject, prompt: PyObject, count: int) -> PyObject {
-    let device = prompt.device;
-    let rows = int(prompt.size(0));
-    let width = int(prompt.size(1));
-    let context = int(context_length(model));
-    let out = torch::empty([rows, width + count], dtype: torch::long, device: device);
-    out[.., ..width] = prompt;
-    let rng = torch::Generator(device: device).manual_seed(self.seed);
-    let finished = torch::zeros([rows], dtype: torch::bool, device: device);
-    let cache = if self.use_cache && width < context && count > 1 {
-      Option::Some(Cache::new(model, rows, min(context, width + count - 1)))
-    } else {
-      Option::None
+fn extend(model: PyObject, prompt: PyObject, options: Sampling, use_cache: bool) -> PyObject {
+  let count = options.max_new_tokens;
+  let sampler = options.start(prompt);
+  let device = prompt.device;
+  let rows = int(prompt.size(0));
+  let width = int(prompt.size(1));
+  let context = int(context_length(model));
+  let out = torch::empty([rows, width + count], dtype: torch::long, device: device);
+  out[.., ..width] = prompt;
+  let cache = if use_cache && width < context && count > 1 {
+    Option::Some(Cache::new(model, rows, min(context, width + count - 1)))
+  } else {
+    Option::None
+  };
+  for i in range(i32(count)) {
+    let end = width + i;
+    let scores = match cache {
+      Option::Some(saved) if end <= context => {
+        let start = if i == 0 { 0n } else { end - 1 };
+        saved.scores(model, out, start, end)
+      },
+      // Sliding the window renumbers every learned position.
+      _ => next_scores(model, out[.., end - min(context, end)..end]),
     };
-    for i in range(i32(count)) {
-      let end = width + i;
-      let scores = match cache {
-        Option::Some(saved) if end <= context => {
-          let start = if i == 0 { 0n } else { end - 1 };
-          saved.scores(model, out, start, end)
-        },
-        // Sliding the window renumbers every learned position.
-        _ => next_scores(model, out[.., end - min(context, end)..end]),
-      };
-      let token = self.select(scores, rng);
-      if self.stop_id < 0 {
-        out[.., end] = token;
-      } else {
-        out[.., end] = torch::where(finished, self.stop_id, token);
-        finished.logical_or_(token == self.stop_id);
-        if bool(finished.all().item()) {
-          return out[.., ..end + 1].clone();
-        }
-      }
-    }
-    out
+    let (token, done) = sampler.next(scores);
+    out[.., end] = token;
+    if done { return out[.., ..end + 1].clone(); }
   }
-}
-
-fn check_sampling(
-  size: i32, max_new_tokens: int, temperature: float, top_k: int, seed: int, stop_id: int,
-) -> Result<(), str> {
-  if max_new_tokens < 0 || max_new_tokens > 2147483647 {
-    return Result::Err("max_new_tokens must be from 0 to 2147483647");
-  }
-  if !(temperature >= 0.0 && temperature < float("inf")) {
-    return Result::Err("expected a finite nonnegative temperature");
-  }
-  if top_k < 0 || top_k > size { return Result::Err("top_k outside vocabulary"); }
-  if stop_id < -1 || stop_id >= size { return Result::Err("stop_id outside vocabulary"); }
-  if seed < 0 || seed > 9223372036854775807n { return Result::Err("seed outside range"); }
-  Result::Ok(())
+  out
 }
 
 #[python(defaults)]
@@ -96,14 +44,17 @@ pub fn generate(
   use_cache: bool = false,
 ) -> PyObject {
   let vocab = i32(model["tokens"].num_embeddings);
-  assert(check_sampling(vocab, max_new_tokens, temperature, top_k, seed, stop_id).is_ok());
+  let checked = Sampling::new(int(vocab), max_new_tokens, temperature, top_k, seed, stop_id);
+  let Result::Ok(options) = checked else {
+    assert(false);
+    return prompt;
+  };
   let device = str(model["tokens"].weight.device);
   let input = int64(prompt).and_then(t => t.require_shape([-1n, -1n]))
     .and_then(t => t.require_device(device));
   assert(input.is_ok() && int(prompt.numel()) > 0 && valid_ids(prompt, vocab));
   if max_new_tokens == 0 { return prompt.clone(); }
-  let sampling = Sampling { temperature, top_k, seed, stop_id, use_cache };
-  let result = evaluating(model, () => Result::Ok(sampling.extend(model, prompt, max_new_tokens)));
+  let result = evaluating(model, () => Result::Ok(extend(model, prompt, options, use_cache)));
   let Result::Ok(ids) = result else { assert(false); return prompt; };
   ids
 }

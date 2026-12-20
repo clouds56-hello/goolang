@@ -1847,6 +1847,10 @@ GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_standalone_model -- 
 
 ## Generate from a checkpoint
 
+This model and the [rotary decoder](../rotary_lm/README.md#sample-a-continuation)
+share [token selection](../../packages/tensors/README.md#sample-token-ids).
+Use each model's own checkpoint loader and cache settings.
+
 Train on the four embedded lines and ask the model to finish a line.
 Stop at the first new newline byte. The second command uses Linux
 native hosting. Use `-t python` for both commands on other systems.

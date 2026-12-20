@@ -24,14 +24,19 @@ fn settings(job: Experiment) -> PyObject {
   record
 }
 
-fn resume(job: Experiment) -> Result<int, str> {
-  let path = job.options.resume;
-  if path == "" { return Result::Ok(0n); }
+fn load_state(path: str) -> Result<PyObject, str> {
   let saved = torch::load(path, map_location: "cpu", weights_only: true);
   if !bool(py::isinstance(saved, py::dict)) || str(saved.get("format")) != FORMAT ||
     !bool(operator::is_(py::type(saved.get("version")), py::int)) || int(saved["version"]) != VERSION {
     return Result::Err("expected a rotary_train checkpoint at version 1");
   }
+  Result::Ok(saved)
+}
+
+fn resume(job: Experiment) -> Result<int, str> {
+  let path = job.options.resume;
+  if path == "" { return Result::Ok(0n); }
+  let saved = load_state(path)?;
   if canonical(saved.get("settings")) != canonical(settings(job)) {
     return Result::Err("checkpoint settings or input contents changed");
   }
@@ -58,10 +63,14 @@ fn publish(job: Experiment, epoch: int, training: PyObject, validation: PyObject
     cpu_rng: torch::get_rng_state(),
   );
   if job.options.device == "cuda" { saved["cuda_rng"] = cuda::get_rng_state(); }
-  let target = Path(job.options.save);
+  replace_file(job.options.save, (file: PyObject) => { torch::save(saved, file); });
+}
+
+fn replace_file(path: str, write: (PyObject) => ()) {
+  let target = Path(path);
   with TemporaryDirectory(dir: target.parent) as folder {
-    let file = Path(folder).joinpath("epoch.pt");
-    torch::save(saved, file);
+    let file = Path(folder).joinpath("pending");
+    write(file);
     file.chmod(0o600);
     file.replace(target);
   }

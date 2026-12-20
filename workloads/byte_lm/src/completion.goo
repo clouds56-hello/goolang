@@ -5,7 +5,8 @@ use std::json::{Value, dumps};
 use python::{PyObject, torch};
 use python::builtins as py;
 use python::torch::Tensor;
-use generation::{generate, check_sampling};
+use generation::generate;
+use tensors::sampling::Sampling;
 use bpe::lib::{encode as encode_ids, decode as decode_ids, vocab_size};
 use vocabulary::bpe_vocabulary;
 use standalone::load_model;
@@ -28,7 +29,7 @@ pub fn generate_bytes(
 ) -> Result<(bytes, [int]), str> {
   if prompt.len() == 0 { return Result::Err("expected a nonempty prompt"); }
   let size = i32(model["tokens"].num_embeddings);
-  check_sampling(size, max_new_tokens, temperature, top_k, seed, stop_id)?;
+  Sampling::new(int(size), max_new_tokens, temperature, top_k, seed, stop_id)?;
   let vocab = bpe_vocabulary(model);
   let device = model["tokens"].weight.device;
   let input = if vocab.len() == 0 {

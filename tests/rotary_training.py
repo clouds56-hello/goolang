@@ -28,6 +28,7 @@ import rotary_lm
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from transformer_reference import exact
+from rotary_completion import check_command
 sys.path.pop(0)
 
 program = root / "rotary_train.pyc"
@@ -46,6 +47,10 @@ def load(path):
 
 
 def run(settings, train, valid, native=False, error=None):
+  return command(settings, [train, valid], native, error)
+
+
+def command(settings, paths, native=False, error=None):
   before = flags()
   env = {k: v for k, v in os.environ.items() if not k.startswith("GOO_")}
   env.update(GOO_DEVICE=device, GOO_DETERMINISTIC="1", GOO_WIDTH="16", GOO_LAYERS="2",
@@ -53,7 +58,7 @@ def run(settings, train, valid, native=False, error=None):
     GOO_BATCH_SIZE="3", GOO_ACCUMULATE="2", GOO_LEARNING_RATE="0.003", GOO_MAX_GRAD_NORM="0.25")
   env.update(settings)
   if native:
-    result = subprocess.run([executable, train, valid], env=env, text=True, capture_output=True)
+    result = subprocess.run([executable, *paths], env=env, text=True, capture_output=True)
     assert bool(result.returncode) == bool(error), result
     if error:
       assert error in result.stdout + result.stderr, result
@@ -62,7 +67,7 @@ def run(settings, train, valid, native=False, error=None):
   out = StringIO()
   try:
     with patch.dict(os.environ, env, clear=True), redirect_stdout(out):
-      with patch.object(sys, "argv", [str(program), str(train), str(valid)]):
+      with patch.object(sys, "argv", [str(program), *map(str, paths)]):
         runpy.run_path(str(program), run_name="__main__")
   except AssertionError:
     if not error:
@@ -330,6 +335,7 @@ def main(folder):
   train.write_bytes(bytes((i * 73 + 11) % 256 for i in range(125)))
   valid.write_bytes(bytes((i * 19 + 23) % 256 for i in range(38)))
   compare(folder, train, valid, False)
+  check_command(command, folder, device, executable.is_file())
   if not args.cuda or torch.cuda.is_bf16_supported():
     compare(folder, train, valid, True)
   if not args.cuda:

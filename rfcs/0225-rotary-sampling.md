@@ -1,6 +1,6 @@
 # RFC 0225 · Sample continuations from saved rotary checkpoints
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [byte generation](0186-token-generation.md), [epoch checkpoints](0222-rotary-training-command.md), [batched rotary generation](0223-rotary-generation.md)
 
@@ -132,5 +132,27 @@ or require the caller to provide IDs?
 
 ## Decision and evidence
 
-Proposed to make the training checkpoint directly useful from the
-Goo command and to share seeded sampling across both decoders.
+Implemented. [Both decoders](../packages/tensors/src/sampling.goo)
+share the option checks, row stopping and private generator.
+The [command](../workloads/rotary_train/src/completion.goo) checks
+shapes against a decoder built on the meta device before assigning
+the CPU weights. It limits the prompt read to `max_length + 1`.
+Loading remains a trusted, full-checkpoint operation.
+
+The guide ran from a 76-update FP32 checkpoint. Both Goo command
+hosts and fresh bytecode and extension wheel installs produced the
+same 45 bytes on CPU. The output began `The compiler the the`.
+Both CUDA hosts also agreed with the [independent reference](../tests/rotary_sampling.py)
+on greedy and seeded continuations from those weights. The sampled
+text differed across devices. With uniform scores and six rows,
+both cache modes reproduced the reference stop steps of 7, 2, 2,
+5, 1 and 4 on CPU and 2, 4, 2, 1, 3 and 3 on CUDA. These are
+reproducibility checks on a tiny model, with no claim about text
+quality or cross-device equality.
+
+The [command tests](../tests/rotary_completion.py) use binary data,
+slide beyond the prompt limit, check RNG and file preservation
+and inject a failed write. Both training precisions matched the
+restart reference on CPU and CUDA. The original byte decoder's
+generation, saved-vocabulary and standalone-model suites passed,
+as did the tensor and installed training wheel checks.

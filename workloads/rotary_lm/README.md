@@ -142,7 +142,7 @@ assert torch.equal(batch[:1, 4:], alone[:, 2:])
 Use `rotary_lm.generate(model, input_ids, attention_mask=None,
 max_new_tokens=32, use_cache=True)`. It returns an independent
 int64 matrix on the model device, with the exact input columns
-followed by that many greedy predictions. Zero requests a copy.
+followed by that many greedy predictions by default. Zero requests a copy.
 All prompt IDs, including padding, must be in range. Each row needs
 at least one present token. Use a dense Boolean, int32 or int64
 binary mask or omit it for an unpadded batch.
@@ -161,6 +161,33 @@ from `make_decoder`. Generation calls their registered layers directly
 and bypasses the root forward callback. The call uses evaluation mode
 with gradients and autocast off and leaves the original per-module
 training flags, gradients and generators intact.
+
+### Sample a continuation
+
+Append `temperature`, `top_k`, `seed` and `stop_id` to the existing
+arguments, or pass them by name.
+
+```python
+result = rotary_lm.generate(
+  model, ids, mask, max_new_tokens=12, temperature=0.8, top_k=8, seed=73, stop_id=10,
+)
+```
+
+A temperature of zero or `top_k=1` gives the first maximum. At a
+positive temperature, `top_k=0` samples from every token. A positive
+`top_k` restricts sampling to that many highest scores, up to the
+vocabulary size. The default seed is 42. Each request has a private
+generator. A repeatable sample needs the same model, batch, software,
+device and generation settings.
+
+The default `stop_id=-1` uses the whole token budget. With a vocabulary
+ID, each row stops at the first **generated** occurrence. Finished
+rows emit the same ID while other rows continue. The shared result
+ends when the last row finishes or the budget runs out. The
+[sampling tests](../../tests/rotary_sampling.py) check different stop
+times against an unpadded PyTorch loop. For bytes, the
+[training command](../rotary_train/README.md#generate-from-saved-weights)
+also accepts a saved model and a binary prompt.
 
 ### Compare full and cached decoding
 

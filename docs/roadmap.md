@@ -8,15 +8,15 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The [training command](../workloads/rotary_train/README.md)
-owns the experiment through a restartable model. A Goo or Python
-caller can now decode a batch with that model. The command-line
-path from saved weights to generated text is the next missing step.
+A Goo program can now train a rotary model, save a restart and
+generate bytes from the saved weights. Its in-memory loader still
+converts both documents to full int64 tensors. The next step is to
+stream a collection of files with a bounded shuffle.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Generate from a saved training run in Goo | Match a Python client on a fixed prompt and seed, including top-k sampling and binary output |
-| 2 | Train on a corpus larger than RAM | Stream token windows from shards and verify the exact next batch after a restart |
+| 1 | Train on a corpus larger than RAM | Stream token windows from shards and verify the exact next batch after a restart |
+| 2 | Resume inside a long epoch | Interrupt on an update boundary, switch hosts and reproduce remaining data order, validation and optimizer state |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -464,6 +464,14 @@ uses this to choose its side stream. The [training report](../examples/training_
 uses the first element's indentation for the second. Grouped and
 nested code produced identical Wasm, Python bytecode and native
 executables.
+
+### 49. Continue a binary prompt from saved weights
+
+[The command](../workloads/rotary_train/README.md#generate-from-saved-weights)
+uses the checkpoint and a prompt file directly. Both hosts reproduced
+the [independent sampling loop](../tests/rotary_sampling.py) on CPU
+and CUDA, including top-k selection and different stop times. The
+same seed produced different continuations across devices.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

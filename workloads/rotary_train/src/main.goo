@@ -1,4 +1,6 @@
+use std::env::args;
 use python::torch;
+use completion::complete;
 use tensors::algorithms::Deterministic;
 use experiment::Experiment;
 use checkpoint::{resume, publish};
@@ -17,15 +19,16 @@ fn run(options: Options) -> Result<(), str> {
   Result::Ok(())
 }
 
-fn train() -> Result<(), str> {
-  let options = Options::read()?;
+fn execute(paths: [str]) -> Result<(), str> {
   torch::set_num_threads(1);
+  if paths.len() > 2 && paths[0] == "generate" { return complete(paths); }
+  let options = Options::read(paths)?;
   with Deterministic::new(options.strict) { run(options)?; }
   Result::Ok(())
 }
 
 fn main() {
-  if let Result::Err(reason) = train() {
+  if let Result::Err(reason) = execute(args()) {
     println(f"rotary_train {reason}");
     assert(false);
   }
