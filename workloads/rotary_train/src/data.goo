@@ -38,6 +38,12 @@ impl Corpus {
     }
     let train = Files::open(options.train, options.train_format, options)?;
     let held_out = Files::open(options.held_out, options.eval_format, options)?;
+    if train.packed != held_out.packed {
+      return Result::Err("keep byte files and packed IDs separate");
+    }
+    if !train.packed && options.vocab != 256 {
+      return Result::Err("byte files require GOO_VOCAB_SIZE=256");
+    }
     if !bool(train.identities.isdisjoint(held_out.identities)) {
       return Result::Err("choose separate training and validation shards");
     }
@@ -49,6 +55,13 @@ impl Corpus {
     Self {
       digest: files.digest, targets: files.targets, rows: files.rows, batches,
       source: Source::Stream(Windows::new(files, options, training)),
+    }
+  }
+
+  fn packed(self) -> bool {
+    match self.source {
+      Source::Memory(_) => false,
+      Source::Stream(windows) => windows.files.packed,
     }
   }
 

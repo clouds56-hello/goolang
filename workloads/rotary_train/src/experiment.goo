@@ -29,13 +29,13 @@ fn mixed(forward: PyObject, device: str) -> PyObject {
 
 impl Experiment {
   fn start(options: Options) -> Result<Self, str> {
+    let (training, validation) = Corpus::pair(options)?;
     torch::manual_seed(options.seed);
     let model = make_decoder(
-      256n, options.width, options.heads, options.layers, options.ff_width, options.context + 1,
+      options.vocab, options.width, options.heads, options.layers, options.ff_width, options.context + 1,
     )?.to(options.device);
     if options.bf16 { model.forward = mixed(model.forward, options.device); }
     let optimizer = AdamW(model.parameters(), lr: options.rate);
-    let (training, validation) = Corpus::pair(options)?;
     let steps = floor_div(training.batches + options.accumulate - 1, options.accumulate);
     Result::Ok(Self { options, model, optimizer, training, validation, steps })
   }

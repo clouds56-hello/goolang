@@ -59,6 +59,16 @@ fn rotary_decoder() {
 #[test]
 #[ignore = "requires PyTorch on CPU or an optional CUDA device"]
 fn rotary_training_command() {
+  run_trainer(false);
+}
+
+#[test]
+#[ignore = "requires PyTorch on CPU or an optional CUDA device"]
+fn rotary_packed_ids() {
+  run_trainer(true);
+}
+
+fn run_trainer(packed: bool) {
   let dir = tempdir().unwrap();
   let root = dir.path();
   training::module(root, "rotary_lm", false);
@@ -67,10 +77,9 @@ fn rotary_training_command() {
     let executable = goolang::native::compile(&program).unwrap();
     std::fs::copy(executable, root.join("trainer")).unwrap();
   }
-  assert!(
-    client("tests/rotary_training.py", root)
-      .status()
-      .unwrap()
-      .success()
-  );
+  let mut cmd = client("tests/rotary_training.py", root);
+  if packed {
+    cmd.arg("--packed");
+  }
+  assert!(cmd.status().unwrap().success());
 }

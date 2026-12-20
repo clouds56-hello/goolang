@@ -28,7 +28,9 @@ fn run(options: Options) -> Result<(), str> {
 
 fn execute(paths: [str]) -> Result<(), str> {
   torch::set_num_threads(1);
-  if paths.len() > 2 && paths[0] == "generate" { return complete(paths); }
+  if paths.len() > 2 && (paths[0] == "generate" || paths[0] == "generate_ids") {
+    return complete(paths);
+  }
   let options = Options::read(paths)?;
   with Deterministic::new(options.strict) { run(options)?; }
   Result::Ok(())

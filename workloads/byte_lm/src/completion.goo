@@ -13,7 +13,7 @@ use standalone::load_model;
 use main::{choice, setting};
 use rates::value;
 use model::VOCAB;
-use tokens::storage;
+use tensors::packed::storage;
 
 fn token_ids(row: PyObject) -> [int] = Tensor::tolist;
 fn raw_bytes(values: PyObject) -> bytes = py::bytes;

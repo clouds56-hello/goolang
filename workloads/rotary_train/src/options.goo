@@ -16,6 +16,7 @@ struct Options {
   bf16: bool,
   strict: bool,
   seed: int,
+  vocab: int,
   save_every: int,
   max_updates: int,
   epochs: int,
@@ -98,8 +99,10 @@ fn distinct(train: str, held_out: str, save: str, resume: str) -> Result<(), str
 
 fn data_format(key: str) -> Result<str, str> {
   let format = var(key).unwrap_or("text");
-  if format == "text" || format == "shards" { return Result::Ok(format); }
-  Result::Err(f"{key} must be text or shards")
+  match format {
+    "text" | "u16le" | "u32le" | "shards" => Result::Ok(format),
+    _ => Result::Err(f"{key} must be text, u16le, u32le or shards"),
+  }
 }
 
 impl Options {
@@ -117,6 +120,13 @@ impl Options {
     let eval_format = data_format("GOO_EVAL_FORMAT")?;
     if sampler == "random" && (train_format == "shards" || eval_format == "shards") {
       return Result::Err("shards require GOO_SAMPLER=stream or shuffle");
+    }
+    let vocab = integer("GOO_VOCAB_SIZE", 256n, 2n, 262144n)?;
+    if sampler == "random" && (train_format != "text" || eval_format != "text") {
+      return Result::Err("packed IDs require GOO_SAMPLER=stream or shuffle");
+    }
+    if vocab != 256 && (train_format == "text" || eval_format == "text") {
+      return Result::Err("byte files require GOO_VOCAB_SIZE=256");
     }
     let save_every = integer("GOO_SAVE_EVERY", 0n, 0n, 2147483647n)?;
     let max_updates = integer("GOO_MAX_UPDATES", 0n, 0n, 2147483647n)?;
@@ -137,7 +147,7 @@ impl Options {
     let strict = flag("GOO_DETERMINISTIC", false)?;
     Result::Ok(Self {
       train, train_format, held_out, eval_format, sampler, shuffle_batches,
-      save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
+      vocab, save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
       seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,
       epochs: integer("GOO_EPOCHS", 4n, 1n, 2147483647n)?,
       context: integer("GOO_CONTEXT", 64n, 1n, 8192n)?,

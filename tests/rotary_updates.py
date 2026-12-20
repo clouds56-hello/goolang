@@ -69,7 +69,8 @@ def check_updates(folder, options, expected, native, command, run, trace):
   exact(saved, [checkpoints[i - 1] for i in (2, 3, 4, 6)])
   settings = checkpoints[-1]["settings"]
   device = settings["device"]
-  if device == "cpu" and settings["stream"]["sampler"] == "shuffle" and not settings["bf16"]:
+  if (device == "cpu" and settings["stream"]["sampler"] == "shuffle"
+      and not settings["bf16"] and "token_format" not in settings):
     partial_generation(folder, command, native, checkpoints[0])
     failures(folder, target, base, resume, checkpoints, run)
   print(device, options["GOO_PRECISION"], options["GOO_SAMPLER"],

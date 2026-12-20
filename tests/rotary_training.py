@@ -22,6 +22,7 @@ from torch.utils.data import DataLoader
 parser = argparse.ArgumentParser()
 parser.add_argument("root", type=Path)
 parser.add_argument("--cuda", action="store_true")
+parser.add_argument("--packed", action="store_true")
 args = parser.parse_args()
 root = args.root.resolve()
 sys.path.insert(0, str(root))
@@ -31,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from transformer_reference import exact
 from rotary_completion import check_command
 from rotary_streaming import check_streams
+from rotary_tokens import check_packed
 from rotary_updates import check_updates
 sys.path.pop(0)
 
@@ -100,7 +102,8 @@ def reference(train, valid, bf16, stream=None):
   # Use the separately tested decoder, bypassing Goo's collator, epoch
   # loop, validation, checkpoint writer and CLI.
   torch.manual_seed(901)
-  model = rotary_lm.make_decoder(256, 16, 2, 2, 25, 10).to(device)
+  vocab = 256 if stream is None else stream.vocab
+  model = rotary_lm.make_decoder(vocab, 16, 2, 2, 25, 10).to(device)
   optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
   if stream is None:
     training = loader(train, True)
@@ -258,7 +261,7 @@ def compare(folder, train, valid, bf16, stream=None, cross=True):
     for state in checkpoints:
       state.update(format=baseline["format"], settings=baseline["settings"])
     expected = lines, inputs, updates, checkpoints, offsets
-    check_updates(folder, options, expected, executable.is_file(), command,
+    check_updates(folder, options, expected, cross and executable.is_file(), command,
       partial(run, train=train, valid=valid),
       partial(trace, train=train, valid=valid, stream=stream))
 
@@ -385,4 +388,7 @@ def main(folder):
 
 
 with TemporaryDirectory(dir=root) as folder:
-  main(Path(folder))
+  if args.packed:
+    check_packed(Path(folder), run, command, compare, device, executable.is_file())
+  else:
+    main(Path(folder))

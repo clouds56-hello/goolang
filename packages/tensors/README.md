@@ -141,6 +141,19 @@ method raises during the transition. The guard restores the saved
 `training` flags directly. Side effects of custom methods and other
 settings such as precision or gradient mode require separate scopes.
 
+## Read packed token IDs
+
+Both [training](../../workloads/rotary_train/README.md#train-on-packed-token-ids)
+and [byte models](../../workloads/byte_lm/README.md#train-on-packed-token-ids)
+use [packed storage](src/packed.goo). `storage(buffer, width)`
+reads an aligned nonempty writable CPU buffer of unsigned little-endian
+words. Widths 1, 2 and 4 select `uint8`, `uint16` and `uint32`.
+The CPU tensor shares storage on little-endian systems. Use
+`.long()` before comparing with the model vocabulary. Validate
+the ID range before a device transfer. `encode(ids, width)`
+returns Python bytes from a one-dimensional tensor of IDs
+representable in the requested width.
+
 ## Sample token IDs
 
 [Sampling](src/sampling.goo) is shared by the byte and rotary

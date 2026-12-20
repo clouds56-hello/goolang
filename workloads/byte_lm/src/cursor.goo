@@ -9,7 +9,7 @@ use tensors::torch::int64;
 use batches::{Batches, Selection};
 use documents::Documents;
 use stream::{Reader, Stream};
-use tokens::storage;
+use tensors::packed::storage;
 
 fn frozen(buffer: PyObject) -> bytes = py::bytes;
 fn number(data: PyObject, key: str) -> int = operator::getitem;

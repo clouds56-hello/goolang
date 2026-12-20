@@ -1,5 +1,5 @@
-use python::{PyObject, torch, sys};
-use python::array::array;
+use python::PyObject;
+use tensors::packed::storage;
 use python::builtins as py;
 use python::pathlib::Path;
 use corpus::buffer_rows;
@@ -23,18 +23,6 @@ fn check_length(path: str, width: i32, context: i32) {
     println(f"{path} needs at least {context + 1} token IDs.");
     assert(false);
   }
-}
-
-fn storage(buffer: PyObject, width: i32) -> PyObject {
-  if width == 1 { return torch::frombuffer(buffer, dtype: torch::uint8); }
-  let dtype = if width == 2 { torch::uint16 } else { torch::uint32 };
-  if str(sys::byteorder) == "little" { return torch::frombuffer(buffer, dtype: dtype); }
-  let kind = if width == 2 { "H" } else { "I" };
-  let words = array(kind);
-  assert(i32(words.itemsize) == width);
-  words.frombytes(buffer);
-  words.byteswap();
-  torch::frombuffer(words, dtype: dtype)
 }
 
 // Validate unsigned IDs on CPU, before an invalid index can reach

@@ -1,6 +1,8 @@
 use algorithms::Deterministic;
 use modes::ModuleModes;
 use sampling::Sampling;
+use packed::{storage, encode};
+use python::builtins as py;
 use python::{operator, torch as pt};
 use torch::{Tensor, TensorError, boolean, uint8, int32, int64, float16, bfloat16, float32, float64};
 
@@ -140,4 +142,20 @@ fn sampling_uses_private_draws_and_stops_rows_individually() {
   let (right, _) = random.start(ids).next(scores);
   assert(bool(pt::equal(left, right)));
   assert(bool(pt::equal(before, pt::get_rng_state())));
+}
+
+#[test]
+fn packed_ids_use_unsigned_little_endian_words() {
+  let samples = [
+    (1, b"\x00\xff", 255n),
+    (2, b"\x00\x01\xff\xff", 65535n),
+    (4, b"\x00\x00\x01\x00\xff\xff\xff\xff", 4294967295n),
+  ];
+  for (width, bytes, last) in samples {
+    let ids = storage(py::bytearray(bytes), width).long();
+    assert(int(ids.numel()) == 2 && int(ids[1].item()) == last);
+    if width == 2 { assert(int(ids[0].item()) == 256); }
+    if width == 4 { assert(int(ids[0].item()) == 65536); }
+    assert(bool(encode(ids, width) == py::bytes(bytes)));
+  }
 }

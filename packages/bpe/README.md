@@ -153,6 +153,9 @@ validation loss was 4.090 at update 128 and rose to 4.318 at 512
 while the training loss continued to fall. This example uses the
 first held-out ID as context and scores 3,453 predictions.
 
+For a rotary model, the [packed ID example](../../workloads/rotary_train/README.md#run-a-tokenizer-end-to-end)
+uses the same tokenizer and a streamed restart across hosts.
+
 ## Compare vocabularies
 
 The [benchmark](../../scripts/benchmark_bpe.ts) uses the same two

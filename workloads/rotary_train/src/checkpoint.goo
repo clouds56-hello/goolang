@@ -31,6 +31,7 @@ fn settings(job: Experiment) -> PyObject {
     train_sha256: job.training.digest, held_out_sha256: job.validation.digest,
     device: opts.device, bf16: opts.bf16, deterministic: opts.strict,
   );
+  if job.training.packed() { record["token_format"] = "packed"; }
   if opts.sampler != "random" {
     record["stream"] = py::dict(
       version: 1, sampler: opts.sampler, shuffle_batches: opts.shuffle_batches,

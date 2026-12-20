@@ -1,0 +1,30 @@
+// CPU storage for a contiguous buffer of unsigned little-endian IDs.
+// Callers check width, alignment and vocabulary before device transfer.
+use python::{PyObject, torch, sys};
+use python::array::array;
+use python::builtins as py;
+
+fn kind(width: i32) -> str {
+  assert(width == 2 || width == 4);
+  if width == 2 { "H" } else { "I" }
+}
+
+pub fn storage(buffer: PyObject, width: i32) -> PyObject {
+  if width == 1 { return torch::frombuffer(buffer, dtype: torch::uint8); }
+  let code = kind(width);
+  let dtype = if width == 2 { torch::uint16 } else { torch::uint32 };
+  if str(sys::byteorder) == "little" { return torch::frombuffer(buffer, dtype: dtype); }
+  let words = array(code);
+  assert(i32(words.itemsize) == width);
+  words.frombytes(buffer);
+  words.byteswap();
+  torch::frombuffer(words, dtype: dtype)
+}
+
+pub fn encode(ids: PyObject, width: i32) -> PyObject {
+  if width == 1 { return py::bytes(ids.tolist()); }
+  let words = array(kind(width), ids.tolist());
+  assert(i32(words.itemsize) == width);
+  if str(sys::byteorder) != "little" { words.byteswap(); }
+  words.tobytes()
+}

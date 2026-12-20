@@ -1,4 +1,4 @@
-// A training checkpoint already contains a byte model. Skip the epoch,
+// A training checkpoint already contains a decoder. Skip the epoch,
 // optimizer and loader requirements for inference on a fresh prompt.
 use std::env::var;
 use python::{PyObject, torch};
@@ -7,11 +7,12 @@ use python::pathlib::Path;
 use rotary_lm::decoder::make_decoder;
 use rotary_lm::generation::generate;
 use tensors::algorithms::Deterministic;
+use tensors::packed::{storage, encode};
 use validation::{count, exact, weights};
 use options::{aliases, check_output, selected_device, flag, integer, rate};
 use checkpoint::{load_state, replace_file};
 
-fn restore(path: str, device: str) -> Result<PyObject, str> {
+fn restore(path: str, device: str, id_width: i32) -> Result<PyObject, str> {
   let saved = load_state(path)?;
   let settings = saved.get("settings");
   if !exact(settings, py::dict) || !exact(settings.get("config"), py::dict) {
@@ -23,17 +24,26 @@ fn restore(path: str, device: str) -> Result<PyObject, str> {
   let layers = count(config, "layers");
   let ff_width = count(config, "ff_width");
   let length = count(config, "max_length");
-  if count(config, "vocab_size") != 256 || int(py::len(config)) != 6 ||
+  let vocab = count(config, "vocab_size");
+  let format = str(settings.get("token_format", "bytes"));
+  if (format != "packed" && format != "bytes") || (format == "bytes" && vocab != 256) ||
+    vocab < 2 || vocab > 262144 || int(py::len(config)) != 6 ||
     width < 1 || width > 32768 || heads < 1 || heads > 32768 ||
     layers < 1 || layers > 256 || ff_width < 1 || ff_width > 131072 ||
     length < 2 || length > 8193 {
-    return Result::Err("expected a rotary_train byte decoder configuration");
+    return Result::Err("expected a rotary_train decoder configuration");
+  }
+  if id_width == 1 && format != "bytes" {
+    return Result::Err("use generate_ids for a packed checkpoint");
+  }
+  if id_width == 2 && vocab > 65536 {
+    return Result::Err("use u32le for this vocabulary");
   }
 
   // Construct just the parameter metadata. Check every tensor before
   // assigning the saved CPU storage and moving to the requested device.
   with torch::device("meta") {
-    let model = make_decoder(256n, width, heads, layers, ff_width, length)?;
+    let model = make_decoder(vocab, width, heads, layers, ff_width, length)?;
     if !weights(model, saved.get("model")) {
       return Result::Err("invalid checkpoint weights");
     }
@@ -43,37 +53,49 @@ fn restore(path: str, device: str) -> Result<PyObject, str> {
   Result::Err("model construction did not complete")
 }
 
-fn read_prompt(path: str, limit: int) -> Result<PyObject, str> {
+fn read_prompt(path: str, limit: int, width: i32, vocab: int) -> Result<PyObject, str> {
   with py::open(path, "rb") as file {
-    let data = file.read(limit + 1);
+    let data = file.read(limit * width + 1);
     let length = int(py::len(data));
-    if length > 0 && length <= limit { return Result::Ok(data); }
+    if length > 0 && length <= limit * width {
+      if length % width != 0 { return Result::Err("incomplete prompt ID"); }
+      let ids = storage(py::bytearray(data), width).long();
+      if int(ids.max().item()) >= vocab { return Result::Err("prompt ID outside vocabulary"); }
+      return Result::Ok(ids.unsqueeze(0));
+    }
   }
   Result::Err("expected a nonempty prompt within max_length")
 }
 
-fn infer(path: str, prompt: str, device: str) -> Result<PyObject, str> {
+fn infer(path: str, prompt: str, device: str, width: i32) -> Result<PyObject, str> {
   let count = integer("GOO_NEW_TOKENS", 32n, 0n, 2147483647n)?;
-  let top_k = integer("GOO_TOP_K", 0n, 0n, 256n)?;
+  let model = restore(path, device, width)?;
+  let vocab = int(model.config["vocab_size"]);
+  let top_k = integer("GOO_TOP_K", 0n, 0n, vocab)?;
   let seed = integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?;
   let temperature = rate("GOO_TEMPERATURE", 0.0, true)?;
   let stop = if var("GOO_STOP_ID").unwrap_or("-1") == "-1" { -1n } else {
-    integer("GOO_STOP_ID", 0n, 0n, 255n)?
+    integer("GOO_STOP_ID", 0n, 0n, vocab - 1)?
   };
   let cache = flag("GOO_KV_CACHE", true)?;
-  let model = restore(path, device)?;
-  let data = read_prompt(prompt, int(model.config["max_length"]))?;
-  let ids = torch::frombuffer(py::bytearray(data), dtype: torch::uint8).long().unsqueeze(0).to(device);
+  let ids = read_prompt(prompt, int(model.config["max_length"]), width, vocab)?.to(device);
   let result = generate(
     model, ids, max_new_tokens: count, use_cache: cache, temperature: temperature,
     top_k: top_k, seed: seed, stop_id: stop,
   )?;
-  Result::Ok(py::bytes(result[0].tolist()))
+  Result::Ok(encode(result[0], width))
 }
 
 fn complete(paths: [str]) -> Result<(), str> {
-  if paths.len() != 4 { return Result::Err("expected generate MODEL PROMPT OUTPUT"); }
-  let (path, prompt, output) = (paths[1], paths[2], paths[3]);
+  let (width, path, prompt, output) = match paths {
+    ["generate", model, input, out] => (1, model, input, out),
+    ["generate_ids", "u16le", model, input, out] => (2, model, input, out),
+    ["generate_ids", "u32le", model, input, out] => (4, model, input, out),
+    ["generate_ids", ..] => {
+      return Result::Err("expected generate_ids u16le|u32le MODEL PROMPT OUTPUT");
+    },
+    _ => { return Result::Err("expected generate MODEL PROMPT OUTPUT"); },
+  };
   if !bool(Path(path).is_file()) || !bool(Path(prompt).is_file()) {
     return Result::Err("expected a checkpoint file and prompt file");
   }
@@ -85,7 +107,7 @@ fn complete(paths: [str]) -> Result<(), str> {
   let strict = flag("GOO_DETERMINISTIC", false)?;
   let devices: [i32] = if device == "cuda" { [0] } else { [] };
   with Deterministic::new(strict), torch::random.fork_rng(devices: devices) {
-    let result = infer(path, prompt, device)?;
+    let result = infer(path, prompt, device, width)?;
     replace_file(output, (file: PyObject) => {
       assert(int(file.write_bytes(result)) == int(py::len(result)));
     });

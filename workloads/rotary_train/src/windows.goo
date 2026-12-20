@@ -1,4 +1,4 @@
-// DataLoader sees only range(rows). A collator holds one group of byte
+// DataLoader sees only range(rows). A collator holds one group of token
 // windows and expands just the selected batch to an int64 matrix.
 use python::{PyObject, torch, types};
 use python::builtins as py;
@@ -29,7 +29,7 @@ impl Windows {
   }
 
   // Each shard starts a new sequence. Adjacent windows in that shard
-  // share exactly one byte. Short final windows keep their true length.
+  // share exactly one token. Short final windows keep their true length.
   fn fill(self, data: PyObject, lengths: PyObject, start: int, rows: int) -> Result<(), str> {
     let mut index = i32(bisect_right(self.files.ends, start));
     let mut filled = 0n;
@@ -40,9 +40,8 @@ impl Windows {
       let offset = (position - first) * self.context;
       let available = int(self.files.ends[index]) - position;
       let take = min(available, rows - filled);
-      let count = min(part.size - offset, take * self.context + 1);
-      let buffer = part.read(offset, count)?;
-      let values = torch::frombuffer(buffer, dtype: torch::uint8);
+      let count = min(part.tokens - offset, take * self.context + 1);
+      let values = part.read(offset, count)?;
       let full = floor_div(count - 1, self.context);
       if full > 0 {
         data[filled..filled + full, ..] = values.unfold(0, self.context + 1, self.context);
@@ -81,7 +80,7 @@ impl Windows {
     for part in self.files.parts {
       let last = int(self.files.ends[index]) - 1;
       if last >= start + width { break; }
-      let tail = (part.size - 1) % self.context;
+      let tail = (part.tokens - 1) % self.context;
       if tail != 0 && (last < start || bool(taken[last - start].item())) {
         total -= self.context - tail;
       }
@@ -95,7 +94,8 @@ impl Windows {
     cache.clear();
     let start = number * self.group;
     let rows = min(self.group, self.files.rows - start);
-    let data = torch::zeros([rows, self.context + 1], dtype: torch::uint8);
+    let dtype = if self.files.packed { torch::int32 } else { torch::uint8 };
+    let data = torch::zeros([rows, self.context + 1], dtype: dtype);
     let lengths = torch::full([rows], self.context + 1, dtype: torch::long);
     self.fill(data, lengths, start, rows)?;
     if self.shuffle {

@@ -8,16 +8,15 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The rotary trainer can restart midway through a group of streamed
-windows. Its command still assumes that one ID is one raw byte.
-Next, accept token files from an existing tokenizer and return
-IDs the same tokenizer can decode.
+The rotary trainer now accepts byte and packed token data. Each
+masked batch still builds a square attention mask per row. Next,
+keep padding and causal behavior while reducing the memory needed
+by long sequences.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Reuse a Python project's tokenized data | Train, resume and generate IDs from packed files and check the tokenizer's vocabulary limits |
-| 2 | Train on longer sequences | Avoid full attention masks for ordinary padded batches, verify gradients and measure memory at longer contexts |
-| 3 | Simplify Python integration | Make identity and membership checks on Python objects as direct as comparisons in Goo |
+| 1 | Train on longer sequences | Avoid full attention masks for ordinary padded batches, verify gradients and measure memory at longer contexts |
+| 2 | Simplify Python integration | Make identity and membership checks on Python objects as direct as comparisons in Goo |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -492,6 +491,15 @@ check every following batch and step. On two documents, strict
 BF16 runs switched hosts at updates 49 and 67. All checkpoint
 fields matched uninterrupted training after 92 updates on CPU
 and CUDA.
+
+### 52. Train and generate with an existing tokenizer
+
+The [packed ID commands](../workloads/rotary_train/README.md#train-on-packed-token-ids)
+read unsigned 16-bit and 32-bit files and continue a prompt in
+the same units. A 320-entry tokenizer and both new wheel installs
+agreed with the reference on 40 IDs after a 52-update run.
+[The comparison](../workloads/rotary_train/README.md#compare-vocabulary-sizes)
+reports held-out bits per source byte.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

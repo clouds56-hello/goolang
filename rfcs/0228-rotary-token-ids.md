@@ -1,6 +1,6 @@
 # RFC 0228 · Train a rotary decoder on packed token IDs
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [packed IDs](0174-packed-token-ids.md), [rotary sampling](0225-rotary-sampling.md), [streaming](0226-rotary-streaming.md), [update restarts](0227-rotary-update-restarts.md)
 
@@ -165,4 +165,30 @@ tokenizer without requiring it at training time?
 
 ## Decision and evidence
 
-Proposed for reuse of tokenized data and exact ID-level output.
+Implemented. Both trainers use the same
+[unsigned CPU storage](../packages/tensors/src/packed.goo).
+The [rotary reader](../workloads/rotary_train/src/files.goo)
+checks the full vocabulary range and includes encoding width
+in the identity of packed files. The [ID command](../workloads/rotary_train/src/completion.goo)
+keeps the tokenizer external and the result unambiguous for a
+caller using either width.
+
+With 320 entries the guide produced 18,957 training IDs and
+3,454 validation IDs. The bytecode-to-native restart at update 5
+matched every uninterrupted checkpoint field at update 52.
+Both commands, fresh installs of both wheel pairs and an
+independent reference agreed on all 40 output IDs. They decoded
+to 63 bytes beginning with `The compiler to`. This small example
+checks interoperability. The [three-seed comparison](../workloads/rotary_train/README.md#compare-vocabulary-sizes)
+uses bits per source byte to keep the scoring unit fixed.
+
+The [ID tests](../tests/rotary_tokens.py) compare unequal files and
+mixed-width groups with independent Python windows. FP32 and BF16
+matched on CPU and CUDA, including restarts. Both devices exercised
+a 262,144-entry model and an explicit prediction of ID 262,143.
+An ID of 4,294,967,295 beyond the first digest chunk failed before
+the first forward. Invalid widths, lengths, modes, prompt IDs and
+changed manifests preserved prior output. Both hosts passed all
+seven tensor tests. The release rotary suite and the original
+byte trainer's shard, ID, restart, saved vocabulary and generation
+checks also passed.

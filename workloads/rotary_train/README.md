@@ -1,7 +1,7 @@
 # Run a rotary language model experiment in Goo
 
 Give the [training command](src/main.goo) two files. It learns to
-predict the next byte of the first and reports its performance on
+predict the next byte or token of the first and reports performance on
 the second. Goo builds the batches, creates a [decoder](../rotary_lm/README.md)
 and AdamW, runs the [epoch loop](../causal_epoch/README.md) and
 saves restart points. Both hosts use CPython with PyTorch. You can
@@ -72,8 +72,8 @@ GOO_EPOCHS=2 GOO_RESUME="$GOO_SAVE_STATE" target/release/goo run workloads/rotar
 
 `GOO_CORPUS_FORMAT=shards` and `GOO_EVAL_FORMAT=shards` select
 manifests independently. Both default to `text`, one raw file.
-A manifest requires a streaming sampler. Each entry must use
-`text`, the default. Relative paths start beside the manifest.
+A manifest requires a streaming sampler. For byte training use `text`, the default.
+For other tokenizers use [packed IDs](#train-on-packed-token-ids). Relative paths start beside the manifest.
 Keep these files immutable during training and separate the two
 splits, manifests and checkpoint paths. Repeating a training entry
 weights that file more heavily. Files can move before a restart
@@ -134,6 +134,119 @@ of 32 rows. The digest pass still grows with total input size.
 The sparse-file check covers startup and the first two updates.
 Use the smaller documents above for full training and validation.
 
+## Train on packed token IDs
+
+Use the tokenizer from your Python project with `stream` or
+`shuffle`. Supply unsigned little-endian IDs in a file without
+a header. Select the training and evaluation widths separately.
+A file needs at least two whole IDs. Every ID must be smaller
+than `GOO_VOCAB_SIZE`, even if it occurs only in the validation set.
+Use the same tokenizer and ID assignments for every file and prompt.
+
+| Format | Bytes per ID | Python encoding | Largest stored ID |
+| --- | ---: | --- | ---: |
+| `u16le` | 2 | `struct.pack("<H", token)` | 65,535 |
+| `u32le` | 4 | `struct.pack("<I", token)` | 4,294,967,295 |
+
+The model supports at most 262,144 entries. The [reader](src/files.goo)
+checks alignment and the range of all unsigned IDs on CPU during
+the digest scan. Both widths can appear in one manifest. Include
+`"format": "u16le"` or `"format": "u32le"` on **each** entry.
+Keep both splits entirely in packed IDs. Mixing with raw byte
+files fails. The checkpoint records the vocabulary size, a
+`token_format` of `packed` and the ordered fingerprints including
+each file's width. Keep the original tokenizer separately.
+
+Lengths, targets and limits now count tokens. Use four bytes per
+entry for the int32 shuffle matrix and the file's own width per
+entry for the contiguous input read. Each batch moves to the
+model as int64 IDs. A large vocabulary also increases the sizes
+of the embedding, output projection, optimizer and logits.
+
+### Run a tokenizer end to end
+
+Run the [full example in RFC 0228](../../rfcs/0228-rotary-token-ids.md#guide)
+to fit a vocabulary, encode the inputs, switch hosts during training
+and decode the result in Python. The following commands start
+from the prepared ID files in that example.
+
+```sh
+export CUDA_VISIBLE_DEVICES=""
+export GOO_CORPUS_FORMAT=u16le GOO_EVAL_FORMAT=u16le GOO_VOCAB_SIZE=320
+export GOO_SAMPLER=shuffle GOO_SHUFFLE_BATCHES=4 GOO_EPOCHS=4
+export GOO_SAVE_STATE=target/packed/model.pt
+GOO_MAX_UPDATES=5 target/release/goo run workloads/rotary_train -t python -- target/packed/train.ids target/packed/valid.ids
+GOO_RESUME="$GOO_SAVE_STATE" target/release/goo run workloads/rotary_train -t native -- target/packed/train.ids target/packed/valid.ids
+GOO_SEED=73 GOO_TEMPERATURE=0.8 GOO_TOP_K=12 target/release/goo run workloads/rotary_train -t python -- generate_ids u16le target/packed/model.pt target/packed/prompt.ids target/packed/reply.ids
+```
+
+The 320-entry tokenizer converted 28,713 training bytes into
+18,957 IDs and 4,869 validation bytes into 3,454 IDs. With seed
+42 the model scored 3,453 validation targets. Mean validation
+loss fell from 5.919539 to 4.060073 nats per token over four
+epochs. All 52 updates led to the same final checkpoint values
+as uninterrupted training.
+
+`generate_ids FORMAT MODEL PROMPT OUTPUT` takes a packed prompt
+and returns the prompt plus the new tokens in the same format.
+Choose `u32le` for a model with more than 65,536 entries, even
+if the prompt contains only small IDs. [Sampling options](#generate-from-saved-weights)
+use token units and the model's actual vocabulary. Byte checkpoints
+can use either command. Packed checkpoints require `generate_ids`.
+
+With the [tokenizer wheel](../../packages/bpe/README.md#fit-train-and-generate)
+installed, decode once at the end.
+
+```python
+from pathlib import Path
+from struct import iter_unpack
+import goo_bpe
+
+root = Path("target/packed")
+vocabulary = (root / "merges.bpe").read_bytes()
+reply = (root / "reply.ids").read_bytes()
+ids = [token for token, in iter_unpack("<H", reply)]
+assert len(ids) == 8 + 32
+response = goo_bpe.decode(ids, vocabulary)
+assert response.startswith(b"The compiler ")
+print(response.decode("utf-8", errors="replace"))
+```
+
+Both command hosts and both installed Python clients produced
+the same 40 IDs, or 80 bytes on disk. They decoded to 63 bytes
+beginning with `The compiler to`. This tiny training set produced
+fragments. Keep the original IDs if your tokenizer can produce
+the same text from different token sequences.
+
+### Compare vocabulary sizes
+
+A change in tokenization changes the unit of loss. The
+[benchmark](../../scripts/benchmark_bpe.ts) fits on training
+data only. It prepends one newline ID as validation context so
+the loss includes the first held-out token. Multiply mean loss
+by the number of predicted IDs and divide by the original byte
+count and `ln(2)` to get bits per source byte.
+
+```sh
+bun run scripts/benchmark_bpe.ts --rotary target/packed/train.md target/packed/held_out.md
+```
+
+Each model saw four passes through its training IDs. All used
+the same window, width, learning rate and four-batch shuffle
+as above. The table gives means over seeds 42, 43 and 44 on one
+CPU thread. The [original byte trainer comparison](../../packages/bpe/README.md#compare-vocabularies)
+uses a fixed update count instead.
+
+| Vocabulary | Training IDs | Held-out IDs | Updates | Bits per source byte |
+| ---: | ---: | ---: | ---: | ---: |
+| 256 | 28,713 | 4,869 | 76 | 4.317 |
+| 320 | 18,957 | 3,454 | 52 | 4.163 |
+| 512 | 13,302 | 2,767 | 36 | 4.005 |
+
+The 512-entry model had the lowest value for all three seeds.
+It had more parameters, longer spans of text per window and fewer
+optimizer steps. The result is specific to this small split.
+
 ## Stop at an optimizer update
 
 After preparing the [streaming inputs](#stream-a-collection-of-files),
@@ -184,7 +297,7 @@ through recovery was 649,448 KiB.
 
 ## Data and settings
 
-The [loader](src/data.goo) reads raw bytes, including newlines and
+By default the [loader](src/data.goo) reads raw bytes, including newlines and
 zeroes, from separate files with at least two bytes each. A window
 advances by `GOO_CONTEXT` bytes and includes one extra byte for the
 last label. Adjacent windows share one byte. Each byte after the
@@ -206,7 +319,8 @@ by the actual target count in that group, then clips the norm.
 | `GOO_SEED` | 42 | Nonnegative seed set before model construction |
 | `GOO_CONTEXT` | 64 | Targets per window, from 1 to 8,192 |
 | `GOO_SAMPLER` | `random` | Global random order, sequential `stream` or grouped `shuffle` |
-| `GOO_CORPUS_FORMAT`, `GOO_EVAL_FORMAT` | `text` | Single files or ordered `shards` for streaming |
+| `GOO_CORPUS_FORMAT`, `GOO_EVAL_FORMAT` | `text` | `text` for bytes, `u16le` or `u32le` for packed IDs, `shards` for manifests |
+| `GOO_VOCAB_SIZE` | 256 | From 2 to 262,144 entries for packed IDs. Byte files use 256 |
 | `GOO_SHUFFLE_BATCHES` | 8 | Batches per shuffle group, from 1 to 4,096. Used only in `shuffle` |
 | `GOO_BATCH_SIZE` | 8 | Rows per batch |
 | `GOO_ACCUMULATE` | 3 | Batches per AdamW step, including a final partial group |
@@ -275,6 +389,9 @@ Use the model's `max_length` as the limit on prompt width.
 
 ## Generate from saved weights
 
+For packed data, see [the ID command](#run-a-tokenizer-end-to-end).
+The following settings describe raw byte checkpoints.
+
 After [the example run](#try-a-restart), send the whole prompt to
 the model and save the response. Run in a shell with CPU PyTorch
 and the defaults from the example.
@@ -333,9 +450,13 @@ and check early stopping, partial writes and invalid checkpoints.
 
 ## Verify the experiment
 
+The [ID tests](../../tests/rotary_tokens.py) compare packed and
+raw representations, reproduce a mixed-width shuffled run on
+both hosts, and exercise ID 262,143 on CPU and CUDA.
+
 ```sh
-GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary rotary_training_command -- --ignored --nocapture
-GOO_DEVICE=cuda GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary rotary_training_command -- --ignored --nocapture
+GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary -- --ignored --nocapture
+GOO_DEVICE=cuda GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary -- --ignored --nocapture --test-threads=1
 ```
 
 The [restart checks](../../tests/rotary_updates.py) stop after

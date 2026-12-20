@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from struct import iter_unpack
 from unittest.mock import patch
 
 import torch
@@ -13,8 +14,27 @@ from torch.utils.data import DataLoader
 from transformer_reference import exact
 
 
+def encoding(path):
+  return {".u16le": "u16le", ".u32le": "u32le"}.get(path.suffix, "text")
+
+
+def read_ids(path):
+  data = path.read_bytes()
+  unit = encoding(path)
+  if unit == "text":
+    return data
+  code = "<H" if unit == "u16le" else "<I"
+  return [value for value, in iter_unpack(code, data)]
+
+
 def write_manifest(path, entries):
-  path.write_text(json.dumps([{"path": os.path.relpath(p, path.parent)} for p in entries]))
+  rows = []
+  for part in entries:
+    row = {"path": os.path.relpath(part, path.parent)}
+    if encoding(part) != "text":
+      row["format"] = encoding(part)
+    rows.append(row)
+  path.write_text(json.dumps(rows))
   return path
 
 
@@ -27,22 +47,28 @@ def fingerprint(parts):
   result = sha256()
   for path in parts:
     data = path.read_bytes()
+    if encoding(path) != "text":
+      result.update(b"2 " if encoding(path) == "u16le" else b"4 ")
     result.update(f"{len(data)} {sha256(data).hexdigest()}\n".encode("ascii"))
   return result.hexdigest()
 
 
 class Stream:
-  def __init__(self, train, held_out, shuffle=False, group=2):
+  def __init__(self, train, held_out, shuffle=False, group=2, vocab=256):
+    self.vocab = vocab
     self.train, self.held_out = train, held_out
     self.group = group if shuffle else 1
     self.options = dict(GOO_SAMPLER="shuffle" if shuffle else "stream")
     if shuffle:
       self.options["GOO_SHUFFLE_BATCHES"] = str(group)
-    if len(train) > 1:
-      self.options["GOO_CORPUS_FORMAT"] = "shards"
-    if len(held_out) > 1:
-      self.options["GOO_EVAL_FORMAT"] = "shards"
-    self.description = f"{self.options['GOO_SAMPLER']} {len(train)}+{len(held_out)} files"
+    for key, parts in [("GOO_CORPUS_FORMAT", train), ("GOO_EVAL_FORMAT", held_out)]:
+      if len(parts) > 1:
+        self.options[key] = "shards"
+      elif encoding(parts[0]) != "text":
+        self.options[key] = encoding(parts[0])
+    if encoding(train[0]) != "text":
+      self.options["GOO_VOCAB_SIZE"] = str(vocab)
+    self.description = f"{self.options['GOO_SAMPLER']} {len(train)}+{len(held_out)} files, vocab {vocab}"
 
   def paths(self, folder):
     def source(name, paths):
@@ -53,7 +79,7 @@ class Stream:
   def batches(self, epoch, fitting, collate):
     rows = []
     for path in self.train if fitting else self.held_out:
-      data = path.read_bytes()
+      data = read_ids(path)
       for start in range(0, len(data) - 1, 9):
         rows.append(torch.tensor(list(data[start:start + 10])))
     if fitting and self.options["GOO_SAMPLER"] == "shuffle":
@@ -68,13 +94,18 @@ class Stream:
 
   def verify(self, state):
     settings = state["settings"]
+    assert settings["config"]["vocab_size"] == self.vocab
+    if "GOO_VOCAB_SIZE" in self.options:
+      assert settings["token_format"] == "packed"
+    else:
+      assert "token_format" not in settings
     assert settings["train_sha256"] == fingerprint(self.train)
     assert settings["held_out_sha256"] == fingerprint(self.held_out)
     exact(settings["stream"], dict(version=1, sampler=self.options["GOO_SAMPLER"],
       train_format=self.options.get("GOO_CORPUS_FORMAT", "text"),
       eval_format=self.options.get("GOO_EVAL_FORMAT", "text"), shuffle_batches=self.group))
     for key, files in [("training", self.train), ("validation", self.held_out)]:
-      assert state[key]["tokens"] == sum(p.stat().st_size - 1 for p in files)
+      assert state[key]["tokens"] == sum(len(read_ids(p)) - 1 for p in files)
 
   def relocate(self, moved):
     if len(self.train) == 1:
@@ -83,7 +114,7 @@ class Stream:
     # A repeated path may be replaced by two distinct copies with the same bytes.
     parts = []
     for i, part in enumerate(self.train):
-      target = moved.with_name(f"relocated_{i}.raw")
+      target = moved.with_name(f"relocated_{i}{part.suffix}")
       target.write_bytes(part.read_bytes())
       parts.append(target)
     write_manifest(moved, parts)
@@ -154,7 +185,7 @@ def failures(folder, run, stream, native):
   changed = "checkpoint settings or input contents changed"
   for key, value, reason in [
     ("GOO_SAMPLER", "random", "shards require"), ("GOO_SAMPLER", "disk", "GOO_SAMPLER"),
-    ("GOO_CORPUS_FORMAT", "u16le", "GOO_CORPUS_FORMAT"),
+    ("GOO_CORPUS_FORMAT", "u8", "GOO_CORPUS_FORMAT"),
     ("GOO_EVAL_FORMAT", "jsonl", "GOO_EVAL_FORMAT"),
     ("GOO_SHUFFLE_BATCHES", "0", "GOO_SHUFFLE_BATCHES"),
     ("GOO_SHUFFLE_BATCHES", "4097", "GOO_SHUFFLE_BATCHES"),
@@ -164,7 +195,7 @@ def failures(folder, run, stream, native):
   bad = folder / "invalid.json"
   for data, reason in [
     ([], "at least one shard"), ([{"path": "part0", "extra": 2}], "unknown key"),
-    ([{"path": "part0", "format": "u16le"}], "expected text"),
+    ([{"path": "part0", "format": "u16le"}], "at least two token IDs"),
     ([{"path": "part0", "format": "jsonl"}], "expected text"),
     ([{"path": "invalid.json"}], "manifests separate"),
     ([{"path": "valid.json"}], "manifests separate"),
