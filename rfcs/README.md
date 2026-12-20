@@ -215,3 +215,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0194](0194-python-sequence-results.md) | Checked Python list and tuple results | Implemented |
 | [0195](0195-best-validation-state.md) | Select a checkpoint by validation loss | Proposed |
 | [0196](0196-python-batch-callbacks.md) | Typed batches and errors in Python callbacks | Proposed |
+| [0197](0197-causal-batches.md) | Variable-length batches for a causal language model | Proposed |
