@@ -232,3 +232,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0211](0211-python-unpacking.md) | Unpack Python iterables in bindings | Proposed |
 | [0212](0212-causal-attention.md) | Causal scaled dot product attention | Proposed |
 | [0213](0213-python-call-expansion.md) | Expand arguments in Python calls | Proposed |
+| [0214](0214-data-parallel-training.md) | Token-weighted data parallel training | Proposed |
