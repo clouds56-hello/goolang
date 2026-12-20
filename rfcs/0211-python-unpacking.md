@@ -76,6 +76,13 @@ variable-width batches explicitly.
   iterable by consuming it. A Python width mismatch is an exception
   from an operation during binding. It cannot skip a failed row,
   select another arm or silently filter a comprehension.
+- A parameter used by a later default must unpack once for the whole
+  call. First evaluate and convert supplied arguments as usual. If an
+  initializer needs a Python pattern, process parameters in order,
+  filling each omitted expression from earlier bindings before
+  binding that parameter. Share the original names, aliases and fields
+  across all initializers and the body. Do not replay a generator.
+  Keep the same rules for Goo and `#[python(defaults)]` calls.
 - Python imports require a Python host as before. The implementation
   must preserve the lifetime of early fields across later calls,
   garbage collection and interpreter reentry.
