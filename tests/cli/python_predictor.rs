@@ -136,3 +136,101 @@ fn torch_predictor_package_keeps_registered_layers() {
     }
   }
 }
+
+fn loader_example(language: &str) -> &'static str {
+  let (_, section) = include_str!("../../workloads/byte_predictor/README.md")
+    .split_once("## Consume a PyTorch DataLoader")
+    .unwrap();
+  rfc_sample(section, language)
+}
+
+#[test]
+fn loader_checks_tensor_keys_and_inferred_results_without_python() {
+  let temp = tempdir().unwrap();
+  let client = project(temp.path(), &[]);
+  let source = loader_example("rust");
+  write(&client, "src/main.goo", source);
+  let output = check_without_python(&client);
+  assert!(
+    output.status.success(),
+    "{}",
+    String::from_utf8_lossy(&output.stderr)
+  );
+  fails(&client, &["check", "-t", "wasm"], "Python import");
+  for (from, to, message) in [
+    (
+      "batch[\"input_ids\"]",
+      "batch[false]",
+      "expected str, found bool",
+    ),
+    (
+      "let mask =",
+      "let mask: str =",
+      "expected str, found torch.Tensor",
+    ),
+    (
+      "let logits =",
+      "let logits: str =",
+      "expected str, found torch.Tensor",
+    ),
+  ] {
+    write(&client, "src/main.goo", &source.replace(from, to));
+    let output = check_without_python(&client);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+      !output.status.success() && error.contains(message),
+      "{error}"
+    );
+  }
+}
+
+#[test]
+#[ignore = "requires installed PyTorch"]
+fn torch_loader_keeps_live_batches_and_tensor_gradients() {
+  let source = loader_example("rust");
+  let example = loader_example("python");
+  let probe = r#"
+multi fn kind(value: Tensor) -> int { 1n }
+multi fn kind(value: Batch) -> int { 2n }
+multi fn kind(value: PyObject) -> int { 3n }
+
+pub fn first(loader: Batches) -> Batch | None {
+  for batch in loader {
+    assert(kind(batch) == 2n);
+    assert(kind(batch["input_ids"]) == 1n);
+    return batch;
+  }
+  None
+}
+"#;
+  let script = format!(
+    "import sys\nsys.path.insert(0, '.')\n{example}\n{}",
+    include_str!("../fixtures/predictor_batches.py")
+  );
+  for paths in [vec![], vec![torch_type_path()]] {
+    let temp = tempdir().unwrap();
+    let client = project(temp.path(), &paths);
+    write(&client, "src/main.goo", &format!("{source}{probe}"));
+    for host in hosts() {
+      let result = run_python_client(&client, host, "client", ".", &script);
+      assert_eq!(result.stdout, loader_example("text").as_bytes());
+    }
+  }
+}
+
+#[test]
+#[ignore = "requires CPU PyTorch and local sockets for sharing tensors between two spawned workers"]
+fn torch_loader_workers_can_import_the_compiled_collator() {
+  let temp = tempdir().unwrap();
+  let client = project(temp.path(), &[]);
+  write(&client, "src/main.goo", loader_example("rust"));
+  for host in hosts() {
+    run_python_client(
+      &client,
+      host,
+      "client",
+      ".",
+      include_str!("../fixtures/predictor_workers.py"),
+    );
+  }
+}

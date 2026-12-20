@@ -82,6 +82,103 @@ invoke the current child modules. Replacing the projection with an
 `model.output.weight` afterward raises `AttributeError` because the
 container has no weight of its own.
 
+## Consume a PyTorch DataLoader
+
+A separate Goo client can accept the loader your Python code
+already uses. The [iterator signature](../../docs/python.md#keep-python-iterator-items-typed)
+describes one kind of loader. The [item signature](../../docs/python.md#read-python-items-by-key)
+applies to its tensor dictionary. Python keeps the original
+dictionary and the sampler still selects the rows.
+
+Use the [client manifest](../../rfcs/0267-byte-predictor-view.md#guide)
+in a directory next to `workloads/`. Save this as `src/main.goo`.
+
+```rust
+use predictor::batches::collate;
+use predictor::model::{BytePredictor, make_model};
+use python::PyObject;
+use python::builtins::dict as BatchDict;
+use python::collections::abc::Iterator;
+use python::torch::Tensor;
+use python::torch::utils::data::DataLoader;
+
+#[pyi]
+type Batches: DataLoader {
+  #[protocol(iter)]
+  fn batches(self) -> Iterator<Batch>;
+}
+
+#[pyi]
+type Batch: BatchDict {
+  #[protocol(getitem)]
+  fn field(self, _: str) -> Tensor;
+}
+
+pub fn make_predictor() -> BytePredictor {
+  make_model()
+}
+
+pub fn prepare(rows: [Tensor]) -> dict<str, Tensor> {
+  collate(rows)
+}
+
+pub fn visit(model: BytePredictor, loader: Batches, on_batch: PyObject) -> int {
+  let accept = on_batch$((Tensor, Tensor, Tensor) => bool);
+  let mut count = 0n;
+  for batch in loader {
+    let ids = batch["input_ids"];
+    let mask = batch["attention_mask"];
+    let logits = model(**batch)["logits"];
+    count += 1n;
+    if !accept(ids, mask, logits) { break; }
+  }
+  count
+}
+```
+
+From that client directory run `goo build . -t python -o client.pyc`.
+For a native extension use `goo build . -t extension -o client.so`.
+Keep just one build in the import directory. Run this Python script
+from the same directory with PyTorch installed.
+
+```python
+import torch
+from torch.utils.data import DataLoader
+import client
+
+rows = [torch.tensor(x) for x in [[0, 7, 4], [8, 9], [1, 0]]]
+loader = DataLoader(rows, batch_size=2, collate_fn=client.prepare)
+model = client.make_predictor()
+
+
+def receive(ids, mask, logits):
+  print(tuple(logits.shape), int(mask.sum()))
+  return True
+
+
+visited = client.visit(model, loader, receive)
+assert visited == 2
+```
+
+```text
+(2, 3, 256) 5
+(1, 2, 256) 2
+```
+
+The first batch contains five bytes and one padding position.
+The zero in the first row counts as a real byte. The final batch
+contains just one row. `receive` can return `False` to stop after
+the current batch. Goo makes no further request. A loader using
+workers may have prefetched more rows.
+
+This view fits the two tensor fields returned by `prepare`.
+`model(**batch)` forwards every key to PyTorch. If the loader adds
+metadata, pass only the arguments the model accepts. The [client
+test](../../tests/fixtures/predictor_batches.py) checks the original
+tensors, mask positions, hook output and gradients. A [second
+test](../../tests/fixtures/predictor_workers.py) lets two spawned
+workers import the compiled collator.
+
 ## Verify the result
 
 With one CPU thread, PyTorch 2.15.0 and seed 42, both builds matched
@@ -105,5 +202,6 @@ cargo test --locked --release --test cli python_types::predictor -- --include-ig
 
 The first command tests the compiled modules. The second installs the
 wheels in fresh environments. The third tests the [Goo caller](../../tests/cli/python_predictor.rs)
-with and without PyTorch type information. See [RFC 0264](../../rfcs/0264-byte-predictor-migration.md)
+with and without PyTorch type information. It also runs the worker
+test, which needs local sockets for sharing CPU tensors. See [RFC 0264](../../rfcs/0264-byte-predictor-migration.md)
 for a minimal DataLoader call.

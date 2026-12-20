@@ -120,7 +120,7 @@ fn python_client(target: &str, module: &str, source: &str, script: &str) {
   run_python_client(root, target, module, &file, script);
 }
 
-fn run_python_client(root: &Path, target: &str, module: &str, input: &str, script: &str) {
+fn run_python_client(root: &Path, target: &str, module: &str, input: &str, script: &str) -> Output {
   let suffix = if target == "python" { "pyc" } else { "so" };
   let output = format!("{module}.{suffix}");
   success(root, &["build", input, "-t", target, "-o", &output]);
@@ -146,6 +146,7 @@ assert loaded.samefile({output:?}), loaded
     String::from_utf8_lossy(&result.stdout),
     String::from_utf8_lossy(&result.stderr)
   );
+  result
 }
 
 fn rfc_sample<'a>(rfc: &'a str, language: &str) -> &'a str {
