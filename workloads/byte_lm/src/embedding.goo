@@ -7,7 +7,7 @@ use cursor::require;
 fn read_flag(options: PyObject, key: str) -> bool = operator::getitem;
 
 fn tied(options: PyObject) -> bool {
-  bool(operator::contains(options, "tie_embeddings")) && read_flag(options, "tie_embeddings")
+  "tie_embeddings" in options && read_flag(options, "tie_embeddings")
 }
 
 // Moving a module or assigning saved tensors can give the two keys

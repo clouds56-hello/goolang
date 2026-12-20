@@ -298,6 +298,8 @@ impl Builder<'_, '_> {
           Op::Keyed(table, Access::Contains, source.reg, Some(key.reg)),
         ))
       }
+      Ty::Never => Ok(source),
+      Ty::PyObject => self.python_contains(source, key, span),
       Ty::Str => self.primitive(Operation::Contains, source, Some(key), span),
       Ty::Bytes | Ty::ByteArray | Ty::MemoryView => {
         let (data, key) = (self.freeze(source), self.freeze(key));

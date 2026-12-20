@@ -85,6 +85,7 @@ pub enum PythonOp {
   Imported(String),
   Attribute(Reg, String),
   Index(Reg, PythonArg),
+  Contains(Reg, PythonArg),
   Slice(PythonArg, PythonArg),
   SetAttribute(Reg, String, PythonArg),
   SetItem(Reg, PythonArg, PythonArg),

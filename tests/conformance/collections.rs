@@ -133,3 +133,46 @@ fn membership_infers_the_key_width_and_preserves_left_to_right_evaluation() {
     "one true true false\ntrue true true\nkdtrue\ntrue 9\ntrue\n",
   );
 }
+
+#[test]
+fn negative_membership_preserves_probe_order_and_context() {
+  expect(
+    r#"
+    fn key() -> i32 { print("k"); 1 }
+    fn table() -> dict<int, str> { print("d"); {2: "two"} }
+    fn early() -> bool { key() not in { return false; } }
+    fn main() {
+      let values: dict<int, str> = {1: "one", 2: "two"};
+      println(1 not in values, 0 not in values, 3 not in table());
+      println(key() not in 2..4, key() not in [0, 1, 2], early());
+      println("oo" not in "goo", 120 not in b"abc", b"oo" not in bytearray(b"goo"));
+      println(1 + 2 not in 1..3 == true, 2 not in (1, 2), 4 not in {1, 2});
+      println([i for i in range(6) if i not in 1..=4]);
+      assert(true || key() not in range(10));
+      assert(!(false && key() not in range(10)));
+    }
+    "#,
+    "dfalse true true\nkkktrue false false\nfalse true false\ntrue false true\n[0, 5]\n",
+  );
+}
+
+#[test]
+fn not_stays_a_name_after_compound_statements() {
+  expect(
+    r#"
+    fn not(x: i32) -> bool { x not in [0, 2] }
+    fn probe(not: i32) -> bool {
+      if true { print("a"); }
+      not in [0, 1]
+    }
+    fn main() {
+      println(probe(1), not(3), ({ 3 }) not in [2, 3]);
+      let not = 1;
+      println(not not in range(2));
+      println([not for not in 0..3 if not not in [1]]);
+      println((if true { 4 } else { 5 }) not in [5]);
+    }
+    "#,
+    "atrue true false\nfalse\n[0, 2]\ntrue\n",
+  );
+}

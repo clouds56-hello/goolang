@@ -1,6 +1,6 @@
 // Only AdamW's trainable factors need gradients and optimizer state.
 use std::env::var;
-use python::{PyObject, torch, operator, math};
+use python::{PyObject, torch, math};
 use python::builtins as py;
 use python::contextlib::ExitStack;
 use python::torch::nn;
@@ -59,7 +59,7 @@ fn count(parameters: PyObject) -> int {
 
 // File keys use layer numbers for both single-layer and stacked models.
 fn targets(model: PyObject) -> [(str, PyObject)] {
-  let layers = if bool(operator::contains(model, "layer")) {
+  let layers = if "layer" in model {
     [model["layer"]]
   } else {
     [layer for layer in model["layers"]]

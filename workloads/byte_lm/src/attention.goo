@@ -22,7 +22,7 @@ fn record(model: PyObject, data: PyObject) {
 }
 
 fn restore(model: PyObject, data: PyObject) {
-  if bool(operator::contains(data, "attention")) {
+  if "attention" in data {
     let value = data["attention"];
     require(bool(operator::is_(py::type(value), py::str)) && str(value) == "sdpa", "attention");
     model.goo_attention = "sdpa";

@@ -204,7 +204,7 @@ See [RFC 0207](../rfcs/0207-python-arithmetic.md).
 
 ## Compare Python values
 
-A comparison involving a `PyObject` returns a `PyObject`. For
+A rich comparison involving a `PyObject` returns a `PyObject`. For
 example, a PyTorch tensor comparison gives a mask that can select
 the non-padding labels. Both the mask and the indexed tensor stay
 on their original device.
@@ -245,6 +245,49 @@ With PyTorch this prints `1.0 0.0 1.0`. See the
   several tensors, choose how to reduce their masks explicitly.
 
 See [RFC 0217](../rfcs/0217-python-comparisons.md).
+
+## Test membership in a Python object
+
+Use `key in source` or `key not in source` directly in a condition.
+Both give a Goo `bool`. A dictionary tests its keys, so a field
+containing `None` still counts as present.
+
+```rust
+use python::{PyObject, builtins as py};
+
+fn has_mask(batch: PyObject) -> bool {
+  "attention_mask" in batch && "error" not in batch
+}
+
+fn main() {
+  let batch = py::dict(attention_mask: [1, 1, 0]);
+  let stream = py::iter([4, 5, 6]);
+  println(has_mask(batch), 5 in stream, int(py::next(stream)));
+  println(4 not in [1, 2], 7 not in 1..7);
+}
+```
+
+This prints `true true 6` and `true true`. The iterator advances
+through 5, leaving 6 for the call to `next`. A failed search can
+exhaust the iterator. See the [trainer's mask check](../workloads/causal_epoch/src/batch.goo)
+and [optimizer validation](../workloads/causal_epoch/src/optimizer.goo).
+
+- For a `PyObject` source, supply a `PyObject` or a Goo scalar as
+  the key. Convert a collection explicitly, for example
+  `py::tuple([1, 2]) in table`. Python decides whether the key is
+  valid for that object.
+- Python checks the type's `__contains__` and tests its return value
+  for truth. It can fall back to iteration or integer indexing.
+  Exceptions propagate, including errors from comparisons during a
+  search. In particular, some tensor comparisons produce a mask
+  without a single truth value.
+- The operator evaluates the key first. The built-in function
+  `contains(source, key)` evaluates the source first. A local
+  function named `contains` still has its usual lexical scope.
+  Calling `source.contains(key)` on a Python object invokes its
+  own attribute.
+
+See [RFC 0230](../rfcs/0230-python-membership.md).
 
 ## Assign Python attributes and items
 

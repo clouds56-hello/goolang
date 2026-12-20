@@ -72,7 +72,7 @@ fn check_storage(weights: PyObject, tied: bool) {
       f"stored tensor {key}");
     if key != "head.weight" || !tied {
       let address = value.data_ptr();
-      require(!bool(operator::contains(seen, address)), f"shared tensor {key}");
+      require(address not in seen, f"shared tensor {key}");
       seen.add(address);
     }
   }
@@ -81,15 +81,15 @@ fn check_storage(weights: PyObject, tied: bool) {
 #[python(defaults)]
 pub fn load_model(path: str, device: str = "cpu") -> PyObject {
   let saved = read(path);
-  if !bool(operator::contains(saved, "format")) { return from_checkpoint(saved, device); }
+  if "format" not in saved { return from_checkpoint(saved, device); }
   require(bool(operator::is_(py::type(saved), py::dict)) && text(saved, "format") == FORMAT,
     "model format");
   let fields = ["version", "dimensions", "variant", "weights"];
   for key in fields {
-    require(bool(operator::contains(saved, key)), f"missing model field {key}");
+    require(key in saved, f"missing model field {key}");
   }
-  let count = if bool(operator::contains(saved, "bpe_vocab")) { 6 } else { 5 };
-  let extra = if bool(operator::contains(saved, "attention")) { 1 } else { 0 };
+  let count = if "bpe_vocab" in saved { 6 } else { 5 };
+  let extra = if "attention" in saved { 1 } else { 0 };
   require(int(py::len(saved)) == count + extra, "unknown model field");
   require(number(saved, "version") == VERSION, "model version");
   let options = saved["dimensions"];

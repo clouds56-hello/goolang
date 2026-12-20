@@ -306,6 +306,10 @@ impl Builder {
         self.pair(*cursor, *end);
         self.asm.op(Call, 2);
       }
+      PythonOp::Contains(source, key) => {
+        self.pair(key.reg, *source);
+        self.asm.op(ContainsOp, 0);
+      }
       PythonOp::IsEnd(item, end) => {
         self.pair(*item, *end);
         self.asm.op(IsOp, 0);

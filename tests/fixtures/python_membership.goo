@@ -1,0 +1,75 @@
+use python::{PyObject, builtins as py};
+
+type Object = PyObject;
+
+pub fn member(key: Object, source: Object) -> bool { key in source }
+
+pub fn absent(key: Object, source: Object) -> bool { key not in source }
+
+pub fn call(source: Object, key: Object) -> bool { contains(source, key) }
+
+pub fn method(source: Object, key: Object) -> Object { source.contains(key) }
+
+pub fn scalars(source: Object) -> [bool] {
+  [None in source, false in source, true in source, 7 in source,
+    123456789123456789n in source, -0.25 in source, "hello" in source,
+    b"\x00\xff" in source, 1j in source]
+}
+
+pub fn select(source: Object, keys: Object) -> [Object] {
+  [key for key in keys if key in source]
+}
+
+pub fn missing(source: Object, keys: [str]) -> [str] {
+  [key for key in keys if key not in source]
+}
+
+pub fn check(batch: Object) -> bool {
+  "ids" in batch && "mask" in batch && "error" not in batch
+}
+
+pub fn dynamic(source: Object) -> bool {
+  py::tuple([1, 2]) in source
+}
+
+pub fn order(make: Object) -> (bool, bool, bool) {
+  (make("key") in make("source"), make("key") not in make("source"),
+    contains(make("source"), make("key")))
+}
+
+pub fn alias(first: Object, second: Object) -> bool {
+  let mut key = first;
+  key in { key = second; py::list([key]) }
+}
+
+pub fn left_exit(make: Object) -> bool {
+  ({ return bool(make("left")); }) not in make("source")
+}
+
+pub fn right_exit(make: Object) -> bool {
+  make("key") in { return bool(make("right")); }
+}
+
+pub fn guarded(manager: Object, key: Object, source: Object) -> bool {
+  with manager { return key not in source; }
+  true
+}
+
+pub fn captured(source: Object) -> Object {
+  PyObject::callback((key: Object) => key in source)
+}
+
+pub fn branch(key: Object, source: Object) -> str {
+  if key in source { "present" } else { "missing" }
+}
+
+#[python(defaults)]
+pub fn optional(source: Object, skip: bool = "skip" in source) -> bool { skip }
+
+fn keep<T>(value: T) -> T { value }
+multi fn choose(item: bool) -> i32 { if item { 11 } else { 12 } }
+multi fn choose(item: Object) -> i32 { 13 }
+
+pub fn inferred(key: Object, source: Object) -> (i32, i32) {
+  (choose(keep(key) in keep(source)), choose(key not in source))
+}

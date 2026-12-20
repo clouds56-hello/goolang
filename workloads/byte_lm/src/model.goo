@@ -108,7 +108,7 @@ fn hidden_states(model: PyObject, inputs: PyObject) -> PyObject {
   };
   let recompute = policy(model);
   let mut state = hidden;
-  if bool(operator::contains(model, "layer")) {
+  if "layer" in model {
     state = apply_layer(model["layer"], hidden, mask, recompute);
   } else {
     for layer in model["layers"] {

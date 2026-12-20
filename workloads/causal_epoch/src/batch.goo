@@ -1,6 +1,6 @@
 // Accept the caller's batch mapping and forward every model option except
 // labels. Compute the next-token objective exactly once, outside the model.
-use python::{PyObject, torch, operator};
+use python::{PyObject, torch};
 use python::builtins as py;
 use python::collections::abc::Mapping;
 use python::torch::nn::functional;
@@ -46,7 +46,7 @@ impl Batch {
       return Result::Err("expected int64 labels matching input_ids");
     }
     let mut targets = labels[.., 1..];
-    if bool(operator::contains(inputs, "attention_mask")) {
+    if "attention_mask" in inputs {
       let mask = inputs["attention_mask"];
       if !valid_mask(mask, shape, device) {
         return Result::Err("expected a binary attention_mask matching input_ids");

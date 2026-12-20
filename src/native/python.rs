@@ -449,6 +449,11 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
         self.positional(start),
         self.positional(stop)
       ),
+      PythonOp::Contains(base, key) => format!(
+        "py_contains(r[{base}], {}(r[{}]))",
+        self.converter(&key.ty),
+        key.reg
+      ),
       PythonOp::Index(base, key) => format!(
         "py_item(r[{base}], {}(r[{}]))",
         self.converter(&key.ty),

@@ -1,6 +1,6 @@
 # RFC 0230 · Membership with Python objects
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python iteration](../docs/python.md), [comparisons](0217-python-comparisons.md), [Goo operators](../docs/language.md#operators)
 
@@ -95,5 +95,22 @@ missing values while preserving the existing union type test?
 
 ## Decision and evidence
 
-Proposed to remove repeated conversions and extra imports in
-training code while retaining Python's membership semantics.
+Implemented in the [parser](../src/parser.rs) and
+[checker](../src/check/python.rs). The CPython emitter uses
+`CONTAINS_OP` and the native host uses `PySequence_Contains`.
+A source expression that returns early now skips the operation.
+The [Python client](../tests/fixtures/python_membership.py)
+exercises real iteration, special lookup, exception handling,
+evaluation order and reentrant callbacks on both hosts.
+[Tensor checks](../tests/fixtures/python_membership_tensors.py)
+also verified NumPy, PyTorch, gradient history and ambiguous truth.
+
+Both verification builds passed 4,791 checks each across CPython
+3.12.11, 3.13.13 and 3.14.10. All 1,049 native conformance cases
+passed, including [negative membership](../tests/conformance/collections.rs)
+with a variable named `not`. Both new wheel installations and all
+three rotary integration suites passed. The [epoch loop](../workloads/causal_epoch/src/optimizer.goo)
+and related workloads use 33 direct membership expressions in
+place of explicit calls through `operator`. The byte model checks
+also covered generation, accumulation, validation selection,
+low-rank adapters and standalone weights.

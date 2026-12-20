@@ -160,6 +160,13 @@ static W py_imported(const char *path) {
   return py_hold(Py_NewRef(value));
 }
 
+static W py_contains(W ref, PyObject *key) {
+  int result = PySequence_Contains(py_get(ref), key);
+  drop(key);
+  if (result < 0) py_error();
+  return (W)result;
+}
+
 static W py_item(W ref, PyObject *key) {
   PyObject *item = PyObject_GetItem(py_get(ref), key);
   drop(key);

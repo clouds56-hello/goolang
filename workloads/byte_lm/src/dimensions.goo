@@ -25,7 +25,7 @@ struct Dimensions {
 fn read(options: PyObject, key: str) -> i32 = operator::getitem;
 
 fn option(options: PyObject, key: str, fallback: i32) -> i32 {
-  if bool(operator::contains(options, key)) { read(options, key) } else { fallback }
+  if key in options { read(options, key) } else { fallback }
 }
 
 impl Dimensions {
@@ -100,7 +100,7 @@ impl Dimensions {
 }
 
 pub fn model_config(model: PyObject) -> PyObject {
-  let (first, layers) = if bool(operator::contains(model, "layer")) {
+  let (first, layers) = if "layer" in model {
     (model["layer"], 1)
   } else {
     (model["layers"][0], i32(py::len(model["layers"])))

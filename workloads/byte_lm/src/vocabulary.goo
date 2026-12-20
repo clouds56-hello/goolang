@@ -59,7 +59,7 @@ fn stored(options: PyObject, key: str) -> bytes = operator::getitem;
 fn attached(model: PyObject, key: str, fallback: bytes) -> bytes = py::getattr;
 
 fn saved_vocabulary(settings: PyObject, count: i32) -> bytes {
-  if !bool(operator::contains(settings, "bpe_vocab")) { return b""; }
+  if "bpe_vocab" not in settings { return b""; }
   let data = stored(settings, "bpe_vocab");
   require(vocab_size(data) == Result::Ok(count), "byte-pair vocabulary");
   data

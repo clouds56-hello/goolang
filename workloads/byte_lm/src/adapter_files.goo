@@ -72,7 +72,7 @@ fn factor(
       .and_then(t => t.require_shape([rows, cols])).is_ok() ||
     !bool(value.is_contiguous()) || int(value.storage_offset()) != 0 ||
     int(value.untyped_storage().nbytes()) != rows * cols * 4 ||
-    bool(operator::contains(seen, value.data_ptr())) || !bool(value.isfinite().all().item()) {
+    value.data_ptr() in seen || !bool(value.isfinite().all().item()) {
     return Result::Err(f"invalid adapter factor {name}");
   }
   seen.add(value.data_ptr());
@@ -118,7 +118,7 @@ pub fn load_adapted_model(
     return Result::Err("invalid adapter fields");
   }
   for key in fields {
-    if !bool(operator::contains(data, key)) { return Result::Err(f"missing adapter field {key}"); }
+    if key not in data { return Result::Err(f"missing adapter field {key}"); }
   }
   if !exact_type(data["format"], py::str) || str(data["format"]) != FORMAT ||
     !exact_type(data["version"], py::int) || int(data["version"]) != VERSION {

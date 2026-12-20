@@ -1352,12 +1352,20 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 | Addition and subtraction | `+`, `-` |
 | Shifts | `<<`, `>>` |
 | [Bounded ranges](#bounded-ranges) | `..`, `..=` |
-| Ordering and membership | `<`, `<=`, `>`, `>=`, `in` |
+| Ordering and membership | `<`, `<=`, `>`, `>=`, `in`, `not in` |
 | Equality and type test | `==`, `!=`, `is` |
 | Bitwise operations, in descending order | `&`, `^`, <code>&#124;</code> |
 | Short-circuit logic, in descending order | `&&`, <code>&#124;&#124;</code> |
 
 With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. Use [`divmod(a, b)`](primitives.md#quotient-and-remainder) for the floor quotient and its remainder. `**` always produces an `int`. Use [`pow(a, b, m)`](primitives.md#modular-powers) for a modular power or inverse. Equality compares scalar values, including mixed numeric types. Use `+` to concatenate strings, binary sequences, lists or [tuples](#concatenating-tuples) and `*` to repeat them. For [tuple repetition](#repeating-a-tuple), use a positive integer literal or constant.
+
+Use `key not in values` for `!(key in values)`. Both evaluate
+the key before the collection. The word `not` still works as a
+name. Write `(if flag { a } else { b }) not in values` with
+parentheses around the conditional. An unparenthesized block,
+`if`, `match` or `loop` ending in `}` can end a statement before
+a binding named `not`. [Python membership](python.md#test-membership-in-a-python-object)
+also returns a Goo `bool`.
 
 On Python hosts a `PyObject` operand can select [Python arithmetic](python.md#arithmetic-with-python-values).
 Arithmetic and [rich comparisons](python.md#compare-python-values)

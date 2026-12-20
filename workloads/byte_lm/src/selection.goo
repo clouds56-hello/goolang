@@ -38,12 +38,12 @@ fn selection(held_out: Option<Validation>) -> Option<Best> {
 
 impl Best {
   fn restore(self, saved: PyObject, start: int) {
-    if !bool(operator::contains(saved, "best_validation")) { return; }
+    if "best_validation" not in saved { return; }
     let record = saved["best_validation"];
     require(bool(operator::is_(py::type(record), py::dict)) && int(py::len(record)) == 4,
       "best validation record");
     for key in ["dataset", "step", "loss", "tokens"] {
-      require(bool(operator::contains(record, key)), "best validation record");
+      require(key in record, "best validation record");
     }
     require(bool(operator::eq(record["dataset"], self.dataset)), "validation dataset");
     let step = number(record, "step");

@@ -50,7 +50,7 @@ fn check_parameters(weights: PyObject, expected: PyObject, device: str) {
   let keys = parameter_names(expected);
   require(int(py::len(weights)) == int(keys.len()), "parameter count");
   for key in keys {
-    require(bool(operator::contains(weights, key)), f"missing parameter {key}");
+    require(key in weights, f"missing parameter {key}");
     let weight = weights[key];
     require(float32(weight).and_then(t => t.require_device(device)).is_ok() &&
       bool(operator::eq(weight.shape, expected[key].shape)), f"parameter {key}");
@@ -75,14 +75,14 @@ pub fn load_checkpoint(path: str, device: str = "cpu") -> PyObject {
 }
 
 fn from_checkpoint(saved: PyObject, device: str) -> PyObject {
-  require(!bool(operator::contains(saved, "format")) && bool(operator::contains(saved, "version")) &&
+  require("format" not in saved && "version" in saved &&
     number(saved, "version") == VERSION,
     "version (expected a full training checkpoint)");
-  require(bool(operator::contains(saved, "settings")) && bool(operator::contains(saved, "model")),
+  require("settings" in saved && "model" in saved,
     "missing model or settings");
   let settings = saved["settings"];
   let dims = Dimensions::from_settings(settings);
-  require(bool(operator::contains(settings, "model")), "missing model variant");
+  require("model" in settings, "missing model variant");
   let vocab = saved_vocabulary(settings, dims.vocab_size);
   let model = restore(saved["model"], dims, str(settings["model"]), device);
   restore_attention(model, settings);

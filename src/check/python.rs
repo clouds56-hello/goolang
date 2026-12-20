@@ -41,7 +41,28 @@ fn checked_value(ty: &Ty) -> bool {
   }
 }
 
+fn operand(value: Value, operation: &str, span: Span) -> Result<PythonArg> {
+  if value.ty != Ty::PyObject && value.ty.scalar().is_none() {
+    return Err(span.error(format!(
+      "Python {operation} requires a scalar or PyObject, found {}",
+      value.ty
+    )));
+  }
+  Ok(PythonArg {
+    reg: value.reg,
+    ty: value.ty,
+  })
+}
+
 impl Builder<'_, '_> {
+  pub(super) fn python_contains(&mut self, source: Value, key: Value, span: Span) -> Result<Value> {
+    if key.ty == Ty::Never {
+      return Ok(key);
+    }
+    let op = PythonOp::Contains(source.reg, operand(key, "membership", span)?);
+    Ok(self.value(Ty::Bool, Op::Python(Box::new(op))))
+  }
+
   pub(super) fn python_binary(
     &mut self,
     op: Binary,
@@ -52,24 +73,14 @@ impl Builder<'_, '_> {
     if left.ty == Ty::Never || right.ty == Ty::Never {
       return Ok(Value::never());
     }
-    let operand = |value: Value| {
-      if value.ty != Ty::PyObject && value.ty.scalar().is_none() {
-        let operation = if op.is_comparison() {
-          "comparison"
-        } else {
-          "arithmetic"
-        };
-        return Err(span.error(format!(
-          "Python {operation} requires a scalar or PyObject, found {}",
-          value.ty
-        )));
-      }
-      Ok(PythonArg {
-        reg: value.reg,
-        ty: value.ty,
-      })
+    let operation = if op.is_comparison() {
+      "comparison"
+    } else {
+      "arithmetic"
     };
-    Ok(self.python_value(PythonOp::Binary(op, operand(left)?, operand(right)?)))
+    let left = operand(left, operation, span)?;
+    let right = operand(right, operation, span)?;
+    Ok(self.python_value(PythonOp::Binary(op, left, right)))
   }
 
   // A function type has no labels. Only a closure constructed by this

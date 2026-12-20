@@ -1,6 +1,6 @@
 use datasets::shards::{Encoding, Shard, read_manifest};
 use documents::Documents;
-use python::{PyObject, operator};
+use python::PyObject;
 use python::builtins as py;
 use python::pathlib::Path;
 use std::env::var;
@@ -116,7 +116,7 @@ fn check_files(training: Dataset, validation: Option<Dataset>) {
   }
   for key in ["GOO_SAVE_STATE", "GOO_CHECKPOINT", "GOO_RESUME", "GOO_BPE_VOCAB", "GOO_BEST_STATE"] {
     let path = var(key).unwrap_or("");
-    if path != "" && bool(Path(path).exists()) && bool(operator::contains(files, identity(path))) {
+    if path != "" && bool(Path(path).exists()) && identity(path) in files {
       println(f"{key} and corpus inputs need distinct files.");
       assert(false);
     }

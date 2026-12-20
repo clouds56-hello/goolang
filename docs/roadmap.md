@@ -8,13 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, simplify Python dictionary and identity checks in the
-trainer. Then address the memory cost of projecting every
-position onto a large tokenizer vocabulary at once.
+Next, make identity checks on live Python values as direct as
+membership. Keep Goo's union type tests and narrowing intact.
+Then reduce the peak memory used to score large vocabularies.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Simplify Python integration | Make identity and membership checks on Python objects as direct as comparisons in Goo |
+| 1 | Test Python identity | Recognize absent values and shared Python objects without calling equality hooks |
 | 2 | Train with a larger vocabulary | Bound temporary logits storage, verify gradients and measure the cost of splitting the output projection |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -508,6 +508,14 @@ uses PyTorch's causal flag for padded training and validation.
 matched the dense model's scores and gradients on CPU and CUDA.
 [Measurements](../workloads/attention_profile/README.md) cover
 both right padding and gaps through 4,096 columns.
+
+### 54. Test Python membership in Goo
+
+[Membership tests](python.md#test-membership-in-a-python-object)
+now work directly on Python objects. A mapping tests keys and
+an iterator advances through the first match. The data, training
+and checkpoint code now uses `in` and `not in` for 33 such checks.
+Static collections also accept `not in` on every target.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

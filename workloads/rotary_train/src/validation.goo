@@ -89,7 +89,7 @@ fn optimizer(job: Experiment, saved: PyObject, updates: int) -> bool {
 fn read_cursor(job: Experiment, saved: PyObject) -> Result<Cursor, str> {
   let epoch = count(saved, "epoch");
   if count(saved, "version") == COMPLETE {
-    if epoch < 1 || bool(operator::contains(saved, "partial")) ||
+    if epoch < 1 || "partial" in saved ||
       !report(saved.get("training"), job.training, job.steps) ||
       !report(saved.get("validation"), job.validation, 0n) {
       return Result::Err("invalid checkpoint progress");
@@ -98,7 +98,7 @@ fn read_cursor(job: Experiment, saved: PyObject) -> Result<Cursor, str> {
   }
   let data = saved.get("partial");
   if epoch < 0 || job.options.sampler == "random" || !exact(data, py::dict) ||
-    bool(operator::contains(saved, "training")) || bool(operator::contains(saved, "validation")) ||
+    "training" in saved || "validation" in saved ||
     !exact(data.get("loss_sum"), py::float) {
     return Result::Err("invalid partial progress");
   }

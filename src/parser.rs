@@ -1262,10 +1262,7 @@ impl<'s> Parser<'s> {
         if allow_collection && stmts.is_empty() && self.eat(":") {
           return self.dict_expression(expr);
         }
-        let compound = matches!(
-          expr.value,
-          ExprKind::Block(_) | ExprKind::Loop(..) | ExprKind::If(..) | ExprKind::Match(..)
-        );
+        let compound = compound_statement(&expr);
         if allow_collection && stmts.is_empty() && self.text() == "for" {
           let first = self.since(stmt_start);
           if let Some(set) = self.set_or_for(&mut stmts, first, expr, compound)? {
@@ -1570,15 +1567,26 @@ impl<'s> Parser<'s> {
       } else if min_bp <= 7 && self.eat("is") {
         ExprKind::Is(Box::new(lhs), self.ty()?)
       } else {
-        let Some((bp, op)) = binary(self.text()) else {
+        // Preserve a separate statement starting with a variable named
+        // 'not' after a bare compound expression. Parentheses disambiguate.
+        let negated = self.text() == "not"
+          && self.tokens[self.pos + 1].value.text() == "in"
+          && !(self.tokens[self.pos - 1].value.text() == "}" && compound_statement(&lhs));
+        let Some((bp, op)) = binary(if negated { "in" } else { self.text() }) else {
           break;
         };
         if bp < min_bp || self.long_assignment() {
           break;
         }
-        self.pos += 1;
+        self.pos += 1 + usize::from(negated);
         let rhs = self.expr_bp(bp + u8::from(op != Binary::Pow), mode)?;
-        ExprKind::Binary(op, Box::new(lhs), Box::new(rhs))
+        let result = ExprKind::Binary(op, Box::new(lhs), Box::new(rhs));
+        if negated {
+          self.grow(start)?;
+          ExprKind::Unary(Unary::Not, Box::new(self.since(start).at(result)))
+        } else {
+          result
+        }
       };
       self.grow(start)?;
       lhs = self.since(start).at(kind);
@@ -2380,6 +2388,13 @@ impl<'s> Parser<'s> {
     };
     Ok(self.since(start).at(kind))
   }
+}
+
+fn compound_statement(expr: &Expr) -> bool {
+  matches!(
+    expr.value,
+    ExprKind::Block(_) | ExprKind::Loop(..) | ExprKind::If(..) | ExprKind::Match(..)
+  )
 }
 
 fn binary(s: &str) -> Option<(u8, Binary)> {

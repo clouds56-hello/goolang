@@ -1,6 +1,6 @@
 // The cache belongs to one request. Store keys and values in
 // [batch, heads, time, head_dim] order and never read a future slot.
-use python::{PyObject, operator, torch};
+use python::{PyObject, torch};
 use python::torch::nn::functional;
 use attention::{project, finish};
 use model::normalize;
@@ -42,7 +42,7 @@ struct Cache {
 
 impl Cache {
   fn new(model: PyObject, rows: int, capacity: int) -> Self {
-    let layers = if bool(operator::contains(model, "layer")) {
+    let layers = if "layer" in model {
       [LayerCache::new(model["layer"], rows, capacity)]
     } else {
       [LayerCache::new(layer, rows, capacity) for layer in model["layers"]]

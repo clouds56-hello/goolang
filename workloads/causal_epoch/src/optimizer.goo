@@ -24,7 +24,7 @@ fn parameters(model: PyObject, optimizer: PyObject) -> Result<PyObject, str> {
   for group in optimizer.param_groups {
     for p in group["params"] {
       let key = py::id(p);
-      if !bool(operator::contains(all, key)) || bool(operator::contains(seen, key)) {
+      if key not in all || key in seen {
         return Result::Err("expected distinct optimizer parameters from this model");
       }
       seen.add(key);

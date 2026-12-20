@@ -52,7 +52,9 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
             visit(&mut left.reg);
             visit(&mut right.reg);
           }
-          PythonOp::Index(base, value) | PythonOp::SetAttribute(base, _, value) => {
+          PythonOp::Index(base, value)
+          | PythonOp::Contains(base, value)
+          | PythonOp::SetAttribute(base, _, value) => {
             visit(base);
             visit(&mut value.reg);
           }
