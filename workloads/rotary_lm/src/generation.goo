@@ -2,7 +2,7 @@ use python::{PyObject, torch, types};
 use tensors::modes::ModuleModes;
 use tensors::sampling::Sampling;
 use positions::{Positions, frequencies, validate};
-use block::apply_block;
+use block::{Heads, apply_block};
 use cache::Cache;
 
 struct Prompt {
@@ -32,7 +32,7 @@ impl Prompt {
     Self { output, present, rows, width }
   }
 
-  fn full(self, model: PyObject, heads: int, rates: PyObject, start: int, end: int) -> PyObject {
+  fn full(self, model: PyObject, heads: Heads, rates: PyObject, start: int, end: int) -> PyObject {
     let ids = self.output[.., start..end];
     let mask = self.present.map(m => m[.., start..end]);
     let positions = Positions::prefix(ids, mask, rates);
@@ -41,15 +41,13 @@ impl Prompt {
     x
   }
 
-  fn extend(self, model: PyObject, options: Sampling, limit: int, use_cache: bool) -> int {
+  fn extend(self, model: PyObject, heads: Heads, options: Sampling, limit: int, use_cache: bool) -> int {
     let count = options.max_new_tokens;
     let sampler = options.start(self.output);
-    let heads = int(model.config["heads"]);
-    let head_width = floor_div(int(model.config["width"]), heads);
-    let rates = frequencies(model.tokens, head_width);
+    let rates = frequencies(model.tokens, heads.width);
     let capacity = min(limit, self.width + count - 1);
     let cache = if use_cache && capacity > self.width {
-      Option::Some(Cache::new(model.blocks, heads, head_width, self.rows, capacity, rates))
+      Option::Some(Cache::new(model.blocks, heads, self.rows, capacity, rates))
     } else { Option::None };
     for i in range(i32(count)) {
       let end = self.width + i;
@@ -89,6 +87,9 @@ pub fn generate(
     }
   }
   if max_new_tokens == 0 { return Result::Ok(input_ids.clone()); }
+  let heads = Heads::new(
+    int(model.config["width"]), int(model.config["heads"]), int(model.config.get("kv_heads", 0)),
+  )?;
   let prompt = Prompt::new(input_ids, present, max_new_tokens);
   let mut columns = prompt.width;
   let device = input_ids.device;
@@ -96,7 +97,7 @@ pub fn generate(
   with torch::random.fork_rng(devices: devices), torch::no_grad(),
     torch::autocast(device.type, enabled: false), ModuleModes::capture(model) {
     model.eval();
-    columns = prompt.extend(model, options, limit, use_cache);
+    columns = prompt.extend(model, heads, options, limit, use_cache);
   }
   // Return the original columns, including any right padding or gaps.
   if present.is_some() { prompt.output[.., ..prompt.width] = input_ids; }

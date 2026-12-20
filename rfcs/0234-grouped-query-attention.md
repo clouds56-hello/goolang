@@ -1,6 +1,6 @@
 # RFC 0234 · Grouped-query attention for the rotary decoder
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [rotary decoder](0220-rotary-decoder.md), [rotary generation](0223-rotary-generation.md), [compact attention](0229-compact-rotary-attention.md), [chunked loss](0233-chunked-projection-loss.md)
 
@@ -102,5 +102,25 @@ given the prompt mask and head dimensions?
 
 ## Decision and evidence
 
-Proposed for models that can trade key/value capacity for lower
-per-request cache memory.
+Implemented. Keep the ordinary attention call for equal head
+counts. For a smaller valid count, use reduced key and value
+projections and request grouped attention directly from PyTorch.
+This avoids storing an expanded cache. The [generation tests](../tests/rotary_generation.py)
+measured eight distinct buffers for two 1,024-column prompts,
+four query heads and four layers. Four, two and one key/value
+heads used 4,220, 2,110 and 1,055 KiB on both CPU and CUDA.
+The [five-request comparisons](../workloads/rotary_lm/README.md#measure-grouped-caches)
+showed no consistent speedup.
+
+An [independent decoder](../tests/rotary_reference.py) repeated
+the shared heads explicitly. Bytecode and native tests checked
+forward passes, every gradient and three AdamW updates, compact
+layouts over 128 padding masks, BF16 against FP32, incremental
+logits and evictions. The seeded equal-head model preserved its
+state, initialization and configuration. Grouped packed training
+with compact attention and chunked loss matched full checkpoint
+state across restarts after updates 1 and 5, in FP32 and BF16
+on CPU and CUDA. The three rotary integration suites and both
+fresh wheel clients passed. The checked Python environment used
+PyTorch 2.15.0. Runtime support for grouped attention remains a
+requirement for the opt-in path.

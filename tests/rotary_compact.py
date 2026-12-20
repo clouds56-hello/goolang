@@ -7,14 +7,14 @@ import torch
 from torch.nn import functional
 
 
-def check_layouts(api, device):
+def check_layouts(api, device, kv_heads=0):
   rfc = Path(__file__).resolve().parent.parent / "rfcs/0229-compact-rotary-attention.md"
   example = rfc.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
   exec(compile(example, str(rfc), "exec"), {})
 
   torch.manual_seed(821)
-  dense = api.make_decoder(23, 16, 2, 2, 31, 7).to(device, torch.float64)
-  compact = api.make_decoder(23, 16, 2, 2, 31, 7, True).to(device, torch.float64)
+  dense = api.make_decoder(23, 16, 2, 2, 31, 7, kv_heads=kv_heads).to(device, torch.float64)
+  compact = api.make_decoder(23, 16, 2, 2, 31, 7, True, kv_heads=kv_heads).to(device, torch.float64)
   compact.load_state_dict(dense.state_dict())
   seen = []
   handle = compact.tokens.register_forward_pre_hook(lambda owner, args: seen.append(args[0]))
@@ -42,7 +42,10 @@ def check_layouts(api, device):
         ones.assert_not_called()
       assert len(calls.call_args_list) == 2
       for call in calls.call_args_list:
-        assert len(call.args) == 3 and call.kwargs == {"is_causal": True}
+        expected_args = {"is_causal": True}
+        if kv_heads:
+          expected_args["enable_gqa"] = True
+        assert len(call.args) == 3 and call.kwargs == expected_args
     assert len(seen) == 1
     if mask is patterns:
       indices = mask.long().argsort(stable=True, descending=True)
@@ -61,4 +64,4 @@ def check_layouts(api, device):
     for name, param in compact.named_parameters():
       torch.testing.assert_close(param.grad, dense.get_parameter(name).grad, **close)
   handle.remove()
-  print(device, "128 padding patterns matched dense logits and gradients without explicit masks")
+  print(device, kv_heads or 2, "KV heads, 128 padding patterns matched dense logits and gradients")

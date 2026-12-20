@@ -1,6 +1,6 @@
 // Caches are private to a single decode and never enter state_dict().
 use python::{PyObject, torch};
-use block::{project, attend, finish};
+use block::{Heads, project, finish};
 use positions::Positions;
 
 struct Layer {
@@ -15,14 +15,14 @@ impl Layer {
     Self { block, keys, values: torch::empty_like(keys) }
   }
 
-  fn apply(self, x: PyObject, heads: int, positions: Positions, start: int, end: int) -> PyObject {
+  fn apply(self, x: PyObject, heads: Heads, positions: Positions, start: int, end: int) -> PyObject {
     let (q, k, v) = project(self.block, x, heads, positions);
     self.keys[.., .., start..end, ..] = k;
     self.values[.., .., start..end, ..] = v;
     let attended = if start == 0 {
-      attend(q, k, v, positions.allowed, true)
+      heads.attend(q, k, v, positions.allowed, true)
     } else {
-      attend(q, self.keys[.., .., ..end, ..], self.values[.., .., ..end, ..],
+      heads.attend(q, self.keys[.., .., ..end, ..], self.values[.., .., ..end, ..],
         positions.allowed, false)
     };
     finish(self.block, x, attended)
@@ -30,16 +30,16 @@ impl Layer {
 }
 
 struct Cache {
-  heads: int,
+  heads: Heads,
   layers: [Layer],
   rates: PyObject,
 }
 
 impl Cache {
   fn new(
-    blocks: PyObject, heads: int, head_width: int, rows: int, capacity: int, rates: PyObject,
+    blocks: PyObject, heads: Heads, rows: int, capacity: int, rates: PyObject,
   ) -> Self {
-    let shape = [rows, heads, capacity, head_width];
+    let shape = [rows, heads.kv, capacity, heads.width];
     let layers = [Layer::new(block, shape) for block in blocks];
     Self { heads, layers, rates }
   }

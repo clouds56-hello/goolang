@@ -9,12 +9,53 @@ fn projection(inputs: int, outputs: int) -> PyObject {
   nn::Linear(inputs, outputs, bias: false)
 }
 
-fn make_block(width: int, ff_width: int) -> PyObject {
+struct Heads {
+  queries: int,
+  kv: int,
+  width: int,
+}
+
+impl Heads {
+  fn new(width: int, queries: int, kv_heads: int) -> Result<Self, str> {
+    if width < 1 || queries < 1 || width % (2n * queries) != 0 {
+      return Result::Err("width must provide an even number of coordinates per head");
+    }
+    let kv = if kv_heads == 0 { queries } else { kv_heads };
+    if kv < 1 || queries % kv != 0 {
+      return Result::Err("kv_heads must be zero or a positive divisor of heads");
+    }
+    Result::Ok(Self { queries, kv, width: floor_div(width, queries) })
+  }
+
+  fn grouped(self) -> bool { self.kv != self.queries }
+
+  fn attend(
+    self, q: PyObject, k: PyObject, v: PyObject, mask: Option<PyObject>, causal: bool,
+  ) -> PyObject {
+    if self.grouped() {
+      return match mask {
+        Option::Some(keys) => functional::scaled_dot_product_attention(
+          q, k, v, attn_mask: keys, enable_gqa: true,
+        ),
+        Option::None => functional::scaled_dot_product_attention(
+          q, k, v, is_causal: causal, enable_gqa: true,
+        ),
+      };
+    }
+    match mask {
+      Option::Some(keys) => functional::scaled_dot_product_attention(q, k, v, attn_mask: keys),
+      Option::None => functional::scaled_dot_product_attention(q, k, v, is_causal: causal),
+    }
+  }
+}
+
+fn make_block(width: int, ff_width: int, heads: Heads) -> PyObject {
   let block = nn::Module();
   block.attention_norm = normalization(width);
   block.q_proj = projection(width, width);
-  block.k_proj = projection(width, width);
-  block.v_proj = projection(width, width);
+  let kv_width = heads.kv * heads.width;
+  block.k_proj = projection(width, kv_width);
+  block.v_proj = projection(width, kv_width);
   block.out_proj = projection(width, width);
   block.ffn_norm = normalization(width);
   block.gate_proj = projection(width, ff_width);
@@ -28,22 +69,13 @@ fn split_heads(x: PyObject, heads: int) -> PyObject {
 }
 
 fn project(
-  block: PyObject, x: PyObject, heads: int, positions: Positions,
+  block: PyObject, x: PyObject, heads: Heads, positions: Positions,
 ) -> (PyObject, PyObject, PyObject) {
   let input = block.attention_norm(x);
-  let q = positions.rotate(split_heads(block.q_proj(input), heads));
-  let k = positions.rotate(split_heads(block.k_proj(input), heads));
-  let v = split_heads(block.v_proj(input), heads);
+  let q = positions.rotate(split_heads(block.q_proj(input), heads.queries));
+  let k = positions.rotate(split_heads(block.k_proj(input), heads.kv));
+  let v = split_heads(block.v_proj(input), heads.kv);
   (q, k, v)
-}
-
-fn attend(
-  q: PyObject, k: PyObject, v: PyObject, mask: Option<PyObject>, causal: bool,
-) -> PyObject {
-  match mask {
-    Option::Some(keys) => functional::scaled_dot_product_attention(q, k, v, attn_mask: keys),
-    Option::None => functional::scaled_dot_product_attention(q, k, v, is_causal: causal),
-  }
 }
 
 fn finish(block: PyObject, x: PyObject, attended: PyObject) -> PyObject {
@@ -53,7 +85,7 @@ fn finish(block: PyObject, x: PyObject, attended: PyObject) -> PyObject {
   hidden + block.down_proj(gated)
 }
 
-fn apply_block(block: PyObject, x: PyObject, heads: int, positions: Positions) -> PyObject {
+fn apply_block(block: PyObject, x: PyObject, heads: Heads, positions: Positions) -> PyObject {
   let (q, k, v) = project(block, x, heads, positions);
-  finish(block, x, attend(q, k, v, positions.allowed, true))
+  finish(block, x, heads.attend(q, k, v, positions.allowed, true))
 }

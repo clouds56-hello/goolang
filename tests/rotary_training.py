@@ -280,7 +280,7 @@ def failures(folder, train, valid):
   changed = "checkpoint settings or input contents changed"
   for option, value in [
     ("GOO_COMPACT_ATTENTION", "1"), ("GOO_LOSS_CHUNK_SIZE", "4"),
-    ("GOO_HEADS", "4"), ("GOO_BATCH_SIZE", "4"), ("GOO_ACCUMULATE", "4"),
+    ("GOO_HEADS", "4"), ("GOO_KV_HEADS", "1"), ("GOO_BATCH_SIZE", "4"), ("GOO_ACCUMULATE", "4"),
     ("GOO_LEARNING_RATE", "0.002"), ("GOO_MAX_GRAD_NORM", "0"), ("GOO_SEED", "2"),
     ("GOO_PRECISION", "bf16"), ("GOO_DETERMINISTIC", "0"), ("GOO_CONTEXT", "10"),
   ]:
@@ -292,7 +292,7 @@ def failures(folder, train, valid):
     run(resume, train, valid, error=changed)
     file.write_bytes(contents)
   for option, value in [
-    ("GOO_COMPACT_ATTENTION", "true"),
+    ("GOO_COMPACT_ATTENTION", "true"), ("GOO_KV_HEADS", "-1"), ("GOO_KV_HEADS", "32769"),
     ("GOO_DEVICE", "cuda:0"), ("GOO_PRECISION", "fp16"), ("GOO_DETERMINISTIC", "yes"),
     ("GOO_CONTEXT", "0"), ("GOO_BATCH_SIZE", "-2"), ("GOO_SEED", "9" * 5000),
     ("GOO_EPOCHS", "0"), ("GOO_ACCUMULATE", "1.2"), ("GOO_LAYERS", "257"),
@@ -301,6 +301,10 @@ def failures(folder, train, valid):
   ]:
     run({**first, option: value}, train, valid, error=option)
   run(dict(first, GOO_WIDTH="14"), train, valid, error="even number")
+  run(dict(first, GOO_HEADS="4", GOO_KV_HEADS="3"), train, valid, error="positive divisor")
+  run(dict(first, GOO_KV_HEADS="4"), train, valid, error="positive divisor")
+  assert run(dict(resume, GOO_KV_HEADS="2", GOO_EPOCHS="1"), train, valid) == ["resuming after epoch 1"]
+  assert target.read_bytes() == original
   run(first, train, train, error="separate training and validation")
   alias = folder / "link"
   alias.hardlink_to(train)

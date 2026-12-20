@@ -340,7 +340,8 @@ by the actual target count in that group, then clips the norm.
 | `GOO_BATCH_SIZE` | 8 | Rows per batch |
 | `GOO_LOSS_CHUNK_SIZE` | 0 | Shifted positions per output projection, from 1 to 2,147,483,647. Zero uses dense logits |
 | `GOO_ACCUMULATE` | 3 | Batches per AdamW step, including a final partial group |
-| `GOO_WIDTH`, `GOO_HEADS` | 64, 4 | Width must provide an even number of coordinates per head |
+| `GOO_WIDTH`, `GOO_HEADS` | 64, 4 | Width must provide an even number of coordinates per query head |
+| `GOO_KV_HEADS` | 0 | Positive divisor of `GOO_HEADS` for shared key/value heads. Zero uses one per query |
 | `GOO_LAYERS`, `GOO_FF_WIDTH` | 2, 128 | Number of blocks and width of each gated feed-forward layer |
 | `GOO_LEARNING_RATE` | 0.004 | Positive constant AdamW rate |
 | `GOO_MAX_GRAD_NORM` | 1.0 | Set to zero to disable clipping |
@@ -352,6 +353,14 @@ by the actual target count in that group, then clips the norm.
 | `GOO_SAVE_EVERY` | 0 | Also save after every N global updates with a streaming sampler |
 | `GOO_MAX_UPDATES` | 0 | Stop at this global update or the requested epoch, whichever comes first. Zero disables the cap |
 | `GOO_RESUME` | empty | Start from a trusted checkpoint |
+
+To reduce the generation cache, train a new model with
+`GOO_HEADS=8 GOO_KV_HEADS=2`. Each key/value pair then serves
+four queries. Keep these settings for all restarts. Generation
+loads the shape from the checkpoint. Existing full-width
+checkpoints work with `GOO_KV_HEADS=0`. See the
+[grouped attention guide](../rotary_lm/README.md#share-keys-and-values-across-query-heads)
+for PyTorch requirements and measured storage.
 
 For long windows, set `GOO_COMPACT_ATTENTION=1` before the first
 update. The trainer pads on the right, so this skips constructing

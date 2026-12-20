@@ -40,6 +40,8 @@ def compare(api, model, control, ids, mask, count):
   before = ids.clone(), None if mask is None else mask.clone()
   length = ids.size(1)
   layers = len(model.blocks)
+  heads = model.config["heads"]
+  kv_heads = model.config.get("kv_heads", heads)
   capacity = min(limit, length + count - 1)
   worst = 0
   for cached in (False, True):
@@ -51,6 +53,11 @@ def compare(api, model, control, ids, mask, count):
       logits.append(output.detach().clone())
 
     def record(query, key, value, **kwargs):
+      assert query.size(1) == heads and key.size(1) == value.size(1) == kv_heads
+      if kv_heads < heads:
+        assert kwargs["enable_gqa"] is True
+      else:
+        assert "enable_gqa" not in kwargs
       widths.append((query.size(2), key.size(2)))
       if key.size(2) > query.size(2):
         assert not kwargs.get("is_causal", False)
@@ -81,7 +88,8 @@ def compare(api, model, control, ids, mask, count):
     assert widths == shapes, (widths, shapes)
     # Every layer uses the same 2 buffers on every incremental call.
     if cached and capacity > length:
-      size = ids.size(0) * model.config["width"] * capacity * model.head.weight.element_size()
+      key_width = model.config["width"] // heads * kv_heads
+      size = ids.size(0) * key_width * capacity * model.head.weight.element_size()
       addresses = [ptr for ptr, _, _ in buffers]
       assert len(set(addresses)) == 2 * layers
       assert addresses == addresses[:2 * layers] * (capacity - length)
@@ -93,9 +101,9 @@ def compare(api, model, control, ids, mask, count):
   return worst
 
 
-def parity(api, device, dtype):
+def parity(api, device, dtype, heads=3, kv_heads=0):
   torch.manual_seed(19)
-  model = api.make_decoder(47, 24, 3, 2, 41, 10).to(device, dtype)
+  model = api.make_decoder(47, 24, heads, 2, 41, 10, kv_heads=kv_heads).to(device, dtype)
   control = Reference(**model.config).to(device, dtype)
   control.load_state_dict(model.state_dict())
   ids = torch.randint(0, 47, (4, 12), device=device)[:, ::2]
@@ -116,7 +124,7 @@ def parity(api, device, dtype):
   with torch.no_grad():
     model.head.weight.zero_()
   assert not api.generate(model, ids, max_new_tokens=3)[:, -3:].any()
-  print(device, dtype, "padded generation, cache shapes and evictions matched, max logit error", worst)
+  print(device, dtype, heads, "query", kv_heads or heads, "KV heads, padding, cache and evictions matched", worst)
 
 
 def validation(api, device):
@@ -206,11 +214,43 @@ def restore(api, device):
   print(device, "mixed modes, gradients, RNG and training after generation matched")
 
 
+def cache_memory(api, device):
+  # Match the longest two-row request in workloads/generation_profile.
+  length, count = 1024, 32
+  columns = torch.arange(length, device=device)
+  mask = columns >= torch.tensor([0, length // 2], device=device)[:, None]
+  attention = functional.scaled_dot_product_attention
+  for kv_heads in [4, 2, 1]:
+    torch.manual_seed(42)
+    model = api.make_decoder(256, 64, 4, 4, 128, 1056, kv_heads=kv_heads).to(device)
+    ids = torch.randint(256, (2, length), device=device)
+    seen = {}
+
+    def measure(query, key, value, **kwargs):
+      if query.size(2) == 1:
+        assert key.size(1) == value.size(1) == kv_heads
+        for tensor in key, value:
+          store = tensor.untyped_storage()
+          seen[store.data_ptr()] = store.nbytes()
+      return attention(query, key, value, **kwargs)
+
+    with patch.object(functional, "scaled_dot_product_attention", measure):
+      result = api.generate(model, ids, mask, count)
+    assert result.shape == (2, length + count)
+    assert len(seen) == 8
+    size = 2 * 4 * 2 * (length + count - 1) * kv_heads * 16 * 4
+    assert sum(seen.values()) == size, seen
+    print(device, kv_heads, "KV heads at prompt width", length, "actual cache bytes", size)
+
+
 def verify(api, device):
   rfc = Path(__file__).resolve().parent.parent / "rfcs/0223-rotary-generation.md"
   example = rfc.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
   exec(compile(example, str(rfc), "exec"), {})
   validation(api, device)
   restore(api, device)
+  cache_memory(api, device)
   parity(api, device, torch.float64)
   parity(api, device, torch.float32)
+  parity(api, device, torch.float64, heads=3, kv_heads=1)
+  parity(api, device, torch.float32, heads=4, kv_heads=2)

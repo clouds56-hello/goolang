@@ -75,7 +75,8 @@ assert model.tokens.weight.grad is not None
 
 `make_decoder` requires `vocab_size` of at least two. The defaults
 are `width=64`, `heads=4`, `layers=2`, `ff_width=128`,
-`max_length=512` and `compact_attention=False`. Give each head the same even number of coordinates.
+`max_length=512`, `compact_attention=False` and `kv_heads=0`.
+Give each query head the same even number of coordinates.
 All sizes must be positive. Move the whole module to the chosen
 device and dtype before constructing an optimizer. Use the module's
 call interface for hooks. The blocks group registered children and
@@ -98,6 +99,36 @@ the [Goo code](src/block.goo) calls their projections directly.
   `[batch, 1, time, time]`. Token and mask checks can synchronize
   the device. Pass `None` when all tokens are valid to use PyTorch's
   causal SDPA path without building that mask.
+
+## Share keys and values across query heads
+
+Set `kv_heads` when creating a new decoder. With eight queries
+and two key/value heads, consecutive groups of four queries use
+the same keys and values.
+
+```python
+model = rotary_lm.make_decoder(32768, width=256, heads=8, kv_heads=2,
+  layers=4, ff_width=512)
+assert model.blocks[0].q_proj.weight.shape == (256, 256)
+assert model.blocks[0].k_proj.weight.shape == (64, 256)
+```
+
+- Choose a positive divisor of `heads`. One key/value head shares
+  a single pair across all queries. Zero or omission uses the
+  full query count. An explicit full count produces the same
+  model, initial weights and configuration as the default.
+- Grouped attention changes the shapes of `k_proj` and `v_proj`.
+  Train with the chosen count and keep that count when loading
+  weights. Smaller models can behave differently. Keep `heads`,
+  `width` and rotary position rules unchanged.
+- The [attention block](src/block.goo) passes grouped keys and
+  values directly to PyTorch with `enable_gqa=True`. Use a
+  PyTorch build and device that support this option. Kernel
+  choice, temporary expansions and total peak memory depend on
+  the backend. The default path uses ordinary attention.
+- This setting works with compact attention and chunked loss.
+  See [cache measurements](#measure-grouped-caches) and
+  [RFC 0234](../../rfcs/0234-grouped-query-attention.md).
 
 ## Train with compact attention
 
@@ -276,8 +307,10 @@ the following medians count new tokens per second across both rows.
 | 60 | 64 | 256 | 631.0 | 655.9 | 523.7 | 525.2 |
 
 Cache storage counts only the key and value buffers. Multiply
-`2 × layers × rows × width × slots × bytes per element`, where
-`slots = min(max_length, prompt_width + max_new_tokens - 1)`.
+`2 × layers × rows × stored_width × slots × bytes per element`,
+where `slots = min(max_length, prompt_width + max_new_tokens - 1)`.
+For the default model `stored_width = width`. With grouped attention,
+`stored_width = kv_heads × (width / heads)`.
 A request that cannot reuse any projections skips those buffers.
 With a context of 64 and a prompt of 60, the two timing ranges
 overlapped on each host.
@@ -295,6 +328,36 @@ were 7.16 × 10⁻⁷ and 4.77 × 10⁻⁷, respectively. IDs matched. Both
 hosts also recovered from interrupted evaluation and projection,
 then took the same AdamW step as a control model. See
 [RFC 0223](../../rfcs/0223-rotary-generation.md).
+
+### Measure grouped caches
+
+Append a key/value head count of 4, 2 or 1 to the rotary
+[benchmark](../generation_profile/src/main.goo). This run used
+the same prompt widths, five timed requests per configuration,
+PyTorch 2.15.0, one Ryzen 9 5900X thread and a shared RTX 3080 Ti.
+The [client](../../tests/rotary_generation.py) checked the actual
+storage and reuse of all eight buffers for the 1,024-column case.
+The table shows that case, with 1,055 cache slots per row. Each
+throughput column measures the median new tokens per second with
+caching, summed across both rows.
+
+```sh
+for heads in 4 2 1; do
+  target/release/goo run workloads/generation_profile -t python -- rotary "$heads"
+  target/release/goo run workloads/generation_profile -t native -- rotary "$heads"
+done
+```
+
+| KV heads | Cache KiB | CPU bytecode | CPU native | CUDA bytecode | CUDA native |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 4,220 | 521.7 | 413.0 | 749.8 | 558.3 |
+| 2 | 2,110 | 521.7 | 436.3 | 640.8 | 593.5 |
+| 1 | 1,055 | 500.1 | 432.8 | 734.9 | 507.7 |
+
+One KV head reduced cache storage by 75%. There was no consistent
+speedup. Each row uses a different model initialized from the same
+seed. For each model the cached and uncached paths agreed on every
+generated ID. This timing test makes no claim about language quality.
 
 ## Verify on CPU or CUDA
 

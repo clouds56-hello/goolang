@@ -196,6 +196,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Train with compact attention](workloads/rotary_lm/README.md#train-with-compact-attention) and [measure memory](workloads/attention_profile/README.md) on longer padded sequences.
 - [Bound large-vocabulary loss memory](workloads/rotary_train/README.md#bound-output-memory) and [compare projection sizes](workloads/loss_profile/README.md) on CPU or CUDA.
 - [Stop inside a long epoch](workloads/rotary_train/README.md#stop-at-an-optimizer-update) and continue at the next shuffled batch on either host.
+- [Share keys and values across query heads](workloads/rotary_lm/README.md#share-keys-and-values-across-query-heads) to train a decoder with a smaller generation cache.
 - [Generate from padded prompts](workloads/rotary_lm/README.md#generate-from-padded-prompts) and measure when caching improves throughput.
 - [Continue a prompt from a checkpoint](workloads/rotary_train/README.md#generate-from-saved-weights) with greedy decoding or seeded top-k sampling.
 - [Train a byte-level transformer](workloads/byte_lm/README.md) using Goo and PyTorch on CPU or CUDA. Stream [text](workloads/byte_lm/README.md#stream-a-text-file) or [JSON Lines](workloads/byte_lm/README.md#train-from-json-lines) with optional [seeded shuffling](workloads/byte_lm/README.md#shuffle-windows-while-streaming), or try [CUDA graph replay](workloads/byte_lm/README.md#replay-training-on-cuda) with the random sampler.

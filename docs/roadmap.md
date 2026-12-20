@@ -8,15 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, reduce cache storage for longer prompts by sharing keys
-and values across query heads. Then make variable-width Python
-batches easier to unpack and measure activation recomputation.
+Next, support variable-width Python batches in Goo bindings.
+Then measure the cost of recomputing activations during training.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Share keys and values across query heads | Compare grouped-query attention against repeated key/value heads and measure the smaller generation cache |
-| 2 | Unpack variable-width Python iterables | Keep leading and trailing fields, collect the middle as a Python list and preserve iterator exceptions |
-| 3 | Save fewer forward activations | Compare recomputation cost, gradients, RNG state and peak device memory across multiple layers |
+| 1 | Unpack variable-width Python iterables | Keep leading and trailing fields, collect the middle as a Python list and preserve iterator exceptions |
+| 2 | Save fewer forward activations | Compare recomputation cost, gradients, RNG state and peak device memory across multiple layers |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -544,6 +542,15 @@ entries and 1,024 targets, a chunk size of 64 cut peak CUDA
 allocations from 874 to 170 MiB on bytecode and from 1,386 to
 186 MiB on native Linux. Median GPU steps took 19 to 20 ms,
 up from about 14 ms. Dense scoring remains the default.
+
+### 58. Store fewer keys and values during generation
+
+[Grouped-query attention](../workloads/rotary_lm/README.md#share-keys-and-values-across-query-heads)
+lets a model train with a smaller set of key/value heads. With
+four query heads and one key/value head, two prompts of width
+1,024 used 1,055 KiB of cache in place of 4,220 KiB. The
+[profile](../workloads/rotary_lm/README.md#measure-grouped-caches)
+shows why storage and throughput need separate measurements.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

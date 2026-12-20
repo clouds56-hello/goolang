@@ -31,13 +31,15 @@ def rotate(x):
 
 
 class Block(nn.Module):
-  def __init__(self, width, heads, ff_width):
+  def __init__(self, width, heads, ff_width, kv_heads):
     super().__init__()
     self.heads = heads
+    self.kv_heads = kv_heads or heads
+    kv_width = width // heads * self.kv_heads
     self.attention_norm = Scale(width)
     self.q_proj = nn.Linear(width, width, bias=False)
-    self.k_proj = nn.Linear(width, width, bias=False)
-    self.v_proj = nn.Linear(width, width, bias=False)
+    self.k_proj = nn.Linear(width, kv_width, bias=False)
+    self.v_proj = nn.Linear(width, kv_width, bias=False)
     self.out_proj = nn.Linear(width, width, bias=False)
     self.ffn_norm = Scale(width)
     self.gate_proj = nn.Linear(width, ff_width, bias=False)
@@ -48,12 +50,15 @@ class Block(nn.Module):
     length, width = x.shape
     norm = self.attention_norm(x)
 
-    def split(project):
-      return project(norm).reshape(length, self.heads, -1).permute(1, 0, 2)
+    def split(project, heads):
+      return project(norm).reshape(length, heads, -1).permute(1, 0, 2)
 
-    q = rotate(split(self.q_proj))
-    k = rotate(split(self.k_proj))
-    v = split(self.v_proj)
+    # Expand for an ordinary dense attention calculation. The Goo
+    # implementation must pass only the stored heads to PyTorch.
+    groups = self.heads // self.kv_heads
+    q = rotate(split(self.q_proj, self.heads))
+    k = rotate(split(self.k_proj, self.kv_heads)).repeat_interleave(groups, dim=0)
+    v = split(self.v_proj, self.kv_heads).repeat_interleave(groups, dim=0)
     weights = q @ k.transpose(-1, -2) / math.sqrt(width // self.heads)
     future = torch.ones(length, length, dtype=torch.bool, device=x.device).triu(1)
     probabilities = weights.masked_fill(future, -torch.inf).softmax(-1)
@@ -66,10 +71,10 @@ class Block(nn.Module):
 
 class Reference(nn.Module):
   def __init__(self, *, vocab_size, width, heads, layers, ff_width, max_length,
-      compact_attention=False):
+      compact_attention=False, kv_heads=0):
     super().__init__()
     self.tokens = nn.Embedding(vocab_size, width)
-    self.blocks = nn.Sequential(*(Block(width, heads, ff_width) for _ in range(layers)))
+    self.blocks = nn.Sequential(*(Block(width, heads, ff_width, kv_heads) for _ in range(layers)))
     self.norm = Scale(width)
     self.head = nn.Linear(width, vocab_size, bias=False)
 

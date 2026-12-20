@@ -27,7 +27,13 @@ fn restore(path: str, device: str, id_width: i32) -> Result<PyObject, str> {
   let vocab = count(config, "vocab_size");
   let compact = config.get("compact_attention", false);
   if !exact(compact, py::bool) { return Result::Err("expected a Boolean compact_attention setting"); }
-  let keys = if bool(compact) { 7n } else { 6n };
+  let grouped = "kv_heads" in config;
+  let kv_heads = if grouped { count(config, "kv_heads") } else { heads };
+  if grouped && (kv_heads < 1 || kv_heads >= heads || heads % kv_heads != 0) {
+    return Result::Err("expected kv_heads to be a smaller divisor of heads");
+  }
+  let base = if bool(compact) { 7n } else { 6n };
+  let keys = if grouped { base + 1 } else { base };
   let format = str(settings.get("token_format", "bytes"));
   if (format != "packed" && format != "bytes") || (format == "bytes" && vocab != 256) ||
     vocab < 2 || vocab > 262144 || int(py::len(config)) != keys ||
@@ -46,7 +52,9 @@ fn restore(path: str, device: str, id_width: i32) -> Result<PyObject, str> {
   // Construct just the parameter metadata. Check every tensor before
   // assigning the saved CPU storage and moving to the requested device.
   with torch::device("meta") {
-    let model = make_decoder(vocab, width, heads, layers, ff_width, length, bool(compact))?;
+    let model = make_decoder(
+      vocab, width, heads, layers, ff_width, length, bool(compact), kv_heads,
+    )?;
     if !weights(model, saved.get("model")) {
       return Result::Err("invalid checkpoint weights");
     }

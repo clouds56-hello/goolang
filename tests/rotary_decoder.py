@@ -57,7 +57,8 @@ def invalid(exception, call):
 
 
 def run_guide():
-  for name in ["0220-rotary-decoder.md", "0233-chunked-projection-loss.md"]:
+  for name in ["0220-rotary-decoder.md", "0233-chunked-projection-loss.md",
+      "0234-grouped-query-attention.md"]:
     rfc = Path(__file__).resolve().parent.parent / "rfcs" / name
     example = rfc.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
     exec(compile(example, str(rfc), "exec"), {})
@@ -68,11 +69,20 @@ def validation(compact):
     dict(vocab_size=1), dict(width=-1), dict(heads=0), dict(layers=0),
     dict(max_length=0), dict(ff_width=-4), dict(width=15, heads=3),
     dict(width=32, heads=3), dict(width=4, heads=8),
+    dict(kv_heads=-1), dict(kv_heads=8), dict(heads=4, kv_heads=3),
   ]:
     invalid(ValueError, lambda: rotary_lm.make_decoder(**{"vocab_size": 11, **kwargs}))
   invalid(TypeError, lambda: rotary_lm.make_decoder(12, layers=True))
+  invalid(TypeError, lambda: rotary_lm.make_decoder(12, kv_heads=True))
   invalid(TypeError, lambda: rotary_lm.make_decoder(12, compact_attention=1))
+  torch.manual_seed(552)
   model = rotary_lm.make_decoder(11, max_length=6, compact_attention=compact).to(device)
+  after = torch.get_rng_state()
+  torch.manual_seed(552)
+  same = rotary_lm.make_decoder(11, max_length=6, compact_attention=compact, kv_heads=4).to(device)
+  assert torch.equal(after, torch.get_rng_state())
+  exact(model.state_dict(), same.state_dict())
+  assert model.config == same.config
   expected = dict(vocab_size=11, width=64, layers=2, heads=4, ff_width=128, max_length=6)
   if compact:
     expected["compact_attention"] = True
@@ -169,9 +179,16 @@ def objective(row, model):
   return loss, int(targets.ne(-100).sum())
 
 
-def training(dtype, compact, chunk=0):
+def training(dtype, compact, chunk=0, kv_heads=0):
   torch.manual_seed(821)
-  model = rotary_lm.make_decoder(31, 24, 3, 2, 47, compact_attention=compact).to(device, dtype)
+  heads = 4 if kv_heads else 3
+  model = rotary_lm.make_decoder(31, 24, heads, 2, 47,
+    compact_attention=compact, kv_heads=kv_heads).to(device, dtype)
+  assert model.config.get("kv_heads", 0) == kv_heads
+  for block in model.blocks:
+    assert block.q_proj.weight.shape == block.out_proj.weight.shape == (24, 24)
+    dim = 24 // heads * (kv_heads or heads)
+    assert block.k_proj.weight.shape == block.v_proj.weight.shape == (dim, 24)
   control = Reference(**model.config).to(device, dtype)
   control.load_state_dict(model.state_dict())
   assert len(list(model.parameters())) == 21
@@ -222,7 +239,7 @@ def training(dtype, compact, chunk=0):
   dense = causal_epoch.evaluate(model, data)
   for key in validation:
     torch.testing.assert_close(validation[key], dense[key], **close)
-  print(dtype, "chunk", chunk, len(deltas), "gradients, weights, AdamW and validation matched, max gradient error",
+  print(dtype, "chunk", chunk, "kv_heads", kv_heads or heads, len(deltas), "gradients, weights, AdamW and validation matched, max gradient error",
     max(deltas))
   return model, optimizer, data
 
@@ -255,11 +272,12 @@ def transfer(model, optimizer, data):
     torch.save(dict(start=start, final=final), filename(args.save))
 
 
-def mixed_precision(compact):
+def mixed_precision(compact, kv_heads=0):
   if args.cuda and not torch.cuda.is_bf16_supported():
     return
   torch.manual_seed(70)
-  model = rotary_lm.make_decoder(31, 64, 4, 2, 128, compact_attention=compact).to(device)
+  model = rotary_lm.make_decoder(31, 64, 4, 2, 128,
+    compact_attention=compact, kv_heads=kv_heads).to(device)
   control = Reference(**model.config).to(device)
   control.load_state_dict(model.state_dict())
   row = batches()[0]
@@ -330,6 +348,7 @@ def captures():
 run_guide()
 captures()
 check_layouts(rotary_lm, device)
+check_layouts(rotary_lm, device, kv_heads=1)
 check_chunks(causal_epoch, device)
 for compact in (False, True):
   validation(compact)
@@ -339,6 +358,9 @@ for compact in (False, True):
   training(torch.float64, compact, 3)
   training(torch.float32, compact, 7)
   transfer(*training(torch.float32, compact))
+  mixed_precision(compact, kv_heads=2)
+  training(torch.float64, compact, kv_heads=1)
+  training(torch.float32, compact, chunk=7, kv_heads=2)
 verify_generation(rotary_lm, device)
 verify_sampling(rotary_lm, device)
 print(device, rotary_lm.__file__, "rotary decoder checks passed")
