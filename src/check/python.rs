@@ -219,7 +219,9 @@ impl Builder<'_, '_> {
         target
           .span
           .error(format!("unsupported Python binding result `{ty}`"))
-          .help("Return a scalar, bytearray, PyObject, a list or tuple of these values, or unit."),
+          .help(
+            "Return unit or a supported value. Scalars, bytearray and PyObject can nest in lists, tuples and dictionaries with str keys.",
+          ),
       ),
     }
   }

@@ -257,6 +257,7 @@ fn dictionary_guide_and_key_restrictions() {
       &["check", "bad.goo"],
       "unsupported Python binding result",
     );
+    fails(root, &["check", "bad.goo"], "dictionaries with str keys");
   }
   if goolang::native::check_host().is_ok() {
     write(
