@@ -212,9 +212,23 @@ improved for two of three seeds.
 
 ### 18. Reduce tokenizer fitting time
 
-Measure how much time goes into ordering integer pairs. Speed up
-the expensive cases and check that the learned rules and token IDs
-stay identical across native, Wasm and Python hosts.
+[Faster integer sorting](native.md#measure-integer-sorting) reduced
+the median time to learn a 512-token vocabulary on 28,713 bytes
+from 7.35 to 4.15 seconds on one Linux machine. The Wasm change
+was smaller. [Ordering checks](../tests/conformance/ordering.rs)
+cover both directions and stable ties on all targets.
+
+### 19. Pass batches through a Python callback
+
+Let a Python library keep a Goo function that validates nested lists
+and tuples. Return structured values and raise a Python exception on a
+bad row. Exercise lifetime, error recovery and both Python hosts.
+
+### 20. Train on independent examples
+
+Use the callback with a PyTorch data loader. Pad to the longest row
+of each batch, preserve example boundaries and train on just the
+completion when a prompt length is supplied.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

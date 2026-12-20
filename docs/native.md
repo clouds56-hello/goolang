@@ -180,6 +180,47 @@ both line readers. Results show artifact size and median elapsed time,
 including process launch and excluding builds and input preparation.
 On small inputs the cost of starting the host can dominate.
 
+## Measure integer sorting
+
+The [sorting benchmark](../scripts/benchmark_sort.ts) builds an
+[integer workload](../workloads/integer_sort.goo) for native Linux and
+Wasm on Bun. Each process performs six alternating ascending and
+descending sorts. A stable JavaScript reference checks a checksum
+that includes every position. Supply a corpus path to also fit a
+[512-token vocabulary](../packages/bpe/README.md) on each host.
+The script checks the complete vocabulary files for equality.
+
+```sh
+cargo build --locked --release
+git show f97736c:docs/targets.md > target/train.md
+bun run scripts/benchmark_sort.ts target/train.md
+```
+
+Use `GOO_COMPARE` for a previous Goo binary and `GOO_BIN` to override
+`target/release/goo`. The script alternates the order for `GOO_ROUNDS`
+rounds, five by default. It reports the median and individual elapsed
+times including host startup, input creation and checksumming. Builds
+and reference computation are outside the timer.
+
+A Linux Ryzen 9 5900X run with Bun 1.4.4 compared the runtime from
+`c2756aa` with the integer sorting change on the same workload.
+Times are milliseconds across five runs on a shared machine.
+
+| Work | Native before | Native after | Wasm before | Wasm after |
+| --- | ---: | ---: | ---: | ---: |
+| 65,536 integers | 72.3 | 16.0 | 114.0 | 123.0 |
+| 65,536 with repeated keys | 105.7 | 32.8 | 153.7 | 148.0 |
+| 262,144 integers | 308.0 | 66.3 | 212.9 | 200.9 |
+| 262,144 with repeated keys | 456.6 | 144.5 | 299.6 | 302.6 |
+| Fit on 28,713 bytes | 7,345.6 | 4,152.7 | 3,397.8 | 3,087.9 |
+
+Direct `i32` and Boolean sorts order a copy of the values. Keyed
+sorts still order indices so equal keys retain their input order.
+The native runtime looks up each managed block once per phase.
+Wasm already loads individual entries directly. Its timings varied
+with input size and host startup. Rerun on the intended workload
+before estimating a speedup.
+
 ## Measure a numerical workload
 
 [Linear fitting](../workloads/linear_fit.goo) performs one million updates

@@ -286,6 +286,38 @@ fn sorted_rejects_nan_in_singletons_and_before_later_effects() {
 }
 
 #[test]
+fn integer_sorts_keep_full_signed_order_and_stable_keyed_rows() {
+  let mut input: Vec<i32> = (0..1024_i32).map(|x| x.wrapping_mul(836_912_511)).collect();
+  input.extend([0, i32::MIN, i32::MAX, i32::MIN, 0, -1, i32::MAX]);
+  let program = format!(
+    r#"
+    fn main() {{
+      let xs = {input:?};
+      for descending in [false, true] {{
+        println(xs.sorted(descending));
+        println(xs.sorted_by(x => x >> 27, descending));
+        println(xs.sorted_by(x => x < 0, descending));
+        let empty: [i32] = [];
+        assert(empty.sorted(descending) == empty);
+        assert(empty.sorted_by(x => x, descending) == empty);
+      }}
+      println(xs);
+    }}
+    "#
+  );
+  let mut output = String::new();
+  for descending in [false, true] {
+    for key in [|x: i32| x, |x| x >> 27, |x| i32::from(x < 0)] {
+      let mut xs = input.clone();
+      xs.sort_by_key(|&x| if descending { !key(x) } else { key(x) });
+      output.push_str(&format!("{xs:?}\n"));
+    }
+  }
+  output.push_str(&format!("{input:?}\n"));
+  expect(&program, &output);
+}
+
+#[test]
 fn stable_ties_and_wide_keyword_constant_indexes() {
   let numbers: Vec<_> = (0..512).rev().collect();
   let program = format!(

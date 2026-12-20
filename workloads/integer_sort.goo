@@ -1,0 +1,23 @@
+use std::env::arg;
+
+fn main() {
+  let mode = arg(0).unwrap_or("direct");
+  let n = i32(int(arg(1).unwrap_or("65536")));
+  assert(mode == "direct" || mode == "keyed");
+  assert(n > 0 && n <= 4194304);
+  let items = [i * 1664525 + 1013904223 for i in range(n)];
+  let mut total = 0;
+  for r in range(6) {
+    let descending = r % 2 == 1;
+    let order = if mode == "direct" {
+      items.sorted(descending)
+    } else {
+      items.sorted_by(x => x >> 21, descending)
+    };
+    // Include every position. Equal keys retain original item order.
+    for (i, value) in order.enumerate() {
+      total = (total * 65599) ^ (value + i);
+    }
+  }
+  println(total);
+}

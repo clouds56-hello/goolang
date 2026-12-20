@@ -33,6 +33,56 @@ fn ordered(kind: Kind, word: u32) -> Option<S> {
   }
 }
 
+// Integer and Boolean lists store their values directly. Equal words
+// are indistinguishable, so sorting the copy needs no position array.
+// With separate keys, retain positions for a stable sort in either order.
+fn integer_order(items: u32, keys: u32, reverse: bool, out: &mut Vec<u32>) {
+  let count = out[0];
+  if items == keys {
+    #[cfg(target_arch = "wasm32")]
+    out.extend((0..count).map(|i| entry(items, i)));
+    #[cfg(not(target_arch = "wasm32"))]
+    heap::native::with_words(items, count as usize + 1, |xs| {
+      out.extend_from_slice(&xs[1..])
+    });
+    out[1..].sort_unstable_by_key(|&x| x as i32);
+    if reverse {
+      out[1..].reverse();
+    }
+    return;
+  }
+
+  out.extend(0..count);
+  let rows = &mut out[1..];
+  // Native words live in managed blocks. Resolve each block once
+  // instead of looking it up again for each side of every comparison.
+  #[cfg(not(target_arch = "wasm32"))]
+  {
+    heap::native::with_words(keys, count as usize + 1, |words| {
+      order_rows(rows, reverse, |i| words[1 + i as usize] as i32);
+    });
+    heap::native::with_words(items, count as usize + 1, |words| {
+      for row in rows {
+        *row = words[1 + *row as usize];
+      }
+    });
+  }
+  #[cfg(target_arch = "wasm32")]
+  {
+    order_rows(rows, reverse, |i| entry(keys, i) as i32);
+    for row in rows {
+      *row = entry(items, *row);
+    }
+  }
+}
+
+fn order_rows(rows: &mut [u32], reverse: bool, key: impl Fn(u32) -> i32) {
+  rows.sort_by(|&a, &b| {
+    let order = key(a).cmp(&key(b));
+    if reverse { order.reverse() } else { order }
+  });
+}
+
 // Both input lists stay rooted in the caller while the traced result is
 // registered. Only the original item words are copied to the new list.
 pub(super) fn sort(kind: Kind, items: u32, keys: u32, reverse: bool) -> Option<u32> {
@@ -43,15 +93,7 @@ pub(super) fn sort(kind: Kind, items: u32, keys: u32, reverse: bool) -> Option<u
   let mut out = Vec::with_capacity(1 + count as usize);
   out.push(count);
   if matches!(kind, Kind::I32 | Kind::Bool) {
-    out.extend(0..count);
-    let key = |i| entry(keys, i) as i32;
-    out[1..].sort_by(|&a, &b| {
-      let order = key(a).cmp(&key(b));
-      if reverse { order.reverse() } else { order }
-    });
-    for row in &mut out[1..] {
-      *row = entry(items, *row);
-    }
+    integer_order(items, keys, reverse, &mut out);
   } else {
     // Decode each distinct address once. Equal values at different
     // addresses still belong to the same group, even for signed zeros.
