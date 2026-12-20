@@ -1,0 +1,101 @@
+// One local iterator per worker. CPU tensor reductions carry global
+// progress and gradients even after one of the iterators is exhausted.
+use python::{PyObject, torch, types};
+use python::builtins as py;
+use python::torch::distributed as dist;
+use batch::Batch;
+use metrics::Metrics;
+use training::backward;
+use parallel_plan::Settings;
+use collectives::{agree, broadcast, together, totals, sum_gradients};
+
+fn group(settings: Settings, plan: PyObject) -> Result<PyObject, str> {
+  let mut metrics = Metrics::zero();
+  let end = py::object();
+  while !bool(plan.exhausted) && metrics.batches < settings.accumulate {
+    let row = py::next(plan.source, end);
+    if row is end {
+      plan.exhausted = true;
+      break;
+    }
+    let batch = Batch::new(row)?;
+    if batch.device != "cpu" { return Result::Err("expected CPU batches"); }
+    metrics = metrics.add(backward(settings.model, batch, settings.chunk)?);
+  }
+  let counts = py::list([metrics.batches, metrics.rows, metrics.tokens, metrics.correct]);
+  for p in plan.parameters {
+    if p.grad is not None {
+      if p.grad.layout is not torch::strided { return Result::Err("expected dense gradients"); }
+      if !bool(p.grad.is_contiguous()) { p.grad = p.grad.contiguous(); }
+    }
+    counts.append(i32(p.grad is not None));
+  }
+  Result::Ok(types::SimpleNamespace(
+    counts: torch::tensor(counts, dtype: torch::int64, device: "cpu"),
+    loss: torch::tensor(metrics.total, dtype: torch::float64, device: "cpu"),
+  ))
+}
+
+// An interrupted optimizer or callback may also have broken zero_grad.
+// Release outstanding gradients directly without calling it a second time.
+struct Pending { parameters: PyObject }
+
+impl Pending {
+  #[protocol(enter)]
+  fn start(self) {}
+
+  #[protocol(exit)]
+  fn clear(self) {
+    for p in self.parameters {
+      if p.grad is not None { p.grad = types::NoneType(); }
+    }
+  }
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn train_parallel_epoch(
+  model: PyObject, optimizer: PyObject, batches: PyObject, accumulate: int = 1n,
+  max_grad_norm: float = 0.0, scheduler: PyObject = types::NoneType(),
+  on_update: PyObject = types::NoneType(), loss_chunk_size: int = 0n,
+) -> Result<PyObject, PyObject> {
+  if !bool(dist::is_available()) || !bool(dist::is_initialized()) ||
+    str(dist::get_backend()) != "gloo" {
+    return Result::Err(py::ValueError("parallel epochs need an initialized CPU Gloo process group"));
+  }
+  let settings = Settings {
+    model, optimizer, accumulate, limit: max_grad_norm, scheduler, on_update, chunk: loss_chunk_size,
+  };
+  let plan = together("setup", () => settings.prepare())?;
+  if !agree(plan.signature) {
+    return Result::Err(py::ValueError("workers need matching models, optimizer groups and options"));
+  }
+  let steps = settings.updates(plan);
+  let mut total = Metrics::zero();
+  let mut updates = 0n;
+  let pending = Pending { parameters: plan.parameters };
+  with pending {
+    plan.source = together("loader setup", () => {
+      steps.start();
+      Result::Ok(py::iter(batches))
+    })?;
+    broadcast(plan.weights);
+    loop {
+      let local = together("batch processing", () => group(settings, plan))?;
+      let combined = totals(local.counts, local.loss);
+      if combined.batches == 0 { break; }
+      if combined.tokens == 0 {
+        return Result::Err(py::ValueError("an update needs at least one scored target"));
+      }
+      sum_gradients(plan.parameters, local.counts);
+      updates += 1;
+      let number = updates;
+      together("optimizer update", () => {
+        steps.step(combined, number)?;
+        Result::Ok(types::NoneType())
+      })?;
+      total = total.add(combined);
+    }
+  }
+  total.report(updates).map_err(msg => py::ValueError(msg))
+}

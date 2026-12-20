@@ -1,6 +1,6 @@
 # RFC 0240 · Train a causal epoch on uneven worker inputs
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [token-weighted parallel training](0214-data-parallel-training.md), [causal epoch](0218-python-training-epoch.md), [chunked projection](0233-chunked-projection-loss.md)
 
@@ -48,7 +48,7 @@ The caller splits the dataset and manages the group.
 
 - Add `causal_epoch.train_parallel_epoch` with the same arguments
   as `train_epoch`. Require an initialized default CPU Gloo group,
-  active training with gradients, and dense FP32 or FP64 CPU
+  active training with gradients, and contiguous FP32 or FP64 CPU
   parameters. Work with plain modules with matching computation
   and no model collectives. Keep the ordinary API independent of
   process group state.
@@ -113,5 +113,21 @@ worker? Which gradient grouping scheme helps larger jobs?
 
 ## Decision and evidence
 
-Proposed to preserve the causal objective as data is divided across
-workers with different batch shapes and stream lengths.
+Implemented [parallel epochs](../workloads/causal_epoch/src/parallel.goo)
+using [fixed-size agreement and reductions](../workloads/causal_epoch/src/collectives.goo).
+The [setup checks](../workloads/causal_epoch/src/parallel_plan.goo)
+require contiguous parameters, check matching options before
+broadcast and reject autocast spanning updates. Autocast can be
+used inside each forward call.
+
+The [two-worker oracle](../tests/parallel_epoch.py) passed with
+mixed bytecode and native workers and both pairs of installed
+wheels. Groups with 9, 23 and 12 targets matched a single process
+for gradients, parameters, AdamW moments and reports. A separate
+run exhausted one worker before the first update. Worst absolute
+gradient differences were below 5.13 × 10⁻⁸ for FP32 and 1.67 × 10⁻¹⁶
+for FP64. [Failure cases](../tests/parallel_epoch_errors.py)
+covered unused gradients, setup mismatch, loader, model,
+backward, optimizer and callback exceptions. The guide also
+passed under `torchrun` on each host. Existing rotary and
+single-process clients passed.

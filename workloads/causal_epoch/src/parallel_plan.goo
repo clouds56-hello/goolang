@@ -1,0 +1,89 @@
+use python::{PyObject, torch, hashlib, types};
+use python::builtins as py;
+use python::torch::nn;
+use optimizer::Updates;
+use chunked::check_chunks;
+
+// Include the parameter names in each optimizer group. Equal dimensions
+// alone would allow projections with the same shape to trade places.
+fn group_settings(optimizer: PyObject, names: PyObject) -> PyObject {
+  let groups = py::list();
+  for group in optimizer.param_groups {
+    let options = py::dict();
+    for key in py::sorted(group) {
+      if str(key) == "params" {
+        let order = py::list();
+        for p in group[key] { order.append(names[py::id(p)]); }
+        options[key] = order;
+      } else {
+        options[key] = group[key];
+      }
+    }
+    groups.append(options);
+  }
+  groups
+}
+
+struct Settings {
+  model: PyObject,
+  optimizer: PyObject,
+  accumulate: int,
+  limit: float,
+  scheduler: PyObject,
+  on_update: PyObject,
+  chunk: int,
+}
+
+impl Settings {
+  fn prepare(self) -> Result<PyObject, str> {
+    if self.accumulate < 1 { return Result::Err("accumulate must be positive"); }
+    if !bool(self.model.training) || !bool(torch::is_grad_enabled()) ||
+      bool(torch::is_inference_mode_enabled()) {
+      return Result::Err("expected a training model with gradients enabled");
+    }
+    // An enclosing autocast cache can keep old parameter casts across
+    // updates. Each forward can still enter its own autocast context.
+    if bool(torch::is_autocast_enabled("cpu")) {
+      return Result::Err("enter CPU autocast inside each model call");
+    }
+    if bool(py::isinstance(self.model, nn::parallel.DistributedDataParallel)) {
+      return Result::Err("expected a plain model without distributed hooks");
+    }
+    check_chunks(self.model, self.chunk)?;
+    let steps = Updates::new(self.model, self.optimizer, self.limit, self.scheduler, self.on_update)?;
+    let names = py::dict();
+    let parameters = py::list();
+    let layout = py::list();
+    for (name, p) in self.model.named_parameters() {
+      if str(p.device) != "cpu" || p.layout is not torch::strided || !bool(p.is_contiguous()) ||
+        (p.dtype is not torch::float32 && p.dtype is not torch::float64) || bool(p.is_inference()) {
+        return Result::Err("expected contiguous FP32 or FP64 CPU parameters");
+      }
+      names[py::id(p)] = name;
+      parameters.append(p);
+      layout.append(py::dict(name: name, dtype: p.dtype, shape: p.shape, trainable: p.requires_grad));
+    }
+    let options = py::dict(
+      layout: layout, groups: group_settings(self.optimizer, names),
+      optimizer: py::type(self.optimizer), scheduler: py::type(self.scheduler),
+      accumulate: self.accumulate, limit: self.limit, chunk: self.chunk,
+      reports: self.on_update is not None,
+    );
+    // Goo decoder options include the number of heads and the rotary
+    // base, neither of which necessarily changes a weight's shape.
+    let config = py::getattr(self.model, "config", None);
+    if py::type(config) is py::dict { options["config"] = py::sorted(config.items()); }
+    let digest = hashlib::sha256(py::repr(options).encode()).digest();
+    let signature = torch::tensor(py::list(digest), dtype: torch::int64, device: "cpu");
+    Result::Ok(types::SimpleNamespace(
+      signature: signature, weights: parameters, parameters: steps.parameters, exhausted: false,
+    ))
+  }
+
+  fn updates(self, plan: PyObject) -> Updates {
+    Updates {
+      optimizer: self.optimizer, scheduler: self.scheduler, on_update: self.on_update,
+      parameters: plan.parameters, limit: self.limit,
+    }
+  }
+}

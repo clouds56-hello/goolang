@@ -107,6 +107,10 @@ the [Goo code](src/block.goo) calls their projections directly.
   the device. Omit the mask when all tokens are valid to use PyTorch's
   causal SDPA path without building that mask.
 
+For several CPU workers, [train on disjoint input streams](../causal_epoch/README.md#train-on-uneven-worker-inputs).
+The parallel loop supports grouped heads, tied weights, chunked
+projection and recomputation with the same decoder.
+
 ## Transfer a local Llama model
 
 When an existing Python project already uses

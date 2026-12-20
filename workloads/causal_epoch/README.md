@@ -1,7 +1,7 @@
 # Train a Python model with a Goo loop
 
 Keep your PyTorch model, data loader and optimizer. Replace the
-training and validation loops with two functions from a compiled
+training and validation loops with functions from a compiled
 [package](Goo.toml). The [Python sample](../../examples/causal_epoch/host.py)
 trains a byte-level recurrent model. The same interface accepts other
 models that return a vocabulary score at each input position.
@@ -197,9 +197,73 @@ also saves the model, optimizer, sampler position and random states.
   In particular, a scheduler or callback failure happens after the
   optimizer has stepped. Empty streams and validation without
   scored labels raise `ValueError`.
-- Training here uses one process. The loop does not manage process
-  groups, loss scaling, optimizer rollback or data-loader state.
-  Reading Python metrics can synchronize the device each batch.
+- `train_epoch` and `evaluate` run locally, even inside a process
+  group. Reading Python metrics can synchronize the device each
+  batch. The caller owns loss scaling and data-loader state.
+
+## Train on uneven worker inputs
+
+Call `train_parallel_epoch` from every member of an initialized
+CPU Gloo group. Give each process a plain model, its optimizer and
+a different part of the dataset. Use the [two-worker example](../../rfcs/0240-parallel-causal-epoch.md#guide)
+to try a short run with `torchrun`. Replace just the epoch call in
+an existing distributed client.
+
+```python
+summary = loop.train_parallel_epoch(model, optimizer, local_batches,
+  accumulate=2, max_grad_norm=1.0, scheduler=scheduler)
+if dist.get_rank() == 0:
+  print(summary["tokens"], summary["loss"])
+```
+
+Each worker takes up to two batches per update in this example.
+The [parallel loop](src/parallel.goo) sums the gradients and then
+divides by the number of scored targets across the group. A worker
+with one target and another with nine contribute a tenth and
+nine tenths of the total, respectively. If a worker runs out of
+input, it continues to receive updates without reading more data.
+One worker can even have an empty loader. A group of batches with
+zero scored targets on all workers raises `ValueError`.
+
+- Initialize the default group with `dist.init_process_group("gloo")`
+  and destroy it after training. Choose a timeout appropriate for
+  the slowest worker. Call the function on every rank with valid
+  arguments. Keep loader, backward and callback code free of other
+  collectives. PyTorch [all-reduce](https://docs.pytorch.org/docs/stable/distributed#torch.distributed.all_reduce)
+  runs inside the loop. Pass the unwrapped module.
+- Use contiguous FP32 or FP64 CPU parameters and CPU batches.
+  Place CPU autocast inside each model call if needed. Use matching
+  model definitions, trainable flags, optimizer groups and step
+  settings. Every call checks the layout, then copies rank zero's
+  parameters to its peers. The caller must also load equivalent
+  optimizer state, scheduler, buffers and other model state on
+  every rank. Avoid layers with independently changing buffers.
+- Local backward hooks see local contributions. Every worker
+  clips the same global gradients and steps its own optimizer and
+  scheduler. Globally unused parameters retain `grad=None`.
+  `on_update` runs on every worker. Reports count batches and rows
+  across workers and each synchronized update once.
+- If a local batch, optimizer or hook raises, the failing worker
+  gets the original exception. Peers receive a failure before
+  moving on. Pending gradients are cleared. After a failed update
+  restore a common checkpoint, since an optimizer may already
+  have stepped. Use the launcher to handle process exits, missing
+  participants or lost connections.
+
+Run the [comparison](../../tests/parallel_epoch.py) with PyTorch
+and local loopback sockets. On Linux the native flag runs one
+bytecode worker and one extension worker in the same group.
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --release --locked --test python causal_epoch_data_parallel -- --ignored --nocapture
+```
+
+In the two-worker check, the groups contained 9, 23 and 12 scored
+targets. The [Python reference](../../tests/rotary_reference.py)
+evaluated unpadded rows and differentiated each global mean on one
+process. The check compared every gradient, AdamW moment, weight,
+scheduler step and report. It also covered chunked output, tied
+weights, an empty worker and [interrupted updates](../../tests/parallel_epoch_errors.py).
 
 ## Verify a migration
 

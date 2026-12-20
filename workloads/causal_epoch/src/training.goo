@@ -4,8 +4,7 @@ use chunked::{Chunks, check_chunks};
 use metrics::Metrics;
 use optimizer::Updates;
 
-fn backward(model: PyObject, row: PyObject, size: int) -> Result<Metrics, str> {
-  let batch = Batch::new(row)?;
+fn backward(model: PyObject, batch: Batch, size: int) -> Result<Metrics, str> {
   if size > 0 { return Chunks::new(batch, model, true)?.run(size); }
   let scores = batch.scores(model)?;
   let (metrics, loss) = batch.measure(scores)?;
@@ -45,7 +44,7 @@ impl Progress {
     let mut updates = self.updates;
     with steps {
       for row in batches {
-        let item = backward(model, row, loss_chunk_size)?;
+        let item = backward(model, Batch::new(row)?, loss_chunk_size)?;
         total = total.add(item);
         group = group.add(item);
         if group.batches == accumulate {

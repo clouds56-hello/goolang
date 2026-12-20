@@ -8,13 +8,11 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, compare multi-process rotary updates with the same batches on one worker.
-Then use a transferred decoder to start a Goo training run from local weights.
+Next, fine-tune a transferred decoder with the Goo command and return its weights to Python.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Train a rotary decoder across multiple processes | Match single-process updates and token counts when workers see different amounts of padding |
-| 2 | Start a Goo training job from an existing decoder | Fine-tune local weights on packed IDs, resume after a stop and return the updated model to Python |
+| 1 | Start a Goo training job from an existing decoder | Fine-tune local weights on packed IDs, resume after a stop and return the updated model to Python |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -596,6 +594,15 @@ small [Transformers examples](../tests/llama_transfer.py), two
 more FP32 AdamW updates kept the largest weight difference below
 3 × 10⁻⁷ on CPU and CUDA. Six greedy tokens matched with and
 without caching. Transfer weights separately from optimizer state.
+
+### 64. Train an epoch with uneven input on CPU workers
+
+[Parallel training](../workloads/causal_epoch/README.md#train-on-uneven-worker-inputs)
+sums gradients and scored tokens across a Gloo group. An exhausted
+worker continues to receive updates. In a mixed bytecode and native
+[run](../tests/parallel_epoch.py), all three updates matched a
+single-process reference, including the last group with input
+from just one worker.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

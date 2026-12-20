@@ -3822,6 +3822,23 @@ fn causal_epoch_client() {
 }
 
 #[test]
+#[ignore = "requires CPU PyTorch with Gloo and local loopback sockets"]
+fn causal_epoch_data_parallel() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let native = cfg!(all(target_os = "linux", target_endian = "little"))
+    && std::env::var_os("GOO_TEST_NATIVE").is_some();
+  training::module(root, "rotary_lm", native);
+  training::module(root, "causal_epoch", native);
+  let mut cmd = Command::new(python::interpreter());
+  cmd.args(["-I", "-u", "tests/parallel_epoch.py"]).arg(root);
+  if native {
+    cmd.arg(root.join("ext"));
+  }
+  assert!(cmd.status().unwrap().success());
+}
+
+#[test]
 #[ignore = "requires PyTorch in the selected CPython environment"]
 fn byte_lm_training() {
   run_byte_lm(false);

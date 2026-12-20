@@ -436,6 +436,9 @@ print(byte_lm.__file__)
     if target == "python":
       check_installed_entry(python, folder)
     if os.environ.get("GOO_TEST_GLOO") == "1":
+      result = command(python, "-I", project / "tests/parallel_epoch.py", "installed", cwd=folder)
+      assert result.count("parallel checks passed") == 2, result
+      print(version, target, "two installed rotary workers matched the single-process loop")
       result = command(python, "-I", project / "tests/data_parallel.py", "--installed", cwd=folder)
       assert result.count("optimizer and all parameters matched") == 4, result
       assert result.count("6 independent updates matched") == 4, result
