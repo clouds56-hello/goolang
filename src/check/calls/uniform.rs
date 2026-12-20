@@ -231,7 +231,7 @@ impl<'p> Builder<'p, '_> {
         };
         let f = self.select_member(value, name, data::MemberSite::Call, Hint::Value(None))?;
         if f.ty.is_python() {
-          return self.python_call(f, None, args, labels, types, name.span);
+          return self.python_call(f, None, args, labels, types, python::Site::Value(name.span));
         }
         check_value_args(name.span, types, labels)?;
         self.invoke(f, name.span, None, args, span)
@@ -272,7 +272,14 @@ impl<'p> Builder<'p, '_> {
       };
       let f = self.read(name)?;
       if f.ty.is_python() {
-        return self.python_call(f, Some(input), args, call.labels, call.types, name.span);
+        return self.python_call(
+          f,
+          Some(input),
+          args,
+          call.labels,
+          call.types,
+          python::Site::Name(name),
+        );
       }
       check_value_args(name.span, call.types, call.labels)?;
       return self.invoke(f, name.span, Some(input), args, span);
@@ -287,7 +294,14 @@ impl<'p> Builder<'p, '_> {
       } else {
         args
       };
-      return self.python_call(f, evaluated, rest, call.labels, call.types, name.span);
+      return self.python_call(
+        f,
+        evaluated,
+        rest,
+        call.labels,
+        call.types,
+        python::Site::Name(name),
+      );
     }
     check_value_args(name.span, call.types, call.labels)?;
     if let Some(value) = evaluated {

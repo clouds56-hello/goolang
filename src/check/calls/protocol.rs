@@ -87,7 +87,7 @@ impl<'p> Builder<'p, '_> {
     };
     if function.ty.is_python() {
       self
-        .python_call(function, receiver, &[], &[], &[], span)
+        .python_call(function, receiver, &[], &[], &[], python::Site::Value(span))
         .map(Some)
     } else {
       self.invoke(function, span, receiver, &[], span).map(Some)

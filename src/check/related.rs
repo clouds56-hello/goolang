@@ -1044,12 +1044,19 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       .or_else(|| args.split_first());
     let env = self.builder.env;
     let local = locals.and_then(|scope| self.variable(name, scope));
-    if env.scopes.python_imports.is_some()
-      && types.is_empty()
-      && (local.as_ref().is_some_and(Ty::is_python)
-        || prefix.is_some_and(|base| self.expr(base, locals).as_ref().is_some_and(Ty::is_python)))
-    {
-      return Some(Ty::PyObject);
+    if env.scopes.python_imports.is_some() && types.is_empty() {
+      if let Some(receiver) = prefix.and_then(|base| self.expr(base, locals))
+        && receiver.is_python()
+      {
+        let signature = env.python.method(&receiver, name);
+        return Some(signature.map_or(Ty::PyObject, |sig| sig.result.clone()));
+      }
+      if let Some(function) = local.as_ref().filter(|ty| ty.is_python()) {
+        let signature = self
+          .builder
+          .python_signature(function, python::Site::Name(name), locals);
+        return Some(signature.map_or(Ty::PyObject, |sig| sig.result.clone()));
+      }
     }
     let declared = env.overloads(name).is_some();
     let field = prefix.is_some()

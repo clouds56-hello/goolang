@@ -1,6 +1,6 @@
 # RFC 0257 · Infer Python calls from `#[pyi]` declarations
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python class types](0256-python-class-types.md), [bindings](0165-typed-python-bindings.md), [type checks](0255-postfix-type-ascription.md)
 
@@ -138,5 +138,13 @@ a checked Goo function type are separate extensions.
 
 ## Decision and evidence
 
-Proposed after the local discussion of Python inference. A declaration
-describes what Goo expects and keeps Python's implementation in place.
+Implemented after the design discussion and Codex self-review.
+The [parser](../src/parser/pyi.rs) and [resolver](../src/resolve/pyi.rs)
+keep signatures separate from Goo functions. The
+[host tests](../tests/cli/pyi.rs) cover the examples, scope, invalid
+calls, declaration errors and Python dispatch. The [Python client](../tests/fixtures/pyi_calls.py)
+checks lookup order, default omission, keyword order, dynamic fallback
+and wrong results. The focused tests passed with CPython 3.12, 3.13
+and 3.14. A real PyTorch forward hook ran once on module invocation
+and left direct method calls alone on both Python hosts. Both input
+and weight gradients matched. See the [Python guide](../docs/python.md#describe-python-calls-with-pyi).

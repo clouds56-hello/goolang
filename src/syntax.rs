@@ -47,6 +47,9 @@ impl Expr {
 #[derive(Clone, Debug, Default)]
 pub struct Module {
   pub items: Vec<Item>,
+  /// Signatures describe Python values visible in this file. They never
+  /// define package-level functions or attach methods to a Goo type.
+  pub(crate) python_stubs: Vec<PythonStub>,
   /// Imports at file scope, independent of item order.
   pub imports: Vec<Import>,
   /// Local declarations grouped by their enclosing source block.
@@ -73,6 +76,30 @@ pub struct Import {
   /// Selected declaration. A module import binds the file itself.
   pub name: Option<Ident>,
   pub local: Ident,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PythonStub {
+  pub name: Ident,
+  pub target: StubTarget,
+  pub params: Vec<StubParameter>,
+  pub result: Type,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum StubTarget {
+  /// With an explicit source the name also binds a file-local alias.
+  Function(Option<Ident>),
+  Constructor(Ident),
+  Method(Ident),
+  Call(Ident),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct StubParameter {
+  pub name: Ident,
+  pub ty: Type,
+  pub optional: bool,
 }
 
 #[derive(Clone, Debug)]

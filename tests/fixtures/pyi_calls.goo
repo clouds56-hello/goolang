@@ -1,0 +1,66 @@
+use python::{PyObject, pyi_support as lib};
+use python::pyi_support::{Layer, Tensor, adjust as scale};
+
+multi fn kind(value: PyObject) -> str { "unknown" }
+multi fn kind(value: Tensor) -> str { "tensor" }
+multi fn kind(value: Layer) -> str { "layer" }
+
+pub fn infer(n: int) -> (str, str, str, int, int, str) {
+  let layer = Layer(3, 2);
+  let x = Tensor(n);
+  let y = layer.forward(x);
+  let z = layer(input: x);
+  (kind(layer), kind(x), kind(z), y.item() + 2n, z.item(), kind(layer.dynamic()))
+}
+
+pub fn chain(x: PyObject) -> int {
+  let layer = lib::Layer(out_features: 1, in_features: 3, bias: false);
+  layer.forward(input: x).copy().item() + 1n
+}
+
+pub fn invoke(layer: Layer, x: Tensor) -> Tensor { layer(x) }
+pub fn predict(layer: Layer, x: Tensor) -> Tensor { layer.forward(x) }
+pub fn alias(x: Tensor) -> int { scale(x).item() + shift(x, amount: 3).item() }
+pub fn shadow(scale: PyObject) -> PyObject { scale("hello") }
+pub fn indexed(x: Tensor) -> int { lib::rows(x)["items"][0].item() + 2n }
+
+pub fn order(layer: Layer, fetch: PyObject) -> int {
+  layer.score(fetch("a")$int, c: fetch("c")$int, b: fetch("b")$int)
+}
+
+pub fn expanded(layer: Layer, args: PyObject, kwargs: PyObject) -> int {
+  layer.score(*args, **kwargs) + 1n
+}
+
+pub fn recovery(layer: Layer, x: Tensor) -> bool {
+  PyObject::attempt(() => layer.forward(x)).is_ok()
+}
+
+pub fn unsafe_result(x: Tensor) -> int { x.item() }
+pub fn saved(layer: Layer) -> PyObject { layer.forward }
+pub fn discard(value: PyObject) { lib::trace(value); }
+
+#[pyi]
+impl Layer {
+  fn new(in_features: int, out_features: int, bias: bool = ...) -> Self;
+  fn forward(self, input: Tensor) -> Tensor;
+  fn score(self, a: int, b: int = ..., c: int = ...) -> int;
+
+  #[protocol(call)]
+  fn apply(self, input: Tensor) -> Tensor;
+}
+
+#[pyi]
+impl Tensor {
+  fn item(self) -> int;
+  fn copy(self) -> Self;
+}
+
+#[pyi]
+fn lib::adjust(value: Tensor, amount: int = ...) -> Tensor;
+#[pyi]
+fn shift(value: Tensor, amount: int) -> Tensor = lib::offset;
+#[pyi]
+fn lib::rows(value: Tensor) -> dict<str, [Tensor]>;
+#[pyi]
+fn lib::trace(value: PyObject);

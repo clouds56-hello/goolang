@@ -5,6 +5,7 @@ mod constants;
 mod order;
 mod parameters;
 mod protocols;
+pub(crate) mod pyi;
 mod templates;
 
 pub(crate) use parameters::{Parameters, refutable};
@@ -133,6 +134,7 @@ pub struct Environment<'a> {
   formats: BTreeMap<&'a str, OnceLock<ParsedFormat>>,
   pub functions: Vec<Signature<'a>>,
   pub by_name: BTreeMap<String, Vec<usize>>,
+  pub(crate) python: pyi::Interfaces,
   associated: BTreeMap<String, BTreeMap<String, Associated>>,
   protocols: BTreeMap<&'a str, BTreeMap<&'a str, &'a str>>,
   pub(crate) has_addition: bool,
@@ -182,7 +184,7 @@ impl TypeResolver<'_> {
         };
         let (template, slots, defaults) = if let Some(i) = generic {
           (&Ty::Param(i), 0, None)
-        } else if let Some(path) = self.env.scopes.python_class(name, ty.span) {
+        } else if let Some(path) = self.env.scopes.python_member_path(name, ty.span) {
           (&Ty::PythonClass(path.into()), 0, None)
         } else {
           let unknown = || {
@@ -391,6 +393,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     protocols: BTreeMap::new(),
     has_addition: false,
     private_equality: false,
+    python: pyi::Interfaces::default(),
     method_names: BTreeSet::new(),
     callable_fields: BTreeSet::new(),
     entry: None,
@@ -662,6 +665,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       env.functions.extend(signatures);
     }
   }
+  env.python = pyi::Interfaces::resolve(&env, &module.python_stubs)?;
   env.collect_protocols()?;
   env.constants = constants::evaluate(constants, &env)?;
   Ok(env)

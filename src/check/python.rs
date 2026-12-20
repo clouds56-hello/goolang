@@ -1,11 +1,51 @@
-//! A Python object is opaque until an explicit conversion. All subexpressions
-//! still go through ordinary Goo checking, including the keyword values.
+//! Python calls, class references and checks at the host boundary.
 
 use super::*;
 use crate::ir::PythonArg;
+use crate::resolve::pyi::{Callable, argument, checked_value};
 use goo_runtime::Kind;
 
-// Python arithmetic requires an opaque operand. The other value needs
+#[derive(Clone, Copy)]
+pub(super) enum Site<'a> {
+  Name(&'a Ident),
+  Method(&'a Ty, &'a Ident),
+  Value(Span),
+}
+
+impl Site<'_> {
+  fn span(self) -> Span {
+    match self {
+      Self::Name(name) | Self::Method(_, name) => name.span,
+      Self::Value(span) => span,
+    }
+  }
+}
+
+impl<'p> Builder<'p, '_> {
+  pub(super) fn python_signature(
+    &self,
+    function: &Ty,
+    site: Site<'_>,
+    locals: Option<&related::Scope<'_>>,
+  ) -> Option<&'p Callable> {
+    let interfaces = &self.env.python;
+    if let Site::Method(receiver, name) = site {
+      return interfaces.method(receiver, name);
+    }
+    if let Site::Name(name) = site {
+      let key = name.local_key();
+      if !self.vars.contains_key(key.as_ref())
+        && !self.spreads.contains_key(&name.value)
+        && !locals.is_some_and(|scope| scope.contains_key(key.as_ref()))
+      {
+        return interfaces.function(self.env.scopes, name);
+      }
+    }
+    interfaces.invoke(function, site.span())
+  }
+}
+
+// Python arithmetic requires a Python reference. The other value needs
 // an unambiguous Python representation even on a native host.
 pub(super) fn arithmetic(op: Binary, left: &Ty, right: &Ty) -> bool {
   use Binary::*;
@@ -13,34 +53,6 @@ pub(super) fn arithmetic(op: Binary, left: &Ty, right: &Ty) -> bool {
     op,
     Add | Sub | Mul | Div | Rem | Pow | Shl | Shr | BitAnd | BitOr | BitXor
   ) && (left.is_python() || right.is_python())
-}
-
-fn argument(ty: &Ty, span: Span) -> Result<()> {
-  match ty {
-    Ty::Never | Ty::PyObject | Ty::PythonClass(_) | Ty::ByteArray | Ty::MemoryView | Ty::Range => {
-      Ok(())
-    }
-    ty if ty.scalar().is_some() => Ok(()),
-    Ty::List(_) | Ty::Dict(..) | Ty::Set(..) | Ty::Tuple(_) => {
-      ty.parts().try_for_each(|item| argument(item, span))
-    }
-    _ => Err(
-      span
-        .error(format!("cannot pass {ty} directly to Python"))
-        .help("Pass a Python object, a primitive value or a collection of supported values."),
-    ),
-  }
-}
-
-// A checked binding result or callback argument can contain nested
-// containers. A field expecting None must say so.
-fn checked_value(ty: &Ty) -> bool {
-  match ty {
-    Ty::List(_) | Ty::Tuple(_) => ty.parts().all(checked_value),
-    Ty::Dict(key, value) => **key == Ty::Str && checked_value(value),
-    Ty::PyObject | Ty::PythonClass(_) | Ty::ByteArray => true,
-    _ => ty.scalar().is_some(),
-  }
 }
 
 fn operand(value: Value, operation: &str, span: Span) -> Result<PythonArg> {
@@ -420,36 +432,27 @@ impl Builder<'_, '_> {
       args,
       keywords: vec![],
     });
-    match result {
-      Ty::Unit => Ok(self.unit()),
-      Ty::PyObject => Ok(value),
-      ty if checked_value(ty) => Ok(self.value(
-        ty.clone(),
-        Op::Python(Box::new(PythonOp::Checked {
-          value: value.reg,
-          ty: ty.clone(),
-          message: match ty {
-            Ty::I32 => format!(
-              "{} must return an exact Python int for Goo i32",
-              target.value
-            ),
-            Ty::NoneType => format!("{} must return None", target.value),
-            Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
-              format!("{} must return {ty}", target.value)
-            }
-            _ => format!("{} must return an exact Python {ty}", target.value),
-          },
-        })),
-      )),
-      ty => Err(
-        target
-          .span
-          .error(format!("unsupported Python binding result `{ty}`"))
-          .help(
-            "Return unit or a supported value. Scalars, bytearray and PyObject can nest in lists, tuples and dictionaries with str keys.",
-          ),
-      ),
+    if *result != Ty::Unit && !checked_value(result) {
+      return Err(
+        target.span.error(format!("unsupported Python binding result `{result}`"))
+          .help("Return unit or a supported value. Scalars, bytearray and PyObject can nest in lists, tuples and dictionaries with str keys."),
+      );
     }
+    Ok(self.python_return(value, result, &target.value))
+  }
+
+  fn python_return(&mut self, value: Value, ty: &Ty, name: &str) -> Value {
+    let message = match ty {
+      Ty::Unit => return self.unit(),
+      Ty::PyObject => return value,
+      Ty::I32 => format!("{name} must return an exact Python int for Goo i32"),
+      Ty::NoneType => format!("{name} must return None"),
+      Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
+        format!("{name} must return {ty}")
+      }
+      _ => format!("{name} must return an exact Python {ty}"),
+    };
+    self.check_python_result(value.reg, ty, message)
   }
 
   pub(super) fn python_value(&mut self, op: PythonOp) -> Value {
@@ -580,7 +583,7 @@ impl Builder<'_, '_> {
       call.args,
       call.labels,
       call.types,
-      call.name.span,
+      Site::Method(&base.ty, call.name),
     )
   }
 
@@ -591,8 +594,9 @@ impl Builder<'_, '_> {
     positional: &[Expr],
     named: &[(Ident, Expr)],
     types: &[Type],
-    span: Span,
+    site: Site<'_>,
   ) -> Result<Value> {
+    let span = site.span();
     if !types.is_empty() {
       return Err(span.error("a Python call cannot take Goo type arguments"));
     }
@@ -601,42 +605,59 @@ impl Builder<'_, '_> {
       .filter(|(_, expr)| !matches!(expr.value, ExprKind::Starred(_)))
       .map(|(name, _)| name);
     crate::resolve::unique(explicit, "named argument")?;
+    let signature = self.python_signature(&function.ty, site, None);
     if positional
       .iter()
       .chain(named.iter().map(|(_, expr)| expr))
       .any(|expr| matches!(expr.value, ExprKind::Starred(_)))
     {
-      return self.expanded_call(function.reg, first, positional, named, span);
+      let value = self.expanded_call(function.reg, first, positional, named, span)?;
+      return Ok(self.signature_result(value, signature));
     }
-    let mut args = Vec::new();
+    let count = positional.len() + usize::from(first.is_some());
+    let mut params = match signature {
+      Some(sig) => sig.arguments(count, named, span)?,
+      None => Vec::new(),
+    }
+    .into_iter();
+    let mut args = Vec::with_capacity(count + named.len());
     if let Some(value) = first {
+      let value = self.coerce(value, params.next(), span)?;
+      if value.ty == Ty::Never {
+        return Ok(value);
+      }
       argument(&value.ty, span)?;
       args.push(PythonArg {
         reg: value.reg,
         ty: value.ty,
       });
     }
-    for expr in positional {
-      let arg = self.python_argument(expr)?;
-      if arg.ty == Ty::Never {
-        return Ok(Value::never());
+    for expr in positional.iter().chain(named.iter().map(|(_, expr)| expr)) {
+      let value = self.expr(expr, params.next())?;
+      if value.ty == Ty::Never {
+        return Ok(value);
       }
-      args.push(arg);
+      argument(&value.ty, expr.span)?;
+      args.push(PythonArg {
+        reg: value.reg,
+        ty: value.ty,
+      });
     }
-    let mut keywords = Vec::new();
-    for (name, expr) in named {
-      let arg = self.python_argument(expr)?;
-      if arg.ty == Ty::Never {
-        return Ok(Value::never());
-      }
-      keywords.push(name.value.clone());
-      args.push(arg);
-    }
-    Ok(self.python_value(PythonOp::Call {
+    let keywords = named.iter().map(|(name, _)| name.value.clone()).collect();
+    let value = self.python_value(PythonOp::Call {
       function: function.reg,
       args,
       keywords,
-    }))
+    });
+    Ok(self.signature_result(value, signature))
+  }
+
+  fn signature_result(&mut self, value: Value, signature: Option<&Callable>) -> Value {
+    match signature {
+      None => value,
+      Some(_) if value.ty == Ty::Never => value,
+      Some(sig) => self.python_return(value, &sig.result, &sig.name),
+    }
   }
 
   fn expanded_call(

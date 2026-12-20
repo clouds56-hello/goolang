@@ -67,13 +67,31 @@ impl Scopes {
     Ok(Target::Python(name))
   }
 
+  pub(super) fn python_aliases(&mut self, module: &Module) -> Result<(), Diagnostic> {
+    // Resolve all sources against ordinary imports before installing
+    // aliases. A signature cannot depend on another alias's position.
+    let mut aliases = Vec::new();
+    for stub in &module.python_stubs {
+      if let crate::syntax::StubTarget::Function(Some(source)) = &stub.target {
+        let path = self
+          .python_member_path(&source.value, source.span)
+          .ok_or_else(|| source.span.error("expected an imported Python function"))?;
+        aliases.push((&stub.name, Target::Python(path)));
+      }
+    }
+    for (name, target) in aliases {
+      self.bind_import(name, target, None)?;
+    }
+    Ok(())
+  }
+
   pub(crate) fn python_name<'a>(&'a self, name: &'a Ident) -> Option<(&'a str, Option<&'a str>)> {
     self.python_parts(&name.value, name.span)
   }
 
-  // A module import alone cannot name an instance type. A member can
-  // be written either as an imported alias or as a qualified name.
-  pub(crate) fn python_class(&self, name: &str, span: Span) -> Option<String> {
+  // A member can be written as an imported alias or as a qualified
+  // name. A top-level module alone does not name a class or function.
+  pub(crate) fn python_member_path(&self, name: &str, span: Span) -> Option<String> {
     let (path, member) = self.python_parts(name, span)?;
     match member {
       Some(attr) => Some(format!("{path}.{}", attr.replace("::", "."))),

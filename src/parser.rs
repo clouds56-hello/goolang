@@ -8,6 +8,7 @@ use std::ops::Bound;
 mod attributes;
 mod imports;
 mod macros;
+mod pyi;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 type Arguments = (Vec<Expr>, Vec<(Ident, Expr)>);
@@ -79,6 +80,8 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
       parser.imports(&mut module.imports, true)?;
     } else if parser.eat("use") {
       parser.imports(&mut module.imports, false)?;
+    } else if parser.starts_pyi() {
+      parser.pyi(&mut module.python_stubs)?;
     } else if parser.eat("impl") {
       parser.implementation(&mut module.items)?;
     } else {

@@ -250,7 +250,14 @@ impl Builder<'_, '_> {
     if prefix.is_none() && matches!(self.env.scopes.python_name(name), Some((_, Some(_)))) {
       let function = self.read(name)?;
       return self
-        .python_call(function, None, args, labels, types, name.span)
+        .python_call(
+          function,
+          None,
+          args,
+          labels,
+          types,
+          python::Site::Name(name),
+        )
         .map(Input::Value);
     }
     let mut call = Call {
@@ -331,7 +338,14 @@ impl Builder<'_, '_> {
     }
     let f = self.expr(callee, None)?;
     if f.ty.is_python() {
-      return self.python_call(f, None, args, labels, types, callee.span);
+      return self.python_call(
+        f,
+        None,
+        args,
+        labels,
+        types,
+        python::Site::Value(callee.span),
+      );
     }
     check_value_args(callee.span, types, labels)?;
     self.invoke(f, callee.span, None, args, span)

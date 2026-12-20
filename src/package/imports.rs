@@ -440,6 +440,7 @@ impl Scopes {
       let target = self.resolve_import(&owners, module, import)?;
       self.bind_import(&import.local, target, None)?;
     }
+    self.python_aliases(module)?;
     for block in &module.block_imports {
       crate::resolve::unique(block.imports.iter().map(|i| &i.local), "block import")?;
       for import in &block.imports {

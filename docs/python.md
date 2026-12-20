@@ -584,6 +584,64 @@ This prints `red 2`, `blue 5` and `7 10`. Each field is a live
   the usual Goo tuple rules. See [RFC 0211](../rfcs/0211-python-unpacking.md)
   and [RFC 0235](../rfcs/0235-python-rest-bindings.md).
 
+## Describe Python calls with `#[pyi]`
+
+Use a signature to tell Goo what an imported Python library accepts
+and returns. For example, this file needs just two operations on
+a PyTorch layer.
+
+```rust
+use python::torch;
+use python::torch::Tensor;
+use python::torch::nn::Linear;
+
+#[pyi]
+impl Linear {
+  fn forward(self, input: Tensor) -> Tensor;
+
+  #[protocol(call)]
+  fn apply(self, input: Tensor) -> Tensor;
+}
+
+fn main() {
+  let layer = Linear(3, 2);
+  let x = torch::ones([1, 3])$Tensor;
+  let y = layer.forward(x);
+  let z = layer(x);
+  println(bool(torch::equal(y, z)));
+}
+```
+
+Goo infers `Linear` for `layer` and `Tensor` for `y` and `z`. A direct
+call to `forward` reads that Python method. `#[protocol(call)]`
+describes what happens when you invoke the object itself. No `apply`
+attribute is installed or called. Use `layer(x)` when the library
+runs hooks on the module call.
+
+- Add `fn new(in_features: int, out_features: int, bias: bool = ...) -> Self;`
+  to check the constructor arguments. Without `new` the constructor
+  still has its class result and Python checks its arguments.
+- Use `= ...` on a trailing parameter to leave its default to Python.
+  Pass `bias: false` to set it by keyword. A parameter named `_`
+  accepts a positional argument only. With dynamic `*` or `**`
+  expansion, Python checks the argument list.
+- A free signature such as `#[pyi] fn math::isqrt(_: int) -> int;`
+  describes a member of an imported module. Write
+  `#[pyi] fn root(_: int) -> int = math::isqrt;` to give it a local
+  name at the same time. Either form also types calls through other
+  aliases of the same import path in this file.
+- Declarations apply throughout the file, in any order. A different
+  file can make dynamic calls to the same library. Normal variable
+  shadowing still applies. A signature introduces no executable body.
+- The runtime checks the return value of every declared call. Omit
+  the return type to discard it. Use `PyObject` to keep an unknown
+  result. An undeclared method stays dynamic. You can check a single
+  result [with a suffix](#check-a-single-result).
+
+The [standard-library example](../rfcs/0257-python-call-signatures.md#guide)
+works without PyTorch. For a reusable Goo function that takes
+positional arguments to Python, use a binding.
+
 ## Declare a typed Python function
 
 Use a Goo signature when several callers depend on the same Python

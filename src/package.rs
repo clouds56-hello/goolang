@@ -319,6 +319,7 @@ fn append_file(
 ) -> Result<(), Diagnostic> {
   let parsed = parser::parse_file(input, scopes)?;
   module.items.extend(parsed.items);
+  module.python_stubs.extend(parsed.python_stubs);
   module.imports.extend(parsed.imports);
   module.block_imports.extend(parsed.block_imports);
   Ok(())
