@@ -8,15 +8,16 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The rotary trainer can stream data larger than RAM. A failure in
-a long epoch still loses the updates since the last validation.
-Next, save at optimizer boundaries and reproduce the remaining
-updates from the next shuffled batch.
+The rotary trainer can restart midway through a group of streamed
+windows. Its command still assumes that one ID is one raw byte.
+Next, accept token files from an existing tokenizer and return
+IDs the same tokenizer can decode.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Resume inside a long epoch | Interrupt on an update boundary, switch hosts and reproduce remaining data order, validation and optimizer state |
-| 2 | Reuse a Python project's tokenized data | Train, resume and generate IDs from packed files and check the tokenizer's vocabulary limits |
+| 1 | Reuse a Python project's tokenized data | Train, resume and generate IDs from packed files and check the tokenizer's vocabulary limits |
+| 2 | Train on longer sequences | Avoid full attention masks for ordinary padded batches, verify gradients and measure memory at longer contexts |
+| 3 | Simplify Python integration | Make identity and membership checks on Python objects as direct as comparisons in Goo |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -481,6 +482,16 @@ windows. Two CPU updates on a 34 GiB sparse file used 648,492 KiB
 of peak process memory. On two actual documents, a restart between
 hosts matched 92 uninterrupted updates. Each launch still scans the
 complete input once.
+
+### 51. Resume inside a shuffled epoch
+
+[Periodic saves](../workloads/rotary_train/README.md#stop-at-an-optimizer-update)
+capture exact loss totals and the next row after a complete
+optimizer step. The [restart tests](../tests/rotary_updates.py)
+check every following batch and step. On two documents, strict
+BF16 runs switched hosts at updates 49 and 67. All checkpoint
+fields matched uninterrupted training after 92 updates on CPU
+and CUDA.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

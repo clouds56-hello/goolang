@@ -1,6 +1,7 @@
 use python::{PyObject, torch};
 use python::torch::optim::AdamW;
-use causal_epoch::training::train_epoch;
+use causal_epoch::training::Progress;
+use checkpoint::{Cursor, periodic};
 use causal_epoch::evaluation::evaluate;
 use rotary_lm::decoder::make_decoder;
 use options::Options;
@@ -39,13 +40,28 @@ impl Experiment {
     Result::Ok(Self { options, model, optimizer, training, validation, steps })
   }
 
-  fn update(self, epoch: int) -> Result<PyObject, str> {
-    let report = train_epoch(self.model, self.optimizer, self.training.loader(epoch),
-      accumulate: self.options.accumulate, max_grad_norm: self.options.limit)?;
-    if int(report["tokens"]) != self.training.targets || int(report["updates"]) != self.steps {
+  fn update(self, cursor: Cursor) -> Result<Progress, str> {
+    let epoch = cursor.epoch;
+    let start = cursor.progress.metrics.rows;
+    let cap = self.options.max_updates;
+    let remaining = cap - epoch * self.steps;
+    let stop = if cap > 0 && remaining < self.steps { remaining } else { 0n };
+    let save: Option<(Progress) => ()> = if self.options.save != "" &&
+      (self.options.save_every > 0 || stop > 0) {
+      Option::Some((progress: Progress) => periodic(self, epoch, progress))
+    } else {
+      Option::None
+    };
+    let progress = cursor.progress.advance(
+      self.model, self.optimizer, self.training.loader(epoch + 1, start),
+      self.options.accumulate, self.options.limit, until: stop, after_step: save,
+    )?;
+    if stop > 0 {
+      if progress.updates != stop { return Result::Err("incomplete training segment"); }
+    } else if progress.metrics.tokens != self.training.targets || progress.updates != self.steps {
       return Result::Err("incomplete training epoch");
     }
-    Result::Ok(report)
+    Result::Ok(progress)
   }
 
   fn assess(self, epoch: int) -> Result<PyObject, str> {

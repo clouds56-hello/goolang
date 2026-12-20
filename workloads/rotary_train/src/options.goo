@@ -16,6 +16,8 @@ struct Options {
   bf16: bool,
   strict: bool,
   seed: int,
+  save_every: int,
+  max_updates: int,
   epochs: int,
   context: int,
   batch_size: int,
@@ -116,6 +118,14 @@ impl Options {
     if sampler == "random" && (train_format == "shards" || eval_format == "shards") {
       return Result::Err("shards require GOO_SAMPLER=stream or shuffle");
     }
+    let save_every = integer("GOO_SAVE_EVERY", 0n, 0n, 2147483647n)?;
+    let max_updates = integer("GOO_MAX_UPDATES", 0n, 0n, 2147483647n)?;
+    if sampler == "random" && (save_every > 0 || max_updates > 0) {
+      return Result::Err("update limits and saves require GOO_SAMPLER=stream or shuffle");
+    }
+    if save_every > 0 && save == "" {
+      return Result::Err("GOO_SAVE_EVERY requires GOO_SAVE_STATE");
+    }
     let shuffle_batches = if sampler == "shuffle" {
       integer("GOO_SHUFFLE_BATCHES", 8n, 1n, 4096n)?
     } else { 1n };
@@ -127,7 +137,7 @@ impl Options {
     let strict = flag("GOO_DETERMINISTIC", false)?;
     Result::Ok(Self {
       train, train_format, held_out, eval_format, sampler, shuffle_batches,
-      save, resume, device, bf16: precision == "bf16", strict,
+      save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
       seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,
       epochs: integer("GOO_EPOCHS", 4n, 1n, 2147483647n)?,
       context: integer("GOO_CONTEXT", 64n, 1n, 8192n)?,

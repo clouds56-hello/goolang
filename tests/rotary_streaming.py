@@ -93,15 +93,15 @@ def check_streams(folder, run, compare, device, native):
   train = [raw(folder / f"part{i}", n, 11 + i) for i, n in enumerate([2, 47, 49])]
   train.append(train[0])
   valid = [raw(folder / f"held{i}", n, 200 + i) for i, n in enumerate([19, 24])]
-  shuffled = Stream(train, valid, True)
+  shuffled = Stream(train, valid, True, group=3)
   paths = shuffled.paths(folder)
   compare(folder, *paths, False, shuffled)
   if device == "cpu" or torch.cuda.is_bf16_supported():
     compare(folder, *paths, True, shuffled)
-  if device != "cpu":
-    return
   ordered = Stream(train, valid)
   compare(folder, *paths, False, ordered)
+  if device != "cpu":
+    return
   for shuffle in [False, True]:
     single = Stream([folder / "train.raw"], [folder / "valid.raw"], shuffle, group=1)
     compare(folder, *single.paths(folder), False, single, cross=False)
@@ -158,7 +158,7 @@ def failures(folder, run, stream, native):
     ("GOO_EVAL_FORMAT", "jsonl", "GOO_EVAL_FORMAT"),
     ("GOO_SHUFFLE_BATCHES", "0", "GOO_SHUFFLE_BATCHES"),
     ("GOO_SHUFFLE_BATCHES", "4097", "GOO_SHUFFLE_BATCHES"),
-    ("GOO_SAMPLER", "stream", changed), ("GOO_SHUFFLE_BATCHES", "3", changed),
+    ("GOO_SAMPLER", "stream", changed), ("GOO_SHUFFLE_BATCHES", str(stream.group + 1), changed),
   ]:
     run({**resume, key: value}, train, valid, error=reason)
   bad = folder / "invalid.json"

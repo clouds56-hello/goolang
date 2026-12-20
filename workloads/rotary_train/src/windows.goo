@@ -1,6 +1,6 @@
 // DataLoader sees only range(rows). A collator holds one group of byte
 // windows and expands just the selected batch to an int64 matrix.
-use python::{PyObject, torch};
+use python::{PyObject, torch, types};
 use python::builtins as py;
 use python::bisect::bisect_right;
 use python::torch::utils::data::DataLoader;
@@ -58,6 +58,38 @@ impl Windows {
     Result::Ok(())
   }
 
+  fn order(self, epoch: int, number: int, rows: int) -> PyObject {
+    let groups = floor_div(self.files.rows + self.group - 1, self.group);
+    let seed = (self.seed + (epoch - 1) * groups + number) % 9223372036854775808n;
+    let generator = torch::Generator().manual_seed(seed);
+    torch::randperm(rows, generator: generator)
+  }
+
+  // Only the last row of each file can be short. For a partial
+  // shuffle group, count it only if its permutation slot was consumed.
+  fn targets_before(self, epoch: int, rows: int) -> int {
+    let used = if self.shuffle { rows % self.group } else { 0n };
+    let start = rows - used;
+    let width = if used == 0 { 0n } else { min(self.group, self.files.rows - start) };
+    let taken = torch::zeros([width], dtype: torch::bool);
+    if used != 0 {
+      let order = self.order(epoch, floor_div(start, self.group), width);
+      taken[order[..used]] = true;
+    }
+    let mut total = rows * self.context;
+    let mut index = 0;
+    for part in self.files.parts {
+      let last = int(self.files.ends[index]) - 1;
+      if last >= start + width { break; }
+      let tail = (part.size - 1) % self.context;
+      if tail != 0 && (last < start || bool(taken[last - start].item())) {
+        total -= self.context - tail;
+      }
+      index += 1;
+    }
+    total
+  }
+
   fn load(self, cache: PyObject, epoch: int, number: int) -> Result<(), str> {
     // Release the old buffers before allocating replacements.
     cache.clear();
@@ -67,10 +99,7 @@ impl Windows {
     let lengths = torch::full([rows], self.context + 1, dtype: torch::long);
     self.fill(data, lengths, start, rows)?;
     if self.shuffle {
-      let groups = floor_div(self.files.rows + self.group - 1, self.group);
-      let seed = (self.seed + (epoch - 1) * groups + number) % 9223372036854775808n;
-      let generator = torch::Generator().manual_seed(seed);
-      cache["order"] = torch::randperm(rows, generator: generator);
+      cache["order"] = self.order(epoch, number, rows);
     }
     cache["data"] = data;
     cache["lengths"] = lengths;
@@ -96,9 +125,15 @@ impl Windows {
     Result::Ok(py::dict(input_ids: ids.to(self.device), attention_mask: mask.to(self.device)))
   }
 
-  fn loader(self, epoch: int) -> PyObject {
+  fn loader(self, epoch: int, start: int) -> PyObject {
     let cache = py::dict();
     let pack = PyObject::callback((indices: PyObject) => self.collate(cache, epoch, indices));
-    DataLoader(py::range(self.files.rows), batch_size: self.batch, num_workers: 0, collate_fn: pack)
+    // The first iterator already drew a base seed. Use a private
+    // generator when resuming the same zero-worker traversal.
+    let generator = if start > 0 { torch::Generator() } else { types::NoneType() };
+    DataLoader(
+      py::range(start, self.files.rows), batch_size: self.batch,
+      num_workers: 0, collate_fn: pack, generator: generator,
+    )
   }
 }

@@ -52,10 +52,17 @@ impl Corpus {
     }
   }
 
-  fn loader(self, epoch: int) -> PyObject {
+  fn targets_before(self, epoch: int, rows: int) -> int {
+    match self.source {
+      Source::Memory(_) => -1n,
+      Source::Stream(windows) => windows.targets_before(epoch, rows),
+    }
+  }
+
+  fn loader(self, epoch: int, start: int = 0n) -> PyObject {
     match self.source {
       Source::Memory(loader) => loader,
-      Source::Stream(windows) => windows.loader(epoch),
+      Source::Stream(windows) => windows.loader(epoch, start),
     }
   }
 

@@ -1,6 +1,6 @@
 # RFC 0227 · Restart rotary training inside an epoch
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [epoch loop](0218-python-training-epoch.md), [epoch checkpoints](0222-rotary-training-command.md), [sampling](0225-rotary-sampling.md), [streaming](0226-rotary-streaming.md)
 
@@ -138,4 +138,30 @@ verified, immutable dataset without reading all input bytes again?
 
 ## Decision and evidence
 
-Proposed for exact bounded recovery within a long streaming epoch.
+Implemented. [Progress](../workloads/causal_epoch/src/training.goo)
+keeps the original sums and offers a Goo callback after gradient
+cleanup. The Python client still sees the gradients in its update
+hook. [The command](../workloads/rotary_train/src/checkpoint.goo)
+checks the requested ceiling and reconstructs the next row from
+the completed update count and sampler order.
+
+The [documented run](../workloads/rotary_train/README.md#stop-at-an-optimizer-update)
+restarted at row 120, the fourth batch in a shuffle group, and
+matched all fields after 92 updates. Two longer strict BF16 tests
+interrupted the second epoch at global updates 49 and 67. Switching
+hosts in each direction reproduced every saved field on that
+device. Final loss was 2.794524 on CPU and 2.795295 on CUDA.
+
+The [tests](../tests/rotary_updates.py) compare each remaining input,
+gradient, AdamW update, loss, report and random state after a
+restart at every nonfinal step. They passed on CPU and CUDA with
+sequential FP32 and shuffled FP32 and BF16 input. A failed write,
+an optimizer exception and a failed validation all left the last
+published state usable. Both hosts also generated from a partial
+checkpoint. Existing installed Python epoch clients passed.
+
+In the [34 GiB sparse test](../tests/rotary_memory.py), restoring
+at row 48 fetched the group starting at byte offset 2,048, then
+the next group at 4,096. Peak process RSS through three steps
+was 649,448 KiB. The second launch took 29.42 seconds including
+the full digest scan.

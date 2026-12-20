@@ -113,6 +113,20 @@ FP16 and BF16 scores to FP32 and keeps FP64 scores in FP64. A model's
 own loss, auxiliary objectives and custom shifting rules are outside
 this interface. Do not supply pre-shifted labels.
 
+## Preserve progress in Goo
+
+A Goo caller can use `causal_epoch::training::Progress::start()`
+and pass each new stream to `progress.advance`. The progress value
+holds the number of completed steps and the original sums for the
+epoch. Its `report()` produces the same means as `train_epoch`.
+The optional `until` counts updates from the start of this epoch.
+Zero consumes the iterable to exhaustion. The `after_step` callback
+receives the new progress after gradients are cleared. It is separate
+from the Python `on_update` callback, which can inspect the gradients
+before cleanup. Resume at a complete optimizer step and give
+`advance` the remaining batches. The [rotary command](../rotary_train/README.md#stop-at-an-optimizer-update)
+also saves the model, optimizer, sampler position and random states.
+
 ## Updates and validation
 
 - The [training loop](src/training.goo) accepts one-shot iterators.

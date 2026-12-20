@@ -15,11 +15,7 @@ import torch
 from torch.utils.data import DataLoader
 
 
-class EndOfTest(Exception):
-  pass
-
-
-def measure(program, folder, size):
+def measure(program, folder, size, resume):
   train = folder / "train.raw"
   valid = folder / "held_out.raw"
   with train.open("wb") as file:
@@ -76,38 +72,50 @@ def measure(program, folder, size):
     nonlocal steps
     result = update(optimizer, *args, **options)
     steps += 1
-    if steps == 2:
-      raise EndOfTest()
     return result
 
   settings = {key: value for key, value in os.environ.items() if not key.startswith("GOO_")}
-  settings.update(GOO_SAMPLER="shuffle", GOO_SHUFFLE_BATCHES="4", GOO_DEVICE="cpu")
+  settings.update(GOO_SAMPLER="shuffle", GOO_SHUFFLE_BATCHES="4", GOO_DEVICE="cpu",
+    GOO_MAX_UPDATES="2")
+  if resume:
+    settings["GOO_SAVE_STATE"] = str(folder / "progress.pt")
   argv = [str(program), str(train), str(valid)]
-  start = perf_counter()
-  try:
+
+  def execute():
+    start = perf_counter()
     with patch.dict(os.environ, settings, clear=True), patch.object(sys, "argv", argv):
       with patch.object(builtins, "open", trace_open), patch.object(torch, "zeros", trace_buffers):
         with patch.object(torch, "randperm", permute), patch.object(DataLoader, "__iter__", batches):
           with patch.object(torch.optim.AdamW, "step", after):
             runpy.run_path(str(program), run_name="__main__")
-  except EndOfTest:
-    pass
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    print(size, "bytes in", reads, "hash reads,", windows, "data reads,",
+      buffers, "uint8 buffers,", f"updates={steps},", rss, "KiB peak RSS,",
+      round(perf_counter() - start, 2), "seconds")
+
+  execute()
   assert steps == 2 and hashed == size
   assert windows == [(0, 2049), (2048, 2049)], windows
   assert permutations == [32, 32], permutations
   assert buffers == [(4, 65), (32, 65), (32, 65)], buffers
-  rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-  print(size, "bytes in", reads, "hash reads,", windows, "data reads,",
-    buffers, "uint8 buffers,", steps, "steps,", rss, "KiB peak RSS,",
-    round(perf_counter() - start, 2), "seconds")
+  if resume:
+    hashed = reads = steps = 0
+    windows, permutations, buffers = [], [], []
+    settings.update(GOO_RESUME=settings["GOO_SAVE_STATE"], GOO_MAX_UPDATES="3")
+    execute()
+    assert steps == 1 and hashed == size
+    assert windows == [(2048, 2049), (4096, 2049)], windows
+    assert buffers == [(32, 65), (32, 65)], buffers
+    assert permutations == [32, 32, 32], permutations
 
 
 if __name__ == "__main__":
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("program", type=Path)
   parser.add_argument("mib", type=int)
+  parser.add_argument("--resume", action="store_true", help="restore and take a third step")
   args = parser.parse_args()
   if not 1 <= args.mib <= 65536:
     parser.error("expected a size in MiB from 1 to 65536")
   with TemporaryDirectory(dir=args.program.parent) as directory:
-    measure(args.program.resolve(), Path(directory).resolve(), args.mib * 1024 ** 2)
+    measure(args.program.resolve(), Path(directory).resolve(), args.mib * 1024 ** 2, args.resume)

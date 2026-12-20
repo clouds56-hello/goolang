@@ -4,6 +4,9 @@ use python::{PyObject, torch, operator, json};
 use python::builtins as py;
 use python::torch::cuda;
 use tensors::torch::{float32, uint8};
+use causal_epoch::training::Progress;
+use causal_epoch::metrics::Metrics;
+use checkpoint::{Cursor, COMPLETE};
 use experiment::Experiment;
 use data::Corpus;
 
@@ -83,14 +86,42 @@ fn optimizer(job: Experiment, saved: PyObject, updates: int) -> bool {
   true
 }
 
-fn check_state(job: Experiment, saved: PyObject) -> Result<int, str> {
+fn read_cursor(job: Experiment, saved: PyObject) -> Result<Cursor, str> {
   let epoch = count(saved, "epoch");
-  let updates = epoch * job.steps;
-  if epoch < 1 || count(saved, "updates") != updates ||
-    !report(saved.get("training"), job.training, job.steps) ||
-    !report(saved.get("validation"), job.validation, 0n) {
-    return Result::Err("invalid checkpoint progress");
+  if count(saved, "version") == COMPLETE {
+    if epoch < 1 || bool(operator::contains(saved, "partial")) ||
+      !report(saved.get("training"), job.training, job.steps) ||
+      !report(saved.get("validation"), job.validation, 0n) {
+      return Result::Err("invalid checkpoint progress");
+    }
+    return Result::Ok(Cursor::start(epoch));
   }
+  let data = saved.get("partial");
+  if epoch < 0 || job.options.sampler == "random" || !exact(data, py::dict) ||
+    bool(operator::contains(saved, "training")) || bool(operator::contains(saved, "validation")) ||
+    !exact(data.get("loss_sum"), py::float) {
+    return Result::Err("invalid partial progress");
+  }
+  let updates = count(data, "updates");
+  let batches = count(data, "batches");
+  let rows = count(data, "rows");
+  let tokens = count(data, "tokens");
+  let correct = count(data, "correct");
+  let total = float(data["loss_sum"]);
+  if updates < 1 || updates >= job.steps || batches != updates * job.options.accumulate ||
+    rows != batches * job.options.batch_size || rows >= job.training.rows ||
+    !(total >= 0.0 && total < float("inf")) || correct < 0 || correct > tokens ||
+    tokens != job.training.targets_before(epoch + 1, rows) {
+    return Result::Err("invalid partial progress");
+  }
+  let metrics = Metrics { batches, rows, tokens, correct, total };
+  Result::Ok(Cursor { epoch, progress: Progress { metrics, updates } })
+}
+
+fn check_state(job: Experiment, saved: PyObject) -> Result<Cursor, str> {
+  let cursor = read_cursor(job, saved)?;
+  let updates = cursor.updates(job);
+  if count(saved, "updates") != updates { return Result::Err("invalid checkpoint progress"); }
   if !weights(job.model, saved.get("model")) { return Result::Err("invalid checkpoint weights"); }
   if !optimizer(job, saved.get("optimizer"), updates) {
     return Result::Err("invalid checkpoint optimizer state");
@@ -99,5 +130,5 @@ fn check_state(job: Experiment, saved: PyObject) -> Result<int, str> {
     (job.options.device == "cuda" && !random_state(saved.get("cuda_rng"), cuda::get_rng_state())) {
     return Result::Err("invalid checkpoint random state");
   }
-  Result::Ok(epoch)
+  Result::Ok(cursor)
 }

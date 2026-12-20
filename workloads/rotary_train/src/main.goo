@@ -3,18 +3,25 @@ use python::torch;
 use completion::complete;
 use tensors::algorithms::Deterministic;
 use experiment::Experiment;
-use checkpoint::{resume, publish};
+use checkpoint::{Cursor, resume, publish};
 use options::Options;
 
 fn run(options: Options) -> Result<(), str> {
   let job = Experiment::start(options)?;
-  let mut epoch = resume(job)?;
-  if epoch == 0 { job.assess(epoch)?; }
-  while epoch < options.epochs {
-    let training = job.update(epoch + 1)?;
-    epoch += 1;
+  let mut cursor = resume(job)?;
+  if cursor.updates(job) == 0 { job.assess(0n)?; }
+  while cursor.epoch < options.epochs {
+    if cursor.updates(job) == options.max_updates && options.max_updates > 0 { break; }
+    let trained = job.update(cursor)?;
+    let epoch = cursor.epoch + 1;
+    if trained.updates < job.steps {
+      let updates = cursor.epoch * job.steps + trained.updates;
+      println(f"stopped after update {updates} in epoch {epoch}");
+      break;
+    }
     let validation = job.assess(epoch)?;
-    publish(job, epoch, training, validation);
+    publish(job, epoch, trained.report()?, validation);
+    cursor = Cursor::start(epoch);
   }
   Result::Ok(())
 }

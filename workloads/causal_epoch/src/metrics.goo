@@ -3,7 +3,7 @@
 use python::PyObject;
 use python::builtins as py;
 
-struct Metrics {
+pub struct Metrics {
   batches: int,
   rows: int,
   tokens: int,

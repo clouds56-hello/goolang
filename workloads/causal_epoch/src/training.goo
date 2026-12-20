@@ -11,6 +11,58 @@ fn backward(model: PyObject, row: PyObject) -> Result<Metrics, str> {
   Result::Ok(metrics)
 }
 
+// Keep the unrounded loss sum for exact continuation. Progress is
+// observable only after a complete step has cleared its gradients.
+pub struct Progress {
+  metrics: Metrics,
+  updates: int,
+}
+
+impl Progress {
+  pub fn start() -> Self { Self { metrics: Metrics::zero(), updates: 0n } }
+
+  pub fn report(self) -> Result<PyObject, str> { self.metrics.report(self.updates) }
+
+  pub fn advance(
+    self, model: PyObject, optimizer: PyObject, batches: PyObject,
+    accumulate: int, max_grad_norm: float, scheduler: PyObject = types::NoneType(),
+    on_update: PyObject = types::NoneType(), until: int = 0n,
+    after_step: Option<(Progress) => ()> = Option::None,
+  ) -> Result<Self, str> {
+    if accumulate < 1 { return Result::Err("accumulate must be positive"); }
+    if until != 0 && until <= self.updates {
+      return Result::Err("expected a later stopping point");
+    }
+    if !bool(model.training) || !bool(torch::is_grad_enabled()) {
+      return Result::Err("expected a training model with gradients enabled");
+    }
+    let steps = Updates::new(model, optimizer, max_grad_norm, scheduler, on_update)?;
+    let mut total = self.metrics;
+    let mut group = Metrics::zero();
+    let mut updates = self.updates;
+    with steps {
+      for row in batches {
+        let item = backward(model, row)?;
+        total = total.add(item);
+        group = group.add(item);
+        if group.batches == accumulate {
+          updates += 1;
+          steps.step(group, updates)?;
+          if let Option::Some(save) = after_step { save(Self { metrics: total, updates }); }
+          group = Metrics::zero();
+          if updates == until { break; }
+        }
+      }
+      if group.batches != 0 {
+        updates += 1;
+        steps.step(group, updates)?;
+        if let Option::Some(save) = after_step { save(Self { metrics: total, updates }); }
+      }
+    }
+    Result::Ok(Self { metrics: total, updates })
+  }
+}
+
 #[python(defaults)]
 #[python(raises)]
 pub fn train_epoch(
@@ -18,29 +70,7 @@ pub fn train_epoch(
   max_grad_norm: float = 0.0, scheduler: PyObject = types::NoneType(),
   on_update: PyObject = types::NoneType(),
 ) -> Result<PyObject, str> {
-  if accumulate < 1 { return Result::Err("accumulate must be positive"); }
-  if !bool(model.training) || !bool(torch::is_grad_enabled()) {
-    return Result::Err("expected a training model with gradients enabled");
-  }
-  let steps = Updates::new(model, optimizer, max_grad_norm, scheduler, on_update)?;
-  let mut total = Metrics::zero();
-  let mut group = Metrics::zero();
-  let mut updates = 0n;
-  with steps {
-    for row in batches {
-      let item = backward(model, row)?;
-      total = total.add(item);
-      group = group.add(item);
-      if group.batches == accumulate {
-        updates += 1;
-        steps.step(group, updates)?;
-        group = Metrics::zero();
-      }
-    }
-    if group.batches != 0 {
-      updates += 1;
-      steps.step(group, updates)?;
-    }
-  }
-  total.report(updates)
+  Progress::start().advance(
+    model, optimizer, batches, accumulate, max_grad_norm, scheduler, on_update,
+  )?.report()
 }

@@ -134,6 +134,54 @@ of 32 rows. The digest pass still grows with total input size.
 The sparse-file check covers startup and the first two updates.
 Use the smaller documents above for full training and validation.
 
+## Stop at an optimizer update
+
+After preparing the [streaming inputs](#stream-a-collection-of-files),
+stop the first process after update five. Resume with a native
+executable. Run with the same device, precision and environment.
+
+```sh
+export CUDA_VISIBLE_DEVICES=""
+export GOO_EPOCHS=2 GOO_SAMPLER=shuffle GOO_SHUFFLE_BATCHES=4
+export GOO_CORPUS_FORMAT=shards GOO_SAVE_STATE=target/stream/partial.pt
+GOO_MAX_UPDATES=5 GOO_SAVE_EVERY=2 target/release/goo run workloads/rotary_train -t python -- target/stream/train.json target/stream/held_out.md
+GOO_RESUME="$GOO_SAVE_STATE" target/release/goo run workloads/rotary_train -t native -- target/stream/train.json target/stream/held_out.md
+```
+
+The first process saves at updates 2, 4 and 5. At the last of
+these it has trained on 15 batches of eight rows. The next row
+is 120, counting from zero. The next batch belongs to the last
+quarter of a four-batch shuffle group. The new process reconstructs
+that one group, then continues in order through the remaining groups.
+The initial evaluation runs once across both processes.
+
+```text
+epoch 0  loss 5.758929  correct 19/4868
+stopped after update 5 in epoch 1
+resuming after update 5 in epoch 1
+epoch 1  loss 2.948642  correct 1073/4868
+epoch 2  loss 2.795025  correct 1246/4868
+```
+
+`GOO_MAX_UPDATES` counts **all** updates, including those before a
+restart. Set a larger limit or omit it to continue. An equal limit
+checks the checkpoint without advancing, and an earlier one fails.
+A positive `GOO_SAVE_EVERY` needs a destination. Either option
+works with `stream` or `shuffle`. The default `random` loader only
+supports epoch checkpoints. A limit inside an epoch stops without
+running validation. At the final step of an epoch the command first
+validates and then saves once, even at a periodic save boundary.
+
+Checkpoints cost a full serialization of the model and optimizer.
+Choose an interval that balances write time against updates you can
+afford to repeat. Every launch still verifies all input bytes.
+Adding `--resume` to the [sparse-file test](#check-the-memory-bound)
+uses the first two steps to save a partial epoch and reopens it
+to take one more step. With 34 GiB the second scan took most of
+the 29.42 seconds to restart and finish that update. The window
+reads began at byte offsets 2,048 and 4,096. Peak process memory
+through recovery was 649,448 KiB.
+
 ## Data and settings
 
 The [loader](src/data.goo) reads raw bytes, including newlines and
@@ -170,6 +218,8 @@ by the actual target count in that group, then clips the norm.
 | `GOO_PRECISION` | `fp32` | `bf16` enables autocast during each forward with FP32 weights |
 | `GOO_DETERMINISTIC` | 0 | Set to 1 to require [strict algorithms](../../packages/tensors/README.md#scope-deterministic-algorithms) |
 | `GOO_SAVE_STATE` | empty | Write a checkpoint after each trained and validated epoch |
+| `GOO_SAVE_EVERY` | 0 | Also save after every N global updates with a streaming sampler |
+| `GOO_MAX_UPDATES` | 0 | Stop at this global update or the requested epoch, whichever comes first. Zero disables the cap |
 | `GOO_RESUME` | empty | Start from a trusted checkpoint |
 
 For a GPU run, allow the desired device in `CUDA_VISIBLE_DEVICES`
@@ -182,11 +232,19 @@ same device and software stack.
 ## What a restart keeps
 
 The [checkpoint](src/checkpoint.goo) includes weights, AdamW
-moments and step counts, training and validation reports, model
-configuration, settings, SHA-256 fingerprints of both inputs and
-PyTorch generator states. CUDA runs include the CUDA generator state, and
-strict CUDA runs record the cuBLAS workspace setting. The format
-is `goo.rotary_train` version 1. Use trusted files only.
+moments and step counts, model configuration, settings, SHA-256
+fingerprints of both inputs and PyTorch generator states. CUDA runs
+include the CUDA generator state, and strict CUDA runs record the
+cuBLAS workspace setting. Use trusted files only.
+
+`goo.rotary_train` version 1 records a complete epoch with its
+training and validation reports. Version 2 records a partial epoch.
+Its `epoch` is the count of already validated training epochs.
+Its `partial` dictionary keeps the current epoch's update, batch,
+row, target and correct counts plus the unrounded loss sum. The
+reader checks the expected number of targets from file lengths and
+the group order. The checkpoint contains no shuffle buffer or
+pending gradients. Both versions can [generate](#generate-from-saved-weights).
 
 You may move an input file without changing its contents, change
 the output path and raise `GOO_EPOCHS`. An earlier target fails.
@@ -279,6 +337,15 @@ and check early stopping, partial writes and invalid checkpoints.
 GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary rotary_training_command -- --ignored --nocapture
 GOO_DEVICE=cuda GOO_TEST_NATIVE=1 cargo test --release --locked --test rotary rotary_training_command -- --ignored --nocapture
 ```
+
+The [restart checks](../../tests/rotary_updates.py) stop after
+each optimizer step and compare every remaining batch and update.
+They also interrupt validation, writes and the optimizer. For the
+two-document example, strict BF16 runs switched from native to
+bytecode at update 49 and back at 67. All fields at update 92
+matched the uninterrupted run on each device. Final validation
+loss was 2.794524 on CPU and 2.795295 on CUDA.
+See [RFC 0227](../../rfcs/0227-rotary-update-restarts.md).
 
 The [reference loop](../../tests/rotary_training.py) compares all
 16 batches and six updates of a small uneven corpus. It checks

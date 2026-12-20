@@ -3,6 +3,7 @@
 import argparse
 from contextlib import redirect_stdout
 from copy import deepcopy
+from functools import partial
 from io import StringIO
 import os
 from pathlib import Path
@@ -30,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from transformer_reference import exact
 from rotary_completion import check_command
 from rotary_streaming import check_streams
+from rotary_updates import check_updates
 sys.path.pop(0)
 
 program = root / "rotary_train.pyc"
@@ -103,7 +105,16 @@ def reference(train, valid, bf16, stream=None):
   if stream is None:
     training = loader(train, True)
     held_out = loader(valid, False)
-  lines, inputs, updates, epochs = [], [], [], []
+  lines, inputs, updates, checkpoints, offsets = [], [], [], [], []
+
+  def save(epoch, **details):
+    state = dict(epoch=epoch, updates=len(updates), model=deepcopy(model.state_dict()),
+      optimizer=deepcopy(optimizer.state_dict()), cpu_rng=torch.get_rng_state(), **details)
+    if args.cuda:
+      state["cuda_rng"] = torch.cuda.get_rng_state()
+    checkpoints.append(state)
+    offsets.append(len(inputs))
+
   optimizer.zero_grad(set_to_none=True)
   for epoch in range(3):
     for fitting in ([True, False] if epoch else [False]):
@@ -112,8 +123,9 @@ def reference(train, valid, bf16, stream=None):
         batches = training if fitting else held_out
       else:
         batches = stream.batches(epoch, fitting, collate)
-      total, correct, tokens, group = 0.0, 0, 0, 0
+      total, correct, tokens, group, rows = 0.0, 0, 0, 0, 0
       for step, (ids, mask) in enumerate(batches, start=1):
+        rows += len(ids)
         inputs.append((fitting, ids.cpu(), mask.cpu()))
         with torch.set_grad_enabled(fitting):
           with torch.autocast(device, dtype=torch.bfloat16, enabled=bf16):
@@ -136,6 +148,9 @@ def reference(train, valid, bf16, stream=None):
               updates.append(snapshot(optimizer))
               optimizer.zero_grad(set_to_none=True)
               group = 0
+              if step != len(batches):
+                save(epoch - 1, version=2, partial=dict(updates=step // 2, batches=step,
+                  rows=rows, tokens=tokens, correct=correct, loss_sum=total))
       report = dict(batches=len(batches), rows=len(batches.dataset), tokens=tokens,
         correct=correct, loss=total / tokens, accuracy=correct / tokens,
         updates=(len(batches) + 1) // 2 if fitting else 0)
@@ -144,13 +159,8 @@ def reference(train, valid, bf16, stream=None):
       else:
         lines.append(f"epoch {epoch}  loss {total/tokens:.6f}  correct {correct}/{tokens}")
         if epoch:
-          state = dict(epoch=epoch, updates=len(updates), training=last, validation=report,
-            model=deepcopy(model.state_dict()), optimizer=deepcopy(optimizer.state_dict()),
-            cpu_rng=torch.get_rng_state())
-          if args.cuda:
-            state["cuda_rng"] = torch.cuda.get_rng_state()
-          epochs.append(state)
-  return lines, inputs, updates, epochs
+          save(epoch, version=1, training=last, validation=report)
+  return lines, inputs, updates, checkpoints, offsets
 
 
 def snapshot(optimizer):
@@ -159,21 +169,17 @@ def snapshot(optimizer):
     deepcopy(optimizer.state_dict()))
 
 
-def compare(folder, train, valid, bf16, stream=None, cross=True):
-  precision = "bf16" if bf16 else "fp32"
-  torch.use_deterministic_algorithms(True)
-  lines, inputs, updates, epochs = reference(train, valid, bf16, stream)
-  assert len(updates) == 6 and len(lines) == 3
-  torch.use_deterministic_algorithms(True, warn_only=True)
+def trace(options, train, valid, stream):
   actual_inputs, actual_updates, published = [], [], []
   iterate = DataLoader.__iter__
   embed = nn.Embedding.forward
-  modes = []
+  modes, starts, parameters = [], [], []
   step = torch.optim.AdamW.step
   save = torch.save
 
   def capture(loader):
     if stream is not None:
+      starts.append(loader.dataset.start)
       assert type(loader.dataset) is range and loader.num_workers == 0
       assert isinstance(loader.sampler, torch.utils.data.SequentialSampler)
     for batch in iterate(loader):
@@ -187,23 +193,37 @@ def compare(folder, train, valid, bf16, stream=None, cross=True):
   def after(optimizer, *a, **kw):
     assert flags() == (True, False)
     value = step(optimizer, *a, **kw)
+    parameters[:] = optimizer.param_groups[0]["params"]
     actual_updates.append(snapshot(optimizer))
     return value
 
   def publish(state, file):
+    assert parameters and all(p.grad is None for p in parameters)
     published.append(deepcopy(state))
     save(state, file)
 
+  with patch.object(nn.Embedding, "forward", record), patch.object(torch.optim.AdamW, "step", after):
+    with patch.object(torch, "save", publish), patch.object(DataLoader, "__iter__", capture):
+      report = run(options, train, valid)
+  actual = [(mode, ids, mask) for mode, (ids, mask) in zip(modes, actual_inputs, strict=True)]
+  return report, actual, actual_updates, published, starts
+
+
+def compare(folder, train, valid, bf16, stream=None, cross=True):
+  precision = "bf16" if bf16 else "fp32"
+  torch.use_deterministic_algorithms(True)
+  lines, inputs, updates, checkpoints, offsets = reference(train, valid, bf16, stream)
+  assert len(updates) == 6 and len(lines) == 3
+  torch.use_deterministic_algorithms(True, warn_only=True)
   target = folder / "trained.pt"
   options = dict(GOO_SAVE_STATE=str(target), GOO_PRECISION=precision)
   if stream is not None:
     options.update(stream.options)
-  with patch.object(nn.Embedding, "forward", record), patch.object(torch.optim.AdamW, "step", after):
-    with patch.object(torch, "save", publish), patch.object(DataLoader, "__iter__", capture):
-      report = run(options, train, valid)
+  report, actual, actual_updates, published, starts = trace(options, train, valid, stream)
   assert report == lines, (report, lines)
-  exact(modes, [mode for mode, _, _ in inputs])
-  exact(actual_inputs, [(ids, mask) for _, ids, mask in inputs])
+  exact(actual, inputs)
+  assert starts == ([0] * 5 if stream is not None else [])
+  epochs = [state for state in checkpoints if state["version"] == 1]
   exact(actual_updates, updates)
   for produced, expected in zip(published, epochs, strict=True):
     exact({key: produced[key] for key in expected}, expected)
@@ -234,7 +254,13 @@ def compare(folder, train, valid, bf16, stream=None, cross=True):
     assert original == path.read_bytes()
   mode = "random" if stream is None else stream.description
   print(device, precision, mode, len(inputs), "batches, 6 updates and all restart fields matched")
-  return baseline
+  if stream is not None and len(stream.train) > 1:
+    for state in checkpoints:
+      state.update(format=baseline["format"], settings=baseline["settings"])
+    expected = lines, inputs, updates, checkpoints, offsets
+    check_updates(folder, options, expected, executable.is_file(), command,
+      partial(run, train=train, valid=valid),
+      partial(trace, train=train, valid=valid, stream=stream))
 
 
 def failures(folder, train, valid):
