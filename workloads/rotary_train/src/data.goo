@@ -36,8 +36,8 @@ impl Corpus {
       let held_out = Self::memory(options.held_out, options, false)?;
       return Result::Ok((train, held_out));
     }
-    let train = Files::open(options.train, options.train_format, options)?;
-    let held_out = Files::open(options.held_out, options.eval_format, options)?;
+    let train = Files::open(options.train_parts, options)?;
+    let held_out = Files::open(options.eval_parts, options)?;
     if train.packed != held_out.packed {
       return Result::Err("keep byte files and packed IDs separate");
     }

@@ -59,16 +59,22 @@ fn rotary_decoder() {
 #[test]
 #[ignore = "requires PyTorch on CPU or an optional CUDA device"]
 fn rotary_training_command() {
-  run_trainer(false);
+  run_trainer(None);
 }
 
 #[test]
 #[ignore = "requires PyTorch on CPU or an optional CUDA device"]
 fn rotary_packed_ids() {
-  run_trainer(true);
+  run_trainer(Some("--packed"));
 }
 
-fn run_trainer(packed: bool) {
+#[test]
+#[ignore = "requires PyTorch on CPU or an optional CUDA device"]
+fn rotary_initial_weights() {
+  run_trainer(Some("--initial"));
+}
+
+fn run_trainer(mode: Option<&str>) {
   let dir = tempdir().unwrap();
   let root = dir.path();
   training::module(root, "rotary_lm", false);
@@ -78,8 +84,8 @@ fn run_trainer(packed: bool) {
     std::fs::copy(executable, root.join("trainer")).unwrap();
   }
   let mut cmd = client("tests/rotary_training.py", root);
-  if packed {
-    cmd.arg("--packed");
+  if let Some(flag) = mode {
+    cmd.arg(flag);
   }
   assert!(cmd.status().unwrap().success());
 }

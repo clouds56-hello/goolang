@@ -192,6 +192,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Train on uneven worker inputs](workloads/causal_epoch/README.md#train-on-uneven-worker-inputs) with token-weighted gradients and a local loader per CPU worker.
 - [Move a rotary decoder into Goo](workloads/rotary_lm/README.md) and train it with the same Python loader, optimizer and held-out text.
 - [Transfer a local Llama model](workloads/rotary_lm/README.md#transfer-a-local-llama-model) between an existing Transformers project and Goo, including tied and grouped attention models.
+- [Fine-tune transferred weights](workloads/rotary_train/README.md#fine-tune-local-llama-weights) on packed IDs, restart from a checkpoint and export for Python inference.
 - [Run the experiment from Goo](workloads/rotary_train/README.md) and resume on either host with the same optimizer and next data shuffle.
 - [Stream a collection of files](workloads/rotary_train/README.md#stream-a-collection-of-files) with a bounded shuffle and separate validation data.
 - [Keep your tokenizer](workloads/rotary_train/README.md#train-on-packed-token-ids) and train or continue a rotary model with unsigned 16-bit or 32-bit IDs.

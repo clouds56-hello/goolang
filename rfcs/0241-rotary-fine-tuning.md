@@ -1,6 +1,6 @@
 # RFC 0241 · Fine-tune transferred weights with the rotary command
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [training command](0222-rotary-training-command.md), [interrupted updates](0227-rotary-update-restarts.md), [packed IDs](0228-rotary-token-ids.md), [weight transfer](0239-llama-weight-transfer.md)
 
@@ -60,7 +60,7 @@ training because only one can supply the initial weights.
   with [weights-only loading](https://docs.pytorch.org/docs/stable/generated/torch.load.html).
   Reuse RFC 0239 checks, including rotary layout, sharing,
   dtype and finiteness. Start a fresh optimizer with FP32 master
-  weights, including for folded-in BF16 and FP16 sources. Existing
+  weights, including for BF16 and FP16 sources. Existing
   BF16 autocast remains available.
 - Infer vocabulary, width, heads, KV groups, layers, intermediate
   width and embedding sharing. Explicit architecture settings
@@ -115,5 +115,21 @@ How should the command expose adapter-only training and export?
 
 ## Decision and evidence
 
-Proposed to move the rest of a Python fine-tuning job into Goo
-while retaining the original tokenizer and Python inference code.
+Implemented [model initialization and export](../workloads/rotary_train/src/initial.goo).
+Keep each [run](../workloads/rotary_train/README.md#fine-tune-local-llama-weights)
+independent of the source file after the first checkpoint.
+Resolve manifests before loading a model so links to input
+shards cannot be mistaken for weight bundles.
+
+The [training checks](../tests/rotary_initial.py) covered tied
+and untied FP32, BF16 and FP16 sources on CPU and CUDA. A restart
+on the other host after two of six steps matched every field of
+the uninterrupted run on the same device. Partial and complete
+checkpoints produced the expected greedy IDs and exported weights.
+Invalid settings, aliased paths and interrupted writes left prior
+outputs intact. All four rotary integration suites passed.
+
+The [Transformers test](../tests/llama_fine_tuning.py) ran this
+guide and independently trained on the same 100 targets. Strict
+reloading succeeded and the largest absolute difference across
+21 weight tensors after four updates was 6.29 × 10⁻⁸.

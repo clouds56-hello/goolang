@@ -116,7 +116,10 @@ projection and recomputation with the same decoder.
 When an existing Python project already uses
 [Transformers LlamaForCausalLM](https://huggingface.co/docs/transformers/model_doc/llama#transformers.LlamaForCausalLM),
 pass its configuration and full in-memory weights. Keep the
-original config and tokenizer. Both copies of the weights must fit
+original config and tokenizer. To run the whole experiment
+with the [Goo command](../rotary_train/README.md#fine-tune-local-llama-weights),
+save the configuration and state dictionary together.
+Both copies of the weights must fit
 on the same device during transfer.
 
 ```python

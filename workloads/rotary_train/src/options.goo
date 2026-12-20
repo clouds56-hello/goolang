@@ -2,9 +2,14 @@ use std::env::var;
 use python::PyObject;
 use python::builtins as py;
 use python::pathlib::Path;
+use initial::Start;
+use datasets::shards::Shard;
+use files::inputs;
 
 struct Options {
   train: str,
+  train_parts: [Shard],
+  eval_parts: [Shard],
   train_format: str,
   eval_format: str,
   sampler: str,
@@ -12,6 +17,8 @@ struct Options {
   held_out: str,
   save: str,
   resume: str,
+  initial: str,
+  imported: bool,
   device: str,
   bf16: bool,
   compact_attention: bool,
@@ -83,10 +90,15 @@ fn check_output(path: str, label: str) -> Result<(), str> {
   Result::Ok(())
 }
 
-fn distinct(train: str, held_out: str, save: str, resume: str) -> Result<(), str> {
+fn distinct(train: str, held_out: str, save: str, resume: str, initial: str) -> Result<(), str> {
+  if initial != "" {
+    if resume != "" { return Result::Err("choose only one of GOO_INIT_LLAMA and GOO_RESUME"); }
+    if !bool(Path(initial).is_file()) { return Result::Err("GOO_INIT_LLAMA must name a file"); }
+    if aliases(save, initial) { return Result::Err("keep initial weights separate from checkpoint output"); }
+  }
   for file in [train, held_out] {
     if !bool(Path(file).is_file()) { return Result::Err(f"expected an input file at {file}"); }
-    for state in [save, resume] {
+    for state in [save, resume, initial] {
       if aliases(state, file) {
         return Result::Err("keep checkpoints separate from both inputs");
       }
@@ -110,13 +122,25 @@ fn data_format(key: str) -> Result<str, str> {
   }
 }
 
+fn dimension(
+  config: PyObject, name: str, key: str, fallback: int, maximum: int, minimum: int = 1n,
+) -> Result<int, str> {
+  let expected = int(config.get(name, fallback));
+  let value = integer(key, expected, minimum, maximum)?;
+  if name in config && expected != value {
+    return Result::Err(f"{key} conflicts with the imported model");
+  }
+  Result::Ok(value)
+}
+
 impl Options {
-  fn read(paths: [str]) -> Result<Self, str> {
+  fn read(paths: [str], strict: bool) -> Result<(Self, Start), str> {
     if paths.len() != 2 { return Result::Err("expected TRAIN HELD_OUT"); }
     let (train, held_out) = (paths[0], paths[1]);
     let save = var("GOO_SAVE_STATE").unwrap_or("");
     let resume = var("GOO_RESUME").unwrap_or("");
-    distinct(train, held_out, save, resume)?;
+    let initial = var("GOO_INIT_LLAMA").unwrap_or("");
+    distinct(train, held_out, save, resume, initial)?;
     let sampler = var("GOO_SAMPLER").unwrap_or("random");
     if sampler != "random" && sampler != "stream" && sampler != "shuffle" {
       return Result::Err("GOO_SAMPLER must be random, stream or shuffle");
@@ -126,12 +150,8 @@ impl Options {
     if sampler == "random" && (train_format == "shards" || eval_format == "shards") {
       return Result::Err("shards require GOO_SAMPLER=stream or shuffle");
     }
-    let vocab = integer("GOO_VOCAB_SIZE", 256n, 2n, 262144n)?;
     if sampler == "random" && (train_format != "text" || eval_format != "text") {
       return Result::Err("packed IDs require GOO_SAMPLER=stream or shuffle");
-    }
-    if vocab != 256 && (train_format == "text" || eval_format == "text") {
-      return Result::Err("byte files require GOO_VOCAB_SIZE=256");
     }
     let save_every = integer("GOO_SAVE_EVERY", 0n, 0n, 2147483647n)?;
     let max_updates = integer("GOO_MAX_UPDATES", 0n, 0n, 2147483647n)?;
@@ -149,26 +169,50 @@ impl Options {
     if precision != "fp32" && precision != "bf16" {
       return Result::Err("GOO_PRECISION must be fp32 or bf16");
     }
-    let strict = flag("GOO_DETERMINISTIC", false)?;
-    Result::Ok(Self {
-      train, train_format, held_out, eval_format, sampler, shuffle_batches,
+    let compact_attention = flag("GOO_COMPACT_ATTENTION", false)?;
+    let checkpoint_blocks = flag("GOO_CHECKPOINT_BLOCKS", false)?;
+    let source = if initial != "" { initial } else { resume };
+    let train_parts = inputs(train, train_format, source)?;
+    let eval_parts = inputs(held_out, eval_format, source)?;
+    let start = Start::read(initial, resume, compact_attention, checkpoint_blocks)?;
+    let imported = start.decoder.is_some();
+    let config = start.config();
+    let vocab = dimension(config, "vocab_size", "GOO_VOCAB_SIZE", 256n, 262144n, 2n)?;
+    if vocab != 256 && (train_format == "text" || eval_format == "text") {
+      return Result::Err("byte files require GOO_VOCAB_SIZE=256");
+    }
+    let heads = dimension(config, "heads", "GOO_HEADS", 4n, 32768n)?;
+    let kv_heads = integer("GOO_KV_HEADS", int(config.get("kv_heads", 0)), 0n, 32768n)?;
+    let tie_embeddings = flag("GOO_TIE_EMBEDDINGS", bool(config.get("tie_embeddings", false)))?;
+    let context = integer("GOO_CONTEXT", int(config.get("max_length", 65)) - 1, 1n, 8192n)?;
+    if imported {
+      if context + 1 != int(config["max_length"]) {
+        return Result::Err("GOO_CONTEXT conflicts with the imported model");
+      }
+      if tie_embeddings != bool(config.get("tie_embeddings", false)) {
+        return Result::Err("GOO_TIE_EMBEDDINGS conflicts with the imported model");
+      }
+      let actual = if kv_heads == 0 { heads } else { kv_heads };
+      if actual != int(config.get("kv_heads", heads)) {
+        return Result::Err("GOO_KV_HEADS conflicts with the imported model");
+      }
+    }
+    Result::Ok((Self {
+      train, train_parts, train_format, held_out, eval_parts, eval_format, sampler, shuffle_batches,
       vocab, save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
-      compact_attention: flag("GOO_COMPACT_ATTENTION", false)?,
-      checkpoint_blocks: flag("GOO_CHECKPOINT_BLOCKS", false)?,
-      tie_embeddings: flag("GOO_TIE_EMBEDDINGS", false)?,
+      initial, imported, compact_attention, checkpoint_blocks, tie_embeddings,
       loss_chunk_size: integer("GOO_LOSS_CHUNK_SIZE", 0n, 0n, 2147483647n)?,
       seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,
       epochs: integer("GOO_EPOCHS", 4n, 1n, 2147483647n)?,
-      context: integer("GOO_CONTEXT", 64n, 1n, 8192n)?,
+      context,
       batch_size: integer("GOO_BATCH_SIZE", 8n, 1n, 4096n)?,
       accumulate: integer("GOO_ACCUMULATE", 3n, 1n, 2147483647n)?,
-      width: integer("GOO_WIDTH", 64n, 1n, 32768n)?,
-      heads: integer("GOO_HEADS", 4n, 1n, 32768n)?,
-      kv_heads: integer("GOO_KV_HEADS", 0n, 0n, 32768n)?,
-      layers: integer("GOO_LAYERS", 2n, 1n, 256n)?,
-      ff_width: integer("GOO_FF_WIDTH", 128n, 1n, 131072n)?,
+      width: dimension(config, "width", "GOO_WIDTH", 64n, 32768n)?,
+      heads, kv_heads,
+      layers: dimension(config, "layers", "GOO_LAYERS", 2n, 256n)?,
+      ff_width: dimension(config, "ff_width", "GOO_FF_WIDTH", 128n, 131072n)?,
       rate: rate("GOO_LEARNING_RATE", 0.004, false)?,
       limit: rate("GOO_MAX_GRAD_NORM", 1.0, true)?,
-    })
+    }, start))
   }
 }

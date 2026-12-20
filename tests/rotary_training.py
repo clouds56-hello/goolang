@@ -23,6 +23,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("root", type=Path)
 parser.add_argument("--cuda", action="store_true")
 parser.add_argument("--packed", action="store_true")
+parser.add_argument("--initial", action="store_true")
 args = parser.parse_args()
 root = args.root.resolve()
 sys.path.insert(0, str(root))
@@ -34,6 +35,7 @@ from rotary_completion import broken_sharing, check_command
 from rotary_streaming import check_streams
 from rotary_tokens import check_packed
 from rotary_updates import check_updates
+from rotary_initial import check_initial
 sys.path.pop(0)
 
 program = root / "rotary_train.pyc"
@@ -55,12 +57,14 @@ def run(settings, train, valid, native=False, error=None):
   return command(settings, [train, valid], native, error)
 
 
-def command(settings, paths, native=False, error=None):
+def command(settings, paths, native=False, error=None, *, defaults=True):
   before = flags()
   env = {k: v for k, v in os.environ.items() if not k.startswith("GOO_")}
-  env.update(GOO_DEVICE=device, GOO_DETERMINISTIC="1", GOO_WIDTH="16", GOO_LAYERS="2",
-    GOO_FF_WIDTH="25", GOO_HEADS="2", GOO_SEED="901", GOO_CONTEXT="9", GOO_EPOCHS="2",
-    GOO_BATCH_SIZE="3", GOO_ACCUMULATE="2", GOO_LEARNING_RATE="0.003", GOO_MAX_GRAD_NORM="0.25")
+  env.update(GOO_DEVICE=device, GOO_DETERMINISTIC="1")
+  if defaults:
+    env.update(GOO_WIDTH="16", GOO_LAYERS="2", GOO_FF_WIDTH="25", GOO_HEADS="2",
+      GOO_SEED="901", GOO_CONTEXT="9", GOO_EPOCHS="2", GOO_BATCH_SIZE="3", GOO_ACCUMULATE="2",
+      GOO_LEARNING_RATE="0.003", GOO_MAX_GRAD_NORM="0.25")
   env.update(settings)
   if native:
     result = subprocess.run([executable, *paths], env=env, text=True, capture_output=True)
@@ -424,7 +428,9 @@ def main(folder):
 
 
 with TemporaryDirectory(dir=root) as folder:
-  if args.packed:
+  if args.initial:
+    check_initial(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())
+  elif args.packed:
     check_packed(Path(folder), run, command, compare, device, executable.is_file())
   else:
     main(Path(folder))

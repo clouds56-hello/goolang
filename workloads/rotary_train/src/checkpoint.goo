@@ -31,6 +31,7 @@ fn settings(job: Experiment) -> PyObject {
     train_sha256: job.training.digest, held_out_sha256: job.validation.digest,
     device: opts.device, bf16: opts.bf16, deterministic: opts.strict,
   );
+  if opts.imported { record["initial_weights"] = "llama"; }
   if opts.checkpoint_blocks { record["checkpoint_blocks"] = true; }
   if opts.loss_chunk_size > 0 { record["loss_chunk_size"] = opts.loss_chunk_size; }
   if job.training.packed() { record["token_format"] = "packed"; }
@@ -55,10 +56,8 @@ fn load_state(path: str) -> Result<PyObject, str> {
   Result::Ok(saved)
 }
 
-fn resume(job: Experiment) -> Result<Cursor, str> {
-  let path = job.options.resume;
-  if path == "" { return Result::Ok(Cursor::start(0n)); }
-  let saved = load_state(path)?;
+fn resume(job: Experiment, source: Option<PyObject>) -> Result<Cursor, str> {
+  let Option::Some(saved) = source else { return Result::Ok(Cursor::start(0n)); };
   if canonical(saved.get("settings")) != canonical(settings(job)) {
     return Result::Err("checkpoint settings or input contents changed");
   }
@@ -71,7 +70,8 @@ fn resume(job: Experiment) -> Result<Cursor, str> {
   if job.options.max_updates != 0 && job.options.max_updates < updates {
     return Result::Err("GOO_MAX_UPDATES precedes the saved update");
   }
-  job.model.load_state_dict(saved["model"]);
+  // Imported runs already assigned the checked weights on a meta module.
+  if !job.options.imported { job.model.load_state_dict(saved["model"]); }
   job.optimizer.load_state_dict(saved["optimizer"]);
   torch::set_rng_state(saved["cpu_rng"]);
   if job.options.device == "cuda" { cuda::set_rng_state(saved["cuda_rng"]); }

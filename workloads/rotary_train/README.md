@@ -247,6 +247,80 @@ The 512-entry model had the lowest value for all three seeds.
 It had more parameters, longer spans of text per window and fewer
 optimizer steps. The result is specific to this small split.
 
+## Fine-tune local Llama weights
+
+Start with the [supported Llama configuration](../rotary_lm/README.md#transfer-a-local-llama-model)
+and a trusted local PyTorch state dictionary. In the Python project
+save the two fields below. Keep its tokenizer and configuration
+for inference.
+
+```python
+import torch
+
+torch.save({"config": source.config.to_dict(), "model": source.state_dict()}, "initial.pt")
+```
+
+Prepare disjoint [packed ID files](#train-on-packed-token-ids)
+with that tokenizer. This example assumes two `u16le` inputs and
+a model supporting at least 65 positions. In a fresh shell, use a
+new directory for outputs.
+
+```sh
+cargo build --release --locked
+mkdir -p target/tune
+target/release/goo build workloads/rotary_train -t native -o target/tune/trainer
+export GOO_CORPUS_FORMAT=u16le GOO_EVAL_FORMAT=u16le GOO_SAMPLER=stream
+export GOO_CONTEXT=64 GOO_EPOCHS=1 GOO_LEARNING_RATE=0.0001
+GOO_INIT_LLAMA=initial.pt GOO_SAVE_STATE=target/tune/trained.pt target/tune/trainer train.ids valid.ids
+target/tune/trainer export_llama target/tune/trained.pt target/tune/updated.pt
+```
+
+Load the result into the original Python model.
+
+```python
+updated = torch.load("target/tune/updated.pt", map_location="cpu", weights_only=True)
+source.load_state_dict(updated, strict=True)
+```
+
+- `GOO_INIT_LLAMA` starts fresh AdamW state. The [loader](src/initial.goo)
+  reads a local bundle on CPU and copies the supported FP32, BF16
+  or FP16 weights into FP32 training parameters. Allow memory for
+  the source and destination during conversion. Use only trusted
+  files, including with [weights-only loading](https://docs.pytorch.org/docs/stable/generated/torch.load.html).
+- The source supplies vocabulary, width, head counts, layers,
+  intermediate width, embedding sharing, normalization epsilon,
+  rotary base and padding index. Omit architecture overrides or
+  set matching values. The usual size bounds still apply.
+  `GOO_CONTEXT` defaults to 64 or the maximum input length minus
+  one, whichever is smaller. Goo uses `context + 1` columns for
+  training and for the generation window in saved checkpoints.
+- To [interrupt a run](#stop-at-an-optimizer-update), save a
+  checkpoint and set `GOO_MAX_UPDATES`. Resume with `GOO_RESUME`
+  alone in place of `GOO_INIT_LLAMA`. The original bundle can be
+  removed. The checkpoint supplies the architecture and window.
+  Keep data and other training settings unchanged.
+- `export_llama CHECKPOINT OUTPUT` accepts partial and complete
+  checkpoints. It copies the FP32 weights into Python layout,
+  preserving shared embeddings. Keep the Goo checkpoint to resume
+  training. The exported file contains just the state dictionary.
+
+The [complete example](../../rfcs/0241-rotary-fine-tuning.md#guide)
+builds a small local model, stops after one update, resumes and
+loads the exported weights in Python. Run its optional
+[Transformers comparison](../../tests/llama_fine_tuning.py)
+in an environment with PyTorch and Transformers.
+
+```sh
+HF_HUB_OFFLINE=1 python3 -I tests/llama_fine_tuning.py target/tune/trainer
+```
+
+With PyTorch 2.15.0 and Transformers 5.27.1, the largest absolute
+weight difference across all 21 tensors after four CPU updates
+was 6.29 × 10⁻⁸. The [restart checks](../../tests/rotary_initial.py)
+also transferred tied and untied models, switched hosts at update
+two of six and reproduced uninterrupted CPU and CUDA checkpoints
+on the same device.
+
 ## Share vocabulary weights
 
 Set `GOO_TIE_EMBEDDINGS=1` before the first step to train one
@@ -382,7 +456,8 @@ by the actual target count in that group, then clips the norm.
 | `GOO_SAVE_STATE` | empty | Write a checkpoint after each trained and validated epoch |
 | `GOO_SAVE_EVERY` | 0 | Also save after every N global updates with a streaming sampler |
 | `GOO_MAX_UPDATES` | 0 | Stop at this global update or the requested epoch, whichever comes first. Zero disables the cap |
-| `GOO_RESUME` | empty | Start from a trusted checkpoint |
+| `GOO_INIT_LLAMA` | empty | [Start from local Llama weights](#fine-tune-local-llama-weights) with a new optimizer |
+| `GOO_RESUME` | empty | Resume from a trusted checkpoint |
 
 To reduce the generation cache, train a new model with
 `GOO_HEADS=8 GOO_KV_HEADS=2`. Each key/value pair then serves

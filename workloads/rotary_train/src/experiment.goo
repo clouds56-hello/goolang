@@ -37,14 +37,18 @@ fn mixed_head(project: PyObject, device: str) -> PyObject {
 }
 
 impl Experiment {
-  fn start(options: Options) -> Result<Self, str> {
+  fn start(options: Options, initial: Option<PyObject>) -> Result<Self, str> {
     let (training, validation) = Corpus::pair(options)?;
     torch::manual_seed(options.seed);
-    let decoder = make_decoder(
-      options.vocab, options.width, options.heads, options.layers, options.ff_width,
-      options.context + 1, options.compact_attention, options.kv_heads, options.checkpoint_blocks,
-      options.tie_embeddings,
-    )?;
+    let decoder = if let Option::Some(model) = initial {
+      model
+    } else {
+      make_decoder(
+        options.vocab, options.width, options.heads, options.layers, options.ff_width,
+        options.context + 1, options.compact_attention, options.kv_heads, options.checkpoint_blocks,
+        options.tie_embeddings,
+      )?
+    };
     let model = move_decoder(decoder, options.device);
     if options.bf16 {
       if options.loss_chunk_size > 0 {

@@ -44,7 +44,7 @@ fn inspect(shard: Shard, options: Options) -> Result<Part, str> {
     (options.eval_format == "shards" && aliases(options.held_out, path)) {
     return Result::Err("keep manifests separate from data files");
   }
-  if aliases(options.save, path) || aliases(options.resume, path) {
+  if aliases(options.save, path) || aliases(options.resume, path) || aliases(options.initial, path) {
     return Result::Err("keep checkpoints separate from shards");
   }
   with py::open(path, "rb") as file {
@@ -92,16 +92,30 @@ impl Part {
   }
 }
 
+// Resolve the two manifests before loading any initial or restart
+// weights. A link to a data shard must never be read as a checkpoint.
+fn inputs(path: str, format: str, source: str) -> Result<[Shard], str> {
+  if format == "shards" {
+    let entries = read_manifest(path)?;
+    if source != "" {
+      for shard in entries {
+        if aliases(shard.path, source) {
+          return Result::Err("keep checkpoints separate from shards");
+        }
+      }
+    }
+    return Result::Ok(entries);
+  }
+  let encoding = match format {
+    "u16le" => Encoding::UInt16Le,
+    "u32le" => Encoding::UInt32Le,
+    _ => Encoding::Text,
+  };
+  Result::Ok([Shard { path, encoding }])
+}
+
 impl Files {
-  fn open(path: str, format: str, options: Options) -> Result<Self, str> {
-    let entries = if format == "shards" { read_manifest(path)? } else {
-      let encoding = match format {
-        "u16le" => Encoding::UInt16Le,
-        "u32le" => Encoding::UInt32Le,
-        _ => Encoding::Text,
-      };
-      [Shard { path, encoding }]
-    };
+  fn open(entries: [Shard], options: Options) -> Result<Self, str> {
     let parts = entries.try_map(shard => inspect(shard, options))?;
     let packed = parts[0].width > 1;
     let ends = py::list();

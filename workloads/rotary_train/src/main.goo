@@ -4,11 +4,19 @@ use completion::complete;
 use tensors::algorithms::Deterministic;
 use experiment::Experiment;
 use checkpoint::{Cursor, resume, publish};
-use options::Options;
+use options::{Options, flag};
+use initial::export_llama;
 
-fn run(options: Options) -> Result<(), str> {
-  let job = Experiment::start(options)?;
-  let mut cursor = resume(job)?;
+fn setup(paths: [str], strict: bool) -> Result<(Experiment, Cursor), str> {
+  let (options, start) = Options::read(paths, strict)?;
+  let job = Experiment::start(options, start.decoder)?;
+  let cursor = resume(job, start.saved)?;
+  Result::Ok((job, cursor))
+}
+
+fn run(job: Experiment, start: Cursor) -> Result<(), str> {
+  let options = job.options;
+  let mut cursor = start;
   if cursor.updates(job) == 0 { job.assess(0n)?; }
   while cursor.epoch < options.epochs {
     if cursor.updates(job) == options.max_updates && options.max_updates > 0 { break; }
@@ -31,8 +39,12 @@ fn execute(paths: [str]) -> Result<(), str> {
   if paths.len() > 2 && (paths[0] == "generate" || paths[0] == "generate_ids") {
     return complete(paths);
   }
-  let options = Options::read(paths)?;
-  with Deterministic::new(options.strict) { run(options)?; }
+  if paths.len() > 2 && paths[0] == "export_llama" { return export_llama(paths); }
+  let strict = flag("GOO_DETERMINISTIC", false)?;
+  with Deterministic::new(strict) {
+    let (job, cursor) = setup(paths, strict)?;
+    run(job, cursor)?;
+  }
   Result::Ok(())
 }
 

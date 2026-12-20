@@ -12,11 +12,17 @@ use validation::{count, exact, weights};
 use options::{aliases, check_output, selected_device, flag, integer, rate};
 use checkpoint::{load_state, replace_file};
 
-fn restore(path: str, device: str, id_width: i32) -> Result<PyObject, str> {
-  let saved = load_state(path)?;
+fn restore(
+  saved: PyObject, device: str, id_width: i32, checkpoint_blocks: bool,
+) -> Result<PyObject, str> {
   let settings = saved.get("settings");
   if !exact(settings, py::dict) || !exact(settings.get("config"), py::dict) {
     return Result::Err("expected a checkpoint configuration");
+  }
+  let imported = "initial_weights" in settings;
+  if imported && (!exact(settings["initial_weights"], py::str) ||
+    str(settings["initial_weights"]) != "llama") {
+    return Result::Err("unknown initial weights in checkpoint");
   }
   let config = settings["config"];
   let width = count(config, "width");
@@ -37,7 +43,18 @@ fn restore(path: str, device: str, id_width: i32) -> Result<PyObject, str> {
     return Result::Err("expected tie_embeddings to be true or absent");
   }
   let base = 6n + int(bool(compact)) + int(tied);
-  let keys = if grouped { base + 1 } else { base };
+  let mut keys = if grouped { base + 1 } else { base };
+  let epsilon = config.get("rms_norm_eps", 0.00001);
+  let theta = config.get("rope_theta", 10000.0);
+  let padding = config.get("padding_idx", -1);
+  if imported {
+    if !exact(epsilon, py::float) || !exact(theta, py::float) || !exact(padding, py::int) {
+      return Result::Err("invalid checkpoint normalization, rotary base or padding index");
+    }
+    if float(epsilon) != 0.00001 { keys += 1; }
+    if float(theta) != 10000.0 { keys += 1; }
+    if int(padding) != -1 { keys += 1; }
+  }
   let format = str(settings.get("token_format", "bytes"));
   if (format != "packed" && format != "bytes") || (format == "bytes" && vocab != 256) ||
     vocab < 2 || vocab > 262144 || int(py::len(config)) != keys ||
@@ -57,7 +74,8 @@ fn restore(path: str, device: str, id_width: i32) -> Result<PyObject, str> {
   // assigning the saved CPU storage and moving to the requested device.
   with torch::device("meta") {
     let model = make_decoder(
-      vocab, width, heads, layers, ff_width, length, bool(compact), kv_heads, tie_embeddings: tied,
+      vocab, width, heads, layers, ff_width, length, bool(compact), kv_heads,
+      checkpoint_blocks, tied, float(epsilon), float(theta), int(padding),
     )?;
     if !weights(model, saved.get("model")) {
       return Result::Err("invalid checkpoint weights");
@@ -84,7 +102,7 @@ fn read_prompt(path: str, limit: int, width: i32, vocab: int) -> Result<PyObject
 
 fn infer(path: str, prompt: str, device: str, width: i32) -> Result<PyObject, str> {
   let count = integer("GOO_NEW_TOKENS", 32n, 0n, 2147483647n)?;
-  let model = restore(path, device, width)?;
+  let model = restore(load_state(path)?, device, width, false)?;
   let vocab = int(model.config["vocab_size"]);
   let top_k = integer("GOO_TOP_K", 0n, 0n, vocab)?;
   let seed = integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?;

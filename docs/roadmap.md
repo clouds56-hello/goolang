@@ -8,11 +8,13 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, fine-tune a transferred decoder with the Goo command and return its weights to Python.
+Next, simplify Python identity checks on model attributes. Then reduce the cost of adapting a trained decoder by optimizing low-rank projections.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Start a Goo training job from an existing decoder | Fine-tune local weights on packed IDs, resume after a stop and return the updated model to Python |
+| 1 | Compare a Python object directly with an expression | Preserve type narrowing and evaluate each side once when checking shared weights or collection members |
+| 2 | Train low-rank adapters on a rotary model | Match a Python reference while keeping the base weights frozen and reducing optimizer state |
+| 3 | Save and reuse rotary adapters | Stop and resume adapter training, reload a small adapter on the correct base and export merged weights |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -603,6 +605,15 @@ worker continues to receive updates. In a mixed bytecode and native
 [run](../tests/parallel_epoch.py), all three updates matched a
 single-process reference, including the last group with input
 from just one worker.
+
+### 65. Fine-tune a transferred decoder from the command line
+
+[Start from Python weights](../workloads/rotary_train/README.md#fine-tune-local-llama-weights)
+with `GOO_INIT_LLAMA`. A partial or complete checkpoint can resume
+on another host without the initial bundle. In the
+[Transformers example](../tests/llama_fine_tuning.py), all 21
+exported tensors matched the four-update Python reference to
+within 6.29 × 10⁻⁸ on CPU.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

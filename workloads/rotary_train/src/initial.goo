@@ -1,0 +1,75 @@
+// Keep a loaded training checkpoint only until the optimizer and
+// random streams are restored. A new run needs just the decoder.
+use python::{PyObject, torch, operator};
+use python::builtins as py;
+use rotary_lm::llama::{from_llama, llama_state_dict};
+use python::pathlib::Path;
+use checkpoint::{load_state, replace_file};
+use completion::restore;
+use validation::{exact, count};
+use options::{aliases, check_output, integer};
+
+struct Start {
+  decoder: Option<PyObject>,
+  saved: Option<PyObject>,
+}
+
+fn invoke(callback: PyObject) -> Result<PyObject, PyObject> = operator::call;
+
+fn load_llama(path: str, compact: bool, replay: bool) -> Result<PyObject, str> {
+  let read = () => torch::load(path, map_location: "cpu", weights_only: true);
+  let data = invoke(PyObject::callback(read))
+    .map_err(err => f"could not read GOO_INIT_LLAMA weights ({str(py::type(err).__name__)})")?;
+  if !exact(data, py::dict) || int(py::len(data)) != 2 ||
+    !exact(data.get("config"), py::dict) || "model" not in data {
+    return Result::Err("expected a Llama bundle with config and model");
+  }
+  let config = data["config"].copy();
+  let length = count(config, "max_position_embeddings");
+  if length < 2 { return Result::Err("expected at least two input positions"); }
+  let context = integer("GOO_CONTEXT", min(64n, length - 1), 1n, min(8192n, length - 1))?;
+  // Packed windows keep one extra token for the final shifted target.
+  config["max_position_embeddings"] = context + 1;
+  from_llama(config, data["model"], compact, replay)
+}
+
+impl Start {
+  fn read(initial: str, resume: str, compact: bool, replay: bool) -> Result<Self, str> {
+    if initial != "" {
+      let decoder = load_llama(initial, compact, replay)?;
+      return Result::Ok(Self { decoder: Option::Some(decoder.float()), saved: Option::None });
+    }
+    if resume == "" {
+      return Result::Ok(Self { decoder: Option::None, saved: Option::None });
+    }
+    let saved = load_state(resume)?;
+    let settings = saved.get("settings");
+    let decoder = if exact(settings, py::dict) && "initial_weights" in settings {
+      let model = restore(saved, "cpu", 0, replay)?;
+      if bool(model.config.get("compact_attention", false)) != compact {
+        return Result::Err("checkpoint settings or input contents changed");
+      }
+      Option::Some(model)
+    } else { Option::None };
+    Result::Ok(Self { decoder, saved: Option::Some(saved) })
+  }
+
+  fn config(self) -> PyObject {
+    if let Option::Some(model) = self.decoder { return model.config; }
+    py::dict()
+  }
+}
+
+fn export_llama(paths: [str]) -> Result<(), str> {
+  let [_, path, output] = paths else {
+    return Result::Err("expected export_llama CHECKPOINT OUTPUT");
+  };
+  if !bool(Path(path).is_file()) { return Result::Err("expected a checkpoint file"); }
+  check_output(output, "OUTPUT")?;
+  if aliases(output, path) { return Result::Err("keep checkpoint and output separate"); }
+  let saved = load_state(path)?;
+  let model = restore(saved, "cpu", 0, false)?;
+  let result = llama_state_dict(model)?;
+  replace_file(output, (file: PyObject) => { torch::save(result, file); });
+  Result::Ok(())
+}
