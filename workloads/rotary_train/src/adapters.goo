@@ -4,34 +4,23 @@
 use std::env::var;
 use python::{PyObject, torch};
 use python::builtins as py;
-use python::pathlib::Path;
 use rotary_lm::decoder::move_decoder;
 use rotary_lm::lora::add_lora;
 use rotary_lm::lora_state::{load_lora, lora_state_dict};
-use initial::{Start, load_llama};
-use options::{Options, aliases, integer, rate};
+use initial::Start;
+use base::Base;
+use options::{Options, integer, rate};
 use validation::canonical;
 
 const ADAPTED: str = "goo.rotary_train.lora";
 
 fn adapted(saved: PyObject) -> bool { str(saved.get("format")) == ADAPTED }
 
-fn protect(paths: [str]) -> Result<(), str> {
-  let base = var("GOO_INIT_LLAMA").unwrap_or("");
-  if base == "" { return Result::Ok(()); }
-  if !bool(Path(base).is_file()) { return Result::Err("GOO_INIT_LLAMA must name a file"); }
-  for path in paths {
-    if aliases(path, base) { return Result::Err("keep initial weights separate from other files"); }
-  }
-  Result::Ok(())
-}
-
 fn restore_adapter(
-  saved: PyObject, device: str, length: int, compact: bool, replay: bool,
+  saved: PyObject, device: str, length: int, compact: bool, replay: bool, base: Base,
 ) -> Result<PyObject, str> {
-  let path = var("GOO_INIT_LLAMA").unwrap_or("");
-  if path == "" { return Result::Err("adapter checkpoints require GOO_INIT_LLAMA"); }
-  let model = load_llama(path, compact, replay, length)?.float();
+  if base.path == "" { return Result::Err("adapter checkpoints require GOO_INIT_LLAMA"); }
+  let model = base.load(compact, replay, length)?.float();
   load_lora(model, saved.get("adapter"))?;
   if canonical(model.config) != canonical(saved["settings"]["config"]) {
     return Result::Err("adapter checkpoint configuration does not match the base and factors");

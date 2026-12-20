@@ -79,41 +79,64 @@ fn dimensions(config: PyObject) -> Result<Dimensions, str> {
   })
 }
 
+struct Llama {
+  dims: Dimensions,
+  length: int,
+  epsilon: float,
+  theta: float,
+  padding: int,
+}
+
+impl Llama {
+  fn new(config: PyObject) -> Result<Self, str> {
+    let dims = dimensions(config)?;
+    let length = positive(config, "max_position_embeddings")?;
+    let epsilon = number(config.get("rms_norm_eps"), "rms_norm_eps")?;
+    let theta = rotary_base(config)?;
+    let pad = config.get("pad_token_id");
+    let padding = if pad is None {
+      -1n
+    } else {
+      if py::type(pad) is not py::int || int(pad) < 0 || int(pad) >= dims.vocab {
+        return Result::Err("expected pad_token_id to be None or a vocabulary ID");
+      }
+      int(pad)
+    };
+    check_options(dims.vocab, epsilon, theta, padding)?;
+    Result::Ok(Self { dims, length, epsilon, theta, padding })
+  }
+
+  fn install(
+    self, converted: PyObject, compact: bool, replay: bool,
+  ) -> Result<PyObject, str> {
+    let dims = self.dims;
+    let device = str(converted["tokens.weight"].device);
+    // A metadata-only skeleton keeps assignment independent of the
+    // default dtype and avoids a second random initialization.
+    with torch::device("meta") {
+      let model = make_decoder(
+        dims.vocab, dims.width, dims.heads.queries, dims.layers, dims.inner, self.length,
+        compact, dims.heads.kv, replay, dims.tied, self.epsilon, self.theta, self.padding,
+      )?;
+      model.load_state_dict(converted, assign: true);
+      return Result::Ok(move_decoder(model, device));
+    }
+    Result::Err("decoder construction did not complete")
+  }
+}
+
 #[python(defaults)]
 #[python(raises)]
 pub fn from_llama(
   config: PyObject, weights: PyObject,
   compact_attention: bool = false, checkpoint_blocks: bool = false,
 ) -> Result<PyObject, str> {
-  let dims = dimensions(config)?;
-  let length = positive(config, "max_position_embeddings")?;
-  let epsilon = number(config.get("rms_norm_eps"), "rms_norm_eps")?;
-  let theta = rotary_base(config)?;
-  let pad = config.get("pad_token_id");
-  let padding = if pad is None {
-    -1n
-  } else {
-    if py::type(pad) is not py::int || int(pad) < 0 || int(pad) >= dims.vocab {
-      return Result::Err("expected pad_token_id to be None or a vocabulary ID");
-    }
-    int(pad)
-  };
-  check_options(dims.vocab, epsilon, theta, padding)?;
+  let spec = Llama::new(config)?;
   // The resulting parameters must support training even when a caller
   // runs a validation or generation job under inference mode.
   with torch::inference_mode(false), torch::no_grad() {
-    let converted = dims.translate(weights, true)?;
-    let device = str(converted["tokens.weight"].device);
-    // A metadata-only skeleton keeps assignment independent of the
-    // default dtype and avoids a second random initialization.
-    with torch::device("meta") {
-      let model = make_decoder(
-        dims.vocab, dims.width, dims.heads.queries, dims.layers, dims.inner, length,
-        compact_attention, dims.heads.kv, checkpoint_blocks, dims.tied, epsilon, theta, padding,
-      )?;
-      model.load_state_dict(converted, assign: true);
-      return Result::Ok(move_decoder(model, device));
-    }
+    let converted = spec.dims.translate(weights, true)?;
+    return spec.install(converted, compact_attention, checkpoint_blocks);
   }
   Result::Err("decoder construction did not complete")
 }

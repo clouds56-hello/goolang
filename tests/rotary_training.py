@@ -25,6 +25,7 @@ parser.add_argument("--cuda", action="store_true")
 parser.add_argument("--packed", action="store_true")
 parser.add_argument("--initial", action="store_true")
 parser.add_argument("--adapters", action="store_true")
+parser.add_argument("--directories", action="store_true")
 args = parser.parse_args()
 root = args.root.resolve()
 sys.path.insert(0, str(root))
@@ -38,6 +39,8 @@ from rotary_tokens import check_packed
 from rotary_updates import check_updates
 from rotary_initial import check_initial
 from rotary_adapter_training import check_adapters
+if args.directories:
+  from rotary_directory_training import check_directories
 sys.path.pop(0)
 
 program = root / "rotary_train.pyc"
@@ -431,7 +434,9 @@ def main(folder):
 
 
 with TemporaryDirectory(dir=root) as folder:
-  if args.adapters:
+  if args.directories:
+    check_directories(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())
+  elif args.adapters:
     check_adapters(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())
   elif args.initial:
     check_initial(Path(folder), partial(command, defaults=False), rotary_lm, device, executable.is_file())

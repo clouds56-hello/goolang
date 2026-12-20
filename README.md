@@ -193,6 +193,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Move a rotary decoder into Goo](workloads/rotary_lm/README.md) and train it with the same Python loader, optimizer and held-out text.
 - [Transfer a local Llama model](workloads/rotary_lm/README.md#transfer-a-local-llama-model) between an existing Transformers project and Goo, including tied and grouped attention models.
 - [Train low-rank adapters](workloads/rotary_lm/README.md#train-low-rank-adapters) on frozen projections, [save just the adapters](workloads/rotary_lm/README.md#save-adapters-separately) and merge them for Python inference.
+- [Read a local Llama directory](workloads/rotary_lm/README.md#load-a-local-llama-directory) directly from single or sharded safetensors files.
 - [Fine-tune transferred weights](workloads/rotary_train/README.md#fine-tune-local-llama-weights) on packed IDs, restart from a checkpoint and export for Python inference.
 - [Resume adapter training](workloads/rotary_train/README.md#resume-low-rank-adapter-training) with the original base, then export just the adapter or a merged Llama model.
 - [Run the experiment from Goo](workloads/rotary_train/README.md) and resume on either host with the same optimizer and next data shuffle.

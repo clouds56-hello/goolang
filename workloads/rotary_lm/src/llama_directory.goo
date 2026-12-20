@@ -1,0 +1,130 @@
+// Resolve the local, flat file layout before importing the optional
+// tensor reader. No Python model class participates in loading.
+use python::{PyObject, operator, json, os};
+use python::builtins as py;
+use python::pathlib::Path;
+use llama::Llama;
+
+const SINGLE: str = "model.safetensors";
+const INDEX: str = "model.safetensors.index.json";
+const CONFIG: str = "config.json";
+
+fn invoke(callable: PyObject) -> Result<PyObject, PyObject> = operator::call;
+fn path_text(value: PyObject) -> Result<str, PyObject> = os::fspath;
+
+fn unique(items: PyObject) -> Result<PyObject, str> {
+  let record = py::dict(items);
+  if int(py::len(record)) != int(py::len(items)) { return Result::Err("duplicate JSON key"); }
+  Result::Ok(record)
+}
+
+fn constant(value: PyObject) -> Result<PyObject, str> {
+  Result::Err(f"nonfinite JSON constant {value}")
+}
+
+fn stamp(file: PyObject) -> PyObject {
+  let st = file.stat();
+  py::tuple([st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns])
+}
+
+struct LocalFile {
+  name: str,
+  file: PyObject,
+  stamp: PyObject,
+}
+
+impl LocalFile {
+  fn open(root: PyObject, name: str, seen: PyObject) -> Result<Self, str> {
+    let file = root.joinpath(name);
+    if str(file.name) != name || name.contains("\\") || name.contains("\0") ||
+      !bool(file.is_file()) || !bool(file.resolve().parent == root) {
+      return Result::Err(f"expected a local model file named {name}");
+    }
+    let record = stamp(file);
+    let identity = record[..2];
+    if identity in seen { return Result::Err(f"duplicate model file {name}"); }
+    seen.add(identity);
+    Result::Ok(Self { name, file, stamp: record })
+  }
+
+  fn check(self) -> Result<(), str> {
+    if !bool(self.file.is_file()) || !bool(stamp(self.file) == self.stamp) {
+      return Result::Err(f"model file changed during loading {self.name}");
+    }
+    Result::Ok(())
+  }
+
+  fn read_json(self) -> Result<PyObject, str> {
+    let read = () => json::loads(
+      self.file.read_text(encoding: "utf-8"),
+      object_pairs_hook: PyObject::callback(unique), parse_constant: PyObject::callback(constant),
+    );
+    let obj = invoke(PyObject::callback(read)).map_err(err => f"invalid {self.name} ({str(err)})")?;
+    if py::type(obj) is not py::dict { return Result::Err(f"expected a JSON object in {self.name}"); }
+    self.check()?;
+    Result::Ok(obj)
+  }
+}
+
+pub struct LlamaDirectory {
+  root: PyObject,
+  config: PyObject,
+  index: PyObject,
+  files: [LocalFile],
+  shards: [LocalFile],
+  length: int,
+}
+
+impl LlamaDirectory {
+  pub fn open(path: str) -> Result<Self, str> {
+    if path == "" || !bool(Path(path).is_dir()) {
+      return Result::Err("expected a local Llama directory");
+    }
+    let root = Path(path).resolve();
+    let single = bool(root.joinpath(SINGLE).exists());
+    let split = bool(root.joinpath(INDEX).exists());
+    if single == split {
+      return Result::Err("expected exactly one of model.safetensors and model.safetensors.index.json");
+    }
+    let seen = py::set();
+    let settings = LocalFile::open(root, CONFIG, seen)?;
+    let config = settings.read_json()?;
+    let length = Llama::new(config)?.length;
+    if single {
+      let file = LocalFile::open(root, SINGLE, seen)?;
+      return Result::Ok(Self {
+        root, config, index: py::dict(), files: [settings], shards: [file], length,
+      });
+    }
+    let manifest = LocalFile::open(root, INDEX, seen)?;
+    let index = manifest.read_json()?;
+    let owners = index.get("weight_map");
+    if py::type(owners) is not py::dict || int(py::len(owners)) == 0 ||
+      py::type(index.get("metadata", py::dict())) is not py::dict {
+      return Result::Err("invalid safetensors weight_map or metadata");
+    }
+    let names = py::set();
+    for name in owners.values() {
+      if py::type(name) is not py::str || !str(name).endswith(".safetensors") {
+        return Result::Err("expected a safetensors shard name");
+      }
+      names.add(name);
+    }
+    let shards = [str(name) for name in py::sorted(names)]
+      .try_map(name => LocalFile::open(root, name, seen))?;
+    Result::Ok(Self { root, config, index, files: [settings, manifest], shards, length })
+  }
+
+  pub fn protect(self, paths: [str]) -> Result<(), str> {
+    let inputs = py::set([item.stamp[..2] for item in self.files + self.shards]);
+    for path in paths {
+      if path == "" { continue; }
+      let file = Path(path);
+      if (bool(file.exists()) && stamp(file)[..2] in inputs) ||
+        (bool(file.resolve().parent == self.root) && str(file.name) in [INDEX, SINGLE, CONFIG]) {
+        return Result::Err("keep model files separate from data, checkpoints and outputs");
+      }
+    }
+    Result::Ok(())
+  }
+}

@@ -3,6 +3,7 @@ use python::PyObject;
 use python::builtins as py;
 use python::pathlib::Path;
 use initial::Start;
+use base::Base;
 use datasets::shards::Shard;
 use files::inputs;
 
@@ -92,7 +93,9 @@ fn check_output(path: str, label: str) -> Result<(), str> {
 
 fn distinct(train: str, held_out: str, save: str, resume: str, initial: str) -> Result<(), str> {
   if initial != "" {
-    if !bool(Path(initial).is_file()) { return Result::Err("GOO_INIT_LLAMA must name a file"); }
+    if !bool(Path(initial).is_file()) && !bool(Path(initial).is_dir()) {
+      return Result::Err("GOO_INIT_LLAMA must name a file or directory");
+    }
     if aliases(resume, initial) {
       return Result::Err("use each file for only one of GOO_INIT_LLAMA and GOO_RESUME");
     }
@@ -176,7 +179,9 @@ impl Options {
     let sources = [initial, resume];
     let train_parts = inputs(train, train_format, sources)?;
     let eval_parts = inputs(held_out, eval_format, sources)?;
-    let start = Start::read(initial, resume, compact_attention, checkpoint_blocks)?;
+    let paths_in_use = [train, held_out, save, resume] + [part.path for part in train_parts + eval_parts];
+    let base = Base::open(initial, paths_in_use)?;
+    let start = Start::read(base, resume, compact_attention, checkpoint_blocks)?;
     let imported = start.decoder.is_some();
     let config = start.config();
     let vocab = dimension(config, "vocab_size", "GOO_VOCAB_SIZE", 256n, 262144n, 2n)?;

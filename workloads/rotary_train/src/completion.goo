@@ -11,10 +11,11 @@ use tensors::packed::{storage, encode};
 use validation::{count, exact, weights};
 use options::{aliases, check_output, selected_device, flag, integer, rate};
 use checkpoint::{load_state, replace_file};
-use adapters::{adapted, protect, restore_adapter};
+use adapters::{adapted, restore_adapter};
+use base::Base;
 
 fn restore(
-  saved: PyObject, device: str, id_width: i32, checkpoint_blocks: bool,
+  saved: PyObject, device: str, id_width: i32, checkpoint_blocks: bool, base: Base,
 ) -> Result<PyObject, str> {
   let settings = saved.get("settings");
   if !exact(settings, py::dict) || !exact(settings.get("config"), py::dict) {
@@ -43,8 +44,8 @@ fn restore(
   if tied && config["tie_embeddings"] is not true {
     return Result::Err("expected tie_embeddings to be true or absent");
   }
-  let base = 6n + int(bool(compact)) + int(tied);
-  let mut keys = if grouped { base + 1 } else { base };
+  let required = 6n + int(bool(compact)) + int(tied);
+  let mut keys = if grouped { required + 1 } else { required };
   let epsilon = config.get("rms_norm_eps", 0.00001);
   let theta = config.get("rope_theta", 10000.0);
   let padding = config.get("padding_idx", -1);
@@ -76,7 +77,7 @@ fn restore(
   }
 
   if adapted(saved) {
-    return restore_adapter(saved, device, length, bool(compact), checkpoint_blocks);
+    return restore_adapter(saved, device, length, bool(compact), checkpoint_blocks, base);
   }
   // Construct just the parameter metadata. Check every tensor before
   // assigning the saved CPU storage and moving to the requested device.
@@ -108,9 +109,9 @@ fn read_prompt(path: str, limit: int, width: i32, vocab: int) -> Result<PyObject
   Result::Err("expected a nonempty prompt within max_length")
 }
 
-fn infer(path: str, prompt: str, device: str, width: i32) -> Result<PyObject, str> {
+fn infer(path: str, prompt: str, device: str, width: i32, base: Base) -> Result<PyObject, str> {
   let count = integer("GOO_NEW_TOKENS", 32n, 0n, 2147483647n)?;
-  let model = restore(load_state(path)?, device, width, false)?;
+  let model = restore(load_state(path)?, device, width, false, base)?;
   let vocab = int(model.config["vocab_size"]);
   let top_k = integer("GOO_TOP_K", 0n, 0n, vocab)?;
   let seed = integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?;
@@ -144,12 +145,12 @@ fn complete(paths: [str]) -> Result<(), str> {
   if aliases(path, prompt) || aliases(output, path) || aliases(output, prompt) {
     return Result::Err("keep checkpoint, prompt and output separate");
   }
-  protect([path, prompt, output])?;
+  let base = Base::current([path, prompt, output])?;
   let device = selected_device()?;
   let strict = flag("GOO_DETERMINISTIC", false)?;
   let devices: [i32] = if device == "cuda" { [0] } else { [] };
   with Deterministic::new(strict), torch::random.fork_rng(devices: devices) {
-    let result = infer(path, prompt, device, width)?;
+    let result = infer(path, prompt, device, width, base)?;
     replace_file(output, (file: PyObject) => {
       assert(int(file.write_bytes(result)) == int(py::len(result)));
     });

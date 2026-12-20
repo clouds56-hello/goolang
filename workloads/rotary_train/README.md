@@ -321,6 +321,41 @@ also transferred tied and untied models, switched hosts at update
 two of six and reproduced uninterrupted CPU and CUDA checkpoints
 on the same device.
 
+## Start from a local directory
+
+Use a supported [Llama directory](../rotary_lm/README.md#load-a-local-llama-directory)
+in place of the initial PyTorch file for either full or adapter
+training. Install `safetensors` in the interpreter used by the
+command. The following assumes the [packed IDs](#train-on-packed-token-ids)
+and executable prepared above.
+
+```sh
+export GOO_INIT_LLAMA=./my_model
+export GOO_CORPUS_FORMAT=u16le GOO_EVAL_FORMAT=u16le GOO_SAMPLER=shuffle
+export GOO_LORA_RANK=4 GOO_EPOCHS=1 GOO_LEARNING_RATE=0.0001
+GOO_SAVE_STATE=target/tune/run.pt target/tune/trainer train.ids valid.ids
+target/tune/trainer export_lora target/tune/run.pt target/tune/adapter.pt
+```
+
+The loader reads `config.json` and a single safetensors file or
+an index with local shards. It uses the same FP32 training layout
+as the bundle loader. For an adapter checkpoint, any of the three
+representations of the same base works at restart. Keep all model
+files separate from data files, checkpoints and export paths.
+
+To check the full workflow with local test models, run the
+[optional training comparison](../../tests/rotary_directory_training.py)
+in an environment with Transformers and safetensors. The tests
+compare six updates, strict export and generated IDs against the
+bundle workflow on both CPython hosts.
+
+```sh
+export GOO_PYTHON="$(command -v python3)" HF_HUB_OFFLINE=1
+target/release/goo build workloads/rotary_lm -t python -o target/tune/rotary_lm.pyc
+target/release/goo build workloads/rotary_train -t python -o target/tune/rotary_train.pyc
+"$GOO_PYTHON" -I tests/rotary_training.py target/tune --directories
+```
+
 ## Resume low-rank adapter training
 
 Use the [same base bundle and token files](#fine-tune-local-llama-weights).
@@ -516,7 +551,7 @@ by the actual target count in that group, then clips the norm.
 | `GOO_SAVE_STATE` | empty | Write a checkpoint after each trained and validated epoch |
 | `GOO_SAVE_EVERY` | 0 | Also save after every N global updates with a streaming sampler |
 | `GOO_MAX_UPDATES` | 0 | Stop at this global update or the requested epoch, whichever comes first. Zero disables the cap |
-| `GOO_INIT_LLAMA` | empty | [Start from local Llama weights](#fine-tune-local-llama-weights) or provide the original base for an adapter checkpoint |
+| `GOO_INIT_LLAMA` | empty | Start from a [bundle](#fine-tune-local-llama-weights) or [directory](#start-from-a-local-directory), or supply the base for an adapter checkpoint |
 | `GOO_LORA_RANK` | 0 | [Train low-rank factors](#resume-low-rank-adapter-training) on the imported base |
 | `GOO_LORA_ALPHA` | rank | Finite positive scale numerator |
 | `GOO_LORA_TARGETS` | `q_proj,v_proj` | Comma-separated projection names |

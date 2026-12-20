@@ -8,12 +8,12 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, read local single-file and sharded Llama directories directly. Then export a directory that the original Python project can reopen.
+Next, publish a complete local decoder directory that can be reopened by both Goo and Python. Then simplify the handling of Python exceptions in loaders and training callbacks.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Read local model directories | Load dense Llama tensors from single or sharded safetensors files without preparing a Python bundle |
-| 2 | Export a local model directory | Reopen a dense or merged model with Transformers and match its generated tokens |
+| 1 | Export a local model directory | Reopen a dense or merged model with Transformers and match its generated tokens |
+| 2 | Handle fallible Python operations inside Goo | Turn a Python exception into a checked result without wrapping the operation in a Python callback |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -647,6 +647,15 @@ combines small, restartable checkpoints with a separately supplied
 base. The [command check](../tests/rotary_adapter_training.py)
 measured 67,744 bytes after one AdamW update on the four-block
 example. Both CPython hosts resumed a six-update run on CPU and CUDA.
+
+### 70. Train from local safetensors
+
+[Load a model directory](../workloads/rotary_lm/README.md#load-a-local-llama-directory)
+from Python or supply its path in `GOO_INIT_LLAMA`. The
+[training comparison](../tests/rotary_directory_training.py)
+reproduced six updates, strict merged export and generated IDs
+across equivalent PyTorch bundles, single files and indexed shards
+on CPU and CUDA.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

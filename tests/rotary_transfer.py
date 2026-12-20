@@ -1,6 +1,11 @@
 """Check both weight directions using only the rotary wheel and PyTorch."""
 
 from copy import deepcopy
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import torch
 
@@ -134,6 +139,11 @@ def round_trip(api, device, tied):
 
 
 def check_transfer(api, device):
+  with TemporaryDirectory() as root, patch.dict(sys.modules, {"safetensors": None}):
+    path = Path(root)
+    (path / "config.json").write_text(json.dumps(config_for(False)))
+    (path / "model.safetensors").touch()
+    rejected(lambda: api.from_llama_dir(path), "install safetensors")
   for tied in [False, True]:
     round_trip(api, device, tied)
   print(device, "Llama weights, options, isolated copies and invalid transfers passed")

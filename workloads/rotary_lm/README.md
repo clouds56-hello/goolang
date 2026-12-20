@@ -118,7 +118,8 @@ When an existing Python project already uses
 pass its configuration and full in-memory weights. Keep the
 original config and tokenizer. To run the whole experiment
 with the [Goo command](../rotary_train/README.md#fine-tune-local-llama-weights),
-save the configuration and state dictionary together.
+save the configuration and state dictionary together or
+[use a local model directory](#load-a-local-llama-directory).
 Both copies of the weights must fit
 on the same device during transfer.
 
@@ -185,6 +186,57 @@ width 48, four query heads and one, two or four KV heads.
 All six greedy continuation tokens matched with and without the
 Goo KV cache. These checks use small locally trained models.
 They do not establish support for arbitrary Llama variants.
+
+## Load a local Llama directory
+
+When you already have a [Transformers checkpoint](https://huggingface.co/docs/transformers/v5.6.2/en/models),
+install [safetensors](https://huggingface.co/docs/safetensors/en/index)
+alongside PyTorch. Point Goo at a local folder containing `config.json`.
+
+```python
+from pathlib import Path
+import rotary_lm
+
+model = rotary_lm.from_llama_dir(Path("my_model"), checkpoint_blocks=True)
+rotary_lm.move_decoder(model, "cuda")
+```
+
+The default model is on CPU in the original dtype. Omit the last
+line for CPU training. For an FP16 or BF16 base, convert to FP32
+with `model.float()` before using the default AdamW configuration.
+Use `compact_attention=True` to compact padded batches. The same
+[Llama settings and coordinate mapping](#transfer-a-local-llama-model)
+apply as for imported Python weights.
+
+- Supply either `model.safetensors` or `model.safetensors.index.json`
+  with a `weight_map` referring to sibling safetensors files.
+  Goo checks each tensor against the index, expected projections,
+  shape and dtype. For tied vocabularies it accepts an omitted
+  output weight or a second equal copy.
+- The [reader](src/safetensors.goo) opens one file at a time
+  and copies weights into independent storage. Source files stay
+  unchanged after training. Allow room for the full decoder and
+  tensor conversion. Moving to FP32 can require additional memory.
+- Files must be available locally. For a cache with links to
+  blobs outside the directory, first materialize the model files
+  as regular siblings. The loader never fetches a model or runs
+  model code. The optional Python reader is needed only for this
+  format. Other imports still require only PyTorch.
+- Keep the tokenizer with the original Python project.
+  [Train directly from this directory](../rotary_train/README.md#start-from-a-local-directory)
+  or attach [saved adapters](#save-adapters-separately) in Python.
+
+The [optional comparison](../../tests/llama_directory.py) creates
+small local Transformers models. It checks source lifetime, all
+weights, logits and backpropagation. With PyTorch 2.15.0,
+Transformers 5.27.1 and safetensors 0.8.0, maximum absolute FP32
+logit error was below 1.2 × 10⁻⁷ on CPU and CUDA. The largest
+BF16 error was 0.00390625. Both wheel formats passed on CPU.
+
+```sh
+HF_HUB_OFFLINE=1 python3 -I tests/llama_directory.py installed
+CUBLAS_WORKSPACE_CONFIG=:4096:8 HF_HUB_OFFLINE=1 python3 -I tests/llama_directory.py installed --cuda
+```
 
 ## Train low-rank adapters
 

@@ -1,0 +1,65 @@
+// Resolve and protect the actual input files before reading a resume
+// checkpoint. The same directory description is used for validation
+// and loading, even when a saved run supplies the context length.
+use std::env::var;
+use python::{PyObject, torch, operator};
+use python::builtins as py;
+use python::pathlib::Path;
+use rotary_lm::llama::from_llama;
+use rotary_lm::llama_directory::LlamaDirectory;
+use options::{aliases, integer};
+use validation::{exact, count};
+
+struct Base {
+  path: str,
+  directory: Option<LlamaDirectory>,
+}
+
+fn invoke(callback: PyObject) -> Result<PyObject, PyObject> = operator::call;
+
+fn window(length: int, saved: int) -> Result<int, str> {
+  if length < 2 { return Result::Err("expected at least two input positions"); }
+  if saved > length { return Result::Err("base is too short for the saved context"); }
+  if saved > 0 { return Result::Ok(saved); }
+  // Packed windows keep one extra token for the final shifted target.
+  let context = integer("GOO_CONTEXT", min(64n, length - 1), 1n, min(8192n, length - 1))?;
+  Result::Ok(context + 1)
+}
+
+impl Base {
+  fn open(path: str, others: [str]) -> Result<Self, str> {
+    if path != "" && bool(Path(path).is_dir()) {
+      let directory = LlamaDirectory::open(path)?;
+      directory.protect(others)?;
+      return Result::Ok(Self { path, directory: Option::Some(directory) });
+    }
+    if path != "" {
+      if !bool(Path(path).is_file()) { return Result::Err("GOO_INIT_LLAMA must name a file or directory"); }
+      for other in others {
+        if aliases(other, path) { return Result::Err("keep initial weights separate from other files"); }
+      }
+    }
+    Result::Ok(Self { path, directory: Option::None })
+  }
+
+  fn current(others: [str]) -> Result<Self, str> {
+    Self::open(var("GOO_INIT_LLAMA").unwrap_or(""), others)
+  }
+
+  fn load(self, compact: bool, replay: bool, saved_length: int = 0n) -> Result<PyObject, str> {
+    if let Option::Some(source) = self.directory {
+      let length = window(source.length, saved_length)?;
+      return source.read(length, compact, replay);
+    }
+    let read = () => torch::load(self.path, map_location: "cpu", weights_only: true);
+    let data = invoke(PyObject::callback(read))
+      .map_err(err => f"could not read GOO_INIT_LLAMA weights ({str(py::type(err).__name__)})")?;
+    if !exact(data, py::dict) || int(py::len(data)) != 2 ||
+      !exact(data.get("config"), py::dict) || "model" not in data {
+      return Result::Err("expected a Llama bundle with config and model");
+    }
+    let config = data["config"].copy();
+    config["max_position_embeddings"] = window(count(config, "max_position_embeddings"), saved_length)?;
+    from_llama(config, data["model"], compact, replay)
+  }
+}

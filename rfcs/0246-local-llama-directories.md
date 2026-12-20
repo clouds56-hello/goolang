@@ -1,6 +1,6 @@
 # RFC 0246 · Load a local Llama safetensors directory
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [weight mapping](0239-llama-weight-transfer.md), [adapter runs](0245-rotary-adapter-training.md), [Transformers checkpoint layout](https://huggingface.co/docs/transformers/v5.6.2/en/models), [safetensors reader](https://huggingface.co/docs/safetensors/en/index)
 
@@ -103,5 +103,25 @@ without affecting the original one?
 
 ## Decision and evidence
 
-Proposed to remove the conversion step from users' existing local
-Llama projects.
+Implemented. The [directory checks](../workloads/rotary_lm/src/llama_directory.goo)
+resolve a local file set and protect file identities. The
+[weight reader](../workloads/rotary_lm/src/safetensors.goo)
+validates the declared layer count against available keys before
+building the mapping. It copies one tensor at a time, then checks
+source file identities again before installing the decoder.
+The [training input](../workloads/rotary_train/src/base.goo)
+supports this path and the original trusted PyTorch bundle.
+
+The [local model checks](../tests/llama_directory.py) verify
+file and tensor lifetimes, rejected layouts, tied and separate
+vocabularies, FP32, FP16 and BF16. Both hosts passed on CPU and
+CUDA and both installed wheel formats passed on CPU. The maximum
+absolute FP32 logit difference was 1.2 × 10⁻⁷ or less.
+The [command checks](../tests/rotary_directory_training.py)
+matched six updates and generated IDs across single-file,
+sharded and bundle inputs on each device. Both dense and adapter
+runs passed, as did all five release rotary suites with the
+PyTorch-only environment.
+
+See [RFC 0247](0247-llama-directory-export.md) for the reverse
+direction.

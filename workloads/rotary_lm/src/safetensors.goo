@@ -1,0 +1,152 @@
+// Materialize the destination weights as each source tensor is
+// read. Only the destination may escape read_shard.
+use python::{PyObject, torch, importlib, types};
+use python::builtins as py;
+use llama::Llama;
+use llama_directory::{LlamaDirectory, LocalFile, path_text, invoke};
+use llama_weights::{Dimensions, Weight};
+
+fn optional(name: str) -> Result<PyObject, PyObject> = importlib::import_module;
+
+// Check the number of entries before expanding a configuration into
+// per-layer mappings. A corrupt layer count must not drive allocations.
+fn mapping(dims: Dimensions, names: PyObject, kind: str) -> Result<dict<str, Weight>, str> {
+  if int(py::len(names)) + int(dims.tied) < 9 * dims.layers + 3 {
+    return Result::Err(f"missing {kind}");
+  }
+  let entries = {item.external: item for item in dims.entries()};
+  for name in names {
+    if str(name) not in entries { return Result::Err(f"unexpected {kind} {name}"); }
+  }
+  for key in entries {
+    if key not in names && !(key == "lm_head.weight" && dims.tied) {
+      return Result::Err(f"missing {kind} {key}");
+    }
+  }
+  Result::Ok(entries)
+}
+
+struct Transfer {
+  dims: Dimensions,
+  entries: dict<str, Weight>,
+  owners: PyObject,
+  totals: PyObject,
+  converted: PyObject,
+}
+
+impl Transfer {
+  fn new(spec: Llama, index: PyObject) -> Result<Self, str> {
+    let owners = index.get("weight_map", py::dict());
+    let entries = if bool(owners) {
+      mapping(spec.dims, owners, "weight in index")?
+    } else { dict::<str, Weight>() };
+    Result::Ok(Self {
+      dims: spec.dims, entries, owners, converted: py::dict(),
+      totals: py::dict(dtype: types::NoneType(), total_parameters: 0, total_size: 0),
+    })
+  }
+
+  fn copy(self, item: Weight, tensor: PyObject) -> Result<(), str> {
+    if !item.matches(tensor) || str(tensor.device.type) != "cpu" {
+      return Result::Err(f"invalid weight {item.external}");
+    }
+    let dtype = tensor.dtype;
+    if self.totals["dtype"] is None {
+      if dtype is not torch::float32 && dtype is not torch::bfloat16 && dtype is not torch::float16 {
+        return Result::Err("expected FP32, BF16 or FP16 weights");
+      }
+      self.totals["dtype"] = dtype;
+    }
+    if dtype is not (self.totals["dtype"]) || !bool(tensor.isfinite().all().item()) {
+      return Result::Err(f"invalid dtype or nonfinite weight {item.external}");
+    }
+    self.converted[item.local] = item.copy(tensor, true);
+    self.totals["total_parameters"] = self.totals["total_parameters"] + tensor.numel();
+    self.totals["total_size"] = self.totals["total_size"] + tensor.nbytes;
+    Result::Ok(())
+  }
+
+  fn read_shard(self, reader: PyObject, shard: LocalFile) -> Result<PyObject, str> {
+    shard.check()?;
+    with reader.safe_open(shard.file, framework: "pt", device: "cpu") as source {
+      let meta = source.metadata();
+      if meta is not None && str(meta.get("format", "pt")) != "pt" {
+        return Result::Err(f"expected a PyTorch shard {shard.name}");
+      }
+      let keys = source.keys();
+      let entries = if bool(self.owners) {
+        self.entries
+      } else { mapping(self.dims, py::set(keys), "model weight")? };
+      for key in keys {
+        let Option::Some(item) = entries.get(str(key)) else {
+          return Result::Err(f"unexpected model weight {key}");
+        };
+        if bool(self.owners) && str(self.owners.get(key)) != shard.name {
+          return Result::Err(f"wrong shard for {key}");
+        }
+        if item.local in self.converted { return Result::Err(f"duplicate model weight {key}"); }
+        self.copy(item, source.get_tensor(key))?;
+      }
+    }
+    shard.check()?;
+    Result::Ok(self.totals)
+  }
+
+  fn finish(self, spec: Llama, index: PyObject) -> Result<PyObject, str> {
+    let weights = self.converted;
+    let meta = index.get("metadata", py::dict());
+    for item in self.entries.values() {
+      if item.local not in weights &&
+        !(item.local == "head.weight" && spec.dims.tied && item.external not in self.owners) {
+        return Result::Err(f"missing model weight {item.external}");
+      }
+    }
+    for key in ["total_size", "total_parameters"] {
+      if key in meta && (py::type(meta[key]) is not py::int || int(meta[key]) != int(self.totals[key])) {
+        return Result::Err(f"inconsistent index metadata {key}");
+      }
+    }
+    if spec.dims.tied {
+      let embedding = weights["tokens.weight"];
+      if "head.weight" in weights && !bool(torch::equal(weights["head.weight"], embedding)) {
+        return Result::Err("expected equal tied vocabulary weights");
+      }
+      weights["head.weight"] = embedding;
+    }
+    Result::Ok(weights)
+  }
+}
+
+impl LlamaDirectory {
+  pub fn read(
+    self, length: int, compact: bool = false, replay: bool = false,
+  ) -> Result<PyObject, str> {
+    if length < 1 || length > self.length { return Result::Err("invalid model context length"); }
+    let config = self.config.copy();
+    config["max_position_embeddings"] = length;
+    let spec = Llama::new(config)?;
+    let state = Transfer::new(spec, self.index)?;
+    let reader = optional("safetensors")
+      .map_err(err => f"install safetensors to load a local Llama directory ({str(err)})")?;
+    with torch::inference_mode(false), torch::no_grad() {
+      for file in self.shards {
+        let read = PyObject::callback(() => state.read_shard(reader, file));
+        invoke(read).map_err(err => f"could not load {file.name} ({str(err)})")?;
+      }
+      for file in self.files + self.shards { file.check()?; }
+      let converted = state.finish(spec, self.index)?;
+      return spec.install(converted, compact, replay);
+    }
+    Result::Err("decoder construction did not complete")
+  }
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn from_llama_dir(
+  path: PyObject, compact_attention: bool = false, checkpoint_blocks: bool = false,
+) -> Result<PyObject, str> {
+  let text = path_text(path).map_err(_ => "expected a local directory path")?;
+  let source = LlamaDirectory::open(text)?;
+  source.read(source.length, compact_attention, checkpoint_blocks)
+}
