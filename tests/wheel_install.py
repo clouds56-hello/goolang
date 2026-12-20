@@ -435,6 +435,9 @@ print(byte_lm.__file__)
 
 with tempfile.TemporaryDirectory(prefix="goo-wheel-") as temp:
   if sys.argv[2] == "training":
+    # This client suite uses CPU tensors throughout. Avoid initializing
+    # CUDA in optimizer.step() even on a host with a busy accelerator.
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
     check_training(Path(temp))
   else:
     check_basic(Path(temp))

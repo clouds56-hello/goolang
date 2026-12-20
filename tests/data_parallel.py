@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 def launch():
   env = {**os.environ, "GLOO_SOCKET_IFNAME": "lo", "OMP_NUM_THREADS": "1",
-    "MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"}
+    "MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "CUDA_VISIBLE_DEVICES": ""}
   with TemporaryDirectory(prefix="goo-parallel-") as work:
     store = (Path(work) / "group").as_uri()
     env["GOO_TEST_PARALLEL_DIR"] = work
@@ -56,6 +56,7 @@ if not installed:
     ops = load("train_ops", root / "train_ops.so")
     sys.modules["train_ops"] = ops
 
+assert not torch.cuda.is_available()
 torch.set_num_threads(1)
 
 

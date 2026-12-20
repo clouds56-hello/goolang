@@ -18,6 +18,8 @@ const python = process.env.GOO_PYTHON || "python3";
 const target = values.native ? "native" : "python";
 const env = {
   ...process.env,
+  // A CPU AdamW step can still ask PyTorch for a CUDA stream.
+  CUDA_VISIBLE_DEVICES: "",
   GLOO_SOCKET_IFNAME: "lo",
   OMP_NUM_THREADS: "1",
   OPENBLAS_NUM_THREADS: "1",
