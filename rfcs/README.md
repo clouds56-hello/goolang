@@ -228,3 +228,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0207](0207-python-arithmetic.md) | Arithmetic with Python objects | Proposed |
 | [0208](0208-low-rank-fine-tuning.md) | Low-rank fine-tuning of frozen transformers | Proposed |
 | [0209](0209-python-slices.md) | Python slices and multiple axes | Proposed |
+| [0210](0210-adapter-files.md) | Compact adapter files | Proposed |
