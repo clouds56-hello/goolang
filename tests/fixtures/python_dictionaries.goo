@@ -1,0 +1,45 @@
+use python::PyObject;
+use python::goo_dictionaries as lib;
+
+type Field = ([i32], bytearray, PyObject);
+type Row = dict<str, Field>;
+type Scores = dict<str, [i32]>;
+type Objects = dict<str, PyObject>;
+
+pub fn records(rows: [Row]) -> [Row] { rows }
+pub fn nested(groups: dict<str, [Scores]>) -> dict<str, [Scores]> { groups }
+pub fn opaque(row: Objects) -> Objects { row }
+
+#[python(defaults)]
+pub fn check(event: PyObject, row: Row, tag: PyObject = event()) -> Row {
+  event(tag);
+  row
+}
+
+pub fn read(value: PyObject) -> [Row] = lib::read;
+pub fn fields(value: PyObject) -> dict<str, Objects> = lib::read;
+fn checked(value: PyObject) -> Result<[Row], PyObject> = lib::read;
+
+pub fn recover(value: PyObject) -> PyObject {
+  match checked(value) {
+    Result::Ok(rows) => lib::read(rows),
+    Result::Err(error) => error,
+  }
+}
+
+pub fn observed(event: PyObject) -> PyObject {
+  PyObject::callback((rows: [Row]) -> Result<[Row], str> {
+    event();
+    if rows.len() == 0 { return Result::Err("empty batch"); }
+    Result::Ok(rows)
+  })
+}
+
+pub fn snapshot(row: Row) -> PyObject {
+  PyObject::callback(() => {"left": row, "right": row})
+}
+
+pub fn through(source: PyObject, manager: PyObject) -> i32 {
+  with manager { return read(source).len(); }
+  -1
+}

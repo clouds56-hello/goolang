@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 fn supported(ty: &Ty, output: bool) -> bool {
   match ty {
     Ty::List(_) | Ty::Tuple(_) => ty.parts().all(|t| supported(t, output)),
+    Ty::Dict(key, value) if !output => **key == Ty::Str && supported(value, false),
     Ty::Dict(..) | Ty::Set(..) | Ty::Range | Ty::MemoryView => {
       output && ty.parts().all(|t| supported(t, true))
     }
@@ -49,7 +50,7 @@ impl Inputs {
       return format!("input_{id}");
     }
     let snapshot = match ty {
-      Ty::List(_) | Ty::Tuple(_) => python::snapshot(ty, |item, value| {
+      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => python::snapshot(ty, |item, value| {
         format!("{}({value})", self.converter(out, item))
       }),
       _ => String::new(),
@@ -69,6 +70,7 @@ impl Inputs {
       Ty::Bytes => Some("PyBytes_CheckExact(arg)"),
       Ty::ByteArray => Some("PyByteArray_CheckExact(arg)"),
       Ty::List(_) => Some("PyList_CheckExact(arg)"),
+      Ty::Dict(..) => Some("PyDict_CheckExact(arg)"),
       Ty::Tuple(_) => Some("PyTuple_CheckExact(arg)"),
       _ => unreachable!("validated extension input"),
     };
@@ -81,7 +83,7 @@ impl Inputs {
       .unwrap();
     }
     match ty {
-      Ty::List(_) => out.push_str(&snapshot),
+      Ty::List(_) | Ty::Dict(..) => out.push_str(&snapshot),
       Ty::Tuple(fields) => {
         writeln!(out, "  arity(arg, {});", fields.len()).unwrap();
         out.push_str(&snapshot);

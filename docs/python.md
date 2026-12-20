@@ -151,6 +151,7 @@ carry no attributes.
 | `int`, `bool`, `float`, `complex`, `str`, `bytes` | Exact corresponding built-in |
 | `bytearray` | Exact built-in, copied into a snapshot |
 | `[T]`, tuple | [Built-in list or fixed-length tuple with checked elements](#check-list-and-tuple-results) |
+| `dict<str, T>` | [String dictionary with checked values](#check-string-dictionaries) |
 
 These checks reject subclasses and never invoke a conversion method on
 a mismatched value. Python `True` is a valid `bool` and fails both
@@ -209,6 +210,56 @@ as `[str]`. For a generated row of token IDs the binding
 `use python::torch::Tensor;`. That call materializes each ID on
 the host. Keep batches on the original device when a tensor operation
 can use them directly. See [RFC 0194](../rfcs/0194-python-sequence-results.md).
+
+## Check string dictionaries
+
+A Python record with a shared value type can use `dict<str, T>`.
+Both Python hosts support these dictionaries in bindings, callback
+signatures and ordinary exports.
+
+```rust
+use python::{PyObject, json, builtins as py};
+
+type Record = dict<str, str>;
+
+fn read(text: str) -> Result<[Record], PyObject> = json::loads;
+
+fn lengths(row: Record) -> dict<str, i32> {
+  {key: value.len() for (key, value) in row.items()}
+}
+
+fn main() {
+  let Result::Ok(rows) = read("[{\"prompt\":\"sky\",\"completion\":\"blue\"}]") else { return; };
+  let sizes = py::map(PyObject::callback(lengths), rows);
+  println(str(py::next(sizes)));
+  println(read("[{\"prompt\":7}]").is_err());
+}
+```
+
+This prints `{'prompt': 3, 'completion': 4}` and then `true`.
+The typed binding reports a number in a string field through
+`Result::Err`. Check required names such as `"prompt"` separately.
+Use `dict<str, PyObject>` for fields of different types, or `PyObject`
+for a custom mapping.
+
+- Use a built-in `dict` with built-in `str` keys. Goo checks entries
+  in insertion order and checks each key before its value. Lists,
+  tuples and more string dictionaries can appear inside one another.
+  Validation requires no user iteration, equality or conversion hooks.
+- Checked binding results and [callbacks](#receive-a-batch-and-report-a-bad-row)
+  apply the same [field checks](#check-list-and-tuple-results) and
+  4,194,304 entry limit per input dictionary. Typed dictionaries,
+  lists and byte arrays become independent snapshots. `PyObject`
+  values remain references to the original Python objects.
+- Ordinary exports use [parameter conversions](#check-list-and-tuple-inputs),
+  including `i32` wrapping. Bytecode preserves unchanged containers
+  and copies paths to wrapped values. Extensions take snapshots.
+  Even if the original object is reused, checking all entries costs
+  time and temporary storage. Previously unchecked malformed values
+  in bytecode string dictionaries now raise `TypeError` on entry.
+
+See [RFC 0199](../rfcs/0199-python-dictionaries.md) and the
+[shared record checks](../tests/fixtures/python_dictionaries.py).
 
 ## Check a PyTorch tensor
 
@@ -319,7 +370,8 @@ uses one call per parameter gradient. For work per tensor element see
 
 ### Receive a batch and report a bad row
 
-Use nested lists or fixed tuples to accept structured input.
+Use nested lists, fixed tuples or [string dictionaries](#check-string-dictionaries)
+to accept structured input.
 The [callback example](../rfcs/0196-python-batch-callbacks.md)
 uses Python's `map` to keep a Goo function that splits token rows.
 
@@ -520,7 +572,7 @@ Each call can scan the full sequence. Send a whole batch once when
 possible. For large numeric arrays that should stay in existing
 storage, [check a tensor](#check-a-pytorch-tensor) or use a
 [kernel](kernels.md). For bytecode-only layouts such as records or
-dictionaries, the caller still supplies the correct internal fields
+dictionaries with non-string keys, the caller still supplies the correct internal fields
 or entries. See [RFC 0189](../rfcs/0189-python-sequence-inputs.md)
 and the [shared tests](../tests/fixtures/python_sequences.py).
 
@@ -761,6 +813,7 @@ NVIDIA GPUs.
 | `bool`, `complex`, `str`, `bytes`, `bytearray` | Matching built-in type |
 | `None`, `()` | `None` |
 | `[T]`, tuple | Built-in list or tuple with recursively checked contents |
+| `dict<str, T>` | Built-in dictionary with exact string keys and recursively checked values |
 | `PyObject` | Any object, preserving identity |
 
 Results also support dictionaries, sets, frozen sets, ranges and

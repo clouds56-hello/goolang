@@ -1,4 +1,4 @@
-//! Snapshot sequences at typed binding and callback boundaries.
+//! Snapshot containers at typed binding and callback boundaries.
 //! Only the field types that occur in linked code need converters.
 use super::*;
 
@@ -14,7 +14,7 @@ impl Transfer {
     match self {
       Self::FromPython => *ty != Ty::PyObject,
       Self::ToPython => match ty {
-        Ty::List(_) | Ty::ByteArray => true,
+        Ty::List(_) | Ty::Dict(..) | Ty::ByteArray => true,
         Ty::Tuple(fields) => fields.iter().any(|field| self.needs_conversion(field)),
         _ => false,
       },
@@ -32,7 +32,7 @@ impl Builder {
       let mut f = Builder::new(self.asm.version, &name, 1, 1, false);
       match way {
         Transfer::FromPython => {
-          f.python_result(0, ty, &format!("expected {ty} in Python sequence"));
+          f.python_result(0, ty, &format!("expected {ty} in Python container"));
         }
         Transfer::ToPython => f.snapshot(0, ty),
       }
@@ -75,7 +75,9 @@ impl Builder {
       self.load(value);
       self.asm.op(Call, 1);
       match ty {
-        Ty::List(_) => self.at_most((goo_runtime::MAX_SCALAR_BYTES / size_of::<u32>()) as i64),
+        Ty::List(_) | Ty::Dict(..) => {
+          self.at_most((goo_runtime::MAX_SCALAR_BYTES / size_of::<u32>()) as i64)
+        }
         Ty::Tuple(fields) => {
           self.int(fields.len() as i64);
           self.asm.op(CompareOp, EQ);
@@ -91,16 +93,25 @@ impl Builder {
       }
     }
     match ty {
-      Ty::List(item) => {
-        self.global("$list", true);
-        if way.needs_conversion(item) {
-          // Freeze the list before converting any children so a
-          // finalizer cannot move the next item.
-          self.result_types.insert((way, (**item).clone()));
+      Ty::List(_) | Ty::Dict(..) => {
+        let (constructor, item) = match ty {
+          Ty::List(item) => ("$list", (**item).clone()),
+          Ty::Dict(..) => ("$dict", Ty::tuple(ty.parts().cloned().collect())),
+          _ => unreachable!(),
+        };
+        self.global(constructor, true);
+        if way.needs_conversion(&item) {
+          // Freeze the entries before checking any children. The
+          // pair converter validates each key before its value.
           self.global("$map", true);
-          self.global(&way.converter(item), false);
+          self.global(&way.converter(&item), false);
+          self.result_types.insert((way, item));
           self.global("$tuple", true);
-          self.load(value);
+          if matches!(ty, Ty::Dict(..)) {
+            self.dictionary_items(value);
+          } else {
+            self.load(value);
+          }
           self.asm.op(Call, 1);
           self.asm.op(Call, 2);
         } else {

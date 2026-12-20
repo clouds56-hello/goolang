@@ -1,6 +1,6 @@
 # RFC 0199 · Typed string dictionaries at the Python boundary
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Sequence parameters](0189-python-sequence-inputs.md), [checked results](0194-python-sequence-results.md), [batch callbacks](0196-python-batch-callbacks.md)
 
@@ -115,5 +115,16 @@ can be considered separately.
 
 ## Decision and evidence
 
-Proposed to remove repeated manual conversion of Python records while
-keeping keys and values checked at the call boundary.
+Implemented the [dictionary conversions](../docs/python.md#check-string-dictionaries)
+on both hosts. This supersedes the string dictionary input exception in
+[RFC 0189](0189-python-sequence-inputs.md) and extends checked results
+and callbacks. [The same fixture](../tests/fixtures/python_dictionaries.py)
+checks key order, nested structures, subclasses, narrowing, snapshots,
+cleanup and errors on CPython 3.12, 3.13 and 3.14. The
+[installed clients](../tests/wheel_install.py) exercise both targets.
+
+An additional PyTorch data loader retained the typed callback after
+its creating module reference was released and recovered after an
+invalid key. At 4,194,304 entries a nonstring key reached the type
+check. At 4,194,305 entries the size check ran first on both hosts.
+Use opaque `PyObject` handles to pass through existing large objects.

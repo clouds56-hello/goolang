@@ -65,22 +65,35 @@ pub(super) fn imports(out: &mut String, paths: &BTreeSet<String>) {
 }
 
 // Both extension arguments and typed results take independent snapshots.
-// Freeze the list before a conversion can trigger a Python finalizer.
+// Freeze the entries before a conversion can trigger a Python finalizer.
 // Each nested object stays rooted through subsequent Goo allocations.
 pub(super) fn snapshot(ty: &Ty, mut convert: impl FnMut(&Ty, &str) -> String) -> String {
   match ty {
-    Ty::List(item) => format!(
-      "  PyObject *items = checked(PyList_AsTuple(arg));
-  W n = checked_size(PyTuple_GET_SIZE(items));
+    Ty::List(_) | Ty::Dict(..) => {
+      // A native dictionary is an ordered list of key/value pairs.
+      // PyDict_Items makes that list without looking up any key.
+      let (snapshot, kind, item) = match ty {
+        Ty::List(item) => ("PyList_AsTuple", "PyTuple", (**item).clone()),
+        Ty::Dict(..) => (
+          "PyDict_Items",
+          "PyList",
+          Ty::tuple(ty.parts().cloned().collect()),
+        ),
+        _ => unreachable!(),
+      };
+      let field = convert(&item, &format!("{kind}_GET_ITEM(items, i)"));
+      format!(
+        "  PyObject *items = checked({snapshot}(arg));
+  W n = checked_size({kind}_GET_SIZE(items));
   W *root = gc_enter(1);
   root[0] = new_list(n);
-  for (W i = 0; i < n; i++) push(root[0], {});
+  for (W i = 0; i < n; i++) push(root[0], {field});
   drop(items);
   W result = root[0];
   gc_leave();
-  return result;\n",
-      convert(item, "PyTuple_GET_ITEM(items, i)")
-    ),
+  return result;\n"
+      )
+    }
     Ty::Tuple(fields) => {
       let n = fields.len();
       let mut body = format!("  W *items = gc_enter({n});\n");
@@ -229,13 +242,14 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
       return format!("result_sequence_{id}");
     }
     let body = snapshot(ty, |item, value| {
-      self.result_value(value, item, &format!("expected {item} in Python sequence"))
+      self.result_value(value, item, &format!("expected {item} in Python container"))
     });
     let id = self.result_sequences.len();
     self.result_sequences.insert(ty.clone(), id);
     let name = format!("result_sequence_{id}");
     let size = match ty {
       Ty::List(_) => "  result_limit(PyList_GET_SIZE(arg), GOO_RESULT_LIMIT / sizeof(W));".into(),
+      Ty::Dict(..) => "  result_limit(PyDict_GET_SIZE(arg), GOO_RESULT_LIMIT / sizeof(W));".into(),
       Ty::Tuple(fields) => format!(
         "  if (PyTuple_GET_SIZE(arg) != {0}) {{
     PyErr_SetString(PyExc_TypeError, \"expected tuple of length {0}\");
@@ -257,12 +271,12 @@ static PyMethodDef adapter_{id} = {{ \"callback\", adapter_call_{id}, METH_VARAR
     let sequence;
     let (class, convert) = match ty {
       Ty::PyObject => return format!("py_hold(Py_NewRef({value}))"),
-      Ty::List(_) | Ty::Tuple(_) => {
+      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
         sequence = self.result_sequence(ty);
-        let class = if matches!(ty, Ty::List(_)) {
-          "&PyList_Type"
-        } else {
-          "&PyTuple_Type"
+        let class = match ty {
+          Ty::List(_) => "&PyList_Type",
+          Ty::Dict(..) => "&PyDict_Type",
+          _ => "&PyTuple_Type",
         };
         (class, sequence.as_str())
       }

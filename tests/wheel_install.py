@@ -45,6 +45,20 @@ def check_basic(folder):
     package = Path(source) / "numbers"
     shutil.copytree(project / "examples/numbers", package, ignore=shutil.ignore_patterns("build"))
     (package / "src/check.goo").write_text("""
+use python::{PyObject, json};
+
+type Record = dict<str, str>;
+
+pub fn records(text: str) -> [Record] = json::loads;
+
+pub fn lengths(row: Record) -> dict<str, i32> {
+  {key: value.len() for (key, value) in row.items()}
+}
+
+pub fn counter() -> PyObject {
+  PyObject::callback((rows: [Record]) => [lengths(row) for row in rows])
+}
+
 #[python(raises)]
 #[python(defaults)]
 pub fn positive(n: int = 1n) -> Result<int, str> {
@@ -101,6 +115,17 @@ assert str(inspect.signature(lib.gcd)) == "(a, b)"
 assert lib.gcd(54, 24) == lib.gcd(b=24, a=54) == lib.gcd(54, b=24) == 6
 assert lib.describe(97) == "97 is prime"
 assert lib.SMALLEST_PRIME == 2
+rows = lib.records('[{"prompt":"sky","completion":"blue"},{"text":"海"}]')
+assert lib.lengths(rows[0]) == {"prompt": 3, "completion": 4}
+count = lib.counter()
+assert count(rows) == [{"prompt": 3, "completion": 4}, {"text": 1}]
+try:
+  count([{"text": 7}])
+except TypeError:
+  pass
+else:
+  raise AssertionError("integer record field")
+assert list(count(rows)[0]) == ["prompt", "completion"]
 assert lib.positive() == 1 and lib.positive(n=2) == 2
 try:
   lib.positive(-1)

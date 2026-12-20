@@ -283,7 +283,7 @@ impl Builder {
     self.raise("$TypeError", message);
     self.asm.mark(valid);
     match ty {
-      Ty::List(_) | Ty::Tuple(_) => {
+      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
         self.convert_sequence(value, ty, Transfer::FromPython);
         return;
       }
@@ -450,11 +450,7 @@ impl Builder {
       } => self.sorted(*items, *keys, *reverse),
       Op::Entries(Collection::Dict, source) => {
         self.global("$list", true);
-        self.callable(|f| {
-          f.load(*source);
-          f.attr("items");
-        });
-        self.asm.op(Call, 0);
+        self.dictionary_items(*source);
         self.asm.op(Call, 1);
       }
       Op::Entries(_, source) => {

@@ -2,6 +2,7 @@
 
 **Status** Implemented
 **Opened** 2026-12-20
+**Dictionary revision** [RFC 0199](0199-python-dictionaries.md) extends callback inputs and outputs to dictionaries with string keys.
 **Related work** [Python callbacks](0167-python-callbacks.md), [Python errors](0187-python-result-errors.md), [sequence results](0194-python-sequence-results.md)
 
 ## Problem

@@ -231,6 +231,57 @@ fn sequence_results_are_checked_and_snapshotted() {
 }
 
 #[test]
+fn dictionary_guide_and_key_restrictions() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let rfc = include_str!("../../rfcs/0199-python-dictionaries.md");
+  write(root, "records.goo", rfc_sample(rfc, "rust"));
+  run_hosts(root, "records.goo", rfc_sample(rfc, "text"));
+  fails(
+    root,
+    &["check", "records.goo", "-t", "wasm"],
+    "Python import",
+  );
+  for ty in [
+    "dict<i32, str>",
+    "dict<str, Option<int>>",
+    "[dict<str, dict<bool, str>>]",
+  ] {
+    write(
+      root,
+      "bad.goo",
+      &format!("use python::json; fn read(x: str) -> {ty} = json::loads;"),
+    );
+    fails(
+      root,
+      &["check", "bad.goo"],
+      "unsupported Python binding result",
+    );
+  }
+  if goolang::native::check_host().is_ok() {
+    write(
+      root,
+      "bad.goo",
+      "pub fn f(x: dict<int, str>) -> i32 { x.len() }",
+    );
+    fails(
+      root,
+      &["check", "bad.goo", "-t", "extension"],
+      "cannot expose parameter",
+    );
+  }
+}
+
+#[test]
+fn string_dictionaries_check_nested_entries_on_both_hosts() {
+  check_library(
+    "records_api",
+    include_str!("../fixtures/python_dictionaries.goo"),
+    include_str!("../fixtures/python_dictionaries.py"),
+  );
+}
+
+#[test]
 fn checked_returns_on_bytecode_and_native_extensions() {
   check_library(
     "bindings",

@@ -2,6 +2,7 @@
 
 **Status** Implemented
 **Opened** 2026-12-20
+**Dictionary revision** [RFC 0199](0199-python-dictionaries.md) extends checked results to dictionaries with string keys.
 **Related work** [Typed bindings](0165-typed-python-bindings.md), [recoverable results](0166-python-results.md), [sequence parameters](0189-python-sequence-inputs.md)
 
 ## Problem

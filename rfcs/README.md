@@ -207,17 +207,17 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0186](0186-token-generation.md) | Generate tokens from a trained model | Implemented |
 | [0187](0187-python-result-errors.md) | Expose Goo Result errors to Python | Implemented |
 | [0188](0188-byte-pair-encoding.md) | Portable byte-pair encoding | Implemented |
-| [0189](0189-python-sequence-inputs.md) | Check typed Python sequence inputs | Implemented |
+| [0189](0189-python-sequence-inputs.md) | Check typed Python sequence inputs | Implemented, string dictionary checks superseded by [0199](0199-python-dictionaries.md) |
 | [0190](0190-streaming-byte-pairs.md) | Streaming byte-pair encoding | Implemented |
 | [0191](0191-tied-embeddings.md) | Shared token embeddings | Implemented |
 | [0192](0192-checkpoint-vocabulary.md) | Checkpoint vocabulary for text generation | Implemented |
 | [0193](0193-gradient-norm-clipping.md) | Clip the global gradient norm | Implemented |
-| [0194](0194-python-sequence-results.md) | Checked Python list and tuple results | Implemented |
+| [0194](0194-python-sequence-results.md) | Checked Python list and tuple results | Implemented, string dictionaries added by [0199](0199-python-dictionaries.md) |
 | [0195](0195-best-validation-state.md) | Select a checkpoint by validation loss | Implemented |
-| [0196](0196-python-batch-callbacks.md) | Typed batches and errors in Python callbacks | Implemented |
+| [0196](0196-python-batch-callbacks.md) | Typed batches and errors in Python callbacks | Implemented, string dictionaries added by [0199](0199-python-dictionaries.md) |
 | [0197](0197-causal-batches.md) | Variable-length batches for a causal language model | Implemented |
 | [0198](0198-activation-checkpointing.md) | Recompute transformer layers during backward | Implemented |
-| [0199](0199-python-dictionaries.md) | Typed string dictionaries at the Python boundary | Proposed |
+| [0199](0199-python-dictionaries.md) | Typed string dictionaries at the Python boundary | Implemented |
 | [0200](0200-prompt-completion-records.md) | Tokenize prompt and completion records for training | Proposed |
 | [0201](0201-standalone-models.md) | Standalone model export | Proposed |
 | [0202](0202-supervised-fine-tuning.md) | Supervised fine-tuning from JSON Lines | Proposed |

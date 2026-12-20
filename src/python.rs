@@ -396,6 +396,14 @@ impl Builder {
     }
   }
 
+  fn dictionary_items(&mut self, value: u32) {
+    self.callable(|f| {
+      f.load(value);
+      f.attr("items");
+    });
+    self.asm.op(Call, 0);
+  }
+
   fn attr(&mut self, name: &str) {
     let id = self.name(name);
     self.asm.op(LoadAttr, id << 1);

@@ -1,4 +1,4 @@
-//! Validate only at a Python entry point. A sequence helper returns the
+//! Validate only at a Python entry point. A container helper returns the
 //! original object unless a contained i32 really needs narrowing.
 use super::*;
 
@@ -55,13 +55,17 @@ const NEW: u32 = 5;
 impl Inputs {
   pub(super) fn prepare(&mut self, module: &mut Builder, types: &[Ty]) -> Result<()> {
     for ty in types {
-      if !matches!(ty, Ty::List(_) | Ty::Tuple(_)) || self.sequences.contains_key(ty) {
+      if self.sequences.contains_key(ty) {
         continue;
       }
       match ty {
         Ty::List(item) => self.prepare(module, std::slice::from_ref(item))?,
         Ty::Tuple(fields) => self.prepare(module, fields)?,
-        _ => unreachable!(),
+        Ty::Dict(key, _) if **key == Ty::Str => {
+          self.dictionary(module, ty)?;
+          continue;
+        }
+        _ => continue,
       }
       let name = format!("$sequence{}", self.sequences.len());
       let mut f = Builder::new(module.asm.version, &name, 1, 6, false);
@@ -84,6 +88,40 @@ impl Inputs {
       module.define(&name, f.finish()?);
       self.sequences.insert(ty.clone(), name);
     }
+    Ok(())
+  }
+
+  // Validate a snapshot of the item pairs using the same checker as
+  // a list of tuples. Rebuild only if a value needed i32 wrapping.
+  fn dictionary(&mut self, module: &mut Builder, ty: &Ty) -> Result<()> {
+    const ORIGINAL: u32 = 1;
+    const CHECKED: u32 = 2;
+    let entries = Ty::list(Ty::tuple(ty.parts().cloned().collect()));
+    self.prepare(module, std::slice::from_ref(&entries))?;
+    let name = format!("$sequence{}", self.sequences.len());
+    let mut f = Builder::new(module.asm.version, &name, 1, 3, false);
+    require_kind(&mut f, ty, INPUT);
+    f.global("$list", true);
+    f.dictionary_items(INPUT);
+    f.asm.op(Call, 1);
+    f.asm.op(StoreFast, ORIGINAL);
+    f.load(ORIGINAL);
+    f.asm.op(StoreFast, CHECKED);
+    self.check(&mut f, &entries, CHECKED);
+    f.load(ORIGINAL);
+    f.load(CHECKED);
+    f.asm.op(IsOp, 0);
+    let changed = f.asm.label();
+    f.asm.jump(PopJumpIfFalse, changed);
+    f.load(INPUT);
+    f.asm.op(ReturnValue, 0);
+    f.asm.mark(changed);
+    f.global("$dict", true);
+    f.load(CHECKED);
+    f.asm.op(Call, 1);
+    f.asm.op(ReturnValue, 0);
+    module.define(&name, f.finish()?);
+    self.sequences.insert(ty.clone(), name);
     Ok(())
   }
 
@@ -122,7 +160,7 @@ impl Inputs {
     // For a homogeneous list of leaves, let CPython run the type scan
     // in C. map(is_, map(type, items), repeat(expected)) is lazy. It
     // never compares user values or calls a metaclass's equality hook.
-    if !matches!(item, Ty::Tuple(_) | Ty::List(_)) {
+    if !self.sequences.contains_key(item) {
       for path in ["_operator.is_", "itertools.repeat", "builtins.all"] {
         module.require_import(path);
       }

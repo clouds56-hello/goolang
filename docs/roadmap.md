@@ -241,9 +241,22 @@ also measured slower updates. Keep this opt-in and measure locally.
 
 ### 22. Read Python records
 
-Accept string-keyed dictionaries in typed Python calls and retained
-callbacks. Preserve key order, check nested values and keep opaque
-objects usable. Exercise a loader with prompt and completion records.
+[String dictionaries](python.md#check-string-dictionaries) let typed
+Python bindings and retained callbacks handle named fields. The
+[record checks](../tests/fixtures/python_dictionaries.py) cover insertion
+order, nested values, opaque objects and recovery after a bad field.
+
+### 23. Train on text records
+
+Use the model's tokenizer for both prompt and completion text. Check
+that a merge never crosses the boundary, compare the labels with an
+independent tokenizer and train on a small set of known completions.
+
+### 24. Export a model for another project
+
+Keep the weights, architecture and tokenizer together. Generate after
+removing the training data, measure the saved space and check that the
+loaded parameters can start another training run.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

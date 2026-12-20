@@ -2,6 +2,7 @@
 
 **Status** Implemented
 **Opened** 2026-12-20
+**Dictionary revision** [RFC 0199](0199-python-dictionaries.md) supersedes the outer-only check for dictionaries with string keys.
 **Related work** [Extensions](0144-python-extensions.md), [Python defaults](0184-python-default-arguments.md), [tokenizer](0188-byte-pair-encoding.md)
 
 ## Problem

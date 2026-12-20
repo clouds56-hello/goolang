@@ -21,10 +21,11 @@ fn argument(ty: &Ty, span: Span) -> Result<()> {
 }
 
 // A checked binding result or callback argument can contain nested
-// sequences. A field expecting None must say so.
+// containers. A field expecting None must say so.
 fn checked_value(ty: &Ty) -> bool {
   match ty {
     Ty::List(_) | Ty::Tuple(_) => ty.parts().all(checked_value),
+    Ty::Dict(key, value) => **key == Ty::Str && checked_value(value),
     Ty::PyObject | Ty::ByteArray => true,
     _ => ty.scalar().is_some(),
   }
@@ -80,7 +81,7 @@ impl Builder<'_, '_> {
             match ty {
               Ty::I32 => "an exact Python int for Goo i32".to_owned(),
               Ty::NoneType => "None".to_owned(),
-              Ty::List(_) | Ty::Tuple(_) => ty.to_string(),
+              Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => ty.to_string(),
               _ => format!("an exact Python {ty}"),
             }
           ),
@@ -207,7 +208,9 @@ impl Builder<'_, '_> {
               target.value
             ),
             Ty::NoneType => format!("{} must return None", target.value),
-            Ty::List(_) | Ty::Tuple(_) => format!("{} must return {ty}", target.value),
+            Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
+              format!("{} must return {ty}", target.value)
+            }
             _ => format!("{} must return an exact Python {ty}", target.value),
           },
         })),
