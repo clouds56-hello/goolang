@@ -1,6 +1,6 @@
 # RFC 0190 · Streaming byte-pair encoding
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Byte pairs](0188-byte-pair-encoding.md), [packed IDs](0174-packed-token-ids.md)
 
@@ -135,5 +135,21 @@ rules can be evaluated independently.
 
 ## Decision and evidence
 
-Proposed to make large inputs portable while preserving exact model
-inputs across changes to the read size.
+Implemented [per-stage carry](../packages/bpe/src/stream.goo) and
+[bounded file reads](../workloads/prepare_tokens/src/main.goo).
+[Both Python targets](../tests/bpe.py) match independent whole-input
+merges over random and exhaustive splits. The [portable commands](../tests/cli/bpe.rs)
+check empty input, fresh files, incomplete characters, exact-size
+blocks and invalid sizes.
+
+The [large-file test](../tests/token_stream.py) verified all 840,854
+IDs on Wasm, CPython and native Linux. The uninterrupted and resumed
+runs matched weights, optimizer, generators and the exact shuffled
+cursor. It keeps each corpus stable across the restart. Replacing
+a file with identical bytes correctly triggered the trainer's changed
+modification time check.
+
+[Linux measurements](../packages/bpe/README.md#measure-streaming-cost)
+compare two file sizes and three read sizes. The script samples the
+encoder process directly because a child wait status can include
+the parent's resident memory before the encoder starts.

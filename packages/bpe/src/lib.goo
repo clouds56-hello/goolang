@@ -1,18 +1,7 @@
 use format::{BASE, MAX_SIZE, MAGIC, read, record};
 use pairs::best;
 use expansion::{LIMIT, expand};
-
-// Assign one Unicode scalar to every token. Reserve one consecutive
-// range above the surrogate area. This keeps replace() on exact token
-// boundaries and gives every token the same four-byte storage cost.
-const OFFSET: i32 = 0x10000;
-
-fn symbol(id: i32) -> str { chr(OFFSET + id) }
-
-fn symbols(data: bytes) -> Result<str, str> {
-  if data.len() > LIMIT { return Result::Err("input exceeds 2 MiB"); }
-  Result::Ok("".join([symbol(b) for b in data]))
-}
+use stream::{symbol, symbols, replay, chunk, packed, OFFSET};
 
 #[python(raises)]
 #[python(defaults)]
@@ -39,11 +28,26 @@ pub fn vocab_size(vocab: bytes) -> Result<i32, str> {
 #[python(raises)]
 pub fn encode(data: bytes, vocab: bytes) -> Result<[int], str> {
   let pairs = read(vocab)?;
-  let mut text = symbols(data)?;
-  for (id, (left, right)) in pairs.enumerate(BASE) {
-    text = text.replace(symbol(left) + symbol(right), symbol(id));
-  }
+  let (text, _) = replay(symbols(data)?, pairs, vocab, b"", true)?;
   Result::Ok([int(ord(s) - OFFSET) for s in text])
+}
+
+#[python(raises)]
+#[python(defaults)]
+pub fn encode_chunk(
+  data: bytes, vocab: bytes, state: bytes = b"", final: bool = false,
+) -> Result<([int], bytes), str> {
+  let (text, next, _) = chunk(data, vocab, state, final)?;
+  Result::Ok(([int(ord(s) - OFFSET) for s in text], next))
+}
+
+#[python(raises)]
+#[python(defaults)]
+pub fn encode_packed_chunk(
+  data: bytes, vocab: bytes, state: bytes = b"", final: bool = false,
+) -> Result<(bytes, bytes), str> {
+  let (text, next, size) = chunk(data, vocab, state, final)?;
+  Result::Ok((packed(text, size), next))
 }
 
 #[python(raises)]

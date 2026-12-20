@@ -1,0 +1,85 @@
+use expansion::LIMIT;
+use format::{read, BASE};
+
+pub const MAX_CHUNK: i32 = 256 * 1024;
+
+// Assign one Unicode scalar to every token. Reserve one consecutive
+// range above the surrogate area. This keeps replace() on exact token
+// boundaries and gives every token the same four-byte storage cost.
+const OFFSET: i32 = 0x10000;
+
+fn symbol(id: i32) -> str { chr(OFFSET + id) }
+
+fn symbols(data: bytes) -> Result<str, str> {
+  if data.len() > LIMIT { return Result::Err("input exceeds 2 MiB"); }
+  // Reuse the same 256 characters on long blocks. ASCII can also
+  // be translated directly, without a list for the whole block.
+  if data.len() < 512 { return Result::Ok("".join([symbol(b) for b in data])); }
+  if data.isascii() {
+    return Result::Ok(data.decode().translate({i: symbol(i) for i in range(128)}));
+  }
+  let alphabet = [symbol(i) for i in range(BASE)];
+  Result::Ok("".join([alphabet[b] for b in data]))
+}
+
+fn check_state(state: bytes, vocab: bytes, count: i32) -> Result<(), str> {
+  if state.len() == 0 { return Result::Ok(()); }
+  if state.len() != vocab.len() + (count + 7) / 8 || !state.startswith(vocab) {
+    return Result::Err("expected an encoding state for this vocabulary");
+  }
+  let used = count % 8;
+  if used != 0 && state[state.len() - 1] >> used != 0 {
+    return Result::Err("nonzero padding in encoding state");
+  }
+  Result::Ok(())
+}
+
+// Each stage keeps only an unmatched left token. A replacement's new
+// ID can never equal that token, including for self-pairs such as aa.
+fn replay(
+  input: str, pairs: [(i32, i32)], vocab: bytes, state: bytes, final: bool,
+) -> Result<(str, bytes), str> {
+  check_state(state, vocab, pairs.len())?;
+  let mut text = input;
+  let mut pending = b"";
+  let mut bits = 0;
+  for (i, (left, right)) in pairs.enumerate() {
+    let a = symbol(left);
+    let mask = 1 << (i % 8);
+    if state.len() != 0 && (state[vocab.len() + i / 8] & mask) != 0 {
+      text = a + text;
+    }
+    text = text.replace(a + symbol(right), symbol(BASE + i));
+    if !final {
+      if text.endswith(a) {
+        text = text.removesuffix(a);
+        bits |= mask;
+      }
+      if i % 8 == 7 || i + 1 == pairs.len() {
+        pending += bytes([bits]);
+        bits = 0;
+      }
+    }
+  }
+  let next = if pending.len() == 0 { b"" } else { vocab + pending };
+  Result::Ok((text, next))
+}
+
+fn chunk(data: bytes, vocab: bytes, state: bytes, final: bool) -> Result<(str, bytes, i32), str> {
+  let pairs = read(vocab)?;
+  if data.len() > MAX_CHUNK { return Result::Err("input chunk exceeds 256 KiB"); }
+  let (text, next) = replay(symbols(data)?, pairs, vocab, state, final)?;
+  Result::Ok((text, next, BASE + pairs.len()))
+}
+
+fn little_endian(id: i32) -> bytes { bytes([id & 255, id >> 8]) }
+
+fn packed(text: str, size: i32) -> bytes {
+  // For short results it costs less to visit each ID once. Otherwise
+  // translate directly to the hex spelling of each two-byte record.
+  if text.len() < size {
+    return b"".join([little_endian(ord(s) - OFFSET) for s in text]);
+  }
+  let table = {OFFSET + id: little_endian(id).hex() for id in range(size)};
+  bytes::fromhex(text.translate(table))
+}

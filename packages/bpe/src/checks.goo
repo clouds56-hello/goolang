@@ -1,4 +1,4 @@
-use lib::{train, encode, decode, vocab_size};
+use lib::{train, encode, encode_chunk, decode, vocab_size};
 use format::{record, MAGIC};
 
 #[test]
@@ -45,4 +45,18 @@ fn malformed_vocabularies_fail_even_on_empty_input() {
   }
   assert(decode([0n, -1n], MAGIC).is_err());
   assert(decode([4294967296n], MAGIC).is_err());
+}
+
+#[test]
+fn hold_across_stages_and_flush_once() {
+  let Result::Ok(vocab) = train(b"aaaaaaaa", 258) else { assert(false); return; };
+  let Result::Ok((a, carry)) = encode_chunk(b"aaa", vocab) else { assert(false); return; };
+  assert(a == []);
+  assert(carry == vocab + b"\x03");
+  assert(encode_chunk(b"", vocab, carry) == Result::Ok(([], carry)));
+  assert(encode_chunk(b"a", vocab, carry, true) == Result::Ok(([257n], b"")));
+  assert(encode_chunk(b"", vocab, carry, true) == Result::Ok(([256n, 97n], b"")));
+  assert(encode_chunk(b"", vocab, b"bad").is_err());
+  assert(encode_chunk(b"", vocab, vocab + b"\x04").is_err());
+  assert(encode_chunk(b"abc", MAGIC) == Result::Ok(([97n, 98n, 99n], b"")));
 }

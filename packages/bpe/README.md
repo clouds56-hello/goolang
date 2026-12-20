@@ -32,7 +32,7 @@ fn main() {
 }
 ```
 
-All four functions return `Result<T, str>`. From Python, the same
+All six functions return `Result<T, str>`. From Python, the same
 names return the successful value or raise `ValueError` for a Goo
 error. Use `bytes` for both the original data and the vocabulary,
 and a list of integers for token IDs.
@@ -43,6 +43,8 @@ and a list of integers for token IDs.
 | `vocab_size(vocab)` | Actual number of entries after checking the file |
 | `encode(data, vocab)` | IDs after applying all merge rules in order |
 | `decode(ids, vocab)` | Original bytes represented by the IDs |
+| `encode_chunk(data, vocab, state=b"", final=False)` | IDs and the next encoding state |
+| `encode_packed_chunk(data, vocab, state=b"", final=False)` | Packed `u16le` bytes and the same next state |
 
 Use a limit from 256 to 65,536. Training stops early if no adjacent
 pair occurs twice. Each round counts overlapping pairs and chooses
@@ -52,7 +54,8 @@ right ID. Replace matches from left to right without overlap. For
 
 Each new byte sequence starts with its own boundary. The tokenizer
 preserves all bytes, including incomplete UTF-8, and adds no special
-tokens. Fitting and encoding accept up to 2 MiB per call. Decoding
+tokens. `train` and `encode` accept up to 2 MiB per call. Use
+[streaming](#stream-large-files) for longer inputs. Decoding
 accepts up to 2,097,152 IDs and produces up to 2 MiB. Available host
 memory can limit these further. Fitting sorts adjacent pairs again
 for each rule. Use a small representative training sample.
@@ -148,7 +151,8 @@ bytes and validation used 4,869. The two-layer model had width 64,
 four heads and feed-forward width 256. Each seed (42, 43 and 44)
 ran 128 updates of 16 rows of 64 predictions. Times for fitting
 and encoding the training input are single observations with process
-startup. Training times are medians and scores are means.
+startup, measured before the streaming command was introduced.
+Training times are medians and scores are means.
 
 | Entries | Training IDs | Held-out IDs | Fit (ms) | Encode (ms) | Training (s) | Bits/byte |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -163,6 +167,98 @@ At a fixed number of updates, merged tokens expose the model to more
 source bytes and larger vocabularies add parameters. The measurements
 describe this small workload. They do not isolate the effect of
 tokenization or predict throughput on another machine.
+
+## Stream large files
+
+Keep the fitted vocabulary fixed. In the [previous example](#fit-train-and-generate)
+the `encode` command reads 64 KiB at a time. Specify the last
+argument to change this to 8 KiB. It accepts one to six ASCII
+decimal digits and sizes from 1 through 262,144 bytes.
+
+```sh
+target/bpe/prepare encode target/bpe/merges.bpe target/bpe/train.md target/bpe/parts.bin 8192
+cmp target/bpe/train.bin target/bpe/parts.bin
+```
+
+The input can be larger than 2 MiB. Keep each file stable throughout
+a read and leave the packed file unchanged across a training restart.
+The command rejects existing output paths. Use regular files and a
+single writer. An error after the first write can leave a partial
+file. Choose a fresh path on retry. Read sizes, offsets and failures
+follow the [file API](../../docs/standard_library.md#files).
+
+In Goo or in the installed wheel, pass the state returned by each
+call into the next, including when no IDs were emitted. Collect
+the last output with `final=True`. Use empty state for a new file.
+This Python example writes the trainer's packed format directly.
+
+```python
+from pathlib import Path
+import goo_bpe
+
+vocab = Path("target/bpe/merges.bpe").read_bytes()
+state = b""
+with open("target/bpe/train.md", "rb") as source, open("target/bpe/python.bin", "xb") as dest:
+  while block := source.read(8192):
+    packed, state = goo_bpe.encode_packed_chunk(block, vocab, state)
+    dest.write(packed)
+  packed, state = goo_bpe.encode_packed_chunk(b"", vocab, state, final=True)
+  dest.write(packed)
+assert state == b""
+assert Path("target/bpe/python.bin").read_bytes() == Path("target/bpe/train.bin").read_bytes()
+```
+
+Each rule can hold back one unmatched left symbol at the end of a
+read. On the next read, that rule prepends the pending symbol before
+applying its replacements. This handles self-pairs such as `aa` and
+merges across earlier replacements. The state holds the vocabulary
+and one bit per rule. Treat it as opaque. It can be copied or passed
+between the two streaming functions. A different vocabulary or
+malformed state is an error. Starting over for every block would
+lose cross-boundary merges.
+
+Each call checks the vocabulary, then scans the block once per rule.
+Smaller blocks require more checks and file operations. The packed
+path can translate symbols directly into the hexadecimal spelling
+of 16-bit IDs and convert that text to bytes in bulk. This avoids
+building a list of Python integers before writing the file.
+
+### Measure streaming cost
+
+Run this on Linux after the training example. The
+[benchmark](../../scripts/benchmark_token_stream.ts) repeats the
+same 28,713-byte sample to two sizes and compares every output with
+independent whole-input merges. It records wall time including
+process startup and I/O. It samples `VmHWM` from the encoder's
+`/proc` entry every 5 ms to avoid counting the parent process
+before it launches the encoder. This can miss a peak near exit.
+
+```sh
+bun run scripts/benchmark_token_stream.ts target/bpe/prepare target/bpe/merges.bpe target/bpe/train.md
+```
+
+These are single native CPU runs on the same host under test load,
+with 320 entries. Memory depends primarily on the read size. A
+larger vocabulary adds state and passes over the input.
+
+| Source bytes | Read (KiB) | IDs | MiB/s | Peak RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 262,144 | 8 | 173,133 | 0.77 | 3.64 |
+| 262,144 | 64 | 173,133 | 1.04 | 5.49 |
+| 262,144 | 256 | 173,133 | 1.04 | 11.66 |
+| 3,145,745 | 8 | 2,076,952 | 0.71 | 3.95 |
+| 3,145,745 | 64 | 2,076,952 | 1.24 | 6.19 |
+| 3,145,745 | 256 | 2,076,952 | 1.58 | 13.01 |
+
+The [restart check](../../tests/token_stream.py) uses Wasm, Python
+and Linux to encode 2,102,133 bytes into the same 840,854 IDs.
+A seven-update run on the Wasm output matches a two-plus-five
+restart on the native output. The test checks file metadata for
+each path separately and compares the entire remaining state.
+
+```sh
+GOO_PYTHON=python3 cargo test --locked --test cli -- bpe::large_file_and_restart --ignored --nocapture
+```
 
 ## Verify the implementation
 

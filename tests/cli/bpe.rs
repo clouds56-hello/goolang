@@ -1,6 +1,7 @@
 use super::*;
 
 const GUIDE: &str = include_str!("../../rfcs/0188-byte-pair-encoding.md");
+const STREAM: &str = include_str!("../../rfcs/0190-streaming-byte-pairs.md");
 
 fn verify_module(target: &str, suffix: &str) {
   let dir = tempdir().unwrap();
@@ -32,8 +33,9 @@ fn verify_module(target: &str, suffix: &str) {
     String::from_utf8_lossy(&result.stderr)
   );
   let script = format!(
-    "import sys\nsys.path.insert(0, '.')\n{}",
-    rfc_sample(GUIDE, "python")
+    "import sys\nsys.path.insert(0, '.')\n{}\n{}",
+    rfc_sample(GUIDE, "python"),
+    rfc_sample(STREAM, "python")
   );
   assert!(
     Command::new(python)
@@ -70,10 +72,14 @@ fn portable_binary_data_and_failures() {
       path.display()
     ),
   );
-  write(root, "src/main.goo", rfc_sample(GUIDE, "rust"));
-  both(root, ".", "");
+  for sample in [GUIDE, STREAM] {
+    write(root, "src/main.goo", rfc_sample(sample, "rust"));
+    both(root, ".", "");
+  }
   let source = project.join("workloads/prepare_tokens");
   fs::write(root.join("train"), b"ababab").unwrap();
+  fs::write(root.join("empty"), []).unwrap();
+  fs::write(root.join("content"), b"ababababa\xff\x00\xe6\xb5\xb7").unwrap();
   fs::write(root.join("held_out"), b"\xffaba\x00").unwrap();
   let mut targets = vec![("wasm", "node"), ("wasm", "bun"), ("python", "")];
   if cfg!(all(target_os = "linux", target_endian = "little")) {
@@ -132,7 +138,59 @@ fn portable_binary_data_and_failures() {
       fs::read(root.join(&ids)).unwrap(),
       [255, 0, 0, 1, 97, 0, 0, 0]
     );
+    let tiny = format!("{ids}.tiny");
+    run(
+      &["encode", &model, "content", &tiny, "1"],
+      true,
+      "14 bytes, 8 tokens",
+    );
+    assert_eq!(
+      fs::read(root.join(&tiny)).unwrap(),
+      [1, 1, 1, 1, 97, 0, 255, 0, 0, 0, 0xe6, 0, 0xb5, 0, 0xb7, 0]
+    );
+    let empty = format!("{ids}.empty");
+    run(
+      &["encode", &model, "empty", &empty, "3"],
+      true,
+      "0 bytes, 0 tokens",
+    );
+    assert!(fs::read(root.join(empty)).unwrap().is_empty());
+    for size in ["0", "262145", "-1", "4.0", ""] {
+      run(
+        &["encode", &model, "train", "unused", size],
+        false,
+        "read size",
+      );
+    }
+    run(&["encode", &model, "missing", "unused"], false, "missing");
+    run(
+      &["encode", &model, "train", "train"],
+      false,
+      "already exists",
+    );
+    run(
+      &["encode", &model, "train", &model],
+      false,
+      "already exists",
+    );
+    run(
+      &["encode", &model, "train", "missing/file"],
+      false,
+      "missing/file",
+    );
+    assert_eq!(fs::read(root.join("train")).unwrap(), b"ababab");
     assert!(!root.join("unused").exists());
     success(project, &["test", "packages/bpe", "-t", target]);
   }
+}
+
+#[test]
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[ignore = "requires PyTorch, Node, Clang and matching CPython headers"]
+fn large_file_and_restart() {
+  let result = Command::new(goolang::python::interpreter())
+    .args(["-I", "-u", "tests/token_stream.py", GOO])
+    .status()
+    .unwrap();
+  assert!(result.success());
 }

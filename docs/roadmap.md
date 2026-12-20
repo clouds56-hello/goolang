@@ -166,13 +166,15 @@ when packed into 16-bit IDs.
 
 ### 12. Tokenize large training files
 
-Next, stream chunks through the same rules while keeping merges
-across read boundaries. Verify exact packed output and restarts
-for different read sizes, and measure throughput and peak memory.
+[Stream a file](../packages/bpe/README.md#stream-large-files) without
+changing the IDs at read boundaries. The [large-file check](../tests/token_stream.py)
+compares all packed bytes and a shuffled restart across hosts. The
+[measurements](../packages/bpe/README.md#measure-streaming-cost)
+show how read size affects throughput and peak memory.
 
 ### 13. Share model weights
 
-Try sharing the input embedding and output projection for larger
+Next, try sharing the input embedding and output projection for larger
 vocabularies. Compare model and optimizer memory, check that both
 uses contribute gradients and preserve the shared parameter on
 checkpoint reload.

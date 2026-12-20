@@ -222,7 +222,10 @@ assert size == 260
 Path("merges.bpe").write_bytes(vocab)
 def pack(data):
   ids = goo_bpe.encode(data, vocab)
-  return struct.pack(f"<{len(ids)}H", *ids)
+  first, state = goo_bpe.encode_packed_chunk(data[:7], vocab)
+  rest, state = goo_bpe.encode_packed_chunk(data[7:], vocab, state, final=True)
+  assert first + rest == struct.pack(f"<{len(ids)}H", *ids) and state == b""
+  return first + rest
 model = byte_lm.create_transformer(options={"context": 4, "vocab_size": size})
 rows = byte_lm.token_windows(pack(training), format="u16le", vocab_size=size, context=4)
 assert rows.max() == size - 1
