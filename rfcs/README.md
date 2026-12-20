@@ -224,6 +224,6 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0203](0203-completion-evaluation.md) | Evaluate completion predictions on held-out records | Implemented |
 | [0204](0204-python-object-assignment.md) | Assign Python attributes and items | Implemented |
 | [0205](0205-python-iteration.md) | Iterate over Python objects | Implemented |
-| [0206](0206-fine-tuning-epoch-selection.md) | Select a fine-tuning epoch by validation loss | Proposed |
+| [0206](0206-fine-tuning-epoch-selection.md) | Select a fine-tuning epoch by validation loss | Implemented |
 | [0207](0207-python-arithmetic.md) | Arithmetic with Python objects | Proposed |
 | [0208](0208-low-rank-fine-tuning.md) | Low-rank fine-tuning of frozen transformers | Proposed |

@@ -1,6 +1,6 @@
 # RFC 0206 · Select a fine-tuning epoch by validation loss
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Pretraining checkpoint selection](0195-best-validation-state.md), [standalone models](0201-standalone-models.md), [fine-tuning](0202-supervised-fine-tuning.md), [held-out records](0203-completion-evaluation.md)
 
@@ -95,5 +95,15 @@ need a contract for saved training state.
 
 ## Decision and evidence
 
-Proposed to select one model without changing the training schedule,
-the default last-epoch behavior or the point of publication.
+Implemented [epoch selection](../workloads/byte_lm/src/fine_tune.goo)
+with one private candidate and a final rename. The [comparison](../tests/epoch_selection.py)
+matched separately trained checkpoints and independent PyTorch losses.
+On both hosts the byte model selected epoch 1 and the tied byte-pair
+model with kernels selected epoch 3 of 3. Checks covered exact ties,
+a difference of 1e-12, nonfinite values, changed inputs and failed
+writes after a candidate was saved. A fresh wheel client also matched
+the selected validation score.
+
+The [disjoint copying experiment](../workloads/byte_lm/README.md#compare-predictions-on-unseen-letter-pairs)
+selected epoch 128 of 128 with all three seeds on both CPU hosts.
+Test scores were unchanged. The option remains off by default.

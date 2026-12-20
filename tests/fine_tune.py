@@ -251,12 +251,13 @@ def restart_as_model(folder):
   print("fresh optimizer and all four generated answers matched after removing inputs")
 
 
-with tempfile.TemporaryDirectory(dir=root) as directory:
-  folder = Path(directory)
-  compare(folder, False, False, False)
-  compare(folder, False, True, False)
-  if native:
-    compare(folder, True, True, False)
-  compare(folder, False, False, True)
-  errors(folder)
-  restart_as_model(folder)
+if __name__ == "__main__":
+  with tempfile.TemporaryDirectory(dir=root) as directory:
+    folder = Path(directory)
+    compare(folder, False, False, False)
+    compare(folder, False, True, False)
+    if native:
+      compare(folder, True, True, False)
+    compare(folder, False, False, True)
+    errors(folder)
+    restart_as_model(folder)

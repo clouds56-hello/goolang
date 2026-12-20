@@ -2,13 +2,15 @@
 use std::env::var;
 use python::{PyObject, torch, operator};
 use python::torch::optim;
+use python::pathlib::Path;
+use python::tempfile::TemporaryDirectory;
 use main::{choice, setting};
 use checkpoint::conflicts;
 use inference::parameter_names;
 use inputs::file_id;
 use standalone::{load_model, save_model};
 use records::{Records, Examples};
-use record_score::report;
+use record_score::{evaluate, report};
 use model::{train_adamw, set_loss_layout};
 use accumulation::set_micro_batch_size;
 use clipping::{environment as norm_limit, set_max_grad_norm};
@@ -95,18 +97,28 @@ impl Training {
   }
 }
 
-fn train(args: [str], device: str) -> Result<(), str> {
-  check_options(args)?;
-  let epochs = i32(setting("GOO_EPOCHS", 1, 1, 2147483647));
-  let path = args[2];
-  let valid = var("GOO_EVAL_RECORDS").unwrap_or("");
-  if conflicts(valid, args[1]) || conflicts(valid, path) || conflicts(valid, args[3]) {
-    return Result::Err("GOO_EVAL_RECORDS needs a distinct file");
+fn check_weights(model: PyObject) -> Result<(), str> {
+  let weights = model.state_dict();
+  for key in parameter_names(weights) {
+    if !bool(weights[key].isfinite().all().item()) {
+      return Result::Err(f"nonfinite parameter {key}");
+    }
   }
+  Result::Ok(())
+}
+
+// A nonempty candidate is private to this run. The caller publishes
+// it only after every epoch, including the last, has passed its checks.
+fn fit(
+  args: [str], device: str, epochs: i32, valid: str, candidate: str,
+) -> Result<i32, str> {
+  let path = args[2];
   let identity = file_id(path);
   let validation = file_id(valid);
   let job = Training::new(args[1], device)?;
   let mut steps = 0n;
+  let mut selected = 0;
+  let mut lowest = float("inf");
   for i in range(epochs) {
     let stats = job.epoch(path, steps)?;
     if !bool(operator::eq(identity, file_id(path))) {
@@ -116,20 +128,54 @@ fn train(args: [str], device: str) -> Result<(), str> {
     let mean = stats.total / float(stats.tokens);
     println(f"epoch {i + 1} updates {steps} rows {stats.rows} tokens {stats.tokens} completion loss {mean:.8f}");
     if valid != "" {
-      let data = report(job.model, valid, job.records)?;
+      let scores = evaluate(job.model, valid, job.records)?;
       if !bool(operator::eq(validation, file_id(valid))) {
         return Result::Err(f"{valid} changed during validation");
       }
+      let data = report(scores);
       println(f"epoch {i + 1} validation {data}");
+      let loss = float(scores["loss"]);
+      if candidate != "" && loss < lowest {
+        check_weights(job.model)?;
+        // Release the previous private copy before writing another.
+        if selected != 0 { Path(candidate).unlink(); }
+        save_model(job.model, candidate)?;
+        selected = i + 1;
+        lowest = loss;
+      }
     }
   }
-  let weights = job.model.state_dict();
-  for key in parameter_names(weights) {
-    if !bool(weights[key].isfinite().all().item()) {
-      return Result::Err(f"nonfinite parameter {key}");
-    }
+  if selected != epochs { check_weights(job.model)?; }
+  if candidate == "" { save_model(job.model, args[3])?; }
+  Result::Ok(selected)
+}
+
+fn train(args: [str], device: str) -> Result<(), str> {
+  check_options(args)?;
+  let epochs = i32(setting("GOO_EPOCHS", 1, 1, 2147483647));
+  let valid = var("GOO_EVAL_RECORDS").unwrap_or("");
+  if conflicts(valid, args[1]) || conflicts(valid, args[2]) || conflicts(valid, args[3]) {
+    return Result::Err("GOO_EVAL_RECORDS needs a distinct file");
   }
-  save_model(job.model, args[3])
+  if choice("GOO_SELECT_EPOCH", ["last", "best"]) == "last" {
+    fit(args, device, epochs, valid, "")?;
+    return Result::Ok(());
+  }
+  if valid == "" {
+    return Result::Err("GOO_SELECT_EPOCH=best requires GOO_EVAL_RECORDS");
+  }
+  let target = Path(args[3]);
+  with TemporaryDirectory(dir: target.parent) as folder {
+    let file = Path(folder).joinpath("epoch.pt");
+    let selected = fit(args, device, epochs, valid, str(file))?;
+    if selected == 0 {
+      return Result::Err("no completed epoch to select");
+    }
+    file.replace(target);
+    println(f"selected epoch {selected}");
+    return Result::Ok(());
+  }
+  Result::Err("epoch selection did not complete")
 }
 
 fn tune(args: [str], device: str) {

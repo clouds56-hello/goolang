@@ -8,6 +8,7 @@ const root = resolve(import.meta.dir, "..");
 const goo = process.env.GOO_BIN || join(root, "target/release/goo");
 const python = process.env.GOO_PYTHON || "python3";
 const target = process.env.GOO_HOST || "python";
+const select = process.argv.includes("--select");
 if (!["python", "native"].includes(target)) throw new Error("Use GOO_HOST=python or native");
 const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GOO_")));
 const env = {
@@ -55,15 +56,33 @@ try {
   examples(valid, [1, 4]);
   examples(test, [3, 6]);
   const score = (path: string) => summary(run([...command, "score_records", path, test]));
-  console.log(target, "seed | initial test | final validation | final test (loss, correct tokens, correct rows)");
+  console.log(target, select
+    ? "seed | selected epoch | final validation | selected validation | final test | selected test"
+    : "seed | initial test | final validation | final test (loss, correct tokens, correct rows)");
   for (const seed of ["7", "42", "123"]) {
     run(command, { GOO_STEPS: "8", GOO_SAVE_STATE: base, GOO_SEED: seed, GOO_LAYERS: "2" });
-    const log = run([...command, "fine_tune", base, train, tuned], {
-      GOO_EVAL_RECORDS: valid, GOO_EPOCHS: "128", GOO_BATCH_SIZE: "32", GOO_SEED: seed,
-    }).split("\n");
+    const settings = { GOO_EVAL_RECORDS: valid, GOO_EPOCHS: "128", GOO_BATCH_SIZE: "32", GOO_SEED: seed };
+    const log = run([...command, "fine_tune", base, train, tuned], settings).split("\n");
     const prefix = "epoch 128 validation ";
     if (log.length !== 256 || !log[255].startsWith(prefix)) throw new Error("Incomplete training run");
-    console.log(seed, "|", score(base), "|", summary(log[255].slice(prefix.length)), "|", score(tuned));
+    const final = summary(log[255].slice(prefix.length));
+    if (!select) {
+      console.log(seed, "|", score(base), "|", final, "|", score(tuned));
+      continue;
+    }
+    const chosen = join(dir, "chosen.pt");
+    const reports = run([...command, "fine_tune", base, train, chosen], {
+      ...settings, GOO_SELECT_EPOCH: "best",
+    }).split("\n");
+    const scores = log.filter((_, i) => i % 2 === 1).map(line => line.split(" validation ")[1]);
+    const losses = scores.map(line => JSON.parse(line).loss);
+    const winner = losses.indexOf(Math.min(...losses));
+    if (reports.pop() !== "selected epoch " + (winner + 1) || reports.join("\n") !== log.join("\n")) {
+      throw new Error("Unexpected winner or change to training");
+    }
+    const selected = run([...command, "score_records", chosen, valid]);
+    if (selected !== scores[winner]) throw new Error("Published model has a different validation score");
+    console.log(seed, "|", winner + 1, "|", final, "|", summary(selected), "|", score(tuned), "|", score(chosen));
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });

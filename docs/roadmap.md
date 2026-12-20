@@ -290,9 +290,16 @@ checks every gradient, parameter and optimizer update against PyTorch.
 
 ### 29. Select a fine-tuning epoch
 
-Allow a run with held-out records to publish the model with the
-lowest validation loss. Compare against separate runs ending at
-each epoch and keep an existing output intact on a later failure.
+[Epoch selection](../workloads/byte_lm/README.md#select-the-best-fine-tuning-epoch)
+publishes the lowest-loss validation model after a successful run.
+[Tests](../tests/epoch_selection.py) verify the weights against
+separate training prefixes and check recovery after late failures.
+
+### 30. Write numerical expressions with Python values
+
+Support ordinary arithmetic on live Python objects. Keep tensor
+results attached to their gradient history and compare outputs,
+gradients and optimizer state with independent PyTorch calculations.
 
 This order is a working plan. The [RFC index](../rfcs/README.md)
 records individual design decisions. A proposal becomes implemented

@@ -53,9 +53,8 @@ pub fn evaluate_records(
   evaluate(model, path, records)
 }
 
-fn report(model: PyObject, path: str, records: Records) -> Result<str, str> {
-  let scores = evaluate(model, path, records)?;
-  Result::Ok(str(json::dumps(scores, allow_nan: false)))
+fn report(scores: PyObject) -> str {
+  str(json::dumps(scores, allow_nan: false))
 }
 
 fn score(args: [str], device: str) -> Result<str, str> {
@@ -63,7 +62,7 @@ fn score(args: [str], device: str) -> Result<str, str> {
     return Result::Err("expected score_records MODEL RECORDS");
   }
   let model = load_model(args[1], device);
-  report(model, args[2], Records::environment(model)?)
+  evaluate(model, args[2], Records::environment(model)?).map(report)
 }
 
 fn score_records(args: [str], device: str) {

@@ -584,8 +584,9 @@ Choose separate training, validation and test files with the same
 field names. Score a fixed model with `score_records MODEL RECORDS`.
 For a [fine-tuning run](#fine-tune-on-json-lines), use
 `GOO_EVAL_RECORDS` for validation once per epoch. The output file
-contains the **last** update. Keep the test file aside until you
-have chosen the settings.
+contains the **last** update by default. You can also
+[select the best validation epoch](#select-the-best-fine-tuning-epoch).
+Reserve the test file for final reporting.
 
 ```sh
 mkdir -p target/records
@@ -636,6 +637,43 @@ print(stats["correct_rows"], stats["correct_tokens"], stats["loss"])
   predictions and every parameter after training with and without
   validation. See [RFC 0203](../../rfcs/0203-completion-evaluation.md).
 
+### Select the best fine-tuning epoch
+
+To publish the model with the lowest validation loss, set
+`GOO_SELECT_EPOCH=best`. Reuse the files from the preceding example.
+
+```sh
+GOO_SELECT_EPOCH=best GOO_EVAL_RECORDS=target/records/held.jsonl GOO_EPOCHS=2 \
+  goo run workloads/byte_lm -t native -- \
+  fine_tune target/records/base.pt target/records/train.jsonl target/records/chosen.pt
+goo run workloads/byte_lm -t python -- score_records target/records/chosen.pt target/records/held.jsonl
+```
+
+Here the trainer reported `selected epoch 1`. The score of the
+published model was 5.2867, compared with 5.3210 at epoch 2.
+The one-row validation set illustrates the selection rule.
+
+- `last` (the default) publishes the final epoch. `best` requires a
+  distinct `GOO_EVAL_RECORDS` file. Each completed epoch competes on
+  its full-precision completion loss. The earliest minimum wins.
+  Training still runs every epoch.
+- Each improvement writes a private standalone model beside the
+  destination. Allow disk space for one additional model and memory
+  for a CPU copy while saving. A later error cancels publication.
+  The destination changes only after the entire run succeeds.
+- The [standalone model](#export-a-standalone-model) includes any
+  saved tokenizer and can start another fine-tuning run with a new
+  optimizer. [`GOO_BEST_STATE`](#save-the-best-validation-checkpoint)
+  is for pretraining with resumable optimizer and data state.
+
+The [selection tests](../../tests/epoch_selection.py) compare separate
+runs stopped at each epoch, including ties, tiny score differences and
+late failures. See [RFC 0206](../../rfcs/0206-fine-tuning-epoch-selection.md).
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_epoch_selection -- --ignored --nocapture
+```
+
 ### Compare predictions on unseen letter pairs
 
 The [comparison](../../scripts/compare_completions.ts) asks the model
@@ -663,6 +701,12 @@ correct test tokens for each seed.
 | 7 | 5.10486 | 0.02798 | 0.04305 | 47/48 | 15/16 |
 | 42 | 5.18619 | 0.01829 | 0.01875 | 48/48 | 16/16 |
 | 123 | 5.61051 | 0.01642 | 0.01629 | 48/48 | 16/16 |
+
+Run `GOO_HOST=python bun scripts/compare_completions.ts --select` or
+set `GOO_HOST=native` to compare both publication policies. For all
+three seeds the validation minimum fell at epoch 128. The two
+policies gave identical training logs before the selection message,
+and the published models gave identical test scores.
 
 The model learned this small copying task with one fixed prompt
 format. All seeds predicted every validation token, yet one missed

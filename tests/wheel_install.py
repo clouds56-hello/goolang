@@ -226,12 +226,18 @@ def check_saved_tokenizer(python, folder, train):
     env.pop("GOO_SAVE_STATE")
     env["GOO_EVAL_RECORDS"] = validation.name
     report = command(python, "-I", "-m", "byte_lm", "fine_tune", "model.pt",
-      examples.name, "answers.pt", cwd=folder, env={**env, "GOO_BATCH_SIZE": "2"})
+      examples.name, "answers.pt", cwd=folder, env={**env, "GOO_BATCH_SIZE": "2",
+        "GOO_SELECT_EPOCH": "best", "GOO_EPOCHS": "2"})
     assert "epoch 1 updates 2 rows 3 tokens 6" in report
     examples.unlink()
     score = command(python, "-I", "-m", "byte_lm", "score_records", "answers.pt", validation.name,
       cwd=folder, env=env)
-    assert json.loads(score) == json.loads(report.split("epoch 1 validation ")[1])
+    scores = [json.loads(line.split(" validation ")[1]) for line in report.splitlines()
+      if " validation " in line]
+    assert len(scores) == 2
+    winner = min(range(2), key=lambda i: scores[i]["loss"])
+    assert report.splitlines()[-1] == f"selected epoch {winner + 1}"
+    assert json.loads(score) == scores[winner]
     (folder / "score.json").write_text(score, encoding="utf-8")
   command(python, "-I", "-c", """
 import json
