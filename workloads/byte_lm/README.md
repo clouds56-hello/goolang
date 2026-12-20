@@ -104,6 +104,10 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_BATCH_SIZE` | `16` | Rows in a full training batch, from 1 to 4,096 |
 | `GOO_MICRO_BATCH_SIZE` | `GOO_BATCH_SIZE` | Rows per forward pass for an update, probe or validation, from 1 to the full batch size |
 | `GOO_OPTIMIZER` | `adamw` | PyTorch AdamW or `clipped_sgd` using Goo kernels |
+| `GOO_LEARNING_RATE` | `0.003` or `0.1` | Positive, finite peak for AdamW or clipped SGD respectively |
+| `GOO_WARMUP_STEPS` | `0` | Reach the peak linearly over this many optimizer updates |
+| `GOO_DECAY_END` | `0` | Global update at which cosine decay reaches its floor, or zero to disable decay |
+| `GOO_MIN_LEARNING_RATE` | `0` | Final rate between zero and the peak, positive only with decay |
 | `GOO_PRECISION` | `fp32` | Full precision or `bf16` for mixed-precision training |
 | `GOO_LOSS_LAYOUT` | `sequence` | Use `flat` for one contiguous score row per token during training |
 | `GOO_STEPS` | `64` | Number of additional optimizer updates, from 1 to 2,147,483,647 |
@@ -344,6 +348,88 @@ the full score tensor takes 1 MiB. The smaller passes had lower median
 throughput and little effect on memory. Start with the full batch when
 it fits. Measure on the intended device before choosing a smaller
 limit. These measurements used CPU only.
+
+## Schedule the learning rate
+
+Use a fixed rate by setting `GOO_LEARNING_RATE` alone. For longer
+runs, decide how many optimizer updates to spend on warmup and when
+to reach the minimum rate. Set the schedule once and keep it on
+restart. The example below warms up through step 4 and reaches the
+minimum at step 12.
+
+```sh
+export GOO_LEARNING_RATE=0.002 GOO_WARMUP_STEPS=4
+export GOO_DECAY_END=12 GOO_MIN_LEARNING_RATE=0.0002
+GOO_STEPS=3 GOO_SAVE_STATE=warm.pt goo run workloads/byte_lm -t python
+GOO_STEPS=9 GOO_RESUME=warm.pt goo run workloads/byte_lm -t native
+```
+
+The first command saves step 3 at `0.0015`. The second uses `0.002`
+for step 4, `0.0011` for step 8 and `0.0002` for step 12.
+Each [accumulated batch](#accumulate-gradients-in-smaller-passes)
+advances the schedule once, even with a short final piece. Periodic
+reports and the final step include a custom rate. Preview any step
+from Python without reading the environment or creating a model.
+
+```python
+from byte_lm import learning_rate
+
+settings = dict(peak=0.002, warmup_steps=4, decay_end=12, minimum=0.0002)
+rates = [learning_rate(step, **settings) for step in (1, 3, 4, 8, 12, 13)]
+assert [round(rate, 7) for rate in rates] == [0.0005, 0.0015, 0.002, 0.0011, 0.0002, 0.0002]
+```
+
+With no warmup, update 1 uses the peak. With no decay, the peak
+continues after warmup. A nonzero `GOO_DECAY_END` must exceed both
+1 and the warmup count. Both settings take whole decimal numbers up
+to 2,147,483,647. The floor holds after the end. At zero, AdamW
+still updates its moments and step counter. Choose a positive floor
+to keep changing the weights. [CUDA graph replay](#replay-training-on-cuda)
+supports only fixed rates. See [RFC 0185](../../rfcs/0185-learning-rate-schedules.md)
+for the formula.
+
+### Compare schedules on held-out text
+
+Here is a short CPU comparison on two documents from the repository.
+Use a fresh shell with the default settings. The training file has
+28,713 bytes. The second file provides 4,868 held-out predictions.
+
+```sh
+mkdir -p target/rates
+git show f97736c:docs/targets.md > target/rates/train.md
+git show f97736c:docs/macros.md > target/rates/held_out.md
+goo build workloads/byte_lm -t native -o target/rates/trainer
+export GOO_CORPUS=target/rates/train.md GOO_EVAL_CORPUS=target/rates/held_out.md
+export GOO_DEVICE=cpu GOO_STEPS=128 GOO_EVAL_EVERY=32 GOO_LOSS_LAYOUT=flat
+export GOO_LAYERS=2 GOO_WIDTH=64 GOO_HEADS=4 GOO_FF_WIDTH=256
+export GOO_BATCH_SIZE=16 GOO_CONTEXT=64 GOO_LEARNING_RATE=0.003
+for seed in 42 43 44; do
+  GOO_SEED="$seed" target/rates/trainer
+  GOO_SEED="$seed" GOO_WARMUP_STEPS=12 GOO_DECAY_END=128 \
+    GOO_MIN_LEARNING_RATE=0.0003 target/rates/trainer
+done
+```
+
+On a Ryzen 9 5900X, one PyTorch thread, CPython 3.14 and PyTorch
+2.15.0, each pair trained on the same 131,072 sampled token positions.
+These are the mean held-out losses in nats per byte after update 128.
+
+| Seed | Fixed | Warmup and cosine |
+| ---: | ---: | ---: |
+| 42 | 3.073522 | 3.052671 |
+| 43 | 3.069122 | 3.096849 |
+| 44 | 3.062272 | 3.089409 |
+
+The scheduled run improved validation loss for one of three seeds.
+Keep the fixed rate for the baseline and compare on the intended
+corpus and training budget before changing it. The
+[reference tests](../../tests/learning_rate.py) compare rates,
+per-piece losses, accumulated gradients, both optimizer updates and
+cross-host restarts independently of the validation result.
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_learning_rate -- --ignored --nocapture
+```
 
 ## Resume training
 

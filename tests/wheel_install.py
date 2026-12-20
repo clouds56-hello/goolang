@@ -120,6 +120,7 @@ def check_installed_entry(python, folder):
   base = {k: v for k, v in os.environ.items() if not k.startswith("GOO_")}
   base.update(GOO_CORPUS="train.txt", GOO_EVAL_CORPUS="held_out.txt", GOO_SAMPLER="shuffle",
     GOO_MODEL="kernel", GOO_OPTIMIZER="clipped_sgd", GOO_LOSS_LAYOUT="flat",
+    GOO_LEARNING_RATE="0.04", GOO_WARMUP_STEPS="2", GOO_DECAY_END="5", GOO_MIN_LEARNING_RATE="0.004",
     GOO_BATCH_SIZE="7", GOO_CONTEXT="13", GOO_MICRO_BATCH_SIZE="3",
     GOO_LAYERS="2", GOO_WIDTH="48", GOO_HEADS="6", GOO_FF_WIDTH="81")
 
@@ -131,6 +132,7 @@ def check_installed_entry(python, folder):
   resumed = train(2, GOO_RESUME="state.pt", GOO_CHECKPOINT="resumed.pt")
   direct = train(5, GOO_CHECKPOINT="direct.pt")
   assert "resuming training from step 3" in resumed
+  assert "step 5  learning rate 0.004" in resumed
   assert "step 5  validation loss" in resumed
   assert resumed.splitlines()[-1] == direct.splitlines()[-1]
   print(command(python, "-I", "-c", """
@@ -161,6 +163,7 @@ import train_ops
 for module in [byte_lm, train_ops]:
   assert requires(module.__name__) == ["torch"]
   assert Path(module.__file__).is_relative_to(sys.prefix)
+assert byte_lm.learning_rate(1, peak=0.004, warmup_steps=2) == 0.002
 model = byte_lm.create_transformer(options={"context": 5})
 optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
 rows = byte_lm.token_windows(b"abcdefghi", context=5)

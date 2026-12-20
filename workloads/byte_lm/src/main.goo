@@ -1,5 +1,6 @@
 use std::env::var;
 use python::importlib;
+use python::operator;
 use python::builtins as py;
 use python::time;
 use python::torch;
@@ -24,6 +25,7 @@ use evaluation::{validation, validate};
 use std::random::Random;
 use steps::{run_steps, report};
 use updates::train_clipped_fused;
+use rates::Schedule;
 
 fn perf_counter() -> float = time::perf_counter;
 fn set_num_threads(count: i32) -> None = torch::set_num_threads;
@@ -71,21 +73,22 @@ fn main() {
   manual_seed(seed);
   let device = var("GOO_DEVICE").unwrap_or("cpu");
   let replay = choice("GOO_CUDA_GRAPH", ["0", "1"]) == "1";
+  let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
+  let rates = Schedule::environment(method, replay);
   if device.startswith("cuda:") {
-    with cuda::device(device) { train(device, replay, seed); }
+    with cuda::device(device) { train(device, replay, seed, method, rates); }
   } else {
     if replay && device != "cuda" {
       println("GOO_CUDA_GRAPH=1 requires a CUDA device. Set GOO_DEVICE=cuda.");
       assert(false);
     }
-    train(device, replay, seed);
+    train(device, replay, seed, method, rates);
   }
 }
 
-fn train(device: str, replay: bool, seed: int) {
+fn train(device: str, replay: bool, seed: int, method: str, rates: Schedule) {
   let variant = choice("GOO_MODEL", ["default", "kernel"]);
   let layout = choice("GOO_LOSS_LAYOUT", ["sequence", "flat"]);
-  let method = choice("GOO_OPTIMIZER", ["adamw", "clipped_sgd"]);
   let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
   let timed = choice("GOO_TIMING", ["0", "1"]) == "1";
   let requested = int(var("GOO_STEPS").unwrap_or("64"));
@@ -124,18 +127,29 @@ fn train(device: str, replay: bool, seed: int) {
   let optimizer = if method == "clipped_sgd" {
     importlib::import_module("train_ops")
   } else {
-    optim::AdamW(model.parameters(), lr: 0.003, capturable: replay)
+    optim::AdamW(model.parameters(), lr: rates.peak, capturable: replay)
   };
   let interval = setting("GOO_SAVE_EVERY", 0, 0, 2147483647);
   let (plan, resume) = prepare(
-    model, optimizer, variant, method, bf16, replay, seed, sampler, group_size, interval, training, dims, batch_size,
+    model, optimizer, variant, method, bf16, replay, seed, sampler, group_size,
+    interval, training, dims, batch_size, rates,
   );
   let last = plan.start + requested;
-  let update = (inputs: PyObject, targets: PyObject) => {
+  let scheduled = rates.scheduled();
+  let custom = rates.custom(method);
+  let update = (step: int, inputs: PyObject, targets: PyObject) => {
+    let rate = if scheduled { rates.at(step) } else { rates.peak };
     if method == "clipped_sgd" {
-      train_clipped_fused(model, optimizer, inputs, targets, 0.1, bf16)
+      train_clipped_fused(model, optimizer, inputs, targets, rate, bf16)
     } else {
+      if scheduled { operator::setitem(optimizer.param_groups[0], "lr", rate); }
       train_adamw(model, optimizer, inputs, targets, bf16)
+    }
+  };
+  let progress = (step: int, loss: PyObject) => {
+    report(step, loss);
+    if custom && (step == last || step % 16 == 0) {
+      println(f"step {step}  learning rate {rates.at(step)}");
     }
   };
   if sampler != "random" {
@@ -168,7 +182,7 @@ fn train(device: str, replay: bool, seed: int) {
           };
           cursor = after;
           let step = plan.start + i + 1;
-          report(step, update(sample.inputs, sample.targets));
+          progress(step, update(step, sample.inputs, sample.targets));
           if interval > 0n {
             plan.periodic(step, last, probe.inputs, probe.targets, Option::Some(cursor));
           }
@@ -212,12 +226,12 @@ fn train(device: str, replay: bool, seed: int) {
       Option::Some(saved) => (saved.probe, saved.labels),
     };
     measure(model, device, probe, labels, timed, () => {
-      run_steps(steps, replay, () => {
+      run_steps(steps, replay, i => {
         let (inputs, targets) = batch(rows, batch_size);
-        update(inputs, targets)
+        update(plan.start + i, inputs, targets)
       }, (i, loss) => {
         let step = plan.start + i;
-        report(step, loss);
+        progress(step, loss);
         if interval > 0n { plan.periodic(step, last, probe, labels, Option::None); }
         validate(held_out, model, step, last, false);
       });

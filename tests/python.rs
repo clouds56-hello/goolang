@@ -3857,8 +3857,18 @@ fn byte_lm_accumulation() {
   run_data_pipeline("accumulation");
 }
 
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_learning_rate() {
+  run_data_pipeline("learning_rate");
+}
+
 fn default_dimensions(cmd: &mut Command) -> &mut Command {
   cmd
+    .env_remove("GOO_LEARNING_RATE")
+    .env_remove("GOO_WARMUP_STEPS")
+    .env_remove("GOO_DECAY_END")
+    .env_remove("GOO_MIN_LEARNING_RATE")
     .env_remove("GOO_CONTEXT")
     .env_remove("GOO_BATCH_SIZE")
     .env_remove("GOO_MICRO_BATCH_SIZE")
@@ -3889,7 +3899,13 @@ fn run_data_pipeline(suite: &str) {
   let executable = if std::env::var_os("GOO_TEST_NATIVE").is_some() {
     let extension_client = matches!(
       suite,
-      "evaluation" | "token_ids" | "loss_layout" | "transformer" | "windows" | "accumulation"
+      "evaluation"
+        | "token_ids"
+        | "loss_layout"
+        | "transformer"
+        | "windows"
+        | "accumulation"
+        | "learning_rate"
     );
     if suite == "resume" || extension_client {
       let ops = Package::load("workloads/train_ops")

@@ -1,0 +1,111 @@
+// Count complete optimizer updates, including those before a restart.
+use std::env::var;
+use python::{PyObject, operator, math};
+use python::builtins as py;
+use main::setting;
+
+fn parse(text: str) -> Result<float, PyObject> = py::float;
+fn cosine(angle: float) -> float = math::cos;
+
+fn value(name: str, fallback: float) -> float {
+  let Option::Some(raw) = var(name) else { return fallback; };
+  if let Result::Ok(rate) = parse(raw) { return rate; }
+  println(f"{name} must be a number.");
+  assert(false);
+  fallback
+}
+
+fn default_rate(method: str) -> float {
+  if method == "adamw" { 0.003 } else { 0.1 }
+}
+
+struct Schedule {
+  peak: float,
+  warmup_steps: int,
+  decay_end: int,
+  minimum: float,
+}
+
+impl Schedule {
+  fn checked(self) -> Self {
+    if !(self.peak > 0.0 && self.peak < float("inf")) {
+      println("GOO_LEARNING_RATE must be positive and finite.");
+      assert(false);
+    }
+    if self.warmup_steps < 0 || self.warmup_steps > 2147483647 {
+      println("GOO_WARMUP_STEPS must be between 0 and 2147483647.");
+      assert(false);
+    }
+    if self.decay_end != 0 &&
+      (self.decay_end <= max(1n, self.warmup_steps) || self.decay_end > 2147483647) {
+      println("GOO_DECAY_END must be zero or a step after both step 1 and GOO_WARMUP_STEPS.");
+      assert(false);
+    }
+    if !(self.minimum >= 0.0 && self.minimum <= self.peak) ||
+      (self.minimum > 0.0 && self.decay_end == 0) {
+      println("GOO_MIN_LEARNING_RATE must be between zero and GOO_LEARNING_RATE and needs decay if positive.");
+      assert(false);
+    }
+    self
+  }
+
+  fn environment(method: str, replay: bool) -> Self {
+    let rates = Schedule {
+      peak: value("GOO_LEARNING_RATE", default_rate(method)),
+      warmup_steps: setting("GOO_WARMUP_STEPS", 0, 0, 2147483647),
+      decay_end: setting("GOO_DECAY_END", 0, 0, 2147483647),
+      minimum: value("GOO_MIN_LEARNING_RATE", 0.0),
+    }.checked();
+    if replay && rates.scheduled() {
+      println("Learning rate warmup and decay require GOO_CUDA_GRAPH=0.");
+      assert(false);
+    }
+    rates
+  }
+
+  fn scheduled(self) -> bool { self.warmup_steps > 0 || self.decay_end > 0 }
+
+  fn custom(self, method: str) -> bool {
+    self.scheduled() || self.peak != default_rate(method)
+  }
+
+  fn at(self, step: int) -> float {
+    if step < self.warmup_steps {
+      return self.peak * (float(step) / float(self.warmup_steps));
+    }
+    let high = max(1n, self.warmup_steps);
+    if self.decay_end == 0 || step == high { return self.peak; }
+    if step >= self.decay_end { return self.minimum; }
+    let progress = float(step - high) / float(self.decay_end - high);
+    let factor = (1.0 + cosine(3.141592653589793 * progress)) / 2.0;
+    self.minimum + (self.peak - self.minimum) * factor
+  }
+
+  fn record(self, settings: PyObject, method: str) {
+    if self.custom(method) {
+      operator::setitem(settings, "learning_rate", py::dict(
+        peak: self.peak, warmup_steps: self.warmup_steps,
+        decay_end: self.decay_end, minimum: self.minimum,
+      ));
+    }
+  }
+}
+
+#[python(defaults)]
+pub fn learning_rate(
+  step: int, peak: float, warmup_steps: int = 0n, decay_end: int = 0n, minimum: float = 0.0,
+) -> float {
+  assert(step > 0);
+  Schedule { peak, warmup_steps, decay_end, minimum }.checked().at(step)
+}
+
+#[test]
+fn first_peak_midpoint_and_floor() {
+  let at = (step: int) => learning_rate(step, 0.002, 4, 12, 0.0002);
+  assert(at(1) == 0.0005 && at(4) == 0.002);
+  assert(abs(at(8) - 0.0011) < 0.000000000001);
+  assert(at(12) == 0.0002 && at(2147483648n) == at(12));
+  assert(learning_rate(1, 0.1, decay_end: 2) == 0.1);
+  assert(learning_rate(2, 0.1, decay_end: 2) == 0.0);
+  assert(learning_rate(21, 0.1, warmup_steps: 4) == 0.1);
+}

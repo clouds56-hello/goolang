@@ -10,6 +10,7 @@ use cursor::{number, require, save_cursor, valid_ids};
 use model::loss_layout;
 use accumulation::micro_batch_size;
 use dimensions::Dimensions;
+use rates::Schedule;
 
 const VERSION: i32 = 1;
 
@@ -50,7 +51,7 @@ fn check_paths(corpus: str, weights: str, output: str, source: str) {
 fn prepare(
   model: PyObject, optimizer: PyObject, variant: str, method: str, bf16: bool,
   replay: bool, seed: int, sampler: str, group_size: i32, interval: int, dataset: Dataset,
-  dims: Dimensions, batch_size: i32,
+  dims: Dimensions, batch_size: i32, rates: Schedule,
 ) -> (Checkpoint, Option<Resume>) {
   let weights = var("GOO_CHECKPOINT").unwrap_or("");
   let output = var("GOO_SAVE_STATE").unwrap_or("");
@@ -72,6 +73,7 @@ fn prepare(
     )
   };
   dims.record(settings);
+  rates.record(settings, method);
   if batch_size != BATCH_SIZE { operator::setitem(settings, "batch_size", batch_size); }
   let rows = micro_batch_size(model);
   if rows > 0 { operator::setitem(settings, "micro_batch_size", rows); }
@@ -105,6 +107,7 @@ fn prepare(
   model.load_state_dict(saved["model"]);
   if plan.adamw {
     optimizer.load_state_dict(saved["optimizer"]);
+    require(float(optimizer.param_groups[0]["lr"]) == rates.at(start), "optimizer learning rate");
   } else {
     require(!bool(saved["optimizer"]), "optimizer");
   }

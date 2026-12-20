@@ -1,7 +1,7 @@
 use python::PyObject;
 use python::torch::cuda;
 
-type Step = () => PyObject;
+type Step = (i32) => PyObject;
 const WARMUP: i32 = 3;
 
 // The side stream consumes the original stream's inputs. Once PyTorch
@@ -29,7 +29,7 @@ fn report(step: int, loss: PyObject) {
 fn run_steps(count: i32, replay: bool, update: Step, completed: (i32, PyObject) => ()) {
   if !replay || count <= WARMUP {
     for step in range(count) {
-      completed(step + 1, update());
+      completed(step + 1, update(step + 1));
     }
     return;
   }
@@ -40,7 +40,7 @@ fn run_steps(count: i32, replay: bool, update: Step, completed: (i32, PyObject) 
   with warmup as side {
     with cuda::stream(side) {
       for step in range(WARMUP) {
-        completed(step + 1, update());
+        completed(step + 1, update(step + 1));
       }
     }
   }
@@ -50,7 +50,8 @@ fn run_steps(count: i32, replay: bool, update: Step, completed: (i32, PyObject) 
   let graph = cuda::CUDAGraph();
   let mut captured: Option<PyObject> = Option::None;
   with cuda::graph(graph, stream: warmup.side) {
-    captured = Option::Some(update());
+    // A replayable update uses a constant learning rate.
+    captured = Option::Some(update(WARMUP + 1));
   }
   let Option::Some(loss) = captured else { return; };
   for step in range(WARMUP, count) {

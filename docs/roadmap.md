@@ -131,10 +131,16 @@ defaults on both hosts.
 
 ### 9. Control longer training runs
 
-Next, schedule the learning rate by optimizer update. Verify that a
-checkpoint resumed during warmup or decay uses the same next rate,
-weights and optimizer state as an uninterrupted run. Then compare
-generation from saved weights with independent PyTorch predictions.
+The [learning-rate schedule](../workloads/byte_lm/README.md#schedule-the-learning-rate)
+counts optimizer updates. [Reference tests](../tests/learning_rate.py)
+restart inside warmup and decay, compare per-step rates and gradients
+and check the final optimizer and model state. The
+[three-seed comparison](../workloads/byte_lm/README.md#compare-schedules-on-held-out-text)
+keeps a fixed-rate baseline alongside cosine decay.
+
+### 10. Use the trained model
+
+Next, compare generation from saved weights with independent PyTorch predictions.
 A Python project should be able to train, resume and sample from one
 model without copying the architecture into its own code.
 

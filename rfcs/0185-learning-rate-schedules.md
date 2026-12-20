@@ -1,6 +1,6 @@
 # RFC 0185 · Learning rates for restartable training
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Training state](0171-training-state.md), [gradient accumulation](0182-gradient-accumulation.md), [Python defaults](0184-python-default-arguments.md)
 
@@ -116,5 +116,15 @@ metrics need separate designs.
 
 ## Decision and evidence
 
-Proposed to keep the learning-rate trajectory reproducible across
-different command lengths and restarts.
+Implemented the [shared schedule](../workloads/byte_lm/src/rates.goo)
+using the global update number. The [Python checks](../tests/learning_rate.py)
+compare learning rates, losses, gradients and weights with four
+independent PyTorch runs. Both optimizers reproduced interrupted
+runs across hosts, including the short final batch. A previous
+fixed-rate state still resumed with matching weights and optimizer
+data. Dynamic schedules remain unavailable during graph replay.
+
+The [held-out CPU comparison](../workloads/byte_lm/README.md#compare-schedules-on-held-out-text)
+used the same token positions for both schedules at each seed.
+Cosine decay improved loss on one seed and increased it on two.
+Fixed rates remain the default.
