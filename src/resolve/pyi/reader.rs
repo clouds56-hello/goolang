@@ -17,7 +17,7 @@ pub(super) struct Function {
 
 #[derive(Debug)]
 pub(super) enum Member {
-  Method(Function),
+  Method(Vec<Function>),
   Attribute(Box<Expr>),
   Property(Box<Expr>),
   Unknown,
@@ -30,7 +30,7 @@ pub(super) enum Definition {
     members: Members,
     custom: bool,
   },
-  Function(Function),
+  Function(Vec<Function>),
   Import(String),
   Unknown,
 }
@@ -103,6 +103,56 @@ fn function(def: ast::StmtFunctionDef, yields: &[TextSize], stub: bool) -> Optio
 }
 
 type Members = BTreeMap<String, Member>;
+type Body = std::iter::Peekable<std::vec::IntoIter<Stmt>>;
+
+impl Module {
+  fn overloaded(&self, def: &ast::StmtFunctionDef) -> bool {
+    matches!(
+      def.decorator_list.as_slice(),
+      [expr] if matches!(self.path(expr).as_deref(), Some("typing.overload" | "typing_extensions.overload"))
+    )
+  }
+
+  // Consume only adjacent declarations of this name. The implementation
+  // in a .py module is the runtime dispatcher, never another alternative.
+  fn overloads(
+    &self,
+    mut def: ast::StmtFunctionDef,
+    body: &mut Body,
+    yields: &[TextSize],
+    stub: bool,
+    members: Option<&mut Members>,
+  ) -> Option<Vec<Function>> {
+    let name = def.name.clone();
+    let mut cases = Vec::new();
+    loop {
+      def.decorator_list.clear();
+      cases.push(function(def, yields, true)?);
+      if cases.len() > 64 {
+        return None;
+      }
+      let Some(Stmt::FunctionDef(next)) =
+        body.next_if(|stmt| matches!(stmt, Stmt::FunctionDef(f) if f.name == name))
+      else {
+        return (stub && cases.len() >= 2).then_some(cases);
+      };
+      if !self.overloaded(&next) {
+        if stub || cases.len() < 2 {
+          return None;
+        }
+        if name.as_str() == "__init__"
+          && next.decorator_list.is_empty()
+          && let Some(members) = members
+        {
+          instance_fields(members, &next);
+        }
+        function(next, yields, true)?;
+        return Some(cases);
+      }
+      def = next;
+    }
+  }
+}
 
 fn define_member(members: &mut Members, name: String, member: Member) {
   members
@@ -167,7 +217,7 @@ fn method(
     instance_fields(members, &def);
   }
   let member = match function(def, yields, stub) {
-    Some(f) if !property => Member::Method(f),
+    Some(f) if !property => Member::Method(vec![f]),
     Some(f)
       if f.args.posonlyargs.len() + f.args.args.len() == 1
         && f.args.kwonlyargs.is_empty()
@@ -186,9 +236,19 @@ fn class(module: &Module, def: ast::StmtClassDef, yields: &[TextSize], stub: boo
     return Definition::Unknown;
   }
   let mut members = Members::new();
-  for stmt in def.body {
+  let mut body = def.body.into_iter().peekable();
+  while let Some(stmt) = body.next() {
     // Keep a shadow even if this declaration has no usable type.
     match stmt {
+      Stmt::FunctionDef(f) if module.overloaded(&f) => {
+        let name = f.name.to_string();
+        let group = module.overloads(f, &mut body, yields, stub, Some(&mut members));
+        define_member(
+          &mut members,
+          name,
+          group.map_or(Member::Unknown, Member::Method),
+        );
+      }
       Stmt::FunctionDef(f) => method(module, &mut members, f, yields, stub),
       Stmt::AsyncFunctionDef(f) => define_member(&mut members, f.name.to_string(), Member::Unknown),
       Stmt::ClassDef(c) => define_member(&mut members, c.name.to_string(), Member::Unknown),
@@ -278,8 +338,8 @@ impl Module {
   }
 
   fn define(&mut self, name: &str, value: Definition) {
-    // Two definitions can be overloads or a rebinding. Neither gives
-    // one statically reliable signature.
+    // Overload groups have already been collected. Other repeated
+    // definitions are ambiguous.
     self
       .definitions
       .entry(name.to_owned())
@@ -310,7 +370,8 @@ impl Module {
       source,
       ..Self::default()
     };
-    for stmt in body {
+    let mut body = body.into_iter().peekable();
+    while let Some(stmt) = body.next() {
       match stmt {
         Stmt::Import(import) => {
           for alias in import.names {
@@ -346,9 +407,15 @@ impl Module {
         }
         Stmt::FunctionDef(def) => {
           let name = def.name.to_string();
-          let value =
-            function(def, &yields, stub).map_or(Definition::Unknown, Definition::Function);
-          module.define(&name, value);
+          let functions = if module.overloaded(&def) {
+            module.overloads(def, &mut body, &yields, stub, None)
+          } else {
+            function(def, &yields, stub).map(|f| vec![f])
+          };
+          module.define(
+            &name,
+            functions.map_or(Definition::Unknown, Definition::Function),
+          );
         }
         Stmt::AsyncFunctionDef(def) => module.define(def.name.as_str(), Definition::Unknown),
         Stmt::Assign(def) => {

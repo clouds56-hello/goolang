@@ -8,8 +8,8 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The next interoperability gaps are common overloads and optional
-or union types. Use the
+The next interoperability gap is Python optional and union types.
+Use the
 [existing Python clients](../workloads/causal_epoch/README.md#verify-a-migration)
 to check that better inference preserves object identity, hooks,
 gradients and optimizer state. Keep calls dynamic when an interface
@@ -767,6 +767,13 @@ keep `layer.weight` as a `Tensor` and `layer.training` as a
 `bool`. [Property tests](../tests/cli/python_attributes.rs)
 trace getter, setter and call order and check that writes through
 mutable fields reach Python.
+
+### 83. Infer Python overloads from arguments
+
+[Overload selection](python.md#use-overloaded-functions) keeps
+`Linear` through `layer.to(x).eval()`. [Tests](../tests/cli/python_overloads.rs)
+cover distinct result types, keyword-only calls, dynamic arguments
+and a runtime implementation with side effects.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

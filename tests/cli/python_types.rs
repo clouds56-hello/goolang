@@ -4,6 +4,8 @@ use super::*;
 mod attributes;
 #[path = "python_inheritance.rs"]
 mod inheritance;
+#[path = "python_overloads.rs"]
+mod overloads;
 
 const GUIDE: &str = include_str!("../../rfcs/0259-python-type-sources.md");
 const SUPPORT: &str = include_str!("../fixtures/pyi_support.pyi");
@@ -493,7 +495,10 @@ pub fn compare(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
   assert(weight is (layer.weight) && typed(weight));
   assert(layer.train().training);
   layer.eval();
-  let direct = layer.eval().forward(x);
+  let moved = layer.to(x);
+  assert(typed(moved) && moved is layer);
+  assert(typed(layer.to(tensor: x, non_blocking: false)));
+  let direct = moved.eval().forward(x);
   let called = layer(x);
   assert(typed(direct) && !typed(called));
   (direct, called$Tensor)

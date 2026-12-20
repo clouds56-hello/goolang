@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ir::PythonArg;
-use crate::resolve::pyi::{Callable, Input, argument, checked_value};
+use crate::resolve::pyi::{Callable, Input, Selection, argument, checked_value};
 use goo_runtime::Kind;
 use std::sync::Arc;
 
@@ -43,6 +43,47 @@ impl Builder<'_, '_> {
       }
     }
     interfaces.invoke(self.env.scopes, function, site.span())
+  }
+}
+
+fn expanded(positional: &[Expr], named: &[(Ident, Expr)]) -> bool {
+  positional
+    .iter()
+    .chain(named.iter().map(|(_, expr)| expr))
+    .any(|expr| matches!(expr.value, ExprKind::Starred(_)))
+}
+
+impl related::Preview<'_, '_, '_> {
+  pub(super) fn python_selection<'s>(
+    &mut self,
+    signature: &'s Callable,
+    span: Span,
+    first: Option<&Ty>,
+    positional: &[Expr],
+    named: &[(Ident, Expr)],
+    locals: Option<&related::Scope<'_>>,
+  ) -> Result<Selection<'s>> {
+    let count = positional.len() + usize::from(first.is_some());
+    let mut evidence = Vec::new();
+    if signature.overloaded() {
+      if expanded(positional, named) {
+        return Ok(signature.expanded());
+      }
+      if let Some(ty) = first {
+        evidence.push(Some(ty.clone()));
+      }
+      for expr in positional.iter().chain(named.iter().map(|(_, expr)| expr)) {
+        evidence.push(
+          self
+            .expr(expr, locals)
+            .filter(|ty| !related::incomplete(ty)),
+        );
+      }
+    }
+    let env = self.builder.env;
+    signature.select(count, named, span, &evidence, |actual, expected| {
+      env.python.accepts(env.scopes, span, actual, expected)
+    })
   }
 }
 
@@ -678,24 +719,29 @@ impl Builder<'_, '_> {
     crate::resolve::unique(explicit, "named argument")?;
     let signature = self.python_signature(&function.ty, site, None);
     let signature = signature.as_deref();
-    if positional
-      .iter()
-      .chain(named.iter().map(|(_, expr)| expr))
-      .any(|expr| matches!(expr.value, ExprKind::Starred(_)))
-    {
+    if expanded(positional, named) {
       let value = self.expanded_call(function.reg, first, positional, named, span)?;
-      return Ok(self.signature_result(value, signature));
+      return Ok(self.signature_result(value, signature.map(Callable::expanded)));
     }
     let count = positional.len() + usize::from(first.is_some());
     let explain = |error| match signature {
       Some(sig) => sig.explain(error),
       None => error,
     };
-    let mut params = match signature {
-      Some(sig) => sig.arguments(count, named, span).map_err(explain)?,
-      None => Vec::new(),
-    }
-    .into_iter();
+    let selection = signature
+      .map(|sig| {
+        related::Preview::for_call(self).python_selection(
+          sig,
+          span,
+          first.as_ref().map(|v| &v.ty),
+          positional,
+          named,
+          Some(&related::Scope::new()),
+        )
+      })
+      .transpose()
+      .map_err(explain)?;
+    let mut params = selection.iter().flat_map(|s| s.inputs.iter().copied());
     let mut args = Vec::with_capacity(count + named.len());
     if let Some(value) = first {
       let value = self
@@ -736,7 +782,7 @@ impl Builder<'_, '_> {
       args,
       keywords,
     });
-    Ok(self.signature_result(value, signature))
+    Ok(self.signature_result(value, selection))
   }
 
   fn python_input(&mut self, value: Value, input: Option<&Input>, span: Span) -> Result<Value> {
@@ -760,11 +806,11 @@ impl Builder<'_, '_> {
     }
   }
 
-  fn signature_result(&mut self, value: Value, signature: Option<&Callable>) -> Value {
+  fn signature_result(&mut self, value: Value, signature: Option<Selection<'_>>) -> Value {
     match signature {
       None => value,
       Some(_) if value.ty == Ty::Never => value,
-      Some(sig) => self.python_return(value, &sig.result, &sig.name),
+      Some(sig) => self.python_return(value, sig.result, sig.name),
     }
   }
 

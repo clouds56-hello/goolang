@@ -1,10 +1,12 @@
 //! Resolve Python declarations after Goo aliases and ordinary imports.
 //! Two files can describe different subsets of a library's interface.
 
+mod overloads;
 mod reader;
 mod sources;
 
 use super::*;
+pub(crate) use overloads::Selection;
 use std::{path::PathBuf, sync::Arc};
 
 pub(crate) fn argument(ty: &Ty, span: Span) -> Result<()> {
@@ -60,9 +62,16 @@ struct Parameter {
 }
 
 #[derive(Debug)]
+struct Alternative {
+  params: Option<Vec<Parameter>>,
+  result: Ty,
+}
+
+#[derive(Debug)]
 pub(crate) struct Callable {
   pub name: String,
   params: Option<Vec<Parameter>>,
+  alternatives: Vec<Alternative>,
   pub result: Ty,
   source: Option<PathBuf>,
 }
@@ -243,6 +252,7 @@ impl File {
     let signature = Callable {
       name: name.value.clone(),
       params: Some(params),
+      alternatives: Vec::new(),
       result,
       source: None,
     };
@@ -286,6 +296,7 @@ impl File {
           name: path.to_string(),
           result: ty.clone(),
           params: None,
+          alternatives: Vec::new(),
           source: None,
         })),
         invoke: None,
@@ -339,13 +350,14 @@ impl Callable {
 
   // Return the parameter types in evaluation order. Only Python decides
   // how to supply an omitted default or reorder the actual keywords.
-  pub fn arguments(
+  fn arguments<'a>(
     &self,
+    params: Option<&'a [Parameter]>,
     positional: usize,
     named: &[(Ident, Expr)],
     span: Span,
-  ) -> Result<Vec<&Input>> {
-    let Some(params) = &self.params else {
+  ) -> Result<Vec<&'a Input>> {
+    let Some(params) = params else {
       return Ok(Vec::new());
     };
     let max = params.partition_point(|p| p.passing != Passing::Keyword);

@@ -664,6 +664,22 @@ values on read. Mutable Python containers stay dynamic so
 a custom descriptor without a usable annotation or a read from
 a `PyObject` also remains dynamic.
 
+### Use overloaded functions
+
+Goo reads [`@overload` groups](../rfcs/0262-python-overloads.md)
+in stubs and annotated implementations. For example, Python's
+`operator.add` can have one signature for integers and one for
+strings. With the [example stub](../rfcs/0262-python-overloads.md#guide),
+`add(2, 3)` gives an `int` and `add("a", "b")` gives a `str`.
+
+Goo checks which signatures fit the positional arguments, keyword
+names, defaults and known types. A dynamic argument may fit several
+signatures. If all remaining signatures give the same result, Goo
+uses it. PyTorch's `layer.to(x)` can keep the layer type this way.
+A conflict or no match leaves the call dynamic. An expanded call
+such as `f(*args)` needs agreement across the whole group.
+Python still chooses what to do at runtime.
+
 ### Choose a source of types
 
 | Situation | Write |

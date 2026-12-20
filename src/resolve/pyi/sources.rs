@@ -4,7 +4,7 @@
 mod hierarchy;
 
 use super::{
-  Callable, Input, Parameter, Passing, Span, Ty, TypeSize,
+  Alternative, Callable, Input, Parameter, Passing, Span, Ty, TypeSize,
   reader::{self, Definition, Function, Member, Module},
 };
 use hierarchy::{ClassId, Order};
@@ -178,29 +178,48 @@ impl Index {
       imported: path,
       receiver: receiver.as_ref(),
     };
-    let function = if receiver.is_some() {
+    let functions = if receiver.is_some() {
       declaration
         .as_ref()
         .and_then(|(parent, class)| match parent.member(class, member)? {
-          Member::Method(f) => Some(f),
+          Member::Method(f) => Some(f.as_slice()),
           _ => None,
         })
     } else if let Some(Definition::Function(f)) = module.definitions.get(&name) {
-      Some(f)
+      Some(f.as_slice())
     } else {
       return None;
     };
-    let result = if receiver.is_some() && method.is_none() {
+    let constructor = receiver.is_some() && method.is_none();
+    let fallback = if constructor {
       Ty::PythonClass(path.into())
     } else {
-      annotations.result(function?)
+      Ty::PyObject
+    };
+    let mut case = |f: &Function| Alternative {
+      params: annotations.params(f),
+      result: if constructor {
+        fallback.clone()
+      } else {
+        annotations.result(f)
+      },
+    };
+    let (params, result, alternatives) = match functions {
+      Some([function]) => {
+        let single = case(function);
+        (single.params, single.result, Vec::new())
+      }
+      Some(functions) => (None, fallback.clone(), functions.iter().map(case).collect()),
+      None if constructor => (None, fallback, Vec::new()),
+      None => return None,
     };
     Some(Callable {
       name: match method {
         Some(member) => format!("{path}.{member}"),
         None => path.to_owned(),
       },
-      params: function.and_then(|f| annotations.params(f)),
+      params,
+      alternatives,
       result,
       source: Some(annotations.module.source.clone()),
     })

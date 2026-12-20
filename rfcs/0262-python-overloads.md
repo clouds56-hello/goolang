@@ -1,6 +1,6 @@
 # RFC 0262 · Infer calls from Python overloads
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python type sources](0259-python-type-sources.md), [Inherited methods](0260-python-inherited-methods.md), [Python signatures](0257-python-call-signatures.md)
 
@@ -54,8 +54,8 @@ when several applicable signatures agree on `Self`.
   annotated `.py` module require a plain implementation immediately
   after the group. Its broad signature describes dispatch and
   contributes no extra case. In a `.pyi` file the group stands alone.
-  Other duplicate definitions or unsupported decorators keep the
-  operation dynamic.
+  Other duplicate definitions, groups larger than 64 alternatives
+  or unsupported decorators keep the operation dynamic.
 - Support imported functions, constructors, methods, callable
   instances and inherited declarations. A file-local `#[pyi]`
   signature has priority. Bind `Self` in every alternative.
@@ -111,4 +111,10 @@ variable solving are separate decisions.
 
 ## Decision and evidence
 
-Proposed after the Python interop roadmap discussion.
+Implemented after local discussion and Codex self-review. The
+reader limits groups to 64 alternatives and falls back for the
+entire group if that limit is exceeded. [Overload tests](../tests/cli/python_overloads.rs)
+check the guide, partial and malformed groups, aliases, keyword
+binding, argument effects and result checks on both hosts. The
+[PyTorch test](../tests/cli/python_types.rs) keeps `Linear` across
+both positional and keyword forms of `Module.to`.
