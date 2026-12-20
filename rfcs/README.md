@@ -246,3 +246,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0225](0225-rotary-sampling.md) | Sample continuations from saved rotary checkpoints | Implemented |
 | [0226](0226-rotary-streaming.md) | Stream rotary training windows across files | Implemented |
 | [0227](0227-rotary-update-restarts.md) | Restart rotary training inside an epoch | Implemented |
+| [0228](0228-rotary-token-ids.md) | Train a rotary decoder on packed token IDs | Proposed |
