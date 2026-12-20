@@ -6,10 +6,24 @@ pub(super) struct Attributes {
   pub(super) kernel: Option<KernelOptions>,
   pub(super) protocol: Option<Ident>,
   pub(super) python_defaults: Option<Span>,
+  pub(super) python_raises: Option<Span>,
   pub(super) custom: Vec<MacroCall>,
 }
 
 impl Parser<'_> {
+  // Reserve just the two unqualified forms. Other uses of a macro
+  // named python still follow the normal macro argument grammar.
+  fn python_attribute(&self) -> Option<&'static str> {
+    let [open, option, close] = self.tokens.get(self.pos..)?.get(..3)? else {
+      return None;
+    };
+    match (open.value.text(), option.value.text(), close.value.text()) {
+      ("(", "defaults", ")") => Some("defaults"),
+      ("(", "raises", ")") => Some("raises"),
+      _ => None,
+    }
+  }
+
   pub(super) fn attributes(&mut self) -> Result<Attributes> {
     let mut attrs = Attributes::default();
     while self.eat("#") {
@@ -30,24 +44,21 @@ impl Parser<'_> {
               .error(format!("duplicate `#[{}]` attribute", name.value)),
           );
         }
-        // Leave other uses of a declaration macro named python alone.
-        "python"
-          if self.tokens[self.pos..]
-            .iter()
-            .take(3)
-            .map(|t| t.value.text())
-            .eq(["(", "defaults", ")"]) =>
-        {
-          if let Some(first) = attrs.python_defaults {
+        "python" if let Some(option) = self.python_attribute() => {
+          let attribute = if option == "raises" {
+            &mut attrs.python_raises
+          } else {
+            &mut attrs.python_defaults
+          };
+          if let Some(first) = attribute.replace(name.span) {
             return Err(
               name
                 .span
-                .error("duplicate `#[python(defaults)]` attribute")
+                .error(format!("duplicate `#[python({option})]` attribute"))
                 .previous(first),
             );
           }
           self.pos += 3;
-          attrs.python_defaults = Some(name.span);
         }
         _ => {
           let call = if self.eat("(") {

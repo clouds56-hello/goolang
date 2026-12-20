@@ -44,6 +44,13 @@ def check_basic(folder):
   with tempfile.TemporaryDirectory() as source:
     package = Path(source) / "numbers"
     shutil.copytree(project / "examples/numbers", package, ignore=shutil.ignore_patterns("build"))
+    (package / "src/check.goo").write_text("""
+#[python(raises)]
+#[python(defaults)]
+pub fn positive(n: int = 1n) -> Result<int, str> {
+  if n > 0 { Result::Ok(n) } else { Result::Err("choose a positive number") }
+}
+""", encoding="utf-8")
     wheels = {target: build(folder / target, package, target)
       for target in ["python", "extension"]}
     wrong = build(folder / "wrong", package, "python",
@@ -91,6 +98,13 @@ assert str(inspect.signature(lib.gcd)) == "(a, b)"
 assert lib.gcd(54, 24) == lib.gcd(b=24, a=54) == lib.gcd(54, b=24) == 6
 assert lib.describe(97) == "97 is prime"
 assert lib.SMALLEST_PRIME == 2
+assert lib.positive() == 1 and lib.positive(n=2) == 2
+try:
+  lib.positive(-1)
+except ValueError as error:
+  assert str(error) == "choose a positive number"
+else:
+  raise AssertionError("expected a checked error")
 assert isinstance(lib.gcd(-7, 0), numbers.Integral)
 assert version("goo-numbers") == "0.1.0"
 assert Path(lib.__file__).is_relative_to(sys.prefix)

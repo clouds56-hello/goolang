@@ -1,17 +1,8 @@
 use super::*;
 
-fn check(target: &str, suffix: &str) {
-  let dir = tempdir().unwrap();
-  let root = dir.path();
-  let block = |kind: &str| {
-    include_str!("../../rfcs/0184-python-default-arguments.md")
-      .split_once(&format!("```{kind}\n"))
-      .unwrap()
-      .1
-      .split_once("```")
-      .unwrap()
-      .0
-  };
+fn check(target: &str) {
+  let rfc = include_str!("../../rfcs/0184-python-default-arguments.md");
+  let guide = rfc_sample(rfc, "rust");
   let mut fields = vec![String::from("p0: i32 = 1")];
   fields.extend((1..300).map(|i| format!("p{i}: i32 = p{} + 1", i - 1)));
   let wide = format!(
@@ -19,51 +10,25 @@ fn check(target: &str, suffix: &str) {
     fields.join(", ")
   );
   let sample = include_str!("../fixtures/python_defaults.goo");
-  write(
-    root,
-    "schedule.goo",
-    &format!("{sample}\n{}\n{wide}", block("rust")),
-  );
-  success(
-    root,
-    &[
-      "build",
-      "schedule.goo",
-      "-t",
-      target,
-      "-o",
-      &format!("schedule.{suffix}"),
-    ],
-  );
   let script = include_str!("../fixtures/python_defaults.py");
-  let result = Command::new(goolang::python::interpreter())
-    .current_dir(root)
-    .args([
-      "-I",
-      "-X",
-      "dev",
-      "-c",
-      &format!("{script}\n{}", block("python")),
-    ])
-    .output()
-    .unwrap();
-  assert!(
-    result.status.success(),
-    "{}\n{}",
-    String::from_utf8_lossy(&result.stdout),
-    String::from_utf8_lossy(&result.stderr)
+  let client = rfc_sample(rfc, "python");
+  python_client(
+    target,
+    "schedule",
+    &format!("{sample}\n{guide}\n{wide}"),
+    &format!("{script}\n{client}"),
   );
 }
 
 #[test]
 fn bytecode() {
-  check("python", "pyc");
+  check("python");
 }
 
 #[cfg(all(target_os = "linux", target_endian = "little"))]
 #[test]
 fn extension() {
-  check("extension", "so");
+  check("extension");
 }
 
 #[test]

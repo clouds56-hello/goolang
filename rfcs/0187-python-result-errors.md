@@ -1,6 +1,6 @@
 # RFC 0187 · Expose Goo Result errors to Python
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Checked Python calls](0166-python-results.md), [extensions](0144-python-extensions.md), [named arguments](0183-python-keyword-arguments.md), [defaults](0184-python-default-arguments.md)
 
@@ -110,5 +110,15 @@ extending this behavior to Python callbacks are separate decisions.
 
 ## Decision and evidence
 
-Proposed to expose a checked library routine to a Python project
-without adding a hand-written client adapter.
+Both Python targets now unwrap an annotated outer result after
+the Goo function returns. Keeping this in the [bytecode wrapper](../src/python.rs)
+and [extension wrapper](../src/native/extension.rs) preserves Goo
+calls, checked bindings and stand-alone representations.
+
+The [host tests](../tests/cli/python_raises.rs) compare both targets
+on CPython 3.12 through 3.14. They cover aliases, defaults,
+keyword arguments, nested calls, identity, message contents,
+release after failure and invalid declarations. Native and Wasm
+binaries match those without the attribute. [Installed wheels](../tests/wheel_install.py)
+also returned positive numbers and raised the expected exception without
+their source tree.

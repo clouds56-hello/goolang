@@ -30,6 +30,8 @@ mod public_overloads;
 mod python_defaults;
 #[path = "cli/python_keywords.rs"]
 mod python_keywords;
+#[path = "cli/python_raises.rs"]
+mod python_raises;
 #[path = "cli/random.rs"]
 mod random;
 #[path = "cli/shards.rs"]
@@ -74,6 +76,46 @@ fn fails(dir: &Path, args: &[&str], needle: &str) {
     !output.status.success() && stderr.contains(needle),
     "{args:?}: {stderr}"
   );
+}
+
+fn python_client(target: &str, module: &str, source: &str, script: &str) {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  let file = format!("{module}.goo");
+  write(root, &file, source);
+  let suffix = if target == "python" { "pyc" } else { "so" };
+  success(
+    root,
+    &[
+      "build",
+      &file,
+      "-t",
+      target,
+      "-o",
+      &format!("{module}.{suffix}"),
+    ],
+  );
+  let result = Command::new(goolang::python::interpreter())
+    .current_dir(root)
+    .args(["-I", "-X", "dev", "-c", script])
+    .output()
+    .unwrap();
+  assert!(
+    result.status.success(),
+    "{}\n{}",
+    String::from_utf8_lossy(&result.stdout),
+    String::from_utf8_lossy(&result.stderr)
+  );
+}
+
+fn rfc_sample<'a>(rfc: &'a str, language: &str) -> &'a str {
+  rfc
+    .split_once(&format!("```{language}\n"))
+    .unwrap()
+    .1
+    .split_once("```")
+    .unwrap()
+    .0
 }
 
 fn both(dir: &Path, input: &str, expected: &str) {

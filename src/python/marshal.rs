@@ -133,7 +133,13 @@ impl Writer {
       if let Some(name) = code.parameter_names.get(i as usize) {
         self.text(name)?;
       } else {
-        self.text(&format!("v{i}"))?;
+        // A wrapper may already have a user parameter named v1, v2, etc.
+        let prefix = if code.parameter_names.is_empty() {
+          "v"
+        } else {
+          "$v"
+        };
+        self.text(&format!("{prefix}{i}"))?;
       }
     }
     self.header(b's', code.locals as usize)?;

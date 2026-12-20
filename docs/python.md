@@ -445,6 +445,55 @@ tests and `using` parameters cannot opt in. Callbacks still take every
 argument by position. See [RFC 0184](../rfcs/0184-python-default-arguments.md)
 and [the installed trainer](../workloads/byte_lm/README.md#run-from-a-python-environment).
 
+## Return a checked error to Python
+
+Use `#[python(raises)]` on a public function returning `Result`. A
+Goo caller can still match the result or use `?`. Bytecode and
+extension clients receive the success value directly. A string
+error becomes a `ValueError` carrying the original message.
+
+```rust
+#[python(raises)]
+#[python(defaults)]
+pub fn token_id(id: int, size: int = 256n) -> Result<int, str> {
+  if id < 0 || id >= size {
+    return Result::Err(f"token {id} outside vocabulary of size {size}");
+  }
+  Result::Ok(id)
+}
+```
+
+Put this function in `tokens.goo` and run
+`goo build tokens.goo -t python -o tokens.pyc`. From a matching
+interpreter in the build directory, supply just the changed settings.
+
+```python
+import tokens
+
+assert tokens.token_id(id=20) == 20
+assert tokens.token_id(300, size=512) == 300
+try:
+  tokens.token_id(300)
+except ValueError as error:
+  assert error.args == ("token 300 outside vocabulary of size 256",)
+else:
+  raise AssertionError("missing token error")
+```
+
+For a [checked Python call](#recover-from-python-exceptions), keep
+`PyObject` as the error type. Returning `Result::Err(error)` from an
+annotated function raises the same exception instance. A class or
+any other value that is not an exception instance raises `TypeError`.
+These rules apply to the outer result only. An exception raised
+while evaluating a default or running the body still propagates.
+
+Choose a non-generic package-level `pub fn` with a Goo body. Use
+`map_err` inside the function to turn a domain-specific error into
+a message. A native extension requires a [supported success type](#compile-a-python-extension).
+Keep the usual callback, Wasm and C interfaces. See
+[RFC 0187](../rfcs/0187-python-result-errors.md) and the
+[shared client](../tests/fixtures/python_raises.py).
+
 ## Install a compiled module
 
 Use `goo wheel` to move a module into an existing Python environment.

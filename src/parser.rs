@@ -594,12 +594,13 @@ impl<'s> Parser<'s> {
       kernel,
       protocol,
       python_defaults,
+      python_raises,
       custom,
     } = self.attributes()?;
     self.macro_calls |= !custom.is_empty();
     let public = self.eat("pub");
     let multi = self.eat("multi");
-    if let Some(span) = python_defaults
+    if let Some(span) = python_defaults.or(python_raises)
       && (!public
         || self.text() != "fn"
         || self.implementation.is_some()
@@ -607,10 +608,17 @@ impl<'s> Parser<'s> {
         || kernel.is_some()
         || multi)
     {
+      let option = if python_defaults.is_some() {
+        "defaults"
+      } else {
+        "raises"
+      };
       return Err(
         span
-          .error("`#[python(defaults)]` requires an ordinary public function")
-          .help("Use a package-level `pub fn` with expression defaults."),
+          .error(format!(
+            "`#[python({option})]` requires an ordinary public function"
+          ))
+          .help("Use a package-level `pub fn` with a Goo body."),
       );
     }
     if let Some(attr) = custom.first()
@@ -719,6 +727,7 @@ impl<'s> Parser<'s> {
         let attributed = test
           || kernel.is_some()
           || python_defaults.is_some()
+          || python_raises.is_some()
           || !custom.is_empty()
           || implementation
             .as_ref()
@@ -779,6 +788,7 @@ impl<'s> Parser<'s> {
           binding,
           attributes: custom,
           python_defaults: python_defaults.is_some(),
+          python_raises: python_raises.is_some(),
           test,
           kernel,
           multi,

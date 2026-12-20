@@ -90,6 +90,16 @@ fn emit_module(
   module.literal(Literal::None);
   module.asm.op(Call, 1);
   module.store_name("$NoneType");
+  if program
+    .functions
+    .iter()
+    .any(|f| f.python_result().1 == Some(&Ty::PyObject))
+  {
+    for name in ["issubclass", "BaseException"] {
+      module.load_name(name);
+      module.store_name(&format!("${name}"));
+    }
+  }
   module.int(0);
   module.literal(Literal::None);
   let sys = module.name("sys");
@@ -286,6 +296,9 @@ fn wrapper(function: &Function, internal: &str, version: Version) -> Result<Code
     f.load(i);
   }
   f.asm.op(Call, count + 1);
+  if let Some(error) = function.python_result().1 {
+    f.unwrap_export(error);
+  }
   f.asm.op(ReturnValue, 0);
   f.finish()
 }
@@ -487,6 +500,49 @@ impl Builder {
       }
     }
     self.store_name(name);
+  }
+
+  // The outer result stays in a private wrapper local. Goo calls use
+  // the original function directly and keep both the tag and payload.
+  fn unwrap_export(&mut self, error: &Ty) {
+    let result = self.code.locals;
+    self.code.locals += 1;
+    self.asm.op(StoreFast, result);
+    let field = |f: &mut Self, index| {
+      f.load(result);
+      f.int(index);
+      f.asm.op(BinarySubscript, 0);
+    };
+    let success = self.asm.label();
+    field(self, 0);
+    self.int(0);
+    self.asm.op(CompareOp, emit::EQ);
+    self.asm.jump(PopJumpIfTrue, success);
+    if *error == Ty::Str {
+      self.global("$ValueError", true);
+      field(self, 1);
+      self.asm.op(Call, 1);
+    } else {
+      // raise accepts classes too. Only allow real instances, even if
+      // the object's __class__ property pretends to be an exception.
+      let valid = self.asm.label();
+      self.global("$issubclass", true);
+      self.global("$type", true);
+      field(self, 1);
+      self.asm.op(Call, 1);
+      self.global("$BaseException", false);
+      self.asm.op(Call, 2);
+      self.asm.jump(PopJumpIfTrue, valid);
+      self.raise(
+        "$TypeError",
+        "expected an exception instance in Result::Err",
+      );
+      self.asm.mark(valid);
+      field(self, 1);
+    }
+    self.asm.op(RaiseVarargs, 1);
+    self.asm.mark(success);
+    field(self, 1);
   }
 
   fn raise(&mut self, exception: &str, message: &str) {

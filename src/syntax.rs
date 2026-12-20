@@ -180,6 +180,7 @@ pub enum ItemKind {
     binding: Option<FunctionBinding>,
     attributes: Vec<MacroCall>,
     python_defaults: bool,
+    python_raises: bool,
     test: bool,
     kernel: Option<KernelOptions>,
     multi: bool,

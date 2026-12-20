@@ -31,6 +31,7 @@ pub struct Signature<'a> {
   /// A named host export in this build. Source access is checked at lookup.
   pub public: bool,
   pub(crate) python_defaults: bool,
+  pub(crate) python_raises: bool,
   pub test: bool,
   pub kernel: Option<KernelOptions>,
   pub(crate) binding: Option<&'a FunctionBinding>,
@@ -463,6 +464,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           binding,
           attributes: _,
           python_defaults,
+          python_raises,
           test,
           kernel,
           multi,
@@ -493,6 +495,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             name: &item.name,
             public: root && exported,
             python_defaults: *python_defaults,
+            python_raises: *python_raises,
             test: root && *test,
             kernel: *kernel,
             binding: binding.as_ref(),
@@ -512,6 +515,9 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           };
           if *python_defaults {
             signature.check_python_defaults()?;
+          }
+          if *python_raises {
+            signature.check_python_raises()?;
           }
           if let Some(FunctionBinding::Host(host)) = binding {
             let (params, result) = match host {

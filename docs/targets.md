@@ -61,6 +61,11 @@ Use `goo build -t ptx` for a device program containing the package's public [num
 
 WebAssembly and C supply every parameter in declaration order. Python callers can use [positional and keyword arguments](python.md#call-a-goo-function-by-name) for ordinary functions. Supply every argument unless the declaration uses [`#[python(defaults)]`](python.md#offer-defaults-to-python-callers). Direct Goo calls have their own [default argument rules](language.md#named-arguments).
 
+With [`#[python(raises)]`](python.md#return-a-checked-error-to-python),
+a Python caller receives the success value of a Goo `Result`. A string
+error raises `ValueError`. An exception object propagates unchanged.
+WebAssembly and C callers receive the complete `Result`.
+
 A unique public name keeps its source spelling. If two [file modules](language.md#packages-and-names) both export `score`, use the qualified names. For example, access `east::score` as `exports["east::score"]` in a Wasm host or `getattr(module, "east::score")` in Python. The same rule applies to public constants.
 
 A [`pub multi fn` group](language.md#public-overloads) belongs to the Goolang source interface. It creates no host symbol, even with one candidate. A separate module can expose an ordinary `pub fn` wrapper of the same name. Its host spelling stays short when it is the only export under that name.

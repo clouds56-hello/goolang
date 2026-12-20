@@ -1,61 +1,32 @@
 use super::*;
 
-fn check(target: &str, suffix: &str) {
-  let temp = tempdir().unwrap();
-  let root = temp.path();
-  let guide = include_str!("../../rfcs/0183-python-keyword-arguments.md")
-    .split_once("```rust\n")
-    .unwrap()
-    .1
-    .split_once("```")
-    .unwrap()
-    .0;
+fn check(target: &str) {
+  let rfc = include_str!("../../rfcs/0183-python-keyword-arguments.md");
+  let guide = rfc_sample(rfc, "rust");
   let fields = (0..300)
     .map(|i| format!("p{i}: i32"))
     .collect::<Vec<_>>()
     .join(", ");
   let wide = format!("pub fn wide({fields}) -> i32 {{ p1 + p257 + p299 }}");
   let sample = include_str!("../fixtures/python_keywords.goo");
-  write(root, "exports.goo", &format!("{sample}\n{guide}\n{wide}"));
-  success(
-    root,
-    &[
-      "build",
-      "-t",
-      target,
-      "exports.goo",
-      "-o",
-      &format!("exports.{suffix}"),
-    ],
-  );
-  let result = Command::new(goolang::python::interpreter())
-    .current_dir(root)
-    .args([
-      "-I",
-      "-X",
-      "dev",
-      "-c",
-      include_str!("../fixtures/python_keywords.py"),
-    ])
-    .output()
-    .unwrap();
-  assert!(
-    result.status.success(),
-    "{}\n{}",
-    String::from_utf8_lossy(&result.stdout),
-    String::from_utf8_lossy(&result.stderr)
+  let script = include_str!("../fixtures/python_keywords.py");
+  python_client(
+    target,
+    "exports",
+    &format!("{sample}\n{guide}\n{wide}"),
+    script,
   );
 }
 
 #[test]
 fn bytecode() {
-  check("python", "pyc");
+  check("python");
 }
 
 #[cfg(all(target_os = "linux", target_endian = "little"))]
 #[test]
 fn extension() {
-  check("extension", "so");
+  check("extension");
 }
 
 #[test]

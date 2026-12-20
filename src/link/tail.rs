@@ -161,6 +161,7 @@ fn dispatch(program: &mut Program, members: &[usize]) {
     kernel_options: Default::default(),
     parameter_labels: vec![],
     python_defaults: vec![],
+    python_raises: false,
     params,
     result,
     locals: scratch + count,

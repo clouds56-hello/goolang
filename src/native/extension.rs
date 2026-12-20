@@ -27,10 +27,11 @@ pub fn check_extension(program: &Program) -> Result<(), String> {
         ));
       }
     }
-    if !supported(&f.result, true) {
+    let (output, _) = f.python_result();
+    if !supported(output, true) {
       return Err(format!(
         "cannot return {} from `{}` through a native Python extension. Use a supported value or a PyObject wrapper.",
-        f.result, f.name
+        output, f.name
       ));
     }
   }
@@ -154,7 +155,8 @@ pub(super) fn generate(
       .iter()
       .map(|ty| inputs.converter(out, ty))
       .collect::<Vec<_>>();
-    let result = conversions.converter(&f.result);
+    let (output, error) = f.python_result();
+    let result = conversions.converter(output);
     if f.kernel {
       kernels::bindings(out, id, f);
     }
@@ -202,7 +204,32 @@ pub(super) fn generate(
       )
       .unwrap();
     }
-    writeln!(out, "  return {result}(f{id}(0, values));\n}}").unwrap();
+    if let Some(error) = error {
+      writeln!(
+        out,
+        "  W *outcome = data(f{id}(0, values));\n  if (outcome[0]) {{"
+      )
+      .unwrap();
+      if *error == Ty::Str {
+        out.push_str("    PyErr_SetObject(PyExc_ValueError, py_text(outcome[1]));\n");
+      } else {
+        out.push_str(
+          "    PyObject *exception = py_get(outcome[1]);
+    if (PyExceptionInstance_Check(exception))
+      PyErr_SetRaisedException(Py_NewRef(exception));
+    else
+      PyErr_SetString(PyExc_TypeError, \"expected an exception instance in Result::Err\");
+",
+        );
+      }
+      writeln!(
+        out,
+        "    py_error();\n  }}\n  return {result}(outcome[1]);\n}}"
+      )
+      .unwrap();
+    } else {
+      writeln!(out, "  return {result}(f{id}(0, values));\n}}").unwrap();
+    }
     let named = params.names.len() > params.positional_only;
     if f.kernel {
       writeln!(

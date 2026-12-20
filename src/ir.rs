@@ -130,10 +130,27 @@ pub struct Function {
   /// Per-call initializers for the final optional arguments of an export.
   #[serde(skip_serializing_if = "Vec::is_empty")]
   pub python_defaults: Vec<PythonDefault>,
+  /// Unwrap the outer Result only when called from a Python host.
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
+  pub python_raises: bool,
   pub result: Ty,
   /// Includes the implicit environment and parameters.
   pub locals: u32,
   pub body: Code,
+}
+
+impl Function {
+  pub(crate) fn python_result(&self) -> (&Ty, Option<&Ty>) {
+    if self.python_raises {
+      let outcome = self
+        .result
+        .outcome()
+        .expect("validated Python Result export");
+      (outcome.success, outcome.error)
+    } else {
+      (&self.result, None)
+    }
+  }
 }
 
 #[derive(Clone, Debug, serde::Serialize)]

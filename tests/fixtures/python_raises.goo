@@ -1,0 +1,49 @@
+use python::{PyObject, operator};
+
+type Checked<T> = Result<T, str>;
+type Attempt<T> = Result<T, PyObject>;
+pub const ValueError: i32 = 2;
+pub const BaseException: i32 = 3;
+pub fn issubclass() -> i32 { 4 }
+
+#[python(raises)]
+pub fn label(v1: str) -> Checked<int> { Result::Err(v1) }
+
+fn invoke(callback: PyObject) -> Attempt<PyObject> = operator::call;
+
+#[python(raises)]
+pub fn run(callback: PyObject) -> Attempt<PyObject> { invoke(callback) }
+
+#[python(raises)]
+pub fn reject(value: PyObject) -> Attempt<()> { Result::Err(value) }
+
+#[python(raises)]
+pub fn checked(ok: bool) -> Checked<()> {
+  if ok { Result::Ok(()) } else { Result::Err("🦀\x00海") }
+}
+
+#[python(raises)]
+pub fn batch(size: int) -> Checked<([int], bytearray)> {
+  let id = token_id(300, size)?;
+  Result::Ok(([id, 0n], b"abc"))
+}
+
+pub fn internal() -> bool {
+  let check = token_id;
+  check(300, 256).is_err() && checked(false).is_err() && batch(512).is_ok()
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn call(
+  prepare: PyObject, data: PyObject = prepare(), ok: bool = true,
+) -> Checked<PyObject> {
+  if !ok { return Result::Err("bad data"); }
+  Result::Ok(data)
+}
+
+macro pass($item: FunctionDecl) { $item.body }
+
+#[pass]
+#[python(raises)]
+pub fn annotation() -> Checked<int> { Result::Ok(42n) }

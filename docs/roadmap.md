@@ -129,6 +129,11 @@ on selected exports. [Installed clients](../tests/wheel_install.py)
 build a model, prepare tokens, train and score a file with those
 defaults on both hosts.
 
+A library can [return a checked error](python.md#return-a-checked-error-to-python)
+with `Result` and let a Python caller handle a `ValueError`. The
+[host tests](../tests/cli/python_raises.rs) also check that a Python
+exception keeps its identity when returned across a Goo call.
+
 ### 9. Control longer training runs
 
 The [learning-rate schedule](../workloads/byte_lm/README.md#schedule-the-learning-rate)
