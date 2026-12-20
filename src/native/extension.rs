@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 fn supported(ty: &Ty, output: bool) -> bool {
   match ty {
     Ty::List(_) | Ty::Tuple(_) => ty.parts().all(|t| supported(t, output)),
+    Ty::Union(_) => ty.checked_python_value(),
     Ty::Dict(key, value) if !output => **key == Ty::Str && supported(value, false),
     Ty::Dict(..) | Ty::Set(..) | Ty::Range | Ty::MemoryView => {
       output && ty.parts().all(|t| supported(t, true))
@@ -51,6 +52,11 @@ impl Inputs {
       return format!("input_{id}");
     }
     let snapshot = match ty {
+      Ty::Union(members) => python::union_input(
+        members,
+        &escape(format!("expected {ty}").as_bytes()),
+        |member| format!("{}(arg)", self.converter(out, member)),
+      ),
       Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => python::snapshot(ty, |item, value| {
         format!("{}({value})", self.converter(out, item))
       }),
@@ -61,19 +67,9 @@ impl Inputs {
     let name = format!("input_{id}");
     writeln!(out, "static W {name}(PyObject *arg) {{").unwrap();
     let check = match ty {
-      Ty::PyObject | Ty::PythonClass(_) => None,
-      Ty::Unit | Ty::NoneType => Some("arg == Py_None"),
-      Ty::I32 | Ty::Int => Some("PyLong_CheckExact(arg)"),
-      Ty::Bool => Some("PyBool_Check(arg)"),
+      Ty::PyObject | Ty::PythonClass(_) | Ty::Union(_) => None,
       Ty::Float => Some("PyFloat_CheckExact(arg) || PyLong_CheckExact(arg)"),
-      Ty::Complex => Some("PyComplex_CheckExact(arg)"),
-      Ty::Str => Some("PyUnicode_CheckExact(arg)"),
-      Ty::Bytes => Some("PyBytes_CheckExact(arg)"),
-      Ty::ByteArray => Some("PyByteArray_CheckExact(arg)"),
-      Ty::List(_) => Some("PyList_CheckExact(arg)"),
-      Ty::Dict(..) => Some("PyDict_CheckExact(arg)"),
-      Ty::Tuple(_) => Some("PyTuple_CheckExact(arg)"),
-      _ => unreachable!("validated extension input"),
+      _ => Some(python::exact_input(ty)),
     };
     if let Some(check) = check {
       writeln!(
@@ -84,7 +80,7 @@ impl Inputs {
       .unwrap();
     }
     match ty {
-      Ty::List(_) | Ty::Dict(..) => out.push_str(&snapshot),
+      Ty::List(_) | Ty::Dict(..) | Ty::Union(_) => out.push_str(&snapshot),
       Ty::Tuple(fields) => {
         writeln!(out, "  arity(arg, {});", fields.len()).unwrap();
         out.push_str(&snapshot);

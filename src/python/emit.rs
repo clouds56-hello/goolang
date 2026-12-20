@@ -8,6 +8,7 @@ mod limits;
 mod results;
 mod tabs;
 mod translation;
+mod unions;
 use super::*;
 use crate::{
   ir::{Context, Inst, Op, PythonOp, Reg},
@@ -272,7 +273,7 @@ impl Builder {
           // Registrations share the adapter's code but each function
           // owns its own defaults. An explicit Ellipsis remains a value.
           for arg in defaults {
-            self.load(arg.reg);
+            self.python_argument(arg);
           }
           self.asm.op(BuildTuple, defaults.len() as u32);
           self.global(&name, false);
@@ -289,23 +290,27 @@ impl Builder {
       // Goo has already evaluated the operands in source order. The
       // CPython store instructions take the assigned value first.
       PythonOp::SetAttribute(base, name, value) => {
-        self.pair(value.reg, *base);
+        self.python_argument(value);
+        self.load(*base);
         let id = self.name(name);
         self.asm.op(StoreAttr, id);
         self.literal(Literal::None);
       }
       PythonOp::SetItem(base, key, value) => {
-        self.load(value.reg);
-        self.pair(*base, key.reg);
+        self.python_argument(value);
+        self.load(*base);
+        self.python_argument(key);
         self.asm.op(StoreSubscript, 0);
         self.literal(Literal::None);
       }
       PythonOp::Slice(start, stop) => {
-        self.pair(start.reg, stop.reg);
+        self.python_argument(start);
+        self.python_argument(stop);
         self.asm.op(BuildSlice, 2);
       }
       PythonOp::Index(base, key) => {
-        self.pair(*base, key.reg);
+        self.load(*base);
+        self.python_argument(key);
         self.asm.op(BinarySubscript, 0);
       }
       PythonOp::Unpack(source, width) => {
@@ -373,7 +378,8 @@ impl Builder {
         value,
         expand,
       } => {
-        self.pair(*list, value.reg);
+        self.load(*list);
+        self.python_argument(value);
         self
           .asm
           .op(if *expand { ListExtend } else { ListAppend }, 1);
@@ -394,10 +400,10 @@ impl Builder {
         self.load(*dict);
         if let Some(name) = label {
           self.literal(Literal::Text(name.clone()));
-          self.load(value.reg);
+          self.python_argument(value);
           self.asm.op(BuildMap, 1);
         } else {
-          self.load(value.reg);
+          self.python_argument(value);
         }
         self.asm.op(DictMerge, 1);
         for _ in 0..4 {
@@ -426,7 +432,7 @@ impl Builder {
       } => {
         self.callable(|b| b.load(*function));
         for arg in args {
-          self.load(arg.reg);
+          self.python_argument(arg);
         }
         if keywords.is_empty() {
           self.asm.op(Call, args.len() as u32);
@@ -471,7 +477,17 @@ impl Builder {
       self.load(value);
       return;
     }
+    if let Ty::Union(members) = ty {
+      self.union_input(value, members, message, |f, member| {
+        f.python_payload(value, member);
+      });
+      return;
+    }
     inputs::require(self, ty, value, message);
+    self.python_payload(value, ty);
+  }
+
+  fn python_payload(&mut self, value: Reg, ty: &Ty) {
     match ty {
       Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
         self.convert_sequence(value, ty, Transfer::FromPython);

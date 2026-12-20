@@ -15,6 +15,7 @@ pub(crate) fn argument(ty: &Ty, span: Span) -> Result<()> {
       Ok(())
     }
     ty if ty.scalar().is_some() => Ok(()),
+    Ty::Union(_) if checked_value(ty) => Ok(()),
     Ty::List(_) | Ty::Dict(..) | Ty::Set(..) | Ty::Tuple(_) => {
       ty.parts().try_for_each(|item| argument(item, span))
     }
@@ -29,12 +30,7 @@ pub(crate) fn argument(ty: &Ty, span: Span) -> Result<()> {
 // A checked binding result or callback argument can contain nested
 // containers. A field expecting None must say so.
 pub(crate) fn checked_value(ty: &Ty) -> bool {
-  match ty {
-    Ty::List(_) | Ty::Tuple(_) => ty.parts().all(checked_value),
-    Ty::Dict(key, value) => **key == Ty::Str && checked_value(value),
-    Ty::PyObject | Ty::PythonClass(_) | Ty::ByteArray => true,
-    _ => ty.scalar().is_some(),
-  }
+  ty.checked_python_value()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

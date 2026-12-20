@@ -348,7 +348,8 @@ impl Builder<'_, '_> {
             match ty {
               Ty::I32 => "an exact Python int for Goo i32".to_owned(),
               Ty::NoneType => "None".to_owned(),
-              Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => ty.to_string(),
+              Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) =>
+                ty.to_string(),
               _ => format!("an exact Python {ty}"),
             }
           ),
@@ -489,7 +490,7 @@ impl Builder<'_, '_> {
       Ty::PyObject => return value,
       Ty::I32 => format!("{name} must return an exact Python int for Goo i32"),
       Ty::NoneType => format!("{name} must return None"),
-      Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
+      Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) => {
         format!("{name} must return {ty}")
       }
       _ => format!("{name} must return an exact Python {ty}"),
@@ -786,6 +787,31 @@ impl Builder<'_, '_> {
   }
 
   fn python_input(&mut self, value: Value, input: Option<&Input>, span: Span) -> Result<Value> {
+    if let Some(Input::Python(Ty::Union(members))) = input {
+      // Python receives only the payload. A narrower union does not
+      // need retagging, even when a Goo i32 fills Python's int arm.
+      let fits = |ty: &Ty| {
+        members.iter().any(|member| {
+          ty == member
+            || match (ty, member) {
+              (Ty::I32, Ty::Int) => true,
+              (Ty::PythonClass(actual), Ty::PythonClass(expected)) => {
+                self
+                  .env
+                  .python
+                  .accepts(self.env.scopes, span, actual, expected)
+              }
+              _ => false,
+            }
+        })
+      };
+      if match &value.ty {
+        Ty::Union(actual) => actual.iter().all(fits),
+        concrete => fits(concrete),
+      } {
+        return Ok(value);
+      }
+    }
     if let (Ty::PythonClass(actual), Some(Input::Python(ty @ Ty::PythonClass(expected)))) =
       (&value.ty, input)
       && actual != expected

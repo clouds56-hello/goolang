@@ -55,6 +55,69 @@ pub(super) fn instance(value: &str, path: &str, message: &str) -> String {
   )
 }
 
+pub(super) fn exact_input(ty: &Ty) -> &'static str {
+  match ty {
+    Ty::Unit | Ty::NoneType => "arg == Py_None",
+    Ty::I32 | Ty::Int => "PyLong_CheckExact(arg)",
+    Ty::Bool => "PyBool_Check(arg)",
+    Ty::Float => "PyFloat_CheckExact(arg)",
+    Ty::Complex => "PyComplex_CheckExact(arg)",
+    Ty::Str => "PyUnicode_CheckExact(arg)",
+    Ty::Bytes => "PyBytes_CheckExact(arg)",
+    Ty::ByteArray => "PyByteArray_CheckExact(arg)",
+    Ty::List(_) => "PyList_CheckExact(arg)",
+    Ty::Dict(..) => "PyDict_CheckExact(arg)",
+    Ty::Tuple(_) => "PyTuple_CheckExact(arg)",
+    _ => unreachable!("expected a Python built-in kind"),
+  }
+}
+
+// The same discriminator serves public arguments and checked results.
+// The payload conversion retains each boundary's own range rules.
+pub(super) fn union_input(
+  members: &[Ty],
+  message: &str,
+  mut convert: impl FnMut(&Ty) -> String,
+) -> String {
+  let mut body = String::new();
+  let mut classes = String::new();
+  for (tag, ty) in members.iter().enumerate() {
+    if let Ty::PythonClass(path) = ty {
+      writeln!(
+        classes,
+        "  if (py_is_instance(arg, {})) {{
+    if (match >= 0) {{
+      PyErr_SetString(PyExc_TypeError, \"ambiguous Python union member\");
+      py_error();
+    }}
+    match = {tag};
+  }}",
+        escape(path.as_bytes())
+      )
+      .unwrap();
+    } else {
+      writeln!(
+        body,
+        "  if ({}) return py_tagged({tag}, {});",
+        exact_input(ty),
+        convert(ty)
+      )
+      .unwrap();
+    }
+  }
+  if !classes.is_empty() {
+    body.push_str("  int match = -1;\n");
+    body.push_str(&classes);
+    body.push_str("  if (match >= 0) return py_tagged((W)match, py_hold(Py_NewRef(arg)));\n");
+  }
+  writeln!(
+    body,
+    "  PyErr_SetString(PyExc_TypeError, {message});\n  py_error();"
+  )
+  .unwrap();
+  body
+}
+
 pub(super) fn imports(out: &mut String, paths: &BTreeSet<String>) {
   out.push_str(include_str!("python.c"));
   out.push_str("static void py_imports(void) {\n");
@@ -190,7 +253,7 @@ pub(super) fn keyword_dispatch(
 pub(super) struct Conversions {
   ids: BTreeMap<Ty, usize>,
   checked_results: bool,
-  result_sequences: BTreeMap<Ty, usize>,
+  result_converters: BTreeMap<Ty, usize>,
   pub definitions: String,
 }
 
@@ -272,6 +335,14 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
       Ty::List(_) => format!("return py_list(value, {});", children[0]),
       Ty::Dict(..) => format!("return py_dict(value, {}, {});", children[0], children[1]),
       Ty::Set(_, frozen) => format!("return py_set(value, {}, {frozen});", children[0]),
+      Ty::Union(_) => {
+        let mut body = String::from("switch (data(value)[0]) {\n");
+        for (tag, convert) in children.iter().enumerate() {
+          writeln!(body, "    case {tag}: return {convert}(data(value)[1]);").unwrap();
+        }
+        body.push_str("    default: trap(\"invalid Python union tag\");\n  }");
+        body
+      }
       Ty::Tuple(_) => {
         let mut body = format!(
           "PyObject *tuple = checked(PyTuple_New({}));\n",
@@ -317,14 +388,14 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
   }
 
   fn result_sequence(&mut self, ty: &Ty) -> String {
-    if let Some(id) = self.result_sequences.get(ty) {
+    if let Some(id) = self.result_converters.get(ty) {
       return format!("result_sequence_{id}");
     }
     let body = snapshot(ty, |item, value| {
       self.result_value(value, item, &format!("expected {item} in Python container"))
     });
-    let id = self.result_sequences.len();
-    self.result_sequences.insert(ty.clone(), id);
+    let id = self.result_converters.len();
+    self.result_converters.insert(ty.clone(), id);
     let name = format!("result_sequence_{id}");
     let size = match ty {
       Ty::List(_) => "  result_limit(PyList_GET_SIZE(arg), GOO_RESULT_LIMIT / sizeof(W));".into(),
@@ -346,11 +417,33 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     name
   }
 
+  fn result_union(&mut self, ty: &Ty, members: &[Ty]) -> String {
+    if let Some(id) = self.result_converters.get(ty) {
+      return format!("result_union_{id}");
+    }
+    let body = union_input(members, "message", |member| {
+      self.result_value("arg", member, &format!("expected {member}"))
+    });
+    let id = self.result_converters.len();
+    self.result_converters.insert(ty.clone(), id);
+    let name = format!("result_union_{id}");
+    writeln!(
+      self.definitions,
+      "static W {name}(PyObject *arg, const char *message) {{\n{body}}}"
+    )
+    .unwrap();
+    name
+  }
+
   fn result_value(&mut self, value: &str, ty: &Ty, message: &str) -> String {
     let sequence;
     let (class, convert) = match ty {
       Ty::PyObject => return format!("py_hold(Py_NewRef({value}))"),
       Ty::PythonClass(path) => return instance(value, path, message),
+      Ty::Union(members) => {
+        let function = self.result_union(ty, members);
+        return format!("{function}({value}, {})", escape(message.as_bytes()));
+      }
       Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
         sequence = self.result_sequence(ty);
         let class = match ty {

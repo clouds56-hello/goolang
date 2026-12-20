@@ -195,9 +195,11 @@ fn emit_module(
     module.define(&internal, f.finish()?);
     if function.public || program.entry == Some(id) {
       inputs.prepare(&mut module, &function.params)?;
+      let public = wrapper(function, &internal, version, &inputs);
+      module.link_python_results(&public)?;
       module.define_with_defaults(
         &function.name,
-        wrapper(function, &internal, version, &inputs)?,
+        public.finish()?,
         function.python_defaults.len() as u32,
       );
     }
@@ -251,7 +253,7 @@ fn wrapper(
   internal: &str,
   version: Version,
   inputs: &inputs::Inputs,
-) -> Result<Code> {
+) -> Builder {
   let count = function.params.len() as u32;
   let mut f = Builder::new(version, &function.name, count, count, false);
   let params = Parameters::new(function);
@@ -297,11 +299,14 @@ fn wrapper(
     f.asm.op(IsOp, 1);
   }
   f.asm.op(Call, count + flags + 1);
-  if let Some(error) = function.python_result().1 {
+  let (result, error) = function.python_result();
+  if result.has_python_union() {
+    f.callback_result(result, error);
+  } else if let Some(error) = error {
     f.unwrap_export(error);
   }
   f.asm.op(ReturnValue, 0);
-  f.finish()
+  f
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

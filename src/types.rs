@@ -1,6 +1,7 @@
 //! Static types used for name resolution, overload selection, and lowering.
 
 mod name;
+mod python;
 
 use crate::{Diagnostic, Span};
 use goo_runtime::Kind;

@@ -1,6 +1,6 @@
 # RFC 0263 · Check Python optionals and unions
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Union dispatch](0007-union-dispatch.md), [Python extensions](0144-python-extensions.md), [Python callbacks](0167-python-callbacks.md), [Python types](0259-python-type-sources.md), [Overloads](0262-python-overloads.md)
 
@@ -120,4 +120,11 @@ two containers of the same kind need separate rules.
 
 ## Decision and evidence
 
-Proposed after the Python interop roadmap discussion.
+Implemented after local discussion and Codex self-review. Exact
+kinds and unique class matches give both Python hosts the same
+discriminator. [Tests](../tests/cli/python_unions.rs) exercise the
+guide, checked ascriptions, class protocol errors, ambiguity and
+dynamic fallback. A [Python client](../tests/fixtures/python_unions.py)
+checks public arguments and results, callbacks, expansion, container
+snapshots and object identity. The [PyTorch comparison](../tests/cli/python_types.rs)
+checks an optional weight against the original tensor, loss and gradients.

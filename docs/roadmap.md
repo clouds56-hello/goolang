@@ -8,7 +8,7 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The next interoperability gap is Python optional and union types.
+Move one component from an existing Python training project to Goo.
 Use the
 [existing Python clients](../workloads/causal_epoch/README.md#verify-a-migration)
 to check that better inference preserves object identity, hooks,
@@ -774,6 +774,15 @@ mutable fields reach Python.
 `Linear` through `layer.to(x).eval()`. [Tests](../tests/cli/python_overloads.rs)
 cover distinct result types, keyword-only calls, dynamic arguments
 and a runtime implementation with side effects.
+
+### 84. Carry Python optional values through calls
+
+[Optional and union types](python.md#handle-optional-and-union-values)
+let a Goo guard narrow a Python result. [Boundary tests](../tests/cli/python_unions.rs)
+pass plain Python values through callbacks, containers and public
+exports. The [PyTorch test](../tests/cli/python_types.rs) reads
+`CrossEntropyLoss.weight` and compares loss and gradients with and
+without class weights on both hosts.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

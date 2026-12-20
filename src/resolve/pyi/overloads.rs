@@ -87,6 +87,8 @@ fn possible(actual: &Ty, expected: &Ty, accepts: &impl Fn(&str, &str) -> bool) -
   }
   match (actual, expected) {
     (Ty::PyObject | Ty::Never, _) | (Ty::I32, Ty::Int) => true,
+    (Ty::Union(items), _) => items.iter().any(|ty| possible(ty, expected, accepts)),
+    (_, Ty::Union(items)) => items.iter().any(|ty| possible(actual, ty, accepts)),
     (Ty::PythonClass(a), Ty::PythonClass(b)) => accepts(a, b),
     (Ty::List(a), Ty::List(b)) => possible(a, b, accepts),
     (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => possible(ak, bk, accepts) && possible(av, bv, accepts),

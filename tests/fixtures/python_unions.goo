@@ -1,0 +1,60 @@
+use python::{PyObject, union_api as api};
+use python::union_api::{Item, Child};
+
+type Maybe = Item | None;
+type Row = (str, Maybe);
+type Numeric = bool | int | float | complex | None;
+
+#[pyi]
+fn api::identity(value: Maybe) -> Maybe;
+
+pub fn explicit(value: PyObject) -> Maybe { value$(Item | None) }
+pub fn bound(x: Maybe) -> Maybe = api::identity;
+pub fn declared(x: Maybe) -> Maybe { api::identity(x) }
+pub fn call(x: Maybe) -> Maybe { api::echo(value: x) }
+pub fn derived(x: Child) -> Maybe { api::echo(x) }
+pub fn direct(x: Child, take: bool) -> Child | None { x.select(take) }
+
+#[python(defaults)]
+pub fn defaulted(x: Maybe = None) -> Maybe { api::echo(x) }
+
+pub fn value(x: Maybe) -> int {
+  let y = api::echo(x);
+  if y is None { return -1n; }
+  y.n + 1n
+}
+
+pub fn scalar(x: i32 | None) -> str {
+  let answer = api::scalar(x);
+  if answer is None { return "missing"; }
+  if answer is str { return answer.upper(); }
+  str(answer + 1n)
+}
+
+pub fn numbers(x: Numeric) -> Numeric { x }
+pub fn choose(x: int | None) -> int { api::choose(x) + 2n }
+
+pub fn nested(rows: [Row]) -> dict<str, Maybe> { api::pairs(rows) }
+pub fn checked(x: PyObject) -> [Maybe] | None { x$([Maybe] | None) }
+pub fn buffer(x: PyObject) -> bytearray | None { x$(bytearray | None) }
+
+pub fn recover(fetch: PyObject) -> bool {
+  PyObject::attempt(() => fetch()$(Item | None)).is_ok()
+}
+
+pub fn callback(x: Maybe) -> PyObject {
+  PyObject::named_callback(call, x: x)
+}
+
+pub fn saved(f: PyObject, x: Maybe) -> Maybe {
+  let echo = f$((Maybe) => Maybe);
+  echo(x)
+}
+
+pub fn send(f: PyObject, box: PyObject, x: Maybe) {
+  box.attr = x;
+  box.values[0] = x;
+  f(x, item: x);
+  let args = [x, None];
+  f(*args, item: x);
+}

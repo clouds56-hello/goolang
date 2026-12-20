@@ -6,6 +6,8 @@ mod attributes;
 mod inheritance;
 #[path = "python_overloads.rs"]
 mod overloads;
+#[path = "python_unions.rs"]
+mod unions;
 
 const GUIDE: &str = include_str!("../../rfcs/0259-python-type-sources.md");
 const SUPPORT: &str = include_str!("../fixtures/pyi_support.pyi");
@@ -395,7 +397,7 @@ def duplicate() -> str: ...
 def unsupported() -> dict[int, int]: ...
 def nested() -> list[NotAClass]: ...
 def uncertain() -> Any: ...
-def union() -> int | str: ...
+def union() -> int | Any: ...
 def untyped(x):
   return x
 
@@ -479,7 +481,7 @@ fn torch_annotations_preserve_hooks_and_gradients() {
     "src/main.goo",
     r#"
 use python::torch::Tensor;
-use python::torch::nn::Linear;
+use python::torch::nn::{Linear, CrossEntropyLoss};
 use python::PyObject;
 
 multi fn typed(x: Tensor) -> bool { true }
@@ -504,6 +506,13 @@ pub fn compare(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
   (direct, called$Tensor)
 }
 
+pub fn loss(input: Tensor, target: Tensor, weight: Tensor | None) -> (Tensor, Tensor | None) {
+  let criterion = CrossEntropyLoss(weight: weight);
+  let saved = criterion.weight;
+  if saved is not None { assert(typed(saved)); };
+  (criterion.forward(input, target), saved)
+}
+
 pub fn saved(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
   let forward = layer.forward$((Tensor) => Tensor);
   let invoke = layer$((Tensor) => Tensor);
@@ -517,7 +526,20 @@ pub fn saved(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
       host,
       "linear",
       ".",
-      include_str!("../fixtures/linear_hooks.py"),
+      concat!(
+        include_str!("../fixtures/linear_hooks.py"),
+        r#"
+for weight in (None, torch.tensor([1.0, 3.0])):
+  logits = torch.tensor([[0.4, 0.8], [0.7, 0.1]], requires_grad=True)
+  target = torch.tensor([0, 1])
+  expected = torch.nn.functional.cross_entropy(logits, target, weight=weight)
+  actual, saved = linear.loss(logits, target, weight)
+  assert saved is weight
+  assert torch.equal(actual, expected)
+  assert torch.equal(torch.autograd.grad(actual, logits)[0],
+    torch.autograd.grad(expected, logits)[0])
+"#
+      ),
     );
   }
   write(

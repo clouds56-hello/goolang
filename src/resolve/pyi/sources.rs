@@ -262,7 +262,7 @@ impl Module {
 fn attribute_value(ty: &Ty) -> bool {
   match ty {
     Ty::PythonClass(_) => true,
-    Ty::Tuple(items) => items.iter().all(attribute_value),
+    Ty::Tuple(items) | Ty::Union(items) => items.iter().all(attribute_value),
     _ => ty.scalar().is_some(),
   }
 }
@@ -316,6 +316,9 @@ impl Annotations<'_> {
 
   fn annotation(&mut self, expr: Option<&Expr>) -> Option<Ty> {
     let ty = self.ty(expr?, 32)?;
+    if !ty.checked_python_value() {
+      return None;
+    }
     TypeSize::default().include(&ty, Span::default()).ok()?;
     Some(ty)
   }
@@ -361,6 +364,10 @@ impl Annotations<'_> {
         Constant::Str(text) => self.ty(&reader::quoted(text)?, depth),
         _ => None,
       },
+      Expr::BinOp(b) if b.op == rustpython_parser::ast::Operator::BitOr => Some(Ty::union(vec![
+        self.ty(&b.left, depth)?,
+        self.ty(&b.right, depth)?,
+      ])),
       Expr::Subscript(sub) => {
         let path = self.module.path(&sub.value)?;
         let fields = match sub.slice.as_ref() {
@@ -368,6 +375,16 @@ impl Annotations<'_> {
           item => std::slice::from_ref(item),
         };
         match (path.as_str(), fields) {
+          ("typing.Optional" | "typing_extensions.Optional", [inner]) => {
+            Some(Ty::union(vec![self.ty(inner, depth)?, Ty::NoneType]))
+          }
+          ("typing.Union" | "typing_extensions.Union", [_, ..]) => {
+            let arms = fields
+              .iter()
+              .map(|field| self.ty(field, depth))
+              .collect::<Option<_>>()?;
+            Some(Ty::union(arms))
+          }
           ("list" | "builtins.list" | "typing.List", [element]) => {
             Some(Ty::list(self.ty(element, depth)?))
           }

@@ -29,7 +29,9 @@ fn expected(ty: &Ty) -> Option<&'static str> {
 }
 
 fn checked(ty: &Ty) -> bool {
-  matches!(ty, Ty::PythonClass(_)) || expected(ty).is_some()
+  matches!(ty, Ty::PythonClass(_))
+    || expected(ty).is_some()
+    || matches!(ty, Ty::Union(_) if ty.checked_python_value())
 }
 
 fn require_kind(f: &mut Builder, ty: &Ty, slot: u32) {
@@ -39,6 +41,17 @@ fn require_kind(f: &mut Builder, ty: &Ty, slot: u32) {
 // Imported classes use the instance protocol. Scalar and collection
 // checks require exact built-ins, including when nested in a snapshot.
 pub(super) fn require(f: &mut Builder, ty: &Ty, slot: u32, message: &str) {
+  if !checked(ty) {
+    return;
+  }
+  test(f, ty, slot);
+  let valid = f.asm.label();
+  f.asm.jump(PopJumpIfTrue, valid);
+  f.raise("$TypeError", message);
+  f.asm.mark(valid);
+}
+
+pub(super) fn test(f: &mut Builder, ty: &Ty, slot: u32) {
   if let Ty::PythonClass(path) = ty {
     let class = format!("$python.{path}");
     // Test the actual metaclass, even when a non-class object
@@ -64,12 +77,8 @@ pub(super) fn require(f: &mut Builder, ty: &Ty, slot: u32, message: &str) {
     f.global(name, false);
     f.asm.op(IsOp, 0);
   } else {
-    return;
+    unreachable!("a checked Python member has a kind or class");
   }
-  let valid = f.asm.label();
-  f.asm.jump(PopJumpIfTrue, valid);
-  f.raise("$TypeError", message);
-  f.asm.mark(valid);
 }
 
 // Locals in a sequence checker. OUTPUT starts as INPUT. Write only
@@ -90,6 +99,19 @@ impl Inputs {
       match ty {
         Ty::List(item) => self.prepare(module, std::slice::from_ref(item))?,
         Ty::Tuple(fields) => self.prepare(module, fields)?,
+        Ty::Union(members) if ty.checked_python_value() => {
+          self.prepare(module, members)?;
+          let name = format!("$sequence{}", self.sequences.len());
+          let mut f = Builder::new(module.asm.version, &name, 1, 1, false);
+          f.union_input(INPUT, members, &format!("expected {ty}"), |f, member| {
+            self.check(f, member, INPUT);
+            f.load(INPUT);
+          });
+          f.asm.op(ReturnValue, 0);
+          module.define(&name, f.finish()?);
+          self.sequences.insert(ty.clone(), name);
+          continue;
+        }
         Ty::Dict(key, _) if **key == Ty::Str => {
           self.dictionary(module, ty)?;
           continue;

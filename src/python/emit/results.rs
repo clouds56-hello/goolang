@@ -15,6 +15,7 @@ impl Transfer {
       Self::FromPython => *ty != Ty::PyObject,
       Self::ToPython => match ty {
         Ty::List(_) | Ty::Dict(..) | Ty::ByteArray => true,
+        Ty::Union(_) => ty.checked_python_value(),
         Ty::Tuple(fields) => fields.iter().any(|field| self.needs_conversion(field)),
         _ => false,
       },
@@ -45,7 +46,7 @@ impl Builder {
 
   // Only the adapter unwraps errors. Ordinary calls retain their
   // tagged result. Copy mutable fields even when the value was captured.
-  pub(super) fn callback_result(&mut self, ty: &Ty, error: Option<&Ty>) {
+  pub(in crate::python) fn callback_result(&mut self, ty: &Ty, error: Option<&Ty>) {
     if let Some(error) = error {
       self.unwrap_export(error);
     }
@@ -57,8 +58,38 @@ impl Builder {
     }
   }
 
+  pub(super) fn python_argument(&mut self, arg: &crate::ir::PythonArg) {
+    if arg.ty.has_python_union() {
+      self.snapshot(arg.reg, &arg.ty);
+    } else {
+      self.load(arg.reg);
+    }
+  }
+
   fn snapshot(&mut self, value: Reg, ty: &Ty) {
-    if *ty == Ty::ByteArray {
+    if let Ty::Union(members) = ty {
+      let done = self.asm.label();
+      for (tag, member) in members.iter().enumerate() {
+        if !Transfer::ToPython.needs_conversion(member) {
+          continue;
+        }
+        let next = self.asm.label();
+        self.field(value, 0);
+        self.int(tag as i64);
+        self.asm.op(CompareOp, EQ);
+        self.asm.jump(PopJumpIfFalse, next);
+        self
+          .result_types
+          .insert((Transfer::ToPython, member.clone()));
+        self.global(&Transfer::ToPython.converter(member), true);
+        self.field(value, 1);
+        self.asm.op(Call, 1);
+        self.asm.jump(JumpForward, done);
+        self.asm.mark(next);
+      }
+      self.field(value, 1);
+      self.asm.mark(done);
+    } else if *ty == Ty::ByteArray {
       self.global("$bytearray", true);
       self.load(value);
       self.asm.op(Call, 1);

@@ -95,7 +95,8 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
   `int(py::len(obj))`.
 - Calls evaluate the callable first, then positional arguments, then
   keyword values in written order. The bytecode target passes primitives,
-  containers, tuples and Python objects directly. Foreign code must
+  containers, tuples and Python objects directly, except when it needs to
+  [remove union tags](#handle-optional-and-union-values). Foreign code must
   preserve the declared types of mutable Goo collections. Keep a mutable
   Python collection as a `PyObject` when its element types can change.
   The native executable passes Goo containers as snapshots. On both
@@ -680,6 +681,44 @@ A conflict or no match leaves the call dynamic. An expanded call
 such as `f(*args)` needs agreement across the whole group.
 Python still chooses what to do at runtime.
 
+### Handle optional and union values
+
+Python's `Optional[Tensor]`, `Union[Tensor, None]` and `Tensor | None`
+all give Goo the type `Tensor | None`. Use an immutable local and
+test it before using a tensor method. With [installed PyTorch
+annotations](#use-an-installed-library), this also works for
+`weight` inherited by `CrossEntropyLoss`.
+
+```rust
+use python::torch::nn::CrossEntropyLoss;
+
+fn weight_count(criterion: CrossEntropyLoss) -> int {
+  let weight = criterion.weight;
+  if weight is None { return 0n; }
+  int(weight.numel())
+}
+```
+
+When the source is dynamic and `Tensor` is imported, write
+`let grad = parameter.grad$(Tensor | None);` for a checked read.
+The parentheses make the union part of the type. A [runnable
+standard library example](../rfcs/0263-python-union-types.md#guide)
+uses the same guard with `re.search`.
+
+Both Python targets accept and return a plain value at the boundary.
+A Python caller supplies a tensor or `None` to a `Tensor | None`
+parameter. A returned tensor keeps its Python identity. This works
+in callbacks and in typed lists, fixed tuples and dictionaries with
+string keys. Containers that need tag conversion can be copied.
+
+Goo first matches an exact built-in kind. A `bool` stays distinct
+from an `int`. If no built-in matches, precisely one imported class
+must match. A missing or ambiguous match raises `TypeError`.
+[Checked unions](../rfcs/0263-python-union-types.md) exclude
+`i32 | int`, `PyObject | None` and alternatives with the same
+container kind, such as `[int] | [str]`. If a Python annotation
+contains an unsupported member, that position stays dynamic.
+
 ### Choose a source of types
 
 | Situation | Write |
@@ -712,7 +751,8 @@ takes priority for that operation in its file.
   A dynamic argument keeps its Python identity. A class parameter
   checks the instance, including a known subclass.
 - Results can be scalars, `None`, `bytearray`, class references,
-  lists, fixed tuples or dictionaries with `str` keys. Goo validates
+  lists, fixed tuples, dictionaries with `str` keys and supported
+  unions. Goo validates
   a known result at runtime. An outdated annotation can fail there.
   Use [`PyObject::attempt`](#recover-from-python-exceptions) to
   handle that error.
@@ -721,7 +761,7 @@ takes priority for that operation in its file.
   receiver. A named base class stays that base class. An untyped
   override hides the base signature. If a base is missing or the
   order is uncertain, only direct declarations are usable.
-- Unsupported annotations such as `Any` or a union leave that position
+- Unsupported annotations such as `Any` leave that position
   dynamic. An unknown result is a `PyObject`. Missing files, syntax
   the reader cannot parse, ambiguous overloads and
   decorated functions can also leave a call dynamic. See
@@ -862,6 +902,7 @@ carry no attributes.
 | `bytearray` | Exact built-in, copied into a snapshot |
 | `[T]`, tuple | [Built-in list or fixed-length tuple with checked elements](#check-list-and-tuple-results) |
 | `dict<str, T>` | [String dictionary with checked values](#check-string-dictionaries) |
+| `A \| B` | [A value matching a supported union member](#handle-optional-and-union-values) |
 
 The built-in scalar and container checks reject subclasses and never invoke a conversion method on
 a mismatched value. Python `True` is a valid `bool` and fails both
@@ -1108,7 +1149,8 @@ Python must supply every argument positionally, including parameters
 with defaults. Use `PyObject` to accept any Python value and keep its
 identity. For `None`, `bool`, `i32`, `int`, `float`, `complex`, `str`,
 `bytes` and `bytearray` the [typed result checks](#declare-a-typed-python-function)
-apply to each argument. The result can use the same types or `()`,
+apply to each argument. [Supported unions](#handle-optional-and-union-values)
+use the same checks. The result can use the same types or `()`,
 which returns Python `None`. An escaping Python exception reaches the
 caller. The callback remains usable after a failed call.
 

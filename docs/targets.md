@@ -184,7 +184,7 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | `set<T>` or `frozenset<T>` | Pointer to count then one word per distinct element in ascending order | `set` or `frozenset` |
 | Tuple or struct | Pointer to fields in order | `tuple` in field order |
 | Enum | Pointer to variant tag then payload fields | Tuple starting with the tag |
-| Union | Pointer to tag then one payload word | Pair of tag and payload |
+| Union | Pointer to tag then one payload word | Plain value for [checked Python unions](python.md#handle-optional-and-union-values), otherwise a tag and payload pair in bytecode |
 | Function value | Pointer to table index then captures | Tuple of internal function and captures |
 
 All variable byte counts are unsigned 32-bit values. For example, `int` value `255` has a count of 2 followed by `ff 00`. The high zero byte keeps the integer positive. [Integer byte conversions](primitives.md#integer-bits-and-bytes) let a program choose the width, order and signedness of bytes in a data file independently of this host layout. A `float` parameter or result crosses the host boundary directly, including public constants. Within a list, record or union it occupies one pointer slot. See the [native Python tests](../tests/python.rs) and [Wasm host tests](../tests/wasm.rs) for executable examples.
@@ -210,6 +210,8 @@ A dictionary pair is two words containing its key and value. Each key must be di
 Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` and `Err` use one. Closure layouts are internal to the compiled package. To invoke a returned closure from a host, pass it back to a public Goolang function such as [`recall`](../tests/fixtures/append_context.goo). Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
 
 ### Union tags
+
+Both Python hosts pass and return the active value for [supported unions](python.md#handle-optional-and-union-values). The tag rules below apply to Wasm and to bytecode exports with other union types, such as unions of Goo records.
 
 Read the `Union` member list in `goo ir` for the relevant parameter or result. The first member uses tag zero, the second uses one, and so on. A wider union can assign a different tag to the same type. Use the order shown in the signature, even when the names appear out of alphabetical order.
 

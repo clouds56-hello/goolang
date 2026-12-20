@@ -175,7 +175,7 @@ static W py_callable(PyObject *value) {
 
 // Check the class before invoking its instance protocol. A tuple of
 // types is a valid isinstance argument but is not a class declaration.
-static W py_instance(PyObject *value, const char *path, const char *message) {
+static bool py_is_instance(PyObject *value, const char *path) {
   PyObject *cls = PyDict_GetItemString(imports, path);
   if (!cls || !PyType_Check(cls)) {
     PyErr_Format(PyExc_TypeError, "expected a Python class at %s", path);
@@ -183,11 +183,26 @@ static W py_instance(PyObject *value, const char *path, const char *message) {
   }
   int ok = PyObject_IsInstance(value, cls);
   if (ok < 0) py_error();
-  if (!ok) {
+  return ok != 0;
+}
+
+static W py_instance(PyObject *value, const char *path, const char *message) {
+  if (!py_is_instance(value, path)) {
     PyErr_SetString(PyExc_TypeError, message);
     py_error();
   }
   return py_hold(Py_NewRef(value));
+}
+
+// Building the union can collect. Keep a converted reference live
+// until its containing pair is allocated.
+static W py_tagged(W tag, W payload) {
+  W *pair = gc_enter(2);
+  pair[0] = tag;
+  pair[1] = payload;
+  W result = pack(pair, 2);
+  gc_leave();
+  return result;
 }
 
 static W py_imported(const char *path) {
