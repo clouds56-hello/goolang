@@ -257,3 +257,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0236](0236-activation-checkpointing.md) | Activation checkpointing for the rotary decoder | Implemented |
 | [0237](0237-rotary-weight-tying.md) | Tied vocabulary weights for the rotary decoder | Implemented |
 | [0238](0238-python-callback-defaults.md) | Explicit defaults for Python keyword callbacks | Proposed |
+| [0239](0239-llama-weight-transfer.md) | Transfer weights between Python and Goo rotary decoders | Proposed |
