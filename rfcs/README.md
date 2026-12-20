@@ -234,3 +234,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0213](0213-python-call-expansion.md) | Expand arguments in Python calls | Proposed |
 | [0214](0214-data-parallel-training.md) | Token-weighted data parallel training | Proposed |
 | [0215](0215-generation-cache.md) | Reuse attention keys and values during generation | Proposed |
+| [0216](0216-parallel-record-restart.md) | Restart data parallel training on JSON Lines shards | Proposed |
