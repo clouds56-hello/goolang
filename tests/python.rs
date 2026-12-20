@@ -3841,6 +3841,12 @@ fn byte_lm_resume() {
 
 #[test]
 #[ignore = "requires PyTorch in the selected CPython environment"]
+fn byte_lm_deterministic() {
+  run_data_pipeline("deterministic");
+}
+
+#[test]
+#[ignore = "requires PyTorch in the selected CPython environment"]
 fn byte_lm_evaluation() {
   run_data_pipeline("evaluation");
 }
@@ -3984,6 +3990,7 @@ fn default_dimensions(cmd: &mut Command) -> &mut Command {
     .env_remove("GOO_MAX_GRAD_NORM")
     .env_remove("GOO_BEST_STATE")
     .env_remove("GOO_ACTIVATION_CHECKPOINTING")
+    .env_remove("GOO_DETERMINISTIC")
     .env_remove("GOO_ATTENTION")
     .env_remove("GOO_TIE_EMBEDDINGS")
     .env_remove("GOO_WIDTH")
@@ -4014,6 +4021,7 @@ fn run_data_pipeline(suite: &str) {
     let extension_client = matches!(
       suite,
       "evaluation"
+        | "deterministic"
         | "token_ids"
         | "loss_layout"
         | "transformer"

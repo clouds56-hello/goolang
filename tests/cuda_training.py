@@ -65,6 +65,45 @@ def restart():
       "weights and", len(resumed["optimizer"]["state"]), "AdamW states, input and CUDA RNG")
 
 
+def strict_restart():
+  # Reproduce the shape where seeding alone produced different BF16 runs.
+  corpus = root / "long.txt"
+  corpus.write_bytes((b"One small reproducible CUDA experiment.\n" + bytes(range(32, 127))) * 100)
+  env = {k: v for k, v in os.environ.items() if not k.startswith("GOO_")}
+  env.update(GOO_DEVICE="cuda", GOO_PRECISION=precision, GOO_ATTENTION="sdpa",
+    GOO_BATCH_SIZE="4", GOO_LAYERS="4", GOO_WIDTH="128", GOO_CONTEXT="512",
+    GOO_SEED="42", GOO_CORPUS=str(corpus), GOO_DETERMINISTIC="1",
+    CUBLAS_WORKSPACE_CONFIG=":4096:8")
+  bytecode = [sys.executable, "-I", root / "byte_lm.pyc"]
+  native = [root / "trainer"]
+
+  def train(program, steps, path, resume=False):
+    settings = dict(env, GOO_STEPS=str(steps), GOO_SAVE_STATE=str(path))
+    if resume:
+      settings["GOO_RESUME"] = str(path)
+    subprocess.run(program, check=True, env=settings, text=True, stdout=subprocess.PIPE)
+    data = torch.load(path, map_location="cpu", weights_only=True)
+    assert data["settings"]["loss_layout"] == "flat"
+    assert data["settings"]["deterministic"] is True
+    assert data["settings"]["cublas_workspace"] == env["CUBLAS_WORKSPACE_CONFIG"]
+    return data
+
+  baseline = train(bytecode, 67, root / "long.pt")
+  assert baseline["step"] == 67
+  for start, finish, first in [(native, bytecode, 23), (bytecode, native, 35)]:
+    path = root / "long_restart.pt"
+    assert train(start, first, path)["step"] == first
+    exact(train(finish, 67 - first, path, resume=True), baseline)
+    print(precision, first, "+", 67 - first, "strict SDPA restart matched every field")
+
+  original = path.read_bytes()
+  settings = dict(env, GOO_STEPS="1", GOO_RESUME=str(path), GOO_SAVE_STATE=str(path),
+    CUBLAS_WORKSPACE_CONFIG=":16:8")
+  error = subprocess.run(bytecode, env=settings, text=True, capture_output=True)
+  assert error.returncode and "settings or corpus" in error.stdout + error.stderr, error
+  assert path.read_bytes() == original
+
+
 def gradients(api):
   config = dict(vocab_size=89, context=64, width=64, heads=4, layers=2, ff_width=128)
   torch.manual_seed(831)
@@ -173,6 +212,7 @@ def external_model(api):
 
 
 restart()
+strict_restart()
 print(torch.__version__, torch.cuda.get_device_name())
 torch.use_deterministic_algorithms(True)
 baseline = None

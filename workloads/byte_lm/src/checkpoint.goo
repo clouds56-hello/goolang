@@ -1,4 +1,5 @@
 use std::env::var;
+use algorithms::Algorithms;
 use python::{PyObject, operator, torch};
 use python::builtins as py;
 use python::pathlib::Path;
@@ -59,7 +60,8 @@ fn check_paths(corpus: str, weights: str, output: str, source: str) {
 
 fn prepare(
   model: PyObject, optimizer: PyObject, variant: str, method: str, bf16: bool,
-  replay: bool, seed: int, sampler: str, group_size: i32, interval: int, dataset: Dataset,
+  replay: bool, algorithms: Algorithms, seed: int, sampler: str, group_size: i32, interval: int,
+  dataset: Dataset,
   dims: Dimensions, batch_size: i32, rates: Schedule, vocabulary: bytes,
   held_out: Option<Validation>, best: Option<Best>,
 ) -> (Checkpoint, Option<Resume>) {
@@ -84,6 +86,7 @@ fn prepare(
   };
   if vocabulary.len() > 0 { settings["bpe_vocab"] = vocabulary; }
   dims.record(settings);
+  algorithms.record(settings);
   record_attention(model, settings);
   rates.record(settings, method);
   if batch_size != BATCH_SIZE { settings["batch_size"] = batch_size; }
@@ -113,6 +116,9 @@ fn prepare(
   if limit > 0.0 {
     require(bool(operator::is_(py::type(saved["settings"]["max_grad_norm"]), py::float)),
       "gradient norm limit");
+  }
+  if algorithms.strict {
+    require(bool(operator::is_(saved["settings"]["deterministic"], true)), "determinism");
   }
   if recompute {
     require(bool(operator::is_(saved["settings"]["activation_checkpointing"], true)),

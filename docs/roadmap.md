@@ -16,9 +16,8 @@ the optimizer and drives the run.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | [Make deterministic training an explicit choice](../rfcs/0221-deterministic-training.md) | Repeat longer BF16 attention runs after changing hosts and reject incompatible restart settings |
-| 2 | Run the rotary experiment from a Goo command | Match the Python sample's data order, updates and validation, with a checkpoint that works on either host |
-| 3 | Decode from left-padded prompts with rotary positions | Compare cached and full-prefix predictions, generated IDs and memory on short and long prompts |
+| 1 | Run the rotary experiment from a Goo command | Match the Python sample's data order, updates and validation, with a checkpoint that works on either host |
+| 2 | Decode from left-padded prompts with rotary positions | Compare cached and full-prefix predictions, generated IDs and memory on short and long prompts |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -428,6 +427,14 @@ on padded inputs and training gradients. Across three seeds, four
 epochs on one document reduced mean next-byte loss on another from
 5.73–5.78 to 2.88–2.91. On both CPU and CUDA, reloading the optimizer
 and model on the other host reproduced the fourth update exactly.
+
+### 45. Repeat a longer BF16 attention run after a host switch
+
+[Deterministic training](../workloads/byte_lm/README.md#repeat-a-training-run-on-one-device)
+uses strict PyTorch algorithms on request. At 512 tokens per row,
+both 23 + 44 and 35 + 32 steps matched the uninterrupted state on
+one RTX 3080 Ti. The strict mode cost about 16% of median throughput
+on bytecode and 11% on native in the separate 128-step timing run.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

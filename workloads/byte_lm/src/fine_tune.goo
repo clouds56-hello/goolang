@@ -5,6 +5,7 @@ use python::torch::optim;
 use python::pathlib::Path;
 use python::tempfile::TemporaryDirectory;
 use main::{choice, setting};
+use algorithms::Algorithms;
 use checkpoint::conflicts;
 use inference::check_weights;
 use inputs::file_id;
@@ -61,10 +62,10 @@ fn check_options(args: [str]) -> Result<(), str> {
 }
 
 impl Training {
-  fn new(base: str, device: str) -> Result<Self, str> {
+  fn new(base: str, algorithms: Algorithms) -> Result<Self, str> {
+    let device = algorithms.device;
     let rates = Schedule::environment("adamw", false);
     let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
-    let layout = choice("GOO_LOSS_LAYOUT", ["sequence", "flat"]);
     let recompute = choice("GOO_ACTIVATION_CHECKPOINTING", ["0", "1"]) == "1";
     let limit = norm_limit(false);
     torch::manual_seed(setting("GOO_SEED", 42, 0, 9223372036854775807n));
@@ -72,7 +73,7 @@ impl Training {
     let records = Records::environment(model)?;
     let size = int(records.size);
     let rows = setting("GOO_MICRO_BATCH_SIZE", size, 1, size);
-    set_loss_layout(model, layout);
+    set_loss_layout(model, algorithms.layout);
     if recompute { set_activation_checkpointing(model, true); }
     if limit > 0.0 { set_max_grad_norm(model, limit)?; }
     if rows < size { set_micro_batch_size(model, rows); }
@@ -118,12 +119,12 @@ impl Output {
 // Validation always scores the merged model, including when only
 // the factors will be saved.
 fn fit(
-  args: [str], device: str, epochs: i32, valid: str, output: Output,
+  args: [str], algorithms: Algorithms, epochs: i32, valid: str, output: Output,
 ) -> Result<i32, str> {
   let path = args[2];
   let identity = file_id(path);
   let validation = file_id(valid);
-  let job = Training::new(args[1], device)?;
+  let job = Training::new(args[1], algorithms)?;
   let mut steps = 0n;
   let mut selected = 0;
   let mut lowest = float("inf");
@@ -165,7 +166,7 @@ fn fit(
   Result::Ok(selected)
 }
 
-fn train(args: [str], device: str) -> Result<(), str> {
+fn train(args: [str], algorithms: Algorithms) -> Result<(), str> {
   check_options(args)?;
   let epochs = i32(setting("GOO_EPOCHS", 1, 1, 2147483647));
   let valid = var("GOO_EVAL_RECORDS").unwrap_or("");
@@ -178,7 +179,7 @@ fn train(args: [str], device: str) -> Result<(), str> {
   }
   let compact = choice("GOO_LORA_OUTPUT", ["merged", "adapter"]) == "adapter";
   if !best && !compact {
-    fit(args, device, epochs, valid, Output { path: args[3], best, digest: "" })?;
+    fit(args, algorithms, epochs, valid, Output { path: args[3], best, digest: "" })?;
     return Result::Ok(());
   }
   let source = if compact {
@@ -195,7 +196,7 @@ fn train(args: [str], device: str) -> Result<(), str> {
   with TemporaryDirectory(dir: target.parent) as folder {
     let file = Path(folder).joinpath("epoch.pt");
     let digest = source.map(base => base.digest).unwrap_or("");
-    let selected = fit(args, device, epochs, valid, Output { path: str(file), best, digest })?;
+    let selected = fit(args, algorithms, epochs, valid, Output { path: str(file), best, digest })?;
     if best && selected == 0 {
       return Result::Err("no completed epoch to select");
     }
@@ -207,8 +208,8 @@ fn train(args: [str], device: str) -> Result<(), str> {
   Result::Err("fine-tuning did not complete")
 }
 
-fn tune(args: [str], device: str) {
-  if let Result::Err(reason) = train(args, device) {
+fn tune(args: [str], algorithms: Algorithms) {
+  if let Result::Err(reason) = train(args, algorithms) {
     println(f"fine_tune {reason}");
     assert(false);
   }

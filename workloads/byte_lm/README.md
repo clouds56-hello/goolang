@@ -114,7 +114,8 @@ The workload reads settings through [`std::env`](../../docs/standard_library.md#
 | `GOO_DECAY_END` | `0` | Global update at which cosine decay reaches its floor, or zero to disable decay |
 | `GOO_MIN_LEARNING_RATE` | `0` | Final rate between zero and the peak, positive only with decay |
 | `GOO_PRECISION` | `fp32` | Full precision or `bf16` for mixed-precision training |
-| `GOO_LOSS_LAYOUT` | `sequence` | Use `flat` for one contiguous score row per token during training |
+| `GOO_DETERMINISTIC` | `0` | Request [strict PyTorch algorithms](#repeat-a-training-run-on-one-device) for training |
+| `GOO_LOSS_LAYOUT` | `sequence` | Use `flat` for one contiguous score row per token. Strict CUDA training selects `flat` |
 | `GOO_STEPS` | `64` | Number of additional optimizer updates, from 1 to 2,147,483,647 |
 | `GOO_CUDA_GRAPH` | `0` | Set to `1` to capture and replay the training step on CUDA with the random sampler |
 | `GOO_TIMING` | `0` | Set to `1` to report training seconds and tokens per second |
@@ -1571,6 +1572,84 @@ cross-host restarts independently of the validation result.
 GOO_TEST_NATIVE=1 cargo test --locked --test python byte_lm_learning_rate -- --ignored --nocapture
 ```
 
+## Repeat a training run on one device
+
+Set `GOO_DETERMINISTIC=1` for single-process training or `fine_tune`.
+This turns on strict PyTorch algorithms for the duration of the
+command. It can slow training or cause an unsupported operation to
+raise an error. A seed still controls input draws and initialization.
+Keep all the [restart settings](#resume-training), the GPU, the driver,
+the PyTorch build and the data unchanged between runs.
+
+On CUDA, set the workspace before starting Python or the native host.
+This example uses a fixed project document and BF16 on a supported GPU.
+Run from the repository root in a fresh shell.
+
+```sh
+cargo build --release --locked
+mkdir -p target/repeat
+git show f97736c:docs/targets.md > target/repeat/train.md
+target/release/goo build workloads/byte_lm -t python -o target/repeat/byte_lm.pyc
+target/release/goo build workloads/byte_lm -t native -o target/repeat/trainer
+export CUBLAS_WORKSPACE_CONFIG=:4096:8 GOO_DEVICE=cuda GOO_DETERMINISTIC=1
+export GOO_SEED=42 GOO_ATTENTION=sdpa GOO_PRECISION=bf16 GOO_CORPUS=target/repeat/train.md
+export GOO_CONTEXT=512 GOO_BATCH_SIZE=4 GOO_LAYERS=4 GOO_WIDTH=128
+GOO_SAVE_STATE=target/repeat/run.pt GOO_STEPS=23 python3 -I target/repeat/byte_lm.pyc
+GOO_RESUME=target/repeat/run.pt GOO_STEPS=44 target/repeat/trainer
+```
+
+- Strict CUDA training uses `GOO_LOSS_LAYOUT=flat` automatically.
+  An explicit `sequence` choice fails before training. On the test
+  GPU the sequence cross-entropy reduction failed the PyTorch check.
+  The CPU retains the default sequence layout and accepts either.
+- Strict [training state](src/checkpoint.goo) records the policy and,
+  on CUDA, the cuBLAS workspace string. Keep them on resume, even
+  after switching hosts. Ordinary checkpoints keep their existing
+  format. Inference and standalone weights are independent of this
+  setting.
+- The [training scope](src/algorithms.goo) restores the previous
+  enabled and warning flags on exit. PyTorch's flags are process-wide.
+  Use a dedicated training process. Imported Goo library functions
+  leave the policy to the Python caller. Custom kernels have to be
+  checked independently.
+
+The [CPU tests](../../tests/deterministic.py) cover restarts, partial
+saves, best validation files, fine-tuning and exceptional exits.
+The [CUDA tests](../../tests/cuda_training.py) compare every saved
+field with an uninterrupted 67-step run. Both 23 + 44 and 35 + 32
+matched across hosts with strict BF16 SDPA on the
+[test GPU](#check-attention-on-cuda). A workspace mismatch preserved
+the old file.
+
+### Measure the cost
+
+With the builds and environment above, time the full update loop.
+These commands launch fresh processes and include the first update
+and progress reports in the timing. The trainer synchronizes at
+the end. The input file, compiler startup, first probe and final
+probe are outside the measured interval.
+
+```sh
+export GOO_LOSS_LAYOUT=flat GOO_STEPS=128 GOO_TIMING=1
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for mode in 0 1 1 0 0 1; do
+  GOO_DETERMINISTIC=$mode python3 -I target/repeat/byte_lm.pyc
+  GOO_DETERMINISTIC=$mode target/repeat/trainer
+done
+```
+
+Median tokens/s and ranges over three processes per case on the
+shared RTX 3080 Ti were as follows.
+
+| Host | Ordinary tokens/s (range) | Strict tokens/s (range) |
+| --- | ---: | ---: |
+| Bytecode | 221,128 (209,650–222,332) | 184,732 (180,840–190,455) |
+| Native | 205,069 (202,213–207,503) | 181,700 (174,518–193,487) |
+
+All six strict runs ended at 2.6019 on the fixed probe. The ordinary
+runs ended between 2.6016 and 2.6026. The timing cost applies to this
+shape and software stack. See [RFC 0221](../../rfcs/0221-deterministic-training.md).
+
 ## Resume training
 
 Use `GOO_SAVE_STATE` to continue a run later. These commands use the
@@ -1606,6 +1685,7 @@ Keep the model variant, [dimensions](#choose-transformer-dimensions),
 context length, batch size, [microbatch size](#accumulate-gradients-in-smaller-passes),
 vocabulary, [attention mode](#choose-causal-attention), loss layout,
 optimizer, gradient norm limit, precision, device,
+[determinism settings](#repeat-a-training-run-on-one-device),
 activation checkpointing, CUDA graph setting, seed, sampler, shuffle group size and data unchanged.
 Changing just the number of attention heads can change predictions
 even when all weight shapes still match. The restart check compares

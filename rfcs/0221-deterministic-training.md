@@ -1,6 +1,6 @@
 # RFC 0221 · Opt into deterministic training
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [causal attention](0212-causal-attention.md), [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 
@@ -101,5 +101,15 @@ multi-process training and third-party custom kernels?
 
 ## Decision and evidence
 
-Proposed to make the verified single-process PyTorch policy
-available on the command line and check it during restart.
+Implemented strict algorithms as a scoped option for both training
+commands. [CPU checks](../tests/deterministic.py) compare a complete
+run with a 2 + 3 restart and exercise previous warning settings,
+injected failures and file preservation. [CUDA checks](../tests/cuda_training.py)
+matched all fields for 23 + 44 and 35 + 32 steps against the same
+67-step state on both hosts in FP32 and BF16.
+
+On a shared RTX 3080 Ti, enabling strict mode reduced median BF16
+throughput by about 16% on bytecode and 11% on native for one
+[128-step workload](../workloads/byte_lm/README.md#measure-the-cost).
+The measured cost and the unsupported sequence reduction are
+reasons to keep the setting explicit.
