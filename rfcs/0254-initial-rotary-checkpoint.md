@@ -1,6 +1,6 @@
 # RFC 0254 · Save a rotary model before the first update
 
-**Status** Proposed
+**Status** Deferred
 **Opened** 2026-12-20
 **Related work** [rotary training](0222-rotary-training-command.md), [update restarts](0227-rotary-update-restarts.md), [adapters](0245-rotary-adapter-training.md), [scoring](0253-score-completions.md)
 
@@ -101,6 +101,7 @@ scores can be considered independently.
 
 ## Decision and evidence
 
-Proposed to support a controlled before-and-after measurement on
-held-out source files. Review will include interrupted runs and
-comparisons on both hosts.
+Deferred after the project chose to prioritize interoperability
+with existing Python packages. Revisit this if users need to resume
+a Goo rotary training run from a saved, untrained model. The
+proposed command and checkpoint version are unavailable.

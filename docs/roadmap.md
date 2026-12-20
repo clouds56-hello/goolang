@@ -8,13 +8,17 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Next, measure code completion on held-out Goo files. Compare a
-trained model with its starting weights and check whether lower
-loss translates into more correct completions.
+Use existing Python libraries directly from Goo. Start with Python
+classes, method signatures and useful type inference. Keep the
+training workloads as integration tests. The new trainer checkpoint
+and the file-split experiment are on hold.
 
-| Priority | Next experiment | Completion check |
+| Priority | Next step | Completion check |
 | --- | --- | --- |
-| 1 | Measure code completion on a file split | Compare trained and untrained scores, exact answers, time and memory on held-out Goo source files |
+| 1 | [Postfix type checks and conversions](../rfcs/0255-postfix-type-ascription.md) | Check a dynamic result once and distinguish it from an explicit conversion |
+| 2 | Use Python classes as Goo types | Keep Python identity, subclass behavior and gradients through both hosts |
+| 3 | Describe Python interfaces with `#[pyi]` | Check calls and infer method results while permitting dynamic libraries |
+| 4 | Reuse existing Python type information | Check an existing package without running it during compilation |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
