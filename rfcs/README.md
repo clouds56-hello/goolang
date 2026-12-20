@@ -283,3 +283,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0262](0262-python-overloads.md) | Infer calls from Python overloads | Implemented |
 | [0263](0263-python-union-types.md) | Check Python optionals and unions | Implemented |
 | [0264](0264-byte-predictor-migration.md) | Move the existing byte predictor into Goo | Implemented |
+| [0265](0265-python-attribute-signatures.md) | Declare Python attribute reads in `#[pyi]` | Proposed |
