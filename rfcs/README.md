@@ -218,3 +218,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0197](0197-causal-batches.md) | Variable-length batches for a causal language model | Proposed |
 | [0198](0198-activation-checkpointing.md) | Recompute transformer layers during backward | Proposed |
 | [0199](0199-python-dictionaries.md) | Typed string dictionaries at the Python boundary | Proposed |
+| [0200](0200-prompt-completion-records.md) | Tokenize prompt and completion records for training | Proposed |
