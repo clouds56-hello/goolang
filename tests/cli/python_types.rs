@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "python_attributes.rs"]
 mod attributes;
+#[path = "python_fields.rs"]
+mod fields;
 #[path = "python_inheritance.rs"]
 mod inheritance;
 #[path = "python_overloads.rs"]

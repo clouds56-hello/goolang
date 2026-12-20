@@ -24,7 +24,7 @@ fn path_properties() {
   fails(root, &["check", "main.goo"], "expected int, found str");
 }
 
-const MODEL: &str = r#"
+pub(super) const MODEL: &str = r#"
 from builtins import property as prop
 from typing import Self, ClassVar
 

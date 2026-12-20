@@ -778,8 +778,9 @@ takes priority for that operation in its file.
 ## Describe Python calls with `#[pyi]`
 
 Use a signature to tell Goo what an imported Python library accepts
-and returns. For example, this file needs just two operations on
-a PyTorch layer.
+and returns. You can also declare the type of an attribute read.
+For example, this file reads a PyTorch layer's weights and calls
+the layer in two ways.
 
 ```rust
 use python::torch;
@@ -788,6 +789,7 @@ use python::torch::nn::Linear;
 
 #[pyi]
 impl Linear {
+  weight: Tensor;
   fn forward(self, input: Tensor) -> Tensor;
 
   #[protocol(call)]
@@ -797,6 +799,8 @@ impl Linear {
 fn main() {
   let layer = Linear(3, 2);
   let x = torch::ones([1, 3])$Tensor;
+  let weight = layer.weight;
+  assert(weight is (layer.weight));
   let y = layer.forward(x);
   let z = layer(x);
   println(bool(torch::equal(y, z)));
@@ -809,6 +813,11 @@ describes what happens when you invoke the object itself. No `apply`
 attribute is installed or called. Use `layer(x)` when the library
 runs hooks on the module call.
 
+- [`weight: Tensor;`](../rfcs/0265-python-attribute-signatures.md)
+  checks each read of `layer.weight`. It follows replacements and
+  preserves the live tensor and its gradient history. Assignments
+  still go to Python. Use `PyObject` for mutable containers such
+  as lists, because converting them would copy the contents.
 - Add `fn new(in_features: int, out_features: int, bias: bool = ...) -> Self;`
   to check the constructor arguments. Without `new` the constructor
   still has its class result. Goo can read the parameters from

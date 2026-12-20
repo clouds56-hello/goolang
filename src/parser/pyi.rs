@@ -27,7 +27,7 @@ impl Parser<'_> {
       }
       self.implementation = Some((owner.clone(), Vec::new()));
       while !self.eat("}") {
-        stubs.push(self.python_signature(Some(&owner))?);
+        stubs.push(self.python_member(&owner)?);
       }
       self.implementation = None;
     } else if self.text() == "fn" {
@@ -40,6 +40,36 @@ impl Parser<'_> {
       );
     }
     Ok(())
+  }
+
+  fn python_member(&mut self, owner: &Ident) -> Result<PythonStub> {
+    // A Python attribute name can itself be a Goo keyword.
+    if self
+      .tokens
+      .get(self.pos + 1)
+      .is_none_or(|t| t.value.text() != ":")
+    {
+      return self.python_signature(Some(owner));
+    }
+    let name = self.word()?;
+    if name.value == "_" {
+      return Err(name.span.error("a Python attribute needs a name"));
+    }
+    self.expect(":")?;
+    let result = self.ty()?;
+    if !self.eat(";") {
+      return Err(
+        self
+          .span()
+          .error("a Python attribute ends with `;` and has no initializer"),
+      );
+    }
+    Ok(PythonStub {
+      name,
+      target: StubTarget::Attribute(owner.clone()),
+      params: Vec::new(),
+      result,
+    })
   }
 
   fn python_signature(&mut self, owner: Option<&Ident>) -> Result<PythonStub> {

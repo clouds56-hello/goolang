@@ -1,6 +1,6 @@
 # RFC 0265 · Declare Python attribute reads in `#[pyi]`
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Call signatures](0257-python-call-signatures.md), [Attribute reads](0261-python-attribute-reads.md), [Python unions](0263-python-union-types.md)
 
@@ -89,4 +89,11 @@ that distinction on its own.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review.
+Reusing [checked attribute reads](0261-python-attribute-reads.md)
+keeps descriptors, instance checks and evaluation order identical
+for local and discovered fields. [Field tests](../tests/cli/python_fields.rs)
+exercise the guide, invalid declarations, file isolation, dynamic
+fields, error recovery and callable lookup. The [PyTorch test](../tests/cli/pyi.rs)
+verifies that the declared weight is the original parameter and
+that calls still run hooks and propagate gradients on both hosts.

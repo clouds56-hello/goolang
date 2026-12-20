@@ -158,7 +158,9 @@ impl Index {
       imported: path,
       receiver: Some(&receiver),
     };
-    annotations.annotation(Some(expr)).filter(attribute_value)
+    annotations
+      .annotation(Some(expr))
+      .filter(Ty::live_python_attribute)
   }
 
   fn signature(&mut self, path: &str, method: Option<&str>) -> Option<Callable> {
@@ -254,16 +256,6 @@ impl Module {
       path.push_str(member);
     }
     Some(path)
-  }
-}
-
-// A mutable container returned by a Python field must stay live.
-// Copying it to a Goo collection here would lose updates to the object.
-fn attribute_value(ty: &Ty) -> bool {
-  match ty {
-    Ty::PythonClass(_) => true,
-    Ty::Tuple(items) | Ty::Union(items) => items.iter().all(attribute_value),
-    _ => ty.scalar().is_some(),
   }
 }
 

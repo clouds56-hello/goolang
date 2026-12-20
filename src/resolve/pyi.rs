@@ -75,10 +75,16 @@ pub(crate) struct Callable {
 type Declaration = crate::Spanned<Arc<Callable>>;
 
 #[derive(Debug)]
+enum Member {
+  Attribute(Ty),
+  Method(Arc<Callable>),
+}
+
+#[derive(Debug)]
 struct Class {
   constructor: Declaration,
   invoke: Option<Declaration>,
-  methods: BTreeMap<String, Declaration>,
+  members: BTreeMap<String, crate::Spanned<Member>>,
 }
 
 #[derive(Debug, Default)]
@@ -154,13 +160,16 @@ impl Interfaces {
     let Ty::PythonClass(path) = ty else {
       return None;
     };
-    if self
+    if let Some(declared) = self
       .files
       .get(&member.span.file)
       .and_then(|f| f.classes.get(path.as_str()))
-      .is_some_and(|class| class.methods.contains_key(&member.value))
+      .and_then(|class| class.members.get(&member.value))
     {
-      return None;
+      return match &declared.value {
+        Member::Attribute(ty) => Some(ty.clone()),
+        Member::Method(_) => None,
+      };
     }
     self
       .sources(scopes, member.span)?
@@ -190,12 +199,20 @@ impl Interfaces {
       .get(&span.file)
       .and_then(|f| f.classes.get(path.as_str()))
     {
-      let declared = match method {
-        Some(name) => class.methods.get(name),
-        None => class.invoke.as_ref(),
-      };
-      if let Some(signature) = declared {
-        return Some(signature.value.clone());
+      match method {
+        Some(name) => {
+          if let Some(declared) = class.members.get(name) {
+            return match &declared.value {
+              Member::Method(signature) => Some(signature.clone()),
+              Member::Attribute(_) => None,
+            };
+          }
+        }
+        None => {
+          if let Some(invoke) = &class.invoke {
+            return Some(invoke.value.clone());
+          }
+        }
       }
     }
     self
@@ -213,6 +230,112 @@ impl File {
         .error(format!("duplicate Python signature for `{}`", name.value))
         .previous(previous)
     };
+    let owner = match &stub.target {
+      StubTarget::Function(_) => {
+        let path = env
+          .scopes
+          .python_member_path(&name.value, span)
+          .ok_or_else(|| span.error("`#[pyi]` requires an imported Python function"))?;
+        if let Some(class) = self.classes.get(&path) {
+          return Err(duplicate(class.constructor.span));
+        }
+        let signature = Callable::declared(env, stub)?;
+        if let Some(prior) = self.functions.insert(path, span.at(Arc::new(signature))) {
+          return Err(duplicate(prior.span));
+        }
+        return Ok(());
+      }
+      StubTarget::Constructor(owner)
+      | StubTarget::Attribute(owner)
+      | StubTarget::Method(owner)
+      | StubTarget::Call(owner) => owner,
+    };
+    let ty = env.ty(
+      &owner
+        .span
+        .at(TypeKind::Named(owner.value.clone(), Vec::new())),
+      &[],
+    )?;
+    let Ty::PythonClass(path) = &ty else {
+      return Err(
+        owner
+          .span
+          .error("`#[pyi] impl` requires an imported Python class"),
+      );
+    };
+    if let Some(function) = self.functions.get(path.as_str()) {
+      return Err(duplicate(function.span));
+    }
+    let class = self
+      .classes
+      .entry(path.to_string())
+      .or_insert_with(|| Class {
+        constructor: owner.span.at(Arc::new(Callable {
+          name: path.to_string(),
+          result: ty.clone(),
+          params: None,
+          alternatives: Vec::new(),
+          source: None,
+        })),
+        invoke: None,
+        members: BTreeMap::new(),
+      });
+    let previous = match stub.target {
+      StubTarget::Constructor(_) => {
+        let signature = Callable::declared(env, stub)?;
+        if signature.result != ty {
+          return Err(
+            stub
+              .result
+              .span
+              .error("a Python constructor must return `Self`"),
+          );
+        }
+        if class.constructor.value.params.is_some() {
+          return Err(duplicate(class.constructor.span));
+        }
+        class.constructor = span.at(Arc::new(Callable {
+          name: path.to_string(),
+          ..signature
+        }));
+        None
+      }
+      StubTarget::Method(_) | StubTarget::Attribute(_) => {
+        let member = if matches!(stub.target, StubTarget::Method(_)) {
+          Member::Method(Arc::new(Callable::declared(env, stub)?))
+        } else {
+          let ty = env.ty(&stub.result, &[])?;
+          if !checked_value(&ty) || !ty.live_python_attribute() {
+            return Err(
+              stub
+                .result
+                .span
+                .error(format!("unsupported Python attribute type `{ty}`"))
+                .help("Use `PyObject` to keep a mutable Python object live."),
+            );
+          }
+          Member::Attribute(ty)
+        };
+        class
+          .members
+          .insert(name.value.clone(), span.at(member))
+          .map(|prior| prior.span)
+      }
+      StubTarget::Call(_) => class
+        .invoke
+        .replace(span.at(Arc::new(Callable::declared(env, stub)?)))
+        .map(|prior| prior.span),
+      StubTarget::Function(_) => unreachable!(),
+    };
+    if let Some(prior) = previous {
+      return Err(duplicate(prior));
+    }
+    Ok(())
+  }
+}
+
+impl Callable {
+  fn declared(env: &Environment<'_>, stub: &PythonStub) -> Result<Self> {
     unique(
       stub
         .params
@@ -245,92 +368,15 @@ impl File {
           .error(format!("unsupported Python signature result `{result}`")),
       );
     }
-    let signature = Callable {
-      name: name.value.clone(),
+    Ok(Self {
+      name: stub.name.value.clone(),
       params: Some(params),
       alternatives: Vec::new(),
       result,
       source: None,
-    };
-    let owner = match &stub.target {
-      StubTarget::Function(_) => {
-        let path = env
-          .scopes
-          .python_member_path(&name.value, span)
-          .ok_or_else(|| span.error("`#[pyi]` requires an imported Python function"))?;
-        if let Some(class) = self.classes.get(&path) {
-          return Err(duplicate(class.constructor.span));
-        }
-        if let Some(prior) = self.functions.insert(path, span.at(Arc::new(signature))) {
-          return Err(duplicate(prior.span));
-        }
-        return Ok(());
-      }
-      StubTarget::Constructor(owner) | StubTarget::Method(owner) | StubTarget::Call(owner) => owner,
-    };
-    let ty = env.ty(
-      &owner
-        .span
-        .at(TypeKind::Named(owner.value.clone(), Vec::new())),
-      &[],
-    )?;
-    let Ty::PythonClass(path) = &ty else {
-      return Err(
-        owner
-          .span
-          .error("`#[pyi] impl` requires an imported Python class"),
-      );
-    };
-    if let Some(function) = self.functions.get(path.as_str()) {
-      return Err(duplicate(function.span));
-    }
-    let class = self
-      .classes
-      .entry(path.to_string())
-      .or_insert_with(|| Class {
-        constructor: owner.span.at(Arc::new(Callable {
-          name: path.to_string(),
-          result: ty.clone(),
-          params: None,
-          alternatives: Vec::new(),
-          source: None,
-        })),
-        invoke: None,
-        methods: BTreeMap::new(),
-      });
-    let previous = match stub.target {
-      StubTarget::Constructor(_) => {
-        if signature.result != ty {
-          return Err(
-            stub
-              .result
-              .span
-              .error("a Python constructor must return `Self`"),
-          );
-        }
-        if class.constructor.value.params.is_some() {
-          return Err(duplicate(class.constructor.span));
-        }
-        class.constructor = span.at(Arc::new(Callable {
-          name: path.to_string(),
-          ..signature
-        }));
-        None
-      }
-      StubTarget::Method(_) => class
-        .methods
-        .insert(name.value.clone(), span.at(Arc::new(signature))),
-      StubTarget::Call(_) => class.invoke.replace(span.at(Arc::new(signature))),
-      StubTarget::Function(_) => unreachable!(),
-    };
-    if let Some(prior) = previous {
-      return Err(duplicate(prior.span));
-    }
-    Ok(())
+    })
   }
-}
 
-impl Callable {
   pub fn explain(&self, error: Diagnostic) -> Diagnostic {
     if let Some(path) = &self.source
       && error.help.is_none()

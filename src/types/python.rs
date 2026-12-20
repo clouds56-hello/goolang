@@ -24,6 +24,16 @@ impl Ty {
     }
   }
 
+  // An attribute read must keep mutable objects live. A converted
+  // list, dictionary or byte array would silently lose later writes.
+  pub(crate) fn live_python_attribute(&self) -> bool {
+    match self {
+      Self::PyObject | Self::PythonClass(_) => true,
+      Self::Tuple(items) | Self::Union(items) => items.iter().all(Self::live_python_attribute),
+      _ => self.scalar().is_some(),
+    }
+  }
+
   // Bytecode uses Python values internally for most argument types.
   // Only unions need a change of representation on the way out.
   pub(crate) fn has_python_union(&self) -> bool {

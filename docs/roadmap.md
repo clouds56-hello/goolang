@@ -795,5 +795,13 @@ gradient, parameter and AdamW moment in FP32 and FP64. The
 [model](../workloads/byte_predictor/src/model.goo) uses `#[pyi]`
 to check child results before the next layer runs.
 
+### 86. Declare live Python attributes
+
+A [file-local field signature](../rfcs/0265-python-attribute-signatures.md)
+gives `layer.weight` a checked `Tensor` type even without installed
+annotations. [Tests](../tests/cli/python_fields.rs) check that a
+getter runs once per read, the setter keeps its own argument rules
+and a registered callable is checked before its arguments run.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

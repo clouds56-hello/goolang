@@ -91,6 +91,7 @@ pub(crate) enum StubTarget {
   /// With an explicit source the name also binds a file-local alias.
   Function(Option<Ident>),
   Constructor(Ident),
+  Attribute(Ident),
   Method(Ident),
   Call(Ident),
 }

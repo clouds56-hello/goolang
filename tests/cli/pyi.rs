@@ -65,6 +65,7 @@ fn torch_call_protocol_preserves_hooks() {
 
       #[pyi]
       impl Linear {
+        weight: Tensor;
         fn forward(self, input: Tensor) -> Tensor;
         #[protocol(call)]
         fn apply(self, input: Tensor) -> Tensor;
@@ -73,11 +74,14 @@ fn torch_call_protocol_preserves_hooks() {
       multi fn typed(x: Tensor) -> bool { true }
       multi fn typed(x: PyObject) -> bool { false }
       pub fn compare(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
+        assert(typed(layer.weight));
         let direct = layer.forward(x);
         let called = layer(x);
         assert(typed(direct) && typed(called));
         (direct, called)
       }
+
+      pub fn weight(layer: Linear) -> Tensor { layer.weight }
 
       pub fn saved(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
         let forward = layer.forward$((Tensor) => Tensor);
@@ -85,7 +89,10 @@ fn torch_call_protocol_preserves_hooks() {
         (forward(x), invoke(x))
       }
       "#,
-      include_str!("../fixtures/linear_hooks.py"),
+      concat!(
+        include_str!("../fixtures/linear_hooks.py"),
+        "\nassert linear.weight(layer) is layer.weight\n",
+      ),
     );
   }
 }
