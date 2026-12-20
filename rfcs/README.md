@@ -223,3 +223,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0202](0202-supervised-fine-tuning.md) | Supervised fine-tuning from JSON Lines | Implemented |
 | [0203](0203-completion-evaluation.md) | Evaluate completion predictions on held-out records | Implemented |
 | [0204](0204-python-object-assignment.md) | Assign Python attributes and items | Proposed |
+| [0205](0205-python-iteration.md) | Iterate over Python objects | Proposed |
