@@ -2,9 +2,11 @@
 //! public interface. Semantic checking has already visited every item.
 
 use crate::{
-  ir::{Function, Inst, Op, Program, PythonDefaults},
+  ir::{Function, Inst, Op, Program, PythonDefaults, PythonOp},
   resolve::Environment,
+  types::Ty,
 };
+use std::collections::BTreeSet;
 mod locals;
 mod names;
 mod rows;
@@ -45,7 +47,7 @@ fn targets(function: &mut Function, visit: &mut impl FnMut(&mut usize)) {
   walk(&mut function.body, &mut |inst| match inst {
     Inst::Set(_, Op::Call(id, _) | Op::Closure(id, _)) => visit(id),
     Inst::Set(_, Op::Python(op)) => {
-      if let crate::ir::PythonOp::Callback { adapter, .. } = &mut **op {
+      if let PythonOp::Callback { adapter, .. } = &mut **op {
         visit(adapter);
       }
     }
@@ -86,7 +88,32 @@ fn reachable(program: &mut Program) -> (Vec<bool>, Vec<usize>) {
   (live, order)
 }
 
-fn select(program: Program, order: Vec<usize>, declared: usize) -> (Program, Vec<usize>) {
+// A type written as module::Class requires the same runtime class
+// binding as a direct import. Keep classes used only by dead code out.
+fn class_imports(function: &mut Function, imports: &mut BTreeSet<String>) {
+  fn include(ty: &Ty, imports: &mut BTreeSet<String>) {
+    if let Ty::PythonClass(path) = ty {
+      imports.insert(path.to_string());
+    }
+    for part in ty.parts() {
+      include(part, imports);
+    }
+  }
+  if function.public {
+    for param in &function.params {
+      include(param, imports);
+    }
+  }
+  walk(&mut function.body, &mut |inst| {
+    if let Inst::Set(_, Op::Python(op)) = inst
+      && let PythonOp::Checked { ty, .. } = op.as_ref()
+    {
+      include(ty, imports);
+    }
+  });
+}
+
+fn select(mut program: Program, order: Vec<usize>, declared: usize) -> (Program, Vec<usize>) {
   let mut ids = vec![0; program.functions.len()];
   let mut functions = Vec::with_capacity(order.len());
   let mut slots: Vec<_> = program.functions.into_iter().map(Some).collect();
@@ -100,6 +127,9 @@ fn select(program: Program, order: Vec<usize>, declared: usize) -> (Program, Vec
   }
   let mut references = vec![0usize; functions.len()];
   for function in &mut functions {
+    if let Some(imports) = &mut program.python_imports {
+      class_imports(function, imports);
+    }
     targets(function, &mut |id| {
       *id = ids[*id];
       references[*id] += 1;

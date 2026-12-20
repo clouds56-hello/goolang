@@ -68,15 +68,26 @@ impl Scopes {
   }
 
   pub(crate) fn python_name<'a>(&'a self, name: &'a Ident) -> Option<(&'a str, Option<&'a str>)> {
+    self.python_parts(&name.value, name.span)
+  }
+
+  // A module import alone cannot name an instance type. A member can
+  // be written either as an imported alias or as a qualified name.
+  pub(crate) fn python_class(&self, name: &str, span: Span) -> Option<String> {
+    let (path, member) = self.python_parts(name, span)?;
+    match member {
+      Some(attr) => Some(format!("{path}.{}", attr.replace("::", "."))),
+      None => path.contains('.').then(|| path.to_owned()),
+    }
+  }
+
+  fn python_parts<'a>(&'a self, name: &'a str, span: Span) -> Option<(&'a str, Option<&'a str>)> {
     self.python_imports.as_ref()?;
-    let file = self.files.get(name.span.file)?;
+    let file = self.files.get(span.file)?;
     let (head, member) = name
-      .value
       .split_once("::")
-      .map_or((name.value.as_str(), None), |(head, member)| {
-        (head, Some(member))
-      });
-    let Target::Python(path) = &file.imported(head, name.span.start)?.target else {
+      .map_or((name, None), |(head, member)| (head, Some(member)));
+    let Target::Python(path) = &file.imported(head, span.start)?.target else {
       return None;
     };
     Some((path, member))

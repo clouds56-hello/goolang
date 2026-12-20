@@ -12,7 +12,7 @@ fn supported(ty: &Ty, output: bool) -> bool {
     Ty::Dict(..) | Ty::Set(..) | Ty::Range | Ty::MemoryView => {
       output && ty.parts().all(|t| supported(t, true))
     }
-    Ty::PyObject | Ty::ByteArray | Ty::Unit => true,
+    Ty::PyObject | Ty::PythonClass(_) | Ty::ByteArray | Ty::Unit => true,
     _ => ty.scalar().is_some(),
   }
 }
@@ -61,7 +61,7 @@ impl Inputs {
     let name = format!("input_{id}");
     writeln!(out, "static W {name}(PyObject *arg) {{").unwrap();
     let check = match ty {
-      Ty::PyObject => None,
+      Ty::PyObject | Ty::PythonClass(_) => None,
       Ty::Unit | Ty::NoneType => Some("arg == Py_None"),
       Ty::I32 | Ty::Int => Some("PyLong_CheckExact(arg)"),
       Ty::Bool => Some("PyBool_Check(arg)"),
@@ -88,6 +88,10 @@ impl Inputs {
       Ty::Tuple(fields) => {
         writeln!(out, "  arity(arg, {});", fields.len()).unwrap();
         out.push_str(&snapshot);
+      }
+      Ty::PythonClass(path) => {
+        let check = python::instance("arg", path, &format!("expected {path}"));
+        writeln!(out, "  return {check};").unwrap();
       }
       _ => {
         let result = match ty {

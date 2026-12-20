@@ -283,6 +283,18 @@ impl<'p, 'a> Builder<'p, 'a> {
     if value.ty == *target || value.ty == Ty::Never {
       return Ok(value);
     }
+    match (&value.ty, target) {
+      (Ty::PythonClass(_), Ty::PyObject) => {
+        return Ok(Value {
+          ty: Ty::PyObject,
+          ..value
+        });
+      }
+      (Ty::PyObject, Ty::PythonClass(_)) => {
+        return Ok(self.check_python_result(value.reg, target, format!("expected {target}")));
+      }
+      _ => {}
+    }
     if let Ty::Union(members) = target
       && crate::types::fits_union(&value.ty, members)
     {
@@ -519,7 +531,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Unary(op, e) => {
         if let Some(operation) = op.primitive() {
           let inner = self.lower_expr(e, Hint::Value(operand_hint(e, expected)), false)?;
-          if inner.ty == Ty::PyObject {
+          if inner.ty.is_python() {
             Ok(self.python_value(PythonOp::Unary(*op, inner.reg)))
           } else if inner.ty == Ty::I32 {
             Ok(self.value(Ty::I32, Op::Unary(*op, inner.reg)))
@@ -579,7 +591,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         if receiver.ty == Ty::Never {
           return Ok(receiver);
         }
-        if receiver.ty != Ty::PyObject {
+        if !receiver.ty.is_python() {
           return Err(
             base
               .span

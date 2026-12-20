@@ -284,7 +284,7 @@ impl Builder<'_, '_> {
       }
       Input::Value(value) => value,
     };
-    if value.ty == Ty::PyObject {
+    if value.ty.is_python() {
       let index = self.python_argument(index)?;
       return Ok(self.python_index(value.reg, index));
     }

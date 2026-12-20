@@ -25,7 +25,7 @@ impl Builder<'_, '_> {
       other => other,
     };
     if let Input::Value(source) = &input
-      && source.ty == Ty::PyObject
+      && source.ty.is_python()
     {
       return self.for_python(source.reg, body);
     }
@@ -93,7 +93,7 @@ impl Builder<'_, '_> {
         .help("Define an `iter(self)` method or bring a function named `iter` into scope.")
     };
     self.suggest_protocol_import(error, name, source, |ty| {
-      *ty == Ty::PyObject
+      ty.is_python()
         || self.env.is_cursor(ty)
         || ty.key_hint().or_else(|| ty.sequence_element()).is_some()
     })
@@ -105,7 +105,7 @@ impl Builder<'_, '_> {
     let Some(source) = self.protocol_call(&iteration.iter, &value, &name, None)? else {
       return Err(self.missing_iter(&value.ty, &name));
     };
-    if source.ty != Ty::PyObject
+    if !source.ty.is_python()
       && !self.env.is_cursor(&source.ty)
       && source
         .ty

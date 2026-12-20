@@ -56,7 +56,9 @@ impl<'p> Builder<'p, '_> {
       )));
     }
     Ok(match self.lookup_field(ty, name)? {
-      Some((index, f @ (Ty::Function(..) | Ty::PyObject))) => Some(ProtocolTarget::Field(index, f)),
+      Some((index, f @ (Ty::Function(..) | Ty::PyObject | Ty::PythonClass(_)))) => {
+        Some(ProtocolTarget::Field(index, f))
+      }
       _ => None,
     })
   }
@@ -83,7 +85,7 @@ impl<'p> Builder<'p, '_> {
         (self.value(ty, Op::Field(value.reg, index as u32)), None)
       }
     };
-    if function.ty == Ty::PyObject {
+    if function.ty.is_python() {
       self
         .python_call(function, receiver, &[], &[], &[], span)
         .map(Some)

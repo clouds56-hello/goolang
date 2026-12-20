@@ -47,6 +47,14 @@ pub(super) fn configure(command: &mut Command, extension: bool) -> Result<(), St
   Ok(())
 }
 
+pub(super) fn instance(value: &str, path: &str, message: &str) -> String {
+  format!(
+    "py_instance({value}, {}, {})",
+    escape(path.as_bytes()),
+    escape(message.as_bytes())
+  )
+}
+
 pub(super) fn imports(out: &mut String, paths: &BTreeSet<String>) {
   out.push_str(include_str!("python.c"));
   out.push_str("static void py_imports(void) {\n");
@@ -249,7 +257,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     }
     let children = ty.parts().map(|t| self.converter(t)).collect::<Vec<_>>();
     let body = match ty {
-      Ty::PyObject => "return checked(Py_NewRef(py_get(value)));".into(),
+      Ty::PyObject | Ty::PythonClass(_) => "return checked(Py_NewRef(py_get(value)));".into(),
       Ty::NoneType | Ty::Unit => "return checked(Py_NewRef(Py_None));".into(),
       Ty::I32 => "return checked(PyLong_FromLong((int32_t)value));".into(),
       Ty::Bool => "return checked(PyBool_FromLong(value));".into(),
@@ -342,6 +350,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     let sequence;
     let (class, convert) = match ty {
       Ty::PyObject => return format!("py_hold(Py_NewRef({value}))"),
+      Ty::PythonClass(path) => return instance(value, path, message),
       Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
         sequence = self.result_sequence(ty);
         let class = match ty {
@@ -474,7 +483,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
         // Distinct Goo handles may keep the same Python object alive.
         let reg = value.reg;
         let right = match value.ty {
-          Ty::PyObject => format!("py_get(r[{reg}])"),
+          Ty::PyObject | Ty::PythonClass(_) => format!("py_get(r[{reg}])"),
           Ty::Bool => format!("(r[{reg}] ? Py_True : Py_False)"),
           Ty::NoneType => "Py_None".to_owned(),
           _ => unreachable!("invalid identity operand"),

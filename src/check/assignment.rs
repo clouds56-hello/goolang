@@ -28,7 +28,7 @@ impl Builder<'_, '_> {
     // collection. A local shadows an imported Python name.
     if let (Some(target), E::Var(name)) = (local, &base.value) {
       let python = match self.vars.get(name.local_key().as_ref()) {
-        Some(var) => var.value.ty == Ty::PyObject,
+        Some(var) => var.value.ty.is_python(),
         None => {
           self.env.scopes.python_name(name).is_some() || self.spreads.contains_key(&name.value)
         }
@@ -42,7 +42,7 @@ impl Builder<'_, '_> {
     if receiver.ty == Ty::Never {
       return Ok(true);
     }
-    if receiver.ty != Ty::PyObject {
+    if !receiver.ty.is_python() {
       let message = match access.value {
         E::Index(..) => "indexed assignment requires a variable or a Python object",
         E::Slice(..) => "slice assignment requires a variable or a Python object",

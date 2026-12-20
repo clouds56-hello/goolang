@@ -274,4 +274,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0253](0253-score-completions.md) | Score held-out completions | Implemented |
 | [0254](0254-initial-rotary-checkpoint.md) | Save a rotary model before the first update | Deferred |
 | [0255](0255-postfix-type-ascription.md) | Check a value with `$Type` and convert it with `.as::<Type>()` | Implemented |
-| [0256](0256-python-class-types.md) | Use imported Python classes as checked Goo types | Proposed |
+| [0256](0256-python-class-types.md) | Use imported Python classes as checked Goo types | Implemented |

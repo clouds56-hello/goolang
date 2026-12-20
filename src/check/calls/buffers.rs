@@ -25,7 +25,7 @@ impl Builder<'_, '_> {
       return Err(arity_error());
     }
     match input {
-      Input::Value(value) if !array && value.ty == Ty::PyObject => {
+      Input::Value(value) if !array && value.ty.is_python() => {
         Ok(self.python_convert(goo_runtime::Kind::Bytes, value.reg))
       }
       Input::Value(value) if value.ty == Ty::Str => Err(

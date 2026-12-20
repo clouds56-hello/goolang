@@ -330,7 +330,7 @@ impl Builder<'_, '_> {
       check_value_args(callee.span, types, labels)?;
     }
     let f = self.expr(callee, None)?;
-    if f.ty == Ty::PyObject {
+    if f.ty.is_python() {
       return self.python_call(f, None, args, labels, types, callee.span);
     }
     check_value_args(callee.span, types, labels)?;

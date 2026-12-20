@@ -213,7 +213,7 @@ impl Builder<'_, '_> {
   }
 
   fn unary_builtin(&mut self, name: &str, op: Operation, a: Value, span: Span) -> Result<Value> {
-    if a.ty == Ty::PyObject
+    if a.ty.is_python()
       && let Some(kind) = primitives::constructor(name)
     {
       return Ok(self.python_convert(kind, a.reg));

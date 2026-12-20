@@ -125,7 +125,7 @@ impl Builder<'_, '_> {
         Facts::default(),
       ));
     }
-    if value.ty == Ty::PyObject {
+    if value.ty.is_python() {
       let same = self.python_identity(value.reg, target)?;
       let reg = if negated {
         self.op(Op::Unary(Unary::Not, same))

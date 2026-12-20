@@ -451,7 +451,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Unary(Unary::Not, _) | E::Is(..) => Ty::Bool,
       E::Unary(op, arg) => {
         let ty = self.expr(arg, locals)?;
-        if ty == Ty::PyObject {
+        if ty.is_python() {
           Ty::PyObject
         } else if self.tracking_owners() && opaque(&ty) {
           NO_OWNER
@@ -470,7 +470,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         // Do not select a boolean method while an operand is unresolved.
         let a = self.expr(left, locals);
         let b = self.expr(right, locals);
-        if a == Some(Ty::PyObject) || b == Some(Ty::PyObject) {
+        if a.as_ref().is_some_and(Ty::is_python) || b.as_ref().is_some_and(Ty::is_python) {
           Ty::PyObject
         } else if a.as_ref().is_none_or(opaque) || b.as_ref().is_none_or(opaque) {
           return self.unknown_part();
@@ -659,7 +659,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
 
   fn indexed(ty: Ty) -> Option<Ty> {
     match ty {
-      Ty::PyObject => Some(Ty::PyObject),
+      Ty::PyObject | Ty::PythonClass(_) => Some(Ty::PyObject),
       Ty::Dict(_, elem) => Some(*elem),
       _ => ty.sequence_element().cloned(),
     }
@@ -1046,8 +1046,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     let local = locals.and_then(|scope| self.variable(name, scope));
     if env.scopes.python_imports.is_some()
       && types.is_empty()
-      && (local == Some(Ty::PyObject)
-        || prefix.is_some_and(|base| self.expr(base, locals) == Some(Ty::PyObject)))
+      && (local.as_ref().is_some_and(Ty::is_python)
+        || prefix.is_some_and(|base| self.expr(base, locals).as_ref().is_some_and(Ty::is_python)))
     {
       return Some(Ty::PyObject);
     }

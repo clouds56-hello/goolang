@@ -165,6 +165,23 @@ static PyObject *py_get(W ref) {
   return value;
 }
 
+// Check the class before invoking its instance protocol. A tuple of
+// types is a valid isinstance argument but is not a class declaration.
+static W py_instance(PyObject *value, const char *path, const char *message) {
+  PyObject *cls = PyDict_GetItemString(imports, path);
+  if (!cls || !PyType_Check(cls)) {
+    PyErr_Format(PyExc_TypeError, "expected a Python class at %s", path);
+    py_error();
+  }
+  int ok = PyObject_IsInstance(value, cls);
+  if (ok < 0) py_error();
+  if (!ok) {
+    PyErr_SetString(PyExc_TypeError, message);
+    py_error();
+  }
+  return py_hold(Py_NewRef(value));
+}
+
 static W py_imported(const char *path) {
   PyObject *value = PyDict_GetItemString(imports, path);
   require(value != NULL, "missing Python binding");

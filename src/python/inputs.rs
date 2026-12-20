@@ -7,7 +7,7 @@ pub(super) struct Inputs {
   sequences: BTreeMap<Ty, String>,
 }
 
-pub(super) fn expected(ty: &Ty) -> Option<&'static str> {
+fn expected(ty: &Ty) -> Option<&'static str> {
   Some(match ty {
     Ty::I32 | Ty::Int => "$int",
     Ty::Float => "$float",
@@ -28,18 +28,47 @@ pub(super) fn expected(ty: &Ty) -> Option<&'static str> {
   })
 }
 
+fn checked(ty: &Ty) -> bool {
+  matches!(ty, Ty::PythonClass(_)) || expected(ty).is_some()
+}
+
 fn require_kind(f: &mut Builder, ty: &Ty, slot: u32) {
-  let Some(name) = expected(ty) else {
+  require(f, ty, slot, &format!("expected {ty}"));
+}
+
+// Imported classes use the instance protocol. Scalar and collection
+// checks require exact built-ins, including when nested in a snapshot.
+pub(super) fn require(f: &mut Builder, ty: &Ty, slot: u32, message: &str) {
+  if let Ty::PythonClass(path) = ty {
+    let class = format!("$python.{path}");
+    // Test the actual metaclass, even when a non-class object
+    // exposes a custom __class__ attribute.
+    f.global("$issubclass", true);
+    f.global("$type", true);
+    f.global(&class, false);
+    f.asm.op(Call, 1);
+    f.global("$type", false);
+    f.asm.op(Call, 2);
+    let valid = f.asm.label();
+    f.asm.jump(PopJumpIfTrue, valid);
+    f.raise("$TypeError", &format!("expected a Python class at {path}"));
+    f.asm.mark(valid);
+    f.global("$isinstance", true);
+    f.load(slot);
+    f.global(&class, false);
+    f.asm.op(Call, 2);
+  } else if let Some(name) = expected(ty) {
+    f.global("$type", true);
+    f.load(slot);
+    f.asm.op(Call, 1);
+    f.global(name, false);
+    f.asm.op(IsOp, 0);
+  } else {
     return;
-  };
-  f.global("$type", true);
-  f.load(slot);
-  f.asm.op(Call, 1);
-  f.global(name, false);
-  f.asm.op(IsOp, 0);
+  }
   let valid = f.asm.label();
   f.asm.jump(PopJumpIfTrue, valid);
-  f.raise("$TypeError", &format!("expected {ty}"));
+  f.raise("$TypeError", message);
   f.asm.mark(valid);
 }
 
@@ -77,7 +106,7 @@ impl Inputs {
       f.asm.op(Call, 1);
       f.asm.op(StoreFast, LENGTH);
       match ty {
-        Ty::List(item) if expected(item).is_some() => {
+        Ty::List(item) if checked(item) => {
           self.list(module, &mut f, item);
         }
         Ty::Tuple(fields) => self.tuple(&mut f, fields),
@@ -126,7 +155,7 @@ impl Inputs {
   }
 
   pub(super) fn parameter(&self, f: &mut Builder, ty: &Ty, slot: u32, optional: bool) {
-    if expected(ty).is_none() {
+    if !checked(ty) {
       return;
     }
     let checked = f.asm.label();
@@ -160,7 +189,7 @@ impl Inputs {
     // For a homogeneous list of leaves, let CPython run the type scan
     // in C. map(is_, map(type, items), repeat(expected)) is lazy. It
     // never compares user values or calls a metaclass's equality hook.
-    if !self.sequences.contains_key(item) {
+    if expected(item).is_some() && !self.sequences.contains_key(item) {
       for path in ["_operator.is_", "itertools.repeat", "builtins.all"] {
         module.require_import(path);
       }
@@ -237,7 +266,7 @@ impl Inputs {
     );
     f.asm.mark(valid);
     for (index, ty) in fields.iter().enumerate() {
-      if expected(ty).is_none() {
+      if !checked(ty) {
         continue;
       }
       f.int(index as i64);

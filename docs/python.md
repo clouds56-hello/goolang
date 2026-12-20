@@ -13,14 +13,13 @@ Save this program as `counts.goo`.
 ```rust
 use python::collections::Counter;
 use python::json;
-use python::PyObject;
 
-fn frequency(counts: PyObject, word: str) -> int {
-  int(counts[word])
+fn frequency(counts: Counter, word: str) -> int {
+  counts[word]$int
 }
 
 fn main() {
-  let counts = Counter(["red", "red", "blue"]);
+  let counts = Counter(["red", "red", "blue"])$Counter;
   counts.update(["blue", "red"]);
   println(frequency(counts, "red"));
   println(str(json::dumps(counts, sort_keys: true)));
@@ -62,7 +61,8 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `use python::math as m;` | Bind a Python module |
 | `use python::torch::nn;` | Select `nn` from `torch` |
 | `use python::math::{sin, cos};` | Import two members into lexical scope |
-| `use python::PyObject as Tensor;` | Give the opaque object type a local spelling |
+| `use python::torch::Tensor;` | Import a Python value and use it as a [checked instance type](#use-an-imported-class) |
+| `use python::PyObject as Object;` | Give the opaque object type a local spelling |
 | `m::sqrt(9)` | Read a member of the imported object and call it |
 | `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
 | `ids[.., 1..]` | [Pass a slice or tuple of keys to Python](#slice-python-objects) |
@@ -80,10 +80,9 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 - The usual file and block scope rules apply. A local module tree or direct
   dependency named `python` keeps its meaning. Expose a Goo wrapper to
   share a Python operation with another package.
-- Each direct Python read or call produces a `PyObject`. It holds the original
-  Python reference. Assignments, parameters and returns preserve identity.
-  A type alias such as `Tensor` describes the intended use and performs no
-  runtime validation of a Python class.
+- A Python operation without a declared result produces a `PyObject`.
+  It holds the original Python reference. Give a value a class type to
+  check it. An alias for `PyObject` alone performs no class validation.
 - Convert results explicitly with `bool`, `int`, `i32`, `float`, `complex` or
   `str`. Use `int` for unbounded integers. The `i32` conversion wraps at
   32 bits. Printing a Python object uses Python's string representation.
@@ -112,6 +111,41 @@ a target. `goo check` checks the Goo code without executing Python.
 `goo check -t wasm` rejects Python imports, including unused bindings.
 Keep reusable preprocessing in a separate portable package and depend on
 it from the program that imports Python.
+
+## Use an imported class
+
+An imported class name has two uses. `Path("data/input.txt")` calls
+Python. `path: Path` declares that the value must be an instance of
+`pathlib.Path`, including subclasses. An alias like `use python::pathlib::Path as FilePath;`
+works in either position. A qualified type like `pathlib::Path` has
+the same meaning if you import the module.
+
+```rust
+use python::pathlib::Path;
+use python::PyObject;
+
+fn filename(path: Path) -> str { path.name$str }
+
+fn main() {
+  let p = Path("models/checkpoint.bin")$Path;
+  let same: PyObject = p;
+  assert(p is same);
+  println(filename(p));
+}
+```
+
+Goo checks a dynamic object when it enters a class-typed parameter,
+binding or result. You can check it earlier with `$Path`. Python
+callers of exported functions and callbacks get the same check.
+A successful check retains the object. A mismatch raises `TypeError`.
+An instance hook can run Python code and raise its own error.
+
+Static types use the full import path. Goo rejects `filename("file")`
+and also keeps distinct Python class paths separate. Use a postfix
+check to request a more specific class on a Python reference. Passing
+an instance back to `PyObject` keeps its identity. Overloads dispatch
+on the static type. Check an unknown object first to select a specific
+class overload. See [RFC 0256](../rfcs/0256-python-class-types.md).
 
 ## Check a single result
 
@@ -175,19 +209,20 @@ See [RFC 0213](../rfcs/0213-python-call-expansion.md).
 
 ## Arithmetic with Python values
 
-For a tensor expression, keep intermediate values as `PyObject`. The
+Use `Tensor` for tensor parameters and results. The
 Python library handles device placement, numerical types and gradient
 tracking. Request a scalar only when you need one.
 
 ```rust
-use python::{PyObject, torch};
+use python::torch;
+use python::torch::Tensor;
 
-fn squared_error(predicted: PyObject, expected: PyObject) -> PyObject {
+fn squared_error(predicted: Tensor, expected: Tensor) -> Tensor {
   ((predicted - expected) ** 2).mean()
 }
 
 fn main() {
-  let x = torch::tensor([1.0, 3.0], requires_grad: true);
+  let x = torch::tensor([1.0, 3.0], requires_grad: true)$Tensor;
   let loss = squared_error(2.0 * x, torch::tensor([1.0, 4.0]));
   loss.backward();
   println(float(loss.item()), float(x.grad[1].item()));
@@ -198,8 +233,8 @@ With PyTorch this prints `2.5 4.0`. The [trainer](../workloads/byte_lm/src/model
 uses the same operators for embeddings, normalization and a gradient
 hook.
 
-- Unary `-` and `~` accept a `PyObject`. For `+`, `-`, `*`, `/`, `%`,
-  `**`, `<<`, `>>`, `&`, `|` and `^`, use a `PyObject` on at least
+- Unary `-` and `~` accept a Python reference. For `+`, `-`, `*`, `/`, `%`,
+  `**`, `<<`, `>>`, `&`, `|` and `^`, use a Python reference on at least
   one side. The other operand can be another object or a Goo scalar.
   Use an explicit Python conversion for Goo collections.
 - Expressions follow [Goo precedence](language.md#operators) and
@@ -589,6 +624,7 @@ carry no attributes.
 | Declared result | Python return |
 | --- | --- |
 | `PyObject` | Any object, preserving identity and tensor gradient history |
+| Imported Python class | An instance of the class, preserving subclasses and identity |
 | Omitted or `()` | Discard the value after a successful call |
 | `None` | Only `None` |
 | `i32` | Exact `int` from −2,147,483,648 through 2,147,483,647 |
@@ -597,7 +633,7 @@ carry no attributes.
 | `[T]`, tuple | [Built-in list or fixed-length tuple with checked elements](#check-list-and-tuple-results) |
 | `dict<str, T>` | [String dictionary with checked values](#check-string-dictionaries) |
 
-These checks reject subclasses and never invoke a conversion method on
+The built-in scalar and container checks reject subclasses and never invoke a conversion method on
 a mismatched value. Python `True` is a valid `bool` and fails both
 integer signatures. Excessive integer magnitudes, UTF-8 lengths or
 binary lengths raise `OverflowError` at the [scalar limits](../rfcs/0012-scalar-expansion.md).
@@ -706,6 +742,10 @@ See [RFC 0199](../rfcs/0199-python-dictionaries.md) and the
 [shared record checks](../tests/fixtures/python_dictionaries.py).
 
 ## Check a PyTorch tensor
+
+Use `use python::torch::Tensor;` and `value$Tensor` for the class
+check. This preserves views, devices, parameter subclasses and the
+autograd graph. To constrain dtype or shape, add an explicit check.
 
 The optional [tensors package](../packages/tensors/README.md) checks
 the dtype of a `PyObject` and keeps the same object in a Goo

@@ -19,7 +19,7 @@ impl Preview<'_, '_, '_> {
   ) -> Option<bool> {
     let ty = self.receiver_in(manager, Some(visible))?;
     let python =
-      ty == Ty::PyObject || ty == Ty::Never && self.builder.env.scopes.python_imports.is_some();
+      ty.is_python() || ty == Ty::Never && self.builder.env.scopes.python_imports.is_some();
     if let Some(name) = binding.filter(|id| id.value != "_") {
       let entered = if python {
         Ty::PyObject

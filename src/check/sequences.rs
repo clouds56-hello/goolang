@@ -124,7 +124,7 @@ impl Builder<'_, '_> {
     // A tuple slice has a runtime length, so it produces a list.
     // Keep the projection as rows for an immediate consumer.
     let input = match input {
-      Input::Value(source) if source.ty == Ty::PyObject => {
+      Input::Value(source) if source.ty.is_python() => {
         let key = self.python_slice(bounds)?;
         return Ok(Input::Value(self.python_index(source.reg, key)));
       }

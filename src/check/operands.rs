@@ -256,7 +256,7 @@ impl Builder<'_, '_> {
   // Dispatch explicit comparisons here. Compiler-generated comparisons
   // (e.g. structured equality) still need a static boolean operation.
   fn paired_values(&mut self, op: Binary, a: Value, b: Value, span: Span) -> Result<Value> {
-    if op.is_comparison() && (a.ty == Ty::PyObject || b.ty == Ty::PyObject) {
+    if op.is_comparison() && (a.ty.is_python() || b.ty.is_python()) {
       return self.python_binary(op, a, b, span);
     }
     self.binary(op, a, b, span)

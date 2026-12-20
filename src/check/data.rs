@@ -461,7 +461,7 @@ impl<'p> Builder<'p, '_> {
     // Reading an existing field must keep working even if a method has
     // the same name. Explicit type arguments can only select a method.
     if types.is_empty() {
-      if *ty == Ty::PyObject {
+      if ty.is_python() {
         return Ok(Selection::PythonAttribute);
       }
       if let Some((i, field)) = self.lookup_field(ty, name)? {

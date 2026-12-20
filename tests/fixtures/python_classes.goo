@@ -1,0 +1,82 @@
+use python::{PyObject, operator, pathlib};
+use python::pathlib::{Path as FilePath, PurePath};
+use python::collections::UserList;
+use python::builtins as py;
+use python::math::sqrt as InvalidClass;
+
+type Paths = dict<str, [(FilePath, int)]>;
+
+fn pass<T>(value: T) -> T { value }
+fn fetch_path(fetch: PyObject) -> FilePath = operator::call;
+fn fetch_paths(fetch: PyObject) -> Paths = operator::call;
+fn failed(fetch: PyObject) -> Result<FilePath, PyObject> = operator::call;
+fn filename(path: FilePath) -> str { path.name$str }
+fn view(value: PyObject) -> PyObject { value }
+
+multi fn label(value: PyObject) -> str { "object" }
+multi fn label(value: FilePath) -> str { "path" }
+multi fn general(value: PyObject) -> str { "python" }
+multi fn general(value: int) -> str { "number" }
+pub fn dispatch_types(path: FilePath, unknown: PyObject) -> (str, str, str) {
+  (label(path), label(unknown), general(path))
+}
+
+pub fn same(path: FilePath) -> pathlib::Path { pass(path) }
+pub fn erased(path: FilePath) -> PyObject { view(path) }
+pub fn downcast(path: PurePath) -> FilePath { path$FilePath }
+pub fn check(value: PyObject) -> FilePath { value$FilePath }
+pub fn invalid(value: PyObject) -> PyObject { value$InvalidClass }
+
+pub fn through(value: PyObject) -> (FilePath, str) {
+  let first: FilePath = value;
+  (pass(first), filename(value))
+}
+
+pub fn recovered(value: PyObject) -> bool {
+  PyObject::attempt(() => value$FilePath).is_ok()
+}
+
+pub fn binding(fetch: PyObject) -> FilePath { fetch_path(fetch) }
+pub fn container(fetch: PyObject) -> Paths { fetch_paths(fetch) }
+pub fn rows(values: Paths) -> [FilePath] {
+  [path for (path, _) in values["a"]]
+}
+pub fn failure(fetch: PyObject) -> bool { failed(fetch).is_err() }
+pub fn callback() -> PyObject { PyObject::callback(same) }
+pub fn saved(path: FilePath) -> PyObject {
+  PyObject::callback(() => path)
+}
+
+pub fn operations(items: UserList, other: UserList) -> (int, bool, UserList) {
+  items[0] = 9;
+  items.extra = other;
+  let (first, second) = items;
+  let mut n = 0n;
+  for value in items {
+    n += value$int;
+  }
+  assert(first is (items[0]) && second is (items[1]));
+  assert(9 in items && bool(items == items));
+  assert(items.extra is other && int(py::len(items)) == 2n);
+  (n, items is other, (items + other)$UserList)
+}
+
+pub fn dispatch(layer: UserList, x: PyObject) -> PyObject {
+  layer(layer.forward(x))
+}
+
+pub fn open(manager: UserList) -> str {
+  let mut result = "";
+  with manager as value {
+    result = value$str;
+  }
+  result
+}
+
+pub fn hold(source: PyObject) -> FilePath {
+  let first = source()$FilePath;
+  for _ in 0..512 {
+    let _ = source()$FilePath;
+  }
+  first
+}

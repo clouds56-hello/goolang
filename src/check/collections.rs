@@ -299,7 +299,7 @@ impl Builder<'_, '_> {
         ))
       }
       Ty::Never => Ok(source),
-      Ty::PyObject => self.python_contains(source, key, span),
+      Ty::PyObject | Ty::PythonClass(_) => self.python_contains(source, key, span),
       Ty::Str => self.primitive(Operation::Contains, source, Some(key), span),
       Ty::Bytes | Ty::ByteArray | Ty::MemoryView => {
         let (data, key) = (self.freeze(source), self.freeze(key));

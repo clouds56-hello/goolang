@@ -21,7 +21,7 @@ impl Builder<'_, '_> {
       return Ok(true);
     }
     let name = name.filter(|id| id.value != "_");
-    if value.ty == Ty::PyObject {
+    if value.ty.is_python() {
       let (code, binding) = self.region(|b| {
         let binding = name.map(|id| {
           let reg = b.new_reg();

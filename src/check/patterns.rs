@@ -327,10 +327,10 @@ impl Builder<'_, '_> {
         }
         return Ok(());
       }
-      P::Tuple(parts) if *subject == Ty::PyObject && !parts.is_empty() && !plan.conditional => {
+      P::Tuple(parts) if subject.is_python() && !parts.is_empty() && !plan.conditional => {
         return self.python_tuple(plan, path, pattern.span, parts, None, &[]);
       }
-      P::TupleRest(parts) if *subject == Ty::PyObject && !plan.conditional => {
+      P::TupleRest(parts) if subject.is_python() && !plan.conditional => {
         return self.python_tuple(
           plan,
           path,

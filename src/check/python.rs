@@ -12,12 +12,14 @@ pub(super) fn arithmetic(op: Binary, left: &Ty, right: &Ty) -> bool {
   matches!(
     op,
     Add | Sub | Mul | Div | Rem | Pow | Shl | Shr | BitAnd | BitOr | BitXor
-  ) && (*left == Ty::PyObject || *right == Ty::PyObject)
+  ) && (left.is_python() || right.is_python())
 }
 
 fn argument(ty: &Ty, span: Span) -> Result<()> {
   match ty {
-    Ty::Never | Ty::PyObject | Ty::ByteArray | Ty::MemoryView | Ty::Range => Ok(()),
+    Ty::Never | Ty::PyObject | Ty::PythonClass(_) | Ty::ByteArray | Ty::MemoryView | Ty::Range => {
+      Ok(())
+    }
     ty if ty.scalar().is_some() => Ok(()),
     Ty::List(_) | Ty::Dict(..) | Ty::Set(..) | Ty::Tuple(_) => {
       ty.parts().try_for_each(|item| argument(item, span))
@@ -36,13 +38,13 @@ fn checked_value(ty: &Ty) -> bool {
   match ty {
     Ty::List(_) | Ty::Tuple(_) => ty.parts().all(checked_value),
     Ty::Dict(key, value) => **key == Ty::Str && checked_value(value),
-    Ty::PyObject | Ty::ByteArray => true,
+    Ty::PyObject | Ty::PythonClass(_) | Ty::ByteArray => true,
     _ => ty.scalar().is_some(),
   }
 }
 
 fn operand(value: Value, operation: &str, span: Span) -> Result<PythonArg> {
-  if value.ty != Ty::PyObject && value.ty.scalar().is_none() {
+  if !value.ty.is_python() && value.ty.scalar().is_none() {
     return Err(span.error(format!(
       "Python {operation} requires a scalar or PyObject, found {}",
       value.ty
@@ -80,7 +82,7 @@ impl Builder<'_, '_> {
     if right.ty == Ty::Never {
       return Ok(right.reg);
     }
-    if !matches!(right.ty, Ty::PyObject | Ty::Bool | Ty::NoneType) {
+    if !right.ty.is_python() && !matches!(right.ty, Ty::Bool | Ty::NoneType) {
       return Err(span.error(format!(
         "Python identity requires a PyObject, bool or None, found {}",
         right.ty
@@ -292,7 +294,7 @@ impl Builder<'_, '_> {
             match ty {
               Ty::I32 => "an exact Python int for Goo i32".to_owned(),
               Ty::NoneType => "None".to_owned(),
-              Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => ty.to_string(),
+              Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => ty.to_string(),
               _ => format!("an exact Python {ty}"),
             }
           ),
@@ -330,7 +332,9 @@ impl Builder<'_, '_> {
     let (path, member) = self.env.scopes.python_name(name)?;
     let value = self.python_value(PythonOp::Imported(path.to_owned()));
     Some(match member {
-      Some(name) => self.python_value(PythonOp::Attribute(value.reg, name.to_owned())),
+      Some(name) => name.split("::").fold(value, |base, field| {
+        self.python_value(PythonOp::Attribute(base.reg, field.to_owned()))
+      }),
       None => value,
     })
   }
@@ -430,7 +434,7 @@ impl Builder<'_, '_> {
               target.value
             ),
             Ty::NoneType => format!("{} must return None", target.value),
-            Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
+            Ty::PythonClass(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
               format!("{} must return {ty}", target.value)
             }
             _ => format!("{} must return an exact Python {ty}", target.value),
@@ -462,18 +466,26 @@ impl Builder<'_, '_> {
       _ => Hint::Value(context::literal(&expr.value, Some(target))),
     };
     let value = self.lower_expr(expr, hint, false)?;
-    if value.ty != Ty::PyObject || *target == Ty::PyObject {
+    if !value.ty.is_python() || value.ty == *target || *target == Ty::PyObject {
       return self.coerce(value, Some(target), span);
     }
     if !checked_value(target) {
       return Err(span.error(format!("unsupported Python type check for `{target}`")));
     }
+    Ok(self.check_python_result(
+      value.reg,
+      target,
+      format!("expected {target} at Python type ascription"),
+    ))
+  }
+
+  pub(super) fn check_python_result(&mut self, value: Reg, ty: &Ty, message: String) -> Value {
     let check = PythonOp::Checked {
-      value: value.reg,
-      message: format!("expected {target} at Python type ascription"),
-      ty: target.clone(),
+      value,
+      ty: ty.clone(),
+      message,
     };
-    Ok(self.value(target.clone(), Op::Python(Box::new(check))))
+    self.value(ty.clone(), Op::Python(Box::new(check)))
   }
 
   pub(super) fn python_convert(&mut self, kind: Kind, reg: Reg) -> Value {
@@ -664,6 +676,7 @@ impl Builder<'_, '_> {
         && !matches!(
           value.ty,
           Ty::PyObject
+            | Ty::PythonClass(_)
             | Ty::Bytes
             | Ty::Str
             | Ty::ByteArray
@@ -698,7 +711,7 @@ impl Builder<'_, '_> {
         return Ok(Value::never());
       }
       if label.is_none()
-        && value.ty != Ty::PyObject
+        && !value.ty.is_python()
         && !matches!(&value.ty, Ty::Dict(k, _) if **k == Ty::Str)
       {
         return Err(

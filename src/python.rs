@@ -97,10 +97,8 @@ fn emit_module(
     .iter()
     .any(|f| f.python_result().1 == Some(&Ty::PyObject))
   {
-    for name in ["issubclass", "BaseException"] {
-      module.load_name(name);
-      module.store_name(&format!("${name}"));
-    }
+    module.load_name("BaseException");
+    module.store_name("$BaseException");
   }
   module.int(0);
   module.literal(Literal::None);
@@ -119,8 +117,10 @@ fn emit_module(
   module.link_files(program)?;
   let callbacks = program.python_callbacks();
   if let Some(imports) = &program.python_imports {
-    module.load_name("repr");
-    module.store_name("$repr");
+    for name in ["repr", "isinstance", "issubclass"] {
+      module.load_name(name);
+      module.store_name(&format!("${name}"));
+    }
     // A binding has one outer recovery boundary. Save the built-in
     // before a Python import or public Goo name can shadow it.
     if program.functions.iter().any(|f| {

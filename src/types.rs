@@ -36,6 +36,8 @@ pub enum Ty {
   Param(usize),
   /// A reference to an object managed by the CPython host.
   PyObject,
+  /// A Python reference with a checked, fully qualified class path.
+  PythonClass(TypeName),
 }
 
 impl From<Kind> for Ty {
@@ -109,6 +111,10 @@ impl Ty {
       }),
       _ => None,
     }
+  }
+
+  pub(crate) fn is_python(&self) -> bool {
+    matches!(self, Self::PyObject | Self::PythonClass(_))
   }
 
   pub(crate) fn scalar(&self) -> Option<Kind> {
@@ -265,6 +271,7 @@ impl Display for Ty {
       Self::ByteArray => write!(f, "bytearray"),
       Self::MemoryView => write!(f, "memoryview"),
       Self::PyObject => write!(f, "PyObject"),
+      Self::PythonClass(path) => write!(f, "{path}"),
       Self::List(elem) => write!(f, "[{elem}]"),
       Self::Set(elem, frozen) => write!(f, "{}<{elem}>", if *frozen { "frozenset" } else { "set" }),
       Self::Dict(k, v) => write!(f, "dict<{k}, {v}>"),
@@ -472,7 +479,9 @@ pub(crate) fn accepts(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> 
   if formal.has_param() {
     infer(formal, actual, bindings)
   } else {
-    formal == actual || matches!(formal, Ty::Union(ts) if fits_union(actual, ts))
+    formal == actual
+      || *formal == Ty::PyObject && actual.is_python()
+      || matches!(formal, Ty::Union(ts) if fits_union(actual, ts))
   }
 }
 

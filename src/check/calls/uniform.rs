@@ -131,7 +131,7 @@ impl<'p> Builder<'p, '_> {
     let Some(ty) = related::Preview::for_call(self).receiver(base) else {
       return Ok(Member::Check);
     };
-    if python && ty == Ty::PyObject {
+    if python && ty.is_python() {
       return Ok(Member::Check);
     }
     if let Ty::Struct(key, _) | Ty::Enum(key, _) = &ty {
@@ -192,7 +192,7 @@ impl<'p> Builder<'p, '_> {
       && let Some((first, rest)) = call.split()
     {
       let value = self.expr(first, None)?;
-      if prefix.is_some() && value.ty == Ty::PyObject {
+      if prefix.is_some() && value.ty.is_python() {
         return self.python_method(&value, call);
       }
       if let Some(targets) = self.method_targets(&value.ty, name, types)? {
@@ -230,7 +230,7 @@ impl<'p> Builder<'p, '_> {
           None => self.expr(base, None)?,
         };
         let f = self.select_member(value, name, data::MemberSite::Call, Hint::Value(None))?;
-        if f.ty == Ty::PyObject {
+        if f.ty.is_python() {
           return self.python_call(f, None, args, labels, types, name.span);
         }
         check_value_args(name.span, types, labels)?;
@@ -271,7 +271,7 @@ impl<'p> Builder<'p, '_> {
         self.expr(base, ty.as_ref())?
       };
       let f = self.read(name)?;
-      if f.ty == Ty::PyObject {
+      if f.ty.is_python() {
         return self.python_call(f, Some(input), args, call.labels, call.types, name.span);
       }
       check_value_args(name.span, call.types, call.labels)?;
@@ -281,7 +281,7 @@ impl<'p> Builder<'p, '_> {
       Some(value) => value,
       None => self.read(name)?,
     };
-    if f.ty == Ty::PyObject {
+    if f.ty.is_python() {
       let rest = if evaluated.is_some() {
         &args[1..]
       } else {
@@ -414,7 +414,7 @@ impl<'p> Builder<'p, '_> {
     if !call.member {
       return Ok(None);
     }
-    if call.prefix.is_some() && base.ty == Ty::PyObject {
+    if call.prefix.is_some() && base.ty.is_python() {
       return self.python_method(base, call).map(Some);
     }
     let Call {

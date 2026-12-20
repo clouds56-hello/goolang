@@ -1,6 +1,6 @@
 # RFC 0256 · Use imported Python classes as checked Goo types
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python imports](0141-python-imports.md), [typed bindings](0165-typed-python-bindings.md), [type ascription](0255-postfix-type-ascription.md)
 
@@ -100,5 +100,14 @@ A separate proposal will describe `#[pyi]` declarations.
 
 ## Decision and evidence
 
-Proposed following the Python interop discussion. Use ordinary imports
-and checked references as the basis for method type inference.
+Implemented after the local design discussion and Codex self-review.
+The [class tests](../tests/cli/python_classes.rs) cover qualified and
+aliased imports, file and block scope, conversion diagnostics, absent
+libraries and Wasm selection. The [Python client](../tests/fixtures/python_classes.py)
+checks instance errors, subclass identity, exceptions, nested inputs and
+results, dynamic operations, overloads and escaping callbacks. The
+focused tests passed on bytecode and native hosts with CPython 3.12,
+3.13 and 3.14. The optional PyTorch CPU test also passed on both hosts
+with CPython 3.14. A real linear layer preserved tensor references and
+produced the expected input and parameter gradients. See the
+[Python guide](../docs/python.md#use-an-imported-class).

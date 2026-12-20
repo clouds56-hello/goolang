@@ -345,6 +345,7 @@ impl Builder<'_, '_> {
         if !infer_args
           && *a != Ty::Never
           && ty != *a
+          && !(ty == Ty::PyObject && a.is_python())
           && !matches!(&ty, Ty::Union(ts) if crate::types::fits_union(a, ts))
         {
           continue 'candidate;

@@ -326,7 +326,7 @@ impl Preview<'_, '_, '_> {
     } else {
       self.protocol_result(&iteration.iter, source, span, "iter", scope)?
     };
-    if rows == Ty::PyObject {
+    if rows.is_python() {
       return Some(Ty::PyObject);
     }
     if self.builder.env.is_cursor(&rows) {
@@ -361,11 +361,11 @@ impl Preview<'_, '_, '_> {
       }
       ProtocolTarget::Local => match local? {
         Ty::Function(params, ret) if params.len() == 1 => Some(*ret),
-        Ty::PyObject => Some(Ty::PyObject),
+        Ty::PyObject | Ty::PythonClass(_) => Some(Ty::PyObject),
         _ => None,
       },
       ProtocolTarget::Field(_, Ty::Function(params, ret)) if params.is_empty() => Some(*ret),
-      ProtocolTarget::Field(_, Ty::PyObject) => Some(Ty::PyObject),
+      ProtocolTarget::Field(_, Ty::PyObject | Ty::PythonClass(_)) => Some(Ty::PyObject),
       _ => None,
     }
   }
