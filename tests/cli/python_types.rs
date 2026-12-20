@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "python_inheritance.rs"]
+mod inheritance;
+
 const GUIDE: &str = include_str!("../../rfcs/0259-python-type-sources.md");
 const SUPPORT: &str = include_str!("../fixtures/pyi_support.pyi");
 
@@ -480,7 +483,10 @@ multi fn typed(x: Linear) -> bool { true }
 multi fn typed(x: PyObject) -> bool { false }
 pub fn compare(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
   assert(typed(Linear(3, 2, bias: false)));
-  let direct = layer.forward(x);
+  let active = layer.train(mode: false);
+  assert(typed(active) && active is layer);
+  assert(typed(layer.eval()));
+  let direct = layer.eval().forward(x);
   let called = layer(x);
   assert(typed(direct) && !typed(called));
   (direct, called$Tensor)
@@ -508,6 +514,12 @@ pub fn saved(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
     "use python::torch::nn::Linear; fn f() { Linear(2, 2).forward(true); }",
   );
   fails(root, &["check"], "expected torch.Tensor, found bool");
+  write(
+    root,
+    "src/bad.goo",
+    "use python::torch::nn::Linear; fn f() { Linear(2, 2).train(5); }",
+  );
+  fails(root, &["check"], "expected bool, found i32");
 }
 
 #[test]

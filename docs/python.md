@@ -620,8 +620,9 @@ directory that contains `torch/`. Use the path for your environment.
 type_paths = ["stubs", ".venv/lib/python3.14/site-packages"]
 ```
 
-With PyTorch's annotated `Linear.forward` the following program
-infers `Linear` for `layer` and `Tensor` for `y`. It prints `6`.
+PyTorch declares `eval() -> Self` on `Module` and `forward` on
+`Linear`. Here `layer.eval()` keeps the type `Linear`, so Goo can
+infer `Tensor` for `y`. This program prints `6`.
 
 ```rust
 use python::torch;
@@ -631,7 +632,7 @@ use python::torch::nn::Linear;
 fn main() {
   let layer = Linear(3, 2, bias: false);
   let x = torch::ones([1, 3])$Tensor;
-  let y = layer.forward(x);
+  let y = layer.eval().forward(x);
   y.sum().backward();
   println(int(layer.weight.grad.numel()));
 }
@@ -678,9 +679,14 @@ takes priority for that operation in its file.
   a known result at runtime. An outdated annotation can fail there.
   Use [`PyObject::attempt`](#recover-from-python-exceptions) to
   handle that error.
+- Goo looks up inherited methods in [Python's method resolution
+  order](../rfcs/0260-python-inherited-methods.md). `Self` follows the
+  receiver. A named base class stays that base class. An untyped
+  override hides the base signature. If a base is missing or the
+  order is uncertain, only direct declarations are usable.
 - Unsupported annotations such as `Any` or a union leave that position
   dynamic. An unknown result is a `PyObject`. Missing files, syntax
-  the reader cannot parse, ambiguous overloads, inherited methods and
+  the reader cannot parse, ambiguous overloads and
   decorated functions can also leave a call dynamic. See
   [RFC 0259](../rfcs/0259-python-type-sources.md) for the supported subset.
 

@@ -1,6 +1,6 @@
 # RFC 0260 · Infer inherited Python methods and bind `Self` to the receiver
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python type sources](0259-python-type-sources.md), [Python classes](0256-python-class-types.md), [Python signatures](0257-python-call-signatures.md)
 
@@ -108,4 +108,10 @@ Descriptors, field annotations and overload sets need separate rules.
 
 ## Decision and evidence
 
-Proposed after the Python interop roadmap discussion.
+Implemented after local discussion and Codex self-review. A bounded
+C3 merge handles diamonds while a failed lookup still permits
+direct methods. [Inheritance tests](../tests/cli/python_inheritance.rs)
+exercise the guide on both hosts, negative diagnostics, dispatch,
+shadowing, fallback and receiver checks. The [installed PyTorch
+test](../tests/cli/python_types.rs) checks `train`, `eval`, `forward`,
+live hooks and gradients.

@@ -1,10 +1,13 @@
 //! Demand-driven lookup of Python interfaces. The cache belongs to one
 //! package in one compilation. A missed lookup leaves the call dynamic.
 
+mod hierarchy;
+
 use super::{
   Callable, Input, Parameter, Passing, Span, Ty, TypeSize,
-  reader::{self, Definition, Function, Module},
+  reader::{self, Definition, Function, Member, Module},
 };
+use hierarchy::{ClassId, Order};
 use rustpython_parser::ast::{Constant, Expr};
 use std::{
   collections::BTreeMap,
@@ -21,6 +24,7 @@ type Signature = Option<Arc<Callable>>;
 struct Index {
   roots: Vec<PathBuf>,
   modules: BTreeMap<String, Option<Arc<Module>>>,
+  orders: BTreeMap<ClassId, Option<Order>>,
   calls: BTreeMap<(String, Option<String>), Signature>,
 }
 
@@ -128,28 +132,37 @@ impl Index {
 
   fn signature(&mut self, path: &str, method: Option<&str>) -> Option<Callable> {
     let (module, name) = self.definition(path)?;
+    let receiver = match module.definitions.get(&name)? {
+      Definition::Class { .. } => Some(ClassId::new(&module, &name)),
+      Definition::Function(_) if method.is_none() => None,
+      _ => return None,
+    };
+    let member = method.unwrap_or("__init__");
+    let declaration = receiver
+      .as_ref()
+      .and_then(|class| self.member_owner(class, member));
     let mut annotations = Annotations {
       index: self,
-      module: &module,
+      module: declaration.as_ref().map_or(&module, |(parent, _)| parent),
       imported: path,
-      owner: None,
+      receiver: receiver.as_ref(),
     };
-    let (function, result) = match module.definitions.get(&name)? {
-      Definition::Function(f) if method.is_none() => (Some(f), annotations.result(f)),
-      Definition::Class { methods, .. } => {
-        annotations.owner = Some(&name);
-        match method {
-          Some(member) => {
-            let f = methods.get(member)?.as_ref()?;
-            (Some(f), annotations.result(f))
-          }
-          None => (
-            methods.get("__init__").and_then(Option::as_ref),
-            Ty::PythonClass(path.into()),
-          ),
-        }
-      }
-      _ => return None,
+    let function = if receiver.is_some() {
+      declaration
+        .as_ref()
+        .and_then(|(parent, class)| match parent.member(class, member)? {
+          Member::Method(f) => Some(f),
+          _ => None,
+        })
+    } else if let Some(Definition::Function(f)) = module.definitions.get(&name) {
+      Some(f)
+    } else {
+      return None;
+    };
+    let result = if receiver.is_some() && method.is_none() {
+      Ty::PythonClass(path.into())
+    } else {
+      annotations.result(function?)
     };
     Some(Callable {
       name: match method {
@@ -158,12 +171,19 @@ impl Index {
       },
       params: function.and_then(|f| annotations.params(f)),
       result,
-      source: Some(module.source.clone()),
+      source: Some(annotations.module.source.clone()),
     })
   }
 }
 
 impl Module {
+  fn member(&self, class: &str, name: &str) -> Option<&Member> {
+    let Definition::Class { members, .. } = self.definitions.get(class)? else {
+      return None;
+    };
+    members.get(name)
+  }
+
   fn path(&self, expr: &Expr) -> Option<String> {
     let mut expr = expr;
     let mut members = Vec::new();
@@ -191,7 +211,7 @@ struct Annotations<'a> {
   index: &'a mut Index,
   module: &'a Module,
   imported: &'a str,
-  owner: Option<&'a str>,
+  receiver: Option<&'a ClassId>,
 }
 
 impl Annotations<'_> {
@@ -206,7 +226,7 @@ impl Annotations<'_> {
     if args.vararg.is_some() || args.kwarg.is_some() {
       return None;
     }
-    let mut bound = self.owner.is_some();
+    let mut bound = self.receiver.is_some();
     let mut params = Vec::new();
     for (group, passing) in [
       (&args.posonlyargs, Passing::Positional),
@@ -250,10 +270,13 @@ impl Annotations<'_> {
     if !matches!(module.definitions.get(&class)?, Definition::Class { .. }) {
       return None;
     }
+    if self
+      .receiver
+      .is_some_and(|id| id.module == module.name && id.name == class)
+    {
+      return Some(Ty::PythonClass(self.imported.into()));
+    }
     if module.name == self.module.name {
-      if self.owner == Some(class.as_str()) {
-        return Some(Ty::PythonClass(self.imported.into()));
-      }
       // A public API can re-export a function and the class it uses
       // together. Require both spellings to resolve to the same class.
       let parent = self.imported.rsplit_once('.')?.0;
@@ -315,7 +338,7 @@ impl Annotations<'_> {
           "bytes" => Ty::Bytes,
           "bytearray" => Ty::ByteArray,
           "typing.Self" | "typing_extensions.Self" | "Self" => {
-            self.owner?;
+            self.receiver?;
             Ty::PythonClass(self.imported.into())
           }
           _ if name.starts_with("typing.") || name.starts_with("typing_extensions.") => {

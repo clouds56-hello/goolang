@@ -8,8 +8,8 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The next interoperability gaps are inherited Python methods,
-annotated attributes and common overloads. Use the
+The next interoperability gaps are annotated attributes, common
+overloads and optional or union types. Use the
 [existing Python clients](../workloads/causal_epoch/README.md#verify-a-migration)
 to check that better inference preserves object identity, hooks,
 gradients and optimizer state. Keep calls dynamic when an interface
@@ -751,6 +751,14 @@ completion scoring and worker reductions. The
 [Python client](../tests/causal_epoch.py) still supplies the model,
 loader and optimizer. A [mixed-worker test](../tests/parallel_epoch.py)
 compares bytecode and native workers against the same PyTorch reference.
+
+### 81. Keep the receiver type across Python method chains
+
+[Inherited signatures](../rfcs/0260-python-inherited-methods.md)
+let `layer.eval().forward(x)` keep both `Linear` and `Tensor`.
+[Tests with a diamond hierarchy](../tests/cli/python_inheritance.rs)
+check Python's lookup order, re-exports, untyped overrides and a
+runtime `Self` mismatch. Python still executes the selected method.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

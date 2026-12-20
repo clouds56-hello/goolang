@@ -16,10 +16,17 @@ pub(super) struct Function {
 }
 
 #[derive(Debug)]
+pub(super) enum Member {
+  Method(Function),
+  Unknown,
+}
+
+#[derive(Debug)]
 pub(super) enum Definition {
   Class {
     bases: Vec<Expr>,
-    methods: BTreeMap<String, Option<Function>>,
+    members: BTreeMap<String, Member>,
+    custom: bool,
   },
   Function(Function),
   Import(String),
@@ -97,21 +104,42 @@ fn class(def: ast::StmtClassDef, yields: &[TextSize], stub: bool) -> Definition 
   if !def.decorator_list.is_empty() {
     return Definition::Unknown;
   }
-  let mut methods = BTreeMap::new();
-  for stmt in def.body {
-    let (name, value) = match stmt {
-      Stmt::FunctionDef(f) => (f.name.to_string(), function(f, yields, stub)),
-      Stmt::AsyncFunctionDef(f) => (f.name.to_string(), None),
-      _ => continue,
-    };
-    methods
+  let mut members = BTreeMap::new();
+  let mut define = |name: String, member| {
+    members
       .entry(name)
-      .and_modify(|v| *v = None)
-      .or_insert(value);
+      .and_modify(|v| *v = Member::Unknown)
+      .or_insert(member);
+  };
+  for stmt in def.body {
+    // Keep a shadow even if this declaration has no usable type.
+    match stmt {
+      Stmt::FunctionDef(f) => {
+        let name = f.name.to_string();
+        define(
+          name,
+          function(f, yields, stub).map_or(Member::Unknown, Member::Method),
+        );
+      }
+      Stmt::AsyncFunctionDef(f) => define(f.name.to_string(), Member::Unknown),
+      Stmt::ClassDef(c) => define(c.name.to_string(), Member::Unknown),
+      Stmt::Assign(a) => {
+        for target in a.targets {
+          if let Expr::Name(name) = target {
+            define(name.id.to_string(), Member::Unknown);
+          }
+        }
+      }
+      Stmt::AnnAssign(ref a) if let Expr::Name(name) = a.target.as_ref() => {
+        define(name.id.to_string(), Member::Unknown);
+      }
+      _ => {}
+    }
   }
   Definition::Class {
     bases: def.bases,
-    methods,
+    members,
+    custom: !def.keywords.is_empty(),
   }
 }
 
