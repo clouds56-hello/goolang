@@ -452,6 +452,30 @@ impl Builder<'_, '_> {
     self.value(Ty::PyObject, Op::Python(Box::new(op)))
   }
 
+  pub(super) fn ascribe(&mut self, expr: &Expr, target: &Ty, span: Span) -> Result<Value> {
+    // Only the result of the selected branch is checked. An ordinary
+    // value hint there would reject PyObject before we can inspect it.
+    let hint = match &expr.value {
+      ExprKind::If(..) | ExprKind::Block(..) | ExprKind::Match(..) | ExprKind::Loop(..) => {
+        Hint::Ascribe(target)
+      }
+      _ => Hint::Value(context::literal(&expr.value, Some(target))),
+    };
+    let value = self.lower_expr(expr, hint, false)?;
+    if value.ty != Ty::PyObject || *target == Ty::PyObject {
+      return self.coerce(value, Some(target), span);
+    }
+    if !checked_value(target) {
+      return Err(span.error(format!("unsupported Python type check for `{target}`")));
+    }
+    let check = PythonOp::Checked {
+      value: value.reg,
+      message: format!("expected {target} at Python type ascription"),
+      ty: target.clone(),
+    };
+    Ok(self.value(target.clone(), Op::Python(Box::new(check))))
+  }
+
   pub(super) fn python_convert(&mut self, kind: Kind, reg: Reg) -> Value {
     self.value(
       kind.into(),

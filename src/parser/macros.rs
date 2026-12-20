@@ -5,15 +5,17 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Template {
+  types: BTreeMap<String, (Span, usize)>,
   params: BTreeMap<String, (Span, Option<usize>)>,
   body_use: Option<Span>,
 }
 
 impl Parser<'_> {
-  pub(super) fn macro_arguments(&mut self, name: Ident) -> Result<MacroCall> {
+  pub(super) fn macro_arguments(&mut self, name: Ident, types: Vec<Type>) -> Result<MacroCall> {
     let (positional, named) = self.arguments(false)?;
     Ok(MacroCall {
       name,
+      types,
       positional,
       named,
     })
@@ -24,8 +26,25 @@ impl Parser<'_> {
     if name.value == "_" {
       return Err(name.span.error("a macro needs a name"));
     }
-    self.expect("(")?;
     let mut template = Template::default();
+    let type_params = self.angle_list(|p| {
+      p.expect("$")?;
+      let name = p.ident()?;
+      if name.value == "_" {
+        return Err(name.span.error("a macro type parameter needs a name"));
+      }
+      let slot = template.types.len();
+      if let Some((first, _)) = template.types.insert(name.value.clone(), (name.span, slot)) {
+        return Err(
+          name
+            .span
+            .error(format!("duplicate macro parameter `${}`", name.value))
+            .previous(first),
+        );
+      }
+      Ok(name)
+    })?;
+    self.expect("(")?;
     let mut declaration = false;
     let mut params = vec![];
     self.comma_list(")", |p| {
@@ -34,7 +53,12 @@ impl Parser<'_> {
       if arg.value == "_" {
         return Err(arg.span.error("a macro parameter needs a name"));
       }
-      if let Some(&(first, _)) = template.params.get(&arg.value) {
+      if let Some(first) = template
+        .params
+        .get(&arg.value)
+        .map(|v| v.0)
+        .or_else(|| template.types.get(&arg.value).map(|v| v.0))
+      {
         return Err(
           arg
             .span
@@ -87,11 +111,25 @@ impl Parser<'_> {
     Ok((
       name,
       ItemKind::Macro(MacroDefinition {
+        type_params,
         declaration,
         params,
         body,
       }),
     ))
+  }
+
+  pub(super) fn macro_type_capture(&mut self) -> Result<TypeKind> {
+    let name = self.word()?;
+    let template = self.template.as_ref().unwrap();
+    let Some(&(_, slot)) = template.types.get(&name.value) else {
+      return Err(
+        name
+          .span
+          .error(format!("unknown macro type `${}`", name.value)),
+      );
+    };
+    Ok(TypeKind::Capture(slot))
   }
 
   pub(super) fn macro_capture(&mut self) -> Result<ExprKind> {

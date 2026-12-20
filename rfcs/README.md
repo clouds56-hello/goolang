@@ -273,4 +273,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0252](0252-project-scored-positions.md) | Project only scored token positions | Implemented |
 | [0253](0253-score-completions.md) | Score held-out completions | Implemented |
 | [0254](0254-initial-rotary-checkpoint.md) | Save a rotary model before the first update | Deferred |
-| [0255](0255-postfix-type-ascription.md) | Check a value with $Type and convert it with .as::<Type>() | Proposed |
+| [0255](0255-postfix-type-ascription.md) | Check a value with `$Type` and convert it with `.as::<Type>()` | Implemented |

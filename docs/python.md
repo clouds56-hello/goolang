@@ -113,6 +113,20 @@ a target. `goo check` checks the Goo code without executing Python.
 Keep reusable preprocessing in a separate portable package and depend on
 it from the program that imports Python.
 
+## Check a single result
+
+`json::loads("42")$int` checks that Python returned an actual integer.
+The check rejects `True`, subclasses of `int`, strings and objects with
+an `__int__` method. Write `value.as::<int>()` to request conversion,
+including Python's conversion hooks. `$i32` checks the signed 32-bit
+range. `.as::<i32>()` wraps the converted integer to that width.
+
+Use `obj.read()$[str][0].upper()` to check and copy a list before
+continuing with Goo operations. The call runs once. The same
+[container and scalar rules](#check-list-and-tuple-results) apply as
+for typed bindings. `$PyObject` retains the reference. Catch a failed
+check with `PyObject::attempt(() => obj.read()$[str])`.
+
 ## Forward a Python call
 
 Use `*` to expand an iterable into positional arguments and `**`

@@ -38,6 +38,7 @@ impl<'a> Dependencies<TypePart<'a>> {
     let mut work = vec![ty];
     while let Some(t) = work.pop() {
       match &t.value {
+        TypeKind::Capture(_) => return Err(t.span.error("unexpanded macro type")),
         TypeKind::Named(target, args) => {
           if let Some(&(slot, span)) = positions.get(target.as_str()) {
             if let Default(_, index) = part

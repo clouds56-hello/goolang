@@ -1,0 +1,43 @@
+use python::PyObject;
+
+type Number = int;
+type Row = dict<str, (int, [str], PyObject)>;
+
+pub fn checked(value: PyObject) -> int { value$int }
+pub fn narrowed(value: PyObject) -> i32 { value$i32 }
+pub fn converted(value: PyObject) -> int { value.as::<Number>() }
+pub fn octets(value: PyObject) -> bytes { value.as::<bytes>() }
+pub fn converted_i32(value: PyObject) -> i32 { value.as::<i32>() }
+pub fn texts(value: PyObject) -> [str] { value$[str] }
+pub fn rows(value: PyObject) -> [Row] { value$[Row] }
+pub fn untouched(value: PyObject) -> PyObject { value$PyObject }
+
+pub fn once(fetch: PyObject) -> int {
+  fetch()$dict<str, [int]>["numbers"][0]
+}
+
+pub fn recovery(fetch: PyObject) -> int {
+  PyObject::attempt(() => fetch()$int).unwrap_or(-1n)
+}
+
+pub fn chain(obj: PyObject) -> str {
+  obj.read()$[str][1].upper()
+}
+
+macro typed<$T>($value) { $value$$$T }
+macro text($value) { $value$$str }
+pub fn captures(fetch: PyObject) -> (int, str, int) {
+  (@typed::<int>(fetch()), @text(fetch()).lower(), @typed::<[int]>(fetch())[0])
+}
+
+pub fn result_path(fetch: PyObject, dynamic: bool) -> (int, int, int, int) {
+  let block = ({ let a = fetch(); a })$int;
+  let choice = (if dynamic { fetch() } else { 20 })$int;
+  let arm = (match dynamic { true => fetch(), false => 30 })$int;
+  let exit = (loop { if !dynamic { break 40; } break fetch(); })$int;
+  (block, choice, arm, exit)
+}
+
+pub fn truth(value: PyObject) -> bool {
+  value.as::<bool>()
+}

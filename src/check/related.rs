@@ -438,6 +438,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       // A callback has a known outer shape even before the surrounding
       // signature supplies its inputs. Never use these holes as a hint.
       E::Lambda(..) => self.lambda_shape(expr, locals)?,
+      E::Ascribe(_, ty) | E::Convert(_, ty) => self.builder.ty(ty).ok()?,
       E::Int(n) => integer(*n, None, expr.span).ok()?.kind().into(),
       E::Literal(value) => value.kind().into(),
       E::Str(_) | E::Interpolate(_) => Ty::Str,

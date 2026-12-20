@@ -4,6 +4,8 @@ use std::{
   process::{Command, Output},
 };
 use tempfile::tempdir;
+#[path = "cli/ascription.rs"]
+mod ascription;
 #[path = "cli/bpe.rs"]
 mod bpe;
 #[path = "cli/contexts.rs"]

@@ -242,6 +242,7 @@ struct Expansion<'e, 'a> {
   engine: &'e mut Engine<'a>,
   context: u32,
   args: Vec<Expanded>,
+  type_args: Vec<Type>,
   declaration: Option<Declaration<'e>>,
   size: Size,
 }
@@ -257,6 +258,7 @@ impl<'e, 'a> Expansion<'e, 'a> {
       engine,
       context,
       args,
+      type_args: Vec::new(),
       declaration,
       size: Size::default(),
     }
@@ -323,6 +325,16 @@ impl<'e, 'a> Expansion<'e, 'a> {
     self.ident(&mut call.name);
     let span = call.name.span;
     let (key, def) = self.engine.lookup(&call.name, declaration.is_some())?;
+    if call.types.len() != def.type_params.len() {
+      return Err(span.error(format!(
+        "macro `{}` expects {} type argument{}, found {}",
+        call.name.value,
+        def.type_params.len(),
+        if def.type_params.len() == 1 { "" } else { "s" },
+        call.types.len()
+      )));
+    }
+    self.types(&mut call.types).map_err(|e| *e)?;
     let args = self.arguments(call, def)?;
     if self.engine.active.len() >= MAX_ACTIVE || self.engine.sites.len() >= MAX_EXPANSIONS {
       return Err(span.error("macro expansion limit exceeded"));
@@ -337,6 +349,7 @@ impl<'e, 'a> Expansion<'e, 'a> {
     let context = self.engine.sites.len() as u32;
     let mut nested = Expansion::new(self.engine, context, args, declaration);
     nested.size = size;
+    nested.type_args = std::mem::take(&mut call.types);
     let mut body = def.body.clone();
     let mut node = if body.stmts.is_empty()
       && let Some(tail) = body.tail.take()

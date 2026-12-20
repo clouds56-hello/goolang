@@ -213,6 +213,26 @@ pub(crate) fn builtin(name: &str) -> Option<Operation> {
   })
 }
 
+pub(crate) fn conversion(ty: &Ty, span: Span) -> Result<(&'static str, Operation), Diagnostic> {
+  let name = match ty {
+    Ty::I32 => "i32",
+    Ty::Int => "int",
+    Ty::Float => "float",
+    Ty::Complex => "complex",
+    Ty::Bool => "bool",
+    Ty::Str => "str",
+    Ty::Bytes => "bytes",
+    _ => {
+      return Err(
+        span
+          .error(format!("unsupported conversion target `{ty}`"))
+          .help("Use i32, int, float, complex, bool, str or bytes."),
+      );
+    }
+  };
+  Ok((name, builtin(name).unwrap()))
+}
+
 pub(crate) fn constructor(name: &str) -> Option<Kind> {
   Some(match name {
     "i32" => Kind::I32,

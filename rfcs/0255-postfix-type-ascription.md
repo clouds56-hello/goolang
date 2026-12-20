@@ -1,6 +1,6 @@
-# RFC 0255 · Check a value with $Type and convert it with .as::<Type>()
+# RFC 0255 · Check a value with `$Type` and convert it with `.as::<Type>()`
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [macros](0152-compile-time-macros.md), [Python bindings](0165-typed-python-bindings.md), [Python result checks](0194-python-sequence-results.md), [exception handling](0248-python-attempt.md)
 
@@ -24,7 +24,11 @@ fn main() {
 }
 ```
 
-This prints `3 4 42`. The suffix can also appear before a method.
+```text
+3 4 42
+```
+
+The suffix can also appear before a method.
 
 ```rust
 use python::json;
@@ -49,9 +53,13 @@ Python `True`. A static `"42"$int` fails during checking. Use
   exactly once. Write the suffix attached with no spaces and keep it
   on the same line as its operand. Break long chains before a dot.
   Parenthesize a union type to distinguish it from bitwise or.
+  Keep generic arguments attached to the type name. A separated
+  `<` starts a comparison after an ascription.
 - A static ascription supplies type context just like a typed binding.
   It can resolve literals, empty lists and generic calls. A conflicting
-  known type is an error. It does not invoke a constructor.
+  known type is an error. It does not invoke a constructor. In a
+  block, conditional, match or loop, each result path gets the check.
+  Only the path taken executes it.
 - A `PyObject` can be ascribed a checked Python binding result type.
   Reuse the same exact scalar checks, collection checks and snapshot
   rules. A mismatch raises a Python `TypeError` at the ascription
@@ -84,7 +92,9 @@ unnecessary.
 ## Compatibility
 
 Postfix dollar was previously invalid. Existing expression captures
-and declaration macros retain their syntax. No change to remainder,
+and declaration macros retain their syntax. The specialized dot form
+`.as::<T>()` is reserved for conversion. Use `as::<T>(value)` for a
+free function with that name. No change to remainder,
 ordinary type inference or Python imports is required. Static checks
 and conversions work on Wasm, CPython and native builds. Dynamic
 objects continue to require a Python host.
@@ -102,5 +112,14 @@ None for these two spellings.
 
 ## Decision and evidence
 
-Proposed following the local language discussion. The explicit
-conversion and the compact checked annotation serve different uses.
+Implemented after the local syntax discussion and Codex self-review.
+The [portable tests](../tests/conformance/ascription.rs) run the guide
+and exercise constants, inference, comparisons, conversions and typed
+macro captures. The [host tests](../tests/cli/ascription.rs) cover
+the second guide, lexical scope and [Python checks](../tests/fixtures/ascription.py)
+on bytecode and native builds. The [diagnostics](../tests/macros.rs)
+exercise invalid escapes, arity, conflicting types and bounded expansion.
+Focused tests passed on CPython 3.12, 3.13 and 3.14 with native
+conformance enabled, including branch execution and overflow behavior.
+The [language guide](../docs/language.md#check-or-convert-a-value)
+records the formatting convention.

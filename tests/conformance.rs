@@ -606,6 +606,8 @@ mod conditions;
 
 #[path = "conformance/aliases.rs"]
 mod aliases;
+#[path = "conformance/ascription.rs"]
+mod ascription;
 
 #[path = "conformance/result_context.rs"]
 mod result_context;

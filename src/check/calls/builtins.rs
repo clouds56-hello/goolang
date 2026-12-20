@@ -187,6 +187,31 @@ impl Builder<'_, '_> {
     self.unary_builtin(name, op, a, span)
   }
 
+  pub(in crate::check) fn explicit_conversion(
+    &mut self,
+    inner: &Expr,
+    annotation: &Type,
+    span: Span,
+  ) -> Result<Value> {
+    let target = self.ty(annotation)?;
+    let (name, op) = primitives::conversion(&target, annotation.span)?;
+    if target == Ty::Bytes {
+      // Preserve the byte constructor's iterable handling and literal hints.
+      let call = Call {
+        name: &annotation.span.at(name.to_owned()),
+        args: std::slice::from_ref(inner),
+        prefix: None,
+        types: &[],
+        labels: &[],
+        member: false,
+        span,
+      };
+      return self.buffer_call(&call, None);
+    }
+    let value = self.expr(inner, None)?;
+    self.unary_builtin(name, op, value, span)
+  }
+
   fn unary_builtin(&mut self, name: &str, op: Operation, a: Value, span: Span) -> Result<Value> {
     if a.ty == Ty::PyObject
       && let Some(kind) = primitives::constructor(name)

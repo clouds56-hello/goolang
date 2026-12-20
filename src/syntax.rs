@@ -200,6 +200,7 @@ pub enum ItemKind {
 
 #[derive(Clone, Debug)]
 pub struct MacroDefinition {
+  pub type_params: Vec<Ident>,
   pub declaration: bool,
   /// Expression parameters in order, excluding the implicit declaration.
   pub params: Vec<Ident>,
@@ -209,6 +210,7 @@ pub struct MacroDefinition {
 #[derive(Clone, Debug)]
 pub struct MacroCall {
   pub name: Ident,
+  pub types: Vec<Type>,
   pub positional: Vec<Expr>,
   pub named: Vec<(Ident, Expr)>,
 }
@@ -222,6 +224,8 @@ pub enum Capture {
 
 #[derive(Clone, Debug)]
 pub enum TypeKind {
+  /// A type slot substituted during template expansion.
+  Capture(usize),
   Named(String, Vec<Type>),
   List(Box<Type>),
   Tuple(Vec<Type>),
@@ -397,6 +401,8 @@ pub enum ExprKind {
   Variant(Box<TypePath>, Ident),
   Record(Box<TypePath>, Vec<(Ident, Expr)>, Option<Box<Expr>>),
   Specialize(Box<Expr>, Vec<Type>),
+  Ascribe(Box<Expr>, Box<Type>),
+  Convert(Box<Expr>, Box<Type>),
   Tuple(Vec<Expr>),
   List(Vec<Expr>),
   Comprehension(Box<Projection>, Vec<Generator>),
@@ -498,6 +504,8 @@ impl ExprKind {
       E::Capture(_) => true,
       E::Is(base, IsTarget::Computed(right), _) => visit(base) && visit(right),
       E::Specialize(e, _)
+      | E::Ascribe(e, _)
+      | E::Convert(e, _)
       | E::Spread(e)
       | E::Starred(e)
       | E::Field(e, _)

@@ -4,6 +4,29 @@
 use super::*;
 use std::ops::Bound;
 
+// Include the full expanded type, not just the length of the original
+// capture token. Nested macros can repeat a captured type many times.
+fn type_size(ty: &Type, depth: usize, size: &mut Size) {
+  size.height = size.height.max(depth + 1);
+  size.cost += EXPR_COST;
+  let fields = match &ty.value {
+    TypeKind::Capture(_) => unreachable!("unexpanded macro type argument"),
+    TypeKind::List(inner) => return type_size(inner, depth + 1, size),
+    TypeKind::Named(name, fields) => {
+      size.cost += name.len();
+      fields
+    }
+    TypeKind::Tuple(fields) | TypeKind::Union(fields) => fields,
+    TypeKind::Function(fields, output) => {
+      type_size(output, depth + 1, size);
+      fields
+    }
+  };
+  for field in fields {
+    type_size(field, depth + 1, size);
+  }
+}
+
 impl Expansion<'_, '_> {
   pub(super) fn ident(&self, name: &mut Ident) {
     name.span.expansion = self.context;
@@ -15,67 +38,83 @@ impl Expansion<'_, '_> {
     }
   }
 
-  fn ty(&self, ty: &mut Type) {
+  fn ty(&mut self, ty: &mut Type) -> Walk {
+    self.type_at(ty, 0)
+  }
+
+  fn type_at(&mut self, ty: &mut Type, depth: usize) -> Walk {
     if self.context == 0 {
-      return;
+      return Ok(());
     }
     ty.span.expansion = self.context;
-    match &mut ty.value {
-      TypeKind::List(inner) => self.ty(inner),
-      TypeKind::Named(_, fields) | TypeKind::Tuple(fields) | TypeKind::Union(fields) => {
-        self.types(fields)
+    let fields = match &mut ty.value {
+      TypeKind::Capture(slot) => {
+        let captured = &self.type_args[*slot];
+        let mut size = Size::default();
+        type_size(captured, 0, &mut size);
+        self.engine.charge(size.cost, ty.span)?;
+        self.size.include(size, depth, ty.span)?;
+        *ty = captured.clone();
+        return Ok(());
       }
+      TypeKind::List(inner) => return self.type_at(inner, depth + 1),
+      TypeKind::Named(_, fields) | TypeKind::Tuple(fields) | TypeKind::Union(fields) => fields,
       TypeKind::Function(inputs, output) => {
-        self.types(inputs);
-        self.ty(output);
+        self.type_at(output, depth + 1)?;
+        inputs
       }
+    };
+    for field in fields {
+      self.type_at(field, depth + 1)?;
     }
+    Ok(())
   }
 
-  fn types(&self, types: &mut [Type]) {
+  pub(super) fn types(&mut self, types: &mut [Type]) -> Walk {
     for ty in types {
-      self.ty(ty);
+      self.ty(ty)?;
     }
+    Ok(())
   }
 
-  fn path(&self, path: &mut TypePath) {
+  fn path(&mut self, path: &mut TypePath) -> Walk {
     self.ident(&mut path.name);
-    self.types(&mut path.args);
+    self.types(&mut path.args)
   }
 
-  fn pattern(&self, pattern: &mut Pattern) {
+  fn pattern(&mut self, pattern: &mut Pattern) -> Walk {
     use PatternKind as P;
     if self.context == 0 {
-      return;
+      return Ok(());
     }
     pattern.span.expansion = self.context;
     match &mut pattern.value {
       P::Bind(name, _) => self.ident(name),
       P::At(name, _, inner) => {
         self.ident(name);
-        self.pattern(inner);
+        self.pattern(inner)?;
       }
       P::Typed(inner, ty) => {
-        self.pattern(inner);
-        self.ty(ty);
+        self.pattern(inner)?;
+        self.ty(ty)?;
       }
       P::Tuple(parts) | P::Or(parts) => {
         for p in parts {
-          self.pattern(p);
+          self.pattern(p)?;
         }
       }
       P::Variant(path, variant, fields) => {
-        self.path(path);
+        self.path(path)?;
         self.ident(variant);
         for p in fields {
-          self.pattern(p);
+          self.pattern(p)?;
         }
       }
       P::Struct { path, fields, .. } => {
-        self.path(path);
+        self.path(path)?;
         for (field, p) in fields {
           self.ident(field);
-          self.pattern(p);
+          self.pattern(p)?;
         }
       }
       P::List(parts) | P::TupleRest(parts) => {
@@ -86,16 +125,17 @@ impl Expansion<'_, '_> {
           }
         }
         for p in parts.prefix.iter_mut().chain(&mut parts.suffix) {
-          self.pattern(p);
+          self.pattern(p)?;
         }
       }
       P::Range(range) => {
         for bound in range.start.iter_mut().chain(&mut range.end) {
-          self.pattern(bound);
+          self.pattern(bound)?;
         }
       }
       P::Int(_) | P::Literal(_) | P::Bool(_) | P::Str(_) => (),
     }
+    Ok(())
   }
 
   fn conditions(&mut self, tests: &mut [Condition], depth: usize) -> Walk {
@@ -103,7 +143,7 @@ impl Expansion<'_, '_> {
       match test {
         Condition::Bool(expr) => self.expr(expr, depth)?,
         Condition::Let(pattern, expr) => {
-          self.pattern(pattern);
+          self.pattern(pattern)?;
           self.expr(expr, depth)?;
         }
       }
@@ -112,7 +152,7 @@ impl Expansion<'_, '_> {
   }
 
   fn iteration(&mut self, iter: &mut Iteration, depth: usize) -> Walk {
-    self.pattern(&mut iter.pattern);
+    self.pattern(&mut iter.pattern)?;
     self.expr(&mut iter.iter, depth)?;
     if let Some((_, end)) = &mut iter.end {
       self.expr(end, depth)?;
@@ -138,14 +178,14 @@ impl Expansion<'_, '_> {
       stmt.span.expansion = self.context;
       match &mut stmt.value {
         S::Let { pattern, ty, init } => {
-          self.pattern(pattern);
+          self.pattern(pattern)?;
           if let Some(ty) = ty {
-            self.ty(ty);
+            self.ty(ty)?;
           }
           self.expr(init, depth)?;
         }
         S::LetElse(pattern, init, otherwise) => {
-          self.pattern(pattern);
+          self.pattern(pattern)?;
           self.expr(init, depth)?;
           self.block(otherwise, depth + 1)?;
         }
@@ -197,11 +237,11 @@ impl Expansion<'_, '_> {
     match expr {
       E::Var(name) => self.ident(name),
       E::Variant(path, variant) => {
-        self.path(path);
+        self.path(path)?;
         self.ident(variant);
       }
       E::Record(path, fields, base) => {
-        self.path(path);
+        self.path(path)?;
         for (field, expr) in fields {
           self.ident(field);
           self.expr(expr, depth)?;
@@ -218,9 +258,13 @@ impl Expansion<'_, '_> {
           self.expr(&mut part.value, depth)?;
         }
       }
+      E::Ascribe(base, ty) | E::Convert(base, ty) => {
+        self.expr(base, depth)?;
+        self.ty(ty)?;
+      }
       E::Specialize(base, types) => {
         self.expr(base, depth)?;
-        self.types(types);
+        self.types(types)?;
       }
       E::Tuple(items) | E::List(items) | E::Set(items) => {
         for expr in items {
@@ -262,22 +306,22 @@ impl Expansion<'_, '_> {
       E::Match(subject, arms) => {
         self.expr(subject, depth)?;
         for arm in arms {
-          self.pattern(&mut arm.pattern);
+          self.pattern(&mut arm.pattern)?;
           self.conditions(&mut arm.guard, depth)?;
           self.expr(&mut arm.body, depth)?;
         }
       }
       E::Lambda(params, body) => {
         for (pattern, ty) in params {
-          self.pattern(pattern);
+          self.pattern(pattern)?;
           if let Some(ty) = ty {
-            self.ty(ty);
+            self.ty(ty)?;
           }
         }
         match body.as_mut() {
           LambdaBody::Expression(expr) => self.expr(expr, depth)?,
           LambdaBody::Block { result, body } => {
-            self.ty(result);
+            self.ty(result)?;
             self.block(body, depth)?;
           }
         }
@@ -328,7 +372,7 @@ impl Expansion<'_, '_> {
       E::Is(base, target, _) => {
         self.expr(base, depth)?;
         match target {
-          IsTarget::TypeOrName(ty) => self.ty(ty),
+          IsTarget::TypeOrName(ty) => self.ty(ty)?,
           IsTarget::Computed(right) => self.expr(right, depth)?,
           IsTarget::Bool(_) => (),
         }

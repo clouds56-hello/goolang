@@ -43,6 +43,8 @@ impl Selector {
 #[derive(Clone, Copy)]
 pub(super) enum Hint<'a> {
   Value(Option<&'a Ty>),
+  // Forward the explicit check to each value-producing path only.
+  Ascribe(&'a Ty),
   Shape(&'a Ty),
   Octet,
   Callback(&'a [Option<Ty>], Option<&'a Ty>),
@@ -57,6 +59,7 @@ impl<'a> Hint<'a> {
   pub(super) fn known(self) -> Option<&'a Ty> {
     match self {
       Self::Value(ty) => ty,
+      Self::Ascribe(ty) => Some(ty),
       // A dictionary lookup knows both components. Keep them together
       // through control flow, then let the producing literal type its keys.
       Self::Shape(ty @ Ty::Dict(..)) => Some(ty),
@@ -169,7 +172,7 @@ impl<'a> Hint<'a> {
   /// After one branch produces a value, the others must match it.
   pub(super) fn or(self, other: Option<&'a Ty>) -> Self {
     match (self, other) {
-      (Self::Value(Some(_)), _) | (_, None) => self,
+      (Self::Value(Some(_)) | Self::Ascribe(_), _) | (_, None) => self,
       (_, ty) => Self::Value(ty),
     }
   }

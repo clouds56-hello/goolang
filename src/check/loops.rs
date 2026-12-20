@@ -11,6 +11,7 @@ pub(super) struct LoopFrame {
 
 #[derive(Clone)]
 enum PartialHint {
+  Ascribe,
   Octet,
   Shape(Rc<Ty>),
   Callback(Rc<[Option<Ty>]>),
@@ -30,6 +31,7 @@ impl LoopOutput {
   fn new(reg: Reg, hint: Hint<'_>) -> Self {
     let (partial, ty) = match hint {
       Hint::Value(ty) => (None, ty),
+      Hint::Ascribe(ty) => (Some(PartialHint::Ascribe), Some(ty)),
       Hint::Select(..) | Hint::TupleItems(_) => {
         unreachable!("only direct literals receive item hints")
       }
@@ -49,6 +51,7 @@ impl LoopOutput {
 
   fn hint(&self) -> Hint<'_> {
     match &self.partial {
+      Some(PartialHint::Ascribe) => Hint::Ascribe(self.ty.as_deref().unwrap()),
       Some(PartialHint::Octet) => Hint::Octet,
       Some(PartialHint::Shape(ty)) => Hint::Shape(ty),
       Some(PartialHint::Callback(inputs)) => Hint::Callback(inputs, self.ty.as_deref()),
@@ -209,7 +212,9 @@ impl Builder<'_, '_> {
     let output = self.loops[index].output.as_mut().unwrap();
     if !output.reached {
       output.ty = Some(Rc::new(value.ty.clone()));
-      output.partial = None;
+      if !matches!(output.partial, Some(PartialHint::Ascribe)) {
+        output.partial = None;
+      }
       output.reached = true;
     }
     let ty = output.ty.clone();

@@ -61,11 +61,13 @@ impl Parser<'_> {
           self.pos += 3;
         }
         _ => {
+          let types = self.type_arguments()?;
           let call = if self.eat("(") {
-            self.macro_arguments(name.clone())?
+            self.macro_arguments(name.clone(), types)?
           } else {
             MacroCall {
               name: name.clone(),
+              types,
               positional: vec![],
               named: vec![],
             }

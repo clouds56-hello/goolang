@@ -433,6 +433,9 @@ impl<'p, 'a> Builder<'p, 'a> {
   // Only propagate tail position through expressions that forward the
   // enclosing function's result without doing any additional work.
   fn expr_at(&mut self, expr: &Expr, expected: Hint<'_>, tail: bool) -> Result<Value> {
+    if let Hint::Ascribe(target) = expected {
+      return self.ascribe(expr, target, expr.span);
+    }
     let literal = context::literal(&expr.value, expected.known());
     let fields = if literal.is_none() {
       self.shared_fields(expr)
@@ -481,6 +484,8 @@ impl<'p, 'a> Builder<'p, 'a> {
     let span = expr.span;
     match &expr.value {
       E::Macro(_) | E::Capture(_) => Err(span.error("unexpanded macro expression")),
+      E::Ascribe(inner, annotation) => self.ascribe(inner, &self.ty(annotation)?, span),
+      E::Convert(inner, annotation) => self.explicit_conversion(inner, annotation, span),
       E::Int(n) => Ok(self.literal(integer(*n, expected, span)?)),
       E::Literal(v @ Constant::Bytes(_)) if primitives::byte_array_hint(expected) => {
         let bytes = self.literal(v.clone());

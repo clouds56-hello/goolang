@@ -100,7 +100,7 @@ struct Parser<'s> {
   path_heads: BTreeMap<String, PathHead>,
   block_heads: BTreeMap<usize, BTreeMap<String, PathHead>>,
   block_imports: Vec<BlockImports>,
-  // Only a parenthesized identity target can retry a type as a value.
+  // Track token splits during a tentative type parse.
   angle_splits: Option<Vec<(usize, Spanned<Token<'s>>)>>,
   pos: usize,
   depth: usize,
@@ -876,14 +876,14 @@ impl<'s> Parser<'s> {
 
   fn ty_before_arm(&mut self, arm: bool) -> Result<Type> {
     self.nested(|p| {
-      let first = p.type_atom(arm)?;
+      let first = p.type_atom(arm, false)?;
       if p.text() != "|" {
         return Ok(first);
       }
       let start = first.span;
       let mut members = vec![first];
       while p.eat("|") {
-        members.push(p.type_atom(arm)?);
+        members.push(p.type_atom(arm, false)?);
       }
       Ok(p.since(start).at(TypeKind::Union(members)))
     })
@@ -910,9 +910,11 @@ impl<'s> Parser<'s> {
     false
   }
 
-  fn type_atom(&mut self, arm: bool) -> Result<Type> {
+  fn type_atom(&mut self, arm: bool, postfix: bool) -> Result<Type> {
     let start = self.span();
-    let kind = if self.eat("[") {
+    let kind = if self.template.is_some() && self.eat("$") {
+      self.macro_type_capture()?
+    } else if self.eat("[") {
       let elem = self.ty()?;
       self.expect("]")?;
       TypeKind::List(Box::new(elem))
@@ -932,7 +934,16 @@ impl<'s> Parser<'s> {
       } else {
         self.path_name(PathUse::Type)?
       };
-      let args = self.angle_list(Self::ty)?;
+      // A less-than sign after a postfix type can start a comparison.
+      let args = if postfix && self.text() == "<" && self.span().start != name.span.end {
+        Vec::new()
+      } else if postfix && self.text() == "<" {
+        self
+          .try_type(|p| p.angle_list(Self::ty))
+          .unwrap_or_default()
+      } else {
+        self.angle_list(Self::ty)?
+      };
       let path = self.type_path(name, args)?;
       TypeKind::Named(path.name.value, path.args)
     };
@@ -1534,6 +1545,23 @@ impl<'s> Parser<'s> {
       }
       _ => self.word()?,
     };
+    if field.value == "as" && self.text() == "::" && self.tokens[self.pos + 1].value.text() == "<" {
+      let args = self.type_arguments()?;
+      let [ty] = args.try_into().map_err(|_: Vec<Type>| {
+        field
+          .span
+          .error("`.as::<Type>()` requires one destination type")
+      })?;
+      self.expect("(")?;
+      if !self.eat(")") {
+        return Err(
+          self
+            .span()
+            .error("`.as::<Type>()` takes no value arguments"),
+        );
+      }
+      return Ok(ExprKind::Convert(Box::new(lhs), Box::new(ty)));
+    }
     let access = ExprKind::Field(Box::new(lhs), field);
     let span = self.since(start);
     let args = self.type_arguments()?;
@@ -1568,6 +1596,25 @@ impl<'s> Parser<'s> {
         self.subscript(lhs)?
       } else if self.eat(".") {
         self.field(lhs, start)?
+      } else if self.text() == "$" {
+        // A single capture can start the next statement in a template.
+        if self.template.is_some()
+          && self.tokens[self.pos + 1].value.text() != "$"
+          && self.tokens[self.pos - 1].value.text() == "}"
+          && compound_statement(&lhs)
+        {
+          break;
+        }
+        self.pos += 1;
+        if self.template.is_some() && !self.eat("$") {
+          return Err(
+            self
+              .span()
+              .error("escape a postfix dollar in a macro template with `$$`"),
+          );
+        }
+        let ty = self.nested(|p| p.type_atom(false, true))?;
+        ExprKind::Ascribe(Box::new(lhs), Box::new(ty))
       } else if mode.ranges && min_bp <= RANGE_BP && matches!(self.text(), ".." | "..=") {
         self.range_expr(lhs, mode)?
       } else if min_bp <= 7 && self.eat("is") {
@@ -1648,22 +1695,29 @@ impl<'s> Parser<'s> {
 
   fn parenthesized_target(&mut self) -> Result<IsTarget> {
     // Prefer existing type syntax, including tuple and function types.
-    // A type parse can split >> or >= in place. Undo just those edits
-    // on a retry so the expression sees the original operators.
+    if let Some(ty) = self.try_type(Self::ty) {
+      return Ok(IsTarget::TypeOrName(ty));
+    }
+    let expr = self.parenthesized(self.span())?;
+    Ok(IsTarget::Computed(Box::new(expr)))
+  }
+
+  // A type parse can split >> or >= in place. Undo just those edits
+  // on a retry so the expression sees the original operators.
+  fn try_type<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T>) -> Option<T> {
     let start = self.pos;
     self.angle_splits = Some(Vec::new());
-    let ty = self.ty();
+    let result = parse(self);
     let splits = self.angle_splits.take().unwrap();
-    if let Ok(ty) = ty {
-      return Ok(IsTarget::TypeOrName(ty));
+    if let Ok(parsed) = result {
+      return Some(parsed);
     }
     for (pos, token) in splits.into_iter().rev() {
       self.tokens.remove(pos + 1);
       self.tokens[pos] = token;
     }
     self.pos = start;
-    let expr = self.parenthesized(self.span())?;
-    Ok(IsTarget::Computed(Box::new(expr)))
+    None
   }
 
   fn range_expr(&mut self, start: Expr, mode: ExprMode) -> Result<ExprKind> {
@@ -1769,8 +1823,9 @@ impl<'s> Parser<'s> {
         self.macro_calls = true;
         self.pos += 1;
         let name = self.path_name(PathUse::Type)?;
+        let types = self.type_arguments()?;
         self.expect("(")?;
-        ExprKind::Macro(Box::new(self.macro_arguments(name)?))
+        ExprKind::Macro(Box::new(self.macro_arguments(name, types)?))
       }
       Token::Text("$") => self.macro_capture()?,
       Token::Int(n) => {

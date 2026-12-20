@@ -71,6 +71,20 @@ one argument. Positional arguments come first. Macro arguments have
 no defaults and cannot use `...`. A template with just a tail expression
 keeps that expression's literal context, including in constant initializers.
 
+## Type arguments and dollar signs
+
+In a template, `$$` emits the dollar of a [type ascription](language.md#check-or-convert-a-value).
+Write `macro count($x) { $x$$int }` to check a captured expression as
+an integer. At the call site, `@count(5)` and `5$int` mean the same
+thing. No escape is needed in an ordinary argument.
+
+Declare a type parameter with `macro checked<$T>($x) { $x$$$T }`.
+Read the last three dollars as `$$` for the operation followed by
+`$T` for the type. Use `@checked::<[str]>(names)`. A type argument
+keeps the caller's scope, even when passed through another template.
+A conversion macro can write `$x.as::<$T>()`. Declaration macros take
+the same type arguments, as in `#[checked_return::<int>]`.
+
 ## Declaration macros
 
 A leading `$f: FunctionDecl` parameter receives the annotated function.

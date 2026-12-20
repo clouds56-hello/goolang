@@ -259,6 +259,20 @@ impl Evaluator<'_> {
         .map_err(|e| span.error(format!("{e} in constant")))
     };
     Ok(match &expr.value {
+      E::Ascribe(inner, annotation) => {
+        let target = self.env.ty(annotation, &[])?;
+        let result = self.expression(inner, live, Some(&target))?;
+        let actual = Ty::from(result.kind());
+        if actual != target {
+          return Err(span.error(format!("expected {target}, found {actual}")));
+        }
+        result
+      }
+      E::Convert(inner, annotation) => {
+        let target = self.env.ty(annotation, &[])?;
+        let (_, op) = crate::primitives::conversion(&target, annotation.span)?;
+        apply(op, self.expression(inner, live, None)?, None)?
+      }
       E::Int(n) => integer(*n, expected, span)?,
       E::Literal(v) => v.clone(),
       E::Str(s) if s.len() > MAX_DATA => {

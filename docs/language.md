@@ -209,6 +209,22 @@ fn main() {
 
 [Character tests](primitives.md#character-tests) check the whole sequence. For example, `"茶2".isalnum()` and `b"GOO".isalpha()` are true. A text test reads Unicode scalars. A binary test checks the individual bytes against ASCII rules. For a caseless text comparison, use `casefold()` on both sides. See [case methods](primitives.md#changing-case) for the distinction between a display spelling and a lookup key.
 
+### Check or convert a value
+
+Attach `$Type` to give an expression a type. For example, `[]$[int]`
+makes an empty list of integers and `items$[str][0].upper()` checks
+the list before indexing. Known types must agree. `"42"$int` is a
+type error. A [dynamic Python result](python.md#check-a-single-result)
+gets a runtime check. Use `value.as::<int>()` for conversion. This
+has the same behavior as `int(value)`. Other destinations are `i32`,
+`float`, `complex`, `bool`, `str`, `bytes` and aliases of these types.
+
+Keep the dollar and the type on the same line as the expression,
+without spaces. Break a long chain before a dot. Write `v$(int | None)`
+for a union and `row$dict<str, int>` for a generic type. The ordinary
+operators still work in `x$int % 5n` and `x$int < limit`. In macro
+templates [escape the dollar](macros.md#type-arguments-and-dollar-signs).
+
 ### String interpolation
 
 Prefix a double-quoted string with `f` to put expressions inside braces.

@@ -173,6 +173,7 @@ impl TypeResolver<'_> {
 
   fn part(&mut self, ty: &Type) -> Result<Ty> {
     Ok(match &ty.value {
+      TypeKind::Capture(_) => return Err(ty.span.error("unexpanded macro type")),
       TypeKind::Named(name, params) => {
         let generic = if ty.span.expansion == 0 {
           (self.parameter)(name)

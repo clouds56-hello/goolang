@@ -221,3 +221,68 @@ fn macro_inputs_at_the_source_nesting_limit_do_not_overflow_the_compiler() {
       .unwrap_or_else(|e| panic!("{}", package.render(&e)));
   }
 }
+
+#[test]
+fn ascription_and_type_arguments_reject_conflicts_and_missing_escapes() {
+  for (source, message) in [
+    (r#"fn f() { "42"$int; }"#, "expected int, found str"),
+    ("const N: int = true$int;", "expected int, found bool"),
+    (
+      "fn f() { 3.as::<int, str>(); }",
+      "requires one destination type",
+    ),
+    ("fn f() { 3.as::<str>(1); }", "takes no value arguments"),
+    (
+      "fn f() { 3.as::<[int]>(); }",
+      "unsupported conversion target",
+    ),
+    ("macro m($x) { $x$int }", "escape a postfix dollar"),
+    ("macro m($x) { $x$$$x }", "unknown macro type"),
+    ("macro m<$T>() { $T }", "unknown macro variable"),
+    ("macro m<$T>($T) { 1 }", "duplicate macro parameter"),
+    ("macro m<$T, $T>() { 1 }", "duplicate macro parameter"),
+    ("macro m<$_>() { 1 }", "type parameter needs a name"),
+    (
+      "macro m<$T>() { 1 } fn f() { @m(); }",
+      "expects 1 type argument",
+    ),
+    (
+      "macro m() { 1 } fn f() { @m::<int>(); }",
+      "expects 0 type arguments",
+    ),
+    (
+      "macro m<$T>($x) { $x$$$T } fn f() { @m::<str>(true); }",
+      "expected str, found bool",
+    ),
+  ] {
+    reject(source, message);
+  }
+}
+
+#[test]
+fn ascription_type_captures_share_the_expansion_limits() {
+  for (argument, message) in [("($T, $T)", "size limit"), ("[[[[$T]]]]", "nesting limit")] {
+    let mut source = "fn main() { @m0::<int>(); }".to_owned();
+    for n in 0..25 {
+      source.push_str(&format!(
+        "macro m{n}<$T>() {{ @m{}::<{argument}>() }}",
+        n + 1
+      ));
+    }
+    source.push_str("macro m25<$T>() { []$$[$T] }");
+    reject(&source, message);
+  }
+}
+
+#[test]
+fn ascription_chains_respect_the_expression_limit() {
+  for suffix in ["$int", ".as::<int>()"] {
+    let source = format!("fn main() {{ println(1{}); }}", suffix.repeat(60));
+    let package = Package::single(source);
+    package
+      .check()
+      .unwrap_or_else(|e| panic!("{}", package.render(&e)));
+    let too_long = format!("fn main() {{ println(1{}); }}", suffix.repeat(65));
+    reject(&too_long, "nesting");
+  }
+}
