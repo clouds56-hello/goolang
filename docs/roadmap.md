@@ -15,10 +15,9 @@ milestones address common costs in a real project.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | [Reuse attention keys and values](../rfcs/0215-generation-cache.md) across generated tokens | Match full-window PyTorch scores, including when learned positions reset, and measure time and memory on long prompts |
-| 2 | [Restart training on distributed JSON Lines batches](../rfcs/0216-parallel-record-restart.md) | Stop in the middle of an epoch, switch hosts and match every subsequent example, weight and optimizer moment |
-| 3 | Move a Python training component into Goo | Run an existing Python client with its own loader, settings and validation hooks through a fresh wheel and compare predictions |
-| 4 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
+| 1 | [Restart training on distributed JSON Lines batches](../rfcs/0216-parallel-record-restart.md) | Stop in the middle of an epoch, switch hosts and match every subsequent example, weight and optimizer moment |
+| 2 | Move a Python training component into Goo | Run an existing Python client with its own loader, settings and validation hooks through a fresh wheel and compare predictions |
+| 3 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
 
 CPU results establish correctness on the tested hosts. CUDA code
 generation can be tested without a GPU, but training and timing on
@@ -369,6 +368,14 @@ synchronizes gradients after the last local microbatch. The
 [two-worker comparison](../tests/data_parallel.py) matched every
 parameter, gradient and AdamW moment for uneven batches and
 workers with no scored labels.
+
+### 38. Reuse attention during generation
+
+[Cached generation](../workloads/byte_lm/README.md#cache-attention-during-generation)
+reuses each layer’s keys and values until the context window slides.
+On one CPU thread with a 1,024-token prompt, 32 greedy tokens went
+from 31 to 448 tokens/s on bytecode and 28 to 378 on native. The
+2,110 KiB of buffers helped less on short prompts.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

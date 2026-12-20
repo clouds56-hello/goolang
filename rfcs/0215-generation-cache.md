@@ -1,6 +1,6 @@
 # RFC 0215 · Reuse attention keys and values during generation
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Token generation](0186-token-generation.md), [checkpoint vocabularies](0192-checkpoint-vocabulary.md), [causal attention](0212-causal-attention.md)
 
@@ -104,4 +104,15 @@ How should a serving application batch requests of different lengths?
 
 ## Decision and evidence
 
-Proposed to reduce repeated work during generation.
+Implemented an optional [per-request cache](../workloads/byte_lm/src/decoding.goo)
+on both Python hosts. [Per-step tests](../tests/generation_cache.py)
+check positions and storage reuse, compare each logit with independent
+full-window PyTorch at `rtol=3e-5` and `atol=3e-6`, and verify cleanup
+after failure. All fixed CPU token sequences agreed, including
+greedy and seeded sampling, batched stops and saved vocabularies.
+
+At 1,024 prompt tokens and 32 new tokens the
+[CPU comparison](../workloads/byte_lm/README.md#compare-complete-requests)
+measured 31.3 to 448.4 tokens/s on bytecode and 28.0 to 378.2 on native,
+using 2,110 KiB of key and value buffers. The shortest and sliding-window
+cases had overlapping timing ranges. The default stays uncached.

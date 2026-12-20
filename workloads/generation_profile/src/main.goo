@@ -1,0 +1,74 @@
+// Time full requests on one CPU thread, including cache allocation and
+// the first prompt pass. Compare all generated IDs outside the timed region.
+use byte_lm::model::create_transformer;
+use byte_lm::attention::set_attention;
+use byte_lm::generation::generate;
+use python::{PyObject, time, torch};
+use python::builtins as py;
+
+const ROUNDS: i32 = 5;
+const NEW_TOKENS: int = 32n;
+const LAYERS: int = 4n;
+const WIDTH: int = 64n;
+
+fn clock() -> float = time::perf_counter;
+
+struct Request {
+  model: PyObject,
+  prompt: PyObject,
+  expected: PyObject,
+}
+
+impl Request {
+  fn measure(self, cached: bool) -> float {
+    let start = clock();
+    let ids = generate(self.model, self.prompt, NEW_TOKENS, use_cache: cached);
+    let elapsed = clock() - start;
+    assert(bool(torch::equal(ids, self.expected)));
+    float(NEW_TOKENS) / elapsed
+  }
+}
+
+fn report(name: str, values: [float]) {
+  let ranked = values.sorted();
+  let (lo, median, hi) = (ranked[0], ranked[ROUNDS / 2], ranked[ROUNDS - 1]);
+  println(f"{name} {median:.1f} tokens/s ({lo:.1f} to {hi:.1f})");
+}
+
+fn compare(context: int, length: int) {
+  torch::manual_seed(42);
+  let model = create_transformer(options: py::dict(
+    context: context, width: WIDTH, layers: LAYERS, heads: 4,
+  ));
+  assert(set_attention(model, "sdpa").is_ok());
+  let prompt = torch::randint(256, [1n, length]);
+  let expected = generate(model, prompt, NEW_TOKENS);
+  let request = Request { model, prompt, expected };
+  request.measure(true);
+  let mut full: [float] = [];
+  let mut cached: [float] = [];
+  for i in range(ROUNDS) {
+    if i % 2 == 0 {
+      full = full.append(request.measure(false));
+      cached = cached.append(request.measure(true));
+    } else {
+      cached = cached.append(request.measure(true));
+      full = full.append(request.measure(false));
+    }
+  }
+  let capacity = min(context, length + NEW_TOKENS - 1);
+  let bytes_used = 2 * LAYERS * WIDTH * capacity * int(model["tokens"].weight.element_size());
+  println("prompt", length, "context", context, "key and value bytes", bytes_used);
+  report("full", full);
+  report("cached", cached);
+}
+
+fn main() {
+  torch::set_num_threads(1);
+  println("PyTorch", str(torch::__version__), "CPU FP32 one thread", NEW_TOKENS, "new tokens");
+  for length in [8n, 128n, 512n, 1024n] {
+    compare(1056n, length);
+  }
+  // All but the first few steps must recompute a sliding window.
+  compare(64n, 60n);
+}

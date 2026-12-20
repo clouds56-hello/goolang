@@ -194,7 +194,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Resume a training run](workloads/byte_lm/README.md#resume-training) with the model, optimizer and exact next batch, even partway through a shuffled group.
 - [Fine-tune on JSON Lines](workloads/byte_lm/README.md#fine-tune-on-json-lines) with one prompt and completion per record, or [reuse a Python data loader](workloads/byte_lm/README.md#train-on-prompt-and-completion-records).
 - [Export a standalone model](workloads/byte_lm/README.md#export-a-standalone-model) with its architecture, weights and saved tokenizer.
-- [Generate text or token IDs](workloads/byte_lm/README.md#generate-from-a-checkpoint) using greedy or seeded sampling, including from a checkpoint with a [saved tokenizer](workloads/byte_lm/README.md#save-the-tokenizer-with-the-checkpoint).
+- [Generate text or token IDs](workloads/byte_lm/README.md#generate-from-a-checkpoint) using greedy or seeded sampling with a [saved tokenizer](workloads/byte_lm/README.md#save-the-tokenizer-with-the-checkpoint) and an optional [attention cache](workloads/byte_lm/README.md#cache-attention-during-generation).
 - [Measure loss and perplexity](workloads/byte_lm/README.md#evaluate-held-out-text) on a separate validation file from Goo or Python.
 - [Fit a byte-pair tokenizer](packages/bpe/README.md) in Goo, reuse its vocabulary on held-out bytes and decode predictions from Python.
 - [Reuse a Python tokenizer](workloads/byte_lm/README.md#train-on-packed-token-ids) by training on 16-bit or 32-bit token files and choosing a vocabulary size.

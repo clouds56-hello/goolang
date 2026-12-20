@@ -15,6 +15,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kernels import load
+from generation_cache import check_cache
 from transformer_reference import exact, predict, reference
 
 
@@ -156,6 +157,8 @@ def batched_stops(api):
   try:
     # A stop ID in the prompt is data. The first row finishes at step 1.
     result = api.generate(model, torch.tensor([[1], [1]]), 11, stop_id=1)
+    choices = iter([[1, 2], [3, 4], [5, 1]])
+    exact(result, api.generate(model, torch.tensor([[1], [1]]), 11, stop_id=1, use_cache=True))
   finally:
     hook.remove()
   exact(result, torch.tensor([[1, 1, 1, 1], [1, 2, 4, 1]]))
@@ -173,7 +176,7 @@ def invalid(api, model):
   for key, values in {
     "seed": [-1, 2**63, True], "max_new_tokens": [-1, 2**32 + 1, 1.2],
     "stop_id": [-2, size], "top_k": [-1, size + 1, 2**32 + 1],
-    "temperature": [-1.0, math.inf, math.nan],
+    "temperature": [-1.0, math.inf, math.nan], "use_cache": [None, 1, "yes"],
   }.items():
     for value in values:
       rejected(lambda: api.generate(model, x, **{key: value}))
@@ -206,6 +209,8 @@ def train(kernel):
       assert not any(layer.training for layer in loaded.modules())
       exact(state["model"], loaded.state_dict())
     trajectories(api, model, control, kernel)
+    x = torch.tensor([[3, 2]])
+    exact(api.generate(model, x, 6, use_cache=True), reference_ids(control, x, 6, kernel, 0, 0, 42))
     modes(api, model)
     invalid(api, model)
     rejected(lambda: api.load_checkpoint(str(weights)))
@@ -257,13 +262,15 @@ def packed(api):
   return path
 
 
-def command(path, control, program, kernel):
-  text = "Three ⚡"
+def command(path, control, program, kernel, cached):
+  text = "⚡" if cached else "Three ⚡"
   x = torch.tensor([list(text.encode())])
   expected = reference_ids(control, x, 11, kernel, 0.8, 13, 57)
   original = path.read_bytes()
   env = {**clean, "GOO_NEW_TOKENS": "11", "GOO_TEMPERATURE": "0.8", "GOO_TOP_K": "13",
     "GOO_SEED": "57", "GOO_CORPUS": "absent.txt", "GOO_SAVE_STATE": str(path), "GOO_CHECKPOINT": str(path)}
+  if cached:
+    env["GOO_KV_CACHE"] = "1"
   result = subprocess.run([*program, "generate", path, text], cwd=root, env=env, capture_output=True)
   assert result.returncode == 0, result.stdout + result.stderr
   output = json.loads(result.stdout)
@@ -278,6 +285,7 @@ def invalid_command(program, path):
     (["generate", path, ""], {}, "nonempty prompt"),
     (args, {"GOO_TEMPERATURE": "nan"}, "GOO_TEMPERATURE"),
     (args, {"GOO_STOP_ID": "-2"}, "GOO_STOP_ID"),
+    (args, {"GOO_KV_CACHE": "yes"}, "GOO_KV_CACHE"),
     (args, {}, "byte vocabulary"),
   ]:
     run = subprocess.run([*program, *argv], cwd=root, env={**clean, **overrides}, capture_output=True)
@@ -287,10 +295,13 @@ def invalid_command(program, path):
 programs = [[sys.executable, str(Path(sys.argv[1]).resolve())]]
 if native:
   programs.append([native])
+for api in apis:
+  check_cache(api, ops, reference_ids)
 for kernel in [False, True] if ops else [False]:
   path, control = train(kernel)
   for program in programs:
-    command(path, control, program, kernel)
+    for cached in (False, True):
+      command(path, control, program, kernel, cached)
   if not kernel:
     for api, program in zip(apis, programs, strict=True):
       invalid_states(api, path)

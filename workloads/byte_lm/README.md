@@ -1644,6 +1644,81 @@ GOO_NEW_TOKENS=16 GOO_TEMPERATURE=0.8 GOO_TOP_K=16 python3 -I -m byte_lm generat
 | `GOO_TOP_K` | `top_k` | `0` | Use all scores or restrict sampling to the highest `k` |
 | `GOO_SEED` | `seed` | `42` | Private generator for sampling, from 0 through 2⁶³ − 1 |
 | `GOO_STOP_ID` | `stop_id` | `-1` | Stop on this newly produced ID. `-1` disables stopping |
+| `GOO_KV_CACHE` | `use_cache` | `0` | Set to `1` to reuse keys and values until the context window slides |
+
+### Cache attention during generation
+
+Use the cache when the model has room for more tokens after a long
+prompt. Each layer computes the full prompt once, then processes a
+single new position at a time. Pass `use_cache=True` to either
+`generate` or `generate_bytes`.
+
+```sh
+GOO_KV_CACHE=1 GOO_STOP_ID=10 goo run workloads/byte_lm -t python -- generate run.pt "the sun"
+```
+
+```python
+import torch
+import byte_lm as lm
+
+model = lm.load_model("run.pt")
+prompt = torch.tensor([list(b"the sun")])
+ids = lm.generate(model, prompt, 16, use_cache=True)
+data, values = lm.generate_bytes(model, b"the sun", 16, use_cache=True)
+assert values == ids[0].tolist()
+```
+
+The cache lives for one request and never becomes part of a checkpoint.
+It uses [causal attention](#choose-causal-attention) for the initial
+prompt and lets each new query see the whole initialized prefix.
+The original model's training and attention settings stay in place.
+Different operation shapes may round differently. Nearly tied
+predictions can change, even for greedy sampling.
+
+**A full window removes the benefit.** This model learns absolute
+positions. Once the window slides, every remaining position changes.
+Goo recomputes that window from position zero and uses the original
+attention path. It skips allocation for prompts that already fill the
+window and for requests of at most one new token.
+
+For `P` prompt tokens and a budget of `N` new tokens, each layer
+reserves two tensors of `min(context, P + N - 1)` positions per row.
+Multiply that length by twice the batch size, layer count, model
+width and bytes per element to estimate the extra storage. An early
+stop can leave part of each buffer unused.
+
+#### Compare complete requests
+
+The [generation benchmark](../generation_profile/src/main.goo)
+checks every generated ID and reports the median and range of five
+requests per path. It warms up each path once and alternates the
+timing order. Each request includes prompt processing, allocation
+and 32 greedy tokens. The model has four layers, four heads, width
+64, a byte vocabulary and SDPA enabled. The input is one random row.
+
+```sh
+goo run workloads/generation_profile -t python
+goo run workloads/generation_profile -t native
+```
+
+These medians are new tokens per second on a shared Ryzen 9 5900X
+with CPython 3.14, PyTorch 2.15.0 and one FP32 CPU thread. The
+storage column counts only keys and values.
+
+| Prompt | Context | Cache KiB | Bytecode full | Bytecode cached | Native full | Native cached |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 1,056 | 78 | 969.5 | 1,078.6 | 672.1 | 710.9 |
+| 128 | 1,056 | 318 | 394.1 | 1,225.9 | 309.0 | 600.8 |
+| 512 | 1,056 | 1,086 | 85.8 | 818.8 | 74.1 | 523.7 |
+| 1,024 | 1,056 | 2,110 | 31.3 | 448.4 | 28.0 | 378.2 |
+| 60 | 64 | 128 | 793.0 | 800.3 | 505.1 | 538.0 |
+
+At 1,024 tokens, full requests ranged from 26.8 to 33.6 tokens/s
+across hosts. Cached requests ranged from 316.7 to 515.3. The
+ranges overlapped on the eight-token prompt and the sliding window.
+[Per-step checks](../../tests/generation_cache.py) compare cached
+scores with full-context PyTorch, count live buffers and test cleanup
+after interrupted decoding. See [RFC 0215](../../rfcs/0215-generation-cache.md).
 
 ### Save the tokenizer with the checkpoint
 

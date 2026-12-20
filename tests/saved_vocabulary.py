@@ -150,6 +150,9 @@ for api in apis:
   rejected(lambda: api.generate_bytes(raw, b"hello"))
   expected = api.generate(model, torch.tensor([prefix]), **settings)[0].tolist()
   result = api.generate_bytes(model, prompt.encode(), **settings)
+  assert api.generate_bytes(model, prompt.encode(), use_cache=True, **settings) == result
+  short = api.generate_bytes(model, b"ab", 6)
+  assert api.generate_bytes(model, b"ab", 6, use_cache=True) == short
   assert result == (b"".join(pieces[i] for i in expected), expected)
   if sample is None:
     sample = result

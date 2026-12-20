@@ -9,7 +9,7 @@ use generation::{generate, check_sampling};
 use bpe::lib::{encode as encode_ids, decode as decode_ids, vocab_size};
 use vocabulary::bpe_vocabulary;
 use standalone::load_model;
-use main::setting;
+use main::{choice, setting};
 use rates::value;
 use model::VOCAB;
 use tokens::storage;
@@ -24,6 +24,7 @@ fn raw_bytes(values: PyObject) -> bytes = py::bytes;
 pub fn generate_bytes(
   model: PyObject, prompt: bytes, max_new_tokens: int = 32n,
   temperature: float = 0.0, top_k: int = 0n, seed: int = 42n, stop_id: int = -1n,
+  use_cache: bool = false,
 ) -> Result<(bytes, [int]), str> {
   if prompt.len() == 0 { return Result::Err("expected a nonempty prompt"); }
   let size = i32(model["tokens"].num_embeddings);
@@ -43,7 +44,7 @@ pub fn generate_bytes(
     }
     torch::tensor(ids, dtype: torch::long, device: device).unsqueeze(0)
   };
-  let output = generate(model, input, max_new_tokens, temperature, top_k, seed, stop_id);
+  let output = generate(model, input, max_new_tokens, temperature, top_k, seed, stop_id, use_cache);
   if vocab.len() == 0 {
     // A raw byte prompt can be larger than a checked list result.
     let data = raw_bytes(output[0].tolist());
@@ -58,6 +59,7 @@ fn complete(args: [str], device: str) {
     println("Expected generate MODEL PROMPT with a standalone model or full checkpoint and a nonempty prompt.");
     assert(false);
   }
+  let use_cache = choice("GOO_KV_CACHE", ["0", "1"]) == "1";
   let count = setting("GOO_NEW_TOKENS", 32, 0, 2147483647);
   let seed = setting("GOO_SEED", 42, 0, 9223372036854775807n);
   let temperature = value("GOO_TEMPERATURE", 0.0);
@@ -73,7 +75,8 @@ fn complete(args: [str], device: str) {
   } else {
     setting("GOO_STOP_ID", 0, 0, size - 1)
   };
-  let (data, ids) = match generate_bytes(model, args[2].encode(), count, temperature, top_k, seed, stop) {
+  let output = generate_bytes(model, args[2].encode(), count, temperature, top_k, seed, stop, use_cache);
+  let (data, ids) = match output {
     Result::Ok(completion) => completion,
     Result::Err(reason) => {
       println(reason);

@@ -3,12 +3,14 @@ use tensors::torch::int64;
 use model::{context_length, next_scores};
 use evaluation::evaluating;
 use cursor::valid_ids;
+use decoding::Cache;
 
 struct Sampling {
   temperature: float,
   top_k: int,
   seed: int,
   stop_id: int,
+  use_cache: bool,
 }
 
 fn draw(scores: PyObject, temperature: float, rng: PyObject) -> PyObject {
@@ -42,11 +44,22 @@ impl Sampling {
     out[.., ..width] = prompt;
     let rng = torch::Generator(device: device).manual_seed(self.seed);
     let finished = torch::zeros([rows], dtype: torch::bool, device: device);
+    let cache = if self.use_cache && width < context && count > 1 {
+      Option::Some(Cache::new(model, rows, min(context, width + count - 1)))
+    } else {
+      Option::None
+    };
     for i in range(i32(count)) {
       let end = width + i;
-      let length = min(context, end);
-      let window = out[.., end - length..end];
-      let token = self.select(next_scores(model, window), rng);
+      let scores = match cache {
+        Option::Some(saved) if end <= context => {
+          let start = if i == 0 { 0n } else { end - 1 };
+          saved.scores(model, out, start, end)
+        },
+        // Sliding the window renumbers every learned position.
+        _ => next_scores(model, out[.., end - min(context, end)..end]),
+      };
+      let token = self.select(scores, rng);
       if self.stop_id < 0 {
         out[.., end] = token;
       } else {
@@ -80,6 +93,7 @@ fn check_sampling(
 pub fn generate(
   model: PyObject, prompt: PyObject, max_new_tokens: int = 32n,
   temperature: float = 0.0, top_k: int = 0n, seed: int = 42n, stop_id: int = -1n,
+  use_cache: bool = false,
 ) -> PyObject {
   let vocab = i32(model["tokens"].num_embeddings);
   assert(check_sampling(vocab, max_new_tokens, temperature, top_k, seed, stop_id).is_ok());
@@ -88,7 +102,7 @@ pub fn generate(
     .and_then(t => t.require_device(device));
   assert(input.is_ok() && int(prompt.numel()) > 0 && valid_ids(prompt, vocab));
   if max_new_tokens == 0 { return prompt.clone(); }
-  let sampling = Sampling { temperature, top_k, seed, stop_id };
+  let sampling = Sampling { temperature, top_k, seed, stop_id, use_cache };
   let result = evaluating(model, () => Result::Ok(sampling.extend(model, prompt, max_new_tokens)));
   let Result::Ok(ids) = result else { assert(false); return prompt; };
   ids

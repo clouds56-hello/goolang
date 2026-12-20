@@ -1,0 +1,62 @@
+// The cache belongs to one request. Store keys and values in
+// [batch, heads, time, head_dim] order and never read a future slot.
+use python::{PyObject, operator, torch};
+use python::torch::nn::functional;
+use attention::{project, finish};
+use model::normalize;
+
+struct LayerCache {
+  layer: PyObject,
+  keys: PyObject,
+  values: PyObject,
+}
+
+impl LayerCache {
+  fn new(layer: PyObject, rows: int, capacity: int) -> Self {
+    let attn = layer.self_attn;
+    let shape = [rows, int(attn.num_heads), capacity, int(attn.head_dim)];
+    let keys = attn.in_proj_weight.new_empty(shape);
+    Self { layer, keys, values: torch::empty_like(keys) }
+  }
+
+  fn apply(self, state: PyObject, start: int, end: int) -> PyObject {
+    let (query, key, value) = project(self.layer, state);
+    self.keys[.., .., start..end, ..] = key;
+    self.values[.., .., start..end, ..] = value;
+    // Prefill has one query per prompt position. A single new query
+    // sees every cached position including its own key.
+    let result = if start == 0 {
+      functional::scaled_dot_product_attention(query, key, value, is_causal: true)
+    } else {
+      functional::scaled_dot_product_attention(query, self.keys[.., .., ..end, ..],
+        self.values[.., .., ..end, ..])
+    };
+    finish(self.layer, state, result)
+  }
+}
+
+struct Cache {
+  layers: [LayerCache],
+  positions: PyObject,
+}
+
+impl Cache {
+  fn new(model: PyObject, rows: int, capacity: int) -> Self {
+    let layers = if bool(operator::contains(model, "layer")) {
+      [LayerCache::new(model["layer"], rows, capacity)]
+    } else {
+      [LayerCache::new(layer, rows, capacity) for layer in model["layers"]]
+    };
+    let positions = torch::arange(capacity, device: model["tokens"].weight.device);
+    Self { layers, positions }
+  }
+
+  fn scores(self, model: PyObject, ids: PyObject, start: int, end: int) -> PyObject {
+    let positions = model["positions"](self.positions[start..end]);
+    let mut state = model["tokens"](ids[.., start..end]) + positions;
+    for entry in self.layers {
+      state = entry.apply(state, start, end);
+    }
+    model["head"](normalize(model["norm"], state[.., -1, ..]))
+  }
+}

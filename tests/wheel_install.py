@@ -356,6 +356,8 @@ byte_lm.set_activation_checkpointing(model, False)
 byte_lm.save_model(model, "causal.pt")
 causal = byte_lm.load_model("causal.pt")
 assert causal.goo_attention == "sdpa"
+prefix = rows[:, :2]
+assert torch.equal(byte_lm.generate(causal, prefix, 5), byte_lm.generate(causal, prefix, 5, use_cache=True))
 assert torch.equal(byte_lm.logits(causal, rows[:, :-1]), byte_lm.logits(model, rows[:, :-1]))
 byte_lm.set_attention(model, "masked")
 assert byte_lm.make_collator(model)([[0, 1]])[1].item() == 1
@@ -411,6 +413,8 @@ restored = byte_lm.load_model("trained.pt")
 assert restored["tokens"].weight is restored["head"].weight
 assert byte_lm.bpe_vocabulary(restored) == vocab
 assert torch.equal(ids, byte_lm.generate(restored, prompt, 8))
+assert torch.equal(ids, byte_lm.generate(restored, prompt, 8, use_cache=True))
+assert byte_lm.generate_bytes(restored, b"abcde ", 8, use_cache=True)[1] == ids[0].tolist()
 assert goo_bpe.decode(ids[0].tolist(), vocab).startswith(b"abcde ")
 print(byte_lm.__file__)
 """, cwd=folder).strip()

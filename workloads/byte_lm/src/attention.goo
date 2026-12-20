@@ -29,14 +29,23 @@ fn restore(model: PyObject, data: PyObject) {
   }
 }
 
-fn causal_layer(layer: PyObject, state: PyObject) -> PyObject {
+fn project(layer: PyObject, state: PyObject) -> (PyObject, PyObject, PyObject) {
   let attn = layer.self_attn;
   let packed = functional::linear(state, attn.in_proj_weight, attn.in_proj_bias);
   // [batch, time, 3 * width] -> three [batch, heads, time, head_dim] views.
   let heads = packed.unflatten(-1, [3n, int(attn.num_heads), int(attn.head_dim)]);
   let (query, key, value) = heads.permute(2, 0, 3, 1, 4).unbind(0);
+  (query, key, value)
+}
+
+fn causal_layer(layer: PyObject, state: PyObject) -> PyObject {
+  let (query, key, value) = project(layer, state);
   let values = functional::scaled_dot_product_attention(query, key, value, is_causal: true);
-  let output = attn.out_proj(values.transpose(1, 2).flatten(2));
+  finish(layer, state, values)
+}
+
+fn finish(layer: PyObject, state: PyObject, values: PyObject) -> PyObject {
+  let output = layer.self_attn.out_proj(values.transpose(1, 2).flatten(2));
   let hidden = layer.norm1(state + output);
   // Call each projection so a low-rank adapter participates in training.
   let update = layer.linear2(layer.activation(layer.linear1(hidden)));
