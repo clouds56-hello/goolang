@@ -8,16 +8,15 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The current workload can train a small causal transformer, share
-an optimizer update across CPU workers and export a model. It still
-depends on a matching Python installation for PyTorch. The next
-milestones address common costs in a real project.
+A project can now train its own Python model with a
+[Goo epoch loop](../workloads/causal_epoch/README.md) or use
+the standalone transformer. Both paths depend on CPython for
+PyTorch. The next checks focus on model architecture and devices.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | [Move a Python training component into Goo](../rfcs/0218-python-training-epoch.md) | Run an existing Python client with its own loader, settings and validation hooks through a fresh wheel and compare predictions |
-| 2 | Train a decoder with rotary positions, RMS normalization and a gated feed-forward layer | Compare scores, gradients and optimizer updates with independent PyTorch and evaluate on held-out data |
-| 3 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
+| 1 | Train a decoder with rotary positions, RMS normalization and a gated feed-forward layer | Compare scores, gradients and optimizer updates with independent PyTorch and evaluate on held-out data |
+| 2 | Measure end-to-end GPU training on available hardware | Verify gradients and resume behavior before comparing throughput and peak memory on the same device and dataset |
 
 CPU results establish correctness on the tested hosts. CUDA code
 generation can be tested without a GPU, but training and timing on
@@ -390,6 +389,16 @@ training, including when one shard ended early.
 objects intact, so `labels != -100` selects the scored tokens.
 [NumPy and PyTorch tests](../tests/fixtures/python_masks.py) check
 indexing, gradients and explicit conversion to a truth value.
+
+### 41. Move the training loop while keeping a Python model
+
+The [Goo epoch loop](../workloads/causal_epoch/README.md) accepts a
+Python model, optimizer, scheduler and batch iterator. Both installed
+wheels matched an independent loop at all nine updates, including
+[validation inside an update hook](../tests/causal_epoch.py). The
+[sample client](../examples/causal_epoch/host.py) used 28,712 training
+targets per epoch and lowered loss from 5.56 to 3.11 on a separate
+document.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

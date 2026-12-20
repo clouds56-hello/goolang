@@ -1,0 +1,101 @@
+use python::{PyObject, torch, operator};
+use python::builtins as py;
+use python::torch::nn;
+use metrics::Metrics;
+
+struct Updates {
+  optimizer: PyObject,
+  scheduler: PyObject,
+  on_update: PyObject,
+  parameters: PyObject,
+  limit: float,
+}
+
+// Check membership by identity. Tensor equality produces another tensor.
+fn parameters(model: PyObject, optimizer: PyObject) -> Result<PyObject, str> {
+  let all = py::set();
+  let required = py::set();
+  for p in model.parameters() {
+    all.add(py::id(p));
+    if bool(p.requires_grad) { required.add(py::id(p)); }
+  }
+  let seen = py::set();
+  let params = py::list();
+  for group in optimizer.param_groups {
+    for p in group["params"] {
+      let key = py::id(p);
+      if !bool(operator::contains(all, key)) || bool(operator::contains(seen, key)) {
+        return Result::Err("expected distinct optimizer parameters from this model");
+      }
+      seen.add(key);
+      params.append(p);
+    }
+  }
+  if !bool(required) || !bool(required.issubset(seen)) {
+    return Result::Err("optimizer must include all trainable model parameters");
+  }
+  Result::Ok(params)
+}
+
+impl Updates {
+  fn new(
+    model: PyObject, optimizer: PyObject, limit: float, scheduler: PyObject, on_update: PyObject,
+  ) -> Result<Self, str> {
+    if !(limit >= 0.0 && limit < float("inf")) {
+      return Result::Err("max_grad_norm must be finite and nonnegative");
+    }
+    if !bool(operator::is_(on_update, None)) && !bool(py::callable(on_update)) {
+      return Result::Err("on_update must be callable");
+    }
+    if !bool(operator::is_(scheduler, None)) && !bool(py::callable(py::getattr(scheduler, "step", None))) {
+      return Result::Err("scheduler must provide step()");
+    }
+    let parameters = parameters(model, optimizer)?;
+    Result::Ok(Self { optimizer, scheduler, on_update, parameters, limit })
+  }
+
+  #[protocol(enter)]
+  fn start(self) { self.optimizer.zero_grad(set_to_none: true); }
+
+  #[protocol(exit)]
+  fn clear_pending(self) {
+    for p in self.parameters {
+      if !bool(operator::is_(p.grad, None)) {
+        self.optimizer.zero_grad(set_to_none: true);
+        return;
+      }
+    }
+  }
+
+  fn normalize(self, tokens: int) -> Result<(), str> {
+    let mut active = false;
+    for p in self.parameters {
+      let grad = p.grad;
+      if !bool(operator::is_(grad, None)) {
+        if !bool(operator::is_(grad.layout, torch::strided)) {
+          return Result::Err("training requires dense gradients");
+        }
+        grad.div_(tokens);
+        active = true;
+      }
+    }
+    if !active { return Result::Err("no gradients for model parameters"); }
+    // An infinite threshold checks the norm but leaves its magnitude alone.
+    let bound = if self.limit == 0.0 { float("inf") } else { self.limit };
+    nn::utils.clip_grad_norm_(self.parameters, bound, error_if_nonfinite: true);
+    Result::Ok(())
+  }
+
+  fn step(self, group: Metrics, number: int) -> Result<(), str> {
+    if group.tokens == 0 { return Result::Err("an update needs at least one scored target"); }
+    with torch::no_grad() { self.normalize(group.tokens)?; }
+    self.optimizer.step();
+    if !bool(operator::is_(self.scheduler, None)) { self.scheduler.step(); }
+    if !bool(operator::is_(self.on_update, None)) {
+      let report = group.report(number)?;
+      self.on_update(report);
+    }
+    self.optimizer.zero_grad(set_to_none: true);
+    Result::Ok(())
+  }
+}

@@ -1,0 +1,46 @@
+use python::{PyObject, torch, types};
+use batch::Batch;
+use metrics::Metrics;
+use optimizer::Updates;
+
+fn backward(model: PyObject, row: PyObject) -> Result<Metrics, str> {
+  let batch = Batch::new(row)?;
+  let scores = batch.scores(model)?;
+  let (metrics, loss) = batch.measure(scores)?;
+  loss.backward();
+  Result::Ok(metrics)
+}
+
+#[python(defaults)]
+#[python(raises)]
+pub fn train_epoch(
+  model: PyObject, optimizer: PyObject, batches: PyObject, accumulate: int = 1n,
+  max_grad_norm: float = 0.0, scheduler: PyObject = types::NoneType(),
+  on_update: PyObject = types::NoneType(),
+) -> Result<PyObject, str> {
+  if accumulate < 1 { return Result::Err("accumulate must be positive"); }
+  if !bool(model.training) || !bool(torch::is_grad_enabled()) {
+    return Result::Err("expected a training model with gradients enabled");
+  }
+  let steps = Updates::new(model, optimizer, max_grad_norm, scheduler, on_update)?;
+  let mut total = Metrics::zero();
+  let mut group = Metrics::zero();
+  let mut updates = 0n;
+  with steps {
+    for row in batches {
+      let item = backward(model, row)?;
+      total = total.add(item);
+      group = group.add(item);
+      if group.batches == accumulate {
+        updates += 1;
+        steps.step(group, updates)?;
+        group = Metrics::zero();
+      }
+    }
+    if group.batches != 0 {
+      updates += 1;
+      steps.step(group, updates)?;
+    }
+  }
+  total.report(updates)
+}

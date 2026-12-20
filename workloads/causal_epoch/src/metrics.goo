@@ -1,0 +1,34 @@
+// Only additive quantities cross batch boundaries. Compute means once
+// per report, weighted by the number of targets that were actually scored.
+use python::PyObject;
+use python::builtins as py;
+
+struct Metrics {
+  batches: int,
+  rows: int,
+  tokens: int,
+  correct: int,
+  total: float,
+}
+
+impl Metrics {
+  fn zero() -> Self {
+    Self { batches: 0n, rows: 0n, tokens: 0n, correct: 0n, total: 0.0 }
+  }
+
+  fn add(self, batch: Self) -> Self {
+    Self {
+      batches: self.batches + batch.batches, rows: self.rows + batch.rows,
+      tokens: self.tokens + batch.tokens, correct: self.correct + batch.correct,
+      total: self.total + batch.total,
+    }
+  }
+
+  fn report(self, updates: int) -> Result<PyObject, str> {
+    if self.tokens == 0 { return Result::Err("expected at least one scored target"); }
+    Result::Ok(py::dict(
+      batches: self.batches, rows: self.rows, tokens: self.tokens, correct: self.correct,
+      loss: self.total / self.tokens, accuracy: self.correct / self.tokens, updates: updates,
+    ))
+  }
+}

@@ -1,6 +1,6 @@
 # RFC 0218 · Train a Python model for one epoch in Goo
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Accumulation](0182-gradient-accumulation.md), [Python calls](0213-python-call-expansion.md), [Python comparisons](0217-python-comparisons.md)
 
@@ -153,5 +153,15 @@ making the model or its return type specific to one library?
 
 ## Decision and evidence
 
-Proposed to migrate a complete training loop while keeping an existing
-Python model and data pipeline.
+Implemented the [epoch loop](../workloads/causal_epoch/README.md)
+as a separate Goo package. A Python caller can retain its model,
+optimizer, scheduler, batch iterator and validation callbacks.
+
+Both installed wheels matched the [reference client](../tests/causal_epoch.py)
+at all nine updates in FP32 and FP64, including every gradient,
+weight, AdamW moment, scheduler state and validation prediction.
+[Failure checks](../tests/causal_epoch_errors.py) confirmed gradient
+cleanup, exception propagation and restoration of mixed training
+flags. On one CPU thread the [sample](../examples/causal_epoch/host.py)
+reduced mean loss from 5.557514 to 3.114082 on a separate document
+with 4,868 next-byte predictions.

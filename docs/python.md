@@ -983,6 +983,11 @@ Keep the usual callback, Wasm and C interfaces. See
 
 ## Install a compiled module
 
+To migrate a whole training loop, the [epoch package](../workloads/causal_epoch/README.md)
+accepts a Python model, optimizer, optional scheduler and data loader.
+The [sample](../examples/causal_epoch/host.py) runs unchanged with
+either kind of wheel.
+
 Use `goo wheel` to move a module into an existing Python environment.
 The installer only needs the wheel and any declared dependencies.
 This example targets CPython 3.14. Its [manifest](../examples/numbers/Goo.toml)

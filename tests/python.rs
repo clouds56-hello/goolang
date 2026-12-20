@@ -3798,6 +3798,39 @@ else:
 }
 
 #[test]
+#[ignore = "requires CPU PyTorch in the selected CPython environment"]
+fn causal_epoch_client() {
+  let package = Package::load("workloads/causal_epoch").unwrap();
+  let program = package
+    .check()
+    .unwrap_or_else(|err| panic!("{}", package.render(&err)));
+  let temp = tempdir().unwrap();
+  let check = |root: &std::path::Path| {
+    let status = Command::new(python::interpreter())
+      .env("CUDA_VISIBLE_DEVICES", "")
+      .args(["-I", "tests/causal_epoch.py"])
+      .arg(root)
+      .status()
+      .unwrap();
+    assert!(status.success());
+  };
+  fs::write(
+    temp.path().join("causal_epoch.pyc"),
+    python::emit_for(&program, support::python_version().parse().unwrap()).unwrap(),
+  )
+  .unwrap();
+  check(temp.path());
+  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  if std::env::var_os("GOO_TEST_NATIVE").is_some() {
+    let root = temp.path().join("ext");
+    fs::create_dir(&root).unwrap();
+    let extension = goolang::native::emit_extension(&program, "causal_epoch").unwrap();
+    fs::write(root.join("causal_epoch.so"), extension).unwrap();
+    check(&root);
+  }
+}
+
+#[test]
 #[ignore = "requires PyTorch in the selected CPython environment"]
 fn byte_lm_training() {
   run_byte_lm(false);

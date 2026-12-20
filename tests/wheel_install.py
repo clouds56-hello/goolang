@@ -296,8 +296,11 @@ def check_training(folder):
   for target in ["python", "extension"]:
     model = build(folder / target, base / "byte_lm", target)
     example = build(folder / ("learn_" + target), base / "learn_records", target)
+    epoch = build(folder / ("epoch_" + target), base / "causal_epoch", target)
     python = environment(folder / (target + "_env"), system=True)
     bpe = build(folder / ("bpe_" + target), project / "packages/bpe", target)
+    install(python, epoch)
+    print(command(python, "-I", project / "tests/causal_epoch.py", "--installed", cwd=folder).strip())
     install(python, ops, model, example)
     print(command(python, "-I", project / "tests/loader_iteration.py", "--installed", cwd=folder).strip())
     check_saved_tokenizer(python, folder, target == "python")

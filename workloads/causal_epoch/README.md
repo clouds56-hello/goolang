@@ -1,0 +1,156 @@
+# Train a Python model with a Goo loop
+
+Keep your PyTorch model, data loader and optimizer. Replace the
+training and validation loops with two functions from a compiled
+[package](Goo.toml). The [Python sample](../../examples/causal_epoch/host.py)
+trains a byte-level recurrent model. The same interface accepts other
+models that return a vocabulary score at each input position.
+
+## Run the client
+
+Use an environment with PyTorch already installed. These commands
+use CPython 3.14 on Linux x86-64. For other Python versions pass
+`--python-version` to `goo wheel` and install the generated filename.
+
+```sh
+cargo build --release --locked
+export CUDA_VISIBLE_DEVICES=""
+mkdir -p target/epoch
+target/release/goo wheel workloads/causal_epoch --out-dir target/epoch
+python3 -m venv --system-site-packages target/epoch/env
+py=target/epoch/env/bin/python
+"$py" -I -m pip install --no-index target/epoch/causal_epoch-0.1.0-cp314-none-any.whl
+git show f97736c:docs/targets.md > target/epoch/train.md
+git show f97736c:docs/macros.md > target/epoch/held_out.md
+"$py" -I examples/causal_epoch/host.py target/epoch/train.md target/epoch/held_out.md
+```
+
+To try the [native extension](../../docs/python.md#compile-a-python-extension)
+with the same client, install that build into its own environment.
+This build needs Clang and matching CPython development headers.
+
+```sh
+target/release/goo wheel workloads/causal_epoch -t extension --out-dir target/epoch
+python3 -m venv --system-site-packages target/epoch/native
+py=target/epoch/native/bin/python
+"$py" -I -m pip install --no-index target/epoch/causal_epoch-0.1.0-cp314-cp314-linux_x86_64.whl
+"$py" -I examples/causal_epoch/host.py target/epoch/train.md target/epoch/held_out.md
+```
+
+Both builds gave the following validation results with PyTorch 2.15.0,
+seed 42 and one CPU thread. The model starts with random weights.
+It sees 28,712 next-byte targets each epoch. The validation document
+has 4,868 targets. Each row has up to 65 bytes and overlaps the next
+row by one byte. Right padding never adds a target.
+
+| Epoch | Mean held-out loss | Correct next bytes |
+| ---: | ---: | ---: |
+| 0 | 5.557514 | 7 |
+| 1 | 3.494435 | 706 |
+| 2 | 3.297129 | 917 |
+| 3 | 3.186482 | 949 |
+| 4 | 3.114082 | 1,048 |
+
+This is a small migration example. It loads two documents into
+memory and resets recurrent state at row boundaries. For large
+corpora pass a streaming iterable, or use the
+[standalone transformer](../byte_lm/README.md#stream-a-text-file).
+
+## Replace an epoch
+
+For an existing model, keep the objects and move one epoch at a
+time. Run this code inside your Python training program.
+
+```python
+import causal_epoch as loop
+
+updates = []
+train = loop.train_epoch(model, optimizer, train_loader, accumulate=3,
+  max_grad_norm=1.0, scheduler=scheduler, on_update=updates.append)
+valid = loop.evaluate(model, validation_loader)
+print(train["updates"], valid["loss"], valid["accuracy"])
+```
+
+Training expects the root model in training mode with gradients
+enabled. Set any frozen submodules to evaluation mode yourself.
+The caller chooses devices, precision, data order and checkpoint
+format. For mixed precision, put autocast around each model forward
+so cached parameter casts expire before the next update.
+The loop uses the supplied optimizer and scheduler state.
+Use dense gradients and a standard optimizer that needs no closure.
+All trainable model parameters must belong to exactly one group.
+Frozen members of the model may also appear in the optimizer.
+
+The [batch reader](src/batch.goo) takes a Python mapping on each
+iteration. It copies the mapping, removes `labels` and calls
+`model(**inputs)`. Other arguments, including `attention_mask`
+and any model-specific fields, keep their original Python values.
+Make sure the model accepts every remaining keyword.
+
+| Field | Shape | Rule |
+| --- | --- | --- |
+| `input_ids` | `[rows, time]` | Nonnegative int64 IDs, at least one row and two time positions |
+| `labels` | Same as IDs | Optional unshifted int64 targets, defaulting to the IDs. Use `-100` to ignore a target |
+| `attention_mask` | Same as IDs | Optional boolean, int32 or int64 with zero for padding and one for a real token |
+| Output | `[rows, time, vocabulary]` | A floating point tensor, a `logits` attribute or a mapping with key `"logits"` |
+
+Use dense tensors on one device. The prediction at index `i` is
+scored against the label at `i + 1`. Both positions must be present
+in the attention mask. For supervised fine-tuning, set prompt labels
+to `-100` while keeping those tokens visible in the mask. This lets
+the last prompt position predict the first completion token.
+
+Goo computes cross-entropy from the returned logits. It promotes
+FP16 and BF16 scores to FP32 and keeps FP64 scores in FP64. A model's
+own loss, auxiliary objectives and custom shifting rules are outside
+this interface. Do not supply pre-shifted labels.
+
+## Updates and validation
+
+- The [training loop](src/training.goo) accepts one-shot iterators.
+  `accumulate` counts batches per update and defaults to one. It
+  runs backward per batch on the sum of scored losses. A short
+  final group still updates. An entirely ignored group fails
+  before its step.
+- The [optimizer code](src/optimizer.goo) divides gradients by the
+  group's total scored tokens and checks that their norm is finite.
+  A positive `max_grad_norm` clips this global norm. Zero disables
+  clipping. After the optimizer step, Goo calls `scheduler.step()`
+  and then `on_update(report)` if supplied. The callback can inspect
+  the normalized gradients or perform validation.
+- Both functions return a dictionary with `batches`, `rows`,
+  `tokens`, `correct`, `loss`, `accuracy` and `updates`. Loss and
+  accuracy use all scored tokens in the call. The callback receives
+  the statistics for its own group and the one-based update number.
+- [Validation](src/evaluation.goo) runs under `torch.no_grad()`
+  and restores every module's training flag, including on failure.
+  An optional `on_batch(scores, targets)` receives detached, shifted
+  scores and labels with ignored positions set to `-100`. Treat
+  these views as read-only. Validation preserves existing gradients.
+- The training loop clears gradients on entry, after each update
+  and on an interrupted group. Python exceptions propagate to the
+  caller. Earlier updates and any callback side effects remain.
+  In particular, a scheduler or callback failure happens after the
+  optimizer has stepped. Empty streams and validation without
+  scored labels raise `ValueError`.
+- Training here uses one process. The loop does not manage process
+  groups, loss scaling, optimizer rollback or data-loader state.
+  Reading Python metrics can synchronize the device each batch.
+
+## Verify a migration
+
+The [same client](../../tests/causal_epoch.py) runs a separate Python
+loop and Goo using a GRU, two optimizer groups, a step scheduler,
+immutable batches, mixed training modes and nested validation.
+With a matching interpreter and PyTorch installed, run
+
+```sh
+GOO_TEST_NATIVE=1 cargo test --locked --release --test python causal_epoch_client -- --ignored --nocapture
+cargo test --locked --release --test cli wheels::install_training_modules -- --ignored --nocapture
+```
+
+On CPU, every gradient, weight, optimizer moment, scheduler state,
+validation score and label matched for nine updates each in FP32
+and FP64. The [failure tests](../../tests/causal_epoch_errors.py)
+interrupt loading, evaluation, forward, backward, optimizer and
+callbacks. See [RFC 0218](../../rfcs/0218-python-training-epoch.md).
