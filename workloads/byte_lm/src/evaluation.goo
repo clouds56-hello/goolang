@@ -50,15 +50,10 @@ fn score(model: PyObject, device: str, stream: Stream) -> Result<PyObject, str> 
 fn evaluating(model: PyObject, forward: () => Result<PyObject, str>) -> Result<PyObject, str> {
   let device = model["tokens"].weight.device;
   let devices: [i32] = if str(device.type) == "cuda" { [i32(device.index)] } else { [] };
-  with torch::random.fork_rng(devices: devices) {
-    with torch::no_grad() {
-      with torch::autocast(device.type, enabled: false) {
-        with ModuleModes::capture(model) {
-          model.eval();
-          return forward();
-        }
-      }
-    }
+  with torch::random.fork_rng(devices: devices), torch::no_grad(),
+    torch::autocast(device.type, enabled: false), ModuleModes::capture(model) {
+    model.eval();
+    return forward();
   }
   Result::Err("evaluation did not complete")
 }

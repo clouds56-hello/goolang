@@ -37,11 +37,9 @@ fn run_steps(count: i32, replay: bool, update: Step, completed: (i32, PyObject) 
   // Warm up the complete step on a side stream, including the optimizer
   // state and the CUDA module. These updates count toward the requested run.
   let warmup = Warmup { original: cuda::current_stream(), side: cuda::Stream() };
-  with warmup as side {
-    with cuda::stream(side) {
-      for step in range(WARMUP) {
-        completed(step + 1, update(step + 1));
-      }
+  with warmup as side, cuda::stream(side) {
+    for step in range(WARMUP) {
+      completed(step + 1, update(step + 1));
     }
   }
 

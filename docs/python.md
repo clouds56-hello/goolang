@@ -845,10 +845,19 @@ An exception escaping a Goo block runs its `exit` before reaching an
 outer Python manager. If a Python manager suppresses the error inside
 a Goo block, execution resumes there with the Goo manager still active.
 
-The [CUDA training loop](../workloads/byte_lm/src/steps.goo) nests
-PyTorch's `with cuda::stream(side)` inside Goo's `with warmup as side`.
-PyTorch restores the original stream first. The Goo manager then makes
-that stream wait for any updates queued before a failure.
+You can put both kinds of managers in one header. The
+[CUDA training loop](../workloads/byte_lm/src/steps.goo) uses
+`with warmup as side, cuda::stream(side) { ... }`. The second
+manager receives the first manager's stream. PyTorch restores the
+original stream first. The Goo manager then makes that stream wait
+for any updates queued before a failure.
+
+The [rotary decoder](../workloads/rotary_lm/src/generation.goo)
+uses the same form to scope the random generators, gradient mode,
+autocast and individual module training flags. A suppressed exception
+leaves the combined statement after the enclosing exits have run.
+Use separate nested blocks to run code after an inner manager exits
+while the outer one is still active.
 
 When a generic manager leaves its result type completely open, a
 package that imports Python still supplies the `PyObject` hint. To

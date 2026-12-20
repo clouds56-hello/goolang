@@ -39,8 +39,8 @@ fn goo_hooks_are_resolved_at_the_header_in_file_and_block_scope() {
     use mod tasks as t;
     fn main() {
       let j = Job { id: 8 };
-      with j as id {
-        println(id + 1);
+      with j as id, (Job { id: id + 1 }) as next {
+        println(next);
         use tasks::finish as exit;
       }
       {
@@ -59,7 +59,7 @@ fn goo_hooks_are_resolved_at_the_header_in_file_and_block_scope() {
     "src/main.goo",
     &format!("{source}use tasks::{{enter, exit}};"),
   );
-  both(root, ".", "9\nend 8\nJOB-8\nfinish 8\nend 8\n");
+  both(root, ".", "9\nend 9\nend 8\nJOB-8\nfinish 8\nend 8\n");
 }
 
 #[test]
@@ -274,6 +274,20 @@ fn contexts_guide_and_lexical_errors() {
     ),
     ("with ctx { 1 }", "expected (), found i32"),
     ("with ctx as {}", "expected an identifier"),
+    ("with ctx, {}", "expected a context manager after `,`"),
+    ("with ctx,, ctx {}", "expected a context manager after `,`"),
+    ("with ctx, ctx as {}", "expected an identifier"),
+    ("with ctx, later as later {}", "unknown name `later`"),
+    ("with ctx as x, x as y {} println(x);", "unknown name `x`"),
+    ("with ctx as x, x as y {} println(y);", "unknown name `y`"),
+    (
+      "with ctx, ctx as y { y = ctx; }",
+      "cannot assign to immutable `y`",
+    ),
+    (
+      "with ctx, (42) {}",
+      "no `enter` for context manager of type i32",
+    ),
   ] {
     let source = format!("use python::PyObject; fn bad(ctx: PyObject) {{ {body} }}");
     write(root, "bad.goo", &source);
@@ -282,7 +296,16 @@ fn contexts_guide_and_lexical_errors() {
   write(
     root,
     "plain.goo",
-    "fn with(x: i32) -> i32 { x } fn main() { with(2); let with = 3; println(with); }",
+    r#"
+    fn with(x: i32) -> i32 { x }
+    fn main() {
+      with(2);
+      let values = {with(4), with(5)};
+      assert(values.len() == 2);
+      let with = 3;
+      println(with);
+    }
+    "#,
   );
   both(root, "plain.goo", "3\n");
 }
@@ -357,4 +380,21 @@ fn contexts_unwind_through_many_nested_managers() {
   src.push_str("} println(7); }");
   write(root, "deep.goo", &src);
   hosted(root, "deep.goo", "7\n");
+}
+
+#[test]
+fn context_lists_consume_the_nesting_budget() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let header = "use python::contextlib::nullcontext; fn main() { with ";
+  let grouped = |n| {
+    format!(
+      "{header}{} {{ println(7); }} }}",
+      vec!["nullcontext()"; n].join(", ")
+    )
+  };
+  write(root, "group.goo", &grouped(36));
+  hosted(root, "group.goo", "7\n");
+  write(root, "many.goo", &grouped(1024));
+  fails(root, &["check", "many.goo"], "nesting limit exceeded");
 }

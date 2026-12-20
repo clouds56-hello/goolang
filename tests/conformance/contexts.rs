@@ -243,3 +243,62 @@ fn pending_results_survive_recursive_calls_and_collection_during_exit() {
     "S0 1499S1 1499S2 1499[\"s0!\", \"s0!done\"]\nLAST 1499last!\n",
   );
 }
+
+#[test]
+fn multiple_context_guide() {
+  super::expect_guide(include_str!("../../rfcs/0224-multiple-context-managers.md"));
+}
+
+#[test]
+fn a_header_can_shadow_bindings_and_only_unwinds_entered_managers() {
+  expect(
+    r#"
+    fn enter(x: i32) -> i32 { print(f"+{x}"); x }
+    fn exit(x: i32) { print(f"-{x}"); }
+    fn sum(a: i32, b: i32) -> i32 { a + b }
+    fn run(opt: Option<i32>) -> Option<i32> {
+      let n = 1;
+      with n as x, sum(x, opt?) as x, (x + 1) as y {
+        return Option::Some(x + y);
+      }
+    }
+    fn main() {
+      println(run(Option::None));
+      println(run(Option::Some(2)));
+      let n = 7;
+      let mut saved = () => 0;
+      'rows: for i in 1..4 {
+        with i as n, (n + 4) as j {
+          if i == 1 { continue 'rows; }
+          saved = () => n + j;
+          break 'rows;
+        }
+      }
+      println(saved(), n);
+    }
+    "#,
+    "+1-1Option::None\n+1+3+4-4-3-1Option::Some(7)\n+1+5-5-1+2+6-6-28 7\n",
+  );
+}
+
+#[test]
+fn a_grouped_manager_template_preserves_argument_hygiene() {
+  expect(
+    r#"
+    fn enter(n: i32) -> i32 { print(n); n }
+    fn exit(n: i32) { print(-n); }
+    macro next($n) { $n + 1 }
+    macro observe($first, $last) {
+      with $first as v, @next(v) as w, $last as z {
+        print(v + w + z);
+      }
+    }
+    fn main() {
+      let v = 7;
+      @observe(1, v);
+      println(v);
+    }
+    "#,
+    "12710-7-2-17\n",
+  );
+}

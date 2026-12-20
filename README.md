@@ -111,7 +111,7 @@ such as `#[protocol(enter)]`.
 | [Token budget](examples/token_budget.goo) | `goo run examples/token_budget.goo` | [Yield one batch at a time](docs/language.md#lazy-iteration) while limiting the number of padded tokens |
 | [Token preview](examples/token_prefix.goo) | `goo run examples/token_prefix.goo -- README.md` | [Expand each line on demand](docs/standard_library.md#expand-a-stream-of-groups) and stop at 16 byte IDs |
 | [Dataset indexes](examples/shard_paths.goo) | `goo run examples/shard_paths.goo` | Map a training shard to its cache file using [lexical paths](docs/standard_library.md#lexical-paths) |
-| [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use nested [context managers](docs/language.md#context-managers) to close every tag even when a loss is missing |
+| [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use a pair of [context managers](docs/language.md#context-managers) in one header to close each tag even when a loss is missing |
 | [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
 | [Settings](examples/settings.goo) | `goo run examples/settings.goo` | Search settings in priority order, skipping blank values |

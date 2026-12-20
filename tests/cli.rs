@@ -1018,6 +1018,7 @@ fn readme_and_language_guide_examples() {
     "{\"west\": 4} [4]\n[1, 2, 3, 2, 4, 6]\n",
     "25 positive\n",
     "begin train\nend train\n5\n",
+    "<step>\n  <loss>\n    0.25\n  </loss>\n</step>\n",
     "15\n",
     "38\n[8, 10]\n",
     "Ada (3, 5, 2) 10 true\n3 2\n",

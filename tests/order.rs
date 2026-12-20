@@ -4833,3 +4833,24 @@ fn type_defaults_erase_across_modules_and_forward_declarations() {
     .replace("K = Common, V = K, S = Words<V>", "K, V, S");
   assert!(artifacts(&pkg, &["read"]) == expected);
 }
+
+#[test]
+fn comma_separated_managers_emit_the_same_code_as_nested_blocks() {
+  let build = |header: &str| {
+    let source = r#"
+      fn enter(n: i32) -> i32 { print(n); n }
+      fn exit(n: i32) { print(-n); }
+      fn sum(a: i32, b: i32) -> i32 { a + b }
+      fn compute(n: i32) -> i32 { HEADER }
+      fn main() { println(compute(4)); }
+      #[test] fn result() { assert(compute(4) == 9); }
+    "#;
+    artifacts(
+      &Package::single(source.replace("HEADER", header)),
+      &["result"],
+    )
+  };
+  let grouped = build("with n as a, sum(a, 1) as b { return a + b; }");
+  let nested = build("with n as a { with sum(a, 1) as b { return a + b; } }");
+  assert!(grouped == nested);
+}

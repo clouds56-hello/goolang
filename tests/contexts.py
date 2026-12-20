@@ -24,7 +24,7 @@ def check_mixed(api):
     with outer:
       with Stage(1) as a:
         with inner:
-          with Stage(2) as b:
+          with Stage(record("next", a) + 1) as b:
             return record("body", a + b)
         return record("resumed", a)
     return -1
@@ -66,7 +66,8 @@ def check_mixed(api):
     return events, result
 
   for failures in [
-    (), (("enter", 1),), (("enter", 2),), (("body", 3),),
+    (), (("enter", "outer"),), (("enter", 1),), (("enter", "inner"),),
+    (("next", 1),), (("next", 1), ("exit", "inner")), (("enter", 2),), (("body", 3),),
     (("exit", 2),), (("exit", 1),), (("exit", "inner"),),
     (("body", 3), ("exit", 2)), (("body", 3), ("exit", 1)),
     (("body", 3), ("exit", 2), ("exit", "inner"), ("exit", 1)),

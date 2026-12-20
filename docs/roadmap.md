@@ -15,9 +15,8 @@ path from saved weights to generated text is the next missing step.
 
 | Priority | Next experiment | Completion check |
 | --- | --- | --- |
-| 1 | Group training and inference scopes in one `with` header | Match nested managers across early returns, errors, loops and mixed Python and Goo cleanup |
-| 2 | Generate from a saved training run in Goo | Match a Python client on a fixed prompt and seed, including top-k sampling and binary output |
-| 3 | Train on a corpus larger than RAM | Stream token windows from shards and verify the exact next batch after a restart |
+| 1 | Generate from a saved training run in Goo | Match a Python client on a fixed prompt and seed, including top-k sampling and binary output |
+| 2 | Train on a corpus larger than RAM | Stream token windows from shards and verify the exact next batch after a restart |
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -456,6 +455,15 @@ columns and two rows, caching improved median CPU throughput
 from 19.5 to 381 tokens/s on bytecode and 18.8 to 291.5 on native
 using 4,220 KiB for keys and values. The same small model showed
 no consistent gain on a shared RTX 3080 Ti.
+
+### 48. Enter several scopes with one header
+
+The [`with` statement](language.md#context-managers) allows a later
+manager to use an earlier entry value. The [CUDA warmup](../workloads/byte_lm/src/steps.goo)
+uses this to choose its side stream. The [training report](../examples/training_report.goo)
+uses the first element's indentation for the second. Grouped and
+nested code produced identical Wasm, Python bytecode and native
+executables.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

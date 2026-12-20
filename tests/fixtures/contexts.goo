@@ -75,15 +75,11 @@ impl Stage {
 }
 
 pub fn mixed(outer: PyObject, inner: PyObject, record: PyObject) -> i32 {
-  with outer {
-    with (Stage { record, id: 1 }) as a {
-      with inner {
-        with (Stage { record, id: 2 }) as b {
-          return i32(record("body", a + b));
-        }
-      }
-      return i32(record("resumed", a));
+  with outer, (Stage { record, id: 1 }) as a {
+    with inner, (Stage { record, id: i32(record("next", a)) + 1 }) as b {
+      return i32(record("body", a + b));
     }
+    return i32(record("resumed", a));
   }
   -1
 }

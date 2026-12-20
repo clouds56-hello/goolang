@@ -15,17 +15,15 @@ pub fn evaluate(
     return Result::Err("on_batch must be callable");
   }
   let mut total = Metrics::zero();
-  with torch::no_grad() {
-    // Install cleanup before eval() in case a custom train() raises.
-    with ModuleModes::capture(model) {
-      model.eval();
-      for row in batches {
-        let batch = Batch::new(row)?;
-        let scores = batch.scores(model)?;
-        let (metrics, _) = batch.measure(scores)?;
-        total = total.add(metrics);
-        if observe { on_batch(scores.detach(), batch.targets.detach()); }
-      }
+  // Install cleanup before eval() in case a custom train() raises.
+  with torch::no_grad(), ModuleModes::capture(model) {
+    model.eval();
+    for row in batches {
+      let batch = Batch::new(row)?;
+      let scores = batch.scores(model)?;
+      let (metrics, _) = batch.measure(scores)?;
+      total = total.add(metrics);
+      if observe { on_batch(scores.detach(), batch.targets.detach()); }
     }
   }
   total.report(0n)

@@ -1150,6 +1150,31 @@ impl<'s> Parser<'s> {
       || next == "(" && matches!(self.after_parentheses(self.pos + 1), Some("as" | "{"))
   }
 
+  fn context_statement(&mut self) -> Result<StmtKind> {
+    let manager = self.expr_bp(0, ExprMode::bound(false))?;
+    let name = self.eat("as").then(|| self.ident()).transpose()?;
+    let comma = self.span();
+    let body = if self.eat(",") {
+      // A later manager is inside the previous binding and its cleanup.
+      // Charge the same nesting depth as an explicit intervening block.
+      self.nested(|p| {
+        let start = p.span();
+        if !valid_identifier(p.text()) && !matches!(p.text(), "@" | "$" | "(") {
+          return Err(start.error("expected a context manager after `,`"));
+        }
+        let inner = p.context_statement()?;
+        Ok(Block {
+          span: p.since(comma),
+          stmts: vec![p.since(start).at(inner)],
+          tail: None,
+        })
+      })?
+    } else {
+      self.block()?
+    };
+    Ok(StmtKind::With(manager, name, body))
+  }
+
   fn iteration_statement(&mut self) -> Result<StmtKind> {
     let label = self.loop_label()?;
     if label.is_some() {
@@ -1202,9 +1227,7 @@ impl<'s> Parser<'s> {
         self.let_binding()?
       } else if self.context_ahead() {
         self.pos += 1;
-        let manager = self.expr_bp(0, ExprMode::bound(false))?;
-        let name = self.eat("as").then(|| self.ident()).transpose()?;
-        StmtKind::With(manager, name, self.block()?)
+        self.context_statement()?
       } else if self.iteration_statement_ahead() {
         self.iteration_statement()?
       } else if matches!(self.text(), "return" | "break") {

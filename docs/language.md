@@ -931,9 +931,44 @@ The entry result can be any type. The exit result must be `()`.
 After successful entry, cleanup runs once when the block ends or when
 `return`, `?`, `break` or `continue` leaves it. The return or break
 value is evaluated first. Nested scopes close from the inside out.
+
+When several managers cover the same body, separate them with commas.
+
+```rust
+struct Tag { name: str, depth: i32 }
+
+fn tag(name: str, depth: i32) -> Tag { Tag { name, depth } }
+
+fn enter(t: Tag) -> i32 {
+  println(("  " * t.depth) + f"<{t.name}>");
+  t.depth + 1
+}
+
+fn exit(t: Tag) { println(("  " * t.depth) + f"</{t.name}>"); }
+
+fn main() {
+  with tag("step", 0) as child, tag("loss", child) as line {
+    println(("  " * line) + "0.25");
+  }
+}
+```
+
+Each manager is evaluated and entered once, from left to right.
+An `as` binding is available to later managers and the body.
+The header above behaves exactly like two nested `with` blocks.
+If preparing or entering a manager fails, only earlier successful
+entries need cleanup. A final comma requires another manager.
+Each item counts toward the same nesting limit as a separate block.
+
+A grouped first expression before a comma needs an explicit `as`
+binding. Write `with (Stage { name: "train" }) as _, next { ... }`
+to discard its result. This keeps `{with(a), b}` available for a
+set containing a call to a function named `with`.
+
 The [training report](../examples/training_report.goo) uses `loss?`
-inside two blocks. A missing loss closes both tags and returns
-`Option::None`. The enclosing report stays open for the next step.
+inside one header's two scopes. A missing loss closes both tags and
+returns `Option::None`. The enclosing report stays open for the next
+step. See [RFC 0224](../rfcs/0224-multiple-context-managers.md).
 
 A Goo exit always lets a pending transfer continue. A [Python
 manager](python.md#use-a-python-context-manager) can suppress a Python

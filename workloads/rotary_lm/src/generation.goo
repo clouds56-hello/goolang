@@ -85,15 +85,10 @@ pub fn generate(
   let prompt = Prompt::new(input_ids, present, max_new_tokens);
   let device = input_ids.device;
   let devices: [i32] = if str(device.type) == "cuda" { [i32(device.index)] } else { [] };
-  with torch::random.fork_rng(devices: devices) {
-    with torch::no_grad() {
-      with torch::autocast(device.type, enabled: false) {
-        with ModuleModes::capture(model) {
-          model.eval();
-          prompt.extend(model, max_new_tokens, limit, use_cache);
-        }
-      }
-    }
+  with torch::random.fork_rng(devices: devices), torch::no_grad(),
+    torch::autocast(device.type, enabled: false), ModuleModes::capture(model) {
+    model.eval();
+    prompt.extend(model, max_new_tokens, limit, use_cache);
   }
   // Return the original columns, including any right padding or gaps.
   if present.is_some() { prompt.output[.., ..prompt.width] = input_ids; }

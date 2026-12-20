@@ -1,6 +1,6 @@
 # RFC 0224 · Several managers in one with header
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-20
 **Related work** [Python managers](0148-python-contexts.md), [Goo managers](0150-core-context-managers.md), [protocol attributes](0151-protocol-methods.md)
 
@@ -119,5 +119,27 @@ design questions.
 
 ## Decision and evidence
 
-Proposed to express several context managers with the same scope
-using ordinary nested cleanup semantics.
+Implemented by [parsing](../src/parser.rs) each additional item
+inside a nested block. The existing checker and emitters handle
+evaluation, binding scope and cleanup on every target. Retaining
+the original lookahead keeps calls named `with` in set expressions
+unambiguous. The grouping affects no existing binary format.
+
+The [guide and control-flow cases](../tests/conformance/contexts.rs)
+passed on Wasm, Python and native Linux. [Order checks](../tests/order.rs)
+matched grouped and nested programs and suites on Wasm and all
+three Python versions. The guide also produced byte-identical native
+executables. [CLI checks](../tests/cli/contexts.rs) covered lexical
+lookup, invalid forms, set literals and bounded nesting. Mixed
+headers matched [Python's behavior](../tests/contexts.py) through
+entry, failure, chaining, suppression and reentry in bytecode and
+extensions on CPython 3.12 through 3.14.
+
+The [training report](../examples/training_report.goo) and all
+executable guide snippets passed. The [CUDA warmup](../workloads/byte_lm/src/steps.goo)
+matched eager weights, losses and sampling in ten graph cases each
+for FP32 and BF16 on an RTX 3080 Ti. Both installed wheel types,
+validation, adapter merging, generation and the rotary training
+command passed their regression checks. Release and debug verification
+each passed 4,770 checks. Comparing both builds produced 550 identical
+artifacts and ran the examples on six hosts.

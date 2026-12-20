@@ -121,10 +121,8 @@ impl Adapters {
   fn merge(self) {
     if self.projections.len() == 0 { return; }
     let device = self.projections[0].original.device;
-    with torch::no_grad() {
-      with torch::autocast(device.type, enabled: false) {
-        for p in self.projections { p.merge(); }
-      }
+    with torch::no_grad(), torch::autocast(device.type, enabled: false) {
+      for p in self.projections { p.merge(); }
     }
   }
 

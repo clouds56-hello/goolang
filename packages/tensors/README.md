@@ -129,11 +129,9 @@ use python::{PyObject, torch};
 use tensors::modes::ModuleModes;
 
 fn evaluate(model: PyObject, inputs: PyObject) {
-  with torch::no_grad() {
-    with ModuleModes::capture(model) {
-      model.eval();
-      println(model(inputs).shape);
-    }
+  with torch::no_grad(), ModuleModes::capture(model) {
+    model.eval();
+    println(model(inputs).shape);
   }
 }
 ```
