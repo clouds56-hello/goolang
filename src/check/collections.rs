@@ -74,7 +74,7 @@ impl Builder<'_, '_> {
         self.require_type(ty, span)?;
         Key::Parameter(self.key_tag(*slot, span)?)
       }
-      key => Key::Static(key.key_kind(span)?),
+      key => Key::Static(key.key_kind_named(span, self.generics)?),
     };
     Ok(Table { form, key })
   }
@@ -120,7 +120,7 @@ impl Builder<'_, '_> {
     for (left, right) in items {
       let k = self.expr(left, key.as_ref())?;
       if k.ty != Ty::Never {
-        k.ty.collection_key(left.span)?;
+        k.ty.collection_key(left.span, self.generics)?;
         key = Some(k.ty);
       }
       let entry = self.collection_item(right, hint, &mut value)?;
@@ -293,7 +293,7 @@ impl Builder<'_, '_> {
     let Some(key) = hint else {
       return self.input(keys, None);
     };
-    key.collection_key(keys.span)?;
+    key.collection_key(keys.span, self.generics)?;
     // Only the key type is known. A dictionary input supplies its own
     // value type, and a non-collection input keeps its native shape.
     let source = match related::Preview::new(self).receiver(keys) {

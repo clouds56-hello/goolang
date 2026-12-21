@@ -120,8 +120,12 @@ impl Environment<'_> {
           let (params, alias, positions) = &definitions[name];
           let names = &params.names;
           let alias = alias.expect("alias dependencies have a target type");
-          let ty =
-            self.resolve_type(alias, |s| positions.get(s).map(|p| p.0), !names.is_empty())?;
+          let ty = self.resolve_type(
+            alias,
+            |s| positions.get(s).map(|p| p.0),
+            !names.is_empty(),
+            names,
+          )?;
           let mut used = vec![false; names.len()];
           ty.mark_params(&mut used);
           if let Some(i) = used.iter().position(|b| !b) {
@@ -152,6 +156,7 @@ impl Environment<'_> {
             &params.defaults[offset],
             |s| positions.get(s).map(|p| p.0),
             index != 0,
+            &params.names,
           )?;
           self.type_defaults.get_mut(name).unwrap().reversed.push(ty);
         }

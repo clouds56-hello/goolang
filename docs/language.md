@@ -2705,7 +2705,7 @@ empty dictionary, `let mut d: dict<_, bool> = {};` and
 `let mut d = dict::<_, bool>();` can use the first direct operation
 that supplies a type in the same block, including inside a loop.
 `d[key]` and `key in d` identify the key. `d[key] = value` identifies
-both columns. The built-in `get`, `insert` and `remove` supply their
+both columns. The built-in `contains`, `get`, `insert` and `remove` supply their
 corresponding arguments too. A later disagreement is an error.
 If you only call `d.len()`, write the missing type yourself.
 Signatures and nested annotations still require complete types.

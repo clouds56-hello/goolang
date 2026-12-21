@@ -38,8 +38,7 @@ pub(crate) struct InterfaceBound {
 #[derive(Debug)]
 pub struct Signature<'a> {
   pub name: &'a Ident,
-  pub(crate) source_public: bool,
-  pub(crate) owner: Option<&'a Ident>,
+  pub(crate) source: &'a Item,
   /// A named host export in this build. Source access is checked at lookup.
   pub public: bool,
   pub(crate) python_defaults: bool,
@@ -574,8 +573,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           let implicit_python_result = matches!(result.value, TypeKind::ImplicitPython);
           let signature = Signature {
             name: &item.name,
-            source_public: item.public,
-            owner: implementation.as_ref().map(|i| &i.target),
+            source: item,
             public: root && exported && bounds.is_empty(),
             python_defaults: *python_defaults,
             python_method: *python_method,
@@ -1008,6 +1006,7 @@ impl Environment<'_> {
       ty,
       |name| generics.iter().position(|p| p.value == name),
       false,
+      generics,
     )
   }
 
@@ -1016,6 +1015,7 @@ impl Environment<'_> {
     ty: &Type,
     parameter: impl Fn(&str) -> Option<usize>,
     template: bool,
+    names: &[Ident],
   ) -> Result<Ty> {
     let expanded = TypeResolver {
       env: self,
@@ -1025,7 +1025,7 @@ impl Environment<'_> {
     }
     .part(ty)?;
     TypeSize::default().include(&expanded, ty.span)?;
-    expanded.validate(template, ty.span)?;
+    expanded.validate_named(template, ty.span, names)?;
     Ok(expanded)
   }
 }

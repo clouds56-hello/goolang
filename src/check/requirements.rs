@@ -43,7 +43,9 @@ impl Inference {
   }
 
   pub(super) fn solve(self, env: &mut Environment<'_>) -> Result<Option<HelperKeys>> {
-    let mut solved = self.graph.solve()?;
+    let mut solved = self
+      .graph
+      .solve(|id| env.functions.get(id).map_or(&[], |sig| sig.generics))?;
     if solved.iter().all(|needs| needs.keys.is_empty()) {
       return Ok(None);
     }
@@ -97,7 +99,7 @@ impl Builder<'_, '_> {
   pub(super) fn require_type(&mut self, ty: &Ty, span: Span) -> Result<()> {
     if let Some(inference) = &mut self.generated.inference {
       let needs = &mut inference.graph.direct[inference.current];
-      needs.observe(&self.env.data_requirements, ty, span)?;
+      needs.observe(&self.env.data_requirements, ty, span, self.generics)?;
     }
     Ok(())
   }
@@ -146,7 +148,7 @@ impl Builder<'_, '_> {
     if let Some(inference) = &mut self.generated.inference {
       let needs = &mut inference.graph.direct[inference.current];
       for ty in types.values() {
-        needs.observe(&self.env.data_requirements, ty, span)?;
+        needs.observe(&self.env.data_requirements, ty, span, self.generics)?;
       }
       inference
         .graph

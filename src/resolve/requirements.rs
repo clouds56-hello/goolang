@@ -44,12 +44,13 @@ impl Requirements {
     data: &BTreeMap<String, Requirements>,
     ty: &Ty,
     span: Span,
+    names: &[Ident],
   ) -> Result<()> {
     self.visit(ty, span, &mut |this, name, args| {
       if let Some(requirements) = data.get(name) {
         let types = args.iter().cloned().enumerate().collect();
         for (&slot, example) in &requirements.keys {
-          this.apply(slot, example, &types, span)?;
+          this.apply(slot, example, &types, span, names)?;
         }
       }
       Ok(())
@@ -64,6 +65,7 @@ impl Requirements {
     example: &Ty,
     types: &Substitution,
     span: Span,
+    names: &[Ident],
   ) -> Result<Option<usize>> {
     let Some(key) = types.get(&slot) else {
       return Err(
@@ -90,11 +92,12 @@ impl Requirements {
         return Ok(Some(*target));
       }
     } else {
-      key.key_kind(span).map_err(|error| {
+      key.collection_key(span, names).map_err(|error| {
         let required = substitute(example, types, span).ok().flatten();
         if let Some(ty) = required {
           error.help(format!(
-            "The requirement `{ty}` needs a bool, i32, int, float, str, bytes or None key."
+            "The requirement `{}` needs a bool, i32, int, float, str, bytes or None key.",
+            ty.named(names)
           ))
         } else {
           error
@@ -150,7 +153,7 @@ impl Graph {
 
   // Each (declaration, slot) enters the queue at most once. Long chains
   // and cycles need neither recursion nor repeated passes over bodies.
-  pub fn solve(mut self) -> Result<Vec<Requirements>> {
+  pub fn solve<'a>(mut self, names: impl Fn(usize) -> &'a [Ident]) -> Result<Vec<Requirements>> {
     let mut pending = VecDeque::new();
     for (id, needs) in self.direct.iter().enumerate() {
       pending.extend(needs.keys.keys().map(|&slot| (id, slot)));
@@ -160,7 +163,7 @@ impl Graph {
       for usage in &self.users[callee] {
         let needs = &mut self.direct[usage.caller];
         let target = if let Some(types) = &usage.types {
-          needs.apply(slot, &example, types, usage.span)?
+          needs.apply(slot, &example, types, usage.span, names(usage.caller))?
         } else if let Entry::Vacant(entry) = needs.keys.entry(slot) {
           entry.insert(example.clone());
           Some(slot)
@@ -178,26 +181,26 @@ impl Graph {
 
 impl Environment<'_> {
   pub(super) fn infer_data_requirements(&mut self, module: &Module) -> Result<()> {
-    let declarations: BTreeMap<_, _> = module
+    let mut declarations: Vec<_> = module
       .items
       .iter()
       .filter_map(|item| match &item.kind {
-        ItemKind::Struct(..)
-        | ItemKind::Enum(..)
-        | ItemKind::Interface(..)
-        | ItemKind::Alias(..) => Some((item.name.value.as_str(), item)),
+        ItemKind::Struct(params, _)
+        | ItemKind::Enum(params, _)
+        | ItemKind::Interface(params, _)
+        | ItemKind::Alias(params, _) => Some((item, params)),
         _ => None,
       })
       .collect();
+    declarations.sort_by_key(|(item, _)| &item.name.value);
     let ids: BTreeMap<_, _> = declarations
-      .keys()
-      .copied()
+      .iter()
       .enumerate()
-      .map(|(i, name)| (name, i))
+      .map(|(i, (item, _))| (item.name.value.as_str(), i))
       .collect();
     let mut graph = Graph::new(ids.len());
-    for (&name, item) in &declarations {
-      let caller = ids[name];
+    for (caller, (item, _)) in declarations.iter().enumerate() {
+      let name = item.name.value.as_str();
       let mut observe = |ty: &Ty, span: Span| {
         graph.direct[caller].visit(ty, span, &mut |_, key, args| {
           if let Some(&callee) = ids.get(key) {
@@ -233,50 +236,55 @@ impl Environment<'_> {
       }
     }
     self.data_requirements = declarations
-      .keys()
-      .zip(graph.solve()?)
+      .iter()
+      .zip(graph.solve(|i| &declarations[i].1.names)?)
       .filter(|(_, needs)| !needs.keys.is_empty())
-      .map(|(&name, needs)| (name.to_owned(), needs))
+      .map(|((item, _), needs)| (item.name.value.clone(), needs))
       .collect();
     // A default must itself be valid. A reference to an earlier
     // parameter is checked when that default is actually selected.
     for (name, defaults) in &self.type_defaults {
-      let params = match &declarations[name.as_str()].kind {
-        ItemKind::Alias(params, _)
-        | ItemKind::Struct(params, _)
-        | ItemKind::Enum(params, _)
-        | ItemKind::Interface(params, _) => params,
-        _ => unreachable!(),
-      };
+      let params = declarations[ids[name.as_str()]].1;
       for ((slot, ty), syntax) in defaults.arguments().zip(&params.defaults) {
-        Requirements::default().observe(&self.data_requirements, ty, syntax.span)?;
+        Requirements::default().observe(&self.data_requirements, ty, syntax.span, &params.names)?;
         if self
           .data_requirements
           .get(name)
           .is_some_and(|r| r.keys.contains_key(&slot))
         {
-          ty.collection_key(syntax.span)?;
+          ty.collection_key(syntax.span, &params.names)?;
         }
       }
     }
     for sig in &mut self.functions {
       let mut needs = Requirements::default();
+      let mut observe = |ty, span| needs.observe(&self.data_requirements, ty, span, sig.generics);
       for (ty, span) in &sig.requirements {
-        needs.observe(&self.data_requirements, ty, *span)?;
+        observe(ty, *span)?;
       }
       // Even an associated function without a receiver is reached
       // through an application of its owner, e.g. Index::<K>::new().
-      if let Some(owner) = sig.owner {
+      let ItemKind::Function {
+        implementation,
+        params,
+        result,
+        bounds,
+        ..
+      } = &sig.source.kind
+      else {
+        unreachable!()
+      };
+      if let Some(implementation) = implementation {
+        let owner = &implementation.target;
         let key = self.scopes.ident(owner).unwrap();
-        needs.observe(&self.data_requirements, &self.types[key], owner.span)?;
+        observe(&self.types[key], owner.span)?;
       }
-      for ty in sig
-        .params
-        .iter()
-        .chain([&sig.result])
-        .chain(sig.bounds.iter().map(|b| &b.contract))
-      {
-        needs.observe(&self.data_requirements, ty, sig.name.span)?;
+      for (ty, (_, syntax)) in sig.params.iter().zip(params) {
+        observe(ty, syntax.span)?;
+      }
+      observe(&sig.result, result.span)?;
+      for (bound, (_, syntax)) in sig.bounds.iter().zip(bounds) {
+        observe(&bound.contract, syntax.span)?;
       }
       sig.inferred = needs;
     }

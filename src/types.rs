@@ -192,19 +192,26 @@ impl Ty {
   }
 
   pub(crate) fn key_kind(&self, span: Span) -> Result<Kind, Diagnostic> {
+    self.key_kind_named(span, &[])
+  }
+
+  pub(crate) fn key_kind_named(&self, span: Span, names: &[Ident]) -> Result<Kind, Diagnostic> {
     self
       .scalar()
       .filter(|k| *k != Kind::Complex)
       .ok_or_else(|| {
         span
-          .error(format!("{self} is not an orderable scalar key"))
+          .error(format!(
+            "{} is not an orderable scalar key",
+            self.named(names)
+          ))
           .help("Use bool, i32, int, float, str, bytes or None.")
       })
   }
 
-  pub(crate) fn collection_key(&self, span: Span) -> Result<(), Diagnostic> {
+  pub(crate) fn collection_key(&self, span: Span, names: &[Ident]) -> Result<(), Diagnostic> {
     if !matches!(self, Self::Param(_)) {
-      self.key_kind(span)?;
+      self.key_kind_named(span, names)?;
     }
     Ok(())
   }
@@ -262,9 +269,18 @@ impl Ty {
     }
   }
 
-  // Only aliases can defer representation choices until substitution.
-  // Any type used for executable code must have fixed tags and key kinds.
   pub(crate) fn validate(&self, template: bool, span: Span) -> Result<(), Diagnostic> {
+    self.validate_named(template, span, &[])
+  }
+
+  // A collection key can remain a parameter in a shared generic body.
+  // Union tags and live Python container items still need fixed types.
+  pub(crate) fn validate_named(
+    &self,
+    template: bool,
+    span: Span,
+    names: &[Ident],
+  ) -> Result<(), Diagnostic> {
     match self {
       Self::Union(_) if !template && self.has_param() => {
         return Err(span.error("a union member must have a concrete type"));
@@ -295,12 +311,12 @@ impl Ty {
         }
       }
       Self::Dict(key, _) | Self::Set(key, _) => {
-        key.collection_key(span)?;
+        key.collection_key(span, names)?;
       }
       _ => (),
     }
     for part in self.parts() {
-      part.validate(template, span)?;
+      part.validate_named(template, span, names)?;
     }
     Ok(())
   }

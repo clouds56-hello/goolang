@@ -99,7 +99,7 @@ impl Builder<'_, '_> {
       None
     };
     TypeSize::default().include(&ty, span)?;
-    ty.validate(false, span)?;
+    ty.validate_named(false, span, self.generics)?;
     self.require_type(&ty, span)?;
     match evaluated {
       Some(value) => self.coerce(value, Some(&ty), init.span),
@@ -132,11 +132,11 @@ impl Builder<'_, '_> {
     let ty = substitute(&self.env.types[&name.value], &bound, span)?
       .expect("every collection parameter has a position");
     if !related::incomplete(&ty) {
-      ty.validate(false, span)?;
+      ty.validate_named(false, span, self.generics)?;
     } else if let Some(key) = ty.key_hint()
       && *key != Ty::Never
     {
-      key.collection_key(span)?;
+      key.collection_key(span, self.generics)?;
     }
     Ok(ty)
   }

@@ -135,6 +135,39 @@ fn a_call_error_points_to_the_use_and_identifies_the_substituted_requirement() {
 }
 
 #[test]
+fn key_diagnostics_use_the_callers_parameter_names_and_type_spans() {
+  for (usage, location) in [
+    ("fn f<Row>(other: bool, d: Index<[Row]>) {}", "Index<[Row]>"),
+    ("fn f<Row>() -> Index<[Row]> { loop {} }", "Index<[Row]>"),
+    ("fn f<Row, R: Read<[Row]>>(r: R) {}", "Read<[Row]>"),
+    ("struct Page<Row> { data: Index<[Row]> }", "Index<[Row]>"),
+    ("fn f<Row>() where Index<[Row]> {}", "Index<[Row]>"),
+    ("fn f<Row>(x: Row) { inner([x]); }", "inner"),
+  ] {
+    let source = format!(
+      r#"
+      struct Index<K> {{ entries: dict<K, bool> }}
+      interface Read<K> {{ fn read(self) -> Index<K>; }}
+      fn inner<K>(k: K) {{ let data = {{k: true}}; }}
+      {usage}
+    "#
+    );
+    let error = Package::single(&source).check().unwrap_err();
+    assert_eq!(&source[error.span.start..error.span.end], location);
+    assert!(error.message.starts_with("[Row]"), "{error:?}");
+    assert!(error.help.unwrap().contains("dict<[Row], bool>"));
+  }
+  for body in [
+    "let d: dict<[Key], bool> = {};",
+    "let d = dict::<[Key], bool>();",
+    "let d = {[key]: true};",
+    "let d = set([[key]]);",
+  ] {
+    reject(&format!("fn f<Key>(key: Key) {{ {body} }}"), "[Key]");
+  }
+}
+
+#[test]
 fn data_requirements_follow_fields_variants_interfaces_defaults_and_aliases() {
   let types = r#"
     type Flip<A, B> = Index<B, A>;

@@ -25,7 +25,7 @@ fn visibility(public: bool) -> &'static str {
 fn function(sig: &Signature<'_>) -> String {
   let mut signature = format!(
     "{}fn {}{}(",
-    visibility(sig.source_public),
+    visibility(sig.source.public),
     sig.name.value,
     generics(sig.generics, &sig.bounds)
   );
@@ -87,7 +87,7 @@ pub(super) fn collect(env: &Environment<'_>, module: &Module) -> Result<Vec<Type
     let mut written = Requirements::default();
     let mut declared = Vec::new();
     for (ty, span) in &sig.requirements {
-      written.observe(&env.data_requirements, ty, *span)?;
+      written.observe(&env.data_requirements, ty, *span, sig.generics)?;
       declared.push(ty.named(sig.generics).to_string());
     }
     let inferred: Vec<_> = sig

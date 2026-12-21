@@ -56,7 +56,7 @@ impl Preview<'_, '_, '_> {
           return None;
         }
         match (op.value.as_str(), column) {
-          ("get" | "insert" | "remove", Column::Key) => args.first(),
+          ("contains" | "get" | "insert" | "remove", Column::Key) => args.first(),
           ("get" | "insert", Column::Value) => args.get(1),
           _ => None,
         }
@@ -312,7 +312,7 @@ impl Preview<'_, '_, '_> {
         _ => return None,
       }
       let known_key = usable_hint(&key);
-      if known_key && let Err(error) = key.collection_key(source.span) {
+      if known_key && let Err(error) = key.collection_key(source.span, self.builder.generics) {
         bad_key = Some(error);
         return None;
       }

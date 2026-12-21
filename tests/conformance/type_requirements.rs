@@ -47,9 +47,11 @@ fn direct_key_operands_and_default_values_identify_local_columns() {
       let d: dict<_, bool> = {};
       let e: dict<_, _> = {};
       let f: dict<_, _> = {};
+      let g: dict<_, bool> = {};
+      let h: dict<_, bool> = {};
       let x = if run { a[key] } else { true };
       x && b.get(key, true) && !(key in c) && d.remove(key).len() == 0 &&
-        e.insert(key, true)[key] && get(f, key, true)
+        e.insert(key, true)[key] && get(f, key, true) && !g.contains(key) && !contains(h, key)
     }
     fn main() {
       let numbers: dict<_, int> = if true { {"big": 1 << 70} } else { {} };

@@ -41,7 +41,7 @@ impl Builder<'_, '_> {
       Input::Value(value) if value.ty == Ty::Never => None,
       source => {
         let rows = self.prepare_rows(source, keys.span)?;
-        rows.elem.collection_key(keys.span)?;
+        rows.elem.collection_key(keys.span, self.generics)?;
         if !infer(key, &rows.elem, &mut bound) {
           let target = hint.as_ref().unwrap_or(key);
           return Err(keys.span.error(format!(
