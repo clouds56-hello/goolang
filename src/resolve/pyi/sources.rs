@@ -254,7 +254,7 @@ impl Index {
     let (params, result, alternatives) = match functions {
       Some([function]) => {
         let single = case(function);
-        if function.generator && !matches!(single.result, Ty::PythonIterator(_)) {
+        if function.generator && single.result.python_item().is_none() {
           return None;
         }
         (single.params, single.result, Vec::new())
@@ -425,13 +425,11 @@ impl Annotations<'_> {
           Expr::Tuple(tuple) => &tuple.elts[..],
           item => std::slice::from_ref(item),
         };
+        if let (Some(kind), [item]) = (Ty::python_iteration_type(&path), fields) {
+          let item = self.ty(item, depth)?;
+          return item.valid_python_item().then(|| kind(Box::new(item)));
+        }
         match (path.as_str(), fields) {
-          (path, [item]) if Ty::is_iterator_path(path) => {
-            let item = self.ty(item, depth)?;
-            item
-              .valid_python_item()
-              .then(|| Ty::PythonIterator(Box::new(item)))
-          }
           ("typing.Optional" | "typing_extensions.Optional", [inner]) => {
             Some(Ty::union(vec![self.ty(inner, depth)?, Ty::NoneType]))
           }

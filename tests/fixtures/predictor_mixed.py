@@ -4,7 +4,6 @@ from copy import deepcopy
 from torch.nn.functional import cross_entropy
 
 torch.set_num_threads(1)
-torch.manual_seed(42)
 samples = [
   ("train.txt", [0, 7, 4]),
   ("train.txt", [8, 9]),
@@ -14,11 +13,13 @@ samples = [
 ]
 
 
-def compare(dtype):
+def compare(dtype, kind):
+  torch.manual_seed(42)
   model = client.make_predictor().to(dtype=dtype)
   reference = deepcopy(model)
   optimizers = [torch.optim.AdamW(net.parameters(), lr=0.001) for net in (model, reference)]
   prepared = []
+  received = 0
   events = []
 
   def collate(group):
@@ -30,7 +31,7 @@ def compare(dtype):
     assert layer is model and not args
     assert list(kwargs) == ["input_ids", "attention_mask"]
     for key in kwargs:
-      assert kwargs[key] is prepared[-1][key]
+      assert kwargs[key] is prepared[received][key]
     events.append("before")
 
   def scale(layer, args, result):
@@ -38,8 +39,10 @@ def compare(dtype):
     return {"logits": result["logits"] * 0.5}
 
   def receive(source, labels, logits):
+    nonlocal received
     events.append("receive")
-    batch = prepared[-1]
+    batch = prepared[received]
+    received += 1
     assert source == batch["source"]
     assert client.labels(batch) is labels is batch.get("labels")
     hidden, _ = reference.recurrent(reference.embedding(batch["input_ids"]))
@@ -65,12 +68,27 @@ def compare(dtype):
   before = model.register_forward_pre_hook(check_inputs, with_kwargs=True)
   after = model.register_forward_hook(scale)
   try:
-    assert client.visit_mixed(model, loader, receive) == 3
+    if kind == "generator":
+      stream = (batch for batch in loader)
+
+      def once(*args):
+        receive(*args)
+        return False
+
+      assert client.visit_mixed(model, stream, once) == 1
+      assert len(prepared) == received == 1
+      assert client.visit_mixed(model, stream, receive) == 2
+      assert client.visit_mixed(model, stream, receive) == 0
+    else:
+      batches = list(loader) if kind == "list" else loader
+      assert client.visit_mixed(model, batches, receive) == 3
+    assert received == 3
     assert events == ["before", "after", "receive"] * 3
     assert [len(b["input_ids"]) for b in prepared] == [2, 2, 1]
     assert ["labels" in b for b in prepared] == [True, False, True]
     events.clear()
     prepared.clear()
+    received = 0
     assert client.visit_mixed(model, loader, lambda *_: False) == 1
     assert len(prepared) == 1 and events == ["before", "after"]
     prepared.clear()
@@ -79,10 +97,16 @@ def compare(dtype):
   finally:
     before.remove()
     after.remove()
+  return model.state_dict()
 
 
-compare(torch.float32)
-compare(torch.float64)
+for dtype in [torch.float32, torch.float64]:
+  state = compare(dtype, "loader")
+  for kind in ["generator", "list"]:
+    other = compare(dtype, kind)
+    assert state.keys() == other.keys()
+    for name in state:
+      assert torch.equal(state[name], other[name]), (dtype, kind, name)
 
 model = client.make_predictor()
 events = []

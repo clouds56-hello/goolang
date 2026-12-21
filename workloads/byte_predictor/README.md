@@ -209,7 +209,9 @@ this section to `Goo.toml`.
 type_paths = [".", ".venv/lib/python3.14/site-packages"]
 ```
 
-Add `src/mixed.goo`. The loader view gives the type of one batch.
+Add `src/mixed.goo`. An [iterable](../../docs/python.md#accept-a-python-iterable)
+gives the type of one batch. The same function accepts a DataLoader,
+a Python list of prepared batches or a generator.
 The [Python declaration](../../docs/python.md#read-a-python-typeddict)
 supplies the type for each literal key. Select the two model inputs
 by name to keep the other fields out of the call.
@@ -217,18 +219,11 @@ by name to keep the other fields out of the call.
 ```rust
 use predictor::model::BytePredictor;
 use python::batches::Batch as MixedBatch;
-use python::collections::abc::Iterator;
+use python::collections::abc::Iterable;
 use python::torch::Tensor;
-use python::torch::utils::data::DataLoader;
 use python::PyObject;
 
-#[pyi]
-type MixedLoader: DataLoader {
-  #[protocol(iter)]
-  fn batches(self) -> Iterator<MixedBatch>;
-}
-
-pub fn visit_mixed(model: BytePredictor, loader: MixedLoader, report: PyObject) -> int {
+pub fn visit_mixed(model: BytePredictor, loader: Iterable<MixedBatch>, report: PyObject) -> int {
   let accept = report$((str, Tensor | None, Tensor) => bool);
   let mut count = 0n;
   for batch in loader {
@@ -284,9 +279,15 @@ An absent `"labels"` key takes the `else` branch. A present label
 must be a tensor. If the producer also uses `None` for a missing
 label, replace that line with `let labels = batch.get("labels");`.
 Goo [infers the optional result](../../docs/python.md#supply-a-default-with-get)
-and Python handles the lookup. The [mixed batch test](../../tests/fixtures/predictor_mixed.py)
-compares hook order, tensor identity, logits, gradients and updated
-weights against a Python forward pass.
+and Python handles the lookup.
+
+To pause after one batch, pass a generator such as
+`stream = (batch for batch in loader)` and return `False` from
+`report`. The next call with `stream` resumes at the second batch.
+Passing the DataLoader itself starts another pass. The
+[mixed batch test](../../tests/fixtures/predictor_mixed.py) compares
+hook order, tensor identity, logits, gradients and updated weights
+against a Python forward pass for all three inputs.
 
 If you [build a wheel](../../docs/python.md#install-a-compiled-module),
 give `[package]` a version such as `version = "0.1.0"` and add

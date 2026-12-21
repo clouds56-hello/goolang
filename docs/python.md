@@ -648,7 +648,8 @@ item available. Use [`with`](#use-a-python-context-manager) to close
 a resource when leaving its scope.
 
 - A dynamic source yields `PyObject`. A [typed Python iterator](#keep-python-iterator-items-typed)
-  supplies its item type. Python `None` is an ordinary item.
+  or [iterable](#accept-a-python-iterable) supplies its item type.
+  Python `None` is an ordinary item.
   Iteration keeps identity, including a tensor's gradient history.
   Convert individual values explicitly. For a Python pair use a
   [tuple binding](#unpack-python-iterables).
@@ -731,15 +732,59 @@ assert model.layers[0].linear1.weight.grad is not None
   A view takes priority over a file-local `#[pyi] impl`, then an
   annotated `__iter__`. A mapping can yield keys while its
   [subscript](#read-python-items-by-key) returns values.
-- Use a scalar, a class, a view, a fixed tuple or a supported union
-  for the item type. Choose `PyObject` for a mutable list, dictionary
-  or byte array to keep it live. Unknown item types, `Iterable[T]`
-  and asynchronous producers do not provide a typed loop. Python
-  consumers that advance the iterator themselves control those reads.
+- Use a scalar, a class, a view, a [TypedDict](#read-a-python-typeddict),
+  a fixed tuple or a supported union for the item type. Choose
+  `PyObject` for a mutable list, untyped dictionary or byte array to
+  keep it live. Unknown item types and asynchronous producers do
+  not provide a typed loop. Python consumers that advance the
+  iterator themselves control those reads.
 
 The [standard-library example](../rfcs/0270-python-iterator-items.md#guide)
 shows how to break and resume. The [encoder test](../tests/fixtures/torch_iterators.py)
 checks named parameters, gradients, hooks and live block replacement.
+
+### Accept a Python iterable
+
+When a function only needs to loop, give it `Iterable<T>`. The
+[mixed batch client](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
+uses `Iterable<MixedBatch>` for a DataLoader, a generator and a
+list of cached batches. Here is the same pattern for numbers.
+
+```rust
+use python::collections::abc::Iterable;
+
+pub fn first(rows: Iterable<int>) -> int | None {
+  for n in rows { return n; }
+  None
+}
+```
+
+Build this as `client`. A list gives each loop a fresh iterator.
+A generator resumes at the next value, even across calls.
+
+```python
+import client
+
+rows = [3, 5]
+assert client.first(rows) == client.first(rows) == 3
+stream = (n for n in rows)
+assert client.first(stream) == 3
+assert client.first(stream) == 5
+assert client.first(stream) is None
+```
+
+Import `Iterable` from `python::collections::abc` or `python::typing`.
+Goo also reads `Iterable[T]` in Python sources and stubs. A boundary
+check tests `collections.abc.Iterable`. Only the loop requests each
+item and checks its type. A class that relies solely on the old
+`__getitem__` sequence fallback can use a dynamic `PyObject` loop.
+
+A Goo `Iterator<T>` can pass directly to `Iterable<T>`. To obtain
+a cursor explicitly, call Python's `iter`. For a Python function
+annotated with `Iterable[T]`, a compatible Goo collection can also
+pass through its ordinary conversion. A dictionary supplies its
+keys. [RFC 0273](../rfcs/0273-python-iterable-items.md) describes
+the distinction between these calls.
 
 ## Unpack Python iterables
 

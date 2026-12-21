@@ -9,10 +9,11 @@ tensor storage, autograd and the default optimizer.
 ## What comes next
 
 The [mixed batch client](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
-declares a view of a specific DataLoader. The loop only needs an
-iterable of batches. Investigate accepting an existing Python
-`Iterable[Batch]`, including loaders and generators, while checking
-each item lazily and keeping a one-shot iterator resumable.
+can consume an iterable of batches. Check what happens when a
+client needs to request a single batch, for example to verify the
+first model call before entering a longer loop. Keep the batch
+type through Python's `iter` and `next`, including a default on
+exhaustion, while preserving the cursor and Python exceptions.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -874,6 +875,15 @@ integer default give `int`, as in [PyTorch attention options](python.md#read-a-p
 [Method tests](../tests/fixtures/typed_dict_get.py) verify default
 evaluation on a hit, custom overrides, unchanged exceptions and
 the identity of objects returned through either path.
+
+### 95. Share one batch loop across Python producers
+
+An [iterable parameter](python.md#accept-a-python-iterable)
+accepts a loader, a one-shot generator and a list of prepared
+batches. [Producer tests](../tests/fixtures/iterables.py) count
+the calls to `iter` and `next`. The [predictor comparison](../tests/fixtures/predictor_mixed.py)
+pauses a generator after one batch, resumes it and checks the
+same final weights for all three inputs in FP32 and FP64.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

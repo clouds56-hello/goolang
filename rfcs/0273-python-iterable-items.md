@@ -1,6 +1,6 @@
 # RFC 0273 · Accept Python iterables of known items
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Python iteration](0205-python-iteration.md), [Type sources](0259-python-type-sources.md), [Iterator items](0270-python-iterator-items.md), [TypedDict](0271-python-typed-dicts.md)
 
@@ -112,4 +112,20 @@ Async iteration, `Generator[Y, S, R]` and checking individual
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review. The
+[resolver](../src/resolve/pyi.rs) keeps the stronger iterator result
+for `__iter__` and protocol declarations. A live iterable shares the
+existing loop path. The [argument checks](../src/resolve/pyi/overloads.rs)
+use collection item types, dictionary keys and every tuple field
+without walking a Python producer. Review added an empty list case
+for optional inputs and nested collection arguments.
+
+[Client tests](../tests/cli/python_iterables.rs) run both guides,
+the rejected examples, ordinary modules and stubs. A
+[recording source](../tests/fixtures/iterables.py) verifies that
+forwarding, early exits and failed checks leave the correct next
+item available. The [PyTorch comparison](../tests/fixtures/predictor_mixed.py)
+runs the same loop on all three sources on both Python hosts.
+The generator resumes after one batch. Hooks, tensor identity,
+logits, gradients and AdamW updates match Python, and the three
+runs finish with identical weights in FP32 and FP64 on CPU.

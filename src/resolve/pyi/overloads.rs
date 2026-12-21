@@ -101,6 +101,27 @@ enum Fit {
   Full,
 }
 
+// Python receives the original object or the usual collection conversion.
+// An unclassified live object may be iterable. Probing it for an item to
+// decide between overloads could run user code and consume that item.
+fn iterable_items(actual: &Ty, item: &Ty, accepts: &impl Fn(&str, &str) -> bool) -> Fit {
+  let fits = |ty| compatible(ty, item, accepts);
+  match actual {
+    Ty::PythonIterator(ty) | Ty::PythonIterable(ty) | Ty::Dict(ty, _) | Ty::Set(ty, _) => fits(ty),
+    Ty::Tuple(fields) => fields.iter().map(fits).min().unwrap_or(Fit::Full),
+    ty if ty.is_python() => Fit::Partial,
+    ty => ty.sequence_element().map_or(Fit::No, fits),
+  }
+}
+
+pub(crate) fn supplies_iterable(
+  actual: &Ty,
+  target: &Ty,
+  accepts: &impl Fn(&str, &str) -> bool,
+) -> bool {
+  target.has_iterable_input() && compatible(actual, target, accepts) == Fit::Full
+}
+
 fn cover_cases(
   inputs: &[&Input],
   evidence: &[Option<Ty>],
@@ -164,6 +185,7 @@ fn compatible(actual: &Ty, expected: &Ty, accepts: &impl Fn(&str, &str) -> bool)
       .max()
       .unwrap(),
     (ty, target) if ty.widens_python_to(target) || ty.python_subclass_of(target, accepts) => Full,
+    (_, Ty::PythonIterable(item)) => iterable_items(actual, item, accepts),
     (Ty::List(a), Ty::List(b)) => compatible(a, b, accepts),
     (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
       compatible(ak, bk, accepts).min(compatible(av, bv, accepts))

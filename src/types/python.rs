@@ -4,11 +4,35 @@ use super::{Ty, TypeName};
 use std::{collections::HashSet, mem::discriminant, sync::LazyLock};
 
 static ITERATOR: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Iterator".into());
+static ITERABLE: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Iterable".into());
 static DICT: LazyLock<TypeName> = LazyLock::new(|| "builtins.dict".into());
 
 impl Ty {
-  pub(crate) fn is_iterator_path(path: &str) -> bool {
-    matches!(path, "collections.abc.Iterator" | "typing.Iterator")
+  pub(crate) fn python_iteration_type(path: &str) -> Option<fn(Box<Ty>) -> Self> {
+    match path {
+      "collections.abc.Iterator" | "typing.Iterator" => Some(Self::PythonIterator),
+      "collections.abc.Iterable" | "typing.Iterable" => Some(Self::PythonIterable),
+      _ => None,
+    }
+  }
+
+  pub(crate) fn python_item(&self) -> Option<&Self> {
+    match self {
+      Self::PythonIterator(item) | Self::PythonIterable(item) => Some(item),
+      _ => None,
+    }
+  }
+
+  // Python can consume a collection as an iterable even when it is
+  // nested in another argument, such as a list of batches.
+  pub(crate) fn has_iterable_input(&self) -> bool {
+    match self {
+      Self::PythonIterable(_) => true,
+      Self::List(_) | Self::Tuple(_) | Self::Dict(..) | Self::Union(_) => {
+        self.parts().any(Self::has_iterable_input)
+      }
+      _ => false,
+    }
   }
 
   pub(crate) fn valid_python_item(&self) -> bool {
@@ -19,6 +43,7 @@ impl Ty {
     match self {
       Self::PythonClass(class) | Self::PythonView { class, .. } => Some(class),
       Self::PythonIterator(_) => Some(&ITERATOR),
+      Self::PythonIterable(_) => Some(&ITERABLE),
       Self::PythonTypedDict(_) => Some(&DICT),
       _ => None,
     }
@@ -41,6 +66,7 @@ impl Ty {
     match target {
       Self::PyObject => self.python_class().is_some(),
       Self::PythonClass(base) => self.python_class() == Some(base) && self != target,
+      Self::PythonIterable(item) => matches!(self, Self::PythonIterator(t) if t == item),
       _ => false,
     }
   }
@@ -64,7 +90,7 @@ impl Ty {
       Self::List(_) | Self::Tuple(_) => self.parts().all(Self::checked_python_value),
       Self::Dict(key, value) => **key == Self::Str && value.checked_python_value(),
       Self::ByteArray => true,
-      Self::PythonIterator(item) => item.valid_python_item(),
+      Self::PythonIterator(item) | Self::PythonIterable(item) => item.valid_python_item(),
       ty if ty.is_python() => true,
       Self::Union(members) => {
         // A live TypedDict and an ordinary dictionary snapshot can

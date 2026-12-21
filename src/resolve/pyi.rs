@@ -7,7 +7,7 @@ mod sources;
 
 use super::*;
 use crate::types::TypeName;
-pub(crate) use overloads::Selection;
+pub(crate) use overloads::{Selection, supplies_iterable};
 use std::{path::PathBuf, sync::Arc};
 
 pub(crate) fn argument(ty: &Ty, span: Span) -> Result<()> {
@@ -271,8 +271,8 @@ impl Interfaces {
   // The iterator and subscript protocols are independent. In particular,
   // Python mappings normally yield keys while indexing returns values.
   pub fn loop_item(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Ty {
-    if let Ty::PythonIterator(item) = ty {
-      return item.as_ref().clone();
+    if let Some(item) = ty.python_item() {
+      return item.clone();
     }
     let Some(signature) = self.protocol(scopes, ty, span, "__iter__", |m| m.iter.as_ref()) else {
       return Ty::PyObject;

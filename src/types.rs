@@ -51,6 +51,8 @@ pub enum Ty {
   /// The declaration names the fields. Python instances are ordinary
   /// dictionaries, including when the declaration exists only in a stub.
   PythonTypedDict(TypeName),
+  /// The source may return a new iterator or resume an existing one.
+  PythonIterable(Box<Ty>),
 }
 
 impl From<Kind> for Ty {
@@ -216,7 +218,9 @@ impl Ty {
     let (parts, last): (&[Ty], Option<&Ty>) = match self {
       Self::Tuple(ts) | Self::Union(ts) | Self::Enum(_, ts) | Self::Struct(_, ts) => (ts, None),
       Self::Function(args, ret) => (args, Some(ret)),
-      Self::List(t) | Self::Set(t, _) | Self::PythonIterator(t) => (&[], Some(t)),
+      Self::List(t) | Self::Set(t, _) | Self::PythonIterator(t) | Self::PythonIterable(t) => {
+        (&[], Some(t))
+      }
       Self::Dict(k, v) => (std::slice::from_ref(k), Some(v)),
       _ => (&[], None),
     };
@@ -243,10 +247,17 @@ impl Ty {
       Self::Union(_) if !template && self.has_param() => {
         return Err(span.error("a union member must have a concrete type"));
       }
-      Self::PythonIterator(item) if !(item.valid_python_item() || template && item.has_param()) => {
+      Self::PythonIterator(item) | Self::PythonIterable(item)
+        if !(item.valid_python_item() || template && item.has_param()) =>
+      {
+        let kind = if matches!(self, Self::PythonIterator(_)) {
+          "iterator"
+        } else {
+          "iterable"
+        };
         return Err(
           span
-            .error(format!("unsupported Python iterator item type `{item}`"))
+            .error(format!("unsupported Python {kind} item type `{item}`"))
             .help("Use a concrete live item type or `PyObject` for a dynamic item."),
         );
       }
@@ -290,6 +301,7 @@ impl Display for Ty {
       Self::PythonClass(path) | Self::PythonTypedDict(path) => write!(f, "{path}"),
       Self::PythonView { name, .. } => write!(f, "{name}"),
       Self::PythonIterator(item) => write!(f, "collections.abc.Iterator<{item}>"),
+      Self::PythonIterable(item) => write!(f, "collections.abc.Iterable<{item}>"),
       Self::List(elem) => write!(f, "[{elem}]"),
       Self::Set(elem, frozen) => write!(f, "{}<{elem}>", if *frozen { "frozenset" } else { "set" }),
       Self::Dict(k, v) => write!(f, "dict<{k}, {v}>"),
@@ -394,6 +406,7 @@ fn replace_params(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
     Ty::Param(i) => bindings.get(i)?.clone(),
     Ty::List(elem) => Ty::list(replace_params(elem, bindings)?),
     Ty::PythonIterator(item) => Ty::PythonIterator(Box::new(replace_params(item, bindings)?)),
+    Ty::PythonIterable(item) => Ty::PythonIterable(Box::new(replace_params(item, bindings)?)),
     Ty::Set(elem, frozen) => Ty::set(replace_params(elem, bindings)?, *frozen),
     Ty::Dict(k, v) => Ty::dict(replace_params(k, bindings)?, replace_params(v, bindings)?),
     Ty::Enum(name, args) => Ty::Enum(name.clone(), fields(args)?),
@@ -468,7 +481,9 @@ pub(crate) fn match_parts(
   match (formal, actual) {
     (Ty::Set(f, frozen), Ty::Set(a, other)) => frozen == other && part(f, a),
     (Ty::Dict(k, v), Ty::Dict(a, b)) => part(k, a) && part(v, b),
-    (Ty::List(f), Ty::List(a)) | (Ty::PythonIterator(f), Ty::PythonIterator(a)) => part(f, a),
+    (Ty::List(f), Ty::List(a))
+    | (Ty::PythonIterator(f), Ty::PythonIterator(a))
+    | (Ty::PythonIterable(f), Ty::PythonIterable(a)) => part(f, a),
     (Ty::Function(args, output), Ty::Function(values, result)) => {
       args.len() == values.len()
         && args.iter().zip(values).all(|(f, a)| part(f, a))

@@ -311,7 +311,7 @@ multi fn known(x: PyObject) -> bool { false }
 
 pub fn labels(batch: MixedBatch) -> Tensor | None { batch.get("labels") }
 
-pub fn first_mixed(loader: MixedLoader, key: str) -> (MixedBatch, PyObject) | None {
+pub fn first_mixed(loader: Iterable<MixedBatch>, key: str) -> (MixedBatch, PyObject) | None {
   for batch in loader {
     assert(known(batch) && known(batch["input_ids"]) && known(batch["attention_mask"]));
     if "labels" in batch { assert(known(batch["labels"])); }

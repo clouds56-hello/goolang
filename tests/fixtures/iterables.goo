@@ -1,0 +1,69 @@
+use python::{iterable_api as api, PyObject};
+use python::collections::abc::Iterator;
+use python::typing::Iterable as Rows;
+
+type Series<T> = Rows<T>;
+type Numbers = Series<int>;
+
+multi fn kind(x: int) -> str { "int" }
+multi fn kind(x: str) -> str { "str" }
+multi fn kind(x: api::Batch) -> str { "batch" }
+multi fn kind(x: PyObject) -> str { "dynamic" }
+
+pub fn keep(xs: Numbers) -> Numbers { api::echo(xs) }
+pub fn checked(xs: PyObject) -> Numbers { api::echo(xs) }
+pub fn widen(xs: Iterator<int>) -> Numbers { xs }
+pub fn forward(xs: Numbers) -> PyObject { PyObject::callback(() => xs) }
+pub fn consume() -> PyObject {
+  PyObject::callback((xs: Numbers) => [n + 1n for n in xs])
+}
+pub fn first(xs: Numbers) -> int {
+  for n in xs { return n; }
+  -1n
+}
+pub fn guard(xs: Numbers, keep: PyObject) -> [int] {
+  [n for n in xs if bool(keep(n))]
+}
+pub fn recover(xs: Numbers) -> bool {
+  PyObject::attempt(() => first(xs)).is_err()
+}
+pub fn optional(xs: Rows<int | None>) -> [int | None] { [n for n in xs] }
+pub fn nested(xs: Rows<Rows<int>>) -> [int] {
+  [n + 1n for row in xs for n in row if n > 0n]
+}
+pub fn dynamic(xs: PyObject) -> [int] { [n$int for n in xs] }
+pub fn batch(rows: Rows<api::Batch>) -> api::Batch | None {
+  for row in rows { return row; }
+  None
+}
+pub fn label(rows: PyObject) -> [(str, int)] {
+  [(name.upper(), row["count"] + 1n) for (name, row) in api::generated(rows)
+    if kind(row) == "batch"]
+}
+pub fn counts(stream: api::Stream) -> [int] {
+  [batch["count"] for batch in stream.batches]
+}
+pub fn inherited(stream: api::Child) -> [str] {
+  [other.name.upper() for other in stream.more()]
+}
+pub fn local(xs: PyObject) -> [str] {
+  [kind(x) for x in api::mutable(xs)] + [kind(x) for x in api::unknown(xs)]
+}
+pub fn wrong() -> PyObject { api::wrong() }
+pub fn other(x: api::Other) -> Numbers { api::echo(x) }
+pub fn active(x: api::Other | None) -> int { api::total(x) }
+pub fn total(x: [i32] | None) -> int { api::total(x) }
+pub fn from_cursor(x: Iterator<int>) -> int { api::total(x) }
+pub fn collections() -> [int] {
+  [api::total([1, 2]), api::total((3, 4n)), api::total(range(4)),
+    api::total(b"AB"), api::total({7, 8}), api::total({"a": 1}.values()),
+    api::total(api::echo([])), api::total(None), api::total([])]
+}
+pub fn combined() -> str { api::combined([[1, 2], [3]], {"key": ["a", "b"]}) }
+pub fn keys() -> str {
+  api::names({"a": 1, "b": 2}) + api::names("cd") + api::names(("e", "f"))
+}
+pub fn select(ns: Numbers, other: api::Other) -> [str] {
+  [kind(api::select(ns)), kind(api::select([1])), kind(api::select("ab")),
+    kind(api::select({"x": 1})), kind(api::select(other))]
+}

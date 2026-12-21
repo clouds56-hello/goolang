@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ir::PythonArg;
-use crate::resolve::pyi::{Callable, Input, Selection, argument, checked_value};
+use crate::resolve::pyi::{Callable, Input, Selection, argument, checked_value, supplies_iterable};
 use goo_runtime::Kind;
 use std::sync::Arc;
 
@@ -656,7 +656,21 @@ impl Builder<'_, '_> {
     let value = match input {
       Some(Input::Goo(ty)) => self.expr(expr, Some(ty))?,
       Some(Input::Python(ty)) => {
-        let value = self.lower_expr(expr, Hint::Value(Some(ty)), false)?;
+        // An empty literal has no item evidence of its own. A populated
+        // collection keeps its type until we check its Python representation.
+        let hint = if !ty.has_iterable_input() {
+          Some(ty)
+        } else if matches!(&expr.value, ExprKind::List(items) if items.is_empty())
+          && let Some(item) = context::unique(Some(ty), |t| match t {
+            Ty::List(item) | Ty::PythonIterable(item) => Some(item),
+            _ => None,
+          })
+        {
+          Some(&Ty::List(item.clone()))
+        } else {
+          None
+        };
+        let value = self.lower_expr(expr, Hint::Value(hint), false)?;
         self
           .python_input(value, input, expr.span)
           .map_err(explain)?
@@ -866,10 +880,10 @@ impl Builder<'_, '_> {
     Ok(self.signature_result(value, selection))
   }
 
-  // A union parameter needs the same instance check as a single
-  // class parameter. Only inspect the active payload, and pass the
-  // original value on so a dynamic mutable argument retains identity.
-  fn python_union_input(
+  // Unions and iterable parameters can accept several representations.
+  // Only inspect the active payload, and pass the original value on
+  // so a dynamic mutable argument retains identity.
+  fn python_input_members(
     &mut self,
     value: Value,
     target: &Ty,
@@ -892,17 +906,21 @@ impl Builder<'_, '_> {
       if members.binary_search(ty).is_ok() || (*ty == Ty::I32 && members.contains(&Ty::Int)) {
         continue;
       }
-      if ty.python_class().is_none() {
-        return self.coerce(value, Some(target), span);
-      }
-      if members.iter().any(|member| ty.widens_python_to(member)) {
+      let accepts = |a: &str, b: &str| self.env.python.accepts(self.env.scopes, span, a, b);
+      if members
+        .iter()
+        .any(|member| ty.widens_python_to(member) || supplies_iterable(ty, member, &accepts))
+      {
         continue;
       }
-      if !members.iter().any(|member| {
-        ty.python_subclass_of(member, |a, b| {
-          self.env.python.accepts(self.env.scopes, span, a, b)
+      // An ABC check can classify an unknown Python object. It cannot
+      // establish that two conflicting item annotations agree.
+      if ty.python_class().is_none()
+        || !members.iter().any(|member| {
+          matches!(member, Ty::PythonIterable(_)) && ty.python_item().is_none()
+            || ty.python_subclass_of(member, accepts)
         })
-      }) {
+      {
         return self.coerce(value, Some(target), span);
       }
       if actual.len() == 1 {
@@ -932,7 +950,12 @@ impl Builder<'_, '_> {
 
   fn python_input(&mut self, value: Value, input: Option<&Input>, span: Span) -> Result<Value> {
     if let Some(Input::Python(target @ Ty::Union(members))) = input {
-      return self.python_union_input(value, target, members, span);
+      return self.python_input_members(value, target, members, span);
+    }
+    if let Some(Input::Python(target)) = input
+      && target.has_iterable_input()
+    {
+      return self.python_input_members(value, target, std::slice::from_ref(target), span);
     }
     if let Some(Input::Python(ty)) = input
       && value.ty.python_subclass_of(ty, |a, b| {
