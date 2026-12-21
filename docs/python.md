@@ -276,6 +276,35 @@ needs a standalone function, keep an ordinary `pub fn` export.
 [RFC 0286](../rfcs/0286-python-instance-methods.md#guide) has a
 standard-library example with inherited methods.
 
+### Call the assigned method from Goo
+
+Save the imports and `Block` definition above in `blocks.py`. Generate
+the declaration with `goo build ops.goo -t pyi --out-dir stubs`. Put
+`stubs`, `.` and the [directory containing PyTorch](#use-an-installed-library)
+on the package's `type_paths`. A second Goo module can infer the
+result of `forward`.
+
+```rust
+use python::blocks::Block;
+use python::torch::Tensor;
+
+pub fn project(block: Block, x: Tensor) -> Tensor {
+  block.forward(x, scale: 0.5)
+}
+```
+
+Goo checks the arguments after the receiver and checks the returned
+tensor at runtime. Python still looks up `forward` on the instance.
+As in Python, calling `forward` directly skips the outer module's call
+hooks. Use `block(x)` to run those hooks.
+
+A plain, annotated function defined in Python source can also supply a
+method signature. In a stub the comment `#[python(method)]` immediately
+above the function declares that it binds a receiver. Unmarked stubs,
+decorated functions and uncertain assignments keep dynamic calls. See
+[RFC 0289](../rfcs/0289-python-assigned-methods.md#guide) for the
+standard-library example.
+
 ## Check a single result
 
 `json::loads("42")$int` checks that Python returned an actual integer.
@@ -2474,7 +2503,9 @@ Goo uses the Python argument names, positional-only prefix and
 [exported defaults](#offer-defaults-to-python-callers). A
 [checked error export](#return-a-checked-error-to-python) shows the
 successful return type. A [method](#move-one-method-from-a-python-class)
-includes the first argument for class assignment. See
+includes the first argument and a `#[python(method)]` comment so
+[a second Goo caller](#call-the-assigned-method-from-goo) can infer the
+bound signature. See
 [RFC 0288](../rfcs/0288-python-stub-output.md#guide) for an example.
 
 - Dynamic inputs and results use `Any`. A named Python view exposes

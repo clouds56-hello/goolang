@@ -1,6 +1,7 @@
 //! Read Python syntax without interpreting expressions or importing modules.
 //! Keep declaration metadata and direct class calls on instance fields.
 
+mod assigned;
 mod constructed;
 mod typed_dicts;
 
@@ -22,6 +23,7 @@ pub(super) struct Function {
 #[derive(Debug)]
 pub(super) enum Member {
   Method(Vec<Function>),
+  Assigned { root: String, suffix: String },
   Attribute(Box<Expr>),
   Constructed(Box<Expr>),
   Property(Box<Expr>),
@@ -47,10 +49,14 @@ pub(super) enum Definition {
   Class {
     bases: Vec<Expr>,
     members: Members,
+    instance_writes: Option<BTreeSet<String>>,
     form: ClassForm,
     dict: DictBody,
   },
-  Function(Vec<Function>),
+  Function {
+    functions: Vec<Function>,
+    binds: bool,
+  },
   Import(String),
   Unknown,
 }
@@ -62,6 +68,7 @@ pub(super) struct Module {
   pub definitions: BTreeMap<String, Definition>,
   pub stars: Vec<String>,
   exports: Option<BTreeSet<String>>,
+  shadows: assigned::Shadows,
 }
 
 // Bound both the input and the depth of structures produced by the
@@ -295,7 +302,8 @@ fn class(
   let form = class_form(&mut def, stub && !dict.root);
   let mut members = Members::new();
   let mut inferred = Members::new();
-  let infer = !stub && def.type_params.is_empty() && constructed::single_initializer(&def.body);
+  let single_init = def.type_params.is_empty() && constructed::single_initializer(&def.body);
+  let mut instance_writes = assigned::check_scope(&def, single_init);
   let mut body = def.body.into_iter().peekable();
   while let Some(stmt) = body.next() {
     // Keep a shadow even if this declaration has no usable type.
@@ -312,8 +320,11 @@ fn class(
       Stmt::FunctionDef(mut f) => {
         if f.name.as_str() == "__init__" && f.decorator_list.is_empty() {
           instance_fields(&mut members, &f);
-          if infer && f.type_params.is_empty() {
-            inferred = constructed::infer(&mut f);
+          if single_init && f.type_params.is_empty() {
+            let fields = constructed::infer(&mut f, &mut instance_writes);
+            if !stub {
+              inferred = fields;
+            }
           }
         }
         method(module, &mut members, f, yields, stub);
@@ -321,6 +332,11 @@ fn class(
       Stmt::AsyncFunctionDef(f) => define_member(&mut members, f.name.to_string(), Member::Unknown),
       Stmt::ClassDef(c) => define_member(&mut members, c.name.to_string(), Member::Unknown),
       Stmt::Assign(a) => {
+        if let [Expr::Name(name)] = a.targets.as_slice() {
+          let member = assigned::read(module, &members, &a.value).unwrap_or(Member::Unknown);
+          define_member(&mut members, name.id.to_string(), member);
+          continue;
+        }
         for target in a.targets {
           if let Expr::Name(name) = target {
             define_member(&mut members, name.id.to_string(), Member::Unknown);
@@ -347,6 +363,7 @@ fn class(
   Definition::Class {
     bases: def.bases,
     members,
+    instance_writes,
     form,
     dict,
   }
@@ -438,6 +455,8 @@ impl Module {
   }
 
   fn read(name: &str, package: bool, stub: bool, source: PathBuf, text: &str) -> Option<Self> {
+    use rustpython_ast::Visitor;
+
     let (body, yields) = parse::<ast::Suite>(text)?;
     let mut module = Self {
       name: name.to_owned(),
@@ -481,6 +500,11 @@ impl Module {
         }
         Stmt::FunctionDef(def) => {
           let name = def.name.to_string();
+          // A stub can describe a native built-in with no descriptor
+          // binding. Only a comment on the preceding line opts it in.
+          let binds = !stub
+            || text[..usize::from(def.start())].lines().next_back()
+              == Some(crate::syntax::PYTHON_METHOD_MARKER);
           let functions = if module.overloaded(&def) {
             module.overloads(def, &mut body, &yields, stub, None)
           } else {
@@ -488,7 +512,10 @@ impl Module {
           };
           module.define(
             &name,
-            functions.map_or(Definition::Unknown, Definition::Function),
+            functions.map_or(Definition::Unknown, |functions| Definition::Function {
+              functions,
+              binds,
+            }),
           );
         }
         Stmt::AsyncFunctionDef(def) => module.define(def.name.as_str(), Definition::Unknown),
@@ -503,9 +530,20 @@ impl Module {
           for target in &def.targets {
             module.assigned(target, Some(&def.value));
           }
+          module.shadows.visit_expr(*def.value);
+          for target in def.targets {
+            if !matches!(target, Expr::Name(_)) {
+              module.shadows.visit_expr(target);
+            }
+          }
         }
-        Stmt::AnnAssign(def) => module.assigned(&def.target, def.value.as_deref()),
-        _ => {}
+        Stmt::AnnAssign(def) => {
+          module.assigned(&def.target, def.value.as_deref());
+          if let Some(value) = def.value {
+            module.shadows.visit_expr(*value);
+          }
+        }
+        other => module.shadows.visit_stmt(other),
       }
     }
     Some(module)

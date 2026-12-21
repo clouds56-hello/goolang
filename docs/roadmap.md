@@ -22,11 +22,11 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Follow a function through a Python class assignment. After a class
-assigns `apply = transforms.apply`, a Goo caller still sees `PyObject`
-from `model.apply(value)`. The same function called as
-`transforms::apply(model, value)` yields `int`. Can Goo recover that
-signature while respecting overrides and ambiguous assignments?
+Try reading just the first and last rows of a Python batch annotated
+`Sequence[Tensor]`. Today the checker loses the item type. A Goo
+`[Tensor]` input checks and copies the whole list. Can Goo use the
+annotation and pass the original sequence back to a Python operation
+without touching the other rows?
 
 The new trainer checkpoint and file-split experiment remain on hold.
 
@@ -1097,6 +1097,20 @@ module and inferred `Any`. With the stub, mypy inferred `int` for a
 module call and a bound method and diagnosed invalid calls. The
 checks also covered all 90 functions exported by eight local packages,
 including the tokenizer, predictor and epoch loop.
+
+### 112. Keep the signature of a method assigned in a Python class
+
+After a Python class assigns `forward = ops.forward`, a
+[second Goo caller](python.md#call-the-assigned-method-from-goo)
+can use `block.forward(x)` as a `Tensor`. Python still supplies the
+receiver and calls the active override. The generated stub carries
+the binding information. A plain annotated Python function supplies
+that information directly.
+
+The [tests](../tests/cli/python_assigned.rs) check both hosts with
+inherited calls, defaults, keyword arguments, class-local aliases,
+constructor writes and an override that returns the wrong type. A CPU
+PyTorch layer also matched Python's output and gradients.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

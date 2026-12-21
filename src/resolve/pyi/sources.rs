@@ -116,14 +116,26 @@ impl Index {
   // re-export or two sources for one name gives no reliable signature.
   // Some(None) is a definite miss, safe to skip in a star import.
   fn find(&mut self, path: &str, budget: &mut usize) -> Option<Option<(Arc<Module>, String)>> {
+    self.find_name(path, budget, false)
+  }
+
+  fn find_name(
+    &mut self,
+    path: &str,
+    budget: &mut usize,
+    binding: bool,
+  ) -> Option<Option<(Arc<Module>, String)>> {
     *budget = budget.checked_sub(1)?;
     let (parent, name) = path.rsplit_once('.')?;
     let module = self.module(parent)?;
+    if binding && !module.stable_binding(name) {
+      return None;
+    }
     match module.definitions.get(name) {
       // A built-in needs no source file. Keep its importing declaration
       // so it participates in the same ambiguity checks as a class.
       Some(Definition::Import(target)) if imported_scalar(target).is_none() => {
-        return self.find(target, budget);
+        return self.find_name(target, budget, binding);
       }
       Some(_) => return Some(Some((module, name.to_owned()))),
       None => {}
@@ -209,7 +221,7 @@ impl Index {
         let source = ClassSource::Constructor;
         annotations.class(owner.resolve_path(callee, source)?, source)
       }
-      Member::Method(_) | Member::Unknown => None,
+      Member::Method(_) | Member::Assigned { .. } | Member::Unknown => None,
     }
   }
 
@@ -233,13 +245,21 @@ impl Index {
     }
     let receiver = match module.definitions.get(&name)? {
       Definition::Class { .. } => Some(ClassId::new(&module, &name)),
-      Definition::Function(_) if method.is_none() => None,
+      Definition::Function { .. } if method.is_none() => None,
       _ => return None,
     };
     let member = method.unwrap_or("__init__");
     let declaration = receiver
       .as_ref()
       .and_then(|class| self.member_owner(class, member));
+    if method.is_some()
+      && let Some((parent, class)) = &declaration
+      && let Some(Member::Assigned { root, suffix }) = parent.member(class, member)
+    {
+      self.unshadowed(receiver.as_ref()?, member)?;
+      let target = parent.assigned_target(root, suffix)?;
+      return self.assigned_method(path, member, &target);
+    }
     let mut annotations = Annotations {
       index: self,
       module: declaration.as_ref().map_or(&module, |(parent, _)| parent),
@@ -254,8 +274,8 @@ impl Index {
           Member::Method(f) => Some(f.as_slice()),
           _ => None,
         })
-    } else if let Some(Definition::Function(f)) = module.definitions.get(&name) {
-      Some(f.as_slice())
+    } else if let Some(Definition::Function { functions, .. }) = module.definitions.get(&name) {
+      Some(functions.as_slice())
     } else {
       return None;
     };
@@ -266,7 +286,7 @@ impl Index {
       Ty::PyObject
     };
     let mut case = |f: &Function| Alternative {
-      params: annotations.params(f),
+      params: annotations.params(f, receiver.is_some()),
       result: if constructor {
         fallback.clone()
       } else {
@@ -298,9 +318,63 @@ impl Index {
       source: Some(annotations.module.source.clone()),
     })
   }
+
+  fn assigned_method(&mut self, path: &str, member: &str, target: &str) -> Option<Callable> {
+    if matches!(
+      member,
+      "__init__" | "__new__" | "__init_subclass__" | "__class_getitem__"
+    ) {
+      return None;
+    }
+    let (module, name) = self.find_name(target, &mut 32, true)??;
+    let Definition::Function {
+      functions,
+      binds: true,
+    } = module.definitions.get(&name)?
+    else {
+      return None;
+    };
+    let [function] = functions.as_slice() else {
+      return None;
+    };
+    // Binding supplies one positional input. Annotations, including
+    // any class aliases, still refer to the defining function's module.
+    let mut annotations = Annotations {
+      index: self,
+      module: &module,
+      imported: target,
+      view: None,
+      receiver: None,
+    };
+    let params = annotations.params(function, true)?;
+    let result = annotations.result(function);
+    if function.generator && !matches!(result, Ty::PythonIterator(_) | Ty::PythonIterable(_)) {
+      return None;
+    }
+    Some(Callable {
+      name: format!("{path}.{member}"),
+      params: Some(params),
+      alternatives: Vec::new(),
+      result,
+      source: Some(module.source.clone()),
+    })
+  }
 }
 
 impl Module {
+  fn assigned_target(&self, root: &str, suffix: &str) -> Option<String> {
+    // Recheck the root after reading the entire module. A later
+    // definition or a star import can invalidate the reference.
+    if !self.stable_binding(root) {
+      return None;
+    }
+    match self.definitions.get(root)? {
+      Definition::Import(target) => Some(format!("{target}{suffix}")),
+      Definition::Function { .. } => Some(format!("{}.{root}", self.name)),
+      _ => None,
+    }
+  }
+
   fn member(&self, class: &str, name: &str) -> Option<&Member> {
     let Definition::Class { members, .. } = self.definitions.get(class)? else {
       return None;
@@ -350,12 +424,11 @@ impl Annotations<'_> {
       .unwrap_or(Ty::PyObject)
   }
 
-  fn params(&mut self, function: &Function) -> Option<Vec<Parameter>> {
+  fn params(&mut self, function: &Function, mut bound: bool) -> Option<Vec<Parameter>> {
     let args = &function.args;
     if args.vararg.is_some() || args.kwarg.is_some() {
       return None;
     }
-    let mut bound = self.receiver.is_some();
     let mut params = Vec::new();
     for (group, passing) in [
       (&args.posonlyargs, Passing::Positional),

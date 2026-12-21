@@ -205,6 +205,9 @@ impl Host {
   }
 }
 
+/// A Python comment in generated stubs preserves descriptor binding.
+pub(crate) const PYTHON_METHOD_MARKER: &str = "#[python(method)]";
+
 #[derive(Clone, Debug)]
 pub enum FunctionBinding {
   Host(Host),

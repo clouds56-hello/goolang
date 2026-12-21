@@ -85,12 +85,7 @@ impl Index {
     if module.member(&class.name, member).is_some() {
       return Some((module, class.name.clone()));
     }
-    if !self.orders.contains_key(class) {
-      // Keep failed intermediate lookups local to this search. A deep
-      // subclass can exhaust its budget before reaching a usable base.
-      let order = self.linearize(class, &mut BTreeMap::new(), &mut 64);
-      self.orders.insert(class.clone(), order);
-    }
+    self.resolve_order(class);
     let order = self.orders.get(class)?.as_ref()?;
     for base in order.iter().skip(1) {
       if base.is_object() {
@@ -102,6 +97,40 @@ impl Index {
       }
     }
     None
+  }
+
+  fn resolve_order(&mut self, class: &ClassId) {
+    if !self.orders.contains_key(class) {
+      // Keep failed intermediate lookups local to this search. A deep
+      // subclass can exhaust its budget before reaching a usable base.
+      let order = self.linearize(class, &mut BTreeMap::new(), &mut 64);
+      self.orders.insert(class.clone(), order);
+    }
+  }
+
+  // Instance fields shadow ordinary descriptors. Even a later base
+  // can supply the initializer that writes this attribute. For a
+  // direct method whose bases have no sources, check the class itself.
+  pub(super) fn unshadowed(&mut self, class: &ClassId, member: &str) -> Option<()> {
+    self.resolve_order(class);
+    let order = self
+      .orders
+      .get(class)?
+      .as_deref()
+      .unwrap_or(std::slice::from_ref(class));
+    for base in order.iter().take_while(|base| !base.is_object()) {
+      let module = self.modules.get(&base.module)?.as_ref()?;
+      let Definition::Class {
+        instance_writes, ..
+      } = module.definitions.get(&base.name)?
+      else {
+        return None;
+      };
+      if instance_writes.as_ref()?.contains(member) {
+        return None;
+      }
+    }
+    Some(())
   }
 
   fn linearize(

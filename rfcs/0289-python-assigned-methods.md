@@ -1,6 +1,6 @@
 # RFC 0289 · Infer methods assigned on a Python class
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Python type sources](0259-python-type-sources.md), [Inherited calls](0260-python-inherited-methods.md), [Instance methods](0286-python-instance-methods.md), [Python stub output](0288-python-stub-output.md)
 
@@ -90,6 +90,13 @@ is `step`.
   override still hides an inherited signature. Keep the runtime lookup
   and call on the original object. A changed function is called, and
   an incompatible result fails the usual Python boundary check.
+- Check for writes by the constructor, including those in known base
+  classes. A literal `setattr` or `super().__setattr__` affects the
+  named field. A computed name, unsupported constructor body or
+  uncertain class scope can disable this extra inference. A direct
+  definition can still supply a signature when a base has no source.
+  As with other Python signatures, runtime checks cover behavior
+  beyond the visible declarations.
 - Use identical checks in bytecode and the native Python host. Reading
   declarations never executes Python. A live call still requires
   CPython. Standalone WebAssembly behavior is unchanged.
@@ -131,5 +138,19 @@ assignments after class creation remain separate problems.
 ## Decision and evidence
 
 The first probe inferred an integer when calling the export directly
-but lost that type when going through a class attribute. In a trial
-stub mypy accepted the binding comment on all supported Python versions.
+but lost that type through a class attribute. The marker preserves
+the exporter's binding decision. [Both callers](../tests/cli/python_assigned.rs)
+now print `27`. Unmarked native functions keep their ordinary module
+signatures. The tests cover reentry, re-exports, import cycles, dynamic
+overrides, defaults, keyword arguments, shadowing and explicit interfaces.
+
+Treating every attribute write as a possible override hid `forward` on
+a real PyTorch layer. Its base initialized unrelated fields using literal
+names. Tracking those names kept `forward` typed without special rules
+for PyTorch. The [example](../docs/python.md#call-the-assigned-method-from-goo)
+matched the Python output and gradients on CPU for both targets. A
+replacement returning a different object raised `TypeError`.
+
+The [stub checks](../tests/cli/python_stubs.rs) include mypy on Python
+3.12 through 3.14. The generated stubs for eight local packages also
+passed strict checking with the installed PyTorch declarations.

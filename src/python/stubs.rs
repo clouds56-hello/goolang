@@ -190,6 +190,9 @@ impl Names {
     } else {
       self.annotation(f.python_result().0)?
     };
+    if f.python_method {
+      writeln!(output, "{}", crate::syntax::PYTHON_METHOD_MARKER).unwrap();
+    }
     let line = format!("def {}({}) -> {result}: ...", f.name, args.join(", "));
     if args.is_empty() || line.chars().count() <= 100 {
       writeln!(output, "{line}").unwrap();

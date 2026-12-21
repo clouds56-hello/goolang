@@ -49,8 +49,12 @@ fn candidate<'a>(stmt: &'a Stmt, this: &str) -> Option<(&'a str, &'a str, &'a Ex
   Some((name, root.id.as_str(), &call.func))
 }
 
-pub(super) fn infer(def: &mut ast::StmtFunctionDef) -> Members {
+pub(super) fn infer(
+  def: &mut ast::StmtFunctionDef,
+  instance_writes: &mut Option<BTreeSet<String>>,
+) -> Members {
   let Some(this) = receiver(&def.args) else {
+    *instance_writes = None;
     return Members::new();
   };
   let mut calls = Vec::new();
@@ -59,7 +63,7 @@ pub(super) fn infer(def: &mut ast::StmtFunctionDef) -> Members {
       calls.push((name.to_owned(), root.to_owned(), expr.clone()));
     }
   }
-  if calls.is_empty() {
+  if calls.is_empty() && instance_writes.is_none() {
     return Members::new();
   }
   let mut bindings = Bindings {
@@ -72,6 +76,13 @@ pub(super) fn infer(def: &mut ast::StmtFunctionDef) -> Members {
     bindings.visit_stmt(stmt);
   }
   if bindings.uncertain || bindings.locals.contains(this) {
+    *instance_writes = None;
+    return Members::new();
+  }
+  if let Some(writes) = instance_writes {
+    writes.extend(bindings.writes.keys().cloned());
+  }
+  if bindings.indirect {
     return Members::new();
   }
   let args = &def.args;
@@ -101,6 +112,7 @@ struct Bindings<'a> {
   locals: BTreeSet<String>,
   writes: BTreeMap<String, usize>,
   depth: usize,
+  indirect: bool,
   uncertain: bool,
 }
 
@@ -152,7 +164,16 @@ impl Visitor for Bindings<'_> {
           *self.writes.entry(name.to_owned()).or_default() += 1;
         }
       }
-      Expr::Call(call) if mutates_attributes(&call.func) => self.uncertain = true,
+      Expr::Call(call) if mutates_attributes(&call.func) => {
+        // A literal name is enough to exclude shadowed methods. Keep
+        // inference of constructed fields limited to direct writes.
+        self.indirect = true;
+        if let Some(name) = written_attribute(call, self.this) {
+          *self.writes.entry(name.to_owned()).or_default() += 1;
+        } else {
+          self.uncertain = true;
+        }
+      }
       Expr::Lambda(_)
       | Expr::ListComp(_)
       | Expr::SetComp(_)
@@ -175,4 +196,29 @@ fn mutates_attributes(callee: &Expr) -> bool {
     _ => return false,
   };
   matches!(name, "setattr" | "delattr" | "__setattr__" | "__delattr__")
+}
+
+fn written_attribute<'a>(call: &'a ast::ExprCall, this: &str) -> Option<&'a str> {
+  let receiver = |expr: &Expr| matches!(expr, Expr::Name(n) if n.id.as_str() == this);
+  let key = match call.func.as_ref() {
+    Expr::Name(n)
+      if matches!(n.id.as_str(), "setattr" | "delattr") && receiver(call.args.first()?) =>
+    {
+      call.args.get(1)?
+    }
+    Expr::Attribute(a) if matches!(a.attr.as_str(), "__setattr__" | "__delattr__") => {
+      let parent = matches!(a.value.as_ref(), Expr::Call(c)
+        if c.args.is_empty() && c.keywords.is_empty()
+          && matches!(c.func.as_ref(), Expr::Name(n) if n.id.as_str() == "super"));
+      if !receiver(&a.value) && !parent {
+        return None;
+      }
+      call.args.first()?
+    }
+    _ => return None,
+  };
+  match key {
+    Expr::Constant(c) if let Constant::Str(name) = &c.value => Some(name),
+    _ => None,
+  }
 }

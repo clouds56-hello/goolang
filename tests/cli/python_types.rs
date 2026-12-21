@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "python_assigned.rs"]
+mod assigned;
 #[path = "python_attributes.rs"]
 mod attributes;
 #[path = "python_constructors.rs"]

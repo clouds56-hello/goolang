@@ -76,7 +76,9 @@ directory can use `--out-dir stubs`.
   import aliases that cannot hide an export. A constant uses `Final`.
 - Use the Python wrapper's parameter order, names and positional-only
   prefix. Only defaults offered to Python get `= ...`. Do not evaluate
-  expressions. Keep the receiver in a method's signature. A checked
+  expressions. Keep the receiver in a method's signature.
+  [RFC 0289](0289-python-assigned-methods.md) adds a comment to
+  preserve instance binding for other Goo callers. A checked
   error export returns its success type. Runtime exceptions are not
   extra result types.
 - Describe scalar types with Python built-ins. Both Goo integer types
