@@ -1,0 +1,97 @@
+# Goo for GitHub Pages
+
+The site builds to `site/dist/`. The home page, example gallery, RFC
+index, guides and playground use relative links. The same files work at
+a domain root and under a project path such as `/goolang/`.
+
+## Build and preview locally
+
+From the repository root, use stable Rust with rustup and Bun 1.4.4.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cd site
+bun install --frozen-lockfile --ignore-scripts
+bun run build
+bun run preview
+```
+
+Open [the local preview](http://127.0.0.1:4173/goolang/). Set `PORT` to
+change the port. The server listens only on loopback. Use HTTP so the
+browser can load the worker and WebAssembly compiler.
+
+A normal build recompiles the browser compiler when necessary. After
+a complete build, use `bun run build --skip-compiler` for changes to the
+pages or styles alone. Rebuild and reload the same preview to see edits.
+The generator replaces the contents of `site/dist/`.
+
+## Content and compiler
+
+- The feature overview and gallery live in [the page templates](src/screens.ts).
+  The [example list](src/examples.ts) reads from [site examples](examples/)
+  and [repository examples](../examples/). The build checks every program
+  and obtains the displayed output by running portable examples in Wasm.
+- The [reader](src/library.ts) builds one page per [guide](../docs/) and
+  numbered [RFC](../rfcs/README.md). It checks the RFC index against the
+  files, preserves later amendments and links back to source. Complete Goo
+  examples accepted by the compiler can open in the playground.
+- The [browser compiler](compiler/src/lib.rs) uses the same package checker,
+  IR and emitters as `goo`. The IR download preserves the original JSON.
+  The CPython listing includes offsets and operands for lowered functions.
+  It omits inline caches, wrappers and module setup. The downloaded `.pyc`
+  includes the entire module. Choose CPython 3.12, 3.13 or 3.14 to match
+  the interpreter that will import it.
+- A [worker](src/worker.ts) loads the compiler on demand. A single-file
+  program can print to stdout or stderr through the [Wasm runner](src/compiler.ts).
+  File and environment access and Python execution require a local host.
+  The playground limits source to 32 KiB and printed output to 64 KiB.
+  A ten-second deadline covers compilation and execution after loading.
+- Edits stay in the browser. The share button includes source in the URL
+  fragment. Anyone with that link can read the code. Opening a shared
+  program requires a visitor action to run it.
+
+## Verify the build
+
+Run these commands from `site/` after building. The browser suite uses a
+local Chromium executable and its own ephemeral loopback server. Set
+`CHROMIUM_PATH` if the executable is outside `PATH`.
+
+```sh
+bun run tsc --noEmit
+bun run test
+bun run test:browser
+```
+
+To compare each artifact with the native CLI, build the debug CLI from
+the same revision. Set `GOO_BIN` to an absolute path to use another build.
+
+```sh
+cargo build --locked -p goolang --bin goo
+bun run test:cli
+```
+
+Pass one or more interpreter paths to also compare the displayed
+instructions with each CPython disassembler.
+
+```sh
+bun run test:cli python3.12 python3.13 python3.14
+```
+
+## Publish when ready
+
+The [Publish Goo Pages workflow](../.github/workflows/pages.yml) runs only
+when dispatched manually. Local builds and ordinary pushes leave the
+live site unchanged.
+
+1. Make the reviewed commits available on the default GitHub branch.
+2. In the repository’s **Settings → Pages**, select **GitHub Actions** as
+  the publishing source.
+3. In **Actions → Publish Goo Pages**, select **Run workflow** on the
+  reviewed branch. The build type-checks, generates and checks the static
+  files. The deployment job publishes only the contents of `site/dist/`.
+4. Follow the deployment URL and check the home page, a deep RFC link and
+  a playground run.
+
+The deployment uses GitHub’s [custom Pages workflow](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
+with a separate `github-pages` environment. Only the deployment job has
+write access to Pages and the identity token.

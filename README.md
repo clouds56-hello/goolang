@@ -13,6 +13,10 @@ type of the gradient accumulation count.
 
 ## Try it
 
+The [Goo site and playground](site/README.md) include editable examples,
+the language guides and a searchable RFC reader. Run Goo in your browser
+and inspect the checked IR or CPython bytecode for each function.
+
 Build from this checkout with a recent stable Rust toolchain supporting
 the 2024 edition. The compiler embeds a managed runtime built for
 `wasm32-unknown-unknown`.
