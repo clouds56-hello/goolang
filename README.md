@@ -1,6 +1,49 @@
 # Goolang
 
-Goolang is a statically typed language that compiles a **whole package** to **WebAssembly**, **CPython bytecode** or **native machine code**. The Rust compiler, `goo`, emits both portable formats directly. The optional native target uses Clang and LLVM on Linux.
+Goolang (Goo) is a statically typed language for Python projects.
+You can move one module at a time into Goo while keeping your Python
+callers, libraries and tests. For example, [write a training loop in Goo](workloads/causal_epoch/README.md)
+and keep your PyTorch model, data loader and optimizer.
+
+## Try it
+
+Build from this checkout with a recent stable Rust toolchain supporting
+the 2024 edition. The compiler embeds a managed runtime built for
+`wasm32-unknown-unknown`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build --release --locked
+export PATH="$PWD/target/release:$PATH"
+```
+
+Compile the [byte-pair tokenizer](packages/bpe/README.md) and start
+Python. The default bytecode format is CPython 3.14. For CPython 3.12
+or 3.13, add the matching `--python-version` to `goo build`.
+
+```sh
+goo build packages/bpe -t python -o target/goo_bpe.pyc
+PYTHONPATH=target python3
+```
+
+In the Python interpreter, train a tiny vocabulary and use it to
+encode and decode the same bytes. No third-party packages are needed.
+
+```python
+import goo_bpe
+
+data = b"ababab"
+vocab = goo_bpe.train(data, limit=258)
+ids = goo_bpe.encode(data, vocab)
+assert goo_bpe.decode(ids, vocab) == data
+print(ids)
+```
+
+This prints `[257, 256]`. The [Python guide](docs/python.md) also shows
+how to call Python from Goo, use type annotations from installed packages
+and distribute a Goo module as a wheel.
+
+## Write Goo
 
 ```rust
 fn main() {
@@ -23,14 +66,13 @@ This prints `15`. Declarations can appear in any order. To move `points` and `Re
 
 The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and [uniform calls](docs/language.md#uniform-calls). Both `sum(items)` and `items.sum()` prefer a receiver method to a free function. Free functions must be in scope. Rakudo's multiple dispatch inspired `multi fn`. Write [`pub multi fn`](docs/language.md#public-overloads) to share an overload group with another package. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
 
-## Try it
+## Run a portable package
 
-From this checkout, build with a recent stable Rust toolchain supporting the 2024 edition. The compiler embeds a managed runtime built for `wasm32-unknown-unknown`. The `export` below adds the local binary to this shell.
+The Rust compiler, `goo`, checks a **whole package** and emits CPython
+bytecode and WebAssembly directly. The optional native target uses Clang
+and LLVM on Linux.
 
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo build --release --locked
-export PATH="$PWD/target/release:$PATH"
 goo check examples/checkout
 goo build examples/checkout
 goo run examples/checkout
@@ -45,7 +87,7 @@ with SAVE10 360
 with credit 325
 ```
 
-WebAssembly execution uses Bun or Node.js. The default Python format is **CPython 3.14**. For 3.12 or 3.13, select the matching format when building or running, for example `goo run examples/checkout -t python --python-version 3.13`. The [target guide](docs/targets.md) covers interpreter paths and calling exports.
+WebAssembly execution uses Bun or Node.js. Select the Python version when running as well, for example `goo run examples/checkout -t python --python-version 3.13`. The [target guide](docs/targets.md) covers interpreter paths and calling exports.
 
 On little-endian Linux with Clang, `goo build examples/checkout -t native` produces a standalone executable at `examples/checkout/build/checkout`. See [native compilation](docs/native.md) for shared libraries, the C interface and a numerical benchmark.
 

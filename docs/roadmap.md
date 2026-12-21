@@ -1,17 +1,41 @@
 # Python migration and training roadmap
 
-A useful test for Goo is whether a team can move one real Python
-component at a time, keep its existing tests and train the same model
-on the same data. The [byte language model](../workloads/byte_lm/README.md)
-is a small, repeatable test of that path. It uses PyTorch for
-tensor storage, autograd and the default optimizer.
+Goo’s first priority is to help teams improve an existing Python
+project one component at a time. Keep Python callers and tests working
+as each component moves to Goo. CPython can remain part of the deployed
+application.
+
+Judge the migration by the code the team has to maintain, too. Can it
+use a library’s objects and callbacks directly? Look for unnecessary
+copies, repeated type declarations and wrappers that translate exceptions.
+
+For example, the [training loop](../workloads/causal_epoch/README.md)
+runs with a Python model, data loader and optimizer. The
+[same client](../tests/causal_epoch.py) runs a Python reference and
+Goo on the same batches and compares gradients, updated weights,
+optimizer state and validation results.
+
+When Python compatibility and standalone deployment compete for design
+time, prioritize the Python use case. Keep existing native and WebAssembly
+builds working. Revisit broader standalone language goals after we have
+more experience migrating Python projects.
 
 ## What comes next
 
-Follow `group["params"]` from a PyTorch optimizer into the
-[epoch setup](../workloads/causal_epoch/src/optimizer.goo).
-Check which types Goo can keep while preserving parameter identity,
-group order, custom optimizers and the existing validation errors.
+Start with `group["params"]` in the [epoch setup](../workloads/causal_epoch/src/optimizer.goo).
+PyTorch 2.15.0 declares `Optimizer.param_groups` as `list[dict[str, Any]]`.
+Even with those annotations, Goo sees each parameter as `PyObject`.
+Today a [local check](python.md#check-a-single-result) such as
+`param$Tensor` keeps the original tensor. Can we carry that type
+through the training loop without copying the group or writing an
+adapter for each optimizer?
+
+Compare PyTorch’s AdamW with a custom optimizer that has no type
+annotations. Check that Python still sees the original lists and
+parameters in order, that Goo sees replaced gradients, and that
+[invalid inputs](../tests/causal_epoch_errors.py) raise the same errors.
+Use the results to guide the [language design discussion](../rfcs/README.md).
+
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -22,7 +46,7 @@ same seed gave different results. Hardware tests stay optional.
 
 | Goal | Entry point | What to check |
 | --- | --- | --- |
-| Process a corpus without installing Python packages | [Corpus statistics](../examples/corpus_stats.goo) and [JSON Lines](../examples/jsonl_stats.goo) | The same counts on Wasm, bytecode and native Linux |
+| Call Goo from Python | [Try the tokenizer](../README.md#try-it) | Pass Python bytes and keyword arguments, get token IDs and recover the original bytes |
 | Move a function into Goo | [Typed Python calls](python.md#declare-a-typed-python-function) and [compiled extensions](python.md#compile-a-python-extension) | Existing Python callers keep working with the same values and exceptions |
 | Install a Goo component | [Build a wheel](python.md#install-a-compiled-module) | A fresh Python environment runs the original client without the source package |
 | Work with a library that keeps a callable | [Callbacks](python.md#pass-a-goo-callback-to-python) and a [gradient hook](../workloads/byte_lm/README.md#scale-a-parameter-gradient) | The hook remains usable after its creator returns and can be removed |
@@ -34,13 +58,13 @@ same seed gave different results. Hardware tests stay optional.
 | Continue a batch of prompts | [Rotary generation](../workloads/rotary_lm/README.md#generate-from-padded-prompts) | Compare generated IDs, cache memory and latency on the target device |
 | Optimize a numerical operation | [CPU and CUDA kernels](kernels.md) | Compare outputs and gradients with an independent implementation before timing |
 | Verify a complete step | [Training checks](../workloads/byte_lm/README.md#verify-against-pytorch) | Compare logits, loss, gradients, updated parameters and saved weights |
+| Process a corpus without installing Python packages | [Corpus statistics](../examples/corpus_stats.goo) and [JSON Lines](../examples/jsonl_stats.goo) | The same counts on Wasm, bytecode and native Linux |
 
-Keep portable preprocessing in a package that uses the
-[standard library](standard_library.md). Give a Python-facing package an
-explicit dependency on it. The [target guide](targets.md) describes
-which host capabilities each build needs. Python imports require a
-Python host. A native executable that calls PyTorch still needs a
-matching CPython environment.
+The [byte language model](../workloads/byte_lm/README.md) shows how
+both kinds of code fit together. Its [loader](../workloads/byte_lm/src/loader.goo)
+uses PyTorch and the [Goo tokenizer](../packages/bpe/README.md).
+The tokenizer can also run on its own on WebAssembly or native Linux.
+The model still [needs CPython](targets.md) when compiled to native code.
 
 ## Completed milestones
 

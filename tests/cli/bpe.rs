@@ -32,19 +32,29 @@ fn verify_module(target: &str, suffix: &str) {
     "{}",
     String::from_utf8_lossy(&result.stderr)
   );
-  let script = format!(
-    "import sys\nsys.path.insert(0, '.')\n{}\n{}",
-    rfc_sample(GUIDE, "python"),
-    rfc_sample(STREAM, "python")
-  );
-  assert!(
-    Command::new(python)
+  for (doc, expected) in [
+    (include_str!("../../README.md"), "[257, 256]\n"),
+    (GUIDE, ""),
+    (STREAM, ""),
+  ] {
+    let sample = rfc_sample(doc, "python");
+    let script = format!("import sys\nsys.path.insert(0, '.')\n{sample}");
+    let result = Command::new(&python)
       .current_dir(root)
       .args(["-I", "-S", "-c", &script])
-      .status()
-      .unwrap()
-      .success()
-  );
+      .output()
+      .unwrap();
+    assert!(
+      result.status.success(),
+      "{sample}\n{}",
+      String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+      String::from_utf8(result.stdout).unwrap(),
+      expected,
+      "{sample}"
+    );
+  }
 }
 
 #[test]
