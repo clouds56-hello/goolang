@@ -1058,13 +1058,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         let signature = match env.python.attribute(env.scopes, receiver, name) {
           Some(ty) if ty.is_python() => env.python.invoke(env.scopes, &ty, name.span),
           Some(_) => return None,
-          None => env.python.method(env.scopes, receiver, name),
+          None => self.python_method_signature(receiver, name, args, named, locals),
         };
         Some((signature, None))
       } else if let Some(function) = local.as_ref().filter(|ty| ty.is_python()) {
         let signature = self
           .builder
-          .python_signature(function, python::Site::Name(name), locals);
+          .python_function_signature(function, name, locals);
         Some((signature, first.as_ref()))
       } else {
         None

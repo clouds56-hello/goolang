@@ -9,10 +9,10 @@ tensor storage, autograd and the default optimizer.
 ## What comes next
 
 The [mixed batch client](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
-checks membership before reading an optional key. Python projects
-often use `batch.get("labels")` for this operation. Investigate how
-to keep the inferred field type with an omitted or explicit default
-and preserve overridden methods and their evaluation order.
+declares a view of a specific DataLoader. The loop only needs an
+iterable of batches. Investigate accepting an existing Python
+`Iterable[Batch]`, including loaders and generators, while checking
+each item lazily and keeping a one-shot iterator resumable.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -865,6 +865,15 @@ passes tensors to the model and keeps the file name and optional
 labels for the callback. The [comparison](../tests/fixtures/predictor_mixed.py)
 checks identical tensors, hook order, logits, gradients and AdamW
 updates on both Python hosts, with FP32 and FP64 weights.
+
+### 94. Keep the result of a Python dictionary default typed
+
+[TypedDict.get](../rfcs/0272-python-typed-dict-get.md) gives
+`Tensor | None` for `batch.get("labels")`. An integer field and an
+integer default give `int`, as in [PyTorch attention options](python.md#read-a-python-typeddict).
+[Method tests](../tests/fixtures/typed_dict_get.py) verify default
+evaluation on a hit, custom overrides, unchanged exceptions and
+the identity of objects returned through either path.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

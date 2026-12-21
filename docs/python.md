@@ -474,13 +474,13 @@ and a Boolean from the options for an attention kernel.
 use python::torch::nn::attention::flex_attention::FlexKernelOptions;
 
 pub fn describe(options: FlexKernelOptions) -> (int, bool) {
-  let width = options["BLOCK_M"];
-  let scaled = "PRESCALE_QK" in options && options["PRESCALE_QK"];
+  let width = options.get("BLOCK_M", 64);
+  let scaled = options.get("PRESCALE_QK", false);
   (width, scaled)
 }
 
 fn main() {
-  let options = FlexKernelOptions(BLOCK_M: 64, PRESCALE_QK: true);
+  let options = FlexKernelOptions(PRESCALE_QK: true);
   let (width, scaled) = describe(options);
   println(width, scaled);
 }
@@ -510,6 +510,24 @@ If another reference replaces a value, the next read sees the change.
   `Batch | None` at a Python boundary. To distinguish two different
   dictionaries, use your own condition and an explicit `$Batch`
   check.
+
+### Supply a default with get
+
+In the attention example, `BLOCK_M` defaults to `64`. The field
+and default are integers, so `width` has type `int`. A different
+default can give a union. For example, `batch.get("count", "unknown")`
+gives `int | str` when `count` has type `int`.
+
+With a [mixed batch](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict),
+`let labels = batch.get("labels");` gives `Tensor | None`. This
+handles a missing key and a stored `None` identically. Even required
+fields can be missing from a live Python dictionary. To distinguish
+these cases, test membership and use `batch["labels"]`.
+
+Python looks up `get`, evaluates the default even on a hit and calls
+the method once. Goo checks only the result. A computed key, an
+unknown default type, expanded arguments or an ambiguous union
+keeps the call dynamic. See the [runnable example](../rfcs/0272-python-typed-dict-get.md#guide).
 
 ## Assign Python attributes and items
 

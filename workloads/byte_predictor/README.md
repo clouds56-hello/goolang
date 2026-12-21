@@ -281,7 +281,10 @@ predict.txt False (1, 2, 256)
 ```
 
 An absent `"labels"` key takes the `else` branch. A present label
-must be a tensor. The [mixed batch test](../../tests/fixtures/predictor_mixed.py)
+must be a tensor. If the producer also uses `None` for a missing
+label, replace that line with `let labels = batch.get("labels");`.
+Goo [infers the optional result](../../docs/python.md#supply-a-default-with-get)
+and Python handles the lookup. The [mixed batch test](../../tests/fixtures/predictor_mixed.py)
 compares hook order, tensor identity, logits, gradients and updated
 weights against a Python forward pass.
 

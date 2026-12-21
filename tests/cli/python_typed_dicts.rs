@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "python_typed_dict_get.rs"]
+mod get;
+
 const GUIDE: &str = include_str!("../../rfcs/0271-python-typed-dicts.md");
 
 #[test]
@@ -492,6 +495,7 @@ sys.path.insert(0, ".")
 import client
 from torch.nn.attention.flex_attention import FlexKernelOptions
 
+assert client.describe({}) == (64, False)
 options = FlexKernelOptions(BLOCK_M=32)
 assert client.describe(options) == (32, False)
 options["PRESCALE_QK"] = True

@@ -41,7 +41,7 @@ def compare(dtype):
     events.append("receive")
     batch = prepared[-1]
     assert source == batch["source"]
-    assert labels is batch.get("labels")
+    assert client.labels(batch) is labels is batch.get("labels")
     hidden, _ = reference.recurrent(reference.embedding(batch["input_ids"]))
     expected = reference.output(hidden) * 0.5
     assert torch.equal(expected, logits)
@@ -89,6 +89,7 @@ events = []
 handle = model.register_forward_pre_hook(lambda *_: events.append("called"))
 try:
   valid = prepare(samples[:2])
+  assert client.labels({"labels": None}) is None
   for key, value, error in [
     ("labels", None, TypeError),
     ("labels", "wrong", TypeError),

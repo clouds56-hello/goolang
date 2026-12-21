@@ -1,0 +1,70 @@
+use python::{api, PyObject};
+use python::boxes::Token;
+use python::builtins::dict as Mapping;
+
+type Row = api::Batch;
+
+#[pyi] impl Mapping {
+  #[protocol(getitem)] fn read(self, _: str) -> str;
+}
+
+multi fn kind(x: int) -> str { "int" }
+multi fn kind(x: str) -> str { "str" }
+multi fn kind(x: Token) -> str { "token" }
+multi fn kind(x: Row) -> str { "row" }
+multi fn kind(x: PyObject) -> str { "dynamic" }
+
+pub fn label(row: Row) -> str | None { row.get("label") }
+pub fn count(row: Row) -> int | None { row.get("count") }
+pub fn source(row: Row) -> str | None { row.get("source", None) }
+pub fn saved(row: Row) -> PyObject { row.get }
+pub fn explicit(row: Row) -> str { row["count"].upper() }
+pub fn fallback(row: Row, n: i32) -> int {
+  assert(kind(row.get("count", n)) == "int");
+  row.get("count", n)
+}
+pub fn maybe(row: Row, n: i32 | None) -> int | None { row.get("count", n) }
+pub fn describe(row: Row, text: str) -> str {
+  let x = row.get("count", text);
+  if x is str { return x.upper(); }
+  str(x + 1n)
+}
+pub fn pair(row: Row, d: (str, Token)) -> (str, Token) { row.get("pair", d) }
+pub fn live(row: Row, default: Token) -> Token {
+  assert(kind(row.get("value", default)) == "token");
+  row.get("value", default)
+}
+pub fn parent(row: Row, default: Row) -> Row {
+  assert(kind(row.get("previous", default)) == "row");
+  row.get("previous", default)
+}
+pub fn outer(row: Row) -> int | None {
+  let parent = row.get("previous");
+  if parent is None { return None; }
+  parent.get("count")
+}
+pub fn names(rows: [Row], fallback: str) -> [str] {
+  [row.get("source", fallback).upper() for row in rows]
+}
+pub fn order(make: PyObject, supply: PyObject) -> int {
+  (make()$Row).get("count", supply()$int)
+}
+pub fn recover(row: Row) -> bool {
+  PyObject::attempt(() => row.get("count", 0)).is_err()
+}
+
+pub fn argument(row: Row, other: PyObject) -> PyObject { row.get("count", other) }
+pub fn key(row: Row, name: str) -> PyObject { row.get(name, 0) }
+pub fn unknown(row: Row) -> PyObject { row.get("invalid", 0) }
+pub fn multiple(row: Row, other: api::Common) -> PyObject {
+  assert(kind(row.get("previous", other)) == "dynamic");
+  row.get("previous", other)
+}
+pub fn mutable(row: Row) -> PyObject {
+  let codes = row.get("codes");
+  codes[0] = 7;
+  codes
+}
+pub fn keyword(row: Row) -> PyObject { row.get("count", default: 2) }
+pub fn spread(row: Row, args: PyObject) -> PyObject { row.get("count", *args) }
+pub fn extra(row: Row) -> PyObject { row.get("count", 1, 2) }

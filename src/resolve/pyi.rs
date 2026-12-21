@@ -221,15 +221,26 @@ impl Interfaces {
     }
   }
 
-  pub fn method(&self, scopes: &Scopes, ty: &Ty, member: &Ident) -> Option<Arc<Callable>> {
+  pub fn method<'a>(
+    &self,
+    scopes: &Scopes,
+    ty: &Ty,
+    member: &Ident,
+    get_args: impl FnOnce() -> Option<(&'a str, Ty)>,
+  ) -> Option<Arc<Callable>> {
     let path = ty.python_class()?;
     match self.declared(ty, member) {
       Some(Member::Method(signature)) => Some(signature.clone()),
       Some(Member::Attribute(_)) => None,
       None => {
-        self
-          .sources(scopes, member.span)?
-          .lookup(path, Some(&member.value), ty.python_view())
+        let sources = self.sources(scopes, member.span)?;
+        if let Ty::PythonTypedDict(dict) = ty
+          && member.value == "get"
+        {
+          let (key, default) = get_args()?;
+          return sources.dict_get(dict, key, default);
+        }
+        sources.lookup(path, Some(&member.value), ty.python_view())
       }
     }
   }

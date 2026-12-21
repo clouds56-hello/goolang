@@ -33,6 +33,35 @@ impl Sources {
     index.dict_items.insert(id, sig.clone());
     sig
   }
+
+  pub(in crate::resolve::pyi) fn dict_get(&self, path: &str, key: &str, default: Ty) -> Signature {
+    let field = self.dict_item(path, key)?;
+    // Both integer widths cross into Python as int. The method can
+    // return either the current value or the supplied default, even
+    // for a required key in a dictionary that has since been edited.
+    let mut arms = match default {
+      Ty::Union(arms) => arms,
+      value => vec![value],
+    };
+    for arm in &mut arms {
+      if *arm == Ty::I32 {
+        *arm = Ty::Int;
+      }
+    }
+    arms.push(field.result.clone());
+    let result = Ty::union(arms);
+    if !result.valid_python_item() {
+      return None;
+    }
+    TypeSize::default().include(&result, Span::default()).ok()?;
+    Some(Arc::new(Callable {
+      name: format!("{path}.get({key:?})"),
+      params: None,
+      result,
+      alternatives: Vec::new(),
+      source: field.source.clone(),
+    }))
+  }
 }
 
 impl Index {

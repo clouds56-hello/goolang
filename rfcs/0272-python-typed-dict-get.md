@@ -1,6 +1,6 @@
 # RFC 0272 · Infer TypedDict.get results
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Dictionary fields](0271-python-typed-dicts.md), [Python calls](0259-python-type-sources.md), [Checked unions](0263-python-union-types.md)
 
@@ -114,4 +114,18 @@ separate decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after Codex self-review. The [checker](../src/check/python.rs)
+uses the same key and default evidence for overloads and checked
+calls. The [resolver](../src/resolve/pyi/sources/typed_dicts.rs)
+reuses the source field and forms a checked union without adding a
+second lookup. Keeping `get` separate from `[]` preserves the behavior
+of subclasses that define different operations.
+
+[Client tests](../tests/cli/python_typed_dict_get.rs) cover aliases,
+the guide, explicit signatures, nested and scalar defaults, overloads,
+dynamic cases and diagnostics on CPython 3.12, 3.13 and 3.14. A
+[custom dictionary](../tests/fixtures/typed_dict_get.py) rejects
+membership and subscription and verifies that the default can change
+an existing value before the method runs. The [attention example](../docs/python.md#read-a-python-typeddict)
+and [mixed DataLoader](../tests/fixtures/predictor_mixed.py) ran on
+both Python hosts with PyTorch.

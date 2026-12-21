@@ -23,26 +23,21 @@ impl Site<'_> {
 }
 
 impl Builder<'_, '_> {
-  pub(super) fn python_signature(
+  pub(super) fn python_function_signature(
     &self,
     function: &Ty,
-    site: Site<'_>,
+    name: &Ident,
     locals: Option<&related::Scope<'_>>,
   ) -> Option<Arc<Callable>> {
     let interfaces = &self.env.python;
-    if let Site::Method(receiver, name) = site {
-      return interfaces.method(self.env.scopes, receiver, name);
+    let key = name.local_key();
+    if !self.vars.contains_key(key.as_ref())
+      && !self.spreads.contains_key(&name.value)
+      && !locals.is_some_and(|scope| scope.contains_key(key.as_ref()))
+    {
+      return interfaces.function(self.env.scopes, name);
     }
-    if let Site::Name(name) = site {
-      let key = name.local_key();
-      if !self.vars.contains_key(key.as_ref())
-        && !self.spreads.contains_key(&name.value)
-        && !locals.is_some_and(|scope| scope.contains_key(key.as_ref()))
-      {
-        return interfaces.function(self.env.scopes, name);
-      }
-    }
-    interfaces.invoke(self.env.scopes, function, site.span())
+    interfaces.invoke(self.env.scopes, function, name.span)
   }
 }
 
@@ -54,6 +49,34 @@ fn expanded(positional: &[Expr], named: &[(Ident, Expr)]) -> bool {
 }
 
 impl related::Preview<'_, '_, '_> {
+  pub(super) fn python_method_signature(
+    &mut self,
+    receiver: &Ty,
+    name: &Ident,
+    positional: &[Expr],
+    named: &[(Ident, Expr)],
+    locals: Option<&related::Scope<'_>>,
+  ) -> Option<Arc<Callable>> {
+    let env = self.builder.env;
+    // Only TypedDict.get needs the default's type. Use the same
+    // evidence during overload resolution and the actual call.
+    env.python.method(env.scopes, receiver, name, || {
+      if !named.is_empty() || expanded(positional, named) {
+        return None;
+      }
+      let (key, rest) = positional.split_first()?;
+      let ExprKind::Str(key) = &key.value else {
+        return None;
+      };
+      let default = match rest {
+        [] => Ty::NoneType,
+        [value] => self.expr(value, locals).filter(related::usable_hint)?,
+        _ => return None,
+      };
+      Some((key.as_str(), default))
+    })
+  }
+
   pub(super) fn python_item_selection<'s>(
     &mut self,
     signature: &'s Callable,
@@ -778,7 +801,17 @@ impl Builder<'_, '_> {
       .filter(|(_, expr)| !matches!(expr.value, ExprKind::Starred(_)))
       .map(|(name, _)| name);
     crate::resolve::unique(explicit, "named argument")?;
-    let signature = self.python_signature(&function.ty, site, None);
+    let signature = match site {
+      Site::Name(name) => self.python_function_signature(&function.ty, name, None),
+      Site::Value(span) => self.env.python.invoke(self.env.scopes, &function.ty, span),
+      Site::Method(receiver, name) => related::Preview::for_call(self).python_method_signature(
+        receiver,
+        name,
+        positional,
+        named,
+        Some(&related::Scope::new()),
+      ),
+    };
     let signature = signature.as_deref();
     if expanded(positional, named) {
       let value = self.expanded_call(function.reg, first, positional, named, span)?;
