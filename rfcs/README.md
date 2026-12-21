@@ -319,3 +319,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0291](0291-structural-interfaces.md) | Structural interfaces | Implemented, extended by [0292](0292-interface-bounds.md) and [0293](0293-interface-protocols.md) |
 | [0292](0292-interface-bounds.md) | Interface bounds on function type parameters | Implemented |
 | [0293](0293-interface-protocols.md) | Length and indexing through structural interfaces | Implemented |
+| [0294](0294-type-requirements.md) | Inferred type requirements | Accepted |
