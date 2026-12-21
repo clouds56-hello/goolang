@@ -102,7 +102,7 @@ impl Writer {
   }
 
   fn scan(self, path: str) -> Result<Pairs, str> {
-    with py::open(path, "rb") as input {
+    with input = py::open(path, "rb") {
       let stamp = snapshot(input);
       // Isolate temporary JSON values and Python handles per chunk.
       let next = PyObject::callback(() => self.chunk(input));

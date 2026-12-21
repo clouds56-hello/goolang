@@ -35,7 +35,7 @@ impl Stage {
 }
 
 fn main() {
-  with stage(1) as a, stage(a + 1) as b, stage(b + 1) {
+  with a = stage(1), b = stage(a + 1), stage(b + 1) {
     println("body", a, b);
   }
 }
@@ -51,27 +51,26 @@ finish 2
 finish 1
 ```
 
-`with stage(b) as a, stage(2) as b { ... }` fails if no outer `b`
+`with a = stage(b), b = stage(2) { ... }` fails if no outer `b`
 exists. The second binding starts only after its own successful
 entry. `with stage(1), { ... }` is also an error.
 
 ## Rules
 
 - A `with` statement has one or more comma-separated items and a
-  block. Each item is a manager expression with an optional
-  `as name` or `as _`. Require another item after every comma.
+  block. Each item is a manager expression optionally preceded by
+  `name =` or `_ =`. Require another item after every comma.
   A newline has no effect. Commas within expressions keep their
   usual roles, including in calls and generic arguments.
 - Use the existing context statement lookahead. In particular,
   `with(x)` remains a valid call and `{with(x), y}` remains a set
   expression. A grouped first manager before a comma therefore
-  needs an explicit binding, such as `with (Stage { number: 1 })
-  as _, stage(2) { ... }`. Subsequent items may start with an
-  identifier, macro invocation, macro variable or parentheses.
+  needs an explicit binding, such as
+  `with _ = (Stage { number: 1 }), stage(2) { ... }`.
   Parenthesize a record literal as usual. Do not reinterpret a
   tuple expression as a list of managers.
-- Give `with a as x, b as y { body }` exactly the meaning of
-  `with a as x { with b as y { body } }`. Apply the same rule to
+- Give `with x = a, y = b { body }` exactly the meaning of
+  `with x = a { with y = b { body } }`. Apply the same rule to
   the rest of a longer list. Enter each manager once from left to
   right. The immutable result binding is visible in later items
   and in the body. The usual rules for shadowing, lexical protocol
@@ -93,7 +92,7 @@ A separate group protocol would have to represent unrelated entry
 types and partial failure. Parsing the list into nested statements
 keeps a single implementation of those behaviors. A whole-list
 parenthesis convention could consume existing calls or tuples.
-Requiring `as _` on a grouped first expression before a comma
+Requiring a binding or `_ =` on a grouped first expression before a comma
 keeps those spellings available.
 
 ## Compatibility
@@ -114,16 +113,20 @@ checks and verify both wheel types.
 
 ## Open questions
 
-Patterns after `as` and asynchronous managers remain separate
+Patterns in bindings and asynchronous managers remain separate
 design questions.
 
 ## Decision and evidence
 
+On 2026-12-22 each item adopted the [binding prefix](0150-core-context-managers.md)
+to keep mixed headers consistent with single managers. For example,
+the training loop uses `with side = warmup, cuda::stream(side)`.
+
 Implemented by [parsing](../src/parser.rs) each additional item
 inside a nested block. The existing checker and emitters handle
-evaluation, binding scope and cleanup on every target. Retaining
-the original lookahead keeps calls named `with` in set expressions
-unambiguous. The grouping affects no existing binary format.
+evaluation, binding scope and cleanup on every target. Looking for a
+block after `with(x)` preserves calls in set expressions.
+The grouping affects no existing binary format.
 
 The [guide and control-flow cases](../tests/conformance/contexts.rs)
 passed on Wasm, Python and native Linux. [Order checks](../tests/order.rs)

@@ -20,7 +20,7 @@ struct BaseFile {
 impl BaseFile {
   fn inspect(path: str) -> Result<Self, str> {
     let stamp = metadata(path);
-    with py::open(path, "rb") as file {
+    with file = py::open(path, "rb") {
       let digest = str(hashlib::file_digest(file, "sha256").hexdigest());
       let base = Self { path, stamp, digest };
       base.verify()?;

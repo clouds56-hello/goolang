@@ -4,9 +4,8 @@
 **Opened** 2026-12-19
 **Related work** [Python imports](0141-python-imports.md), [Native Python](0143-native-python.md), [Extensions](0144-python-extensions.md)
 
-[RFC 0150](0150-core-context-managers.md) extends `with` to Goo values
-and parenthesized expressions. The rules below describe the original
-`PyObject` protocol.
+See [RFC 0150](0150-core-context-managers.md) for Goo values and
+[RFC 0224](0224-multiple-context-managers.md) for multiple managers.
 
 ## Problem
 
@@ -19,7 +18,27 @@ locks.
 
 ## Guide
 
-Save the program as `lines.goo` and run `goo run lines.goo -t python`
+Write `with name = manager { ... }` when you need the result of
+`__enter__`. For a scope alone, write `with manager { ... }`.
+Save this as `stream.goo` and run `goo run stream.goo -t python`.
+
+```rust
+use python::io::StringIO;
+
+fn main() {
+  with stream = StringIO() {
+    stream.write("Goo");
+    println(str(stream.getvalue()));
+  }
+}
+```
+
+```text
+Goo
+```
+
+To inspect the manager after the block, keep it in a local variable.
+Run the following `lines.goo` program with `goo run lines.goo -t python`
 or `goo run lines.goo -t native`. The file-like object closes when
 execution leaves the block. The inner manager suppresses the conversion
 error so execution resumes after that block.
@@ -31,7 +50,7 @@ use python::builtins as py;
 
 fn main() {
   let source = StringIO("first\nsecond\n");
-  with source as reader {
+  with reader = source {
     println(str(reader.readline().strip()));
     with suppress(py::ValueError) {
       py::int("invalid");
@@ -47,18 +66,16 @@ first
 second
 ```
 
-`with source as reader { println(reader); }` binds `reader` inside
+`with reader = source { println(reader); }` binds `reader` inside
 the block. Using `reader` after the block is a scope error. Keep the
 original `source` binding if you need to inspect it later. To use a
 Python manager for a Goo string, wrap the string in `StringIO(text)`.
 
 ## Rules
 
-- The statement is `with manager { ... }` or `with manager as name { ... }`.
-  The manager expression begins with an identifier, including a local
-  name or an imported path, and must have type `PyObject`. It is
-  evaluated once. Each block introduces a lexical scope and has the
-  same unit-result rule as a loop body. Nest blocks for multiple managers.
+- Apply the [context binding rules](0150-core-context-managers.md).
+  A Python manager is evaluated once. Each block introduces a lexical
+  scope and has the same unit-result rule as a loop body.
 - Follow the synchronous [Python context manager protocol](https://docs.python.org/3/reference/compound_stmts.html#the-with-statement).
   Resolve the special methods on the type and retain the exit callable
   across the body. Bind the result of `__enter__` as an immutable
@@ -107,10 +124,13 @@ an actual CUDA workload.
 
 ## Open questions
 
-Asynchronous managers, patterns in the `as` clause and a general
+Asynchronous managers, patterns in the binding and a general
 exception-handling syntax would need separate designs.
 
 ## Decision and evidence
+
+On 2026-12-22 the binding moved before the manager so the local name
+appears in the same position as in a `let` initializer.
 
 The byte transformer exposed a need to restore PyTorch's thread-local
 state reliably. Reuse Python's established synchronous protocol and
@@ -118,7 +138,7 @@ Goo's lexical block rules.
 
 The [bytecode emitter](../src/python/emit/contexts.rs) and
 [native runtime](../src/native/contexts.c) implement the protocol.
-The [CLI tests](../tests/cli/contexts.rs) run this guide, check lexical
+The [CLI tests](../tests/cli/contexts.rs) run both examples, check lexical
 diagnostics and exercise wide and deeply nested exception ranges.
 The [shared host suite](../tests/contexts.py) passed on CPython 3.12,
 3.13 and 3.14 for bytecode modules and native extensions, including

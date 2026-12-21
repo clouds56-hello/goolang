@@ -67,7 +67,7 @@ pub fn dispatch(layer: UserList, x: PyObject) -> PyObject {
 
 pub fn open(manager: UserList) -> str {
   let mut result = "";
-  with manager as value {
+  with value = manager {
     result = value$str;
   }
   result

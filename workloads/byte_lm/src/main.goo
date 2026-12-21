@@ -254,18 +254,18 @@ fn train(
         Option::None => 0,
         Option::Some(saved) => count(saved.cursor, "shard"),
       };
-      with ExitStack() as stack {
+      with stack = ExitStack() {
         let series = Series { files: training.parts, stack };
         run(Stream::part(series, part, i32(chars), group_size, context));
       }
     } else if let Option::Some(records) = source {
       run(Stream::new(Reader::records(records), i32(chars), group_size, context));
     } else if width > 1 {
-      with py::open(training.path, "rb") as reader {
+      with reader = py::open(training.path, "rb") {
         run(Stream::new(Reader::Packed(reader, width), i32(chars), group_size, context));
       }
     } else {
-      with open_corpus() as reader {
+      with reader = open_corpus() {
         run(Stream::new(Reader::Text(reader), i32(chars), group_size, context));
       }
     }

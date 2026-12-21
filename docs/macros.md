@@ -112,7 +112,7 @@ impl Batch {
 
 fn main() {
   let batch = Batch { items: [2, 3] };
-  with batch as items { println(items.sum()); }
+  with items = batch { println(items.sum()); }
 }
 ```
 

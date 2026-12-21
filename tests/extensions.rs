@@ -97,7 +97,7 @@ fn goo_contexts_in_an_extension_without_python_imports() {
       fn exit(self) { assert(self.ready); }
     }
     pub fn read(ready: bool, index: i32) -> i32 {
-      with (Stage { ready }) as number { return [number][index]; }
+      with number = (Stage { ready }) { return [number][index]; }
     }
     "#,
   )

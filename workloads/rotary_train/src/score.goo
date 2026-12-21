@@ -62,7 +62,7 @@ fn score(
   }
   let limit = int(model.config["max_length"]);
   let reader = PairReader { fields, tokenizer, vocab, limit };
-  with ExitStack() as stack, py::open(pending, "wb") as file {
+  with stack = ExitStack(), file = py::open(pending, "wb") {
     let pairs = reader.read(input, stack)?;
     let windows = Windows::ordered(Layout::Pairs(pairs), pairs.rows, limit - 1, batch, device);
     let send = PyObject::callback((records: PyObject) => write_rows(file, records));

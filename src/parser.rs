@@ -1286,23 +1286,35 @@ impl<'s> Parser<'s> {
       return false;
     }
     let next = self.tokens[self.pos + 1].value.text();
+    // A grouped manager needs a block. Keep `with(x)` available as a call.
     valid_identifier(next)
       || matches!(next, "@" | "$")
-      || next == "(" && matches!(self.after_parentheses(self.pos + 1), Some("as" | "{"))
+      || next == "(" && self.after_parentheses(self.pos + 1) == Some("{")
   }
 
   fn context_statement(&mut self) -> Result<StmtKind> {
+    let name = if valid_identifier(self.text()) && self.tokens[self.pos + 1].value.text() == "=" {
+      let name = self.ident()?;
+      self.pos += 1;
+      Some(name)
+    } else {
+      None
+    };
+    if !valid_identifier(self.text()) && !matches!(self.text(), "@" | "$" | "(") {
+      let after = self.tokens[self.pos - 1].value.text();
+      return Err(
+        self
+          .span()
+          .error(format!("expected a context manager after `{after}`")),
+      );
+    }
     let manager = self.expr_bp(0, ExprMode::bound(false))?;
-    let name = self.eat("as").then(|| self.ident()).transpose()?;
     let comma = self.span();
     let body = if self.eat(",") {
       // A later manager is inside the previous binding and its cleanup.
       // Charge the same nesting depth as an explicit intervening block.
       self.nested(|p| {
         let start = p.span();
-        if !valid_identifier(p.text()) && !matches!(p.text(), "@" | "$" | "(") {
-          return Err(start.error("expected a context manager after `,`"));
-        }
         let inner = p.context_statement()?;
         Ok(Block {
           span: p.since(comma),

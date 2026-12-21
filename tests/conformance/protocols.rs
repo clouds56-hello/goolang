@@ -16,7 +16,7 @@ fn receiver_aliases_share_visibility_precedence_and_type_arguments() {
       println(len(scores), scores.len(), count(), Series::size(scores));
       let iter = (x: Series<i32>) => [0];
       let enter = 0;
-      with scores as rows {
+      with rows = scores {
         println([x + 1 for x in rows], rows.iter());
       }
       let fallback = iter;
@@ -56,7 +56,7 @@ fn using_callbacks_in_default_expressions_follow_both_method_names() {
     }
     fn report(s: Stage, measure: (i32) => i32, record: (str) => (),
       count: i32 = len(s), again: i32 = s.size(),
-      value: i32 = { let mut v = 0; with s as n { v = n; } v }
+      value: i32 = { let mut v = 0; with n = s { v = n; } v }
     ) { println(str(s), count, again, value); }
     fn main() {
       report(Stage::Start, x => x + 10, label => println(label));

@@ -228,7 +228,7 @@ fn implicit_lookups_follow_the_header_when_the_operand_is_spliced() {
     fn exit(b: Batch) { println("template"); }
     fn iter(b: Batch) -> [i32] { [b.id, 2] }
     macro explain($e) {
-      with $e as n { println(n); }
+      with n = $e { println(n); }
       println([x for x in $e]);
     }
     macro create() { Batch { id: 4 } }
@@ -245,7 +245,7 @@ fn implicit_lookups_follow_the_header_when_the_operand_is_spliced() {
     fn main() {
       let batch = Batch { id: 3 };
       @tasks::explain(batch);
-      with @tasks::create() as n { println(n); }
+      with n = @tasks::create() { println(n); }
       println([x for x in @tasks::create()]);
     }
   "#,

@@ -27,7 +27,7 @@ fn protocol_visibility_follows_the_written_method_across_packages() {
   let caller = r#"
     fn main() {
       let record = Input { xs: [2, 3] };
-      with record as batch {
+      with batch = record {
         println(len(batch), batch.size(), Input::size(batch));
         for n in batch { println(n); }
       }

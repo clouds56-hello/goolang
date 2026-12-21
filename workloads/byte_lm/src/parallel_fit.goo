@@ -116,7 +116,7 @@ pub fn fine_tune_parallel(base: str, shards: [str], output: str) -> Result<(), s
   let rank = i32(dist::get_rank());
   let files = together(Files::new(base, shards, output))?;
   let job = together(Training::new(files, rank))?;
-  with py::open(shards[rank], "rb") as file {
+  with file = py::open(shards[rank], "rb") {
     return job.run(file);
   }
   Result::Err("parallel training did not finish")

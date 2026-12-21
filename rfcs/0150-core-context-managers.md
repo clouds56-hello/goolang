@@ -32,7 +32,7 @@ impl Stage {
 }
 
 fn train(stage: Stage) -> i32 {
-  with stage as name {
+  with name = stage {
     println("running", name);
     return 42;
   }
@@ -51,7 +51,7 @@ end update
 ```
 
 `name` is a `str`. The original `Stage` receives both calls. Omit
-`as name` to discard the entry result. Use parentheses around a record
+`name =` to discard the entry result. Use parentheses around a record
 literal, as in `with (Stage { name: "probe" }) { measure(); }`.
 
 An exit method such as `fn exit(self) -> bool { true }` is rejected.
@@ -60,10 +60,12 @@ Give it the result type `()` by omitting the return annotation. Use
 
 ## Rules
 
-- Keep `with manager { ... }` and `with manager as name { ... }` as
-  statements. The manager starts with an identifier or a parenthesized
-  expression. Parse `with(x)` as an ordinary call unless the closing
-  parenthesis is followed by the binding or block of a `with` statement.
+- Write `with name = manager { ... }` or `with manager { ... }`.
+  Only an identifier followed by a single `=` at the start of the
+  item introduces a binding. Comparisons and named call arguments
+  keep their usual meaning. A manager can start with an identifier,
+  a macro invocation, a macro variable or parentheses. Parse `with(x)`
+  as a call unless the closing parenthesis is followed by the block.
 - Evaluate the manager expression once and keep its value through the
   block. For a Goo value check `manager.enter()` and `manager.exit()`
   at the header. Use the lookup order of a dot call with no written
@@ -71,10 +73,11 @@ Give it the result type `()` by omitting the return annotation. Use
   then a callable field. A sibling file alone supplies no free function.
   Ordinary visibility, overloads, generics and defaults apply.
 - Invoke `enter` first. Its result may have any type. The optional
-  binding is immutable, local to the block and can shadow an outer
-  name. `as _` discards the value. The block has unit type like a loop
-  body. A successful entry always schedules one exit on the saved
-  manager. Reassigning the source variable cannot redirect cleanup.
+  binding is immutable. It shadows an outer name only after entry, so
+  the manager expression can still read the outer value. `_ =` discards
+  the result. The block has unit type like a loop body. A successful
+  entry always schedules one exit on the saved manager. Reassigning
+  the source variable cannot redirect cleanup.
 - Call `exit` when execution leaves the block, with the lexical bindings
   of the header. Evaluate its defaults at exit. Its result must be `()`.
   Run exits innermost first on fallthrough, `return`, `?`, `break` and
@@ -84,7 +87,7 @@ Give it the result type `()` by omitting the return annotation. Use
 - A Goo exit cannot suppress a transfer. A body that always returns
   also makes the whole statement return. A failed entry skips its own
   exit. A returned `Option` or `Result` is an ordinary entry value.
-  To propagate a factory error before entry, write `with open()? as x`.
+  To propagate a factory error before entry, write `with x = open()?`.
 - A manager of type `PyObject` keeps [the Python protocol](0148-python-contexts.md)
   including exception suppression and possible fallthrough. Goo and
   Python managers can nest. An escaping Python exception runs intervening
@@ -124,10 +127,19 @@ hooks, invalid signatures, invalid block results and escaping bindings.
 
 ## Open questions
 
-Patterns in `as`, multiple managers in one header and asynchronous
-entry and exit would each need additional rules.
+Patterns in bindings and asynchronous entry and exit would each need
+additional rules. [RFC 0224](0224-multiple-context-managers.md) covers
+multiple managers in one header.
 
 ## Decision and evidence
+
+On 2026-12-22 we put the optional name before the manager to match
+the order of other initializers. The [parser](../src/parser.rs)
+recognizes the prefix independently for each item. The conformance
+tests cover comparisons, shadowing and discarded results. Across
+eight programs and packages the change preserved all 33 compared
+artifacts for CPython 3.12 through 3.14, Wasm, native Linux and
+compiled extensions.
 
 Keep one statement and select the protocol from the manager's type.
 This lets a library supply a typed resource or a pair of lexical

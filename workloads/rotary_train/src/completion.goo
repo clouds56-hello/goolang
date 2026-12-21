@@ -98,7 +98,7 @@ fn restore(
 }
 
 fn read_prompt(path: str, limit: int, width: i32, vocab: int) -> Result<PyObject, str> {
-  with py::open(path, "rb") as file {
+  with file = py::open(path, "rb") {
     let data = file.read(limit * width + 1);
     let length = int(py::len(data));
     if length > 0 && length <= limit * width {

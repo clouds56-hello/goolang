@@ -22,15 +22,15 @@ fn entry_and_exit_use_one_receiver_and_their_own_default_arguments() {
     fn main() {
       let enter = 0;
       let exit = 1;
-      with factory(3) as exit { print(exit); }
+      with exit = factory(3) { print(exit); }
       println(enter, exit);
       let mut saved = factory(6);
-      with saved as n {
+      with n = saved {
         saved = factory(9);
         print(n);
       }
       println(saved.id);
-      with (Stage { id: 2 }) as _ { print("body"); }
+      with _ = (Stage { id: 2 }) { print("body"); }
       with (saved) {}
       with(6);
       println(with(3));
@@ -51,7 +51,7 @@ fn only_scopes_crossed_by_a_loop_transfer_are_closed() {
       let answer = 'finish: loop {
         with (0) {
           'row: for row in 1..5 {
-            with row as id {
+            with id = row {
               for j in 0..4 {
                 if j == 0 { continue; }
                 with (id + 5) {
@@ -82,8 +82,8 @@ fn propagation_skips_unentered_scopes_and_leaves_active_ones_in_order() {
       fn exit(self) { print(self.label.upper()); }
     }
     fn read(value: Result<Gate, str>, word: Result<str, str>) -> Result<str, str> {
-      with (Gate { label: "a" }) as first {
-        with value? as second {
+      with first = (Gate { label: "a" }) {
+        with second = value? {
           return Result::Ok(first + second + word?);
         }
       }
@@ -113,18 +113,18 @@ fn generic_contexts_preview_exit_values_and_capture_the_entry_result() {
       fn exit(self) { print("!"); }
     }
     fn apply<S, T>(s: S, enter: (S) => T, exit: (S) => ()) -> T {
-      with s as item { return item; }
+      with item = s { return item; }
     }
     fn main() {
       let cell = Cell { item: "active" };
       let items = loop {
         if false { break []; }
-        with cell as item { break [item]; }
+        with item = cell { break [item]; }
       };
       println(items);
       let mut read = () => "";
       let item = "outer";
-      with cell as item { read = () => item; }
+      with item = cell { read = () => item; }
       let mut xs = [""];
       for i in 0..1200 { xs = [str(i)]; }
       println(read(), item, xs[0]);
@@ -142,18 +142,18 @@ fn implicit_calls_follow_callback_scope_and_initializer_inputs() {
     struct Pair { enter: () => i32, exit: () => () }
     fn use_default(m: i32, enter: (i32) => i32, exit: (i32) => (), n: i32 = {
       let mut number = 0;
-      with m as x { number = x; }
+      with x = m { number = x; }
       number
     }) -> i32 { n }
     fn main() {
       let p = Pair { enter: () => 4, exit: () => print("field") };
-      with p as value { print(value); }
+      with value = p { print(value); }
       let enter = (p: Pair) => p.enter() + 3;
       let mut exit = (p: Pair) => print("old");
-      let run = () => { with p as value { print(value); } };
+      let run = () => { with value = p { print(value); } };
       exit = _ => print("new");
       run();
-      with p as value { print(value); }
+      with value = p { print(value); }
       println(use_default(5, n => n * 2, n => print(n)));
     }
     "#,
@@ -174,7 +174,7 @@ fn implicit_methods_in_defaults_can_request_callbacks_from_earlier_parameters() 
       mode: Mode, describe: (Mode) => str, finish: (Mode) => (),
       observed: str = {
         let mut text = "";
-        with mode as label {
+        with label = mode {
           let finish = 12;
           print(finish);
           text = label;
@@ -185,7 +185,7 @@ fn implicit_methods_in_defaults_can_request_callbacks_from_earlier_parameters() 
     fn main() {
       let describe = (mode: Mode) => if mode == Mode::Train { "train" } else { "eval" };
       let finish = (mode: Mode) => print("done");
-      with Mode::Train as label { print(label); }
+      with label = Mode::Train { print(label); }
       println(observe(Mode::Eval, describe, finish));
     }
     "#,
@@ -227,7 +227,7 @@ fn pending_results_survive_recursive_calls_and_collection_during_exit() {
       }
     }
     fn descend(n: i32) -> [str] {
-      with (Step { name: f"s{n}" }) as label {
+      with label = (Step { name: f"s{n}" }) {
         if n > 0 { return descend(n - 1); }
         return [label, label + "done"];
       }
@@ -235,7 +235,7 @@ fn pending_results_survive_recursive_calls_and_collection_during_exit() {
     fn main() {
       println(descend(2));
       let read = loop {
-        with (Step { name: "last" }) as label { break () => label; }
+        with label = (Step { name: "last" }) { break () => label; }
       };
       println(read());
     }
@@ -250,6 +250,28 @@ fn multiple_context_guide() {
 }
 
 #[test]
+fn context_bindings_shadow_after_entry_and_distinguish_equality() {
+  expect(
+    r#"
+    fn enter(flag: bool) -> i32 { if flag { 1 } else { 0 } }
+    fn exit(flag: bool) { print(if flag { "+" } else { "-" }); }
+    fn ready(value: i32) -> bool { value == 1 }
+    fn main() {
+      let value = 42;
+      with value = value == 42, ready(value: value) {
+        print(value);
+      }
+      with _ = (value == 0), value == 42 {
+        print(value);
+      }
+      println(value);
+    }
+    "#,
+    "1++42+-42\n",
+  );
+}
+
+#[test]
 fn a_header_can_shadow_bindings_and_only_unwinds_entered_managers() {
   expect(
     r#"
@@ -258,7 +280,7 @@ fn a_header_can_shadow_bindings_and_only_unwinds_entered_managers() {
     fn sum(a: i32, b: i32) -> i32 { a + b }
     fn run(opt: Option<i32>) -> Option<i32> {
       let n = 1;
-      with n as x, sum(x, opt?) as x, (x + 1) as y {
+      with x = n, x = sum(x, opt?), y = (x + 1) {
         return Option::Some(x + y);
       }
     }
@@ -268,7 +290,7 @@ fn a_header_can_shadow_bindings_and_only_unwinds_entered_managers() {
       let n = 7;
       let mut saved = () => 0;
       'rows: for i in 1..4 {
-        with i as n, (n + 4) as j {
+        with n = i, j = (n + 4) {
           if i == 1 { continue 'rows; }
           saved = () => n + j;
           break 'rows;
@@ -289,7 +311,7 @@ fn a_grouped_manager_template_preserves_argument_hygiene() {
     fn exit(n: i32) { print(-n); }
     macro next($n) { $n + 1 }
     macro observe($first, $last) {
-      with $first as v, @next(v) as w, $last as z {
+      with v = $first, w = @next(v), z = $last {
         print(v + w + z);
       }
     }

@@ -39,12 +39,12 @@ fn goo_hooks_are_resolved_at_the_header_in_file_and_block_scope() {
     use mod tasks as t;
     fn main() {
       let j = Job { id: 8 };
-      with j as id, (Job { id: id + 1 }) as next {
+      with id = j, next = (Job { id: id + 1 }) {
         println(next);
         use tasks::finish as exit;
       }
       {
-        with j as name { println(name.upper()); }
+        with name = j { println(name.upper()); }
         use tasks::{label as enter, finish as exit};
       }
       with j {}
@@ -89,7 +89,7 @@ fn a_dependency_controls_the_visibility_of_each_hook() {
     fn exit(j: Job) { print("wrong"); }
     fn main() {
       let j = Job { id: 7 };
-      with j as value { print(value); }
+      with value = j { print(value); }
     }
     "#,
   );
@@ -115,7 +115,7 @@ fn reject_invalid_goo_manager_signatures_and_bindings() {
       fn enter(self) -> i32 { self.n }
       fn exit(self) {}
     }
-    fn run(t: Token) { with t as x { print(x); } }
+    fn run(t: Token) { with x = t { print(x); } }
     "#;
   for (before, after, message) in [
     (
@@ -157,7 +157,7 @@ fn reject_invalid_goo_manager_signatures_and_bindings() {
     r#"
     #[kernel] pub fn enter(x: float) -> float { x }
     fn exit(x: float) {}
-    #[kernel] pub fn invalid(x: float) -> float { with x as v { return v; } }
+    #[kernel] pub fn invalid(x: float) -> float { with v = x { return v; } }
   "#,
   );
   fails(root, &["check", "bad.goo"], "context managers");
@@ -180,14 +180,14 @@ fn generic_managers_keep_python_inference_and_goo_receiver_types() {
       with suppress(py::Exception) {
         let values = loop {
           if false { break []; }
-          with first([]) as value { break [value]; }
+          with value = first([]) { break [value]; }
         };
         println(len(values));
       }
-      with first([nullcontext(17)]) as n { println(i32(n)); }
-      with first([5]) as n { println(n * 2); }
+      with n = first([nullcontext(17)]) { println(i32(n)); }
+      with n = first([5]) { println(n * 2); }
       let enter = py::str;
-      with first([6]) as text { println(str(text) + "!"); }
+      with text = first([6]) { println(str(text) + "!"); }
     }
     "#,
   );
@@ -211,7 +211,7 @@ fn narrowing_through_nested_contexts_depends_on_exception_suppression() {
         if false { break []; }
         if value is i32 {
           let manager = value;
-          with manager as next { with next { return; } }
+          with next = manager { with next { return; } }
         }
         break [value];
       };
@@ -250,38 +250,44 @@ fn contexts_guide_and_lexical_errors() {
   let temp = tempdir().unwrap();
   let root = temp.path();
   let guide = include_str!("../../rfcs/0148-python-contexts.md");
-  let section = |fence| {
-    guide
-      .split_once(fence)
-      .unwrap()
-      .1
-      .split_once("```")
-      .unwrap()
-      .0
-  };
-  write(root, "lines.goo", section("```rust\n"));
-  hosted(root, "lines.goo", section("```text\n"));
-  fails(root, &["check", "-t", "wasm", "lines.goo"], "Python import");
+  for (index, file) in [(1, "stream.goo"), (2, "lines.goo")] {
+    let section = |fence: &str| {
+      guide
+        .split(fence)
+        .nth(index)
+        .unwrap()
+        .split_once("```")
+        .unwrap()
+        .0
+    };
+    write(root, file, section("```rust\n"));
+    hosted(root, file, section("```text\n"));
+    fails(root, &["check", "-t", "wasm", file], "Python import");
+  }
   for (body, expected) in [
     (
       r#"let path = "abc"; with path {}"#,
       "no `enter` for context manager of type str",
     ),
-    ("with ctx as v {} println(v);", "unknown name `v`"),
+    ("with v = ctx {} println(v);", "unknown name `v`"),
     (
-      "with ctx as v { v = ctx; }",
+      "with v = ctx { v = ctx; }",
       "cannot assign to immutable `v`",
     ),
     ("with ctx { 1 }", "expected (), found i32"),
-    ("with ctx as {}", "expected an identifier"),
+    ("with v = {}", "expected a context manager after `=`"),
+    ("with v = , ctx {}", "expected a context manager after `=`"),
+    ("with ctx, v = {}", "expected a context manager after `=`"),
+    ("with StringIO() as stream {}", "expected `{`"),
+    ("with v = ctx as other {}", "expected `{`"),
     ("with ctx, {}", "expected a context manager after `,`"),
     ("with ctx,, ctx {}", "expected a context manager after `,`"),
-    ("with ctx, ctx as {}", "expected an identifier"),
-    ("with ctx, later as later {}", "unknown name `later`"),
-    ("with ctx as x, x as y {} println(x);", "unknown name `x`"),
-    ("with ctx as x, x as y {} println(y);", "unknown name `y`"),
+    ("with ctx, ctx as v {}", "expected `{`"),
+    ("with ctx, later = later {}", "unknown name `later`"),
+    ("with x = ctx, y = x {} println(x);", "unknown name `x`"),
+    ("with x = ctx, y = x {} println(y);", "unknown name `y`"),
     (
-      "with ctx, ctx as y { y = ctx; }",
+      "with ctx, y = ctx { y = ctx; }",
       "cannot assign to immutable `y`",
     ),
     (
@@ -302,7 +308,8 @@ fn contexts_guide_and_lexical_errors() {
       with(2);
       let values = {with(4), with(5)};
       assert(values.len() == 2);
-      let with = 3;
+      let mut with = 2;
+      with = 3;
       println(with);
     }
     "#,
@@ -346,7 +353,7 @@ fn contexts_preserve_outer_bindings_across_large_exception_ranges() {
     fn main() {{
       let value = 7;
       let mut total = 0;
-      with nullcontext(3) as value {{
+      with value = nullcontext(3) {{
         with suppress(py::ValueError) {{
           {statements}
           bad();

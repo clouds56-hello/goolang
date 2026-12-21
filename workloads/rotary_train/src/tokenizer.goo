@@ -91,7 +91,7 @@ impl Tokenizer {
   fn convert(self, source: str, file: PyObject, lines: bool, width: i32) -> Result<(int, int), str> {
     let mut count = 0n;
     let mut tokens = 0n;
-    with py::open(source, "rb") as input, file.open("wb") as output {
+    with input = py::open(source, "rb"), output = file.open("wb") {
       if lines {
         // Release each group's native Python handles before reading the next.
         let read = PyObject::callback(() => self.group(input, output, width));

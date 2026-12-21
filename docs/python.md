@@ -2381,15 +2381,16 @@ passes `inputs.device.type` to PyTorch. Use `getattr` from
 
 Use `with` to close a file, temporarily disable gradient recording or
 select a CUDA stream. When the manager expression produces a `PyObject`,
-Goo follows Python's `__enter__` and `__exit__` protocol. Bind its
-entry result with `as` when needed.
+Goo follows Python's `__enter__` and `__exit__` protocol. Write
+`with stream = StringIO() { ... }` to bind the result of `__enter__`.
+Keep a separate reference to the manager if you need it after cleanup.
 
 ```rust
 use python::io::StringIO;
 
 fn main() {
   let source = StringIO("first\nsecond\n");
-  with source as reader {
+  with reader = source {
     println(str(reader.readline().strip()));
   }
   assert(bool(source.closed));
@@ -2397,7 +2398,7 @@ fn main() {
 ```
 
 This prints `first`. The immutable `reader` binding exists only in the
-block. Omit `as reader` for a manager such as `with torch::no_grad() { ... }`.
+block. When you only need the scope, write `with torch::no_grad() { ... }`.
 Like a loop body, the block ends in unit or transfers control. A return
 or loop transfer closes every scope it leaves, innermost first.
 
@@ -2415,7 +2416,7 @@ a Goo block, execution resumes there with the Goo manager still active.
 
 You can put both kinds of managers in one header. The
 [CUDA training loop](../workloads/byte_lm/src/steps.goo) uses
-`with warmup as side, cuda::stream(side) { ... }`. The second
+`with side = warmup, cuda::stream(side) { ... }`. The second
 manager receives the first manager's stream. PyTorch restores the
 original stream first. The Goo manager then makes that stream wait
 for any updates queued before a failure.

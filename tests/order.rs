@@ -4854,7 +4854,7 @@ fn comma_separated_managers_emit_the_same_code_as_nested_blocks() {
       &["result"],
     )
   };
-  let grouped = build("with n as a, sum(a, 1) as b { return a + b; }");
-  let nested = build("with n as a { with sum(a, 1) as b { return a + b; } }");
+  let grouped = build("with a = n, b = sum(a, 1) { return a + b; }");
+  let nested = build("with a = n { with b = sum(a, 1) { return a + b; } }");
   assert!(grouped == nested);
 }

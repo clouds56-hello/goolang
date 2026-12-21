@@ -68,7 +68,7 @@ impl Transfer {
 
   fn read_shard(self, reader: PyObject, shard: LocalFile) -> Result<PyObject, str> {
     shard.check()?;
-    with reader.safe_open(shard.file, framework: "pt", device: "cpu") as source {
+    with source = reader.safe_open(shard.file, framework: "pt", device: "cpu") {
       let meta = source.metadata();
       if meta is not None && str(meta.get("format", "pt")) != "pt" {
         return Result::Err(f"expected a PyTorch shard {shard.name}");

@@ -2701,7 +2701,7 @@ GOO_DEVICE=cuda GOO_MODEL=kernel GOO_CUDA_GRAPH=1 GOO_TIMING=1 GOO_STEPS=512 goo
 
 The [loop](src/steps.goo) runs three real updates on a side stream
 to initialize the optimizer and kernels. The [Goo context manager](../../docs/language.md#context-managers)
-in `with warmup as side, cuda::stream(side)` makes the side stream
+in `with side = warmup, cuda::stream(side)` makes the side stream
 wait for its inputs. The second manager selects that stream for
 PyTorch. When PyTorch restores the original stream, `exit` on `Warmup`
 makes it wait for the work queued on the side stream. Both steps run

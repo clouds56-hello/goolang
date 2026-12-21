@@ -193,7 +193,7 @@ fn train(args: [str], algorithms: Algorithms) -> Result<(), str> {
   // Keep the candidate private until the input and final weights
   // pass every check. A failed replacement still cleans the candidate.
   let target = Path(args[3]);
-  with TemporaryDirectory(dir: target.parent) as folder {
+  with folder = TemporaryDirectory(dir: target.parent) {
     let file = Path(folder).joinpath("epoch.pt");
     let digest = source.map(base => base.digest).unwrap_or("");
     let selected = fit(args, algorithms, epochs, valid, Output { path: str(file), best, digest })?;

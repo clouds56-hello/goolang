@@ -51,7 +51,7 @@ fn inspect(shard: Shard, options: Options) -> Result<Part, str> {
   if aliases(options.save, path) || aliases(options.resume, path) || aliases(options.initial, path) {
     return Result::Err("keep checkpoints separate from shards");
   }
-  with py::open(path, "rb") as file {
+  with file = py::open(path, "rb") {
     let stamp = snapshot(file);
     let size = int(stamp[2]);
     if size % width != 0 { return Result::Err(f"incomplete token ID in {path}"); }
@@ -87,7 +87,7 @@ fn inspect(shard: Shard, options: Options) -> Result<Part, str> {
 
 impl Part {
   fn read(self, offset: int, count: int) -> Result<PyObject, str> {
-    with py::open(self.path, "rb") as file {
+    with file = py::open(self.path, "rb") {
       if bool(snapshot(file) != self.stamp) { return Result::Err(f"input changed {self.path}"); }
       file.seek(offset * self.width);
       let size = count * self.width;

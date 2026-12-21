@@ -88,7 +88,7 @@ fn stacked_attributes_keep_method_names_generic_defaults_and_cleanup() {
       $f.body
     }
     macro scope($f: FunctionDecl) {
-      with (Stage { id: $f.name }) as name {
+      with name = (Stage { id: $f.name }) {
         println(name);
         $f.body
       }
@@ -103,7 +103,7 @@ fn stacked_attributes_keep_method_names_generic_defaults_and_cleanup() {
     fn main() {
       train([1, 2, 3]);
       train([false], skip: false);
-      with @stage(3) as id { println(id); }
+      with id = @stage(3) { println(id); }
     }
     macro stage($x) { Stage { id: $x } }
     "#,

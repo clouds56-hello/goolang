@@ -6,7 +6,7 @@ A public function marked `#[kernel]` can also run elementwise on native buffers 
 
 ## Packages and names
 
-Use [`with manager as value { ... }`](#context-managers) with a Goo
+Use [`with value = manager { ... }`](#context-managers) with a Goo
 context manager on every target. Packages that [import Python](python.md)
 can also use [Python managers](python.md#use-a-python-context-manager).
 Names such as `tensor.device.type` and `pattern.match(text)` can use a
@@ -905,11 +905,13 @@ Constants require a type and a scalar initializer. They can use literals, other 
 
 ### Context managers
 
-Use `with` when two calls must surround a block, even if the block
-returns early. A Goo manager provides `enter(self)` and `exit(self)`.
+Use `with name = manager { ... }` to bind the result of `enter`.
+Use `with manager { ... }` when you only need the scope. Both forms
+call `exit` even if the block returns early.
+
+A Goo manager provides `enter(self)` and `exit(self)`.
 Use [protocol attributes](#protocol-methods) to give the methods
 domain names such as `open` and `close`.
-The optional `as` binding receives the result of `enter`.
 
 ```rust
 struct Stage { name: str }
@@ -924,7 +926,7 @@ impl Stage {
 }
 
 fn run(stage: Stage) -> i32 {
-  with stage as name {
+  with name = stage {
     return name.len();
   }
 }
@@ -935,10 +937,12 @@ fn main() {
 ```
 
 This prints `begin train`, `end train` and `5` on separate lines.
-`name` is an immutable `str` local to the block. Both calls use the
-same `Stage`, even if the variable that supplied it changes. Omit
-`as name` to discard the entry value. Parenthesize a record literal,
-as in `with (Stage { name: "train" }) { ... }`.
+`name` is an immutable `str` local to the block. If an outer `name`
+exists, the manager expression can read it. The new binding shadows
+it only after entry. Both calls use the same `Stage`, even if the
+variable that supplied it changes. Parenthesize a record literal,
+as in `with (Stage { name: "train" }) { ... }`. See
+[RFC 0150](../rfcs/0150-core-context-managers.md) for the binding rules.
 
 The compiler checks `stage.enter()` and `stage.exit()` at the `with`
 header using [uniform calls](#uniform-calls). Methods have priority.
@@ -965,21 +969,21 @@ fn enter(t: Tag) -> i32 {
 fn exit(t: Tag) { println(("  " * t.depth) + f"</{t.name}>"); }
 
 fn main() {
-  with tag("step", 0) as child, tag("loss", child) as line {
+  with child = tag("step", 0), line = tag("loss", child) {
     println(("  " * line) + "0.25");
   }
 }
 ```
 
 Each manager is evaluated and entered once, from left to right.
-An `as` binding is available to later managers and the body.
+Each binding is available to later managers and the body.
 The header above behaves exactly like two nested `with` blocks.
 If preparing or entering a manager fails, only earlier successful
 entries need cleanup. A final comma requires another manager.
 Each item counts toward the same nesting limit as a separate block.
 
-A grouped first expression before a comma needs an explicit `as`
-binding. Write `with (Stage { name: "train" }) as _, next { ... }`
+A grouped first expression before a comma needs an explicit
+binding. Write `with _ = (Stage { name: "train" }), next { ... }`
 to discard its result. This keeps `{with(a), b}` available for a
 set containing a call to a function named `with`.
 
@@ -1774,7 +1778,7 @@ qualified call such as `Reading::label(adjusted)`.
 
 | Attribute | Use | Required result |
 | --- | --- | --- |
-| `#[protocol(enter)]` | Enter a [`with` block](#context-managers) | The value bound by `as` |
+| `#[protocol(enter)]` | Enter a [`with` block](#context-managers) | The value bound to `name` in `with name = manager` |
 | `#[protocol(exit)]` | Leave the block | `()` |
 | `#[protocol(iter)]` | Supply a loop or comprehension | A built-in iterable, a cursor or a Python object |
 | `#[protocol(len)]` | `len(x)` or `x.len()` | `i32` |

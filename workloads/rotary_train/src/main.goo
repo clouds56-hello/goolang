@@ -52,7 +52,7 @@ fn execute(paths: [str]) -> Result<(), str> {
     return export_weights(paths);
   }
   let strict = flag("GOO_DETERMINISTIC", false)?;
-  with Deterministic::new(strict), ExitStack() as stack {
+  with Deterministic::new(strict), stack = ExitStack() {
     let (job, cursor) = setup(paths, strict, stack)?;
     run(job, cursor)?;
   }

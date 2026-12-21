@@ -2,8 +2,8 @@ use python::PyObject;
 use python::builtins as py;
 
 pub fn nested(outer: PyObject, inner: PyObject, call: PyObject) -> PyObject {
-  with outer as left {
-    with inner as right {
+  with left = outer {
+    with right = inner {
       return call(left, right);
     }
     return left;
@@ -14,7 +14,7 @@ pub fn nested(outer: PyObject, inner: PyObject, call: PyObject) -> PyObject {
 pub fn control(factory: PyObject) -> i32 {
   let mut total = 0;
   'row: for i in range(6) {
-    with factory(i) as value {
+    with value = factory(i) {
       for j in range(4) {
         if j == 0 { continue; }
         with factory(i + 10) {
@@ -32,7 +32,7 @@ pub fn control(factory: PyObject) -> i32 {
 
 pub fn kept(manager: PyObject) -> PyObject {
   let mut saved = () => manager;
-  with manager as value {
+  with value = manager {
     saved = () => value;
   }
   for i in range(300) { py::list([i]); }
@@ -41,7 +41,7 @@ pub fn kept(manager: PyObject) -> PyObject {
 
 pub fn from_loop(manager: PyObject) -> PyObject {
   loop {
-    with manager as value { break value; }
+    with value = manager { break value; }
   }
 }
 
@@ -75,8 +75,8 @@ impl Stage {
 }
 
 pub fn mixed(outer: PyObject, inner: PyObject, record: PyObject) -> i32 {
-  with outer, (Stage { record, id: 1 }) as a {
-    with inner, (Stage { record, id: i32(record("next", a)) + 1 }) as b {
+  with outer, a = (Stage { record, id: 1 }) {
+    with inner, b = (Stage { record, id: i32(record("next", a)) + 1 }) {
       return i32(record("body", a + b));
     }
     return i32(record("resumed", a));

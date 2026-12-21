@@ -142,7 +142,7 @@ fn replace_file(path: str, write: (PyObject) => ()) {
 
 fn replace_checked<T>(path: str, write: (PyObject) => Result<T, str>) -> Result<T, str> {
   let target = Path(path);
-  with TemporaryDirectory(dir: target.parent) as folder {
+  with folder = TemporaryDirectory(dir: target.parent) {
     let file = Path(folder).joinpath("pending");
     let value = write(file)?;
     file.chmod(0o600);

@@ -35,7 +35,7 @@ impl Batch {
 
 fn main() {
   let data = Batch { samples: [7, 9] };
-  with data as batch {
+  with batch = data {
     println(str(batch), len(batch));
     for n in batch { println(n); }
     println(batch.size(), batch.len());

@@ -92,18 +92,18 @@ fn evaluate_dataset(
   let mut result: Result<PyObject, str> = Result::Err("validation file read failed");
   let width = token_width(dataset.format);
   if dataset.parts.len() > 0 {
-    with ExitStack() as stack {
+    with stack = ExitStack() {
       let series = Series { files: dataset.parts, stack };
       result = evaluate_stream(model, Stream::part(series, 0, chunk_size, batch_size, dataset.context));
     }
   } else if let Option::Some(records) = dataset.documents() {
     result = evaluate_stream(model, Stream::new(Reader::records(records), chunk_size, batch_size, dataset.context));
   } else if width > 1 {
-    with py::open(dataset.path, "rb") as file {
+    with file = py::open(dataset.path, "rb") {
       result = evaluate_stream(model, Stream::new(Reader::Packed(file, width), chunk_size, batch_size, dataset.context));
     }
   } else {
-    with py::open(dataset.path, "r", encoding: "utf-8") as file {
+    with file = py::open(dataset.path, "r", encoding: "utf-8") {
       result = evaluate_stream(model, Stream::new(Reader::Text(file), chunk_size, batch_size, dataset.context));
     }
   }

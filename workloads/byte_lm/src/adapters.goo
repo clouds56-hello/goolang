@@ -107,7 +107,7 @@ impl Adapters {
   // is a Python context manager that removes itself on exit.
   fn training<T>(self, run: () => Result<T, str>) -> Result<T, str> {
     if self.projections.len() == 0 { return run(); }
-    with ExitStack() as stack {
+    with stack = ExitStack() {
       for p in self.projections { stack.enter_context(p.hook()); }
       return run();
     }
