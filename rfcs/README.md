@@ -305,3 +305,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0284](0284-unannotated-python-functions.md) | Unannotated parameters in Python functions | Implemented |
 | [0285](0285-python-mapping-reads.md) | Read live Python mappings by key | Implemented |
 | [0286](0286-python-instance-methods.md) | Use a Goo export as a Python instance method | Implemented |
+| [0287](0287-byte-predictor-forward.md) | Move BytePredictor.forward independently | Proposed |
