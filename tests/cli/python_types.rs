@@ -20,6 +20,8 @@ mod items;
 mod iterables;
 #[path = "python_iterators.rs"]
 mod iterators;
+#[path = "python_metaclasses.rs"]
+mod metaclasses;
 #[path = "python_overloads.rs"]
 mod overloads;
 #[path = "python_predictor.rs"]

@@ -35,11 +35,19 @@ pub(super) struct DictBody {
 }
 
 #[derive(Debug)]
+pub(super) enum ClassForm {
+  Plain,
+  EmptyStub,
+  Metaclass(Box<Expr>),
+  Custom,
+}
+
+#[derive(Debug)]
 pub(super) enum Definition {
   Class {
     bases: Vec<Expr>,
     members: Members,
-    custom: bool,
+    form: ClassForm,
     dict: DictBody,
   },
   Function(Vec<Function>),
@@ -243,6 +251,37 @@ fn method(
   define_member(members, name, member);
 }
 
+fn class_form(def: &mut ast::StmtClassDef, stub: bool) -> ClassForm {
+  if !def.keywords.is_empty() {
+    if stub
+      && def.keywords.len() == 1
+      && let Some(kw) = def.keywords.pop()
+      && kw
+        .arg
+        .as_ref()
+        .is_some_and(|name| name.as_str() == "metaclass")
+    {
+      return ClassForm::Metaclass(Box::new(kw.value));
+    }
+    return ClassForm::Custom;
+  }
+  // Check the syntax before extracting members. A conditional mro
+  // definition, for example, leaves the member table empty too.
+  if stub
+    && def.type_params.is_empty()
+    && def.bases.len() == 1
+    && def.body.iter().all(|stmt| match stmt {
+      Stmt::Pass(_) => true,
+      Stmt::Expr(e) => matches!(e.value.as_ref(), Expr::Constant(c)
+        if matches!(c.value, Constant::Ellipsis)),
+      _ => false,
+    })
+  {
+    return ClassForm::EmptyStub;
+  }
+  ClassForm::Plain
+}
+
 fn class(
   module: &Module,
   mut def: ast::StmtClassDef,
@@ -253,6 +292,7 @@ fn class(
     return Definition::Unknown;
   }
   let dict = module.dict_body(&mut def);
+  let form = class_form(&mut def, stub && !dict.root);
   let mut members = Members::new();
   let mut inferred = Members::new();
   let infer = !stub && def.type_params.is_empty() && constructed::single_initializer(&def.body);
@@ -307,7 +347,7 @@ fn class(
   Definition::Class {
     bases: def.bases,
     members,
-    custom: !def.keywords.is_empty(),
+    form,
     dict,
   }
 }

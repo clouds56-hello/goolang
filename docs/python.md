@@ -969,7 +969,8 @@ fn main() {
   let x = torch::ones([1, 3])$Tensor;
   let y = layer.eval().forward(x);
   y.sum().backward();
-  println(int(layer.weight.grad.numel()));
+  let grad = layer.weight.grad;
+  if grad is not None { println(grad.numel()); }
 }
 ```
 
@@ -998,6 +999,56 @@ values on read. Mutable Python containers stay dynamic so
 `model.history[0] = x;` updates the original list. A `ClassVar`,
 a custom descriptor without a usable annotation or a read from
 a `PyObject` also remains dynamic.
+
+### Read a live tensor gradient
+
+With PyTorch's installed declarations, a plain `Tensor` gives you
+`requires_grad: bool` and `grad: Tensor | None`. A parameter can
+require gradients and still have none before the first backward
+pass, after clearing, or when a layer was skipped. The same fields
+are available on the parameters yielded by `named_parameters()`.
+
+```rust
+use python::torch::Tensor;
+use python::torch::nn::Module;
+
+pub fn gradient(p: Tensor) -> (bool, int, Tensor | None) {
+  let grad = p.grad;
+  let count = if grad is None { 0n } else { grad.numel() };
+  (p.requires_grad, count, grad)
+}
+
+pub fn gradients(model: Module) -> [(str, bool, Tensor | None)] {
+  [(name, p.requires_grad, p.grad) for (name, p) in model.named_parameters()]
+}
+```
+
+Build the module as `client` and call it from Python.
+
+```python
+import torch
+import client
+
+p = torch.nn.Parameter(torch.tensor([2.0, 3.0]))
+model = torch.nn.Module()
+model.weight = p
+model.unused = torch.nn.Parameter(torch.ones(1))
+assert client.gradient(p) == (True, 0, None)
+p.square().sum().backward()
+trainable, count, grad = client.gradient(p)
+assert trainable and count == 2 and grad is p.grad
+torch.testing.assert_close(grad, 2 * p)
+used, unused = client.gradients(model)
+assert used[:2] == ("weight", True) and used[2] is grad
+assert unused == ("unused", True, None)
+p.grad = None
+assert client.gradient(p) == (True, 0, None)
+```
+
+Narrow a local variable as above. Two reads of `p.grad` can
+produce different objects. If the build has no PyTorch type
+sources, the [epoch optimizer](../workloads/causal_epoch/src/optimizer.goo)
+shows how to declare these fields locally.
 
 ### Infer layers from Python constructors
 
@@ -1144,6 +1195,10 @@ takes priority for that operation in its file.
   receiver. A named base class stays that base class. An untyped
   override hides the base signature. If a base is missing or the
   order is uncertain, only direct declarations are usable.
+  A stub can name `type` or an [empty metaclass stub](../rfcs/0277-python-metaclass-stubs.md)
+  directly derived from it. A custom metaclass with methods still
+  leaves inherited members dynamic. Scalar annotations can pass
+  through named and unambiguous star re-exports.
 - Unsupported annotations such as `Any` leave that position
   dynamic. An unknown result is a `PyObject`. Missing files, syntax
   the reader cannot parse, ambiguous overloads and

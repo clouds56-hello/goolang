@@ -8,11 +8,11 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The [causal epoch](../workloads/causal_epoch/README.md#keep-tensors-typed-inside-the-loop)
-uses a local view for `grad` and `requires_grad`. PyTorch also
-declares these fields on the base class of `torch.Tensor`. Find
-out why a caller using installed metadata still gets `PyObject`
-for these reads. Keep offline builds and local signatures working.
+The [mixed batch client](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
+accepts its reporting callback as `PyObject` and checks the
+function type inside the loop's entry point. Let Python callers
+supply this function directly to a typed Goo parameter on both
+hosts. Keep early exit, exceptions and the original tensors intact.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -912,6 +912,16 @@ parameter groups and new gradients between updates. The
 [two-worker checks](../tests/parallel_epoch_errors.py) cover gradients
 used on one worker only, replacement with a noncontiguous view,
 unused weights and failures before the first broadcast.
+
+### 99. Read PyTorch gradients from installed annotations
+
+The [gradient client](python.md#read-a-live-tensor-gradient) reads
+`grad` and `requires_grad` on tensors and named parameters without
+local declarations. The [resolver](../rfcs/0277-python-metaclass-stubs.md)
+recognizes plain metaclass stubs and built-in scalar re-exports.
+[Tests](../tests/cli/python_metaclasses.rs) check tied, frozen and
+unused weights, replacement and clearing. [Chunked loss](../workloads/causal_epoch/src/chunked.goo)
+now keeps one gradient read from the absence check through the copy.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -26,6 +26,24 @@ enum ClassSource {
   Annotation,
   Constructor,
 }
+
+fn scalar(name: &str) -> Option<Ty> {
+  Some(match name {
+    "bool" => Ty::Bool,
+    "int" => Ty::Int,
+    "float" => Ty::Float,
+    "complex" => Ty::Complex,
+    "str" => Ty::Str,
+    "bytes" => Ty::Bytes,
+    "bytearray" => Ty::ByteArray,
+    _ => return None,
+  })
+}
+
+fn imported_scalar(path: &str) -> Option<Ty> {
+  scalar(path.strip_prefix("builtins.")?)
+}
+
 // A declaration containing typing.Self can give two different results
 // for the same Python path. Keep the static receiver in the cache key.
 type Receiver = (String, Option<TypeName>);
@@ -102,7 +120,11 @@ impl Index {
     let (parent, name) = path.rsplit_once('.')?;
     let module = self.module(parent)?;
     match module.definitions.get(name) {
-      Some(Definition::Import(target)) => return self.find(target, budget),
+      // A built-in needs no source file. Keep its importing declaration
+      // so it participates in the same ambiguity checks as a class.
+      Some(Definition::Import(target)) if imported_scalar(target).is_none() => {
+        return self.find(target, budget);
+      }
       Some(_) => return Some(Some((module, name.to_owned()))),
       None => {}
     }
@@ -375,8 +397,12 @@ impl Annotations<'_> {
       format!("{}.{}", self.module.name, path)
     };
     let (module, class) = self.index.definition(&path)?;
-    if !matches!(module.definitions.get(&class)?, Definition::Class { .. }) {
-      return None;
+    match module.definitions.get(&class)? {
+      Definition::Class { .. } => {}
+      Definition::Import(target) if source == ClassSource::Annotation => {
+        return imported_scalar(target);
+      }
+      _ => return None,
     }
     if let Some(dict) = self.index.dict_type(&module, &class) {
       return Some(dict);
@@ -461,14 +487,10 @@ impl Annotations<'_> {
       Expr::Name(_) | Expr::Attribute(_) => {
         let path = self.module.path(expr)?;
         let name = path.strip_prefix("builtins.").unwrap_or(&path);
+        if let Some(ty) = scalar(name) {
+          return Some(ty);
+        }
         Some(match name {
-          "bool" => Ty::Bool,
-          "int" => Ty::Int,
-          "float" => Ty::Float,
-          "complex" => Ty::Complex,
-          "str" => Ty::Str,
-          "bytes" => Ty::Bytes,
-          "bytearray" => Ty::ByteArray,
           "typing.Self" | "typing_extensions.Self" | "Self" => {
             self.receiver?;
             match self.view {

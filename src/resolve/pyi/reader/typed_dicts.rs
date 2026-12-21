@@ -93,7 +93,7 @@ impl Module {
     Some(Definition::Class {
       bases: Vec::new(),
       members,
-      custom: true,
+      form: ClassForm::Custom,
       dict: DictBody {
         root: true,
         valid: true,

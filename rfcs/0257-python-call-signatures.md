@@ -62,7 +62,8 @@ fn main() {
   let z = layer(x);
   assert(bool(torch::equal(y, z)));
   z.sum().backward();
-  println(int(layer.weight.grad.numel()));
+  let grad = layer.weight.grad;
+  if grad is not None { println(int(grad.numel())); }
 }
 ```
 

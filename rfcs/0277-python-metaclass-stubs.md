@@ -1,6 +1,6 @@
 # RFC 0277 · Resolve inherited Python members through plain metaclass stubs and scalar re-exports
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Python type sources](0259-python-type-sources.md), [Inherited methods](0260-python-inherited-methods.md), [Attribute reads](0261-python-attribute-reads.md), [Epoch parameters](0276-causal-epoch-parameters.md)
 
@@ -122,4 +122,22 @@ of arbitrary class factories remain outside this decision.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented following local discussion and Codex self-review.
+Two isolated probes were needed. The base's gradient already
+resolved, while its scalar annotation stopped at another module.
+The [reader](../src/resolve/pyi/reader.rs) now checks the stub body
+before collecting members. The [inheritance search](../src/resolve/pyi/sources/hierarchy.rs)
+resolves the metaclass under the existing budget. [Scalar imports](../src/resolve/pyi/sources.rs)
+participate in the same ambiguity checks as ordinary re-exports.
+
+The [CLI suite](../tests/cli/python_metaclasses.rs) reproduces both
+misses, runs the guide and checks stale properties, exception
+identity, shadowing, local declarations and ambiguous names.
+The [PyTorch example](../docs/python.md#read-a-live-tensor-gradient)
+runs on both hosts in CPU FP32 and FP64. It observes the original,
+replaced and cleared gradient, including shared and unused weights.
+All twenty workspace packages and workloads checked with installed
+type paths. The stricter rules caught a second read in [chunked loss](../workloads/causal_epoch/src/chunked.goo)
+and an unguarded read in the Linear example. Both now use a local
+and handle absence. The epoch matches the Python reference with
+and without installed type sources.

@@ -59,7 +59,8 @@ fn main() {
   let x = torch::ones([1, 3])$Tensor;
   let y = layer.forward(x);
   y.sum().backward();
-  println(int(layer.weight.grad.numel()));
+  let grad = layer.weight.grad;
+  if grad is not None { println(grad.numel()); }
 }
 ```
 

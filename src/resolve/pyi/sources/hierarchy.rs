@@ -3,6 +3,7 @@
 //! supplied by the caller becomes a Goo type for Self.
 
 use super::*;
+use reader::ClassForm;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -33,7 +34,46 @@ impl ClassId {
 
 pub(super) type Order = Vec<ClassId>;
 
+impl Module {
+  fn metaclass_path(&self, expr: &Expr) -> Option<String> {
+    if matches!(expr, Expr::Name(name) if name.id.as_str() == "type"
+      && !self.definitions.contains_key("type") && self.stars.is_empty())
+    {
+      return Some("builtins.type".into());
+    }
+    self.resolve_path(expr, ClassSource::Constructor)
+  }
+}
+
 impl Index {
+  // The metaclass can affect how Python orders bases. Only an empty
+  // direct subtype of type in a stub declares no custom behavior.
+  fn ordinary_order(&mut self, module: &Module, form: &ClassForm, budget: &mut usize) -> bool {
+    let expr = match form {
+      ClassForm::Plain | ClassForm::EmptyStub => return true,
+      ClassForm::Custom => return false,
+      ClassForm::Metaclass(expr) => expr,
+    };
+    let Some(path) = module.metaclass_path(expr) else {
+      return false;
+    };
+    if path == "builtins.type" {
+      return true;
+    }
+    let Some(Some((owner, name))) = self.find(&path, budget) else {
+      return false;
+    };
+    let Some(Definition::Class {
+      form: ClassForm::EmptyStub,
+      bases,
+      ..
+    }) = owner.definitions.get(&name)
+    else {
+      return false;
+    };
+    matches!(bases.as_slice(), [base] if owner.metaclass_path(base).as_deref() == Some("builtins.type"))
+  }
+
   // Use the direct definition even when a base has no source or
   // Python may customize the order. Only consult C3 for a miss.
   pub(super) fn member_owner(
@@ -78,14 +118,12 @@ impl Index {
     }
     seen.insert(class.clone(), None);
     let module = self.module(&class.module)?;
-    let Definition::Class {
-      bases,
-      custom: false,
-      ..
-    } = module.definitions.get(&class.name)?
-    else {
+    let Definition::Class { bases, form, .. } = module.definitions.get(&class.name)? else {
       return None;
     };
+    if !self.ordinary_order(&module, form, budget) {
+      return None;
+    }
     let mut parents = Vec::new();
     let mut unique = BTreeSet::new();
     let mut lists = Vec::new();

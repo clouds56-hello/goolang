@@ -87,8 +87,9 @@ impl Chunks {
     if self.backward {
       loss.backward();
       if let Option::Some(dest) = self.gradients {
-        if leaf.grad is None { return Result::Err("project discarded the hidden states"); }
-        dest.narrow(0, start, count).copy_(leaf.grad);
+        let grad = leaf.grad;
+        if grad is None { return Result::Err("project discarded the hidden states"); }
+        dest.narrow(0, start, count).copy_(grad);
       }
     }
     Result::Ok(width)
