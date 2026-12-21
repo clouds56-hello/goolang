@@ -107,6 +107,19 @@ impl related::Preview<'_, '_, '_> {
     })
   }
 
+  pub(super) fn python_item_signature(
+    &mut self,
+    ty: &Ty,
+    index: &Expr,
+    span: Span,
+    locals: Option<&related::Scope<'_>>,
+  ) -> Option<Arc<Callable>> {
+    let env = self.builder.env;
+    env.python.getitem(env.scopes, ty, index, span, || {
+      self.expr(index, locals).is_some_and(|key| key.is_python())
+    })
+  }
+
   pub(super) fn python_item_selection<'s>(
     &mut self,
     signature: &'s Callable,
@@ -670,7 +683,7 @@ impl Builder<'_, '_> {
           Some(ty)
         } else if matches!(&expr.value, ExprKind::List(items) if items.is_empty())
           && let Some(item) = context::unique(Some(ty), |t| match t {
-            Ty::List(item) | Ty::PythonIterable(item) => Some(item),
+            Ty::List(item) | Ty::PythonIterable(item) | Ty::PythonSequence(item) => Some(item),
             _ => None,
           })
         {
@@ -760,17 +773,15 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn python_getitem(&mut self, base: &Value, index: &Expr, span: Span) -> Result<Value> {
-    let Some(sig) = self
-      .env
-      .python
-      .getitem(self.env.scopes, &base.ty, index, span)
-    else {
+    let mut preview = related::Preview::for_call(self);
+    let locals = related::Scope::new();
+    let Some(sig) = preview.python_item_signature(&base.ty, index, span, Some(&locals)) else {
       let key = self.python_argument(index)?;
       return Ok(self.python_index(base.reg, key));
     };
     let explain = |error| sig.explain(error);
-    let selected = related::Preview::for_call(self)
-      .python_item_selection(&sig, span, index, Some(&related::Scope::new()))
+    let selected = preview
+      .python_item_selection(&sig, span, index, Some(&locals))
       .map_err(explain)?;
     let key = self.python_actual(index, selected.inputs.first().copied(), explain)?;
     let value = self.python_index(base.reg, key);
@@ -939,7 +950,8 @@ impl Builder<'_, '_> {
       // establish that two conflicting item annotations agree.
       if ty.python_class().is_none()
         || !members.iter().any(|member| {
-          matches!(member, Ty::PythonIterable(_)) && ty.python_item().is_none()
+          matches!(member, Ty::PythonIterable(_) | Ty::PythonSequence(_))
+            && ty.python_item().is_none()
             || matches!(member, Ty::PythonMapping(..)) && !matches!(ty, Ty::PythonMapping(..))
             || ty.python_subclass_of(member, accepts)
         })

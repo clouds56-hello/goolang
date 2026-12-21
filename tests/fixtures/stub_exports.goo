@@ -1,6 +1,6 @@
 use python::PyObject;
 use python::pathlib::Path;
-use python::collections::abc::{Mapping, Iterable, Iterator};
+use python::collections::abc::{Mapping, Iterable, Iterator, Sequence};
 use python::builtins as py;
 
 #[pyi]
@@ -20,6 +20,7 @@ pub fn notify(hook: Hook | None = None) {
 pub fn paths(items: [Path]) -> [Path] { items }
 pub fn live(data: Mapping<str, PyObject>) -> Mapping<str, PyObject> { data }
 pub fn rows(items: Iterable<int>) -> Iterable<int> { items }
+pub fn indexed(items: Sequence<int>) -> Sequence<int> { items }
 pub fn next_items(source: Iterator<bytes>) -> Iterator<bytes> { source }
 pub fn reveal(data: Report) -> Report { data }
 

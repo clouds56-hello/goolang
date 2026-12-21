@@ -133,6 +133,7 @@ with `goo check -t wasm`. See [RFC 0284](../rfcs/0284-unannotated-python-functio
 | `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
 | `"loss": float;` | [Declare a literal key in a Goo view](#declare-python-keys-in-goo) |
 | `batch["source"]` | [Read a field from a Python `TypedDict`](#read-a-python-typeddict) |
+| `rows: Sequence<int>` | [Read a live Python sequence](#read-a-live-python-sequence) one item at a time |
 | `ids[.., 1..]` | [Pass a slice or tuple of keys to Python](#slice-python-objects) |
 | `obj.field = value;`, `obj[key] = value;` | Write to a Python attribute or item |
 | `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
@@ -650,6 +651,57 @@ value keeps the original object.
 
 The [standard-library example](../rfcs/0269-python-item-reads.md#guide)
 uses a `UserList` and shows the result of a replacement.
+
+## Read a live Python sequence
+
+A PyTorch `Subset` stores the indices of the examples to visit. With
+[PyTorch on the type path](#use-an-installed-library), Goo can read
+the `Sequence[int]` annotation on `indices`. These two lookups return
+integers. The dataset itself is never indexed.
+
+```rust
+use python::torch::utils::data::Subset;
+
+pub fn limits(part: Subset) -> (int, int) {
+  let ids = part.indices;
+  (ids[0], ids[-1])
+}
+```
+
+Build the package as a Python module named `subset`. Put its output
+directory on `PYTHONPATH` and run this Python client.
+
+```python
+from torch.utils.data import Subset
+from subset import limits
+
+ids = [8, 2, 5]
+part = Subset(range(10), ids)
+assert limits(part) == (8, 5)
+ids[-1] = 7
+assert limits(part) == (8, 7)
+assert part.indices is ids
+```
+
+Use `use python::collections::abc::Sequence;` to declare the same
+contract on a Goo parameter, for example `rows: Sequence<Tensor>`.
+Goo checks the [Python sequence class](https://docs.python.org/3.14/library/collections.abc.html#collections.abc.Sequence)
+without requesting the length or inspecting any row. Only an integer
+lookup or iteration checks an item. A bad value can stay unnoticed
+until that item is read. A negative index goes directly to Python.
+
+| Input | What Goo checks | When items are checked |
+| --- | --- | --- |
+| `Sequence<T>` | A Python sequence | Each integer lookup and each item consumed by a loop |
+| [`Iterable<T>`](#accept-a-python-iterable) | A Python iterable, including a generator | Each item consumed by a loop |
+| [`[T]`](#check-list-and-tuple-inputs) | A built-in Python list | All items on entry |
+
+A sequence can supply an iterable of the same item type. An iterable
+can be a one-shot cursor, so use `rows$Sequence<int>` to check for
+indexing support when needed. Slices and dynamic Python keys keep
+their Python results. A file-local `#[pyi]` item signature takes
+priority. See [RFC 0290](../rfcs/0290-python-sequence-reads.md#guide)
+for a standard-library example with a lazy sequence.
 
 ## Read a live Python mapping
 
@@ -2350,8 +2402,8 @@ else:
 The bytecode wrapper keeps existing list and tuple objects when
 nothing changes. It copies only the containers along a path where an
 integer needs wrapping. An extension takes snapshots of typed
-containers. Use `PyObject` when a caller needs to keep object identity
-in both modules.
+containers. Use a [live sequence](#read-a-live-python-sequence) or
+`PyObject` when a caller needs to keep object identity in both modules.
 
 Each call can scan the full sequence. Send a whole batch once when
 possible. For large numeric arrays that should stay in existing

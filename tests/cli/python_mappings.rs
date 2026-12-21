@@ -10,26 +10,7 @@ fn mapping_guide_checks_reads_and_defaults() {
   write(root, "batches.py", rfc_sample(GUIDE, "python"));
   write(root, "main.goo", rfc_sample(GUIDE, "rust"));
   for host in hosts() {
-    let target = if host == "extension" { "native" } else { host };
-    let output = Command::new(GOO)
-      .current_dir(root)
-      .env("PYTHONPATH", root)
-      .args([
-        "--python-version",
-        support::python_version(),
-        "run",
-        "-t",
-        target,
-        "main.goo",
-      ])
-      .output()
-      .unwrap();
-    assert!(
-      output.status.success(),
-      "{}",
-      String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(output.stdout, rfc_sample(GUIDE, "text").as_bytes());
+    check_python_guide(root, host, rfc_sample(GUIDE, "text"));
   }
   fails(root, &["check", "-t", "wasm", "main.goo"], "Python import");
 }

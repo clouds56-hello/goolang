@@ -10,26 +10,7 @@ fn guide_handles_both_a_default_and_an_optional_field() {
   write(root, "batches.py", rfc_sample(DEFAULTS, "python"));
   write(root, "main.goo", program);
   for host in hosts() {
-    let target = if host == "extension" { "native" } else { host };
-    let output = Command::new(GOO)
-      .current_dir(root)
-      .env("PYTHONPATH", root)
-      .args([
-        "--python-version",
-        support::python_version(),
-        "run",
-        "-t",
-        target,
-        "main.goo",
-      ])
-      .output()
-      .unwrap();
-    assert!(
-      output.status.success(),
-      "{}",
-      String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(output.stdout, rfc_sample(DEFAULTS, "text").as_bytes());
+    check_python_guide(root, host, rfc_sample(DEFAULTS, "text"));
   }
   fails(root, &["check", "-t", "wasm", "main.goo"], "Python import");
   for (old, new, message) in [

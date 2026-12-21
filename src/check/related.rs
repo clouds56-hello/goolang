@@ -561,7 +561,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       E::Index(base, index) => {
         let ty = self.expr(base, locals)?;
         let env = self.builder.env;
-        if let Some(signature) = env.python.getitem(env.scopes, &ty, index, expr.span) {
+        if let Some(signature) = self.python_item_signature(&ty, index, expr.span, locals) {
           self
             .python_item_selection(&signature, expr.span, index, locals)
             .ok()?

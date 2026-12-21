@@ -249,7 +249,7 @@ impl Interfaces {
       let item = match member.value.as_str() {
         "get" => {
           let (_, default) = get_args()?;
-          return Callable::mapping_read(ty, key, value, Some(default));
+          return Callable::collection_read(ty, key, value, Some(default));
         }
         "keys" => Some(key.clone()),
         "values" => Some(value.clone()),
@@ -311,14 +311,25 @@ impl Interfaces {
     ty: &Ty,
     index: &Expr,
     span: Span,
+    dynamic_key: impl FnOnce() -> bool,
   ) -> Option<Arc<Callable>> {
-    if matches!(ty, Ty::PythonMapping(..) | Ty::PythonTypedDict(_))
-      && let Some(sig) = self.members(ty, span).find_map(|m| m.item(index))
+    if matches!(
+      ty,
+      Ty::PythonMapping(..) | Ty::PythonTypedDict(_) | Ty::PythonSequence(_)
+    ) && let Some(sig) = self.members(ty, span).find_map(|m| m.item(index))
     {
       return Some(sig.value.clone());
     }
     if let Ty::PythonMapping(key, value) = ty {
-      return Callable::mapping_read(ty, key, value, None);
+      return Callable::collection_read(ty, key, value, None);
+    }
+    if let Ty::PythonSequence(item) = ty {
+      // A Python key can itself be a slice. Its result need not be
+      // an item even if the receiver is a known sequence.
+      if dynamic_key() {
+        return None;
+      }
+      return Callable::collection_read(ty, &Ty::Int, item, None);
     }
     if let Ty::PythonTypedDict(path) = ty {
       let ExprKind::Str(key) = &index.value else {
@@ -544,7 +555,7 @@ impl Members {
 }
 
 impl Callable {
-  fn mapping_read(ty: &Ty, key: &Ty, value: &Ty, default: Option<Ty>) -> Option<Arc<Self>> {
+  fn collection_read(ty: &Ty, key: &Ty, value: &Ty, default: Option<Ty>) -> Option<Arc<Self>> {
     let mut params = vec![Parameter {
       name: "key".into(),
       ty: if *key == Ty::PyObject {

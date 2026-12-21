@@ -104,14 +104,9 @@ enum Fit {
 // Python receives the original object or the usual collection conversion.
 // An unclassified live object may be iterable. Probing it for an item to
 // decide between overloads could run user code and consume that item.
-fn iterable_items(actual: &Ty, item: &Ty, accepts: &impl Fn(&str, &str) -> bool) -> Fit {
-  let fits = |ty| compatible(ty, item, accepts);
+fn sequence_items(actual: &Ty, fits: impl Fn(&Ty) -> Fit) -> Fit {
   match actual {
-    Ty::PythonIterator(ty)
-    | Ty::PythonIterable(ty)
-    | Ty::PythonMapping(ty, _)
-    | Ty::Dict(ty, _)
-    | Ty::Set(ty, _) => fits(ty),
+    Ty::PythonSequence(ty) => fits(ty),
     Ty::Tuple(fields) => fields.iter().map(fits).min().unwrap_or(Fit::Full),
     ty if ty.is_python() => Fit::Partial,
     ty => ty.sequence_element().map_or(Fit::No, fits),
@@ -189,7 +184,21 @@ fn compatible(actual: &Ty, expected: &Ty, accepts: &impl Fn(&str, &str) -> bool)
       .max()
       .unwrap(),
     (ty, target) if ty.widens_python_to(target) || ty.python_subclass_of(target, accepts) => Full,
-    (_, Ty::PythonIterable(item)) => iterable_items(actual, item, accepts),
+    (_, Ty::PythonIterable(item)) => match actual {
+      Ty::PythonIterator(ty)
+      | Ty::PythonIterable(ty)
+      | Ty::PythonMapping(ty, _)
+      | Ty::Dict(ty, _)
+      | Ty::Set(ty, _) => compatible(ty, item, accepts),
+      _ => sequence_items(actual, |ty| compatible(ty, item, accepts)),
+    },
+    (_, Ty::PythonSequence(item)) => sequence_items(actual, |ty| {
+      if **item == Ty::PyObject {
+        Full
+      } else {
+        compatible(ty, item, accepts)
+      }
+    }),
     (Ty::List(a), Ty::List(b)) => compatible(a, b, accepts),
     (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
       compatible(ak, bk, accepts).min(compatible(av, bv, accepts))

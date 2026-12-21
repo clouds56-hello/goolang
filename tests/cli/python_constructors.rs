@@ -9,29 +9,7 @@ fn layers_from_a_python_constructor() {
   write(root, "layers.py", rfc_sample(GUIDE, "python"));
   write(root, "main.goo", rfc_sample(GUIDE, "rust"));
   for host in hosts() {
-    let target = if host == "extension" { "native" } else { host };
-    let output = Command::new(GOO)
-      .current_dir(root)
-      .env("PYTHONPATH", root)
-      .args([
-        "--python-version",
-        support::python_version(),
-        "run",
-        "-t",
-        target,
-        "main.goo",
-      ])
-      .output()
-      .unwrap();
-    assert!(
-      output.status.success(),
-      "{}",
-      String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-      String::from_utf8(output.stdout).unwrap(),
-      rfc_sample(GUIDE, "text")
-    );
+    check_python_guide(root, host, rfc_sample(GUIDE, "text"));
   }
   fails(root, &["check", "-t", "wasm", "main.goo"], "Python import");
   write(

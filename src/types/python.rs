@@ -5,6 +5,7 @@ use std::{collections::HashSet, mem::discriminant, sync::LazyLock};
 
 static ITERATOR: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Iterator".into());
 static ITERABLE: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Iterable".into());
+static SEQUENCE: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Sequence".into());
 static MAPPING: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Mapping".into());
 static DICT: LazyLock<TypeName> = LazyLock::new(|| "builtins.dict".into());
 
@@ -17,19 +18,25 @@ impl Ty {
     matches!(path, "collections.abc.Mapping" | "typing.Mapping")
   }
 
+  pub(crate) fn is_python_sequence_path(path: &str) -> bool {
+    matches!(path, "collections.abc.Sequence" | "typing.Sequence")
+  }
+
   pub(crate) fn python_iteration_type(path: &str) -> Option<fn(Box<Ty>) -> Self> {
     match path {
       "collections.abc.Iterator" | "typing.Iterator" => Some(Self::PythonIterator),
       "collections.abc.Iterable" | "typing.Iterable" => Some(Self::PythonIterable),
+      path if Self::is_python_sequence_path(path) => Some(Self::PythonSequence),
       _ => None,
     }
   }
 
   pub(crate) fn python_item(&self) -> Option<&Self> {
     match self {
-      Self::PythonIterator(item) | Self::PythonIterable(item) | Self::PythonMapping(item, _) => {
-        Some(item)
-      }
+      Self::PythonIterator(item)
+      | Self::PythonIterable(item)
+      | Self::PythonMapping(item, _)
+      | Self::PythonSequence(item) => Some(item),
       _ => None,
     }
   }
@@ -38,7 +45,7 @@ impl Ty {
   // in another argument, such as a list of batches.
   pub(crate) fn has_collection_input(&self) -> bool {
     match self {
-      Self::PythonIterable(_) | Self::PythonMapping(..) => true,
+      Self::PythonIterable(_) | Self::PythonMapping(..) | Self::PythonSequence(_) => true,
       Self::List(_) | Self::Tuple(_) | Self::Dict(..) | Self::Union(_) => {
         self.parts().any(Self::has_collection_input)
       }
@@ -71,6 +78,7 @@ impl Ty {
       Self::PythonClass(class) | Self::PythonView { class, .. } => Some(class),
       Self::PythonIterator(_) => Some(&ITERATOR),
       Self::PythonIterable(_) => Some(&ITERABLE),
+      Self::PythonSequence(_) => Some(&SEQUENCE),
       Self::PythonMapping(..) => Some(&MAPPING),
       Self::PythonTypedDict(_) => Some(&DICT),
       _ => None,
@@ -122,7 +130,7 @@ impl Ty {
         if output == result && Self::callback_inputs(params, inputs)),
       Self::PythonClass(base) => self.python_class() == Some(base) && self != target,
       Self::PythonIterable(item) => {
-        matches!(self, Self::PythonIterator(t) | Self::PythonMapping(t, _) if t == item)
+        matches!(self, Self::PythonIterator(t) | Self::PythonMapping(t, _) | Self::PythonSequence(t) if t == item)
       }
       _ => false,
     }
@@ -147,7 +155,9 @@ impl Ty {
       Self::List(_) | Self::Tuple(_) => self.parts().all(Self::checked_python_value),
       Self::Dict(key, value) => **key == Self::Str && value.checked_python_value(),
       Self::ByteArray => true,
-      Self::PythonIterator(item) | Self::PythonIterable(item) => item.valid_python_item(),
+      Self::PythonIterator(item) | Self::PythonIterable(item) | Self::PythonSequence(item) => {
+        item.valid_python_item()
+      }
       Self::PythonMapping(key, value) => key.valid_python_item() && value.valid_python_item(),
       ty if ty.is_python() => true,
       Self::Union(members) => {
@@ -157,6 +167,18 @@ impl Ty {
           .iter()
           .any(|ty| ty.is_python_dict() || matches!(ty, Self::PythonMapping(..)))
           && members.iter().any(|ty| matches!(ty, Self::Dict(..)))
+        {
+          return false;
+        }
+        // Do not select a whole-container conversion for a live
+        // sequence. Exact scalar arms such as str and bytes still
+        // take priority over the Python class check.
+        if members
+          .iter()
+          .any(|ty| matches!(ty, Self::PythonSequence(_)))
+          && members
+            .iter()
+            .any(|ty| matches!(ty, Self::List(_) | Self::Tuple(_) | Self::ByteArray))
         {
           return false;
         }

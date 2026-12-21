@@ -22,11 +22,11 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Try reading just the first and last rows of a Python batch annotated
-`Sequence[Tensor]`. Today the checker loses the item type. A Goo
-`[Tensor]` input checks and copies the whole list. Can Goo use the
-annotation and pass the original sequence back to a Python operation
-without touching the other rows?
+Apply the sequence checks to the [streaming trainer](../workloads/rotary_train/src/windows.goo).
+The loader already knows that its cumulative row counts and batch
+indices are integers. Declare that once, then check whether the same
+Python lists can reach `bisect_right` and the collator without
+conversions at each lookup. Compare full training and restart state.
 
 The new trainer checkpoint and file-split experiment remain on hold.
 
@@ -1111,6 +1111,18 @@ The [tests](../tests/cli/python_assigned.rs) check both hosts with
 inherited calls, defaults, keyword arguments, class-local aliases,
 constructor writes and an override that returns the wrong type. A CPU
 PyTorch layer also matched Python's output and gradients.
+
+### 113. Read the requested items of a Python sequence
+
+The [sequence guide](python.md#read-a-live-python-sequence) reads a
+PyTorch `Subset` using its installed annotation. Goo infers `int` on
+each lookup. Changing the original indices in Python changes the next
+result. A caller can also use `Sequence<Tensor>` directly.
+
+The [tests](../tests/cli/python_sequence_reads.rs) recorded only `0`
+and `-1` when reading endpoints. They checked a custom sequence that
+rejects length requests, a list with an invalid unused row, and a CPU
+PyTorch batch whose two selected tensors retained their gradients.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

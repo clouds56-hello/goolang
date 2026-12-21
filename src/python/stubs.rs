@@ -113,6 +113,7 @@ impl Names {
       Ty::Set(item, false) => return self.generic("builtins", "set", item),
       Ty::Set(item, true) => return self.generic("builtins", "frozenset", item),
       Ty::PythonIterable(item) => return self.generic("typing", "Iterable", item),
+      Ty::PythonSequence(item) => return self.generic("typing", "Sequence", item),
       Ty::PythonIterator(item) => return self.generic("typing", "Iterator", item),
       Ty::Tuple(fields) => {
         let base = self.qualified("builtins", "tuple");

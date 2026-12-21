@@ -1,6 +1,6 @@
 # RFC 0290 · Read a typed Python sequence in place
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Python sequence inputs](0189-python-sequence-inputs.md), [Item reads](0269-python-item-reads.md), [Iterable items](0273-python-iterable-items.md), [Mapping reads](0285-python-mapping-reads.md), [Python stub output](0288-python-stub-output.md)
 
@@ -74,6 +74,12 @@ integer index. A missing index raises the original Python exception.
   Unsupported Python annotations stay dynamic. Reject explicit types
   requiring mutable snapshots and ambiguous checked unions. Emit the
   corresponding `Sequence[T]` in generated stubs.
+- Keep the [checked union rules](0263-python-union-types.md#rules)
+  for exact scalars and unique class matches. For example,
+  `str | Sequence[str]` accepts a single name or a sequence of names.
+  Reject a sequence combined with a list, fixed tuple or byte array
+  conversion, or two item types on the same sequence class. A value
+  matching multiple distinct class alternatives raises `TypeError`.
 - For integer indices, call the object's subscription operation once
   and check its result. Evaluate receiver and key in order. A second
   read observes alias mutation. Slices, dynamic Python keys, writes
@@ -81,7 +87,8 @@ integer index. A missing index raises the original Python exception.
   Explicit `#[pyi]` declarations take priority.
 - Iteration checks items as they are consumed. Widen a sequence to an
   `Iterable` of the same item type. An iterable by itself cannot promise
-  indexing. Let Python handle the creation and advancement of cursors.
+  indexing. A postfix `$Sequence<int>` can check the Python class of
+  an iterable. Let Python create and advance cursors.
 - A Python function annotated to accept a sequence can consume a
   compatible Goo list, tuple or other supported sequence through its
   usual conversion. Check known types when selecting overloads.
@@ -129,3 +136,19 @@ result had type `PyObject`. On both targets an explicit `[int]` input
 rejected the custom sequence and a list containing an invalid middle
 element. A dynamic receiver with two postfix checks read only the two
 requested indices.
+
+The [implementation tests](../tests/cli/python_sequence_reads.rs)
+now run the same reads with inferred results on both hosts. A
+[recording sequence](../tests/fixtures/sequence_reads.py) rejects
+length requests. The tests check access order, alias updates, retained
+callbacks, bad rows, dynamic slices, exceptions and registered Python
+classes. A blanket ban on scalar alternatives would have lost the
+common `str | Sequence[str]` annotation. Applying the existing exact
+scalar rule preserves it.
+
+The [PyTorch example](../docs/python.md#read-a-live-python-sequence)
+uses the installed `Subset.indices` declaration and a million-element
+`range`. A separate experiment passed a list through a Python function
+and read two tensors. Both were the original instances and backward
+reached both inputs. The [generated stubs](../tests/cli/python_stubs.rs)
+were checked with mypy and a second Goo caller.

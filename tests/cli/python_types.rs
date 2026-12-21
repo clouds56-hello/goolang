@@ -34,6 +34,8 @@ mod metaclasses;
 mod overloads;
 #[path = "python_predictor.rs"]
 mod predictor;
+#[path = "python_sequence_reads.rs"]
+mod sequence_reads;
 #[path = "python_typed_dicts.rs"]
 mod typed_dicts;
 #[path = "python_unions.rs"]
@@ -57,6 +59,31 @@ pub(super) fn hosts() -> impl Iterator<Item = &'static str> {
   ["python", "extension"]
     .into_iter()
     .filter(|&target| target == "python" || goolang::native::check_host().is_ok())
+}
+
+// A Python module next to the Goo caller supplies both annotations
+// at compile time and the real implementation when the guide runs.
+fn check_python_guide(root: &Path, host: &str, expected: &str) {
+  let target = if host == "extension" { "native" } else { host };
+  let output = Command::new(GOO)
+    .current_dir(root)
+    .env("PYTHONPATH", root)
+    .args([
+      "--python-version",
+      support::python_version(),
+      "run",
+      "-t",
+      target,
+      "main.goo",
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    output.status.success(),
+    "{target}: {}",
+    String::from_utf8_lossy(&output.stderr)
+  );
+  assert_eq!(output.stdout, expected.as_bytes(), "{target}");
 }
 
 #[test]

@@ -59,6 +59,7 @@ def shift(value: int, step: int = ...) -> int: ...
     "def paths(items: list[_pathlib_.Path]) -> list[_pathlib_.Path]: ...",
     "def notify(hook: _typing_.Callable[[int], object] | None = ...) -> None: ...",
     "def live(data: _typing_.Mapping[str, _typing_.Any]) -> _typing_.Mapping[str, _typing_.Any]: ...",
+    "def indexed(items: _typing_.Sequence[int]) -> _typing_.Sequence[int]: ...",
     "def reveal(data: dict[_typing_.Any, _typing_.Any]) -> dict[_typing_.Any, _typing_.Any]: ...",
   ] {
     assert!(text.contains(expected), "{expected} missing from {text}");
@@ -97,6 +98,7 @@ pub fn total() -> int {
 }
 pub fn path_counts() -> (int, int) { lib::pair(2, "x", (1n, 2n), y: 7) }
 pub fn optional() -> str | None { lib::optional("ok") }
+pub fn last() -> int { lib::indexed([2, 4])[-1] + 1n }
 "#,
   );
   success(root, &["check", "main.goo"]);
@@ -126,6 +128,7 @@ import main
 assert main.total() == 4
 assert main.path_counts() == (3, 9)
 assert main.optional() == "ok"
+assert main.last() == 5
 "#,
     );
   }
@@ -133,6 +136,10 @@ assert main.optional() == "ok"
     ("transforms::shift(1, steps: 2)", "unknown keyword"),
     ("transforms::shift(\"one\")", "expected int"),
     ("lib::ordinary()", "missing argument `x`"),
+    (
+      "lib::indexed([false])",
+      "expected collections.abc.Sequence<int>",
+    ),
     (
       "lib::keyword(\"a\", _arg0: bytes(b\"\"), 城市: 2)",
       "expected bool",

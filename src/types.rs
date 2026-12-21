@@ -58,6 +58,8 @@ pub enum Ty {
   PythonIterable(Box<Ty>),
   /// Keep the Python mapping live. Check its keys and values on read.
   PythonMapping(Box<Ty>, Box<Ty>),
+  /// Keep the original Python sequence and check individual reads.
+  PythonSequence(Box<Ty>),
 }
 
 impl From<Kind> for Ty {
@@ -223,9 +225,11 @@ impl Ty {
     let (parts, last): (&[Ty], Option<&Ty>) = match self {
       Self::Tuple(ts) | Self::Union(ts) | Self::Enum(_, ts) | Self::Struct(_, ts) => (ts, None),
       Self::Function(args, ret) => (args, Some(ret)),
-      Self::List(t) | Self::Set(t, _) | Self::PythonIterator(t) | Self::PythonIterable(t) => {
-        (&[], Some(t))
-      }
+      Self::List(t)
+      | Self::Set(t, _)
+      | Self::PythonIterator(t)
+      | Self::PythonIterable(t)
+      | Self::PythonSequence(t) => (&[], Some(t)),
       Self::Dict(k, v) | Self::PythonMapping(k, v) => (std::slice::from_ref(k), Some(v)),
       _ => (&[], None),
     };
@@ -252,13 +256,13 @@ impl Ty {
       Self::Union(_) if !template && self.has_param() => {
         return Err(span.error("a union member must have a concrete type"));
       }
-      Self::PythonIterator(item) | Self::PythonIterable(item)
+      Self::PythonIterator(item) | Self::PythonIterable(item) | Self::PythonSequence(item)
         if !(item.valid_python_item() || template && item.has_param()) =>
       {
-        let kind = if matches!(self, Self::PythonIterator(_)) {
-          "iterator"
-        } else {
-          "iterable"
+        let kind = match self {
+          Self::PythonIterator(_) => "iterator",
+          Self::PythonSequence(_) => "sequence",
+          _ => "iterable",
         };
         return Err(
           span
@@ -319,6 +323,7 @@ impl Display for Ty {
       Self::PythonView { name, .. } => write!(f, "{name}"),
       Self::PythonIterator(item) => write!(f, "collections.abc.Iterator<{item}>"),
       Self::PythonIterable(item) => write!(f, "collections.abc.Iterable<{item}>"),
+      Self::PythonSequence(item) => write!(f, "collections.abc.Sequence<{item}>"),
       Self::PythonMapping(k, v) => write!(f, "collections.abc.Mapping<{k}, {v}>"),
       Self::List(elem) => write!(f, "[{elem}]"),
       Self::Set(elem, frozen) => write!(f, "{}<{elem}>", if *frozen { "frozenset" } else { "set" }),
@@ -425,6 +430,7 @@ fn replace_params(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
     Ty::List(elem) => Ty::list(replace_params(elem, bindings)?),
     Ty::PythonIterator(item) => Ty::PythonIterator(Box::new(replace_params(item, bindings)?)),
     Ty::PythonIterable(item) => Ty::PythonIterable(Box::new(replace_params(item, bindings)?)),
+    Ty::PythonSequence(item) => Ty::PythonSequence(Box::new(replace_params(item, bindings)?)),
     Ty::PythonMapping(k, v) => {
       Ty::python_mapping(replace_params(k, bindings)?, replace_params(v, bindings)?)
     }
@@ -509,6 +515,7 @@ pub(crate) fn match_parts(
     }
     (Ty::List(f), Ty::List(a))
     | (Ty::PythonIterator(f), Ty::PythonIterator(a))
+    | (Ty::PythonSequence(f), Ty::PythonSequence(a))
     | (Ty::PythonIterable(f), Ty::PythonIterable(a)) => part(f, a),
     (Ty::Function(args, output), Ty::Function(values, result)) => {
       args.len() == values.len()

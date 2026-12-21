@@ -508,13 +508,13 @@ impl Annotations<'_> {
     Some(Ty::PythonClass(path.into()))
   }
 
-  // A mapping can say something useful about just one column. An
-  // explicit Any leaves that column dynamic without losing the other.
-  fn mapping_part(&mut self, expr: &Expr, depth: usize) -> Option<Ty> {
+  // An explicit Any describes a dynamic item. The enclosing Python
+  // collection still has a known class and keeps its identity.
+  fn live_part(&mut self, expr: &Expr, depth: usize) -> Option<Ty> {
     if let Expr::Constant(value) = expr
       && let Constant::Str(text) = &value.value
     {
-      return self.mapping_part(&reader::quoted(text)?, depth.checked_sub(1)?);
+      return self.live_part(&reader::quoted(text)?, depth.checked_sub(1)?);
     }
     if matches!(
       self.module.path(expr).as_deref(),
@@ -544,13 +544,17 @@ impl Annotations<'_> {
           item => std::slice::from_ref(item),
         };
         if let (Some(kind), [item]) = (Ty::python_iteration_type(&path), fields) {
-          let item = self.ty(item, depth)?;
-          return item.valid_python_item().then(|| kind(Box::new(item)));
+          let item = if Ty::is_python_sequence_path(&path) {
+            self.live_part(item, depth)?
+          } else {
+            self.ty(item, depth).filter(Ty::valid_python_item)?
+          };
+          return Some(kind(Box::new(item)));
         }
         match (path.as_str(), fields) {
           (path, [key, value]) if Ty::is_python_mapping_path(path) => Some(Ty::python_mapping(
-            self.mapping_part(key, depth)?,
-            self.mapping_part(value, depth)?,
+            self.live_part(key, depth)?,
+            self.live_part(value, depth)?,
           )),
           ("typing.Optional" | "typing_extensions.Optional", [inner]) => {
             Some(Ty::union(vec![self.ty(inner, depth)?, Ty::NoneType]))

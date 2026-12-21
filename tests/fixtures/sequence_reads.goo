@@ -1,0 +1,61 @@
+use python::{sequence_source as api, PyObject};
+use python::collections::abc::{Iterable, Sequence};
+use python::typing::Sequence as Rows;
+use python::builtins as py;
+
+type Batch<T> = Rows<T>;
+type Numbers = Batch<int>;
+
+multi fn kind(value: int) -> str { "int" }
+multi fn kind(value: str) -> str { "str" }
+multi fn kind(value: PyObject) -> str { "dynamic" }
+
+pub fn keep(xs: Numbers) -> Sequence<int> { api::mirror(xs) }
+pub fn checked(xs) -> Numbers { api::mirror(xs) }
+pub fn live(xs) -> Numbers { xs$Numbers }
+pub fn widen(xs: Numbers) -> Iterable<int> { xs }
+pub fn narrow(xs: Iterable<int>) -> Numbers { xs$Sequence<int> }
+pub fn at(xs: Numbers, key: int) -> int { xs[key] }
+pub fn direct(xs: Numbers) -> int { xs[0] + xs[-1] }
+pub fn snapshot(xs: [int]) -> int { xs[0] + xs[xs.len() - 1] }
+pub fn ordered(make, key) -> int { api::incoming(make)[key()$int] }
+pub fn field(holder: api::Holder) -> int { holder.values[0] + holder.current()[-1] }
+pub fn pair(xs: Numbers, change) -> (int, int) {
+  let old = xs[0];
+  change();
+  (old, xs[0])
+}
+pub fn replace(xs: Numbers, value: int) -> int {
+  xs[0] = value;
+  xs[0]
+}
+pub fn take_one(xs: Numbers) -> int {
+  for n in xs { return n; }
+  0n
+}
+pub fn increments(xs: Numbers) -> [int] { [n + 1n for n in xs] }
+pub fn now(xs: Numbers) -> int { py::next(py::iter(xs)) }
+pub fn edges(xs: Sequence<Numbers>) -> int { xs[0][0] + xs[-1][-1] }
+pub fn unpack(xs: Rows<(str, int)>) -> (str, int) {
+  let (label, count) = xs[0];
+  (label.upper(), count + 1n)
+}
+pub fn optional(xs: Rows<int | None>) -> int | None { xs[-1] }
+pub fn any(xs: Rows<PyObject>) -> PyObject { api::anything(xs)[0] }
+pub fn dynamic(xs) -> PyObject { api::snapshots(xs)[0] }
+pub fn names(xs) -> str {
+  let values = api::names(xs);
+  if values is str { values.upper() } else { values[0].lower() }
+}
+pub fn either(xs) -> Numbers | Iterable<int> { xs$(Numbers | Iterable<int>) }
+pub fn sliced(xs: Numbers) -> PyObject { xs[1..3] }
+pub fn indexed(xs: Numbers, key) -> PyObject { xs[key] }
+pub fn delayed(xs: Numbers) -> PyObject {
+  PyObject::callback((key: int) => xs[key])
+}
+pub fn literals() -> (int, int, int, int) {
+  (api::count([]), api::count([1, 2]), api::count((1, 2, 3)), api::lengths([[4, 5]]))
+}
+pub fn choices(xs: Numbers, other) -> [str] {
+  [kind(api::choose(xs)), kind(api::choose(("a", "b"))), kind(api::choose(other))]
+}

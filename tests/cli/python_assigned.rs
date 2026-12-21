@@ -17,26 +17,7 @@ fn assigned_guide_and_live_dispatch() {
     let main = rfc_sample(GUIDE.split_once("A Goo caller").unwrap().1, "rust");
     write(root, "main.goo", main);
     build(root, "transforms.goo", host);
-    let target = if host == "extension" { "native" } else { host };
-    let output = Command::new(GOO)
-      .current_dir(root)
-      .env("PYTHONPATH", root)
-      .args([
-        "--python-version",
-        support::python_version(),
-        "run",
-        "-t",
-        target,
-        "main.goo",
-      ])
-      .output()
-      .unwrap();
-    assert!(
-      output.status.success(),
-      "{}",
-      String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(output.stdout, b"27\n");
+    check_python_guide(root, host, "27\n");
     fails(root, &["check", "-t", "wasm", "main.goo"], "Python import");
     for (args, expected) in [
       ("4, steps: 2", "unknown keyword `steps`"),
