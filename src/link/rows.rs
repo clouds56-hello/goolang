@@ -2,16 +2,14 @@
 //! straight to a private callback that only reads its fields. Check logical
 //! register uses before slot reuse.
 
-use super::{locals, walk};
+use super::{MAX_EXPANDED_ARGS, locals, walk};
 use crate::{
   ir::{Code, Function, Inst, Op, Program, Reg},
   types::Ty,
 };
 use std::collections::BTreeMap;
 
-// Bound both the width of a new call and the number of times we inspect
-// a nested row. Wider calls keep the original representation.
-const MAX_ARGS: usize = 16;
+// Bound the number of times we inspect a nested row.
 const MAX_PACKS: usize = 8;
 
 pub(super) fn lower(program: &mut Program, references: &[usize]) {
@@ -122,7 +120,7 @@ fn expand(target: &mut Function, index: usize, width: usize) -> bool {
   let Ty::Tuple(fields) = &target.params[index] else {
     return false;
   };
-  if width == 0 || width != fields.len() || target.params.len() - 1 + width > MAX_ARGS {
+  if width == 0 || width != fields.len() || target.params.len() - 1 + width > MAX_EXPANDED_ARGS {
     return false;
   }
 

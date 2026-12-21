@@ -1,6 +1,6 @@
 //! Turn direct tail recursion into loops before selecting a backend.
 //!
-//! For a mutually recursive group with matching arity and result, each member
+//! For a mutually recursive group with matching result types, each member
 //! becomes a small wrapper into a shared loop. Its state is the index of
 //! the function whose body should run next. This avoids depending on host
 //! recursion limits, including for tail calls behind short-circuit tests.
@@ -22,7 +22,8 @@ pub(super) fn lower(program: &mut Program) {
     let f = &program.functions[caller];
     targets.retain(|id| {
       let g = &program.functions[*id];
-      f.params.len() == g.params.len() && f.result == g.result
+      let (a, b) = (f.params.len(), g.params.len());
+      f.result == g.result && (a == b || a.max(b) <= super::MAX_EXPANDED_ARGS)
     });
   }
   for group in components(&edges) {
@@ -139,14 +140,19 @@ fn redirect(code: &mut Code, group: &BTreeMap<usize, i32>, scratch: Reg, state: 
 fn dispatch(program: &mut Program, members: &[usize], captured: bool) {
   let worker_id = program.functions.len();
   let first = &program.functions[members[0]];
-  let mut params = first.params.clone();
+  let mut params = members
+    .iter()
+    .map(|&id| &program.functions[id].params)
+    .max_by_key(|params| params.len())
+    .unwrap()
+    .clone();
   // User-facing wrappers retain their exact signatures. Inside the private
   // loop every argument uses one Wasm word or one Python object. The state
   // selects a body that has already been checked against that argument type.
   for (i, param) in params.iter_mut().enumerate() {
     if members
       .iter()
-      .any(|&id| program.functions[id].params[i] != *param)
+      .any(|&id| program.functions[id].params.get(i) != Some(param))
     {
       *param = Ty::Param(i);
     }
@@ -183,16 +189,25 @@ fn dispatch(program: &mut Program, members: &[usize], captured: bool) {
     cases.push(Inst::If(test, body, vec![]));
 
     let arg = count + 1;
-    let mut args = (1..=arg).collect::<Vec<_>>();
+    let supplied = f.params.len() as Reg;
+    let mut args = (1..=supplied).collect::<Vec<_>>();
+    if supplied < count {
+      // Only the entry wrapper needs padding. A redirected call writes
+      // all arguments that the next case will read, before it runs.
+      let pad = supplied + 1;
+      f.body.push(Inst::Set(pad, Op::Unit));
+      args.resize(count as usize, pad);
+    }
+    args.push(arg);
     if captured {
       args.push(0);
     }
     f.locals = arg + 2;
-    f.body = vec![
+    f.body.extend([
       Inst::Set(arg, Op::Int(tag)),
       Inst::Set(arg + 1, Op::Call(worker_id, args)),
       Inst::Return(arg + 1),
-    ];
+    ]);
   }
   cases.push(Inst::Trap("invalid tail call state"));
   let mut body = vec![Inst::Set(state, Op::Copy(count + 1))];

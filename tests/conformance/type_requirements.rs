@@ -217,6 +217,25 @@ fn tail_calls_forward_key_kinds_in_the_new_parameter_order() {
 }
 
 #[test]
+fn tail_calls_can_alternate_a_concrete_wrapper_and_a_generic_default() {
+  expect(
+    r#"
+    fn lookup<K>(k: K, n: i32, d: dict<K, bool> = {k: true}) -> bool {
+      if n == 0 { d[k] } else { again(n - 1) }
+    }
+    pub fn again(n: i32) -> bool {
+      if n == 0 { false } else { lookup("entry", n - 1) }
+    }
+    fn main() {
+      let run: (i32) => bool = again;
+      println(run(20001), again(20000), lookup(1.25, 10000), lookup(2, 0, {2: false}));
+    }
+    "#,
+    "true false true false\n",
+  );
+}
+
+#[test]
 fn implicit_callbacks_and_operator_implementations_forward_body_requirements() {
   expect(
     r#"

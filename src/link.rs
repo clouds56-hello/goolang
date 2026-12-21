@@ -13,6 +13,10 @@ mod rows;
 mod tail;
 pub(crate) mod temporaries;
 
+// Limit argument expansion in private calls. In particular, one wide
+// member must not force an entire recursive group to grow that wide.
+const MAX_EXPANDED_ARGS: usize = 16;
+
 fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
   for inst in code {
     visit(inst);
@@ -236,6 +240,31 @@ mod tests {
     assert_eq!(names, ["lambda2", "main", "$lambda2"]);
     assert!(program.functions[0].public);
     assert_eq!(program.entry, Some(1));
+  }
+
+  #[test]
+  fn tail_groups_keep_source_arities_and_limit_argument_expansion() {
+    for width in [super::MAX_EXPANDED_ARGS, super::MAX_EXPANDED_ARGS + 1] {
+      let params = (0..width)
+        .map(|i| format!("x{i}: i32"))
+        .collect::<Vec<_>>()
+        .join(", ");
+      let args = vec!["0"; width].join(", ");
+      let source = format!(
+        "
+        pub fn enter() -> i32 {{ visit({args}) }}
+        fn visit({params}) -> i32 {{ if x0 == 0 {{ 0 }} else {{ enter() }} }}
+        "
+      );
+      let program = Package::single(&source).check().unwrap();
+      assert_eq!(program.functions[0].params.len(), 0);
+      assert_eq!(program.functions[1].params.len(), width);
+      let worker = program
+        .functions
+        .iter()
+        .find(|f| f.name.starts_with("$tail_group"));
+      assert_eq!(worker.is_some(), width == super::MAX_EXPANDED_ARGS);
+    }
   }
 
   #[test]

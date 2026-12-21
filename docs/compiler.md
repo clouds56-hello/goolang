@@ -120,6 +120,10 @@ removed keeps its signature without an index.
 When a tail call builds and immediately invokes a known closure, the
 loop carries its environment along with the new argument values. This
 preserves key kinds and interface methods across recursive calls.
+Mutually recursive helpers with the same result type can take different
+numbers of arguments. The private loop uses the widest signature and
+only shorter entry wrappers supply padding. The linker limits this
+expansion to 16 arguments. Equal-width calls need no padding.
 
 Each [span](../src/diagnostic.rs) carries a file index, two UTF-8 byte
 offsets and a macro expansion context. Source text uses context zero.
