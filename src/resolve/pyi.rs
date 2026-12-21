@@ -162,7 +162,12 @@ impl Interfaces {
       .is_some_and(|s| s.accepts(actual, expected))
   }
 
-  pub fn function(&self, scopes: &Scopes, name: &Ident) -> Option<Arc<Callable>> {
+  pub fn function(
+    &self,
+    scopes: &Scopes,
+    name: &Ident,
+    arguments: impl FnOnce() -> Option<(Ty, Option<Ty>)>,
+  ) -> Option<Arc<Callable>> {
     let path = scopes.python_member_path(&name.value, name.span)?;
     let file = self.files.get(&name.span.file);
     if let Some(signature) = file.and_then(|file| file.functions.get(&path)) {
@@ -184,7 +189,30 @@ impl Interfaces {
     match (declared, inferred) {
       (Some(constructor), Some(sig)) if constructor.result == sig.result => Some(sig),
       (Some(constructor), _) => Some(constructor.clone()),
-      (None, sig) => sig,
+      (None, Some(sig)) => Some(sig),
+      (None, None) => {
+        // Ask for evidence only for calls whose result depends on it.
+        let result = match path.as_str() {
+          "builtins.iter" => {
+            let (source, None) = arguments()? else {
+              return None;
+            };
+            let item = self.iteration_item(scopes, &source, name.span)?;
+            Ty::PythonIterator(Box::new(item))
+          }
+          "builtins.next" => {
+            let (Ty::PythonIterator(item), default) = arguments()? else {
+              return None;
+            };
+            match default {
+              None => *item,
+              Some(default) => item.with_python_default(default),
+            }
+          }
+          _ => return None,
+        };
+        Callable::live_result(path, result, None)
+      }
     }
   }
 
@@ -271,18 +299,21 @@ impl Interfaces {
   // The iterator and subscript protocols are independent. In particular,
   // Python mappings normally yield keys while indexing returns values.
   pub fn loop_item(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Ty {
+    self
+      .iteration_item(scopes, ty, span)
+      .unwrap_or(Ty::PyObject)
+  }
+
+  fn iteration_item(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Option<Ty> {
     if let Some(item) = ty.python_item() {
-      return item.clone();
+      return Some(item.clone());
     }
-    let Some(signature) = self.protocol(scopes, ty, span, "__iter__", |m| m.iter.as_ref()) else {
-      return Ty::PyObject;
-    };
-    if let Ok(selected) = signature.select(0, &[], span, &[], |_, _| false)
-      && let Ty::PythonIterator(item) = selected.result
-    {
-      return item.as_ref().clone();
+    let signature = self.protocol(scopes, ty, span, "__iter__", |m| m.iter.as_ref())?;
+    let selected = signature.select(0, &[], span, &[], |_, _| false).ok()?;
+    match selected.result {
+      Ty::PythonIterator(item) => Some(item.as_ref().clone()),
+      _ => None,
     }
-    Ty::PyObject
   }
 
   fn protocol(
@@ -469,6 +500,22 @@ impl Members {
 }
 
 impl Callable {
+  // The call remains fully Python-owned. Only its live result acquires
+  // a type, so an uncertain default never changes the argument hints.
+  fn live_result(name: String, result: Ty, source: Option<PathBuf>) -> Option<Arc<Self>> {
+    if !result.valid_python_item() {
+      return None;
+    }
+    TypeSize::default().include(&result, Span::default()).ok()?;
+    Some(Arc::new(Self {
+      name,
+      params: None,
+      result,
+      alternatives: Vec::new(),
+      source,
+    }))
+  }
+
   fn declared(env: &Environment<'_>, stub: &PythonStub) -> Result<Self> {
     unique(
       stub

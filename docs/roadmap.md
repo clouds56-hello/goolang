@@ -8,12 +8,11 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The [mixed batch client](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
-can consume an iterable of batches. Check what happens when a
-client needs to request a single batch, for example to verify the
-first model call before entering a longer loop. Keep the batch
-type through Python's `iter` and `next`, including a default on
-exhaustion, while preserving the cursor and Python exceptions.
+The [encoder comparison](../tests/fixtures/torch_iterators.py) reads
+PyTorch's named parameters and gradients. Pair them in a Goo loop
+with Python's `enumerate` and `zip`. Keep the names, parameters
+and gradient tensors typed while letting Python handle iteration,
+early exits and unequal input lengths.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -884,6 +883,15 @@ batches. [Producer tests](../tests/fixtures/iterables.py) count
 the calls to `iter` and `next`. The [predictor comparison](../tests/fixtures/predictor_mixed.py)
 pauses a generator after one batch, resumes it and checks the
 same final weights for all three inputs in FP32 and FP64.
+
+### 96. Inspect one batch and continue the same pass
+
+Python's [iter and next](python.md#read-one-item-with-iter-and-next)
+keep the item type, including `MixedBatch | None` for a call
+with a `None` default. The [mixed client](../tests/cli/python_predictor.rs)
+returns the live first batch and its remaining cursor. Consuming
+both gives the same AdamW updates as a single loop. A missing
+field in the first batch leaves the next one available.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

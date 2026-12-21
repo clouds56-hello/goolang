@@ -1,0 +1,74 @@
+use python::{PyObject, builtins as py};
+use python::builtins::{iter as cursor, next as step};
+use python::collections::abc::{Iterator, Iterable};
+use python::iterator_api::{Entry, Table};
+use python::iterable_api::Batch;
+
+type Numbers = Iterator<int>;
+
+#[pyi] type Scores: Table {
+  #[protocol(iter)] fn scores(self) -> Numbers;
+}
+
+multi fn kind(x: int) -> str { "int" }
+multi fn kind(x: str) -> str { "str" }
+multi fn kind(x: Batch) -> str { "batch" }
+multi fn kind(x: Numbers) -> str { "cursor" }
+multi fn kind(x: PyObject) -> str { "dynamic" }
+
+pub fn start(xs: Iterable<int>) -> Numbers { cursor(xs) }
+pub fn read(xs: Numbers) -> int { step(xs) }
+pub fn maybe(xs: Numbers) -> int | None { py::next(xs, None) }
+pub fn default_value(xs: Numbers, value: i32) -> int {
+  let n = step(xs, value);
+  assert(kind(n) == "int");
+  n
+}
+pub fn mixed(xs: Numbers, value: i32 | None) -> int | None { step(xs, value) }
+pub fn describe(xs: Numbers) -> str {
+  let label = step(xs, "empty");
+  if label is str { return label.upper(); }
+  str(label + 1n)
+}
+pub fn first(make: PyObject, fallback: PyObject) -> int {
+  py::next(py::iter(make()$Iterable<int>), fallback()$int)
+}
+pub fn recover(xs: Numbers) -> bool {
+  PyObject::attempt(() => step(xs)).is_err()
+}
+pub fn inferred(table: Table) -> str { step(py::iter(table)).upper() }
+pub fn declared(scores: Scores) -> int { py::next(cursor(scores)) + 1n }
+pub fn entry(xs: Iterator<Entry>, fallback: Entry) -> Entry { py::next(xs, fallback) }
+pub fn peek_name(xs: Iterable<Batch>) -> str {
+  let batch = step(cursor(xs));
+  batch.get("label", "missing").upper()
+}
+pub fn pair(xs: Iterator<(str, Batch)>) -> (str, int) {
+  let (label, row) = step(xs);
+  (label.upper(), row["count"])
+}
+pub fn peek(xs: Iterable<Batch>) -> Batch | None {
+  let row = step(cursor(xs), None);
+  if row is None { return None; }
+  assert(kind(row) == "batch" && kind(row["label"]) == "str");
+  row
+}
+pub fn calls(xs: Numbers) -> [str] {
+  [kind(cursor(xs)), kind(py::next(xs)), kind(step(cursor(xs), 1)),
+    kind(py::next(xs, 1n)), kind(py::next(cursor(xs)))]
+}
+pub fn apply(xs: [Numbers]) -> [int] { [step(it, 0) + 1n for it in xs] }
+
+pub fn shadow(xs: Numbers, step: PyObject) -> PyObject { step(xs) }
+pub fn stored(xs: Numbers) -> PyObject { let read = step; read(xs) }
+pub fn ambiguous(xs: Numbers, default: PyObject) -> PyObject { step(xs, default) }
+pub fn mutable(xs: Numbers) -> PyObject { step(xs, [1, 2]) }
+pub fn indirect(xs: Iterable<int>) -> PyObject { py::next(xs) }
+pub fn sentinel(f: PyObject, end: PyObject) -> PyObject { py::iter(f, end) }
+pub fn spread(xs: Numbers, args: PyObject) -> PyObject { step(xs, *args) }
+pub fn keywords(xs: Numbers) -> PyObject { step(xs, default: 1) }
+pub fn extra(xs: Numbers) -> PyObject { step(xs, 1, 2) }
+pub fn missing() -> PyObject { step() }
+pub fn raw(xs: PyObject) -> [str] {
+  [kind(py::iter(xs)), kind(py::next(xs)), kind(step(xs, "empty")), kind(py::iter([1]))]
+}

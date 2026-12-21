@@ -284,10 +284,15 @@ and Python handles the lookup.
 To pause after one batch, pass a generator such as
 `stream = (batch for batch in loader)` and return `False` from
 `report`. The next call with `stream` resumes at the second batch.
-Passing the DataLoader itself starts another pass. The
-[mixed batch test](../../tests/fixtures/predictor_mixed.py) compares
-hook order, tensor identity, logits, gradients and updated weights
-against a Python forward pass for all three inputs.
+Passing the DataLoader itself starts another pass. To inspect
+one batch in Goo, use `let cursor = py::iter(loader);` and
+`let batch = py::next(cursor, None);` with `python::builtins`
+imported as `py`. [The first result](../../docs/python.md#read-one-item-with-iter-and-next)
+has type `MixedBatch | None`. Check for `None` before reading a
+field, then pass `cursor` to `visit_mixed` for the remaining batches.
+The [mixed batch test](../../tests/fixtures/predictor_mixed.py)
+compares hook order, tensor identity, logits, gradients and updated
+weights against Python for uninterrupted and resumed passes.
 
 If you [build a wheel](../../docs/python.md#install-a-compiled-module),
 give `[package]` a version such as `version = "0.1.0"` and add

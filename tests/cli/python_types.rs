@@ -4,6 +4,8 @@ use super::*;
 mod attributes;
 #[path = "python_constructors.rs"]
 mod constructors;
+#[path = "python_cursor_calls.rs"]
+mod cursor_calls;
 #[path = "python_fields.rs"]
 mod fields;
 #[path = "python_inheritance.rs"]

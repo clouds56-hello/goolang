@@ -39,6 +39,22 @@ impl Ty {
     self.live_python_read() && self.checked_python_value()
   }
 
+  // Both integer widths cross into Python as int. A default that is
+  // returned unchanged crosses the same boundary in the other direction.
+  pub(crate) fn with_python_default(&self, default: Self) -> Self {
+    let mut arms = match default {
+      Self::Union(arms) => arms,
+      value => vec![value],
+    };
+    for arm in &mut arms {
+      if *arm == Self::I32 {
+        *arm = Self::Int;
+      }
+    }
+    arms.push(self.clone());
+    Self::union(arms)
+  }
+
   pub(crate) fn python_class(&self) -> Option<&TypeName> {
     match self {
       Self::PythonClass(class) | Self::PythonView { class, .. } => Some(class),

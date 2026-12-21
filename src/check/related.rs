@@ -1062,9 +1062,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         };
         Some((signature, None))
       } else if let Some(function) = local.as_ref().filter(|ty| ty.is_python()) {
-        let signature = self
-          .builder
-          .python_function_signature(function, name, locals);
+        let signature =
+          self.python_function_signature(function, name, first.as_ref(), args, named, locals);
         Some((signature, first.as_ref()))
       } else {
         None

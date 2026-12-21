@@ -1,6 +1,6 @@
 # RFC 0274 · Keep Python item types through iter and next
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Iterator items](0270-python-iterator-items.md), [TypedDict.get](0272-python-typed-dict-get.md), [Iterable items](0273-python-iterable-items.md)
 
@@ -104,4 +104,20 @@ are separate decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review. Before
+the change the guide's rejected binding reported `PyObject`. It now
+reports `int | None`. The [resolver](../src/resolve/pyi.rs) shares
+item lookup with loops and the [default rule](../src/types/python.rs)
+with `TypedDict.get`. A discovered signature takes precedence. Both
+targets still invoke the Python object once.
+
+[Client tests](../tests/cli/python_cursor_calls.rs) exercise aliases,
+views, local declarations, unrelated imports, shadowing, overload
+selection and the [first-item example](../docs/python.md#read-one-item-with-iter-and-next).
+A [recording cursor](../tests/fixtures/cursor_calls.py) covers
+argument order, exhaustion and exception identity. The
+[PyTorch test](../tests/fixtures/predictor_mixed.py) reads a batch
+in Goo, checks the original tensor references and continues with
+the same cursor. Both Python hosts matched an uninterrupted pass
+in FP32 and FP64, including exact logits, gradients and AdamW
+updates. A malformed batch left the next valid one available.

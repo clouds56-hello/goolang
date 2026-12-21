@@ -22,22 +22,42 @@ impl Site<'_> {
   }
 }
 
-impl Builder<'_, '_> {
+impl related::Preview<'_, '_, '_> {
   pub(super) fn python_function_signature(
-    &self,
+    &mut self,
     function: &Ty,
     name: &Ident,
+    first: Option<&Ty>,
+    positional: &[Expr],
+    named: &[(Ident, Expr)],
     locals: Option<&related::Scope<'_>>,
   ) -> Option<Arc<Callable>> {
-    let interfaces = &self.env.python;
+    let env = self.builder.env;
     let key = name.local_key();
-    if !self.vars.contains_key(key.as_ref())
-      && !self.spreads.contains_key(&name.value)
-      && !locals.is_some_and(|scope| scope.contains_key(key.as_ref()))
+    if self.builder.vars.contains_key(key.as_ref())
+      || self.builder.spreads.contains_key(&name.value)
+      || locals.is_some_and(|scope| scope.contains_key(key.as_ref()))
     {
-      return interfaces.function(self.env.scopes, name);
+      return env.python.invoke(env.scopes, function, name.span);
     }
-    interfaces.invoke(self.env.scopes, function, name.span)
+    env.python.function(env.scopes, name, || {
+      if !named.is_empty() || expanded(positional, named) {
+        return None;
+      }
+      let (source, rest) = match first {
+        Some(ty) => (ty.clone(), positional),
+        None => {
+          let (arg, rest) = positional.split_first()?;
+          (self.expr(arg, locals).filter(related::usable_hint)?, rest)
+        }
+      };
+      let default = match rest {
+        [] => None,
+        [value] => Some(self.expr(value, locals).filter(related::usable_hint)?),
+        _ => return None,
+      };
+      Some((source, default))
+    })
   }
 }
 
@@ -816,7 +836,14 @@ impl Builder<'_, '_> {
       .map(|(name, _)| name);
     crate::resolve::unique(explicit, "named argument")?;
     let signature = match site {
-      Site::Name(name) => self.python_function_signature(&function.ty, name, None),
+      Site::Name(name) => related::Preview::for_call(self).python_function_signature(
+        &function.ty,
+        name,
+        first.as_ref().map(|value| &value.ty),
+        positional,
+        named,
+        Some(&related::Scope::new()),
+      ),
       Site::Value(span) => self.env.python.invoke(self.env.scopes, &function.ty, span),
       Site::Method(receiver, name) => related::Preview::for_call(self).python_method_signature(
         receiver,

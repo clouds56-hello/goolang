@@ -305,21 +305,26 @@ fn mixed_loader_infers_each_field_before_running_python() {
 #[ignore = "requires installed PyTorch"]
 fn torch_mixed_loader_keeps_labels_and_autograd() {
   let probe = r#"
+use python::builtins as py;
+use python::collections::abc::Iterator;
+
 multi fn known(x: Tensor) -> bool { true }
 multi fn known(x: MixedBatch) -> bool { true }
 multi fn known(x: PyObject) -> bool { false }
 
 pub fn labels(batch: MixedBatch) -> Tensor | None { batch.get("labels") }
 
-pub fn first_mixed(loader: Iterable<MixedBatch>, key: str) -> (MixedBatch, PyObject) | None {
-  for batch in loader {
-    assert(known(batch) && known(batch["input_ids"]) && known(batch["attention_mask"]));
-    if "labels" in batch { assert(known(batch["labels"])); }
-    let value = batch[key];
-    assert(!known(value));
-    return (batch, value);
-  }
-  None
+pub fn first_mixed(
+  loader: Iterable<MixedBatch>, key: str
+) -> (MixedBatch, PyObject, Iterator<MixedBatch>) | None {
+  let cursor = py::iter(loader);
+  let batch = py::next(cursor, None);
+  if batch is None { return None; }
+  assert(known(batch) && known(batch["input_ids"]) && known(batch["attention_mask"]));
+  if "labels" in batch { assert(known(batch["labels"])); }
+  let value = batch[key];
+  assert(!known(value));
+  (batch, value, cursor)
 }
 "#;
   let source = format!("{}{probe}", mixed_example("rust"));

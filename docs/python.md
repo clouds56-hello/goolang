@@ -786,6 +786,47 @@ pass through its ordinary conversion. A dictionary supplies its
 keys. [RFC 0273](../rfcs/0273-python-iterable-items.md) describes
 the distinction between these calls.
 
+### Read one item with iter and next
+
+Use Python's `iter` once when you want the first item and the rest
+of the stream. The returned cursor can cross back into Python or
+continue through a Goo loop.
+
+```rust
+use python::builtins as py;
+use python::collections::abc::{Iterable, Iterator};
+
+pub fn split_first(rows: Iterable<int>) -> (int | None, Iterator<int>) {
+  let cursor = py::iter(rows);
+  (py::next(cursor, None), cursor)
+}
+```
+
+```python
+import client
+
+stream = iter([3, 5, 7])
+head, rest = client.split_first(stream)
+assert head == 3 and rest is stream
+assert list(rest) == [5, 7]
+head, rest = client.split_first([])
+assert head is None and list(rest) == []
+```
+
+For an `Iterator<T>`, `py::next(cursor)` checks the result as `T`
+and raises `StopIteration` on exhaustion. With a default, the
+result can also have the default's type. Python evaluates that
+argument on every call. A yielded `None` and a `None` default
+look identical. Use a fresh `py::object()` as a sentinel and test
+with `is` if the difference matters.
+
+Goo recognizes direct imports of these two functions, including
+aliases. A saved function value, unknown item type or expanded
+argument list keeps dynamic behavior. The
+[predictor test](../tests/fixtures/predictor_mixed.py) checks that
+reading the first [mixed batch](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
+preserves the tensors and leaves the same remaining batches.
+
 ## Unpack Python iterables
 
 Name each field when you know how many items to expect. This also

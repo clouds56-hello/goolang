@@ -68,7 +68,14 @@ def compare(dtype, kind):
   before = model.register_forward_pre_hook(check_inputs, with_kwargs=True)
   after = model.register_forward_hook(scale)
   try:
-    if kind == "generator":
+    if kind == "cursor":
+      batch, value, rest = client.first_mixed(loader, "labels")
+      assert len(prepared) == 1 and batch is prepared[0] and value is batch["labels"]
+      assert client.visit_mixed(model, [batch], receive) == 1
+      assert len(prepared) == received == 1
+      assert client.visit_mixed(model, rest, receive) == 2
+      assert client.first_mixed(rest, "labels") is None
+    elif kind == "generator":
       stream = (batch for batch in loader)
 
       def once(*args):
@@ -91,9 +98,6 @@ def compare(dtype, kind):
     received = 0
     assert client.visit_mixed(model, loader, lambda *_: False) == 1
     assert len(prepared) == 1 and events == ["before", "after"]
-    prepared.clear()
-    batch, value = client.first_mixed(loader, "labels")
-    assert len(prepared) == 1 and batch is prepared[0] and value is batch["labels"]
   finally:
     before.remove()
     after.remove()
@@ -102,7 +106,7 @@ def compare(dtype, kind):
 
 for dtype in [torch.float32, torch.float64]:
   state = compare(dtype, "loader")
-  for kind in ["generator", "list"]:
+  for kind in ["cursor", "generator", "list"]:
     other = compare(dtype, kind)
     assert state.keys() == other.keys()
     for name in state:
@@ -113,6 +117,15 @@ events = []
 handle = model.register_forward_pre_hook(lambda *_: events.append("called"))
 try:
   valid = prepare(samples[:2])
+  assert client.first_mixed([], "labels") is None
+  for batch, error in [(False, TypeError), ({}, KeyError), ({**valid, "labels": False}, TypeError)]:
+    cursor = iter([batch, valid])
+    try:
+      client.first_mixed(cursor, "labels")
+    except error:
+      assert next(cursor) is valid
+    else:
+      raise AssertionError("expected a bad first batch")
   assert client.labels({"labels": None}) is None
   for key, value, error in [
     ("labels", None, TypeError),
