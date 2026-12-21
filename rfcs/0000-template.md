@@ -22,7 +22,7 @@ Describe the strongest alternative, the costs of the proposal, and any relevant 
 
 ## Compatibility
 
-Identify breaking behavior, package or binary implications, and a migration path.
+Identify breaking changes and any package or binary implications. Explain how to update affected source. During early language development, remove superseded spellings.
 
 ## Verification
 

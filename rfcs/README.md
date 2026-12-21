@@ -6,14 +6,21 @@ A Goolang RFC records a design decision where people can discuss the rules, try 
 
 Use an RFC for changes to syntax, type rules, observable behavior, package boundaries, target interfaces, or the RFC process itself. Fixes to match an existing rule, internal optimizations, and editorial changes can go directly through ordinary code review.
 
+## Revising a language feature
+
+During early development, Goo can make breaking changes without a compatibility period. When a new spelling replaces an old one, remove the old form and update the compiler, tests, examples and guides together.
+
+You can revise an **Implemented** RFC in place. Keep its number, update the guide and rules, and record the decision and evidence. Git history preserves earlier versions.
+
+Use a new RFC for a distinct design. If it replaces a previous design, link both records and mark the obsolete RFC or rule **Superseded**.
+
 ## Propose and review
 
-1. Check the index for related designs. Copy [0000-template.md](0000-template.md) to `NNNN-short-name.md` with the next unused four-digit number. Keep numbers stable.
+1. Check the index for related designs. For a new RFC, copy [0000-template.md](0000-template.md) to `NNNN-short-name.md` with the next unused four-digit number. Keep numbers stable.
 2. Add a row below. Use **Draft** while exploring, then **Proposed** when the guide, rules, trade-offs, and verification plan are ready for review.
 3. Invite comments on the change through a pull request or a local design discussion. Include a runnable example, a rejected case, and the effects on both targets. Record important objections and revisions in the RFC.
 4. The maintainer records a decision and rationale. **Accepted** sets the design direction, **Deferred** records what could reopen the discussion, and **Rejected** preserves the reason for declining. A prototype may accompany a proposal.
 5. Use **Implemented** when the rules are available and tested. Link evidence and update this index in the implementation change. This describes observable behavior, independent of a release or formal stabilization.
-6. A later incompatible decision gets a new RFC. Link both records, mark the earlier one **Superseded**, and explain migration.
 
 ## Index
 
@@ -312,4 +319,3 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0291](0291-structural-interfaces.md) | Structural interfaces | Implemented, extended by [0292](0292-interface-bounds.md) and [0293](0293-interface-protocols.md) |
 | [0292](0292-interface-bounds.md) | Interface bounds on function type parameters | Implemented |
 | [0293](0293-interface-protocols.md) | Length and indexing through structural interfaces | Implemented |
-| [0294](0294-context-bindings.md) | Bind the entry result before a context manager | Proposed |
