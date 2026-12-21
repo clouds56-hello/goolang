@@ -14,6 +14,54 @@ pub fn keywords(call: Object, options: Object) -> Object {
   call(**options)
 }
 
+pub fn typed_keywords(call: Object, options: dict<str, Object>) -> Object {
+  call(**options)
+}
+
+pub fn union_keywords(call: Object, options: dict<str, int | str>) -> Object {
+  call(**options)
+}
+
+pub fn make_keywords(get_call, make) { get_call()(**make()) }
+
+pub fn filtered_keywords(call, make) {
+  let options = make();
+  options.pop("labels");
+  call(**options)
+}
+
+pub fn reuse_keywords(call, make) {
+  let options = make();
+  call(**options);
+  options
+}
+
+pub fn callable_mapping(make) {
+  let call = make();
+  call(**call)
+}
+
+pub fn after_keywords(call, options, check) {
+  call(**options);
+  check()
+}
+
+pub fn keyword_receiver(call, options) {
+  17.call(**options)
+}
+
+pub fn skip_keywords(call: Object) -> i32 {
+  call(**{ return 4; })
+}
+
+pub fn handle_keywords(manager, call, options) -> i32 {
+  with manager {
+    call(**options);
+    return 1;
+  }
+  2
+}
+
 pub fn mixed(call: Object, a: Object, b: Object, c: Object, d: Object) -> Object {
   let position = (2, 3);
   call(0, *a, ...position, *b, 6, x: 7, **c, y: 9, **d,)

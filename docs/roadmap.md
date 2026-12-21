@@ -22,11 +22,11 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Measure the cost of preparing keyword arguments from a Python batch
-dictionary. Compare a small batch with one that has many optional fields.
-Check whether Goo can avoid extra copies while preserving the caller's
-keys, Python lookup behavior and the identity of every value. The
-long-term representation of dictionaries is open.
+Try moving a batch reader that already uses a Python
+`Mapping[str, Tensor]` annotation. Can Goo check the selected tensor
+while keeping the original mapping, without scanning unrelated fields
+or asking the project to declare every key? The long-term representation
+of dictionaries is open.
 
 The new trainer checkpoint and file-split experiment remain on hold.
 
@@ -1009,6 +1009,38 @@ the same rule for Python models, optimizers and data loaders. Its
 [client](../tests/causal_epoch.py) checks that the loop reads each
 key of a batch dictionary subclass once, preserves the original labels
 and gives the model the same tensors and nested metadata as Python.
+
+### 107. Forward a Python batch without building positional arguments
+
+For [`model(**batch)`](python.md#what-happens-to-a-batch-dictionary),
+Goo can release a temporary source after the keyword merge. A native
+extension can also avoid an intermediate dictionary when calling a
+Python function with plain string keys. The
+[checks](../tests/fixtures/python_expansion.py) cover custom key
+comparisons, reentrant finalizers, duplicate keys and Python exceptions.
+Both hosts matched PyTorch gradients through a module and its bound
+`forward` method.
+
+These are medians from three runs of the
+[benchmark](../scripts/benchmark_keywords.ts) on one Ryzen 9 5900X
+core with CPython 3.14.10, comparing release builds against `bdf4440`
+in the same process. The callable returns one input.
+
+| Call | Host | Before | After |
+| --- | --- | ---: | ---: |
+| Function, 4 keys | Bytecode | 331 ns | 270 ns |
+| Function, 4 keys | Extension | 1,003 ns | 603 ns |
+| Callable instance, 4 keys | Bytecode | 411 ns | 367 ns |
+| Callable instance, 4 keys | Extension | 992 ns | 718 ns |
+| Function, 512 keys | Extension | 15,891 ns | 15,928 ns |
+
+The wide function call took about the same time. Its peak traced Python
+allocations fell from 44,968 to 31,976 bytes in the extension. When the
+caller made a shallow copy to remove `labels` before calling an instance,
+bytecode's peak fell from 57,912 to 44,920 bytes. Returning the original
+dictionary directly preserved identity at every width, with a peak of
+0 traced bytes for bytecode and 128 for the extension. The timings
+exclude model computation and vary with CPU load.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -12,6 +12,7 @@ mod unions;
 use super::*;
 use crate::{
   ir::{Context, Inst, Op, PythonOp, Reg},
+  link::temporaries,
   syntax::{Binary, Unary},
 };
 use goo_runtime::{Access, Collection, Kind, Primitive, Sequence, TextPattern, TextSource};
@@ -118,11 +119,20 @@ pub(super) struct Flow<'code> {
 
 impl Builder {
   pub(super) fn block<'code>(&mut self, code: &'code [Inst], flow: &mut Flow<'code>) {
-    for inst in code {
+    let mut release = if self.asm.has_handler() {
+      BTreeMap::new()
+    } else {
+      temporaries::releases(code)
+    };
+    for (index, inst) in code.iter().enumerate() {
       match inst {
         Inst::Set(dest, op) => {
-          self.expression(*dest, op);
+          let mut last = release.remove(&index).unwrap_or_default();
+          self.expression(*dest, op, &mut last);
           self.asm.op(StoreFast, *dest);
+          for slot in last {
+            self.asm.op(DeleteFast, slot);
+          }
           match op {
             Op::Format(..) => self.check_text_length(*dest),
             Op::Text(op, _) if op.method == goo_runtime::TextMethod::Translate && !op.unicode() => {
@@ -266,7 +276,14 @@ impl Builder {
     self.asm.mark(valid);
   }
 
-  fn python_op(&mut self, op: &PythonOp) {
+  fn call_with_keywords(&mut self) {
+    self.asm.op(
+      CallFunctionEx,
+      u32::from(self.asm.version != Version::Py314),
+    );
+  }
+
+  fn python_op(&mut self, op: &PythonOp, last: &mut Vec<Reg>) {
     match op {
       PythonOp::BoxValue(arg) => self.box_python_value(arg),
       PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
@@ -422,6 +439,17 @@ impl Builder {
         }
         self.literal(Literal::None);
       }
+      PythonOp::CallKeywords { function, mapping } => {
+        self.callable(|b| b.load(*function));
+        self.literal(Literal::StringTuple(Vec::new()));
+        self.asm.op(BuildMap, 0);
+        self.python_argument(mapping);
+        self.asm.op(DictMerge, 1);
+        if temporaries::take_mapping(last, *function, mapping.reg) {
+          self.asm.op(DeleteFast, mapping.reg);
+        }
+        self.call_with_keywords();
+      }
       PythonOp::CallExpanded {
         function,
         list,
@@ -431,10 +459,7 @@ impl Builder {
         self.load(*list);
         self.asm.op(CallIntrinsic1, 6); // INTRINSIC_LIST_TO_TUPLE
         self.load(*dict);
-        self.asm.op(
-          CallFunctionEx,
-          u32::from(self.asm.version != Version::Py314),
-        );
+        self.call_with_keywords();
       }
       PythonOp::Call {
         function,
@@ -572,10 +597,10 @@ impl Builder {
     self.asm.mark(done);
   }
 
-  fn expression(&mut self, dest: Reg, op: &Op) {
+  fn expression(&mut self, dest: Reg, op: &Op, last: &mut Vec<Reg>) {
     match op {
       Op::Host(kind, args) => self.host_call(*kind, args, dest),
-      Op::Python(op) => self.python_op(op),
+      Op::Python(op) => self.python_op(op, last),
       Op::Unit => self.literal(Literal::None),
       Op::Bool(b) => self.literal(Literal::Bool(*b)),
       Op::Int(i) => self.int(i64::from(*i)),

@@ -389,15 +389,8 @@ static void py_require_new_key(PyObject *dict, PyObject *key) {
   }
 }
 
-static W py_merge_keywords(W dict, const char *label, GooArg arg) {
-  PyObject *dest = py_get(dict);
-  PyObject *value = arg.convert(arg.value);
-  if (label) {
-    PyObject *key = checked(PyUnicode_FromString(label));
-    py_require_new_key(dest, key);
-    if (PyDict_SetItem(dest, key, value) < 0) py_keyword_error();
-    drop(key);
-  } else if (PyDict_Check(value) && Py_TYPE(value)->tp_iter == PyDict_Type.tp_iter) {
+static void py_merge_mapping(PyObject *dest, PyObject *value) {
+  if (PyDict_Check(value) && Py_TYPE(value)->tp_iter == PyDict_Type.tp_iter) {
     // CPython expands a dict using its stored entries unless the
     // subclass replaces iteration. Merge without overwriting earlier
     // labels. Every input must have added exactly one new entry.
@@ -425,8 +418,56 @@ static W py_merge_keywords(W dict, const char *label, GooArg arg) {
     }
     drop(keys);
   }
+}
+
+static W py_merge_keywords(W dict, const char *label, GooArg arg) {
+  PyObject *dest = py_get(dict);
+  PyObject *value = arg.convert(arg.value);
+  if (label) {
+    PyObject *key = checked(PyUnicode_FromString(label));
+    py_require_new_key(dest, key);
+    if (PyDict_SetItem(dest, key, value) < 0) py_keyword_error();
+    drop(key);
+  } else {
+    py_merge_mapping(dest, value);
+  }
   drop(value);
   return 0;
+}
+
+// Consume a checked reference, including a fresh conversion from Goo.
+static W py_call_keywords(PyObject *function, PyObject *keywords) {
+  PyObject *result = PyObject_VectorcallDict(function, NULL, 0, keywords);
+  drop(keywords);
+  return py_hold(result);
+}
+
+static bool py_plain_keywords(PyObject *mapping) {
+  if (!PyDict_CheckExact(mapping)) return false;
+  // Merging a sparse dictionary can recompare colliding keys. Even a
+  // str subclass can run Python code or raise an exception at that point.
+  Py_ssize_t position = 0;
+  PyObject *key;
+  while (PyDict_Next(mapping, &position, &key, NULL)) {
+    if (!PyUnicode_CheckExact(key)) return false;
+  }
+  return true;
+}
+
+static W py_call_mapping(W ref, W *source, bool clear) {
+  PyObject *function = py_get(ref);
+  PyObject *mapping = py_get(*source);
+  // Vectorcall supplies separate names and values. A tp_call fallback
+  // can see the dictionary itself, so it needs an isolated snapshot.
+  if (PyVectorcall_Function(function) && py_plain_keywords(mapping)) {
+    PyObject *result = PyObject_VectorcallDict(function, NULL, 0, mapping);
+    if (clear) py_clear(source);
+    return py_hold(result);
+  }
+  PyObject *keywords = checked(PyDict_New());
+  py_merge_mapping(keywords, mapping);
+  if (clear) py_clear(source);
+  return py_call_keywords(function, keywords);
 }
 
 static W py_expanded_call(W ref, W list, W dict) {

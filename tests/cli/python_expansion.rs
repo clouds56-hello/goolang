@@ -15,6 +15,12 @@ fn check(target: &str) {
     include_str!("../fixtures/python_expansion.py")
   );
   python_client(target, "expanded", &source, &script);
+  python_client(
+    target,
+    "keyword_batch",
+    include_str!("../fixtures/keyword_batch.goo"),
+    include_str!("../fixtures/keyword_batch.py"),
+  );
 }
 
 #[test]
@@ -26,6 +32,39 @@ fn bytecode() {
 #[test]
 fn extension() {
   check("extension");
+}
+
+#[test]
+#[ignore = "requires CPU PyTorch in the selected CPython environment"]
+fn keyword_batch_gradients() {
+  for host in super::python_types::hosts() {
+    python_client(
+      host,
+      "keyword_batch",
+      include_str!("../fixtures/keyword_batch.goo"),
+      r#"
+import sys
+import torch
+sys.path.insert(0, ".")
+import keyword_batch as goo
+
+model = torch.nn.Linear(2, 1)
+x = torch.tensor([[1., 2.]], requires_grad=True)
+batch = {"input": x}
+row = dict(batch, labels=object())
+variables = (x, model.weight, model.bias)
+for call in (model, model.forward):
+  expected = call(**batch)
+  gradients = torch.autograd.grad(expected.square().sum(), variables)
+  for fn, source in [(goo.forward, batch), (goo.filtered, row)]:
+    actual = fn(call, source)
+    assert torch.equal(actual, expected)
+    for got, want in zip(torch.autograd.grad(actual.square().sum(), variables), gradients):
+      assert torch.equal(got, want)
+    assert source["input"] is x and "labels" in row
+"#,
+    );
+  }
 }
 
 #[test]

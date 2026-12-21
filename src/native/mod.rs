@@ -5,7 +5,6 @@ mod kernels;
 mod numeric;
 mod ops;
 mod python;
-mod temporaries;
 
 use crate::{
   ir::{Function, Inst, Op, Program, Reg},

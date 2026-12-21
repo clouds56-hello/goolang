@@ -403,7 +403,7 @@ impl Builder {
     self.int(0);
     let (parent, member) = match path.rsplit_once('.') {
       Some((parent, member)) => {
-        self.literal(Literal::Keywords(vec![member.to_owned()]));
+        self.literal(Literal::StringTuple(vec![member.to_owned()]));
         (parent, Some(member))
       }
       None => {
@@ -420,7 +420,7 @@ impl Builder {
   }
 
   fn keyword_call(&mut self, argc: u32, names: &[impl AsRef<str>]) {
-    let keywords = self.constant(Literal::Keywords(
+    let keywords = self.constant(Literal::StringTuple(
       names.iter().map(|s| s.as_ref().to_owned()).collect(),
     ));
     if self.asm.version == Version::Py312 {

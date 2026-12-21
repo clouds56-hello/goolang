@@ -119,6 +119,11 @@ pub enum PythonOp {
     args: Vec<PythonArg>,
     keywords: Vec<String>,
   },
+  /// Call with a single **mapping and no other arguments.
+  CallKeywords {
+    function: Reg,
+    mapping: PythonArg,
+  },
   // Expanded calls accumulate Python arguments in source order.
   // Each extend or merge runs before evaluating the next operand.
   Positional,

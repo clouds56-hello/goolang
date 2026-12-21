@@ -14,7 +14,7 @@ pub(super) enum Literal {
   Complex(u64, u64),
   Bytes(Vec<u8>),
   Text(String),
-  Keywords(Vec<String>),
+  StringTuple(Vec<String>),
 }
 
 pub(super) enum Constant {
@@ -115,7 +115,7 @@ impl Writer {
         }
         Constant::Data(Literal::Bytes(bytes)) => self.bytes(bytes)?,
         Constant::Data(Literal::Text(s)) => self.text(s)?,
-        Constant::Data(Literal::Keywords(names)) => {
+        Constant::Data(Literal::StringTuple(names)) => {
           self.header(b'(', names.len())?;
           for name in names {
             self.text(name)?;

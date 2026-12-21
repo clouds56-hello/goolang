@@ -1,4 +1,4 @@
-//! Release straight-line Python temporaries before the next collection.
+//! Identify the last use of straight-line Python temporaries on both hosts.
 //! A candidate has a fresh handle, is used only to call into Python,
 //! and is either overwritten or goes out of scope at a return. A copy,
 //! container, Goo call or control-flow boundary cancels that proof.
@@ -19,6 +19,7 @@ fn fresh(op: &PythonOp) -> bool {
       | PythonOp::Unary(..)
       | PythonOp::Binary(..)
       | PythonOp::Call { .. }
+      | PythonOp::CallKeywords { .. }
       | PythonOp::Positional
       | PythonOp::Keywords
       | PythonOp::CallExpanded { .. }
@@ -26,7 +27,9 @@ fn fresh(op: &PythonOp) -> bool {
   )
 }
 
-pub(super) fn releases(code: &[Inst]) -> BTreeMap<usize, Vec<Reg>> {
+/// Only use outside local exception handlers and cleanup regions. A
+/// failed instruction can otherwise leave the previous value observable.
+pub(crate) fn releases(code: &[Inst]) -> BTreeMap<usize, Vec<Reg>> {
   let mut live = BTreeMap::<Reg, usize>::new();
   let mut release = BTreeMap::<usize, Vec<Reg>>::new();
   for (i, inst) in code.iter().enumerate() {
@@ -37,7 +40,7 @@ pub(super) fn releases(code: &[Inst]) -> BTreeMap<usize, Vec<Reg>> {
           // references. Other operands could let the Goo handle escape.
           // A read of the destination itself precludes clearing it after
           // the write, which would clear the new value instead.
-          crate::link::inputs(op, |reg| {
+          super::locals::inputs(op, |reg| {
             if reg != *dst && matches!(op, Op::Python(_)) {
               if let Some(last) = live.get_mut(&reg) {
                 *last = i;
@@ -68,9 +71,21 @@ pub(super) fn releases(code: &[Inst]) -> BTreeMap<usize, Vec<Reg>> {
   release
 }
 
+// Release a temporary mapping immediately after expansion. The callable
+// itself must survive until dispatch, even when it is also the mapping.
+pub(crate) fn take_mapping(last: &mut Vec<Reg>, function: Reg, mapping: Reg) -> bool {
+  if mapping != function
+    && let Some(index) = last.iter().position(|&slot| slot == mapping)
+  {
+    last.remove(index);
+    return true;
+  }
+  false
+}
+
 // Calls can do foreign work in another frame. Nested loops poll on
 // their own back edges. A loop of scalar operations needs no poll.
-pub(super) fn may_call(code: &[Inst]) -> bool {
+pub(crate) fn may_call(code: &[Inst]) -> bool {
   code.iter().any(|inst| match inst {
     Inst::Set(_, Op::Python(_) | Op::Call(..) | Op::Invoke(..))
     | Inst::With(..)

@@ -483,7 +483,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     )
   }
 
-  pub fn expression(&mut self, op: &PythonOp) -> String {
+  pub fn expression(&mut self, op: &PythonOp, last: &mut Vec<Reg>) -> String {
     match op {
       PythonOp::BoxValue(arg) => {
         format!(
@@ -639,6 +639,17 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
           "py_merge_keywords(r[{dict}], {key}, {})",
           self.positional(value)
         )
+      }
+      PythonOp::CallKeywords { function, mapping } => {
+        let reg = mapping.reg;
+        if mapping.ty.is_python() {
+          let clear = crate::link::temporaries::take_mapping(last, *function, reg);
+          format!("py_call_mapping(r[{function}], &r[{reg}], {clear})")
+        } else {
+          debug_assert!(matches!(mapping.ty, Ty::Dict(..)));
+          let convert = self.converter(&mapping.ty);
+          format!("py_call_keywords(py_get(r[{function}]), {convert}(r[{reg}]))")
+        }
       }
       PythonOp::CallExpanded {
         function,

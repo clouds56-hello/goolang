@@ -277,6 +277,43 @@ the project's batching options with `**options`.
 
 See [RFC 0213](../rfcs/0213-python-call-expansion.md).
 
+### What happens to a batch dictionary
+
+Passing a Python dictionary to an unannotated parameter or to
+`PyObject` keeps the original dictionary. A typed Goo
+[`dict<str, T>`](#check-string-dictionaries) takes a snapshot.
+
+`model(**batch)` passes the values as keyword arguments. The model can
+change its own keyword collection without adding or removing keys in
+`batch`. Each value is still the same Python object. A tensor keeps its
+gradient history and changes to a nested list are visible to the caller.
+
+For a single `**` source, Goo skips the positional argument list.
+Bytecode uses CPython's keyword merge. A native extension can skip
+the intermediate dictionary when both the dictionary and all its
+keys are exact built-ins (`dict` and `str`) and the callable supports
+[vectorcall](https://docs.python.org/3/c-api/call.html#c.PyObject_VectorcallDict).
+It checks the keys on each call. Custom mappings still run Python
+lookups. A callable that can receive the keyword dictionary itself
+gets a private copy. Python may also build a dictionary for a function
+that declares `**kwargs`.
+
+The [epoch loop](../workloads/causal_epoch/src/batch.goo) makes a
+separate shallow copy before removing `labels`. The original row
+keeps the labels for the data loader and other consumers.
+
+Run `bun scripts/benchmark_keywords.ts` after a release build to compare
+Python, Goo bytecode and the native extension. The
+[test](../tests/fixtures/keyword_batch.py) checks key order, identity
+and isolation before timing 4, 64 and 512 fields. It measures a direct
+return, a Python function, a callable instance and the extra work of
+filtering labels. Each cell shows median nanoseconds per call across
+nine rounds and peak bytes from a separate warmed `tracemalloc` call.
+This measures Python allocations. It excludes Goo's native heap and
+tensor storage. Use `GOO_PYTHON` to select the interpreter and
+`GOO_BIN` to select the compiler. Set `GOO_BASELINE` to a second Goo
+executable to compare both builds in the same process.
+
 ## Arithmetic with Python values
 
 Use `Tensor` for tensor parameters and results. The

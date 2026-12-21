@@ -988,6 +988,17 @@ impl Builder<'_, '_> {
     }
   }
 
+  fn keyword_mapping(&mut self, source: &Expr, span: Span) -> Result<PythonArg> {
+    let value = self.python_argument(source)?;
+    if value.ty != Ty::Never
+      && !value.ty.is_python()
+      && !matches!(&value.ty, Ty::Dict(k, _) if **k == Ty::Str)
+    {
+      return Err(span.error("`**` requires a Python object or a dictionary with string keys"));
+    }
+    Ok(value)
+  }
+
   fn expanded_call(
     &mut self,
     function: Reg,
@@ -996,6 +1007,19 @@ impl Builder<'_, '_> {
     named: &[(Ident, Expr)],
     span: Span,
   ) -> Result<Value> {
+    // A single mapping has no intervening operands that could observe
+    // expansion. Both hosts can prepare the keywords at the call site.
+    if first.is_none()
+      && positional.is_empty()
+      && let [(_, expr)] = named
+      && let ExprKind::Starred(source) = &expr.value
+    {
+      let mapping = self.keyword_mapping(source, expr.span)?;
+      if mapping.ty == Ty::Never {
+        return Ok(Value::never());
+      }
+      return Ok(self.python_value(PythonOp::CallKeywords { function, mapping }));
+    }
     let list = self.python_value(PythonOp::Positional).reg;
     if let Some(first) = first {
       if first.ty == Ty::Never {
@@ -1050,23 +1074,12 @@ impl Builder<'_, '_> {
     }
     let dict = self.python_value(PythonOp::Keywords).reg;
     for (name, expr) in named {
-      let (source, label) = match &expr.value {
-        ExprKind::Starred(source) => (source.as_ref(), None),
-        _ => (expr, Some(name.value.clone())),
+      let (value, label) = match &expr.value {
+        ExprKind::Starred(source) => (self.keyword_mapping(source, expr.span)?, None),
+        _ => (self.python_argument(expr)?, Some(name.value.clone())),
       };
-      let value = self.python_argument(source)?;
       if value.ty == Ty::Never {
         return Ok(Value::never());
-      }
-      if label.is_none()
-        && !value.ty.is_python()
-        && !matches!(&value.ty, Ty::Dict(k, _) if **k == Ty::Str)
-      {
-        return Err(
-          expr
-            .span
-            .error("`**` requires a Python object or a dictionary with string keys"),
-        );
       }
       self.op(Op::Python(Box::new(PythonOp::MergeKeywords {
         function,

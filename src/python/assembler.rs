@@ -52,6 +52,7 @@ pub(super) enum Byte {
   LoadAttr,
   LoadConst,
   LoadFastCheck,
+  DeleteFast,
   LoadGlobal,
   LoadName,
   PopJumpIfFalse,
@@ -114,6 +115,7 @@ impl Byte {
       LoadAttr => [106, 82, 80],
       LoadConst => [100, 83, 82],
       LoadFastCheck => [127, 87, 88],
+      DeleteFast => [126, 65, 63],
       LoadGlobal => [116, 91, 92],
       LoadName => [101, 92, 93],
       PopJumpIfFalse => [114, 97, 100],
@@ -151,7 +153,7 @@ impl Byte {
   fn stack(self, arg: u32, version: Version) -> (u32, u32) {
     use Byte::*;
     match self {
-      ExtendedArg | KwNames | NotTaken | Resume | JumpBackward | JumpForward => (0, 0),
+      ExtendedArg | KwNames | NotTaken | Resume | JumpBackward | JumpForward | DeleteFast => (0, 0),
       PushNull | LoadConst | LoadFastCheck | LoadName => (0, 1),
       LoadGlobal => (0, 1 + (arg & 1)),
       LoadAttr => (1, 1 + (arg & 1)),
@@ -286,6 +288,10 @@ impl Assembler {
       });
     }
     self.handler = target.map(|label| (end, label, depth));
+  }
+
+  pub fn has_handler(&self) -> bool {
+    self.handler.is_some()
   }
 
   // Each new EXTENDED_ARG can stretch other jumps. Starting at the

@@ -82,7 +82,25 @@ for mapping in [Dictionary(a=1), CustomIteration(a=1)]:
   assert api.keywords(record, mapping) == record(**mapping)
 
 
+class Colliding(str):
+  def __hash__(self):
+    return 3
+
+  def __eq__(self, other):
+    events.append((str(self), str(other)))
+    return str(self) == str(other)
+
+
 events = []
+sparse = {"unused": 0, Colliding("first"): 1, Colliding("second"): 2}
+del sparse["unused"]
+events.clear()
+expected = record(**sparse)
+comparisons = events.copy()
+events.clear()
+assert api.keywords(record, sparse) == expected
+assert events == comparisons
+events.clear()
 item = Item()
 settings = {"z": item, "a": None, "class": False, "x.y": 3, "": 8, "名": 9}
 assert api.forward(record, Stream((1, None, item)), Mapping(settings)) == (
@@ -90,6 +108,12 @@ assert api.forward(record, Stream((1, None, item)), Mapping(settings)) == (
 assert events == ["iter", "next", "next", "next", "next", "keys", *(("get", k) for k in settings)], events
 assert api.forward(record, {"a": 1, "b": 2}, {}) == (("a", "b"), [])
 assert api.keywords(record, settings) == ((), list(settings.items()))
+assert api.typed_keywords(record, settings) == ((), list(settings.items()))
+assert api.union_keywords(record, {"a": 2, "b": "go"}) == ((), [("a", 2), ("b", "go")])
+assert api.keyword_receiver(record, settings) == ((17,), list(settings.items()))
+assert api.skip_keywords(unexpected) == 4
+assert api.handle_keywords(suppress(TypeError), unexpected, {1: item}) == 2
+assert api.handle_keywords(suppress(TypeError), record, settings) == 1
 assert api.positional(record, [item, None]) == ((item, None), [])
 assert api.forward(record, (), {}) == ((), [])
 assert api.construct([{"a": 0, "b": 1}], {"a": 2}) == {"a": 2, "b": 1}
@@ -108,6 +132,99 @@ callback = api.via_callback(record, settings)
 gc.collect()
 assert callback(iter([item])) == ((item,), list(settings.items()))
 assert api.leave(unexpected, [item]) == 3
+
+
+def get_call():
+  events.append("call")
+  return record
+
+
+def make():
+  events.append("make")
+  return Mapping({"x": item})
+
+
+events.clear()
+assert api.make_keywords(get_call, make) == ((), [("x", item)])
+assert events == ["call", "make", "keys", ("get", "x")]
+
+
+class Temporary(dict):
+  def __call__(self, **kwargs):
+    return kwargs
+
+
+def make_temporary(**extra):
+  source = Temporary(x=item, **extra)
+  weakref.finalize(source, lambda: events.append(api.keywords(record, {})))
+  return source
+
+
+def observe(**kwargs):
+  events.append(kwargs["x"])
+
+
+events.clear()
+api.make_keywords(lambda: observe, make_temporary)
+assert events == [((), []), item]
+events.clear()
+api.filtered_keywords(observe, lambda: make_temporary(labels=item))
+assert events == [((), []), item]
+events.clear()
+retained = api.reuse_keywords(observe, make_temporary)
+assert events == [item] and retained["x"] is item
+del retained
+assert api.callable_mapping(lambda: Temporary(x=item)) == {"x": item}
+
+
+def reenter(**kwargs):
+  original.clear()
+  gc.collect()
+  assert api.keywords(record, kwargs) == ((), list(settings.items()))
+  return kwargs
+
+
+original = settings.copy()
+assert api.keywords(reenter, original) == settings and not original
+
+# This CPython test callable exposes the actual dict passed to tp_call.
+try:
+  from _testcapi import meth_varargs_keywords
+except ImportError:
+  pass
+else:
+  for fn in (api.keywords, api.typed_keywords):
+    _, args, captured = fn(meth_varargs_keywords, settings)
+    assert args == () and captured is not settings
+    assert list(captured.items()) == list(settings.items())
+    captured.clear()
+    assert settings["z"] is item
+
+
+class Ephemeral:
+  def keys(self):
+    return ["x"]
+
+  def __getitem__(self, key):
+    value = Item()
+    ephemeral.append(weakref.ref(value))
+    return value
+
+
+ephemeral = []
+assert api.after_keywords(lambda **kw: None, Ephemeral(), lambda: ephemeral[0]()) is None
+assert len(ephemeral) == 1
+
+
+class Repeated(Ephemeral):
+  def keys(self):
+    return ["x", "x"]
+
+
+for _ in range(16):
+  failure(TypeError, api.keywords, unexpected, Repeated())
+gc.collect()
+assert len(ephemeral) == 17 and all(ref() is None for ref in ephemeral)
 
 data = [1, 2]
 

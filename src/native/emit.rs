@@ -2,6 +2,7 @@
 //! handle branches that may cross several nested loops.
 use super::*;
 use crate::ir::Context;
+use crate::link::temporaries;
 use crate::syntax::Host;
 use ops::{constant, escape, expression};
 
@@ -132,7 +133,7 @@ impl<'code> Body<'code> {
     let length = code.len();
     // An exceptional exit can observe a slot before its next write.
     // Keep all handles under a local handler or cleanup rooted.
-    let release = if self.hosted && self.managers.is_empty() && self.protected == 0 {
+    let mut release = if self.hosted && self.managers.is_empty() && self.protected == 0 {
       temporaries::releases(code)
     } else {
       Default::default()
@@ -147,10 +148,14 @@ impl<'code> Body<'code> {
         }
       }
       code = rest;
+      let mut last = release
+        .remove(&(length - rest.len() - 1))
+        .unwrap_or_default();
       match inst {
         Inst::Set(dest, Op::Python(op)) => {
           called_python = true;
-          self.line(format_args!("r[{dest}] = {};", python.expression(op)));
+          let value = python.expression(op, &mut last);
+          self.line(format_args!("r[{dest}] = {value};"));
         }
         Inst::Set(dest, op) => {
           let value = match self.frame {
@@ -251,10 +256,8 @@ impl<'code> Body<'code> {
         Inst::Write(r) => self.line(format_args!("write_text(r[{r}]);")),
         Inst::Trap(reason) => self.line(format_args!("trap({});", escape(reason.as_bytes()))),
       }
-      if let Some(slots) = release.get(&(length - rest.len() - 1)) {
-        for slot in slots {
-          self.line(format_args!("py_clear(&r[{slot}]);"));
-        }
+      for slot in last {
+        self.line(format_args!("py_clear(&r[{slot}]);"));
       }
     }
   }

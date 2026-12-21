@@ -27,6 +27,10 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           PythonOp::BoxValue(value) => visit(&mut value.reg),
           PythonOp::Imported(_) | PythonOp::IterEnd | PythonOp::Positional | PythonOp::Keywords => {
           }
+          PythonOp::CallKeywords { function, mapping } => {
+            visit(function);
+            visit(&mut mapping.reg);
+          }
           PythonOp::PushArgument { list, value, .. } => {
             visit(list);
             visit(&mut value.reg);

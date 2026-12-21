@@ -1,0 +1,16 @@
+use python::{PyObject, builtins as py};
+
+pub fn identity(batch) { batch }
+pub fn explicit_identity(batch: PyObject) -> PyObject { batch }
+
+pub fn forward(model, batch) { model(**batch) }
+pub fn explicit_forward(model: PyObject, batch: PyObject) -> PyObject {
+  model(**batch)
+}
+
+// Like the epoch loop, retain labels on the caller's batch.
+pub fn filtered(model, batch) {
+  let inputs = py::dict(batch);
+  inputs.pop("labels");
+  model(**inputs)
+}
