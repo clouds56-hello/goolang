@@ -3,13 +3,14 @@
 //! signature into the caller's type parameters without copying its body.
 
 use super::*;
-use crate::resolve::MemberAccess;
+use crate::resolve::{InterfaceBound, MemberAccess};
 use std::borrow::Cow;
 
 pub(in crate::check) struct Target<'a> {
   pub id: usize,
   pub params: Cow<'a, [Ty]>,
   pub result: Cow<'a, Ty>,
+  pub bounds: Cow<'a, [InterfaceBound]>,
   pub slots: usize,
 }
 
@@ -175,7 +176,7 @@ impl<'p> Builder<'p, '_> {
         continue;
       }
       let sig = &self.env.functions[id];
-      let (params, result) = if let Some(owner) = projection {
+      let (params, result, bounds) = if let Some(owner) = projection {
         // Map the original block parameters through the alias, then
         // shift the function's own parameters past the alias slots.
         let bound = owner
@@ -189,17 +190,28 @@ impl<'p> Builder<'p, '_> {
         let Some(Ty::Function(params, result)) = substitute(&signature, &bound, name.span)? else {
           return Err(name.span.error("unresolved associated function signature"));
         };
-        (Cow::Owned(params), Cow::Owned(*result))
+        let mut bounds = Vec::with_capacity(sig.bounds.len());
+        for rule in &sig.bounds {
+          let contract = substitute(&rule.contract, &bound, name.span)?
+            .ok_or_else(|| name.span.error("unresolved associated function bound"))?;
+          bounds.push(InterfaceBound {
+            slot: after + (rule.slot - before),
+            contract,
+          });
+        }
+        (Cow::Owned(params), Cow::Owned(*result), Cow::Owned(bounds))
       } else {
         (
           Cow::Borrowed(sig.params.as_slice()),
           Cow::Borrowed(&sig.result),
+          Cow::Borrowed(sig.bounds.as_slice()),
         )
       };
       choices.push(Target {
         id,
         params,
         result,
+        bounds,
         slots: after + member_slots,
       });
     }
@@ -214,6 +226,12 @@ impl<'p> Builder<'p, '_> {
         name.value,
         types.len()
       )));
+    }
+    if let [target] = choices.as_slice()
+      && !initial.is_empty()
+      && initial.len() < target.slots
+    {
+      self.infer_bounds(&target.bounds, &mut initial, name.span)?;
     }
     let infer = initial.is_empty() || choices.iter().any(|target| target.slots > initial.len());
     let mut targets = Targets {

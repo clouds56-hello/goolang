@@ -121,7 +121,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       body: b.code,
     };
     b.generated
-      .finish_bindings(env.functions.len(), id, &mut function);
+      .finish_bindings(env.functions.len(), id, &mut function, sig.bounds.len());
     functions.push(function);
   }
   functions.extend(generated.finish(env)?);
@@ -182,6 +182,7 @@ struct Builder<'p, 'a> {
   vars: BTreeMap<String, Binding>,
   // Slots are allocated on first use, even through another lambda.
   captures: BTreeMap<String, Reg>,
+  tables: calls::MethodTables,
   next: Reg,
   spreads: BTreeMap<String, calls::SpreadField>,
   loops: Vec<loops::LoopFrame>,
@@ -202,6 +203,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       ret,
       vars: BTreeMap::new(),
       captures: BTreeMap::new(),
+      tables: Default::default(),
       next: 1,
       spreads: BTreeMap::new(),
       loops: vec![],
@@ -327,7 +329,11 @@ impl<'p, 'a> Builder<'p, 'a> {
       let tag = self.op(Op::Int(tag as i32));
       return Ok(self.value(target.clone(), Op::Pack(vec![tag, value.reg])));
     }
-    let error = span.error(format!("expected {target}, found {}", value.ty));
+    let error = span.error(format!(
+      "expected {}, found {}",
+      self.type_label(target),
+      self.type_label(&value.ty)
+    ));
     if value.ty == Ty::Bytes && *target == Ty::ByteArray {
       return Err(error.help("Use `bytearray(value)` to copy an existing byte string."));
     }

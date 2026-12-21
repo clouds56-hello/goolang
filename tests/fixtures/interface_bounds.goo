@@ -1,0 +1,75 @@
+interface Source<T> {
+  fn read(self) -> T;
+}
+
+interface Named {
+  fn name(self) -> str;
+  fn read(self) -> str;
+}
+
+type Reader = Source<str>;
+struct Note { text: str }
+
+impl Note {
+  fn name(self) -> str { "note" }
+  fn read(self) -> str { self.text }
+}
+
+struct Cell<T> { value: T }
+
+impl<T> Cell<T> {
+  fn read(self) -> T { self.value }
+  fn pair<S: Source<T>>(self, other: S) -> (T, T) {
+    (self.value, other.read())
+  }
+}
+
+type Label = Cell<str>;
+
+// The result is inferred from the source, including through a generic impl.
+fn load<S: Source<T>, T>(source: S) -> T { source.read() }
+fn from_cell<S: Source<T>, T>(items: [S]) -> (S, T) {
+  let item = items[0];
+  (item, load(item))
+}
+
+fn saved<S: Reader>(s: S) -> () => str { s.read }
+fn captured<S: Reader>(s: S) -> () => () => str {
+  () => () => load(s)
+}
+
+fn narrow<S: Named>(s: S) -> Reader { s }
+fn describe<S: Named>(s: S, title: str = s.name()) -> str {
+  f"{title}={load(s)}"
+}
+
+fn use_callback<T, U>(s: T, using read: (T) => U) -> U { read(s) }
+fn echo<S: Reader>(s: S) -> str { use_callback(s) }
+
+fn choose<S: Reader>(left: S, right: S) -> S {
+  if left.read() == "" { right } else { left }
+}
+
+fn repeat<S: Reader>(source: S, n: i32) -> str {
+  if n == 0 { "" } else { source.read() + repeat(source, n - 1) }
+}
+
+fn main() {
+  let a = Note { text: "A" };
+  let b = Note { text: "B" };
+  println(describe(a), describe(b, title: "tag"), choose(a, b).text);
+  println(saved(a)(), captured(b)()(), repeat(a, 3));
+  let abstract: Reader = narrow(b);
+  println(load(abstract), echo(abstract), echo(a));
+  let (cell, x) = from_cell([Cell { value: 17 }]);
+  println(cell.value, x + 1);
+  let fixed = load::<Note, str>;
+  let inferred: (Note) => str = load;
+  println(fixed(a), inferred(b), load::<_, _>(b));
+  let partial = load::<Note, _>;
+  println(partial(b), [a, b].map(load));
+  let label = Label { value: "L" };
+  let pair = label.pair::<Note>;
+  let direct = Label::pair::<Note>;
+  println(pair(a), direct(label, b), label.pair(abstract));
+}

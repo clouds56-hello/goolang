@@ -97,3 +97,17 @@ class Broken:
 
 assert fails(ValueError, client.run, Broken(), 2) is failure
 assert not client.caught(Broken())
+
+original = Override()
+for evaluate in client.evaluate_known, client.evaluate_dynamic:
+  model, y = evaluate(original, 4)
+  assert model is original and y == 8
+  assert fails(TypeError, evaluate, Wrong(), 2)
+assert client.score(original, iter([3, 5])) == 16
+assert client.manual(original, iter([3, 5])) == 18
+assert fails(ValueError, client.score, Broken(), iter([1, 3])) is failure
+lazy = client.delayed(original)
+assert lazy(3) == 6
+original.forward = lambda x: x + 5
+assert lazy(3) == 8
+assert fails(ValueError, client.delayed(Broken()), 0) is failure

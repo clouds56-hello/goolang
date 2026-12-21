@@ -740,7 +740,19 @@ impl<'s> Parser<'s> {
     }
     let (name, kind) = if self.eat("fn") {
       let mut name = self.ident()?;
-      let mut generics = self.angle_list(Self::parameter_name)?;
+      let mut bounds = Vec::new();
+      let mut slot = self
+        .implementation
+        .as_ref()
+        .map_or(0, |(_, params)| params.len());
+      let mut generics = self.angle_list(|p| {
+        let name = p.parameter_name()?;
+        if p.eat(":") {
+          bounds.push((slot, p.ty()?));
+        }
+        slot += 1;
+        Ok(name)
+      })?;
       let mut implementation = if let Some((owner, params)) = &self.implementation {
         if name.value == "_" {
           return Err(name.span.error("an associated function needs a name"));
@@ -878,7 +890,7 @@ impl<'s> Parser<'s> {
       (
         name,
         ItemKind::Function {
-          implementation,
+          implementation: implementation.map(Box::new),
           binding,
           attributes: custom,
           python_defaults: python_defaults.is_some(),
@@ -888,6 +900,7 @@ impl<'s> Parser<'s> {
           kernel,
           multi,
           generics,
+          bounds,
           params,
           defaults,
           result,

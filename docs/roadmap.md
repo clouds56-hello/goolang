@@ -22,10 +22,9 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Use structural interfaces as bounds on a generic parameter. A helper
-that calls a model and returns it should preserve the concrete type
-for its caller. Then apply the same design to length and indexing on
-Goo lists and Python objects.
+Apply structural interfaces to length and indexing on Goo lists and
+Python objects. A shared algorithm should read either collection
+without copying its elements.
 
 Inference for Python's built-in `len`, the new trainer checkpoint and
 the file-split experiment remain on hold.
@@ -1146,6 +1145,14 @@ method. The checker uses known Python signatures and checks dynamic
 results when the method runs. The [PyTorch client](python.md#call-a-model-through-an-interface)
 keeps the original tensors and their gradients in both bytecode
 and a native extension.
+
+### 116. Keep the caller's type through a generic helper
+
+An [interface bound](language.md#interface-bounds) lets an algorithm
+call an operation such as `forward` while preserving its receiver’s
+concrete type. The caller can still use the fields of a Goo struct
+or the methods of an imported Python class. The same constraint
+applies when saving the function as a callback.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

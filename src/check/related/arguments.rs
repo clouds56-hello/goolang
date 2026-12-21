@@ -254,6 +254,13 @@ impl Preview<'_, '_, '_> {
       if !omitted.is_empty() && bound.len() < target.slots {
         self.contextual_results(context, locals, &mut bound);
       }
+      if !target.bounds.is_empty() && bound.len() < target.slots {
+        self.remaining = self.remaining.checked_sub(target.bounds.len())?;
+        self
+          .builder
+          .infer_bounds(&target.bounds, &mut bound, name.span)
+          .ok()?;
+      }
       // Preserve shapes such as page() -> [T] or keep([]) -> [T] for
       // related expressions. No missing slot can become an argument hint.
       self.remaining = self.remaining.checked_sub(target.slots)?;

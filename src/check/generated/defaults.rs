@@ -43,7 +43,13 @@ impl Generated {
     )
   }
 
-  pub(in crate::check) fn finish_bindings(&mut self, declared: usize, id: usize, f: &mut Function) {
+  pub(in crate::check) fn finish_bindings(
+    &mut self,
+    declared: usize,
+    id: usize,
+    f: &mut Function,
+    bounds: usize,
+  ) {
     let Some(&index) = self.bound_entries.get(&id) else {
       return;
     };
@@ -54,12 +60,25 @@ impl Generated {
     let present = n + 1;
     let mut args = (1..=n).collect::<Vec<_>>();
     args.resize(entry.params.len(), present);
-    f.body = vec![
-      Inst::Set(present, Op::Bool(true)),
-      Inst::Set(present + 1, Op::Call(declared + index, args)),
-      Inst::Return(present + 1),
-    ];
-    f.locals = present + 2;
+    f.body.push(Inst::Set(present, Op::Bool(true)));
+    let mut dest = present + 1;
+    let call = if bounds == 0 {
+      Op::Call(declared + index, args)
+    } else {
+      let mut captures = Vec::with_capacity(bounds);
+      for slot in 1..=bounds as Reg {
+        f.body.push(Inst::Set(dest, Op::Field(0, slot)));
+        captures.push(dest);
+        dest += 1;
+      }
+      f.body
+        .push(Inst::Set(dest, Op::Closure(declared + index, captures)));
+      dest += 1;
+      Op::Invoke(dest - 1, args)
+    };
+    f.body.push(Inst::Set(dest, call));
+    f.body.push(Inst::Return(dest));
+    f.locals = dest + 1;
   }
 
   pub(in crate::check) fn with_defaults(env: &Environment<'_>) -> Result<Self> {
@@ -167,6 +186,7 @@ impl Generated {
       } else {
         b.bind_parameters(inputs.iter().map(|&i| (sig.patterns[i], &sig.params[i])))?;
       }
+      b.bind_bounds(sig);
       let value = b.expr_at(expr, Hint::Value(Some(result)), true)?;
       if value.ty != Ty::Never {
         b.emit(Inst::Return(value.reg));
@@ -182,10 +202,13 @@ impl Generated {
 impl Builder<'_, '_> {
   pub(in crate::check) fn bind_inputs(&mut self, id: usize, sig: &Signature<'_>) -> Result<()> {
     if !self.generated.bound_entries.contains_key(&id) {
-      return self.bind_parameters(sig.patterns.iter().copied().zip(&sig.params));
+      self.bind_parameters(sig.patterns.iter().copied().zip(&sig.params))?;
+      self.bind_bounds(sig);
+      return Ok(());
     }
     let flags = 1 + sig.params.len() as Reg;
     self.next = flags + sig.defaults.len() as Reg;
+    let tables = self.bind_bounds(sig);
     for (slot, ty) in sig.params.iter().enumerate() {
       let reg = 1 + slot as Reg;
       if let Some(helper) = self.generated.defaults.get(&(id, slot)) {
@@ -195,7 +218,7 @@ impl Builder<'_, '_> {
           .iter()
           .map(|key| self.vars[key].value.reg)
           .collect();
-        let init = Op::Call(self.env.functions.len() + helper.index, args);
+        let init = self.call_with_tables(self.env.functions.len() + helper.index, &tables, args);
         self.emit(Inst::If(present, vec![], vec![Inst::Set(reg, init)]));
       }
       let value = Value {
@@ -225,7 +248,13 @@ impl Builder<'_, '_> {
     self.env.functions.len() + index
   }
 
-  pub(in crate::check) fn default_value(&mut self, id: usize, slot: usize, regs: &[Reg]) -> Reg {
+  pub(in crate::check) fn default_value(
+    &mut self,
+    id: usize,
+    slot: usize,
+    regs: &[Reg],
+    tables: &[Reg],
+  ) -> Reg {
     if self.generated.bound_entries.contains_key(&id) {
       // This slot is filled after binding the earlier arguments.
       return 0;
@@ -247,6 +276,7 @@ impl Builder<'_, '_> {
     }
     let function = self.env.functions.len() + helper.index;
     let args = helper.inputs.iter().map(|&i| regs[i]).collect();
-    self.op(Op::Call(function, args))
+    let call = self.call_with_tables(function, tables, args);
+    self.op(call)
   }
 }

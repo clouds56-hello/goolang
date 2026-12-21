@@ -27,6 +27,12 @@ type ParsedFormat = std::result::Result<goo_runtime::FormatSpec, &'static str>;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 
+#[derive(Clone, Debug)]
+pub(crate) struct InterfaceBound {
+  pub slot: usize,
+  pub contract: Ty,
+}
+
 #[derive(Debug)]
 pub struct Signature<'a> {
   pub name: &'a Ident,
@@ -40,6 +46,7 @@ pub struct Signature<'a> {
   pub(crate) binding: Option<&'a FunctionBinding>,
   pub(crate) protocol: Option<&'a Ident>,
   pub generics: &'a [Ident],
+  pub(crate) bounds: Vec<InterfaceBound>,
   pub params: Vec<Ty>,
   /// One pattern per positional input, in declaration order.
   pub patterns: Vec<&'a Pattern>,
@@ -519,6 +526,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           kernel,
           multi,
           generics,
+          bounds,
           params,
           defaults,
           result,
@@ -541,10 +549,23 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           }
           let bindings = Parameters::Function.bindings(&env, params)?;
           env.check_generics(generics)?;
+          let mut resolved_bounds = Vec::with_capacity(bounds.len());
+          for (slot, syntax) in bounds {
+            let contract = env.ty(syntax, generics)?;
+            if !matches!(contract, Ty::Interface(..)) {
+              return Err(syntax.span.error(format!(
+                "a type parameter bound must be an interface, found {contract}"
+              )));
+            }
+            resolved_bounds.push(InterfaceBound {
+              slot: *slot,
+              contract,
+            });
+          }
           let implicit_python_result = matches!(result.value, TypeKind::ImplicitPython);
           let signature = Signature {
             name: &item.name,
-            public: root && exported,
+            public: root && exported && bounds.is_empty(),
             python_defaults: *python_defaults,
             python_method: *python_method,
             python_raises: *python_raises,
@@ -555,6 +576,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
               .as_ref()
               .and_then(|imp| imp.protocol.as_ref()),
             generics,
+            bounds: resolved_bounds,
             params: params
               .iter()
               .map(|(_, ty)| env.ty(ty, generics))

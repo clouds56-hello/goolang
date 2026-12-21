@@ -36,13 +36,13 @@ impl Builder<'_, '_> {
     if let Some(receiver) = receiver
       && let Some((slot, ty)) = self.required_method(receiver, name)?
     {
-      Ok(self.unbound_requirement(receiver, slot, ty, name.span))
+      self.unbound_requirement(receiver, slot, ty, name.span)
     } else if let Some(receiver) = receiver
       && let Some(method) = self.method_targets(receiver, name, &[])?
     {
       // This is an unbound method. The generic body supplies its receiver.
-      let (id, actual) = method.reference(name, Reference::Function, hint)?;
-      Ok(self.value(actual, Op::Closure(id, vec![])))
+      let choice = method.reference(self, name, Reference::Function, hint)?;
+      self.resolved_function(choice, name.span)
     } else if self.lookup_call(name) == Lookup::Missing {
       Err(self.missing_callback(name, hint))
     } else {
@@ -111,7 +111,7 @@ impl Builder<'_, '_> {
       self.env.by_name.get(key).is_some_and(|ids| {
         self
           .targets(name, &[], ids, None, Substitution::new())
-          .is_ok_and(|targets| targets.matches_reference(name, hint))
+          .is_ok_and(|targets| targets.matches_reference(self, name, hint))
       })
     })
   }

@@ -11,6 +11,12 @@ pub(in crate::check) enum Reference {
   BoundMethod,
 }
 
+pub(in crate::check) struct Resolved {
+  pub id: usize,
+  pub ty: Ty,
+  pub bounds: Vec<bounds::Requirement>,
+}
+
 struct Callback<'a> {
   inputs: Vec<&'a Ty>,
   result: Option<&'a Ty>,
@@ -147,10 +153,11 @@ impl Targets<'_> {
 
   pub(in crate::check) fn reference(
     &self,
+    builder: &Builder<'_, '_>,
     name: &Ident,
     kind: Reference,
     hint: Hint<'_>,
-  ) -> Result<(usize, Ty)> {
+  ) -> Result<Resolved> {
     let captured = usize::from(matches!(kind, Reference::BoundMethod));
     if self.fixed() {
       let target = &self.choices[0];
@@ -180,39 +187,55 @@ impl Targets<'_> {
       })
       .ok_or_else(|| self.missing_context(name, kind))?;
 
-    self.select_reference(name, captured, callback)
+    self.select_reference(builder, name, captured, callback)
   }
 
-  pub(super) fn matches_reference(&self, name: &Ident, hint: Hint<'_>) -> bool {
-    Callback::new(hint).is_some_and(|callback| self.select_reference(name, 0, callback).is_ok())
+  pub(super) fn matches_reference(
+    &self,
+    builder: &Builder<'_, '_>,
+    name: &Ident,
+    hint: Hint<'_>,
+  ) -> bool {
+    Callback::new(hint)
+      .is_some_and(|callback| self.select_reference(builder, name, 0, callback).is_ok())
   }
 
   pub(in crate::check) fn preview_reference(
     &self,
+    builder: &Builder<'_, '_>,
     name: &Ident,
     kind: Reference,
     inputs: &[&Ty],
   ) -> Option<Ty> {
     let callback = Callback::complete(inputs.to_vec(), None)?;
     let captured = usize::from(matches!(kind, Reference::BoundMethod));
-    Some(self.select_reference(name, captured, callback).ok()?.1)
+    Some(
+      self
+        .select_reference(builder, name, captured, callback)
+        .ok()?
+        .ty,
+    )
   }
 
   fn select_reference(
     &self,
+    builder: &Builder<'_, '_>,
     name: &Ident,
     captured: usize,
     callback: Callback<'_>,
-  ) -> Result<(usize, Ty)> {
+  ) -> Result<Resolved> {
     // If a unique winner exists, it replaces any earlier choice and
     // cannot be replaced. Check it against every match in a second pass.
     // Keep at most one expanded function type, even for a large group.
     let mut matches = Vec::new();
-    let mut best: Option<(&Target<'_>, Ty)> = None;
+    let mut best: Option<(&Target<'_>, Resolved)> = None;
     for target in &self.choices {
-      let Some(bound) = callback.bindings(target, captured, &self.initial) else {
+      let Some(mut bound) = callback.bindings(target, captured, &self.initial) else {
         continue;
       };
+      if bound.len() < target.slots {
+        builder.infer_bounds(&target.bounds, &mut bound, name.span)?;
+      }
       if bound.len() != target.slots {
         if self.choices.len() == 1
           && let Some(at) = self.unresolved(&bound)
@@ -221,8 +244,8 @@ impl Targets<'_> {
         }
         continue;
       }
-      let ty = match self.signature(name, target, captured, &bound) {
-        Ok((_, ty)) if callback.accepts(&ty) => ty,
+      let choice = match self.signature(name, target, captured, &bound) {
+        Ok(choice) if callback.accepts(&choice.ty) => choice,
         Err(e) if self.choices.len() == 1 => return Err(e),
         _ => continue,
       };
@@ -231,10 +254,10 @@ impl Targets<'_> {
         .as_ref()
         .is_none_or(|(other, _)| more_specific(target, other))
       {
-        best = Some((target, ty));
+        best = Some((target, choice));
       }
     }
-    let Some((winner, ty)) = best else {
+    let Some((winner, choice)) = best else {
       return Err(
         name
           .span
@@ -261,7 +284,7 @@ impl Targets<'_> {
           .help("Supply explicit type arguments or wrap a more specific call in a lambda."),
       );
     }
-    Ok((winner.id, ty))
+    Ok(choice)
   }
 
   fn missing_context(&self, name: &Ident, kind: Reference) -> Diagnostic {
@@ -298,7 +321,7 @@ impl Targets<'_> {
     target: &Target<'_>,
     captured: usize,
     bound: &Substitution,
-  ) -> Result<(usize, Ty)> {
+  ) -> Result<Resolved> {
     let signature = Ty::function(
       target.params[captured..].to_vec(),
       target.result.as_ref().clone(),
@@ -312,6 +335,10 @@ impl Targets<'_> {
     if let Some(owner) = &self.owner {
       owner.validate(bound)?;
     }
-    Ok((target.id, ty))
+    Ok(Resolved {
+      id: target.id,
+      ty,
+      bounds: bounds::specialize(&target.bounds, bound, name.span)?,
+    })
   }
 }

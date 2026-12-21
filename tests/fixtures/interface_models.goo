@@ -44,3 +44,36 @@ pub fn caught(model) -> bool {
   let value: Model<int> = model;
   PyObject::attempt(() => value.forward(1n)).is_ok()
 }
+
+fn evaluate<M: Model<int>>(model: M, x: int) -> (M, int) {
+  (model, model.forward(x))
+}
+
+pub fn evaluate_known(model: Known, x: int) -> (Known, int) {
+  evaluate(model, x)
+}
+
+pub fn evaluate_dynamic(model, x: int) -> (PyObject, int) {
+  evaluate(model, x)
+}
+
+fn defer<M: Model<int>>(model: M) -> (int) => int {
+  (x: int) => model.forward(x)
+}
+
+pub fn delayed(model) -> PyObject {
+  PyObject::callback(defer(model))
+}
+
+fn batch<M: Model<int>>(model: M, (first, last): PyObject, start: int = model.forward(first$int)) -> int {
+  start + model.forward(last$int)
+}
+
+pub fn score(model, pair: PyObject) -> int {
+  batch(model, pair)
+}
+
+pub fn manual(model, pair: PyObject) -> int {
+  let run = batch::<PyObject>;
+  run(model, pair, 8n)
+}

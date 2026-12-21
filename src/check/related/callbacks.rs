@@ -16,7 +16,12 @@ impl Preview<'_, '_, '_> {
   ) -> Option<Ty> {
     self.remaining = self.remaining.checked_sub(targets.choices.len())?;
     if targets.fixed() {
-      return Some(targets.reference(name, kind, Hint::Value(None)).ok()?.1);
+      return Some(
+        targets
+          .reference(self.builder, name, kind, Hint::Value(None))
+          .ok()?
+          .ty,
+      );
     }
     let Some(inputs) = inputs else {
       return self.checking_receiver.then_some(Ty::Never);
@@ -24,7 +29,7 @@ impl Preview<'_, '_, '_> {
     for ty in inputs {
       self.charge(ty)?;
     }
-    targets.preview_reference(name, kind, inputs)
+    targets.preview_reference(self.builder, name, kind, inputs)
   }
 
   pub(super) fn reference_expr(

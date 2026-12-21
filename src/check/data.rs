@@ -34,7 +34,7 @@ pub(super) enum MemberSite<'a> {
   Call,
 }
 
-fn missing_field(subject: &Ty, name: &Ident) -> Diagnostic {
+fn missing_field(subject: impl std::fmt::Display, name: &Ident) -> Diagnostic {
   name
     .span
     .error(format!("no field `{}` on {subject}", name.value))
@@ -508,7 +508,7 @@ impl<'p> Builder<'p, '_> {
     if !types.is_empty() {
       return Err(name.span.error("a specialized method needs a call"));
     }
-    let mut error = missing_field(ty, name);
+    let mut error = missing_field(self.type_label(ty), name);
     if matches!(site, MemberSite::Call) {
       error
         .message
@@ -535,12 +535,8 @@ impl<'p> Builder<'p, '_> {
       Selection::Sequence(op, ty) => (Op::Sequence(op, vec![value.reg]), ty),
       Selection::Numeric(op, _) => return self.primitive(op, value, None, name.span),
       Selection::Method(targets) => {
-        let (id, ty) = targets.reference(name, calls::Reference::BoundMethod, hint)?;
-        let adapter = self.generated.method_adapter(id, &self.env.functions[id]);
-        (
-          Op::Closure(self.env.functions.len() + adapter, vec![value.reg]),
-          ty,
-        )
+        let choice = targets.reference(self, name, calls::Reference::BoundMethod, hint)?;
+        return self.resolved_method(value, choice, name.span);
       }
     };
     Ok(self.value(ty, op))

@@ -9,6 +9,7 @@ use std::borrow::Cow;
 struct Layout<'a> {
   id: usize,
   params: &'a [Ty],
+  bounds: &'a [crate::resolve::InterfaceBound],
   result: &'a Ty,
   formal: Cow<'a, [Ty]>,
   // The empty vector represents the ordinary positional calling convention.
@@ -107,6 +108,7 @@ impl<'a> Layout<'a> {
     Self {
       id: target.id,
       params,
+      bounds: &target.bounds,
       result: &target.result,
       formal,
       slots,
@@ -281,6 +283,9 @@ impl Builder<'_, '_> {
           &mut bound,
         );
       }
+      if infer_args {
+        self.infer_bounds(layout.bounds, &mut bound, name.span)?;
+      }
       // An explicit placeholder requests an inferred type even when a
       // declaration never mentions this parameter in its signature.
       if let Some(at) = targets.unresolved(&bound) {
@@ -395,6 +400,8 @@ impl Builder<'_, '_> {
       regs[selected.layout.slot(index)] = self.coerce(value, Some(ty), span)?.reg;
     }
     let id = selected.layout.id;
+    let requirements = bounds::specialize(selected.layout.bounds, &selected.bound, name.span)?;
+    let tables = self.method_tables(&requirements, name.span)?;
     for &slot in &selected.layout.omitted {
       // Keep only the bindings during overload selection. Expand each
       // omitted callback separately after committing to the winner.
@@ -404,11 +411,12 @@ impl Builder<'_, '_> {
           .expect("omitted types were checked during overload selection");
         self.using_argument(callback, &ty, name.span)?
       } else {
-        self.default_value(id, slot, &regs)
+        self.default_value(id, slot, &regs, &tables)
       };
     }
     let id = self.bound_call(id, &mut regs);
-    Ok(self.value(selected.result.clone(), Op::Call(id, regs)))
+    let op = self.call_with_tables(id, &tables, regs);
+    Ok(self.value(selected.result.clone(), op))
   }
 
   fn overloaded_arguments(
@@ -493,6 +501,9 @@ impl Builder<'_, '_> {
         self.check_callback_inputs(callback, &layout.params[slot], &probe, span)?;
       }
       values.push(value?);
+      if infer_args && !layout.bounds.is_empty() && bound.len() < targets.choices[0].slots {
+        self.infer_bounds(layout.bounds, &mut bound, arg.span)?;
+      }
     }
     Ok(values)
   }

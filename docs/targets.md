@@ -76,8 +76,9 @@ A [`pub multi fn` group](language.md#public-overloads) belongs to the Goolang so
 
 A [`pub use` declaration](language.md#public-re-exports) adds a path for Goolang callers. The host still sees the original exports of the root package. To expose a dependency function or give a function an additional host name, declare a public wrapper in the root package.
 
-Functions with [structural interfaces](language.md#structural-interfaces)
-in their parameter or result types are Goo source APIs. A host has no
+Functions with [interface bounds](language.md#interface-bounds) or
+[structural interfaces](language.md#structural-interfaces) in their
+parameter or result types are Goo source APIs. A host has no
 way to construct their internal method tables. Expose a public wrapper
 with a concrete signature or [accept a Python object](python.md#call-a-model-through-an-interface).
 

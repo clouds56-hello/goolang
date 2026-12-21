@@ -129,7 +129,7 @@ impl Item {
 
   pub(crate) fn implementation(&self) -> Option<&Implementation> {
     match &self.kind {
-      ItemKind::Function { implementation, .. } => implementation.as_ref(),
+      ItemKind::Function { implementation, .. } => implementation.as_deref(),
       _ => None,
     }
   }
@@ -225,7 +225,7 @@ pub struct InterfaceMethod {
 #[derive(Clone, Debug)]
 pub enum ItemKind {
   Function {
-    implementation: Option<Implementation>,
+    implementation: Option<Box<Implementation>>,
     binding: Option<FunctionBinding>,
     attributes: Vec<MacroCall>,
     python_defaults: bool,
@@ -235,6 +235,8 @@ pub enum ItemKind {
     kernel: Option<KernelOptions>,
     multi: bool,
     generics: Vec<Ident>,
+    /// Indices include the enclosing impl's parameters.
+    bounds: Vec<(usize, Type)>,
     params: Vec<(Pattern, Type)>,
     /// Omission rules for the final `defaults.len()` parameters, in order.
     defaults: Vec<ParameterDefault>,

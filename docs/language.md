@@ -1680,6 +1680,49 @@ operations promised by `Source<T>` are available on `source`. In
 See [RFC 0291](../rfcs/0291-structural-interfaces.md) for signature
 checks and the cost of an indirect call.
 
+### Interface bounds
+
+Write `S: Source<T>` on a function or method to keep the original type
+of a source throughout an algorithm. Here `S` is `Sensor` and `T` is
+`i32`. The caller can read `sensor.name` after the call.
+
+```rust
+interface Source<T> {
+  fn read(self) -> T;
+}
+
+fn sample<S: Source<T>, T>(source: S) -> (S, T) {
+  (source, source.read())
+}
+
+struct Sensor { name: str, value: i32 }
+impl Sensor {
+  fn read(self) -> i32 { self.value }
+}
+
+fn main() {
+  let (sensor, value) = sample(Sensor { name: "room", value: 21 });
+  println(sensor.name, value);
+}
+```
+
+Choose `source: Source<i32>` when you only need the operations or
+want to store different sources together. Choose `S: Source<i32>`
+and `source: S` when the same type occurs elsewhere, such as in a
+second input, a result or `[S]`. Reading `source.name` inside `sample`
+fails because the bound only promises `read`.
+
+Each function type parameter can have one interface bound. Declare
+several operations in the interface when needed. A concrete method
+signature can determine other type arguments, even for a callback
+such as `sensors.map(sample)`. A dynamic Python object remains dynamic
+when returned as `S`. Give the operation a concrete result type if
+the checker has no information about it.
+
+Bounded functions can be public Goo APIs. Use a host wrapper as for
+[other interface parameters](targets.md). [RFC 0292](../rfcs/0292-interface-bounds.md)
+covers type inference, saved methods and defaults.
+
 ### Protocol methods
 
 The `#[protocol(str)]` attribute above makes `str(adjusted)` and
@@ -2384,7 +2427,7 @@ The display uses the declared name even when the program uses a type alias or re
 
 ## Generics and recoverable failure
 
-Write type parameters on a function, struct, enum or type alias. Type positions require all arguments without [defaults](#default-type-parameters). Calls and constructors can infer them from the expected result and the supplied values. A constructor can also get missing type arguments from other entries in a list or dictionary, branches of an `if` or `match`, or fields that share a type parameter in the same constructor.
+Write type parameters on a function, interface, struct, enum or type alias. A function parameter can have an [interface bound](#interface-bounds). Type positions require all arguments without [defaults](#default-type-parameters). Calls and constructors can infer them from the expected result and the supplied values. A constructor can also get missing type arguments from other entries in a list or dictionary, branches of an `if` or `match`, or fields that share a type parameter in the same constructor.
 
 For example, `let rows = [Option::None, Option::Some(7)];` infers `[Option<i32>]`. In `let changes = [Result::Ok(42), Result::Err("missing")];` the two entries together supply `[Result<i32, str>]`. An empty first page in `[[], [1, 2]]` gets its element type from the next page. All entries still run once in source order. See the [related literals guide](../rfcs/0029-related-literals.md).
 

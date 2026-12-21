@@ -429,3 +429,183 @@ interface Source { fn read(self) -> i32; }
   assert!(stub.contains("def visible("));
   success(root, &["build", "-t", "wasm", "views.goo"]);
 }
+
+#[test]
+fn generic_bounds_preserve_the_selected_types_and_operations() {
+  let root = tempdir().unwrap();
+  let guide = include_str!("../../rfcs/0292-interface-bounds.md");
+  write(root.path(), "evaluate.goo", rfc_sample(guide, "rust"));
+  portable(root.path(), "evaluate.goo", rfc_sample(guide, "text"));
+  write(
+    root.path(),
+    "callbacks.goo",
+    include_str!("../fixtures/interface_bounds.goo"),
+  );
+  portable(
+    root.path(),
+    "callbacks.goo",
+    concat!(
+      "note=A tag=B A\nA B AAA\nB B A\n17 18\nA B B\nB [\"A\", \"B\"]\n",
+      "(\"L\", \"A\") (\"L\", \"B\") (\"L\", \"B\")\n"
+    ),
+  );
+}
+
+#[test]
+fn bounds_check_every_requirement_in_calls_and_references() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  let prefix = r#"
+interface Reader { fn read(self) -> i32; }
+interface Named { fn read(self) -> i32; fn name(self) -> str; }
+struct Item { value: i32 }
+impl Item { fn read(self) -> i32 { self.value } }
+fn require<T: Reader>(x: T) -> T { x }
+"#;
+  for (source, error) in [
+    ("fn f<X: i32>(x: X) {}", "bound must be an interface"),
+    ("fn f<X: Item>(x: X) {}", "bound must be an interface"),
+    ("fn f<X: Missing>(x: X) {}", "unknown type `Missing`"),
+    (
+      "fn f<X: Reader>(x: X) { x.value; }",
+      "no field `value` on X (bound by Reader)",
+    ),
+    ("fn f<X: Reader>(x: X) { x.write(); }", "no field `write`"),
+    (
+      "fn f<X: Reader>(x: X) -> X { Item { value: 3 } }",
+      "found Item",
+    ),
+    (
+      "fn f<X>(x: X) { require(x); }",
+      "missing receiver method `read`",
+    ),
+    ("fn f() { require(3); }", "i32 does not satisfy Reader"),
+    (
+      "fn f() { let op = require::<str>; }",
+      "str does not satisfy Reader",
+    ),
+    (
+      "fn f() { let op: (bool) => bool = require; }",
+      "bool does not satisfy Reader",
+    ),
+    (
+      "fn f() { [1, 2].map(require); }",
+      "i32 does not satisfy Reader",
+    ),
+    (
+      "fn both<X: Reader>(a: X, b: X) {} fn f(x: Item) { both(x, 2); }",
+      "expected Item, found i32",
+    ),
+    (
+      "fn name(i: Item) -> str { \"no\" } fn named<T: Named>(v: T) {} fn f(x: Item) { named(x); }",
+      "missing receiver method `name`",
+    ),
+    (
+      "fn named<T: Named>(v: T) {} fn f<X: Reader>(x: X) { named(x); }",
+      "missing receiver method `name`",
+    ),
+    (
+      "multi fn f<T: Reader>(v: T) {} multi fn f<U: Named>(v: U) {}",
+      "duplicate overload",
+    ),
+    (
+      "interface A { fn run(self, a: B); } struct B {} impl B { fn run<X: A>(self, a: X) {} } fn f(b: B) { let _: A = b; }",
+      "cyclic interface requirement",
+    ),
+    (
+      "interface R<T> { fn run(self, x: T); } struct Cell<T> { x: T }
+      impl<T> Cell<T> { fn run<U: R<Cell<U>>>(self, x: U) {} }
+      fn use_it<T: R<Cell<T>>>(x: T) {} fn main() { use_it(Cell { x: 1 }); }",
+      "interface requirements are nested too deeply",
+    ),
+  ] {
+    write(root, "bad.goo", &format!("{prefix}\n{source}"));
+    fails(root, &["check", "bad.goo"], error);
+  }
+}
+
+#[test]
+fn nested_generic_methods_share_each_distinct_requirement_at_a_call() {
+  use goolang::ir::{Inst, Op};
+  let mut source = String::from(
+    r#"
+interface Step<T> {
+  fn left(self, other: T) -> i32;
+  fn right(self, other: T) -> i32;
+}
+struct Level0 {}
+impl Level0 {
+  fn left(self, other: i32) -> i32 { other }
+  fn right(self, other: i32) -> i32 { other }
+}
+"#,
+  );
+  let mut previous = String::from("i32");
+  for n in 1..=10 {
+    source.push_str(&format!(
+      r#"
+struct Level{n} {{}}
+impl Level{n} {{
+  fn left<T: Step<{previous}>>(self, other: T) -> i32 {{ {n} }}
+  fn right<T: Step<{previous}>>(self, other: T) -> i32 {{ -{n} }}
+}}
+"#
+    ));
+    previous = format!("Level{}", n - 1);
+  }
+  source.push_str(
+    r#"
+fn run<S: Step<Level9>>(s: S) -> i32 { s.left(Level9 {}) }
+fn main() { println(run(Level10 {})); }
+"#,
+  );
+  let package = goolang::Package::single(&source);
+  let program = package
+    .check()
+    .unwrap_or_else(|e| panic!("{}", package.render(&e)));
+  let body = &program.functions[program.entry.unwrap()].body;
+  let tables = body
+    .iter()
+    .filter(|i| matches!(i, Inst::Set(_, Op::Pack(fields)) if fields.len() == 2))
+    .count();
+  assert_eq!(tables, 11);
+}
+
+#[test]
+fn bounds_follow_aliases_and_receiver_visibility_across_packages() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='app'\n[dependencies]\nlib={path='lib'}",
+  );
+  write(root, "lib/Goo.toml", "[package]\nname='lib'");
+  write(
+    root,
+    "lib/src/contract.goo",
+    r#"
+pub fn keep<T: Named>(v: T) -> T { println(v.name()); v }
+pub interface Named { fn name(self) -> str; }
+"#,
+  );
+  let info = r#"
+pub struct Info { n: i32 }
+impl Info { pub fn name(self) -> str { "info" } }
+"#;
+  write(root, "lib/src/data.goo", info);
+  write(
+    root,
+    "src/main.goo",
+    r#"
+fn main() { println(save(Record { n: 5 }).n); }
+fn save<T: Display>(x: T) -> T { keep(x) }
+type Display = Named;
+use lib::contract::{Named, keep};
+use lib::data::Info as Record;
+"#,
+  );
+  portable(root, ".", "info\n5\n");
+  write(root, "lib/src/data.goo", &info.replace("pub fn", "fn"));
+  fails(root, &["check", "."], "method `name` is private");
+}

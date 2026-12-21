@@ -11,7 +11,9 @@ impl Builder<'_, '_> {
     ty: &Ty,
     name: &Ident,
   ) -> Result<Option<(usize, Ty)>> {
-    self.env.interface_method(ty, name)
+    self
+      .env
+      .interface_method(self.bound_contract(ty).unwrap_or(ty), name)
   }
 
   // Open interface arguments can be determined by a single known method
@@ -44,8 +46,8 @@ impl Builder<'_, '_> {
         && methods.fixed()
       {
         methods
-          .reference(&name, Reference::BoundMethod, Hint::Value(None))?
-          .1
+          .reference(self, &name, Reference::BoundMethod, Hint::Value(None))?
+          .ty
       } else {
         if receiver.is_python()
           && let Some(sig) = self
@@ -100,7 +102,7 @@ impl Builder<'_, '_> {
     Ok(self.value(target.clone(), Op::Pack(fields)))
   }
 
-  fn requirement_callable(
+  pub(super) fn requirement_callable(
     &mut self,
     receiver: &Ty,
     target: &Ty,
@@ -110,19 +112,34 @@ impl Builder<'_, '_> {
     if receiver.is_python() {
       return self.python_requirement(receiver, name, signature);
     }
+    if let Some((slot, actual)) = self.required_method(receiver, name)? {
+      check_signature(receiver, target, name, signature, &actual)?;
+      return Ok(
+        self
+          .unbound_requirement(receiver, slot, actual, name.span)?
+          .reg,
+      );
+    }
     let Some(methods) = self.method_targets(receiver, name, &[])? else {
       return Err(missing(receiver, target, name, signature));
     };
-    let (id, actual) =
-      methods.reference(name, Reference::BoundMethod, Hint::Value(Some(signature)))?;
-    check_signature(receiver, target, name, signature, &actual)?;
-    Ok(self.op(Op::Closure(id, vec![])))
+    let choice = methods.reference(
+      self,
+      name,
+      Reference::BoundMethod,
+      Hint::Value(Some(signature)),
+    )?;
+    check_signature(receiver, target, name, signature, &choice.ty)?;
+    self.selected_operation(&choice, name.span)
   }
 
-  fn dispatch(&mut self, value: &Value, slot: usize) -> (Reg, Reg) {
+  fn dispatch(&mut self, value: &Value, slot: usize, span: Span) -> Result<(Reg, Reg)> {
+    if let Ty::Param(index) = value.ty {
+      return Ok((value.reg, self.bound_operation(index, slot, span)?));
+    }
     let receiver = self.op(Op::Field(value.reg, 0));
     let method = self.op(Op::Field(value.reg, 1 + slot as u32));
-    (receiver, method)
+    Ok((receiver, method))
   }
 
   pub(super) fn interface_call(&mut self, value: &Value, call: &Call<'_>) -> Result<Option<Value>> {
@@ -142,7 +159,7 @@ impl Builder<'_, '_> {
     };
     let (_, args) = call.split().unwrap();
     arity(call.span, args.len(), params.len())?;
-    let (receiver, method) = self.dispatch(value, slot);
+    let (receiver, method) = self.dispatch(value, slot, call.name.span)?;
     let mut regs = vec![receiver];
     for (arg, ty) in args.iter().zip(&params) {
       regs.push(self.expr(arg, Some(ty))?.reg);
@@ -159,7 +176,7 @@ impl Builder<'_, '_> {
     signature: Ty,
     span: Span,
   ) -> Result<Value> {
-    let (receiver, method) = self.dispatch(&value, slot);
+    let (receiver, method) = self.dispatch(&value, slot, span)?;
     Ok(self.interface_forwarder(signature, None, vec![receiver, method], span))
   }
 
@@ -169,17 +186,22 @@ impl Builder<'_, '_> {
     slot: usize,
     signature: Ty,
     span: Span,
-  ) -> Value {
+  ) -> Result<Value> {
     let Ty::Function(mut params, result) = signature else {
       unreachable!()
     };
     params.insert(0, receiver.clone());
-    self.interface_forwarder(Ty::Function(params, result), Some(slot), vec![], span)
+    let ty = Ty::Function(params, result);
+    if let Ty::Param(index) = receiver {
+      let reg = self.bound_operation(*index, slot, span)?;
+      return Ok(Value { reg, ty });
+    }
+    Ok(self.interface_forwarder(ty, Some(slot), vec![], span))
   }
 
   // A bound method reads two captures. A contextual callback receives
   // an interface as its first input and selects the operation on each call.
-  fn interface_forwarder(
+  pub(super) fn interface_forwarder(
     &mut self,
     signature: Ty,
     slot: Option<usize>,

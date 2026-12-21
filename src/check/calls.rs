@@ -2,6 +2,7 @@ use super::traversal::Input;
 use super::*;
 use crate::types::format_types;
 
+mod bounds;
 mod buffers;
 mod builtins;
 mod columns;
@@ -34,6 +35,7 @@ mod using;
 mod values;
 mod windows;
 
+pub(super) use bounds::MethodTables;
 pub(super) use spread::{SpreadField, field_name};
 pub(super) use uniform::Call;
 use uniform::{Lookup, Member, check_value_args};
@@ -187,10 +189,11 @@ impl Builder<'_, '_> {
     if !args.is_empty() && Self::builtin(&name.value) && self.env.overloads(name).is_none() {
       return self.prelude_reference(name, PreludeTarget::Function(args), hint);
     }
-    let (id, ty) = self
-      .function_targets(name, args)?
-      .reference(name, Reference::Function, hint)?;
-    Ok(self.value(ty, Op::Closure(id, vec![])))
+    let choice =
+      self
+        .function_targets(name, args)?
+        .reference(self, name, Reference::Function, hint)?;
+    self.resolved_function(choice, name.span)
   }
 
   pub(super) fn qualified_value(
@@ -205,8 +208,8 @@ impl Builder<'_, '_> {
       return self.prelude_reference(name, PreludeTarget::Member(path, builtin), hint);
     }
     if let Some(targets) = self.associated_targets(path, name, types)? {
-      let (id, ty) = targets.reference(name, Reference::Function, hint)?;
-      return Ok(self.value(ty, Op::Closure(id, vec![])));
+      let choice = targets.reference(self, name, Reference::Function, hint)?;
+      return self.resolved_function(choice, name.span);
     }
     if !types.is_empty() {
       return Err(

@@ -1,6 +1,6 @@
 # RFC 0292 · Interface bounds on function type parameters
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Named callbacks](0105-named-callbacks.md), [Contextual callbacks](0134-contextual-callbacks.md), [Type argument placeholders](0137-type-argument-placeholders.md), [Structural interfaces](0291-structural-interfaces.md)
 
@@ -74,7 +74,10 @@ static type at each occurrence.
   `evaluate::<Scale>` must satisfy the same requirements as an inferred
   call. Method visibility and Python type sources belong to the point
   of specialization. Resolve each requirement using RFC 0291. Reject
-  cyclic searches for a method implementation.
+  cyclic searches for a method implementation. To stop requirements
+  that keep growing the receiver type, the prototype permits 32
+  simultaneous nested method tables. This limit concerns resolution
+  of implementations. It does not restrict ordinary calls or loops.
 - The body, captured callbacks and parameter defaults receive the
   implementations of the required methods. Keep the original
   parameter and result representations. Pass one set of operations
@@ -126,5 +129,15 @@ follow separately. A small interface can group several methods today.
 ## Decision and evidence
 
 The local design discussion distinguished interface values from
-concrete values used by a generic algorithm. The prototype will exercise
-that distinction through ordinary code and saved function values.
+concrete values used by a generic algorithm. Keeping the receiver
+intact lets a caller use its fields after a generic call. A captured
+table of operations makes the same rules work in callbacks and
+default arguments. Nested searches reuse the same table within
+a specialization and diagnose recursion.
+
+The [bounds example](../tests/fixtures/interface_bounds.goo) and
+[interface tests](../tests/cli/interfaces.rs) exercise type inference,
+forwarding, name visibility, recursive calls, callbacks, invalid
+specializations and the search limit. The guide runs on WebAssembly,
+native Linux and CPython. The [Python client](../tests/fixtures/interface_models.py)
+checks object identity and live dispatch in bytecode and native code.
