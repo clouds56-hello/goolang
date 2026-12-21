@@ -8,6 +8,10 @@ function value(data: unknown): string {
 function operation(op: unknown) {
   if (typeof op !== "object" || !op) return value(op);
   const [name, args] = Object.entries(op)[0];
+  if (name === "Scalar" && args && typeof args === "object") {
+    if ("Float" in args) return "Scalar Float " + args.Float;
+    if ("Complex" in args) return "Scalar Complex " + args.Complex.join(", ");
+  }
   const operands = Array.isArray(args) ? args.map(arg => JSON.stringify(arg)).join(", ") : JSON.stringify(args);
   return name + " " + operands;
 }

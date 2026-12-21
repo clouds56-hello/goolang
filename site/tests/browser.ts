@@ -10,6 +10,21 @@ const origin = server.url.origin;
 const root = origin + "/goolang/";
 const issues: string[] = [];
 
+async function testPreview() {
+  for (const path of ["/", "/goolang", "/goolang/rfcs/0293?view=full"]) {
+    const response = await fetch(origin + path, { redirect: "manual" });
+    assert([301, 302].includes(response.status), path);
+    const location = new URL(response.headers.get("location")!, origin);
+    assert.equal(location.href, root + (path.includes("rfcs") ? "rfcs/0293/?view=full" : ""));
+  }
+  for (const path of ["missing/", "..%2fpackage.json", "assets/%00", "%2fetc%2fpasswd"]) {
+    assert.equal((await fetch(root + path)).status, 404, path);
+  }
+  const wasm = await fetch(root + "assets/compiler.wasm", { method: "HEAD" });
+  assert.equal(wasm.status, 200);
+  assert.equal(wasm.headers.get("content-type"), "application/wasm");
+}
+
 async function finish(page: Page) {
   await page.locator('#result[aria-busy="false"]').waitFor();
   return await page.locator("#result-text").innerText();
@@ -78,6 +93,13 @@ async function testEditor(page: Page) {
   await page.fill("#source", "fn main() { let x: i32 = true; }");
   await page.click("#run");
   assert.match(await finish(page), /expected i32, found bool/);
+  await page.fill("#source", "fn main() {}");
+  await page.click("#run");
+  assert.match(await finish(page), /without output/);
+  await page.fill("#source", "fn main() { println(1.1); }");
+  await page.click("#tab-ir");
+  assert.match(await finish(page), /4607632778762754458/);
+  await page.click("#tab-output");
   await page.fill("#source", "fn main() { loop {} }");
   await page.click("#run");
   await page.locator("#run.stop").waitFor();
@@ -195,6 +217,7 @@ async function testLayout(page: Page) {
 }
 
 try {
+  await testPreview();
   const browser = await chromium.launch({ executablePath, args: ["--disable-background-networking"] });
   try {
     const page = await browser.newPage({ colorScheme: "light", viewport: { width: 1280, height: 900 } });

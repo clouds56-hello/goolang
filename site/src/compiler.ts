@@ -55,7 +55,15 @@ export function compiler(module: WebAssembly.Module) {
     const size = api.compile(minor);
     if (size > 12 * 1024 * 1024) return { error: "Compiler output is too large. Try a smaller program." };
     const result = JSON.parse(decode.decode(new Uint8Array(api.memory.buffer, api.result(), size)));
-    if (result.ir_json) result.ir = JSON.parse(result.ir_json);
+    if (result.ir_json) {
+      // The display tree crosses a worker boundary. Preserve wide integer
+      // tokens as decimal strings there, including the u64 bits of float
+      // and complex constants. Consume quoted tokens whole so digit
+      // sequences in user strings are never changed.
+      const display = result.ir_json.replace(/"(?:[^"\\]|\\.)*"|-?\d{16,}/g,
+        (token: string) => token.startsWith('"') ? token : '"' + token + '"');
+      result.ir = JSON.parse(display);
+    }
     return result;
   };
 }

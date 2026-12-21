@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { compiler, decode, run, sourceLimit, type Artifacts } from "../src/compiler.ts";
+import { instructions } from "../src/listing.ts";
 
 const path = new URL("../dist/assets/compiler.wasm", import.meta.url);
 const module = await WebAssembly.compile(await Bun.file(path).arrayBuffer());
@@ -25,6 +26,15 @@ test("public Python functions support inspection without a Wasm runtime", () => 
   expect(data.ir.functions[0].name).toBe("add");
   expect(data.bytecode[0].body).toContain("BINARY_OP");
   expect(data.pyc).toBeTruthy();
+});
+
+test("raw and formatted IR keep exact float bits, complex components and strings", () => {
+  const program = checked('fn main() { println(1.1, 2.2j, "01234567890123456789"); }');
+  const listing = instructions(structuredClone(program.ir.functions[0]));
+  expect(program.ir_json).toContain('"Float": 4607632778762754458');
+  expect(listing).toContain("Scalar Float 4607632778762754458");
+  expect(listing).toContain("Scalar Complex 0, 4612136378390124954");
+  expect(listing).toContain('"01234567890123456789"');
 });
 
 test("Goo strings and functions survive repeated compilations", async () => {
