@@ -1,7 +1,6 @@
-use python::{PyObject, torch};
+use python::torch;
 use python::builtins as py;
 use python::torch::Tensor;
-use python::types;
 use batch::Batch;
 use chunked::{Chunks, check_chunks};
 use metrics::{EpochReport, Metrics};
@@ -12,8 +11,7 @@ type OnBatch = (Tensor, Tensor) => ();
 #[python(defaults)]
 #[python(raises)]
 pub fn evaluate(
-  model: PyObject, batches: PyObject, on_batch: PyObject = types::NoneType(),
-  loss_chunk_size: int = 0n, project_targets_only: bool = false,
+  model, batches, on_batch = None, loss_chunk_size: int = 0n, project_targets_only: bool = false,
 ) -> Result<EpochReport, str> {
   if on_batch is not None && !bool(py::callable(on_batch)) {
     return Result::Err("on_batch must be callable");

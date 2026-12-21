@@ -25,7 +25,7 @@ struct Updates {
 
 // Keep the checked objects alive while matching by identity. Tensor
 // equality produces another tensor, and an id alone can be reused.
-fn parameters(model: PyObject, optimizer: PyObject) -> Result<Parameters, str> {
+fn parameters(model, optimizer) -> Result<Parameters, str> {
   let unclaimed = py::dict();
   let required = py::set();
   for value in model.parameters() {
@@ -52,9 +52,7 @@ fn parameters(model: PyObject, optimizer: PyObject) -> Result<Parameters, str> {
 }
 
 impl Updates {
-  fn new(
-    model: PyObject, optimizer: PyObject, limit: float, scheduler: PyObject, on_update: PyObject,
-  ) -> Result<Self, str> {
+  fn new(model, optimizer, limit: float, scheduler, on_update) -> Result<Self, str> {
     if !(limit >= 0.0 && limit < float("inf")) {
       return Result::Err("max_grad_norm must be finite and nonnegative");
     }

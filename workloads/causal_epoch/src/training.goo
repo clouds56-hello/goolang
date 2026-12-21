@@ -1,10 +1,10 @@
-use python::{PyObject, torch, types};
+use python::torch;
 use batch::Batch;
 use chunked::{Chunks, check_chunks};
 use metrics::{EpochReport, Metrics};
 use optimizer::Updates;
 
-fn backward(model: PyObject, batch: Batch, size: int, project_targets_only: bool) -> Result<Metrics, str> {
+fn backward(model, batch: Batch, size: int, project_targets_only: bool) -> Result<Metrics, str> {
   if size > 0 { return Chunks::new(batch, model, true, project_targets_only)?.run(size); }
   let scores = batch.scores(model)?;
   let (metrics, loss) = batch.measure(scores)?;
@@ -25,9 +25,8 @@ impl Progress {
   pub fn report(self) -> Result<EpochReport, str> { self.metrics.report(self.updates) }
 
   pub fn advance(
-    self, model: PyObject, optimizer: PyObject, batches: PyObject,
-    accumulate: int, max_grad_norm: float, scheduler: PyObject = types::NoneType(),
-    on_update: PyObject = types::NoneType(), until: int = 0n,
+    self, model, optimizer, batches, accumulate: int, max_grad_norm: float,
+    scheduler = None, on_update = None, until: int = 0n,
     after_step: Option<(Progress) => ()> = Option::None, loss_chunk_size: int = 0n,
     project_targets_only: bool = false,
   ) -> Result<Self, str> {
@@ -69,10 +68,8 @@ impl Progress {
 #[python(defaults)]
 #[python(raises)]
 pub fn train_epoch(
-  model: PyObject, optimizer: PyObject, batches: PyObject, accumulate: int = 1n,
-  max_grad_norm: float = 0.0, scheduler: PyObject = types::NoneType(),
-  on_update: PyObject = types::NoneType(), loss_chunk_size: int = 0n,
-  project_targets_only: bool = false,
+  model, optimizer, batches, accumulate: int = 1n, max_grad_norm: float = 0.0,
+  scheduler = None, on_update = None, loss_chunk_size: int = 0n, project_targets_only: bool = false,
 ) -> Result<EpochReport, str> {
   Progress::start().advance(
     model, optimizer, batches, accumulate, max_grad_norm, scheduler, on_update,

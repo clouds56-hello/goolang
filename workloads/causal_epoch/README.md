@@ -85,6 +85,14 @@ valid = loop.evaluate(model, validation_loader)
 print(train["updates"], valid["loss"], valid["accuracy"])
 ```
 
+In [the Goo implementation](src/training.goo), `model`, `optimizer`
+and `batches` use [unannotated parameters](../../docs/python.md#start-without-annotations).
+Goo keeps the Python objects, including a custom data loader's iterator
+and the optimizer's own state. Optional hooks can default to `None`.
+The loop still checks `accumulate: int` and `max_grad_norm: float`,
+validates the callback before training and returns a
+[typed epoch report](#read-epoch-reports-in-goo).
+
 Training expects the root model in training mode with gradients
 enabled. Set any frozen submodules to evaluation mode yourself.
 The caller chooses devices, precision, data order and checkpoint

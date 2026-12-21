@@ -303,6 +303,48 @@ def custom_groups():
   assert frozen[0]() is None
 
 
+def batch_identity(loop):
+  # A mapping can have observable reads. Compare the effect of dict(row)
+  # with the Python loop as well as the objects visible to the model.
+  reads = []
+  events = []
+
+  class Batch(dict):
+    def __iter__(self):
+      return super().__iter__()
+
+    def __getitem__(self, key):
+      reads.append(key)
+      return super().__getitem__(key)
+
+  torch.manual_seed(82)
+  model = Predictor()
+  optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+  scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=1)
+  original = dict(prepare([(0, [1, 2, 3, 4])]), context={"events": events})
+  row = Batch(original)
+
+  def inspect(module, args, kwargs):
+    assert not args and kwargs.keys() == original.keys() - {"labels"}
+    for key, item in kwargs.items():
+      assert item is original[key]
+    kwargs.pop("context")["events"].append("forward")
+
+  def update(report):
+    assert events == ["forward"]
+    assert row.keys() == original.keys()
+    for key, item in row.items():
+      assert item is original[key]
+    events.append("update")
+    report.clear()
+
+  with model.register_forward_pre_hook(inspect, with_kwargs=True):
+    result = loop.train_epoch(model, optimizer, iter([row]), 1, 0., scheduler, update)
+  assert events == ["forward", "update"] and result["updates"] == 1
+  assert reads == list(original)
+  return reads, result, model.state_dict()
+
+
 def token_weighting():
   # A single concatenation in Python checks the objective independently
   # of the order of gradient accumulation in the compiled loop.
@@ -338,6 +380,7 @@ def token_weighting():
 run_guide("0280-causal-epoch-reporters.md")
 parameter_views()
 custom_groups()
+exact(batch_identity(goo), batch_identity(PythonLoop))
 token_weighting()
 for dtype, limit in [(torch.float32, 0.08), (torch.float64, 0.)]:
   expected = client(PythonLoop, dtype, limit)

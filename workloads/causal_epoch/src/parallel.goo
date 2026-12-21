@@ -58,10 +58,8 @@ impl Pending {
 #[python(defaults)]
 #[python(raises)]
 pub fn train_parallel_epoch(
-  model: PyObject, optimizer: PyObject, batches: PyObject, accumulate: int = 1n,
-  max_grad_norm: float = 0.0, scheduler: PyObject = types::NoneType(),
-  on_update: PyObject = types::NoneType(), loss_chunk_size: int = 0n,
-  project_targets_only: bool = false,
+  model, optimizer, batches, accumulate: int = 1n, max_grad_norm: float = 0.0,
+  scheduler = None, on_update = None, loss_chunk_size: int = 0n, project_targets_only: bool = false,
 ) -> Result<EpochReport, PyObject> {
   if !bool(dist::is_available()) || !bool(dist::is_initialized()) ||
     str(dist::get_backend()) != "gloo" {

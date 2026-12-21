@@ -1,6 +1,6 @@
 // Keep per-token loss and correctness on the device. A batch moves
 // three scalars per answer to the host, even for large vocabularies.
-use python::{PyObject, torch, types};
+use python::{PyObject, torch};
 use python::builtins as py;
 use python::torch::{Tensor, cuda};
 use python::torch::nn::functional;
@@ -97,8 +97,7 @@ impl Summary {
 #[python(defaults)]
 #[python(raises)]
 pub fn score_completions(
-  model: PyObject, batches: PyObject, on_batch: PyObject = types::NoneType(),
-  loss_chunk_size: int = 128n,
+  model, batches, on_batch = None, loss_chunk_size: int = 128n,
 ) -> Result<PyObject, str> {
   if on_batch is not None && !bool(py::callable(on_batch)) {
     return Result::Err("on_batch must be callable");

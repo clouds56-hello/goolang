@@ -22,11 +22,11 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Try moving a Python function with no annotations into Goo. Start with
-`fn add(a, b) { a + b }` and a Python client that passes numbers,
-lists and tensors. Compare the behavior with Python, including a custom
-operator and a failed call. Check what happens when the author
-adds one type annotation and when a portable package calls the function.
+Measure the cost of preparing keyword arguments from a Python batch
+dictionary. Compare a small batch with one that has many optional fields.
+Check whether Goo can avoid extra copies while preserving the caller's
+keys, Python lookup behavior and the identity of every value. The
+long-term representation of dictionaries is open.
 
 The new trainer checkpoint and file-split experiment remain on hold.
 
@@ -39,7 +39,7 @@ same seed gave different results. Hardware tests stay optional.
 | Goal | Entry point | What to check |
 | --- | --- | --- |
 | Call Goo from Python | [Try the tokenizer](../README.md#try-it) | Pass Python bytes and keyword arguments, get token IDs and recover the original bytes |
-| Move a function into Goo | [Typed Python calls](python.md#declare-a-typed-python-function) and [compiled extensions](python.md#compile-a-python-extension) | Existing Python callers keep working with the same values and exceptions |
+| Move a function into Goo | [Start without annotations](python.md#start-without-annotations) and [compile an extension](python.md#compile-a-python-extension) | Existing Python callers keep working with the same values and exceptions |
 | Install a Goo component | [Build a wheel](python.md#install-a-compiled-module) | A fresh Python environment runs the original client without the source package |
 | Work with a library that keeps a callable | [Callbacks](python.md#pass-a-goo-callback-to-python) and a [gradient hook](../workloads/byte_lm/README.md#scale-a-parameter-gradient) | The hook remains usable after its creator returns and can be removed |
 | Consume a PyTorch loader | [Typed predictor batches](../workloads/byte_predictor/README.md#consume-a-pytorch-dataloader) | The sampler controls order, tensor identity and gradients survive, and workers import the compiled collator |
@@ -996,6 +996,19 @@ The [client](../tests/causal_epoch.py) exercises AdamW and a
 without annotations. Both keep the original objects, including a
 parameter whose model iterator releases its last reference before
 the optimizer supplies its groups.
+
+### 106. Move a function before choosing all its types
+
+[Unannotated parameters](python.md#start-without-annotations) let
+`fn add(a, b) { a + b }` run Python operators on numbers, lists and
+tensors. Each written type remains checked. The
+[tests](../tests/cli/python_dynamic.rs) compare Python dispatch and
+gradients and show when a package can build for WebAssembly again.
+The [epoch loop](../workloads/causal_epoch/src/training.goo) uses
+the same rule for Python models, optimizers and data loaders. Its
+[client](../tests/causal_epoch.py) checks that the loop reads each
+key of a batch dictionary subclass once, preserves the original labels
+and gives the model the same tensors and nested metadata as Python.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
