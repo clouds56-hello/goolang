@@ -17,8 +17,8 @@ type Definition = [
 export const examples: Definition[] = [
   ["squares", "Sum of squares", "Collections", "Chain map and sum to square five numbers and add the results.", "language/#uniform-calls"],
   ["hello", "Hello, Goo!", "Basics", "Start with a main function and print a line of text.", "language/#source-and-values"],
-  ["add", "Gradual typing", "Python", "Compare Python addition with a function that requires two integers.", "python/#start-without-annotations",
-    'import add\nprint(add.add("go", "o"))\nprint(add.add_integers(20, 22))'],
+  ["add", "Gradual typing", "Python", "Compare the same + in three functions. Open HIR to see Python dispatch, int arithmetic and wrapping i32 addition.", "python/#accelerate-wrapping-addition",
+    'import add\nprint(add.add("go", "o"))\nprint(add.add_integers(2147483647, 1))\nprint(add.add_i32(2147483647, 1))'],
   ["readings", "Union types", "Types", "Work with numbers and strings in one list, then narrow each value with is.", "language/#unions-and-overloads"],
   ["sequence", "Structural interfaces", "Types", "Read the last item of a list or a string through the same Sequence interface.", "language/#interface-protocols"],
   ["collections", "Word counts", "Collections", "Count names with a generic dictionary. Inspect tally in the IR tab to see its inferred key requirement.", "language/#inferred-type-requirements"],

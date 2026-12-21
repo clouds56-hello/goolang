@@ -119,6 +119,8 @@ async function testEditor(page: Page) {
       await page.click("#run");
       assert.equal((await finish(page)).trimEnd(), example.output!.trimEnd(), example.file);
     }
+    await page.click("#tab-hir");
+    assert.match(await finish(page), /fn .*\(/, example.file);
     await page.click("#tab-ir");
     await page.selectOption("#format", "json");
     const raw = JSON.parse(await finish(page));
@@ -134,6 +136,70 @@ async function testEditor(page: Page) {
     assert.match(await finish(page), /RESUME/, example.file);
   }
   console.log(`Ran or inspected ${examples.length} examples. Checked errors, stop, reset, clipboard, links and all downloads.`);
+}
+
+async function testHir(page: Page) {
+  await page.goto(root + "playground/?example=add&tab=hir");
+  assert.match(await finish(page), /Binary Add: PyObject +\/\/ Python dispatch/);
+  await page.selectOption("#function", { label: "add_integers" });
+  assert.match(await finish(page), /Binary Add: int +\/\/ arbitrary-precision integer/);
+  await page.selectOption("#function", { label: "add_i32" });
+  assert.match(await finish(page), /Binary Add: i32 +\/\/ wrapping i32/);
+  await page.selectOption("#format", "json");
+  const hir = JSON.parse(await finish(page));
+  assert.equal(hir.functions.length, 3);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(await download(page, "add.hir.json"))), hir);
+  await page.click("#tab-ir");
+  assert.match(await finish(page), /fn add_i32\(/);
+  await page.click("#tab-bytecode");
+  assert.match(await finish(page), /LOAD_GLOBAL +\d+ +\$add_i32/);
+  await page.click("#tab-hir");
+  assert.equal(await page.inputValue("#format"), "json");
+  await page.selectOption("#format", "steps");
+  assert.match(await finish(page), /fn add_i32\(/);
+  // A dropped declaration changes the indices of the live declarations.
+  // The generated closure only exists on the linked side.
+  const source = `fn main() { println("水 🌏 <img src=x>"); }
+fn dropped(a: i32, b: i32) -> i32 { a + b }
+pub fn offset(n: i32) -> (i32) => i32 { x => x + n }`;
+  await page.fill("#source", source);
+  await page.click("#run");
+  assert.match(await finish(page), /fn main\(/);
+  assert.equal(await page.locator(".editor img").count(), 0);
+  await page.selectOption("#function", { label: "dropped" });
+  assert.match(await finish(page), /Removed during linking/);
+  await page.locator(".hir-source").filter({ hasText: "Binary Add" }).click();
+  const selection = await page.locator("#source").evaluate((el: HTMLTextAreaElement) =>
+    el.value.slice(el.selectionStart, el.selectionEnd));
+  assert.equal(selection, "a + b");
+  await page.click("#tab-ir");
+  assert.match(await finish(page), /removed during linking/);
+  await page.selectOption("#function", { label: "main" });
+  await page.click("#tab-hir");
+  assert.match(await finish(page), /fn main\(/);
+  await page.selectOption("#function", { label: "offset" });
+  await page.click("#tab-ir");
+  assert.match(await finish(page), /fn offset\(/);
+  const helper = page.locator("#function option").filter({ hasText: "$lambda" });
+  await page.selectOption("#function", { label: await helper.innerText() });
+  await page.click("#tab-hir");
+  assert.match(await finish(page), /generated during lowering/);
+  await page.click("#tab-bytecode");
+  assert.match(await finish(page), /\$add_i32/);
+  await page.fill("#source", `multi fn choose(n: i32) -> i32 { n + 1 }
+multi fn choose(n: str) -> str { n + "!" }
+fn main() { println(choose(1), choose("go")); }`);
+  await page.click("#tab-hir");
+  assert.match(await finish(page), /fn main\(/);
+  await page.selectOption("#function", { label: "fn choose(n: str) -> str" });
+  assert.match(await finish(page), /Binary Add: str +\/\/ concatenation/);
+  await page.click("#tab-bytecode");
+  assert.doesNotMatch(await finish(page), /\$add_i32/);
+  await page.click("#tab-hir");
+  await page.selectOption("#function", { label: "fn choose(n: i32) -> i32" });
+  await page.click("#tab-bytecode");
+  assert.match(await finish(page), /\$add_i32/);
+  console.log("Checked HIR source selection, downloads, dispatch and linked functions.");
 }
 
 async function testLibrary(page: Page) {
@@ -192,13 +258,15 @@ async function testLibrary(page: Page) {
 async function testLayout(page: Page) {
   for (const width of [320, 390, 768, 880, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const route of ["", "playground/?example=tensors", "examples/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
+    for (const route of ["", "playground/?example=tensors", "playground/?example=add&tab=hir", "examples/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
       await page.goto(root + route);
       await page.evaluate(() => document.fonts.ready);
       if (route.startsWith("playground")) await finish(page);
       const problems = await page.evaluate(() => {
         const issues: string[] = [];
         if (document.documentElement.scrollWidth > innerWidth) issues.push("horizontal scroll");
+        const tree = document.querySelector<HTMLElement>('#result[data-tab="hir"]');
+        if (tree && tree.scrollWidth > tree.clientWidth + 1) issues.push("clipped HIR row");
         for (const item of document.querySelectorAll<HTMLElement>(".toolbar,.result-head,#inspector,.editing")) {
           if (item.scrollWidth > item.clientWidth + 1) issues.push(item.className || item.id);
         }
@@ -225,7 +293,7 @@ async function testLayout(page: Page) {
   await page.getByRole("link", { name: "Features" }).click();
   assert(page.url().endsWith("#features"));
   assert(!await page.locator("#navigation").isVisible());
-  console.log("Checked eight routes at six viewport widths, mobile navigation and theme persistence.");
+  console.log("Checked nine routes at six viewport widths, mobile navigation and theme persistence.");
 }
 
 try {
@@ -240,6 +308,7 @@ try {
       if (r.status() >= 400 || !r.url().startsWith(root)) issues.push(`${r.status()} ${r.url()}`);
     });
     await testEditor(page);
+    await testHir(page);
     await testLibrary(page);
     await testLayout(page);
     assert.deepEqual(issues, []);

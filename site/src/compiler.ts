@@ -7,19 +7,50 @@ export interface CheckedFunction {
   locals: number;
   body: unknown[];
 }
+export interface SourceSpan {
+  file: number;
+  start: number;
+  end: number;
+}
+export interface HirNode {
+  kind: string;
+  span: SourceSpan;
+  expansion?: number;
+  label?: string;
+  ty?: string;
+  coerced_to?: string;
+  dispatch?: "python" | "wrapping_i32" | "primitive" | "function" | "indirect" | "concatenation";
+  target?: { declaration: number; type_arguments?: Record<string, string> };
+  children?: HirNode[];
+}
+interface TypeRequirements {
+  name: string;
+  function?: number;
+  signature: string;
+  declared: string[];
+  inferred: string[];
+}
 export interface Artifacts {
+  hir: {
+    files: Record<number, string>;
+    functions: {
+      name: string;
+      signature: string;
+      span: SourceSpan;
+      params: { pattern: string; span: SourceSpan; ty: string; default?: HirNode }[];
+      result: string;
+      implicit_python_result?: boolean;
+      linked_function: number | null;
+      body: HirNode;
+    }[];
+    type_requirements?: TypeRequirements[];
+  };
   ir_json: string;
   ir: {
     functions: CheckedFunction[];
     entry: number | null;
     constants: Record<string, unknown>;
-    type_requirements?: {
-      name: string;
-      function?: number;
-      signature: string;
-      declared: string[];
-      inferred: string[];
-    }[];
+    type_requirements?: TypeRequirements[];
     python_imports?: string[];
   };
   bytecode: { name: string; bytes: number; body: string }[];

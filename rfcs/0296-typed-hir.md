@@ -1,6 +1,6 @@
 # RFC 0296 · Typed high-level intermediate representation
 
-**Status** Accepted
+**Status** Implemented
 **Opened** 2026-12-22
 **Related work** [Inferred type requirements](0294-type-requirements.md), [CPython addition](0295-python-i32-addition.md)
 
@@ -71,3 +71,9 @@ Future optimization passes might consume HIR directly.
 The first version keeps the existing combined checker and lowering pass.
 Backend-specific choices such as the CPython extension belong in the
 bytecode view.
+
+The [inspector](../src/check/inspect.rs) combines the final checker
+decisions with expanded syntax. [CLI tests](../tests/cli/hir.rs) compare
+the linked result with ordinary checking and cover repeated macro
+arguments with different inferred types. The [playground checks](../site/tests/cli.ts)
+compare both listings with the CLI for every example.

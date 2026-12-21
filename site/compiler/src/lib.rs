@@ -1,7 +1,7 @@
 //! In-memory compiler for the Goo site. Each worker owns one instance.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use goolang::{Package, python, wasm};
+use goolang::{Package, hir, python, wasm};
 use serde::Serialize;
 use std::cell::RefCell;
 
@@ -36,6 +36,7 @@ pub extern "C" fn result() -> *const u8 {
 
 #[derive(Serialize)]
 struct Artifacts {
+  hir: hir::Program,
   // Preserve exact integer constants and float bit patterns when the
   // browser offers the raw JSON for download.
   ir_json: String,
@@ -52,7 +53,7 @@ fn compile_source(bytes: &[u8], minor: u32) -> Result<Vec<u8>, String> {
   }
   let source = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
   let pkg = Package::single(source);
-  let program = pkg.check().map_err(|e| pkg.render(&e))?;
+  let (program, hir) = pkg.check_with_hir().map_err(|e| pkg.render(&e))?;
   let version = format!("3.{minor}").parse()?;
   // A Python package can be checked and inspected even when it cannot run
   // in the browser. Likewise a portable program can have a non-Python ABI.
@@ -65,6 +66,7 @@ fn compile_source(bytes: &[u8], minor: u32) -> Result<Vec<u8>, String> {
     Err(error) => (None, Some(error)),
   };
   let artifacts = Artifacts {
+    hir,
     ir_json: serde_json::to_string_pretty(&program).map_err(|e| e.to_string())?,
     bytecode,
     pyc,

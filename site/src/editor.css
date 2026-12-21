@@ -193,6 +193,24 @@
 }
 #result-text.diagnostic { color: #ffabb3; }
 #result-text.hint { color: #aec0d7; }
+#result-text:has(.hir-source) {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hir-source {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  padding: 0;
+  border-radius: .2rem;
+  outline-offset: -1px;
+}
+.hir-source:hover, .hir-source:focus-visible { background: #293e5c; }
 .compact #result[data-tab="output"] { padding-block: .97rem; }
 .playground { --wide: 85rem; --gutter: 4vw; padding-top: 2.65rem; }
 .playground h1 { font-size: 2.55rem; }
@@ -271,7 +289,7 @@ kbd { padding: .1rem .38rem; border: 1px solid var(--outline); border-radius: .3
   .compact .code-area { height: calc(8em * var(--line) + 2rem); }
   .compact .results { height: 6.55rem; }
   .result-head { min-height: 2.78rem; }
-  .result-head [role="tablist"] { gap: 1.12rem; }
+  .result-head [role="tablist"] { gap: clamp(.6rem, 3vw, 1.12rem); }
   .result-head button[role="tab"] { font-size: .875rem; }
   #result { padding: .95rem .85rem; gap: .4rem; }
   #inspector { padding: .58rem .7rem; }
@@ -280,6 +298,9 @@ kbd { padding: .1rem .38rem; border: 1px solid var(--outline); border-radius: .3
   .editor-help p { font-size: .85rem; }
 }
 @media (max-width: 365px) {
+  .result-head { padding-inline: .6rem .35rem; }
+  .result-head [role="tablist"] { gap: .55rem; }
+  .result-head .icon-button { width: 1.85rem; }
   .editor.compact, .editor.full { --size: max(.74rem, 3.67vw); }
   .toolbar { padding-inline: .6rem .35rem; gap: .1rem; }
   .toolbar .icon-button { width: 1.85rem; }

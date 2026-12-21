@@ -321,4 +321,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0293](0293-interface-protocols.md) | Length and indexing through structural interfaces | Implemented |
 | [0294](0294-type-requirements.md) | Inferred type requirements | Implemented |
 | [0295](0295-python-i32-addition.md) | Automatic i32 addition on CPython | Implemented |
-| [0296](0296-typed-hir.md) | Typed high-level intermediate representation | Accepted |
+| [0296](0296-typed-hir.md) | Typed high-level intermediate representation | Implemented |

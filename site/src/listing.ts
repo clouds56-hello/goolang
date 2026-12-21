@@ -1,5 +1,57 @@
-import type { Artifacts } from "./compiler.ts";
+import type { Artifacts, HirNode, SourceSpan } from "./compiler.ts";
 import { escape } from "./syntax.ts";
+
+export interface TypedRow {
+  text: string;
+  span?: SourceSpan;
+}
+
+function shortSignature(signature: string) {
+  return signature.replaceAll(": dynamic Python value", ": dynamic");
+}
+
+function resolution(hir: Artifacts["hir"], node: HirNode) {
+  if (node.target) {
+    const fn = hir.functions[node.target.declaration];
+    const args = Object.entries(node.target.type_arguments ?? {}).map(([name, ty]) => name + " = " + ty);
+    return shortSignature(fn.signature) + (args.length ? "  [" + args.join(", ") + "]" : "");
+  }
+  switch (node.dispatch) {
+    case "python": return "Python dispatch";
+    case "primitive": return node.ty === "int" && node.kind === "Binary" ? "arbitrary-precision integer" : "primitive";
+    case "wrapping_i32": return "wrapping i32";
+    case "indirect": return "indirect call";
+    case "concatenation": return "concatenation";
+    case "function": return "function call";
+    default: return "";
+  }
+}
+
+export function typedTree(hir: Artifacts["hir"], index: number): TypedRow[] {
+  const fn = hir.functions[index];
+  const rows: TypedRow[] = [{ text: shortSignature(fn.signature), span: fn.span }];
+  const contract = hir.type_requirements?.find(item => item.function === index);
+  if (fn.linked_function === null) rows.push({ text: "  // Removed during linking" });
+  if (fn.implicit_python_result) rows.push({ text: "  // Implicit Python result" });
+  if (contract?.inferred.length) rows.push({ text: "  // Inferred " + contract.inferred.join(", ") });
+  function visit(node: HirNode, indent: string) {
+    let text = indent + node.kind;
+    if (node.label) text += " " + node.label;
+    if (node.ty) text += ": " + node.ty;
+    if (node.coerced_to) text += " -> " + node.coerced_to;
+    const choice = resolution(hir, node);
+    if (choice) text += "  // " + choice;
+    rows.push({ text, span: node.span });
+    for (const child of node.children ?? []) visit(child, indent + "  ");
+  }
+  for (const param of fn.params) {
+    if (!param.default) continue;
+    rows.push({ text: "  Default " + param.pattern + ": " + param.ty, span: param.span });
+    visit(param.default, "    ");
+  }
+  visit(fn.body, "  ");
+  return rows;
+}
 
 function value(data: unknown): string {
   return typeof data === "string" ? data : JSON.stringify(data);

@@ -7,7 +7,7 @@ import { escape, highlight, json, lineNumbers } from "./syntax.ts";
 
 function editor(examples: Example[], compact = false) {
   const initial = examples[0];
-  const tabs = ["Output", "IR", "Bytecode"];
+  const tabs = ["Output", "HIR", "IR", "Bytecode"];
   const select = (id: string, label: string, options: string) =>
     `<label class="choice"><select id="${id}" aria-label="${label}">${options}</select>${icon("chevron", 16)}</label>`;
   return `<div class="editor ${compact ? "compact" : "full"}" data-editor>
@@ -124,7 +124,8 @@ export function playground(examples: Example[]) {
     <details class="more">
       <summary>How the playground works</summary>
       <p>Run executes a single Goo file as WebAssembly. The browser captures standard output and error. It has no Python interpreter, file access or command-line arguments. Python modules can still be compiled here.</p>
-      <p>IR shows the checked program before either backend runs. Choose a function to see its instructions or select Raw JSON for the whole package.</p>
+      <p>HIR shows a tree of expressions with their types, conversions and resolved calls. Select a row to locate its source. Functions that were removed during linking remain visible here.</p>
+      <p>IR shows the instructions after lowering and linking. Choose a function or select Raw JSON for the whole package in either view.</p>
       <p>Bytecode shows the CPython instructions for each compiled function, with byte offsets. Inline caches, module setup and Python wrappers are omitted from the listing. The downloadable .pyc contains the full module. Match the selected CPython version to your interpreter.</p>
       <p>Files are limited to 32 KiB, with 64 KiB of printed output. Use the <a href="../start/">Goo CLI</a> for larger packages.</p>
     </details>
@@ -177,7 +178,7 @@ export PATH="$PWD/target/release:$PATH"`), "Shell")}
     <p>Choose a bytecode version that matches your interpreter. This example uses CPython 3.14. For 3.12 or 3.13, change both version numbers.</p>
     ${codeBlock(escape(`goo build add.goo -t python --python-version 3.14 -o add.pyc
 python3.14 -c 'import add; print(add.add(20, 22))'`), "Shell")}
-    <p>Python prints <code>42</code>. Try passing two strings, or <a href="../playground/?example=add">compare the typed version</a>.</p>
+    <p>Python prints <code>42</code>. Try passing two strings, or <a href="../playground/?example=add&amp;tab=hir">compare the three additions in HIR</a>.</p>
     <h2>Keep exploring</h2>
     <p>Learn about <a href="../docs/language/#packages-and-names">packages and modules</a>, call <a href="../docs/python/">a Python library</a> from Goo or browse <a href="../examples/">more examples</a>.</p>
   </section>`;

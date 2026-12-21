@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { compiler, decode, run, sourceLimit, type Artifacts } from "../src/compiler.ts";
-import { instructions } from "../src/listing.ts";
+import { instructions, typedTree } from "../src/listing.ts";
 
 const path = new URL("../dist/assets/compiler.wasm", import.meta.url);
 const module = await WebAssembly.compile(await Bun.file(path).arrayBuffer());
@@ -26,6 +26,40 @@ test("public Python functions support inspection without a Wasm runtime", () => 
   expect(data.ir.functions[0].name).toBe("add");
   expect(data.bytecode[0].body).toContain("BINARY_OP");
   expect(data.pyc).toBeTruthy();
+});
+
+test("HIR distinguishes additions and retains the original source spans", () => {
+  const source = `
+    pub fn add(a, b) { a + b }
+    pub fn add_integers(a: int, b: int) -> int { a + b }
+    pub fn add_i32(a: i32, b: i32) -> i32 { a + b }
+  `;
+  const { hir } = checked(source);
+  for (const [name, result] of [
+    ["add", "PyObject  // Python dispatch"],
+    ["add_integers", "int  // arbitrary-precision integer"],
+    ["add_i32", "i32  // wrapping i32"],
+  ]) {
+    const rows = typedTree(hir, hir.functions.findIndex(fn => fn.name === name));
+    const add = rows.find(row => row.text.includes("Binary Add"))!;
+    expect(add.text).toEndWith(result);
+    expect(source.slice(add.span!.start, add.span!.end)).toBe("a + b");
+  }
+});
+
+test("HIR renders the selected declaration, coercions, defaults and inferred requirements", () => {
+  const { hir } = checked(`
+    fn unused(n: i32 = 2) -> i32 | str { n }
+    fn present<Key>(k: Key) -> bool { k in {k: true} }
+    fn main() { println(present(4)); }
+  `);
+  const listing = (name: string) => typedTree(hir, hir.functions.findIndex(fn => fn.name === name))
+    .map(row => row.text).join("\n");
+  expect(listing("main")).toContain("fn present<Key>(k: Key) -> bool where dict<Key, bool>  [Key = i32]");
+  expect(listing("present")).toContain("Inferred dict<Key, bool>");
+  expect(listing("unused")).toContain("Removed during linking");
+  expect(listing("unused")).toContain("Default n: i32");
+  expect(listing("unused")).toContain("Name n: i32 -> i32 | str");
 });
 
 test("raw and formatted IR keep exact float bits, complex components and strings", () => {

@@ -1,11 +1,11 @@
 import { decode, type Artifacts, type Request, type Response } from "./compiler.ts";
 import type { Example } from "./examples.ts";
 import { icon } from "./icons.ts";
-import { bytecode, instructions } from "./listing.ts";
+import { bytecode, instructions, typedTree, type TypedRow } from "./listing.ts";
 import { highlight, lineNumbers } from "./syntax.ts";
 import { copy, get, notice } from "./ui.ts";
 
-const tabs = ["output", "ir", "bytecode"] as const;
+const tabs = ["output", "hir", "ir", "bytecode"] as const;
 type Tab = typeof tabs[number];
 
 function download(name: string, body: BlobPart) {
@@ -43,6 +43,9 @@ export function playground() {
   let runtimeError = "";
   let failure = "";
   let artifacts: Artifacts | undefined;
+  let declaration: number | undefined;
+  let linked: number | undefined;
+  const formats = { hir: "steps", ir: "steps" };
   let worker: Worker | undefined;
   let timer = 0;
   let busy = false;
@@ -84,13 +87,74 @@ export function playground() {
     syncUrl();
   }
 
+  function chooseFunction(index: number) {
+    if (!artifacts) return;
+    const functions = artifacts.hir.functions;
+    if (active === "hir") {
+      declaration = index;
+      linked = functions[index].linked_function ?? undefined;
+    } else {
+      linked = index;
+      const match = functions.findIndex(fn => fn.linked_function === index);
+      declaration = match < 0 ? undefined : match;
+    }
+  }
+
+  // A source declaration can be dropped, and a generated helper has no
+  // source declaration. Never use an index from one list in the other.
+  function rebuildFunctionOptions() {
+    if (!artifacts) return;
+    const { hir, ir } = artifacts;
+    const typed = active === "hir";
+    const count = new Map<string, number>();
+    for (const fn of hir.functions) count.set(fn.name, (count.get(fn.name) ?? 0) + 1);
+    const options = typed
+      ? hir.functions.map((fn, index) => ({ fn, index }))
+        .sort((a, b) => a.fn.span.file - b.fn.span.file || a.fn.span.start - b.fn.span.start)
+        .map(({ fn, index }) => new Option(count.get(fn.name)! > 1 ? fn.signature : fn.name, String(index)))
+      : ir.functions.map((fn, index) => new Option(fn.name, String(index)));
+    const index = typed ? declaration : linked;
+    if (index === undefined && options.length) {
+      const missing = new Option(typed ? "Generated function" : "No linked body", "");
+      missing.disabled = true;
+      options.unshift(missing);
+    }
+    func.replaceChildren(...options);
+    func.value = index === undefined ? "" : String(index);
+  }
+
+  function showTree(rows: TypedRow[]) {
+    text.innerHTML = rows.map(({ text, span }) => {
+      const line = highlight(text);
+      if (!span || span.file !== 0 || span.end <= span.start) return line;
+      return `<button class="hir-source" type="button" title="Select source" data-start="${span.start}" data-end="${span.end}">${line}</button>`;
+    }).join("\n");
+  }
+
+  text.onclick = event => {
+    const row = (event.target as Element).closest<HTMLButtonElement>(".hir-source");
+    if (!row) return;
+    // Goo spans use UTF-8 bytes. Textarea selections use UTF-16 code units.
+    const bytes = new TextEncoder().encode(source.value);
+    const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+    const position = (offset: string) => decoder.decode(bytes.subarray(0, Number(offset))).length;
+    const start = position(row.dataset.start!);
+    source.focus({ preventScroll: true });
+    source.setSelectionRange(start, position(row.dataset.end!));
+    const line = source.value.slice(0, start).split("\n").length - 1;
+    source.scrollTop = line * parseFloat(getComputedStyle(source).lineHeight) - source.clientHeight / 2;
+    source.scrollIntoView({ block: "nearest" });
+    syncScroll();
+  };
+
   function render() {
     const python = selected.python && !edited;
     const inspect = python || active !== "output";
     const hasFunctions = artifacts && func.options.length > 0;
     const chosen = Number(func.value);
-    const ir = active === "ir";
-    const raw = ir && (format.value === "json" || !hasFunctions);
+    const hir = active === "hir";
+    const listing = active === "ir" || hir;
+    const raw = listing && (format.value === "json" || !hasFunctions);
     const assembly = active === "bytecode";
     const label = busy ? "Stop" : inspect ? "Compile" : "Run";
     run.innerHTML = icon(busy ? "stop" : "run", 17) + label;
@@ -99,16 +163,24 @@ export function playground() {
     get("inspector").hidden = active === "output";
     func.parentElement!.hidden = !hasFunctions || raw;
     version.parentElement!.hidden = !assembly;
-    format.parentElement!.hidden = !ir;
+    format.parentElement!.hidden = !listing;
     result.setAttribute("aria-busy", String(busy));
     result.dataset.tab = active;
-    const error = failure || (assembly ? artifacts?.python_error : ir ? "" : runtimeError);
+    const error = failure || (assembly ? artifacts?.python_error : listing ? "" : runtimeError);
     let body: string;
+    let rows: TypedRow[] | undefined;
     let info = false;
     if (busy) body = loading;
     else if (error) body = error;
     else if (active === "output" && output !== null) body = output || "Program finished without output.";
-    else if (artifacts && ir) body = raw ? artifacts.ir_json : instructions(artifacts.ir, chosen);
+    else if (artifacts && hir && raw) body = JSON.stringify(artifacts.hir, null, 2);
+    else if (artifacts && active !== "output" && hasFunctions && !func.value && !raw) {
+      info = true;
+      body = hir ? "This function was generated during lowering." : "This declaration was removed during linking.";
+    } else if (artifacts && hir) {
+      rows = typedTree(artifacts.hir, chosen);
+      body = rows.map(row => row.text).join("\n");
+    } else if (artifacts && active === "ir") body = raw ? artifacts.ir_json : instructions(artifacts.ir, chosen);
     else if (artifacts && assembly) body = artifacts.bytecode[chosen]?.body ?? "No functions to display.";
     else {
       info = true;
@@ -119,14 +191,15 @@ export function playground() {
     text.className = busy || info ? "hint" : error ? "diagnostic" : "";
     const showCode = !error && !busy && !info && body.length <= 100_000;
     if (showCode && assembly) text.innerHTML = bytecode(body);
-    else if (showCode && ir) text.innerHTML = highlight(body);
+    else if (showCode && rows) showTree(rows);
+    else if (showCode && listing) text.innerHTML = highlight(body);
     else text.textContent = body;
     get("prompt").hidden = !!error || active !== "output";
     result.scrollTo(0, 0);
     get("copy-result").hidden = busy || info || !body;
     if (save) {
-      const extension = ir ? "json" : assembly ? "pyc" : "wasm";
-      save.hidden = busy || !artifacts || !(ir || (assembly ? artifacts.pyc : artifacts.wasm));
+      const extension = hir ? "hir.json" : active === "ir" ? "json" : assembly ? "pyc" : "wasm";
+      save.hidden = busy || !artifacts || !(listing || (assembly ? artifacts.pyc : artifacts.wasm));
       save.title = "Download ." + extension;
       save.setAttribute("aria-label", save.title);
     }
@@ -155,10 +228,13 @@ export function playground() {
       status.textContent = "Compilation failed. " + failure;
     } else {
       artifacts = data;
-      const previous = func.value;
-      func.replaceChildren(...data.ir.functions.map((fn, index) => new Option(fn.name, String(index))));
-      func.value = previous || String(data.ir.entry ?? 0);
-      if (func.selectedIndex === -1 && func.length) func.selectedIndex = 0;
+      if (declaration === undefined && linked === undefined) {
+        const entry = data.ir.entry ?? 0;
+        const original = data.hir.functions.findIndex(fn => fn.linked_function === entry);
+        if (data.hir.functions.length) declaration = Math.max(0, original);
+        linked = data.ir.functions.length ? entry : undefined;
+      }
+      rebuildFunctionOptions();
       if (response.output !== undefined) output = response.output;
       if (response.runtimeError) runtimeError = response.runtimeError;
       status.textContent = runtimeError || (response.output !== undefined ? "Run complete. " + output!.slice(0, 180) : "Compilation complete.");
@@ -198,6 +274,12 @@ export function playground() {
 
   function activate(tab: Tab, inspect = true) {
     active = tab;
+    if (active === "hir" || active === "ir") {
+      format.options[0].text = active === "hir" ? "Typed tree" : "Instructions";
+      format.setAttribute("aria-label", active.toUpperCase() + " format");
+      format.value = formats[active];
+    }
+    rebuildFunctionOptions();
     for (const name of tabs) {
       const button = get("tab-" + name);
       button.setAttribute("aria-selected", String(name === active));
@@ -212,6 +294,7 @@ export function playground() {
   function invalidate() {
     if (busy) clearWorker();
     artifacts = undefined;
+    declaration = linked = undefined;
     output = null;
     failure = runtimeError = "";
     func.replaceChildren();
@@ -291,12 +374,20 @@ export function playground() {
     get("share").onclick = () => copy(get("share"), address().href, "Playground link copied");
     save.onclick = () => {
       if (!artifacts) return;
+      if (active === "hir") download(selected.id + ".hir.json", JSON.stringify(artifacts.hir, null, 2) + "\n");
       if (active === "ir") download(selected.id + ".json", artifacts.ir_json + "\n");
       if (active === "bytecode" && artifacts.pyc) download(selected.id + ".pyc", decode(artifacts.pyc));
       if (active === "output" && artifacts.wasm) download(selected.id + ".wasm", decode(artifacts.wasm));
     };
   }
-  func.onchange = format.onchange = render;
+  func.onchange = () => {
+    chooseFunction(Number(func.value));
+    render();
+  };
+  format.onchange = () => {
+    if (active === "hir" || active === "ir") formats[active] = format.value;
+    render();
+  };
   version.onchange = () => {
     if (busy) clearWorker();
     artifacts = undefined;
@@ -315,7 +406,7 @@ export function playground() {
   if (fromArticle && custom !== undefined) {
     selected = {
       id: "snippet", file: "main.goo", title: from.startsWith("rfcs/") ? "RFC " + from.split("/")[1] + " example" : "Guide example",
-      source: custom, summary: "Edit the example here. Run portable programs as WebAssembly or inspect their IR and CPython bytecode.",
+      source: custom, summary: "Edit the example here. Run portable programs as WebAssembly or inspect their HIR, IR and CPython bytecode.",
       guide: "", group: "", output: null,
     };
     examplesById.set(selected.id, selected);
