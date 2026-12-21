@@ -234,3 +234,105 @@ fn torch_loader_workers_can_import_the_compiled_collator() {
     );
   }
 }
+
+fn mixed_example(language: &str) -> &'static str {
+  let (_, example) = include_str!("../../workloads/byte_predictor/README.md")
+    .split_once("## Read mixed batches with TypedDict")
+    .unwrap();
+  // The first Python snippet is the project's type declaration.
+  if language == "script" {
+    let (_, script) = example.split_once("```rust\n").unwrap();
+    rfc_sample(script, "python")
+  } else {
+    rfc_sample(example, language)
+  }
+}
+
+fn mixed_project(root: &Path, installed: Option<String>) -> PathBuf {
+  let mut paths = vec![".".to_owned()];
+  paths.extend(installed);
+  let client = project(root, &paths);
+  if paths.len() == 1 {
+    // A local stub is enough to prove that torch.Tensor names a class.
+    write(&client, "torch.pyi", "class Tensor: ...");
+  }
+  write(&client, "batches.py", mixed_example("python"));
+  write(&client, "src/main.goo", loader_example("rust"));
+  write(&client, "src/mixed.goo", mixed_example("rust"));
+  client
+}
+
+#[test]
+fn mixed_loader_infers_each_field_before_running_python() {
+  let temp = tempdir().unwrap();
+  let client = mixed_project(temp.path(), None);
+  let source = mixed_example("rust");
+  let output = check_without_python(&client);
+  assert!(
+    output.status.success(),
+    "{}",
+    String::from_utf8_lossy(&output.stderr)
+  );
+  fails(&client, &["check", "-t", "wasm"], "Python import");
+  for (from, to, message) in [
+    (
+      "let source =",
+      "let source: int =",
+      "expected int, found str",
+    ),
+    (
+      "let labels: Tensor | None",
+      "let labels: str | None",
+      "found torch.Tensor",
+    ),
+    (
+      r#"batch["input_ids"]"#,
+      r#"batch["source"]"#,
+      "expected torch.Tensor, found str",
+    ),
+    (
+      r#"batch["attention_mask"]"#,
+      r#"batch["source"]"#,
+      "expected torch.Tensor, found str",
+    ),
+  ] {
+    write(&client, "src/mixed.goo", &source.replace(from, to));
+    fails(&client, &["check"], message);
+  }
+}
+
+#[test]
+#[ignore = "requires installed PyTorch"]
+fn torch_mixed_loader_keeps_labels_and_autograd() {
+  let probe = r#"
+multi fn known(x: Tensor) -> bool { true }
+multi fn known(x: MixedBatch) -> bool { true }
+multi fn known(x: PyObject) -> bool { false }
+
+pub fn first_mixed(loader: MixedLoader, key: str) -> (MixedBatch, PyObject) | None {
+  for batch in loader {
+    assert(known(batch) && known(batch["input_ids"]) && known(batch["attention_mask"]));
+    if "labels" in batch { assert(known(batch["labels"])); }
+    let value = batch[key];
+    assert(!known(value));
+    return (batch, value);
+  }
+  None
+}
+"#;
+  let source = format!("{}{probe}", mixed_example("rust"));
+  let script = format!(
+    "import sys\nsys.path.insert(0, '.')\n{}\n{}",
+    mixed_example("script"),
+    include_str!("../fixtures/predictor_mixed.py")
+  );
+  for installed in [None, Some(torch_type_path())] {
+    let temp = tempdir().unwrap();
+    let client = mixed_project(temp.path(), installed);
+    write(&client, "src/mixed.goo", &source);
+    for host in hosts() {
+      let result = run_python_client(&client, host, "client", ".", &script);
+      assert_eq!(result.stdout, mixed_example("text").as_bytes());
+    }
+  }
+}

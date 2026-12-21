@@ -179,6 +179,119 @@ tensors, mask positions, hook output and gradients. A [second
 test](../../tests/fixtures/predictor_workers.py) lets two spawned
 workers import the compiled collator.
 
+## Read mixed batches with TypedDict
+
+Keep `src/main.goo` from the [DataLoader example](#consume-a-pytorch-dataloader).
+A training batch also carries labels and a file name. A prediction
+batch can omit the labels. If the Python project already has this
+type, import it. For this example put `batches.py` beside `Goo.toml`.
+
+```python
+from typing import NotRequired, TypedDict
+
+from torch import Tensor
+
+
+class Batch(TypedDict):
+  input_ids: Tensor
+  attention_mask: Tensor
+  source: str
+  labels: NotRequired[Tensor]
+```
+
+Include the client directory and the [installed PyTorch sources](../../docs/python.md#use-an-installed-library)
+in the client's `type_paths` so the compiler can find `Batch` and
+`Tensor`. For example, with a local CPython 3.14 environment, add
+this section to `Goo.toml`.
+
+```toml
+[python]
+type_paths = [".", ".venv/lib/python3.14/site-packages"]
+```
+
+Add `src/mixed.goo`. The loader view gives the type of one batch.
+The [Python declaration](../../docs/python.md#read-a-python-typeddict)
+supplies the type for each literal key. Select the two model inputs
+by name to keep the other fields out of the call.
+
+```rust
+use predictor::model::BytePredictor;
+use python::batches::Batch as MixedBatch;
+use python::collections::abc::Iterator;
+use python::torch::Tensor;
+use python::torch::utils::data::DataLoader;
+use python::PyObject;
+
+#[pyi]
+type MixedLoader: DataLoader {
+  #[protocol(iter)]
+  fn batches(self) -> Iterator<MixedBatch>;
+}
+
+pub fn visit_mixed(model: BytePredictor, loader: MixedLoader, report: PyObject) -> int {
+  let accept = report$((str, Tensor | None, Tensor) => bool);
+  let mut count = 0n;
+  for batch in loader {
+    let source = batch["source"];
+    let labels: Tensor | None = if "labels" in batch { batch["labels"] } else { None };
+    let logits = model(
+      input_ids: batch["input_ids"],
+      attention_mask: batch["attention_mask"]
+    )["logits"];
+    count += 1n;
+    if !accept(source, labels, logits) { break; }
+  }
+  count
+}
+```
+
+Rebuild the client. Run this script beside `batches.py`. Each
+minibatch here comes from a single file. An attention mask marks
+padding so real zero bytes keep their labels.
+
+```python
+import torch
+from torch.utils.data import DataLoader
+import client
+
+rows = [("train.txt", [0, 7, 4]), ("train.txt", [8, 9]), ("predict.txt", [1, 0])]
+
+
+def prepare(group):
+  source = group[0][0]
+  batch = client.prepare([torch.tensor(row) for _, row in group])
+  batch["source"] = source
+  if source == "train.txt":
+    batch["labels"] = batch["input_ids"].masked_fill(~batch["attention_mask"], -100)
+  return batch
+
+
+def report(source, labels, logits):
+  print(source, labels is not None, tuple(logits.shape))
+  return True
+
+
+loader = DataLoader(rows, batch_size=2, collate_fn=prepare)
+assert client.visit_mixed(client.make_predictor(), loader, report) == 2
+```
+
+```text
+train.txt True (2, 3, 256)
+predict.txt False (1, 2, 256)
+```
+
+An absent `"labels"` key takes the `else` branch. A present label
+must be a tensor. The [mixed batch test](../../tests/fixtures/predictor_mixed.py)
+compares hook order, tensor identity, logits, gradients and updated
+weights against a Python forward pass.
+
+If you [build a wheel](../../docs/python.md#install-a-compiled-module),
+give `[package]` a version such as `version = "0.1.0"` and add
+`requires = ["torch"]` under `[python]`. Keep `batches.py` in the
+calling Python project. The direct import of `Batch` needs that
+module at runtime. The Goo wheel contains the compiled client,
+and its type search paths stay on the build machine.
+
 ## Verify the result
 
 With one CPU thread, PyTorch 2.15.0 and seed 42, both builds matched

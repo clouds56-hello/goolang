@@ -8,12 +8,11 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The [predictor client](../workloads/byte_predictor/README.md#consume-a-pytorch-dataloader)
-reads a dictionary with tensor values. Other Python batches can mix
-tokens, file names and optional labels. Investigate whether existing
-Python `TypedDict` annotations can preserve the type of each named
-key. Keep missing-key behavior and access to the live dictionary.
-A key chosen at runtime may still need a dynamic result.
+The [mixed batch client](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
+checks membership before reading an optional key. Python projects
+often use `batch.get("labels")` for this operation. Investigate how
+to keep the inferred field type with an omitted or explicit default
+and preserve overridden methods and their evaluation order.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -29,6 +28,7 @@ same seed gave different results. Hardware tests stay optional.
 | Install a Goo component | [Build a wheel](python.md#install-a-compiled-module) | A fresh Python environment runs the original client without the source package |
 | Work with a library that keeps a callable | [Callbacks](python.md#pass-a-goo-callback-to-python) and a [gradient hook](../workloads/byte_lm/README.md#scale-a-parameter-gradient) | The hook remains usable after its creator returns and can be removed |
 | Consume a PyTorch loader | [Typed predictor batches](../workloads/byte_predictor/README.md#consume-a-pytorch-dataloader) | The sampler controls order, tensor identity and gradients survive, and workers import the compiled collator |
+| Read mixed data | [Tensor inputs, file names and optional labels](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict) | Keep the original batch and pass only the requested fields to the model |
 | Prepare batches | [Packed byte windows](../workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and [seeded shuffling](../workloads/byte_lm/README.md#shuffle-windows-while-streaming) | Repeated runs preserve row order, shifted labels and partial batches |
 | Keep learned weights | [Llama transfer](../workloads/rotary_lm/README.md#transfer-a-local-llama-model) | The original Python module can load the new weights with strict checking |
 | Train a decoder end to end | [Rotary training command](../workloads/rotary_train/README.md) | Run from Goo and resume the next epoch on another host |
@@ -856,6 +856,15 @@ zero bytes, padding masks, sampler order, partial batches, early
 exit, hook effects and exact gradients. [Two PyTorch workers](../tests/fixtures/predictor_workers.py)
 import the bytecode or extension collator and produce the same
 shuffled rows as a single-process loader.
+
+### 93. Infer mixed fields from a Python TypedDict
+
+[Literal dictionary reads](../rfcs/0271-python-typed-dicts.md)
+use the Python declaration for each field. The [mixed loader](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
+passes tensors to the model and keeps the file name and optional
+labels for the callback. The [comparison](../tests/fixtures/predictor_mixed.py)
+checks identical tensors, hook order, logits, gradients and AdamW
+updates on both Python hosts, with FP32 and FP64 weights.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
