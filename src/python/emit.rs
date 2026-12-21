@@ -54,7 +54,7 @@ pub(super) const LT: u32 = 16 | 2;
 pub(super) const LE: u32 = (1 << 5) | 16 | 10;
 pub(super) const EQ: u32 = (2 << 5) | 16 | 8;
 const NE: u32 = (3 << 5) | 16 | 7;
-const GT: u32 = (4 << 5) | 16 | 4;
+pub(super) const GT: u32 = (4 << 5) | 16 | 4;
 const GE: u32 = (5 << 5) | 16 | 12;
 
 fn comparison_code(op: Binary) -> u32 {
@@ -1355,6 +1355,10 @@ impl Builder {
 
   fn binary(&mut self, op: Binary, a: Reg, b: Reg) {
     use Binary::*;
+    if op == Add {
+      self.add_i32(a, b);
+      return;
+    }
     if matches!(op, Div | Rem) {
       self.division(op, a, b);
       return;
@@ -1365,12 +1369,12 @@ impl Builder {
       self.asm.op(BinaryOp, AND);
     }
     let (byte, arg) = match op {
-      Add | Sub | Mul | Shl | Shr | BitAnd | BitOr | BitXor => (BinaryOp, arithmetic_code(op)),
+      Sub | Mul | Shl | Shr | BitAnd | BitOr | BitXor => (BinaryOp, arithmetic_code(op)),
       Eq | Ne | Lt | Le | Gt | Ge => (CompareOp, comparison_code(op)),
       _ => unreachable!("operator already lowered"),
     };
     self.asm.op(byte, arg);
-    if matches!(op, Add | Sub | Mul | Shl) {
+    if matches!(op, Sub | Mul | Shl) {
       self.wrap();
     }
   }

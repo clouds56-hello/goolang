@@ -57,6 +57,40 @@ The generated file's temporary directory stays off the default search
 path. Installed packages and the interpreter's configured paths are
 available. Only load modules you trust. Portable programs keep `-I -S`.
 
+## Accelerate wrapping addition
+
+Goo compiles `a + b` on two `i32` values to a private operation in the
+Python module. Installing the optional [PyO3 runtime](../python_runtime/)
+in the caller's environment accelerates this operation. The source and
+the generated `.pyc` are the same with or without the extension.
+
+```rust
+pub fn increment(x: i32, step: i32) -> i32 {
+  x + step
+}
+```
+
+From the repository root, use a Python environment with CPython 3.12,
+3.13 or 3.14 and a Rust toolchain. Save the example as `words.goo`.
+Match `--python-version` to the interpreter.
+
+```sh
+python -m pip install ./python_runtime
+goo build words.goo -t python --python-version 3.14 -o words.pyc
+python -c 'import words; print(words.increment(2147483647, 1))'
+```
+
+This prints `-2147483648`. The module looks up `_goo_runtime.add_i32`
+once during initialization. If the extension is absent, a bytecode
+implementation handles the same wrapping rule. Import errors inside an
+installed extension remain visible. The isolated `-I -S` mode described
+above uses the fallback. Run the compiled module in the environment with
+the extension to use it for a portable package.
+
+Both implementations require exact Python integers at the public entry
+point and preserve the low 32 bits of wide inputs. Python dispatch and
+Goo `int` keep their own addition rules. See [RFC 0295](../rfcs/0295-python-i32-addition.md).
+
 ## Start without annotations
 
 Suppose a Python project uses the same `add` function for numbers,

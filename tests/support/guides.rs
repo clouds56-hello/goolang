@@ -16,6 +16,11 @@ pub fn packages() -> impl Iterator<Item = (Package, &'static str)> {
     ),
     (include_str!("../../rfcs/0003-targets.md"), single, "-2\n"),
     (
+      include_str!("../../rfcs/0295-python-i32-addition.md"),
+      single,
+      "-2147483648\n",
+    ),
+    (
       include_str!("../../rfcs/0004-generic-data.md"),
       single,
       "21\n",

@@ -7,6 +7,7 @@ mod inputs;
 mod listing;
 mod marshal;
 mod parameters;
+mod runtime;
 mod stubs;
 pub use listing::{FunctionListing, inspect};
 pub(crate) use parameters::Parameters;
@@ -112,6 +113,7 @@ fn emit_module(
   let sys = module.name("sys");
   module.asm.op(ImportName, sys);
   module.store_name("$sys");
+  module.link_runtime(program)?;
   let arguments = program.uses_host(Host::Argument);
   if arguments {
     // Libraries and the test dispatcher have no application arguments.
@@ -266,6 +268,9 @@ fn wrapper(
   let params = Parameters::new(function);
   f.code.positional_only = params.positional_only as u32;
   f.code.parameter_names = params.names;
+  if f.forward_add(function) {
+    return f;
+  }
   let required = params.required;
   for (i, ty) in function.params.iter().enumerate() {
     inputs.parameter(&mut f, ty, i as u32, i >= required);

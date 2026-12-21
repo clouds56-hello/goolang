@@ -1,6 +1,6 @@
 # RFC 0295 · Automatic i32 addition on CPython
 
-**Status** Accepted
+**Status** Implemented
 **Opened** 2026-12-22
 **Related work** [Targets](0003-targets.md), [Python arithmetic](0207-python-arithmetic.md)
 
@@ -78,3 +78,6 @@ Additional operations need their own evidence of a benefit.
 The implementation uses PyO3 and keeps `+` as the only operation required
 in Goo source. Local measurements motivated combining argument handling
 and arithmetic where an entire exported body can delegate to the helper.
+The [emitter](../src/python/runtime.rs) selects the [optional helper](../python_runtime/src/lib.rs).
+The [integration test](../tests/fixtures/python_runtime.py) checks both
+paths on identical bytecode.

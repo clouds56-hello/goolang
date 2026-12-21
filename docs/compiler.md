@@ -49,6 +49,24 @@ bun run scripts/verify.ts --release python3.12 python3.13 python3.14
 
 Use `--offline` with a populated Cargo cache. Set `GOO_PYTHON` for a custom test runtime or give its path as a positional argument to the script. To run a single example during development, try `cargo run --locked -- run examples/parity`. Inspect generated code with `cargo run --locked -- ir examples/checkout`.
 
+### Check the optional PyO3 runtime
+
+The [extension](../python_runtime/Cargo.toml) is a separate Cargo
+workspace member. The default build and browser compiler omit it. Run
+the following with a matching `GOO_PYTHON` to check the wheel together
+with the standalone fallback. The directory passed to the test contains
+the installed `_goo_runtime` package.
+
+```sh
+uv build python_runtime --wheel --out-dir target/python_wheels
+uv pip install --target target/python_host target/python_wheels/goo_python_runtime-*.whl
+GOO_TEST_PYTHON_RUNTIME="$PWD/target/python_host" cargo test --locked --test python optional_i32_runtime
+```
+
+The same `abi3` wheel works on the supported GIL-enabled CPython versions
+on the same platform. See [wrapping addition](python.md#accelerate-wrapping-addition)
+for the lookup rules.
+
 ### Check Python wheels
 
 The [wheel writer](../src/wheel.rs) packages the same bytecode or

@@ -165,6 +165,46 @@ fn check_import(source: &str, script: &str) {
   check_bytecode_import(compile(source), script);
 }
 
+#[test]
+fn optional_i32_runtime_preserves_the_python_boundary() {
+  check_import(
+    r#"
+      pub fn add(x: i32, y: i32) -> i32 { x + y }
+      pub fn flip(x: i32, y: i32) -> i32 { y + x }
+      pub fn twice(x: i32, unused: i32) -> i32 { x + x }
+      pub fn nested(x: i32, y: i32) -> i32 { add(x, y) + 1 }
+      #[python(defaults)]
+      pub fn step(x: i32, delta: i32 = 1) -> i32 { x + delta }
+      pub fn dynamic(x, y) { x + y }
+      pub fn wide(x: int, y: int) -> int { x + y }
+      pub fn add_i32() -> i32 { 17 }
+    "#,
+    include_str!("fixtures/python_runtime.py"),
+  );
+}
+
+#[test]
+fn only_live_word_addition_links_the_optional_python_runtime() {
+  let pkg = Package::single(
+    r#"
+      pub fn dynamic(x, y) { x + y }
+      pub fn wide(x: int, y: int) -> int { x + y }
+      pub fn text(x: str, y: str) -> str { x + y }
+      fn dead(x: i32) -> i32 { x + 1 }
+    "#,
+  );
+  let program = pkg.check().unwrap();
+  for version in [
+    python::Version::Py312,
+    python::Version::Py313,
+    python::Version::Py314,
+  ] {
+    let bytes = python::emit_for(&program, version).unwrap();
+    let name = b"_goo_runtime";
+    assert!(!bytes.windows(name.len()).any(|s| s == name));
+  }
+}
+
 fn check_bytecode_import(data: Vec<u8>, script: &str) {
   let dir = tempdir().unwrap();
   fs::write(dir.path().join("fixture.pyc"), data).unwrap();

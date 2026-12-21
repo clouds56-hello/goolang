@@ -1,0 +1,16 @@
+[package]
+name = "goo-python-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Optional CPython accelerators for Goo bytecode"
+
+[lib]
+name = "_goo_runtime"
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+pyo3 = { version = "0.29", features = ["abi3-py312"] }

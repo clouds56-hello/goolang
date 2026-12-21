@@ -8,7 +8,7 @@ description = "Goolang compiler for WebAssembly, CPython bytecode and native cod
 unsafe_code = "forbid"
 
 [workspace]
-members = ["runtime", "site/compiler"]
+members = ["runtime", "python_runtime", "site/compiler"]
 default-members = [".", "runtime"]
 resolver = "3"
 
