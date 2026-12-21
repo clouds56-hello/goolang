@@ -24,6 +24,8 @@ mod iterables;
 mod iterators;
 #[path = "python_literal_keys.rs"]
 mod literal_keys;
+#[path = "python_mappings.rs"]
+mod mappings;
 #[path = "python_metaclasses.rs"]
 mod metaclasses;
 #[path = "python_overloads.rs"]

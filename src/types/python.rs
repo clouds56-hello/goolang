@@ -5,9 +5,18 @@ use std::{collections::HashSet, mem::discriminant, sync::LazyLock};
 
 static ITERATOR: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Iterator".into());
 static ITERABLE: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Iterable".into());
+static MAPPING: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Mapping".into());
 static DICT: LazyLock<TypeName> = LazyLock::new(|| "builtins.dict".into());
 
 impl Ty {
+  pub(crate) fn python_mapping(key: Self, value: Self) -> Self {
+    Self::PythonMapping(Box::new(key), Box::new(value))
+  }
+
+  pub(crate) fn is_python_mapping_path(path: &str) -> bool {
+    matches!(path, "collections.abc.Mapping" | "typing.Mapping")
+  }
+
   pub(crate) fn python_iteration_type(path: &str) -> Option<fn(Box<Ty>) -> Self> {
     match path {
       "collections.abc.Iterator" | "typing.Iterator" => Some(Self::PythonIterator),
@@ -18,18 +27,20 @@ impl Ty {
 
   pub(crate) fn python_item(&self) -> Option<&Self> {
     match self {
-      Self::PythonIterator(item) | Self::PythonIterable(item) => Some(item),
+      Self::PythonIterator(item) | Self::PythonIterable(item) | Self::PythonMapping(item, _) => {
+        Some(item)
+      }
       _ => None,
     }
   }
 
-  // Python can consume a collection as an iterable even when it is
-  // nested in another argument, such as a list of batches.
-  pub(crate) fn has_iterable_input(&self) -> bool {
+  // Python can consume an iterable or mapping even when it is nested
+  // in another argument, such as a list of batches.
+  pub(crate) fn has_collection_input(&self) -> bool {
     match self {
-      Self::PythonIterable(_) => true,
+      Self::PythonIterable(_) | Self::PythonMapping(..) => true,
       Self::List(_) | Self::Tuple(_) | Self::Dict(..) | Self::Union(_) => {
-        self.parts().any(Self::has_iterable_input)
+        self.parts().any(Self::has_collection_input)
       }
       _ => false,
     }
@@ -60,6 +71,7 @@ impl Ty {
       Self::PythonClass(class) | Self::PythonView { class, .. } => Some(class),
       Self::PythonIterator(_) => Some(&ITERATOR),
       Self::PythonIterable(_) => Some(&ITERABLE),
+      Self::PythonMapping(..) => Some(&MAPPING),
       Self::PythonTypedDict(_) => Some(&DICT),
       _ => None,
     }
@@ -109,7 +121,9 @@ impl Ty {
       Self::Function(inputs, result) => matches!(self, Self::Function(params, output)
         if output == result && Self::callback_inputs(params, inputs)),
       Self::PythonClass(base) => self.python_class() == Some(base) && self != target,
-      Self::PythonIterable(item) => matches!(self, Self::PythonIterator(t) if t == item),
+      Self::PythonIterable(item) => {
+        matches!(self, Self::PythonIterator(t) | Self::PythonMapping(t, _) if t == item)
+      }
       _ => false,
     }
   }
@@ -134,11 +148,14 @@ impl Ty {
       Self::Dict(key, value) => **key == Self::Str && value.checked_python_value(),
       Self::ByteArray => true,
       Self::PythonIterator(item) | Self::PythonIterable(item) => item.valid_python_item(),
+      Self::PythonMapping(key, value) => key.valid_python_item() && value.valid_python_item(),
       ty if ty.is_python() => true,
       Self::Union(members) => {
         // A live dict reference and an ordinary dictionary snapshot can
         // both be the very same Python dict. Keys are never inspected.
-        if members.iter().any(Self::is_python_dict)
+        if members
+          .iter()
+          .any(|ty| ty.is_python_dict() || matches!(ty, Self::PythonMapping(..)))
           && members.iter().any(|ty| matches!(ty, Self::Dict(..)))
         {
           return false;

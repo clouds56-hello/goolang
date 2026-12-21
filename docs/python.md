@@ -280,8 +280,10 @@ See [RFC 0213](../rfcs/0213-python-call-expansion.md).
 ### What happens to a batch dictionary
 
 Passing a Python dictionary to an unannotated parameter or to
-`PyObject` keeps the original dictionary. A typed Goo
-[`dict<str, T>`](#check-string-dictionaries) takes a snapshot.
+`PyObject` keeps the original dictionary. A
+[`Mapping<str, T>`](#read-a-live-python-mapping) checks individual
+reads on that object. A Goo [`dict<str, T>`](#check-string-dictionaries)
+checks all entries and can require a copy.
 
 `model(**batch)` passes the values as keyword arguments. The model can
 change its own keyword collection without adding or removing keys in
@@ -560,6 +562,59 @@ value keeps the original object.
 
 The [standard-library example](../rfcs/0269-python-item-reads.md#guide)
 uses a `UserList` and shows the result of a replacement.
+
+## Read a live Python mapping
+
+If a project already annotates a batch as `Mapping[str, Tensor]`,
+Goo can use that annotation from Python source or a stub. You can also
+write `Mapping<str, Tensor>` on a Goo parameter. In this example Python
+chooses which input name to use. The loader can supply a dictionary
+or a custom mapping that loads each tensor on demand.
+
+```rust
+use python::collections::abc::Mapping;
+use python::torch::Tensor;
+
+pub fn loss(model, batch: Mapping<str, Tensor>, name: str) -> Tensor {
+  let prediction = model(batch[name])$Tensor;
+  let target = batch.get("target");
+  if target is None { return prediction.sum()$Tensor; }
+  let error = prediction - target;
+  error.square().mean()$Tensor
+}
+```
+
+The [PyTorch test](../tests/cli/python_mappings.rs) supplies a batch
+whose length and iteration operations raise. The model sees the same
+tensor as the caller, and the gradients match Python. A wrong type in
+an unused field causes no error. Selecting that field raises `TypeError`
+before the model runs.
+
+| What the caller knows | Goo parameter | When Goo checks the contents |
+| --- | --- | --- |
+| Python chooses the fields and types | `batch` or `batch: PyObject` | Explicit checks in your code |
+| Computed names select values of one type | `batch: Mapping<str, Tensor>` | On each lookup or iteration |
+| Each field has its own type | [`batch: Batch` from a TypedDict](#read-a-python-typeddict) | On reads of known fields |
+| The whole dictionary should be validated | [`batch: dict<str, Tensor>`](#check-string-dictionaries) | On entry, including unused fields |
+
+Both `python::typing::Mapping` and `python::collections::abc::Mapping`
+use the runtime class `collections.abc.Mapping`. Neither requires a
+copy. A later read sees any changes made through other references.
+`batch[name]` keeps Python's lookup errors. `batch.get(name)` includes
+`None` in the result, while `batch.get(name, default)` includes the
+default's type. A dynamic or mutable default can leave the result
+dynamic. Goo still checks a known key type.
+
+When a Python annotation uses `Mapping[str, Any]`, Goo keeps the
+string key type and lets Python supply each value. For example, a
+PyTorch `load_state_dict` method with that signature can receive the
+original state dictionary, including its metadata.
+
+Iterating a mapping or `.keys()` yields keys. `.values()` yields values
+and `.items()` yields pairs. Goo checks each item as the loop requests it.
+Other methods use ordinary Python dispatch. For a runnable example
+using only Python's standard library, see
+[RFC 0285](../rfcs/0285-python-mapping-reads.md#guide).
 
 ## Declare Python keys in Goo
 
@@ -1727,8 +1782,9 @@ The typed binding reports a number in a string field through
 `Result::Err`. Check required names such as `"prompt"` separately.
 Use a [Python `TypedDict`](#read-a-python-typeddict) or
 [declare the keys in Goo](#declare-python-keys-in-goo) for live fields
-with different known types. Use `dict<str, PyObject>` for a snapshot
-of dynamic fields, or `PyObject` for a custom mapping.
+with different known types. Use [`Mapping<str, T>`](#read-a-live-python-mapping)
+for live values selected by computed names or `dict<str, PyObject>`
+for a snapshot of dynamic fields.
 
 - Use a built-in `dict` with built-in `str` keys. Goo checks entries
   in insertion order and checks each key before its value. Lists,

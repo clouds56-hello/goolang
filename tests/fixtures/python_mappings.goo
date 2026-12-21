@@ -1,0 +1,65 @@
+use python::{mapping_api as api, PyObject};
+use python::collections::abc::{Iterable, Mapping};
+use python::typing::Mapping as Table;
+
+type ByName<T> = Table<str, T>;
+type Counts = ByName<int>;
+
+multi fn kind(x: int) -> str { "int" }
+multi fn kind(x: str) -> str { "str" }
+multi fn kind(x: PyObject) -> str { "dynamic" }
+
+pub fn keep(row: Counts) -> Counts { api::mirror(row) }
+pub fn checked(row) -> Counts { api::mirror(row) }
+pub fn live(row) -> Counts { row$Counts }
+pub fn snapshot(row) -> dict<str, int> { api::snapshot(row) }
+pub fn mutable(row, key: str) { api::mutable(row)[key] }
+pub fn names(row) -> [str] { [k.upper() for k in api::objects(row)] }
+pub fn accept_any() -> Mapping<str, PyObject> { api::objects({"n": 3, "m": 5}) }
+pub fn any_key(row) -> int { api::integers(row)[7] + 1n }
+pub fn read(row: Counts, name: str) -> int { row[name] }
+pub fn ordered(make, key) -> int { api::incoming(make)[key()$str] }
+pub fn twice(row: Counts, change) -> (int, int) {
+  let before = row["steps"];
+  change();
+  (before, row["steps"])
+}
+
+pub fn field(src: api::Provider, name: str) -> int {
+  src.fields[name] + src.current()[name]
+}
+
+pub fn optional(row: Counts, name: str) -> int | None { row.get(name) }
+pub fn fallback(row: Counts, name: str) -> int { row.get(name, 5) }
+pub fn varied(row: Counts, name: str) -> int | str { row.get(name, "absent") }
+pub fn unknown(row: Counts, default) { row.get("absent", default) }
+pub fn default_order(make, key, value) -> int {
+  api::incoming(make).get(key()$str, value()$int)
+}
+pub fn nested(rows: Mapping<str, Counts>, name: str) -> int {
+  rows["stats"][name]
+}
+pub fn integer(row: Mapping<int, str>, index: int) -> str { row[index].upper() }
+pub fn reference(row: ByName<PyObject>, name: str) -> PyObject { row[name] }
+pub fn as_keys(row: Counts) -> Iterable<str> { row }
+pub fn first(row: Counts) -> str {
+  for key in row { return key.upper(); }
+  "empty"
+}
+pub fn keys(row: Counts) -> [str] { [key.upper() for key in row.keys()] }
+pub fn values(row: Counts) -> [int] { [n + 1n for n in row.values()] }
+pub fn pairs(row: Counts) -> [(str, int)] {
+  [(key.upper(), n + 1n) for (key, n) in row.items()]
+}
+pub fn unconsumed(row: Counts) -> Iterable<int> { row.values() }
+pub fn forward(f, row: Counts) { f(**row) }
+pub fn read_later(row: Counts) -> PyObject {
+  PyObject::callback((key: str) => row[key])
+}
+pub fn literals() -> (int, int, int, int) {
+  (api::empty({}), api::empty(dict()), api::empty({"key": 1}),
+    api::total([{"steps": 1}, {"steps": 2}]))
+}
+pub fn choices(row: Counts, other) -> [str] {
+  [kind(api::choose(row)), kind(api::choose({"x": "ok"})), kind(api::choose(other))]
+}

@@ -1,6 +1,6 @@
 # RFC 0285 · Read live Python mappings by key
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Type sources](0259-python-type-sources.md), [Item reads](0269-python-item-reads.md), [TypedDict defaults](0272-python-typed-dict-get.md), [Iterable items](0273-python-iterable-items.md), [Unannotated parameters](0284-unannotated-python-functions.md)
 
@@ -67,8 +67,10 @@ original Python error. Use `get` when the field can be absent.
 - Use the [live item rules](0273-python-iterable-items.md#rules) for
   both types. A scalar, Python reference, supported tuple or checked
   union can be read directly. Use `PyObject` for an explicitly dynamic
-  value. Reject explicit item types that require a mutable snapshot.
-  Unsupported discovered annotations stay dynamic.
+  value. A direct `Any` in a Python mapping annotation leaves that
+  component dynamic. The other component keeps its type. Reject explicit
+  item types that require a mutable snapshot. Unsupported discovered
+  annotations stay dynamic.
 - Evaluate the mapping and key once, in that order. Use Python's real
   subscript operation and check its result as the value type. Check
   each read independently, even after mutation through another alias.
@@ -123,7 +125,19 @@ of Goo dictionaries are separate decisions.
 
 ## Decision and evidence
 
-The motivating case comes from a local migration test. A Python stub
-returning `Mapping[str, int]` left `stats[name] + 1n` as `PyObject`.
-The same stub with `dict[str, int]` yielded an integer after converting
-the dictionary. The proposal keeps both the mapping and its reads live.
+In the initial migration test a Python stub returning `Mapping[str, int]`
+left `stats[name] + 1n` as `PyObject`. A `dict[str, int]` result yielded an
+integer after converting the dictionary. A checked read now yields an
+integer while the project retains its live object and lookup behavior.
+
+The [host tests](../tests/cli/python_mappings.rs) run the guide and
+[exercise](../tests/fixtures/python_mappings.py) custom lookup, changes
+between reads, errors, reentry and iteration. Review uncovered a loss
+of key checking when the default required a mutable snapshot. The key
+contract now holds even when the result must stay dynamic.
+
+The [PyTorch example](../docs/python.md#read-a-live-python-mapping)
+matches Python's gradients on a batch that rejects scans. PyTorch's
+`load_state_dict` also motivated retaining the key type for
+`Mapping[str, Any]`. On both hosts a subclass received the original
+state dictionary. A list failed before the override ran.

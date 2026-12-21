@@ -107,19 +107,23 @@ enum Fit {
 fn iterable_items(actual: &Ty, item: &Ty, accepts: &impl Fn(&str, &str) -> bool) -> Fit {
   let fits = |ty| compatible(ty, item, accepts);
   match actual {
-    Ty::PythonIterator(ty) | Ty::PythonIterable(ty) | Ty::Dict(ty, _) | Ty::Set(ty, _) => fits(ty),
+    Ty::PythonIterator(ty)
+    | Ty::PythonIterable(ty)
+    | Ty::PythonMapping(ty, _)
+    | Ty::Dict(ty, _)
+    | Ty::Set(ty, _) => fits(ty),
     Ty::Tuple(fields) => fields.iter().map(fits).min().unwrap_or(Fit::Full),
     ty if ty.is_python() => Fit::Partial,
     ty => ty.sequence_element().map_or(Fit::No, fits),
   }
 }
 
-pub(crate) fn supplies_iterable(
+pub(crate) fn supplies_collection(
   actual: &Ty,
   target: &Ty,
   accepts: &impl Fn(&str, &str) -> bool,
 ) -> bool {
-  target.has_iterable_input() && compatible(actual, target, accepts) == Fit::Full
+  target.has_collection_input() && compatible(actual, target, accepts) == Fit::Full
 }
 
 fn cover_cases(
@@ -190,6 +194,17 @@ fn compatible(actual: &Ty, expected: &Ty, accepts: &impl Fn(&str, &str) -> bool)
     (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
       compatible(ak, bk, accepts).min(compatible(av, bv, accepts))
     }
+    (Ty::Dict(ak, av) | Ty::PythonMapping(ak, av), Ty::PythonMapping(bk, bv)) => {
+      let part = |a: &Ty, b: &Ty| {
+        if *b == Ty::PyObject {
+          Full
+        } else {
+          compatible(a, b, accepts)
+        }
+      };
+      part(ak, bk).min(part(av, bv))
+    }
+    (ty, Ty::PythonMapping(..)) if ty.is_python() => Partial,
     (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => a
       .iter()
       .zip(b)

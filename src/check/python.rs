@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::ir::{PythonArg, callables};
-use crate::resolve::pyi::{Callable, Input, Selection, argument, checked_value, supplies_iterable};
+use crate::resolve::pyi::{
+  Callable, Input, Selection, argument, checked_value, supplies_collection,
+};
 use goo_runtime::Kind;
 use std::sync::Arc;
 
@@ -80,22 +82,28 @@ impl related::Preview<'_, '_, '_> {
     locals: Option<&related::Scope<'_>>,
   ) -> Option<Arc<Callable>> {
     let env = self.builder.env;
-    // Only dict.get with a known key needs the default's type. Use the same
-    // evidence during overload resolution and the actual call.
+    // Mapping.get accepts computed keys. A TypedDict needs the literal
+    // name to select a field. Both use the default's Python type.
     env.python.method(env.scopes, receiver, name, || {
       if !named.is_empty() || expanded(positional, named) {
         return None;
       }
       let (key, rest) = positional.split_first()?;
-      let ExprKind::Str(key) = &key.value else {
-        return None;
+      let name = match &key.value {
+        ExprKind::Str(key) => Some(key.as_str()),
+        _ if matches!(receiver, Ty::PythonMapping(..)) => None,
+        _ => return None,
       };
       let default = match rest {
         [] => Ty::NoneType,
-        [value] => self.expr(value, locals).filter(related::usable_hint)?,
+        [value] => match self.expr(value, locals).filter(related::usable_hint) {
+          Some(ty) => ty,
+          None if matches!(receiver, Ty::PythonMapping(..)) => Ty::PyObject,
+          None => return None,
+        },
         _ => return None,
       };
-      Some((key.as_str(), default))
+      Some((name, default))
     })
   }
 
@@ -657,7 +665,7 @@ impl Builder<'_, '_> {
       Some(Input::Python(ty)) => {
         // An empty literal has no item evidence of its own. A populated
         // collection keeps its type until we check its Python representation.
-        let hint = if !ty.has_iterable_input() {
+        let hint = if !ty.has_collection_input() {
           Some(ty)
         } else if matches!(&expr.value, ExprKind::List(items) if items.is_empty())
           && let Some(item) = context::unique(Some(ty), |t| match t {
@@ -666,6 +674,13 @@ impl Builder<'_, '_> {
           })
         {
           Some(&Ty::List(item.clone()))
+        } else if self.empty_dictionary(expr)
+          && let Some((key, value)) = context::unique(Some(ty), |t| match t {
+            Ty::Dict(k, v) | Ty::PythonMapping(k, v) => Some((k, v)),
+            _ => None,
+          })
+        {
+          Some(&Ty::Dict(key.clone(), value.clone()))
         } else {
           None
         };
@@ -915,7 +930,7 @@ impl Builder<'_, '_> {
       let accepts = |a: &str, b: &str| self.env.python.accepts(self.env.scopes, span, a, b);
       if members
         .iter()
-        .any(|member| ty.widens_python_to(member) || supplies_iterable(ty, member, &accepts))
+        .any(|member| ty.widens_python_to(member) || supplies_collection(ty, member, &accepts))
       {
         continue;
       }
@@ -924,6 +939,7 @@ impl Builder<'_, '_> {
       if ty.python_class().is_none()
         || !members.iter().any(|member| {
           matches!(member, Ty::PythonIterable(_)) && ty.python_item().is_none()
+            || matches!(member, Ty::PythonMapping(..)) && !matches!(ty, Ty::PythonMapping(..))
             || ty.python_subclass_of(member, accepts)
         })
       {
@@ -959,7 +975,7 @@ impl Builder<'_, '_> {
       return self.python_input_members(value, target, members, span);
     }
     if let Some(Input::Python(target)) = input
-      && target.has_iterable_input()
+      && target.has_collection_input()
     {
       return self.python_input_members(value, target, std::slice::from_ref(target), span);
     }

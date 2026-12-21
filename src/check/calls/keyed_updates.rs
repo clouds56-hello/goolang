@@ -49,7 +49,7 @@ impl Builder<'_, '_> {
     self.update_table(source, addition, removal, span)
   }
 
-  fn empty_dictionary(&self, expr: &Expr) -> bool {
+  pub(in crate::check) fn empty_dictionary(&self, expr: &Expr) -> bool {
     let ExprKind::Call(callee, args) = &expr.value else {
       return empty_braces(expr);
     };

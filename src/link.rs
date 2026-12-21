@@ -93,8 +93,8 @@ fn class_imports(function: &mut Function, imports: &mut BTreeSet<String>) {
   fn include(ty: &Ty, imports: &mut BTreeSet<String>) {
     if let Some(path) = ty.python_class() {
       imports.insert(path.to_string());
-      // A typed iterator is one reference. Checks at a live loop site
-      // introduce imports for its items.
+      // An iterator or mapping is one reference. Checks at a live
+      // loop or lookup site introduce imports for its items.
       return;
     }
     for part in ty.parts() {

@@ -276,7 +276,9 @@ impl Index {
     let (params, result, alternatives) = match functions {
       Some([function]) => {
         let single = case(function);
-        if function.generator && single.result.python_item().is_none() {
+        if function.generator
+          && !matches!(single.result, Ty::PythonIterator(_) | Ty::PythonIterable(_))
+        {
           return None;
         }
         (single.params, single.result, Vec::new())
@@ -433,6 +435,23 @@ impl Annotations<'_> {
     Some(Ty::PythonClass(path.into()))
   }
 
+  // A mapping can say something useful about just one column. An
+  // explicit Any leaves that column dynamic without losing the other.
+  fn mapping_part(&mut self, expr: &Expr, depth: usize) -> Option<Ty> {
+    if let Expr::Constant(value) = expr
+      && let Constant::Str(text) = &value.value
+    {
+      return self.mapping_part(&reader::quoted(text)?, depth.checked_sub(1)?);
+    }
+    if matches!(
+      self.module.path(expr).as_deref(),
+      Some("typing.Any" | "typing_extensions.Any")
+    ) {
+      return Some(Ty::PyObject);
+    }
+    self.ty(expr, depth).filter(Ty::valid_python_item)
+  }
+
   fn ty(&mut self, expr: &Expr, depth: usize) -> Option<Ty> {
     let depth = depth.checked_sub(1)?;
     match expr {
@@ -456,6 +475,10 @@ impl Annotations<'_> {
           return item.valid_python_item().then(|| kind(Box::new(item)));
         }
         match (path.as_str(), fields) {
+          (path, [key, value]) if Ty::is_python_mapping_path(path) => Some(Ty::python_mapping(
+            self.mapping_part(key, depth)?,
+            self.mapping_part(value, depth)?,
+          )),
           ("typing.Optional" | "typing_extensions.Optional", [inner]) => {
             Some(Ty::union(vec![self.ty(inner, depth)?, Ty::NoneType]))
           }

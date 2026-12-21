@@ -8,7 +8,7 @@ mod sources;
 
 use super::*;
 use crate::types::TypeName;
-pub(crate) use overloads::{Selection, supplies_iterable};
+pub(crate) use overloads::{Selection, supplies_collection};
 use std::{path::PathBuf, sync::Arc};
 
 pub(crate) fn argument(ty: &Ty, span: Span) -> Result<()> {
@@ -237,13 +237,33 @@ impl Interfaces {
     scopes: &Scopes,
     ty: &Ty,
     member: &Ident,
-    get_args: impl FnOnce() -> Option<(&'a str, Ty)>,
+    get_args: impl FnOnce() -> Option<(Option<&'a str>, Ty)>,
   ) -> Option<Arc<Callable>> {
     let path = ty.python_class()?;
     match self.declared(ty, member) {
       Some(Member::Method(signature)) => return Some(signature.clone()),
       Some(Member::Attribute(_)) => return None,
       None => {}
+    }
+    if let Ty::PythonMapping(key, value) = ty {
+      let item = match member.value.as_str() {
+        "get" => {
+          let (_, default) = get_args()?;
+          return Callable::mapping_read(ty, key, value, Some(default));
+        }
+        "keys" => Some(key.clone()),
+        "values" => Some(value.clone()),
+        "items" => Some(Box::new(Ty::tuple(vec![*key.clone(), *value.clone()]))),
+        _ => None,
+      };
+      if let Some(item) = item {
+        return Callable::live_signature(
+          format!("{ty}.{}", member.value),
+          Ty::PythonIterable(item),
+          Some(Vec::new()),
+          None,
+        );
+      }
     }
     let sources = self.sources(scopes, member.span)?;
     if member.value == "get"
@@ -262,7 +282,7 @@ impl Interfaces {
             _ => None,
           })
       };
-      if let Some((key, default)) = get_args()
+      if let Some((Some(key), default)) = get_args()
         && let Some(field) = field(key)
       {
         // Even a required key may have been removed since the last read.
@@ -292,10 +312,15 @@ impl Interfaces {
     index: &Expr,
     span: Span,
   ) -> Option<Arc<Callable>> {
+    if matches!(ty, Ty::PythonMapping(..) | Ty::PythonTypedDict(_))
+      && let Some(sig) = self.members(ty, span).find_map(|m| m.item(index))
+    {
+      return Some(sig.value.clone());
+    }
+    if let Ty::PythonMapping(key, value) = ty {
+      return Callable::mapping_read(ty, key, value, None);
+    }
     if let Ty::PythonTypedDict(path) = ty {
-      if let Some(sig) = self.members(ty, span).find_map(|m| m.item(index)) {
-        return Some(sig.value.clone());
-      }
       let ExprKind::Str(key) = &index.value else {
         return None;
       };
@@ -519,16 +544,58 @@ impl Members {
 }
 
 impl Callable {
+  fn mapping_read(ty: &Ty, key: &Ty, value: &Ty, default: Option<Ty>) -> Option<Arc<Self>> {
+    let mut params = vec![Parameter {
+      name: "key".into(),
+      ty: if *key == Ty::PyObject {
+        Input::Dynamic
+      } else {
+        Input::Python(key.clone())
+      },
+      passing: Passing::Positional,
+      optional: false,
+    }];
+    let (method, result) = if let Some(default) = default {
+      params.push(Parameter {
+        name: "default".into(),
+        ty: Input::Dynamic,
+        passing: Passing::Positional,
+        optional: true,
+      });
+      // A mutable or unclassified default leaves the result dynamic.
+      // It cannot invalidate the known key contract.
+      let result = value.with_python_default(default);
+      let live = if result.valid_python_item() {
+        result
+      } else {
+        Ty::PyObject
+      };
+      ("get", live)
+    } else {
+      ("__getitem__", value.clone())
+    };
+    Self::live_signature(format!("{ty}.{method}"), result, Some(params), None)
+  }
+
   // The call remains fully Python-owned. Only its live result acquires
   // a type, so an uncertain default never changes the argument hints.
   fn live_result(name: String, result: Ty, source: Option<PathBuf>) -> Option<Arc<Self>> {
+    Self::live_signature(name, result, None, source)
+  }
+
+  fn live_signature(
+    name: String,
+    result: Ty,
+    params: Option<Vec<Parameter>>,
+    source: Option<PathBuf>,
+  ) -> Option<Arc<Self>> {
     if !result.valid_python_item() {
       return None;
     }
     TypeSize::default().include(&result, Span::default()).ok()?;
     Some(Arc::new(Self {
       name,
-      params: None,
+      params,
       result,
       alternatives: Vec::new(),
       source,

@@ -22,11 +22,10 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Try moving a batch reader that already uses a Python
-`Mapping[str, Tensor]` annotation. Can Goo check the selected tensor
-while keeping the original mapping, without scanning unrelated fields
-or asking the project to declare every key? The long-term representation
-of dictionaries is open.
+Try moving just `forward` from an existing Python subclass into Goo.
+Can the class assign `forward = ops.forward` once and keep ordinary
+instance binding, inherited methods, hooks and gradients on both
+Python targets? Leave the base class and constructor in Python.
 
 The new trainer checkpoint and file-split experiment remain on hold.
 
@@ -1041,6 +1040,21 @@ bytecode's peak fell from 57,912 to 44,920 bytes. Returning the original
 dictionary directly preserved identity at every width, with a peak of
 0 traced bytes for bytecode and 128 for the extension. The timings
 exclude model computation and vary with CPU load.
+
+### 108. Read selected fields of a live Python batch
+
+Goo can use [`Mapping[str, Tensor]`](python.md#read-a-live-python-mapping)
+from an existing Python annotation or check `Mapping<str, Tensor>` on
+a Goo parameter. The caller keeps the original object. Goo checks each
+key and value as the program uses it.
+
+The [PyTorch test](../tests/cli/python_mappings.rs) loads only the
+requested input and `target`. The batch raises if code asks for its
+length or iterates over it. Both targets passed the original tensor
+to the model hook and matched Python's gradients. A Python override of
+`load_state_dict` also received the original state dictionary through
+its inherited `Mapping[str, Any]` annotation. The long-term representation
+of Goo dictionaries remains open.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
