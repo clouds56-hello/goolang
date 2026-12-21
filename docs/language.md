@@ -1723,6 +1723,49 @@ Bounded functions can be public Goo APIs. Use a host wrapper as for
 [other interface parameters](targets.md). [RFC 0292](../rfcs/0292-interface-bounds.md)
 covers type inference, saved methods and defaults.
 
+### Interface protocols
+
+To require an operation such as indexing, put its protocol on the
+interface method. A collection can satisfy a small interface even
+when it has many other operations.
+
+```rust
+use std::collections::Sequence;
+
+interface Lookup<K, V> {
+  #[protocol(getitem)]
+  fn read(self, key: K) -> V;
+}
+
+fn score(values: Lookup<str, i32>) -> i32 { values["red"] }
+fn first<S: Sequence<T>, T>(items: S) -> (S, T) { (items, items[0]) }
+
+fn main() {
+  let (items, head) = first(["red", "blue"]);
+  println(head, items[1], score({"red": 3}));
+}
+```
+
+`Lookup` exposes `values.read(key)`, `values.getitem(key)` and
+`values[key]`. These all perform one required read. A method named
+`getitem` alone does not enable brackets. A Goo struct or enum
+supplies its visible `#[protocol(getitem)]` method, whatever its
+written name. Built-in dictionaries keep their exact key types.
+
+[`Sequence<T>`](standard_library.md#reading-a-sequence) adds
+`#[protocol(len)] fn len(self) -> i32;` and uses `i32` positions.
+An interface may also request `int` for the length or position.
+Built-in Goo sequences check the range of each wide position.
+User-defined receiver signatures must match exactly.
+
+The expected item type guides a fresh literal, including an empty
+list such as `let xs: Sequence<int> = [];`. Passing an existing
+`[i32]` to a `Sequence<int>` parameter is a type error.
+
+The same [Python dataset example](python.md#share-a-dataset-algorithm-with-goo)
+reads live tensors and Goo integers. [RFC 0293](../rfcs/0293-interface-protocols.md)
+describes the two roles, inference and limitations.
+
 ### Protocol methods
 
 The `#[protocol(str)]` attribute above makes `str(adjusted)` and

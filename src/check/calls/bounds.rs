@@ -164,9 +164,15 @@ impl Builder<'_, '_> {
     };
     let mut operations = Vec::new();
     for required in &self.env.interfaces[key.as_str()] {
-      let name = span.at(required.name.value.clone());
+      let name = required.operation(span);
       let signature = required.specialize(args, span)?;
-      operations.push(self.requirement_callable(receiver, contract, &name, &signature)?);
+      operations.push(self.requirement_callable(
+        receiver,
+        contract,
+        &name,
+        required.role,
+        &signature,
+      )?);
     }
     Ok(self.op(Op::Pack(operations)))
   }

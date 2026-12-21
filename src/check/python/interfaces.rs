@@ -3,6 +3,70 @@
 use super::*;
 
 impl Builder<'_, '_> {
+  fn python_requirement_signature(
+    &self,
+    receiver: &Ty,
+    name: &Ident,
+    role: Option<InterfaceRole>,
+    signature: &Ty,
+  ) -> Result<Option<Arc<Callable>>> {
+    let env = self.env;
+    let span = name.span;
+    if role == Some(InterfaceRole::GetItem) {
+      let Ty::Function(params, _) = signature else {
+        unreachable!()
+      };
+      if let Some(sig) = env
+        .python
+        .getitem(env.scopes, receiver, None, span, || params[0].is_python())
+      {
+        return Ok(Some(sig));
+      }
+    }
+    // A type source can also declare a non-callable special attribute.
+    let special = role.map(|op| span.at(format!("__{}__", op.name())));
+    let member = special.as_ref().unwrap_or(name);
+    match env.python.attribute(env.scopes, receiver, member) {
+      Some(ty) if ty.is_python() => Ok(env.python.invoke(env.scopes, &ty, span)),
+      Some(ty) => Err(span.error(format!(
+        "cannot call Python attribute `{}` of type `{ty}`",
+        member.value
+      ))),
+      None if role == Some(InterfaceRole::GetItem) => Ok(None),
+      None => Ok(env.python.method(env.scopes, receiver, member, || None)),
+    }
+  }
+
+  // A known key can select one overload before an interface's item
+  // type has been inferred. Open input types provide no such evidence.
+  pub(in crate::check) fn python_requirement_result(
+    &self,
+    receiver: &Ty,
+    name: &Ident,
+    role: Option<InterfaceRole>,
+    signature: &Ty,
+  ) -> Result<Option<Ty>> {
+    let Some(sig) = self.python_requirement_signature(receiver, name, role, signature)? else {
+      return Ok(None);
+    };
+    let Ty::Function(params, _) = signature else {
+      unreachable!()
+    };
+    let result = if !sig.overloaded() {
+      &sig.result
+    } else if params.iter().any(Ty::has_param) {
+      sig.expanded().result
+    } else {
+      sig
+        .requirement(params, name.span, |a, b| {
+          self.env.python.accepts(self.env.scopes, name.span, a, b)
+        })
+        .map_err(|e| sig.explain(e))?
+        .result
+    };
+    Ok((*result != Ty::PyObject).then(|| result.clone()))
+  }
+
   // Check a declared method at the conversion site. Attribute lookup belongs
   // in the adapter so descriptors, monkey patches and exceptions are observed
   // only when an algorithm actually calls the operation.
@@ -10,6 +74,7 @@ impl Builder<'_, '_> {
     &mut self,
     receiver: &Ty,
     name: &Ident,
+    role: Option<InterfaceRole>,
     signature: &Ty,
   ) -> Result<Reg> {
     let Ty::Function(params, result) = signature else {
@@ -18,16 +83,7 @@ impl Builder<'_, '_> {
     let span = name.span;
     callables::validate(params, result, span)?;
     let env = self.env;
-    let declared = match env.python.attribute(env.scopes, receiver, name) {
-      Some(ty) if ty.is_python() => env.python.invoke(env.scopes, &ty, span),
-      Some(ty) => {
-        return Err(span.error(format!(
-          "cannot call Python attribute `{}` of type `{ty}`",
-          name.value
-        )));
-      }
-      None => env.python.method(env.scopes, receiver, name, || None),
-    };
+    let declared = self.python_requirement_signature(receiver, name, role, signature)?;
     let accepts = |a: &str, b: &str| env.python.accepts(env.scopes, span, a, b);
     let mut inputs = Vec::new();
     if let Some(sig) = &declared {
@@ -54,7 +110,6 @@ impl Builder<'_, '_> {
     }
     let mut b = Builder::new(env, self.generated, &[], None);
     b.next = params.len() as Reg + 2;
-    let function = b.python_value(PythonOp::Attribute(1, name.value.clone()));
     let mut args = Vec::with_capacity(params.len());
     for (i, ty) in params.iter().enumerate() {
       let value = Value {
@@ -72,30 +127,39 @@ impl Builder<'_, '_> {
         ty: arg.ty,
       });
     }
-    let value = b.python_value(PythonOp::Call {
-      function: function.reg,
-      args,
-      keywords: vec![],
-    });
-    let output = b.python_return(value, result, &name.value);
-    b.emit(Inst::Return(output.reg));
-    let adapter = Function {
-      name: format!("$interface_{}_", name.value),
-      span,
-      public: false,
-      kernel: false,
-      kernel_options: Default::default(),
-      parameter_labels: vec![],
-      python_defaults: Default::default(),
-      python_method: false,
-      python_raises: false,
-      params: std::iter::once(receiver.clone())
-        .chain(params.iter().cloned())
-        .collect(),
-      result: result.as_ref().clone(),
-      locals: b.next,
-      body: b.code,
+    // Python operators consult the class, even when an instance shadows
+    // the special method. Invoke the operation itself on every call.
+    let value = match role {
+      Some(InterfaceRole::GetItem) => b.python_index(1, args.pop().unwrap()),
+      Some(InterfaceRole::Len) => {
+        let builtins = b.python_value(PythonOp::Imported("builtins".into()));
+        let length = b.python_value(PythonOp::Attribute(builtins.reg, "len".into()));
+        b.python_value(PythonOp::Call {
+          function: length.reg,
+          args: vec![PythonArg {
+            reg: 1,
+            ty: receiver.clone(),
+          }],
+          keywords: vec![],
+        })
+      }
+      None => {
+        let function = b.python_value(PythonOp::Attribute(1, name.value.clone()));
+        b.python_value(PythonOp::Call {
+          function: function.reg,
+          args,
+          keywords: vec![],
+        })
+      }
     };
+    let output = b.python_return(value, result, &name.value);
+    let adapter = b.finish_requirement(
+      receiver,
+      signature,
+      format!("$interface_{}_", name.value),
+      output,
+      span,
+    );
     let id = self.env.functions.len() + self.generated.functions.len();
     self.generated.functions.push(adapter);
     Ok(self.op(Op::Closure(id, vec![])))

@@ -291,6 +291,9 @@ impl Builder<'_, '_> {
       let key = self.expr(index, Some(key))?;
       return self.lookup(value, key, ReadMode::Required, span);
     }
+    if let Some(item) = self.interface_index(&value, index, span)? {
+      return Ok(item);
+    }
     if let Some(getitem) = self.env.operator(&value.ty, "getitem", span)? {
       return getitem.call(self, &value, index);
     }

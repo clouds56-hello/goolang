@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "interface_protocols.rs"]
+mod protocols;
+
 const GUIDE: &str = include_str!("../../rfcs/0291-structural-interfaces.md");
 
 fn portable(root: &Path, input: &str, expected: &str) {

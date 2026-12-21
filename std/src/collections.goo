@@ -1,0 +1,8 @@
+// Required reads keep the receiver's own indexing and error behavior.
+pub interface Sequence<T> {
+  #[protocol(len)]
+  fn len(self) -> i32;
+
+  #[protocol(getitem)]
+  fn at(self, index: i32) -> T;
+}

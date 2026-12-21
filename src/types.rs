@@ -341,8 +341,9 @@ impl Display for Ty {
         if fields.len() == 1 { "," } else { "" }
       ),
       Self::Struct(name, args) | Self::Enum(name, args) | Self::Interface(name, args) => {
+        let name = name.source_path();
         if args.is_empty() {
-          f.write_str(name)
+          f.write_str(&name)
         } else {
           write!(f, "{name}<{}>", format_types(args, ", "))
         }

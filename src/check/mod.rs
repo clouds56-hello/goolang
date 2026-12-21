@@ -28,7 +28,7 @@ use crate::primitives::{self, integer, integer_hint, operand_hint};
 use crate::{
   Diagnostic, Package, Span,
   ir::{Code, Function, Inst, Op, Program, PythonOp, Reg},
-  resolve::{Constant, Environment, resolve},
+  resolve::{Constant, Environment, InterfaceRole, resolve},
   syntax::*,
   types::{Ty, TypeSize},
 };
@@ -504,16 +504,20 @@ impl<'p, 'a> Builder<'p, 'a> {
   fn lower_expr(&mut self, expr: &Expr, hint: Hint<'_>, tail: bool) -> Result<Value> {
     use ExprKind as E;
     // Avoid the larger general expression frame for calls and matches.
-    // A nested guard input can re-enter here with the arm and its
-    // pattern projections still on the stack.
+    // A shared Result keeps each frame small when nested guards re-enter
+    // with the arm and its pattern projections still on the stack.
     let value = match &expr.value {
-      E::Call(..) | E::NamedCall(..) => {
-        let input = self.call_expr(expr, hint)?;
-        self.materialize(input)
+      E::Call(..) | E::NamedCall(..) => self
+        .call_expr(expr, hint)
+        .map(|input| self.materialize(input)),
+      E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail),
+      E::List(_) | E::Tuple(_) | E::Dict(_) | E::Block(_) | E::Comprehension(..)
+        if matches!(hint, Hint::Value(Some(Ty::Interface(..)))) =>
+      {
+        self.interface_literal(expr, hint, tail)
       }
-      E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail)?,
-      _ => self.non_call(expr, hint, tail)?,
-    };
+      _ => self.non_call(expr, hint, tail),
+    }?;
     TypeSize::default().include(&value.ty, expr.span)?;
     Ok(value)
   }

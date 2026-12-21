@@ -1,0 +1,55 @@
+use std::collections::Sequence;
+use python::collections::abc::{Sequence as PythonSequence, Mapping};
+use python::PyObject;
+use python::datasets::Batch;
+
+interface Wide<T> {
+  #[protocol(len)] fn size(self) -> int;
+  #[protocol(getitem)] fn read(self, key: int) -> T;
+}
+
+interface Lookup<K, V> {
+  #[protocol(getitem)] fn read(self, key: K) -> V;
+}
+
+fn ends<T>(xs: Sequence<T>) -> (T, T) {
+  (xs[0], xs[xs.len() - 1])
+}
+
+fn read<S: Sequence<T>, T>(xs: S) -> (S, T) {
+  (xs, xs[xs.len() - 1])
+}
+
+fn pick<K, V>(d: Lookup<K, V>, k: K) -> V { d[k] }
+
+pub fn endpoints(xs) -> (int, int) { ends::<int>(xs) }
+pub fn known(xs: Batch) -> (Batch, int) { read(xs) }
+pub fn arbitrary(xs) -> (PyObject, PyObject) { read::<PyObject, PyObject>(xs) }
+pub fn registered(xs: PythonSequence<int>) -> int {
+  let (_, y) = read(xs);
+  y + 1n
+}
+pub fn by_key(xs: Mapping<str, int>, k: str) -> int { pick(xs, k) }
+pub fn dynamic_key(xs, k: str) -> int { pick::<str, int>(xs, k) }
+pub fn native_key(d: dict<str, int>, k: str) -> int { pick(d, k) }
+
+pub fn saved(xs) -> PyObject {
+  let items: Sequence<int> = xs;
+  let at = items.at;
+  PyObject::callback((index: i32) => at(index))
+}
+
+pub fn length(xs) -> i32 {
+  let items: Sequence<int> = xs;
+  items.len()
+}
+
+pub fn wide(xs) -> int {
+  let items: Wide<int> = xs;
+  items[items.size() - 1n]
+}
+
+pub fn catch_read(xs) -> bool {
+  let items: Sequence<int> = xs;
+  PyObject::attempt(() => items[0]).is_ok()
+}

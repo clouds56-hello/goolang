@@ -217,6 +217,7 @@ pub enum FunctionBinding {
 #[derive(Clone, Debug)]
 pub struct InterfaceMethod {
   pub name: Ident,
+  pub protocol: Option<Ident>,
   /// The receiver is implicit in the resolved signature.
   pub params: Vec<(Ident, Type)>,
   pub result: Type,

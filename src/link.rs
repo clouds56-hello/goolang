@@ -88,8 +88,9 @@ fn reachable(program: &mut Program) -> (Vec<bool>, Vec<usize>) {
 }
 
 // A type written as module::Class requires the same runtime class
-// binding as a direct import. Keep classes used only by dead code out.
-fn class_imports(function: &mut Function, imports: &mut BTreeSet<String>) {
+// binding as a direct import. Generated operations can also use builtins.
+// Keep dependencies used only by dead code out.
+fn python_imports(function: &mut Function, imports: &mut BTreeSet<String>) {
   fn include(ty: &Ty, imports: &mut BTreeSet<String>) {
     if let Some(path) = ty.python_class() {
       imports.insert(path.to_string());
@@ -107,10 +108,14 @@ fn class_imports(function: &mut Function, imports: &mut BTreeSet<String>) {
     }
   }
   walk(&mut function.body, &mut |inst| {
-    if let Inst::Set(_, Op::Python(op)) = inst
-      && let PythonOp::Checked { ty, .. } = op.as_ref()
-    {
-      include(ty, imports);
+    if let Inst::Set(_, Op::Python(op)) = inst {
+      match op.as_ref() {
+        PythonOp::Checked { ty, .. } => include(ty, imports),
+        PythonOp::Imported(path) => {
+          imports.insert(path.clone());
+        }
+        _ => {}
+      }
     }
   });
 }
@@ -130,7 +135,7 @@ fn select(mut program: Program, order: Vec<usize>, declared: usize) -> (Program,
   let mut references = vec![0usize; functions.len()];
   for function in &mut functions {
     if let Some(imports) = &mut program.python_imports {
-      class_imports(function, imports);
+      python_imports(function, imports);
     }
     targets(function, &mut |id| {
       *id = ids[*id];

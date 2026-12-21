@@ -82,6 +82,12 @@ parameter or result types are Goo source APIs. A host has no
 way to construct their internal method tables. Expose a public wrapper
 with a concrete signature or [accept a Python object](python.md#call-a-model-through-an-interface).
 
+An import of [`std::collections::Sequence`](standard_library.md#reading-a-sequence)
+works on its own on every target. Over a Goo value, the interface
+uses the receiver's existing length and indexing operations.
+[Reading a Python dataset](python.md#share-a-dataset-algorithm-with-goo)
+requires CPython bytecode or a native Python extension.
+
 The [numbers package](../examples/numbers/src/lib.goo) exports `gcd`, `is_prime`, `describe` and `SMALLEST_PRIME`. Its implementation can be shared by a JavaScript host and a CPython host. Run these commands from the repository root with CPython 3.14.
 
 ```sh

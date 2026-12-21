@@ -309,14 +309,14 @@ impl Interfaces {
     &self,
     scopes: &Scopes,
     ty: &Ty,
-    index: &Expr,
+    literal_key: Option<&str>,
     span: Span,
     dynamic_key: impl FnOnce() -> bool,
   ) -> Option<Arc<Callable>> {
     if matches!(
       ty,
       Ty::PythonMapping(..) | Ty::PythonTypedDict(_) | Ty::PythonSequence(_)
-    ) && let Some(sig) = self.members(ty, span).find_map(|m| m.item(index))
+    ) && let Some(sig) = self.members(ty, span).find_map(|m| m.item(literal_key))
     {
       return Some(sig.value.clone());
     }
@@ -332,12 +332,9 @@ impl Interfaces {
       return Callable::collection_read(ty, &Ty::Int, item, None);
     }
     if let Ty::PythonTypedDict(path) = ty {
-      let ExprKind::Str(key) = &index.value else {
-        return None;
-      };
-      return self.sources(scopes, span)?.dict_item(path, key);
+      return self.sources(scopes, span)?.dict_item(path, literal_key?);
     }
-    self.protocol(scopes, ty, span, "__getitem__", |m| m.item(index))
+    self.protocol(scopes, ty, span, "__getitem__", |m| m.item(literal_key))
   }
 
   fn protocol(
@@ -445,8 +442,8 @@ impl File {
 }
 
 impl Members {
-  fn item(&self, index: &Expr) -> Option<&Declaration> {
-    if let ExprKind::Str(key) = &index.value
+  fn item(&self, literal_key: Option<&str>) -> Option<&Declaration> {
+    if let Some(key) = literal_key
       && let Some(declaration) = self.keys.get(key)
     {
       return Some(declaration);

@@ -4,14 +4,71 @@
 use super::*;
 use crate::types::substitute;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum InterfaceRole {
+  Len,
+  GetItem,
+}
+
+impl InterfaceRole {
+  pub fn name(self) -> &'static str {
+    match self {
+      Self::Len => "len",
+      Self::GetItem => "getitem",
+    }
+  }
+
+  fn check(role: &Ident, args: &[Ty], result: &Ty) -> Result<Self> {
+    match role.value.as_str() {
+      "len" if args.is_empty() && matches!(result, Ty::I32 | Ty::Int) => Ok(Self::Len),
+      "getitem" if args.len() == 1 => Ok(Self::GetItem),
+      "len" => Err(
+        role
+          .span
+          .error("interface protocol `len` requires only `self` and an `i32` or `int` result"),
+      ),
+      "getitem" => Err(
+        role
+          .span
+          .error("interface protocol `getitem` requires `self` and one key"),
+      ),
+      _ => Err(
+        role
+          .span
+          .error(format!("unsupported interface protocol `{}`", role.value))
+          .help("Use `len` or `getitem` on an interface method."),
+      ),
+    }
+  }
+}
+
 #[derive(Debug)]
 pub(crate) struct Requirement<'a> {
   pub name: &'a Ident,
+  pub role: Option<InterfaceRole>,
   /// A bound method type. The caller supplies its receiver separately.
   pub signature: Ty,
 }
 
 impl Requirement<'_> {
+  pub fn operation(&self, span: Span) -> Ident {
+    span.at(
+      self
+        .role
+        .map(InterfaceRole::name)
+        .unwrap_or(&self.name.value)
+        .to_owned(),
+    )
+  }
+
+  fn matches(&self, name: &str, role: Option<InterfaceRole>) -> bool {
+    // A named getitem alone does not grant bracket access.
+    if role == Some(InterfaceRole::GetItem) {
+      return self.role == role;
+    }
+    self.name.value == name || self.role.is_some_and(|r| r.name() == name)
+  }
+
   pub fn specialize(&self, args: &[Ty], span: Span) -> Result<Ty> {
     let bound = args.iter().cloned().enumerate().collect();
     substitute(&self.signature, &bound, span)?
@@ -93,6 +150,11 @@ impl<'a> Environment<'a> {
       return Err(name.span.error("an interface needs at least one method"));
     }
     unique(methods.iter().map(|m| &m.name), "interface method")?;
+    let names: BTreeMap<_, _> = methods
+      .iter()
+      .map(|m| (m.name.value.as_str(), m.name.span))
+      .collect();
+    let mut roles = BTreeMap::new();
     let mut requirements = Vec::with_capacity(methods.len());
     for method in methods {
       if method.name.value == "_" {
@@ -115,8 +177,37 @@ impl<'a> Environment<'a> {
         inputs.push(self.ty(ty, params)?);
       }
       let result = self.ty(&method.result, params)?;
+      let role = if let Some(attr) = &method.protocol {
+        let role = InterfaceRole::check(attr, &inputs, &result)?;
+        let name = role.name();
+        if let Some(previous) = roles.insert(name, attr.span) {
+          return Err(
+            attr
+              .span
+              .error(format!("duplicate interface protocol `{name}`"))
+              .previous(previous),
+          );
+        }
+        if method.name.value != name
+          && let Some(&previous) = names.get(name)
+        {
+          return Err(
+            attr
+              .span
+              .error(format!(
+                "protocol `{name}` conflicts with an interface method"
+              ))
+              .previous(previous),
+          );
+        }
+        self.method_names.insert(name);
+        Some(role)
+      } else {
+        None
+      };
       requirements.push(Requirement {
         name: &method.name,
+        role,
         signature: Ty::function(inputs, result),
       });
     }
@@ -124,15 +215,21 @@ impl<'a> Environment<'a> {
     Ok(())
   }
 
-  pub(crate) fn interface_method(&self, ty: &Ty, name: &Ident) -> Result<Option<(usize, Ty)>> {
+  pub(crate) fn interface_method(
+    &self,
+    ty: &Ty,
+    name: &str,
+    role: Option<InterfaceRole>,
+    span: Span,
+  ) -> Result<Option<(usize, Ty)>> {
     let Ty::Interface(key, args) = ty else {
       return Ok(None);
     };
     self.interfaces[key.as_str()]
       .iter()
       .enumerate()
-      .find(|(_, req)| req.name.value == name.value)
-      .map(|(index, req)| Ok((index, req.specialize(args, name.span)?)))
+      .find(|(_, req)| req.matches(name, role))
+      .map(|(index, req)| Ok((index, req.specialize(args, span)?)))
       .transpose()
   }
 }

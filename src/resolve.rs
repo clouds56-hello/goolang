@@ -9,6 +9,7 @@ mod protocols;
 pub(crate) mod pyi;
 mod templates;
 
+pub(crate) use interfaces::InterfaceRole;
 pub(crate) use parameters::{Parameters, refutable};
 
 use crate::{

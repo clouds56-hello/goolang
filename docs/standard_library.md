@@ -27,6 +27,27 @@ members through the alias, as in `stats::mean`. Always include the module
 name in a standard library import. A local file tree or direct dependency
 called `std` takes precedence in that package.
 
+## Reading a sequence
+
+Import `std::collections::Sequence` to use the
+[two-method interface](../std/src/collections.goo). A `Sequence<T>`
+offers `items.len()` and `items[i]`. The latter is also available as
+`items.at(i)`. The length and position are `i32`. An indexed read
+returns `T` and keeps the receiver's error behavior.
+
+Use it with lists, homogeneous tuples, text, byte sequences, ranges
+and [user-defined operations](language.md#interface-protocols).
+A dictionary with `i32` keys can supply the same operations. It
+may have gaps, so choose keys the caller knows are present.
+For [live Python datasets](python.md#share-a-dataset-algorithm-with-goo),
+the original object performs each operation. A length outside the
+`i32` range raises `OverflowError`. Define an interface with `int`
+positions and length to handle larger datasets.
+
+The [last item example](../rfcs/0293-interface-protocols.md#guide)
+shows an algorithm shared by a list, a string and a Python object.
+Iteration, slices and updates require additional operations.
+
 ## Preparing sequences
 
 These [std::iter](../std/src/iter.goo) functions collect lists eagerly.

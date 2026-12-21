@@ -627,6 +627,25 @@ impl<'s> Parser<'s> {
     self.expect("{")?;
     let mut methods = Vec::new();
     while !self.eat("}") {
+      let start = self.span();
+      let attributes::Attributes {
+        test,
+        kernel,
+        protocol,
+        python_defaults,
+        python_method,
+        python_raises,
+        custom,
+      } = self.attributes()?;
+      if test
+        || kernel.is_some()
+        || python_defaults.is_some()
+        || python_method.is_some()
+        || python_raises.is_some()
+        || !custom.is_empty()
+      {
+        return Err(start.error("an interface method only accepts `#[protocol]`"));
+      }
       self.expect("fn")?;
       let method = self.ident()?;
       self.expect("(")?;
@@ -655,6 +674,7 @@ impl<'s> Parser<'s> {
       self.expect(";")?;
       methods.push(InterfaceMethod {
         name: method,
+        protocol,
         params,
         result,
       });

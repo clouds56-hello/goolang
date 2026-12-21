@@ -1069,6 +1069,7 @@ fn readme_and_language_guide_examples() {
     "room 18 room 20\nroom 19\n",
     "room 18 17\n",
     "room 21\n",
+    "red blue 3\n",
     "[\"A-1\", \"A-2\"]\nB-3\n",
     "empty\nonly 8\n2 to 3 with 0 between\n4 to 7 with 2 between\n",
     "tea 15\ncup unavailable\ncake unavailable\npear unavailable\n",

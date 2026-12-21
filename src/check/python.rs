@@ -117,7 +117,11 @@ impl related::Preview<'_, '_, '_> {
     locals: Option<&related::Scope<'_>>,
   ) -> Option<Arc<Callable>> {
     let env = self.builder.env;
-    env.python.getitem(env.scopes, ty, index, span, || {
+    let literal_key = match &index.value {
+      ExprKind::Str(key) => Some(key.as_str()),
+      _ => None,
+    };
+    env.python.getitem(env.scopes, ty, literal_key, span, || {
       self.expr(index, locals).is_some_and(|key| key.is_python())
     })
   }

@@ -705,6 +705,73 @@ value keeps the original object.
 The [standard-library example](../rfcs/0269-python-item-reads.md#guide)
 uses a `UserList` and shows the result of a replacement.
 
+## Share a dataset algorithm with Goo
+
+The [standard sequence interface](standard_library.md#reading-a-sequence)
+lets one algorithm read a Goo list or an existing Python dataset.
+Use it when the algorithm needs a length and indexed reads. The
+dataset can keep its own base class.
+
+```rust
+use std::collections::Sequence;
+use python::torch::Tensor;
+
+fn ends<T>(rows: Sequence<T>) -> (T, T) {
+  (rows[0], rows[rows.len() - 1])
+}
+
+pub fn read(dataset) -> (Tensor, Tensor) {
+  ends::<Tensor>(dataset)
+}
+
+pub fn numbers() -> (i32, i32) {
+  ends([4, 7, 9])
+}
+```
+
+Build this as `client` and run the following with CPU PyTorch.
+The dataset must be nonempty. Only the two requested items need to
+be tensors.
+
+```python
+import torch
+from torch.utils.data import Dataset
+import client
+
+class Samples(Dataset):
+  def __init__(self, items):
+    self.items = items
+    self.reads = []
+
+  def __len__(self):
+    return len(self.items)
+
+  def __getitem__(self, i):
+    self.reads.append(i)
+    return self.items[i]
+
+x = torch.tensor(3., requires_grad=True)
+y = torch.tensor(5., requires_grad=True)
+data = Samples([x, object(), y])
+a, b = client.read(data)
+assert data.reads == [0, 2]
+assert a is x and b is y
+(a * b).backward()
+assert x.grad.item() == 5 and y.grad.item() == 3
+assert client.numbers() == (4, 9)
+```
+
+Goo uses Python's `len(dataset)` and `dataset[i]` operations.
+Converting the receiver to the interface runs neither operation.
+A known `__getitem__` signature can supply the item type, including
+an overload selected by the index type. The dynamic entry point
+above specifies `Tensor` explicitly. A bad item raises `TypeError`
+when read. Python exceptions keep their original identity.
+
+Use [a live Python sequence](#read-a-live-python-sequence) when the
+Python API itself requires `collections.abc.Sequence`. Both names
+can appear in a file with `use python::collections::abc::Sequence as PythonSequence;`.
+
 ## Read a live Python sequence
 
 A PyTorch `Subset` stores the indices of the examples to visit. With

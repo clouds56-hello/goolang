@@ -1,0 +1,74 @@
+use std::collections::Sequence;
+
+interface Sized {
+  #[protocol(len)]
+  fn size(self) -> i32;
+}
+
+interface Lookup<K, V> {
+  #[protocol(getitem)]
+  fn read(self, key: K) -> V;
+}
+
+interface Wide<T> {
+  #[protocol(len)]
+  fn size(self) -> int;
+  #[protocol(getitem)]
+  fn get(self, i: int) -> T;
+}
+
+struct Row<T> { first: T, last: T }
+
+impl<T> Row<T> {
+  #[protocol(getitem)]
+  fn select(self, i: i32) -> T {
+    if i == 0 { self.first } else { self.last }
+  }
+
+  #[protocol(len)]
+  fn count(self) -> i32 { 2 }
+}
+
+fn length(x: Sized) -> i32 { x.size() }
+fn lookup<K, V>(x: Lookup<K, V>, k: K) -> V { x[k] }
+fn ends<T>(x: Sequence<T>) -> (T, T) {
+  (lookup(x, 0), x[len(x) - 1])
+}
+
+fn select_last<S: Sequence<T>, T>(x: S) -> (S, T) {
+  let access = x.at;
+  (x, access(length(x) - 1))
+}
+
+fn wide<T>(x: Wide<T>) -> T {
+  let get = x.get;
+  get(x.len() - 1n)
+}
+
+fn save<S: Sequence<T>, T>(x: S) -> (i32) => T {
+  i => x[i]
+}
+
+fn source() -> [i32] { println("source"); [10, 20] }
+fn key() -> i32 { println("key"); 1 }
+fn ordered<T>(x: Sequence<T>) -> T { x[key()] }
+
+fn main() {
+  println(ends([5, 8]), ends((2, 4)), ends("a禾"));
+  println(ends(b"AZ"), ends(range(1, 8, 2)));
+  let mut data = bytearray(b"cd");
+  let view = data.memoryview();
+  let read = save(view);
+  data[1] = 65;
+  println(ends(data), read(1), ends(view));
+  let row = Row { first: "a", last: "b" };
+  let (original, item) = select_last(row);
+  println(original.first, item, ends(original));
+  let seq: Sequence<str> = row;
+  let small: Lookup<i32, str> = seq;
+  println(seq.at(0), seq.getitem(1), small.read(0), select_last(seq).1);
+  let scores = {"a": 3, "b": 4};
+  println(lookup(scores, "b"), length(scores), length(set([5, 6])), length((0, "a")));
+  println(wide(["first", "last"]), wide(b"AZ"));
+  println(ordered(source()));
+}

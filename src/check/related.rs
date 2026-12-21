@@ -573,6 +573,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             .ok()?
             .result
             .clone()
+        } else if let Some((_, Ty::Function(_, result))) =
+          self.builder.required_index(&ty, expr.span).ok()?
+        {
+          *result
         } else if let Some(method) = env.operator(&ty, "getitem", expr.span).ok()? {
           method.result
         } else {

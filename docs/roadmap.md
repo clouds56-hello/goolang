@@ -22,9 +22,12 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Apply structural interfaces to length and indexing on Goo lists and
-Python objects. A shared algorithm should read either collection
-without copying its elements.
+Evaluate the boundary between Goo interfaces and Python callers.
+Today, a Goo helper can require a `Model` or `Sequence<T>`, while its
+public Python wrapper accepts a dynamic object. Try describing those
+operations to Python tooling without asking callers to subclass,
+register or copy a value. Check the design against a real model
+and a dataset.
 
 Inference for Python's built-in `len`, the new trainer checkpoint and
 the file-split experiment remain on hold.
@@ -1153,6 +1156,16 @@ call an operation such as `forward` while preserving its receiver’s
 concrete type. The caller can still use the fields of a Goo struct
 or the methods of an imported Python class. The same constraint
 applies when saving the function as a callback.
+
+### 117. Read lists and Python datasets through one interface
+
+[`std::collections::Sequence<T>`](standard_library.md#reading-a-sequence)
+is written in Goo. Its length and indexing requirements work on
+built-in sequences, user-defined receivers and Python objects.
+The [PyTorch dataset example](python.md#share-a-dataset-algorithm-with-goo)
+reads two tensors without touching the middle record. A separate
+[Python sequence annotation](python.md#read-a-live-python-sequence)
+still checks the Python ABC when that is part of the API.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

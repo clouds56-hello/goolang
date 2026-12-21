@@ -3,6 +3,7 @@
 
 use serde::{Serialize, Serializer};
 use std::{
+  borrow::Cow,
   cmp::Ordering,
   fmt,
   hash::{Hash, Hasher},
@@ -10,7 +11,7 @@ use std::{
   sync::Arc,
 };
 
-/// A resolved struct or enum declaration. Use [`Self::as_str`] for its
+/// A resolved struct, enum or interface. Use [`Self::as_str`] for its
 /// lookup key. Cloning the name shares the declaration's identity.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TypeName(Arc<Declaration>);
@@ -67,6 +68,15 @@ impl TypeName {
   /// The lookup key used by the resolver and serialized in the IR.
   pub fn as_str(&self) -> &str {
     self.0.qualified.as_deref().unwrap_or(&self.0.name)
+  }
+
+  // The bundled library uses a private prefix to avoid collisions with
+  // local dependencies. In source diagnostics show its import path.
+  pub(super) fn source_path(&self) -> Cow<'_, str> {
+    match self.0.name.strip_prefix("@std::") {
+      Some(name) => Cow::Owned(format!("std::{}::{name}", self.0.module)),
+      None => Cow::Borrowed(self.as_str()),
+    }
   }
 }
 

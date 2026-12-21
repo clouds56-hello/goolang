@@ -1,6 +1,6 @@
 # RFC 0293 · Length and indexing through structural interfaces
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Protocol methods](0151-protocol-methods.md), [Operators](0154-operator-protocols.md), [Python sequence reads](0290-python-sequence-reads.md), [Structural interfaces](0291-structural-interfaces.md), [Interface bounds](0292-interface-bounds.md)
 
@@ -87,6 +87,11 @@ Python mapping. It does not require a length.
   and value types. Sets supply length alone. Preserve the original
   errors for out-of-range positions and missing keys. An unambiguous
   item type can determine a type argument as in RFC 0292.
+- A known item signature supplies context to fresh list, tuple and
+  dictionary literals, including an empty list, and to list or
+  dictionary comprehensions. Existing values keep their types.
+  For example, `let xs: Sequence<int> = [1, 2];` builds an `[int]`
+  directly. Passing an existing `[i32]` there is a type error.
 - Use `i32` in the standard interface to match Goo positions and
   existing `impl` length signatures. A custom interface may request
   `int` length or positions. Widen a built-in length exactly. Check
@@ -94,7 +99,10 @@ Python mapping. It does not require a length.
   Dictionary key types and user method signatures stay exact.
 - Python receivers use `len(value)` and `value[key]` with Python's
   special method lookup. Check known declarations at the use site,
-  and check results on each operation. A result required as `i32`
+  and check results on each operation. A known index type can select
+  an unambiguous Python overload for item inference. If the input
+  type is open, only a shared result supplies evidence.
+  A result required as `i32`
   must fit. Preserve identity, mutations, descriptors and exceptions.
   Do not probe items, require registration or infer an unknown item
   type by executing Python. RFC 0290's explicit import of
@@ -138,5 +146,19 @@ alone imply none of those operations in Goo.
 ## Decision and evidence
 
 The local discussion called for a reusable sequence contract while
-keeping the identity of each collection. This proposal tests that
-design with two existing operations and a library declaration.
+keeping the identity of each collection. The [library declaration](../std/src/collections.goo)
+is ordinary Goo. The compiler recognizes the two roles independently
+of the interface name. The same roles also support a one-method
+dictionary lookup. Matching Goo's existing `i32` positions lets
+structs and enums with a length protocol participate directly.
+The [Python tests](../tests/fixtures/interface_sequences.py) exercise
+a larger length through a custom `int` interface.
+
+The [protocol tests](../tests/cli/interface_protocols.rs) run the guide
+with the library and with a local declaration on WebAssembly, native
+Linux and CPython. They check aliases, visibility, contextual literals,
+inference from stubs, invalid keys and mismatched signatures. The
+[CPU PyTorch example](../docs/python.md#share-a-dataset-algorithm-with-goo)
+checks reads, object identity, mutation and gradients on both Python
+hosts. Python operations use the class even when the instance shadows
+its special methods.

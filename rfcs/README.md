@@ -172,7 +172,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0151](0151-protocol-methods.md) | Protocol methods | Implemented, extended by [0154](0154-operator-protocols.md) and [0156](0156-lazy-iteration.md) |
 | [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Implemented |
 | [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Implemented |
-| [0154](0154-operator-protocols.md) | Addition, indexing and equality protocols | Implemented |
+| [0154](0154-operator-protocols.md) | Addition, indexing and equality protocols | Implemented, extended by [0293](0293-interface-protocols.md) |
 | [0155](0155-streaming-training.md) | Streaming training batches | Implemented, byte overloads added by [0168](0168-byte-windows.md) |
 | [0156](0156-lazy-iteration.md) | Lazy iteration | Implemented |
 | [0157](0157-lexical-paths.md) | Lexical paths | Implemented |
@@ -309,6 +309,6 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0288](0288-python-stub-output.md) | Generate Python stubs from Goo exports | Implemented |
 | [0289](0289-python-assigned-methods.md) | Infer methods assigned on a Python class | Implemented |
 | [0290](0290-python-sequence-reads.md) | Read a typed Python sequence in place | Implemented |
-| [0291](0291-structural-interfaces.md) | Structural interfaces | Implemented, extended by [0292](0292-interface-bounds.md) |
+| [0291](0291-structural-interfaces.md) | Structural interfaces | Implemented, extended by [0292](0292-interface-bounds.md) and [0293](0293-interface-protocols.md) |
 | [0292](0292-interface-bounds.md) | Interface bounds on function type parameters | Implemented |
-| [0293](0293-interface-protocols.md) | Length and indexing through structural interfaces | Proposed |
+| [0293](0293-interface-protocols.md) | Length and indexing through structural interfaces | Implemented |
