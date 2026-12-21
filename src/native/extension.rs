@@ -23,7 +23,7 @@ pub fn check_extension(program: &Program) -> Result<(), String> {
   check_host()?;
   for f in program.functions.iter().filter(|f| f.public) {
     for (i, ty) in f.params.iter().enumerate() {
-      let callable = matches!(ty, Ty::Function(params, result)
+      let callable = matches!(callables::payload(ty), Ty::Function(params, result)
         if !f.kernel && callables::validate(params, result, f.span).is_ok());
       if !callable && !supported(ty, false) {
         return Err(format!(
@@ -55,11 +55,21 @@ impl Inputs {
       return format!("input_{id}");
     }
     let snapshot = match ty {
-      Ty::Union(members) => python::union_input(
-        members,
-        &escape(format!("expected {ty}").as_bytes()),
-        |member| format!("{}(arg)", self.converter(out, member)),
-      ),
+      Ty::Union(members) => {
+        if let Some((function, tag)) = callables::optional(ty) {
+          let convert = self.converter(out, function);
+          format!(
+            "  if (arg == Py_None) return py_tagged({}, 0);\n  return py_tagged({tag}, {convert}(arg));\n",
+            1 - tag
+          )
+        } else {
+          python::union_input(
+            members,
+            &escape(format!("expected {ty}").as_bytes()),
+            |member| format!("{}(arg)", self.converter(out, member)),
+          )
+        }
+      }
       Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => python::snapshot(ty, |item, value| {
         format!("{}({value})", self.converter(out, item))
       }),

@@ -73,14 +73,18 @@ pub(super) fn test(f: &mut Builder, ty: &Ty, slot: u32) {
     f.global(&class, false);
     f.asm.op(Call, 2);
   } else if let Some(name) = expected(ty) {
-    f.global("$type", true);
-    f.load(slot);
-    f.asm.op(Call, 1);
-    f.global(name, false);
-    f.asm.op(IsOp, 0);
+    test_exact(f, slot, name);
   } else {
     unreachable!("a checked Python member has a kind or class");
   }
+}
+
+fn test_exact(f: &mut Builder, slot: u32, name: &str) {
+  f.global("$type", true);
+  f.load(slot);
+  f.asm.op(Call, 1);
+  f.global(name, false);
+  f.asm.op(IsOp, 0);
 }
 
 // Locals in a sequence checker. OUTPUT starts as INPUT. Write only

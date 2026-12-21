@@ -331,26 +331,9 @@ for dtype in (torch.float32, torch.float64):
   p = torch.nn.Parameter(torch.arange(12, dtype=dtype).reshape(4, 3))
   cpu, ndim, rows, same = client.shape(p)
   assert cpu is True and ndim == 2 and rows == 4 and same is p
-  p.square().sum().backward()
-  trainable, count, grad = client.gradient(p)
-  assert trainable is True and count == p.numel() and grad is p.grad
-  torch.testing.assert_close(grad, 2 * p, rtol=0, atol=0)
-  model = torch.nn.Module()
-  model.weight = model.tied = p
-  model.unused = torch.nn.Parameter(torch.ones(1, dtype=dtype))
-  model.frozen = torch.nn.Parameter(torch.ones(1, dtype=dtype), requires_grad=False)
-  before = client.gradients(model)
-  assert before[0][:2] == ("weight", True) and before[0][2] is grad
-  assert before[1:] == [("unused", True, None), ("frozen", False, None)]
-  replacement = torch.ones(3, 4, dtype=dtype).t()
-  p.grad = replacement
-  assert client.gradient(p)[2] is replacement
-  assert client.gradients(model)[0][2] is replacement and before[0][2] is grad
-  model.zero_grad(set_to_none=True)
-  p.requires_grad_(False)
-  assert client.gradient(p) == (False, 0, None)
-  assert client.gradients(model)[0] == ("weight", False, None)
-"#
+{}
+"#,
+        include_str!("../fixtures/torch_gradients.py")
       ),
     );
   }

@@ -1,6 +1,6 @@
 # RFC 0279 · Accept optional Python callbacks on Goo exports
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Checked callbacks](0278-python-callable-parameters.md), [Default arguments](0184-python-default-arguments.md), [Python unions](0263-python-union-types.md)
 
@@ -110,4 +110,21 @@ decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented. The [shared parameter rule](../src/ir/callables.rs)
+recognizes just one function and `None`. Both the
+[extension](../src/native/extension.rs) and
+[bytecode](../src/python/inputs/callables.rs) reuse the ordinary
+callable converter. Review found two compatibility cases. A module
+returning optional Goo closures could already take its tagged
+values back. A closure made with an explicit `$` ascription can
+also come back through a parameter. Reusing the linked adapter
+keeps the capture check consistent.
+
+[Guide and round-trip tests](../tests/cli/python_callable.rs)
+cover portable calls, narrowing and malformed captures. The
+[Python fixture](../tests/fixtures/callable_inputs.py) checks
+default effects, lifetime, exceptions and reentry. The
+[gradient example](../docs/python.md#read-a-live-tensor-gradient)
+and [PyTorch comparison](../tests/fixtures/torch_gradients.py)
+verify that the next gradient can change while a callback runs.
+Both Python targets passed in fresh wheel installs.

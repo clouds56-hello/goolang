@@ -134,6 +134,7 @@ fn bytecode_inputs_preserve_returned_goo_closures() {
     "python",
     "saved",
     r#"
+use python::PyObject;
 type Step = (int) => int;
 fn triple(n: int) -> int { n * 3n }
 pub fn choose(n: int) -> Step {
@@ -141,8 +142,14 @@ pub fn choose(n: int) -> Step {
   x => n + x
 }
 pub fn echo(step: Step) -> Step { step }
+pub fn checked(step: PyObject) -> Step { step$Step }
 pub fn text() -> (str) => str { x => x.lower() }
 pub fn apply(step: Step) -> int { step(7) }
+pub fn keep(step: Step | None) -> Step | None { step }
+pub fn maybe(step: Step | None) -> int {
+  if step is None { return 0n; }
+  step(7)
+}
 "#,
     r#"
 import gc
@@ -152,24 +159,89 @@ import saved
 
 f = saved.choose(35)
 g = saved.echo(abs)
+h = saved.checked(abs)
 gc.collect()
 assert saved.apply(f) == 42
 assert saved.apply(saved.echo(f)) == 42
 assert saved.apply(saved.choose(0)) == 21
 assert saved.apply(g) == 7
 assert saved.apply(saved.echo(g)) == 7
+assert saved.maybe(None) == saved.maybe(saved.keep(None)) == 0
+assert saved.maybe(f) == saved.maybe(saved.keep(f)) == 42
+assert saved.maybe(g) == saved.maybe(saved.keep(abs)) == 7
+assert saved.maybe(saved.keep(h)) == saved.apply(h) == 7
+assert saved.maybe(saved.keep(saved.keep(f))) == 42
 
 class Match:
   def __eq__(self, other):
     raise AssertionError("called equality while recognizing a closure")
 
-for bad in ((), f[:1], f + (1,), (Match(), 1), (abs,), (g[0], None), saved.text()):
+for bad in ((), f[:1], f + (1,), (Match(), 1), (abs,), (g[0], None), (h[0], 42), saved.text()):
   try:
     saved.echo(bad)
   except TypeError:
     pass
   else:
     raise AssertionError("accepted a foreign or incomplete closure")
+
+empty = saved.keep(None)
+present = saved.keep(f)
+for bad in (
+  (Match(), f), (True, f), (False, None), (empty[0], f), (present[0], None),
+  (present[0], abs), (present[0], saved.text()), (present[0], (g[0], None)),
+  (present[0], (h[0], None)),
+):
+  try:
+    saved.keep(bad)
+  except TypeError:
+    pass
+  else:
+    raise AssertionError("accepted an invalid optional closure")
 "#,
   );
+}
+
+#[test]
+fn optional_inputs_guide() {
+  let guide = include_str!("../../rfcs/0279-python-optional-callbacks.md");
+  let source = rfc_sample(guide, "rust");
+  let script = format!(
+    "import sys\nsys.path.insert(0, '.')\n{}\n",
+    rfc_sample(guide, "python")
+  );
+  for host in python_types::hosts() {
+    python_client(host, "counts", source, &script);
+  }
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "counts.goo",
+    &format!(
+      r#"{source}
+fn main() {{
+  let report: Report = (source, n) => {{ println(source, n); }};
+  println(count([2n, 5n], report), count([2n, 5n], None));
+}}
+"#
+    ),
+  );
+  for target in ["python", "native", "wasm"] {
+    if target == "native" && goolang::native::check_host().is_err() {
+      continue;
+    }
+    assert_eq!(
+      success(root, &["run", "-t", target, "counts.goo"]),
+      "train 2\ntrain 7\n7 7\n"
+    );
+  }
+  write(
+    root,
+    "bad.goo",
+    &source.replace(
+      r#"if report is not None { report("train", total); }"#,
+      r#"report("train", total);"#,
+    ),
+  );
+  fails(root, &["check", "bad.goo"], "cannot call a value of type");
 }

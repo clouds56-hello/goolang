@@ -110,3 +110,50 @@ reject(callback, False)
 del callback
 gc.collect()
 assert ref() is None
+
+# A required nullable argument must still be supplied. A defaulted
+# argument can be omitted, and explicit None suppresses its initializer.
+assert api.run(None, 41) == 41
+assert api.run(Step(), 41) == api.from_object(Step(), 41) == 42
+reject(api.from_object, None, 41)
+reject(api.from_object, lambda n: True, 41)
+assert api.run(lambda n: api.run(abs, -n), 27) == 27
+reject(api.run, n=41)
+reject(api.run, ..., 41)
+reject(api.run, lambda n: False, 41)
+assert signature(api.maybe).parameters["step"].default is ...
+events.clear()
+for invalid in (False, 0, "x", [abs], (), (1, abs), (0, None)):
+  reject(api.maybe, before, step=invalid)
+reject(api.maybe, before, step=Step(), m=False)
+assert events == []
+assert api.maybe(before) == 20 and events == ["before"] * 2
+assert api.maybe(before, n=32, step=...) == 42 and events == ["before"] * 3
+assert api.maybe(before, n=42, step=None) == 42
+assert api.maybe(before, 41, Step()) == 42
+assert events == ["before"] * 3
+assert api.maybe(before, step=None) == 10 and events == ["before"] * 4
+
+row = iter([41, None])
+reject(api.take, row, step=False)
+assert next(row) == 41
+assert api.take((41, None), step=Step()) == 42
+assert api.take((41, None), None) == api.take((41, None)) == 41
+
+assert api.retained()(42) == api.retained(None)(42) == 42
+step = Step()
+ref = weakref.ref(step)
+callback = api.retained(step)
+del step
+gc.collect()
+assert ref() is not None and callback(41) == 42
+del callback
+gc.collect()
+assert ref() is None
+try:
+  api.maybe(before, 3, broken)
+except ValueError as error:
+  assert error is failure
+else:
+  raise AssertionError("lost an optional callback exception")
+assert api.maybe(before, 3, abs) == 3

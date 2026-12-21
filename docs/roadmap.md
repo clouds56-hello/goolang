@@ -8,10 +8,10 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Support the Python convention of an optional reporting callback.
-Let a caller omit the function, pass `None` or supply a checked
-callable. Exercise this on the [live gradient reader](python.md#read-a-live-tensor-gradient).
-Keep distributed validation inside coordinated setup.
+Apply the callback rules to the [optimizer](../workloads/causal_epoch/src/optimizer.goo).
+Give the update reporter a checked type after coordinated setup
+has validated it. Preserve the Python report dictionary, exception
+behavior and the point where callbacks can inspect gradients.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -931,6 +931,16 @@ directly. [Python callers](../tests/fixtures/callable_inputs.py) can
 pass a bound method or function to either host. A non-callable
 fails before consuming an input. A callback exception stops the
 current batch and preserves the rest of the stream.
+
+### 101. Allow a Python reporter to be disabled
+
+The [gradient reader](python.md#read-a-live-tensor-gradient) counts
+elements in the gradients attached to a live model. Python can omit
+the reporter, supply `None` or pass a function that receives each
+name and tensor. The [PyTorch comparison](../tests/fixtures/torch_gradients.py)
+checks that a callback can change the next gradient and that raising
+stops the loop. [Default tests](../tests/fixtures/callable_inputs.py)
+distinguish omission from explicit absence on both hosts.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -5,6 +5,8 @@ use super::*;
 use crate::{Diagnostic, resolve::pyi};
 use std::{borrow::Cow, collections::BTreeMap};
 
+const ADAPTER: &str = "$python_callable";
+
 pub(crate) fn result_op(value: Reg, ty: &Ty, name: &str) -> Option<Op> {
   let message = match ty {
     Ty::Unit => return Some(Op::Unit),
@@ -62,7 +64,7 @@ pub(crate) fn adapter(params: &[Ty], result: &Ty, span: Span) -> Function {
   }
   body.push(Inst::Return(value));
   Function {
-    name: "$python_callable".into(),
+    name: ADAPTER.into(),
     span,
     public: false,
     kernel: false,
@@ -79,17 +81,49 @@ pub(crate) fn adapter(params: &[Ty], result: &Ty, span: Span) -> Function {
 
 pub(crate) type Inputs = BTreeMap<Ty, usize>;
 
+// Only a single callback paired with None has an unambiguous tag.
+// This is a host parameter rule, not a general Python value conversion.
+pub(crate) fn optional(ty: &Ty) -> Option<(&Ty, u8)> {
+  let Ty::Union(members) = ty else {
+    return None;
+  };
+  match members.as_slice() {
+    [f @ Ty::Function(..), Ty::NoneType] => Some((f, 0)),
+    [Ty::NoneType, f @ Ty::Function(..)] => Some((f, 1)),
+    _ => None,
+  }
+}
+
+pub(crate) fn payload(ty: &Ty) -> &Ty {
+  optional(ty).map_or(ty, |(function, _)| function)
+}
+
 // Add host-only functions after linking. Goo calls and portable targets
 // continue to receive their normal closures without a Python dependency.
 pub(crate) fn prepare(program: &Program) -> (Cow<'_, Program>, Inputs) {
   let mut prepared = Cow::Borrowed(program);
   let mut inputs = Inputs::new();
+  // The checker interns explicit $ ascriptions by signature. Reuse
+  // their linked IDs so the host checks every returned adapter's
+  // captured reference, regardless of where the closure originated.
+  let linked: Inputs = program
+    .functions
+    .iter()
+    .enumerate()
+    .filter(|(_, f)| f.name.starts_with(ADAPTER))
+    .map(|(id, f)| (Ty::function(f.params.clone(), f.result.clone()), id))
+    .collect();
   for f in program.functions.iter().filter(|f| f.public && !f.kernel) {
     for ty in &f.params {
+      let ty = payload(ty);
       let Ty::Function(params, result) = ty else {
         continue;
       };
       if inputs.contains_key(ty) || validate(params, result, f.span).is_err() {
+        continue;
+      }
+      if let Some(&id) = linked.get(ty) {
+        inputs.insert(ty.clone(), id);
         continue;
       }
       let host = prepared.to_mut();

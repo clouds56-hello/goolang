@@ -1307,7 +1307,7 @@ impl Builder {
     self.asm.op(BuildTuple, fields.len() as u32 + header);
   }
 
-  fn field(&mut self, r: Reg, index: u32) {
+  pub(super) fn field(&mut self, r: Reg, index: u32) {
     self.load(r);
     self.int(i64::from(index));
     self.asm.op(BinarySubscript, 0);

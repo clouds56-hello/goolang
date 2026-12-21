@@ -1021,6 +1021,20 @@ pub fn gradient(p: Tensor) -> (bool, int, Tensor | None) {
 pub fn gradients(model: Module) -> [(str, bool, Tensor | None)] {
   [(name, p.requires_grad, p.grad) for (name, p) in model.named_parameters()]
 }
+
+type OnGradient = (str, Tensor) => ();
+
+#[python(defaults)]
+pub fn gradient_elements(model: Module, report: OnGradient | None = None) -> int {
+  let mut total = 0n;
+  for (name, p) in model.named_parameters() {
+    let grad = p.grad;
+    if grad is None { continue; }
+    total += grad.numel();
+    if report is not None { report(name, grad); }
+  }
+  total
+}
 ```
 
 Build the module as `client` and call it from Python.
@@ -1041,12 +1055,20 @@ torch.testing.assert_close(grad, 2 * p)
 used, unused = client.gradients(model)
 assert used[:2] == ("weight", True) and used[2] is grad
 assert unused == ("unused", True, None)
+seen = {}
+assert client.gradient_elements(model) == 2
+assert client.gradient_elements(model, None) == 2
+assert client.gradient_elements(model, report=seen.__setitem__) == 2
+assert list(seen) == ["weight"] and seen["weight"] is grad
 p.grad = None
 assert client.gradient(p) == (True, 0, None)
+assert client.gradient_elements(model) == 0
 ```
 
-Narrow a local variable as above. Two reads of `p.grad` can
-produce different objects. If the build has no PyTorch type
+The [optional reporter](#accept-a-python-callback) receives the
+current gradient by reference and skips absent gradients. Narrow
+a local variable as above. Two reads of `p.grad` can produce
+different objects. If the build has no PyTorch type
 sources, the [epoch optimizer](../workloads/causal_epoch/src/optimizer.goo)
 shows how to declare these fields locally.
 
@@ -1372,6 +1394,19 @@ The callback gets the original tensors and can stop the loop
 by returning `False`. [RFC 0278](../rfcs/0278-python-callable-parameters.md)
 covers direct function parameters. For the reverse direction,
 [expose a Goo callback to Python](#pass-a-goo-callback-to-python).
+
+To disable reporting with `None`, use `report: Report | None` and
+guard the call with `if report is not None`. The parameter is still
+required. Add `#[python(defaults)]` and `= None` to allow omission
+as in the [gradient example](#read-a-live-tensor-gradient). Omitting
+the argument or passing `...` runs its default. Explicit `None`
+always skips that initializer.
+
+[RFC 0279](../rfcs/0279-python-optional-callbacks.md) covers one
+function type paired with `None` directly on a parameter. Containers
+of functions and unions of several signatures need an explicit
+conversion. Keep a dynamic `PyObject` if all workers must coordinate
+an error before rejecting a supplied hook.
 
 ## Save a checked Python callable
 

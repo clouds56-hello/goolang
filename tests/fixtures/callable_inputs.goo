@@ -48,3 +48,40 @@ pub fn consume(
 
 // The public name must not replace the built-in used by host validation.
 pub fn callable() -> bool { false }
+
+type MaybeStep = None | Step;
+
+pub fn run(step: MaybeStep, n: int) -> int {
+  if step is None { return n; }
+  step(n)
+}
+
+pub fn from_object(step: PyObject, n: int) -> int {
+  run(step$Step, n)
+}
+
+fn fallback(before: () => int) -> Step {
+  let by = before();
+  n => n + by
+}
+
+#[python(defaults)]
+pub fn maybe(
+  before: () => int,
+  n: int = before(),
+  step: MaybeStep = fallback(before),
+  m: int = run(step, n),
+) -> int {
+  m
+}
+
+#[python(defaults)]
+pub fn retained(step: MaybeStep = None) -> PyObject {
+  if step is None { return PyObject::callback((n: int) => n); }
+  PyObject::callback((n: int) => step(n))
+}
+
+#[python(defaults)]
+pub fn take((head, tail): PyObject, step: MaybeStep = None) -> int {
+  run(step, head$int)
+}

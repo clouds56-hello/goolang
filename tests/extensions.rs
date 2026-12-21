@@ -190,15 +190,29 @@ assert "test_api" not in sys.modules
     "refusing to overwrite",
   );
   fail(&["test", "-t", "extension", "sample.goo"], "import");
-  fs::write(
-    &source,
-    "struct Data { n: i32 } pub fn run(f: (i32) => Data) -> i32 { f(1).n }",
-  )
-  .unwrap();
-  fail(
-    &["check", "-t", "extension", "sample.goo"],
-    "cannot expose parameter 1",
-  );
+  for ty in [
+    "(i32) => Data",
+    "Bad | None",
+    "Step | str",
+    "Step | str | None",
+    "Step | Other | None",
+    "[Step | None]",
+    "(Step | None, int)",
+  ] {
+    fs::write(
+      &source,
+      format!(
+        "struct Data {{ n: i32 }} type Bad = (i32) => Data;\n\
+        type Step = (int) => int; type Other = (int) => bool;\n\
+        pub fn run(f: {ty}) {{}}"
+      ),
+    )
+    .unwrap();
+    fail(
+      &["check", "-t", "extension", "sample.goo"],
+      "cannot expose parameter 1",
+    );
+  }
   fs::write(
     &source,
     "struct Data { n: i32 } pub fn get() -> Data { Data { n: 1 } }",
