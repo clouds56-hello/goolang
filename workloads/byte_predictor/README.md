@@ -1,10 +1,15 @@
 # Move a PyTorch model and collator into Goo
 
-The [training client](../../examples/causal_epoch/host.py) has a
-Python `BytePredictor` and a `collate` function. Use `--goo` to
-swap in their Goo equivalents. PyTorch still supplies the embedding,
-GRU, linear layer, DataLoader, autograd and AdamW. Both paths use the
-same [epoch loop](../causal_epoch/README.md), data and seed.
+The [training client](../../examples/causal_epoch/host.py) starts
+with a Python `BytePredictor` and a `collate` function. Choose how
+much to move. Every row uses the same PyTorch layers, DataLoader,
+autograd, AdamW, [epoch loop](../causal_epoch/README.md), data and seed.
+
+| Client option | Constructor | Forward pass | Collator |
+| --- | --- | --- | --- |
+| No option | Python | Python | Python |
+| `--goo-forward` | Python | Goo | Python |
+| `--goo` | Goo | Goo | Goo |
 
 ## Try the migration
 
@@ -27,16 +32,48 @@ target/release/goo wheel workloads/byte_predictor -t extension --out-dir target/
 "$py" -I examples/causal_epoch/host.py target/epoch/train.md target/epoch/held_out.md --goo
 ```
 
-Omit `--goo` to run the original Python model. The separate
-`--rotary` option changes the architecture. It uses the
-[rotary decoder](../rotary_lm/README.md).
+The separate `--rotary` option changes the architecture. It uses
+the [rotary decoder](../rotary_lm/README.md).
+
+## Move only the forward pass
+
+After installing either wheel, keep the Python constructor and
+collator with this command.
+
+```sh
+"$py" -I examples/causal_epoch/host.py target/epoch/train.md target/epoch/held_out.md --goo-forward
+```
+
+In the client, a subclass inherits the original initializer and
+changes a single method.
+
+```python
+import byte_predictor
+
+
+class Predictor(BytePredictor):
+  forward = byte_predictor.forward
+```
+
+The [exported method](src/model.goo) receives the actual instance.
+Calling `model(**batch)` keeps Python's module hooks, and replacing
+`model.output` takes effect on the next call. See
+[RFC 0287](../../rfcs/0287-byte-predictor-forward.md#guide) for a
+runnable example and the expected inputs.
+
+The [training test](../../tests/byte_predictor.py) compares both
+migrations with the Python original. It checks the gradients,
+parameters, AdamW state and report after each of three updates in
+FP32 and FP64. All three paths produced the same
+[five validation reports](../causal_epoch/README.md#run-the-client)
+with bytecode and extension wheels on CPU.
 
 ## What crosses the boundary
 
 - [`make_model`](src/model.goo) returns a PyTorch `nn.Module`.
   Its child names and initialization order match the Python class.
   You can pass a `state_dict` between the two models.
-- Python's `MethodType` binds the receiver to a
+- Inside `make_model`, Python's `MethodType` binds the receiver to a
   [named Goo callback](../../docs/python.md#call-a-goo-function-by-keyword).
   Each forward pass reads the current children and invokes them as
   modules. A hook that changes the embedding output affects the GRU.

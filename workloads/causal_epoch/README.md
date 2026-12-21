@@ -58,10 +58,12 @@ corpora pass a streaming iterable, or use the
 
 ## Move the model too
 
-To keep the exact same architecture, install the
+To keep the same architecture, install the
 [Goo byte predictor](../byte_predictor/README.md) alongside this
-package and pass `--goo` to the sample. This moves `BytePredictor`
-and `collate` into Goo. The original Python code remains the default.
+package. Pass [`--goo-forward`](../byte_predictor/README.md#move-only-the-forward-pass)
+to move only `BytePredictor.forward`. Pass `--goo` to also move
+construction and `collate`. With neither option, the sample still
+uses the original Python model and collator.
 
 To try a different architecture, install the
 [Goo decoder](../rotary_lm/README.md) alongside the epoch

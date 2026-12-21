@@ -33,7 +33,8 @@ type Recurrent: Module {
 
 // Right padding cannot affect earlier recurrent states. The epoch
 // loop uses the attention mask when selecting targets for the loss.
-fn forward(model: BytePredictor, input_ids: Tensor, attention_mask: Tensor) -> dict<str, Tensor> {
+#[python(method)]
+pub fn forward(model: BytePredictor, input_ids: Tensor, attention_mask: Tensor) -> dict<str, Tensor> {
   let features = model.embedding(input_ids);
   let (hidden, _) = model.recurrent(features);
   {"logits": model.output(hidden)}

@@ -38,13 +38,20 @@ def loader(path, shuffle, collate_fn=collate):
   return DataLoader(rows, batch_size=8, shuffle=shuffle, collate_fn=collate_fn)
 
 
-def main(train, held_out, rotary, seed, goo=False):
+def main(train, held_out, rotary, seed, goo=False, *, goo_forward=False):
   if train.samefile(held_out):
     raise ValueError("choose separate training and validation files")
   torch.set_num_threads(1)
   torch.manual_seed(seed)
   collate_fn = collate
-  if goo:
+  if goo_forward:
+    import byte_predictor
+
+    class Predictor(BytePredictor):
+      forward = byte_predictor.forward
+
+    model = Predictor()
+  elif goo:
     import byte_predictor
 
     model = byte_predictor.make_model()
@@ -74,8 +81,9 @@ if __name__ == "__main__":
   parser.add_argument("train", type=Path)
   parser.add_argument("held_out", type=Path)
   model = parser.add_mutually_exclusive_group()
+  model.add_argument("--goo-forward", action="store_true", help="move only BytePredictor.forward to Goo")
   model.add_argument("--goo", action="store_true", help="use the Goo byte predictor and collator")
   model.add_argument("--rotary", action="store_true", help="use the Goo rotary decoder")
   parser.add_argument("--seed", type=int, default=42)
   args = parser.parse_args()
-  main(args.train, args.held_out, args.rotary, args.seed, args.goo)
+  main(args.train, args.held_out, args.rotary, args.seed, args.goo, goo_forward=args.goo_forward)

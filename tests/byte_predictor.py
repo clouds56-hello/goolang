@@ -1,4 +1,4 @@
-"""Compare the migrated model and collator with the original training client."""
+"""Compare moving one method or the model and collator with the Python client."""
 
 from contextlib import redirect_stdout
 from copy import deepcopy
@@ -36,6 +36,17 @@ if installed:
 torch.set_num_threads(1)
 
 
+class Predictor(BytePredictor):
+  forward = goo.forward
+
+
+def check_guide():
+  path = project / "rfcs/0287-byte-predictor-forward.md"
+  example = path.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+  with patch.object(sys, "path", [str(project), *sys.path]):
+    exec(compile(example, str(path), "exec"), {})
+
+
 def check_child_results(model, batch):
   children = list(model.children())
   for index, invalid in enumerate(["invalid", (batch["input_ids"], None), False]):
@@ -61,15 +72,15 @@ def check_child_results(model, batch):
         handle.remove()
 
 
-def check_binding():
-  model = goo.make_model()
+def check_binding(model, pack):
   assert isinstance(model, nn.Module)
+  assert model.forward.__self__ is model
   assert str(inspect.signature(model.forward)) == "(input_ids, attention_mask)"
   assert [name for name, _ in model.named_children()] == ["embedding", "recurrent", "output"]
   ref = BytePredictor()
   ref.load_state_dict(model.state_dict())
   rows = [torch.tensor([0, 1, 255]), torch.tensor([2, 0])]
-  batch = goo.collate(rows)
+  batch = pack(rows)
   exact(batch, collate(rows))
   assert batch["attention_mask"].tolist() == [[True] * 3, [True, True, False]]
   events = []
@@ -91,6 +102,7 @@ def check_binding():
 
   check_child_results(model, batch)
   exact(model(**batch), ref(**batch))
+  exact(goo.forward(model, **batch), ref(**batch))
   copy = deepcopy(model)
   copy.output = nn.Linear(64, 256)
   with torch.no_grad():
@@ -111,7 +123,7 @@ def check_binding():
   assert reference() is None
 
   for invalid in [
-    lambda: goo.collate([[1], [2]]),
+    lambda: pack([[1], [2]]),
     lambda: model(batch["input_ids"]),
     lambda: model(input_ids=batch["input_ids"], attention_mask=False),
   ]:
@@ -123,14 +135,14 @@ def check_binding():
       raise AssertionError("expected a Python boundary check")
 
 
-def check_training(path, dtype):
+def check_training(path, dtype, make_model, pack):
   torch.manual_seed(42)
   ref = BytePredictor().to(dtype)
   torch.manual_seed(42)
-  model = goo.make_model().to(dtype)
+  model = make_model().to(dtype)
   exact(model.state_dict(), ref.state_dict())
   original = list(loader(path, False))
-  migrated = list(loader(path, False, goo.collate))
+  migrated = list(loader(path, False, pack))
   exact(migrated, original)
   assert len(migrated) == 5 and migrated[-1]["input_ids"].shape == (1, 13)
   exact(model(**migrated[-1]), ref(**original[-1]))
@@ -177,18 +189,39 @@ def check_command(train):
 
   with patch.dict(sys.modules, {"byte_predictor": None}):
     expected = run()
+
+  # A matching report alone would also pass if the flag were ignored.
+  # Inspect the class dictionary before Python binds the descriptor.
+  receivers = []
+
+  def observe(module, inputs):
+    if vars(type(module)).get("forward") is goo.forward:
+      receivers.append(type(module).__base__.__name__)
+
   with patch.object(goo, "make_model", wraps=goo.make_model) as make:
     with patch.object(goo, "collate", wraps=goo.collate) as pack:
+      hook = nn.modules.module.register_module_forward_pre_hook(observe)
+      try:
+        assert run("--goo-forward") == expected
+      finally:
+        hook.remove()
+      assert set(receivers) == {"BytePredictor"}
+      make.assert_not_called()
+      pack.assert_not_called()
       assert run("--goo") == expected
       make.assert_called_once_with()
       assert pack.called
 
 
-check_binding()
+check_guide()
+assert Predictor.__init__ is BytePredictor.__init__
+assert "forward" not in vars(Predictor())
 with TemporaryDirectory() as tmp:
   path = Path(tmp) / "input.bin"
   path.write_bytes(bytes(range(256)) * 8 + bytes(range(13)))
-  for dtype in (torch.float32, torch.float64):
-    check_training(path, dtype)
+  for factory, pack in ((Predictor, collate), (goo.make_model, goo.collate)):
+    check_binding(factory(), pack)
+    for dtype in (torch.float32, torch.float64):
+      check_training(path, dtype, factory, pack)
   check_command(path)
-print(goo.__file__, "BytePredictor, hooks, 3 updates in FP32 and FP64 and all 5 CLI reports matched")
+print(goo.__file__, "Both migrations matched hooks, 3 updates in FP32 and FP64 and all 5 CLI reports")

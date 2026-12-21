@@ -1,6 +1,6 @@
 # RFC 0287 · Move BytePredictor.forward independently
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Byte predictor](0264-byte-predictor-migration.md), [Predictor view](0267-byte-predictor-view.md), [Python instance methods](0286-python-instance-methods.md)
 
@@ -84,6 +84,15 @@ collator depends on the project.
 
 ## Decision and evidence
 
-With the Python constructor and collator, an initial run on each
-target matched the Python logits and all seven parameter gradients.
-It reproduced the five validation reports in the training guide.
+Both migration paths use the [same Goo function](../workloads/byte_predictor/src/model.goo).
+The [client](../examples/causal_epoch/host.py) selects the smaller
+change with `--goo-forward`. This lets projects keep their Python
+initializer and collator while exercising the compiled method.
+
+The [test](../tests/byte_predictor.py) runs this guide, observes the
+method on the subclass and verifies that neither the Goo constructor
+nor its collator runs in this mode. The two installed wheels matched
+all seven gradients, weights, optimizer state and reports after each
+of three updates at both precisions. The five validation reports
+matched the [original run](../workloads/causal_epoch/README.md#run-the-client)
+on CPU, down to the last printed digit.

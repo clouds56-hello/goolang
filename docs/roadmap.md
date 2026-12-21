@@ -22,10 +22,11 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Try [the training client](../examples/causal_epoch/host.py) with
-only `BytePredictor.forward` moved to Goo. Keep its Python constructor
-and collator. Compare every optimizer update and validation report
-against the original Python model and the fully migrated predictor.
+Keep Python type checking useful when a team moves a function into
+Goo. In a trial with `shift(value: int, step: int) -> int`, mypy
+could not find either compiled module and inferred `Any`. Can we
+provide Python declarations from the checked Goo exports while
+leaving a project's own annotations and build outputs alone?
 
 The new trainer checkpoint and file-split experiment remain on hold.
 
@@ -1068,6 +1069,20 @@ module hooks, a replaced layer and both input and parameter gradients.
 [Both targets](../tests/cli/python_methods.rs) kept the bound signature
 and released unused receivers. The native module's standalone method
 descriptor cannot be pickled. Ordinary exports keep their behavior.
+
+### 110. Keep the original Python predictor and move its forward pass
+
+The [client](../examples/causal_epoch/host.py) now takes
+[`--goo-forward`](../workloads/byte_predictor/README.md#move-only-the-forward-pass).
+It keeps the original Python constructor, collator and loader and
+uses the same Goo method body as `--goo`.
+
+The [comparison](../tests/byte_predictor.py) checked each of three
+AdamW updates in FP32 and FP64 against the Python implementation.
+With wheels installed for each target, both migrations reproduced
+the [five validation reports](../workloads/causal_epoch/README.md#run-the-client)
+on CPU. The last report had mean loss 3.114082 and 1,048 correct
+predictions out of 4,868.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
