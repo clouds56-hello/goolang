@@ -22,13 +22,13 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Apply the sequence checks to the [streaming trainer](../workloads/rotary_train/src/windows.goo).
-The loader already knows that its cumulative row counts and batch
-indices are integers. Declare that once, then check whether the same
-Python lists can reach `bisect_right` and the collator without
-conversions at each lookup. Compare full training and restart state.
+Design structural interfaces that Goo and Python objects can satisfy
+without a new collection type for every contract. Start with method
+signatures, generic bounds and checks at dynamic calls. Keep concrete
+types distinct and preserve the identity of Python objects.
 
-The new trainer checkpoint and file-split experiment remain on hold.
+Inference for Python's built-in `len`, the new trainer checkpoint and
+the file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
 record both the short exact restarts and longer runs where the
@@ -1123,6 +1123,20 @@ The [tests](../tests/cli/python_sequence_reads.rs) recorded only `0`
 and `-1` when reading endpoints. They checked a custom sequence that
 rejects length requests, a list with an invalid unused row, and a CPU
 PyTorch batch whose two selected tensors retained their gradients.
+
+### 114. Keep Python index sequences typed in the streaming trainer
+
+The [shard table](../workloads/rotary_train/src/files.goo) and
+[batch collator](../workloads/rotary_train/src/windows.goo) now use
+`Sequence<int>`. The loader passes the original offsets to Python's
+`bisect_right`. The collator needs only the first batch index and the
+number of rows, including for a partial batch.
+
+In the [two-shard CPU run](../workloads/rotary_train/README.md#stream-a-collection-of-files)
+with seed 42, both hosts matched every saved field after 92 updates.
+That included all 85 tensors. A native restart from the previous
+bytecode loader's first epoch produced the same state. Mean validation
+loss was 2.795025 with 1,246 correct predictions out of 4,868.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

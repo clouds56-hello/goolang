@@ -1,6 +1,7 @@
 """Use ordinary in-memory windows to check the bounded rotary trainer."""
 
 import builtins
+from collections.abc import Sequence
 from hashlib import sha256
 import json
 import os
@@ -151,13 +152,42 @@ def boundaries(folder, run, stream):
     GOO_SHUFFLE_BATCHES="2", GOO_MAX_GRAD_NORM="0", GOO_ACCUMULATE="33")
   order = []
   permute = torch.randperm
+  iterate = DataLoader.__iter__
+  sizes = set()
 
   def track(count, generator):
     order.append((count, generator.initial_seed()))
     return permute(count, generator=generator)
 
-  with patch.object(torch, "randperm", track):
+  def batches(loader):
+    collate = loader.collate_fn
+
+    def checked(indices):
+      reads = []
+
+      class Indices(Sequence):
+        def __getitem__(self, key):
+          reads.append(key)
+          return indices[key]
+
+        def __len__(self):
+          reads.append("len")
+          return len(indices)
+
+        def __iter__(self):
+          raise AssertionError("the collator should only read the start and size")
+
+      batch = collate(Indices())
+      assert reads == [0, "len"], reads
+      sizes.add(len(indices))
+      return batch
+
+    with patch.object(loader, "collate_fn", checked):
+      yield from iterate(loader)
+
+  with patch.object(torch, "randperm", track), patch.object(DataLoader, "__iter__", batches):
     run(settings, path, valid)
+  assert sizes == {1, 2, 3}, sizes
   assert order == [(6, 2**63 - 1), (6, 0), (1, 1), (6, 2), (6, 3), (1, 4)]
   state = torch.load(target, weights_only=True)
   assert state["updates"] == 2 and state["training"]["tokens"] == 13

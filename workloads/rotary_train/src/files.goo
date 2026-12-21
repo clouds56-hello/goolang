@@ -2,6 +2,7 @@
 // readers. Only the ordered content participates in a restart.
 use python::{PyObject, os, hashlib};
 use python::builtins as py;
+use python::collections::abc::Sequence;
 use python::pathlib::Path;
 use tensors::packed::storage;
 use datasets::shards::{Encoding, Shard, read_manifest};
@@ -21,7 +22,7 @@ struct Part {
 struct Files {
   parts: [Part],
   packed: bool,
-  ends: PyObject,
+  ends: Sequence<int>,
   identities: PyObject,
   digest: str,
   targets: int,
@@ -143,6 +144,8 @@ impl Files {
       if packed { hash.update(py::str(f"{part.width} ").encode("ascii")); }
       hash.update(py::str(f"{part.size} {part.digest}\n").encode("ascii"));
     }
-    Result::Ok(Self { parts, packed, ends, identities, targets, rows, digest: str(hash.hexdigest()) })
+    Result::Ok(Self {
+      parts, packed, ends: ends$Sequence<int>, identities, targets, rows, digest: str(hash.hexdigest()),
+    })
   }
 }

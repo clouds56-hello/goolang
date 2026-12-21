@@ -107,7 +107,14 @@ that in mind.
 ### Check the memory bound
 
 The [window loader](src/windows.goo) uses one lazy range and
-stores a cumulative row count per file. The [startup scan](src/files.goo)
+stores a cumulative row count per file. The counts stay in a
+[Python sequence](../../docs/python.md#read-a-live-python-sequence).
+The loader passes that same list to `bisect_right` and reads only the
+offsets it needs. The collator reads the starting index and size of
+each sequential batch. A [test](../../tests/rotary_streaming.py)
+uses a batch that raises if the collator tries to iterate over it.
+
+The [startup scan](src/files.goo)
 reads each file in chunks of up to 1 MiB to verify its digest,
 including when resuming. For `B` rows per batch and `G` batches
 per group, the largest byte matrix has `B × G × (GOO_CONTEXT + 1)`

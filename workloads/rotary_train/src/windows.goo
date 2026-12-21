@@ -2,6 +2,7 @@
 // windows and expands just the selected batch to an int64 matrix.
 use python::{PyObject, torch, types};
 use python::builtins as py;
+use python::collections::abc::Sequence;
 use python::bisect::bisect_right;
 use python::torch::utils::data::DataLoader;
 use files::Files;
@@ -44,10 +45,10 @@ impl Windows {
     let mut filled = 0n;
     while filled < rows {
       let part = files.parts[index];
-      let first = if index == 0 { 0n } else { int(files.ends[index - 1]) };
+      let first = if index == 0 { 0n } else { files.ends[index - 1] };
       let position = start + filled;
       let offset = (position - first) * self.context;
-      let available = int(files.ends[index]) - position;
+      let available = files.ends[index] - position;
       let take = min(available, rows - filled);
       let count = min(part.tokens - offset, take * self.context + 1);
       let values = part.read(offset, count)?;
@@ -97,7 +98,7 @@ impl Windows {
     let mut total = rows * self.context;
     let mut index = 0;
     for part in files.parts {
-      let last = int(files.ends[index]) - 1;
+      let last = files.ends[index] - 1;
       if last >= start + width { break; }
       let tail = (part.tokens - 1) % self.context;
       if tail != 0 && (last < start || bool(taken[last - start].item())) {
@@ -131,8 +132,8 @@ impl Windows {
     Result::Ok(())
   }
 
-  fn collate(self, cache: PyObject, epoch: int, indices: PyObject) -> Result<PyObject, str> {
-    let first = int(indices[0]);
+  fn collate(self, cache: PyObject, epoch: int, indices: Sequence<int>) -> Result<PyObject, str> {
+    let first = indices[0];
     let number = floor_div(first, self.group);
     if int(cache.get("number", -1)) != number { self.load(cache, epoch, number)?; }
     let offset = first % self.group;
@@ -159,7 +160,7 @@ impl Windows {
 
   fn loader(self, epoch: int, start: int) -> PyObject {
     let cache = py::dict();
-    let pack = PyObject::callback((indices: PyObject) => self.collate(cache, epoch, indices));
+    let pack = PyObject::callback((indices: Sequence<int>) => self.collate(cache, epoch, indices));
     // The first iterator already drew a base seed. Use a private
     // generator when resuming the same zero-worker traversal.
     let generator = if start > 0 { torch::Generator() } else { types::NoneType() };
