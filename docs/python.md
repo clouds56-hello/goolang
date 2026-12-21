@@ -217,6 +217,65 @@ an instance back to `PyObject` keeps its identity. Overloads dispatch
 on the static type. Check an unknown object first to select a specific
 class overload. See [RFC 0256](../rfcs/0256-python-class-types.md).
 
+## Move one method from a Python class
+
+Keep the class, constructor and base classes in Python. Put the body
+of one method in Goo and mark its export with `#[python(method)]`.
+For example, save this as `ops.goo`.
+
+```rust
+use python::torch::Tensor;
+use python::torch::nn::Module;
+
+#[python(method)]
+#[python(defaults)]
+pub fn forward(model: Module, x: Tensor, scale: float = 1.0) -> Tensor {
+  (model.proj(x).tanh() * scale)$Tensor
+}
+```
+
+Build with `goo build ops.goo -t extension --out-dir out` or use
+`-t python` for bytecode. Put `out` on `PYTHONPATH` and run this with
+the matching interpreter.
+
+```python
+import torch
+import ops
+
+
+class Block(torch.nn.Module):
+  def __init__(self, width):
+    super().__init__()
+    self.proj = torch.nn.Linear(width, width)
+
+  forward = ops.forward
+
+
+block = Block(4)
+x = torch.ones(2, 4)
+loss = block(x, scale=0.5).sum()
+loss.backward()
+assert block.proj.weight.grad is not None
+```
+
+Python supplies `block` as the first argument of `block.forward(x)`.
+Calling `block(x)` also runs the usual module hooks. A subclass can
+override `forward` and use `super().forward(x)`. A direct call through
+`ops.forward(block, x)` or `Block.forward(block, x)` needs the instance.
+Assign on the class. A function stored directly on one instance
+receives only the arguments you pass.
+
+You can start with `pub fn forward(self, x) { self.proj(x).tanh() }`
+under the same method attribute. Bare `self` has the same dynamic
+behavior as any other unannotated input. In Goo the export is an
+ordinary function that takes the receiver explicitly.
+
+The native module exposes a [CPython instance method descriptor](https://docs.python.org/3/c-api/method.html#c.PyInstanceMethod_New).
+Python cannot pickle that descriptor by itself. For a worker that
+needs a standalone function, keep an ordinary `pub fn` export.
+[RFC 0286](../rfcs/0286-python-instance-methods.md#guide) has a
+standard-library example with inherited methods.
+
 ## Check a single result
 
 `json::loads("42")$int` checks that Python returned an actual integer.

@@ -414,12 +414,16 @@ impl<'s> Parser<'s> {
     &mut self,
     owner: Option<&mut Implementation>,
     first: bool,
+    python_method: bool,
   ) -> Result<(Pattern, Type)> {
     let next = self.tokens.get(self.pos + 1).map(|t| t.value.text());
     if matches!(self.text(), "&" | "mut") && next == Some("self") {
       return Err(self.span().error("write the receiver as `self`"));
     }
-    if self.text() != "self" || matches!(next, Some(":" | "@")) {
+    // An exported Python method has an ordinary first input. Its bare
+    // self follows the same inference rules as any other omitted type.
+    let bare_self = self.text() == "self" && !matches!(next, Some(":" | "@"));
+    if !bare_self || (python_method && first) {
       let pattern = self.parameter_pattern()?;
       if matches!(self.text(), "," | ")" | "=") && matches!(pattern.value, PatternKind::Bind(..)) {
         let ty = pattern.span.at(TypeKind::ImplicitPython);
@@ -430,12 +434,12 @@ impl<'s> Parser<'s> {
     }
     let name = self.ident()?;
     let span = name.span;
-    let Some(owner) = owner else {
-      return Err(span.error("a receiver requires an impl block"));
-    };
-    if !first {
+    if !first && (owner.is_some() || python_method) {
       return Err(span.error("the receiver must be the first parameter"));
     }
+    let Some(owner) = owner else {
+      return Err(span.error("a receiver requires an impl block or a `#[python(method)]` export"));
+    };
     if self.text() == "=" {
       return Err(span.error("a receiver cannot have a default"));
     }
@@ -623,13 +627,18 @@ impl<'s> Parser<'s> {
       kernel,
       protocol,
       python_defaults,
+      python_method,
       python_raises,
       custom,
     } = self.attributes()?;
     self.macro_calls |= !custom.is_empty();
     let public = self.eat("pub");
     let multi = self.eat("multi");
-    if let Some(span) = python_defaults.or(python_raises)
+    let python = python_defaults
+      .map(|span| (span, "defaults"))
+      .or_else(|| python_method.map(|span| (span, "method")))
+      .or_else(|| python_raises.map(|span| (span, "raises")));
+    if let Some((span, option)) = python
       && (!public
         || self.text() != "fn"
         || self.implementation.is_some()
@@ -637,11 +646,6 @@ impl<'s> Parser<'s> {
         || kernel.is_some()
         || multi)
     {
-      let option = if python_defaults.is_some() {
-        "defaults"
-      } else {
-        "raises"
-      };
       return Err(
         span
           .error(format!(
@@ -727,7 +731,8 @@ impl<'s> Parser<'s> {
           defaults.push(ParameterDefault::Using(name.clone()));
           return Ok((name.span.at(PatternKind::Bind(name, false)), ty));
         }
-        let (pattern, ty) = p.function_parameter(implementation.as_mut(), is_first)?;
+        let (pattern, ty) =
+          p.function_parameter(implementation.as_mut(), is_first, python_method.is_some())?;
         if p.eat("=") {
           defaults.push(ParameterDefault::Expression(p.expr()?));
         } else if matches!(defaults.last(), Some(ParameterDefault::Using(_))) {
@@ -775,8 +780,7 @@ impl<'s> Parser<'s> {
       let (binding, body) = if self.eat("=") {
         let attributed = test
           || kernel.is_some()
-          || python_defaults.is_some()
-          || python_raises.is_some()
+          || python.is_some()
           || !custom.is_empty()
           || implementation
             .as_ref()
@@ -837,6 +841,7 @@ impl<'s> Parser<'s> {
           binding,
           attributes: custom,
           python_defaults: python_defaults.is_some(),
+          python_method: python_method.is_some(),
           python_raises: python_raises.is_some(),
           test,
           kernel,

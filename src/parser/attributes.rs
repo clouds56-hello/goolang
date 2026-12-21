@@ -6,22 +6,28 @@ pub(super) struct Attributes {
   pub(super) kernel: Option<KernelOptions>,
   pub(super) protocol: Option<Ident>,
   pub(super) python_defaults: Option<Span>,
+  pub(super) python_method: Option<Span>,
   pub(super) python_raises: Option<Span>,
   pub(super) custom: Vec<MacroCall>,
 }
 
 impl Parser<'_> {
-  // Reserve just the two unqualified forms. Other uses of a macro
+  // Reserve just the exact unqualified forms. Other uses of a macro
   // named python still follow the normal macro argument grammar.
-  fn python_attribute(&self) -> Option<&'static str> {
+  fn python_attribute<'a>(
+    &self,
+    attrs: &'a mut Attributes,
+  ) -> Option<(&str, &'a mut Option<Span>)> {
     let [open, option, close] = self.tokens.get(self.pos..)?.get(..3)? else {
       return None;
     };
-    match (open.value.text(), option.value.text(), close.value.text()) {
-      ("(", "defaults", ")") => Some("defaults"),
-      ("(", "raises", ")") => Some("raises"),
-      _ => None,
-    }
+    let slot = match (open.value.text(), option.value.text(), close.value.text()) {
+      ("(", "defaults", ")") => &mut attrs.python_defaults,
+      ("(", "method", ")") => &mut attrs.python_method,
+      ("(", "raises", ")") => &mut attrs.python_raises,
+      _ => return None,
+    };
+    Some((option.value.text(), slot))
   }
 
   pub(super) fn attributes(&mut self) -> Result<Attributes> {
@@ -44,12 +50,7 @@ impl Parser<'_> {
               .error(format!("duplicate `#[{}]` attribute", name.value)),
           );
         }
-        "python" if let Some(option) = self.python_attribute() => {
-          let attribute = if option == "raises" {
-            &mut attrs.python_raises
-          } else {
-            &mut attrs.python_defaults
-          };
+        "python" if let Some((option, attribute)) = self.python_attribute(&mut attrs) => {
           if let Some(first) = attribute.replace(name.span) {
             return Err(
               name

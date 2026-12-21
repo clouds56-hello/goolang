@@ -441,6 +441,7 @@ impl Builder<'_, '_> {
       kernel_options: Default::default(),
       parameter_labels,
       python_defaults: Default::default(),
+      python_method: false,
       python_raises: raises,
       params: vec![Ty::PyObject; params.len()],
       result: (**result).clone(),

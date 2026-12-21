@@ -1,0 +1,27 @@
+use python::collections::UserDict;
+
+#[python(method)]
+pub fn identity(self) { self }
+
+#[python(defaults)]
+#[python(method)]
+pub fn select(self, value = self.current()) { value }
+
+#[python(method)]
+#[python(raises)]
+#[python(defaults)]
+pub fn increase(model: UserDict, step: int = model.next_step()$int) -> Result<int, str> {
+  if step < 0n { return Result::Err("negative step"); }
+  Result::Ok(model["count"]$int + step)
+}
+
+#[python(method)]
+pub fn dispatch(self, x) { self.callback(x) }
+
+pub fn normal(model, x) { forward(model, x) }
+pub fn indirect(model, x) {
+  let call = forward;
+  call(model, x)
+}
+
+pub fn plain(n: int) -> int { n + 1n }

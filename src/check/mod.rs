@@ -109,6 +109,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       kernel_options: sig.kernel.unwrap_or_default(),
       params: sig.params.clone(),
       python_defaults: b.generated.python_defaults(env, id),
+      python_method: sig.public && sig.python_method,
       python_raises: sig.public && sig.python_raises,
       parameter_labels: if sig.public && sig.kernel.is_none() {
         sig.labels(0)

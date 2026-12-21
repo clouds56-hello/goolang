@@ -32,6 +32,7 @@ pub struct Signature<'a> {
   /// A named host export in this build. Source access is checked at lookup.
   pub public: bool,
   pub(crate) python_defaults: bool,
+  pub(crate) python_method: bool,
   pub(crate) python_raises: bool,
   pub test: bool,
   pub kernel: Option<KernelOptions>,
@@ -496,6 +497,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           binding,
           attributes: _,
           python_defaults,
+          python_method,
           python_raises,
           test,
           kernel,
@@ -528,6 +530,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             name: &item.name,
             public: root && exported,
             python_defaults: *python_defaults,
+            python_method: *python_method,
             python_raises: *python_raises,
             test: root && *test,
             kernel: *kernel,
@@ -553,6 +556,9 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           };
           if *python_defaults {
             signature.check_python_defaults()?;
+          }
+          if *python_method {
+            signature.check_python_method()?;
           }
           if *python_raises {
             signature.check_python_raises()?;

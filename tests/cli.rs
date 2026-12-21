@@ -50,6 +50,8 @@ mod python_keyword_callbacks;
 mod python_keywords;
 #[path = "cli/python_membership.rs"]
 mod python_membership;
+#[path = "cli/python_methods.rs"]
+mod python_methods;
 #[path = "cli/python_operators.rs"]
 mod python_operators;
 #[path = "cli/python_raises.rs"]

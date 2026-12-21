@@ -133,6 +133,19 @@ impl<'a> ParameterNames<'a, '_> {
 }
 
 impl Signature<'_> {
+  pub(super) fn check_python_method(&self) -> Result<()> {
+    if !self.generics.is_empty() || self.required() == 0 {
+      return Err(
+        self
+          .name
+          .span
+          .error("`#[python(method)]` needs a non-generic function with a required first parameter")
+          .help("Use `self` or a named input such as `model: Module` for the instance."),
+      );
+    }
+    Ok(())
+  }
+
   pub(super) fn check_python_raises(&self) -> Result<()> {
     if !self.generics.is_empty() {
       return Err(

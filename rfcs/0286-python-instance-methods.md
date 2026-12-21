@@ -1,8 +1,8 @@
 # RFC 0286 · Use a Goo export as a Python instance method
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
-**Related work** [Python names](0183-python-keyword-arguments.md), [Defaults](0184-python-default-arguments.md), [Errors](0187-python-result-errors.md), [Inherited calls](0260-python-inherited-methods.md), [Unannotated parameters](0284-unannotated-python-functions.md)
+**Related work** [Receiver methods](0057-receiver-methods.md), [Python names](0183-python-keyword-arguments.md), [Defaults](0184-python-default-arguments.md), [Errors](0187-python-result-errors.md), [Inherited calls](0260-python-inherited-methods.md), [Unannotated parameters](0284-unannotated-python-functions.md)
 
 ## Problem
 
@@ -131,6 +131,18 @@ methods or multiple inheritance in Goo are separate decisions.
 
 ## Decision and evidence
 
-A local probe reproduced the missing receiver on the extension. A
-descriptor preserved the bound signature and ordinary calls on all
-three interpreters. The serialization cost motivates an opt-in export.
+The original native extension missed the receiver while the bytecode
+function bound it. An explicit attribute preserves standalone function
+pickling and class attributes that expect no receiver. The
+[extension](../src/native/extension.c) wraps the marked built-in once.
+The built-in keeps its own module so imports still resolve during
+reentrant calls. Bytecode needs no additional wrapper.
+
+The [tests](../tests/cli/python_methods.rs) run the guide, compare
+portable output, and check rejected declarations. The
+[Python client](../tests/fixtures/python_methods.py) covers inherited
+calls, error identity, named arguments, object lifetime and separate
+imports on CPython 3.12–3.14. On both targets a
+[PyTorch subclass](../tests/fixtures/torch_methods.py) kept hooks,
+called `super().forward` and matched input and parameter gradients
+with Python, including after replacing a child layer.

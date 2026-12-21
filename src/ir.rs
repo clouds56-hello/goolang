@@ -217,6 +217,9 @@ pub struct Function {
   /// Per-call initializers for the final optional arguments of an export.
   #[serde(skip_serializing_if = "PythonDefaults::is_empty")]
   pub python_defaults: PythonDefaults,
+  /// Bind the first input when a Python class exposes this function.
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
+  pub python_method: bool,
   /// Unwrap the outer Result only when called from a Python host.
   #[serde(skip_serializing_if = "std::ops::Not::not")]
   pub python_raises: bool,

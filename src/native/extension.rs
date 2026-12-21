@@ -279,8 +279,16 @@ pub(super) fn generate(
   }
   methods.push_str("  { NULL, NULL, 0, NULL }\n};\n");
   out.push_str(&methods);
-  out
-    .push_str("static PyObject *initialize(PyObject *module, PyObject *args) {\n  py_imports();\n");
+  out.push_str("static PyObject *initialize(PyObject *module, PyObject *args) {\n");
+  // An import can reenter the module and copy its exports onto a class.
+  for f in program
+    .functions
+    .iter()
+    .filter(|f| f.public && f.python_method)
+  {
+    writeln!(out, "  bind_method(module, {});", escape(f.name.as_bytes())).unwrap();
+  }
+  out.push_str("  py_imports();\n");
   for (name, value) in &program.constants {
     let convert = conversions.converter(&value.kind().into());
     writeln!(

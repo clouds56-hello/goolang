@@ -54,6 +54,14 @@ static void module_free(void *module) {
   module_clear((PyObject *)module);
 }
 
+// The built-in still carries the module for guard(). The descriptor
+// supplies the Python instance as the first ordinary argument.
+static void bind_method(PyObject *module, const char *name) {
+  PyObject *function = checked(PyObject_GetAttrString(module, name));
+  PyObject *method = checked(PyInstanceMethod_New(function));
+  if (PyModule_AddObjectRef(module, name, method) < 0) py_error();
+}
+
 static PyObject *initialize(PyObject *, PyObject *);
 
 static int module_exec(PyObject *module) {

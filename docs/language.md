@@ -1618,6 +1618,11 @@ Both readings remain available. A method receives a value just like any other fu
 
 `first.offset(by: 2)`, `offset(first, by: 2)` and `Reading::offset(first, by: 2)` all pass the same arguments. To pass a method to `map`, write `readings.map(Reading::label)`. Use `value.map::<str>(f)` to supply a generic method’s own type arguments. The receiver supplies the type parameters of the `impl`. See the [invoice line](../examples/invoice/packages/model/src/line.goo) for a public method and [RFC 0057](../rfcs/0057-receiver-methods.md) for a method on an enum.
 
+To implement a method of an existing Python class, mark a package-level
+function with [`#[python(method)]`](python.md#move-one-method-from-a-python-class).
+There, bare `self` is a dynamic Python object. The class supplies that
+argument on instance calls. Goo callers use the usual function rules.
+
 ### Protocol methods
 
 The `#[protocol(str)]` attribute above makes `str(adjusted)` and

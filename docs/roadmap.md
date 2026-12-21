@@ -22,10 +22,10 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Try moving just `forward` from an existing Python subclass into Goo.
-Can the class assign `forward = ops.forward` once and keep ordinary
-instance binding, inherited methods, hooks and gradients on both
-Python targets? Leave the base class and constructor in Python.
+Try [the training client](../examples/causal_epoch/host.py) with
+only `BytePredictor.forward` moved to Goo. Keep its Python constructor
+and collator. Compare every optimizer update and validation report
+against the original Python model and the fully migrated predictor.
 
 The new trainer checkpoint and file-split experiment remain on hold.
 
@@ -1055,6 +1055,19 @@ to the model hook and matched Python's gradients. A Python override of
 `load_state_dict` also received the original state dictionary through
 its inherited `Mapping[str, Any]` annotation. The long-term representation
 of Goo dictionaries remains open.
+
+### 109. Move one method and keep the Python subclass
+
+Mark a Goo export [`#[python(method)]`](python.md#move-one-method-from-a-python-class)
+and assign `forward = ops.forward` on an existing Python class.
+Python supplies the instance when the method is called. It continues
+to handle inheritance, including overrides that call `super()`.
+
+The [PyTorch comparison](../tests/fixtures/torch_methods.py) checked
+module hooks, a replaced layer and both input and parameter gradients.
+[Both targets](../tests/cli/python_methods.rs) kept the bound signature
+and released unused receivers. The native module's standalone method
+descriptor cannot be pickled. Ordinary exports keep their behavior.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

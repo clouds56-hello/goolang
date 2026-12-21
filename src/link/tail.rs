@@ -161,6 +161,7 @@ fn dispatch(program: &mut Program, members: &[usize]) {
     kernel_options: Default::default(),
     parameter_labels: vec![],
     python_defaults: Default::default(),
+    python_method: false,
     python_raises: false,
     params,
     result,

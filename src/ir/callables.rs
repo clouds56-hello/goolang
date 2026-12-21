@@ -71,6 +71,7 @@ pub(crate) fn adapter(params: &[Ty], result: &Ty, span: Span) -> Function {
     kernel_options: Default::default(),
     parameter_labels: Vec::new(),
     python_defaults: Default::default(),
+    python_method: false,
     python_raises: false,
     params: params.to_vec(),
     result: result.clone(),
