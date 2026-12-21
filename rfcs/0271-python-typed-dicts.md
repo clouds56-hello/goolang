@@ -1,6 +1,6 @@
 # RFC 0271 · Read Python TypedDict fields by name
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Source discovery](0259-python-type-sources.md), [Union checks](0263-python-union-types.md), [Item reads](0269-python-item-reads.md), [Iterator items](0270-python-iterator-items.md)
 
@@ -132,4 +132,20 @@ separate decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local review and Codex self-review. The first
+run of the guide failed when the old compiler asked Python to check
+an instance against `Batch`. Using the dictionary class for that
+check keeps stub-only declarations usable and leaves lookup under
+Python's control. The [source reader](../src/resolve/pyi/reader/typed_dicts.rs)
+binds the marker where the declaration appears, so rebinding its
+name later leaves earlier dictionaries intact. The [resolver](../src/resolve/pyi/sources/typed_dicts.rs)
+follows inherited fields with a bounded search and resolves recursive
+annotations one key at a time.
+
+[Compiler tests](../tests/cli/python_typed_dicts.rs) cover the guide,
+aliases, stubs, local signatures, package paths, overloads, ambiguity
+and rejection cases. The [Python client](../tests/fixtures/typed_dicts.py)
+checks live dictionary subclasses, unchanged exceptions, identity,
+callbacks and missing keys. The [PyTorch example](../docs/python.md#read-a-python-typeddict)
+exercises `FlexKernelOptions` directly from its installed declaration
+on bytecode and native hosts.

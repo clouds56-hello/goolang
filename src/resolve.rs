@@ -188,7 +188,14 @@ impl TypeResolver<'_> {
           if !params.is_empty() && Ty::is_iterator_path(&path) {
             (&Ty::PythonIterator(Box::new(Ty::Param(0))), 1, None)
           } else {
-            (&Ty::PythonClass(path.into()), 0, None)
+            (
+              &self
+                .env
+                .python
+                .imported_type(self.env.scopes, ty.span, path),
+              0,
+              None,
+            )
           }
         } else {
           let unknown = || {
@@ -400,7 +407,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     protocols: BTreeMap::new(),
     has_addition: false,
     private_equality: false,
-    python: pyi::Interfaces::default(),
+    python: pyi::Interfaces::new(&module.scopes),
     method_names: BTreeSet::new(),
     callable_fields: BTreeSet::new(),
     entry: None,
@@ -672,7 +679,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       env.functions.extend(signatures);
     }
   }
-  env.python = pyi::Interfaces::resolve(&env, module)?;
+  pyi::Interfaces::resolve(&mut env, module)?;
   env.collect_protocols()?;
   env.constants = constants::evaluate(constants, &env)?;
   Ok(env)

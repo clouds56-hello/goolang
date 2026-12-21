@@ -48,6 +48,9 @@ pub enum Ty {
   /// The boundary checks the iterator class. A loop checks individual
   /// items only after obtaining them from Python.
   PythonIterator(Box<Ty>),
+  /// The declaration names the fields. Python instances are ordinary
+  /// dictionaries, including when the declaration exists only in a stub.
+  PythonTypedDict(TypeName),
 }
 
 impl From<Kind> for Ty {
@@ -284,7 +287,7 @@ impl Display for Ty {
       Self::ByteArray => write!(f, "bytearray"),
       Self::MemoryView => write!(f, "memoryview"),
       Self::PyObject => write!(f, "PyObject"),
-      Self::PythonClass(path) => write!(f, "{path}"),
+      Self::PythonClass(path) | Self::PythonTypedDict(path) => write!(f, "{path}"),
       Self::PythonView { name, .. } => write!(f, "{name}"),
       Self::PythonIterator(item) => write!(f, "collections.abc.Iterator<{item}>"),
       Self::List(elem) => write!(f, "[{elem}]"),

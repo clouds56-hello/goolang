@@ -2,6 +2,7 @@
 //! Keep declaration metadata and direct class calls on instance fields.
 
 mod constructed;
+mod typed_dicts;
 
 use super::*;
 use rustpython_parser::{
@@ -28,11 +29,18 @@ pub(super) enum Member {
 }
 
 #[derive(Debug)]
+pub(super) struct DictBody {
+  pub root: bool,
+  pub valid: bool,
+}
+
+#[derive(Debug)]
 pub(super) enum Definition {
   Class {
     bases: Vec<Expr>,
     members: Members,
     custom: bool,
+    dict: DictBody,
   },
   Function(Vec<Function>),
   Import(String),
@@ -235,10 +243,16 @@ fn method(
   define_member(members, name, member);
 }
 
-fn class(module: &Module, def: ast::StmtClassDef, yields: &[TextSize], stub: bool) -> Definition {
+fn class(
+  module: &Module,
+  mut def: ast::StmtClassDef,
+  yields: &[TextSize],
+  stub: bool,
+) -> Definition {
   if !def.decorator_list.is_empty() {
     return Definition::Unknown;
   }
+  let dict = module.dict_body(&mut def);
   let mut members = Members::new();
   let mut inferred = Members::new();
   let infer = !stub && def.type_params.is_empty() && constructed::single_initializer(&def.body);
@@ -294,6 +308,7 @@ fn class(module: &Module, def: ast::StmtClassDef, yields: &[TextSize], stub: boo
     bases: def.bases,
     members,
     custom: !def.keywords.is_empty(),
+    dict,
   }
 }
 
@@ -438,6 +453,13 @@ impl Module {
         }
         Stmt::AsyncFunctionDef(def) => module.define(def.name.as_str(), Definition::Unknown),
         Stmt::Assign(def) => {
+          if let [Expr::Name(name)] = def.targets.as_slice()
+            && let Expr::Call(call) = def.value.as_ref()
+            && let Some(dict) = module.functional_dict(name.id.as_str(), call)
+          {
+            module.define(name.id.as_str(), dict);
+            continue;
+          }
           for target in &def.targets {
             module.assigned(target, Some(&def.value));
           }

@@ -1,0 +1,75 @@
+use python::{api, PyObject};
+use python::builtins::dict as Mapping;
+use python::boxes::Token;
+use python::collections::abc::Iterator;
+
+type Batch = api::Batch;
+
+multi fn kind(x: PyObject) -> str { "dynamic" }
+multi fn kind(x: Mapping) -> str { "dict" }
+multi fn kind(x: Batch) -> str { "batch" }
+multi fn kind(x: Token) -> str { "token" }
+multi fn kind(x: int) -> str { "int" }
+multi fn kind(x: str) -> str { "str" }
+
+pub fn direct(batch: Batch) -> Batch {
+  let raw: Mapping = batch;
+  assert(kind(raw) == "dict");
+  assert(kind(batch) == "batch");
+  assert(raw is batch);
+  batch
+}
+
+pub fn explicit(x: PyObject) -> Batch { x$Batch }
+pub fn checked(x: PyObject) -> Batch { api::checked(x) }
+pub fn callback() -> PyObject { PyObject::callback(direct) }
+pub fn saved(f: PyObject, batch: Batch) -> Batch {
+  let call = f$((Batch) => Batch);
+  call(batch)
+}
+
+pub fn maybe(batch: Batch | None) -> api::Common | None { api::accept(batch) }
+pub fn fields(batch: Batch) -> (str, int, Token) {
+  let source = api::echo(batch)["source"].upper();
+  let count = api::pick(batch);
+  let value = batch["value"];
+  assert(kind(count) == "int" && kind(value) == "token");
+  (source, value.scale(count), value)
+}
+pub fn pair(batch: Batch) -> (str, Token) { batch["pair"] }
+pub fn meta(batch: Batch) -> (int, str) {
+  let m = batch["previous"]["meta"];
+  (m["data-id"] + 1n, m["class"].lower())
+}
+pub fn attribute(data: api::Dataset) -> (Batch, int) {
+  (data.current, data.create()["count"] + 1n)
+}
+pub fn from_call(fetch: PyObject) -> int { (fetch()$Batch)["count"] }
+pub fn names(rows: PyObject) -> [str] {
+  [row["source"].upper() for row in api::rows(rows)]
+}
+pub fn first(rows: Iterator<Batch>) -> Batch | None {
+  for batch in rows { return batch; }
+  None
+}
+pub fn tag(batch: Batch) -> str { batch["tag"] }
+pub fn label(batch: Batch) -> str | None { batch["label"] }
+pub fn items(batch: Batch) -> int { batch["items"] }
+pub fn recover(batch: Batch) -> bool { PyObject::attempt(() => batch["count"]).is_err() }
+pub fn raw(batch: Batch, key: str) -> PyObject {
+  assert(kind(batch[key]) == "dynamic");
+  assert(kind(batch["unknown"]) == "dynamic");
+  batch[key]
+}
+pub fn mutable(batch: Batch) -> PyObject {
+  batch["codes"][0] = 7;
+  batch["codes"]
+}
+pub fn change(batch: Batch, replace: PyObject) -> (Token, Token) {
+  let saved = batch["value"];
+  replace();
+  (saved, batch["value"])
+}
+pub fn write(batch: Batch, value: PyObject) {
+  batch["count"] = value;
+}

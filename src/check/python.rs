@@ -708,7 +708,11 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn python_getitem(&mut self, base: &Value, index: &Expr, span: Span) -> Result<Value> {
-    let Some(sig) = self.env.python.getitem(self.env.scopes, &base.ty, span) else {
+    let Some(sig) = self
+      .env
+      .python
+      .getitem(self.env.scopes, &base.ty, index, span)
+    else {
       let key = self.python_argument(index)?;
       return Ok(self.python_index(base.reg, key));
     };
@@ -855,14 +859,16 @@ impl Builder<'_, '_> {
       if members.binary_search(ty).is_ok() || (*ty == Ty::I32 && members.contains(&Ty::Int)) {
         continue;
       }
-      let Some(class) = ty.python_class() else {
+      if ty.python_class().is_none() {
         return self.coerce(value, Some(target), span);
-      };
+      }
       if members.iter().any(|member| ty.widens_python_to(member)) {
         continue;
       }
       if !members.iter().any(|member| {
-        matches!(member, Ty::PythonClass(base) if self.env.python.accepts(self.env.scopes, span, class, base))
+        ty.python_subclass_of(member, |a, b| {
+          self.env.python.accepts(self.env.scopes, span, a, b)
+        })
       }) {
         return self.coerce(value, Some(target), span);
       }
@@ -895,13 +901,10 @@ impl Builder<'_, '_> {
     if let Some(Input::Python(target @ Ty::Union(members))) = input {
       return self.python_union_input(value, target, members, span);
     }
-    if let (Some(actual), Some(Input::Python(ty @ Ty::PythonClass(expected)))) =
-      (value.ty.python_class(), input)
-      && actual != expected
-      && self
-        .env
-        .python
-        .accepts(self.env.scopes, span, actual, expected)
+    if let Some(Input::Python(ty)) = input
+      && value.ty.python_subclass_of(ty, |a, b| {
+        self.env.python.accepts(self.env.scopes, span, a, b)
+      })
     {
       return Ok(self.check_python_result(value.reg, ty, format!("expected {ty}")));
     }

@@ -4,6 +4,7 @@ use super::{Ty, TypeName};
 use std::{collections::HashSet, mem::discriminant, sync::LazyLock};
 
 static ITERATOR: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Iterator".into());
+static DICT: LazyLock<TypeName> = LazyLock::new(|| "builtins.dict".into());
 
 impl Ty {
   pub(crate) fn is_iterator_path(path: &str) -> bool {
@@ -18,6 +19,7 @@ impl Ty {
     match self {
       Self::PythonClass(class) | Self::PythonView { class, .. } => Some(class),
       Self::PythonIterator(_) => Some(&ITERATOR),
+      Self::PythonTypedDict(_) => Some(&DICT),
       _ => None,
     }
   }
@@ -43,6 +45,20 @@ impl Ty {
     }
   }
 
+  // Python parameters accept declared subclasses. For TypedDict the
+  // relationship is between declarations, never their runtime dicts.
+  pub(crate) fn python_subclass_of(
+    &self,
+    target: &Self,
+    accepts: impl Fn(&str, &str) -> bool,
+  ) -> bool {
+    match (self, target) {
+      (Self::PythonTypedDict(a), Self::PythonTypedDict(b)) => a != b && accepts(a, b),
+      (_, Self::PythonClass(b)) => self.python_class().is_some_and(|a| a != b && accepts(a, b)),
+      _ => false,
+    }
+  }
+
   pub(crate) fn checked_python_value(&self) -> bool {
     match self {
       Self::List(_) | Self::Tuple(_) => self.parts().all(Self::checked_python_value),
@@ -51,6 +67,15 @@ impl Ty {
       Self::PythonIterator(item) => item.valid_python_item(),
       ty if ty.is_python() => true,
       Self::Union(members) => {
+        // A live TypedDict and an ordinary dictionary snapshot can
+        // both be the very same Python dict. Keys are never inspected.
+        if members
+          .iter()
+          .any(|ty| matches!(ty, Self::PythonTypedDict(_)))
+          && members.iter().any(|ty| matches!(ty, Self::Dict(..)))
+        {
+          return false;
+        }
         // Two list types cannot be told apart on an empty list. Only
         // class arms have a separate discriminator for each path.
         let mut kinds = HashSet::new();

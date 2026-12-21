@@ -67,6 +67,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `use python::PyObject as Object;` | Give the opaque object type a local spelling |
 | `m::sqrt(9)` | Read a member of the imported object and call it |
 | `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
+| `batch["source"]` | [Read a field from a Python `TypedDict`](#read-a-python-typeddict) |
 | `ids[.., 1..]` | [Pass a slice or tuple of keys to Python](#slice-python-objects) |
 | `obj.field = value;`, `obj[key] = value;` | Write to a Python attribute or item |
 | `model(input)`, `loss.backward()` | Invoke a callable or a bound method |
@@ -456,6 +457,59 @@ value keeps the original object.
 
 The [standard-library example](../rfcs/0269-python-item-reads.md#guide)
 uses a `UserList` and shows the result of a replacement.
+
+## Read a Python TypedDict
+
+A Python `TypedDict` can give each field its own type. In the
+[local example](../rfcs/0271-python-typed-dicts.md#guide),
+`batch["source"]` is a `str` and `batch["tokens"]` is an `int`.
+The optional `"label"` key can be absent. Use `"label" in batch`
+to guard the read. A missing key still raises Python's `KeyError`.
+
+With [installed PyTorch annotations](#use-an-installed-library)
+that include `FlexKernelOptions`, this program reads an integer
+and a Boolean from the options for an attention kernel.
+
+```rust
+use python::torch::nn::attention::flex_attention::FlexKernelOptions;
+
+pub fn describe(options: FlexKernelOptions) -> (int, bool) {
+  let width = options["BLOCK_M"];
+  let scaled = "PRESCALE_QK" in options && options["PRESCALE_QK"];
+  (width, scaled)
+}
+
+fn main() {
+  let options = FlexKernelOptions(BLOCK_M: 64, PRESCALE_QK: true);
+  let (width, scaled) = describe(options);
+  println(width, scaled);
+}
+```
+
+This prints `64 true`. A Python caller can pass a regular dictionary
+directly to `describe`.
+The check at entry accepts a `dict` or subclass. Goo checks each
+selected field after Python looks it up. No other keys are read.
+If another reference replaces a value, the next read sees the change.
+
+- Goo reads class and functional `TypedDict` declarations, including
+  imported aliases, inherited fields and string annotations. A field
+  can itself name another `TypedDict`. If `Batch` appears only in a
+  stub, import the module with `use python::batches;` and use
+  `batches::Batch` as the type. A direct import of `Batch` would
+  require the name at runtime.
+- `NotRequired[T]` and `total=False` allow an absent key. Reading
+  a present value gives `T`. `T | None` allows `None`
+  as a value. Use [a guard on the value](#handle-optional-and-union-values)
+  when that matters.
+- A computed key, an unknown key or a field with an unsupported
+  annotation gives `PyObject`. Mutable list and ordinary dictionary
+  contents stay live through that reference. A local
+  `#[protocol(getitem)]` on the Python `dict` class takes priority.
+- Typed dictionaries share the same runtime class. Goo can check
+  `Batch | None` at a Python boundary. To distinguish two different
+  dictionaries, use your own condition and an explicit `$Batch`
+  check.
 
 ## Assign Python attributes and items
 
@@ -931,7 +985,8 @@ takes priority for that operation in its file.
   An optional class parameter applies that check to the object
   and accepts `None` directly.
 - Results can be scalars, `None`, `bytearray`, class references,
-  lists, fixed tuples, dictionaries with `str` keys, [iterators](#keep-python-iterator-items-typed)
+  lists, fixed tuples, dictionaries with `str` keys,
+  [Python `TypedDict` references](#read-a-python-typeddict), [iterators](#keep-python-iterator-items-typed)
   and supported unions. Goo validates a known result at runtime.
   An outdated annotation can fail there.
   Use [`PyObject::attempt`](#recover-from-python-exceptions) to
@@ -1243,8 +1298,9 @@ fn main() {
 This prints `{'prompt': 3, 'completion': 4}` and then `true`.
 The typed binding reports a number in a string field through
 `Result::Err`. Check required names such as `"prompt"` separately.
-Use `dict<str, PyObject>` for fields of different types, or `PyObject`
-for a custom mapping.
+Use a [Python `TypedDict`](#read-a-python-typeddict) for live fields
+with different known types. Use `dict<str, PyObject>` for a snapshot
+of dynamic fields, or `PyObject` for a custom mapping.
 
 - Use a built-in `dict` with built-in `str` keys. Goo checks entries
   in insertion order and checks each key before its value. Lists,

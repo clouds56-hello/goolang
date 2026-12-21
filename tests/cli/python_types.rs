@@ -16,6 +16,8 @@ mod iterators;
 mod overloads;
 #[path = "python_predictor.rs"]
 mod predictor;
+#[path = "python_typed_dicts.rs"]
+mod typed_dicts;
 #[path = "python_unions.rs"]
 mod unions;
 #[path = "python_views.rs"]

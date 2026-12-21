@@ -108,35 +108,48 @@ pub(crate) struct Interfaces {
 }
 
 impl Interfaces {
-  pub(super) fn resolve(env: &Environment<'_>, module: &Module) -> Result<Self> {
-    let mut result = Self {
-      sources: env
-        .scopes
+  // Imported types also occur in aliases and function signatures.
+  // Make source discovery available before resolving those templates.
+  pub(super) fn new(scopes: &Scopes) -> Self {
+    Self {
+      sources: scopes
         .python_type_paths
         .iter()
         .map(|roots| sources::Sources::new(roots))
         .collect(),
       ..Self::default()
-    };
+    }
+  }
+
+  pub(super) fn imported_type(&self, scopes: &Scopes, span: Span, path: String) -> Ty {
+    self
+      .sources(scopes, span)
+      .and_then(|s| s.typed_dict(&path))
+      .unwrap_or_else(|| Ty::PythonClass(path.into()))
+  }
+
+  pub(super) fn resolve(env: &mut Environment<'_>, module: &Module) -> Result<()> {
     for item in &module.items {
       if let ItemKind::PythonView(view) = &item.kind {
         let mut members = Members::default();
         for stub in &view.members {
           members.define(env, stub)?;
         }
-        result
+        env
+          .python
           .views
           .insert(env.scopes.type_name(&item.name), members);
       }
     }
+    let mut files = BTreeMap::<usize, File>::new();
     for stub in &module.python_stubs {
-      result
-        .files
+      files
         .entry(stub.name.span.file)
         .or_default()
         .define(env, stub)?;
     }
-    Ok(result)
+    env.python.files = files;
+    Ok(())
   }
 
   fn sources(&self, scopes: &Scopes, span: Span) -> Option<&sources::Sources> {
@@ -225,7 +238,22 @@ impl Interfaces {
     self.protocol(scopes, ty, span, "__call__", |m| m.invoke.as_ref())
   }
 
-  pub fn getitem(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Option<Arc<Callable>> {
+  pub fn getitem(
+    &self,
+    scopes: &Scopes,
+    ty: &Ty,
+    index: &Expr,
+    span: Span,
+  ) -> Option<Arc<Callable>> {
+    if let Ty::PythonTypedDict(path) = ty {
+      if let Some(sig) = self.members(ty, span).find_map(|m| m.getitem.as_ref()) {
+        return Some(sig.value.clone());
+      }
+      let ExprKind::Str(key) = &index.value else {
+        return None;
+      };
+      return self.sources(scopes, span)?.dict_item(path, key);
+    }
     self.protocol(scopes, ty, span, "__getitem__", |m| m.getitem.as_ref())
   }
 

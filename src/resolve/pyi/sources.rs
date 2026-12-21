@@ -2,6 +2,7 @@
 //! package in one compilation. A missed lookup leaves the call dynamic.
 
 mod hierarchy;
+mod typed_dicts;
 
 use super::{
   Alternative, Callable, Input, Parameter, Passing, Span, Ty, TypeName, TypeSize,
@@ -34,6 +35,8 @@ struct Index {
   roots: Vec<PathBuf>,
   modules: BTreeMap<String, Option<Arc<Module>>>,
   orders: BTreeMap<ClassId, Option<Order>>,
+  dictionaries: BTreeMap<ClassId, typed_dicts::Dictionary>,
+  dict_items: BTreeMap<(String, String), Signature>,
   attributes: BTreeMap<(Receiver, String), Option<Ty>>,
   calls: BTreeMap<(Receiver, Option<String>), Signature>,
 }
@@ -195,6 +198,17 @@ impl Index {
     view: Option<&TypeName>,
   ) -> Option<Callable> {
     let (module, name) = self.definition(path)?;
+    if let Some(result) = self.dict_type(&module, &name) {
+      // TypedDict constructors have dict's dynamic arguments. A key
+      // named __init__ cannot supply a constructor signature.
+      return method.is_none().then(|| Callable {
+        name: path.to_owned(),
+        params: None,
+        alternatives: Vec::new(),
+        result,
+        source: Some(module.source.clone()),
+      });
+    }
     let receiver = match module.definitions.get(&name)? {
       Definition::Class { .. } => Some(ClassId::new(&module, &name)),
       Definition::Function(_) if method.is_none() => None,
@@ -363,6 +377,9 @@ impl Annotations<'_> {
     let (module, class) = self.index.definition(&path)?;
     if !matches!(module.definitions.get(&class)?, Definition::Class { .. }) {
       return None;
+    }
+    if let Some(dict) = self.index.dict_type(&module, &class) {
+      return Some(dict);
     }
     if self
       .receiver
