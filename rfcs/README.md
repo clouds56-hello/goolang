@@ -309,3 +309,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0288](0288-python-stub-output.md) | Generate Python stubs from Goo exports | Implemented |
 | [0289](0289-python-assigned-methods.md) | Infer methods assigned on a Python class | Implemented |
 | [0290](0290-python-sequence-reads.md) | Read a typed Python sequence in place | Implemented |
+| [0291](0291-structural-interfaces.md) | Structural interfaces | Proposed |
