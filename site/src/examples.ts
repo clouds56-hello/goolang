@@ -1,0 +1,34 @@
+export interface Example {
+  id: string;
+  file: string;
+  title: string;
+  group: string;
+  summary: string;
+  source: string;
+  output: string | null;
+  guide: string;
+  python?: string;
+}
+
+type Definition = [
+  id: string, title: string, group: string, summary: string, guide: string, python?: string,
+];
+
+export const examples: Definition[] = [
+  ["squares", "Sum of squares", "Collections", "Chain map and sum to square five numbers and add the results.", "language/#uniform-calls"],
+  ["hello", "Hello, Goo!", "Basics", "Start with a main function and print a line of text.", "language/#source-and-values"],
+  ["add", "Gradual typing", "Python", "Compare Python addition with a function that requires two integers.", "python/#start-without-annotations",
+    'import add\nprint(add.add("go", "o"))\nprint(add.add_integers(20, 22))'],
+  ["readings", "Union types", "Types", "Work with numbers and strings in one list, then narrow each value with is.", "language/#unions-and-overloads"],
+  ["sequence", "Structural interfaces", "Types", "Read the last item of a list or a string through the same Sequence interface.", "language/#interface-protocols"],
+  ["collections", "Word counts", "Collections", "Count names in a dictionary and use set subtraction to find missing entries.", "language/#dictionaries-and-sets"],
+  ["closures", "Functions as values", "Basics", "Capture a value in a closure and pass it to a generic function.", "language/#collections-and-functions-as-values"],
+  ["grades", "Matching ranges", "Types", "Match scores against ranges and handle missing and invalid grades.", "language/#named-data-and-matching"],
+  ["primitives", "Python primitives", "Basics", "Calculate with large integers, complex numbers and UTF-8 bytes.", "primitives/"],
+  ["patterns", "Matching events", "Collections", "Read an event stream with enum patterns and skip missing readings.", "language/#named-data-and-matching"],
+  ["tensors", "PyTorch models", "Python", "Describe a model with a forward method and return the original tensor.", "python/#call-a-model-through-an-interface",
+    "import tensors, torch\nx = torch.tensor([1.0])\nassert tensors.run(torch.nn.Identity(), x) is x"],
+  ["records", "Binary records", "Collections", "Split UTF-8 labels from a binary payload and handle an absent separator.", "language/#ranges-slices-and-buffers"],
+  ["context", "Context managers", "Python", "Write to a Python text stream and let with close it on return.", "python/#use-a-python-context-manager",
+    'import context\nprint(context.greeting("Goo"))'],
+];

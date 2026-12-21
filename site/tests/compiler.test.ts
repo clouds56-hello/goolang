@@ -1,0 +1,46 @@
+import { expect, test } from "bun:test";
+import { compiler, decode, run, sourceLimit, type Artifacts } from "../src/compiler.ts";
+
+const path = new URL("../dist/assets/compiler.wasm", import.meta.url);
+const module = await WebAssembly.compile(await Bun.file(path).arrayBuffer());
+const compile = compiler(module);
+
+function checked(source: string, minor = 14): Artifacts {
+  const data = compile(source, minor);
+  if ("error" in data) throw new Error(data.error);
+  return data;
+}
+
+test("compiler loads without host imports and reports errors with spans", () => {
+  expect(WebAssembly.Module.imports(module)).toEqual([]);
+  const result = compile("fn main() { let x: i32 = true; }");
+  expect("error" in result && result.error).toContain("expected i32, found bool");
+  expect("error" in result && result.error).toContain("main.goo:1:");
+  expect(compile("x".repeat(sourceLimit + 1))).toHaveProperty("error");
+});
+
+test("public Python functions support inspection without a Wasm runtime", () => {
+  const data = checked("pub fn add(x, y) { x + y }");
+  expect(data.wasm).toBeNull();
+  expect(data.ir.functions[0].name).toBe("add");
+  expect(data.bytecode[0].body).toContain("BINARY_OP");
+  expect(data.pyc).toBeTruthy();
+});
+
+test("Goo strings and functions survive repeated compilations", async () => {
+  for (const minor of [12, 13, 14]) {
+    const data = checked('fn main() { println("水", square(8)); } fn square(x: i32) -> i32 { x * x }', minor);
+    expect(await run(data)).toBe("水 64\n");
+    expect(data.bytecode.map(f => f.name)).toEqual(data.ir.functions.map(f => f.name));
+    expect(data.bytecode[0].body).toContain("LOAD_CONST");
+    const pyc = new DataView(decode(data.pyc!).buffer);
+    expect(pyc.getUint16(0, true)).toBe([3531, 3571, 3627][minor - 12]);
+  }
+});
+
+test("the runner limits output and offers no filesystem or environment", async () => {
+  const spam = checked('fn main() { for i in range(7000) { println("0123456789"); } }');
+  await expect(run(spam)).rejects.toThrow("64 KiB");
+  const env = checked('use std::env::args; fn main() { println(args()); }');
+  await expect(run(env)).rejects.toThrow("host operation");
+});

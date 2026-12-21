@@ -1,0 +1,101 @@
+// The build and the playground call the same Rust compiler. No source
+// leaves the browser and the executed module can only write to stdout.
+export interface CheckedFunction {
+  name: string;
+  params: unknown[];
+  result: unknown;
+  locals: number;
+  body: unknown[];
+}
+export interface Artifacts {
+  ir_json: string;
+  ir: {
+    functions: CheckedFunction[];
+    entry: number | null;
+    constants: Record<string, unknown>;
+    python_imports?: string[];
+  };
+  bytecode: { name: string; bytes: number; body: string }[];
+  wasm: string | null;
+  wasm_error: string | null;
+  pyc: string | null;
+  python_error: string | null;
+}
+export type Compilation = Artifacts | { error: string };
+export interface Request {
+  source: string;
+  minor: number;
+  execute: boolean;
+}
+export interface Response {
+  compilation: Compilation;
+  output?: string;
+  runtimeError?: string;
+}
+
+interface CompilerExports extends WebAssembly.Exports {
+  memory: WebAssembly.Memory;
+  prepare: (size: number) => number;
+  compile: (minor: number) => number;
+  result: () => number;
+}
+
+export const sourceLimit = 32 * 1024;
+const outputLimit = 64 * 1024;
+
+export function compiler(module: WebAssembly.Module) {
+  const api = new WebAssembly.Instance(module).exports as CompilerExports;
+  const encode = new TextEncoder();
+  const decode = new TextDecoder();
+  return (source: string, minor = 14): Compilation => {
+    const input = encode.encode(source);
+    if (input.length > sourceLimit) return { error: "The playground accepts up to 32 KiB of Goo source." };
+    const pointer = api.prepare(input.length);
+    new Uint8Array(api.memory.buffer, pointer, input.length).set(input);
+    const size = api.compile(minor);
+    if (size > 12 * 1024 * 1024) return { error: "Compiler output is too large. Try a smaller program." };
+    const result = JSON.parse(decode.decode(new Uint8Array(api.memory.buffer, api.result(), size)));
+    if (result.ir_json) result.ir = JSON.parse(result.ir_json);
+    return result;
+  };
+}
+
+export function decode(data: string) {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+export async function run(artifacts: Artifacts): Promise<string> {
+  if (!artifacts.wasm) throw new Error(artifacts.wasm_error || "WebAssembly is unavailable for this package.");
+  if (artifacts.ir.entry === null) throw new Error("Add fn main() to run this module in the browser.");
+  const module = await WebAssembly.compile(decode(artifacts.wasm));
+  const restricted = WebAssembly.Module.imports(module).find(
+    item => item.module !== "wasi_snapshot_preview1" || item.name !== "fd_write",
+  );
+  if (restricted) throw new Error("This program uses a host operation (" + restricted.name + "). Run it with the Goo CLI.");
+  const output = new Uint8Array(outputLimit);
+  let size = 0;
+  const instance = new WebAssembly.Instance(module, {
+    wasi_snapshot_preview1: {
+      fd_write(fd: number, vectors: number, count: number, written: number) {
+        if (fd !== 1 && fd !== 2) return 8;
+        const buffer = (instance.exports.memory as WebAssembly.Memory).buffer;
+        const memory = new DataView(buffer);
+        const start = size;
+        for (let i = 0; i < count; i++) {
+          const pointer = memory.getUint32(vectors + i * 8, true);
+          const length = memory.getUint32(vectors + i * 8 + 4, true);
+          if (size + length > output.length) throw new Error("Output exceeded 64 KiB. Try printing fewer values.");
+          output.set(new Uint8Array(buffer, pointer, length), size);
+          size += length;
+        }
+        memory.setUint32(written, size - start, true);
+        return 0;
+      },
+    },
+  });
+  (instance.exports._start as () => void)();
+  return new TextDecoder().decode(output.subarray(0, size));
+}

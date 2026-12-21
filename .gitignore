@@ -5,3 +5,5 @@
 __pycache__/
 *.pyc
 *.wasm
+/site/dist/
+/site/node_modules/

@@ -1,0 +1,107 @@
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
+import { landscape, logo } from "./art.ts";
+import { compiler, run } from "./src/compiler.ts";
+import { examples as definitions, type Example } from "./src/examples.ts";
+import { page } from "./src/layout.ts";
+import { article, documents, listGuides, listProposals, processDoc, proposals } from "./src/library.ts";
+import { gallery, home, playground, start } from "./src/screens.ts";
+
+const site = import.meta.dir;
+const repo = resolve(site, "..");
+const dist = resolve(site, "dist");
+const assets = resolve(dist, "assets");
+const target = "wasm32-unknown-unknown";
+const profile = "pages";
+const targetDir = resolve(repo, process.env.CARGO_TARGET_DIR || "target");
+const wasm = Bun.file(resolve(targetDir, target, profile, "goo_site_compiler.wasm"));
+const manifest = Bun.TOML.parse(await Bun.file(resolve(repo, "Cargo.toml")).text());
+const version = (manifest as { package: { version: string } }).package.version;
+
+if (!process.argv.includes("--skip-compiler")) {
+  const flags = [
+    "-Clink-arg=-zstack-size=4194304",
+    "-Clink-arg=--max-memory=268435456",
+    "-Clink-arg=--initial-memory=16777216",
+  ];
+  // Panic locations survive stripping. Match the embedded runtime's
+  // path remapping so builds don't expose the builder's home directory.
+  for (const [prefix, alias] of [
+    [process.env.HOME, "~"], [process.env.USERPROFILE, "~"],
+    [process.env.CARGO_HOME, "cargo"], [process.env.RUSTUP_HOME, "rustup"], [repo, "."],
+  ]) {
+    if (prefix) flags.push(`--remap-path-prefix=${prefix}=${alias}`);
+  }
+  const build = Bun.spawnSync([
+    "cargo", "build", "--locked", "--profile", profile,
+    "--target", target, "-p", "goo-site-compiler",
+  ], {
+    cwd: repo, stdout: "inherit", stderr: "inherit",
+    env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") },
+  });
+  if (!build.success) throw new Error("Failed to build the Goo browser compiler.");
+}
+
+const compile = compiler(await WebAssembly.compile(await wasm.arrayBuffer()));
+const examples: Example[] = [];
+for (const [id, title, group, summary, guide, python] of definitions) {
+  const file = id + ".goo";
+  const local = Bun.file(resolve(site, "examples", file));
+  const example = await local.exists() ? local : Bun.file(resolve(repo, "examples", file));
+  const source = (await example.text()).split("#[test]")[0].trimEnd();
+  const result = compile(source);
+  if ("error" in result) throw new Error(file + "\n" + result.error);
+  if (!result.pyc || !result.bytecode.length) throw new Error(file + "\n" + result.python_error);
+  const output = python ? null : await run(result);
+  examples.push({ id, file, title, group, summary, source, output, guide, python });
+}
+
+if (existsSync(dist)) {
+  if (!existsSync(resolve(dist, ".nojekyll"))) throw new Error("Unrecognized site/dist directory");
+  rmSync(dist, { recursive: true });
+}
+mkdirSync(assets, { recursive: true });
+await Bun.write(resolve(dist, ".nojekyll"), "");
+await Bun.write(resolve(assets, "compiler.wasm"), wasm);
+await Bun.write(resolve(assets, "goo.png"), logo());
+await Bun.write(resolve(assets, "valley.png"), landscape());
+await Bun.write(resolve(assets, "valley-small.png"), landscape(true));
+for (const name of ["geist", "geist-mono"]) {
+  const folder = resolve(site, "node_modules/@fontsource-variable", name);
+  await Bun.write(resolve(assets, name + "-license.txt"), Bun.file(resolve(folder, "LICENSE")));
+}
+
+const bundle = await Bun.build({
+  entrypoints: ["src/app.ts", "src/worker.ts", "src/style.css"].map(entry => resolve(site, entry)),
+  target: "browser",
+  format: "esm",
+  minify: true,
+  outdir: assets,
+});
+if (!bundle.success) throw new AggregateError(bundle.logs, "Site bundle failed");
+
+async function write(route: string, title: string, description: string, content: string) {
+  await Bun.write(resolve(dist, route, "index.html"), page(route, title, description, content));
+}
+
+await write("", "Goo", "Use Python libraries from Goo and compile packages to CPython bytecode, WebAssembly or native code.", home(examples, version));
+await write("playground/", "Playground", "Run Goo and inspect the compiler's IR and CPython bytecode in your browser.", playground(examples));
+await write("examples/", "Examples", "Try editable Goo examples for Python, types, collections and more.", gallery(examples));
+await write("start/", "Get started", "Build Goo, run your first program and import a Goo module from Python.", start());
+await write("docs/", "Documentation", "Goo language guides, standard library and compiler documentation.", listGuides());
+await write("rfcs/", "RFCs", "Search the design decisions behind Goo.", listProposals());
+// RFCs also document rejected programs and superseded syntax. Only offer
+// a playground for self-contained examples accepted by today's compiler.
+let snippets = 0;
+function preview(source: string) {
+  const data = compile(source);
+  if ("error" in data || !data.ir.functions.length || !(data.wasm || data.pyc)) return;
+  snippets++;
+  return data.wasm && data.ir.entry !== null ? "output" : "bytecode";
+}
+
+for (const doc of [...documents, processDoc, ...proposals]) {
+  const title = "number" in doc ? `RFC ${doc.number} · ${doc.title}` : doc.title;
+  await write(doc.route, title, doc.summary.slice(0, 240), article(doc, preview));
+}
+console.log(`Built ${examples.length} examples, ${documents.length} guides and ${proposals.length} RFCs with ${snippets} playground links in site/dist`);

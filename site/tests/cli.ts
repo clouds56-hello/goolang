@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { compiler, decode } from "../src/compiler.ts";
+import type { Example } from "../src/examples.ts";
+
+const dist = resolve(import.meta.dir, "../dist");
+const binary = process.env.GOO_BIN || resolve(import.meta.dir, "../../target/debug/goo");
+const compile = compiler(await WebAssembly.compile(await Bun.file(resolve(dist, "assets/compiler.wasm")).arrayBuffer()));
+const html = await Bun.file(resolve(dist, "playground/index.html")).text();
+const programs: Example[] = JSON.parse(html.match(/<script id="examples" type="application\/json">(.*?)<\/script>/)![1]);
+const dir = mkdtempSync(resolve(tmpdir(), "goo-site-"));
+
+function cli(args: string[]) {
+  const result = Bun.spawnSync([binary, ...args], { cwd: dir });
+  if (!result.success) throw new Error(result.stderr.toString());
+  return result.stdout.toString().trimEnd();
+}
+
+async function compare(data: string, name: string) {
+  const bytes = await Bun.file(resolve(dir, name)).bytes();
+  assert.equal(Buffer.compare(bytes, decode(data)), 0, "Artifact mismatch for " + name);
+}
+
+try {
+  let modules = 0;
+  let bytecode = 0;
+  for (const { file, id, source, python } of programs) {
+    await Bun.write(resolve(dir, file), source);
+    const ir = cli(["ir", file]);
+    for (const minor of [12, 13, 14]) {
+      const data = compile(source, minor);
+      if ("error" in data) throw new Error(data.error);
+      assert.equal(data.ir_json, ir, "IR mismatch for " + file);
+      const pyc = `${id}_${minor}.pyc`;
+      cli(["build", file, "-t", "python", "--python-version", "3." + minor, "-o", pyc]);
+      await compare(data.pyc!, pyc);
+      await Bun.write(resolve(dir, `${id}_${minor}.json`), JSON.stringify(data.bytecode));
+      bytecode++;
+      if (minor === 14 && !python) {
+        const wasm = id + ".wasm";
+        cli(["build", file, "-t", "wasm", "-o", wasm]);
+        await compare(data.wasm!, wasm);
+        modules++;
+      }
+    }
+  }
+  console.log(`CLI matches the browser compiler for ${programs.length} IR listings, ${modules} Wasm modules and ${bytecode} .pyc files.`);
+  for (const interpreter of Bun.argv.slice(2)) {
+    const test = resolve(import.meta.dir, "../../tests/site_bytecode.py");
+    const result = Bun.spawnSync([interpreter, "-I", test], { cwd: dir, stdout: "inherit", stderr: "inherit" });
+    assert(result.success, "Bytecode check failed for " + interpreter);
+  }
+} finally {
+  rmSync(dir, { recursive: true });
+}

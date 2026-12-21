@@ -1,0 +1,19 @@
+{
+  "name": "goo-pages",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "preview": "bun preview.ts",
+    "test": "bun test tests",
+    "test:cli": "bun tests/cli.ts",
+    "test:browser": "bun tests/browser.ts"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@types/bun": "1.5.0",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2"
+  }
+}

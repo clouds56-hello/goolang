@@ -1,0 +1,9 @@
+use python::io::StringIO;
+
+pub fn greeting(name: str) -> str {
+  with StringIO() as stream {
+    stream.write(f"Hello, {name}!");
+    return stream.getvalue()$str;
+  }
+  "No greeting"
+}

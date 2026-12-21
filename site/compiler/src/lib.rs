@@ -1,7 +1,7 @@
 //! In-memory compiler for the Goo site. Each worker owns one instance.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use goolang::{Package, ir::Program, python, wasm};
+use goolang::{Package, python, wasm};
 use serde::Serialize;
 use std::cell::RefCell;
 
@@ -36,7 +36,9 @@ pub extern "C" fn result() -> *const u8 {
 
 #[derive(Serialize)]
 struct Artifacts {
-  ir: Program,
+  // Preserve exact integer constants and float bit patterns when the
+  // browser offers the raw JSON for download.
+  ir_json: String,
   bytecode: Vec<python::FunctionListing>,
   pyc: Option<String>,
   wasm: Option<String>,
@@ -63,7 +65,7 @@ fn compile_source(bytes: &[u8], minor: u32) -> Result<Vec<u8>, String> {
     Err(error) => (None, Some(error)),
   };
   let artifacts = Artifacts {
-    ir: program,
+    ir_json: serde_json::to_string_pretty(&program).map_err(|e| e.to_string())?,
     bytecode,
     pyc,
     wasm,

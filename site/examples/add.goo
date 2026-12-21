@@ -1,0 +1,7 @@
+pub fn add(a, b) {
+  a + b
+}
+
+pub fn add_integers(a: int, b: int) -> int {
+  a + b
+}

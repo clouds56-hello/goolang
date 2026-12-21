@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { chromium, type Page } from "playwright-core";
+import { preview } from "../preview.ts";
+import type { Example } from "../src/examples.ts";
+
+const executablePath = process.env.CHROMIUM_PATH || Bun.which("chromium") || Bun.which("google-chrome");
+if (!executablePath) throw new Error("Set CHROMIUM_PATH to a local Chromium executable.");
+const server = preview();
+const origin = server.url.origin;
+const root = origin + "/goolang/";
+const issues: string[] = [];
+
+async function finish(page: Page) {
+  await page.locator('#result[aria-busy="false"]').waitFor();
+  return await page.locator("#result-text").innerText();
+}
+
+async function download(page: Page, filename: string) {
+  const wait = page.waitForEvent("download");
+  await page.click("#download");
+  const file = await wait;
+  assert.equal(file.suggestedFilename(), filename);
+  const bytes = await Bun.file(await file.path()).bytes();
+  await file.delete();
+  return bytes;
+}
+
+async function testEditor(page: Page) {
+  await page.goto(root);
+  await page.waitForFunction(() => !!document.getElementById("run")?.onclick);
+  const wasmRequests: string[] = [];
+  page.on("request", r => { if (r.url().endsWith(".wasm")) wasmRequests.push(r.url()); });
+  assert(await page.evaluate(() => !performance.getEntriesByType("resource").some(e => e.name.endsWith(".wasm"))));
+  assert.equal((await finish(page)).trim(), "Sum of squares: 55");
+  await page.click("#run");
+  assert.equal((await finish(page)).trim(), "Sum of squares: 55");
+  await page.click("#tab-ir");
+  assert.match(await finish(page), /fn main\(\) -> Unit/);
+  await page.selectOption("#function", "1");
+  assert.doesNotMatch(await finish(page), /fn main\(\)/);
+  await page.locator("#tab-ir").press("ArrowRight");
+  assert.match(await finish(page), /RESUME/);
+  await page.selectOption("#version", "12");
+  assert.match(await finish(page), /RETURN/);
+  await page.click("#expand");
+  assert.match(page.url(), /playground\/.*tab=bytecode&python=12/);
+  await finish(page);
+  const pyc = await download(page, "squares.pyc");
+  assert.equal(new DataView(pyc.buffer, pyc.byteOffset).getUint16(0, true), 3531);
+  await page.click("#tab-ir");
+  await page.selectOption("#format", "json");
+  const ir = JSON.parse(await finish(page));
+  assert.equal(ir.functions[0].name, "main");
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(await download(page, "squares.json"))), ir);
+  await page.click("#tab-output");
+  const program = 'fn main() { println("Goo + 水 <img src=x>"); }';
+  await page.fill("#source", program);
+  await page.locator("#source").press("Control+Enter");
+  assert.equal((await finish(page)).trim(), "Goo + 水 <img src=x>");
+  assert.equal(await page.locator(".editor img").count(), 0);
+  const module = await download(page, "squares.wasm");
+  assert(WebAssembly.validate(module));
+  await page.click("#share");
+  await page.waitForFunction(() => document.querySelector("#notice")?.textContent === "Playground link copied");
+  const address = await page.evaluate(() => navigator.clipboard.readText());
+  assert(address.startsWith(root + "playground/"));
+  assert(address.includes("#code="));
+  await page.goto("about:blank");
+  const before = wasmRequests.length;
+  await page.goto(address);
+  assert.match(await finish(page), /Press Run/);
+  assert.equal(await page.inputValue("#source"), program);
+  assert.equal(wasmRequests.length, before);
+  await page.click("#copy");
+  await page.waitForFunction(() => document.querySelector("#notice")?.textContent === "Source copied");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), program);
+
+  await page.fill("#source", "fn main() { let x: i32 = true; }");
+  await page.click("#run");
+  assert.match(await finish(page), /expected i32, found bool/);
+  await page.fill("#source", "fn main() { loop {} }");
+  await page.click("#run");
+  await page.locator("#run.stop").waitFor();
+  await page.click("#run");
+  assert.match(await finish(page), /Stopped/);
+  await page.click("#reset");
+  assert.equal((await finish(page)).trim(), "Sum of squares: 55");
+  assert(!page.url().includes("#code="));
+
+  const examples: Example[] = JSON.parse((await page.textContent("#examples"))!);
+  for (const example of examples) {
+    await page.selectOption("#example", example.id);
+    if (example.python) {
+      assert.match(await finish(page), /RESUME/, example.file);
+      assert(await page.locator("#python-help").isVisible());
+    } else {
+      await page.click("#run");
+      assert.equal((await finish(page)).trimEnd(), example.output!.trimEnd(), example.file);
+    }
+    await page.click("#tab-ir");
+    await page.selectOption("#format", "json");
+    const raw = JSON.parse(await finish(page));
+    assert(raw.functions.length > 0, example.file);
+    await page.click("#tab-bytecode");
+    assert.match(await finish(page), /RESUME/, example.file);
+  }
+  console.log(`Ran or inspected ${examples.length} examples. Checked errors, stop, reset, clipboard, links and all downloads.`);
+}
+
+async function testLibrary(page: Page) {
+  await page.goto(root + "rfcs/");
+  const rows = page.locator("#proposals .proposal");
+  assert.equal(await rows.count(), 24);
+  const newest = await rows.first().innerText();
+  await page.locator("#pagination").getByText("Next").click();
+  assert(page.url().includes("page=2"));
+  assert.notEqual(await rows.first().innerText(), newest);
+  await page.goBack();
+  assert.equal(await rows.first().innerText(), newest);
+  await page.selectOption("#order", "oldest");
+  assert.match(await rows.first().innerText(), /0001/);
+  await page.selectOption("#status", "Deferred");
+  assert.match(await rows.first().innerText(), /0254/);
+  await page.fill("#query", "nonsense000");
+  assert(await page.locator("#none").isVisible());
+  await page.click("#none button");
+  await page.fill("#query", "RFC 1");
+  assert.equal(await rows.count(), 1);
+  assert.match(await rows.first().innerText(), /0001/);
+  await page.fill("#query", "RFC 0293");
+  assert.equal(await rows.count(), 1);
+  await page.reload();
+  assert.equal(await rows.count(), 1);
+  await rows.first().click();
+  assert.match(page.url(), /rfcs\/0293\/$/);
+  await page.locator(".contents").getByText("Guide", { exact: true }).click();
+  assert(page.url().endsWith("#guide"));
+  await page.locator(".code-block [data-copy]").first().click();
+  await page.waitForFunction(() => document.querySelector("#notice")?.textContent === "Copied");
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Sequence<T>/);
+  await page.locator("a.try").first().click();
+  assert.match(await finish(page), /Press Run/);
+  assert.match(await page.inputValue("#source"), /Sequence<T>/);
+  await page.click("#run");
+  assert.equal((await finish(page)).trim(), "9\no");
+  await page.click("#guide");
+  assert(page.url().endsWith("rfcs/0293/#program-1"));
+  assert(await page.locator("#program-1").isVisible());
+  await page.goto(root + "rfcs/0001/");
+  assert(await page.locator('.revisions a[href$="rfcs/0082/"]').count());
+  await page.click('nav#navigation a[href$="examples/"]');
+  await page.getByRole("button", { name: "Python", exact: true }).click();
+  await page.fill("#query", "PyTorch");
+  const visible = page.locator("#gallery article:visible");
+  assert.equal(await visible.count(), 1);
+  await visible.first().locator("a").click();
+  assert.match(await finish(page), /RESUME/);
+  await page.click("#guide");
+  assert(page.url().endsWith("docs/python/#call-a-model-through-an-interface"));
+  console.log("Checked search, pagination and filters, RFC history, contents, example navigation and guide links.");
+}
+
+async function testLayout(page: Page) {
+  for (const width of [320, 390, 768, 880, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const route of ["", "playground/?example=tensors", "examples/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
+      await page.goto(root + route);
+      await page.evaluate(() => document.fonts.ready);
+      if (route.startsWith("playground")) await finish(page);
+      const problems = await page.evaluate(() => {
+        const issues: string[] = [];
+        if (document.documentElement.scrollWidth > innerWidth) issues.push("horizontal scroll");
+        for (const item of document.querySelectorAll<HTMLElement>(".toolbar,.result-head,#inspector,.editing")) {
+          if (item.scrollWidth > item.clientWidth + 1) issues.push(item.className || item.id);
+        }
+        return issues;
+      });
+      assert.deepEqual(problems, [], width + "px " + route + " " + problems.join(", "));
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(root);
+  await page.click("#theme");
+  await page.reload();
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+  await page.click("#menu");
+  assert(await page.locator("#navigation").isVisible());
+  await page.keyboard.press("Escape");
+  assert(!await page.locator("#navigation").isVisible());
+  await page.click("#menu");
+  await page.getByRole("link", { name: "Features" }).click();
+  assert(page.url().endsWith("#features"));
+  assert(!await page.locator("#navigation").isVisible());
+  console.log("Checked eight routes at six viewport widths, mobile navigation and theme persistence.");
+}
+
+try {
+  const browser = await chromium.launch({ executablePath, args: ["--disable-background-networking"] });
+  try {
+    const page = await browser.newPage({ colorScheme: "light", viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10000);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+    page.on("pageerror", e => issues.push(e.message));
+    page.on("response", r => {
+      if (r.status() >= 400 || !r.url().startsWith(root)) issues.push(`${r.status()} ${r.url()}`);
+    });
+    await testEditor(page);
+    await testLibrary(page);
+    await testLayout(page);
+    assert.deepEqual(issues, []);
+  } finally {
+    await browser.close();
+  }
+} finally {
+  server.stop(true);
+}

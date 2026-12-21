@@ -1,0 +1,14 @@
+fn main() {
+  let batch: [Reading] = [3, "snow", 5];
+  let bonus = 1;
+  let total = batch
+    .map(x => points(x) + bonus)
+    .sum();
+  println(total);
+}
+
+fn points(x: Reading) -> i32 {
+  if x is i32 { x } else { x.len() }
+}
+
+type Reading = i32 | str;

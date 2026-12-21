@@ -1,0 +1,10 @@
+use std::collections::Sequence;
+
+fn last<T>(items: Sequence<T>) -> T {
+  items[items.len() - 1]
+}
+
+fn main() {
+  println(last([4, 9]));
+  println(last("Goo"));
+}

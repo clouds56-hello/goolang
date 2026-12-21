@@ -1,0 +1,8 @@
+fn main() {
+  let numbers = [1, 2, 3, 4, 5];
+  let total = numbers
+    .map(x => x * x)
+    .sum();
+
+  println(f"Sum of squares: {total}");
+}

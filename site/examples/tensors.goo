@@ -1,0 +1,13 @@
+use python::torch::Tensor;
+
+interface Model {
+  fn forward(self, x: Tensor) -> Tensor;
+}
+
+fn predict(model: Model, x: Tensor) -> Tensor {
+  model.forward(x)
+}
+
+pub fn run(model, x: Tensor) -> Tensor {
+  predict(model, x)
+}
