@@ -294,3 +294,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0273](0273-python-iterable-items.md) | Accept Python iterables of known items | Implemented |
 | [0274](0274-python-cursor-calls.md) | Keep Python item types through iter and next | Implemented |
 | [0275](0275-python-enumerate-zip.md) | Preserve Python items through enumerate and zip | Implemented |
+| [0276](0276-causal-epoch-parameters.md) | Keep PyTorch parameters and optional gradients typed during an epoch | Proposed |
