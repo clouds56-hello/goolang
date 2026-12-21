@@ -311,3 +311,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0290](0290-python-sequence-reads.md) | Read a typed Python sequence in place | Implemented |
 | [0291](0291-structural-interfaces.md) | Structural interfaces | Implemented, extended by [0292](0292-interface-bounds.md) |
 | [0292](0292-interface-bounds.md) | Interface bounds on function type parameters | Implemented |
+| [0293](0293-interface-protocols.md) | Length and indexing through structural interfaces | Proposed |
