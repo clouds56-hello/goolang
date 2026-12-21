@@ -19,6 +19,9 @@ def run():
     batch_size=2,
     collate_fn=client.prepare,
     num_workers=2,
+    # A worker can finish collating and still fail to share its
+    # tensors through a local socket. Bound the wait for that message.
+    timeout=60,
     multiprocessing_context="spawn",
     generator=torch.Generator().manual_seed(42),
     shuffle=True,
