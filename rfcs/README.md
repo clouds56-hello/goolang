@@ -296,3 +296,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0275](0275-python-enumerate-zip.md) | Preserve Python items through enumerate and zip | Implemented |
 | [0276](0276-causal-epoch-parameters.md) | Keep PyTorch parameters and optional gradients typed during an epoch | Implemented |
 | [0277](0277-python-metaclass-stubs.md) | Resolve inherited Python members through plain metaclass stubs and scalar re-exports | Implemented |
+| [0278](0278-python-callable-parameters.md) | Accept Python callables in exported Goo function parameters | Proposed |
